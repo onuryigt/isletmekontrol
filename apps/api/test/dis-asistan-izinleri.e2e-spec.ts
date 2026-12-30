@@ -424,6 +424,114 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       expect(await n()).toBe(before);
     });
 
+    describe('eşleşme düzeltme, kaldırma ve stok maliyeti', () => {
+      let k3: string, sugarId: string, ruleId: string;
+      const pending = async (id: string) => (await api(A).get('/ai/write-actions?status=PENDING').expect(200)).body.items.find((x: { id: string }) => x.id === id);
+      const rule = async () => (await db.query('SELECT product_id, multiplier::float AS m, archived_at, supplier_party_id FROM invoice_line_matches WHERE id = $1', [ruleId])).rows[0];
+      const cost = async (id: string) => (await db.query('SELECT last_cost::float AS c FROM stock_products WHERE id = $1', [id])).rows[0].c;
+      const propose = async (name: string, args: object) => {
+        const r = await call(k3, name, args);
+        expect(r.structuredContent).toMatchObject({ status: 'PENDING' });
+        return r.structuredContent.actionId as string;
+      };
+
+      beforeAll(async () => {
+        k3 = (await connect(A, { name: 'Düzelten', categories: ['OPERATIONS'], writeTools: ['satir_eslemesi_guncelle_oner', 'satir_eslemesi_kaldir_oner', 'stok_maliyeti_oner'] })).key;
+        sugarId = (await api(A).post('/stock/products').send({ businessId: A.businessId, name: 'Toz şeker', categoryId, unitId }).expect(201)).body.id;
+        ruleId = (await api(A).post('/finance/line-matches').send({ businessId: A.businessId, lineText: 'ŞEKER 50 KG', supplierPartyId: supplierId, productId: flourId, unitId, multiplier: 5 }).expect(201)).body.id;
+      });
+
+      it('var olan eşleşme aranır; yalnız bu araçların kimlikleri aranabilir', async () => {
+        const r = await call(k3, 'kayit_ara', { tur: 'esleme', isletmeId: A.businessId, ara: 'şeker' });
+        expect(r.structuredContent.items).toEqual([{ eslesmeId: ruleId, satirAdi: 'ŞEKER 50 KG', tedarikci: 'Değirmen Un', urun: 'Un', urunId: flourId, birim: expect.any(String), birimId: unitId, carpan: 5 }]);
+        expect((await call(k3, 'kayit_ara', { tur: 'personel' })).isError).toBe(true);
+        expect((await call(key, 'kayit_ara', { tur: 'esleme', isletmeId: A.businessId })).isError).toBe(true);
+        expect((await call(k3, 'kayit_ara', { tur: 'esleme', isletmeId: B.businessId })).isError).toBe(true);
+      });
+
+      it('güncelleme: kişi eski ve yeni değeri görür; onaylanınca değişir, tedarikçi korunur, geri alınınca döner', async () => {
+        const arg = { eslesmeId: ruleId, urunId: sugarId, birimId: unitId, carpan: 50 };
+        const id = await propose('satir_eslemesi_guncelle_oner', arg);
+        expect((await rule()).product_id).toBe(flourId);
+        const row = await pending(id);
+        expect(row).toMatchObject({ kind: 'LINE_MATCH_UPDATE', kindLabel: 'Fatura satırı eşlemesi düzeltme', summary: 'Eşleşme düzeltme önerisi: "ŞEKER 50 KG"', target: expect.any(String) });
+        expect(row.details).toEqual(expect.arrayContaining([{ field: 'productId', label: 'Stok kartı', value: 'Un → Toz şeker' }, { field: 'multiplier', label: 'Çarpan', value: '5 → 50' }, { field: 'supplierName', label: 'Tedarikçi', value: 'Değirmen Un' }]));
+        const ok = await act(id, 'approve').expect(200);
+        expect(ok.body).toMatchObject({ entityId: ruleId, path: '/panel/finans/fatura-eslesmeleri' });
+        expect(await rule()).toMatchObject({ product_id: sugarId, m: 50, supplier_party_id: supplierId });
+        await act(id, 'undo').expect(200);
+        expect(await rule()).toMatchObject({ product_id: flourId, m: 5, supplier_party_id: supplierId });
+        await act(id, 'undo').expect(409);
+      });
+
+      it('öneriden sonra elle değişen eşleşmenin üstüne yazılmaz; onaydan sonra değişen de geri alınmaz', async () => {
+        const edit = (multiplier: number) => api(A).put(`/finance/line-matches/${ruleId}`).send({ businessId: A.businessId, lineText: 'ŞEKER 50 KG', supplierPartyId: supplierId, productId: flourId, unitId, multiplier }).expect(200);
+        const stale = await propose('satir_eslemesi_guncelle_oner', { eslesmeId: ruleId, carpan: 50 });
+        const gone = await propose('satir_eslemesi_kaldir_oner', { eslesmeId: ruleId });
+        await edit(7);
+        for (const id of [stale, gone]) {
+          expect((await act(id, 'approve').expect(409)).body.code).toBe('AI_WRITE_STALE');
+          expect((await pending(id)).status).toBe('PENDING');
+          await act(id, 'reject').expect(200);
+        }
+        expect(await rule()).toMatchObject({ m: 7, archived_at: null });
+        const id = await propose('satir_eslemesi_guncelle_oner', { eslesmeId: ruleId, carpan: 50 });
+        await act(id, 'approve').expect(200);
+        await edit(12);
+        expect((await act(id, 'undo').expect(409)).body.code).toBe('AI_WRITE_LOCKED');
+        expect((await rule()).m).toBe(12);
+      });
+
+      it('kaldırma: onaylanınca arşive gider, geri alınınca döner', async () => {
+        const id = await propose('satir_eslemesi_kaldir_oner', { eslesmeId: ruleId });
+        expect((await rule()).archived_at).toBeNull();
+        expect(await pending(id)).toMatchObject({ kind: 'LINE_MATCH_REMOVE', summary: 'Eşleşme kaldırma önerisi: "ŞEKER 50 KG"', details: expect.arrayContaining([{ field: 'productId', label: 'Stok kartı', value: 'Un' }]) });
+        await act(id, 'approve').expect(200);
+        expect((await rule()).archived_at).not.toBeNull();
+        expect((await call(k3, 'satir_eslemesi_kaldir_oner', { eslesmeId: ruleId })).isError).toBe(true);
+        await act(id, 'undo').expect(200);
+        expect((await rule()).archived_at).toBeNull();
+      });
+
+      it('maliyet: şimdiki ve yeni maliyet görünür, onaylanınca karta yazılır, geri alınınca eskisine döner', async () => {
+        await api(A).post(`/stock/products/${sugarId}/costs`).send({ unitId, unitCost: 3000, effectiveDate: istDay(-3) }).expect(201);
+        const id = await propose('stok_maliyeti_oner', { urunId: sugarId, birimId: unitId, birimMaliyet: 42.5 });
+        expect(await cost(sugarId)).toBe(3000);
+        const row = await pending(id);
+        expect(row).toMatchObject({ kind: 'STOCK_COST', kindLabel: 'Stok maliyeti girme', summary: 'Stok maliyeti önerisi: "Toz şeker", 42,50 TL' });
+        expect(row.details).toEqual(expect.arrayContaining([
+          { field: 'productId', label: 'Stok kartı', value: 'Toz şeker' }, { field: 'currentCost', label: 'Şimdiki maliyet', value: '30,00 TL / kg' },
+          { field: 'unitCost', label: 'Yeni maliyet', value: '42,50 TL / kg' }, { field: 'effectiveDate', label: 'Geçerli olduğu gün', value: istDay(0) }]));
+        const ok = await act(id, 'approve').expect(200);
+        expect(ok.body).toMatchObject({ entityId: sugarId, path: `/panel/stok/urunler/${sugarId}` });
+        expect(await cost(sugarId)).toBe(4250);
+        await act(id, 'undo').expect(200);
+        expect(await cost(sugarId)).toBe(3000);
+      });
+
+      it('daha yeni maliyet varsa kart değişmez ve bu öneride yazar; elle iptal edilen kayıt geri alınamaz', async () => {
+        const id = await propose('stok_maliyeti_oner', { urunId: sugarId, birimId: unitId, birimMaliyet: 10, gecerlilikTarihi: istDay(-9) });
+        expect((await pending(id)).details).toContainEqual({ field: 'historyOnly', label: 'Etkisi', value: 'Yalnız geçmişe yazılır; kartta daha yeni maliyet var' });
+        await act(id, 'approve').expect(200);
+        expect(await cost(sugarId)).toBe(3000);
+        const items = (await api(A).get(`/stock/products/${sugarId}/costs`).expect(200)).body.items;
+        await api(A).post(`/stock/cost-records/${items.find((x: any) => x.unitCost === 1000).id}/cancel`).send({ reason: 'Yanlış tutar' }).expect((r) => { if (r.status >= 300) throw new Error(JSON.stringify(r.body)); });
+        expect((await act(id, 'undo').expect(409)).body.code).toBe('AI_WRITE_GONE');
+      });
+
+      it('geçersiz ya da başka hesabın kaydı öneri bırakmaz', async () => {
+        const n = async () => (await api(A).get('/ai/write-actions').expect(200)).body.total;
+        const before = await n();
+        const [foreign] = (await db.query('SELECT gen_random_uuid() AS id')).rows;
+        for (const [name, args] of [
+          ['satir_eslemesi_guncelle_oner', { eslesmeId: foreign.id, carpan: 2 }], ['satir_eslemesi_kaldir_oner', { eslesmeId: foreign.id }], ['satir_eslemesi_guncelle_oner', { eslesmeId: ruleId, carpan: 12 }],
+          ['stok_maliyeti_oner', { urunId: foreign.id, birimId: unitId, birimMaliyet: 5 }], ['stok_maliyeti_oner', { urunId: sugarId, birimId: categoryId, birimMaliyet: 5 }],
+          ['stok_maliyeti_oner', { urunId: sugarId, birimId: unitId, birimMaliyet: 5, gecerlilikTarihi: istDay(2) }],
+        ] as const) expect([name, args, (await call(k3, name, args)).isError]).toEqual([name, args, true]);
+        expect(await n()).toBe(before);
+      });
+    });
+
     describe('stok kategorisi ve reçete', () => {
       let k2: string;
       const cats = async (name: string) => (await db.query('SELECT id, archived_at, parent_id FROM stock_categories WHERE account_id = $1 AND name = $2', [A.accountId, name])).rows;

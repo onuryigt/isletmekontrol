@@ -21,5 +21,17 @@ const dict: Record<string, string> = {
   "Stok kartı açma": "Создание складской карточки",
   "Taslak yazıldı": "Черновик записан",
   "Yazılamadı": "Не удалось записать",
+  "Fatura satırı eşlemesi düzeltme": "Исправление соответствия строки счёта",
+  "Fatura satırı eşlemesi kaldırma": "Удаление соответствия строки счёта",
+  "Stok maliyeti girme": "Ввод себестоимости товара",
+  "Şimdiki maliyet": "Текущая себестоимость",
+  "Yeni maliyet": "Новая себестоимость",
+  "Geçerli olduğu gün": "Дата начала действия",
+  "Etkisi": "Эффект",
+  "Yalnız geçmişe yazılır; kartta daha yeni maliyet var": "Записывается только в историю; у товара есть более новая себестоимость",
+  "Eşleşme öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "Соответствие изменено после предложения. Отклоните его и запросите новое.",
+  "Maliyet kaydı zaten iptal edilmiş.": "Запись о себестоимости уже отменена.",
+  "Eşleşme arşivde.": "Соответствие в архиве.",
+  "Önerilen değerler eşleşmede zaten var.": "В соответствии уже указаны предложенные значения.",
 };
 export default dict;

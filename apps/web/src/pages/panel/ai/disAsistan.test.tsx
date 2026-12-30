@@ -223,6 +223,16 @@ describe('dış asistan izinleri', () => {
     });
   });
 
+  it.each([
+    ['LINE_MATCH_UPDATE', /önceki stok kartına, birimine ve çarpanına döner/], ['LINE_MATCH_REMOVE', /Kaldırılan eşleşme yeniden kullanılır/], ['STOCK_COST', /Girilen maliyet iptal edilir/],
+  ] as const)('%s geri alınırken sonucu yazar', async (kind, text) => {
+    const row: AiWriteAction = { ...match, kind, status: 'APPLIED', statusLabel: 'Uygulandı', entityId: 'e1', details: [{ field: 'productId', label: 'Stok kartı', value: 'Un → Toz şeker' }] };
+    open({ 'GET /ai/write-actions': { ...writes, items: [row] } });
+    expect((await screen.findAllByText('Un → Toz şeker'))[0]).toBeVisible();
+    await userEvent.click(screen.getAllByRole('button', { name: /Geri al/ })[0]);
+    expect(within(await screen.findByRole('dialog')).getByText(text)).toBeVisible();
+  });
+
   it('çağrı kaydı gün gün ve hatasıyla görünür, sonuca göre süzülür', async () => {
     const { api } = open();
     const box = within(await screen.findByRole('region', { name: 'Çağrı kaydı' }));

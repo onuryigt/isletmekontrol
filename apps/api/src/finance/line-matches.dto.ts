@@ -37,6 +37,16 @@ export class SaveLineMatchDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.000001) @Max(100_000) multiplier?: number;
 }
 
+/** Dış asistanın eşleşme düzeltme önerisi: yalnız değişen alanlar. */
+export class LineMatchPatchDto {
+  @IsOptional() @IsString() @Length(1, 160) lineText?: string;
+  @IsOptional() @IsString() @Length(1, 60) barcode?: string;
+  @IsOptional() @IsString() @Length(1, 60) supplierCode?: string;
+  @IsOptional() @IsUUID() productId?: string;
+  @IsOptional() @IsUUID() unitId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.000001) @Max(100_000) multiplier?: number;
+}
+
 export class ResolveLineDto {
   @IsString() @Length(1, 160) name!: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) barcode?: string | null;

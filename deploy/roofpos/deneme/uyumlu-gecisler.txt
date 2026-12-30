@@ -183,3 +183,6 @@
 20270301285500_yaziya_video fb323a566489d32fc730b43d18b600989ccf9fe2a91a3ac5aab7ee72cfdddd46
 # Kart grubuna sıfır gelen bonus oranı, kart hareketine boş gelen bir sütun; eski sürüm okumaz ve yazmaz.
 20270301285600_kart_yukleme_bonusu ea47f01355fdddb93f5950dcba94b3fe52af89ee71ae4bb3666ea81233ca25cf
+# Asistan öneri türü listesine üç yeni değer; eski sürüm bunları yazmaz.
+20270301285700_asistan_duzeltme_onerileri ecf83b66bf91036c9733a04ae5cf9fa78522b2bc5974559330eb294bcd3e104f
+20270301285800_asistan_duzeltme_onerileri_denetim 946f18ff339395b041241af5dd2e67a4e088306f3ecbcfbde529d7b64ebae405

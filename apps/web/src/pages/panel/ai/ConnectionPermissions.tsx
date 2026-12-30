@@ -19,6 +19,9 @@ const TOOL_HELP: Record<WriteKind, string> = {
   STOCK_ITEM: tx('Eksik stok kartını önerir; miktar ve maliyet yazmaz.'),
   STOCK_CATEGORY: tx('Yeni stok kategorisi önerir; boş kaldıkça geri alınabilir.'),
   RECIPE: tx('Reçetesi olmayan ürün ya da yarı mamul için reçete önerir; var olan reçeteyi değiştirmez.'),
+  LINE_MATCH_UPDATE: tx('Var olan fatura eşleşmesinde stok kartı, birim ya da çarpan düzeltmesi önerir.'),
+  LINE_MATCH_REMOVE: tx('Yanlış fatura eşleşmesinin kaldırılmasını önerir; önceki faturalar değişmez.'),
+  STOCK_COST: tx('Stok kartına yeni birim maliyet önerir; stok miktarını değiştirmez.'),
 };
 
 export interface CategoryPick { all: boolean; cats: AiCategory[]; /** Seçili gruplardan çıkarılan raporlar. */ off?: string[] }

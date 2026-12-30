@@ -9,7 +9,7 @@ import { actorName, requireAny } from './finance-common';
 import { normalizeTaxId } from './ledger';
 import { assertTaxId, clean, coversAnyBranch } from './ledger-common';
 import { applyMultiplier, codeKeyOf, LINE_MATCH_PERMS, LineSupplier, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
-import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
+import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchPatchDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
 import { tmsg } from '../i18n/msg';
 import { escapeLike, foldTr, trContains } from '../db/tr-search';
 
@@ -194,6 +194,24 @@ export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string
   return learned;
 }
 
+export interface LineMatchState {
+  businessId: string;
+  supplierTaxId: string | null;
+  supplierPartyId: string | null;
+  /** Boş: bütün tedarikçiler. */
+  supplierName: string | null;
+  lineText: string | null;
+  barcode: string | null;
+  supplierCode: string | null;
+  productId: string;
+  unitId: string;
+  multiplier: number;
+}
+
+/** Tedarikçinin adı değişse de kural aynıdır. */
+export const sameMatch = (a: LineMatchState, b: LineMatchState) =>
+  (['supplierTaxId', 'supplierPartyId', 'lineText', 'barcode', 'supplierCode', 'productId', 'unitId', 'multiplier'] as const).every((k) => a[k] === b[k]);
+
 @Injectable()
 export class LineMatchesService {
   constructor(private readonly db: PrismaService) {}
@@ -376,6 +394,33 @@ export class LineMatchesService {
       const v = await this.validate(tx, dto.businessId, dto);
       if (v.textKey && (await tx.invoiceLineMatch.count({ where: { businessId: dto.businessId, supplierTaxId: v.taxId, supplierPartyId: v.partyId, textKey: v.textKey, archivedAt: null } }))) throw matchExists();
       return { productName: v.product.name };
+    });
+  }
+
+  /** Kuralın bugünkü hâli: öneri kişiye bununla gösterilir, onayda bununla karşılaştırılır. */
+  snapshot(access: Access, id: string): Promise<LineMatchState> {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      const cur = await tx.invoiceLineMatch.findUnique({ where: { id } });
+      if (!cur) throw new NotFoundException('Eşleşme bulunamadı.');
+      await this.assertBusiness(tx, access, cur.businessId);
+      if (cur.archivedAt) throw new BadRequestException('Eşleşme arşivde.');
+      const [v] = await this.view(tx, [cur]);
+      return { businessId: v.businessId, supplierTaxId: v.supplierTaxId, supplierPartyId: v.supplierPartyId, supplierName: v.supplierName ?? v.supplierTaxId, lineText: v.lineText, barcode: v.barcode, supplierCode: v.supplierCode, productId: v.productId, unitId: v.unitId, multiplier: v.multiplier };
+    });
+  }
+
+  /** Yazmadan sınar: kural bu alanlarla değiştirilebilir mi. Değişmiş hâlini döner. */
+  async checkUpdate(access: Access, id: string, patch: LineMatchPatchDto) {
+    const before = await this.snapshot(access, id);
+    return this.db.run(access, async (tx) => {
+      const dto = { ...before, ...patch };
+      const v = await this.validate(tx, before.businessId, dto, before.supplierTaxId);
+      const after: LineMatchState = { ...before, lineText: v.lineText, barcode: v.barcode, supplierCode: v.supplierCode, productId: v.product.id, unitId: v.unit.id, multiplier: dto.multiplier };
+      if (sameMatch(before, after)) throw new BadRequestException('Önerilen değerler eşleşmede zaten var.');
+      if (v.textKey && (await tx.invoiceLineMatch.count({ where: { id: { not: id }, businessId: before.businessId, supplierTaxId: v.taxId, supplierPartyId: v.partyId, textKey: v.textKey, archivedAt: null } }))) throw matchExists();
+      return { before, after };
     });
   }
 

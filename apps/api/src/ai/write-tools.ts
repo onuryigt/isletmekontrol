@@ -7,25 +7,26 @@
  *    bağlantı sahibinin güncel yetkisi yetiyorsa listelenir.
  *  - Hiçbir araç kesinleşmiş kayıt üretmez: fatura ve tahsilat TASLAK olarak,
  *    vardiya TASLAK planına yazılır; cari kart açma ve güncelleme, fatura satırı
- *    eşlemesi ve stok kartı panelde onaylanana kadar yalnız ÖNERİ olarak bekler.
+ *    eşlemesi, stok kartı ve stok maliyeti panelde onaylanana kadar yalnız ÖNERİ
+ *    olarak bekler.
  *  - Tutarlar TL (ondalıklı) alınır, kuruşa çevrilir.
  */
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
-import { validate } from 'class-validator';
+import { isUUID, validate } from 'class-validator';
 
 import type { Access } from '../access/access';
 import { CreateInvoiceDto, CreatePartyDto, UpdatePartyDto } from '../finance/ledger.dto';
-import { SaveLineMatchDto } from '../finance/line-matches.dto';
+import { LineMatchPatchDto, SaveLineMatchDto } from '../finance/line-matches.dto';
 import { LINE_MATCH_PERMS } from '../finance/line-matches';
 import type { ModuleKey } from '../modules/modules';
 import { MAX_BARCODES, type ProductType } from '../stock/stock';
 import { MAX_RECIPE_LINES } from '../stock/stock-calc';
 import { CreateCategoryDto, CreateProductDto } from '../stock/stock.dto';
-import { CreateRecipeDto } from '../stock/stock2.dto';
+import { CostRecordDto, CreateRecipeDto } from '../stock/stock2.dto';
 import { CreateShiftDraftDto } from '../workforce/shift-drafts.dto';
 
-export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM' | 'STOCK_CATEGORY' | 'RECIPE';
+export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM' | 'STOCK_CATEGORY' | 'RECIPE' | 'LINE_MATCH_UPDATE' | 'LINE_MATCH_REMOVE' | 'STOCK_COST';
 
 export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
   INVOICE_DRAFT: 'Fatura taslağı',
@@ -37,6 +38,9 @@ export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
   STOCK_ITEM: 'Stok kartı açma',
   STOCK_CATEGORY: 'Stok kategorisi açma',
   RECIPE: 'Reçete yazma',
+  LINE_MATCH_UPDATE: 'Fatura satırı eşlemesi düzeltme',
+  LINE_MATCH_REMOVE: 'Fatura satırı eşlemesi kaldırma',
+  STOCK_COST: 'Stok maliyeti girme',
 };
 
 export type WriteStatus = 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE' | 'FAILED';
@@ -97,7 +101,7 @@ export const WRITE_TOOLS: WriteToolDef[] = [
     kind: null,
     needsApproval: false,
     perms: [...new Set([...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS, ...STOCK_ITEM_PERMS])],
-    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel', 'stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)'), isletmeId: uuid }, ['tur']),
+    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel', 'stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu', 'esleme'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)'), isletmeId: uuid }, ['tur']),
   },
   {
     name: 'fatura_taslagi_yaz',
@@ -264,6 +268,57 @@ export const WRITE_TOOLS: WriteToolDef[] = [
       ['isletmeId', 'malzemeler'],
     ),
   },
+  {
+    name: 'satir_eslemesi_guncelle_oner',
+    title: 'Fatura satırı eşlemesini düzeltmeyi öner',
+    description:
+      'Var olan fatura satırı eşlemesinde değişiklik ÖNERİR. Yalnız verilen alanlar değişir, tedarikçi değişmez; panelde onaylanınca uygulanır ve geri alınabilir. urunId değişiyorsa birimId ve carpan da verilir. Kimliği kayit_ara (tur: esleme) ile bulun.',
+    kind: 'LINE_MATCH_UPDATE',
+    needsApproval: true,
+    perms: LINE_MATCH_PERMS,
+    module: 'STOCK',
+    inputSchema: obj(
+      {
+        eslesmeId: { ...uuid, description: 'Eşleşme kimliği (kayit_ara tur: esleme)' },
+        satirAdi: text(160, 'Faturadaki satır adı, aynen'),
+        barkod: text(60),
+        tedarikciKodu: text(60, 'Tedarikçinin satırdaki ürün kodu'),
+        urunId: { ...uuid, description: 'Yeni stok kartı kimliği' },
+        birimId: uuid,
+        carpan: { type: 'number', exclusiveMinimum: 0, maximum: 100_000 },
+      },
+      ['eslesmeId'],
+    ),
+  },
+  {
+    name: 'satir_eslemesi_kaldir_oner',
+    title: 'Fatura satırı eşlemesini kaldırmayı öner',
+    description: 'Yanlış ya da gereksiz fatura satırı eşlemesinin arşive taşınmasını ÖNERİR. Önceki faturalar değişmez; panelde onaylanınca uygulanır ve geri alınabilir. Kimliği kayit_ara (tur: esleme) ile bulun.',
+    kind: 'LINE_MATCH_REMOVE',
+    needsApproval: true,
+    perms: LINE_MATCH_PERMS,
+    module: 'STOCK',
+    inputSchema: obj({ eslesmeId: { ...uuid, description: 'Eşleşme kimliği (kayit_ara tur: esleme)' } }, ['eslesmeId']),
+  },
+  {
+    name: 'stok_maliyeti_oner',
+    title: 'Stok maliyeti girmeyi öner',
+    description: 'Stok kartına yeni birim maliyet ÖNERİR; stok miktarını değiştirmez. Panelde onaylanınca maliyet geçmişine yazılır ve geri alınabilir. Kartta daha yeni maliyet varsa yalnız geçmişe yazılır. Tutar TL ve verilen birim içindir.',
+    kind: 'STOCK_COST',
+    needsApproval: true,
+    perms: STOCK_ITEM_PERMS,
+    module: 'STOCK',
+    inputSchema: obj(
+      {
+        urunId: { ...uuid, description: 'Stok kartı kimliği (kayit_ara ile bulun)' },
+        birimId: { ...uuid, description: 'Maliyetin birimi' },
+        birimMaliyet: { type: 'number', exclusiveMinimum: 0, description: 'TL, KDV hariç' },
+        gecerlilikTarihi: { ...day, description: 'YYYY-AA-GG; verilmezse bugün, gelecekte olamaz' },
+        not: text(300),
+      },
+      ['urunId', 'birimId', 'birimMaliyet'],
+    ),
+  },
 ];
 
 export const WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
@@ -288,15 +343,16 @@ export function writeTool(name: string): WriteToolDef | undefined {
 const LOOKUPS: Record<string, readonly string[]> = {
   cari: ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner', 'satir_eslemesi_oner'],
   personel: ['vardiya_taslagi_yaz'],
-  stok: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner'],
-  birim: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner'],
+  stok: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'stok_maliyeti_oner'],
+  birim: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'stok_maliyeti_oner'],
   stok_kategorisi: ['stok_kalemi_oner', 'stok_kategorisi_oner'],
   eslenmemis_satir: ['satir_eslemesi_oner'],
   satis_urunu: ['recete_oner'],
+  esleme: ['satir_eslemesi_guncelle_oner', 'satir_eslemesi_kaldir_oner'],
 };
 
 /** İşletmesi verilmeden aranamayan türler. */
-export const BUSINESS_LOOKUPS = ['stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu'];
+export const BUSINESS_LOOKUPS = ['stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu', 'esleme'];
 
 /** İzinli araçlarla aranabilen türler: vardiya yazan bağlantı carileri listeleyemez. */
 export function lookupKinds(granted: readonly string[]): string[] {
@@ -362,6 +418,12 @@ const str = (a: Args, k: string, required = false): string | undefined => {
   // Veritabanı bu karakteri saklayamaz; yazma sırasında değil burada geri çevrilir.
   if (v.includes('\u0000')) throw new WriteInputError(`"${k}" geçersiz karakter içeriyor.`);
   return v.trim();
+};
+
+const id = (a: Args, k: string): string => {
+  const v = str(a, k, true)!;
+  if (!isUUID(v)) throw new WriteInputError(`"${k}" geçerli bir kimlik olmalı.`);
+  return v;
 };
 
 const num = (a: Args, k: string, required = false): number | undefined => {
@@ -569,6 +631,24 @@ export async function parseWrite(t: WriteToolDef, raw: unknown): Promise<ParsedW
       };
       await check(CreateRecipeDto, payload);
       return { kind: 'RECIPE', payload, summary: 'Reçete önerisi' };
+    }
+    case 'satir_eslemesi_guncelle_oner': {
+      const targetId = id(a, 'eslesmeId');
+      const given = { lineText: str(a, 'satirAdi'), barcode: str(a, 'barkod'), supplierCode: str(a, 'tedarikciKodu'), productId: str(a, 'urunId'), unitId: str(a, 'birimId'), multiplier: num(a, 'carpan') };
+      const payload: Record<string, unknown> = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined));
+      if (!Object.keys(payload).length) throw new WriteInputError('Değiştirilecek en az bir alan verin.');
+      // Eski kartın birimi ve çarpanı yeni kartta yanlış miktar yazar.
+      if (given.productId && (!given.unitId || given.multiplier === undefined)) throw new WriteInputError('"urunId" değişiyorsa "birimId" ve "carpan" da gerekli.');
+      await check(LineMatchPatchDto, payload);
+      return { kind: 'LINE_MATCH_UPDATE', payload, targetId, summary: 'Eşleşme düzeltme önerisi' };
+    }
+    case 'satir_eslemesi_kaldir_oner':
+      return { kind: 'LINE_MATCH_REMOVE', payload: {}, targetId: id(a, 'eslesmeId'), summary: 'Eşleşme kaldırma önerisi' };
+    case 'stok_maliyeti_oner': {
+      const productId = id(a, 'urunId');
+      const cost = { unitId: str(a, 'birimId', true), unitCost: toKurus(num(a, 'birimMaliyet', true)!, 'birimMaliyet'), ...(str(a, 'gecerlilikTarihi') ? { effectiveDate: str(a, 'gecerlilikTarihi') } : {}), ...(str(a, 'not') ? { note: str(a, 'not') } : {}) };
+      await check(CostRecordDto, cost);
+      return { kind: 'STOCK_COST', payload: { productId, ...cost }, targetId: productId, summary: 'Stok maliyeti önerisi' };
     }
     default:
       throw new WriteInputError('Bu araç yazma aracı değil.');

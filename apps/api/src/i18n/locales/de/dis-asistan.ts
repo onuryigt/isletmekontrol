@@ -21,5 +21,17 @@ const dict: Record<string, string> = {
   "Stok kartı açma": "Neuer Lagerartikel",
   "Taslak yazıldı": "Entwurf geschrieben",
   "Yazılamadı": "Konnte nicht geschrieben werden",
+  "Fatura satırı eşlemesi düzeltme": "Zuordnung einer Rechnungszeile korrigieren",
+  "Fatura satırı eşlemesi kaldırma": "Zuordnung einer Rechnungszeile entfernen",
+  "Stok maliyeti girme": "Lagerkosten eintragen",
+  "Şimdiki maliyet": "Aktuelle Kosten",
+  "Yeni maliyet": "Neue Kosten",
+  "Geçerli olduğu gün": "Gültig ab",
+  "Etkisi": "Auswirkung",
+  "Yalnız geçmişe yazılır; kartta daha yeni maliyet var": "Wird nur im Verlauf gespeichert; der Artikel hat neuere Kosten",
+  "Eşleşme öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "Die Zuordnung wurde nach dem Vorschlag geändert. Lehnen Sie den Vorschlag ab und fordern Sie einen neuen an.",
+  "Maliyet kaydı zaten iptal edilmiş.": "Der Kosteneintrag wurde bereits storniert.",
+  "Eşleşme arşivde.": "Die Zuordnung ist archiviert.",
+  "Önerilen değerler eşleşmede zaten var.": "Die Zuordnung hat die vorgeschlagenen Werte bereits.",
 };
 export default dict;

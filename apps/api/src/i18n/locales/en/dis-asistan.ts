@@ -21,5 +21,17 @@ const dict: Record<string, string> = {
   "Stok kartı açma": "New stock item",
   "Taslak yazıldı": "Draft written",
   "Yazılamadı": "Could not be written",
+  "Fatura satırı eşlemesi düzeltme": "Correct invoice line match",
+  "Fatura satırı eşlemesi kaldırma": "Remove invoice line match",
+  "Stok maliyeti girme": "Enter stock cost",
+  "Şimdiki maliyet": "Current cost",
+  "Yeni maliyet": "New cost",
+  "Geçerli olduğu gün": "Effective date",
+  "Etkisi": "Effect",
+  "Yalnız geçmişe yazılır; kartta daha yeni maliyet var": "Recorded in history only; the item has a newer cost",
+  "Eşleşme öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "The match was changed after the suggestion. Reject the suggestion and ask for a new one.",
+  "Maliyet kaydı zaten iptal edilmiş.": "The cost record is already cancelled.",
+  "Eşleşme arşivde.": "The match is archived.",
+  "Önerilen değerler eşleşmede zaten var.": "The match already has the suggested values.",
 };
 export default dict;
