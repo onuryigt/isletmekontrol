@@ -588,6 +588,8 @@ export const AUDIT_ACTIONS = {
   'inspection.appealed': 'Denetime itiraz edildi',
   'inspection.appeal_decided': 'Denetim itirazı karara bağlandı',
   'inspection.appeal_withdrawn': 'Denetim itirazı geri alındı',
+  'inspection.response_note': 'Şube denetim maddesine not yazdı',
+  'inspection.signed': 'Denetim sonucu imzalandı',
   'inspection.task_created': 'Denetimden düzeltici görev açıldı',
   'inspection.exported': 'Denetim listesi ya da raporu indirildi',
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).

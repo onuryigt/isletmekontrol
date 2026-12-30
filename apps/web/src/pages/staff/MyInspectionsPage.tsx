@@ -11,6 +11,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { InspectionAppeals } from '../../components/inspections/InspectionAppeals';
+import { BranchResponse, InspectionSignatures } from '../../components/inspections/InspectionResponses';
 import { InspectionFill } from '../../components/inspections/InspectionFill';
 import { StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime } from '../../lib/format';
@@ -163,7 +164,7 @@ export function MyInspectionPage() {
           {open && d.canPerform ? (
             <InspectionFill
               inspection={d}
-              onCompleted={(r) => setDone(t('Denetim tamamlandı: {pctText}, {deger}.{deger2}', { pctText: pctText(r.scorePct), deger: r.passed ? 'geçti' : 'kaldı', deger2: r.taskId ? ' Uygunsuz maddeler için şubeye düzeltici görev açıldı.' : '' }))}
+              onCompleted={(r) => setDone((r.passed ? t('Denetim tamamlandı: {puan}, geçti.', { puan: pctText(r.scorePct) }) : t('Denetim tamamlandı: {puan}, kaldı.', { puan: pctText(r.scorePct) })) + (r.taskId ? ` ${t('Uygunsuz maddeler için şube ekibine düzeltici görev açıldı.')}` : ''))}
             />
           ) : open ? (
             <Alert severity="info">{t('Bu denetim başka bir denetçiye atanmış.')}</Alert>
@@ -182,8 +183,9 @@ export function MyInspectionPage() {
                 </CardContent>
               </Card>
               <InspectionAppeals d={d} />
+              <InspectionSignatures d={d} />
               {d.answers
-                .filter((a) => a.passed === false)
+                .filter((a) => a.passed === false || a.response || a.branchPhotos?.length)
                 .map((a) => (
                   <Card key={a.id} variant="outlined">
                     <CardContent sx={{ py: 1.25 }}>
@@ -194,6 +196,7 @@ export function MyInspectionPage() {
                         {answerText(a)}
                         {a.note ? ` · ${a.note}` : ''}
                       </Typography>
+                      <BranchResponse d={d} a={a} />
                     </CardContent>
                   </Card>
                 ))}
