@@ -115,6 +115,7 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  GlobalStyles,
   Stack,
   type Theme,
   ThemeProvider,
@@ -129,6 +130,7 @@ import { activeItem, pushRecent } from '../../lib/navMenu';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import type { BusinessModel, MyAccess } from '../../api/types';
+import { TOUCH_TARGET } from '../../design/touch';
 import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
 import { REQUEST_PATH, REQUEST_READERS } from '../../lib/stockRequests';
 import { PanelIdentity } from '../../components/shell/PanelIdentity';
@@ -181,6 +183,22 @@ import { TwoFactorRequiredNotice } from './account/TwoFactorRequiredNotice';
 
 const DRAWER = 248;
 /** Daraltılmış menünün (simge şeridi) genişliği. */
+/**
+ * Dokunmatik ekranda süzgeç etiketi, tablo başlığından sıralama ve satırdaki ad
+ * bağlantısı da en az 44 px olur; pencereler sayfanın dışına çizildiği için genel yazılır.
+ */
+const panelTouch = (
+  <GlobalStyles
+    styles={{
+      '@media (any-pointer: coarse)': {
+        '.MuiChip-root.MuiChip-clickable': { minHeight: TOUCH_TARGET, minWidth: TOUCH_TARGET, paddingInline: 4 },
+        '.MuiTableCell-head .MuiTableSortLabel-root': { minHeight: TOUCH_TARGET },
+        '.MuiTableCell-root button.MuiLink-root': { minHeight: TOUCH_TARGET },
+      },
+    }}
+  />
+);
+
 const RAIL = 64;
 
 const collapsedKey = (scope: string) => `panel.menu.dar.${scope}`;
@@ -762,6 +780,7 @@ function PanelShell({ pos }: { pos: boolean }) {
 
   return (
     <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)', pr: 'var(--assistant-dock, 0px)', '@media print': { pr: 0 } }}>
+      {panelTouch}
       {/* LanguageDirection sağdan sola dillerde menüyü ve kenarlığı birlikte çevirir. */}
       <ThemeProvider theme={navTheme}>
       <Drawer
