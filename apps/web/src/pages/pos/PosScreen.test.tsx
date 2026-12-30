@@ -857,6 +857,17 @@ describe('satış ekranı (/satis)', () => {
         await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
       });
 
+      it('"Açık bırak"a çift dokunuş alttaki masaya geçmez: ekran bir an örtülü kalır, sonra çıkar', async () => {
+        await leaving({ askQuickExit: true }, taze);
+        await gonder();
+        fireEvent.click(within(await screen.findByRole('dialog', ask)).getByRole('button', { name: 'Açık bırak' }));
+        expect(screen.getByRole('dialog', { name: 'Kaydediliyor…', hidden: true })).toBeVisible();
+        await new Promise(r => setTimeout(r, 250));
+        expect(screen.getByRole('dialog', { name: 'Kaydediliyor…', hidden: true })).toBeVisible();
+        await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      });
+
       it('ayar kapalıyken sormadan çıkar', async () => {
         await leaving({}, taze);
         await gonder();

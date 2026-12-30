@@ -1928,7 +1928,7 @@ export function SaleScreen({
     setMultDraft('');
   }, [clearMultiplier, setMultDraft, tr]);
 
-  function requestLeave(next?: () => void, asked = false) {
+  function requestLeave(next?: () => void, asked = false, after?: Promise<unknown>) {
     if (!next || sending) return;
     if (ticket.busy || (queued && online)) {
       setNotice({ severity: 'warning', text: tr('Önce bekleyen işlemin tamamlanmasını bekleyin.', 'Wait for the pending operation.') });
@@ -1945,7 +1945,7 @@ export function SaleScreen({
     if (!asked && asksUnpaid(lines.length)) return setUnpaid({ next, id });
     setUnpaid(undefined);
     setSending(true);
-    void lease.release().then(() => { if (stillOn(id)) next(); }, fail).finally(() => setSending(false));
+    void lease.release().then(() => after).then(() => { if (stillOn(id)) next(); }, fail).finally(() => setSending(false));
   }
 
   const asksUnpaid = (left: number) => settings.askQuickExit && !!view && isOpenQuickSale(view) && left > 0 && !view.customerName?.trim();
@@ -1956,11 +1956,15 @@ export function SaleScreen({
   }
 
   function leaveOpen() {
-    if (!unpaid) return;
+    if (!unpaid || sending) return;
+    const { next, id, sent } = unpaid;
+    // Çift dokunuşun ikincisi kapanan pencerenin altındaki masaya geçmesin: ekran bir an örtülü kalır.
+    const uncovered = new Promise(resolve => setTimeout(resolve, 400));
+    if (!sent) return requestLeave(next, true, uncovered);
     // Sipariş az önce gönderildi ve kilit bırakıldı; ekrandaki kopya bunu henüz bilmeyebilir, yeniden sorulmaz.
-    if (!unpaid.sent) return requestLeave(unpaid.next, true);
     setUnpaid(undefined);
-    unpaid.next();
+    setSending(true);
+    void uncovered.then(() => { if (stillOn(id)) next(); }).finally(() => setSending(false));
   }
 
   async function decideLeave(discard: boolean) {
