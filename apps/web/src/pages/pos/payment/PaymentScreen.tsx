@@ -204,7 +204,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
   // Yarım payın yerine bütün hesabı ödeme kısayollarına göndermeyin.
   const halfSelected = !selectedPerson && [...selection.values()].some(q => q === 0.5);
   const [lostShare, setLostShare] = useState<string>();
-  const halfBlocked = halfSelected && (!p.online || !!p.blocked);
+  const currentShare = JSON.stringify([shareKey, t?.version, p.currency]);
+  const previousShare = useRef(currentShare);
+  const halfBlocked = halfSelected && (!p.online || !!p.blocked || previousShare.current !== currentShare);
+  useEffect(() => { previousShare.current = currentShare; }, [currentShare]);
   useEffect(() => {
     if (!p.open) setLostShare(undefined);
     else if (halfBlocked) {
@@ -383,6 +386,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   };
 
   const toggle = (l: TicketLine) => {
+    if (!selection.size && p.online && !p.blocked) setLostShare(undefined);
     if (split) {
       setText('');
       setFresh(false);
@@ -489,7 +493,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
       )}
       {reviewShare && <Alert severity="warning" sx={{ flexShrink: 0 }}
         action={!selection.size && <Button disabled={p.busy} onClick={clearSelection} sx={{ minHeight: 44 }}>{tr('Kalem seçimini kaldır', 'Clear item selection')}</Button>}>
-        {tr('Bağlantı değişti. Ödemeden önce kalem seçimini kaldırıp yeniden seçin.', 'Connection changed. Clear and reselect the items before paying.')}
+        {tr('Bağlantı veya adisyon değişti. Ödeme için kalemleri yeniden seçin.', 'Connection or ticket changed. Reselect the items before paying.')}
       </Alert>}
       {historyConflict ? (
         <Alert severity="error" sx={{ m: 2 }}>{p.blocked ?? 'Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.'}</Alert>

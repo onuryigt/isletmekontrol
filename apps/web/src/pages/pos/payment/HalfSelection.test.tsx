@@ -7,14 +7,17 @@ import { makeTheme } from '../../../theme';
 import { PaymentScreen } from './PaymentScreen';
 import { type Method, paySettings } from './paymentModel';
 
-it.each([7500, 8000])('yarım pay kesintiden sonra bakiyeye dönmez (%i)', async amount => {
+it.each([
+  { cut: true, amount: 7500 }, { cut: true, amount: 8000 },
+  { cut: false, amount: 8000 }, { cut: false, amount: 7000 }, { cut: false, amount: 7500 },
+])('yarım pay eski seçimle ödenemez (%j)', async ({ cut, amount }) => {
   const actor = userEvent.setup();
   const choose = vi.fn();
   const cash: Method = { id: 'cash', name: 'Nakit', kind: 'CASH' };
   const card: Method = { id: 'card', name: 'Kredi kartı', kind: 'CARD' };
-  function view(online: boolean, total = 7500) {
+  function view(online: boolean, total = 7500, version = 1) {
     const ticket = {
-      id: 'ticket', status: 'OPEN', number: 1, version: online && total !== 7500 ? 2 : 1,
+      id: 'ticket', status: 'OPEN', number: 1, version,
       total, remaining: total, paidTotal: 0, pendingTotal: 0, payments: [],
       lines: [{ id: 'line', name: 'Tost', kind: 'ITEM', quantity: 1, children: [], total, displayTotal: total, unitPrice: total }],
     } as unknown as Ticket;
@@ -31,9 +34,11 @@ it.each([7500, 8000])('yarım pay kesintiden sonra bakiyeye dönmez (%i)', async
     await actor.click(screen.getByRole('button', { name: /^Tost · 1\/2/ }));
   };
   await selectHalf();
-  rerender(view(false));
-  await actor.keyboard('{F8}{F9}');
-  rerender(view(true, amount));
+  if (cut) {
+    rerender(view(false));
+    await actor.keyboard('{F8}{F9}');
+  }
+  rerender(view(true, amount, cut && amount === 7500 ? 1 : 2));
   await actor.keyboard('{F8}{F9}');
   expect(choose).not.toHaveBeenCalled();
   await actor.click(screen.getByRole('button', { name: 'Kalem seçimini kaldır' }));

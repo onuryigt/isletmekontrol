@@ -10,7 +10,7 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "Pay with {method}": ["Mit {method} zahlen", "Payer avec {method}", "الدفع باستخدام {method}", "Pagar con {method}"],
   "Continue with updated amount": ["Mit neuem Betrag fortfahren", "Continuer avec le nouveau montant", "المتابعة بالمبلغ المحدّث", "Continuar con el importe actualizado"],
   "Clear item selection": ["Artikelauswahl aufheben", "Effacer la sélection des articles", "إلغاء تحديد الأصناف", "Borrar selección de artículos"],
-  "Connection changed. Clear and reselect the items before paying.": ["Verbindung geändert. Auswahl aufheben und Artikel vor der Zahlung erneut auswählen.", "Connexion modifiée. Effacez la sélection puis choisissez à nouveau les articles avant de payer.", "تغيّر الاتصال. ألغِ التحديد ثم اختر الأصناف مجددًا قبل الدفع.", "La conexión ha cambiado. Borra la selección y vuelve a elegir los artículos antes de cobrar."],
+  "Connection or ticket changed. Reselect the items before paying.": ["Verbindung oder Rechnung geändert. Artikel vor der Zahlung erneut auswählen.", "Connexion ou note modifiée. Sélectionnez à nouveau les articles avant de payer.", "تغيّر الاتصال أو الحساب. أعد اختيار الأصناف قبل الدفع.", "Ha cambiado la conexión o la cuenta. Vuelve a elegir los artículos antes de cobrar."],
   "Partial payment": ["Teilzahlung", "Paiement partiel", "دفعة جزئية", "Pago parcial"],
   "Pay by item": ["Nach Position zahlen", "Payer par article", "الدفع حسب الصنف", "Pago por artículo"],
   "Split payment": ["Geteilte Zahlung", "Paiement partagé", "دفع مقسّم", "Pago dividido"],
