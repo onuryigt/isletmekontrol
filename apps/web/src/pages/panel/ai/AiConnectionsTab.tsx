@@ -241,7 +241,7 @@ export function AiConnectionsTab() {
         <Grid size={{ xs: 12, md: 4 }}>
           <SectionCard title={t('Önce okur, yazmayı siz açarsınız')}>
             <Typography variant="body2" color="text.secondary">
-              {t('Bağlantı yalnız okuyarak başlar. Yazmayı açarsanız asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerisi sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.')}
+              {t('Bağlantı yalnız okuyarak başlar. Yazmayı açarsanız asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart, stok ve reçete önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.')}
             </Typography>
           </SectionCard>
         </Grid>
@@ -462,7 +462,7 @@ export function AiConnectionsTab() {
       <ConfirmDialog
         open={!!confirmWrite}
         title={t('Bu bağlantıda yazma açılsın mı?')}
-        text={t('"{baglanti}" bundan sonra sizin yetkinizle fatura ve tahsilat taslağı, vardiya taslağı yazabilir; cari kart açma ve güncelleme önerileri onayınızı bekler. Her yazma "Son yazma işlemleri"nde görünür ve denetim kaydına geçer.', { baglanti: confirmWrite?.name ?? '' })}
+        text={t('"{baglanti}" bundan sonra sizin yetkinizle fatura ve tahsilat taslağı, vardiya taslağı yazabilir; cari kart, stok ve reçete önerileri onayınızı bekler. Her yazma "Son yazma işlemleri"nde görünür ve denetim kaydına geçer.', { baglanti: confirmWrite?.name ?? '' })}
         confirmLabel={t('Yazmayı aç')}
         busy={toggle.isPending}
         onConfirm={() => confirmWrite && toggle.mutate({ id: confirmWrite.id, enabled: true }, { onSuccess: () => setConfirmWrite(null) })}
