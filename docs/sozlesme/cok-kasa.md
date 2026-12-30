@@ -72,3 +72,14 @@ Teslimatı başka kasanın cihazı yazmış olabilir. Kurye vardiyası kapatıl�
 ## Yapılmayanlar
 
 X raporunda tek açılış süzgeci, panelde dönem için kasa toplamları, kurye vardiyası kapanırken başka kasa seçme ve kasa başına ayrı süre sınırı.
+
+## Aynı anda süren yetki denetimi
+
+Kasa açılırken yirmi kadar okuma isteği birlikte gelir. Aynı cihaz ve aynı oturumun o anda **süren** terminal, oturum ve yetki denetimi bu istekler arasında paylaşılır (`PosAuthService.staff`).
+
+- Yalnız `GET` isteklerinde. Satış, ödeme ve öteki yazma istekleri her zaman kendi denetimini yapar.
+- Denetim bitince silinir; hiçbir sonuç saklanmaz, sonraki istek baştan denetlenir.
+- Denetim başladıktan sonra hesaba bir şey yazıldıysa (oturum kapatma, PIN, yetki, terminal) yeni istek ona katılmaz (`db/write-mark.ts`). İz süreç içidir: başka bir süreçteki yazma, o anda süren tek denetimin ömrü kadar (en çok bir istek süresi) geç görülebilir.
+- Tanılama hesabı ve şube bilgisi her isteğin kendi bağlamına ayrıca yazılır.
+
+Yerel ölçüm (25 tur, ortanca): 17 istek 725 ms yerine 275 ms, 51 istek 2.131 ms yerine 678 ms. Aynı oturumla ölçüldü; ayrı kasalar birbirinin denetimini paylaşmaz.
