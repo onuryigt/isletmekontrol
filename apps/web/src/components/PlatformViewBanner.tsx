@@ -45,6 +45,8 @@ export function PlatformViewBanner() {
         <Typography sx={{ flexGrow: 1 }} fontWeight={600}>
           {view.memberName
             ? translate('Paneli {ad} gözünden, salt okunur görüyorsunuz. Görüntüleme {saat} saatinde biter.', { ad: view.memberName, saat: timeOf(view.expiresAt) })
+            : view.businessName
+            ? translate('{hesap} hesabının yalnız {isletme} işletmesini salt okunur görüntülüyorsunuz. Oturum {saat} saatinde kapanır.', { hesap: view.accountName, isletme: view.businessName, saat: timeOf(view.expiresAt) })
             : translate('{hesap} hesabını salt okunur görüntülüyorsunuz. Oturum {saat} saatinde kapanır.', { hesap: view.accountName, saat: timeOf(view.expiresAt) })}
         </Typography>
         <Button

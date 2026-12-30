@@ -64,6 +64,8 @@ export interface Hold {
   status: string;
   startsAt: Date;
   endsAt: Date;
+  partySize: number;
+  /** Onaylı ama masası seçilmemiş kayıtta boştur. */
   tableIds: string[];
   ticket?: LiveTicket;
 }
@@ -85,7 +87,7 @@ export async function holdsIn(tx: Tx, s: Pick<BranchScope, 'accountId' | 'branch
         { status: 'SEATED', startsAt: { gt: plus(from, -2 * MAX_DURATION) }, OR: [{ startsAt: { lt: to } }, { seatedAt: { lt: to } }] },
       ],
     },
-    select: { id: true, status: true, startsAt: true, endsAt: true, seatedAt: true, ticketId: true, tables: { select: { tableId: true }, orderBy: { sortOrder: 'asc' } } },
+    select: { id: true, status: true, startsAt: true, endsAt: true, seatedAt: true, partySize: true, ticketId: true, tables: { select: { tableId: true }, orderBy: { sortOrder: 'asc' } } },
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
   });
   const tickets = await liveTickets(tx, s.accountId, rows.flatMap((r) => (r.status === 'SEATED' && r.ticketId ? [r.ticketId] : [])));

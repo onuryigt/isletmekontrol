@@ -20,6 +20,8 @@ module.exports = {
       rootDir: 'test',
       testRegex: '.*\\.e2e-spec\\.ts$',
       globalSetup: '<rootDir>/global-setup.ts',
+      // Gün dönümünde başlayacak dosya geçişin bitmesini bekler.
+      setupFiles: ['<rootDir>/gece-yarisi.js'],
       setupFilesAfterEnv: ['<rootDir>/etki-kaydi.js'],
     },
   ],

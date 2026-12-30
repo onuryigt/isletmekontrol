@@ -19,9 +19,9 @@ import { tmsg } from '../i18n/msg';
 // ---------------------------------------------------------------------------
 
 /** Türkçe asıl addır (`name`); bunlar ek dillerdir. */
-export const I18N_LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar'] as const;
+export const I18N_LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar', 'es'] as const;
 /** Sonradan eklenen diller: eski ekran bunları bilmez ve göndermez (bkz. `mergeI18n`). */
-const LATER_LANGS = ['de', 'fr', 'ar'] as const;
+const LATER_LANGS = ['de', 'fr', 'ar', 'es'] as const;
 export type I18nLang = (typeof I18N_LANGS)[number];
 export type I18nNames = Partial<Record<I18nLang, string>>;
 

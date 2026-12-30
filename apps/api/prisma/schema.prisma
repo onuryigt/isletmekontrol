@@ -380,6 +380,7 @@ model Account {
   posSlides               PosSlide[]
   posCustomerDisplays     PosCustomerDisplay[]
   posReservations         PosReservation[]
+  posReservationPages PosReservationPage[]
   posReservationTables    PosReservationTable[]
   posReservationTickets   PosReservationTicket[]
   posWaiterCalls          PosWaiterCall[]
@@ -573,6 +574,7 @@ model Branch {
   posChannelRequests PosChannelRequest[]
   posCustomerRows PosCustomer[]
   posReservationRows PosReservation[]
+  posReservationPage PosReservationPage?
   posAddressRows PosAddress[]
   posCourierShiftRows PosCourierShift[]
   posDeliveryRows PosDelivery[]
@@ -2853,6 +2855,8 @@ model PlatformViewSession {
   adminUserId  String    @map("admin_user_id") @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
   viewedUserId String    @map("viewed_user_id") @db.Uuid
+  /// Doluysa görüntüleme bu işletmeyle sınırlıdır. İlişki yok: işletme silinse de sınır kalkmaz.
+  businessId   String?   @map("business_id") @db.Uuid
   reason       String
   startedAt    DateTime  @default(now()) @map("started_at")
   expiresAt    DateTime  @map("expires_at")
@@ -5059,6 +5063,8 @@ model PlanningRule {
   consecutiveMode    PlanningRuleMode @default(WARN) @map("consecutive_mode")
   /// Haftalık çalışma sınırı aşılınca: uyar ya da vardiyayı yazdırma.
   weeklyMode         PlanningRuleMode @default(WARN) @map("weekly_mode")
+  /// Kişi ya da rolün günlük sınırı aşılınca: uyar ya da vardiyayı yazdırma.
+  dailyMode          PlanningRuleMode @default(WARN) @map("daily_mode")
   updatedById        String?          @map("updated_by_id") @db.Uuid
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
@@ -7218,6 +7224,8 @@ model ApiKey {
   createdByName String?     @map("created_by_name")
   /// Günlük (İstanbul günü) kabul edilen istek tavanı; aşılınca 429. Boş: tavan yok.
   dailyLimit    Int?        @map("daily_limit")
+  /// Bu ana kadar kapalı okuma grubu ve dolan tavan engellenmez, istek kaydına nedeniyle düşer. Boş: engellenir.
+  monitorUntil  DateTime?   @map("monitor_until")
   /// Verilen veri grupları (SALES, STAFF, STOCK, CATALOG, CATALOG_WRITE, CUSTOMERS_WRITE, ORDERS_WRITE, TICKETS_WRITE, TICKETS_PAY). Boş dizi: ayrım gelmeden önceki anahtar; yalnız ilk üçünü kapsar.
   dataGroups    String[]    @default([]) @map("data_groups")
   /// Bu anahtar yenilemeyle açıldıysa yerine geçtiği anahtar; eskisi `expiresAt` anında kapanır.
@@ -7361,7 +7369,7 @@ model ApiRequestLog {
   path       String
   status     Int
   durationMs Int      @map("duration_ms")
-  /// Reddedilen istekte neden kodu (bkz. src/api-access/reasons.ts).
+  /// Reddedilen istekte neden kodu; geçen istekte doluysa izleme kipi olmasa bu nedenle engellenecekti.
   reason     String?
   isWrite    Boolean  @default(false) @map("is_write")
   createdAt  DateTime @default(now()) @map("created_at")
@@ -7949,6 +7957,9 @@ model MemberSecurity {
   accountId          String    @map("account_id") @db.Uuid
   /// Bu andan önce açılmış oturumlar bu hesapta geçersizdir.
   sessionsValidAfter DateTime? @map("sessions_valid_after")
+  /// Telefon uygulamasından girişi durdurulduysa zamanı ve durduran; boşsa açık.
+  appStoppedAt       DateTime? @map("app_stopped_at")
+  appStoppedByName   String?   @map("app_stopped_by_name")
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -10182,6 +10193,15 @@ model PosPromotion {
   conditions         Json?
   /// Haftalık program [{weekday, start, end}]; doluysa weekdays/dailyStart/dailyEnd yerine geçer.
   schedule           Json?
+  // ---- Müşteri uygulamasındaki görünümü; kasadaki kuralı değiştirmez ----
+  /// Uygulamada listelenmez, kasada geçerli kalır.
+  appHidden          Boolean   @default(false) @map("app_hidden")
+  appFeatured        Boolean   @default(false) @map("app_featured")
+  /// Sabit sıra (1 en üst); boş: sabit değil.
+  appPin             Int?      @map("app_pin")
+  /// Müşterinin okuduğu açıklama ve koşullar. `description` personel notudur, müşteriye gitmez.
+  appText            String?   @map("app_text")
+  appImageUrl        String?   @map("app_image_url")
   archivedAt         DateTime? @map("archived_at")
   updatedByName      String?   @map("updated_by_name")
   createdAt          DateTime  @default(now()) @map("created_at")
@@ -10758,7 +10778,7 @@ model PosSlide {
   archivedAt  DateTime? @map("archived_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
-  /// k-cihaz: hangi ekranda döner: PAY (müşteri ekranı), KIOSK (kiosk bekleme ekranı), BOTH.
+  /// k-cihaz: hangi ekranda döner: PAY (müşteri ekranı), KIOSK (kiosk bekleme ekranı), BOTH (ikisi), QR (QR menünün üstündeki afiş).
   screen      String    @default("PAY")
 
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -10978,6 +10998,34 @@ model PosCustomer {
 }
 
 /// Rezervasyon ve bekleme listesi (docs/sozlesme/rezervasyon.md).
+/// Şubenin herkese açık rezervasyon sayfası. Satır yoksa sayfa kapalıdır.
+model PosReservationPage {
+  branchId        String   @id @map("branch_id") @db.Uuid
+  accountId       String   @map("account_id") @db.Uuid
+  enabled         Boolean  @default(false)
+  stepMinutes     Int      @map("step_minutes")
+  noticeMinutes   Int      @map("notice_minutes")
+  daysAhead       Int      @map("days_ahead")
+  maxParty        Int      @map("max_party")
+  durationMinutes Int      @map("duration_minutes")
+  /// Son oturma saati kapanıştan bu kadar dakika öncedir.
+  lastMinutes     Int      @map("last_minutes")
+  /// Misafirin arayacağı numara; sayfada görünür.
+  phone           String?
+  /// Misafirin sayfada okuduğu not.
+  note            String?
+  version         Int      @default(1)
+  updatedByName   String?  @map("updated_by_name")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "pos_reservation_pages_branch_fkey")
+
+  @@unique([accountId, branchId])
+  @@map("pos_reservation_pages")
+}
+
 model PosReservation {
   id            String    @id @default(uuid()) @db.Uuid
   accountId     String    @map("account_id") @db.Uuid
@@ -11006,6 +11054,8 @@ model PosReservation {
   createdByName String    @map("created_by_name")
   updatedByName String?   @map("updated_by_name")
   version       Int       @default(1)
+  /// Misafir internet sayfasından kendisi istedi.
+  online        Boolean   @default(false)
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
@@ -11351,6 +11401,9 @@ model PosQrVisit {
   createdAt   DateTime @default(now()) @map("created_at")
   itemId      String?  @map("item_id") @db.Uuid
   sessionHash String   @map("session_hash")
+  /// Bakılan menü görünümü; `menuKnown` açıkken boşsa ana menü, kapalıyken bilinmiyor.
+  menuId      String?  @map("menu_id") @db.Uuid
+  menuKnown   Boolean  @default(false) @map("menu_known")
 
   @@index([accountId, branchId])
   @@map("pos_qr_visits")
@@ -11671,6 +11724,8 @@ model PosRevenueCenter {
   branchId   String    @map("branch_id") @db.Uuid
   name       String
   sortOrder  Int       @default(0) @map("sort_order")
+  /// Merkezde çalışan üyelikler: kasada yalnız bu merkezin bölümlerini görürler. Boşsa kısıt yok.
+  memberIds  String[]  @default([]) @map("member_ids") @db.Uuid
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
@@ -12034,6 +12089,8 @@ model SupportAccessCode {
   digest    String   @unique
   minutes   Int
   expiresAt DateTime @map("expires_at")
+  /// Doluysa görevli yalnız bu işletmeyi görür. İlişki yok: işletme silinirse kod açılmaz.
+  businessId String?  @map("business_id") @db.Uuid
   account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   issuer    User     @relation(fields: [issuerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 

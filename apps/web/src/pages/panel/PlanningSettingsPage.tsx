@@ -561,13 +561,13 @@ function StaffingDialog({ branchId, rule, onClose }: { branchId: string; rule?: 
 
 function RulesTab({ businessId }: { businessId: string }) {
   const rules = usePlanningRules(businessId);
-  const [form, setForm] = useState<{ rest: string; restMode: PlanningMode; limited: boolean; days: string; consecutiveMode: PlanningMode; weeklyMode?: PlanningMode } | null>(null);
+  const [form, setForm] = useState<{ rest: string; restMode: PlanningMode; limited: boolean; days: string; consecutiveMode: PlanningMode; weeklyMode?: PlanningMode; dailyMode?: PlanningMode } | null>(null);
   const [saved, setSaved] = useState(false);
   const save = useAccountMutation((api, body: object) => api.put<PlanningRules>('/planning/rules', body), PLANNING_KEYS);
   const data = rules.data;
   useEffect(() => {
     if (data && data.businessId === businessId) {
-      setForm({ rest: String(data.minRestHours), restMode: data.restMode, limited: data.maxConsecutiveDays !== null, days: String(data.maxConsecutiveDays ?? 6), consecutiveMode: data.consecutiveMode, weeklyMode: data.weeklyMode });
+      setForm({ rest: String(data.minRestHours), restMode: data.restMode, limited: data.maxConsecutiveDays !== null, days: String(data.maxConsecutiveDays ?? 6), consecutiveMode: data.consecutiveMode, weeklyMode: data.weeklyMode, dailyMode: data.dailyMode });
     }
   }, [data, businessId]);
   if (rules.isPending) return <Loading />;
@@ -584,7 +584,7 @@ function RulesTab({ businessId }: { businessId: string }) {
     e.preventDefault();
     if (problem) return;
     save.mutate(
-      { businessId, minRestHours: rest, restMode: form.restMode, maxConsecutiveDays: form.limited ? days : null, consecutiveMode: form.consecutiveMode, ...(form.weeklyMode ? { weeklyMode: form.weeklyMode } : {}) },
+      { businessId, minRestHours: rest, restMode: form.restMode, maxConsecutiveDays: form.limited ? days : null, consecutiveMode: form.consecutiveMode, ...(form.weeklyMode ? { weeklyMode: form.weeklyMode } : {}), ...(form.dailyMode ? { dailyMode: form.dailyMode } : {}) },
       { onSuccess: () => setSaved(true) },
     );
   };
@@ -595,16 +595,14 @@ function RulesTab({ businessId }: { businessId: string }) {
         <Stack spacing={3}>
           <ErrorAlert error={save.error} />
           {locked && <Alert severity="info">{translate('Bu kuralları yalnız işletme ayarlarını düzenleme yetkisi olanlar değiştirebilir.')}</Alert>}
-          <Alert severity="info">
-            {translate('Günlük saat sınırı · Uyar')}<br />
-            {!form.weeklyMode && (
-              <>
-                {translate('Haftalık saat sınırı · Uyar')}
-                <br />
-              </>
-            )}
-            {translate('Kişi, rol veya işletme sınırı aşılırsa vardiyayı kaydetmeden önce onay istenir.')}
-          </Alert>
+          {(!form.weeklyMode || !form.dailyMode) && (
+            <Alert severity="info">
+              {[!form.dailyMode && translate('Günlük saat sınırı · Uyar'), !form.weeklyMode && translate('Haftalık saat sınırı · Uyar')].filter(Boolean).map((line) => (
+                <div key={String(line)}>{line}</div>
+              ))}
+              {translate('Kişi, rol veya işletme sınırı aşılırsa vardiyayı kaydetmeden önce onay istenir.')}
+            </Alert>
+          )}
           {!data.saved && <Alert severity="info">{translate('Henüz kural kaydedilmedi; varsayılanlar geçerli: {n} saat dinlenme uyarısı, ardışık gün denetimi kapalı.', { n: data.defaults.minRestHours })}</Alert>}
           <Box>
             <Typography variant="subtitle1" component="h2" fontWeight={600}>
@@ -642,6 +640,17 @@ function RulesTab({ businessId }: { businessId: string }) {
                 {translate('Kişinin, rolünün ya da işletmenin haftalık sınırından düşük olanı geçerlidir.')}
               </Typography>
               <ModeField label={translate('Haftalık sınır aşılınca')} value={form.weeklyMode} onChange={(v) => patch({ weeklyMode: v })} disabled={locked} />
+            </Box>
+          )}
+          {form.dailyMode && (
+            <Box>
+              <Typography variant="subtitle1" component="h2" fontWeight={600}>
+                {translate('Günlük saat sınırı')}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                {translate('Kişinin ya da rolünün sınırlarındaki günlük en fazla süre geçerlidir; ikisi de boşsa denetlenmez. Aynı günün vardiyaları toplanır.')}
+              </Typography>
+              <ModeField label={translate('Günlük sınır aşılınca')} value={form.dailyMode} onChange={(v) => patch({ dailyMode: v })} disabled={locked} />
             </Box>
           )}
           {problem && <Alert severity="warning">{problem}</Alert>}

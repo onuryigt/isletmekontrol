@@ -292,6 +292,7 @@ export interface StartedView {
   viewSessionId: string;
   accountId: string;
   accountName: string;
+  businessName?: string;
   expiresAt: string;
 }
 
@@ -303,7 +304,7 @@ export function openViewTab(v: StartedView, open: (url: string) => void = (url) 
   const key = Math.random().toString(36).slice(2) + Date.now().toString(36);
   localStorage.setItem(
     VIEW_HANDOFF_PREFIX + key,
-    JSON.stringify({ token: v.viewToken, accountId: v.accountId, accountName: v.accountName, expiresAt: v.expiresAt, sessionId: v.viewSessionId }),
+    JSON.stringify({ token: v.viewToken, accountId: v.accountId, accountName: v.accountName, businessName: v.businessName, expiresAt: v.expiresAt, sessionId: v.viewSessionId }),
   );
   open(`/goruntule?k=${encodeURIComponent(key)}`);
 }

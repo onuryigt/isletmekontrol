@@ -118,6 +118,7 @@ const sozluk: Record<string, string> = {
   "Aynı ödeme düğmesi adı iki kez yazılmış.": "Le même nom de bouton de paiement est saisi deux fois.",
   "Ödeme düğmesindeki yöntem ya da indirim kaldırılmış. Düğmeyi düzenleyin.": "Le mode de paiement ou la remise du bouton a été supprimé. Modifiez le bouton.",
   "Bu kasanın ekranı eski, ayrı fiyatı gösteremiyor. Ekranı yenileyip yeniden deneyin.": "L’écran de cette caisse n’est pas à jour et ne peut pas afficher le prix distinct. Actualisez-le et réessayez.",
+  "Bu bölüm size açık değil.": "Cette zone ne vous est pas ouverte.",
   "Bu bölüm bu terminalde kapalı.": "Cette zone n'est pas disponible sur ce terminal.",
   "Bu adla bir fiyat listesi var.": "Une liste de prix porte déjà ce nom.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "Vous n'êtes pas autorisé à gérer les listes de prix de cette entreprise.",
@@ -1177,6 +1178,13 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "Un champ portant ce nom existe déjà.",
   "Alan bulunamadı.": "Champ introuvable.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "L’ordre contient un champ qui n’appartient pas à cet établissement.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "L’addition a été déplacée sur une autre caisse ; sa table n’a pas été changée.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "Le changement de table hors connexion doit être activé ou désactivé.",
+  "İndirim tutardan büyük olamaz.": "La remise ne peut pas dépasser le montant.",
+  "Borcun tamamı silinecekse not yazın.": "Saisissez une note pour effacer toute la dette.",
+  'Seçilen menü bu şubede yok ya da kapalı.': "Le menu choisi n’existe pas dans cet établissement ou est désactivé.",
+  'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Les commandes du personnel sont désactivées sur cette borne. Actualisez le menu.",
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "Une bannière du menu QR ne peut pas être une vidéo ; choisissez une image ou une fiche produit.",
 };
 
 export default sozluk;

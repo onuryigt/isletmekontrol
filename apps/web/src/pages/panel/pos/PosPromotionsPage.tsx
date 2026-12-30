@@ -138,6 +138,8 @@ export function PosPromotionsPage() {
   const data = promos.data && promos.data.business.id === businessId ? promos.data : undefined;
   const all = data?.promotions ?? [];
   // Üye koşulunu bilen sunucu alanı her kampanyada döner; liste boşken bilinemez, seçim yapılırsa sunucu söyler.
+  const inApp = moduleOn(access, 'LOYALTY') && all.every((p) => p.app);
+  const canUpload = canAny(access, ['MOBILE_CONTENT', 'MOBILE_NOTIFY']);
   const personal = canAny(access, LOYALTY_ALL) && moduleOn(access, 'LOYALTY') && all.every((p) => p.memberIds);
   const live = useMemo(() => all.filter((p) => !p.archived), [all]);
   const canReorder = view === 'ALL' && listing === 'priority';
@@ -191,7 +193,7 @@ export function PosPromotionsPage() {
               <UsageLine p={p} period="allTime" />
             </Stack>
           </SectionCard>
-          {editing && menuData && data && businessId && <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} personal={personal} onClose={() => setEditing(null)} />}
+          {editing && menuData && data && businessId && <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} personal={personal} inApp={inApp} canUpload={canUpload} onClose={() => setEditing(null)} />}
         </>}
     </Stack>;
   }
@@ -394,7 +396,7 @@ export function PosPromotionsPage() {
         </>
       )}
       {editing && menuData && data && businessId && (
-        <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} personal={personal} onClose={() => setEditing(null)} />
+        <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} personal={personal} inApp={inApp} canUpload={canUpload} onClose={() => setEditing(null)} />
       )}
       {coupons && data && <CouponsDialog promotion={coupons} timezone={data.business.timezone} onClose={() => setCoupons(null)} />}
       {detail && <SummaryDialog promotion={detail} onClose={() => setDetail(null)} />}

@@ -3,7 +3,7 @@
  * bölüm ve cihaz kayıtlarında durduğu için kaydetmek birkaç istektir; biri
  * başarısız olursa pencere açık kalır ve yeniden denemede kalanlar gider.
  */
-import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
+import { Autocomplete, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
@@ -20,13 +20,14 @@ interface Linkable {
   revenueCenterId?: string | null;
 }
 
-export function RevenueCenterDialog({ branchId, center, centers, areas, devices, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; onClose(): void }) {
+export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; onClose(): void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(center?.name ?? '');
   // Yalnız kullanıcının değiştirdiği kutular gider; başkasının bu arada yaptığı bağ ezilmez.
   const [links, setLinks] = useState<Record<string, boolean>>({});
+  const [memberIds, setMemberIds] = useState(() => (center?.members ?? []).map((m) => m.id));
   // Başarılı adımlar yeniden denemede tekrarlanmaz.
-  const done = useRef({ id: center?.id, name: center?.name ?? '', links: {} as Record<string, boolean> });
+  const done = useRef({ id: center?.id, name: center?.name ?? '', links: {} as Record<string, boolean>, members: memberIds });
   const linked = (x: Linkable) => links[x.id] ?? (!!center && x.revenueCenterId === center.id);
   const save = useAccountMutation(async (api) => {
     const d = done.current;
@@ -34,6 +35,10 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
     if (!d.id) d.id = (await api.post<RevenueCenter>('/pos-admin/revenue-centers', { branchId, name: wanted })).id;
     else if (wanted !== d.name) await api.patch(`/pos-admin/revenue-centers/${d.id}`, { name: wanted });
     d.name = wanted;
+    if (people && [...memberIds].sort().join() !== [...d.members].sort().join()) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { memberIds });
+      d.members = memberIds;
+    }
     for (const [path, rows] of [['areas', areas], ['terminals', devices]] as [string, Linkable[]][]) {
       for (const x of rows) {
         const on = links[x.id];
@@ -44,6 +49,8 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
       }
     }
   }, REVENUE_CENTERS_INVALIDATE);
+  // Şubeden ayrılmış ama hâlâ bağlı kişi de listede durur, kaldırılabilir.
+  const staff = [...(people ?? []), ...(center?.members ?? []).filter((m) => !people?.some((p) => p.id === m.id))];
   const refresh = () => REVENUE_CENTERS_INVALIDATE.forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
   const close = () => {
     if (save.isPending) return;
@@ -80,6 +87,22 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
           <TextField label={t('Ad')} placeholder={t('Bar')} value={name} onChange={(e) => setName(e.target.value)} disabled={save.isPending} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: REVENUE_CENTER_NAME_MAX } }} />
           {list(t('Salon bölümleri'), t('Bu şubede salon bölümü yok.'), areas)}
           {list(t('Cihazlar'), t('Bu şubede cihaz yok.'), devices)}
+          {people && (
+            <Autocomplete
+              multiple
+              options={staff}
+              value={staff.filter((p) => memberIds.includes(p.id))}
+              getOptionLabel={(p) => p.name}
+              getOptionKey={(p) => p.id}
+              isOptionEqualToValue={(a, b) => a.id === b.id}
+              disableCloseOnSelect
+              filterSelectedOptions
+              disabled={save.isPending}
+              onChange={(_, v) => setMemberIds(v.map((p) => p.id))}
+              noOptionsText={t('Kişi yok')}
+              renderInput={(params) => <TextField {...params} label={t('Burada çalışan kişiler')} helperText={t('Bağlanan kişi kasada yalnız bu merkezin bölümlerini görür. Boş: herkes bütün bölümlerde çalışır.')} />}
+            />
+          )}
           <Typography variant="body2" color="text.secondary">
             {t('Değişiklik yalnız yeni adisyonları etkiler; geçmiş raporlar aynı kalır.')}
           </Typography>

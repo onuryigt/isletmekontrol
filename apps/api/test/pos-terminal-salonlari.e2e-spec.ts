@@ -56,6 +56,51 @@ describe('terminal salonları ve adisyon numarası', () => {
     await terminal({ areaIds: [] });
   });
 
+  it('gelir merkezine bağlı kişi yalnız o merkezin bölümlerinde çalışır; bağsız kişi ve bölümsüz merkez kısıtlanmaz', async () => {
+    const api = () => k.kit.api(k.A);
+    const url = '/pos-admin/revenue-centers';
+    const list = async () => (await api().get(url).query({ branchId: k.A.branchId }).expect(200)).body;
+    const names = (f: any) => f.areas.map((a: any) => a.name).sort().reverse();
+    const waiterFloor = async () => (await k.W().get('/pos/floor').expect(200)).body;
+    const garden = (await api().post(url).send({ branchId: k.A.branchId, name: 'Bahçe barı' }).expect(201)).body;
+    const membership = async (who: () => any) => {
+      const id = (await who().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket.id;
+      return (await k.db.query('SELECT opened_by_membership_id AS id FROM pos_tickets WHERE id = $1', [id])).rows[0].id as string;
+    };
+    const waiter = await membership(k.W);
+    expect(garden.members).toEqual([]);
+    expect((await list()).people.map((p: any) => p.id)).toContain(waiter);
+
+    const link = (memberIds: string[], status = 200) => api().patch(`${url}/${garden.id}`).send({ memberIds }).expect(status);
+    expect((await link([randomUUID()], 400)).body.code).toBe('POS_REVENUE_CENTER_MEMBER_INVALID');
+    expect((await link([waiter])).body.members).toMatchObject([{ id: waiter }]);
+    // Merkezin bölümü yokken kişi salonsuz kalmaz.
+    expect(names(await waiterFloor())).toEqual(['Salon', 'Bahçe']);
+    await api().patch(`/pos/areas/${area['Bahçe'].id}`).send({ revenueCenterId: garden.id }).expect(200);
+    expect(names(await waiterFloor())).toEqual(['Bahçe']);
+    expect(names(await floor())).toEqual(['Salon', 'Bahçe']);
+
+    const openAs = (table: string, status = 200) => k.W().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: table }).expect(status);
+    const shut = (await openAs(area['Salon'].table, 403)).body;
+    expect(shut).toMatchObject({ code: 'POS_AREA_HIDDEN', message: 'Bu bölüm size açık değil.' });
+    const mine = (await openAs(area['Bahçe'].table)).body.ticket;
+    const filled = (await k.kit.cmd(k.W(), mine, { type: 'ADD_ITEM', menuItemId: k.items.cay } as any)).ticket;
+    expect((await k.kit.cmd(k.W(), filled, { type: 'MOVE_TABLE', tableId: area['Salon'].table, ...k.approve() } as any, 403)).code).toBe('POS_AREA_HIDDEN');
+
+    // Cihaz başka bölüme ayrılmışsa ikisinin ortağı; ortak yoksa kişinin kendi bölümleri.
+    await terminal({ areaIds: [area['Salon'].id] });
+    expect(names(await waiterFloor())).toEqual(['Bahçe']);
+    expect(names(await floor())).toEqual(['Salon']);
+    await terminal({ areaIds: [] });
+
+    // Bağ kalkınca ya da merkez kaldırılınca kısıt da kalkar.
+    expect((await link([])).body.members).toEqual([]);
+    expect(names(await waiterFloor())).toEqual(['Salon', 'Bahçe']);
+    await link([waiter]);
+    await api().delete(`${url}/${garden.id}`).expect(200);
+    expect(names(await waiterFloor())).toEqual(['Salon', 'Bahçe']);
+  });
+
   it('numara başlangıçtan sürer, geri gitmez ve yalnız işletme genelinde ayarlanır', async () => {
     await terminal({ ticketNumberStart: 50 }, 400);
     await k.kit.api(k.A).put('/pos/settings').send({ businessId: k.A.businessId, settings: { ticketNumberStart: 0 } }).expect(400);

@@ -11,7 +11,7 @@ jest.setTimeout(120000);
 type Row = Record<string, string | number | null>;
 describe('QR raporu: ürün süzgeci ve dosya', () => {
   let app: INestApplication, db: Client, a: DeliveryKit, b: DeliveryKit;
-  let tea: string, coffee: string, cake: string, water: string;
+  let code: string, tea: string, coffee: string, cake: string, water: string;
   const report = async (query = '') => (await a.api.get(a.panel + '/report' + query).expect(200)).body;
   const file = async (query: string, lang = 'tr') => {
     const res = await a.api.get(a.panel + '/report/export' + query).set('accept-language', lang).buffer(true).parse((r, done) => {
@@ -34,7 +34,7 @@ describe('QR raporu: ürün süzgeci ve dosya', () => {
     const drinks = await cat('Sıcak içecek');
     [tea, coffee, water, cake] = [await food('Çay', drinks), await food('=Kahve', drinks), await food('Su', drinks), await food('Kek', await cat('Tatlı'))];
     await a.save('/menu', { ...defaults.qr, published: true });
-    const code = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string | null }) => l.id === null).url.split('#')[1];
+    code = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string | null }) => l.id === null).url.split('#')[1];
     const visit = (session: string, itemId?: string) => request(app.getHttpServer()).post('/pos/qr/visit').set('x-menu-token', code).send({ session, ...(itemId ? { itemId } : {}) }).expect(201);
     const [first, second] = [randomUUID(), randomUUID()];
     const at = (hour: number) => new Date(new Date(Date.now() - 86_400_000).setUTCHours(hour, 30, 0, 0)).toISOString();
@@ -71,6 +71,41 @@ describe('QR raporu: ürün süzgeci ve dosya', () => {
     expect((await csv('?format=csv&items=' + tea)).rows).toEqual([['Çay', 'Sıcak içecek', '3', '2', '0', '100']]);
     // Tıklanmamış ürün boş tablo verir, hata vermez.
     expect((await report('?items=' + water))).toMatchObject({ products: [], categories: [], totals: { opens: 3, clicks: 0, sessions: 0 } });
+  });
+
+  it('menü süzgeci yalnız o menünün açılış ve tıklamasını sayar; dosya da süzülür', async () => {
+    const view = async (name: string, categoryIds: string[] = []) => (await a.api.post(a.panel + '/qr-menu/views').send({ name, active: true, categoryIds, itemIds: [], areaIds: [], tableIds: [], days: [] }).expect(201)).body.id as string;
+    const lunch = await view('Öğle menüsü'), old = await view('Eski menü');
+    const menu = (await request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', code).expect(200)).body;
+    expect(menu.menuId).toBeNull();
+    const visit = (body: object) => request(app.getHttpServer()).post('/pos/qr/visit').set('x-menu-token', code).send(body);
+    const [guest, other] = [randomUUID(), randomUUID()];
+    for (const body of [{ session: guest, menuId: lunch }, { session: guest, menuId: lunch, itemId: tea }, { session: guest, menuId: lunch, itemId: cake }, { session: other, menuId: null }, { session: other, menuId: null, itemId: tea }, { session: other, menuId: old }]) await visit(body).expect(201);
+    await visit({ session: guest, menuId: 'x' }).expect(400);
+    // Tanınmayan menü ziyareti düşürmez: hangi menü olduğu bilinmeyen kayıttır.
+    await visit({ session: other, menuId: randomUUID() }).expect(201);
+    const all = await report();
+    const row = (id: string | null) => all.menus.find((m: Row) => m.id === id);
+    expect(row(lunch)).toEqual({ id: lunch, name: 'Öğle menüsü', opens: 1, clicks: 2 });
+    expect(row(null)).toEqual({ id: null, name: null, opens: 1, clicks: 1 });
+    // Menü yazılmadan önceki kayıtlar uydurulmaz, ayrıca bildirilir.
+    expect(all.menuUnknown).toBe(all.totals.opens + all.totals.clicks - 6);
+    const one = await report('?menu=' + lunch);
+    expect(one).toMatchObject({ menu: lunch, totals: { opens: 1, clicks: 2, sessions: 1 } });
+    expect(one.products.map((p: Row) => p.itemId).sort()).toEqual([tea, cake].sort());
+    expect(one.hours.reduce((n: number, h: Row) => n + Number(h.shareBp), 0)).toBe(10000);
+    expect(one.menus).toEqual(all.menus);
+    expect(one.totals.feedback).toBe(all.totals.feedback);
+    expect(await report('?menu=main')).toMatchObject({ menu: 'main', totals: { opens: 1, clicks: 1, sessions: 1 } });
+    expect((await report('?menu=' + lunch + '&items=' + tea)).totals).toMatchObject({ opens: 1, clicks: 1 });
+    expect((await csv('?format=csv&menu=' + lunch)).rows).toHaveLength(2);
+    expect((await file('?menu=' + lunch)).body.toString('utf8')).toContain('Öğle menüsü');
+    // Kaldırılan menünün geçmişi seçilebilir kalır.
+    await a.api.post(a.panel + '/qr-menu/views/' + old + '/archive').expect((x) => expect(x.status).toBeLessThan(300));
+    expect((await report('?menu=' + old)).totals).toMatchObject({ opens: 1, clicks: 0 });
+    await a.api.get(a.panel + '/report?menu=abc').expect(400);
+    await a.api.get(a.panel + '/report?menu=' + randomUUID()).expect(404);
+    await db.query('DELETE FROM pos_qr_visits WHERE account_id = $1 AND created_at > now() - interval \'5 minutes\'', [a.accountId]);
   });
 
   it('Excel bütün tabloları ve özeti taşır; başlıklar istek dilindedir', async () => {

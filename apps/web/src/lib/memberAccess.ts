@@ -17,6 +17,13 @@ export interface MemberSession {
   lastSeenAt: string;
 }
 
+/** Yalnız telefon uygulamasından giriş; tarayıcı ve kasa bunun dışındadır. */
+export interface AppAccess {
+  allowed: boolean;
+  stoppedAt: string | null;
+  stoppedByName: string | null;
+}
+
 export type PhoneLinkMode = 'SETUP' | 'LOGIN';
 export interface PhoneLink {
   status: 'WAITING' | 'USED' | 'CANCELLED' | 'EXPIRED';
@@ -52,7 +59,7 @@ function useMemberQuery<T>(name: string, id: string, path: string, enabled: bool
   const { api, accountId } = useSession();
   return useQuery({ queryKey: [name, accountId, id], queryFn: () => api.get<T>(`/members/${id}/${path}`), enabled: enabled && !!accountId, retry: false, refetchInterval });
 }
-export const useMemberSessions = (id: string, enabled: boolean) => useMemberQuery<{ items: MemberSession[] }>('member-sessions', id, 'sessions', enabled);
+export const useMemberSessions = (id: string, enabled: boolean) => useMemberQuery<{ items: MemberSession[]; /** Eski sunucuda yok. */ appAccess?: AppAccess }>('member-sessions', id, 'sessions', enabled);
 /** QR ekranda açıkken durum birkaç saniyede bir sorulur. */
 export const useMemberPhoneLink = (id: string, enabled: boolean, watching: boolean) => useMemberQuery<PhoneLinkStatus>('member-phone-link', id, 'phone-link', enabled, watching ? 4000 : undefined);
 

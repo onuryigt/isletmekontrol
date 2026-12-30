@@ -27,6 +27,10 @@ const dict: Record<string, string> = {
   "Not güncellendi": "تم تحديث الملاحظة",
   "Bölüm güncellendi": "تم تحديث القسم",
   "Vardiya bu arada başka birine geçti. Sayfayı yenileyip yeniden deneyin.": "تم إسناد الوردية إلى شخص آخر في هذه الأثناء. حدّث الصفحة وحاول مرة أخرى.",
+  "{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.": "بهذه المناوبة يصل عمل {ad} في ذلك اليوم إلى {sure}؛ ولا يمكن تخطيط أكثر من {sinir} في اليوم.",
+  "Bu kişi bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.": "بهذه المناوبة يصل عمل هذا الشخص في ذلك اليوم إلى {sure}؛ ولا يمكن تخطيط أكثر من {sinir} في اليوم.",
+  "{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir. Açık vardiya olarak yayınlanır.": "بهذه المناوبة يصل عمل {ad} في ذلك اليوم إلى {sure}؛ ولا يمكن تخطيط أكثر من {sinir} في اليوم. ستُنشر كمناوبة مفتوحة.",
+  "Günlük sınır aşılırsa": "عند تجاوز الحد اليومي",
 };
 
 export default dict;

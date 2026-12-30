@@ -292,6 +292,12 @@ describe('görüntüleme sekmesi', () => {
     expect(localStorage.getItem('ik.token')).toBe('admin-own-token');
   });
 
+  it('tek işletmeyle sınırlı görüntülemede şerit o işletmeyi söyler', async () => {
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({ token: 'view-jwt', accountId: ACCOUNT_ID, accountName: 'Yılmaz Gıda', businessName: 'Kafe', expiresAt: future(30), sessionId: 'vs1' }));
+    renderApp('/hesaplar', { routes: routes() });
+    expect(await screen.findByRole('region', { name: 'Salt okunur görüntüleme' })).toHaveTextContent('Yılmaz Gıda hesabının yalnız Kafe işletmesini salt okunur görüntülüyorsunuz');
+  });
+
   it('şerit bitiş saatini yazar; müşteri erişimi kesince sekme 15 saniyelik yoklamada kapanır', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

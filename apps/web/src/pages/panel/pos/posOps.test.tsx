@@ -731,6 +731,24 @@ describe('işlem ekleri: indirim türü, zayi nedenleri, günlük (POS-4b)', () 
     expect(within(again).getByRole('button', { name: 'Kategori oranı ekle' })).toBeEnabled();
   });
 
+  it('sunucu desteklerse kategori oranı ile üst sınır birlikte kaydedilir ve korunur', async () => {
+    const user = userEvent.setup();
+    const base = scopeRoutes([scoped({ maxAmount: 5000 })]);
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: { ...base, 'GET /pos/ops': { ...(base['GET /pos/ops'] as OpsAdmin), discountRateCap: true } } });
+    await user.click(await screen.findByRole('button', { name: 'Personel indirimini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    await user.click(within(dialog).getByRole('button', { name: 'Kategori oranı ekle' }));
+    await user.click(await within(dialog).findByRole('combobox', { name: 'Kategori' }));
+    await user.click(await screen.findByRole('option', { name: 'İçecekler' }));
+    await user.type(within(dialog).getByRole('textbox', { name: 'Kategori oranı' }), '20');
+    const cap = within(dialog).getByRole('textbox', { name: 'Üst sınır' });
+    expect(cap).toHaveValue('50');
+    expect(cap).toHaveAccessibleDescription('Bu indirim bütün adisyonda bu tutarı geçmez; tutar kalemlere paylaştırılır. Boş: sınırsız.');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d1')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d1')[0].body).toEqual({ categoryRates: [{ categoryId: CAT_DRINK, value: 2000 }] });
+  });
+
   it('yalnız kategorilerde geçen indirimin genel oranı 0 olabilir, listede "%0" yazmaz', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: scopeRoutes([scoped({ value: 0, branchIds: [BRANCH2], categoryRates: [{ categoryId: CAT_DRINK, value: 5000 }] })]) });

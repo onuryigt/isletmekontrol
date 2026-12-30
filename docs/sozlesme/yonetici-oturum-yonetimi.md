@@ -36,6 +36,18 @@ Kapatma işlem kaydına yazılır, kişiye bildirim gider. "Hepsini kapat" bu he
 
 Oturumu kapatılan istemci 401 `SESSION_ENDED` alır ve giriş ekranına döner; bu davranış yeni değildir.
 
+## 1.1 Yalnız telefon uygulamasından giriş
+
+`GET /members/:id/sessions` yanıtının kökünde `appAccess: { allowed, stoppedAt, stoppedByName }`. Alan yoksa sunucu eskidir ve ekran bölümü çizmez.
+
+`PUT /members/:id/app-access` gövdesi `{ "allowed": false }` ya da `{ "allowed": true }`; yanıt aynı `appAccess` nesnesidir. Aynı değer yinelenirse hiçbir şey yazılmaz.
+
+- Durdurulunca kişi telefon uygulamasında bu hesabı açamaz: açık uygulama da, yeniden giriş yapan uygulama da `403 APP_ACCESS_STOPPED` alır. Canlı bağlantısı kapanır, telefonuna bildirim gitmez, bekleyen telefona bağlama kodu geçersiz olur ve yenisi üretilmez (`409 APP_ACCESS_STOPPED`).
+- Tarayıcı, kasa PIN'i ve kişinin başka hesapları etkilenmez. Kasaya telefonla QR okutarak giriş uygulamanın işidir; o da durur. Kasaya yalnız QR ile giren kişide ekran bunu onay penceresinde söyler.
+- Oturumlar silinmez: yeniden açılınca uygulama giriş istemeden sürer.
+- Uygulama, istemcinin kendini tanıttığı `User-Agent` ile ayrılır. Bu bir çalışma düzeni ayarıdır; kişinin hesaba girmesini kesin olarak engellemek için kişi pasife alınır.
+- İşlem kaydına yazılır (`member.app_access_changed`), kişiye haber gider.
+
 ## 2. Toplu rol, pasife alma ve geri alma
 
 `POST /members/bulk` (200)

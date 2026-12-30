@@ -25,6 +25,19 @@ const dict: Record<string, string> = {
   "Paket adisyonuna rezervasyon bağlanmaz.": "A reservation cannot be linked to a delivery check.",
   "\"{masa}\" masasına bağlı rezervasyon var (toplam {sayi}, en yakını {gun} {saat}). Önce rezervasyonlara başka masa verin ya da onları iptal edin.": "\"{masa}\" has reservations linked to it ({sayi} in total, the next on {gun} at {saat}). First move the reservations to another table or cancel them.",
   "Misafir kartı bu sırada değişti. Yeniden deneyin.": "The guest card changed in the meantime. Try again.",
+  "Rezervasyon bağlantısı geçersiz.": "The reservation link is not valid.",
+  "İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.": "Online reservations are currently closed. Please call the restaurant.",
+  "Ayarlar bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "The settings have changed in the meantime. Refresh the page and try again.",
+  "İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.": "Online reservations are for up to {n} people. For larger groups, please call the restaurant.",
+  "Onay bekleyen çok sayıda istek var. Yanıtı bekleyin ya da işletmeyi arayın.": "Too many requests are awaiting approval. Wait for a reply or call the restaurant.",
+  "Bu saat artık uygun değil. Başka bir saat seçin.": "This time is no longer available. Choose another time.",
+  "Yeni rezervasyon isteği: {şube}": "New reservation request: {şube}",
+  "Misafir rezervasyonunu iptal etti: {şube}": "Guest cancelled their reservation: {şube}",
+  "{ad}, {gün} {saat}, {n} kişi": "{ad}, {gün} {saat}, party of {n}",
+  "Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.": "This reservation can no longer be cancelled here. Please call the restaurant.",
+  "Geçerli bir telefon girin.": "Enter a valid phone number.",
+  "Adınızı girin (en çok 60 harf).": "Enter your name (up to 60 characters).",
+  "Telefonunuzu girin.": "Enter your phone number.",
 };
 
 export default dict;

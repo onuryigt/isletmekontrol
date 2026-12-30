@@ -18,6 +18,12 @@ describe('POS-1b katalog yardımcıları', () => {
       expect(normalizeI18n(names)).toEqual({ de: 'Tee', fr: 'Thé', ar: 'شاي' });
       expect(i18nOf(names)).toEqual(names);
     });
+    it('İspanyolca ad kaydolur; bilmeyen ekranın göndermediği İspanyolca silinmez', () => {
+      expect(normalizeI18n({ es: ' Té ' })).toEqual({ es: 'Té' });
+      expect(mergeI18n({ en: 'Tea', es: 'Té' }, { en: 'Hot tea', de: 'Tee' })).toEqual({ en: 'Hot tea', de: 'Tee', es: 'Té' });
+      expect(mergeI18n({ en: 'Tea', es: 'Té' }, { en: 'Tea', es: '' })).toEqual({ en: 'Tea' });
+      expect(new Set(I18N_LANGS).size).toBe(I18N_LANGS.length);
+    });
     it('eski ekranın göndermediği de, fr, ar silinmez; boş metin ve null siler', () => {
       const saved = { en: 'Tea', ru: 'Чай', de: 'Tee', fr: 'Thé', ar: 'شاي' };
       // Eski ekran yalnız bildiği dilleri gönderir; bildiği dilde tam liste kuralı değişmez.

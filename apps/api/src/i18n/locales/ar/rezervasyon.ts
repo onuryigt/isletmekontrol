@@ -25,6 +25,19 @@ const dict: Record<string, string> = {
   "Paket adisyonuna rezervasyon bağlanmaz.": "لا يمكن ربط حجز بفاتورة توصيل.",
   "\"{masa}\" masasına bağlı rezervasyon var (toplam {sayi}, en yakını {gun} {saat}). Önce rezervasyonlara başka masa verin ya da onları iptal edin.": "ترتبط بالطاولة \"{masa}\" حجوزات (المجموع {sayi}، أقربها {gun} الساعة {saat}). انقل الحجوزات أولًا إلى طاولة أخرى أو ألغِها.",
   "Misafir kartı bu sırada değişti. Yeniden deneyin.": "تغيّرت بطاقة الضيف في هذه الأثناء. حاول مرة أخرى.",
+  "Rezervasyon bağlantısı geçersiz.": "رابط الحجز غير صالح.",
+  "İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.": "الحجز عبر الإنترنت مغلق حاليًا. يرجى الاتصال بالمنشأة.",
+  "Ayarlar bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "تغيّرت الإعدادات في هذه الأثناء. حدّث الصفحة وحاول مرة أخرى.",
+  "İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.": "الحجز عبر الإنترنت لعدد أقصاه {n}. إذا كان عددكم أكبر فاتصلوا بالمنشأة.",
+  "Onay bekleyen çok sayıda istek var. Yanıtı bekleyin ya da işletmeyi arayın.": "هناك طلبات كثيرة بانتظار الموافقة. انتظر الرد أو اتصل بالمنشأة.",
+  "Bu saat artık uygun değil. Başka bir saat seçin.": "لم يعد هذا الوقت متاحًا. اختر وقتًا آخر.",
+  "Yeni rezervasyon isteği: {şube}": "طلب حجز جديد: {şube}",
+  "Misafir rezervasyonunu iptal etti: {şube}": "ألغى الضيف حجزه: {şube}",
+  "{ad}, {gün} {saat}, {n} kişi": "{ad}، {gün} {saat}، {n} أشخاص",
+  "Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.": "لم يعد إلغاء هذا الحجز ممكنًا من هنا. يرجى الاتصال بالمنشأة.",
+  "Geçerli bir telefon girin.": "أدخل رقم هاتف صالحًا.",
+  "Adınızı girin (en çok 60 harf).": "أدخل اسمك (60 حرفًا كحد أقصى).",
+  "Telefonunuzu girin.": "أدخل رقم هاتفك.",
 };
 
 export default dict;
