@@ -140,4 +140,13 @@ describe('Fiş seçenekleri: toplama, kişi başı, bahşiş ve ikinci dil', () 
     }
     await other.kit.api(other.A).put(`/pos/receipt-templates/${t.id}`).send({ version: t.version, blocks: [{ type: 'ITEMS', options: { mergeSame: true } }] }).expect(404);
   });
+
+  it('alınan bahşiş kapanan hesabın fişinde ödemenin altında yazar, toplama eklenmez', async () => {
+    await s.printSettings({ printOnCloseTable: true, printOnCloseQuick: true });
+    const t = await s.ticket(s.M(), [corba]);
+    const cash = (await s.M().get('/pos/menu/terminal').expect(200)).body.paymentMethods.find((m: { kind: string }) => m.kind === 'CASH').id;
+    await s.cmd(s.M(), await s.relock(s.M(), t.id), { type: 'PAY', paymentMethodId: cash, amount: 5_000, tip: 500, tendered: 10_000 });
+    const text = (await printJobs(k.db, t.id)).find((j) => j.kind === 'RECEIPT')!.content;
+    expect(lines(text, /GENEL|ÖDENEN|KALAN|Nakit|Bahşiş|Verilen|Para üstü/)).toEqual(['GENEL TOPLAM ₺50,00', 'ÖDENEN TUTAR ₺50,00', 'KALAN TUTAR ₺0,00', 'Nakit 50,00', 'Bahşiş 5,00', 'Verilen 100,00', 'Para üstü 45,00']);
+  });
 });

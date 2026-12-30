@@ -264,3 +264,15 @@ describe('mutfak fişinde ikinci dil', () => {
     }
   });
 });
+
+describe('ödenen bahşiş', () => {
+  const pays = (payments: BillReceiptData['payments']) => rows(print('BILL', only(defaultBlocks('BILL'), 'PAYMENTS'), bill([tea()], { payments, total: 27_000, paidTotal: 27_000 })));
+
+  it('tutarla verilen paranın arasında yazılır: satırlar para üstünü açıklar', () => {
+    expect(pays([{ name: 'Nakit', amount: 27_000, tip: 3_000, tendered: 50_000, change: 20_000 }])).toEqual(['ÖDEMELER', 'Nakit 270,00', 'Bahşiş 30,00', 'Verilen 500,00', 'Para üstü 200,00']);
+  });
+
+  it('her ödemenin bahşişi kendi satırındadır; bahşişsiz ödemede satır yok', () => {
+    expect(pays([{ name: 'Kredi kartı', amount: 13_500, tip: 1_350 }, { name: 'Yemek kartı', amount: 13_500, tip: 0 }, { name: 'Havale', amount: 100 }])).toEqual(['ÖDEMELER', 'Kredi kartı 135,00', 'Bahşiş 13,50', 'Yemek kartı 135,00', 'Havale 1,00']);
+  });
+});
