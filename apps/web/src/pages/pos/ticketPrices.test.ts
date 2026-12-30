@@ -8,7 +8,7 @@ import { expect, it } from 'vitest';
 import type { SalePackage } from '../../lib/pos';
 import { ITEM_CAY, ITEM_TOST, pkg } from './offlineTestKit';
 import { itemGroups } from '../../lib/posOptions';
-import { ticketPrices } from './ticketPrices';
+import { ticketPrices, ticketRates } from './ticketPrices';
 
 const menu: SalePackage = {
   ...pkg,
@@ -222,4 +222,15 @@ it.each([true, false])('masa menüsüne özel üründe iki kasa kısmi ödeme so
   const next = hubView(base, queue, () => undefined, { items, groups, catalog }).ticket;
   expect(current).toMatchObject({ total: 13500, paidTotal: 2500, remaining: 11000 });
   expect(hubRemaining(next)).toBe(11000);
+});
+
+it('bölüm belirlenmeden döviz sunmaz, ortak kur listesini değiştirmez', () => {
+  const currencyRates = [{ code: 'EUR', rate: 40 }, { code: 'USD', rate: 35 }];
+  const menu = { ...pkg, currencyRates, centerCurrencies: { terminal: ['EUR'], areas: [{ areaId: 'a', codes: ['USD'] }] } };
+  expect(ticketRates(menu, true)).toEqual([]);
+  expect(ticketRates(menu, true, 'a')).toEqual([{ code: 'EUR', rate: 40 }]);
+  expect(ticketRates(menu, false)).toEqual([{ code: 'USD', rate: 35 }]);
+  expect(ticketRates({ ...pkg, currencyRates }, true)).toEqual(currencyRates);
+  expect(ticketRates(null, false)).toBeUndefined();
+  expect(menu.currencyRates).toHaveLength(2);
 });

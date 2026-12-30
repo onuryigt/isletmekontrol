@@ -113,7 +113,7 @@ const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, b
 
 import { KitchenTools, useKitchenTicket, useStationEvents } from './kds/TerminalKitchen';
 
-import { locateTable, tableArea, ticketPrices } from './ticketPrices';
+import { locateTable, tableArea, ticketPrices, ticketRates } from './ticketPrices';
 
 export function SaleScreen({
   floor,
@@ -1312,7 +1312,7 @@ export function SaleScreen({
     retryCardMenu: pkgError ? refreshPkg : undefined,
     packageSale,
     currency: pkg?.terminal.currency,
-    currencyRates: verifiedMenu?.currencyRates,
+    currencyRates: ticketRates(verifiedMenu, tablePrices, areaId),
     refreshRates: refreshPkg,
     onOrderTypeRequired: requestOrderType,
     onPackageMemberRequired: id => {

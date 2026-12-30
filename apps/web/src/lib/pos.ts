@@ -733,6 +733,7 @@ interface PriceList {
 export interface SalePackage {
   centerMenus?: { terminal: string[]; areas: { areaId: string; categoryIds: string[] }[] };
   currencyRates?: { code: string; rate: number }[];
+  centerCurrencies?: { terminal: string[]; areas: { areaId: string; codes: string[] }[] };
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];
   version: string;
