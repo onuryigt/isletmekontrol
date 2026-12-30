@@ -1506,7 +1506,9 @@ export class SyncEngine {
       }
       case 'retry': {
         // Geçici ret (hesap salt okunur, şube kapalı, terminal rolü): durum düzelince aynı işlem yeniden.
-        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, attempts: 0, rebases: 0, nextAt: undefined });
+        if (shown.seq !== seq || !c.options.includes(option) || !(await this.d.outbox.retryConfirmed(shown))) {
+          throw new ApiError(409, 'Bekleyen işlemler değişti. Listeyi yeniden kontrol edin.', 'POS_QUEUE_CHANGED');
+        }
         this.d.onEvent({ type: 'resolved', entry: e, option });
         break;
       }

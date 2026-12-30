@@ -513,6 +513,23 @@ export class Outbox {
     });
   }
 
+  /** Yeniden deneme yalnız ekranda görülen ret için geçerlidir. Başka bir
+   * sekme tutar reddi almışsa eski karar bu kaydı kuyruğa döndüremez. */
+  retryConfirmed(shown: OutboxEntry): Promise<boolean> {
+    return this.serial(async () => {
+      if (shown.state !== 'conflict' || !shown.conflict?.options.includes('retry') ||
+          ('approval' in shown && shown.approval != null) ||
+          (shown.cmd && 'approval' in shown.cmd && shown.cmd.approval != null)) return false;
+      const expected = JSON.stringify(shown);
+      const next: OutboxEntry = { ...shown, state: 'queued', conflict: undefined, attempts: 0, rebases: 0, nextAt: undefined };
+      const wrote = await this.db.putIfExists<OutboxEntry>('outbox', next, current => JSON.stringify(current) === expected);
+      this.list = wrote ? this.list.map(row => row.seq === shown.seq ? next : row)
+        : (await this.db.getAll<OutboxEntry>('outbox')).sort((a, b) => a.seq - b.seq);
+      this.emit();
+      return wrote;
+    });
+  }
+
   /** Fark kararı ve kalan ödeme aynı sıra numarasında tek işlemde
    * değişir. Eski sekme ilerlemiş bir ödemeyi geri alamaz. */
   transitionPayment(entry: OutboxEntry, patch: Partial<OutboxEntry>): Promise<boolean> {

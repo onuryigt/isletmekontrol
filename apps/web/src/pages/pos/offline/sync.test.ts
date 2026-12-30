@@ -177,6 +177,45 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
 }
 
 describe('Kesintide tutar uyuşmazlığı', () => {
+  it('geçerli yeniden deneme iki sekmeden yalnız bir kez kabul edilir', async () => {
+    const factory = new IDBFactory();
+    const tabs = [setup({ db: createPosDb(factory) }), setup({ db: createPosDb(factory) })];
+    const shown = await tabs[0].outbox.add(tabs[0].base({ state: 'conflict',
+      cmd: { type: 'TREAT', lineId: uuid() },
+      conflict: { at: new Date().toISOString(), status: 403, kind: 'rejected', message: 'Salt okunur', options: ['retry'] },
+    }));
+    await tabs[1].outbox.reload();
+    const outcomes = await Promise.allSettled(tabs.map(tab => tab.engine.resolve(shown.seq, 'retry', tab.outbox.find(shown.seq))));
+    expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.find(result => result.status === 'rejected')).toMatchObject({ reason: { code: 'POS_QUEUE_CHANGED' } });
+    expect(tabs.flatMap(tab => tab.events).filter(event => event.type === 'resolved')).toHaveLength(1);
+    for (const tab of tabs) {
+      expect(tab.outbox.find(shown.seq)).toMatchObject({ state: 'queued', opId: shown.opId, cmd: shown.cmd });
+      tab.engine.stop();
+    }
+  });
+
+  it.each([false, true])('eski yeniden deneme kararı diğer sekmenin tutar reddini ezmez (IndexedDB: %s)', async persistent => {
+    const factory = new IDBFactory();
+    const db = persistent ? createPosDb(factory) : memoryDb();
+    const s = setup({ db });
+    const second = setup({ db: persistent ? createPosDb(factory) : db });
+    const cmd = { type: 'TREAT' as const, lineId: uuid(), offlineAmount: 1500 };
+    const at = new Date().toISOString();
+    const shown = await s.outbox.add(s.base({ cmd, state: 'conflict',
+      conflict: { at, status: 403, kind: 'rejected', message: 'Salt okunur', options: ['retry', 'discard'] },
+    }));
+    await second.outbox.reload();
+    const current = await second.outbox.update(shown.seq, {
+      conflict: { at, status: 409, kind: 'rejected', code: 'POS_OFFLINE_AMOUNT_CHANGED', message: 'Tutar değişti', options: ['discard'] },
+    });
+    await expect(s.engine.resolve(shown.seq, 'retry', shown)).rejects.toMatchObject({ code: 'POS_QUEUE_CHANGED' });
+    expect(s.outbox.find(shown.seq)).toEqual(current);
+    await second.outbox.reload();
+    expect(second.outbox.find(shown.seq)).toEqual(current);
+    expect(s.events.some(event => event.type === 'resolved')).toBe(false);
+  });
+
   it('toplu yanıtta atlanan nakit aynı kimlikle bekler', async () => {
     const s = setup();
     const cmd = { type: 'TREAT' as const, lineId: uuid(), offlineAmount: 1500 };
