@@ -1,3 +1,4 @@
+import { operationQuote } from './offline/operationQuote';
 import { useLanguage } from './terminalLanguage';
 /**
  * POS-10a: çakışma ekranı. Kuyruktaki bir işlem sunucuda uygulanamadığında
@@ -21,7 +22,7 @@ import { fmtRecordedMoney } from '../../lib/format';
 import { CASH_DECISION_NOTICE, type ConflictOption, OPTION_HINT, OPTION_LABEL, paymentBalanceMessage, paymentReview, payOptionText } from './offline/rebase';
 
 /** POS-10b: geri alınamayan seçenekler ikinci dokunuşla onaylanır. */
-const CONFIRM: ConflictOption[] = ['discard', 'keep_server', 'pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'];
+const CONFIRM: ConflictOption[] = ['apply_amount', 'discard', 'keep_server', 'pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'];
 
 export function ConflictDialog() {
   const off = useOffline();
@@ -39,7 +40,7 @@ export function ConflictDialog() {
         </Typography>
         <Stack spacing={2}>
           {conflicts.map((e) => (
-            <ConflictCard key={`${e.seq}-${e.opId}-${e.conflict?.code}`} entry={e} />
+            <ConflictCard key={e.conflict?.quote ? JSON.stringify(e) : `${e.seq}-${e.opId}-${e.conflict?.code}`} entry={e} />
           ))}
         </Stack>
       </DialogContent>
@@ -68,7 +69,9 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
   const items = affected.filter((x) => x.kind === 'COMMAND');
   const hasItems = items.some((x) => x.cmd?.type === 'ADD_ITEM');
   const review = entry.cmd?.type === 'PAY' && !entry.relayed && paymentReview(c.code);
-  const options: ConflictOption[] = review ? ['verify_payment'] : c.options.filter((o) => o !== 'to_new_ticket' || hasItems);
+  const quote = c.code === 'POS_OFFLINE_AMOUNT_CHANGED' && c.status === 409 && c.kind === 'rejected'
+    ? operationQuote(entry, c.quote) : undefined;
+  const options: ConflictOption[] = review ? ['verify_payment'] : c.options.filter((o) => o === 'apply_amount' ? !!quote : o !== 'to_new_ticket' || hasItems);
   const name = rt.ticketName(entry.ticketId);
 
   const pick = async (o: ConflictOption) => {
@@ -101,6 +104,10 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
   const message = pay && c.message?.startsWith('Ödeme işlenemedi: sunucuda kalan ')
     ? paymentBalanceMessage({ ...pay, currency }) : c.message;
   const text = (o: ConflictOption) => {
+    if (o === 'apply_amount' && quote) return {
+      label: translateNotice(OPTION_LABEL[o], 'Apply updated amount'),
+      hint: money(quote.expectedAmount) + ' → ' + money(quote.amount),
+    };
     if (entry.cashDiffRequest && !review) return { label: 'Onaylı kasa farkı kaydını tamamla', hint: 'Aynı kayıt gönderilir. Müşteriye ikinci kez para vermeyin.' };
     return pay ? payOptionText(o, pay, money) : { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
   };
@@ -158,7 +165,9 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
       )}
       {confirm && (
         <Alert severity="warning" sx={{ mb: 1 }}>
-          {entry.cashDiffRequest && !review
+          {confirm === 'apply_amount' && quote
+            ? <>{translateNotice('Yeni tutarı onaylayın', 'Confirm the new amount')} · <b>{money(quote.amount)}</b></>
+            : entry.cashDiffRequest && !review
             ? 'Aynı kaydı yeniden göndermek için bir kez daha dokunun.'
             : confirm === 'discard'
             ? `${dropCount} işlem gönderilmeyecek. Kim, ne zaman vazgeçti eşitleme günlüğüne yazılır. Onaylamak için yeniden dokunun.`

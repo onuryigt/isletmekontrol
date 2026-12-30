@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ConflictDialog } from './ConflictDialog';
 
 const off = vi.hoisted(() => ({
@@ -7,6 +7,31 @@ const off = vi.hoisted(() => ({
   rt: { ticketName: () => 'Masa 4', describe: () => 'Nakit', engine: { resolve: vi.fn() } },
 }));
 vi.mock('./offline/OfflineContext', () => ({ useOffline: () => off }));
+afterEach(() => { off.rt.engine.resolve.mockClear(); });
+
+it('güncel tutarı ayrı onaylatır, aynı anda gelen yeni fiyat eski kararı devralmaz', async () => {
+
+  const row = (amount: number) => ({
+    seq: 8, opId: 'treat-1', kind: 'COMMAND', offline: true, ticketId: 't', paymentCurrency: 'TRY',
+    cmd: { type: 'TREAT', lineId: 'tea', offlineAmount: 1500 }, staffName: 'Ayşe', createdAt: '2026-12-01T12:00:00Z',
+    conflict: { kind: 'rejected', code: 'POS_OFFLINE_AMOUNT_CHANGED', status: 409, options: ['apply_amount', 'discard'],
+      at: '2026-12-01T12:00:01Z', quote: { expectedAmount: 1500, amount } },
+  });
+  off.conflicts = [row(2000)];
+  const view = render(<ConflictDialog />);
+  const button = () => screen.getByRole('button', { name: /Güncel tutarla uygula/ });
+  expect(button()).toHaveTextContent(/15,00.*20,00/);
+  fireEvent.click(button());
+  expect(screen.getByRole('alert')).not.toHaveTextContent('kasa farkı');
+  const latest = row(2100);
+  off.conflicts = [latest];
+  view.rerender(<ConflictDialog />);
+  fireEvent.click(button());
+  expect(off.rt.engine.resolve).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent('21,00');
+  await act(async () => { fireEvent.click(button()); });
+  expect(off.rt.engine.resolve).toHaveBeenCalledExactlyOnceWith(8, 'apply_amount', latest);
+});
 
 it('başka ekranda kalan tutar değiştiğinde önceki iade onayı geçmez', () => {
   const row = (remaining: number) => ({

@@ -3,6 +3,8 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Apply updated amount": ["Nieuw bedrag toepassen", "Применить новую сумму", "Yangi summani qo‘llash", "Zastosuj nową kwotę", "Aplică suma actualizată", "Primeni novi iznos"],
+  "Confirm the new amount": ["Bevestig het nieuwe bedrag", "Подтвердите новую сумму", "Yangi summani tasdiqlang", "Potwierdź nową kwotę", "Confirmă suma nouă", "Potvrdite novi iznos"],
   "Print labels": ["Etiketten afdrukken", "Печать этикеток", "Yorliqlarni chop etish", "Drukuj etykiety", "Tipărește etichete", "Štampaj etikete"],
   "Labels use the current branch price.": ["Etiketten tonen de actuele vestigingsprijs.", "На этикетках указана текущая цена филиала.", "Yorliqda filialning joriy narxi ko‘rsatiladi.", "Etykiety zawierają aktualną cenę w lokalu.", "Etichetele afișează prețul curent al sucursalei.", "Etikete prikazuju trenutnu cenu u poslovnici."],
   "Item no longer on menu.": ["Artikel niet meer op de kaart.", "Товара больше нет в меню.", "Mahsulot endi menyuda yo‘q.", "Produktu nie ma już w menu.", "Produsul nu mai este în meniu.", "Artikal više nije na meniju."],
