@@ -388,16 +388,20 @@ function Choice({ label, value, onChange, on, off, children }: { label: string; 
 const PARTS: { value: ResetPart; label: string }[] = [
   { value: 'PRICE', label: tx('Şube fiyatları') },
   { value: 'AVAILABLE', label: tx('Şubede kapatılmış ürünler') },
+  { value: 'TAX', label: tx('Şubeye özel KDV oranı') },
 ];
+/** KDV oranı da değiştiyse sayısı cümlenin yanına yazılır. */
+const taxCount = (n?: number) => (n ? ` ${t('KDV oranı: {adet}.', { adet: fmtNumber(n) })}` : '');
 const toggled = <T,>(list: readonly T[], value: T) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 
 export function BranchResetDialog({ menu, ids, onClose, onDone }: { menu: MenuAdmin; ids: string[]; onClose(): void; onDone(text: string): void }) {
   const branches = menu.branches.filter((b) => b.editable);
   const [picked, setPicked] = useState(() => branches.map((b) => b.id));
-  const [parts, setParts] = useState<ResetPart[]>(PARTS.map((p) => p.value));
+  const [parts, setParts] = useState<ResetPart[]>(['PRICE', 'AVAILABLE']);
+  const shownParts = PARTS.filter((p) => p.value !== 'TAX' || menu.branchTaxReset);
   const [reason, setReason] = useState('');
   const flow = usePreviewed<BranchResetBody, BranchResetResult>(useBranchResetPreview(), useBranchReset(), (r) =>
-    onDone(r.changed ? t('{fiyat} şube fiyatı ve {durum} satış durumu merkeze döndü.', { fiyat: fmtNumber(r.prices), durum: fmtNumber(r.availability) }) : t('Seçili ürünlerde şube farkı yok.')),
+    onDone(r.changed ? t('{fiyat} şube fiyatı ve {durum} satış durumu merkeze döndü.', { fiyat: fmtNumber(r.prices), durum: fmtNumber(r.availability) }) + taxCount(r.taxes) : t('Seçili ürünlerde şube farkı yok.')),
   );
   const r = flow.result;
   return (
@@ -425,8 +429,9 @@ export function BranchResetDialog({ menu, ids, onClose, onDone }: { menu: MenuAd
         r && (
           <Stack spacing={1.5}>
             <Typography fontWeight={700}>
-              {r.changed ? t('{fiyat} şube fiyatı ve {durum} satış durumu merkeze döner.', { fiyat: fmtNumber(r.prices), durum: fmtNumber(r.availability) }) : t('Seçili ürünlerde şube farkı yok.')}
+              {r.changed ? t('{fiyat} şube fiyatı ve {durum} satış durumu merkeze döner.', { fiyat: fmtNumber(r.prices), durum: fmtNumber(r.availability) }) + taxCount(r.taxes) : t('Seçili ürünlerde şube farkı yok.')}
             </Typography>
+            {!!r.taxesKept && <Alert severity="info">{t('{adet} kayıtta şubeye özel KDV oranı var; seçmediğiniz için değişmez.', { adet: fmtNumber(r.taxesKept) })}</Alert>}
             {r.branches.length > 0 && (
               <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
                 {r.branches.map((b) => (
@@ -452,7 +457,7 @@ export function BranchResetDialog({ menu, ids, onClose, onDone }: { menu: MenuAd
           <Box component="fieldset" sx={{ border: 0, m: 0, p: 0 }}>
             <FormLabel component="legend">{t('Ne dönsün?')}</FormLabel>
             <FormGroup>
-              {PARTS.map((p) => (
+              {shownParts.map((p) => (
                 <FormControlLabel key={p.value} control={<Checkbox checked={parts.includes(p.value)} onChange={() => setParts((v) => toggled(v, p.value))} />} label={t(p.label)} />
               ))}
             </FormGroup>
@@ -477,7 +482,7 @@ export function BranchResetUndoBar({ businessId }: { businessId: string }) {
     <Box aria-live="polite">
       {result && (
         <Alert severity={result.skipped.length ? 'warning' : 'success'} onClose={() => setResult(null)} sx={{ mb: 2 }}>
-          <div>{t('{fiyat} şube fiyatı ve {durum} satış durumu geri geldi.', { fiyat: fmtNumber(result.prices), durum: fmtNumber(result.availability) })}</div>
+          <div>{t('{fiyat} şube fiyatı ve {durum} satış durumu geri geldi.', { fiyat: fmtNumber(result.prices), durum: fmtNumber(result.availability) })}{taxCount(result.taxes)}</div>
           {result.skipped.length > 0 && <div>{t('Sonradan değiştiği için dokunulmayan ürünler: {urunler}', { urunler: result.skipped.join(', ') })}</div>}
         </Alert>
       )}
@@ -504,7 +509,7 @@ export function BranchResetUndoBar({ businessId }: { businessId: string }) {
         <ConfirmDialog
           open={confirm === b.id}
           title={t('Merkeze döndürmeyi geri al')}
-          text={t('{fiyat} şube fiyatı ve {durum} satış durumu eski hâline döner. Sonradan elle değiştirilenlere dokunulmaz.', { fiyat: fmtNumber(b.prices), durum: fmtNumber(b.availability) })}
+          text={t('{fiyat} şube fiyatı ve {durum} satış durumu eski hâline döner. Sonradan elle değiştirilenlere dokunulmaz.', { fiyat: fmtNumber(b.prices), durum: fmtNumber(b.availability) }) + taxCount(b.taxes)}
           confirmLabel={t('Geri al')}
           busy={undo.isPending}
           error={undo.error}

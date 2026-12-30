@@ -534,6 +534,8 @@ export interface MenuAdmin {
   bulkMax?: number;
   /** Varsa şubeye özel KDV oranı yazılabilir. */
   branchTax?: boolean;
+  /** Merkeze döndürmede KDV oranı da seçilebilir. */
+  branchTaxReset?: boolean;
   printers?: { id: string; name: string; branchId: string; kind: string }[];
   taxGroups?: { id: string; name: string; rateBp: number }[];
   portions?: { id: string; groupId: string; name: string; barcode: string }[];

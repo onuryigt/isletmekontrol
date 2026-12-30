@@ -42,13 +42,13 @@ export class BulkEditDto extends BulkSelectionDto {
   @IsOptional() @IsInt() @Min(0) expected?: number;
 }
 
-export const RESET_PARTS = ['PRICE', 'AVAILABLE'] as const;
+export const RESET_PARTS = ['PRICE', 'AVAILABLE', 'TAX'] as const;
 export type ResetPart = (typeof RESET_PARTS)[number];
 
 export class BranchResetDto extends BulkSelectionDto {
   /** Verilmezse işletmenin bütün açık şubeleri. */
   @ValidateIf(given) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) branchIds?: string[];
-  /** Verilmezse ikisi de. */
+  /** Verilmezse fiyat ve satış durumu; KDV oranı (`TAX`) yalnız açıkça istenince döner. */
   @ValidateIf(given) @IsArray() @ArrayMinSize(1) @IsIn(RESET_PARTS, { each: true }) parts?: ResetPart[];
   @ValidateIf(value) @Transform(trim) @IsString() @Length(0, 200) reason?: string | null;
   @IsOptional() @IsInt() @Min(0) expected?: number;

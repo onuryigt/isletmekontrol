@@ -283,7 +283,7 @@ describe('Toplu katalog işleri', () => {
       await api(manager).post(`/pos/menu/branch-resets/${done.batchId}/undo`).expect(403);
       await api(B, B).post(`/pos/menu/branch-resets/${done.batchId}/undo`).expect(404);
 
-      expect(await undo(done.batchId)).toEqual({ prices: 2, availability: 2, skipped: [] });
+      expect(await undo(done.batchId)).toEqual({ prices: 2, availability: 2, taxes: 0, skipped: [] });
       expect(await rows()).toEqual(before);
       expect((await undo(done.batchId, 400)).code).toBe('POS_BATCH_UNDONE');
       expect((await history('Toplu değişiklik geri alındı')).filter((h) => h.product_name === 'Fark bir')).toHaveLength(2);
@@ -298,7 +298,7 @@ describe('Toplu katalog işleri', () => {
       const next = await reset({ ids, branchIds: [second], parts: ['PRICE'] });
       expect((await undo(first.batchId, 400)).code).toBe('POS_BATCH_NOT_LATEST');
       await undo(next.batchId);
-      expect(await undo(first.batchId)).toEqual({ prices: 0, availability: 0, skipped: ['Fark bir'] });
+      expect(await undo(first.batchId)).toEqual({ prices: 0, availability: 0, taxes: 0, skipped: ['Fark bir'] });
       expect((await rows()).find((r) => r.item_id === ids[0] && r.branch_id === second)).toMatchObject({ price: 1_777, available: false });
     });
 
@@ -310,7 +310,7 @@ describe('Toplu katalog işleri', () => {
       const done = await reset({ ids: all, branchIds: [second] });
       expect(done).toMatchObject({ cells: 5_000, prices: 5_000, availability: 5_000 });
       expect(await count()).toBe(0);
-      expect(await undo(done.batchId)).toEqual({ prices: 5_000, availability: 5_000, skipped: [] });
+      expect(await undo(done.batchId)).toEqual({ prices: 5_000, availability: 5_000, taxes: 0, skipped: [] });
       expect(await count()).toBe(5_000);
     });
   });

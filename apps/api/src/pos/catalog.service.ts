@@ -219,6 +219,7 @@ export class PosCatalogService {
         bulkMax: BULK_MAX,
         /** Şubeye özel KDV oranı yazılabilir. */
         branchTax: true,
+        branchTaxReset: true,
         /** Varsa şubenin kendi ürün sırası uçları açıktır (docs/sozlesme/sube-urun-sirasi.md). */
         branchItemOrder: true,
         /** Varsa şubenin kendi favorileri uçları açıktır (aynı sözleşme). */
