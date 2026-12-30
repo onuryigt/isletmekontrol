@@ -66,6 +66,7 @@ describe('adresteki gizli değerler', () => {
       '/public/rezervasyon/istek/:ref',
       '/public/rezervasyon/istek/:ref/cancel',
       '/public/rezervasyon/istek/:ref/review',
+      '/public/rezervasyon/istek/:ref/takvim.ics',
     ]);
   });
 

@@ -1,3 +1,4 @@
+import { icsBody, icsEsc, icsTime } from '../common/ics';
 import { randomInt } from 'node:crypto';
 import { t, type Lang } from '../i18n/dictionary';
 
@@ -172,28 +173,6 @@ export function reminderDue(s: { status: string; reminderSentAt: Date | null; st
   return s.startsAt.getTime() - s.createdAt.getTime() > REMINDER_LEAD_MS;
 }
 
-const icsEsc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
-const icsTime = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-
-/** RFC 5545 satır katlama: 75 sekizliden uzun satır bölünür, devam satırı boşlukla başlar. */
-function fold(line: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let bytes = 0;
-  for (const ch of line) {
-    const n = Buffer.byteLength(ch);
-    if (bytes + n > (out.length ? 74 : 75)) {
-      out.push(cur);
-      cur = '';
-      bytes = 0;
-    }
-    cur += ch;
-    bytes += n;
-  }
-  out.push(cur);
-  return out.map((l, i) => (i ? ` ${l}` : l));
-}
-
 /**
  * Eğitim oturumu için takvim daveti (.ics). Saatler UTC yazılır; telefon
  * takvimi kişinin saat dilimine çevirir. Bir gün önce ve bir saat önce uyarı.
@@ -237,5 +216,5 @@ export function sessionIcs(
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
-  return { filename: `egitim-${slug || 'oturum'}.ics`, body: lines.flatMap(fold).join('\r\n') + '\r\n' };
+  return { filename: `egitim-${slug || 'oturum'}.ics`, body: icsBody(lines) };
 }

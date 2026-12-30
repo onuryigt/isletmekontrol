@@ -162,10 +162,11 @@ import { PosStockOutPanelController } from './stock-out-panel.controller';
 // P3 (menü): katalog toplu işlemleri ve panelden günlük satış sınırı.
 import { PosCatalogBulkController } from './catalog-bulk.controller';
 import { PosBranchResetService } from './branch-reset.service';
+import { PosSuggestionFillService } from './suggestion-fill.service';
 import { PosCatalogBulkEditService } from './catalog-bulk-edit.service';
 import { PosCatalogBulkService } from './catalog-bulk.service';
 (POS_CONTROLLERS as unknown[]).push(PosCatalogBulkController);
-(POS_PROVIDERS as unknown[]).push(PosCatalogBulkService, PosCatalogBulkEditService, PosBranchResetService);
+(POS_PROVIDERS as unknown[]).push(PosCatalogBulkService, PosCatalogBulkEditService, PosBranchResetService, PosSuggestionFillService);
 
 // P5 (menü): Excel ile yeni ürün içe aktarma ve tam katalog dışa aktarımı.
 import { PosCatalogImportController } from './catalog-import.controller';
@@ -263,9 +264,11 @@ import { PosSetupService } from './setup/setup.service';
 // Rezervasyon, bekleme listesi ve misafir kartı: panel ve kasa uçları.
 import { OnlineReservationsController, ReservationsPanelController, ReservationsTerminalController } from './reservations/reservations.controller';
 import { OnlineReservationsService } from './reservations/online.service';
+import { ReservationMailScheduler } from './reservations/mail.scheduler';
+import { ReservationMailService } from './reservations/mail.service';
 import { ReservationsService } from './reservations/reservations.service';
 (POS_CONTROLLERS as unknown[]).push(ReservationsPanelController, ReservationsTerminalController, OnlineReservationsController);
-(POS_PROVIDERS as unknown[]).push(ReservationsService, OnlineReservationsService);
+(POS_PROVIDERS as unknown[]).push(ReservationsService, OnlineReservationsService, ReservationMailService, ReservationMailScheduler);
 
 import { ItemPackagesController, ItemPackagesTerminalController } from './packages/packages.controller';
 import { ItemPackagesService } from './packages/packages.service';

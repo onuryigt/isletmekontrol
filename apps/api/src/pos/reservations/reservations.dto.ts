@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsEmail, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { tmsg } from '../../i18n/msg';
 import { MAX_DURATION } from './time';
 
@@ -125,4 +125,6 @@ export class OnlineRequestDto {
   @Transform(trim) @IsString() @Length(2, 60, { message: tmsg('Adınızı girin (en çok 60 harf).') }) name!: string;
   @Transform(trim) @IsString() @Length(1, 20, { message: tmsg('Telefonunuzu girin.') }) phone!: string;
   @Sent() @Transform(trimText) @IsString() @MaxLength(300) note?: string | null;
+  /** Onay, değişiklik ve hatırlatma buraya gider; sayfa ancak `acceptsEmail` ise sorar. */
+  @ValidateIf((_, v) => v !== undefined && v !== null && v !== '') @Transform(trimText) @IsEmail({}, { message: 'E-posta adresi geçersiz.' }) @MaxLength(120) email?: string | null;
 }

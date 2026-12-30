@@ -99,6 +99,7 @@ import {
   POS_MENU_INVALIDATE,
   POS_PATHS,
   sameConditions,
+  menuTaxRates,
   TAX_CHOICES,
   taxBpOf,
   usePosLinkOptions,
@@ -127,6 +128,7 @@ import { BranchResetDialog, BranchResetUndoBar, BulkEditDialog } from './BulkEdi
 import { useLeaveGuard } from './leaveGuard';
 import { draggingSx, useSortable } from './Sortable';
 import { SuggestionField } from './SuggestionField';
+import { SuggestionFill } from './SuggestionFill';
 import { useOpeningOrigin } from '../OpeningReturn';
 import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
 import { BULK_MAX, type BulkRestoreResult, restoreText, selectedText, toggleAll, toggleOne, useBulkArchive, useBulkUnarchive, visibleSelection } from '../../../lib/posCatalogBulk';
@@ -332,6 +334,7 @@ export function PosCatalogPage() {
               {view === 'toplu' && (
                 <Box role="tabpanel" id="pos-cat-panel-toplu" aria-labelledby="pos-cat-tab-toplu">
                   {businessId && <UndoBatchBar businessId={businessId} />}
+                  <SuggestionFill key={businessId + '-oneri'} menu={data} />
                   <BulkPriceTab key={businessId} menu={data} />
                 </Box>
               )}
@@ -1280,7 +1283,7 @@ function ItemList({
   const unitSuffix = (i: PosMenuItem) => (i.saleUnit === 'KG' ? ' / kg' : i.saleUnit === 'LODGING' ? ' / gece' : '');
   const [copied, setCopied] = useState<PosMenuItem | null>(null);
   const catName = (id: string | null) => (id && menu.categories.some((c) => c.id === id) ? categoryPath(menu.categories, id) : translate('Kategorisiz'));
-  const own = (i: PosMenuItem) => i.branchPrices.filter((p) => p.price !== null || !p.available).length;
+  const own = (i: PosMenuItem) => i.branchPrices.filter((p) => p.price !== null || !p.available || p.taxRateBp != null).length;
   const detail = (i: PosMenuItem) => itemPath(i.id, menu.business.id);
   const share = (id: string) => {
     const s = sales?.of(id);
@@ -2224,7 +2227,7 @@ export function BranchPricesDialog({ menu, item, onClose }: { menu: MenuAdmin; i
         </DialogContentText>
         <Stack spacing={1.5}>
           {menu.branches.map((b) => (
-            <BranchPriceRow key={b.id} item={item} branch={b} />
+            <BranchPriceRow key={b.id} item={item} branch={b} rates={menu.branchTax && item.kind !== 'SET' ? menuTaxRates(menu) : null} />
           ))}
         </Stack>
       </DialogContent>
@@ -2237,10 +2240,13 @@ export function BranchPricesDialog({ menu, item, onClose }: { menu: MenuAdmin; i
   );
 }
 
-function BranchPriceRow({ item, branch }: { item: PosMenuItem; branch: MenuAdmin['branches'][number] }) {
+/** `rates`: şubede seçilebilen KDV oranları; null ise oran sorulmaz. */
+function BranchPriceRow({ item, branch, rates }: { item: PosMenuItem; branch: MenuAdmin['branches'][number]; rates: number[] | null }) {
   const current = item.branchPrices.find((p) => p.branchId === branch.id);
   const [price, setPrice] = useState(current?.price != null ? tlInput(current.price) : '');
   const [available, setAvailable] = useState(current?.available ?? true);
+  const [tax, setTax] = useState(current?.taxRateBp ?? null);
+  const taxDirty = !!rates && tax !== (current?.taxRateBp ?? null);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -2248,24 +2254,25 @@ function BranchPriceRow({ item, branch }: { item: PosMenuItem; branch: MenuAdmin
   const save = useAccountMutation((api, body: object) => api.put(`/pos/menu/items/${item.id}/branches/${branch.id}`, body), POS_MENU_INVALIDATE);
   const effective = current?.price ?? item.price;
   const priceK = price.trim() ? kurusOf(price) : null;
-  const dirty = (price.trim() ? priceK : null) !== (current?.price ?? null) || available !== (current?.available ?? true);
+  const dirty = (price.trim() ? priceK : null) !== (current?.price ?? null) || available !== (current?.available ?? true) || taxDirty;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (price.trim() && priceK === null) return setProblem(translate('Fiyatı TL olarak yazın ya da boş bırakın.'));
     setProblem(null);
     setSaved(false);
-    save.mutate({ price: priceK, available, priceReason: reason.trim() || null }, {
+    save.mutate({ price: priceK, available, priceReason: reason.trim() || null, ...(taxDirty && { taxRateBp: tax }) }, {
       onSuccess: (r) => { setDrafted(!!(r as { priceDraft?: boolean } | undefined)?.priceDraft); setSaved(true); },
     });
   };
   return (
     <Card variant="outlined" component="form" onSubmit={submit} noValidate aria-label={translate('{ad} şubesi', { ad: branch.name })} sx={{ p: 1.5 }}>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>
-        <Box sx={{ minWidth: 160 }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap={{ md: 'wrap' }} alignItems={{ md: 'center' }}>
+        <Box sx={{ minWidth: 160, flex: { md: '1 1 200px' } }}>
           <Typography fontWeight={600}>{branch.name}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
             {translate('Geçerli fiyat {fiyat}', { fiyat: fmtMoney(effective) })}
             {current?.price == null ? translate(' (varsayılan)') : ''}
+            {current?.taxRateBp != null ? ' · ' + translate('KDV {oran}', { oran: taxLabel(current.taxRateBp) }) : ''}
           </Typography>
         </Box>
         {branch.editable ? (
@@ -2280,8 +2287,15 @@ function BranchPriceRow({ item, branch }: { item: PosMenuItem; branch: MenuAdmin
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
               sx={{ maxWidth: { md: 150 } }}
             />
+            {rates && (
+              <TextField select size="small" label={translate('KDV')} value={tax === null ? '' : String(tax)} onChange={(e) => setTax(e.target.value === '' ? null : Number(e.target.value))}
+                slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ minWidth: 170 }}>
+                <MenuItem value="">{translate('Ürünün oranı ({oran})', { oran: taxLabel(item.taxRateBp) })}</MenuItem>
+                {[...new Set([...rates, ...(tax === null ? [] : [tax])])].map((bp) => <MenuItem key={bp} value={String(bp)}>{taxLabel(bp)}</MenuItem>)}
+              </TextField>
+            )}
             <FormControlLabel control={<Switch checked={available} onChange={(e) => setAvailable(e.target.checked)} />} label={translate('Satışta')} />
-            <TextField size="small" label={translate('Neden')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={translate('Örn. AVM kirası')} slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ flex: 1 }} />
+            <TextField size="small" label={translate('Neden')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={translate('Örn. AVM kirası')} slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ flex: { md: '1 1 200px' } }} />
             <Button type="submit" variant="outlined" disabled={save.isPending || !dirty}>
               {translate('Kaydet')}
             </Button>

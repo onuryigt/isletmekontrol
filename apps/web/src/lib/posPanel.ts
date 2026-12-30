@@ -90,6 +90,10 @@ export const POS_LINKS_INVALIDATE = ['pos-menu', 'pos-option-groups', 'pos-set-s
 /** Satış kataloğunda seçilebilen KDV oranları (on binde). */
 export const TAX_CHOICES = [0, 100, 1000, 2000] as const;
 
+/** İşletmede seçilebilen oranlar: sabit liste, KDV grupları ve ürünlerde kullanılanlar. */
+export const menuTaxRates = (menu: Pick<MenuAdmin, 'items' | 'taxGroups'>) =>
+  [...new Set([...TAX_CHOICES, ...(menu.taxGroups ?? []).map((g) => g.rateBp), ...menu.items.filter((i) => !i.archived && i.kind !== 'SET').map((i) => i.taxRateBp)])].sort((a, b) => a - b);
+
 /**
  * PIN kuralı (sunucudaki pos/pin.ts ile aynı): 4-6 rakam, aynı rakamın
  * tekrarı ve ardışık rakamlar (1234, 9876, 7890) olmaz. Uygunsa `null`.

@@ -719,7 +719,7 @@ export class PosPanelTicketsService {
 
     const item = await tx.posMenuItem.findFirst({
       where: { id: pick.menuItemId, businessId: ctx.businessId },
-      select: { id: true, name: true, code: true, productKey: true, taxRateBp: true, kind: true, saleUnit: true, openPrice: true, menuCategory: { select: { name: true } } },
+      select: { id: true, name: true, code: true, productKey: true, kind: true, saleUnit: true, openPrice: true, menuCategory: { select: { name: true } } },
     });
     if (!item) throw new NotFoundException({ statusCode: 404, code: 'POS_ITEM_NOT_FOUND', message: 'Ürün bulunamadı.' });
     if (item.openPrice) throw new BadRequestException({ statusCode: 400, code: 'POS_OPEN_PRICE', message: tmsg('{name} açık fiyatlı; satış ekranından fiyat girilerek satılır.', { name: item.name }) });
@@ -776,7 +776,7 @@ export class PosPanelTicketsService {
       unitPrice = Math.round((oldAmount - childAmount) / qty);
       if (unitPrice < 0) throw new BadRequestException({ statusCode: 400, code: 'POS_KEEP_PRICE_IMPOSSIBLE', message: 'Yeni ürünün seçim tutarı eski kalem tutarını aşıyor; fiyat korunamaz.' });
     }
-    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: amountOf(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: item.taxRateBp, promoDiscount: 0 };
+    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: amountOf(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: row.taxRateBp, promoDiscount: 0 };
     const before = pricingOf({ ...ticket, lines });
     const after = pricingOf({ ...ticket, lines: [...lines.filter((l) => !subtreeIds.has(l.id)), newTop, ...fakeChildren] });
     fits(after.total);
@@ -787,7 +787,7 @@ export class PosPanelTicketsService {
     return {
       line,
       oldChildren,
-      item: { id: item.id, name: item.name, code: item.code, productKey: item.productKey, taxRateBp: item.taxRateBp, kind: item.kind, categoryName: item.menuCategory?.name ?? null },
+      item: { id: item.id, name: item.name, code: item.code, productKey: item.productKey, taxRateBp: row.taxRateBp, kind: item.kind, categoryName: item.menuCategory?.name ?? null },
       name: r.name,
       unitPrice,
       listUnitPrice,

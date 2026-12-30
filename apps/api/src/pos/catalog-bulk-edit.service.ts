@@ -1,7 +1,7 @@
 /**
  * Seçili ürünlerin alanlarını tek işlemde değiştirir. Kapsam kilitlidir:
  * şube verilmezse işletmenin ortak alanları, şube verilirse yalnız o şubenin
- * satış durumu değişir. Ön izleme ile kayıt aynı planı kurar; sayılar bu
+ * satış durumu ve KDV oranı değişir. Ön izleme ile kayıt aynı planı kurar; sayılar bu
  * yüzden aynıdır. Bir ürün bile kurala uymazsa hiçbiri değişmez.
  */
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
@@ -17,7 +17,7 @@ import { assertExpected, openBranch, openBusiness, selectedIds } from './bulk-se
 import { BulkEditDto, BulkEditFieldsDto } from './catalog-bulk-edit.dto';
 import { byItem } from './catalog-rows';
 import { assertGroupLimit } from './item-groups';
-import { applyBranchPrices } from './catalog.service';
+import { applyBranchPrices, assertBranchTax } from './catalog.service';
 import { PosEventsService } from './events.service';
 import { trackMenu } from './menu-changes';
 import { lockItems, pricedItems } from './price-writer';
@@ -28,6 +28,7 @@ const bad = (code: string, message: string) => new BadRequestException({ statusC
 
 type Field = keyof BulkEditFieldsDto;
 /** Ürünün doğrudan sütunları. */
+const BRANCH_FIELDS: Field[] = ['available', 'branchTaxRateBp'];
 const COLUMNS = ['active', 'favorite', 'courseNo', 'description'] as const;
 type Column = (typeof COLUMNS)[number];
 type Change = Record<string, { before: unknown; after: unknown }>;
@@ -58,8 +59,8 @@ export class PosCatalogBulkEditService {
   private fields(set: BulkEditFieldsDto, branch: boolean): Field[] {
     const fields = (Object.keys(set) as Field[]).filter((f) => set[f] !== undefined);
     if (!fields.length) throw bad('POS_BULK_EMPTY', tmsg('Değiştirilecek alanı seçin.'));
-    if (fields.some((f) => (f === 'available') !== branch)) {
-      throw bad('POS_BULK_SCOPE', branch ? tmsg('Tek şubede yalnız satış durumu değişir; diğer alanlar işletme genelinde değişir.') : tmsg('Şubedeki satış durumu için şubeyi seçin.'));
+    if (fields.some((f) => BRANCH_FIELDS.includes(f) !== branch)) {
+      throw bad('POS_BULK_SCOPE', branch ? tmsg('Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.') : tmsg('Şubedeki satış durumu ve KDV oranı için şubeyi seçin.'));
     }
     return fields;
   }
@@ -69,16 +70,26 @@ export class PosCatalogBulkEditService {
   private async branch(tx: Tx, access: Access, dto: BulkEditDto, branchId: string, preview: boolean) {
     await openBusiness(tx, dto.businessId);
     const branch = await openBranch(tx, access, dto.businessId, branchId);
-    this.fields(dto.set, true);
-    const available = dto.set.available!;
+    const fields = this.fields(dto.set, true);
+    const { available, branchTaxRateBp: rate } = dto.set;
+    if (rate != null) await assertBranchTax(tx, dto.businessId, rate);
     const scope = { accountId: access.accountId, businessId: dto.businessId };
     const ids = await selectedIds(tx, access.accountId, dto);
     const items = [...(await pricedItems(tx, scope, ids)).values()];
-    const list = items.filter((i) => (i.prices.find((p) => p.branchId === branchId)?.available ?? true) !== available);
-    const result = { scope: 'BRANCH' as const, branchId, selected: items.length, changed: list.length, unchanged: items.length - list.length, fields: { available: list.length } };
+    const plan = items.map((item) => {
+      const own = item.prices.find((p) => p.branchId === branchId);
+      return { item, branchId, dto: {
+        ...(available !== undefined && (own?.available ?? true) !== available ? { available } : {}),
+        // Menü ürününün oranı bileşenlerinden gelir.
+        ...(rate !== undefined && item.kind !== 'SET' && (own?.taxRateBp ?? null) !== rate ? { taxRateBp: rate } : {}),
+      } };
+    });
+    const list = plan.filter((p) => Object.keys(p.dto).length);
+    const n = (f: Field) => list.filter((p) => (f === 'available' ? 'available' : 'taxRateBp') in p.dto).length;
+    const result = { scope: 'BRANCH' as const, branchId, selected: items.length, changed: list.length, unchanged: items.length - list.length, fields: Object.fromEntries(fields.map((f) => [f, n(f)])) };
     if (preview) return { result, branches: [] };
     assertExpected(dto.expected, list.length);
-    if (list.length) await applyBranchPrices(tx, access, dto.businessId, list.map((item) => ({ item, branchId, dto: { available } })), await actorName(tx, access));
+    if (list.length) await applyBranchPrices(tx, access, dto.businessId, list, await actorName(tx, access));
     return { result, branches: list.length ? [branch.id] : [] };
   }
 

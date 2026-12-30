@@ -310,6 +310,10 @@ export function AiWriteLog() {
                 ? t('Kaldırılan eşleşme yeniden kullanılır.')
               : shown?.a.kind === 'STOCK_COST'
                 ? t('Girilen maliyet iptal edilir. Daha yeni maliyet yoksa kart önceki maliyetine döner.')
+              : shown?.a.kind === 'RECIPE_UPDATE'
+                ? t('Reçetenin malzemeleri önceki hâline döner. Önceki satışların stok düşümü değişmez.')
+              : shown?.a.kind === 'OPTION_RECIPE'
+                ? t('Seçeneğin malzemeleri her üründe önceki hâline döner. Önceki satışların stok düşümü değişmez.')
               : shown?.a.kind === 'STOCK_ITEM'
                 ? t('Açılan stok kartı arşive taşınır.')
               : shown?.a.kind === 'STOCK_CATEGORY'

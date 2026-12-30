@@ -262,7 +262,7 @@ export class PosCatalogD1bService {
     const listed = await tx.posPriceListPrice.findMany({ where: { target: `item:${src.id}`, list: { businessId: src.businessId } }, select: { listId: true, price: true } });
     if (listed.length) await tx.posPriceListPrice.createMany({ data: listed.map((l) => ({ ...l, accountId: access.accountId, target: `item:${item.id}` })) });
     if (src.prices.length) {
-      await tx.posMenuItemPrice.createMany({ data: src.prices.map((p) => ({ accountId: access.accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, updatedByName: who })) });
+      await tx.posMenuItemPrice.createMany({ data: src.prices.map((p) => ({ accountId: access.accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, taxRateBp: p.taxRateBp, updatedByName: who })) });
     }
     if (src.optionGroups.length) {
       await tx.posMenuItemOptionGroup.createMany({ data: src.optionGroups.map((g) => ({ accountId: access.accountId, itemId: item.id, groupId: g.groupId, sortOrder: g.sortOrder, showWhenOptionIds: g.showWhenOptionIds, hiddenOptionIds: g.hiddenOptionIds, minSelect: g.minSelect, maxSelect: g.maxSelect })) });
@@ -597,7 +597,7 @@ export class PosCatalogD1bService {
    * Geri alınacak şube satırlarını kilitler (ürünler `pricedItems` ile kilitli):
    * tam bu sırada elle yazılan fiyat ya önce görülür (ezilmez) ya da geri
    * almadan sonra yazılır. Olmayan şube satırı da kilitlenebilsin diye boş
-   * açılır; dönen işlev boş kalanları siler (şubenin personel puanı duran satır
+   * açılır; dönen işlev boş kalanları siler (şubenin personel puanı ya da KDV oranı duran satır
    * kalır). Kilitlenecek satır yoksa null.
    */
   private async lockBranchRows(tx: Tx, access: Access, entries: PriceBatchEntry[], branchOf: Map<string, { id: string; businessId: string }>) {
@@ -619,7 +619,7 @@ export class PosCatalogD1bService {
       await tx.$executeRaw`
         DELETE FROM pos_menu_item_prices p USING ${rows}
         WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid
-          AND CASE WHEN p.staff_points IS NULL AND p.price IS NULL AND p.available THEN true ELSE false END`;
+          AND CASE WHEN p.staff_points IS NULL AND p.tax_rate_bp IS NULL AND p.price IS NULL AND p.available THEN true ELSE false END`;
     };
   }
 

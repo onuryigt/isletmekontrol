@@ -28,7 +28,7 @@ import { lockRows } from './stock-locks';
 import { recipeNutrition } from './stock-nutrition';
 import { lockUnits } from './stock-unit-change';
 import { ExportFile, exportFile } from './stock-products.service';
-import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, grossBase, recipeSalePrices, type LineWaste, saleTaxRates, loadRecipeData, menuProducts, mergeExtraCosts, RECIPE_INCLUDE, saleProducts, wasteKeeper } from './stock-recipe-data';
+import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, grossBase, recipeSalePrices, type LineWaste, saleTaxRates, loadRecipeData, menuProducts, mergeExtraCosts, RECIPE_INCLUDE, recipeLineOf, type RecipeLineState, saleProducts, wasteKeeper } from './stock-recipe-data';
 import { CreateRecipeDto, IgnoreProductDto, PreviewRecipeDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
@@ -71,6 +71,9 @@ function costInputChanges(before: { waste: WasteLine[]; extras: ExtraCosts }, af
   const extras = (Object.keys(EXTRA_LABEL) as (keyof ExtraCosts)[]).filter((k) => before.extras[k] !== after.extras[k]).map((k) => `${EXTRA_LABEL[k]} ${money(before.extras[k])} → ${money(after.extras[k])} TL`);
   return { waste, extras };
 }
+
+export type RecipeMainPatch = Pick<UpdateRecipeDto, 'lines' | 'yieldQuantity' | 'note'>;
+export interface RecipeMain { businessId: string; name: string; yieldQuantity: number; note: string | null; lines: RecipeLineState[] }
 
 @Injectable()
 export class StockRecipesService {
@@ -531,18 +534,47 @@ export class StockRecipesService {
 
   update(access: Access, id: string, dto: UpdateRecipeDto) {
     return this.db.run(access, async (tx) => {
-      // Aynı anda gelen iki kayıt sıraya girer; yoksa ikisinin satırları da kalır ve stok iki kat düşer.
-      await lockRows(tx, 'stock_recipes', [id]);
-      const r = await tx.stockRecipe.findUnique({ where: { id }, select: { businessId: true, archivedAt: true } });
-      if (!r) throw new NotFoundException('Reçete bulunamadı.');
-      await this.manage(tx, access, r.businessId);
-      if (r.archivedAt) throw new BadRequestException('Arşivdeki reçete değiştirilemez; önce geri alın.');
-      // Üretim (ikinci tur): sürümle yönetilen reçete yalnız onaylı sürümle değişir (dört göz).
-      if (await tx.stockRecipeVersion.count({ where: { recipeId: id } })) {
-        throw new ConflictException({ statusCode: 409, code: 'RECIPE_VERSIONED', message: 'Bu reçete sürümle yönetiliyor; değişikliği Üretim ekranından sürüm önerisi olarak gönderin.' });
-      }
+      await this.editable(tx, access, id);
       return this.save(tx, access, id, dto, await actorName(tx, access), false);
     });
+  }
+
+  /** Reçeteyi kilitler; kişi onu doğrudan değiştirebiliyor mu. */
+  private async editable(tx: Tx, access: Access, id: string) {
+    // Aynı anda gelen iki kayıt sıraya girer; yoksa ikisinin satırları da kalır ve stok iki kat düşer.
+    await lockRows(tx, 'stock_recipes', [id]);
+    const r = await tx.stockRecipe.findUnique({ where: { id }, select: { businessId: true, archivedAt: true } });
+    if (!r) throw new NotFoundException('Reçete bulunamadı.');
+    await this.manage(tx, access, r.businessId);
+    if (r.archivedAt) throw new BadRequestException('Arşivdeki reçete değiştirilemez; önce geri alın.');
+    // Üretim (ikinci tur): sürümle yönetilen reçete yalnız onaylı sürümle değişir (dört göz).
+    if (await tx.stockRecipeVersion.count({ where: { recipeId: id } })) {
+      throw new ConflictException({ statusCode: 409, code: 'RECIPE_VERSIONED', message: 'Bu reçete sürümle yönetiliyor; değişikliği Üretim ekranından sürüm önerisi olarak gönderin.' });
+    }
+  }
+
+  /** Seçenekler dışındaki içerik; öneriyle karşılaştırmak ve geri dönmek için. */
+  private async mainOf(tx: Tx, id: string): Promise<RecipeMain> {
+    const r = await tx.stockRecipe.findUniqueOrThrow({ where: { id }, include: { lines: { where: { optionId: null }, orderBy: { sortOrder: 'asc' } } } });
+    return { businessId: r.businessId, name: r.name, yieldQuantity: Number(r.yieldQuantity), note: r.note, lines: r.lines.map(recipeLineOf) };
+  }
+  private async updateMainIn(tx: Tx, access: Access, id: string, dto: RecipeMainPatch, guard?: (now: RecipeMain) => void) {
+    await this.editable(tx, access, id);
+    const before = await this.mainOf(tx, id);
+    guard?.(before);
+    // Seçenekler aynen geri yazılır.
+    const groups = await tx.stockRecipeGroup.findMany({ where: { recipeId: id }, orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' }, include: { lines: { orderBy: { sortOrder: 'asc' } } } } } });
+    const kept = groups.map((g) => ({ name: g.name, required: g.required, options: g.options.map((o) => ({ name: o.name, saleKey: o.saleKey, isDefault: o.isDefault, extraPrice: o.extraPrice, lines: o.lines.map(recipeLineOf) })) }));
+    await this.save(tx, access, id, { ...dto, groups: kept }, await actorName(tx, access), false);
+    return { before, after: await this.mainOf(tx, id) };
+  }
+  /** Yalnız ana malzemeler, verim ve not; seçenekler, fiyat ve ek maliyetler kalır. `guard` satır kilidi altında bugünkü hâli görür. */
+  updateMain(access: Access, id: string, dto: RecipeMainPatch, guard?: (now: RecipeMain) => void) {
+    return this.db.run(access, (tx) => this.updateMainIn(tx, access, id, dto, guard));
+  }
+  /** Yazmadan sınar: önceki ve sonraki hâl. */
+  checkMain(access: Access, id: string, dto: RecipeMainPatch) {
+    return dryRun(this.db, access, (tx) => this.updateMainIn(tx, access, id, dto));
   }
 
   private async save(tx: Tx, access: Access, id: string, dto: UpdateRecipeDto, actor: string, created: boolean) {

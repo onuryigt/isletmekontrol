@@ -665,6 +665,132 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       });
     });
 
+    describe('var olan reçete ve seçenek malzemesi', () => {
+      let k4: string;
+      let sugarId: string;
+      let recipeId: string;
+      let groupId: string;
+      let options: { id: string; name: string }[];
+      let kg: string;
+      const waiting = async (id: string) => (await api(A).get('/ai/write-actions?status=PENDING').expect(200)).body.items.find((x: { id: string }) => x.id === id);
+      const recipe = async (id = recipeId) => (await api(A).get(`/stock/recipes/${id}`).expect(200)).body;
+      const main = async () => (await recipe()).lines.map((l: any) => [l.productName, l.quantity, l.wastePercent]);
+      const option = async (id: string) => (await recipe(id)).groups.flatMap((g: any) => g.options).filter((o: any) => o.name === 'Büyük').flatMap((o: any) => o.lines.map((l: any) => [l.productName, l.quantity, l.wastePercent]));
+      const propose = async (name: string, args: object) => {
+        const p = await call(k4, name, args);
+        expect(p.content[0].text).toMatch(/önerisi kaydedildi/);
+        return p.structuredContent.actionId as string;
+      };
+      let second: string;
+
+      beforeAll(async () => {
+        await api(A).put('/modules/POS').send({ enabled: true }).expect(200);
+        kg = (await db.query('SELECT abbreviation AS a FROM stock_units WHERE id = $1', [unitId])).rows[0].a;
+        sugarId = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId, name: 'Pudra şekeri', unitId }).expect(201)).body.id;
+        k4 = (await connect(A, { name: 'Düzelten', categories: ['OPERATIONS'], writeTools: ['recete_guncelle_oner', 'secenek_recetesi_oner'] })).key;
+        const cat = (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Fırın' }).expect(201)).body.id;
+        const item = async (name: string) => (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name, price: 5000, taxRateBp: 1000, menuCategoryId: cat }).expect(201)).body;
+        const items = [await item('Poğaça'), await item('Açma')];
+        const g = (await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Boy', kind: 'OPTION', minSelect: 1, maxSelect: 1, options: [{ name: 'Küçük' }, { name: 'Büyük', priceDelta: 1000 }] }).expect(201)).body;
+        groupId = g.id;
+        options = (await api(A).get('/pos/option-groups').query({ businessId: A.businessId }).expect(200)).body.groups.find((x: any) => x.id === g.id).options;
+        for (const i of items) await api(A).put(`/pos/menu/items/${i.id}/option-groups`).send({ groupIds: [g.id] }).expect(200);
+        const big = options.find((o) => o.name === 'Büyük')!;
+        await api(A).put(`/pos/option-groups/${g.id}/options/${big.id}/recipe`).send({ lines: [{ productId: flourId, quantity: 0.05, unitId }] }).expect(200);
+        const rows = (await db.query(`SELECT id, name FROM stock_recipes WHERE account_id = $1 AND name IN ('Poğaça', 'Açma')`, [A.accountId])).rows;
+        [recipeId, second] = ['Poğaça', 'Açma'].map((n) => rows.find((r) => r.name === n).id);
+        const groups = (await recipe()).groups.map((x: any) => ({ name: x.name, options: x.options.map((o: any) => ({ name: o.name, saleKey: o.saleKey, extraPrice: o.extraPrice, lines: o.lines.map(({ productId, quantity, unitId: u }: any) => ({ productId, quantity, unitId: u })) })) }));
+        await api(A).put(`/stock/recipes/${recipeId}`).send({ lines: [{ productId: flourId, quantity: 0.1, unitId, wastePercent: 3 }], groups, salePrice: 5000, packagingCost: 50, note: 'Usta notu' }).expect(200);
+      });
+
+      it('reçete düzeltmesi: eski ve yeni malzemeler görünür; onaylanınca yalnız malzeme değişir, geri alınınca eskisi döner', async () => {
+        const found = (await call(k4, 'kayit_ara', { tur: 'recete', isletmeId: A.businessId, ara: 'poğaça' })).structuredContent.items;
+        expect(found).toEqual([expect.objectContaining({ receteId: recipeId, ad: 'Poğaça', malzemeler: [expect.objectContaining({ urunId: flourId, miktar: 0.1, birimId: unitId, fireYuzde: 3 })] })]);
+        const id = await propose('recete_guncelle_oner', { receteId: recipeId, malzemeler: [{ urunId: flourId, miktar: 0.12, birimId: unitId }, { urunId: sugarId, miktar: 0.02, birimId: unitId }] });
+        expect(await main()).toEqual([['Un', 0.1, 3]]);
+        const row = await waiting(id);
+        expect(row).toMatchObject({ kind: 'RECIPE_UPDATE', summary: 'Reçete düzeltme önerisi: "Poğaça"' });
+        // Yazılmayan fire kayıtlı değerinde kalır ve onaydan önce görünür.
+        expect(row.details).toEqual([expect.objectContaining({ field: 'businessId' }), { field: 'name', label: 'Ürün', value: 'Poğaça' }, { field: 'lines', label: 'Malzemeler', value: `Un 0,1 ${kg} (fire %3) → Un 0,12 ${kg} (fire %3), Pudra şekeri 0,02 ${kg}` }, { field: 'note', label: 'Not', value: 'Usta notu' }]);
+        await act(id, 'approve').expect(200);
+        expect(await main()).toEqual([['Un', 0.12, 3], ['Pudra şekeri', 0.02, 0]]);
+        expect(await recipe()).toMatchObject({ salePrice: 5000, packagingCost: 50, note: 'Usta notu' });
+        expect(await option(recipeId)).toEqual([['Un', 0.05, 0]]);
+        await act(id, 'undo').expect(200);
+        expect(await main()).toEqual([['Un', 0.1, 3]]);
+        expect(await option(recipeId)).toEqual([['Un', 0.05, 0]]);
+      });
+
+      it('öneriden sonra elle değişen reçete ezilmez; onaydan sonra değişen geri alınmaz', async () => {
+        const { groups } = await recipe();
+        const hand = async (quantity: number) => {
+          await api(A).put(`/stock/recipes/${recipeId}`).send({ lines: [{ productId: flourId, quantity, unitId, wastePercent: 3 }], groups: groups.map((x: any) => ({ name: x.name, options: x.options.map((o: any) => ({ name: o.name, saleKey: o.saleKey, extraPrice: o.extraPrice, lines: o.lines.map((l: any) => ({ productId: l.productId, quantity: l.quantity, unitId: l.unitId })) })) })) }).expect(200);
+        };
+        const id = await propose('recete_guncelle_oner', { receteId: recipeId, malzemeler: [{ urunId: flourId, miktar: 0.2, birimId: unitId }] });
+        await hand(0.15);
+        expect((await act(id, 'approve').expect(409)).body.code).toBe('AI_WRITE_STALE');
+        expect(await main()).toEqual([['Un', 0.15, 3]]);
+        expect((await waiting(id)).status).toBe('PENDING');
+        await hand(0.1);
+        await act(id, 'approve').expect(200);
+        await hand(0.3);
+        expect((await act(id, 'undo').expect(409)).body.code).toBe('AI_WRITE_LOCKED');
+        expect(await main()).toEqual([['Un', 0.3, 3]]);
+        await hand(0.1);
+      });
+
+      it('seçenek malzemesi: grubu kullanan bütün ürünlere yazılır; geri alınınca her ürün kendi eskisine döner', async () => {
+        const found = (await call(k4, 'kayit_ara', { tur: 'secenek', isletmeId: A.businessId, ara: 'büyük' })).structuredContent.items;
+        const big = options.find((o) => o.name === 'Büyük')!.id;
+        expect(found).toEqual([expect.objectContaining({ secenekId: big, ad: 'Büyük', grup: 'Boy' })]);
+        // İki ürünün malzemesi farklıysa ikisi de korunur.
+        await db.query(`UPDATE stock_recipe_lines SET quantity = 0.08, base_quantity = 0.08 WHERE recipe_id = $1 AND option_id IS NOT NULL`, [second]);
+        const id = await propose('secenek_recetesi_oner', { secenekId: big, malzemeler: [{ urunId: sugarId, miktar: 0.01, birimId: unitId }] });
+        expect(await option(second)).toEqual([['Un', 0.08, 0]]);
+        const row = await waiting(id);
+        expect(row).toMatchObject({ kind: 'OPTION_RECIPE', summary: 'Seçenek malzemesi önerisi: "Boy / Büyük"' });
+        const byField = Object.fromEntries(row.details.map((d: any) => [d.field, d.value]));
+        expect(byField).toMatchObject({ option: 'Boy / Büyük', lines: `Ürünlere göre farklı → Pudra şekeri 0,01 ${kg}` });
+        expect(byField.items.split(', ').sort()).toEqual(['Açma', 'Poğaça']);
+        await act(id, 'approve').expect(200);
+        for (const r of [recipeId, second]) expect(await option(r)).toEqual([['Pudra şekeri', 0.01, 0]]);
+        expect(await main()).toEqual([['Un', 0.1, 3]]);
+        await act(id, 'undo').expect(200);
+        expect(await option(recipeId)).toEqual([['Un', 0.05, 0]]);
+        expect(await option(second)).toEqual([['Un', 0.08, 0]]);
+      });
+
+      it('seçenek malzemesi öneriden sonra değişirse ezilmez', async () => {
+        const big = options.find((o) => o.name === 'Büyük')!.id;
+        const set = (quantity: number) => api(A).put(`/pos/option-groups/${groupId}/options/${big}/recipe`).send({ lines: [{ productId: flourId, quantity, unitId }] }).expect(200);
+        await set(0.05);
+        const id = await propose('secenek_recetesi_oner', { secenekId: big, malzemeler: [] });
+        await set(0.06);
+        expect((await act(id, 'approve').expect(409)).body.code).toBe('AI_WRITE_STALE');
+        expect(await option(second)).toEqual([['Un', 0.06, 0]]);
+        await set(0.05);
+        await act(id, 'approve').expect(200);
+        expect(await option(second)).toEqual([]);
+        await set(0.07);
+        expect((await act(id, 'undo').expect(409)).body.code).toBe('AI_WRITE_LOCKED');
+      });
+
+      it('geçersiz, değişiklik getirmeyen ya da başka hesabın kaydı öneri bırakmaz', async () => {
+        const total = async () => (await api(A).get('/ai/write-actions').expect(200)).body.total;
+        const before = await total();
+        const big = options.find((o) => o.name === 'Büyük')!.id;
+        const line = { urunId: flourId, miktar: 1, birimId: unitId };
+        for (const [name, args] of [
+          ['recete_guncelle_oner', { receteId: recipeId, malzemeler: [{ ...line, miktar: 0.1 }] }], ['recete_guncelle_oner', { receteId: flourId, malzemeler: [line] }], ['recete_guncelle_oner', { receteId: recipeId, malzemeler: [] }],
+          ['recete_guncelle_oner', { receteId: recipeId, malzemeler: [{ ...line, urunId: categoryId }] }],
+          ['secenek_recetesi_oner', { secenekId: flourId, malzemeler: [line] }], ['secenek_recetesi_oner', { secenekId: big, malzemeler: [line, line] }], ['secenek_recetesi_oner', { secenekId: big, malzemeler: [{ ...line, birimId: categoryId }] }],
+        ] as const) expect([name, args, (await call(k4, name, args)).isError]).toEqual([name, args, true]);
+        await api(A).post(`/stock/recipes/${recipeId}/archive`).send({}).expect(200);
+        expect((await call(k4, 'recete_guncelle_oner', { receteId: recipeId, malzemeler: [line] })).isError).toBe(true);
+        expect(await total()).toBe(before);
+      });
+    });
+
     it('stok modülü kapalıyken araçlar görünmez', async () => {
       await api(A).put('/modules/STOCK').send({ enabled: false }).expect(200);
       try {

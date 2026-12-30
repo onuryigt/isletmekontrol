@@ -1,5 +1,5 @@
 /** Rezervasyon uçları: panel (`/pos/reservations/:branchId`) ve kasa (`/pos/terminal/reservations`). Oturtma adisyon açtığı için yalnız kasadadır. */
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, type PipeTransform, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, type PipeTransform, Post, Put, Query } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { RateLimit } from '../../common/rate-limit';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
@@ -94,6 +94,9 @@ export class OnlineReservationsController {
   constructor(private readonly online: OnlineReservationsService) {}
   @Get('istek/:ref')
   mine(@Param('ref') ref: string) { return this.online.mine(ref); }
+  @Get('istek/:ref/takvim.ics')
+  @Header('Content-Type', 'text/calendar; charset=utf-8') @Header('Content-Disposition', 'attachment; filename="rezervasyon.ics"') @Header('Cache-Control', 'no-store')
+  calendar(@Param('ref') ref: string) { return this.online.calendarFile(ref); }
   @Post('istek/:ref/cancel') @HttpCode(200)
   cancel(@Param('ref') ref: string) { return this.online.cancel(ref); }
   @Post('istek/:ref/review') @HttpCode(200)

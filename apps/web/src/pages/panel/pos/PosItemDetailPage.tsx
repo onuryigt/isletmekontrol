@@ -363,7 +363,8 @@ export function PriceCard({ menu, item, canEdit }: { menu: MenuAdmin; item: PosM
 function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem; onPrices(): void }) {
   const category = menu.categories.find((c) => c.id === item.menuCategoryId);
   const report = menu.productCategories.find((p) => p.id === (item.productCategoryId ?? category?.productCategoryId));
-  const own = item.branchPrices.filter((p) => p.price !== null || !p.available);
+  const own = item.branchPrices.filter((p) => p.price !== null || !p.available || p.taxRateBp != null);
+  const taxed = own.some((p) => p.taxRateBp != null);
   const branchName = (id: string) => menu.branches.find((b) => b.id === id)?.name ?? t('Şube');
   const row = (label: string, value: string) => (
     <Stack direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.75, borderBottom: 1, borderColor: 'divider' }}>
@@ -408,6 +409,7 @@ function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem
             <TableRow>
               <TableCell>{t('Şube')}</TableCell>
               <TableCell align="right">{t('Fiyat')}</TableCell>
+              {taxed && <TableCell align="right">{t('KDV')}</TableCell>}
               <TableCell>{t('Durum')}</TableCell>
             </TableRow>
           </TableHead>
@@ -416,6 +418,7 @@ function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem
               <TableRow key={p.branchId}>
                 <TableCell>{branchName(p.branchId)}</TableCell>
                 <TableCell align="right">{fmtMoney(p.price ?? item.price)}</TableCell>
+                {taxed && <TableCell align="right">{taxLabel(p.taxRateBp ?? item.taxRateBp)}</TableCell>}
                 <TableCell>{p.available ? t('Satışta') : t('Satışa kapalı')}</TableCell>
               </TableRow>
             ))}

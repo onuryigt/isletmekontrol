@@ -30,6 +30,8 @@ export class BulkEditFieldsDto {
   // Yalnız `branchId` ile
   /** Bu şubede satışta mı. */
   @ValidateIf(given) @IsBoolean() available?: boolean;
+  /** Bu şubenin KDV oranı (on binde); null ürünün oranına döner. */
+  @ValidateIf(value) @IsInt() @Min(0) @Max(10_000) branchTaxRateBp?: number | null;
 }
 
 export class BulkEditDto extends BulkSelectionDto {

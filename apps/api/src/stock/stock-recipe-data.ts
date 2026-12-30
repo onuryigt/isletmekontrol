@@ -390,3 +390,11 @@ export async function recipeUnitIssues(tx: Tx, businessId: string): Promise<Reci
   });
   return out.sort((a, b) => a.recipeName.localeCompare(b.recipeName, 'tr') || a.recipeId.localeCompare(b.recipeId) || (a.optionName ?? '').localeCompare(b.optionName ?? '', 'tr'));
 }
+
+/** Reçete satırının kayıtlı hâli; aynı satırı yeniden yazmaya yeter. */
+export interface RecipeLineState { productId: string; quantity: number; unitId: string; wastePercent: number; wasteQuantity: number }
+export const recipeLineOf = (l: { productId: string; quantity: unknown; unitId: string; wastePercent: unknown; wasteQuantity: unknown }): RecipeLineState =>
+  ({ productId: l.productId, quantity: Number(l.quantity), unitId: l.unitId, wastePercent: Number(l.wastePercent), wasteQuantity: Number(l.wasteQuantity) });
+const lineText = (l: RecipeLineState) => [l.productId, l.quantity, l.unitId, l.wastePercent, l.wasteQuantity].join('|');
+/** Sıra fark etmez. */
+export const sameLines = (a: RecipeLineState[], b: RecipeLineState[]) => a.map(lineText).sort().join() === b.map(lineText).sort().join();

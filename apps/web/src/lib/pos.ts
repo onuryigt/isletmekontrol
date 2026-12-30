@@ -256,6 +256,8 @@ export interface MenuItemBranchPrice {
   /** null: işletmenin varsayılan fiyatı geçer. */
   price: number | null;
   available: boolean;
+  /** Şubenin KDV oranı; null: ürünün oranı. Eski sunucu göndermez. */
+  taxRateBp?: number | null;
   marginBp: number | null;
 }
 
@@ -530,6 +532,8 @@ export interface MenuAdmin {
   branchFavorites?: boolean;
   /** Varsa sunucu toplu düzenlemeyi ve şube farklarını merkeze döndürmeyi destekler; tek istekteki en çok ürün. */
   bulkMax?: number;
+  /** Varsa şubeye özel KDV oranı yazılabilir. */
+  branchTax?: boolean;
   printers?: { id: string; name: string; branchId: string; kind: string }[];
   taxGroups?: { id: string; name: string; rateBp: number }[];
   portions?: { id: string; groupId: string; name: string; barcode: string }[];

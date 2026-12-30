@@ -10,6 +10,7 @@
  *                      (kasanın son çektiği paket zamanı ≥ yayın anı).
  *  - M12 (reach içinde) versiyondaki ürünlerden etiketi eski fiyatla basılmış olanlar.
  *  - M16 optionSales   Seçenek başına dönem satış adedi ve ek ciro (ödenmiş adisyonlar).
+ *  - boughtTogether    Ürünle aynı adisyonda en çok satılanlar ("yanında öner" için).
  *
  * Yetki: POS_MANAGE; şube kırılımları yalnız kapsamdaki şubeleri gösterir.
  */
@@ -33,6 +34,12 @@ const PERM = 'POS_MANAGE';
 const DAY_MS = 86_400_000;
 /** Kasanın paketi bu kadar süredir çekilmediyse "çevrimdışı olabilir" diye ayrılır. */
 export const TERMINAL_STALE_MS = 15 * 60_000;
+
+export const TOGETHER_DAYS = 90;
+/** Rastlantı sayılmasın: en az bu kadar adisyonda birlikte görülen ürün yazılır. */
+export const TOGETHER_MIN = 3;
+/** Çok satan üründe ürünün en yeni bu kadar adisyonuna bakılır. */
+const TOGETHER_TICKETS = 5000;
 
 /** Varsayılan fiyattan sapma, on binde (yuvarlanmış). Varsayılan 0 ise null. */
 export function deviationBp(price: number, base: number): number | null {
@@ -258,6 +265,35 @@ export class PosMenuInsightsService {
         branches: branches.length,
         options: rows.map((r) => ({ optionId: r.option_id, quantity: Math.round(Number(r.qty ?? 0) * 1000) / 1000, revenue: Number(r.revenue ?? 0), tickets: Number(r.tickets) })),
       };
+    });
+  }
+
+  /** Ürünle aynı adisyonda satılanlar, en sıktan başlayarak. Yalnız misafire önerilebilecek ürünler. */
+  boughtTogether(access: Access, itemId: string, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const item = await tx.posMenuItem.findUnique({ where: { id: itemId }, select: { businessId: true } });
+      if (!item) throw new NotFoundException('Ürün bulunamadı.');
+      const { branches } = await this.branches(tx, access, item.businessId);
+      const since = new Date(now.getTime() - TOGETHER_DAYS * DAY_MS);
+      const rows = await tx.$queryRaw<{ item_id: string | null; tickets: bigint }[]>(Prisma.sql`
+        WITH base AS MATERIALIZED (
+          SELECT t.id FROM pos_tickets t
+          WHERE t.business_id = ${item.businessId}::uuid AND t.branch_id = ANY(${branches.map((b) => b.id)}::uuid[])
+            AND t.status = 'PAID' AND t.closed_at >= ${since}
+            AND EXISTS (SELECT 1 FROM pos_ticket_lines l WHERE l.ticket_id = t.id AND l.menu_item_id = ${itemId}::uuid AND l.parent_line_id IS NULL AND l.removed_at IS NULL)
+          ORDER BY t.closed_at DESC LIMIT ${TOGETHER_TICKETS}
+        )
+        SELECT NULL::uuid AS item_id, COUNT(*) AS tickets FROM base
+        UNION ALL
+        (SELECT l.menu_item_id, COUNT(DISTINCT l.ticket_id)
+         FROM base JOIN pos_ticket_lines l ON l.ticket_id = base.id
+         JOIN pos_menu_items i ON i.id = l.menu_item_id AND i.active AND i.archived_at IS NULL AND NOT i.open_price
+         WHERE l.menu_item_id <> ${itemId}::uuid AND l.parent_line_id IS NULL AND l.removed_at IS NULL
+         GROUP BY l.menu_item_id HAVING COUNT(DISTINCT l.ticket_id) >= ${TOGETHER_MIN}
+         ORDER BY 2 DESC, 1 LIMIT 10)`);
+      const tickets = Number(rows.find((r) => !r.item_id)?.tickets ?? 0);
+      const items = rows.flatMap((r) => (r.item_id ? [{ itemId: r.item_id, tickets: Number(r.tickets), shareBp: Math.round((Number(r.tickets) / tickets) * 10_000) }] : []));
+      return { days: TOGETHER_DAYS, tickets, items: items.sort((a, b) => b.tickets - a.tickets) };
     });
   }
 }

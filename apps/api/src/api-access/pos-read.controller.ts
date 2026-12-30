@@ -3,6 +3,7 @@ import { IsUUID, Matches } from 'class-validator';
 import type { Request } from 'express';
 
 import { Public } from '../common/decorators';
+import { branchTaxRate } from '../pos/catalog.service';
 import { openItems } from '../pos/open-items';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { branchBlocks } from '../modules/branch-policy';
@@ -66,13 +67,13 @@ export class PosReadController {
         where: { id: after ? { gt: after } : undefined, businessId: site.businessId, active: true, archivedAt: null },
         select: { id: true, productKey: true, code: true, name: true, saleUnit: true, openPrice: true, price: true, prepMinutes: true,
           taxRateBp: true, menuCategory: { select: { name: true } },
-          prices: { where: { branchId: q.branchId }, select: { price: true, available: true }, take: 1 } },
+          prices: { where: { branchId: q.branchId }, select: { price: true, available: true, taxRateBp: true }, take: 1 } },
         orderBy: { id: 'asc' }, take: size,
       }), id?.gt, take);
       const { items, nextCursor } = page(rows, limit);
       return { items: items.map(({ menuCategory, price, prices, taxRateBp, ...item }) => ({
         ...item, branchId: q.branchId, currency: site.business.currency, category: menuCategory?.name ?? null,
-        listPrice: tl(prices[0]?.price ?? price), taxRate: taxRateBp / 100,
+        listPrice: tl(prices[0]?.price ?? price), taxRate: branchTaxRate({ taxRateBp }, prices[0]) / 100,
       })), nextCursor };
     });
   }
