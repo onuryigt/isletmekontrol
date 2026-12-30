@@ -614,6 +614,8 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  /** Yalnız kasa görünümünde. Stok durumunu ve menü içeriğini değiştirmez. */
+  centerClosed?: boolean;
   saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;
   /** Yalnız yerel fiyat listesi görünümünde, seçeneğin bu ürüne özel hazır farkı. */
   portionDeltas?: Record<string, number>;
@@ -729,6 +731,7 @@ interface PriceList {
 
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
 export interface SalePackage {
+  centerMenus?: { terminal: string[]; areas: { areaId: string; categoryIds: string[] }[] };
   currencyRates?: { code: string; rate: number }[];
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];

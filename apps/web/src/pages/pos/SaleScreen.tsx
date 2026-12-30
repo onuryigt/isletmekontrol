@@ -196,8 +196,16 @@ export function SaleScreen({
   const { t: tr, language } = useLanguage();
   const items = useMemo(() => {
     const list = localize(pkg?.items ?? [], language).map((item) => localizeSlots(item, language));
-    return settings.showImages === false ? list.map(item => ({ ...item, imageUrl: null })) : list;
-  }, [pkg, language, settings.showImages]);
+    const menus = pkg?.centerMenus;
+    // Bölümün boş listesi de bir karardır. Cihaz kısıtlarını yeniden uygulama.
+    const closed = new Set(menus?.areas.find(a => a.areaId === areaId)?.categoryIds ?? menus?.terminal);
+    if (!closed.size && settings.showImages !== false) return list;
+    return list.map(item => ({
+      ...item,
+      ...(settings.showImages === false ? { imageUrl: null } : {}),
+      ...(item.categoryId && closed.has(item.categoryId) ? { centerClosed: true } : {}),
+    }));
+  }, [pkg, areaId, language, settings.showImages]);
   const categories = useMemo(() => localize(pkg?.categories ?? [], language), [pkg, language]);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const nav = useMemo(() => catalogNav(categories), [categories]);
@@ -911,6 +919,7 @@ export function SaleScreen({
   const addItem = useCallback(
     (item: SaleItem) => {
       if (readOnly) return setNotice({ severity: 'warning', text: tr('Adisyon salt okunur; önce devralın.', 'Read only') });
+      if (item.centerClosed) return setNotice({ severity: 'warning', text: item.name + ' · ' + tr('Bu bölümde satılmıyor', 'Not sold in this section') });
       if (item.soldOut) return setNotice({ severity: 'warning', text: item.name + ' · ' + tr('tükendi.', 'Sold out') });
       const m = takeMultiplier();
       const isKg = item.saleUnit === 'KG';
@@ -1002,6 +1011,7 @@ export function SaleScreen({
     (code: string) => {
       const item = items.find((i) => matchesBarcode(i, code));
       // Barkodla gelen seçimli ürün varsayılanlarla eklenir; zorunlu seçim eksikse pencere açılır.
+      if (item?.centerClosed) return addItem(item);
       if (item && needsDialog(item) && !item.openPrice) {
         const m = takeMultiplier();
         if (m !== null && !Number.isInteger(m)) {

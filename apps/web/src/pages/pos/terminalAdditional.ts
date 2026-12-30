@@ -2,6 +2,7 @@
 export const additionalLocales = ['de', 'fr', 'ar', 'es'] as const;
 export type AdditionalLocale = typeof additionalLocales[number];
 const messages: Record<string, readonly [string, string, string, string]> = {
+  "Not sold in this section": ["In diesem Bereich nicht erhältlich", "Non vendu dans cette zone", "لا يُباع في هذا القسم", "No se vende en esta zona"],
   "Check the ticket and connection before moving.": ["Vor dem Tischwechsel Bestellung und Verbindung prüfen.", "Vérifiez la commande et la connexion avant le transfert.", "تحقق من الطلب والاتصال قبل نقل الطاولة.", "Comprueba la cuenta y la conexión antes del traslado."],
   "Moved": ["Verschoben", "Transférée", "تم النقل", "Trasladada"],
   "Confirming the table change. Orders and payments are paused for this ticket.": ["Tischwechsel wird bestätigt. Bestellung und Zahlung sind für diesen Bon vorübergehend gesperrt.", "Changement de table en cours de confirmation. Commandes et paiements suspendus pour cette note.", "جارٍ تأكيد تغيير الطاولة. تم تعليق الطلبات والمدفوعات لهذه الفاتورة مؤقتًا.", "Confirmando el cambio de mesa. Los pedidos y pagos de esta cuenta están en pausa."],

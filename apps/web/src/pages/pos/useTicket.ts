@@ -292,6 +292,11 @@ export function useTicket(
   const run = useCallback(
     async (input: TicketCommand): Promise<Ticket> => {
       ensureNotPrinting();
+      // Seçim penceresi açıldıktan sonra da satış bölümü değişebilir.
+      if (input.type === 'ADD_ITEM' && input.menuItemId) {
+        const item = itemsRef.current.get(input.menuItemId);
+        if (item?.centerClosed) throw new ApiError(400, item.name + ' · ' + tr('Bu bölümde satılmıyor', 'Not sold in this section'), 'POS_ITEM_CENTER');
+      }
       if (hasSaleHours && (input.type === 'ADD_ITEM' || input.type === 'UPDATE_LINE' || input.type === 'SET_QUANTITY')) {
         if (input.type === 'ADD_ITEM' && input.barcode && !input.menuItemId && (rt.offline || rt.hub.route === 'hub')) {
           throw new ApiError(0, tr('Barkodun satış saatini doğrulamak için bağlantı gerekiyor.', 'Reconnect to check the sale hours for this barcode.'), 'POS_ITEM_HOURS_UNKNOWN');
