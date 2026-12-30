@@ -44,6 +44,11 @@ export async function lookupCollection(api: PosApi, partyId: string, id: string)
   if (!result?.recorded || result.partyId !== partyId || result.kind !== 'COLLECTION' || !Number.isSafeInteger(result.net) || (result.net <= 0 && !fullDiscount)) {
     throw new CollectionChanged('Tahsilat sonucu doğrulanamadı.');
   }
+  const { amount, discount, net } = result;
+  if ((discount !== undefined && (!Number.isSafeInteger(discount) || discount < 0)) ||
+      (amount !== undefined && (!Number.isSafeInteger(amount) || amount !== net + (discount ?? 0)))) {
+    throw new CollectionChanged('Tahsilat tutarı ve indirim doğrulanamadı.');
+  }
   return result;
 }
 
@@ -51,7 +56,11 @@ export function collectionRejected(err: unknown): err is ApiError {
   return err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408;
 }
 
-type CollectionReply = { net?: number; discount?: number; duplicate?: boolean; entry?: { reversed?: boolean; reversal?: unknown } };
+type CollectionReply = {
+  net?: number; discount?: number; duplicate?: boolean;
+  account?: { id: string };
+  entry?: { id: string; kind?: string; amount?: number; method?: string; reversed?: boolean; reversal?: unknown };
+};
 
 export async function sendCollection(api: PosApi, partyId: string, flags: CollectionFlags & { revision: string | null },
   body: Parameters<PosApi['collect']>[1], retryId: string | null, active: () => boolean) {
@@ -69,7 +78,19 @@ export async function sendCollection(api: PosApi, partyId: string, flags: Collec
     localStorage.setItem(key, id);
     try {
       const result = await api.collect(partyId, { ...data, clientRequestId: id }) as CollectionReply;
-      if (result?.net !== body.amount - (body.discount ?? 0) || (result.net === 0 && result.discount !== body.amount)) throw new CollectionChanged('Tahsilat sonucu doğrulanamadı.');
+      // Eski yanıtlar yalnız net tutar içerir. Ayrıntılar geldiyse aynı
+      // müşterinin aynı tahsilatına ait olmadan bekleyen isteği kaldırma.
+      const cut = body.discount ?? 0;
+      const entry = result?.entry;
+      if (result?.net !== body.amount - cut ||
+          ((result.net === 0 || result.discount !== undefined) && result.discount !== cut) ||
+          (result.account !== undefined && result.account?.id !== partyId) ||
+          (entry !== undefined && (entry?.id !== id ||
+            (entry.kind !== undefined && entry.kind !== 'COLLECTION') ||
+            (entry.amount !== undefined && entry.amount !== result.net) ||
+            (entry.method !== undefined && entry.method !== body.method)))) {
+        throw new CollectionChanged('Tahsilat sonucu doğrulanamadı.');
+      }
       if (active()) clearCollection(partyId, id, flags.branchId);
       return result;
     } catch (err) {
