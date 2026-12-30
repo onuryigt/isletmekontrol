@@ -185,8 +185,28 @@ export function SaleScreen({
   const areaId = useMemo(() => tableArea(floor, place.tableId), [floor, place.tableId]);
   const unknownArea = tablePrices && !!baseMenu?.areaPrices?.length && !areaId;
   const unknownTypePrice = unknownHubType && !!baseMenu?.typePrices?.length;
-  const pkg = useMemo(() => !baseMenu || unknownArea || unknownTypePrice ? null : ticketPrices(baseMenu, areaId, place.typeName),
-    [baseMenu, unknownArea, unknownTypePrice, areaId, place.typeName]);
+  const pkg = useMemo(() => {
+    if (!baseMenu || unknownArea || unknownTypePrice) return null;
+    const priced = ticketPrices(baseMenu, areaId, place.typeName);
+    const menus = priced.centerMenus;
+    // Bölümün boş listesi de bir karardır. Cihaz kısıtlarını yeniden uygulama.
+    const closed = new Set(menus?.areas.find(a => a.areaId === areaId)?.categoryIds ?? menus?.terminal);
+    if (!closed.size) return priced;
+    // Eski menü paketlerinde yalnız üst kategori ve doğrudan çocukları bulunabilir.
+    // Set'e eklenen alt dallar da işlenir, döngü varsa aynı kimlik tekrar eklenmez.
+    const children = new Map<string, string[]>();
+    for (const category of priced.categories) {
+      if (!category.parentId) continue;
+      const ids = children.get(category.parentId) ?? [];
+      ids.push(category.id);
+      children.set(category.parentId, ids);
+    }
+    for (const id of closed) {
+      for (const child of children.get(id) ?? []) closed.add(child);
+    }
+    return { ...priced, items: priced.items.map(item => item.categoryId && closed.has(item.categoryId)
+      ? { ...item, centerClosed: true } : item) };
+  }, [baseMenu, unknownArea, unknownTypePrice, areaId, place.typeName]);
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
@@ -920,6 +940,7 @@ export function SaleScreen({
   const addItem = useCallback(
     (item: SaleItem) => {
       if (readOnly) return setNotice({ severity: 'warning', text: tr('Adisyon salt okunur; önce devralın.', 'Read only') });
+      if (item.centerClosed) return setNotice({ severity: 'warning', text: item.name + ' · ' + tr('Bu bölümde satılmıyor', 'Not sold in this section') });
       if (item.soldOut) return setNotice({ severity: 'warning', text: item.name + ' · ' + tr('tükendi.', 'Sold out') });
       const m = takeMultiplier();
       const isKg = item.saleUnit === 'KG';
@@ -1011,6 +1032,7 @@ export function SaleScreen({
     (code: string) => {
       const item = items.find((i) => matchesBarcode(i, code));
       // Barkodla gelen seçimli ürün varsayılanlarla eklenir; zorunlu seçim eksikse pencere açılır.
+      if (item?.centerClosed) return addItem(item);
       if (item && needsDialog(item) && !item.openPrice) {
         const m = takeMultiplier();
         if (m !== null && !Number.isInteger(m)) {

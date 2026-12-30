@@ -640,6 +640,36 @@ describe('satış ekranı (/satis)', () => {
     expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
   });
 
+  it('eski merkez listesinde alt kategori eksikse üçüncü düzey ürün barkodla da eklenmez', async () => {
+    const server = posServer({
+      ...basePkg,
+      categories: [
+        { id: 'c-cay', parentId: 'c-sicak', name: 'Çaylar', color: null, sortOrder: 2 },
+        { id: 'c-sicak', parentId: 'c-icecek', name: 'Sıcak', color: null, sortOrder: 1 },
+        ...basePkg.categories,
+      ],
+      centerMenus: { terminal: ['c-icecek', 'c-sicak'], areas: [] },
+      items: basePkg.items.map(item => item.id === ITEM_CAY ? { ...item, categoryId: 'c-cay' } : item),
+    });
+    renderPos(server.routes, { signedIn: true });
+    expect(await screen.findByRole('button', { name: /^Çay,/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Kaşarlı tost,/ })).toBeEnabled();
+    scanBarcode('8690000000017');
+    expect(await screen.findByText('Çay · Bu bölümde satılmıyor')).toBeInTheDocument();
+    expect(server.commands).toHaveLength(0);
+  });
+
+  it('masasız satışta merkez menüsü seçimli ürünün barkodunu durdurur, başka kategoriyi açık tutar', async () => {
+    const server = posServer({ ...basePkg, centerMenus: { terminal: ['c-icecek'], areas: [] } });
+    renderPos(server.routes, { signedIn: true });
+    expect(await screen.findByRole('button', { name: /^Latte,/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Kaşarlı tost,/ })).toBeEnabled();
+    scanBarcode('8690000000024');
+    expect(await screen.findByText('Latte · Bu bölümde satılmıyor')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Latte' })).toBeNull();
+    expect(server.commands).toHaveLength(0);
+  });
+
   it('barkod okutma pakette eşleşeni ekler, bilinmeyen barkodu sunucuya sorar ve hatayı gösterir', async () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });

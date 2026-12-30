@@ -1159,6 +1159,7 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "Update ready. Reloading in 5 seconds.": ["Aktualisierung bereit. Neuladen in 5 Sekunden.", "Mise à jour prête. Rechargement dans 5 secondes.", "التحديث جاهز. إعادة التحميل خلال 5 ثوانٍ.", "Actualización lista. Se recargará en 5 segundos."],
   "Already confirmed orders keep their preparation time.": ["Bereits bestätigte Bestellungen behalten ihre Zubereitungszeit.", "Les commandes déjà confirmées conservent leur temps de préparation.", "تظل مدة تحضير الطلبات المؤكدة مسبقًا كما هي.", "Los pedidos ya confirmados mantienen su tiempo de preparación."],
   "No recent ticket found.": ["Keine aktuelle Rechnung gefunden.", "Aucune addition récente trouvée.", "لم يُعثر على فاتورة حديثة.", "No se encontró ninguna cuenta reciente."],
+  "Not sold in this section": ["In diesem Bereich nicht erhältlich", "Non vendu dans cette zone", "لا يُباع في هذا القسم", "No se vende en esta zona"],
   "Job queued.": ["Auftrag eingereiht.", "Tâche mise en file d’attente.", "أُضيفت المهمة إلى قائمة الانتظار.", "Trabajo en cola."],
   "Review previous prices": ["Vorige Preise prüfen", "Vérifier les prix précédents", "مراجعة الأسعار السابقة", "Revisar precios anteriores"],
   "Prices may be outdated": ["Preise möglicherweise veraltet", "Prix potentiellement obsolètes", "قد تكون الأسعار قديمة", "Los precios podrían estar desactualizados"],

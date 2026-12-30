@@ -803,6 +803,36 @@ describe('adisyon işlemleri (POS-4)', () => {
     }
   });
 
+  it.each([
+    { terminal: [], areas: [{ areaId: 'a1', categoryIds: ['c1'] }], blocked: true },
+    { terminal: ['c1'], areas: [{ areaId: 'a1', categoryIds: [] }], blocked: false },
+    { terminal: ['c1'], areas: [{ areaId: 'a2', categoryIds: [] }], blocked: true },
+  ])('merkez menüsü terminal $terminal, bölümler $areas için satış durumunu belirler', async ({ terminal, areas, blocked }) => {
+    const srv = opsServer();
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, centerMenus: { terminal, areas },
+      items: pkg.items.map(i => i.id === ITEM_CAY ? { ...i, barcode: '123456' } : i),
+    } });
+    await openTable1(api);
+    const item = await screen.findByRole('button', { name: /^Çay, ₺/ });
+    if (!blocked) {
+      expect(item).toBeEnabled();
+      return;
+    }
+    expect(item).toBeDisabled();
+    expect(item).toHaveAccessibleName(/Bu bölümde satılmıyor/);
+    expect(item).not.toHaveAccessibleName(/tükendi/i);
+    const search = screen.getByRole('textbox', { name: 'Ürün ara' });
+    for (const query of ['Çay', '123456']) {
+      fireEvent.change(search, { target: { value: query } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(await screen.findByText('Çay · Bu bölümde satılmıyor')).toBeInTheDocument();
+    }
+    expect(srv.cmds).toHaveLength(0);
+    await openLineTools('Çay');
+    expect(screen.getByRole('button', { name: 'Çay işlemleri' })).toBeEnabled();
+  });
+
   it('masa taşıma: boş masaya taşınır ve "Geri al" eski masaya taşır; dolu masaya taşımada birleştirme önerilir', async () => {
     const srv = opsServer();
     const api = renderPos(srv.routes);
