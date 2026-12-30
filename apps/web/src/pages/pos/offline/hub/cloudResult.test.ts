@@ -150,3 +150,37 @@ it('ikinci kasa tutarsız kalan tutarı bildirmez, doğrulama kaydını doğru y
   expect(await queue.pending()).toHaveLength(0);
   expect(await db.get('meta', 'hubCloudResult:' + hold.terminalId)).toEqual([{ hold, result }]);
 });
+
+it('bekleyen pay doğrulandığında yalnız gerçekleşen bahşiş ana kasanın fişine geçer', async () => {
+  const db = memoryDb();
+  const queue = new ResultQueue(db, { route: 'cloud', mirror: {} } as unknown as HubLink, () => hold.terminalId);
+  await queue.watch(hold, result.paymentId, 4);
+  const base = { id: 'masa', status: 'OPEN', version: 3, total: 6000, paidTotal: 0, payments: [] } as unknown as Ticket;
+  await queue.observe({ ...base, version: 4, remaining: 4000, paidTotal: 2000,
+    payments: [{ id: result.paymentId, paymentMethodId: 'kart', amount: 2000, tip: 300, status: 'SUCCESS' }] as Ticket['payments'] });
+  const [sent] = (await db.get<{ hold: NewOutboxEntry }[]>('meta', 'hubCloudResult:' + hold.terminalId))!;
+  const next = partialSettlement(base, toHubEntry(sent.hold), result)!;
+  expect(next).toMatchObject({ paidTotal: 2000, remaining: 4000, tipTotal: 300, payments: [{ amount: 2000, tip: 300 }] });
+  expect(partialSettlement(next, toHubEntry(sent.hold), result)).toBe(next);
+  expect(hold.cmd).not.toHaveProperty('tip');
+});
+
+it.each([undefined, 0, -1, 0.5])('doğrulanmayan bahşişin yerine eski istekteki tutarı taşımaz (%s)', async tip => {
+  const db = memoryDb();
+  const queue = new ResultQueue(db, { route: 'cloud' } as unknown as HubLink, () => hold.terminalId);
+  const draft = { ...hold, cmd: { ...hold.cmd, tip: 500 } } as NewOutboxEntry;
+  await queue.save(draft, result, tip);
+  const [sent] = (await db.get<{ hold: NewOutboxEntry }[]>('meta', 'hubCloudResult:' + hold.terminalId))!;
+  expect(sent.hold.cmd).not.toHaveProperty('tip');
+  expect(draft.cmd).toHaveProperty('tip', 500);
+});
+
+it('bağlantı dönünce önceki ve yeni bahşişleri birer kez toplar, kalan hesaptan düşmez', () => {
+  const base = { id: 'masa', status: 'OPEN', version: 3, total: 7000, paidTotal: 1000, remaining: 6000, tipTotal: 125,
+    payments: [{ id: 'ilk', paymentMethodId: 'nakit', amount: 1000, tip: 125, status: 'SUCCESS' }] } as unknown as Ticket;
+  const e = toHubEntry({ ...hold, cmd: { ...hold.cmd, tip: 300 } } as NewOutboxEntry);
+  const next = partialSettlement(base, e, result)!;
+  expect(next).toMatchObject({ paidTotal: 3000, remaining: 4000, tipTotal: 425 });
+  expect(partialSettlement(next, e, result)).toBe(next);
+  expect(base.tipTotal).toBe(125);
+});

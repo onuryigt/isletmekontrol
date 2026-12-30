@@ -1829,6 +1829,53 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     expect(k.notes.hub.join(' ')).toMatch(/Kapanış fişi basılamadı/);
   });
 
+  it('özet gelen ilk bahşişten kuyruktaki ikinci bahşiş düşülmez', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit(billKit(), k.hub.store);
+    const id = 'tip-summary';
+    const sale = { ...cloudTicket(id), paidTotal: 10000, tipTotal: 1200, remaining: 20000, payments: [] };
+    k.hub.engine.noteTicket(sale);
+    k.client.engine.noteTicket(sale);
+    await k.client.link.slow();
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      expect((await take(k, payEntry(id, 10000, 20000, { tendered: 11000, tip: 1000 }), [])).kind).toBe('accepted');
+      await k.hub.link.fast();
+      expect((await take(k, payEntry(id, 10000, 10000, { tendered: 15000, tip: 1500 }), [])).kind).toBe('accepted');
+      await k.hub.link.fast();
+      const bills = render.mock.calls.filter(([, , data]) => 'kind' in data && data.kind === 'RECEIPT');
+      expect(bills).toHaveLength(1);
+      expect(bills[0][2]).toMatchObject({
+        total: 30000, paidTotal: 30000,
+        payments: [
+          { name: 'Önceki ödemeler', amount: 10000, tip: 1200 },
+          { amount: 10000, tip: 1000, change: 0 },
+          { amount: 10000, tip: 1500, change: 3500 },
+        ],
+      });
+    } finally { render.mockRestore(); }
+  });
+
+  it('ana kasa kesintide önceki pay ve son ödemenin bahşişlerini fişe iletir', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit(billKit(), k.hub.store);
+    const id = 'tip-parts';
+    await known(k, id);
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      expect((await take(k, payEntry(id, 10000, 30000, { tendered: 11000, tip: 1000 }), [])).kind).toBe('accepted');
+      await k.hub.link.fast();
+      expect((await take(k, payEntry(id, 20000, 20000, { tendered: 25000, tip: 1500 }), [])).kind).toBe('accepted');
+      await k.hub.link.fast();
+      const bills = render.mock.calls.filter(([, , data]) => 'kind' in data && data.kind === 'RECEIPT');
+      expect(bills).toHaveLength(1);
+      expect(bills[0][2]).toMatchObject({
+        total: 30000, paidTotal: 30000,
+        payments: [{ amount: 10000, tip: 1000, change: 0 }, { amount: 20000, tip: 1500, change: 3500 }],
+      });
+    } finally { render.mockRestore(); }
+  });
+
   it('ikinci kasanın bahşişli ödemesinde ana kasa fişi doğru para üstünü bir kez basar', async () => {
     const k = await kitchenPair({ waitForever: false });
     saveKit(billKit(), k.hub.store);

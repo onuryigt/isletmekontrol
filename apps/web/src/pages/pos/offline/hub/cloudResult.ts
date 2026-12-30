@@ -19,6 +19,10 @@ export function consistentBalance(ticket: Ticket) {
   return ticket.remaining == null || ticket.remaining === calculated;
 }
 
+function tipFields(tip?: number) {
+  return tip && Number.isSafeInteger(tip) && tip > 0 ? { tip } : {};
+}
+
 export class ResultQueue {
   private sending = new Set<string>();
   constructor(private db: PosDb, private hub: HubLink, private current: () => string) {}
@@ -45,14 +49,19 @@ export class ResultQueue {
       // Tam tahsilatta ana kasa çevrimiçi doğrulamaya kadar kilitli kalır.
       if (p.status !== 'SUCCESS' || remaining > 0) {
         const proof = p.status === 'SUCCESS' && this.hub.mirror.hub?.settlementProof ? settlementProof(ticket, paymentId) : undefined;
-        await this.save(hold, { status: p.status, paymentId, version: ticket.version, remaining, ...(proof && { proof }) });
+        await this.save(hold, { status: p.status, paymentId, version: ticket.version, remaining, ...(proof && { proof }) }, p.tip);
       }
       await this.db.updateMeta<Pending[]>(pendingKey(hold.terminalId), (rows = []) =>
         rows.filter(r => r.hold.opId !== hold.opId));
     }
   }
 
-  async save(hold: NewOutboxEntry, result: CloudResult) {
+  async save(hold: NewOutboxEntry, result: CloudResult, confirmedTip?: number) {
+    // Ayırma değişmez. Yalnız doğrulanan sonuçta, ödenen paydan ayrı ilet.
+    if (hold.cmd?.type === 'PAY') {
+      const { tip: _draftTip, ...cmd } = hold.cmd;
+      hold = { ...hold, cmd: { ...cmd, ...tipFields(result.status === 'SUCCESS' ? confirmedTip : undefined) } };
+    }
     await this.db.updateMeta<Message[]>(key(hold.terminalId), (rows = []) =>
       rows.some(r => r.hold.opId === hold.opId) ? rows : [...rows, { hold, result }]);
     void this.flush().catch(() => {});
@@ -114,13 +123,15 @@ export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudRe
   if (base.status !== 'OPEN' || base.pendingTotal || result.version <= base.version ||
       cmd.expectedRemaining !== left || result.remaining <= 0 || left - cmd.amount !== result.remaining ||
       applied) return null;
+  const { tip } = tipFields(cmd.tip);
   return {
     ...base, version: result.version, paidTotal: base.paidTotal + cmd.amount, remaining: result.remaining,
+    ...(tip ? { tipTotal: (base.tipTotal ?? 0) + tip } : {}),
     appliedOps: [...(base.appliedOps ?? []), entry.opId],
     payments: [...base.payments, {
       id: result.paymentId, paymentMethodId: cmd.paymentMethodId, name: method?.id === cmd.paymentMethodId ? method.name : 'Diğer kasada ödeme',
       kind: method?.id === cmd.paymentMethodId ? method.kind ?? 'OTHER' : 'OTHER',
-      amount: cmd.amount, tendered: null, change: 0, takenByName: entry.staffName, createdAt: entry.createdAt, status: 'SUCCESS',
+      amount: cmd.amount, ...(tip ? { tip } : {}), tendered: null, change: 0, takenByName: entry.staffName, createdAt: entry.createdAt, status: 'SUCCESS',
     }],
   };
 }

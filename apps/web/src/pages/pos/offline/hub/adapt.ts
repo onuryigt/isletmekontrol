@@ -158,6 +158,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     }
     return true;
   });
+  // Yerel ödemeler projeksiyonda toplama zaten ekleneceğinden önceki değeri sakla.
+  const confirmedTip = base.tipTotal ?? 0;
   const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => {
     const cmd = ticketCommand(e);
     return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes }] : [];
@@ -192,11 +194,17 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   // Bundan sonraki eklemeler yerel kuyruk ödemeleri. Bekleyen kartı fişte ödenmiş sayma.
   const paidConfirmed = !base.localReceiptDeferred && paid === confirmed && !base.pendingTotal;
   const paidOps: Record<string, number> = {};
+  const queuedTips: Record<string, number> = {};
+  function recordPay(id: string, amount: number, tip = 0) {
+    paidOps[id] = amount;
+    if (amount > 0 && Number.isSafeInteger(tip) && tip > 0) queuedTips[id] = tip;
+  }
   if (projected) {
     for (const e of entries) {
       if (e.cmd?.type !== 'PAY') continue;
       const cmd = ticketCommand(e);
-      paidOps[e.opId] = cmd?.type === 'PAY' ? cmd.amount ?? 0 : 0;
+      if (cmd?.type === 'PAY') recordPay(e.opId, cmd.amount ?? 0, cmd.tip);
+      else recordPay(e.opId, 0);
     }
     if (entries.some(e => e.cmd?.type === 'PAY' && e.closes)) open = false;
   }
@@ -236,7 +244,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
         Number.isSafeInteger(amount) && amount > 0 && !e.hubExcess && amount <= before &&
         (paid === 0 || paymentBalance === before) ? before - amount : undefined;
       paid += amount;
-      paidOps[e.opId] = amount;
+      recordPay(e.opId, amount, c.tip);
       if (e.closes) open = false;
     }
   }
@@ -314,6 +322,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     guestCount: base.guestCount ?? null,
     paid,
     ...(paid > 0 && paidConfirmed ? { paidConfirmed: true as const } : {}),
+    ...(paid > 0 && { confirmedTip }),
+    ...(Object.keys(queuedTips).length > 0 && { queuedTips }),
     ...(Object.keys(paidOps).length ? { paidOps } : {}),
     lockedBy: null,
   };
@@ -341,6 +351,17 @@ function paidSeen(h: HubTicket, ownOps: ReadonlySet<string>): number {
   let own = 0;
   for (const [opId, amount] of Object.entries(h.paidOps ?? {})) if (ownOps.has(opId) && typeof amount === 'number') own += amount;
   return Math.max(0, h.paid - own);
+}
+
+export function tipSeen(h: HubTicket, ownOps: ReadonlySet<string>): number | undefined {
+  let total = h.confirmedTip;
+  if (total == null || !Number.isSafeInteger(total) || total < 0) return undefined;
+  for (const [id, tip] of Object.entries(h.queuedTips ?? {})) {
+    if (ownOps.has(id) || !h.paidOps?.[id]) continue;
+    if (!Number.isSafeInteger(tip) || tip < 0 || !Number.isSafeInteger(total + tip)) return undefined;
+    total += tip;
+  }
+  return total;
 }
 
 export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Set()): HubLocalTicket {
@@ -433,6 +454,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(!known ? { localPriceIssue: h.priceIncomplete || h.lines.some(l => l.incomplete) ? 'INCOMPLETE' as const : 'OLD_HUB' as const } : {}),
     // §24: ana kasanın bildirdiği ödenen; kalan buna göre (ikinci kasa nakit alırken `expectedRemaining`).
     paidTotal: paid,
+    tipTotal: tipSeen(h, ownOps),
     ...(paid > 0 && h.paidConfirmed !== true ? { localReceiptDeferred: true } : {}),
     ...(typeof h.paid === 'number' ? { remaining: Math.max(0, total - paid) } : {}),
     changeGiven: 0,
