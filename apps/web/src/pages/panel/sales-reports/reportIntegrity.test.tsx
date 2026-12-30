@@ -37,6 +37,13 @@ describe('E14 rapor denetimleri', () => {
     }
   });
 
+  it('fiş dökümünde 92 günü aşan hazır dönem sunulmaz', async () => {
+    page('ledger-receipts',['range']);
+    expect(await screen.findByText('Son 3 ay')).toBeInTheDocument();
+    for (const name of ['Son 6 ay','Son 1 yıl','Son 2 yıl','Geçen yıl']) expect(screen.queryByText(name)).toBeNull();
+    expect(screen.queryByText(/En fazla 366 gün/)).toBeNull();
+  });
+
   it('X-R00/09–11,18–19,22–23 kayan dönemler, uygula ve temizle', async () => {
     const presets = datePresets(new Date(2024,2,31,12));
     expect(presets.filter(p => /^m\d/.test(p.key)).map(p => p.from)).toEqual(['2024-02-01','2024-01-01','2023-10-01','2023-04-01','2022-04-01']);

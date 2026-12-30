@@ -353,7 +353,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   const trend = ['matrix', 'covers'].includes(slug) && (auto || ['week', 'month', 'year'].includes(v('bucket')));
   const longRange = slug === 'sell-counts' || TABLE_SLUGS.includes(slug);
   const weekly = slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day';
-  const daily = slug === 'ledger' || (slug === 'matrix' && !auto && bucket === 'day');
+  const daily = slug === 'ledger' || slug === 'ledger-receipts' || (slug === 'matrix' && !auto && bucket === 'day');
   const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
   const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : trend ? 1830 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
   const presets = datePresets().filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
