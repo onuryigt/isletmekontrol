@@ -29,6 +29,8 @@ export type PermissionKey =
   | 'PAYROLL_VIEW'
   | 'COUNT_SUBMIT'
   | 'COUNT_MANAGE'
+  | 'STOCK_COUNT'
+  | 'STOCK_TRANSFER'
   | 'BONUS_SELF'
   | 'BONUS_MANAGE'
   | 'DOC_ACK_MANAGE'
