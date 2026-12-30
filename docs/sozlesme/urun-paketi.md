@@ -11,6 +11,8 @@
 
 ## Panel: `/pos/packages` (`POS_MANAGE`)
 
+Ekran: Satış ekranı, Menü ve fiyatlar, Ürün paketleri (`/panel/satis-ekrani/urun-paketleri`).
+
 | Uç | İş |
 |---|---|
 | `GET ?businessId` | Paketler: `menuItemId, name, price, items, categories, quantity, dailyLimit, validDays, archived, sold, activeCount, leftTotal` |

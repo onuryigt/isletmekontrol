@@ -154,7 +154,7 @@ function GrantsTab({ businessId, packages, packageId, onPackage }: { businessId:
         <TextField select size="small" label={t('Durum')} value={state} onChange={(e) => setState(e.target.value as typeof state)} slotProps={all}>
           {states.map(([v, label]) => <MenuItem key={v} value={v}>{label}{counts ? ` (${fmtNumber(counts[v || 'ALL'])})` : ''}</MenuItem>)}
         </TextField>
-        <TextField select size="small" label={t('Paket|ürün paketi')} value={packages.some((p) => p.id === packageId) ? packageId : ''} onChange={(e) => onPackage(e.target.value)} slotProps={all}>
+        <TextField select size="small" label={t('Paket|ürünpaketi')} value={packages.some((p) => p.id === packageId) ? packageId : ''} onChange={(e) => onPackage(e.target.value)} slotProps={all}>
           <MenuItem value="">{t('Hepsi')}</MenuItem>
           {packages.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
         </TextField>
@@ -167,7 +167,7 @@ function GrantsTab({ businessId, packages, packageId, onPackage }: { businessId:
       >
         <TableContainer>
           <Table size="small" aria-label={t('Satılan paketler')}>
-            <TableHead><TableRow><TableCell>{t('Müşteri')}</TableCell><TableCell>{t('Paket|ürün paketi')}</TableCell><TableCell align="right">{t('Kalan hak')}</TableCell><TableCell>{t('Son gün')}</TableCell><TableCell>{t('Satış')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell /></TableRow></TableHead>
+            <TableHead><TableRow><TableCell>{t('Müşteri')}</TableCell><TableCell>{t('Paket|ürünpaketi')}</TableCell><TableCell align="right">{t('Kalan hak')}</TableCell><TableCell>{t('Son gün')}</TableCell><TableCell>{t('Satış')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell /></TableRow></TableHead>
             <TableBody>
               {q.data?.grants.map((g) => (
                 <TableRow key={g.id} hover>
@@ -213,7 +213,7 @@ export function ItemPackagesPage() {
         action={<Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>{t('Ürün paketi ekle')}</Button>} />
       <Box sx={{ mb: 2 }}><BusinessPicker businesses={units.businesses} value={businessId} onChange={(id) => { setBusinessId(id); go(tab); }} /></Box>
       <Tabs value={tab} onChange={(_, v: string) => go(v)} variant="scrollable" sx={{ mb: 2 }} aria-label={t('Ürün paketleri')} data-tour="pos-urun-paketi-sekmeler">
-        <Tab value="paketler" label={t('Paketler|ürün paketi')} />
+        <Tab value="paketler" label={t('Paketler|ürünpaketi')} />
         <Tab value="satilan" label={t('Satılan paketler')} />
       </Tabs>
       {tab === 'satilan' ? <GrantsTab key={businessId} businessId={businessId} packages={packages} packageId={packageId} onPackage={(id) => go('satilan', id)} />

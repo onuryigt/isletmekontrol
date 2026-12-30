@@ -66,6 +66,8 @@ describe('ürün paketleri', () => {
     let sent: unknown;
     open({ 'PATCH /pos/packages/grants/g1': (r: FakeRequest) => { sent = r.body; return grant(); } }, 'satilan');
     expect(await screen.findByText('7 / 10', undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\|ürün/);
+    expect(screen.getByRole('tab', { name: 'Paketler' })).toBeInTheDocument();
     expect(screen.getByText(/12 gün kaldı/)).toBeInTheDocument();
     await click('Ayşe 10 kahve paketini düzenle');
     expect(screen.getByText('Hakkı kullanılmış paket başka müşteriye geçirilemez.')).toBeInTheDocument();
