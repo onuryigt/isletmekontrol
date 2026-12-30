@@ -86,7 +86,8 @@ describe('canlı değişiklik işaretleri', () => {
     const first = await expectChanged('LEAVES', ['mgr', 'owner'], () => ask(10), quiet);
     await expectChanged('LEAVES', ['mgr', 'owner', 'ayse'], () => api(people.ayse).post(`/leaves/${first.body.id}/cancel`).expect(201), quiet);
     noBell('mgr', 'owner', 'ayse');
-    const second = await ask(12);
+    // Onaylı izin, aşağıdaki vardiya önerisinin pazartesisine (8-14 gün sonrası) denk gelmesin: çarşamba günleri çakışıyordu.
+    const second = await ask(25);
     // Karar öteki onaylayanın bekleyenler listesini de tazeler.
     await expectChanged('LEAVES', ['ayse', 'owner'], () => api(people.mgr).post(`/leaves/${second.body.id}/decide`).send({ decision: 'APPROVED' }).expect(201), quiet);
     noBell('owner');
