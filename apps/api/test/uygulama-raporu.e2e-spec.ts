@@ -145,6 +145,33 @@ describe('müşteri uygulaması raporu', () => {
     await k.db.query(`UPDATE mobile_payments SET status = 'PAID', closed_at = NULL WHERE id = $1`, [night.paymentId]);
   });
 
+  it('ön ödemeli kartta yüklenen, harcanan ve duran para; bahşiş şube şube yazılır', async () => {
+    expect((await report({ from: BEFORE, to: TODAY })).prepaid).toEqual({ loads: 0, loaded: 0, granted: 0, spent: 0, balance: 0, cards: 0 });
+    await k.a.api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    const groupId = (await k.a.api.post('/finance/gift-cards/groups').send({ businessId: k.q.businessId, name: 'Hediye' }).expect(201)).body.id;
+    const { batchId } = (await k.a.api.post('/finance/gift-cards/cards/generate').send({ requestId: randomUUID(), groupId, count: 1, amount: 0 }).expect(201)).body;
+    const card = (await k.a.api.get('/finance/gift-cards/cards').query({ ...k.q, batchId }).expect(200)).body.items[0].id;
+    let balance = 0;
+    const post = async (kind: string, amount: number, day: string) => k.db.query(`INSERT INTO pos_gift_card_entries (id, account_id, business_id, group_id, card_id, kind, amount, balance_after, by_name, business_date)
+      SELECT gen_random_uuid(), account_id, business_id, group_id, id, $2, $3, $4, 'Kasa', $5::date FROM pos_gift_cards WHERE id = $1`, [card, kind, amount, (balance += amount), day]);
+    await post('LOAD', 50_000, BEFORE);
+    await post('LOAD', 20_000, D);
+    await post('LOAD_BACK', -20_000, D);
+    await post('GRANT', 5_000, D);
+    await post('SPEND', -30_000, D);
+    await post('RETURN', 10_000, TODAY);
+    await k.db.query('UPDATE pos_gift_cards SET balance = $2 WHERE id = $1', [card, balance]);
+    expect((await report({ from: BEFORE, to: TODAY })).prepaid).toEqual({ loads: 1, loaded: 50_000, granted: 5_000, spent: 20_000, balance: 35_000, cards: 1 });
+    // Duran para bugünkü bakiyedir, döneme bağlı değildir.
+    expect((await report({ from: D, to: D })).prepaid).toEqual({ loads: 0, loaded: 0, granted: 5_000, spent: 30_000, balance: 35_000, cards: 1 });
+
+    await k.db.query('UPDATE pos_tickets SET tip_total = 1500 WHERE id = $1', [partial.ticketId]);
+    await k.db.query('UPDATE pos_tickets SET tip_total = 700 WHERE id = $1', [night.ticketId]);
+    const branch = (await k.db.query('SELECT name FROM branches WHERE id = $1', [k.a.branchId])).rows[0].name;
+    expect((await report({ from: BEFORE, to: TODAY })).tips).toEqual({ total: 2_200, count: 2, branches: [{ branchId: k.a.branchId, name: branch, total: 2_200, count: 2 }] });
+    expect((await report({ from: D, to: D })).tips).toMatchObject({ total: 1_500, count: 1 });
+  });
+
   it('değerlendirme ortalaması dönemin bütün kayıtlarından, liste sayfalı ve fiş bağlantılıdır', async () => {
     const add = (stars: number, when: Date, kind = 'ORDER', ref = randomUUID()) => k.db.query('INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, branch_id, stars, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [randomUUID(), k.a.accountId, k.a.businessId, m.id, kind, ref, k.a.branchId, stars, utc(when)]);
     await k.db.query(`INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, stars, created_at)

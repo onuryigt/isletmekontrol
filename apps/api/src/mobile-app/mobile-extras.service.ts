@@ -34,7 +34,7 @@ import type { CsvColumn } from '../reports/csv';
 import { reportPeriod } from '../reports/period';
 import { exportFile, type ExportFile } from '../stock/stock-products.service';
 import type { RatingQueryDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
-import { activeMembers, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, ratingProducts, ratingReceipts, sumFigures } from './mobile-reports';
+import { activeMembers, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, prepaidSummary, tipSummary, ratingProducts, ratingReceipts, sumFigures } from './mobile-reports';
 import { accountLanguage } from '../i18n/language';
 
 const DAY = 86_400_000;
@@ -723,6 +723,8 @@ export class MobileExtrasService {
         daily: daily.map(({ stars: _stars, ...d }) => d),
         ...(q.group ? { group: q.group, groups: await groupFigures(tx, businessId, daily, q.group) } : {}),
         payments: await paymentSummary(tx, businessId, tz, p.fromDay, p.toDay),
+        prepaid: await prepaidSummary(tx, businessId, p.fromDay, p.toDay),
+        tips: await tipSummary(tx, businessId, tz, p.fromDay, p.toDay),
         firstSaleStaff: await firstSaleStaff(tx, businessId, tz, p.fromDay, p.toDay),
         topContents: top.map((t) => ({ id: t.contentId, title: titles.get(t.contentId)?.title ?? 'Silinmiş içerik', kind: titles.get(t.contentId)?.kind ?? null, views: t._sum.views ?? 0 })),
       };

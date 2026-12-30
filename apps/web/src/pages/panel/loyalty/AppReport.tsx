@@ -33,6 +33,10 @@ export interface AppReport {
   daily: (Partial<Figures> & { day: string; activeMembers: number; storyViews: number; inAppOrders: number })[];
   groups?: (Figures & { key: string; from: string; to: string; ratingAvg: number | null })[];
   payments?: Payments;
+  /** Dönemin kart hareketi ve bugün kartlarda duran para; eski sunucu göndermez. */
+  prepaid?: { loads: number; loaded: number; granted: number; spent: number; balance: number; cards: number };
+  /** Uygulama siparişlerinde bırakılan bahşiş. */
+  tips?: { total: number; count: number; branches: { branchId: string; name: string; total: number; count: number }[] };
   firstSaleStaff?: { total: number; items: { membershipId: string | null; staffName: string | null; count: number }[] };
   topContents: { id: string; title: string; kind: string | null; views: number }[];
 }
@@ -155,6 +159,8 @@ function ReportBody({ r, group, full }: { r: AppReport; group: Group; full: bool
         <Grid container spacing={2}>
           <Grid size={{ xs: 12, md: 6 }}><OrderSales c={c} p={p} /></Grid>
           {r.payments && <Grid size={{ xs: 12, md: 6 }}><AppPayments v={r.payments} /></Grid>}
+          {r.prepaid && (r.prepaid.cards > 0 || r.prepaid.loads > 0 || !!r.prepaid.spent || !!r.prepaid.granted) && <Grid size={{ xs: 12, md: 6 }}><Prepaid v={r.prepaid} /></Grid>}
+          {r.tips && r.tips.count > 0 && <Grid size={{ xs: 12, md: 6 }}><Tips v={r.tips} /></Grid>}
         </Grid>
       )}
       <Breakdown r={r} group={group} full={full} />
@@ -209,6 +215,31 @@ function OrderSales({ c, p }: { c: Period; p: Period }) {
       />
       {!!c.openOrders && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Henüz ödenmemiş sipariş: {n} · {tutar}. Net satışa girmez.', { n: fmtNumber(c.openOrders), tutar: fmtMoney(c.openOrderTotal ?? 0, currency) })}</Typography>}
       {!!c.cancelledOrders && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('İptal ya da reddedilen sipariş: {n}. Sayıya ve tutara girmez.', { n: fmtNumber(c.cancelledOrders) })}</Typography>}
+    </SectionCard>
+  );
+}
+
+function Prepaid({ v }: { v: NonNullable<AppReport['prepaid']> }) {
+  const currency = useLoyaltyCurrency();
+  return (
+    <SectionCard title={translate('Ön ödemeli ve hediye kart')} subtitle={translate('Bütün kartlar; yalnız uygulamadan kullanılanlar değil.')}>
+      <Lines
+        rows={[
+          { key: 'load', label: translate('Yüklenen ({n} yükleme)', { n: fmtNumber(v.loads) }), value: fmtMoney(v.loaded, currency) },
+          ...(v.granted ? [{ key: 'grant', label: translate('Bedelsiz verilen'), value: fmtMoney(v.granted, currency) }] : []),
+          { key: 'spent', label: translate('Harcanan'), value: fmtMoney(v.spent, currency) },
+        ]}
+        total={{ label: translate('Bugün kartlarda duran ({n} kart)', { n: fmtNumber(v.cards) }), value: fmtMoney(v.balance, currency) }}
+      />
+    </SectionCard>
+  );
+}
+
+function Tips({ v }: { v: NonNullable<AppReport['tips']> }) {
+  const currency = useLoyaltyCurrency();
+  return (
+    <SectionCard title={translate('Uygulama siparişlerinde bahşiş')} subtitle={translate('{n} adisyonda bahşiş bırakıldı.', { n: fmtNumber(v.count) })}>
+      <Lines rows={v.branches.map((b) => ({ key: b.branchId, label: b.name, value: fmtMoney(b.total, currency) }))} total={{ label: translate('Toplam'), value: fmtMoney(v.total, currency) }} />
     </SectionCard>
   );
 }

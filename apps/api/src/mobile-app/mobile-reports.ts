@@ -158,6 +158,33 @@ export async function paymentSummary(tx: Tx, businessId: string, tz: string, fro
   };
 }
 
+/**
+ * Ön ödemeli ve hediye kartların dönemdeki hareketi ile bugün kartlarda duran para. Geri alınan yükleme
+ * ve iade düşülür; bedelsiz verilen bakiye yüklemeden ayrıdır (hediye kartı sayfasıyla aynı tanım).
+ */
+export async function prepaidSummary(tx: Tx, businessId: string, from: string, to: string) {
+  const [r] = await tx.$queryRaw<{ loads: number; loaded: number; granted: number; spent: number; balance: number; cards: number }[]>(Prisma.sql`
+    SELECT m.*, c.* FROM (
+      SELECT (COUNT(*) FILTER (WHERE kind = 'LOAD') - COUNT(*) FILTER (WHERE kind = 'LOAD_BACK'))::int AS loads,
+        COALESCE(SUM(amount) FILTER (WHERE kind IN ('LOAD', 'LOAD_BACK')), 0)::float8 AS loaded,
+        COALESCE(SUM(amount) FILTER (WHERE kind IN ('GRANT', 'RESET')), 0)::float8 AS granted,
+        COALESCE(-SUM(amount) FILTER (WHERE kind IN ('SPEND', 'RETURN')), 0)::float8 AS spent
+      FROM pos_gift_card_entries WHERE business_id = ${businessId}::uuid AND ${range(Prisma.sql`business_date`, from, to)}) m,
+      (SELECT COALESCE(SUM(balance), 0)::float8 AS balance, COUNT(*) FILTER (WHERE balance > 0)::int AS cards FROM pos_gift_cards WHERE business_id = ${businessId}::uuid) c`);
+  return r;
+}
+
+/** Uygulama siparişlerinin adisyonlarında bırakılan bahşiş, satışın iş gününde ve şube şube; ortak adisyon bir kez sayılır. */
+export async function tipSummary(tx: Tx, businessId: string, tz: string, from: string, to: string) {
+  const branches = await tx.$queryRaw<{ branchId: string; name: string; total: number; count: number }[]>(Prisma.sql`
+    WITH RECURSIVE ${ORDERS(businessId, tz)},
+    live AS (SELECT DISTINCT ON (ticket_id) ticket_id, day FROM orders WHERE state = 'DONE' AND sale_id IS NOT NULL ORDER BY ticket_id, day, id)
+    SELECT b.id::text AS "branchId", b.name, SUM(t.tip_total)::float8 AS total, COUNT(*)::int AS count
+    FROM live l JOIN pos_tickets t ON t.id = l.ticket_id JOIN branches b ON b.id = t.branch_id
+    WHERE t.tip_total > 0 AND ${range(Prisma.sql`l.day`, from, to)} GROUP BY b.id, b.name ORDER BY total DESC, b.name`);
+  return { total: branches.reduce((a, b) => a + b.total, 0), count: branches.reduce((a, b) => a + b.count, 0), branches };
+}
+
 /** Uygulama siparişlerinde satılan ürünler, iadesi düşülmüş; çok satan önce. Ortak adisyon bir kez sayılır, ciro dışı satırın tutarı yazılmaz. */
 export async function appProducts(tx: Tx, businessId: string, tz: string, from: string, to: string): Promise<{ product: string; quantity: number; revenue: number }[]> {
   return tx.$queryRaw(Prisma.sql`
