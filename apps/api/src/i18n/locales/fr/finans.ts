@@ -779,6 +779,8 @@ const sozluk: Record<string, string> = {
   "Kasa kapanışından gider (TL)": "Dépenses de clôture de caisse (TL)",
   "Faturadan gider (TL)": "Dépenses des factures (TL)",
   "Giderin ciroya oranı (%)": "Dépenses sur chiffre d'affaires (%)",
+  "Açıklama yok": "Sans description",
+  "Açıklamalar": "Descriptions",
 };
 
 export default sozluk;

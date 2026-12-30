@@ -15033,6 +15033,8 @@ model InvoiceReadBatch {
   defaultWarehouseId String? @map("default_warehouse_id") @db.Uuid
   /// Partinin bittiği başlatan kişiye bildirildi (bir kez; yeniden okuma sıfırlamaz).
   readNotifiedAt DateTime? @map("read_notified_at")
+  /// Fatura formundan başlatılan tek belgelik okuma.
+  fromForm       Boolean   @default(false) @map("from_form")
 
   items InvoiceReadItem[]
 
@@ -15062,6 +15064,8 @@ model InvoiceReadItem {
   status          String    @default("QUEUED")
   attempts        Int       @default(0)
   error           String?
+  /// Kişinin seçtiği okuyucu model (boşsa kendiliğinden seçilir).
+  readModel       String?   @map("read_model")
   /// XML (yerel okuyucu) ya da READER (belge okuyucu).
   via             String?
   draft           Json?

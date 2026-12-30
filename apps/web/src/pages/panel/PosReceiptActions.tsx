@@ -372,13 +372,19 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
               {t.lines.map((l) => {
                 const why = lineRemoveBlocker(l, t.status, panel);
                 const changeWhy = lineChangeBlocker(l, t.status, panel);
+                const entry = data.entries?.find((e) => e.lineId === l.id);
+                const entered = [
+                  entry?.byName ?? l.addedByName,
+                  entry && fmtDateTime(entry.at) + (entry.deviceTime ? ` (${translate('Cihaz saati')})` : ''),
+                  entry?.round ? translate('{n}. sipariş', { n: entry.round }) : null,
+                ].filter(Boolean).join(' · ');
                 return (
                   <TableRow key={l.id}>
                     <TableCell>
                       {l.name}
-                      {l.addedByName && (
+                      {entered && (
                         <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
-                          {l.addedByName}
+                          {entered}
                         </Box>
                       )}
                     </TableCell>

@@ -232,8 +232,9 @@ export function useUrlParam(key: string, fallback = ''): [string, (v: string) =>
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Tarih aralığı adreste (?bas=&bit=); varsayılan bu ayın başından bugüne. */
-export function useUrlRange(defaultPreset: 'month' | 'last30' | 'last7' | 'week' = 'month') {
-  const today = todayKey();
+/** `day`: sunucunun bildirdiği iş günü; yoksa cihazın günü. */
+export function useUrlRange(defaultPreset: 'month' | 'last30' | 'last7' | 'week' = 'month', day?: string | null) {
+  const today = day ?? todayKey();
   const def = presetRange(defaultPreset, today);
   const [fromRaw, setFrom] = useUrlParam('bas', def.from);
   const [toRaw, setTo] = useUrlParam('bit', def.to);

@@ -46,6 +46,7 @@ import { applyDuePrices } from './price-schedule';
 import { type ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { currencyCode } from '../sales/currency';
 import { reasonOptions } from './ticket-ops';
+import { lineEntries } from './receipts.service';
 import { pricingOf, PosTicketsService } from './tickets.service';
 import { treatCostOf } from './treat-cost';
 import { tmsg } from '../i18n/msg';
@@ -281,16 +282,20 @@ export class PosPanelTicketsService {
     const approverOf = new Map(approvals.map((x) => [x.id, x.approverName]));
     const now = this.now().getTime();
     const editUntil = head.status === 'PAID' && head.closedAt ? new Date(head.closedAt.getTime() + PANEL_EDIT_WINDOW_DAYS * DAY_MS) : null;
-    const removedLines = await tx.posTicketLine.findMany({
-      where: { ticketId: id, parentLineId: null, removeKind: 'VOID', removedAt: { not: null } },
-      select: { id: true, removedAt: true },
+    const topLines = await tx.posTicketLine.findMany({
+      where: { ticketId: id, parentLineId: null },
+      select: { id: true, parentLineId: true, addedByName: true, createdAt: true, orderedAt: true, sentAt: true, removeKind: true, removedAt: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
+    const removedLines = topLines.filter((l) => l.removeKind === 'VOID' && l.removedAt);
     const has = (p: string) => access.coversBranch(p, { id: head.branchId, businessId: head.businessId });
     const showCost = seesCost(access, [{ id: head.branchId, businessId: head.businessId }]);
     // Kalem geri almada toplamları yeniden hesaplatan iç komut zaman çizelgesinde gösterilmez.
     const hidden = new Set(events.filter((e) => e.type === 'RESTORE_LINE' || e.type === 'CHANGE_PRODUCT').map((e) => (e.payload as Record<string, unknown> | null)?.recalcOpId).filter((x): x is string => typeof x === 'string'));
     return {
       ticket,
+      /** Kalemi kim, ne zaman, kaçıncı siparişte girdi (kasadaki fiş geçmişiyle aynı hesap). */
+      entries: lineEntries(topLines),
       /** Satışın kayıtlı birimi; satışı yoksa işletmenin bugünkü birimi. */
       currency: ticket.currency ?? currencyCode(ctx.currency),
       events: events.filter((e) => !e.clientOpId || !hidden.has(e.clientOpId)).map((e) => {

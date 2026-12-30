@@ -19,6 +19,8 @@ Ekran: Satış ekranı, Menü ve fiyatlar, Ürün paketleri (`/panel/satis-ekran
 | `POST`, `PUT :id` | `businessId, menuItemId, itemIds, categoryIds, quantity (1-1000), dailyLimit?, validDays?`. Bütün olarak yazılır; satılmış paketler değişmez |
 | `POST :id/archive` | `archived`. Kapalı paket yeni hak doğurmaz, satılmış haklar kullanılır |
 | `GET grants?businessId&state&packageId&memberId&q&page` | Satılan paketler ve `counts`. Durum: `ACTIVE`, `SOON` (son 5 gün), `USED`, `EXPIRED`, `SUSPENDED`, `UNASSIGNED` |
+| `GET report?businessId&from&to` | Rapor (en çok 366 gün): `total` ve `packages[]` için `sold, revenue, used, usedValue, left, leftValue, expired, expiredValue`; `branches[]` için ilk dördü. Hakkın parası, fişte ödenen tutar ÷ hak sayısıdır. `left` bugünkü durumdur, döneme bağlı değildir; `expired` son günü dönemin içinde kalıp kullanılmadan biten haktır. Paket listesinde `report: true` yoksa sunucu bu ucu bilmez |
+| `GET report/export` | Aynı rapor, üç sayfalı Excel: paketler, şubeler, müşterilerde kalan haklar |
 | `PATCH grants/:id` | `note` zorunlu, `expiresOn` (`null` süresiz, geçmiş gün sonlandırır), `memberId` (yalnız hiç kullanılmamış pakette) |
 
 Hatalar: 400 `PACKAGE_SCOPE`, `PACKAGE_SELF`, `PACKAGE_ITEM_INVALID`; 409 `PACKAGE_ITEM_TAKEN`. Kategori alt kategorilerini de kapsar; paket ürünü başka paketle alınamaz.

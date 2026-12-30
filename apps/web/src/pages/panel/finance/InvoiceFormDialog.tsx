@@ -39,6 +39,7 @@ import { recordedCurrency } from '../../../lib/format';
 import { UserError } from '../../../lib/userError';
 import { useDocumentCurrency, UncertainFields } from './DocumentCurrency';
 import { asksBeforeRead, InvoiceReadCard, isReaderFile, ReadCreditHelp } from './InvoiceReadCard';
+import { dropRead, type FormRead, formReadPath, linkRead, PendingReads, ReadDetached, readFileOf, startRead, usePendingReads, waitRead } from './InvoiceFormReads';
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, EBELGE_PATHS, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
 import { FINANCE_READERS, kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
@@ -151,12 +152,12 @@ export function unitPriceInput(kurus: number): string {
 
 /** Tam sayfa formda yazılan yeni belge tarayıcıda saklanır; sayfa kapanırsa geri yüklenebilir. */
 const draftKey = (accountId: string | null, kind: string) => `ik.invoiceDraft.${accountId ?? '-'}.${kind}`;
-function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string; requestId?: string; raw: string } | null {
+function readStoredDraft(key: string): { d: Draft; incomingId: string | null; readItemId?: string | null; savedAt: string; requestId?: string; raw: string } | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string; requestId?: unknown };
-    return v?.d && Array.isArray(v.d.lines) ? { raw, d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '', requestId: typeof v.requestId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.requestId) ? v.requestId : undefined } : null;
+    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; readItemId?: string | null; savedAt?: string; requestId?: unknown };
+    return v?.d && Array.isArray(v.d.lines) ? { raw, d: v.d, incomingId: v.incomingId ?? null, readItemId: v.readItemId ?? null, savedAt: v.savedAt ?? '', requestId: typeof v.requestId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.requestId) ? v.requestId : undefined } : null;
   } catch {
     return null;
   }
@@ -194,7 +195,7 @@ const signedKurus = (text: string): number | null => {
 export function InvoiceFormDialog(props: {
   invoice: InvoiceDetail | null;
   branches: LedgerBranch[];
-  initial?: { kind?: InvoiceKind; partyId?: string | null; partyName?: string | null; partyType?: PartyType; branchId?: string };
+  initial?: { kind?: InvoiceKind; partyId?: string | null; partyName?: string | null; partyType?: PartyType; branchId?: string; /** Arka planda okunmuş belge: form onunla açılır. */ read?: FormRead };
   onClose(): void;
   onSaved?(saved: InvoiceDetail): void;
   /** "page": tam sayfa form (55. aşama). Varsayılan pencere. */
@@ -286,6 +287,8 @@ export function InvoiceFormDialog(props: {
   const [file, setFile] = useState<File | null>(null);
   /** XML'den doldurulduysa kayıttan sonra bağlanacak gelen e-Fatura. */
   const [incomingId, setIncomingId] = useState<string | null>(null);
+  /** Kalemlerin geldiği arka plan okuması; kaydedince faturaya bağlanır. */
+  const [readItemId, setReadItemId] = useState<string | null>(null);
   const [importInfo, setImportInfo] = useState<{ severity: 'success' | 'warning' | 'info'; text: string; warnings: string[]; uncertainFields?: string[] } | null>(null);
   /** Belgedeki tedarikçinin kartı yoksa okunan ad ve vergi numarası; kart buradan açılır. */
   const [readSupplier, setReadSupplier] = useState<{ name: string; taxId: string } | null>(null);
@@ -451,7 +454,7 @@ export function InvoiceFormDialog(props: {
     });
   };
 
-  type Import = { draft: ReadDraft; party: ReadResult['party']; source: string; incomingId?: string | null; file?: File };
+  type Import = { draft: ReadDraft; party: ReadResult['party']; source: string; incomingId?: string | null; readItemId?: string | null; file?: File };
   const scope = useLedgerScope(importOk);
   const ledgerCurrency = recordedCurrency(scope.data?.businesses.find(b => b.id === businessId)?.currency);
   const [pending, setPending] = useState<(Import & { id: number; businessId: string; currency: string; target: string; rate?: number | null }) | null>(null);
@@ -464,6 +467,7 @@ export function InvoiceFormDialog(props: {
     await fillFrom(item.draft, item.party, item.source);
     if (recorded.current) return;
     setIncomingId(item.incomingId ?? null);
+    setReadItemId(item.readItemId ?? null);
     const attachment = item.file;
     if (attachment) setFile(previous => previous ?? attachment);
   };
@@ -548,12 +552,55 @@ export function InvoiceFormDialog(props: {
     }
   };
   /** Okunmayı bekleyen ya da okunmuş belge: model seçilir, istenirse yeniden okunur. */
-  const [readFile, setReadFile] = useState<{ file: File; done: boolean } | null>(null);
+  const [readFile, setReadFile] = useState<{ file: File; done: boolean; itemId?: string } | null>(null);
+  const opened = useRef(true);
+  useEffect(() => {
+    opened.current = true;
+    return () => { opened.current = false; };
+  }, []);
+  /** Okuma sunucuda sürer (yeni sunucu); yoksa eski yol: yanıt gelene kadar beklenir. */
+  const background = !!reader.data?.background;
+  const pendingReads = usePendingReads(businessId, importOk && background);
+  const takeRead = async (item: FormRead, file: File | null) => {
+    if (!item.result || recorded.current) return;
+    const { result } = item;
+    await prepareImport({
+      draft: item.duplicate ? { ...result.draft, warnings: [...result.draft.warnings, item.duplicate] } : result.draft,
+      party: result.party, source: translate('Belge okuyucu'), readItemId: item.id,
+      file: file && !/\.gif$/i.test(item.fileName) ? file : undefined,
+    }, result);
+  };
+  /** Daha önce okunmuş belgeyi (bildirimden ya da listeden) forma alır. */
+  const openRead = async (id: string, known?: FormRead) => {
+    setImportError(null);
+    setImporting(true);
+    try {
+      const item = known ?? await api.get<FormRead>(formReadPath(id));
+      const file = await readFileOf(api, item).catch(() => null);
+      if (!opened.current) return;
+      if (file) setReadFile({ file, done: true, itemId: id });
+      const done = await waitRead(api, id, () => opened.current);
+      if (done) await takeRead(done, file);
+    } catch (e) {
+      setImportError(e);
+      if (e instanceof ReadDetached) setReadFile(null);
+    } finally {
+      setImporting(false);
+      void pendingReads.refetch();
+    }
+  };
   const readDocument = async (f: File, model: string | null = null) => {
     if (!businessId) return;
     setImportError(null);
     setImporting(true);
     try {
+      if (background && isReaderFile(f)) {
+        const id = await startRead(api, businessId, f, model, (readFile?.file === f && readFile.itemId) || null);
+        setReadFile({ file: f, done: false, itemId: id });
+        const done = await waitRead(api, id, () => opened.current);
+        if (done) await takeRead(done, f);
+        return;
+      }
       const form = new FormData();
       form.append('file', f);
       const r = await api.upload<ReadResult>(`/finance/invoice-reader/read?businessId=${businessId}${model ? `&model=${encodeURIComponent(model)}` : ''}`, form);
@@ -562,13 +609,29 @@ export function InvoiceFormDialog(props: {
         file: r.via === 'READER' && !/\.gif$/i.test(f.name) ? f : undefined }, r);
     } catch (e) {
       setImportError(e);
+      if (e instanceof ReadDetached) setReadFile(null);
     } finally {
       setImporting(false);
       setReadFile((x) => x && { ...x, done: true });
       // Kalan kredi değişti.
       if (asksBeforeRead(reader.data)) void reader.refetch();
+      if (background) void pendingReads.refetch();
     }
   };
+  /** Dolu formun üstüne alınmak istenen okuma; önce sorulur. */
+  const [replacing, setReplacing] = useState<string | null>(null);
+  // Bildirimden gelindi: gereken bilgiler yüklenince belge bir kez forma alınır.
+  const initialRead = useRef(props.initial?.read);
+  const readReady = importOk && background && !groups.isPending && !scope.isPending && !(readStock && stockWarehouses.isPending) && !stored;
+  useEffect(() => {
+    const item = initialRead.current;
+    if (!item || !readReady || businessId !== item.businessId) return;
+    initialRead.current = undefined;
+    // Kişi bu arada yazmaya başladıysa yazdıkları kalır; belge listeden alınır.
+    if (dirty) return;
+    void openRead(item.id, item);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readReady, businessId]);
   const applyMatchesNow = async () => {
     if (matching || importing) return;
     setMatching(true);
@@ -595,13 +658,13 @@ export function InvoiceFormDialog(props: {
     if (!page || invoice || !dirty || recorded.current) return;
     try {
       const requestId = safe.reserve('/finance/invoices');
-      const snapshot = JSON.stringify({ d, incomingId, requestId, savedAt: new Date().toISOString() });
+      const snapshot = JSON.stringify({ d, incomingId, readItemId, requestId, savedAt: new Date().toISOString() });
       localStorage.setItem(storeKey, snapshot);
       lastDraft.current = snapshot;
     } catch {
       // Depolama doluysa ya da kapalıysa saklanmaz; form yine çalışır.
     }
-  }, [page, invoice, dirty, d, incomingId, storeKey, safe]);
+  }, [page, invoice, dirty, d, incomingId, readItemId, storeKey, safe]);
   useLayoutEffect(() => {
     if (!page || !dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -667,7 +730,7 @@ export function InvoiceFormDialog(props: {
     file,
     path: id => `/finance/documents/INVOICE/${id}`,
     documentLink: id => `/panel/finans/faturalar?belge=${encodeURIComponent(id)}`,
-    invalidate: [...LEDGER_INVALIDATE, 'einvoice-incoming', 'einvoice-detail'],
+    invalidate: [...LEDGER_INVALIDATE, 'einvoice-incoming', 'einvoice-detail', 'invoice-form-reads'],
     onClose: props.onClose,
     onRecorded: () => {
       recorded.current = true;
@@ -691,6 +754,10 @@ export function InvoiceFormDialog(props: {
         } catch {
           // Fatura kaydedildi; bağlantı kurulamazsa gelen e-Fatura listede bekler, oradan yok sayılabilir.
         }
+      }
+      if (readItemId && saved?.id && saved.kind === 'PURCHASE') {
+        // Bağlanamazsa belge "kaydedilmemiş okumalar" listesinde kalır, oradan kaldırılabilir.
+        await linkRead(api, readItemId, saved.id).catch(() => undefined);
       }
     },
   });
@@ -866,6 +933,9 @@ export function InvoiceFormDialog(props: {
                     safe.resume('/finance/invoices', stored.requestId);
                   }
                   setIncomingId(stored.incomingId);
+                  setReadItemId(stored.readItemId ?? null);
+                  // Taslak seçildi: bildirimdeki belge üstüne yazılmaz, listede bekler.
+                  initialRead.current = undefined;
                   setDirty(true);
                   setStored(null);
                 }}
@@ -1001,7 +1071,7 @@ export function InvoiceFormDialog(props: {
               />
             </Button>
             <Typography variant="caption" color="text.secondary">
-              {importing
+              {importing && !readFile
                 ? translate('Okunuyor…')
                 : reader.data?.enabled === false
                   ? `${reader.data.reason ?? translate('Belge okuyucu bağlı değil.')} ${translate('Fotoğraf ve PDF okunmaz; e-Fatura XML, CSV, JSON, HTML ve metin dosyaları yine okunur.')}`
@@ -1010,8 +1080,11 @@ export function InvoiceFormDialog(props: {
           </Stack>
           {readFile && reader.data && (
             <InvoiceReadCard key={`${readFile.file.name}-${readFile.file.size}-${readFile.file.lastModified}`} file={readFile.file} status={reader.data} busy={importing} disabled={!!pending || matching || save.isPending || !businessId || !reader.data.enabled}
-              done={readFile.done} replaces={d.lines.some((l) => l.productName.trim())} onRead={(model) => void readDocument(readFile.file, model)} onClear={() => setReadFile(null)} />
+              done={readFile.done} replaces={d.lines.some((l) => l.productName.trim())} canLeave={background} onRead={(model) => void readDocument(readFile.file, model)} onClear={() => setReadFile(null)} />
           )}
+          <PendingReads items={(pendingReads.data?.items ?? []).filter((i) => i.id !== readItemId && i.id !== readFile?.itemId)} disabled={!!pending || matching || importing || save.isPending}
+            onTake={(i) => (i.status === 'READ' && (stored || d.documentNo.trim() || d.lines.some((l) => l.productName.trim())) ? setReplacing(i.id) : void openRead(i.id))}
+            onDrop={(i) => void dropRead(api, i.id).catch(setImportError).finally(() => void pendingReads.refetch())} />
           <ReadCreditHelp status={reader.data} error={importError} access={access} />
           {pending && <Stack spacing={1} sx={{ mt: 1 }}>
             {decision.fields}
@@ -1425,6 +1498,21 @@ export function InvoiceFormDialog(props: {
     </>
   );
   const leaveConfirm = (
+    <>
+    <ConfirmDialog
+      open={!!replacing}
+      title={translate('Okunan belge forma alınsın mı?')}
+      text={translate('Yazdığınız taslağın yerine okunan belge gelir; yazdıklarınız kaybolur.')}
+      confirmLabel={translate('Forma al')}
+      danger
+      onConfirm={() => {
+        const id = replacing!;
+        setReplacing(null);
+        setStored(null);
+        void openRead(id);
+      }}
+      onClose={() => setReplacing(null)}
+    />
     <ConfirmDialog
       open={leaving}
       title={translate('Kaydedilmemiş değişiklikler var')}
@@ -1434,6 +1522,7 @@ export function InvoiceFormDialog(props: {
       onConfirm={leave}
       onClose={() => setLeaving(false)}
     />
+    </>
   );
 
   const cardLine = d.lines.find((l) => l.key === addingCard);

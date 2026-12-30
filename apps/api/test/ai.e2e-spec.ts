@@ -633,7 +633,7 @@ describe('yapay zekâ ile belgeden okuma (55. aşamanın okuyucusu)', () => {
     await api(D).put('/modules/AI').send({ enabled: true }).expect(200);
     // Ekran okumadan önce modeli ve ayrılacak krediyi gösterir; ilk sıradaki seçim yapılmazsa okuyacak olandır.
     const open = await status(D);
-    expect(open).toEqual({ enabled: true, driver: 'ai', balance: 500, models: expect.any(Array) });
+    expect(open).toEqual({ enabled: true, driver: 'ai', background: true, balance: 500, models: expect.any(Array) });
     expect(open.models.map((m: { key: string; credits: number }) => [m.key, m.credits])).toEqual([['fake-dengeli', 36], ['fake-derin', 108], ['fake-hizli', 18]]);
     const before = (await db.query(`SELECT count(*)::int AS n FROM ledger_invoices WHERE account_id = $1`, [D.accountId])).rows[0].n;
     const res = await read(D).expect(201);

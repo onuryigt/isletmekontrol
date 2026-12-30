@@ -245,6 +245,14 @@ describe('satış raporları: rapor sayfası', () => {
     expect(screen.getByRole('option', { name: /Adet/ })).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('hazır "Bugün" sunucunun bildirdiği iş gününü seçer', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-raporlari/ledger', { ...signedIn, routes: routes({ 'GET /sales-reports/ledger': { ...ledger(), businessDay: '2026-11-30' } }) });
+    await screen.findAllByRole('table');
+    await user.click(await screen.findByRole('button', { name: 'Bugün' }));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/ledger').at(-1)?.query.get('from')).toBe('2026-11-30'));
+  });
+
   it('en çok 10 gün seçilir; günler sorguya virgülle gider', async () => {
     const side = base('days-side', { columns: [{ key: 'label', label: 'Kalem', kind: 'text' }], rows: [{ label: 'Ciro' }] });
     const { api } = renderApp('/panel/satis-raporlari/days-side?days=2026-12-05', { ...signedIn, routes: routes({ 'GET /sales-reports/days-side': side, 'GET /sales-reports/options': { ...options, today: '2026-12-13' } }) });

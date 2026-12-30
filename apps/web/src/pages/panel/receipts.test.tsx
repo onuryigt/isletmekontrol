@@ -19,6 +19,7 @@ import {
 } from '../../lib/receipts';
 import { saveBlob } from '../../lib/download';
 import { ACCOUNT_ID, branch, BRANCH_ID, business, BUSINESS_ID, type FakeRequest, gate, mixedCurrency, ownerAccess, reply, type Route, signedInRoutes } from '../../test/fakeApi';
+import { fmtDateTime } from '../../lib/format';
 import { renderApp } from '../../test/render';
 import { navFor } from './PanelLayout';
 
@@ -900,6 +901,25 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     expect(within(section).getByRole('button', { name: 'Latte kalemini kaldır' })).toBeEnabled();
     expect(within(section).getByRole('button', { name: 'Kurabiye kalemini geri al' })).toBeEnabled();
     expect(within(section).getByRole('button', { name: 'Tekrar yazdır' })).toBeDisabled();
+  });
+
+  it('kalemin altında giren, giriş saati ve kaçıncı sipariş yazar; eski sunucuda yalnız giren', async () => {
+    const route = 'GET /pos-admin/tickets/by-sale/' + SALE_P;
+    const entries = [
+      { lineId: 'l1', byName: 'Can Demir', at: '2026-12-12T10:05:00Z', round: 1, deviceTime: false },
+      { lineId: 'l2', byName: 'Ayşe Yılmaz', at: '2026-12-12T10:15:00Z', round: 2, deviceTime: true },
+    ];
+    const view = renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes({ [route]: ticket({ entries }) }) });
+    const table = await screen.findByRole('table', { name: 'Adisyon kalemleri' });
+    const rows = within(table).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent(`Can Demir · ${fmtDateTime(entries[0].at)} · 1. sipariş`);
+    expect(rows[2]).toHaveTextContent(`Ayşe Yılmaz · ${fmtDateTime(entries[1].at)} (Cihaz saati) · 2. sipariş`);
+    view.unmount();
+
+    renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes() });
+    const old = await screen.findByRole('table', { name: 'Adisyon kalemleri' });
+    expect(old).toHaveTextContent('Can Demir');
+    expect(old).not.toHaveTextContent('sipariş');
   });
 
   it.each(['fare', 'klavye'])('öndeki panel ödemesi %s ile tek kayıt gönderir', async (arac) => {

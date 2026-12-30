@@ -117,6 +117,39 @@ describe('Toplu fatura okuma', () => {
     expect(api.find('POST', `${BASE}/${BATCH}/warehouse`)[0].body).toEqual({ warehouseId: 'w-cold' });
   });
 
+  it('okuma durdurulur ve kalanlar sonra okunur; eski sunucuda düğme çıkmaz', async () => {
+    const zero = { QUEUED: 0, READING: 0, READ: 0, FAILED: 0, CONFIRMED: 0, DISMISSED: 0 };
+    let now: object = batch({ busy: true, stopped: 0, counts: { ...zero, READING: 1, QUEUED: 2 } });
+    const act = (next: object) => () => (now = next);
+    const stopped = batch({ stopped: 2, counts: { ...zero, READ: 1, DISMISSED: 2 } });
+    const { api, unmount } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+      ...signedIn,
+      routes: routes({ [`GET ${BASE}/${BATCH}`]: () => now, [`POST ${BASE}/${BATCH}/stop`]: act(stopped), [`POST ${BASE}/${BATCH}/resume`]: act(batch({ stopped: 0, counts: { ...zero, READ: 3 } })) }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Okumayı durdur' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Kalan 2 belgeyi oku' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Okumayı durdur|Kalan/ })).toBeNull());
+    expect([api.find('POST', `${BASE}/${BATCH}/stop`).length, api.find('POST', `${BASE}/${BATCH}/resume`).length]).toEqual([1, 1]);
+    unmount();
+    renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, { ...signedIn, routes: routes({ [`GET ${BASE}/${BATCH}`]: batch({ counts: { ...zero, READ: 1, QUEUED: 1 } }) }) });
+    expect(await screen.findByRole('heading', { name: 'Pazartesi' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Okumayı durdur' })).toBeNull();
+  });
+
+  it('20 belgeden çoğu aynı partiye bölünerek yüklenir; sınırı aşan sessizce atılmaz', async () => {
+    const { api } = renderApp('/panel/finans/toplu-fatura-okuma', {
+      ...signedIn,
+      routes: routes({ [`GET ${BASE}`]: { items: [], maxFiles: 50, filesPerRequest: 20 }, [`POST ${BASE}`]: batch(), [`POST ${BASE}/${BATCH}/files`]: batch() }),
+    });
+    expect(await screen.findByText(/Bir seferde en çok 50 belge/)).toBeInTheDocument();
+    const files = Array.from({ length: 52 }, (_, i) => new File(['x'], `f${i}.png`, { type: 'image/png' }));
+    await userEvent.upload(screen.getByLabelText('Fatura belgeleri'), files);
+    expect(await screen.findByText(/52 belge seçtiniz; bir partide en çok 50 belge okunur/)).toBeInTheDocument();
+    const names = (r: FakeRequest) => (r.body as FormData).getAll('files').map((f) => (f as File).name);
+    expect(names(api.find('POST', BASE)[0])).toHaveLength(20);
+    expect(api.find('POST', `${BASE}/${BATCH}/files`).map((r) => [names(r)[0], names(r).length])).toEqual([['f20.png', 20], ['f40.png', 10]]);
+  });
+
   it('para birimi okunmamışsa liste ve belge ayrıntısında lira simgesi eklemez', async () => {
     const missing = { currency: null, expectedTotal: 12400, totalGap: 400 };
     renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {

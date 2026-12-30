@@ -262,6 +262,7 @@ describe('satış derinliği', () => {
       const cat = (await api(A).get('/sales-reports').expect(200)).body;
       expect(cat.map((c: any) => c.slug).sort()).toEqual([...DEPTH_REPORTS, ...NETWORK_REPORTS].sort());
       expect(cat.every((c: any) => c.title && c.description && c.group)).toBe(true);
+      expect((await api(A).get('/sales-reports/ledger').query(range).expect(200)).body.businessDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       const o = (await api(A).get('/sales-reports/options').query(range).expect(200)).body;
       expect(o.categories).toEqual(expect.arrayContaining(['Kahve', 'Tatlı', 'Yemek', 'İçecek']));
       expect(o.channels).toEqual(['Paket', 'Salon']);

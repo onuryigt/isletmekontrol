@@ -336,6 +336,8 @@ export interface AdminTicketResponse {
   events?: AdminTicketEvent[];
   refunds?: AdminRefund[];
   panel?: AdminPanelState;
+  /** Kalemi kim, ne zaman, kaçıncı siparişte girdi; `deviceTime`: kesintide girildi, saat cihazın. Eski sunucuda yok. */
+  entries?: { lineId: string; byName: string; at: string; round: number | null; deviceTime: boolean }[];
   /** Panelden ödeme eklenebilecek yöntemler (sunucu verirse; yoksa işletmenin yöntemleri okunur). */
   paymentMethods?: { id: string; name: string; kind: string; archived?: boolean }[];
 }

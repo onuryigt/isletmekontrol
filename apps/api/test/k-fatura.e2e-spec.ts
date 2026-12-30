@@ -7,6 +7,8 @@
  * Belge okuyucu deneme sürücüsüyle (fake), posta bellekteki sahte sürücüyle
  * çalışır; dış servis çağrılmaz.
  */
+import { EInvoiceService } from '../src/finance/e-belge/einvoice.service';
+import { InvoiceBatchService } from '../src/finance/e-belge/invoice-batch.service';
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
@@ -208,6 +210,115 @@ describe('k-fatura: toplu okuma, gelen kutusu dökümü, SAP düzeni, mutabakat 
         .expect(201)).body;
       const b3 = await settled(third.id);
       expect(b3.items[0].duplicate).toMatch(/zaten kayıtlı/);
+    });
+
+    it('okuma durdurulunca sıradakiler okunmaz, kalanlar sonra okunur; partiye 50 belgeye kadar eklenir', async () => {
+      const root = '/finance/invoice-reader/batches';
+      const reader = app.get(EInvoiceService);
+      const real = reader.readDocument.bind(reader);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const spy = jest.spyOn(reader, 'readDocument').mockImplementation(async (...args) => { await gate; return real(...args); });
+      const doc = (n: number) => Buffer.from(ubl({ no: `DUR20270000${String(n).padStart(5, '0')}`, date: D2, sender: halVkn, senderName: 'Hal Sebze Ltd.', receiver: ownVkn, lines: [{ name: 'Biber', qty: 1, price: 10 + n }] }));
+      const send = (path: string, from: number, count: number) => {
+        const r = api(A).post(path);
+        for (let i = from; i < from + count; i++) r.attach('files', doc(i), `d${i}.xml`);
+        return r;
+      };
+      const states = (b: any) => b.items.map((i: any) => i.status).join(' ');
+      try {
+        const id = (await send(`${root}?businessId=${A.businessId}`, 0, 3).expect(201)).body.id;
+        for (let i = 0; i < 50 && !spy.mock.calls.length; i++) await new Promise((r) => setTimeout(r, 50));
+        const stopped = (await api(A).post(`${root}/${id}/stop`).expect(200)).body;
+        expect(states(stopped)).toBe('READING DISMISSED DISMISSED');
+        expect(stopped.stopped).toBe(2);
+        await api(staff).post(`${root}/${id}/stop`).expect(403);
+        await api(B, B).post(`${root}/${id}/resume`).expect(404);
+        release();
+        expect(states(await settled(id))).toBe('READ DISMISSED DISMISSED');
+        expect(spy).toHaveBeenCalledTimes(1);
+
+        // Tek tek geri alınan da, topluca sürdürülen de yeniden sıraya girer; okunan belge ikinci kez okunmaz.
+        await api(A).post(`${root}/items/${stopped.items[1].id}/dismiss`).send({ dismissed: false }).expect(200);
+        expect(states(await settled(id))).toBe('READ READ DISMISSED');
+        expect((await api(A).post(`${root}/${id}/resume`).expect(200)).body.stopped).toBe(0);
+        expect(states(await settled(id))).toBe('READ READ READ');
+        expect(spy).toHaveBeenCalledTimes(3);
+
+        const list = (await api(A).get(root).query({ businessId: A.businessId }).expect(200)).body;
+        expect([list.maxFiles, list.filesPerRequest]).toEqual([50, 20]);
+        await send(`${root}/${id}/files`, 3, 20).expect(200);
+        await send(`${root}/${id}/files`, 23, 20).expect(200);
+        expect((await send(`${root}/${id}/files`, 43, 8).expect(400)).body.message).toContain('50');
+        const full = (await send(`${root}/${id}/files`, 43, 7).expect(200)).body;
+        expect(full.items.map((i: any) => i.fileName)).toEqual(Array.from({ length: 50 }, (_, i) => `d${i}.xml`));
+        expect(full.name).toMatch(/^50 belge · /);
+        expect((await settled(id)).counts).toMatchObject({ READ: 50, FAILED: 0 });
+      } finally {
+        release();
+        spy.mockRestore();
+      }
+    });
+
+    it('formdan başlatılan okuma arkada sürer: form almazsa bildirim gider, kaydedilen faturaya bağlanır', async () => {
+      const root = '/finance/invoice-reader/batches';
+      app.get(InvoiceBatchService).formNoticeDelayMs = 300;
+      const reader = app.get(EInvoiceService);
+      const real = reader.readDocument.bind(reader);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const spy = jest.spyOn(reader, 'readDocument').mockImplementation(async (...args) => { await gate; return real(...args); });
+      const start = (name: string, n: number) => api(A).post(root).query({ businessId: A.businessId, form: '1', model: 'model-a' }).attach('files', Buffer.concat([PNG, Buffer.from([n])]), name);
+      const read = async (id: string) => {
+        for (let i = 0; i < 100; i++) {
+          const r = (await api(A).get(`${root}/items/${id}/form`).expect(200)).body;
+          if (r.status !== 'QUEUED' && r.status !== 'READING') return r;
+          await new Promise((x) => setTimeout(x, 50));
+        }
+        throw new Error('Belge okunmadı.');
+      };
+      const notices = async () => (await db.query(`SELECT title, link FROM notifications WHERE account_id = $1 AND kind = 'FINANCE_INVOICE_BATCH_READ' AND link LIKE '%okunan=%' ORDER BY created_at`, [A.accountId])).rows;
+      try {
+        expect((await api(A).get('/finance/invoice-reader').expect(200)).body.background).toBe(true);
+        const first = (await start('telefon.png', 71).expect(201)).body.items[0];
+        // Sayfadan çıkan kişi forma dönünce belgesini görür; başkası görmez.
+        const pending = (await api(A).get(`${root}/form-items`).query({ businessId: A.businessId }).expect(200)).body.items;
+        expect(pending.map((x: any) => x.id)).toEqual([first.id]);
+        await api(staff).get(`${root}/form-items`).query({ businessId: A.businessId }).expect(403);
+        await api(B, B).get(`${root}/items/${first.id}/form`).expect(404);
+        release();
+        const done = await read(first.id);
+        expect(done).toMatchObject({ status: 'READ', fileName: 'telefon.png', hasFile: true, model: 'model-a', result: { via: 'READER', businessCurrency: 'TRY', currencyMismatch: false, draft: { documentNo: 'OKU2027000000001' } } });
+        expect(done.result.draft.lines).toHaveLength(2);
+        expect(spy.mock.calls.at(-1)![3]).toBe('model-a');
+        for (let i = 0; i < 40 && !(await notices()).length; i++) await new Promise((r) => setTimeout(r, 100));
+        expect(await notices()).toEqual([{ title: 'Fatura okundu: telefon.png', link: `/panel/finans/faturalar/yeni?tur=alis&okunan=${first.id}` }]);
+
+        // Formda bekleyen kişiye ayrıca bildirim gitmez; seçilen modelle yeniden okunur.
+        const second = (await start('acik.png', 72).expect(201)).body.items[0];
+        await read(second.id);
+        await api(A).post(`${root}/items/${second.id}/seen`).expect(200);
+        await api(A).post(`${root}/items/${second.id}/reread`).send({ model: 'model-b' }).expect(200);
+        expect((await read(second.id)).model).toBe('model-b');
+        await api(A).post(`${root}/items/${second.id}/seen`).expect(200);
+        expect(spy.mock.calls.at(-1)![3]).toBe('model-b');
+        await new Promise((r) => setTimeout(r, 700));
+        expect(await notices()).toHaveLength(1);
+
+        // Kaydedilen fatura belgeye bağlanır; ikinci fatura bağlanmaz, hatırlatma kalkar.
+        const party = (await api(A).post('/finance/parties').send({ businessId: A.businessId, name: 'Form Tedarikçi', isSupplier: true }).expect(201)).body.id;
+        const save = async (no: string) => (await api(A).post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: party, documentNo: no, documentDate: D2, lines: [{ productName: 'Domates', quantity: 1, unit: 'Kg', unitPrice: 4_000, vatRate: 1 }] }).expect(201)).body.id;
+        const [i1, i2] = [await save('FRM-1'), await save('FRM-2')];
+        await api(A).post(`${root}/items/${second.id}/link`).send({ invoiceId: i1 }).expect(200);
+        await api(A).post(`${root}/items/${second.id}/link`).send({ invoiceId: i1 }).expect(200);
+        await api(A).post(`${root}/items/${second.id}/link`).send({ invoiceId: i2 }).expect(409);
+        await api(B, B).post(`${root}/items/${first.id}/link`).send({ invoiceId: i2 }).expect(404);
+        expect((await api(A).get(`${root}/form-items`).query({ businessId: A.businessId }).expect(200)).body.items.map((x: any) => x.id)).toEqual([first.id]);
+        await api(A).post(root).query({ businessId: A.businessId, form: '1' }).attach('files', PNG, 'a.png').attach('files', PNG2, 'b.png').expect(400);
+      } finally {
+        release();
+        spy.mockRestore();
+      }
     });
 
     it('yetki ve hesap ayrımı', async () => {

@@ -12,7 +12,8 @@ import type { StaffCtx } from '../pos-auth.service';
 import { entitledMember } from '../promo-rights';
 import { assertTicketsVisible } from '../ticket-visibility';
 import { coveredLines, daysLeft, grantRows, type GrantUse, leftOf, leftToday, packageMember, readGrants, separatePrice, stateOf } from './packages';
-import type { GrantListQueryDto, SavePackageDto, UpdateGrantDto } from './packages.dto';
+import { packageReport } from './packages-report';
+import type { GrantListQueryDto, PackageReportQueryDto, SavePackageDto, UpdateGrantDto } from './packages.dto';
 
 const PERM = 'POS_MANAGE';
 const PAGE = 50;
@@ -50,7 +51,7 @@ export class ItemPackagesService {
 
   list(access: Access, businessId: string) {
     this.assert(access, businessId);
-    return this.db.run(access, async (tx) => ({ packages: await this.views(tx, await tx.posItemPackage.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' } })) }));
+    return this.db.run(access, async (tx) => ({ report: true, packages: await this.views(tx, await tx.posItemPackage.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' } })) }));
   }
 
   private async views(tx: Tx, rows: PosItemPackage[]) {
@@ -123,6 +124,11 @@ export class ItemPackagesService {
       const rows = await tx.$queryRaw<GrantUse[]>(Prisma.sql`SELECT * FROM (${base}) s WHERE ${filter} ORDER BY (s.state = 'ACTIVE') DESC, s."expiresOn" ASC NULLS LAST, s."soldAt" DESC, s.id LIMIT ${PAGE} OFFSET ${page * PAGE}`);
       return { soonDays: SOON_DAYS, counts: counts!, page, pageSize: PAGE, count: counts![q.state ?? 'ALL']!, grants: rows.map(grantView) };
     });
+  }
+
+  report(access: Access, q: PackageReportQueryDto) {
+    this.assert(access, q.businessId);
+    return this.db.run(access, (tx) => packageReport(tx, q.businessId, q.from, q.to), { snapshot: true });
   }
 
   updateGrant(access: Access, id: string, dto: UpdateGrantDto) {

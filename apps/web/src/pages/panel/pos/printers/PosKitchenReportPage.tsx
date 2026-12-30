@@ -1,4 +1,5 @@
 import { Alert, Box, Grid } from '@mui/material';
+import { useEffect, useState } from 'react';
 import { ErrorAlert, Loading } from '../../../../components/common';
 import { StatTile } from '../../../../components/ui';
 import { RANGE_PRESETS, shiftDay, stockQs } from '../../../../lib/stock';
@@ -16,11 +17,15 @@ export function PosKitchenReportPage() {
   return <KitchenPanel title={t('Mutfak raporu')} subtitle={t('Seçilen günlerde hazır işaretlenen kalemler ve garson çağrıları')}>{p => <Report {...p} />}</KitchenPanel>;
 }
 function Report({ branchId }: BranchProps) {
-  const { range, setRange, today, error } = useUrlRange('last7');
+  // Gece yarısından sonra kapanan şubede "Bugün" süren iş günüdür; günü sunucu bildirir.
+  const [day, setDay] = useState<string>();
+  const { range, setRange, today, error } = useUrlRange('last7', day);
   const problem = error ?? (shiftDay(range.from, MAX_DAYS - 1) < range.to ? t('En fazla {gun} gün seçin.', { gun: MAX_DAYS }) : null);
   const qs = stockQs({ branchId, ...range });
-  const q = useRead<{ products: Stats[]; stations: Stats[]; total?: { count: number; avgPrepSec: number | null; late: number } }>(problem ? '' : 'kitchen/report' + qs);
+  const q = useRead<{ products: Stats[]; stations: Stats[]; total?: { count: number; avgPrepSec: number | null; late: number }; today?: string | null }>(problem ? '' : 'kitchen/report' + qs);
   const calls = useRead<{ total: ResponseTime; byKind: ResponseTime[] }>(problem ? '' : 'waiter-calls/report' + qs);
+  const serverDay = q.data?.today;
+  useEffect(() => { if (serverDay) setDay(serverDay); }, [serverDay]);
   const table = (rows: Stats[]) => <GridList columns={[t('Ad'), t('Kalem|belge'), t('Ort. hazırlama (sn)'), t('En uzun (sn)'), t('Geciken')]} rows={rows.map(r => [r.name, r.count, r.avgPrepSec, r.maxPrepSec, r.late])} />;
   const total = q.data?.total;
   return <>

@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 
 import { tmsg } from '../../i18n/msg';
 
@@ -33,6 +33,14 @@ export class GrantListQueryDto extends PackageBusinessQueryDto {
   @IsOptional() @IsUUID() memberId?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 60) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) page?: number;
+}
+
+export class PackageReportQueryDto extends PackageBusinessQueryDto {
+  @IsDateString({ strict: true }) @Length(10, 10) from!: string;
+  @IsDateString({ strict: true }) @Length(10, 10) to!: string;
+}
+export class PackageReportExportQueryDto extends PackageReportQueryDto {
+  @IsOptional() @IsIn(['xlsx']) format?: string;
 }
 
 export class UpdateGrantDto {

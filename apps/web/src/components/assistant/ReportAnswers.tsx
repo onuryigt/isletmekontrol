@@ -86,7 +86,7 @@ function Facts({ question, qs, from, to }: { question: Question; qs: string; fro
 
 type Branch = NonNullable<NotificationPreferences['assistantBriefBranches']>[number];
 
-function businessDate(branch: Branch) {
+export function businessDate(branch: Branch) {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: branch.timezone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23',
   }).formatToParts(new Date());

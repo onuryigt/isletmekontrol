@@ -217,6 +217,15 @@ it('mutfak raporu: seçilen günler iki sorguya ve Excel dosyasına gider, 92 g�
   expect(report.mock.calls).toHaveLength(before);
 });
 
+it('mutfak raporu: gece yarısından sonra kapanan şubede "Bugün" sunucunun bildirdiği iş günüdür', async () => {
+  const report = vi.fn(() => ({ products: [], stations: [], today: '2026-11-30' }));
+  panel(POS6_PATHS.kitchenReport, { 'GET /pos/kitchen/report': report, 'GET /pos/waiter-calls/report': { total: { count: 0, answered: 0, avgResponseMs: null }, byKind: [] } });
+  await waitFor(() => expect(screen.getByLabelText('Bitiş')).toHaveValue('2026-11-30'));
+  expect(screen.getByLabelText('Başlangıç')).toHaveValue('2026-11-24');
+  fireEvent.click(screen.getByRole('button', { name: 'Bugün' }));
+  await waitFor(() => expect((report.mock.calls.at(-1) as unknown as [{ query: URLSearchParams }])[0].query.get('from')).toBe('2026-11-30'));
+});
+
 it('E·P-04/16,17,24–32 · numaratörde sıra, tema, ad uyarısı ve yetkili bağlantı', async () => {
   const board = { readyMinutes: 5, channels: [], stationIds: [], active: true, sound: true };
   const link = vi.fn(() => ({ path: '/numarator/deneme', qr: 'data:image/png;base64,AA==' }));

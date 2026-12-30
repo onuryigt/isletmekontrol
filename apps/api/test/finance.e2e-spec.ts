@@ -1149,8 +1149,13 @@ describe('gider ve kasa', () => {
         r.on('data', (c: Buffer) => chunks.push(c));
         r.on('end', () => cb(null, Buffer.concat(chunks)));
       }).expect(200);
-      const xml = Buffer.from(unzipSync(new Uint8Array(file.body as Buffer))['xl/worksheets/sheet1.xml']).toString('utf8');
-      const rows = [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((r) => [...r[1].matchAll(/<(?:t|v)(?: [^>]*)?>(.*?)<\/(?:t|v)>/gs)].map((c) => c[1]));
+      const zip = unzipSync(new Uint8Array(file.body as Buffer));
+      const sheet = (n: number) => [...Buffer.from(zip[`xl/worksheets/sheet${n}.xml`]).toString('utf8').matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((r) => [...r[1].matchAll(/<(?:t|v)(?: [^>]*)?>(.*?)<\/(?:t|v)>/gs)].map((c) => c[1]));
+      const rows = sheet(1);
+      // Ekrandaki iki toplam da dosyada.
+      expect(sheet(2)).toEqual([['Kategori', 'Tutar (TL)', 'Kayıt sayısı', 'Pay (%)'], ['Malzeme ve hammadde', '65', '2', '65'], ['Diğer', '35', '2', '35'], ['Toplam', '100', '4', '100']]);
+      expect(sheet(3).map((r) => r.slice(-3))).toEqual([['Tutar (TL)', 'Kayıt sayısı', 'Pay (%)'], ['60', '2', '60'], ['25', '1', '25'], ['15', '1', '15'], ['100', '4', '100']]);
+      expect(sheet(3)[3].slice(0, 2)).toEqual(['Açıklama yok', 'Diğer']);
       expect(rows[0]).toEqual(expect.arrayContaining(['Kategori', 'Açıklama', 'Tutar (TL)']));
       expect(rows).toHaveLength(5);
       expect(rows[1]).toEqual(expect.arrayContaining([older, 'Malzeme ve hammadde', '40']));

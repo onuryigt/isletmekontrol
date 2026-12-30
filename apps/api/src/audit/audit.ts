@@ -932,6 +932,9 @@ export const AUDIT_ACTIONS = {
   // Kapanış turu (k-fatura): gelen kutusu dökümü, toplu fatura okuma, mutabakat e-postası.
   'einvoice.incoming_exported': 'Gelen e-Fatura kutusu dışa aktarıldı',
   'invoice_read.batch_created': 'Toplu fatura okuma partisi açıldı',
+  'invoice_read.files_added': 'Toplu fatura okuma partisine belge eklendi',
+  'invoice_read.stopped': 'Toplu fatura okuma durduruldu',
+  'invoice_read.resumed': 'Durdurulan toplu fatura okuma sürdürüldü',
   'invoice_read.batch_reordered': 'Toplu fatura okuma sırası değişti',
   'invoice_read.item_reread': 'Toplu okumadaki belge yeniden okundu',
   'invoice_read.item_confirmed': 'Toplu okumadaki belge eşleşmeleri onaylanıp faturaya aktarıldı',

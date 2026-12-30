@@ -380,6 +380,124 @@ describe('tam sayfa alış faturası', () => {
       expect(screen.getByDisplayValue('OKU-1')).toBeVisible();
     });
 
+    describe('okuma sunucuda sürer', () => {
+      const BATCH = '/finance/invoice-reader/batches';
+      const item = (over: object = {}) => ({ id: 'r-1', businessId: BUSINESS_ID, fileName: 'fatura.jpg', mimeType: 'image/jpeg', hasFile: true, status: 'READ', error: null, invoiceId: null, duplicate: null, result: read, ...over });
+      const bg = (over: Record<string, unknown> = {}) => ({ ...formRoutes(access(), true), ...withScope, 'GET /finance/invoice-reader': { ...status, background: true },
+        [`GET ${BATCH}/form-items`]: { items: [] }, [`POST ${BATCH}`]: { items: [{ id: 'r-1' }] }, [`POST ${BATCH}/items/r-1/seen`]: { ok: true }, [`POST ${BATCH}/items/r-1/reread`]: {},
+        [`GET ${BATCH}/items/r-1/file`]: 'x', [`GET ${BATCH}/items/r-1/form`]: item(), ...over });
+
+      it('sayfadan çıkılabileceğini söyler, bitince formu doldurur; aynı belge başka modelle yeniden okunur ve faturaya bağlanır', async () => {
+        const user = userEvent.setup();
+        let state = 'READING';
+        const { api } = renderApp(NEW, { ...signedIn, routes: bg({ [`GET ${BATCH}/items/r-1/form`]: () => (state === 'READ' ? item({ duplicate: 'Aynı dosya daha önce yüklendi (eski.jpg).' }) : item({ status: state, result: null })) }) });
+        await waitFor(() => expect(api.find('GET', '/finance/invoice-reader')).toHaveLength(1));
+        await pick();
+        await user.click(await screen.findByRole('button', { name: 'Belgeyi oku' }));
+        expect(await screen.findByText(/Bu sayfadan çıkabilirsiniz/)).toBeVisible();
+        expect(screen.queryByDisplayValue('OKU-1')).toBeNull();
+        state = 'READ';
+        expect(await screen.findByDisplayValue('OKU-1', undefined, { timeout: 4000 })).toBeVisible();
+        expect(screen.getByText(/Aynı dosya daha önce yüklendi/)).toBeVisible();
+        expect(reads(api)).toHaveLength(0);
+        const sent = api.find('POST', BATCH)[0];
+        expect(sent.query.get('form')).toBe('1');
+        expect((sent.body as FormData).getAll('files')).toHaveLength(1);
+        expect(api.find('POST', `${BATCH}/items/r-1/seen`)).toHaveLength(1);
+
+        await user.click(screen.getByRole('combobox', { name: 'Okuyacak model' }));
+        await user.click(await screen.findByRole('option', { name: /^İkinci/ }));
+        await user.click(screen.getByRole('button', { name: 'Yeniden oku' }));
+        await waitFor(() => expect(api.find('POST', `${BATCH}/items/r-1/reread`)[0]?.body).toEqual({ model: 'm-2' }));
+        expect(api.find('POST', BATCH)).toHaveLength(1);
+      });
+
+      it('formdan çıkılınca sorma biter ve sonuç alındı denmez', async () => {
+        const user = userEvent.setup();
+        const { api, unmount } = renderApp(NEW, { ...signedIn, routes: bg({ [`GET ${BATCH}/items/r-1/form`]: item({ status: 'READING', result: null }) }) });
+        await waitFor(() => expect(api.find('GET', '/finance/invoice-reader')).toHaveLength(1));
+        await pick();
+        await user.click(await screen.findByRole('button', { name: 'Belgeyi oku' }));
+        await waitFor(() => expect(api.find('GET', `${BATCH}/items/r-1/form`).length).toBeGreaterThan(0));
+        unmount();
+        const asked = api.find('GET', `${BATCH}/items/r-1/form`).length;
+        await new Promise((r) => setTimeout(r, 1800));
+        expect(api.find('GET', `${BATCH}/items/r-1/form`)).toHaveLength(asked);
+        expect(api.find('POST', `${BATCH}/items/r-1/seen`)).toHaveLength(0);
+      });
+
+      it('bildirimden açılan belge forma dolar; kaydedilen belge ikinci kez forma alınmaz', async () => {
+        const a = renderApp(`${NEW}&okunan=r-1`, { ...signedIn, routes: bg() });
+        expect(await screen.findByDisplayValue('OKU-1')).toBeVisible();
+        expect(await screen.findByRole('group', { name: 'Okunacak belge' })).toHaveTextContent('fatura.jpg');
+        expect(a.api.find('POST', BATCH)).toHaveLength(0);
+        a.unmount();
+        localStorage.clear();
+        renderApp(`${NEW}&okunan=r-1`, { ...signedIn, routes: bg({ [`GET ${BATCH}/items/r-1/form`]: item({ status: 'CONFIRMED', invoiceId: 'inv-9', result: null }) }) });
+        expect(await screen.findByText('Bu belge faturaya kaydedildi.')).toBeVisible();
+        expect(screen.getByRole('link', { name: 'Belgeyi aç' })).toHaveAttribute('href', expect.stringContaining('inv-9'));
+      });
+
+      describe('elle yazılmış taslak varken bildirimden gelinirse', () => {
+        async function typed(user: ReturnType<typeof userEvent.setup>) {
+          const first = renderApp(NEW, { ...signedIn, routes: bg() });
+          const no = await screen.findByLabelText(/^Belge no/);
+          await user.type(no, 'ELLE-1');
+          await waitFor(() => expect(JSON.stringify({ ...localStorage })).toContain('ELLE-1'));
+          first.unmount();
+          const row = { id: 'r-1', fileName: 'fatura.jpg', status: 'READ', createdAt: '2027-01-02T10:00:00Z' };
+          renderApp(`${NEW}&okunan=r-1`, { ...signedIn, routes: bg({ [`GET ${BATCH}/form-items`]: { items: [row] } }) });
+        }
+
+        it('taslak geri yüklenirse belge üstüne yazmaz, listede bekler; listeden almadan önce sorulur', async () => {
+          const user = userEvent.setup();
+          await typed(user);
+          await user.click(await screen.findByRole('button', { name: 'Geri yükle' }));
+          const take = await screen.findByRole('button', { name: 'Forma al: fatura.jpg' });
+          await waitFor(() => expect(take).toBeEnabled());
+          await new Promise((r) => setTimeout(r, 300));
+          expect(screen.getByDisplayValue('ELLE-1')).toBeVisible();
+          expect(screen.queryByDisplayValue('OKU-1')).toBeNull();
+          await user.click(take);
+          const ask = await screen.findByRole('dialog', { name: 'Okunan belge forma alınsın mı?' });
+          await user.click(within(ask).getByRole('button', { name: 'Vazgeç' }));
+          expect(screen.getByDisplayValue('ELLE-1')).toBeVisible();
+          await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+          await user.click(screen.getByRole('button', { name: 'Forma al: fatura.jpg' }));
+          await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Forma al' }));
+          expect(await screen.findByDisplayValue('OKU-1')).toBeVisible();
+        });
+
+        it('taslak silinirse belge kendiliğinden forma dolar', async () => {
+          const user = userEvent.setup();
+          await typed(user);
+          await user.click(await screen.findByRole('button', { name: 'Sil' }));
+          expect(await screen.findByDisplayValue('OKU-1')).toBeVisible();
+          expect(screen.queryByDisplayValue('ELLE-1')).toBeNull();
+        });
+      });
+
+      it('yarım kalan okumalar listelenir; okunan forma alınır, okunamayan nedeniyle açılır, listeden kaldırılır', async () => {
+        const user = userEvent.setup();
+        const row = (id: string, fileName: string, s: string) => ({ id, fileName, status: s, createdAt: '2027-01-02T10:00:00Z' });
+        const { api } = renderApp(NEW, { ...signedIn, routes: bg({
+          [`GET ${BATCH}/form-items`]: { items: [row('r-1', 'fatura.jpg', 'READ'), row('r-2', 'bozuk.jpg', 'FAILED'), row('r-3', 'yeni.jpg', 'READING')] },
+          [`GET ${BATCH}/items/r-2/form`]: item({ id: 'r-2', fileName: 'bozuk.jpg', status: 'FAILED', result: null, error: 'Kredi bitti.', code: 'AI_CREDITS_EXHAUSTED' }), [`GET ${BATCH}/items/r-2/file`]: 'x', [`POST ${BATCH}/items/r-2/seen`]: {}, [`POST ${BATCH}/items/r-1/dismiss`]: {},
+        }) });
+        const list = within(await screen.findByRole('group', { name: 'Kaydedilmemiş okumalar' }));
+        expect(list.getAllByRole('listitem')).toHaveLength(3);
+        expect(list.queryByRole('button', { name: /yeni\.jpg/ })).toBeNull();
+        await user.click(list.getByRole('button', { name: 'Aç: bozuk.jpg' }));
+        expect(await screen.findByText('Kredi bitti.')).toBeVisible();
+        expect(await screen.findByRole('link', { name: 'Kredi satın al' })).toBeVisible();
+        await user.click(await screen.findByRole('button', { name: 'Listeden kaldır: fatura.jpg' }));
+        await waitFor(() => expect(api.find('POST', `${BATCH}/items/r-1/dismiss`)[0]?.body).toEqual({ dismissed: true }));
+        await user.click(screen.getByRole('button', { name: 'Forma al: fatura.jpg' }));
+        expect(await screen.findByDisplayValue('OKU-1')).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Forma al: fatura.jpg' })).toBeNull();
+      });
+    });
+
     it('kredi harcamayan dosya ve eski sunucu sormadan okur', async () => {
       const a = renderApp(NEW, { ...signedIn, routes: { ...formRoutes(access(), true), ...withScope, 'GET /finance/invoice-reader': status, 'POST /finance/invoice-reader/read': { ...read, via: 'TEXT' } } });
       await waitFor(() => expect(a.api.find('GET', '/finance/invoice-reader')).toHaveLength(1));

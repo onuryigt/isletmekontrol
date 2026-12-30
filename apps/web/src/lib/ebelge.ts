@@ -293,6 +293,8 @@ export interface InvoiceReaderStatus {
   code?: 'CREDITS';
   /** Hesabın kendi sağlayıcı anahtarı kullanılıyor; kredi düşmez. */
   ownKey?: boolean;
+  /** Formdan başlatılan okuma sayfadan çıkınca da sürer. Alan yoksa sunucu eskidir. */
+  background?: boolean;
   balance?: number;
   /** Seçilebilecek modeller ve okuma için ayrılacak kredi; ilki kendiliğinden kullanılandır. */
   models?: { key: string; label: string; providerLabel: string; recommended: boolean; credits: number }[];
