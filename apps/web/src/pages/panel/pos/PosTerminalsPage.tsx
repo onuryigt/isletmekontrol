@@ -44,6 +44,7 @@ import { readTerminalToken } from '../../../lib/posTerminal';
 import { useSession } from '../../../lib/session';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './common';
+import { DeviceCheckButton } from './DeviceCheckDialog';
 import { HubSelectCard } from './HubSelectCard';
 import { TerminalSummary } from './TerminalSummary';
 import { PinCoverButton } from './PinCoverDialog';
@@ -111,6 +112,7 @@ function BranchTerminals({ units, branch, setBranchId }: ReturnType<typeof usePo
         action={
           branch && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              <DeviceCheckButton />
               <Button data-tour="pos-terminal-bu-cihaz" variant="outlined" onClick={() => readTerminalToken() ? setPairConflict('existing') : setCreating('here')}>
                 {translate('Bu cihazı terminal yap')}
               </Button>
