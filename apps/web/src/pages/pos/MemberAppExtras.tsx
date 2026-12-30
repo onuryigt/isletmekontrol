@@ -5,7 +5,7 @@
  */
 import { Alert, Box, Button, Chip, FormControlLabel, LinearProgress, MenuItem, Rating, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createApi } from '../../api/client';
 import { dateFormat, t, tx, useT } from '../../i18n';
@@ -53,7 +53,7 @@ function useMember(session: string) {
   const { api } = useSession();
   const qc = useQueryClient();
   const init = { account: false, headers: { 'x-member-session': session } };
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ['uye-extras'] }); void qc.invalidateQueries({ queryKey: ['uye-me'] }); };
+  const refresh = useCallback(() => { void qc.invalidateQueries({ queryKey: ['uye-extras'] }); void qc.invalidateQueries({ queryKey: ['uye-me'] }); }, [qc]);
   return { api, init, refresh };
 }
 

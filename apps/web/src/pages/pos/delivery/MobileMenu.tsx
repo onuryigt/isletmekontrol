@@ -1,6 +1,6 @@
 import { guestWords } from './guestWords';
 import { NoteKeyboard } from '../NoteKeyboard';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
@@ -321,6 +321,9 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
   const tips = price?.tipOptions ?? (price?.tips && { kind: 'PERCENT', options: price.tips.map(t => ({ value: t.percent, amount: t.amount })), default: null });
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const requestId = useRef('');
+  // Konum izni eski masa kapandıktan sonra da sonuçlanabilir. Aynı masada yenilenen ticketToken bağlamı değiştirmez.
+  const menuRevision = useRef(0);
+  useLayoutEffect(() => () => { menuRevision.current++; }, [api, session, m.table]);
   const [quoteError, setQuoteError] = useState('');
   const [revision, retry] = useState(0);
   // qr2: siparişte ad (yalnız ad; telefon istenmez).
@@ -417,7 +420,9 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
     if (kind === 'ORDER' && q.validateProductRequest && !confirm(q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?')) return;
     setBusy(true); setNotice(''); setNumberError('');
     try {
+      const revisionAtClick = menuRevision.current;
       const coords = q.gps ? await locationOf() : {};
+      if (revisionAtClick !== menuRevision.current) return;
       if (kind === 'ORDER') {
         requestId.current ||= newOpId();
         const points = member && spend.on && price?.loyalty?.canSpend ? price.loyalty : undefined;
