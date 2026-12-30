@@ -124,6 +124,7 @@ export function offlineServer(opts: { customItems?: boolean; appliedOps?: boolea
       else lines.push(line);
       added.set(body.clientOpId, [line.id]);
     } else if (body.type === 'SET_QUANTITY') lines = lines.map((l) => (l.id === body.lineId ? { ...l, quantity: body.quantity, total: lineTotal(l.unitPrice, body.quantity), displayTotal: lineTotal(l.unitPrice, body.quantity) } : l));
+    else if (body.type === 'SET_NOTE') lines = lines.map(l => l.id === body.lineId ? { ...l, note: body.note } : l);
     else if (body.type === 'REMOVE_LINE') lines = lines.filter((l) => l.id !== body.lineId);
     else if (body.type === 'PAY') {
       const remaining = remainingOf(t);

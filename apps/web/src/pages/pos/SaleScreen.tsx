@@ -82,7 +82,7 @@ import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from '.
 import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
-import { isOpenQuickSale, type ViewLine } from './ticketModel';
+import { isOpenQuickSale, sameChoices, type ViewLine } from './ticketModel';
 import { usePosBarHeight } from './usePosBarHeight';
 import { ambiguousMultiplier, quantityText } from '../../lib/posCatalog';
 import { isEditableTarget, useBarcode } from './useBarcode';
@@ -521,9 +521,16 @@ export function SaleScreen({
   const noteLine = noteTarget?.line;
   // Çatışma sonrası eski taslak yeni adisyon sürümüne uygulanmamalı.
   function editStale({ ticketId, line }: { ticketId: string; line: ViewLine }) {
-    const current = lines.find(l => l.id === line.id);
-    return ticketId !== view?.id || readOnly || !current || current.configKey !== line.configKey ||
-      current.menuItemId !== line.menuItemId ||
+    if (!view || readOnly || rt.engine.ticketAlias(ticketId) !== rt.engine.ticketAlias(view.id)) return true;
+    // Eşitleme sırasında yalnızca motorun doğruladığı kimlik eşlemesini kabul et.
+    const id = rt.engine.alias(line.id);
+    const current = lines.find(l => l.id === id) ?? lines.find(l => l.id === line.id);
+    if (!current || current.menuItemId !== line.menuItemId) return true;
+    // Geçici satırda sunucunun seçim anahtarı henüz yoktur.
+    const mapped = current.id !== line.id && line.localAdd && line.configKey == null;
+    const changed = mapped ? current.unitPrice !== line.unitPrice ||
+      !sameChoices(line.children ?? [], current.children ?? []) : current.configKey !== line.configKey;
+    return changed ||
       !lineUnchanged({ quantity: line.quantity, note: line.note ?? null, sent: !!line.sent }, current);
   }
   const noteStale = !!noteTarget && editStale(noteTarget);
@@ -997,8 +1004,9 @@ export function SaleScreen({
           if (line) setSelectedLineId(line.id);
         } else {
           const quantity = r.quantity !== d.line.quantity ? { quantity: r.quantity } : {};
-          await send({ type: 'UPDATE_LINE', lineId: d.line.id, ...selection, ...quantity, note: r.note });
-          setSelectedLineId(d.line.id);
+          const lineId = rt.engine.alias(d.line.id);
+          await send({ type: 'UPDATE_LINE', lineId, ...selection, ...quantity, note: r.note });
+          setSelectedLineId(lineId);
         }
         writeLastChoice(d.item.id, selection);
         // Açık kalsın: aynı ürün varsayılanlarla yeniden (yeni anahtar pencereyi sıfırlar).
@@ -1026,7 +1034,7 @@ export function SaleScreen({
         setChoiceBusy(false);
       }
     },
-    [choice, choiceBusy, choiceStale, ticket.server, send, onFatal, keepOpen, priceScope, closeChoice, fail, refreshPkg],
+    [choice, choiceBusy, choiceStale, rt, ticket.server, send, onFatal, keepOpen, priceScope, closeChoice, fail, refreshPkg],
   );
 
   // Pencere açılırken bir kez: son seçim ve düzenlenen kalemin seçimi.
@@ -1082,7 +1090,7 @@ export function SaleScreen({
       setNoteBusy(true);
       setNoteError(null);
       try {
-        await send({ type: 'SET_NOTE', lineId: line.id, note });
+        await send({ type: 'SET_NOTE', lineId: rt.engine.alias(line.id), note });
         setNoteTarget(null);
       } catch (err) {
         if (onFatal(err)) return setNoteTarget(null);
@@ -1091,7 +1099,7 @@ export function SaleScreen({
         setNoteBusy(false);
       }
     },
-    [noteLine, noteBusy, noteStale, send, onFatal],
+    [noteLine, noteBusy, noteStale, send, onFatal, rt],
   );
 
   const searchEnter = useCallback(() => {
