@@ -293,16 +293,20 @@ describe('uzun sohbet', () => {
 
     const older = screen.getByRole('button', { name: 'Eski mesajları göster (40)' });
     const box = older.parentElement!.parentElement!;
-    let height = 1000;
-    Object.defineProperty(box, 'scrollHeight', { get: () => height });
+    let top = 60;
+    Object.defineProperties(box, { scrollHeight: { get: () => 3000 }, clientHeight: { get: () => 500 } });
+    box.style.overflowY = 'auto';
     box.scrollTop = 100;
+    const row = box.querySelector('[aria-live="polite"]')!.firstElementChild!;
+    expect(row).toHaveTextContent('Soru 21');
+    row.getBoundingClientRect = () => ({ top }) as DOMRect;
     const jump = vi.fn();
     Element.prototype.scrollIntoView = jump;
     await user.click(older);
     // Beklerken okunan mesajlar yerinde durur, ikinci dokunuş yeni istek göndermez.
     expect(screen.getByText('Soru 40')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Yükleniyor…' })).toBeDisabled();
-    height = 3000;
+    top = 2060;
     await act(async () => let_go());
     expect(await screen.findByText('Soru 1')).toBeInTheDocument();
     expect(box.scrollTop).toBe(2100);

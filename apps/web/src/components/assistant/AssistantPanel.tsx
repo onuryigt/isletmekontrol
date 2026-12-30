@@ -351,6 +351,14 @@ const findModels = (options: ModelChoice[], { inputValue }: { inputValue: string
 type AskBody = { text: string; /** Düzenlenen sorunun kimliği. */ editedFrom?: string; tool?: string; conversationId?: string; model?: string; effort?: AiEffort; attachment?: { name: string; text: string } };
 type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
 
+/** Öğeyi kaydıran kutu: yan panelde sohbetin kendisi, yapay zekâ sayfasında sayfanın tamamı. */
+function scrollParent(el: Element): Element {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  }
+  return document.scrollingElement ?? document.documentElement;
+}
+
 /** Bu konuşmanın son tamamlanmış metin çifti; `back` 1 ise bir önceki.
  * Belge, fatura ve eksik yanıtlar yeniden gönderilemez. */
 /** `files`: belgeli sorular da sayılır (yalnız düzenleme için). */
@@ -819,14 +827,14 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     if (saved) setPending((items) => items.length && items.every((m) => saved.some((s) => s.id === m.id)) ? [] : items);
   }, [conversation.data]);
 
-  // Eski iletiler üste eklenince okunan yer kaymaz: alttan uzaklık korunur.
+  // Eski iletiler üste eklenince okunan yer kaymaz: ilk görünen ileti ekranda aynı yerde kalır.
   const chatRef = useRef<HTMLDivElement>(null);
-  const keepPlace = useRef<number | null>(null);
+  const keepPlace = useRef<{ row: Element; top: number } | null>(null);
   const [olderError, setOlderError] = useState<{ id: string; error: Error } | null>(null);
   const loadOlder = () => {
     if (!conversationId) return;
-    const box = chatRef.current;
-    keepPlace.current = box ? box.scrollHeight - box.scrollTop : 0;
+    const row = chatRef.current?.firstElementChild;
+    keepPlace.current = row ? { row, top: row.getBoundingClientRect().top } : null;
     setOlderError(null);
     setChatWindow({ id: conversationId, last: windowSize + CHAT_WINDOW });
   };
@@ -841,8 +849,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const older = conversation.data?.older;
   const olderCount = older?.count ?? 0;
   useLayoutEffect(() => {
-    const box = chatRef.current;
-    if (keepPlace.current !== null && box && !conversation.isPlaceholderData) box.scrollTop = box.scrollHeight - keepPlace.current;
+    const place = keepPlace.current;
+    if (place && !conversation.isPlaceholderData) scrollParent(place.row).scrollTop += place.row.getBoundingClientRect().top - place.top;
   }, [conversation.data, conversation.isPlaceholderData]);
 
   useEffect(() => {
@@ -1117,7 +1125,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
         </Box>
       ) : (
         <>
-          <Stack ref={chatRef} spacing={1.5} sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
+          <Stack spacing={1.5} sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
             overscrollBehavior: compact ? 'contain' : 'auto', '& > *': { flexShrink: 0 } }}>
             {!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
             {conversationId && !messages.length && conversation.isFetching ? (
@@ -1153,7 +1161,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   </Button>
                 </Box>
               )}
-              <Stack spacing={1.5} aria-live="polite">
+              <Stack ref={chatRef} spacing={1.5} aria-live="polite">
                 {messages.map((m) => (
                   <Fragment key={m.id}>
                   <MessageBubble
