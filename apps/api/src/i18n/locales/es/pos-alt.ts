@@ -779,6 +779,10 @@ const sozluk: Record<string, string> = {
   "Şubenin kurye listesi dolu.": "La lista de repartidores de la sucursal está llena.",
   "Bu şubedeki etkin bir mutfak ekranını seçin.": "Elija una pantalla de cocina activa de esta sucursal.",
   "Bu cihaz için etiket yazıcısı seçilmemiş. Yazıcılar sayfasından seçin.": "No hay impresora de etiquetas elegida para este dispositivo. Elíjala en la página Impresoras.",
+  "Bu ziyaret için yorumunuz zaten alındı.": "Ya hemos recibido su opinión sobre esta visita.",
+  "Bu rezervasyon için yorum alınmıyor.": "Esta reserva no admite opiniones.",
+  "Rezervasyon misafiri puan verdi: {şube}": "Un cliente con reserva ha puntuado: {şube}",
+  "{ad}, {gün}: 5 üzerinden {puan}": "{ad}, {gün}: {puan} de 5",
 };
 
 export default sozluk;

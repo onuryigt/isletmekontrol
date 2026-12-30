@@ -88,6 +88,24 @@ describe('internetten rezervasyon', () => {
     expect(screen.queryByRole('button', { name: 'Rezervasyonu iptal et' })).toBeNull();
   });
 
+  it('gelen misafir puan ve yorum bırakır; sonra form kapanır', async () => {
+    const seated = { ...mine, status: 'SEATED', canCancel: false, canReview: true, review: null };
+    const { api } = guest('/rezervasyon/istek/r.s', {
+      'GET /public/rezervasyon/istek/r.s': seated,
+      'POST /public/rezervasyon/istek/r.s/review': (q: FakeRequest) => ({ ...seated, canReview: false, review: q.body }),
+    });
+    const form = within(await screen.findByRole('form', { name: 'Ziyaretiniz nasıldı?' }));
+    const send = form.getByRole('button', { name: 'Yorumu gönder' });
+    expect(send).toBeDisabled();
+    fireEvent.click(form.getByRole('radio', { name: '4 yıldız' }));
+    await userEvent.type(form.getByLabelText('Yorumunuz (isteğe bağlı)'), 'Çorba çok iyiydi');
+    await userEvent.click(send);
+    expect(await screen.findByText(/Teşekkürler/)).toBeInTheDocument();
+    expect(screen.getByText('Çorba çok iyiydi')).toBeInTheDocument();
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(api.find('POST', '/public/rezervasyon/istek/r.s/review')[0].body).toEqual({ stars: 4, comment: 'Çorba çok iyiydi' });
+  });
+
   it('kapalı sayfa nedenini söyler', async () => {
     guest('/rezervasyon/tok1', { [`GET ${P}`]: reply(403, { code: 'RESERVATION_PAGE_CLOSED', message: 'İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.' }) });
     expect(await screen.findByText(/şu an kapalı/)).toBeInTheDocument();

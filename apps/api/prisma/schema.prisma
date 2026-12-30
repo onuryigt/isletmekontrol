@@ -11068,6 +11068,10 @@ model PosReservation {
   version       Int       @default(1)
   /// Misafir internet sayfasından kendisi istedi.
   online        Boolean   @default(false)
+  /// Misafirin ziyaret sonrası puanı (1-5) ve yorumu; bir kez yazılır. Misafir silinince yorum gider, puan kalır.
+  reviewStars   Int?      @map("review_stars") @db.SmallInt
+  reviewComment String?   @map("review_comment")
+  reviewedAt    DateTime? @map("reviewed_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 

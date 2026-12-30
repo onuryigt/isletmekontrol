@@ -4,7 +4,7 @@ import type { Access } from '../../access/access';
 import { RateLimit } from '../../common/rate-limit';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
-import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
+import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { OnlineReservationsService } from './online.service';
 import { ReservationsService } from './reservations.service';
 
@@ -96,6 +96,9 @@ export class OnlineReservationsController {
   mine(@Param('ref') ref: string) { return this.online.mine(ref); }
   @Post('istek/:ref/cancel') @HttpCode(200)
   cancel(@Param('ref') ref: string) { return this.online.cancel(ref); }
+  @Post('istek/:ref/review') @HttpCode(200)
+  @RateLimit({ name: 'rezervasyon-yorum', limit: 20, windowSec: 600, by: ['ip'] })
+  review(@Param('ref') ref: string, @Body() dto: ReviewDto) { return this.online.review(ref, dto); }
   @Get(':token')
   page(@Param('token') token: string) { return this.online.page(token); }
   @Get(':token/slots')

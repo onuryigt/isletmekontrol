@@ -112,6 +112,11 @@ export class OnlineSlotsDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(999) partySize!: number;
 }
 
+export class ReviewDto {
+  @IsInt() @Min(1) @Max(5) stars!: number;
+  @IsOptional() @Transform(trimText) @IsString() @MaxLength(500) comment?: string | null;
+}
+
 export class OnlineRequestDto {
   @Transform(lower) @IsUUID() clientRequestId!: string;
   @Matches(DAY, { message: tmsg('Gün YYYY-AA-GG biçiminde olmalı.') }) day!: string;
