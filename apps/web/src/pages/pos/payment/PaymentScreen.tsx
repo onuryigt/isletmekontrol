@@ -70,6 +70,7 @@ export interface PaymentScreenProps {
   lineImage?(id: string): string | null | undefined;
   open: boolean;
   startSplit?: boolean;
+  confirmedItem?: { ticketId: string; version: number; paymentId: string; remaining: number };
   ticket: Ticket | null;
   cashRoom?: CashRoom;
   methods: MethodState[];
@@ -187,6 +188,8 @@ export function PaymentScreen(p: PaymentScreenProps) {
     }
   }, [p.open]);
 
+  // Yarım paydan tam ürüne geçerken eski bahşiş yeni tutara taşınmasın.
+  const tipSelection = JSON.stringify([...selection]);
   const typed = text.trim() ? parseAmount(text) : null;
   const invalid = !selection.size && text.trim() !== '' && typed === null;
   const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
@@ -203,7 +206,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
     setTipText(previous => previous === null ? null : '');
     setTipPct(null);
     setTipCheck(null);
-  }, [group?.label]);
+  }, [group?.label, tipSelection]);
   const intent: PayIntent = group ? { ...base, mode: 'SPLIT', splitLabel: group.label } : base;
   const over = exceedsRemaining(intent.amount, a.remaining);
   const tipBase = intent.amount;
@@ -218,7 +221,33 @@ export function PaymentScreen(p: PaymentScreenProps) {
       setTipCheck(null);
     }
   }, [p.settings.tipsEnabled]);
-  const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
+  // Kesintiden dönerken sunucunun yeni bakiyesi seçimi sıfırlayabilir.
+  // Kalem veya kişi payının yerine bütün hesabı ödeme kısayollarına göndermeyin.
+  const [lostShare, setLostShare] = useState<string>();
+  const currentShare = JSON.stringify([shareKey, t?.version, p.currency]);
+  const previousShare = useRef(currentShare);
+  // Sunucu yanıtı adisyonun güncellenmesinden önce veya sonra gelebilir.
+  // Yalnız aynı sürümdeki doğrulanmış yerel tahsilat eski seçim uyarısını kaldırır.
+  const confirmation = p.confirmedItem;
+  const consumed = useRef<string | undefined>(undefined);
+  const ownItem = confirmation && consumed.current !== confirmation.paymentId && p.open && p.online && !p.blocked &&
+    t?.id === confirmation.ticketId && t.version === confirmation.version && a.remaining === confirmation.remaining &&
+    t.payments.some(row => row.id === confirmation.paymentId && row.status === 'SUCCESS');
+  const selectionBlocked = !ownItem && selection.size > 0 && (!p.online || !!p.blocked || previousShare.current !== currentShare);
+  useEffect(() => { previousShare.current = currentShare; }, [currentShare]);
+  useEffect(() => {
+    if (confirmation && (ownItem || !p.open || !p.online || p.blocked || t?.id !== confirmation.ticketId ||
+        t.version >= confirmation.version)) consumed.current = confirmation.paymentId;
+    if (!p.open || ownItem) setLostShare(undefined);
+    else if (selectionBlocked) {
+      setLostShare(t?.id);
+      setTipPct(null);
+      setTipText('');
+      setTipCheck(null);
+    }
+  }, [p.open, selectionBlocked, t?.id, t?.version, ownItem, confirmation, p.online, p.blocked]);
+  const reviewShare = selectionBlocked || (!!lostShare && lostShare === t?.id);
+  const payable = !reviewShare && (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
   const endSplit = useCallback(
@@ -379,12 +408,18 @@ export function PaymentScreen(p: PaymentScreenProps) {
   }, [p.open, historyConflict]);
 
   const clearSelection = () => {
+    setLostShare(undefined);
     setSelection(new Map());
     setTipText(previous => previous === null ? null : '');
     setTipPct(null);
   };
 
+  const acceptNewSelection = () => {
+    if (p.online && !p.blocked) setLostShare(undefined);
+  };
+
   const toggle = (l: TicketLine) => {
+    if (!selection.size) acceptNewSelection();
     if (split) {
       setText('');
       setFresh(false);
@@ -489,6 +524,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
           {showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'} · {selection.size ? localMoney(sel) : localMoney(a.remaining)}
         </Button>
       )}
+      {reviewShare && <Alert severity="warning" sx={{ flexShrink: 0 }}
+        action={!selection.size && <Button disabled={p.busy} onClick={clearSelection} sx={{ minHeight: 44 }}>{tr('Kalem seçimini kaldır', 'Clear item selection')}</Button>}>
+        {tr('Bağlantı veya adisyon değişti. Ödeme için kalemleri yeniden seçin.', 'Connection or ticket changed. Reselect the items before paying.')}
+      </Alert>}
       {historyConflict ? (
         <Alert severity="error" sx={{ m: 2 }}>{p.blocked ?? 'Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.'}</Alert>
       ) : !t ? (
@@ -537,6 +576,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 onToggle={toggle}
                 onQty={(l, q) => setSelection((s) => setLineQty(s, l, q))}
                 onSelectAll={() => {
+                  acceptNewSelection();
                   if (split) {
                     setText('');
                     setFresh(false);
@@ -554,7 +594,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   setSplitBusy(true);
                   void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : 'Bölme kaydedilemedi.')).finally(() => setSplitBusy(false));
                 }}
-                onPayGroup={(ls, label) => { setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])), label); setDetails(false); }}
+                onPayGroup={(ls, label) => {
+                  acceptNewSelection();
+                  setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])), label);
+                  setDetails(false);
+                }}
                 disabled={t.status !== 'OPEN' || p.busy || splitBusy}
               />
               <TicketAdjustments currency={p.currency} t={t} />
@@ -651,7 +695,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       </Typography>
                       <Button variant="outlined" disabled={p.busy || splitBusy || t.status !== 'OPEN'} sx={{ minHeight: 48 }}
                         onClick={clearSelection}>
-                        Kalem seçimini kaldır
+                        {tr('Kalem seçimini kaldır', 'Clear item selection')}
                       </Button>
                     </Stack>
                   ) : (

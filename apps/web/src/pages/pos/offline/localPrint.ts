@@ -45,6 +45,8 @@ export interface PrintKit {
   methods: { id: string; name: string; openDrawer: boolean; printReceipt: boolean }[];
   destinations: Record<string, Destination[]>;
   fallback: Destination[];
+  /** Kendi hazırlık yeri olan gelir merkezleri. `tables` içinde olmayan masada ve masasız satışta `terminal` geçer; boş değer genel yönlendirmedir. */
+  centerRoutes?: { terminal: string | null; tables: Record<string, string | null>; routes: Record<string, { destinations: Record<string, Destination[]>; fallback: Destination[] }> };
   blocks: { kitchen: ReceiptBlock[]; kitchenByStation: Record<string, ReceiptBlock[]>; bill: ReceiptBlock[] };
 }
 
@@ -114,6 +116,7 @@ export interface LocalTicket {
   serviceChargeTotal?: number;
   total: number;
   paidTotal?: number;
+  tipTotal?: number;
   pendingTotal?: number;
   localReceiptDeferred?: boolean;
   payments?: (LocalPayment & { status?: string })[];
@@ -155,6 +158,13 @@ function printGrouping(kit: PrintKit, lines: LocalLine[]) {
   };
 }
 
+/** Adisyonun gelir merkezindeki hazırlık yerleri; merkezin kendi yeri yoksa genel yönlendirme. */
+function routeAt(kit: PrintKit, tableId?: string | null): Pick<PrintKit, 'destinations' | 'fallback'> {
+  const c = kit.centerRoutes;
+  const own = c && (tableId && tableId in c.tables ? c.tables[tableId] : c.terminal);
+  return (own && c?.routes[own]) || kit;
+}
+
 /** Mutfak fişleri: yazıcı başına bir iş (ayar tek fiş değilse ürün başına). */
 export function kitchenJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], staffName: string, now = new Date()): TillJob[] {
   return kitchenPlan(kit, opId, t, lines, staffName, now).jobs;
@@ -189,6 +199,7 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
   const grouping = printGrouping(kit, lines);
   const per = new Map<string, { lines: LocalLine[]; copies: number; stationId: string | null }>();
   const missed = new Map<string, string>();
+  const route = routeAt(kit, t.tableId);
   const add = (printerId: string, line: LocalLine, copies: number, stationId: string | null) => {
     if (!printers.has(printerId)) {
       if (!missed.has(printerId)) missed.set(printerId, (stationId && stationName.get(stationId)) || 'Yazıcı');
@@ -204,7 +215,7 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
     const copies = rule.copies || 1;
     for (const line of lines) {
       if (rule.target === 'STATIONS') {
-        for (const d of (line.menuItemId && kit.destinations[line.menuItemId]) || kit.fallback) for (const p of d.printerIds) add(p, line, copies, d.stationId);
+        for (const d of (line.menuItemId && route.destinations[line.menuItemId]) || route.fallback) for (const p of d.printerIds) add(p, line, copies, d.stationId);
       } else if (rule.target === 'PRINTER' && rule.printerId) add(rule.printerId, line, copies, null);
       else if (rule.target === 'BILL_PRINTER' && kit.billPrinterId) add(kit.billPrinterId, line, copies, null);
     }
@@ -264,6 +275,7 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
 }
 
 export type LocalPayment = BillReceiptData['payments'][number] & {
+  tip?: number;
   paymentCurrency?: string;
   foreign?: import('../../../lib/pos').TicketPayment['foreign'];
   printReceipt?: boolean;
@@ -312,12 +324,15 @@ export function receiptChange(tendered: number | null | undefined, amount: numbe
 }
 
 // Yalnız yeni tahsilat yazıcı ve çekmeceyi tetikler. Öncekiler sadece fişin içeriğidir.
-function priorPayments(paid: number, rows: LocalPayment[]): LocalPayment[] {
+function priorPayments(paid: number, rows: LocalPayment[], tipTotal?: number): LocalPayment[] {
   if (!paid) return [];
   const known = rows.reduce((n, p) => n + p.amount, 0);
   // İkinci kasaya önceki ödeme yöntemleri iletilmez. Toplamı kasadaki son yönteme yazma.
-  if (known > paid) return [{ name: 'Önceki ödemeler', amount: paid }];
-  return known === paid ? rows : [{ name: 'Önceki ödemeler', amount: paid - known }, ...rows];
+  if (known === paid) return rows;
+  const kept = known > paid ? [] : rows;
+  const tip = (tipTotal ?? 0) - kept.reduce((sum, p) => sum + (p.tip ?? 0), 0);
+  return [{ name: 'Önceki ödemeler', amount: known > paid ? paid : paid - known,
+    ...(Number.isSafeInteger(tip) && tip > 0 && { tip }) }, ...kept];
 }
 
 function billLogo(kit: PrintKit, columns: number) {
@@ -359,7 +374,7 @@ export function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
   const currency = recordedCurrency(codes.size ? [...codes][0] : kit.currency);
   const deferred = on && (!currency || codes.size > 1 || !!t.localReceiptDeferred || !!t.pendingTotal || (t.paidTotal != null && paid !== t.total));
   if (on && !deferred && currency) {
-    const rows = [...priorPayments(t.paidTotal ?? 0, prior), ...payments];
+    const rows = [...priorPayments(t.paidTotal ?? 0, prior, t.tipTotal), ...payments];
     const grouping = printGrouping(kit, lines);
     const data: BillReceiptData = {
       kind: 'RECEIPT',
@@ -393,6 +408,7 @@ export function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
       taxes: localTaxes(t, lines),
       payments: rows.map(p => ({
         name: p.name, amount: p.amount, tendered: p.tendered ?? null, change: p.change ?? 0,
+        ...(p.tip ? { tip: p.tip } : {}),
         ...(p.foreign && { foreign: p.foreign }),
       })),
       paidTotal: paid,
@@ -675,7 +691,7 @@ export async function printLocally(
     const m = kit.methods.find((x) => x.id === payment.methodId);
     const change = receiptChange(payment.tendered, payment.amount, payment.tip);
     const plan = receiptPlan(kit, opId, view, toLocalLines(view.lines), [{
-      name: m?.name ?? 'Ödeme', amount: payment.amount, paymentCurrency: payment.paymentCurrency, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false,
+      name: m?.name ?? 'Ödeme', amount: payment.amount, tip: payment.tip, paymentCurrency: payment.paymentCurrency, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false,
     }], staffName, payment.closes, now, o.earlier);
     receiptDeferred = plan.deferred;
     jobs.push(...plan.jobs);

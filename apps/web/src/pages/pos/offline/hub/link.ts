@@ -23,12 +23,12 @@ import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
 import { changesPrice } from '../../ticketPricing';
 import { requiresOnlinePrice } from '../../automaticPricing';
 import { unapplied } from '../../appliedOps';
-import { fromHubTicket, type HubLocalTicket, type HubMenu, hubOptions, hubView, signedOpen } from './adapt';
+import { fromHubTicket, type HubLocalTicket, type HubMenu, hubOptions, hubView, signedOpen, tipSeen } from './adapt';
 import type { Snapshots } from '../snapshots';
 import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
-import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
+import { blockedApproval, chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
 import { type CloudPhase, type HubStatus, type HubEntry, type CommandResponse, HUB_LIMITS, MAX_PRINT_MARKS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
 import { checkBase, otherTillTotal, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
 
@@ -903,12 +903,12 @@ export class HubLink {
       const p = ticketCommand(entry);
       if (p?.type !== 'PAY' || !p.amount) return [];
       const method = kit.methods.find(x => x.id === p.paymentMethodId);
-      return [{ name: method?.name ?? 'Ödeme', paymentCurrency: entry.paymentCurrency, amount: p.amount, tendered: p.tendered,
+      return [{ name: method?.name ?? 'Ödeme', paymentCurrency: entry.paymentCurrency, amount: p.amount, tip: p.tip, tendered: p.tendered,
         change: receiptChange(p.tendered, p.amount, p.tip) }];
     });
     const ticket: LocalTicket = {
       currency: t.currency,
-      paidTotal: view.ticket.paid,
+      paidTotal: view.ticket.paid, tipTotal: tipSeen(view.ticket, new Set()),
       localReceiptDeferred: !!view.ticket.paid && view.ticket.paidConfirmed !== true,
       payments: [...(t.payments ?? []), ...prior],
       id: t.id, number: t.number ?? 0, tempNumber: t.tempNumber ?? null, orderType: t.orderType ?? (t.tableId ? 'DINE_IN' : 'QUICK'),
@@ -954,7 +954,7 @@ export class HubLink {
     // Çekmeceyi yalnız parayı alan cihaz açar. İstemcinin kendi fişini tekrarlama.
     const hasReceipt = marks.some(mark => mark.endsWith(':RECEIPT'));
     const bill = hasReceipt ? null : receiptPlan(kit, opId, ticket, lines, [{
-      name: m?.name ?? 'Nakit', amount, paymentCurrency: e.paymentCurrency, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
+      name: m?.name ?? 'Nakit', amount, tip: cmd.tip, paymentCurrency: e.paymentCurrency, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
     }], e.staffName, closes, when);
     if (bill?.deferred) missed.push({ station: 'Kapanış fişi', reason: 'FAILED' });
     const jobs = [...plan.jobs, ...(bill?.jobs ?? [])];
@@ -1079,6 +1079,8 @@ export class HubLink {
     }
   }
 
+  private readonly approvalWarnings = new WeakSet<OutboxEntry>();
+
   private async flushQueue(): Promise<void> {
     const { signal } = this.relaySession;
     const stopped = new Set<string>();
@@ -1135,7 +1137,7 @@ export class HubLink {
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const previous = reask && e.relay ? { ...e.relay, relayState: 'sending' as const, requestId: this.d.newId(), maybeRelayed: true } : e.relay;
     const { signal } = this.relaySession;
-    const out = await relayEntry(entry, previous, {
+    const out = blockedApproval(e) ?? await relayEntry(entry, previous, {
       signal,
       transport: this.transport,
       liveness: this.liveness,
@@ -1183,6 +1185,14 @@ export class HubLink {
         if (note && !(reask && pending)) this.d.notify?.(note.severity, note.text);
       }
       return true;
+    }
+    if (out.kind === 'blocked') {
+      // Onay içeren eski kaydı tekrar diske yazma.
+      if (!this.approvalWarnings.has(e)) {
+        this.approvalWarnings.add(e);
+        this.d.notify?.('warning', out.error.message);
+      }
+      return false;
     }
     if (out.kind === 'rejected') {
       const cur = this.d.outbox.byOp(e.opId);

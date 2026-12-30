@@ -12,6 +12,7 @@
 import type { OutboxEntry } from '../outbox';
 import type { OpError } from '../rebase';
 import {
+  APPROVAL_ONLINE_MESSAGE,
   type CommandRequest,
   type CommandResponse,
   type HubEntry,
@@ -119,6 +120,7 @@ export interface RelayTransport {
 }
 
 export type RelayOutcome =
+  | { kind: 'blocked'; error: OpError; mark: RelayMark }
   /** `accepted` ya da `duplicate`: kayıt istemcinin eşitleyicisinden gönderilmez. */
   | { kind: 'relayed'; response: CommandResponse; mark: RelayMark }
   /** Kesin ret: `rebase.ts`'e `hubRejectionToOpError` ile verilir. */
@@ -162,6 +164,15 @@ export function toHubEntry(e: Pick<OutboxEntry, 'opId' | 'ticketId' | 'kind' | '
   };
 }
 
+export function blockedApproval(entry: Pick<OutboxEntry, 'cmd'>): { kind: 'blocked'; error: OpError } | undefined {
+  // Onay yalnız çevrimiçi istekle gider. Eski kaydı işaretlemeden ve
+  // aktarımı başlatmadan önce hem zarfı hem komutu kontrol et.
+  if (('approval' in entry && entry.approval != null) ||
+      (entry.cmd && 'approval' in entry.cmd && entry.cmd.approval != null)) {
+    return { kind: 'blocked', error: { status: 422, code: 'APPROVAL_ONLINE', message: APPROVAL_ONLINE_MESSAGE } };
+  }
+}
+
 /**
  * Tek kaydı ana kasaya iletir. Aynı `requestId` ve `opId` ile 5 sn zaman aşımı,
  * sonra 1, 2, 4, 8, 15 … sn arayla yeniden dener; `keepGoing` false olunca
@@ -174,6 +185,8 @@ export async function relayEntry(entry: HubEntry, previous: RelayMark | undefine
     ? previous
     : { requestId: previous?.requestId ?? o.newRequestId(), relayState: 'sending', maybeRelayed: previous?.maybeRelayed ?? false };
   if (mark.relayState === 'relayed') return { kind: 'paused', mark };
+  const blocked = blockedApproval(entry);
+  if (blocked) return { ...blocked, mark };
   const retry = o.retryMs ?? HUB_LIMITS.retryMs;
   const req: CommandRequest = { v: HUB_PROTOCOL_V, app: o.app, requestId: mark.requestId, entry };
   for (let attempt = 0; ; attempt++) {
@@ -183,6 +196,8 @@ export async function relayEntry(entry: HubEntry, previous: RelayMark | undefine
       await o.persist(entry.opId, mark);
     }
     if (o.signal?.aborted) return { kind: 'paused', mark };
+    const lateApproval = blockedApproval(entry);
+    if (lateApproval) return { ...lateApproval, mark };
     const started = o.now();
     let r: TransportResult;
     try {
@@ -222,6 +237,8 @@ export async function relayEntry(entry: HubEntry, previous: RelayMark | undefine
 export function hubRejectionToOpError(res: CommandResponse): OpError {
   const message = res.message ?? 'Ana kasa işlemi kabul etmedi.';
   switch (res.code) {
+    case 'APPROVAL_ONLINE':
+      return { status: 422, code: res.code, message: APPROVAL_ONLINE_MESSAGE };
     case 'TABLE_BUSY':
       return { status: 409, code: 'TABLE_OCCUPIED', message, details: { ticketId: res.tableTicketId } };
     case 'TICKET_CLOSED':

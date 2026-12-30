@@ -1008,7 +1008,7 @@ export function useTicket(
             if (latest && latest.version > ticket.version) await rt.results.observe(latest);
           } else if ((status === 'SUCCESS' && remaining > 0) || status === 'FAILED' || status === 'VOIDED') {
             const proof = status === 'SUCCESS' && rt.hub.mirror.hub?.settlementProof ? settlementProof(ticket, p.id) : undefined;
-            await rt.results.save(hold, { status, paymentId: p.id, version: ticket.version, remaining, ...(proof && { proof }) }).catch(() => {});
+            await rt.results.save(hold, { status, paymentId: p.id, version: ticket.version, remaining, ...(proof && { proof }) }, p.tip).catch(() => {});
           } else void rt.hub.payCheck(hold, undefined, 'check').catch(() => {});
         };
         try {

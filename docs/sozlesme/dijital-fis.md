@@ -7,7 +7,7 @@ Sunucu hazır, ekran yapılmadı. Varsayılan kapalıdır. Seçenek şablon düz
   - `status`: `OPEN` (hesap daha ödenmedi) ya da `PAID`.
   - `business`, `branchName`, `ticketNumber`, `tableName`, `openedAt`, `closedAt`, `timezone`, `currency`
   - `lines[]`: `name`, `quantity`, `unit` (boşsa adet; tartılanda `kg`), `unitPrice`, `total`, `discount`, `treat`, `detail[]`
-  - `subtotal`, `discountTotal`, `treatTotal`, `serviceCharge`, `total`, `taxes[]` (`rateBp`, `base`, `tax`), `payments[]` (`name`, `amount`), `paidTotal`, `refundedTotal`, `footer`
+  - `subtotal`, `discountTotal`, `treatTotal`, `serviceCharge`, `total`, `taxes[]` (`rateBp`, `base`, `tax`), `payments[]` (`name`, `amount`, `tip`: ödemeye eklenen bahşiş, `amount` ve `paidTotal` içinde değil), `paidTotal`, `refundedTotal`, `footer`
   - Tutarlar kuruştur ve adisyonun güncel hâlidir: iade ya da düzeltme sonradan görünür.
   - `fiscal: false`: sayfada "Mali değeri yoktur" yazılmalıdır.
 - Müşteri ve personel adı, notlar ve kablosuz ağ şifresi yanıtta yoktur.

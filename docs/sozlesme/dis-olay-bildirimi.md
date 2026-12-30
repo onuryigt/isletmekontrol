@@ -126,6 +126,7 @@ Dosyadan içe aktarılan eski satışlar olay üretmez. Kasa bağlantısından i
 | `STOCK` | `/v1/stock/levels` |
 | `CUSTOMERS_WRITE`, `ORDERS_WRITE`, `TICKETS_WRITE`, `TICKETS_PAY`, `TICKETS_CANCEL` | müşteri, paket siparişi ve adisyon yazma; yalnız açıkça seçilirse ve `READ_WRITE` ile ([`dis-siparis.md`](dis-siparis.md)) |
 | `PURCHASES` | `/v1/purchase-orders`; yalnız açıkça seçilirse, durum yazmak `READ_WRITE` ister ([`dis-satinalma.md`](dis-satinalma.md)) |
+| `TRANSFERS` | `/v1/stock-transfers`; yalnız açıkça seçilirse, teslim almak ve e-irsaliye yazmak `READ_WRITE` ister ([`dis-transfer.md`](dis-transfer.md)) |
 | her anahtar | `/v1/me`, `/v1/branches` |
 
 İzinsiz uç `403`, `code: "SCOPE"`. Grubu ayrı verilen anahtar `ikr_` ile başlar. Listede `dataGroups: null` yalnız `SALES`, `STAFF` ve `STOCK` demektir; katalog (`dis-programdan-urun-yazma.md`) ve sipariş (`dis-siparis.md`) izinleri ayrıca seçilir; grup sonradan değiştirilemez, yeni anahtar açılır.

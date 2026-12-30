@@ -57,6 +57,19 @@ describe('kesikte kasadan basılan fişler', () => {
     expect(jobs[0].id).toBe(`op:${OVEN}:KITCHEN`);
   });
 
+  it('satış yerinin kendi hazırlık yeri varsa fiş oraya gider; bölümü merkezsiz masada cihazınki geçer', () => {
+    const k = kit({ centerRoutes: { terminal: 'c1', tables: { m1: 'c2', m2: null }, routes: {
+      c1: { destinations: { ayran: [{ stationId: 's-oven', printerIds: [OVEN] }] }, fallback: [{ stationId: 's-oven', printerIds: [OVEN] }] },
+      c2: { destinations: {}, fallback: [{ stationId: 's-bar', printerIds: [BAR] }] },
+    } } });
+    const to = (tableId: string | null, item: string) => kitchenJobs(k, 'op', ticket({ tableId, orderType: tableId ? 'DINE_IN' : 'TAKEAWAY' }), [line('a', item, 'X', 1, 1000)], 'Mine').map((j) => j.printer.name);
+    expect(to('m1', 'pide')).toEqual(['Bar']);
+    expect(to('m2', 'ayran')).toEqual(['Bar']);
+    expect(to('m2', 'pide')).toEqual(['Fırın']);
+    expect(to('m9', 'ayran')).toEqual(['Fırın']);
+    expect(to(null, 'ayran')).toEqual(['Fırın']);
+  });
+
   it('hızlı satışta mutfağa gönderme kapalıysa mutfak fişi üretmez', () => {
     const quick = ticket({ tableId: null, tableName: null, orderType: 'QUICK' });
     expect(kitchenJobs(kit({ settings: { quickSaleKitchen: false } }), 'op', quick, [line('a', 'pide', 'Pide', 1, 12000)], 'Mine')).toEqual([]);
@@ -533,7 +546,7 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
         store, now: c.now, sleep: c.sleep,
       });
       expect(render.mock.calls.at(-1)?.[2]).toMatchObject({
-        total: 27000, paidTotal: 27000, payments: [{ amount: 27000, tendered, change }],
+        total: 27000, paidTotal: 27000, payments: [{ amount: 27000, tendered, change, ...(tip && { tip }) }],
       });
     } finally { render.mockRestore(); }
   });
@@ -620,6 +633,22 @@ describe('kesintide paylı kapanış', () => {
     expect(text(jobs[0])).not.toContain('İptal kart');
   });
 
+  it('iki payın bahşişi ayrı kalır, iptal edilen bahşiş kapanışa girmez', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [
+      { name: 'Nakit', amount: 10000, tip: 500, status: 'SUCCESS' },
+      { name: 'İptal', amount: 10000, tip: 900, status: 'VOIDED' },
+    ] });
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      const jobs = receiptJobs(kit(), 'pay', sale, rows, [{ ...last[0], tip: 700 }], 'Mine', true);
+      expect(jobs).toHaveLength(1);
+      expect(render.mock.calls[0][2]).toMatchObject({
+        total: 27000, paidTotal: 27000,
+        payments: [{ amount: 10000, tip: 500 }, { amount: 17000, tip: 700 }],
+      });
+    } finally { render.mockRestore(); }
+  });
+
   it('kesintide kapanış fişi ilk ödemenin döviz tutarını ve işlem kurunu korur', () => {
     const sale = ticket({ paidTotal: 10000, payments: [
       { name: 'Nakit', amount: 10000, tendered: 10000, foreign: { code: 'EUR', amount: 250, rate: 40 }, status: 'SUCCESS' },
@@ -635,6 +664,21 @@ describe('kesintide paylı kapanış', () => {
         { name: 'Son kart', amount: 17000 },
       ] });
       expect(jobs[0].document?.openDrawer).toBeFalsy();
+    } finally { render.mockRestore(); }
+  });
+
+  it('diğer kasanın özetindeki bahşişi son karta ya da bilinen nakde eklemez', () => {
+    const sale = ticket({ paidTotal: 10000, tipTotal: 800, payments: [
+      { name: 'Nakit', amount: 4000, tip: 300, status: 'SUCCESS' },
+    ] });
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      expect(receiptJobs(kit(), 'ozet', sale, rows, last, 'Mine', true)).toHaveLength(1);
+      expect(render.mock.calls[0][2]).toMatchObject({ payments: [
+        { name: 'Önceki ödemeler', amount: 6000, tip: 500 },
+        { name: 'Nakit', amount: 4000, tip: 300 },
+        { name: 'Son kart', amount: 17000 },
+      ] });
     } finally { render.mockRestore(); }
   });
 

@@ -3773,6 +3773,7 @@ export interface ApiKeyList {
   acceptsPurchases?: boolean;
   acceptsStaffWrite?: boolean;
   acceptsPosActivity?: boolean;
+  acceptsTransfers?: boolean;
   acceptsMonitoring?: boolean;
   limits: { perMinute: number; retentionDays: number; prefix: string };
   archivable: number;

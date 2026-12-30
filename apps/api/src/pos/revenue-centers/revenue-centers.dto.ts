@@ -1,5 +1,5 @@
-import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -12,6 +12,11 @@ export class CreateRevenueCenterDto {
   @Transform(trim) @IsString() @Length(1, 40) name!: string;
 }
 
+export class StationSwapDto {
+  @IsUUID() from!: string;
+  @IsUUID() to!: string;
+}
+
 export class UpdateRevenueCenterDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
   @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
@@ -21,6 +26,8 @@ export class UpdateRevenueCenterDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) hiddenCategoryIds?: string[];
   /** Merkezde alınmayan dövizler, bütün liste; boş dizi kuru olan her dövizi açar. */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ArrayUnique() @Matches(/^[A-Z]{3}$/, { each: true }) closedCurrencies?: string[];
+  /** Merkezin kendi hazırlık yerleri, bütün liste; boş dizi her yerde aynı yönlendirmeyi kullanır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => StationSwapDto) stationSwaps?: StationSwapDto[];
   /** Merkezde çalışan kişiler, bütün liste. */
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) memberIds?: string[];
 }

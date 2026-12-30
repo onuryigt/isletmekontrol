@@ -3,7 +3,7 @@
  * bölüm ve cihaz kayıtlarında durduğu için kaydetmek birkaç istektir; biri
  * başarısız olursa pencere açık kalır ve yeniden denemede kalanlar gider.
  */
-import { Autocomplete, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
+import { Autocomplete, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
@@ -20,7 +20,7 @@ interface Linkable {
   revenueCenterId?: string | null;
 }
 
-export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, categories, currencies, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; /** Yoksa sunucu merkeze özel menüyü tanımıyor. */ categories?: CenterCategory[]; /** Kuru girilmiş dövizler; yoksa sunucu merkeze özel dövizi tanımıyor. */ currencies?: string[]; onClose(): void }) {
+export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, categories, currencies, stations, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; /** Yoksa sunucu merkeze özel menüyü tanımıyor. */ categories?: CenterCategory[]; /** Kuru girilmiş dövizler; yoksa sunucu merkeze özel dövizi tanımıyor. */ currencies?: string[]; /** Şubenin hazırlık yerleri; yoksa sunucu merkeze özel yeri tanımıyor. */ stations?: { id: string; name: string }[]; onClose(): void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(center?.name ?? '');
   const [group, setGroup] = useState(center?.groupName ?? '');
@@ -29,8 +29,10 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
   const [memberIds, setMemberIds] = useState(() => (center?.members ?? []).map((m) => m.id));
   const [closed, setClosed] = useState(() => (center?.hiddenCategoryIds ?? []).filter((id) => !categories || categories.some((c) => c.id === id)));
   const [refused, setRefused] = useState(center?.closedCurrencies ?? []);
+  // Arşivlenmiş yerin seçimi ekranda görünmez, kaydedilince düşer.
+  const [swaps, setSwaps] = useState<Record<string, string>>(() => Object.fromEntries((center?.stationSwaps ?? []).filter((x) => [x.from, x.to].every((id) => stations?.some((s) => s.id === id))).map((x) => [x.from, x.to])));
   // Başarılı adımlar yeniden denemede tekrarlanmaz.
-  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds, closed, refused });
+  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds, closed, refused, swaps });
   const linked = (x: Linkable) => links[x.id] ?? (!!center && x.revenueCenterId === center.id);
   const save = useAccountMutation(async (api) => {
     const d = done.current;
@@ -53,6 +55,11 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
     if (currencies && [...refused].sort().join() !== [...d.refused].sort().join()) {
       await api.patch(`/pos-admin/revenue-centers/${d.id}`, { closedCurrencies: refused });
       d.refused = refused;
+    }
+    const swapKey = (v: Record<string, string>) => Object.entries(v).map((x) => x.join('>')).sort().join();
+    if (stations && swapKey(swaps) !== swapKey(d.swaps)) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { stationSwaps: Object.entries(swaps).map(([from, to]) => ({ from, to })) });
+      d.swaps = swaps;
     }
     for (const [path, rows] of [['areas', areas], ['terminals', devices]] as [string, Linkable[]][]) {
       for (const x of rows) {
@@ -144,6 +151,36 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
               <Typography variant="body2" color="text.secondary">
                 {t('Seçimi kaldırılan dövizle bu merkezin adisyonunda ödeme alınmaz.')}
               </Typography>
+            </Box>
+          )}
+          {!!stations && stations.length > 1 && (
+            <Box role="group" aria-label={t('Hazırlık yerleri')}>
+              <Typography variant="subtitle2">{t('Hazırlık yerleri')}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                {t('Bu merkezin siparişi başka bir yerde hazırlanıyorsa seçin; mutfak ekranı ve fiş oraya gider.')}
+              </Typography>
+              <Stack spacing={1.5}>
+                {stations.map((s) => (
+                  <TextField
+                    key={s.id}
+                    select
+                    size="small"
+                    fullWidth
+                    label={t('{yer} yerine', { yer: s.name })}
+                    value={swaps[s.id] ?? ''}
+                    disabled={save.isPending}
+                    onChange={(e) => setSwaps(({ [s.id]: _old, ...rest }) => (e.target.value ? { ...rest, [s.id]: e.target.value } : rest))}
+                    slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                  >
+                    <MenuItem value="">{t('Değişmez')}</MenuItem>
+                    {stations.filter((x) => x.id !== s.id).map((x) => (
+                      <MenuItem key={x.id} value={x.id}>
+                        {x.name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                ))}
+              </Stack>
             </Box>
           )}
           {people && (

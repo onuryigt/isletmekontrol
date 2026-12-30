@@ -62,6 +62,8 @@ export interface RouteContext {
   /** Şubenin etkin yazıcıları (PRINTER ve KDS). */
   printers: RoutePrinter[];
   settings: { useOwnPrinters: boolean; splitSetComponents: boolean; setMenuSingleLine: boolean };
+  /** Satışın gelir merkezinde bir istasyonun yerine geçen istasyon; şubede olmayan karşılık yok sayılır. */
+  stationSwaps?: Record<string, string>;
 }
 
 /** Bir mutfak hedefi: istasyon (yazıcılarıyla) ya da istasyonsuz doğrudan yazıcılar. */
@@ -173,8 +175,10 @@ export function destinationsFor(menuItemId: string | null, ctx: RouteContext): D
   const printers = new Map(ctx.printers.map((p) => [p.id, p]));
   const stationPrinters = (sid: string) => ctx.printers.filter((p) => p.stationId === sid && p.kind === 'PRINTER').map((p) => p.id);
   const out = new Map<string, Destination>();
-  const addStation = (sid: string) => {
-    if (!stationIds.has(sid)) return;
+  const addStation = (own: string) => {
+    if (!stationIds.has(own)) return;
+    const swap = ctx.stationSwaps?.[own];
+    const sid = swap && stationIds.has(swap) ? swap : own;
     const key = `station:${sid}`;
     out.set(key, { key, stationId: sid, printerIds: stationPrinters(sid) });
   };

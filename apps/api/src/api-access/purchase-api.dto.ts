@@ -6,7 +6,7 @@ import { V1BranchQueryDto } from './api-access.dto';
 import { Line, trim } from './order-write.dto';
 
 /** Saat dilimi yazılmayan an kabul edilmez: sunucunun saatiyle okunup kaymasın. */
-const Instant = () => Matches(/T.*(Z|[+-]\d{2}:?\d{2})$/, { message: 'Tarih, saat ve saat dilimiyle yazılmalı (2027-01-05T09:30:00Z).' });
+export const Instant = () => Matches(/T.*(Z|[+-]\d{2}:?\d{2})$/, { message: 'Tarih, saat ve saat dilimiyle yazılmalı (2027-01-05T09:30:00Z).' });
 /** Taslak sipariş dışarıya verilmez. */
 export const VISIBLE_ORDERS = ['APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED', 'CANCELLED'] as const;
 

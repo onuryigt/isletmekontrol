@@ -478,6 +478,30 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       expect(off.body).toMatchObject({ banner: null, bannerUntil: null });
     });
 
+    it('ana sayfa duyurusu: metniyle birlikte süresi bitene kadar durur; okundu sayılınca kalkmaz, kapalı modülünki gelmez', async () => {
+      const pa = pf(admin, adminSession);
+      const base = { title: 'Yılbaşında destek saatleri', summary: 'Destek 1 Ocak öğleden sonra açılır.', body: 'Merhaba.\n\n- Telefon 13.00\n- Yazışma 10.00', kind: 'NEW' };
+      const until = new Date(Date.now() + 86_400_000).toISOString();
+      const home = async (who: SignedUp, acc?: SignedUp) => (await api(who, acc).get('/release-notes/home').expect(200)).body.items as any[];
+      await pa.post('/platform/release-notes').send({ ...base, homeUntil: 'yarın' }).expect(400);
+      const n = (await pa.post('/platform/release-notes').send({ ...base, homeUntil: until }).expect(201)).body;
+      expect(n).toMatchObject({ homeUntil: until, banner: null });
+      expect(await home(A)).toEqual([]);
+      await pa.post(`/platform/release-notes/${n.id}/publish`).send({}).expect(200);
+      expect(await home(A)).toEqual([expect.objectContaining({ id: n.id, slug: n.slug, title: base.title, summary: base.summary, body: base.body, tryPath: null })]);
+      await api(A).post(`/release-notes/${n.id}/read`).expect(200);
+      expect(await home(A)).toHaveLength(1);
+      expect(await home(B, B)).toHaveLength(1);
+      // Ana sayfa işareti bant açmaz.
+      expect((await api(B, B).get('/release-notes/unread-count').expect(200)).body.banners).toEqual([]);
+      await pa.put(`/platform/release-notes/${n.id}`).send({ ...base, homeUntil: until, moduleKey: 'STOCK' }).expect(200);
+      const stockOn = (await api(A).get(`/release-notes/${n.slug}`).expect(200)).body.relevant;
+      expect(await home(A)).toHaveLength(stockOn ? 1 : 0);
+      await pa.put(`/platform/release-notes/${n.id}`).send({ ...base, homeUntil: new Date(Date.now() - 60_000).toISOString() }).expect(200);
+      expect(await home(B, B)).toEqual([]);
+      expect((await pa.put(`/platform/release-notes/${n.id}`).send(base).expect(200)).body.homeUntil).toBeNull();
+    });
+
     it('uygulama rolü yeniliği değiştiremez; taslak doğrudan okunamaz (RLS)', async () => {
       const appDb = new Client({ connectionString: testEnv().appUrl });
       await appDb.connect();

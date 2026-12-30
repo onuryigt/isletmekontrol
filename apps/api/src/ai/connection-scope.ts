@@ -8,9 +8,20 @@
  */
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
+import { tmsg } from '../i18n/msg';
 import type { Access } from '../access/access';
+import { TOOL_CATALOG } from './catalog';
 
 export const CONNECTION_CATEGORIES = ['SALES', 'FINANCE', 'STAFF', 'OPERATIONS'] as const;
+
+/** Tek başına verilebilen raporlar: birkaç grubu birleştiren özet ve kişi adı içeren rapor verilmez. */
+const GRANTABLE_READS = TOOL_CATALOG.filter((t) => !t.combined && !t.personal);
+export const GRANTABLE_READ_TOOLS: string[] = GRANTABLE_READS.map((t) => t.key);
+
+export interface ReadToolView { name: string; title: string; category: string }
+/** Kişinin bugünkü yetkisiyle bağlantıya verebileceği raporlar. */
+export const readToolViews = (available: { key: string; question: string; category: string }[]): ReadToolView[] =>
+  available.filter((t) => GRANTABLE_READ_TOOLS.includes(t.key)).map((t) => ({ name: t.key, title: t.question, category: t.category }));
 
 export const CONNECT_DENIED = 'Dış asistan bağlama yetkiniz yok.';
 
@@ -22,10 +33,19 @@ export function assertCanConnect(access: Access) {
 export interface CategoryChoice {
   categories?: string[];
   allCategories?: boolean;
+  readTools?: string[];
 }
 
 /** `newScreen`: istek yeni alanlardan birini taşıyor. */
-export function chosenCategories(input: CategoryChoice, newScreen: boolean): { categories: string[]; allCategories: boolean | null } {
+export function chosenCategories(input: CategoryChoice, newScreen: boolean): { categories: string[]; allCategories: boolean | null; readTools?: string[] } {
+  if (input.readTools?.length) {
+    if (input.categories?.length || input.allCategories) {
+      throw new BadRequestException({ statusCode: 400, code: 'AI_CATEGORY_CONFLICT', message: tmsg('Ya veri gruplarını ya da tek tek raporları seçin.') });
+    }
+    const readTools = [...new Set(input.readTools)];
+    const picked = new Set<string>(GRANTABLE_READS.filter((t) => readTools.includes(t.key)).map((t) => t.category));
+    return { categories: CONNECTION_CATEGORIES.filter((c) => picked.has(c)), allCategories: false, readTools };
+  }
   const categories = [...new Set(input.categories ?? [])];
   if (categories.some((c) => !(CONNECTION_CATEGORIES as readonly string[]).includes(c))) throw new BadRequestException('Bilinmeyen veri grubu.');
   if (input.allCategories && categories.length) {
@@ -33,7 +53,7 @@ export function chosenCategories(input: CategoryChoice, newScreen: boolean): { c
   }
   if (input.allCategories) return { categories: [], allCategories: true };
   if (categories.length) return { categories, allCategories: false };
-  if (input.categories === undefined && input.allCategories === undefined && !newScreen) return { categories: [], allCategories: null };
+  if (input.categories === undefined && input.allCategories === undefined && input.readTools === undefined && !newScreen) return { categories: [], allCategories: null };
   throw new BadRequestException({ statusCode: 400, code: 'AI_CATEGORY_REQUIRED', message: 'Asistanın okuyabileceği en az bir veri grubu seçin ya da bütün grupları açıkça seçin.' });
 }
 

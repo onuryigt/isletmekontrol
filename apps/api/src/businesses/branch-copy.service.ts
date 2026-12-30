@@ -28,6 +28,7 @@ import { tmsg } from '../i18n/msg';
 import { beginMemberChange, type MemberChange } from '../pos/member-change';
 import { dropGivenPins } from '../pos/pin-authority';
 import { runPinTx } from '../pos/pin-queue';
+import { swapMap, swapsOf } from '../pos/revenue-centers/center-stations';
 import { applyDuePrices } from '../pos/price-schedule';
 import { actorName } from '../stock/stock-common';
 import { shorten } from '../common/shorten';
@@ -155,6 +156,7 @@ export class BranchCopyService {
       const by = await actorName(tx, access);
       const floor = parts.has('FLOOR') ? await this.copyFloor(tx, source, branch, by) : { areas: 0, tables: 0, areaIds: new Map<string, string>(), centerIds: new Map<string, string>() };
       const kitchen = parts.has('STATIONS') ? await this.copyStations(tx, source, branch, by) : { stations: [], routes: 0, ids: new Map<string, string>() };
+      await this.copyCenterStations(tx, floor.centerIds, kitchen.ids);
       const { areaIds, centerIds, ...floorCounts } = floor;
       const prices = parts.has('PRICES') ? await this.copyPrices(tx, source, branch, by, areaIds) : { prices: 0, channelPrices: 0 };
       const settings = {
@@ -268,6 +270,23 @@ export class BranchCopyService {
       data: routes.map((r) => ({ accountId: r.accountId, businessId: r.businessId, stationId: newId.get(r.stationId!)!, menuItemId: r.menuItemId, menuCategoryId: r.menuCategoryId })),
     });
     return { stations: plan.map((p) => ({ from: p.s.name, id: p.id, name: p.name })), routes: routes.length, ids: newId };
+  }
+
+  /** Merkezin kendi hazırlık yerleri: ortak istasyon aynı kalır, şubeye özel olan kopyasına döner; kopyalanmamışsa düşer. */
+  private async copyCenterStations(tx: Tx, centerIds: Map<string, string>, stationIds: Map<string, string>) {
+    const centers = await tx.posRevenueCenter.findMany({ where: { id: { in: [...centerIds.keys()] } }, select: { id: true, stationSwaps: true } });
+    const rows = centers.map((c) => ({ id: centerIds.get(c.id)!, swaps: swapsOf(c.stationSwaps) })).filter((c) => c.swaps.length);
+    if (!rows.length) return;
+    const shared = new Set((await tx.posStation.findMany({ where: { id: { in: rows.flatMap((c) => c.swaps.flatMap((x) => [x.from, x.to])) }, branchId: null, archivedAt: null }, select: { id: true } })).map((x) => x.id));
+    const here = (id: string) => stationIds.get(id) ?? (shared.has(id) ? id : undefined);
+    for (const c of rows) {
+      const swaps = c.swaps.flatMap((x) => {
+        const from = here(x.from);
+        const to = here(x.to);
+        return from && to ? [{ from, to }] : [];
+      });
+      if (swaps.length) await tx.posRevenueCenter.update({ where: { id: c.id }, data: { stationSwaps: swapMap(swaps) } });
+    }
   }
 
   /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları, ürün sırası, fiyat listesi bağları; binlerce satır tek komutta. */

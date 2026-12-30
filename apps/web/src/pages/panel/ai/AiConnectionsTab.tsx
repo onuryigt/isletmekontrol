@@ -39,6 +39,7 @@ import {
   AI_INVALIDATE,
   type AiCategory,
   type AiConnection,
+  type AiReadTool,
   type AiWriteTool,
   CATEGORY_LABEL,
   claudeCodeCommand,
@@ -52,7 +53,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { AiCallLog } from './AiCallLog';
 import { AiWriteLog } from './AiWriteLog';
-import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, RenameDialog, WriteToolChoice, WriteToolsDialog } from './ConnectionPermissions';
+import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, pickOf, RenameDialog, WriteToolChoice, WriteToolsDialog } from './ConnectionPermissions';
 import { ConnectGuideDialog, GuideCards, Readiness } from './ConnectGuide';
 import { can } from '../../../lib/permissions';
 import { t, tx } from '../../../i18n';
@@ -98,11 +99,11 @@ export const endingConnections = (items: AiConnection[]) =>
   items.filter((c) => c.mine && !c.archivedAt && !c.oauthPending && (c.status === 'EXPIRED' || (c.status === 'ACTIVE' && c.daysLeft <= SOON_DAYS)) &&
     !items.some((o) => o.mine && o.status === 'ACTIVE' && o.name === c.name && !o.oauthPending && o.expiresAt > c.expiresAt));
 
-function CreateDialog({ open, from, onClose, maxDays, writeTools }: { open: boolean; /** Yeniden bağlanan bağlantı: adı ve izinleri dolu gelir. */ from?: AiConnection; onClose(): void; maxDays: number; /** Yoksa sunucu eski: gruplar eski biçimde seçilir. */ writeTools?: AiWriteTool[] }) {
+function CreateDialog({ open, from, onClose, maxDays, writeTools, readTools }: { open: boolean; /** Yeniden bağlanan bağlantı: adı ve izinleri dolu gelir. */ from?: AiConnection; onClose(): void; maxDays: number; /** Yoksa sunucu eski: gruplar eski biçimde seçilir. */ writeTools?: AiWriteTool[]; readTools?: AiReadTool[] }) {
   const [name, setName] = useState(from?.name ?? '');
   const [days, setDays] = useState(30);
   const [cats, setCats] = useState<AiCategory[]>(from?.categories ?? []);
-  const [pick, setPick] = useState(from ? { all: from.allCategories ?? !from.categories.length, cats: from.allCategories ? [] : from.categories } : NO_CATEGORY);
+  const [pick, setPick] = useState(from ? pickOf(from, readTools) : NO_CATEGORY);
   // Kişinin artık veremediği araç yeni bağlantıya taşınmaz; sunucu onu kabul etmez.
   const [tools, setTools] = useState<string[]>(from?.writeEnabled ? (from.writeTools ?? []).filter((n) => writeTools?.some((w) => w.name === n)) : []);
   const [created, setCreated] = useState<{ token: string; connection: AiConnection } | null>(null);
@@ -148,7 +149,7 @@ function CreateDialog({ open, from, onClose, maxDays, writeTools }: { open: bool
             </TextField>
             {writeTools ? (
               <>
-                <CategoryChoice options={Object.keys(CATEGORY_LABEL) as AiCategory[]} value={pick} onChange={setPick} />
+                <CategoryChoice options={Object.keys(CATEGORY_LABEL) as AiCategory[]} reports={readTools} value={pick} onChange={setPick} />
                 <WriteToolChoice tools={writeTools} value={tools} onChange={setTools} />
               </>
             ) : <Box>
@@ -181,8 +182,8 @@ function CreateDialog({ open, from, onClose, maxDays, writeTools }: { open: bool
             <Button onClick={close}>{t('Vazgeç')}</Button>
             <Button
               variant="contained"
-              disabled={!name.trim() || create.isPending || (!!writeTools && !hasCategory(pick))}
-              onClick={() => create.mutate({ name: name.trim(), days, ...(writeTools ? { ...categoryBody(pick), writeTools: tools } : cats.length ? { categories: cats } : {}) }, { onSuccess: (r) => setCreated(r) })}
+              disabled={!name.trim() || create.isPending || (!!writeTools && !hasCategory(pick, readTools))}
+              onClick={() => create.mutate({ name: name.trim(), days, ...(writeTools ? { ...categoryBody(pick, readTools), writeTools: tools } : cats.length ? { categories: cats } : {}) }, { onSuccess: (r) => setCreated(r) })}
             >
               {t('Anahtar oluştur')}
             </Button>
@@ -341,7 +342,7 @@ export function AiConnectionsTab() {
                     <TableCell>
                       <StatusBadge status={STATUS_TONE[c.status]} label={t(STATUS_LABEL[c.status])} />
                     </TableCell>
-                    <TableCell>{c.allCategories === false || c.categories.length ? c.categories.map((k) => t(CATEGORY_LABEL[k])).join(', ') || '–' : t('Hepsi')}</TableCell>
+                    <TableCell>{c.allCategories === false || c.categories.length ? c.categories.map((k) => t(CATEGORY_LABEL[k])).join(', ') + (c.readTools?.length ? ' ' + t('({n} rapor seçili)', { n: c.readTools.length }) : '') || '–' : t('Hepsi')}</TableCell>
                     <TableCell>
                       {external ? (
                         <Stack alignItems="flex-start">
@@ -464,9 +465,9 @@ export function AiConnectionsTab() {
         onConfirm={() => confirmWrite && toggle.mutate({ id: confirmWrite.id, enabled: true }, { onSuccess: () => setConfirmWrite(null) })}
         onClose={() => setConfirmWrite(null)}
       />
-      <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} writeTools={external?.writeTools} />
+      <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} writeTools={external?.writeTools} readTools={external?.readTools} />
       {guide && <ConnectGuideDialog guideKey={guide} question={examples.some((p) => p.category === 'SALES') ? t('Dünkü ciro ne kadardı?') : examples[0]?.question ?? t('Dünkü ciro ne kadardı?')} copyField={(label, value) => <CopyField label={label} value={value} />} onClose={() => setGuide(null)} />}
-      {again && <CreateDialog open from={again} onClose={() => setAgain(null)} maxDays={d.maxDays} writeTools={external?.writeTools} />}
+      {again && <CreateDialog open from={again} onClose={() => setAgain(null)} maxDays={d.maxDays} writeTools={external?.writeTools} readTools={external?.readTools} />}
       {renaming && <RenameDialog c={renaming} onClose={() => setRenaming(null)} />}
       {writing && external && <WriteToolsDialog c={writing} tools={external.writeTools} onClose={() => setWriting(null)} />}
       <ConfirmDialog

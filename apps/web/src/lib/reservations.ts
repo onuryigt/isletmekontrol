@@ -62,6 +62,8 @@ export interface Reservation {
   review?: { stars: number; comment: string | null; at: string } | null;
   /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boştur. */
   reviewUrl?: string | null;
+  /** İnternetten isteyen misafirin durumunu görüp iptal edebildiği kendi sayfası; telefonla alınan kayıtta boş, eski sunucuda yoktur. */
+  guestUrl?: string | null;
   ticket: { id: string; number: number; status: string } | null;
   guest: Guest | null;
   seatedAt: string | null;

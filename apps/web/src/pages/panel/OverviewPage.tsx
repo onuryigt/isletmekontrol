@@ -13,6 +13,7 @@ import { useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { AttentionCard } from './AttentionList';
 import { DailyOverview } from './DailyOverview';
+import { HomeNotes } from './HomeNotes';
 import { MoodQuestion } from './MoodQuestion';
 import { SetupCard } from './SetupWizard';
 import { TeamSection } from './TeamToday';
@@ -117,6 +118,7 @@ export function OverviewPage() {
       {owner && !view && (access?.account.status === 'ACTIVE' || access?.account.status === 'TRIAL') && (
         <SetupCard key={access.account.id + ':' + user?.id} />
       )}
+      <HomeNotes />
       {can(access, 'ACCOUNT_MANAGE') && !moduleOn(access, 'SALES') && !salesHintClosed && (
         <Alert
           severity="info"

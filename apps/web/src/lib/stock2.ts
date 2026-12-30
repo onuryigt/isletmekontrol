@@ -462,6 +462,8 @@ export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = { PREPARING
 export interface TransferRow {
   id: string;
   documentNo: string;
+  /** Dış programın yazdığı e-irsaliye; eski sunucuda alan yok. */
+  despatch?: { number: string; source: string | null; at: string | null } | null;
   transferDate: string;
   status: TransferStatus;
   statusLabel: string;

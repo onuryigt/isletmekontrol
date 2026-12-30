@@ -45,6 +45,16 @@ export function RevenueCentersPage() {
   const currencies = q.data?.currencies;
   const refusing = !!currencies && centers.some((c) => c.closedCurrencies?.some((x) => currencies.includes(x)));
   const refused = (c: RevenueCenter) => (c.closedCurrencies ?? []).filter((x) => currencies?.includes(x)).join(', ') || t('Yok');
+  const stations = q.data?.stations;
+  const stationName = (id: string) => stations?.find((s) => s.id === id)?.name;
+  const swaps = (c: RevenueCenter) =>
+    (c.stationSwaps ?? []).flatMap((x) => {
+      const from = stationName(x.from);
+      const to = stationName(x.to);
+      return from && to ? [t('{yer} yerine {yeni}', { yer: from, yeni: to })] : [];
+    });
+  const swapping = centers.some((c) => swaps(c).length);
+  const swapped = (c: RevenueCenter) => swaps(c).join(', ') || t('Değişmez');
   const actions = (c: RevenueCenter) => (
     <Stack direction="row" useFlexGap flexWrap="wrap" justifyContent="flex-end">
       <Button size="small" sx={{ minHeight: 44 }} disabled={!ready} aria-label={t('{ad}: düzenle', { ad: c.name })} onClick={() => setEditing(c)}>
@@ -93,7 +103,7 @@ export function RevenueCentersPage() {
                     )
                   }
                 >
-                  <ResponsiveTable label={label} rows={centers} rowKey={(c) => c.id} card={(c) => ({ title: c.name, fields: [...(q.data.groups ? [{ label: t('Merkez grubu'), value: c.groupName || t('Yok') }] : []), { label: t('Bölümler'), value: names(c.areas) }, { label: t('Cihazlar'), value: names(c.terminals) }, ...(q.data.people ? [{ label: t('Kişiler'), value: names(c.members ?? []) }] : []), ...(menus ? [{ label: t('Satılmayan kategoriler'), value: closed(c) }] : []), ...(refusing ? [{ label: t('Alınmayan dövizler'), value: refused(c) }] : [])], actions: actions(c) })}>
+                  <ResponsiveTable label={label} rows={centers} rowKey={(c) => c.id} card={(c) => ({ title: c.name, fields: [...(q.data.groups ? [{ label: t('Merkez grubu'), value: c.groupName || t('Yok') }] : []), { label: t('Bölümler'), value: names(c.areas) }, { label: t('Cihazlar'), value: names(c.terminals) }, ...(q.data.people ? [{ label: t('Kişiler'), value: names(c.members ?? []) }] : []), ...(menus ? [{ label: t('Satılmayan kategoriler'), value: closed(c) }] : []), ...(refusing ? [{ label: t('Alınmayan dövizler'), value: refused(c) }] : []), ...(swapping ? [{ label: t('Hazırlık yerleri'), value: swapped(c) }] : [])], actions: actions(c) })}>
                     <TableContainer>
                       <Table size="small" aria-label={label}>
                         <TableHead>
@@ -105,6 +115,7 @@ export function RevenueCentersPage() {
                             {q.data.people && <TableCell>{t('Kişiler')}</TableCell>}
                             {menus && <TableCell>{t('Satılmayan kategoriler')}</TableCell>}
                             {refusing && <TableCell>{t('Alınmayan dövizler')}</TableCell>}
+                            {swapping && <TableCell>{t('Hazırlık yerleri')}</TableCell>}
                             <TableCell />
                           </TableRow>
                         </TableHead>
@@ -118,6 +129,7 @@ export function RevenueCentersPage() {
                               {q.data.people && <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.members ?? [])}</TableCell>}
                               {menus && <TableCell sx={{ overflowWrap: 'anywhere' }}>{closed(c)}</TableCell>}
                               {refusing && <TableCell sx={{ overflowWrap: 'anywhere' }}>{refused(c)}</TableCell>}
+                              {swapping && <TableCell sx={{ overflowWrap: 'anywhere' }}>{swapped(c)}</TableCell>}
                               <TableCell align="right">{actions(c)}</TableCell>
                             </TableRow>
                           ))}
@@ -140,7 +152,7 @@ export function RevenueCentersPage() {
             </Box>
           )}
           {editing && ready && (
-            <RevenueCenterDialog key={editing === 'new' ? branch.id : editing.id} branchId={branch.id} center={editing === 'new' ? null : editing} centers={centers} areas={areas} devices={devices} people={q.data?.people} groups={q.data?.groups} categories={q.data?.categories} currencies={currencies} onClose={() => setEditing(null)} />
+            <RevenueCenterDialog key={editing === 'new' ? branch.id : editing.id} branchId={branch.id} center={editing === 'new' ? null : editing} centers={centers} areas={areas} devices={devices} people={q.data?.people} groups={q.data?.groups} categories={q.data?.categories} currencies={currencies} stations={stations} onClose={() => setEditing(null)} />
           )}
           <ConfirmDialog
             open={!!removing}

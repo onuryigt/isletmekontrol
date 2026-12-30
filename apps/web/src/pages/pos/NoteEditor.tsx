@@ -7,6 +7,7 @@ import { useId, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { NOTE_MAX } from '../../lib/posOptions';
+import { useLanguage } from './terminalLanguage';
 import { useFocusRing } from './ui';
 
 // Never shorten a kitchen instruction to fit. Even a single missing suffix
@@ -38,6 +39,7 @@ export function NoteField({
   autoFocus,
   disabled = false,
   onSubmit,
+  onQuickSave,
 }: {
   value: string;
   onChange(v: string): void;
@@ -47,8 +49,10 @@ export function NoteField({
   disabled?: boolean;
   /** Metin kutusunda Enter. */
   onSubmit?(): void;
+  onQuickSave?(value: string): void;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const ring = useFocusRing();
   const labelId = useId();
   const choices = presets.map(p => ({ ...p, ...noteChoice(value, p.text, NOTE_MAX) }));
@@ -59,29 +63,37 @@ export function NoteField({
         Not
       </Typography>
       {presets.length > 0 && (
-        <Box role="group" aria-label="Hazır notlar" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1 }}>
+        <Box role="group" aria-label="Hazır notlar" sx={{ gap: 1, mb: 1,
+          ...(onQuickSave
+            ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))' }
+            : { display: 'flex', flexWrap: 'wrap' }),
+        }}>
           {choices.map((p) => {
             const { on, blocked, next } = p;
             return (
-              <ButtonBase
-                key={p.id}
-                aria-pressed={on}
-                disabled={disabled || blocked}
-                onClick={() => onChange(next)}
-                sx={{
-                  minHeight: 44,
-                  px: 1.75,
-                  borderRadius: '6px',
-                  border: `1px solid ${on ? ds.accent : ds.line2}`,
-                  bgcolor: on ? ds.accentSoft : ds.surface,
-                  fontWeight: on ? 700 : 500,
-                  fontSize: 14,
-                  '&.Mui-disabled': { opacity: .55 },
-                  ...ring,
-                }}
-              >
-                {p.text}
-              </ButtonBase>
+              <Box key={p.id} sx={{ display: 'flex', minWidth: 0, maxWidth: '100%', borderRadius: '6px',
+                border: `1px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface }}>
+                <ButtonBase
+                  aria-pressed={on}
+                  disabled={disabled || blocked}
+                  onClick={() => onChange(next)}
+                  sx={{ minHeight: 44, minWidth: 44, flexGrow: 1, justifyContent: 'flex-start', textAlign: 'left', px: 1.75, borderRadius: '6px', overflowWrap: 'anywhere',
+                    fontWeight: on ? 700 : 500, fontSize: 14, '&.Mui-disabled': { opacity: .55 }, ...ring }}
+                >
+                  {p.text}
+                </ButtonBase>
+                {onQuickSave && (
+                  <ButtonBase
+                    aria-label={`${p.text} · ${t('Kaydet', 'Save')}`}
+                    disabled={disabled || blocked || !!value || !p.text.trim()}
+                    onClick={() => onQuickSave(p.text.trim())}
+                    sx={{ minHeight: 44, minWidth: 48, px: 1.5, flexShrink: 0, borderLeft: `1px solid ${ds.line2}`,
+                      color: ds.ink2, fontWeight: 700, fontSize: 14, '&.Mui-disabled': { opacity: .45 }, ...ring }}
+                  >
+                    {t('Kaydet', 'Save')}
+                  </ButtonBase>
+                )}
+              </Box>
             );
           })}
         </Box>
@@ -146,19 +158,27 @@ export function NoteDialog({
     onSave(normalized);
   };
   return (
-    <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
+    <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm"
+      sx={{ '@media (max-width: 480px)': { '& .MuiDialog-paper': { m: 1, width: 'calc(100% - 16px)', maxHeight: 'calc(100% - 16px)' } } }}>
       <DialogTitle id={titleId} fontWeight={700}>
         {lineName} · not
       </DialogTitle>
       <DialogContent>
-        <NoteField value={note} onChange={setNote} presets={presets} autoFocus disabled={busy || stale} onSubmit={save} />
+        <NoteField value={note} onChange={setNote} presets={presets} autoFocus disabled={busy || stale} onSubmit={save}
+          onQuickSave={initial?.trim() ? undefined : (text) => {
+            if (busy || stale || note) return;
+            // Kayıt başarısız olursa talimatı görünür tut.
+            setNote(text);
+            onSave(text);
+          }}
+        />
         {error && (
           <Alert severity="error" role="alert" sx={{ mt: 1 }}>
             {error}
           </Alert>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
+      <DialogActions sx={{ px: { xs: 1.5, sm: 3 }, pb: 2, gap: 1, flexWrap: 'wrap' }}>
         {initial && (
           <Button color="error" onClick={() => onSave(null)} disabled={busy || stale} sx={{ mr: 'auto', minHeight: 48 }}>
             Notu sil

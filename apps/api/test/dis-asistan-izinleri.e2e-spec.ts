@@ -126,6 +126,33 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       expect(await names(old.key)).toContain('daily_priorities');
     });
 
+    it('raporlar tek tek seçilir: yalnız seçilen görünür ve çalışır, ötekiler aynı grupta olsa da kapalıdır', async () => {
+      const offered = (await api(A).get('/ai').expect(200)).body.externalAssistants.readTools as { name: string; title: string; category: string }[];
+      expect(offered).toEqual(expect.arrayContaining([{ name: 'revenue_today', title: expect.any(String), category: 'SALES' }, expect.objectContaining({ name: 'expenses_month', category: 'FINANCE' })]));
+      // Birkaç grubu birleştiren özet tek rapor gibi verilmez.
+      expect(offered.map((t) => t.name)).not.toContain('daily_priorities');
+      const asked = (await api(A).get('/ai/oauth/request').query({ client_id: clientId, redirect_uri: redirectUri }).expect(200)).body;
+      expect(asked.readTools).toEqual(offered);
+
+      const c = await connect(A, { name: 'İki rapor', readTools: ['revenue_today', 'expenses_month', 'revenue_today'], writeTools: [] });
+      expect(c.view).toMatchObject({ categories: ['SALES', 'FINANCE'], allCategories: false, readTools: ['revenue_today', 'expenses_month'] });
+      expect((await names(c.key)).sort()).toEqual(['expenses_month', 'revenue_today']);
+      expect((await call(c.key, 'revenue_today', {})).isError).toBe(false);
+      const other = offered.find((t) => t.category === 'SALES' && t.name !== 'revenue_today')!.name;
+      for (const name of [other, 'daily_priorities']) expect(await rpc(c.key, 'tools/call', { name, arguments: {} }).expect(200)).not.toMatchObject({ body: { result: { isError: false } } });
+
+      const tok = await exchange((await approve({ readTools: ['tomorrow_shifts'], name: 'Yalnız yarın' }).expect(200)).body.redirectTo);
+      expect(tok.scope).toBe('read:staff');
+      expect(await names(tok.access_token)).toEqual(['tomorrow_shifts']);
+
+      const before = await count();
+      const bad = { AI_CATEGORY_REQUIRED: { readTools: [] }, AI_CATEGORY_CONFLICT: { readTools: ['revenue_today'], allCategories: true } };
+      for (const [code, body] of Object.entries(bad)) expect((await approve(body).expect(400)).body.code).toBe(code);
+      expect((await approve({ readTools: ['revenue_today'], categories: ['SALES'] }).expect(400)).body.code).toBe('AI_CATEGORY_CONFLICT');
+      for (const name of ['yok_boyle', 'daily_priorities', 'vardiya_taslagi_yaz']) await approve({ readTools: [name] }).expect(400);
+      expect(await count()).toBe(before);
+    });
+
     it('grubu boşalmış yeni kayıt hiçbir okuma aracı görmez; seçim alanı olmayan eski kayıt bugünkü yetkisini korur', async () => {
       const c = await connect(A, { name: 'Boşalan', categories: ['SALES'] });
       expect((await db.query('SELECT all_categories FROM ai_connections WHERE id = $1', [c.id])).rows[0].all_categories).toBe(false);
@@ -385,6 +412,96 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       ] as const;
       for (const [name, args] of bad) expect([name, args, (await call(key, name, args)).isError]).toEqual([name, args, true]);
       expect(await n()).toBe(before);
+    });
+
+    describe('stok kategorisi ve reçete', () => {
+      let k2: string;
+      const cats = async (name: string) => (await db.query('SELECT id, archived_at, parent_id FROM stock_categories WHERE account_id = $1 AND name = $2', [A.accountId, name])).rows;
+      const recipes = async () => (await db.query('SELECT id, archived_at, name FROM stock_recipes WHERE account_id = $1 ORDER BY created_at', [A.accountId])).rows;
+      const lines = async (id: string) => (await db.query('SELECT product_id, quantity::float AS q, waste_percent::float AS w FROM stock_recipe_lines WHERE recipe_id = $1', [id])).rows;
+      let doughId: string;
+
+      beforeAll(async () => {
+        k2 = (await connect(A, { name: 'Reçeteci', categories: ['OPERATIONS'], writeTools: ['stok_kategorisi_oner', 'recete_oner'] })).key;
+        doughId = (await api(A).post('/stock/products').send({ businessId: A.businessId, name: 'Hamur', categoryId, unitId, type: 'SEMI' }).expect(201)).body.id;
+        const src = (await db.query(`INSERT INTO sales_sources (id, account_id, business_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Kasa', 'FILE', now()) RETURNING id`, [A.accountId, A.businessId])).rows[0].id;
+        const sale = (await db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, type, status, total, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'S1', now(), 'SALE', 'COMPLETED', 1500, now()) RETURNING id`, [A.accountId, A.businessId, A.branchId, src])).rows[0].id;
+        await db.query(`INSERT INTO sale_items (id, account_id, sale_id, name, quantity, unit_price, total, product_key) VALUES (gen_random_uuid(), $1, $2, 'Simit', 1, 1500, 1500, 'simit')`, [A.accountId, sale]);
+      });
+
+      it('kategori onaysız açılmaz; onaylanınca üst grubunun altına açılır, geri alınınca arşive gider, içinde ürün varsa alınmaz', async () => {
+        const arg = { isletmeId: A.businessId, ad: 'Baharat', ustKategoriId: categoryId };
+        const p = await call(k2, 'stok_kategorisi_oner', arg);
+        expect(p.structuredContent.status).toBe('PENDING');
+        expect(await cats('Baharat')).toEqual([]);
+        const id = p.structuredContent.actionId;
+        const row = (await api(A).get('/ai/write-actions?status=PENDING').expect(200)).body.items.find((x: { id: string }) => x.id === id);
+        expect(row).toMatchObject({ kind: 'STOCK_CATEGORY', kindLabel: 'Stok kategorisi açma', details: [{ field: 'businessId', label: 'İşletme', value: expect.any(String) }, { field: 'name', label: 'Ad', value: 'Baharat' }, { field: 'parentId', label: 'Üst grup', value: 'Kuru gıda' }] });
+        const ok = await act(id, 'approve').expect(200);
+        expect(await cats('Baharat')).toEqual([{ id: ok.body.entityId, archived_at: null, parent_id: categoryId }]);
+        expect((await call(k2, 'stok_kategorisi_oner', arg)).isError).toBe(true);
+        const card = (await api(A).post('/stock/products').send({ businessId: A.businessId, name: 'Kimyon', categoryId: ok.body.entityId, unitId }).expect(201)).body.id;
+        await act(id, 'undo').expect(409);
+        await api(A).post(`/stock/products/${card}/archive`).send({}).expect(200);
+        await act(id, 'undo').expect(200);
+        expect((await cats('Baharat'))[0].archived_at).not.toBeNull();
+      });
+
+      it('reçete: malzemeler adıyla görünür, onaylanınca kurulur, geri alınınca arşive gider', async () => {
+        const arg = { isletmeId: A.businessId, yariMamulId: doughId, verim: 10, malzemeler: [{ urunId: flourId, miktar: 6.5, birimId: unitId, fireYuzde: 2 }] };
+        const p = await call(k2, 'recete_oner', arg);
+        expect(p.structuredContent).toMatchObject({ status: 'PENDING' });
+        // Sınama geri alınır: onaydan önce reçete yoktur.
+        expect(await recipes()).toEqual([]);
+        const id = p.structuredContent.actionId;
+        const row = (await api(A).get('/ai/write-actions?status=PENDING').expect(200)).body.items.find((x: { id: string }) => x.id === id);
+        expect(row.summary).toBe('Reçete önerisi: "Hamur", 1 malzeme');
+        const kg = (await db.query('SELECT abbreviation AS a FROM stock_units WHERE id = $1', [unitId])).rows[0].a;
+        expect(row.details).toEqual(expect.arrayContaining([{ field: 'name', label: 'Ürün', value: 'Hamur' }, { field: 'yieldQuantity', label: 'Verim', value: '10' }, { field: 'lines', label: 'Malzemeler', value: `Un 6,5 ${kg} (fire %2)` }]));
+        const ok = await act(id, 'approve').expect(200);
+        expect(ok.body.path).toBe(`/panel/stok/receteler/${ok.body.entityId}`);
+        expect(await lines(ok.body.entityId)).toEqual([{ product_id: flourId, q: 6.5, w: 2 }]);
+        // Var olan reçetenin üstüne yazılmaz.
+        expect((await call(k2, 'recete_oner', arg)).isError).toBe(true);
+        // Onaydan sonra elle değişen reçete kişinindir.
+        await api(A).put(`/stock/recipes/${ok.body.entityId}`).send({ yieldQuantity: 10, lines: [{ productId: flourId, quantity: 7, unitId, wastePercent: 2 }] }).expect(200);
+        expect((await act(id, 'undo').expect(409)).body.code).toBe('AI_WRITE_LOCKED');
+        await api(A).put(`/stock/recipes/${ok.body.entityId}`).send({ yieldQuantity: 10, lines: [{ productId: flourId, quantity: 6.5, unitId, wastePercent: 2 }] }).expect(200);
+        await act(id, 'undo').expect(200);
+        expect((await recipes())[0].archived_at).not.toBeNull();
+      });
+
+      it('satılan ürünün reçetesi: ürün aranır, reçetesi olmayan işaretlenir', async () => {
+        const items = (await call(k2, 'kayit_ara', { tur: 'satis_urunu', isletmeId: A.businessId })).structuredContent.items as { urunAnahtari: string; ad: string; receteVar: boolean }[];
+        expect((await call(k2, 'kayit_ara', { tur: 'satis_urunu', isletmeId: B.businessId })).isError).toBe(true);
+        const simit = items.find((i) => i.ad === 'Simit')!;
+        expect(simit).toMatchObject({ receteVar: false });
+        const p = await call(k2, 'recete_oner', { isletmeId: A.businessId, urunAnahtari: simit.urunAnahtari, malzemeler: [{ urunId: flourId, miktar: 0.1, birimId: unitId }] });
+        await act(p.structuredContent.actionId, 'approve').expect(200);
+        const again = (await call(k2, 'kayit_ara', { tur: 'satis_urunu', isletmeId: A.businessId, ara: 'simit' })).structuredContent.items;
+        expect(again).toEqual([expect.objectContaining({ ad: 'Simit', receteVar: true })]);
+      });
+
+      it('geçersiz öneri iz bırakmaz', async () => {
+        const total = async () => (await api(A).get('/ai/write-actions').expect(200)).body.total;
+        const before = await total();
+        const line = { urunId: flourId, miktar: 1, birimId: unitId };
+        const bad = [
+          ['stok_kategorisi_oner', { isletmeId: A.businessId, ad: 'Kuru gıda' }],
+          ['stok_kategorisi_oner', { isletmeId: B.businessId, ad: 'Yeni' }],
+          ['stok_kategorisi_oner', { isletmeId: A.businessId, ad: 'Yeni', ustKategoriId: flourId }],
+          ['recete_oner', { isletmeId: A.businessId, malzemeler: [line] }],
+          ['recete_oner', { isletmeId: A.businessId, urunAnahtari: 'x', yariMamulId: doughId, malzemeler: [line] }],
+          ['recete_oner', { isletmeId: A.businessId, urunAnahtari: 'olmayan ürün', malzemeler: [line] }],
+          ['recete_oner', { isletmeId: A.businessId, yariMamulId: flourId, malzemeler: [line] }],
+          ['recete_oner', { isletmeId: A.businessId, yariMamulId: doughId, malzemeler: [] }],
+          ['recete_oner', { isletmeId: A.businessId, yariMamulId: doughId, malzemeler: [{ ...line, urunId: categoryId }] }],
+          ['recete_oner', { isletmeId: A.businessId, yariMamulId: doughId, malzemeler: [{ ...line, fiyat: 3 }] }],
+          ['recete_oner', { isletmeId: B.businessId, yariMamulId: doughId, malzemeler: [line] }],
+        ] as const;
+        for (const [name, args] of bad) expect([name, args, (await call(k2, name, args)).isError]).toEqual([name, args, true]);
+        expect(await total()).toBe(before);
+      });
     });
 
     it('stok modülü kapalıyken araçlar görünmez', async () => {

@@ -306,6 +306,10 @@ export function AiWriteLog() {
                 ? t('Eşleme kuralı arşive taşınır. Önceden kesilmiş faturalar değişmez.')
               : shown?.a.kind === 'STOCK_ITEM'
                 ? t('Açılan stok kartı arşive taşınır.')
+              : shown?.a.kind === 'STOCK_CATEGORY'
+                ? t('Açılan stok kategorisi arşive taşınır.')
+              : shown?.a.kind === 'RECIPE'
+                ? t('Kurulan reçete arşive taşınır. Önceki satışların stok düşümü değişmez.')
               : shown?.a.kind === 'PARTY_CREATE'
                 ? t('Açılan cari kart arşive taşınır.')
                 : shown?.a.kind === 'PARTY_UPDATE'

@@ -760,7 +760,7 @@ export class StockTransfersService {
    * kaynaktan ek çıkış olarak yazılır. Fark kaydı denetime ve fark raporuna
    * düşer.
    */
-  receive(access: Access, id: string, dto: ReceiveTransferDto = {}) {
+  receive(access: Access, id: string, dto: ReceiveTransferDto = {}, by?: string) {
     requireAny(access, ['STOCK_TRANSFER']);
     return this.db.run(access, async (tx) => {
       await lockRows(tx, 'stock_transfers', [id]);
@@ -769,7 +769,7 @@ export class StockTransfersService {
       const tb = await coveredBranch(tx, access, t.targetBranchId, ['STOCK_TRANSFER']);
       if (t.status === 'PREPARING') throw new ConflictException('Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.');
       if (t.status !== 'IN_TRANSIT') throw new ConflictException(t.status === 'RECEIVED' ? 'Transfer zaten teslim alındı.' : 'İptal edilen transfer teslim alınamaz.');
-      const name = await actorName(tx, access);
+      const name = by ?? (await actorName(tx, access));
       const day = documentDay(undefined, tb.tz);
       const counted = countReceipt(t.lines, dto);
       const lines = this.preparedOf(t);
@@ -1038,7 +1038,7 @@ export class StockTransfersService {
       ...(q.status ? { status: q.status } : q.includePreparing || q.late ? {} : { status: { not: 'PREPARING' } }),
       ...(q.direction ? side(q.direction) : { OR: [side('OUT'), side('IN')] }),
       AND: [
-        ...(text ? [{ OR: [trContains('documentNo', text), trContains('note', text), { lines: { some: { product: trContains('name', text) } } }] }] : []),
+        ...(text ? [{ OR: [trContains('documentNo', text), trContains('note', text), trContains('despatchNo', text), { lines: { some: { product: trContains('name', text) } } }] }] : []),
         ...(q.late ? [{ plannedAt: { lt: new Date() }, status: { in: ['PREPARING' as const, 'IN_TRANSIT' as const] } }] : []),
         ...(q.decision ? [PENDING_DECISION] : []),
       ],
@@ -1099,6 +1099,8 @@ export class StockTransfersService {
       cancelledAt: t.cancelledAt,
       cancelledByName: t.cancelledByName,
       cancelReason: t.cancelReason,
+      /** Dış programın yazdığı e-irsaliye numarası. */
+      despatch: t.despatchNo ? { number: t.despatchNo, source: t.despatchSource, at: t.despatchAt } : null,
     };
   }
 

@@ -621,6 +621,50 @@ describe('yerel merkez bağlantısı', () => {
     expect(hub.outbox.size).toBe(0);
   });
 
+  it.each(['entry', 'cmd'])('eski onaylı kaydı iletmez, yeniden yazmaz ve yalnız bir defa uyar (%s)', async field => {
+    const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+    const cloud = fakeCloud();
+    const sent: CommandRequest[] = [];
+    const notify = vi.fn();
+    const db = memoryDb();
+    const old = entry({ cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } });
+    Object.assign(field === 'entry' ? old : old.cmd!, { approval: { pin: 'örnek' } });
+    await db.put('outbox', { ...old, state: 'queued', attempts: 0 });
+    const hub = device({ role: 'hub', cloud, clock });
+    const client = device({ role: 'client', cloud, clock, db, notify, transport: shellTransport(() => hub, clock, sent) });
+    await Promise.all([hub.outbox.ready, client.outbox.ready]);
+    await hub.link.refresh();
+    await client.link.refresh();
+    await hub.link.fast();
+    const write = vi.spyOn(db, 'putIfExists');
+    feed(client, hub, clock);
+    await client.link.slow();
+    await client.link.slow();
+    expect(sent).toHaveLength(0);
+    expect(write).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledExactlyOnceWith('warning', expect.stringContaining('yönetici onayı'));
+    expect(JSON.stringify(notify.mock.calls)).not.toContain('örnek');
+  });
+
+  it('onay reddi bekleyen nakdi korur, diğer adisyonu durdurmaz ve komutu yinelemez', async () => {
+    const { hub, client, clock, sent } = await pair();
+    const first = await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'c1', open: { id: 'c1' } }));
+    const cash = await client.engine.enqueue(entry({ ticketId: 'c1',
+      cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'nakit', amount: 1500, expectedRemaining: 1500 } }));
+    const other = await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'c2', open: { id: 'c2' } }));
+    vi.spyOn(hub.engine, 'enqueue').mockRejectedValueOnce(Object.assign(new Error('özel hata'), { code: 'POS_OFFLINE_APPROVAL' }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    await client.link.slow();
+    expect(client.outbox.byOp(first.opId)).toMatchObject({
+      state: 'conflict', conflict: { code: 'APPROVAL_ONLINE', message: expect.stringContaining('yönetici onayı') },
+    });
+    expect(sent.filter(r => r.entry.opId === first.opId)).toHaveLength(1);
+    expect(client.outbox.byOp(cash.opId)?.cmd).toEqual(cash.cmd);
+    expect(client.outbox.byOp(cash.opId)?.relay).toBeUndefined();
+    expect(hub.outbox.entries().map(e => e.opId)).toEqual([other.opId]);
+  });
+
   it('ana kasa reddi (masa dolu) istemcide görünür kayıt olur', async () => {
     const { hub, client, clock } = await pair();
     await hub.engine.enqueue(entry({ kind: 'OPEN', terminalId: 'hub-1', ticketId: 'own', open: { id: 'own', tableId: 'masa-1' } }));
@@ -1827,6 +1871,53 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     await k.hub.link.fast();
     expect(k.till.jobs.flat()).toEqual([]);
     expect(k.notes.hub.join(' ')).toMatch(/Kapanış fişi basılamadı/);
+  });
+
+  it('özet gelen ilk bahşişten kuyruktaki ikinci bahşiş düşülmez', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit(billKit(), k.hub.store);
+    const id = 'tip-summary';
+    const sale = { ...cloudTicket(id), paidTotal: 10000, tipTotal: 1200, remaining: 20000, payments: [] };
+    k.hub.engine.noteTicket(sale);
+    k.client.engine.noteTicket(sale);
+    await k.client.link.slow();
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      expect((await take(k, payEntry(id, 10000, 20000, { tendered: 11000, tip: 1000 }), [])).kind).toBe('accepted');
+      await k.hub.link.fast();
+      expect((await take(k, payEntry(id, 10000, 10000, { tendered: 15000, tip: 1500 }), [])).kind).toBe('accepted');
+      await k.hub.link.fast();
+      const bills = render.mock.calls.filter(([, , data]) => 'kind' in data && data.kind === 'RECEIPT');
+      expect(bills).toHaveLength(1);
+      expect(bills[0][2]).toMatchObject({
+        total: 30000, paidTotal: 30000,
+        payments: [
+          { name: 'Önceki ödemeler', amount: 10000, tip: 1200 },
+          { amount: 10000, tip: 1000, change: 0 },
+          { amount: 10000, tip: 1500, change: 3500 },
+        ],
+      });
+    } finally { render.mockRestore(); }
+  });
+
+  it('ana kasa kesintide önceki pay ve son ödemenin bahşişlerini fişe iletir', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit(billKit(), k.hub.store);
+    const id = 'tip-parts';
+    await known(k, id);
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      expect((await take(k, payEntry(id, 10000, 30000, { tendered: 11000, tip: 1000 }), [])).kind).toBe('accepted');
+      await k.hub.link.fast();
+      expect((await take(k, payEntry(id, 20000, 20000, { tendered: 25000, tip: 1500 }), [])).kind).toBe('accepted');
+      await k.hub.link.fast();
+      const bills = render.mock.calls.filter(([, , data]) => 'kind' in data && data.kind === 'RECEIPT');
+      expect(bills).toHaveLength(1);
+      expect(bills[0][2]).toMatchObject({
+        total: 30000, paidTotal: 30000,
+        payments: [{ amount: 10000, tip: 1000, change: 0 }, { amount: 20000, tip: 1500, change: 3500 }],
+      });
+    } finally { render.mockRestore(); }
   });
 
   it('ikinci kasanın bahşişli ödemesinde ana kasa fişi doğru para üstünü bir kez basar', async () => {
