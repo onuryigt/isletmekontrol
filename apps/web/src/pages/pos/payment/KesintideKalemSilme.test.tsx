@@ -61,6 +61,25 @@ it('ikinci kasa öbür kasanın adisyonuna eklediği çayı silince eklediği ç
   expect({ ikinci: toplam(k), ana: s.kabuk.yayin(id)?.total }).toEqual({ ikinci: expect.stringContaining('₺60,00'), ana: 6000 });
 });
 
+it('ana kasaya iletilen, mutfağa gitmemiş kendi ürününü ikinci kasa beklese de siler; sebep ve internet istenmez', async () => {
+  s = await sahne({ ikinci: true });
+  await kes(s);
+  const id = await adisyon(s.ana, ['Tost'], '₺60,00');
+  const k = s.ikinci!;
+  await k.q.findByRole('button', { name: /^Bekleyenler \(1\)/ }, UZUN);
+  await bekleyeniAc(k, '₺60,00');
+  fireEvent.click(await k.q.findByRole('button', { name: /^Çay, ₺/ }, UZUN));
+  await waitFor(() => expect(s.kabuk.yayin(id)).toMatchObject({ total: 7500 }), UZUN);
+  await bekle(5_000);
+  await sil(k, 'Çay');
+  await waitFor(() => expect({ ikinci: toplam(k), ana: s.kabuk.yayin(id)?.total }).toEqual({ ikinci: expect.stringContaining('₺60,00'), ana: 6000 }), UZUN);
+  expect(k.q.queryByRole('dialog')).toBeNull();
+  // Öbür kasiyerin ürünü bu kısayoldan silinmez.
+  const tost = (await k.q.findAllByRole('button', { name: /^Tost, [\d.,]+ adet/ })).at(-1)!;
+  if (tost.getAttribute('aria-expanded') === 'false') fireEvent.click(tost);
+  expect(await k.q.findByRole('button', { name: 'Tost kalemini iptal et' })).toBeInTheDocument();
+});
+
 it('tek kasa: iki kez dokunulan çay silinince tümü gider', async () => {
   s = await sahne();
   await kes(s);

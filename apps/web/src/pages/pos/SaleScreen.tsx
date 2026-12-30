@@ -1,3 +1,4 @@
+import { tmpOwner } from './offline/outbox';
 import { lineUnchanged } from './offline/rebase';
 import { CashWarning } from './drawer/CashWarning';
 import { ItemCurrency } from './itemCurrency';
@@ -724,7 +725,15 @@ export function SaleScreen({
         : tr('Öbür kasalarda görünmez, hesabı bu kasadan alın.', 'Other registers cannot see it. Take the payment on this one.'),
     ].filter(Boolean).join(' '),
   } : undefined;
+  const ownUnsent = useCallback((line: ViewLine) => {
+    const first = tmpOwner(line.id);
+    return !line.sent && !!first && [first, ...(line.mergedAdds ?? []).map((a) => a.opId)].every((op) => {
+      const add = rt.outbox.byOp(op);
+      return add?.cmd?.type === 'ADD_ITEM' && add.membershipId === session.staff.membershipId;
+    });
+  }, [rt, session.staff.membershipId]);
   const opsCtl = useTicketOps({
+    ownUnsent,
     offlineMoney,
     offlineMove,
     pendingCount: ticket.pendingCount,
