@@ -363,7 +363,6 @@ const dict: Dictionary = {
   'Masalarınızı yerleştirin': 'Расставьте столы',
   'Masasız satışta isme adisyon aç': 'Открывать счёт на имя при продаже без стола',
   'Menü ekle': 'Добавить меню',
-  'Menüde "10 kahve" gibi ayrı bir ürün açın; paketin fiyatı bu ürünün fiyatıdır.': 'Создайте в меню отдельный товар, например "10 кофе"; цена пакета равна его цене.',
   'Menüler': 'Меню',
   'Merhaba {ad},': 'Здравствуйте, {ad}!',
   'Merkez grubu': 'Группа центров',

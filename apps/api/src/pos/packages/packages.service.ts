@@ -7,6 +7,7 @@ import { audit } from '../../audit/audit';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { trMatch } from '../../db/tr-search';
 import { tmsg } from '../../i18n/msg';
+import { imageUrlOf } from '../catalog-extras';
 import { PosEventsService } from '../events.service';
 import type { StaffCtx } from '../pos-auth.service';
 import { entitledMember } from '../promo-rights';
@@ -55,7 +56,7 @@ export class ItemPackagesService {
   }
 
   private async views(tx: Tx, rows: PosItemPackage[]) {
-    const items = new Map((await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(rows.flatMap((p) => [p.menuItemId, ...p.itemIds]))] } }, select: { id: true, name: true, price: true, archivedAt: true, saleUnit: true, openPrice: true } })).map((i) => [i.id, i]));
+    const items = new Map((await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(rows.flatMap((p) => [p.menuItemId, ...p.itemIds]))] } }, select: { id: true, name: true, price: true, archivedAt: true, saleUnit: true, openPrice: true, imageKey: true } })).map((i) => [i.id, i]));
     const categories = new Map((await tx.posMenuCategory.findMany({ where: { id: { in: [...new Set(rows.flatMap((p) => p.categoryIds))] } }, select: { id: true, name: true } })).map((c) => [c.id, c]));
     const grants = rows.length ? await readGrants(tx, Prisma.sql`g.package_id = ANY(${rows.map((p) => p.id)}::uuid[])`) : [];
     return rows.map((p) => {
@@ -63,7 +64,7 @@ export class ItemPackagesService {
       const active = mine.filter((g) => stateOf(g) === 'ACTIVE');
       const item = items.get(p.menuItemId);
       return {
-        id: p.id, menuItemId: p.menuItemId, name: item?.name ?? '', price: item?.price ?? null, separately: separatePrice(p, item?.price, (id) => (items.get(id)?.archivedAt || items.get(id)?.saleUnit === 'KG' || items.get(id)?.openPrice ? null : items.get(id)?.price)), itemArchived: !item || !!item.archivedAt,
+        id: p.id, menuItemId: p.menuItemId, name: item?.name ?? '', imageUrl: imageUrlOf(item?.imageKey ?? null), price: item?.price ?? null, separately: separatePrice(p, item?.price, (id) => (items.get(id)?.archivedAt || items.get(id)?.saleUnit === 'KG' || items.get(id)?.openPrice ? null : items.get(id)?.price)), itemArchived: !item || !!item.archivedAt,
         items: p.itemIds.flatMap((id) => (items.has(id) ? { id, name: items.get(id)!.name } : [])), categories: p.categoryIds.flatMap((id) => categories.get(id) ?? []),
         quantity: p.quantity, dailyLimit: p.dailyLimit, validDays: p.validDays, archived: !!p.archivedAt, updatedByName: p.updatedByName, updatedAt: p.updatedAt,
         sold: mine.filter((g) => g.total > 0).length, activeCount: active.length, leftTotal: active.reduce((a, g) => a + leftOf(g), 0),

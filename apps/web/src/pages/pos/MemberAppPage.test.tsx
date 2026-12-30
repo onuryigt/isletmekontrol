@@ -155,7 +155,7 @@ it('uygulama telefonun dilinde açılır; üye dil seçtiyse o kalır', async ()
 it('kartım: aldığı paketten kaç hak kaldığını, bugünkü hakkı ve son günü görür; paketi yoksa bölüm çıkmaz', async () => {
   signedIn();
   const packages = [
-    { id: 'g1', name: '10 kahve', items: ['Latte', 'Filtre kahve'], total: 10, left: 7, leftToday: 0, dailyLimit: 1, expiresOn: '2027-01-20', daysLeft: 3 },
+    { id: 'g1', name: '10 kahve', imageUrl: '/pos/images/kapak.webp', items: ['Latte', 'Filtre kahve'], total: 10, left: 7, leftToday: 0, dailyLimit: 1, expiresOn: '2027-01-20', daysLeft: 3 },
     { id: 'g2', name: '5 çay', items: ['Çay'], total: 5, left: 5, leftToday: 5, dailyLimit: null, expiresOn: null, daysLeft: null },
   ];
   const { unmount } = renderApp('/uye', { routes: { 'GET /mobile-app/home': home, 'GET /mobile-app/me': me, 'GET /mobile-app/extras': { ...extras, packages } } });
@@ -163,6 +163,8 @@ it('kartım: aldığı paketten kaç hak kaldığını, bugünkü hakkı ve son 
   const [coffee, tea] = within(list).getAllByRole('listitem');
   expect(coffee).toHaveTextContent('10 kahve');
   expect(coffee).toHaveTextContent('Kalan 7 / 10');
+  expect(coffee!.querySelector('img')).toHaveAttribute('src', expect.stringMatching(/\/pos\/images\/kapak\.webp$/));
+  expect(tea!.querySelector('img')).toBeNull();
   expect(coffee).toHaveTextContent('Bugünkü hakkınızı kullandınız');
   expect(coffee).toHaveTextContent('3 gün kaldı');
   expect(coffee).toHaveTextContent('Latte, Filtre kahve');

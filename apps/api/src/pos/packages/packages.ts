@@ -15,6 +15,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { localClock } from '../../common/clock';
 import { tmsg } from '../../i18n/msg';
+import { imageUrlOf } from '../catalog-extras';
 import { loyaltyRef } from '../loyalty-pay';
 import type { StaffCtx } from '../pos-auth.service';
 import { entitledMember, memberByRef } from '../promo-rights';
@@ -91,6 +92,13 @@ export function separatePrice(p: { itemIds: string[]; categoryIds: string[]; qua
   return prices.size === 1 && one != null && one * p.quantity > packagePrice ? one * p.quantity : null;
 }
 
+/** Paketin görseli, satıldığı menü ürününün görselidir; ayrı dosya tutulmaz. */
+async function packageImages(tx: Tx, ids: string[]) {
+  const packs = await tx.posItemPackage.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, menuItemId: true } });
+  const keys = new Map((await tx.posMenuItem.findMany({ where: { id: { in: packs.map((p) => p.menuItemId) } }, select: { id: true, imageKey: true } })).map((i) => [i.id, i.imageKey]));
+  return new Map(packs.map((p) => [p.id, imageUrlOf(keys.get(p.menuItemId) ?? null)]));
+}
+
 /** Müşterinin kendi telefonunda gördüğü: yalnız kullanabileceği paketler. */
 export async function memberPackages(tx: Tx, memberId: string) {
   const rows = (await readGrants(tx, Prisma.sql`g.member_id = ${memberId}::uuid`)).filter((g) => stateOf(g) === 'ACTIVE');
@@ -100,8 +108,9 @@ export async function memberPackages(tx: Tx, memberId: string) {
     await tx.posMenuCategory.findMany({ where: { id: { in: [...new Set(rows.flatMap((g) => g.categoryIds))] } }, select: { id: true, name: true } }),
   ];
   const names = new Map([...items, ...categories].map((x) => [x.id, x.name]));
+  const images = await packageImages(tx, rows.map((g) => g.packageId));
   return rows.map((g) => ({
-    id: g.id, name: g.name, items: [...g.categoryIds, ...g.itemIds].flatMap((id) => names.get(id) ?? []),
+    id: g.id, name: g.name, imageUrl: images.get(g.packageId) ?? null, items: [...g.categoryIds, ...g.itemIds].flatMap((id) => names.get(id) ?? []),
     total: g.total, left: leftOf(g), leftToday: leftToday(g), dailyLimit: g.dailyLimit, expiresOn: g.expiresOn, daysLeft: daysLeft(g),
   }));
 }
