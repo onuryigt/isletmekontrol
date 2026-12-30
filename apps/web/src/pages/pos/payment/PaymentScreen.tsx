@@ -69,6 +69,7 @@ export interface PaymentScreenProps {
   lineImage?(id: string): string | null | undefined;
   open: boolean;
   startSplit?: boolean;
+  confirmedItem?: { ticketId: string; version: number; paymentId: string; remaining: number };
   ticket: Ticket | null;
   cashRoom?: CashRoom;
   methods: MethodState[];
@@ -208,17 +209,26 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const [lostShare, setLostShare] = useState<string>();
   const currentShare = JSON.stringify([shareKey, t?.version, p.currency]);
   const previousShare = useRef(currentShare);
-  const halfBlocked = halfSelected && (!p.online || !!p.blocked || previousShare.current !== currentShare);
+  // Sunucu yanıtı adisyonun güncellenmesinden önce veya sonra gelebilir.
+  // Yalnız aynı sürümdeki doğrulanmış yerel tahsilat eski seçim uyarısını kaldırır.
+  const confirmation = p.confirmedItem;
+  const consumed = useRef<string | undefined>(undefined);
+  const ownItem = confirmation && consumed.current !== confirmation.paymentId && p.open && p.online && !p.blocked &&
+    t?.id === confirmation.ticketId && t.version === confirmation.version && a.remaining === confirmation.remaining &&
+    t.payments.some(row => row.id === confirmation.paymentId && row.status === 'SUCCESS');
+  const halfBlocked = !ownItem && halfSelected && (!p.online || !!p.blocked || previousShare.current !== currentShare);
   useEffect(() => { previousShare.current = currentShare; }, [currentShare]);
   useEffect(() => {
-    if (!p.open) setLostShare(undefined);
+    if (confirmation && (ownItem || !p.open || !p.online || p.blocked || t?.id !== confirmation.ticketId ||
+        t.version >= confirmation.version)) consumed.current = confirmation.paymentId;
+    if (!p.open || ownItem) setLostShare(undefined);
     else if (halfBlocked) {
       setLostShare(t?.id);
       setTipPct(null);
       setTipText('');
       setTipCheck(null);
     }
-  }, [p.open, halfBlocked, t?.id]);
+  }, [p.open, halfBlocked, t?.id, t?.version, ownItem, confirmation, p.online, p.blocked]);
   const reviewShare = halfBlocked || (!!lostShare && lostShare === t?.id);
   const payable = !reviewShare && (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
