@@ -53,6 +53,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { AiCallLog } from './AiCallLog';
 import { AiWriteLog } from './AiWriteLog';
+import { AssistantChanges } from './AssistantChanges';
 import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, pickOf, RenameDialog, WriteToolChoice, WriteToolsDialog } from './ConnectionPermissions';
 import { ConnectGuideDialog, GuideCards, Readiness } from './ConnectGuide';
 import { can } from '../../../lib/permissions';
@@ -215,7 +216,7 @@ export function AiConnectionsTab() {
   const examples = [...(overview?.presets ?? [])].sort((a, b) => Number(b.featured) - Number(a.featured))
     .filter((p, i, all) => all.findIndex((x) => x.category === p.category) === i).slice(0, 6);
   const [renaming, setRenaming] = useState<AiConnection | null>(null);
-  const [writing, setWriting] = useState<AiConnection | null>(null);
+  const [writing, setWriting] = useState<{ c: AiConnection; add?: string[] } | null>(null);
   const [confirmWrite, setConfirmWrite] = useState<AiConnection | null>(null);
   const toggle = useAccountMutation((api, v: { id: string; enabled: boolean }) => api.put(`/ai/connections/${v.id}/write`, { enabled: v.enabled }), AI_INVALIDATE);
 
@@ -349,7 +350,7 @@ export function AiConnectionsTab() {
                           <Typography variant="body2">{c.writeEnabled ? t('{n} işlem açık', { n: c.writeTools?.length ?? 0 }) : t('Yalnız okuma')}</Typography>
                           {c.status === 'ACTIVE' && (external.canConnect || c.writeEnabled) && (
                             <Button size="small" sx={{ px: 0, minWidth: 0 }} aria-label={t('{ad} yazma izinleri', { ad: c.name })} disabled={locked || toggle.isPending}
-                              onClick={() => (external.canConnect ? setWriting(c) : toggle.mutate({ id: c.id, enabled: false }))}>
+                              onClick={() => (external.canConnect ? setWriting({ c }) : toggle.mutate({ id: c.id, enabled: false }))}>
                               {external.canConnect ? t('Değiştir') : t('Yazmayı kapat')}
                             </Button>
                           )}
@@ -393,6 +394,8 @@ export function AiConnectionsTab() {
           </TableContainer>
         )}
       </SectionCard>
+
+      {external && !archived && d.changes && <AssistantChanges changes={d.changes} connections={d.items} onOpen={locked || !external.canConnect || !d.connectionsEnabled ? undefined : (c, add) => setWriting({ c, add })} />}
 
       <AiWriteLog />
 
@@ -469,7 +472,7 @@ export function AiConnectionsTab() {
       {guide && <ConnectGuideDialog guideKey={guide} question={examples.some((p) => p.category === 'SALES') ? t('Dünkü ciro ne kadardı?') : examples[0]?.question ?? t('Dünkü ciro ne kadardı?')} copyField={(label, value) => <CopyField label={label} value={value} />} onClose={() => setGuide(null)} />}
       {again && <CreateDialog open from={again} onClose={() => setAgain(null)} maxDays={d.maxDays} writeTools={external?.writeTools} readTools={external?.readTools} />}
       {renaming && <RenameDialog c={renaming} onClose={() => setRenaming(null)} />}
-      {writing && external && <WriteToolsDialog c={writing} tools={external.writeTools} onClose={() => setWriting(null)} />}
+      {writing && external && <WriteToolsDialog c={writing.c} add={writing.add} tools={external.writeTools} onClose={() => setWriting(null)} />}
       <ConfirmDialog
         open={!!confirm}
         title={confirm?.kind === 'revoke' ? t('Bağlantı iptal edilsin mi?') : confirm?.kind === 'archive' ? t('Bağlantı arşivlensin mi?') : t('Etkin olmayan bağlantılar arşivlensin mi?')}

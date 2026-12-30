@@ -196,3 +196,7 @@ Yanıta eklenenler: `kinds: [{ key, label }]` ve `deciders: [{ id, name }]` süz
 | `AI_WRITE_LOCKED`, `AI_WRITE_GONE` | 409 | Geri alınamaz |
 
 Bağlantı açma ve onay uçlarında izin eksikliği genel `403` yanıtıdır.
+
+## 7. Yenilikler: `GET /ai/connections` içindeki `changes`
+
+`[{ "key": "STOCK_WRITES", "at": "2026-12-31", "tools": [{ "name": "recete_oner", "title": "...", "needsApproval": true }] }]`, en yenisi üstte. Araçlar kişinin verebilecekleriyle sınırlıdır; hiçbiri kalmazsa satır gelmez. `tools` boşsa yenilik araçla ilgili değildir. Ekran metni `key` değerinden seçilir, tanımadığı anahtarı göstermez. Alan yoksa bölüm çizilmez. Yeni yazma aracı ekleyen `apps/api/src/ai/assistant-changes.ts` listesine de yazar; birim testi eksik aracı söyler.

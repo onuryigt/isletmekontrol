@@ -21,6 +21,7 @@ import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadAiSettings } from './ai.service';
 import { ConnectionCallQueryDto, ConnectionQueryDto, CreateConnectionDto } from './ai.dto';
+import { assistantChanges } from './assistant-changes';
 import { allowsAllCategories, chosenCategories, readableCategories } from './connection-scope';
 import { reportPeriod } from '../reports/period';
 import { grantedWriteTools, newWriteGrant } from './write-tools';
@@ -158,6 +159,7 @@ export class AiConnectionsService {
         maxActive: MAX_ACTIVE_CONNECTIONS,
         maxDays: MAX_CONNECTION_DAYS,
         items,
+        changes: assistantChanges(access),
         totals: {
           active: items.filter((i) => i.status === 'ACTIVE').length,
           revoked: items.filter((i) => i.status === 'REVOKED').length,

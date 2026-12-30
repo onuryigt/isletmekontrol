@@ -57,6 +57,28 @@ function open(over: Record<string, Route> = {}) {
 describe('dış asistan izinleri', () => {
   beforeEach(() => sessionStorage.clear());
 
+  it('yenilikler: yeni araç hangi bağlantıda kapalıysa oradan açılır, öteki seçimler korunur', async () => {
+    const user = userEvent.setup({ delay: null });
+    const changes = [
+      { key: 'STOCK_WRITES', at: '2026-12-31', tools: [{ name: 'stok_kalemi_oner', title: 'Yeni stok kartı öner', needsApproval: true }] },
+      { key: 'REPORT_CHOICE', at: '2026-12-31', tools: [] },
+      { key: 'BILINMEYEN', at: '2026-12-31', tools: [] },
+      { key: 'FIRST_WRITES', at: '2026-11-21', tools: [{ name: 'fatura_taslagi_yaz', title: 'Fatura taslağı yaz', needsApproval: false }] },
+    ];
+    const { api } = open({ 'GET /ai/connections': { ...list, changes }, 'PUT /ai/connections/k-1/write': { ok: true } });
+    const card = await screen.findByRole('list', { name: 'Bağlantıdaki yenilikler' });
+    const rows = within(card).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('Yeni stok kartı öner');
+    expect(within(rows[0]).getByText('Yeni')).toBeInTheDocument();
+    expect(within(rows[2]).queryByText('Yeni')).toBeNull();
+    expect(within(rows[2]).queryByRole('button')).toBeNull();
+    await user.click(within(rows[0]).getByRole('button', { name: 'Depo bağlantısında aç' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Depo yazma izinleri' });
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ enabled: true, tools: ['fatura_taslagi_yaz', 'stok_kalemi_oner'] }));
+  });
+
   it('salt okunur görüntülemede bağlantı ve öneri düğmeleri kapalıdır, nedeni yazar', async () => {
     sessionStorage.setItem(VIEW_KEY, JSON.stringify({ token: 'goruntuleme', accountId: ACCOUNT_ID, accountName: 'Yılmaz Gıda', sessionId: 's1', expiresAt: new Date(Date.now() + 600_000).toISOString() }));
     const { api } = open();

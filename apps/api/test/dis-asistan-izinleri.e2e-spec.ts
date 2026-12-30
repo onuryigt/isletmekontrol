@@ -73,6 +73,16 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
     await app.close();
   });
 
+  it('bağlantının yenilikleri yalnız kişinin verebileceği araçlarla gelir', async () => {
+    const owner = (await api(A).get('/ai/connections').expect(200)).body.changes;
+    expect(owner.find((c: any) => c.key === 'STOCK_WRITES')).toMatchObject({ at: '2026-12-31', tools: [{ name: 'stok_kategorisi_oner', needsApproval: true }, { name: 'recete_oner' }] });
+    expect(owner.find((c: any) => c.key === 'REPORT_CHOICE').tools).toEqual([]);
+    const reader = await member('Yenilik okuru', perms(['AI_USE', 'SHIFT_MANAGE']));
+    const seen = (await api(reader).get('/ai/connections').expect(200)).body.changes;
+    expect(seen.map((c: any) => c.key)).not.toContain('STOCK_WRITES');
+    expect(seen.find((c: any) => c.key === 'FIRST_WRITES').tools.map((t: any) => t.name)).toEqual(['vardiya_taslagi_yaz']);
+  });
+
   // -------------------------------------------------------------------------
   describe('onay ekranı ve veri grupları', () => {
     const redirectUri = 'https://asistan.example/cb';

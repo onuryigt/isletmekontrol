@@ -103,8 +103,9 @@ export function WriteToolChoice({ tools, value, onChange }: { tools: AiWriteTool
 }
 
 /** Bağlantının araçları; hiç araç kalmazsa yazma kapanır. */
-export function WriteToolsDialog({ c, tools, onClose }: { c: AiConnection; tools: AiWriteTool[]; onClose(): void }) {
-  const [value, setValue] = useState(c.writeTools ?? []);
+export function WriteToolsDialog({ c, tools, add, onClose }: { c: AiConnection; tools: AiWriteTool[]; /** Yeniliklerden açılınca seçili gelecek işlemler. */ add?: string[]; onClose(): void }) {
+  // Yazması kapalı bağlantıda yalnız yeni işlem seçili gelir; eski seçim habersiz açılmasın.
+  const [value, setValue] = useState(add ? [...new Set([...(c.writeEnabled ? c.writeTools ?? [] : []), ...add])] : c.writeTools ?? []);
   // Kişinin artık veremediği araç seçimden düşer; sunucu onu kabul etmez.
   const picked = value.filter((name) => tools.some((w) => w.name === name));
   const save = useAccountMutation((api, body: object) => api.put(`/ai/connections/${c.id}/write`, body), AI_INVALIDATE);
