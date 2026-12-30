@@ -96,7 +96,10 @@ Eski alanlara eklenenler: `suggestedName` (ad kutusunun ilk değeri), `requiresC
 | `satir_eslemesi_guncelle_oner` | `LINE_MATCH_UPDATE` | Panelde onay bekler. Yalnız verilen alanlar değişir, tedarikçi değişmez; stok kartı değişiyorsa birim ve çarpan da istenir. Ayrıntıda eski ve yeni değer yan yana gelir |
 | `satir_eslemesi_kaldir_oner` | `LINE_MATCH_REMOVE` | Panelde onay bekler; kural arşive gider, geri alınınca döner |
 | `stok_maliyeti_oner` | `STOCK_COST` | Panelde onay bekler. Gün öneride belli olur. Kartta daha yeni maliyet varsa yalnız geçmişe yazılır ve ayrıntıda söylenir (`historyOnly`). Geri alma maliyet kaydını iptal eder |
+| `recete_guncelle_oner` | `RECIPE_UPDATE` | Panelde onay bekler. Ana malzemelerin yeni tam listesi; seçenek malzemeleri, satış fiyatı ve ek maliyetler kalır. Yazılmayan fire oranı kayıtlı değerinde kalır ve ayrıntıda görünür. Sürümle yönetilen reçetede öneri kabul edilmez |
+| `secenek_recetesi_oner` | `OPTION_RECIPE` | Panelde onay bekler. Boy, çeşit ya da ekstranın malzemeleri; grubu kullanan bütün ürünlerin reçetesine yazılır (`items`). Boş liste malzemeleri kaldırır. Geri alınca her ürün kendi eski malzemesine döner |
 
+- Reçete ya da seçenek öneriden sonra elle değiştiyse onay `409 AI_WRITE_STALE`, onaydan sonra değiştiyse geri alma `409 AI_WRITE_LOCKED` döner. Kimlikler `kayit_ara` `tur: "recete"` ve `"secenek"` ile, şimdiki malzemeleriyle birlikte bulunur.
 - Eşleşme öneriden sonra elle değiştiyse onay `409 AI_WRITE_STALE` döner, öneri beklemede kalır; onaydan sonra değiştiyse geri alma `409 AI_WRITE_LOCKED`. Var olan eşleşmenin kimliği `kayit_ara` `tur: "esleme"` ile bulunur.
 - Önceden açılmış bağlantılar ilk beş aracı korur; sonrakiler onlara kendiliğinden açılmaz, kişi ayrıca seçer.
 - Kimlik araması (`kayit_ara`) seçilmez, en az bir araçla birlikte gelir ve yalnız o araçların gerektirdiği türleri arar.

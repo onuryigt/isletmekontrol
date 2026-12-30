@@ -16,8 +16,9 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { lockUnits } from '../stock/stock-unit-change';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
+import { dryRun } from '../stock/dry-run';
 import { lockRows } from '../stock/stock-locks';
-import { grossBase, wasteKeeper } from '../stock/stock-recipe-data';
+import { grossBase, type RecipeLineState, recipeLineOf, sameLines, wasteKeeper } from '../stock/stock-recipe-data';
 import { OptionRecipeLineDto, OptionRecipeDto } from './options-extra.dto';
 import { tmsg } from '../i18n/msg';
 
@@ -25,6 +26,9 @@ const PERM = 'POS_MANAGE';
 const bad = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_OPTIONS_INVALID', message });
 
 type LineIn = { productId: string; quantity: number; unitId: string; wastePercent?: number; wasteQuantity?: number };
+
+export type OptionRecipeState = { productKey: string; name: string; lines: RecipeLineState[] }[];
+export const sameOptionState = (a: OptionRecipeState, b: OptionRecipeState) => a.length === b.length && a.every((x, i) => x.productKey === b[i].productKey && sameLines(x.lines, b[i].lines));
 
 @Injectable()
 export class PosOptionRecipesService {
@@ -108,6 +112,54 @@ export class PosOptionRecipesService {
     });
   }
 
+  /** Seçeneğin, grubu kullanan her üründeki malzemeleri. Ürünler satış anahtarıyla sıralıdır. */
+  private async stateOf(tx: Tx, g: { id: string; businessId: string }, option: { saleKey: string }): Promise<OptionRecipeState> {
+    const items = await this.items(tx, g);
+    const rows = await tx.stockRecipeOption.findMany({
+      where: { saleKey: option.saleKey, recipe: { businessId: g.businessId, productKey: { in: items.map((i) => i.productKey) } } },
+      select: { recipe: { select: { productKey: true } }, lines: { orderBy: { sortOrder: 'asc' } } },
+    });
+    return items
+      .map((i) => ({ productKey: i.productKey, name: i.name, lines: rows.filter((r) => r.recipe.productKey === i.productKey).flatMap((r) => r.lines.map(recipeLineOf)) }))
+      .sort((a, b) => (a.productKey < b.productKey ? -1 : 1));
+  }
+  /** Seçeneğin grubunu bulur ve kilitler: araya giren kayıt önce biter. */
+  private async lockOption(tx: Tx, access: Access, optionId: string) {
+    const row = await tx.posOption.findFirst({ where: { id: optionId, accountId: access.accountId, archivedAt: null }, select: { groupId: true } });
+    if (!row) throw new NotFoundException('Seçenek bulunamadı.');
+    const g = await this.group(tx, access, row.groupId);
+    const recipes = await tx.stockRecipe.findMany({ where: { businessId: g.businessId, productKey: { in: (await this.items(tx, g)).map((i) => i.productKey) } }, select: { id: true } });
+    await lockRows(tx, 'stock_recipes', recipes.map((r) => r.id));
+    return { g, option: g.options.find((o) => o.id === optionId)! };
+  }
+  private async setIn(tx: Tx, access: Access, optionId: string, input: LineIn[], guard?: (now: OptionRecipeState) => void) {
+    const { g, option } = await this.lockOption(tx, access, optionId);
+    const before = await this.stateOf(tx, g, option);
+    guard?.(before);
+    const lines = await this.prepare(tx, g.businessId, input);
+    if (new Set(lines.map((l) => l.productId)).size !== lines.length) throw bad(tmsg('Aynı stok kartı iki kez yazılmış; miktarı tek satırda toplayın.'));
+    const res = await this.write(tx, access, g, [option], lines, 'replace');
+    await audit(tx, access, { action: 'pos.option_recipe_set', entityType: 'PosOption', entityId: option.id, meta: { group: g.name, option: option.name, lines: lines.length, recipes: res.recipes } });
+    return { businessId: g.businessId, option: `${g.name} / ${option.name}`, before, after: await this.stateOf(tx, g, option) };
+  }
+  /** `setOptionRecipe` ile aynı yazma; `guard` reçeteler kilitliyken bugünkü hâli görür. */
+  set(access: Access, optionId: string, lines: LineIn[], guard?: (now: OptionRecipeState) => void) {
+    return this.db.run(access, (tx) => this.setIn(tx, access, optionId, lines, guard));
+  }
+  /** Yazmadan sınar. */
+  check(access: Access, optionId: string, lines: LineIn[]) {
+    return dryRun(this.db, access, (tx) => this.setIn(tx, access, optionId, lines));
+  }
+  /** Her ürünün malzemesini verilen hâline döndürür. */
+  restore(access: Access, optionId: string, state: OptionRecipeState, guard: (now: OptionRecipeState) => void) {
+    return this.db.run(access, async (tx) => {
+      const { g, option } = await this.lockOption(tx, access, optionId);
+      guard(await this.stateOf(tx, g, option));
+      for (const s of state) await this.write(tx, access, g, [option], await this.prepare(tx, g.businessId, s.lines), 'replace', s.productKey);
+      await audit(tx, access, { action: 'pos.option_recipe_set', entityType: 'PosOption', entityId: option.id, meta: { group: g.name, option: option.name, recipes: state.length } });
+    });
+  }
+
   /** Bir malzemeyi grubun bütün seçeneklerine yazar (aynı stok kartı varsa miktarı değişir). */
   applyToAll(access: Access, groupId: string, dto: OptionRecipeLineDto) {
     return this.db.run(access, async (tx) => {
@@ -148,8 +200,8 @@ export class PosOptionRecipesService {
    * `replace`: opsiyonun bütün satırları verilenlerle değişir; `merge`:
    * yalnız verilen stok kartlarının satırı değişir, diğerleri kalır.
    */
-  private async write(tx: Tx, access: Access, g: { id: string; name: string; businessId: string }, options: { id: string; name: string; saleKey: string; priceDelta: number }[], lines: Awaited<ReturnType<PosOptionRecipesService['prepare']>>, mode: 'replace' | 'merge') {
-    const items = await this.items(tx, g);
+  private async write(tx: Tx, access: Access, g: { id: string; name: string; businessId: string }, options: { id: string; name: string; saleKey: string; priceDelta: number }[], lines: Awaited<ReturnType<PosOptionRecipesService['prepare']>>, mode: 'replace' | 'merge', only?: string) {
+    const items = (await this.items(tx, g)).filter((i) => !only || i.productKey === only);
     const actor = await actorName(tx, access);
     const units = await unitMap(tx);
     const touched = new Set<string>();

@@ -195,6 +195,7 @@ async function anonymize(tx: Tx, p: Person, { reservations, named }: Trail) {
   await tx.$executeRaw(Prisma.sql`
     UPDATE pos_reservations r SET name = ${ERASED}, note = NULL, review_comment = NULL, close_reason = NULL, customer_id = NULL, version = r.version + 1, updated_at = now() FROM ${idList(reservations)}
     WHERE r.id = w.id AND r.account_id = ${p.accountId}::uuid`);
+  await tx.posReservationMail.deleteMany({ where: { accountId: p.accountId, reservationId: { in: reservations } } });
 }
 
 /**

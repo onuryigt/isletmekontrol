@@ -80,6 +80,27 @@ async function choose(user: ReturnType<typeof userEvent.setup>, dialog: ReturnTy
 }
 
 describe('seçili ürünleri topluca düzenleme', () => {
+  it('tek şubede KDV oranı topluca değişir ya da ürünün oranına döner', async () => {
+    const user = userEvent.setup();
+    const result = editResult({ scope: 'BRANCH', branchId: MODA, changed: 1, unchanged: 1, fields: { branchTaxRateBp: 1 } });
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ [`POST ${EDIT}/preview`]: result, [`POST ${EDIT}`]: result }, menu({ branchTax: true })) });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü düzenle' }));
+    expect(dialog.queryByRole('combobox', { name: /KDV/ })).toBeNull();
+    await choose(user, dialog, 'Kapsam', 'Yalnız Moda');
+    await choose(user, dialog, 'Moda şubesinde KDV oranı', '%1');
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    expect(await dialog.findByText('Yalnız Moda şubesinde 1 ürün değişecek.')).toBeInTheDocument();
+    expect(dialog.getByText('KDV oranı: 1 ürün')).toBeInTheDocument();
+    expect(api.find('POST', `${EDIT}/preview`)[0].body).toEqual({ businessId: BUSINESS_ID, ids: [LATTE, FILTRE], branchId: MODA, set: { branchTaxRateBp: 100 } });
+    await user.click(dialog.getByRole('button', { name: 'Geri' }));
+    await choose(user, dialog, 'Moda şubesinde KDV oranı', 'Ürünün kendi oranı');
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    await waitFor(() => expect(api.find('POST', `${EDIT}/preview`)).toHaveLength(2));
+    expect((api.find('POST', `${EDIT}/preview`)[1].body as { set: object }).set).toEqual({ branchTaxRateBp: null });
+  });
+
   it('yalnız seçilen alanlar önce ön izlenir, sonra aynı sayıyla kaydedilir', async () => {
     const user = userEvent.setup();
     const fields = { active: 2, courseNo: 1, stationIds: 2, addGroupIds: 2 };

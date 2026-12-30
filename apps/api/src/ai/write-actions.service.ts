@@ -35,7 +35,9 @@ import type { CreateCategoryDto, CreateProductDto } from '../stock/stock.dto';
 import type { CostRecordDto, CreateRecipeDto } from '../stock/stock2.dto';
 import { exportFile, ExportFile, StockProductsService } from '../stock/stock-products.service';
 import { StockCostsService } from '../stock/stock-costs.service';
-import { StockRecipesService } from '../stock/stock-recipes.service';
+import { type OptionRecipeState, PosOptionRecipesService, sameOptionState } from '../pos/option-recipes.service';
+import { sameLines } from '../stock/stock-recipe-data';
+import { type RecipeMain, type RecipeMainPatch, StockRecipesService } from '../stock/stock-recipes.service';
 import { StockSetupService } from '../stock/stock-setup.service';
 import { ShiftDraftsService } from '../workforce/shift-drafts.service';
 import { assertCanConnect } from './connection-scope';
@@ -100,6 +102,8 @@ const ENTITY: Record<WriteKind, string> = {
   LINE_MATCH_UPDATE: 'LINE_MATCH',
   LINE_MATCH_REMOVE: 'LINE_MATCH',
   STOCK_COST: 'STOCK_PRODUCT',
+  RECIPE_UPDATE: 'STOCK_RECIPE',
+  OPTION_RECIPE: 'POS_OPTION',
 };
 
 /** Aynı anda yazılanlar sayfalar arasında yer değiştirmesin diye kimlik ikinci anahtardır. */
@@ -118,6 +122,8 @@ const DETAIL_FIELDS: Record<string, [string, string][]> = {
   LINE_MATCH_UPDATE: MATCH_FIELDS,
   LINE_MATCH_REMOVE: MATCH_FIELDS,
   STOCK_COST: [['businessId', 'İşletme'], ['productId', 'Stok kartı'], ['currentCost', 'Şimdiki maliyet'], ['unitCost', 'Yeni maliyet'], ['effectiveDate', 'Geçerli olduğu gün'], ['historyOnly', 'Etkisi'], ['note', 'Not']],
+  RECIPE_UPDATE: [['businessId', 'İşletme'], ['name', 'Ürün'], ['yieldQuantity', 'Verim'], ['lines', 'Malzemeler'], ['note', 'Not']],
+  OPTION_RECIPE: [['businessId', 'İşletme'], ['option', 'Seçenek'], ['items', 'Yazılacağı ürünler'], ['lines', 'Malzemeler']],
 };
 
 /** Panelde nereye gidilir. */
@@ -129,7 +135,7 @@ export function entityPath(kind: string, id: string | null): string | null {
   if (kind.startsWith('LINE_MATCH')) return '/panel/finans/fatura-eslesmeleri';
   if (kind === 'STOCK_ITEM' || kind === 'STOCK_COST') return `/panel/stok/urunler/${id}`;
   if (kind === 'STOCK_CATEGORY') return '/panel/stok/tanimlar';
-  if (kind === 'RECIPE') return `/panel/stok/receteler/${id}`;
+  if (kind === 'RECIPE' || kind === 'RECIPE_UPDATE') return `/panel/stok/receteler/${id}`;
   return null;
 }
 
@@ -145,8 +151,18 @@ const errText = (e: unknown): string => {
   return 'İşlem yapılamadı.';
 };
 
+const LINE_SELECT = { productId: true, quantity: true, unitId: true, wastePercent: true, product: { select: { name: true } }, unit: { select: { abbreviation: true } } } as const;
+const lineView = (l: { productId: string; quantity: unknown; unitId: string; wastePercent: unknown; product: { name: string }; unit: { abbreviation: string } }) => ({ urunId: l.productId, ad: l.product.name, miktar: Number(l.quantity), birimId: l.unitId, birim: l.unit.abbreviation, fireYuzde: Number(l.wastePercent) });
+const lineLine = (l: ReturnType<typeof lineView>) => `${l.ad} ${l.miktar} ${l.birim}${l.fireYuzde ? ` (fire %${l.fireYuzde})` : ''} [urunId: ${l.urunId}, birimId: ${l.birimId}]`;
+
 const matchName = (m: LineMatchState) => m.lineText ?? m.barcode ?? m.supplierCode ?? '';
 const costBody = (p: Record<string, unknown>) => ({ unitId: p.unitId, unitCost: p.unitCost, effectiveDate: p.effectiveDate, note: p.note }) as CostRecordDto;
+
+/** Verim yalnız yarı mamulde anlamlıdır; menü ürününde hep 1'dir. */
+const sameMain = (a: RecipeMain, b: RecipeMain) => a.yieldQuantity === b.yieldQuantity && (a.note ?? '') === (b.note ?? '') && sameLines(a.lines, b.lines);
+const mainPatch = (r: RecipeMain) => ({ lines: r.lines, yieldQuantity: r.yieldQuantity, note: r.note });
+const RECIPE_STALE = 'Reçete öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.';
+const locked = (message: string) => new ConflictException({ statusCode: 409, code: 'AI_WRITE_LOCKED', message });
 
 const isHttp = (e: unknown) => typeof (e as { getStatus?: unknown })?.getStatus === 'function' || e instanceof WriteInputError;
 
@@ -170,6 +186,7 @@ export class AiWriteActionsService {
     private readonly stockSetup: StockSetupService,
     private readonly recipes: StockRecipesService,
     private readonly costs: StockCostsService,
+    private readonly optionRecipes: PosOptionRecipesService,
   ) {}
 
   /** Bağlantıda görünecek yazma araçları (yazma açıksa): izin verilen ve kişinin yetkisi yetenler. */
@@ -234,6 +251,19 @@ export class AiWriteActionsService {
           const rule = await this.lineMatches.snapshot(access, parsed.targetId!);
           before = { ...rule };
           parsed = { ...parsed, payload: { ...rule }, summary: `${parsed.summary}: "${matchName(rule)}"` };
+        }
+        if (parsed.kind === 'RECIPE_UPDATE') {
+          const r = await this.recipes.checkMain(access, parsed.targetId!, parsed.payload as unknown as RecipeMainPatch);
+          if (sameMain(r.before, r.after)) throw new WriteInputError('Önerilen reçete şimdikiyle aynı.');
+          before = { ...r.before };
+          // Yazılmayan fire oranı kayıtlı değeriyle gelir: kişi neyi onayladığını tam görür.
+          parsed = { ...parsed, payload: { ...r.after }, summary: `${parsed.summary}: "${r.before.name}"` };
+        }
+        if (parsed.kind === 'OPTION_RECIPE') {
+          const r = await this.optionRecipes.check(access, parsed.targetId!, (parsed.payload as { lines: RecipeMainPatch['lines'] }).lines);
+          if (sameOptionState(r.before, r.after)) throw new WriteInputError('Seçeneğin malzemeleri zaten böyle.');
+          before = { state: r.before };
+          parsed = { ...parsed, payload: { ...parsed.payload, businessId: r.businessId, option: r.option, items: r.before.map((i) => i.name) }, summary: `${parsed.summary}: "${r.option}"` };
         }
         if (parsed.kind === 'STOCK_COST') {
           const c = await this.costs.checkCost(access, parsed.targetId!, costBody(parsed.payload));
@@ -387,6 +417,18 @@ export class AiWriteActionsService {
         // Geri alma bu kaydı iptal eder.
         return { entityId: targetId!, warnings: [], before: { recordId } };
       }
+      case 'RECIPE_UPDATE': {
+        await this.recipes.updateMain(access, targetId!, mainPatch(payload as unknown as RecipeMain), (now) => {
+          if (!sameMain(now, seen as unknown as RecipeMain)) throw stale(RECIPE_STALE);
+        });
+        return { entityId: targetId!, warnings: [] };
+      }
+      case 'OPTION_RECIPE': {
+        const { after } = await this.optionRecipes.set(access, targetId!, (payload as { lines: RecipeMainPatch['lines'] }).lines, (now) => {
+          if (!sameOptionState(now, (seen as { state: OptionRecipeState }).state)) throw stale(RECIPE_STALE);
+        });
+        return { entityId: targetId!, warnings: [], before: { after } };
+      }
     }
   }
 
@@ -486,6 +528,37 @@ export class AiWriteActionsService {
         'Eşleşen fatura satırı eşlemesi yok.',
       );
     }
+    if (tur === 'recete') {
+      if (!access.coversBusiness('STOCK_MANAGE', businessId)) throw new WriteInputError('Bu işletmenin stoğunu yönetme yetkiniz yok.');
+      const rows = await this.db.run(access, (tx) => tx.stockRecipe.findMany({
+        where: { businessId, archivedAt: null, lines: { some: {} }, ...(ara ? trContains('name', ara) : {}) },
+        select: { id: true, name: true, kind: true, yieldQuantity: true, lines: { where: { optionId: null }, orderBy: { sortOrder: 'asc' }, select: LINE_SELECT } },
+        orderBy: { name: 'asc' },
+        take: 20,
+      }));
+      return reply(
+        rows.map((r) => ({ receteId: r.id, ad: r.name, tur: r.kind === 'SEMI' ? 'yari_mamul' : 'satis_urunu', verim: Number(r.yieldQuantity), malzemeler: r.lines.map(lineView) })),
+        (i) => `${i.ad} — receteId: ${i.receteId}; ${i.malzemeler.map(lineLine).join('; ') || 'ana malzemesi yok'}`,
+        'Eşleşen reçete yok.',
+      );
+    }
+    if (tur === 'secenek') {
+      if (!access.coversBusiness('POS_MANAGE', businessId)) throw new WriteInputError('Bu işletmenin satış kataloğunu yönetme yetkiniz yok.');
+      return this.db.run(access, async (tx) => {
+        const rows = await tx.posOption.findMany({
+          where: { archivedAt: null, group: { businessId, archivedAt: null, items: { some: {} } }, ...(ara ? { OR: [trContains('name', ara), { group: trContains('name', ara) }] } : {}) },
+          select: { id: true, name: true, saleKey: true, group: { select: { name: true } } },
+          orderBy: [{ group: { name: 'asc' } }, { sortOrder: 'asc' }],
+          take: 20,
+        });
+        const written = await tx.stockRecipeOption.findMany({ where: { saleKey: { in: rows.map((r) => r.saleKey) }, recipe: { businessId, archivedAt: null } }, orderBy: { recipeId: 'asc' }, select: { saleKey: true, recipe: { select: { name: true } }, lines: { orderBy: { sortOrder: 'asc' }, select: LINE_SELECT } } });
+        return reply(
+          rows.map((r) => ({ secenekId: r.id, ad: r.name, grup: r.group.name, malzemeler: written.filter((w) => w.saleKey === r.saleKey && w.lines.length).slice(0, 5).map((w) => ({ urun: w.recipe.name, malzemeler: w.lines.map(lineView) })) })),
+          (i) => `${i.grup} / ${i.ad} — secenekId: ${i.secenekId}${i.malzemeler.length ? `; ${i.malzemeler.map((m) => `${m.urun}: ${m.malzemeler.map(lineLine).join('; ')}`).join(' | ')}` : ' (malzemesi yok)'}`,
+          'Eşleşen seçenek yok.',
+        );
+      });
+    }
     if (tur === 'satis_urunu') {
       const { items } = await this.recipes.saleProductList(access, { businessId, ...(ara ? { q: ara } : {}) });
       const shown = items.slice(0, 20);
@@ -525,8 +598,11 @@ export class AiWriteActionsService {
   /** Stok önerilerinde kimliklerin yerine adlar: kişi neyi onayladığını görür. Öteki türlerde null. */
   private async details(tx: Tx, rows: ActionRow[], lang: Lang) {
     const stock = rows.filter((r) => DETAIL_FIELDS[r.kind]);
-    type Line = { productId: string; quantity: number; unitId: string; wastePercent?: number };
-    const lines = (r: ActionRow) => ((r.payload as { lines?: Line[] }).lines ?? []);
+    type Line = { productId: string; quantity: number; unitId: string; wastePercent?: number; wasteQuantity?: number };
+    const linesIn = (x: unknown) => (x as { lines?: Line[] } | null)?.lines ?? [];
+    const stateIn = (r: ActionRow) => (r.before as { state?: { lines: Line[] }[] } | null)?.state ?? [];
+    /** Adları gereken bütün satırlar: yeni, eski ve seçeneğin ürünlerdeki eski malzemeleri. */
+    const lines = (r: ActionRow) => [...linesIn(r.payload), ...linesIn(r.before), ...stateIn(r).flatMap((s) => s.lines)];
     const units = new Map<string, string>();
     const names = new Map<string, string>();
     if (stock.length) {
@@ -557,14 +633,19 @@ export class AiWriteActionsService {
         if (field === 'currentCost') return typeof before?.lastCost === 'number' ? [{ field, label: t(lang, label), value: price(before.lastCost, before.unitId) }] : [];
         if (field === 'unitCost') return [{ field, label: t(lang, label), value: price(v as number, p.unitId) }];
         if (field === 'effectiveDate') return [{ field, label: t(lang, label), value: String(v).split('-').reverse().join('.') }];
+        if (r.kind === 'RECIPE_UPDATE' && field === 'yieldQuantity' && before?.yieldQuantity === v) return [];
         if (field === 'historyOnly') return v ? [{ field, label: t(lang, label), value: t(lang, 'Yalnız geçmişe yazılır; kartta daha yeni maliyet var') }] : [];
-        if (r.kind === 'LINE_MATCH_UPDATE' && before && before[field] !== v) return [{ field, label: t(lang, label), value: `${shown(field, before[field])} → ${shown(field, v)}` }];
+        if ((r.kind === 'LINE_MATCH_UPDATE' || (r.kind === 'RECIPE_UPDATE' && field !== 'lines')) && before && before[field] !== v) return [{ field, label: t(lang, label), value: `${shown(field, before[field])} → ${shown(field, v)}` }];
         if ((field === 'supplierPartyId' || field === 'supplierName') && !v) return [{ field, label: t(lang, label), value: t(lang, 'Bütün tedarikçiler') }];
         if (v === undefined || v === null || v === '') return [];
         if (field === 'lines') {
           const n = (x: number) => x.toLocaleString(lang, { maximumFractionDigits: 4 });
-          const value = lines(r).map((l) => `${names.get(l.productId) ?? ''} ${n(l.quantity)} ${units.get(l.unitId) ?? ''}${l.wastePercent ? ` (${t(lang, 'fire %{yuzde}', { yuzde: n(l.wastePercent) })})` : ''}`).join(', ');
-          return [{ field, label: t(lang, label), value }];
+          const list = (x: Line[]) => x.map((l) => `${names.get(l.productId) ?? ''} ${n(l.quantity)} ${units.get(l.unitId) ?? ''}${l.wastePercent ? ` (${t(lang, 'fire %{yuzde}', { yuzde: n(l.wastePercent) })})` : l.wasteQuantity ? ` (${t(lang, 'fire {miktar}', { miktar: `${n(l.wasteQuantity)} ${units.get(l.unitId) ?? ''}` })})` : ''}`).join(', ') || t(lang, 'Malzeme yok');
+          const next = list(linesIn(r.payload));
+          const state = stateIn(r);
+          const olds = r.kind === 'OPTION_RECIPE' ? [...new Set(state.map((s) => list(s.lines)))] : r.kind === 'RECIPE_UPDATE' ? [list(linesIn(before))] : [];
+          const old = olds.length > 1 ? t(lang, 'Ürünlere göre farklı') : olds[0];
+          return [{ field, label: t(lang, label), value: old !== undefined && old !== next ? `${old} → ${next}` : next }];
         }
         const value = field.endsWith('Id') ? (names.get(v as string) ?? '') : field === 'type' ? t(lang, PRODUCT_TYPES[v as ProductType] ?? String(v)) : Array.isArray(v) ? v.join(', ') : String(v);
         return [{ field, label: t(lang, label), value }];
@@ -816,6 +897,15 @@ export class AiWriteActionsService {
       const rule = await this.db.run(access, (tx) => tx.invoiceLineMatch.findUnique({ where: { id: target }, select: { archivedAt: true } }));
       if (!rule) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_GONE', message: 'Eşleşme artık yok.' });
       if (rule.archivedAt) await this.lineMatches.setArchived(access, target, false);
+    } else if (kind === 'RECIPE_UPDATE') {
+      await this.recipes.updateMain(access, target, mainPatch(r.before as unknown as RecipeMain), (now) => {
+        if (!sameMain(now, r.payload as unknown as RecipeMain)) throw locked('Reçete onaydan sonra değiştirilmiş. Reçeteler ekranından yönetin.');
+      });
+    } else if (kind === 'OPTION_RECIPE') {
+      const { state, after } = r.before as unknown as { state: OptionRecipeState; after: OptionRecipeState };
+      await this.optionRecipes.restore(access, target, state, (now) => {
+        if (!sameOptionState(now, after)) throw locked('Seçeneğin malzemeleri onaydan sonra değiştirilmiş. Seçim grubu ekranından yönetin.');
+      });
     } else if (kind === 'STOCK_COST') {
       const { recordId } = r.before as { recordId: string };
       const c = await this.costs.cancelCost(access, recordId, { reason: 'Dış asistan önerisi geri alındı' });

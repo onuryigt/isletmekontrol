@@ -37,7 +37,7 @@ import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { type BulkPriceResult, type MenuAdmin, type MenuItem as PosMenuItem, taxLabel } from '../../../lib/pos';
 import { applyAmount, applyPercent, bulkChanges, categoryTree, localToIso, parseAmount, parsePercent, ROUNDING_CHOICES } from '../../../lib/posCatalog';
 import { matchesCatalogSearch } from '../../../lib/posD1b';
-import { POS_MENU_INVALIDATE, TAX_CHOICES } from '../../../lib/posPanel';
+import { menuTaxRates, POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { PRICE_VERSIONS_PATH, usePriceVersioning } from '../../../lib/posPriceVersions';
 import { srOnly } from '../srOnly';
@@ -83,7 +83,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const [result, setResult] = useState<string | null>(null);
 
   const t = q.trim().toLocaleLowerCase('tr');
-  const rates = [...new Set([...TAX_CHOICES, ...(menu.taxGroups ?? []).map(g => g.rateBp), ...menu.items.filter(i => !i.archived && i.kind !== 'SET').map(i => i.taxRateBp)])].sort((a, b) => a - b);
+  const rates = menuTaxRates(menu);
   const shown = menu.items.filter((i) => i.archived === showArchived && matchesCatalogSearch(i, t, menu.categories));
   /** Toplu değişikliğe girebilen ürünler; menü ürününün fiyatı tek tek yazılır. */
   const pickable = shown.filter((i) => i.kind !== 'SET').map((i) => i.id);

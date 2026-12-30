@@ -5,15 +5,17 @@
  * misafir, müşteri kartı ve engel bilgisi yoktur: engelli misafir de aynı yanıtı alır.
  */
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, type PosReservationPage } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, type PosReservation, type PosReservationPage } from '@prisma/client';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { effectiveAccountState } from '../../billing/account-state';
 import { addDays, formatHm, localClock, recordedDayShift } from '../../common/clock';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
+import { currentLanguage } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
+import { MAIL_SENDER, type MailSender } from '../../mail/mail';
 import { branchModuleEnabled } from '../../modules/branch-policy';
 import { loadModuleState } from '../../modules/module-state';
 import { membersCoveringBranch } from '../../notifications/recipients';
@@ -24,8 +26,9 @@ import { defaultWeek } from '../../settings/working-hours';
 import { PosEventsService } from '../events.service';
 import { guestByPhone } from './guests';
 import { holdsIn, suggestTables } from './holds';
-import { pageUrl, readPage, readRequest, requestToken } from './online-links';
+import { pageUrl, readPage, readRequest, requestToken, requestUrl } from './online-links';
 import { slotMinutes } from './online-slots';
+import { canMail, reservationIcs, sealEmail, stateKey, type Visit } from './reservation-mail';
 import type { OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto } from './reservations.dto';
 import { type Desk, ReservationsService } from './reservations.service';
 import { canReview, reviewOf } from './review';
@@ -43,6 +46,8 @@ const closed = () => new ForbiddenException({ statusCode: 403, code: 'RESERVATIO
 const rulesOf = ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, version }: Rules): Rules =>
   ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, version });
 
+const placeOf = (x: Pick<Shop, 'businessName' | 'branchName'>) => (x.branchName !== x.businessName ? `${x.businessName} · ${x.branchName}` : x.businessName);
+
 interface Shop {
   desk: Desk;
   rules: Rules;
@@ -53,7 +58,7 @@ interface Shop {
 
 @Injectable()
 export class OnlineReservationsService {
-  constructor(private readonly db: PrismaService, private readonly reservations: ReservationsService, private readonly notifications: NotificationsService, private readonly events: PosEventsService) {}
+  constructor(private readonly db: PrismaService, private readonly reservations: ReservationsService, private readonly notifications: NotificationsService, private readonly events: PosEventsService, @Inject(MAIL_SENDER) private readonly mail: MailSender) {}
 
   // --- panel ---
   private async view(tx: Tx, access: Access, s: Desk) {
@@ -118,7 +123,7 @@ export class OnlineReservationsService {
       for (let day = today; day <= lastDay; day = addDays(day, 1)) {
         if (!slotMinutes(resolveDay(day, cal), resolveDay(addDays(day, -1), cal), rules.stepMinutes, rules.lastMinutes).length) closedDays.push(day);
       }
-      return { businessName, branchName, phone: rules.phone, address, timezone: desk.timezone, today, lastDay, closedDays, maxParty: rules.maxParty, note: rules.note };
+      return { businessName, branchName, phone: rules.phone, address, timezone: desk.timezone, today, lastDay, closedDays, maxParty: rules.maxParty, note: rules.note, ...(canMail(this.mail) ? { acceptsEmail: true } : {}) };
     });
   }
 
@@ -155,7 +160,7 @@ export class OnlineReservationsService {
     return this.onPage(token, async (tx, shop) => ({ day: dto.day, times: await this.times(tx, shop, dto.day, dto.partySize) }));
   }
 
-  async ask(token: string, dto: OnlineRequestDto) {
+  async ask(token: string, { email, ...dto }: OnlineRequestDto) {
     const { view, branchId } = await this.onPage(token, async (tx, shop) => {
       const s = shop.desk;
       // Şubenin internet istekleri sırayla yazılır: sınırlar aynı anda gelen isteklerde de tutar.
@@ -169,6 +174,7 @@ export class OnlineReservationsService {
       }
       if (!(await this.times(tx, shop, dto.day, dto.partySize)).includes(dto.time)) throw conflict('RESERVATION_SLOT_TAKEN', tmsg('Bu saat artık uygun değil. Başka bir saat seçin.'));
       const { id } = await this.reservations.create(tx, s, { ...dto, status: 'PENDING', durationMinutes: shop.rules.durationMinutes });
+      if (email && canMail(this.mail)) await tx.posReservationMail.create({ data: { reservationId: id, accountId: s.accountId, emailCipher: sealEmail(id, email), lang: currentLanguage() } });
       await this.tell(tx, shop, 'RESERVATION_REQUEST', dto);
       return { view: await this.own(tx, shop, id), branchId: s.branchId };
     });
@@ -189,11 +195,12 @@ export class OnlineReservationsService {
 
   /** Misafirin kendi isteği. Gelmedi işareti ve kapanış nedeni söylenmez. */
   private async own(tx: Tx, { desk: s, rules, businessName, branchName }: Shop, id: string) {
-    const r = await tx.posReservation.findUniqueOrThrow({ where: { id } });
+    const r = await tx.posReservation.findUniqueOrThrow({ where: { id }, include: { mail: { select: { reservationId: true } } } });
     const at = localClock(r.startsAt, s.timezone);
     const status = r.status === 'NO_SHOW' ? 'CLOSED' : r.status === 'WAITING' ? 'PENDING' : r.status;
     return { ref: requestToken(s.accountId, id), status, day: at.day, time: formatHm(at.minute), partySize: r.partySize, businessName, branchName, phone: rules.phone,
       canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && r.startsAt > new Date(),
+      emailUpdates: !!r.mail && canMail(this.mail),
       canReview: canReview(r), review: r.reviewStars ? { stars: r.reviewStars, comment: r.reviewComment } : null };
   }
   private onRequest<T>(ref: string, fn: (tx: Tx, shop: Shop, id: string) => Promise<T>) {
@@ -234,6 +241,23 @@ export class OnlineReservationsService {
       recipients: await membersCoveringBranch(tx, s.accountId, 'POS_RESERVATION', { id: s.branchId, businessId: s.businessId }),
     });
   }
+  /** E-postanın ve takvim dosyasının bilgisi. Şube arşivlendiyse `null`. */
+  async visit(tx: Tx, accountId: string, r: PosReservation): Promise<Visit | null> {
+    const shop = await this.shop(tx, accountId, r.branchId).catch((e) => { if (e instanceof ForbiddenException) return null; throw e; });
+    return shop && {
+      id: r.id, version: r.version, place: placeOf(shop), address: shop.address, phone: shop.rules.phone, timezone: shop.desk.timezone,
+      startsAt: r.startsAt, endsAt: r.endsAt, partySize: r.partySize, url: requestUrl(accountId, r.id), pageUrl: pageUrl(accountId, r.branchId),
+    };
+  }
+  /** Onaylanan rezervasyonun takvim dosyası. */
+  calendarFile(ref: string): Promise<string> {
+    return this.onRequest(ref, async (tx, { desk: s }, id) => {
+      const r = await tx.posReservation.findUniqueOrThrow({ where: { id } });
+      const visit = r.status === 'CONFIRMED' ? await this.visit(tx, s.accountId, r) : null;
+      if (!visit) throw conflict('RESERVATION_STATE', tmsg('Takvim dosyası rezervasyon onaylanınca iner.'));
+      return reservationIcs(visit, new Date(), currentLanguage());
+    });
+  }
   mine(ref: string) {
     return this.onRequest(ref, (tx, shop, id) => this.own(tx, shop, id));
   }
@@ -246,6 +270,9 @@ export class OnlineReservationsService {
       if (!before.canCancel) throw conflict('RESERVATION_STATE', tmsg('Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.'));
       const { version, name } = await tx.posReservation.findUniqueOrThrow({ where: { id }, select: { version: true, name: true } });
       await this.reservations.close(tx, s, id, { clientRequestId: randomUUID(), version }, 'CANCELLED');
+      // Kendi iptali misafire ayrıca haber verilmez.
+      const after = await tx.posReservation.findUniqueOrThrow({ where: { id } });
+      await tx.posReservationMail.updateMany({ where: { reservationId: id }, data: { sentKey: stateKey(after) } });
       await this.tell(tx, shop, 'RESERVATION_GUEST_CANCELLED', { ...before, name });
       return { view: await this.own(tx, shop, id), branchId: s.branchId };
     });

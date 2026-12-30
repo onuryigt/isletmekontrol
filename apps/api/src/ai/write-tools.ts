@@ -23,10 +23,11 @@ import type { ModuleKey } from '../modules/modules';
 import { MAX_BARCODES, type ProductType } from '../stock/stock';
 import { MAX_RECIPE_LINES } from '../stock/stock-calc';
 import { CreateCategoryDto, CreateProductDto } from '../stock/stock.dto';
-import { CostRecordDto, CreateRecipeDto } from '../stock/stock2.dto';
+import { OptionRecipeDto } from '../pos/options-extra.dto';
+import { CostRecordDto, CreateRecipeDto, UpdateRecipeDto } from '../stock/stock2.dto';
 import { CreateShiftDraftDto } from '../workforce/shift-drafts.dto';
 
-export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM' | 'STOCK_CATEGORY' | 'RECIPE' | 'LINE_MATCH_UPDATE' | 'LINE_MATCH_REMOVE' | 'STOCK_COST';
+export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM' | 'STOCK_CATEGORY' | 'RECIPE' | 'LINE_MATCH_UPDATE' | 'LINE_MATCH_REMOVE' | 'STOCK_COST' | 'RECIPE_UPDATE' | 'OPTION_RECIPE';
 
 export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
   INVOICE_DRAFT: 'Fatura taslağı',
@@ -41,6 +42,8 @@ export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
   LINE_MATCH_UPDATE: 'Fatura satırı eşlemesi düzeltme',
   LINE_MATCH_REMOVE: 'Fatura satırı eşlemesi kaldırma',
   STOCK_COST: 'Stok maliyeti girme',
+  RECIPE_UPDATE: 'Reçete düzeltme',
+  OPTION_RECIPE: 'Seçenek malzemesi',
 };
 
 export type WriteStatus = 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE' | 'FAILED';
@@ -62,6 +65,7 @@ export const INVOICE_PERMS = ['INVOICE_CREATE'] as const;
 export const PARTY_PERMS = ['INVOICE_CREATE', 'FINANCE_MANAGE'] as const;
 export const SHIFT_PERMS = ['SHIFT_MANAGE'] as const;
 export const STOCK_ITEM_PERMS = ['STOCK_MANAGE'] as const;
+export const OPTION_RECIPE_PERMS = ['POS_MANAGE'] as const;
 
 export interface WriteToolDef {
   name: string;
@@ -82,6 +86,14 @@ const day = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Y
 const text = (max: number, description?: string) => ({ type: 'string', maxLength: max, ...(description ? { description } : {}) });
 const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
 
+const ingredientList = (minItems: number, description?: string) => ({
+  type: 'array',
+  minItems,
+  maxItems: MAX_RECIPE_LINES,
+  ...(description ? { description } : {}),
+  items: obj({ urunId: uuid, miktar: { type: 'number', exclusiveMinimum: 0 }, birimId: uuid, fireYuzde: { type: 'number', minimum: 0, exclusiveMaximum: 100 } }, ['urunId', 'miktar', 'birimId']),
+});
+
 const partyFields = {
   isSupplier: { type: 'boolean' },
   isCustomer: { type: 'boolean' },
@@ -101,11 +113,11 @@ export const WRITE_TOOLS: WriteToolDef[] = [
   {
     name: 'kayit_ara',
     title: 'Şube, cari ya da personel kimliği bul',
-    description: 'Yazma araçlarına verilecek kimlikleri bulur. tur: "sube" (şube ve işletme kimlikleri), "cari" (ad ya da vergi numarasıyla), "personel" (adla), "stok" (stok kartları), "birim", "stok_kategorisi", "eslenmemis_satir" (stok kartına bağlanmamış alış faturası satırları), "satis_urunu" (menüde ya da satışta görülen ürünler ve reçetesi olup olmadığı). Son beşi isletmeId ister. Bağlantıya verilen izne göre bir kısmı açıktır. En çok 20 sonuç; yalnız yetkinizin gördüğü kayıtlar. Salt okunur.',
+    description: 'Yazma araçlarına verilecek kimlikleri bulur. tur: "sube" (şube ve işletme kimlikleri), "cari" (ad ya da vergi numarasıyla), "personel" (adla), "stok" (stok kartları), "birim", "stok_kategorisi", "eslenmemis_satir" (stok kartına bağlanmamış alış faturası satırları), "satis_urunu" (menüde ya da satışta görülen ürünler ve reçetesi olup olmadığı), "recete" (var olan reçeteler ve malzemeleri), "secenek" (satıştaki boy, çeşit ve ekstralar). "stok" ve sonrası isletmeId ister. Bağlantıya verilen izne göre bir kısmı açıktır. En çok 20 sonuç; yalnız yetkinizin gördüğü kayıtlar. Salt okunur.',
     kind: null,
     needsApproval: false,
-    perms: [...new Set([...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS, ...STOCK_ITEM_PERMS])],
-    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel', 'stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu', 'esleme'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)'), isletmeId: uuid }, ['tur']),
+    perms: [...new Set([...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS, ...STOCK_ITEM_PERMS, ...OPTION_RECIPE_PERMS])],
+    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel', 'stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu', 'esleme', 'recete', 'secenek'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)'), isletmeId: uuid }, ['tur']),
   },
   {
     name: 'fatura_taslagi_yaz',
@@ -261,12 +273,7 @@ export const WRITE_TOOLS: WriteToolDef[] = [
         urunAnahtari: text(220, 'Satış ürününün anahtarı, aynen'),
         yariMamulId: { ...uuid, description: 'Türü yarı mamul olan stok kartı' },
         verim: { type: 'number', exclusiveMinimum: 0, description: 'Bu malzemelerle kaç birim çıkar; verilmezse 1' },
-        malzemeler: {
-          type: 'array',
-          minItems: 1,
-          maxItems: MAX_RECIPE_LINES,
-          items: obj({ urunId: uuid, miktar: { type: 'number', exclusiveMinimum: 0 }, birimId: uuid, fireYuzde: { type: 'number', minimum: 0, exclusiveMaximum: 100 } }, ['urunId', 'miktar', 'birimId']),
-        },
+        malzemeler: ingredientList(1),
         not: text(500),
       },
       ['isletmeId', 'malzemeler'],
@@ -323,6 +330,36 @@ export const WRITE_TOOLS: WriteToolDef[] = [
       ['urunId', 'birimId', 'birimMaliyet'],
     ),
   },
+  {
+    name: 'recete_guncelle_oner',
+    title: 'Reçete düzeltmeyi öner',
+    description:
+      'Var olan reçetenin malzemelerini değiştirmeyi ÖNERİR. "malzemeler" reçetenin yeni tam listesidir: yazılmayan malzeme çıkar, yazılmayan fire oranı eski değerinde kalır. Seçenek malzemeleri, satış fiyatı ve ek maliyetler değişmez. Şimdiki malzemeleri kayit_ara (tur: recete) ile okuyun. Panelde onaylanınca uygulanır, geri alınabilir.',
+    kind: 'RECIPE_UPDATE',
+    needsApproval: true,
+    perms: STOCK_ITEM_PERMS,
+    module: 'STOCK',
+    inputSchema: obj(
+      {
+        receteId: { ...uuid, description: 'Reçete kimliği (kayit_ara tur: recete)' },
+        malzemeler: ingredientList(1, 'Yeni tam liste'),
+        verim: { type: 'number', exclusiveMinimum: 0, description: 'Yalnız yarı mamulde; verilmezse değişmez' },
+        not: text(500, 'Verilmezse değişmez'),
+      },
+      ['receteId', 'malzemeler'],
+    ),
+  },
+  {
+    name: 'secenek_recetesi_oner',
+    title: 'Seçenek ya da ekstra malzemesi öner',
+    description:
+      'Satıştaki bir seçeneğin (boy, çeşit, ekstra) stoktan düşecek malzemelerini ÖNERİR. "malzemeler" seçeneğin yeni tam listesidir; boş liste malzemeleri kaldırır. Seçeneğin grubunu kullanan bütün ürünlerin reçetesine yazılır, ürünlerin ana malzemeleri değişmez. Panelde onaylanınca uygulanır, geri alınabilir.',
+    kind: 'OPTION_RECIPE',
+    needsApproval: true,
+    perms: OPTION_RECIPE_PERMS,
+    module: 'POS',
+    inputSchema: obj({ secenekId: { ...uuid, description: 'Seçenek kimliği (kayit_ara tur: secenek)' }, malzemeler: ingredientList(0, 'Yeni tam liste') }, ['secenekId', 'malzemeler']),
+  },
 ];
 
 export const WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
@@ -347,16 +384,18 @@ export function writeTool(name: string): WriteToolDef | undefined {
 const LOOKUPS: Record<string, readonly string[]> = {
   cari: ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner', 'satir_eslemesi_oner'],
   personel: ['vardiya_taslagi_yaz'],
-  stok: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'stok_maliyeti_oner'],
-  birim: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'stok_maliyeti_oner'],
+  stok: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'stok_maliyeti_oner', 'recete_guncelle_oner', 'secenek_recetesi_oner'],
+  birim: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'stok_maliyeti_oner', 'recete_guncelle_oner', 'secenek_recetesi_oner'],
   stok_kategorisi: ['stok_kalemi_oner', 'stok_kategorisi_oner'],
   eslenmemis_satir: ['satir_eslemesi_oner'],
   satis_urunu: ['recete_oner'],
   esleme: ['satir_eslemesi_guncelle_oner', 'satir_eslemesi_kaldir_oner'],
+  recete: ['recete_guncelle_oner'],
+  secenek: ['secenek_recetesi_oner'],
 };
 
 /** İşletmesi verilmeden aranamayan türler. */
-export const BUSINESS_LOOKUPS = ['stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu', 'esleme'];
+export const BUSINESS_LOOKUPS = ['stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu', 'esleme', 'recete', 'secenek'];
 
 /** İzinli araçlarla aranabilen türler: vardiya yazan bağlantı carileri listeleyemez. */
 export function lookupKinds(granted: readonly string[]): string[] {
@@ -491,6 +530,22 @@ function partyBody(a: Args) {
   return body;
 }
 
+/** Malzeme listesi: reçete ve seçenek araçlarında aynı biçimdedir. */
+function ingredients(a: Args, min: number) {
+  const rows = a.malzemeler;
+  if (!Array.isArray(rows)) throw new WriteInputError('"malzemeler" bir liste olmalı.');
+  if (rows.length < min) throw new WriteInputError('En az bir malzeme gerekli.');
+  if (rows.length > MAX_RECIPE_LINES) throw new WriteInputError(`En çok ${MAX_RECIPE_LINES} malzeme yazılabilir.`);
+  return rows.map((r, i) => {
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) throw new WriteInputError(`${i + 1}. malzeme geçersiz.`);
+    const row = r as Args;
+    const extra = Object.keys(row).filter((k) => !['urunId', 'miktar', 'birimId', 'fireYuzde'].includes(k));
+    if (extra.length) throw new WriteInputError(`${i + 1}. malzemede tanınmayan alan: ${extra.join(', ')}.`);
+    const waste = num(row, 'fireYuzde');
+    return { productId: str(row, 'urunId', true), quantity: num(row, 'miktar', true), unitId: str(row, 'birimId', true), ...(waste !== undefined ? { wastePercent: waste } : {}) };
+  });
+}
+
 export async function parseWrite(t: WriteToolDef, raw: unknown): Promise<ParsedWrite> {
   if (raw !== undefined && (typeof raw !== 'object' || raw === null || Array.isArray(raw))) throw new WriteInputError('Araç argümanları bir nesne olmalı.');
   const a = (raw ?? {}) as Args;
@@ -615,17 +670,7 @@ export async function parseWrite(t: WriteToolDef, raw: unknown): Promise<ParsedW
       const productKey = str(a, 'urunAnahtari');
       const stockProductId = str(a, 'yariMamulId');
       if (!productKey === !stockProductId) throw new WriteInputError('"urunAnahtari" ve "yariMamulId" alanlarından yalnız birini verin.');
-      const rows = a.malzemeler;
-      if (!Array.isArray(rows) || !rows.length) throw new WriteInputError('En az bir malzeme gerekli.');
-      if (rows.length > MAX_RECIPE_LINES) throw new WriteInputError(`En çok ${MAX_RECIPE_LINES} malzeme yazılabilir.`);
-      const lines = rows.map((r, i) => {
-        if (typeof r !== 'object' || r === null || Array.isArray(r)) throw new WriteInputError(`${i + 1}. malzeme geçersiz.`);
-        const row = r as Args;
-        const extra = Object.keys(row).filter((k) => !['urunId', 'miktar', 'birimId', 'fireYuzde'].includes(k));
-        if (extra.length) throw new WriteInputError(`${i + 1}. malzemede tanınmayan alan: ${extra.join(', ')}.`);
-        const waste = num(row, 'fireYuzde');
-        return { productId: str(row, 'urunId', true), quantity: num(row, 'miktar', true), unitId: str(row, 'birimId', true), ...(waste !== undefined ? { wastePercent: waste } : {}) };
-      });
+      const lines = ingredients(a, 1);
       const payload: Record<string, unknown> = {
         businessId: str(a, 'isletmeId', true),
         ...(productKey ? { kind: 'MENU', productKey } : { kind: 'SEMI', stockProductId }),
@@ -653,6 +698,18 @@ export async function parseWrite(t: WriteToolDef, raw: unknown): Promise<ParsedW
       const cost = { unitId: str(a, 'birimId', true), unitCost: toKurus(num(a, 'birimMaliyet', true)!, 'birimMaliyet'), ...(str(a, 'gecerlilikTarihi') ? { effectiveDate: str(a, 'gecerlilikTarihi') } : {}), ...(str(a, 'not') ? { note: str(a, 'not') } : {}) };
       await check(CostRecordDto, cost);
       return { kind: 'STOCK_COST', payload: { productId, ...cost }, targetId: productId, summary: 'Stok maliyeti önerisi' };
+    }
+    case 'recete_guncelle_oner': {
+      const targetId = id(a, 'receteId');
+      const payload: Record<string, unknown> = { lines: ingredients(a, 1), ...(num(a, 'verim') !== undefined ? { yieldQuantity: num(a, 'verim') } : {}), ...(str(a, 'not') ? { note: str(a, 'not') } : {}) };
+      await check(UpdateRecipeDto, payload);
+      return { kind: 'RECIPE_UPDATE', payload, targetId, summary: 'Reçete düzeltme önerisi' };
+    }
+    case 'secenek_recetesi_oner': {
+      const targetId = id(a, 'secenekId');
+      const payload: Record<string, unknown> = { lines: ingredients(a, 0) };
+      await check(OptionRecipeDto, payload);
+      return { kind: 'OPTION_RECIPE', payload, targetId, summary: 'Seçenek malzemesi önerisi' };
     }
     default:
       throw new WriteInputError('Bu araç yazma aracı değil.');

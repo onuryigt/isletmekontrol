@@ -277,6 +277,58 @@ describe('şubede kayıtlı kurulum', () => {
     expect(dialog.queryByRole('button', { name: 'Atla' })).toBeNull();
     expect(api.find('POST', path+'/steps/HOURS/skip')[0].body).toEqual({ version: 1 });
   });
+  const week = (open: number, close: number) => Array.from({ length: 7 }, (_, weekday) => ({ weekday, closed: false, openMinute: open * 60, closeMinute: close * 60 }));
+  const hoursPath = '/branches/' + BRANCH_ID + '/working-hours';
+  const hours = (extra: object = {}) => ({
+    branchId: BRANCH_ID, branchName: 'Merkez', businessName: 'Deneme', configured: false, days: week(9, 23), updatedAt: null,
+    salesTarget: null, dayCutoffHour: null, suggestedCutoffHour: null, canEdit: true, ...extra,
+  });
+  function hoursStep(summary: object = {}, version = 1) {
+    const data = snapshot('HOURS', version);
+    return { ...data, steps: data.steps.map(s => s.key === 'HOURS' ? { ...s, status: 'OPEN', summary } : s) };
+  }
+  it('çalışma saatini adımın içinde öneriyle açar, bir günü hepsine uygular ve kaydedip sonraki adıma geçer', async () => {
+    const { api, user, dialog } = await open({
+      ['GET '+path]: hoursStep({ suggested: { openHour: 8, closeHour: 17 } }), ['GET '+hoursPath]: hours(),
+      ['PUT '+hoursPath]: hours({ configured: true }), ['PUT '+path+'/steps/HOURS']: snapshot('MENU', 2),
+    });
+    const start = await dialog.findByLabelText('Pazartesi açılış');
+    expect(start).toHaveValue('08:00');
+    expect(dialog.getByLabelText('Pazar kapanış')).toHaveValue('17:00');
+    await user.clear(start);
+    await user.type(start, '10:30');
+    await user.click(dialog.getByRole('button', { name: 'Pazartesi saatini her güne uygula' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Pazar kapalı' }));
+    expect(dialog.getByRole('button', { name: 'Kurulumu tamamla' })).toBeDisabled();
+    await user.click(dialog.getByRole('button', { name: 'Kaydet ve devam et' }));
+    expect(await dialog.findByText('Bilgi MENU')).toBeVisible();
+    expect(api.find('PUT', hoursPath)[0].body).toEqual({ days: week(0, 17).map(d => ({ ...d, openMinute: 630, closed: d.weekday === 6 })) });
+    expect(api.find('PUT', path+'/steps/HOURS')[0].body).toEqual({ version: 1 });
+  });
+  it('kayıtlı saat değişmediyse yeniden yazmaz, hatalı saati göndermez', async () => {
+    const { api, user, dialog } = await open({
+      ['GET '+path]: { ...hoursStep(), steps: hoursStep().steps.map(s => ({ ...s, ready: true })) },
+      ['GET '+hoursPath]: hours({ configured: true }), ['PUT '+path+'/steps/HOURS']: snapshot('MENU', 2),
+    });
+    const close = await dialog.findByLabelText('Salı kapanış');
+    await user.clear(close);
+    await user.type(close, '09:00');
+    await user.click(dialog.getByRole('button', { name: 'Kaydet ve devam et' }));
+    expect(await dialog.findByText('Salı için açılış ve kapanış aynı olamaz.')).toBeVisible();
+    expect(api.find('PUT', path+'/steps/HOURS')).toHaveLength(0);
+    await user.clear(close);
+    await user.type(close, '23:00');
+    await user.click(dialog.getByRole('button', { name: 'Kaydet ve devam et' }));
+    expect(await dialog.findByText('Bilgi MENU')).toBeVisible();
+    expect(api.find('PUT', hoursPath)).toHaveLength(0);
+  });
+  it('şubeyi düzenleme yetkisi yoksa saatler değişmez, kayıtlı değilse adım atlanabilir', async () => {
+    const { dialog } = await open({ ['GET '+path]: { ...hoursStep(), steps: hoursStep().steps }, ['GET '+hoursPath]: hours({ canEdit: false }) });
+    expect(await dialog.findByLabelText('Pazartesi açılış')).toBeDisabled();
+    expect(dialog.getByText('Bu şubenin saatlerini değiştirme yetkiniz yok.')).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'Kaydet ve devam et' })).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Atla' })).toBeEnabled();
+  });
   it('çakışmada hizmet seçimini korur, yeni sürüme kendiliğinden yazmaz', async () => {
     let version = 1;
     const { api, user, dialog } = await open({

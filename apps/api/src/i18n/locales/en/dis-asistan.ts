@@ -35,5 +35,15 @@ const dict: Record<string, string> = {
   "Önerilen değerler eşleşmede zaten var.": "The match already has the suggested values.",
   "Uygulandı": "Applied",
   "Ürünün maliyeti öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "The product's cost was changed after the suggestion. Reject the suggestion and ask for a new one.",
+  "Reçete düzeltme": "Correct recipe",
+  "Seçenek malzemesi": "Option ingredients",
+  "Yazılacağı ürünler": "Applies to products",
+  "Malzeme yok": "No ingredients",
+  "Ürünlere göre farklı": "Differs by product",
+  "fire {miktar}": "waste {miktar}",
+  "Önerilen reçete şimdikiyle aynı.": "The suggested recipe is the same as the current one.",
+  "Seçeneğin malzemeleri zaten böyle.": "The option already has these ingredients.",
+  "Reçete öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "The recipe was changed after the suggestion. Reject the suggestion and ask for a new one.",
+  "Seçeneğin malzemeleri onaydan sonra değiştirilmiş. Seçim grubu ekranından yönetin.": "The option's ingredients were changed after approval. Manage them on the option group screen.",
 };
 export default dict;

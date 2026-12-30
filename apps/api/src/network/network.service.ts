@@ -70,7 +70,7 @@ interface LaunchPosBefore {
   itemId: string;
   itemActive: boolean;
   touched: string[];
-  prices: { branchId: string; price: number | null; available: boolean; staffPoints: number | null }[];
+  prices: { branchId: string; price: number | null; available: boolean; staffPoints: number | null; taxRateBp?: number | null }[];
   stockOuts: { branchId: string; name: string; remaining: number | null; remainingMilli: number; reason: string | null; setByMembershipId: string | null; setByName: string }[];
 }
 
@@ -1055,13 +1055,13 @@ export class NetworkService {
     if (!targets.length) throw new BadRequestException('Hedef şubelerden hiçbiri ürünün işletmesinde değil.');
     const others = item.active ? [] : all.map((b) => b.id).filter((b) => !wanted.has(b));
     const touched = [...targets, ...others];
-    const prices = await tx.posMenuItemPrice.findMany({ where: { itemId: item.id, branchId: { in: touched } }, select: { branchId: true, price: true, available: true, staffPoints: true } });
+    const prices = await tx.posMenuItemPrice.findMany({ where: { itemId: item.id, branchId: { in: touched } }, select: { branchId: true, price: true, available: true, staffPoints: true, taxRateBp: true } });
     const outs = await tx.posStockOut.findMany({ where: { menuItemId: item.id, branchId: { in: targets } } });
     const before: LaunchPosBefore = {
       itemId: item.id,
       itemActive: item.active,
       touched,
-      prices: prices.map((p) => ({ branchId: p.branchId, price: p.price, available: p.available, staffPoints: p.staffPoints })),
+      prices: prices.map((p) => ({ branchId: p.branchId, price: p.price, available: p.available, staffPoints: p.staffPoints, taxRateBp: p.taxRateBp })),
       stockOuts: outs.map((o) => ({ branchId: o.branchId, name: o.name, remaining: o.remaining, remainingMilli: o.remainingMilli, reason: o.reason, setByMembershipId: o.setByMembershipId, setByName: o.setByName })),
     };
     if (!item.active) await tx.posMenuItem.update({ where: { id: item.id }, data: { active: true } });
@@ -1075,7 +1075,7 @@ export class NetworkService {
     for (const branchId of targets) {
       const row = prices.find((p) => p.branchId === branchId);
       if (!row || row.available) continue;
-      if (row.price === null && row.staffPoints === null) await tx.posMenuItemPrice.deleteMany({ where: { itemId: item.id, branchId } });
+      if (row.price === null && row.staffPoints === null && row.taxRateBp === null) await tx.posMenuItemPrice.deleteMany({ where: { itemId: item.id, branchId } });
       else await tx.posMenuItemPrice.update({ where: { itemId_branchId: { itemId: item.id, branchId } }, data: { available: true, updatedByName: by } });
     }
     if (outs.length) await tx.posStockOut.deleteMany({ where: { id: { in: outs.map((o) => o.id) } } });
@@ -1093,7 +1093,7 @@ export class NetworkService {
         await tx.posMenuItemPrice.deleteMany({ where: { itemId: item.id, branchId: { in: before.touched } } });
         const live = new Set((await tx.branch.findMany({ where: { id: { in: before.touched } }, select: { id: true } })).map((b) => b.id));
         const rows = before.prices.filter((p) => live.has(p.branchId));
-        if (rows.length) await tx.posMenuItemPrice.createMany({ data: rows.map((p) => ({ accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, staffPoints: p.staffPoints })) });
+        if (rows.length) await tx.posMenuItemPrice.createMany({ data: rows.map((p) => ({ accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, staffPoints: p.staffPoints, taxRateBp: p.taxRateBp ?? null })) });
         const outs = before.stockOuts.filter((o) => live.has(o.branchId));
         if (outs.length) await tx.posStockOut.createMany({ data: outs.map((o) => ({ accountId, menuItemId: item.id, ...o })), skipDuplicates: true });
       }

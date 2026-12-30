@@ -65,6 +65,11 @@ export class PosMenuInsightsController {
     return this.insights.saveMatrix(access, dto);
   }
 
+  @Get('menu/items/:id/bought-together')
+  boughtTogether(@CurrentAccess() access: Access, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.insights.boughtTogether(access, id);
+  }
+
   @Get('price-versions/:id/reach')
   reach(@CurrentAccess() access: Access, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.insights.reach(access, id);

@@ -56,7 +56,7 @@ import { settleProductEarn } from './loyalty-products';
 import { assertWholePackage, grantPackages, needsPackageMember, packageLineError } from './packages/packages';
 import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
-import { effectivePrice } from './catalog.service';
+import { branchTaxRate, effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
@@ -1885,7 +1885,7 @@ export class PosTicketsService {
           code: item.code,
           productKey: item.productKey,
           categoryName: item.menuCategory?.name ?? null,
-          taxRateBp: item.taxRateBp,
+          taxRateBp: branchTaxRate(item, item.prices[0]),
           unitPrice: r.unitPrice,
           quantity: new Prisma.Decimal(qty),
           portionMilli: r.portionMilli ?? null,

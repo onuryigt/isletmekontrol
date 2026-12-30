@@ -417,6 +417,29 @@ describe('satış kataloğu', () => {
     expect(within(moda).queryByRole('button', { name: 'Kaydet' })).not.toBeInTheDocument();
   });
 
+  it('şubenin KDV oranı ayrı seçilir; sunucu desteklemiyorsa ve menü ürününde sorulmaz', async () => {
+    const user = userEvent.setup();
+    const base = routes(posAccess());
+    const menu = base['GET /pos/menu'] as MenuAdmin;
+    const put = `PUT /pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`;
+    const { api, unmount } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: { ...base, 'GET /pos/menu': { ...menu, branchTax: true }, [put]: { branchId: BRANCH_ID, price: null, available: true, taxRateBp: 100, effectivePrice: 8500 } } });
+    const open = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Latte: diğer işlemler' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Latte şube fiyatları' }));
+      return within(within(await screen.findByRole('dialog', { name: /Latte: şube fiyatları/ })).getByRole('form', { name: 'Kadıköy şubesi' }));
+    };
+    const row = await open();
+    await user.click(row.getByRole('combobox', { name: 'KDV' }));
+    expect(await screen.findByRole('option', { name: 'Ürünün oranı (%10)' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('option', { name: '%1' }));
+    await user.click(row.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`)).toHaveLength(1));
+    expect(api.find('PUT', `/pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`)[0].body).toEqual({ price: null, available: true, priceReason: null, taxRateBp: 100 });
+    unmount();
+    renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: { ...base, 'GET /pos/menu': { ...menu, branchTax: true, items: menu.items.map((i) => ({ ...i, kind: 'SET' })) } } });
+    expect((await open()).queryByRole('combobox', { name: 'KDV' })).toBeNull();
+  });
+
   it('kasadan gelen ürünleri seçilen kategoriye son fiyatla içe alır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes(posAccess(), { 'POST /pos/menu/import': { created: 1, skipped: 0 } }) });

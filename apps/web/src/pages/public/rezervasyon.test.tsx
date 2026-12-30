@@ -33,6 +33,33 @@ describe('internetten rezervasyon', () => {
     expect(api.find('POST', P)[0].body).toEqual({ day: '2027-03-12', time: '19:00', partySize: 2, name: 'Ece Misafir', phone: '0532 700 00 01', clientRequestId: expect.any(String) });
   });
 
+  it('e-posta alanı ancak sunucu gönderebiliyorsa sorulur ve isteğe bağlıdır', async () => {
+    const { api } = guest('/rezervasyon/tok1', { [`GET ${P}`]: { ...page, acceptsEmail: true }, [`GET ${P}/slots`]: { day: '2027-03-12', times: ['19:00'] }, [`POST ${P}`]: reply(201, { ...mine, emailUpdates: true }), 'GET /public/rezervasyon/istek/r.s': { ...mine, emailUpdates: true } });
+    const mail = await screen.findByLabelText(/^E-postanız/);
+    pickDay('2027-03-12');
+    await userEvent.click(await screen.findByRole('button', { name: '19:00' }));
+    await fill();
+    const send = screen.getByRole('button', { name: 'Rezervasyon iste' });
+    expect(send).toBeEnabled();
+    await userEvent.type(mail, 'ece@');
+    expect(send).toBeDisabled();
+    await userEvent.type(mail, 'ornek.test');
+    await userEvent.click(send);
+    expect(await screen.findByText(/haberleri e-postanıza/)).toBeInTheDocument();
+    expect(api.find('POST', P)[0].body).toMatchObject({ email: 'ece@ornek.test' });
+  });
+
+  it('eski sunucuda e-posta sorulmaz', async () => {
+    guest('/rezervasyon/tok1', { [`GET ${P}`]: page });
+    expect(await screen.findByLabelText(/^Cep telefonunuz/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^E-postanız/)).toBeNull();
+  });
+
+  it('onaylanan rezervasyon takvime eklenir; onay beklerken eklenmez', async () => {
+    guest('/rezervasyon/istek/r.s', { 'GET /public/rezervasyon/istek/r.s': { ...mine, status: 'CONFIRMED', emailUpdates: false } });
+    expect(await screen.findByRole('link', { name: 'Takvime ekle' })).toHaveAttribute('href', expect.stringMatching(/\/public\/rezervasyon\/istek\/r\.s\/takvim\.ics$/));
+  });
+
   it('kapalı ve aralık dışı günde saat sorulmaz', async () => {
     const { api } = guest('/rezervasyon/tok1', { [`GET ${P}`]: page, [`GET ${P}/slots`]: { day: '', times: [] } });
     await screen.findByText('Bahçe açıktır.');

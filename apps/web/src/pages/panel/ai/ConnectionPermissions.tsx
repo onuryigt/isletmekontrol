@@ -21,6 +21,8 @@ const TOOL_HELP: Record<WriteKind, string> = {
   RECIPE: tx('Reçetesi olmayan ürün ya da yarı mamul için reçete önerir; var olan reçeteyi değiştirmez.'),
   LINE_MATCH_UPDATE: tx('Var olan fatura eşleşmesinde stok kartı, birim ya da çarpan düzeltmesi önerir.'),
   LINE_MATCH_REMOVE: tx('Yanlış fatura eşleşmesinin kaldırılmasını önerir; önceki faturalar değişmez.'),
+  RECIPE_UPDATE: tx('Var olan reçetenin malzemelerini düzeltmeyi önerir; satış fiyatı ve seçenekler değişmez.'),
+  OPTION_RECIPE: tx('Boy, çeşit ya da ekstranın stoktan düşecek malzemelerini önerir.'),
   STOCK_COST: tx('Stok kartına yeni birim maliyet önerir; stok miktarını değiştirmez.'),
 };
 

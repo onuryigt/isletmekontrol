@@ -24,6 +24,11 @@ describe('Şube kurulum kontrolü', () => {
     const fresh = (await a.api.get(path(newBranch.id)).expect(200)).body;
     expect(fresh.readyForTrial).toBe(false);
     expect(fresh.checks).toContainEqual(expect.objectContaining({key:'terminals', status:'missing'}));
+    // Kurulum sihirbazı saati eksik gösterirken bu liste "tamam" izlenimi vermez.
+    const detail = (body: { checks: { key: string; detail: string }[] }) => body.checks.find(c => c.key === 'business')!.detail;
+    expect(detail(fresh)).toContain('Çalışma saatleri girilmedi');
+    await a.api.put(`/branches/${newBranch.id}/working-hours`).send({ days:[0,1,2,3,4,5,6].map(weekday => ({ weekday, closed:false, openMinute:540, closeMinute:1320 })) }).expect(200);
+    expect(detail((await a.api.get(path(newBranch.id)).expect(200)).body)).toContain('Çalışma saatleri kayıtlı');
   });
 
   it('ayar okumak ödeme yöntemi eklemez, mağaza veya müşteri verisi göstermez', async () => {

@@ -5,8 +5,10 @@ import { useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { t, tx } from '../../../i18n';
+import { SETTINGS_KEYS, useBranchWorkingHours } from '../../../lib/phase54';
 import type { PosUnitBranch } from '../../../lib/posPanel';
 import { useSession } from '../../../lib/session';
+import { daysFromRows, type Row, rowsFromDays, WorkingHoursRows } from '../settings/WorkingHoursRows';
 
 const labels = {
   BUSINESS: tx('İşletme'), HOURS: tx('Çalışma saatleri'), MENU: tx('Menü'), TABLES: tx('Salon ve masalar'),
@@ -20,7 +22,7 @@ type Answer = { services?: string[]; method?: string };
 type Step = {
   key: Key; help: string; relevant: boolean; required: boolean; ready: boolean;
   status: 'DONE' | 'OPEN' | 'SKIPPED'; answer: Answer;
-  summary: { suggestedServices?: string[]; zeroPrice?: number };
+  summary: { suggestedServices?: string[]; zeroPrice?: number; suggested?: unknown };
 };
 type Setup = {
   branchId: string; businessId: string; version: number; currentStep: Key;
@@ -29,6 +31,14 @@ type Setup = {
 
 function knownServices(list: unknown) {
   return list === undefined || (Array.isArray(list) && list.every(id => Object.keys(services).includes(id)));
+}
+
+/** Saat girilmediyse işletme türünün önerisi; öneri yoksa sunucunun varsayılan haftası. */
+function firstRows(days: Row[], suggested: unknown): Row[] {
+  const s = suggested as { openHour?: unknown; closeHour?: unknown } | null | undefined;
+  if (!Number.isInteger(s?.openHour) || !Number.isInteger(s?.closeHour)) return days;
+  const time = (hour: unknown) => String(Number(hour) % 24).padStart(2, '0') + ':00';
+  return days.map(d => ({ ...d, closed: false, open: time(s!.openHour), close: time(s!.closeHour) }));
 }
 
 function checked(data: Setup, branch: PosUnitBranch, minimum = 0) {
@@ -85,6 +95,8 @@ function ProgressDialog({ branch, close, resume, settings }: { branch: PosUnitBr
     retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false });
   const [selected, select] = useState<Key | undefined>(resume);
   const [draft, edit] = useState<Answer>();
+  const [week, setWeek] = useState<Row[]>();
+  const [invalid, setInvalid] = useState('');
   const [error, fail] = useState<unknown>();
   const [conflict, warn] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -97,22 +109,36 @@ function ProgressDialog({ branch, close, resume, settings }: { branch: PosUnitBr
   const chosen = draft?.services ?? step?.answer.services ?? step?.summary.suggestedServices ?? [];
   const method = draft?.method ?? step?.answer.method ?? '';
   const finished = !!data?.finishedAt;
-  const ready = step?.key === 'BUSINESS' ? chosen.length > 0 : step?.ready;
+  const hours = useBranchWorkingHours(step?.key === 'HOURS' ? branch.id : undefined);
+  const saved = step?.key === 'HOURS' && !hours.isError ? hours.data : undefined;
+  const stored = saved && rowsFromDays(saved.days);
+  const rows = stored && (week ?? (saved.configured || saved.salesTarget ? stored : firstRows(stored, step?.summary.suggested)));
+  const hoursChanged = !!saved?.canEdit && (!saved.configured || JSON.stringify(rows) !== JSON.stringify(stored));
+  const ready = step?.key === 'BUSINESS' ? chosen.length > 0 : step?.key === 'HOURS' ? step.ready || !!saved?.canEdit : step?.ready;
   const done = steps.filter(s => s.status === 'SKIPPED' || (s.status === 'DONE' && s.ready)).length;
 
   function change(key?: Key) {
     select(key);
     edit(undefined);
+    setWeek(undefined);
+    setInvalid('');
     warn(false);
     fail(undefined);
   }
   async function submit(action: 'save' | 'skip' | 'finish' | 'reopen') {
     if (lock.current || !data || !step || query.isError || (action === 'skip' && step.required)) return;
+    const parsed = action === 'save' && rows && hoursChanged ? daysFromRows(rows) : undefined;
+    if (parsed && 'error' in parsed) return setInvalid(parsed.error);
+    setInvalid('');
     lock.current = true;
     setBusy(true);
     fail(undefined);
     const version = data.version;
     try {
+      if (parsed) {
+        await api.put('/branches/' + branch.id + '/working-hours', parsed);
+        await Promise.all(SETTINGS_KEYS.map(key => cache.invalidateQueries({ queryKey: [key] })));
+      }
       const url = path + '/steps/' + step.key;
       const answer = step.key === 'BUSINESS' ? { services: chosen } : step.key === 'MENU' && method ? { method } : {};
       const result = action === 'save'
@@ -160,6 +186,16 @@ function ProgressDialog({ branch, close, resume, settings }: { branch: PosUnitBr
               control={<Checkbox disabled={busy || finished} checked={chosen.includes(id)}
                 onChange={(_, on) => edit({ services: on ? [...chosen, id] : chosen.filter(v => v !== id) })} />} />)}
           </Stack>}
+          {step.key === 'HOURS' && <>
+            {hours.isPending && <Loading />}
+            <ErrorAlert error={hours.error} onRetry={() => void hours.refetch()} />
+            {invalid && <Alert severity="error">{invalid}</Alert>}
+            {saved && rows && <>
+              {!saved.configured && saved.canEdit && !finished && <Alert severity="info">{t('Bu saatler öneridir. Kontrol edip kaydedin.')}</Alert>}
+              <WorkingHoursRows rows={rows} disabled={busy || finished || !saved.canEdit} onChange={setWeek} />
+              {!saved.canEdit && <Typography variant="body2" color="text.secondary">{t('Bu şubenin saatlerini değiştirme yetkiniz yok.')}</Typography>}
+            </>}
+          </>}
           {step.key === 'MENU' && <>
             <TextField select label={t('Yöntem')} value={method} disabled={busy || finished} onChange={e => edit({ method: e.target.value })}>
               {Object.entries(methods).map(([id,label]) => <MenuItem key={id} value={id}>{t(label)}</MenuItem>)}
@@ -179,7 +215,7 @@ function ProgressDialog({ branch, close, resume, settings }: { branch: PosUnitBr
     </DialogContent>
     <DialogActions>
       <Button disabled={busy} onClick={close}>{t('Kapat')}</Button>
-      {step && !query.isError && <Button disabled={busy || (!finished && (!!missing.length || !!draft))}
+      {step && !query.isError && <Button disabled={busy || (!finished && (!!missing.length || !!draft || (!!week && hoursChanged)))}
         onClick={() => void submit(finished ? 'reopen' : 'finish')}>{finished ? t('Yeniden aç') : t('Kurulumu tamamla')}</Button>}
     </DialogActions>
   </Dialog>;
