@@ -20,6 +20,7 @@ import { onCommit } from '../../db/request-context';
 import { loadBranch } from '../../workforce/workplace';
 import { callReceivers } from '../call-receivers';
 import type { StaffCtx } from '../pos-auth.service';
+import { kitchenRange, REPORT_BRANCH } from './kitchen-report';
 import { CallButtonQueryDto, CreateCallButtonDto, UpdateCallButtonDto, WaiterCallReportQueryDto } from './kitchen.dto';
 import { notifyTerminals } from './kitchen-notifications';
 import { PosKitchenEventsService } from './kitchen-events.service';
@@ -161,12 +162,10 @@ export class PosWaiterCallsService {
 
   /** Yanıt süresi raporu (panel): ortalama, tür ve kaynak başına. */
   report(access: Access, q: WaiterCallReportQueryDto) {
-    const to = q.to ? new Date(q.to) : new Date();
-    const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 24 * 3600_000);
-    if (from > to) throw bad('POS_RANGE_INVALID', tmsg('Tarih aralığı geçersiz.'));
     return this.db.run(access, async (tx) => {
       const b = await loadBranch(tx, q.branchId);
       if (!access.coversBranch('POS_MANAGE', b) && !access.coversBranch('SALES_VIEW', b)) throw new ForbiddenException('Bu şubenin raporunu görme yetkiniz yok.');
+      const { from, to } = kitchenRange(q, await tx.branch.findUniqueOrThrow({ where: { id: b.id }, select: REPORT_BRANCH }));
       const rows = await tx.posWaiterCall.findMany({ where: { branchId: b.id, createdAt: { gte: from, lte: to } }, select: { kind: true, source: true, responseMs: true, status: true } });
       const agg = (list: typeof rows) => {
         const answered = list.filter((r) => r.responseMs !== null);

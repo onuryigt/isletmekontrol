@@ -495,7 +495,7 @@ export function shiftDay(day: string, n: number): string {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
-export type RangePreset = 'today' | 'week' | 'month' | 'last30';
+export type RangePreset = 'last7' | 'today' | 'week' | 'month' | 'last30';
 export const RANGE_PRESETS: { key: RangePreset; label: string }[] = [
   { key: 'today', label: tx('Bugün') },
   { key: 'week', label: tx('Bu hafta') },
@@ -507,6 +507,7 @@ export const RANGE_PRESETS: { key: RangePreset; label: string }[] = [
 export function presetRange(preset: RangePreset, today: string): { from: string; to: string } {
   if (preset === 'today') return { from: today, to: today };
   if (preset === 'month') return { from: `${today.slice(0, 7)}-01`, to: today };
+  if (preset === 'last7') return { from: shiftDay(today, -6), to: today };
   if (preset === 'last30') return { from: shiftDay(today, -29), to: today };
   const [y, m, d] = today.split('-').map(Number);
   const dow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;

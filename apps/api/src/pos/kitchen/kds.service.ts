@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { labelText } from '../../i18n/label-text';
 import { tmsg } from '../../i18n/msg';
 import { onCommit } from '../../db/request-context';
 import { PosAuthService, type StaffCtx, type TerminalCtx } from '../pos-auth.service';
@@ -31,6 +32,7 @@ import { ROLE_LABEL } from '../settings';
 import { channelOf } from './board';
 import { courseName, UNSKIP_WINDOW_MS } from './courses';
 import { PosKitchenEventsService } from './kitchen-events.service';
+import { kitchenRange, REPORT_BRANCH } from './kitchen-report';
 import { PosKitchenService } from './kitchen.service';
 
 // Serialize updates on marketplace items with cancellation intake. Lock the
@@ -475,13 +477,11 @@ export class PosKdsService {
 
   /** Hazırlama süresi raporu: ürün ve istasyon başına ortalama (gönderim → hazır), gecikme sayısı. */
   async report(access: Access, q: { from?: string; to?: string; branchId?: string }) {
-    const to = q.to ? new Date(q.to) : new Date();
-    const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 24 * 3600_000);
-    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw bad('POS_RANGE_INVALID', tmsg('Tarih aralığı geçersiz.'));
     return this.db.run(access, async (tx) => {
-      const branches = await tx.branch.findMany({ where: { ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true, businessId: true, name: true } });
+      const branches = await tx.branch.findMany({ where: { ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true, businessId: true, name: true, ...REPORT_BRANCH } });
       const allowed = branches.filter((b) => access.coversBranch('POS_MANAGE', b) || access.coversBranch('SALES_VIEW', b));
       if (q.branchId && !allowed.length) throw new ForbiddenException('Bu şubenin mutfak raporunu görme yetkiniz yok.');
+      const { from, to } = kitchenRange(q, allowed[0]);
       if (!allowed.length) return { from, to, products: [], stations: [], total: { count: 0, avgPrepSec: null, late: 0 } };
       const items = await tx.posKitchenItem.findMany({
         where: { branchId: { in: allowed.map((b) => b.id) }, status: { in: ['READY', 'SERVED'] }, readyAt: { gte: from, lte: to }, sentAt: { not: null } },
@@ -509,7 +509,7 @@ export class PosKdsService {
         const target = own ?? s?.targetMinutes;
         const late = !!target && sec > target * 60;
         add(products, i.menuItemId ?? `ad:${i.name}`, i.name, sec, late, { menuItemId: i.menuItemId, targetMinutes: own });
-        add(byStation, i.stationId ?? 'none', s?.name ?? 'İstasyonsuz', sec, late, { stationId: i.stationId, targetMinutes: s?.targetMinutes ?? null });
+        add(byStation, i.stationId ?? 'none', s?.name ?? labelText('İstasyonsuz'), sec, late, { stationId: i.stationId, targetMinutes: s?.targetMinutes ?? null });
         total = { count: total.count + 1, sum: total.sum + sec, late: total.late + (late ? 1 : 0) };
       }
       const out = (m: Map<string, Acc & { label: string; extra?: object }>) =>

@@ -1668,7 +1668,6 @@ const dict: Dictionary = {
   'Son kontrol {saat} · Yalnızca kayıtlı ayarlar okunur.': 'Последняя проверка {saat} · Считываются только сохранённые настройки.',
   'son kullanım {tarih}': 'последнее использование {tarih}',
   'son paket {tarih}': 'последний заказ доставки {tarih}',
-  'Son yedi günde hazır işaretlenen kalemler ve çağrılar': 'Позиции, отмеченные готовыми, и вызовы за последние семь дней',
   'Sonraki': 'Далее',
   'Sonraki adım': 'Следующий шаг',
   'Sonraki deneme {tarih}': 'Следующая попытка {tarih}',

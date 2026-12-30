@@ -16,14 +16,18 @@ import QRCode from 'qrcode';
 import type { Request, Response } from 'express';
 
 import { Access } from '../../access/access';
+import { AuditService } from '../../audit/audit.service';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { DatabaseBusy } from '../../db/pool';
 import { PrismaService } from '../../db/prisma.service';
+import { requestLanguage } from '../../i18n/language';
+import { XLSX_MIME } from '../../stock/stock-products.service';
 import { PosAuthService } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { receivesCalls } from '../call-receivers';
 import { PosBoardsService } from './boards.service';
 import { PosKdsService } from './kds.service';
+import { kitchenReportXlsx } from './kitchen-report';
 import { PosKitchenEventsService, type KitchenEvent } from './kitchen-events.service';
 import {
   BoardQueryDto,
@@ -36,6 +40,7 @@ import {
   KdsBulkDto,
   KdsStateQueryDto,
   KdsStatusDto,
+  KitchenReportExportQueryDto,
   KitchenReportQueryDto,
   PutRoutesDto,
   SeedStationsDto,
@@ -101,6 +106,7 @@ export class PosKitchenAdminController {
     private readonly boards: PosBoardsService,
     private readonly calls: PosWaiterCallsService,
     private readonly kds: PosKdsService,
+    private readonly audit: AuditService,
   ) {}
 
   // ---- İstasyonlar ----
@@ -264,6 +270,19 @@ export class PosKitchenAdminController {
   @Get('kitchen/report')
   kitchenReport(@CurrentAccess() access: Access, @Query() q: KitchenReportQueryDto) {
     return this.kds.report(access, q);
+  }
+
+  @Get('kitchen/report/export')
+  async kitchenReportExport(@CurrentAccess() access: Access, @Query() q: KitchenReportExportQueryDto, @Res() res: Response) {
+    const range = { branchId: q.branchId, from: q.from, to: q.to };
+    const prep = await this.kds.report(access, range);
+    const calls = await this.calls.report(access, range);
+    const body = kitchenReportXlsx(prep, calls, await requestLanguage());
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'kitchen', meta: { ...range, format: 'xlsx', rows: prep.products.length } });
+    res.setHeader('Content-Type', XLSX_MIME);
+    res.setHeader('Content-Disposition', `attachment; filename="mutfak-raporu-${q.from}-${q.to}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(body);
   }
 
   @Get('waiter-calls/report')

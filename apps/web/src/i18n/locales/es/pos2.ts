@@ -1668,7 +1668,6 @@ const dict: Dictionary = {
   'Son kontrol {saat} · Yalnızca kayıtlı ayarlar okunur.': 'Última comprobación {saat} · Solo se leen los ajustes guardados.',
   'son kullanım {tarih}': 'último uso {tarih}',
   'son paket {tarih}': 'último paquete {tarih}',
-  'Son yedi günde hazır işaretlenen kalemler ve çağrılar': 'Líneas marcadas como listas y llamadas de los últimos siete días',
   'Sonraki': 'Siguiente',
   'Sonraki adım': 'Paso siguiente',
   'Sonraki deneme {tarih}': 'Próximo intento {tarih}',

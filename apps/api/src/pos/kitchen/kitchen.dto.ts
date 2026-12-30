@@ -163,6 +163,14 @@ export class WaiterCallReportQueryDto {
   @IsOptional() @IsDateString() to?: string;
 }
 
+/** Dosyada dönem gün gün verilir ve tek şubeyi anlatır. */
+export class KitchenReportExportQueryDto {
+  @IsUUID() branchId!: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString() from!: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString() to!: string;
+  @IsOptional() @IsIn(['xlsx']) format?: 'xlsx';
+}
+
 export class CallButtonQueryDto {
   @IsUUID() branchId!: string;
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
