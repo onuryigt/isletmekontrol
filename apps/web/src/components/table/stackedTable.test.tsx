@@ -80,4 +80,41 @@ describe('telefonda karta dönen tablo', () => {
     expect(screen.queryByRole('button', { name: /Daha fazla/ })).toBeNull();
     expect(screen.getByText('Ürün 60')).toBeVisible();
   });
+
+  it('kesmeye toplam, açılan ayrıntı ve iç tablo girmez; ayrıntı üstündeki kayıtla birlikte saklanır', async () => {
+    const long = (open: number) => (
+      <ThemeProvider theme={makeTheme('light')}>
+        <StackedTable>
+          <Table aria-label="Günler">
+            <TableHead><TableRow><TableCell>Gün</TableCell><TableCell>Tutar</TableCell></TableRow></TableHead>
+            <TableBody>
+              {Array.from({ length: 22 }, (_, i) => [
+                <TableRow key={i}><TableCell>{`Gün ${i + 1}`}</TableCell><TableCell>5</TableCell></TableRow>,
+                i + 1 === open && (
+                  <TableRow key="a" data-satir="ayrinti"><TableCell colSpan={2}>
+                    <table aria-label="Döküm"><tbody>{Array.from({ length: 31 }, (_x, n) => <tr key={n}><td>{`Saat ${n + 1}`}</td></tr>)}</tbody></table>
+                  </TableCell></TableRow>
+                ),
+              ])}
+              <TableRow data-satir="toplam"><TableCell>Toplam</TableCell><TableCell>110</TableCell></TableRow>
+            </TableBody>
+          </Table>
+        </StackedTable>
+      </ThemeProvider>
+    );
+    const { rerender } = render(long(0));
+    const more = 'Daha fazla göster (7)';
+    expect(await screen.findByRole('button', { name: more })).toBeInTheDocument();
+    expect(screen.getByText('Toplam')).toBeVisible();
+    expect(screen.getByText('Gün 16')).not.toBeVisible();
+    rerender(long(15));
+    expect(screen.getByText('Gün 15')).toBeVisible();
+    expect(screen.getByText('Saat 31')).toBeVisible();
+    expect(screen.getByRole('button', { name: more })).toBeInTheDocument();
+    rerender(long(18));
+    expect(screen.getByText('Saat 1')).not.toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: more }));
+    expect(screen.getByText('Saat 1')).toBeVisible();
+    expect(screen.getByText('Gün 22')).toBeVisible();
+  });
 });

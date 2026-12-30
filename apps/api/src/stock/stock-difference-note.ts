@@ -9,6 +9,8 @@ import { ConflictException } from '@nestjs/common';
 
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
 import type { ExportFile } from './stock-products.service';
+import { REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
+import type { DifferenceReason } from './stock-shipping.dto';
 
 type Line = {
   productName: string;
@@ -17,7 +19,8 @@ type Line = {
   unit: string;
   receivedQuantity: number | null;
   damagedQuantity: number | null;
-  differenceReasonLabel: string | null;
+  /** Kod; tutanak kişinin ekran dilinden bağımsız Türkçe yazılır. */
+  differenceReason: string | null;
   differenceNote: string | null;
   lossAmount: number | null;
 };
@@ -36,7 +39,7 @@ export interface DifferenceNoteInput {
   crossBusiness: boolean;
   invoiced: boolean;
   receivedByName: string | null;
-  shortageActionLabel: string | null;
+  shortageAction: string | null;
   receiveNote: string | null;
   lines: Line[];
 }
@@ -64,7 +67,7 @@ export async function differenceNotePdf(t: DifferenceNoteInput, opts: { showValu
       ['Teslim alan', `${t.targetBranchName} · ${t.targetWarehouseName}`],
       ['Transfer tarihi', pdfDate(t.transferDate)],
       ['Teslim alan kişi', t.receivedByName ?? '–'],
-      ['Eksik için yapılan', t.shortageActionLabel ?? '–'],
+      ['Eksik için yapılan', (t.shortageAction && SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL]) || '–'],
     ],
     footerNote: t.crossBusiness && t.invoiced ? 'Transfer faturalı: fark faturaya kendiliğinden yansımaz; bu tutanak düzeltme faturasına dayanaktır' : 'Belge stok kaydı yazmaz; stok düzeltmesi teslimde yapıldı',
     generatedAt: new Date(),
@@ -78,7 +81,7 @@ export async function differenceNotePdf(t: DifferenceNoteInput, opts: { showValu
       { header: 'Eksik', width: 50, align: 'right', value: (r) => (r.missing ? qty(r.missing) : '') },
       { header: 'Hasarlı (iade)', width: 60, align: 'right', value: (r) => (r.damaged ? qty(r.damaged) : '') },
       { header: 'Fazla', width: 45, align: 'right', value: (r) => (r.extra ? qty(r.extra) : '') },
-      { header: 'Neden', width: opts.showValue ? 80 : 120, value: (r) => [r.l.differenceReasonLabel, r.l.differenceNote].filter(Boolean).join(' · ') },
+      { header: 'Neden', width: opts.showValue ? 80 : 120, value: (r) => [r.l.differenceReason && REASON_LABEL[r.l.differenceReason as DifferenceReason], r.l.differenceNote].filter(Boolean).join(' · ') },
       ...(opts.showValue ? [{ header: 'Kayıp değeri', width: 60, align: 'right' as const, value: (r: R) => (r.l.lossAmount ? pdfMoney(r.l.lossAmount) : '') }] : []),
     ],
     rows,

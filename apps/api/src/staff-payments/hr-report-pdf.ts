@@ -3,6 +3,7 @@
  * devam tablosu, izin türleri, dönemde işe giren ve ayrılanlar; yetkili
  * ücretleri görebiliyorsa tahmini maaş ve ödemeler.
  */
+import { LEAVE_TYPE_LABEL } from '../notifications/format';
 import { fileSlug, pdfDate, pdfHm, pdfMoney, PdfReport } from '../pdf/pdf';
 import type { HrReportService } from './hr-report.service';
 
@@ -67,7 +68,7 @@ export async function hrReportPdf(r: Report, now: Date): Promise<Buffer> {
   );
 
   pdf.heading('İzinler');
-  pdf.keyValues(r.leaveByType.map((l) => [l.label, `${l.days} gün`] as [string, string]));
+  pdf.keyValues(r.leaveByType.map((l) => [LEAVE_TYPE_LABEL[l.type] ?? l.type, `${l.days} gün`] as [string, string]));
 
   pdf.heading('Kadro değişiklikleri');
   pdf.keyValues([

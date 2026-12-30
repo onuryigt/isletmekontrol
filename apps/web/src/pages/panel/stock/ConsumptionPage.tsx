@@ -178,7 +178,7 @@ function Breakdown({ id, filter, close }: { id: string; filter: Record<string, s
                     {data.seesCost && <TableCell align="right"><Money v={row.value} /></TableCell>}
                   </TableRow>
                 ))}
-                <TableRow>
+                <TableRow data-satir="toplam">
                   <TableCell colSpan={3}>{translate('Toplam')}</TableCell>
                   <TableCell align="right">{fmtQty(data.total.quantity)} {data.product.unit}</TableCell>
                   <TableCell />

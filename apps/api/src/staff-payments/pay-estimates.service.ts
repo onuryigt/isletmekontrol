@@ -123,7 +123,8 @@ export class PayEstimatesService {
           mode,
         );
         const warnings: string[] = [];
-        const lang = currentLanguage();
+        // PDF Türkçe belgedir; ekran dili karışmaz.
+        const lang = q.format === 'pdf' ? 'tr' : currentLanguage();
         if (!result.rate) warnings.push(t(lang, 'Ücret kaydı yok'));
         else if (result.totals.unpricedDays > 0) warnings.push(t(lang, '{n} gün için ücret kaydı yok', { n: result.totals.unpricedDays }));
         if (result.rateChanged) warnings.push(t(lang, 'Dönem içinde ücret değişti'));

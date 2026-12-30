@@ -13,6 +13,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, secretScan } from './helpers';
+import { pdfText } from './pdf-metin';
 
 const DAY = 86_400_000;
 const today = new Date();
@@ -349,6 +350,12 @@ describe('personel ödemeleri ve tahmini maaş', () => {
       expect(person.headers['content-disposition']).toMatch(/maas-dokumu_ayse-aylik_/);
       await pdf(`/reports/hr?month=${MONTH}&format=pdf`);
       await pdf(`/reports/hr?month=${MONTH}&membershipId=${ayse.membershipId}&format=pdf`);
+      // Belgeler Türkçedir: indiren kişinin ekran dili etiketlere karışmaz.
+      for (const path of [`/pay-estimates?month=${MONTH}`, `/pay-estimates/${ayse.membershipId}?month=${MONTH}`, `/reports/hr?month=${MONTH}`]) {
+        const [tr, en] = await Promise.all(['tr', 'en'].map((lang) => api(A).get(`${path}&format=pdf`).set('accept-language', lang).buffer(true).parse(binaryParser).expect(200)));
+        const words = (b: Buffer) => pdfText(b).filter((l) => !/\d{2}:\d{2}/.test(l));
+        expect(words(en.body)).toEqual(words(tr.body));
+      }
       const log = await db.query(`SELECT entity_id FROM audit_logs WHERE account_id = $1 AND action = 'report.exported' AND entity_id LIKE '%pdf'`, [A.accountId]);
       expect(log.rows.map((r: any) => r.entity_id)).toEqual(expect.arrayContaining(['timesheet:pdf', 'pay-estimates:pdf', 'pay-estimate-person:pdf', 'hr:pdf']));
     });

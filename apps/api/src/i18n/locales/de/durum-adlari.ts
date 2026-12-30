@@ -657,5 +657,6 @@ const sozluk: Record<string, string> = {
   "Satış fişi": "Verkaufsbon",
   "Satış dosyası": "Verkaufsdatei",
   "Uygulama sürümü": "App-Version",
+  "{n} personel": "{n} Mitarbeiter",
 };
 export default sozluk;

@@ -408,7 +408,7 @@ function Daily({ params }: { params: Record<string, string> }) {
                       </TableRow>
                       {openDay === day.date &&
                         day.branches.map((b) => (
-                          <TableRow key={`${day.date}|${b.branchId}`}>
+                          <TableRow key={`${day.date}|${b.branchId}`} data-satir="ayrinti">
                             <TableCell sx={{ pl: 4 }}>
                               {branchName.get(b.branchId) ?? translate('Şube')}
                               <Typography variant="caption" color="text.secondary" component="div">
@@ -650,7 +650,7 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
                       </TableCell>
                     </TableRow>
                   ))}
-                  <TableRow>
+                  <TableRow data-satir="toplam">
                     <TableCell colSpan={2}><strong>{translate('Toplam')}</strong></TableCell>
                     <TableCell align="right" sx={num}><strong>{fmtMoney(d.total.amount)}</strong></TableCell>
                     <TableCell align="right" sx={num}><strong>{fmtMoney(d.total.shortage ?? 0)}</strong></TableCell>

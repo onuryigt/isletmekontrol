@@ -664,7 +664,7 @@ function Summary({ data }: { data: Timesheet }) {
     translate('Devamsız (gün)'),
   ];
   const row = (name: string, t: Omit<Timesheet['totals'], 'people'> & { leaveDaysByType?: Record<string, number> }, bold = false) => (
-    <TableRow key={name}>
+    <TableRow key={name} data-satir={bold ? 'toplam' : undefined}>
       {[
         name,
         t.workedDays,

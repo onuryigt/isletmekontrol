@@ -88,10 +88,10 @@ function GapCell({ c }: { c: Costed }) {
   return <StatusBadge status={g.minutes > 0 ? 'behind' : 'ahead'} label={text} />;
 }
 
-function CellRow({ name, c, sales, share }: { name: ReactNode; c: LaborCell; sales: boolean; share?: number }) {
+function CellRow({ name, c, sales, share, total }: { name: ReactNode; c: LaborCell; sales: boolean; share?: number; total?: boolean }) {
   const hourly = hourlyCost(c);
   return (
-    <TableRow>
+    <TableRow data-satir={total ? 'toplam' : undefined}>
       <TableCell>{name}</TableCell>
       <TableCell align="right">{fmtDuration(c.minutes)}</TableCell>
       <TableCell align="right">{fmtMoney(c.cost)}</TableCell>
@@ -437,7 +437,7 @@ export function LaborCostPage() {
                 {r.periods.map((p) => (
                   <CellRow key={p.key} name={p.label} c={p.total} sales={r.salesVisible} />
                 ))}
-                <CellRow name={<b>{translate('Toplam')}</b>} c={r.total} sales={r.salesVisible} />
+                <CellRow name={<b>{translate('Toplam')}</b>} c={r.total} sales={r.salesVisible} total />
               </CellTable>
               {r.branches.length > 1 && (
                 <>

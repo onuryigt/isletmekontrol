@@ -57,6 +57,31 @@ export function labelCells(box: HTMLElement): void {
   }
 }
 
+const kindOf = (row: Element) => row.getAttribute('data-satir');
+
+/**
+ * Yalnız dıştaki tablonun kayıt satırlarını sayar ve `limit`ten sonrasını saklar.
+ * `data-satir="toplam"` hep görünür, `data-satir="ayrinti"` üstündeki kayıtla birlikte
+ * görünür ya da saklanır; ikisi de sayıya girmez. İç tablolara dokunulmaz.
+ */
+export function cutRows(box: HTMLElement, limit: number): number {
+  let most = 0;
+  for (const table of box.querySelectorAll('table')) {
+    if (table.parentElement?.closest('table')) continue;
+    const rows = [...table.tBodies].flatMap((b) => [...b.rows]);
+    const records = rows.filter((r) => !kindOf(r)).length;
+    const cut = records > limit + STEP / 3;
+    let n = 0;
+    for (const row of rows) {
+      const kind = kindOf(row);
+      if (!kind) n++;
+      set(row, 'data-sakli', cut && kind !== 'toplam' && n > limit ? '' : null);
+    }
+    most = Math.max(most, records);
+  }
+  return most;
+}
+
 const stackedSx = {
   overflowX: 'visible',
   '& table, & tbody, & tfoot, & thead': { display: 'block', minWidth: 0, width: '100%' },
@@ -89,13 +114,15 @@ const stackedSx = {
   },
   // Dokunma payıyla yükselen ad bağlantısının başlığı da aynı hizada durur.
   '@media (any-pointer: coarse)': { '& [data-baslik]:has(> button.MuiLink-root)::before': { lineHeight: '44px' } },
+  '& tr[data-sakli]': { display: 'none' },
   '& tr[data-tek]': { bgcolor: 'action.hover', '&:has(> :empty)': { display: 'none' } },
 } as const;
 
 /**
  * `TableContainer` yerine: geniş ekranda aynısıdır. Telefonda tablo sığmıyorsa
  * her satır alt alta "başlık: değer" olur, yana kaydırmak gerekmez; sığan tablo
- * tablo kalır. Uzun tabloda satırlar düğmeyle eklenir. Gün gün çizelge gibi iki
+ * tablo kalır. Uzun tabloda satırlar düğmeyle eklenir; gövdedeki toplam satırı
+ * `data-satir="toplam"`, açılan ayrıntı satırı `data-satir="ayrinti"` taşır. Gün gün çizelge gibi iki
  * yönlü okunan tablolarda kullanılmaz.
  */
 export function StackedTable({ sx, children, ...rest }: TableContainerProps & { component?: ElementType }) {
@@ -116,7 +143,7 @@ export function StackedTable({ sx, children, ...rest }: TableContainerProps & { 
       return;
     }
     labelCells(el);
-    setTotal(Math.max(0, ...[...el.querySelectorAll('tbody')].map((b) => b.rows.length)));
+    setTotal(cutRows(el, limit));
   };
   useLayoutEffect(() => check.current());
   useEffect(() => {
@@ -130,7 +157,7 @@ export function StackedTable({ sx, children, ...rest }: TableContainerProps & { 
   const cut = on && total > limit + STEP / 3;
   return (
     <>
-      <TableContainer ref={box} {...rest} data-telefon={on ? 'kart' : undefined} sx={[...(Array.isArray(sx) ? sx : [sx]), on && stackedSx, cut && { [`& tbody > tr:nth-of-type(n+${limit + 1})`]: { display: 'none' } }]}>
+      <TableContainer ref={box} {...rest} data-telefon={on ? 'kart' : undefined} sx={[...(Array.isArray(sx) ? sx : [sx]), on && stackedSx]}>
         {children}
       </TableContainer>
       {cut && (

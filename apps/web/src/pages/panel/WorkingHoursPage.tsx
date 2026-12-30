@@ -377,7 +377,7 @@ function PersonRows({ row, open, onToggle, canOpenPerson }: { row: WorkingHoursR
         ))}
       </TableRow>
       {open && (
-        <TableRow>
+        <TableRow data-satir="ayrinti">
           <TableCell />
           <TableCell colSpan={COLUMNS.length + 1} sx={{ py: 1 }}>
             <Table size="small" aria-label={translate('{personName} gün gün döküm', { personName: row.personName })}>
