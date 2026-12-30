@@ -667,6 +667,7 @@ const dict: Dictionary = {
   'Bu faturada iade edilecek bir şey kalmadı.': 'There is nothing left to return on this invoice.',
   'Bu faturada itiraz edilebilecek kalem kalmadı.': 'There are no items left to dispute on this invoice.',
   'Bu faturaya itiraz açma yetkiniz yok.': 'You do not have permission to dispute this invoice.',
+  'Bu fiyatlar kayıtlı model içindir. Sohbette ya da görevde kullanılan öteki modeller kendi liste fiyatıyla sayılır.': 'These prices are for the saved model. Other models used in chat or for tasks are counted at their own list price.',
   'Bu geri çağırmada fotoğraf isteniyor. Belgeler bölümünden imha ya da iade fotoğrafını ekleyin; PDF fotoğraf sayılmaz.': 'This recall requires a photo. Add a photo of the destruction or return under Documents; a PDF does not count.',
   'Bu görev merkez onaylı. Şubede yalnız kişiyi ve aciliyeti değiştirebilirsiniz.': 'This task needs head office approval. The branch can only change the person and the urgency.',
   'Bu hafta görev yok': 'No tasks this week',

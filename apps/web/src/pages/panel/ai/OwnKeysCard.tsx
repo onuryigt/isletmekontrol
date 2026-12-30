@@ -60,6 +60,7 @@ function ProviderCard({ p, anyActive, price }: { p: OwnKeyProvider; anyActive: b
   const activate = useAccountMutation((a, _: void) => a.post<OwnKeyList>(`${base}/activate`, {}), AI_INVALIDATE);
   const deactivate = useAccountMutation((a, _: void) => a.post<OwnKeyList>('/ai/own-keys/deactivate', {}), AI_INVALIDATE);
   const remove = useAccountMutation((a, _: void) => a.delete<OwnKeyList>(base), AI_INVALIDATE);
+  const chatSwap = useAccountMutation((a, body: { add: string[]; remove: string[] }) => a.put<OwnKeyList>(`${base}/chat-models`, body), AI_INVALIDATE);
 
   const trimmed = model.trim();
   const modelBad = !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(trimmed);
@@ -69,14 +70,15 @@ function ProviderCard({ p, anyActive, price }: { p: OwnKeyProvider; anyActive: b
   const effortsDirty = !!p.taskEfforts && taskKeys.some((t) => (efforts[t] ?? '') !== (p.taskEfforts?.[t] ?? ''));
   const dirty = apiKey.trim() !== '' || (p.configured && (trimmed !== p.model || tasksDirty || effortsDirty));
   const canSave = !modelBad && !taskBad && (p.configured ? dirty : apiKey.trim() !== '');
-  const busy = save.isPending || test.isPending || activate.isPending || deactivate.isPending || remove.isPending;
+  const busy = save.isPending || test.isPending || activate.isPending || deactivate.isPending || remove.isPending || chatSwap.isPending;
   const options = [...new Set([...p.suggestions.map((s) => s.id), ...(live ?? [])])];
   const fieldId = `own-key-${p.provider}`;
 
-  /** Kapanan modelin yerine önerileni alanlara yazar; kişi kaydedince sınanır. */
+  /** Kapanan modelin yerine önerileni alanlara yazar; kişi kaydedince sınanır. Sohbet listesindeki model sınanıp hemen değişir. */
   function replaceModel(from: string, to: string) {
     if (trimmed === from) setModel(to);
     setTasks((prev) => Object.fromEntries(taskKeys.map((k) => [k, prev[k].trim() === from ? to : prev[k]])) as Record<OwnKeyTask, string>);
+    if (p.chatModels?.includes(from)) chatSwap.mutate({ add: [to], remove: [from] });
   }
 
   async function loadModels() {
@@ -110,7 +112,7 @@ function ProviderCard({ p, anyActive, price }: { p: OwnKeyProvider; anyActive: b
           </Stack>
         </Stack>
 
-        <ErrorAlert error={save.error ?? test.error ?? activate.error ?? deactivate.error ?? remove.error} />
+        <ErrorAlert error={save.error ?? test.error ?? activate.error ?? deactivate.error ?? remove.error ?? chatSwap.error} />
         {testResult && <Alert severity={testResult.ok ? 'success' : 'warning'}>{testResult.message}</Alert>}
         {p.lastError && !p.active && p.status !== 'OK' && !testResult && <Alert severity="warning">{p.lastError.message}</Alert>}
         {p.lastError && p.active && p.status !== 'OK' && (
@@ -243,7 +245,7 @@ function ProviderCard({ p, anyActive, price }: { p: OwnKeyProvider; anyActive: b
             {p.checkedAt ? translate(' · son sınama {tarih}', { tarih: fmtDateTime(p.checkedAt) }) : ''}
           </Typography>
         )}
-        {p.configured && <OwnKeyCapForm key={`${p.provider}-${p.cap?.monthlyCapUsd ?? 'yok'}`} provider={p.provider} label={p.label} cap={p.cap} price={price} />}
+        {p.configured && <OwnKeyCapForm key={`${p.provider}-${p.cap?.monthlyCapUsd ?? 'yok'}-${p.cap?.inputPricePerMillionUsd}-${p.cap?.outputPricePerMillionUsd}`} provider={p.provider} label={p.label} cap={p.cap} price={price} />}
 
         <Stack direction="row" gap={1} flexWrap="wrap">
           <Button variant="contained" size="small" disabled={!canSave || busy} onClick={onSave}>

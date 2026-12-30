@@ -4,14 +4,22 @@ Uçların hepsi `AI_MANAGE` ister. Eski sunucuda sağlayıcı satırında `maxCh
 
 ## Sohbet modelleri
 
-`PUT /ai/own-keys/:provider/chat-models` `{ "models": ["claude-haiku-5-5"] }`
+`PUT /ai/own-keys/:provider/chat-models` `{ "add": ["claude-haiku-5-5"], "remove": ["claude-sonnet-5-6"] }`
 
-- Listenin tamamı gönderilir. En çok 8 model, ad en çok 60 karakter.
+- Yalnız fark gönderilir; aynı anda çalışan iki yönetici birbirinin seçimini geri almaz. Listede en çok 8 model, ad en çok 60 karakter.
 - Listeye yeni giren her model kaydedilmeden ücretsiz sınanır. Biri açılmazsa 400 döner, hiçbir şey yazılmaz, anahtarın durumu değişmez.
 - Yanıt `GET /ai/own-keys` ile aynıdır; satırda `chatModels` ve `maxChatModels` bulunur.
 
 `GET /ai` içinde `models`: asistanın modeli önce, sonra eklenenler. `autoModel` asistanın modelidir (göreve ayrı model seçildiyse o).
-`POST /ai/ask`, `/ai/runs`, `/ai/runs/file` içindeki `model` listedeyse kullanılır; listede yoksa asistanın modeli yanıtlar. Seçilen model hata verirse bir kez asistanın modeli denenir.
+`POST /ai/ask`, `/ai/runs`, `/ai/runs/file` içindeki `model` listedeyse kullanılır; listede yoksa asistanın modeli yanıtlar. `/ai/ask` ve `/ai/runs` sorusunda seçilen model hata verirse bir kez asistanın modeli denenir; dosyalı soruda denenmez (`asistan-yedek-model.md`).
+
+## Aylık tavan ve fiyat
+
+`PUT /ai/own-keys/:provider/cap` ile yazılan fiyat ana modelindir. İstek başka modelle yanıtlandıysa harcama o modelin liste fiyatıyla sayılır; uzun istek kademesi ikisinde de uygulanır.
+
+- Tavan açıkken liste fiyatı bilinmeyen model sohbete ya da göreve eklenemez, ana model yapılamaz (400). Böyle bir model kullanılıyorsa tavan konamaz.
+- Tavan açıkken ana model değişirse yazılan fiyat yeni modelin liste fiyatına çevrilir.
+- Tavandan önce eklenmiş, fiyatı bilinmeyen model sağlayıcının en yüksek liste fiyatıyla sayılır.
 
 ## Karşılaştırma
 
