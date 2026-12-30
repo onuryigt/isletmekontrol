@@ -20,7 +20,7 @@ import type { Access, BranchRef } from '../access/access';
 import { PERMISSIONS, SCOPE_RANK } from '../access/permissions';
 
 /** Kişinin asistanı, dış asistan bağlantıları ve destek yazışmaları. */
-const PRIVATE_PERMISSIONS = new Set(['AI_USE', 'AI_CONNECT', 'AI_MANAGE', 'SUPPORT_CREATE']);
+export const PRIVATE_PERMISSIONS = new Set(['AI_USE', 'AI_CONNECT', 'AI_MANAGE', 'SUPPORT_CREATE']);
 
 /** Kişinin kendi vardiyası, mesaisi ve görevleri: işi gösterir, özel değildir. */
 export const OWN_WORK = ['SHIFT_VIEW', 'ATTENDANCE_VIEW', 'TASK_VIEW'] as const;

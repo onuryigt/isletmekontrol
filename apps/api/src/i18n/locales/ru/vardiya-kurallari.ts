@@ -27,6 +27,10 @@ const dict: Record<string, string> = {
   "Not güncellendi": "Примечание обновлено",
   "Bölüm güncellendi": "Отдел обновлён",
   "Vardiya bu arada başka birine geçti. Sayfayı yenileyip yeniden deneyin.": "Смену тем временем передали другому сотруднику. Обновите страницу и повторите попытку.",
+  "{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.": "С этой сменой {ad} отработает в этот день {sure}; в день можно запланировать не более {sinir}.",
+  "Bu kişi bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.": "С этой сменой сотрудник отработает в этот день {sure}; в день можно запланировать не более {sinir}.",
+  "{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir. Açık vardiya olarak yayınlanır.": "С этой сменой {ad} отработает в этот день {sure}; в день можно запланировать не более {sinir}. Смена будет опубликована как открытая.",
+  "Günlük sınır aşılırsa": "Если превышен дневной предел",
 };
 
 export default dict;

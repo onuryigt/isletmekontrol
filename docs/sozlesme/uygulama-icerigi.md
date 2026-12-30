@@ -81,6 +81,16 @@ Durum: taslak → (ileri tarihli) → kuyrukta → gönderiliyor → gönderildi
 - Üye seçme listesi `GET /loyalty/members` ucudur ve sadakat izni ister.
 - Tarayıcı bildirimi görseli `image` alanında gelir. Hizmet çalışanı `showNotification` seçeneklerine `image` eklemeli; eklenmezse bildirim görselsiz görünür.
 
+## İndirim kampanyasının uygulamadaki görünümü
+
+Kampanya (promosyon) uçlarında, `GET/POST/PUT /pos/ops/promotions…`, isteğe bağlı `app` nesnesi vardır: `{ hidden, featured, pin, text, imageUrl }`. Kasadaki kuralı değiştirmez.
+
+- `app` gönderilmezse kayıtlı görünüm kalır. Gönderilirse içinde olmayan alan varsayılana döner (`hidden`/`featured` false, ötekiler null).
+- `pin` 1-99: sabit sıra, 1 en üstte. Sıralama: sabitler, öne çıkanlar, sonra öncelik.
+- `imageUrl`: yukarıdaki yüklemeyle gelen adres ya da https. Yükleme `MOBILE_CONTENT` ya da `MOBILE_NOTIFY` ister.
+- `text` en çok 500 karakter, müşterinin okuduğu açıklamadır. Kampanyanın `description` alanı personel notudur ve artık uygulamada (kampanya listesi, "Kuponlarım") gösterilmez.
+- `GET /mobile-app/home` `campaigns[]` ekleri: `imageUrl`, `featured`, `left` (kalan hak; sınırsızsa null), `schedule`. `hidden` olan ve hakkı biten kampanya listede yoktur. Kampanya kodu gizliyken de kasada çalışır.
+
 ## Hoş geldin bildirimi
 
 `GET /mobile-admin/auto-rules` yanıtında `items` dışında, ayrı `welcome` alanındadır. Kaydı: `PUT /mobile-admin/auto-rules/WELCOME?businessId=…` (öteki kurallarla aynı gövde; `days` en çok 30).

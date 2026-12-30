@@ -25,6 +25,10 @@ export class KioskSettingsDto {
   @IsOptional() @IsIn(CALL_NUMBER_KINDS) callNumberKind?: (typeof CALL_NUMBER_KINDS)[number] | null;
   /** Müşteriye "burada mı, paket mi" sorulur; kapalıyken her sipariş pakettir. */
   @IsOptional() @IsBoolean() askPlace?: boolean | null;
+  /** Yer sorusuna "Personel siparişi" seçeneği ekler; adisyon işletmenin bu türüyle (`orderTypes`) işaretlenir. */
+  @IsOptional() @IsString() @MaxLength(40) staffOrderType?: string | null;
+  /** Kioskta gösterilecek menü görünümleri; sırayla saati uygun olan ilki geçer, hiçbiri değilse bütün menü. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ArrayUnique() @IsUUID('all', { each: true }) menuIds?: string[] | null;
   /** Sadakat üyesi kioskta nasıl tanınır: kart koduyla, telefona gelen SMS koduyla ya da ikisiyle. */
   @IsOptional() @IsIn(MEMBER_LOGINS) memberLogin?: (typeof MEMBER_LOGINS)[number] | null;
   /** false: üye kioskta yalnız kazanır, harcamaz. */

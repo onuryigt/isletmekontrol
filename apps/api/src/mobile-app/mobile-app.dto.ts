@@ -209,7 +209,7 @@ export class ReportQueryDto extends BusinessQueryDto {
   @IsOptional() @Type(() => Number) @IsIn([7, 30, 90, 365]) days?: number;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
-  @IsOptional() @IsIn(['day', 'week', 'month']) group?: 'day' | 'week' | 'month';
+  @IsOptional() @IsIn(['day', 'week', 'month', 'year']) group?: 'day' | 'week' | 'month' | 'year';
 }
 export class ReportExportQueryDto extends ReportQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';

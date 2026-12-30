@@ -31,6 +31,9 @@ export type ApiDataGroup = (typeof API_DATA_GROUPS)[number];
 /** Günlük tavanın üst sınırı (veritabanı kısıtıyla aynı). */
 export const API_DAILY_LIMIT_MAX = 10_000_000;
 
+/** İzleme kipi unutulup açık kalmasın diye en çok bu kadar gün sürer, sonra kendiliğinden engellemeye geçer. */
+export const MONITOR_DAYS_MAX = 30;
+
 export class CreateApiKeyDto {
   @IsString() @MinLength(2) @MaxLength(80) name!: string;
   @IsOptional() @IsString() @MaxLength(300) note?: string;
@@ -42,6 +45,8 @@ export class CreateApiKeyDto {
   @IsOptional() @IsInt() @Min(1) @Max(API_DAILY_LIMIT_MAX) dailyLimit?: number | null;
   /** Verilen veri grupları; yok: açıkça seçilenler (`EXPLICIT_DATA_GROUPS`) dışında hepsi. POS_READ anahtarında gönderilmez. */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayNotEmpty() @ArrayUnique() @IsIn(API_DATA_GROUPS, { each: true }) dataGroups?: ApiDataGroup[];
+  /** İzleme kipi kaç gün sürsün; yok ya da null: hemen engeller. */
+  @IsOptional() @IsInt() @Min(1) @Max(MONITOR_DAYS_MAX) monitorDays?: number | null;
 }
 
 export class RotateApiKeyDto {
@@ -56,6 +61,8 @@ export class UpdateApiKeyDto {
   @IsOptional() @IsString() @MaxLength(300) note?: string | null;
   /** null: tavanı kaldır. */
   @IsOptional() @IsInt() @Min(1) @Max(API_DAILY_LIMIT_MAX) dailyLimit?: number | null;
+  /** İzleme kipi bugünden kaç gün daha sürsün; null: hemen engellemeye geç. */
+  @IsOptional() @IsInt() @Min(1) @Max(MONITOR_DAYS_MAX) monitorDays?: number | null;
 }
 
 export class ApiKeysQueryDto {
@@ -70,7 +77,7 @@ export class ApiUsageQueryDto {
 
 export class ApiRequestsQueryDto {
   @IsOptional() @IsUUID() keyId?: string;
-  @IsOptional() @IsIn(['ok', 'rejected']) result?: string;
+  @IsOptional() @IsIn(['ok', 'rejected', 'watched']) result?: string;
   @IsOptional() @IsString() @MaxLength(40) reason?: string;
   @IsOptional() @IsDateString() from?: string;
   @IsOptional() @IsDateString() to?: string;

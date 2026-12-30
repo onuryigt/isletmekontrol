@@ -124,6 +124,8 @@ export interface OpsAdmin {
   reasons: OpsReason[];
   defaultReasons: Partial<Record<ReasonKindKey, string[]>>;
   discounts: OpsDiscount[];
+  /** Kategori oranı olan indirimde üst sınır da kullanılabilir (eski sunucuda yok). */
+  discountRateCap?: boolean;
   rules: OpsRule[];
   /** İade kuralı onay yetkisi olan kişiye de uygulanıyor mu (eski sunucuda yok). */
   refundSecondApproval?: { enabled: boolean; canTurnOff: boolean };

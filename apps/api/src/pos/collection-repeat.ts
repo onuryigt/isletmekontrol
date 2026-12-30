@@ -97,7 +97,8 @@ export async function undoCollection(tx: Tx, ctx: StaffCtx, e: PosAccountEntry, 
     FROM pos_account_entries e LEFT JOIN pos_drawer_sessions s ON s.id = e.drawer_session_id AND s.account_id = e.account_id
     WHERE e.id = ${e.id}::uuid`);
   let back: string | null = null;
-  if (state.counted) {
+  // Tamamı indirimle silinen borçta kasaya para girmedi; çıkacak para da yoktur.
+  if (state.counted && e.amount) {
     const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
     back = (await tx.posAccountEntry.create({ data: {
       accountId: ctx.accountId, businessId: ctx.businessId, partyId: e.partyId, branchId: ctx.branchId, kind: 'COLLECTION', amount: -e.amount, method: e.method, note: reason,

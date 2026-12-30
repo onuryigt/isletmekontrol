@@ -49,6 +49,12 @@ export function activePreset(range: { from: string; to: string }, now = new Date
   return null;
 }
 
+/** Seçili düğme: aynı günlere düşen iki hazır aralıktan (ayın 30'unda "Bu ay" ve "Son 30 gün") en son dokunulan. */
+export function shownPreset(range: { from: string; to: string }, tapped: RangePreset | null, now = new Date()): RangePreset | null {
+  const r = tapped && presetRange(tapped, now);
+  return r && r.from === range.from && r.to === range.to ? tapped : activePreset(range, now);
+}
+
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);
 const utcKey = (d: Date) => d.toISOString().slice(0, 10);
 

@@ -13,6 +13,7 @@ Gelir merkezi, şube içinde geliri ayrı izlenen satış yeridir: bar, bahçe, 
 - Merkez silinmez: kaldırılınca eski satışları adıyla kalır, bölümleri ve cihazları merkezsiz olur. Adı değişince geçmiş raporlarda da yeni adı görünür.
 - Şube kopyalanırken bölümler taşınıyorsa merkezler de bölüm bağlarıyla taşınır; cihazlar taşınmaz.
 - Merkeze özel fiyat, menü ve servis kuralı yoktur.
+- Merkeze kişi bağlanabilir. Bağlı kişi kasada yalnız bağlı olduğu merkezlerin salon bölümlerini görür; öteki bölümde masa açamaz, oraya adisyon ya da ürün taşıyamaz (403 `POS_AREA_HIDDEN`). Hiçbir merkeze bağlı olmayan kişide ve bölümü olmayan merkezde kısıt yoktur. Cihaz da bölümlere ayrılmışsa ikisinin ortağı, ortak yoksa kişinin kendi bölümleri geçer. Kural kasanın ekranı içindir, rapor yetkisini değiştirmez; kesinti sırasında açılmış masa sonradan reddedilmez. Göç: `20270301283500_gelir_merkezi_kisileri`.
 
 ## Yönetim (panel, `POS_MANAGE`)
 
@@ -20,12 +21,12 @@ Gelir merkezi, şube içinde geliri ayrı izlenen satış yeridir: bar, bahçe, 
 | --- | --- |
 | `GET /pos-admin/revenue-centers?branchId=…` | |
 | `POST /pos-admin/revenue-centers` | `{ "branchId", "name" }` |
-| `PATCH /pos-admin/revenue-centers/:id` | `{ "name"?, "sortOrder"? }` |
+| `PATCH /pos-admin/revenue-centers/:id` | `{ "name"?, "sortOrder"?, "memberIds"? }`; `memberIds` bütün listedir, boş dizi herkesi ayırır |
 | `DELETE /pos-admin/revenue-centers/:id` | |
 | `PATCH /pos/areas/:id` | `{ "revenueCenterId": "…" }`, ayırmak için `null` |
 | `PATCH /pos/terminals/:id` | `{ "revenueCenterId": "…" }`, ayırmak için `null` |
 
-Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id", "name" }], "terminals": [{ "id", "name" }] }] }`. Ekleme ve düzeltme aynı satırı döner.
+Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id", "name" }], "terminals": [{ "id", "name" }], "members": [{ "id", "name" }] }], "people": [{ "id", "name" }] }`. `people` şubede çalışan kişilerdir; alan yoksa sunucu eskidir, `memberIds` gönderilmez. Ekleme ve düzeltme aynı satırı döner.
 
 `GET /pos/floor-plan` bölümlerinde ve terminal listesinde `revenueCenterId` gelir. Alan hiç yoksa sunucu eskidir; seçici gösterilmez.
 
@@ -34,6 +35,7 @@ Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id"
 | 409 `REVENUE_CENTER_NAME_TAKEN` | Şubede bu adda merkez var (büyük küçük harf ayrılmaz) |
 | 409 `REVENUE_CENTER_LIMIT` | Şubede 30 merkez sınırı |
 | 404 `REVENUE_CENTER_NOT_FOUND` | Merkez yok ya da kaldırılmış |
+| 400 `POS_REVENUE_CENTER_MEMBER_INVALID` | Eklenen kişi bu şubede çalışmıyor |
 | 400 `POS_REVENUE_CENTER_INVALID` | Bağlanacak merkez bu şubede kullanımda değil |
 
 ## Raporlar

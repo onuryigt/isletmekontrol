@@ -118,6 +118,7 @@ const sozluk: Record<string, string> = {
   "Aynı ödeme düğmesi adı iki kez yazılmış.": "Одно и то же название кнопки оплаты указано дважды.",
   "Ödeme düğmesindeki yöntem ya da indirim kaldırılmış. Düğmeyi düzenleyin.": "Способ оплаты или скидка в кнопке оплаты удалены. Измените кнопку.",
   "Bu kasanın ekranı eski, ayrı fiyatı gösteremiyor. Ekranı yenileyip yeniden deneyin.": "Экран этой кассы устарел и не может показать отдельную цену. Обновите экран и повторите попытку.",
+  "Bu bölüm size açık değil.": "Этот зал для вас закрыт.",
   "Bu bölüm bu terminalde kapalı.": "Этот зал недоступен на этом терминале.",
   "Bu adla bir fiyat listesi var.": "Прайс-лист с таким названием уже есть.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "У вас нет прав на управление прайс-листами этого предприятия.",
@@ -1183,6 +1184,13 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "Поле с таким названием уже есть.",
   "Alan bulunamadı.": "Поле не найдено.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "В порядке есть поле, которое не принадлежит этому заведению.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "Счёт гостя перемещён на другой кассе; стол не изменён.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "Перенос стола без связи должен быть включён или выключен.",
+  "İndirim tutardan büyük olamaz.": "Скидка не может превышать сумму.",
+  "Borcun tamamı silinecekse not yazın.": "Чтобы списать весь долг, укажите примечание.",
+  'Seçilen menü bu şubede yok ya da kapalı.': "Выбранного меню нет в этом филиале или оно отключено.",
+  'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Заказы персонала на этом киоске отключены. Обновите меню.",
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "Баннер QR-меню не может быть видео; выберите изображение или карточку товара.",
 };
 
 export default sozluk;

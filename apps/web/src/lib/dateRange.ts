@@ -6,7 +6,7 @@
 import { addDays, dayKey, fmtDate, startOfWeek } from './format';
 import { t, tx } from '../i18n';
 
-export type RangePreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'last7' | 'last30' | 'last60' | 'last90' | 'custom';
+export type RangePreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'last7' | 'last30' | 'last60' | 'last90' | 'last12m' | 'last24m' | 'custom';
 
 export const RANGE_PRESET_LABEL: Record<RangePreset, string> = {
   today: tx('Bugün'),
@@ -19,6 +19,8 @@ export const RANGE_PRESET_LABEL: Record<RangePreset, string> = {
   last30: tx('Son 30 gün'),
   last60: tx('Son 60 gün'),
   last90: tx('Son 90 gün'),
+  last12m: tx('Son 12 ay'),
+  last24m: tx('Son 24 ay'),
   custom: tx('Özel aralık'),
 };
 
@@ -40,6 +42,9 @@ export function parseDay(day: string): Date {
 export function daysInRange(r: DayRange): number {
   return Math.round((parseDay(r.to).getTime() - parseDay(r.from).getTime()) / 86_400_000) + 1;
 }
+
+/** Aynı gün, yıllar önce; 29 Şubat'ın karşılığı 28 Şubat'tır. */
+const yearsBefore = (d: Date, n: number) => new Date(d.getFullYear() - n, d.getMonth(), Math.min(d.getDate(), new Date(d.getFullYear() - n, d.getMonth() + 1, 0).getDate()));
 
 export function presetRange(preset: Exclude<RangePreset, 'custom'>, now = new Date()): DayRange {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -68,6 +73,10 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, now = new Da
       return { from: dayKey(addDays(today, -59)), to: dayKey(today) };
     case 'last90':
       return { from: dayKey(addDays(today, -89)), to: dayKey(today) };
+    case 'last12m':
+      return { from: dayKey(addDays(yearsBefore(today, 1), 1)), to: dayKey(today) };
+    case 'last24m':
+      return { from: dayKey(addDays(yearsBefore(today, 2), 1)), to: dayKey(today) };
   }
 }
 

@@ -1,0 +1,178 @@
+/**
+ * Misafirin oturumsuz rezervasyon sayfası (docs/sozlesme/rezervasyon.md bölüm 8): kişi, gün ve boş saat
+ * seçilir, istek işletmeye düşer. İkinci sayfa isteğin durumunu gösterir ve misafirin iptal etmesini sağlar.
+ */
+import { Alert, Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+
+import { ApiError } from '../../api/client';
+import { errorText, Loading } from '../../components/common';
+import { t } from '../../i18n';
+import { fmtLongDay } from '../../lib/format';
+import { useSafePost } from '../../lib/safePost';
+import { useSession } from '../../lib/session';
+import { AuthShell } from '../auth/AuthShell';
+
+interface Page {
+  businessName: string;
+  branchName: string;
+  phone: string | null;
+  address: string | null;
+  today: string;
+  lastDay: string;
+  closedDays: string[];
+  maxParty: number;
+  note: string | null;
+}
+interface Request {
+  ref: string;
+  status: 'PENDING' | 'CONFIRMED' | 'SEATED' | 'CANCELLED' | 'REJECTED' | 'CLOSED';
+  day: string;
+  time: string;
+  partySize: number;
+  businessName: string;
+  branchName: string;
+  phone: string | null;
+  canCancel: boolean;
+}
+
+const PUBLIC = { account: false } as const;
+const BASE = '/public/rezervasyon/';
+const noon = (day: string) => `${day}T12:00:00`;
+const placeOf = (x: { businessName: string; branchName: string }) => (x.branchName && x.branchName !== x.businessName ? `${x.businessName} · ${x.branchName}` : x.businessName);
+const Call = ({ phone }: { phone: string }) => <Typography variant="body2">{t('Telefon:')}{' '}<a href={`tel:${phone.replace(/[^\d+]/g, '')}`} dir="ltr">{phone}</a></Typography>;
+
+function RequestForm({ token, page }: { token: string; page: Page }) {
+  const { api } = useSession();
+  const go = useNavigate();
+  const [party, setParty] = useState(Math.min(2, page.maxParty));
+  const [day, setDay] = useState('');
+  const [picked, setPicked] = useState('');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [note, setNote] = useState('');
+  const inRange = !!day && day >= page.today && day <= page.lastDay;
+  const shut = page.closedDays.includes(day);
+  const path = BASE + encodeURIComponent(token);
+  const slots = useQuery({
+    queryKey: ['public-rezervasyon-saat', token, day, party],
+    queryFn: () => api.get<{ day: string; times: string[] }>(`${path}/slots?day=${day}&partySize=${party}`, PUBLIC),
+    enabled: inRange && !shut,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  // Başka günün saatleri yeni günmüş gibi seçilemesin.
+  const times = slots.data && !slots.isPlaceholderData ? slots.data.times : [];
+  const time = times.includes(picked) ? picked : '';
+  const safe = useSafePost();
+  const send = useMutation({
+    mutationFn: () => safe.post<Request>({ post: <T,>(p: string, b?: unknown) => api.post<T>(p, b, PUBLIC) } as Pick<typeof api, 'post'>, path, { day, time, partySize: party, name: name.trim(), phone: phone.trim(), ...(note.trim() ? { note: note.trim() } : {}) }),
+    onSuccess: (r) => go(`/rezervasyon/istek/${encodeURIComponent(r.ref)}`, { replace: true }),
+    // Saat bu arada dolduysa liste tazelenir.
+    onError: (e) => { if (e instanceof ApiError && e.status === 409) void slots.refetch(); },
+  });
+  const uncertain = send.isError && safe.uncertain();
+  const ready = !!time && name.trim().length > 1 && phone.replace(/\D/g, '').length >= 10;
+  return (
+    <Stack spacing={2} component="form" onSubmit={(e) => { e.preventDefault(); if (ready || uncertain) send.mutate(); }}>
+      {page.note && <Alert severity="info">{page.note}</Alert>}
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+        <TextField select label={t('Kaç kişi')} value={party} disabled={uncertain} onChange={(e) => setParty(Number(e.target.value))} sx={{ flex: 1 }}>
+          {Array.from({ length: page.maxParty }, (_, i) => i + 1).map((n) => <MenuItem key={n} value={n}>{t('{n} kişi', { n })}</MenuItem>)}
+        </TextField>
+        <TextField type="date" label={t('Gün')} value={day} disabled={uncertain} onChange={(e) => setDay(e.target.value)} sx={{ flex: 1 }} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: page.today, max: page.lastDay } }} />
+      </Stack>
+      {day && !inRange && <Alert severity="warning">{t('{ilk} ile {son} arasında bir gün seçin.', { ilk: fmtLongDay(noon(page.today)), son: fmtLongDay(noon(page.lastDay)) })}</Alert>}
+      {inRange && shut && <Alert severity="info">{t('Bu gün kapalıyız. Başka bir gün seçin.')}</Alert>}
+      {inRange && !shut && (
+        <Box role="group" aria-label={t('Boş saatler')}>
+          <Typography variant="subtitle2" gutterBottom>{t('Boş saatler')} · {fmtLongDay(noon(day))}</Typography>
+          {slots.isError ? <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => slots.refetch()}>{t('Yeniden dene')}</Button>}>{errorText(slots.error)}</Alert>
+            : slots.isPending || slots.isPlaceholderData ? <Loading />
+              : !times.length ? <Alert severity="info">{t('Bu gün {n} kişilik boş saat yok. Başka bir gün ya da kişi sayısı deneyin.', { n: party })}</Alert>
+                : (
+                  <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 1 }}>
+                    {times.map((x) => <Button key={x} type="button" disabled={uncertain} variant={x === time ? 'contained' : 'outlined'} aria-pressed={x === time} onClick={() => setPicked(x)} sx={{ minHeight: 44 }}>{x}</Button>)}
+                  </Box>
+                )}
+        </Box>
+      )}
+      <TextField label={t('Adınız soyadınız')} value={name} disabled={uncertain} onChange={(e) => setName(e.target.value)} autoComplete="name" required slotProps={{ htmlInput: { maxLength: 60 } }} />
+      <TextField label={t('Cep telefonunuz')} type="tel" value={phone} disabled={uncertain} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" required slotProps={{ htmlInput: { maxLength: 20 } }} />
+      <TextField label={t('Notunuz (isteğe bağlı)')} value={note} disabled={uncertain} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+      <Typography variant="body2" color="text.secondary">{t('Adınız ve telefonunuz bu rezervasyon için {isletme} işletmesine iletilir. Silinmesini işletmeden isteyebilirsiniz.', { isletme: page.businessName })}</Typography>
+      {send.error && !uncertain && <Alert severity="error">{errorText(send.error)}</Alert>}
+      {uncertain && <Alert severity="warning">{t('Yanıt gelmedi, istek ulaşmış olabilir. Yeniden gönderin; ikinci kayıt açılmaz.')}</Alert>}
+      <Button type="submit" variant="contained" size="large" disabled={!(ready || uncertain) || send.isPending}>{uncertain ? t('Yeniden gönder') : t('Rezervasyon iste')}</Button>
+    </Stack>
+  );
+}
+
+export function RezervasyonPage() {
+  const { token = '' } = useParams();
+  const { api } = useSession();
+  const q = useQuery({ queryKey: ['public-rezervasyon', token], queryFn: () => api.get<Page>(BASE + encodeURIComponent(token), PUBLIC), retry: false });
+  return (
+    <AuthShell title={t('Rezervasyon')} subtitle={q.data ? placeOf(q.data) : undefined} wide>
+      {q.isPending && <Loading />}
+      {q.error && <Alert severity="error">{errorText(q.error)}</Alert>}
+      {q.data && (
+        <Stack spacing={2}>
+          {(q.data.address || q.data.phone) && (
+            <Box>
+              {q.data.address && <Typography variant="body2" color="text.secondary">{q.data.address}</Typography>}
+              {q.data.phone && <Call phone={q.data.phone} />}
+            </Box>
+          )}
+          <RequestForm token={token} page={q.data} />
+        </Stack>
+      )}
+    </AuthShell>
+  );
+}
+
+export function RezervasyonIstekPage() {
+  const { reference = '' } = useParams();
+  const { api } = useSession();
+  const cache = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const key = ['public-rezervasyon-istek', reference];
+  const path = `${BASE}istek/${encodeURIComponent(reference)}`;
+  // İşletme onaylayınca misafir sayfayı yenilemeden görür.
+  const q = useQuery({ queryKey: key, queryFn: () => api.get<Request>(path, PUBLIC), retry: false, refetchInterval: (x) => (x.state.data?.canCancel ? 30_000 : false) });
+  const cancel = useMutation({ mutationFn: () => api.post<Request>(`${path}/cancel`, {}, PUBLIC), onSuccess: (r) => { cache.setQueryData(key, r); setAsking(false); } });
+  const r = q.data;
+  const status = r && {
+    PENDING: { severity: 'info' as const, text: t('İsteğiniz işletmeye ulaştı, onay bekliyor. Onaylanınca bu sayfada görürsünüz.') },
+    CONFIRMED: { severity: 'success' as const, text: t('Rezervasyonunuz onaylandı. Sizi bekliyoruz.') },
+    SEATED: { severity: 'success' as const, text: t('Hoş geldiniz, afiyet olsun.') },
+    CANCELLED: { severity: 'warning' as const, text: t('Rezervasyon iptal edildi.') },
+    REJECTED: { severity: 'warning' as const, text: t('İşletme bu saat için rezervasyon alamadı.') },
+    CLOSED: { severity: 'info' as const, text: t('Bu rezervasyon kapandı.') },
+  }[r.status];
+  return (
+    <AuthShell title={t('Rezervasyonunuz')} subtitle={r ? placeOf(r) : undefined} wide>
+      {q.isPending && <Loading />}
+      {q.error && !r && <Alert severity="error">{errorText(q.error)}</Alert>}
+      {r && status && (
+        <Stack spacing={2}>
+          <Typography variant="h6" component="p">{fmtLongDay(noon(r.day))} · {r.time} · {t('{n} kişi', { n: r.partySize })}</Typography>
+          <Alert severity={status.severity} role="status">{status.text}</Alert>
+          {r.phone && <Call phone={r.phone} />}
+          {r.canCancel && <Typography variant="body2" color="text.secondary">{t('Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler ya da iptal edersiniz.')}</Typography>}
+          {cancel.error && <Alert severity="error">{errorText(cancel.error)}</Alert>}
+          {r.canCancel && !asking && <Button color="error" sx={{ alignSelf: 'flex-start' }} onClick={() => setAsking(true)}>{t('Rezervasyonu iptal et')}</Button>}
+          {r.canCancel && asking && (
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" role="group" aria-label={t('Rezervasyon iptal edilsin mi?')}>
+              <Typography>{t('Rezervasyon iptal edilsin mi?')}</Typography>
+              <Button color="error" variant="contained" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{t('Evet, iptal et')}</Button>
+              <Button disabled={cancel.isPending} onClick={() => setAsking(false)}>{t('Vazgeç')}</Button>
+            </Stack>
+          )}
+        </Stack>
+      )}
+    </AuthShell>
+  );
+}

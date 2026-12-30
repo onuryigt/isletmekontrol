@@ -134,7 +134,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     bridgeMode: bridgeMode(),
     bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
-    acceptsTypeName: true, acceptsPrepTime: true, prepMinutes: PREP_MINUTES, acceptsZones: true, acceptsEverywhereZone: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, zonesActive: await zonesOn(tx, s),
+    acceptsTypeName: true, acceptsPrepTime: true, prepMinutes: PREP_MINUTES, acceptsZones: true, acceptsEverywhereZone: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsCustomerTaxes: true, zonesActive: await zonesOn(tx, s),
     canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id), courierLate: all.filter(d => waiting(d).courierLate).map(d => d.id)
   };
   if (ctx) return base;
@@ -229,6 +229,31 @@ async function marketplaceInbox(tx: Tx, { accountId, branchId }: StaffCtx, platf
   return channels.length || pending || cancelled ? { channels, pending, cancelled } : undefined;
 }
 
+/** Gelen arama bu süre boyunca kartta görünür, sonra kaçan aramalara geçer. */
+const CALL_LIVE_MS = 5 * 60_000;
+const MISSED_CALL_MS = 24 * 60 * 60_000;
+const MISSED_CALL_LIMIT = 50;
+
+/** Son 24 saatte yanıtlanmadan süresi geçen telefon aramaları, en yenisi önce. */
+async function missedCalls(tx: Tx, s: { accountId: string; branchId: string }, now = Date.now()) {
+  const rows = await tx.posServiceCall.findMany({
+    where: { branchId: s.branchId, kind: 'PHONE', answeredAt: null, phoneCipher: { not: null }, createdAt: { gte: new Date(now - MISSED_CALL_MS), lt: new Date(now - CALL_LIVE_MS) } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: MISSED_CALL_LIMIT,
+  });
+  return rows.map((c) => ({ id: c.id, phone: openConnectionSecret<string>(connectionId(s, c.id), c.phoneCipher!), createdAt: c.createdAt }));
+}
+
+/** Bir numaraya dönülünce aynı numaranın daha eski yanıtsız aramaları da kapanır. Numara şifreli durduğu için tek tek açılıp bakılır. */
+export async function closeOlderCalls(tx: Tx, s: { accountId: string; branchId: string }, id: string) {
+  const call = await tx.posServiceCall.findFirst({ where: { id, branchId: s.branchId, kind: 'PHONE', phoneCipher: { not: null } } });
+  if (!call) return;
+  const phoneOf = (c: { id: string; phoneCipher: string | null }) => openConnectionSecret<string>(connectionId(s, c.id), c.phoneCipher!);
+  const phone = phoneOf(call);
+  const older = await tx.posServiceCall.findMany({ where: { branchId: s.branchId, kind: 'PHONE', answeredAt: null, phoneCipher: { not: null }, createdAt: { lte: call.createdAt } }, orderBy: { createdAt: 'desc' }, take: 500 });
+  const same = older.filter((c) => phoneOf(c) === phone).map((c) => c.id);
+  if (same.length) await tx.posServiceCall.updateMany({ where: { branchId: s.branchId, id: { in: same }, answeredAt: null }, data: { answeredAt: new Date() } });
+}
+
 export async function inbox(tx: Tx, ctx: StaffCtx) {
   const { branchId } = ctx;
   const { settings: prefs } = await terminalSettings(tx, ctx.terminalId);
@@ -244,7 +269,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   const calls = await tx.posServiceCall.findMany({
     where: { branchId, answeredAt: null, OR: [
       ...(receives ? [{ kind: { not: 'PHONE' } }] : []),
-      ...(cfg.branch.phone ? [{ kind: 'PHONE', createdAt: { gte: new Date(Date.now() - 300_000) } }] : []),
+      ...(cfg.branch.phone ? [{ kind: 'PHONE', createdAt: { gte: new Date(Date.now() - CALL_LIVE_MS) } }] : []),
     ] },
     orderBy: { createdAt: 'asc' },
   });
@@ -263,6 +288,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
       id: c.id, kind: c.kind, tableId: c.tableId, table: name(c.tableId), createdAt: c.createdAt,
       phone: c.phoneCipher ? openConnectionSecret<string>(connectionId(ctx, c.id), c.phoneCipher) : null
     })),
+    ...(cfg.branch.phone ? { missedCalls: await missedCalls(tx, ctx) } : {}),
     requests: requests.map(r => ({ id: r.id, selection: storedCart(r.selection)[0],
       lines: storedCart(r.selection).map(l => {
         const item = names.get(l.menuItemId);
@@ -326,7 +352,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   const fallbackReceivers = terminals.filter(t => !t.chosen).map(t => t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, acceptsEverywhereZone: true, channelRank: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsWideImage: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: { ...cfg.branch, courierMinutes: cfg.branch.courierMinutes ?? 0 }, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, acceptsEverywhereZone: true, channelRank: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsCustomerTaxes: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsWideImage: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: { ...cfg.branch, courierMinutes: cfg.branch.courierMinutes ?? 0 }, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };
@@ -342,20 +368,38 @@ export function reportItems(raw: unknown): string[] {
   return ids;
 }
 
+/** Raporun menü süzgeci: görünüm kimliği ya da ana menü için `main`. */
+export function reportMenu(raw: unknown): string | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  if (raw !== 'main' && !isUUID(raw)) throw new BadRequestException('Menü süzgeci geçersiz.');
+  return String(raw).toLowerCase();
+}
+
 /**
  * QR menü raporu. `items` verilirse tıklama, ürün, kategori ve saat sayıları yalnız
  * o ürünleri sayar; menü açılışı, doluluk ve görüşler ürüne bağlı olmadığından değişmez.
+ * `menu` açılış, tıklama, oturum ve saatleri tek menüye daraltır; görüşler menüye bağlı değildir.
  */
-export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string, items: string[] = [], seen?: boolean) {
+export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string, items: string[] = [], seen?: boolean, menu?: string) {
   const asOf = new Date();
   const { branchId } = s;
   if (items.length && await tx.posMenuItem.count({ where: { businessId: s.businessId, id: { in: items } } }) !== items.length) throw new NotFoundException('Ürün bulunamadı.');
+  const views = await tx.posQrMenuView.findMany({ where: { accountId: s.accountId, branchId }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, archivedAt: true } });
+  if (menu && menu !== 'main' && !views.some(v => v.id === menu)) throw new NotFoundException('Menü görünümü bulunamadı.');
   const today = localClock(new Date(), s.timezone).day;
   const [y, m, d] = today.split('-').map(Number);
   const range = deliveryReportRange(from ?? (to ? undefined : new Date(Date.UTC(y, m - 1, d - 29)).toISOString().slice(0, 10)), to, s.timezone);
   const createdAt = { gte: range.fromAt, lt: range.until };
+  const perMenu = await tx.posQrVisit.groupBy({ by: ['menuKnown', 'menuId'], where: { branchId, createdAt }, _count: { _all: true, itemId: true } });
+  const menuRow = (id: string | null, name: string | null) => {
+    const n = perMenu.find(x => x.menuKnown && x.menuId === id)?._count;
+    return { id, name, opens: (n?._all ?? 0) - (n?.itemId ?? 0), clicks: n?.itemId ?? 0 };
+  };
+  // Kaldırılan görünüm ancak bu aralıkta kaydı varsa listelenir.
+  const menus = [menuRow(null, null), ...views.map(v => ({ ...menuRow(v.id, v.name), gone: !!v.archivedAt })).filter(v => !v.gone || v.opens + v.clicks).map(({ gone: _gone, ...v }) => v)];
+  const menuUnknown = perMenu.filter(x => !x.menuKnown).reduce((n, x) => n + x._count._all, 0);
   const visits = await tx.posQrVisit.findMany({
-    where: { branchId, createdAt, ...(items.length ? { OR: [{ itemId: null }, { itemId: { in: items } }] } : {}) },
+    where: { branchId, createdAt, ...(menu ? { menuKnown: true, menuId: menu === 'main' ? null : menu } : {}), ...(items.length ? { OR: [{ itemId: null }, { itemId: { in: items } }] } : {}) },
     select: { itemId: true, sessionHash: true, occupancyBp: true, createdAt: true },
   });
   const allFeedback = await tx.posQrFeedback.findMany({
@@ -422,7 +466,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const byCategory = new Map<string, number>();
   for (const p of productRows) byCategory.set(p.category ?? '', (byCategory.get(p.category ?? '') ?? 0) + p.clicks);
   return {
-    range: { from: range.from, to: range.to }, items, asOf,
+    range: { from: range.from, to: range.to }, items, menu: menu ?? null, menuName: views.find(v => v.id === menu)?.name ?? null, menus, menuUnknown, asOf,
     totals: {
       opens, clicks, sessions: new Set(visits.filter(v => !items.length || v.itemId).map(v => v.sessionHash)).size, feedback: allFeedback.length, unseen: allFeedback.filter(f => !f.seenAt).length,
       avgStars: rated.length ? Math.round(rated.reduce((n, f) => n + f.stars!, 0) * 10 / rated.length) / 10 : null,

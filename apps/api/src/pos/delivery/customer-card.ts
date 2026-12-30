@@ -48,20 +48,24 @@ export type CustomerTax = ReturnType<typeof taxOf>;
 export const readTax = (s: Scope, c: Pick<PosCustomer, 'id' | 'taxCipher'>) => (c.taxCipher ? openConnectionSecret<CustomerTax>(taxKey(s, c.id), c.taxCipher) : null);
 
 /** Kartın ek bilgileri; hepsi kişisel veridir, yalnız şifreli durur. */
-export const DETAILS = ['email', 'gender', 'extra'] as const;
-type Details = { email: string | null; gender: string | null; extra: { label: string; value: string }[] };
+export const DETAILS = ['email', 'gender', 'extra', 'taxes'] as const;
+type Details = { email: string | null; gender: string | null; extra: { label: string; value: string }[]; taxes: ({ label: string } & CustomerTax)[] };
 export function readDetails(s: Scope, c: Pick<PosCustomer, 'id' | 'detailsCipher'>): Details {
-  return { email: null, gender: null, extra: [], ...(c.detailsCipher ? openConnectionSecret<Partial<Details>>(detailsKey(s, c.id), c.detailsCipher) : {}) };
+  return { email: null, gender: null, extra: [], taxes: [], ...(c.detailsCipher ? openConnectionSecret<Partial<Details>>(detailsKey(s, c.id), c.detailsCipher) : {}) };
 }
 /** Gönderilmeyen bilgi kayıtlı değeriyle kalır; hiçbiri kalmadıysa sütun boşalır. */
 function sealDetails(s: Scope, id: string, known: Row | null, dto: CardFields) {
-  const now = known ? readDetails(s, known) : { email: null, gender: null, extra: [] };
+  const now = known ? readDetails(s, known) : { email: null, gender: null, extra: [], taxes: [] };
   const extra = dto.extra === undefined ? now.extra : (dto.extra ?? []).map(x => ({ label: clean(x.label), value: clean(x.value) }));
   if (new Set(extra.map(x => foldTr(x.label))).size < extra.length) {
     throw new BadRequestException({ statusCode: 400, code: 'CUSTOMER_EXTRA_REPEATED', message: tmsg('Aynı ek alan iki kez yazılmış.') });
   }
-  const next: Details = { email: dto.email === undefined ? now.email : dto.email, gender: dto.gender === undefined ? now.gender : dto.gender, extra };
-  return next.email || next.gender || extra.length ? sealConnectionSecret(detailsKey(s, id), next) : null;
+  const taxes = dto.taxes === undefined ? now.taxes : (dto.taxes ?? []).map(x => ({ label: clean(x.label), ...taxOf(x) }));
+  if (new Set(taxes.map(x => foldTr(x.label))).size < taxes.length) {
+    throw new BadRequestException({ statusCode: 400, code: 'CUSTOMER_TAX_REPEATED', message: tmsg('Aynı adlı iki fatura kaydı var.') });
+  }
+  const next: Details = { email: dto.email === undefined ? now.email : dto.email, gender: dto.gender === undefined ? now.gender : dto.gender, extra, taxes };
+  return next.email || next.gender || extra.length || taxes.length ? sealConnectionSecret(detailsKey(s, id), next) : null;
 }
 
 const PARTY = { id: true, name: true, taxId: true, taxOffice: true, city: true } as const;
@@ -152,6 +156,25 @@ async function memberCard(tx: Tx, s: CardScope, member: NonNullable<Links['membe
   if (own) return own;
   const linked = await tx.posCustomer.findMany({ where: { ...at, memberId: member.id }, take: 2 });
   return linked.length === 1 ? linked[0] : null;
+}
+
+/** Fatura penceresinde seçilecek alıcılar: önerilen (`label: null`) ve kartın ek fatura kayıtları. */
+export async function ticketBuyers(tx: Tx, s: CardScope, ticketId: string) {
+  const buyer = await ticketBuyer(tx, s, ticketId);
+  const first = buyer ? [{ label: null, ...buyer }] : [];
+  // Borcu cariye yazılmış adisyonun faturası yalnız o cariye kesilir.
+  const owed = await tx.posTicketPayment.count({ where: { ticketId, status: 'SUCCESS', partyId: { not: null } } });
+  const c = owed ? null : await ticketCustomer(tx, s, ticketId);
+  return [...first, ...(c ? readDetails(s, c).taxes.map(x => ({ source: 'CUSTOMER' as const, ...x })) : [])];
+}
+
+/** Karta bağlı indirimler: müşterinin türüne ya da üyesine tanımlanmış açık kampanyalar. */
+async function ownPromotions(tx: Tx, s: CardScope, c: PosCustomer, member: Links['member']) {
+  const mine = [...(c.typeId ? [{ customerTypeIds: { has: c.typeId } }] : []), ...(member ? [{ memberIds: { has: member.id } }] : [])];
+  return mine.length ? tx.posPromotion.findMany({
+    where: { businessId: s.businessId, active: true, archivedAt: null, AND: [{ OR: mine }, { OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }] }] },
+    select: { id: true, name: true }, orderBy: { name: 'asc' },
+  }) : [];
 }
 
 /** Adisyonun önerilen alıcısı. Borcu cariye yazıldıysa fatura yalnız o cariye kesilebilir. */
@@ -288,10 +311,12 @@ export async function customerDetail(tx: Tx, s: CardScope, id: string, mayBill: 
     ORDER BY t.opened_at DESC, t.id DESC LIMIT ${pageSize} OFFSET ${page * pageSize}`);
   const lines = orders.length ? await tx.posTicketLine.findMany({ where: { ticketId: { in: orders.map(o => o.ticketId) }, parentLineId: null, removedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { ticketId: true, name: true, quantity: true, total: true } }) : [];
   const total = Number(sum.total);
+  const { taxes, ...details } = readDetails(s, c);
   return {
     customer: {
-      id, name: c.name, code: c.code, ...readDetails(s, c), kind: c.kind, typeId: c.typeId, createdAt: c.createdAt, phone: openConnectionSecret<string>(connectionId(s, id), c.phoneCipher),
+      id, name: c.name, code: c.code, ...details, kind: c.kind, typeId: c.typeId, createdAt: c.createdAt, phone: openConnectionSecret<string>(connectionId(s, id), c.phoneCipher),
       tax: mayBill ? readTax(s, c) : null, billing: mayBill ? billing(s, c, links.party) : null, hasTax: !!c.taxCipher, ...linkView(links),
+      taxes: mayBill ? taxes : null, taxCount: taxes.length, promotions: await ownPromotions(tx, s, c, links.member),
       /** Üye bağı elle mi kuruldu; değilse aynı telefondan bulundu. */
       memberLinked: !!links.member && links.member.id === c.memberId,
       addresses: addresses.map(a => ({ id: a.id, address: a.address, neighborhood: a.neighborhood, note: a.note, location: a.location, expiresAt: a.expiresAt, label: a.label,

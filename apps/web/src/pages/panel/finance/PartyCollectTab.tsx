@@ -90,10 +90,12 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
   const cut = discount.trim() ? kurusOf(discount) : 0;
   const tickets = picked.length ? spread(picked, value) : [];
   const advance = picked.length ? 0 : Math.max(0, value - debt);
+  /** Para alınmadan silinen borç. */
+  const wipe = !!sheet.fullDiscount && value > 0 && cut === value;
   const problem =
     cut === null ? t('İndirim tutarı geçersiz.')
       : value > 0 && tickets === null ? t('Tutar seçilen adisyonlardan fazla. Tutarı azaltın ya da başka adisyon seçin.')
-        : value > 0 && cut >= value ? t('İndirim tutardan küçük olmalı.')
+        : value > 0 && cut >= value && !wipe ? t('İndirim tutardan küçük olmalı.')
           : cut > 0 && value > debt ? t('İndirimli tahsilat borcu aşamaz.')
             : null;
 
@@ -119,7 +121,7 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
     onDone('');
     collect.mutate(body, {
       onSettled: () => { sending.current = false; },
-      onSuccess: (r) => finish([r.duplicate ? t('Tahsilat daha önce kaydedilmiş: {tutar}', { tutar: fmtMoney(r.net) }) : t('{tutar} tahsil edildi', { tutar: fmtMoney(r.net) }), resultText(r)].filter(Boolean).join(' · ')),
+      onSuccess: (r) => finish([!r.net ? t('Borç silindi, para alınmadı.') : r.duplicate ? t('Tahsilat daha önce kaydedilmiş: {tutar}', { tutar: fmtMoney(r.net) }) : t('{tutar} tahsil edildi', { tutar: fmtMoney(r.net) }), resultText(r)].filter(Boolean).join(' · ')),
       onError: (e) => {
         onStale();
         if (answerLost(e)) return setLost({ body, missing: false });
@@ -134,13 +136,13 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
     });
   };
   const submit = () => {
-    if (!value || problem || !tickets || !method) return;
+    if (!value || problem || !tickets || !method || (wipe && !note.trim())) return;
     send({ clientRequestId: newOpId(), amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}), expectedBalance: sheet.totals.balance, tickets });
   };
   const ask = () => {
     if (!lost) return;
     check.mutate(lost.body.clientRequestId, {
-      onSuccess: (r) => (r.recorded ? finish(r.reversed ? t('Tahsilat kaydedilmiş, sonra geri alınmış.') : t('Tahsilat kaydedilmiş: {tutar}', { tutar: fmtMoney(r.net ?? 0) })) : setLost({ ...lost, missing: true })),
+      onSuccess: (r) => (r.recorded ? finish(r.reversed ? t('Tahsilat kaydedilmiş, sonra geri alınmış.') : r.net === 0 ? t('Borç silindi, para alınmadı.') : t('Tahsilat kaydedilmiş: {tutar}', { tutar: fmtMoney(r.net ?? 0) })) : setLost({ ...lost, missing: true })),
     });
   };
   const allDue = sheet.items.filter((r) => r.due > 0);
@@ -163,16 +165,17 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
       )}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}><MoneyField label={t('Tutar')} value={amount} onChange={(v) => { setAmount(v); setAdvanceOk(false); setDropped(false); }} disabled={locked} required fullWidth /></Grid>
-        {sheet.canDiscount && <Grid size={{ xs: 12, sm: 6, md: 3 }}><MoneyField label={t('İndirim (isteğe bağlı)')} value={discount} onChange={setDiscount} disabled={locked} helperText={cut && value > cut ? t('Alınacak para: {tutar}', { tutar: fmtMoney(value - cut) }) : t('Tutarın içindedir, borcu kapatır.')} fullWidth /></Grid>}
+        {sheet.canDiscount && <Grid size={{ xs: 12, sm: 6, md: 3 }}><MoneyField label={t('İndirim (isteğe bağlı)')} value={discount} onChange={setDiscount} disabled={locked} helperText={wipe ? t('Para alınmaz, borcun bu kısmı silinir. Nedenini nota yazın.') : cut && value > cut ? t('Alınacak para: {tutar}', { tutar: fmtMoney(value - cut) }) : t('Tutarın içindedir, borcu kapatır.')} fullWidth /></Grid>}
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <TextField select size="small" label={t('Yöntem')} value={method} onChange={(e) => setMethod(e.target.value)} disabled={locked} helperText={t('Nakit ve kart kasadan alınır.')} fullWidth>
             {sheet.methods.map((m) => <MenuItem key={m.key} value={m.key}>{m.label}</MenuItem>)}
           </TextField>
         </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} disabled={locked} slotProps={{ htmlInput: { maxLength: 200 } }} fullWidth /></Grid>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField size="small" label={t('Not')} required={wipe} value={note} onChange={(e) => setNote(e.target.value)} disabled={locked} slotProps={{ htmlInput: { maxLength: 200 } }} fullWidth /></Grid>
       </Grid>
       {dropped && !lost && <Alert severity="warning">{t('Seçtiğiniz adisyon bu arada kapandı. Adisyonu ve tutarı yeniden seçin.')}</Alert>}
-      {problem && <Alert severity="warning">{problem}</Alert>}
+      {/* Sonuç belirsizken borç arkada kapanmış olabilir; form kilitliyken tutar uyarısı yanıltır. */}
+      {problem && !lost && <Alert severity="warning">{problem}</Alert>}
       {!problem && advance > 0 && <FormControlLabel sx={touch} control={<Checkbox checked={advanceOk} disabled={locked} onChange={(_, on) => setAdvanceOk(on)} />} label={t('Borçtan fazla olan {tutar} avans olarak kalsın', { tutar: fmtMoney(advance) })} />}
       {lost ? (
         <Alert severity="warning">
@@ -187,7 +190,7 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
       ) : (
         <>
           <ErrorAlert error={collect.error} />
-          <Box><Button variant="contained" sx={touch} disabled={locked || !value || !!problem || !method || (advance > 0 && !advanceOk)} onClick={submit}>{collect.isPending ? t('Kaydediliyor…') : t('Tahsil et')}</Button></Box>
+          <Box><Button variant="contained" sx={touch} disabled={locked || !value || !!problem || !method || (advance > 0 && !advanceOk) || (wipe && !note.trim())} onClick={submit}>{collect.isPending ? t('Kaydediliyor…') : wipe ? t('Borcu sil') : t('Tahsil et')}</Button></Box>
         </>
       )}
     </Stack>
@@ -201,7 +204,7 @@ function RecentCollections({ partyId, sheet, path, branchName, onDone }: { party
   const [undo, setUndo] = useState<PosStatementRow | null>(null);
   const reverse = useAccountMutation((api, v: { id: string; reason: string }) => api.post<{ duplicate?: boolean }>(`${path}/collections/${v.id}/reverse`, { reason: v.reason }), COLLECTION_INVALIDATE);
   const labels = sheet.methods.map((m) => m.label);
-  const rows = (st.data?.pos?.rows ?? []).filter((r) => r.kind === 'COLLECTION' && r.credit > 0 && r.branchName === branchName && labels.includes(r.methodLabel ?? '')).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10);
+  const rows = (st.data?.pos?.rows ?? []).filter((r) => r.kind === 'COLLECTION' && r.credit >= 0 && !r.debit && r.branchName === branchName && labels.includes(r.methodLabel ?? '')).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10);
   if (st.error) return <ErrorAlert error={st.error} onRetry={() => void st.refetch()} />;
   if (!rows.length) return null;
   return (
@@ -214,7 +217,7 @@ function RecentCollections({ partyId, sheet, path, branchName, onDone }: { party
               <Typography variant="caption" color="text.secondary">{[fmtDateTime(r.createdAt), r.byName].filter(Boolean).join(' · ')}</Typography>
             </Box>
             <Typography variant="body2" sx={{ ...NUM, ...(r.reversed ? { textDecoration: 'line-through' } : {}) }}>{fmtMoney(r.credit)}</Typography>
-            {r.reversed ? <Chip size="small" label={t('Geri alındı|tahsilat')} /> : sheet.canReverseCollection && <Button color="error" sx={touch} aria-label={t('{tutar} tahsilatını geri al', { tutar: fmtMoney(r.credit) })} onClick={() => { reverse.reset(); setUndo(r); }}>{t('Geri al')}</Button>}
+            {r.reversed ? <Chip size="small" label={t('Geri alındı|tahsilat')} /> : sheet.canReverseCollection && <Button color="error" sx={touch} aria-label={r.credit ? t('{tutar} tahsilatını geri al', { tutar: fmtMoney(r.credit) }) : t('Silinen borcu geri al')} onClick={() => { reverse.reset(); setUndo(r); }}>{t('Geri al')}</Button>}
           </Box>
         ))}
       </Box>
@@ -223,7 +226,7 @@ function RecentCollections({ partyId, sheet, path, branchName, onDone }: { party
           open
           danger
           title={t('Tahsilat geri alınsın mı?')}
-          text={t('{tutar} tahsilat iptal olur, kapattığı adisyonlar yeniden açılır. Parayı müşteriye iade etmek size kalır.', { tutar: fmtMoney(undo.credit) })}
+          text={!undo.credit ? t('Silinen borç geri gelir, kapattığı adisyonlar yeniden açılır.') : t('{tutar} tahsilat iptal olur, kapattığı adisyonlar yeniden açılır. Parayı müşteriye iade etmek size kalır.', { tutar: fmtMoney(undo.credit) })}
           confirmLabel={t('Tahsilatı geri al')}
           busy={reverse.isPending}
           error={reverse.error}

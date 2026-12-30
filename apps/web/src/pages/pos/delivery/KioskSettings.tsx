@@ -17,10 +17,13 @@ type HomeRef = { kind: 'CATEGORY' | 'ITEM'; id: string };
 export interface KioskState {
   outOfService: boolean; idleSeconds: number | null; callNumber: 'OFF' | 'OPTIONAL' | 'REQUIRED'; callNumberKind: 'MARKER' | 'TABLE'; askPlace: boolean; suggestions: boolean;
   memberLogin?: 'OFF' | 'CARD' | 'SMS' | 'BOTH'; memberSpend?: boolean;
+  /** Yalnız yanıtta varsa gösterilir: kioska özel menüler ve personel siparişinin türü. */
+  menuIds?: string[]; staffOrderType?: string | null;
   /** Yalnız yanıtta varsa gönderilir. */
   receiptFooter?: string | null;
   priceSource?: string | null; theme: string | null; color: string | null; categoryIds: string[]; home: HomeRef[];
 }
+type Choices = { menus: { id: string; name: string }[]; orderTypes: string[] };
 const HOME_LIMIT = 9;
 const keyOf = (h: HomeRef) => `${h.kind}:${h.id}`;
 
@@ -53,6 +56,7 @@ export function KioskSettings({ branchId, businessId, priceSources, menuColor, m
   const path = `/pos/delivery/${branchId}/kiosk`;
   const q = useAccountQuery<KioskState>('pos-kiosk-settings', path, true, [branchId]);
   const menuQ = usePosMenu(businessId);
+  const choices = useAccountQuery<Choices>('pos-kiosk-choices', path + '/choices', !!q.data?.menuIds, [branchId]).data;
   // Yalnız dokunulan alanlar: başka ekranda değişen ayar ezilmez.
   const [edit, setEdit] = useState<Partial<KioskState>>({});
   const [idle, setIdle] = useState<string | null>(null);
@@ -101,10 +105,15 @@ export function KioskSettings({ branchId, businessId, priceSources, menuColor, m
         {s.color !== null && <label>{t('Vurgu rengi')}<input type="color" value={s.color} onChange={(e) => set({ color: e.target.value })} /></label>}
       </div>
       <label><input type="checkbox" checked={s.askPlace} onChange={(e) => set({ askPlace: e.target.checked })} />{t('"Burada mı, paket mi" diye sor')}</label>
+      {s.askPlace && choices && <label>{t('Personel siparişi')}<select value={s.staffOrderType ?? ''} onChange={(e) => set({ staffOrderType: e.target.value || null })}>
+        <option value="">{t('Sorulmaz')}</option>{choices.orderTypes.map((x) => <option key={x} value={x}>{x}</option>)}</select>
+        <small>{choices.orderTypes.length ? t('Sipariş bu türle kasaya düşer, fiyatı değişmez; indirimi kasada siz verirsiniz.') : t('Önce satış ayarlarında bir sipariş türü ekleyin.')}</small></label>}
       <label><input type="checkbox" checked={s.suggestions} onChange={(e) => set({ suggestions: e.target.checked })} />{t('Ürün önerilerini göster')}</label>
     </div>
     {s.receiptFooter !== undefined && <label>{t('Fişin altındaki yazı')}<textarea maxLength={300} rows={2} value={s.receiptFooter ?? ''} onChange={(e) => set({ receiptFooter: e.target.value || null })} />
       <small>{t('Yalnız kiosk siparişinin fişinde basılır. Boşsa şubenin fiş yazısı kalır.')}</small></label>}
+    {choices && s.menuIds && (!!choices.menus.length || !!s.menuIds.length) && <PickList legend={t('Kiosk menüsü')} hint={t('Sırayla, saati uygun olan ilk menü gösterilir. Boşsa ya da hiçbiri açık değilse bütün menü görünür.')} add={t('Menü ekle')} limit={10}
+      value={s.menuIds} onChange={(menuIds) => set({ menuIds })} options={[{ label: t('Menüler'), rows: choices.menus.map((m) => ({ key: m.id, name: m.name })) }]} />}
     <PickList legend={t('Ana sayfa')} hint={t('Müşteri önce bunları görür; en çok 9 kategori ya da ürün. Boşsa menü doğrudan açılır.')} add={t('Ana sayfaya ekle')} limit={HOME_LIMIT}
       value={s.home.map(keyOf)} onChange={(keys) => set({ home: keys.map((k) => ({ kind: k.slice(0, k.indexOf(':')) as HomeRef['kind'], id: k.slice(k.indexOf(':') + 1) })) })}
       options={[{ label: t('Kategoriler'), rows: categories.map((c) => ({ ...c, key: 'CATEGORY:' + c.key })) }, { label: t('Ürünler'), rows: menu.items.filter((i) => !i.archived).map((i) => ({ key: 'ITEM:' + i.id, name: i.name })) }]} />

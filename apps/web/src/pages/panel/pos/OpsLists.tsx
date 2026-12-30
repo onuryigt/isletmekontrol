@@ -291,8 +291,9 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
   const parsed = type === 'PERCENT' ? (byCategory ? rateOf(value) : bpOf(value)) : kurusOf(value);
   const amount = parsed !== null && (parsed > 0 || byCategory) ? parsed : null;
   const categoryRates = byCategory ? rates.map((r) => ({ categoryId: r.categoryId, value: rateOf(r.text) })) : [];
-  const maxAmount = type === 'PERCENT' && !byCategory && maxText.trim() ? kurusOf(maxText) : null;
-  const badMax = type === 'PERCENT' && !byCategory && !!maxText.trim() && !(maxAmount && maxAmount > 0);
+  const cappable = type === 'PERCENT' && (!byCategory || !!data.discountRateCap);
+  const maxAmount = cappable && maxText.trim() ? kurusOf(maxText) : null;
+  const badMax = cappable && !!maxText.trim() && !(maxAmount && maxAmount > 0);
   const clash = data.discounts.some((d) => !d.archived && d.id !== discount?.id && fold(d.name) === fold(name));
   const problem = !name.trim()
     ? translate('İndirimin adını yazın.')
@@ -370,17 +371,17 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
                 sx={{ flex: 1 }}
               />
             </Stack>
-            {type === 'PERCENT' && !byCategory && (
+            {cappable && (
               <TextField
                 label={translate('Üst sınır')}
                 value={maxText}
                 onChange={(e) => setMaxText(e.target.value)}
                 error={badMax}
-                helperText={translate('Yüzde indirim tek seferde bu tutarı geçmez (ör. %50 ama en çok ₺100). Boş: sınırsız.')}
+                helperText={byCategory ? translate('Bu indirim bütün adisyonda bu tutarı geçmez; tutar kalemlere paylaştırılır. Boş: sınırsız.') : translate('Yüzde indirim tek seferde bu tutarı geçmez (ör. %50 ama en çok ₺100). Boş: sınırsız.')}
                 slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
               />
             )}
-            {scoped && type === 'PERCENT' && <CategoryRateFields businessId={data.business.id} rows={rates} tried={tried} capped={!rates.length && !!maxText.trim()} onChange={setRates} />}
+            {scoped && type === 'PERCENT' && <CategoryRateFields businessId={data.business.id} rows={rates} tried={tried} capped={!data.discountRateCap && !rates.length && !!maxText.trim()} onChange={setRates} />}
             <TextField select label={translate('Kapsam')} value={scope} onChange={(e) => setScope(e.target.value as DiscountScope)} helperText={translate(SCOPE_HINT[scope])}>
               {(Object.keys(DISCOUNT_SCOPE_LABEL) as DiscountScope[]).map((k) => (
                 <MenuItem key={k} value={k}>

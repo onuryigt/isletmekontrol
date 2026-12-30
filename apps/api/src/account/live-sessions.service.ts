@@ -8,9 +8,9 @@ import { Injectable } from '@nestjs/common';
 
 import type { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
-import { onCommit } from '../db/request-context';
+import { currentRequestMeta, onCommit } from '../db/request-context';
 import { personKey, type PosEvent, PosEventsService } from '../pos/events.service';
-import { memberSessionOpen, type UsedSession } from './member-session-gate';
+import { memberSessionGate, type UsedSession } from './member-session-gate';
 
 @Injectable()
 export class LiveSessionsService {
@@ -21,11 +21,13 @@ export class LiveSessionsService {
 
   /** Bağlantıyı açan oturum kapatılınca `stop` çağrılır; kişinin öbür olayları `each`e gider. Dönen işlev izlemeyi bırakır. */
   follow(access: Access, session: UsedSession | undefined, stop: () => void, each?: (e: PosEvent) => void): () => void {
+    // Sonraki denetimler başka bir isteğin olayıyla başlar; bağlantıyı açan cihaz burada tutulur.
+    const { userAgent } = currentRequestMeta();
     const check = () => {
       if (!session) return;
       void this.db
-        .run(access, (tx) => memberSessionOpen(tx, access, session, { touch: false }))
-        .then((open) => open || stop(), stop);
+        .run(access, (tx) => memberSessionGate(tx, access, session, { touch: false, userAgent: userAgent ?? '' }))
+        .then((gate) => gate === 'OPEN' || stop(), stop);
     };
     const off = this.events.subscribe(personKey(access.membershipId), (e) => {
       if (e.type === 'session') {

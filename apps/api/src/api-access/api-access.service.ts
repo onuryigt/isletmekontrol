@@ -55,6 +55,7 @@ export function reasonLabel(code: string | null): string {
 }
 
 const DAY_MS = 86_400_000;
+const monitorEnd = (days: number | null | undefined, now: Date) => (days ? new Date(now.getTime() + days * DAY_MS) : null);
 
 function decodeCursor(c?: string): { at: Date; id: string } | null {
   if (!c) return null;
@@ -126,6 +127,7 @@ export class ApiAccessService {
         acceptsPurchases: true,
         acceptsStaffWrite: true,
         acceptsPosActivity: true,
+        acceptsMonitoring: true,
         limits: { perMinute: apiRateLimitPerMinute(), retentionDays: API_LOG_RETENTION_DAYS, prefix: DATA_API_KEY_PREFIX },
         archivable,
         keys: keys.map((k) => ({
@@ -147,6 +149,7 @@ export class ApiAccessService {
           createdByName: k.createdByName,
           status: apiKeyStatus(k, now),
           dailyLimit: k.dailyLimit,
+          monitorUntil: k.monitorUntil && k.monitorUntil > now ? k.monitorUntil : null,
           today: { requests: usageBy.get(k.id)?.requests ?? 0, rejected: usageBy.get(k.id)?.rejected ?? 0 },
         })),
         salesKeys: salesKeys.map((k) => ({
@@ -178,6 +181,7 @@ export class ApiAccessService {
     assertMayOpen(access, dataGroups);
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('Son kullanma tarihi ileri bir tarih olmalı.');
+    const monitorUntil = monitorEnd(dto.monitorDays, now);
     return this.db.run(access, async (tx) => {
       if (branchIds.length) {
         const found = await tx.branch.findMany({ where: { id: { in: branchIds }, archivedAt: null }, select: { id: true } });
@@ -199,6 +203,7 @@ export class ApiAccessService {
           dataGroups,
           expiresAt,
           dailyLimit: dto.dailyLimit ?? null,
+          monitorUntil,
           createdById: access.userId,
           createdByName: user?.fullName ?? null,
         },
@@ -207,7 +212,7 @@ export class ApiAccessService {
         action: 'api.key_created',
         entityType: 'API_KEY',
         entityId: row.id,
-        meta: { name: row.name, prefix: row.prefix, scope: row.scope, branchCount: branchIds.length, dataGroups, expiresAt: expiresAt?.toISOString() ?? null, dailyLimit: row.dailyLimit },
+        meta: { name: row.name, prefix: row.prefix, scope: row.scope, branchCount: branchIds.length, dataGroups, expiresAt: expiresAt?.toISOString() ?? null, dailyLimit: row.dailyLimit, ...(monitorUntil ? { monitorUntil: monitorUntil.toISOString() } : {}) },
       });
       return { id: row.id, name: row.name, prefix: row.prefix, scope: row.scope, expiresAt: row.expiresAt, createdAt: row.createdAt, key };
     });
@@ -219,13 +224,15 @@ export class ApiAccessService {
     return k;
   }
 
-  update(access: Access, id: string, dto: UpdateApiKeyDto) {
+  update(access: Access, id: string, dto: UpdateApiKeyDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const k = await this.load(tx, id);
       const data: Prisma.ApiKeyUpdateInput = {};
       if (dto.name !== undefined) data.name = dto.name.trim();
       if (dto.note !== undefined) data.note = dto.note?.trim() || null;
       if (dto.dailyLimit !== undefined) data.dailyLimit = dto.dailyLimit;
+      const monitorUntil = monitorEnd(dto.monitorDays, now);
+      if (dto.monitorDays !== undefined) data.monitorUntil = monitorUntil;
       if (!Object.keys(data).length) return { ok: true };
       await tx.apiKey.update({ where: { id }, data });
       await audit(tx, access, {
@@ -236,6 +243,7 @@ export class ApiAccessService {
           prefix: k.prefix,
           name: dto.name?.trim() ?? k.name,
           ...(dto.dailyLimit !== undefined ? { dailyLimit: { from: k.dailyLimit, to: dto.dailyLimit } } : {}),
+          ...(dto.monitorDays !== undefined ? { monitorUntil: { from: k.monitorUntil?.toISOString() ?? null, to: monitorUntil?.toISOString() ?? null } } : {}),
         },
       });
       return { ok: true };
@@ -275,7 +283,7 @@ export class ApiAccessService {
       const row = await tx.apiKey.create({
         data: {
           accountId: access.accountId, name: k.name, note: k.note, prefix, keyHash: hashApiKey(key), scope: k.scope, branchIds: k.branchIds, dataGroups: k.dataGroups,
-          expiresAt, dailyLimit: k.dailyLimit, rotatedFromId: id, createdById: access.userId, createdByName: user?.fullName ?? null,
+          expiresAt, dailyLimit: k.dailyLimit, monitorUntil: k.monitorUntil, rotatedFromId: id, createdById: access.userId, createdByName: user?.fullName ?? null,
         },
       });
       // Geçiş süresi eski anahtarın kendi süresini uzatmaz; geçmiş bir an verilirse hemen kapanır.
@@ -358,6 +366,11 @@ export class ApiAccessService {
         where: { createdAt: { gte: since }, status: { gte: 400 }, ...(q.keyId ? { keyId: q.keyId } : {}) },
         _count: { _all: true },
       });
+      const watched = await tx.apiRequestLog.groupBy({
+        by: ['reason'],
+        where: { createdAt: { gte: since }, status: { lt: 400 }, reason: { not: null }, ...(q.keyId ? { keyId: q.keyId } : {}) },
+        _count: { _all: true },
+      });
       return {
         days,
         series,
@@ -377,6 +390,8 @@ export class ApiAccessService {
         reasons: reasons
           .map((r) => ({ code: r.reason ?? 'ERROR', label: reasonLabel(r.reason), count: r._count._all }))
           .sort((a, b) => b.count - a.count),
+        /** İzleme kipi olmasa engellenecek, ama geçen istekler. */
+        watched: watched.map((r) => ({ code: r.reason!, label: reasonLabel(r.reason), count: r._count._all })).sort((a, b) => b.count - a.count),
       };
     });
   }
@@ -391,7 +406,7 @@ export class ApiAccessService {
       const where: Prisma.ApiRequestLogWhereInput = {
         createdAt: { gte: from, lte: to },
         ...(q.keyId ? { keyId: q.keyId } : {}),
-        ...(q.result === 'ok' ? { status: { lt: 400 } } : q.result === 'rejected' ? { status: { gte: 400 } } : {}),
+        ...(q.result === 'ok' ? { status: { lt: 400 } } : q.result === 'rejected' ? { status: { gte: 400 } } : q.result === 'watched' ? { status: { lt: 400 }, reason: { not: null } } : {}),
         ...(q.reason ? { reason: q.reason } : {}),
         ...(cursor ? { OR: [{ createdAt: { lt: cursor.at } }, { createdAt: cursor.at, id: { lt: cursor.id } }] } : {}),
       };
@@ -414,6 +429,7 @@ export class ApiAccessService {
           path: r.path,
           status: r.status,
           ok: r.status < 400,
+          watched: r.status < 400 && !!r.reason,
           durationMs: r.durationMs,
           reason: r.reason,
           reasonLabel: reasonLabel(r.reason),

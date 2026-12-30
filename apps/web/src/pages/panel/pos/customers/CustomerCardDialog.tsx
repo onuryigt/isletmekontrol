@@ -20,7 +20,7 @@ import { useAccountMutation } from '../../../../lib/queries';
 import { useAccess, useSession } from '../../../../lib/session';
 import { validateTaxId } from '../../../../lib/taxId';
 import { PartySelect } from '../../finance/ledgerCommon';
-import { type CardCustomer, cardChanges, cardDraft, type CardDraft, type CardOrder, type CustomerCard, type CustomerCost, type CustomerType, detailErrors, type Extra, GENDER_TEXT, type Gender, MAX_EXTRA, taxDraft, taxEmpty, taxErrors, type TaxDraft, TAX_LABEL, TAX_MAX } from './cards';
+import { type CardCustomer, cardChanges, cardDraft, type CardDraft, type CardOrder, type CustomerCard, type CustomerCost, type CustomerType, detailErrors, type Extra, GENDER_TEXT, type Gender, makeMain, MAX_EXTRA, MAX_TAXES, taxDraft, taxEmpty, type TaxEntryDraft, taxErrors, taxesErrors, type TaxDraft, TAX_LABEL, TAX_MAX } from './cards';
 
 const KEY = 'pos-customer-card';
 const PAGE = 20;
@@ -123,6 +123,8 @@ function Info({ c, onEdit }: { c: CardCustomer; onEdit(): void }) {
     ...(c.email ? [[t('E-posta'), c.email]] as [string, string][] : []),
     ...(c.gender ? [[t('Cinsiyet'), t(GENDER_TEXT[c.gender])]] as [string, string][] : []),
     [t('Fatura bilgisi'), b ? [b.title ?? [b.firstName, b.lastName].filter(Boolean).join(' '), b.taxId, b.taxOffice, b.source === 'PARTY' && t('bağlı cariden')].filter(Boolean).join(' · ') : c.hasTax ? t('Kayıtlı; görme yetkiniz yok') : t('Yok')],
+    ...(c.taxCount ? [[t('Ek fatura kayıtları'), c.taxes ? c.taxes.map((x) => `${x.label} · ${x.taxId}`).join(', ') : t('Kayıtlı; görme yetkiniz yok')]] as [string, string][] : []),
+    ...(c.promotions?.length ? [[t('Müşteriye özel indirimler'), c.promotions.map((p) => p.name).join(', ')]] as [string, string][] : []),
     [t('Cari hesap'), c.party?.name ?? t('Bağlı değil')],
     ...(c.extra ?? []).map((x): [string, string] => [x.label, x.value]),
     [t('Sadakat üyesi'), c.member ? `${c.member.name}${c.memberLinked ? '' : ` · ${t('aynı telefondan bulundu')}`}` : t('Bağlı değil')],
@@ -154,15 +156,14 @@ function EditForm({ c, url, businessId, types, onDone }: { c: CardCustomer; url:
   const [tried, setTried] = useState(false);
   const hidden = !!c.hasTax && !c.tax;
   const set = (patch: Partial<CardDraft>) => setD((x) => ({ ...x, ...patch }));
-  const setTax = (k: keyof TaxDraft, v: string) => setD((x) => ({ ...x, tax: { ...x.tax, [k]: v } }));
+  const setEntry = (i: number, patch: (x: TaxEntryDraft) => TaxEntryDraft) => setD((x) => ({ ...x, taxes: x.taxes.map((r, j) => (j === i ? patch(r) : r)) }));
   const save = useAccountMutation((api, body: object) => api.put<CustomerCard>(url, body), []);
   const errors = taxErrors(d.tax);
   const wrong = detailErrors(d);
+  const entryErrors = taxesErrors(d.taxes);
   const setExtra = (i: number, patch: Partial<Extra>) => setD((x) => ({ ...x, extra: x.extra.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
-  const id = validateTaxId(d.tax.taxId);
-  const person = id.ok ? id.kind === 'TCKN' : d.tax.taxId.replace(/\D/g, '').length === 11;
   const body = cardChanges(before, d);
-  const bad = !d.name.trim() || d.phone.replace(/\D/g, '').length < 10 || Object.keys(errors).length > 0 || Object.keys(wrong).length > 0;
+  const bad = !d.name.trim() || d.phone.replace(/\D/g, '').length < 10 || Object.keys(errors).length > 0 || Object.keys(wrong).length > 0 || entryErrors.some((e) => Object.keys(e).length > 0);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -173,9 +174,6 @@ function EditForm({ c, url, businessId, types, onDone }: { c: CardCustomer; url:
   // Tanımlı tür varsa liste odur; eski metni olan müşteride o metin de seçili kalır.
   const options = [...types.map((x) => ({ value: 't:' + x.id, label: x.name })), ...[...new Set([...(types.length ? [] : ['Bireysel', 'Kurumsal']), ...(c.typeId ? [] : [c.kind])])].map((k) => ({ value: 'k:' + k, label: kindName(k) }))];
   if (!options.some((o) => o.value === before.type)) options.push({ value: before.type, label: kindName(c.kind) });
-  const field = (k: keyof TaxDraft, extra: object = {}) => (
-    <TextField fullWidth label={t(TAX_LABEL[k])} value={d.tax[k]} onChange={(e) => setTax(k, e.target.value)} error={tried && !!errors[k]} helperText={tried && errors[k] ? t(errors[k]!) : undefined} slotProps={{ htmlInput: { maxLength: TAX_MAX[k], ...(k === 'taxId' ? { inputMode: 'numeric' } : {}) } }} {...extra} />
-  );
   const two = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } };
   return (
     <Stack component="form" spacing={2.5} noValidate onSubmit={submit} sx={{ pt: 1 }}>
@@ -194,13 +192,29 @@ function EditForm({ c, url, businessId, types, onDone }: { c: CardCustomer; url:
         </Stack>
         {hidden ? <Alert severity="info">{t('Bu müşterinin fatura bilgisi kayıtlı; görme yetkiniz yok.')}</Alert> : (
           <Box sx={two}>
-            {field('taxId')}
-            {person ? <>{field('firstName')}{field('lastName')}</> : field('title')}
-            {field('taxOffice')}{field('city')}{field('district')}{field('email', { type: 'email' })}
-            {field('address', { multiline: true, minRows: 2, sx: { gridColumn: { sm: '1 / -1' } } })}
+            <TaxFields tax={d.tax} errors={tried ? errors : {}} onChange={(k, v) => setD((x) => ({ ...x, tax: { ...x.tax, [k]: v } }))} />
           </Box>
         )}
       </Box>
+      {c.taxes && (
+        <Box component="section" aria-label={t('Ek fatura kayıtları')}>
+          <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>{t('Ek fatura kayıtları')}</Typography>
+          <Typography variant="body2" color="text.secondary">{t('Müşteri başka bir şirket ya da kişi adına fatura isterse kasada buradan seçilir.')}</Typography>
+          {d.taxes.map((x, i) => (
+            <Box key={i} role="group" aria-label={t('Fatura kaydı {n}', { n: i + 1 })} sx={{ mt: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
+              <Box sx={two}>
+                <TextField fullWidth required label={t('Kaydın adı')} placeholder={t('Yazlık şube')} value={x.label} onChange={(e) => setEntry(i, (r) => ({ ...r, label: e.target.value }))} error={tried && !!entryErrors[i].label} helperText={tried && entryErrors[i].label ? t(entryErrors[i].label!) : undefined} slotProps={{ htmlInput: { maxLength: 40 } }} sx={{ gridColumn: { sm: '1 / -1' } }} />
+                <TaxFields tax={x.tax} errors={tried ? entryErrors[i] : {}} onChange={(k, v) => setEntry(i, (r) => ({ ...r, tax: { ...r.tax, [k]: v } }))} />
+              </Box>
+              <Stack direction="row" spacing={1} justifyContent="flex-end" flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+                <Button sx={touch} disabled={taxEmpty(x.tax)} aria-label={t('Fatura kaydı {n}: ana kayıt yap', { n: i + 1 })} onClick={() => setD((y) => ({ ...y, ...makeMain(y, i) }))}>{t('Ana kayıt yap')}</Button>
+                <Button color="error" sx={touch} aria-label={t('Fatura kaydı {n}: kaldır', { n: i + 1 })} onClick={() => set({ taxes: d.taxes.filter((_, j) => j !== i) })}>{t('Kaldır')}</Button>
+              </Stack>
+            </Box>
+          ))}
+          <Button sx={{ ...touch, mt: 1 }} disabled={d.taxes.length >= MAX_TAXES} onClick={() => set({ taxes: [...d.taxes, { label: '', tax: taxDraft(null) }] })}>{t('Fatura kaydı ekle')}</Button>
+        </Box>
+      )}
       {c.code !== undefined && (
         <Box component="section" aria-label={t('Ek bilgiler')}>
           <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>{t('Ek bilgiler')}</Typography>
@@ -242,6 +256,23 @@ function EditForm({ c, url, businessId, types, onDone }: { c: CardCustomer; url:
         <Button type="submit" variant="contained" sx={touch} disabled={save.isPending}>{save.isPending ? t('Kaydediliyor…') : t('Kaydet')}</Button>
       </Stack>
     </Stack>
+  );
+}
+
+/** Fatura bilgisinin alanları; numaraya göre şirket unvanı ya da ad soyad sorulur. */
+function TaxFields({ tax, errors, onChange }: { tax: TaxDraft; errors: Partial<Record<keyof TaxDraft, string>>; onChange(k: keyof TaxDraft, v: string): void }) {
+  const id = validateTaxId(tax.taxId);
+  const person = id.ok ? id.kind === 'TCKN' : tax.taxId.replace(/\D/g, '').length === 11;
+  const field = (k: keyof TaxDraft, extra: object = {}) => (
+    <TextField fullWidth label={t(TAX_LABEL[k])} value={tax[k]} onChange={(e) => onChange(k, e.target.value)} error={!!errors[k]} helperText={errors[k] ? t(errors[k]!) : undefined} slotProps={{ htmlInput: { maxLength: TAX_MAX[k], ...(k === 'taxId' ? { inputMode: 'numeric' } : {}) } }} {...extra} />
+  );
+  return (
+    <>
+      {field('taxId')}
+      {person ? <>{field('firstName')}{field('lastName')}</> : field('title')}
+      {field('taxOffice')}{field('city')}{field('district')}{field('email', { type: 'email' })}
+      {field('address', { multiline: true, minRows: 2, sx: { gridColumn: { sm: '1 / -1' } } })}
+    </>
   );
 }
 

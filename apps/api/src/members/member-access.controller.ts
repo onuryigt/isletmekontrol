@@ -1,5 +1,6 @@
 /** Yönettiği kişinin hesaba girişini yönetme: açık oturumlar, telefona bağlama, gözünden görme. */
-import { Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { IsBoolean } from 'class-validator';
 
 import { Access } from '../access/access';
 import type { UsedSession } from '../account/member-session-gate';
@@ -10,6 +11,11 @@ import { MemberViewService } from './member-view.service';
 import { PhoneLinkService } from './phone-link.service';
 
 const Id = (name = 'id') => Param(name, ParseUUIDPipe);
+
+class AppAccessDto {
+  @IsBoolean()
+  allowed!: boolean;
+}
 
 @Controller('members/:id')
 @RequirePermission('MEMBER_MANAGE')
@@ -37,6 +43,13 @@ export class MemberAccessController {
   @Delete('sessions/:sessionId')
   close(@CurrentAccess() access: Access, @Id() id: string, @Id('sessionId') sessionId: string) {
     return this.sessions.close(access, id, sessionId);
+  }
+
+  /** Kişinin yalnız telefon uygulamasından girişini durdurur ya da yeniden açar. */
+  @AllowWhenReadOnly()
+  @Put('app-access')
+  appAccess(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: AppAccessDto) {
+    return this.sessions.setAppAccess(access, id, dto.allowed);
   }
 
   /** Kişinin panelini kısa süre, salt okunur açar. Jeton yalnız bu yanıttadır. */

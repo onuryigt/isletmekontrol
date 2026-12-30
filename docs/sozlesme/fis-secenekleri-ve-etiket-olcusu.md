@@ -15,6 +15,7 @@ Sunucu hazır, yeni ekran yapılmadı. Yeni uç yoktur; var olan uçlara isteğe
 | `KITCHEN`, `VOID`, `MOVE` | `ITEMS` | `secondLanguage` | `select`, `""` | Asıl adın altında ikinci dildeki ad |
 | `BILL` | `TOTALS` | `perPerson` | `boolean`, `false` | Kişi sayısı 2 ve üstündeyse paylar |
 | `BILL` | `TOTALS` | `tipSuggestions` | `boolean`, `false` | Oran ve tutarlar, "isteğe bağlı" notuyla |
+| `BILL` | `TOTALS` | `tipView` | `select`, `""` | Önerinin görünümü: `""` oran ve tutar, `SUM` oran, tutar ve bahşişle toplam, `TOTAL` yalnız bahşişle toplam, `LINE` tek satır, `TICK` işaret kutulu ve başka tutar satırı, `WRITE` elle yazma alanı (oran tanımlı olmasa da basılır) |
 
 `boolean` seçenekler bugünkü şablon düzenleyicisinde kendiliğinden onay kutusu olarak çıkar. `select` yeni bir türdür; bugünkü düzenleyici onu metin kutusu olarak gösterir, kod elle yazılabilir. Yapılacak ekran işi: `type: "select"` görülünce `choices` listesinden seçtirmek.
 

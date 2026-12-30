@@ -41,7 +41,7 @@ class SlideFieldsDto {
   @IsOptional() @Transform(num) @IsInt() @Min(SLIDE_DURATION.min) @Max(SLIDE_DURATION.max) durationSec?: number;
   @IsOptional() @ValidateIf(nullable) @IsDateString() startsAt?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsDateString() endsAt?: string | null;
-  /** Müşteri ekranı (PAY), kiosk (KIOSK) ya da ikisi (BOTH). */
+  /** Müşteri ekranı (PAY), kiosk (KIOSK), ikisi (BOTH) ya da QR menünün üstü (QR). */
   @IsOptional() @IsIn(SLIDE_SCREENS) screen?: SlideScreen;
 }
 

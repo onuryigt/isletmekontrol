@@ -787,9 +787,9 @@ export class ShiftTemplatesService {
         })
       : [];
     const slots = await loadSlots(tx, people, addDays(dto.weekStart, -1), addDays(dto.weekStart, 8));
-    // Haftalık sınır engel kipindeyse sınırı aşan satır kişiye yazılmaz.
+    // Haftalık ya da günlük sınır engel kipindeyse sınırı aşan satır kişiye yazılmaz.
     const business = await businessLimitsOf(tx, branch.businessId);
-    const limits = business.rules.weeklyMode === 'BLOCK' ? await loadEffectiveLimits(tx, people, business) : null;
+    const limits = business.rules.weeklyMode === 'BLOCK' || business.rules.dailyMode === 'BLOCK' ? await loadEffectiveLimits(tx, people, business) : null;
     const openPool = existingOpen.map((o) => ({ ref: o, used: false }));
     const takenByPlan: { membershipId: string; startsAt: Date; endsAt: Date }[] = [];
 
@@ -821,11 +821,16 @@ export class ShiftTemplatesService {
           if (overlap) reason = `${who}: aynı saatlerde başka bir vardiyası var; açık vardiya olarak yayınlanır.`;
           else if (onLeave) reason = `${who} o tarihte onaylı izinde; açık vardiya olarak yayınlanır.`;
           else {
-            const max = limits?.get(p.membershipId)?.weeklyMaxMinutes.value ?? null;
+            const lim = limits?.get(p.membershipId);
+            const max = (lim?.rules.weeklyMode === 'BLOCK' && lim.weeklyMaxMinutes.value) || null;
+            const dayMax = (lim?.rules.dailyMode === 'BLOCK' && lim.dailyMaxMinutes.value) || null;
             const mine = [...busy, ...takenByPlan].filter((s) => s.membershipId === p.membershipId);
             const total = max === null ? 0 : plannedWeekMinutes([...mine, p], weekOf(p.startsAt, tz), tz);
             if (max !== null && total > max) {
               reason = tmsg('{ad} bu vardiyayla o hafta {plan} planlanmış oluyor; haftada en fazla {sinir} yazılabilir. Açık vardiya olarak yayınlanır.', { ad: who, plan: hoursText(total), sinir: hoursText(max) });
+            } else if (dayMax !== null) {
+              const dayTotal = [...mine, p].filter((s) => localParts(s.startsAt, tz).day === firstDay).reduce((a, s) => a + (s.endsAt.getTime() - s.startsAt.getTime()) / 60_000, 0);
+              if (dayTotal > dayMax) reason = tmsg('{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir. Açık vardiya olarak yayınlanır.', { ad: who, sure: hoursText(dayTotal), sinir: hoursText(dayMax) });
             }
           }
         }

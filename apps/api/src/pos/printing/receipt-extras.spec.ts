@@ -25,7 +25,7 @@ describe('kapalıyken fiş aynıdır', () => {
     for (const kind of ['BILL', 'KITCHEN', 'VOID', 'MOVE'] as const) {
       const fresh = defaultBlocks(kind);
       const old = fresh.map((b) => {
-        const { mergeSame: _m, secondLanguage: _s, perPerson: _p, tipSuggestions: _t, ...options } = b.options;
+        const { mergeSame: _m, secondLanguage: _s, perPerson: _p, tipSuggestions: _t, tipView: _v, ...options } = b.options;
         return { ...b, options };
       });
       const data = kind === 'BILL' ? { ...sampleBill(), tipRates: [5, 10] } : sampleKitchen(kind === 'KITCHEN' ? 'ORDER' : kind);
@@ -158,6 +158,34 @@ describe('bahşiş önerisi', () => {
 
   it('oranları ve tutarları yazar, genel toplam değişmez', () => {
     expect(tips([5, 10])).toEqual(['GENEL TOPLAM ₺123,45', 'Bahşiş önerisi (isteğe bağlı)', '%5 6,17', '%10 12,35']);
+  });
+
+  const view = (tipView: string, tipRates: number[] | undefined = [5, 10], total = 12_345, columns = 42) =>
+    rows(print('BILL', only(withOptions('BILL', 'TOTALS', { tipSuggestions: true, tipView }), 'TOTALS'), bill([], { total, subtotal: total, discountTotal: 0, treatTotal: 0, tipRates }), columns)).slice(1);
+  const TITLE = 'Bahşiş önerisi (isteğe bağlı)';
+
+  it('altı görünümden seçilen basılır', () => {
+    expect(view('')).toEqual([TITLE, '%5 6,17', '%10 12,35']);
+    expect(view('SUM')).toEqual([TITLE, 'Oran Bahşiş Toplam', '%5 6,17 129,62', '%10 12,35 135,80']);
+    expect(view('TOTAL')).toEqual([TITLE, '%5 bahşişle toplam 129,62', '%10 bahşişle toplam 135,80']);
+    expect(view('LINE')).toEqual([TITLE, '%5: 6,17 %10: 12,35']);
+    expect(view('TICK')).toEqual([TITLE, '[ ] %5 6,17', '[ ] %10 12,35', '[ ] Başka tutar ..........']);
+    expect(view('WRITE')).toEqual([TITLE, 'Bahşiş ..........', 'Toplam ..........']);
+  });
+
+  it('yazma alanı oran tanımlı olmasa da çıkar; öneriye izin yoksa ve tutar sıfırsa çıkmaz', () => {
+    expect(view('WRITE', [])).toHaveLength(3);
+    expect(rows(print('BILL', only(withOptions('BILL', 'TOTALS', { tipSuggestions: true, tipView: 'WRITE' }), 'TOTALS'), bill([])))).not.toContain(TITLE);
+    expect(view('WRITE', [], 0)).toEqual([]);
+    expect(view('TICK', [])).toEqual([]);
+  });
+
+  it('bütün görünümler dar kâğıda sığar, tanınmayan görünüm kaydedilmez', () => {
+    for (const v of ['', 'SUM', 'TOTAL', 'LINE', 'TICK', 'WRITE']) {
+      const out = print('BILL', withOptions('BILL', 'TOTALS', { tipSuggestions: true, tipView: v }), bill([], { total: 99_999_999, tipRates: [5, 10, 15, 20, 25] }), 32);
+      expect(out.split('\n').every((l) => l.length <= 32)).toBe(true);
+    }
+    expect(() => normalizeBlocks('BILL', withOptions('BILL', 'TOTALS', { tipView: 'BÜYÜK' }))).toThrow(BlockError);
   });
 
   it('oran yoksa ya da tutar sıfırsa bölüm çıkmaz', () => {

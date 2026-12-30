@@ -15,6 +15,8 @@ const dict: Record<string, string> = {
   "Görüldü süzgeci true ya da false olmalı.": "Der Gesehen-Filter muss true oder false sein.",
   "QR görüşü görüldü yapıldı": "QR-Rückmeldung als gesehen markiert",
   "QR görüşünün görüldü işareti kaldırıldı": "Gesehen-Markierung der QR-Rückmeldung entfernt",
+  "Menü süzgeci geçersiz.": "Ungültiger Menüfilter.",
+  "Ana menü": "Hauptmenü",
 };
 
 export default dict;

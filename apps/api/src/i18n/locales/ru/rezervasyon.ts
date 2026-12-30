@@ -25,6 +25,19 @@ const dict: Record<string, string> = {
   "Paket adisyonuna rezervasyon bağlanmaz.": "Бронь нельзя привязать к счёту доставки.",
   "\"{masa}\" masasına bağlı rezervasyon var (toplam {sayi}, en yakını {gun} {saat}). Önce rezervasyonlara başka masa verin ya da onları iptal edin.": "Со столом «{masa}» связаны брони (всего {sayi}, ближайшая {gun} в {saat}). Сначала перенесите брони за другой стол или отмените их.",
   "Misafir kartı bu sırada değişti. Yeniden deneyin.": "Карточка гостя за это время изменилась. Попробуйте ещё раз.",
+  "Rezervasyon bağlantısı geçersiz.": "Ссылка на бронирование недействительна.",
+  "İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.": "Онлайн-бронирование сейчас закрыто. Пожалуйста, позвоните в заведение.",
+  "Ayarlar bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "Настройки за это время изменились. Обновите страницу и попробуйте снова.",
+  "İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.": "Онлайн можно забронировать не более чем на {n} чел. Если вас больше, позвоните в заведение.",
+  "Onay bekleyen çok sayıda istek var. Yanıtı bekleyin ya da işletmeyi arayın.": "Слишком много запросов ожидают подтверждения. Дождитесь ответа или позвоните в заведение.",
+  "Bu saat artık uygun değil. Başka bir saat seçin.": "Это время больше недоступно. Выберите другое.",
+  "Yeni rezervasyon isteği: {şube}": "Новый запрос на бронь: {şube}",
+  "Misafir rezervasyonunu iptal etti: {şube}": "Гость отменил бронь: {şube}",
+  "{ad}, {gün} {saat}, {n} kişi": "{ad}, {gün} {saat}, {n} чел.",
+  "Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.": "Эту бронь больше нельзя отменить здесь. Пожалуйста, позвоните в заведение.",
+  "Geçerli bir telefon girin.": "Введите действительный номер телефона.",
+  "Adınızı girin (en çok 60 harf).": "Введите ваше имя (не более 60 символов).",
+  "Telefonunuzu girin.": "Введите ваш телефон.",
 };
 
 export default dict;

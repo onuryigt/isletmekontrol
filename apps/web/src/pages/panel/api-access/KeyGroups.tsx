@@ -117,6 +117,31 @@ export function GroupsField({ list, scope, value, onChange, allBranches }: { lis
   );
 }
 
+/** Alanın değeri: `keep` dokunulmadı, `now` hemen engeller, sayı o kadar gün izler. */
+export type Monitor = 'keep' | 'now' | '7' | '14' | '30';
+export const monitorBody = (v: Monitor): { monitorDays?: number | null } => (v === 'keep' ? {} : { monitorDays: v === 'now' ? null : Number(v) });
+
+/** İzin dışı okuma ve dolan tavan engellensin mi, önce yalnız kayda mı düşsün. */
+export function MonitorField({ list, until, value, onChange }: { list?: ApiKeyList; until?: string | null; value: Monitor; onChange(v: Monitor): void }) {
+  if (!list?.acceptsMonitoring) return null;
+  const watching = value === 'keep' ? !!until : value !== 'now';
+  return (
+    <TextField
+      select
+      label={translate('İzin dışı istek gelince')}
+      value={!until && value === 'now' ? 'keep' : value}
+      onChange={(e) => onChange(e.target.value as Monitor)}
+      helperText={watching
+        ? translate('Kapalı veriyi okuyan ve günlük tavanı aşan istek geçer, Kullanım bölümünde nedeniyle görünür. Yazma istekleri ve şube sınırı izleme sırasında da engellenir. Süre bitince engelleme kendiliğinden başlar.')
+        : translate('Yeni sınırların programı bozup bozmayacağını görmek için önce yalnız izleyebilirsiniz.')}
+    >
+      <MenuItem value="keep">{until ? translate('{tarih} anına kadar yalnız izle', { tarih: fmtDateTime(until) }) : translate('Hemen engelle')}</MenuItem>
+      {until && <MenuItem value="now">{translate('Hemen engelle')}</MenuItem>}
+      {(['7', '14', '30'] as const).map((n) => <MenuItem key={n} value={n}>{translate('{n} gün yalnız izle', { n })}</MenuItem>)}
+    </TextField>
+  );
+}
+
 const CLOSE_HOURS = [24, 72, 168, 720, 0];
 
 export function RotateKeyDialog({ apiKey, onClose, onDone }: { apiKey: DataApiKey; onClose(): void; onDone(k: CreatedApiKey, oldClosesAt: string): void }) {
