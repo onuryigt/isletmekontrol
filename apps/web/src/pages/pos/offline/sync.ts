@@ -868,7 +868,17 @@ export class SyncEngine {
           if (!completeReplay(batch, results)) throw new ApiError(502, 'Sunucu eksik eşitleme yanıtı döndürdü.');
         } catch (err) {
           const oe = toOpError(err);
-          if (hasMove || oe.status <= 0 || oe.status >= 500 || oe.status === 401 || oe.status === 408 || oe.status === 429) throw err;
+          if (oe.status <= 0 || oe.status >= 500 || oe.status === 401 || oe.status === 408 || oe.status === 429) throw err;
+          if (hasMove && [400, 403, 422].includes(oe.status)) {
+            // Gövde tümden reddedildi. Bağımsız adisyonların ilk kayıtlarını ayır.
+            // Devamını kimlik, sürüm ve çakışmalar yeniden hesaplandıktan sonra gönder.
+            if (batch.length === 1) {
+              await this.applyError(batch[0], oe, err);
+              return true;
+            }
+            return await this.replayHeads(batch, token!, unmarked);
+          }
+          if (hasMove) throw err;
           // Uç yok (eski sunucu) ya da toplu gövde reddedildi: tek tek.
           if (isApiNotFoundRoute(err)) this.replaySupported = false;
         }
@@ -879,8 +889,7 @@ export class SyncEngine {
             const cur = this.d.outbox.find(e.seq);
             if (!r || !cur) continue;
             if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) {
-              if (r.held || r.rebased) this.d.onEvent({ type: 'hubpay', entry: cur, held: r.held, rebased: r.rebased });
-              await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, { ticket: r.ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}), ...(r.droppedNotes?.length ? { droppedNotes: r.droppedNotes } : {}) }, r.dropped);
+              await this.applyReplayOk(cur, r, r.ticket);
             } else if (r.status === 'error' && r.error) {
               const skipped = batch.filter(next => next.ticketId === cur.ticketId && unmarked.includes(next.seq)
                 && results.some(result => result.opId === next.opId && result.status === 'skipped'));
@@ -897,7 +906,7 @@ export class SyncEngine {
     } catch (err) {
       // Bütün çağrı başarısız (ağ, 5xx, oturum).
       const oe = toOpError(err);
-      const left = seqs.map((s) => this.d.outbox.find(s)).filter((e): e is OutboxEntry => !!e);
+      const left = seqs.map((s) => this.d.outbox.find(s)).filter((e): e is OutboxEntry => e?.state === 'sending');
       if (token === HUB_RELAY_TOKEN) {
         // Ana kasa değişti / dönem yenilendi: kayıtlar silinmez, çakışmaya düşmez; bekler.
         if (oe.code && HUB_HANDOVER_CODES.has(oe.code)) {
@@ -1000,6 +1009,41 @@ export class SyncEngine {
       changed = true;
     }
     return changed;
+  }
+
+  private async applyReplayOk(entry: OutboxEntry, r: ReplayResult, ticket: Ticket) {
+    if (r.held || r.rebased) this.d.onEvent({ type: 'hubpay', entry, held: r.held, rebased: r.rebased });
+    await this.applyOk(entry, ticket, r.status === 'duplicate', r.addedLineIds, { ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}), ...(r.droppedNotes?.length ? { droppedNotes: r.droppedNotes } : {}) }, r.dropped);
+  }
+
+  private async replayHeads(batch: OutboxEntry[], token: string, unmarked: number[]) {
+    const seen = new Set<string>();
+    for (const b of batch) {
+      if (seen.has(b.ticketId)) continue;
+      seen.add(b.ticketId);
+      const e = this.d.outbox.find(b.seq);
+      if (!e || e.state !== 'sending') continue;
+      const skipped = batch.filter(next => next.ticketId === b.ticketId && next.seq !== b.seq && unmarked.includes(next.seq));
+      let r: ReplayResult;
+      try {
+        const { results } = await this.d.transport.replay(this.replayOps([e]), token);
+        if (!completeReplay([e], results)) throw new ApiError(502, 'Sunucu eksik eşitleme yanıtı döndürdü.');
+        r = results.find(x => x.opId === e.opId)!;
+      } catch (err) {
+        const oe = toOpError(err);
+        if (![400, 403, 422].includes(oe.status)) throw err;
+        await this.applyError(e, oe, err, skipped);
+        // Sonraki bağlantı koparsa bu kesin reddi bekleyenlere geri yazma.
+        this.d.outbox.markSending([e.seq], false);
+        continue;
+      }
+      if (r.status === 'error' && r.error) {
+        await this.applyError(e, r.error, undefined, skipped);
+        this.d.outbox.markSending([e.seq], false);
+        if (r.error.status === 401) return true;
+      } else if (r.ticket) await this.applyReplayOk(e, r, r.ticket);
+    }
+    return true;
   }
 
   private async sequential(batch: OutboxEntry[], token: string, unmarked: number[]) {
