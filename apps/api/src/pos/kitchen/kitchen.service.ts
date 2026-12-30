@@ -38,6 +38,7 @@ import { checkSkip, checkUnskip, courseName, CourseError, firePlan, sendPlan } f
 import { KITCHEN_COMMANDS, setKitchenCommandRunner, setKitchenHook, type KitchenCommandArgs, type KitchenHookArgs, type KitchenActor } from './kitchen-hook';
 import { notifyTerminals } from './kitchen-notifications';
 import { PosKitchenEventsService } from './kitchen-events.service';
+import { centerStations } from '../revenue-centers/center-stations';
 import { destinationsFor, orderGroupKey, routeUnits, type RouteContext, type RouteLine } from './kitchen-routing';
 import { tmsg } from '../../i18n/msg';
 
@@ -52,6 +53,7 @@ const TICKET_SELECT = {
   number: true,
   status: true,
   tableId: true,
+  revenueCenterId: true,
   orderType: true,
   typeName: true,
   channel: true,
@@ -207,7 +209,8 @@ export class PosKitchenService implements OnModuleInit {
   private async routing(env: Env, menuItemIds: (string | null)[]) {
     const { tx, ctx } = env;
     if (!env.route) {
-      const [stations, printers, routes, categories] = await Promise.all([
+      const [stationSwaps, stations, printers, routes, categories] = await Promise.all([
+        centerStations(tx, env.ticket.revenueCenterId),
         tx.posStation.findMany({ where: { businessId: ctx.businessId, archivedAt: null, OR: [{ branchId: null }, { branchId: ctx.branchId }] }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
         tx.posPrinter.findMany({ where: { branchId: ctx.branchId, archivedAt: null, deviceType: { not: 'LABEL' } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
         tx.posStationRoute.findMany({ where: { businessId: ctx.businessId } }),
@@ -223,6 +226,7 @@ export class PosKitchenService implements OnModuleInit {
           stations: stations.map((s) => ({ id: s.id, isDefault: s.isDefault })),
           printers: printers.map((p) => ({ id: p.id, stationId: p.stationId, kind: p.kind })),
           settings: { useOwnPrinters: env.values.useOwnPrinters, splitSetComponents: env.values.splitSetComponents, setMenuSingleLine: env.values.setMenuSingleLine },
+          stationSwaps,
         },
       };
     }

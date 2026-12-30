@@ -11799,6 +11799,8 @@ model PosRevenueCenter {
   hiddenCategoryIds String[] @default([]) @map("hidden_category_ids") @db.Uuid
   /// Bu merkezde nakit olarak alınmayan dövizler (ISO kodu). Boşsa kuru girilmiş her döviz alınır.
   closedCurrencies String[] @default([]) @map("closed_currencies")
+  /// Merkezin kendi hazırlık yerleri: istasyon kimliği → yerine geçen istasyon. Boşsa yönlendirme her yerde aynıdır.
+  stationSwaps Json @default("{}") @map("station_swaps")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 

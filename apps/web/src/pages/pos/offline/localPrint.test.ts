@@ -57,6 +57,19 @@ describe('kesikte kasadan basılan fişler', () => {
     expect(jobs[0].id).toBe(`op:${OVEN}:KITCHEN`);
   });
 
+  it('satış yerinin kendi hazırlık yeri varsa fiş oraya gider; bölümü merkezsiz masada cihazınki geçer', () => {
+    const k = kit({ centerRoutes: { terminal: 'c1', tables: { m1: 'c2', m2: null }, routes: {
+      c1: { destinations: { ayran: [{ stationId: 's-oven', printerIds: [OVEN] }] }, fallback: [{ stationId: 's-oven', printerIds: [OVEN] }] },
+      c2: { destinations: {}, fallback: [{ stationId: 's-bar', printerIds: [BAR] }] },
+    } } });
+    const to = (tableId: string | null, item: string) => kitchenJobs(k, 'op', ticket({ tableId, orderType: tableId ? 'DINE_IN' : 'TAKEAWAY' }), [line('a', item, 'X', 1, 1000)], 'Mine').map((j) => j.printer.name);
+    expect(to('m1', 'pide')).toEqual(['Bar']);
+    expect(to('m2', 'ayran')).toEqual(['Bar']);
+    expect(to('m2', 'pide')).toEqual(['Fırın']);
+    expect(to('m9', 'ayran')).toEqual(['Fırın']);
+    expect(to(null, 'ayran')).toEqual(['Fırın']);
+  });
+
   it('hızlı satışta mutfağa gönderme kapalıysa mutfak fişi üretmez', () => {
     const quick = ticket({ tableId: null, tableName: null, orderType: 'QUICK' });
     expect(kitchenJobs(kit({ settings: { quickSaleKitchen: false } }), 'op', quick, [line('a', 'pide', 'Pide', 1, 12000)], 'Mine')).toEqual([]);

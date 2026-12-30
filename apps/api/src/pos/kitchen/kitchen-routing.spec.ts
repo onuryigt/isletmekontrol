@@ -52,6 +52,24 @@ function ctx(over: Partial<RouteContext> = {}): RouteContext {
 }
 
 describe('mutfak yönlendirmesi', () => {
+  it('satış yerinin kendi hazırlık yeri ötekinin yerine geçer; doğrudan yazıcıya giden ürün değişmez', () => {
+    const stations = [...ctx().stations, { id: 'bahce', isDefault: false }];
+    const printers = [...ctx().printers, { id: 'p-bahce', stationId: 'bahce', kind: 'PRINTER' }];
+    const at = (stationSwaps: Record<string, string>, over: Partial<RouteContext> = {}) => ctx({ stations, printers, stationSwaps, ...over });
+    const to = (id: string, c: RouteContext) => destinationsFor(id, c).map((d) => [d.stationId, d.printerIds]);
+    expect(to('ayran', at({ bar: 'bahce' }))).toEqual([['bahce', ['p-bahce']]]);
+    expect(to('kebap', at({ bar: 'bahce' }))).toEqual([['sicak', ['p-sicak']]]);
+    // Yönlendirmesi olmayan ürünün varsayılan yeri de değişir.
+    expect(to('yonsuz', at({ sicak: 'bahce' }))).toEqual([['bahce', ['p-bahce']]]);
+    // İki yer birbirinin yerine geçebilir; zincirlenmez.
+    expect(to('ayran', at({ bar: 'sicak', sicak: 'bar' }))).toEqual([['sicak', ['p-sicak']]]);
+    // Arşivlenmiş ya da başka şubenin yeri seçiliyse ürün kaybolmaz, eski yerine gider.
+    expect(to('ayran', at({ bar: 'yok' }))).toEqual([['bar', ['p-bar']]]);
+    const both = [{ menuItemId: 'ayran', menuCategoryId: null, stationId: 'bar', printerId: null }, { menuItemId: 'ayran', menuCategoryId: null, stationId: 'bahce', printerId: null }];
+    expect(to('ayran', at({ bar: 'bahce' }, { routes: both }))).toEqual([['bahce', ['p-bahce']]]);
+    expect(to('ayran', at({ bar: 'bahce' }, { routes: [{ menuItemId: 'ayran', menuCategoryId: null, stationId: null, printerId: 'p-kasa' }] }))).toEqual([[null, ['p-kasa']]]);
+  });
+
   it('bekleyen kartı marş, istasyon ve yazıcı kümesi belirler, menü bileşenleri ayrı kalır', () => {
     const a = { lineId: 'ilk', parentLineId: null };
     const b = { lineId: 'ikinci', parentLineId: null };

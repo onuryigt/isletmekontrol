@@ -264,7 +264,11 @@ export class PosFloorAdminService {
       return { view: this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), branchId: a.branchId };
     });
     this.events.publish(res.branchId, { type: 'floor' });
-    if (dto.revenueCenterId !== undefined) this.events.publish(res.branchId, { type: 'menu' });
+    if (dto.revenueCenterId !== undefined) {
+      this.events.publish(res.branchId, { type: 'menu' });
+      // Merkezin kendi hazırlık yeri yazdırma paketindedir.
+      this.events.publish(res.branchId, { type: 'settings' });
+    }
     return res.view;
   }
 

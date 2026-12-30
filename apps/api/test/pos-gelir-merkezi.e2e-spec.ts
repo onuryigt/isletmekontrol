@@ -45,7 +45,7 @@ describe('Gelir merkezleri', () => {
     expect((await add('BAR', 409)).body.code).toBe('REVENUE_CENTER_NAME_TAKEN');
     await add('  ', 400);
     expect(await centers()).toEqual([
-      { id: bar, name: 'Bar', sortOrder: 0, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [], closedCurrencies: [] }, { id: garden, name: 'Bahçe', sortOrder: 1, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [], closedCurrencies: [] }]);
+      { id: bar, name: 'Bar', sortOrder: 0, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [], closedCurrencies: [], stationSwaps: [] }, { id: garden, name: 'Bahçe', sortOrder: 1, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [], closedCurrencies: [], stationSwaps: [] }]);
   });
 
   it('masanın bölümü önce gelir, masasız satışta cihazınki geçer; masa değişince merkez de değişir', async () => {

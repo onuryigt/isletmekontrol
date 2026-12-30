@@ -165,3 +165,27 @@ it('merkezde kabul edilmeyen döviz seçilir, listede görünür; döviz yoksa y
   await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
   expect(screen.queryByRole('group', { name: 'Kabul edilen dövizler' })).not.toBeInTheDocument();
 });
+
+it('merkezin kendi hazırlık yeri seçilir; değişen liste gider, tabloda yazar', async () => {
+  const user = userEvent.setup();
+  const stations = [{ id: 's1', name: 'Bar' }, { id: 's2', name: 'Mutfak' }, { id: 's3', name: 'Bahçe barı' }]; // i18n-ignore: test verisi
+  const { api, unmount } = open({
+    'GET /pos-admin/revenue-centers': { limit: 30, stations, centers: [{ ...bar, stationSwaps: [{ from: 's2', to: 's3' }] }] },
+    'PATCH /pos-admin/revenue-centers/c1': bar,
+  });
+  expect(await screen.findByText('Mutfak yerine Bahçe barı')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Bar: düzenle' }));
+  const box = within(screen.getByRole('dialog')).getByRole('group', { name: 'Hazırlık yerleri' });
+  await user.click(within(box).getByRole('combobox', { name: 'Bar yerine' }));
+  await user.click(await screen.findByRole('option', { name: 'Bahçe barı' }));
+  await user.click(within(box).getByRole('combobox', { name: 'Mutfak yerine' }));
+  await user.click(await screen.findByRole('option', { name: 'Değişmez' }));
+  await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.find('PATCH', '/pos-admin/revenue-centers/c1').map((c) => c.body)).toEqual([{ stationSwaps: [{ from: 's1', to: 's3' }] }]);
+  unmount();
+  // Eski sunucuda ya da tek hazırlık yerinde seçim yok.
+  open();
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  expect(screen.queryByRole('group', { name: 'Hazırlık yerleri' })).not.toBeInTheDocument();
+});

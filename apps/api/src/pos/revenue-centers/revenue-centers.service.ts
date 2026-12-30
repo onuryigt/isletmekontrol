@@ -9,7 +9,8 @@ import { coveredBranch } from '../../finance/finance-common';
 import { tmsg } from '../../i18n/msg';
 import { branchStaff } from '../discount-staff';
 import { PosEventsService } from '../events.service';
-import type { CreateRevenueCenterDto, UpdateRevenueCenterDto } from './revenue-centers.dto';
+import { swapMap, swapsOf } from './center-stations';
+import type { CreateRevenueCenterDto, StationSwapDto, UpdateRevenueCenterDto } from './revenue-centers.dto';
 
 const MAX_CENTERS = 30;
 const ORDER = [{ sortOrder: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -17,6 +18,9 @@ const fold = (name: string) => name.trim().toLocaleLowerCase('tr');
 // Ekleme, kaldırma ve bağlama aynı kilitle sıralanır: kaldırılan merkeze bölüm ya da cihaz bağlanmaz.
 const lock = (tx: Tx, branchId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-gelir-merkezi:' + branchId},0))`;
 const centersOf = (tx: Tx, branchId: string) => tx.posRevenueCenter.findMany({ where: { branchId, archivedAt: null }, orderBy: ORDER });
+/** Şubede kullanılan hazırlık yerleri: işletmenin ortak istasyonları ve şubeye özel olanlar. */
+const stationsOf = (tx: Tx, businessId: string, branchId: string) =>
+  tx.posStation.findMany({ where: { businessId, archivedAt: null, OR: [{ branchId: null }, { branchId }] }, orderBy: ORDER, select: { id: true, name: true } });
 
 /** Bölüme ya da cihaza bağlanacak merkez; bu şubenin kullanımdaki merkezi olmalıdır. */
 export async function centerFor(tx: Tx, branchId: string, id: string | null): Promise<string | null> {
@@ -39,9 +43,11 @@ export class RevenueCentersService {
       const people = await branchStaff(tx, { branchId, businessId: branch.businessId });
       // `categories` alanı sunucunun merkeze özel menüyü desteklediğini de söyler.
       const categories = await tx.posMenuCategory.findMany({ where: { businessId: branch.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, parentId: true } });
+      // `stations` (şubede kullanılan hazırlık yerleri) sunucunun merkeze özel hazırlık yerini desteklediğini de söyler.
+      const stations = await stationsOf(tx, branch.businessId, branchId);
       // `currencies` (kasada kabul edilen dövizler) sunucunun merkeze özel dövizi desteklediğini de söyler.
       const currencies = (await tx.posCurrencyRate.findMany({ where: { businessId: branch.businessId, active: true }, orderBy: { code: 'asc' }, select: { code: true } })).map((r) => r.code);
-      return { limit: MAX_CENTERS, currencies, categories, groups: await this.groups(tx, branch.businessId), people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
+      return { limit: MAX_CENTERS, currencies, categories, stations, groups: await this.groups(tx, branch.businessId), people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
     });
   }
 
@@ -62,8 +68,9 @@ export class RevenueCentersService {
       if (dto.name !== undefined) this.freeName(centers.filter((c) => c.id !== id), dto.name);
       if (dto.memberIds) await this.setMembers(tx, access, center, dto.memberIds);
       if (dto.hiddenCategoryIds) await this.setMenu(tx, access, center, dto.hiddenCategoryIds);
+      if (dto.stationSwaps) await this.setStations(tx, access, center, dto.stationSwaps);
       const groupName = dto.groupName === undefined ? undefined : await this.groupFor(tx, center, dto.groupName);
-      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds, hiddenCategoryIds: dto.hiddenCategoryIds, closedCurrencies: dto.closedCurrencies, groupName } });
+      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds, hiddenCategoryIds: dto.hiddenCategoryIds, closedCurrencies: dto.closedCurrencies, stationSwaps: dto.stationSwaps && swapMap(dto.stationSwaps), groupName } });
       if (groupName !== undefined && groupName !== center.groupName)
         await audit(tx, access, { action: 'pos.revenue_center_grouped', entityType: 'BRANCH', entityId: branchId, meta: { centerId: id, name: center.name, groupBefore: center.groupName, groupAfter: groupName } });
       const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -112,6 +119,20 @@ export class RevenueCentersService {
     await audit(tx, access, { action: 'pos.revenue_center_menu_updated', entityType: 'BRANCH', entityId: center.branchId, meta: { centerId: center.id, name: center.name, closed: list(closed), opened: list(opened) } });
   }
 
+  /** Yeni seçilen yerler bu şubede kullanımda olmalıdır; sonradan arşivlenmiş kayıtlı seçim listeyi kilitlemez. */
+  private async setStations(tx: Tx, access: Access, center: PosRevenueCenter, rows: StationSwapDto[]) {
+    const before = swapsOf(center.stationSwaps);
+    const known = (r: StationSwapDto) => before.some((b) => b.from === r.from && b.to === r.to);
+    const { businessId } = await tx.branch.findUniqueOrThrow({ where: { id: center.branchId }, select: { businessId: true } });
+    const usable = new Set((await stationsOf(tx, businessId, center.branchId)).map((x) => x.id));
+    if (new Set(rows.map((r) => r.from)).size !== rows.length || rows.some((r) => r.from === r.to || (!known(r) && (!usable.has(r.from) || !usable.has(r.to)))))
+      throw new BadRequestException({ statusCode: 400, code: 'POS_REVENUE_CENTER_STATION_INVALID', message: tmsg('Hazırlık yeri seçimi geçersiz: her yer bir kez, bu şubede kullanılan başka bir yerle değiştirilebilir.') });
+    if (rows.length === before.length && rows.every(known)) return;
+    const names = new Map((await tx.posStation.findMany({ where: { businessId, id: { in: [...before, ...rows].flatMap((r) => [r.from, r.to]) } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
+    const list = (xs: StationSwapDto[]) => xs.map((r) => `${names.get(r.from) ?? '?'} → ${names.get(r.to) ?? '?'}`);
+    await audit(tx, access, { action: 'pos.revenue_center_stations_updated', entityType: 'BRANCH', entityId: center.branchId, meta: { centerId: center.id, name: center.name, before: list(before), after: list(rows) } });
+  }
+
   /** Merkez silinmez: eski satışları adıyla kalır, bölümleri ve cihazları merkezsiz olur. */
   async archive(access: Access, id: string) {
     const branchId = await this.branchOf(access, id);
@@ -136,6 +157,8 @@ export class RevenueCentersService {
     this.events.publish(branchId, { type: 'floor' });
     // Kasa merkezin satmadığı kategorileri menü paketinden bilir.
     this.events.publish(branchId, { type: 'menu' });
+    // Kesintide basılan mutfak fişinin yeri yazdırma paketindedir.
+    this.events.publish(branchId, { type: 'settings' });
     return result;
   }
 
@@ -172,7 +195,7 @@ export class RevenueCentersService {
       tx.posTerminal.findMany({ where: { branchId, revokedAt: null, revenueCenterId: { not: null } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select }),
     ]);
     const linked = (rows: typeof areas, id: string) => rows.filter((r) => r.revenueCenterId === id).map((r) => ({ id: r.id, name: r.name }));
-    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, closedCurrencies: c.closedCurrencies, areas: linked(areas, c.id), terminals: linked(terminals, c.id),
+    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, closedCurrencies: c.closedCurrencies, stationSwaps: swapsOf(c.stationSwaps), areas: linked(areas, c.id), terminals: linked(terminals, c.id),
       members: members.filter((m) => c.memberIds.includes(m.id)).map((m) => ({ id: m.id, name: m.user.fullName })).sort((a, b) => a.name.localeCompare(b.name, 'tr')) }));
   }
 }

@@ -224,7 +224,11 @@ export class PosTerminalsService {
     });
     if (res.settingsChanged) this.events.publish(res.branchId, { type: 'settings' });
     // Merkez değişince kasada satılan kategoriler de değişebilir.
-    if (dto.revenueCenterId !== undefined) this.events.publish(res.branchId, { type: 'menu' });
+    if (dto.revenueCenterId !== undefined) {
+      this.events.publish(res.branchId, { type: 'menu' });
+      // Merkezin kendi hazırlık yeri yazdırma paketindedir.
+      this.events.publish(res.branchId, { type: 'settings' });
+    }
     return res.view;
   }
 

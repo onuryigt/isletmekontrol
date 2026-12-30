@@ -802,6 +802,8 @@ const sozluk: Record<string, string> = {
   "Yapay zekâ krediniz bittiği için okuma tamamlanamadı.": "Reading could not be completed because you ran out of AI credits.",
   "Gelir merkezinde kabul edilen dövizler değişti": "Currencies accepted at the revenue center changed",
   "{birim}, {merkez} satış yerinde kabul edilmiyor.": "{birim} is not accepted at {merkez}.",
+  "Hazırlık yeri seçimi geçersiz: her yer bir kez, bu şubede kullanılan başka bir yerle değiştirilebilir.": "Invalid preparation place: each place can be replaced once, by another place used in this branch.",
+  "Gelir merkezinin hazırlık yerleri değişti": "Preparation places of the revenue center changed",
 };
 
 export default sozluk;
