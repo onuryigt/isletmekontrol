@@ -140,6 +140,37 @@ describe('Ödeme provası · gerçek kalem paneli',()=>{
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('tek üründe indirimli yarı tutar ve tam tutar arasında geçiş ödeme başlatmaz', async () => {
+    const { actor, save, payGroup } = mount([line('p','Pide',1,12000,{netTotal:10001}), line('c','Çay',1,1500)]);
+    const sum = screen.getByLabelText('Seçilen kuruş');
+    await actor.click(screen.getByRole('checkbox',{name:/^Pide,/}));
+    expect(sum).toHaveTextContent('10001');
+    const half = role('Pide · 1/2 · ₺50,01');
+    await actor.click(half);
+    expect(half).toHaveAttribute('aria-pressed','true');
+    expect(sum).toHaveTextContent('5001');
+    await actor.click(screen.getByRole('checkbox',{name:/^Çay,/}));
+    expect(sum).toHaveTextContent('6501');
+    await actor.click(role('Pide · 1 · ₺100,01'));
+    expect(sum).toHaveTextContent('11501');
+    expect(save).not.toHaveBeenCalled();
+    expect(payGroup).not.toHaveBeenCalled();
+  });
+
+  it('ilk yarıdan sonra son kuruşu tekrar eklemez ve kalan yarıyı yeniden bölmez', async () => {
+    const { actor } = mount([line('p','Pide',1,12000,{netTotal:10001,paidQuantity:0.5,paidAmount:5001})]);
+    await actor.click(screen.getByRole('checkbox',{name:/^Pide,/}));
+    expect(screen.getByLabelText('Seçilen kuruş')).toHaveTextContent('5000');
+    expect(screen.queryByRole('button',{name:/Pide · 1\/2/})).toBeNull();
+  });
+
+  it.each([{ netTotal: 1 }, { kind: 'SET' }, { measuredKg: 1 }, { packageGrantId: 'hak' }])(
+    'yarım ödeme sunulmaz (%j)', async extra => {
+      const { actor } = mount([line('p','Pide',1,12000,extra)]);
+      await actor.click(screen.getByRole('checkbox',{name:/^Pide,/}));
+      expect(screen.queryByRole('button',{name:/Pide · 1\/2/})).toBeNull();
+    });
+
   it('iki çayı tek dokunuşla iki kişiye atar ve kalan kuruşu net tutara göre gösterir',async()=>{
     const {actor,save}=mount([line('c','Çay',3,10500,{paidQuantity:1,paidAmount:3333,netTotal:10000})]);
     await actor.click(role('Kişilere böl'));

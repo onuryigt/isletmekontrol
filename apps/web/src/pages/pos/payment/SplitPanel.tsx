@@ -132,6 +132,22 @@ export function SplitPanel({
                     <Typography sx={{ fontSize: { xs: 15, lg: 17 }, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(on ? lineSelectionAmount(u, q) : u.net, currency)}</Typography>
                   )}
                 </ButtonBase>
+                {on && !split && l.kind === 'ITEM' && !l.measuredKg && !l.packageGrantId && !l.treat &&
+                  l.quantity === 1 && u.quantity === 1 && u.net >= 2 && (selection.size === 1 || q === 0.5) && (
+                  <ToggleButtonGroup exclusive value={q} aria-label={l.name} disabled={disabled}
+                    onChange={(_, value) => { if (value !== null) onQty(l, value); }}
+                    sx={{ display: 'flex', mx: 1, mb: 1 }}>
+                    {[0.5, 1].map(value => {
+                      const share = value === 1 ? '1' : '1/2';
+                      const amount = fmtMoney(lineSelectionAmount(u, value), currency);
+                      return <ToggleButton key={value} value={value} aria-label={l.name + ' · ' + share + ' · ' + amount}
+                        sx={{ flex: 1, minHeight: 48, px: 0.5, py: 1, flexWrap: 'wrap', gap: 0.5, fontVariantNumeric: 'tabular-nums',
+                          '&.Mui-selected': { bgcolor: ds.accentSoft, color: ds.ink, fontWeight: 700, boxShadow: 'inset 0 -3px ' + ds.accent } }}>
+                        <strong>{share}</strong> {amount}
+                      </ToggleButton>;
+                    })}
+                  </ToggleButtonGroup>
+                )}
                 {on && whole && (
                   <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 1.5, pb: 1 }}>
                     <Typography variant="body2" color="text.secondary">
