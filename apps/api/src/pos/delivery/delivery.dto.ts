@@ -59,6 +59,10 @@ export class CustomerTaxDto {
   @IsOptional() @IsString() @MaxLength(400) address?: string;
   @IsOptional() @IsEmail() @MaxLength(254) email?: string;
 }
+/** Kartın ana kaydı dışındaki fatura bilgisi; adıyla seçilir. */
+export class CustomerTaxEntryDto extends CustomerTaxDto {
+  @IsString() @MaxLength(40) @Matches(/\S/) label!: string;
+}
 /** İşletmenin kendi alanı, ör. "Araç plakası". */
 export class CustomerExtraDto {
   @IsString() @MaxLength(40) @Matches(/\S/) label!: string;
@@ -74,6 +78,8 @@ export class CardFields {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => CustomerExtraDto) extra?: CustomerExtraDto[] | null;
   @IsOptional() @IsUUID() typeId?: string | null;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => CustomerTaxDto) tax?: CustomerTaxDto | null;
+  /** Ek fatura kayıtları; bütün olarak yazılır, boş dizi hepsini kaldırır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(9) @ValidateNested({ each: true }) @Type(() => CustomerTaxEntryDto) taxes?: CustomerTaxEntryDto[] | null;
   @IsOptional() @IsUUID() partyId?: string | null;
   @IsOptional() @IsUUID() memberId?: string | null;
 }
@@ -245,6 +251,8 @@ export class GuestDto {
 }
 export class VisitDto extends GuestDto {
   @IsOptional() @IsUUID() itemId?: string;
+  /** Menü yanıtındaki `menuId` (ana menüde null). Eski sayfa göndermez. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() menuId?: string | null;
 }
 export class RequestDto extends GuestDto {
   @IsUUID() requestId!: string;
@@ -255,8 +263,8 @@ export class RequestDto extends GuestDto {
   @IsOptional() @IsString() @MaxLength(40) guestName?: string;
   /** Yalnız kiosk: müşterinin girdiği işaretçi ya da masa numarası. */
   @IsOptional() @IsString() @MaxLength(40) callNumber?: string;
-  /** Yalnız kiosk: burada mı yenecek, paket mi (kiosk ayarı `askPlace` açıkken). */
-  @IsOptional() @IsIn(['HERE', 'TAKEAWAY']) place?: 'HERE' | 'TAKEAWAY';
+  /** Yalnız kiosk: burada mı yenecek, paket mi (`askPlace` açıkken), personel siparişi mi (`staffOrder` açıkken). */
+  @IsOptional() @IsIn(['HERE', 'TAKEAWAY', 'STAFF']) place?: 'HERE' | 'TAKEAWAY' | 'STAFF';
   /** Yalnız kiosk: sipariş bu oturumda tanınan üyeye yazılır. */
   @IsOptional() @IsBoolean() member?: boolean;
   /** Yalnız kiosk: siparişte puanla (damga, üye indirimi) karşılanacak tutar, kuruş. */

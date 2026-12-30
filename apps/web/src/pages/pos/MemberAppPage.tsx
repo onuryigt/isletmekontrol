@@ -7,7 +7,7 @@
  * Belirteç ve oturum cihazda saklanır: ana ekrandan açılışta (`/uye`) adres
  * parçası olmasa da aynı işletme açılır.
  */
-import { Alert, BottomNavigation, BottomNavigationAction, Box, Button, Checkbox, Container, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, LinearProgress, Stack, TextField, Typography } from '@mui/material';
+import { Alert, BottomNavigation, BottomNavigationAction, Box, Button, Checkbox, Chip, Container, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, LinearProgress, Stack, TextField, Typography } from '@mui/material';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import CloseIcon from '@mui/icons-material/Close';
 import HistoryIcon from '@mui/icons-material/History';
@@ -27,6 +27,7 @@ import { numberFormat, t, tx } from '../../i18n';
 import { MemberLanguage } from './MemberLanguage';
 import { kurusOf } from '../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
+import { WEEKDAYS } from '../../lib/posPromos';
 import { requestHeld, resultUnknown, wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
 import { ArticlesCard, CouponsCard, Intro, type IntroItem, SuggestionBox } from './MemberAppMore';
@@ -40,7 +41,9 @@ interface Home {
   stories: Content[];
   sliders: Content[];
   popup: Content | null;
-  campaigns: { id: string; name: string; description: string | null; endsAt: string | null; membersOnly: boolean; couponCode: string | null }[];
+  campaigns: { id: string; name: string; description: string | null; endsAt: string | null; membersOnly: boolean; couponCode: string | null;
+    /** Buradan sonrası eski sunucuda yok. `left`: kalan kullanım hakkı, sınırsızsa null. */
+    imageUrl?: string | null; featured?: boolean; left?: number | null; weekdays?: number[]; dailyStart?: string | null; dailyEnd?: string | null; schedule?: { weekday: number; start: string; end: string }[] | null }[];
   pushPublicKey: string;
   smsLogin: boolean;
   payments: string;
@@ -247,6 +250,13 @@ function SignIn({ token, home, onSession }: { token: string; home: Home; onSessi
   );
 }
 
+/** Kampanyanın günleri ve saatleri; her gün bütün gün geçerliyse boş. */
+function campaignTimes(c: Home['campaigns'][number]): string {
+  const day = (n: number) => t(WEEKDAYS[n - 1].short);
+  if (c.schedule?.length) return c.schedule.map((s) => (s.start === s.end ? day(s.weekday) : `${day(s.weekday)} ${s.start}–${s.end}`)).join(', ');
+  return [c.weekdays?.length && c.weekdays.length < 7 ? c.weekdays.map(day).join(', ') : null, c.dailyStart && c.dailyEnd ? `${c.dailyStart}–${c.dailyEnd}` : null].filter(Boolean).join(' ');
+}
+
 function Campaigns({ home }: { home: Home }) {
   if (!home.campaigns.length) return null;
   return (
@@ -254,10 +264,14 @@ function Campaigns({ home }: { home: Home }) {
       <Stack spacing={1.5}>
         {home.campaigns.map((c) => (
           <Box key={c.id}>
-            <Typography fontWeight={600}>{c.name}</Typography>
-            {c.description && <Typography variant="body2">{c.description}</Typography>}
+            {c.imageUrl && <Box component="img" src={c.imageUrl} alt="" loading="lazy" sx={{ display: 'block', width: '100%', aspectRatio: '4 / 3', maxHeight: 320, objectFit: 'cover', borderRadius: 2, mb: 1 }} />}
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Typography fontWeight={600}>{c.name}</Typography>
+              {c.featured && <Chip size="small" color="primary" label={t('Öne çıkan')} />}
+            </Stack>
+            {c.description && <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{c.description}</Typography>}
             <Typography variant="caption" color="text.secondary">
-              {[c.membersOnly ? t('Üyelere özel') : null, c.couponCode ? t('Kupon: {kod}', { kod: c.couponCode }) : null, c.endsAt ? t('{tarih} tarihine kadar', { tarih: fmtDateTime(c.endsAt) }) : null].filter(Boolean).join(' · ')}
+              {[c.membersOnly ? t('Üyelere özel') : null, campaignTimes(c) || null, c.left != null ? t('Kalan hak: {n}', { n: c.left }) : null, c.couponCode ? t('Kupon: {kod}', { kod: c.couponCode }) : null, c.endsAt ? t('{tarih} tarihine kadar', { tarih: fmtDateTime(c.endsAt) }) : null].filter(Boolean).join(' · ')}
             </Typography>
           </Box>
         ))}

@@ -136,3 +136,44 @@ it('başka panel sayfasında görevlinin baktığı şeritte yazar, "Yönet" des
   const text = await screen.findByText('Kaya panelinizi görüntülüyor.');
   expect(within(text.closest<HTMLElement>('[role=status]')!).getByRole('link', { name: 'Yönet' })).toHaveAttribute('href', '/panel/destek');
 });
+
+it('birden çok işletmede sahip izni tek işletmeyle sınırlar; kod ve bağlantı hangi işletme olduğunu söyler', async () => {
+  const businesses = [{ id: 'b1', name: 'Fırın' }, { id: 'b2', name: 'Kafe' }];
+  const { api } = ownerPanel({
+    ['GET ' + url]: { ...empty, businesses },
+    ['POST ' + url]: { ...issued, businessId: 'b2', businessName: 'Kafe' },
+  });
+  const create = await screen.findByRole('button', { name: 'Destek kodu oluştur' });
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText(/hesabınızın tüm şubelerini/)).toBeVisible();
+  fireEvent.mouseDown(dialog.getByRole('combobox', { name: 'Görebileceği yer' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Kafe' }));
+  expect(dialog.queryByText(/hesabınızın tüm şubelerini/)).toBeNull();
+  expect(dialog.getByText(/yalnız bu işletmenin şubelerini/)).toBeVisible();
+  fireEvent.click(dialog.getByText('Onayla ve kod oluştur'));
+  await screen.findByText('ABCD 2345 EFGH');
+  expect(api.find('POST', url)[0].body).toEqual({ minutes: 15, businessId: 'b2' });
+  expect(screen.getByText('Görebileceği yer: Kafe')).toBeVisible();
+});
+
+it('birden çok işletmede seçim yapılmazsa izin bütün hesabı kapsar, istek değişmez', async () => {
+  const { api } = ownerPanel({
+    ['GET ' + url]: { pending: null, sessions: [], businesses: [{ id: 'b1', name: 'Fırın' }, { id: 'b2', name: 'Kafe' }] },
+    ['POST ' + url]: issued,
+  });
+  const create = await screen.findByRole('button', { name: 'Destek kodu oluştur' });
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  fireEvent.click(within(await screen.findByRole('dialog')).getByText('Onayla ve kod oluştur'));
+  await screen.findByText('ABCD 2345 EFGH');
+  expect(api.find('POST', url)[0].body).toEqual({ minutes: 15 });
+  expect(screen.queryByText(/Görebileceği yer/)).toBeNull();
+});
+
+it('bağlı görevlinin hangi işletmeyle sınırlı olduğu yazar', async () => {
+  ownerPanel({ ['GET ' + url]: { pending: null, sessions: [{ id: 's1', staffName: 'Kaya', reason: 'Adisyon', startedAt: new Date().toISOString(), expiresAt, businessId: 'b2', businessName: 'Kafe' }] } });
+  await screen.findByText('Kaya');
+  expect(screen.getByText('Görebileceği yer: Kafe')).toBeVisible();
+});

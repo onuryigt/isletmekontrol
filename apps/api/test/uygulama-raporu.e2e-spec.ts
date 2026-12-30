@@ -105,6 +105,29 @@ describe('müşteri uygulaması raporu', () => {
     expect(log).toHaveLength(2);
   });
 
+  it('iki yıllık dönem açılır; yıl satırları dönem toplamını verir ve dosyaya da girer', async () => {
+    const from = istDayAgo(PAST + 730);
+    const old = istDayAgo(PAST + 500);
+    await k.db.query('INSERT INTO mobile_activity_days (account_id, business_id, member_id, day) VALUES ($1, $2, $3, $4::date)', [k.a.accountId, k.a.businessId, m.id, old]);
+    const q = { from, to: TODAY, group: 'year' };
+    const r = await report(q);
+    expect(r).toMatchObject({ days: 731, maxDays: 731, group: 'year', fromDay: from, toDay: TODAY });
+    const years = [...new Set<string>(r.daily.map((d: Row) => d.day.slice(0, 4)))];
+    expect(r.groups.map((g: Row) => g.key)).toEqual(years);
+    expect([r.groups[0].from, r.groups.at(-1).to]).toEqual([from, TODAY]);
+    for (const key of ['newUsers', 'installs', 'inAppOrders', 'inAppSales', 'inAppRefunds', 'inAppOrderTotal', 'payments', 'paymentTotal']) {
+      expect([key, r.groups.reduce((a: number, g: Row) => a + g[key], 0)]).toEqual([key, r.current[key]]);
+    }
+    // Aynı yılda birkaç gün gelen üye o yılda bir kez sayılır.
+    const byYear = new Map<string, Set<string>>();
+    // Etkinlik takvim gününe yazılır: gece yarısı ile iş gününün dönüşü arasında koşan denemede bugünkü satır dönemin dışındadır.
+    for (const x of await k.rows('SELECT member_id, day::text AS day FROM mobile_activity_days WHERE business_id = $1 AND day <= $2::date', k.a.businessId, TODAY)) byYear.set(x.day.slice(0, 4), (byYear.get(x.day.slice(0, 4)) ?? new Set()).add(x.member_id));
+    expect(r.groups.map((g: Row) => [g.key, g.activeMembers])).toEqual(years.map((y) => [y, byYear.get(y)?.size ?? 0]));
+    const csv = (await k.a.api.get('/mobile-admin/reports/export').query({ ...k.q, ...q, format: 'csv' }).set('Accept-Language', 'tr').expect(200)).text.trim().split('\r\n');
+    expect(csv).toHaveLength(years.length + 2);
+    await k.db.query('DELETE FROM mobile_activity_days WHERE business_id = $1 AND day = $2::date', [k.a.businessId, old]);
+  });
+
   it('serbest tarihte ödeme, iade ve ilk satışı yapan personel şube gününde döner', async () => {
     await k.db.query(`UPDATE sales SET staff_name = 'Ayşe' WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [night.ticketId]);
     await k.db.query(`UPDATE sales SET staff_name = 'Can', staff_membership_id = NULL WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [partial.ticketId]);
@@ -156,7 +179,7 @@ describe('müşteri uygulaması raporu', () => {
       await k.a.kit.api({ ...k.a.owner, token: staff.token }).get(path).query(k.q).expect(403);
       await k.a.kit.api(other).get(path).query(k.q).expect((r) => expect([403, 404]).toContain(r.status));
     }
-    for (const q of [{ from: TODAY, to: BEFORE }, { from: '2025-01-01', to: '2027-01-01' }, { days: 14 }, { group: 'year' }, { from: 'dün' }]) await k.a.api.get(paths[0]).query({ ...k.q, ...q }).expect(400);
+    for (const q of [{ from: TODAY, to: BEFORE }, { from: '2024-01-01', to: '2026-01-01' }, { days: 14 }, { group: 'quarter' }, { from: 'dün' }]) await k.a.api.get(paths[0]).query({ ...k.q, ...q }).expect(400);
     const b = (await k.b.api.get(paths[0]).query({ businessId: k.b.businessId, days: 30 }).expect(200)).body as Row;
     expect(b.current).toMatchObject({ inAppOrders: 0, inAppSales: 0, payments: 0, activeMembers: 0, ratings: 0 });
   });

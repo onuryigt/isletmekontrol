@@ -47,6 +47,33 @@ it('ürün seçilince yalnız o ürünün tıklamaları gelir; seçim listesi, a
   expect(screen.getByRole('option', { name: 'Ürün 5' })).toBeVisible();
 });
 
+const menus = [{ id: null, name: null, opens: 6, clicks: 15 }, { id: 'v1', name: 'Öğle menüsü', opens: 3, clicks: 8 }];
+it('menü seçilince sayılar o menüye daralır, dosya da aynı menüyle iner; eski kayıtlar açıklanır', async () => {
+  URL.createObjectURL = vi.fn(() => 'blob:x');
+  URL.revokeObjectURL = vi.fn();
+  const all = { ...full, menu: null, menus, menuUnknown: 2 };
+  const { get, download } = show(vi.fn(async (path: string) => path.includes('menu=') ? { ...all, menu: 'v1', totals: { ...totals, opens: 3, clicks: 8, sessions: 2 } } : all));
+  const box = await screen.findByRole('combobox', { name: 'Menü' });
+  expect([...box.querySelectorAll('option')].map(o => o.textContent)).toEqual(['Bütün menüler', 'Ana menü', 'Öğle menüsü']);
+  expect(screen.queryByText(/hangi menüden geldiği/)).toBeNull();
+  fireEvent.change(box, { target: { value: 'v1' } });
+  await waitFor(() => expect(get).toHaveBeenCalledWith('/report?from=2026-11-01&to=2026-11-30&menu=v1'));
+  const summary = await screen.findByLabelText('QR özet');
+  await waitFor(() => expect(summary).toHaveTextContent('Menü açılışı3'));
+  // Görüşler menüye bağlı değildir.
+  expect(summary).toHaveTextContent('1 görüş');
+  expect(screen.getByText('Harika')).toBeVisible();
+  expect(screen.getByText(/2 kaydın hangi menüden geldiği bilinmiyor/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Excel indir' }));
+  await waitFor(() => expect(download).toHaveBeenCalledWith('from=2026-11-01&to=2026-11-30&menu=v1&format=xlsx'));
+});
+
+it('tek menü varsa ya da sunucu menüyü bildirmiyorsa menü seçimi çıkmaz', async () => {
+  show(vi.fn(async () => ({ ...full, menu: null, menus: menus.slice(0, 1), menuUnknown: 0 }) as typeof full));
+  await screen.findByLabelText('QR özet');
+  expect(screen.queryByRole('combobox', { name: 'Menü' })).toBeNull();
+});
+
 // jsdom indirme bağlantısını açamaz; yalnız istenen dosya sınanır.
 it('dosya ekrandaki tarih ve ürünlerle iner', async () => {
   URL.createObjectURL = vi.fn(() => 'blob:x');

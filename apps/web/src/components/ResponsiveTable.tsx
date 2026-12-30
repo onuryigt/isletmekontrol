@@ -39,6 +39,8 @@ export interface CardSpec {
   onOpen?: () => void;
   /** Kartın kenar rengi (ör. kritik stok). */
   tone?: 'error' | 'warning' | 'success' | 'info';
+  /** Sürükleyerek sıralanan listede kartın işaretleri (`useSortable` → `rowProps`). */
+  row?: Record<string, string | undefined>;
 }
 
 export interface ResponsiveTableProps<T> {
@@ -203,7 +205,9 @@ export function RowCard({ spec }: { spec: CardSpec }) {
       role="listitem"
       aria-label={name}
       variant="outlined"
+      {...spec.row}
       sx={{
+        '&[data-dragging="true"]': { bgcolor: 'action.selected', outline: '2px dashed', outlineColor: 'primary.main' },
         ...(spec.tone ? { bgcolor: TONE_COLOR[spec.tone] } : {}),
         ...(spec.select?.checked ? { bgcolor: 'action.selected' } : {}),
       }}

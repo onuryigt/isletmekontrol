@@ -23,6 +23,8 @@ export interface AccountSheet {
   totals: { remaining: number; unmatched: number; advance: number; balance: number; due: number };
   methods: { key: string; label: string }[];
   canDiscount: boolean;
+  /** Borcun tamamı indirimle silinebilir (not zorunlu); eski sunucuda yok. */
+  fullDiscount?: boolean;
   canReverseCollection: boolean;
 }
 export interface CollectionResult {

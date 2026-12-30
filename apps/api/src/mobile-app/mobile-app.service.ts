@@ -36,6 +36,7 @@ import { answered, MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } fr
 import { ATTEMPT_MS, CloseAction, leftOf, PreparedRefund, reserveRefund, settleRefund } from './mobile-refund';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
+import { usageCounts } from '../pos/promo-rights';
 import { embeddedImage, imageAddress, lockMobileContent, storeMobileImage } from './mobile-files';
 import { cleanRichText, plainText } from './rich-text';
 import { tmsg } from '../i18n/msg';
@@ -248,11 +249,13 @@ export class MobileAppService {
       const intro = await tx.mobileContent.findMany({ where: { businessId, kind: 'INTRO', ...live(now) }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], take: INTRO_LIMIT });
       // Türe ya da kişiye özel kampanya herkese duyurulmaz: uygulamayı açanın türü burada bilinmez.
       const promos = await tx.posPromotion.findMany({
-        where: { businessId, active: true, archivedAt: null, customerTypeIds: { isEmpty: true }, memberIds: { isEmpty: true }, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] },
-        orderBy: [{ priority: 'desc' }, { name: 'asc' }],
+        where: { businessId, active: true, archivedAt: null, appHidden: false, customerTypeIds: { isEmpty: true }, memberIds: { isEmpty: true }, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] },
+        orderBy: [{ appPin: { sort: 'asc', nulls: 'last' } }, { appFeatured: 'desc' }, { priority: 'desc' }, { name: 'asc' }],
         take: 30,
-        select: { id: true, name: true, description: true, endsAt: true, weekdays: true, dailyStart: true, dailyEnd: true, applyMode: true, couponCode: true, requireCustomer: true },
+        select: { id: true, name: true, appText: true, appImageUrl: true, appFeatured: true, endsAt: true, weekdays: true, dailyStart: true, dailyEnd: true, schedule: true, applyMode: true, couponCode: true, requireCustomer: true, usageLimit: true },
       });
+      const used = await usageCounts(tx, businessId, promos.filter((p) => p.usageLimit !== null).map((p) => p.id));
+      const left = (p: (typeof promos)[number]) => (p.usageLimit === null ? null : Math.max(0, p.usageLimit - (used.get(p.id) ?? 0)));
       const keys = await this.keys(tx, accountId);
       return {
         business: business.name,
@@ -260,7 +263,7 @@ export class MobileAppService {
         stories: contents.filter((c) => c.kind === 'STORY').map(shape).map((c) => ({ ...c, coverUrl: covers.get(c.id) ?? c.frames[0]?.imageUrl ?? c.imageUrl })),
         sliders: contents.filter((c) => c.kind === 'SLIDER').map(shape),
         popup: contents.filter((c) => c.kind === 'POPUP').map(shape)[0] ?? null,
-        campaigns: promos.map((p) => ({ id: p.id, name: p.name, description: p.description, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd, membersOnly: p.requireCustomer, couponCode: p.applyMode === 'COUPON' ? p.couponCode : null })),
+        campaigns: promos.filter((p) => left(p) !== 0).map((p) => ({ id: p.id, name: p.name, description: p.appText, imageUrl: p.appImageUrl, featured: p.appFeatured, left: left(p), endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd, schedule: p.schedule, membersOnly: p.requireCustomer, couponCode: p.applyMode === 'COUPON' ? p.couponCode : null })),
         pushPublicKey: keys.publicKey,
         smsLogin: this.sms.enabled,
         payments: this.pay.driver,

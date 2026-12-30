@@ -86,7 +86,7 @@ export function RevenueCentersPage() {
                     )
                   }
                 >
-                  <ResponsiveTable label={label} rows={centers} rowKey={(c) => c.id} card={(c) => ({ title: c.name, fields: [{ label: t('Bölümler'), value: names(c.areas) }, { label: t('Cihazlar'), value: names(c.terminals) }], actions: actions(c) })}>
+                  <ResponsiveTable label={label} rows={centers} rowKey={(c) => c.id} card={(c) => ({ title: c.name, fields: [{ label: t('Bölümler'), value: names(c.areas) }, { label: t('Cihazlar'), value: names(c.terminals) }, ...(q.data.people ? [{ label: t('Kişiler'), value: names(c.members ?? []) }] : [])], actions: actions(c) })}>
                     <TableContainer>
                       <Table size="small" aria-label={label}>
                         <TableHead>
@@ -94,6 +94,7 @@ export function RevenueCentersPage() {
                             <TableCell>{t('Gelir merkezi')}</TableCell>
                             <TableCell>{t('Bölümler')}</TableCell>
                             <TableCell>{t('Cihazlar')}</TableCell>
+                            {q.data.people && <TableCell>{t('Kişiler')}</TableCell>}
                             <TableCell />
                           </TableRow>
                         </TableHead>
@@ -103,6 +104,7 @@ export function RevenueCentersPage() {
                               <TableCell sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{c.name}</TableCell>
                               <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.areas)}</TableCell>
                               <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.terminals)}</TableCell>
+                              {q.data.people && <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.members ?? [])}</TableCell>}
                               <TableCell align="right">{actions(c)}</TableCell>
                             </TableRow>
                           ))}
@@ -125,7 +127,7 @@ export function RevenueCentersPage() {
             </Box>
           )}
           {editing && ready && (
-            <RevenueCenterDialog key={editing === 'new' ? branch.id : editing.id} branchId={branch.id} center={editing === 'new' ? null : editing} centers={centers} areas={areas} devices={devices} onClose={() => setEditing(null)} />
+            <RevenueCenterDialog key={editing === 'new' ? branch.id : editing.id} branchId={branch.id} center={editing === 'new' ? null : editing} centers={centers} areas={areas} devices={devices} people={q.data?.people} onClose={() => setEditing(null)} />
           )}
           <ConfirmDialog
             open={!!removing}

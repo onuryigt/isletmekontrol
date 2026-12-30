@@ -344,3 +344,65 @@ describe('anahtar başına günlük istek tavanı', () => {
     expect(api.find('PATCH', '/api-access/keys/k1')[0].body).toEqual({ name: 'Muhasebe aktarımı', note: null, dailyLimit: null });
   });
 });
+
+describe('izleme kipi', () => {
+  const until = '2099-05-01T10:00:00.000Z';
+  it('oluştururken süresi seçilir; eski sunucuda alan çıkmaz', async () => {
+    const user = userEvent.setup();
+    const open = (accepts: boolean) => renderApp('/panel/ayarlar/api', { ...signedIn, routes: {
+      ...signedInRoutes(apiAccess()),
+      'GET /api-access/keys': { ...list([]), acceptsDataGroups: true, ...(accepts ? { acceptsMonitoring: true } : {}) },
+      'POST /api-access/keys': () => reply(201, { id: 'k9', name: 'Rapor', prefix: 'ikr_newkey', scope: 'READ', expiresAt: null, createdAt: '2026-12-13T10:00:00Z', key: 'ikr_gizli' }),
+    } });
+    const old = open(false);
+    await user.click(await screen.findByRole('button', { name: '+ Anahtar oluştur' }));
+    expect(within(await screen.findByRole('dialog')).queryByLabelText('İzin dışı istek gelince')).toBeNull();
+    old.unmount();
+    const { api } = open(true);
+    await user.click(await screen.findByRole('button', { name: '+ Anahtar oluştur' }));
+    const d = await screen.findByRole('dialog');
+    await user.type(within(d).getByLabelText('Ad'), 'Rapor');
+    await user.click(within(d).getByLabelText('İzin dışı istek gelince'));
+    await user.click(await screen.findByRole('option', { name: '7 gün yalnız izle' }));
+    expect(within(d).getByText(/Yazma istekleri ve şube sınırı izleme sırasında da engellenir/)).toBeInTheDocument();
+    await user.click(within(d).getByRole('button', { name: 'Oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/api-access/keys')[0]?.body).toEqual({ name: 'Rapor', scope: 'READ', branchIds: [], monitorDays: 7 }));
+  });
+
+  it('listede bitişiyle görünür, düzenlemede hemen engellemeye geçirilir; dokunulmazsa gönderilmez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/ayarlar/api', { ...signedIn, routes: {
+      ...signedInRoutes(apiAccess()),
+      'GET /api-access/keys': { ...list([key({ monitorUntil: until })]), acceptsMonitoring: true },
+      'PATCH /api-access/keys/k1': { ok: true },
+    } });
+    expect(await screen.findByText(/^Yalnız izleniyor, .* anında engelleme başlar/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Düzenle' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/api-access/keys/k1')[0]?.body).toEqual({ name: 'Muhasebe aktarımı', note: null }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Düzenle' }));
+    const d = await screen.findByRole('dialog');
+    await user.click(within(d).getByLabelText('İzin dışı istek gelince'));
+    await user.click(await screen.findByRole('option', { name: 'Hemen engelle' }));
+    await user.click(within(d).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/api-access/keys/k1')[1]?.body).toEqual({ name: 'Muhasebe aktarımı', note: null, monitorDays: null }));
+  });
+
+  it('kullanımda engellenecek istekler ayrı görünür ve süzülür', async () => {
+    const user = userEvent.setup();
+    const zero = { requests: 0, rejected: 0, writes: 0 };
+    const { api } = renderApp('/panel/ayarlar/api?sekme=kullanim', { ...signedIn, routes: {
+      ...signedInRoutes(apiAccess()),
+      'GET /api-access/keys': { ...list([key()]), acceptsMonitoring: true },
+      'GET /api-access/usage': { days: 7, series: [{ day: '2026-12-13', ...zero }], totals: zero, byKey: [], reasons: [], watched: [{ code: 'SCOPE', label: 'Anahtarın yetkisi yetmiyor', count: 4 }] },
+      'GET /api-access/requests': { items: [{ id: 'r1', at: '2026-12-13T09:00:00Z', keyId: 'k1', keyName: 'M', keyPrefix: 'ikr_', method: 'GET', path: '/v1/staff', status: 200, ok: true, watched: true, durationMs: 5, reason: 'SCOPE', reasonLabel: 'Anahtarın yetkisi yetmiyor', isWrite: false }], nextCursor: null },
+    } });
+    expect(await screen.findByRole('heading', { name: 'İzleme bitince engellenecek istekler' })).toBeInTheDocument();
+    expect(screen.getByText('Anahtarın yetkisi yetmiyor (SCOPE): 4')).toBeInTheDocument();
+    expect(within(await screen.findByTestId('api-request-r1')).getByText('200 İzlendi: Anahtarın yetkisi yetmiyor')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Sonuç'));
+    await user.click(await screen.findByRole('option', { name: 'İzlenen' }));
+    await waitFor(() => expect(api.find('GET', '/api-access/requests').some((c) => c.query.get('result') === 'watched')).toBe(true));
+  });
+});

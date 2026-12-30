@@ -53,7 +53,7 @@ export class PriceListsService {
     ]);
     const known = new Map<string, { name: string; centerPrice: number }>([...items.map((i) => [`item:${i.id}`, { name: i.name, centerPrice: i.price }] as const), ...options.map((o) => [`option:${o.id}`, { name: `${o.group.name} · ${o.name}`, centerPrice: o.priceDelta }] as const)]);
     return {
-      id, businessId: row.businessId, name: row.name, ...links(linked, await openAreas(tx, linked)), orderTypes: row.orderTypes, updatedByName: row.updatedByName, updatedAt: row.updatedAt,
+      id, acceptsWas: true, businessId: row.businessId, name: row.name, ...links(linked, await openAreas(tx, linked)), orderTypes: row.orderTypes, updatedByName: row.updatedByName, updatedAt: row.updatedAt,
       // Arşivdeki ürünün fiyatı kayıtta kalır, listede gösterilmez.
       prices: prices.flatMap((p) => { const k = known.get(p.target); return k ? [{ target: p.target, ...k, price: p.price }] : []; }).sort((a, b) => a.name.localeCompare(b.name, 'tr')),
     };
@@ -113,6 +113,12 @@ export class PriceListsService {
       // Satış ekranı ek ücreti eksi olan seçeneği satmaz; yalnız boy (porsiyon) ürünü ucuzlatabilir.
       const minus = o.find((x) => x.group.kind !== 'PORTION' && prices.some((p) => p.target === `option:${x.id}` && (p.price ?? 0) < 0));
       if (minus) throw new BadRequestException(tmsg('{name}: ek fiyat eksi olamaz.', { name: minus.name }));
+      const seen = prices.filter((p) => p.was !== undefined);
+      if (seen.length) {
+        const now = new Map((await tx.posPriceListPrice.findMany({ where: { listId: id, target: { in: seen.map((p) => p.target) } } })).map((p) => [p.target, p.price]));
+        const stale = seen.filter((p) => p.was !== (now.get(p.target) ?? null));
+        if (stale.length) throw new ConflictException({ statusCode: 409, code: 'POS_PRICE_LIST_STALE', message: tmsg('Bazı fiyatlar siz düzenlerken değişti; tabloyu yenileyin.'), prices: stale.map((p) => ({ target: p.target, price: now.get(p.target) ?? null })) });
+      }
       await this.replace(tx, access.accountId, id, prices);
       return { meta: { prices: prices.length } };
     });

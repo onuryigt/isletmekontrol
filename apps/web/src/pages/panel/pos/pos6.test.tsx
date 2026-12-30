@@ -404,6 +404,30 @@ it('müşteri ekranı videosunda genel ayarlardaki dosya sınırını uygular', 
   expect(screen.getByText('Slayt ekle')).toBeDisabled();
 });
 
+it('görsel QR menüye afiş olarak eklenir, video eklenmez; eski sunucuda seçenek yoktur', async () => {
+  const post = vi.fn(() => ({ ok: true }));
+  const { unmount } = panel(POS6_PATHS.displays, { ...displayRoutes, 'GET /pos/slides': { slides: [], screens: ['PAY', 'KIOSK', 'BOTH', 'QR'] }, 'POST /pos/slides/upload': post });
+  const input = await screen.findByLabelText(/Görsel \(2 MB\)/);
+  await screen.findByText(/Henüz slayt yok/);
+  fireEvent.mouseDown(screen.getAllByRole('combobox', { name: 'Ekran' }).find((e) => e.textContent === 'Müşteri ekranı')!);
+  fireEvent.click(screen.getByRole('option', { name: 'QR menü afişi' }));
+  const add = screen.getByText('Slayt ekle');
+  fireEvent.change(input, { target: { files: [new File(['v'], 'a.webm', { type: 'video/webm' })] } });
+  expect(screen.getByText('QR menü afişi video olamaz; görsel ya da ürün kartı seçin.')).toBeInTheDocument();
+  expect(add).toBeDisabled();
+  fireEvent.change(input, { target: { files: [new File(['g'], 'a.png', { type: 'image/png' })] } });
+  fireEvent.click(add);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect((post.mock.calls as unknown as [FakeRequest][])[0][0].query.get('screen')).toBe('QR');
+  unmount();
+  panel(POS6_PATHS.displays, displayRoutes);
+  await screen.findByLabelText(/Görsel \(2 MB\)/);
+  await screen.findByText(/Henüz slayt yok/);
+  fireEvent.mouseDown(screen.getAllByRole('combobox', { name: 'Ekran' }).find((e) => e.textContent === 'Müşteri ekranı')!);
+  expect(screen.getByRole('option', { name: 'Kiosk' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'QR menü afişi' })).toBeNull();
+});
+
 it('etikette serbest ölçü ve yön sınırlar içinde gider; eski sunucuda gönderilmez', async () => {
   const menu = { categories: [], items: [{ id: 'a', name: 'Çorba', barcode: '001' }] };
   const pdf = vi.fn(() => ({ ok: true }));

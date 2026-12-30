@@ -7,11 +7,11 @@ import type { Item } from './MobileMenu';
 import type { Line } from './types';
 
 type Names = Record<string, string>;
-export type Place = 'HERE' | 'TAKEAWAY';
+export type Place = 'HERE' | 'TAKEAWAY' | 'STAFF';
 export type HomeEntry = { kind: 'ITEM'; id: string } | { kind: 'CATEGORY'; id: string; name: string; names?: Names; path: string[]; imageUrl?: string | null };
 /** Kiosk menüsünde yalnız doldurulan ayarlar gelir. */
 export type KioskSettings = {
-  memberLogin?: MemberLogin; outOfService?: boolean; idleSeconds?: number; askPlace?: boolean; home?: HomeEntry[];
+  memberLogin?: MemberLogin; outOfService?: boolean; idleSeconds?: number; askPlace?: boolean; staffOrder?: boolean; home?: HomeEntry[];
   callNumber?: { required: boolean; kind: 'MARKER' | 'TABLE'; maxLength: number };
 };
 
@@ -40,7 +40,7 @@ export function Offers({ currency, ids, items, lang, busy, onPick }: { currency?
   </section>;
 }
 
-export function PlaceChoice({ lang, name, theme, onPick, onCancel, languagePicker }: { languagePicker?: React.ReactNode; lang: string; name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
+export function PlaceChoice({ staff, lang, name, theme, onPick, onCancel, languagePicker }: { staff?: boolean; languagePicker?: React.ReactNode; lang: string; name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
   const w = guestWords(lang);
   return <main lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full kiosk ' + (theme ?? '').toLowerCase()}><div className="card stack">
     <h1>{name}</h1>
@@ -48,6 +48,7 @@ export function PlaceChoice({ lang, name, theme, onPick, onCancel, languagePicke
     <p>{w.where}</p>
     <button className="go" onClick={() => onPick('HERE')}>{w.eat}</button>
     <button className="go" onClick={() => onPick('TAKEAWAY')}>{w.take}</button>
+    {staff && <button onClick={() => onPick('STAFF')}>{w.staff}</button>}
     <button onClick={onCancel}>{w.cancel}</button>
   </div></main>;
 }

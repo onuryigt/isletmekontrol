@@ -56,6 +56,8 @@ export interface Reservation {
   seatsShort: boolean;
   late: boolean;
   tableBusy: boolean;
+  /** Misafir internet sayfasından kendisi istedi; eski sunucuda yoktur. */
+  online?: boolean;
   ticket: { id: string; number: number; status: string } | null;
   guest: Guest | null;
   seatedAt: string | null;
@@ -154,6 +156,35 @@ export function useReservationWrite(branchId: string) {
 
 export const useGuestSave = (branchId: string, id: string) => useWrite<{ note?: string | null; block?: string | null }, { guest: Guest }>((body, api) => api.put(`${base(branchId)}/guests/${id}`, body));
 export const useGuestErase = (branchId: string, id: string) => useWrite<void, unknown>((_, api) => api.delete(`${base(branchId)}/guests/${id}`));
+
+/** Misafirin internetten rezervasyon istediği sayfanın ayarı. */
+export interface ReservationPageSettings {
+  enabled: boolean;
+  stepMinutes: number;
+  noticeMinutes: number;
+  daysAhead: number;
+  maxParty: number;
+  durationMinutes: number;
+  lastMinutes: number;
+  phone: string | null;
+  note: string | null;
+  /** Hiç kaydedilmemişse 0. */
+  version: number;
+  url: string;
+  tables: number;
+  canEdit: boolean;
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+export const useReservationPage = (branchId: string) => useAccountQuery<ReservationPageSettings>('reservation-page', `${base(branchId)}/page`, true, [branchId]);
+export function useReservationPageSave(branchId: string) {
+  const { api, accountId } = useSession();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Partial<ReservationPageSettings>) => api.put<ReservationPageSettings>(`${base(branchId)}/page`, body),
+    onSettled: () => cache.invalidateQueries({ queryKey: ['reservation-page', accountId] }),
+  });
+}
 
 /** Şubenin saatinde gün ve saat. */
 export function clockIn(at: string | number, timeZone: string): { day: string; time: string } {

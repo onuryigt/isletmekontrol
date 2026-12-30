@@ -5,6 +5,7 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran ve eski cihaz değişmeden ça
 | Konu | Bayrak |
 |---|---|
 | Haftalık sınırda engel | `GET /planning/rules` yanıtında `weeklyMode` |
+| Günlük sınırda engel | aynı yanıttaki `dailyMode` |
 | Hazır vardiya önerisi | aynı yanıttaki `weeklyMode` (birlikte geldi) |
 | Öneriyi yeniden açma | `GET /shift-suggestions` satırında `canReopen` |
 | Ret nedeni zorunluluğu | `GET /leave-settings` yanıtında `rejectReasonRequired` |
@@ -18,6 +19,7 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran ve eski cihaz değişmeden ça
 { "businessId": "…", "minRestHours": 11, "restMode": "WARN", "maxConsecutiveDays": 6, "consecutiveMode": "WARN", "weeklyMode": "BLOCK" }
 ```
 
+- `dailyMode` günlük sınır için aynı seçimdir (`issues[].kind = "DAILY_HOURS"`). Sınır yalnız kişi ya da rol sınırlarındaki `dailyMaxMinutes`'tır; aynı güne başlayan vardiyalar toplanır. Gönderilmezse kayıtlı değer kalır. Açık vardiya seçimi, vardiya talebi onayı, taslak onayı ve şablon da uyar; zaten aşmış günde uzamayan değişiklik engellenmez.
 - `BLOCK` iken sınırı (işletme, rol ya da kişi sınırının darı) aşan vardiya `allowWarnings` ile de yazılmaz: `409 SHIFT_CONFLICT`, `issues[].kind = "WEEKLY_HOURS"`, `severity = "BLOCK"`.
 - Aynı engel taslakta, taslak onayında, öneri uygulamada, sabit mesaide, açık vardiya seçiminde ve vardiya talebi onayında (`409`, yalnız ileti) geçerlidir. Açık vardiya başvurusunun `conflict` alanı nedeni önceden söyler. Şablon ve hafta kopyasında sınırı aşan satır açık vardiya olur, `reason` dolar.
 - `PATCH /shifts/:id` yeni kod: `409 SHIFT_CHANGED`, vardiya siz kaydederken başka birine geçti; ileti gösterilir, liste yenilenir.

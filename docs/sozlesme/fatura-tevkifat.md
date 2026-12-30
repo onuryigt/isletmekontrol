@@ -4,6 +4,8 @@ Tevkifatta KDV'nin bir bölümü karşı tarafa ödenmez; alıcı onu vergi dair
 
 ## Ekranın bilmesi gerekenler
 
+Fatura formunda alanlar kalemin ayrıntısında durur (`InvoiceFormDialog.tsx`): KDV'li kalemde tevkifat kodu ve oranı, %0 kalemde istisna kodu.
+
 `POST /finance/invoices` ve `PATCH /finance/invoices/:id` kalemlerinde üç isteğe bağlı alan (alış ve satış; irsaliyede 400):
 
 | Alan | Değer |

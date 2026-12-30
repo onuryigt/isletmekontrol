@@ -23,6 +23,7 @@ import { counterFields, counterState } from './stock-counter';
 import { nextReason, readReason } from './stock-out-reasons';
 import { StockOutDto } from './pos3.dto';
 import { terminalSettings } from './profiles.service';
+import { openAreas } from './revenue-centers/person-areas';
 import { upcomingByTable } from './reservations/upcoming';
 import { lockView } from './tickets.service';
 import { OWNER_FIELDS, seesTicket, ticketOwner } from './ticket-visibility';
@@ -108,7 +109,7 @@ export class PosFloorTerminalService {
       // Masası arşivlenmiş ya da bölümü kapatılmış açık adisyonlar kaybolmasın: masasızlarla listelenir.
       const shown = new Set(areas.flatMap((a) => a.tables.map((t) => t.id)));
       for (const [tableId, list] of byTable) if (!shown.has(tableId)) quick.push(...list);
-      const seen = visibleAreas(areas, cfg.settings.areaIds);
+      const seen = visibleAreas(areas, (await openAreas(tx, ctx, cfg.settings.areaIds)).ids);
       return {
         swept: swept.length,
         serverNow: new Date(now).toISOString(),

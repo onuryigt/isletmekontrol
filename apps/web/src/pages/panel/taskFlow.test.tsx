@@ -207,6 +207,20 @@ describe('planlama kuralları ve izin reddi', () => {
     expect(api.find('PUT', '/planning/rules')[0].body).toMatchObject({ weeklyMode: 'BLOCK' });
   });
 
+  it('günlük sınır engele çevrilir; eski sunucuda seçim yerine bilgi durur', async () => {
+    const { api, unmount } = renderApp('/panel/planlama-ayarlari?sekme=kurallar', { ...signedIn, routes: { ...base, 'GET /planning/rules': { ...rules, dailyMode: 'WARN' }, 'PUT /planning/rules': rules } });
+    const group = await screen.findByRole('radiogroup', { name: 'Günlük sınır aşılınca' });
+    expect(screen.queryByText('Günlük saat sınırı · Uyar')).not.toBeInTheDocument();
+    await userEvent.click(within(group).getByRole('radio', { name: /Engelle/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kuralları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/planning/rules')).toHaveLength(1));
+    expect(api.find('PUT', '/planning/rules')[0].body).toMatchObject({ weeklyMode: 'WARN', dailyMode: 'BLOCK' });
+    unmount();
+    renderApp('/panel/planlama-ayarlari?sekme=kurallar', { ...signedIn, routes: { ...base, 'GET /planning/rules': rules } });
+    expect(await screen.findByText('Günlük saat sınırı · Uyar')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Günlük sınır aşılınca' })).not.toBeInTheDocument();
+  });
+
   it('sık kullanılan saat hazır vardiya olur', async () => {
     const { api } = renderApp('/panel/planlama-ayarlari?sekme=hazir-vardiyalar', {
       ...signedIn,

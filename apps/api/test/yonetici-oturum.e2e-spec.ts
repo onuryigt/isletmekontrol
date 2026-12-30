@@ -52,6 +52,21 @@ describe('yönetici oturum yönetimi', () => {
     const r = api({ token }, account).get('/me/access').set('User-Agent', ua);
     return version ? r.set('X-App-Version', version) : r;
   };
+  /** Canlı bağlantı; kapandığını kendisi söyler. */
+  const open = (on: INestApplication, token: string, ua = CHROME) =>
+    new Promise<{ closed: () => boolean; destroy: () => void }>((resolve, reject) => {
+      const req = http.get(
+        { host: '127.0.0.1', port: (on.getHttpServer().address() as AddressInfo).port, path: '/notifications/stream', agent: false, headers: { 'User-Agent': ua, Authorization: `Bearer ${token}`, 'X-Account-Id': A.accountId } },
+        (res) => {
+          let closed = false;
+          res.on('data', () => undefined);
+          res.on('end', () => (closed = true));
+          res.on('error', () => undefined);
+          resolve({ closed: () => closed, destroy: () => void req.destroy() });
+        },
+      );
+      req.on('error', (e) => ((e as NodeJS.ErrnoException).code === 'ECONNRESET' ? undefined : reject(e)));
+    });
   const sessions = async (by: { token: string }, id: string) => (await api(by).get(`/members/${id}/sessions`).expect(200)).body.items as any[];
   const audits = async (id: string) => (await db.query("SELECT meta FROM audit_logs WHERE action = 'member.sessions_closed' AND entity_id = $1", [id])).rows.map((r) => r.meta);
   const notices = async (id: string) => (await db.query("SELECT title, body FROM notifications WHERE kind = 'MEMBER_SESSION_CLOSED' AND membership_id = $1", [id])).rows;
@@ -165,20 +180,6 @@ describe('yönetici oturum yönetimi', () => {
     const phone = await login(p.email, APP);
     await use(web, CHROME).expect(200);
     await use(phone, APP).expect(200);
-    const open = (on: INestApplication, token: string) =>
-      new Promise<{ closed: () => boolean; destroy: () => void }>((resolve, reject) => {
-        const req = http.get(
-          { host: '127.0.0.1', port: (on.getHttpServer().address() as AddressInfo).port, path: '/notifications/stream', agent: false, headers: { Authorization: `Bearer ${token}`, 'X-Account-Id': A.accountId } },
-          (res) => {
-            let closed = false;
-            res.on('data', () => undefined);
-            res.on('end', () => (closed = true));
-            res.on('error', () => undefined);
-            resolve({ closed: () => closed, destroy: () => void req.destroy() });
-          },
-        );
-        req.on('error', (e) => ((e as NodeJS.ErrnoException).code === 'ECONNRESET' ? undefined : reject(e)));
-      });
     const here = await open(app, phone);
     const there = await open(second, phone);
     const other = await open(second, web);
@@ -190,6 +191,62 @@ describe('yönetici oturum yönetimi', () => {
     expect([here.closed(), there.closed(), other.closed()]).toEqual([true, true, false]);
     other.destroy();
     expect((await openLive(app, { token: phone }, A.accountId)).status).toBe(401);
+  });
+
+  it('telefon erişimi durdurulur: uygulama hemen ve yeniden girişte de kapalıdır, tarayıcı sürer; yeniden açılınca çalışır', async () => {
+    const p = await invite('Personel');
+    const web = await login(p.email);
+    const phone = await login(p.email, APP);
+    await use(web, CHROME).expect(200);
+    await use(phone, APP, A, '1.8.2').expect(200);
+    await api({ token: phone }).post('/notifications/devices').set('User-Agent', APP).send({ token: 'ExponentPushToken[durdurulan1]', platform: 'IOS' }).expect(200);
+    const state = async () => (await api(mgr).get(`/members/${p.membershipId}/sessions`).expect(200)).body.appAccess;
+    const set = (allowed: unknown, status = 200, by: { token: string } = mgr) => api(by).put(`/members/${p.membershipId}/app-access`).send({ allowed }).expect(status);
+    expect(await state()).toEqual({ allowed: true, stoppedAt: null, stoppedByName: null });
+    const link = (await api(mgr).post(`/members/${p.membershipId}/phone-link`).send({}).expect(201)).body;
+    const live = await open(second, phone, APP);
+    const liveWeb = await open(second, web);
+
+    expect((await set(false)).body).toMatchObject({ allowed: false, stoppedByName: 'Şube Müdürü Kişi', stoppedAt: expect.any(String) });
+    for (const end = Date.now() + 5_000; !live.closed() && Date.now() < end; ) await sleep(50);
+    expect(live.closed()).toBe(true);
+    expect(liveWeb.closed()).toBe(false);
+    liveWeb.destroy();
+    for (const token of [phone, await login(p.email, APP)]) {
+      const r = await use(token, APP).expect(403);
+      expect(r.body).toMatchObject({ code: 'APP_ACCESS_STOPPED', message: expect.stringContaining('Yöneticinize') });
+    }
+    // Panelin sürüm başlığı onu uygulama yapmaz.
+    await use(web, CHROME, A, '1.8.2').expect(200);
+    expect((await db.query('SELECT 1 FROM push_devices WHERE membership_id = $1', [p.membershipId])).rows).toHaveLength(0);
+    // Bekleyen telefona bağlama kodu geçersizdir, yenisi üretilmez.
+    await request(app.getHttpServer()).post('/auth/phone-link/preview').send({ token: link.token }).expect(404);
+    expect((await api(mgr).post(`/members/${p.membershipId}/phone-link`).send({}).expect(409)).body.code).toBe('APP_ACCESS_STOPPED');
+    // Yineleme ikinci kayıt ve haber oluşturmaz.
+    const first = await state();
+    expect((await set(false)).body).toEqual(first);
+
+    expect((await set(true)).body).toEqual({ allowed: true, stoppedAt: null, stoppedByName: null });
+    await use(phone, APP).expect(200);
+    const log = await db.query("SELECT meta FROM audit_logs WHERE action = 'member.app_access_changed' AND entity_id = $1 ORDER BY created_at", [p.membershipId]);
+    expect(log.rows.map((r) => r.meta.allowed)).toEqual([false, true]);
+    const told = await db.query("SELECT title FROM notifications WHERE kind = 'MEMBER_APP_ACCESS' AND membership_id = $1 ORDER BY created_at", [p.membershipId]);
+    expect(told.rows.map((r) => r.title)).toEqual(['Telefon uygulaması girişiniz durduruldu', 'Telefon uygulaması girişiniz açıldı']);
+    await set('hayır', 400);
+    await set(false, 403, p);
+  });
+
+  it('telefon erişimi yalnız bu hesapta durur; kişi kendisininkini ve hesap sahibininkini durduramaz', async () => {
+    const p = await invite('Personel');
+    await invite('Personel', B, p);
+    const phone = await login(p.email, APP);
+    await use(phone, APP, B).expect(200);
+    await api(mgr).put(`/members/${p.membershipId}/app-access`).send({ allowed: false }).expect(200);
+    await use(phone, APP).expect(403);
+    await use(phone, APP, B).expect(200);
+    expect((await api(mgr).put(`/members/${mgr.membershipId}/app-access`).send({ allowed: false }).expect(403)).body.code).toBe('MEMBER_SELF');
+    const { rows } = await db.query('SELECT m.id FROM memberships m JOIN roles r ON r.id = m.role_id WHERE m.account_id = $1 AND r.is_owner', [A.accountId]);
+    expect((await api(mgr).put(`/members/${rows[0].id}/app-access`).send({ allowed: false }).expect(403)).body.code).toBe('MEMBER_OWNER');
   });
 
   it('başka hesapta da üye olan kişi: yalnız bu hesaptaki kullanım görünür ve kapanır', async () => {

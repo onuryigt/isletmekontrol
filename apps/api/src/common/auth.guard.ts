@@ -21,7 +21,7 @@ import { Access } from '../access/access';
 import type { UsedSession } from '../account/member-session-gate';
 import { sessionEnded } from '../account/session-errors';
 import { AccessService } from '../access/access.service';
-import { memberViewOpens } from '../members/member-view';
+import { memberViewOpens, PRIVATE_PERMISSIONS } from '../members/member-view';
 import { MemberViewService } from '../members/member-view.service';
 import { moduleDisabled } from '../modules/errors';
 import { requestMetaStorage } from '../db/request-context';
@@ -120,6 +120,10 @@ export class AuthGuard implements CanActivate {
     const loaded = await this.accessService.load(userId, accountId, req.session);
     // Yönetici bu oturumu bu hesapta kapattı: kişi yeniden giriş yapar.
     if (!loaded.ok && loaded.reason === 'SESSION_ENDED') throw sessionEnded();
+    // Oturum sürer (kişi başka hesapta ve tarayıcıda çalışabilir); yalnız uygulama bu hesaba giremez.
+    if (!loaded.ok && loaded.reason === 'APP_STOPPED') {
+      throw new ForbiddenException({ statusCode: 403, code: 'APP_ACCESS_STOPPED', message: 'Telefon uygulamasından girişiniz durduruldu. Yöneticinize başvurun.' });
+    }
     if (!loaded.ok) throw new ForbiddenException('Bu hesaba erişiminiz yok.');
     if (loaded.accountStatus === 'SUSPENDED') {
       throw new ForbiddenException('Hesap askıya alınmış.');
@@ -186,7 +190,9 @@ export class AuthGuard implements CanActivate {
     const userOnly = !!this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets);
     if (userOnly && !this.reflector.getAllAndOverride<boolean>(ALLOW_IN_VIEW_KEY, targets)) throw closed();
     const required = this.reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, targets);
-    if (member && !userOnly && !memberViewOpens(path, !!required)) throw closed();
+    // Tek işletmeyle sınırlı destek görüntülemesi de hesabın ve sahibin kendi sayfalarını açmaz.
+    const limited = member || !!claims.biz;
+    if (limited && !userOnly && !memberViewOpens(path, !!required)) throw closed();
 
     const meta = requestMetaStorage.getStore();
     // İstek bağlamı yoksa salt okunur işlem garanti edilemez: reddet.
@@ -223,7 +229,8 @@ export class AuthGuard implements CanActivate {
   private async supportAccess(claims: ViewClaims | MemberViewClaims): Promise<Access> {
     const loaded = await this.accessService.load(claims.sub, claims.acc);
     if (!loaded.ok) throw new ForbiddenException('Bu hesaba erişiminiz yok.');
-    return loaded.access;
+    if (claims.typ !== 'view' || !claims.biz) return loaded.access;
+    return loaded.access.withinBusiness(claims.biz, claims.vid, PRIVATE_PERMISSIONS);
   }
 }
 

@@ -327,6 +327,49 @@ describe("veri API'si", () => {
     await db.query('DELETE FROM api_keys WHERE id = $1', [k.body.id]);
   });
 
+  it('izleme kipi: kapalı okuma grubu ve dolan tavan engellenmez, kayda düşer; yazma, açık izin isteyen veri ve şube yine kapalıdır', async () => {
+    const list = (await api(A).get('/api-access/keys').expect(200)).body;
+    expect(list.acceptsMonitoring).toBe(true);
+    const base = { name: 'İzlenen', scope: 'READ_WRITE', dataGroups: ['STOCK'], branchIds: [A.branchId], dailyLimit: 1 };
+    for (const monitorDays of [0, 31, 1.5]) await api(A).post('/api-access/keys').send({ ...base, monitorDays }).expect(400);
+    const k = (await api(A).post('/api-access/keys').send({ ...base, monitorDays: 7 }).expect(201)).body;
+    const row = async () => (await api(A).get('/api-access/keys').expect(200)).body.keys.find((x: any) => x.id === k.id);
+    const until = new Date((await row()).monitorUntil).getTime();
+    expect(Math.abs(until - Date.now() - 7 * DAY)).toBeLessThan(60_000);
+
+    await v1(k.key, 'get', '/staff').expect(200);
+    await flush();
+    await v1(k.key, 'get', '/branches').expect(200);
+    expect((await v1(k.key, 'get', '/catalog/items?branchId=' + A.branchId).expect(403)).body.code).toBe('SCOPE');
+    expect((await v1(k.key, 'post', `/sales?branchId=${A.branchId}`).send({ rows: [] }).expect(429)).body.code).toBe('DAILY_LIMIT');
+    expect((await v1(k.key, 'get', `/staff?branchId=${kadikoyId}`).expect(403)).body.code).toBe('BRANCH_SCOPE');
+    await flush();
+
+    const watched = (await api(A).get('/api-access/requests').query({ keyId: k.id, result: 'watched' }).expect(200)).body.items;
+    expect(watched.map((r: any) => [r.path, r.status, r.ok, r.reason, r.watched]).sort()).toEqual([['/v1/branches', 200, true, 'DAILY_LIMIT', true], ['/v1/staff', 200, true, 'SCOPE', true]]);
+    expect(watched[0].reasonLabel).not.toBe('');
+    const usage = (await api(A).get('/api-access/usage').query({ keyId: k.id }).expect(200)).body;
+    expect(usage.watched.map((r: any) => [r.code, r.count]).sort()).toEqual([['DAILY_LIMIT', 1], ['SCOPE', 1]]);
+    expect(usage.reasons.map((r: any) => [r.code, r.count]).sort()).toEqual([['BRANCH_SCOPE', 1], ['DAILY_LIMIT', 1], ['SCOPE', 1]]);
+
+    // Yenilenen anahtar kipi taşır; kapatılınca aynı istek hemen engellenir, kendi süresi dolunca da.
+    const next = (await api(A).post(`/api-access/keys/${k.id}/rotate`).send({}).expect(201)).body;
+    await v1(next.key, 'get', '/staff').expect(200);
+    await api(A).patch(`/api-access/keys/${next.id}`).send({ dailyLimit: null }).expect(200);
+    expect((await v1(next.key, 'post', `/sales?branchId=${A.branchId}`).send({ rows: [] }).expect(403)).body.code).toBe('SCOPE');
+    await api(A).patch(`/api-access/keys/${k.id}`).send({ monitorDays: null, dailyLimit: null }).expect(200);
+    expect((await row()).monitorUntil).toBeNull();
+    expect((await v1(k.key, 'get', '/staff').expect(403)).body.code).toBe('SCOPE');
+    await db.query("UPDATE api_keys SET monitor_until = now() - interval '1 second' WHERE id = $1", [next.id]);
+    await v1(next.key, 'get', '/staff').expect(403);
+    await api(B).patch(`/api-access/keys/${k.id}`).send({ monitorDays: 3 }).expect((r) => expect(r.status).toBeGreaterThanOrEqual(403));
+    const logs = await db.query("SELECT action, meta FROM audit_logs WHERE entity_id = $1 ORDER BY created_at", [k.id]);
+    await flush();
+    for (const id of [k.id, next.id]) await db.query('DELETE FROM api_keys WHERE id = $1', [id]);
+    expect(logs.rows.find((l) => l.action === 'api.key_created')?.meta.monitorUntil).toBe(new Date(until).toISOString());
+    expect(logs.rows.find((l) => l.action === 'api.key_updated')?.meta.monitorUntil).toEqual({ from: new Date(until).toISOString(), to: null });
+  });
+
   it('süresi dolan ve iptal edilen anahtar reddedilir; iptal edilenler arşivlenir ve geri alınır', async () => {
     const exp = await api(A).post('/api-access/keys').send({ name: 'Geçici', scope: 'READ' }).expect(201);
     await db.query("UPDATE api_keys SET expires_at = now() - interval '1 minute' WHERE id = $1", [exp.body.id]);

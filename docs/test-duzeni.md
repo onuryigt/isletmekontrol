@@ -8,6 +8,10 @@
 
 Kırık bir deneme atlanmaz, kapatılmaz. Seçim yalnız birleştirme öncesini kısaltır: roofpos.com'a çıkan her sürüm bütün denemelerden geçer.
 
+## Gün dönümü
+
+Veritabanı denemeleri "bugün"ü dosyanın başında hesaplar. İstanbul'da 23.56 ile 00.05 arasında başlayacak dosya `test/gece-yarisi.js` ile gün dönene kadar bekler (en çok 9 dakika); deneme atlanmaz. 28 ve 30 Aralık 2026 gecelerinde doğru kod bu yüzden kırmızı görünmüştü. Dört dakikadan uzun süren `demo-seed-yeniden` yine de ikiye bölünebilir. Gün, hafta ve ay dönümünün kendisini `saat-taramasi.sh` dener.
+
 ## Test sırası
 
 `test/pos` dalına arka arkaya birleştirme yapıldığında GitHub çalışan denemeyi bitirir.

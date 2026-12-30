@@ -94,6 +94,10 @@ interface LineDraft {
   stockProductId: string;
   stockUnitId: string;
   stockLinkCleared?: boolean;
+  /** Tevkifat kodu, KDV'nin onda kaçının alıcıda kaldığı ve %0 kalemde istisna kodu; eski taslakta yok. */
+  withholdingCode?: string;
+  withholdingRate?: string;
+  exemptionCode?: string;
 }
 
 interface Draft {
@@ -167,6 +171,12 @@ const rateOf = (vat: string, groups: { id: string; rate: number }[]): number | n
   if (vat.startsWith('r:')) return Number(vat.slice(2));
   return groups.find((g) => g.id === vat.slice(2))?.rate ?? null;
 };
+/** Kalemin KDV oranında geçerli tevkifat ve istisna alanları; ötekiler gönderilmez. İrsaliyede ikisi de olmaz. */
+const taxCodes = (l: LineDraft, rate: number | null, dispatch: boolean) => ({
+  withholdingCode: (!dispatch && rate && l.withholdingCode?.trim()) || null,
+  withholdingRate: (!dispatch && rate && Number(l.withholdingRate)) || null,
+  exemptionCode: (!dispatch && rate === 0 && l.exemptionCode?.trim()) || null,
+});
 const signedKurus = (text: string): number | null => {
   const t = text.trim();
   if (!t) return 0;
@@ -222,7 +232,10 @@ export function InvoiceFormDialog(props: {
           discount: l.discount ? tlInput(l.discount) : '',
           otv: l.otv ? tlInput(l.otv) : '',
           tags: l.tags,
-          open: !!(l.discount || l.otv || l.vatIncluded || l.tags.length),
+          open: !!(l.discount || l.otv || l.vatIncluded || l.tags.length || l.withholdingCode || l.exemptionCode),
+          withholdingCode: l.withholdingCode ?? '',
+          withholdingRate: l.withholdingRate ? String(l.withholdingRate) : '',
+          exemptionCode: l.exemptionCode ?? '',
           stockProductId: l.stockProductId ?? '',
           stockUnitId: l.stockUnitId ?? '',
         })),
@@ -388,7 +401,10 @@ export function InvoiceFormDialog(props: {
       discount: l.discount ? tlInput(l.discount) : '',
       otv: '',
       tags: [],
-      open: !!(l.discount || l.vatIncluded),
+      open: !!(l.discount || l.vatIncluded || l.withholdingCode || l.exemptionCode),
+      withholdingCode: l.withholdingCode ?? '',
+      withholdingRate: l.withholdingRate ? String(l.withholdingRate) : '',
+      exemptionCode: l.exemptionCode ?? '',
       stockProductId: '',
       stockUnitId: '',
     }));
@@ -598,11 +614,12 @@ export function InvoiceFormDialog(props: {
           vatIncluded: l.vatIncluded,
           discount: parsed[i].discount ?? 0,
           otv: parsed[i].otv ?? 0,
+          withholdingRate: taxCodes(l, parsed[i].vatRate, d.kind === 'DISPATCH').withholdingRate,
         })),
         { discount: kurusOf(d.discount) ?? 0, shipping: kurusOf(d.shipping) ?? 0, shippingVatRate: Number(d.shippingVatRate) || 0, rounding: signedKurus(d.rounding) ?? 0 },
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [d.lines, d.discount, d.shipping, d.shippingVatRate, d.rounding, groups.data],
+    [d.kind, d.lines, d.discount, d.shipping, d.shippingVatRate, d.rounding, groups.data],
   );
   const amount = kurusOf(d.amount) ?? 0;
   const allocated = Object.values(d.allocations).reduce((a, t) => a + (kurusOf(t) ?? 0), 0);
@@ -752,6 +769,11 @@ export function InvoiceFormDialog(props: {
         if (p.unitPrice === null && d.kind !== 'DISPATCH') return setError(translate('{no}: birim fiyat geçersiz.', { no }));
         if (p.vatRate === null) return setError(translate('{no}: KDV oranını seçin.', { no }));
         if (p.discount === null || p.otv === null) return setError(translate('{no}: iskonto ya da ÖTV tutarı geçersiz.', { no }));
+        const codes = taxCodes(l, p.vatRate, d.kind === 'DISPATCH');
+        if (!codes.withholdingCode !== !codes.withholdingRate) return setError(translate('{no}: tevkifat kodunu ve oranını birlikte yazın.', { no }));
+        if (codes.withholdingCode && !/^[68]\d{2}$/.test(codes.withholdingCode)) return setError(translate('{no}: tevkifat kodu 6 ya da 8 ile başlayan üç rakamdır.', { no }));
+        if (codes.withholdingCode && codes.withholdingCode.startsWith('8') !== (codes.withholdingRate === 10)) return setError(translate('{no}: 8 ile başlayan kodun oranı 10/10, 6 ile başlayanın 1/10 ile 9/10 arasıdır.', { no }));
+        if (codes.exemptionCode && !/^[23]\d{2}$/.test(codes.exemptionCode)) return setError(translate('{no}: istisna kodu 2 ya da 3 ile başlayan üç rakamdır.', { no }));
         lines.push({
           productName: l.productName.trim(),
           quantity: p.quantity,
@@ -762,6 +784,7 @@ export function InvoiceFormDialog(props: {
           vatIncluded: l.vatIncluded,
           discount: p.discount,
           otv: p.otv,
+          ...codes,
           tagIds: l.tags.map((t) => t.id),
           ...(stockOk ? { stockProductId: d.stockWarehouseId && l.stockProductId ? l.stockProductId : null, stockUnitId: d.stockWarehouseId && l.stockProductId && l.stockUnitId ? l.stockUnitId : null }
             : linked?.stockProductId ? { stockProductId: linked.stockProductId, stockUnitId: linked.stockUnitId || null } : {}),
@@ -1174,7 +1197,7 @@ export function InvoiceFormDialog(props: {
                   </Stack>
                   <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
                     <Button size="small" onClick={() => setLine(l.key, { open: !l.open })} aria-expanded={l.open}>
-                      {l.open ? translate('Ayrıntıyı gizle') : translate('İskonto, ÖTV, etiket')}
+                      {l.open ? translate('Ayrıntıyı gizle') : translate('İskonto, ÖTV, tevkifat, etiket')}
                     </Button>
                     {hint && (
                       <Typography variant="caption" color={change && change > 0 ? 'error' : 'text.secondary'}>
@@ -1219,6 +1242,32 @@ export function InvoiceFormDialog(props: {
                       <Box sx={{ flex: 2 }}>
                         <TagPicker businessId={businessId} kind={d.kind} value={l.tags} onChange={(tags) => setLine(l.key, { tags })} label={translate('Kalem etiketleri')} />
                       </Box>
+                    </Stack>
+                  )}
+                  {l.open && d.kind !== 'DISPATCH' && parsed[i].vatRate !== null && (
+                    <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mt: 1.5 }} alignItems={{ md: 'flex-start' }}>
+                      {parsed[i].vatRate ? (
+                        <>
+                          <TextField size="small" label={translate('Tevkifat kodu')} value={l.withholdingCode ?? ''} sx={{ flex: 1 }}
+                            onChange={(e) => { const code = e.target.value.replace(/\D/g, '').slice(0, 3); setLine(l.key, { withholdingCode: code, ...(code.startsWith('8') ? { withholdingRate: '10' } : !code || l.withholdingRate === '10' ? { withholdingRate: '' } : {}) }); }}
+                            slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': translate('{n}. kalem tevkifat kodu', { n: i + 1 }) } }} />
+                          <TextField select size="small" label={translate('Tevkifat oranı')} value={l.withholdingRate ?? ''} sx={{ flex: 1 }} disabled={!l.withholdingCode}
+                            onChange={(e) => setLine(l.key, { withholdingRate: e.target.value })}
+                            slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                            <MenuItem value="">{translate('Tevkifat yok')}</MenuItem>
+                            {(l.withholdingCode?.startsWith('8') ? [10] : [1, 2, 3, 4, 5, 6, 7, 8, 9]).map((n) => <MenuItem key={n} value={String(n)}>{n}/10</MenuItem>)}
+                          </TextField>
+                        </>
+                      ) : (
+                        <TextField size="small" label={translate('KDV istisna kodu')} value={l.exemptionCode ?? ''} sx={{ flex: 1 }}
+                          onChange={(e) => setLine(l.key, { exemptionCode: e.target.value.replace(/\D/g, '').slice(0, 3) })}
+                          slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': translate('{n}. kalem istisna kodu', { n: i + 1 }) } }} />
+                      )}
+                      <Typography variant="caption" color="text.secondary" sx={{ flex: 2 }}>
+                        {parsed[i].vatRate
+                          ? translate('Oran, KDV’nin ne kadarını alıcının vergi dairesine yatıracağını gösterir. Kodu, oranı ve alt sınırı muhasebecinizle doğrulayın; burada denetlenmez.')
+                          : translate('KDV’siz satışın gerekçesidir. Kodu muhasebecinizle doğrulayın; burada denetlenmez.')}
+                      </Typography>
                     </Stack>
                   )}
                 </Box>
@@ -1277,6 +1326,7 @@ export function InvoiceFormDialog(props: {
                   ...(calc.otvTotal ? [[translate('ÖTV'), calc.otvTotal] as [string, number]] : []),
                   ...(calc.shipping ? [[translate('Kargo'), calc.shipping] as [string, number]] : []),
                   ...calc.vatBreakdown.map((b) => [translate('KDV %{oran}', { oran: b.rate }), b.vat] as [string, number]),
+                  ...(calc.withheldVat ? [[translate('Tevkif edilen KDV'), -calc.withheldVat] as [string, number]] : []),
                   ...(calc.rounding ? [[translate('Yuvarlama farkı'), calc.rounding] as [string, number]] : []),
                 ] as [string, number][]
               ).map(([k, v]) => (
@@ -1291,8 +1341,8 @@ export function InvoiceFormDialog(props: {
               ))}
               <Divider sx={{ my: 0.75 }} />
               <Stack direction="row" justifyContent="space-between" spacing={2}>
-                <Typography sx={{ fontWeight: 700 }}>{translate('Genel toplam')}</Typography>
-                <Typography sx={{ ...NUM, fontWeight: 700 }} aria-label={translate('Genel toplam')}>
+                <Typography sx={{ fontWeight: 700 }}>{calc.withheldVat ? translate('Ödenecek tutar') : translate('Genel toplam')}</Typography>
+                <Typography sx={{ ...NUM, fontWeight: 700 }} aria-label={calc.withheldVat ? translate('Ödenecek tutar') : translate('Genel toplam')}>
                   {fmtMoney(calc.grandTotal)}
                 </Typography>
               </Stack>

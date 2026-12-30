@@ -347,6 +347,9 @@ function detailLines(detail: ReceiptDetail[], showOptions: boolean, singleLine: 
 // Adisyon fişi
 // ---------------------------------------------------------------------------
 
+/** Elle yazılacak boşluk. */
+const TIP_BLANK = '.'.repeat(10);
+
 function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSettings) {
   const s = styleOf(b);
   switch (b.type) {
@@ -413,8 +416,21 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       if (opt(b, 'tipSuggestions', false)) {
         // Telefondaki öneriyle aynı yuvarlama (`mobileTipOptions`).
         const tips = (d.tipRates ?? []).map((rate) => ({ rate, amount: Math.floor((d.total * rate + 50) / 100) })).filter((t) => t.amount > 0);
-        if (tips.length) out.text('Bahşiş önerisi (isteğe bağlı)', { ...plain, bold: b.bold });
-        for (const t of tips) out.row(`%${t.rate}`, money(t.amount), plain);
+        const view = optText(b, 'tipView');
+        const writeIn = view === 'WRITE' && !!d.tipRates && d.total > 0;
+        if (tips.length || writeIn) out.text('Bahşiş önerisi (isteğe bağlı)', { ...plain, bold: b.bold });
+        if (writeIn) for (const label of ['Bahşiş', 'Toplam']) out.row(label, TIP_BLANK, plain);
+        else if (view === 'SUM' && tips.length) {
+          const w = out.columns >= 42 ? [10, 12] : [9, 10];
+          out.table(['Oran', 'Bahşiş', 'Toplam'], w, plain);
+          for (const t of tips) out.table([`%${t.rate}`, money(t.amount), money(d.total + t.amount)], w, plain);
+        } else if (view === 'TOTAL') for (const t of tips) out.row(`%${t.rate} bahşişle toplam`, money(d.total + t.amount), plain);
+        else if (view === 'LINE') out.text(tips.map((t) => `%${t.rate}: ${money(t.amount)}`).join('   '), plain);
+        else {
+          const box = view === 'TICK' ? '[ ] ' : '';
+          for (const t of tips) out.row(`${box}%${t.rate}`, money(t.amount), plain);
+          if (box && tips.length) out.row(`${box}Başka tutar`, TIP_BLANK, plain);
+        }
       }
       return;
     }

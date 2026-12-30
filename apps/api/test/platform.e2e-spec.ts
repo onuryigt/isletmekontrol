@@ -3,6 +3,8 @@
  * Yöneticilik betikle verilir, 2FA zorunlu, her işlem kayda geçer,
  * salt okunur görüntüleme gerçekten salt okunur ve süreli.
  */
+import { createHash } from 'node:crypto';
+
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
@@ -400,6 +402,80 @@ describe('platform yöneticisi paneli', () => {
       expect(mins).toBeGreaterThan(59);
       expect(mins).toBeLessThanOrEqual(60);
       await ownerApi.post('/support/access/revoke').expect(200);
+    });
+
+    it('sahip inceleme iznini tek işletmeyle sınırlar; görevli öteki işletmeyi ve hesap ayarlarını göremez', async () => {
+      const root = await signup(app, 'Çok İşletmeli');
+      const ownerApi = as(app, root.token, root.accountId);
+      const first = root.businessId;
+      // Tek işletmede seçim sunulmaz.
+      expect((await ownerApi.get('/support/access').expect(200)).body.businesses).toBeUndefined();
+      const second = (await ownerApi.post('/businesses').send({ name: 'Gizli Fırın' }).expect(201)).body.id as string;
+      const branchOf = async (businessId: string, name: string) =>
+        (await ownerApi.post('/branches').send({ businessId, name }).expect(201)).body.id as string;
+      const seenBranch = await branchOf(first, 'Görünen Şube');
+      const hiddenBranch = await branchOf(second, 'Gizli Şube');
+      const choices = (await ownerApi.get('/support/access').expect(200)).body.businesses;
+      expect(choices.map((b: { id: string }) => b.id).sort()).toEqual([first, second].sort());
+
+      const ask = (businessId: string) => ownerApi.post('/support/access').send({ minutes: 15, businessId });
+      await ask(tenant.businessId).expect(404);
+      await ownerApi.post('/support/access').send({ minutes: 15, businessId: 'bozuk' }).expect(400);
+      const { code } = (await ask(first).expect(200)).body;
+      const name = choices.find((b: { id: string }) => b.id === first).name as string;
+      expect((await ownerApi.get('/support/access').expect(200)).body.pending).toMatchObject({ businessId: first, businessName: name });
+
+      // Sınırı bilmeyen eski sürüm bu kodu ve oturumu açamaz.
+      const hash = createHash('sha256').update(code).digest('hex');
+      const legacy = async (sql: string, args: unknown[]) => {
+        await owner.query('BEGIN');
+        try {
+          await owner.query("SELECT set_config('app.account_id', $1, true), set_config('app.user_id', $2, true)", [root.accountId, support.userId]);
+          return (await owner.query(sql, args)).rows;
+        } finally {
+          await owner.query('ROLLBACK');
+        }
+      };
+      expect(await legacy('SELECT * FROM support_access_consume($1)', [hash])).toEqual([]);
+
+      const started = (await pf(support, supportSession).post('/platform/support/access').send({ reason: 'Tek işletme incelemesi', code }).expect(200)).body;
+      expect(started).toMatchObject({ accountId: root.accountId, businessName: name });
+      expect((await legacy('SELECT admin_ok FROM platform_view_session_check($1)', [started.viewSessionId]))[0].admin_ok).toBe(false);
+      expect((await ownerApi.get('/support/access').expect(200)).body.sessions).toEqual([expect.objectContaining({ id: started.viewSessionId, businessName: name })]);
+
+      const view = as(app, started.viewToken, root.accountId);
+      expect((await view.get('/businesses').expect(200)).body.map((b: { id: string }) => b.id)).toEqual([first]);
+      await view.get(`/businesses/${first}`).expect(200);
+      expect([403, 404]).toContain((await view.get(`/businesses/${second}`)).status);
+      await view.get(`/branches/${seenBranch}`).expect(200);
+      expect([403, 404]).toContain((await view.get(`/branches/${hiddenBranch}`)).status);
+      const access = (await view.get('/me/access').expect(200)).body;
+      expect(access).toMatchObject({ role: { isOwner: false }, units: { businessIds: [first] }, twoFactor: { required: false } });
+      expect(Object.values(access.permissions)).not.toContain('ACCOUNT');
+      expect(access.permissions.ROLE_MANAGE).toBeUndefined();
+      expect((await view.get('/me').expect(200)).body).toMatchObject({ accounts: [{ id: root.accountId, role: { isOwner: false } }], platformView: { businessId: first } });
+      for (const path of ['/roles', '/account/audit-logs', '/support/access', '/support/tickets', '/notifications']) {
+        expect({ path, status: (await view.get(path)).status }).toEqual({ path, status: 403 });
+      }
+      for (const path of ['/overview/today', '/search?q=Gizli', '/branches', '/members', '/overview/daily', '/modules', '/settings/overview', '/network-branch-regions']) {
+        const r = await view.get(path);
+        const text = JSON.stringify(r.body);
+        expect({ path, status: r.status, leaks: ['Gizli Fırın', 'Gizli Şube', second, hiddenBranch].filter((x) => text.includes(x)) }).toEqual({ path, status: 200, leaks: [] });
+      }
+
+      // Arşivlenen işletmenin kodu bütün hesabı açmaz, hiç açılmaz.
+      const stale = (await ask(second).expect(200)).body.code;
+      await owner.query('UPDATE businesses SET archived_at = now() WHERE id = $1', [second]);
+      await pf(support, supportSession).post('/platform/support/access').send({ reason: 'Arşivlenen işletme', code: stale }).expect(403);
+      await ask(second).expect(404);
+      await owner.query('UPDATE businesses SET archived_at = NULL WHERE id = $1', [second]);
+
+      // Sınırsız izin bugünkü gibi bütün hesabı açar.
+      await ownerApi.post('/support/access/revoke').expect(200);
+      await view.get('/businesses').expect(401);
+      const all = (await pf(support, supportSession).post('/platform/support/access').send({ reason: 'Bütün hesap', code: await issue(root) }).expect(200)).body;
+      expect(all.businessName).toBeUndefined();
+      expect((await as(app, all.viewToken, root.accountId).get('/businesses').expect(200)).body).toHaveLength(2);
     });
 
     it('neden ister, süreli jeton verir', async () => {

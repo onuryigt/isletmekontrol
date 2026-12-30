@@ -329,14 +329,22 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
     const sameDay = others.filter((s) => localParts(s.startsAt, timeZone).day === startDay);
     const dayTotal = sameDay.reduce((a, s) => a + minutesBetween(s.startsAt, s.endsAt), 0) + minutesBetween(start, end);
     if (dayTotal > lim.dailyMaxMinutes) {
-      warns.push({
+      const blocksIt = rules.dailyMode === 'BLOCK';
+      const said = { sure: hoursText(dayTotal), sinir: hoursText(lim.dailyMaxMinutes) };
+      (blocksIt ? blocks : warns).push({
         kind: 'DAILY_HOURS',
-        severity: 'WARN',
-        message: say(
-          tmsg('{ad} bu vardiyayla o gün {sure} çalışmış oluyor; planlama sınırına göre günde en fazla {sinir}.'),
-          tmsg('Bu kişi bu vardiyayla o gün {sure} çalışmış oluyor; planlama sınırına göre günde en fazla {sinir}.'),
-          { sure: hoursText(dayTotal), sinir: hoursText(lim.dailyMaxMinutes) },
-        ),
+        severity: blocksIt ? 'BLOCK' : 'WARN',
+        message: blocksIt
+          ? say(
+              tmsg('{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.'),
+              tmsg('Bu kişi bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.'),
+              said,
+            )
+          : say(
+              tmsg('{ad} bu vardiyayla o gün {sure} çalışmış oluyor; planlama sınırına göre günde en fazla {sinir}.'),
+              tmsg('Bu kişi bu vardiyayla o gün {sure} çalışmış oluyor; planlama sınırına göre günde en fazla {sinir}.'),
+              said,
+            ),
         plannedMinutes: dayTotal,
         limitMinutes: lim.dailyMaxMinutes,
       });
@@ -573,26 +581,38 @@ export async function loadShiftIssues(
 
 type Times = { startsAt: Date; endsAt: Date };
 
+const notLonger = (before: Times, after: Times) => after.endsAt.getTime() - after.startsAt.getTime() <= before.endsAt.getTime() - before.startsAt.getTime();
+
 /** Vardiya kişinin aynı haftasında kalıyor ve uzamıyorsa haftalık toplam artmaz. */
 export function weekNotLonger(before: Times, after: Times, timeZone: string): boolean {
-  return (
-    weekOf(before.startsAt, timeZone).monday === weekOf(after.startsAt, timeZone).monday &&
-    after.endsAt.getTime() - after.startsAt.getTime() <= before.endsAt.getTime() - before.startsAt.getTime()
-  );
+  return weekOf(before.startsAt, timeZone).monday === weekOf(after.startsAt, timeZone).monday && notLonger(before, after);
 }
 
-/** Sınırı zaten aşmış haftada toplamı artırmayan değişiklik engellenmez; engel uyarıya iner. */
-export function relaxWeekly(found: PersonIssues): PersonIssues {
-  const issues = found.issues.map((i) => (i.kind === 'WEEKLY_HOURS' ? { ...i, severity: 'WARN' as const } : i));
+/** Aynı güne başlıyor ve uzamıyorsa günlük toplam artmaz. */
+export function dayNotLonger(before: Times, after: Times, timeZone: string): boolean {
+  return localParts(before.startsAt, timeZone).day === localParts(after.startsAt, timeZone).day && notLonger(before, after);
+}
+
+/** Vardiya `before` yerine `after` olursa toplamı artmayan saat sınırları: aşılmış olsalar da engellemezler. */
+function unchangedLimits(before: Times, after: Times, timeZone: string): ShiftIssueKind[] {
+  return [...(weekNotLonger(before, after, timeZone) ? (['WEEKLY_HOURS'] as const) : []), ...(dayNotLonger(before, after, timeZone) ? (['DAILY_HOURS'] as const) : [])];
+}
+
+/** Sınırı zaten aşmış hafta ya da günde toplamı artırmayan değişiklik engellenmez; engel uyarıya iner. */
+export function relaxHours(found: PersonIssues, before: Times, after: Times, timeZone: string): PersonIssues {
+  const free = unchangedLimits(before, after, timeZone);
+  if (!free.length) return found;
+  const issues = found.issues.map((i) => (free.includes(i.kind) ? { ...i, severity: 'WARN' as const } : i));
   return { ...found, issues: [...blockingIssues(issues), ...warningIssues(issues)] };
 }
 
 /**
- * Haftalık sınır engel kipindeyse ve bu vardiya sınırı aşıyorsa nedeni, yoksa
- * null. Açık vardiya seçimi ve vardiya talebi onayı uyarı sormadan yazdığı için
- * yalnız engeli buradan dener. `instead`: kişinin karşılığında bıraktığı vardiya.
+ * Haftalık ya da günlük sınır engel kipindeyse ve bu vardiya sınırı aşıyorsa
+ * nedeni, yoksa null. Açık vardiya seçimi ve vardiya talebi onayı uyarı
+ * sormadan yazdığı için yalnız engeli buradan dener. `instead`: kişinin
+ * karşılığında bıraktığı vardiya.
  */
-export async function weeklyBlock(
+export async function hoursBlock(
   tx: Tx,
   person: { membershipId: string; name?: string },
   times: Times,
@@ -600,8 +620,9 @@ export async function weeklyBlock(
   exceptIds: string[] = [],
   instead?: Times,
 ): Promise<string | null> {
-  if ((await planningRulesOf(tx, branch.businessId)).weeklyMode !== 'BLOCK') return null;
-  if (instead && weekNotLonger(instead, times, branch.timezone ?? branch.business.timezone)) return null;
+  const { weeklyMode, dailyMode } = await planningRulesOf(tx, branch.businessId);
+  if (weeklyMode !== 'BLOCK' && dailyMode !== 'BLOCK') return null;
+  const free = instead ? unchangedLimits(instead, times, branch.timezone ?? branch.business.timezone) : [];
   const found = (await loadShiftIssues(tx, [person], times.startsAt, times.endsAt, branch, exceptIds)).get(person.membershipId)!;
-  return found.issues.find((i) => i.kind === 'WEEKLY_HOURS' && i.severity === 'BLOCK')?.message ?? null;
+  return found.issues.find((i) => (i.kind === 'WEEKLY_HOURS' || i.kind === 'DAILY_HOURS') && i.severity === 'BLOCK' && !free.includes(i.kind))?.message ?? null;
 }

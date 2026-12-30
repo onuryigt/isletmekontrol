@@ -834,6 +834,8 @@ export class TicketCommandDto {
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) unitPrice?: number;
   /** MOVE_TABLE / MOVE_LINES: hedef masa. */
   @IsOptional() @IsUUID() tableId?: string;
+  /** MOVE_TABLE: taşırken ekranda görünen masa (masasız adisyonda null). Adisyon başka kasada taşınmışsa uygulanmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() fromTableId?: string | null;
   /** MERGE / MOVE_LINES: hedef adisyon; UNDO_MERGE: birleştirilmiş (kapanmış) adisyon. */
   @IsOptional() @IsUUID() targetTicketId?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MoveLineDto) lines?: MoveLineDto[];

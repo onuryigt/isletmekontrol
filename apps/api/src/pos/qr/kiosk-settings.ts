@@ -12,16 +12,38 @@ import { CALL_NUMBER, CALL_NUMBER_MAX, callNumberClash } from '../call-number';
 import { i18nOf, imageUrlOf } from '../catalog-extras';
 import { saveSettings, settings, type BranchScope } from '../delivery/settings';
 import { ancestors } from '../menu-tree';
+import { readLayer } from '../settings';
 import type { KioskSettings, KioskSettingsDto } from './kiosk-settings.dto';
+import { type MenuView, viewWindow, windowOpen } from './menu-rules';
 import type { VisibilityCategory } from './visibility';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
+
+/** İşletmenin kendi sipariş türlerinden adı uyanı; liste değişmiş olabilir. */
+export const staffTypeIn = (types: readonly string[], name?: string | null) => (name ? types.find((n) => n.toLocaleLowerCase('tr') === name.trim().toLocaleLowerCase('tr')) : undefined);
+export const orderTypesOf = async (tx: Tx, businessId: string) => readLayer((await tx.posSettings.findUnique({ where: { businessId }, select: { settings: true } }))?.settings).orderTypes ?? [];
+const menusOf = (tx: Tx, s: { accountId: string; branchId: string }) => tx.posQrMenuView.findMany({ where: { accountId: s.accountId, branchId: s.branchId, active: true, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+
+/** Kioskun şu anki menüsü: seçilen görünümlerden saati uygun olan ilki; yoksa bütün menü. */
+export async function kioskMenu(tx: Tx, s: { accountId: string; branchId: string }, kiosk: KioskSettings, now: Date, timezone: string): Promise<MenuView | null> {
+  if (!kiosk.menuIds?.length) return null;
+  const views: MenuView[] = await menusOf(tx, s);
+  return kiosk.menuIds.flatMap((id) => views.filter((v) => v.id === id)).find((v) => windowOpen(viewWindow(v), now, timezone)) ?? null;
+}
+
+/** Ekranın seçtireceği menüler ve sipariş türleri. */
+export async function kioskChoices(tx: Tx, s: BranchScope) {
+  return { menus: (await menusOf(tx, s)).map(({ id, name }) => ({ id, name })), orderTypes: await orderTypesOf(tx, s.businessId) };
+}
 
 export async function readKiosk(tx: Tx, s: BranchScope) {
   const kiosk = (await settings(tx, s)).kiosk ?? {};
   // Silinen ya da arşivlenen kayıt geri verilmez ki ekran listeyi olduğu gibi kaydedebilsin.
   const { categories, items } = await references(tx, s, kiosk);
+  const { menus, orderTypes } = await kioskChoices(tx, s);
   return {
+    menuIds: (kiosk.menuIds ?? []).filter((id) => menus.some((m) => m.id === id)),
+    staffOrderType: staffTypeIn(orderTypes, kiosk.staffOrderType) ?? null,
     outOfService: kiosk.outOfService ?? false, idleSeconds: kiosk.idleSeconds ?? null,
     callNumber: kiosk.callNumber ?? 'OFF', callNumberKind: kiosk.callNumberKind ?? 'MARKER',
     askPlace: kiosk.askPlace ?? false,
@@ -48,6 +70,13 @@ export async function writeKiosk(tx: Tx, s: BranchScope, access: Access, dto: Ki
   const known = await references(tx, s, { categoryIds: dto.categoryIds ?? [], home: dto.home ?? [] });
   if (dto.categoryIds?.some((id) => !known.categories.has(id)) || dto.home?.some((h) => !(h.kind === 'CATEGORY' ? known.categories : known.items).has(h.id))) {
     throw bad('POS_KIOSK_REFERENCE', 'Seçilen kategori ya da ürün bu işletmede yok.');
+  }
+  const choices = dto.menuIds?.length || dto.staffOrderType ? await kioskChoices(tx, s) : null;
+  if (dto.menuIds?.some((id) => !choices!.menus.some((m) => m.id === id))) throw bad('POS_KIOSK_REFERENCE', tmsg('Seçilen menü bu şubede yok ya da kapalı.'));
+  if (dto.staffOrderType) {
+    const own = staffTypeIn(choices!.orderTypes, dto.staffOrderType);
+    if (!own) throw bad('POS_ORDER_TYPE_INVALID', tmsg('Bu sipariş türü listede yok; ekranı yenileyip yeniden seçin.'));
+    dto.staffOrderType = own;
   }
   const next: Record<string, unknown> = { ...cfg.kiosk };
   for (const [key, raw] of Object.entries(dto)) {
@@ -101,7 +130,8 @@ export async function kioskCallNumber(tx: Tx, branchId: string, kiosk: KioskSett
 }
 
 /** Kiosk siparişinin türü. Fiyat önizlemesinde seçim henüz yapılmamış olabilir; o zaman paket sayılır. */
-export function kioskOrderType(kiosk: KioskSettings, place: 'HERE' | 'TAKEAWAY' | undefined, preview: boolean): 'DINE_IN' | 'TAKEAWAY' {
+export function kioskOrderType(kiosk: KioskSettings, place: 'HERE' | 'TAKEAWAY' | 'STAFF' | undefined, preview: boolean, staffType?: string): 'DINE_IN' | 'TAKEAWAY' {
+  if (place === 'STAFF' && !(kiosk.askPlace && staffType)) throw bad('POS_KIOSK_STAFF_OFF', tmsg('Bu kioskta personel siparişi kapalı. Menüyü yenileyin.'));
   if (place && !kiosk.askPlace) throw bad('POS_KIOSK_PLACE_OFF', 'Bu kioskta yer seçimi kapalı. Menüyü yenileyin.');
   if (!place && kiosk.askPlace && !preview) throw bad('POS_KIOSK_PLACE_REQUIRED', 'Burada mı yiyeceğinizi, paket mi alacağınızı seçin.');
   return place === 'HERE' ? 'DINE_IN' : 'TAKEAWAY';
@@ -130,7 +160,7 @@ export function memberLoginOf(kiosk: KioskSettings, smsEnabled: boolean) {
 }
 
 /** Kiosk ekranına giden ayar; hiçbiri doldurulmamışsa undefined (yanıt bugünküyle aynı kalır). */
-export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategory[], items: readonly MenuItem[], categoryOf: (itemId: string) => string | null, memberLogin?: ReturnType<typeof memberLoginOf>) {
+export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategory[], items: readonly MenuItem[], categoryOf: (itemId: string) => string | null, memberLogin?: ReturnType<typeof memberLoginOf>, staffType?: string) {
   const open = items.filter((i) => !i.soldOut && !i.availableAt);
   const openIds = new Set(open.map((i) => i.id));
   // Satışa açık ürünü olan kategoriler (üst kategoriler dahil).
@@ -147,7 +177,7 @@ export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategor
     ...(kiosk.outOfService ? { outOfService: true } : {}),
     ...(kiosk.idleSeconds ? { idleSeconds: kiosk.idleSeconds } : {}),
     ...(kiosk.callNumber && kiosk.callNumber !== 'OFF' ? { callNumber: { required: kiosk.callNumber === 'REQUIRED', kind: kiosk.callNumberKind ?? 'MARKER', maxLength: CALL_NUMBER_MAX } } : {}),
-    ...(kiosk.askPlace ? { askPlace: true } : {}),
+    ...(kiosk.askPlace ? { askPlace: true, ...(staffType ? { staffOrder: true } : {}) } : {}),
     ...(home.length ? { home } : {}),
     ...(memberLogin ? { memberLogin } : {}),
   };

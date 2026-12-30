@@ -1,7 +1,7 @@
 import { I18N_LANGS } from '../catalog-extras';
 
-/** Etiket adının yazılabildiği diller: katalog dilleri ve sunucu dillerinden eksik kalan İspanyolca. */
-export const TAG_LANGS = [...I18N_LANGS, 'es'] as const;
+/** Etiket adının yazılabildiği diller: katalog dilleri. */
+export const TAG_LANGS = I18N_LANGS;
 export type TagNames = Partial<Record<(typeof TAG_LANGS)[number], string>>;
 export interface TagPreset { name: string; names: TagNames; group: string; groupNames: TagNames }
 

@@ -7,6 +7,7 @@ const sozluk: Record<string, string> = {
   "Gelir merkezi": "مركز الإيراد",
   "Şubeye gelir merkezi eklendi": "أُضيف مركز إيراد إلى الفرع",
   "Gelir merkezinin adı değişti": "تغيّر اسم مركز الإيراد",
+  "Gelir merkezinde çalışan kişiler değişti": "تغيّر العاملون في مركز الإيراد",
   "Gelir merkezi kaldırıldı": "أُزيل مركز الإيراد",
 };
 

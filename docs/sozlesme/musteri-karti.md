@@ -2,7 +2,7 @@
 
 Yeni alanların hepsi isteğe bağlıdır; bu alanları göndermeyen ekran kartı boşaltmaz. Tutarlar kuruştur, oranlar baz puandır (`1000` = %10). Kart şubenindir; tür, cari ve üye işletmenindir.
 
-**Yetenek bayrağı:** `acceptsCustomerCards: true`, paket panosu `GET /pos/terminal/delivery` ve yönetim `GET /pos/delivery/:branchId` kökünde. Yoksa sunucu eskidir, yeni alan göndermeyin. Müşteri kodu, e-posta, cinsiyet ve ek alanlar için `acceptsCustomerDetails: true` aranır.
+**Yetenek bayrağı:** `acceptsCustomerCards: true`, paket panosu `GET /pos/terminal/delivery` ve yönetim `GET /pos/delivery/:branchId` kökünde. Yoksa sunucu eskidir, yeni alan göndermeyin. Müşteri kodu, e-posta, cinsiyet ve ek alanlar için `acceptsCustomerDetails: true` aranır, ek fatura kayıtları için `acceptsCustomerTaxes: true`.
 
 `K` = `/pos/terminal/delivery` (kasa oturumu) ya da `/pos/delivery/:branchId` (panel, `POS_MANAGE`). İki yerde aynı uçlar aynı yanıtı verir. Başka hesabın ya da şubenin kaydı `404`.
 
@@ -60,6 +60,8 @@ Ekran iki seçenek sunmalı ve isteği satırda `onNameConflict` ile yeniden gö
 - `billing` faturaya hazır alıcıdır: `source` `CUSTOMER` karttan, `PARTY` bağlı cariden gelir; bilgi yoksa `null`.
 - `customer` içinde `code`, `email`, `gender` ve `extra` da döner. E-posta, cinsiyet ve ek alanlar şifreli saklanır; denetim izine yalnız alanın adı yazılır.
 - `tax` ve `billing` yalnız tahsilat ya da yönetim yetkisi olana döner. Ötekine `null` gelir, `hasTax` kartta bilgi olduğunu söyler; ekran "bilgi yok" yazmamalıdır.
+- `taxes` de aynı yetkiye bağlıdır; yetkisi olmayana `null` gelir, `taxCount` kaç ek kayıt olduğunu söyler.
+- `promotions`: `{ id, name }[]`, müşterinin türüne ya da üyesine tanımlanmış, süresi bitmemiş açık kampanyalar. Müşteriye bağlı indirim budur; koşulu tutan adisyonda kendi kuralıyla uygulanır.
 - `memberLinked: false` ve `member` doluysa üye aynı telefondan kendiliğinden bulunmuştur.
 
 `GET /pos/delivery/:branchId/customers/:id/cost` (yalnız panel) ödenmiş siparişlerin tahmini maliyetini verir:
@@ -82,6 +84,7 @@ Ekran iki seçenek sunmalı ve isteği satırda `onNameConflict` ile yeniden gö
 | `code` | Müşteri kodu: en çok 30 İngilizce harf, rakam, `.`, `_`, `/`, `-`. Büyük harfe çevrilir, şubede tekildir. |
 | `email`, `gender` | E-posta; `FEMALE` ya da `MALE` |
 | `extra` | İşletmenin kendi alanları: `[{ "label": "Araç plakası", "value": "34 ABC 01" }]`. En çok 10; aynı ad iki kez olmaz. Bütün olarak yazılır. |
+| `taxes` | Ek fatura kayıtları: `[{ "label": "Yazlık şube", …tax alanları }]`. En çok 9; aynı ad iki kez olmaz. Bütün olarak yazılır, şifreli saklanır. Ana kayıt `tax` olarak kalır. |
 | `partyId`, `memberId` | İşletmenin carisi ve üyesi. Kasada yalnız yönetici (`POS_MANAGE`) değiştirir. |
 
 Aynı üyeye birden çok kart bağlıysa üyenin telefonu ya da kart koduyla açılmış kasa adisyonları, telefonu üyeninkiyle aynı olan kartta görünür; öyle bir kart yoksa hiçbirinde görünmez. Paket siparişi her zaman siparişi veren karttadır.
@@ -95,7 +98,7 @@ Telefon değişince paket siparişleri kartta kalır; eski telefonla açılmış
 | `403 CUSTOMER_LINK_NOT_ALLOWED` | Cari ya da üye bağını kurma yetkisi yok |
 | `409 CUSTOMER_MEMBER_NO_PHONE` | Üyenin telefonu yok; siparişe üye olarak yazılamaz |
 | `409 CUSTOMER_PHONE_IN_USE` | Telefon başka müşteride |
-| `409 CUSTOMER_CODE_IN_USE`, `400 CUSTOMER_EXTRA_REPEATED` | Kod başka müşteride; aynı ek alan iki kez yazılmış |
+| `409 CUSTOMER_CODE_IN_USE`, `400 CUSTOMER_EXTRA_REPEATED`, `400 CUSTOMER_TAX_REPEATED` | Kod başka müşteride; aynı ek alan iki kez yazılmış; aynı adlı iki fatura kaydı var |
 
 ## 3. Yeni sipariş
 
@@ -105,7 +108,7 @@ Telefon değişince paket siparişleri kartta kalır; eski telefonla açılmış
 - adisyonun müşterisini bağlı üye yapar; puan ve müşteriye özel kampanya ona sayılır.
 - yanıta `"customer": { "id", "typeId", "kind", "party", "member", "hasTax" }` ekler (kartta bağ ya da fatura bilgisi yoksa ve yinelenen istekte yoktur).
 
-Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, karttaki `billing` ile aynı biçimdedir. Alan adları `POST …/fiscal/document/:id` gövdesiyle aynıdır; `source`, `kind` ve `taxOffice` gönderilmez, vergi dairesi `officeId` ile seçilir. Müşteri yoksa, bilgi yoksa ya da tahsilat yetkisi yoksa `null`. Karttaki cari faturayı kilitlemez. Borcu bir cariye yazılmış adisyonun faturası yalnız o cariye kesilir; `buyer` de o caridir (`source: "PARTY"`), carinin vergi numarası yoksa `null` gelir.
+Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, karttaki `billing` ile aynı biçimdedir. Alan adları `POST …/fiscal/document/:id` gövdesiyle aynıdır; `source`, `kind` ve `taxOffice` gönderilmez, vergi dairesi `officeId` ile seçilir. Müşteri yoksa, bilgi yoksa ya da tahsilat yetkisi yoksa `null`. Aynı yanıtta `buyers` seçilebilecek bütün alıcılardır: önce önerilen (`label: null`), sonra kartın ek fatura kayıtları (`label` dolu). Birden çoksa ekran seçtirir; alan yoksa sunucu eskidir. Karttaki cari faturayı kilitlemez. Borcu bir cariye yazılmış adisyonun faturası yalnız o cariye kesilir; `buyer` de o caridir (`source: "PARTY"`), carinin vergi numarası yoksa `null` gelir.
 
 ## 4. Müşteri türleri
 
