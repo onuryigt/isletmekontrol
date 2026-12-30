@@ -43,6 +43,7 @@ export const PART_G_TOURS: TourDef[] = [
   },
   {
     key: 'g-garson-zilleri', path: POS6_PATHS.callButtons, title: tx('Garson zilleri'), section: tx('Salon'),
+    needsTables: true,
     permission: 'POS_MANAGE',
     summary: tx('Kablosuz çağrı düğmelerini masalara bağlayın.'),
     steps: [

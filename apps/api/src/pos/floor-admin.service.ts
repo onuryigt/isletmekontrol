@@ -40,7 +40,7 @@ export function footprint(t: { x: number; y: number; w: number; h: number; rotat
  * dizinindeki `lower()` karşılığı. İkisinden biri eşleşirse ad aynı sayılır
  * (ör. "MASI" ile "masi": Türkçede farklı, dizinde aynı).
  */
-const nameKeys = (name: string) => {
+export const nameKeys = (name: string) => {
   const n = name.trim();
   return [n.toLocaleLowerCase('tr'), n.toLowerCase()];
 };

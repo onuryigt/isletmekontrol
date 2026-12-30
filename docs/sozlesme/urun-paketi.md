@@ -45,3 +45,10 @@ Panelde kalemin ürününü değiştirme, hakkı doğmuş pakette 409 `PACKAGE_S
 İnternet yokken ya da müşterinin telefonundan üyesiz ödenen paketin hakkı sahipsiz yazılır (`UNASSIGNED`); panelden müşteriye verilir.
 
 Günlük sınır müşterinin aynı paketten aldığı bütün haklar için ortaktır; gün, paketin satıldığı şubenin takvim günüdür.
+
+## Müşterinin gördüğü
+
+- Uygulama: `GET /mobile-app/extras` yanıtında `packages: [{ id, name, items, total, left, leftToday, dailyLimit, expiresOn, daysLeft }]`. Yalnız üyenin kendi, kullanılabilir paketleri gelir; biten, süresi dolan ve askıdaki gelmez. `items` pakete giren ürün ve kategori adlarıdır.
+- QR menü, kiosk ve uygulama menüsü: ürün paketse ve içindekiler tek tek alınca daha çok tutuyorsa üründe `separately` (kuruş) gelir, ekranda üstü çizili yazar. Panelde aynı alan `GET /pos/packages` yanıtındadır (`null` olabilir).
+- `separately` elle girilmez, menüdeki güncel fiyattan hesaplanır: (ürün fiyatı × hak). Pakete farklı fiyatlı ürünler ya da kategori girmişse, ürün o menüde görünmüyorsa veya kiloyla satılıyorsa tek bir doğru tutar olmadığından yazılmaz.
+- Kapak görseli ürünün kendi görselidir.

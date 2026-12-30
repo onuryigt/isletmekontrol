@@ -16,8 +16,13 @@ export type Zone = { id: string; name: string; neighborhoods: string[]; /** Maha
 export type ZoneClient = Client & { put<T>(path: string, body: unknown): Promise<T>; delete<T>(path: string): Promise<T> };
 
 const MAX_ZONES = 100, MAX_NEIGHBORHOODS = 200, MAX_NAME = 80;
-/** Sunucu "Caferağa Mah." ile "CAFERAĞA" yazımını aynı mahalle sayar. */
-const key = (name: string) => searchKey(name).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/ (mahallesi|mahalle|mah|mh)$/, '');
+const plain = (text: string) => searchKey(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Sunucu "Caferağa Mah." ile "CAFERAĞA" yazımını aynı mahalle sayar; ayraçtaki ilçe başkaysa ayrı mahalledir. */
+const key = (name: string) => {
+  const [, place = name, district = ''] = /^(.*\S)\s*\(([^()]+)\)$/.exec(name.trim()) ?? [];
+  const bare = plain(place).replace(/ (mahallesi|mahalle|mah|mh)$/, '');
+  return plain(district) ? `${bare} (${plain(district)})` : bare;
+};
 
 export function neighborhoodsOf(text: string) {
   const names = new Map<string, string>();
@@ -123,7 +128,7 @@ function ZoneForm({ api, zone, branchMinimum, onClose, onSaved, onUnsure }: { ap
         </select></label>
         {everywhere ? <small>{t('Mahallesi başka açık bölgede yazmayan her adrese bu ücret uygulanır. Başka bölge yoksa bütün adresler buraya girer.')}</small> : <>
           <label>{t('Mahalleler (her satıra bir tane)')}<textarea rows={6} value={places} onChange={e => setPlaces(e.target.value)} /></label>
-          <small>{t('{n} mahalle. Virgülle ayrılmış listeyi de yapıştırabilirsiniz.', { n: list.length })}</small>
+          <small>{t('{n} mahalle. Virgülle ayrılmış listeyi de yapıştırabilirsiniz.', { n: list.length })} {t('Aynı adlı mahalle birden çok ilçedeyse ilçesini ayraç içinde yazın: Cumhuriyet (Şişli).')}</small>
         </>}
         <div className="grid">
           <label>{t('Teslimat ücreti (TL, KDV dahil)')}<input inputMode="decimal" value={fee} placeholder={t('Ücretsiz')} onChange={e => setFee(e.target.value)} /></label>

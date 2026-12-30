@@ -10,6 +10,7 @@ Panel ekranı hazır: Muhasebe, Hediye kartları (`/panel/finans/hediye-kartlari
 - Karta para yüklemek satış değildir. Para kasaya cari tahsilatı olarak girer, gün sonunda "cari tahsilat" içinde görünür.
 - Ciro kart harcanınca yazılır: ödeme türü cari (ACCOUNT), yöntemin adı "Hediye kartı".
 - Bedelsiz verilen bakiye cariye düzeltme olarak yazılır.
+- Grubun yükleme bonusu varsa (`loadBonusBp`, 1000 = %10) yüklenen paranın o oranı aynı işlemde bedelsiz bakiye (`GRANT`, not "Yükleme bonusu") olarak eklenir, kuruşun altı atılır. Kasaya ve "yüklenen" toplamına girmez. Yükleme geri alınınca o gün verilen bonus da düşer; ikisinden biri harcandıysa geri alınamaz. Oran sonradan değişirse eski yüklemeler değişmez. Günlük kartta kullanılmaz (400 `GIFT_GROUP_DAILY_BONUS`).
 - Grubun carisi satış ekranında cari olarak açılamaz ve arşivlenemez (409 `GIFT_CARD_PARTY`).
 - Kart yalnız satan işletmenin şubelerinde geçer; başka firmada geçen kart ödeme kuruluşu izni ister, bu iş onu yapmaz.
 
@@ -19,8 +20,8 @@ Görmek: cari okuma izinleri. Değiştirmek: işletmenin tamamında `FINANCE_MAN
 
 | Uç | İş |
 |---|---|
-| `GET groups?businessId&archived=true` | Gruplar; kart sayısı, kartlarda duran para (`balance`), `loaded`, `granted`, `spent`, `smsEnabled`, `canManage` |
-| `POST groups` | `businessId, name, branchIds?, validDays?, smsRequired?, dailyAmount?`. İlk grupta kasanın "Hediye kartı" ödeme yöntemi kendiliğinden açılır; yanıtta `paymentMethod` |
+| `GET groups?businessId&archived=true` | Gruplar; kart sayısı, kartlarda duran para (`balance`), `loaded`, `granted`, `spent`, `smsEnabled`, `canManage`, `acceptsLoadBonus` (yoksa sunucu `loadBonusBp` tanımaz, gönderilmez) |
+| `POST groups` | `businessId, name, branchIds?, validDays?, smsRequired?, dailyAmount?, loadBonusBp?`. İlk grupta kasanın "Hediye kartı" ödeme yöntemi kendiliğinden açılır; yanıtta `paymentMethod` |
 | `PATCH groups/:id` | Aynı alanlar ve `archived`. Müşteri parası duran grup kaldırılamaz (409 `GIFT_GROUP_HAS_BALANCE`) |
 | `GET cards?businessId&groupId&batchId&q&state&page` | Kart listesi (50'lik sayfa) |
 | `POST cards/generate` | `requestId, groupId, count (1-5000), amount?, expiresOn?`. 16 haneli, tahmin edilemeyen numara |
@@ -43,8 +44,8 @@ Dosyayı ekran okur, satırları `cards` olarak gönderir.
 | Uç | İş |
 |---|---|
 | `POST lookup {number}` | Bakiye, durum, son 20 hareket. `usable, validHere, smsRequired, canLoad, canReverse, phoneEnd` |
-| `POST :id/load` | `clientRequestId, amount, method, note?, sessionId?`. Nakit ve kart için ödeme alma yetkisi yeter; öteki yöntemler cari yönetme yetkisi ister |
-| `GET loads/:id` | `id`: yüklemenin `clientRequestId`'si. Hiçbir şey yazmaz; süren istek varsa bitmesini bekler. `{ recorded: false }` ya da `{ recorded: true, cardId, amount, method, note, createdAt, reversed }`. Yalnız bu şubenin yüklemesi; ödeme alma yetkisi |
+| `POST :id/load` | `clientRequestId, amount, method, note?, sessionId?`. Nakit ve kart için ödeme alma yetkisi yeter; öteki yöntemler cari yönetme yetkisi ister. Yanıtta `bonus` (kuruş) ve `card.loadBonusBp`: ekran yükleyeceği bonusu önceden söyleyebilir |
+| `GET loads/:id` | `id`: yüklemenin `clientRequestId`'si. Hiçbir şey yazmaz; süren istek varsa bitmesini bekler. `{ recorded: false }` ya da `{ recorded: true, cardId, amount, bonus, method, note, createdAt, reversed }`. Yalnız bu şubenin yüklemesi; ödeme alma yetkisi |
 | `POST loads/:id/reverse` | `reason, sessionId?`. Ödeme silme yetkisi. Yüklenen para harcandıysa 409 `GIFT_CARD_BALANCE_LOW` |
 | `POST :id/code` | Kart sahibine SMS kodu (5 dakika, tek kullanım) |
 
@@ -61,5 +62,7 @@ Ekran gelene kadar "Hediye kartı" yöntemine basılırsa sunucu "Kart numarası
 Nakit sınırı kart başına sayılır: kart isimsizdir, iki kartın aynı kişinin olduğu bilinmez.
 
 ## Eski sürüme dönüş
+
+Yükleme bonusunu bilmeyen sürüm bonus vermez; bonuslu bir yüklemeyi geri alırsa yalnız parayı düşer, bonus kartta kalır.
 
 Eski sürüm yeni tabloları okumaz. Dönülürse "Hediye kartı" yöntemi arşivlenir; eski sürüm onu sıradan cari yöntemi sayar. O arada kart ödemesi iade edilirse para cariye döner, karta dönmez.

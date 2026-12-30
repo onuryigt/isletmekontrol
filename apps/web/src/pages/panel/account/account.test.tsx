@@ -50,6 +50,20 @@ describe('Hesabım (54. aşama)', () => {
     expect(api.find('PUT', '/me/profile')[0].body).toEqual({ fullName: 'Ayşe Kaya' });
   });
 
+  it('tanıtım e-postası izni açılıp kapanır; eski sunucuda bölüm yoktur', async () => {
+    const on = overview();
+    on.user.marketingEmails = true;
+    const { api, unmount } = renderApp('/panel/hesabim', { ...signedIn, routes: routes({ 'GET /me/account': on, 'PUT /me/marketing-emails': { marketingEmails: false } }) });
+    const box = await screen.findByRole('switch', { name: 'E-posta ile haber verin' });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    await waitFor(() => expect(api.find('PUT', '/me/marketing-emails')[0]?.body).toEqual({ enabled: false }));
+    unmount();
+    renderApp('/panel/hesabim', { ...signedIn, routes: routes() });
+    await screen.findByLabelText('Ad soyad');
+    expect(screen.queryByText('Yenilik ve kampanya e-postaları')).toBeNull();
+  });
+
   it('parola değişince mevcut parolayı ister, yeni jetonu benimser ve kapanan oturumları söyler', async () => {
     const { api } = renderApp('/panel/hesabim?sekme=guvenlik', {
       ...signedIn,

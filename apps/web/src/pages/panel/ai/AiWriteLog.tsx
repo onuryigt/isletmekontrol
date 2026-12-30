@@ -61,7 +61,7 @@ function Details({ a }: { a: AiWriteAction }) {
   }
   if (a.details?.length) {
     // Tedarikçisi boş eşleme kuralı her tedarikçiye uygulanır.
-    const wide = (field: string) => a.kind === 'LINE_MATCH' && field === 'supplierPartyId' && !a.payload.supplierPartyId;
+    const wide = (field: string) => (a.kind === 'LINE_MATCH' && field === 'supplierPartyId' && !a.payload.supplierPartyId) || (field === 'supplierName' && !a.payload.supplierName);
     return (
       <Box component="dl" aria-label={t('Öneri ayrıntısı')} sx={{ m: 0, display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 1.5 }}>
         {a.details.map((d) => (
@@ -304,6 +304,12 @@ export function AiWriteLog() {
               ? t('"{ozet}" uygulanmaz.', { ozet: shown?.a.summary })
               : shown?.a.kind === 'LINE_MATCH'
                 ? t('Eşleme kuralı arşive taşınır. Önceden kesilmiş faturalar değişmez.')
+              : shown?.a.kind === 'LINE_MATCH_UPDATE'
+                ? t('Eşleşme önceki stok kartına, birimine ve çarpanına döner. Önceden kesilmiş faturalar değişmez.')
+              : shown?.a.kind === 'LINE_MATCH_REMOVE'
+                ? t('Kaldırılan eşleşme yeniden kullanılır.')
+              : shown?.a.kind === 'STOCK_COST'
+                ? t('Girilen maliyet iptal edilir. Daha yeni maliyet yoksa kart önceki maliyetine döner.')
               : shown?.a.kind === 'STOCK_ITEM'
                 ? t('Açılan stok kartı arşive taşınır.')
               : shown?.a.kind === 'STOCK_CATEGORY'

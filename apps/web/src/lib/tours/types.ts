@@ -57,6 +57,8 @@ export interface TourDef {
   models?: readonly BusinessModel[];
   /** İznin yanında bu modül de açık olmalı (menü öğesindeki `needsModule` ile aynı). */
   needsModule?: ModuleKey;
+  /** Masasız çalışan işletmede gösterilmez. */
+  needsTables?: boolean;
   /** Menüden türeyen kısa sayfa tanıtımı (elle yazılmış tur değil). */
   intro?: boolean;
   /** Birkaç sayfada süren tur: uğradığı sayfanın kendi turunun yerine geçmez. */

@@ -111,8 +111,9 @@ export interface QrReport {
   categories?: { name: string | null; clicks: number; shareBp: number }[];
 }
 export interface Client {
-  get<T>(path: string): Promise<T>;
-  post<T>(path: string, body: unknown): Promise<T>;
+  /** `lang`: yalnız kioskta, misafirin seçtiği dil. */
+  get<T>(path: string, lang?: string): Promise<T>;
+  post<T>(path: string, body: unknown, lang?: string): Promise<T>;
 }
 export const statuses: Record<string, string> = { ALL: tx('Tümü'), REMOTE_STOP: tx('Platform iptali bekliyor'), PENDING: tx('Bekleyen'), PREPARING: tx('Hazırlanıyor'), ROAD: tx('Yolda'), DONE: tx('Tamamlanan'), CANCELLED: tx('İptal|durum'), SCHEDULED: tx('İleri tarihli'), LATE: tx('Geciken'), ACCEPTED: tx('Onaylandı'), READY: tx('Hazır'), CALLED: tx('Kurye çağrıldı'), HANDOVER: tx('Yolda'), ARRIVED: tx('Ulaştı'), DELIVERED: tx('Teslim edildi'), FAILED: tx('Teslim başarısız'), REJECTED: tx('Reddedildi') };
 export const payments: Record<string, string> = { ONLINE: tx('Çevrimiçi ödendi'), CASH: tx('Kapıda nakit'), CARD: tx('Kapıda kart') };

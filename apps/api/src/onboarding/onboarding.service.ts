@@ -35,6 +35,15 @@ export async function accountSettingUp(tx: Tx, accountId: string, now = new Date
   return !(await findFirstSale(tx, accountId));
 }
 
+/** Masalı satış en az bir işletmede açık mı ve hesapta kaç masa var. Ayar yazılmadıysa masalı satış açıktır. */
+export async function tableService(tx: Tx, accountId: string): Promise<{ needed: boolean; total: number }> {
+  const [businesses, total] = [
+    await tx.business.findMany({ where: { accountId, archivedAt: null }, select: { posSettings: { select: { settings: true } } } }),
+    await tx.posTable.count({ where: { accountId, archivedAt: null, area: { archivedAt: null } } }),
+  ];
+  return { needed: businesses.some((b) => (b.posSettings?.settings as { tableSales?: unknown } | undefined)?.tableSales !== false), total };
+}
+
 /**
  * İlk kurulum sihirbazı: işletme bilgileri ve ekip daveti (davet mevcut uçla
  * yapılır). Şube sorulmaz; kayıtta işletme adıyla tek şube açılır, ek şube
@@ -87,6 +96,7 @@ export class OnboardingService {
       const { business, branch } = units;
       const printers = { archivedAt: null, kind: 'PRINTER' };
       const [printerCount, untested] = [await tx.posPrinter.count({ where: printers }), await tx.posPrinter.count({ where: { ...printers, lastPrintedAt: null } })];
+      const tables = await tableService(tx, access.accountId);
       const firstSaleAt = s.firstSaleAt ?? (await findFirstSale(tx, access.accountId));
       if (firstSaleAt && !s.firstSaleAt && !readOnly) {
         // Panel aynı anda iki kez sorabilir: kayıt yoksa bir kez açılır, zaman bir kez yazılır.
@@ -121,6 +131,7 @@ export class OnboardingService {
         /** Gerçek kayıttan okunan ilk adımlar: ilk çıktı ve ilk satış. */
         activation: {
           printers: { total: printerCount, untested },
+          tables,
           firstSale: firstSaleAt && { at: firstSaleAt.toISOString(), isNew: !readOnly && !s.firstSaleSeenAt && firstSaleAt.getTime() > Date.now() - CELEBRATE_MS },
         },
       };

@@ -44,6 +44,20 @@ it('yazı listeden açılır; izinsiz içerik gösterilmez', async () => {
   expect(d.querySelector('img')).toBeNull();
 });
 
+it('videolu yazı listede belli olur; video kapağıyla açılır ve açılamazsa yazar', async () => {
+  signIn();
+  const a = { id: 'a1', title: 'Mantı', summary: null, imageUrl: '/api/mobile-app/files/h/k.webp', video: true, publishedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  renderApp('/uye', { routes: { 'GET /mobile-app/home': home, 'GET /mobile-app/me': me, 'GET /mobile-app/articles': { items: [a], total: 1, page: 1, pageSize: 5 }, 'GET /mobile-app/articles/a1': { ...a, html: '<p>Açın</p>', videoUrl: '/api/mobile-app/files/h/v.mp4' } } });
+  fireEvent.click(await screen.findByRole('button', { name: /Mantı.*Video/ }));
+  const d = await screen.findByRole('dialog');
+  const video = await waitFor(() => { const v = d.querySelector('video'); expect(v).not.toBeNull(); return v!; });
+  expect(video).toHaveAttribute('src', '/api/mobile-app/files/h/v.mp4');
+  expect(video).toHaveAttribute('poster', a.imageUrl);
+  expect(video).not.toHaveAttribute('autoplay');
+  fireEvent.error(video);
+  expect(within(d).getByRole('alert')).toHaveTextContent('Video bu telefonda açılamadı.');
+});
+
 it('kupon eklenir, barkodu gösterilir; kullanılanın kodu gizlenir', async () => {
   signIn();
   let items = [coupon('u', 'Eski', { status: 'USED', code: 'ZZZZZ-99999' })];

@@ -135,7 +135,8 @@ export function dateFormat(opts: Intl.DateTimeFormatOptions = {}): Intl.DateTime
 
 export function format(text: string, vars?: Vars): string {
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+  // Değişken adı Türkçe olabilir ({ödül}, {şube}); `\w` bu harfleri tanımaz.
+  return text.replace(/\{([\p{L}\p{N}_]+)\}/gu, (m, k: string) => (k in vars ? String(vars[k]) : m));
 }
 
 /**

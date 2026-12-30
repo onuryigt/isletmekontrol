@@ -37,7 +37,7 @@ Henüz para almamış cihaz gün içinde de başka kasaya bağlanabilir.
 ## Satış ekranı
 
 - `GET /pos/drawers/status`: çok kasada `drawerId`, `drawerName` gelir. `open` bu cihazın kasasını anlatır.
-- `GET /pos/day-end`: `multi` (birden çok kasa var), `drawer: { id, name, main }`, `tills: [{ id, name, main, countedToday, session: { id, cashier, openedAt, businessDate, overdue } | null }]`. `tillControl`, `expenses` ve `suggested` yalnız seçili kasayı anlatır; `control` bütün şubeyi. Bir kasa açıkken `finishBlock: "TILLS_OPEN"`.
+- `GET /pos/day-end`: `multi` (birden çok kasa var), `drawer: { id, name, main }`, `tills: [{ id, name, main, countedToday, session: { id, cashier, openedAt, businessDate, overdue } | null }]`. `tillControl`, `expenses` ve `suggested` yalnız seçili kasayı anlatır; `control` bütün şubeyi. Çok kasada `tillControl.offline` o kasanın çevrimdışı ödemelerini (`payments`), eşlenecek kartlarını (`unmatched`) ve farklarını (`diffs`; farkı kaydeden cihazın kasası) da taşır, kapanış ekranı bunları gösterir. Bir kasa açıkken `finishBlock: "TILLS_OPEN"`.
 - `?drawerId=…` ile başka kasa açılır; yalnız `POS_MANAGE`, değilse 403 `TILL_OTHER`. Açma, hareket, ara sayım ve kapatmada da kural aynıdır.
 - `POST /pos/drawers/:id/close`: `endDay: false` yalnız kasayı sayar. Başka kasa açıkken gün sonu istenirse 409 `TILLS_OPEN`, `tills: [{ drawerId, name, cashier }]`. Ekran bu durumda "Yalnız bu kasayı kapat" seçeneğini öne çıkarmalıdır.
 - Gün sonunda sayılmamış para kalan kasa: 409 `UNCOUNTED_PAYMENTS`, `tills: [{ drawerId, name, count, amount }]`.
@@ -72,3 +72,14 @@ Teslimatı başka kasanın cihazı yazmış olabilir. Kurye vardiyası kapatıl�
 ## Yapılmayanlar
 
 X raporunda tek açılış süzgeci, panelde dönem için kasa toplamları, kurye vardiyası kapanırken başka kasa seçme ve kasa başına ayrı süre sınırı.
+
+## Aynı anda süren yetki denetimi
+
+Kasa açılırken yirmi kadar okuma isteği birlikte gelir. Aynı cihaz ve aynı oturumun o anda **süren** terminal, oturum ve yetki denetimi bu istekler arasında paylaşılır (`PosAuthService.staff`).
+
+- Yalnız `GET` isteklerinde. Satış, ödeme ve öteki yazma istekleri her zaman kendi denetimini yapar.
+- Denetim bitince silinir; hiçbir sonuç saklanmaz, sonraki istek baştan denetlenir.
+- Denetim başladıktan sonra hesaba bir şey yazıldıysa (oturum kapatma, PIN, yetki, terminal) yeni istek ona katılmaz (`db/write-mark.ts`). İz süreç içidir: başka bir süreçteki yazma, o anda süren tek denetimin ömrü kadar (en çok bir istek süresi) geç görülebilir.
+- Tanılama hesabı ve şube bilgisi her isteğin kendi bağlamına ayrıca yazılır.
+
+Yerel ölçüm (25 tur, ortanca): 17 istek 725 ms yerine 275 ms, 51 istek 2.131 ms yerine 678 ms. Aynı oturumla ölçüldü; ayrı kasalar birbirinin denetimini paylaşmaz.

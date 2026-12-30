@@ -1,4 +1,5 @@
-import { currentRequestMeta } from '../db/request-context';
+import { currentRequestMeta, type RequestMeta } from '../db/request-context';
+import { writeMark } from '../db/write-mark';
 /**
  * Satış terminalinin kimliği (POS-1). Terminal uçlarında kişi oturumu yoktur:
  *
@@ -191,8 +192,40 @@ export class PosAuthService {
     return result.count === 1;
   }
 
-  /** Terminal + personel oturumu. */
+  /** Süren denetimler: aynı cihaz ve oturum. Bitince silinir, sonucu saklanmaz. */
+  private readonly running = new Map<string, { mark: string; meta: RequestMeta; work: Promise<StaffCtx> }>();
+
+  /**
+   * Terminal + personel oturumu. Kasa açılırken yirmi kadar okuma birlikte gelir; aynı oturumun o anda süren denetimi
+   * paylaşılır. Satış, ödeme ve öteki yazma istekleri kendi denetimini yapar. Denetim başladıktan sonra hesaba bir şey
+   * yazıldıysa (oturum kapatma, PIN, yetki) yeni istek ona katılmaz.
+   */
   async staff(authorization: unknown, session: unknown, opts: { write?: boolean; now?: number } = {}): Promise<StaffCtx> {
+    const meta = currentRequestMeta();
+    const claims = meta.method === 'GET' && !opts.write && opts.now === undefined ? verifyStaffSession(session, Date.now()) : null;
+    if (!claims) return this.checkStaff(authorization, session, opts);
+    const key = sha256(`${String(authorization)}\n${String(session)}`);
+    const mark = writeMark(claims.a);
+    const current = this.running.get(key);
+    if (current?.mark === mark) {
+      try {
+        return { ...(await current.work) };
+      } finally {
+        // Tanılama ve bağlantı sırası her isteğin kendi bilgisinden okunur.
+        meta.diagnosticTerminalAccount = current.meta.diagnosticTerminalAccount;
+        meta.branchId = current.meta.branchId;
+      }
+    }
+    const mine = { mark, meta, work: this.checkStaff(authorization, session, opts) };
+    this.running.set(key, mine);
+    try {
+      return await mine.work;
+    } finally {
+      if (this.running.get(key) === mine) this.running.delete(key);
+    }
+  }
+
+  private async checkStaff(authorization: unknown, session: unknown, opts: { write?: boolean; now?: number } = {}): Promise<StaffCtx> {
     const now = opts.now ?? Date.now();
     const term = await this.terminal(authorization, opts);
     const claims = verifyStaffSession(session, now);

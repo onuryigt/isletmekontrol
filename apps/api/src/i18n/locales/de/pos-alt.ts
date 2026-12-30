@@ -821,6 +821,20 @@ const sozluk: Record<string, string> = {
   "Transfer iptal edilmiş.": "Die Umlagerung wurde storniert.",
   "Bu işlem anahtarın şubelerinin dışında.": "Dieser Vorgang liegt außerhalb der Filialen des Schlüssels.",
   "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "Die Person, die den Schlüssel geöffnet hat, darf in dieser Filiale keine Umlagerungen mehr durchführen. Eine berechtigte Person muss den Schlüssel erneuern.",
+  "İndirim yapılacak ürün ya da kategori bulunamadı.": "Das Produkt oder die Kategorie für den Rabatt wurde nicht gefunden.",
+  "MP4 ya da WebM biçiminde en fazla 25 MB bir video seçin.": "Wählen Sie ein MP4- oder WebM-Video mit höchstens 25 MB.",
+  "Yüklenen video bulunamadı. Videoyu yeniden seçin.": "Das hochgeladene Video wurde nicht gefunden. Wählen Sie es erneut aus.",
+  "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "Der Videospeicher ist voll (500 MB). Entfernen Sie Videos aus alten Beiträgen und versuchen Sie es morgen erneut.",
+  "Video bulunamadı.": "Video nicht gefunden.",
+  "Video yalnız yazıya eklenir.": "Ein Video kann nur einem Beitrag hinzugefügt werden.",
+  "Yöntemi yazılmamış": "Zahlungsart nicht erfasst",
+  "Kart yükleme sayısı: {yontem}": "Kartenaufladungen: {yontem}",
+  "Kart yükleme tutarı (TL): {yontem}": "Aufladebetrag Karten (TRY): {yontem}",
+  "En çok 500 indirim tanımlanır.": "Es können höchstens 500 Rabatte festgelegt werden.",
+  "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "Eine Gruppe mit täglich erneuertem Guthaben kann nicht aufgeladen werden; ein Aufladebonus ist nicht möglich.",
+  "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "Ein Teil des aufgeladenen Betrags oder des Bonus wurde ausgegeben; die Aufladung kann nicht storniert werden.",
+  "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Ein Viertel mit diesem Namen gibt es in mehreren Bezirken. Ergänzen Sie den Bezirk in der Adresse und versuchen Sie es erneut.",
+  "Bu masa artık yok. Masanızı yeniden seçin.": "Diesen Tisch gibt es nicht mehr. Bitte wählen Sie Ihren Tisch erneut.",
 };
 
 export default sozluk;

@@ -6,6 +6,7 @@
  */
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
+import sharp from 'sharp';
 import request from 'supertest';
 
 import { totpCode } from '../src/platform/totp';
@@ -405,6 +406,33 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       expect(audit.rows.map((r) => r.action)).toEqual(
         expect.arrayContaining(['release_note.created', 'release_note.published', 'release_note.updated', 'release_note.archived', 'release_note.restored']),
       );
+    });
+
+    it('kapak görseli: yalnız yönetim yükler, yayında herkese açılır, taslakta kapalı kalır', async () => {
+      const png = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: 'teal' } }).png().toBuffer();
+      const note = (await pf(admin, adminSession).post('/platform/release-notes').send({ title: 'Kapaklı not', summary: 'Kısa özet', body: 'Metin', kind: 'NEW' }).expect(201)).body;
+      expect(note.coverUrl).toBeNull();
+      const path = `/platform/release-notes/${note.id}/cover`;
+      await pf(support, supportSession).post(path).attach('file', png, 'k.png').expect(403);
+      await pf(admin, adminSession).post(path).attach('file', Buffer.from('görsel değil'), 'k.png').expect(400);
+      const { coverUrl } = (await pf(admin, adminSession).post(path).attach('file', png, 'k.png').expect(200)).body;
+      const file = coverUrl.replace(/^\/api/, '');
+      const open = () => request(app.getHttpServer()).get(file);
+      await open().expect(404);
+      await pf(admin, adminSession).post(`/platform/release-notes/${note.id}/publish`).send({}).expect(200);
+      const img = await open().expect(200);
+      expect(img.headers['content-type']).toBe('image/webp');
+      expect((await sharp(img.body).metadata()).width).toBe(1920);
+      expect((await api(A).get(`/release-notes/${note.slug}`).expect(200)).body.coverUrl).toBe(coverUrl);
+      expect((await api(A).get('/release-notes').expect(200)).body.items.find((i: { id: string }) => i.id === note.id).coverUrl).toBe(coverUrl);
+      // Metni düzenlemek kapağı silmez; yeni kapak yeni adres alır, eskisi kapanır.
+      expect((await pf(admin, adminSession).put(`/platform/release-notes/${note.id}`).send({ title: 'Kapaklı not', summary: 'Yeni özet', body: 'Metin', kind: 'NEW' }).expect(200)).body.coverUrl).toBe(coverUrl);
+      const next = (await pf(admin, adminSession).post(path).attach('file', png, 'k.png').expect(200)).body.coverUrl;
+      expect(next).not.toBe(coverUrl);
+      await open().expect(404);
+      await pf(admin, adminSession).delete(path).expect(200);
+      expect((await api(A).get(`/release-notes/${note.slug}`).expect(200)).body.coverUrl).toBeNull();
+      await request(app.getHttpServer()).get(next.replace(/^\/api/, '')).expect(404);
     });
 
     it('kırıcı API değişikliği: yürürlük tarihi zorunlu; bildirim yalnızca API anahtarı olan hesabın sahiplerine, bir kez', async () => {

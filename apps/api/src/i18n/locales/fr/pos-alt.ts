@@ -821,6 +821,20 @@ const sozluk: Record<string, string> = {
   "Transfer iptal edilmiş.": "Le transfert a été annulé.",
   "Bu işlem anahtarın şubelerinin dışında.": "Cette opération est hors des succursales de la clé.",
   "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "La personne qui a ouvert la clé n’a plus le droit de faire des transferts dans cette succursale. Une personne autorisée doit renouveler la clé.",
+  "İndirim yapılacak ürün ya da kategori bulunamadı.": "Le produit ou la catégorie de la remise est introuvable.",
+  "MP4 ya da WebM biçiminde en fazla 25 MB bir video seçin.": "Choisissez une vidéo MP4 ou WebM de 25 Mo maximum.",
+  "Yüklenen video bulunamadı. Videoyu yeniden seçin.": "La vidéo importée est introuvable. Choisissez-la de nouveau.",
+  "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "L’espace vidéo est plein (500 Mo). Retirez des vidéos d’anciens articles et réessayez demain.",
+  "Video bulunamadı.": "Vidéo introuvable.",
+  "Video yalnız yazıya eklenir.": "Une vidéo ne peut être ajoutée qu’à un article.",
+  "Yöntemi yazılmamış": "Mode de paiement non renseigné",
+  "Kart yükleme sayısı: {yontem}": "Nombre de rechargements de carte : {yontem}",
+  "Kart yükleme tutarı (TL): {yontem}": "Montant des rechargements de carte (TRY) : {yontem}",
+  "En çok 500 indirim tanımlanır.": "Vous pouvez définir jusqu’à 500 remises.",
+  "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "Un groupe dont le solde est renouvelé chaque jour ne peut pas être rechargé ; aucun bonus de rechargement n’est possible.",
+  "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "Une partie du montant rechargé ou du bonus a été dépensée ; le rechargement ne peut pas être annulé.",
+  "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Plusieurs districts ont un quartier de ce nom. Ajoutez le district à l'adresse et réessayez.",
+  "Bu masa artık yok. Masanızı yeniden seçin.": "Cette table n'existe plus. Choisissez de nouveau votre table.",
 };
 
 export default sozluk;

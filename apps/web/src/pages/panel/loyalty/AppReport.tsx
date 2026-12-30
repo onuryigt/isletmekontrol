@@ -27,12 +27,19 @@ interface Figures {
 }
 interface Period extends Figures { openRate: number | null; ratingAvg: number | null }
 interface Payments { count: number; total: number; payers: number; average: number; refunds: number; refundTotal: number; net: number; pendingRefunds: number; pendingRefundTotal: number }
+interface CardLoad { method: string | null; label: string; loads: number; amount: number }
 export interface AppReport {
   customRange?: boolean; maxDays?: number; fromDay?: string; toDay?: string;
   current: Period; previous: Period; devices: number;
   daily: (Partial<Figures> & { day: string; activeMembers: number; storyViews: number; inAppOrders: number })[];
   groups?: (Figures & { key: string; from: string; to: string; ratingAvg: number | null })[];
   payments?: Payments;
+  /** Dönemin kart hareketi ve bugün kartlarda duran para; eski sunucu göndermez. */
+  prepaid?: { loads: number; loaded: number; granted: number; spent: number; balance: number; cards: number };
+  /** Kart yüklemeleri ödeme yöntemine göre, seçilen dağılımla; eski sunucu göndermez. */
+  cardLoads?: { methods: CardLoad[]; groups: { key: string; from: string; to: string; loads: number; amount: number; methods: Omit<CardLoad, 'label'>[] }[] };
+  /** Uygulama siparişlerinde bırakılan bahşiş. */
+  tips?: { total: number; count: number; branches: { branchId: string; name: string; total: number; count: number }[] };
   firstSaleStaff?: { total: number; items: { membershipId: string | null; staffName: string | null; count: number }[] };
   topContents: { id: string; title: string; kind: string | null; views: number }[];
 }
@@ -50,9 +57,10 @@ const change = (cur: number, prev: number) => (cur === prev ? '±0' : prev === 0
 const minus = (kurus: number, currency?: string) => fmtMoney(kurus ? -kurus : 0, currency);
 const netOf = (f: Figures) => (f.inAppSales ?? 0) - (f.inAppRefunds ?? 0);
 
-interface Row extends Figures { key: string; from: string; to: string }
+interface Span { from: string; to: string }
+interface Row extends Figures, Span { key: string }
 /** Dönem adı: ay ya da yıl tamsa yalnız adı, dönemin kenarında kalan hafta, ay ve yıl için gün aralığı. */
-function rowTitle(r: Row, group: Group) {
+function rowTitle(r: Span, group: Group) {
   if (group === 'day') return fmtDate(r.from);
   if (group === 'year' && r.from.endsWith('-01-01') && r.to.endsWith('-12-31')) return r.from.slice(0, 4);
   const whole = group === 'month' && r.from.endsWith('-01') && addDays(parseDay(r.to), 1).getDate() === 1;
@@ -155,9 +163,12 @@ function ReportBody({ r, group, full }: { r: AppReport; group: Group; full: bool
         <Grid container spacing={2}>
           <Grid size={{ xs: 12, md: 6 }}><OrderSales c={c} p={p} /></Grid>
           {r.payments && <Grid size={{ xs: 12, md: 6 }}><AppPayments v={r.payments} /></Grid>}
+          {r.prepaid && (r.prepaid.cards > 0 || r.prepaid.loads > 0 || !!r.prepaid.spent || !!r.prepaid.granted) && <Grid size={{ xs: 12, md: 6 }}><Prepaid v={r.prepaid} /></Grid>}
+          {r.tips && r.tips.count > 0 && <Grid size={{ xs: 12, md: 6 }}><Tips v={r.tips} /></Grid>}
         </Grid>
       )}
       <Breakdown r={r} group={group} full={full} />
+      {full && !!r.cardLoads?.methods.length && <CardLoads v={r.cardLoads} group={group} />}
       <Grid container spacing={2}>
         {r.firstSaleStaff && r.firstSaleStaff.items.length > 0 && (
           <Grid size={{ xs: 12, md: 6 }}>
@@ -209,6 +220,71 @@ function OrderSales({ c, p }: { c: Period; p: Period }) {
       />
       {!!c.openOrders && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Henüz ödenmemiş sipariş: {n} · {tutar}. Net satışa girmez.', { n: fmtNumber(c.openOrders), tutar: fmtMoney(c.openOrderTotal ?? 0, currency) })}</Typography>}
       {!!c.cancelledOrders && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('İptal ya da reddedilen sipariş: {n}. Sayıya ve tutara girmez.', { n: fmtNumber(c.cancelledOrders) })}</Typography>}
+    </SectionCard>
+  );
+}
+
+function Prepaid({ v }: { v: NonNullable<AppReport['prepaid']> }) {
+  const currency = useLoyaltyCurrency();
+  return (
+    <SectionCard title={translate('Ön ödemeli ve hediye kart')} subtitle={translate('Bütün kartlar; yalnız uygulamadan kullanılanlar değil.')}>
+      <Lines
+        rows={[
+          { key: 'load', label: translate('Yüklenen ({n} yükleme)', { n: fmtNumber(v.loads) }), value: fmtMoney(v.loaded, currency) },
+          ...(v.granted ? [{ key: 'grant', label: translate('Bedelsiz verilen'), value: fmtMoney(v.granted, currency) }] : []),
+          { key: 'spent', label: translate('Harcanan'), value: fmtMoney(v.spent, currency) },
+        ]}
+        total={{ label: translate('Bugün kartlarda duran ({n} kart)', { n: fmtNumber(v.cards) }), value: fmtMoney(v.balance, currency) }}
+      />
+    </SectionCard>
+  );
+}
+
+function CardLoads({ v, group }: { v: NonNullable<AppReport['cardLoads']>; group: Group }) {
+  const currency = useLoyaltyCurrency();
+  const [all, setAll] = useState(false);
+  const rows = v.groups.filter((g) => g.methods.some((m) => m.loads || m.amount)).reverse();
+  const shown = all ? rows : rows.slice(0, SHORT);
+  const title = translate('Ödeme yöntemine göre kart yüklemeleri');
+  const cell = (x: { loads: number; amount: number }) => (x.loads || x.amount ? `${fmtMoney(x.amount, currency)} (${fmtNumber(x.loads)})` : '–');
+  const total = { loads: v.methods.reduce((a, m) => a + m.loads, 0), amount: v.methods.reduce((a, m) => a + m.amount, 0) };
+  return (
+    <SectionCard title={title} subtitle={translate('Ayraç içindeki sayı yükleme adedidir. Geri alınan yükleme, geri alındığı günden düşer. Yükleme olmayan dönemler yazılmaz.')}>
+      <ResponsiveTable label={title} rows={shown} rowKey={(d) => d.key} card={(d) => ({
+        title: rowTitle(d, group),
+        amount: fmtMoney(d.amount, currency),
+        fields: v.methods.map((m, i) => ({ label: m.label, value: cell(d.methods[i]!) })),
+      })}>
+        <Table size="small" aria-label={title}>
+          <TableHead><TableRow>
+            <TableCell>{translate('Dönem')}</TableCell>
+            {v.methods.map((m) => <TableCell key={m.method ?? 'yok'} align="right">{m.label}</TableCell>)}
+            <TableCell align="right">{translate('Toplam')}</TableCell>
+          </TableRow></TableHead>
+          <TableBody>{shown.map((d) => (
+            <TableRow key={d.key}>
+              <TableCell>{rowTitle(d, group)}</TableCell>
+              {d.methods.map((m) => <TableCell key={m.method ?? 'yok'} align="right">{cell(m)}</TableCell>)}
+              <TableCell align="right">{cell(d)}</TableCell>
+            </TableRow>
+          ))}</TableBody>
+          <TableFooter><TableRow sx={{ '& td': { fontWeight: 600, color: 'text.primary', fontSize: 14 } }}>
+            <TableCell>{translate('Bütün dönem')}</TableCell>
+            {v.methods.map((m) => <TableCell key={m.method ?? 'yok'} align="right">{cell(m)}</TableCell>)}
+            <TableCell align="right">{cell(total)}</TableCell>
+          </TableRow></TableFooter>
+        </Table>
+      </ResponsiveTable>
+      {rows.length > shown.length && <Button onClick={() => setAll(true)} sx={{ mt: 1, minHeight: 44 }}>{translate('Kalan satırları göster ({n})', { n: fmtNumber(rows.length - shown.length) })}</Button>}
+    </SectionCard>
+  );
+}
+
+function Tips({ v }: { v: NonNullable<AppReport['tips']> }) {
+  const currency = useLoyaltyCurrency();
+  return (
+    <SectionCard title={translate('Uygulama siparişlerinde bahşiş')} subtitle={translate('{n} adisyonda bahşiş bırakıldı.', { n: fmtNumber(v.count) })}>
+      <Lines rows={v.branches.map((b) => ({ key: b.branchId, label: b.name, value: fmtMoney(b.total, currency) }))} total={{ label: translate('Toplam'), value: fmtMoney(v.total, currency) }} />
     </SectionCard>
   );
 }

@@ -3,6 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 
 import { DatabaseBusy, isBusy, poolSize, Turns, withPoolSize } from './pool';
 import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage, relayMarkStorage, requestMetaStorage } from './request-context';
+import { noteWrite } from './write-mark';
 import { applyTenantFilter } from './tenant-filter';
 import { readLetterCase } from './tr-search';
 
@@ -162,6 +163,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const result = await (currentDbContext()?.afterCommit ? this.turns.nested(start) : this.turns.run(scope, start, meta?.queued)).catch((e) => {
       throw isBusy(e) ? new DatabaseBusy(e) : e;
     });
+    noteWrite(ctx.accountId);
     // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır. İstemci bunları
     // beklemez ve yeniden denemez; bu yüzden isteğin kalan sıra payı değil kendi payları vardır.
     for (const job of afterCommit) {

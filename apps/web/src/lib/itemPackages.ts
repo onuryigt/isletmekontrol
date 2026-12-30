@@ -11,7 +11,7 @@ export const PACKAGES_INVALIDATE = ['item-packages', 'package-grants'];
 
 export interface Named { id: string; name: string }
 export interface ItemPackage {
-  id: string; menuItemId: string; name: string; price: number | null; itemArchived: boolean; items: Named[]; categories: Named[];
+  id: string; menuItemId: string; name: string; price: number | null; separately?: number | null; itemArchived: boolean; items: Named[]; categories: Named[];
   quantity: number; dailyLimit: number | null; validDays: number | null; archived: boolean; sold: number; activeCount: number; leftTotal: number;
 }
 export type GrantState = 'ACTIVE' | 'USED' | 'EXPIRED' | 'SUSPENDED';

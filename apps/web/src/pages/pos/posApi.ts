@@ -117,8 +117,9 @@ export function createPosApi(deps: PosApiDeps) {
       },
     },
     kiosk: {
-      get: <T>(path: string) => api.get<T>('/pos/qr/kiosk' + path, NO_ACCOUNT),
-      post: <T>(path: string, body: unknown) => api.post<T>('/pos/qr/kiosk' + path, body, NO_ACCOUNT),
+      // `lang`: misafirin kioskta seçtiği dil; sunucu iletisi cihazın değil onun dilinde döner.
+      get: <T>(path: string, lang?: string) => api.get<T>('/pos/qr/kiosk' + path, lang ? { ...NO_ACCOUNT, headers: { 'Accept-Language': lang } } : NO_ACCOUNT),
+      post: <T>(path: string, body: unknown, lang?: string) => api.post<T>('/pos/qr/kiosk' + path, body, lang ? { ...NO_ACCOUNT, headers: { 'Accept-Language': lang } } : NO_ACCOUNT),
     },
     delivery: {
       get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),

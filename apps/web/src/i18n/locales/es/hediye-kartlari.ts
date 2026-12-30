@@ -102,6 +102,7 @@ const dict: Dictionary = {
   'Kartları burada hazırlarsınız. Müşterinin parası kasada karta yüklenir, kartla ödeme satış ekranında alınır.': 'Aquí prepara las tarjetas. El dinero del cliente se carga en caja y el pago se cobra en la pantalla de venta.',
   'Kartları ekle': 'Añadir tarjetas',
   'Kartları üretin': 'Cree las tarjetas',
+  'Kasada karta para yüklenince bu oranda bedelsiz bakiye de eklenir. Boş: bonus yok.': 'Al recargar una tarjeta en caja se añade también saldo gratuito en este porcentaje. Vacío: sin bonificación.',
   'Kayıp kart: yeni numara': 'Tarjeta perdida: número nuevo',
   'Numara 4-32 harf ya da rakam olmalı.': 'El número debe tener entre 4 y 32 letras o dígitos.',
   'Numara dosyada iki kez geçiyor (satır {n}).': 'El número aparece dos veces en el archivo (fila {n}).',
@@ -127,7 +128,10 @@ const dict: Dictionary = {
   'Yeni kart numarası ver': 'Asignar un número nuevo',
   'Yeni kartı okutun ya da numarasını yazın.': 'Escanee la tarjeta nueva o escriba su número.',
   'Yeni kartın numarası': 'Número de la tarjeta nueva',
+  'Yükleme bonusu (%)': 'Bonificación por recarga (%)',
+  'Yükleme bonusu 0 ile 100 arasında olmalı.': 'La bonificación por recarga debe estar entre 0 y 100.',
   'Yükleme iadesi': 'Devolución de recarga',
+  'Yüklemeye {oran} bonus': '{oran} de bonificación en recargas',
   'Yüklenen para': 'Dinero cargado',
 };
 

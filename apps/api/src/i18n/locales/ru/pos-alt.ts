@@ -821,6 +821,20 @@ const sozluk: Record<string, string> = {
   "Transfer iptal edilmiş.": "Перемещение отменено.",
   "Bu işlem anahtarın şubelerinin dışında.": "Это действие вне филиалов ключа.",
   "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "У открывшего ключ больше нет права на перемещения в этом филиале. Ключ должен обновить уполномоченный сотрудник.",
+  "İndirim yapılacak ürün ya da kategori bulunamadı.": "Товар или категория для скидки не найдены.",
+  "MP4 ya da WebM biçiminde en fazla 25 MB bir video seçin.": "Выберите видео MP4 или WebM размером не более 25 МБ.",
+  "Yüklenen video bulunamadı. Videoyu yeniden seçin.": "Загруженное видео не найдено. Выберите его снова.",
+  "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "Место для видео заполнено (500 МБ). Удалите видео из старых статей и попробуйте завтра.",
+  "Video bulunamadı.": "Видео не найдено.",
+  "Video yalnız yazıya eklenir.": "Видео можно добавить только в статью.",
+  "Yöntemi yazılmamış": "Способ оплаты не указан",
+  "Kart yükleme sayısı: {yontem}": "Пополнений карт: {yontem}",
+  "Kart yükleme tutarı (TL): {yontem}": "Сумма пополнений карт (TRY): {yontem}",
+  "En çok 500 indirim tanımlanır.": "Можно задать не более 500 скидок.",
+  "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "Группу с ежедневно обновляемым балансом нельзя пополнять, поэтому бонус за пополнение недоступен.",
+  "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "Часть внесённых денег или бонуса потрачена; пополнение нельзя отменить.",
+  "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Квартал с таким названием есть в нескольких районах. Укажите в адресе район и повторите попытку.",
+  "Bu masa artık yok. Masanızı yeniden seçin.": "Этого стола больше нет. Выберите стол ещё раз.",
 };
 
 export default sozluk;

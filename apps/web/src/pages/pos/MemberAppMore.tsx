@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
+import { ArticleVideo } from '../../components/ArticleVideo';
 import { Barcode128 } from '../../components/Barcode128';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
@@ -45,7 +46,7 @@ export function Intro({ business, items, onDone }: { business: string; items: In
   );
 }
 
-interface Article { id: string; title: string; summary: string | null; imageUrl: string | null; publishedAt: string; updatedAt: string }
+interface Article { id: string; title: string; summary: string | null; imageUrl: string | null; video?: boolean; publishedAt: string; updatedAt: string }
 
 export function ArticlesCard({ token }: { token: string }) {
   const { api } = useSession();
@@ -71,7 +72,7 @@ export function ArticlesCard({ token }: { token: string }) {
               <Box sx={{ minWidth: 0 }}>
                 <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{a.title}</Typography>
                 {a.summary && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{a.summary}</Typography>}
-                <Typography variant="caption" color="text.secondary">{fmtDate(a.publishedAt)}</Typography>
+                <Typography variant="caption" color="text.secondary">{fmtDate(a.publishedAt)}{a.video && ' · ' + t('Video')}</Typography>
               </Box>
             </Button>
           </Box>
@@ -85,7 +86,7 @@ export function ArticlesCard({ token }: { token: string }) {
 
 function ArticleDialog({ token, id, onClose }: { token: string; id: string; onClose(): void }) {
   const { api } = useSession();
-  const q = useQuery({ queryKey: ['uye-yazi', token, id], retry: false, queryFn: () => api.get<Article & { html: string }>(`/mobile-app/articles/${id}`, { account: false, headers: { 'x-app-token': token } }) });
+  const q = useQuery({ queryKey: ['uye-yazi', token, id], retry: false, queryFn: () => api.get<Article & { html: string; videoUrl?: string | null }>(`/mobile-app/articles/${id}`, { account: false, headers: { 'x-app-token': token } }) });
   const html = useMemo(() => cleanHtml(q.data?.html ?? ''), [q.data?.html]);
   return (
     <Dialog open fullScreen onClose={onClose} slotProps={{ paper: { 'aria-label': q.data?.title ?? t('Yazı') } }}>
@@ -95,7 +96,7 @@ function ArticleDialog({ token, id, onClose }: { token: string; id: string; onCl
           <ErrorAlert error={q.error} />
           {q.data && (
             <Stack spacing={1.5}>
-              {q.data.imageUrl && <Box component="img" src={q.data.imageUrl} alt="" sx={{ width: '100%', maxHeight: '45dvh', objectFit: 'cover', borderRadius: 2 }} />}
+              {q.data.videoUrl ? <ArticleVideo src={q.data.videoUrl} poster={q.data.imageUrl} title={q.data.title} broken={t('Video bu telefonda açılamadı.')} /> : q.data.imageUrl && <Box component="img" src={q.data.imageUrl} alt="" sx={{ width: '100%', maxHeight: '45dvh', objectFit: 'cover', borderRadius: 2 }} />}
               <Typography variant="h5" component="h1" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{q.data.title}</Typography>
               <Typography variant="caption" color="text.secondary">{fmtDate(q.data.publishedAt)}</Typography>
               <Box sx={{ overflowWrap: 'anywhere', lineHeight: 1.6, '& a': { color: 'primary.main', textDecoration: 'underline' }, '& h2': { fontSize: 20 }, '& h3': { fontSize: 17 }, '& blockquote': { bgcolor: 'action.hover', borderRadius: 1, px: 1.5, py: 1, mx: 0 } }} dangerouslySetInnerHTML={{ __html: html }} />

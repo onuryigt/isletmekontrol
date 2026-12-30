@@ -50,6 +50,36 @@ describe('uygulama raporu', () => {
     expect(paths()).toEqual(['/mobile-admin/reports?businessId=b1&days=30']);
   });
 
+  it('kartlara yüklenen, harcanan ve duran para ile şube şube bahşişi gösterir; hareket yoksa bölümler çıkmaz', async () => {
+    get.mockResolvedValue({ ...fresh, prepaid: { loads: 2, loaded: 50000, granted: 0, spent: 20000, balance: 35000, cards: 3 }, tips: { total: 2200, count: 2, branches: [{ branchId: 'x', name: 'Moda', total: 1500, count: 1 }, { branchId: 'y', name: 'Bebek', total: 700, count: 1 }] } });
+    const { unmount } = mount(<ReportsTab businessId="b1" />);
+    expect((await screen.findByText('Yüklenen (2 yükleme)')).parentElement).toHaveTextContent('500,00');
+    expect(screen.getByText('Bugün kartlarda duran (3 kart)').parentElement).toHaveTextContent('350,00');
+    expect(screen.queryByText('Bedelsiz verilen')).toBeNull();
+    expect(screen.getByText('Moda').parentElement).toHaveTextContent('15,00');
+    expect(screen.getByText('2 adisyonda bahşiş bırakıldı.')).toBeInTheDocument();
+    unmount();
+    get.mockResolvedValue({ ...fresh, prepaid: { loads: 0, loaded: 0, granted: 0, spent: 0, balance: 0, cards: 0 }, tips: { total: 0, count: 0, branches: [] } });
+    mount(<ReportsTab businessId="b1" />);
+    await screen.findByText('Net tahsilat');
+    expect(screen.queryByText('Ön ödemeli ve hediye kart')).toBeNull();
+    expect(screen.queryByText('Uygulama siparişlerinde bahşiş')).toBeNull();
+  });
+
+  it('kart yüklemelerini ödeme yöntemine göre dönem dönem gösterir; yükleme olmayan gün yazılmaz', async () => {
+    const card = { method: 'CARD', label: 'Kredi kartı', loads: 1, amount: 40000 }, cash = { method: 'CASH', label: 'Nakit', loads: 2, amount: 15000 }; // i18n-ignore: test verisi
+    const none = [{ method: 'CARD', loads: 0, amount: 0 }, { method: 'CASH', loads: 0, amount: 0 }];
+    get.mockResolvedValue({ ...fresh, cardLoads: { methods: [card, cash], groups: [
+      { key: '2027-03-01', from: '2027-03-01', to: '2027-03-01', loads: 3, amount: 55000, methods: [card, cash] },
+      { key: '2027-03-02', from: '2027-03-02', to: '2027-03-02', loads: 0, amount: 0, methods: none },
+    ] } });
+    mount(<ReportsTab businessId="b1" />);
+    const table = within(await screen.findByRole('table', { name: 'Ödeme yöntemine göre kart yüklemeleri' }));
+    expect(table.getAllByRole('row')).toHaveLength(3);
+    expect(table.getAllByRole('row')[1]).toHaveTextContent(/400,00 \(1\).*150,00 \(2\).*550,00 \(3\)/);
+    expect(table.getByText('Bütün dönem').closest('tr')).toHaveTextContent(/550,00 \(3\)/);
+  });
+
   it('hafta seçilince dönemin günleriyle okur ve dosya aynı dönem ve dağılımla iner', async () => {
     get.mockImplementation((p: string) => Promise.resolve(p.includes('group=') ? { ...fresh, groups: [{ ...figures, key: '2027-03-01', from: '2027-03-01', to: '2027-03-07', ratingAvg: null }] } : fresh));
     mount(<ReportsTab businessId="b1" />);

@@ -31,6 +31,8 @@ import {
   Tabs,
   TextField,
   Typography,
+  FormControlLabel,
+  Switch,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, ReactNode, useState } from 'react';
@@ -97,6 +99,29 @@ export function AccountPage() {
 }
 
 // ---- Profil ----
+
+function MarketingEmailsCard({ enabled }: { enabled: boolean }) {
+  const { api } = useSession();
+  const invalidate = useInvalidateMine();
+  const save = useMutation({ mutationFn: (on: boolean) => api.put('/me/marketing-emails', { enabled: on }, { account: false }), onSuccess: () => invalidate() });
+  return (
+    <Card>
+      <CardContent>
+        <Typography variant="h6" component="h2" gutterBottom>
+          {translate('Yenilik ve kampanya e-postaları')}
+        </Typography>
+        <FormControlLabel
+          control={<Switch checked={save.isPending ? save.variables : enabled} disabled={save.isPending} onChange={(e) => save.mutate(e.target.checked)} />}
+          label={translate('E-posta ile haber verin')}
+        />
+        <Typography variant="body2" color="text.secondary">
+          {translate('Kapatsanız da fatura, ödeme, parola ve bildirim e-postaları gelmeye devam eder.')}
+        </Typography>
+        <ErrorAlert error={save.error} />
+      </CardContent>
+    </Card>
+  );
+}
 
 function ProfileSection({ data }: { data: MyAccountOverview }) {
   const { api, refreshMe } = useSession();
@@ -168,6 +193,7 @@ function ProfileSection({ data }: { data: MyAccountOverview }) {
         </CardContent>
       </Card>
       <PhoneSettingsCard />
+      {data.user.marketingEmails !== undefined && <MarketingEmailsCard enabled={data.user.marketingEmails} />}
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>

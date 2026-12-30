@@ -8,10 +8,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createApi } from '../../api/client';
-import { dateFormat, t, tx, useT } from '../../i18n';
+import { currentLanguage, dateFormat, t, tx, useT } from '../../i18n';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
-import { fmtDateTime, fmtMoney } from '../../lib/format';
+import { fmtDate, fmtDateTime, fmtMoney } from '../../lib/format';
 import { wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
 import { GuestMenu, type Menu } from './delivery/MobileMenu';
@@ -33,6 +33,8 @@ export interface Extras {
   badges: { id: string; name: string; hint: string; earned: boolean; progress: number; target: number }[];
   suggestions: { again: { name: string; reason: string }[]; discover: { name: string; reason: string }[] };
   branches: BranchItem[];
+  /** Üyenin kullanabileceği ürün paketleri; eski sunucuda yok. */
+  packages?: { id: string; name: string; items: string[]; total: number; left: number; leftToday: number; dailyLimit: number | null; expiresOn: string | null; daysLeft: number | null }[];
   profile: { birthMonth: number | null; birthDay: number | null; autoOff: boolean };
   /** k5-kapanis: ticari ileti izni; eski sunucuda yok. */
   consent?: { contactConsentAt: string | null; source: 'PANEL' | 'MEMBER' | null };
@@ -57,6 +59,29 @@ function useMember(session: string) {
   const init = { account: false, headers: { 'x-member-session': session } };
   const refresh = useCallback(() => { void qc.invalidateQueries({ queryKey: ['uye-extras'] }); void qc.invalidateQueries({ queryKey: ['uye-me'] }); }, [qc]);
   return { api, init, refresh };
+}
+
+/** Önceden ödediği paketler: kaç hakkı kaldı, bugün kaç tane alabilir, son gün ne zaman. */
+export function PackagesCard({ extras }: { extras: Extras }) {
+  if (!extras.packages?.length) return null;
+  return (
+    <SectionCard title={t('Paketlerim')} subtitle={t('Kasada kart kodunuzu gösterin; ürün paketinizden düşer.')}>
+      <Stack spacing={1.5} role="list" aria-label={t('Paketlerim')}>
+        {extras.packages.map((p) => (
+          <Box key={p.id} role="listitem">
+            <Stack direction="row" justifyContent="space-between" spacing={1}>
+              <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{p.name}</Typography>
+              <Typography fontWeight={600} sx={{ whiteSpace: 'nowrap' }}>{t('Kalan {n} / {toplam}', { n: p.left, toplam: p.total })}</Typography>
+            </Stack>
+            <LinearProgress variant="determinate" value={(p.left / p.total) * 100} aria-label={t('{ad}: kalan hak', { ad: p.name })} sx={{ my: 0.5 }} />
+            {!!p.items.length && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{p.items.join(', ')}</Typography>}
+            {p.dailyLimit !== null && <Typography variant="body2">{p.leftToday ? t('Bugün {n} tane alabilirsiniz', { n: p.leftToday }) : t('Bugünkü hakkınızı kullandınız')}</Typography>}
+            {p.expiresOn && <Typography variant="body2" color="text.secondary">{t('Son gün: {tarih}', { tarih: fmtDate(p.expiresOn) })}{p.daysLeft !== null && ` · ${p.daysLeft ? t('{n} gün kaldı', { n: p.daysLeft }) : t('Bugün bitiyor')}`}</Typography>}
+          </Box>
+        ))}
+      </Stack>
+    </SectionCard>
+  );
 }
 
 /** Rozetler (sıradakine ilerlemeyle) ve öneriler. */
@@ -326,7 +351,7 @@ function TableMenu({ session, menuToken, payMode, onLinked }: { session: string;
   if (menu.isPending) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
   if ('branches' in menu.data) return <Alert severity="info">{t('Bu bağlantı masaya ait değil. Masadaki QR kodu okutun.')}</Alert>;
-  return <GuestMenu menu={menu.data} api={client} />;
+  return <GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} />;
 }
 
 const PICKUP_STAGE: Record<string, string> = { PENDING: tx('Onay bekliyor'), PREPARING: tx('Hazırlanıyor'), READY: tx('Hazır, alabilirsiniz'), SERVED: tx('Teslim edildi'), REJECTED: tx('İptal edildi') };
@@ -355,7 +380,7 @@ function PickupMenu({ session, branchId, payMode }: { session: string; branchId:
   const menu = useQuery({ queryKey: ['uye-gelal', branchId, payMode], retry: false, queryFn: () => client.get<Menu>('') });
   if (menu.isPending) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
-  return <GuestMenu menu={menu.data} api={client} />;
+  return <GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} />;
 }
 
 /** Gel-al siparişi: şube seçilir, masa gerekmez; şube paket panosunda onaylar, hazır olunca bildirim gelir. */

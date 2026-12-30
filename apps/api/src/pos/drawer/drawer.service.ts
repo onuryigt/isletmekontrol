@@ -255,7 +255,8 @@ export class DrawerService {
       const openToday = opens.filter(s => dayOf(s.businessDate) === p.day);
       const tillScopeHere = await tillScope(tx, { branchId, drawerId: drawer.id });
       const own = tillScopeHere ? await checks(tx, p, now, { scope: tillScopeHere, sessionId: session?.id ?? randomUUID() }) : control;
-      const ownQueues = tillScopeHere ? (await offlineChecks(tx, p, tillScopeHere)).queues : offline.queues;
+      // Tek kasada şubeninki zaten bu kasanındır; yalnız kuyruk yinelenir.
+      const ownOffline = tillScopeHere ? await offlineChecks(tx, p, tillScopeHere) : { queues: offline.queues };
       const block = await this.finishBlock(tx, p, { tillsOpen: openToday.length > 0, counted: days.length, closed, control, past: p.day < today, expired });
       const unfinished = (await unfinishedDays(tx, accountId, [branchId])).map(d => d.businessDate).filter(d => d < today && !opens.some(s => dayOf(s.businessDate) === d));
       const late = session ? await tx.posTicketPayment.findMany({ where: { accountId, drawerSessionId: session.id, offline: true, status: 'SUCCESS',
@@ -284,7 +285,7 @@ export class DrawerService {
         canFinishDay: !openToday.length && !closed && days.length > 0, finishBlock: block, carriesOpenTickets: expired,
         canCloseTill: !!session && payer && holdsTill(ctx, session.cashierId), canFinalizeDay: payer,
         unfinishedDays: unfinished, carryOpenTicketDays: unfinished.filter(d => dayExpired(p.site, d, now)),
-        tillControl: { pending: own.pending, pendingVoid: own.pendingVoid, couriers: own.couriers, offline: { queues: ownQueues },
+        tillControl: { pending: own.pending, pendingVoid: own.pendingVoid, couriers: own.couriers, offline: ownOffline,
           lateOffline: { count: late.length, cash: sum(late, y => y.kind === 'CASH' ? y.amount : 0) } },
         ...(canReport ? await this.reportChoices(tx, accountId, branchId) : {}),
         ...(expectedCash === undefined ? {} : { expectedCash }),

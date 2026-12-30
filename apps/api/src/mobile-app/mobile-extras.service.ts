@@ -20,6 +20,7 @@ import { actorName } from '../finance/finance-common';
 import { applyTx } from '../loyalty/loyalty.service';
 import { sha256 } from '../pos/pos-auth.service';
 import { readToken } from '../pos/qr/menu';
+import { memberPackages } from '../pos/packages/packages';
 import { joinScope } from '../pos/loyalty-join.controller';
 import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
@@ -34,7 +35,7 @@ import type { CsvColumn } from '../reports/csv';
 import { reportPeriod } from '../reports/period';
 import { exportFile, type ExportFile } from '../stock/stock-products.service';
 import type { RatingQueryDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
-import { activeMembers, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, ratingProducts, ratingReceipts, sumFigures } from './mobile-reports';
+import { activeMembers, cardLoads, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, prepaidSummary, tipSummary, ratingProducts, ratingReceipts, sumFigures } from './mobile-reports';
 import { accountLanguage } from '../i18n/language';
 
 const DAY = 86_400_000;
@@ -237,6 +238,8 @@ export class MobileExtrasService {
         redemptions: redemptions.map((r) => ({ id: r.id, productName: r.productName, points: r.points, code: r.status === 'ISSUED' ? r.code : null, status: r.status, expiresAt: r.expiresAt, closedAt: r.closedAt, createdAt: r.createdAt })),
         badges: badgesOf({ visits: member.visitCount, giftsSent, ratings: ratings.length, redemptions: redemptions.filter((r) => r.status === 'REDEEMED').length, appOrders: orders.length, earned: member.earnedTotal }),
         suggestions: await this.suggestions(tx, member),
+        /** Üyenin kullanabileceği ürün paketleri ve kalan hakları. */
+        packages: await memberPackages(tx, member.id),
         branches: await this.branchList(tx, member.businessId, now),
         profile: { birthMonth: profile?.birthMonth ?? null, birthDay: profile?.birthDay ?? null, autoOff: profile?.autoOff ?? false },
         consent: { contactConsentAt: member.contactConsentAt?.toISOString() ?? null, source: member.contactConsentAt ? (member.contactConsentSource ?? 'PANEL') : null },
@@ -723,6 +726,9 @@ export class MobileExtrasService {
         daily: daily.map(({ stars: _stars, ...d }) => d),
         ...(q.group ? { group: q.group, groups: await groupFigures(tx, businessId, daily, q.group) } : {}),
         payments: await paymentSummary(tx, businessId, tz, p.fromDay, p.toDay),
+        prepaid: await prepaidSummary(tx, businessId, p.fromDay, p.toDay),
+        cardLoads: await cardLoads(tx, businessId, p.fromDay, p.toDay, q.group ?? 'day'),
+        tips: await tipSummary(tx, businessId, tz, p.fromDay, p.toDay),
         firstSaleStaff: await firstSaleStaff(tx, businessId, tz, p.fromDay, p.toDay),
         topContents: top.map((t) => ({ id: t.contentId, title: titles.get(t.contentId)?.title ?? 'Silinmiş içerik', kind: titles.get(t.contentId)?.kind ?? null, views: t._sum.views ?? 0 })),
       };
@@ -748,6 +754,13 @@ export class MobileExtrasService {
       plain('Teslim edilen hediye', 'giftsRedeemed'), plain('Değerlendirme', 'ratings'),
       { header: t(lang, 'Ortalama puan'), value: (x) => (x.ratingAvg === null ? '' : Math.round(x.ratingAvg * 100) / 100) },
     ];
+    for (const m of r.cardLoads.methods) {
+      const cell = (x: Row) => (x.total ? m : r.cardLoads.groups.find((g) => g.key === x.key)?.methods.find((v) => v.method === m.method)) ?? { loads: 0, amount: 0 };
+      columns.push(
+        { header: t(lang, 'Kart yükleme sayısı: {yontem}', { yontem: m.label }), value: (x) => cell(x).loads },
+        { header: t(lang, 'Kart yükleme tutarı (TL): {yontem}', { yontem: m.label }), value: (x) => cell(x).amount / 100 },
+      );
+    }
     const rows: Row[] = [...(r.groups ?? []), { ...r.current, key: 'total', from: r.fromDay, to: r.toDay, total: true }];
     return exportFile(`uygulama-raporu-${r.fromDay}_${r.toDay}`, 'Uygulama raporu', format, columns, rows, { businessId: q.businessId, from: r.fromDay, to: r.toDay, group }, lang);
   }

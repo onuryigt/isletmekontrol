@@ -2,11 +2,14 @@
 import { useEffect, useState } from 'react';
 
 import { ApiError } from '../../../api/client';
+import { numberFormat } from '../../../i18n';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
-import { balanceLabel, pctOfBp } from '../../../lib/loyalty';
+import { pctOfBp } from '../../../lib/loyalty';
 import { parseTl } from '../../../lib/posHub';
 import { NoteKeyboard } from '../NoteKeyboard';
+import { type GuestPhrase, say } from './guestSay';
+import { guestWords } from './guestWords';
 import type { Client } from './types';
 
 export type MemberLogin = { card: boolean; sms: boolean; spend: boolean };
@@ -38,7 +41,8 @@ function useWait() {
   return [left, (seconds: number) => { setNow(Date.now()); setUntil(Date.now() + seconds * 1000); }] as const;
 }
 
-export function MemberEntry({ login, only, theme, api, auth, onDone, onClose, onOff, reset }: {
+export function MemberEntry({ lang, login, only, theme, api, auth, onDone, onClose, onOff, reset }: {
+  lang: string;
   login: MemberLogin; /** Kartla giren üye harcamak için yalnız telefonunu doğrular. */ only?: Way; theme?: string; api: Client;
   auth: { session: string; ticketToken?: string | null }; onDone(m: Member): void; onClose(): void; onOff(): void; reset(): void;
 }) {
@@ -63,7 +67,7 @@ export function MemberEntry({ login, only, theme, api, auth, onDone, onClose, on
       if (api?.code === 'CODE_LOCKED' || api?.code === 'CODE_EXPIRED') { setSent(false); setCode(''); }
       if (api?.code === 'CODE_COOLDOWN' && extra.retryAfterSec) startWait(extra.retryAfterSec);
       if (api?.code === 'SMS_DISABLED' && login.card && !only) setWay('card');
-      setError(errorText(e) + (extra.attemptsLeft ? ` ${extra.attemptsLeft} deneme hakkınız kaldı.` : ''));
+      setError(errorText(e) + (extra.attemptsLeft ? ' ' + say(lang, '{n} deneme hakkınız kaldı.', { n: extra.attemptsLeft }) : ''));
     } finally { setBusy(false); }
   }
   const sendCode = () => run(async () => {
@@ -72,34 +76,35 @@ export function MemberEntry({ login, only, theme, api, auth, onDone, onClose, on
   });
   const enter = () => run(async () => onDone(await (way === 'card'
     ? api.post<Member>('/member/card', { ...auth, code: card.trim() }) : api.post<Member>('/member/verify', { ...auth, code }))));
+  const left = wait ? ` · ${wait} ${say(lang, 'sn')}` : '';
   const asking = way === 'sms' && !sent;
   const ready = way === 'card' ? !!card.trim() : sent ? code.length === 6 : phone.replace(/\D/g, '').length >= 10 && !wait;
 
   return <main className={'p7 full kiosk ' + (theme ?? '').toLowerCase()}><form className="card stack" onSubmit={(e) => { e.preventDefault(); if (ready) void (asking ? sendCode() : enter()); }}>
-    <h1>Üye girişi</h1>
-    {login.card && login.sms && !only && <div className="row" role="group" aria-label="Giriş yolu">
-      <button type="button" aria-pressed={way === 'sms'} onClick={() => pick('sms')}>Telefonla</button>
-      <button type="button" aria-pressed={way === 'card'} onClick={() => pick('card')}>Kart kodu</button></div>}
+    <h1>{say(lang, 'Üye girişi')}</h1>
+    {login.card && login.sms && !only && <div className="row" role="group" aria-label={say(lang, 'Giriş yolu')}>
+      <button type="button" aria-pressed={way === 'sms'} onClick={() => pick('sms')}>{say(lang, 'Telefonla')}</button>
+      <button type="button" aria-pressed={way === 'card'} onClick={() => pick('card')}>{say(lang, 'Kart kodu')}</button></div>}
     {way === 'card' ? <>
-      <p>Kartınızı okutun ya da kodunu yazın.{login.spend && login.sms && ' Puanınızı kullanmak için telefonla girin.'}</p>
-      <NoteKeyboard value={card} onChange={setCard} label="Kart kodu" maxLength={64}><label>Kart kodu<input key="card" autoFocus autoComplete="off" maxLength={64} value={card} onChange={(e) => setCard(e.target.value)} /></label></NoteKeyboard>
+      <p>{say(lang, 'Kartınızı okutun ya da kodunu yazın.')}{login.spend && login.sms && ' ' + say(lang, 'Puanınızı kullanmak için telefonla girin.')}</p>
+      <NoteKeyboard value={card} onChange={setCard} label={say(lang, 'Kart kodu')} maxLength={64}><label>{say(lang, 'Kart kodu')}<input key="card" autoFocus autoComplete="off" maxLength={64} value={card} onChange={(e) => setCard(e.target.value)} /></label></NoteKeyboard>
     </> : !sent ? <>
-      <p>Telefonunuza giriş kodu göndereceğiz.</p>
-      <NoteKeyboard value={phone} onChange={setPhone} label="Telefon numarası" maxLength={20}><label>Telefon numarası<input key="phone" autoFocus autoComplete="off" type="text" inputMode="tel" maxLength={20} placeholder="05…" value={phone} onChange={(e) => setPhone(e.target.value)} /></label></NoteKeyboard>
+      <p>{say(lang, 'Telefonunuza giriş kodu göndereceğiz.')}</p>
+      <NoteKeyboard value={phone} onChange={setPhone} label={say(lang, 'Telefon numarası')} maxLength={20}><label>{say(lang, 'Telefon numarası')}<input key="phone" autoFocus autoComplete="off" type="text" inputMode="tel" maxLength={20} placeholder="05…" value={phone} onChange={(e) => setPhone(e.target.value)} /></label></NoteKeyboard>
     </> : <>
-      <p role="status">Numara kayıtlıysa kod gönderildi.</p>
-      <NoteKeyboard value={code} onChange={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} label="SMS kodu" maxLength={6}><label>SMS kodu<input key="code" autoFocus autoComplete="off" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label></NoteKeyboard>
+      <p role="status">{say(lang, 'Numara kayıtlıysa kod gönderildi.')}</p>
+      <NoteKeyboard value={code} onChange={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} label={say(lang, 'SMS kodu')} maxLength={6}><label>{say(lang, 'SMS kodu')}<input key="code" autoFocus autoComplete="off" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label></NoteKeyboard>
     </>}
     {error && <p role="alert">{error}</p>}
-    <button className="go" disabled={busy || !ready}>{asking ? (wait ? `Kod gönder · ${wait} sn` : 'Kod gönder') : 'Giriş yap'}</button>
+    <button className="go" disabled={busy || !ready}>{asking ? say(lang, 'Kod gönder') + left : say(lang, 'Giriş yap')}</button>
     {way === 'sms' && sent && <>
-      <button type="button" disabled={busy || !!wait} onClick={() => void sendCode()}>{wait ? `Yeni kod · ${wait} sn` : 'Yeni kod gönder'}</button>
-      <button type="button" disabled={busy} onClick={() => { setSent(false); setError(''); }}>Numarayı değiştir</button></>}
-    <button type="button" onClick={onClose}>Siparişe dön</button>
+      <button type="button" disabled={busy || !!wait} onClick={() => void sendCode()}>{wait ? say(lang, 'Yeni kod') + left : say(lang, 'Yeni kod gönder')}</button>
+      <button type="button" disabled={busy} onClick={() => { setSent(false); setError(''); }}>{say(lang, 'Numarayı değiştir')}</button></>}
+    <button type="button" onClick={onClose}>{say(lang, 'Siparişe dön')}</button>
   </form></main>;
 }
 
-const REASON: Record<string, string> = {
+const REASON: Record<string, GuestPhrase> = {
   SMS_REQUIRED: 'Kartla girdiniz. Puanınızı kullanmak için telefonunuzu doğrulayın.',
   NOT_ENOUGH: 'Bu siparişte kullanılabilecek puanınız yok.',
   FREQUENCY: 'Üye indiriminizi bu dönem kullandınız.',
@@ -107,10 +112,10 @@ const REASON: Record<string, string> = {
   NOT_AVAILABLE: 'Puanınız bu siparişte kullanılamıyor. Görevliye başvurabilirsiniz.',
 };
 
-export function MemberBox({ currency, member, loyalty, spend, busy, canVerify, onSpend, onVerify, onLeave }: { currency?: string;
+export function MemberBox({ lang, currency, member, loyalty, spend, busy, canVerify, onSpend, onVerify, onLeave }: { lang: string; currency?: string;
   member: Member; loyalty?: LoyaltyQuote; spend: Spend; busy: boolean; canVerify: boolean; onSpend(s: Spend): void; onVerify(): void; onLeave(): void;
 }) {
-  const amountLabel = 'Kullanılacak tutar (' + (!currency || currency === 'TRY' ? 'TL' : currency) + ')';
+  const amountLabel = say(lang, 'Kullanılacak tutar ({birim})', { birim: !currency || currency === 'TRY' ? 'TL' : currency });
   const text = spend.draft ?? '';
   const setText = (draft: string) => onSpend({ ...spend, draft });
   const { type, discountRateBp } = member.program;
@@ -118,21 +123,22 @@ export function MemberBox({ currency, member, loyalty, spend, busy, canVerify, o
   const tl = parseTl(text);
   const wanted = tl === null ? null : Math.round(tl * 100);
   const bad = !!text && (wanted === null || wanted <= 0 || !offer || wanted > offer.maxAmount);
-  const label = type === 'DISCOUNT' ? 'Üye indirimimi kullan' : type === 'STAMP' || offer?.rewards ? 'Ödülümü kullan' : 'Puanımı kullan';
+  const label = say(lang, type === 'DISCOUNT' ? 'Üye indirimimi kullan' : type === 'STAMP' || offer?.rewards ? 'Ödülümü kullan' : 'Puanımı kullan');
+  const balance = type === 'STAMP' ? say(lang, '{n} damga', { n: numberFormat().format(member.balance) }) : say(lang, '{puan} puan', { puan: fmtMoney(member.balance, currency) });
   // Kapatılan harcama ve eksik ödeme yöntemi işletmenin işidir; müşteriye yazılmaz.
-  const reason = loyalty && !loyalty.canSpend ? REASON[loyalty.reason] : '';
-  return <section className="stack rule" aria-label="Üyelik">
-    <div className="row spread"><strong>{member.name}{type === 'DISCOUNT' ? discountRateBp ? ` · ${pctOfBp(discountRateBp)} üye indirimi` : '' : ' · ' + balanceLabel(type, member.balance, currency)}</strong>
-      <button type="button" disabled={busy} onClick={onLeave}>Üyelikten çık</button></div>
+  const reason = loyalty && !loyalty.canSpend ? REASON[loyalty.reason] : undefined;
+  return <section className="stack rule" aria-label={say(lang, 'Üyelik')}>
+    <div className="row spread"><strong>{member.name}{type === 'DISCOUNT' ? discountRateBp ? ' · ' + say(lang, '{oran} üye indirimi', { oran: pctOfBp(discountRateBp) }) : '' : ' · ' + balance}</strong>
+      <button type="button" disabled={busy} onClick={onLeave}>{say(lang, 'Üyelikten çık')}</button></div>
     {offer && <label><input type="checkbox" checked={spend.on} disabled={busy} onChange={(e) => onSpend(e.target.checked ? { on: true, seen: offer.amount } : { on: false })} /> {label} · −{fmtMoney(offer.amount, currency)}</label>}
-    {offer && spend.on && (offer.rewards?.length ?? 0) > 1 && <div className="row" role="radiogroup" aria-label="Ödül seçin">{offer.rewards!.map((r) => <label key={r.line}>
+    {offer && spend.on && (offer.rewards?.length ?? 0) > 1 && <div className="row" role="radiogroup" aria-label={say(lang, 'Ödül seçin')}>{offer.rewards!.map((r) => <label key={r.line}>
       <input type="radio" name="kiosk-reward" checked={r.line === (spend.line ?? offer.rewards![0].line)} disabled={busy} onChange={() => onSpend({ on: true, line: r.line, seen: r.amount })} /> {r.name} · −{fmtMoney(r.amount, currency)}</label>)}</div>}
     {offer && spend.on && !offer.exact && <div className="row">
-      <NoteKeyboard value={text} onChange={setText} label={amountLabel} maxLength={9}><label>{amountLabel}<input autoComplete="off" inputMode="decimal" maxLength={9} value={text} aria-invalid={bad} placeholder={'En çok ' + fmtMoney(offer.maxAmount, currency)} onChange={(e) => setText(e.target.value)} /></label></NoteKeyboard>
-      <button type="button" disabled={busy || bad || !text} onClick={() => onSpend({ on: true, amount: wanted!, seen: wanted! })}>Tutarı uygula</button></div>}
-    {offer && spend.on && text && <small role="status">{bad ? `En çok ${fmtMoney(offer.maxAmount, currency)} kullanabilirsiniz. Tutarı düzeltin ya da silin.` : 'Yazdığınız tutarı uygulayın ya da silin.'}</small>}
-    {offer && spend.on && <strong>Kasada ödenecek · {fmtMoney(offer.remaining, currency)}</strong>}
-    {reason && <small>{reason}</small>}
-    {canVerify && loyalty && !loyalty.canSpend && loyalty.reason === 'SMS_REQUIRED' && <button type="button" disabled={busy} onClick={onVerify}>Telefonumu doğrula</button>}
+      <NoteKeyboard value={text} onChange={setText} label={amountLabel} maxLength={9}><label>{amountLabel}<input autoComplete="off" inputMode="decimal" maxLength={9} value={text} aria-invalid={bad} placeholder={say(lang, 'En çok {tutar}', { tutar: fmtMoney(offer.maxAmount, currency) })} onChange={(e) => setText(e.target.value)} /></label></NoteKeyboard>
+      <button type="button" disabled={busy || bad || !text} onClick={() => onSpend({ on: true, amount: wanted!, seen: wanted! })}>{say(lang, 'Tutarı uygula')}</button></div>}
+    {offer && spend.on && text && <small role="status">{bad ? say(lang, 'En çok {tutar} kullanabilirsiniz. Tutarı düzeltin ya da silin.', { tutar: fmtMoney(offer.maxAmount, currency) }) : say(lang, 'Yazdığınız tutarı uygulayın ya da silin.')}</small>}
+    {offer && spend.on && <strong>{guestWords(lang).dueCounter} · {fmtMoney(offer.remaining, currency)}</strong>}
+    {reason && <small>{say(lang, reason)}</small>}
+    {canVerify && loyalty && !loyalty.canSpend && loyalty.reason === 'SMS_REQUIRED' && <button type="button" disabled={busy} onClick={onVerify}>{say(lang, 'Telefonumu doğrula')}</button>}
   </section>;
 }
