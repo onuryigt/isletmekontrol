@@ -107,6 +107,9 @@ export class OnboardingService {
           currency: business.currency,
           city: business.city,
           district: business.district,
+          companyType: business.companyType,
+          phone: business.phone,
+          contactEmail: business.contactEmail,
         },
         /** Davetler bu şubeye bağlanır. */
         branch: branch && { id: branch.id, name: branch.name },
@@ -135,6 +138,10 @@ export class OnboardingService {
         ...(dto.currency ? { currency: dto.currency } : {}),
         ...(dto.city ? { city: dto.city } : {}),
         ...(dto.district ? { district: dto.district } : {}),
+        // Eski sihirbaz göndermez: verilmeyen alan değişmez, boş gelen silinir.
+        ...(dto.companyType !== undefined ? { companyType: dto.companyType } : {}),
+        ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
+        ...(dto.contactEmail !== undefined ? { contactEmail: dto.contactEmail } : {}),
       };
       await closeRatesOnCurrencyChange(tx, business.id, dto.currency, this.events);
       await tx.business.update({ where: { id: business.id }, data });

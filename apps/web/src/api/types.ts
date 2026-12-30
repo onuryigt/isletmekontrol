@@ -62,7 +62,9 @@ export interface OnboardingState {
   dismissed: boolean;
   email: string;
   emailVerified: boolean;
-  business: { id: string; name: string; sector: string | null; legalName: string | null; taxNumber: string | null; taxOffice: string | null; timezone: string; currency: string } | null;
+  business: { id: string; name: string; sector: string | null; legalName: string | null; taxNumber: string | null; taxOffice: string | null; timezone: string; currency: string;
+    /** Eski sunucu bu üç alanı göndermez; o zaman sihirbaz da sormaz. */
+    companyType?: string | null; phone?: string | null; contactEmail?: string | null } | null;
   /** İşletmenin ilk şubesi; davetler buna bağlanır. */
   branch: { id: string; name: string } | null;
   team: { invitations: number; members: number };

@@ -23,6 +23,7 @@ import { BusinessModelSwitch } from './BusinessModelSwitch';
 import { hasBranches } from '../../lib/businessModel';
 import { businessStaff, invoiceReadiness, invoiceReady, taxNumberProblem } from './businessInsights';
 import { t, t as translate, tx } from '../../i18n';
+import { COMPANY_TYPE_LABEL } from './companyType';
 import { fmtNumber } from '../../lib/format';
 
 type Form = {
@@ -45,14 +46,6 @@ const currencyName = (code: string) => (CURRENCY_NAME[code] ? t(CURRENCY_NAME[co
 
 const EMPTY: Form = { name: '', legalName: '', taxNumber: '', taxOffice: '', sector: '', currency: 'TRY', companyType: '', address: '', city: '', district: '', phone: '', contactEmail: '' };
 
-/** Şirket türleri (54. aşama). */
-export const COMPANY_TYPE_LABEL: Record<string, string> = {
-  SOLE: tx('Şahıs şirketi'),
-  LIMITED: tx('Limited şirket'),
-  JOINT_STOCK: tx('Anonim şirket'),
-  ORDINARY_PARTNERSHIP: tx('Adi ortaklık'),
-  COOPERATIVE: tx('Kooperatif'),
-};
 
 function toForm(b: Business): Form {
   return {

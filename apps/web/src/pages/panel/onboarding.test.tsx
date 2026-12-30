@@ -54,6 +54,27 @@ describe('kurulum yardımcıları', () => {
 describe('kurulum sihirbazı', () => {
   afterEach(() => { Reflect.deleteProperty(navigator, 'clipboard'); });
 
+  it('şirket türü ve iletişim kurulumda yazılır; boşaltılan tür null gider', async () => {
+    const start = state();
+    const { api } = renderApp('/panel', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /roles': roles,
+        'GET /onboarding': { ...start, business: { ...start.business!, companyType: 'SOLE', phone: null, contactEmail: null } },
+        'PUT /onboarding/business': reply(400, { message: 'Telefon numarası geçersiz.' }),
+      },
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Kurulum' });
+    await userEvent.click(within(dialog).getByLabelText('Şirket türü'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Seçilmedi' }));
+    await userEvent.type(within(dialog).getByLabelText('Telefon'), '123');
+    await userEvent.type(within(dialog).getByLabelText('İletişim e-postası'), 'bilgi@kafe.test');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve devam et' }));
+    expect(api.find('PUT', '/onboarding/business')[0].body).toMatchObject({ companyType: null, phone: '123', contactEmail: 'bilgi@kafe.test' });
+    expect(await within(dialog).findByText('Telefon numarası geçersiz.')).toBeInTheDocument();
+  });
+
   it('ilk girişte açılır; şube ve satış sorulmaz, adımlar kaydedilir ve panele dönülür', async () => {
     let current = state();
     const { api } = renderApp('/panel', {
@@ -72,6 +93,8 @@ describe('kurulum sihirbazı', () => {
     expect(within(dialog).queryByText('Satışlar')).not.toBeInTheDocument();
     expect(within(dialog).getByText(/Şube açmanız gerekmez/)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/İşletme adı/)).toHaveValue('Yılmaz Kafe');
+    // Eski sunucu: şirket türü ve iletişim sorulmaz, gönderilmez.
+    expect(within(dialog).queryByLabelText('Şirket türü')).not.toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('Vergi dairesi'), 'Kadıköy');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve devam et' }));
     expect(api.find('PUT', '/onboarding/business')[0].body).toMatchObject({ name: 'Yılmaz Kafe', taxOffice: 'Kadıköy' });

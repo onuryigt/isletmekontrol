@@ -72,6 +72,18 @@ describe('kurulum sihirbazı', () => {
     });
     const biz = await api(A).get(`/businesses/${A.businessId}`).expect(200);
     expect(biz.body).toMatchObject({ name: 'Kurulum Kafe & Fırın', legalName: 'Kurulum Gıda Ltd. Şti.' });
+
+    // Şirket türü ve iletişim: İşletmeler sayfasıyla aynı kural; gönderilmeyen korunur, boş gelen silinir.
+    const put = (more: object) => api(A).put('/onboarding/business').send({ name: 'Kurulum Kafe & Fırın', sector: 'Kafe', legalName: 'Kurulum Gıda Ltd. Şti.', taxNumber: '1234567890', taxOffice: 'Kadıköy', ...more });
+    await put({ companyType: 'HOLDING' }).expect(400);
+    await put({ phone: 'abc' }).expect(400);
+    await put({ contactEmail: 'yanlis' }).expect(400);
+    const full = await put({ companyType: 'LIMITED', phone: '0216 555 00 00', contactEmail: 'Bilgi@Kafe.test' }).expect(200);
+    expect(full.body.business).toMatchObject({ companyType: 'LIMITED', phone: '0216 555 00 00', contactEmail: 'bilgi@kafe.test' });
+    const kept = await put({}).expect(200);
+    expect(kept.body.business).toMatchObject({ companyType: 'LIMITED', phone: '0216 555 00 00', contactEmail: 'bilgi@kafe.test' });
+    const cleared = await put({ companyType: null, phone: '', contactEmail: '' }).expect(200);
+    expect(cleared.body.business).toMatchObject({ companyType: null, phone: null, contactEmail: null });
   });
 
   it('kurulumda para birimi değişince önceki birime göre girilmiş kurlar kapanır', async () => {

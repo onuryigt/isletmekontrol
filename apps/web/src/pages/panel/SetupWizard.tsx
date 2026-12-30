@@ -57,6 +57,7 @@ import { useAccess, useSession } from '../../lib/session';
 import { inviteLink, isPendingInvitation, PendingInviteAction } from './PeopleDialogs';
 import { useLeaveGuard } from './pos/leaveGuard';
 import { t, tx } from '../../i18n';
+import { COMPANY_TYPE_LABEL } from './companyType';
 
 export const WIZARD_STEPS: { key: OnboardingSavedStep; label: string }[] = [
   { key: 'BUSINESS', label: tx('İşletme') },
@@ -114,9 +115,13 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
   const b = state.business;
   const plan = useOpeningServices(b?.id, state.branch?.id);
   const [f, setF] = useState({ name: b?.name ?? '', sector: b?.sector ?? '', legalName: b?.legalName ?? '', taxNumber: b?.taxNumber ?? '', taxOffice: b?.taxOffice ?? '' });
-  const save = useOnboardingSave((api) => api.put<OnboardingState>('/onboarding/business', f));
+  const contact = b?.companyType !== undefined;
+  const [c, setC] = useState({ companyType: b?.companyType ?? '', phone: b?.phone ?? '', contactEmail: b?.contactEmail ?? '' });
+  const [originalContact] = useState(c);
+  const setContact = (k: keyof typeof c) => (e: { target: { value: string } }) => setC((cur) => ({ ...cur, [k]: e.target.value }));
+  const save = useOnboardingSave((api) => api.put<OnboardingState>('/onboarding/business', contact ? { ...f, ...c, companyType: c.companyType || null } : f));
   const [original] = useState(f);
-  const locked = useStepActivity(save.isPending, (Object.keys(f) as (keyof typeof f)[]).some(k => f[k] !== original[k]));
+  const locked = useStepActivity(save.isPending, (Object.keys(f) as (keyof typeof f)[]).some(k => f[k] !== original[k]) || (Object.keys(c) as (keyof typeof c)[]).some(k => c[k] !== originalContact[k]));
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
   const nameError = f.name.trim().length < 2;
   const allowSuggestion = access?.modules?.AI && access.modules.POS && can(access, 'POS_MANAGE') && (can(access, 'AI_USE') || can(access, 'AI_MANAGE'));
@@ -171,6 +176,22 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
             <TextField label={t('Vergi numarası')} value={f.taxNumber} onChange={set('taxNumber')} inputProps={{ inputMode: 'numeric' }} />
             <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} />
           </Stack>
+          {contact && (
+            <>
+              <TextField select label={t('Şirket türü')} value={c.companyType} onChange={setContact('companyType')}>
+                <MenuItem value="">{t('Seçilmedi')}</MenuItem>
+                {Object.entries(COMPANY_TYPE_LABEL).map(([k, v]) => (
+                  <MenuItem key={k} value={k}>
+                    {t(v)}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label={t('Telefon')} type="tel" value={c.phone} onChange={setContact('phone')} />
+                <TextField label={t('İletişim e-postası')} type="email" value={c.contactEmail} onChange={setContact('contactEmail')} />
+              </Stack>
+            </>
+          )}
           {save.isError && <Alert severity="error">{errorText(save.error)}</Alert>}
         </Stack>
         {actions({ label: t('Kaydet ve devam et'), type: 'submit', disabled: save.isPending })}
