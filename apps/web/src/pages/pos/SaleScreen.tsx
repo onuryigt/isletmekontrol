@@ -653,6 +653,7 @@ export function SaleScreen({
     settingsVersion: cfg?.version,
     currency: pkg?.terminal?.currency,
     opsState,
+    usageScope: () => ({ timezone: pkg?.terminal.timezone ?? '', membershipId: session.staff.membershipId, pending: rt.outbox.entries() }),
     notePresets: ticketNotes,
     api,
     server: ticket.server,
