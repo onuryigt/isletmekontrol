@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -15,6 +15,8 @@ export class CreateRevenueCenterDto {
 export class UpdateRevenueCenterDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
   @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
+  /** Raporda birlikte toplanan merkezlerin grubu; boş metin ya da null gruptan çıkarır. */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(40) groupName?: string | null;
   /** Merkezde çalışan kişiler, bütün liste. */
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) memberIds?: string[];
 }

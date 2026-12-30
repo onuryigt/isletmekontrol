@@ -110,3 +110,22 @@ it('eski sunucuda kişi alanı ve sütunu görünmez', async () => {
   expect(within(screen.getByRole('dialog')).queryByRole('combobox')).not.toBeInTheDocument();
   expect(screen.queryByText('Kişiler')).not.toBeInTheDocument();
 });
+
+it('merkeze grup verilir, var olan gruplar önerilir; grubu bilmeyen sunucuda alan çıkmaz', async () => {
+  const user = userEvent.setup();
+  const { api, unmount } = open({
+    'GET /pos-admin/revenue-centers': { limit: 30, groups: ['Açık alan', 'İçecek noktaları'], centers: [{ ...bar, groupName: null }] },
+    'PATCH /pos-admin/revenue-centers/c1': { ...bar, groupName: 'İçecek noktaları' },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  const box = screen.getByRole('dialog');
+  await user.type(within(box).getByRole('combobox', { name: 'Merkez grubu' }), 'içe');
+  await user.click(await screen.findByRole('option', { name: 'İçecek noktaları' }));
+  await user.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.find('PATCH', '/pos-admin/revenue-centers/c1').map((c) => c.body)).toEqual([{ groupName: 'İçecek noktaları' }]);
+  unmount();
+  open();
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  expect(within(screen.getByRole('dialog')).queryByLabelText('Merkez grubu')).toBeNull();
+});

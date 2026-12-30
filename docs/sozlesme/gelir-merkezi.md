@@ -21,12 +21,12 @@ Gelir merkezi, şube içinde geliri ayrı izlenen satış yeridir: bar, bahçe, 
 | --- | --- |
 | `GET /pos-admin/revenue-centers?branchId=…` | |
 | `POST /pos-admin/revenue-centers` | `{ "branchId", "name" }` |
-| `PATCH /pos-admin/revenue-centers/:id` | `{ "name"?, "sortOrder"?, "memberIds"? }`; `memberIds` bütün listedir, boş dizi herkesi ayırır |
+| `PATCH /pos-admin/revenue-centers/:id` | `{ "name"?, "sortOrder"?, "memberIds"?, "groupName"? }`; `groupName` en çok 40 harf, boş metin ya da `null` gruptan çıkarır; `memberIds` bütün listedir, boş dizi herkesi ayırır |
 | `DELETE /pos-admin/revenue-centers/:id` | |
 | `PATCH /pos/areas/:id` | `{ "revenueCenterId": "…" }`, ayırmak için `null` |
 | `PATCH /pos/terminals/:id` | `{ "revenueCenterId": "…" }`, ayırmak için `null` |
 
-Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id", "name" }], "terminals": [{ "id", "name" }], "members": [{ "id", "name" }] }], "people": [{ "id", "name" }] }`. `people` şubede çalışan kişilerdir; alan yoksa sunucu eskidir, `memberIds` gönderilmez. Ekleme ve düzeltme aynı satırı döner.
+Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id", "name" }], "terminals": [{ "id", "name" }], "members": [{ "id", "name" }], "groupName": null }], "groups": ["İçecek noktaları"], "people": [{ "id", "name" }] }`. `people` şubede çalışan kişilerdir; alan yoksa sunucu eskidir, `memberIds` gönderilmez. Ekleme ve düzeltme aynı satırı döner.
 
 `GET /pos/floor-plan` bölümlerinde ve terminal listesinde `revenueCenterId` gelir. Alan hiç yoksa sunucu eskidir; seçici gösterilmez.
 
@@ -42,5 +42,6 @@ Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id"
 
 - `GET /sales-reports/matrix?dim=revenueCenter`: satır merkez, sütun gün (ya da seçilen `bucket`). `measure` ve ürün süzgeçleri öteki kırılımlardaki gibidir. Eski sunucu 400 döner.
 - `GET /sales-reports/register?groupBy=revenueCenter`: kasa özetinin merkez kırılımı.
+- `dim=revenueCenterGroup` ve `groupBy=revenueCenterGroup`: satır, merkezin grubu. Gruba alınmamış merkezler "Merkez grubu yok" satırında toplanır. Grup işletmenin bütün şubelerinde ortaktır; farklı harflerle yazılan ad kayıtlı yazımına çevrilir. Listede `groups` yoksa sunucu eskidir, `groupName` gönderilmez.
 - Merkezi olmayan satış "Gelir merkezi yok" satırındadır; satırların toplamı dönemin net cirosudur. Birden çok şubede aynı adlı merkezler tek satırda toplanır; ayırmak için şube süzgeci kullanılır.
 - Bölüm kırılımı (`dim=section`) olduğu gibi kalır.

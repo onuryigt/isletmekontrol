@@ -86,12 +86,13 @@ export function RevenueCentersPage() {
                     )
                   }
                 >
-                  <ResponsiveTable label={label} rows={centers} rowKey={(c) => c.id} card={(c) => ({ title: c.name, fields: [{ label: t('Bölümler'), value: names(c.areas) }, { label: t('Cihazlar'), value: names(c.terminals) }, ...(q.data.people ? [{ label: t('Kişiler'), value: names(c.members ?? []) }] : [])], actions: actions(c) })}>
+                  <ResponsiveTable label={label} rows={centers} rowKey={(c) => c.id} card={(c) => ({ title: c.name, fields: [...(q.data.groups ? [{ label: t('Merkez grubu'), value: c.groupName || t('Yok') }] : []), { label: t('Bölümler'), value: names(c.areas) }, { label: t('Cihazlar'), value: names(c.terminals) }, ...(q.data.people ? [{ label: t('Kişiler'), value: names(c.members ?? []) }] : [])], actions: actions(c) })}>
                     <TableContainer>
                       <Table size="small" aria-label={label}>
                         <TableHead>
                           <TableRow>
                             <TableCell>{t('Gelir merkezi')}</TableCell>
+                            {q.data.groups && <TableCell>{t('Merkez grubu')}</TableCell>}
                             <TableCell>{t('Bölümler')}</TableCell>
                             <TableCell>{t('Cihazlar')}</TableCell>
                             {q.data.people && <TableCell>{t('Kişiler')}</TableCell>}
@@ -102,6 +103,7 @@ export function RevenueCentersPage() {
                           {centers.map((c) => (
                             <TableRow key={c.id}>
                               <TableCell sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{c.name}</TableCell>
+                              {q.data.groups && <TableCell sx={{ overflowWrap: 'anywhere' }}>{c.groupName || t('Yok')}</TableCell>}
                               <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.areas)}</TableCell>
                               <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.terminals)}</TableCell>
                               {q.data.people && <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.members ?? [])}</TableCell>}
@@ -127,7 +129,7 @@ export function RevenueCentersPage() {
             </Box>
           )}
           {editing && ready && (
-            <RevenueCenterDialog key={editing === 'new' ? branch.id : editing.id} branchId={branch.id} center={editing === 'new' ? null : editing} centers={centers} areas={areas} devices={devices} people={q.data?.people} onClose={() => setEditing(null)} />
+            <RevenueCenterDialog key={editing === 'new' ? branch.id : editing.id} branchId={branch.id} center={editing === 'new' ? null : editing} centers={centers} areas={areas} devices={devices} people={q.data?.people} groups={q.data?.groups} onClose={() => setEditing(null)} />
           )}
           <ConfirmDialog
             open={!!removing}

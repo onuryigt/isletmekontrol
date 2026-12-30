@@ -151,3 +151,5 @@
 20270301283900_personel_cep_telefonu 8db4f628a7e791260da813f23cc683bcbb4a2ed94aaf89620c20b3894a075187
 # Kasa cihazına iki boş sütun (etiket yazıcısı, mutfak ekranı); eski sürüm okumaz ve yazmaz.
 20270301284000_cihaz_etiket_ve_mutfak_ekrani 2a2ad7282b420011eb34ee228421d473a35e80cc7a5890a0e5366896db26f943
+# Gelir merkezine boş bir grup adı sütunu; eski sürüm okumaz ve yazmaz.
+20270301284100_gelir_merkezi_grubu 8c619827fbe391fda6ec777a16e16d4cd2698cbb707a46d7a1e5103e9ba26f05

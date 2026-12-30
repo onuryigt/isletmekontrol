@@ -20,14 +20,15 @@ interface Linkable {
   revenueCenterId?: string | null;
 }
 
-export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; onClose(): void }) {
+export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; onClose(): void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(center?.name ?? '');
+  const [group, setGroup] = useState(center?.groupName ?? '');
   // Yalnız kullanıcının değiştirdiği kutular gider; başkasının bu arada yaptığı bağ ezilmez.
   const [links, setLinks] = useState<Record<string, boolean>>({});
   const [memberIds, setMemberIds] = useState(() => (center?.members ?? []).map((m) => m.id));
   // Başarılı adımlar yeniden denemede tekrarlanmaz.
-  const done = useRef({ id: center?.id, name: center?.name ?? '', links: {} as Record<string, boolean>, members: memberIds });
+  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds });
   const linked = (x: Linkable) => links[x.id] ?? (!!center && x.revenueCenterId === center.id);
   const save = useAccountMutation(async (api) => {
     const d = done.current;
@@ -35,6 +36,10 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
     if (!d.id) d.id = (await api.post<RevenueCenter>('/pos-admin/revenue-centers', { branchId, name: wanted })).id;
     else if (wanted !== d.name) await api.patch(`/pos-admin/revenue-centers/${d.id}`, { name: wanted });
     d.name = wanted;
+    if (groups && group.trim() !== d.group) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { groupName: group.trim() });
+      d.group = group.trim();
+    }
     if (people && [...memberIds].sort().join() !== [...d.members].sort().join()) {
       await api.patch(`/pos-admin/revenue-centers/${d.id}`, { memberIds });
       d.members = memberIds;
@@ -85,6 +90,18 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <TextField label={t('Ad')} placeholder={t('Bar')} value={name} onChange={(e) => setName(e.target.value)} disabled={save.isPending} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: REVENUE_CENTER_NAME_MAX } }} />
+          {groups && (
+            <Autocomplete
+              freeSolo
+              options={groups}
+              inputValue={group}
+              onInputChange={(_, v) => setGroup(v)}
+              disabled={save.isPending}
+              renderInput={(params) => (
+                <TextField {...params} label={t('Merkez grubu')} helperText={t('Aynı gruptaki merkezler, başka şubede olsalar da raporda tek satırda toplanır. Boş bırakılabilir.')} inputProps={{ ...params.inputProps, maxLength: REVENUE_CENTER_NAME_MAX }} />
+              )}
+            />
+          )}
           {list(t('Salon bölümleri'), t('Bu şubede salon bölümü yok.'), areas)}
           {list(t('Cihazlar'), t('Bu şubede cihaz yok.'), devices)}
           {people && (

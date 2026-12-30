@@ -45,7 +45,7 @@ describe('Gelir merkezleri', () => {
     expect((await add('BAR', 409)).body.code).toBe('REVENUE_CENTER_NAME_TAKEN');
     await add('  ', 400);
     expect(await centers()).toEqual([
-      { id: bar, name: 'Bar', sortOrder: 0, areas: [], terminals: [], members: [] }, { id: garden, name: 'Bahçe', sortOrder: 1, areas: [], terminals: [], members: [] }]);
+      { id: bar, name: 'Bar', sortOrder: 0, areas: [], terminals: [], members: [], groupName: null }, { id: garden, name: 'Bahçe', sortOrder: 1, areas: [], terminals: [], members: [], groupName: null }]);
   });
 
   it('masanın bölümü önce gelir, masasız satışta cihazınki geçer; masa değişince merkez de değişir', async () => {
@@ -91,6 +91,21 @@ describe('Gelir merkezleri', () => {
     expect(byName(products.rows, 'total')).toEqual({ Bahçe: 2, Bar: 0, 'Gelir merkezi yok': 1 });
   });
 
+  it('merkezler gruplanır; grup raporda tek satırda toplanır, yazımı ilk grubunki olur', async () => {
+    const put = (id: string, groupName: string | null, status = 200) => api().patch(`${URL}/${id}`).send({ groupName }).expect(status);
+    expect((await put(bar, ' Açık alan ')).body.groupName).toBe('Açık alan');
+    expect((await put(garden, 'AÇIK ALAN')).body.groupName).toBe('Açık alan');
+    await put(garden, 'x'.repeat(41), 400);
+    expect((await api().get(URL).query({ branchId: k.A.branchId }).expect(200)).body.groups).toEqual(['Açık alan']);
+    const day = istDay();
+    const report = async (slug: string, q: object) => (await api().get('/sales-reports/' + slug).query({ from: day, to: day, ...q }).expect(200)).body.rows;
+    const byName = (rows: any[], key: string) => Object.fromEntries(rows.map((r) => [r.label, r[key]]));
+    expect(byName(await report('matrix', { dim: 'revenueCenterGroup', bucket: 'day' }), 'total')).toEqual({ 'Açık alan': 4_000, 'Gelir merkezi yok': 2_000 });
+    // Gruptan çıkan merkez raporda kaybolmaz.
+    expect((await put(garden, '')).body.groupName).toBeNull();
+    expect(byName(await report('register', { groupBy: 'revenueCenterGroup' }), 'amount')).toEqual({ 'Açık alan': 0, 'Merkez grubu yok': 4_000, 'Gelir merkezi yok': 2_000 });
+  });
+
   it('kaldırılan merkezin satışları adıyla kalır, bağları kalkar; kaldırılmış ve yabancı merkez bağlanmaz', async () => {
     await api().patch(`${URL}/${garden}`).send({ name: 'Yaz bahçesi' }).expect(200);
     await api().delete(`${URL}/${garden}`).expect(200);
@@ -111,14 +126,14 @@ describe('Gelir merkezleri', () => {
     await other.patch(`${URL}/${bar}`).send({ name: 'Ele geçti' }).expect(404);
     await other.delete(`${URL}/${bar}`).expect(404);
     const actions = (await k.db.query(`SELECT action FROM audit_logs WHERE account_id = $1 AND action LIKE 'pos.revenue_center_%' ORDER BY created_at`, [k.A.accountId])).rows.map((r) => r.action.slice(19));
-    expect(actions).toEqual(['created', 'created', 'updated', 'archived', 'created']);
+    expect(actions).toEqual(['created', 'created', 'grouped', 'grouped', 'grouped', 'updated', 'archived', 'created']);
   });
 
   it('şube kopyalanınca merkezler bölüm bağlarıyla yeni şubeye taşınır', async () => {
     await api().patch(`/pos/areas/${areas.Salon.id}`).send({ revenueCenterId: bar }).expect(200);
     const copy = (await api().post(`/branches/${k.A.branchId}/copy`).send({ name: 'Kopya şube' }).expect(201)).body.branch.id;
     const list = (await api().get(URL).query({ branchId: copy }).expect(200)).body.centers;
-    expect(list).toMatchObject([{ name: 'Bar', areas: [{ name: 'Salon' }], terminals: [] }, { name: 'Yaz bahçesi', areas: [] }]);
+    expect(list).toMatchObject([{ name: 'Bar', groupName: 'Açık alan', areas: [{ name: 'Salon' }], terminals: [] }, { name: 'Yaz bahçesi', areas: [] }]);
     expect(list[0].id).not.toBe(bar);
   });
 });

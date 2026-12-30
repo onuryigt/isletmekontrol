@@ -9,6 +9,9 @@ const sozluk: Record<string, string> = {
   "Gelir merkezinin adı değişti": "Centre de revenus renommé",
   "Gelir merkezinde çalışan kişiler değişti": "Personnes travaillant au centre de revenus modifiées",
   "Gelir merkezi kaldırıldı": "Centre de revenus supprimé",
+  "Merkez grubu": "Groupe de centres",
+  "Merkez grubu yok": "Sans groupe de centres",
+  "Gelir merkezinin grubu değişti": "Groupe du centre de revenus modifié",
 };
 
 export default sozluk;

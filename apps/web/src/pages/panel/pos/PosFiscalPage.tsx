@@ -222,6 +222,8 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
   const groups = [...d.groups].sort((a,b) => order === 'name' ? a.name.localeCompare(b.name, 'tr')
     : order === 'rate' ? a.rateBp - b.rateBp : (a.fiscalDepartment ?? Infinity) - (b.fiscalDepartment ?? Infinity));
   const [edit,setEdit] = useState<Group>();
+  // Kopya yeni grup olarak açılır; departman sırası tek olduğu için boş gelir.
+  const [copied,setCopied] = useState<Group>();
   const [search,setSearch] = useState('');
   return <>
     <Section title={translate('KDV ve ÖKC departmanları')}>
@@ -230,19 +232,19 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
         {[10,20,1,0].map(rate=><Button key={rate} disabled={d.groups.some(g=>g.rateBp===rate*100)}
           onClick={()=>void save('group',{name:'KDV %'+rate,rateBp:rate*100})}>{translate('%{oran} ekle',{oran:rate})}</Button>)}
       </Stack>
-      <form key={edit?.id ?? d.groups.length} onSubmit={submit(async v=>{
+      <form key={edit?.id ?? (copied ? 'kopya-'+copied.id : d.groups.length)} onSubmit={submit(async v=>{
         if(await save('group',{id:edit?.id,name:v('name'),rateBp:Math.round(Number(v('rate').replace(',','.'))*100),fiscalDepartment:Number(v('dept')) || null,
-          ...(edit && v('from') ? {effectiveFrom:v('from')} : {})})) {setEdit(undefined);setPreview(undefined);}
+          ...(edit && v('from') ? {effectiveFrom:v('from')} : {})})) {setEdit(undefined);setCopied(undefined);setPreview(undefined);}
       })}><Box sx={grid}>
-        <TextField required name="name" label={translate('Grup adı')} defaultValue={edit?.name}/>
-        <TextField required name="rate" label={translate('KDV (%)')} placeholder={translate('0, 1, 10, 20 veya özel')} defaultValue={edit && edit.rateBp/100}
+        <TextField required name="name" label={translate('Grup adı')} defaultValue={edit?.name ?? (copied && translate('{ad} (kopya)',{ad:copied.name}))}/>
+        <TextField required name="rate" label={translate('KDV (%)')} placeholder={translate('0, 1, 10, 20 veya özel')} defaultValue={edit ? edit.rateBp/100 : copied && copied.rateBp/100}
           onChange={e=>setRateText(e.target.value)}
           onBlur={()=>{ if (edit && rateText) void showPreview(edit,Math.round(Number(rateText.replace(',','.'))*100)); }}/>
         <TextField name="dept" type="number" label={translate('ÖKC departman sırası')} defaultValue={edit?.fiscalDepartment}/>
         {edit && <TextField name="from" type="date" label={translate('Oran geçerlilik tarihi')} helperText={translate('Boş: hemen. İleri tarih: oran o gün değişir.')}
           slotProps={{inputLabel:{shrink:true}}}/>}
         <Button variant="contained" type="submit">{edit?translate('Güncelle'):translate('Grup ekle')}</Button>
-        {edit && <Button onClick={()=>{setEdit(undefined);setPreview(undefined);}}>{translate('Vazgeç')}</Button>}
+        {(edit || copied) && <Button onClick={()=>{setEdit(undefined);setCopied(undefined);setPreview(undefined);}}>{translate('Vazgeç')}</Button>}
       </Box></form>
       {previewError && <Alert severity="error">{previewError}</Alert>}
       {edit && preview && <Alert severity={preview.openTickets ? 'warning' : 'info'} aria-label={translate('Oran değişikliği önizlemesi')}>
@@ -272,7 +274,8 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
           <Typography fontWeight={700}>{g.name} · %{g.rateBp/100}</Typography>
           <Chip color={g.fiscalDepartment?'default':'error'} label={g.fiscalDepartment?translate('Sıra {sira}',{sira:g.fiscalDepartment}):translate('Departman eksik')}/>
           <RowMenu label={translate('{grup} işlemleri',{grup:g.name})} actions={[
-            { label: translate('Düzenle'), onClick: () => setEdit(g) },
+            { label: translate('Düzenle'), onClick: () => { setCopied(undefined); setEdit(g); } },
+            { label: translate('Kopyala'), onClick: () => { setEdit(undefined); setPreview(undefined); setCopied(g); } },
             { label: translate('Sil'), disabled: d.items.some(x=>x.fiscalTaxGroupId===g.id), danger: true, onClick: () => setRemove(g) },
           ]} />
         </Stack>

@@ -11738,6 +11738,8 @@ model PosRevenueCenter {
   sortOrder  Int       @default(0) @map("sort_order")
   /// Merkezde çalışan üyelikler: kasada yalnız bu merkezin bölümlerini görürler. Boşsa kısıt yok.
   memberIds  String[]  @default([]) @map("member_ids") @db.Uuid
+  /// Birçok şubedeki merkezleri raporda toplayan grup, ör. "İçecek noktaları".
+  groupName  String?   @map("group_name")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
