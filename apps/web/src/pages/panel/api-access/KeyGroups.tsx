@@ -38,7 +38,7 @@ interface Group {
   write?: boolean;
   hint?: string;
   /** Sunucunun bu izni tanıdığını söyleyen bayrak. */
-  flag: keyof Pick<ApiKeyList, 'acceptsDataGroups' | 'acceptsCatalogGroups' | 'acceptsOrderGroups' | 'acceptsTicketCancel' | 'acceptsPurchases' | 'acceptsStaffWrite' | 'acceptsPosActivity'>;
+  flag: keyof Pick<ApiKeyList, 'acceptsDataGroups' | 'acceptsCatalogGroups' | 'acceptsOrderGroups' | 'acceptsTicketCancel' | 'acceptsPurchases' | 'acceptsStaffWrite' | 'acceptsPosActivity' | 'acceptsTransfers'>;
   /** Bu izin olmadan işe yaramaz. */
   needs?: string;
 }
@@ -49,6 +49,7 @@ const GROUPS: Group[] = [
   { key: 'STOCK', label: tx('Stok bakiyeleri'), flag: 'acceptsDataGroups' },
   { key: 'CATALOG', label: tx('Ürün ve fiyatları okur'), flag: 'acceptsCatalogGroups' },
   { key: 'PURCHASES', label: tx('Satın alma siparişlerini okur, durumunu yazar'), hint: tx('Tedarikçi adı ve alış fiyatları bu programa açılır. Durum yazmak için okuma ve yazma yetkisi gerekir.'), flag: 'acceptsPurchases' },
+  { key: 'TRANSFERS', label: tx('Depo transferlerini okur, teslim alır'), hint: tx('Teslim alma stoğu değiştirir ve sizin yetkinizle çalışır. Teslim almak ve e-irsaliye numarası yazmak için okuma ve yazma yetkisi gerekir.'), flag: 'acceptsTransfers' },
   { key: 'POS_ACTIVITY', label: tx('Kasa ve adisyon hareketlerini okur'), hint: tx('İşi yapan personelin adı da görülür.'), flag: 'acceptsPosActivity' },
   { key: 'CATALOG_WRITE', label: tx('Ürün, seçenek ve fiyat yazar'), hint: tx('Şube seçerseniz yalnız o şubenin fiyatını ve satış durumunu yazar.'), write: true, flag: 'acceptsCatalogGroups' },
   { key: 'CUSTOMERS_WRITE', label: tx('Müşteri açar ve bulur'), write: true, flag: 'acceptsOrderGroups' },

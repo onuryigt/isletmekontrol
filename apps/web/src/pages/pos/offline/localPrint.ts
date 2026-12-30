@@ -45,6 +45,8 @@ export interface PrintKit {
   methods: { id: string; name: string; openDrawer: boolean; printReceipt: boolean }[];
   destinations: Record<string, Destination[]>;
   fallback: Destination[];
+  /** Kendi hazırlık yeri olan gelir merkezleri. `tables` içinde olmayan masada ve masasız satışta `terminal` geçer; boş değer genel yönlendirmedir. */
+  centerRoutes?: { terminal: string | null; tables: Record<string, string | null>; routes: Record<string, { destinations: Record<string, Destination[]>; fallback: Destination[] }> };
   blocks: { kitchen: ReceiptBlock[]; kitchenByStation: Record<string, ReceiptBlock[]>; bill: ReceiptBlock[] };
 }
 
@@ -156,6 +158,13 @@ function printGrouping(kit: PrintKit, lines: LocalLine[]) {
   };
 }
 
+/** Adisyonun gelir merkezindeki hazırlık yerleri; merkezin kendi yeri yoksa genel yönlendirme. */
+function routeAt(kit: PrintKit, tableId?: string | null): Pick<PrintKit, 'destinations' | 'fallback'> {
+  const c = kit.centerRoutes;
+  const own = c && (tableId && tableId in c.tables ? c.tables[tableId] : c.terminal);
+  return (own && c?.routes[own]) || kit;
+}
+
 /** Mutfak fişleri: yazıcı başına bir iş (ayar tek fiş değilse ürün başına). */
 export function kitchenJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], staffName: string, now = new Date()): TillJob[] {
   return kitchenPlan(kit, opId, t, lines, staffName, now).jobs;
@@ -190,6 +199,7 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
   const grouping = printGrouping(kit, lines);
   const per = new Map<string, { lines: LocalLine[]; copies: number; stationId: string | null }>();
   const missed = new Map<string, string>();
+  const route = routeAt(kit, t.tableId);
   const add = (printerId: string, line: LocalLine, copies: number, stationId: string | null) => {
     if (!printers.has(printerId)) {
       if (!missed.has(printerId)) missed.set(printerId, (stationId && stationName.get(stationId)) || 'Yazıcı');
@@ -205,7 +215,7 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
     const copies = rule.copies || 1;
     for (const line of lines) {
       if (rule.target === 'STATIONS') {
-        for (const d of (line.menuItemId && kit.destinations[line.menuItemId]) || kit.fallback) for (const p of d.printerIds) add(p, line, copies, d.stationId);
+        for (const d of (line.menuItemId && route.destinations[line.menuItemId]) || route.fallback) for (const p of d.printerIds) add(p, line, copies, d.stationId);
       } else if (rule.target === 'PRINTER' && rule.printerId) add(rule.printerId, line, copies, null);
       else if (rule.target === 'BILL_PRINTER' && kit.billPrinterId) add(kit.billPrinterId, line, copies, null);
     }

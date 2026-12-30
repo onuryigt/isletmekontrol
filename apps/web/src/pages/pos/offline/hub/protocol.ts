@@ -61,10 +61,13 @@ export const HUB_ERRORS = {
 } as const;
 export type HubErrorCode = keyof typeof HUB_ERRORS;
 
+export const APPROVAL_ONLINE_MESSAGE = 'Bu işlem için internet bağlantısı ve yönetici onayı gerekiyor. Bağlantı geldiğinde yeniden onaylayın.';
+
 /** `rejected` gerekçeleri (200 yanıtın içinde). */
 export type HubRejectCode =
   /** Yalnız çevrimiçi komutlar ana kasadan geçmez (nakit dışı ödeme dahil; nakit §24'te geçer). */
   | 'ONLINE_ONLY'
+  | 'APPROVAL_ONLINE'
   /** Dolu masaya açılış: `tableTicketId` döner. */
   | 'TABLE_BUSY'
   | 'MOVE_REFUSED'

@@ -28,7 +28,7 @@ import type { Snapshots } from '../snapshots';
 import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
-import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
+import { blockedApproval, chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
 import { type CloudPhase, type HubStatus, type HubEntry, type CommandResponse, HUB_LIMITS, MAX_PRINT_MARKS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
 import { checkBase, otherTillTotal, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
 
@@ -1079,6 +1079,8 @@ export class HubLink {
     }
   }
 
+  private readonly approvalWarnings = new WeakSet<OutboxEntry>();
+
   private async flushQueue(): Promise<void> {
     const { signal } = this.relaySession;
     const stopped = new Set<string>();
@@ -1135,7 +1137,7 @@ export class HubLink {
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const previous = reask && e.relay ? { ...e.relay, relayState: 'sending' as const, requestId: this.d.newId(), maybeRelayed: true } : e.relay;
     const { signal } = this.relaySession;
-    const out = await relayEntry(entry, previous, {
+    const out = blockedApproval(e) ?? await relayEntry(entry, previous, {
       signal,
       transport: this.transport,
       liveness: this.liveness,
@@ -1183,6 +1185,14 @@ export class HubLink {
         if (note && !(reask && pending)) this.d.notify?.(note.severity, note.text);
       }
       return true;
+    }
+    if (out.kind === 'blocked') {
+      // Onay içeren eski kaydı tekrar diske yazma.
+      if (!this.approvalWarnings.has(e)) {
+        this.approvalWarnings.add(e);
+        this.d.notify?.('warning', out.error.message);
+      }
+      return false;
     }
     if (out.kind === 'rejected') {
       const cur = this.d.outbox.byOp(e.opId);

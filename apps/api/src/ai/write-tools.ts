@@ -20,10 +20,12 @@ import { SaveLineMatchDto } from '../finance/line-matches.dto';
 import { LINE_MATCH_PERMS } from '../finance/line-matches';
 import type { ModuleKey } from '../modules/modules';
 import { MAX_BARCODES, type ProductType } from '../stock/stock';
-import { CreateProductDto } from '../stock/stock.dto';
+import { MAX_RECIPE_LINES } from '../stock/stock-calc';
+import { CreateCategoryDto, CreateProductDto } from '../stock/stock.dto';
+import { CreateRecipeDto } from '../stock/stock2.dto';
 import { CreateShiftDraftDto } from '../workforce/shift-drafts.dto';
 
-export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM';
+export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM' | 'STOCK_CATEGORY' | 'RECIPE';
 
 export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
   INVOICE_DRAFT: 'Fatura taslağı',
@@ -33,6 +35,8 @@ export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
   SHIFT_DRAFT: 'Vardiya taslağı',
   LINE_MATCH: 'Fatura satırı eşlemesi',
   STOCK_ITEM: 'Stok kartı açma',
+  STOCK_CATEGORY: 'Stok kategorisi açma',
+  RECIPE: 'Reçete yazma',
 };
 
 export type WriteStatus = 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE' | 'FAILED';
@@ -89,11 +93,11 @@ export const WRITE_TOOLS: WriteToolDef[] = [
   {
     name: 'kayit_ara',
     title: 'Şube, cari ya da personel kimliği bul',
-    description: 'Yazma araçlarına verilecek kimlikleri bulur. tur: "sube" (şube ve işletme kimlikleri), "cari" (ad ya da vergi numarasıyla), "personel" (adla), "stok" (stok kartları), "birim", "stok_kategorisi", "eslenmemis_satir" (stok kartına bağlanmamış alış faturası satırları). Son dördü isletmeId ister. Bağlantıya verilen izne göre bir kısmı açıktır. En çok 20 sonuç; yalnız yetkinizin gördüğü kayıtlar. Salt okunur.',
+    description: 'Yazma araçlarına verilecek kimlikleri bulur. tur: "sube" (şube ve işletme kimlikleri), "cari" (ad ya da vergi numarasıyla), "personel" (adla), "stok" (stok kartları), "birim", "stok_kategorisi", "eslenmemis_satir" (stok kartına bağlanmamış alış faturası satırları), "satis_urunu" (menüde ya da satışta görülen ürünler ve reçetesi olup olmadığı). Son beşi isletmeId ister. Bağlantıya verilen izne göre bir kısmı açıktır. En çok 20 sonuç; yalnız yetkinizin gördüğü kayıtlar. Salt okunur.',
     kind: null,
     needsApproval: false,
     perms: [...new Set([...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS, ...STOCK_ITEM_PERMS])],
-    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel', 'stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)'), isletmeId: uuid }, ['tur']),
+    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel', 'stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)'), isletmeId: uuid }, ['tur']),
   },
   {
     name: 'fatura_taslagi_yaz',
@@ -224,6 +228,42 @@ export const WRITE_TOOLS: WriteToolDef[] = [
       ['isletmeId', 'ad', 'kategoriId', 'birimId'],
     ),
   },
+  {
+    name: 'stok_kategorisi_oner',
+    title: 'Yeni stok kategorisi öner',
+    description: 'Yeni stok kategorisi ÖNERİR. Kategori panelde onaylanınca açılır ve boşsa geri alınabilir. Önce kayit_ara ile aynı kategorinin olmadığına bakın.',
+    kind: 'STOCK_CATEGORY',
+    needsApproval: true,
+    perms: STOCK_ITEM_PERMS,
+    module: 'STOCK',
+    inputSchema: obj({ isletmeId: uuid, ad: text(80), ustKategoriId: { ...uuid, description: 'Altına açılacağı kategori (isteğe bağlı)' } }, ['isletmeId', 'ad']),
+  },
+  {
+    name: 'recete_oner',
+    title: 'Yeni reçete öner',
+    description:
+      'Reçetesi olmayan bir satış ürünü ya da yarı mamul için reçete ÖNERİR; var olan reçetenin üstüne yazmaz. urunAnahtari (kayit_ara tur: satis_urunu) ile yariMamulId alanlarından yalnız biri verilir. Miktarlar verim kadar ürün içindir. Reçete panelde onaylanınca kurulur, o andan sonra satış stoktan düşer; geri alınabilir.',
+    kind: 'RECIPE',
+    needsApproval: true,
+    perms: STOCK_ITEM_PERMS,
+    module: 'STOCK',
+    inputSchema: obj(
+      {
+        isletmeId: uuid,
+        urunAnahtari: text(220, 'Satış ürününün anahtarı, aynen'),
+        yariMamulId: { ...uuid, description: 'Türü yarı mamul olan stok kartı' },
+        verim: { type: 'number', exclusiveMinimum: 0, description: 'Bu malzemelerle kaç birim çıkar; verilmezse 1' },
+        malzemeler: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_RECIPE_LINES,
+          items: obj({ urunId: uuid, miktar: { type: 'number', exclusiveMinimum: 0 }, birimId: uuid, fireYuzde: { type: 'number', minimum: 0, exclusiveMaximum: 100 } }, ['urunId', 'miktar', 'birimId']),
+        },
+        not: text(500),
+      },
+      ['isletmeId', 'malzemeler'],
+    ),
+  },
 ];
 
 export const WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
@@ -248,14 +288,15 @@ export function writeTool(name: string): WriteToolDef | undefined {
 const LOOKUPS: Record<string, readonly string[]> = {
   cari: ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner', 'satir_eslemesi_oner'],
   personel: ['vardiya_taslagi_yaz'],
-  stok: ['satir_eslemesi_oner', 'stok_kalemi_oner'],
-  birim: ['satir_eslemesi_oner', 'stok_kalemi_oner'],
-  stok_kategorisi: ['stok_kalemi_oner'],
+  stok: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner'],
+  birim: ['satir_eslemesi_oner', 'stok_kalemi_oner', 'recete_oner'],
+  stok_kategorisi: ['stok_kalemi_oner', 'stok_kategorisi_oner'],
   eslenmemis_satir: ['satir_eslemesi_oner'],
+  satis_urunu: ['recete_oner'],
 };
 
 /** İşletmesi verilmeden aranamayan türler. */
-export const BUSINESS_LOOKUPS = ['stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir'];
+export const BUSINESS_LOOKUPS = ['stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir', 'satis_urunu'];
 
 /** İzinli araçlarla aranabilen türler: vardiya yazan bağlantı carileri listeleyemez. */
 export function lookupKinds(granted: readonly string[]): string[] {
@@ -498,6 +539,36 @@ export async function parseWrite(t: WriteToolDef, raw: unknown): Promise<ParsedW
       };
       await check(CreateProductDto, payload);
       return { kind: 'STOCK_ITEM', payload, summary: `Yeni stok kartı önerisi: "${payload.name as string}"` };
+    }
+    case 'stok_kategorisi_oner': {
+      const payload: Record<string, unknown> = { businessId: str(a, 'isletmeId', true), name: str(a, 'ad', true), ...(str(a, 'ustKategoriId') ? { parentId: str(a, 'ustKategoriId') } : {}) };
+      await check(CreateCategoryDto, payload);
+      return { kind: 'STOCK_CATEGORY', payload, summary: `Yeni stok kategorisi önerisi: "${payload.name as string}"` };
+    }
+    case 'recete_oner': {
+      const productKey = str(a, 'urunAnahtari');
+      const stockProductId = str(a, 'yariMamulId');
+      if (!productKey === !stockProductId) throw new WriteInputError('"urunAnahtari" ve "yariMamulId" alanlarından yalnız birini verin.');
+      const rows = a.malzemeler;
+      if (!Array.isArray(rows) || !rows.length) throw new WriteInputError('En az bir malzeme gerekli.');
+      if (rows.length > MAX_RECIPE_LINES) throw new WriteInputError(`En çok ${MAX_RECIPE_LINES} malzeme yazılabilir.`);
+      const lines = rows.map((r, i) => {
+        if (typeof r !== 'object' || r === null || Array.isArray(r)) throw new WriteInputError(`${i + 1}. malzeme geçersiz.`);
+        const row = r as Args;
+        const extra = Object.keys(row).filter((k) => !['urunId', 'miktar', 'birimId', 'fireYuzde'].includes(k));
+        if (extra.length) throw new WriteInputError(`${i + 1}. malzemede tanınmayan alan: ${extra.join(', ')}.`);
+        const waste = num(row, 'fireYuzde');
+        return { productId: str(row, 'urunId', true), quantity: num(row, 'miktar', true), unitId: str(row, 'birimId', true), ...(waste !== undefined ? { wastePercent: waste } : {}) };
+      });
+      const payload: Record<string, unknown> = {
+        businessId: str(a, 'isletmeId', true),
+        ...(productKey ? { kind: 'MENU', productKey } : { kind: 'SEMI', stockProductId }),
+        ...(num(a, 'verim') !== undefined ? { yieldQuantity: num(a, 'verim') } : {}),
+        ...(str(a, 'not') ? { note: str(a, 'not') } : {}),
+        lines,
+      };
+      await check(CreateRecipeDto, payload);
+      return { kind: 'RECIPE', payload, summary: 'Reçete önerisi' };
     }
     default:
       throw new WriteInputError('Bu araç yazma aracı değil.');

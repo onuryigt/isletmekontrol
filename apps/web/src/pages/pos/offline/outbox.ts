@@ -14,6 +14,7 @@ import type { TicketCommand } from '../../../lib/pos';
 import { paymentPrintMarks, type PendingPaymentPrint } from './tillPrint';
 import type { PosDb } from './idb';
 import type { CashDiffBody } from './sync';
+import { operationQuote } from './operationQuote';
 import type { ConflictInfo } from './rebase';
 
 export const OUTBOX_LIMIT = 500;
@@ -253,6 +254,15 @@ export function resolvePaymentPrint(e: OutboxEntry, store?: Pick<Storage, 'getIt
   return { cmd: { ...cmd, localPrinted }, pendingPaymentPrint: undefined };
 }
 
+// Ekranda sayılan ve tek işlemde silinen kayıtlar aynı kapsamı kullanır.
+export function discardRows(entry: OutboxEntry, rows: readonly OutboxEntry[], option: 'discard' | 'keep_server') {
+  const c = entry.conflict;
+  const whole = option === 'discard' && (entry.kind === 'OPEN' || c?.kind === 'closed' || c?.kind === 'locked' ||
+    c?.kind === 'table_occupied' || (c?.kind === 'rejected' && c.status === 404));
+  return rows.filter(row => row.ticketId === entry.ticketId && row.cmd?.type !== 'PAY' && (whole || row.seq === entry.seq))
+    .sort((a, b) => a.seq - b.seq);
+}
+
 // Aynı işlem aynı milisaniyede farklı kalanla yeniden çakışabilir.
 // Kararın dayandığı tutarları ve varsa önceden onaylanmış farkı da karşılaştır.
 export function paymentDecisionKey(e: OutboxEntry): string | undefined {
@@ -376,6 +386,15 @@ async function restorePrintedIncreases(db: PosDb, rows: OutboxEntry[]): Promise<
   return rows;
 }
 
+// Onay yalnız çevrimiçi isteğe aittir. Komuttan sessizce çıkarıp yetkisiz
+// biçimde yeniden göndermek yerine yazma işlemini bütünüyle reddet.
+function checkNoApproval(entry: Pick<OutboxEntry, 'cmd'>) {
+  if (('approval' in entry && entry.approval != null) ||
+      (entry.cmd && 'approval' in entry.cmd && entry.cmd.approval != null)) {
+    throw new ApiError(400, 'Yönetici onayı cihazda saklanamaz. Bağlantı gelince yeniden onaylayın.', 'POS_OFFLINE_APPROVAL');
+  }
+}
+
 export class Outbox {
   private list: OutboxEntry[] = [];
   private sending = new Set<number>();
@@ -468,6 +487,7 @@ export class Outbox {
       await this.ready;
       if (this.list.length >= OUTBOX_LIMIT) throw new OutboxFullError();
       const value = { ...entry, state: entry.state ?? 'queued', attempts: entry.attempts ?? 0 } as Omit<OutboxEntry, 'seq'>;
+      checkNoApproval(value);
       // Başka kasadan aktarılan tahsilat zaten gerçekleşmiştir. O kaydı
       // kaybetme. Burada yalnız bu ekrandaki yeni tahsilatı denetle.
       const seq = (entry.cmd?.type === 'PAY' && !entry.relayed
@@ -488,14 +508,17 @@ export class Outbox {
     return this.updateMany([seq], () => patch).then((r) => r[0]);
   }
 
-  updateMany(seqs: number[], patch: (e: OutboxEntry) => Partial<Omit<OutboxEntry, 'seq'>> | null): Promise<OutboxEntry[]> {
+  async updateMany(seqs: number[], patch: (e: OutboxEntry) => Partial<Omit<OutboxEntry, 'seq'>> | null): Promise<OutboxEntry[]> {
     const set = new Set(seqs);
     const changed: OutboxEntry[] = [];
+    const expected = new Map<number, string>();
     this.list = this.list.map((e) => {
       if (!set.has(e.seq)) return e;
       const p = patch(e);
       if (!p) return e;
+      if (e.cmd && 'offlineAmount' in e.cmd) expected.set(e.seq, JSON.stringify(e));
       const next = { ...e, ...p } as OutboxEntry;
+      checkNoApproval(next);
       changed.push(next);
       return next;
     });
@@ -503,13 +526,49 @@ export class Outbox {
     return this.serial(async () => {
       const gone: number[] = [];
       // Başka sekme silmişse silinmiş kayıt geri yazılmaz (aynı işlemde denetlenir).
-      for (const e of changed) if (!(await this.db.putIfExists('outbox', e, cur => cur.opId === e.opId && !!cur.cashDiffRequest === !!e.cashDiffRequest))) gone.push(e.seq);
+      // Eski sekmenin bağlantı dönüşü (nextAt) yeni tutarı veya ret kararını ezmesin.
+      const fresh = new Map<number, OutboxEntry>();
+      for (const e of changed) {
+        const before = expected.get(e.seq);
+        if (await this.db.putIfExists<OutboxEntry>('outbox', e, cur =>
+          cur.opId === e.opId && !!cur.cashDiffRequest === !!e.cashDiffRequest &&
+          (before === undefined || JSON.stringify(cur) === before))) continue;
+        gone.push(e.seq);
+        if (before !== undefined) {
+          const current = await this.db.get<OutboxEntry>('outbox', e.seq);
+          if (current) fresh.set(e.seq, current);
+        }
+      }
       if (gone.length) {
         const g = new Set(gone);
-        this.list = this.list.filter((e) => !g.has(e.seq));
+        this.list = this.list.flatMap(e => g.has(e.seq) ? fresh.get(e.seq) ?? [] : e);
         this.emit();
       }
       return changed.filter((e) => !gone.includes(e.seq));
+    });
+  }
+
+  /** Yeniden deneme yalnız ekranda görülen ret için geçerlidir. Başka bir
+   * sekme tutar reddi almışsa eski karar bu kaydı kuyruğa döndüremez. */
+  retryConfirmed(shown: OutboxEntry, option: 'retry' | 'apply_amount'): Promise<boolean> {
+    return this.serial(async () => {
+      if (shown.state !== 'conflict' || !shown.conflict?.options.includes(option) ||
+          ('approval' in shown && shown.approval != null) ||
+          (shown.cmd && 'approval' in shown.cmd && shown.cmd.approval != null)) return false;
+      const expected = JSON.stringify(shown);
+      const next: OutboxEntry = { ...shown, state: 'queued', conflict: undefined, attempts: 0, rebases: 0, nextAt: undefined };
+      if (option === 'apply_amount') {
+        const c = shown.conflict;
+        const quote = operationQuote(shown, c.quote);
+        if (c.code !== 'POS_OFFLINE_AMOUNT_CHANGED' || c.status !== 409 || c.kind !== 'rejected' || !quote || !shown.cmd) return false;
+        const revised = { ...shown.cmd, offlineAmount: quote.amount };
+        next.cmd = revised;
+      }
+      const wrote = await this.db.putIfExists<OutboxEntry>('outbox', next, current => JSON.stringify(current) === expected);
+      this.list = wrote ? this.list.map(row => row.seq === shown.seq ? next : row)
+        : (await this.db.getAll<OutboxEntry>('outbox')).sort((a, b) => a.seq - b.seq);
+      this.emit();
+      return wrote;
     });
   }
 
@@ -518,6 +577,7 @@ export class Outbox {
   transitionPayment(entry: OutboxEntry, patch: Partial<OutboxEntry>): Promise<boolean> {
     return this.serial(async () => {
       const next = { ...entry, ...patch };
+      checkNoApproval(next);
       const wrote = await this.db.putIfExists('outbox', next, current =>
         current.state === 'conflict' && entry.cmd?.type === 'PAY' &&
         paymentDecisionKey(current) === paymentDecisionKey(entry));
@@ -570,6 +630,7 @@ export class Outbox {
     return this.serial(async () => {
       await this.ready;
       const values = add.map((entry) => ({ ...entry, state: entry.state ?? 'queued', attempts: entry.attempts ?? 0 }) as Omit<OutboxEntry, 'seq'>);
+      values.forEach(checkNoApproval);
       const keys = await this.db.swap('outbox', remove, values);
       const stored = values.map((v, i) => ({ ...v, seq: keys[i] as number }) as OutboxEntry);
       const r = new Set(remove);
@@ -578,6 +639,27 @@ export class Outbox {
       this.emit();
       return stored;
     });
+  }
+
+  /** Yalnız ekranda onaylanan kayıtlar, hâlâ aynıysa kaldırılır. */
+  async discardConfirmed(entry: OutboxEntry, option: 'discard' | 'keep_server', expected: string) {
+    const victims = discardRows(entry, this.entries(), option);
+    const ids = new Set(victims.map(row => row.seq));
+    const changed = () => new ApiError(409, 'Bekleyen işlemler değişti. Listeyi yeniden kontrol edin.', 'POS_QUEUE_CHANGED');
+    if (!ids.has(entry.seq) || JSON.stringify(victims) !== expected) throw changed();
+    try {
+      await this.serial(async () => {
+        await this.db.delete<OutboxEntry>('outbox', [...ids], rows => {
+          if (JSON.stringify(discardRows(entry, rows, option)) !== expected) throw changed();
+        });
+        this.list = this.list.filter(row => !ids.has(row.seq));
+        this.emit();
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'POS_QUEUE_CHANGED') await this.reload();
+      throw err;
+    }
+    return victims;
   }
 
   remove(seqs: number | number[]): Promise<void> {

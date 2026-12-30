@@ -1,50 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { MyCountBranch } from '../api/types';
 import { draftsToEntries, emptyDraft, EntryDraft } from '../lib/counts';
 import { fmtDate } from '../lib/format';
 import { useAccountMutation, useMyCounts } from '../lib/queries';
+import { Choice } from '../ui/Choice';
 import { Banner, Button, Card, Empty, ErrorBanner, Field, Loading, SectionTitle } from '../ui/components';
 import { Screen } from '../ui/Screen';
 import { colors, space } from '../ui/theme';
-
-/** Seçenekler arasında tek seçim (şube, sayım, gün). */
-function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
-  if (options.length < 2) return null;
-  return (
-    <View style={{ marginBottom: space(2) }}>
-      <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 6 }}>{label}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {options.map((o) => {
-          const active = o.value === value;
-          return (
-            <Pressable
-              key={o.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
-              onPress={() => onChange(o.value)}
-              style={{
-                minHeight: 48,
-                justifyContent: 'center',
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                borderRadius: 999,
-                borderWidth: 1,
-                borderColor: active ? colors.primary : colors.border,
-                backgroundColor: active ? colors.primary : '#fff',
-                marginRight: 8,
-                marginBottom: 8,
-              }}
-            >
-              <Text style={{ color: active ? '#fff' : colors.text }}>{o.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
 
 /**
  * Gün sonu kör sayım: personel kasada ve rafta saydığını yazar.

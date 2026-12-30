@@ -6767,6 +6767,10 @@ model StockTransfer {
   differenceDecidedAt     DateTime?     @map("difference_decided_at")
   differenceDecidedByName String?       @map("difference_decided_by_name")
   differenceDecisionNote  String?       @map("difference_decision_note")
+  /// Dış programın yazdığı e-irsaliye numarası, düzenlendiği an ve yazan anahtarın adı.
+  despatchNo        String?             @map("despatch_no")
+  despatchAt        DateTime?           @map("despatch_at")
+  despatchSource    String?             @map("despatch_source")
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
 
@@ -7060,6 +7064,8 @@ model AiConnection {
   categories   String[]  @default([])
   /// true: hepsi açıkça seçildi; false: yalnız `categories`. NULL: seçim yokken açılmış bağlantı, boş `categories` hepsi demektir.
   allCategories Boolean? @map("all_categories")
+  /// Tek tek seçilen raporlar; boşsa `categories` içindeki bütün raporlar.
+  readTools    String[]  @default([]) @map("read_tools")
   expiresAt    DateTime  @map("expires_at")
   lastUsedAt   DateTime? @map("last_used_at")
   lastTool     String?   @map("last_tool")
@@ -7520,6 +7526,8 @@ model ReleaseNote {
   banner        String?
   /// Bandın kalkacağı an (`banner` ile birlikte dolar).
   bannerUntil   DateTime?        @map("banner_until")
+  /// Panelin ana sayfasında metniyle bu ana kadar durur; boşsa ana sayfaya çıkmaz.
+  homeUntil     DateTime?        @map("home_until")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String?          @map("created_by_name")
   archivedAt    DateTime?        @map("archived_at")
@@ -11799,6 +11807,8 @@ model PosRevenueCenter {
   hiddenCategoryIds String[] @default([]) @map("hidden_category_ids") @db.Uuid
   /// Bu merkezde nakit olarak alınmayan dövizler (ISO kodu). Boşsa kuru girilmiş her döviz alınır.
   closedCurrencies String[] @default([]) @map("closed_currencies")
+  /// Merkezin kendi hazırlık yerleri: istasyon kimliği → yerine geçen istasyon. Boşsa yönlendirme her yerde aynıdır.
+  stationSwaps Json @default("{}") @map("station_swaps")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 

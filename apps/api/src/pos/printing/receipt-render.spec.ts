@@ -146,6 +146,17 @@ describe('içerik kuralları', () => {
     expect(paid).toMatch(/KALAN TUTAR\s+₺0,00/);
   });
 
+  it('bahşiş kendi ödemesinin altında yazılır; hesabın toplamına ve kalanına karışmaz', () => {
+    const payments = [{ name: 'Nakit', amount: 27_000, tip: 3_000, tendered: 50_000, change: 20_000 }, { name: 'Kredi kartı', amount: 1_000, tip: 0 }];
+    for (const columns of [32, 42, 48]) {
+      const rows = text('BILL', { ...sampleBill(), total: 28_000, paidTotal: 28_000, payments }, columns).split('\n').map((l) => l.trim().replace(/\s+/g, ' '));
+      const at = rows.indexOf('Nakit 270,00');
+      expect(rows.slice(at, at + 5)).toEqual(['Nakit 270,00', 'Bahşiş 30,00', 'Verilen 500,00', 'Para üstü 200,00', 'Kredi kartı 10,00']);
+      expect(rows.filter((l) => l.startsWith('Bahşiş'))).toHaveLength(1);
+      expect(rows).toEqual(expect.arrayContaining(['ÖDENEN TUTAR ₺280,00', 'KALAN TUTAR ₺0,00']));
+    }
+  });
+
   it('blok sırası ve ters renk, ayraç, alt boşluk uygulanır', () => {
     const blocks: ReceiptBlock[] = normalizeBlocks('REPORT', [
       { type: 'SUMMARY', invert: true, divider: true, spaceAfter: 'MEDIUM' },

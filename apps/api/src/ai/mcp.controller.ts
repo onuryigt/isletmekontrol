@@ -16,7 +16,7 @@ import { RATE_LIMITER, RateLimiter } from '../common/rate-limit';
 import { PrismaService } from '../db/prisma.service';
 import { getModule } from '../modules/modules';
 import { loadAiSettings } from './ai.service';
-import { CATEGORY_LABEL } from './catalog';
+import { CATEGORY_LABEL, TOOL_CATALOG } from './catalog';
 import { CONNECT_DENIED } from './connection-scope';
 import { AiConnectionsService } from './connections.service';
 import { handleMcp, McpContext, McpToolOutput } from './mcp';
@@ -130,7 +130,8 @@ export class McpController {
     // Asistanı kullanma ya da bağlama izni bir şubeyle sınırlıysa dış asistan da o şubede kalır: okurken, ararken ve yazarken.
     const scoped = access.withScopeCeiling('AI_USE').withScopeCeiling('AI_CONNECT');
     // Kişi bazında rapor yalnız panelde yanıtlanır; adlar dış modele gitmez.
-    const available = info.categories?.length === 0 ? [] : this.tools.available(access, info.categories ?? []).filter((t) => !t.personal);
+    const allowed = (key: string) => !info.readTools.length || info.readTools.includes(key);
+    const available = info.categories?.length === 0 ? [] : this.tools.available(access, info.categories ?? []).filter((t) => !t.personal && allowed(t.key));
     const writeTools = info.writeEnabled ? this.writes.toolsFor(scoped, info.writeTools) : [];
     const ctx: McpContext = {
       serverVersion: process.env.APP_RELEASE || '1.0.0',
@@ -160,10 +161,12 @@ export class McpController {
           }
         }
         try {
+          if (!allowed(name)) return { text: 'Bu rapor bağlantıda seçilmemiş. Kullanıcı panelden izinleri genişletip yeniden bağlanabilir.', structured: { tool: name, error: 'TOOL_NOT_ALLOWED' }, isError: true };
           const r = await this.tools.run(name, scoped, this.connections.now(), {
             q: typeof args.q === 'string' ? args.q : undefined,
             period: typeof args.period === 'string' && args.period.trim() ? args.period.slice(0, 60) : undefined,
-            categories: info.categories ?? [],
+            // Tek rapor seçildiyse yanıta öteki seçili grupların bölümü de eklenmez.
+            categories: info.readTools.length ? [TOOL_CATALOG.find((t) => t.key === name)?.category ?? ''] : (info.categories ?? []),
           });
           return {
             text: toolText(r),

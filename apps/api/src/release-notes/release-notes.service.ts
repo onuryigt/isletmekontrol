@@ -38,11 +38,14 @@ export interface ReleaseNoteInput {
   notify?: boolean;
   banner?: string | null;
   bannerUntil?: string | null;
+  homeUntil?: string | null;
 }
 
 const LIST_LIMIT = 200;
 /** Panelin üstünde aynı anda en çok bu kadar duyuru bandı durur. */
 const BANNER_LIMIT = 3;
+/** Ana sayfada aynı anda en çok bu kadar duyuru. */
+const HOME_LIMIT = 20;
 
 function mapDbError(e: unknown): never {
   const msg = String((e as { message?: string })?.message ?? '');
@@ -155,6 +158,24 @@ export class ReleaseNotesService {
     });
   }
 
+  /**
+   * Ana sayfadaki duyurular: bizim ekibin süresini seçtiği notlar, metniyle.
+   * Okundu sayılınca kalkmaz, kişi kapatamaz; kapalı modülün notu gelmez.
+   */
+  async home(access: Access) {
+    const now = this.now();
+    const enabled = (k: string) => (isModuleKey(k) ? access.moduleEnabled(k) : true);
+    const rows = await this.db.run(access, (tx) =>
+      tx.releaseNote.findMany({ where: { ...this.publishedWhere(now), homeUntil: { gt: now } }, orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }] }),
+    );
+    return {
+      items: rows
+        .filter((n) => isRelevant(n.moduleKey, enabled))
+        .slice(0, HOME_LIMIT)
+        .map((n) => ({ ...this.view(access, n, false), body: n.body })),
+    };
+  }
+
   async detail(access: Access, slug: string) {
     const now = this.now();
     return this.db.run(access, async (tx) => {
@@ -241,7 +262,8 @@ export class ReleaseNotesService {
     const banner = dto.banner ?? null;
     if (banner && !dto.bannerUntil) throw new BadRequestException('Duyuru bandının ne zaman kalkacağını seçin.');
     const bannerUntil = banner ? new Date(dto.bannerUntil!) : null;
-    return { title, summary, body, kind: dto.kind, scope, relatedPath, moduleKey, permission, breaking, effectiveAt, notify: !!dto.notify, banner, bannerUntil };
+    const homeUntil = dto.homeUntil ? new Date(dto.homeUntil) : null;
+    return { title, summary, body, kind: dto.kind, scope, relatedPath, moduleKey, permission, breaking, effectiveAt, notify: !!dto.notify, banner, bannerUntil, homeUntil };
   }
 
   listAdmin(actor: PlatformActor, q: { state?: string; q?: string }) {

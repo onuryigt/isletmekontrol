@@ -35,7 +35,7 @@ import { sendDirect } from './directCommand';
 import { LoyaltyPay } from './LoyaltyPay';
 import { cashRoom } from './cashRoom';
 import { OfflineSplit } from './OfflineSplit';
-import { PaymentScreen } from './PaymentScreen';
+import { PaymentScreen, type PaymentScreenProps } from './PaymentScreen';
 import {
   amountsOf,
   repeatedPayment,
@@ -359,6 +359,7 @@ export function usePayments(d: PaymentDeps) {
   const checkCorrection = (action: Correction) => {
     if (!isCurrent(action)) throw new ApiError(409, CHECK_HISTORY);
   };
+  const [confirmedItem, setConfirmedItem] = useState<PaymentScreenProps['confirmedItem']>();
   const [wait, setWait] = useState<Wait | null>(null);
   const [pendingOpen, setPendingOpen] = useState(false);
   const [accountsScope, setAccountsScope] = useState<Pick<PaymentDeps, 'currency' | 'cashierId'> | null>(null);
@@ -524,13 +525,15 @@ export function usePayments(d: PaymentDeps) {
     setStep(null);
     setSpecial(null);
     setWait(null);
+    setConfirmedItem(undefined);
     setScreen(false);
   }, [cancelMemberCheck]);
 
   /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
   const after = useCallback(
-    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, ticketId: string, paymentId?: string | null, cardWarning?: string, queuedResult = false, capture?: (r: ButtonReceipt) => void) => {
+    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, opened: Ticket, paymentId?: string | null, cardWarning?: string, queuedResult = false, capture?: (r: ButtonReceipt) => void) => {
       const dd = ref.current;
+      const ticketId = opened.id;
       const resolvedId = dd.resolveTicket?.(ticketId) ?? ticketId;
       if ((dd.server?.id !== ticketId && dd.server?.id !== resolvedId) ||
           (res.id !== ticketId && res.id !== resolvedId) || stalePaymentResult(res, dd.server, queuedResult)) {
@@ -583,6 +586,11 @@ export function usePayments(d: PaymentDeps) {
         return;
       }
       const left = amountsOf(res).remaining;
+      if (fresh && fresh.id === paymentId && rows.length === 1 && (fresh.mode === 'ITEMS' || fresh.mode === 'SPLIT') &&
+          st === 'SUCCESS' && !queuedResult && res.status === 'OPEN' && res.total === opened.total &&
+          left === amountsOf(opened).remaining - amount) {
+        setConfirmedItem({ ticketId: res.id, version: res.version, paymentId: fresh.id, remaining: left });
+      }
       if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(fresh?.amount ?? amount, left, dd.currency)} ${res.localPrintWarning}` });
       else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
       else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left, dd.currency) });
@@ -660,7 +668,7 @@ export function usePayments(d: PaymentDeps) {
           setStep(null);
           setSpecial(null);
           if (!r.queued) {
-            after(r.ticket, before, null, intent.amount, cur.id, undefined, cardWarning);
+            after(r.ticket, before, null, intent.amount, cur, undefined, cardWarning);
             return r.ticket;
           }
           const current = ref.current;
@@ -705,7 +713,7 @@ export function usePayments(d: PaymentDeps) {
             return null;
           }
         }
-        after(result.ticket, before, isTerminalMethod(method) ? { ticket: cur, method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning, result.queued, capture);
+        after(result.ticket, before, isTerminalMethod(method) ? { ticket: cur, method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur, result.paymentId, cardWarning, result.queued, capture);
         return result.ticket;
       } catch (err) {
         if (currentButton && !extra.giftCardNumber && err instanceof ApiError && err.status === 400 && err.code === 'POS_PAY_NOTE_REQUIRED') throw err;
@@ -1407,6 +1415,7 @@ export function usePayments(d: PaymentDeps) {
         }}
         cashRoom={room}
         open={screen}
+        confirmedItem={confirmedItem}
         startSplit={startSplit}
         queued={queued}
         ticket={t}
@@ -1451,6 +1460,12 @@ export function usePayments(d: PaymentDeps) {
           onTicket={(x) => ref.current.adopt(x)}
           onDone={(x) => {
             setWait(null);
+            const paid = x.payments.find(row => row.id === wait.paymentId);
+            if ((wait.retry?.intent.mode === 'ITEMS' || wait.retry?.intent.mode === 'SPLIT') && paid?.status === 'SUCCESS' && paid.amount === wait.retry.intent.amount &&
+                x.status === 'OPEN' && x.total === wait.retry.ticket.total &&
+                amountsOf(x).remaining === amountsOf(wait.retry.ticket).remaining - paid.amount) {
+              setConfirmedItem({ ticketId: x.id, version: x.version, paymentId: paid.id, remaining: amountsOf(x).remaining });
+            }
             if (x.status === 'PAID') {
               closeAll();
               ref.current.onPaid(x);

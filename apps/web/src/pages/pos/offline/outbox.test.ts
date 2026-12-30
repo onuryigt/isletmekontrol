@@ -422,3 +422,60 @@ it('çakışan kapanış yeniden açılıştan sonra da yeni tahsilata kapalı k
   expect(reopened.forTicket('t1')[0].state).toBe('conflict');
   expect(reopened.closedTickets().has('t1')).toBe(true);
 });
+
+describe('kesintide yönetici onayı kalıcı kuyruğa girmez', () => {
+  const approved = () => entry({ cmd: {
+    type: 'TREAT', lineId: 'line', approval: { membershipId: 'manager', pin: crypto.randomUUID() },
+  } });
+  const rejected = { code: 'POS_OFFLINE_APPROVAL' };
+
+  it('onay bilgisi taşıyan komut saklanmaz', async () => {
+    const db = createPosDb(new IDBFactory());
+    const box = new Outbox(db);
+    await expect(box.add(approved())).rejects.toMatchObject(rejected);
+    expect(box.entries()).toHaveLength(0);
+    expect(await db.getAll('outbox')).toHaveLength(0);
+  });
+
+  it('ana kasaya ait dış onay alanı da saklanmaz', async () => {
+    const db = createPosDb(new IDBFactory());
+    const box = new Outbox(db);
+    const row = { ...entry(), approval: { membershipId: 'manager', pin: crypto.randomUUID() } };
+    await expect(box.add(row)).rejects.toMatchObject(rejected);
+    expect(await db.getAll('outbox')).toHaveLength(0);
+  });
+
+  it('kasa farkı geçişinde onay eklenirse eldeki ödeme korunur', async () => {
+    const db = createPosDb(new IDBFactory());
+    const box = new Outbox(db);
+    const original = await box.add(entry({
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000 }, state: 'conflict',
+      conflict: { kind: 'payment', status: 409, message: 'Tutar değişti', options: ['pay_apply'], at: new Date().toISOString() },
+    }));
+    await expect(box.transitionPayment(original, {
+      cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000, approval: { membershipId: 'manager', pin: crypto.randomUUID() } },
+    })).rejects.toMatchObject(rejected);
+    expect(box.entries()).toEqual([original]);
+    expect(await db.getAll('outbox')).toEqual([original]);
+  });
+
+  it('toplu güncellemede önceki satırlar da değişmeden kalır', async () => {
+    const db = createPosDb(new IDBFactory());
+    const box = new Outbox(db);
+    const first = await box.add(entry());
+    const second = await box.add(entry());
+    await expect(box.updateMany([first.seq, second.seq], row => row.seq === first.seq
+      ? { attempts: 1 } : { cmd: approved().cmd })).rejects.toMatchObject(rejected);
+    expect(box.entries()).toEqual([first, second]);
+    expect(await db.getAll('outbox')).toEqual([first, second]);
+  });
+
+  it('onaylı kayıtla değiştirme asıl kaydı düşürmez', async () => {
+    const db = createPosDb(new IDBFactory());
+    const box = new Outbox(db);
+    const original = await box.add(entry());
+    await expect(box.replace([original.seq], [entry(), approved()])).rejects.toMatchObject(rejected);
+    expect(box.entries()).toEqual([original]);
+    expect(await db.getAll('outbox')).toEqual([original]);
+  });
+});

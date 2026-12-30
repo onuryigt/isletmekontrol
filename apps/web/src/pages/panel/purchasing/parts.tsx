@@ -12,6 +12,8 @@ import type { ReactNode } from 'react';
 import { useAccountMutation } from '../../../lib/queries';
 import {
   ORDER_STATUS_TONE,
+  type ExternalOrderStatus,
+  externalStatusText,
   orderStatusText,
   type OrderStatus,
   PURCHASE_INVALIDATE,
@@ -122,6 +124,13 @@ export function ResponsiveTable<T>(props: { label: string; rows: T[]; columns: C
 export function OrderStatusChip({ status, label }: { status: OrderStatus; label: string }) {
   const tone = ORDER_STATUS_TONE[status] ?? 'default';
   return <Chip size="small" color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} label={orderStatusText(status, label)} />;
+}
+
+/** Dış programın bildirdiği durum; siparişin kendi durumuyla karışmasın diye adıyla yazılır. */
+export function ExternalStatusChip({ external }: { external?: ExternalOrderStatus | null }) {
+  if (!external) return null;
+  const rejected = external.status === 'REJECTED';
+  return <Chip size="small" variant={rejected ? 'filled' : 'outlined'} color={rejected ? 'warning' : 'default'} label={t('Dış program: {durum}', { durum: externalStatusText(external) })} />;
 }
 
 export function RequestStatusChip({ status, label }: { status: RequestStatus; label: string }) {

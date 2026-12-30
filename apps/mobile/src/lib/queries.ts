@@ -35,8 +35,10 @@ import type {
   TaskRole,
   WeeklySummary,
 } from '../api/types';
+import { addDays, dayKey } from './format';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
+import type { StockCountDetail, StockCountRow, StockTransferDetail, StockTransferRow } from './stock';
 
 function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
   const { api, accountId } = useSession();
@@ -149,3 +151,15 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
 
 export const useDrawerSummary = (branchId: string | undefined, enabled: boolean) =>
   useAccountQuery<import('../screens/manager/DrawerSummary').DrawerDay[]>('pos-drawers', '/pos-admin/drawers' + qs({ branchId }), enabled, [branchId ?? 'all']);
+
+// ---- Depo sayımı ve gelen transferler ----
+
+/** Sunucunun varsayılanı 30 gündür; bitmemiş iş eskidi diye listeden düşmesin. */
+const openSince = () => dayKey(addDays(new Date(), -180));
+export const useStockCounts = () =>
+  useAccountQuery<{ items: StockCountRow[]; canCreate: boolean }>('stock-counts', `/stock/counts${qs({ status: 'OPEN', from: openSince() })}`);
+export const useStockCount = (id: string | undefined) => useAccountQuery<StockCountDetail>('stock-counts', `/stock/counts/${id}`, !!id, [id]);
+export const useStockWarehouses = () => useAccountQuery<{ items: { id: string; name: string; branchName: string }[] }>('stock-warehouses', '/stock/warehouses');
+export const useIncomingTransfers = () =>
+  useAccountQuery<{ items: StockTransferRow[] }>('stock-transfers', `/stock/transfers${qs({ direction: 'IN', status: 'IN_TRANSIT', from: openSince() })}`);
+export const useStockTransfer = (id: string | undefined) => useAccountQuery<StockTransferDetail>('stock-transfers', `/stock/transfers/${id}`, !!id, [id]);

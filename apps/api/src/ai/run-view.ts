@@ -2,7 +2,7 @@ import type { AiRun } from '@prisma/client';
 
 import { translateText } from '../i18n/dictionary';
 import { currentLanguage } from '../i18n/language';
-import { toolMeta } from './catalog';
+import { questionText, toolMeta } from './catalog';
 
 /** Aynı sorunun denemeleri: kaç kez denendi, hepsinde kaç kredi harcandı. */
 export const triesOf = (runs: AiRun[], questionId: string) => {
@@ -21,7 +21,7 @@ export function runView(r: AiRun, runs: AiRun[]) {
     /** Çalışırken: rapor okunuyor (READING) ya da yanıt yazılıyor (THINKING). */
     step: r.step as 'READING' | 'THINKING' | null,
     /** Okunan rapor ve adı. */
-    reading: r.reading ? { key: r.reading, label: toolMeta(r.reading)?.question ?? r.reading } : null,
+    reading: r.reading ? { key: r.reading, label: toolMeta(r.reading) ? questionText(toolMeta(r.reading)!) : r.reading } : null,
     errorCode: r.errorCode,
     error: r.error && translateText(currentLanguage(), r.error),
     credits: r.credits,

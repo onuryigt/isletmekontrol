@@ -75,6 +75,18 @@ describe('yönetim: yenilik notları', () => {
     expect(created[0]!.body).toMatchObject({ title: 'Satış uçu değişiyor', breaking: true, effectiveAt: '2027-02-01' });
   });
 
+  it('ana sayfada gösterilecek duyurunun son anı kaydedilir; boş bırakılınca gösterilmez', async () => {
+    const userE = userEvent.setup();
+    const saved: FakeRequest[] = [];
+    renderApp('/yonetim/yenilikler', { token: 'tok', routes: routes('ADMIN', { 'PUT /platform/release-notes/rn1': (req: FakeRequest) => { saved.push(req); return draft; } }) });
+    await userE.click(await screen.findByRole('button', { name: 'Düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Yeniliği düzenle' });
+    fireEvent.change(within(dialog).getByLabelText(/Ana sayfada şu ana kadar göster/), { target: { value: '2027-02-01T10:30' } });
+    await userE.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.body.homeUntil).toBe(new Date('2027-02-01T10:30').toISOString());
+  });
+
   it('duyuru bandı: türü seçilince bitişi zorunlu olur, ikisi birlikte gider', async () => {
     const userE = userEvent.setup();
     const saved: FakeRequest[] = [];

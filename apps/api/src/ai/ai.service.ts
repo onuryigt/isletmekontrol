@@ -33,7 +33,7 @@ import { analysisTool, answeredScope, type Basis, commentedReport, conversationS
 import { isRevenue } from './report-questions';
 import { rangeText } from './period';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
-import { greetingFor, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALOG, toolMeta, type ToolMeta, toolQuery } from './catalog';
+import { greetingFor, questionText, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALOG, toolMeta, type ToolMeta, toolQuery } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
@@ -43,12 +43,13 @@ import { type Effort, thinkingLevels } from './own-key/effort';
 import { cleanAnswer, fileLimits, fileTypes } from './file-question';
 import { cap, isOwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 import { type OwnKeyRoute, OwnKeysService } from './own-key/own-keys.service';
+import { readToolViews } from './connection-scope';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, type ReportRead, ToolResult } from './tools';
 import { usableWriteTools, writeToolView } from './write-tools';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
-import { type Lang, prepareLanguage } from '../i18n/language';
+import { currentLanguage, type Lang, prepareLanguage } from '../i18n/language';
 import { trContains } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
 
@@ -81,6 +82,12 @@ const DAY = 86_400_000;
 export const SYSTEM_PROMPT =
   'Sen bir işletme yönetim panelinin Türkçe asistanısın. Yalnızca sana verilen veriye ve belgeye dayanarak kısa, açık yanıt ver. ' +
   'Bilmediğin bir şeyi uydurma; veri yoksa bunu söyle. Kişiler hakkında tahminde bulunma, cinsiyet varsayma. Hiçbir işlem yapamazsın, yalnızca okursun.';
+
+/** Yönergede geçen dil adları. */
+export const LANGUAGE_NAME: Record<Lang, string> = { tr: 'Türkçe', en: 'İngilizce', de: 'Almanca', es: 'İspanyolca', fr: 'Fransızca', ru: 'Rusça', ar: 'Arapça' };
+/** Serbest sorunun yönergesi: veri Türkçe olsa da yanıt sorunun dilinde yazılır. */
+export const systemPrompt = (lang: Lang) =>
+  lang === 'tr' ? SYSTEM_PROMPT : `${SYSTEM_PROMPT.replace('Türkçe asistanısın', 'asistanısın')} Yanıtı sorunun dilinde yaz; dil belli değilse ${LANGUAGE_NAME[lang]} yaz. Ürün, kişi ve şube adlarını çevirme.`;
 
 /** Çaba seçimi: yanıt uzunluğu sınırı ve yönerge. Sağlayıcıya özel parametre gönderilmez. */
 export const EFFORT = {
@@ -380,7 +387,7 @@ export class AiService {
       const featured = new Set(ordered.slice(0, 4).map((t) => t.key));
       const presets = ordered.map((t) => {
         const group = presetGroup(t, manyBranches);
-        return { key: t.key, question: t.question, category: group.key, categoryLabel: group.label, featured: featured.has(t.key) };
+        return { key: t.key, question: questionText(t), category: group.key, categoryLabel: group.label, featured: featured.has(t.key) };
       });
       const canManage = access.has('AI_MANAGE');
       const available = !!own || this.provider.available;
@@ -418,7 +425,7 @@ export class AiService {
           ...fileLimits(),
         },
         /** Dış asistan bağlantısı: bağlama izni ve araç başına verilebilen yazma izinleri. */
-        externalAssistants: { canConnect: access.has('AI_CONNECT') && settings.connectionsEnabled, writeTools: usableWriteTools(access).map(writeToolView) },
+        externalAssistants: { canConnect: access.has('AI_CONNECT') && settings.connectionsEnabled, writeTools: usableWriteTools(access).map(writeToolView), readTools: readToolViews(this.tools.available(access)) },
         unread: await this.unread(tx, access),
         settings: canManage ? { ...settings } : null,
         ratings: canManage ? await this.ratingSummary(tx, now) : null,
@@ -732,7 +739,7 @@ export class AiService {
     }
     if (!own && !this.provider.available) {
       const { presets } = await this.tools.shownPresets(access);
-      return answered({ content: this.helpText(presets, !!attachment), sources: [], data: { suggestions: presets.slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 });
+      return answered({ content: this.helpText(presets, !!attachment), sources: [], data: { suggestions: presets.slice(0, 6).map((t) => ({ key: t.key, question: questionText(t) })), grounding: 'none' }, intent: 'help', model: null, credits: 0 });
     }
     if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
     if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
@@ -763,7 +770,7 @@ export class AiService {
     const usable = context && !context.denied ? context : null;
     const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
     const input = {
-      system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
+      system: systemPrompt(currentLanguage()) + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
       maxOutputTokens: EFFORT[dto.effort ?? 'medium'].maxOutputTokens,
       effort: dto.effort ?? 'medium',
       messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
@@ -822,12 +829,12 @@ export class AiService {
 
   /** Yorumlanacak yanıtın kapsamı yoksa ya da görülemiyorsa verilen ücretsiz yanıt. */
   private askAgain(presets: ToolMeta[], key: string, changed: boolean): Reply {
-    const same = presets.filter((t) => t.key === key).map((t) => ({ key: t.key, question: t.question }));
+    const same = presets.filter((t) => t.key === key).map((t) => ({ key: t.key, question: questionText(t) }));
     const suggestions = [...same, ...suggestedQuestions(key, presets)].slice(0, 3);
     return {
       content: changed
-        ? 'Erişim kapsamınız değişti ya da önceki yanıtın şubeleri artık aynı değil; o yanıtı yorumlayamıyorum. Sorunuzu yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.'
-        : 'Önceki yanıtın hangi tarih ve şube için olduğu artık bilinmiyor; tahmin ederek yorum yapmayayım. Sorunuzu tarihiyle yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.',
+        ? t(currentLanguage(), 'Erişim kapsamınız değişti ya da önceki yanıtın şubeleri artık aynı değil; o yanıtı yorumlayamıyorum. Sorunuzu yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.')
+        : t(currentLanguage(), 'Önceki yanıtın hangi tarih ve şube için olduğu artık bilinmiyor; tahmin ederek yorum yapmayayım. Sorunuzu tarihiyle yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.'),
       sources: [], intent: key, model: null, credits: 0,
       data: { ...(suggestions.length ? { suggestions } : {}), grounding: 'none' },
     };
@@ -978,11 +985,11 @@ export class AiService {
   }
 
   private helpText(shown: ToolMeta[], document: boolean): string {
-    const presets = shown.slice(0, 6).map((t) => `• ${t.question}`);
+    const presets = shown.slice(0, 6).map((t) => `• ${questionText(t)}`);
     const head = document
-      ? 'Belge okumak için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.'
-      : 'Bu soruyu hazır sorularla eşleştiremedim. Serbest soru için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.';
-    return presets.length ? `${head} Şunları sorabilirsiniz:\n${presets.join('\n')}` : `${head} Yetkinizde yanıtlayabileceğim hazır soru yok.`;
+      ? t(currentLanguage(), 'Belge okumak için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.')
+      : t(currentLanguage(), 'Bu soruyu hazır sorularla eşleştiremedim. Serbest soru için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.');
+    return presets.length ? `${head} ${t(currentLanguage(), 'Şunları sorabilirsiniz:')}\n${presets.join('\n')}` : `${head} ${t(currentLanguage(), 'Yetkinizde yanıtlayabileceğim hazır soru yok.')}`;
   }
 
   // -------------------------------------------------------------------------
@@ -1119,7 +1126,7 @@ export class AiService {
     const { result, credits } = await this.spendFor(access, 'SHIFT_EXPLAIN', async (model, provider) => {
       const out = await provider.complete({
         model: model.key,
-        system: `${SYSTEM_PROMPT} Kural tabanlı bir vardiya önerisini yöneticiye 3-5 cümleyle açıkla; öneriyi değiştirme.`,
+        system: `${SYSTEM_PROMPT} Kural tabanlı bir vardiya önerisini yöneticiye 3-5 cümleyle açıkla; öneriyi değiştirme. Yanıtı ${LANGUAGE_NAME[currentLanguage()]} yaz.`,
         messages: [{ role: 'user', content: 'Bu haftanın vardiya önerisini açıklar mısın?' }],
         context: {
           summary: preview.summary,

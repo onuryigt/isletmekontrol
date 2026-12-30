@@ -19,6 +19,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { productKeyOf } from '../sales/normalized';
+import { dryRun } from './dry-run';
 import { convertQuantity, Dec, dec, UnitMismatchError } from './stock';
 import { MAX_RECIPE_LINES, profitOf, recipeCost, type RecipeShape, suggestPrice, unitCostOf } from './stock-calc';
 import { actorName, assertSeesBusiness, coveredBusiness, requireAny, unitMap, type UnitRow, unitsFor } from './stock-common';
@@ -486,39 +487,46 @@ export class StockRecipesService {
   }
 
   create(access: Access, dto: CreateRecipeDto) {
-    return this.db.run(access, async (tx) => {
-      await this.manage(tx, access, dto.businessId);
-      const name = await actorName(tx, access);
-      let productKey: string | null = null;
-      let stockProductId: string | null = null;
-      let recipeName = clean(dto.name);
-      if (dto.kind === 'MENU') {
-        if (!recipeName && !dto.productKey) throw new BadRequestException('Ürün adını yazın.');
-        productKey = dto.productKey?.trim() || productKeyOf(recipeName!, dto.productCode ?? null);
-        if (!recipeName) {
-          const known = (await saleProducts(tx, dto.businessId, 3650)).find((s) => s.key === productKey);
-          recipeName = known?.name ?? (await menuProducts(tx, dto.businessId)).find((m) => m.key === productKey)?.name ?? null;
-        }
-        if (!recipeName) throw new BadRequestException('Ürün adını yazın.');
-      } else {
-        if (!dto.stockProductId) throw new BadRequestException('Reçetesi yazılacak yarı mamul kartını seçin.');
-        const p = await tx.stockProduct.findUnique({ where: { id: dto.stockProductId }, select: { id: true, name: true, businessId: true, type: true } });
-        if (!p || p.businessId !== dto.businessId) throw new BadRequestException('Yarı mamul kartı bulunamadı.');
-        if (p.type !== 'SEMI') throw new BadRequestException(tmsg('{ad} yarı mamul türünde değil; önce kartın türünü değiştirin.', { ad: p.name }));
-        stockProductId = p.id;
-        recipeName = recipeName ?? p.name;
+    return this.db.run(access, (tx) => this.createIn(tx, access, dto));
+  }
+
+  /** Yazmadan sınar: bu reçete bugün kurulabilir mi (öneri olarak bekletilmeden önce). */
+  checkCreate(access: Access, dto: CreateRecipeDto) {
+    return dryRun(this.db, access, (tx) => this.createIn(tx, access, dto));
+  }
+
+  private async createIn(tx: Tx, access: Access, dto: CreateRecipeDto) {
+    await this.manage(tx, access, dto.businessId);
+    const name = await actorName(tx, access);
+    let productKey: string | null = null;
+    let stockProductId: string | null = null;
+    let recipeName = clean(dto.name);
+    if (dto.kind === 'MENU') {
+      if (!recipeName && !dto.productKey) throw new BadRequestException('Ürün adını yazın.');
+      productKey = dto.productKey?.trim() || productKeyOf(recipeName!, dto.productCode ?? null);
+      if (!recipeName) {
+        const known = (await saleProducts(tx, dto.businessId, 3650)).find((s) => s.key === productKey);
+        recipeName = known?.name ?? (await menuProducts(tx, dto.businessId)).find((m) => m.key === productKey)?.name ?? null;
       }
-      const existing = await tx.stockRecipe.findFirst({ where: dto.kind === 'MENU' ? { businessId: dto.businessId, productKey } : { stockProductId }, select: { id: true, archivedAt: true, ignored: true, lines: { select: { id: true }, take: 1 } } });
-      if (existing && (existing.archivedAt || existing.lines.length)) {
-        throw new ConflictException(existing.archivedAt ? 'Bu ürünün arşivde bir reçetesi var; arşivden geri alın.' : 'Bu ürünün reçetesi zaten var.');
-      }
-      const recipe = existing
-        ? await tx.stockRecipe.update({ where: { id: existing.id }, data: { name: recipeName!, ignored: false, updatedByName: name } })
-        : await tx.stockRecipe.create({
-            data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, productKey, stockProductId, name: recipeName!, createdById: access.userId, createdByName: name },
-          });
-      return this.save(tx, access, recipe.id, dto, name, true);
-    });
+      if (!recipeName) throw new BadRequestException('Ürün adını yazın.');
+    } else {
+      if (!dto.stockProductId) throw new BadRequestException('Reçetesi yazılacak yarı mamul kartını seçin.');
+      const p = await tx.stockProduct.findUnique({ where: { id: dto.stockProductId }, select: { id: true, name: true, businessId: true, type: true } });
+      if (!p || p.businessId !== dto.businessId) throw new BadRequestException('Yarı mamul kartı bulunamadı.');
+      if (p.type !== 'SEMI') throw new BadRequestException(tmsg('{ad} yarı mamul türünde değil; önce kartın türünü değiştirin.', { ad: p.name }));
+      stockProductId = p.id;
+      recipeName = recipeName ?? p.name;
+    }
+    const existing = await tx.stockRecipe.findFirst({ where: dto.kind === 'MENU' ? { businessId: dto.businessId, productKey } : { stockProductId }, select: { id: true, archivedAt: true, ignored: true, lines: { select: { id: true }, take: 1 } } });
+    if (existing && (existing.archivedAt || existing.lines.length)) {
+      throw new ConflictException(existing.archivedAt ? 'Bu ürünün arşivde bir reçetesi var; arşivden geri alın.' : 'Bu ürünün reçetesi zaten var.');
+    }
+    const recipe = existing
+      ? await tx.stockRecipe.update({ where: { id: existing.id }, data: { name: recipeName!, ignored: false, updatedByName: name } })
+      : await tx.stockRecipe.create({
+          data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, productKey, stockProductId, name: recipeName!, createdById: access.userId, createdByName: name },
+        });
+    return this.save(tx, access, recipe.id, dto, name, true);
   }
 
   update(access: Access, id: string, dto: UpdateRecipeDto) {

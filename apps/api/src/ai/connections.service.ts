@@ -93,6 +93,8 @@ export class AiConnectionsService {
       prefix: c.prefix,
       categories: c.categories,
       allCategories: allowsAllCategories(c),
+      /** Tek tek seçilen raporlar; boşsa gruptaki hepsi. */
+      readTools: c.readTools,
       writeEnabled: c.writeEnabled,
       /** İzinli yazma araçları; yazma kapalıyken anahtar açılınca kullanılacaklar. */
       writeTools: grantedWriteTools(c.writeTools),
@@ -212,7 +214,7 @@ export class AiConnectionsService {
         action: 'ai.connection_created',
         entityType: 'AI_CONNECTION',
         entityId: row.id,
-        meta: { name: row.name, days, categories: row.categories, allCategories: allowsAllCategories(row), ...(row.writeEnabled ? { writeTools: row.writeTools } : {}) },
+        meta: { name: row.name, days, categories: row.categories, allCategories: allowsAllCategories(row), ...(row.readTools.length ? { readTools: row.readTools } : {}), ...(row.writeEnabled ? { writeTools: row.writeTools } : {}) },
       });
       const names = await this.names(tx, [row.membershipId]);
       return { connection: this.view(row, now, names, access), token };
@@ -366,9 +368,9 @@ export class AiConnectionsService {
   }
 
   /** MCP çağrısında gereken bağlantı bilgisi: kapsam, ad ve yazma izni. */
-  async infoOf(accountId: string, connectionId: string): Promise<{ categories: string[] | null; name: string; writeEnabled: boolean; writeTools: string[] }> {
-    const c = await this.db.run({ accountId }, (tx) => tx.aiConnection.findUnique({ where: { id: connectionId }, select: { categories: true, allCategories: true, name: true, writeEnabled: true, writeTools: true } }));
-    return { categories: c ? readableCategories(c) : [], name: c?.name ?? '', writeEnabled: c?.writeEnabled ?? false, writeTools: grantedWriteTools(c?.writeTools ?? []) };
+  async infoOf(accountId: string, connectionId: string): Promise<{ categories: string[] | null; readTools: string[]; name: string; writeEnabled: boolean; writeTools: string[] }> {
+    const c = await this.db.run({ accountId }, (tx) => tx.aiConnection.findUnique({ where: { id: connectionId }, select: { categories: true, allCategories: true, readTools: true, name: true, writeEnabled: true, writeTools: true } }));
+    return { categories: c ? readableCategories(c) : [], readTools: c?.readTools ?? [], name: c?.name ?? '', writeEnabled: c?.writeEnabled ?? false, writeTools: grantedWriteTools(c?.writeTools ?? []) };
   }
 
   /** Her çağrı kaydedilir; bağlantının son kullanımı güncellenir. */

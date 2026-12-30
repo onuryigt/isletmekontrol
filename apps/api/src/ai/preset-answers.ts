@@ -13,13 +13,15 @@ import type { Tx } from '../db/prisma.service';
 import type { DepthQueryDto } from '../sales/dto';
 import { EXPORT_ROWS, type ReportResult } from '../sales/sales-depth.service';
 import { NO_STAFF } from '../sales/sales-reports.service';
+import { currentLanguage } from '../i18n/language';
+import { groupName } from '../sales/report-screen';
 import { normalizeTr } from './catalog';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { DayRange, rangeText, spanDays } from './period';
 import { money } from './business-day';
+import { answerLocale, hoursText, inline, say } from './say';
 import type { TransactionQueryDto } from '../loyalty/loyalty.dto';
 import type { LoyaltyService } from '../loyalty/loyalty.service';
-import { hoursText } from '../workforce/shift-issues';
 import { activeMembers, appProducts, dailyFigures, paymentSummary, sumFigures } from '../mobile-app/mobile-reports';
 import type { WorkingHoursService } from '../workforce/working-hours.service';
 import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
@@ -82,7 +84,7 @@ const byQuantity = (r: ReportResult) =>
 const branchTopProducts: Run = (kit) => {
   // Sınır yanıtın tamamı içindir: her para birimi için ayrı ayrı sayılmaz.
   let left = BRANCHES;
-  return kit.collect(['Şube', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', { groupBy: 'product' })], { rows: BRANCHES * TOP }, async (s, fmt) => {
+  return kit.collect([say('Şube'), say('Ürün'), say('Adet'), say('Satış tutarı')], [kit.link(say('Satış sayıları'), 'sell-counts', { groupBy: 'product' })], { rows: BRANCHES * TOP }, async (s, fmt) => {
     const limit = left;
     const selling = (await kit.report('branches', s.q)).rows.filter((r) => num(r.receipts));
     const branches = [];
@@ -93,12 +95,12 @@ const branchTopProducts: Run = (kit) => {
     left -= branches.length;
     const found = branches.filter((b) => b.products.length);
     const data = { branches };
-    if (selling.length && !limit) return { text: `${nf(selling.length)} şubenin ürünleri okunmadı; şubenin adını yazın.`, rows: [], data };
-    if (!found.length) return { text: selling.length ? 'fişlerde ürün bilgisi yok; ürün dökümü çıkarılamıyor.' : 'kayıtlı satış yok.', rows: [], data };
+    if (selling.length && !limit) return { text: say('{count} şubenin ürünleri okunmadı; şubenin adını yazın.', { count: nf(selling.length) }), rows: [], data };
+    if (!found.length) return { text: selling.length ? say('fişlerde ürün bilgisi yok; ürün dökümü çıkarılamıyor.') : say('kayıtlı satış yok.'), rows: [], data };
     const more = selling.length - branches.length;
     return {
-      text: `${nf(found.length)} şubede en çok satan: ${found.map((b) => `${b.branch}: ${b.products[0].product} (${nf(b.products[0].quantity)} adet)`).join('; ')}. Sıra net satış adedine göredir.` +
-        (more > 0 ? ` Cirosu en yüksek ${nf(limit)} şube okundu; diğer ${nf(more)} şube için adını yazın.` : ''),
+      text: say('{count} şubede en çok satan: {found}. Sıra net satış adedine göredir.', { count: nf(found.length), found: found.map((b) => say('{branch}: {product} ({quantity} adet)', { branch: b.branch, product: b.products[0].product, quantity: nf(b.products[0].quantity) })).join('; ') }) +
+        (more > 0 ? ' ' + say('Cirosu en yüksek {limit} şube okundu; diğer {more} şube için adını yazın.', { limit: nf(limit), more: nf(more) }) : ''),
       rows: found.flatMap((b) => b.products.map((p): Cell[] => [b.branch, p.product, p.quantity, fmt(p.revenue)])),
       data,
     };
@@ -107,9 +109,9 @@ const branchTopProducts: Run = (kit) => {
 
 const branchBasket: Run = (kit, ctx) => {
   const { previous, running } = ctx.period;
-  const sources = [kit.link('Şube ciroları', 'branches'), kit.link('Şube ciroları · Önceki dönem', 'branches', {}, previous)];
-  const note = running ? 'Bugün henüz bitmediği için ortalama gün sonunda değişebilir.' : undefined;
-  return kit.collect(['Şube', 'Ortalama hesap', 'Önceki dönem', 'Değişim', 'Fiş'], sources, { range: { from: previous.from, to: ctx.period.to }, note, rows: BRANCH_ROWS }, async (s, fmt) => {
+  const sources = [kit.link(say('Şube ciroları'), 'branches'), kit.link(say('Şube ciroları · Önceki dönem'), 'branches', {}, previous)];
+  const note = running ? say('Bugün henüz bitmediği için ortalama gün sonunda değişebilir.') : undefined;
+  return kit.collect([say('Şube'), say('Ortalama hesap'), say('Önceki dönem'), say('Değişim'), say('Fiş')], sources, { range: { from: previous.from, to: ctx.period.to }, note, rows: BRANCH_ROWS }, async (s, fmt) => {
     const [now, before] = [await kit.report('branches', s.q), await kit.report('branches', s.q, previous)];
     const old = new Map(before.rows.map((r) => [branchId(r), r]));
     const seen = new Set(now.rows.map(branchId));
@@ -122,11 +124,11 @@ const branchBasket: Run = (kit, ctx) => {
     const [avg, previousAvg] = [num(now.totals?.avgBasket), num(before.totals?.avgBasket)];
     const [has, had] = [list.some((x) => x.avgBasket !== null), list.some((x) => x.previousAvgBasket !== null)];
     const data = { avgBasket: has ? avg : null, previousAvgBasket: had ? previousAvg : null, changePct: has && had ? change(avg, previousAvg) : null, previousFrom: previous.from, previousTo: previous.to, branches: list };
-    if (!list.length) return { text: 'bu dönemde de önceki dönemde de kayıtlı satış yok; ortalama hesaplanamıyor.', rows: [], data };
-    const span = `önceki dönemde (${rangeText(previous)})`;
+    if (!list.length) return { text: say('bu dönemde de önceki dönemde de kayıtlı satış yok; ortalama hesaplanamıyor.'), rows: [], data };
+    const span = say('önceki dönemde ({previous})', { previous: rangeText(previous) });
     return {
-      text: `${has ? `Ortalama hesap ${fmt(avg)}` : 'Kayıtlı satış yok'}; ${span} ${had ? `${fmt(previousAvg)}${data.changePct === null ? '' : ` (${signedPct(data.changePct)})`}` : 'kayıtlı satış yok, değişim hesaplanamıyor'}.${now.basis ? ` ${now.basis}.` : ''}`,
-      rows: list.map((x) => [x.branch, x.avgBasket === null ? 'Satış yok' : fmt(x.avgBasket), x.previousAvgBasket === null ? 'Satış yok' : fmt(x.previousAvgBasket), x.changePct === null ? '—' : signedPct(x.changePct), x.receipts]),
+      text: `${has ? say('Ortalama hesap {avg}', { avg: fmt(avg) }) : say('Kayıtlı satış yok')}; ${span} ${had ? `${fmt(previousAvg)}${data.changePct === null ? '' : ` (${signedPct(data.changePct)})`}` : say('kayıtlı satış yok, değişim hesaplanamıyor')}.${now.basis ? ` ${now.basis}.` : ''}`,
+      rows: list.map((x) => [x.branch, x.avgBasket === null ? say('Satış yok') : fmt(x.avgBasket), x.previousAvgBasket === null ? say('Satış yok') : fmt(x.previousAvgBasket), x.changePct === null ? '—' : signedPct(x.changePct), x.receipts]),
       data,
     };
   });
@@ -142,15 +144,15 @@ const branchNoSales: Run = async (kit, ctx) => {
     FROM sales s WHERE s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${addDays(period.from, -LAST_SALE_DAYS)}::date AND ${period.to}::date AND s.type = 'SALE' AND s.status = 'COMPLETED'
     GROUP BY 1`))).map((r) => [r.id, r]));
   const idle = live.filter((b) => !sold.get(b.id)?.n).map((b) => ({ branch: `${b.business} · ${b.name}`, lastSale: sold.get(b.id)?.last ?? null }));
-  const sources = [kit.link('Şube gelir raporu', 'branches')];
+  const sources = [kit.link(say('Şube gelir raporu'), 'branches')];
   const data = { from: period.from, to: period.to, branches: live.length, withoutSales: idle };
-  const late = period.running ? ' Satışlar kasadan geç geliyorsa liste değişebilir.' : '';
-  if (!live.length) return { text: `${ctx.when}: etkin şube yok.`, sources, data };
-  if (idle.length === live.length) return { text: `${ctx.when}: ${live.length > 1 ? `${nf(live.length)} şubenin hiçbirinde kapanan satış fişi yok` : 'kapanan satış fişi yok'}.${late}`, sources, data };
-  if (!idle.length) return { text: `${ctx.when}: satışı olmayan şube yok; ${nf(live.length)} etkin şubenin hepsinde satış var.`, sources, data };
+  const late = period.running ? ' ' + say('Satışlar kasadan geç geliyorsa liste değişebilir.') : '';
+  if (!live.length) return { text: say('{when}: etkin şube yok.', { when: ctx.when }), sources, data };
+  if (idle.length === live.length) return { text: `${ctx.when}: ${live.length > 1 ? say('{count} şubenin hiçbirinde kapanan satış fişi yok', { count: nf(live.length) }) : say('kapanan satış fişi yok')}.${late}`, sources, data };
+  if (!idle.length) return { text: say('{when}: satışı olmayan şube yok; {count} etkin şubenin hepsinde satış var.', { when: ctx.when, count: nf(live.length) }), sources, data };
   return {
-    text: `${ctx.when}: ${nf(live.length)} etkin şubenin ${nf(idle.length)} tanesinde kapanan satış fişi yok.${late}${idle.length > BRANCH_ROWS ? ` Tabloda ilk ${BRANCH_ROWS} şube gösteriliyor.` : ''}`,
-    table: { columns: ['Şube', 'Son satış günü'], rows: idle.slice(0, BRANCH_ROWS).map((b) => [b.branch, b.lastSale ? rangeText({ from: b.lastSale, to: b.lastSale }) : `Önceki ${LAST_SALE_DAYS} günde yok`]) },
+    text: say('{when}: {count} etkin şubenin {count2} tanesinde kapanan satış fişi yok.{late}{part}', { when: ctx.when, count: nf(live.length), count2: nf(idle.length), late, part: idle.length > BRANCH_ROWS ? ' ' + say('Tabloda ilk {BRANCH_ROWS} şube gösteriliyor.', { BRANCH_ROWS }) : '' }),
+    table: { columns: [say('Şube'), say('Son satış günü')], rows: idle.slice(0, BRANCH_ROWS).map((b) => [b.branch, b.lastSale ? rangeText({ from: b.lastSale, to: b.lastSale }) : say('Önceki {LAST_SALE_DAYS} günde yok', { LAST_SALE_DAYS })]) },
     rowCount: idle.length,
     sources,
     data,
@@ -160,14 +162,14 @@ const branchNoSales: Run = async (kit, ctx) => {
 const LAST_SALE_DAYS = 60;
 
 const branchList: Run = (kit) =>
-  kit.collect(['Şube', 'Net ciro', 'Fiş', 'Pay'], [kit.link('Şube gelir raporu', 'branches')], { idle: 'finance', rows: BRANCH_ROWS }, async (s, fmt) => {
+  kit.collect([say('Şube'), say('Net ciro'), say('Fiş'), say('Pay')], [kit.link(say('Şube gelir raporu'), 'branches')], { idle: 'finance', rows: BRANCH_ROWS }, async (s, fmt) => {
     const r = await kit.report('branches', s.q);
     const list = r.rows.map((x) => ({ branch: branchName(x), net: num(x.net), receipts: num(x.receipts), sharePct: num(x.share), sold: !!(num(x.receipts) || num(x.net)) }));
     const net = num(r.totals?.net);
     const none = !list.some((x) => x.sold);
     return {
-      text: `${nf(list.length)} şube${list.length === 1 ? ` (${list[0].branch})` : ''}. ${none ? 'Bu dönemde kayıtlı satış yok.' : `Toplam net ciro ${fmt(net)}, ${nf(num(r.totals?.receipts))} fiş.`}`,
-      rows: none && list.length === 1 ? [] : list.map((x) => [x.branch, x.sold ? fmt(x.net) : 'Satış yok', x.receipts, net > 0 ? pctText(x.sharePct) : '—']),
+      text: say('{count} şube{part}. {part2}', { count: nf(list.length), part: list.length === 1 ? ` (${list[0].branch})` : '', part2: none ? say('Bu dönemde kayıtlı satış yok.') : say('Toplam net ciro {net}, {num} fiş.', { net: fmt(net), num: nf(num(r.totals?.receipts)) }) }),
+      rows: none && list.length === 1 ? [] : list.map((x) => [x.branch, x.sold ? fmt(x.net) : say('Satış yok'), x.receipts, net > 0 ? pctText(x.sharePct) : '—']),
       data: { net, receipts: num(r.totals?.receipts), branches: list.map(({ sold: _sold, ...x }) => x) },
     };
   });
@@ -182,9 +184,9 @@ const refuse = (text: string): Answer => ({ text, sources: [], denied: true });
 
 const dailySales: Run = async (kit, ctx) => {
   const { period } = ctx;
-  if (spanDays(period) > LEDGER_DAYS) return refuse(`Gün defteri en fazla ${LEDGER_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.`);
-  const note = period.running ? 'Bugün henüz bitmedi.' : undefined;
-  return kit.collect(['Gün', 'Net ciro', 'Fiş', 'İade', 'İndirim'], [kit.link('Gün defteri', 'ledger')], { note, rows: LEDGER_DAYS }, async (s, fmt) => {
+  if (spanDays(period) > LEDGER_DAYS) return refuse(say('Gün defteri en fazla {LEDGER_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.', { LEDGER_DAYS }));
+  const note = period.running ? say('Bugün henüz bitmedi.') : undefined;
+  return kit.collect([say('Gün'), say('Net ciro'), say('Fiş'), say('İade'), say('İndirim')], [kit.link(say('Gün defteri'), 'ledger')], { note, rows: LEDGER_DAYS }, async (s, fmt) => {
     const r = await kit.report('ledger', s.q);
     const found = new Map(r.rows.map((x) => [String(x.day), x]));
     const days = daysOf(period).map((day) => {
@@ -194,15 +196,15 @@ const dailySales: Run = async (kit, ctx) => {
     const sold = days.filter((d) => d.receipts || d.net);
     const [net, receipts] = [num(r.totals?.net), num(r.totals?.receipts)];
     const data = { net, receipts, days };
-    if (!sold.length) return { text: 'kayıtlı satış yok.', rows: [], data };
+    if (!sold.length) return { text: say('kayıtlı satış yok.'), rows: [], data };
     // Süren gün en düşük gün sayılmaz: henüz bitmedi.
     const ended = sold.filter((d) => !period.running || d.day !== period.to);
     const best = sold.reduce((a, d) => (d.net > a.net ? d : a));
     const low = ended.length > 1 ? ended.reduce((a, d) => (d.net < a.net ? d : a)) : null;
     const empty = days.length - sold.length;
     return {
-      text: `Net ciro ${fmt(net)}, ${nf(receipts)} fiş. En yüksek gün ${dayText(best.day)}: ${fmt(best.net)}.${low && low.day !== best.day ? ` En düşük gün ${dayText(low.day)}: ${fmt(low.net)}.` : ''}${empty ? ` ${nf(empty)} günde satış yok.` : ''}`,
-      rows: days.map((d) => (d.receipts || d.net ? [dayText(d.day), fmt(d.net), d.receipts, fmt(d.returns), fmt(d.discount)] : [dayText(d.day), 'Satış yok', 0, '—', '—'])),
+      text: say('Net ciro {net}, {receipts} fiş. En yüksek gün {day}: {net2}.{part}{part2}', { net: fmt(net), receipts: nf(receipts), day: dayText(best.day), net2: fmt(best.net), part: low && low.day !== best.day ? ' ' + say('En düşük gün {day}: {net}.', { day: dayText(low.day), net: fmt(low.net) }) : '', part2: empty ? ' ' + say('{empty} günde satış yok.', { empty: nf(empty) }) : '' }),
+      rows: days.map((d) => (d.receipts || d.net ? [dayText(d.day), fmt(d.net), d.receipts, fmt(d.returns), fmt(d.discount)] : [dayText(d.day), say('Satış yok'), 0, '—', '—'])),
       data,
     };
   });
@@ -210,15 +212,15 @@ const dailySales: Run = async (kit, ctx) => {
 
 const topProducts: Run = (kit) => {
   const params = { groupBy: 'product' };
-  return kit.collect(['Ürün', 'Adet', 'Satış tutarı', 'Pay'], [kit.link('Satış sayıları', 'sell-counts', params)], {}, async (s, fmt) => {
+  return kit.collect([say('Ürün'), say('Adet'), say('Satış tutarı'), say('Pay')], [kit.link(say('Satış sayıları'), 'sell-counts', params)], {}, async (s, fmt) => {
     const r = await kit.report('sell-counts', { ...params, ...s.q });
     const products = byQuantity(r);
     const revenue = num(r.totals?.revenue);
     const data = { revenue, productCount: products.length, products: products.slice(0, PRODUCTS) };
-    if (!products.length) return { text: 'kayıtlı ürün satışı yok.', rows: [], data };
+    if (!products.length) return { text: say('kayıtlı ürün satışı yok.'), rows: [], data };
     const [top] = products;
     return {
-      text: `En çok satan ürün ${top.product}: ${nf(top.quantity)} adet, ${fmt(top.revenue)}. ${nf(products.length)} ürün satıldı, ürün satış tutarı ${fmt(revenue)}. Sıra net satış adedine göredir.`,
+      text: say('En çok satan ürün {product}: {quantity} adet, {revenue}. {count} ürün satıldı, ürün satış tutarı {revenue2}. Sıra net satış adedine göredir.', { product: top.product, quantity: nf(top.quantity), revenue: fmt(top.revenue), count: nf(products.length), revenue2: fmt(revenue) }),
       rows: products.map((p) => [p.product, p.quantity, fmt(p.revenue), revenue > 0 ? pctText(p.sharePct) : '—']),
       data,
     };
@@ -232,19 +234,19 @@ const PRODUCTS = 50;
 /** İndirimler raporunun okuduğu en uzun dönem. */
 const DISCOUNT_DAYS = 365;
 const discounts: Run = async (kit, ctx) => {
-  if (spanDays(ctx.period) > DISCOUNT_DAYS) return refuse(`İndirimler raporu en fazla ${DISCOUNT_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.`);
+  if (spanDays(ctx.period) > DISCOUNT_DAYS) return refuse(say('İndirimler raporu en fazla {DISCOUNT_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.', { DISCOUNT_DAYS }));
   const [byName, byReason] = [{ groupBy: 'name' }, { groupBy: 'reason' }];
-  return kit.collect(['Dağılım', 'İndirim', 'Fiş', 'Tutar', 'Pay'], [kit.link('İndirimler', 'discounts', byName), kit.link('İndirimler · Neden', 'discounts', byReason)], { rows: 30 }, async (s, fmt) => {
+  return kit.collect([say('Dağılım'), say('İndirim'), say('Fiş'), say('Tutar'), say('Pay')], [kit.link(say('İndirimler'), 'discounts', byName), kit.link(say('İndirimler · Neden'), 'discounts', byReason)], { rows: 30 }, async (s, fmt) => {
     const [names, reasons] = [await kit.report('discounts', { ...byName, ...s.q }), await kit.report('discounts', { ...byReason, ...s.q })];
     const list = (r: ReportResult) => r.rows.map((x) => ({ name: String(x.label), receipts: num(x.receipts), discount: num(x.discount), sharePct: num(x.share) }));
     const [total, receipts, rate] = [num(names.totals?.discount), num(names.totals?.receipts), num(names.totals?.rate)];
     const data = { discount: total, receipts, ratePct: rate, byName: list(names).slice(0, 15), byReason: list(reasons).slice(0, 15) };
-    if (!names.rows.length) return { text: 'indirimli fiş yok.', rows: [], data };
+    if (!names.rows.length) return { text: say('indirimli fiş yok.'), rows: [], data };
     const [top] = data.byName;
-    const more = Math.max(names.rows.length, reasons.rows.length) > 15 ? ' Her dağılımın ilk 15 satırı gösteriliyor.' : '';
+    const more = Math.max(names.rows.length, reasons.rows.length) > 15 ? ' ' + say('Her dağılımın ilk 15 satırı gösteriliyor.') : '';
     return {
-      text: `İndirim toplamı ${fmt(total)}, ${nf(receipts)} fişte; indirim öncesi tutarın ${pctText(rate)} kadarı. En yüksek: ${top.name} ${fmt(top.discount)}.${more}`,
-      rows: [...data.byName.map((x): Cell[] => ['İndirim adı', x.name, x.receipts, fmt(x.discount), pctText(x.sharePct)]), ...data.byReason.map((x): Cell[] => ['Neden', x.name, x.receipts, fmt(x.discount), pctText(x.sharePct)])],
+      text: say('İndirim toplamı {total}, {receipts} fişte; indirim öncesi tutarın {rate} kadarı. En yüksek: {name} {discount}.{more}', { total: fmt(total), receipts: nf(receipts), rate: pctText(rate), name: top.name, discount: fmt(top.discount), more }),
+      rows: [...data.byName.map((x): Cell[] => [say('İndirim adı'), x.name, x.receipts, fmt(x.discount), pctText(x.sharePct)]), ...data.byReason.map((x): Cell[] => [say('Neden'), x.name, x.receipts, fmt(x.discount), pctText(x.sharePct)])],
       data,
     };
   });
@@ -253,18 +255,18 @@ const discounts: Run = async (kit, ctx) => {
 const CASH_OUT_KINDS: Record<string, string> = { OUT: 'Para çıkışı', DROP: 'Ara çekim', EXPENSE: 'Kasadan ödenen gider' };
 /** Kasa hareketleri ekranındaki çıkışlar; gün, hareketin bağlı olduğu kasa oturumunun iş günüdür. */
 const cashOut: Run = (kit, ctx) =>
-  kit.collect(['Şube', 'Çıkış türü', 'Adet', 'Tutar'], [{ label: 'Kasa hareketleri', path: '/panel/satis-ekrani/kasa' }], { idle: 'till', rows: BRANCH_ROWS }, async (s, fmt) => {
+  kit.collect([say('Şube'), say('Çıkış türü'), say('Adet'), say('Tutar')], [{ label: say('Kasa hareketleri'), path: '/panel/satis-ekrani/kasa' }], { idle: 'till', rows: BRANCH_ROWS }, async (s, fmt) => {
     const { from, to } = ctx.period;
     const branches = ctx.branches.filter((b) => (!s.q.branchId || b.id === s.q.branchId) && (!s.q.businessId || b.businessId === s.q.businessId));
     const names = new Map(branches.map((b) => [b.id, `${b.business} · ${b.name}`]));
     const raw = await kit.read((tx) => tx.$queryRaw<{ branch: string; kind: string; n: number; amount: number }[]>(Prisma.sql`${tillOut([...names.keys()], from, to)} ORDER BY amount DESC, branch, kind`));
-    const rows = raw.map((r) => ({ branch: names.get(r.branch)!, kind: CASH_OUT_KINDS[r.kind], count: r.n, amount: r.amount }));
+    const rows = raw.map((r) => ({ branch: names.get(r.branch)!, kind: say(CASH_OUT_KINDS[r.kind]), count: r.n, amount: r.amount }));
     const total = rows.reduce((a, r) => a + r.amount, 0);
-    const byKind = Object.values(CASH_OUT_KINDS).map((kind) => ({ kind, amount: rows.filter((r) => r.kind === kind).reduce((a, r) => a + r.amount, 0) })).filter((k) => k.amount);
+    const byKind = Object.values(CASH_OUT_KINDS).map((k) => say(k)).map((kind) => ({ kind, amount: rows.filter((r) => r.kind === kind).reduce((a, r) => a + r.amount, 0) })).filter((k) => k.amount);
     const data = { total, byKind, rows };
-    if (!rows.length) return { text: 'kasadan para çıkışı kaydı yok.', rows: [], data };
+    if (!rows.length) return { text: say('kasadan para çıkışı kaydı yok.'), rows: [], data };
     return {
-      text: `Kasadan çıkan para ${fmt(total)} (${byKind.map((k) => `${k.kind.toLocaleLowerCase('tr')} ${fmt(k.amount)}`).join(', ')}). Nakit iadeler ve ödenen bahşişler bu toplama girmez.`,
+      text: say('Kasadan çıkan para {total} ({byKind}). Nakit iadeler ve ödenen bahşişler bu toplama girmez.', { total: fmt(total), byKind: byKind.map((k) => `${inline(k.kind)} ${fmt(k.amount)}`).join(', ') }),
       rows: rows.map((r) => [r.branch, r.kind, r.count, fmt(r.amount)]),
       data,
     };
@@ -311,25 +313,25 @@ const staffProducts: Run = async (kit, ctx) => {
     SELECT DISTINCT COALESCE(i.staff_name, s.staff_name) AS name, COALESCE(i.staff_ref, s.staff_ref) AS ref FROM sales s JOIN sale_items i ON i.sale_id = s.id
     WHERE s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${from}::date AND ${to}::date AND s.status = 'COMPLETED' AND COALESCE(i.staff_name, s.staff_name) IS NOT NULL`));
   const named = ctx.person.length ? peopleNamed(ctx.person, [...new Set(people.map((p) => p.name))]) : [];
-  if (ctx.person.length && !named.length) return refuse(NO_PERSON);
-  if (named.length > 1) return refuse(MANY_PEOPLE);
+  if (ctx.person.length && !named.length) return refuse(say(NO_PERSON));
+  if (named.length > 1) return refuse(say(MANY_PEOPLE));
   if (named.length) {
     const refs = [...new Set(people.filter((p) => sameName(p.name, named[0]) && p.ref).map((p) => p.ref!))];
-    if (!refs.length) return refuse(NO_PERSON);
+    if (!refs.length) return refuse(say(NO_PERSON));
     // Rapor kişiyi kasadaki koduyla süzer; kod şubeden şubeye başka kişiye verilmiş olabilir.
-    if (people.some((p) => p.ref && refs.includes(p.ref) && !sameName(p.name, named[0]))) return refuse(SHARED_CODE);
+    if (people.some((p) => p.ref && refs.includes(p.ref) && !sameName(p.name, named[0]))) return refuse(say(SHARED_CODE));
     const params = { groupBy: 'product', staffs: refs.map(encodeURIComponent).join(',') };
-    return kit.collect(['Kişi', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', params)], { rows: 30 }, async (s, fmt) => {
+    return kit.collect([say('Kişi'), say('Ürün'), say('Adet'), say('Satış tutarı')], [kit.link(say('Satış sayıları'), 'sell-counts', params)], { rows: 30 }, async (s, fmt) => {
       const r = await kit.report('sell-counts', { ...params, ...s.q });
       const products = byQuantity(r);
       const [quantity, revenue] = [num(r.totals?.quantity), num(r.totals?.revenue)];
       const data = { productCount: products.length, quantity, revenue, products: products.slice(0, PRODUCTS) };
-      if (!products.length) return { text: 'bu kişinin kayıtlı ürün satışı yok.', rows: [], data };
-      return { text: `Bu kişi ${nf(products.length)} ürün sattı: ${nf(quantity)} adet, ${fmt(revenue)}. En çok ${products[0].product} (${nf(products[0].quantity)} adet).${refs.length > 1 ? ' Aynı adlı kişiler birlikte sayılır.' : ''}`, rows: products.map((p) => [named[0], p.product, p.quantity, fmt(p.revenue)]), data };
+      if (!products.length) return { text: say('bu kişinin kayıtlı ürün satışı yok.'), rows: [], data };
+      return { text: say('Bu kişi {count} ürün sattı: {quantity} adet, {revenue}. En çok {product} ({quantity2} adet).{part}', { count: nf(products.length), quantity: nf(quantity), revenue: fmt(revenue), product: products[0].product, quantity2: nf(products[0].quantity), part: refs.length > 1 ? ' ' + say('Aynı adlı kişiler birlikte sayılır.') : '' }), rows: products.map((p) => [named[0], p.product, p.quantity, fmt(p.revenue)]), data };
     });
   }
   const params = { groupBy: 'product', measure: 'quantity' as const };
-  return kit.collect(['Kişi', 'En çok sattığı ürünler', 'Toplam adet'], [kit.link('Personel dağılımı', 'staff-matrix', params)], { rows: PEOPLE_PER_PART }, async (s) => {
+  return kit.collect([say('Kişi'), say('En çok sattığı ürünler'), say('Toplam adet')], [kit.link(say('Personel dağılımı'), 'staff-matrix', params)], { rows: PEOPLE_PER_PART }, async (s) => {
     // Ekran ilk 15 ürünü ayrı gösterir; kişinin en çok sattığı ürün onların dışında olabilir.
     const r = await kit.report('staff-matrix', { ...params, ...s.q, limit: EXPORT_ROWS });
     const products = r.columns.filter((c) => c.key.startsWith('c_'));
@@ -337,8 +339,8 @@ const staffProducts: Run = async (kit, ctx) => {
     const list = r.rows.filter((x) => x.staff !== NO_STAFF && num(x.total) > 0).map((x) => ({ staff: String(x.staff), quantity: num(x.total), top: products.map((c) => ({ product: c.label, quantity: num(x[c.key]) })).filter((p) => p.quantity > 0).sort((a, b) => b.quantity - a.quantity).slice(0, TOP) }))
       .sort((a, b) => b.quantity - a.quantity || a.staff.localeCompare(b.staff, 'tr'));
     const data = { people: list.length, quantity: list.reduce((a, x) => a + x.quantity, 0), withoutStaff: unknown };
-    if (!list.length) return { text: 'personeli belli ürün satışı yok.', rows: [], data };
-    return { text: `${nf(list.length)} kişi ${nf(data.quantity)} adet ürün sattı.${unknown > 0 ? ` ${nf(unknown)} adet satışta personel bilgisi yok.` : ''} Tek kişinin bütün ürünleri için adını yazın.`, rows: list.map((x) => [x.staff, x.top.map((p) => `${p.product} (${nf(p.quantity)})`).join(', '), x.quantity]), data };
+    if (!list.length) return { text: say('personeli belli ürün satışı yok.'), rows: [], data };
+    return { text: say('{count} kişi {quantity} adet ürün sattı.{part} Tek kişinin bütün ürünleri için adını yazın.', { count: nf(list.length), quantity: nf(data.quantity), part: unknown > 0 ? ' ' + say('{unknown} adet satışta personel bilgisi yok.', { unknown: nf(unknown) }) : '' }), rows: list.map((x) => [x.staff, x.top.map((p) => `${p.product} (${nf(p.quantity)})`).join(', '), x.quantity]), data };
   });
 };
 
@@ -347,20 +349,20 @@ const HOURS_DAYS = 93;
 const signedHours = (minutes: number) => `${minutes > 0 ? '+' : minutes < 0 ? '-' : ''}${hoursText(Math.abs(minutes))}`;
 const staffHours: Run = async (kit, ctx) => {
   const { period } = ctx;
-  if (spanDays(period) > HOURS_DAYS) return refuse(`Çalışma saatleri raporu en fazla ${HOURS_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.`);
+  if (spanDays(period) > HOURS_DAYS) return refuse(say('Çalışma saatleri raporu en fazla {HOURS_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.', { HOURS_DAYS }));
   const r = await kit.hours({ from: period.from, to: period.to, branchIds: ctx.branches.map((b) => b.id) });
   const names = ctx.person.length ? peopleNamed(ctx.person, [...new Set(r.rows.map((x) => x.personName))]) : null;
-  if (names && !names.length) return refuse(NO_PERSON);
-  if (names && names.length > 1) return refuse(MANY_PEOPLE);
+  if (names && !names.length) return refuse(say(NO_PERSON));
+  if (names && names.length > 1) return refuse(say(MANY_PEOPLE));
   const rows = r.rows.filter((x) => (names ? sameName(x.personName, names[0]) : x.workedDays > 0 || x.plannedMinutes > 0)).sort((a, b) => b.activeMinutes - a.activeMinutes || a.personName.localeCompare(b.personName, 'tr'));
   const sum = (f: (x: (typeof rows)[number]) => number) => rows.reduce((a, x) => a + f(x), 0);
   const worked = rows.filter((x) => x.workedDays > 0).length;
   const data = { from: period.from, to: period.to, people: worked, activeMinutes: sum((x) => x.activeMinutes), breakMinutes: sum((x) => x.breakMinutes), plannedMinutes: sum((x) => x.plannedMinutes) };
-  const sources = [{ label: 'Çalışma saatleri', path: `/panel/calisma-saatleri?${new URLSearchParams({ from: period.from, to: period.to, ...(ctx.branches.length === 1 ? { branchId: ctx.branches[0].id } : {}) })}` }];
-  if (!rows.length) return { text: `${ctx.when}: tamamlanmış giriş-çıkış kaydı yok.`, sources, data };
+  const sources = [{ label: say('Çalışma saatleri'), path: `/panel/calisma-saatleri?${new URLSearchParams({ from: period.from, to: period.to, ...(ctx.branches.length === 1 ? { branchId: ctx.branches[0].id } : {}) })}` }];
+  if (!rows.length) return { text: say('{when}: tamamlanmış giriş-çıkış kaydı yok.', { when: ctx.when }), sources, data };
   return {
-    text: `${ctx.when}: ${nf(worked)} kişi toplam ${hoursText(data.activeMinutes)} çalıştı (mola hariç); planlanan ${hoursText(data.plannedMinutes)}. Çıkışı girilmemiş kayıtlar sayılmaz.${rows.length > HOURS_ROWS ? ` Tabloda ilk ${HOURS_ROWS} kişi gösteriliyor.` : ''}`,
-    table: { columns: ['Kişi', 'Gün', 'Çalıştığı', 'Mola', 'Planlanan', 'Fark'], rows: rows.slice(0, HOURS_ROWS).map((x) => [x.personName, x.workedDays, hoursText(x.activeMinutes), hoursText(x.breakMinutes), hoursText(x.plannedMinutes), signedHours(x.differenceMinutes)]) },
+    text: say('{when}: {worked} kişi toplam {activeMinutes} çalıştı (mola hariç); planlanan {plannedMinutes}. Çıkışı girilmemiş kayıtlar sayılmaz.{part}', { when: ctx.when, worked: nf(worked), activeMinutes: hoursText(data.activeMinutes), plannedMinutes: hoursText(data.plannedMinutes), part: rows.length > HOURS_ROWS ? ' ' + say('Tabloda ilk {HOURS_ROWS} kişi gösteriliyor.', { HOURS_ROWS }) : '' }),
+    table: { columns: [say('Kişi'), say('Gün'), say('Çalıştığı'), say('Mola'), say('Planlanan'), say('Fark')], rows: rows.slice(0, HOURS_ROWS).map((x) => [x.personName, x.workedDays, hoursText(x.activeMinutes), hoursText(x.breakMinutes), hoursText(x.plannedMinutes), signedHours(x.differenceMinutes)]) },
     rowCount: rows.length,
     sources,
     data,
@@ -375,9 +377,9 @@ const DEVIATION_PCT = 30;
 const weeklyDeviations: Run = (kit, ctx) => {
   const { period } = ctx;
   const before = { from: addDays(period.from, -7), to: addDays(period.to, -7) };
-  const sources = [kit.link('Gün defteri', 'ledger'), kit.link('Gün defteri · Önceki hafta', 'ledger', {}, before)];
-  const note = period.running ? 'Bugün henüz bitmediği için sapma sayılmaz; haftalık tutarlar gün sonunda değişebilir.' : undefined;
-  return kit.collect(['Gün', 'Net ciro', 'Önceki hafta aynı gün', 'Değişim', 'İptal', 'İndirim', 'Silinen'], sources, { range: { from: before.from, to: period.to }, note }, async (s, fmt) => {
+  const sources = [kit.link(say('Gün defteri'), 'ledger'), kit.link(say('Gün defteri · Önceki hafta'), 'ledger', {}, before)];
+  const note = period.running ? say('Bugün henüz bitmediği için sapma sayılmaz; haftalık tutarlar gün sonunda değişebilir.') : undefined;
+  return kit.collect([say('Gün'), say('Net ciro'), say('Önceki hafta aynı gün'), say('Değişim'), say('İptal'), say('İndirim'), say('Silinen')], sources, { range: { from: before.from, to: period.to }, note }, async (s, fmt) => {
     const [now, old] = [await kit.report('ledger', s.q), await kit.report('ledger', s.q, before)];
     const of = (r: ReportResult, day: string) => {
       const x = r.rows.find((y) => y.day === day);
@@ -392,16 +394,16 @@ const weeklyDeviations: Run = (kit, ctx) => {
     const total = (r: ReportResult) => ({ net: num(r.totals?.net), cancelled: num(r.totals?.cancelled), discount: num(r.totals?.discount), removed: num(r.totals?.removed) + num(r.totals?.waste) });
     const [t, p] = [total(now), total(old)];
     const data = { ...t, previous: p, previousFrom: before.from, previousTo: before.to, deviationPct: DEVIATION_PCT, days };
-    if (!now.rows.length && !old.rows.length) return { text: 'bu hafta da önceki hafta da kayıtlı satış yok.', rows: [], data };
+    if (!now.rows.length && !old.rows.length) return { text: say('bu hafta da önceki hafta da kayıtlı satış yok.'), rows: [], data };
     const off = days.filter((d) => d.deviates);
     const versus = (label: string, a: number, b: number) => {
       const pct = b > 0 ? change(a, b) : null;
-      return `${label} ${fmt(a)} (önceki hafta ${fmt(b)}${pct === null ? '' : `, ${signedPct(pct)}`})`;
+      return say('{label} {a} (önceki hafta {b}{part})', { label, a: fmt(a), b: fmt(b), part: pct === null ? '' : `, ${signedPct(pct)}` });
     };
     return {
-      text: `${off.length ? `${nf(off.length)} günde net ciro önceki haftanın aynı gününden en az ${pctText(DEVIATION_PCT)} ayrıldı ya da karşılaştırılacak satış yoktu: ${off.map((d) => `${dayText(d.day)} ${d.changePct === null ? `${fmt(d.net)} (önceki hafta satış yok)` : signedPct(d.changePct)}`).join(', ')}.` : `Hiçbir günün net cirosu önceki haftanın aynı gününden ${pctText(DEVIATION_PCT)} ayrılmadı.`} ` +
-        `${versus('Net ciro', t.net, p.net)}; ${versus('iptal', t.cancelled, p.cancelled)}; ${versus('indirim', t.discount, p.discount)}; ${versus('silinen ürün', t.removed, p.removed)}.`,
-      rows: days.map((d) => [dayText(d.day), d.receipts || d.net ? fmt(d.net) : 'Satış yok', d.previousReceipts || d.previousNet ? fmt(d.previousNet) : 'Satış yok', d.changePct === null ? '—' : signedPct(d.changePct), fmt(d.cancelled), fmt(d.discount), fmt(d.removed)]),
+      text: `${off.length ? say('{count} günde net ciro önceki haftanın aynı gününden en az {DEVIATION_PCT} ayrıldı ya da karşılaştırılacak satış yoktu: {off}.', { count: nf(off.length), DEVIATION_PCT: pctText(DEVIATION_PCT), off: off.map((d) => `${dayText(d.day)} ${d.changePct === null ? say('{net} (önceki hafta satış yok)', { net: fmt(d.net) }) : signedPct(d.changePct)}`).join(', ') }) : say('Hiçbir günün net cirosu önceki haftanın aynı gününden {DEVIATION_PCT} ayrılmadı.', { DEVIATION_PCT: pctText(DEVIATION_PCT) })} ` +
+        `${versus(say('Net ciro'), t.net, p.net)}; ${versus(inline(say('İptal')), t.cancelled, p.cancelled)}; ${versus(inline(say('İndirim')), t.discount, p.discount)}; ${versus(say('silinen ürün'), t.removed, p.removed)}.`,
+      rows: days.map((d) => [dayText(d.day), d.receipts || d.net ? fmt(d.net) : say('Satış yok'), d.previousReceipts || d.previousNet ? fmt(d.previousNet) : say('Satış yok'), d.changePct === null ? '—' : signedPct(d.changePct), fmt(d.cancelled), fmt(d.discount), fmt(d.removed)]),
       data,
     };
   });
@@ -410,15 +412,15 @@ const weeklyDeviations: Run = (kit, ctx) => {
 // ---- Veri alanları: seçenek, paket servis, masa, müşteri ----
 
 const optionSales: Run = (kit) => {
-  return kit.collect(['Seçim grubu', 'Seçenek', 'Adet', 'Grup içi pay', 'Ek ciro'], [kit.link('Seçenek satışları', 'option-sales')], { rows: 30 }, async (s, fmt) => {
+  return kit.collect([say('Seçim grubu'), say('Seçenek'), say('Adet'), say('Grup içi pay'), say('Ek ciro')], [kit.link(say('Seçenek satışları'), 'option-sales')], { rows: 30 }, async (s, fmt) => {
     const r = await kit.report('option-sales', s.q);
     const list = r.rows.map((x) => ({ group: String(x.group), option: String(x.option), quantity: num(x.quantity), sharePct: num(x.share), extra: num(x.extra) }))
       .sort((a, b) => b.quantity - a.quantity || b.extra - a.extra || a.option.localeCompare(b.option, 'tr'));
     const data = { quantity: num(r.totals?.quantity), extra: num(r.totals?.extra), options: list.slice(0, PRODUCTS) };
-    if (!list.length) return { text: 'seçenekli satış kaydı yok. Yalnız satış ekranında seçilen seçenekler sayılır.', rows: [], data };
+    if (!list.length) return { text: say('seçenekli satış kaydı yok. Yalnız satış ekranında seçilen seçenekler sayılır.'), rows: [], data };
     const [top] = list;
     return {
-      text: `En çok seçilen ${top.option} (${top.group}): ${nf(top.quantity)} adet. Toplam ${nf(data.quantity)} seçim, seçeneklerden ek ciro ${fmt(data.extra)}. Yalnız satış ekranında seçilenler sayılır.`,
+      text: say('En çok seçilen {option} ({group}): {quantity} adet. Toplam {quantity2} seçim, seçeneklerden ek ciro {extra}. Yalnız satış ekranında seçilenler sayılır.', { option: top.option, group: top.group, quantity: nf(top.quantity), quantity2: nf(data.quantity), extra: fmt(data.extra) }),
       rows: list.map((x) => [x.group, x.option, x.quantity, pctText(x.sharePct), fmt(x.extra)]),
       data,
     };
@@ -426,7 +428,7 @@ const optionSales: Run = (kit) => {
 };
 
 const deliverySales: Run = (kit) =>
-  kit.collect(['Platform ya da kanal', 'Tür', 'Fiş', 'Ciro', 'Tahmini komisyon', 'Komisyon sonrası'], [kit.link('Satış kanalları', 'channels')], {}, async (s, fmt) => {
+  kit.collect([say('Platform ya da kanal'), say('Tür'), say('Fiş'), say('Ciro'), say('Tahmini komisyon'), say('Komisyon sonrası')], [kit.link(say('Satış kanalları'), 'channels')], {}, async (s, fmt) => {
     const r = await kit.report('channels', s.q);
     const of = (group: string) => r.rows.find((x) => x.group === group);
     const [market, own] = [of('market'), of('own')];
@@ -435,11 +437,11 @@ const deliverySales: Run = (kit) =>
       .map((x) => ({ label: String(x.label), type: String(x.type), receipts: num(x.receipts), net: num(x.net), commission: x.after === null ? null : num(x.commission), after: x.after === null ? null : num(x.after) }));
     const sharePct = all > 0 ? Math.round((net / all) * 1000) / 10 : null;
     const data = { net, receipts, sharePct, marketplace: { net: num(market?.net), receipts: num(market?.receipts) }, own: { net: num(own?.net), receipts: num(own?.receipts) }, platforms };
-    if (!platforms.length) return { text: 'paket servis satışı yok.', rows: [], data };
-    const missing = platforms.some((x) => x.after === null) ? ' Komisyon oranı girilmemiş platformun komisyonu hesaplanmadı.' : '';
+    if (!platforms.length) return { text: say('paket servis satışı yok.'), rows: [], data };
+    const missing = platforms.some((x) => x.after === null) ? ' ' + say('Komisyon oranı girilmemiş platformun komisyonu hesaplanmadı.') : '';
     return {
-      text: `Paket servis cirosu ${fmt(net)}, ${nf(receipts)} fiş${sharePct === null ? '' : `; cironun ${pctText(sharePct)} kadarı`}. Pazaryeri ${fmt(num(market?.net))}, komisyonsuz ${fmt(num(own?.net))}.${missing}`,
-      rows: platforms.map((x) => [x.label, x.type, x.receipts, fmt(x.net), x.commission === null ? '—' : fmt(x.commission), x.after === null ? '—' : fmt(x.after)]),
+      text: say('Paket servis cirosu {net}, {receipts} fiş{part}. Pazaryeri {num}, komisyonsuz {num2}.{missing}', { net: fmt(net), receipts: nf(receipts), part: sharePct === null ? '' : say('; cironun {sharePct} kadarı', { sharePct: pctText(sharePct) }), num: fmt(num(market?.net)), num2: fmt(num(own?.net)), missing }),
+      rows: platforms.map((x) => [say(x.label), say(x.type), x.receipts, fmt(x.net), x.commission === null ? '—' : fmt(x.commission), x.after === null ? '—' : fmt(x.after)]),
       data,
     };
   });
@@ -447,16 +449,16 @@ const deliverySales: Run = (kit) =>
 const LATEST = 15;
 const stampText = (v: unknown) => (v ? `${dayText(String(v).slice(0, 10))} ${String(v).slice(11, 16)}` : '—');
 const tableHistory: Run = (kit) =>
-  kit.collect(['Masa', 'Şube', 'Kapanış', 'Süre', 'Kişi', 'Tutar', 'Durum'], [kit.link('Masa geçmişi', 'table-history')], {}, async (s, fmt) => {
+  kit.collect([say('Masa'), say('Şube'), say('Kapanış'), say('Süre'), say('Kişi'), say('Tutar'), say('Durum')], [kit.link(say('Masa geçmişi'), 'table-history')], {}, async (s, fmt) => {
     const r = await kit.report('table-history', { ...s.q, limit: LATEST });
     const card = (key: string) => r.cards?.find((c) => c.key === key)?.value;
     const [count, receipts, net, guests, minutes] = [num(r.count), num(card('receipts')), num(card('net')), num(card('guests')), card('minutes')];
     const latest = r.rows.slice(0, LATEST).map((x) => ({ table: String(x.table), branch: String(x.branch), closed: x.closed as string | null, minutes: x.minutes === null ? null : num(x.minutes), guests: x.guests === null ? null : num(x.guests), total: num(x.total), status: String(x.status) }));
     const data = { count, receipts, net, guests, avgMinutes: minutes ?? null, latest };
-    if (!count) return { text: 'masalı adisyon kaydı yok.', rows: [], data };
+    if (!count) return { text: say('masalı adisyon kaydı yok.'), rows: [], data };
     return {
-      text: `${nf(count)} masalı adisyon; kapanan ${nf(receipts)}, ciro ${fmt(net)}, ${nf(guests)} kişi${minutes === null || minutes === undefined ? '' : `, ortalama oturma ${hoursText(num(minutes))}`}.${count > latest.length ? ` Tabloda en son ${LATEST} adisyon gösteriliyor.` : ''}`,
-      rows: latest.map((x) => [x.table, x.branch, stampText(x.closed), x.minutes === null ? '—' : hoursText(x.minutes), x.guests ?? '—', fmt(x.total), x.status]),
+      text: say('{count} masalı adisyon; kapanan {receipts}, ciro {net}, {guests} kişi{part}.{part2}', { count: nf(count), receipts: nf(receipts), net: fmt(net), guests: nf(guests), part: minutes === null || minutes === undefined ? '' : say(', ortalama oturma {num}', { num: hoursText(num(minutes)) }), part2: count > latest.length ? ' ' + say('Tabloda en son {LATEST} adisyon gösteriliyor.', { LATEST }) : '' }),
+      rows: latest.map((x) => [x.table, x.branch, stampText(x.closed), x.minutes === null ? '—' : hoursText(x.minutes), x.guests ?? '—', fmt(x.total), say(x.status)]),
       data,
     };
   });
@@ -476,19 +478,19 @@ const customerTransactions: Run = async (kit, ctx) => {
     for (const kind of Object.keys(counts) as (keyof typeof counts)[]) counts[kind] += (await kit.loyalty({ ...q, kind, limit: 1 })).total;
     for (const t of list.items) {
       const at = new Date(t.createdAt);
-      const when = at.toLocaleString('tr-TR', { timeZone: b.tz, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-      items.push({ at, row: [when, t.memberName ?? '—', LOYALTY_KINDS[t.kind as keyof typeof LOYALTY_KINDS] + (t.reversed ? ' (geri alındı)' : ''), t.points, t.amount === null ? '—' : money(t.amount, b.currency), t.branchName ?? '—'] });
+      const when = at.toLocaleString(answerLocale(), { timeZone: b.tz, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      items.push({ at, row: [when, t.memberName ?? '—', say(LOYALTY_KINDS[t.kind as keyof typeof LOYALTY_KINDS]) + (t.reversed ? ' ' + say('(geri alındı)') : ''), t.points, t.amount === null ? '—' : money(t.amount, b.currency), t.branchName ?? '—'] });
     }
   }
   const total = Object.values(counts).reduce((a, n) => a + n, 0);
-  const sources = [{ label: 'Sadakat hareketleri', path: '/panel/sadakat/hareketler' }];
-  const more = businesses.length > LOYALTY_BUSINESSES ? ` İlk ${LOYALTY_BUSINESSES} işletme okundu; diğerleri için işletmenin adını yazın.` : '';
+  const sources = [{ label: say('Sadakat hareketleri'), path: '/panel/sadakat/hareketler' }];
+  const more = businesses.length > LOYALTY_BUSINESSES ? ' ' + say('İlk {LOYALTY_BUSINESSES} işletme okundu; diğerleri için işletmenin adını yazın.', { LOYALTY_BUSINESSES }) : '';
   const data = { from, to, total, earned: counts.EARN, redeemed: counts.REDEEM, adjusted: counts.ADJUST, expired: counts.EXPIRE };
-  if (!total) return { text: `${ctx.when}: müşterilerin sadakat işlemi yok.${more}`, sources, data };
+  if (!total) return { text: say('{when}: müşterilerin sadakat işlemi yok.{more}', { when: ctx.when, more }), sources, data };
   items.sort((a, b) => b.at.getTime() - a.at.getTime());
   return {
-    text: `${ctx.when}: ${nf(total)} sadakat işlemi: ${(Object.keys(counts) as (keyof typeof counts)[]).filter((k) => counts[k]).map((k) => `${nf(counts[k])} ${LOYALTY_KINDS[k].toLocaleLowerCase('tr')}`).join(', ')}. Geri alınan işlemler de sayılır.${total > LATEST ? ` Tabloda en son ${LATEST} işlem gösteriliyor.` : ''}${more}`,
-    table: { columns: ['Zaman', 'Müşteri', 'İşlem', 'Puan', 'Tutar', 'Şube'], rows: items.slice(0, LATEST).map((x) => x.row) },
+    text: say('{when}: {total} sadakat işlemi: {part}. Geri alınan işlemler de sayılır.{part2}{more}', { when: ctx.when, total: nf(total), part: (Object.keys(counts) as (keyof typeof counts)[]).filter((k) => counts[k]).map((k) => `${nf(counts[k])} ${inline(say(LOYALTY_KINDS[k]))}`).join(', '), part2: total > LATEST ? ' ' + say('Tabloda en son {LATEST} işlem gösteriliyor.', { LATEST }) : '', more }),
+    table: { columns: [say('Zaman'), say('Müşteri'), say('İşlem'), say('Puan'), say('Tutar'), say('Şube')], rows: items.slice(0, LATEST).map((x) => x.row) },
     rowCount: total,
     sources,
     data,
@@ -507,9 +509,9 @@ interface AppBusiness { id: string; name: string; tz: string; money: (minor: num
  */
 const overApps = (run: (tx: Tx, b: AppBusiness, ctx: Ctx) => Promise<Part>, columns: string[]): Run => async (kit, ctx) => {
   const refuse = (text: string): Answer => ({ text, sources: [], denied: true });
-  if (ctx.branch) return refuse('Mobil uygulama sayıları şubelere ayrılmaz; şube adı yazmadan, işletmenin tamamı için sorabilirsiniz.');
+  if (ctx.branch) return refuse(say('Mobil uygulama sayıları şubelere ayrılmaz; şube adı yazmadan, işletmenin tamamı için sorabilirsiniz.'));
   const ids = [...new Set(ctx.branches.map((b) => b.businessId))].filter((id) => ctx.access.coversBusiness('LOYALTY_MANAGE', id));
-  if (!ids.length) return refuse('Mobil uygulama sayılarını görmek için işletmenin tamamında sadakat yetkisi gerekir.');
+  if (!ids.length) return refuse(say('Mobil uygulama sayılarını görmek için işletmenin tamamında sadakat yetkisi gerekir.'));
   const shown = ids.slice(0, APP_BUSINESSES);
   const parts = await kit.read(async (tx) => {
     const found = await tx.business.findMany({ where: { id: { in: shown } }, select: { id: true, name: true, timezone: true, currency: true }, orderBy: { name: 'asc' } });
@@ -520,9 +522,9 @@ const overApps = (run: (tx: Tx, b: AppBusiness, ctx: Ctx) => Promise<Part>, colu
   const many = parts.length > 1;
   const rows = parts.flatMap((p) => p.part.rows);
   return {
-    text: `${ctx.when}: ${parts.map((p) => (many ? `${p.name}: ` : '') + p.part.text).join(' ')}${ids.length > shown.length ? ` İlk ${APP_BUSINESSES} işletme okundu; diğerleri için işletmenin adını yazın.` : ''}`,
-    table: rows.length ? { columns, rows } : undefined,
-    sources: [{ label: 'Mobil uygulama raporu', path: '/panel/sadakat/mobil-uygulama' }],
+    text: `${ctx.when}: ${parts.map((p) => (many ? `${p.name}: ` : '') + p.part.text).join(' ')}${ids.length > shown.length ? ' ' + say('İlk {APP_BUSINESSES} işletme okundu; diğerleri için işletmenin adını yazın.', { APP_BUSINESSES }) : ''}`,
+    table: rows.length ? { columns: columns.map((c) => say(c)), rows } : undefined,
+    sources: [{ label: say('Mobil uygulama raporu'), path: '/panel/sadakat/mobil-uygulama' }],
     data: { from: ctx.period.from, to: ctx.period.to, unit: 'minor', results: parts.map((p) => ({ business: p.name, currency: p.currency, ...p.part.data })) },
   };
 };
@@ -536,20 +538,20 @@ const appUsage = overApps(async (tx, b, ctx) => {
   const any = used || orders || installs || sales;
   return {
     text: any
-      ? `mobil uygulamayı ${nf(used)} üye kullandı (önceki dönem ${nf(before)}); ${nf(newUsers)} yeni kullanıcı, ${nf(installs)} bildirim açan kurulum. Uygulamadan ${nf(orders)} sipariş, iadesi düşülmüş satış ${b.money(sales)}.`
-      : 'mobil uygulama kullanımı yok.',
+      ? say('mobil uygulamayı {used} üye kullandı (önceki dönem {before}); {newUsers} yeni kullanıcı, {installs} bildirim açan kurulum. Uygulamadan {orders} sipariş, iadesi düşülmüş satış {sales}.', { used: nf(used), before: nf(before), newUsers: nf(newUsers), installs: nf(installs), orders: nf(orders), sales: b.money(sales) })
+      : say('mobil uygulama kullanımı yok.'),
     rows: any ? [[b.name, used, before, newUsers, installs, orders, b.money(sales)]] : [],
     data: { activeMembers: used, previousActiveMembers: before, newUsers, installs, orders, sales },
   };
-}, ['İşletme', 'Kullanan üye', 'Önceki dönem', 'Yeni kullanıcı', 'Kurulum', 'Sipariş', 'Satış']);
+}, ['İşletme', 'Kullanan üye', 'Önceki dönem', 'Yeni kullanıcı', 'Uygulama kurulumu', 'Sipariş', 'Satış']);
 
 const appPayments = overApps(async (tx, b, ctx) => {
   const p = await paymentSummary(tx, b.id, b.tz, ctx.period.from, ctx.period.to);
   const any = p.count || p.refunds || p.pendingRefunds;
   return {
     text: any
-      ? `uygulamadan ${nf(p.count)} ödeme, ${b.money(p.total)} (${nf(p.payers)} üye). İade ${b.money(p.refundTotal)}, kalan ${b.money(p.net)}.${p.pendingRefunds ? ` Bankadan sonucu beklenen ${nf(p.pendingRefunds)} iade (${b.money(p.pendingRefundTotal)}) düşülmedi.` : ''}`
-      : 'uygulamadan alınan ödeme yok.',
+      ? say('uygulamadan {count} ödeme, {total} ({payers} üye). İade {refundTotal}, kalan {net}.{part}', { count: nf(p.count), total: b.money(p.total), payers: nf(p.payers), refundTotal: b.money(p.refundTotal), net: b.money(p.net), part: p.pendingRefunds ? ' ' + say('Bankadan sonucu beklenen {pendingRefunds} iade ({pendingRefundTotal}) düşülmedi.', { pendingRefunds: nf(p.pendingRefunds), pendingRefundTotal: b.money(p.pendingRefundTotal) }) : '' })
+      : say('uygulamadan alınan ödeme yok.'),
     rows: any ? [[b.name, p.count, p.payers, b.money(p.total), p.refunds, b.money(p.refundTotal), b.money(p.net)]] : [],
     data: { ...p },
   };
@@ -561,8 +563,8 @@ const appProductSales = overApps(async (tx, b, ctx) => {
   const list = products.slice(0, APP_PRODUCTS);
   return {
     text: list.length
-      ? `mobil uygulamadan en çok satılan: ${list.slice(0, TOP).map((p) => `${p.product} (${nf(p.quantity)} adet)`).join(', ')}. İadeler düşüldü.${products.length > list.length ? ` Tabloda ilk ${APP_PRODUCTS} ürün gösteriliyor.` : ''}`
-      : 'uygulamadan satılan ürün yok.',
+      ? say('mobil uygulamadan en çok satılan: {list}. İadeler düşüldü.{part}', { list: list.slice(0, TOP).map((p) => say('{product} ({quantity} adet)', { product: p.product, quantity: nf(p.quantity) })).join(', '), part: products.length > list.length ? ' ' + say('Tabloda ilk {APP_PRODUCTS} ürün gösteriliyor.', { APP_PRODUCTS }) : '' })
+      : say('uygulamadan satılan ürün yok.'),
     rows: list.map((p): Cell[] => [b.name, p.product, p.quantity, b.money(p.revenue)]),
     data: { products: list },
   };
@@ -579,11 +581,11 @@ const staffDemographics: Run = async (kit, ctx) => {
   const left = ctx.branches.filter((b) => !ctx.access.coversBranch('SALES_VIEW', { id: b.id, businessId: b.businessId })).length;
   return {
     text: `${ctx.when}: ` + (groups.length
-      ? `${typeof total === 'number' ? nf(total) : total} personel; yaş bandı, cinsiyet, medeni durum, eğitim, kıdem ve rol dağılımı tabloda. 3 kişiden az olan gruplar gizlidir.`
-      : total === 0 ? 'etkin personel yok.' : 'bu kapsamda 3 kişiden az personel var; gizlilik için dağılım gösterilmez.') +
-      (left ? ` Satışını göremediğiniz ${nf(left)} şube sayılmadı.` : ''),
-    table: groups.length ? { columns: ['Boyut', 'Grup', 'Kişi', 'Pay'], rows: groups.map((g) => [g.dimension, g.group, g.count ?? 'Gizli', g.sharePct === null ? 'Gizli' : pctText(g.sharePct)]) } : undefined,
-    sources: [kit.link('Personel demografisi', 'staff-demographics')],
+      ? say('{part} personel; yaş bandı, cinsiyet, medeni durum, eğitim, kıdem ve rol dağılımı tabloda. 3 kişiden az olan gruplar gizlidir.', { part: typeof total === 'number' ? nf(total) : total })
+      : total === 0 ? say('etkin personel yok.') : say('bu kapsamda 3 kişiden az personel var; gizlilik için dağılım gösterilmez.')) +
+      (left ? ' ' + say('Satışını göremediğiniz {left} şube sayılmadı.', { left: nf(left) }) : ''),
+    table: groups.length ? { columns: [say('Boyut'), say('Grup'), say('Kişi'), say('Pay')], rows: groups.map((g) => [groupName(currentLanguage(), g.dimension), groupName(currentLanguage(), g.group), g.count ?? say('Gizli'), g.sharePct === null ? say('Gizli') : pctText(g.sharePct)]) } : undefined,
+    sources: [kit.link(say('Personel demografisi'), 'staff-demographics')],
     data: { groups },
   };
 };
@@ -591,8 +593,8 @@ const staffDemographics: Run = async (kit, ctx) => {
 const BUYERS = 30;
 /** Mal girişini kaydeden ve satın alma siparişini açan kişi. Siparişin teslimi de mal girişidir: iki tutar toplanmaz. */
 const staffPurchases: Run = (kit, ctx) => {
-  const sources = [{ label: 'Mal girişleri', path: '/panel/stok/giris' }, { label: 'Satın alma', path: '/panel/stok/satin-alma' }];
-  return kit.collect(['Kişi', 'Mal girişi', 'Giriş tutarı', 'Satın alma siparişi', 'Sipariş tutarı'], sources, { idle: 'purchase', rows: BUYERS }, async (s, fmt) => {
+  const sources = [{ label: say('Mal girişleri'), path: '/panel/stok/giris' }, { label: say('Satın alma'), path: '/panel/stok/satin-alma' }];
+  return kit.collect([say('Kişi'), say('Mal girişi'), say('Giriş tutarı'), say('Satın alma siparişi'), say('Sipariş tutarı')], sources, { idle: 'purchase', rows: BUYERS }, async (s, fmt) => {
     const ids = ctx.branches.filter((b) => !s.q.businessId || b.businessId === s.q.businessId).map((b) => b.id);
     const inRange = (col: string) => Prisma.sql`branch_id = ANY(${ids}::uuid[]) AND ${Prisma.raw(col)} BETWEEN ${ctx.period.from}::date AND ${ctx.period.to}::date`;
     const people = await kit.read((tx) => tx.$queryRaw<{ name: string; entries: number; entered: number; orders: number; ordered: number }[]>(Prisma.sql`
@@ -606,8 +608,8 @@ const staffPurchases: Run = (kit, ctx) => {
     const totals = { entries: sum('entries'), entered: sum('entered'), orders: sum('orders'), ordered: sum('ordered') };
     return {
       text: people.length
-        ? `${nf(people.length)} kişi: ${nf(totals.entries)} mal girişi, ${fmt(totals.entered)}; ${nf(totals.orders)} satın alma siparişi, ${fmt(totals.ordered)}. Siparişin teslimi mal girişine de yazılır, iki tutar toplanmaz. Fiyatı girilmeyen ürün tutara girmez.`
-        : 'mal girişi ya da satın alma siparişi yok.',
+        ? say('{count} kişi: {entries} mal girişi, {entered}; {orders} satın alma siparişi, {ordered}. Siparişin teslimi mal girişine de yazılır, iki tutar toplanmaz. Fiyatı girilmeyen ürün tutara girmez.', { count: nf(people.length), entries: nf(totals.entries), entered: fmt(totals.entered), orders: nf(totals.orders), ordered: fmt(totals.ordered) })
+        : say('mal girişi ya da satın alma siparişi yok.'),
       rows: people.map((p) => [p.name, p.entries, fmt(p.entered), p.orders, fmt(p.ordered)]),
       data: totals,
     };
@@ -633,7 +635,7 @@ const menuSuggestions: Run = (kit, ctx) => {
   // Maliyet stok verisidir: dış bağlantıya yalnız o grup izinliyse verilir.
   const allowed = !ctx.categories.length || ctx.categories.includes('OPERATIONS');
   const params = { groupBy: 'product', ...(allowed ? { cost: 'yes' as const } : {}) };
-  return kit.collect(['Ürün', 'Gerekçe', 'Öneri', 'Adet', 'Satış tutarı', 'Marj'], [kit.link('Satış sayıları', 'sell-counts', params)], { rows: SUGGESTIONS }, async (s, fmt) => {
+  return kit.collect([say('Ürün'), say('Gerekçe'), say('Öneri'), say('Adet'), say('Satış tutarı'), say('Marj')], [kit.link(say('Satış sayıları'), 'sell-counts', params)], { rows: SUGGESTIONS }, async (s, fmt) => {
     const r = await kit.report('sell-counts', { ...params, ...s.q });
     const state = allowed ? (r.costInfo?.state ?? 'NO_PERMISSION') : 'CONNECTION';
     const known = state === 'OK';
@@ -647,23 +649,23 @@ const menuSuggestions: Run = (kit, ctx) => {
       const lowSales = sold.length >= MIN_PRODUCTS && x.quantity < average * LOW_SALES;
       const lowMargin = x.marginPct !== null && (x.marginPct <= 0 || (menuMargin !== null && x.marginPct <= menuMargin - LOW_MARGIN_POINTS));
       const reasons = [
-        ...(lowSales ? [`Az satıyor: ${nf(x.quantity)} adet, ürün başına ortalama ${nf(average)}`] : []),
-        ...(lowMargin ? [`Marjı düşük: ${pctText(x.marginPct!)}${menuMargin === null ? '' : `, menü ortalaması ${pctText(menuMargin)}`}`] : []),
+        ...(lowSales ? [say('Az satıyor: {quantity} adet, ürün başına ortalama {average}', { quantity: nf(x.quantity), average: nf(average) })] : []),
+        ...(lowMargin ? [say('Marjı düşük: {marginPct}{part}', { marginPct: pctText(x.marginPct!), part: menuMargin === null ? '' : say(', menü ortalaması {menuMargin}', { menuMargin: pctText(menuMargin) }) })] : []),
       ];
-      const advice = lowSales && lowMargin ? 'Menüde kalmasını gözden geçirin' : lowMargin ? 'Fiyatını ya da reçetesini gözden geçirin' : 'Öne çıkarın ya da menüdeki yerini gözden geçirin';
+      const advice = lowSales && lowMargin ? say('Menüde kalmasını gözden geçirin') : lowMargin ? say('Fiyatını ya da reçetesini gözden geçirin') : say('Öne çıkarın ya da menüdeki yerini gözden geçirin');
       return { ...x, lowSales, lowMargin, reasons, advice };
     }).filter((x) => x.reasons.length)
       .sort((a, b) => Number(b.lowSales && b.lowMargin) - Number(a.lowSales && a.lowMargin) || Number(b.lowMargin) - Number(a.lowMargin) || (a.lowMargin ? a.marginPct! - b.marginPct! : a.quantity - b.quantity) || a.product.localeCompare(b.product, 'tr'));
     const [slow, thin] = [list.filter((x) => x.lowSales).length, list.filter((x) => x.lowMargin).length];
     const data = { products: sold.length, averageQuantity: average, menuMarginPct: menuMargin, unknownCost: known ? unknown : null, costState: state, lowSalesShare: LOW_SALES, lowMarginPoints: LOW_MARGIN_POINTS, suggestions: list.slice(0, SUGGESTIONS) };
-    if (!sold.length) return { text: 'kayıtlı ürün satışı yok; öneri çıkarılamıyor.', rows: [], data };
+    if (!sold.length) return { text: say('kayıtlı ürün satışı yok; öneri çıkarılamıyor.'), rows: [], data };
     const margin = known
-      ? unknown ? `Maliyeti tam bilinmeyen ${nf(unknown)} ürün marj önerisine girmedi.` : ''
-      : NO_MARGIN[state] ?? 'Marj önerisi verilmedi: maliyet, bu bağlantının izinli grupları dışında.';
-    const few = sold.length < MIN_PRODUCTS ? ` Az satan ürün için en az ${MIN_PRODUCTS} ürünün satışı gerekir.` : '';
+      ? unknown ? say('Maliyeti tam bilinmeyen {unknown} ürün marj önerisine girmedi.', { unknown: nf(unknown) }) : ''
+      : say(NO_MARGIN[state] ?? 'Marj önerisi verilmedi: maliyet, bu bağlantının izinli grupları dışında.');
+    const few = sold.length < MIN_PRODUCTS ? ' ' + say('Az satan ürün için en az {MIN_PRODUCTS} ürünün satışı gerekir.', { MIN_PRODUCTS }) : '';
     return {
-      text: `${list.length ? `${nf(list.length)} ürün için öneri var: ${nf(slow)} az satan, ${nf(thin)} düşük marjlı.` : 'Öneri gerektiren ürün bulunmadı.'} Dönemde satılan ${nf(sold.length)} ürüne bakıldı; hiç satılmayan ürün bu listede yer almaz.${few}${margin ? ` ${margin}` : ''}`,
-      rows: list.map((x) => [x.product, x.reasons.join('. '), x.advice, x.quantity, fmt(x.revenue), x.marginPct === null ? 'Bilinmiyor' : pctText(x.marginPct)]),
+      text: say('{part} Dönemde satılan {count} ürüne bakıldı; hiç satılmayan ürün bu listede yer almaz.{few}{part2}', { part: list.length ? say('{count} ürün için öneri var: {slow} az satan, {thin} düşük marjlı.', { count: nf(list.length), slow: nf(slow), thin: nf(thin) }) : say('Öneri gerektiren ürün bulunmadı.'), count: nf(sold.length), few, part2: margin ? ` ${margin}` : '' }),
+      rows: list.map((x) => [x.product, x.reasons.join('. '), x.advice, x.quantity, fmt(x.revenue), x.marginPct === null ? say('Bilinmiyor') : pctText(x.marginPct)]),
       data,
     };
   });

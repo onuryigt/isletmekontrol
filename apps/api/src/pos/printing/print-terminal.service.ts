@@ -22,6 +22,7 @@ import type { PrintDocument, ReceiptBlock } from './print-types';
 import { activeTemplate, shownWifi, PosReceiptsService } from './receipts.service';
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
 import { destinationsFor, type RouteContext } from '../kitchen/kitchen-routing';
+import { centerRoutes } from '../revenue-centers/center-stations';
 import { tmsg } from '../../i18n/msg';
 import { ensurePaymentMethods } from '../payment-methods.service';
 
@@ -90,13 +91,20 @@ export class PosPrintTerminalService {
         settings: { useOwnPrinters: values.useOwnPrinters, splitSetComponents: values.splitSetComponents, setMenuSingleLine: values.setMenuSingleLine },
       };
       const slim = (d: { stationId: string | null; printerIds: string[] }[]) => d.map((x) => ({ stationId: x.stationId, printerIds: x.printerIds }));
-      const fallback = slim(destinationsFor(null, route));
-      const same = JSON.stringify(fallback);
-      const destinations: Record<string, { stationId: string | null; printerIds: string[] }[]> = {};
-      for (const i of items) {
-        const d = slim(destinationsFor(i.id, route));
-        if (JSON.stringify(d) !== same) destinations[i.id] = d;
-      }
+      // Ürün başına yalnız genel yerden farklı olan yazılır.
+      const routeOf = (stationSwaps: Record<string, string>) => {
+        const at = { ...route, stationSwaps };
+        const fallback = slim(destinationsFor(null, at));
+        const same = JSON.stringify(fallback);
+        const destinations: Record<string, { stationId: string | null; printerIds: string[] }[]> = {};
+        for (const i of items) {
+          const d = slim(destinationsFor(i.id, at));
+          if (JSON.stringify(d) !== same) destinations[i.id] = d;
+        }
+        return { destinations, fallback };
+      };
+      const { destinations, fallback } = routeOf({});
+      const byCenter = await centerRoutes(tx, ctx, routeOf);
       const blocks = async (kind: 'KITCHEN' | 'BILL', stationId?: string | null) => {
         const tpl = await activeTemplate(tx, scope, kind, stationId);
         return tpl ? safeBlocks(kind, tpl.blocks) : defaultBlocks(kind);
@@ -152,6 +160,8 @@ export class PosPrintTerminalService {
         methods: methods.map((m) => ({ id: m.id, name: m.name, openDrawer: m.openDrawer, printReceipt: !m.receiptConfigured || m.printReceipt })),
         destinations,
         fallback,
+        // Gelir merkezinin kendi hazırlık yeri varsa.
+        ...(byCenter ? { centerRoutes: byCenter } : {}),
         blocks: { kitchen: general, kitchenByStation: kitchen, bill: billBlocks },
         // Yalnız açık olan fiş seçeneklerinin verisi; hepsi kapalıysa paket eskisiyle aynıdır.
         ...(languages.size ? { itemNames } : {}),

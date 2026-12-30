@@ -72,6 +72,9 @@ function assertMayOpen(access: Access, dataGroups: readonly string[]) {
   if (dataGroups.includes('STAFF_WRITE') && !mayWriteStaff(access)) {
     throw new ForbiddenException({ statusCode: 403, code: 'KEY_ABOVE_YOUR_RIGHTS', message: 'Personel yazan anahtarı yalnız kişileri ve satış ekranını yönetebilen biri açabilir.' });
   }
+  if (dataGroups.includes('TRANSFERS') && !access.has('STOCK_TRANSFER')) {
+    throw new ForbiddenException({ statusCode: 403, code: 'KEY_ABOVE_YOUR_RIGHTS', message: 'Transferleri teslim alan anahtarı yalnız depo transferi yapabilen biri açabilir.' });
+  }
 }
 
 @Injectable()
@@ -127,6 +130,7 @@ export class ApiAccessService {
         acceptsPurchases: true,
         acceptsStaffWrite: true,
         acceptsPosActivity: true,
+        acceptsTransfers: true,
         acceptsMonitoring: true,
         limits: { perMinute: apiRateLimitPerMinute(), retentionDays: API_LOG_RETENTION_DAYS, prefix: DATA_API_KEY_PREFIX },
         archivable,

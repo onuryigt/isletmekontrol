@@ -38,6 +38,8 @@ export class ReleaseNoteDto {
   /** Panelin üstünde duyuru bandı; `bannerUntil` ile birlikte verilir. */
   @IsOptional() @IsIn(BANNER_TONES, { message: 'Duyuru bandı türü geçersiz.' }) banner?: (typeof BANNER_TONES)[number] | null;
   @IsOptional() @IsDateString({}, { message: 'Duyuru bandının bitişi geçersiz.' }) bannerUntil?: string | null;
+  /** Panelin ana sayfasında bu ana kadar metniyle durur; boşsa ana sayfaya çıkmaz. */
+  @IsOptional() @IsDateString({}, { message: 'Ana sayfadaki duyurunun bitişi geçersiz.' }) homeUntil?: string | null;
 }
 
 export class PublishDto {

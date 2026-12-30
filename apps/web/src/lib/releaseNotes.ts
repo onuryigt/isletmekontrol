@@ -85,6 +85,10 @@ export function useMarkRead() {
   });
 }
 
+/** Ana sayfadaki duyurular; bilmeyen eski sunucuda bölüm çizilmez. */
+export const useHomeNotes = (enabled = true) =>
+  useAccountQuery<{ items: Pick<ReleaseNoteDetail, 'id' | 'slug' | 'title' | 'summary' | 'body' | 'tryPath'>[] }>('release-notes', '/release-notes/home', enabled, ['home']);
+
 /**
  * Yenilik metni sade biçimde yazılır: boş satır paragrafı ayırır, "- "
  * ile başlayan satırlar madde olur. HTML yorumlanmaz.

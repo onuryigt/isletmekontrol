@@ -17,7 +17,8 @@ import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { loadAiSettings } from './ai.service';
 import { hashMcpToken, MAX_ACTIVE_CONNECTIONS, MAX_CONNECTION_DAYS, newMcpToken } from './connections.service';
-import { allowsAllCategories, CategoryChoice, CONNECTION_CATEGORIES, chosenCategories, readableCategories } from './connection-scope';
+import { AiToolsService } from './tools';
+import { allowsAllCategories, CategoryChoice, CONNECTION_CATEGORIES, chosenCategories, readableCategories, readToolViews } from './connection-scope';
 import { cleanClientName, isChallenge, issueClientId, issueCode, MAX_REDIRECT_URIS, OAUTH_CODE_TTL_MS, oauthKey, pkceMatches, readClientId, readCode, redirectUriError, withParams } from './oauth';
 import { newWriteGrant, usableWriteTools, writeToolView } from './write-tools';
 import { tmsg } from '../i18n/msg';
@@ -62,7 +63,7 @@ export class AiOAuthService {
   now: () => Date = () => new Date();
   private key = () => oauthKey();
 
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, private readonly tools: AiToolsService) {}
 
   register(body: unknown) {
     const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -140,6 +141,8 @@ export class AiOAuthService {
       canWrite: ['INVOICE_CREATE', 'FINANCE_MANAGE', 'SHIFT_MANAGE'].some((p) => access.has(p)),
       /** Kişinin bu bağlantıya verebileceği yazma araçları. */
       writeTools: usableWriteTools(access).map(writeToolView),
+      /** Grup yerine tek tek seçilebilen raporlar. */
+      readTools: readToolViews(this.tools.available(access)),
       denyUrl: withParams(redirectUri, { error: 'access_denied', error_description: 'Kullanıcı erişimi reddetti.', state }),
     };
   }
@@ -187,7 +190,7 @@ export class AiOAuthService {
         action: 'ai.oauth_authorized',
         entityType: 'AI_CONNECTION',
         entityId: r.id,
-        meta: { client: c.name, name: r.name, redirectHost: r.oauthRedirectHost, days, categories: scope.categories, allCategories: allowsAllCategories(scope), write: grant.writeEnabled, ...(grant.writeTools.length ? { writeTools: grant.writeTools } : {}) },
+        meta: { client: c.name, name: r.name, redirectHost: r.oauthRedirectHost, days, categories: scope.categories, allCategories: allowsAllCategories(scope), ...(scope.readTools ? { readTools: scope.readTools } : {}), write: grant.writeEnabled, ...(grant.writeTools.length ? { writeTools: grant.writeTools } : {}) },
       });
       return r;
     });

@@ -30,12 +30,15 @@ Dış asistan bağlamak ayrı izindir: `AI_CONNECT`, "Kendi adına dış asistan
 
 ## 1. Veri grubu seçimi
 
+Raporlar tek tek de seçilebilir: `GET /ai` içinde `externalAssistants.readTools` ve onay ekranının yanıtında `readTools` (`name`, `title`, `category`) kişinin verebileceği raporları sayar; alan yoksa sunucu yalnız grubu bilir. Grubun hepsi seçiliyse ekran grubu gönderir, böylece sonradan eklenen rapor da okunur. Bağlantıda `readTools` boşsa grubun hepsi açıktır. Birkaç grubu birleştiren özetler ve kişi adı içeren raporlar bu listede yoktur.
+
 Gruplar: `SALES`, `FINANCE`, `STAFF`, `OPERATIONS`. İki yerde aynı alanlar geçer: `POST /ai/oauth/approve` (onay ekranı) ve `POST /ai/connections` (elle açılan bağlantı).
 
 | Gönderilen | Sonuç |
 |---|---|
 | `categories: ["SALES"]` | Yalnız seçilen gruplar |
 | `allCategories: true` | Bütün gruplar; `categories` gönderilmez ya da boştur |
+| `readTools: ["revenue_today"]` | Yalnız seçilen raporlar. Gruplar bunlardan çıkarılır; `categories` ve `allCategories` birlikte gönderilirse `400 AI_CATEGORY_CONFLICT` |
 | `categories: []` ya da `allCategories: false` | `400 AI_CATEGORY_REQUIRED` |
 | `allCategories: true` ve dolu `categories` | `400 AI_CATEGORY_CONFLICT` |
 | İki alan da yok, `name` (onayda) ya da `writeTools` var | `400 AI_CATEGORY_REQUIRED` |
@@ -88,8 +91,10 @@ Eski alanlara eklenenler: `suggestedName` (ad kutusunun ilk değeri), `requiresC
 | `cari_kart_guncelleme_oner` | `PARTY_UPDATE` | Panelde onay bekler |
 | `satir_eslemesi_oner` | `LINE_MATCH` | Panelde onay bekler |
 | `stok_kalemi_oner` | `STOCK_ITEM` | Panelde onay bekler |
+| `stok_kategorisi_oner` | `STOCK_CATEGORY` | Panelde onay bekler; içi boşsa geri alınır |
+| `recete_oner` | `RECIPE` | Panelde onay bekler. Yalnız reçetesi olmayan satış ürünü (`urunAnahtari`) ya da yarı mamul (`yariMamulId`); var olanın üstüne yazmaz, onaydan sonra elle değişen reçete geri alınmaz |
 
-- Önceden açılmış bağlantılar ilk beş aracı korur; son ikisi onlara kendiliğinden açılmaz, kişi ayrıca seçer.
+- Önceden açılmış bağlantılar ilk beş aracı korur; sonrakiler onlara kendiliğinden açılmaz, kişi ayrıca seçer.
 - Kimlik araması (`kayit_ara`) seçilmez, en az bir araçla birlikte gelir ve yalnız o araçların gerektirdiği türleri arar.
 - Kişi kendisinin kullanamadığı aracı kendi bağlantısına veremez: `403 AI_WRITE_TOOL_DENIED`. Yönetici başkasının bağlantısını değiştirebilir; araç yine sahibinin yetkisiyle çalışır.
 - `enabled: true` ile boş `tools`: `400 AI_WRITE_TOOL_REQUIRED`.

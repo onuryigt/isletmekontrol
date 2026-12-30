@@ -29,6 +29,7 @@ import {
   type RelayedOutboxEntry,
   type StateBroadcast,
   type StateQuery,
+  APPROVAL_ONLINE_MESSAGE,
   entryFingerprint,
   HUB_LIMITS,
   type CloudPhase,
@@ -714,6 +715,11 @@ export class HubServer {
     try {
       await this.d.enqueue(queued);
     } catch (err) {
+      // Onay reddi ağ zaman aşımı değildir. İç hata metnini veya komutu
+      // yanıt ve tekrar günlüğüne kopyalamadan sabit bir gerekçe döndür.
+      if ((err as { code?: string } | null)?.code === 'POS_OFFLINE_APPROVAL') {
+        return { status: 200, body: this.reject(e, 'APPROVAL_ONLINE', APPROVAL_ONLINE_MESSAGE) };
+      }
       if ((err as { code?: string } | null)?.code === 'POS_OUTBOX_FULL') {
         return { status: 200, body: this.reject(e, 'QUEUE_FULL', 'Ana kasanın kuyruğu dolu.') };
       }

@@ -37,7 +37,8 @@ import { useUrlFilters } from '../../../components/table/useUrlFilters';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDay, fmtNumber } from '../../../lib/format';
-import { type ReleaseNoteItem, noteBlocks, useMarkRead, useReleaseNote, useReleaseNotes } from '../../../lib/releaseNotes';
+import { NoteBody } from './NoteBody';
+import { type ReleaseNoteItem, useMarkRead, useReleaseNote, useReleaseNotes } from '../../../lib/releaseNotes';
 import { useDebounced } from '../../../lib/useDebounced';
 import { srOnly } from '../srOnly';
 import { dateFormat, t, tx } from '../../../i18n';
@@ -402,23 +403,7 @@ export function ReleaseNoteDetailPage() {
             {t('Bu değişiklik {tarih} tarihinde yürürlüğe girer. Bağlantınızı o tarihten önce güncelleyin.', { tarih: effectiveText(n.effectiveAt) })}
           </Typography>
         )}
-        <Box sx={{ mt: 2, maxWidth: 720, '& p': { mt: 0, mb: 1.5, lineHeight: 1.6 }, '& ul': { mt: 0, mb: 1.5, pl: 3 } }}>
-          {noteBlocks(n.body).map((b, i) =>
-            b.kind === 'p' ? (
-              <Typography key={i} component="p">
-                {b.text}
-              </Typography>
-            ) : (
-              <Box component="ul" key={i}>
-                {b.items.map((it, j) => (
-                  <Typography component="li" key={j} sx={{ mb: 0.5 }}>
-                    {it}
-                  </Typography>
-                ))}
-              </Box>
-            ),
-          )}
-        </Box>
+        <NoteBody body={n.body} />
         {!n.tryPath && n.moduleLabel && !n.relevant && (
           <Typography variant="body2" color="text.secondary">
             {t('Bu yenilik {modul} modülüyle ilgili; modül hesabınızda kapalı.', { modul: n.moduleLabel })}
