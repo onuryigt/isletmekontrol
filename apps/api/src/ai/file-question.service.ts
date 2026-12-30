@@ -134,7 +134,7 @@ export class AiFileQuestionService {
     const settings = await this.ai.assertAskable(access, { text: o.text, conversationId: o.conversationId ?? undefined });
     const off = (message: string) => new ForbiddenException({ statusCode: 403, code: 'AI_FEATURE_OFF', message });
     if (!settings.documentEnabled) throw off('Belge okuma yapay zekâ ayarlarında kapalı.');
-    const own = await this.ownKeys.route(access, 'ASSISTANT');
+    const own = await this.ownKeys.route(access, 'ASSISTANT', o.model);
     if (!own && !(this.provider.available && this.provider.askDocument)) throw off('Yapay zekâ sağlayıcısı tanımlı değil.');
     const saved = o.effort || !o.conversationId ? null : await this.db.run(access, (tx) => tx.aiConversation.findUnique({ where: { id: o.conversationId! }, select: { effort: true } }));
     const model = own ? own.client.models()[0]! : this.ai.resolveModel(o.model ?? undefined, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');

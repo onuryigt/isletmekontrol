@@ -466,7 +466,12 @@ export class AiService {
       const canManage = access.has('AI_MANAGE');
       const available = !!own || this.provider.available;
       const models = own
-        ? [{ key: own.model, label: own.model, provider: own.provider, providerLabel: `${own.label} · kendi anahtarınız`, speed: 2 as const, creditMultiplier: 0, recommended: true, description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.', thinkingLevels: thinkingLevels(own.provider, own.assistantModel) }]
+        ? own.chatModels.map((key, i) => ({
+            key,
+            label: PROVIDER_INFO[own.provider].suggestions.find((s) => s.id === key)?.label ?? key,
+            provider: own.provider, providerLabel: `${own.label} · ${labelText('kendi anahtarınız')}`, speed: 2 as const, creditMultiplier: 0, recommended: i === 0,
+            description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.', thinkingLevels: thinkingLevels(own.provider, key),
+          }))
         : this.orderedModels(settings.modelOrder);
       return {
         greeting: greetingFor(now),
@@ -487,10 +492,10 @@ export class AiService {
         /** `efforts`: sohbette seçilebilen derinlikler; `defaultEffort`: yöneticinin asistan için seçtiği. */
         models: models.map((m) => {
           const row = own ? own.effort : rowFor(settings, 'ASSISTANT', m.key).effort;
-          return { ...m, efforts: effortChoices(m.thinkingLevels, !!own), defaultEffort: row ? chosenEffort(m, !!own, row) : ('medium' as const) };
+          return { ...m, description: labelText(m.description), efforts: effortChoices(m.thinkingLevels, !!own), defaultEffort: row ? chosenEffort(m, !!own, row) : ('medium' as const) };
         }),
         /** "Otomatik" seçimde ilk denenecek model. */
-        autoModel: own ? own.model : this.provider.available ? this.resolveModel(undefined, orderFor(settings, 'ASSISTANT'), 'ASSISTANT').key : null,
+        autoModel: own ? own.assistantModel : this.provider.available ? this.resolveModel(undefined, orderFor(settings, 'ASSISTANT'), 'ASSISTANT').key : null,
         balance: bal,
         monthlyCredits: this.pricing.aiMonthlyCredits,
         me: { used: myUsage, limit: settings.perUserMonthlyLimit },
@@ -820,7 +825,7 @@ export class AiService {
 
     const answered = (reply: Reply): Answered => ({ ...reply, scope, toolKey, reads, durationMs: Math.round(performance.now() - began) });
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
-    const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
+    const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT', dto.model);
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
       await run?.reading(toolKey);

@@ -47,7 +47,7 @@ describe('platform yapay zekâ sağlayıcısı', () => {
     expect(p.taskModel('INVOICE_READ')).toBe('claude-fable-5-2');
     expect(p.taskModel('ASSISTANT')).toBeNull();
     // Varsayılan liste sağlayıcının önerileridir.
-    expect(platformConfigFromEnv('claude', env({ AI_API_KEY: CLAUDE_KEY })).models[0]).toBe('claude-opus-5-5');
+    expect(platformConfigFromEnv('claude', env({ AI_API_KEY: CLAUDE_KEY })).models[0]).toBe('claude-opus-5-6');
     try {
       platformConfigFromEnv('openai', env({ AI_API_KEY: CLAUDE_KEY }));
     } catch (e) {
@@ -95,7 +95,7 @@ describe('platform yapay zekâ sağlayıcısı', () => {
 
   it('belge okuma aynı istemciden gider', async () => {
     const { p, calls } = platform({}, () => ({ status: 200, json: { content: [{ type: 'text', text: '{"documentNo":"A1","lines":[]}' }], usage: { input_tokens: 900, output_tokens: 30 } } }));
-    const out = await p.readDocument({ model: 'claude-opus-5-5', kind: 'INVOICE', fileName: 'f.png', mimeType: 'image/png', bytes: Buffer.from('x') });
+    const out = await p.readDocument({ model: 'claude-opus-5-6', kind: 'INVOICE', fileName: 'f.png', mimeType: 'image/png', bytes: Buffer.from('x') });
     expect(out).toMatchObject({ data: { documentNo: 'A1' }, inputUnits: 900, outputUnits: 30 });
     expect((calls[0]!.body as any).messages[0].content[0].type).toBe('image');
   });

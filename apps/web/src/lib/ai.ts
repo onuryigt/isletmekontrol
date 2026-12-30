@@ -12,7 +12,7 @@ import { useSession } from './session';
 import { currentLocale, numberFormat, t as translate, tx } from '../i18n';
 
 export const AI_PATH = '/panel/yapay-zeka';
-export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions', 'ai-unread'];
+export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-model-comparison', 'ai-write-actions', 'ai-unread'];
 
 export type PresetCategory = AiCategory | 'BRANCHES';
 export type AiCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
@@ -780,6 +780,11 @@ export interface OwnKeyProvider {
   taskModels?: Partial<Record<OwnKeyTask, string>>;
   /** Görev başına düşünme derinliği; eski sunucuda alan yok. */
   taskEfforts?: Partial<Record<OwnKeyTask, AiEffort>>;
+  /** Sohbette ana modelden başka seçilebilen modeller; eski sunucuda alanlar yok. */
+  chatModels?: string[];
+  maxChatModels?: number;
+  /** Kullanılan modellerden sağlayıcının kapattığı ya da kapatacağı. */
+  closing?: ModelClosing[];
   active: boolean;
   status: OwnKeyStatus | null;
   statusLabel: string;
@@ -792,6 +797,31 @@ export interface OwnKeyProvider {
   lastError: { code: string; message: string; at: string | null } | null;
   /** u-ai: aylık harcama tavanı ve bu ayki tahmini harcama. */
   cap?: OwnKeyCap | null;
+}
+
+export interface ModelClosing {
+  model: string;
+  on: string;
+  closed: boolean;
+  replacement: string;
+}
+
+export interface ComparedModel {
+  id: string;
+  label: string;
+  cost: 1 | 2 | 3 | null;
+  note: string | null;
+  /** 1 milyon birimin dolar fiyatı; `over` uzun istekte geçen fiyat. */
+  price: { inputUsd: number; outputUsd: number; over?: { units: number; inputUsd: number; outputUsd: number } } | null;
+  chat: { medianMs: number; count: number } | null;
+  invoice: { medianMs: number; count: number } | null;
+  closing: ModelClosing | null;
+}
+
+export interface ModelComparisonData {
+  days: number;
+  pricesReadOn: string;
+  providers: { provider: OwnKeyProviderId; label: string; priceUrl: string; defaultModel: string; models: ComparedModel[] }[];
 }
 
 export interface OwnKeyCap {
@@ -820,6 +850,8 @@ export interface OwnKeyTestResult {
 export function useOwnKeys(enabled = true) {
   return useAccountQuery<OwnKeyList>('ai-own-keys', '/ai/own-keys', enabled);
 }
+
+export const useModelComparison = (enabled = true) => useAccountQuery<ModelComparisonData>('ai-model-comparison', '/ai/own-keys/comparison', enabled);
 
 /** Durum rozeti tonu: çalışıyor yeşil, sınanmadı nötr, kota sarı, diğer hatalar kırmızı. */
 export function ownKeyTone(status: OwnKeyStatus | null): 'ahead' | 'ontrack' | 'behind' | 'critical' | 'locked' {

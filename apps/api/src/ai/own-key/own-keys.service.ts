@@ -21,6 +21,7 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { creditPeriod } from '../credits';
 import { openConnectionSecret, sealConnectionSecret, secretHint } from '../../pos-hub/secret';
 import { type Effort, EFFORTS } from './effort';
+import { modelClosing, modelPrice, PRICE_URL, PRICES_READ_ON } from './model-facts';
 import {
   ERROR_TEXT,
   fetchTransport,
@@ -91,6 +92,20 @@ export function modelsOfRow(model: string, tasks: TaskModels): string[] {
   return [...new Set([model, ...OWN_KEY_TASKS.map((t) => tasks[t]).filter((m): m is string => !!m)])];
 }
 
+/** Sohbette ana modelden başka seçilebilen modeller; bozuk değer atlanır. */
+export function chatModelsOf(raw: unknown): string[] {
+  return Array.isArray(raw) ? [...new Set(raw.filter((m): m is string => typeof m === 'string' && MODEL_ID.test(m)))].slice(0, MAX_CHAT_MODELS) : [];
+}
+export const MAX_CHAT_MODELS = 8;
+/** Soru işi model adını bu uzunlukta saklar. */
+const CHAT_MODEL_LENGTH = 60;
+
+/** Sohbetin model listesi: asistanın modeli önce, sonra yöneticinin eklediği modeller. */
+export const chatChoices = (r: { model: string; taskModels: unknown; chatModels: unknown }): string[] => [...new Set([taskModelsOf(r.taskModels).ASSISTANT ?? r.model, ...chatModelsOf(r.chatModels)])];
+
+/** Karşılaştırmada süre bu kadar günün yanıtlarından ölçülür. */
+export const TIMING_DAYS = 90;
+
 /** Tavan ayarı: dolar (ondalık) ve milyon birim fiyatı; null tavanı kaldırır. */
 export interface OwnKeyCapInput {
   monthlyCapUsd: number | null;
@@ -126,6 +141,9 @@ function capView(r: Row | undefined, now: Date) {
   };
 }
 
+/** Önerilen modeller, isteğin diliyle. */
+const suggested = (provider: OwnKeyProvider) => PROVIDER_INFO[provider].suggestions.map((s) => ({ ...s, label: labelText(s.label) ?? s.label, note: labelText(s.note) ?? s.note }));
+
 /** Ekranın gördüğü biçim: anahtarın kendisi hiçbir zaman dönmez. */
 function view(provider: OwnKeyProvider, r: Row | undefined, now: Date = new Date()) {
   const info = PROVIDER_INFO[provider];
@@ -136,10 +154,11 @@ function view(provider: OwnKeyProvider, r: Row | undefined, now: Date = new Date
     modelsUrl: info.modelsUrl,
     keyPlaceholder: info.keyPlaceholder,
     defaultModel: info.defaultModel,
-    suggestions: info.suggestions,
+    suggestions: suggested(provider),
+    maxChatModels: MAX_CHAT_MODELS,
     readsPdf: info.readsPdf,
   };
-  if (!r) return { ...base, configured: false as const, hint: null, model: null, taskModels: {} as TaskModels, taskEfforts: {} as TaskEfforts, active: false, status: null, statusLabel: 'Yapılandırılmadı', checkedAt: null, lastUsedAt: null, requestCount: 0, errorCount: 0, inputUnits: 0, outputUnits: 0, lastError: null, cap: null };
+  if (!r) return { ...base, configured: false as const, hint: null, model: null, taskModels: {} as TaskModels, taskEfforts: {} as TaskEfforts, chatModels: [] as string[], closing: [], active: false, status: null, statusLabel: 'Yapılandırılmadı', checkedAt: null, lastUsedAt: null, requestCount: 0, errorCount: 0, inputUnits: 0, outputUnits: 0, lastError: null, cap: null };
   const status = r.status as OwnKeyStatus;
   return {
     ...base,
@@ -148,6 +167,9 @@ function view(provider: OwnKeyProvider, r: Row | undefined, now: Date = new Date
     model: r.model,
     taskModels: taskModelsOf(r.taskModels),
     taskEfforts: taskEffortsOf(r.taskEfforts),
+    chatModels: chatModelsOf(r.chatModels),
+    /** Kullanılan modellerden sağlayıcının kapattığı ya da kapatacağını duyurduğu. */
+    closing: [...new Set([...modelsOfRow(r.model, taskModelsOf(r.taskModels)), ...chatModelsOf(r.chatModels)])].flatMap((m) => modelClosing(provider, m, now) ?? []),
     active: r.active,
     status,
     statusLabel: labelText(STATUS_LABEL[status]) ?? status,
@@ -363,6 +385,85 @@ export class OwnKeysService {
     }
   }
 
+  /**
+   * Sohbette seçilebilen modeller. Listeye yeni giren her model kaydedilmeden
+   * sınanır: anahtarın açamadığı model listeye girmez, çalışan anahtar bozulmaz.
+   */
+  async setChatModels(access: Access, providerRaw: string, input: string[]) {
+    const provider = this.parse(providerRaw);
+    const wanted = [...new Set(input.map((m) => m.trim()).filter(Boolean))];
+    if (wanted.some((m) => !MODEL_ID.test(m) || m.length > CHAT_MODEL_LENGTH)) throw new BadRequestException('Model adı yalnız harf, rakam, nokta, iki nokta, tire ve alt çizgi içerebilir.');
+    if (wanted.length > MAX_CHAT_MODELS) throw new BadRequestException(tmsg('Sohbete en çok {n} model eklenebilir.', { n: MAX_CHAT_MODELS }));
+    const row = await this.db.run(access, (tx) => tx.aiOwnKey.findUnique({ where: { accountId_provider: { accountId: access.accountId, provider } } }));
+    if (!row) throw new NotFoundException('Bu sağlayıcı için kayıtlı anahtar yok.');
+    const before = chatModelsOf(row.chatModels);
+    for (const model of wanted.filter((m) => !before.includes(m))) {
+      try {
+        await this.client(row, model).check();
+      } catch (e) {
+        if (!(e instanceof OwnKeyError)) throw e;
+        throw new BadRequestException(tmsg('{model} eklenemedi: {hata}', { model, hata: e.message }));
+      }
+    }
+    await this.db.run(access, async (tx) => {
+      const { count } = await tx.aiOwnKey.updateMany({ where: { id: row.id, sealed: row.sealed }, data: { chatModels: wanted } });
+      // Sınama sürerken anahtar değiştiyse liste eski anahtara göre yazılmaz.
+      if (!count) throw new ConflictException('Anahtar bu sırada değişti. Yeniden deneyin.');
+      await audit(tx, access, { action: 'ai.own_key_chat_models_set', entityType: 'AI_OWN_KEY', entityId: row.id, meta: { provider, before, after: wanted } });
+    });
+    return this.list(access);
+  }
+
+  /**
+   * Model karşılaştırması: önerilen, kullanılan ve bu işletmede ölçülmüş modeller.
+   * Süre ortancadır: tek uzun yanıt sonucu değiştirmez.
+   */
+  async comparison(access: Access) {
+    const now = this.now();
+    const since = new Date(now.getTime() - TIMING_DAYS * 86_400_000);
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.aiOwnKey.findMany({ where: { accountId: access.accountId } });
+      const chat = await tx.$queryRaw<{ provider: string; model: string; ms: number; n: number }[]>`
+        SELECT provider, model, percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms)::float8 AS ms, count(*)::int AS n
+        FROM ai_messages
+        WHERE account_id = ${access.accountId}::uuid AND role = 'ASSISTANT' AND created_at >= ${since}
+          AND provider IS NOT NULL AND model IS NOT NULL AND duration_ms > 0
+        GROUP BY provider, model`;
+      const invoice = await tx.$queryRaw<{ provider: string; model: string; ms: number; n: number }[]>`
+        SELECT draft->>'readerProvider' AS provider, draft->>'readerModel' AS model,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY (draft->>'readerMs')::float8)::float8 AS ms, count(*)::int AS n
+        FROM invoice_read_items
+        WHERE account_id = ${access.accountId}::uuid AND read_at >= ${since}
+          AND jsonb_typeof(draft->'readerMs') = 'number' AND draft->>'readerProvider' IS NOT NULL AND draft->>'readerModel' IS NOT NULL
+        GROUP BY 1, 2`;
+      const timing = (list: typeof chat, provider: string, model: string) => {
+        const t = list.find((r) => r.provider === provider && r.model === model);
+        return t ? { medianMs: Math.round(t.ms), count: t.n } : null;
+      };
+      return {
+        days: TIMING_DAYS,
+        pricesReadOn: PRICES_READ_ON,
+        providers: OWN_KEY_PROVIDERS.map((provider) => {
+          const info = PROVIDER_INFO[provider];
+          const suggestions = suggested(provider);
+          const row = rows.find((r) => r.provider === provider);
+          const used = row ? [...modelsOfRow(row.model, taskModelsOf(row.taskModels)), ...chatModelsOf(row.chatModels)] : [];
+          const measured = [...chat, ...invoice].filter((t) => t.provider === provider).map((t) => t.model);
+          return {
+            provider,
+            label: info.label,
+            priceUrl: PRICE_URL[provider],
+            defaultModel: info.defaultModel,
+            models: [...new Set([...suggestions.map((s) => s.id), ...used, ...measured])].map((id) => {
+              const s = suggestions.find((x) => x.id === id);
+              return { id, label: s?.label ?? id, cost: s?.cost ?? null, note: s?.note ?? null, price: modelPrice(provider, id), chat: timing(chat, provider, id), invoice: timing(invoice, provider, id), closing: modelClosing(provider, id, now) };
+            }),
+          };
+        }),
+      };
+    });
+  }
+
   /** Bu anahtarı kullan: yalnız sınamadan geçmiş anahtar etkinleşir; öteki anahtar bırakılır. */
   async activate(access: Access, providerRaw: string) {
     const provider = this.parse(providerRaw);
@@ -406,24 +507,28 @@ export class OwnKeysService {
   // -------------------------------------------------------------------------
 
   /** Etkin anahtarın özeti (anahtar açılmaz); genel bakış ve durum için. */
-  async activeInfo(access: Access): Promise<{ provider: OwnKeyProvider; label: string; model: string; status: OwnKeyStatus; statusLabel: string; assistantModel: string; effort: Effort | null } | null> {
+  async activeInfo(access: Access): Promise<{ provider: OwnKeyProvider; label: string; model: string; status: OwnKeyStatus; statusLabel: string; assistantModel: string; chatModels: string[]; effort: Effort | null } | null> {
     const row = await this.db.run(access, (tx) => tx.aiOwnKey.findFirst({ where: { accountId: access.accountId, active: true } }));
     if (!row) return null;
     const provider = row.provider as OwnKeyProvider;
     const status = row.status as OwnKeyStatus;
-    return { provider, label: PROVIDER_INFO[provider].label, model: row.model, status, statusLabel: labelText(STATUS_LABEL[status]) ?? status, assistantModel: taskModelsOf(row.taskModels).ASSISTANT ?? row.model, effort: taskEffortsOf(row.taskEfforts).ASSISTANT ?? null };
+    return { provider, label: PROVIDER_INFO[provider].label, model: row.model, status, statusLabel: labelText(STATUS_LABEL[status]) ?? status, assistantModel: taskModelsOf(row.taskModels).ASSISTANT ?? row.model, chatModels: chatChoices(row), effort: taskEffortsOf(row.taskEfforts).ASSISTANT ?? null };
   }
 
-  /** Hesabın etkin anahtarı; yoksa null (platform sağlayıcısı ve kredi). */
-  async route(access: Access, task?: OwnKeyTask): Promise<OwnKeyRoute | null> {
+  /**
+   * Hesabın etkin anahtarı; yoksa null (platform sağlayıcısı ve kredi). `wanted` kişinin
+   * sohbette seçtiği model: yönetici sohbete açmadıysa sayılmaz, asistanın modeli yanıtlar.
+   */
+  async route(access: Access, task?: OwnKeyTask, wanted?: string | null): Promise<OwnKeyRoute | null> {
     const row = await this.db.run(access, (tx) => tx.aiOwnKey.findFirst({ where: { accountId: access.accountId, active: true } }));
     if (!row) return null;
     const provider = row.provider as OwnKeyProvider;
     // Göreve ayrı model seçildiyse o, yoksa anahtarın ana modeli.
-    const model = (task && taskModelsOf(row.taskModels)[task]) || row.model;
+    const usual = (task && taskModelsOf(row.taskModels)[task]) || row.model;
+    const model = wanted && chatChoices(row).includes(wanted) ? wanted : usual;
     const effort = task && taskEffortsOf(row.taskEfforts)[task];
     const at = (m: string): OwnKeyRoute => ({ ...(effort ? { effort } : {}), id: row.id, provider, label: PROVIDER_INFO[provider].label, model: m, client: this.client(row, m) });
-    return { ...at(model), ...(model === row.model ? {} : { spare: at(row.model) }) };
+    return { ...at(model), ...(model !== usual ? { spare: at(usual) } : model !== row.model ? { spare: at(row.model) } : {}) };
   }
 
   /** İsteği çalıştırır, kullanımı ya da hatayı anahtarın satırına yazar. */

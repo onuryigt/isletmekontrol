@@ -1269,7 +1269,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   noOptionsText={translate('Model bulunamadı')}
                   renderOption={({ key: _key, ...props }, m) => (
                     <li key={m.key} {...props}>
-                      {'provider' in m ? `${m.label} · ${multiplierLabel(m.creditMultiplier)}${m.recommended ? translate(' · Önerilen') : ''}` : translate('Otomatik')}
+                      {'provider' in m ? `${m.label}${o.ownKey ? '' : ` · ${multiplierLabel(m.creditMultiplier)}`}${m.recommended ? translate(' · Önerilen') : ''}` : translate('Otomatik')}
                     </li>
                   )}
                   renderInput={(params) => <TextField {...params} inputProps={{ ...params.inputProps, 'aria-label': translate('Model') }} />}

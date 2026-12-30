@@ -9,6 +9,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { AssistantPanel } from '../../../components/assistant/AssistantPanel';
 import { Loading, PageHeader } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
+import { useAiOverview } from '../../../lib/ai';
 import { can } from '../../../lib/permissions';
 import { useAccess, useSession } from '../../../lib/session';
 import { OpeningReturn, useOpeningOrigin } from '../OpeningReturn';
@@ -36,8 +37,12 @@ export function AiPage() {
     { key: 'baglantilar', label: translate('Dış asistan bağlantısı') },
   ];
   const [params, setParams] = useSearchParams();
+  // Kendi anahtarı duran yönetici önce onu düzeltir: sayfa ayarlarla açılır. Sohbet bağlantısıyla gelen yine sohbeti görür.
+  const keyStatus = useAiOverview(manage).data?.ownKey?.status;
+  const keyDown = manage && !!keyStatus && keyStatus !== 'OK' && keyStatus !== 'UNTESTED';
+  const opening: TabKey = keyDown && !params.get('sohbet') && !params.get('soru') ? 'ayarlar' : 'asistan';
   const pendingConsent = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(OAUTH_PENDING_KEY);
-  const tab: TabKey = tabs.find((t) => t.key === params.get('sekme'))?.key ?? 'asistan';
+  const tab: TabKey = tabs.find((t) => t.key === params.get('sekme'))?.key ?? opening;
   // Bildirimdeki bağlantı sohbeti açar; başka hesabın bağlantısı bu hesapta aranmaz.
   const chat = params.get('sohbet');
   const start = chat && /^[0-9a-f-]{36}$/i.test(chat) && [null, accountId].includes(params.get('hesap')) ? chat : null;
@@ -50,7 +55,7 @@ export function AiPage() {
   };
   const go = (next: TabKey) => {
     const p = new URLSearchParams();
-    if (next !== 'asistan') p.set('sekme', next);
+    if (next !== 'asistan' || keyDown) p.set('sekme', next);
     setParams(p, { replace: true, state: origin });
   };
 

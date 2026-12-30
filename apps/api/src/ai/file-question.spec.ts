@@ -342,7 +342,7 @@ describe('dosyaya soru: sağlayıcı istekleri', () => {
       const p = new PlatformAiProvider(platformConfigFromEnv('claude', env({ AI_TIMEOUT_MS: configured })));
       const calls: HttpRequest[] = [];
       p.transport = async (r) => (calls.push(r), { status: 200, json: { input_tokens: 7 } });
-      expect(await p.countDocument({ ...ask, model: 'claude-opus-5-5' })).toBe(7);
+      expect(await p.countDocument({ ...ask, model: 'claude-opus-5-6' })).toBe(7);
       expect(calls[0]).toMatchObject({ url: 'https://api.anthropic.com/v1/messages/count_tokens', timeoutMs: want });
       expect(p.readsPdf).toBe(true);
     }

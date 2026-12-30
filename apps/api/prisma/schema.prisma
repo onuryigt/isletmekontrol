@@ -12298,6 +12298,8 @@ model AiOwnKey {
   taskModels    Json      @default("{}") @map("task_models")
   /// Görev başına düşünme derinliği: { "INVOICE_READ": "high" }.
   taskEfforts   Json      @default("{}") @map("task_efforts")
+  /// Sohbette ana modelden başka seçilebilen modeller: ["model-adi"].
+  chatModels    Json      @default("[]") @map("chat_models")
   lastErrorCode String?   @map("last_error_code") @db.VarChar(32)
   lastErrorAt   DateTime? @map("last_error_at")
   createdById   String?   @map("created_by_id") @db.Uuid

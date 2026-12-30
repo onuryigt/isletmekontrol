@@ -27,8 +27,9 @@ import { OWN_KEY_STEPS } from './ownKeySteps';
 
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import { AI_INVALIDATE, type AiEffort, COST_LABEL, EFFORT_LABEL, EFFORTS, OWN_KEY_TASK_LABEL, type OwnKeyList, type OwnKeyProvider, type OwnKeyTask, type OwnKeyTestResult, ownKeyTone, useOwnKeys } from '../../../lib/ai';
-import { fmtDateTime } from '../../../lib/format';
+import { AI_INVALIDATE, type AiEffort, COST_LABEL, EFFORT_LABEL, EFFORTS, OWN_KEY_TASK_LABEL, type OwnKeyList, type OwnKeyProvider, type OwnKeyTask, type OwnKeyTestResult, ownKeyTone, useModelComparison, useOwnKeys } from '../../../lib/ai';
+import { fmtDateTime, fmtDay } from '../../../lib/format';
+import { ModelComparison } from './ModelComparison';
 import { OwnKeyCapForm } from './OwnKeyCap';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -36,7 +37,7 @@ import { currentLocale, t as translate } from '../../../i18n';
 
 const num = (n: number) => n.toLocaleString(currentLocale());
 
-function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean }) {
+function ProviderCard({ p, anyActive, price }: { p: OwnKeyProvider; anyActive: boolean; /** Kayıtlı modelin liste fiyatı. */ price?: { inputUsd: number; outputUsd: number } | null }) {
   const { api } = useSession();
   const [apiKey, setApiKey] = useState('');
   const [show, setShow] = useState(false);
@@ -71,6 +72,12 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
   const busy = save.isPending || test.isPending || activate.isPending || deactivate.isPending || remove.isPending;
   const options = [...new Set([...p.suggestions.map((s) => s.id), ...(live ?? [])])];
   const fieldId = `own-key-${p.provider}`;
+
+  /** Kapanan modelin yerine önerileni alanlara yazar; kişi kaydedince sınanır. */
+  function replaceModel(from: string, to: string) {
+    if (trimmed === from) setModel(to);
+    setTasks((prev) => Object.fromEntries(taskKeys.map((k) => [k, prev[k].trim() === from ? to : prev[k]])) as Record<OwnKeyTask, string>);
+  }
 
   async function loadModels() {
     setLoadingModels(true);
@@ -111,6 +118,16 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
             {p.lastError.message}{' '}{translate('Anahtar düzelene kadar serbest soru ve fatura okuma durur; hazır sorular çalışmaya devam eder.')}
           </Alert>
         )}
+
+        {p.closing?.map((c) => (
+          <Alert key={c.model} severity={c.closed ? 'error' : 'warning'} action={
+            <Button color="inherit" size="small" sx={{ minHeight: 44 }} disabled={busy} onClick={() => replaceModel(c.model, c.replacement)}>{translate('Yenisini seç')}</Button>
+          }>
+            {c.closed
+              ? translate('{model} modelini sağlayıcı kapattı. Yerine {yeni} öneriliyor.', { model: c.model, yeni: c.replacement })
+              : translate('{model} modelini sağlayıcı {tarih} tarihinde kapatacak. Yerine {yeni} öneriliyor.', { model: c.model, tarih: fmtDay(c.on), yeni: c.replacement })}
+          </Alert>
+        ))}
 
         <TextField
           id={fieldId}
@@ -226,7 +243,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
             {p.checkedAt ? translate(' · son sınama {tarih}', { tarih: fmtDateTime(p.checkedAt) }) : ''}
           </Typography>
         )}
-        {p.configured && <OwnKeyCapForm key={`${p.provider}-${p.cap?.monthlyCapUsd ?? 'yok'}`} provider={p.provider} label={p.label} cap={p.cap} />}
+        {p.configured && <OwnKeyCapForm key={`${p.provider}-${p.cap?.monthlyCapUsd ?? 'yok'}`} provider={p.provider} label={p.label} cap={p.cap} price={price} />}
 
         <Stack direction="row" gap={1} flexWrap="wrap">
           <Button variant="contained" size="small" disabled={!canSave || busy} onClick={onSave}>
@@ -285,7 +302,13 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
 
 export function OwnKeysCard() {
   const keys = useOwnKeys();
+  const providers = keys.data?.providers ?? [];
+  // Eski sunucuda alan yok: karşılaştırma istenmez.
+  const compares = providers.some((p) => p.maxChatModels !== undefined);
+  const comparison = useModelComparison(compares);
+  const priceOf = (p: OwnKeyProvider) => comparison.data?.providers.find((x) => x.provider === p.provider)?.models.find((m) => m.id === p.model)?.price;
   return (
+    <Stack spacing={3}>
     <SectionCard
       title={translate('Kendi anahtarınız')}
       subtitle={translate('Kendi sağlayıcı hesabınızın anahtarını girin: serbest soru, belge okuma, vardiya açıklaması ve fatura okuma bu anahtarla çalışır, yapay zekâ kredisi düşmez; ücreti sağlayıcınız alır. Aynı anda bir anahtar kullanılır.')}
@@ -306,12 +329,14 @@ export function OwnKeysCard() {
           <Grid container spacing={2}>
             {keys.data!.providers.map((p) => (
               <Grid key={`${p.provider}-${p.hint ?? ''}-${p.model ?? ''}`} size={{ xs: 12, md: 6 }}>
-                <ProviderCard p={p} anyActive={!!keys.data!.active} />
+                <ProviderCard p={p} anyActive={!!keys.data!.active} price={priceOf(p)} />
               </Grid>
             ))}
           </Grid>
         </Stack>
       )}
     </SectionCard>
+    {compares && <ModelComparison keys={providers} start={(providers.find((p) => p.active) ?? providers.find((p) => p.configured) ?? providers[0]).provider} />}
+    </Stack>
   );
 }
