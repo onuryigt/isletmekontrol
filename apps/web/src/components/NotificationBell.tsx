@@ -363,7 +363,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
                     secondary={
                       <>
                         {n.body && (
-                          <Typography variant="body2" component="span" display="block" color="text.secondary">
+                          <Typography variant="body2" component="span" display="block" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
                             {n.body}
                           </Typography>
                         )}

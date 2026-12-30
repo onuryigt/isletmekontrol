@@ -1881,6 +1881,8 @@ model Notification {
   link         String?
   entityType   String?   @map("entity_type")
   entityId     String?   @map("entity_id") @db.Uuid
+  /// Metninde cirosu yazan şubeler (birden çoksa); biri bile görülemez olunca metin gizlenir.
+  scopeBranchIds String[] @default([]) @map("scope_branch_ids") @db.Uuid
   readAt       DateTime? @map("read_at")
   createdAt    DateTime  @default(now()) @map("created_at")
 
@@ -2607,6 +2609,8 @@ model NotificationPreference {
   mutedKinds    Json      @default("{}") @map("muted_kinds")
   /// Şube seçilince açılır. Bir üyelik günde en fazla bir özet alır.
   assistantBriefBranchId  String?   @map("assistant_brief_branch_id") @db.Uuid
+  /// Aynı özete eklenen öteki şubeler. Saat ve gün ana şubeye göredir.
+  assistantBriefMoreBranchIds String[] @default([]) @map("assistant_brief_more_branch_ids") @db.Uuid
   assistantBriefHour      Int       @default(9) @map("assistant_brief_hour")
   assistantBriefRisksOnly Boolean   @default(false) @map("assistant_brief_risks_only")
   assistantBriefNextAt    DateTime? @map("assistant_brief_next_at")
@@ -2669,6 +2673,7 @@ model NotificationOutbox {
   membershipId String   @map("membership_id") @db.Uuid
   /// Bildirimin ilgili olduğu şube (şube sessiz saatini yeniden kontrol için).
   branchId     String?  @map("branch_id") @db.Uuid
+  scopeBranchIds String[] @default([]) @map("scope_branch_ids") @db.Uuid
   kind         String
   title        String
   body         String?

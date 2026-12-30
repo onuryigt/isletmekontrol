@@ -26,6 +26,7 @@ import type { UsedSession } from '../account/member-session-gate';
 import { AllowWhenReadOnly, CurrentAccess, CurrentSession, CurrentSessionId, RequirePermission } from '../common/decorators';
 import { openPersonStream } from './live-stream';
 import { NotificationsService } from './notifications.service';
+import { MAX_BRIEF_BRANCHES } from './assistant-brief';
 import { CATEGORY_CODES, MUTE_DAYS } from './preferences';
 import { QUIET_MODES, QuietModeCode } from './quiet';
 
@@ -145,6 +146,8 @@ export class QuietHoursDto {
 export class AssistantBriefDto {
   @IsBoolean() enabled!: boolean;
   @IsOptional() @IsUUID() branchId?: string | null;
+  /** Özete eklenen öteki şubeler. Verilmezse kayıtlı seçim kalır (eski ekran). */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_BRIEF_BRANCHES - 1) @IsUUID('all', { each: true }) moreBranchIds?: string[];
   @IsInt() @Min(0) @Max(23) sendHour!: number;
   @IsBoolean() risksOnly!: boolean;
 }
