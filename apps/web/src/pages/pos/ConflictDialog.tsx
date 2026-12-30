@@ -10,12 +10,13 @@ import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useId, useState } from 'react';
 
+import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { useOffline } from './offline/OfflineContext';
-import { paymentDecisionKey, type OutboxEntry } from './offline/outbox';
+import { discardRows, paymentDecisionKey, type OutboxEntry } from './offline/outbox';
 import { fmtRecordedMoney } from '../../lib/format';
 import { CASH_DECISION_NOTICE, type ConflictOption, OPTION_HINT, OPTION_LABEL, paymentBalanceMessage, paymentReview, payOptionText } from './offline/rebase';
 
@@ -60,11 +61,11 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setConfirm] = useState<{ option: ConflictOption; key?: string } | null>(null);
-  const key = paymentDecisionKey(entry);
-  const confirm = pending && pending.key === key ? pending.option : null;
+  const decisionKey = (option: ConflictOption) => option === 'discard' || option === 'keep_server'
+    ? JSON.stringify(discardRows(entry, off.entries, option)) : paymentDecisionKey(entry);
+  const confirm = pending && pending.key === decisionKey(pending.option) ? pending.option : null;
   const affected = off.entries.filter((x) => x.ticketId === entry.ticketId);
   const items = affected.filter((x) => x.kind === 'COMMAND');
-  const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || entry.kind === 'OPEN';
   const hasItems = items.some((x) => x.cmd?.type === 'ADD_ITEM');
   const review = entry.cmd?.type === 'PAY' && !entry.relayed && paymentReview(c.code);
   const options: ConflictOption[] = review ? ['verify_payment'] : c.options.filter((o) => o !== 'to_new_ticket' || hasItems);
@@ -72,7 +73,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
 
   const pick = async (o: ConflictOption) => {
     if (CONFIRM.includes(o) && confirm !== o) {
-      setConfirm({ option: o, key });
+      setConfirm({ option: o, key: decisionKey(o) });
       return;
     }
     // Kayıp yanıttan sonraki deneme önceki dokunuşun onayını devralmasın.
@@ -80,15 +81,19 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
     setBusy(true);
     setError(null);
     try {
-      await rt.engine.resolve(entry.seq, o, entry);
+      if (o === 'discard' || o === 'keep_server') {
+        await rt.engine.resolve(entry.seq, o, entry, pending!.key);
+      } else await rt.engine.resolve(entry.seq, o, entry);
     } catch (err) {
-      setError(errorText(err));
+      setError(err instanceof ApiError && err.code === 'POS_QUEUE_CHANGED'
+        ? translateNotice('Bekleyen işlemler değişti. Listeyi yeniden kontrol edin.', 'The queue changed. Review the list again.')
+        : errorText(err));
     } finally {
       setBusy(false);
     }
   };
 
-  const dropCount = confirm === 'discard' && ticketLevel ? affected.filter((x) => x.cmd?.type !== 'PAY').length : 1;
+  const dropCount = confirm === 'discard' ? discardRows(entry, affected, 'discard').length : 0;
   const pay = c.kind === 'payment' ? c.pay : undefined;
   const currency = pay?.currency ?? entry.paymentCurrency;
   const money = (n: number) => fmtRecordedMoney(n, currency);
@@ -160,6 +165,9 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
             : confirm === 'keep_server'
               ? 'Sizin değişikliğiniz düşecek, diğer cihazdaki hal kalacak. Onaylamak için yeniden dokunun.'
               : `${text(confirm).label}: kasa farkı kaydı yazılır ve gün sonunda görünür. Onaylamak için yeniden dokunun.`}
+          {confirm === 'discard' && affected.some(row => row.cmd?.type === 'PAY') && (
+            <Box sx={{ fontWeight: 700 }}>{translateNotice('Ödeme kayıtları silinmeyecek.', 'Payment records will be kept.')}</Box>
+          )}
         </Alert>
       )}
       <Box sx={{ display: 'grid', gap: 1 }}>

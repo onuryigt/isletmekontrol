@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { ConflictDialog } from './ConflictDialog';
 
 const off = vi.hoisted(() => ({
-  conflictsOpen: true, conflicts: [] as object[], entries: [],
+  conflictsOpen: true, conflicts: [] as object[], entries: [] as object[],
   rt: { ticketName: () => 'Masa 4', describe: () => 'Nakit', engine: { resolve: vi.fn() } },
 }));
 vi.mock('./offline/OfflineContext', () => ({ useOffline: () => off }));
@@ -59,4 +59,26 @@ it('ödeme farkı gösterilirken başarısız taşımanın nedeni kaybolmaz', ()
   render(<ConflictDialog />);
   expect(screen.getByText('Ödeme tutarı değişti.')).toBeVisible();
   expect(screen.getByText('#12 taşınamadı. Hedef dolu · Masa 4')).toBeVisible();
+});
+
+it('bulunamayan adisyonda vazgeçilecek işlemleri doğru sayar ve değişince baştan onay ister', () => {
+  const first = {
+    seq: 1, opId: 'a', ticketId: 'one', kind: 'COMMAND', cmd: {type:'ADD_ITEM',menuItemId:'tea'},
+    staffName: 'Ayşe', createdAt: '2026-12-01T12:00:00Z',
+    conflict: {kind:'rejected', status:404, options:['discard'], at:'2026-12-01T12:00:10Z'},
+  };
+  const second = { ...first, seq: 2, opId: 'b', cmd: { type: 'ADD_ITEM', menuItemId: 'toast' } };
+  off.rt.engine.resolve.mockClear();
+  off.conflicts = [first];
+  off.entries = [first, second, {...second,ticketId:'two'}, { ...first, seq: 3, opId: 'cash', cmd: { type: 'PAY' } }];
+  const view = render(<ConflictDialog />);
+  const click = () => fireEvent.click(screen.getByRole('button', {name:/^Vazgeç/}));
+  click();
+  expect(screen.getByText(/^2 işlem gönderilmeyecek/)).toBeVisible();
+  expect(screen.getByText('Ödeme kayıtları silinmeyecek.')).toBeVisible();
+  off.entries = [first, { ...second, opId: 'c' }];
+  view.rerender(<ConflictDialog />);
+  click();
+  expect(off.rt.engine.resolve).not.toHaveBeenCalled();
+  expect(screen.getByText(/^2 işlem gönderilmeyecek/)).toBeVisible();
 });
