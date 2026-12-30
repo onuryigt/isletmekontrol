@@ -102,3 +102,39 @@ it('eski pencerede silme ve Enter kapalı kalır, vazgeçilebilir', () => {
   fireEvent.click(button('Vazgeç'));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it('boş kalemde hazır notun kaydet düğmesi yalnız o talimatı gönderir', () => {
+  const {onSave, input} = note(null);
+  fireEvent.click(button('Soğansız · Kaydet'));
+  expect(onSave.mock.calls).toEqual([['Soğansız']]);
+  expect(input).toHaveValue('Soğansız');
+});
+
+it('hızlı kayıt yazılmış veya seçilmiş talimatı atlayamaz', () => {
+  const {onSave, input} = note(null);
+  fireEvent.click(button('Acısız'));
+  expect(button('Soğansız · Kaydet')).toBeDisabled();
+  fireEvent.change(input, {target: {value: 'Fındık alerjisi'}});
+  fireEvent.click(button('Soğansız · Kaydet'));
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.click(button('Soğansız'));
+  fireEvent.click(button('Kaydet'));
+  expect(onSave.mock.calls).toEqual([['Fındık alerjisi · Soğansız']]);
+});
+
+it('önceki talimat silinse de doğrudan kaydet seçeneği görünmez', () => {
+  const {input} = note('Fındık alerjisi');
+  fireEvent.change(input, {target: {value: ''}});
+  expect(screen.queryByRole('button', {name:'Soğansız · Kaydet'})).toBeNull();
+});
+
+it.each([{stale:true}, {busy:true}])('bekleme ve değişiklikte hızlı kayıt kapalıdır %j', flags => {
+  const onSave = vi.fn();
+  render(<ThemeProvider theme={makeTheme('light')}>
+    <NoteDialog {...flags} initial={null} lineName="Pide" presets={[{id:'a',text:'Az tuzlu'}]} onSave={onSave} onClose={vi.fn()} />
+  </ThemeProvider>);
+  const quick = button('Az tuzlu · Kaydet');
+  expect(quick).toBeDisabled();
+  fireEvent.click(quick);
+  expect(onSave).not.toHaveBeenCalled();
+});

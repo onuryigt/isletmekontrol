@@ -1,5 +1,5 @@
 import { currentLocale, tx } from '../../../i18n';
-import type { UnitSelection } from '../../../lib/pos';
+import type { TicketStatus, UnitSelection } from '../../../lib/pos';
 
 export interface Line extends UnitSelection { menuItemId: string; quantity: number }
 export type Address = { label?: string; contact?: string; id: string; address: string; neighborhood?: string; note: string; location: string; expiresAt: string };
@@ -64,6 +64,7 @@ export type Order = {
   typeName?: string | null;
   remoteCancelled?: boolean;
   ticketId?: string;
+  ticketStatus?: TicketStatus;
   courierReceipt?: { requestId: string; status: 'ACCEPTED' | 'REJECTED' | 'PENDING' | 'CANCELLED'; reference?: string };
   id: string; number: number; total: number; orderType: string; channel: string; paymentChannel: string; status: string; externalId?: string;
   collected: boolean; name?: string; phone?: string; address?: string; location?: string; addressLabel?: string; contact?: string; addressNote?: string; note?: string;

@@ -712,14 +712,15 @@ it('kurye bekleme süresi sipariş yaşından ayrıdır, acil siparişte bir kez
     const { api, post, get } = setup(undefined, data);
     render(<DeliveryScreen {...props} api={api} />);
     await screen.findByText(/Acil · 11 dk/);
-    expect(audio).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(audio).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(/Kurye bekliyor/)).toBeNull();
     const read = get.getMockImplementation()!;
     const refresh = async (tab: RegExp, wait: number, late: boolean) => {
       get.mockImplementation(async (path: string) => path === '/inbox' ? read(path) : {
         ...data, courierLate: late ? ['d'] : [], orders: [{ ...ready, courierLate: late, courierWait: late ? wait : null, age: wait + 10 }],
       });
-      fireEvent.click(screen.getByRole('button', { name: tab }));
+      // Görsel sayaç çizildikten sonra çalışan ses etkisini de tamamla.
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: tab })); });
       await screen.findByText('Acil · ' + (wait + 10) + ' dk', { exact: false });
     };
     await refresh(/^Bekleyen · 26/, 6, true);
@@ -760,4 +761,318 @@ it('arayan müşteriyi alırken başka sipariş açılıp çağrının kaybolmas
   expect(screen.getByText('Çağrıyı kapat')).toBeDisabled();
   await act(async () => release());
   expect(await screen.findByLabelText('Müşteri ara')).toHaveValue('905000000000');
+});
+
+describe('Paket adisyonunun belge türü', () => {
+  function start(ticketStatus: string | undefined, nextActions: string[], remoteCancelled = false) {
+    const order = { ...row, channel: 'MOBILE', status: 'ARRIVED', ticketId: 't', ticketStatus, nextActions, remoteCancelled };
+    const { api, get, post } = setup(undefined, { ...board, orders: [order] });
+    const fiscal = { post: vi.fn().mockResolvedValue({ states: [] }), get: vi.fn().mockResolvedValue({ documents: [], offices: [] }) };
+    render(<DeliveryScreen {...props} api={{ ...api, fiscal } as unknown as PosApi} />);
+    return { order, get, post, fiscal };
+  }
+
+  it.each([
+    ['OPEN', [], 'e-Adisyon', 'e-Arşiv'],
+    ['PAID', ['arrive'], 'e-Arşiv', 'e-Adisyon'],
+  ] as const)('%s için teslimat düğmesinden bağımsız belge seçer', async (status, actions, shown, hidden) => {
+    start(status, [...actions]);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    fireEvent.click(await screen.findByText('ÖKC ve belge'));
+    await screen.findByLabelText('VKN / TCKN');
+    expect(screen.queryByText(hidden)).toBeNull();
+    expect(screen.getByText(shown)).toBeVisible();
+  });
+
+  it.each([undefined, 'UNKNOWN', 'MERGED', 'CANCELLED'])('%s durumunda belge açmaz', async status => {
+    const { fiscal } = start(status, ['deliver']);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(screen.queryByText('ÖKC ve belge')).toBeNull();
+    expect(fiscal.get).not.toHaveBeenCalled();
+    if (status === 'MERGED' || status === 'CANCELLED') expect(screen.queryByText('Teslim edildi')).toBeNull();
+  });
+
+  it('platform iptali ödenmiş adisyonda bile belge açmaz', async () => {
+    const { fiscal } = start('PAID', ['fail'], true);
+    fireEvent.click(await screen.findByText('Platform iptali · Hazırlamayın'));
+    expect(screen.queryByText('ÖKC ve belge')).toBeNull();
+    expect(fiscal.get).not.toHaveBeenCalled();
+  });
+
+  it('yenilemede adisyon durumu kaybolursa açık belgeyi kapatır', async () => {
+    const { order, get, fiscal } = start('OPEN', []);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    fireEvent.click(await screen.findByText('ÖKC ve belge'));
+    await screen.findByText('e-Adisyon');
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...order, ticketStatus: undefined }] });
+    fireEvent.click(screen.getByText('Yenile'));
+    await waitFor(() => expect(screen.queryByText('e-Adisyon')).toBeNull());
+    expect(screen.queryByText('e-Arşiv')).toBeNull();
+    expect(fiscal.post).not.toHaveBeenCalledWith('document/t', expect.anything());
+  });
+
+  it.each(['MERGED', 'CANCELLED'])('%s olunca eski fiş hatasından teslimat tekrar edilemez', async status => {
+    const { order, get, post } = start('OPEN', ['deliver']);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş hatası', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await screen.findByText('Yeniden dene');
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...order, ticketStatus: status }] });
+    fireEvent.click(screen.getByText('Yenile'));
+    await waitFor(() => expect(screen.queryByText('Yeniden dene')).toBeNull(), { timeout: 1200 });
+    expect(screen.queryByText('Teslim edildi')).toBeNull();
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+});
+
+describe('Paket tesliminde yinelenen istekler', () => {
+  const first = { ...row, collected: false, ticketId: 't', ticketStatus: 'OPEN', status: 'ARRIVED', nextActions: ['deliver'] };
+  const second = { ...first, id: 'other', ticketId: 'other-ticket', number: 43, age: 15 };
+  function open() {
+    const { api, post, get } = setup(undefined, { ...board, orders: [first, second] });
+    render(<DeliveryScreen {...props} api={api} />);
+    return { post, get };
+  }
+
+  it('başka siparişe geçip dönünce bekleyen teslimat ikinci kez gönderilmez', async () => {
+    const { post } = open();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockReturnValueOnce(pending);
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    expect(screen.getByText('Gönderiliyor…')).toBeVisible();
+    fireEvent.click(screen.getByText(/Acil · 15 dk/));
+    expect(screen.getByText('Teslim edildi')).toBeEnabled();
+    fireEvent.click(screen.getByText(/Acil · 11 dk/));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await act(async () => { finish(); await pending; });
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+
+  it.each([
+    { total: 12500 }, { lines: [{ name: 'Başka ürün', quantity: 1, total: 12000 }] }, { ticketId: 'yeni' }, { ticketStatus: 'PAID' }, { collected: true },
+    { paymentChannel: 'CASH' }, { nextActions: [] }, { remoteCancelled: true }, { status: 'DELIVERED' },
+  ])('diğer kasada sipariş değişince eski fiş tekrarını göndermez (%j)', async change => {
+    const { post, get } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş reddedildi', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    const retry = await screen.findByText('Yeniden dene');
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, ...change }] });
+    await act(async () => { fireEvent.click(retry); });
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+
+  it('fiş hatası açıkken tutar değişmişse eski pencereyle tekrar edilemez', async () => {
+    const { post, get } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş reddedildi', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await screen.findByText('Yeniden dene');
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, total: 12500 }] });
+    fireEvent.click(screen.getByText('Yenile'));
+    await waitFor(() => expect(screen.queryByText('Yeniden dene')).toBeNull());
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+
+  it('fiş tekrarı öncesi durum sorgusu kesilirse teslimat göndermez', async () => {
+    const { post, get } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş reddedildi', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    const retry = await screen.findByText('Yeniden dene');
+    get.mockRejectedValueOnce(new TypeError('Kesildi'));
+    await act(async () => { fireEvent.click(retry); });
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+
+  it.each([true, false])('fiş sorgusunda çift dokunuş tek sorgu yapar, kapatılırsa yazmaz (kapat %s)', async close => {
+    const { post, get } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş reddedildi', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    const retry = await screen.findByText('Yeniden dene');
+    const before = get.mock.calls.length;
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    get.mockReturnValueOnce(pending.then(() => ({ ...board, orders: [first] })));
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(get.mock.calls).toHaveLength(before + 1);
+    if (close) fireEvent.click(within(screen.getByRole('dialog')).getByText('Kapat'));
+    await act(async () => { finish(); await pending; });
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(close ? 1 : 2);
+  });
+
+  it('fiş reddinde kasiyer yeniden deneyebilir, başarıdan sonra eski listeden tekrar gönderemez', async () => {
+    const { post } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş reddedildi', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    fireEvent.click(await screen.findByText('Yeniden dene'));
+    await screen.findByText('İşlem tamamlandı');
+    expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(2);
+  });
+
+  it('teslimat doğrulanınca ödenmiş hesabın belge düğmesi geri gelir', async () => {
+    const { api, get } = setup(undefined, { ...board, orders: [first] });
+    const fiscal = { post: vi.fn().mockResolvedValue({ states: [] }), get: vi.fn().mockResolvedValue({ documents: [], offices: [] }) };
+    render(<DeliveryScreen {...props} api={{ ...api, fiscal } as unknown as PosApi} />);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, ticketStatus: 'PAID', status: 'DELIVERED', nextActions: [] }] });
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Teslim edildi' })).toBeNull());
+    fireEvent.click(await screen.findByText('ÖKC ve belge'));
+    expect(await screen.findByText('e-Arşiv')).toBeVisible();
+    expect(screen.queryByText('e-Adisyon')).toBeNull();
+  });
+
+  it.each([new TypeError('Ağ kesildi'), new ApiError(408, 'Süre doldu'), new ApiError(502, 'Yanıt yok')])(
+    'yanıt kaybolunca siparişe geri dönmek ikinci teslimat başlatmaz (%s)', async error => {
+      const { post, get } = open();
+      fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+      post.mockRejectedValueOnce(error);
+      fireEvent.click(screen.getByText('Teslim edildi'));
+      await screen.findByRole('alert');
+      fireEvent.click(screen.getByText(/Acil · 15 dk/));
+      expect(screen.getByText('Teslim edildi')).toBeEnabled();
+      fireEvent.click(screen.getByText(/Acil · 11 dk/));
+      fireEvent.click(screen.getByText('Teslim edildi'));
+      expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+      const count = get.mock.calls.length;
+      fireEvent.click(screen.getByText('Fişi kontrol ettim, durumu sorgula'));
+      await waitFor(() => expect(screen.getByText('Teslim edildi')).toBeEnabled());
+      expect(get.mock.calls.length).toBeGreaterThan(count);
+      expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+    });
+
+  it.each([{ ticketStatus: 'PAID' }, { collected: true }, { ticketStatus: undefined }, { ticketId: 'farklı' }, { total: 999 }, { paymentChannel: 'CASH' }, { nextActions: [] }, { remoteCancelled: true, nextActions: ['cancel'] }])(
+    'belirsiz teslimatta yeni yanıt tekrar izni vermez (%j)', async change => {
+      const { post, get } = open();
+      fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+      post.mockRejectedValueOnce(new TypeError('Kesildi'));
+      fireEvent.click(screen.getByText('Teslim edildi'));
+      const check = await screen.findByText('Fişi kontrol ettim, durumu sorgula');
+      get.mockResolvedValueOnce({ ...board, orders: [{ ...first, ...change }] });
+      await act(async () => { fireEvent.click(check); });
+      expect(screen.queryByText('Teslim edildi')?.closest('button')?.disabled ?? true).toBe(true);
+      expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+    });
+
+  it('durum sorgusu kesilirse kilidi korur, kesin teslimat gelince uyarıyı kaldırır', async () => {
+    const { post, get } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new TypeError('Kesildi'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    const check = await screen.findByText('Fişi kontrol ettim, durumu sorgula');
+    await waitFor(() => expect(check).toBeEnabled());
+    get.mockRejectedValueOnce(new TypeError('Kesildi'));
+    await act(async () => { fireEvent.click(check); });
+    expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, status: 'DELIVERED', collected: true, ticketStatus: 'PAID', nextActions: [] }] });
+    await act(async () => { fireEvent.click(check); });
+    expect(screen.queryByText('Fişi kontrol ettim, durumu sorgula')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Teslim edildi' })).toBeNull();
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+
+  it.each(['bekliyor', 'belirsiz', 'kaydedildi'])('aynı sekmede pano yeniden açılırsa teslimat korunur (%s)', async state => {
+    const { api, post } = setup(undefined, { ...board, orders: [first, second] });
+    const show = (terminalId: string) => render(<DeliveryScreen {...props} api={api} terminalId={terminalId} />);
+    const initial = show(state);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    if (state === 'bekliyor') post.mockReturnValueOnce(pending);
+    if (state === 'belirsiz') post.mockRejectedValueOnce(new TypeError('Kesildi'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await screen.findByText(state === 'bekliyor' ? 'Gönderiliyor…' : state === 'belirsiz' ? 'Fişi kontrol ettim, durumu sorgula' : 'İşlem tamamlandı');
+    initial.unmount();
+    const other = show('başka-terminal');
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(screen.getByText('Teslim edildi')).toBeEnabled();
+    other.unmount();
+    show(state);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    if (state === 'bekliyor') {
+      await act(async () => { fireEvent.click(screen.getByText('Fişi kontrol ettim, durumu sorgula')); });
+      expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    }
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+    await act(async () => { finish(); await pending; });
+  });
+
+  it('kayıp yanıt sonrası değişen tutarı başarı olarak göstermez, kesin sonuçla kilidi temizler', async () => {
+    const { api, post, get } = setup(undefined, { ...board, orders: [first] });
+    const show = () => render(<DeliveryScreen {...props} api={api} terminalId="kontrol" />);
+    const initial = show();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new TypeError('Kesildi'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await screen.findByText('Fişi kontrol ettim, durumu sorgula');
+    initial.unmount();
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, total: 5000 }] });
+    const changed = show();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(screen.getByText('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')).toBeVisible();
+    expect(screen.queryByText('İşlem tamamlandı')).toBeNull();
+    expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    changed.unmount();
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, status: 'DELIVERED', collected: true, ticketStatus: 'PAID', nextActions: [] }] });
+    show();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(sessionStorage.getItem('ik.delivery.' + JSON.stringify(['kontrol', first.id]))).toBeNull();
+  });
+
+  it.each([false, true])('kendi kuryemizde yanıt kaybında tekrar para istenmez, yeni listede durumu doğrular (ön ödeme %s)', async collected => {
+    const order = { ...first, courier: 'OWN', channel: 'DELIVERY', paymentChannel: collected ? 'ONLINE' : 'CASH',
+      ticketStatus: collected ? 'PAID' : 'OPEN', collected, nextActions: ['deliver', 'fail'] };
+    const { api, post, get } = setup(undefined, { ...board, orders: [order] });
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new TypeError('Kesildi'));
+    get.mockRejectedValueOnce(new TypeError('Kesildi'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    expect(await screen.findByText(/Müşteriden tekrar ödeme almayın/)).toBeVisible();
+    expect(screen.queryByText(/Fişi kontrol ettim/)).toBeNull();
+    expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    expect(screen.getByText('Teslim başarısız')).toBeDisabled();
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...order, total: 9999 }] });
+    await act(async () => { fireEvent.click(screen.getByText('Durumu sorgula')); });
+    expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...order }] });
+    fireEvent.click(screen.getByText('Yenile'));
+    await waitFor(() => expect(screen.getByText('Teslim edildi')).toBeEnabled());
+    expect(screen.getByText(/Teslimat kaydı görünmüyor/)).toBeVisible();
+    expect(screen.getByText(/Müşteriden tekrar ödeme almayın/)).toBeVisible();
+    expect(screen.getByText('Teslim başarısız')).toBeEnabled();
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+
+  it.each(['TICKET_CLOSED', 'TICKET_UNBALANCED'])('teslimatta %s yanıtı güncel hesabı okur, otomatik ödeme göndermez', async code => {
+    const { post, get } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    const before = get.mock.calls.length;
+    post.mockRejectedValueOnce(new ApiError(409, 'Adisyon değişti', code));
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, nextActions: [] }] });
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    expect(await screen.findByText(/Ödeme almadan önce kasayla görüşün/)).toBeVisible();
+    expect(get.mock.calls.length).toBeGreaterThan(before);
+    expect(screen.queryByRole('button', { name: 'Teslim edildi' })).toBeNull();
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+
+  it('teslimat başarılıysa eski liste dönse bile tekrar tahsilat isteği göndermez', async () => {
+    const { post, get } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    const calls = get.mock.calls.length;
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(calls));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+    expect(screen.getByText('Teslim edildi')).toBeDisabled();
+  });
 });
