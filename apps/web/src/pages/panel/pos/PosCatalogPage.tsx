@@ -128,6 +128,7 @@ import { BranchResetDialog, BranchResetUndoBar, BulkEditDialog } from './BulkEdi
 import { useLeaveGuard } from './leaveGuard';
 import { draggingSx, useSortable } from './Sortable';
 import { SuggestionField } from './SuggestionField';
+import { SuggestionFill } from './SuggestionFill';
 import { useOpeningOrigin } from '../OpeningReturn';
 import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
 import { BULK_MAX, type BulkRestoreResult, restoreText, selectedText, toggleAll, toggleOne, useBulkArchive, useBulkUnarchive, visibleSelection } from '../../../lib/posCatalogBulk';
@@ -333,6 +334,7 @@ export function PosCatalogPage() {
               {view === 'toplu' && (
                 <Box role="tabpanel" id="pos-cat-panel-toplu" aria-labelledby="pos-cat-tab-toplu">
                   {businessId && <UndoBatchBar businessId={businessId} />}
+                  <SuggestionFill key={businessId + '-oneri'} menu={data} />
                   <BulkPriceTab key={businessId} menu={data} />
                 </Box>
               )}

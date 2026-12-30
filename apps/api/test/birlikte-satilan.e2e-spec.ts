@@ -63,6 +63,42 @@ describe('birlikte satılan ürünler', () => {
     expect(now.items.map((i: { itemId: string; tickets: number }) => [i.itemId, i.tickets])).toEqual([[id.cola, 6], [id.fries, 4]]);
   });
 
+  describe('önerisi olmayan ürünlere toplu öneri', () => {
+    const FILL = '/pos/menu/suggestion-fill';
+    const list = async () => (await a.api.get(FILL).query({ businessId: a.businessId }).expect(200)).body;
+    const of = async (item: string) => (await a.api.get('/pos/menu').query({ businessId: a.businessId }).expect(200)).body.items.find((i: { id: string }) => i.id === item).suggestedItemIds;
+    const apply = (items: object[], status = 200, businessId = a.businessId) => a.api.post(FILL).send({ businessId, items }).expect(status);
+
+    it('yalnız önerisi olmayan ürünler, yeterince sık birlikte satılanlarla listelenir', async () => {
+      await a.api.patch('/pos/menu/items/' + id.cola).send({ suggestedItemIds: [id.tea] }).expect(200);
+      const r = await list();
+      expect(r.days).toBe(90);
+      expect(r.items.find((i: { itemId: string }) => i.itemId === id.burger)).toEqual({ itemId: id.burger, tickets: 11, suggest: [{ itemId: id.cola, tickets: 6, shareBp: 5455 }, { itemId: id.fries, tickets: 4, shareBp: 3636 }] });
+      expect(r.items.map((i: { itemId: string }) => i.itemId)).not.toEqual(expect.arrayContaining([id.cola]));
+      for (const i of r.items) for (const s of i.suggest) expect([id.old, id.open, i.itemId]).not.toContain(s.itemId);
+    });
+
+    it('seçilenler yazılır; o arada önerisi girilen ürünün listesi ezilmez', async () => {
+      await a.api.patch('/pos/menu/items/' + id.fries).send({ suggestedItemIds: [id.tea] }).expect(200);
+      const r = await apply([{ itemId: id.burger, suggestedItemIds: [id.cola, id.fries] }, { itemId: id.fries, suggestedItemIds: [id.cola] }]);
+      expect(r.body).toEqual({ updated: 1, skipped: 1 });
+      expect(await of(id.burger)).toEqual([id.cola, id.fries]);
+      expect(await of(id.fries)).toEqual([id.tea]);
+      expect((await list()).items.map((i: { itemId: string }) => i.itemId)).not.toContain(id.burger);
+      const log = await db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE account_id = $1 AND action = 'pos.item_updated' AND entity_id = $2 AND meta->>'bulk' = 'suggestions'`, [a.owner.accountId, id.burger]);
+      expect(log.rows[0].n).toBe(1);
+    });
+
+    it('geçersiz ve yabancı istek hiçbir şey yazmaz', async () => {
+      await apply([{ itemId: id.tea, suggestedItemIds: [id.cola] }, { itemId: id.lone, suggestedItemIds: [id.lone] }], 400);
+      expect(await of(id.tea)).toEqual([]);
+      await apply([{ itemId: b.item, suggestedItemIds: [id.cola] }], 404);
+      await apply([{ itemId: id.tea, suggestedItemIds: [] }], 400);
+      await apply([{ itemId: id.tea, suggestedItemIds: [id.cola] }], 404, b.businessId);
+      await b.api.get(FILL).query({ businessId: a.businessId }).expect((r) => { if (![403, 404].includes(r.status)) throw new Error(String(r.status)); });
+    });
+  });
+
   it('başka hesap göremez', async () => {
     await b.api.get(`/pos/menu/items/${id.burger}/bought-together`).expect(404);
     await b.api.get('/pos/menu/items/x/bought-together').expect(400);

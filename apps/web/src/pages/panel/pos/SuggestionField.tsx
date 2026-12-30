@@ -5,7 +5,7 @@ import { Autocomplete, Box, Chip, FormLabel, IconButton, Stack, TextField, Typog
 import { useState } from 'react';
 
 import { t } from '../../../i18n';
-import { fmtPct } from '../../../lib/format';
+import { fmtNumber, fmtPct } from '../../../lib/format';
 import type { MenuItem } from '../../../lib/pos';
 import { useAccountQuery } from '../../../lib/queries';
 import { draggingSx, useSortable } from './Sortable';
@@ -21,7 +21,7 @@ function BoughtTogetherChips({ itemId, nameOf, skip, onAdd }: { itemId: string; 
     <Box role="group" aria-label={t('Birlikte en çok satılanlar')} sx={{ mt: 1.5 }}>
       <Typography variant="body2" fontWeight={600}>{t('Birlikte en çok satılanlar')}</Typography>
       <Typography variant="caption" component="p" color="text.secondary" sx={{ m: 0, mb: 1 }}>
-        {t('Bu ürünün son {gun} gündeki {adet} adisyonuna göre.', { gun: data.days, adet: data.tickets })}
+        {t('Bu ürünün son {gun} gündeki {adet} adisyonuna göre.', { gun: data.days, adet: fmtNumber(data.tickets) })}
       </Typography>
       <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
         {rows.map((r) => {

@@ -35,9 +35,9 @@ const DAY_MS = 86_400_000;
 /** Kasanın paketi bu kadar süredir çekilmediyse "çevrimdışı olabilir" diye ayrılır. */
 export const TERMINAL_STALE_MS = 15 * 60_000;
 
-const TOGETHER_DAYS = 90;
+export const TOGETHER_DAYS = 90;
 /** Rastlantı sayılmasın: en az bu kadar adisyonda birlikte görülen ürün yazılır. */
-const TOGETHER_MIN = 3;
+export const TOGETHER_MIN = 3;
 /** Çok satan üründe ürünün en yeni bu kadar adisyonuna bakılır. */
 const TOGETHER_TICKETS = 5000;
 
