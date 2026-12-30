@@ -16,13 +16,15 @@ import { fmtNumber } from '../../../lib/format';
 import { balanceLabel, bpOf, FREQUENCY_LABEL, type Frequency, LOYALTY_INVALIDATE, type ProgramType, useLoyaltyQuery } from '../../../lib/loyalty';
 import { type BranchPrograms, changedMove, type MovePreview, type OwnProgram, type PoolCount, useBranchPrograms } from '../../../lib/loyaltyPrograms';
 import { useAccountMutation } from '../../../lib/queries';
+import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { TiersCard } from './LoyaltyTiers';
 
 type Row = BranchPrograms['items'][number];
 
-const poolText = (type: ProgramType, p: PoolCount) => (type === 'DISCOUNT' ? t('{n} kart', { n: fmtNumber(p.cards) }) : t('{n} kart, {bakiye}', { n: fmtNumber(p.cards), bakiye: balanceLabel(type, p.balance) }));
+const poolText = (type: ProgramType, p: PoolCount, currency?: string) => (type === 'DISCOUNT' ? t('{n} kart', { n: fmtNumber(p.cards) }) : t('{n} kart, {bakiye}', { n: fmtNumber(p.cards), bakiye: balanceLabel(type, p.balance, currency) }));
 
 function MoveDialog({ row, type, onClose }: { row: Row; type: ProgramType; onClose(): void }) {
+  const currency = useLoyaltyCurrency();
   const q = useLoyaltyQuery<MovePreview>('loyalty-move', `/loyalty/branch-programs/${row.branchId}/preview`);
   const qc = useQueryClient();
   // Arada satış olduysa sunucu yeni sayıyı döner; kişi onu görüp yeniden onaylar. Sayı yalnız o ön izleme için geçerlidir.
@@ -66,12 +68,12 @@ function MoveDialog({ row, type, onClose }: { row: Row; type: ProgramType; onClo
           {done && <Alert severity="info">{split ? t('Bu şube zaten kendi programına ayrılmış.') : t('Bu şube zaten ortak programda.')}</Alert>}
           {p && !done && count && (
             <>
-              <Typography>{split ? t('Bu şubeye taşınacak: {ozet}', { ozet: poolText(type, count) }) : t('Ortak programa eklenecek: {ozet}', { ozet: poolText(type, count) })}</Typography>
+              <Typography>{split ? t('Bu şubeye taşınacak: {ozet}', { ozet: poolText(type, count, currency) }) : t('Ortak programa eklenecek: {ozet}', { ozet: poolText(type, count, currency) })}</Typography>
               {split && !!p.staying?.cards && (
                 <Alert severity="warning">
                   {type === 'DISCOUNT'
                     ? t('{n} kart başka şubede de kullanılmış; ortak programda kalır.', { n: fmtNumber(p.staying.cards) })
-                    : t('Başka şubede de kullanılan kartlar ortak programda kalır: {ozet}. Bu kartlar {sube} şubesinde 0 ile başlar, eski bakiyelerini öteki şubelerde kullanır.', { ozet: poolText(type, p.staying), sube: row.branchName })}
+                    : t('Başka şubede de kullanılan kartlar ortak programda kalır: {ozet}. Bu kartlar {sube} şubesinde 0 ile başlar, eski bakiyelerini öteki şubelerde kullanır.', { ozet: poolText(type, p.staying, currency), sube: row.branchName })}
                 </Alert>
               )}
               <Typography variant="body2" color="text.secondary">
@@ -101,6 +103,7 @@ function MoveDialog({ row, type, onClose }: { row: Row; type: ProgramType; onClo
 }
 
 function RulesDialog({ row, own, type, businessId, onClose }: { row: Row; own: OwnProgram; type: ProgramType; businessId: string; onClose(): void }) {
+  const currency = useLoyaltyCurrency();
   const [f, setF] = useState(() => ({
     active: own.active,
     name: own.name,
@@ -166,7 +169,7 @@ function RulesDialog({ row, own, type, businessId, onClose }: { row: Row; own: O
           {type === 'DISCOUNT' && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField label={t('İndirim oranı (%)')} value={f.discountRate} onChange={(e) => set({ discountRate: e.target.value })} disabled={busy} fullWidth slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }} />
-              <TextField label={t('En çok indirim (TL)')} value={f.discountCap} onChange={(e) => set({ discountCap: e.target.value })} disabled={busy} fullWidth helperText={t('Boş: sınırsız.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
+              <TextField label={unitLabel(t('En çok indirim (TL)'), currency)} value={f.discountCap} onChange={(e) => set({ discountCap: e.target.value })} disabled={busy} fullWidth helperText={t('Boş: sınırsız.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
               <TextField select label={t('Kullanım sıklığı')} value={f.discountFrequency} onChange={(e) => set({ discountFrequency: e.target.value as Frequency })} disabled={busy} fullWidth>
                 {(Object.keys(FREQUENCY_LABEL) as Frequency[]).map((k) => (
                   <MenuItem key={k} value={k}>
@@ -177,7 +180,7 @@ function RulesDialog({ row, own, type, businessId, onClose }: { row: Row; own: O
             </Stack>
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label={t('En az harcama (TL)')} value={f.minSpend} onChange={(e) => set({ minSpend: e.target.value })} disabled={busy} fullWidth helperText={t('Altındaki alışveriş sayılmaz. Boş: sınır yok.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
+            <TextField label={unitLabel(t('En az harcama (TL)'), currency)} value={f.minSpend} onChange={(e) => set({ minSpend: e.target.value })} disabled={busy} fullWidth helperText={t('Altındaki alışveriş sayılmaz. Boş: sınır yok.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
             <TextField label={t('Süre dolumu (gün)')} value={f.expiryDays} onChange={(e) => set({ expiryDays: e.target.value.replace(/\D/g, '') })} disabled={busy} fullWidth helperText={t('Son hareketten bu kadar gün sonra bakiye düşer. Boş: süresiz.')} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }} />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'center' }}>
@@ -202,6 +205,7 @@ function RulesDialog({ row, own, type, businessId, onClose }: { row: Row; own: O
 }
 
 export function BranchProgramsCard({ businessId }: { businessId: string }) {
+  const currency = useLoyaltyCurrency();
   const q = useBranchPrograms(businessId);
   const [moving, setMoving] = useState<Row | null>(null);
   const [editing, setEditing] = useState<Row | null>(null);
@@ -237,7 +241,7 @@ export function BranchProgramsCard({ businessId }: { businessId: string }) {
         label={label}
         rows={rows}
         rowKey={(r) => r.branchId}
-        card={(r) => ({ title: r.branchName, subtitle: program(r), badge: off(r) || undefined, fields: [!!r.own && { label: t('Bakiye'), value: poolText(type, r.own) }], actions: actions(r) })}
+        card={(r) => ({ title: r.branchName, subtitle: program(r), badge: off(r) || undefined, fields: [!!r.own && { label: t('Bakiye'), value: poolText(type, r.own, currency) }], actions: actions(r) })}
       >
         <TableContainer>
           <Table size="small" aria-label={label}>
@@ -256,7 +260,7 @@ export function BranchProgramsCard({ businessId }: { businessId: string }) {
                   <TableCell sx={{ overflowWrap: 'anywhere' }}>
                     {program(r)} {off(r)}
                   </TableCell>
-                  <TableCell>{r.own ? poolText(type, r.own) : '–'}</TableCell>
+                  <TableCell>{r.own ? poolText(type, r.own, currency) : '–'}</TableCell>
                   <TableCell align="right">{actions(r)}</TableCell>
                 </TableRow>
               ))}

@@ -11,6 +11,7 @@ import { EVENT_LABEL } from '../pos/event-labels';
 import { V1RangeQueryDto } from './api-access.dto';
 import { ApiKeyContext } from './api-key.guard';
 import { DataApiService, decodeCursor, localDays, page, range, tl, V1_DEFAULT_LIMIT } from './v1.service';
+import { labelText } from '../i18n/label-text';
 
 /** Kasa hareketleri: ad ve paranın yönü. Yönü olmayan satır sayım ya da kayıttır, kasadaki parayı değiştirmez. */
 const CASH_KINDS: Record<string, { label: string; direction?: 'IN' | 'OUT' }> = {
@@ -81,7 +82,7 @@ export class ActivityApiService {
         membershipId: e.membershipId,
         staffName: e.actorName,
         type: e.type,
-        label: EVENT_LABEL[e.type] ?? e.type,
+        label: labelText(EVENT_LABEL[e.type]) ?? e.type,
         amount: tl(e.amount),
         reason: reasonOf(e.payload),
         offline: e.offline,

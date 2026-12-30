@@ -34,6 +34,7 @@ import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntries
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 /** Satır ikinci sayım ister mi: fark tutarı (mutlak, kuruş) eşiğe ulaşıyor ve henüz ikinci kez sayılmamış. */
 export function needsRecount(diffAmount: number | null, threshold: number | null, recountedAt: Date | null): boolean {
@@ -254,7 +255,7 @@ export class StockCountsService {
         countDate: iso(r.countDate),
         createdAt: r.createdAt,
         status: r.status,
-        statusLabel: STATUS_LABEL[r.status],
+        statusLabel: labelText(STATUS_LABEL[r.status]),
         branchId: r.branchId,
         branchName: b.name,
         warehouseId: r.warehouseId,
@@ -371,7 +372,7 @@ export class StockCountsService {
       id: c.id,
       countDate: iso(c.countDate),
       status: c.status,
-      statusLabel: STATUS_LABEL[c.status],
+      statusLabel: labelText(STATUS_LABEL[c.status]),
       businessId: c.businessId,
       branchId: c.branchId,
       branchName: branch.name,

@@ -54,6 +54,7 @@ import {
 } from './leave-terms';
 import { leaveView } from './leaves.service';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 const LEAVE_INCLUDE = { membership: { select: { user: { select: { fullName: true } } } } } as const;
 const MAX_ASSIGN_DAYS = 366;
@@ -123,7 +124,7 @@ export class LeaveTermsService {
       return {
         types: LEAVE_TYPE_KEYS.map((t) => ({
           type: t,
-          label: LEAVE_TYPE_LABEL[t],
+          label: labelText(LEAVE_TYPE_LABEL[t]),
           ...cfg.types[t],
           default: DEFAULT_LEAVE_TYPES[t],
           customized: cfg.customized.types.includes(t),

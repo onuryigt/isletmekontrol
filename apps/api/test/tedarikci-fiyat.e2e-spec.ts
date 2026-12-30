@@ -135,6 +135,79 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     expect(s.estimatedAmount).toBe(2000 * s.quantity);
   });
 
+  it('fiyat listesi dosyası önizlenir ve yazılır; öğrenilen ad ve koli çarpanı tanınır, hatalı satır ötekileri durdurmaz', async () => {
+    const liste = await party('Listeci');
+    const adet = (await api().get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'adet').id;
+    const ayran = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: kuru, name: 'Ayran 300 ml', unitId: adet, barcodes: ['8690000000012'] }).expect(201)).body;
+    const pecete = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: kuru, name: 'Peçete', unitId: adet }).expect(201)).body;
+    await api().post('/finance/line-matches').send({ businessId: A.businessId, supplierPartyId: liste, lineText: 'AYRAN KOLİ 12Lİ', productId: ayran.id, unitId: adet, multiplier: 12 }).expect(201);
+    const send = (rows: object[], extra: object = {}, p: { token: string } = A) => api(p).post('/purchasing/prices/import').send({ businessId: A.businessId, supplierId: liste, dryRun: false, rows, ...extra });
+    const rows = [
+      { name: 'Ayran koli 12li', unit: 'koli', unitPrice: '96,00' },
+      { name: 'un', unit: 'kg', unitPrice: '1.250' },
+      { code: pecete.code, name: 'Servis peçetesi', unitPrice: 0.0225 },
+      { name: 'Şeker', unit: 'kg', unitPrice: '' },
+      { name: 'Şeker', unit: 'adet', unitPrice: 5 },
+      { name: 'Bilinmeyen ürün', unitPrice: 5 },
+      { barcode: '8690000000012', unitPrice: 9 },
+    ];
+    const plan = (await send(rows, { dryRun: true }).expect(200)).body;
+    expect(plan.summary).toEqual({ total: 7, create: 3, update: 0, skip: 1, error: 3 });
+    expect(plan.rows.map((r: any) => r.action)).toEqual(['CREATE', 'CREATE', 'CREATE', 'SKIP', 'ERROR', 'ERROR', 'ERROR']);
+    expect(plan.rows[0].messages.join(' ')).toContain('8,00 TL / adet');
+    expect(plan.rows[2].messages.join(' ')).toContain('Servis peçetesi');
+    expect(plan.rows[6].messages[0]).toContain('2. satırda');
+    const mine = async () => (await api().get('/purchasing/prices').query({ supplierId: liste }).expect(200)).body.items.map((x: any) => [x.product.name, x.unit.abbreviation, x.unitPrice]).sort();
+    expect(await mine()).toEqual([]);
+    await send(rows).expect(200);
+    expect(await mine()).toEqual([['Ayran 300 ml', 'adet', 800], ['Peçete', 'adet', 2.25], ['Un', 'kg', 125000]]);
+    // Aynı dosya yeniden: hiçbir şey değişmez; fiyatı değişen satır aynı günün kaydını günceller.
+    expect((await send(rows).expect(200)).body.summary).toMatchObject({ create: 0, update: 0, skip: 4 });
+    expect((await send([{ name: 'Un', unit: 'kg', unitPrice: 30 }]).expect(200)).body).toMatchObject({ summary: { update: 1 }, rows: [{ action: 'UPDATE' }] });
+    expect((await mine())[2]).toEqual(['Un', 'kg', 3000]);
+    const english = await send([{ name: 'Nope', unitPrice: 5 }], { dryRun: true }).set('accept-language', 'en').expect(200);
+    expect(english.body.rows[0].messages[0]).toMatch(/^No stock card found/);
+
+    const file = await api().get('/purchasing/prices/template').query({ businessId: A.businessId, supplierId: liste, format: 'csv' }).expect(200);
+    const lines = file.text.trim().split(/\r?\n/);
+    expect(lines[0]).toContain('Birim fiyat (TL, KDV hariç)');
+    expect(lines).toHaveLength(4);
+    expect(file.text).toContain('Un');
+    // Teklif isteme: yalnız seçilen ürünler, şimdiki fiyat yazmadan.
+    const ask = await api().get('/purchasing/prices/template').query({ businessId: A.businessId, supplierId: liste, format: 'csv', blank: 'true', productIds: [un, seker].join(',') }).expect(200);
+    const asked = ask.text.trim().split(/\r?\n/);
+    expect(asked).toHaveLength(3);
+    expect(ask.text).toContain('Şeker');
+    expect(ask.text).not.toMatch(/\b30\b|30,00/);
+
+    // İndirilen şablon aynen yüklenir: gramla tutulan üründe kg, öğrenilen koli çarpanıyla bölünmez.
+    const birimler = (await api().get('/stock/units').expect(200)).body.items;
+    const [gram, kilo] = ['g', 'kg'].map((k) => birimler.find((u: any) => u.abbreviation === k).id);
+    const kakao = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: kuru, name: 'Kakao', unitId: gram, displayUnitId: kilo }).expect(201)).body;
+    await api().post('/finance/line-matches').send({ businessId: A.businessId, supplierPartyId: liste, lineText: 'KAKAO', productId: kakao.id, unitId: gram, multiplier: 10000 }).expect(201);
+    await send([{ name: 'Kakao', unit: 'kg', unitPrice: 500 }]).expect(200);
+    const again = (await api().get('/purchasing/prices/template').query({ businessId: A.businessId, supplierId: liste, format: 'csv', productIds: kakao.id }).expect(200)).text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+    const [code, , , name, unit, unitPrice] = again[1].split(';').map((x: string) => x.replace(/^"|"$/g, ''));
+    expect([name, unit]).toEqual(['Kakao', 'kg']);
+    const round = (await send([{ code, name, unit, unitPrice }], { dryRun: true }).expect(200)).body;
+    expect(round.rows[0]).toMatchObject({ action: 'SKIP', messages: ['Geçerli fiyatla aynı: 500,00 TL / kg.'] });
+    // Koli birimiyle ve birimsiz gelen satırda çarpan sürer: 5.000 TL / 10 kg.
+    for (const row of [{ name: 'Kakao', unit: 'koli', unitPrice: 5000 }, { name: 'Kakao', unitPrice: 5000 }]) {
+      expect((await send([row], { dryRun: true }).expect(200)).body.rows[0].messages[0]).toContain('0,50 TL / g');
+    }
+    // Biçimi bozuk ya da İngilizce yazılmış sayı başka bir fiyat sanılmaz; onaylansa da yazılmaz.
+    const before = await mine();
+    for (const unitPrice of ['1,250.00', '12.34,50', '1..250,75', '5.0,00', '5 0,00', '1TL2', '1₺2', '1\n250']) {
+      for (const dryRun of [true, false]) expect((await send([{ name: 'Kakao', unit: 'kg', unitPrice }], { dryRun }).expect(200)).body).toMatchObject({ summary: { create: 0, update: 0, error: 1 }, rows: [{ action: 'ERROR' }] });
+    }
+    expect(await mine()).toEqual(before);
+    expect((await send([{ name: 'Kakao', unit: 'kg', unitPrice: '1 250,75 TL' }], { dryRun: true }).expect(200)).body.rows[0].messages[0]).toContain('1.250,75 TL / kg');
+
+    await send(rows, {}, branchUser).expect(403);
+    await api(B, B).post('/purchasing/prices/import').send({ businessId: A.businessId, supplierId: liste, dryRun: true, rows: [{ name: 'Un', unitPrice: 1 }] }).expect((r) => expect([403, 404]).toContain(r.status));
+    await send([{ name: 'Un', unitPrice: 1 }], { validFrom: istDay(), validTo: istDay(-1) }).expect(400);
+  });
+
   it('anlaşmadan pahalı fatura kalemi uyarı verir; istemeyen eski ekran durdurulmaz, isteyene 409 sorulur', async () => {
     expect((await invoice(20)).agreementWarnings ?? []).toEqual([]);
     const fair = await invoice(2000);

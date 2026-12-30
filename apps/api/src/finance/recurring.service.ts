@@ -41,6 +41,7 @@ import { LINKED_INVOICE, liveInvoice, openInvoices } from './recurring-invoice';
 import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
 import { tmsg } from '../i18n/msg';
 import { assertExpenseTillOpen } from '../pos/drawer/days';
+import { labelText } from '../i18n/label-text';
 
 const COST_INCLUDE = {
   branch: { select: { name: true } },
@@ -114,7 +115,7 @@ export class RecurringCostsService {
       yearDates: s.yearDates,
       scheduleText: scheduleText(s),
       paymentMethod: c.paymentMethod,
-      paymentMethodLabel: PAYMENT_METHOD_LABEL[c.paymentMethod as PaymentMethodKey],
+      paymentMethodLabel: labelText(PAYMENT_METHOD_LABEL[c.paymentMethod as PaymentMethodKey]),
       startDate: s.startDate,
       endDate: s.endDate,
       autoInvoice: !!c.autoInvoiceFrom,
@@ -485,7 +486,7 @@ export class RecurringCostsService {
           const e = i.expenseId ? expenseOf.get(i.expenseId) : undefined;
           return {
             ...i,
-            expense: e ? { id: e.id, amount: e.amount, businessDate: dayOf(e.businessDate), paymentMethodLabel: PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey], deleted: !!e.deletedAt, documents: (expenseDocs.get(e.id) ?? []).length } : null,
+            expense: e ? { id: e.id, amount: e.amount, businessDate: dayOf(e.businessDate), paymentMethodLabel: labelText(PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey]), deleted: !!e.deletedAt, documents: (expenseDocs.get(e.id) ?? []).length } : null,
           };
         }),
         history: logs.map((l) => ({ id: l.id, action: l.action, label: (AUDIT_ACTIONS as Record<string, string>)[l.action] ?? l.action, at: l.createdAt, actorName: l.actorUserId ? (actorOf.get(l.actorUserId) ?? null) : null, meta: l.meta })),

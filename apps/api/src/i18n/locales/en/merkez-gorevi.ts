@@ -46,5 +46,18 @@ const sozluk: Record<string, string> = {
   "İtirazı yalnız itiraz eden geri alır.": "Only the person who appealed can withdraw the appeal.",
   "İtirazı yalnız işletme ya da hesap düzeyindeki yönetici karara bağlar.": "Only a business or account level manager can decide an appeal.",
   "Geç onaylanan görev ödül kazandırdı: {kisi}": "Late-approved task earned a reward: {kisi}",
+  "Bu denetime şube adına yanıt verme yetkiniz yok.": "You are not allowed to respond to this audit on behalf of the branch.",
+  "Yalnız tamamlanan ve arşivlenmemiş denetime yanıt verilir.": "Only a completed audit that is not archived can be responded to.",
+  "Kendi yaptığınız denetime şube adına yanıt veremezsiniz.": "You cannot respond on behalf of the branch to an audit you carried out.",
+  "Şube bu sonucu imzaladı; notlar ve fotoğraflar artık değişmez.": "The branch has signed this result; notes and photos can no longer be changed.",
+  "Bunu yalnız ekleyen kişi ya da şubeyi yöneten değiştirebilir.": "Only the person who added this or the branch manager can change it.",
+  "Bu denetimi imzalama yetkiniz yok.": "You are not allowed to sign this audit.",
+  "Bu sonuç zaten imzalandı.": "This result has already been signed.",
+  "İmza okunamadı. Temizleyip yeniden çizin.": "The signature could not be read. Clear it and draw again.",
+  "Bu not bu arada değişti. Yeni hâline bakıp yeniden deneyin.": "This note has changed in the meantime. Check the new version and try again.",
+  "Şube denetime yanıt verdi: {sube}": "Branch responded to the audit: {sube}",
+  "Şube denetimi imzaladı: {sube}": "Branch signed the audit: {sube}",
+  "Şube denetim maddesine not yazdı": "Branch wrote a note on an audit item",
+  "Denetim sonucu imzalandı": "Audit result signed",
 };
 export default sozluk;

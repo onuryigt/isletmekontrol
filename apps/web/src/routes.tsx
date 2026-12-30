@@ -21,6 +21,7 @@ import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, TRANSFER_READERS
 import { REQUEST_READERS } from './lib/stockRequests';
 import { can, canAny, homePath, isManager, isOwner, MOBILE_APP_PERMS, PermissionKey } from './lib/permissions';
 import { useAccess, useSession, VIEW_ENDED_PATH } from './lib/session';
+import { StaffLanguage } from './components/shell/StaffLanguage';
 import { roofShortcut } from './lib/roofShortcuts';
 import { TanitimSayfasi } from './lib/tanitimSitesi';
 import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, returnTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
@@ -337,7 +338,7 @@ function Staff({ children }: { children: ReactNode }) {
   return (
     <RequireAuth>
       <RequireAccount>
-        {staffHome ? <Navigate to={{ pathname: '/m/', search, hash }} state={state} replace /> : children}
+        {staffHome ? <Navigate to={{ pathname: '/m/', search, hash }} state={state} replace /> : <StaffLanguage>{children}</StaffLanguage>}
       </RequireAccount>
     </RequireAuth>
   );

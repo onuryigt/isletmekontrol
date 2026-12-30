@@ -199,14 +199,14 @@ export function GuidesPage() {
             <Box key={sec} sx={{ mt: 2.5 }}>
               <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mb: 0.5 }}>
                 <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary' }}>
-                  {sec}
+                  {translate(sec)}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                   {translate('{secDone} / {secTotal} tamamlandı', { secDone, secTotal })}
                 </Typography>
               </Stack>
               <TableContainer>
-                <Table size="small" aria-label={translate('{sec} turları', { sec })}>
+                <Table size="small" aria-label={translate('{sec} turları', { sec: translate(sec) })}>
                   <TableHead>
                     <TableRow>
                       <TableCell>{translate('Tur|rehber')}</TableCell>
@@ -226,7 +226,7 @@ export function GuidesPage() {
                             <TableCell>
                               <Typography sx={{ fontWeight: 500, fontSize: 14 }}>{translate(t.title)}</Typography>
                               <Typography variant="body2" color="text.secondary">
-                                {t.summary}
+                                {translate(t.summary)}
                               </Typography>
                             </TableCell>
                             <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, fontVariantNumeric: 'tabular-nums' }}>{t.steps.length}</TableCell>

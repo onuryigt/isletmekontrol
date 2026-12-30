@@ -9,6 +9,7 @@ import { FIELD_LABEL, MAPPING_FIELDS } from './mapping';
 import { SalesReportsService } from './sales-reports.service';
 import { SalesSourcesService } from './sources.service';
 import { requestLanguage } from '../i18n/language';
+import { labelText } from '../i18n/label-text';
 
 /** Satış kaynakları, kasa anahtarları ve dosya içe aktarma. */
 @Controller('sales-sources')
@@ -24,7 +25,7 @@ export class SalesSourcesController {
   /** Eşlenebilecek alanlar (arayüz bunları gösterir). */
   @Get('fields')
   fields() {
-    return MAPPING_FIELDS.map((key) => ({ key, label: FIELD_LABEL[key] }));
+    return MAPPING_FIELDS.map((key) => ({ key, label: labelText(FIELD_LABEL[key]) }));
   }
 
   @Post()

@@ -7,6 +7,7 @@ import { StatusBadge } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { financeQs } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
+import { useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { pointsLabel, type ProgramType, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource } from '../../../lib/loyalty';
 import { useAccountQuery } from '../../../lib/queries';
 
@@ -42,6 +43,7 @@ function Line({ left, note, right }: { left: ReactNode; note?: ReactNode; right:
 const count = (name: string, n: number) => (n === 1 ? name : `${name} × ${fmtNumber(n)}`);
 
 export function LoyaltyTicketDialog({ id, businessId, type, close }: { id: string; businessId: string; type: ProgramType | null | undefined; close(): void }) {
+  const currency = useLoyaltyCurrency();
   const q = useAccountQuery<Breakdown>('pos-loyalty-records', `/pos-admin/loyalty/records/tickets/${id}${financeQs({ businessId })}`, true, ['ticket', id]);
   const d = q.data;
   return (
@@ -54,15 +56,15 @@ export function LoyaltyTicketDialog({ id, businessId, type, close }: { id: strin
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">{[d.name, fmtDateTime(d.createdAt), d.branchName].filter(Boolean).join(' · ')}</Typography>
             <Lines title={t('Ürünler')} empty={t('Adisyonda ürün yok.')}>
-              {d.items.map((x, i) => <Line key={i} left={count(x.name, x.quantity)} right={fmtMoney(x.total)} />)}
+              {d.items.map((x, i) => <Line key={i} left={count(x.name, x.quantity)} right={fmtMoney(x.total, currency)} />)}
             </Lines>
             <Lines title={t('Sadakat indirimleri')} empty={t('Bu adisyonda sadakat indirimi yok.')}>
               {d.discounts.map((x, i) => (
                 <Line
                   key={x.paymentId + i}
                   left={x.type === 'PRODUCT' ? t('Ürün indirimi') : t('Adisyon indirimi')}
-                  note={[x.products.map((p) => count(p.name, p.quantity)).join(', '), x.net !== x.amount && t('İade sonrası kalan; verilen {tutar}', { tutar: fmtMoney(x.amount) })].filter(Boolean).join(' · ')}
-                  right={fmtMoney(x.net)}
+                  note={[x.products.map((p) => count(p.name, p.quantity)).join(', '), x.net !== x.amount && t('İade sonrası kalan; verilen {tutar}', { tutar: fmtMoney(x.amount, currency) })].filter(Boolean).join(' · ')}
+                  right={fmtMoney(x.net, currency)}
                 />
               ))}
             </Lines>
@@ -72,7 +74,7 @@ export function LoyaltyTicketDialog({ id, businessId, type, close }: { id: strin
                   key={m.id}
                   left={<Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center"><span>{t(TX_KIND_LABEL[m.kind])}</span>{m.reversed && <StatusBadge status="info" label={t('Geri alındı')} />}</Stack>}
                   note={`${t(SOURCE_LABEL[m.source])} · ${fmtDateTime(m.createdAt)}`}
-                  right={pointsLabel(type, m.points)}
+                  right={pointsLabel(type, m.points, currency)}
                 />
               ))}
             </Lines>
@@ -86,7 +88,7 @@ export function LoyaltyTicketDialog({ id, businessId, type, close }: { id: strin
               ] as [string, number][]).map(([label, v]) => (
                 <Box key={label} sx={{ display: 'contents' }}>
                   <Typography component="dt" variant="body2">{label}</Typography>
-                  <Typography component="dd" variant="body2" sx={{ m: 0, textAlign: 'end' }}>{fmtMoney(v)}</Typography>
+                  <Typography component="dd" variant="body2" sx={{ m: 0, textAlign: 'end' }}>{fmtMoney(v, currency)}</Typography>
                 </Box>
               ))}
             </Box>

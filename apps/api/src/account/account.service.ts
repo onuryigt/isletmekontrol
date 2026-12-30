@@ -25,6 +25,7 @@ import { tmsg } from '../i18n/msg';
 import { requestLanguage } from '../i18n/language';
 import { customerUrl } from '../platform/portal';
 import { emailText } from '../members/login-type';
+import { labelText } from '../i18n/label-text';
 
 export const EMAIL_CHANGE_TTL_HOURS = 24;
 const EMAIL_CHANGE_MAX_ATTEMPTS = 5;
@@ -253,7 +254,7 @@ export class AccountService {
       items: rows.map((r) => ({
         id: r.id,
         kind: r.kind,
-        label: SECURITY_EVENT_LABEL[r.kind] ?? r.kind,
+        label: labelText(SECURITY_EVENT_LABEL[r.kind]) ?? r.kind,
         meta: r.meta,
         ip: r.ip,
         device: describeDevice(r.userAgent),

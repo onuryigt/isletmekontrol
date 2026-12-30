@@ -19,6 +19,7 @@ import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
 import { type PayButton, canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, TOP_UP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -53,7 +54,7 @@ export async function terminalSettings(tx: Tx, terminalId: string) {
   }
   const body = {
     role,
-    roleLabel: ROLE_LABEL[role],
+    roleLabel: labelText(ROLE_LABEL[role]),
     profile: profile ? { id: profile.id, name: profile.name } : null,
     bridge: t.bridge && !t.bridge.revokedAt ? { id: t.bridge.id, name: t.bridge.name } : null,
     settings: { ...values, languages: legacyLanguages(values.languages) },

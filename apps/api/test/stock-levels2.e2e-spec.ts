@@ -80,6 +80,19 @@ describe('stok seviyeleri (ikinci tur)', () => {
     expect(body.total).toMatchObject({ count: 2, productCount: 2, branchCount: 2 });
     const file = await api(A).get('/stock/levels/critical/export').query({ businessId: A.businessId, format: 'xlsx' }).expect(200);
     expect(file.headers['content-type']).toContain('spreadsheetml');
+    // Miktar depolara ayrılır; ikinci deponun boş kaydı yoksa listede çıkmaz, arşivlenen depo düşer.
+    expect(unK.warehouses).toEqual([{ id: kadikoyDepo, name: expect.any(String), quantity: 3000 }]);
+    const arka = (await api(A).post('/stock/warehouses').send({ branchId: kadikoyId, name: 'Arka depo' }).expect(201)).body.id as string;
+    await setQty(arka, un, 1000);
+    await setQty(kadikoyDepo, un, 2000);
+    const split = (await critical()).items.find((r: any) => r.productId === un);
+    expect(split).toMatchObject({ quantity: 3000, warehouses: [{ id: kadikoyDepo, quantity: 2000 }, { id: arka, name: 'Arka depo', quantity: 1000 }] });
+    const csv = await api(A).get('/stock/levels/critical/export').query({ businessId: A.businessId, format: 'csv' }).expect(200);
+    expect(csv.text).toContain('Arka depo: 1.000');
+    await setQty(arka, un, 0);
+    await setQty(kadikoyDepo, un, 3000);
+    await api(A).post(`/stock/warehouses/${arka}/archive`).expect((r) => { if (r.status >= 300) throw new Error(r.text); });
+    expect((await critical()).items.find((r: any) => r.productId === un).warehouses).toEqual([{ id: kadikoyDepo, name: expect.any(String), quantity: 3000 }]);
   });
 
   it('şube ezmesi kritik listeyi, durum tablosunu, ürün listesini ve genel bakışı değiştirir', async () => {

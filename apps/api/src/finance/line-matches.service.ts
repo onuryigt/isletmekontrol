@@ -44,7 +44,7 @@ export function requireStock(access: Access) {
 }
 
 /** İşletmenin etkin eşleşmeleri, ürün ve birim adlarıyla. */
-async function activeRules(tx: Tx, businessId: string) {
+export async function activeRules(tx: Tx, businessId: string) {
   return tx.invoiceLineMatch.findMany({ where: { businessId, archivedAt: null } });
 }
 
@@ -61,7 +61,7 @@ async function unitNames(tx: Tx, ids: string[]) {
 }
 
 /** Tedarikçinin öteki yarısını tamamlar: numarası sonradan yazılan cari, numarasız dönemde öğrettiklerini de kullanır. */
-async function supplierRef(tx: Tx, businessId: string, supplier: string | null | LineSupplier): Promise<LineSupplier> {
+export async function supplierRef(tx: Tx, businessId: string, supplier: string | null | LineSupplier): Promise<LineSupplier> {
   const { taxId, partyId } = supplier && typeof supplier === 'object' ? supplier : { taxId: supplier, partyId: null };
   if (!!taxId === !!partyId) return { taxId, partyId };
   const card = await tx.ledgerParty.findFirst({ where: { businessId, ...(partyId ? { id: partyId } : { taxId }) }, select: { id: true, taxId: true } });

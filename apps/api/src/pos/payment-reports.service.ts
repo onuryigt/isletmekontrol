@@ -40,6 +40,7 @@ import { priceOf } from './pricing';
 import { serviceOf } from './refund-quote';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const PERM = 'SALES_VIEW';
 const DAY_MS = 86_400_000;
@@ -51,7 +52,7 @@ export const POS_PAYMENT_STATUSES = ['PENDING', 'SUCCESS', 'FAILED', 'VOIDED', '
 export const STATUS_LABEL: Record<string, string> = { PENDING: 'Bekliyor', SUCCESS: 'Başarılı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING_DEVICE_VOID: 'Cihazda iptal bekleniyor', RETURNED: 'İade edildi' };
 export const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'QR ödeme', ECR: 'Yazarkasa (ÖKC)', MANUAL: 'Kullanıcı', PANEL: 'Panel', TSM: 'TSM' };
 export function paymentSources(keys: string[]) {
-  return [...new Set(['TERMINAL', 'QR', 'TSM', 'MANUAL', ...keys])].map(key => ({ key, label: SOURCE_LABEL[key] ?? key }));
+  return [...new Set(['TERMINAL', 'QR', 'TSM', 'MANUAL', ...keys])].map(key => ({ key, label: labelText(SOURCE_LABEL[key]) ?? key }));
 }
 export const TIP_RULE_LABEL: Record<string, string> = { TAKER: 'Ödemeyi alan personel', WAITER: 'Masanın garsonu', POOL: 'Havuz (o gün ödeme alanlara eşit)' };
 const DELETED = ['VOIDED'];
@@ -312,7 +313,7 @@ export class PosPaymentReportsService {
         methodId: p.paymentMethodId,
         methodName: p.name,
         kind: p.kind,
-        kindLabel: PAYMENT_LABEL[p.kind] ?? p.kind,
+        kindLabel: labelText(PAYMENT_LABEL[p.kind]) ?? p.kind,
         provider: p.provider,
         mode: p.mode,
         amount: p.amount,
@@ -321,14 +322,14 @@ export class PosPaymentReportsService {
         change: p.change,
         ...(p.foreignCode ? { foreign: { code: p.foreignCode, amount: p.foreignAmount, rate: Number(p.foreignRate) } } : {}),
         status: p.status,
-        statusLabel: STATUS_LABEL[p.status] ?? p.status,
+        statusLabel: labelText(STATUS_LABEL[p.status]) ?? p.status,
         deleted: DELETED.includes(p.status),
         bankName: p.bankName,
         cardLast4: p.cardLast4,
         authCode: p.authCode,
         referenceNo: p.referenceNo,
         source: p.source,
-        sourceLabel: SOURCE_LABEL[p.source] ?? p.source,
+        sourceLabel: labelText(SOURCE_LABEL[p.source]) ?? p.source,
         terminalName: p.source === 'PANEL' ? 'Panel' : (p.ticket.terminal?.name ?? null),
         takenByName: p.takenByName,
         failureCode: p.failureCode,
@@ -349,7 +350,7 @@ export class PosPaymentReportsService {
       })),
       totals: Object.fromEntries(byStatus.map((g) => [g.status, { count: g._count._all, amount: g._sum.amount ?? 0, tip: g._sum.tip ?? 0 }])),
       options: {
-        statuses: POS_PAYMENT_STATUSES.map((k) => ({ key: k, label: STATUS_LABEL[k] })),
+        statuses: POS_PAYMENT_STATUSES.map((k) => ({ key: k, label: labelText(STATUS_LABEL[k]) })),
         methods: uniq(facets.map((f) => JSON.stringify({ id: f.paymentMethodId, name: f.name, kind: f.kind }))).map((x) => JSON.parse(x) as { id: string | null; name: string; kind: string }),
         banks: uniq(facets.map((f) => f.bankName).filter((x): x is string => !!x)).sort(),
         sources: paymentSources(facets.map((f) => f.source)),
@@ -405,7 +406,7 @@ export class PosPaymentReportsService {
       } else add(day, p.ticket.branchId, p.takenByName, p, p.tip, 1);
     }
     const all = [...acc.values()]
-      .map((r) => ({ ...r, branchName: branchOf.get(r.branchId)?.name ?? null, rule: ruleFor(r.branchId), ruleLabel: TIP_RULE_LABEL[ruleFor(r.branchId)] ?? ruleFor(r.branchId) }))
+      .map((r) => ({ ...r, branchName: branchOf.get(r.branchId)?.name ?? null, rule: ruleFor(r.branchId), ruleLabel: labelText(TIP_RULE_LABEL[ruleFor(r.branchId)]) ?? ruleFor(r.branchId) }))
       .sort((a, b) => (b.businessDate ?? '').localeCompare(a.businessDate ?? '') || a.staffName.localeCompare(b.staffName, 'tr') || a.methodName.localeCompare(b.methodName, 'tr') || (a.branchName ?? '').localeCompare(b.branchName ?? '', 'tr'));
     const byStaff = new Map<string, { staffName: string; tip: number; cashPayout: number }>();
     for (const r of all) {
@@ -422,7 +423,7 @@ export class PosPaymentReportsService {
       rows: all.slice(skip, skip + take),
       totals: { tip: all.reduce((a, r) => a + r.tip, 0), cashPayout: all.reduce((a, r) => a + r.cashPayout, 0) },
       byStaff: [...byStaff.values()].sort((a, b) => b.tip - a.tip || a.staffName.localeCompare(b.staffName, 'tr')),
-      rules: [...new Set(s.branches.map((b) => b.businessId))].map((id) => ({ businessId: id, rule: ruleOf.get(id) ?? 'TAKER', label: TIP_RULE_LABEL[ruleOf.get(id) ?? 'TAKER'] })),
+      rules: [...new Set(s.branches.map((b) => b.businessId))].map((id) => ({ businessId: id, rule: ruleOf.get(id) ?? 'TAKER', label: labelText(TIP_RULE_LABEL[ruleOf.get(id) ?? 'TAKER']) })),
     };
   }
 
@@ -585,7 +586,7 @@ export class PosPaymentReportsService {
         amount: p.amount,
         tip: p.tip,
         status: p.status,
-        statusLabel: STATUS_LABEL[p.status] ?? p.status,
+        statusLabel: labelText(STATUS_LABEL[p.status]) ?? p.status,
         source: p.source,
         terminalName: p.source === 'PANEL' ? 'Panel' : (p.ticket.terminal?.name ?? null),
         takenByName: p.takenByName,
@@ -625,9 +626,9 @@ export class PosPaymentReportsService {
         ticketNumber: r.ticketNumber,
         amount: r.amount,
         resolution: r.resolution,
-        resolutionLabel: CASH_DIFF_LABEL[r.resolution] ?? r.resolution,
+        resolutionLabel: labelText(CASH_DIFF_LABEL[r.resolution]) ?? r.resolution,
         reason: r.reason,
-        reasonLabel: CASH_DIFF_REASON_LABEL[r.reason] ?? r.reason,
+        reasonLabel: labelText(CASH_DIFF_REASON_LABEL[r.reason]) ?? r.reason,
         note: r.note,
         staffName: r.staffName,
         terminalName: r.terminalId ? (termName.get(r.terminalId) ?? null) : null,
@@ -733,11 +734,11 @@ export class PosPaymentReportsService {
           discount: t.discountTotal,
           serviceCharge: t.serviceChargeTotal,
           side: sideKey,
-          sideLabel: MISMATCH_SIDE_LABEL[sideKey],
+          sideLabel: labelText(MISMATCH_SIDE_LABEL[sideKey]),
           review: t.review
             ? {
                 status: t.review.status,
-                statusLabel: REVIEW_LABEL[t.review.status] ?? t.review.status,
+                statusLabel: labelText(REVIEW_LABEL[t.review.status]) ?? t.review.status,
                 note: t.review.note,
                 byName: t.review.reviewedByName,
                 at: t.review.reviewedAt,
@@ -745,7 +746,7 @@ export class PosPaymentReportsService {
                 stale: t.review.totalAt !== t.total || t.review.paidAt !== Number(r.paid),
               }
             : null,
-          payments: t.payments.map((p) => ({ name: p.name, kind: p.kind, amount: p.amount, status: p.status, statusLabel: STATUS_LABEL[p.status] ?? p.status, takenByName: p.takenByName })),
+          payments: t.payments.map((p) => ({ name: p.name, kind: p.kind, amount: p.amount, status: p.status, statusLabel: labelText(STATUS_LABEL[p.status]) ?? p.status, takenByName: p.takenByName })),
         }];
       }),
     };
@@ -777,7 +778,7 @@ export class PosPaymentReportsService {
         entityId: ticketId,
         meta: { ticketNumber: t.number, branchId: t.branchId, status: dto.status, note, total: t.total, paid: t.paid, diff: t.paid - t.total, previous: prev ? { status: prev.status, note: prev.note } : null },
       });
-      return { ticketId, status: saved.status, statusLabel: REVIEW_LABEL[saved.status], note: saved.note, byName: saved.reviewedByName, at: saved.reviewedAt, stale: false };
+      return { ticketId, status: saved.status, statusLabel: labelText(REVIEW_LABEL[saved.status]), note: saved.note, byName: saved.reviewedByName, at: saved.reviewedAt, stale: false };
     });
   }
 
@@ -903,7 +904,7 @@ export class PosPaymentReportsService {
           /** Müşteriden alınan kalem payı (adisyon indirimi hariç); ikram, iptal ve atıkta 0. */
           net: state === 'SOLD' ? Math.max(0, l.total - discount) : 0,
           state,
-          stateLabel: LINE_STATE_LABEL[state],
+          stateLabel: labelText(LINE_STATE_LABEL[state]),
           note: l.note,
           discountReason: l.discountReason ?? l.promoName ?? null,
           discountName: l.discountName,

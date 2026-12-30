@@ -16,6 +16,7 @@ import { activeBranches, coversPerson, expandUnits } from '../workforce/workplac
 import { PayEstimatesService } from './pay-estimates.service';
 import { HrReportQueryDto } from './staff-payments.dto';
 import { PAYROLL_VIEW } from './staff-payments.service';
+import { labelText } from '../i18n/label-text';
 
 const dbDay = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -88,7 +89,7 @@ export class HrReportService {
         earlyLeave: p?.earlyLeave ?? 0,
       };
     });
-    const leaveByType = Object.keys(LEAVE_TYPE_LABEL).map((type) => ({ type, label: LEAVE_TYPE_LABEL[type], days: rows.reduce((s, r) => s + (r.leaveDaysByType[type] ?? 0), 0) }));
+    const leaveByType = Object.keys(LEAVE_TYPE_LABEL).map((type) => ({ type, label: labelText(LEAVE_TYPE_LABEL[type]), days: rows.reduce((s, r) => s + (r.leaveDaysByType[type] ?? 0), 0) }));
 
     let pay: null | { rows: { membershipId: string; personName: string; total: number; accruedInPeriod: number; paidInPeriod: number; balance: number; priced: boolean }[]; total: number; paidInPeriod: number } = null;
     if (access.has(PAYROLL_VIEW)) {

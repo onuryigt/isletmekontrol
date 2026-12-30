@@ -19,6 +19,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   ToggleButton,
@@ -29,13 +30,13 @@ import {
   useTheme,
 } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { useUrlFilters } from '../../../components/table/useUrlFilters';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { fmtDay } from '../../../lib/format';
+import { fmtDay, fmtNumber } from '../../../lib/format';
 import { type ReleaseNoteItem, noteBlocks, useMarkRead, useReleaseNote, useReleaseNotes } from '../../../lib/releaseNotes';
 import { useDebounced } from '../../../lib/useDebounced';
 import { srOnly } from '../srOnly';
@@ -45,12 +46,19 @@ import { dateFormat, t, tx } from '../../../i18n';
 export const effectiveText = (iso: string) => dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
 
 const KINDS = ['', 'NEW', 'IMPROVEMENT', 'FIX'] as const;
+const PAGE_SIZES = ['10', '20', '50'];
+
+/** Nottan dönünce liste aynı süzgeç ve sayfayla açılsın diye bağlantı listenin adresini taşır. */
+const useListState = () => {
+  const { pathname, search } = useLocation();
+  return pathname === '/panel/yenilikler' && search ? { liste: search } : undefined;
+};
 const KIND_TEXT: Record<string, string> = { '': tx('Hepsi'), NEW: tx('Yeni'), IMPROVEMENT: tx('İyileştirme'), FIX: tx('Düzeltme') };
 
 function NoteMeta({ n }: { n: ReleaseNoteItem }) {
   return (
     <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-      <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={n.kindLabel} />
+      <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={KIND_TEXT[n.kind] ? t(KIND_TEXT[n.kind]!) : n.kindLabel} />
       {n.scope === 'API' && <Chip size="small" variant="outlined" label="API" />}
       {n.moduleLabel && <Chip size="small" variant="outlined" label={n.moduleLabel} />}
       {n.breaking && <StatusBadge status="critical" label={n.effectiveAt ? t('Uyumsuz değişiklik · {effectiveText}', { effectiveText: effectiveText(n.effectiveAt) }) : t('Uyumsuz değişiklik')} />}
@@ -63,6 +71,7 @@ function NoteMeta({ n }: { n: ReleaseNoteItem }) {
 
 export function NoteRow({ n }: { n: ReleaseNoteItem }) {
   const ds = useDs();
+  const state = useListState();
   return (
     <Box
       component="article"
@@ -72,7 +81,7 @@ export function NoteRow({ n }: { n: ReleaseNoteItem }) {
       <Box aria-hidden sx={{ width: 8, height: 8, mt: 1, borderRadius: '50%', flexShrink: 0, bgcolor: n.read ? 'transparent' : ds.accent }} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <NoteMeta n={n} />
-        <Link id={`note-${n.id}`} component={RouterLink} to={`/panel/yenilikler/${n.slug}`} underline="hover" color="text.primary" sx={{ display: 'block', mt: 0.75, fontWeight: n.read ? 500 : 600, fontSize: 16 }}>
+        <Link id={`note-${n.id}`} component={RouterLink} to={`/panel/yenilikler/${n.slug}`} state={state} underline="hover" color="text.primary" sx={{ display: 'block', mt: 0.75, fontWeight: n.read ? 500 : 600, fontSize: 16 }}>
           {n.title}
           {!n.read && (
             <Box component="span" sx={srOnly}>
@@ -128,6 +137,7 @@ function useReleaseView(): [ReleaseView, (v: ReleaseView) => void] {
 
 /** Tablo görünümü: Yenilik, Tür, Modüller, Tarih. */
 export function NotesTable({ items }: { items: ReleaseNoteItem[] }) {
+  const state = useListState();
   return (
     <TableContainer>
       <Table size="small" aria-label={t('Yenilikler tablosu')}>
@@ -143,7 +153,7 @@ export function NotesTable({ items }: { items: ReleaseNoteItem[] }) {
           {items.map((n) => (
             <TableRow key={n.id} hover>
               <TableCell sx={{ minWidth: 220 }}>
-                <Link component={RouterLink} to={`/panel/yenilikler/${n.slug}`} underline="hover" color="text.primary" sx={{ fontWeight: n.read ? 500 : 600 }}>
+                <Link component={RouterLink} to={`/panel/yenilikler/${n.slug}`} state={state} underline="hover" color="text.primary" sx={{ fontWeight: n.read ? 500 : 600 }}>
                   {n.title}
                   {!n.read && (
                     <Box component="span" sx={srOnly}>
@@ -158,7 +168,7 @@ export function NotesTable({ items }: { items: ReleaseNoteItem[] }) {
               </TableCell>
               <TableCell>
                 <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
-                  <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={n.kindLabel} />
+                  <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={KIND_TEXT[n.kind] ? t(KIND_TEXT[n.kind]!) : n.kindLabel} />
                   {n.breaking && <StatusBadge status="critical" label={t('Uyumsuz')} />}
                 </Stack>
               </TableCell>
@@ -182,17 +192,26 @@ export function ReleaseNotesPage() {
   // Dar ekranda tablo okunmaz: seçim ne olursa olsun kart gösterilir.
   const narrow = useMediaQuery(theme.breakpoints.down('md'));
   const [view, setView] = useReleaseView();
-  const { values, set, reset, active } = useUrlFilters({
+  const { values, set: setUrl, reset, active: changed } = useUrlFilters({
     ara: { default: '' },
     tur: { default: '', valid: (v) => (KINDS as readonly string[]).includes(v) },
     kapsam: { default: '', valid: (v) => v === 'PANEL' || v === 'API' },
     modul: { default: '' },
     okunmamis: { default: '', valid: (v) => v === '1' },
+    sayfa: { default: '1', valid: (v) => /^[1-9]\d{0,3}$/.test(v) },
+    adet: { default: '20', valid: (v) => PAGE_SIZES.includes(v) },
   });
+  // Süzgeç değişince ilk sayfaya dönülür; sayfa ve satır sayısı süzgeç sayılmaz.
+  const set = (patch: Partial<typeof values>) => setUrl({ sayfa: null, ...patch });
+  const active = changed - Number(values.sayfa !== '1') - Number(values.adet !== '20');
   const q = useDebounced(values.ara, 250);
   const list = useReleaseNotes({ q: q || undefined, kind: values.tur || undefined, scope: values.kapsam || undefined, module: values.modul || undefined, unread: values.okunmamis === '1' });
   const mark = useMarkRead();
   const data = list.data;
+  const count = data?.items.length ?? 0;
+  const size = Number(values.adet);
+  const page = Math.min(Number(values.sayfa), Math.max(1, Math.ceil(count / size))) - 1;
+  const items = data?.items.slice(page * size, (page + 1) * size) ?? [];
 
   return (
     <>
@@ -273,13 +292,28 @@ export function ReleaseNotesPage() {
         ) : !data?.items.length ? (
           <EmptyState title={active ? t('Süzgeçlere uyan yenilik yok') : t('Henüz yenilik yok')} text={active ? t('Süzgeçleri değiştirip yeniden deneyin.') : t('Yeni özellikler eklendikçe burada duyurulur.')} />
         ) : view === 'tablo' && !narrow ? (
-          <NotesTable items={data.items} />
+          <NotesTable items={items} />
         ) : (
           <Box>
-            {data.items.map((n) => (
+            {items.map((n) => (
               <NoteRow key={n.id} n={n} />
             ))}
           </Box>
+        )}
+        {/* Düğmeler baştan dizilir: sağ alttaki yardım düğmesinin altında kalmaz. */}
+        {count > Number(PAGE_SIZES[0]) && (
+          <TablePagination
+            component="div"
+            sx={{ '& .MuiTablePagination-spacer': { display: 'none' }, '& .MuiIconButton-root': { width: 44, height: 44 }, '& .MuiTablePagination-select': { minHeight: 44, display: 'flex', alignItems: 'center' } }}
+            count={count}
+            page={page}
+            rowsPerPage={size}
+            rowsPerPageOptions={PAGE_SIZES.map(Number)}
+            onPageChange={(_, n) => { set({ sayfa: String(n + 1) }); window.scrollTo({ top: 0 }); }}
+            onRowsPerPageChange={(e) => set({ adet: e.target.value })}
+            labelRowsPerPage={t('Sayfa başına')}
+            labelDisplayedRows={({ from, to, count: all }) => t('{from}–{to} / {count}', { from: fmtNumber(from), to: fmtNumber(to), count: fmtNumber(all) })}
+          />
         )}
       </SectionCard>
     </>
@@ -319,6 +353,8 @@ export function ApiReleaseNotesTab() {
 
 export function ReleaseNoteDetailPage() {
   const { slug } = useParams();
+  const state = useLocation().state as { liste?: string } | null;
+  const back = `/panel/yenilikler${state?.liste ?? ''}`;
   const note = useReleaseNote(slug);
   const mark = useMarkRead();
   const n = note.data;
@@ -335,7 +371,7 @@ export function ReleaseNoteDetailPage() {
       <>
         <PageHeader title={t('Yenilik')} />
         <ErrorAlert error={note.error} />
-        <Button component={RouterLink} to="/panel/yenilikler">
+        <Button component={RouterLink} to={back}>
           {t('Yeniliklere dön')}
         </Button>
       </>
@@ -343,7 +379,7 @@ export function ReleaseNoteDetailPage() {
   }
   return (
     <>
-      <Link component={RouterLink} to="/panel/yenilikler" underline="hover" sx={{ fontSize: 14 }}>
+      <Link component={RouterLink} to={back} underline="hover" sx={{ fontSize: 14 }}>
         {t('‹ Yenilikler')}
       </Link>
       <Box sx={{ mt: 1.5 }}>
@@ -391,14 +427,14 @@ export function ReleaseNoteDetailPage() {
       </SectionCard>
       <Stack direction="row" justifyContent="space-between" sx={{ mt: 2 }}>
         {n.older ? (
-          <Link component={RouterLink} to={`/panel/yenilikler/${n.older.slug}`} underline="hover">
+          <Link component={RouterLink} to={`/panel/yenilikler/${n.older.slug}`} state={state} underline="hover">
             ‹ {n.older.title}
           </Link>
         ) : (
           <span />
         )}
         {n.newer && (
-          <Link component={RouterLink} to={`/panel/yenilikler/${n.newer.slug}`} underline="hover">
+          <Link component={RouterLink} to={`/panel/yenilikler/${n.newer.slug}`} state={state} underline="hover">
             {n.newer.title} ›
           </Link>
         )}

@@ -570,7 +570,7 @@ function MonthTiles({ data, prev, partial }: { data: Timesheet; prev?: Timesheet
         />
       </MuiGrid>
       <MuiGrid size={{ xs: 6, md: 3 }}>
-        <StatTile label={translate('Çıkışı yapılmamış')} value={`${open} kayıt`} note={open ? translate('bordrodan önce Giriş-çıkış ekranında düzeltin') : translate('bütün kayıtlar kapanmış')} />
+        <StatTile label={translate('Çıkışı yapılmamış')} value={translate('{n} kayıt', { n: open })} note={open ? translate('bordrodan önce Giriş-çıkış ekranında düzeltin') : translate('bütün kayıtlar kapanmış')} />
       </MuiGrid>
     </MuiGrid>
   );
@@ -632,7 +632,7 @@ function ChecksCard({ data, openPerson }: { data: Timesheet; openPerson?: (id: s
             translate('En çok fazla mesai'),
             'info',
             checks.extra.map((x) => ({ id: x.membershipId, name: x.name, text: translate('{hoursText} saat fazla mesai ve tatil çalışması', { hoursText: hoursText(x.minutes) }) })),
-            'Fazla mesai yok.',
+            translate('Fazla mesai yok.'),
           )}
         </Stack>
       </SectionCard>

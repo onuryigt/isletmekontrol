@@ -11,6 +11,7 @@ import { kurusOf } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, timeOf } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { type Audience, type Campaign, type CampaignState, KEYS, localTime, type Overview, stateOf, useAdmin } from './appAdmin';
 import { AppImageField } from './AppMedia';
 import { NotificationPreview } from './AppPreview';
@@ -70,6 +71,7 @@ type Draft = typeof BLANK;
 
 /** Yeni taslak ya da taslağı düzenleme. Düzenlemede bütün alanlar yeniden gönderilir. */
 function CampaignForm({ businessId, data, initial, id, onSaved, onCancel }: { businessId: string; data: Overview; initial: Draft; id?: string; onSaved(): void; onCancel?(): void }) {
+  const currency = useLoyaltyCurrency();
   const [f, setF] = useState(initial);
   const [uploading, setUploading] = useState(false);
   const pick = data.features?.selectedMembers && data.permissions?.loyalty !== false;
@@ -92,7 +94,7 @@ function CampaignForm({ businessId, data, initial, id, onSaved, onCancel }: { bu
         <TextField select label={t('Kitle')} value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value as Audience, value: '' })} sx={{ minWidth: 220 }}>
           {(Object.keys(AUDIENCE_LABEL) as Audience[]).filter((k) => k !== 'MEMBERS' || pick || initial.audience === 'MEMBERS').map((k) => <MenuItem key={k} value={k}>{t(AUDIENCE_LABEL[k])}</MenuItem>)}
         </TextField>
-        {(f.audience === 'MIN_BALANCE' || f.audience === 'INACTIVE') && <TextField label={f.audience === 'MIN_BALANCE' ? (data.program?.type === 'STAMP' ? t('Damga (×100 kuruş girilir)') : t('Bakiye (TL)')) : t('Gün')} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />}
+        {(f.audience === 'MIN_BALANCE' || f.audience === 'INACTIVE') && <TextField label={f.audience === 'MIN_BALANCE' ? (data.program?.type === 'STAMP' ? t('Damga (×100 kuruş girilir)') : unitLabel(t('Bakiye (TL)'), currency)) : t('Gün')} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />}
         {!chosen && <Typography variant="body2" sx={{ alignSelf: 'center' }} color="text.secondary">{count.data ? t('{n} üye · {acik} üyenin bildirimi açık', { n: fmtNumber(count.data.members), acik: fmtNumber(count.data.withDevice) }) : ''}</Typography>}
       </Stack>
       {chosen && <MembersPicker businessId={businessId} value={f.members} onChange={(members) => setF((x) => ({ ...x, members }))} />}
@@ -158,6 +160,7 @@ function SendDialog({ business, campaign, audience, busy, error, onSend, onClose
 }
 
 export function CampaignsTab({ businessId, data }: { businessId: string; data: Overview }) {
+  const currency = useLoyaltyCurrency();
   const [log, setLog] = useState<Campaign | null>(null);
   const [sending, setSending] = useState<Campaign | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -169,7 +172,7 @@ export function CampaignsTab({ businessId, data }: { businessId: string; data: O
   const audience = (r: Campaign) => {
     const type = r.audienceType ?? r.audience;
     if (type === 'MEMBERS') return t('Seçilen üyeler: {n}', { n: fmtNumber(r.selectedCount ?? 0) });
-    return t(AUDIENCE_LABEL[type]) + (r.audienceValue === null ? '' : ` ${type === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : t('{n} gün', { n: r.audienceValue })}`);
+    return t(AUDIENCE_LABEL[type]) + (r.audienceValue === null ? '' : ` ${type === 'MIN_BALANCE' ? fmtMoney(r.audienceValue, currency) : t('{n} gün', { n: r.audienceValue })}`);
   };
   const badge = (r: Campaign) => {
     const s = stateOf(r);

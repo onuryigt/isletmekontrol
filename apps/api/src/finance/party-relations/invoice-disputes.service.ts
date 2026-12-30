@@ -31,6 +31,7 @@ import {
   DISPUTE_RAISED_BY_LABEL, DISPUTE_REASONS, DISPUTE_SETTLEMENT_LABEL, DISPUTE_STATUS_LABEL, disputeAmountError, DisputeLine, DisputeRaisedBy, disputeReason, DisputeSettlement, DisputeStatus,
 } from './party-relations.calc';
 import { CreateDisputeDto, DisputeListQueryDto, DisputeMessageDto, ResolveDisputeDto } from './party-relations.dto';
+import { labelText } from '../../i18n/label-text';
 
 /** İtirazı sonuçlandırabilenler (fatura onaylayan ya da finans yöneticisi). */
 export const DISPUTE_RESOLVERS = ['INVOICE_APPROVE', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -65,7 +66,7 @@ function disputeView(d: LedgerInvoiceDispute, access: Access, x: Extras = {}) {
     partyName: x.partyName ?? null,
     branchId: d.branchId,
     raisedBy: d.raisedBy as DisputeRaisedBy,
-    raisedByLabel: DISPUTE_RAISED_BY_LABEL[d.raisedBy as DisputeRaisedBy],
+    raisedByLabel: labelText(DISPUTE_RAISED_BY_LABEL[d.raisedBy as DisputeRaisedBy]),
     reason: d.reason,
     reasonCode: d.reasonCode,
     reasonLabel: reason?.label ?? null,
@@ -76,7 +77,7 @@ function disputeView(d: LedgerInvoiceDispute, access: Access, x: Extras = {}) {
     counterInvoiceId: d.counterInvoiceId,
     counterBranchId: d.counterBranchId,
     status,
-    statusLabel: DISPUTE_STATUS_LABEL[status],
+    statusLabel: labelText(DISPUTE_STATUS_LABEL[status]),
     resolutionNote: d.resolutionNote,
     resolvedAt: d.resolvedAt,
     resolvedByName: d.resolvedByName,

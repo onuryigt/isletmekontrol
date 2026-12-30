@@ -52,7 +52,7 @@ export function moduleStatus(m: AccountModule): Status {
   return { label: m.enabled ? translate('Açık|anahtar') : translate('Kapalı|anahtar'), color: m.enabled ? 'success' : 'default' };
 }
 
-const label = (key: string) => MODULE_LABEL[key as ModuleKey] ?? key;
+const label = (key: string) => translate(MODULE_LABEL[key as ModuleKey] ?? key);
 
 /**
  * Ayarlar > Modüller: işletmenin kullanacağı isteğe bağlı özellikler.
@@ -151,7 +151,7 @@ function AccountModules() {
           <Chip label={translate('Hepsi ({n})', { n: all.length })} color={category ? 'default' : 'primary'} variant={category ? 'outlined' : 'filled'} aria-pressed={!category} onClick={() => pickCategory(null)} />
           {counts.map((c) => {
             const active = category?.key === c.key;
-            return <Chip key={c.key} label={`${c.label} (${c.count})`} color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'} aria-pressed={active} onClick={() => pickCategory(c.slug)} />;
+            return <Chip key={c.key} label={`${translate(c.label)} (${c.count})`} color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'} aria-pressed={active} onClick={() => pickCategory(c.slug)} />;
           })}
         </Stack>
       )}

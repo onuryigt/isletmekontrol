@@ -44,6 +44,7 @@ import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 import { foldTr, trContains } from '../db/tr-search';
 import { forgetMemberGuest } from '../pos/reservations/guests';
+import { labelText } from '../i18n/label-text';
 
 export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
 /** Müşteri uygulaması sayfasını bunlardan biri açar. */
@@ -202,6 +203,7 @@ export class LoyaltyService {
       const programs = ids.length ? await tx.loyaltyProgram.findMany({ where: { businessId: { in: ids } }, select: { businessId: true, type: true, active: true, name: true } }) : [];
       const programOf = new Map(programs.map((p) => [p.businessId, p]));
       const owns = new Map((ids.length ? await tx.loyaltyBranchProgram.findMany({ where: { businessId: { in: ids }, endedAt: null }, select: { branchId: true, name: true, active: true } }) : []).map(({ branchId, ...o }) => [branchId, o]));
+      const currencyOf = new Map((ids.length ? await tx.business.findMany({ where: { id: { in: ids } }, select: { id: true, currency: true } }) : []).map((b) => [b.id, b.currency]));
       const businesses = ids.map((id) => {
         const p = programOf.get(id);
         return {
@@ -211,6 +213,7 @@ export class LoyaltyService {
           programActive: !!p?.active,
           programType: p?.type ?? null,
           programName: p?.name ?? null,
+          currency: currencyOf.get(id),
         };
       });
       return { items: items.map((i) => ({ ...i, ownProgram: owns.get(i.branchId) ?? null })), businesses, smsEnabled: this.sms.enabled, memberReport: true, tiers: true, branchPrograms: true };
@@ -228,7 +231,7 @@ export class LoyaltyService {
       businessId,
       saved: !!row,
       type: p.type,
-      typeLabel: PROGRAM_TYPE_LABEL[p.type as ProgramType],
+      typeLabel: labelText(PROGRAM_TYPE_LABEL[p.type as ProgramType]),
       active: p.active,
       name: p.name,
       stampThreshold: p.stampThreshold,
@@ -238,7 +241,7 @@ export class LoyaltyService {
       discountRateBp: p.discountRateBp,
       discountCap: p.discountCap,
       discountFrequency: p.discountFrequency,
-      discountFrequencyLabel: FREQUENCY_LABEL[p.discountFrequency as keyof typeof FREQUENCY_LABEL] ?? p.discountFrequency,
+      discountFrequencyLabel: labelText(FREQUENCY_LABEL[p.discountFrequency as keyof typeof FREQUENCY_LABEL]) ?? p.discountFrequency,
       expiryDays: p.expiryDays,
       codeFormat: p.codeFormat,
       cardTitle: p.cardTitle,
@@ -992,7 +995,7 @@ export class LoyaltyService {
   forParty(access: Access, partyId: string) {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
-      const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { id: true, businessId: true, isCustomer: true } });
+      const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { id: true, businessId: true, isCustomer: true, business: { select: { currency: true } } } });
       if (!party) throw new NotFoundException('Cari kart bulunamadı.');
       await this.assertBusiness(tx, access, party.businessId, MANAGE);
       const program = await this.programOf(tx, party.businessId);
@@ -1003,6 +1006,7 @@ export class LoyaltyService {
       return {
         partyId,
         isCustomer: party.isCustomer,
+        currency: party.business.currency,
         program: this.programView(access, party.businessId, program),
         members: members.map((m) => this.memberView(access, m, program)),
         transactions: txs.map((t) => this.txView(t, branches, nameOf.get(t.memberId))),

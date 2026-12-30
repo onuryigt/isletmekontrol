@@ -13,6 +13,7 @@ import { kurusOf } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { t as translate, tx } from '../../../i18n';
 import type { Features } from './appAdmin';
 import { AppImageField } from './AppMedia';
@@ -25,7 +26,7 @@ function useAdmin<T>(key: string, path: string, businessId: string, extra: Recor
   const qs = new URLSearchParams({ businessId, ...extra }).toString();
   return useQuery({ queryKey: [key, accountId, qs], queryFn: () => api.get<T>(`${path}?${qs}`), enabled: !!businessId });
 }
-const unitOf = (type: string | undefined, n: number) => (type === 'STAMP' ? translate('{n} damga', { n: fmtNumber(n) }) : translate('{tutar} puan', { tutar: fmtMoney(n) }));
+const unitOf = (type: string | undefined, n: number, currency?: string) => (type === 'STAMP' ? translate('{n} damga', { n: fmtNumber(n) }) : translate('{tutar} puan', { tutar: fmtMoney(n, currency) }));
 const toPoints = (type: string | undefined, v: string) => (type === 'STAMP' ? Math.round(Number(v)) || 0 : (kurusOf(v) ?? 0));
 const fromPoints = (type: string | undefined, n: number) => (type === 'STAMP' ? String(n) : (n / 100).toString());
 
@@ -36,6 +37,7 @@ interface Redemption { id: string; productName: string; points: number; code: st
 const RED_LABEL: Record<Redemption['status'], string> = { ISSUED: tx('Açık'), REDEEMED: tx('Teslim edildi'), CANCELLED: tx('İptal (iade)'), EXPIRED: tx('Süresi doldu (iade)') };
 
 function ProductDialog({ businessId, type, initial, onClose }: { businessId: string; type?: string; initial: Product | null; onClose(): void }) {
+  const currency = useLoyaltyCurrency();
   const [f, setF] = useState({
     name: initial?.name ?? '', description: initial?.description ?? '', imageUrl: initial?.imageUrl ?? '', points: initial ? fromPoints(type, initial.points) : '',
     stock: initial?.stock?.toString() ?? '', limit: initial?.perMemberLimit?.toString() ?? '', validDays: String(initial?.validDays ?? 30), minVisits: String(initial?.minVisits ?? 0), active: initial?.active ?? true,
@@ -54,7 +56,7 @@ function ProductDialog({ businessId, type, initial, onClose }: { businessId: str
           <TextField label={translate('Açıklama')} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <TextField label={translate('Görsel bağlantısı (https)')} value={f.imageUrl} onChange={(e) => setF({ ...f, imageUrl: e.target.value })} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField required label={type === 'STAMP' ? translate('Damga') : translate('Puan (TL)')} value={f.points} onChange={(e) => setF({ ...f, points: e.target.value })} inputMode="decimal" />
+            <TextField required label={type === 'STAMP' ? translate('Damga') : unitLabel(translate('Puan (TL)'), currency)} value={f.points} onChange={(e) => setF({ ...f, points: e.target.value })} inputMode="decimal" />
             <TextField label={translate('Stok (boş: sınırsız)')} value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} inputMode="numeric" />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -79,6 +81,7 @@ function ProductDialog({ businessId, type, initial, onClose }: { businessId: str
 }
 
 export function CatalogTab({ businessId, type }: { businessId: string; type?: string }) {
+  const currency = useLoyaltyCurrency();
   const q = useAdmin<{ products: Product[]; redemptions: Redemption[] }>('mobile-catalog', '/mobile-admin/catalog', businessId);
   const [edit, setEdit] = useState<Product | null | 'new'>(null);
   const [code, setCode] = useState('');
@@ -99,17 +102,17 @@ export function CatalogTab({ businessId, type }: { businessId: string; type?: st
         <Box data-tour="k-mobil-katalog">
           {q.isPending ? <Loading /> : <ErrorAlert error={q.error ?? remove.error} />}
           {q.data && (q.data.products.length === 0 ? <EmptyState title={translate('Katalog boş')} text={translate('İlk hediyeyi ekleyin (ör. bedava kahve).')} /> : (
-            <ResponsiveTable label={translate('Hediye kataloğu')} rows={q.data.products} rowKey={(r) => r.id} card={(r) => ({ title: r.name, subtitle: r.description ?? undefined, amount: unitOf(type, r.points), badge: <StatusBadge status={r.active ? 'ontrack' : 'locked'} label={r.active ? translate('Yayında') : translate('Kapalı|anahtar')} />, fields: [{ label: translate('Stok'), value: r.stock ?? 'Sınırsız' }, { label: translate('Açık / teslim'), value: `${r.issued} / ${r.redeemed}` }, r.minVisits > 0 && { label: translate('Ziyaret eşiği'), value: r.minVisits }], actions: <><Button size="small" onClick={() => setEdit(r)}>{translate('Düzenle')}</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>{translate('Kaldır')}</Button></> })}>
+            <ResponsiveTable label={translate('Hediye kataloğu')} rows={q.data.products} rowKey={(r) => r.id} card={(r) => ({ title: r.name, subtitle: r.description ?? undefined, amount: unitOf(type, r.points, currency), badge: <StatusBadge status={r.active ? 'ontrack' : 'locked'} label={r.active ? translate('Yayında') : translate('Kapalı|anahtar')} />, fields: [{ label: translate('Stok'), value: r.stock ?? 'Sınırsız' }, { label: translate('Açık / teslim'), value: `${r.issued} / ${r.redeemed}` }, r.minVisits > 0 && { label: translate('Ziyaret eşiği'), value: r.minVisits }], actions: <><Button size="small" onClick={() => setEdit(r)}>{translate('Düzenle')}</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>{translate('Kaldır')}</Button></> })}>
               <Table size="small" aria-label={translate('Hediye kataloğu')}>
                 <TableHead><TableRow><TableCell>{translate('Hediye')}</TableCell><TableCell align="right">{translate('Bedel')}</TableCell><TableCell align="right">{translate('Stok')}</TableCell><TableCell align="right">{translate('Açık|durum')}</TableCell><TableCell align="right">{translate('Teslim|hediye')}</TableCell><TableCell>{translate('Durum')}</TableCell><TableCell align="right">{translate('İşlem|eylem')}</TableCell></TableRow></TableHead>
-                <TableBody>{q.data.products.map((r) => <TableRow key={r.id}><TableCell>{r.name}{r.minVisits > 0 ? translate(' · {n}+ ziyaret', { n: fmtNumber(r.minVisits) }) : ''}</TableCell><TableCell align="right">{unitOf(type, r.points)}</TableCell><TableCell align="right">{r.stock ?? '∞'}</TableCell><TableCell align="right">{r.issued}</TableCell><TableCell align="right">{r.redeemed}</TableCell><TableCell>{r.active ? translate('Yayında') : translate('Kapalı|anahtar')}</TableCell><TableCell align="right"><Button size="small" onClick={() => setEdit(r)}>{translate('Düzenle')}</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>{translate('Kaldır')}</Button></TableCell></TableRow>)}</TableBody>
+                <TableBody>{q.data.products.map((r) => <TableRow key={r.id}><TableCell>{r.name}{r.minVisits > 0 ? translate(' · {n}+ ziyaret', { n: fmtNumber(r.minVisits) }) : ''}</TableCell><TableCell align="right">{unitOf(type, r.points, currency)}</TableCell><TableCell align="right">{r.stock ?? '∞'}</TableCell><TableCell align="right">{r.issued}</TableCell><TableCell align="right">{r.redeemed}</TableCell><TableCell>{r.active ? translate('Yayında') : translate('Kapalı|anahtar')}</TableCell><TableCell align="right"><Button size="small" onClick={() => setEdit(r)}>{translate('Düzenle')}</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>{translate('Kaldır')}</Button></TableCell></TableRow>)}</TableBody>
               </Table>
             </ResponsiveTable>
           ))}
         </Box>
       </SectionCard>
       {q.data && q.data.redemptions.length > 0 && (
-        <ResponsiveTable label={translate('Hediye kodları')} rows={q.data.redemptions} rowKey={(r) => r.id} card={(r) => ({ title: `${r.productName} · ${r.memberName}`, subtitle: fmtDateTime(r.createdAt), amount: unitOf(type, r.points), badge: <StatusBadge status={r.status === 'REDEEMED' ? 'ahead' : r.status === 'ISSUED' ? 'info' : 'behind'} label={translate(RED_LABEL[r.status])} />, fields: [{ label: translate('Kod'), value: r.code }, { label: translate('Son gün'), value: fmtDateTime(r.expiresAt) }, !!r.closedByName && { label: translate('Kapatan'), value: r.closedByName }] })}>
+        <ResponsiveTable label={translate('Hediye kodları')} rows={q.data.redemptions} rowKey={(r) => r.id} card={(r) => ({ title: `${r.productName} · ${r.memberName}`, subtitle: fmtDateTime(r.createdAt), amount: unitOf(type, r.points, currency), badge: <StatusBadge status={r.status === 'REDEEMED' ? 'ahead' : r.status === 'ISSUED' ? 'info' : 'behind'} label={translate(RED_LABEL[r.status])} />, fields: [{ label: translate('Kod'), value: r.code }, { label: translate('Son gün'), value: fmtDateTime(r.expiresAt) }, !!r.closedByName && { label: translate('Kapatan'), value: r.closedByName }] })}>
           <Table size="small" aria-label={translate('Hediye kodları')}>
             <TableHead><TableRow><TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell>{translate('Hediye')}</TableCell><TableCell>{translate('Kod')}</TableCell><TableCell>{translate('Durum')}</TableCell><TableCell>{translate('Son gün')}</TableCell></TableRow></TableHead>
             <TableBody>{q.data.redemptions.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell>{r.productName}</TableCell><TableCell>{r.code}</TableCell><TableCell>{translate(RED_LABEL[r.status])}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{fmtDateTime(r.expiresAt)}</TableCell></TableRow>)}</TableBody>
@@ -133,6 +136,7 @@ const AUTO_LABEL: Record<AutoKind, { title: string; days: string; hint: string }
 };
 
 function AutoRuleCard({ businessId, type, rule, expiryDays }: { businessId: string; type?: string; rule: AutoRule; expiryDays: number | null }) {
+  const currency = useLoyaltyCurrency();
   const [f, setF] = useState({ active: rule.active, days: String(rule.days), title: rule.title, body: rule.body, bonus: fromPoints(type, rule.bonusPoints), hour: rule.sendHour });
   const save = useAccountMutation((api, body: unknown) => api.put(`/mobile-admin/auto-rules/${rule.kind}?businessId=${businessId}`, body), KEYS);
   const l = AUTO_LABEL[rule.kind];
@@ -146,7 +150,7 @@ function AutoRuleCard({ businessId, type, rule, expiryDays }: { businessId: stri
           <TextField select label={translate('Gönderim saati')} value={f.hour} onChange={(e) => setF({ ...f, hour: Number(e.target.value) })} sx={{ minWidth: 140 }}>
             {Array.from({ length: 14 }, (_, i) => i + 8).map((h) => <MenuItem key={h} value={h}>{String(h).padStart(2, '0')}:00</MenuItem>)}
           </TextField>
-          {rule.kind === 'BIRTHDAY' && type !== 'DISCOUNT' && <TextField label={type === 'STAMP' ? translate('Hediye damga') : translate('Hediye puan (TL)')} value={f.bonus} onChange={(e) => setF({ ...f, bonus: e.target.value })} inputMode="decimal" />}
+          {rule.kind === 'BIRTHDAY' && type !== 'DISCOUNT' && <TextField label={type === 'STAMP' ? translate('Hediye damga') : unitLabel(translate('Hediye puan (TL)'), currency)} value={f.bonus} onChange={(e) => setF({ ...f, bonus: e.target.value })} inputMode="decimal" />}
         </Stack>
         <TextField label={translate('Başlık')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} helperText={translate('{ad} üyenin adıyla değişir')} slotProps={{ htmlInput: { maxLength: 80 } }} />
         <TextField label={translate('Metin')} multiline minRows={2} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
@@ -249,6 +253,7 @@ export function BranchesTab({ businessId, features }: { businessId: string; feat
 interface OrderRow { id: string; memberName: string; branchName: string; ticketNumber: number | null; ticketStatus: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; createdAt: string }
 
 export function OrdersTab({ businessId }: { businessId: string }) {
+  const currency = useLoyaltyCurrency();
   const q = useAdmin<{ items: OrderRow[] }>('mobile-orders', '/mobile-admin/orders', businessId);
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
@@ -256,10 +261,10 @@ export function OrdersTab({ businessId }: { businessId: string }) {
     <Stack spacing={2}>
       <Alert severity="info">{translate('Uygulamadan verilen masa siparişleri mevcut QR menü akışından geçer (gelen kutusu, mutfak, adisyon aynı). Üyenin kartı adisyona kendiliğinden yazılır; puan hesap kapanınca işler.')}</Alert>
       {q.data.items.length === 0 ? <EmptyState title={translate('Uygulama siparişi yok')} /> : (
-        <ResponsiveTable label={translate('Uygulama siparişleri')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: `${fmtDateTime(r.createdAt)} · ${r.branchName}`, amount: r.total !== null ? fmtMoney(r.total) : undefined, fields: [{ label: translate('Adisyon'), value: r.ticketNumber ?? '–' }, { label: translate('Ödeme'), value: r.payMode === 'APP' ? translate('Uygulamadan') : translate('Kasada') }, { label: translate('Kart'), value: r.cardLinked ? 'Bağlı' : 'Bağlanamadı' }] })}>
+        <ResponsiveTable label={translate('Uygulama siparişleri')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: `${fmtDateTime(r.createdAt)} · ${r.branchName}`, amount: r.total !== null ? fmtMoney(r.total, currency) : undefined, fields: [{ label: translate('Adisyon'), value: r.ticketNumber ?? '–' }, { label: translate('Ödeme'), value: r.payMode === 'APP' ? translate('Uygulamadan') : translate('Kasada') }, { label: translate('Kart'), value: r.cardLinked ? 'Bağlı' : 'Bağlanamadı' }] })}>
           <Table size="small" aria-label={translate('Uygulama siparişleri')}>
             <TableHead><TableRow><TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell>{translate('Şube')}</TableCell><TableCell>{translate('Adisyon')}</TableCell><TableCell align="right">{translate('Tutar')}</TableCell><TableCell>{translate('Ödeme')}</TableCell><TableCell>{translate('Kart')}</TableCell></TableRow></TableHead>
-            <TableBody>{q.data.items.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell>{r.branchName}</TableCell><TableCell>{r.ticketNumber ?? '–'}</TableCell><TableCell align="right">{r.total !== null ? fmtMoney(r.total) : '–'}</TableCell><TableCell>{r.payMode === 'APP' ? translate('Uygulamadan') : translate('Kasada')}</TableCell><TableCell>{r.cardLinked ? translate('Bağlı') : translate('Bağlanamadı')}</TableCell></TableRow>)}</TableBody>
+            <TableBody>{q.data.items.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell>{r.branchName}</TableCell><TableCell>{r.ticketNumber ?? '–'}</TableCell><TableCell align="right">{r.total !== null ? fmtMoney(r.total, currency) : '–'}</TableCell><TableCell>{r.payMode === 'APP' ? translate('Uygulamadan') : translate('Kasada')}</TableCell><TableCell>{r.cardLinked ? translate('Bağlı') : translate('Bağlanamadı')}</TableCell></TableRow>)}</TableBody>
           </Table>
         </ResponsiveTable>
       )}

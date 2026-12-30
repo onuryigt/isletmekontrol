@@ -32,6 +32,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { notifyLocalized, type Localized } from '../notices/localized-notify';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 type ConvRow = Prisma.HqConversationGetPayload<object>;
 type BranchInfo = BranchRef & { name: string; archivedAt?: Date | null };
@@ -147,7 +148,7 @@ export class HqMessagesService {
       branchName,
       subject: c.subject,
       category: c.category,
-      categoryLabel: HQ_CATEGORY_LABELS[c.category as keyof typeof HQ_CATEGORY_LABELS] ?? c.category,
+      categoryLabel: labelText(HQ_CATEGORY_LABELS[c.category as keyof typeof HQ_CATEGORY_LABELS]) ?? c.category,
       urgent: c.priority === 'URGENT',
       status: c.status,
       startedBy: c.startedBy,

@@ -29,6 +29,7 @@ import { lockProducts } from './stock-locks';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { foldTr } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 export { COST_READERS };
 
@@ -423,7 +424,7 @@ export class StockCostsService {
           unitCost: Number(r.unitCost),
           previousCost: num(r.previousCost),
           source: r.source,
-          sourceLabel: COST_SOURCE_LABEL[r.source] ?? r.source,
+          sourceLabel: labelText(COST_SOURCE_LABEL[r.source]) ?? r.source,
           sourceId: r.sourceId,
           status: r.status,
           /** Elle girilmiş ve geçerli kayıt iptal edilebilir; belgeden gelen, belgesiyle iptal edilir. */

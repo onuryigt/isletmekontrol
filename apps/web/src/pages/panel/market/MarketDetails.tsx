@@ -117,7 +117,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
         </Box>
         <Typography fontWeight={600}>
           {item.standard ? t('Standart abonelikte, ek ücret yok.') : item.monthlyKurus === null ? t('Gerekli modüllere dahil. Sağlayıcı ücretleri ayrıca uygulanabilir.')
-            : fmtMoney(item.monthlyKurus) + ' / şube / ay + %' + catalog.vatPercent + ' KDV'}
+            : t('{tutar} / şube / ay + %{oran} KDV', { tutar: fmtMoney(item.monthlyKurus), oran: catalog.vatPercent })}
         </Typography>
         {item.requires.length > 0 && <Box>
           <Typography fontWeight={600}>{t('Gerekli modüller')}</Typography>
@@ -134,7 +134,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
         {item.kind === 'module' && pages.length > 0 && <Box>
           <Typography fontWeight={600}>{t('Bu işletmede açtığı sayfalar')}</Typography>
           <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
-            {pages.map(p => <Typography component="li" variant="body2" key={p.to}>{p.group} › {p.label}</Typography>)}
+            {pages.map(p => <Typography component="li" variant="body2" key={p.to}>{t(p.group)} › {t(p.label)}</Typography>)}
           </Box>
         </Box>}
         {item.prerequisites.length > 0 && <Box>

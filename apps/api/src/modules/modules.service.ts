@@ -14,6 +14,9 @@ import { moduleNotPurchased } from './errors';
 import { expandBlocked } from './branch-policy';
 import { assertNotMandatory } from './franchise-rules';
 import { loadModuleState } from './module-state';
+import { currentLanguage } from '../i18n/language';
+import { t } from '../i18n/dictionary';
+import { moduleText } from './module-text';
 import { getModule, isStandardModule, ModuleKey, moduleCategoryLabel, MODULES } from './modules';
 
 /** Süren işi yarıda bırakacak modül kapanmaz: açık platform siparişi ya da bekleyen rezervasyon. */
@@ -100,10 +103,9 @@ export class ModulesService {
     const on = new Set<string>(state.switchedOn);
     return MODULES.map((m) => ({
       key: m.key,
-      label: m.label,
+      ...moduleText(m),
       category: m.category,
-      categoryLabel: moduleCategoryLabel(m.category),
-      description: m.description,
+      categoryLabel: t(currentLanguage(), moduleCategoryLabel(m.category)),
       /** Çalışıyor mu (açık ve hakkı var). */
       enabled: active.has(m.key),
       /** Hesap sahibi açmış mı (hakkı olmasa bile; abonelikten çıkınca kapalı görünür ama ayar saklıdır). */

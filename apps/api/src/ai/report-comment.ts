@@ -6,6 +6,7 @@
  * yazılmış not taşımayan sütunlar açık gider. Rapora sonradan eklenen bir sütun
  * bu listeye yazılmadıkça gizli kalır.
  */
+import { labelText } from '../i18n/label-text';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import type { Card, Col, ColKind, Row, Section } from '../sales/sales-depth.service';
 
@@ -23,11 +24,13 @@ const OPEN_LABELS = new Set(['Kaynak', 'Saat', 'Gün', 'Kırılım', 'Şube', 'K
 const DROPPED = new Set(['receipt', 'code', 'authCode', 'reference', 'terminal', 'batch', 'card']);
 
 /** Ödeme adını kasa elle yazabilir ("Veresiye Ahmet"): yalnız bilinen yöntem adları açık gider. */
-const METHOD_NAMES = new Set<string>(Object.values(PAYMENT_LABEL));
+const METHOD_NAMES = Object.values(PAYMENT_LABEL);
+/** Rapor satırı yöntemin adını soranın dilinde taşıyabilir. */
+const knownMethod = (name: string) => METHOD_NAMES.some((m) => m === name || labelText(m) === name);
 const isPaymentName = (c: Col, row: Row) => c.key === 'label' && (c.label === 'Ödeme' || row.section === 'Ödeme tipi');
 
 const openColumn = (c: Col) => OPEN_KEYS.has(c.key) || (c.key === 'label' && OPEN_LABELS.has(c.label)) || c.label === 'Neden';
-const open = (c: Col, row: Row) => (isPaymentName(c, row) ? METHOD_NAMES.has(String(row[c.key])) : openColumn(c));
+const open = (c: Col, row: Row) => (isPaymentName(c, row) ? knownMethod(String(row[c.key])) : openColumn(c));
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '';
 
 export interface CommentInput {

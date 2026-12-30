@@ -42,6 +42,7 @@ import {
 } from './party-relations.dto';
 import { t, type Lang } from '../../i18n/dictionary';
 import { accountLanguage } from '../../i18n/language';
+import { labelText } from '../../i18n/label-text';
 
 type Side = 'PAYABLE' | 'RECEIVABLE';
 const SIDE_LABEL: Record<Side, string> = { PAYABLE: 'Borcumuz (tedarikçi hesabı)', RECEIVABLE: 'Alacağımız (müşteri hesabı)' };
@@ -66,7 +67,7 @@ function promiseView(r: Prisma.LedgerPaymentPromiseGetPayload<object>, s: { coll
     collected: s.collected,
     missing: Math.max(0, r.amount - s.collected),
     state: s.state,
-    stateLabel: PROMISE_STATE_LABEL[s.state],
+    stateLabel: labelText(PROMISE_STATE_LABEL[s.state]),
     overdue: s.overdue,
     cancelReason: r.cancelReason,
     cancelledAt: r.cancelledAt,
@@ -168,7 +169,7 @@ export class PartyRelationsService {
       id: p.id,
       partyId: p.partyId,
       side: p.side as Side,
-      sideLabel: SIDE_LABEL[p.side as Side],
+      sideLabel: labelText(SIDE_LABEL[p.side as Side]),
       title: p.title,
       totalAmount: p.totalAmount,
       countFrom,
@@ -183,7 +184,7 @@ export class PartyRelationsService {
       cancelledByName: p.cancelledByName,
       createdByName: p.createdByName,
       createdAt: p.createdAt,
-      installments: calc.items.map((i) => ({ ...i, stateLabel: INSTALLMENT_STATE_LABEL[i.state] })),
+      installments: calc.items.map((i) => ({ ...i, stateLabel: labelText(INSTALLMENT_STATE_LABEL[i.state]) })),
       paidTotal: calc.paidTotal,
       remaining: calc.remaining,
       overdueAmount: cancelled ? 0 : calc.overdueAmount,
@@ -221,7 +222,7 @@ export class PartyRelationsService {
       const branchIds = await this.businessBranchIds(tx, p.businessId);
       const bal = (await this.balancesAt(tx, [p.id], branchIds, null)).get(p.id)!;
       const invoices = await this.openInvoices(tx, p.id, s, branchIds);
-      return { side: s, sideLabel: SIDE_LABEL[s], balance: s === 'PAYABLE' ? bal.payable : bal.receivable, invoices, today: this.today() };
+      return { side: s, sideLabel: labelText(SIDE_LABEL[s]), balance: s === 'PAYABLE' ? bal.payable : bal.receivable, invoices, today: this.today() };
     });
   }
 
@@ -586,9 +587,9 @@ export class PartyRelationsService {
       receivable: l.receivable,
       balance: l.balance,
       direction: directionOf(l.balance),
-      directionLabel: DIRECTION_LABEL[directionOf(l.balance)],
+      directionLabel: labelText(DIRECTION_LABEL[directionOf(l.balance)]),
       response: l.response as LetterResponse,
-      responseLabel: LETTER_RESPONSE_LABEL[l.response as LetterResponse],
+      responseLabel: labelText(LETTER_RESPONSE_LABEL[l.response as LetterResponse]),
       reportedBalance: l.reportedBalance,
       difference: letterDifference({ response: l.response as LetterResponse, balance: l.balance, reportedBalance: l.reportedBalance }),
       responseNote: l.responseNote,

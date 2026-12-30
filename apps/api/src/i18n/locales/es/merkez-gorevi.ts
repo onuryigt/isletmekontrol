@@ -46,5 +46,18 @@ const sozluk: Record<string, string> = {
   "İtirazı yalnız itiraz eden geri alır.": "Solo quien presentó la reclamación puede retirarla.",
   "İtirazı yalnız işletme ya da hesap düzeyindeki yönetici karara bağlar.": "Solo un responsable a nivel de empresa o de cuenta puede resolver una reclamación.",
   "Geç onaylanan görev ödül kazandırdı: {kisi}": "Una tarea aprobada con retraso dio derecho a una recompensa: {kisi}",
+  "Bu denetime şube adına yanıt verme yetkiniz yok.": "No tiene permiso para responder a esta auditoría en nombre de la sucursal.",
+  "Yalnız tamamlanan ve arşivlenmemiş denetime yanıt verilir.": "Solo se puede responder a una auditoría completada y no archivada.",
+  "Kendi yaptığınız denetime şube adına yanıt veremezsiniz.": "No puede responder en nombre de la sucursal a una auditoría que usted realizó.",
+  "Şube bu sonucu imzaladı; notlar ve fotoğraflar artık değişmez.": "La sucursal firmó este resultado; las notas y fotos ya no se pueden cambiar.",
+  "Bunu yalnız ekleyen kişi ya da şubeyi yöneten değiştirebilir.": "Solo quien lo añadió o el responsable de la sucursal puede cambiarlo.",
+  "Bu denetimi imzalama yetkiniz yok.": "No tiene permiso para firmar esta auditoría.",
+  "Bu sonuç zaten imzalandı.": "Este resultado ya está firmado.",
+  "İmza okunamadı. Temizleyip yeniden çizin.": "No se pudo leer la firma. Bórrela y dibújela de nuevo.",
+  "Bu not bu arada değişti. Yeni hâline bakıp yeniden deneyin.": "Esta nota cambió mientras tanto. Revise la versión nueva e inténtelo de nuevo.",
+  "Şube denetime yanıt verdi: {sube}": "La sucursal respondió a la auditoría: {sube}",
+  "Şube denetimi imzaladı: {sube}": "La sucursal firmó la auditoría: {sube}",
+  "Şube denetim maddesine not yazdı": "La sucursal escribió una nota en un punto de la auditoría",
+  "Denetim sonucu imzalandı": "Resultado de la auditoría firmado",
 };
 export default sozluk;

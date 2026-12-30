@@ -26,6 +26,7 @@ import { DEFAULT_SETTINGS, readLayer } from './settings';
 import { assertTicketsVisible } from './ticket-visibility';
 import type { CollectDto, CreatePosAccountDto, MatchAccountDto, ReverseCollectionDto } from './pos5-extras.dto';
 import { escapeLike, trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const LIST_LIMIT = 200;
 const ENTRY_LIMIT = 300;
@@ -103,7 +104,7 @@ export class PosAccountsService {
 
   /** Panelin cari sayfası: açık adisyonlar ve kişinin buradan yapabilecekleri. */
   async panelSheet(ctx: StaffCtx, id: string) {
-    return { ...await this.openTickets(ctx, id), methods: PANEL_COLLECT_METHODS.map((key) => ({ key, label: COLLECT_METHOD_LABEL[key] })), canDiscount: this.canDiscount(ctx), fullDiscount: this.canDiscount(ctx), canReverseCollection: this.canReverse(ctx) };
+    return { ...await this.openTickets(ctx, id), methods: PANEL_COLLECT_METHODS.map((key) => ({ key, label: labelText(COLLECT_METHOD_LABEL[key]) })), canDiscount: this.canDiscount(ctx), fullDiscount: this.canDiscount(ctx), canReverseCollection: this.canReverse(ctx) };
   }
 
   private branch(ctx: StaffCtx) {

@@ -28,6 +28,8 @@ import {
   TableRow,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -36,6 +38,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { NeedFromSourceButton } from '../training/NeedFromSourceButton';
 import { InspectionAppeals } from '../../../components/inspections/InspectionAppeals';
+import { BranchResponse, InspectionSignatures } from '../../../components/inspections/InspectionResponses';
 import { InspectionFill, PhotoThumb } from '../../../components/inspections/InspectionFill';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
@@ -140,9 +143,27 @@ function PlanDialog({ inspection, onClose }: { inspection: InspectionDetail; onC
   );
 }
 
+/** Denetçinin notu ve fotoğrafları. */
+function Evidence({ d, a }: { d: InspectionDetail; a: InspectionAnswer }) {
+  return (
+    <>
+      {a.note && <Typography variant="body2">{a.note}</Typography>}
+      {a.photos.length > 0 && (
+        <Stack direction="row" spacing={1} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
+          {a.photos.map((p, i) => (
+            <PhotoThumb key={p.id} inspectionId={d.id} photoId={p.id} label={t('{soru}. soru fotoğraf {n}', { soru: a.sortOrder, n: i + 1 })} />
+          ))}
+        </Stack>
+      )}
+    </>
+  );
+}
+
 /** Tamamlanan ya da iptal edilen denetimin sonucu. */
 function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer): void }) {
   const groups = groupBySection(d.answers);
+  // Dar ekranda not sütunu yoktur; not ve fotoğraf sorunun altında durur.
+  const wide = useMediaQuery(useTheme().breakpoints.up('md'));
   const delta = d.previous && d.scorePct !== null && d.previous.scorePct !== null ? Math.round((d.scorePct - d.previous.scorePct) * 10) / 10 : null;
   return (
     <Stack spacing={2}>
@@ -188,25 +209,26 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
           <Table size="small" aria-label={t('{name} yanıtları', { name: g.name })}>
             <TableHead>
               <TableRow>
-                <TableCell colSpan={2}>
+                <TableCell>
                   <Typography variant="subtitle2">{g.name}</Typography>
                 </TableCell>
                 <TableCell>{t('Yanıt')}</TableCell>
                 <TableCell align="right">{t('Puan|skor')}</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Not ve fotoğraf')}</TableCell>
+                {wide && <TableCell>{t('Not ve fotoğraf')}</TableCell>}
                 <TableCell>{t('Düzeltici görev')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {g.rows.map((a) => (
                 <TableRow key={a.id} sx={a.passed === false ? { bgcolor: 'action.hover' } : undefined}>
-                  <TableCell sx={{ ...numCell, width: 32, verticalAlign: 'top' }}>{a.sortOrder}.</TableCell>
                   <TableCell sx={{ verticalAlign: 'top' }}>
-                    {a.text}
+                    {`${a.sortOrder}. ${a.text}`}
                     <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
                       {a.critical && <StatusBadge status="critical" label={t('Kritik')} />}
                       {a.previousPassed === false && a.passed === false && <StatusBadge status="behind" label={t('Tekrarlayan')} />}
                     </Stack>
+                    {!wide && <Evidence d={d} a={a} />}
+                    {!wide && <BranchResponse d={d} a={a} />}
                   </TableCell>
                   <TableCell sx={{ verticalAlign: 'top' }}>
                     {a.passed === false ? <StatusBadge status="behind" label={answerText(a)} /> : a.passed === true ? <StatusBadge status="ahead" label={answerText(a)} /> : <Typography variant="body2">{answerText(a)}</Typography>}
@@ -214,17 +236,13 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
                   <TableCell align="right" sx={{ ...numCell, verticalAlign: 'top' }}>
                     {a.earned === null ? '–' : `${fmtNumber(a.earned)} / ${a.possible}`}
                   </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, verticalAlign: 'top', maxWidth: 320 }}>
-                    {a.note && <Typography variant="body2">{a.note}</Typography>}
-                    {a.photos.length > 0 && (
-                      <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
-                        {a.photos.map((p, i) => (
-                          <PhotoThumb key={p.id} inspectionId={d.id} photoId={p.id} label={t('{soru}. soru fotoğraf {n}', { soru: a.sortOrder, n: i + 1 })} />
-                        ))}
-                      </Stack>
-                    )}
-                    {!a.note && a.photos.length === 0 && '–'}
-                  </TableCell>
+                  {wide && (
+                    <TableCell sx={{ verticalAlign: 'top', maxWidth: 320 }}>
+                      <Evidence d={d} a={a} />
+                      {!a.note && a.photos.length === 0 && '–'}
+                      <BranchResponse d={d} a={a} />
+                    </TableCell>
+                  )}
                   <TableCell sx={{ verticalAlign: 'top' }}>
                     {a.task ? (
                       <Box>
@@ -235,7 +253,7 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
                         </Typography>
                       </Box>
                     ) : a.passed === false && d.canManage && d.status === 'COMPLETED' ? (
-                      <Button size="small" onClick={() => onTask(a)} aria-label={t('{sortOrder}. soru için görev aç', { sortOrder: a.sortOrder })}>
+                      <Button size="small" sx={{ minHeight: 44 }} onClick={() => onTask(a)} aria-label={t('{sortOrder}. soru için görev aç', { sortOrder: a.sortOrder })}>
                         {t('Görev aç')}
                       </Button>
                     ) : (
@@ -280,7 +298,7 @@ export function InspectionDetailPage() {
         title={d.formName}
         subtitle={`${d.businessName} › ${d.branchName} · ${fmtDate(d.plannedDay)}${d.dueAt && open ? ` · son ${fmtDateTime(d.dueAt)}` : ''}`}
         action={
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end">
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end" sx={{ '& .MuiButton-root': { minHeight: 44 } }}>
             <Button component={Link} to={`/denetim-raporu/${d.id}`} target="_blank" startIcon={<PrintIcon />} variant="outlined" size="small">
               {t('Yazdır / PDF')}
             </Button>
@@ -352,6 +370,7 @@ export function InspectionDetailPage() {
       ) : (
         <Stack spacing={2}>
           <InspectionAppeals d={d} />
+          <InspectionSignatures d={d} />
           <Result d={d} onTask={setTask} />
         </Stack>
       )}

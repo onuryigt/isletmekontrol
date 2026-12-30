@@ -314,6 +314,8 @@ export class PrivacyService {
             select: { reason: true, status: true, createdAt: true, decidedAt: true, decisionNote: true },
             orderBy: { createdAt: 'asc' },
           });
+          const inspectionResponses = await tx.inspectionResponse.findMany({ where: { createdById: userId }, select: { note: true, createdAt: true, updatedAt: true }, orderBy: { createdAt: 'asc' } });
+          const inspectionSignatures = await tx.inspectionSignature.findMany({ where: { signedById: userId }, select: { role: true, strokes: true, scorePct: true, signedAt: true }, orderBy: { signedAt: 'asc' } });
           // Yapay zekâ (56. aşama): kişinin kendi asistan konuşmaları, bağlantıları ve planlama sınırları.
           const ai = await ownAiExport(tx, mid);
           return {
@@ -336,6 +338,8 @@ export class PrivacyService {
             announcements,
             trainingSessions,
             inspectionAppeals,
+            inspectionResponses,
+            inspectionSignatures,
             payRates,
             notificationPreferences,
             availability,

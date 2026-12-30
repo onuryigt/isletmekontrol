@@ -3,6 +3,7 @@
  * satırlarının toplanması ve doğum günü yaklaşımı.
  */
 import { addDays, fromDay } from './period-range';
+import { labelText } from '../i18n/label-text';
 
 export type PulseKind = 'sale' | 'waste' | 'treat' | 'staff';
 
@@ -80,7 +81,7 @@ export function pulseLine(kind: PulseKind, entries: PulseEntry[], costAvailable:
   const unknown = counted.filter((k) => !k.known).sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name, 'tr'));
   return {
     kind,
-    label: PULSE_LABEL[kind],
+    label: labelText(PULSE_LABEL[kind]),
     quantity: round3(quantity),
     value: value === null ? null : Math.round(value),
     revenue: withRevenue ? Math.round(revenue) : null,

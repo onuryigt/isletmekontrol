@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
+import { BranchResponseView, SignatureEntry } from '../../../components/inspections/InspectionResponses';
 import { PhotoThumb } from '../../../components/inspections/InspectionFill';
 import { useDs } from '../../../design/ds';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
@@ -127,7 +128,7 @@ export function InspectionPrintPage() {
                         <TableCell sx={{ verticalAlign: 'top' }}>{a.sortOrder}</TableCell>
                         <TableCell sx={{ verticalAlign: 'top' }}>
                           {a.text}
-                          {a.critical ? ' (kritik)' : ''}
+                          {a.critical ? ` (${t('Kritik')})` : ''}
                           {a.note && (
                             <Typography variant="caption" display="block" color="text.secondary">
                               {t('Not: {not}', { not: a.note })}
@@ -141,12 +142,13 @@ export function InspectionPrintPage() {
                             </Typography>
                           )}
                           {a.photos.length > 0 && (
-                            <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
+                            <Stack direction="row" spacing={1} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
                               {a.photos.map((p, i) => (
                                 <PhotoThumb key={p.id} inspectionId={d.id} photoId={p.id} label={t('{soru}. soru fotoğraf {n}', { soru: a.sortOrder, n: i + 1 })} />
                               ))}
                             </Stack>
                           )}
+                          <BranchResponseView d={d} a={a} />
                         </TableCell>
                         <TableCell sx={{ verticalAlign: 'top', fontWeight: a.passed === false ? 600 : undefined }}>
                           {answerText(a)}
@@ -161,6 +163,18 @@ export function InspectionPrintPage() {
                 </Table>
               </Box>
             ))}
+            {!!d.signatures?.length && (
+              <Box component="section" sx={{ mt: 3, breakInside: 'avoid' }}>
+                <Typography variant="subtitle1" component="h2" sx={{ mb: 1 }}>
+                  {t('İmzalar')}
+                </Typography>
+                <Stack direction="row" spacing={4} flexWrap="wrap" useFlexGap>
+                  {d.signatures.map((s) => (
+                    <SignatureEntry key={s.id} s={s} scorePct={d.scorePct} />
+                  ))}
+                </Stack>
+              </Box>
+            )}
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 4 }}>
               {t('Çıktı tarihi: {tarih}', { tarih: fmtDateTime(new Date().toISOString()) })}
             </Typography>

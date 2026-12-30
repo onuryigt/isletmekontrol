@@ -42,6 +42,7 @@ import { textOf } from './structured-invoice';
 import { convertDraft, currencyDiffers, documentRate, rateHint } from './document-currency';
 import type { InvoiceDraft } from './ubl';
 import { tmsg } from '../../i18n/msg';
+import { labelText } from '../../i18n/label-text';
 
 const CONVERTERS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[];
 export const MAX_BATCH_FILES = 20;
@@ -442,7 +443,7 @@ export class InvoiceBatchService {
       sizeBytes: i.sizeBytes,
       hasFile: !!i.storageKey || i.xml !== null,
       status: i.status as ReadItemStatus,
-      statusLabel: READ_ITEM_STATUS_LABEL[i.status as ReadItemStatus],
+      statusLabel: labelText(READ_ITEM_STATUS_LABEL[i.status as ReadItemStatus]),
       attempts: i.attempts,
       error: i.error,
       via: i.via,

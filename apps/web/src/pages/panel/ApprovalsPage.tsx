@@ -30,7 +30,7 @@ import { StatTile, StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtDay, timeOf } from '../../lib/format';
 import { APPROVAL_KEYS, APPROVAL_TAB_SLUG, approvalTabOf, minutesLabel, useApprovals, useApprovalSummary } from '../../lib/phase41';
 import { useAccountMutation } from '../../lib/queries';
-import { t as translate } from '../../i18n';
+import { currentLocale, t as translate } from '../../i18n';
 
 type Decision = 'APPROVED' | 'REJECTED';
 
@@ -299,7 +299,7 @@ function DecideDialog({ item, decision, onClose }: { item: ApprovalItem; decisio
         <DialogContent>
           <ErrorAlert error={m.error} />
           <Typography sx={{ mb: 1 }}>
-            <strong>{item.personName}</strong>, {item.kindLabel.toLocaleLowerCase('tr')}: {[approvalWhen(item), item.detail].filter(Boolean).join(' · ')}
+            <strong>{item.personName}</strong>, {item.kindLabel.toLocaleLowerCase(currentLocale())}: {[approvalWhen(item), item.detail].filter(Boolean).join(' · ')}
           </Typography>
           {item.note && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>

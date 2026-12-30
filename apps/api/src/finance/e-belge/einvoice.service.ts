@@ -33,6 +33,7 @@ import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, pars
 import { t, type Lang } from '../../i18n/dictionary';
 import { tmsg } from '../../i18n/msg';
 import { trContains } from '../../db/tr-search';
+import { labelText } from '../../i18n/label-text';
 
 /** Gelen e-Faturaları görmek: fatura giren, onaylayan ya da gider yöneten. */
 export const EINVOICE_READERS = ['FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE'] as const satisfies readonly PermissionKey[];
@@ -235,8 +236,8 @@ export class EInvoiceService {
       username: row?.username ?? null,
       hasSecret: !!row?.secretSealed,
       secretHint: row?.secretHint ?? null,
-      paymentMappings: readMappings(row?.paymentMappings).map((m) => ({ ...m, typeLabel: PAYMENT_TYPE_LABEL[m.type] })),
-      paymentTypes: PAYMENT_TYPES.map((t) => ({ key: t, label: PAYMENT_TYPE_LABEL[t] })),
+      paymentMappings: readMappings(row?.paymentMappings).map((m) => ({ ...m, typeLabel: labelText(PAYMENT_TYPE_LABEL[m.type]) })),
+      paymentTypes: PAYMENT_TYPES.map((t) => ({ key: t, label: labelText(PAYMENT_TYPE_LABEL[t]) })),
       lastTestAt: row?.lastTestAt?.toISOString() ?? null,
       lastTestOk: row?.lastTestOk ?? null,
       lastTestMessage: row?.lastTestMessage ?? null,

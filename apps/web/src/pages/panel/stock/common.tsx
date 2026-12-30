@@ -31,6 +31,9 @@ import {
   Tooltip,
   Typography,
   ListSubheader,
+  Divider,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -751,6 +754,8 @@ export function ImportDialog(props: {
   /** Sonuç tablosundaki "Stok kodu" sütununun başlığı. */
   codeLabel?: string;
 }) {
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const { api } = useSession();
   const [fileName, setFileName] = useState('');
   // k-cihaz: sütun eşleme seçicisi (components/ColumnMapper).
@@ -834,7 +839,7 @@ export function ImportDialog(props: {
                 }}
               />
             </Button>
-            <Button size="small" startIcon={<DownloadIcon />} onClick={() => void template()}>
+            <Button size="small" sx={{ minHeight: 44 }} startIcon={<DownloadIcon />} onClick={() => void template()}>
               {translate('Şablonu indir')}
             </Button>
             <Typography variant="body2" color="text.secondary" noWrap>
@@ -880,34 +885,56 @@ export function ImportDialog(props: {
                   onClick={() => setOnlyErrors((v) => !v)}
                   disabled={result.summary.error === 0}
                 />
-                <Button size="small" startIcon={<DownloadIcon />} onClick={() => saveBlob(new Blob(['﻿', importReportCsv(result.rows)], { type: 'text/csv;charset=utf-8' }), 'ice-aktarma-raporu.csv')}>
+                <Button size="small" sx={{ minHeight: 44 }} startIcon={<DownloadIcon />} onClick={() => saveBlob(new Blob(['﻿', importReportCsv(result.rows)], { type: 'text/csv;charset=utf-8' }), 'ice-aktarma-raporu.csv')}>
                   {translate('Raporu indir')}
                 </Button>
               </Stack>
-              <TableContainer sx={{ maxHeight: 320, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-                <Table size="small" stickyHeader aria-label={translate('İçe aktarma ön izlemesi')}>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>{translate('Satır')}</TableCell>
-                      <TableCell>{props.codeLabel ?? translate('Stok kodu')}</TableCell>
-                      <TableCell>{translate('Ürün')}</TableCell>
-                      <TableCell>{translate('Sonuç')}</TableCell>
-                      <TableCell>{translate('Açıklama')}</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {shown.slice(0, 300).map((r) => (
-                      <TableRow key={r.row}>
-                        <TableCell>{r.row}</TableCell>
-                        <TableCell>{r.code || '–'}</TableCell>
-                        <TableCell>{r.name || '–'}</TableCell>
-                        <TableCell sx={{ color: r.action === 'ERROR' ? 'error.main' : undefined, whiteSpace: 'nowrap' }}>{translate(IMPORT_ACTION_LABEL[r.action])}</TableCell>
-                        <TableCell>{r.messages.join(' ')}</TableCell>
+              {narrow ? (
+                <Stack component="ul" aria-label={translate('İçe aktarma ön izlemesi')} divider={<Divider component="li" aria-hidden />} sx={{ m: 0, p: 0, listStyle: 'none', border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                  {shown.slice(0, 300).map((r) => (
+                    <Box component="li" key={r.row} sx={{ px: 1.5, py: 1 }}>
+                      <Stack direction="row" spacing={1} justifyContent="space-between">
+                        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                          {r.name || r.code || '–'}
+                        </Typography>
+                        <Typography variant="body2" sx={{ flexShrink: 0, color: r.action === 'ERROR' ? 'error.main' : 'text.secondary' }}>
+                          {translate(IMPORT_ACTION_LABEL[r.action])}
+                        </Typography>
+                      </Stack>
+                      <Typography variant="caption" color="text.secondary" component="div">
+                        {translate('Satır')} {r.row}
+                        {r.name && r.code ? ` · ${r.code}` : ''}
+                      </Typography>
+                      {r.messages.length > 0 && <Typography variant="body2">{r.messages.join(' ')}</Typography>}
+                    </Box>
+                  ))}
+                </Stack>
+              ) : (
+                <TableContainer sx={{ maxHeight: 320, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                  <Table size="small" stickyHeader aria-label={translate('İçe aktarma ön izlemesi')}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>{translate('Satır')}</TableCell>
+                        <TableCell>{props.codeLabel ?? translate('Stok kodu')}</TableCell>
+                        <TableCell>{translate('Ürün')}</TableCell>
+                        <TableCell>{translate('Sonuç')}</TableCell>
+                        <TableCell>{translate('Açıklama')}</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+                    </TableHead>
+                    <TableBody>
+                      {shown.slice(0, 300).map((r) => (
+                        <TableRow key={r.row}>
+                          <TableCell>{r.row}</TableCell>
+                          <TableCell>{r.code || '–'}</TableCell>
+                          <TableCell>{r.name || '–'}</TableCell>
+                          <TableCell sx={{ color: r.action === 'ERROR' ? 'error.main' : undefined, whiteSpace: 'nowrap' }}>{translate(IMPORT_ACTION_LABEL[r.action])}</TableCell>
+                          <TableCell>{r.messages.join(' ')}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              )}
               {shown.length > 300 && (
                 <Typography variant="caption" color="text.secondary">
                   {translate('İlk 300 satır gösteriliyor; tamamı raporda.')}

@@ -76,6 +76,7 @@ export class InspectionLibraryService {
         maxPhotosPerAnswer: MAX_PHOTOS_PER_ANSWER,
         maxPhotosPerInspection: MAX_PHOTOS_PER_INSPECTION,
         acceptsAppeals: true,
+        acceptsResponses: true,
         canEditLibrary: canEditLibrary(access),
         canPlan: branches.some((b) => b.canManage),
         canPerform: access.has(PERFORM) || branches.some((b) => b.canStart),
