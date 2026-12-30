@@ -8,7 +8,7 @@ import type { ReportRow } from '../../../lib/salesReports';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { sortRequests, type RequestRow, waitText } from '../../pos/approvals';
-import { pointsText, shareChanges } from './PanoBreakdowns';
+import { pointsText, shareChanges, shareKey, topShares } from './PanoBreakdowns';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 
@@ -106,11 +106,15 @@ describe('kanal ve ödeme kıyası', () => {
   it('bugünü içeren dönemde yalnız pay farkı; "Diğer" gösterilmeyen adların toplamı', () => {
     const items = [
       { label: 'Kart', amount: 800, share: 80, receipts: 1 },
-      { label: 'Diğer', amount: 200, share: 20, receipts: 1 },
+      { rest: true as const, label: 'Other', amount: 200, share: 20, receipts: 1 },
     ];
     const c = shareChanges(items, rows({ Kart: 600, Nakit: 300, Havale: 100 }), false);
     expect(c.get('Kart')).toMatchObject({ amountPct: null, sharePoints: 20 });
-    expect(c.get('Diğer')).toMatchObject({ previousAmount: 400, sharePoints: -20 });
+    expect(c.get(shareKey(items[1]!))).toMatchObject({ previousAmount: 400, sharePoints: -20 });
+    // Raporun kendi "Diğer" satırı kalanların toplamıyla karışmaz.
+    const own = topShares(rows({ Diğer: 500, Kart: 300, Nakit: 200, Havale: 100 }), 3);
+    const both = shareChanges(own, rows({ Diğer: 400, Kart: 300, Nakit: 250, Havale: 50 }), true);
+    expect(own.map((i) => both.get(shareKey(i))!.previousAmount)).toEqual([400, 300, 300]);
     expect(pointsText(4.25)).toBe('+4,3 puan');
     expect(pointsText(-1)).toBe('−1 puan');
     expect(pointsText(0)).toBe('aynı');

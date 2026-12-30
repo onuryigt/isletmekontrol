@@ -50,6 +50,8 @@ function ResponseDialog({ d, a, onClose }: { d: InspectionDetail; a: InspectionA
   const locked = !d.canRespond || (!!a.response && !a.response.canEdit);
   const busy = save.isPending || upload.isPending || remove.isPending;
   const changed = note.trim() !== (a.response?.note ?? '');
+  // Kaydın yanıtı yolda kaybolduysa yeniden deneme 409 alır; kayıtlı not yazılanla aynıysa kayıt tamamdır.
+  const landed = !changed && save.error instanceof ApiError && save.error.status === 409;
   return (
     <Dialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('{sira}. madde: şubenin yanıtı', { sira: a.sortOrder })}</DialogTitle>
@@ -59,7 +61,8 @@ function ResponseDialog({ d, a, onClose }: { d: InspectionDetail; a: InspectionA
           <Typography variant="body2" color="text.secondary">
             {t('Yanıt puanı değiştirmez. Puanın yanlış olduğunu düşünüyorsanız denetime itiraz edin.')}
           </Typography>
-          {seen !== opened && !save.isPending && (
+          {landed && <Alert severity="success">{t('Kaydedildi.')}</Alert>}
+          {seen !== opened && !save.isPending && !landed && (
             <Alert severity="warning">{a.response ? t('Bu not bu arada değişti. Şimdiki hâli: {not}', { not: a.response.note }) : t('Bu not bu arada kaldırıldı.')}</Alert>
           )}
           <TextField label={t('Şubenin notu')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={3} fullWidth autoFocus disabled={locked} slotProps={{ htmlInput: { maxLength: 1000 } }} />
@@ -100,7 +103,7 @@ function ResponseDialog({ d, a, onClose }: { d: InspectionDetail; a: InspectionA
               }}
             />
           </Box>
-          <ErrorAlert error={save.error ?? upload.error ?? remove.error} />
+          <ErrorAlert error={(landed ? null : save.error) ?? upload.error ?? remove.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
