@@ -4,7 +4,7 @@ import './kioskAccess.css';
 import { API_BASE } from '../../../config';
 import { fmtMoney } from '../../../lib/format';
 import { KioskVoice, type KioskStep } from './KioskVoice';
-import { GuestMenu, type Menu } from './MobileMenu';
+import { GuestMenu, MenuLanguage, type Menu } from './MobileMenu';
 import { useRead } from './shared';
 import type { Client } from './types';
 
@@ -47,12 +47,8 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
     }
   }, [active, reel.length, current?.durationSec, slide]);
   useEffect(() => {
-    if (!active) {
-      const timer = setTimeout(reset, 60000);
-      return () => clearTimeout(timer);
-    }
     let timer: ReturnType<typeof setTimeout>;
-    const touch = () => { clearTimeout(timer); timer = setTimeout(reset, idleMs); };
+    const touch = () => { clearTimeout(timer); timer = setTimeout(reset, active ? idleMs : 60000); };
     touch();
     window.addEventListener('pointerdown', touch);
     window.addEventListener('keydown', touch);
@@ -71,19 +67,20 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
       <button aria-pressed={large} onClick={() => setLarge(v => !v)}>{w.large}</button>
     </div>
     <div className="kiosk-viewport" key={active ? 'order' : 'welcome'}>
-      {active && data ? <GuestMenu onLanguage={setLang} onStep={setStep} menu={data} api={api} reset={reset} /> : <main className="p7 full kiosk">
-          {current?.kind === 'VIDEO' && current.url ? <video key={current.id} src={API_BASE + current.url} autoPlay muted playsInline loop aria-label={current.title ?? 'Kiosk videosu'} />
+      {active && data ? <GuestMenu initialLanguage={lang} onLanguage={setLang} onStep={setStep} menu={data} api={api} reset={reset} /> : <main className="p7 full kiosk" lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'}>
+          {current?.kind === 'VIDEO' && current.url ? <video key={current.id} src={API_BASE + current.url} autoPlay muted playsInline loop aria-label={current.title ?? w.kioskVideo} />
             : current?.kind === 'PRODUCT' && current.product ? <figure key={current.id} className="kiosk-product" aria-label={current.title ?? current.product.name}>
               {current.product.imageUrl && <img src={API_BASE + current.product.imageUrl} alt="" />}
-              <figcaption><strong>{current.title || current.product.name}</strong> <span>{fmtMoney(current.product.price)}</span></figcaption>
+              <figcaption><strong>{current.title || current.product.name}</strong> <span>{fmtMoney(current.product.price, data?.currency)}</span></figcaption>
             </figure>
             : (current?.url || cover) ? <img key={current?.id ?? 'cover'} src={API_BASE + (current?.url || cover)} alt={current?.title ?? ''} /> : null}
           <div className="card stack">
             <h1>{data?.name ?? 'Kiosk'}</h1>
-            {error ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p>
-              : !data ? 'Menü hazırlanıyor…' : data.kioskSettings?.outOfService ? 'Hizmet dışı. Siparişinizi kasadan verebilirsiniz.'
-                : !data.open ? 'Mutfak şu an kapalı.'
-                : <button className="go" onClick={() => start(true)}>Siparişe başla</button>}
+            {data && <MenuLanguage menu={data} lang={lang} change={setLang} />}
+            {error ? <p role="alert">{error} <button onClick={refresh}>{w.refresh}</button></p>
+              : !data ? 'Menü hazırlanıyor…' : data.kioskSettings?.outOfService ? w.outOfService
+                : !data.open ? w.kitchenClosed
+                : <button className="go" onClick={() => start(true)}>{w.startOrder}</button>}
           </div>
       </main>}
     </div>

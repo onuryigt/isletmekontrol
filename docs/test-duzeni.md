@@ -8,6 +8,14 @@
 
 Kırık bir deneme atlanmaz, kapatılmaz. Seçim yalnız birleştirme öncesini kısaltır: roofpos.com'a çıkan her sürüm bütün denemelerden geçer.
 
+## Test sırası
+
+`test/pos` dalına arka arkaya birleştirme yapıldığında GitHub çalışan denemeyi bitirir.
+Aynı sıraya yeni bir sürüm gelirse yalnız bekleme aşamasındaki önceki sürümün yerini alır.
+Sıradaki sürüm yine bütün denemelerden geçer. Yayın işareti için ayrıca dalın son sürümü
+olması gerekir. Elle yeniden başlatılan denemeler, `main` ve yayın dalları bu sıraya girmez.
+Normal PR denemeleri kendi PR numaralarına göre ayrı ayrı sıralanır.
+
 ## Betikler (`apps/api/scripts`)
 
 - `ci-secim.cjs`: GitHub'da hangi işlerin kaç makinede koşacağını yazar; taban okunamazsa her şey koşar.

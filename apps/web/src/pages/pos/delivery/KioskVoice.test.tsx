@@ -147,3 +147,53 @@ it('aynı misafir dili değiştirince yalnız yeni yerel sesle devam eder', asyn
   expect(screen.getByRole('button', { name: 'Voice guidance', pressed: false })).toBeVisible();
   expect(synth.speak).toHaveBeenCalledTimes(1);
 });
+
+it('ilk dokunuşta dil seçilir, paket sorusu ve menü aynı dilde açılır, sonraki misafire taşınmaz', async () => {
+  const { api, synth } = device();
+  render(<SalesKiosk api={api as never} />);
+  await screen.findByText('Siparişe başla');
+  const picker = screen.getByLabelText('Menü dili');
+  fireEvent.change(picker, { target: { value: 'en' } });
+  click('Voice guidance');
+  expect(synth.speak.mock.lastCall?.[0]).toMatchObject({ lang: 'en-US', text: guestWords('en').prompts.welcome });
+  click('Start order');
+  expect(screen.getByText(guestWords('en').where)).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ar' } });
+  expect(screen.getByRole('main')).toHaveAttribute('dir', 'rtl');
+  click(guestWords('ar').eat);
+  expect(screen.getByRole('combobox')).toHaveValue('ar');
+  expect(screen.getByText('شاي')).toBeVisible();
+  click(guestWords('ar').cancel);
+  await screen.findByText('Siparişe başla');
+  expect(screen.getByRole('combobox')).toHaveValue('tr');
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('hizmet dışı kiosk dil değişince sipariş açmaz', async () => {
+  const { api } = device();
+  const data = await api.get();
+  api.get.mockResolvedValue({ ...data, kioskSettings: { outOfService: true } });
+  render(<SalesKiosk api={api as never} />);
+  await screen.findByText(/Hizmet dışı/);
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'en' } });
+  expect(screen.getByText(/Out of service/)).toBeVisible();
+  expect(screen.queryByText('Start order')).toBeNull();
+});
+
+it('karşılama sırasında dil değiştiren misafirin süresini yeniler ve boşta kalınca dili sıfırlar', async () => {
+  const { api } = device();
+  vi.useFakeTimers();
+  try {
+    render(<SalesKiosk api={api as never} />);
+    await act(() => vi.advanceTimersByTimeAsync(59000));
+    const picker = screen.getByLabelText('Menü dili');
+    fireEvent.pointerDown(picker);
+    fireEvent.change(picker, { target: { value: 'en' } });
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByText('Start order')).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(59000));
+    expect(screen.getByText('Siparişe başla')).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});

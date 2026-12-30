@@ -749,3 +749,15 @@ it.each([true, false])('ses aygıtı açılamasa da paket panosu kullanılabilir
     expect(post.mock.calls.map(([path]) => path)).toEqual(['/push']);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('arayan müşteriyi alırken başka sipariş açılıp çağrının kaybolmasına izin vermez', async () => {
+  const { api, post } = setup({ calls: [{ id: 'a', kind: 'PHONE', phone: '905000000000' }], requests: [], tables: [] });
+  let release!: () => void;
+  post.mockImplementation((path: string) => path === '/answer/a' ? new Promise<void>(resolve => { release = resolve; }) : Promise.resolve([]));
+  render(<DeliveryScreen {...props} api={api} />);
+  fireEvent.click(await screen.findByText('Müşteriyi ara'));
+  expect(screen.getByRole('button', { name: 'Telefon siparişi' })).toBeDisabled();
+  expect(screen.getByText('Çağrıyı kapat')).toBeDisabled();
+  await act(async () => release());
+  expect(await screen.findByLabelText('Müşteri ara')).toHaveValue('905000000000');
+});

@@ -107,9 +107,10 @@ const REASON: Record<string, string> = {
   NOT_AVAILABLE: 'Puanınız bu siparişte kullanılamıyor. Görevliye başvurabilirsiniz.',
 };
 
-export function MemberBox({ member, loyalty, spend, busy, canVerify, onSpend, onVerify, onLeave }: {
+export function MemberBox({ currency, member, loyalty, spend, busy, canVerify, onSpend, onVerify, onLeave }: { currency?: string;
   member: Member; loyalty?: LoyaltyQuote; spend: Spend; busy: boolean; canVerify: boolean; onSpend(s: Spend): void; onVerify(): void; onLeave(): void;
 }) {
+  const amountLabel = 'Kullanılacak tutar (' + (!currency || currency === 'TRY' ? 'TL' : currency) + ')';
   const text = spend.draft ?? '';
   const setText = (draft: string) => onSpend({ ...spend, draft });
   const { type, discountRateBp } = member.program;
@@ -121,16 +122,16 @@ export function MemberBox({ member, loyalty, spend, busy, canVerify, onSpend, on
   // Kapatılan harcama ve eksik ödeme yöntemi işletmenin işidir; müşteriye yazılmaz.
   const reason = loyalty && !loyalty.canSpend ? REASON[loyalty.reason] : '';
   return <section className="stack rule" aria-label="Üyelik">
-    <div className="row spread"><strong>{member.name}{type === 'DISCOUNT' ? discountRateBp ? ` · ${pctOfBp(discountRateBp)} üye indirimi` : '' : ' · ' + balanceLabel(type, member.balance)}</strong>
+    <div className="row spread"><strong>{member.name}{type === 'DISCOUNT' ? discountRateBp ? ` · ${pctOfBp(discountRateBp)} üye indirimi` : '' : ' · ' + balanceLabel(type, member.balance, currency)}</strong>
       <button type="button" disabled={busy} onClick={onLeave}>Üyelikten çık</button></div>
-    {offer && <label><input type="checkbox" checked={spend.on} disabled={busy} onChange={(e) => onSpend(e.target.checked ? { on: true, seen: offer.amount } : { on: false })} /> {label} · −{fmtMoney(offer.amount)}</label>}
+    {offer && <label><input type="checkbox" checked={spend.on} disabled={busy} onChange={(e) => onSpend(e.target.checked ? { on: true, seen: offer.amount } : { on: false })} /> {label} · −{fmtMoney(offer.amount, currency)}</label>}
     {offer && spend.on && (offer.rewards?.length ?? 0) > 1 && <div className="row" role="radiogroup" aria-label="Ödül seçin">{offer.rewards!.map((r) => <label key={r.line}>
-      <input type="radio" name="kiosk-reward" checked={r.line === (spend.line ?? offer.rewards![0].line)} disabled={busy} onChange={() => onSpend({ on: true, line: r.line, seen: r.amount })} /> {r.name} · −{fmtMoney(r.amount)}</label>)}</div>}
+      <input type="radio" name="kiosk-reward" checked={r.line === (spend.line ?? offer.rewards![0].line)} disabled={busy} onChange={() => onSpend({ on: true, line: r.line, seen: r.amount })} /> {r.name} · −{fmtMoney(r.amount, currency)}</label>)}</div>}
     {offer && spend.on && !offer.exact && <div className="row">
-      <NoteKeyboard value={text} onChange={setText} label="Kullanılacak tutar (TL)" maxLength={9}><label>Kullanılacak tutar (TL)<input autoComplete="off" inputMode="decimal" maxLength={9} value={text} aria-invalid={bad} placeholder={'En çok ' + fmtMoney(offer.maxAmount)} onChange={(e) => setText(e.target.value)} /></label></NoteKeyboard>
+      <NoteKeyboard value={text} onChange={setText} label={amountLabel} maxLength={9}><label>{amountLabel}<input autoComplete="off" inputMode="decimal" maxLength={9} value={text} aria-invalid={bad} placeholder={'En çok ' + fmtMoney(offer.maxAmount, currency)} onChange={(e) => setText(e.target.value)} /></label></NoteKeyboard>
       <button type="button" disabled={busy || bad || !text} onClick={() => onSpend({ on: true, amount: wanted!, seen: wanted! })}>Tutarı uygula</button></div>}
-    {offer && spend.on && text && <small role="status">{bad ? `En çok ${fmtMoney(offer.maxAmount)} kullanabilirsiniz. Tutarı düzeltin ya da silin.` : 'Yazdığınız tutarı uygulayın ya da silin.'}</small>}
-    {offer && spend.on && <strong>Kasada ödenecek · {fmtMoney(offer.remaining)}</strong>}
+    {offer && spend.on && text && <small role="status">{bad ? `En çok ${fmtMoney(offer.maxAmount, currency)} kullanabilirsiniz. Tutarı düzeltin ya da silin.` : 'Yazdığınız tutarı uygulayın ya da silin.'}</small>}
+    {offer && spend.on && <strong>Kasada ödenecek · {fmtMoney(offer.remaining, currency)}</strong>}
     {reason && <small>{reason}</small>}
     {canVerify && loyalty && !loyalty.canSpend && loyalty.reason === 'SMS_REQUIRED' && <button type="button" disabled={busy} onClick={onVerify}>Telefonumu doğrula</button>}
   </section>;

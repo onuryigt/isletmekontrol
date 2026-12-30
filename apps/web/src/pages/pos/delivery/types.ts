@@ -87,7 +87,8 @@ export interface Inbox {
   marketplace?: { channels: string[]; pending: number; cancelled: number };
   orderBellIds?: string[];
   bell: boolean; tables: { id: string; name: string }[];
-  calls: { id: string; kind: string; table?: string; tableId: string; phone?: string }[];
+  calls: { id: string; kind: string; table?: string; tableId: string; phone?: string; createdAt?: string }[];
+  missedCalls?: { id: string; phone: string; createdAt: string }[];
   requests: { guestName?: string; id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string; saleUnit?: string; componentText?: string })[] }[];
 }
 export interface QrReport {
