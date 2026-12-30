@@ -56,6 +56,8 @@ export interface PosSettingsValues {
   customItems: boolean;
   /** Masasız adisyon müşteri adıyla açılabilir mi. */
   namedTickets: boolean;
+  /** Ödenmemiş hızlı satıştan çıkarken açık kalsın mı, iptal mi diye sorulur. */
+  askQuickExit: boolean;
   deliveryShortcut: boolean;
   areaIds: string[];
   ticketNumberStart: number;
@@ -154,6 +156,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   quickSales: true,
   customItems: false,
   namedTickets: true,
+  askQuickExit: false,
   deliveryShortcut: true,
   areaIds: [],
   ticketNumberStart: 1,
@@ -229,6 +232,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'looseRefund', label: tx('Fişsiz iade'), hint: tx('Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.'), group: tx('Akış') },
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'namedTickets', label: tx('Masasız satışta isme adisyon aç'), hint: tx('Kapalıysa masasız adisyona müşteri adı yazılamaz. Masadaki müşteri adı etkilenmez.'), group: tx('Akış') },
+  { key: 'askQuickExit', label: tx('Ödenmemiş hızlı satıştan çıkarken sor'), hint: tx('Kasiyer satışı açık bırakır ya da iptal eder. İsme açılan adisyonda sorulmaz.'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
   { key: 'areaIds', label: tx('Görünecek bölümler'), hint: tx('Bu kasada gösterilecek en fazla 50 bölüm seçin. Bu ayar personel yetkilerini değiştirmez.'), group: tx('Masa') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },

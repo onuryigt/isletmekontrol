@@ -75,7 +75,7 @@ import { NoteDialog } from './NoteEditor';
 import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
-import { lastChange } from './payment/paymentModel';
+import { amountsOf, lastChange } from './payment/paymentModel';
 import { usePayments } from './payment/usePayments';
 import { isRetryable, canReadSnapshot, conflictTicket, newOpId, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
@@ -346,6 +346,7 @@ export function SaleScreen({
   const closed = !!ticket.server && ticket.server.status !== 'OPEN' && ticket.server.status !== 'PAID';
   const [sending, setSending] = useState(false);
   const [leave, setLeave] = useState<{ next(): void; id: string; version: number }>();
+  const [unpaid, setUnpaid] = useState<{ next(): void; id: string }>();
   const movePending = !!activeTicketId && rt.hub.movePending(activeTicketId);
   const readOnly = !!lease.readOnly || closed || movePending;
   const basket = lines.filter(l => l.sent === false || ((l.pending || l.queued) && !l.sent));
@@ -1918,7 +1919,7 @@ export function SaleScreen({
     setMultDraft('');
   }, [clearMultiplier, setMultDraft, tr]);
 
-  function requestLeave(next?: () => void) {
+  function requestLeave(next?: () => void, asked = false) {
     if (!next || sending) return;
     if (ticket.busy || (queued && online)) {
       setNotice({ severity: 'warning', text: tr('Önce bekleyen işlemin tamamlanmasını bekleyin.', 'Wait for the pending operation.') });
@@ -1928,6 +1929,9 @@ export function SaleScreen({
     if (!online || readOnly || !ticket.server) return next();
     if (basket.length) return setLeave({ next, id: ticket.server.id, version: ticket.server.version });
     const id = ticket.server.id;
+    // Beklet düğmesi ve ekranı kilitlemek satışı bilerek açık bırakır; onlar buradan geçmez ya da `asked` gelir.
+    if (!asked && settings.askQuickExit && view && isOpenQuickSale(view) && lines.length && !view.customerName?.trim()) return setUnpaid({ next, id });
+    setUnpaid(undefined);
     setSending(true);
     void lease.release().then(() => { if (stillOn(id)) next(); }, fail).finally(() => setSending(false));
   }
@@ -2233,7 +2237,7 @@ export function SaleScreen({
         onOpenTickets={() => void showDrawer('OPEN')}
         onRecent={recentAllowed ? () => void showDrawer('RECENT') : undefined}
         onDelivery={delivery}
-        onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
+        onLock={() => !online || queued ? onLock() : requestLeave(onLock, true)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
         scanner={pkg && !readOnly && <SaleScanner {...scanner} />}
         trail={{ area: locationTicket?.areaName, table: locationTicket?.tableName, ticket: ticketLabel(ticket.server) }}
@@ -2620,6 +2624,18 @@ export function SaleScreen({
           </DialogActions>
         </Dialog>
       )}
+      <Dialog open={!!unpaid && unpaid.id === ticket.server?.id && !sending} onClose={() => setUnpaid(undefined)} aria-labelledby="unpaid-sale">
+        <DialogTitle id="unpaid-sale">{tr('Bu satış ödenmedi', 'This sale is not paid')}</DialogTitle>
+        <DialogContent>
+          <Typography>{ticketLabel(ticket.server)} · {fmtMoney(view ? amountsOf(view).remaining : 0, pkg?.terminal.currency)}</Typography>
+          <Typography variant="body2" color="text.secondary">{tr("Açık bırakırsanız Bekleyenler'den devam edebilirsiniz.", 'If you leave it open, you can continue it from the on-hold list.')}</Typography>
+        </DialogContent>
+        <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
+          <Button onClick={() => setUnpaid(undefined)}>{tr('Vazgeç', 'Cancel')}</Button>
+          {opsCtl.ops?.can.cancelTicket !== false && <Button color="error" disabled={readOnly} onClick={() => { setUnpaid(undefined); askClear(); }}>{tr('Adisyonu iptal et', 'Cancel ticket')}</Button>}
+          <Button variant="contained" onClick={() => { if (unpaid) requestLeave(unpaid.next, true); }}>{tr('Açık bırak', 'Leave open')}</Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={!!leave || sending} onClose={sending ? undefined : () => setLeave(undefined)}>
         <DialogTitle>{leave ? tr('Gönderilmemiş kalemler', 'Unsaved items') : tr('Kaydediliyor…', 'Saving…')}</DialogTitle>
         {leave && <>
