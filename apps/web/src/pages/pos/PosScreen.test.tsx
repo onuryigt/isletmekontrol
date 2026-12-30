@@ -840,6 +840,48 @@ describe('satış ekranı (/satis)', () => {
       await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
     });
 
+    describe('mutfağa gitmemiş ürün varken', () => {
+      const taze = { lines: [{ ...sale.lines[0], sent: false }] };
+      const gonder = async () => userEvent.click(within(await screen.findByRole('dialog', { name: 'Gönderilmemiş kalemler' })).getByRole('button', { name: 'Onayla ve çık' }));
+
+      it('"Onayla ve çık"tan sonra da sorar; vazgeçince satışta kalır, açık bırakınca çıkar', async () => {
+        await leaving({ askQuickExit: true }, taze);
+        await gonder();
+        const box = await screen.findByRole('dialog', ask);
+        await userEvent.click(within(box).getByRole('button', { name: 'Vazgeç' }));
+        await waitFor(() => expect(screen.queryByRole('dialog', ask)).toBeNull());
+        expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺60,00');
+        await userEvent.click(screen.getAllByRole('button', { name: /^Masalar/ })[0]);
+        await gonder();
+        await userEvent.click(within(await screen.findByRole('dialog', ask)).getByRole('button', { name: 'Açık bırak' }));
+        await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
+      });
+
+      it('ayar kapalıyken sormadan çıkar', async () => {
+        await leaving({}, taze);
+        await gonder();
+        await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
+        expect(screen.queryByRole('dialog', ask)).toBeNull();
+      });
+    });
+
+    it('"Beklet" bilerek açık bırakır: gönderilmemiş ürün varken de sorulmaz', async () => {
+      await leaving({ askQuickExit: true }, { lines: [{ ...sale.lines[0], sent: false }] });
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Gönderilmemiş kalemler' })).getByRole('button', { name: 'Vazgeç' }));
+      await openBasketTools();
+      await userEvent.click(await screen.findByRole('button', { name: 'Beklet' }));
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Gönderilmemiş kalemler' })).getByRole('button', { name: 'Onayla ve çık' }));
+      expect(await screen.findByText(/bekletildi/)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', ask)).toBeNull();
+    });
+
+    it('bir kısmı ödenmiş satışta kalanı söyler, iptal önermez', async () => {
+      await leaving({ askQuickExit: true }, { paidTotal: 2000 });
+      const box = await screen.findByRole('dialog', { name: 'Bu satışın kalanı ödenmedi' });
+      expect(box).toHaveTextContent('₺40,00');
+      expect(within(box).queryByRole('button', { name: 'Adisyonu iptal et' })).toBeNull();
+    });
+
     it.each([['ayar kapalı', {}, {}], ['isme açılmış satış', { askQuickExit: true }, { customerName: 'Ela' }]])('%s: sormadan çıkar', async (_, settings, over) => {
       await leaving(settings, over);
       await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());

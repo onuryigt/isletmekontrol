@@ -346,8 +346,8 @@ export function SaleScreen({
   // POS-4: birleştirilmiş ya da iptal edilmiş adisyon salt okunur açılır.
   const closed = !!ticket.server && ticket.server.status !== 'OPEN' && ticket.server.status !== 'PAID';
   const [sending, setSending] = useState(false);
-  const [leave, setLeave] = useState<{ next(): void; id: string; version: number }>();
-  const [unpaid, setUnpaid] = useState<{ next(): void; id: string }>();
+  const [leave, setLeave] = useState<{ next(): void; id: string; version: number; asked: boolean }>();
+  const [unpaid, setUnpaid] = useState<{ next(): void; id: string; sent?: true }>();
   const movePending = !!activeTicketId && rt.hub.movePending(activeTicketId);
   const readOnly = !!lease.readOnly || closed || movePending;
   const basket = lines.filter(l => l.sent === false || ((l.pending || l.queued) && !l.sent));
@@ -1935,14 +1935,32 @@ export function SaleScreen({
       return;
     }
     // Kesikken taslaklar kalıcı kuyrukta kalır. Sunucudan onay ya da silme istenmez.
-    if (!online || readOnly || !ticket.server) return next();
-    if (basket.length) return setLeave({ next, id: ticket.server.id, version: ticket.server.version });
+    if (!online || readOnly || !ticket.server) {
+      setUnpaid(undefined);
+      return next();
+    }
+    if (basket.length) return setLeave({ next, id: ticket.server.id, version: ticket.server.version, asked });
     const id = ticket.server.id;
     // Beklet düğmesi ve ekranı kilitlemek satışı bilerek açık bırakır; onlar buradan geçmez ya da `asked` gelir.
-    if (!asked && settings.askQuickExit && view && isOpenQuickSale(view) && lines.length && !view.customerName?.trim()) return setUnpaid({ next, id });
+    if (!asked && asksUnpaid(lines.length)) return setUnpaid({ next, id });
     setUnpaid(undefined);
     setSending(true);
     void lease.release().then(() => { if (stillOn(id)) next(); }, fail).finally(() => setSending(false));
+  }
+
+  const asksUnpaid = (left: number) => settings.askQuickExit && !!view && isOpenQuickSale(view) && left > 0 && !view.customerName?.trim();
+  // "Onayla ve çık" kilidi bırakmıştır; satışta kalınırsa düzenleme yeniden başlar.
+  function staySelling() {
+    setUnpaid(undefined);
+    lease.restoreReleased();
+  }
+
+  function leaveOpen() {
+    if (!unpaid) return;
+    // Sipariş az önce gönderildi ve kilit bırakıldı; ekrandaki kopya bunu henüz bilmeyebilir, yeniden sorulmaz.
+    if (!unpaid.sent) return requestLeave(unpaid.next, true);
+    setUnpaid(undefined);
+    unpaid.next();
   }
 
   async function decideLeave(discard: boolean) {
@@ -1959,7 +1977,9 @@ export function SaleScreen({
         for (const line of basket) await send({ type: 'REMOVE_LINE', lineId: line.id });
       }
       await lease.sendOrder(leave.id);
-      if (stillOn(leave.id)) leave.next();
+      if (!stillOn(leave.id)) return;
+      if (!leave.asked && asksUnpaid(discard ? lines.length - basket.length : lines.length)) setUnpaid({ next: leave.next, id: leave.id, sent: true });
+      else leave.next();
     } catch (err) { fail(err); }
     finally {
       opsCtl.suppressRemoveUndo(false);
@@ -1967,6 +1987,8 @@ export function SaleScreen({
       setLeave(undefined);
     }
   }
+  // Parası alınmış ya da sonucu beklenen satış iptal edilemez.
+  const unpaidPart = !!view && amountsOf(view).paid + amountsOf(view).pending > 0;
   const backToFloor = onFloor && settings.tableSales ? () => requestLeave(onFloor) : undefined;
   const delivery = () => requestLeave(() => shellNav.go('/satis/paket'));
   // Marş seçimi hızlı ödeme, klavye ve elle kapatma için ortaktır.
@@ -2343,7 +2365,7 @@ export function SaleScreen({
           onCustomer={() => setCustomerOpen(true)}
           onLoyalty={loyalty ? openLoyalty : undefined}
           canHoldEmpty={canHoldEmpty}
-          onHold={basket.length ? () => requestLeave(hold) : hold}
+          onHold={basket.length ? () => requestLeave(hold, true) : hold}
           onSend={!tableMode && basket.length && !orderBlocked && !readOnly ? () => void sendOrder() : undefined}
           onClear={askClear}
           busy={ticket.busy}
@@ -2633,16 +2655,16 @@ export function SaleScreen({
           </DialogActions>
         </Dialog>
       )}
-      <Dialog open={!!unpaid && unpaid.id === ticket.server?.id && !sending} onClose={() => setUnpaid(undefined)} aria-labelledby="unpaid-sale">
-        <DialogTitle id="unpaid-sale">{tr('Bu satış ödenmedi', 'This sale is not paid')}</DialogTitle>
+      <Dialog open={!!unpaid && unpaid.id === ticket.server?.id && !sending} onClose={staySelling} aria-labelledby="unpaid-sale">
+        <DialogTitle id="unpaid-sale">{unpaidPart ? tr('Bu satışın kalanı ödenmedi', 'The rest of this sale is not paid') : tr('Bu satış ödenmedi', 'This sale is not paid')}</DialogTitle>
         <DialogContent>
           <Typography>{ticketLabel(ticket.server)} · {fmtMoney(view ? amountsOf(view).remaining : 0, pkg?.terminal.currency)}</Typography>
           <Typography variant="body2" color="text.secondary">{tr("Açık bırakırsanız Bekleyenler'den devam edebilirsiniz.", 'If you leave it open, you can continue it from the on-hold list.')}</Typography>
         </DialogContent>
         <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
-          <Button onClick={() => setUnpaid(undefined)}>{tr('Vazgeç', 'Cancel')}</Button>
-          {opsCtl.ops?.can.cancelTicket !== false && <Button color="error" disabled={readOnly} onClick={() => { setUnpaid(undefined); askClear(); }}>{tr('Adisyonu iptal et', 'Cancel ticket')}</Button>}
-          <Button variant="contained" onClick={() => { if (unpaid) requestLeave(unpaid.next, true); }}>{tr('Açık bırak', 'Leave open')}</Button>
+          <Button onClick={staySelling}>{tr('Vazgeç', 'Cancel')}</Button>
+          {!unpaidPart && opsCtl.ops?.can.cancelTicket !== false && <Button color="error" disabled={readOnly} onClick={() => { staySelling(); askClear(); }}>{tr('Adisyonu iptal et', 'Cancel ticket')}</Button>}
+          <Button variant="contained" onClick={leaveOpen}>{tr('Açık bırak', 'Leave open')}</Button>
         </DialogActions>
       </Dialog>
       <Dialog open={!!leave || sending} onClose={sending ? undefined : () => setLeave(undefined)}>
