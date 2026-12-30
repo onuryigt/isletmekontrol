@@ -36,6 +36,7 @@ import {
 import { loyaltyProducts, saveScope } from './loyalty-scope';
 import { txDetails } from './tx-details';
 import { type EarnRule, earnRuleOf, pauseTiers, type Tier, tierChanges, tierIndex, tierRow, tiersApply, tierSpends, withTier, writeTiers } from './loyalty-tiers';
+import { memberWhere } from './member-search';
 import { keepOldPhone } from './member-traces';
 import { type BranchedProgram, branchBalances, bump, lockedForErase, lockedMember, lockRules, type PooledMember, pooled, programAt, unitLocked, walletTotals } from './loyalty-pool';
 import { sourceOf, sourceWhere, type TxSource } from './tx-source';
@@ -43,7 +44,7 @@ import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
-import { foldTr, trContains } from '../db/tr-search';
+import { foldTr } from '../db/tr-search';
 import { forgetMemberGuest } from '../pos/reservations/guests';
 import { labelText } from '../i18n/label-text';
 
@@ -217,7 +218,7 @@ export class LoyaltyService {
           currency: currencyOf.get(id),
         };
       });
-      return { items: items.map((i) => ({ ...i, ownProgram: owns.get(i.branchId) ?? null })), businesses, smsEnabled: this.sms.enabled, memberReport: true, memberActivity: true, tiers: true, branchPrograms: true };
+      return { items: items.map((i) => ({ ...i, ownProgram: owns.get(i.branchId) ?? null })), businesses, smsEnabled: this.sms.enabled, memberReport: true, memberActivity: true, movementSearch: true, tiers: true, branchPrograms: true };
     });
   }
 
@@ -438,21 +439,12 @@ export class LoyaltyService {
       const manager = await coversAnyBranch(tx, access, q.businessId, MANAGE);
       const term = q.q?.trim() ?? '';
       if (!manager && term.length < 3) return { total: 0, items: [], searchOnly: true };
-      const or: Prisma.LoyaltyMemberWhereInput[] = [];
-      if (term) {
-        or.push(trContains('name', term));
-        const code = normalizeMemberCode(term);
-        if (code) or.push({ code: { startsWith: code } });
-        const phone = normalizeMobile(term);
-        if (phone) or.push({ phoneHash: phoneRefHash(phone) });
-        else if (/^\d{3,}$/.test(term.replace(/\s/g, ''))) or.push({ phone: { contains: term.replace(/\s/g, '') } });
-      }
       const where: Prisma.LoyaltyMemberWhereInput = {
         businessId: q.businessId,
         deletedAt: null,
         archivedAt: q.archived ? { not: null } : null,
         ...(q.phoneVerified === 'yes' ? { phoneVerifiedAt: { not: null } } : q.phoneVerified === 'no' ? { phoneHash: { not: null }, phoneVerifiedAt: null } : {}),
-        ...(or.length ? { OR: or } : {}),
+        ...memberWhere(term),
       };
       const orderBy: Prisma.LoyaltyMemberOrderByWithRelationInput[] =
         q.sort === 'name' ? [{ name: 'asc' }] : q.sort === 'balance' ? [{ balance: 'desc' }] : q.sort === 'visits' ? [{ visitCount: 'desc' }] : [{ lastVisitAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }];
@@ -895,10 +887,12 @@ export class LoyaltyService {
     return this.db.run(access, async (tx) => {
       const { timezone } = await this.assertBusiness(tx, access, q.businessId, MANAGE);
       const r = this.rangeOf(timezone, q.from, q.to);
+      const search = memberWhere(q.q);
       const where: Prisma.LoyaltyTransactionWhereInput = {
         businessId: q.businessId,
         createdAt: { gte: r.gte, lt: r.lt },
         ...(q.memberId ? { memberId: q.memberId } : {}),
+        ...(search ? { member: search } : {}),
         ...(q.kind ? { kind: q.kind } : {}),
         ...(q.source ? { AND: [sourceWhere(q.source)] } : {}),
         ...(await this.txScope(tx, access, q.businessId, q.branchId)),

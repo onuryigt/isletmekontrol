@@ -12,6 +12,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
 import { balanceLabel, kindText, type LoyaltyTx, pointsLabel, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
+import { useDebounced } from '../../../lib/useDebounced';
 import { LoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { DayField } from '../finance/common';
 import { NUM } from '../finance/ledgerCommon';
@@ -38,9 +39,14 @@ export function LoyaltyTransactionsPage() {
   const [kind, setKind] = useState('');
   const [source, setSource] = useState('');
   const sources = !!units.scope.data?.memberReport;
+  const member = params.get('uye') || undefined;
+  const [q, setQ] = useState('');
+  const term = useDebounced(q.trim(), 300);
+  const searchable = !!units.scope.data?.movementSearch && !(activity && member);
+  const search = searchable && term ? { q: term } : {};
   const [range, setRange] = useState({ from: '', to: '' });
   const rangeError = range.from && range.to && range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
-  const list = useLoyaltyTransactions({ businessId: units.businessId, branchId: scope.branchId, kind, ...(sources ? { source } : {}), from: range.from, to: range.to }, !rangeError && !activity);
+  const list = useLoyaltyTransactions({ businessId: units.businessId, branchId: scope.branchId, ...search, kind, ...(sources ? { source } : {}), from: range.from, to: range.to }, !rangeError && !activity);
   const type = units.business?.programType;
   const show = (activities: boolean) => {
     const next = new URLSearchParams(params);
@@ -61,6 +67,7 @@ export function LoyaltyTransactionsPage() {
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-hareket-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label={translate('Bütün şubeler')} />}
+        {searchable && <TextField size="small" label={translate('Üye ara')} placeholder={translate('Ad, telefon ya da kart kodu')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ htmlInput: { maxLength: 60 } }} />}
         {!activity && (
           <TextField select size="small" label={translate('İşlem')} value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 150 }}>
             <MenuItem value="">{translate('Hepsi')}</MenuItem>
@@ -87,7 +94,7 @@ export function LoyaltyTransactionsPage() {
       {rangeError && <Typography color="error">{rangeError}</Typography>}
       {(units.scope.isPending || (!activity && list.isPending)) && !rangeError && <Loading />}
       <ErrorAlert error={units.scope.error ?? (activity ? null : list.error)} />
-      {activity && <MemberActivitySection period={{ businessId: units.businessId, branchId: scope.branchId, ...range }} memberId={params.get('uye') || undefined} onAllMembers={() => show(true)} currency={currency} enabled={!rangeError} />}
+      {activity && <MemberActivitySection period={{ businessId: units.businessId, branchId: scope.branchId, ...range }} memberId={member} {...search} onAllMembers={() => show(true)} currency={currency} enabled={!rangeError} />}
       {!activity && list.data && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>

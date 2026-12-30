@@ -172,6 +172,8 @@ export interface LoyaltyScope {
   memberReport?: boolean;
   /** Paket ve hediye kartı hareketleri; eski sunucuda yok. */
   memberActivity?: boolean;
+  /** Hareketlerde üye adıyla arama; eski sunucuda yok. */
+  movementSearch?: boolean;
   /** Harcamaya göre kademe; eski sunucuda yok. */
   tiers?: boolean;
   /** Şubenin kendi programı; eski sunucuda yok. */
@@ -365,9 +367,9 @@ export const useLoyaltyProgram = (businessId: string | undefined) => useLoyaltyQ
 export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived?: boolean; phoneVerified?: string; sort?: string; limit?: number; offset?: number; branchId?: string }, enabled = true) =>
   useLoyaltyQuery<MemberList>('loyalty-members', `/loyalty/members${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyMember = (id: string | null | undefined) => useLoyaltyQuery<MemberDetail>('loyalty-member', `/loyalty/members/${id}`, !!id);
-export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; branchId?: string; kind?: string; source?: string; from?: string; to?: string; limit?: number }, enabled = true) =>
+export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; q?: string; branchId?: string; kind?: string; source?: string; from?: string; to?: string; limit?: number }, enabled = true) =>
   useLoyaltyQuery<{ total: number; from: string; to: string; items: LoyaltyTx[] }>('loyalty-transactions', `/loyalty/transactions${financeQs(f)}`, enabled && !!f.businessId);
-export const useMemberActivity = (f: { businessId?: string; memberId?: string; branchId?: string; type?: string; from?: string; to?: string; limit?: number; offset?: number }, enabled = true) =>
+export const useMemberActivity = (f: { businessId?: string; memberId?: string; q?: string; branchId?: string; type?: string; from?: string; to?: string; limit?: number; offset?: number }, enabled = true) =>
   useLoyaltyQuery<{ total: number; from: string; to: string; /** Kart hareketlerini görebiliyor mu. */ cards: boolean; items: MemberActivity[] }>('loyalty-transactions', `/loyalty/activity${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyReport = (f: { businessId?: string; branchId?: string; from?: string; to?: string }, enabled = true) =>
   useLoyaltyQuery<LoyaltyReport>('loyalty-report', `/loyalty/report${financeQs(f)}`, enabled && !!f.businessId);
