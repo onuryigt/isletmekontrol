@@ -210,6 +210,11 @@ function deliverySnapshot({ ticketId, total, paymentChannel, collected, ticketSt
   return { ticketId, total, paymentChannel, collected, ticketStatus };
 }
 
+function receiptScope(order: Order) {
+  return JSON.stringify([order.id, order.status, order.shiftId, order.remoteCancelled === true,
+    order.nextActions.includes('deliver'), deliverySnapshot(order), order.lines]);
+}
+
 function useDeliveries(client: PosApi['delivery'], membershipId: string, terminalId?: string, board?: Board) {
   const entries = useMemo(() => new Map<string, DeliveryState>(), [client, membershipId, terminalId]);
   const [revision, update] = useReducer(n => n + 1, 0);
@@ -289,7 +294,34 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
   const [working, setBusy] = useState(false);
   const delivery = deliveries.get(o.id);
   const busy = working || !!delivery;
-  const [receiptError, setReceiptError] = useState('');
+  const [receiptError, setReceiptError] = useState<{ scope: string; message: string }>();
+  const retrying = useRef(false);
+  const scope = receiptScope(o);
+  useLayoutEffect(() => {
+    if (receiptError && receiptError.scope !== scope) {
+      setReceiptError(undefined);
+      setError(t('İş değişti veya durumu doğrulanamadı. Fişi yeniden kontrol edin.'));
+    }
+    return () => { retrying.current = false; };
+  }, [scope, receiptError]);
+  async function retryReceipt() {
+    if (busy || retrying.current || receiptError?.scope !== scope) return;
+    retrying.current = true;
+    setBusy(true);
+    try {
+      const current = (await readLatest())?.orders.find(order => order.id === o.id);
+      if (!retrying.current) return;
+      setReceiptError(undefined);
+      if (!current || !o.ticketId || !canDocument || receiptScope(current) !== scope) {
+        setError(t('İş değişti veya durumu doğrulanamadı. Fişi yeniden kontrol edin.'));
+        return;
+      }
+      await send('deliver');
+    } finally {
+      retrying.current = false;
+      setBusy(false);
+    }
+  }
   const [approval, setApproval] = useState<{ request: ApprovalRequest; action: string }>();
   const [confirm, setConfirm] = useState('');
   // Teslimatın sıradaki adımı ile adisyonun mali durumu ayrı ilerler.
@@ -356,8 +388,8 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
         if (reason === 'EXPIRED') return setError('Kasa süresi doldu. Kurye nakdini devralıp gün sonunu tamamlayın. Yeni kasayı açtıktan sonra teslimatı kaydedin.');
         if (reason === 'NOT_OPENED') return setError('Yeni kasayı açın ve ardından teslimatı kaydedin.');
       }
-      if (action === 'deliver' && ['FISCAL_UNAVAILABLE', 'FISCAL_DEPARTMENT'].includes(errorCode(e) ?? '')) return setReceiptError(errorText(e));
-      if (errorCode(e) === 'POS_DELIVERY_RECEIPT') return setReceiptError(errorText(e));
+      if (action === 'deliver' && ['FISCAL_UNAVAILABLE', 'FISCAL_DEPARTMENT'].includes(errorCode(e) ?? '')) return setReceiptError({ scope, message: errorText(e) });
+      if (errorCode(e) === 'POS_DELIVERY_RECEIPT') return setReceiptError({ scope, message: errorText(e) });
       if (pin) throw e;
       const request = approvalRequest(e);
       if (request) setApproval({ request, action });
@@ -409,11 +441,11 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
         <Button sx={{ minHeight: 48 }} variant="contained" color="error" disabled={busy} onClick={() => void send(confirm, undefined, true)}>Yerel kaydı kapat</Button>
       </DialogActions>
     </Dialog>}
-    {!!receiptError && <Dialog open onClose={() => setReceiptError('')} aria-labelledby="receipt-error">
+    {!!receiptError && <Dialog open onClose={() => setReceiptError(undefined)} aria-labelledby="receipt-error">
       <DialogTitle id="receipt-error">ÖKC fişi · Deneme</DialogTitle>
-      <DialogContent>{receiptError} Teslimat açık kaldı.</DialogContent>
-      <DialogActions><button onClick={() => setReceiptError('')}>Kapat</button>
-        <button onClick={() => { setReceiptError(''); void send('deliver'); }}>Yeniden dene</button></DialogActions>
+      <DialogContent>{receiptError.message} Teslimat açık kaldı.</DialogContent>
+      <DialogActions><button onClick={() => setReceiptError(undefined)}>Kapat</button>
+        <button disabled={busy} onClick={retryReceipt}>Yeniden dene</button></DialogActions>
     </Dialog>}
     {approval && <ApprovalDialog request={approval.request} summary={o.remoteCancelled ? '#' + o.number + ' · Yalnızca yerel kayıt kapanacak.' : undefined} onClose={() => setApproval(undefined)} onSubmit={pin => send(approval.action, pin)} />}
   </>;
