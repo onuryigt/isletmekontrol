@@ -11744,6 +11744,8 @@ model PosRevenueCenter {
   memberIds  String[]  @default([]) @map("member_ids") @db.Uuid
   /// Birçok şubedeki merkezleri raporda toplayan grup, ör. "İçecek noktaları".
   groupName  String?   @map("group_name")
+  /// Bu merkezde satılmayan menü kategorileri (altındakiler de kapanır). Boşsa menünün tamamı satılır.
+  hiddenCategoryIds String[] @default([]) @map("hidden_category_ids") @db.Uuid
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 

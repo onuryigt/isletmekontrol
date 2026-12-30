@@ -12,7 +12,7 @@ import { t } from '../../../../i18n';
 import type { PosTerminal } from '../../../../lib/pos';
 import type { AreaAdmin } from '../../../../lib/posFloor';
 import { useAccountMutation } from '../../../../lib/queries';
-import { REVENUE_CENTER_NAME_MAX, REVENUE_CENTERS_INVALIDATE, type RevenueCenter } from '../../../../lib/revenueCenters';
+import { type CenterCategory, centerCategoryName, REVENUE_CENTER_NAME_MAX, REVENUE_CENTERS_INVALIDATE, type RevenueCenter } from '../../../../lib/revenueCenters';
 
 interface Linkable {
   id: string;
@@ -20,15 +20,16 @@ interface Linkable {
   revenueCenterId?: string | null;
 }
 
-export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; onClose(): void }) {
+export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, categories, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; /** Yoksa sunucu merkeze özel menüyü tanımıyor. */ categories?: CenterCategory[]; onClose(): void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(center?.name ?? '');
   const [group, setGroup] = useState(center?.groupName ?? '');
   // Yalnız kullanıcının değiştirdiği kutular gider; başkasının bu arada yaptığı bağ ezilmez.
   const [links, setLinks] = useState<Record<string, boolean>>({});
   const [memberIds, setMemberIds] = useState(() => (center?.members ?? []).map((m) => m.id));
+  const [closed, setClosed] = useState(() => (center?.hiddenCategoryIds ?? []).filter((id) => !categories || categories.some((c) => c.id === id)));
   // Başarılı adımlar yeniden denemede tekrarlanmaz.
-  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds });
+  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds, closed });
   const linked = (x: Linkable) => links[x.id] ?? (!!center && x.revenueCenterId === center.id);
   const save = useAccountMutation(async (api) => {
     const d = done.current;
@@ -43,6 +44,10 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
     if (people && [...memberIds].sort().join() !== [...d.members].sort().join()) {
       await api.patch(`/pos-admin/revenue-centers/${d.id}`, { memberIds });
       d.members = memberIds;
+    }
+    if (categories && [...closed].sort().join() !== [...d.closed].sort().join()) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { hiddenCategoryIds: closed });
+      d.closed = closed;
     }
     for (const [path, rows] of [['areas', areas], ['terminals', devices]] as [string, Linkable[]][]) {
       for (const x of rows) {
@@ -104,6 +109,22 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
           )}
           {list(t('Salon bölümleri'), t('Bu şubede salon bölümü yok.'), areas)}
           {list(t('Cihazlar'), t('Bu şubede cihaz yok.'), devices)}
+          {categories && (
+            <Autocomplete
+              multiple
+              options={categories}
+              value={closed.flatMap((id) => categories.find((c) => c.id === id) ?? [])}
+              getOptionLabel={(c) => centerCategoryName(c, categories)}
+              getOptionKey={(c) => c.id}
+              isOptionEqualToValue={(a, b) => a.id === b.id}
+              disableCloseOnSelect
+              filterSelectedOptions
+              disabled={save.isPending}
+              onChange={(_, v) => setClosed(v.map((c) => c.id))}
+              noOptionsText={t('Kategori yok')}
+              renderInput={(params) => <TextField {...params} label={t('Burada satılmayan kategoriler')} helperText={t('Seçilen kategori ve altındakiler bu merkezin adisyonuna eklenemez. Boş: menünün tamamı satılır.')} />}
+            />
+          )}
           {people && (
             <Autocomplete
               multiple

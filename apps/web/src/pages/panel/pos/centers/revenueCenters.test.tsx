@@ -129,3 +129,21 @@ it('merkeze grup verilir, var olan gruplar önerilir; grubu bilmeyen sunucuda al
   await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
   expect(within(screen.getByRole('dialog')).queryByLabelText('Merkez grubu')).toBeNull();
 });
+
+it('merkezde satılmayan kategoriler seçilir, listede görünür; eski sunucuda alan çıkmaz', async () => {
+  const user = userEvent.setup();
+  const categories = [{ id: 'k1', name: 'Yemek', parentId: null }, { id: 'k2', name: 'Izgara', parentId: 'k1' }, { id: 'k3', name: 'İçecek', parentId: null }];
+  const { api, unmount } = open({ 'GET /pos-admin/revenue-centers': { limit: 30, categories, centers: [{ ...bar, hiddenCategoryIds: ['k3'] }] }, 'PATCH /pos-admin/revenue-centers/c1': {} });
+  expect((await screen.findAllByText('İçecek')).length).toBeGreaterThan(0);
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  const box = screen.getByRole('dialog');
+  await user.click(within(box).getByRole('combobox', { name: 'Burada satılmayan kategoriler' }));
+  await user.click(await screen.findByRole('option', { name: 'Yemek › Izgara' }));
+  await user.keyboard('{Escape}');
+  await user.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('PATCH', '/pos-admin/revenue-centers/c1').map((c) => c.body)).toEqual([{ hiddenCategoryIds: ['k3', 'k2'] }]));
+  unmount();
+  open();
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  expect(screen.queryByRole('combobox', { name: 'Burada satılmayan kategoriler' })).not.toBeInTheDocument();
+});

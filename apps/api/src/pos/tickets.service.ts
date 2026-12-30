@@ -60,6 +60,7 @@ import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
+import { assertCenterSells } from './revenue-centers/center-menu';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, LooseRefundDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
 import { noSession, type StaffCtx } from './pos-auth.service';
@@ -1826,6 +1827,8 @@ export class PosTicketsService {
     // Müşterinin sipariş kanallarında saati menü kuralları denetler; burada personelin girdiği satışta aranır.
     const saleAt = effects.waste || effects.returned ? undefined : fromCart ? effects.saleAt : orderedAt ?? new Date();
     if (saleAt) assertSaleWindow(item, ctx.timezone, saleAt);
+    // Kesintide eklenmiş ürün ve müşterinin kendi siparişi geri çevrilmez.
+    if (saleAt && !fromCart && !orderedAt) await assertCenterSells(tx, t.revenueCenterId, item);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
     const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
     const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, place, effects.returned);

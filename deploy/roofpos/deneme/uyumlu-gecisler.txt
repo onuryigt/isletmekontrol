@@ -155,3 +155,5 @@
 20270301284100_gelir_merkezi_grubu 8c619827fbe391fda6ec777a16e16d4cd2698cbb707a46d7a1e5103e9ba26f05
 # Rezervasyona üç boş sütun (misafirin puanı, yorumu, zamanı); eski sürüm okumaz ve yazmaz.
 20270301284200_rezervasyon_yorumu a09c2b5e30e5a8809377a8a054bf65b12942b0e42bb144d3c8e4df920a8d934f
+# Gelir merkezine boş listeyle gelen bir sütun (satılmayan kategoriler); eski sürüm okumaz ve yazmaz.
+20270301284300_gelir_merkezi_menusu e88a6cb8e5664275944f66557b0b1e6aa2516a86d6c8342ec3047fb448e23367

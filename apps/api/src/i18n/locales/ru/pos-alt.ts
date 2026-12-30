@@ -794,6 +794,9 @@ const sozluk: Record<string, string> = {
   "Saat {saat}: şubede bu saatte neredeyse hiç satış olmaz.": "{saat}: в этот час в филиале почти не бывает продаж.",
   "Tutar, şubede fişlerin %99'unun {kat} katı.": "Сумма в {kat} раза выше уровня, который не превышают 99 % чеков.",
   "{n} saat açık kalmış.": "Был открыт {n} ч.",
+  "Gelir merkezinde satılan kategoriler değişti": "Изменены категории, продаваемые в центре выручки",
+  "Seçilen kategori bu işletmenin menüsünde yok.": "Выбранной категории нет в меню этого заведения.",
+  "{name}, {merkez} satış yerinde satılmıyor.": "{name} не продаётся в точке «{merkez}».",
 };
 
 export default sozluk;

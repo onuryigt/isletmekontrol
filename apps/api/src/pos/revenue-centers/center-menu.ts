@@ -1,0 +1,34 @@
+/** Gelir merkezine özel menü: merkezin satmadığı kategoriler (docs/sozlesme/gelir-merkezi.md). */
+import { BadRequestException } from '@nestjs/common';
+
+import type { Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
+
+/** Kapatılan kategoriler ve altındakiler. */
+const withChildren = (hidden: string[], categories: { id: string; parentId: string | null }[]) =>
+  categories.filter((c) => hidden.includes(c.id) || (c.parentId && hidden.includes(c.parentId))).map((c) => c.id).sort();
+
+/**
+ * Kasanın menü paketindeki karşılığı: masasız satışta ve merkezi olmayan bölümde cihazın listesi (`terminal`),
+ * merkezi olan bölümde o merkezinki geçer. Şubede kapatılmış kategori yoksa alan hiç gelmez.
+ */
+export async function centerMenus(tx: Tx, at: { branchId: string; terminalId: string }, categories: { id: string; parentId: string | null }[]) {
+  const centers = await tx.posRevenueCenter.findMany({ where: { branchId: at.branchId, archivedAt: null }, select: { id: true, hiddenCategoryIds: true } });
+  if (!centers.some((c) => c.hiddenCategoryIds.length)) return undefined;
+  const closed = new Map(centers.map((c) => [c.id, withChildren(c.hiddenCategoryIds, categories)]));
+  const [terminal, areas] = await Promise.all([
+    tx.posTerminal.findUnique({ where: { id: at.terminalId }, select: { revenueCenterId: true } }),
+    tx.posArea.findMany({ where: { branchId: at.branchId, archivedAt: null, revenueCenterId: { in: centers.map((c) => c.id) } }, orderBy: { id: 'asc' }, select: { id: true, revenueCenterId: true } }),
+  ]);
+  return { terminal: closed.get(terminal?.revenueCenterId ?? '') ?? [], areas: areas.map((a) => ({ areaId: a.id, categoryIds: closed.get(a.revenueCenterId!)! })) };
+}
+
+/** Personelin eklediği ürün, adisyonun merkezinde satılmıyorsa reddedilir. Adisyondaki kalemler masa değişse de kalır. */
+export async function assertCenterSells(tx: Tx, centerId: string | null, item: { id: string; name: string; menuCategoryId: string | null }) {
+  if (!centerId || !item.menuCategoryId) return;
+  const center = await tx.posRevenueCenter.findFirst({ where: { id: centerId, archivedAt: null }, select: { name: true, hiddenCategoryIds: true } });
+  if (!center?.hiddenCategoryIds.length) return;
+  const category = await tx.posMenuCategory.findUnique({ where: { id: item.menuCategoryId }, select: { id: true, parentId: true } });
+  if (!category || !withChildren(center.hiddenCategoryIds, [category]).length) return;
+  throw new BadRequestException({ statusCode: 400, code: 'POS_ITEM_CENTER', menuItemId: item.id, message: tmsg('{name}, {merkez} satış yerinde satılmıyor.', { name: item.name, merkez: center.name }) });
+}

@@ -45,7 +45,7 @@ describe('Gelir merkezleri', () => {
     expect((await add('BAR', 409)).body.code).toBe('REVENUE_CENTER_NAME_TAKEN');
     await add('  ', 400);
     expect(await centers()).toEqual([
-      { id: bar, name: 'Bar', sortOrder: 0, areas: [], terminals: [], members: [], groupName: null }, { id: garden, name: 'Bahçe', sortOrder: 1, areas: [], terminals: [], members: [], groupName: null }]);
+      { id: bar, name: 'Bar', sortOrder: 0, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [] }, { id: garden, name: 'Bahçe', sortOrder: 1, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [] }]);
   });
 
   it('masanın bölümü önce gelir, masasız satışta cihazınki geçer; masa değişince merkez de değişir', async () => {
@@ -106,6 +106,42 @@ describe('Gelir merkezleri', () => {
     expect(byName(await report('register', { groupBy: 'revenueCenterGroup' }), 'amount')).toEqual({ 'Açık alan': 0, 'Merkez grubu yok': 4_000, 'Gelir merkezi yok': 2_000 });
   });
 
+  it('merkezin satmadığı kategori o merkezin adisyonuna eklenmez; masası başka merkezdeyse eklenir', async () => {
+    const category = async (name: string, parentId?: string) => (await api().post('/pos/menu/categories').send({ businessId: k.A.businessId, name, ...(parentId ? { parentId } : {}) }).expect(201)).body.id as string;
+    const food = await category('Yemek');
+    const grill = await category('Izgara', food);
+    await api().patch(`/pos/menu/items/${k.items.kebap}`).send({ menuCategoryId: grill }).expect(200);
+    const hide = (hiddenCategoryIds: string[], status = 200) => api().patch(`${URL}/${bar}`).send({ hiddenCategoryIds }).expect(status);
+    expect((await hide([randomUUID()], 400)).body.code).toBe('POS_REVENUE_CENTER_CATEGORY_INVALID');
+    const pack = async () => (await k.W().get('/pos/menu/terminal').expect(200)).body;
+    const before = await pack();
+    expect(before.centerMenus).toBeUndefined();
+    expect((await hide([food])).body.hiddenCategoryIds).toEqual([food]);
+
+    // Üst kategori kapanınca altındakiler de kapanır; kasa kapalı kategorileri bölüm bölüm bilir.
+    const after = await pack();
+    expect(after.version).not.toBe(before.version);
+    expect(after.centerMenus).toEqual({ terminal: [food, grill].sort(), areas: [{ areaId: areas.Teras.id, categoryIds: [] }] });
+    const add = (t: unknown, status = 200, extra = {}) => k.kit.cmd(k.W(), t as never, { type: 'ADD_ITEM', menuItemId: k.items.kebap, quantity: 1, ...extra }, status);
+    const inBar = await at();
+    const no = await add(inBar, 400);
+    expect(no).toMatchObject({ code: 'POS_ITEM_CENTER', menuItemId: k.items.kebap });
+    expect(no.message).toContain('Bar');
+    const inGarden = await at(areas.Teras.tables[0]);
+    expect((await add(inGarden)).ticket.lines).toHaveLength(2);
+
+    // Kesintide eklenmiş ürün geri çevrilmez: müşteriye verilmiştir.
+    await api().put('/pos/settings').send({ businessId: k.A.businessId, offline: { enabled: true } }).expect(200);
+    const late = await add(await at(), 200, { offline: true, clientAt: new Date().toISOString() });
+    expect(late.ticket.lines).toHaveLength(2);
+
+    // Kısıt kalkınca satılır.
+    await hide([]);
+    expect((await pack()).centerMenus).toBeUndefined();
+    await add(inBar);
+    await hide([food]);
+  });
+
   it('kaldırılan merkezin satışları adıyla kalır, bağları kalkar; kaldırılmış ve yabancı merkez bağlanmaz', async () => {
     await api().patch(`${URL}/${garden}`).send({ name: 'Yaz bahçesi' }).expect(200);
     await api().delete(`${URL}/${garden}`).expect(200);
@@ -126,14 +162,14 @@ describe('Gelir merkezleri', () => {
     await other.patch(`${URL}/${bar}`).send({ name: 'Ele geçti' }).expect(404);
     await other.delete(`${URL}/${bar}`).expect(404);
     const actions = (await k.db.query(`SELECT action FROM audit_logs WHERE account_id = $1 AND action LIKE 'pos.revenue_center_%' ORDER BY created_at`, [k.A.accountId])).rows.map((r) => r.action.slice(19));
-    expect(actions).toEqual(['created', 'created', 'grouped', 'grouped', 'grouped', 'updated', 'archived', 'created']);
+    expect(actions).toEqual(['created', 'created', 'grouped', 'grouped', 'grouped', 'menu_updated', 'menu_updated', 'menu_updated', 'updated', 'archived', 'created']);
   });
 
   it('şube kopyalanınca merkezler bölüm bağlarıyla yeni şubeye taşınır', async () => {
     await api().patch(`/pos/areas/${areas.Salon.id}`).send({ revenueCenterId: bar }).expect(200);
     const copy = (await api().post(`/branches/${k.A.branchId}/copy`).send({ name: 'Kopya şube' }).expect(201)).body.branch.id;
     const list = (await api().get(URL).query({ branchId: copy }).expect(200)).body.centers;
-    expect(list).toMatchObject([{ name: 'Bar', groupName: 'Açık alan', areas: [{ name: 'Salon' }], terminals: [] }, { name: 'Yaz bahçesi', areas: [] }]);
+    expect(list).toMatchObject([{ name: 'Bar', groupName: 'Açık alan', hiddenCategoryIds: [expect.any(String)], areas: [{ name: 'Salon' }], terminals: [] }, { name: 'Yaz bahçesi', areas: [] }]);
     expect(list[0].id).not.toBe(bar);
   });
 });

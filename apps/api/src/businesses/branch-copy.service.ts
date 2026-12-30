@@ -224,7 +224,7 @@ export class BranchCopyService {
     const ids = new Map(areas.map((a) => [a.id, randomUUID()]));
     const centers = await tx.posRevenueCenter.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: LISTED });
     const centerIds = new Map(centers.map((c) => [c.id, randomUUID()]));
-    await tx.posRevenueCenter.createMany({ data: centers.map((c, i) => ({ ...to, id: centerIds.get(c.id)!, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, createdAt: nth(i) })) });
+    await tx.posRevenueCenter.createMany({ data: centers.map((c, i) => ({ ...to, id: centerIds.get(c.id)!, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, createdAt: nth(i) })) });
     const json = (v: Prisma.JsonValue) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
     await tx.posArea.createMany({
       data: areas.map((a, i) => ({

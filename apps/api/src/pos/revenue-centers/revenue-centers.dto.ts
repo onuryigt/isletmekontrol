@@ -17,6 +17,8 @@ export class UpdateRevenueCenterDto {
   @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
   /** Raporda birlikte toplanan merkezlerin grubu; boş metin ya da null gruptan çıkarır. */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(40) groupName?: string | null;
+  /** Merkezde satılmayan menü kategorileri, bütün liste; boş dizi menünün tamamını açar. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) hiddenCategoryIds?: string[];
   /** Merkezde çalışan kişiler, bütün liste. */
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) memberIds?: string[];
 }
