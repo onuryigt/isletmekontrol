@@ -155,6 +155,7 @@ import { DocumentNotices } from './DocumentNotices';
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
+import { PageBoundary } from '../../components/PageBoundary';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { SetupNotice } from './FirstSteps';
 import { NotificationBell } from '../../components/NotificationBell';
@@ -929,9 +930,11 @@ function PanelShell({ pos }: { pos: boolean }) {
           )}
           <TwoFactorRequiredNotice access={access} pathname={location.pathname} />
           <DocumentNotices key={JSON.stringify([accountId, user?.id, menuScope])} />
-          <Suspense fallback={<Loading />}>
-            <Outlet />
-          </Suspense>
+          <PageBoundary>
+            <Suspense fallback={<Loading />}>
+              <Outlet />
+            </Suspense>
+          </PageBoundary>
         </Box>
       </Box>
 

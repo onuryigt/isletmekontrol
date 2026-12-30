@@ -5,15 +5,19 @@
  */
 import AssistantIcon from '@mui/icons-material/ChatBubbleOutline';
 import { Badge, Box, Drawer, IconButton, Tooltip, useMediaQuery } from '@mui/material';
-import { type PointerEvent, useEffect, useState } from 'react';
+import { lazy, type PointerEvent, Suspense, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import { AI_PATH, useAiUnread } from '../../lib/ai';
 import { can } from '../../lib/permissions';
 import { useAccess } from '../../lib/session';
-import { AssistantPanel } from './AssistantPanel';
+import { Loading } from '../common';
+import { PageBoundary } from '../PageBoundary';
 import { clampDock, DOCK_MIN, dockKey, dockMax, useAssistantDock, useDockSpace } from './assistantDock';
 import { t } from '../../i18n';
+
+/** Asistan açılınca iner: panel sayfaları onu beklemez. */
+const AssistantPanel = lazy(() => import('./AssistantPanel').then((m) => ({ default: m.AssistantPanel })));
 
 /** Yana sabitlemeye yer olan en dar ekran; daha darında sayfa ve üst çubuk sıkışır. */
 const WIDE = '(min-width: 1440px)';
@@ -62,7 +66,11 @@ export function AssistantButton() {
       pb: 'max(12px, env(safe-area-inset-bottom))',
       flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
     }}>
-      <AssistantPanel onClose={close} compact start={start} onConversation={(id) => setLast({ account, id })} pin={canDock ? { on: docked, toggle: pin } : undefined} />
+      <PageBoundary auto={false}>
+      <Suspense fallback={<Loading />}>
+        <AssistantPanel onClose={close} compact start={start} onConversation={(id) => setLast({ account, id })} pin={canDock ? { on: docked, toggle: pin } : undefined} />
+      </Suspense>
+      </PageBoundary>
     </Box>
   );
   return (

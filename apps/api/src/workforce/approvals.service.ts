@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, HttpException, Injectable } fr
 
 import { Access } from '../access/access';
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
+import { PrismaService } from '../db/prisma.service';
 import { AttendanceCorrectionsService } from './attendance-corrections.service';
 import { DAY } from './dates';
 import { LeavesService } from './leaves.service';
@@ -70,6 +71,7 @@ const failure = (e: unknown) => (e instanceof HttpException ? (typeof e.getRespo
 @Injectable()
 export class ApprovalsService {
   constructor(
+    private readonly db: PrismaService,
     private readonly leaves: LeavesService,
     private readonly shiftRequests: ShiftRequestsService,
     private readonly openShifts: OpenShiftsService,
@@ -165,8 +167,8 @@ export class ApprovalsService {
       }
       case 'overtime': {
         const now = Date.now();
-        const list = await this.overtime.list(access, { from: isoDate(new Date(now - 300 * DAY)), to: isoDate(new Date(now + DAY)), status: 'PENDING' });
-        return list.rows.map((r) => ({
+        const rows = await this.overtime.pending(access, { from: isoDate(new Date(now - 300 * DAY)), to: isoDate(new Date(now + DAY)) });
+        return rows.map((r) => ({
           ...base,
           id: r.id,
           kind: r.source,
@@ -225,12 +227,29 @@ export class ApprovalsService {
     }
   }
 
+  /**
+   * Hesapta bekleyen kaydı olan sekmeler. Sayaç her panel sayfasında istenir; çoğu gün
+   * sekmelerin çoğu boştur ve boş sekmenin kişi, şube, çakışma sorguları hiç açılmaz.
+   * Kişinin kapsamına bakmaz: dolu görünen sekme kendi servisinden okunur.
+   */
+  private async waiting(access: Access): Promise<Set<ApprovalTab>> {
+    const [row] = await this.db.run(access, (tx) => tx.$queryRaw<Record<ApprovalTab, boolean>[]>`
+      SELECT EXISTS (SELECT 1 FROM leave_requests WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "leaves",
+             EXISTS (SELECT 1 FROM shift_change_requests WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "shift-requests",
+             EXISTS (SELECT 1 FROM open_shift_applications WHERE account_id = ${access.accountId}::uuid AND status = 'APPLIED') AS "open-shifts",
+             EXISTS (SELECT 1 FROM overtime_records WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "overtime",
+             EXISTS (SELECT 1 FROM attendance_corrections WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "corrections",
+             EXISTS (SELECT 1 FROM operational_requests WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "operational"`);
+    return new Set(APPROVAL_TABS.filter((k) => row![k]));
+  }
+
   /** Sekme sayaçları: yalnızca bu kişinin karar verebileceği bekleyen işler sayılır. */
   async summary(access: Access) {
     const tabs = [];
+    const waiting = APPROVAL_TABS.some((k) => this.available(access, k)) ? await this.waiting(access) : new Set<ApprovalTab>();
     for (const key of APPROVAL_TABS) {
       const available = this.available(access, key);
-      const items = available ? await this.load(access, key) : [];
+      const items = available && waiting.has(key) ? await this.load(access, key) : [];
       tabs.push({ key, label: t(currentLanguage(), APPROVAL_TAB[key].label), available, count: items.filter((i) => i.canDecide).length, bulkable: APPROVAL_TAB[key].bulkable });
     }
     return { total: tabs.reduce((s, t) => s + t.count, 0), tabs };
