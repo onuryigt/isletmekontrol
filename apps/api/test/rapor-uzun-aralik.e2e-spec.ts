@@ -54,6 +54,16 @@ describe('yoğun şubede uzun aralıklı raporlar', () => {
   });
   afterAll(async () => k?.close());
 
+  it('fiş dökümü en uzun aralığında açılır; dosyada bütün fişler vardır', async () => {
+    const range = { from: istDay(91), to: istDay(0) };
+    const page = await report('ledger-receipts', range.from, range.to);
+    expect(page.count).toBe(92 * PER_DAY + 1);
+    expect(page.rows).toHaveLength(100);
+    expect(page.totals.receiptTotal).toBe(92 * PER_DAY * TOTAL);
+    const file = await k.kit.api(k.A).get('/sales-reports/ledger-receipts/export').query({ ...range, format: 'csv' }).expect(200);
+    expect(file.text.match(/^\d{4}-\d\d-\d\d \d\d:\d\d;/gm)).toHaveLength(92 * PER_DAY + 1);
+  });
+
   it('masa raporu, masa geçmişi, zaman kırılımı ve kuver 731 günü açar', async () => {
     const from = istDay(DAYS - 1);
     const tables = await report('tables', from, istDay(0));

@@ -375,6 +375,7 @@ export const DEPTH_REPORTS = [
   'payments',
   'ledger',
   'ledger-day',
+  'ledger-receipts',
   'branches',
   'register',
   'open-checks',

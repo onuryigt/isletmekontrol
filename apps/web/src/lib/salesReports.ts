@@ -139,6 +139,8 @@ export interface SalesReport {
   basis?: string;
   /** Kapatma turu (37): ortalamadan hariç tutulan ödeme türleri ve fişler (ayar açıksa). */
   averageExcluded?: string[];
+  /** Sabit durum adlarının (Tamamlandı, Nakit…) ekran dilindeki karşılığı; eski sunucu göndermez. */
+  valueLabels?: Record<string, string>;
   appliedUnits?: { regions: string[]; formats: string[]; excluded: string[] };
 }
 

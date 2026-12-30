@@ -316,6 +316,26 @@ describe('satış derinliği', () => {
       expect(r.sections[1].rows.map((x: any) => [x.method, x.amount])).toEqual([['Nakit', 24000], ['Kredi/banka kartı', 35000]]);
     });
 
+    it('fiş dökümü: her fiş KDV ve ödemesiyle bir satır; toplamı gün defterinin toplamıdır', async () => {
+      const r = await report('ledger-receipts', merkez);
+      const days = await report('ledger', merkez);
+      const keys = ['receiptTotal', 'discount', 'treat', 'service', 'tip', 'cancelled', 'taxBase', 'tax', 'tax_1000', 'taxUnknown', 'unallocated', 'paymentTotal', 'pay_CASH', 'pay_CARD'];
+      for (const k of keys) expect([k, r.totals[k]]).toEqual([k, days.totals[k]]);
+      const sum = (k: string) => r.rows.reduce((a: number, x: any) => a + x[k], 0);
+      for (const k of ['receiptTotal', 'paymentTotal', 'pay_CASH', 'discount', 'cancelled']) expect([k, sum(k)]).toEqual([k, r.totals[k]]);
+      expect(r.count).toBe(r.rows.length);
+      expect(r.rows.map((x: any) => x.status)).not.toContain('Açık');
+      expect(r.rows.find((x: any) => x.status === 'İptal')).toMatchObject({ receiptTotal: 0, paymentTotal: 0, cancelled: 6000 });
+      // Hiç kullanılmayan ödeme tipi sütun açmaz.
+      expect(r.columns.map((x: any) => x.key)).toEqual(expect.arrayContaining(['base_1000', 'tax_1000', 'pay_CASH', 'pay_CARD']));
+      expect(r.columns.map((x: any) => x.key)).not.toContain('pay_ONLINE');
+
+      const second = await report('ledger-receipts', { ...merkez, limit: 1, offset: 1 });
+      expect(second.rows).toEqual([expect.objectContaining({ _saleId: r.rows[1]._saleId, receiptTotal: r.rows[1].receiptTotal, tax: r.rows[1].tax })]);
+      expect([second.count, second.totals.tax]).toEqual([r.count, r.totals.tax]);
+      await api(A).get('/sales-reports/ledger-receipts').query({ from: '2026-01-01', to: '2026-04-30' }).expect(400);
+    });
+
     it('şube ciroları: şubeler yan yana, pay ve önceki dönem', async () => {
       const r = await report('branches');
       expect(r.rows.map((x: any) => [x.branch, x.net])).toEqual([['Kadıköy', 62000], ['Merkez', 60000]]);

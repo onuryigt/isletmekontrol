@@ -102,6 +102,8 @@ export interface ReportResult {
   /** Sayfalanan raporlarda süzgece uyan toplam satır. */
   count?: number;
   range?: DayRange;
+  /** Sabit durum adlarının istek dilindeki karşılığı; satırda Türkçesi kalır, ekran gösterirken çevirir. */
+  valueLabels?: Record<string, string>;
   /** Zaman ekseni olan raporda kullanılan kırılım; istekte verilmediyse sunucunun seçtiği. */
   bucket?: DepthQueryDto['bucket'];
   /** u-rapor-satis (37): raporun ortalama hesabının tabanı; başlıkta gösterilir. */
@@ -131,6 +133,7 @@ const GROUPS = { records: 'Kayıtlar', products: 'Ürün ve kategori', compare: 
 export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'ledger', title: 'Gün defteri', group: GROUPS.records, description: 'Her iş gününün hesabı: ciro, KDV dökümü, indirim, ikram, iptal, silinen ve atık tutarları, ödeme tipleri. Güne tıklayınca o günün fişleri açılır.', filters: ['range', 'amount', 'marks'] },
   { slug: 'ledger-day', title: 'Günün fişleri', group: GROUPS.records, description: 'Seçilen iş gününün bütün fişleri, KDV ve ödeme dökümü.', filters: ['day', 'amount', 'marks'], paged: true, hidden: true },
+  { slug: 'ledger-receipts', title: 'Fiş dökümü', group: GROUPS.records, description: 'Her fiş bir satırda: KDV oranı başına matrah ve vergi, ödeme tipi başına tutar. Muhasebeciye gönderilecek döküm; toplamı gün defteriyle aynıdır.', filters: ['range', 'channel', 'device', 'amount', 'marks'], paged: true },
   { slug: 'items', title: 'Kalem dökümü', group: GROUPS.records, description: 'Satılan her kalem tek tek: fiş, masa, ürün, adet, tutar, indirim, ikram, garson.', filters: ['range', 'state', 'line', 'staff', 'category', 'products', 'group', 'channel', 'device', 'q'], paged: true },
   { slug: 'payments', title: 'Ödemeler', group: GROUPS.records, description: 'Alınan her ödeme banka künyesiyle: banka, yetki kodu, referans, terminal. Başarısız ve silinen ödemeler de görünür.', filters: ['range', 'method', 'payState', 'q'], paged: true },
   { slug: 'branches', title: 'Şube gelir raporu (ciro)', group: GROUPS.records, description: 'Şubeler yan yana: ciro, fiş, kişi, ortalama hesap, servis ücreti, zayi, ödeme tipleri ve önceki döneme göre değişim.', filters: ['range'] },
@@ -346,7 +349,7 @@ const COLLECTION_CURRENCY_NOTE = 'Cari tahsilatı gösterilmedi: işletmenin par
 const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 /** Bir iki yılın fişini ya da kalemini okuyan raporlar: varsayılan işlem süresi (5 sn) yoğun şubede yetmeyebilir. */
 const LONG_TIMEOUT_MS = 30_000;
-const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'campaigns', 'matrix', 'covers', 'tables', 'tables-none', 'table-history',
+const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'campaigns', 'matrix', 'covers', 'tables', 'tables-none', 'table-history', 'ledger-receipts',
   'sell-counts', 'menu-engineering', 'category-compare', 'staff-matrix', 'unusual-treats', 'branch-sell-counts', 'branch-vat', 'branch-count-diff', 'option-sales']);
 const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 
@@ -543,6 +546,8 @@ export class SalesDepthService {
         return this.ledger(ctx);
       case 'ledger-day':
         return this.ledgerDay(ctx);
+      case 'ledger-receipts':
+        return this.ledgerReceipts(ctx);
       case 'branches':
         return this.branches(ctx);
       case 'register':
@@ -955,10 +960,10 @@ export class SalesDepthService {
    * Fiş, ödeme, silinen ve KDV toplamları; `key` satırın anahtarıdır. `only`: `plain` KDV'yi, `tax` ödeme ve silineni okumaz.
    * Bütün toplamlar veritabanında alınır: fişler tek tek okunursa on şubenin yılı 30 saniyeye sığmaz.
    */
-  private async dayFigures(ctx: Ctx, range: DayRange, key: Sql, only?: 'tax' | 'plain') {
+  private async dayFigures(ctx: Ctx, range: DayRange, key: Sql, only?: 'tax' | 'plain', saleIds?: string[]) {
     const withTax = only !== 'plain';
     const withRest = only !== 'tax';
-    const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))}`;
+    const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and([...this.saleFilters(ctx.q), ...(saleIds ? [sql`s.id = ANY(${saleIds}::uuid[])`] : [])])}`;
     // Servis ücreti KDV oranlarına fiş fiş dağıtılır (`taxParts`); yalnız bu fişler tek tek okunur.
     const SHARED = sql`(s.tax_total IS NOT NULL AND s.service_charge <> 0)`;
     const SIGN = sql`(CASE WHEN s.type='RETURN' THEN -1 ELSE 1 END)`;
@@ -1127,6 +1132,55 @@ export class SalesDepthService {
       ],
       chart: { labels: asc.map((r) => r.day), series: [{ name: 'Net ciro', values: asc.map((r) => num((r as Row).net)) }], kind: 'money' },
       notes: [LEDGER_TAX_NOTE, 'Oranı bilinmeyen tutarlar ayrı sütundadır.', 'Silinen ürün ve atık tutarları satış fiyatıyladır; ciroya katılmaz.'],
+    };
+  }
+
+  /**
+   * Her fiş bir satır; sayılar gün defterinin hesabından (`dayFigures`) fiş fiş okunur, toplam bütün dönemindir.
+   * Dönemde hiç geçmeyen ödeme tipi ve tutar türü sütun açmaz.
+   */
+  private async ledgerReceipts(ctx: Ctx): Promise<ReportResult> {
+    const range = await this.range(ctx, 92);
+    const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))} AND s.status <> 'OPEN'`;
+    const [rows, [n], all] = await Promise.all([
+      ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT s.id::text AS sale_id, ${stamp(LOCAL)} AS at, to_char(s.business_date, 'YYYY-MM-DD') AS day, br.name AS branch, ${RECEIPT} AS receipt, s.table_name, s.staff_name, s.channel,
+          s.status::text AS status, s.type::text AS type
+        ${FROM} WHERE ${W} ORDER BY s.business_date, s.sold_at, s.id ${this.page(ctx)}`),
+      ctx.tx.$queryRaw<Row[]>(sql`SELECT COUNT(*)::int AS n ${FROM} WHERE ${W}`),
+      this.dayFigures(ctx, range, sql`'d'`),
+    ]);
+    const fig = all.rows.get('d') ?? {};
+    const each = rows.length ? (await this.dayFigures(ctx, range, sql`s.id::text`, undefined, rows.map((r) => String(r.sale_id)))).rows : new Map<string, Row>();
+    const used = (col: Col) => num(fig[col.key]) !== 0 || [...each.values()].some((r) => num(r[col.key]) !== 0);
+    const metric = [
+      c('receiptTotal', 'Fiş toplamı', 'money'), c('discount', 'İndirim', 'money'),
+      ...[c('treat', 'İkram', 'money'), c('service', 'Servis ücreti', 'money')].filter(used),
+      c('taxBase', 'KDV matrahı', 'money'), c('tax', 'KDV toplamı', 'money'),
+      ...all.rates.flatMap((bp) => [c(`base_${bp}`, `Matrah %${bp / 100}`, 'money'), c(`tax_${bp}`, `KDV %${bp / 100}`, 'money')]),
+      ...[c('taxUnknown', 'KDV oranı bilinmeyen satış', 'money'), c('unallocated', 'Kalemlere dağılmayan tutar', 'money'), c('taxDelta', 'Fiş KDV farkı', 'money')].filter(used),
+      c('paymentTotal', 'Ödeme toplamı', 'money'),
+      ...[...METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('tip', 'Bahşiş', 'money'), c('cancelled', 'İptal', 'money')].filter(used),
+    ];
+    const values = (r: Row | undefined) => Object.fromEntries(metric.map((col) => [col.key, num(r?.[col.key])]));
+    return {
+      range,
+      count: num(n.n),
+      notes: [LEDGER_TAX_NOTE, 'KDV göndermeyen kasada vergi her fişte ayrı yuvarlanır; satırların toplamı alttaki toplamdan kuruş kadar ayrılabilir.', 'İade eksi yazılır. İptal edilen fişin tutarı yalnız İptal sütunundadır. Açık adisyon listede yoktur.'],
+      columns: [c('at', 'Tarih'), c('day', 'İş günü'), c('branch', 'Şube'), c('receipt', 'Fiş no'), c('table', 'Masa'), c('staff', 'Garson'), c('channel', 'Kanal'), c('status', 'Durum'), ...metric],
+      rows: rows.map((r) => ({
+        at: r.at, day: r.day, branch: r.branch, receipt: r.receipt, table: r.table_name, staff: r.staff_name, channel: r.channel, status: statusText(r.status, r.type),
+        ...values(each.get(String(r.sale_id))), _saleId: r.sale_id,
+      })),
+      totals: values(fig),
+      cards: [
+        { key: 'count', label: 'Fiş', value: num(n.n), kind: 'number' },
+        { key: 'receiptTotal', label: 'Fiş toplamı', value: num(fig.receiptTotal), kind: 'money' },
+        { key: 'taxBase', label: 'KDV matrahı', value: num(fig.taxBase), kind: 'money' },
+        { key: 'tax', label: 'KDV toplamı', value: num(fig.tax), kind: 'money' },
+        { key: 'paymentTotal', label: 'Ödeme toplamı', value: num(fig.paymentTotal), kind: 'money' },
+      ],
+      sections: [this.taxSection(all.rates, fig)],
     };
   }
 

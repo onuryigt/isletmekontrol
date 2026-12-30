@@ -44,7 +44,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { alpha } from '@mui/material/styles';
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
@@ -353,7 +353,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   const trend = ['matrix', 'covers'].includes(slug) && (auto || ['week', 'month', 'year'].includes(v('bucket')));
   const longRange = slug === 'sell-counts' || TABLE_SLUGS.includes(slug);
   const weekly = slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day';
-  const daily = slug === 'ledger' || (slug === 'matrix' && !auto && bucket === 'day');
+  const daily = slug === 'ledger' || slug === 'ledger-receipts' || (slug === 'matrix' && !auto && bucket === 'day');
   const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
   const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : trend ? 1830 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
   const presets = datePresets().filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
@@ -385,7 +385,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
           <Button size="small" disabled={!!start && !!end && (start > end || Date.parse(end) - Date.parse(start) >= cap * 86400000)} onClick={() => set({ from: start, to: end })}>{translate('Tarihi uygula')}</Button>
           <Button size="small" onClick={() => { setStart(defaults?.fromDay ?? ''); setEnd(defaults?.toDay ?? ''); set({ from: undefined, to: undefined, weekly: undefined }); }}>{translate('Tarihi temizle')}</Button>
         </>}
-        {slug === 'ledger' && <Typography variant="body2">{translate('En fazla 92 iş günü')}</Typography>}
+        {(slug === 'ledger' || slug === 'ledger-receipts') && <Typography variant="body2">{translate('En fazla 92 iş günü')}</Typography>}
         {slug === 'sell-counts' && <>
           <Tabs value={v('segment') || 'all'} onChange={(_, tab) => set({ segment: tab === 'all' ? undefined : tab, platform: undefined })} aria-label={translate('Satış kanalı')}>
             <Tab value="all" label={translate('Tümü')}/><Tab value="pos" label="POS"/><Tab value="delivery" label={translate('Paket')}/>
@@ -498,10 +498,16 @@ function missingRate(row: ReportRow, key: string) {
     typeof row.commissionMissing === 'number' && row.commissionMissing > 0;
 }
 
+/** Sunucunun gönderdiği sabit durum adlarının ekran dilindeki karşılığı. */
+const ValueLabels = createContext<Record<string, string> | undefined>(undefined);
+const FIXED_VALUES = ['status', 'saleStatus', 'state', 'method', 'orderType', 'kitchen'];
+
 function ReportCell({ col, row, previous, currency }: { currency?: string | null; col: ReportCol; row: ReportRow; previous?: ReportCol }) {
+  const labels = useContext(ValueLabels);
   if (missingRate(row, col.key)) return <Typography variant="body2" color="warning.main">{translate('Komisyon oranı girilmedi')}</Typography>;
   const value = row[col.key];
-  const text = cellsForCurrency(currency)(col.kind, value, row._kind);
+  const raw = cellsForCurrency(currency)(col.kind, value, row._kind);
+  const text = FIXED_VALUES.includes(col.key) && labels && Object.hasOwn(labels, raw) ? labels[raw] : raw;
   if (col.key === 'kitchen') return <Chip size="small" color={value === 'Gönderim bilgisi yok' ? 'default' : row.deleted ? 'warning' : 'success'} label={text}/>;
   if (col.key === 'status') return <Chip size="small" label={text} color={value === 'Tamamlandı' ? 'success' : value === 'İptal' ? 'error' : value === 'Açık' ? 'warning' : 'default'}/>;
   if (col.key === 'open' && row.table !== undefined) return Number(value) > 0 ? <Chip size="small" color="warning" label={translate('{text} açık', { text })}/> : <>–</>;
@@ -820,6 +826,7 @@ export function SalesReportPage() {
       {report.isLoading && <Loading rows={5} />}
       <ErrorAlert error={error} onRetry={() => void report.refetch()} />
 
+      <ValueLabels.Provider value={data?.valueLabels}>
       {data && (
         <Box data-tour="rapor-sonuc" id={PRINT_ID} sx={{ opacity: report.isPlaceholderData ? 0.6 : 1, transition: 'opacity 120ms' }}>
           <Box sx={{ display: 'none', '@media print': { display: 'block', mb: 2 } }}>
@@ -920,6 +927,7 @@ export function SalesReportPage() {
           )}
         </Box>
       )}
+      </ValueLabels.Provider>
       {saleId && <ReceiptDetailDialog saleId={saleId} onClose={() => setSaleId(null)} />}
       {royaltyOpen && <RoyaltyRatesDialog open onClose={() => setRoyaltyOpen(false)} />}
       {thresholdsOpen && <SalesThresholdsDialog open onClose={() => setThresholdsOpen(false)}

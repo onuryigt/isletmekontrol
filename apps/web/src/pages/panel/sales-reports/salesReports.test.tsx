@@ -161,6 +161,15 @@ describe('satış raporları: rapor sayfası', () => {
     expect(screen.getByLabelText('Tutar')).toHaveValue('');
   });
 
+  it('sabit durum adı sunucunun çevirisiyle görünür; kayıttan gelen aynı ad değişmez', async () => {
+    const data = base('items', { columns: [{ key: 'status', label: 'Status', kind: 'text' }, { key: 'channel', label: 'Kanal', kind: 'text' }],
+      rows: [{ status: 'İptal', channel: 'İptal' }, { status: 'Tamamlandı', channel: 'Salon' }], valueLabels: { İptal: 'Storno' } });
+    renderApp('/panel/satis-raporlari/items', { ...signedIn, routes: routes({ 'GET /sales-reports/items': data }) });
+    const table = await screen.findByRole('table', { name: 'Kalem dökümü' });
+    const cells = within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((x) => x.textContent));
+    expect(cells).toEqual([['Storno', 'İptal'], ['Tamamlandı', 'Salon']]);
+  });
+
   it('kartlar, tablo, toplam satırı, not; sütuna göre sıralar', async () => {
     renderApp('/panel/satis-raporlari/ledger', { ...signedIn, routes: routes() });
     const table = await screen.findByRole('table', { name: 'Gün defteri' });

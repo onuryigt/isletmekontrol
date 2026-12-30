@@ -1,6 +1,6 @@
 import { DEPTH_CATALOG, type ReportResult } from './sales-depth.service';
 import { TRANSLATED_LANGUAGES } from '../i18n/dictionary';
-import { screenEntry, screenReport } from './report-screen';
+import { rateLabel, screenEntry, screenReport } from './report-screen';
 
 type Screen = ReportResult & { slug: string; title: string; description: string };
 const report = (over: Partial<Screen> = {}): Screen => ({
@@ -53,6 +53,19 @@ describe('satış raporu ekran dili', () => {
     const en = screenReport(report({ slug: 'ledger', columns }), 'en');
     expect(en.columns[3]!.label).toBe('VAT 20%');
     expect(en.columns[4]!.label).toMatch(/ \(2026-12-01 \/ 2026-12-07\)$/);
+  });
+
+  it('sabit durum adının çevirisi ayrı gider; satırdaki Türkçesi ve kayıttan gelen ad değişmez', () => {
+    const rows = [{ status: 'İptal', channel: 'Gel-al', method: 'Nakit' }, { status: 'Tamamlandı', channel: null, method: 'Kendi kartım' }];
+    const res = report({ slug: 'payments', columns: [{ key: 'status', label: 'Durum', kind: 'text' }, { key: 'channel', label: 'Kanal', kind: 'text' }, { key: 'method', label: 'Ödeme tipi', kind: 'text' }], rows, sections: [] });
+    const de = screenReport(res, 'de');
+    expect(de.rows).toEqual(rows);
+    expect(de.valueLabels).toEqual({ İptal: 'Storno', Tamamlandı: 'Abgeschlossen', Nakit: expect.any(String) });
+    expect(screenReport(res, 'tr').valueLabels).toBeUndefined();
+  });
+
+  it('oranlı sütun adı ekranda ve dosyada aynı çevrilir', () => {
+    expect([rateLabel('en', 'KDV %10'), rateLabel('en', 'Matrah %1'), rateLabel('en', 'Matrah'), rateLabel('tr', 'KDV %10')]).toEqual(['VAT 10%', 'Net amount 1%', null, null]);
   });
 
   it('gün sütununda yalnız günün adı ve saat sözü çevrilir; bilinmeyen kısa ad başka cümleye benzetilmez', () => {
