@@ -246,7 +246,7 @@ export class PosOfflineService {
         if (miss) {
           const body = op.body as TicketCommandDto;
           body.version -= miss.moves;
-          if (isOfflineMove(op) && body.fromTableId === miss.shown) body.fromTableId = miss.tableId;
+          if (isOfflineMove(op) && miss.shown && body.fromTableId === miss.shown) body.fromTableId = miss.tableId;
         }
         // §24: ana kasanın kasa farkına aldığı ödeme bir daha işlenmez (öteki yoldan, ör. cihazın kendi kuyruğundan gelse de).
         if (isPayOp(op)) {
@@ -277,7 +277,9 @@ export class PosOfflineService {
           if (isOfflineMove(op) && e instanceof HttpException && !retryable(replayError(e))) {
             const { code, message } = replayError(e);
             const ticket = await this.db.run({ accountId: ctx.accountId }, (tx) => this.tickets.viewIn(tx, ctx, op.ticketId!));
-            missed.set(op.ticketId!, { moves: (miss?.moves ?? 0) + 1, shown: (op.body as TicketCommandDto).tableId, tableId: ticket.tableId });
+            // Adisyon başka kasada taşınmışsa sonraki taşıma o kararı geri almasın: çıkış masası düzeltilmez, o da düşer.
+            const { fromTableId, tableId } = op.body as TicketCommandDto;
+            missed.set(op.ticketId!, { moves: (miss?.moves ?? 0) + 1, shown: fromTableId === ticket.tableId ? tableId : undefined, tableId: ticket.tableId });
             results.push({ opId, status: 'ok', ticket, dropped: { ...(code ? { code } : {}), message } });
             continue;
           }

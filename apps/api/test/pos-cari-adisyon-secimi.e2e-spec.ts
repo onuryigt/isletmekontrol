@@ -113,6 +113,7 @@ describe('Caride adisyon seçerek kapatma', () => {
     expect(await collect(id, full)).toMatchObject({ duplicate: true, net: 0, discount: 30000 });
     expect(await left(id)).toEqual([[b.number, 30000, 'OPEN']]);
     expect(await cash()).toEqual(before);
+    expect((await k.M().get('/pos/accounts/requests/' + full.clientRequestId).expect(200)).body).toMatchObject({ recorded: true, kind: 'COLLECTION', amount: 30000, discount: 30000, net: 0, method: 'CASH' });
     await post(`${id}/collections/${full.clientRequestId}/reverse`, { reason: 'Yanlış cari' }).expect(200);
     expect(await left(id)).toEqual([[a.number, 30000, 'OPEN'], [b.number, 30000, 'OPEN']]);
     expect(await cash()).toEqual(before);

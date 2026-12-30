@@ -93,6 +93,14 @@ describe('Kesintide masa taşıma', () => {
     expect(await get(t.id)).toMatchObject({ status: 'PAID', tableId: s.tables.M5 });
   });
 
+  it('adisyon bu arada başka kasada taşınmışsa art arda taşımaların hiçbiri o kararı geri almaz', async () => {
+    const t: Tkt = await s.ticket(s.M(), [pide], { table: 'M4' });
+    const from = s.tables.M6;
+    const r = await replay(s.M, t.id, move(t, 'M2', { fromTableId: from }), move({ ...t, version: t.version + 1, tableId: s.tables.M2 }, 'M5'), pay(t.version + 2));
+    expect(r.map((x: { status: string; dropped?: { code: string } }) => [x.status, x.dropped?.code])).toEqual([['ok', 'POS_TABLE_MOVED'], ['ok', 'POS_TABLE_MOVED'], ['ok', undefined]]);
+    expect(await get(t.id)).toMatchObject({ status: 'PAID', tableId: s.tables.M4 });
+  });
+
   it('sürüm değişmişse taşıma düşmez, çakışma döner; internet varken ret bugünkü gibi', async () => {
     const t: Tkt = await s.ticket(s.M(), [pide], { table: 'M7' });
     const [stale, next] = await replay(s.M, t.id, move({ ...t, version: t.version - 1 }, 'M8'), pay(t.version));
