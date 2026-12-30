@@ -1739,3 +1739,35 @@ it('toplu ret sonrası aynı masanın yeni açılışı önceki adisyonun nakit 
   expect(s.outbox.size).toBe(1);
   expect(s.events.filter(e => e.type === 'sent' && e.entry.opId === pay.opId)).toHaveLength(1);
 });
+
+describe('kesintiden dönüşte vazgeçme kararı', () => {
+  const failed = {kind:'rejected', status:404, options:['discard'], at:'2026-12-01T12:00:10Z', message:'Adisyon bulunamadı'} as const;
+  it.each(['bellek', 'depo'])('diğer sekmenin değiştirdiği işlemi silmez (%s)', async kind => {
+    const db = kind === 'depo' ? createPosDb(new IDBFactory()) : memoryDb();
+    const s = setup({db});
+    const first = await s.outbox.add(s.base({state:'conflict',conflict:{...failed,options:['discard']},cmd:{type:'ADD_ITEM',menuItemId:'tea'}}));
+    const second = await s.outbox.add(s.base({cmd:{type:'ADD_ITEM',menuItemId:'toast'}}));
+    const other = new Outbox(db);
+    await other.ready;
+    await other.update(second.seq,{cmd:{type:'ADD_ITEM',menuItemId:'water'}});
+    await expect(s.engine.resolve(first.seq,'discard',first)).rejects.toMatchObject({code:'POS_QUEUE_CHANGED'});
+    expect(await db.getAll('outbox')).toEqual(other.entries());
+    expect(s.events.some(e=>e.type==='discarded')).toBe(false);
+  });
+  it('onaylanan ürünleri kaldırır, nakdi ve diğer adisyonu korur', async () => {
+    const db = createPosDb(new IDBFactory());
+    const s = setup({ db });
+    const first = await s.outbox.add(s.base({ state: 'conflict', conflict: { ...failed, options: ['discard'] },
+      cmd: { type: 'ADD_ITEM', menuItemId: 'tea' } }));
+    const second = await s.outbox.add(s.base({ cmd: { type: 'ADD_ITEM', menuItemId: 'toast' } }));
+    const payment = await s.outbox.add(s.base({ cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 7500 } }));
+    const other = await s.outbox.add(s.base({ ticketId: 't2', cmd: { type: 'ADD_ITEM', menuItemId: 'water' } }));
+    await s.engine.resolve(first.seq, 'discard', first);
+    expect(await db.getAll('outbox')).toEqual([payment, other]);
+    expect(s.outbox.entries()).toEqual([payment, other]);
+    expect(s.events.filter(e => e.type === 'discarded')).toEqual([
+      { type: 'discarded', entries: [first, second], reason: 'discard' },
+    ]);
+  });
+
+});

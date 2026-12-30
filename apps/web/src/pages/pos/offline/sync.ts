@@ -23,7 +23,7 @@ import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../
 import { mergeUnits } from '../../../lib/posOptions';
 import { kitchenSend, movedKitchenMarks } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
-import { paymentDecisionKey, resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
+import { discardRows, paymentDecisionKey, resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { CASH_DECISION_NOTICE, type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, paymentReview, rebase, ticketNoteChanged, toOpError, writesLineNote } from './rebase';
 import { transferredPaymentProof } from './paymentProof';
 import { losesSent } from './snapshots';
@@ -1465,7 +1465,7 @@ export class SyncEngine {
   // ---- Çakışma çözümü ----
 
   /** Çakışmayı kişinin seçtiği yolla çözer. */
-  async resolve(seq: number, option: ConflictOption, shown = this.d.outbox.find(seq)): Promise<void> {
+  async resolve(seq: number, option: ConflictOption, shown = this.d.outbox.find(seq), shownDiscard?: string): Promise<void> {
     if (shown?.cmd?.type === 'PAY') await this.d.outbox.reload();
     const e = this.d.outbox.find(seq);
     if (!e || e.state !== 'conflict' || !e.conflict) return;
@@ -1493,14 +1493,14 @@ export class SyncEngine {
       }
     };
     if (option === 'to_new_ticket' || option === 'add_to_table_ticket') checkPrinting();
-    const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || e.kind === 'OPEN' || (c.kind === 'rejected' && c.status === 404);
     switch (option) {
       case 'keep_server':
       case 'discard': {
         // POS-10b: kuyruktaki ödeme "Vazgeç" ile atılmaz (para kasada): adisyona işlenir ya da kasa farkı olur.
         if (e.cmd?.type === 'PAY') throw new ApiError(400, 'Ödeme kaydı vazgeçilerek silinemez: adisyona işleyin ya da kasa farkı olarak kaydedin.', 'POS_PAYMENT_NOT_DISCARDABLE');
-        const victims = option === 'discard' && ticketLevel ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && x.cmd?.type !== 'PAY') : [e];
-        await this.d.outbox.remove(victims.map((x) => x.seq));
+        if (!c.options.includes(option)) throw new ApiError(409, 'Bekleyen işlemler değişti. Listeyi yeniden kontrol edin.', 'POS_QUEUE_CHANGED');
+        const expected = shownDiscard ?? JSON.stringify(discardRows(shown, this.d.outbox.entries(), option));
+        const victims = await this.d.outbox.discardConfirmed(shown, option, expected);
         this.d.onEvent({ type: 'discarded', entries: victims, reason: option });
         break;
       }

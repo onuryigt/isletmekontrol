@@ -253,6 +253,15 @@ export function resolvePaymentPrint(e: OutboxEntry, store?: Pick<Storage, 'getIt
   return { cmd: { ...cmd, localPrinted }, pendingPaymentPrint: undefined };
 }
 
+// Ekranda sayılan ve tek işlemde silinen kayıtlar aynı kapsamı kullanır.
+export function discardRows(entry: OutboxEntry, rows: readonly OutboxEntry[], option: 'discard' | 'keep_server') {
+  const c = entry.conflict;
+  const whole = option === 'discard' && (entry.kind === 'OPEN' || c?.kind === 'closed' || c?.kind === 'locked' ||
+    c?.kind === 'table_occupied' || (c?.kind === 'rejected' && c.status === 404));
+  return rows.filter(row => row.ticketId === entry.ticketId && row.cmd?.type !== 'PAY' && (whole || row.seq === entry.seq))
+    .sort((a, b) => a.seq - b.seq);
+}
+
 // Aynı işlem aynı milisaniyede farklı kalanla yeniden çakışabilir.
 // Kararın dayandığı tutarları ve varsa önceden onaylanmış farkı da karşılaştır.
 export function paymentDecisionKey(e: OutboxEntry): string | undefined {
@@ -578,6 +587,27 @@ export class Outbox {
       this.emit();
       return stored;
     });
+  }
+
+  /** Yalnız ekranda onaylanan kayıtlar, hâlâ aynıysa kaldırılır. */
+  async discardConfirmed(entry: OutboxEntry, option: 'discard' | 'keep_server', expected: string) {
+    const victims = discardRows(entry, this.entries(), option);
+    const ids = new Set(victims.map(row => row.seq));
+    const changed = () => new ApiError(409, 'Bekleyen işlemler değişti. Listeyi yeniden kontrol edin.', 'POS_QUEUE_CHANGED');
+    if (!ids.has(entry.seq) || JSON.stringify(victims) !== expected) throw changed();
+    try {
+      await this.serial(async () => {
+        await this.db.delete<OutboxEntry>('outbox', [...ids], rows => {
+          if (JSON.stringify(discardRows(entry, rows, option)) !== expected) throw changed();
+        });
+        this.list = this.list.filter(row => !ids.has(row.seq));
+        this.emit();
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'POS_QUEUE_CHANGED') await this.reload();
+      throw err;
+    }
+    return victims;
   }
 
   remove(seqs: number | number[]): Promise<void> {

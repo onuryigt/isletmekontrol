@@ -39,7 +39,7 @@ export interface PosDb {
   getAll<T>(store: StoreName): Promise<T[]>;
   /** Kendiliğinden artan depolarda (`outbox`, `synclog`) anahtar kayıttadır; diğerlerinde `key` verilir. */
   put<T>(store: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void): Promise<IDBValidKey>;
-  delete(store: StoreName, key: IDBValidKey | IDBValidKey[]): Promise<void>;
+  delete<T>(store: StoreName, key: IDBValidKey | IDBValidKey[], check?: (rows: T[]) => void): Promise<void>;
   /** Devredilmiş adisyonun yerel kopyası ile doğrulanmış ödemeyi birlikte kaldır. */
   finishTransfer<T>(seq: number, snapshotKey: string, ticketId: string, matches: (rows: T[]) => boolean): Promise<boolean>;
   /** Okuma ve koşullu silme aynı işlemde yapılır. */
@@ -111,7 +111,8 @@ export function memoryDb(): PosDb {
       m(s).set(k, clone(stored));
       return k;
     },
-    async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
+    async delete<T>(s: StoreName, key: IDBValidKey | IDBValidKey[], check?: (rows: T[]) => void) {
+      if (check) check(clone([...m(s).values()]) as T[]);
       for (const k of Array.isArray(key) ? key : [key]) m(s).delete(k);
     },
     async finishTransfer<T>(seq: number, snapshotKey: string, ticketId: string, matches: (rows: T[]) => boolean) {
@@ -313,14 +314,32 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       await done.catch(err => { throw failure ?? err; });
       return saved;
     },
-    async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
+    async delete<T>(s: StoreName, key: IDBValidKey | IDBValidKey[], check?: (rows: T[]) => void) {
       await ready;
-      if (fallback) return fallback.delete(s, key);
+      if (fallback) return fallback.delete(s, key, check);
       const keys = Array.isArray(key) ? key : [key];
       if (!keys.length) return;
       const tx = transaction(s, 'readwrite');
-      for (const k of keys) tx.objectStore(s).delete(k);
-      await txDone(tx);
+      const done = txDone(tx);
+      const store = tx.objectStore(s);
+      const remove = () => { for (const k of keys) store.delete(k); };
+      if (!check) {
+        remove();
+        return done;
+      }
+      // Başka sekme kontrol ile silme arasına yazamasın.
+      const rows = store.getAll();
+      let failure: unknown;
+      rows.onsuccess = () => {
+        try {
+          check(rows.result as T[]);
+          remove();
+        } catch (err) {
+          failure = err;
+          tx.abort();
+        }
+      };
+      await done.catch(err => { throw failure ?? err; });
     },
     async finishTransfer<T>(seq: number, snapshotKey: string, ticketId: string, matches: (rows: T[]) => boolean) {
       await ready;
