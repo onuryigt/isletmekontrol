@@ -20,7 +20,7 @@ export default { name: 'zyx124', title: 'Kurye teslimi: kayıp yanıt', timeoutM
   await kart(1).getByRole('button', { name: 'Teslim edildi' }).dblclick(); await sleep(3000); t.log('1 sunucu yazdı, yanıt kayboldu: istek ' + say[a] + ' ' + await dur(a) + ' kart: ' + await yaz(1));
   await kart(2).getByRole('button', { name: 'Teslim edildi' }).click(); await sleep(3000); t.log('2 istek hiç gitmedi: ' + await dur(b) + ' kart: ' + await yaz(2)); await c.screenshot({ path: `${O}-zyx124-kayip.png` });
   await c.reload(); await sleep(2500); t.log('2 sayfa yenilendi: ' + await yaz(2));
-  const kontrol = kart(2).getByRole('button', { name: 'Fişi kontrol ettim, durumu sorgula' }); if (await kontrol.count()) { await kontrol.click(); await sleep(1500); t.log('2 sorgudan sonra: ' + await yaz(2)); }
+  const kontrol = kart(2).getByRole('button', { name: 'Durumu sorgula' }); if (await kontrol.count()) { await kontrol.click(); await sleep(1500); t.log('2 sorgudan sonra: ' + await yaz(2)); }
   await kart(2).getByRole('button', { name: 'Teslim edildi' }).click(); await sleep(2500); t.log('2 yeniden: istek ' + say[b] + ' ' + await dur(b));
   await c.context().setOffline(true); await kart(3).getByRole('button', { name: 'Teslim edildi' }).click(); await sleep(2500); t.log('3 kesintide: ' + await yaz(3)); await c.context().setOffline(false); await sleep(9000); t.log('3 internet geldi: ' + await yaz(3) + ' ' + await dur(d)); await c.screenshot({ path: `${O}-zyx124-kesinti.png` });
   t.log('kurye nakdi ' + JSON.stringify(await sql('SELECT cash FROM pos_courier_shifts WHERE id=$1', [vardiya])));
