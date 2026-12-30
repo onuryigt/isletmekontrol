@@ -19,7 +19,7 @@ const meta = (over: Partial<PurchasingMeta> = {}): PurchasingMeta => ({
   warehouses: [{ id: WH_MAIN, name: 'Ana depo', branchId: BRANCH_ID, businessId: BUSINESS_ID, isSales: true, branchName: 'Kadıköy' }],
   suppliers: [
     { id: SUP_A, name: 'Değirmen', businessId: BUSINESS_ID, email: 'siparis@degirmen.test', schedule: null },
-    { id: SUP_B, name: 'Toptancı', businessId: BUSINESS_ID, email: null, schedule: null },
+    { id: SUP_B, name: 'Toptancı', businessId: BUSINESS_ID, email: null, phone: '0532 123 45 67', schedule: null },
   ],
   statuses: { request: {} as never, order: {} as never, source: {} },
   can: { request: true, manage: true, receive: true, prices: true },
@@ -122,7 +122,11 @@ describe('teklif isteme', () => {
     expect(body.value).toContain('Yılmaz Kafe');
     expect(body.value).not.toMatch(/₺|TL/);
     expect(within(dialog).getByRole('link', { name: 'Değirmen için e-posta aç' })).toHaveAttribute('href', expect.stringMatching(/^mailto:siparis@degirmen\.test\?subject=/));
-    expect(within(dialog).queryByRole('link', { name: /Toptancı/ })).toBeNull();
+    expect(within(dialog).queryByRole('link', { name: 'Toptancı için e-posta aç' })).toBeNull();
+    const wa = new URL(within(dialog).getByRole('link', { name: "Toptancı için WhatsApp'ta aç" }).getAttribute('href')!);
+    expect(wa.pathname).toBe('/905321234567');
+    expect(wa.searchParams.get('text')).toContain(body.value);
+    expect(within(dialog).queryByRole('link', { name: "Değirmen için WhatsApp'ta aç" })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Doldurulacak dosyayı indir' }));
     expect(await within(dialog).findByText('Dosya hazırlanamadı.')).toBeInTheDocument();
     expect(api.calls.filter((c) => c.path.startsWith('/purchasing/prices/template'))).toHaveLength(1);

@@ -8,6 +8,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import DownloadIcon from '@mui/icons-material/Download';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControl, FormControlLabel, FormGroup, FormLabel, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
@@ -16,6 +17,7 @@ import { saveBlob } from '../../../lib/download';
 import { fmtDate } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useProductLookup } from '../../../lib/stock';
+import { whatsappLink } from '../../../lib/whatsapp';
 import { DayField, ProductPicker, QtyField, todayKey } from '../stock/common';
 import type { PurchasingCtx } from './PurchasingPage';
 import { t } from '../../../i18n';
@@ -132,6 +134,7 @@ export function QuoteRequestDialog({ ctx, businesses, onClose }: { ctx: Purchasi
               <ErrorAlert error={fileError} />
               <Box component="ul" aria-label={t('Teklif istenecek tedarikçiler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
                 {picked.map((s) => {
+                  const wa = whatsappLink(s.phone, `${message.subject}\n\n${message.body}`);
                   const mail = s.email ? quoteMailto(s.email, message.subject, message.body) : null;
                   return (
                     <Stack component="li" key={s.id} direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between" sx={{ py: 1, borderTop: 1, borderColor: 'divider' }}>
@@ -140,15 +143,23 @@ export function QuoteRequestDialog({ ctx, businesses, onClose }: { ctx: Purchasi
                           {s.name}
                         </Typography>
                         <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                          {s.email ?? t('Tedarikçinin e-posta adresi kayıtlı değil')}
+                          {[s.email ?? t('Tedarikçinin e-posta adresi kayıtlı değil'), wa.number ? s.phone : t('WhatsApp için telefonu kayıtlı değil')].join(' · ')}
                           {mail && !mail.bodyIncluded ? ` · ${t('Metin uzun; kopyalayıp e-postaya yapıştırın.')}` : ''}
+                          {wa.number && !wa.textIncluded ? ` · ${t('Metin uzun; kopyalayıp yazışmaya yapıştırın.')}` : ''}
                         </Typography>
                       </Box>
-                      {mail && (
-                        <Button component="a" href={mail.href} startIcon={<MailOutlineIcon />} aria-label={t('{ad} için e-posta aç', { ad: s.name })}>
-                          {t('E-posta aç')}
-                        </Button>
-                      )}
+                      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                        {wa.number && (
+                          <Button component="a" href={wa.href} target="_blank" rel="noopener noreferrer" startIcon={<WhatsAppIcon />} aria-label={t("{ad} için WhatsApp'ta aç", { ad: s.name })}>
+                            {t("WhatsApp'ta aç")}
+                          </Button>
+                        )}
+                        {mail && (
+                          <Button component="a" href={mail.href} startIcon={<MailOutlineIcon />} aria-label={t('{ad} için e-posta aç', { ad: s.name })}>
+                            {t('E-posta aç')}
+                          </Button>
+                        )}
+                      </Stack>
                     </Stack>
                   );
                 })}

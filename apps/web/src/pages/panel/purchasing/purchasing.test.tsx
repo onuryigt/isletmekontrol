@@ -552,6 +552,11 @@ describe('sipariş ayrıntısı', () => {
     const send = await screen.findByRole('dialog', { name: 'Tedarikçiye gönder: S-00001' });
     expect(await within(send).findByText(/Sistem e-posta göndermez/)).toBeInTheDocument();
     expect(within(send).getByLabelText('Konu')).toHaveValue('Sipariş S-00001 · Yılmaz Kafe');
+    // Telefonu olmayan tedarikçide WhatsApp metinle açılır, kişiyi kullanıcı seçer.
+    const wa = within(send).getByRole('link', { name: "WhatsApp'ta aç" });
+    expect(new URL(wa.getAttribute('href')!).pathname).toBe('/');
+    expect(new URL(wa.getAttribute('href')!).searchParams.get('text')).toBe('Sipariş S-00001 · Yılmaz Kafe\n\nMerhaba,\n\n1. Süt: 10 adet');
+    expect(within(send).getByText(/geçerli bir telefonu kayıtlı değil/)).toBeInTheDocument();
     await user.click(within(send).getByRole('button', { name: 'Gönderildi olarak işaretle' }));
     await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/send')).toHaveLength(1));
   });

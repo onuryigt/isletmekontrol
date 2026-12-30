@@ -6,6 +6,7 @@
 import { pricedTotal } from '../../../lib/stock';
 import { useQueryClient } from '@tanstack/react-query';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import {
   Alert,
@@ -51,6 +52,7 @@ import {
 } from '../../../lib/purchasing';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
+import { whatsappLink } from '../../../lib/whatsapp';
 import { purchasePriceInput, purchasePriceText, receiptPrice } from './purchasePrice';
 import { DayField, MoneyField, QtyField, ReasonDialog, todayKey } from '../stock/common';
 import { OrderFormDialog } from './OrderForm';
@@ -202,9 +204,9 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                   {t('Onayla')}
                 </Button>
               )}
-              {(o.can.send || (o.can.email && ctx.meta.orderMail?.enabled)) && (
+              {(o.can.send || o.can.email) && (
                 <Button variant={o.can.send ? 'contained' : 'outlined'} onClick={() => setPanel('send')}>
-                  {o.can.send ? t('Tedarikçiye gönder') : t('E-postayla gönder')}
+                  {o.can.send ? t('Tedarikçiye gönder') : ctx.meta.orderMail?.enabled ? t('E-postayla gönder') : t('Yeniden gönder')}
                 </Button>
               )}
               {o.can.receive && (
@@ -330,7 +332,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
       </DialogActions>
 
       {o && panel === 'edit' && <OrderFormDialog ctx={ctx} order={o} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); setNotice(t('Sipariş güncellendi.')); }} />}
-      {o && panel === 'send' && <SendDialog order={o} mail={ctx.meta.orderMail} onClose={() => setPanel(null)} onSent={(text) => { setPanel(null); setNotice(text); }} />}
+      {o && panel === 'send' && <SendDialog order={o} phone={ctx.meta.suppliers.find((s) => s.id === o.supplier.id)?.phone ?? null} mail={ctx.meta.orderMail} onClose={() => setPanel(null)} onSent={(text) => { setPanel(null); setNotice(text); }} />}
       {o && panel === 'receive' && (
         <ReceiveDialog
           order={o}
@@ -462,14 +464,16 @@ function MailHistory({ mails }: { mails: OrderMail[] }) {
   );
 }
 
-function SendDialog({ order, mail, onClose, onSent }: { order: PurchaseOrder; mail: PurchasingMeta['orderMail']; onClose(): void; onSent(notice: string): void }) {
+function SendDialog({ order, phone, mail, onClose, onSent }: { order: PurchaseOrder; phone: string | null; mail: PurchasingMeta['orderMail']; onClose(): void; onSent(notice: string): void }) {
   const q = useOrderMessage(order.id, true);
   const qc = useQueryClient();
   const mark = usePurchaseMutation((api, _: void) => api.post<PurchaseOrder>(`/purchasing/orders/${order.id}/send`));
   const send = usePurchaseMutation((api, body: { to?: string; resendOf?: string }) => api.post<PurchaseOrder & { alreadySent: boolean }>(`/purchasing/orders/${order.id}/send`, { via: 'EMAIL', ...body }));
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
+  const [opened, setOpened] = useState(false);
   const m = q.data;
+  const wa = m ? whatsappLink(phone, `${m.subject}\n\n${m.body}`) : null;
   const to = (typed ?? m?.to ?? '').trim();
   const byMail = !!mail?.enabled && !!order.can.email;
   const last = order.mails?.[0];
@@ -479,7 +483,7 @@ function SendDialog({ order, mail, onClose, onSent }: { order: PurchaseOrder; ma
   const copy = async () => {
     if (!m) return;
     try {
-      await navigator.clipboard.writeText(`Konu: ${m.subject}\n\n${m.body}`);
+      await navigator.clipboard.writeText(`${t('Konu')}: ${m.subject}\n\n${m.body}`);
       setCopied('ok');
     } catch {
       setCopied('fail');
@@ -521,6 +525,18 @@ function SendDialog({ order, mail, onClose, onSent }: { order: PurchaseOrder; ma
             />
             <TextField size="small" label={t('Konu')} value={m.subject} slotProps={{ input: { readOnly: true } }} />
             <TextField size="small" label={t('E-posta metni')} value={m.body} multiline minRows={8} slotProps={{ input: { readOnly: true } }} />
+            {wa && (
+              <Box>
+                <Button component="a" href={wa.href} target="_blank" rel="noopener noreferrer" variant="outlined" startIcon={<WhatsAppIcon />} onClick={() => setOpened(true)}>
+                  {t("WhatsApp'ta aç")}
+                </Button>
+                <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+                  {wa.number ? t('Metin, tedarikçinin {telefon} numarasıyla yazışmada hazır gelir; siz gönderirsiniz.', { telefon: phone! }) : t('Tedarikçinin geçerli bir telefonu kayıtlı değil; kişiyi WhatsApp\'ta siz seçersiniz.')}{' '}
+                  {wa.textIncluded ? t("PDF eklemek isterseniz siparişten indirip yazışmaya ekleyin.") : t('Metin uzun; kopyalayıp yazışmaya yapıştırın.')}
+                </Typography>
+              </Box>
+            )}
+            {opened && order.can.send && <Alert severity="info">{t('İletiyi gönderdikten sonra aşağıdan "Gönderildi olarak işaretle" düğmesine basın.')}</Alert>}
             {copied === 'ok' && <Alert severity="success">{t('Metin panoya kopyalandı.')}</Alert>}
             {copied === 'fail' && <Alert severity="warning">{t('Kopyalanamadı; metni seçip elle kopyalayın.')}</Alert>}
             <ErrorAlert error={send.error ?? mark.error} />

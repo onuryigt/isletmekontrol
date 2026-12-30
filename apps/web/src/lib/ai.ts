@@ -646,21 +646,70 @@ export function desktopConfig(url: string, token: string): string {
 // Belge ekleme
 // ---------------------------------------------------------------------------
 
-export const ATTACHMENT_EXTENSIONS = ['.txt', '.csv', '.md', '.json'];
+export const ATTACHMENT_EXTENSIONS = ['.txt', '.csv', '.md', '.json', '.xlsx', '.html'];
+export const ATTACHMENT_ACCEPT = `${ATTACHMENT_EXTENSIONS.join(',')},text/plain,text/csv,application/json`;
 export const ATTACHMENT_MAX_BYTES = 100_000;
+/** Bir soruya eklenebilen belge sayısı; toplamı sunucunun tek belge sınırını aşamaz. */
+export const ATTACHMENT_MAX_FILES = 3;
+const NAME_MAX = 120;
+
+export interface Attachment {
+  name: string;
+  text: string;
+}
 
 export class AttachmentError extends Error {}
 
+/** Sayfanın görünen metni; betik ve biçim yazılmaz. */
+function pageText(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script,style,noscript,template').forEach((el) => el.remove());
+  // Bitişik hücre ve satırlar tek söze yapışmasın.
+  doc.querySelectorAll('td,th').forEach((el) => el.append('\t'));
+  doc.querySelectorAll('br,p,div,li,tr,h1,h2,h3,h4,h5,h6').forEach((el) => el.append('\n'));
+  return (doc.body?.textContent ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /** Eklenen belgeyi metin olarak okur (tarayıcıda; sunucuya yalnızca metin gider). */
-export async function readAttachment(file: { name: string; size: number; text(): Promise<string> }): Promise<{ name: string; text: string }> {
-  const lower = file.name.toLocaleLowerCase('tr');
+export async function readAttachment(file: { name: string; size: number; text(): Promise<string>; arrayBuffer?(): Promise<ArrayBuffer> }): Promise<Attachment> {
+  const lower = file.name.toLowerCase();
   if (!ATTACHMENT_EXTENSIONS.some((e) => lower.endsWith(e))) {
     throw new AttachmentError(translate('Yalnızca metin belgeleri eklenebilir ({liste}).', { liste: ATTACHMENT_EXTENSIONS.join(', ') }));
   }
-  if (file.size > ATTACHMENT_MAX_BYTES) throw new AttachmentError(translate('Belge en çok 100 KB olabilir.'));
-  const text = await file.text();
+  const name = file.name.slice(0, NAME_MAX);
+  const page = lower.endsWith('.html');
+  if (lower.endsWith('.xlsx')) {
+    // Excel okuyucu yalnız gerektiğinde iner.
+    const { MAX_FILE_BYTES, readXlsx } = await import('./sheet');
+    if (file.size > MAX_FILE_BYTES) throw new AttachmentError(translate('Belge en çok {n} MB olabilir.', { n: MAX_FILE_BYTES / 1024 / 1024 }));
+    let text: string;
+    try {
+      const { table, sheetName } = await readXlsx(new Uint8Array(await file.arrayBuffer!()));
+      const rows = table.map((r) => r.map((c) => String(c ?? '').replace(/[\t\r\n]+/g, ' ').trim()).join('\t').trimEnd()).filter(Boolean);
+      text = rows.length ? `[${sheetName}]\n${rows.join('\n')}` : '';
+    } catch {
+      throw new AttachmentError(translate('Excel dosyası okunamadı.'));
+    }
+    if (!text) throw new AttachmentError(translate('Belge boş.'));
+    if (text.length > ATTACHMENT_MAX_BYTES) throw new AttachmentError(translate('Bu tablo tek soruya sığmıyor. Gereken satırları ayrı bir dosyaya alıp ekleyin.'));
+    return { name, text };
+  }
+  if (file.size > (page ? 10 : 1) * ATTACHMENT_MAX_BYTES) throw new AttachmentError(page ? translate('Belge en çok {n} MB olabilir.', { n: 1 }) : translate('Belge en çok 100 KB olabilir.'));
+  const raw = await file.text();
+  const text = page ? pageText(raw) : raw;
   if (!text.trim()) throw new AttachmentError(translate('Belge boş.'));
-  return { name: file.name.slice(0, 120), text };
+  if (text.length > ATTACHMENT_MAX_BYTES) throw new AttachmentError(translate('Belge en çok 100 KB olabilir.'));
+  return { name, text };
+}
+
+/** Birden çok belge sunucuya tek belge olarak gider; her birinin başında adı yazar. */
+export function joinAttachments(list: readonly Attachment[]): Attachment | null {
+  if (list.length < 2) return list[0] ?? null;
+  const names = list.map((a) => a.name).join(', ');
+  return {
+    name: names.length <= NAME_MAX ? names : `${names.slice(0, NAME_MAX - 1)}…`,
+    text: list.map((a, i) => `### ${i + 1}. ${a.name}\n${a.text.trim()}`).join('\n\n'),
+  };
 }
 
 // ---------------------------------------------------------------------------
