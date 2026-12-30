@@ -428,9 +428,8 @@ const optionSales: Run = (kit) => {
 const deliverySales: Run = (kit) =>
   kit.collect(['Platform ya da kanal', 'Tür', 'Fiş', 'Ciro', 'Tahmini komisyon', 'Komisyon sonrası'], [kit.link('Satış kanalları', 'channels')], {}, async (s, fmt) => {
     const r = await kit.report('channels', s.q);
-    const parts = r.rows.filter((x) => String(x.label).startsWith('Paket'));
-    const of = (kind: string) => parts.find((x) => String(x.label).endsWith(kind));
-    const [market, own] = [of('pazaryeri'), of('komisyonsuz')];
+    const of = (group: string) => r.rows.find((x) => x.group === group);
+    const [market, own] = [of('market'), of('own')];
     const [net, receipts, all] = [num(market?.net) + num(own?.net), num(market?.receipts) + num(own?.receipts), num(r.totals?.net)];
     const platforms = (r.sections?.[0]?.rows ?? []).filter((x) => num(x.receipts) || num(x.net))
       .map((x) => ({ label: String(x.label), type: String(x.type), receipts: num(x.receipts), net: num(x.net), commission: x.after === null ? null : num(x.commission), after: x.after === null ? null : num(x.after) }));

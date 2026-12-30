@@ -282,6 +282,8 @@ export function parseNumberCell(v: ImportCell): Dec | null | 'invalid' {
   if (!s) return null;
   // Virgül varsa ondalık virgüldür, noktalar binliktir. Virgül yokken tek nokta
   // ondalıktır (dışa aktarılan dosyalar böyle yazar); birden çok nokta binliktir.
+  // Nokta virgülden sonra geliyorsa sayı İngilizce biçimlidir ("1,250.00"): 1,25 okumak yerine reddedilir.
+  if (s.includes(',') && s.lastIndexOf('.') > s.indexOf(',')) return 'invalid';
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
   else if (/^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '');
   if (!/^-?\d+(\.\d+)?$/.test(s)) return 'invalid';

@@ -489,6 +489,13 @@ describe('hazır asistan soruları ve veri araçları', () => {
       expect(a.content).toContain(`Paket servis cirosu ${tl(own.net)}, 1 fiş; cironun ${pct(own.share)} kadarı`);
       expect(a.table.rows).toEqual([['Telefon', 'Komisyonsuz', 1, tl(12_000), tl(0), tl(12_000)]]);
       expect((await ask('Kadıköy bu ay paket servis')).content).toContain('paket servis satışı yok');
+      // Kanal adları çevrilince de rakam aynıdır.
+      for (const lang of ['en', 'de']) {
+        const res = await api(A.token, A).post('/ai/ask').set('Accept-Language', lang).send({ text: 'Bu ay paket servis satışları nasıl?' }).expect(200);
+        const said = res.body.messages[1];
+        expect(said.content).toContain(`${tl(own.net)}, 1`);
+        expect(said.content).toContain(pct(own.share));
+      }
     });
 
     it('masa geçmişi', async () => {

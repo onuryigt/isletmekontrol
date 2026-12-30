@@ -2762,7 +2762,8 @@ export class SalesDepthService {
     const rows = order.filter((g) => get(g)).map((g) => {
       const r = get(g)!;
       const net = num(r.net), receipts = num(r.receipts);
-      return { label: labelText(LABEL[g]), receipts, guests: num(r.guests), net, share: pct(net, total), avg: average(r.gross, receipts), ...afterCommission(r) };
+      // `group`: adı çevrilse de değişmeyen anahtar; asistan paket satırlarını buradan tanır.
+      return { group: g, label: labelText(LABEL[g]), receipts, guests: num(r.guests), net, share: pct(net, total), avg: average(r.gross, receipts), ...afterCommission(r) };
     });
     const missing = [...groups.values()].reduce((a, r) => a + r.missing, 0);
     const all = afterCommission({ net: total, commission: [...groups.values()].reduce((a, r) => a + r.commission, 0), missing });

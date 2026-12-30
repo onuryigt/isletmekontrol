@@ -1,3 +1,5 @@
+import { labelText } from '../i18n/label-text';
+import { runWithRequestLanguage } from '../i18n/language';
 import type { Col, ColKind } from '../sales/sales-depth.service';
 import { commentContext, type CommentInput } from './report-comment';
 
@@ -34,6 +36,9 @@ describe('modele giden rapor', () => {
     expect(make({ columns: [c('label', 'Ödeme')], rows }).context.satirlar).toEqual([['Nakit'], ['@1']]);
     expect(make({ columns: [c('section', 'Bölüm'), c('label', 'Kalem')], rows: [...rows, { label: 'Salon', section: 'Kanal' }] }).context.satirlar)
       .toEqual([['Ödeme tipi', 'Nakit'], ['Ödeme tipi', '@1'], ['Kanal', 'Salon']]);
+    // Rapor adları soranın dilinde gelir; yöntem yine tanınır, elle yazılan ad yine gizlenir.
+    const english = runWithRequestLanguage({ headers: { 'accept-language': 'en' } } as never, undefined, () => make({ columns: [c('label', 'Ödeme')], rows: [{ label: labelText('Nakit') }, { label: 'Veresiye Ahmet' }] }).context.satirlar);
+    expect(english).toEqual([['Cash'], ['@1']]);
   });
 
   it('sayı olan masa adları açıklamadaki sayıları, uzun ad kısa adı bozmaz', () => {
