@@ -30,7 +30,8 @@ import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPi
 import { OfflineRuntime } from './offline/runtime';
 import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
-import { LanguageScope, terminalLanguage, useLanguage } from './terminalLanguage';
+import { LanguageScope, openLanguages, terminalLanguage, useLanguage } from './terminalLanguage';
+import { TerminalDirection } from './TerminalDirection';
 import { DemoLabel } from '../../components/DemoNotice';
 import type { Destination } from './TerminalTools';
 import { shellNav } from './PosShell';
@@ -165,7 +166,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
           const current = homeRef.current;
           // İlk tanıma öncesinde başka bir terminalin tercihini kullanma.
           if (!current || typeof input !== 'string' || !input.startsWith(API_BASE + '/pos/')) return send(input, init);
-          const language = terminalLanguage(current.terminal.id, current.settings?.settings?.languages);
+          const language = terminalLanguage(current.terminal.id, openLanguages(current.settings));
           const existing = init?.headers;
           const headers = existing instanceof Headers || Array.isArray(existing)
             ? Object.fromEntries(new Headers(existing).entries()) : { ...existing };
@@ -564,7 +565,8 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
 
   return (
     <OfflineProvider rt={rt} staff={home?.staff}>
-      <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings?.languages }}>
+      <LanguageScope.Provider value={{ id: terminalId ?? '', languages: openLanguages(home?.settings) }}>
+        <TerminalDirection off={home?.settings?.role === 'KIOSK'}>
         <TerminalDemoLabel />
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
           {screen}
@@ -575,6 +577,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
           )}
           {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer locked={!session} login={loginOnline} staff={home.staff} />}
         </TerminalRollout>
+        </TerminalDirection>
       </LanguageScope.Provider>
     </OfflineProvider>
   );

@@ -591,9 +591,9 @@ export function usePayments(d: PaymentDeps) {
           left === amountsOf(opened).remaining - amount) {
         setConfirmedItem({ ticketId: res.id, version: res.version, paymentId: fresh.id, remaining: left });
       }
-      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(fresh?.amount ?? amount, left, dd.currency)} ${res.localPrintWarning}` });
-      else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
-      else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left, dd.currency) });
+      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency)} ${res.localPrintWarning}` });
+      else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: tr('Ödeme tamam. "Adisyonu kapat" ile kapatın.', 'Payment complete. Close the ticket.') });
+      else dd.notify({ severity: 'success', text: paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency) });
     },
     [closeAll],
   );
@@ -1469,7 +1469,7 @@ export function usePayments(d: PaymentDeps) {
             if (x.status === 'PAID') {
               closeAll();
               ref.current.onPaid(x);
-            } else ref.current.notify({ severity: 'success', text: paidNoticeText(waitPayment.amount, amountsOf(x).remaining, d.currency) });
+            } else ref.current.notify({ severity: 'success', text: paidNoticeText(tr, waitPayment.amount, amountsOf(x).remaining, d.currency) });
           }}
           onClose={() => {
             setWait(null);

@@ -24,7 +24,6 @@ import { FONT_DISPLAY, shape, tableFills } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import {
   colorFor,
-  durationText,
   type FloorArea,
   type FloorTable,
   type FloorTicket,
@@ -70,7 +69,7 @@ export interface FloorMoves {
 
 type DropMark = 'MOVE_TABLE' | 'MERGE' | 'BAD';
 
-import { useLanguage } from './terminalLanguage';
+import { terminalDuration, useLanguage } from './terminalLanguage';
 import { fillWords } from './terminalWords';
 
 export const PendingTickets = createContext<ReadonlySet<string>>(new Set());
@@ -107,6 +106,8 @@ export interface FloorScreenProps {
   moves?: FloorMoves;
   handover?: Omit<FloorHandoverProps, 'tickets'>;
 }
+
+const FILTER_ENGLISH = { ALL: 'All', OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'Alerts' } as const;
 
 function readView(): 'plan' | 'list' | null {
   try {
@@ -252,7 +253,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
     if (!floor) return [];
     const rows: { ticket: FloorTicket; label: string }[] = [];
     for (const a of floor.areas) for (const t of a.tables) for (const x of t.tickets) rows.push({ ticket: x, label: `${t.name}${x.customerName ? ` · ${x.customerName}` : ''}` });
-    for (const x of floor.quickTickets) rows.push({ ticket: x, label: x.customerName ?? 'Masasız' });
+    for (const x of floor.quickTickets) rows.push({ ticket: x, label: x.customerName ?? tr('Masasız', 'No table') });
     return rows.filter(row => !row.ticket.hidden).sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
   }, [floor]);
   const hasOccupied = areas.some(a => a.tables.some(t => t.tickets.some(x => !x.hidden)));
@@ -291,7 +292,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
     }
   };
 
-  const searchKeyboard = useOskField({ value: query, onChange: setQuery, label: 'Masa ara', onEnter: submitSearch });
+  const searchKeyboard = useOskField({ value: query, onChange: setQuery, label: tr('Masa ara', 'Search tables'), onEnter: submitSearch });
 
   if (!floor) {
     if (loading) {
@@ -299,15 +300,15 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
         <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 0, height: '100%' }} role="status" aria-live="polite">
           <Stack alignItems="center" spacing={1.5}>
             <CircularProgress size={28} />
-            <Typography color="text.secondary">Masalar yükleniyor…</Typography>
+            <Typography color="text.secondary">{tr('Masalar yükleniyor…', 'Loading tables…')}</Typography>
           </Stack>
         </Box>
       );
     }
     return (
       <Box sx={{ p: 3 }}>
-        <Alert severity="error" action={<Button onClick={onRetry}>Tekrar dene</Button>}>
-          Masa bilgileri alınamadı. {error ? errorText(error) : ''}
+        <Alert severity="error" action={<Button onClick={onRetry}>{tr('Tekrar dene', 'Try again')}</Button>}>
+          {tr('Masa bilgileri alınamadı.', 'Could not load tables.')} {error ? errorText(error) : ''}
         </Alert>
       </Box>
     );
@@ -321,7 +322,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
 
   return (
     <Box sx={{ minHeight: 0, minWidth: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) clamp(268px, 23vw, 340px)' : 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' }}>
-      <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+      <Box component="section" aria-label={tr('Masa planı', 'Tables')} sx={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
         {floor.dayClosed && <Alert severity="warning"
           action={dayStatusStale && <Button color="inherit" sx={{ minHeight: 44 }} onClick={onRetry}>{tr('Yenile', 'Refresh')}</Button>}
           sx={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0 }}>
@@ -363,7 +364,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
               if (e.key === 'Escape') setQuery('');
             }}
             placeholder={tr('Masa ara', 'Search tables')}
-            inputProps={{ 'aria-label': 'Masa ara (masa numarası yazıp Enter)', inputMode: 'search', ...searchKeyboard }}
+            inputProps={{ 'aria-label': tr('Masa ara (masa numarası yazıp Enter)', 'Search tables (type a number and press Enter)'), inputMode: 'search', ...searchKeyboard }}
             InputProps={{
               startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
               endAdornment: query && <InputAdornment position="end">
@@ -417,7 +418,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
                 }
               }} aria-label={tr('Masa düzeni', 'Table layout')}>
                 <ToggleButton value="list" sx={{ minHeight: 44 }}>{tr('Sırayla', 'In order')}</ToggleButton>
-                <ToggleButton value="plan" title={query ? 'Aramada masalar sırayla gösterilir' : current === MINE ? 'Benim masalarım bütün bölümlerden sırayla gelir' : undefined} disabled={!!query || current === MINE} sx={{ minHeight: 44 }}>{tr('Salon planı', 'Floor plan')}</ToggleButton>
+                <ToggleButton value="plan" title={query ? tr('Aramada masalar sırayla gösterilir', 'Search results are listed in order') : current === MINE ? tr('Benim masalarım bütün bölümlerden sırayla gelir', 'My tables are listed from all sections') : undefined} disabled={!!query || current === MINE} sx={{ minHeight: 44 }}>{tr('Salon planı', 'Floor plan')}</ToggleButton>
               </ToggleButtonGroup>
               {planClosed && <Typography variant="body2" role="status" sx={{ color: ds.ink2 }}>{tr('Bu bölümün planı panelden kapatılmış.', 'The plan for this area is turned off in the panel.')}</Typography>}
           {handover && <FloorHandover {...handover} tickets={openTickets.map(row => row.ticket)} />}
@@ -442,7 +443,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
             <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => setFilter(v ?? 'ALL')} aria-label={tr('Diğer masa süzgeçleri', 'More table filters')} sx={{ maxWidth: '100%', overflowX: 'auto', '& button': { flexShrink: 0 } }}>
               {TABLE_FILTERS.filter((f) => f === 'ALL' || f === 'BILL' || f === 'ALERT').map((f) => (
                 <ToggleButton key={f} value={f} sx={{ px: 1.5, minHeight: 44 }}>
-                  {tr(TABLE_FILTER_LABEL[f], { ALL: 'All', OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'Alerts' }[f])}
+                  {tr(TABLE_FILTER_LABEL[f], FILTER_ENGLISH[f])}
                   {f === 'ALERT' && alertCount ? ` (${alertCount})` : ''}
                 </ToggleButton>
               ))}
@@ -457,16 +458,16 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
           {!areas.length ? (
             <EmptyState>
               <Typography variant="h6" fontWeight={700}>
-                Henüz salon tanımlı değil
+                {tr('Henüz salon tanımlı değil', 'No sections yet')}
               </Typography>
               <Typography color="text.secondary">
-                Bölüm ve masaları <b>Panel › Satış ekranı › Salon ve masalar</b> sayfasından ekleyin.
+                {tr('Bölüm ve masaları Panel › Satış ekranı › Salon ve masalar sayfasından ekleyin.', 'Add sections and tables in the back office.')}
               </Typography>
             </EmptyState>
           ) : shownView === 'plan' && area && area.tables.length ? (
             <PlanGrid onSeat={onSeat} reservationLabel={reservationLabel} area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} menuFor={(t) => menuFor(t, area)} dragFor={(t) => dragFor(t, area)} markOf={markOf} />
           ) : sortedTables.length ? (
-            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: { xs: 1, sm: 1.75 }, py: 1, gridTemplateColumns: { xs: 'repeat(auto-fill, minmax(min(100%, 150px), 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))', lg: 'repeat(auto-fill, minmax(190px, 1fr))' }, alignContent: 'start' }}>
+            <Box component="ul" aria-label={tr('Masalar', 'Tables')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: { xs: 1, sm: 1.75 }, py: 1, gridTemplateColumns: { xs: 'repeat(auto-fill, minmax(min(100%, 150px), 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))', lg: 'repeat(auto-fill, minmax(190px, 1fr))' }, alignContent: 'start' }}>
               {sortedTables.map(({ t, a }) => (
                 <li key={t.id}>
                   <TableCard onSeat={onSeat} reservation={reservationLabel(t)} table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} onMenu={menuFor(t, a)} drag={dragFor(t, a)} dropMark={markOf(t)} />
@@ -476,7 +477,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
           ) : (
             <EmptyState>
               <Typography color="text.secondary">
-                {query && listTables.length > 0 ? tr('Eşleşen masaları filtre gizliyor.', 'Matching tables are hidden by the filter.') : query ? `"${query}" ile eşleşen masa yok.` : filter !== 'ALL' ? `"${TABLE_FILTER_LABEL[filter]}" süzgecine uyan masa yok.` : current === MINE ? 'Garsonu olduğunuz açık masa yok. Masa açınca burada görünür.' : 'Bu bölümde masa yok. Panel › Satış ekranı › Salon ve masalar sayfasından ekleyin.'}
+                {query && listTables.length > 0 ? tr('Eşleşen masaları filtre gizliyor.', 'Matching tables are hidden by the filter.') : query ? tr('"{query}" ile eşleşen masa yok.', 'No tables match “{query}”.', { query }) : filter !== 'ALL' ? tr('"{filter}" süzgecine uyan masa yok.', 'No tables match the “{filter}” filter.', { filter: tr(TABLE_FILTER_LABEL[filter], FILTER_ENGLISH[filter]) }) : current === MINE ? tr('Garsonu olduğunuz açık masa yok. Masa açınca burada görünür.', 'You have no open tables. Tables you open appear here.') : tr('Bu bölümde masa yok. Panel › Satış ekranı › Salon ve masalar sayfasından ekleyin.', 'No tables in this section. Add them in the back office.')}
               </Typography>
               {toolsOpen && filter !== 'ALL' && <Button onClick={() => setFilter('ALL')} sx={{ minHeight: 44 }}>
                 {tr('Masa filtresini kaldır', 'Clear table filter')}
@@ -651,12 +652,13 @@ function PlanGrid({
   dragFor?(t: FloorTable): CardDrag | undefined;
   markOf?(t: FloorTable): DropMark | null;
 }) {
+  const { t: tr } = useLanguage();
   const columns = floorTracks(area, true);
   const rows = floorTracks(area, false);
   return (
     <Box
       role="group"
-      aria-label={`${area.name} krokisi`}
+      aria-label={tr('{name} krokisi', 'Floor plan: {name}', { name: area.name })}
       sx={{
         display: 'grid',
         gridTemplateColumns: columns.template,
@@ -759,16 +761,16 @@ export function TableCard({
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     stateLabel(state, TABLE_STATE_LABEL[state]),
     reservation?.text,
-    t.tickets.length > 1 ? `${t.tickets.length} adisyon` : null,
+    t.tickets.length > 1 ? tr('{n} adisyon', 'Tickets: {n}', { n: t.tickets.length }) : null,
     hidden ? masked : total ? fmtMoney(total) : null,
     state === 'EMPTY' && t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : null,
-    guests ? `${guests} kişi` : null,
-    minutes !== null ? `${durationText(minutes)} açık` : null,
-    settings.showWaiterOnCard && waiters ? `garson ${waiters}` : null,
-    locked ? `${locked.name ?? 'başka biri'} düzenliyor` : null,
-    ...warnings.map((w) => `uyarı: ${warningText(w, settings.staleMinutes)}`),
-    sinceLast !== null ? `son sipariş ${durationText(sinceLast)} önce` : null,
-    timer ? 'bekleme sınırı aşıldı' : null,
+    guests ? `${guests} ${tr('kişi', 'guests')}` : null,
+    minutes !== null ? tr('{time} açık', 'open for {time}', { time: terminalDuration(tr, minutes) }) : null,
+    settings.showWaiterOnCard && waiters ? `${tr('garson', 'waiter')} ${waiters}` : null,
+    locked ? tr('{name} düzenliyor', 'being edited by {name}', { name: locked.name ?? tr('başka biri', 'someone else') }) : null,
+    ...warnings.map((w) => `${tr('uyarı', 'warning')}: ${warningText(w, settings.staleMinutes)}`),
+    sinceLast !== null ? tr('son sipariş {time} önce', 'last order {time} ago', { time: terminalDuration(tr, sinceLast) }) : null,
+    timer ? tr('bekleme sınırı aşıldı', 'waiting limit exceeded') : null,
     printed ? tr('Hesap basıldı', 'Bill printed') : null,
     approval,
   ]
@@ -787,7 +789,7 @@ export function TableCard({
   const waited = timerMinutes(t.tickets, area.colorBase, now);
   const alerts = [
     approval,
-    timer ? (area.colorBase === 'LAST_ORDER' && last ? `${durationText(waited)} ${tr('sipariş yok', 'without an order')}` : tr('Bekleme sınırı aşıldı', 'Waiting limit passed')) : null,
+    timer ? (area.colorBase === 'LAST_ORDER' && last ? `${terminalDuration(tr, waited)} ${tr('sipariş yok', 'without an order')}` : tr('Bekleme sınırı aşıldı', 'Waiting limit passed')) : null,
     ...warnings.map((w) => warningText(w, settings.staleMinutes)),
   ].filter(Boolean);
   return (
@@ -861,7 +863,7 @@ export function TableCard({
             <Box component="span" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 18 : { xs: 18, sm: 21 }, lineHeight: 1.3, whiteSpace: 'nowrap', '@container (max-width: 130px)': { fontSize: 16 } }}>
               {hidden ? masked : fmtMoney(total)}
             </Box>
-            {minutes !== null && <Box component="span" sx={{ color: c.sub, whiteSpace: 'nowrap' }}>{durationText(minutes)}</Box>}
+            {minutes !== null && <Box component="span" sx={{ color: c.sub, whiteSpace: 'nowrap' }}>{terminalDuration(tr, minutes)}</Box>}
           </Box>
         )}
       </ButtonBase>
@@ -879,7 +881,7 @@ export function TableCard({
         </Button>
       )}
       {state === 'DIRTY' && (
-        <Button variant="contained" color="inherit" onClick={onClean} aria-label={`${t.name} temizlendi`} sx={{ position: 'absolute', insetInline: compact ? 12 : { xs: 12, sm: 16 }, bottom: compact ? 10 : { xs: 10, sm: 14 }, minHeight: 48, px: 1 }}>
+        <Button variant="contained" color="inherit" onClick={onClean} aria-label={tr('{name} temizlendi', '{name}: cleaned', { name: t.name })} sx={{ position: 'absolute', insetInline: compact ? 12 : { xs: 12, sm: 16 }, bottom: compact ? 10 : { xs: 10, sm: 14 }, minHeight: 48, px: 1 }}>
           {tr('Temizlendi', 'Cleaned')}
         </Button>
       )}
@@ -896,7 +898,7 @@ function OpenTicketRow({ ticket, label, now, membershipId, onOpen, staleMin }: {
   const warnings = ticketWarnings(ticket, now, staleMin);
   return (
     <li>
-      <ButtonBase onClick={onOpen} aria-label={`Adisyon ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}${ticket.paymentConflict && !ticket.hidden ? ', ' + warningText('PAYMENT_CONFLICT') : ''}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'start', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 1.5, rowGap: 0.25, alignItems: 'baseline', ...ring }}>
+      <ButtonBase onClick={onOpen} aria-label={`${tr('Adisyon', 'Ticket')} ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${terminalDuration(tr, minutes)}${ticket.paymentConflict && !ticket.hidden ? ', ' + warningText('PAYMENT_CONFLICT') : ''}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'start', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 1.5, rowGap: 0.25, alignItems: 'baseline', ...ring }}>
         <Typography fontWeight={700} noWrap>
           {label}
         </Typography>
@@ -904,7 +906,7 @@ function OpenTicketRow({ ticket, label, now, membershipId, onOpen, staleMin }: {
           {fmtMoney(ticket.total)}
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-          {ticketLabel(ticket)} · {durationText(minutes)}
+          {ticketLabel(ticket)} · {terminalDuration(tr, minutes)}
           {ticket.waiterName ? ` · ${ticket.waiterName}` : ''}
         </Typography>
         <Typography variant="caption" sx={{ color: other ? ds.crit : ds.ink3, textAlign: 'end' }}>

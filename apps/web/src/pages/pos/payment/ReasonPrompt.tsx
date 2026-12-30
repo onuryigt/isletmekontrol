@@ -4,6 +4,7 @@
  * ya da varsayılanlar), "Diğer" açıklama ister; onay düğmesi işlemin parasal
  * etkisini gösterir. Hata fırlatan gönderimde pencere açık kalır.
  */
+import { useLanguage } from '../terminalLanguage';
 import { touchKeyboardDevice } from '../keyboardPolicy';
 import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
@@ -71,6 +72,7 @@ export function ReasonPrompt({
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
+  const { t } = useLanguage();
   const noteRef = useRef<HTMLInputElement>(null);
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -128,7 +130,7 @@ export function ReasonPrompt({
           {children}
         </Box>}
         <Typography component="h3" sx={{ fontWeight: 700, mt: 1, mb: 1 }} id={`${titleId}-r`}>
-          Sebep
+          {t('Sebep', 'Reason')}
         </Typography>
         <Box role="radiogroup" aria-labelledby={`${titleId}-r`} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
           {reasons.map((r) => {
@@ -163,14 +165,14 @@ export function ReasonPrompt({
         </Box>
         {tried && missingReason && (
           <Typography variant="body2" sx={{ color: ds.crit, mt: 0.5 }} role="alert">
-            Sebep seçin.
+            {t('Sebep seçin.', 'Select a reason.')}
           </Typography>
         )}
-        <NoteKeyboard disabled={busy} value={note} onChange={setNote} label="Açıklama" maxLength={300} multiline>
+        <NoteKeyboard disabled={busy} value={note} onChange={setNote} label={t('Açıklama', 'Note')} maxLength={300} multiline>
           <TextField
             disabled={busy}
             inputRef={noteRef}
-            label={needsNote(reason) ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
+            label={needsNote(reason) ? t('Açıklama (zorunlu)', 'Note (required)') : t('Açıklama (isteğe bağlı)', 'Note (optional)')}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             fullWidth
@@ -178,7 +180,7 @@ export function ReasonPrompt({
             minRows={1}
             sx={{ mt: 2 }}
             error={tried && missingNote}
-            helperText={tried && missingNote ? 'Bu sebepte açıklama zorunlu.' : undefined}
+            helperText={tried && missingNote ? t('Bu sebepte açıklama zorunlu.', 'This reason requires a note.') : undefined}
             slotProps={{ htmlInput: { maxLength: 300 } }}
           />
         </NoteKeyboard>
@@ -208,10 +210,10 @@ export function ReasonPrompt({
         )}
         <Stack direction="row" spacing={1} sx={{ mt: 3 }}>
           <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
-            Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+            {t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
           </Button>
           <Button variant="contained" color={danger ? 'error' : 'primary'} onClick={() => void submit()} disabled={busy || !!blocked || !canSubmit} sx={{ flex: 2, minHeight: 52, fontWeight: 700 }}>
-            {busy ? 'Gönderiliyor…' : confirmLabel}
+            {busy ? t('Gönderiliyor…', 'Sending…') : confirmLabel}
           </Button>
         </Stack>
       </DialogContent>

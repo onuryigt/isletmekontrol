@@ -302,21 +302,21 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
   }, result => result);
   return <>
     <Box data-ticket-secondary><Row>
-      <Button variant="outlined" onClick={() => toggle(true)}>Mutfak ve fiş</Button>
-      {ticket && <Button startIcon={<PrintOutlinedIcon />} disabled={busy || disabled || recentPrints.has(billKey)} onClick={() => command({ type: 'PRINT_BILL' })}>Hesap yazdır</Button>}
+      <Button variant="outlined" onClick={() => toggle(true)}>{tr('Mutfak ve fiş', 'Kitchen and receipt')}</Button>
+      {ticket && <Button startIcon={<PrintOutlinedIcon />} disabled={busy || disabled || recentPrints.has(billKey)} onClick={() => command({ type: 'PRINT_BILL' })}>{tr('Hesap yazdır', 'Print bill')}</Button>}
       <DrawerShortcut />
     </Row></Box>
     <Row>
-      {print && <small data-ticket-secondary={!print.pending && !print.printed && !print.failed ? '' : undefined}>Bekliyor {print.pending} · Basıldı {print.printed} · Hata {print.failed}</small>}
-      {(print?.noBridge || !!status?.warnings.length) && <strong role="alert">{print?.noBridge ? 'Köprü yok · Mutfağa gitmedi' : status?.warnings[0]}</strong>}
-      {print?.failures.map(f => <strong key={f.id}>{f.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · ' + f.printerName : f.retrying ? 'Otomatik baskı tekrarı bekleniyor · ' + f.printerName : f.errorCode}</strong>)}
-      {!ticket?.tableId && summary?.courses.filter(c => c.ready).map(c => <strong key={c.number}>{c.name} hazır</strong>)}
+      {print && <small data-ticket-secondary={!print.pending && !print.printed && !print.failed ? '' : undefined}>{tr('Bekliyor {a} · Basıldı {b} · Hata {c}', 'Waiting {a} · Printed {b} · Failed {c}', { a: print.pending, b: print.printed, c: print.failed })}</small>}
+      {(print?.noBridge || !!status?.warnings.length) && <strong role="alert">{print?.noBridge ? tr('Köprü yok · Mutfağa gitmedi', 'No print bridge · Not sent to kitchen') : status?.warnings[0]}</strong>}
+      {print?.failures.map(f => <strong key={f.id}>{f.errorCode === 'DELIVERY_UNKNOWN' ? tr('Teslim belirsiz', 'Delivery unknown') + ' · ' + f.printerName : f.retrying ? tr('Otomatik baskı tekrarı bekleniyor', 'Waiting for automatic reprint') + ' · ' + f.printerName : f.errorCode}</strong>)}
+      {!ticket?.tableId && summary?.courses.filter(c => c.ready).map(c => <strong key={c.number}>{tr('{name} hazır', '{name} ready', { name: c.name })}</strong>)}
     </Row>
     {!open && <><ErrorAlert error={error} />{notice && <Alert onClose={() => tell('')}>{notice}</Alert>}</>}
     {!open && askNumber && <Row>
-      <TextField size="small" label="Sipariş zil numarası" value={number} onChange={e => numbered(e.target.value)} />
-      <Button disabled={disabled || busy || !number.trim()} onClick={saveNumber}>Zili kaydet</Button>
-      <Button onClick={() => dismiss(true)}>Sonra sor</Button>
+      <TextField size="small" label={tr('Sipariş zil numarası', 'Order buzzer number')} value={number} onChange={e => numbered(e.target.value)} />
+      <Button disabled={disabled || busy || !number.trim()} onClick={saveNumber}>{tr('Zili kaydet', 'Save buzzer')}</Button>
+      <Button onClick={() => dismiss(true)}>{tr('Sonra sor', 'Ask later')}</Button>
     </Row>}
     <Dialog open={open} onClose={() => toggle(false)} fullWidth maxWidth="md">
       <DialogTitle>Mutfak ve fiş {ticket && '#' + ticket.number}</DialogTitle>

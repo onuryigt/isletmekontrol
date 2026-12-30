@@ -39,7 +39,9 @@ export interface ColorRule {
   color: string;
 }
 
-export const POS_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+/** Ayar yapılmamış işletmenin açık dilleri. Sonra eklenenler (`de`, `fr`, `ar`, `es`) panelden açılır. */
+const FIRST_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+export const POS_LANGUAGES = [...FIRST_LANGUAGES, 'de', 'fr', 'ar', 'es'] as const;
 export type PosLanguage = typeof POS_LANGUAGES[number];
 
 export interface PosSettingsValues {
@@ -149,7 +151,7 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Sunucuya ulaşılamadığında ya da eski sunucuda (POS-1 davranışı). */
 export const DEFAULT_SETTINGS: PosSettingsValues = {
-  languages: [...POS_LANGUAGES],
+  languages: [...FIRST_LANGUAGES],
   selfServiceTable: tx('Self Servis'),
   tableSales: true,
   looseRefund: false,
@@ -334,6 +336,8 @@ export interface TerminalSettings {
   profile: { id: string; name: string } | null;
   bridge: { id: string; name: string } | null;
   settings: PosSettingsValues;
+  /** Açık kasa dillerinin tam listesi; `settings.languages` eski ekranın bildikleridir. Eski sunucu göndermez. */
+  languages?: PosLanguage[];
   source: Record<SettingKey, SettingSource>;
   version: string;
   /** Giriş yapan personelin ek yetkileri (yalnız `/pos/terminal/settings`). */

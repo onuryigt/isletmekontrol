@@ -1,4 +1,5 @@
 import { additionalText, isAdditionalLocale, type AdditionalLocale } from './terminalAdditional';
+import { dailyText } from './terminalDaily';
 import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
@@ -926,5 +927,5 @@ export function translate(language: PosLanguage | AdditionalLocale, tr: string, 
     return additionalText(language, english) ?? english;
   }
   const index = { nl: 0, ru: 1, uz: 2, pl: 3, ro: 4, sr: 5 }[language];
-  return words[english]?.[index] ?? tr;
+  return words[english]?.[index] ?? dailyText(language, english) ?? tr;
 }

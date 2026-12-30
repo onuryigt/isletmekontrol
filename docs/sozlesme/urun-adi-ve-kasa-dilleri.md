@@ -1,6 +1,6 @@
 # Ürün adı ve kasa dilinde Almanca, Fransızca, Arapça, İspanyolca: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Yeni diller `de`, `fr`, `ar`, sonra eklenen `es`. Aşağıda `de`, `fr`, `ar` için yazılan her kural `es` için de geçerlidir; `es` yalnız bayrak listelerinde varsa gönderilir. Bugünkü ekran ve çevrimdışı kalan eski cihaz değişmeden çalışır; yeni göç yoktur.
+Sunucu hazır. Kasa ekranı `de`, `fr`, `ar`, `es` dillerini gösterir (4. bölüm); ürün adı düzenleme ekranı ve basılı menü için aşağıdaki işler ayrıca denetlenmelidir. Yeni diller `de`, `fr`, `ar`, sonra eklenen `es`. Aşağıda `de`, `fr`, `ar` için yazılan her kural `es` için de geçerlidir; `es` yalnız bayrak listelerinde varsa gönderilir. Bugünkü ekran ve çevrimdışı kalan eski cihaz değişmeden çalışır; yeni göç yoktur.
 
 **Yetenek bayrakları**
 
@@ -85,6 +85,8 @@ Terminal iki liste alır:
 - Yeni ekran kökteki `languages` alanını okur, yoksa `settings.languages`.
 - `settings.languages` eski ekran içindir: bilmediği diller çıkarılmıştır; varsayılan onlardan biriyse Türkçe başa geçer.
 - Panel uçlarında (`GET /pos/settings`, profiller) ayar katmanı tam listedir. Bugünkü panel bilmediği dili adsız gösterir, kaydederken silmez.
+
+**Kasa ekranının kapsamı.** Dört dil panelden açılınca kasanın dil seçicisine gelir; Arapçada ekran sağdan sola döner, tuş takımı ve tutarlar soldan sağa kalır. Giriş, masa planı, ürün seçimi, sepet, ödeme, bölme, ödeme geçmişi ve bağlantı uyarıları on bir dilde eksiksizdir (`terminalDaily.test.tsx` bu dosyalarda dile bağlanmamış metin bırakmaz). Mutfak ve fiş penceresinin içi, indirim, ikram, taşıma, paket servis ve gün sonu pencerelerinin bir bölümü bütün yabancı dillerde hâlâ Türkçedir. Ödeme yöntemi ve sebep adları işletmenin yazdığı gibi görünür.
 
 **Hata dili.** Terminal her isteğe kasada seçilen dili `Accept-Language` başlığıyla koymalıdır (bugün panelin dilini gönderiyor). `tr, en, de, fr, es, ru, ar` için ileti o dilde döner; `nl, uz, pl, ro, sr` için sunucu çevirisi yoktur, Türkçe döner. Hata kodu ve durum kodu dile göre değişmez.
 

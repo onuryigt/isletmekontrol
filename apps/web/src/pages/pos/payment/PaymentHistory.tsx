@@ -4,6 +4,7 @@
  * ödemede "Sil" (sebep + gerekirse yönetici onayı) ve "Yöntemi düzelt";
  * kasası sayılmış ödemede ikisinin yerine "İade et".
  */
+import { personLabel, useLanguage } from '../terminalLanguage';
 import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 
 import { useDs } from '../../../design/ds';
@@ -34,6 +35,7 @@ export function PaymentHistory({
   onWait?(p: TicketPayment): void;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const tone: Record<PaymentStatus, { bg: string; fg: string }> = {
     SUCCESS: { bg: ds.goodSoft, fg: ds.good },
     PENDING: { bg: ds.warnSoft, fg: ds.warn },
@@ -45,11 +47,11 @@ export function PaymentHistory({
   if (!payments.length)
     return (
       <Typography variant="body2" color="text.secondary" sx={{ px: 1.5, py: 2 }}>
-        Henüz ödeme alınmadı.
+        {t('Henüz ödeme alınmadı.', 'No payments yet.')}
       </Typography>
     );
   return (
-    <Box component="ul" aria-label="Ödeme geçmişi" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+    <Box component="ul" aria-label={t('Ödeme geçmişi', 'Payment history')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
       {payments.map((p) => {
         const st = paymentStatus(p);
         const undo = editable && st === 'VOIDED' && restore?.(p);
@@ -57,17 +59,17 @@ export function PaymentHistory({
         const detail = [
           p.takenByName,
           timeOf(p.createdAt),
-          p.mode && p.mode !== 'FULL' ? MODE_LABEL[p.mode] : null,
-          p.splitLabel ?? (p.splitPart && p.splitOf ? `Kişi ${p.splitPart}/${p.splitOf}` : null),
+          p.mode && p.mode !== 'FULL' ? t(MODE_LABEL[p.mode], { AMOUNT: 'Partial', ITEMS: 'By item', SPLIT: 'Split' }[p.mode]) : null,
+          p.splitLabel ? personLabel(t, p.splitLabel) : (p.splitPart && p.splitOf ? t('Kişi {n}', 'Person {n}', { n: `${p.splitPart}/${p.splitOf}` }) : null),
           p.foreign ? fmtMoney(p.foreign.amount, p.foreign.code) + ' × ' + p.foreign.rate.toLocaleString('tr-TR', { maximumFractionDigits: 6 }) : null,
-          p.tendered ? `alınan ${fmtMoney(p.tendered, currency)}` : null,
-          p.change ? `para üstü ${fmtMoney(p.change, currency)}` : null,
+          p.tendered ? `${t('alınan', 'received')} ${fmtMoney(p.tendered, currency)}` : null,
+          p.change ? `${t('para üstü', 'change returned')} ${fmtMoney(p.change, currency)}` : null,
           p.cardLast4 ? `•••• ${p.cardLast4}` : null,
-          p.authCode ? `onay ${p.authCode}` : null,
-          p.partyName ? `cari: ${p.partyName}` : null,
-          p.staffName ? `personel: ${p.staffName}` : null,
-          p.reason ? `sebep: ${p.reason}` : null,
-          p.edited ? 'düzeltildi' : null,
+          p.authCode ? `${t('onay', 'approval')} ${p.authCode}` : null,
+          p.partyName ? `${t('cari', 'account')}: ${p.partyName}` : null,
+          p.staffName ? `${t('personel', 'staff')}: ${p.staffName}` : null,
+          p.reason ? `${t('sebep', 'reason')}: ${p.reason}` : null,
+          p.edited ? t('düzeltildi', 'corrected') : null,
         ].filter(Boolean);
         return (
           <Box component="li" key={p.id} sx={{ px: 1.5, py: 1, borderBottom: `1px solid ${ds.line}`, opacity: gone ? 0.65 : 1 }}>
@@ -75,13 +77,13 @@ export function PaymentHistory({
               <Typography sx={{ fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>
                 {p.name}
               </Typography>
-              <Chip size="small" label={STATUS_LABEL[st]} sx={{ bgcolor: tone[st].bg, color: tone[st].fg, fontWeight: 700 }} />
+              <Chip size="small" label={t(STATUS_LABEL[st], { SUCCESS: 'Successful', PENDING: 'Pending', FAILED: 'Failed', VOIDED: 'Deleted', PENDING_DEVICE_VOID: 'Waiting for device cancellation', RETURNED: 'Refunded' }[st])} sx={{ bgcolor: tone[st].bg, color: tone[st].fg, fontWeight: 700 }} />
               <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', textDecoration: gone ? 'line-through' : 'none' }}>
                 {fmtMoney(p.amount, currency)}
                 {p.tip ? (
                   <Box component="span" sx={{ color: ds.ink2, fontWeight: 500 }}>
                     {' '}
-                    + {fmtMoney(p.tip, currency)} bahşiş
+                    + {fmtMoney(p.tip, currency)} {t('bahşiş', 'tip')}
                   </Box>
                 ) : null}
               </Typography>
@@ -96,33 +98,33 @@ export function PaymentHistory({
             )}
             {st === 'VOIDED' && (p.voidedByName || p.voidReason) && (
               <Typography variant="body2" sx={{ color: ds.ink3 }}>
-                Silen: {p.voidedByName ?? '—'}
+                {t('Silen', 'Deleted by')}: {p.voidedByName ?? '—'}
                 {p.voidReason ? ` · ${p.voidReason}` : ''}
               </Typography>
             )}
-            {undo && <Button variant="outlined" onClick={undo} aria-label={`${p.name} ${fmtMoney(p.amount, currency)} ödemesini geri al`} sx={{ mt: 1, minHeight: 48 }}>
-              Geri al
+            {undo && <Button variant="outlined" onClick={undo} aria-label={t('{payment} ödemesini geri al', 'Undo payment: {payment}', { payment: `${p.name} ${fmtMoney(p.amount, currency)}` })} sx={{ mt: 1, minHeight: 48 }}>
+              {t('Geri al', 'Undo')}
             </Button>}
             {editable && (st === 'SUCCESS' || st === 'PENDING') && (
               <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
                 {st === 'PENDING' && onWait && (
                   <Button size="small" variant="outlined" color="inherit" onClick={() => onWait(p)} sx={{ minHeight: 44, borderColor: ds.line2 }}>
-                    Terminal durumu
+                    {t('Terminal durumu', 'Terminal status')}
                   </Button>
                 )}
                 {st === 'SUCCESS' && !p.returnable && onEdit && !SPECIAL_KINDS.has(p.kind) && (
-                  <Button size="small" variant="outlined" color="inherit" onClick={() => onEdit(p)} aria-label={`${p.name} ${fmtMoney(p.amount, currency)} yöntemini düzelt`} sx={{ minHeight: 44, borderColor: ds.line2 }}>
-                    Yöntemi düzelt
+                  <Button size="small" variant="outlined" color="inherit" onClick={() => onEdit(p)} aria-label={t('{payment} yöntemini düzelt', 'Correct method: {payment}', { payment: `${p.name} ${fmtMoney(p.amount, currency)}` })} sx={{ minHeight: 44, borderColor: ds.line2 }}>
+                    {t('Yöntemi düzelt', 'Correct method')}
                   </Button>
                 )}
                 {p.returnable && onReturn && (
-                  <Button size="small" variant="outlined" color="error" onClick={() => onReturn(p)} aria-label={`${p.name} ${fmtMoney(p.amount, currency)} ödemesini iade et`} sx={{ minHeight: 44 }}>
-                    İade et
+                  <Button size="small" variant="outlined" color="error" onClick={() => onReturn(p)} aria-label={t('{payment} ödemesini iade et', 'Refund payment: {payment}', { payment: `${p.name} ${fmtMoney(p.amount, currency)}` })} sx={{ minHeight: 44 }}>
+                    {t('İade et', 'Refund')}
                   </Button>
                 )}
                 {st === 'SUCCESS' && !p.returnable && onVoid && (
-                  <Button size="small" variant="outlined" color="error" onClick={() => onVoid(p)} aria-label={`${p.name} ${fmtMoney(p.amount, currency)} ödemesini sil`} sx={{ minHeight: 44 }}>
-                    Sil
+                  <Button size="small" variant="outlined" color="error" onClick={() => onVoid(p)} aria-label={t('{payment} ödemesini sil', 'Delete payment: {payment}', { payment: `${p.name} ${fmtMoney(p.amount, currency)}` })} sx={{ minHeight: 44 }}>
+                    {t('Sil', 'Delete')}
                   </Button>
                 )}
               </Stack>

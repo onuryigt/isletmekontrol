@@ -502,7 +502,7 @@ describe('E08 · satış ekranı', () => {
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Self service' }));
-    await screen.findByText(/Bekliyor 0 · Basıldı 0/);
+    await screen.findByText(/Waiting 0 · Printed 0/);
     await userEvent.keyboard('{F7}');
     const dialog = within(await screen.findByRole('dialog', { name: 'Course pending' }));
     for (const name of ['Send', 'Skip', 'Cancel', 'Void item · Ürün bir']) expect(dialog.getByText(name)).toBeVisible();
@@ -567,7 +567,8 @@ describe('E08 · satış ekranı', () => {
   });
 
   it('A·S-01/06 ve X-01/01–06 · seçilen dil PIN ve gezinmede uygulanır', async () => {
-    mount({}, true);
+    const all = { ...cfg, settings: { ...cfg.settings, languages: [...POS_LANGUAGES] } };
+    mount({ 'GET /pos/terminal': { terminal, staff: [staff], settings: all }, 'GET /pos/terminal/settings': all }, true);
     await userEvent.click(await screen.findByRole('button', { name: 'Dil seç' }));
     for (const code of POS_LANGUAGES) expect(screen.getByRole('menuitem', { name: languageNames[code] })).toBeVisible();
     await userEvent.click(screen.getByText('Русский'));
@@ -576,7 +577,8 @@ describe('E08 · satış ekranı', () => {
     expect(localize([{ name: 'Su', nameI18n: { ru: 'Вода' } }], 'ru')[0].name).toBe('Вода');
     for (const word of ['Tables', 'Course pending', 'Basket', 'Void item', 'Send and leave', 'Shift']) {
       const translations = POS_LANGUAGES.map(l => translate(l, 'Türkçe', word));
-      expect(translations.slice(2)).not.toContain(word);
+      // Fransızca "Tables" İngilizceyle aynı yazılır.
+      expect(translations.filter((_, i) => i > 1 && !(word === 'Tables' && POS_LANGUAGES[i] === 'fr'))).not.toContain(word);
       expect(translations[1]).toBe(word);
     }
   });
