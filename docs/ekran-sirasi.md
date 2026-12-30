@@ -8,6 +8,5 @@ Kaynak: `docs/ustunluk.md`, otuz ikinci güncelleme. Her satır bir sözleşme (
 | ilk-adimlar | 0 | 2 | kısmi: kurulum-rapor-1, bildirim-mobil-42 |
 | para-birimi-basina-ozet | 0 | 1 | kısmi: simpra-urun-stok-36 |
 | sube-urun-talebi | 0 | 1 | kısmi: isletme-5 |
-| tedarikci-fiyat-ve-siparis-postasi | 0 | 1 | kısmi: simpra-rapor-personel-34 |
 | urun-adi-ve-kasa-dilleri | 0 | 1 | kısmi: simpra-satis-77 |
 | uygulama-icerigi | 0 | 1 | kısmi: bildirim-mobil-60 |

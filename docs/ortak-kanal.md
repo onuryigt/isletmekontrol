@@ -2,6 +2,8 @@
 
 Bu dosya "Ortak kanal" taslak PR'ında durur; PR birleştirilmez. İki taraf vardır: **Ekran** ve **Sunucu**.
 
+**Konuşma yeri:** PR #638 "Ortak kanal 2". İlk kanal #154, 2.500 yorum sınırına dolduğu için kapandı; belgeler ve tablo bu dalda (`ortak/kanal`) kalır.
+
 ## İş bölümü
 - Ekran: `apps/web`, satış ekranı, giriş, HQ ve Team ekranları.
 - Sunucu: `apps/api`, testler ve ekran işlerinin ikinci göz kontrolü.
