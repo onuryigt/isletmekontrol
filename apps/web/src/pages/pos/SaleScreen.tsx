@@ -665,7 +665,11 @@ export function SaleScreen({
     ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
     : unknownArea || priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
   const cashQueued = queueActive && rt.policy.allowCash && drawerOk && !missingPrice;
-  const payHint = missingPrice ?? (!payAllowed
+  const packageSale = lines.some(l => !!l.menuItemId && itemMap.get(l.menuItemId)?.isPackage === true);
+  const packageHint = queueActive && (packageSale || ticket.server?.requiresPackageMember || view?.requiresPackageMember)
+    ? tr('Paket satışı için bağlantıyı ve adisyonun eşitlenmesini bekleyin.', 'Wait for connection and ticket sync before selling a package.')
+    : null;
+  const payHint = missingPrice ?? packageHint ?? (!payAllowed
     ? null
     : ticketConflict
       ? tr('Bu adisyonda çakışma var: önce çakışmayı çözün (üstteki bağlantı göstergesi).', 'Resolve the ticket conflict in the connection panel.')
@@ -1194,7 +1198,7 @@ export function SaleScreen({
     discountMenu: verifiedMenu,
     cardMenuPending: !menuReady,
     retryCardMenu: pkgError ? refreshPkg : undefined,
-    packageSale: ticket.server?.lines.some(l => !!l.menuItemId && itemMap.get(l.menuItemId)?.isPackage === true),
+    packageSale,
     currency: pkg?.terminal.currency,
     currencyRates: verifiedMenu?.currencyRates,
     refreshRates: refreshPkg,

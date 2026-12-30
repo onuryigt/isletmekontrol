@@ -451,3 +451,18 @@ it('çevrimiçi satışta cihaz yazma hatasını açıklar, depoya yazılmayan �
   expect(await screen.findByRole('button', { name: /^Çay, 1 adet/ })).toBeVisible();
   await waitFor(() => expect(srv.applied).toHaveLength(1));
 });
+
+it('yerel paket satışı nakit açık olsa bile eşitlemeyi bekler', async () => {
+  const srv = offlineServer({ replay: true, allowCash: true, drawerOpen: true,
+    menu: { ...pkg, items: pkg.items.map(item => ({ ...item, isPackage: true })) } });
+  renderPos(srv, { signedIn: true });
+  await screen.findByRole('button', { name: /^Çay, ₺/ });
+  srv.net.down = true;
+  await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+  expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+  await userEvent.keyboard('{F8}');
+  expect(screen.getAllByText(/Paket satışı için bağlantıyı/).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull();
+  expect(srv.applied).toHaveLength(0);
+});

@@ -198,6 +198,11 @@ function onlineRates(d: PaymentDeps) {
     ? d.currencyRates : undefined;
 }
 
+// Yerel satışta üye ve paket hakları sunucudan doğrulanamaz.
+function packagePayment(d: PaymentDeps) {
+  return !!(d.packageSale || d.server?.requiresPackageMember || d.view?.requiresPackageMember);
+}
+
 function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
   const current = d.queue?.active && d.view ? d.view : d.server;
   if (!current || repeatedPayment(current) || inconsistentService(current) || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
@@ -411,6 +416,8 @@ export function usePayments(d: PaymentDeps) {
     }
   }
   const amounts = amountsOf(t);
+  const packagePaused = packagePayment(d) && (queued || !d.online);
+  const packageWarning = tr('Paket satışı için bağlantıyı ve adisyonun eşitlenmesini bekleyin.', 'Wait for connection and ticket sync before selling a package.');
   // Eşitleme, yerel kimliği ve sürümü kuyruk boşalmadan önce değiştirebilir.
   const syncing = step?.offline && t && sameSale(step.ticket, t, d) &&
     paymentScopeValid({ ...step.ticket, id: t.id, version: t.version }, step.method, d);
@@ -444,7 +451,7 @@ export function usePayments(d: PaymentDeps) {
   if (step && !step.currencyChanged && currencyChanged(step, d)) {
     setStep({ ...step, currencyChanged: true, expired: true });
   } else if (step && !step.expired && !paying && !waitingItems) {
-    if (step.tip && tipAuthorizationRequired(step.method) && !s.tipsEnabled) {
+    if ((packagePaused && step.method.kind === 'CASH') || (step.tip && tipAuthorizationRequired(step.method) && !s.tipsEnabled)) {
       setStep({ ...step, expired: true });
     } else if (step.offline) {
       if (!syncing || !t || (!queued && !checkingCard && (step.matchLater || !d.online || !d.queue?.allowCash))) {
@@ -458,7 +465,7 @@ export function usePayments(d: PaymentDeps) {
       setStep({ ...step, expired: true });
     }
   }
-  const paymentWarning = step?.currencyChanged
+  const paymentWarning = packagePaused && step?.method.kind === 'CASH' ? packageWarning : step?.currencyChanged
     ? tr('Para birimi değişti. Tutarı kontrol edip ödeme ekranını yeniden açın.', 'Currency changed. Check the amount and reopen payment.')
     : step?.expired && d.queue?.shared && t && sameSale(step.ticket, t, d) &&
     amountsOf(t).remaining < amountsOf(step.ticket).remaining
@@ -476,6 +483,7 @@ export function usePayments(d: PaymentDeps) {
     if (!t) return 'Adisyon yükleniyor.';
     if (repeatedPayment(t)) return CHECK_HISTORY;
     if (t.status !== 'OPEN') return 'Adisyon açık değil.';
+    if (packagePaused) return packageWarning;
     if (queued && t.needsGuestCount) return 'Servis bedeli için kişi sayısını girin.';
     if (inconsistentService(t)) return 'Net tutar doğrulanamadı. Ödeme almayın.';
     if (t.localPriceIssue) return d.queue?.cashBlock ?? 'Net tutar doğrulanamadı. Ödeme almayın.';
@@ -487,12 +495,12 @@ export function usePayments(d: PaymentDeps) {
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, queued, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft, d.queue?.cashBlock]);
+  }, [t, queued, packagePaused, packageWarning, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft, d.queue?.cashBlock]);
 
   /** POS-10b: kuyruk kipinde bu yöntemle (null: ödeme ekranı) ödeme alınabilir mi. */
   const offlineOk = (m: Method | null): boolean => {
     const q = ref.current.queue;
-    if (!q?.active || !m) return false;
+    if (!q?.active || !m || packagePayment(ref.current)) return false;
     if (m.kind === 'CASH') return q.allowCash;
     return q.cardLater && m.allowCloseWithoutIntegration !== false && CARD_LATER_KINDS.has(m.kind);
   };
@@ -597,6 +605,9 @@ export function usePayments(d: PaymentDeps) {
       const hubCash = method.kind === 'CASH' && !!dd.queue?.hubCash;
       const viaQueue = (!!dd.queue?.active || hubCash || recordCard) && !!dd.runPay;
       const checkRate = () => {
+        if (!cardTaken && packagePayment(ref.current) && (ref.current.queue?.active || !ref.current.online)) {
+          throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
+        }
         if ((method.kind === 'CASH' || method.kind === 'ACCOUNT') && dd.currency !== ref.current.currency) {
           throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
         }
@@ -675,7 +686,7 @@ export function usePayments(d: PaymentDeps) {
               throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
             }
             return dd.runPay
-              ? dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, card: CARD_LATER_KINDS.has(method.kind), cashMethod: method.kind === 'CASH', cashFallback: method.kind === 'CASH' && !a && !extra.foreign, label })
+              ? dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, card: CARD_LATER_KINDS.has(method.kind), cashMethod: method.kind === 'CASH', cashFallback: method.kind === 'CASH' && !a && !extra.foreign && !packagePayment(dd), label })
               : { ticket: await dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand) };
           },
           override?.label ?? `${method.name} · ${fmtMoney(intent.amount, dd.currency)}`,
@@ -833,6 +844,7 @@ export function usePayments(d: PaymentDeps) {
       tried.current = false;
       // İstemci engeli: tutar kalandan fazla olamaz (sunucu da 422 verir).
       if (intent.amount > amounts.remaining) return ref.current.notify({ severity: 'error', text: `Tutar kalandan fazla olamaz (kalan ${fmtMoney(amounts.remaining, ref.current.currency)}).` });
+      if (packagePaused) return ref.current.notify({ severity: 'warning', text: packageWarning });
       // POS-10b: kuyruk kipinde yalnız nakit (ve ayarla kart "sonra eşle"); hep pencereyle (para üstü / eşleme uyarısı).
       if (ref.current.queue?.active) {
         if (!offlineOk(m)) return ref.current.notify({ severity: 'warning', text: m.kind === 'CASH' && ref.current.queue.cashBlock ? ref.current.queue.cashBlock : `İnternet gerekli: ${m.name} ile ödeme bağlantı gelince alınır. Çevrimdışıyken yalnız nakit alınır.` });
@@ -918,7 +930,7 @@ export function usePayments(d: PaymentDeps) {
       }
       proceed();
     },
-    [amounts.remaining, s.confirmPayment, pay, closeAll, onDrawer, checkPackageCard, beginStage, needsMember],
+    [amounts.remaining, s.confirmPayment, pay, closeAll, onDrawer, checkPackageCard, beginStage, needsMember, packagePaused, packageWarning],
   );
 
   /** Tutarın kaynağı: kuyruk kipinde iyimser görünüm. */

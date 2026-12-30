@@ -1187,6 +1187,7 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "Membership verified": ["Mitgliedschaft bestätigt", "Adhésion vérifiée", "تم التحقق من العضوية", "Membresía verificada"],
   "Save and attach": ["Speichern und zuordnen", "Enregistrer et associer", "حفظ وربط", "Guardar y vincular"],
   "No membership found. Correct the details or select New member.": ["Mitgliedschaft nicht gefunden. Angaben korrigieren oder Neues Mitglied wählen.", "Adhésion introuvable. Corrigez les données ou choisissez Nouveau membre.", "لم نجد عضوية. صحّح البيانات أو اختر عضوًا جديدًا.", "No se encontró la membresía. Corrige los datos o selecciona Nuevo miembro."],
+  "Wait for connection and ticket sync before selling a package.": ["Vor dem Paketverkauf auf Verbindung und Synchronisierung des Bons warten.", "Attendez la connexion et la synchronisation de la note avant de vendre un forfait.", "انتظر الاتصال ومزامنة الفاتورة قبل بيع الباقة.", "Espera a que haya conexión y se sincronice la cuenta antes de vender un paquete."],
 };
 
 export function isAdditionalLocale(code: string): code is AdditionalLocale {
