@@ -65,7 +65,7 @@ import {
   BUCKETS,
   type CatalogEntry,
   cellsForCurrency,
-  datePresets,
+  datePresets, presetNow,
   dayPresets,
   DIMS,
   GROUP_BY,
@@ -358,7 +358,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   const daily = slug === 'ledger' || slug === 'ledger-receipts' || (slug === 'matrix' && !auto && bucket === 'day');
   const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
   const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : trend ? 1830 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
-  const presets = datePresets().filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
+  const presets = datePresets(presetNow(result?.businessDay)).filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
   const choice = (key: string, label: string, checked: boolean, yes?: string, no?: string) =>
     <FormControlLabel label={label} control={<Checkbox checked={checked} onChange={e => set({ [key]: e.target.checked ? yes : no })}/>}/>;
   const [now] = useState(() => new Date().toTimeString().slice(0,5));
@@ -416,7 +416,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
             <ReportSelection title={translate('Entegrasyonlar')} value={v('integrations')} options={options?.integrations ?? []} onChange={integrations => set({ integrations })}/>
           </> : <Button onClick={() => set({dim:'product'})}>{translate('Kategorileri ürünlere genişlet')}</Button>}
           {weekly ? <Chip label={translate('En fazla 7 gün')} onDelete={() => set({ weekly: undefined })}/> : <Button onClick={() => {
-            const last = v('to') || datePresets()[0].to;
+            const last = v('to') || presets[0].to;
             set({bucket:'day', dim:'product', weekly:'yes', measure:undefined, methods:undefined, integrations:undefined, from:new Date(Date.parse(last)-6*86400000).toISOString().slice(0,10), to:last});
           }}>{translate('7 günlük ürün tablosu')}</Button>}
         </>}

@@ -32,6 +32,7 @@ import { ROLE_LABEL } from '../settings';
 import { channelOf } from './board';
 import { courseName, UNSKIP_WINDOW_MS } from './courses';
 import { PosKitchenEventsService } from './kitchen-events.service';
+import { latestBusinessDay } from '../../sales/business-day';
 import { kitchenRange, REPORT_BRANCH } from './kitchen-report';
 import { PosKitchenService } from './kitchen.service';
 
@@ -482,7 +483,8 @@ export class PosKdsService {
       const allowed = branches.filter((b) => access.coversBranch('POS_MANAGE', b) || access.coversBranch('SALES_VIEW', b));
       if (q.branchId && !allowed.length) throw new ForbiddenException('Bu şubenin mutfak raporunu görme yetkiniz yok.');
       const { from, to } = kitchenRange(q, allowed[0]);
-      if (!allowed.length) return { from, to, products: [], stations: [], total: { count: 0, avgPrepSec: null, late: 0 } };
+      const today = await latestBusinessDay(tx, allowed.map((b) => b.id), new Date());
+      if (!allowed.length) return { from, to, today, products: [], stations: [], total: { count: 0, avgPrepSec: null, late: 0 } };
       const items = await tx.posKitchenItem.findMany({
         where: { branchId: { in: allowed.map((b) => b.id) }, status: { in: ['READY', 'SERVED'] }, readyAt: { gte: from, lte: to }, sentAt: { not: null } },
         select: { menuItemId: true, name: true, stationId: true, sentAt: true, readyAt: true },
@@ -514,7 +516,7 @@ export class PosKdsService {
       }
       const out = (m: Map<string, Acc & { label: string; extra?: object }>) =>
         [...m.values()].map((a) => ({ name: a.label, ...a.extra, count: a.count, avgPrepSec: Math.round(a.sum / a.count), maxPrepSec: a.max, late: a.late })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'tr'));
-      return { from, to, products: out(products), stations: out(byStation), total: { count: total.count, avgPrepSec: total.count ? Math.round(total.sum / total.count) : null, late: total.late } };
+      return { from, to, today, products: out(products), stations: out(byStation), total: { count: total.count, avgPrepSec: total.count ? Math.round(total.sum / total.count) : null, late: total.late } };
     });
   }
 }

@@ -21,7 +21,7 @@ export const isReaderFile = (f: File) => /^image\/|^application\/pdf$/.test(f.ty
 /** Okumadan önce sorulacak bir şey var mı? Eski sunucuda yoktur: belge seçilince okunur. */
 export const asksBeforeRead = (s: InvoiceReaderStatus | undefined) => !!s?.enabled && (!!s.models?.length || !!s.ownKey);
 
-export function InvoiceReadCard({ file, status, busy, disabled, done, replaces, onRead, onClear }: {
+export function InvoiceReadCard({ file, status, busy, disabled, done, replaces, canLeave, onRead, onClear }: {
   file: File;
   status: InvoiceReaderStatus;
   busy: boolean;
@@ -30,6 +30,8 @@ export function InvoiceReadCard({ file, status, busy, disabled, done, replaces, 
   done: boolean;
   /** Formda okumanın yerine geçeceği kalem var. */
   replaces: boolean;
+  /** Okuma sunucuda sürüyor: sayfadan çıkılabilir. */
+  canLeave?: boolean;
   onRead(model: string | null): void;
   onClear(): void;
 }) {
@@ -62,6 +64,9 @@ export function InvoiceReadCard({ file, status, busy, disabled, done, replaces, 
           {busy ? t('Okunuyor…') : done ? t('Yeniden oku') : t('Belgeyi oku')}
         </Button>
       </Stack>
+      {busy && canLeave && (
+        <Typography variant="body2" role="status" sx={{ mt: 1 }}>{t('Bu sayfadan çıkabilirsiniz; okuma sürer, bitince bildirim gelir.')}</Typography>
+      )}
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         {status.ownKey
           ? t('Kendi yapay zekâ anahtarınızla okunur; kredi harcamaz.')

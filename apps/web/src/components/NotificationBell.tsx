@@ -105,7 +105,8 @@ export function notificationTarget(
   // Fatura bildirimleri (48. aşama) belgeyi açar; adres yalnızca belge kimliğiyle kurulur.
   if (n.kind === 'FINANCE_INVOICE_BATCH_READ') {
     if (variant !== 'panel') return null;
-    return n.link && /^\/panel\/finans\/toplu-fatura-okuma\?parti=[0-9a-f-]{36}$/i.test(n.link) ? n.link : '/panel/finans/toplu-fatura-okuma';
+    // Toplu okuma partisi ya da formdan okunan tek belge.
+    return n.link && /^\/panel\/finans\/(toplu-fatura-okuma\?parti=|faturalar\/yeni\?tur=alis&okunan=)[0-9a-f-]{36}$/i.test(n.link) ? n.link : '/panel/finans/toplu-fatura-okuma';
   }
   if (n.kind.startsWith('FINANCE_INVOICE_')) {
     if (variant !== 'panel') return null;

@@ -122,6 +122,8 @@ export interface SalesReport {
   offset: number;
   branchCount: number;
   generatedAt: string;
+  /** Seçilen şubelerin süren iş günü: gece yarısından sonra kapanan şubede takvimden bir gün geridir (eski sunucuda yok). */
+  businessDay?: string | null;
   /** Menü kârlılığı: maliyet gösterilemiyorsa nedeni, gösteriliyorsa nasıl hesaplandığı. */
   costInfo?: ProductCostInfo | { state: string; text: string };
   columns: ReportCol[];
@@ -334,6 +336,9 @@ export function writeReportColumns(scope: string, keys: string[]): void {
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const shift = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+
+/** Hazır aralıkların "bugünü": sunucunun bildirdiği iş günü, yoksa cihazın günü. */
+export const presetNow = (day: string | null | undefined) => (day ? new Date(`${day}T12:00:00`) : new Date());
 
 /** Hazır tarih aralıkları. */
 export function datePresets(now = new Date()): { key: string; label: string; from: string; to: string }[] {

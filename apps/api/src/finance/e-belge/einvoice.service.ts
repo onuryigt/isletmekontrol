@@ -1150,10 +1150,12 @@ export class EInvoiceService {
 
   async readerStatus(access: Access) {
     requireAny(access, EINVOICE_READERS);
-    if (!this.reader.enabled || !this.reader.statusFor) return { enabled: this.reader.enabled, driver: this.reader.driver };
+    // Okuma sayfadan çıkınca da sürer (`invoice-reader/batches?form=1`). Alan yoksa sunucu bunu bilmez.
+    const background = true;
+    if (!this.reader.enabled || !this.reader.statusFor) return { enabled: this.reader.enabled, driver: this.reader.driver, background };
     // 56. aşama: yapay zekâ okuyucusu hesaba göre kapalı olabilir (modül, ayar, kredi).
     const st = await this.reader.statusFor(access);
-    return { enabled: st.enabled, driver: this.reader.driver, ...(st.reason ? { reason: translateText(currentLanguage(), st.reason) } : {}), ...(st.code ? { code: st.code } : {}), ...(st.ownKey ? { ownKey: true } : {}), ...(st.models ? { models: st.models, balance: st.balance } : {}) };
+    return { enabled: st.enabled, driver: this.reader.driver, background, ...(st.reason ? { reason: translateText(currentLanguage(), st.reason) } : {}), ...(st.code ? { code: st.code } : {}), ...(st.ownKey ? { ownKey: true } : {}), ...(st.models ? { models: st.models, balance: st.balance } : {}) };
   }
 
   /**

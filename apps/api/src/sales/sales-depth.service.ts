@@ -31,6 +31,7 @@ import type { XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
 import { deliveryPlatform, discountKey, isPackage, kitchenLabel, platformIs, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
 import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
+import { latestBusinessDay } from './business-day';
 import { campaignRows, MAX_CAMPAIGNS } from './campaign-report';
 import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport, REPORT_FORMATS, type ReportFormat } from './dto';
 import { columnKeys, pickColumns } from './report-columns';
@@ -659,6 +660,7 @@ export class SalesDepthService {
         offset: ctx.offset,
         branchCount: ctx.scope.branches.length,
         generatedAt: this.now().toISOString(),
+        businessDay: await latestBusinessDay(tx, ctx.scope.branchIds, this.now()),
         ...res,
         // Şube adı gömülü cümle ekran sözlüğünde bulunmaz; sunucu çevirir.
         ...(entry.slug === 'campaigns' ? { rows: res.rows.map((r): Row => ({ ...r, compare: translateText(lang, String(r.compare)) })) } : {}),

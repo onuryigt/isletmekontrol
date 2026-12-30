@@ -197,6 +197,8 @@ describe('yeni bildirim türlerinin bağlantıları', () => {
   it('okunan fatura, mesaiye gelmeyen ve açık adisyon kendi ekranını açar', () => {
     const batch = { kind: 'FINANCE_INVOICE_BATCH_READ', entityType: 'INVOICE_BATCH', link: `/panel/finans/toplu-fatura-okuma?parti=${id}` };
     expect(notificationTarget(batch, 'panel')).toBe(batch.link);
+    const single = { ...batch, link: `/panel/finans/faturalar/yeni?tur=alis&okunan=${id}` };
+    expect(notificationTarget(single, 'panel')).toBe(single.link);
     expect(notificationTarget({ ...batch, link: 'https://kotu.example' }, 'panel')).toBe('/panel/finans/toplu-fatura-okuma');
     expect(notificationTarget(batch, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'ATTENDANCE_NO_SHOW_TEAM', entityType: 'BRANCH', entityId: id }, 'panel')).toBe('/panel/gec-kalanlar');

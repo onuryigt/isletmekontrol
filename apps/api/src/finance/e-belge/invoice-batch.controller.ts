@@ -6,6 +6,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -55,6 +56,18 @@ export class BatchUploadInterceptor implements NestInterceptor {
 export class BatchCreateQueryDto {
   @IsUUID() businessId!: string;
   @IsOptional() @IsString() @Length(1, 120) name?: string;
+  /** Okuyacak model (boşsa kendiliğinden seçilir). */
+  @IsOptional() @IsString() @Length(1, 60) model?: string;
+  /** 1: fatura formundan tek belge; sonucu form alır, alınmazsa bildirim gider. */
+  @IsOptional() @IsIn(['1']) form?: string;
+}
+
+export class RereadDto {
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(1, 60) model?: string | null;
+}
+
+export class LinkReadDto {
+  @IsUUID() invoiceId!: string;
 }
 
 export class BatchListQueryDto {
@@ -126,7 +139,30 @@ export class InvoiceBatchController {
   @Post()
   @UseInterceptors(BatchUploadInterceptor)
   create(@CurrentAccess() access: Access, @Query() q: BatchCreateQueryDto, @UploadedFiles() files: BatchFile[] | undefined) {
-    return this.svc.create(access, q.businessId, files, q.name);
+    return this.svc.create(access, q.businessId, files, q.name, { model: q.model, form: q.form === '1' });
+  }
+
+  /** Kişinin formdan okutup kaydetmediği belgeler. */
+  @Get('form-items')
+  formPending(@CurrentAccess() access: Access, @Query() q: BatchListQueryDto) {
+    return this.svc.formPending(access, q.businessId);
+  }
+
+  @Get('items/:id/form')
+  formItem(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.svc.formItem(access, id);
+  }
+
+  @Post('items/:id/seen')
+  @HttpCode(200)
+  formSeen(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.svc.formSeen(access, id);
+  }
+
+  @Post('items/:id/link')
+  @HttpCode(200)
+  link(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: LinkReadDto) {
+    return this.svc.linkInvoice(access, id, dto.invoiceId);
   }
 
   @Get('items/:id')
@@ -146,8 +182,8 @@ export class InvoiceBatchController {
 
   @Post('items/:id/reread')
   @HttpCode(200)
-  reread(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.svc.reread(access, id);
+  reread(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RereadDto) {
+    return this.svc.reread(access, id, dto.model);
   }
 
   @Post('items/:id/dismiss')

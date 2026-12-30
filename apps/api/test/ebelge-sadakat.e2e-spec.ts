@@ -366,7 +366,7 @@ describe('e-Belge, fatura eşleşmeleri ve sadakat', () => {
   describe('belgeden okuma', () => {
     it('fotoğraf okuyucuyla, XML yerel okunur; hiçbir şey kaydedilmez; okuyucu kapalıysa 409', async () => {
       const status = await api(bm).get('/finance/invoice-reader').expect(200);
-      expect(status.body).toEqual({ enabled: true, driver: 'fake' });
+      expect(status.body).toEqual({ enabled: true, driver: 'fake', background: true });
       const before = (await db.query(`SELECT count(*)::int AS n FROM ledger_invoices WHERE account_id = $1`, [A.accountId])).rows[0].n;
       const read = await api(bm).post('/finance/invoice-reader/read').query({ businessId: A.businessId }).attach('file', PNG, 'fis.png').expect(201);
       expect(read.body).toMatchObject({ via: 'READER' });

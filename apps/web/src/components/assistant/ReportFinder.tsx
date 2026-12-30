@@ -13,7 +13,7 @@ import { t } from '../../i18n';
 import { datePresets, REPORTS_PATH, useSalesReportCatalog } from '../../lib/salesReports';
 import { fold } from '../../lib/shellIndex';
 import { ErrorAlert, Loading } from '../common';
-import { ReportAnswer, reportQuestions } from './ReportAnswers';
+import { businessDate, ReportAnswer, reportQuestions } from './ReportAnswers';
 /** Arama cihazda kalır. Yalnız katalog alınır, kayıtlar rapor sayfasında açılır. */
 function ReportList({ close }: { close(): void }) {
   const { api, accountId } = useSession();
@@ -43,7 +43,9 @@ function ReportList({ close }: { close(): void }) {
     return words.every((w) => haystack.includes(w));
   });
   const selected = rows.find((r) => r.slug === slug);
-  const ranges = datePresets().filter((p) => ['today', 'yesterday', '7', '30', 'month', 'prevMonth'].includes(p.key));
+  // Şubelerin süren iş günlerinin en ilerisi (rapor sayfasıyla aynı).
+  const now = branches.map(businessDate).sort((a, b) => b.getTime() - a.getTime())[0];
+  const ranges = datePresets(now).filter((p) => ['today', 'yesterday', '7', '30', 'month', 'prevMonth'].includes(p.key));
   const dates = selected?.filters.includes('range') ? ranges.find((p) => p.key === range) : null;
   const target = selected && REPORTS_PATH + '/' + selected.slug + (dates ? '?from=' + dates.from + '&to=' + dates.to : '');
   return (

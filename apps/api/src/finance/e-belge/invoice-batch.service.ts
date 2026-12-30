@@ -57,6 +57,10 @@ const STALE_READING_MS = 5 * 60_000;
 const MAX_AUTO_ATTEMPTS = 3;
 /** Bundan eski yarım parti kendiliğinden sürdürülmez. */
 const RESUME_WINDOW_MS = 7 * 86_400_000;
+/** Formdan başlatılan okuma bitince form sonucu bu sürede almazsa kişi sayfadan çıkmıştır: bildirim gider. */
+const FORM_NOTICE_DELAY_MS = 8_000;
+/** Forma alınmamış okuma bu süre boyunca formda hatırlatılır. */
+const FORM_PENDING_MS = 7 * 86_400_000;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type ReadItemStatus = 'QUEUED' | 'READING' | 'READ' | 'FAILED' | 'CONFIRMED' | 'DISMISSED';
@@ -134,6 +138,9 @@ export class InvoiceBatchService {
   /** Süreçte okunmakta olan partiler (aynı parti iki kez yürümesin). */
   private readonly running = new Set<string>();
 
+  /** Testler kısaltır. */
+  formNoticeDelayMs = FORM_NOTICE_DELAY_MS;
+
   constructor(
     private readonly db: PrismaService,
     private readonly einvoice: EInvoiceService,
@@ -197,7 +204,7 @@ export class InvoiceBatchService {
   }
 
   /** Hazırlanan belgeleri partiye `from` sırasından başlayarak yazar. */
-  private async addItems(tx: Tx, access: Access, batch: { id: string; businessId: string }, prepared: Awaited<ReturnType<InvoiceBatchService['prepare']>>, from: number) {
+  private async addItems(tx: Tx, access: Access, batch: { id: string; businessId: string }, prepared: Awaited<ReturnType<InvoiceBatchService['prepare']>>, from: number, readModel: string | null = null) {
     const items: { id: string; key: string | null; buffer: Buffer }[] = [];
     for (const [position, p] of prepared.entries()) {
       const item = await tx.invoiceReadItem.create({
@@ -214,6 +221,7 @@ export class InvoiceBatchService {
           xml: p.kind?.ext === 'xml' ? p.f.buffer.toString('utf8') : p.kind?.ext === 'text' ? textOf(p.f.buffer) : null,
           status: p.error ? 'FAILED' : 'QUEUED',
           error: p.error,
+          readModel,
         },
       });
       const key = p.kind && p.kind.ext !== 'xml' && p.kind.ext !== 'text' ? FinanceDocumentStorage.keyFor(access.accountId, batch.id, item.id, p.kind.ext) : null;
@@ -223,9 +231,13 @@ export class InvoiceBatchService {
     return items;
   }
 
-  async create(access: Access, businessId: string, files: BatchFile[] | undefined, name?: string | null) {
+  async create(access: Access, businessId: string, files: BatchFile[] | undefined, name?: string | null, opts: { model?: string; form?: boolean } = {}) {
     requireAny(access, CONVERTERS);
     const prepared = await this.prepare(files);
+    if (opts.form) {
+      if (prepared.length !== 1) throw new BadRequestException('Formda tek belge okunur.');
+      if (prepared[0].error) throw new BadRequestException(prepared[0].error);
+    }
     const created = await this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, businessId, CONVERTERS);
       const actor = await actorName(tx, access);
@@ -233,12 +245,13 @@ export class InvoiceBatchService {
         data: {
           accountId: access.accountId,
           businessId,
-          name: (name?.trim() || `${prepared.length} belge · ${new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).format(new Date())}`).slice(0, 120),
+          fromForm: !!opts.form,
+          name: (name?.trim() || (opts.form ? prepared[0].fileName : null) || `${prepared.length} belge · ${new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).format(new Date())}`).slice(0, 120),
           createdById: access.membershipId,
           createdByName: actor,
         },
       });
-      const items = await this.addItems(tx, access, batch, prepared, 0);
+      const items = await this.addItems(tx, access, batch, prepared, 0, opts.model ?? null);
       await audit(tx, access, { action: 'invoice_read.batch_created', entityType: 'INVOICE_READ_BATCH', entityId: batch.id, meta: { files: prepared.length, rejected: prepared.filter((p) => p.error).length } });
       return { batch, items };
     });
@@ -319,7 +332,11 @@ export class InvoiceBatchService {
       });
       if (next === null) {
         // Bildirim yazılamazsa okuma bozulmuş sayılmaz; zamanlayıcı yeniden dener.
-        await this.announce(access.accountId, batchId).catch((e) => this.logger.warn(`Okuma partisi ${batchId} bildirilemedi: ${(e as Error).message}`));
+        const tell = () => this.announce(access.accountId, batchId).catch((e) => this.logger.warn(`Okuma partisi ${batchId} bildirilemedi: ${(e as Error).message}`));
+        const batch = await this.db.run(access, (tx) => tx.invoiceReadBatch.findUnique({ where: { id: batchId }, select: { fromForm: true } }));
+        // Form açıksa sonucu kendisi alır (`seen`); almazsa kişi sayfadan çıkmıştır.
+        if (batch?.fromForm) setTimeout(() => void tell(), this.formNoticeDelayMs).unref();
+        else await tell();
         // Yeniden okuma ikinci bildirim göndermez; okutan kişinin açık ekranı yine tazelenir.
         if (done) this.notifications.signal('FINANCE', [access.membershipId]);
         return done;
@@ -341,7 +358,7 @@ export class InvoiceBatchService {
       const { count } = await tx.invoiceReadBatch.updateMany({ where: { id: batchId, readNotifiedAt: null }, data: { readNotifiedAt: new Date() } });
       if (!count) return false;
       const batch = await tx.invoiceReadBatch.findUniqueOrThrow({ where: { id: batchId } });
-      const items = await tx.invoiceReadItem.findMany({ where: { batchId }, select: { status: true, error: true } });
+      const items = await tx.invoiceReadItem.findMany({ where: { batchId }, select: { id: true, status: true, error: true } });
       const having = (...s: ReadItemStatus[]) => items.filter((i) => s.includes(i.status as ReadItemStatus)).length;
       const read = having('READ', 'CONFIRMED');
       const failed = having('FAILED');
@@ -350,6 +367,19 @@ export class InvoiceBatchService {
       const outOfCredits = items.some((i) => i.status === 'FAILED' && (i.error === CREDITS_OUT || i.error === MONTHLY_CREDITS_OUT));
       const starter = (await memberAccesses(tx, accountId, true)).find((a) => a.membershipId === batch.createdById);
       if (starter && (await coversAnyBranch(tx, starter, batch.businessId, EINVOICE_READERS))) {
+        if (batch.fromForm && items.length === 1) {
+          // Atlanan ya da kaydedilen belge için söylenecek bir şey kalmadı.
+          if (!read && !failed) return true;
+          if (having('CONFIRMED')) return true;
+          await this.notifications.notifyLocalized(tx, accountId, {
+            kind: 'FINANCE_INVOICE_BATCH_READ',
+            title: (lang) => (failed ? t(lang, 'Fatura okunamadı: {ad}', { ad: batch.name }) : t(lang, 'Fatura okundu: {ad}', { ad: batch.name })),
+            body: (lang) => (outOfCredits ? t(lang, 'Yapay zekâ krediniz bittiği için okuma tamamlanamadı.') : failed ? t(lang, 'Belgeyi açıp yeniden okutabilir ya da kalemleri elle girebilirsiniz.') : t(lang, 'Kalemler forma dolmaya hazır; kontrol edip kaydedin.')),
+            link: `/panel/finans/faturalar/yeni?tur=alis&okunan=${items[0].id}`,
+            recipients: [starter.membershipId],
+          });
+          return true;
+        }
         await this.notifications.notifyLocalized(tx, accountId, {
           kind: 'FINANCE_INVOICE_BATCH_READ',
           title: (lang) => t(lang, 'Toplu fatura okuma bitti: {ad}', { ad: batch.name }),
@@ -420,7 +450,7 @@ export class InvoiceBatchService {
   private async readOne(access: Access, item: ItemRow) {
     try {
       const buffer = item.xml !== null ? Buffer.from(item.xml, 'utf8') : await this.storage.read(item.storageKey as string);
-      const out = (await this.einvoice.readDocument(access, item.businessId, { buffer, size: buffer.length, originalname: item.fileName, mimetype: item.mimeType })) as {
+      const out = (await this.einvoice.readDocument(access, item.businessId, { buffer, size: buffer.length, originalname: item.fileName, mimetype: item.mimeType }, item.readModel ?? undefined)) as {
         via: 'XML' | 'READER' | 'TEXT';
         draft: InvoiceDraft;
       };
@@ -621,6 +651,84 @@ export class InvoiceBatchService {
     });
   }
 
+  /**
+   * Formun beklediği sonuç: tek belge okumanın (`EInvoiceService.readDocument`)
+   * yanıtıyla aynı alanlar, artı belgenin durumu.
+   */
+  async formItem(access: Access, id: string) {
+    requireAny(access, CONVERTERS);
+    const out = await this.db.run(access, async (tx) => {
+      const i = await this.itemRow(tx, access, id, CONVERTERS);
+      const currency = await this.currencyOf(tx, i.businessId);
+      const draft = i.draft as unknown as InvoiceDraft | null;
+      const party = i.supplierTaxId ? await tx.ledgerParty.findFirst({ where: { businessId: i.businessId, taxId: i.supplierTaxId, isSupplier: true, archivedAt: null }, select: { id: true, name: true } }) : null;
+      const lang = currentLanguage();
+      const dup = (await this.duplicates(tx, [i])).get(i.id);
+      return {
+        batchId: i.batchId,
+        id: i.id,
+        businessId: i.businessId,
+        fileName: i.fileName,
+        mimeType: i.mimeType,
+        hasFile: !!i.storageKey,
+        status: i.status as ReadItemStatus,
+        error: i.error ? translateText(lang, i.error) : null,
+        ...(i.error === CREDITS_OUT || i.error === MONTHLY_CREDITS_OUT ? { code: 'AI_CREDITS_EXHAUSTED' } : {}),
+        invoiceId: i.invoiceId,
+        duplicate: dup ? translateText(lang, dup) : null,
+        model: i.readModel,
+        result: i.status === 'READ' && draft
+          ? { via: i.via, draft: { ...draft, warnings: draft.warnings.map((w) => translateText(lang, w)) }, party, businessCurrency: currency, currencyMismatch: currencyDiffers(draft.currency, currency), suggestedRate: rateHint(draft.exchangeRate, currency) }
+          : null,
+      };
+    });
+    if (out.status === 'QUEUED') this.kick(access, out.batchId);
+    return out;
+  }
+
+  /** Form sonucu aldı: ayrıca bildirim gönderilmez. */
+  async formSeen(access: Access, id: string) {
+    requireAny(access, CONVERTERS);
+    await this.db.run(access, async (tx) => {
+      const i = await this.itemRow(tx, access, id, CONVERTERS);
+      if (i.status === 'QUEUED' || i.status === 'READING') return;
+      await tx.invoiceReadBatch.updateMany({ where: { id: i.batchId, fromForm: true, readNotifiedAt: null }, data: { readNotifiedAt: new Date() } });
+    });
+    return { ok: true };
+  }
+
+  /** Kişinin formdan okutup henüz faturaya kaydetmediği belgeler (en yenisi önce). */
+  async formPending(access: Access, businessId: string) {
+    requireAny(access, CONVERTERS);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, businessId, CONVERTERS);
+      const rows = await tx.invoiceReadItem.findMany({
+        where: { businessId, status: { in: ['QUEUED', 'READING', 'READ', 'FAILED'] }, createdAt: { gte: new Date(Date.now() - FORM_PENDING_MS) }, batch: { fromForm: true, createdById: access.membershipId } },
+        select: { id: true, fileName: true, status: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+      });
+      return { items: rows };
+    });
+  }
+
+  /** Formdan kaydedilen faturayı okunan belgeye bağlar; belge "onay bekliyor" görünmez, ikinci kez aktarılmaz. */
+  async linkInvoice(access: Access, id: string, invoiceId: string) {
+    requireAny(access, CONVERTERS);
+    await this.db.run(access, async (tx) => {
+      const i = await this.itemRow(tx, access, id, CONVERTERS);
+      if (i.invoiceId === invoiceId) return;
+      if (i.status === 'CONFIRMED') throw new ConflictException('Bu belge zaten bir faturaya aktarıldı.');
+      const invoice = await tx.ledgerInvoice.findUnique({ where: { id: invoiceId }, select: { businessId: true, branchId: true, kind: true, deletedAt: true, documentNo: true, grandTotal: true } });
+      if (!invoice || invoice.deletedAt || invoice.businessId !== i.businessId || invoice.kind !== 'PURCHASE') throw new BadRequestException('Fatura bu belgeye bağlanamaz.');
+      await coveredBranch(tx, access, invoice.branchId, CONVERTERS);
+      const { count } = await tx.invoiceReadItem.updateMany({ where: { id, status: { notIn: ['CONFIRMED', 'QUEUED', 'READING'] } }, data: { status: 'CONFIRMED', invoiceId, confirmedAt: new Date(), confirmedByName: await actorName(tx, access) } });
+      if (!count) throw new ConflictException('Belge zaten okuma sırasında.');
+      await audit(tx, access, { action: 'invoice_read.item_confirmed', entityType: 'INVOICE_READ_ITEM', entityId: id, meta: { fileName: i.fileName, documentNo: invoice.documentNo, grandTotal: invoice.grandTotal } });
+    });
+    return { ok: true };
+  }
+
   async file(access: Access, id: string): Promise<{ data: Buffer; mime: string; name: string }> {
     requireAny(access, EINVOICE_READERS);
     const i = await this.db.run(access, (tx) => this.itemRow(tx, access, id, EINVOICE_READERS));
@@ -648,14 +756,16 @@ export class InvoiceBatchService {
     return this.detail(access, id);
   }
 
-  async reread(access: Access, id: string) {
+  async reread(access: Access, id: string, model?: string | null) {
     requireAny(access, CONVERTERS);
     const batchId = await this.db.run(access, async (tx) => {
       const i = await this.itemRow(tx, access, id, CONVERTERS);
       if (i.status === 'CONFIRMED') throw new ConflictException('Faturaya aktarılan belge yeniden okunmaz.');
       if (i.status === 'QUEUED' || i.status === 'READING') throw new ConflictException('Belge zaten okuma sırasında.');
       if (!i.storageKey && i.xml === null) throw new ConflictException('Bu dosya okunabilen bir türde değil; yeniden okunamaz.');
-      await tx.invoiceReadItem.update({ where: { id }, data: { status: 'QUEUED', error: null } });
+      await tx.invoiceReadItem.update({ where: { id }, data: { status: 'QUEUED', error: null, ...(model !== undefined ? { readModel: model } : {}) } });
+      // Formdan okunan belge yeniden okunurken de sayfadan çıkılabilir; sonuç yine bildirilir.
+      await tx.invoiceReadBatch.updateMany({ where: { id: i.batchId, fromForm: true }, data: { readNotifiedAt: null } });
       await audit(tx, access, { action: 'invoice_read.item_reread', entityType: 'INVOICE_READ_ITEM', entityId: id, meta: { fileName: i.fileName, attempts: i.attempts } });
       return i.batchId;
     });
