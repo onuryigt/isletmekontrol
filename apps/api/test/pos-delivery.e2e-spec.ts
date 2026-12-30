@@ -127,6 +127,22 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
     expect(r.closing.payments).toHaveLength(3);
     expect(r.orders.find((o: { id: string }) => o.id === id).timeline.map((t: { action: string }) => t.action)).toEqual(['create', 'approve', 'prepared', 'call', 'handover', 'arrive', 'deliver']);
   });
+  it('pano adisyonun gerçek durumunu paketin adımından ayrı yazar: yeni ve onaylı paket açık, teslim edilen ödenmiş, reddedilen iptal', async () => {
+    const k = await deliveryKit(app, 'Adisyon durumu şubesi');
+    const create = async () => (await k.post('/orders', k.order())).body.id as string;
+    const row = async (id: string) => (await k.get()).body.orders.find((o: { id: string }) => o.id === id) as { status: string; ticketStatus: string; nextActions: string[] };
+    const paid = await create(), rejected = await create();
+    expect(await row(paid)).toMatchObject({ status: 'PENDING', ticketStatus: 'OPEN' });
+    await k.act(paid, 'approve');
+    expect((await row(paid)).ticketStatus).toBe('OPEN');
+    await k.act(paid, 'prepared');
+    await k.act(paid, 'deliver');
+    expect(await row(paid)).toMatchObject({ status: 'DELIVERED', ticketStatus: 'PAID', nextActions: [] });
+    await k.act(rejected, 'reject', { reason: 'Ürün tükendi' });
+    expect(await row(rejected)).toMatchObject({ ticketStatus: 'CANCELLED', nextActions: [] });
+    expect((await k.api.get(`${k.panel}/history/${paid}`).expect(200)).body.ticketStatus).toBe('PAID');
+  });
+
   it('kapıda kart doğrulanmazsa teslim açık kalır ve yeniden denenebilir', async () => {
     const { id } = (await a.post('/orders', a.order({ paymentChannel: 'CARD' }))).body;
     await a.act(id, 'approve', { minutes: 10 });
