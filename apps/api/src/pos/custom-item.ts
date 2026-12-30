@@ -13,6 +13,14 @@ export const isCustomItem = (item: { productKey?: string | null }) => !!item.pro
 export const CUSTOM_KEY_LIKE = `${PREFIX}%`;
 
 const LEGAL_RATES = [0, 100, 1000, 2000];
+/** İşletmede seçilebilecek KDV oranları, küçükten büyüğe. */
+export async function knownTaxRates(tx: Tx, businessId: string): Promise<number[]> {
+  const [groups, items] = await Promise.all([
+    tx.posTaxGroup.findMany({ where: { businessId }, select: { rateBp: true } }),
+    tx.posMenuItem.findMany({ where: { businessId, archivedAt: null }, distinct: ['taxRateBp'], select: { taxRateBp: true } }),
+  ]);
+  return [...new Set([...LEGAL_RATES, ...groups.map((g) => g.rateBp), ...items.map((i) => i.taxRateBp)])].sort((a, b) => a - b);
+}
 /** Elle yazılan KDV oranı: yasal oranlar, KDV grupları ya da menüde kullanılan bir oran. */
 export async function knownTaxRate(tx: Tx, businessId: string, rateBp: number) {
   return LEGAL_RATES.includes(rateBp)

@@ -123,7 +123,7 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   // Seçim grupları (kökler ve bileşenler için).
   // Aynı grup binlerce ürüne bağlı olabilir: grup ve seçenekleri bağ başına değil bir kez okunur.
   const readLinks = async () => {
-    const own = await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: [...rows.keys()] } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } });
+    const own = await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: [...rows.keys()] }, NOT: { hiddenBranchIds: { has: branchId } } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } });
     const groups = own.length
       ? await tx.posOptionGroup.findMany({
           where: { id: { in: [...new Set(own.map((l) => l.groupId))] }, archivedAt: null },

@@ -683,18 +683,26 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
       const MORNING = new Date('2030-01-16T05:00:30Z');
       const quiet = (mode: string, enabled = true) => api(both).put('/notifications/preferences').send({ quietHours: { enabled, start: '22:00', end: '08:00', timeZone: 'Europe/Istanbul', mode } }).expect(200);
       const sent = (id: string) => memory.sent.filter((x) => (x.link ?? '').includes(id)).length;
+      // Bekleyen satır, dosya bittikten sonra ayrı bir işlemde yazılır; yavaş makinede süreye güvenilmez.
+      const waiting = async (id: string) => {
+        for (let i = 0; i < 100; i++) {
+          if ((await db.query(`SELECT 1 FROM notification_outbox WHERE link LIKE '%' || $1 || '%'`, [id])).rowCount) return;
+          await sleep(100);
+        }
+        throw new Error('Bekleyen bildirim yazılmadı');
+      };
       try {
         await quiet('DIGEST');
         svc.now = () => NIGHT;
         const f = await make(both, 'ledger');
-        await sleep(200);
+        await waiting(f.id);
         expect(await notes(f.id)).toHaveLength(1);
         expect(sent(f.id)).toBe(0);
         await svc.releaseDue(MORNING);
         expect(sent(f.id)).toBe(1);
 
         const left = await make(both, 'ledger');
-        await sleep(200);
+        await waiting(left.id);
         await db.query(`UPDATE memberships SET status = 'DISABLED' WHERE id = $1`, [both.membershipId]);
         await svc.releaseDue(MORNING);
         await db.query(`UPDATE memberships SET status = 'ACTIVE' WHERE id = $1`, [both.membershipId]);

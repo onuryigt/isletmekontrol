@@ -96,7 +96,7 @@ export const TRANSIENT_REJECTS = new Set<HubRejectCode>(['QUEUE_FULL', 'OP_ID_MI
  * Ana kasaya iletilebilen komutlar: kuyruğa alınabilenler (§2), mutfağa gönder
  * ve kesintide tutarla alınan nakit ödeme (§24; yalnız `relayablePay`).
  */
-export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND', 'PAY', 'MOVE_TABLE', 'TREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT']);
+export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND', 'PAY', 'MOVE_TABLE', 'TREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'SET_WAITER']);
 
 /**
  * Ana kasadan geçebilen ödeme (§24): tutarla (AMOUNT/FULL), "sonra eşle"
@@ -180,6 +180,8 @@ export interface HubEntry {
   base?: LineBase;
   /** Tanımlı indirimin işlem anındaki kuralı. Ana kasanın görüntüsü içindir, imzaya ve buluta girmez. */
   discountRule?: DiscountRule;
+  /** Seçilen garsonun adı. Ana kasanın görüntüsü içindir, imzaya ve buluta girmez. */
+  waiterName?: string;
   membershipId: string;
   staffName: string;
   createdAt: string;
@@ -349,6 +351,8 @@ export interface HubStatus {
   moveTable?: true;
   /** Kesintide indirim, ikram, iptal ve zayi alabilir. */
   moneyOps?: true;
+  /** Kesintide garson değişikliği alabilir. */
+  setWaiter?: true;
   /** Açılmamış veya kapanmış hesaplar da dahil, ana kasa kuyruğundaki işlemler. */
   unsettled?: { ticketId: string; opId: string }[];
   orderTypes?: true;
@@ -444,6 +448,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_CUSTOMER: ['customer'],
   SET_TICKET_NOTE: ['ticketNote'],
   MOVE_TABLE: ['fromTableId', 'tableId'],
+  SET_WAITER: ['membershipId'],
   TREAT: MONEY_FIELDS,
   VOID_LINE: MONEY_FIELDS,
   WASTE_LINE: MONEY_FIELDS,
@@ -472,6 +477,7 @@ function command(v: unknown, where: string): TicketCommand {
     str(o, 'tableId', where);
     if (o.fromTableId !== undefined && o.fromTableId !== null) str(o, 'fromTableId', where);
   }
+  if (v.type === 'SET_WAITER') str(o, 'membershipId', where);
   if (isMoneyType(v.type)) {
     if (!isMoneyCommand(o as { type: string })) throw new Bad('HUB_BAD_REQUEST', `${where}.offlineAmount: tutar bekleniyor`);
     str(o, 'lineId', where, v.type === 'DISCOUNT');
@@ -586,7 +592,7 @@ function lineBase(v: unknown): LineBase {
 }
 
 function entry(v: unknown): HubEntry {
-  const o = obj(v, 'entry', ['opId', 'ticketId', 'kind', 'open', 'cmd', 'base', 'discountRule', 'membershipId', 'staffName', 'createdAt', 'origin']);
+  const o = obj(v, 'entry', ['opId', 'ticketId', 'kind', 'open', 'cmd', 'base', 'discountRule', 'waiterName', 'membershipId', 'staffName', 'createdAt', 'origin']);
   const opId = str(o, 'opId', 'entry')!;
   if (!UUID.test(opId)) throw new Bad('HUB_BAD_REQUEST', 'entry.opId: UUID bekleniyor');
   const ticketId = str(o, 'ticketId', 'entry')!;
@@ -603,6 +609,7 @@ function entry(v: unknown): HubEntry {
     if (o.open !== undefined) throw new Bad('HUB_BAD_REQUEST', 'entry: COMMAND açılış taşımaz');
     out.cmd = command(o.cmd, 'entry.cmd');
     if (o.base !== undefined) out.base = lineBase(o.base);
+    optType(o, 'waiterName', 'entry', ['string']);
     if (o.discountRule !== undefined) out.discountRule = discountRule(o.discountRule);
   }
   const origin = obj(o.origin, 'entry.origin', ['terminalId', 'deviceTime', 'sig', 'epoch', 'terminalName']);

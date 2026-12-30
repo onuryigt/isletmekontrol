@@ -191,7 +191,7 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "VAT": ["MwSt.", "TVA", "ضريبة القيمة المضافة", "IVA"],
   "TOTAL": ["Summe", "Total", "الإجمالي", "Total"],
   "Close ticket": ["Bon schließen", "Clôturer l’addition", "إغلاق الطلب", "Cerrar comanda"],
-  "Weight": ["Gewichtung", "Poids", "الوزن", "Peso"],
+  "Weight": ["Gewicht", "Poids", "الوزن", "Peso"],
   "Approval requests": ["Freigabeanfragen", "Demandes de validation", "طلبات الموافقة", "Solicitudes de aprobación"],
   "No requests to show.": ["Keine Anfragen vorhanden.", "Aucune demande à afficher.", "لا طلبات للعرض.", "No hay solicitudes que mostrar."],
   "My shift": ["Meine Schicht", "Mon créneau", "مناوبتي", "Mi turno"],

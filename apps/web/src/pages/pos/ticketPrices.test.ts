@@ -234,3 +234,29 @@ it('bölüm belirlenmeden döviz sunmaz, ortak kur listesini değiştirmez', () 
   expect(ticketRates(null, false)).toBeUndefined();
   expect(menu.currencyRates).toHaveLength(2);
 });
+
+it('gelir merkezinin KDV oranı bölüme, bölümde yoksa cihaza göre geçer; tutar ve ortak paket değişmez', () => {
+  const taxed: SalePackage = {
+    ...pkg,
+    items: [
+      ...pkg.items.map(i => (i.id === ITEM_TOST ? { ...i, categoryId: 'yemek' } : i)),
+      { ...pkg.items[0], id: 'menu', categoryId: 'c1', kind: 'SET', taxRateBp: 1000, slots: [{ id: 's', name: 'İçecek', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false, alternativeGroup: null,
+        components: [{ menuItemId: ITEM_CAY, name: 'Çay', listPrice: 0, priceDelta: 0, isDefault: true, taxRateBp: 1000, groupIds: [] }] }] },
+    ],
+    centerTaxes: { terminal: { yemek: 100 }, areas: [{ areaId: 'a', rates: { c1: 2000 } }] },
+  };
+  const rates = (areaId?: string) => Object.fromEntries(ticketPrices(taxed, areaId).items.map(i => [i.id, i.taxRateBp]));
+  expect(rates('a')).toEqual({ [ITEM_CAY]: 2000, [ITEM_TOST]: 1000, menu: 1000 });
+  expect(rates('b')).toEqual({ [ITEM_CAY]: 1000, [ITEM_TOST]: 100, menu: 1000 });
+  expect(rates()).toEqual(rates('b'));
+  const terrace = ticketPrices(taxed, 'a').items;
+  expect(terrace.find(i => i.id === 'menu')?.slots?.[0].components[0].taxRateBp).toBe(2000);
+  expect(terrace.map(i => i.price)).toEqual(taxed.items.map(i => i.price));
+  expect(taxed.items[0].taxRateBp).toBe(1000);
+
+  // Ana kasa başka kasanın masasını kendi menüsünden hesaplarken de oran masanın bölümünden gelir.
+  const add: PendingOp = { opId: '00000000-0000-4000-8000-000000000001', cmd: { type: 'ADD_ITEM', menuItemId: ITEM_CAY } } as PendingOp;
+  const view = applyOptimistic({ id: 't', tableId: 'm1', orderType: 'DINE_IN', status: 'OPEN', lines: [], total: 0, remaining: 0 } as unknown as Ticket, [add],
+    new Map(taxed.items.map(i => [i.id, i])), new Map(), null, { menu: taxed, locate: () => ({ areaId: 'a', areaName: 'Bahçe', tableName: 'B1' }) });
+  expect(view?.lines[0].taxRateBp).toBe(2000);
+});

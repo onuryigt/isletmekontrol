@@ -656,6 +656,7 @@ export const AUDIT_ACTIONS = {
   'pos.revenue_center_grouped': 'Gelir merkezinin grubu değişti',
   'pos.revenue_center_menu_updated': 'Gelir merkezinde satılan kategoriler değişti',
   'pos.revenue_center_currencies_updated': 'Gelir merkezinde kabul edilen dövizler değişti',
+  'pos.revenue_center_taxes_updated': 'Gelir merkezinin KDV oranları değişti',
   'pos.revenue_center_stations_updated': 'Gelir merkezinin hazırlık yerleri değişti',
   'pos.revenue_center_members_updated': 'Gelir merkezinde çalışan kişiler değişti',
   'pos.revenue_center_archived': 'Gelir merkezi kaldırıldı',
@@ -841,6 +842,7 @@ export const AUDIT_ACTIONS = {
   'pos.payment_abandoned_late': '"Alınmadı" diye kapatılan ödeme sonradan geldi, adisyona işlenmedi',
   'pos.offline_card_matched': 'Çevrimdışı alınan kart ödemesi eşlendi',
   // Adisyon düzeltme: satılmış kalemin ürünü
+  'pos.closed_ticket_cancelled': 'Kapanmış adisyon panelden iptal edildi',
   'pos.line_product_changed': 'Adisyonda satılmış kalemin ürünü değiştirildi',
   // Tutar hatalı adisyon: inceleme / uzlaştırma işareti
   'pos.mismatch_reviewed': 'Tutar hatalı adisyon işaretlendi (incelendi / uzlaştırıldı)',

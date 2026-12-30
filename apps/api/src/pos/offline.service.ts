@@ -65,8 +65,8 @@ export interface ReplayResult {
   droppedNotes?: DroppedNote[];
   error?: ReplayError;
   /**
-   * Kesintide yapılmış masa taşıma uygulanamadı (dolu masa, yetki, başka kasada taşınmış): işlem çözülmüş
-   * sayılır, adisyon eski masasında kalır ve arkasındaki işlemler (nakit) sürer.
+   * Kesintide yapılmış masa taşıma ya da garson değişikliği uygulanamadı (dolu masa, yetki, başka kasada taşınmış):
+   * işlem çözülmüş sayılır, adisyon eski masasında ve garsonunda kalır ve arkasındaki işlemler (nakit) sürer.
    */
   dropped?: { code?: string; message: string };
   /**
@@ -161,7 +161,10 @@ function withOriginalMethod<P extends { edits: Prisma.JsonValue }>({ edits, ...p
 /** Yeniden denemeyle düzelebilen ya da istemcinin yeniden uygulayacağı ret: taşıma düşürülmez. */
 const retryable = (err: ReplayError) => err.status >= 500 || [401, 408, 429].includes(err.status)
   || (err.code === 'TICKET_VERSION' && (err.details?.ticket as TicketView | undefined)?.status === 'OPEN');
-const isOfflineMove = (op: ReplayOpDto) => op.kind === 'COMMAND' && op.body.offline === true && (op.body as TicketCommandDto).type === 'MOVE_TABLE';
+const isOffline = (op: ReplayOpDto, type: TicketCommandDto['type']) => op.kind === 'COMMAND' && op.body.offline === true && (op.body as TicketCommandDto).type === type;
+const isOfflineMove = (op: ReplayOpDto) => isOffline(op, 'MOVE_TABLE');
+/** Kesintide yapılmış, tutarı değiştirmeyen işlem: dönüşte uygulanamazsa düşer, arkasındaki nakit durmaz. */
+const droppable = (op: ReplayOpDto) => isOfflineMove(op) || isOffline(op, 'SET_WAITER');
 
 const isPayOp = (op: ReplayOpDto) => op.kind === 'COMMAND' && (op.body as TicketCommandDto).type === 'PAY';
 
@@ -275,12 +278,12 @@ export class PosOfflineService {
         } catch (e) {
           // §24: ana kasa üzerinden gelen nakit; para alınmıştır, ret yerine adisyona işlenir ya da kasa farkına yazılır.
           // Kimlik biz denerken kapatılıp nakdi farka yazıldıysa işlem çözülmüştür.
-          if (isOfflineMove(op) && e instanceof HttpException && !retryable(replayError(e))) {
+          if (droppable(op) && e instanceof HttpException && !retryable(replayError(e))) {
             const { code, message } = replayError(e);
             const ticket = await this.db.run({ accountId: ctx.accountId }, (tx) => this.tickets.viewIn(tx, ctx, op.ticketId!));
             // Adisyon başka kasada taşınmışsa sonraki taşıma o kararı geri almasın: çıkış masası düzeltilmez, o da düşer.
             const { fromTableId, tableId } = op.body as TicketCommandDto;
-            missed.set(op.ticketId!, { moves: (miss?.moves ?? 0) + 1, shown: fromTableId === ticket.tableId ? tableId : undefined, tableId: ticket.tableId });
+            missed.set(op.ticketId!, { moves: (miss?.moves ?? 0) + 1, shown: !isOfflineMove(op) ? miss?.shown : fromTableId === ticket.tableId ? tableId : undefined, tableId: ticket.tableId });
             results.push({ opId, status: 'ok', ticket, dropped: { ...(code ? { code } : {}), message } });
             continue;
           }

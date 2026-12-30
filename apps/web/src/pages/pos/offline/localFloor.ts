@@ -7,6 +7,7 @@ import type { FloorTicket, FloorView } from '../../../lib/posFloor';
 import { withHubTickets } from './hub/adapt';
 import type { HubTicket } from './hub/protocol';
 import type { OutboxEntry } from './outbox';
+import { withPendingWaiter } from './waiter';
 
 type KnownTicket = (ticketId: string) => Pick<Ticket, 'status' | 'version'> | undefined;
 type LocalTotal = (ticketId: string) => number | undefined;
@@ -80,7 +81,7 @@ export function withLocalTickets(
     return (known.status === 'PAID' || known.status === 'MERGED') && typeof t.serverVersion === 'number' &&
       Number.isSafeInteger(t.serverVersion) && t.serverVersion > known.version && t.serverVersion <= t.version;
   });
-  const plan = pendingMoves(withHubTickets(localPlan(freshAmounts(floor, entries, current, localTotal, knownTicket), entries, closed, localTotal), current), entries);
+  const plan = pendingWaiters(pendingMoves(withHubTickets(localPlan(freshAmounts(floor, entries, current, localTotal, knownTicket), entries, closed, localTotal), current), entries), entries);
   const conflicts = new Set(entries.filter(isPaymentConflict).map(e => e.ticketId));
   if (!plan || !conflicts.size) return plan;
   const mark = (t: FloorTicket) => conflicts.has(t.id) ? { ...t, paymentConflict: true } : t;
@@ -94,18 +95,19 @@ export function withLocalTickets(
 }
 
 /**
- * Sunucudan bilinen masanın tutarı kesintide eskir. Ana kasanın kuyruğunda işlem varsa
+ * Sunucudan bilinen masanın tutarı kesintide eskir. Ana kasanın kuyruğunda işlem varsa ya da sunucunun daha yeni sürümünü biliyorsa
  * onun toplamı, yoksa bu cihazın kendi kuyruğuyla hesabı yazılır. Gizli tutar gizli kalır.
  */
 function freshAmounts(floor: FloorView, entries: OutboxEntry[], hub: readonly HubTicket[], localTotal?: LocalTotal, knownTicket?: KnownTicket): FloorView {
   const mirror = new Map(hub.map(h => [h.id, h.serverVersion]));
-  const ahead = new Map(hub.filter(h => typeof h.serverVersion === 'number' && h.version > h.serverVersion && !h.priceIncomplete).map(h => [h.id, h]));
+  const ahead = new Map(hub.filter(h => typeof h.serverVersion === 'number' && !h.priceIncomplete).map(h => [h.id, h]));
   const own = new Set(entries.filter(e => e.kind === 'COMMAND').map(e => e.ticketId));
-  if (!ahead.size && !own.size) return floor;
+  if (!hub.length && !own.size) return floor;
   const fresh = (t: FloorTicket): FloorTicket => {
     if (t.hidden) return t;
     const h = ahead.get(t.id);
-    if (h && h.serverVersion! >= t.version) return { ...t, total: h.net ?? h.total, itemCount: h.lines.reduce((n, l) => n + l.quantity, 0) };
+    // Kuyruğu boşalan ana kasanın yayınında bekleyen işlem yoktur, sunucu sürümü planınkinden yenidir.
+    if (h && (h.serverVersion! > t.version || (h.serverVersion === t.version && h.version > h.serverVersion))) return { ...t, total: h.net ?? h.total, itemCount: h.lines.reduce((n, l) => n + l.quantity, 0) };
     // Eldeki kopya planın gerisindeyse hesabı öbür kasaların eklediğini bilmez; plandaki tutar kalır.
     if ((knownTicket?.(t.id)?.version ?? mirror.get(t.id) ?? t.version) < t.version) return t;
     const total = own.has(t.id) ? localTotal?.(t.id) : undefined;
@@ -170,6 +172,12 @@ function removeClosed(floor: FloorView, closed: ReadonlySet<string>): FloorView 
       }),
     })),
   };
+}
+
+function pendingWaiters(plan: FloorView | null, entries: OutboxEntry[]): FloorView | null {
+  if (!plan || !entries.some(e => e.cmd?.type === 'SET_WAITER')) return plan;
+  const seen = (t: FloorTicket) => withPendingWaiter(t, entries);
+  return { ...plan, quickTickets: plan.quickTickets.map(seen), areas: plan.areas.map(a => ({ ...a, tables: a.tables.map(t => ({ ...t, tickets: t.tickets.map(seen) })) })) };
 }
 
 // Önce salon ve ana kasa görünümünü birleştir. Kaynak değişmişse eski taşıma

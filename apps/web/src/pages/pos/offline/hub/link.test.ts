@@ -336,6 +336,34 @@ describe('yerel merkez bağlantısı', () => {
     expect(client.outbox.byOp(pay.opId)?.state).toBe('queued');
   });
 
+  it('ikinci kasanın garson değişikliği ana kasada yayınlanır', async () => {
+    const { hub, client, clock, sent } = await pair();
+    await client.engine.enqueue(entry({ kind: 'OPEN', open: { id: 't1', tableId: 'A' } }));
+    const assign = await client.engine.enqueue(entry({ cmd: { type: 'SET_WAITER', membershipId: 'm-yeni' }, waiterName: 'Yeni Garson' }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    await hub.link.fast();
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.snapshot().setWaiter).toBe(true);
+    expect(sent.map(x => x.entry.opId)).toContain(assign.opId);
+    expect(hub.link.view('t1')?.ticket.ownerMembershipId).toBe('m-yeni');
+    expect(hub.outbox.byOp(assign.opId)).toMatchObject({ relayed: true, waiterName: 'Yeni Garson' });
+  });
+
+  it('işlemi tanımayan ana kasaya garson değişikliği ve aynı hesabın nakdi gitmez, başka masa sürer', async () => {
+    const { hub, client, clock, sent } = await pair();
+    const assign = await client.engine.enqueue(entry({ cmd: { type: 'SET_WAITER', membershipId: 'm-yeni' }, waiterName: 'Yeni Garson' }));
+    const pay = await client.engine.enqueue(entry({ cmd: { type: 'PAY', amount: 500, paymentMethodId: 'cash' } }));
+    await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 't2', open: { id: 't2', tableId: 'C' } }));
+    feed(client, hub, clock);
+    client.store.setItem(HUB_KEYS.relayState, client.store.getItem(HUB_KEYS.relayState)!.replaceAll('"setWaiter":true,', ''));
+    await client.link.slow();
+    expect(client.link.snapshot().setWaiter).toBeUndefined();
+    expect(sent.map(x => x.entry.ticketId)).toEqual(['t2']);
+    expect([assign, pay].map(e => client.outbox.byOp(e.opId)?.state)).toEqual(['queued', 'queued']);
+  });
+
   it('masayı taşıyan kasaya ana kasa yeni konumu geri yayınlar', async () => {
     const { hub, client, clock } = await pair(true);
     await client.engine.enqueue(entry({ kind: 'OPEN', open: { id: 't1', tableId: 'A' } }));

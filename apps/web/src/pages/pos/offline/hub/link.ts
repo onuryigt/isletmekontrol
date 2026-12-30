@@ -79,6 +79,7 @@ export interface HubSnapshot {
   moveTable?: true;
   /** İstemci: ana kasa kesintide indirim, ikram, iptal ve zayi alabiliyor. */
   moneyOps?: true;
+  setWaiter?: true;
   directCard?: true;
   unsettled?: HubStatus['unsettled'];
   orderTypes?: true;
@@ -285,6 +286,7 @@ export class HubLink {
           ...(this.directCard && { directCard: true as const, unsettled: this.mirror.hub?.unsettled }),
           ...(client && this.mirror.hub?.moveTable === true ? { moveTable: true as const } : {}),
           ...(client && this.mirror.hub?.moneyOps === true ? { moneyOps: true as const } : {}),
+          ...(client && this.mirror.hub?.setWaiter === true ? { setWaiter: true as const } : {}),
           ...(client && !this.lacksOrderTypes ? { orderTypes: true as const } : {}),
           hubName: this.info.name,
           light: client ? this.liveness.light(n) : null,
@@ -581,6 +583,7 @@ export class HubLink {
     server.state.setStatus({
       moveTable: this.moveTable ? true : undefined,
       moneyOps: true,
+      setWaiter: true,
       customItems: true,
       orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
@@ -1118,6 +1121,7 @@ export class HubLink {
       // Eski ana kasaya geçildiyse bu adisyonu buluta bırak. Diğer masalar devam eder.
       if ((e.cmd?.type === 'MOVE_TABLE' && this.mirror.hub?.moveTable !== true) ||
           (isMoneyCommand(e.cmd) && this.mirror.hub?.moneyOps !== true) ||
+          (e.cmd?.type === 'SET_WAITER' && this.mirror.hub?.setWaiter !== true) ||
           (this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) ||
           (this.lacksCustomItems && e.cmd?.type === 'ADD_ITEM' && e.cmd.customItem)) {
         stopped.add(e.ticketId);

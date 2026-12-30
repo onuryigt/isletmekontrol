@@ -1,8 +1,10 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
-import { ambiguousQuantityHint, parseQty, receiveBody, scanCodes } from '../src/lib/stock';
+import { ambiguousQuantityHint, parseQty, purchaseBody, type PurchaseBody, receiveBody, scanCodes } from '../src/lib/stock';
 import { visibleCards } from '../src/screens/HomeScreen';
+import { PurchaseOrdersScreen } from '../src/screens/stock/PurchaseOrdersScreen';
+import { PurchaseReceiveScreen } from '../src/screens/stock/PurchaseReceiveScreen';
 import { StockCountScreen } from '../src/screens/stock/StockCountScreen';
 import { StockCountsScreen } from '../src/screens/stock/StockCountsScreen';
 import { StockTransferScreen } from '../src/screens/stock/StockTransferScreen';
@@ -236,5 +238,156 @@ describe('gelen transfer', () => {
     await fireEvent.press(screen.getByText('Sonraki sevkiyata bırak'));
     await fireEvent.press(screen.getByText('Sayıma göre teslim al'));
     await waitFor(() => expect(posts(f, '/stock/transfers/t1/receive')).toEqual([{ lines: [{ lineId: 'a', receivedQuantity: 8 }], shortageAction: 'NEXT_SHIPMENT' }]));
+  });
+});
+
+describe('satın alma teslimi', () => {
+  const orderLine = (id: string, name: string, more: object = {}) => ({
+    id, product: { id: `p-${id}`, name, code: '', trackLots: false }, unit: { id: 'u1', abbreviation: 'kg' }, quantity: 10, receivedQuantity: 0, remaining: 10, note: null, ...more,
+  });
+  const order = (more: object = {}) => ({
+    id: 'o1', no: 'S-00007', status: 'SENT', statusLabel: 'Tedarikçiye gönderildi', supplier: { id: 's1', name: 'Bereket Gıda' }, branch: { id: 'b1', name: 'Sahil' }, warehouse: { id: 'w1', name: 'Ana depo' },
+    expectedDate: '2026-12-29', overdue: true, note: null, lines: [orderLine('a', 'Un'), orderLine('b', 'Şeker', { receivedQuantity: 6, remaining: 4 })], receipts: [{ id: 'r0' }], can: { receive: true }, ...more,
+  });
+  const path = '/purchasing/orders/o1/receipts';
+  const press = async (alert: jest.SpyInstance, n: number, text: string) => act(async () => alert.mock.calls[n][2]!.find((b: { text: string }) => b.text === text)!.onPress!());
+
+  it('kart yalnız stok girişi yetkisinde görünür; bekleyen siparişler beklenen güne göre sıralanır', async () => {
+    expect(visibleCards(access({ STOCK_ENTRY: 'BRANCH' }) as never).map((c) => c.key)).toContain('purchaseReceive');
+    expect(visibleCards(access({ STOCK_COUNT: 'BRANCH' }) as never).map((c) => c.key)).not.toContain('purchaseReceive');
+    await seedSession();
+    const f = fakeFetch({ 'GET /purchasing/orders': { items: [order({ id: 'o2', no: 'S-00008', expectedDate: null, overdue: false }), order()] } });
+    await renderWithSession(<PurchaseOrdersScreen />, f.impl);
+    const rows = await screen.findAllByLabelText(/^Teslim al: /);
+    expect(rows.map((r) => r.props.accessibilityLabel)).toEqual(['Teslim al: S-00007', 'Teslim al: S-00008']);
+    expect(screen.getByText('Gecikti')).toBeTruthy();
+    await fireEvent.press(rows[0]);
+    expect(router().push).toHaveBeenCalledWith('/siparis-teslim?id=o1');
+    expect(f.calls.find((c) => c.path.startsWith('/purchasing/orders'))!.path).toContain('status=TO_RECEIVE');
+  });
+
+  it('hepsi tam geldiyse kalan miktarlar, ekranda görülen teslimle birlikte gönderilir', async () => {
+    await seedSession();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const f = fakeFetch({ 'GET /purchasing/orders/o1': order(), [`POST ${path}`]: order({ status: 'RECEIVED', can: { receive: false } }) });
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    await fireEvent.press(await screen.findByText('Hepsi tam geldi'));
+    expect(posts(f, path)).toEqual([]);
+    await press(alert, 0, 'Teslim al');
+    await waitFor(() => expect(posts(f, path)).toEqual([{ receiptCount: 1, lines: [{ orderLineId: 'a', quantity: 10, receivedBefore: 0 }, { orderLineId: 'b', quantity: 4, receivedBefore: 6 }] }]));
+    expect(await screen.findByText('Teslim kaydedildi.')).toBeTruthy();
+    alert.mockRestore();
+  });
+
+  it('eksik gelen ve geri çevrilen yazılır; geri çevrilende neden istenir', async () => {
+    await seedSession();
+    const f = fakeFetch({ 'GET /purchasing/orders/o1': order(), [`POST ${path}`]: order({ status: 'PARTIAL' }) });
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    await fireEvent.changeText(await screen.findByLabelText('Un: gelen (kg)'), '7,5');
+    await fireEvent.changeText(screen.getByLabelText('Un: geri çevrilen'), '2,5');
+    await fireEvent.changeText(screen.getByLabelText('Şeker: gelen (kg)'), '0');
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText('Un: geri çevirme nedenini seçin.')).toBeTruthy();
+    expect(posts(f, path)).toEqual([]);
+    await fireEvent.press(screen.getByText('Hasarlı'));
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    await waitFor(() => expect(posts(f, path)).toEqual([{ receiptCount: 1, lines: [{ orderLineId: 'a', quantity: 7.5, receivedBefore: 0, rejectedQuantity: 2.5, rejectReason: 'DAMAGED' }] }]));
+  });
+
+  it('parti takipli üründe parti numarası zorunlu, son kullanma tarihi denetlenir', () => {
+    const lines = [orderLine('a', 'Süt', { product: { id: 'p', name: 'Süt', code: '', trackLots: true } })];
+    const body = (d: object) => purchaseBody(lines, { a: { received: '10', rejected: '', ...d } }, 0, '');
+    expect(body({}).error).toBe('Süt parti takipli: parti numarasını yazın.');
+    expect(body({ lotNo: 'L1', expiry: '31.02.2027' }).error).toBe('Süt: son kullanma tarihini gün.ay.yıl olarak yazın (ör. 05.03.2027).');
+    expect(body({ lotNo: 'L1', expiry: '5.3.2027' }).body).toEqual({ receiptCount: 0, lines: [{ orderLineId: 'a', quantity: 10, receivedBefore: 0, lotNo: 'L1', expiryDate: '2027-03-05' }] });
+    expect(purchaseBody([orderLine('a', 'Un')], { a: { received: '0', rejected: '' } }, 0, '').error).toBe('Teslim alınan en az bir ürün yazın.');
+  });
+
+  it('sapma uyarısında sorar, onaylanınca aynı teslim onayıyla gider', async () => {
+    await seedSession();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const f = fakeFetch({
+      'GET /purchasing/orders/o1': order(),
+      [`POST ${path}`]: (c: { body: { confirmQuantityDeviation?: boolean; confirmPriceDeviation?: boolean } }) =>
+        !c.body.confirmQuantityDeviation ? { status: 409, body: { code: 'QUANTITY_DEVIATION', message: 'Fazla geldi.' } }
+          : !c.body.confirmPriceDeviation ? { status: 409, body: { code: 'PRICE_DEVIATION', message: 'Fiyat değişti.' } } : { body: order({ status: 'PARTIAL' }) },
+    } as never);
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    await fireEvent.changeText(await screen.findByLabelText('Un: gelen (kg)'), '15');
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    await waitFor(() => expect(alert.mock.calls[0]?.[1]).toBe('Fazla geldi.'));
+    await press(alert, 0, 'Yine de teslim al');
+    await waitFor(() => expect(alert.mock.calls[1]?.[1]).toBe('Fiyat değişti.'));
+    await press(alert, 1, 'Yine de teslim al');
+    await waitFor(() => expect(posts(f, path)).toHaveLength(3));
+    expect(posts(f, path)[2]).toMatchObject({ confirmQuantityDeviation: true, confirmPriceDeviation: true, lines: [{ quantity: 15 }, { quantity: 4 }] });
+    alert.mockRestore();
+  });
+
+  it('yanıt kaybolursa kaydın ulaşıp ulaşmadığı söylenir ve sipariş yeniden okunur', async () => {
+    await seedSession();
+    let done = false;
+    const f = fakeFetch({
+      'GET /purchasing/orders/o1': () => ({ body: done ? order({ status: 'RECEIVED', statusLabel: 'Teslim alındı', can: { receive: false } }) : order() }),
+      [`POST ${path}`]: () => { done = true; throw new Error('ağ'); },
+    });
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    await fireEvent.press(await screen.findByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText('Durum: Teslim alındı')).toBeTruthy();
+    expect(screen.getByText(/Kaydın ulaşıp ulaşmadığı bilinmiyor/)).toBeTruthy();
+  });
+
+  /** 10 kg beklenen un; her kabul edilen teslim alınana eklenir, eski sayıyla gelen istek 409 alır. */
+  const live = (firstReply: 'lost' | 'ok' = 'lost') => {
+    const got: number[] = [];
+    let first = true;
+    const now = () => {
+      const total = got.reduce((a, b) => a + b, 0);
+      return order({ lines: [orderLine('a', 'Un', { receivedQuantity: total, remaining: 10 - total })], receipts: got.map((_, i) => ({ id: `r${i}` })) });
+    };
+    const f = fakeFetch({
+      'GET /purchasing/orders/o1': () => ({ body: now() }),
+      [`POST ${path}`]: (c: { body: PurchaseBody }) => {
+        if (c.body.receiptCount !== got.length) return { status: 409, body: { code: 'CONFLICT', message: 'Belge bu arada değişti; yeniden deneyin.' } };
+        got.push(c.body.lines[0].quantity);
+        if (first && firstReply === 'lost') { first = false; throw new Error('ağ'); }
+        return { body: now() };
+      },
+    } as never);
+    return { f, got };
+  };
+
+  it('yanıtı kaybolan eksik teslimde yeniden dokunmak malı ikinci kez yazmaz', async () => {
+    await seedSession();
+    const { f, got } = live();
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    await fireEvent.changeText(await screen.findByLabelText('Un: gelen (kg)'), '7');
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText(/alınan 7 · kalan 3/)).toBeTruthy();
+    expect(screen.getByText(/Bu siparişe bu arada teslim kaydedildi/)).toBeTruthy();
+    expect(screen.getByLabelText('Un: gelen (kg)').props.value).toBe('0');
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText('Teslim alınan en az bir ürün yazın.')).toBeTruthy();
+    expect(got).toEqual([7]);
+    // Kalan gerçekten gelince yazılır ve kaydedilir.
+    await fireEvent.changeText(screen.getByLabelText('Un: gelen (kg)'), '2');
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText('Teslim kaydedildi.')).toBeTruthy();
+    expect(got).toEqual([7, 2]);
+    expect(screen.queryByText(/bu arada teslim kaydedildi/)).toBeNull();
+    expect(screen.getByLabelText('Un: gelen (kg)').props.value).toBe('1');
+  });
+
+  it('başkası teslim aldıysa 409 sonrası yeniden dokunmak kalanı kendiliğinden yazmaz', async () => {
+    await seedSession();
+    const { f, got } = live('ok');
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    await screen.findByLabelText('Un: gelen (kg)');
+    got.push(7);
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText(/Bu siparişe bu arada teslim kaydedildi/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText('Teslim alınan en az bir ürün yazın.')).toBeTruthy();
+    expect(got).toEqual([7]);
   });
 });

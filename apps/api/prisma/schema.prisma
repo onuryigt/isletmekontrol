@@ -9749,6 +9749,8 @@ model PosMenuItemOptionGroup {
   showWhenOptionIds String[] @default([]) @map("show_when_option_ids") @db.Uuid
   /// POS-2 geriye dönük (d1c): bu üründe gizlenen seçenekler (Kardo override_activity karşılığı; ör. "bu üründe yulaf sütü yok").
   hiddenOptionIds   String[] @default([]) @map("hidden_option_ids") @db.Uuid
+  /// Grubun bu üründe sorulmadığı şubeler; boşsa bütün şubelerde sorulur.
+  hiddenBranchIds   String[] @default([]) @map("hidden_branch_ids") @db.Uuid
   /// Bu ürüne özgü en az / en çok seçim; boşsa grubun kendi sınırı geçer. Porsiyon grubunda kullanılmaz.
   minSelect         Int?     @map("min_select")
   maxSelect         Int?     @map("max_select")
@@ -11864,6 +11866,8 @@ model PosRevenueCenter {
   closedCurrencies String[] @default([]) @map("closed_currencies")
   /// Merkezin kendi hazırlık yerleri: istasyon kimliği → yerine geçen istasyon. Boşsa yönlendirme her yerde aynıdır.
   stationSwaps Json @default("{}") @map("station_swaps")
+  /// Merkezin kendi KDV oranları: menü kategorisi kimliği → oran (baz puan). Boşsa ürünün şubedeki oranı geçer.
+  taxRates Json @default("{}") @map("tax_rates")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 

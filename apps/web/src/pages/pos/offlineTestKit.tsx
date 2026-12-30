@@ -57,7 +57,7 @@ export const terminalOps = (o: Partial<TerminalOps> = {}): TerminalOps => ({
 });
 
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { tables?: boolean; customItems?: boolean; appliedOps?: boolean; ticketOwner?: string | null; unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' | 'AUTO'; priceForType?: (itemId: string, typeName?: string | null) => number | undefined } = {}) {
+export function offlineServer(opts: { tables?: boolean; assignWaiter?: boolean; customItems?: boolean; appliedOps?: boolean; ticketOwner?: string | null; unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' | 'AUTO'; priceForType?: (itemId: string, typeName?: string | null) => number | undefined } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -190,6 +190,7 @@ export function offlineServer(opts: { tables?: boolean; customItems?: boolean; a
     });
     if (opts.tables && path === '/pos/terminal') return json(200, { ...home, settings: {
       role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, source: {}, version: 'v',
+      ...(opts.assignWaiter && { can: { takeover: true, stockOut: true, assignWaiter: true } }),
       settings: { ...DEFAULT_SETTINGS, askGuestCount: false, askCustomerName: false, tableSales: true, quickSales: true, startPage: 'QUICK' },
       offline: { enabled: true, maxMinutes: 240, allowCash: true },
     } });

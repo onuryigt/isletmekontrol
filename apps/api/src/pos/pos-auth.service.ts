@@ -58,6 +58,8 @@ export interface StaffCtx extends TerminalCtx {
   access: Access;
   /** İsteği yapan personel oturumunun kaydı; panel ve yerel merkez aktarımında yoktur. */
   sessionDigest?: string;
+  /** Kapalı adisyon tek işlemde iptal ediliyor: araya giren yeniden açma masayı tutmaz (panel-tickets `cancel`). */
+  cancelling?: true;
 }
 
 function bearer(header: unknown): string | null {

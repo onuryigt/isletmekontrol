@@ -253,6 +253,17 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
             {translate('Adisyonu kapat')}
           </Button>
         )}
+        {t.status === 'PAID' && panel?.cancel && Number.isSafeInteger(t.version) && (
+          <DisabledHint hint={panel.cancel.allowed ? null : panel.cancel.reason}>
+            <Button variant="outlined" color="error" disabled={!panel.cancel.allowed} onClick={() => {
+              setStalePayment(false);
+              setReasonFor({ kind: 'cancel', ticketId: t.id, expectedVersion: t.version!, reasons: panel.cancel!.reasons,
+                label: translate('Adisyon #{no} · {tutar}', { no: t.number, tutar: fmtMoney(t.total, currency) }) });
+            }}>
+              {translate('Adisyonu iptal et')}
+            </Button>
+          </DisabledHint>
+        )}
         {t.status === 'PAID' && can.reopen && (
           <Button variant="outlined" onClick={() => setReasonFor({ kind: 'reopen', ticketId: t.id })}>
             {translate('Yeniden aç')}
@@ -264,6 +275,11 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
           </span>
         </Tooltip>
       </Stack>
+      {t.status === 'PAID' && panel?.cancel?.reason && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          {translate('Tek adımda iptal edilemez: {neden}', { neden: panel.cancel.reason })}
+        </Typography>
+      )}
       {open && (
         <Typography id={closeHintId} variant="body2" color={blocker ? 'text.secondary' : 'success.main'} sx={{ mt: 0.75 }}>
           {blocker ?? (can.close ? translate('Ödemeler toplamı tutuyor; adisyon kapatılabilir.') : translate('Adisyonu kapatma yetkiniz yok.'))}
@@ -642,18 +658,24 @@ type ReasonTarget =
   | { kind: 'remove'; ticketId: string; lineId: string; label: string; max: number }
   | { kind: 'void'; ticketId: string; expectedVersion: number; paymentId: string; label: string }
   | { kind: 'return'; ticketId: string; expectedVersion: number; paymentId: string; label: string }
-  | { kind: 'reopen'; ticketId: string };
+  | { kind: 'reopen'; ticketId: string }
+  | { kind: 'cancel'; ticketId: string; expectedVersion: number; label: string; reasons: { name: string; needsNote: boolean }[] };
 
 const REASON_COPY: Record<ReasonTarget['kind'], { title: string; action: string; reasons: string[]; hint: string }> = {
   remove: { title: tx('Kalemi kaldır'), action: tx('Kaldır'), reasons: [tx('Hatalı giriş'), tx('Müşteri vazgeçti'), tx('Ürün gelmedi'), tx('Diğer')], hint: tx('Kalem iptal edilir; tutarı adisyondan düşer. 14 gün içinde geri alınabilir.') },
   void: { title: tx('Ödemeyi sil'), action: tx('Sil'), reasons: [tx('Yanlış yöntem'), tx('Yanlış tutar'), tx('Müşteri vazgeçti'), tx('Diğer')], hint: tx('Kart ödemesi cihazda iptal edilir. Silinen ödeme fişte "silindi" olarak kalır, toplamlara girmez.') },
   return: { title: tx('Ödemeyi iade et'), action: tx('İade et'), reasons: [tx('Müşteri iade etti'), tx('Hatalı tahsilat'), tx('Ürün hatalı'), tx('Şikâyet'), tx('Diğer')], hint: tx('Bu ödemenin kasası sayıldı. Nakit iade şimdi açık olan kasadan çıkar; sayılmış kasa ve o günün kapanışı değişmez.') },
   reopen: { title: tx('Adisyonu yeniden aç'), action: tx('Yeniden aç'), reasons: [tx('Ödeme düzeltme'), tx('Ürün eklenecek'), tx('Yanlış kapatıldı'), tx('Diğer')], hint: tx('Adisyon açılır; ödemeler kalır. Düzeltmeden sonra yeniden kapatın.') },
+  cancel: { title: tx('Adisyonu iptal et'), action: tx('İptal et'), reasons: [], hint: tx('Alınan ödemeler silinir, satış cirodan düşer, satıştan düşülen stok geri gelir. Müşteriye parasını geri verin. Adisyon ve yapılan işlem kayıtlarda kalır.') },
 };
 
 function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTarget; onClose(): void; onVersionConflict(): void }) {
   const copy = REASON_COPY[target.kind];
+  // İptal sebepleri işletmenin kendi listesindendir; öteki işlemlerde hazır liste.
+  const reasons = target.kind === 'cancel' ? target.reasons : copy.reasons.map((name) => ({ name, needsNote: name === 'Diğer' }));
+  const versioned = target.kind === 'void' || target.kind === 'return' || target.kind === 'cancel';
   const [reason, setReason] = useState('');
+  const noteRequired = !!reasons.find((r) => r.name === reason)?.needsNote;
   const [note, setNote] = useState('');
   const [qty, setQty] = useState(target.kind === 'remove' ? String(target.max) : '');
   const [problem, setProblem] = useState<string | null>(null);
@@ -662,6 +684,7 @@ function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTa
   const run = useAccountMutation((api, body: Record<string, unknown>): Promise<unknown> => {
     if (target.kind === 'remove') return api.post(`/pos-admin/tickets/${target.ticketId}/lines/${target.lineId}/remove`, body);
     if (target.kind === 'void' || target.kind === 'return') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/${target.kind}`, { ...body, expectedVersion: target.expectedVersion, ...(ok ? { approval: ok } : {}) }), target.label);
+    if (target.kind === 'cancel') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/cancel`, { ...body, expectedVersion: target.expectedVersion, ...(ok ? { approval: ok } : {}) }), target.label);
     return api.post(`/pos-admin/tickets/${target.ticketId}/reopen`, body);
   }, POS_ADMIN_TICKET_INVALIDATE);
   const titleId = useId();
@@ -669,7 +692,7 @@ function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTa
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!reason) return setProblem(translate('Sebep seçin.'));
-    if (reason === 'Diğer' && !note.trim()) return setProblem(translate('"Diğer" seçince açıklama yazın.'));
+    if (noteRequired && !note.trim()) return setProblem(reason === 'Diğer' ? translate('"Diğer" seçince açıklama yazın.') : translate('Bu sebepte açıklama yazın.'));
     const body: Record<string, unknown> = { reason, reasonNote: note.trim() || null };
     if (target.kind === 'remove') {
       const n = Number(qty.replace(',', '.'));
@@ -678,9 +701,9 @@ function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTa
     }
     setProblem(null);
     run.mutate(body, {
-      onSuccess: (done) => { if ((target.kind !== 'void' && target.kind !== 'return') || done) onClose(); },
+      onSuccess: (done) => { if (!versioned || done) onClose(); },
       onError: (err) => {
-        if ((target.kind === 'void' || target.kind === 'return') && err instanceof ApiError && err.code === 'TICKET_VERSION') onVersionConflict();
+        if (versioned && err instanceof ApiError && err.code === 'TICKET_VERSION') onVersionConflict();
       },
     });
   };
@@ -696,13 +719,13 @@ function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTa
             </Typography>
             <Stack spacing={2}>
               <TextField select label={translate('Sebep')} value={reason} onChange={(e) => setReason(e.target.value)} required>
-                {copy.reasons.map((r) => (
+                {reasons.map(({ name: r }) => (
                   <MenuItem key={r} value={r}>
                     {translate(r)}
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField label={translate('Açıklama')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} required={reason === 'Diğer'} />
+              <TextField label={translate('Açıklama')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} required={noteRequired} />
               {target.kind === 'remove' && target.max > 1 && (
                 <TextField label={translate('Adet')} value={qty} onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 8 } }} helperText={translate('En çok {toLocaleString}', { toLocaleString: numberFormat().format(target.max) })} />
               )}

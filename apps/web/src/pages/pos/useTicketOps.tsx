@@ -140,6 +140,8 @@ let flowSeq = 0;
 export interface TicketOpsDeps {
   /** Kesintide indirim, ikram, iptal ve zayi. `current`: kuyruktakilerle birlikte ekrandaki adisyon. */
   offlineMoney?: { current: TicketView; submit(cmd: TicketCommand): Promise<Ticket>; note(type: TicketCommand['type']): string };
+  /** Kesintide garson değiştirilebilir: ekrandaki adisyon. */
+  offlineWaiter?: Ticket;
   offlineMove?: { floor: import('../../lib/posFloor').FloorView; current: Ticket; scope: string; submit(tableId: string): Promise<void> };
   pendingCount?: number;
   discountMenu?: import('./categoryDiscount').DiscountMenu | null;
@@ -703,7 +705,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   } else if (flow?.kind === 'ticket' && server) {
     const u = undoFor(server.id);
     const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
-    layer = <TicketMenuDialog offlineMoney={!!blocked && !moneyBlocked} offlineMove={!!d.offlineMove} ticket={d.offlineMove?.current ?? d.offlineMoney?.current ?? server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} links={s.tillLinks} blocked={blocked} onPick={pickTicket} onClose={close} />;
+    layer = <TicketMenuDialog offlineMoney={!!blocked && !moneyBlocked} offlineMove={!!d.offlineMove} offlineWaiter={!!d.offlineWaiter} ticket={d.offlineMove?.current ?? d.offlineMoney?.current ?? d.offlineWaiter ?? server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} links={s.tillLinks} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'bulk' && server && ops && server.id === flow.id && flow.member === d.membershipId) {
     const changed = 'Adisyon değişti. Kalemleri yeniden seçin.';
     layer = <BulkLinesDialog usageScope={d.usageScope} loadStaff={d.api.discountStaff} ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}

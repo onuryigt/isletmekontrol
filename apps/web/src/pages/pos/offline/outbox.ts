@@ -63,6 +63,8 @@ export interface OutboxEntry {
   base?: LineBase;
   /** Tanımlı indirimin işlem anındaki kuralı. Yalnız bu cihazdaki görüntü için; sunucuya ve ana kasaya gitmez. */
   discountRule?: import('./moneyOps').DiscountRule;
+  /** Kesintide seçilen garsonun adı. Yalnız gösterim için; sunucuya gitmez. */
+  waiterName?: string;
   membershipId: string;
   staffName: string;
   /** Cihaz saati (ISO). */

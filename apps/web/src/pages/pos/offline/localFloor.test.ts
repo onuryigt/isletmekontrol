@@ -181,11 +181,11 @@ it('kesintide açılan masa planda hesaplanan tutarla görünür; tutar kesin de
 
 it('açık masanın tutarı kesintideki değişiklikle güncellenir: ana kasanın yayını, yoksa cihazın kendi kuyruğu; gizli tutar gizli kalır', () => {
   const row = (id: string, over = {}) => ({ id, number: 1, version: 3, tableId: null, total: 1000, itemCount: 1, ...over });
-  const plan = { ...floor, quickTickets: [row('yayin'), row('kuyruk'), row('gizli', { hidden: true, total: 0, itemCount: 0 }), row('yeni', { version: 9 }), row('ayni')] } as unknown as FloorView;
+  const plan = { ...floor, quickTickets: [row('yayin'), row('kuyruk'), row('gizli', { hidden: true, total: 0, itemCount: 0 }), row('yeni', { version: 9 }), row('ayni'), row('islendi')] } as unknown as FloorView;
   const hub = (id: string) => ({ ...copy(id), serverVersion: 3, version: 5, total: 2500, net: 2500, lines: [{ id: 'l', name: 'Çay', quantity: 3, note: null }] });
   const add = entry({ kind: 'COMMAND', ticketId: 'kuyruk', cmd: { type: 'ADD_ITEM', menuItemId: 'x' } as OutboxEntry['cmd'] });
-  const view = withLocalTickets(plan, [add], [hub('yayin'), hub('gizli'), hub('yeni'), { ...hub('ayni'), version: 3, net: 9999 }], undefined, id => (id === 'kuyruk' ? 1800 : 7777))!;
-  expect(view.quickTickets.map(t => [t.id, t.total, t.itemCount])).toEqual([['yayin', 2500, 3], ['kuyruk', 1800, 1], ['gizli', 0, 0], ['yeni', 1000, 1], ['ayni', 1000, 1]]);
+  const view = withLocalTickets(plan, [add], [hub('yayin'), hub('gizli'), hub('yeni'), { ...hub('ayni'), version: 3, net: 9999 }, { ...hub('islendi'), serverVersion: 5 }], undefined, id => (id === 'kuyruk' ? 1800 : 7777))!;
+  expect(view.quickTickets.map(t => [t.id, t.total, t.itemCount])).toEqual([['yayin', 2500, 3], ['kuyruk', 1800, 1], ['gizli', 0, 0], ['yeni', 1000, 1], ['ayni', 1000, 1], ['islendi', 2500, 3]]);
 });
 
 it('eldeki kopya planın gerisindeyken masa eski tutara düşmez; kopya güncelse kuyruktaki ekleme sayılır', () => {

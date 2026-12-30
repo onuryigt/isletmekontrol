@@ -730,6 +730,7 @@ export class HubServer {
       ...(e.cmd ? { cmd: e.cmd } : {}),
       ...(e.base ? { base: e.base } : {}),
       ...(e.discountRule ? { discountRule: e.discountRule } : {}),
+      ...(e.waiterName ? { waiterName: e.waiterName } : {}),
       membershipId: e.membershipId,
       staffName: e.staffName,
       createdAt: e.createdAt,

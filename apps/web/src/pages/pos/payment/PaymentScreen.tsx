@@ -558,7 +558,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
             <Box>
               <Stack direction="row" alignItems="center" spacing={1}>
                 <Typography component="h2" sx={{ ...heading, flex: 1, overflowWrap: 'anywhere' }}>
-                  {t.tableName || `Adisyon #${t.number}`}
+                  {t.tableName || tr('Adisyon #{n}', 'Ticket #{n}', { n: t.number ?? '' })}
                 </Typography>
                 {t.status === 'OPEN' && <Chip label={tr('Açık', 'Open')} sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />}
               </Stack>

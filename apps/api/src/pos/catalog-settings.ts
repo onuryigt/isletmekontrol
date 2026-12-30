@@ -4,10 +4,11 @@ import { assertWholePackage } from './packages/packages';
 
 type Scope = { accountId: string; businessId: string };
 
-export async function catalogSettings(tx: Tx, scope: Scope, editable: boolean) {
+/** `branchIds`: katalog yetkisi olmayan şube yöneticisi yalnız kendi şubelerinin yazıcılarını görür. */
+export async function catalogSettings(tx: Tx, scope: Scope, editable: boolean, branchIds: string[] = []) {
   const [printers, routes, taxGroups, portions] = await Promise.all([
-    editable ? tx.posPrinter.findMany({
-      where: { ...scope, archivedAt: null, deviceType: { not: 'LABEL' }, branch: { ...scope, archivedAt: null } },
+    editable || branchIds.length ? tx.posPrinter.findMany({
+      where: { ...scope, archivedAt: null, deviceType: { not: 'LABEL' }, branch: { ...scope, archivedAt: null }, ...(editable ? {} : { branchId: { in: branchIds } }) },
       select: { id: true, branchId: true, name: true, kind: true }, orderBy: { name: 'asc' },
     }) : [],
     editable ? tx.posStationRoute.findMany({
