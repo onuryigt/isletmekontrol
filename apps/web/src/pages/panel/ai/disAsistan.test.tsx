@@ -225,6 +225,7 @@ describe('dış asistan izinleri', () => {
 
   it.each([
     ['LINE_MATCH_UPDATE', /önceki stok kartına, birimine ve çarpanına döner/], ['LINE_MATCH_REMOVE', /Kaldırılan eşleşme yeniden kullanılır/], ['STOCK_COST', /Girilen maliyet iptal edilir/],
+    ['RECIPE_UPDATE', /malzemeleri önceki hâline döner/], ['OPTION_RECIPE', /her üründe önceki hâline döner/],
   ] as const)('%s geri alınırken sonucu yazar', async (kind, text) => {
     const row: AiWriteAction = { ...match, kind, status: 'APPLIED', statusLabel: 'Uygulandı', entityId: 'e1', details: [{ field: 'productId', label: 'Stok kartı', value: 'Un → Toz şeker' }] };
     open({ 'GET /ai/write-actions': { ...writes, items: [row] } });

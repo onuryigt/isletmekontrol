@@ -13,7 +13,7 @@ describe('yazma araçları', () => {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
       expect(t.description).not.toMatch(/onaylar\b|kesinleştirir|siler/);
     }
-    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'satir_eslemesi_kaldir_oner', 'satir_eslemesi_oner', 'stok_kalemi_oner', 'stok_kategorisi_oner', 'stok_maliyeti_oner']);
+    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner', 'recete_guncelle_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'satir_eslemesi_kaldir_oner', 'satir_eslemesi_oner', 'secenek_recetesi_oner', 'stok_kalemi_oner', 'stok_kategorisi_oner', 'stok_maliyeti_oner']);
   });
 
   it('eşleme güncelleme: yalnız verilen alanlar; stok kartı değişince birim ve çarpan da istenir', async () => {
@@ -103,6 +103,14 @@ describe('yazma araçları', () => {
     await expect(parseWrite(tool('recete_oner'), { isletmeId: B, yariMamulId: P, malzemeler: [{ ...row, fiyat: 1 }] })).rejects.toThrow('1. malzemede tanınmayan alan: fiyat');
     expect(grantedWriteTools([])).not.toContain('recete_oner');
     expect(lookupKinds(['recete_oner'])).toEqual(['sube', 'stok', 'birim', 'satis_urunu']);
+  });
+
+  it('reçete düzeltme tam liste ister; seçenekte boş liste malzemeleri kaldırır', async () => {
+    const row = { urunId: P, miktar: 1, birimId: M };
+    expect(await parseWrite(tool('recete_guncelle_oner'), { receteId: B, malzemeler: [row], verim: 2 })).toMatchObject({ kind: 'RECIPE_UPDATE', targetId: B, payload: { yieldQuantity: 2, lines: [{ productId: P, quantity: 1, unitId: M }] } });
+    expect((await parseWrite(tool('secenek_recetesi_oner'), { secenekId: B, malzemeler: [] })).payload).toEqual({ lines: [] });
+    for (const [name, bad] of [['recete_guncelle_oner', { receteId: B, malzemeler: [] }], ['recete_guncelle_oner', { receteId: B, malzemeler: [{ ...row, miktar: 0 }] }], ['secenek_recetesi_oner', { secenekId: B }], ['secenek_recetesi_oner', { secenekId: 'x', malzemeler: [row] }]] as const) await expect(parseWrite(tool(name), bad)).rejects.toThrow(WriteInputError);
+    expect(lookupKinds(['secenek_recetesi_oner'])).toEqual(['sube', 'stok', 'birim', 'secenek']);
   });
 
   it('araç seçimi: eski bağlantı klasik araçlarla kalır, kimlik araması seçime göre daralır', () => {

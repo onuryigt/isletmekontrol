@@ -35,5 +35,15 @@ const dict: Record<string, string> = {
   "Önerilen değerler eşleşmede zaten var.": "القيم المقترحة موجودة بالفعل في المطابقة.",
   "Uygulandı": "مُطبَّق",
   "Ürünün maliyeti öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "تغيّرت تكلفة المنتج بعد الاقتراح. ارفض الاقتراح واطلب اقتراحًا جديدًا.",
+  "Reçete düzeltme": "تصحيح الوصفة",
+  "Seçenek malzemesi": "مكونات الخيار",
+  "Yazılacağı ürünler": "المنتجات المشمولة",
+  "Malzeme yok": "لا توجد مكونات",
+  "Ürünlere göre farklı": "يختلف حسب المنتج",
+  "fire {miktar}": "هدر {miktar}",
+  "Önerilen reçete şimdikiyle aynı.": "الوصفة المقترحة مطابقة للحالية.",
+  "Seçeneğin malzemeleri zaten böyle.": "للخيار هذه المكونات بالفعل.",
+  "Reçete öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "تغيّرت الوصفة بعد الاقتراح. ارفض الاقتراح واطلب اقتراحًا جديدًا.",
+  "Seçeneğin malzemeleri onaydan sonra değiştirilmiş. Seçim grubu ekranından yönetin.": "تغيّرت مكونات الخيار بعد الموافقة. أدرها من شاشة مجموعة الخيارات.",
 };
 export default dict;
