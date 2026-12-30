@@ -21,7 +21,7 @@ import { readCachedPackage } from '../../lib/posTerminal';
 import { canTakePayment, canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { KitchenEvents } from './kds/TerminalKitchen';
-import { checkOfflineMove } from './offline/tableMove';
+import { checkOfflineMove, offlineMoveRoute } from './offline/tableMove';
 import { useFloorMoves } from './FloorMoves';
 import { FloorScreen, PendingTickets } from './FloorScreen';
 import { useTerminalOps } from './opsHooks';
@@ -55,7 +55,7 @@ import { HistoryScreen } from './HistoryScreen';
 import { OskProvider } from './OnScreenKeyboard';
 import { type PosShell, PosShellContext, shellNav } from './PosShell';
 
-type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number };
+type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; moveFrom?: string; key: number };
 
 let viewSeq = 0;
 
@@ -537,7 +537,29 @@ export function TerminalApp({
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
   // POS-10a: kesikken `online` false: taşıma/birleştirme "İnternet gerekli" ile kapalı.
+  const floorMoveEnabled = !online && tableSales && !!menus.table.pkg && rt.db.persistent && floorView && !floorView.dayClosed &&
+    !rt.hub.needsPaymentCheck && offlineMoveRoute({ hub: off.hub, ops: opsState.ops, enabled: rt.policy.enabled });
+  const floorMoveScope = useRef('');
+  useLayoutEffect(() => {
+    floorMoveScope.current = floorMoveEnabled && view.kind === 'floor' ? JSON.stringify([owner, cfg.version, off.hub.role]) : '';
+    return () => { floorMoveScope.current = ''; };
+  }, [floorMoveEnabled, view.kind, owner, cfg.version, off.hub.role]);
   const floorMoves = useFloorMoves({
+    offlineMove: floorMoveEnabled ? async table => {
+      const scope = floorMoveScope.current;
+      const one = table.tickets.length === 1 ? table.tickets[0] : null;
+      if (!scope || !one || one.hidden || one.paymentConflict || one.payingAt || rt.hub.movePending(one.id)) {
+        setNotice({ severity: 'warning', text: tr('Önce adisyonu kontrol edin.', 'Check the ticket first.') });
+        return;
+      }
+      const known = await lastKnown(one.id).catch(() => null);
+      if (scope !== floorMoveScope.current) return;
+      if (!known || hiddenTickets.current.has(one.id) || !rt.offline) {
+        setNotice({ severity: 'warning', text: tr('Adisyon doğrulanamadı. Masayı yeniden açın.', 'Reopen the table to verify the ticket.') });
+        return;
+      }
+      setView(v => v.kind === 'floor' ? { kind: 'sale', ticket: known, key: ++viewSeq, moveFrom: table.id } : v);
+    } : undefined,
     currency: menus.table.pkg?.terminal.currency ?? home.terminal.currency,
     api,
     ops: opsState.ops,
@@ -659,6 +681,7 @@ export function TerminalApp({
           live={live}
           staff={home.staff}
           initialTicket={view.ticket}
+          moveFrom={view.moveFrom}
           onFloor={tableSales ? goFloor : undefined}
           onFloorNotice={setNotice}
           onPinRestoreNotice={onPinRestoreNotice}

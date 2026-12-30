@@ -129,6 +129,7 @@ export function SaleScreen({
   live,
   staff = [],
   initialTicket = null,
+  moveFrom,
   onFloor,
   onFloorNotice,
   onPinRestoreNotice,
@@ -156,6 +157,7 @@ export function SaleScreen({
   staff?: TerminalHome['staff'];
   /** Masa planından açılan adisyon. */
   initialTicket?: Ticket | null;
+  moveFrom?: string;
   /** Masa planına dön (masalı satış açıksa). */
   onFloor?(): void;
   /** Masa planına dönerken kaybolmaması gereken sonuç (iade tutarı, verilecek nakit). */
@@ -595,9 +597,11 @@ export function SaleScreen({
     return known && !known.priceIncomplete && known.tableId === (view.tableId ?? null) &&
       rt.hub.route === 'hub' && !rt.outbox.forTicket(view.id).some(e => e.relay?.relayState !== 'relayed');
   };
+  const activeMove = useRef<{ scope: string; check: typeof moveAccess; floor: NonNullable<typeof floor> } | null>(null);
+  const moveScope = JSON.stringify([terminal.id, session.staff.membershipId, view?.id, view?.tableId, cfg?.version, off.hub.role, settings.multiTicket]);
   const offlineMove = floor && !floor.dayClosed && view && moveAccess() ? {
     floor, current: view,
-    scope: JSON.stringify([terminal.id, session.staff.membershipId, view.id, view.tableId, cfg?.version, off.hub.role]),
+    scope: moveScope,
     submit: async (tableId: string) => {
       const cmd = { type: 'MOVE_TABLE' as const, fromTableId: view.tableId ?? null, tableId };
       const staff = rt.staff;
@@ -609,13 +613,20 @@ export function SaleScreen({
         terminalId: terminal.id, membershipId: staff.membershipId, staffName: staff.name,
         createdAt: new Date().toISOString(), offline: true };
       const commit = () => {
-        if (!moveAccess() || off.hub.role !== rt.hub.role) throw new ApiError(409, 'Kasa değişti. Masa seçimini yenileyin.');
+        // Ana kasanın işlem sırası beklenirken kullanıcı, izin veya hedef değişebilir.
+        const latest = activeMove.current;
+        if (!latest || latest.scope !== moveScope || !latest.check() || off.hub.role !== rt.hub.role ||
+            checkOfflineMove(latest.floor, cmd, view.id, staff.membershipId, Date.now(), settings.multiTicket)) throw new ApiError(409, 'Kasa değişti. Masa seçimini yenileyin.');
         return rt.submit(draft);
       };
       const { outcome } = off.hub.role === 'hub' ? await rt.hub.localTable(draft, settings.multiTicket, commit) : await commit();
       await outcome;
     },
   } : undefined;
+  useLayoutEffect(() => {
+    activeMove.current = offlineMove ? { scope: moveScope, check: moveAccess, floor: offlineMove.floor } : null;
+    return () => { activeMove.current = null; };
+  });
   const opsCtl = useTicketOps({
     offlineMove,
     pendingCount: ticket.pendingCount,
@@ -659,6 +670,17 @@ export function SaleScreen({
     },
   });
   opsRef.current = opsCtl;
+  const requestedMove = useRef(moveFrom);
+  useEffect(() => {
+    if (!requestedMove.current || !view || ticket.busy) return;
+    const from = requestedMove.current;
+    requestedMove.current = undefined;
+    if (offlineMove && view.id === initialTicket?.id && view.tableId === from && !opsCtl.dialogOpen) {
+      opsCtl.openOfflineMove();
+    } else {
+      setNotice({ severity: 'warning', text: tr('Taşıma için adisyonu ve bağlantıyı kontrol edin.', 'Check the ticket and connection before moving.') });
+    }
+  }, [view, ticket.busy, initialTicket, offlineMove, opsCtl, tr]);
 
   // Pencereler açıldığı andaki ürün ve fiyatı taşır. Eski seçim yeni hesaba geçmesin.
   const priceScope = JSON.stringify([baseMenu?.version, unknownTypePrice, areaId, place.tableId, place.typeName]);

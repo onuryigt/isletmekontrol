@@ -183,12 +183,12 @@ export function offlineServer(opts: { tables?: boolean; customItems?: boolean; a
     if (opts.tables && path === '/pos/floor') return json(200, {
       serverNow: new Date().toISOString(), settingsVersion: 'v', dayClosed: false, quickTickets: [],
       areas: [{ id: 'a1', name: 'Salon', gridCols: 4, gridRows: 3, showPlan: false, colorRules: [], fixtures: [],
-        tables: [{ id: 'tb-3', name: 'Masa 3', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4,
+        tables: [{ id: 'tb-4', name: 'Masa 4', shape: 'RECT', x: 1, y: 0, w: 1, h: 1, rotation: 0, seats: 4, dirtyAt: null, state: 'EMPTY', minutesOpen: null, tickets: [] }, { id: 'tb-3', name: 'Masa 3', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4,
           dirtyAt: null, state: 'EMPTY', minutesOpen: null, tickets: [] }] }],
     });
     if (opts.tables && path === '/pos/terminal') return json(200, { ...home, settings: {
       role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, source: {}, version: 'v',
-      settings: { ...DEFAULT_SETTINGS, tableSales: true, quickSales: true, startPage: 'QUICK' },
+      settings: { ...DEFAULT_SETTINGS, askGuestCount: false, askCustomerName: false, tableSales: true, quickSales: true, startPage: 'QUICK' },
       offline: { enabled: true, maxMinutes: 240, allowCash: true },
     } });
     if (method === 'GET' && path === '/pos/terminal') return json(200, opts.layout ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK', customItems: !!opts.customItems, layout: opts.layout }, source: {}, version: 'telefon', offline: { enabled: true, maxMinutes: 240, allowCash: true } } } : opts.allowCash === false ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'nakitsiz', offline: { enabled: true, maxMinutes: 240, allowCash: false } } } : home);

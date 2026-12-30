@@ -432,26 +432,6 @@ it('cihaz kaydı okunamazsa yanlış ret göstermez, Yenile ile kayıt yeniden o
   expect(screen.queryByText('Cihaz kaydı okunamadı.')).toBeNull();
 });
 
-it('çevrimiçi satışta cihaz yazma hatasını açıklar, depoya yazılmayan ürünü göndermeden durur', async () => {
-  const srv = offlineServer({ replay: true });
-  renderPos(srv, { signedIn: true, factory: new IDBFactory() });
-  const item = await screen.findByRole('button', { name: /^Çay, ₺/ });
-  const put = IDBObjectStore.prototype.put;
-  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
-    if (this.name === 'outbox') throw new DOMException('disk', 'QuotaExceededError');
-    return put.apply(this, args);
-  });
-  try {
-    await userEvent.click(item);
-    expect(await screen.findByText(/Cihaza yazılamadı/)).toBeVisible();
-    expect(srv.applied).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: /^Çay, 1 adet/ })).toBeNull();
-  } finally { write.mockRestore(); }
-  await userEvent.click(item);
-  expect(await screen.findByRole('button', { name: /^Çay, 1 adet/ })).toBeVisible();
-  await waitFor(() => expect(srv.applied).toHaveLength(1));
-});
-
 it.each(['izinli', 'çoklu', 'yetkisiz', 'ayar kapalı', 'onay gerekli', 'bağlantı döndü'])('kesintide masaya aktar yalnız tek kasa onayıyla açılır (%s)', async scenario => {
   const soleTerminal = scenario !== 'çoklu';
   const srv = offlineServer({ tables: true, replay: true, ops: {
@@ -491,4 +471,59 @@ it.each(['izinli', 'çoklu', 'yetkisiz', 'ayar kapalı', 'onay gerekli', 'bağla
   await waitFor(() => expect(srv.applied.filter(c => c.type === 'MOVE_TABLE')).toMatchObject([
     { tableId: 'tb-3', fromTableId: null, offline: true },
   ]));
+});
+
+it.each([true, false])('salondan çevrimdışı taşıma şube iznini ve kaynak masayı korur (izin %s)', async allowed => {
+  const srv = offlineServer({ tables: true, replay: true, ops: {
+    offlineOps: { moveTable: allowed, soleTerminal: true },
+    can: { ...terminalOps().can, moveTable: true }, rules: [],
+  } });
+  renderPos(srv, { signedIn: true });
+  await screen.findByRole('button', { name: /^Çay, ₺/ });
+  await userEvent.keyboard('{Escape}');
+  const table = await screen.findByRole('button', { name: /^Masa 3, Boş/ });
+  srv.net.down = true;
+  await userEvent.click(table);
+  await screen.findByRole('heading', { name: /^Masa 3 ·/ });
+  await userEvent.keyboard('{Escape}');
+  await screen.findByRole('button', { name: /^Masa 3, (Sipariş bekliyor|Açık)/ });
+  const move = await screen.findByRole('button', { name: 'Masa taşı' });
+  if (!allowed) {
+    expect(move).toBeDisabled();
+    return;
+  }
+  await waitFor(() => expect(move).toBeEnabled());
+  await userEvent.click(move);
+  const source = within(await screen.findByRole('dialog', { name: 'Hangi masa taşınsın?' }));
+  await userEvent.click(source.getByRole('button', { name: /^Masa 3/ }));
+  const picker = within(await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' }));
+  await userEvent.click(await picker.findByRole('button', { name: /^Masa 4, Boş/ }));
+  const confirm = within(await screen.findByRole('dialog', { name: 'Masa taşıma' }));
+  await userEvent.click(confirm.getByRole('button', { name: 'Taşı' }));
+  expect(await screen.findByRole('heading', { name: /^Masa 4 ·/ })).toBeVisible();
+  expect(srv.applied).toHaveLength(0);
+  srv.net.down = false;
+  await waitFor(() => expect(srv.applied.filter(c => c.type === 'MOVE_TABLE')).toMatchObject([
+    { tableId: 'tb-4', fromTableId: 'tb-3', offline: true },
+  ]));
+});
+
+it('çevrimiçi satışta cihaz yazma hatasını açıklar, depoya yazılmayan ürünü göndermeden durur', async () => {
+  const srv = offlineServer({ replay: true });
+  renderPos(srv, { signedIn: true, factory: new IDBFactory() });
+  const item = await screen.findByRole('button', { name: /^Çay, ₺/ });
+  const put = IDBObjectStore.prototype.put;
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'outbox') throw new DOMException('disk', 'QuotaExceededError');
+    return put.apply(this, args);
+  });
+  try {
+    await userEvent.click(item);
+    expect(await screen.findByText(/Cihaza yazılamadı/)).toBeVisible();
+    expect(srv.applied).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /^Çay, 1 adet/ })).toBeNull();
+  } finally { write.mockRestore(); }
+  await userEvent.click(item);
+  expect(await screen.findByRole('button', { name: /^Çay, 1 adet/ })).toBeVisible();
+  await waitFor(() => expect(srv.applied).toHaveLength(1));
 });

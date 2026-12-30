@@ -74,8 +74,8 @@ type Flow =
   | { kind: 'discount'; pendingAdds?: number; id: string; version: number; member: string; line: ViewLine | null; add?: boolean }
   | { kind: 'price'; line: ViewLine }
   | { kind: 'openPrice'; item: SaleItem; suggested: number; resolve(price: number | null): void }
-  | { kind: 'pick'; scope?: string; mode: MoveMode; lines?: LinePick[] }
-  | { kind: 'confirm'; scope?: string; mode: MoveMode; target: MoveTarget; lines?: LinePick[] }
+  | { kind: 'pick'; mode: MoveMode; lines?: LinePick[] }
+  | { kind: 'confirm'; mode: MoveMode; target: MoveTarget; lines?: LinePick[] }
   | { kind: 'note' }
   // ---- POS-4b ----
   | { kind: 'promo' }
@@ -178,7 +178,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   opsRef.current = ops;
   const available = opsState.supported && !!ops;
 
-  const [flow, setFlow] = useState<Flow | null>(null);
+  const [flow, setFlow] = useState<(Flow & { scope?: string }) | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
@@ -1017,6 +1017,10 @@ export function useTicketOps(d: TicketOpsDeps) {
     openLine: (line: ViewLine) => setFlow({ kind: 'line', line }),
     openTicketNote: () => setFlow({ kind: 'note' }),
     openTicketMenu: () => setFlow({ kind: 'ticket' }),
+    openOfflineMove: () => {
+      const scope = depsRef.current.offlineMove?.scope;
+      if (scope) setFlow({ kind: 'pick', mode: 'MOVE_TABLE', scope });
+    },
     openRemove,
     cancelTicket,
     askPrice,
