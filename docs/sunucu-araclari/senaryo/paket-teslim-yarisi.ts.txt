@@ -1,0 +1,31 @@
+import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { createTestApp } from './helpers';
+import { deliveryKit } from './pos-delivery-kit';
+const say = (x: unknown) => process.stdout.write('ZZ ' + (typeof x === 'string' ? x : JSON.stringify(x)) + '\n');
+it('teslim yarışları', async () => {
+  let app!: INestApplication;
+  app = await createTestApp();
+  try {
+    const k = await deliveryKit(app);
+    let fis = 0; const eski = k.drivers.fiscal.issue; k.drivers.fiscal.issue = async (a, b) => { fis++; return eski(a, b); };
+    const http = (path: string, body: object) => k.t.post(path).send(body).then((r: any) => ({ s: r.status, c: r.body.code ?? '', m: String(r.body.message ?? '').slice(0, 90) }));
+    const yeni = async () => { const o = (await k.post('/orders', k.order())).body; await k.act(o.id, 'approve', { minutes: 15 }); await k.act(o.id, 'prepared'); return { ...o, id: o.id as string, ticketId: o.ticketId as string }; };
+    const son = async (o: any) => { const t = (await k.t.get('/pos/tickets/' + o.ticketId).expect(200)).body; const x = t.ticket ?? t; return { d: x.status, top: x.total, od: (x.payments ?? []).map((p: any) => [p.kind, p.amount, p.status, p.source]) }; };
+    const surum = async (o: any) => { const t = (await k.t.get('/pos/tickets/' + o.ticketId)).body; return (t.ticket ?? t).version; };
+    const cmd = async (o: any, body: object, v?: number) => http('/pos/tickets/' + o.ticketId + '/commands', { clientOpId: randomUUID(), version: v ?? await surum(o), ...body });
+    const teslim = (o: any) => http(k.root + '/orders/' + o.id, { action: 'deliver' });
+    const ilk = await yeni(); say(['tek', await teslim(ilk), await son(ilk), 'fiş', fis]);
+    say(['ikinci kez', await teslim(ilk), await son(ilk)]);
+    const pm = (await k.t.get('/pos/menu/terminal')).body; const nakit = (pm.paymentMethods ?? []).find((m: any) => m.kind === 'CASH')?.id; say(['nakit', !!nakit]);
+    const ozet: Record<string, number> = {}; const say2 = (x: string) => { ozet[x] = (ozet[x] ?? 0) + 1; };
+    for (let i = 0; i < 12; i++) {
+      const a = await yeni(); const r = await Promise.all([teslim(a), teslim(a)]); const e = await son(a); say2('iki teslim ' + r.map((x) => x.s).sort() + ' ' + e.d + ' ödeme ' + e.od.length);
+      const b = await yeni(); const v = await surum(b); const q = await Promise.all([teslim(b), cmd(b, { type: 'ADD_ITEM', menuItemId: k.item, quantity: 1 }, v)]); const f = await son(b); say2('teslim+ekleme ' + q.map((x) => x.s + x.c) + ' ' + f.d + ' toplam ' + f.top + ' ödenen ' + f.od.reduce((s: number, p: any) => s + p[1], 0));
+      if (nakit) { const c = await yeni(); const w = await surum(c); const z = await Promise.all([teslim(c), cmd(c, { type: 'PAY', paymentMethodId: nakit, amount: 10000, tendered: 10000 }, w)]); const g = await son(c); say2('teslim+kasada ödeme ' + z.map((x) => x.s + x.c) + ' ' + g.d + ' ödeme ' + JSON.stringify(g.od)); }
+    }
+    for (const [x, n] of Object.entries(ozet)) say(n + ' × ' + x);
+    const d = await yeni(); const once = fis; say(['eklendi', await cmd(d, { type: 'ADD_ITEM', menuItemId: k.item, quantity: 1 })]); say(['tutar değişmişken', await teslim(d), await son(d)]);
+    await k.platform(); const p = await yeni(); say(['iptal', await cmd(p, { type: 'CANCEL_TICKET', reason: 'Müşteri vazgeçti' })]); say(['iptal hesapta teslim', await teslim(p), await son(p), 'fiş çağrısı', fis - once]);
+  } catch (e) { say('HATA ' + (e as Error).message); } finally { await app.close(); }
+}, 170000);
