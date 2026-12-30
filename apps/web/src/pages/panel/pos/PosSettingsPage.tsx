@@ -75,7 +75,7 @@ export function PosSettingsPage() {
             <Stack spacing={3}>
               <BusinessSettings key={data.business.id} data={data} onDirtyChange={setDirty} />
               <CoveredElsewhere />
-              {data.offline && <OfflineCard key={`off-${data.business.id}`} data={data} offline={data.offline} />}
+              {data.offline && <OfflineCard key={`off-${data.business.id}-${typeof data.offline.moveTable === 'boolean'}`} data={data} offline={data.offline} />}
               <Profiles data={data} />
               <LegacyCustomers branches={units.branches.filter(b => b.businessId === businessId)} />
               <CatalogResetCard businessId={businessId} />
@@ -188,7 +188,8 @@ const OFFLINE_FALLBACK: OfflineSettings = { enabled: true, maxMinutes: 240, allo
 
 function OfflineCard({ data, offline }: { data: PosSettingsAdmin; offline: OfflineSettings }) {
   const ds = useDs();
-  const base = { ...OFFLINE_FALLBACK, ...offline };
+  const { moveTable, ...rest } = offline;
+  const base = { ...OFFLINE_FALLBACK, ...rest, ...(typeof moveTable === 'boolean' ? { moveTable } : {}) };
   const [v, setV] = useState<OfflineSettings>(base);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const save = useAccountMutation((api, body: OfflineSettings) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, offline: body }), POS_SETTINGS_INVALIDATE);
@@ -217,6 +218,16 @@ function OfflineCard({ data, offline }: { data: PosSettingsAdmin; offline: Offli
           sx={{ maxWidth: 260 }}
           slotProps={{ htmlInput: { min: 30, max: 720, step: 10, inputMode: 'numeric' } }}
         />
+        {typeof moveTable === 'boolean' && (
+          <Box>
+            <FormControlLabel disabled={!v.enabled || save.isPending}
+              control={<Switch checked={v.moveTable === true} onChange={(e) => set({ moveTable: e.target.checked })} />}
+              label={t('Kesintide masa taşımaya izin ver')} />
+            <Typography variant="body2" color="text.secondary">
+              {t('Yalnızca onaysız taşıma yetkisi olan çalışanlar kullanabilir. Birden fazla kasa varsa ana kasaya bağlantı gerekir.')}
+            </Typography>
+          </Box>
+        )}
         <FormControlLabel disabled={!v.enabled} control={<Switch checked={v.allowCash} onChange={(e) => set({ allowCash: e.target.checked })} />} label={t('Kesikken nakit ödeme alınsın (para üstü cihazda; adisyon kuyrukta kapanır)')} />
         <FormControlLabel disabled={!v.enabled} control={<Switch checked={!!v.cardLater} onChange={(e) => set({ cardLater: e.target.checked })} />} label={t('Kesikken kart "sonra eşle" alınsın (bağımsız ödeme cihazından çekilir; panelde eşlenir)')} />
         <TextField select size="small" label={t('Bağlantı gelince mutfağa gönderme')} value={v.kitchenOnSync ?? 'ASK'} onChange={(e) => set({ kitchenOnSync: e.target.value as 'AUTO' | 'ASK' })} disabled={!v.enabled} sx={{ maxWidth: 360 }}>

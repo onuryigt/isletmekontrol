@@ -914,6 +914,8 @@ const dict: Dictionary = {
   'Masa tarifimin {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.': 'I agree to send my table description to {recipient} and use the credits shown.',
   'Doğrula: {ad} · {n} masa': 'Confirm: {ad} · {n} tables',
   'En fazla 20 bölüm eklenebilir.': 'You can add up to 20 sections.',
+  'Kesintide masa taşımaya izin ver': 'Allow offline table transfers',
+  'Yalnızca onaysız taşıma yetkisi olan çalışanlar kullanabilir. Birden fazla kasa varsa ana kasaya bağlantı gerekir.': 'Only staff authorized to move orders between tables without approval can use this feature. If you have multiple registers, a connection to the main register is required.',
 };
 
 export default dict;

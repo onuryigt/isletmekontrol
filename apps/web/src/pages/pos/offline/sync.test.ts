@@ -1569,3 +1569,173 @@ it('kişi dağılımı bağlantı gelince açılış ve düzenleme sırasında k
   ]);
   expect(s.outbox.size).toBe(0);
 });
+
+it.each([false, true])('reddedilen masa taşıma gönderildi sayılmaz, ardındaki nakit beklemez (nakit: %s)', async cash => {
+  const s = setup();
+  const { id } = await s.openOffline([], 'a');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const move = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'b' } }));
+  const pay = cash && await s.engine.enqueue(s.base({
+    ticketId: id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000, expectedRemaining: 5000 },
+  }));
+  const calls: string[] = [];
+  s.srv.transport.replay = async ops => ({ results: ops.map(op => {
+    const opId = op.body.clientOpId;
+    calls.push(opId);
+    return { opId, status: 'ok' as const, ticket: s.srv.tickets.get(id)!,
+      ...(move.opId === opId ? { dropped: { code: 'TABLE_OCCUPIED', message: 'Dolu' } } : {}) };
+  }) });
+  s.flags.offline = false;
+  await s.engine.drain();
+  await s.engine.drain();
+  expect(calls).toEqual(pay ? [move.opId, pay.opId] : [move.opId]);
+  expect(s.events.filter(e => e.type === 'moveDropped')).toMatchObject([{ ticket: { tableId: 'a' }, reason: { code: 'TABLE_OCCUPIED' } }]);
+  const sent = s.events.filter(e => e.type === 'sent').map(e => e.entry.opId);
+  expect(sent).not.toContain(move.opId);
+  if (pay) expect(sent).toContain(pay.opId);
+  expect(s.outbox.size).toBe(0);
+});
+
+it.each(['a', 'd'])('ilk taşıma reddedilirse sonraki paketin kaynağı yalnız ilk masa hâlâ aynıysa düzeltilir (%s)', async real => {
+  const s = setup();
+  const { id } = await s.openOffline([], 'a');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'b' } }));
+  const later = await s.engine.enqueue(s.base({ ticketId: id, membershipId: 'next', cmd: { type: 'MOVE_TABLE', fromTableId: 'b', tableId: 'c' } }));
+  s.srv.transport.replay = async ops => ({ results: ops.map(op => ({
+    opId: op.body.clientOpId, status: 'ok' as const, ticket: { ...s.srv.tickets.get(id)!, tableId: real },
+    dropped: { code: real === 'a' ? 'TABLE_OCCUPIED' : 'POS_TABLE_MOVED', message: 'Taşınamadı' },
+  })) });
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(s.outbox.byOp(later.opId)?.cmd).toEqual({ type: 'MOVE_TABLE', fromTableId: real === 'a' ? 'a' : 'b', tableId: 'c' });
+});
+
+it.each(['MOVE_REFUSED', 'ONLINE_ONLY'])('ana kasa taşımayı reddedince nakit korunur ve taşıma buluta gitmez (%s)', async code => {
+  const s = setup();
+  const { id } = await s.openOffline([], 'a');
+  const move = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'b' } }));
+  const pay = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 } }));
+  await s.engine.rejectFromHub(move.seq, { status: 422, code, message: 'Taşıma reddedildi' });
+  expect(s.outbox.byOp(move.opId)).toBeUndefined();
+  expect(s.outbox.byOp(pay.opId)).toMatchObject({ state: 'queued', cmd: { type: 'PAY', amount: 5000 } });
+  expect(s.events).toContainEqual(expect.objectContaining({ type: 'hubMoveRejected' }));
+});
+
+it.each([400, 403, 422])('taşıma paketinde bozuk not (%i) başka masanın nakdini bekletmez', async status => {
+  const s = setup();
+  const a = await s.openOffline([], 'a');
+  const b = await s.openOffline([], 'b');
+  const c = await s.openOffline([], 'c');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const note = await s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'SET_NOTE', lineId: 'x', note: 'bozuk' } }));
+  const move = await s.engine.enqueue(s.base({ ticketId: b.id, cmd: { type: 'MOVE_TABLE', fromTableId: 'b', tableId: 'd' } }));
+  const pay = await s.engine.enqueue(s.base({ ticketId: c.id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 } }));
+  const calls: string[][] = [];
+  s.srv.transport.replay = async ops => {
+    const ids = ops.map(o => o.body.clientOpId);
+    calls.push(ids);
+    if (ids.includes(note.opId)) throw new ApiError(status, 'Geçersiz not');
+    return { results: ids.map(opId => ({ opId, status: 'ok' as const, ticket: s.srv.tickets.get(opId === move.opId ? b.id : c.id)!,
+      ...(opId === move.opId ? { dropped: { code: 'TABLE_OCCUPIED', message: 'Dolu' } } : {}) })) };
+  };
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(calls).toEqual([[note.opId, move.opId, pay.opId], [note.opId], [move.opId], [pay.opId]]);
+  expect(s.outbox.byOp(note.opId)?.state).toBe('conflict');
+  expect(s.events.filter(e => e.type === 'moveDropped')).toHaveLength(1);
+  expect(s.events.filter(e => e.type === 'sent' && e.entry.opId === pay.opId)).toHaveLength(1);
+  expect(s.outbox.size).toBe(1);
+});
+
+it.each([401, 408, 429, 503])('ayrılan taşıma %i alınca önceki ret korunur, nakit ikinci kez gitmez', async status => {
+  const s = setup();
+  const a = await s.openOffline([], 'a');
+  const b = await s.openOffline([], 'b');
+  const c = await s.openOffline([], 'c');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const note = await s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'SET_NOTE', lineId: 'x', note: 'bozuk' } }));
+  const pay = await s.engine.enqueue(s.base({ ticketId: c.id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 } }));
+  const move = await s.engine.enqueue(s.base({ ticketId: b.id, cmd: { type: 'MOVE_TABLE', fromTableId: 'b', tableId: 'd' } }));
+  let payments = 0;
+  s.srv.transport.replay = async ops => {
+    if (ops.some(o => o.body.clientOpId === note.opId)) throw new ApiError(400, 'Geçersiz not');
+    if (ops[0].body.clientOpId === move.opId) throw new ApiError(status, 'Bekle');
+    payments++;
+    return { results: [{ opId: pay.opId, status: 'ok', ticket: s.srv.tickets.get(c.id)! }] };
+  };
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(s.outbox.byOp(note.opId)).toMatchObject({ state: 'conflict', lastError: { status: 400 } });
+  expect(s.outbox.byOp(move.opId)?.state).toBe(status === 401 ? 'auth' : 'queued');
+  expect(s.outbox.byOp(pay.opId)).toBeUndefined();
+  expect(payments).toBe(1);
+});
+
+it('taşıma reddi yalnız o taşımadan sonraki aynı adisyon ödemesine yazılır', async () => {
+  const s = setup();
+  const a = await s.openOffline([], 'a');
+  const b = await s.openOffline([], 'b');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const move = () => s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'd' } }));
+  const cash = (ticketId: string) => s.engine.enqueue(s.base({
+    ticketId, membershipId: 'next', cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 },
+  }));
+  const first = await move();
+  const affected = await cash(a.id);
+  const other = await cash(b.id);
+  await move();
+  const later = await cash(a.id);
+  s.srv.transport.replay = async () => ({ results: [{ opId: first.opId, status: 'ok',
+    ticket: s.srv.tickets.get(a.id)!, dropped: { code: 'TABLE_OCCUPIED', message: 'Hedef dolu' } }] });
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(s.outbox.byOp(affected.opId)?.moveNotice).toContain('Hedef dolu');
+  expect(s.outbox.byOp(other.opId)?.moveNotice).toBeUndefined();
+  expect(s.outbox.byOp(later.opId)?.moveNotice).toBeUndefined();
+});
+
+it('toplu ret sonrası aynı masanın yeni açılışı önceki adisyonun nakit ödemesini geçmez', async () => {
+  const s = setup();
+  const x = await s.openOffline([], 'x');
+  const b = await s.openOffline([], 'b');
+  const a = await s.openOffline([], 'a');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const bad = await s.engine.enqueue(s.base({ ticketId: x.id, cmd: { type: 'SET_NOTE', lineId: 'x', note: 'bozuk' } }));
+  const move = await s.engine.enqueue(s.base({ ticketId: b.id, cmd: { type: 'MOVE_TABLE', fromTableId: 'b', tableId: 'd' } }));
+  const note = await s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'SET_NOTE', lineId: 'a1', note: 'az tuzlu' } }));
+  const pay = await s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 } }));
+  const c = await s.openOffline([], 'a');
+  const next = s.outbox.entries().find(e => e.ticketId === c.id)!;
+  const calls: string[][] = [];
+  const command = s.srv.transport.command;
+  s.srv.transport.command = async (id, body) => {
+    calls.push([body.clientOpId]);
+    return command(id, body);
+  };
+  const replay = s.srv.transport.replay;
+  s.srv.transport.replay = async ops => {
+    const ids = ops.map(o => o.body.clientOpId);
+    calls.push(ids);
+    if (ids.includes(bad.opId)) throw new ApiError(422, 'Geçersiz not');
+    return replay(ops);
+  };
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(calls.slice(1).flat()).toEqual([bad.opId, move.opId, note.opId, pay.opId, next.opId]);
+  expect(s.outbox.byOp(bad.opId)?.state).toBe('conflict');
+  expect(s.outbox.size).toBe(1);
+  expect(s.events.filter(e => e.type === 'sent' && e.entry.opId === pay.opId)).toHaveLength(1);
+});

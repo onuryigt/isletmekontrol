@@ -1,4 +1,5 @@
-import { tableArea } from '../ticketPrices';
+import { moveDropText, pendingTableId } from './tableMove';
+import { tableArea, locateTable } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
 import { externalRecord, type RecordOptions, recordTaken } from './externalReview';
@@ -354,7 +355,11 @@ export class OfflineRuntime {
       isOffline: () => this.conn.offline,
       canTakeover: () => this.canTakeover,
       onTicket: (t) => this.serverTicket(t),
-      beforeRemove: async (entry, ticket) => {
+      beforeRemove: async (entry, ticket, dropped) => {
+        if (dropped) {
+          await this.log.add('report', moveDropText(ticket, dropped.message));
+          return;
+        }
         if (this.terminalId !== entry.terminalId || entry.relayed) return;
         const store = this.kitchenStore;
         if (!store) return;
@@ -559,10 +564,11 @@ export class OfflineRuntime {
       knownTickets: () => this.engine.knownTickets(),
       localTicket: (e) => this.localTicket(e),
       itemName: (id) => this.itemNames.get(id),
+      locate: id => this.tableInfo(id),
       menu: (table, id) => {
         const cached = this.hubMenu(table);
-        if (!cached?.catalog || !id) return cached;
-        return { ...cached, catalog: { ...cached.catalog, areaId: tableArea(this.snapshots.peek('floor'), id) } };
+        if (!cached?.catalog) return cached;
+        return { ...cached, catalog: { ...cached.catalog, locate: key => this.tableInfo(key), areaId: tableArea(this.snapshots.peek('floor'), id ?? null) } };
       },
       lineAlias: (tmp) => {
         const real = this.engine.alias(tmp);
@@ -992,23 +998,19 @@ export class OfflineRuntime {
     if (!this.terminalId) return undefined;
     const revision = cachedMenuRevision();
     if (this.menuCache && this.menuCache.table === table && this.menuCache.revision === revision && n - this.menuCache.at < 30_000) return this.menuCache.menu;
-    const pkg = readCachedPackage(this.terminalId, table ? 'DINE_IN' : 'TAKEAWAY');
+    const terminal = this.terminalId;
+    const pkg = readCachedPackage(terminal, table ? 'DINE_IN' : 'TAKEAWAY');
     const menu: HubMenu | undefined = pkg || this.pricing ? {
-      catalog: pkg && (pkg.areaPrices?.length || pkg.typePrices?.length) ? { menu: pkg } : undefined,
+      catalog: pkg ? { menu: pkg, byChannel: dine => dine === table ? pkg :
+        readCachedPackage(terminal, dine ? 'DINE_IN' : 'TAKEAWAY') ?? undefined } : undefined,
       pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])), groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) } : undefined;
     this.menuCache = { revision, table, at: n, menu };
     return menu;
   }
 
   /** Masa planındaki masa adı ve bölümü (son bilinen plan; imzaya girmez). */
-  private tableInfo(tableId: string | null | undefined): { tableName: string; areaName: string } | null {
-    if (!tableId) return null;
-    const floor = this.snapshots.peek('floor');
-    for (const a of floor?.areas ?? []) {
-      const t = a.tables.find((x) => x.id === tableId);
-      if (t) return { tableName: t.name, areaName: a.name };
-    }
-    return null;
+  private tableInfo(tableId: string | null | undefined): { tableName: string; areaName: string; areaId: string } | null {
+    return tableId ? locateTable(this.snapshots.peek('floor'), tableId) : null;
   }
 
   /** Günlükte ürün adı için. */
@@ -1143,11 +1145,13 @@ export class OfflineRuntime {
   /** Panel ve çakışma ekranı için adisyonun adı ("Masa 3 · #12", "Ç-2"). */
   ticketName(id: string): string {
     const k = this.engine.knownTicket(id);
-    if (k) return `${k.tableName ? `${k.tableName} · ` : ''}#${k.number}`;
-    const open = this.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
+    const entries = this.outbox.forTicket(id);
+    const open = entries.find(e => e.kind === 'OPEN');
+    const initial = k ?? open?.open;
+    const dest = pendingTableId(initial?.tableId, entries);
+    const table = (dest === (initial?.tableId ?? null) ? initial?.tableName : null) ?? this.tableInfo(dest)?.tableName;
+    if (k) return `${table ? `${table} · ` : ''}#${k.number}`;
     if (open) {
-      // Aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi masa planından.
-      const table = open.open?.tableName ?? this.tableInfo(open.open?.tableId)?.tableName;
       const device = open.relayed && !table ? open.origin?.terminalName?.trim() : undefined;
       return `${table ? `${table} · ` : device ? `${device} · ` : ''}${open.open?.tempNumber ? `Ç-${open.open.tempNumber}` : 'yeni adisyon'}`;
     }
@@ -1203,9 +1207,16 @@ export class OfflineRuntime {
   }
 
   /** Masayı / hızlı satışı yerelde açar (kesikken). */
-  async openLocal(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; guests?: import('../../../lib/pos').GuestMix; customerName?: string }): Promise<LocalTicket> {
+  async openLocal(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; guests?: import('../../../lib/pos').GuestMix; customerName?: string }, multiTicket = false): Promise<LocalTicket> {
+    const role = this.hub.role;
     const entry = await this.newOpenEntry(spec, true);
-    const stored = await this.enqueue(entry);
+    const commit = () => {
+      if (role !== this.hub.role || this.staff?.membershipId !== entry.membershipId || this.terminalId !== entry.terminalId) {
+        throw new ApiError(409, 'Kasa veya personel değişti. İşlemi yeniden başlatın.');
+      }
+      return this.enqueue(entry);
+    };
+    const stored = role === 'hub' && spec.tableId ? await this.hub.localTable(entry, multiTicket, commit) : await commit();
     return this.localTicket(stored);
   }
 
@@ -1319,6 +1330,15 @@ export class OfflineRuntime {
 
   private onSyncEvent(e: SyncEvent) {
     switch (e.type) {
+      case 'hubMoveRejected': {
+        const text = 'Masa taşınmadı. ' + e.message;
+        void this.log.add('report', this.describe(e.entry) + ' · ' + text);
+        this.ui({ type: 'toast', severity: 'warning', text });
+        break;
+      }
+      case 'moveDropped':
+        this.ui({ type: 'toast', severity: 'warning', text: moveDropText(e.ticket, e.reason.message) });
+        break;
       case 'sent':
         if (this.log.currentOutage() || e.entry.offline) void this.log.add('sent', `${this.describe(e.entry)} gönderildi (${ticketLabel(e.ticket)}${e.duplicate ? ', sunucuda zaten vardı' : ''}).`);
         // POS-10b: kesikte eklenen ürün, adisyon açık kaldıysa bağlantı gelince mutfağa (ayara göre).

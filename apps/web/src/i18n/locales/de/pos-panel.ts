@@ -914,6 +914,8 @@ const dict: Dictionary = {
   'Masa tarifimin {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.': 'Ich stimme der Übermittlung meiner Tischbeschreibung an {recipient} und dem angezeigten Guthabenverbrauch zu.',
   'Doğrula: {ad} · {n} masa': 'Bestätigen: {ad} · {n} Tische',
   'En fazla 20 bölüm eklenebilir.': 'Maximal 20 Bereiche möglich.',
+  'Kesintide masa taşımaya izin ver': 'Tischwechsel ohne Internet erlauben',
+  'Yalnızca onaysız taşıma yetkisi olan çalışanlar kullanabilir. Birden fazla kasa varsa ana kasaya bağlantı gerekir.': 'Nur Mitarbeitende, die Bestellungen ohne Genehmigung auf einen anderen Tisch umbuchen dürfen, können diese Funktion nutzen. Bei mehreren Kassen ist eine Verbindung zur Hauptkasse erforderlich.',
 };
 
 export default dict;

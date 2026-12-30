@@ -55,6 +55,7 @@ export function gridArrows(e: KeyboardEvent<HTMLElement>) {
 
 /** Hedef seçimi. */
 export function TablePickerDialog({
+  offlineMulti,
   mode,
   floor,
   loading,
@@ -78,6 +79,7 @@ export function TablePickerDialog({
   onPick(t: MoveTarget): void;
   onClose(): void;
   /** POS-4b: sürükle-bırakta birden çok adisyonlu masa: doğrudan adisyon seçimiyle aç. */
+  offlineMulti?: boolean;
   startTable?: { table: FloorTable; area: FloorArea } | null;
 }) {
   const currency = useItemCurrency();
@@ -110,6 +112,8 @@ export function TablePickerDialog({
     const others = candidates(t);
     if (t.tickets.some(x => x.hidden) && (mode === 'MOVE_TABLE' || !others.length)) return tr('Tutar gizli', 'Amount hidden');
     if (mode === 'MOVE_TABLE' && t.id === current.tableId) return 'Bu masa';
+    if (mode === 'MOVE_TABLE' && offlineMulti !== undefined && t.tickets.length &&
+        (!offlineMulti || t.tickets.some(x => x.paymentConflict))) return 'Dolu';
     if (mode === 'MERGE' && !others.length) return t.tickets.length ? 'Bu adisyon' : 'Boş';
     if (mode === 'MOVE_LINES' && t.id === current.tableId && !others.length) return 'Bu masa';
     if (mode !== 'MOVE_TABLE' && others.length === 1 && lockedByOther(others[0].lock, membershipId, now)) return `${others[0].lock!.name ?? 'Başkası'} düzenliyor`;
@@ -124,7 +128,7 @@ export function TablePickerDialog({
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
           {current.tableName ? `${current.tableName} · ` : ''}#{current.number} · {fmtMoney(current.total, currency)}
-          {mode === 'MOVE_TABLE' ? ' · dolu masa seçilirse birleştirme önerilir' : mode === 'MOVE_LINES' ? ' · boş masaya taşınırsa yeni adisyon açılır' : ''}
+          {offlineMulti !== undefined ? (offlineMulti ? ' · adisyonlar ayrı kalır' : ' · boş masa seçin') : mode === 'MOVE_TABLE' ? ' · dolu masa seçilirse birleştirme önerilir' : mode === 'MOVE_LINES' ? ' · boş masaya taşınırsa yeni adisyon açılır' : ''}
         </Typography>
         {multi ? (
           <Box component="ul" aria-label="Masadaki adisyonlar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
@@ -196,7 +200,7 @@ export function TablePickerDialog({
                         const busy = t.tickets.length > 0;
                         const hidden = t.tickets.some(x => x.hidden);
                         // Masa taşımada dolu masa = birleştirme önerisi: ayrı ton ve simge (seçili gibi görünmesin).
-                        const mergeHint = busy && mode === 'MOVE_TABLE' && !why;
+                        const mergeHint = offlineMulti === undefined && busy && mode === 'MOVE_TABLE' && !why;
                         const total = t.tickets.reduce((a, x) => a + x.total, 0);
                         const guests = t.tickets.reduce((a, x) => a + (x.guestCount ?? 0), 0);
                         const locked = t.tickets.some((x) => x.id !== current.id && lockedByOther(x.lock, membershipId, now));
@@ -224,7 +228,7 @@ export function TablePickerDialog({
                               <Typography fontWeight={700} noWrap sx={{ flex: 1 }}>
                                 {t.name}
                               </Typography>
-                              {busy && !why && <MergeTypeOutlinedIcon sx={{ fontSize: 16, color: ds.ink2 }} aria-hidden />}
+                              {offlineMulti === undefined && busy && !why && <MergeTypeOutlinedIcon sx={{ fontSize: 16, color: ds.ink2 }} aria-hidden />}
                               {locked && <LockOutlinedIcon sx={{ fontSize: 15, color: ds.warn }} aria-hidden />}
                             </Stack>
                             <Typography variant="caption" sx={{ display: 'block', color: ds.ink3 }}>
@@ -302,6 +306,7 @@ const placeOf = (t: { tableName?: string | null; tableId?: string | null }) => t
 
 /** İşlemden önce özet ve onay. */
 export function MoveConfirmDialog({
+  offlineMove,
   mode,
   source,
   target,
@@ -319,6 +324,7 @@ export function MoveConfirmDialog({
   target: MoveTarget;
   /** Ürün taşımada başlangıç seçimi. */
   initialLines?: LinePick[];
+  offlineMove?: boolean;
   undoMinutes: number;
   hint?: string | null;
   blocked?: string | null;
@@ -428,7 +434,8 @@ export function MoveConfirmDialog({
         )}
         {mode === 'MOVE_TABLE' && (
           <Typography sx={{ mb: 1.5 }}>
-            Adisyon bütün ürünleri, kişi sayısı ve garsonuyla {to} masasına geçer. Hemen ardından geri alınabilir.
+            Adisyon bütün ürünleri, kişi sayısı ve garsonuyla {to} masasına geçer.{' '}
+            {offlineMove ? 'Bağlantı gelince taşıma doğrulanır. Adisyonlar birleştirilmez.' : 'Hemen ardından geri alınabilir.'}
           </Typography>
         )}
 

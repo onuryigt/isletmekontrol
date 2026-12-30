@@ -139,6 +139,7 @@ interface Device {
 }
 
 interface DeviceOpts {
+  moves?: boolean;
   /** Yeniden denemenin bekleme tabanı (ms); denemeler tek tek sayılacaksa uzun verilir. */
   backoffBaseMs?: number;
   role: 'hub' | 'client' | null;
@@ -156,6 +157,7 @@ interface DeviceOpts {
   aliasStore?: { pairs: [string, string][] };
   store?: ReturnType<typeof memStore>;
   /** Mutfak fişi: kasa uygulamasıyla basım, yanıt beklemesi, cihaz adı, bildirim. */
+  menu?: HubLinkDeps['menu'];
   printTill?: HubLinkDeps['printTill'];
   printWait?: HubLinkDeps['printWait'];
   terminalName?: string;
@@ -215,9 +217,12 @@ function device(o: DeviceOpts): Device {
       await engine.enqueue(e.cmd?.type === 'PAY' && o.paymentCurrency ? { ...e, paymentCurrency: o.paymentCurrency } : e);
     },
     assignTempNumber: async () => ++temp,
+    moveTable: o.moves ? () => ({ multiTicket: false }) : undefined,
+    locate: id => id === 'B' ? { areaId: 'a', tableName: 'Teras 2', areaName: 'Teras' } : null,
     knownTicket: (id) => engine.knownTicket(id),
     knownTickets: () => engine.knownTickets(),
     localTicket: (e: OutboxEntry) => ({ id: e.ticketId, number: 0, status: 'OPEN', version: 0, lines: [], tableId: e.open?.tableId ?? null, tempNumber: e.open?.tempNumber }) as unknown as Ticket,
+    menu: o.menu,
     itemName: () => undefined,
     lineAlias: (tmp) => (engine.alias(tmp) === tmp ? undefined : engine.alias(tmp)),
     reject: (seq, err) => engine.rejectFromHub(seq, err),
@@ -259,11 +264,11 @@ const entry = (over: Partial<NewOutboxEntry>): NewOutboxEntry => ({
   opId: uuid(), terminalId: 'kasa-2', ticketId: 't1', kind: 'COMMAND', membershipId: 'm-ayse', staffName: 'Ayşe', createdAt: '2026-12-20T10:00:00.000Z', offline: true, ...over,
 });
 
-async function pair() {
+async function pair(moves = false) {
   const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
   const cloud = fakeCloud();
   const sent: CommandRequest[] = [];
-  const hub = device({ role: 'hub', cloud, clock });
+  const hub = device({ role: 'hub', cloud, clock, moves });
   const client = device({ role: 'client', cloud, clock, transport: shellTransport(() => hub, clock, sent) });
   await Promise.all([hub.outbox.ready, client.outbox.ready]);
   await hub.link.refresh();
@@ -273,6 +278,78 @@ async function pair() {
 }
 
 describe('yerel merkez bağlantısı', () => {
+  it('ana kasa yerelde taşır, eski masayı serbest bırakır ve hedefi ikinci kasaya yayınlar', async () => {
+    const { hub, client, clock } = await pair();
+    const draft = entry({ terminalId: 'hub-1', kind: 'OPEN', open: { id: 't1', tableId: 'A' } });
+    await hub.link.localTable(draft, false, () => hub.engine.enqueue(draft));
+    const move = entry({ terminalId: 'hub-1', cmd: { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' } });
+    await hub.link.localTable(move, false, () => hub.engine.enqueue(move));
+    await hub.link.fast();
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.snapshot().tickets).toMatchObject([{ id: 't1', tableId: 'B', label: 'Teras 2' }]);
+    const open = (tableId: string) => {
+      const next = entry({ terminalId: 'hub-1', ticketId: 't2', kind: 'OPEN', open: { id: 't2', tableId } });
+      return hub.link.localTable(next, false, () => hub.engine.enqueue(next));
+    };
+    await expect(open('B')).rejects.toMatchObject({ code: 'TABLE_OCCUPIED' });
+    await open('A');
+    expect(hub.link.view('t2')?.ticket.tableId).toBe('A');
+  });
+
+  it('plan değişince eski yetkiyle taşımaz, kilit ekranında aktarım desteği kalkar', async () => {
+    const { hub, client, clock } = await pair();
+    const update = async () => {
+      await hub.link.fast();
+      feed(client, hub, clock);
+      await client.link.slow();
+    };
+    const old = hub.link.bindTableMoves(() => ({ multiTicket: false }));
+    await update();
+    expect(client.link.snapshot().moveTable).toBe(true);
+    const clear = hub.link.bindTableMoves(() => null);
+    old();
+    await client.engine.enqueue(entry({ kind: 'OPEN', open: { id: 't1', tableId: 'A' } }));
+    const move = await client.engine.enqueue(entry({ cmd: { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' } }));
+    await update();
+    expect(hub.link.view('t1')?.ticket.tableId).toBe('A');
+    expect(client.outbox.byOp(move.opId)).toBeUndefined();
+    expect(client.link.movePending('t1')).toBe(false);
+    clear();
+    await update();
+    expect(client.link.snapshot().moveTable).toBeUndefined();
+  });
+
+  it('taşıma desteği bildirmeyen ana kasaya taşıma ve aynı hesabın nakdi gitmez, başka masa devam eder', async () => {
+    const { hub, client, clock, sent } = await pair();
+    const move = await client.engine.enqueue(entry({ cmd: { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' } }));
+    const pay = await client.engine.enqueue(entry({ cmd: { type: 'PAY', amount: 500, paymentMethodId: 'cash' } }));
+    await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 't2', open: { id: 't2', tableId: 'C' } }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.snapshot().moveTable).toBeUndefined();
+    expect(sent.map(x => x.entry.ticketId)).toEqual(['t2']);
+    expect(client.outbox.byOp(move.opId)?.state).toBe('queued');
+    expect(client.outbox.byOp(pay.opId)?.state).toBe('queued');
+  });
+
+  it('masayı taşıyan kasaya ana kasa yeni konumu geri yayınlar', async () => {
+    const { hub, client, clock } = await pair(true);
+    await client.engine.enqueue(entry({ kind: 'OPEN', open: { id: 't1', tableId: 'A' } }));
+    await client.engine.enqueue(entry({ cmd: { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' } }));
+    expect(client.link.movePending('t1')).toBe(true);
+    expect(client.link.movePending('t2')).toBe(false);
+    feed(client, hub, clock);
+    await client.link.slow();
+    await hub.link.fast();
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.movePending('t1')).toBe(false);
+    expect(client.link.snapshot().moveTable).toBe(true);
+    expect(hub.link.view('t1')?.ticket).toMatchObject({ tableId: 'B', label: 'Teras 2' });
+    expect(client.link.snapshot().tickets).toMatchObject([{ id: 't1', tableId: 'B', label: 'Teras 2' }]);
+  });
+
   it('ana kasa kapalıyken hiç açmadığı hesaptaki kuyruk ödemesi yalnız o hesabı durdurur', async () => {
     const { clock, client, hub } = await pair();
     const payment = entry({ ticketId: 'risk', cmd: { type: 'PAY', amount: 100, paymentMethodId: 'cash' } });
@@ -1118,13 +1195,13 @@ function fakeTill(fail: string[] = []) {
   return { jobs, printTill, st, release: () => release?.() };
 }
 
-async function kitchenPair(o: { paymentCurrency?: string; print?: (jobs: TillJob[]) => Promise<Record<string, TillResult>>; barHere?: boolean; fail?: string[]; waitForever?: boolean } = {}) {
+async function kitchenPair(o: { menu?: HubLinkDeps['menu']; paymentCurrency?: string; print?: (jobs: TillJob[]) => Promise<Record<string, TillResult>>; barHere?: boolean; fail?: string[]; waitForever?: boolean } = {}) {
   const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
   const cloud = fakeCloud();
   const sent: CommandRequest[] = [];
   const till = fakeTill(o.fail);
   const notes: { hub: string[]; client: string[] } = { hub: [], client: [] };
-  const hub = device({ role: 'hub', cloud, clock, paymentCurrency: o.paymentCurrency, printTill: o.print ?? till.printTill, printWait: o.waitForever === false ? async () => undefined : () => new Promise<void>(() => undefined), notify: (_s, t) => notes.hub.push(t) });
+  const hub = device({ role: 'hub', cloud, clock, menu: o.menu, paymentCurrency: o.paymentCurrency, printTill: o.print ?? till.printTill, printWait: o.waitForever === false ? async () => undefined : () => new Promise<void>(() => undefined), notify: (_s, t) => notes.hub.push(t) });
   const client = device({ role: 'client', cloud, clock, transport: shellTransport(() => hub, clock, sent), terminalName: 'Kasa 2', notify: (_s, t) => notes.client.push(t) });
   saveKit(hubKit(o.barHere ?? true), hub.store);
   await Promise.all([hub.outbox.ready, client.outbox.ready]);
@@ -1564,6 +1641,32 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     await k.client.link.sendPay(draft.opId);
     return r;
   };
+
+  it('ikinci kasa taşıdıktan sonra mutfak ve ödeme fişleri yeni masayı gösterir', async () => {
+    const items = new Map([['pide', { id: 'pide', name: 'Pide', price: 15000, taxRateBp: 1000, kind: 'ITEM', saleUnit: 'PIECE', groupIds: [], code: null } as never]]);
+    const k = await kitchenPair({ waitForever: false, menu: () => ({ items, groups: new Map() }) });
+    saveKit(billKit(), k.hub.store);
+    k.hub.link.bindTableMoves(() => ({ multiTicket: false }));
+    const ticketId = 'tk1';
+    await k.client.engine.enqueue(entry({ ticketId, kind: 'OPEN', open: { id: ticketId, tableId: 'A', tableName: 'Eski Masa' } }));
+    await k.client.engine.enqueue(entry({ ticketId, cmd: { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' } }));
+    await k.client.engine.enqueue(entry({ ticketId, cmd: { type: 'ADD_ITEM', menuItemId: 'pide', quantity: 1 } }));
+    await k.client.engine.enqueue(entry({ ticketId, cmd: { type: 'SEND' } }));
+    await k.client.link.slow();
+    await k.hub.link.fast();
+    feed(k.client, k.hub, k.clock);
+    await k.client.link.slow();
+    const total = k.hub.link.view(ticketId)!.ticket.total;
+    expect(total).toBe(15000);
+    expect(await take(k, payEntry(ticketId, total, total))).toMatchObject({ kind: 'accepted' });
+    await k.hub.link.fast();
+    const jobs = k.till.jobs.flat();
+    expect(jobs.map(j => j.kind)).toEqual(['KITCHEN', 'RECEIPT']);
+    for (const job of jobs) {
+      expect(JSON.stringify(job.document)).toContain('Teras 2');
+      expect(JSON.stringify(job.document)).not.toContain('Eski Masa');
+    }
+  });
 
   it('iki aşama: ayırma ödeme yaratmaz; para alınınca kesin kayıt ana kasaya gider; eski hali gören kasa parayı almadan "kalan değişti" alır', async () => {
     const k = await kitchenPair();
