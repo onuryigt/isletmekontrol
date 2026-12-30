@@ -901,6 +901,7 @@ const dict: Dictionary = {
   'Zayi onayında zorunlu': 'إلزامي عند الموافقة على الهدر',
   'Zeytin': 'زيتوني',
   'Silinen ödeme geri alındı': 'تمت استعادة الدفعة المحذوفة',
+  'Teslimat kaydı görünmüyor. Teslim ettiyseniz “Teslim edildi”ye tekrar dokunun. Müşteriden tekrar ödeme almayın.': 'لا يظهر سجل للتسليم. إذا سلّمت الطلب فاضغط على «تم التسليم» مجددًا. لا تطلب الدفع مرة أخرى.',
   'Teslimat yanıtı alınamadı. Müşteriden tekrar ödeme almayın.': 'لم يصل رد بشأن التسليم. لا تطلب من العميل الدفع مجددًا.',
   'Durumu sorgula': 'تحقق من الحالة',
   'Adisyon değişti. Ödeme almadan önce kasayla görüşün.': 'تغيّر الحساب. راجع أمين الصندوق قبل تحصيل المبلغ.',

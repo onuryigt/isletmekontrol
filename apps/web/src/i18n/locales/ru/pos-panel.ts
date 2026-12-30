@@ -901,6 +901,7 @@ const dict: Dictionary = {
   'Zayi onayında zorunlu': 'Обязательно при подтверждении потерь',
   'Zeytin': 'Олива',
   'Silinen ödeme geri alındı': 'Удалённый платёж восстановлен',
+  'Teslimat kaydı görünmüyor. Teslim ettiyseniz “Teslim edildi”ye tekrar dokunun. Müşteriden tekrar ödeme almayın.': 'Нет записи о доставке. Если заказ доставлен, снова нажмите «Доставлено». Не берите оплату повторно.',
   'Teslimat yanıtı alınamadı. Müşteriden tekrar ödeme almayın.': 'Нет ответа о доставке. Не берите с клиента оплату повторно.',
   'Durumu sorgula': 'Проверить статус',
   'Adisyon değişti. Ödeme almadan önce kasayla görüşün.': 'Счёт изменился. Уточните у кассира перед приёмом оплаты.',

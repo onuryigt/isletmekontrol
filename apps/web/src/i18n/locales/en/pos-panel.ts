@@ -901,6 +901,7 @@ const dict: Dictionary = {
   'Zayi onayında zorunlu': 'Required when approving waste',
   'Zeytin': 'Olive',
   'Silinen ödeme geri alındı': 'Deleted payment restored',
+  'Teslimat kaydı görünmüyor. Teslim ettiyseniz “Teslim edildi”ye tekrar dokunun. Müşteriden tekrar ödeme almayın.': 'No delivery record yet. If delivered, tap “Delivered” again. Do not collect payment again.',
   'Teslimat yanıtı alınamadı. Müşteriden tekrar ödeme almayın.': 'No delivery response. Do not collect payment from the customer again.',
   'Durumu sorgula': 'Check status',
   'Adisyon değişti. Ödeme almadan önce kasayla görüşün.': 'The ticket changed. Check with the cashier before collecting payment.',

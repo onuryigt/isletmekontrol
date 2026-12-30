@@ -225,6 +225,7 @@ function receiptScope(order: Order) {
 
 function useDeliveries(client: PosApi['delivery'], membershipId: string, terminalId?: string, board?: Board) {
   const entries = useMemo(() => new Map<string, DeliveryState>(), [client, membershipId, terminalId]);
+  const reminders = useMemo(() => new Map<string, string>(), [entries]);
   const [revision, update] = useReducer(n => n + 1, 0);
   const storage = useMemo(() => {
     const key = (id: string) => 'ik.delivery.' + JSON.stringify([terminalId, id]);
@@ -250,15 +251,18 @@ function useDeliveries(client: PosApi['delivery'], membershipId: string, termina
     const refreshed = previousBoard.current !== board;
     previousBoard.current = board;
     for (const order of board?.orders ?? []) {
+      if (reminders.has(order.id) && reminders.get(order.id) !== receiptScope(order)) reminders.delete(order.id);
       const held = entries.get(order.id);
       if (entries.get(order.id) === 'sending') continue;
       const saved = storage.read(order.id);
       if (order.status === 'DELIVERED' || inactiveTicket(order) || order.remoteCancelled) {
+        reminders.delete(order.id);
         if (saved && !storage.pending(order.id)) storage.write(order.id);
         if (entries.delete(order.id)) update();
       } else if (refreshed && isLocalOrder(order) && typeof held === 'object' && !storage.pending(order.id)
         && (saved == null || saved === JSON.stringify(held)) && canResumeDelivery(order, held)) {
         // Güncel pano yalnız düğmeyi açar. Teslimatı kendiliğinden tekrar göndermez.
+        reminders.set(order.id, receiptScope(order));
         storage.write(order.id);
         entries.delete(order.id);
         update();
@@ -269,10 +273,18 @@ function useDeliveries(client: PosApi['delivery'], membershipId: string, termina
         update();
       }
     }
-  }, [board, entries, revision, storage]);
+  }, [board, entries, reminders, revision, storage]);
   return {
     get: (id: string) => entries.get(id),
+    retryNotice: (order: Order) => reminders.get(order.id) === receiptScope(order),
+    resume(order: Order) {
+      if (isLocalOrder(order)) reminders.set(order.id, receiptScope(order));
+      storage.write(order.id);
+      entries.delete(order.id);
+      update();
+    },
     start(order: Order) {
+      reminders.delete(order.id);
       storage.write(order.id, deliverySnapshot(order), true);
       entries.set(order.id, 'sending');
       update();
@@ -357,7 +369,7 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
       const current = (await readLatest())?.orders.find(order => order.id === o.id);
       // Sorgu yazma yapmaz. Sadece değişmemiş bir adisyonda kasiyere tekrar seçme izni verir.
       if (current && deliveries.canRetry(o.id, delivery) && canResumeDelivery(current, delivery)) {
-        deliveries.set(o.id);
+        deliveries.resume(current);
       }
     } finally { setBusy(false); }
   }
@@ -418,6 +430,7 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     } finally { setBusy(false); }
   }
   return <>
+    {!delivery && own && allowed.includes('deliver') && deliveries.retryNotice(o) && <p role="alert">{t('Teslimat kaydı görünmüyor. Teslim ettiyseniz “Teslim edildi”ye tekrar dokunun. Müşteriden tekrar ödeme almayın.')}</p>}
     {delivery === 'unknown' ? <p role="alert">{missingReply}</p>
     : typeof delivery === 'object' ? <>
       <p role="alert">{missingReply}</p>

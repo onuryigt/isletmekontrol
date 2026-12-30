@@ -1046,6 +1046,8 @@ describe('Paket tesliminde yinelenen istekler', () => {
     get.mockResolvedValueOnce({ ...board, orders: [{ ...order }] });
     fireEvent.click(screen.getByText('Yenile'));
     await waitFor(() => expect(screen.getByText('Teslim edildi')).toBeEnabled());
+    expect(screen.getByText(/Teslimat kaydı görünmüyor/)).toBeVisible();
+    expect(screen.getByText(/Müşteriden tekrar ödeme almayın/)).toBeVisible();
     expect(screen.getByText('Teslim başarısız')).toBeEnabled();
     expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
   });

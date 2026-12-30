@@ -901,6 +901,7 @@ const dict: Dictionary = {
   'Zayi onayında zorunlu': 'Bei Freigabe von Schwund Pflicht',
   'Zeytin': 'Olive',
   'Silinen ödeme geri alındı': 'Gelöschte Zahlung wiederhergestellt',
+  'Teslimat kaydı görünmüyor. Teslim ettiyseniz “Teslim edildi”ye tekrar dokunun. Müşteriden tekrar ödeme almayın.': 'Keine Zustellung erfasst. Falls bereits zugestellt, erneut „Zugestellt“ antippen. Keine erneute Zahlung verlangen.',
   'Teslimat yanıtı alınamadı. Müşteriden tekrar ödeme almayın.': 'Keine Lieferbestätigung. Vom Kunden nicht erneut kassieren.',
   'Durumu sorgula': 'Status prüfen',
   'Adisyon değişti. Ödeme almadan önce kasayla görüşün.': 'Die Rechnung hat sich geändert. Vor dem Kassieren an der Kasse nachfragen.',
