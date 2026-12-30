@@ -33,7 +33,7 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CreateCountsDto, ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
-import { escapeLike } from '../db/tr-search';
+import { escapeLike, foldTr } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
 
 /** Satır ikinci sayım ister mi: fark tutarı (mutlak, kuruş) eşiğe ulaşıyor ve henüz ikinci kez sayılmamış. */
@@ -53,6 +53,11 @@ const COUNT_INCLUDE = {
   },
 } satisfies Prisma.StockCountInclude;
 type CountRow = Prisma.StockCountGetPayload<{ include: typeof COUNT_INCLUDE }>;
+
+const matchesProduct = (q: string | undefined, p: { name: string; code: string }) => {
+  const text = foldTr(q ?? '');
+  return !text || foldTr(p.name).includes(text) || foldTr(p.code).includes(text);
+};
 
 @Injectable()
 export class StockCountsService {
@@ -777,7 +782,7 @@ export class StockCountsService {
   private async checkRows(tx: Tx, access: Access, q: CountCheckQueryDto, branch: StockBranch) {
     const date = dbDay(q.date);
     const orderBy: Prisma.StockCountOrderByWithRelationInput[] = [{ createdAt: 'asc' }, { id: 'asc' }];
-    const cards = await tx.stockCount.findMany({ where: { branchId: branch.id, countDate: date, archivedAt: null }, include: COUNT_INCLUDE, orderBy });
+    const cards = await tx.stockCount.findMany({ where: { branchId: branch.id, warehouseId: q.warehouseId, countDate: date, archivedAt: null }, include: COUNT_INCLUDE, orderBy });
     const daily = this.dailyRows(cards);
     const counts = daily.map(d => d.card);
     const units = await unitMap(tx);
@@ -818,6 +823,7 @@ export class StockCountsService {
       warehouses,
       blind: !sees,
       items: products
+        .filter((p) => matchesProduct(q.q, p))
         .map((p) => {
           let counted = ZERO;
           let expected = ZERO;
@@ -870,7 +876,7 @@ export class StockCountsService {
       // Tekrarlayan farklar: son 5 onaylı sayımın en az 3'ünde eksik çıkan ürünler.
       let recurring: { productId: string; productName: string; times: number; total: number; amount: number }[] = [];
       if (sees) {
-        const approved = { branchId: branch.id, status: 'APPROVED' as const, archivedAt: null };
+        const approved = { branchId: branch.id, warehouseId: q.warehouseId, status: 'APPROVED' as const, archivedAt: null };
         // Aynı depoda bir günde birkaç kart varsa eksik sayısı yalnız bir artar.
         const recent = await tx.stockCount.groupBy({
           by: ['warehouseId', 'countDate'], where: { ...approved, countDate: { lte: dbDay(q.date) } },
@@ -879,10 +885,11 @@ export class StockCountsService {
         if (recent.length >= 3) {
           const lines = await tx.stockCountLine.findMany({
             where: { count: { ...approved, OR: recent.map(({ warehouseId, countDate }) => ({ warehouseId, countDate })) }, correction: { not: null } },
-            select: { productId: true, correction: true, unitCost: true, product: { select: { name: true } }, count: { select: { warehouseId: true, countDate: true } } },
+            select: { productId: true, correction: true, unitCost: true, product: { select: { name: true, code: true } }, count: { select: { warehouseId: true, countDate: true } } },
           });
           const net = new Map<string, { productId: string; productName: string; qty: Dec; amount: number }>();
           for (const l of lines) {
+            if (!matchesProduct(q.q, l.product)) continue;
             const key = `${l.count.warehouseId}|${iso(l.count.countDate)}|${l.productId}`;
             const day = net.get(key) ?? { productId: l.productId, productName: l.product.name, qty: ZERO, amount: 0 };
             day.qty = day.qty.add(l.correction!);
@@ -907,7 +914,12 @@ export class StockCountsService {
         branchName: branch.name,
         today: todayIn(branch.tz),
         recurring,
-        total: { diffAmount: sees ? r.items.reduce((s, i) => s + (i.diffAmount ?? 0), 0) : null, products: r.items.length, counted: r.items.filter((i) => i.counted !== null).length },
+        total: {
+          diffAmount: sees ? r.items.reduce((s, i) => s + (i.diffAmount ?? 0), 0) : null,
+          // Alış fiyatı bilinmediği için tutara girmeyen farklı ürünler.
+          unpriced: sees ? r.items.filter((i) => i.diff && i.diffAmount === null).length : null,
+          products: r.items.length, counted: r.items.filter((i) => i.counted !== null).length,
+        },
       };
     });
   }
@@ -932,6 +944,6 @@ export class StockCountsService {
             { header: t(lang, 'Hata oranı (%)'), value: (x) => x.errorRate ?? '' },
           ] as CsvColumn<Row>[])),
     ];
-    return exportFile(`sayim-kontrol-${q.date}`, 'Sayım kontrol', q.format, columns, r.items, { branchId: q.branchId, date: q.date }, lang);
+    return exportFile(`sayim-kontrol-${q.date}`, 'Sayım kontrol', q.format, columns, r.items, { branchId: q.branchId, date: q.date, warehouseId: q.warehouseId, q: q.q }, lang);
   }
 }
