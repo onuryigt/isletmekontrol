@@ -29,6 +29,7 @@ import { documentToText, type ReceiptData } from './receipt-render';
 import { activeTemplate, kitchenFromBill, PosReceiptsService, WIFI_HIDDEN } from './receipts.service';
 import { PosPrintQueueService } from './print-queue.service';
 import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
+import { labelText } from '../../i18n/label-text';
 import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -143,7 +144,10 @@ export class PosTemplatesService {
   }
 
   schema(kind: ReceiptKind) {
-    return templateSchema(kind);
+    // Etiketler burada çevrilir: receipt-blocks kasaya aynen kopyalanır, sunucu diline bağlanamaz.
+    const schema = templateSchema(kind);
+    const named = <T extends { label: string }>(list: T[]) => list.map((o) => ({ ...o, label: labelText(o.label) }));
+    return { ...schema, label: labelText(schema.label), common: { ...schema.common, font: named(schema.common.font), spaceAfter: named(schema.common.spaceAfter) } };
   }
 
   // ---- Oluşturma, kaydetme, kopyalama ----
