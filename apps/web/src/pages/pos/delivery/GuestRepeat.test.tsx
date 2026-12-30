@@ -50,6 +50,22 @@ it('sepette ürün varken yinelenen sipariş sepetin üstüne eklenir', async ()
   expect(screen.getByRole('heading', { name: /3 ürün/ })).toBeVisible();
 });
 
+it('düğmeye hızlı çift dokunmak siparişi bir kez ekler; sonradan yine eklenebilir', async () => {
+  await firstRound();
+  const again = await screen.findByRole('button', { name: 'Aynısını sepete ekle' });
+  const clock = vi.spyOn(performance, 'now');
+  try {
+    clock.mockReturnValue(10_000);
+    fireEvent.click(again);
+    clock.mockReturnValue(10_300);
+    fireEvent.click(again);
+    expect(screen.getByRole('heading', { name: /2 ürün/ })).toBeVisible();
+    clock.mockReturnValue(12_000);
+    fireEvent.click(again);
+    expect(screen.getByRole('heading', { name: /4 ürün/ })).toBeVisible();
+  } finally { clock.mockRestore(); }
+});
+
 it('biten ürün eklenmez ve söylenir; hiçbiri kalmadıysa düğme çıkmaz', async () => {
   const view = await firstRound();
   await screen.findByRole('button', { name: 'Aynısını sepete ekle' });
