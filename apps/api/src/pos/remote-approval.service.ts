@@ -24,7 +24,7 @@ import { approvalTargets, assertUnchanged } from './remote-targets';
 import { SELLING_ROLES } from './settings';
 import { assertRefundRuleKept } from './refund-rule';
 import { startOfDay } from './ticket-ops';
-import { ApprovalDevices, approvalError, assertPending, canDecide, canDecideHere, deadlines, deviceFor, DecisionDto, defaults, eligible, failureCode, remoteApprovers, RemotePolicyDto, signature, validSignature } from './remote-policy';
+import { ApprovalDevices, approvalError, assertPending, canDecide, canDecideHere, channelsFor, channelsOf, deadlines, DecisionDto, defaults, eligible, failureCode, remoteApprovers, RemotePolicyDto, signature, validSignature } from './remote-policy';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import { recipientLanguage } from '../i18n/language';
@@ -88,7 +88,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const roles = await tx.role.findMany({ where: { id: { in: members.map(m => m.access.roleId) } }, select: { id: true, name: true } });
       if (update) {
         if (!update.people.length && !update.roles.length || update.people.some(p => !members.some(m => m.membershipId === p.membershipId) ||
-            p.terminalId && !terminals.some(t => t.id === p.terminalId)) || update.roles.some(id => !roles.some(r => r.id === id)) ||
+            !channelsOf(p).app && !channelsOf(p).terminals.length || channelsOf(p).terminals.some(id => !terminals.some(t => t.id === id))) || update.roles.some(id => !roles.some(r => r.id === id)) ||
             update.rules.some(r => r.enabled && !members.some(m => eligible(m, branch, r.action, update)))) throw required();
         await assertRefundRuleKept(tx, access, branch.businessId, { branch, overrides: update.rules });
         const settings = json(update);
@@ -104,7 +104,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         where: { ticket: { branchId }, amount: { gt: 0 }, createdAt: { gte: new Date(Date.now() - 30 * 86400000) } },
         select: { type: true, amount: true },
       });
-      return { settings: update ?? await policyFor(tx, branchId), roles, terminals, recent, limits,
+      return { manyChannels: true, settings: update ?? await policyFor(tx, branchId), roles, terminals, recent, limits,
         people: members.map(m => ({ id: m.membershipId, name: m.fullName, roleId: m.access.roleId,
           scope: m.access.scopeOf('POS_APPROVE') })) };
     });
@@ -181,8 +181,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const branch = { id: branchId, businessId: ctx.businessId };
       const terminals = await approvalTerminals(tx, accountId, branchId);
       const recipients = remoteApprovers(await membersWithAccess(tx, accountId), branch, gate.action, policy, m => {
-        const device = deviceFor(policy, m.membershipId);
-        return m.membershipId !== requesterId && gate.allows(m) && (!device || terminals.some(t => t.id === device));
+        const to = channelsFor(policy, m.membershipId);
+        return m.membershipId !== requesterId && gate.allows(m) && (to.app || to.terminals.some(id => terminals.some(t => t.id === id)));
       }, gate.ownerDecides).map(m => m.membershipId);
       if (!recipients.length) throw required();
       const now = new Date();
@@ -222,12 +222,12 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const title = 'Satış onayı bekliyor';
       await this.notifications.notifyLocalized(tx, accountId, { kind: 'POS_APPROVAL', recipients, inAppOnly: true, title: (lang) => t(lang, title), body: (lang) => translateText(lang, row.summary),
         entityType: 'POS_APPROVAL', entityId: row.id, link: link(row.id) });
-      const destinations = new Set(recipients.map(id => {
-        const device = deviceFor(policy, id);
-        if (device) this.announce(row, device);
-        return device ? 'terminal:' + device : 'member:' + id;
-      }));
-      onCommit(() => this.devices.push.send([...destinations].map(token => ({ token, title, body: row.summary,
+      const routes = recipients.map(id => ({ id, ...channelsFor(policy, id) }));
+      // Kaldırılmış kasaya haber gitmez.
+      const tills = new Set(routes.flatMap(r => r.terminals).filter(id => terminals.some(t => t.id === id)));
+      for (const till of tills) this.announce(row, till);
+      const destinations = [...routes.filter(r => r.app).map(r => 'member:' + r.id), ...[...tills].map(id => 'terminal:' + id)];
+      onCommit(() => this.devices.push.send(destinations.map(token => ({ token, title, body: row.summary,
         data: { kind: 'POS_APPROVAL', id: row.id, accountId, link: link(row.id) } }))));
       this.announce(row);
       return { id: row.id, decision: row.decision };
@@ -310,7 +310,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         if (!canDecide(manager, b, r.action, policy)) throw forbidden();
         const snapshot = r.snapshot as { fingerprint?: string; decisionTerminalId?: string };
         if (r.decidedVia === 'TERMINAL' && (!snapshot.decisionTerminalId ||
-            deviceFor(policy, manager.membershipId) !== snapshot.decisionTerminalId ||
+            !canDecideHere(policy, manager.membershipId, snapshot.decisionTerminalId) ||
             !(await approvalTerminals(tx, accountId, branchId)).some(t => t.id === snapshot.decisionTerminalId))) throw forbidden();
         const targets = await approvalTargets(tx, r, ticketId, r.command as unknown as TicketCommandDto);
         const { command, ticket } = targets;

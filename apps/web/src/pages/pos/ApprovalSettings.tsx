@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { kurusInput, kurusOf, type RoleLimitValues } from '../../lib/posOps';
 import { fmtMoney, fmtPct } from '../../lib/format';
@@ -9,14 +9,22 @@ import { actions } from './approvals';
 import type { ApprovalAction } from '../../lib/posTicketOps';
 
 interface Choice { id: string; name: string }
+/** `terminalId` eski kayıttır; `app` yazılmadıysa telefona yalnız kasa seçilmemişse gidilir. */
+interface Person { membershipId: string; terminalId?: string; terminalIds?: string[]; app?: boolean }
 interface Policy {
-  people: { membershipId: string; terminalId?: string }[]; roles: string[]; minutes: number; timeout: string;
+  people: Person[]; roles: string[]; minutes: number; timeout: string;
   rules: { action: ApprovalAction; enabled: boolean; threshold: number }[];
 }
 interface Settings {
+  /** Yalnız yanıtta varsa: bir kişiye telefon ve birden çok kasa seçilir. */
+  manyChannels?: boolean;
   limits: (RoleLimitValues & { role: { name: string } })[];
   people: (Choice & { scope: string; roleId: string })[]; roles: Choice[]; terminals: Choice[]; settings: Policy; recent: { type: string; amount: number }[];
 }
+const channelsOf = (p?: Person) => {
+  const terminals = [...new Set([...(p?.terminalId ? [p.terminalId] : []), ...(p?.terminalIds ?? [])])];
+  return { terminals, app: !!p && (p.app ?? !terminals.length) };
+};
 const commands = { TREAT: 'TREAT', LINE_VOID: 'VOID_LINE', WASTE: 'WASTE_LINE', TICKET_CANCEL: 'CANCEL_TICKET', PRICE_DROP: 'PRICE_OVERRIDE', DISCOUNT: 'DISCOUNT', PAYMENT_DELETE: 'PAYMENT_VOID', REFUND: 'REFUND', PAYMENT_EDIT: 'PAYMENT_EDIT', REOPEN: 'REOPEN' };
 
 export function ApprovalSettings({ branchId }: { branchId: string }) {
@@ -38,14 +46,19 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
   const center = data.people.filter(m => m.scope === 'ACCOUNT');
   const active = data.people.filter(m => p.roles.includes(m.roleId) || p.people.some(person => person.membershipId === m.id));
   const obsolete = p.people.filter(person => !data.people.some(m => m.id === person.membershipId) ||
-    (person.terminalId && !data.terminals.some(t => t.id === person.terminalId)));
+    channelsOf(person).terminals.some(id => !data.terminals.some(t => t.id === id)));
   const textOf = (r: Policy['rules'][number]) => texts[r.action] ?? kurusInput(r.threshold);
   const badLimit = p.rules.some(r => r.enabled && kurusOf(textOf(r)) === null);
   const nobody = !p.people.length && !p.roles.length;
+  const choose = (id: string, app: boolean, terminalIds: string[]) => {
+    const next = app || terminalIds.length ? [{ membershipId: id, app, terminalIds }] : [];
+    update({ people: p.people.some(x => x.membershipId === id) ? p.people.flatMap(x => x.membershipId === id ? next : [x]) : [...p.people, ...next] });
+  };
   const roles = p.roles.filter(id => data.roles.some(r => r.id === id));
   return <Stack spacing={1.5} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
     <Typography variant="h6">{translate('Şubede onay verebilenler')}</Typography>
-    <Typography variant="body2">{translate('Rol veya kişi seçin. Rol üzerinden eklenenlere telefondan bildirim gider. Terminal seçimi o kişinin kanalını değiştirir.')}</Typography>
+    <Typography variant="body2">{data.manyChannels ? translate('Rol veya kişi seçin. Rolden gelenlerin telefonuna bildirim gider. Bir kişiye telefon ve birden çok kasa seçebilirsiniz: talep hepsine gider, ilk karar geçerli olur.')
+      : translate('Rol veya kişi seçin. Rol üzerinden eklenenlere telefondan bildirim gider. Terminal seçimi o kişinin kanalını değiştirir.')}</Typography>
     {data.roles.map(r => <FormControlLabel key={r.id} label={r.name} control={<Checkbox checked={p.roles.includes(r.id)}
       onChange={(_, on) => update({ roles: on ? [...p.roles, r.id] : p.roles.filter(id => id !== r.id) })} />} />)}
     <Typography variant="body2">{translate('Seçilen {n} kişi · Genel merkez {merkez}', { n: active.length, merkez: active.filter(m => m.scope === 'ACCOUNT').length })}</Typography>
@@ -59,8 +72,19 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
     </Button>}
     {data.people.map(m => {
       const who = p.people.find(person => person.membershipId === m.id);
-      return <TextField key={m.id} label={m.name} helperText={[m.scope === 'ACCOUNT' ? translate('Genel merkez') : m.scope === 'BUSINESS' ? translate('İşletme') : translate('Şube'),
-        data.roles.find(r => r.id === m.roleId)?.name, p.roles.includes(m.roleId) && !who ? translate('Rolden seçili') : ''].filter(Boolean).join(' · ')} select value={who ? who.terminalId || 'APP' : 'ROLE'} onChange={e => {
+      const about = [m.scope === 'ACCOUNT' ? translate('Genel merkez') : m.scope === 'BUSINESS' ? translate('İşletme') : translate('Şube'),
+        data.roles.find(r => r.id === m.roleId)?.name, p.roles.includes(m.roleId) && !who ? translate('Rolden seçili') : ''].filter(Boolean).join(' · ');
+      const to = channelsOf(who);
+      if (data.manyChannels) return <Box key={m.id} role="group" aria-label={m.name}>
+        <Typography variant="subtitle2">{m.name}</Typography>
+        <Typography variant="body2" color="text.secondary">{about}</Typography>
+        <Stack direction="row" useFlexGap flexWrap="wrap">
+          <FormControlLabel label={translate('Telefon')} control={<Checkbox checked={to.app} onChange={(_, on) => choose(m.id, on, to.terminals)} />} />
+          {data.terminals.map(t => <FormControlLabel key={t.id} label={t.name} control={<Checkbox checked={to.terminals.includes(t.id)}
+            onChange={(_, on) => choose(m.id, to.app, on ? [...to.terminals, t.id] : to.terminals.filter(id => id !== t.id))} />} />)}
+        </Stack>
+      </Box>;
+      return <TextField key={m.id} label={m.name} helperText={about} select value={who ? who.terminalId || 'APP' : 'ROLE'} onChange={e => {
         const value = e.target.value;
         const people = p.people.filter(person => person.membershipId !== m.id);
         if (value !== 'ROLE') people.push({ membershipId: m.id, terminalId: value === 'APP' ? undefined : value });

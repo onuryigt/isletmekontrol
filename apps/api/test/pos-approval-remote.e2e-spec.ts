@@ -279,6 +279,34 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     } finally { await api(a).put(settings()).send(policy()).expect(200); }
   });
 
+  it('bir onaycıya telefon ve birden çok kasa birlikte seçilir: hepsine haber gider, hepsinden karar verilir', async () => {
+    const [front, bar, other] = [await pairedTerminal(a, a.branchId, 'Ön kasa'), await pairedTerminal(a, a.branchId, 'Bar kasası'), await pairedTerminal(a, a.branchId, 'Seçilmeyen kasa')];
+    const at = async (d: { deviceToken: string }) => terminal(d.deviceToken, await login(d.deviceToken, manager.membershipId, '2864'));
+    const choose = (person: object, status = 200) => api(a).put(settings()).send({ ...policy(), people: [{ membershipId: manager.membershipId, ...person }] }).expect(status);
+    const tokens = (id: string) => devices.push.sent.filter(p => p.data.id === id).map(p => p.token).sort();
+    try {
+      expect((await api(a).get(settings()).expect(200)).body.manyChannels).toBe(true);
+      const both = { app: true, terminalIds: [front.id, bar.id] };
+      expect((await choose(both)).body.settings.people).toEqual([{ membershipId: manager.membershipId, ...both }]);
+      const first = await prepare();
+      expect(tokens(first.id)).toEqual(['member:' + manager.membershipId, 'terminal:' + bar.id, 'terminal:' + front.id].sort());
+      const path = (id: string) => endpoint + '/' + id + '/decision';
+      await (await at(other)).post(path(first.id)).send({ decision: 'APPROVED' }).expect(403);
+      await (await at(bar)).post(path(first.id)).send({ decision: 'APPROVED' }).expect(200);
+      expect(await lookup(first.id)).toMatchObject({ result: 'APPLIED', decided_via: 'TERMINAL' });
+      // Telefon seçilmediyse telefona bildirim gitmez. Kasalardan biri kaldırılsa da öbürüne gider.
+      await choose({ terminalIds: [front.id, bar.id] });
+      await api(a).delete('/pos/terminals/' + front.id).expect(r => { if (r.status > 299) throw new Error(JSON.stringify(r.body)); });
+      const second = await prepare();
+      expect(tokens(second.id)).toEqual(['terminal:' + bar.id]);
+      await decide(second.id).expect(200);
+      // Olmayan ya da iki kez yazılan kasa ve hiçbir yolu olmayan kişi kaydedilmez.
+      expect((await choose({ terminalIds: [front.id] }, 422)).body.code).toBe('APPROVER_REQUIRED');
+      await choose({ terminalIds: [bar.id, bar.id] }, 400);
+      expect((await choose({ app: false }, 422)).body.code).toBe('APPROVER_REQUIRED');
+    } finally { await api(a).put(settings()).send(policy()).expect(200); }
+  });
+
   it('yetkisiz karar, başkasının geri çekmesi ve geri çekilen talebe karar engellenir', async () => {
     const { id } = await prepare();
     expect((await api(a).post('/pos/approvals/' + id + '/decision').send({ decision: 'APPROVED' }).expect(403)).body.code).toBe('not_approver');
