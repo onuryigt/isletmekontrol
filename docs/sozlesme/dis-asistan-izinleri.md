@@ -93,7 +93,11 @@ Eski alanlara eklenenler: `suggestedName` (ad kutusunun ilk değeri), `requiresC
 | `stok_kalemi_oner` | `STOCK_ITEM` | Panelde onay bekler |
 | `stok_kategorisi_oner` | `STOCK_CATEGORY` | Panelde onay bekler; içi boşsa geri alınır |
 | `recete_oner` | `RECIPE` | Panelde onay bekler. Yalnız reçetesi olmayan satış ürünü (`urunAnahtari`) ya da yarı mamul (`yariMamulId`); var olanın üstüne yazmaz, onaydan sonra elle değişen reçete geri alınmaz |
+| `satir_eslemesi_guncelle_oner` | `LINE_MATCH_UPDATE` | Panelde onay bekler. Yalnız verilen alanlar değişir, tedarikçi değişmez; stok kartı değişiyorsa birim ve çarpan da istenir. Ayrıntıda eski ve yeni değer yan yana gelir |
+| `satir_eslemesi_kaldir_oner` | `LINE_MATCH_REMOVE` | Panelde onay bekler; kural arşive gider, geri alınınca döner |
+| `stok_maliyeti_oner` | `STOCK_COST` | Panelde onay bekler. Gün öneride belli olur. Kartta daha yeni maliyet varsa yalnız geçmişe yazılır ve ayrıntıda söylenir (`historyOnly`). Geri alma maliyet kaydını iptal eder |
 
+- Eşleşme öneriden sonra elle değiştiyse onay `409 AI_WRITE_STALE` döner, öneri beklemede kalır; onaydan sonra değiştiyse geri alma `409 AI_WRITE_LOCKED`. Var olan eşleşmenin kimliği `kayit_ara` `tur: "esleme"` ile bulunur.
 - Önceden açılmış bağlantılar ilk beş aracı korur; sonrakiler onlara kendiliğinden açılmaz, kişi ayrıca seçer.
 - Kimlik araması (`kayit_ara`) seçilmez, en az bir araçla birlikte gelir ve yalnız o araçların gerektirdiği türleri arar.
 - Kişi kendisinin kullanamadığı aracı kendi bağlantısına veremez: `403 AI_WRITE_TOOL_DENIED`. Yönetici başkasının bağlantısını değiştirebilir; araç yine sahibinin yetkisiyle çalışır.

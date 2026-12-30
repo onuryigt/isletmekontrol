@@ -39,7 +39,8 @@ export interface State {
   canCloseTill?: boolean; canFinalizeDay?: boolean;
   tills?: TillStatus[]; unfinishedDays?: string[]; canFinishDay?: boolean; finishBlock?: string | null;
   tillControl?: { pending: number; pendingVoid: number; couriers: number;
-    offline: Pick<OfflineDay, 'queues'>; lateOffline: { count: number; cash: number } };
+    /** Çok kasada bu kasanın ödeme ve farkları da gelir. */
+    offline: Pick<OfflineDay, 'queues'> & Partial<OfflineDay>; lateOffline: { count: number; cash: number } };
   spotCountKinds?: SpotKind[]; spotCountsToDecide?: string[];
   canSpotCount?: boolean; spotCounts?: SpotCount[]; currency?: string;
   fiscalZ?: FiscalZ;

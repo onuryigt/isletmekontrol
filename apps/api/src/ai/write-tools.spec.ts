@@ -13,7 +13,21 @@ describe('yazma araçları', () => {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
       expect(t.description).not.toMatch(/onaylar\b|kesinleştirir|siler/);
     }
-    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner', 'recete_oner', 'satir_eslemesi_oner', 'stok_kalemi_oner', 'stok_kategorisi_oner']);
+    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner', 'recete_oner', 'satir_eslemesi_guncelle_oner', 'satir_eslemesi_kaldir_oner', 'satir_eslemesi_oner', 'stok_kalemi_oner', 'stok_kategorisi_oner', 'stok_maliyeti_oner']);
+  });
+
+  it('eşleme güncelleme: yalnız verilen alanlar; stok kartı değişince birim ve çarpan da istenir', async () => {
+    const t = tool('satir_eslemesi_guncelle_oner');
+    expect(await parseWrite(t, { eslesmeId: B, carpan: 10 })).toMatchObject({ kind: 'LINE_MATCH_UPDATE', targetId: B, payload: { multiplier: 10 } });
+    expect((await parseWrite(t, { eslesmeId: B, urunId: P, birimId: M, carpan: 1 })).payload).toEqual({ productId: P, unitId: M, multiplier: 1 });
+    for (const bad of [{ eslesmeId: B }, { carpan: 1 }, { eslesmeId: B, urunId: P }, { eslesmeId: B, urunId: P, birimId: M }, { eslesmeId: B, carpan: 0 }, { eslesmeId: 'x', carpan: 1 }]) await expect(parseWrite(t, bad)).rejects.toThrow(WriteInputError);
+  });
+
+  it('stok maliyeti: TL kuruşa çevrilir, sıfır ve geçersiz gün reddedilir', async () => {
+    const t = tool('stok_maliyeti_oner');
+    const out = await parseWrite(t, { urunId: P, birimId: M, birimMaliyet: 42.5, gecerlilikTarihi: '2027-03-01' });
+    expect(out).toMatchObject({ kind: 'STOCK_COST', targetId: P, payload: { productId: P, unitId: M, unitCost: 4250, effectiveDate: '2027-03-01' } });
+    for (const bad of [{ urunId: P, birimId: M, birimMaliyet: 0 }, { urunId: P, birimId: M }, { urunId: P, birimId: M, birimMaliyet: 1, gecerlilikTarihi: 'dün' }, { urunId: 'x', birimId: M, birimMaliyet: 1 }]) await expect(parseWrite(t, bad)).rejects.toThrow(WriteInputError);
   });
 
   it('izin denetimi: yalnız izni olan araç görünür', () => {

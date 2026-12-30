@@ -303,6 +303,9 @@ describe('QR ve kioskta öneri, kiosk ayarları', () => {
     expect(of('Teras').tables).toEqual([{ name: 'T1', x: 0, y: 0, w: 1, h: 1 }]);
     expect((await kioskOrder({ callNumber: 'Köşe masa 1' })).body.number).toBe('Köşe masa 1');
     expect((await kioskOrder({ callNumber: 'köşe masa 1' })).body.number).toBe('Köşe masa 1');
+    // Boşluksuz ya da çift boşluklu yazılan ad da o masadır; adisyona masadaki yazılışıyla geçer.
+    expect((await kioskOrder({ callNumber: 'köşemasa1' })).body.number).toBe('Köşe masa 1');
+    expect((await kioskOrder({ callNumber: 'Olmayan uzun masa' }, 400)).body).toMatchObject({ code: 'POS_CALL_NUMBER_INVALID', message: 'Bu masa artık yok. Masanızı yeniden seçin.' });
     // Planda olmayan ama yazılabilen numara bugünkü gibi geçer; bilinmeyen uzun ad geçmez.
     await kioskOrder({ callNumber: '44' });
     expect((await kioskOrder({ callNumber: 'Olmayan masa' }, 400)).body.code).toBe('POS_CALL_NUMBER_INVALID');

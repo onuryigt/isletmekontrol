@@ -37,7 +37,7 @@ Henüz para almamış cihaz gün içinde de başka kasaya bağlanabilir.
 ## Satış ekranı
 
 - `GET /pos/drawers/status`: çok kasada `drawerId`, `drawerName` gelir. `open` bu cihazın kasasını anlatır.
-- `GET /pos/day-end`: `multi` (birden çok kasa var), `drawer: { id, name, main }`, `tills: [{ id, name, main, countedToday, session: { id, cashier, openedAt, businessDate, overdue } | null }]`. `tillControl`, `expenses` ve `suggested` yalnız seçili kasayı anlatır; `control` bütün şubeyi. Bir kasa açıkken `finishBlock: "TILLS_OPEN"`.
+- `GET /pos/day-end`: `multi` (birden çok kasa var), `drawer: { id, name, main }`, `tills: [{ id, name, main, countedToday, session: { id, cashier, openedAt, businessDate, overdue } | null }]`. `tillControl`, `expenses` ve `suggested` yalnız seçili kasayı anlatır; `control` bütün şubeyi. Çok kasada `tillControl.offline` o kasanın çevrimdışı ödemelerini (`payments`), eşlenecek kartlarını (`unmatched`) ve farklarını (`diffs`; farkı kaydeden cihazın kasası) da taşır, kapanış ekranı bunları gösterir. Bir kasa açıkken `finishBlock: "TILLS_OPEN"`.
 - `?drawerId=…` ile başka kasa açılır; yalnız `POS_MANAGE`, değilse 403 `TILL_OTHER`. Açma, hareket, ara sayım ve kapatmada da kural aynıdır.
 - `POST /pos/drawers/:id/close`: `endDay: false` yalnız kasayı sayar. Başka kasa açıkken gün sonu istenirse 409 `TILLS_OPEN`, `tills: [{ drawerId, name, cashier }]`. Ekran bu durumda "Yalnız bu kasayı kapat" seçeneğini öne çıkarmalıdır.
 - Gün sonunda sayılmamış para kalan kasa: 409 `UNCOUNTED_PAYMENTS`, `tills: [{ drawerId, name, count, amount }]`.

@@ -118,5 +118,6 @@ it('silme onay ister', async () => {
 });
 
 it('mahalle listesi virgül, noktalı virgül ve satırla ayrılır; büyük küçük harf ve "Mah." eki yinelenen sayılır', () => {
+  expect(neighborhoodsOf('Cumhuriyet (Şişli), Cumhuriyet Mah. (Kartal), Cumhuriyet Mah. (şişli)')).toEqual(['Cumhuriyet (Şişli)', 'Cumhuriyet Mah. (Kartal)']);
   expect(neighborhoodsOf('Caferağa Mah.; CAFERAĞA,İçerenköy\n  içerenköy  mahallesi ')).toEqual(['Caferağa Mah.', 'İçerenköy']);
 });

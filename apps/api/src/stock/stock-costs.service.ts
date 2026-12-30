@@ -8,6 +8,8 @@
  * hammaddenin maliyeti değişince (giriş, onaylı fatura, transfer, elle
  * maliyet) reçetenin yeni maliyeti değiştiyse gerekçesiyle bir satır yazılır.
  */
+import { randomUUID } from 'node:crypto';
+
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type StockCostRecord } from '@prisma/client';
 
@@ -50,6 +52,8 @@ export interface CostChange {
 }
 
 export interface CostRecordInput {
+  /** Verilmezse veritabanı üretir. */
+  id?: string;
   businessId: string;
   productId: string;
   unitCost: Dec;
@@ -61,6 +65,13 @@ export interface CostRecordInput {
   /** `previousCost`un karttaki tarihi; elle girilen kaydın iptalinde kart ona döner. */
   previousCostAt?: Date | null;
 }
+
+/** Kartın maliyeti ve maliyet günü. */
+export interface CardCost {
+  lastCost: number | null;
+  lastCostAt: string | null;
+}
+const cardCost = (p: { lastCost: Dec | null; lastCostAt: Date | null }): CardCost => ({ lastCost: num(p.lastCost), lastCostAt: p.lastCostAt?.toISOString() ?? null });
 
 @Injectable()
 export class StockCostsService {
@@ -74,6 +85,7 @@ export class StockCostsService {
     if (!inputs.length) return;
     await tx.stockCostRecord.createMany({
       data: inputs.map((i) => ({
+        ...(i.id ? { id: i.id } : {}),
         accountId: actor.accountId,
         businessId: i.businessId,
         productId: i.productId,
@@ -445,38 +457,53 @@ export class StockCostsService {
    * değiştirir (daha yeni bir alış fiyatı varsa kartın maliyeti değişmez,
    * yalnızca geçmişe yazılır).
    */
-  addCost(access: Access, productId: string, dto: CostRecordDto) {
+  /** `guard`: kilit altında kartın şu anki maliyetini görür; hata verirse hiçbir şey yazılmaz. */
+  addCost(access: Access, productId: string, dto: CostRecordDto, guard?: (now: CardCost) => void) {
     return this.db.run(access, async (tx) => {
       // İki maliyet aynı anda girilirse ikincisi birincinin sonucunu görür.
       await lockProducts(tx, [productId]);
-      const p = await tx.stockProduct.findUnique({ where: { id: productId }, select: { id: true, name: true, businessId: true, unitId: true, lastCost: true, lastCostAt: true, archivedAt: true } });
-      if (!p) throw new NotFoundException('Ürün bulunamadı.');
-      if (!access.coversBusiness('STOCK_MANAGE', p.businessId)) {
-        requireAny(access, ['STOCK_MANAGE']);
-        throw new ForbiddenException('Bu işlem işletmenin tamamını kapsayan yetki ister.');
-      }
-      if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde.', { ad: p.name }));
-      const units = await unitMap(tx);
-      const { from, to } = unitsFor(units, dto.unitId, p.unitId, p.name);
-      const base = convertUnitPrice(dto.unitCost, from, to);
-      if (base.lte(ZERO)) throw new BadRequestException('Maliyet 0\'dan büyük olmalı.');
-      // İşletmenin günü şubelerin yerel saatine göredir; UTC günü gece 00.00–03.00 arasında bir gün geridedir.
-      const today = stockReportDay(await visibleBranches(tx, access, ['STOCK_MANAGE'], { businessId: p.businessId }));
-      const day = dto.effectiveDate ?? today;
-      if (day > today) throw new BadRequestException('Tarih gelecekte olamaz.');
-      const date = dbDay(day);
+      const { p, base, day, date, applies } = await this.costInput(tx, access, productId, dto);
+      guard?.(cardCost(p));
       const name = await actorName(tx, access);
-      const applies = !p.lastCostAt || p.lastCostAt.getTime() <= date.getTime();
+      const recordId = randomUUID();
       await this.record(tx, { accountId: access.accountId, userId: access.userId, name }, [
-        { businessId: p.businessId, productId, unitCost: base, previousCost: p.lastCost, previousCostAt: p.lastCostAt, effectiveDate: date, source: 'MANUAL', note: dto.note },
+        { id: recordId, businessId: p.businessId, productId, unitCost: base, previousCost: p.lastCost, previousCostAt: p.lastCostAt, effectiveDate: date, source: 'MANUAL', note: dto.note },
       ]);
       if (applies) {
         await tx.stockProduct.update({ where: { id: productId }, data: { lastCost: base, lastCostAt: date } });
         await this.afterCostChange(tx, access.accountId, p.businessId, [{ productId, before: p.lastCost, after: base }]);
       }
       await audit(tx, access, { action: 'stock.cost_recorded', entityType: 'STOCK_PRODUCT', entityId: productId, meta: { name: p.name, unitCost: Number(base), previousCost: num(p.lastCost), effectiveDate: day, applied: applies } });
-      return { applied: applies, lastCost: Number(applies ? base : p.lastCost ?? 0) };
+      return { applied: applies, lastCost: Number(applies ? base : p.lastCost ?? 0), recordId };
     });
+  }
+
+  /** Yazmadan sınar: bu maliyet bugün girilebilir mi (öneri olarak bekletilmeden önce). */
+  checkCost(access: Access, productId: string, dto: CostRecordDto) {
+    return this.db.run(access, async (tx) => {
+      const { p, units, day, applies } = await this.costInput(tx, access, productId, dto);
+      return { businessId: p.businessId, name: p.name, day, applies, ...cardCost(p), baseUnitId: p.unitId, unit: units.get(p.unitId)?.abbreviation ?? '' };
+    });
+  }
+
+  private async costInput(tx: Tx, access: Access, productId: string, dto: CostRecordDto) {
+    const p = await tx.stockProduct.findUnique({ where: { id: productId }, select: { id: true, name: true, businessId: true, unitId: true, lastCost: true, lastCostAt: true, archivedAt: true } });
+    if (!p) throw new NotFoundException('Ürün bulunamadı.');
+    if (!access.coversBusiness('STOCK_MANAGE', p.businessId)) {
+      requireAny(access, ['STOCK_MANAGE']);
+      throw new ForbiddenException('Bu işlem işletmenin tamamını kapsayan yetki ister.');
+    }
+    if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde.', { ad: p.name }));
+    const units = await unitMap(tx);
+    const { from, to } = unitsFor(units, dto.unitId, p.unitId, p.name);
+    const base = convertUnitPrice(dto.unitCost, from, to);
+    if (base.lte(ZERO)) throw new BadRequestException('Maliyet 0\'dan büyük olmalı.');
+    // İşletmenin günü şubelerin yerel saatine göredir; UTC günü gece 00.00–03.00 arasında bir gün geridedir.
+    const today = stockReportDay(await visibleBranches(tx, access, ['STOCK_MANAGE'], { businessId: p.businessId }));
+    const day = dto.effectiveDate ?? today;
+    if (day > today) throw new BadRequestException('Tarih gelecekte olamaz.');
+    const date = dbDay(day);
+    return { p, units, base, day, date, applies: !p.lastCostAt || p.lastCostAt.getTime() <= date.getTime() };
   }
 
   /**

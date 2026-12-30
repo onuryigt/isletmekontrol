@@ -39,7 +39,7 @@ Yönetim uçları `POS_MANAGE` ister (`403`); başka hesabın şubesi ya da böl
 
 Hatalar: `409 DELIVERY_ZONE_NAME`; `409 DELIVERY_ZONE_EVERYWHERE` + `{ zoneName }` (şubede açık böyle bir bölge var); `409 DELIVERY_ZONE_OVERLAP` + `{ neighborhood, zoneName }` (mahalle başka etkin bölgede); ad, mahalle ya da KDV oranı eksikse `400`. Şube başına en çok 100 bölge.
 
-Yalnız mahalle adı karşılaştırılır: büyük-küçük harf, Türkçe harf, nokta ve sondaki "Mah.", "Mh.", "Mahallesi" fark yaratmaz. İlçe ayrımı yoktur; aynı adlı iki mahalleyi ekran ayıramaz.
+Yalnız mahalle adı karşılaştırılır: büyük-küçük harf, Türkçe harf, nokta ve sondaki "Mah.", "Mh.", "Mahallesi" fark yaratmaz. Aynı adlı mahalle birden çok ilçedeyse ilçesi ayraç içinde yazılır: `Cumhuriyet (Şişli)`. Böyle bir kayıt yalnız adreste o ilçe de geçiyorsa ya da mahalle alanında ilçesiyle seçildiyse tutar. İlçe anlaşılmıyorsa `400 DELIVERY_ZONE_UNKNOWN` döner ve iletisi ilçeyi ister. İlçesiz kayıt, ilçesi tutmayan adresleri alır.
 
 ## 2. Adresin mahallesi
 

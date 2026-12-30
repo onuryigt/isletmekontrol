@@ -7,6 +7,7 @@ import type { AiConnection, AssistantChange } from '../../../lib/ai';
 import { fmtDate } from '../../../lib/format';
 
 const TEXT: Record<string, { title: string; text: string }> = {
+  FIX_WRITES: { title: tx('Fatura eşleşmesi düzeltme ve stok maliyeti önerisi'), text: tx('Eski ve yeni değeri yan yana görürsünüz. Öneri siz onaylamadan uygulanmaz ve geri alınabilir.') },
   STOCK_WRITES: { title: tx('Stok kategorisi ve reçete önerisi'), text: tx('Öneri panelde siz onaylamadan uygulanmaz ve geri alınabilir.') },
   REPORT_CHOICE: { title: tx('Raporlar tek tek seçilir'), text: tx('Asistanı bağlarken grubun hepsi yerine yalnız istediğiniz raporları verebilirsiniz. Eski bağlantılar değişmedi.') },
   MATCH_WRITES: { title: tx('Fatura satırı eşleme ve stok kartı önerisi'), text: tx('Öneri panelde siz onaylamadan uygulanmaz ve geri alınabilir.') },

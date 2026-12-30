@@ -47,6 +47,12 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
   const active = data.people.filter(m => p.roles.includes(m.roleId) || p.people.some(person => person.membershipId === m.id));
   const obsolete = p.people.filter(person => !data.people.some(m => m.id === person.membershipId) ||
     channelsOf(person).terminals.some(id => !data.terminals.some(t => t.id === id)));
+  // Kaldırılan kasa düşer; kişinin telefonu ve öteki kasaları kalır.
+  const cleaned = (person: Policy['people'][number]) => {
+    if (!obsolete.includes(person)) return [person];
+    const { app, terminals } = channelsOf(person), left = terminals.filter(id => data.terminals.some(t => t.id === id));
+    return data.people.some(m => m.id === person.membershipId) && (app || left.length) ? [{ membershipId: person.membershipId, app, terminalIds: left }] : [];
+  };
   const textOf = (r: Policy['rules'][number]) => texts[r.action] ?? kurusInput(r.threshold);
   const badLimit = p.rules.some(r => r.enabled && kurusOf(textOf(r)) === null);
   const nobody = !p.people.length && !p.roles.length;
@@ -63,7 +69,7 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
       onChange={(_, on) => update({ roles: on ? [...p.roles, r.id] : p.roles.filter(id => id !== r.id) })} />} />)}
     <Typography variant="body2">{translate('Seçilen {n} kişi · Genel merkez {merkez}', { n: active.length, merkez: active.filter(m => m.scope === 'ACCOUNT').length })}</Typography>
     {(obsolete.length > 0 || roles.length < p.roles.length) && <Alert severity="warning" action={<Button onClick={() =>
-      update({ roles, people: p.people.filter(person => !obsolete.includes(person)) })}>{translate('Temizle')}</Button>}>
+      update({ roles, people: p.people.flatMap(cleaned) })}>{translate('Temizle')}</Button>}>
       {translate('Kullanılamayan kişi, rol veya cihaz var. Temizleyip yeniden seçin.')}
     </Alert>}
     {center.length > 0 && <Button variant="outlined" onClick={() => update({ people: [...p.people,

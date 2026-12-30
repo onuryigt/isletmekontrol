@@ -241,6 +241,16 @@ describe('Sayılmış günü bitirmek', () => {
     expect(alert).not.toHaveTextContent(finishBlock);
     expect(await button(todayButton)).toBeDisabled();
   });
+  it('çok kasada kapanış yalnız bu kasanın çevrimdışı ödemesini söyler', async () => {
+    const branch = { ...control, offline: { ...offline(), payments: { count: 1, amount: 11000 } } };
+    show('close', { ...opened, control: branch, tillControl: { ...checks, offline: { ...offline(), diffs: { count: 1, kept: 700, refunded: 0 } } } });
+    expect(await screen.findByText(/kasada fazla ₺7,00/)).toBeVisible();
+    expect(screen.queryByText(/Çevrimdışı alınan ödemeler/)).toBeNull();
+  });
+  it('tek kasada ve eski sunucuda şubenin çevrimdışı ödemesi görünür', async () => {
+    show('close', { ...opened, control: { ...control, offline: { ...offline(), payments: { count: 1, amount: 11000 } } } });
+    expect(await screen.findByText(/Çevrimdışı alınan ödemeler: 1 · ₺110,00/)).toBeVisible();
+  });
   it('gönderilmemiş ödemesi olan cihazın adı görünür ve gün bitirilemez', async () => {
     show('close', { ...counted, control: { ...control, offline: offline([queue]) }, tillControl: { ...checks, offline: { queues: [queue] } } });
     expect(await screen.findByText(/gönderilmemiş çevrimdışı ödeme var · Bahçe tableti/)).toBeVisible();

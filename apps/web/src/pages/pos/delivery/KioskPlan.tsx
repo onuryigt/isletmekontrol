@@ -13,7 +13,9 @@ export interface PlanArea {
 
 const PLACE: Record<string, GuestPhrase> = { CASHIER: 'Kasa', DOOR_OPEN: 'Kapı', DOOR_CLOSED: 'Kapı', WC: 'Tuvalet', BAR: 'Bar', KITCHEN: 'Mutfak', STAIRS: 'Merdiven' };
 const at = (b: Box) => ({ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}` });
-const same = (a: string, b: string) => a.toLocaleLowerCase('tr') === b.trim().toLocaleLowerCase('tr');
+/** Boşluksuz yazılan ad da o masadır; sunucu da böyle eşler. */
+export const same = (a: string, b: string) => fold(a) === fold(b);
+const fold = (s: string) => s.replace(/\s+/g, '').toLocaleLowerCase('tr');
 
 export function KioskPlan({ areas, value, lang, onPick }: { areas: PlanArea[]; value: string; lang: string; onPick(name: string): void }) {
   const [shown, show] = useState(() => Math.max(0, areas.findIndex((a) => a.tables.some((x) => same(x.name, value)))));
