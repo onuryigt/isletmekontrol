@@ -3,12 +3,13 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { ITEM_UNITS } from '../sales/item-units';
 import { PAYMENT_LABEL } from '../sales/normalized';
+import { answerLocale, say } from './say';
 import type { ToolResult } from './tools';
 
 type Answer = Omit<ToolResult, 'tool'>;
 const LIMIT = 15;
 export const money = (minor: number, currency: string) =>
-  (minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (currency === 'TRY' ? 'TL' : currency);
+  (minor / 100).toLocaleString(answerLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (currency === 'TRY' ? 'TL' : currency);
 
 /**
  * Match sale_set_business_date, including the overnight fallback for branches
@@ -55,28 +56,28 @@ export interface RevenueView {
   row: (b: BranchSales) => (string | number)[];
 }
 const changePct = (now: number, before: number) => (before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null);
-const signedPct = (v: number | null) => (v === null ? '' : ` (${v > 0 ? '+' : ''}${v.toLocaleString('tr-TR')}%)`);
+const signedPct = (v: number | null) => (v === null ? '' : ` (${v > 0 ? '+' : ''}${v.toLocaleString(answerLocale())}%)`);
 const sold = (b: { net: number; receipts: number; returns: number }) => !!(b.receipts || b.returns || b.net);
 const REVENUE_ROWS = 100;
-const TODAY: RevenueView = {
-  against: 'Geçen haftanın aynı saatine göre',
-  none: 'Geçen hafta aynı saate kadar kayıt yok.',
-  columns: ['Şube', 'İş günü', 'Net ciro', 'Fiş', 'Geçen hafta aynı saat'],
+const todayView = (): RevenueView => ({
+  against: say('Geçen haftanın aynı saatine göre'),
+  none: say('Geçen hafta aynı saate kadar kayıt yok.'),
+  columns: [say('Şube'), say('İş günü'), say('Net ciro'), say('Fiş'), say('Geçen hafta aynı saat')],
   row: (b) => [b.branch, b.day, money(b.net, b.currency), b.receipts, b.last_count ? money(b.last_week, b.currency) : '—'],
-};
+});
 /** Bugün dışındaki dönemlerin tablosu. `column`: karşılaştırma sütununun başlığı. */
 export const periodView = (against: string, none: string, column: string): RevenueView => ({
   against,
   none,
-  columns: ['Şube', 'Net ciro', 'Fiş', column, 'Değişim'],
-  row: (b) => [b.branch, sold(b) ? money(b.net, b.currency) : 'Satış yok', b.receipts, b.last_count ? money(b.last_week, b.currency) : 'Satış yok', signedPct(changePct(b.net, b.last_week)).replace(/[ ()]/g, '') || '—'],
+  columns: [say('Şube'), say('Net ciro'), say('Fiş'), column, say('Değişim')],
+  row: (b) => [b.branch, sold(b) ? money(b.net, b.currency) : say('Satış yok'), b.receipts, b.last_count ? money(b.last_week, b.currency) : say('Satış yok'), signedPct(changePct(b.net, b.last_week)).replace(/[ ()]/g, '') || '—'],
 });
 
 /** Şube ve para birimi başına bir satır gelir. Farklı para birimleri toplanmaz, her birinin ara toplamı yazılır. */
-export function revenueAnswer(all: BranchSales[], view: RevenueView = TODAY): Answer {
+export function revenueAnswer(all: BranchSales[], view: RevenueView = todayView()): Answer {
   const active = all.filter((b) => sold(b) || b.last_count);
-  const sources = [{ label: 'Şube gelir raporu', path: '/panel/satis-raporlari/branches' }];
-  if (!active.length) return { text: `kayıtlı satış yok. ${view.none}`, sources, data: { totals: [], results: [], unit: 'minor' } };
+  const sources = [{ label: say('Şube gelir raporu'), path: '/panel/satis-raporlari/branches' }];
+  if (!active.length) return { text: say('kayıtlı satış yok. {none}', { none: view.none }), sources, data: { totals: [], results: [], unit: 'minor' } };
   const currencies = [...new Set(active.map((b) => b.currency))].sort();
   // Satışı olmayan şube tabloda kalır; yalnız onun para birimi ayrı bir toplam doğurmaz.
   const results = currencies.map((currency) => {
@@ -90,16 +91,16 @@ export function revenueAnswer(all: BranchSales[], view: RevenueView = TODAY): An
   const text = results.map((v) => {
     const fmt = (x: number) => money(x, v.currency);
     const diff = v.net - v.previousNet;
-    const now = !sold(v) ? `${results.length > 1 ? `${v.currency} cinsinden kayıtlı` : 'Kayıtlı'} satış yok.` :
-      `Net ciro ${fmt(v.net)}, ${v.receipts.toLocaleString('tr-TR')} satış fişi.${v.returns ? ` ${fmt(v.returns)} iade düşüldü.` : ''}`;
+    const now = !sold(v) ? (results.length > 1 ? say('{currency} cinsinden kayıtlı satış yok.', { currency: v.currency }) : say('Kayıtlı satış yok.')) :
+      say('Net ciro {net}, {receipts} satış fişi.{part}', { net: fmt(v.net), receipts: v.receipts.toLocaleString(answerLocale()), part: v.returns ? ' ' + say('{returns} iade düşüldü.', { returns: fmt(v.returns) }) : '' });
     const comparison = !v.previousCount ? view.none :
-      diff === 0 ? `${view.against} değişmedi (${fmt(v.previousNet)}).` :
-      `${view.against} ${fmt(Math.abs(diff))} ${diff < 0 ? 'daha düşük' : 'daha yüksek'}${signedPct(changePct(v.net, v.previousNet))}; o zaman ${fmt(v.previousNet)}.`;
+      diff === 0 ? say('{against} değişmedi ({previousNet}).', { against: view.against, previousNet: fmt(v.previousNet) }) :
+      say('{against} {diff} {part}{changePct}; o zaman {previousNet}.', { against: view.against, diff: fmt(Math.abs(diff)), part: diff < 0 ? say('daha düşük') : say('daha yüksek'), changePct: signedPct(changePct(v.net, v.previousNet)), previousNet: fmt(v.previousNet) });
     return `${now} ${comparison}`;
   });
   return {
-    text: text.join(' ') + (results.length > 1 ? ' Farklı para birimleri toplanmadı.' : '') +
-      (all.length > REVENUE_ROWS ? ` Tabloda ${all.length} satırın ilk ${REVENUE_ROWS} tanesi gösteriliyor.` : ''),
+    text: text.join(' ') + (results.length > 1 ? ' ' + say('Farklı para birimleri toplanmadı.') : '') +
+      (all.length > REVENUE_ROWS ? ' ' + say('Tabloda {count} satırın ilk {REVENUE_ROWS} tanesi gösteriliyor.', { count: all.length, REVENUE_ROWS }) : ''),
     table: { columns: view.columns, rows: all.slice(0, REVENUE_ROWS).map(view.row) },
     sources,
     data: {
@@ -157,7 +158,7 @@ export function revenueRows(tx: Tx, branchIds: string[], now: Date, r: RevenueRa
 }
 
 export async function reportToday(tx: Tx, branchIds: string[], now: Date, key: 'payments_today' | 'top_products_today' | 'covers_today'): Promise<Answer> {
-  if (!branchIds.length) return { text: 'Satışlarını görebildiğiniz etkin şube yok.', sources: [], denied: true };
+  if (!branchIds.length) return { text: say('Satışlarını görebildiğiniz etkin şube yok.'), sources: [], denied: true };
   const scope = windows(branchIds, now);
   if (key === 'top_products_today') {
     const rows = await tx.$queryRaw<{ name: string; quantity: number; amount: number; currency: string }[]>(Prisma.sql`${scope}
@@ -171,10 +172,10 @@ export async function reportToday(tx: Tx, branchIds: string[], now: Date, key: '
       ORDER BY quantity DESC, i.name, s.currency LIMIT ${LIMIT}`);
     const first = rows[0];
     return {
-      text: first ? `Bugün en çok satan ürün ${first.name}. İadeler düşüldükten sonra ${first.quantity.toLocaleString('tr-TR')} birim, ${money(first.amount, first.currency)}. Aynı adlı ürünler birlikte sayıldı. İkram ve ciro dışı kalemler hariç.` :
-        'Bu iş gününde pozitif net satış miktarı olan ürün kaydı yok.',
-      table: rows.length ? { columns: ['Ürün', 'Net miktar', 'Satır tutarı'], rows: rows.map(r => [r.name, r.quantity, money(r.amount, r.currency)]) } : undefined,
-      sources: [{ label: 'Kalem dökümü', path: '/panel/satis-raporlari/items' }],
+      text: first ? say('Bugün en çok satan ürün {name}. İadeler düşüldükten sonra {quantity} birim, {amount}. Aynı adlı ürünler birlikte sayıldı. İkram ve ciro dışı kalemler hariç.', { name: first.name, quantity: first.quantity.toLocaleString(answerLocale()), amount: money(first.amount, first.currency) }) :
+        say('Bu iş gününde pozitif net satış miktarı olan ürün kaydı yok.'),
+      table: rows.length ? { columns: [say('Ürün'), say('Net miktar'), say('Satır tutarı')], rows: rows.map(r => [r.name, r.quantity, money(r.amount, r.currency)]) } : undefined,
+      sources: [{ label: say('Kalem dökümü'), path: '/panel/satis-raporlari/items' }],
       data: { products: rows, unit: 'minor' },
     };
   }
@@ -190,10 +191,10 @@ export async function reportToday(tx: Tx, branchIds: string[], now: Date, key: '
       GROUP BY 1,t.currency,ds.discount ORDER BY t.currency,amount DESC,method`);
     const discounts = [...new Map(rows.map(r => [r.currency, r.discount]))].map(([currency, value]) => money(value, currency));
     return {
-      text: rows.length ? `Bugünkü satış indirimleri toplamı ${discounts.join(' ve ')}. Tutarlar iadeler düşüldükten sonra gösterilir. Bölünen fişler birden fazla satırda sayılabilir.` :
-        'Bu iş gününde tamamlanmış fiş yok.',
-      table: rows.length ? { columns: ['Ödeme türü', 'Fiş', 'Net tutar'], rows: rows.map(r => [PAYMENT_LABEL[r.method as keyof typeof PAYMENT_LABEL] ?? r.method, r.receipts, money(r.amount, r.currency)]) } : undefined,
-      sources: [{ label: 'Ödemeler', path: '/panel/satis-raporlari/payments' }, { label: 'Satış raporları', path: '/panel/satis-raporlari' }],
+      text: rows.length ? say('Bugünkü satış indirimleri toplamı {discounts}. Tutarlar iadeler düşüldükten sonra gösterilir. Bölünen fişler birden fazla satırda sayılabilir.', { discounts: discounts.join(' ' + say('ve') + ' ') }) :
+        say('Bu iş gününde tamamlanmış fiş yok.'),
+      table: rows.length ? { columns: [say('Ödeme türü'), say('Fiş'), say('Net tutar')], rows: rows.map(r => [say(PAYMENT_LABEL[r.method as keyof typeof PAYMENT_LABEL] ?? r.method), r.receipts, money(r.amount, r.currency)]) } : undefined,
+      sources: [{ label: say('Ödemeler'), path: '/panel/satis-raporlari/payments' }, { label: say('Satış raporları'), path: '/panel/satis-raporlari' }],
       data: { payments: rows, unit: 'minor' },
     };
   }
@@ -208,10 +209,10 @@ export async function reportToday(tx: Tx, branchIds: string[], now: Date, key: '
   const guests = rows.reduce((s, r) => s + r.guests, 0);
   const missing = rows.reduce((s, r) => s + r.receipts - r.known, 0);
   return {
-    text: (guests ? `Bu iş gününde kaydedilen kuver toplamı ${guests}. Kişi başı hesap yalnızca kuveri girilmiş satış fişlerine dayanır.` : 'Bugün kuver kaydı yok.') +
-      (missing ? ` ${missing} fişte kişi sayısı eksik.` : '') + (rows.length > LIMIT ? ` İlk ${LIMIT} satır gösteriliyor.` : ''),
-    table: rows.length ? { columns: ['Şube', 'Kuver', 'Kişi başı satış', 'Eksik fiş'], rows: rows.slice(0, LIMIT).map(r => [r.branch, r.guests, r.guests ? money(Math.round(r.amount / r.guests), r.currency) : '—', r.receipts - r.known]) } : undefined,
-    sources: [{ label: 'Kuver raporu', path: '/panel/satis-raporlari/covers' }],
+    text: (guests ? say('Bu iş gününde kaydedilen kuver toplamı {guests}. Kişi başı hesap yalnızca kuveri girilmiş satış fişlerine dayanır.', { guests }) : say('Bugün kuver kaydı yok.')) +
+      (missing ? ' ' + say('{missing} fişte kişi sayısı eksik.', { missing }) : '') + (rows.length > LIMIT ? ' ' + say('İlk {LIMIT} satır gösteriliyor.', { LIMIT }) : ''),
+    table: rows.length ? { columns: [say('Şube'), say('Kuver'), say('Kişi başı satış'), say('Eksik fiş')], rows: rows.slice(0, LIMIT).map(r => [r.branch, r.guests, r.guests ? money(Math.round(r.amount / r.guests), r.currency) : '—', r.receipts - r.known]) } : undefined,
+    sources: [{ label: say('Kuver raporu'), path: '/panel/satis-raporlari/covers' }],
     data: { guests, missing },
   };
 }

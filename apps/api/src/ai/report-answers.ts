@@ -21,15 +21,15 @@ import { FEE_KEY } from '../pos/delivery-fee';
 import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
-import { hoursText } from '../workforce/shift-issues';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { WorkingHoursService } from '../workforce/working-hours.service';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
 import { normalizeTr, reportText } from './catalog';
 import { UNITS_CHANGED, unitsOf } from './coverage';
+import { hoursText, say } from './say';
 import { PRESET_ANSWERS, PRESET_PERMISSION, type PresetKit, type ReportPermission, tillOut } from './preset-answers';
-import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
+import { DayRange, Period, PeriodSpec, parsePeriod, monthText, periodLabel, rangeText, resolvePeriod, spanDays } from './period';
 import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, personAsked, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
@@ -120,7 +120,7 @@ export class AiReportAnswers {
   async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
     const perm = REPORT_PERMISSION[key] ?? 'SALES_VIEW';
     const { branches: visible, days, counts } = await this.db.run(access, (tx) => this.branches(tx, access, perm, now));
-    if (!visible.length) return deny('Bu bilgiyi görebildiğiniz şube yok.');
+    if (!visible.length) return deny(say('Bu bilgiyi görebildiğiniz şube yok.'));
     const picked = input.answered ? unitAgain(input.answered, visible) : this.read(key, input, visible);
     if (typeof picked === 'string') return deny(picked);
     const { branch, spec } = picked;
@@ -129,7 +129,7 @@ export class AiReportAnswers {
     const branches = branch ? [branch] : business ? visible.filter((b) => b.businessId === business.id) : visible;
     // Satışı olmayan arşiv ciro tablosundan düşer: ciroda arşivlenen şube de kapsamı değiştirir.
     const units = unitsOf(branches.map((b) => (isRevenue(key) && !b.active ? `${b.id}:arşiv` : b.id)));
-    if (input.answered && input.answered.units !== units) return deny(UNITS_CHANGED);
+    if (input.answered && input.answered.units !== units) return deny(say(UNITS_CHANGED));
     // Mola ve giriş-çıkış ekranı takvim gününe, satış ve finans raporları iş gününe bakar.
     // Arşivdeki şube günü belirlemez; kapsamda yalnız arşiv varsa belirler.
     const live = branches.some((b) => b.active) ? branches.filter((b) => b.active) : branches;
@@ -138,39 +138,39 @@ export class AiReportAnswers {
     // Takipte tarihler aynen kalır; yalnız dönemin sürüp sürmediği bugüne göredir.
     const resolved = input.answered ? { ...input.answered.period, running: input.answered.period.to === workday } : resolvePeriod(spec!, workday);
     const period = resolved && isRevenue(key) && !input.answered ? weekly(resolved) : resolved;
-    if (!period) return deny('Bu dönem henüz başlamadı; gösterilecek kayıt yok.');
+    if (!period) return deny(say('Bu dönem henüz başlamadı; gösterilecek kayıt yok.'));
     // Adı yazılan işletmenin ya da hesabın görülmeyen (veya asistanın kapalı olduğu) şubesi varsa söylenir.
     const partial = branches.length < (business ? counts.get(business.id)! : [...counts.values()].reduce((a, n) => a + n, 0));
     const where = branch
       ? labelOf(branch, visible)
       : business
-        ? `${business.name}${partial ? ' (görebildiğiniz şubeler)' : ''}`
-        : visible.length === 1 ? visible[0].name : partial ? 'Görebildiğiniz şubeler' : 'Tüm şubeler';
-    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [], now, person: picked.person ?? [], replay: !!input.answered };
+        ? `${business.name}${partial ? ' ' + say('(görebildiğiniz şubeler)') : ''}`
+        : visible.length === 1 ? visible[0].name : partial ? say('Görebildiğiniz şubeler') : say('Tüm şubeler');
+    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${periodLabel(period)} (${rangeText(period)})`, categories: input.categories ?? [], now, person: picked.person ?? [], replay: !!input.answered };
     const out = await this.answerOf(key, ctx);
     if (out.denied) return out;
     const answered: AnsweredScope = { period, ...(branch ? { branchId: branch.id } : {}), ...(business ? { businessId: business.id } : {}), units };
     // Gece yarısı ile kesim saati arasında şubelerin iş günü farklı olabilir; bitmemiş günün satışı döneme girmez.
     const behind = workdays[0] < period.from || (!period.running && workdays[0] <= period.to);
     if (!behind) return { ...out, answered };
-    if (isRevenue(key) && period.label === TODAY) return { ...out, answered, text: `${out.text} Bazı şubelerde iş günü hâlâ ${rangeText({ from: workdays[0], to: workdays[0] })}; her şubenin rakamı tablodaki kendi iş gününedir.` };
-    return { ...out, answered, text: `${out.text} Bazı şubelerde iş günü hâlâ ${rangeText({ from: workdays[0], to: workdays[0] })}; dönem, yeni güne geçen şubelere göre seçildi. Günü bitmeyen şubeyi adını yazarak sorun.` };
+    if (isRevenue(key) && period.label === TODAY) return { ...out, answered, text: say('{text} Bazı şubelerde iş günü hâlâ {part}; her şubenin rakamı tablodaki kendi iş gününedir.', { text: out.text, part: rangeText({ from: workdays[0], to: workdays[0] }) }) };
+    return { ...out, answered, text: say('{text} Bazı şubelerde iş günü hâlâ {part}; dönem, yeni güne geçen şubelere göre seçildi. Günü bitmeyen şubeyi adını yazarak sorun.', { text: out.text, part: rangeText({ from: workdays[0], to: workdays[0] }) }) };
   }
 
   /** Sorudaki dönem, şube ve işletme; okunamıyorsa kişiye söylenecek neden. */
   private read(key: string, input: ToolInput, visible: Branch[]): Picked | string {
     const asked = input.period ?? input.text ?? '';
     const { rest, found } = takeNames(reportText(asked), visible.flatMap((b) => [keyOf(b.name), keyOf(b.business)]));
-    if (EXCLUDING.test(rest)) return 'Bir şubeyi, dönemi ya da kalemi dışarıda bırakarak hesaplayamıyorum. Tek bir şubenin adını yazabilir ya da bütün şubeler için sorabilirsiniz.';
+    if (EXCLUDING.test(rest)) return say('Bir şubeyi, dönemi ya da kalemi dışarıda bırakarak hesaplayamıyorum. Tek bir şubenin adını yazabilir ya da bütün şubeler için sorabilirsiniz.');
     // Eski ciro araçları: metin ciro sormuyorsa (eski istemcinin başlığı gibi) aracın kendi dönemi kalır.
     const fixed = FIXED_REVENUE[key];
     if (fixed && !asksRevenue(rest)) return { ...unitOrAll(unitOf(found, visible)), spec: fixed };
     const rule = fixed ? 'revenue_period' : key;
-    if (isRevenue(rule) && asksFutureRevenue(rest)) return 'Gereken, kalan ya da ileride olacak ciroyu hesaplayamıyorum; bugüne kadarki ciroyu da onun yerine vermeyeyim. Gerçekleşen ciro için "bu ay ciro" gibi yazabilirsiniz.';
+    if (isRevenue(rule) && asksFutureRevenue(rest)) return say('Gereken, kalan ya da ileride olacak ciroyu hesaplayamıyorum; bugüne kadarki ciroyu da onun yerine vermeyeyim. Gerçekleşen ciro için "bu ay ciro" gibi yazabilirsiniz.');
     const read = reportPeriodOf(rule, rest);
     const spec = read && fixed && !parsePeriod(rest)?.spec ? fixed : read;
     if (!spec || (input.period !== undefined && !parsePeriod(rest)?.spec)) {
-      return 'Bu dönemi okuyamadım, başka bir dönemin rakamını da vermeyeyim. Örneğin "geçen ay", "son 7 gün" ya da "Mart 2026" yazabilirsiniz.';
+      return say('Bu dönemi okuyamadım, başka bir dönemin rakamını da vermeyeyim. Örneğin "geçen ay", "son 7 gün" ya da "Mart 2026" yazabilirsiniz.');
     }
     const unit = unitOf(found, visible);
     if (typeof unit === 'string') return unit;
@@ -262,8 +262,8 @@ export class AiReportAnswers {
     const left = single.length - BUSINESSES;
     return {
       scopes: single.slice(0, BUSINESSES).map(([businessId, b]) => ({ q: { businessId }, name: b.name, currency: [...b.currencies][0] })),
-      note: ` Farklı para birimleri toplanmadı.${left > 0 ? ` ${nf(left)} işletme daha var; rakamı için işletmenin ya da şubenin adını yazın.` : ''}` +
-        (mixed.length ? ` ${mixed.slice(0, BUSINESSES).join(', ')}${mixed.length > BUSINESSES ? ` ve ${nf(mixed.length - BUSINESSES)} işletmede` : ' işletmesinde'} birden fazla para birimi olduğu için rakam verilmedi.` : ''),
+      note: ' ' + say('Farklı para birimleri toplanmadı.{part}', { part: left > 0 ? ' ' + say('{left} işletme daha var; rakamı için işletmenin ya da şubenin adını yazın.', { left: nf(left) }) : '' }) +
+        (mixed.length ? ' ' + say('{mixed}{part} birden fazla para birimi olduğu için rakam verilmedi.', { mixed: mixed.slice(0, BUSINESSES).join(', '), part: mixed.length > BUSINESSES ? ' ' + say('ve {part} işletmede', { part: nf(mixed.length - BUSINESSES) }) : ' ' + say('işletmesinde') }) : ''),
     };
   }
 
@@ -276,10 +276,10 @@ export class AiReportAnswers {
     const limit = opts.rows ?? ROWS;
     const all = parts.flatMap(({ scope, part }) => part.rows.slice(0, limit).map((r) => (many ? [scope.name, ...r] : r)));
     const rows = all.slice(0, TABLE_ROWS);
-    const cut = parts.some(({ part }) => part.rows.length > limit) ? ` Tabloda ${many ? 'işletme başına ' : ''}ilk ${limit} satır gösteriliyor.` : '';
+    const cut = parts.some(({ part }) => part.rows.length > limit) ? ' ' + say('Tabloda {part}ilk {limit} satır gösteriliyor.', { part: many ? say('işletme başına') + ' ' : '', limit }) : '';
     return {
-      text: `${ctx.when}: ${parts.map(({ scope, part }) => (scope.name ? `${scope.name}: ` : '') + part.text).join(' ')}${note}${opts.note ? ` ${opts.note}` : ''}${cut}${all.length > rows.length ? ` Tablo ${TABLE_ROWS} satırda kesildi.` : ''}`.trim(),
-      table: rows.length ? { columns: many ? ['İşletme', ...columns] : columns, rows } : undefined,
+      text: `${ctx.when}: ${parts.map(({ scope, part }) => (scope.name ? `${scope.name}: ` : '') + part.text).join(' ')}${note}${opts.note ? ` ${opts.note}` : ''}${cut}${all.length > rows.length ? ' ' + say('Tablo {TABLE_ROWS} satırda kesildi.', { TABLE_ROWS }) : ''}`.trim(),
+      table: rows.length ? { columns: many ? [say('İşletme'), ...columns] : columns, rows } : undefined,
       rowCount: parts.reduce((n, { part }) => n + part.rows.length, 0),
       sources,
       data: { from: ctx.period.from, to: ctx.period.to, unit: 'minor', results: parts.map(({ scope, part }) => ({ ...(scope.name ? { business: scope.name } : {}), currency: scope.currency, ...part.data })) },
@@ -300,18 +300,18 @@ export class AiReportAnswers {
 
   private byCategory(ctx: Ctx) {
     const params = { groupBy: 'category' };
-    return this.collect(ctx, ['Kategori', 'Adet', 'Satış tutarı', 'Pay'], [this.link(ctx, 'Satış sayıları · Kategori', 'sell-counts', params)], {}, async (s, fmt) => {
+    return this.collect(ctx, [say('Kategori'), say('Adet'), say('Satış tutarı'), say('Pay')], [this.link(ctx, say('Satış sayıları · Kategori'), 'sell-counts', params)], {}, async (s, fmt) => {
       const r = await this.report(ctx, 'sell-counts', { ...params, ...s.q });
       const { receipts, service, excluded, undetailed } = receiptParts(r.sections);
       const revenue = num(r.totals?.revenue);
-      const data = { revenue, receiptTotal: receipts, withoutItems: undetailed, categories: r.rows.map((x) => ({ category: String(x.label || 'Kategorisiz'), quantity: num(x.quantity), revenue: num(x.revenue), sharePct: num(x.share) })) };
-      if (!r.rows.length) return { text: receipts ? `Fiş toplamı ${fmt(receipts)}, ama fişlerde ürün bilgisi yok; kategori dağılımı çıkarılamıyor.` : 'kayıtlı ürün satışı yok.', rows: [], data };
+      const data = { revenue, receiptTotal: receipts, withoutItems: undetailed, categories: r.rows.map((x) => ({ category: String(x.label || say('Kategorisiz')), quantity: num(x.quantity), revenue: num(x.revenue), sharePct: num(x.share) })) };
+      if (!r.rows.length) return { text: receipts ? say('Fiş toplamı {receipts}, ama fişlerde ürün bilgisi yok; kategori dağılımı çıkarılamıyor.', { receipts: fmt(receipts) }) : say('kayıtlı ürün satışı yok.'), rows: [], data };
       const top = data.categories[0];
       const shares = revenue > 0;
-      const gap = [service ? `servis ücreti ${fmt(service)}` : '', excluded ? `ciro dışı satırlar ${fmt(excluded)}` : '', undetailed ? `ürün bilgisi gelmeyen fişler ve fiş indirimleri ${fmt(undetailed)} (kategorilere girmez)` : ''].filter(Boolean);
+      const gap = [service ? say('servis ücreti {service}', { service: fmt(service) }) : '', excluded ? say('ciro dışı satırlar {excluded}', { excluded: fmt(excluded) }) : '', undetailed ? say('ürün bilgisi gelmeyen fişler ve fiş indirimleri {undetailed} (kategorilere girmez)', { undetailed: fmt(undetailed) }) : ''].filter(Boolean);
       return {
-        text: `Ürün satış tutarı ${fmt(revenue)}. En yüksek kategori ${top.category}: ${fmt(top.revenue)}${shares ? ` (${pctText(top.sharePct)})` : ''}.${shares ? '' : ` ${NO_SHARE}`}` +
-          (gap.length ? ` Fiş toplamı ${fmt(receipts)}; fark: ${gap.join(', ')}.` : ''),
+        text: say('Ürün satış tutarı {revenue}. En yüksek kategori {category}: {revenue2}{part}.{part2}', { revenue: fmt(revenue), category: top.category, revenue2: fmt(top.revenue), part: shares ? ` (${pctText(top.sharePct)})` : '', part2: shares ? '' : ` ${say(NO_SHARE)}` }) +
+          (gap.length ? ' ' + say('Fiş toplamı {receipts}; fark: {gap}.', { receipts: fmt(receipts), gap: gap.join(', ') }) : ''),
         rows: data.categories.map((c) => [c.category, c.quantity, fmt(c.revenue), shares ? pctText(c.sharePct) : '—']),
         data,
       };
@@ -328,13 +328,13 @@ export class AiReportAnswers {
       .map((h) => ({ hour: `${h}:00`, receipts: num(row[`b_${h}`]), sharePct: num(row[`share_b_${h}`]) }))
       .filter((h) => h.receipts > 0)
       .sort((a, b) => b.receipts - a.receipts || a.hour.localeCompare(b.hour));
-    const sources = [this.link(ctx, 'Zaman kırılımı · Saat', 'matrix', params)];
+    const sources = [this.link(ctx, say('Zaman kırılımı · Saat'), 'matrix', params)];
     const data = { from: ctx.period.from, to: ctx.period.to, receipts: total, hours };
-    if (!hours.length) return { text: `${ctx.when}: kapanan satış fişi yok.`, sources, data };
+    if (!hours.length) return { text: say('{when}: kapanan satış fişi yok.', { when: ctx.when }), sources, data };
     const best = hours.filter((h) => h.receipts === hours[0].receipts);
     return {
-      text: `${ctx.when}: En yoğun saat ${best.map((h) => h.hour).join(' ve ')}, ${best.length > 1 ? 'her birinde ' : ''}${nf(best[0].receipts)} fiş (${pctText(best[0].sharePct)}). Toplam ${nf(total)} fiş. Yoğunluk kapanan satış fişi sayısına göredir.`,
-      table: { columns: ['Saat', 'Fiş', 'Pay'], rows: hours.map((h) => [h.hour, h.receipts, pctText(h.sharePct)]) },
+      text: say('{when}: En yoğun saat {best}, {part}{receipts} fiş ({sharePct}). Toplam {total} fiş. Yoğunluk kapanan satış fişi sayısına göredir.', { when: ctx.when, best: best.map((h) => h.hour).join(' ' + say('ve') + ' '), part: best.length > 1 ? say('her birinde') + ' ' : '', receipts: nf(best[0].receipts), sharePct: pctText(best[0].sharePct), total: nf(total) }),
+      table: { columns: [say('Saat'), say('Fiş'), say('Pay')], rows: hours.map((h) => [h.hour, h.receipts, pctText(h.sharePct)]) },
       sources,
       data,
     };
@@ -343,19 +343,19 @@ export class AiReportAnswers {
   /** Adlar yalnız tabloda: metin konuşma geçmişiyle modele gidebilir. */
   private staffSales(ctx: Ctx) {
     const params = { groupBy: 'product', measure: 'revenue' } as const;
-    return this.collect(ctx, ['Kişi', 'Satış tutarı', 'Pay'], [this.link(ctx, 'Garson satışları', 'staff-matrix', params)], {}, async (s, fmt) => {
+    return this.collect(ctx, [say('Kişi'), say('Satış tutarı'), say('Pay')], [this.link(ctx, say('Garson satışları'), 'staff-matrix', params)], {}, async (s, fmt) => {
       const r = await this.report(ctx, 'staff-matrix', { ...params, ...s.q });
       const total = num(r.totals?.total);
       const named = r.rows.filter((x) => x.staff !== NO_STAFF);
       const unknown = num(r.rows.find((x) => x.staff === NO_STAFF)?.total);
       const { receipts, undetailed } = receiptParts(r.sections);
       const data = { total, people: named.length, withoutStaff: unknown, withoutItems: undetailed };
-      if (!r.rows.length) return { text: receipts ? `Fiş toplamı ${fmt(receipts)}, ama fişlerde ürün bilgisi yok; kişi dağılımı çıkarılamıyor.` : 'kayıtlı ürün satışı yok.', rows: [], data };
-      const gap = undetailed ? ` Ürün bilgisi gelmeyen fişler ve fiş indirimleri (${fmt(undetailed)}) kişilere yazılmadı.` : '';
-      if (!named.length) return { text: `Satışlarda garson bilgisi yok (${fmt(unknown)}); kişi dağılımı çıkarılamıyor.${gap}`, rows: [], data };
+      if (!r.rows.length) return { text: receipts ? say('Fiş toplamı {receipts}, ama fişlerde ürün bilgisi yok; kişi dağılımı çıkarılamıyor.', { receipts: fmt(receipts) }) : say('kayıtlı ürün satışı yok.'), rows: [], data };
+      const gap = undetailed ? ' ' + say('Ürün bilgisi gelmeyen fişler ve fiş indirimleri ({undetailed}) kişilere yazılmadı.', { undetailed: fmt(undetailed) }) : '';
+      if (!named.length) return { text: say('Satışlarda garson bilgisi yok ({unknown}); kişi dağılımı çıkarılamıyor.{gap}', { unknown: fmt(unknown), gap }), rows: [], data };
       return {
-        text: `${named.length} kişinin ürün satış tutarı ${fmt(total - unknown)}; en yüksek ${fmt(num(named[0].total))}. Kişiler tabloda yüksekten düşüğe sıralı.` +
-          (unknown ? ` ${fmt(unknown)} tutarındaki satışta garson bilgisi yok.` : '') + gap + (total > 0 ? '' : ` ${NO_SHARE}`) + ' Aynı adlı kişiler birlikte sayılır.',
+        text: say('{count} kişinin ürün satış tutarı {part}; en yüksek {num}. Kişiler tabloda yüksekten düşüğe sıralı.', { count: named.length, part: fmt(total - unknown), num: fmt(num(named[0].total)) }) +
+          (unknown ? ' ' + say('{unknown} tutarındaki satışta garson bilgisi yok.', { unknown: fmt(unknown) }) : '') + gap + (total > 0 ? '' : ` ${say(NO_SHARE)}`) + ' ' + say('Aynı adlı kişiler birlikte sayılır.'),
         rows: named.map((x) => [String(x.staff), fmt(num(x.total)), total > 0 ? pctText(Math.round((num(x.total) / total) * 1000) / 10) : '—']),
         data,
       };
@@ -380,46 +380,46 @@ export class AiReportAnswers {
     const stock = stocked.length > 0;
     const partial = stock && stocked.length < ctx.branches.length;
     const sources = [
-      ...(listable ? [this.link(ctx, 'Silinen ürünler', 'removed', { groupBy: 'product' }), this.link(ctx, 'Silinen ürünler · Zayi', 'removed', { groupBy: 'product', line: 'waste' })] : []),
-      this.link(ctx, 'İptal fişlerin dökümü', 'items', { state: 'cancelled' }),
-      ...(stock ? [{ label: `Stok zayi${stocked.length > 1 ? wider(ctx) : ''}`, path: `/panel/stok/zayi?${new URLSearchParams({ bas: period.from, bit: period.to, ...(stocked.length === 1 ? { sube: stocked[0].id } : {}) })}` }] : []),
+      ...(listable ? [this.link(ctx, say('Silinen ürünler'), 'removed', { groupBy: 'product' }), this.link(ctx, say('Silinen ürünler · Zayi'), 'removed', { groupBy: 'product', line: 'waste' })] : []),
+      this.link(ctx, say('İptal fişlerin dökümü'), 'items', { state: 'cancelled' }),
+      ...(stock ? [{ label: say('Stok zayi{part}', { part: stocked.length > 1 ? wider(ctx) : '' }), path: `/panel/stok/zayi?${new URLSearchParams({ bas: period.from, bit: period.to, ...(stocked.length === 1 ? { sube: stocked[0].id } : {}) })}` }] : []),
     ];
     const note = (stock
-      ? `Fişten silinenler satış fiyatıyla, stok zayisi maliyetle hesaplanır; ikisi toplanmaz.${partial ? ' Stok zayisi yalnız stokunu görebildiğiniz şubeleri kapsar.' : ''}`
+      ? say('Fişten silinenler satış fiyatıyla, stok zayisi maliyetle hesaplanır; ikisi toplanmaz.{part}', { part: partial ? ' ' + say('Stok zayisi yalnız stokunu görebildiğiniz şubeleri kapsar.') : '' })
       : allowed
-        ? 'Stokta girilen zayi, stok yetkisi ya da modülü olmadığı için eklenmedi.'
-        : 'Stokta girilen zayi, bu bağlantının izinli grupları dışında olduğu için eklenmedi.') +
-      (listable ? '' : ` Silinen ürün raporu en fazla ${REMOVED_DAYS} günlük dönem okur; silinenler ve zayisi için daha kısa bir dönem sorun.`);
-    return this.collect(ctx, ['Kalem', 'Adet', 'Tutar'], sources, { idle: stock ? 'stock' : undefined, note }, async (s, fmt) => {
+        ? say('Stokta girilen zayi, stok yetkisi ya da modülü olmadığı için eklenmedi.')
+        : say('Stokta girilen zayi, bu bağlantının izinli grupları dışında olduğu için eklenmedi.')) +
+      (listable ? '' : ' ' + say('Silinen ürün raporu en fazla {REMOVED_DAYS} günlük dönem okur; silinenler ve zayisi için daha kısa bir dönem sorun.', { REMOVED_DAYS }));
+    return this.collect(ctx, [say('Kalem'), say('Adet'), say('Tutar')], sources, { idle: stock ? 'stock' : undefined, note }, async (s, fmt) => {
       const { totals: t } = await this.sales.summary(access, { from: period.from, to: period.to, ...s.q });
-      const rows: Cell[][] = [['İptal edilen fişler', t.cancelledCount, fmt(t.cancelledTotal)], ['İadeler', t.returnCount, fmt(t.returns)]];
+      const rows: Cell[][] = [[say('İptal edilen fişler'), t.cancelledCount, fmt(t.cancelledTotal)], [say('İadeler'), t.returnCount, fmt(t.returns)]];
       const data: Record<string, unknown> = { cancelledCount: t.cancelledCount, cancelledTotal: t.cancelledTotal, returnCount: t.returnCount, returns: t.returns };
-      const text = [`${nf(t.cancelledCount)} fiş iptal edildi (${fmt(t.cancelledTotal)}).`];
-      if (!t.receipts && !t.returnCount && !t.cancelledCount) text.splice(0, 1, 'Kapanan ya da iptal edilen fiş kaydı yok.');
+      const text = [say('{cancelledCount} fiş iptal edildi ({cancelledTotal}).', { cancelledCount: nf(t.cancelledCount), cancelledTotal: fmt(t.cancelledTotal) })];
+      if (!t.receipts && !t.returnCount && !t.cancelledCount) text.splice(0, 1, say('Kapanan ya da iptal edilen fiş kaydı yok.'));
       if (t.cancelledCount) {
         const products = await this.cancelledProducts(ctx, s.q);
         data.cancelledProducts = products;
-        if (products.length) text.push(`İptal edilen fişlerdeki ürünler: ${productNames(products)}.`);
+        if (products.length) text.push(say('İptal edilen fişlerdeki ürünler: {productNames}.', { productNames: productNames(products) }));
       }
       if (listable) {
         const [removed, waste] = [await this.report(ctx, 'removed', { groupBy: 'product', ...s.q }), await this.report(ctx, 'removed', { groupBy: 'product', line: 'waste', ...s.q })];
         const [r, w] = [removed.totals ?? {}, waste.totals ?? {}];
-        rows.push(['Fişten silinen ürünler (zayi dahil)', num(r.quantity), fmt(num(r.total))], ['Bunların zayi olanı', num(w.quantity), fmt(num(w.total))]);
+        rows.push([say('Fişten silinen ürünler (zayi dahil)'), num(r.quantity), fmt(num(r.total))], [say('Bunların zayi olanı'), num(w.quantity), fmt(num(w.total))]);
         Object.assign(data, { removedQuantity: num(r.quantity), removedTotal: num(r.total), wasteQuantity: num(w.quantity), wasteTotal: num(w.total) });
         const products = (x: typeof removed) => x.rows.slice(0, ROWS).map((y) => ({ product: String(y.label), quantity: num(y.quantity), total: num(y.total) }));
         Object.assign(data, { removedProducts: products(removed), wasteProducts: products(waste) });
-        const top = (x: typeof removed) => (x.rows[0] ? ` En yüksek tutar: ${String(x.rows[0].label)}.${x.rows.length > 1 ? ` Ürünler: ${productNames(products(x), x.rows.length)}.` : ''}` : '');
+        const top = (x: typeof removed) => (x.rows[0] ? ' ' + say('En yüksek tutar: {label}.{part}', { label: String(x.rows[0].label), part: x.rows.length > 1 ? ' ' + say('Ürünler: {productNames}.', { productNames: productNames(products(x), x.rows.length) }) : '' }) : '');
         text.push(
-          num(r.count) ? `Fişlerden ${nf(num(r.quantity))} adet ürün silindi (${fmt(num(r.total))}).${top(removed)}` : 'Fişten silinen ürün kaydı yok.',
-          num(w.count) ? `Silinenlerin ${nf(num(w.quantity))} adedi zayi (${fmt(num(w.total))}).${top(waste)}` : 'Fişten zayi olarak silinen ürün kaydı yok.',
+          num(r.count) ? say('Fişlerden {num} adet ürün silindi ({num2}).{top}', { num: nf(num(r.quantity)), num2: fmt(num(r.total)), top: top(removed) }) : say('Fişten silinen ürün kaydı yok.'),
+          num(w.count) ? say('Silinenlerin {num} adedi zayi ({num2}).{top}', { num: nf(num(w.quantity)), num2: fmt(num(w.total)), top: top(waste) }) : say('Fişten zayi olarak silinen ürün kaydı yok.'),
         );
       }
       const own = stocked.filter((b) => !s.q.businessId || b.businessId === s.q.businessId);
       if (own.length) {
         const z = await this.stockWaste(ctx, own.map((b) => b.id));
-        rows.push(['Stokta girilen zayi (maliyet)', z.count, z.count > z.unpriced ? fmt(z.cost) : '—']);
+        rows.push([say('Stokta girilen zayi (maliyet)'), z.count, z.count > z.unpriced ? fmt(z.cost) : '—']);
         Object.assign(data, { stockWasteCount: z.count, stockWasteCost: z.cost, stockWasteUnpriced: z.unpriced });
-        text.push(z.count ? `Stokta ${nf(z.count)} zayi kaydı var${z.count > z.unpriced ? `, maliyeti ${fmt(z.cost)}` : ''}.${z.unpriced ? ` ${nf(z.unpriced)} kaydın maliyeti bilinmiyor.` : ''}` : partial ? 'Görebildiğiniz stoklarda zayi kaydı yok.' : 'Stokta zayi kaydı yok.');
+        text.push(z.count ? say('Stokta {count} zayi kaydı var{part}.{part2}', { count: nf(z.count), part: z.count > z.unpriced ? say(', maliyeti {cost}', { cost: fmt(z.cost) }) : '', part2: z.unpriced ? ' ' + say('{unpriced} kaydın maliyeti bilinmiyor.', { unpriced: nf(z.unpriced) }) : '' }) : partial ? say('Görebildiğiniz stoklarda zayi kaydı yok.') : say('Stokta zayi kaydı yok.'));
       }
       const none = !t.receipts && !t.returnCount && !t.cancelledCount && !data.removedQuantity && !data.stockWasteCount;
       return { text: text.join(' '), rows: none ? [] : rows, data };
@@ -440,17 +440,17 @@ export class AiReportAnswers {
     const { period } = ctx;
     const { previous, running, label } = period;
     const today = label === TODAY;
-    const until = running ? ', aynı saate kadar' : '';
+    const until = running ? say(', aynı saate kadar') : '';
     const view = today
       ? undefined
       : label === YESTERDAY
-        ? periodView('Geçen haftanın aynı gününe göre', 'Geçen haftanın aynı gününde kayıt yok.', 'Geçen hafta aynı gün')
-        : periodView(`Önceki döneme (${rangeText(previous)}${until}) göre`, `Önceki dönemde (${rangeText(previous)}${until}) kayıt yok.`, 'Önceki dönem');
+        ? periodView(say('Geçen haftanın aynı gününe göre'), say('Geçen haftanın aynı gününde kayıt yok.'), say('Geçen hafta aynı gün'))
+        : periodView(say('Önceki döneme ({previous}{until}) göre', { previous: rangeText(previous), until }), say('Önceki dönemde ({previous}{until}) kayıt yok.', { previous: rangeText(previous), until }), say('Önceki dönem'));
     const rows = await this.db.run(ctx.access, (tx) => revenueRows(tx, ctx.branches.map((b) => b.id), ctx.now, { from: period.from, to: period.to, previous, running, today, replay: ctx.replay }));
     const out = revenueAnswer(rows, view);
     const data = out.data as { results: { currency: string; net: number; receipts: number; previousNet: number }[] };
     const dayBefore = (currency: string) => rows.filter((r) => r.currency === currency).reduce((a, r) => a + (r.day_before ?? 0), 0);
-    const extra = label === YESTERDAY && data.results.length ? ` Önceki gün ${data.results.map((r) => money(dayBefore(r.currency), r.currency)).join(' ve ')}.` : '';
+    const extra = label === YESTERDAY && data.results.length ? ' ' + say('Önceki gün {results}.', { results: data.results.map((r) => money(dayBefore(r.currency), r.currency)).join(' ' + say('ve') + ' ') }) : '';
     // Tek para birimi varken eski araçların düz alanları da dolar; birden çoksa düz toplam verilmez.
     const [one] = data.results.length === 1 ? data.results : data.results.length ? [] : [{ currency: ctx.branches[0].currency, net: 0, receipts: 0, previousNet: 0 }];
     const gross = rows.reduce((a, r) => a + (r.gross ?? 0), 0);
@@ -463,22 +463,22 @@ export class AiReportAnswers {
     return {
       ...out,
       text: `${ctx.when}: ${out.text}${extra}`,
-      sources: [this.link(ctx, 'Şube gelir raporu', 'branches')],
+      sources: [this.link(ctx, say('Şube gelir raporu'), 'branches')],
       data: { from: period.from, to: period.to, previousFrom: previous.from, previousTo: previous.to, ...legacy, ...flat, ...data },
     };
   }
 
   private branchChange(ctx: Ctx) {
     const { previous, running } = ctx.period;
-    const sources = [this.link(ctx, 'Şube ciroları', 'branches'), this.link(ctx, 'Şube ciroları · Önceki dönem', 'branches', {}, previous)];
+    const sources = [this.link(ctx, say('Şube ciroları'), 'branches'), this.link(ctx, say('Şube ciroları · Önceki dönem'), 'branches', {}, previous)];
     const days = spanDays(ctx.period);
     // Raporun "Önceki dönem" sütunu takvime değil hemen önceki gün sayısına bakar; yüzdesi bu yüzden ayrılabilir.
     const sameAsPanel = previous.to === addDays(ctx.period.from, -1) && spanDays(previous) === days;
     const note = [
-      running ? 'Bugün henüz bitmediği için fark gün sonunda değişebilir.' : '',
-      sameAsPanel ? '' : `Şube raporundaki "Önceki dönem" sütunu hemen önceki ${days} günü alır; oradaki değişim yüzdesi farklı olabilir.`,
+      running ? say('Bugün henüz bitmediği için fark gün sonunda değişebilir.') : '',
+      sameAsPanel ? '' : say('Şube raporundaki "Önceki dönem" sütunu hemen önceki {days} günü alır; oradaki değişim yüzdesi farklı olabilir.', { days }),
     ].filter(Boolean).join(' ');
-    return this.collect(ctx, ['Şube', 'Net ciro', 'Önceki dönem', 'Değişim'], sources, { range: { from: previous.from, to: ctx.period.to }, note }, async (s, fmt) => {
+    return this.collect(ctx, [say('Şube'), say('Net ciro'), say('Önceki dönem'), say('Değişim')], sources, { range: { from: previous.from, to: ctx.period.to }, note }, async (s, fmt) => {
       const [now, before] = [await this.report(ctx, 'branches', s.q), await this.report(ctx, 'branches', s.q, previous)];
       const idOf = (r: Record<string, unknown>) => (r._link as { params: { branchId: string } }).params.branchId;
       const rows = new Map<string, { branch: string; net: number; previousNet: number; receipts: number; previousReceipts: number }>();
@@ -493,11 +493,11 @@ export class AiReportAnswers {
       const data = { net, previousNet, changePct: change(net, previousNet), previousFrom: previous.from, previousTo: previous.to, branches: list };
       const hasSales = list.some((r) => r.receipts || r.net);
       const compared = list.some((r) => r.previousReceipts || r.previousNet);
-      const span = `önceki dönemde (${rangeText(previous)})`;
-      if (!hasSales && !compared) return { text: `bu dönemde de ${span} de kayıtlı satış yok; karşılaştırma yapılamıyor.`, rows: [], data };
+      const span = say('önceki dönemde ({previous})', { previous: rangeText(previous) });
+      if (!hasSales && !compared) return { text: say('bu dönemde de {span} de kayıtlı satış yok; karşılaştırma yapılamıyor.', { span }), rows: [], data };
       return {
-        text: `${hasSales ? `Net ciro ${fmt(net)}` : 'Kayıtlı satış yok'}; ${span} ${compared ? `${fmt(previousNet)}${data.changePct === null ? '' : ` (${signedPct(data.changePct)})`}` : 'kayıtlı satış yok, değişim hesaplanamıyor'}.`,
-        rows: list.map((r) => [r.branch, r.receipts || r.net ? fmt(r.net) : 'Satış yok', r.previousReceipts || r.previousNet ? fmt(r.previousNet) : 'Satış yok', r.changePct === null ? '—' : signedPct(r.changePct)]),
+        text: `${hasSales ? say('Net ciro {net}', { net: fmt(net) }) : say('Kayıtlı satış yok')}; ${span} ${compared ? `${fmt(previousNet)}${data.changePct === null ? '' : ` (${signedPct(data.changePct)})`}` : say('kayıtlı satış yok, değişim hesaplanamıyor')}.`,
+        rows: list.map((r) => [r.branch, r.receipts || r.net ? fmt(r.net) : say('Satış yok'), r.previousReceipts || r.previousNet ? fmt(r.previousNet) : say('Satış yok'), r.changePct === null ? '—' : signedPct(r.changePct)]),
         data,
       };
     });
@@ -509,24 +509,24 @@ export class AiReportAnswers {
   private financeSource(ctx: Ctx, tab: string): ToolSource {
     const branch = onlyBranch(ctx);
     const thisMonth = ctx.period.running && ctx.period.from === `${ctx.period.to.slice(0, 7)}-01`;
-    return { label: `Finans raporları · ${tab}${wider(ctx, thisMonth ? '' : 'dönemi sayfada seçin')}`, path: `/panel/finans/raporlar${branch ? `?sube=${branch.id}` : ''}` };
+    return { label: say('Finans raporları · {tab}{wider}', { tab, wider: wider(ctx, thisMonth ? '' : say('dönemi sayfada seçin')) }), path: `/panel/finans/raporlar${branch ? `?sube=${branch.id}` : ''}` };
   }
 
   private incomeExpense(ctx: Ctx) {
-    return this.collect(ctx, ['Ay', 'Ciro', 'Gider', 'Fark'], [this.financeSource(ctx, 'Gider grafiği')], { idle: 'finance', note: ctx.period.running ? 'İçinde bulunulan ay henüz bitmedi.' : undefined }, async (s, fmt) => {
+    return this.collect(ctx, [say('Ay'), say('Ciro'), say('Gider'), say('Fark')], [this.financeSource(ctx, say('Gider grafiği'))], { idle: 'finance', note: ctx.period.running ? say('İçinde bulunulan ay henüz bitmedi.') : undefined }, async (s, fmt) => {
       const r = await this.finance.expenseChart(ctx.access, { from: ctx.period.from, to: ctx.period.to, groupBy: 'month', ...s.q });
       const income = r.buckets.some((b) => b.revenue !== null);
       const spent = r.total.amount !== 0;
       const months = r.buckets.map((b) => ({ month: b.label, revenue: b.revenue, expenses: b.total, difference: b.revenue === null ? null : b.revenue - b.total }));
       const data = { revenue: income ? r.total.revenue : null, expenses: r.total.amount, difference: income ? r.total.revenue - r.total.amount : null, months };
-      if (!income && !spent) return { text: 'girilmiş ciro ya da gider yok.', rows: [], data };
+      if (!income && !spent) return { text: say('girilmiş ciro ya da gider yok.'), rows: [], data };
       return {
         text: income && spent
-          ? `Ciro ${fmt(r.total.revenue)}, gider ${fmt(r.total.amount)}, fark ${fmt(r.total.revenue - r.total.amount)}. Fark net kâr değildir; personel maliyeti ve ödenmemiş sabit maliyetler içinde yoktur.`
+          ? say('Ciro {revenue}, gider {amount}, fark {part}. Fark net kâr değildir; personel maliyeti ve ödenmemiş sabit maliyetler içinde yoktur.', { revenue: fmt(r.total.revenue), amount: fmt(r.total.amount), part: fmt(r.total.revenue - r.total.amount) })
           : income
-            ? `Ciro ${fmt(r.total.revenue)}. Bu dönemde girilmiş gider yok; ciro kâr gibi okunmamalı.`
-            : `Gider ${fmt(r.total.amount)}. Bu dönemde kayıtlı ciro yok; fark hesaplanamıyor.`,
-        rows: months.map((m) => [m.month, m.revenue === null ? 'Kayıt yok' : fmt(m.revenue), m.expenses ? fmt(m.expenses) : 'Kayıt yok', m.revenue === null || !m.expenses ? '—' : fmt(m.revenue - m.expenses)]),
+            ? say('Ciro {revenue}. Bu dönemde girilmiş gider yok; ciro kâr gibi okunmamalı.', { revenue: fmt(r.total.revenue) })
+            : say('Gider {amount}. Bu dönemde kayıtlı ciro yok; fark hesaplanamıyor.', { amount: fmt(r.total.amount) }),
+        rows: months.map((m) => [monthText(m.month), m.revenue === null ? say('Kayıt yok') : fmt(m.revenue), m.expenses ? fmt(m.expenses) : say('Kayıt yok'), m.revenue === null || !m.expenses ? '—' : fmt(m.revenue - m.expenses)]),
         data,
       };
     });
@@ -535,7 +535,7 @@ export class AiReportAnswers {
   private netProfit(ctx: Ctx) {
     // Personel ayrı bir bağlantı grubudur; stok zayisinde olduğu gibi izinsiz grubun tutarı yanıta girmez.
     const staffAllowed = !ctx.categories.length || ctx.categories.includes('STAFF');
-    return this.collect(ctx, ['Kalem', 'Tutar'], [this.financeSource(ctx, 'Tahmini kâr')], { idle: 'finance', note: 'Bu işletme içi bir tahmindir; vergi, amortisman ve stok hareketi içermez.' }, async (s, fmt) => {
+    return this.collect(ctx, [say('Kalem'), say('Tutar')], [this.financeSource(ctx, say('Tahmini kâr'))], { idle: 'finance', note: say('Bu işletme içi bir tahmindir; vergi, amortisman ve stok hareketi içermez.') }, async (s, fmt) => {
       const r = await this.finance.profit(ctx.access, { from: ctx.period.from, to: ctx.period.to, groupBy: 'month', ...s.q });
       const t = staffAllowed ? r.total : { ...r.total, staffCost: null, profit: profitOf({ ...r.total, staffCost: null }).profit };
       const status = staffAllowed ? r.staffCostStatus : 'NOT_SHARED';
@@ -544,29 +544,29 @@ export class AiReportAnswers {
       // Panel gibi: personel maliyeti eksikse oran verilmez.
       const margin = staffOk && !r.staffMissingRates ? t.marginPct : null;
       const data = { ...t, marginPct: margin, staffCostStatus: status, staffWithoutRate: staffAllowed ? r.staffMissingRates : null, pendingFixedCosts: r.pendingFixedCosts };
-      if (!r.hasRevenue && !spent && !t.staffCost && !t.otherPayments && !t.otherCollections) return { text: 'girilmiş ciro ya da gider yok; kâr hesaplanamıyor.', rows: [], data };
+      if (!r.hasRevenue && !spent && !t.staffCost && !t.otherPayments && !t.otherCollections) return { text: say('girilmiş ciro ya da gider yok; kâr hesaplanamıyor.'), rows: [], data };
       const missing = [
-        t.revenue > 0 ? '' : `${r.hasRevenue ? 'Ciro sıfır ya da altında' : 'Kayıtlı ciro yok'}; kâr marjı hesaplanamıyor.`,
-        spent ? '' : 'Bu dönemde girilmiş gider ya da sabit maliyet yok; bu yüzden kâr güvenilir değil.',
-        status === 'NOT_SHARED' ? 'Personel maliyeti, bu bağlantının izinli grupları dışında olduğu için hesaba katılmadı; gerçek kâr daha düşük olabilir.' : '',
-        status === 'NO_PERMISSION' ? 'Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı; gerçek kâr daha düşük olabilir.' : '',
-        status === 'PARTIAL' ? 'Personel maliyeti eksik: ücretlerini göremediğiniz ya da arşivdeki şubelerin personeli hesapta yok; gerçek kâr daha düşük olabilir.' : '',
-        status === 'UNAVAILABLE' ? 'Personel maliyeti hesaplanamadı; hesaba katılmadı.' : '',
-        staffOk && r.staffMissingRates ? `${nf(r.staffMissingRates)} kişinin ücreti girilmediği için personel maliyeti eksik.` : '',
-        staffOk && !t.staffCost && !r.staffMissingRates ? 'Personel maliyeti kaydı yok; giriş-çıkış ve ücretler girilmediyse gerçek kâr daha düşüktür.' : '',
-        r.pendingFixedCosts ? `Sabit maliyetlerin ${fmt(r.pendingFixedCosts)} tutarı henüz ödenmedi.` : '',
+        t.revenue > 0 ? '' : say('{part}; kâr marjı hesaplanamıyor.', { part: r.hasRevenue ? say('Ciro sıfır ya da altında') : say('Kayıtlı ciro yok') }),
+        spent ? '' : say('Bu dönemde girilmiş gider ya da sabit maliyet yok; bu yüzden kâr güvenilir değil.'),
+        status === 'NOT_SHARED' ? say('Personel maliyeti, bu bağlantının izinli grupları dışında olduğu için hesaba katılmadı; gerçek kâr daha düşük olabilir.') : '',
+        status === 'NO_PERMISSION' ? say('Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı; gerçek kâr daha düşük olabilir.') : '',
+        status === 'PARTIAL' ? say('Personel maliyeti eksik: ücretlerini göremediğiniz ya da arşivdeki şubelerin personeli hesapta yok; gerçek kâr daha düşük olabilir.') : '',
+        status === 'UNAVAILABLE' ? say('Personel maliyeti hesaplanamadı; hesaba katılmadı.') : '',
+        staffOk && r.staffMissingRates ? say('{staffMissingRates} kişinin ücreti girilmediği için personel maliyeti eksik.', { staffMissingRates: nf(r.staffMissingRates) }) : '',
+        staffOk && !t.staffCost && !r.staffMissingRates ? say('Personel maliyeti kaydı yok; giriş-çıkış ve ücretler girilmediyse gerçek kâr daha düşüktür.') : '',
+        r.pendingFixedCosts ? say('Sabit maliyetlerin {pendingFixedCosts} tutarı henüz ödenmedi.', { pendingFixedCosts: fmt(r.pendingFixedCosts) }) : '',
       ].filter(Boolean);
       return {
-        text: [`Tahmini net kâr ${fmt(t.profit)}${margin === null ? '' : `, kâr marjı ${pctText(margin)}`}.${r.hasRevenue ? ` Ciro ${fmt(t.revenue)}.` : ''}`, ...missing].join(' '),
+        text: [say('Tahmini net kâr {profit}{part}.{part2}', { profit: fmt(t.profit), part: margin === null ? '' : say(', kâr marjı {margin}', { margin: pctText(margin) }), part2: r.hasRevenue ? ' ' + say('Ciro {revenue}.', { revenue: fmt(t.revenue) }) : '' }), ...missing].join(' '),
         rows: [
-          ['Ciro', r.hasRevenue ? fmt(t.revenue) : 'Kayıt yok'],
-          ['Giderler', t.expenses ? fmt(t.expenses) : 'Kayıt yok'],
-          ['Sabit maliyetler', t.fixedCosts ? fmt(t.fixedCosts) : 'Kayıt yok'],
-          ['Personel maliyeti', t.staffCost === null ? 'Hesaba katılmadı' : t.staffCost ? fmt(t.staffCost) : staffOk ? 'Kayıt yok' : 'Eksik'],
-          ['Diğer ödemeler', fmt(t.otherPayments)],
-          ['Diğer tahsilatlar', fmt(t.otherCollections)],
-          ['Tahmini net kâr', fmt(t.profit)],
-          ['Kâr marjı', margin === null ? '—' : pctText(margin)],
+          [say('Ciro'), r.hasRevenue ? fmt(t.revenue) : say('Kayıt yok')],
+          [say('Giderler'), t.expenses ? fmt(t.expenses) : say('Kayıt yok')],
+          [say('Sabit maliyetler'), t.fixedCosts ? fmt(t.fixedCosts) : say('Kayıt yok')],
+          [say('Personel maliyeti'), t.staffCost === null ? say('Hesaba katılmadı') : t.staffCost ? fmt(t.staffCost) : staffOk ? say('Kayıt yok') : say('Eksik hesaplandı')],
+          [say('Diğer ödemeler'), fmt(t.otherPayments)],
+          [say('Diğer tahsilatlar'), fmt(t.otherCollections)],
+          [say('Tahmini net kâr'), fmt(t.profit)],
+          [say('Kâr marjı'), margin === null ? '—' : pctText(margin)],
         ],
         data,
       };
@@ -581,24 +581,24 @@ export class AiReportAnswers {
     const tz = zoneOf(branches);
     const range = { from: zonedInstant(period.from, 0, tz), to: zonedInstant(addDays(period.to, 1), 0, tz) };
     // Mola ekranının sınırı saatle ölçülür: saatin geri alındığı 62 gün sınırı bir saat aşar.
-    if (range.to.getTime() - range.from.getTime() > BREAK_DAYS * 86_400_000) return deny(`Mola raporu en fazla ${BREAK_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.`);
+    if (range.to.getTime() - range.from.getTime() > BREAK_DAYS * 86_400_000) return deny(say('Mola raporu en fazla {BREAK_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.', { BREAK_DAYS }));
     // Şubeler açıkça verilir: asistanın kapalı olduğu şube, hesap kapsamında da dışarıda kalır.
     const r = await this.breaks.list(
       access,
       { from: range.from.toISOString(), to: range.to.toISOString() },
       { branchIds: branches.map((b) => b.id) },
     );
-    const sources = [{ label: 'Giriş-çıkış · Molalar', path: '/panel/giris-cikis' }];
+    const sources = [{ label: say('Giriş-çıkış · Molalar'), path: '/panel/giris-cikis' }];
     const people = [...r.people].sort((a, b) => b.minutes - a.minutes || a.personName.localeCompare(b.personName, 'tr'));
     const sum = (f: (p: (typeof people)[number]) => number) => people.reduce((a, p) => a + f(p), 0);
     const [count, minutes, unpaid, long, open] = [sum((p) => p.count), sum((p) => p.minutes), sum((p) => p.unpaidMinutes), sum((p) => p.longCount), people.filter((p) => p.onBreak).length];
     const data = { from: period.from, to: period.to, people: people.length, count, minutes, unpaidMinutes: unpaid, longCount: long, onBreak: open };
-    if (!count) return { text: `${ctx.when}: mola kaydı yok. Molasını sisteme girmeyenler burada görünmez.`, sources, data };
+    if (!count) return { text: say('{when}: mola kaydı yok. Molasını sisteme girmeyenler burada görünmez.', { when: ctx.when }), sources, data };
     return {
-      text: `${ctx.when}: ${people.length} kişi ${nf(count)} mola yaptı, toplam ${hoursText(minutes)} (ücretsiz ${hoursText(unpaid)}). Mola başına ortalama ${hoursText(Math.round(minutes / count))}.` +
-        (long ? ` ${nf(long)} mola süresini aştı.` : '') + (open ? ` ${open} kişinin molası açık; süresi işlemeye devam ediyor.` : '') +
-        (r.rows.length >= BREAK_ROWS ? ` Yalnız son ${nf(BREAK_ROWS)} mola sayıldı; daha kısa bir dönem sorun.` : '') + (people.length > ROWS ? ` Tabloda ilk ${ROWS} kişi gösteriliyor.` : ''),
-      table: { columns: ['Kişi', 'Mola', 'Toplam süre', 'Ortalama', 'Süresi aşan'], rows: people.slice(0, ROWS).map((p) => [p.personName, p.count, hoursText(p.minutes), hoursText(Math.round(p.minutes / p.count)), p.longCount]) },
+      text: say('{when}: {count} kişi {count2} mola yaptı, toplam {minutes} (ücretsiz {unpaid}). Mola başına ortalama {average}.', { when: ctx.when, count: people.length, count2: nf(count), minutes: hoursText(minutes), unpaid: hoursText(unpaid), average: hoursText(Math.round(minutes / count)) }) +
+        (long ? ' ' + say('{late} mola süresini aştı.', { late: nf(long) }) : '') + (open ? ' ' + say('{open} kişinin molası açık; süresi işlemeye devam ediyor.', { open }) : '') +
+        (r.rows.length >= BREAK_ROWS ? ' ' + say('Yalnız son {BREAK_ROWS} mola sayıldı; daha kısa bir dönem sorun.', { BREAK_ROWS: nf(BREAK_ROWS) }) : '') + (people.length > ROWS ? ' ' + say('Tabloda ilk {ROWS} kişi gösteriliyor.', { ROWS }) : ''),
+      table: { columns: [say('Kişi'), say('Mola'), say('Toplam süre'), say('Ortalama'), say('Süresi aşan')], rows: people.slice(0, ROWS).map((p) => [p.personName, p.count, hoursText(p.minutes), hoursText(Math.round(p.minutes / p.count)), p.longCount]) },
       rowCount: people.length,
       sources,
       data,
@@ -643,14 +643,14 @@ function recordedIn(idle: Idle, ids: string[], range: DayRange) {
 
 /** "Tost (2), Çay (1)"; metinde en çok beş ürün, kalanı sayıyla söylenir. */
 const productNames = (list: { product: string; quantity: number }[], count = list.length) =>
-  list.slice(0, NAMED_PRODUCTS).map((p) => `${p.product} (${nf(p.quantity)})`).join(', ') + (count > NAMED_PRODUCTS ? ` ve ${count >= ROWS ? 'başka ürünler' : `${nf(count - NAMED_PRODUCTS)} ürün daha`}` : '');
+  list.slice(0, NAMED_PRODUCTS).map((p) => `${p.product} (${nf(p.quantity)})`).join(', ') + (count > NAMED_PRODUCTS ? ' ' + say('ve {part}', { part: count >= ROWS ? say('başka ürünler') : say('{part} ürün daha', { part: nf(count - NAMED_PRODUCTS) }) }) : '');
 const NAMED_PRODUCTS = 5;
 
 /** Fişle karşılaştırma bölümü: ürün satırlarına yansımayan tutarlar (panel raporunun kendi satırları). */
 function receiptParts(sections: ReportResult['sections']) {
   const rows = sections?.[0]?.rows ?? [];
   const of = (name: string) => num(rows.find((r) => r.name === name)?.value);
-  return { receipts: of('Dönemin fiş toplamı'), service: of('Servis'), excluded: of('Ciro dışı'), undetailed: of('Fiş ile kalemler arasındaki fark') };
+  return { receipts: of(say('Dönemin fiş toplamı')), service: of(say('Servis')), excluded: of(say('Ciro dışı')), undetailed: of(say('Fiş ile kalemler arasındaki fark')) };
 }
 
 /** Raporun şube ya da işletme süzgeci. */
@@ -659,7 +659,7 @@ const unitQuery = (ctx: Ctx): Scope['q'] => (ctx.branch ? { branchId: ctx.branch
 const onlyBranch = (ctx: Ctx) => ctx.branch ?? (ctx.branches.length === 1 ? ctx.branches[0] : undefined);
 /** Bağlantının açtığı sayfa yanıttan geniş ya da başka dönemdeyse etikete yazılır. */
 function wider(ctx: Ctx, ...notes: string[]): string {
-  const all = [onlyBranch(ctx) ? '' : ctx.business ? 'bütün işletmeler' : ctx.partial ? 'panelde görebildiğiniz bütün şubeler' : '', ...notes].filter(Boolean);
+  const all = [onlyBranch(ctx) ? '' : ctx.business ? say('bütün işletmeler') : ctx.partial ? say('panelde görebildiğiniz bütün şubeler') : '', ...notes].filter(Boolean);
   return all.length ? ` (${all.join('; ')})` : '';
 }
 const zoneOf = (branches: Branch[]) => (branches.find((b) => b.active) ?? branches[0]).tz;
@@ -670,7 +670,7 @@ const labelOf = (b: Branch, all: Branch[]) => (all.some((o) => o.id !== b.id && 
 /** Tanınmayan sözcükler yazıldığı gibi gösterilir. Gizli şube ile hiç olmayan şube aynı yanıtı alır. */
 function notFound(asked: string, unknown: string[]): string {
   const words = asked.split(/[^\p{L}\p{N}\p{M}]+/u).filter((w) => unknown.includes(normalizeTr(w)));
-  return `"${(words.length ? words : unknown).slice(0, 4).join(' ').slice(0, 60)}" adını görebildiğiniz şube ve işletmeler arasında bulamadım. Bu rapor bütün şubeler, bir işletme ya da bir şube için yanıt verir; başka bir rakam vermeyeyim.`;
+  return say('"{part}" adını görebildiğiniz şube ve işletmeler arasında bulamadım. Bu rapor bütün şubeler, bir işletme ya da bir şube için yanıt verir; başka bir rakam vermeyeyim.', { part: (words.length ? words : unknown).slice(0, 4).join(' ').slice(0, 60) });
 }
 
 type Unit = { branch?: Branch; business?: { id: string; name: string } };
@@ -680,7 +680,7 @@ type Picked = Unit & { spec?: PeriodSpec; person?: string[] };
 function unitAgain(s: AnsweredScope, all: Branch[]): Picked | string {
   const branch = s.branchId ? all.find((b) => b.id === s.branchId) : undefined;
   const of = s.businessId ? all.find((b) => b.businessId === s.businessId) : undefined;
-  if ((s.branchId && !branch) || (s.businessId && !of)) return UNITS_CHANGED;
+  if ((s.branchId && !branch) || (s.businessId && !of)) return say(UNITS_CHANGED);
   return { branch, business: of && { id: of.businessId, name: of.business } };
 }
 
@@ -697,16 +697,16 @@ function unitOf(found: NamedUnit[], all: Branch[]): Unit | string {
     if (marker === 'isletme' && ofBusiness.length) branches = [];
     if (branches.length && ofBusiness.length) {
       // Tek şubeli işletme şubesiyle aynı adı taşıyorsa ikisi aynı yerdir.
-      if (ofBusiness.length > 1 || branches.length > 1 || branches[0].id !== ofBusiness[0].id) return 'Bu ad hem bir işletmenin hem bir şubenin adı. "... şubesi" ya da "... işletmesi" diye yazın.';
+      if (ofBusiness.length > 1 || branches.length > 1 || branches[0].id !== ofBusiness[0].id) return say('Bu ad hem bir işletmenin hem bir şubenin adı. "... şubesi" ya da "... işletmesi" diye yazın.');
       ofBusiness = [];
     }
     if (branches.length) branchNames.set(name, branches);
     for (const b of ofBusiness) businesses.set(b.businessId, b.business);
   }
-  if (businesses.size > 1) return 'Birden fazla işletme bu ada uyuyor. Tek bir işletmenin adını yazın ya da bütün işletmeler için sorun.';
+  if (businesses.size > 1) return say('Birden fazla işletme bu ada uyuyor. Tek bir işletmenin adını yazın ya da bütün işletmeler için sorun.');
   const [business] = [...businesses].map(([id, name]) => ({ id, name }));
   if (!branchNames.size) return { business };
   const branches = [...branchNames.values()].flat().filter((b) => !business || b.businessId === business.id);
-  if (branchNames.size > 1 || branches.length > 1) return 'Birden fazla şube bu ada uyuyor. Tek bir şubenin adını yazın ya da bütün şubeler için sorun.';
-  return branches.length ? { branch: branches[0] } : 'Yazdığınız şubeyi bu işletmede bulamadım.';
+  if (branchNames.size > 1 || branches.length > 1) return say('Birden fazla şube bu ada uyuyor. Tek bir şubenin adını yazın ya da bütün şubeler için sorun.');
+  return branches.length ? { branch: branches[0] } : say('Yazdığınız şubeyi bu işletmede bulamadım.');
 }

@@ -772,7 +772,7 @@ describe('asistan rapor yanıtları', () => {
       const a = await own(x).ask(q);
       expect(a.content).toContain('Personel maliyeti eksik');
       expect(a.content).not.toMatch(/kâr marjı %|Personel maliyeti kaydı yok/);
-      expect(a.table.rows).toEqual(expect.arrayContaining([['Personel maliyeti', 'Eksik'], ['Kâr marjı', '—']]));
+      expect(a.table.rows).toEqual(expect.arrayContaining([['Personel maliyeti', 'Eksik hesaplandı'], ['Kâr marjı', '—']]));
     }
     const status = async (range: Record<string, string>) => (await own(x).panel('/finance/reports/profit', { groupBy: 'month', ...range })).staffCostStatus;
     // Arşivde o dönem çalışılmadıysa eksik yoktur.

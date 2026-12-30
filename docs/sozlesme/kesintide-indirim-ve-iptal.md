@@ -5,6 +5,7 @@
 ## Ayar ve bayrak
 
 - `PUT /pos/settings` → `offline.allowOps` (boolean, varsayılan `false`). `GET` yanıtında `offline.allowOps` yoksa sunucu eskidir; alan gösterilmez ve gönderilmez.
+- Panel anahtarı hazır, gizlidir: kasa ekranı bitince `apps/web/src/lib/posFloor.ts` içinde `TILL_OFFLINE_OPS.ready` `true` yapılır.
 - `GET /pos/terminal/ops`:
   - `offlineOps.allowed`: çevrimdışı satış ve bu ayar birlikte açık. Alan yoksa ya da `false` ise işlem kuyruğa yazılmaz.
   - `usage: { day, treatAmount, voidCount, voidAmount }`: giriş yapan kişinin şube saatiyle bugünkü kullanımı (kuruş), günlük sınırla aynı sayım. İptal, zayi ve adisyon iptali birlikte sayılır. Kasa buna kendi kuyruğundakileri ekleyip `limit` ile karşılaştırır; `day` değiştiyse sıfırdan başlar.

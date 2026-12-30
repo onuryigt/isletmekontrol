@@ -102,6 +102,24 @@ describe('Asistan günlük işleri', () => {
     expect(panel.getByLabelText('Sorunuzu yazın')).toHaveValue('');
   });
 
+  it('bir soruya üç belge ekler; tek belge gibi, adlarıyla gönderir', async () => {
+    const { panel, api } = await open();
+    const doc = (name: string, text: string) => Object.defineProperty(new File([text], name), 'text', { value: async () => text });
+    await userEvent.upload(panel.getByTestId('ai-file'), [doc('ocak.csv', 'çay;10'), doc('subat.csv', 'çay;12')]);
+    await panel.findByText('Belge: subat.csv');
+    await userEvent.upload(panel.getByTestId('ai-file'), doc('silinecek.txt', 'yok'));
+    await panel.findByText('Belge: silinecek.txt');
+    expect(panel.getByRole('button', { name: 'Belge ekle' })).toBeDisabled();
+    await userEvent.click(within(panel.getByText('Belge: silinecek.txt').parentElement!).getByTestId('CancelIcon'));
+    expect(panel.getByRole('button', { name: 'Belge ekle' })).toBeEnabled();
+    await userEvent.upload(panel.getByTestId('ai-file'), [doc('a.txt', 'a'), doc('b.txt', 'b')]);
+    expect(await panel.findByText('Bir soruya en çok 3 belge eklenir.')).toBeVisible();
+    await userEvent.type(panel.getByLabelText('Sorunuzu yazın'), 'Karşılaştır');
+    await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/ask')).toHaveLength(1));
+    expect(api.find('POST', '/ai/ask')[0].body).toMatchObject({ text: 'Karşılaştır', attachment: { name: 'ocak.csv, subat.csv', text: '### 1. ocak.csv\nçay;10\n\n### 2. subat.csv\nçay;12' } });
+  });
+
   it('sahip ve satış yetkisi olmayan kullanıcıya kurulum, bildirim ve fatura kısayollarını sunmaz', async () => {
     const { panel } = await open({}, false);
     expect(panel.queryByRole('link', { name: /Kurulum rehberi|Şube kurulumu|Bildirimler ve e-posta|Fatura formunda oku/ })).toBeNull();

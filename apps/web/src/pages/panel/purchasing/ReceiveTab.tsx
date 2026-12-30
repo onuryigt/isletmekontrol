@@ -12,7 +12,7 @@ import { fmtDate } from '../../../lib/format';
 import { type PurchaseOrder, scheduleText, usePurchaseOrders } from '../../../lib/purchasing';
 import { useUrlParam } from '../stock/common';
 import { OrderDialog } from './OrderDetail';
-import { type Column, OrderStatusChip, ResponsiveTable, SectionBar } from './parts';
+import { type Column, ExternalStatusChip, OrderStatusChip, ResponsiveTable, SectionBar } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
 import { t } from '../../../i18n';
 
@@ -42,7 +42,12 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
         </Stack>
       ),
     },
-    { id: 'status', header: t('Durum'), cell: (o) => <OrderStatusChip status={o.status} label={o.statusLabel} /> },
+    { id: 'status', header: t('Durum'), cell: (o) => (
+      <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+        <OrderStatusChip status={o.status} label={o.statusLabel} />
+        <ExternalStatusChip external={o.external} />
+      </Stack>
+    ) },
     { id: 'supplier', header: t('Tedarikçi'), cell: (o) => o.supplier.name },
     { id: 'warehouse', header: t('Teslim yeri'), cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
     { id: 'lines', header: t('Kalem|stok'), cell: (o) => t('{n} kalem bekliyor', { n: o.lines.filter((l) => l.remaining > 0).length }) },
