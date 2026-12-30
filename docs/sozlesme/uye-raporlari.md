@@ -139,3 +139,9 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 | `403 MODULE_DISABLED` | Sadakat modülü kapalı (`/loyalty/*`) |
 | `404` | İşletme, üye ya da adisyon bu hesapta yok; adisyonun üyesi yok |
 | `409 MIXED_CURRENCY` | 1 ve 2. bölüm: dönemde birden çok para birimi var; `currencies` listesi gelir. Şube ya da dönem daraltılmalı |
+
+## Telefonu doğrulanmış üye
+
+`GET /loyalty/members` satırlarına ve `GET /loyalty/members/:id` yanıtına `phoneVerifiedAt` eklendi: üyenin şimdiki telefonuna giden SMS kodunu en son girdiği an (uygulamaya giriş, kiosk girişi ya da ödül kodu). Telefon değişince `null` olur; kod istendikten sonra numara değiştiyse yeni numara doğrulanmış sayılmaz. Bu alandan önce girilmiş kodlar geriye dönük sayılmaz.
+
+Liste `phoneVerified=yes` (doğrulanmış) ya da `no` (telefonu olup doğrulanmamış) ile süzülür. Yanıtta `phoneVerification: true` yoksa sunucu eskidir, süzgeç gösterilmez.

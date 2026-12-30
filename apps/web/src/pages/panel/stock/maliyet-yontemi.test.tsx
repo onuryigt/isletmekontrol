@@ -66,6 +66,26 @@ describe('birim maliyetlerde şube', () => {
     expect(within(within(table).getByText('Ayran').closest('tr')!).getAllByRole('cell')[2]).toHaveTextContent(/^–$/);
   });
 
+  it('ayrıntıda şubenin maliyeti ve satır satır fiyatı görünür; şubenin almadığı malzemede işletmenin fiyatı yazar', async () => {
+    const line = { quantity: 1, unit: 'kg', baseQuantity: 1, baseUnit: 'kg', semi: false };
+    const { api } = renderApp(`/panel/stok/maliyet?sube=${BRANCH_ID}`, { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()),
+      'GET /stock/costs': { items: [{ ...row, branchCost: 10_000, branchDifference: -5_000, branchPricedIngredients: '1/2' }], total },
+      'GET /stock/costs/r': { ...row, branchCost: 10_000, branchDifference: -5_000, branchPricedIngredients: '1/2', groups: [], history: [], lines: [
+        { ...line, productId: 'p1', productName: 'Köfte', unitCost: 12_000, cost: 12_000, branchUnitCost: 7_000, branchCost: 7_000, branchPriced: true },
+        { ...line, productId: 'p2', productName: 'Ekmek', unitCost: 3_000, cost: 3_000, branchUnitCost: 3_000, branchCost: 3_000, branchPriced: false },
+      ] },
+    } });
+    const table = await screen.findByRole('table', { name: 'Birim maliyetler' });
+    await userEvent.click(within(table).getByText('Köfte ekmek'));
+    const lines = await screen.findByRole('table', { name: 'Ana malzemeler' });
+    expect(api.find('GET', '/stock/costs/r')[0]!.query.get('branchId')).toBe(BRANCH_ID);
+    expect(within(lines).getByRole('columnheader', { name: 'Şube tutarı' })).toBeVisible();
+    expect(within(lines).getByText('Köfte').closest('tr')).toHaveTextContent('₺70,00₺70,00 / kg');
+    expect(within(lines).getByText('Ekmek').closest('tr')).toHaveTextContent('₺30,00İşletmenin fiyatı');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Fark -₺50,00');
+  });
+
   it('bütün şubelerde sütun yoktur', async () => {
     renderApp('/panel/stok/maliyet', { ...signedIn, routes: {
       ...baseRoutes(stockAccess()),

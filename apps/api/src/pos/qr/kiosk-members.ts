@@ -7,6 +7,7 @@
  * Kazanım burada yazılmaz: sipariş adisyona üyeyle düşer, puanı adisyon
  * ödenince satış kancası bir kez yazar.
  */
+import { markPhoneVerified } from '../../loyalty/redeem-code';
 import { BadRequestException, ConflictException, HttpException, NotFoundException } from '@nestjs/common';
 import type { LoyaltyMember, PosKioskMember } from '@prisma/client';
 
@@ -116,7 +117,10 @@ export async function loginByCode(tx: Tx, s: KioskSession, raw: string): Promise
   const member = await memberOfRef(tx, s.term.businessId, 'p:' + row.phoneHash);
   if (!member || member.id !== row.memberId) return expired();
   // Yanıtı kaybolan doğrulama aynı kodla yinelenebilir; süre ilk doğrulamadan sayılır.
-  if (!row.verifiedAt) await tx.posKioskMember.update({ where: { id: row.id }, data: { verifiedAt: now, expiresAt: new Date(now.getTime() + LOGIN_TTL_MS) } });
+  if (!row.verifiedAt) {
+    await tx.posKioskMember.update({ where: { id: row.id }, data: { verifiedAt: now, expiresAt: new Date(now.getTime() + LOGIN_TTL_MS) } });
+    await markPhoneVerified(tx, member.id, row.createdAt);
+  }
   return member;
 }
 

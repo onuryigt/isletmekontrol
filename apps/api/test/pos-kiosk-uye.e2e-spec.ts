@@ -66,6 +66,7 @@ describe('Kioskta üye girişi', () => {
     const s = await start(d);
     await send(s, m.phone, 200, d);
     await verify(s, codeFor(m.phone), d).expect(200);
+    expect((await db.query('SELECT phone_verified_at FROM loyalty_members WHERE right(phone, 10) = $1', [m.phone.replace(/\D/g, '').slice(-10)])).rows[0].phone_verified_at).not.toBeNull();
     return s;
   };
   /** Yeni kod beklemeden istenebilsin: bekleme süresi ayrı testte sınanır. */

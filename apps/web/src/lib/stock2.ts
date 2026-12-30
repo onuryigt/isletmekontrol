@@ -209,6 +209,10 @@ export interface CostLine {
   unitCost: number | null;
   cost: number | null;
   semi: boolean;
+  /** Seçilen şubenin alış fiyatıyla; `branchPriced` değilse işletmenin fiyatı kullanıldı. */
+  branchUnitCost?: number | null;
+  branchCost?: number | null;
+  branchPriced?: boolean;
 }
 
 export interface CostDetail extends CostRow {
@@ -854,7 +858,7 @@ export const useRecipe = (id: string | null) => useQ<RecipeDetail>('stock-recipe
 export const useSaleProducts = (businessId: string | undefined, q: string, enabled = true) =>
   useQ<{ items: SaleProduct[] }>('stock-sale-products', `/stock/recipes/sale-products${stockQs({ businessId, q })}`, enabled && !!businessId, true);
 export const useCosts = (f: { businessId?: string; branchId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean } & PriceTarget) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
-export const useCost = (id: string | null, target: PriceTarget = {}) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}${stockQs(target)}`, !!id);
+export const useCost = (id: string | null, target: PriceTarget & { branchId?: string } = {}) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}${stockQs(target)}`, !!id);
 export const useProductCosts = (id: string | undefined, enabled = true) => useQ<ProductCosts>('stock-product-costs', `/stock/products/${id}/costs`, !!id && enabled);
 export const useProductInsights = (id: string | undefined, enabled = true) => useQ<ProductInsights>('stock-product-insights', `/stock/products/${id}/insights`, !!id && enabled);
 export const useSaleSettings = (businessId: string | undefined) => useQ<SaleSettings>('stock-sale-settings', `/stock/sale-deduction/settings${stockQs({ businessId })}`, !!businessId);

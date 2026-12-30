@@ -28,6 +28,7 @@ import { branchBalances } from '../loyalty/loyalty-pool';
 import { loyaltyProducts } from '../loyalty/loyalty-scope';
 import { loadModuleState } from '../modules/module-state';
 import { asciiOnly, codeHash, codeMatches, newPhoneCode, smsText } from '../phone/phone-code';
+import { markPhoneVerified } from '../loyalty/redeem-code';
 import { SMS_SENDER, SmsSender } from '../phone/sms';
 import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
@@ -386,6 +387,7 @@ export class MobileAppService {
         return null;
       }
       await tx.mobileLoginCode.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+      await markPhoneVerified(tx, member.id, row.createdAt);
       return member.id;
     });
     if (!memberId) throw wrong();

@@ -178,6 +178,14 @@ describe('ağırlıklı ortalama ve şube maliyeti', () => {
     expect((await api().get('/stock/costs').query({ businessId: A.businessId, branchId: kadikoy, q: 'Kızartma' }).expect(200)).body.items[0]).toMatchObject({ branchPricedIngredients: '0/1', branchDifference: 0 });
     const csv = (await api().get('/stock/costs/export').query({ businessId: A.businessId, branchId: A.branchId, format: 'csv' }).expect(200)).text;
     expect(csv).toMatch(/Şube maliyeti \(TL\)/);
+    // Ayrıntı penceresi: satır satır şubenin fiyatı; şube verilmeden bu alanlar gelmez.
+    const detail = async (q: Q, status = 200, p?: { token: string }) => (await api(p).get(`/stock/costs/${id}`).query(q).expect(status)).body;
+    expect(await detail({ branchId: A.branchId })).toMatchObject({ cost: 15_000, branchCost: 10_000, branchDifference: -5_000, lines: [{ unitCost: 15_000, cost: 15_000, branchUnitCost: 10_000, branchCost: 10_000, branchPriced: true }] });
+    const plain = await detail({});
+    expect(plain).not.toHaveProperty('branchCost');
+    expect(plain.lines[0]).not.toHaveProperty('branchCost');
+    await detail({ branchId: kadikoy }, 403, who.one);
+    await detail({ branchId: otherBranch }, 404);
     // Yetki: kendi şubesini görür, ötekini ve başka işletmenin şubesini göremez.
     expect(await list({ branchId: A.branchId }, who.one)).toMatchObject({ branchCost: 10_000 });
     await api(who.one).get('/stock/costs').query({ businessId: A.businessId, branchId: kadikoy }).expect(403);
