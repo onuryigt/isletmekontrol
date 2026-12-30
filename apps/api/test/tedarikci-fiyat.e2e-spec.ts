@@ -197,7 +197,7 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     }
     // Biçimi bozuk ya da İngilizce yazılmış sayı başka bir fiyat sanılmaz; onaylansa da yazılmaz.
     const before = await mine();
-    for (const unitPrice of ['1,250.00', '12.34,50', '1..250,75', '5.0,00', '5 0,00']) {
+    for (const unitPrice of ['1,250.00', '12.34,50', '1..250,75', '5.0,00', '5 0,00', '1TL2', '1₺2', '1\n250']) {
       for (const dryRun of [true, false]) expect((await send([{ name: 'Kakao', unit: 'kg', unitPrice }], { dryRun }).expect(200)).body).toMatchObject({ summary: { create: 0, update: 0, error: 1 }, rows: [{ action: 'ERROR' }] });
     }
     expect(await mine()).toEqual(before);

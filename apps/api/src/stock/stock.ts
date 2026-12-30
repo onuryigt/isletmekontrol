@@ -282,7 +282,8 @@ export function parseNumberCell(v: ImportCell): Dec | null | 'invalid' {
   if (!s) return null;
   // Binlik ayırıcı (nokta ya da boşluk) yalnız üçlü gruplar arasında durur. "12.34,50", "5 0,00" ya da
   // İngilizce "1,250.00" ayırıcıları silinip başka bir sayı sanılmaz, reddedilir.
-  if (/^-?\d{1,3}(\s\d{3})+([.,]\d+)?$/.test(s)) s = s.replace(/\s/g, '');
+  // Boşluk satır içi boşluktur: alt alta yazılmış iki sayı birleştirilmez.
+  if (/^-?\d{1,3}([ \u00a0\u2009\u202f]\d{3})+([.,]\d+)?$/.test(s)) s = s.replace(/[ \u00a0\u2009\u202f]/g, '');
   else if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, '');
   // Virgül yokken tek nokta ondalıktır (dışa aktarılan dosyalar böyle yazar); birden çok nokta binliktir.
   else if (/^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '');
@@ -299,10 +300,21 @@ export function parseQuantityCell(v: ImportCell): Dec | null | 'invalid' {
   return roundQty(n);
 }
 
+/**
+ * Fiyat hücresini sayıya hazırlar: para birimi yalnız başta ya da sonda bir kez silinir ("1TL2" sayı değildir),
+ * "1.250" bin iki yüz elli liradır. Stok ve tedarikçi fiyatı aynı kuralı kullanır.
+ */
+export function parseMoneyCell(v: ImportCell): Dec | null | 'invalid' {
+  if (typeof v !== 'string') return parseNumberCell(v);
+  const text = v.trim();
+  const bare = /^(?:₺|TRY|TL)/i.test(text) ? text.replace(/^(?:₺|TRY|TL)/i, '').trim() : text.replace(/(?:₺|TRY|TL)$/i, '').trim();
+  if (text && !bare) return 'invalid';
+  return parseNumberCell(/^[1-9]\d{0,2}(\.\d{3})+$/.test(bare) ? bare.replace(/\./g, '') : bare);
+}
+
 /** Fiyat hücresi (TL) → kuruş. Miktardan farkı: "1.250" bin iki yüz elli liradır, "0.250" ondalıktır. */
 export function parsePriceCell(v: ImportCell): number | null | 'invalid' {
-  const text = typeof v === 'string' ? v.replace(/₺|TRY|TL/gi, '').trim() : v;
-  const n = parseNumberCell(typeof text === 'string' && /^[1-9]\d{0,2}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : text);
+  const n = parseMoneyCell(v);
   if (n === null || n === 'invalid') return n;
   if (n.isNegative()) return 'invalid';
   const kurus = Number(n.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));

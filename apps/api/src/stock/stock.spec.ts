@@ -173,7 +173,8 @@ describe('içe aktarma hücreleri', () => {
     expect(parseNumberCell('on iki')).toBe('invalid');
     for (const bad of ['1,250.00', '12.34,50', '1..250,75', '5.0,00', '5 0,00', '5 0', '1 25', '1.250 000,5', '1,2,3']) expect(parseNumberCell(bad)).toBe('invalid');
     for (const good of ['1 250,75', '1\u00a0250,75', '1250,75', '1.250,75', '1 250.75', ' 1250.75 ']) expect(parseNumberCell(good)).toEqual(dec('1250.75'));
-    expect(parsePriceCell('5 0,00')).toBe('invalid');
+    for (const bad of ['5 0,00', '1TL2', '1₺2', '1TRY2', '1\n250', '1\t250', '₺5 TL', 'TL']) expect(parsePriceCell(bad)).toBe('invalid');
+    for (const good of ['12 TL', '₺12', '12try', 'TL 12,00', '12\n']) expect(parsePriceCell(good)).toBe(1200);
     expect(parsePriceCell('₺ 1 250,75')).toBe(125075);
     expect(parsePriceCell('1.250 TL')).toBe(125000);
     expect(parseNumberCell('-1.250,75')).toEqual(dec('-1250.75'));
