@@ -1,0 +1,26 @@
+import { Client } from 'pg';
+import request from 'supertest';
+import { as, createTestApp, signup, testEnv } from './helpers';
+const w = (x: unknown) => process.stdout.write('ZZ ' + (typeof x === 'string' ? x : JSON.stringify(x)) + '\n');
+it('fiş dökümü hız ve dosya', async () => {
+  const app = await createTestApp(); const db = new Client({ connectionString: testEnv().ownerUrl }); await db.connect();
+  try {
+    const A = await signup(app, 'Yük Kafe'); const api = as(app, A.token, A.accountId);
+    const src = (await api.post('/sales-sources').send({ businessId: A.businessId, name: 'Kasa', kind: 'API' }).expect(201)).body.id;
+    const key = (await api.post(`/sales-sources/${src}/keys`).send({ branchId: A.branchId, name: 'K' }).expect(201)).body.key;
+    const day = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+    const items = [{ name: 'Latte', quantity: 2, unitPrice: 80.35, category: 'Kahve', taxRate: 10 }, { name: 'Bira', quantity: 1, unitPrice: 133.33, category: 'İçki', taxRate: 20 }, { name: 'Su', quantity: 1, unitPrice: 9.99, category: 'İçecek', taxRate: 1 }];
+    for (const [id, x] of Object.entries({ A: { total: 304.02, tax: 38.1 }, B: { total: 324.02, serviceCharge: 20, tax: 40.2 }, C: { total: 304.02 }, D: { total: 304.02, type: 'RETURN' } })) {
+      const r = await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales: [{ externalId: id, receiptNo: '=1+' + id, soldAt: `${day(1)}T12:00:00+03:00`, channel: 'Salon', staff: { id: 'g', name: 'Ali' }, items, payments: [{ method: 'Nakit', amount: 100 }, { method: 'Kredi Kartı', amount: Number(((x as any).total - 100).toFixed(2)) }], ...(x as any).tax ? { taxTotal: (x as any).tax } : {}, ...x, tax: undefined }] });
+      w([id, r.status, r.status > 299 ? r.body : '']);
+    }
+    await db.query(`CREATE TEMP TABLE yeni AS SELECT s.id AS eski, gen_random_uuid() AS yeni, g FROM sales s, generate_series(1, 6900) g WHERE s.account_id = $1`, [A.accountId]);
+    await db.query(`INSERT INTO sales SELECT (jsonb_populate_record(s, jsonb_build_object('id', y.yeni, 'external_id', s.external_id || y.g, 'sold_at', s.sold_at - (y.g % 90) * interval '1 day'))).* FROM yeni y JOIN sales s ON s.id = y.eski`);
+    for (const t of ['sale_items', 'sale_payments']) await db.query(`INSERT INTO ${t} SELECT (jsonb_populate_record(i, jsonb_build_object('id', gen_random_uuid(), 'sale_id', y.yeni))).* FROM yeni y JOIN ${t} i ON i.sale_id = y.eski`);
+    await db.query('ANALYZE'); w((await db.query('SELECT count(*)::int n, min(business_date)::text a, max(business_date)::text b FROM sales WHERE account_id=$1', [A.accountId])).rows);
+    const q = { from: day(91), to: day(0) };
+    for (const slug of ['ledger', 'ledger-receipts']) { const t0 = Date.now(); const r = await api.get('/sales-reports/' + slug).query(q); w([slug, r.status, Date.now() - t0 + ' ms', r.body.count, r.body.rows?.length, r.body.totals?.receiptTotal, r.body.totals?.tax, r.body.totals?.taxBase]); }
+    const bin = (res: any, cb: any) => { const c: Buffer[] = []; res.on('data', (x: Buffer) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); };
+    for (const format of ['csv', 'xlsx', 'pdf']) for (const span of [q, { from: day(20), to: day(0) }]) { const t0 = Date.now(); const m0 = process.memoryUsage().rss; const r = await api.get('/sales-reports/ledger-receipts/export').query({ ...span, format }).buffer(true).parse(bin); w([format, span.from, r.status, Date.now() - t0 + ' ms', (r.body as Buffer).length, 'bellek +' + Math.round((process.memoryUsage().rss - m0) / 1e6) + ' MB', r.status > 299 ? r.body.toString().slice(0, 300) : '']); if (format === 'csv' && r.status === 200) { const L = r.body.toString('utf8').split('\r\n'); w(L.length); w(L.slice(0, 3)); w(L.slice(-9)); } }
+  } finally { await db.end(); await app.close(); }
+}, 400_000);
