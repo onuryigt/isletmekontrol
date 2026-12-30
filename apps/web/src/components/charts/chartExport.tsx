@@ -37,7 +37,13 @@ export function downloadSvg(svg: SVGSVGElement, name: string, background?: strin
   saveBlob(new Blob([serialize(svg, background)], { type: 'image/svg+xml' }), `${name}.svg`);
 }
 
-/** PNG: iki kat çözünürlükte; arka plan verilmezse beyaz. */
+/** Tarayıcıların çizebildiği en uzun kenar ve en büyük alan (telefonda da geçerli olan). */
+const MAX_SIDE = 16_384;
+const MAX_AREA = 16_777_216;
+/** İki kat; çok uzun grafikte (ör. iki yılın günleri) resim sınıra sığacak kadar. */
+export const pngScale = (width: number, height: number) => Math.min(2, MAX_SIDE / Math.max(width, height), Math.sqrt(MAX_AREA / (width * height)));
+
+/** PNG: iki kat çözünürlükte (uzun grafikte sınıra sığacak kadar); arka plan verilmezse beyaz. */
 export function downloadPng(svg: SVGSVGElement, name: string, background: string = PAPER_COLORS.paper): Promise<void> {
   const text = serialize(svg, background);
   const width = Number(svg.getAttribute('width')) || svg.clientWidth || 640;
@@ -48,13 +54,14 @@ export function downloadPng(svg: SVGSVGElement, name: string, background: string
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = width * 2;
-        canvas.height = height * 2;
+        const scale = pngScale(width, height);
+        canvas.width = Math.floor(width * scale);
+        canvas.height = Math.floor(height * scale);
         const g = canvas.getContext('2d');
         if (!g) throw new Error(t('Tuval açılamadı'));
         g.fillStyle = background;
         g.fillRect(0, 0, canvas.width, canvas.height);
-        g.scale(2, 2);
+        g.scale(scale, scale);
         g.drawImage(img, 0, 0, width, height);
         canvas.toBlob((blob) => {
           URL.revokeObjectURL(url);

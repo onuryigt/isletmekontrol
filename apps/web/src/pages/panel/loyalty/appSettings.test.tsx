@@ -9,14 +9,14 @@ import { renderApp } from '../../../test/render';
 const defaults = DEFAULT_SETTINGS;
 const admin = (settings: Record<string, unknown> = {}) => ({ business: { id: 'bz', name: 'Deneme' }, settings, effective: { ...defaults, ...settings }, defaults, keys: Object.keys(defaults), updatedByName: null, updatedAt: null, roles: [], profiles: [] });
 
-function open(manage = true, settings: Record<string, unknown> = {}) {
+function open(manage = true, settings: Record<string, unknown> = {}, ids = ['bz']) {
   const base = ownerAccess();
   const { POS_MANAGE: _pos, ...rest } = base.permissions;
   const permissions = { ...rest, LOYALTY_MANAGE: 'ACCOUNT', ...(manage ? { POS_MANAGE: 'ACCOUNT' } : {}) };
   const app = { pickup: false, hideImages: true };
   return renderApp('/panel/sadakat/mobil-uygulama?sekme=ayarlar', { token: 'tok', accountId: ACCOUNT_ID, routes: {
     ...signedInRoutes({ ...base, permissions, modules: { LOYALTY: true, POS: true } } as unknown as MyAccess),
-    'GET /loyalty/scope': { items: ['Merkez', 'Sahil'].map((n) => ({ branchId: n, branchName: n, businessId: 'bz', businessName: 'Deneme', canManage: true })), businesses: [{ id: 'bz', name: 'Deneme', canManage: true, programActive: true, programType: 'POINTS', programName: 'Kart' }], smsEnabled: false },
+    'GET /loyalty/scope': { items: ['Merkez', 'Sahil'].map((n) => ({ branchId: n, branchName: n, businessId: 'bz', businessName: 'Deneme', canManage: true })), businesses: ids.map((id) => ({ id, name: `İşletme ${id}`, canManage: true, programActive: true, programType: 'POINTS', programName: 'Kart' })), smsEnabled: false },
     'GET /mobile-admin': { business: 'Deneme', program: { active: true, name: 'Kart', type: 'POINTS' }, appToken: 'imza', stats: { members: 5, appUsers: 2, withDevice: 1 }, contents: [], intro: [], articles: [], campaigns: [], permissions: { content: true, notify: true, payment: true, loyalty: true }, features: {}, pushDriver: 'http', payDriver: 'FAKE' },
     'GET /pos/settings': admin(settings),
     'PUT /pos/settings': admin({ mobileTips: true }),
@@ -53,6 +53,25 @@ it('yalnız burada değişen ayar gönderilir; satış ekranının kayıtlı aya
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
   expect(api.find('PUT', '/pos/settings')[0]!.body).toEqual({ businessId: 'bz', changes: { mobileTips: null } });
+});
+
+it('kaydedilmemiş bahşiş varken işletme değiştirilirse önce sorulur', async () => {
+  open(true, {}, ['bz', 'by']);
+  const card = (await screen.findByRole('heading', { name: 'Bahşiş ve bakiye yükleme' })).closest('.MuiCard-root') as HTMLElement;
+  fireEvent.click(within(card).getAllByRole('switch')[0]!);
+  const pick = async () => {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'İşletme' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'İşletme by' }));
+  };
+  await pick();
+  const ask = await screen.findByRole('dialog');
+  fireEvent.click(within(ask).getAllByRole('button')[0]!);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('combobox', { name: 'İşletme' })).toHaveTextContent('İşletme bz');
+  expect(screen.getByText('Kaydedilmemiş değişiklik var')).toBeInTheDocument();
+  await pick();
+  fireEvent.click(within(await screen.findByRole('dialog')).getAllByRole('button')[1]!);
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'İşletme' })).toHaveTextContent('İşletme by'));
 });
 
 it('gel-al ve görsel seçilen şubeye yazılır', async () => {

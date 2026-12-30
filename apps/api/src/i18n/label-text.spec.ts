@@ -25,9 +25,9 @@ describe('yanıttaki açıklama cümleleri', () => {
     expect(inLanguage('en', () => replyText(null))).toBeNull();
   });
   it('faturanın etkileri her dilde sözlükten okunur', () => {
-    const fx = new InvoiceEffects(undefined as never, undefined as never);
+    const fx = new InvoiceEffects();
     const base = { isReturn: false, partyType: 'SUPPLIER' as const, partyName: 'Çınar', grandTotal: 100_00, settlementDiscount: 10_00, withheldVat: 0, expenseCategoryId: 'k' };
-    const texts = (['PURCHASE', 'SALE', 'PAYMENT', 'COLLECTION', 'DISPATCH'] as const).flatMap((kind) => [false, true].flatMap((isReturn) => fx.describe({ ...base, kind, isReturn })));
+    const texts = (['PURCHASE', 'SALES', 'PAYMENT', 'COLLECTION', 'DISPATCH'] as const).flatMap((kind) => [false, true].flatMap((isReturn) => fx.describe({ ...base, kind, isReturn })));
     expect(texts.length).toBeGreaterThan(8);
     for (const lang of ['en', 'de', 'es', 'fr', 'ru', 'ar']) for (const text of texts) expect(inLanguage(lang, () => replyText(text))).not.toBe(text);
   });

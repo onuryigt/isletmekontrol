@@ -110,10 +110,10 @@ export const APP_TAB_SLUG: Record<TabKey, string> = { content: 'icerik', notify:
 export function MobileAppPage() {
   const units = useLoyaltyUnits(true);
   const currency = units.business?.currency;
-  return <LoyaltyCurrency.Provider value={currency}><AppAdmin businessId={units.businessId} branches={units.businessBranches} pending={units.scope.isPending} error={units.scope.error} select={<UnitSelects units={units} showBranch={false} />} /></LoyaltyCurrency.Provider>;
+  return <LoyaltyCurrency.Provider value={currency}><AppAdmin businessId={units.businessId} branches={units.businessBranches} pending={units.scope.isPending} error={units.scope.error} select={(guard) => <UnitSelects units={{ ...units, setBusinessId: (id) => guard(() => units.setBusinessId(id)) }} showBranch={false} />} /></LoyaltyCurrency.Provider>;
 }
 
-function AppAdmin({ businessId, branches, pending, error, select }: { businessId: string | undefined; branches: { id: string; name: string }[]; pending: boolean; error: unknown; select: ReactNode }) {
+function AppAdmin({ businessId, branches, pending, error, select }: { businessId: string | undefined; branches: { id: string; name: string }[]; pending: boolean; error: unknown; select(guard: (go: () => void) => void): ReactNode }) {
   const [params, setParams] = useSearchParams();
   const picked = TABS.find(([k]) => APP_TAB_SLUG[k] === params.get('sekme'))?.[0];
   const { data: access } = useAccess();
@@ -129,7 +129,7 @@ function AppAdmin({ businessId, branches, pending, error, select }: { businessId
     <>
       <PageHeader title={t('Müşteri uygulaması')} subtitle={t('Telefona kurulan uygulama: kart ve puan, kampanyalar, hikâye ve slider, açılış duyurusu, hediye kataloğu, masadan sipariş, değerlendirme, şubeler, otomatik bildirim ve raporlar.')} />
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        {select}
+        {select(leave.guard)}
       </Stack>
       {(pending || (!!businessId && q.isPending)) && <Loading />}
       <ErrorAlert error={error ?? q.error} />
