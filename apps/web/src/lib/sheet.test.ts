@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { readAttachment } from './ai';
 import { decodeText, detectDelimiter, guessDecimal, guessMapping, parseCsv, readCustomerFile, readSheetFile, readXlsx, trimTable } from './sheet';
 
 const enc = new TextEncoder();
@@ -88,6 +89,22 @@ describe('CSV', () => {
 });
 
 describe('Excel', () => {
+  it('asistana eklenen dosyanın görünen bütün sayfaları okunur, gizli sayfa gönderilmez', async () => {
+    const rel = (n: number) => `<Relationship Id="rId${n}" Type="worksheet" Target="worksheets/sheet${n}.xml"/>`;
+    const page = (value: string) => `<?xml version="1.0"?><worksheet ${NS}><sheetData><row r="1"><c r="A1" t="str"><v>${value}</v></c></row></sheetData></worksheet>`;
+    const zip = await makeZip({
+      ...xlsxFiles,
+      'xl/workbook.xml': `<?xml version="1.0"?><workbook ${NS}><sheets><sheet name="Satışlar" sheetId="1" r:id="rId1"/><sheet name="Maaşlar" sheetId="2" state="hidden" r:id="rId2"/><sheet name="Giderler" sheetId="3" r:id="rId3"/></sheets></workbook>`,
+      'xl/_rels/workbook.xml.rels': `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${[1, 2, 3].map(rel).join('')}</Relationships>`,
+      'xl/worksheets/sheet2.xml': page('Gizli maaş'),
+      'xl/worksheets/sheet3.xml': page('Kira'),
+    });
+    const { text } = await readAttachment({ name: 'defter.xlsx', size: zip.length, text: async () => '', arrayBuffer: async () => zip.slice().buffer as ArrayBuffer });
+    expect(text).toMatch(/^\[Satışlar\]\nFiş No\t/);
+    expect(text).toContain('\n\n[Giderler]\nKira');
+    expect(text).not.toMatch(/Maaş|maaş/);
+  });
+
   it.each([false, true])('ilk sayfayı okur (sıkıştırma: %s)', async (deflate) => {
     const { table, sheetName } = await readXlsx(await makeZip(xlsxFiles, deflate));
     expect(sheetName).toBe('Satışlar');

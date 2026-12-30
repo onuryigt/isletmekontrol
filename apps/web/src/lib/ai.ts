@@ -689,9 +689,16 @@ export async function readAttachment(file: { name: string; size: number; text():
     if (file.size > MAX_FILE_BYTES) throw new AttachmentError(translate('Belge en çok {n} MB olabilir.', { n: MAX_FILE_BYTES / 1024 / 1024 }));
     let text: string;
     try {
-      const { table, sheetName } = await readXlsx(new Uint8Array(await file.arrayBuffer!()));
-      const rows = table.map((r) => r.map((c) => String(c ?? '').replace(/[\t\r\n]+/g, ' ').trim()).join('\t').trimEnd()).filter(Boolean);
-      text = rows.length ? `[${sheetName}]\n${rows.join('\n')}` : '';
+      const bytes = new Uint8Array(await file.arrayBuffer!());
+      const first = await readXlsx(bytes);
+      const parts: string[] = [];
+      // Gizli sayfa kullanıcıya görünmez; içindekini bilmeden göndermesin.
+      for (const i of first.visible) {
+        const { table, sheetName } = i ? await readXlsx(bytes, undefined, i) : first;
+        const rows = table.map((r) => r.map((c) => String(c ?? '').replace(/[\t\r\n]+/g, ' ').trim()).join('\t').trimEnd()).filter(Boolean);
+        if (rows.length) parts.push(`[${sheetName}]\n${rows.join('\n')}`);
+      }
+      text = parts.join('\n\n');
     } catch {
       throw new AttachmentError(translate('Excel dosyası okunamadı.'));
     }

@@ -176,8 +176,8 @@ function textOf(el: Element): string {
     .join('');
 }
 
-/** XLSX'in ilk sayfasını tabloya çevirir. */
-export async function readXlsx(buf: Uint8Array, source?: SourceRows): Promise<{ table: Table; sheetName: string }> {
+/** XLSX'in bir sayfasını (varsayılan: ilk) tabloya çevirir. `visible`: dosyadaki gizli olmayan sayfaların sıraları. */
+export async function readXlsx(buf: Uint8Array, source?: SourceRows, index = 0): Promise<{ table: Table; sheetName: string; visible: number[] }> {
   const files = zipEntries(buf);
   const read = async (path: string) => {
     const f = files.get(path);
@@ -186,7 +186,9 @@ export async function readXlsx(buf: Uint8Array, source?: SourceRows): Promise<{ 
   const wbText = await read('xl/workbook.xml');
   if (!wbText) throw new SheetError(translate('Dosya bir Excel (.xlsx) dosyası değil.'));
   const wb = xml(wbText);
-  const sheet = tags(wb, 'sheet')[0];
+  const sheets = tags(wb, 'sheet');
+  const visible = sheets.flatMap((s, i) => (/hidden/i.test(s.getAttribute('state') ?? '') ? [] : [i]));
+  const sheet = sheets[index];
   if (!sheet) throw new SheetError(translate('Excel dosyasında sayfa yok.'));
   const sheetName = sheet.getAttribute('name') ?? 'Sayfa1';
   const rid = sheet.getAttribute('r:id') ?? sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
@@ -235,7 +237,7 @@ export async function readXlsx(buf: Uint8Array, source?: SourceRows): Promise<{ 
       source?.lines.push(rowNumber);
     }
   }
-  return { table, sheetName };
+  return { table, sheetName, visible };
 }
 
 type FileLike = { name: string; size: number; arrayBuffer?: () => Promise<ArrayBuffer> };
