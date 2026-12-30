@@ -40,6 +40,26 @@ describe('adisyonun sıra dışılık puanı', () => {
     expect((await odd({ minScore: 41 })).total).toBe(0);
   });
 
+  it('kaydedilmemiş ürünü çıkarmak silme sayılmaz; onun geri alınması gerçek silmeyi gizlemez', async () => {
+    const draft = async (t: any) => (await cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 1 })).ticket;
+    const drop = async (t: any) => cmd(k.M(), t, { type: 'VOID_LINE', lineId: t.lines.at(-1).id });
+    const before = (await odd({ minScore: 1 })).total;
+    // Dürüst kasiyer: üç kez yanlış ürüne basıp hemen çıkarır.
+    let honest = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
+    for (let i = 0; i < 3; i++) honest = (await drop(await draft(honest))).ticket;
+    await pay(honest);
+    expect((await odd({ minScore: 1 })).total).toBe(before);
+
+    let t = await k.ticketWith(k.M(), [[k.items.cay, 1], [k.items.tatli, 1], [k.items.buyuk, 1], [k.items.kebap, 1]]);
+    for (const l of t.lines.slice(0, 3)) t = (await cmd(k.M(), t, { type: 'VOID_LINE', lineId: l.id, reason: 'Yanlış giriş' })).ticket;
+    const dropped = await drop(await draft(t));
+    t = (await cmd(k.M(), dropped.ticket, { type: 'UNDO_REMOVE', eventId: dropped.eventId })).ticket;
+    await pay(t);
+    const r = await odd({ minScore: 1 });
+    expect(r.total).toBe(before + 1);
+    expect(r.rows.at(-1).reasons.map((x: any) => x.text)).toEqual(['Adisyondan 3 kalem silinmiş.']);
+  });
+
   it('kurala girmeyen sıra dışı adisyon da incelenir ve süzülür', async () => {
     const { id } = (await odd()).rows[0];
     await api(k.A).put(`/sales-alerts/${id}/review`).send({ status: 'OK' }).expect(400);

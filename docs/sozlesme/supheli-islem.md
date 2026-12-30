@@ -90,7 +90,7 @@ Yanıt: `{ "branchId", "custom": true, "rules", "notifyMemberIds" }`. `notifyMem
 | `DISCOUNT` | 25 | İndirim en az %10 ve şubede fişlerin %95'inin en az 2 katı |
 | `PAYMENT_VOID` | 20 | Alınan ödeme silinmiş |
 | `TREAT` | 20 | Fişin en az yarısı ikram |
-| `VOIDS` | 15 | En az 3 kalem silme (geri alınan sayılmaz) |
+| `VOIDS` | 15 | En az 3 kalem silme (geri alınan ve kaydedilmeden çıkarılan sayılmaz) |
 | `HOUR` | 15 | Şubenin fişlerinin %0,2'sinden azının kesildiği saat (geçmişte en az 500 fiş) |
 | `TOTAL` | 10 | Tutar, şubede fişlerin %99'unun 1,5 katından çok (tek para biriminde) |
 | `LONG_OPEN` | 10 | En az 6 saat açık |
@@ -98,6 +98,7 @@ Yanıt: `{ "branchId", "custom": true, "rules", "notifyMemberIds" }`. `notifyMem
 - Puan, nedenlerin toplamıdır, en çok 100. Yalnız sayılabilir işaretler vardır, tahmin yoktur.
 - `compared: false` olan şubede (önceki 90 günde 100 fişten az) `DISCOUNT`, `TOTAL` ve `HOUR` çalışmaz; ekran bunu söyler.
 - `REOPEN`, `PAYMENT_VOID` ve `VOIDS` yalnız bizim kasanın adisyonunda bilinir; başka kasadan gelen fişte olmaz.
+- Zayi puana girmez: nedeni, sınırı ve raporu ayrıdır.
 - Bu listeden yapılan inceleme `PUT /sales-alerts/:id/review` gövdesinde `odd: true` taşır; fiş şubenin kurallarına girmese de kaydedilir.
 - Ekran: `/panel/fisler?sekme=supheli&gorunum=puan`.
 

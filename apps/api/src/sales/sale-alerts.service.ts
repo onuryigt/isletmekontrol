@@ -732,7 +732,8 @@ export class SaleAlertsService {
             COALESCE(ev.voids, 0) AS voids, COALESCE(ev.reopens, 0) AS reopens, COALESCE(ev.payment_voids, 0) AS payment_voids
           FROM sales s ${places} LEFT JOIN usual u ON u.branch_id = s.branch_id LEFT JOIN hours h ON h.branch_id = s.branch_id AND h.h = ${hour}
           LEFT JOIN LATERAL (
-            SELECT GREATEST(COUNT(*) FILTER (WHERE e.type = 'VOID_LINE') - COUNT(*) FILTER (WHERE e.type = 'UNDO_REMOVE'), 0)::int AS voids,
+            SELECT COUNT(*) FILTER (WHERE e.type = 'VOID_LINE' AND e.payload->>'kind' IS DISTINCT FROM 'DRAFT'
+                AND NOT EXISTS (SELECT 1 FROM pos_ticket_events u WHERE u.ticket_id = t.id AND u.type = 'UNDO_REMOVE' AND u.payload->>'eventId' = e.id::text))::int AS voids,
               COUNT(*) FILTER (WHERE e.type = 'REOPEN')::int AS reopens, COUNT(*) FILTER (WHERE e.type = 'PAYMENT_VOID')::int AS payment_voids
             FROM pos_tickets t JOIN pos_ticket_events e ON e.ticket_id = t.id WHERE t.sale_id = s.id) ev ON true
           WHERE ${this.base(scope, q)} AND s.status <> 'OPEN'),

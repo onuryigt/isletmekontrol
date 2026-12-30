@@ -118,10 +118,13 @@ describe('Gelir merkezleri', () => {
     expect(before.centerMenus).toBeUndefined();
     expect((await hide([food])).body.hiddenCategoryIds).toEqual([food]);
 
+    // Üçüncü seviye de kapanır.
+    const fish = await category('Balık', grill);
+    await api().patch(`/pos/menu/items/${k.items.kebap}`).send({ menuCategoryId: fish }).expect(200);
     // Üst kategori kapanınca altındakiler de kapanır; kasa kapalı kategorileri bölüm bölüm bilir.
     const after = await pack();
     expect(after.version).not.toBe(before.version);
-    expect(after.centerMenus).toEqual({ terminal: [food, grill].sort(), areas: [{ areaId: areas.Teras.id, categoryIds: [] }] });
+    expect(after.centerMenus).toEqual({ terminal: [food, grill, fish].sort(), areas: [{ areaId: areas.Teras.id, categoryIds: [] }] });
     const add = (t: unknown, status = 200, extra = {}) => k.kit.cmd(k.W(), t as never, { type: 'ADD_ITEM', menuItemId: k.items.kebap, quantity: 1, ...extra }, status);
     const inBar = await at();
     const no = await add(inBar, 400);

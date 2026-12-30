@@ -5,9 +5,21 @@ import type { PosRevenueCenter } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 
-/** Kapatılan kategoriler ve altındakiler. */
-const withChildren = (hidden: string[], categories: { id: string; parentId: string | null }[]) =>
-  categories.filter((c) => hidden.includes(c.id) || (c.parentId && hidden.includes(c.parentId))).map((c) => c.id).sort();
+type Node = { id: string; parentId: string | null };
+
+/** Kapatılan kategoriler ve bütün altındakiler; menü ikiden çok seviyeli olabilir. */
+function withChildren(hidden: string[], categories: Node[]) {
+  const parent = new Map(categories.map((c) => [c.id, c.parentId]));
+  const closed = (id: string) => {
+    const seen = new Set<string>();
+    for (let at: string | null = id; at && !seen.has(at); at = parent.get(at) ?? null) {
+      if (hidden.includes(at)) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  return categories.filter((c) => closed(c.id)).map((c) => c.id).sort();
+}
 
 /**
  * Kasanın menü paketindeki karşılığı: masasız satışta ve merkezi olmayan bölümde cihazın listesi (`terminal`),
@@ -48,7 +60,9 @@ export async function assertCenterSells(tx: Tx, centerId: string | null, item: {
   if (!centerId || !item.menuCategoryId) return;
   const center = await tx.posRevenueCenter.findFirst({ where: { id: centerId, archivedAt: null }, select: { name: true, hiddenCategoryIds: true } });
   if (!center?.hiddenCategoryIds.length) return;
-  const category = await tx.posMenuCategory.findUnique({ where: { id: item.menuCategoryId }, select: { id: true, parentId: true } });
-  if (!category || !withChildren(center.hiddenCategoryIds, [category]).length) return;
+  const own = await tx.posMenuCategory.findUnique({ where: { id: item.menuCategoryId }, select: { businessId: true } });
+  if (!own) return;
+  const categories = await tx.posMenuCategory.findMany({ where: { businessId: own.businessId }, select: { id: true, parentId: true } });
+  if (!withChildren(center.hiddenCategoryIds, categories).includes(item.menuCategoryId)) return;
   throw new BadRequestException({ statusCode: 400, code: 'POS_ITEM_CENTER', menuItemId: item.id, message: tmsg('{name}, {merkez} satış yerinde satılmıyor.', { name: item.name, merkez: center.name }) });
 }
