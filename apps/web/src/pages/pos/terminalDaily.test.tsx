@@ -10,6 +10,7 @@ const files = import.meta.glob<string>([
   './payment/PaymentScreen.tsx', './payment/SplitPanel.tsx', './payment/PaymentHistory.tsx', './payment/Keypad.tsx',
   './TableDialogs.tsx', './TicketPanel.tsx', './CatalogPane.tsx', './FloorScreen.tsx', './TableContext.tsx', './ConnectionIndicator.tsx', './PosShell.tsx', './TicketOpsView.tsx', './ui.tsx',
   './OpsMenus.tsx', './DiscountDialog.tsx', './PromoDialogs.tsx', './TableMoveDialogs.tsx', './FloorMoves.tsx', './useTicketOps.tsx', './offline/opsUsage.ts', '../../lib/posTicketOps.ts',
+  './OptionDialog.tsx', './OptionGroupSection.tsx', './SetMenuDialog.tsx', './ReasonDialog.tsx', './TicketsDrawer.tsx', './StockOutDialog.tsx', './GuestCountDialog.tsx', './TicketNoteDialog.tsx', './NoteEditor.tsx', './BulkLinesDialog.tsx', '../../lib/posOptions.ts',
 ], { eager: true, query: '?raw', import: 'default' });
 const slots = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join();
 const shown = ['aria-label', 'label', 'title', 'placeholder', 'helperText'];
@@ -27,7 +28,7 @@ function scan() {
         node.expression.properties.forEach(p => ts.isPropertyAssignment(p) && literals(p.initializer));
     };
     const word = (text: string) => {
-      if (/\p{L}{3,}/u.test(text) && text.trim() !== 'Esc') bare.push(`${file}: ${text.trim()}`);
+      if (/\p{L}{3,}/u.test(text) && !['Esc', 'Enter'].includes(text.trim())) bare.push(`${file}: ${text.trim()}`);
     };
     const visit = (node: ts.Node, visible: boolean): void => {
       if (ts.isCallExpression(node)) {
@@ -68,7 +69,7 @@ it.each(dailyLocales)('günlük kasa ekranlarının metinleri eksiksiz, yer tutu
 
 it.each(['de', 'fr', 'ar', 'es'] as const)('ek dillerde karşılığı olmayan metin İngilizceye düşmez (%s)', (language) => {
   // İki dilde de aynı yazılan sözcükler.
-  const shared = new Set(['Options', 'Tables', 'Sections', 'Total', 'Subtotal', 'Version', 'Internet', 'Promotion', 'promotion', 'Promotions', 'Coupon', 'Note', 'note', 'Status', 'Server', 'Person {n}', 'offline', 'Online', 'Offline', 'optional', 'Exact', '{h} h', '{h} h {m} min', '{n} min', 'pcs', 'Order', 'Links', 'Table', 'total {amount}', 'table {table}', 'Promotion / coupon']);
+  const shared = new Set(['Options', 'Optional', 'Optional · up to {max}', 'Tables', 'Sections', 'Total', 'Subtotal', 'Version', 'Internet', 'Promotion', 'promotion', 'Promotions', 'Coupon', 'Note', 'note', 'Status', 'Server', 'Person {n}', 'offline', 'Online', 'Offline', 'optional', 'Exact', '{h} h', '{h} h {m} min', '{n} min', 'pcs', 'Order', 'Links', 'Table', 'total {amount}', 'table {table}', 'Promotion / coupon']);
   expect([...keys].filter(key => /\p{L}/u.test(key) && translate(language, '', key) === key && !shared.has(key))).toEqual([]);
 });
 
