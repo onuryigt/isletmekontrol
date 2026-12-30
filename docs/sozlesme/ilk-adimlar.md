@@ -24,7 +24,7 @@ Sunucu ve ekran hazır (`apps/web/src/pages/panel/FirstSteps.tsx`, `pages/auth`)
 
 1. Form açılınca `GET /auth/signup/form` → `{ "formToken": "..." }`; kayıtla geri gönderilir.
 2. `referralNote`: ekranda görünmeyen metin alanı. `tabindex="-1"`, `autocomplete="off"`, `aria-hidden` olmalı; görünür bir etiketi olmaz. Doluysa kayıt reddedilir.
-3. İsteğe bağlı `city` ve `district` (en çok 60 karakter) işletmeye yazılır. `POST /accounts` ve `PUT /onboarding/business` de alır. `PUT /onboarding/business` ayrıca `companyType`, `phone` ve `contactEmail` alır; kurallar `PATCH /businesses/:id` ile aynıdır, gönderilmeyen alan değişmez, `null` ya da boş metin siler. `GET /onboarding` yanıtında `business.companyType` alanı yoksa sunucu eskidir, sihirbaz bu üç alanı sormaz.
+3. İsteğe bağlı `city` ve `district` (en çok 60 karakter) işletmeye yazılır. `POST /accounts` ve `PUT /onboarding/business` de alır.
 
 Reddedilen kayıt `400` "Kayıt tamamlanamadı. Birkaç saniye bekleyip yeniden deneyin." döner; neden yazılmaz. Form açıldıktan sonra 3 saniyeden kısa sürede gelen kayıt da böyledir. `formToken` göndermeyen eski form etkilenmez.
 

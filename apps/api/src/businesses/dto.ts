@@ -11,9 +11,12 @@ const trimOrNull = ({ value }: { value: unknown }) => (typeof value === 'string'
 /** Şirket türü (54. aşama): şahıs, limited, anonim, adi ortaklık, kooperatif. */
 export const COMPANY_TYPES = ['SOLE', 'LIMITED', 'JOINT_STOCK', 'ORDINARY_PARTNERSHIP', 'COOPERATIVE'] as const;
 
-/** Şirket türü, telefon ve e-posta; kurulum sihirbazı da aynı kuralla alır. Boş gönderilen alan temizlenir. */
-export class BusinessIdentityFields {
+/** İşletme iletişim ve adres bilgileri (54. aşama). Boş gönderilen alan temizlenir. */
+class BusinessContactFields {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(COMPANY_TYPES, { message: 'Şirket türü geçersiz.' }) companyType?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(300) address?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) city?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) district?: string | null;
   @IsOptional()
   @Transform(trimOrNull)
   @ValidateIf((_, v) => v !== null)
@@ -25,13 +28,6 @@ export class BusinessIdentityFields {
   @IsEmail({}, { message: 'E-posta adresi geçersiz.' })
   @MaxLength(200)
   contactEmail?: string | null;
-}
-
-/** İşletme iletişim ve adres bilgileri (54. aşama). Boş gönderilen alan temizlenir. */
-class BusinessContactFields extends BusinessIdentityFields {
-  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(300) address?: string | null;
-  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) city?: string | null;
-  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) district?: string | null;
 }
 
 export class CreateBusinessDto extends BusinessContactFields {

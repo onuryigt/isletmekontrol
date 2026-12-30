@@ -73,10 +73,6 @@ export interface OpsDiscount {
   maxAmount?: number | null;
   /** Uygulanırken açıklama zorunlu. */
   noteRequired?: boolean;
-  /** Uygulanırken hangi çalışan için yapıldığı seçilir. Alan yoksa sunucu eski. */
-  staffRequired?: boolean;
-  /** Uygulanırken referans numarası yazılır. */
-  referenceRequired?: boolean;
   /** Yalnız bu roller onaysız uygular; boş: herkes. */
   roleIds?: string[];
   /** Pasif tür satış ekranında görünmez (arşivden farklı: listede kalır). */
