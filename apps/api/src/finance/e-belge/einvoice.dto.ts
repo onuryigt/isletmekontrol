@@ -49,6 +49,11 @@ export class BusinessQueryDto {
   @IsUUID() businessId!: string;
 }
 
+export class ReadDocumentQueryDto extends BusinessQueryDto {
+  /** Okuyacak model; yoksa hesabın ayarındaki sıra. */
+  @IsOptional() @IsString() @Length(1, 60) model?: string;
+}
+
 export class IncomingQueryDto {
   @IsUUID() businessId!: string;
   /** Aktarılmamışlar (NEW, varsayılan), aktarılmışlar (CONVERTED), yok sayılanlar (IGNORED) ya da tümü (ALL). */

@@ -180,7 +180,7 @@ export function InvoicesPage() {
           <MenuItem value="">{translate('Bütün türler')}</MenuItem>
           {KIND_OPTIONS.map((k) => (
             <MenuItem key={k.key} value={k.key}>
-              {k.label}
+              {translate(k.label)}
             </MenuItem>
           ))}
         </TextField>

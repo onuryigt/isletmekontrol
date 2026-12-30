@@ -38,6 +38,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { recordedCurrency } from '../../../lib/format';
 import { UserError } from '../../../lib/userError';
 import { useDocumentCurrency, UncertainFields } from './DocumentCurrency';
+import { asksBeforeRead, InvoiceReadCard, isReaderFile, ReadCreditHelp } from './InvoiceReadCard';
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, EBELGE_PATHS, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
 import { FINANCE_READERS, kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
@@ -546,14 +547,16 @@ export function InvoiceFormDialog(props: {
       setImporting(false);
     }
   };
-  const readDocument = async (f: File) => {
+  /** Okunmayı bekleyen ya da okunmuş belge: model seçilir, istenirse yeniden okunur. */
+  const [readFile, setReadFile] = useState<{ file: File; done: boolean } | null>(null);
+  const readDocument = async (f: File, model: string | null = null) => {
     if (!businessId) return;
     setImportError(null);
     setImporting(true);
     try {
       const form = new FormData();
       form.append('file', f);
-      const r = await api.upload<ReadResult>(`/finance/invoice-reader/read?businessId=${businessId}`, form);
+      const r = await api.upload<ReadResult>(`/finance/invoice-reader/read?businessId=${businessId}${model ? `&model=${encodeURIComponent(model)}` : ''}`, form);
       if (recorded.current) return;
       await prepareImport({ draft: r.draft, party: r.party, source: r.via === 'XML' ? translate("e-Fatura XML'i") : translate('Belge okuyucu'),
         file: r.via === 'READER' && !/\.gif$/i.test(f.name) ? f : undefined }, r);
@@ -561,6 +564,9 @@ export function InvoiceFormDialog(props: {
       setImportError(e);
     } finally {
       setImporting(false);
+      setReadFile((x) => x && { ...x, done: true });
+      // Kalan kredi değişti.
+      if (asksBeforeRead(reader.data)) void reader.refetch();
     }
   };
   const applyMatchesNow = async () => {
@@ -826,7 +832,7 @@ export function InvoiceFormDialog(props: {
     if (!opts.some((o) => o.value === l.vat)) opts.push({ value: l.vat, label: l.vat.startsWith('r:') ? `%${l.vat.slice(2)}` : translate('Arşivli KDV grubu') });
     return opts;
   };
-  const kindLabel = KIND_OPTIONS.find((k) => k.key === d.kind)?.label ?? '';
+  const kindLabel = translate(KIND_OPTIONS.find((k) => k.key === d.kind)?.label ?? '');
 
   const leave = () => {
     if (page && !invoice) clearStoredDraft(storeKey, lastDraft.current);
@@ -886,7 +892,7 @@ export function InvoiceFormDialog(props: {
         <TextField select size="small" label={translate('Belge türü')} value={d.kind} onChange={(e) => pickKind(e.target.value as InvoiceKind)} fullWidth disabled={!!invoice || !!pending || importing}>
           {KIND_OPTIONS.map((k) => (
             <MenuItem key={k.key} value={k.key}>
-              {k.label}
+              {translate(k.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -983,7 +989,14 @@ export function InvoiceFormDialog(props: {
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = '';
-                  if (f) void readDocument(f);
+                  if (!f) return;
+                  if (isReaderFile(f) && asksBeforeRead(reader.data)) {
+                    setImportError(null);
+                    setReadFile({ file: f, done: false });
+                  } else {
+                    setReadFile(null);
+                    void readDocument(f);
+                  }
                 }}
               />
             </Button>
@@ -995,6 +1008,11 @@ export function InvoiceFormDialog(props: {
                   : translate('Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.')}
             </Typography>
           </Stack>
+          {readFile && reader.data && (
+            <InvoiceReadCard key={`${readFile.file.name}-${readFile.file.size}-${readFile.file.lastModified}`} file={readFile.file} status={reader.data} busy={importing} disabled={!!pending || matching || save.isPending || !businessId || !reader.data.enabled}
+              done={readFile.done} replaces={d.lines.some((l) => l.productName.trim())} onRead={(model) => void readDocument(readFile.file, model)} onClear={() => setReadFile(null)} />
+          )}
+          <ReadCreditHelp status={reader.data} error={importError} access={access} />
           {pending && <Stack spacing={1} sx={{ mt: 1 }}>
             {decision.fields}
             <Stack direction="row" spacing={1}>

@@ -6,7 +6,7 @@ import { CurrentAccess } from '../../common/decorators';
 import { FinanceDocumentUploadInterceptor } from '../finance-document-upload.interceptor';
 import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, SaveLineMatchDto, UnmatchedQueryDto } from '../line-matches.dto';
 import { LineMatchesService } from '../line-matches.service';
-import { BusinessQueryDto, ConvertAmountsDto, ConvertDto, EInvoiceSettingsDto, IncomingExportQueryDto, IncomingQueryDto, LinkInvoiceDto, RespondDto } from './einvoice.dto';
+import { BusinessQueryDto, ConvertAmountsDto, ConvertDto, EInvoiceSettingsDto, IncomingExportQueryDto, IncomingQueryDto, LinkInvoiceDto, ReadDocumentQueryDto, RespondDto } from './einvoice.dto';
 import { EInvoiceService, UploadedXml } from './einvoice.service';
 import { requestLanguage } from '../../i18n/language';
 
@@ -128,8 +128,8 @@ export class EInvoiceController {
 
   @Post('invoice-reader/read')
   @UseInterceptors(FinanceDocumentUploadInterceptor)
-  read(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto, @UploadedFile() file: UploadedXml | undefined) {
-    return this.einvoice.readDocument(access, q.businessId, file);
+  read(@CurrentAccess() access: Access, @Query() q: ReadDocumentQueryDto, @UploadedFile() file: UploadedXml | undefined) {
+    return this.einvoice.readDocument(access, q.businessId, file, q.model);
   }
 
   @Post('invoice-reader/convert')

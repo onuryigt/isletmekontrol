@@ -285,7 +285,19 @@ export const useEInvoiceSettings = (businessId: string | undefined) =>
   useEbelgeQuery<EInvoiceSettings>('einvoice-settings', `/finance/e-belge/settings${financeQs({ businessId })}`, !!businessId);
 export const useIncoming = (f: IncomingFilter, enabled = true) => useEbelgeQuery<IncomingList>('einvoice-incoming', `/finance/e-belge/incoming${financeQs(f)}`, enabled && !!f.businessId);
 export const useIncomingDetail = (id: string | null) => useEbelgeQuery<IncomingDetail>('einvoice-detail', `/finance/e-belge/incoming/${id}`, !!id);
-export const useInvoiceReader = (enabled = true) => useEbelgeQuery<{ enabled: boolean; driver: string; reason?: string }>('invoice-reader', '/finance/invoice-reader', enabled);
+export interface InvoiceReaderStatus {
+  enabled: boolean;
+  driver: string;
+  reason?: string;
+  /** Kapalılığın nedeni kredinin bitmesi. */
+  code?: 'CREDITS';
+  /** Hesabın kendi sağlayıcı anahtarı kullanılıyor; kredi düşmez. */
+  ownKey?: boolean;
+  balance?: number;
+  /** Seçilebilecek modeller ve okuma için ayrılacak kredi; ilki kendiliğinden kullanılandır. */
+  models?: { key: string; label: string; providerLabel: string; recommended: boolean; credits: number }[];
+}
+export const useInvoiceReader = (enabled = true) => useEbelgeQuery<InvoiceReaderStatus>('invoice-reader', '/finance/invoice-reader', enabled);
 export const useIncomingOfInvoice = (invoiceId: string | undefined) =>
   useEbelgeQuery<{ incoming: { id: string; uuid: string; documentNo: string } | null }>('einvoice-detail', `/finance/e-belge/by-invoice/${invoiceId}`, !!invoiceId);
 export const useLineMatches = (f: { businessId?: string; q?: string; supplierTaxId?: string; archived?: boolean; unused?: boolean }, enabled = true) =>
