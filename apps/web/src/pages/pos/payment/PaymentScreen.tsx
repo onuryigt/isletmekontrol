@@ -204,8 +204,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
     }
   }, [p.settings.tipsEnabled]);
   // Kesintiden dönerken sunucunun yeni bakiyesi seçimi sıfırlayabilir.
-  // Yarım payın yerine bütün hesabı ödeme kısayollarına göndermeyin.
-  const halfSelected = !selectedPerson && [...selection.values()].some(q => q === 0.5);
+  // Kalem veya kişi payının yerine bütün hesabı ödeme kısayollarına göndermeyin.
   const [lostShare, setLostShare] = useState<string>();
   const currentShare = JSON.stringify([shareKey, t?.version, p.currency]);
   const previousShare = useRef(currentShare);
@@ -216,20 +215,20 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const ownItem = confirmation && consumed.current !== confirmation.paymentId && p.open && p.online && !p.blocked &&
     t?.id === confirmation.ticketId && t.version === confirmation.version && a.remaining === confirmation.remaining &&
     t.payments.some(row => row.id === confirmation.paymentId && row.status === 'SUCCESS');
-  const halfBlocked = !ownItem && halfSelected && (!p.online || !!p.blocked || previousShare.current !== currentShare);
+  const selectionBlocked = !ownItem && selection.size > 0 && (!p.online || !!p.blocked || previousShare.current !== currentShare);
   useEffect(() => { previousShare.current = currentShare; }, [currentShare]);
   useEffect(() => {
     if (confirmation && (ownItem || !p.open || !p.online || p.blocked || t?.id !== confirmation.ticketId ||
         t.version >= confirmation.version)) consumed.current = confirmation.paymentId;
     if (!p.open || ownItem) setLostShare(undefined);
-    else if (halfBlocked) {
+    else if (selectionBlocked) {
       setLostShare(t?.id);
       setTipPct(null);
       setTipText('');
       setTipCheck(null);
     }
-  }, [p.open, halfBlocked, t?.id, t?.version, ownItem, confirmation, p.online, p.blocked]);
-  const reviewShare = halfBlocked || (!!lostShare && lostShare === t?.id);
+  }, [p.open, selectionBlocked, t?.id, t?.version, ownItem, confirmation, p.online, p.blocked]);
+  const reviewShare = selectionBlocked || (!!lostShare && lostShare === t?.id);
   const payable = !reviewShare && (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
@@ -397,8 +396,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
     setTipPct(null);
   };
 
+  const acceptNewSelection = () => {
+    if (p.online && !p.blocked) setLostShare(undefined);
+  };
+
   const toggle = (l: TicketLine) => {
-    if (!selection.size && p.online && !p.blocked) setLostShare(undefined);
+    if (!selection.size) acceptNewSelection();
     if (split) {
       setText('');
       setFresh(false);
@@ -554,6 +557,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 onToggle={toggle}
                 onQty={(l, q) => setSelection((s) => setLineQty(s, l, q))}
                 onSelectAll={() => {
+                  acceptNewSelection();
                   if (split) {
                     setText('');
                     setFresh(false);
@@ -569,7 +573,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   setSplitBusy(true);
                   void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : 'Bölme kaydedilemedi.')).finally(() => setSplitBusy(false));
                 }}
-                onPayGroup={(ls, label) => { setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])), label); setDetails(false); }}
+                onPayGroup={(ls, label) => {
+                  acceptNewSelection();
+                  setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])), label);
+                  setDetails(false);
+                }}
                 disabled={t.status !== 'OPEN' || p.busy || splitBusy}
               />
               <TicketAdjustments currency={p.currency} t={t} />

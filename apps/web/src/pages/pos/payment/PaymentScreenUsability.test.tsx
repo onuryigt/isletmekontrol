@@ -313,3 +313,15 @@ describe('Bahşişi desteklemeyen yöntemler', () => {
     expect(choose).not.toHaveBeenCalled();
   });
 });
+
+it('başka kasa adisyonu değiştirirse kişi yeniden seçilmeden ödeme alınmaz', async () => {
+  const { actor, choose, changeVersion } = mount(false, false, true);
+  const select = () => actor.click(screen.getByLabelText('Kişi 1 payını seç'));
+  await select();
+  changeVersion();
+  await actor.keyboard('{F9}');
+  expect(choose).not.toHaveBeenCalled();
+  await select();
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ splitLabel: 'Kişi 1', amount: 3750 }), 0);
+});

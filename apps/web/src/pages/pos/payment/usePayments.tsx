@@ -586,7 +586,7 @@ export function usePayments(d: PaymentDeps) {
         return;
       }
       const left = amountsOf(res).remaining;
-      if (fresh && fresh.id === paymentId && rows.length === 1 && fresh.mode === 'ITEMS' &&
+      if (fresh && fresh.id === paymentId && rows.length === 1 && (fresh.mode === 'ITEMS' || fresh.mode === 'SPLIT') &&
           st === 'SUCCESS' && !queuedResult && res.status === 'OPEN' && res.total === opened.total &&
           left === amountsOf(opened).remaining - amount) {
         setConfirmedItem({ ticketId: res.id, version: res.version, paymentId: fresh.id, remaining: left });
@@ -1460,7 +1460,7 @@ export function usePayments(d: PaymentDeps) {
           onDone={(x) => {
             setWait(null);
             const paid = x.payments.find(row => row.id === wait.paymentId);
-            if (wait.retry?.intent.mode === 'ITEMS' && paid?.status === 'SUCCESS' && paid.amount === wait.retry.intent.amount &&
+            if ((wait.retry?.intent.mode === 'ITEMS' || wait.retry?.intent.mode === 'SPLIT') && paid?.status === 'SUCCESS' && paid.amount === wait.retry.intent.amount &&
                 x.status === 'OPEN' && x.total === wait.retry.ticket.total &&
                 amountsOf(x).remaining === amountsOf(wait.retry.ticket).remaining - paid.amount) {
               setConfirmedItem({ ticketId: x.id, version: x.version, paymentId: paid.id, remaining: amountsOf(x).remaining });

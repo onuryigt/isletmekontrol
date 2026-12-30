@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@mui/material/styles';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
@@ -7,17 +7,19 @@ import { makeTheme } from '../../../theme';
 import { PaymentScreen, type PaymentScreenProps } from './PaymentScreen';
 import { type Method, paySettings } from './paymentModel';
 
-function mount() {
+function mount(extraItem = false) {
   const actor = userEvent.setup();
   const choose = vi.fn();
   const cash: Method = { id: 'cash', name: 'Nakit', kind: 'CASH' };
   const card: Method = { id: 'card', name: 'Kredi kartı', kind: 'CARD', allowTip: true };
   function view(online: boolean, total = 7500, version = 1, gross = total, confirmedItem?: PaymentScreenProps['confirmedItem'], paymentId?: string) {
+    const toast = extraItem ? 6000 : total;
     const ticket = {
       id: 'ticket', status: 'OPEN', number: 1, version,
       total: paymentId ? 7500 : total, remaining: total, paidTotal: paymentId ? 7500 - total : 0, pendingTotal: 0,
       payments: paymentId ? [{ id: paymentId, amount: 7500 - total, status: 'SUCCESS', mode: 'ITEMS', name: 'Nakit', createdAt: '2026-01-01T10:00:00Z' }] : [],
-      lines: [{ id: 'line', name: 'Tost', kind: 'ITEM', quantity: 1, children: [], total: gross, displayTotal: gross, unitPrice: gross, netTotal: total }],
+      lines: [{ id: 'line', name: 'Tost', kind: 'ITEM', quantity: 1, children: [], total: extraItem ? toast : gross, displayTotal: extraItem ? toast : gross, unitPrice: extraItem ? toast : gross, netTotal: toast },
+        ...(extraItem ? [{ id: 'tea', name: 'Çay', kind: 'ITEM', quantity: 1, children: [], total: total - toast, displayTotal: total - toast, unitPrice: total - toast, netTotal: total - toast }] : [])],
     } as unknown as Ticket;
     return <ThemeProvider theme={makeTheme('dark')}>
       <PaymentScreen open confirmedItem={confirmedItem} ticket={ticket} methods={[cash, card].map(method => ({ method, disabled: null }))}
@@ -103,4 +105,20 @@ it.each([
   rerender(view(true, 3750, 2, 7500, proof, 'mine'));
   await actor.keyboard('{F8}{F9}');
   expect(choose).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('tam kalem seçimi değişen bakiyenin tamamına dönüşmez (kesinti %s)', async cut => {
+  const { actor, choose, cash, rerender, view } = mount(true);
+  const select = () => actor.click(screen.getByRole('checkbox', { name: /^Tost,/ }));
+  await select();
+  if (cut) rerender(view(false));
+  rerender(view(true, 8000, 2));
+  await actor.keyboard('{F8}{F9}');
+  fireEvent.keyDown(window, { key: 'Enter' });
+  expect(choose).not.toHaveBeenCalled();
+  await select();
+  await actor.keyboard('{F8}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(cash, expect.objectContaining({
+    mode: 'ITEMS', amount: 6000, lines: [{ lineId: 'line', quantity: 1 }],
+  }), 0);
 });

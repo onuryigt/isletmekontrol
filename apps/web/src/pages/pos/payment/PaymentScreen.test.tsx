@@ -545,6 +545,9 @@ describe('ödeme ekranı (POS-5)', () => {
     await waitFor(() => expect(srv.pays()).toEqual([expect.objectContaining({
       splitLabel: 'Kişi 2', mode: 'SPLIT', amount: 1500, lines: [{ lineId: 'line-Çay', quantity: 1 }],
     })]));
+    await waitFor(() => expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺15,00'));
+    await waitFor(() => expect(within(ps).getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    expect(within(ps).queryByText(/Bağlantı veya adisyon değişti/)).toBeNull();
   }, 30000);
 
   it('pay değişince ilk kişinin bahşişi ikinci kişinin kart komutuna eklenmez', async () => {
