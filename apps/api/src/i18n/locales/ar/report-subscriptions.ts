@@ -40,5 +40,13 @@ const dict: Record<string, string> = {
   "Özet hazırlanamadı.": "تعذر إعداد الملخص.",
   "Raporun işletmesini ve şubesini aboneliğin kapsamından seçin.": "اختر منشأة التقرير وفرعه من نطاق الاشتراك.",
   "Gönderilen dosya, artık görme izniniz olmayan bilgiler içeriyor.": "يحتوي الملف المرسل على معلومات لم يعد لديك إذن لعرضها.",
+  "Stok tüketimi": "استهلاك المخزون",
+  "Sayım farkları": "فروق الجرد",
+  "Dönemde satıştan düşen, zayi olan ve sayımda eksik çıkan malzeme, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.": "المواد المخصومة بالمبيعات والهالكة والناقصة في الجرد خلال الفترة، بالكمية والمبلغ لكل فرع. تُكتب فقط للمستلمين المسموح لهم بعرض المخزون.",
+  "Dönemde sayımda eksik ya da fazla çıkan ürünler, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.": "المنتجات الناقصة أو الزائدة في الجرد خلال الفترة، بالكمية والمبلغ لكل فرع. تُكتب فقط للمستلمين المسموح لهم بعرض المخزون.",
+  "fiyatı bilinmeyen {n} ürün hariç": "باستثناء منتجات غير معروفة السعر: {n}",
+  "{n} satır daha var; tamamı stok raporlarındadır.": "{n} صفوف أخرى؛ القائمة الكاملة في تقارير المخزون.",
+  "Bu dönemde sayım farkı yok.": "لا فروق جرد في هذه الفترة.",
+  "Bu dönemde stok tüketimi yok.": "لا استهلاك للمخزون في هذه الفترة.",
 };
 export default dict;

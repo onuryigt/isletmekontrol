@@ -177,6 +177,31 @@ describe('süzgeçli, aylık ve stoklu rapor aboneliği', () => {
       await remove(s.id);
     });
 
+    it('tüketim ve sayım farkı dönemin hareketlerinden gelir; stoğu görmeyen alıcıya yazılmaz', async () => {
+      const wh = (await api(A).get('/stock/warehouses').expect(200)).body.items.find((w: { branchId: string }) => w.branchId === A.branchId).id;
+      const bean = (await api(A).get('/stock/products').query({ businessId: A.businessId }).expect(200)).body.items.find((p: { name: string }) => p.name === 'Çekirdek');
+      const reasonId = (await api(A).get('/stock/waste-reasons').query({ businessId: A.businessId }).expect(200)).body.items[0].id;
+      const waste = (businessDate: string, quantity: number) => api(A).post('/stock/wastes').send({ warehouseId: wh, wasteDate: businessDate, lines: [{ productId: bean.id, quantity, unitId: bean.unitId ?? bean.unit.id, reasonId }] }).expect(201);
+      await waste(yesterday, 0.5);
+      await waste(new Date(Date.parse(yesterday) - 3 * DAY).toISOString().slice(0, 10), 0.25);
+      await db.query(
+        `INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, unit_cost, business_date, source_type, created_by_name)
+         SELECT gen_random_uuid(), account_id, business_id, branch_id, warehouse_id, product_id, 'COUNT_CORRECTION', -0.3, balance_after - 0.3, -0.3, entered_unit_id, unit_cost, business_date, 'COUNT', 'Deneme'
+         FROM stock_movements WHERE account_id = $1 AND type = 'WASTE' AND business_date = $2::date`,
+        [A.accountId, yesterday],
+      );
+      const s = await create({ sections: ['totals', 'stockUsage', 'stockCounts'], memberIds: [ownerMember, sales.membershipId, stock.membershipId, narrow.membershipId], branchId: null });
+      const out = await run(s);
+      for (const p of [A, stock]) {
+        expect(to(out, p)!.text).toContain('Çekirdek · 0,8 kg · 80,00 TL');
+        expect(to(out, p)!.text).toContain('Çekirdek · -0,3 kg · -30,00 TL');
+      }
+      expect(to(out, sales)!.text + to(out, sales)!.html).not.toMatch(/tüketim|sayım|çekirdek/i);
+      expect(to(out, narrow)!.text).toContain('Bu dönemde stok tüketimi yok.');
+      expect(to(out, narrow)!.text).not.toContain('Çekirdek');
+      await remove(s.id);
+    });
+
     it('izin sonradan kalkarsa o anki yetki geçerlidir', async () => {
       const s = await create({ sections: ['totals', 'stockOnHand'], memberIds: [stock.membershipId, sales.membershipId] });
       await db.query(`DELETE FROM role_permissions WHERE role_id = $1`, [stock.roleId]);

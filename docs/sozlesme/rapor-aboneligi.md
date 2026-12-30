@@ -51,7 +51,7 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran değişmeden çalışır: yeni
 
 ## Alıcının yetkisi
 
-İçerik her alıcı için onun o anki izniyle hazırlanır; görmediği bölüm ve rapor hiç yazılmaz. `GET /report-subscriptions/recipients` satırında `canSeeSales` yanında `canSeeStock` gelir. Yalnız stok izni olan kişi, stok bölümü (`stockCritical`, `stockOnHand`) seçili abonelikte alıcı olabilir. Hesap dışı adrese aboneliği kaydedenin izniyle gider.
+İçerik her alıcı için onun o anki izniyle hazırlanır; görmediği bölüm ve rapor hiç yazılmaz. `GET /report-subscriptions/recipients` satırında `canSeeSales` yanında `canSeeStock` gelir. Yalnız stok izni olan kişi, stok bölümü (anahtarı `stock` ile başlayanlar) seçili abonelikte alıcı olabilir. `stockCritical` ve `stockOnHand` gönderim anını, `stockUsage` (tüketim) ve `stockCounts` (sayım farkı) aboneliğin dönemini yazar. Hesap dışı adrese aboneliği kaydedenin izniyle gider.
 
 Önizleme (taslak ve `GET /report-subscriptions/:id/preview`) önizleyen kişinin izniyledir ve iki yeni alan döner: `hiddenSections: ["stockOnHand"]` ve `report: { "title", "filename", "bytes", "rows", "attached", "error" }`. `attached: false` dosyanın e-postaya sığmadığını ve yalnız panelden ineceğini söyler.
 

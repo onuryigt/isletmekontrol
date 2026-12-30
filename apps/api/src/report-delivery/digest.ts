@@ -8,13 +8,16 @@
  */
 import { t, type Lang } from '../i18n/dictionary';
 import { moneyHead, moneyUnit } from '../sales/currency';
-import { criticalRows, type StockDigestRow } from '../stock/stock-digest';
+import { countRows, criticalRows, type StockDigestRow, type StockPeriodRow, usageRows, usedQuantity } from '../stock/stock-digest';
 
-export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise', 'budget', 'mobile', 'chart', 'alerts', 'stockCritical', 'stockOnHand'] as const;
+export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise', 'budget', 'mobile', 'chart', 'alerts', 'stockCritical', 'stockOnHand', 'stockUsage', 'stockCounts'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
+/** Yalnız stok görme izni isteyen bölümler. */
+export const isStockSection = (key: string) => key.startsWith('stock');
+
 /** Satış görme izni isteyen bölümler; stok bölümleri yalnız stok izni ister. */
-export const SALES_SECTIONS: ReadonlySet<SectionKey> = new Set(SECTION_KEYS.filter((k) => k !== 'stockCritical' && k !== 'stockOnHand'));
+export const SALES_SECTIONS: ReadonlySet<SectionKey> = new Set(SECTION_KEYS.filter((k) => !isStockSection(k)));
 
 export const SECTION_CATALOG: { key: SectionKey; label: string; description: string }[] = [
   { key: 'totals', label: 'Ciro özeti', description: 'Net ciro, fiş sayısı, ortalama hesap, indirim, iptal ve iade; önceki döneme göre değişim.' },
@@ -33,6 +36,8 @@ export const SECTION_CATALOG: { key: SectionKey; label: string; description: str
   { key: 'alerts', label: 'Eşik uyarıları', description: 'Olağandışı ikram yapan personel-günler, saat başı cirosu alt eşiğin altında kalan personel ve planlanan–gerçekleşen çalışma farkı eşiği aşan kişiler (Satış raporu eşikleri). Uyarı yoksa "uyarı yok" yazar.' },
   { key: 'stockCritical', label: 'Kritik stok', description: 'Kritik seviyenin altına düşen ürünler, şube şube: kalan miktar ve kritik seviye. Yalnız stok görme izni olan alıcıya yazılır.' },
   { key: 'stockOnHand', label: 'Eldeki stok', description: 'Şubelerdeki ürün miktarları ve son alış fiyatıyla değerleri, gönderildiği andaki durumla. Yalnız stok görme izni olan alıcıya yazılır.' },
+  { key: 'stockUsage', label: 'Stok tüketimi', description: 'Dönemde satıştan düşen, zayi olan ve sayımda eksik çıkan malzeme, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.' },
+  { key: 'stockCounts', label: 'Sayım farkları', description: 'Dönemde sayımda eksik ya da fazla çıkan ürünler, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.' },
 ];
 
 export const FREQUENCIES = ['DAILY', 'WEEKLY', 'MONTHLY'] as const;
@@ -183,6 +188,8 @@ export interface DigestData {
   mobile?: DigestMobileRow[] | null;
   /** Stok satırları (şube × ürün); stok bölümü seçilmediyse ya da izin yoksa boş. */
   stock?: StockDigestRow[] | null;
+  /** Dönemin tüketimi ve sayım farkı (şube × ürün); bölümü seçilmediyse ya da izin yoksa boş. */
+  stockPeriod?: StockPeriodRow[] | null;
   /** Alıcının görme izni olmayan bölümler: e-postaya ve eklere hiç yazılmaz. */
   hidden?: SectionKey[];
 }
@@ -278,6 +285,30 @@ function stockBlock(key: 'stockCritical' | 'stockOnHand', rows: StockDigestRow[]
   };
 }
 
+/** Dönem bölümü: tüketim ya da sayım farkı. Tutarı bilinmeyen satır toplama girmez, toplamın yanında yazılır. */
+function stockPeriodBlock(key: 'stockUsage' | 'stockCounts', all: StockPeriodRow[], lang: Lang): Block {
+  const counts = key === 'stockCounts';
+  const list = counts ? countRows(all) : usageRows(all);
+  const value = (r: StockPeriodRow) => (counts ? r.countedValue : r.usedValue);
+  const amount = (r: StockPeriodRow) => {
+    const n = counts ? r.counted : usedQuantity(r);
+    return `${counts && n > 0 ? '+' : ''}${qty(n)} ${r.unit}`;
+  };
+  const total = [...new Set(list.map((r) => r.currency))].map((c) => moneyText(list.reduce((sum, r) => sum + (r.currency === c ? (value(r) ?? 0) : 0), 0), moneyUnit(c))).join(' + ');
+  const unpriced = list.filter((r) => value(r) === null).length;
+  const more = list.length - STOCK_ROWS;
+  return {
+    title: counts ? t(lang, 'Sayım farkları') : t(lang, 'Stok tüketimi'),
+    head: [t(lang, 'Şube'), t(lang, 'Ürün'), counts ? t(lang, 'Sayım farkı') : t(lang, 'Tüketim'), t(lang, 'Tutar')],
+    rows: [
+      ...(list.length > 1 ? [[t(lang, 'Toplam'), unpriced ? t(lang, 'fiyatı bilinmeyen {n} ürün hariç', { n: unpriced }) : '', '', total]] : []),
+      ...list.slice(0, STOCK_ROWS).map((r) => { const v = value(r); return [r.branch, r.name, amount(r), v === null ? '—' : moneyText(v, moneyUnit(r.currency))]; }),
+      ...(more > 0 ? [[t(lang, '{n} satır daha var; tamamı stok raporlarındadır.', { n: more }), '', '', '']] : []),
+    ],
+    empty: counts ? t(lang, 'Bu dönemde sayım farkı yok.') : t(lang, 'Bu dönemde stok tüketimi yok.'),
+  };
+}
+
 const writes = (data: DigestData, key: SectionKey) => !data.hidden?.includes(key);
 
 function blocks(data: DigestData, sections: SectionKey[], lang: Lang = 'tr'): Block[] {
@@ -289,6 +320,10 @@ function blocks(data: DigestData, sections: SectionKey[], lang: Lang = 'tr'): Bl
     if (!sections.includes(key) || !writes(data, key) || (key === 'budget' && data.budgetHidden)) continue;
     if (key === 'stockCritical' || key === 'stockOnHand') {
       if (data.stock) out.push(stockBlock(key, data.stock, lang));
+      continue;
+    }
+    if (key === 'stockUsage' || key === 'stockCounts') {
+      if (data.stockPeriod) out.push(stockPeriodBlock(key, data.stockPeriod, lang));
       continue;
     }
     if (key === 'totals') {
@@ -550,6 +585,13 @@ export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'sco
     const widths = [24, 24, 14, 32, 20, 12, 8, 14, 14, 12];
     if (on('stockCritical')) sheets.push({ name: t(lang, 'Kritik stok'), widths, rows: [headRow, ...criticalRows(data.stock).map(row)] });
     if (on('stockOnHand')) sheets.push({ name: t(lang, 'Eldeki stok'), widths, rows: [headRow, ...data.stock.map(row)] });
+  }
+  if (data.stockPeriod) {
+    const lead = [t(lang, 'İşletme'), t(lang, 'Şube'), t(lang, 'Stok kodu'), t(lang, 'Ürün'), t(lang, 'Kategori'), t(lang, 'Birim')];
+    const leadOf = (r: StockPeriodRow) => [r.business, r.branch, r.code, r.name, r.category, r.unit];
+    const value = (v: number | null) => (v === null ? null : tl(v));
+    if (on('stockUsage')) sheets.push({ name: t(lang, 'Stok tüketimi'), widths: [24, 24, 14, 32, 20, 8, 14, 12, 14, 14, 14, 12], rows: [[...lead, t(lang, 'Satıştan düşen'), t(lang, 'Zayi'), t(lang, 'Sayım farkı'), t(lang, 'Tüketim'), t(lang, 'Tutar'), t(lang, 'Para birimi')], ...usageRows(data.stockPeriod).map((r) => [...leadOf(r), r.sold, r.waste, r.counted, usedQuantity(r), value(r.usedValue), r.currency])] });
+    if (on('stockCounts')) sheets.push({ name: t(lang, 'Sayım farkları'), widths: [24, 24, 14, 32, 20, 8, 14, 14, 12], rows: [[...lead, t(lang, 'Sayım farkı'), t(lang, 'Tutar'), t(lang, 'Para birimi')], ...countRows(data.stockPeriod).map((r) => [...leadOf(r), r.counted, value(r.countedValue), r.currency])] });
   }
   return sheets;
 }

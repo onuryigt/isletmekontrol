@@ -57,7 +57,7 @@ function toDraft(s: ReportSubscription | null, preset?: Partial<SubscriptionDraf
 }
 
 /** Stok bölümleri satış izni istemez; yalnız stok gören kişi de alabilir. */
-const isStock = (section: string) => section === 'stockCritical' || section === 'stockOnHand';
+const isStock = (section: string) => section.startsWith('stock');
 
 export function SubscriptionDialog({ initial, preset, onSaved, onClose }: { initial: ReportSubscription | null; preset?: Partial<SubscriptionDraft>; onSaved?(): void; onClose(): void }) {
   const access = useAccess();
