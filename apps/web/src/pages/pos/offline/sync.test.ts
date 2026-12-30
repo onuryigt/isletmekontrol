@@ -204,10 +204,15 @@ describe('Kesintide tutar uyuşmazlığı', () => {
     }
   });
 
-  for (const type of ['DISCOUNT', 'VOID_LINE', 'TREAT', 'WASTE_LINE'] as const) {
-    it.each([true, false])('tek deneme ve korunan nakit (adisyon döndü: %s) · ' + type, async withTicket => {
+  const lineId = uuid();
+  for (const cmd of [
+    { type: 'DISCOUNT', lineId, offlineAmount: 1500 },
+    { type: 'VOID_LINE', lineId, offlineAmount: 1500 },
+    { type: 'TREAT', lineId, offlineAmount: 1500 },
+    { type: 'WASTE_LINE', lineId, offlineAmount: 1500 },
+  ] as const) {
+    it.each([true, false])('tek deneme ve korunan nakit (adisyon döndü: %s) · ' + cmd.type, async withTicket => {
       const s = setup();
-      const cmd = { type, lineId: uuid(), offlineAmount: 1500 };
       const { id } = await s.openOffline([cmd, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 10000 }]);
       const [, op, cash] = s.outbox.entries();
       s.srv.st.replaySupported = false;
