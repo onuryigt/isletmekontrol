@@ -26,7 +26,7 @@ export function useLanguage() {
   const scope = useContext(LanguageScope);
   const enabled = scope.languages?.length ? scope.languages : POS_LANGUAGES;
   const storage = scope.id ? key + '.' + scope.id : key;
-  const language = useSyncExternalStore(subscribe, () => terminalLanguage(scope.id, enabled));
+  const language = useSyncExternalStore(subscribe, () => terminalLanguage(scope.id, scope.languages));
   const t = useCallback((tr: string, english: string) => translate(language, tr, english), [language]);
   return {
     language, enabled, en: language === 'en', t,
