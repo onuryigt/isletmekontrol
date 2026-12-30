@@ -30,7 +30,7 @@ import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPi
 import { OfflineRuntime } from './offline/runtime';
 import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
-import { LanguageScope, useLanguage } from './terminalLanguage';
+import { LanguageScope, terminalLanguage, useLanguage } from './terminalLanguage';
 import { DemoLabel } from '../../components/DemoNotice';
 import type { Destination } from './TerminalTools';
 import { shellNav } from './PosShell';
@@ -150,6 +150,8 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   const [pinAttempt, setPinAttempt] = useState(0);
   const [pinStatus, setPinStatus] = useState<{ terminalId: string; reload: number; offline: boolean; available: Record<string, OfflineAvailability> | null }>();
 
+  const homeRef = useRef(home);
+  homeRef.current = home;
   const tokenRef = useRef(deviceToken);
   tokenRef.current = deviceToken;
   const sessionRef = useRef(session?.sessionToken ?? null);
@@ -158,7 +160,19 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   const rt = useMemo(
     () =>
       new OfflineRuntime({
-        fetchImpl,
+        fetchImpl: (input, init) => {
+          const send = fetchImpl ?? fetch;
+          const current = homeRef.current;
+          // İlk tanıma öncesinde başka bir terminalin tercihini kullanma.
+          if (!current || typeof input !== 'string' || !input.startsWith(API_BASE + '/pos/')) return send(input, init);
+          const language = terminalLanguage(current.terminal.id, current.settings?.settings?.languages);
+          const existing = init?.headers;
+          const headers = existing instanceof Headers || Array.isArray(existing)
+            ? Object.fromEntries(new Headers(existing).entries()) : { ...existing };
+          for (const key of Object.keys(headers)) if (key.toLowerCase() === 'accept-language') delete headers[key];
+          headers['Accept-Language'] = language;
+          return send(input, { ...init, headers });
+        },
         apiBase: API_BASE,
         idbFactory,
         backoffBaseMs: retryDelays?.[0],
