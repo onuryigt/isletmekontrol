@@ -200,6 +200,7 @@ const dict: Dictionary = {
   '{n}. bölüm': 'القسم {n}',
   '{n}. satır, kayıtlı ad {ad}': 'الصف {n}، الاسم المحفوظ {ad}',
   '{n}. sıra': 'رقم {n}',
+  '{n}. sipariş': 'الطلب {n}',
   '{n}. sütun': 'العمود {n}',
   '{name} (belgedeki adla aynı)': '{name} (الاسم نفسه في المستند)',
   '{name} fiyatlarını karşılaştır': 'مقارنة أسعار {name}',

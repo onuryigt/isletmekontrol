@@ -76,6 +76,7 @@ import {
   PAY_STATES,
   productKeys,
   productsParam,
+  readReportColumns,
   type ReportCol,
   type ReportLink,
   type ReportOptions,
@@ -95,6 +96,7 @@ import {
   visibleColumns,
   withColumns,
   withQtyImpact,
+  writeReportColumns,
 } from '../../../lib/salesReports';
 import { amountRange, SALE_MARKS, SALE_SEARCH_PARAMS, searchAmount } from '../../../lib/saleSearch';
 import { useDebounced } from '../../../lib/useDebounced';
@@ -656,7 +658,7 @@ export function SalesReportPage() {
   const asked = new URLSearchParams(params);
   if (!found?.allTime) asked.delete('allTime');
   const qs = reportQs(asked, slug);
-  const { accountId } = useSession();
+  const { accountId, user } = useSession();
   const scope = JSON.stringify([accountId, slug, qs]);
   const [conflict, setConflict] = useState<{ scope: string; error: unknown }>();
   useEffect(() => setConflict(undefined), [scope]);
@@ -694,6 +696,27 @@ export function SalesReportPage() {
     if (slug === 'matrix' && next.get('measure') === 'quantity' && !itemScope(next)) next.delete('measure');
     if (!('offset' in patch)) next.delete('offset');
     setParams(next, { replace: true });
+  };
+
+  // Son sütun seçimi, rapor sütunsuz adresle (menüden) açılınca bir kez geri gelir. Adresteki seçim önceliklidir.
+  const columnScope = accountId && user ? `${accountId}.${user.id}.${slug}` : null;
+  const plainView = !VIEW_FIELDS.some((k) => params.get(k));
+  const restoredFor = useRef<string | null>(null);
+  const reportColumns = report.data?.slug === slug && !report.isPlaceholderData && entry?.exportFormats ? report.data?.columns : undefined;
+  useEffect(() => {
+    if (!columnScope || !reportColumns || restoredFor.current === columnScope) return;
+    restoredFor.current = columnScope;
+    if (!plainView || params.get('columns')) return;
+    const saved = readReportColumns(columnScope);
+    const kept = reportColumns.filter((c, i) => i === 0 || saved.includes(c.key)).map((c) => c.key);
+    if (kept.length < 2 || kept.length === reportColumns.length) return;
+    const next = new URLSearchParams(params);
+    next.set('columns', productsParam(kept));
+    setParams(next, { replace: true });
+  }, [columnScope, reportColumns, plainView, params, setParams]);
+  const chooseColumns = (next: string | undefined) => {
+    if (columnScope && plainView) writeReportColumns(columnScope, productKeys(next));
+    set({ columns: next });
   };
 
   const costRequested = slug === 'sell-counts' && params.get('cost') === 'yes';
@@ -779,7 +802,7 @@ export function SalesReportPage() {
           <ExportButtons key={scope} onMixedCurrency={onMixedCurrency} path={`/sales-reports/${entry.slug}/export${fileQs ? `?${fileQs}` : ''}`} name={`satis-${entry.slug}`} pdf={can(access.data, 'SALES_VIEW') && entry.exportFormats?.includes('pdf')} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
           <BackgroundExportButton slug={entry.slug} qs={fileQs} formats={entry.exportFormats} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
           {entry.exportFormats && !entry.hidden && <SubscribeReportButton slug={entry.slug} title={entry.title} qs={fileQs} />}
-          {entry.exportFormats && report.data && <ColumnsButton columns={localizeReport(report.data).columns} value={columns} onChange={(next) => set({ columns: next })} />}
+          {entry.exportFormats && report.data && <ColumnsButton columns={localizeReport(report.data).columns} value={columns} onChange={chooseColumns} />}
           <Button size="small" variant="outlined" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!data || report.isPlaceholderData || data.rows.length === 0}>
             {translate('Yazdır / PDF')}
           </Button>

@@ -264,6 +264,53 @@ describe('rapor sayfası', () => {
     expect(await screen.findByText('Rapor aboneliği kuruldu.')).toBeInTheDocument();
   });
 
+  it('sütun seçimi rapor menüden yeniden açılınca geri gelir; tümü seçilince unutulur', async () => {
+    const first = page();
+    await first.user.click(await screen.findByRole('button', { name: 'Sütunlar' }));
+    await first.user.click(within(await screen.findByRole('dialog', { name: 'Sütunları seçin' })).getByLabelText('Net'));
+    await first.user.click(screen.getByRole('button', { name: 'Uygula' }));
+    await screen.findByRole('button', { name: 'Sütunlar (2/3)' });
+    first.unmount();
+
+    const second = page();
+    expect(await screen.findByRole('button', { name: 'Sütunlar (2/3)' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Net' })).toBeNull();
+    // Dosya da ekrandaki sütunlarla iner; rapor yeniden istenmez.
+    await second.user.click(screen.getByRole('button', { name: 'PDF indir' }));
+    await waitFor(() => expect(second.api.find('GET', '/sales-reports/ledger/export')[0]?.query.get('columns')).toBe('branch,pf_a%2Cb'));
+    expect(second.api.find('GET', '/sales-reports/ledger')).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sütunlar (2/3)' })).toBeEnabled());
+    await second.user.click(screen.getByRole('button', { name: 'Sütunlar (2/3)' }));
+    await second.user.click(await screen.findByRole('button', { name: 'Tümünü seç' }));
+    await second.user.click(screen.getByRole('button', { name: 'Uygula' }));
+    expect(await screen.findByRole('columnheader', { name: 'Net' })).toBeInTheDocument();
+    second.unmount();
+
+    page();
+    expect(await screen.findByRole('columnheader', { name: 'Net' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sütunlar' })).toBeInTheDocument();
+  });
+
+  it('adresteki sütun seçimi hatırlanandan önce gelir; raporda artık olmayan sütun istenmez', async () => {
+    const key = () => Object.keys(localStorage).find((k) => k.startsWith('panel.rapor.sutun.'))!;
+    const first = page();
+    await first.user.click(await screen.findByRole('button', { name: 'Sütunlar' }));
+    await first.user.click(within(await screen.findByRole('dialog', { name: 'Sütunları seçin' })).getByLabelText('Net'));
+    await first.user.click(screen.getByRole('button', { name: 'Uygula' }));
+    await screen.findByRole('button', { name: 'Sütunlar (2/3)' });
+    first.unmount();
+
+    const linked = page('&columns=branch,net');
+    expect(await screen.findByRole('columnheader', { name: 'Net' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Getir, Yemek' })).toBeNull();
+    linked.unmount();
+
+    localStorage.setItem(key(), 'branch,eski');
+    page();
+    expect(await screen.findByRole('columnheader', { name: 'Net' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sütunlar' })).toBeInTheDocument();
+  });
+
   it('eski sunucuda yeni seçimlerin hiçbiri çıkmaz', async () => {
     const { exportFormats: _e, ...old } = entry;
     page('', old);

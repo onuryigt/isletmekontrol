@@ -312,6 +312,26 @@ export function visibleColumns(columns: ReportCol[], selected: string | null): R
   return keys.length ? columns.filter((c, i) => i === 0 || keys.includes(c.key)) : columns;
 }
 
+const columnsKey = (scope: string) => `panel.rapor.sutun.${scope}`;
+
+/** Bu cihazda raporun son seçilen sütunları; seçim yoksa boş. */
+export function readReportColumns(scope: string): string[] {
+  try {
+    return productKeys(localStorage.getItem(columnsKey(scope)));
+  } catch {
+    return [];
+  }
+}
+
+export function writeReportColumns(scope: string, keys: string[]): void {
+  try {
+    if (keys.length) localStorage.setItem(columnsKey(scope), productsParam(keys));
+    else localStorage.removeItem(columnsKey(scope));
+  } catch {
+    /* Depolama kapalıysa seçim yalnız adreste kalır. */
+  }
+}
+
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const shift = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
 

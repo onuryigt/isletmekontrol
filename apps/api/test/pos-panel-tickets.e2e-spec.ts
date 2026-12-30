@@ -81,6 +81,9 @@ describe('POS-5 panelden adisyon düzeltme', () => {
     expect(d.ticket).toMatchObject({ id: t.id, total: 34_000, status: 'OPEN' });
     expect(d.events.map((e: any) => e.type)).toEqual(['OPEN', 'ADD_ITEM', 'ADD_ITEM']);
     expect(d.events[0]).toMatchObject({ actorName: 'Ali Garson', terminalName: 'Kasa', panel: false, label: 'Adisyon açıldı' });
+    // Kasadaki fiş geçmişiyle aynı kayıt: kim, ne zaman, kaçıncı siparişte girdi.
+    expect(d.entries).toEqual(d.ticket.lines.map((l: any) => ({ lineId: l.id, byName: 'Ali Garson', at: expect.any(String), round: 1, deviceTime: false })));
+    expect(d.entries).toHaveLength(2);
     expect(d.refunds).toEqual([]);
     expect(d.paymentMethods).toEqual(expect.arrayContaining([expect.objectContaining({ id: cash.id, kind: 'CASH', terminalType: expect.any(String) })]));
     expect(d.panel).toMatchObject({ closingLocked: false, editable: true, printable: false, can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true } });

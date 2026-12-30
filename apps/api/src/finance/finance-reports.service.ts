@@ -56,10 +56,42 @@ export interface ExportFile {
 /** Başlıktaki "(TL)" raporun birimiyle yazılır. */
 const inCurrency = <C extends { header: string }>(columns: C[], currency: string | null): C[] => columns.map((c) => ({ ...c, header: moneyHead(c.header, currency) }));
 
-function exportFile<T>(format: 'csv' | 'xlsx' | undefined, base: string, sheet: string, columns: CsvColumn<T>[], rows: T[], meta: Record<string, unknown>): ExportFile {
+const NO_DESCRIPTION = 'Açıklama yok';
+
+/** Giderlerin kategoriye ve açıklamaya göre toplamı; ekran ile Excel aynı hesabı kullanır. */
+function expenseSummary(items: { categoryName: string; description: string | null; amount: number }[]) {
+  const byCategory = new Map<string, { name: string; amount: number; count: number }>();
+  for (const i of items) {
+    const c = byCategory.get(i.categoryName) ?? { name: i.categoryName, amount: 0, count: 0 };
+    c.amount += i.amount;
+    c.count++;
+    byCategory.set(i.categoryName, c);
+  }
+  // t-rapor2: açıklamaya göre dağılım (büyük/küçük harf ve boşluk farkı birleşir; açıklamasız ayrı satır).
+  const byDescription = new Map<string, { name: string; amount: number; count: number; categories: Set<string> }>();
+  for (const i of items) {
+    const text = (i.description ?? '').trim().replace(/\s+/g, ' ');
+    const key = text ? text.toLocaleLowerCase('tr') : '';
+    const d = byDescription.get(key) ?? { name: text || NO_DESCRIPTION, amount: 0, count: 0, categories: new Set<string>() };
+    d.amount += i.amount;
+    d.count++;
+    d.categories.add(i.categoryName);
+    byDescription.set(key, d);
+  }
+  const total = items.reduce((a, i) => a + i.amount, 0);
+  return {
+    total,
+    byCategory: [...byCategory.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr')).map((c) => ({ ...c, sharePct: ratioPct(c.amount, total) ?? 0 })),
+    byDescription: [...byDescription.values()]
+      .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr'))
+      .map((d) => ({ name: d.name, amount: d.amount, count: d.count, categories: [...d.categories].sort((a, b) => a.localeCompare(b, 'tr')), sharePct: ratioPct(d.amount, total) ?? 0 })),
+  };
+}
+
+function exportFile<T>(format: 'csv' | 'xlsx' | undefined, base: string, sheet: string, columns: CsvColumn<T>[], rows: T[], meta: Record<string, unknown>, more: { name: string; rows: XlsxCell[][] }[] = []): ExportFile {
   if (format === 'xlsx') {
     const cells: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];
-    return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: sheet, rows: cells }]), meta };
+    return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: sheet, rows: cells }, ...more]), meta };
   }
   return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows), meta };
 }
@@ -653,25 +685,7 @@ export class FinanceReportsService {
     requireAny(access, ['FINANCE_VIEW']);
     return this.db.run(access, async (tx) => {
       const { range, items, byClosing, currency } = await this.closingExpenseRows(tx, access, q);
-      const byCategory = new Map<string, { name: string; amount: number; count: number }>();
-      for (const i of items) {
-        const c = byCategory.get(i.categoryName) ?? { name: i.categoryName, amount: 0, count: 0 };
-        c.amount += i.amount;
-        c.count++;
-        byCategory.set(i.categoryName, c);
-      }
-      // t-rapor2: açıklamaya göre dağılım (büyük/küçük harf ve boşluk farkı birleşir; açıklamasız ayrı satır).
-      const byDescription = new Map<string, { name: string; amount: number; count: number; categories: Set<string> }>();
-      for (const i of items) {
-        const text = (i.description ?? '').trim().replace(/\s+/g, ' ');
-        const key = text ? text.toLocaleLowerCase('tr') : '';
-        const d = byDescription.get(key) ?? { name: text || 'Açıklama yok', amount: 0, count: 0, categories: new Set<string>() };
-        d.amount += i.amount;
-        d.count++;
-        d.categories.add(i.categoryName);
-        byDescription.set(key, d);
-      }
-      const total = items.reduce((a, i) => a + i.amount, 0);
+      const { total, byCategory, byDescription } = expenseSummary(items);
       return {
         currency,
         from: range.from,
@@ -679,10 +693,8 @@ export class FinanceReportsService {
         items,
         total: { amount: total, count: items.length, shortage: byClosing.reduce((a, c) => a + c.shortage, 0), surplus: byClosing.reduce((a, c) => a + c.surplus, 0) },
         byClosing,
-        byCategory: [...byCategory.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr')).map((c) => ({ ...c, sharePct: ratioPct(c.amount, total) ?? 0 })),
-        byDescription: [...byDescription.values()]
-          .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr'))
-          .map((d) => ({ name: d.name, amount: d.amount, count: d.count, categories: [...d.categories].sort((a, b) => a.localeCompare(b, 'tr')), sharePct: ratioPct(d.amount, total) ?? 0 })),
+        byCategory,
+        byDescription,
       };
     });
   }
@@ -703,7 +715,17 @@ export class FinanceReportsService {
       { header: t(lang, 'Günün kasa farkı (TL)'), value: (r) => (r.dayDiff === null ? '' : r.dayDiff / 100) },
     ];
     const rows = [...items].reverse();
-    return exportFile(q.format, `kasa-kapanis-giderleri-${range.from}_${range.to}`, t(lang, 'Kasa giderleri'), inCurrency(columns, currency), rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
+    // Excel'de ekrandaki iki toplam da ayrı sayfadadır; CSV tek tablodur.
+    const sums = expenseSummary(items);
+    const [amountHead] = inCurrency([{ header: t(lang, 'Tutar (TL)') }], currency);
+    const tail = [amountHead.header, t(lang, 'Kayıt sayısı'), t(lang, 'Pay (%)')];
+    const figures = (r: { amount: number; count: number; sharePct: number }): XlsxCell[] => [r.amount / 100, r.count, r.sharePct];
+    const all = { amount: sums.total, count: items.length, sharePct: 100 };
+    const more = items.length ? [
+      { name: t(lang, 'Kategoriler'), rows: [[t(lang, 'Kategori'), ...tail], ...sums.byCategory.map((r) => [r.name, ...figures(r)]), [t(lang, 'Toplam'), ...figures(all)]] },
+      { name: t(lang, 'Açıklamalar'), rows: [[t(lang, 'Açıklama'), t(lang, 'Kategoriler'), ...tail], ...sums.byDescription.map((r) => [r.name === NO_DESCRIPTION ? t(lang, NO_DESCRIPTION) : r.name, r.categories.join(', '), ...figures(r)]), [t(lang, 'Toplam'), '', ...figures(all)]] },
+    ] : [];
+    return exportFile(q.format, `kasa-kapanis-giderleri-${range.from}_${range.to}`, t(lang, 'Kasa giderleri'), inCurrency(columns, currency), rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length }, more);
   }
 
   // -------------------------------------------------------------------------
