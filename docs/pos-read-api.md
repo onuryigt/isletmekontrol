@@ -17,7 +17,7 @@ Hata mesajlarının dilini seçmek için isteğe örneğin `Accept-Language: en`
 
 | Yol | Alanlar ve anlamları |
 |---|---|
-| `/v1/pos/catalog` | Aktif, arşivlenmemiş ve şubede satışa kapatılmamış ürünler. `id`, `productKey`, `code`, `name`, `category`, `saleUnit`, `openPrice`, `taxRate` (yüzde), `listPrice` (varsa şube fiyatı). Liste fiyatı promosyon, zamanlı fiyat, seçenek veya anlık stok garantisi içermez. |
+| `/v1/pos/catalog` | Aktif, arşivlenmemiş ve şubede satışa kapatılmamış ürünler. `id`, `productKey`, `code`, `name`, `category`, `saleUnit`, `openPrice`, `taxRate` (yüzde), `listPrice` (varsa şube fiyatı), `prepMinutes` (ürünün hazırlama süresi, dakika; yazılmamışsa boş). Liste fiyatı promosyon, zamanlı fiyat, seçenek veya anlık stok garantisi içermez. |
 | `/v1/pos/sales` | POS fişleri. `id`, `soldAt`, `orderType`, `total`, `nonRevenueTotal`, `discountTotal`, `tipTotal`, `taxTotal`. Bahşiş fiş toplamından ayrıdır. |
 | `/v1/pos/payments` | Fişe kayıtlı ödeme satırları. `id`, `saleId`, `method`, `amount`, `paidAt`. Bölünmüş ödemede aynı fiş için birden çok satır vardır. Banka mutabakatı için cihaz kayıtlarını ayrıca kontrol edin. |
 | `/v1/pos/products` | Fişteki ürünler. `id`, `saleId`, `productKey`, `name`, `quantity`, `unitPrice`, `total`, `treat`, `nonRevenue`. Geçmiş satıştaki ürün adı ve fiyat korunur. |

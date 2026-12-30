@@ -9,6 +9,7 @@ const LABELS: Record<string, { allergens: string; scan: string; empty: string; h
   en: { allergens: 'Allergens', scan: 'Scan for the live menu', empty: 'No items to show.', hours: 'Hours' },
   de: { allergens: 'Allergene', scan: 'Für die aktuelle Speisekarte scannen', empty: 'Keine Artikel vorhanden.', hours: 'Uhrzeit' },
   fr: { allergens: 'Allergènes', scan: 'Scannez pour voir la carte à jour', empty: 'Aucun produit à afficher.', hours: 'Horaires' },
+  es: { allergens: 'Alérgenos', scan: 'Escanee para ver la carta actualizada', empty: 'No hay productos para mostrar.', hours: 'Horario' },
 };
 
 /** Kategorili, fiyatlı A4 basılı menü. İsteğe bağlı açıklama, alerjen, kalori ve QR kodu. */

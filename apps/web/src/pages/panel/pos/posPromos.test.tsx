@@ -965,3 +965,37 @@ describe('kişiye özel kampanya', () => {
     expect(within(await screen.findByRole('dialog')).queryByRole('combobox', { name: 'Kişiye özel üyeler' })).toBeNull();
   });
 });
+
+describe('kampanyanın müşteri uygulamasındaki görünümü', () => {
+  const access = () => { const a = posAccess(); return { ...a, modules: { POS: true, LOYALTY: true } } as MyAccess; };
+  const list = (promotions: Promotion[]) => ({ business: { id: BUSINESS_ID, name: 'Yılmaz Kafe', timezone: TZ }, promotions });
+  const app = { hidden: false, featured: false, pin: null, text: null, imageUrl: 'https://cdn.example.com/k.webp' };
+  const open = async (p: Promotion, a = access()) => {
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ ...signedInRoutes(a), 'GET /pos/ops/promotions': list([p]), [`PUT /pos/ops/promotions/${p.id}`]: { ok: true } }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Happy hour promosyonunu düzenle' }));
+    const d = within(await screen.findByRole('dialog'));
+    return { d, sent: async () => { fireEvent.click(d.getByRole('button', { name: 'Kaydet' })); await waitFor(() => expect(api.find('PUT', `/pos/ops/promotions/${p.id}`)).toHaveLength(1)); return api.find('PUT', `/pos/ops/promotions/${p.id}`)[0]!.body as { app?: object }; } };
+  };
+
+  it('açıklama, sıra ve öne çıkarma kaydedilir, görsel korunur', async () => {
+    const { d, sent } = await open(promo({ app }));
+    fireEvent.change(d.getByLabelText('Müşteriye açıklama'), { target: { value: ' Her salı ' } });
+    fireEvent.change(d.getByLabelText('Sabit sıra'), { target: { value: '2' } });
+    fireEvent.click(d.getByRole('switch', { name: 'Öne çıkar' }));
+    expect((await sent()).app).toEqual({ hidden: false, featured: true, pin: 2, text: 'Her salı', imageUrl: 'https://cdn.example.com/k.webp' });
+  });
+
+  it('gizlenince görünüm alanları kapanır; kasada uygulanacağı yazar', async () => {
+    const { d, sent } = await open(promo({ app }));
+    fireEvent.click(d.getByRole('switch', { name: 'Uygulamada göster' }));
+    expect(d.getByText('Uygulamada listelenmez; kasada uygulanmaya devam eder.')).toBeVisible();
+    expect(d.queryByLabelText('Sabit sıra')).toBeNull();
+    expect((await sent()).app).toMatchObject({ hidden: true });
+  });
+
+  it('eski sunucuda ve sadakat kapalıyken bölüm çıkmaz, alan gönderilmez', async () => {
+    const { d, sent } = await open(promo());
+    expect(d.queryByText('Müşteri uygulaması')).toBeNull();
+    expect(await sent()).not.toHaveProperty('app');
+  });
+});

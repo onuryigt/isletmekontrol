@@ -118,6 +118,7 @@ const sozluk: Record<string, string> = {
   "Aynı ödeme düğmesi adı iki kez yazılmış.": "اسم زر الدفع نفسه مكتوب مرتين.",
   "Ödeme düğmesindeki yöntem ya da indirim kaldırılmış. Düğmeyi düzenleyin.": "أُزيلت طريقة الدفع أو الخصم الموجود في زر الدفع. عدّل الزر.",
   "Bu kasanın ekranı eski, ayrı fiyatı gösteremiyor. Ekranı yenileyip yeniden deneyin.": "شاشة هذا الصندوق قديمة ولا يمكنها عرض السعر الخاص. حدّث الشاشة وحاول مرة أخرى.",
+  "Bu bölüm size açık değil.": "هذا القسم غير مفتوح لك.",
   "Bu bölüm bu terminalde kapalı.": "هذا القسم غير متاح على هذا الجهاز.",
   "Bu adla bir fiyat listesi var.": "توجد قائمة أسعار بهذا الاسم.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "ليس لديك صلاحية إدارة قوائم أسعار هذه المنشأة.",
@@ -1181,6 +1182,13 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "يوجد حقل بهذا الاسم بالفعل.",
   "Alan bulunamadı.": "لم يتم العثور على الحقل.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "يحتوي الترتيب على حقل لا ينتمي إلى هذه المنشأة.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "نُقل الطلب من صندوق آخر؛ لم تتغير طاولته.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "يجب أن يكون نقل الطاولة أثناء الانقطاع مفعّلاً أو معطّلاً.",
+  "İndirim tutardan büyük olamaz.": "لا يمكن أن يتجاوز الخصم المبلغ.",
+  "Borcun tamamı silinecekse not yazın.": "اكتب ملاحظة لإسقاط الدين بالكامل.",
+  'Seçilen menü bu şubede yok ya da kapalı.': "القائمة المختارة غير موجودة في هذا الفرع أو أنها معطلة.",
+  'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "طلبات الموظفين معطلة في هذا الكشك. حدّث القائمة.",
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "لا يمكن أن يكون إعلان قائمة QR فيديو؛ اختر صورة أو بطاقة منتج.",
 };
 
 export default sozluk;

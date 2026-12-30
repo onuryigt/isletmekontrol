@@ -1,4 +1,4 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { tmsg } from '../../i18n/msg';
 import { MAX_DURATION } from './time';
@@ -88,4 +88,36 @@ export class GuestCardDto {
   @Sent() @Transform(trimText) @IsString() @MaxLength(500) note?: string | null;
   /** Doluysa misafir engellenir, `null` engeli kaldırır. Yalnız POS_GUEST_HISTORY. */
   @Sent() @Transform(trimText) @IsString() @Length(1, 500, { message: tmsg('Engel nedenini yazın (en çok 500 harf).') }) block?: string | null;
+}
+
+/** Misafirin internet sayfası; yalnız satış ekranını yöneten değiştirir. */
+export class ReservationPageDto {
+  @IsBoolean() enabled!: boolean;
+  @IsIn([15, 30, 60]) stepMinutes!: 15 | 30 | 60;
+  /** İstek en geç bu kadar dakika önceden bırakılır. */
+  @IsInt() @Min(0) @Max(10080) noticeMinutes!: number;
+  @IsInt() @Min(1) @Max(180) daysAhead!: number;
+  @IsInt() @Min(1) @Max(50) maxParty!: number;
+  @IsInt() @Min(30) @Max(480) durationMinutes!: number;
+  @IsInt() @Min(0) @Max(360) lastMinutes!: number;
+  /** Misafirin arayacağı numara; sayfada görünür. */
+  @Sent() @Transform(trim) @Matches(/^[+\d][\d ()-]{4,19}$/, { message: tmsg('Geçerli bir telefon girin.') }) phone?: string | null;
+  @Sent() @Transform(trimText) @IsString() @MaxLength(300) note?: string | null;
+  /** Ekranda görülen sürüm; hiç kaydedilmemişse 0. */
+  @IsInt() @Min(0) version!: number;
+}
+
+export class OnlineSlotsDto {
+  @Matches(DAY, { message: tmsg('Gün YYYY-AA-GG biçiminde olmalı.') }) day!: string;
+  @Type(() => Number) @IsInt() @Min(1) @Max(999) partySize!: number;
+}
+
+export class OnlineRequestDto {
+  @Transform(lower) @IsUUID() clientRequestId!: string;
+  @Matches(DAY, { message: tmsg('Gün YYYY-AA-GG biçiminde olmalı.') }) day!: string;
+  @Matches(TIME, { message: tmsg('Saat SS:DD biçiminde olmalı.') }) time!: string;
+  @IsInt() @Min(1) @Max(999) partySize!: number;
+  @Transform(trim) @IsString() @Length(2, 60, { message: tmsg('Adınızı girin (en çok 60 harf).') }) name!: string;
+  @Transform(trim) @IsString() @Length(1, 20, { message: tmsg('Telefonunuzu girin.') }) phone!: string;
+  @Sent() @Transform(trimText) @IsString() @MaxLength(300) note?: string | null;
 }

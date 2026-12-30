@@ -334,6 +334,33 @@ describe('Kioskta üye girişi', () => {
       expect(await balance(m.id)).toBe(2_000);
     });
 
+    it('sipariş takibi ödemeyi mutfak aşamasından ayrı, güncel verir: kasada ödeme ve iade', async () => {
+      const m = await member('Takip Üyesi', 3_000);
+      const s = await signedIn(m, kiosk2);
+      const placed = await order(s, { member: true, loyaltyAmount: 3_000 }, 201, kiosk2);
+      const track = async (id = placed.id, session = s.session) => (await kiosk2.post(path + '/track').send({ session, id }).expect(201)).body;
+      const { number } = placed;
+      expect(await track()).toEqual({ status: 'QUEUED', number, payment: { amount: 3_000, points: 3_000, remaining: 7_000, paid: false, refunded: 0 } });
+      const t = await ticketOf(placed.id);
+      await pay(t.id);
+      expect(await track()).toEqual({ status: 'QUEUED', number, payment: { amount: 3_000, points: 3_000, remaining: 0, paid: true, refunded: 0 } });
+      await db.query(`UPDATE pos_tickets SET refunded_total = 7000 WHERE id = $1`, [t.id]);
+      expect((await track()).payment).toMatchObject({ paid: true, remaining: 0, refunded: 7_000 });
+      // Fiyat gizlenince ödeme de gelmez.
+      await a.save('/menu', { ...menu, showRequestPrice: false });
+      expect(await track()).toEqual({ status: 'QUEUED', number });
+      await a.save('/menu', menu);
+      // Birleşen adisyonun tutarı başka hesabındır.
+      await db.query(`UPDATE pos_tickets SET status = 'MERGED' WHERE id = $1`, [t.id]);
+      expect(await track()).toEqual({ status: 'CLOSED', number, payment: null });
+      await db.query(`UPDATE pos_tickets SET status = 'PAID' WHERE id = $1`, [t.id]);
+
+      // Üyesiz siparişin yanıtı değişmez.
+      const plain = await start(kiosk2);
+      const other = await order(plain, {}, 201, kiosk2);
+      expect(await track(other.id, plain.session)).toEqual({ status: 'QUEUED', number: other.number });
+    });
+
     it('iki kiosk aynı bakiyeyi aynı anda harcayamaz', async () => {
       const m = await member('Yarış Üyesi', 3_000);
       const s1 = await signedIn(m);

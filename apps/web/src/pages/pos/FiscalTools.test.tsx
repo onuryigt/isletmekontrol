@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ApiError } from '../../api/client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { fmtRecordedMoney } from '../../lib/format';
 import { BuyerForm, DocumentList, FiscalBoundary, FiscalTools, Post } from './FiscalTools';
 import type { PosApi } from './posApi';
 import { PosShellContext, usePosShell } from './PosShell';
@@ -24,6 +26,12 @@ it('sağlama anında uyarır, yalnız geçerli VKN için kayıtlı müşteri ile
   expect(screen.getByText(/Deneme dairesi · v3/)).toBeInTheDocument();
   await user.click(screen.getByText('e-Fatura'));
   expect(post).toHaveBeenLastCalledWith('document/t',{taxId:'0123456789',kind:'INVOICE',officeId:'v',title:'Deneme cari',city:'Deneme ili',country:'Türkiye'});
+});
+
+it.each(['EUR', 'USD', 'TRY', undefined, null, '???'])('belge tutarı kayıtlı para birimi ile gösterilir (%s)', currency => {
+  const row = { ...doc, currency };
+  render(<DocumentList rows={[row]} />);
+  expect(screen.getByText(/D-1/).textContent?.trim()).toBe('e-Arşiv · D-1 ' + fmtRecordedMoney(row.amount, currency));
 });
 
 it('ETTN ve başarısız belgenin çözüm metni görünür',()=>{
@@ -164,4 +172,218 @@ it('X-26/02 · yeni cihaz yanıtı sessiz köprünün altı saniyesini uzatmaz',
   expect(screen.getByText('down / ok')).toBeVisible();
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
   expect(screen.getByText('down / down')).toBeVisible();
+});
+
+const company = { taxId: '0123456789', source: 'CUSTOMER', title: 'Deneme Lokantası', city: 'Deneme ili', taxOffice: 'Deneme dairesi' };
+const individual = { taxId: '19090909018', source: 'CUSTOMER', firstName: 'Örnek', lastName: 'Kişi' };
+function openBuyer(data: object, lookup = async (taxId: string) => ({ taxId, taxpayer: false })) {
+  const post = vi.fn(async (path: string, body: { taxId: string }) =>
+    path === 'heartbeat' ? beat : path === 'buyer' ? lookup(body.taxId) : doc);
+  const get = vi.fn().mockResolvedValue({ documents: [], offices, ...data });
+  const api = { fiscal: { post, get } } as unknown as PosApi;
+  render(<FiscalBoundary api={api}><FiscalTools id="t" open={false}/></FiscalBoundary>);
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  return { post, get };
+}
+
+it('birden çok alıcıda seçimden önce sorgulamaz, yalnız seçilenin belge alanlarını gönderir', async () => {
+  const { post } = openBuyer({ buyer: individual, buyers: [individual, company] });
+  const pick = await screen.findByRole('button', { name: /Deneme Lokantası/ });
+  expect(pick).not.toHaveTextContent(company.taxId);
+  expect(screen.getByLabelText('VKN / TCKN')).toHaveValue('');
+  expect(post).not.toHaveBeenCalledWith('buyer', expect.anything());
+  fireEvent.click(pick);
+  expect(await screen.findByDisplayValue(company.title)).toBeInTheDocument();
+  expect(post).toHaveBeenCalledWith('buyer', { taxId: company.taxId });
+  expect(post).not.toHaveBeenCalledWith('document/t', expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  expect(post).toHaveBeenCalledWith('document/t', {
+    taxId: company.taxId, title: company.title, kind: 'ARCHIVE', city: company.city, officeId: 'v', country: 'Türkiye',
+  });
+});
+
+it('belge yanıtı kaybolunca alıcı değişmez, yalnız belge listesi yenilenir', async () => {
+  const { post, get } = openBuyer({ buyers: [company, individual] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  post.mockRejectedValueOnce(new ApiError(0, 'Yanıt yok'));
+  get.mockRejectedValueOnce(new ApiError(0, 'Liste alınamadı'));
+  get.mockResolvedValueOnce({ documents: [doc], offices, buyers: [individual] });
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2), { timeout: 1000 });
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yenile' }));
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.queryByText('Liste alınamadı')).toBeNull();
+  expect(screen.queryByText('Yanıt yok')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'e-Arşiv' })).toBeNull();
+  expect(post.mock.calls.filter(([p]) => p === 'document/t')).toHaveLength(1);
+});
+
+it('kesin belge reddi alıcı alanlarını silmez ve kendiliğinden istek göndermez', async () => {
+  const { post, get } = openBuyer({ buyers: [company] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  post.mockRejectedValueOnce(new ApiError(422, 'Eksik adres'));
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  expect(await screen.findByText('Eksik adres')).toBeVisible();
+  expect(screen.getByDisplayValue(company.title)).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('geç dönen ilk sorgu ikinci alıcının bilgilerini değiştiremez', async () => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  openBuyer({ buyers: [company, individual] }, async taxId => {
+    if (taxId === company.taxId) await pending;
+    return { taxId, taxpayer: false };
+  });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Örnek Kişi/ }));
+  expect(await screen.findByDisplayValue('Örnek')).toBeInTheDocument();
+  await act(async () => release());
+  expect(screen.getByLabelText('VKN / TCKN')).toHaveValue(individual.taxId);
+  expect(screen.queryByDisplayValue(company.title)).toBeNull();
+  expect(screen.getByLabelText('Şehir')).toHaveValue('');
+});
+
+it('tek alıcılı eski yanıttan sonra yeni açılışta kart yetkisi kalktıysa bilgi kalmaz', async () => {
+  const user = userEvent.setup();
+  const { get } = openBuyer({ buyer: company });
+  await user.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  await user.click(screen.getByText('Kapat'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  get.mockResolvedValueOnce({ documents: [], offices, buyer: null, buyers: [] });
+  await user.click(screen.getByText('ÖKC ve belge'));
+  expect(await screen.findByLabelText('VKN / TCKN')).toHaveValue('');
+  expect(screen.queryByText(/Deneme Lokantası/)).toBeNull();
+});
+
+it('aynı vergi numaralı iki adresi ayırır ve önceki adresi yeni belgeye taşımaz', async () => {
+  const { post } = openBuyer({ buyers: [
+    { ...company, district: 'Bornova', address: 'Birinci sokak' },
+    { ...company, district: 'Konak', address: 'İkinci sokak' },
+  ] });
+  fireEvent.click(await screen.findByRole('button', { name: /Bornova/ }));
+  await screen.findByDisplayValue('Birinci sokak');
+  fireEvent.click(screen.getByRole('button', { name: /Konak/ }));
+  await screen.findByDisplayValue('İkinci sokak');
+  expect(screen.queryByDisplayValue('Birinci sokak')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  expect(post).toHaveBeenCalledWith('document/t', expect.objectContaining({ district: 'Konak', address: 'İkinci sokak' }));
+});
+
+it('boş yetkili listede eski tek alıcıyı göstermeden elle girişe izin verir', async () => {
+  const { post } = openBuyer({ buyer: company, buyers: [] });
+  expect(await screen.findByLabelText('VKN / TCKN')).toHaveValue('');
+  expect(screen.queryByText(/Deneme Lokantası/)).toBeNull();
+  expect(post).not.toHaveBeenCalledWith('buyer', expect.anything());
+  expect(screen.getByRole('button', { name: 'e-Arşiv' })).toBeDisabled();
+});
+
+it.each(['ARCHIVE', 'INVOICE'])('başarılı %s belgesinin alıcısı sonradan değiştirilemez, yeniden baskı açık kalır', async kind => {
+  const { post } = openBuyer({ buyer: company, documents: [{ ...doc, kind }] });
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  expect(screen.queryByText(/Deneme Lokantası/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Fişi yazdır' })).toBeEnabled();
+  expect(post).not.toHaveBeenCalledWith('document/t', expect.anything());
+});
+
+it.each([{ kind: 'ADDITION', status: 'OK' }, { kind: 'ARCHIVE', status: 'FAILED' }, { kind: 'INVOICE', status: 'VOID' }])(
+  'önceki $kind $status ise ödenmiş adisyon için fatura seçilebilir', async previous => {
+    openBuyer({ documents: [{ ...doc, ...previous }] });
+    expect(await screen.findByLabelText('VKN / TCKN')).toBeVisible();
+  });
+
+it('başarılı belge yanıtı sonrası liste gecikse de ikinci alıcıyla tekrar düzenleme açılmaz', async () => {
+  const { get } = openBuyer({ buyer: company });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  get.mockResolvedValueOnce({ documents: [], offices, buyer: individual });
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  expect(screen.getByText(/D-1/)).toBeVisible();
+});
+
+it('yeniden deneme başarılıysa listedeki eski başarısız kayıt aynı numarayla tekrar teklif edilmez', async () => {
+  const stale = { ...doc, status: 'FAILED', error: 'Önceki hata' };
+  const { get } = openBuyer({ buyer: company, documents: [stale] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Önceki hata')).toBeNull();
+  expect(screen.getAllByText(/D-1/)).toHaveLength(1);
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+});
+
+it('aynı firmanın fatura etiketini gösterir, alıcı etiketini ve kart bilgilerini belgeye göndermez', async () => {
+  const { post } = openBuyer({ buyer: company, buyers: [
+    { ...company, label: null, kind: 'VKN' },
+    { ...company, label: 'Yazlık şube', kind: 'VKN', email: 'yaz@example.com' },
+  ] });
+  const choice = await screen.findByRole('button', { name: /Yazlık şube/ });
+  expect(choice).not.toHaveTextContent(company.taxId);
+  expect(choice).not.toHaveTextContent('yaz@example.com');
+  fireEvent.click(choice);
+  await screen.findByDisplayValue('yaz@example.com');
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  expect(post).toHaveBeenCalledWith('document/t', {
+    taxId: company.taxId, kind: 'ARCHIVE', title: company.title, city: company.city,
+    officeId: 'v', country: 'Türkiye', email: 'yaz@example.com',
+  });
+});
+
+it('belge gönderilirken kapatıp açmak ikinci alıcı formunu açmaz', async () => {
+  const { post } = openBuyer({ buyers: [company] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  post.mockImplementationOnce(async () => { await pending; return doc; });
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  fireEvent.click(screen.getByText('Kapat'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const button = screen.getByRole('button', { name: 'ÖKC ve belge' });
+  expect(button).toBeDisabled();
+  await act(async () => { release(); await pending; });
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  expect(post.mock.calls.filter(([p]) => p === 'document/t')).toHaveLength(1);
+});
+
+it('alıcı sorgusu kesilince aynı alıcıyı yeniden yazmadan yalnız sorguyu tekrarlar', async () => {
+  const lookup = vi.fn(async (taxId: string) => ({ taxId, taxpayer: false }))
+    .mockRejectedValueOnce(new ApiError(0, 'Sorgu kesildi'));
+  const { post } = openBuyer({ buyers: [company] }, lookup);
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  expect(await screen.findByText('Sorgu kesildi')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'e-Arşiv' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+  expect(await screen.findByDisplayValue(company.title)).toBeVisible();
+  expect(screen.queryByText('Sorgu kesildi')).toBeNull();
+  expect(lookup.mock.calls).toEqual([[company.taxId], [company.taxId]]);
+  expect(post.mock.calls.some(([path]) => path === 'buyer/save' || path.startsWith('document/'))).toBe(false);
+});
+
+it('belge başka alıcıya kesildiyse eski listeyle ikinci belge sunmaz, yalnız kaydı okur', async () => {
+  const { post, get } = openBuyer({ buyers: [company] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  post.mockRejectedValueOnce(new ApiError(409, 'Belge başka alıcıya kesilmiş.', 'POS_DOCUMENT_BUYER'));
+  get.mockResolvedValueOnce({ documents: [], offices, buyers: [company] });
+  get.mockResolvedValueOnce({ documents: [doc], offices });
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yenile' }));
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.getByText('Belge başka alıcıya kesilmiş.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'e-Arşiv' })).toBeNull();
+  expect(post.mock.calls.filter(([path]) => path === 'document/t')).toHaveLength(1);
 });

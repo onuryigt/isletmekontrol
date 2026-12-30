@@ -76,4 +76,36 @@ describe('Android arayan numara bağlantısı', () => {
     await a.save('/caller/' + deviceId + '/revoke', {});
     await device(token).send(event()).expect(401);
   });
+
+  it('beş dakikada yanıtlanmayan arama kaçan aramalara geçer, silinince ya da aynı numaraya dönülünce düşer', async () => {
+    await a.save('/settings', { ...defaults.branch, phone: true });
+    const call = async (phone: string, minutes: number) => {
+      const { id } = (await a.post('/incoming', { phone })).body;
+      await app.get(PrismaService).run(a.owner, tx => tx.posServiceCall.update({ where: { id }, data: { createdAt: new Date(Date.now() - minutes * 60_000) } }));
+      return id as string;
+    };
+    const inbox = async () => (await a.get('/inbox')).body;
+    expect((await inbox()).missedCalls).toEqual([]);
+    const older = await call('05000000001', 90);
+    const newer = await call('05000000002', 6);
+    await call('05000000003', 25 * 60);
+    const live = await call('05000000001', 1);
+    let box = await inbox();
+    expect(box.calls.map((c: any) => c.id)).toEqual([live]);
+    expect(box.missedCalls).toEqual([
+      { id: newer, phone: '905000000002', createdAt: expect.any(String) },
+      { id: older, phone: '905000000001', createdAt: expect.any(String) },
+    ]);
+    expect((await b.get('/inbox')).body.missedCalls).toEqual([]);
+    // Aynı numaranın yeni araması yanıtlanınca eskisi de kapanır; öteki numara kalır.
+    await a.post('/answer/' + live, {});
+    box = await inbox();
+    expect(box.calls).toEqual([]);
+    expect(box.missedCalls.map((c: any) => c.id)).toEqual([newer]);
+    await a.post('/answer/' + newer, {});
+    expect((await inbox()).missedCalls).toEqual([]);
+    await call('05000000002', 10);
+    await a.save('/settings', { ...defaults.branch, phone: false });
+    expect(await inbox()).not.toHaveProperty('missedCalls');
+  });
 });

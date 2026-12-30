@@ -1,4 +1,5 @@
 import { Access, AccessInput, anyBranchWhere } from './access';
+import { PERMISSIONS } from './permissions';
 
 const base: AccessInput = {
   userId: 'u',
@@ -35,6 +36,18 @@ describe('Access', () => {
     const a = make({ permissions: [{ permission: 'BRANCH_UPDATE', scope: 'ACCOUNT' }] });
     expect(a.coversBranch('BRANCH_UPDATE', { id: 'x', businessId: 'y' })).toBe(true);
     expect(a.branchWhere('BRANCH_UPDATE')).toEqual({});
+  });
+
+  it('tek işletmeye daraltılan sahip: öteki işletme, hesap düzeyi izinler ve sahiplik düşer', () => {
+    const owner = make({ isOwner: true, permissions: PERMISSIONS.map((p) => ({ permission: p.key, scope: 'ACCOUNT' as const })) });
+    const a = owner.withinBusiness('b1', 'gorusme', new Set(['AI_USE']));
+    expect([a.isOwner, a.userId, a.membershipId]).toEqual([false, 'gorusme', 'gorusme']);
+    expect([a.coversBusiness('BUSINESS_VIEW', 'b1'), a.coversBusiness('BUSINESS_VIEW', 'b2')]).toEqual([true, false]);
+    expect([a.coversBranch('BRANCH_VIEW', { id: 'x', businessId: 'b1' }), a.coversBranch('BRANCH_VIEW', { id: 'y', businessId: 'b2' })]).toEqual([true, false]);
+    for (const key of ['ROLE_MANAGE', 'ACCOUNT_MANAGE', 'BUSINESS_CREATE', 'AI_USE']) expect(a.has(key)).toBe(false);
+    expect(Object.values(a.permissionMap())).not.toContain('ACCOUNT');
+    // Sahipte bulunmayan izin (kapalı modül, rol) daraltmayla gelmez.
+    expect(make({}).withinBusiness('b1', 'g', new Set()).permissionMap()).toEqual({});
   });
 
   it('işletme kapsamı yalnızca üyenin işletmelerini kapsar', () => {

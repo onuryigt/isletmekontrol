@@ -12,7 +12,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
 import { loadSlots } from './availability.service';
 import { DAY, parseRange } from './dates';
-import { blockingIssues, loadShiftIssues, PersonIssues, relaxWeekly, ShiftIssue, unconfirmedWarnings, warningIssues, weekNotLonger } from './shift-issues';
+import { blockingIssues, loadShiftIssues, PersonIssues, relaxHours, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
 import { parseShiftTimes } from './shift-rules';
 import { ShiftOrigin, shiftOrigins, writtenBy } from './shift-source';
 import { CheckShiftDto, CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
@@ -265,7 +265,7 @@ export class ShiftsService {
       if (dto.stationId) await assertStation(tx, branch.businessId, dto.stationId);
       const stationId = dto.stationId === undefined ? current.stationId : dto.stationId;
       let found = (await loadShiftIssues(tx, [{ membershipId, name: member?.user.fullName }], start, end, branch, [id], stationId)).get(membershipId)!;
-      if (membershipId === current.membershipId && weekNotLonger(current, { startsAt: start, endsAt: end }, branchTimeZone(branch))) found = relaxWeekly(found);
+      if (membershipId === current.membershipId) found = relaxHours(found, current, { startsAt: start, endsAt: end }, branchTimeZone(branch));
       const availability = found.availability;
       const planChanged =
         membershipId !== current.membershipId || start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();

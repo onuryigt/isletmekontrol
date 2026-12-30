@@ -12,11 +12,16 @@ export type Gender = 'FEMALE' | 'MALE';
 export interface Extra { label: string; value: string }
 export const GENDER_TEXT: Record<Gender, string> = { FEMALE: tx('Kadın|cinsiyet'), MALE: tx('Erkek|cinsiyet') };
 export const MAX_EXTRA = 10;
+export const MAX_TAXES = 9;
 export interface CardLinks { code?: string | null; typeId?: string | null; party?: { id: string; name: string } | null; member?: { id: string; name: string; code: string } | null; hasTax?: boolean }
 export interface CardCustomer extends CardLinks {
   id: string; name: string; kind: string; typeId: string | null; createdAt: string; phone: string;
   /** Eski sunucu bunları ve müşteri kodunu döndürmez; o zaman ekranda da çıkmaz. */
   email?: string | null; gender?: Gender | null; extra?: Extra[];
+  /** Ana kayıt dışındaki fatura bilgileri. Eski sunucuda alan yoktur; görme yetkisi yoksa null gelir, `taxCount` kaç kayıt olduğunu söyler. */
+  taxes?: ({ label: string } & CustomerTax)[] | null; taxCount?: number;
+  /** Müşterinin türüne ya da üyesine tanımlanmış açık kampanyalar. */
+  promotions?: { id: string; name: string }[];
   tax: CustomerTax | null; billing: ({ source: 'CUSTOMER' | 'PARTY' } & CustomerTax) | null; memberLinked: boolean; addresses: Address[];
 }
 export interface CardOrder {
@@ -42,16 +47,18 @@ export const TAX_MAX: Record<keyof TaxDraft, number> = { taxId: 40, title: 140, 
 export const taxDraft = (x: CustomerTax | null): TaxDraft =>
   ({ taxId: x?.taxId ?? '', ...Object.fromEntries(TAX_FIELDS.map((k) => [k, x?.[k] ?? ''])) }) as TaxDraft;
 
+export interface TaxEntryDraft { label: string; tax: TaxDraft }
 export interface CardDraft {
   name: string; phone: string;
   /** "t:<tür kimliği>" ya da "k:<serbest metin>". */
   type: string;
   tax: TaxDraft; partyId: string | null; memberId: string | null;
-  code: string; email: string; gender: Gender | ''; extra: Extra[];
+  code: string; email: string; gender: Gender | ''; extra: Extra[]; taxes: TaxEntryDraft[];
 }
 export const cardDraft = (c: CardCustomer): CardDraft => ({
   name: c.name, phone: c.phone, type: c.typeId ? 't:' + c.typeId : 'k:' + c.kind, tax: taxDraft(c.tax), partyId: c.party?.id ?? null, memberId: c.memberLinked ? (c.member?.id ?? null) : null,
   code: c.code ?? '', email: c.email ?? '', gender: c.gender ?? '', extra: c.extra ?? [],
+  taxes: (c.taxes ?? []).map((x) => ({ label: x.label, tax: taxDraft(x) })),
 });
 
 const digits = (v: string) => v.replace(/\D/g, '');
@@ -93,6 +100,29 @@ function taxBody(x: TaxDraft) {
   return { taxId: id.ok ? id.value : x.taxId.trim(), ...Object.fromEntries(TAX_FIELDS.filter((k) => !skip.includes(k) && x[k].trim()).map((k) => [k, x[k].trim()])) };
 }
 
+const entryEmpty = (x: TaxEntryDraft) => !x.label.trim() && taxEmpty(x.tax);
+/** Ek fatura kayıtlarının hataları, satır sırasıyla. Bütünüyle boş satır gönderilmez, hata da vermez. */
+export function taxesErrors(rows: TaxEntryDraft[]): Partial<Record<'label' | keyof TaxDraft, string>>[] {
+  const seen = new Set<string>();
+  return rows.map((x) => {
+    if (entryEmpty(x)) return {};
+    const label = searchKey(x.label);
+    const e: Partial<Record<'label' | keyof TaxDraft, string>> = taxEmpty(x.tax) ? { taxId: tx('Bu alan gerekli.') } : taxErrors(x.tax);
+    if (!label) e.label = tx('Bu alan gerekli.');
+    else if (seen.has(label)) e.label = tx('Bu ad yukarıda var.');
+    seen.add(label);
+    return e;
+  });
+}
+const taxesBody = (rows: TaxEntryDraft[]) => rows.filter((x) => !entryEmpty(x)).map((x) => ({ label: x.label.trim(), ...taxBody(x.tax) }));
+
+/** Ek kaydı ana kayıt yapar; eski ana kayıt unvanıyla ek kayıtlara geçer. */
+export function makeMain(d: CardDraft, i: number): Pick<CardDraft, 'tax' | 'taxes'> {
+  const old = d.tax;
+  const name = (old.title.trim() || [old.firstName.trim(), old.lastName.trim()].filter(Boolean).join(' ') || old.taxId.trim()).slice(0, 40).trim();
+  return { tax: d.taxes[i].tax, taxes: d.taxes.flatMap((x, j) => (j !== i ? [x] : taxEmpty(old) ? [] : [{ label: name, tax: old }])) };
+}
+
 /** Yalnız değişen alanlar: başka ekranda bu arada yapılan değişiklik ezilmez. */
 export function cardChanges(before: CardDraft, d: CardDraft): Record<string, unknown> {
   const body: Record<string, unknown> = {};
@@ -106,5 +136,6 @@ export function cardChanges(before: CardDraft, d: CardDraft): Record<string, unk
   if (d.email.trim().toLowerCase() !== before.email) body.email = d.email.trim() || null;
   if (d.gender !== before.gender) body.gender = d.gender || null;
   if (JSON.stringify(extraBody(d.extra)) !== JSON.stringify(extraBody(before.extra))) body.extra = extraBody(d.extra);
+  if (JSON.stringify(taxesBody(d.taxes)) !== JSON.stringify(taxesBody(before.taxes))) body.taxes = taxesBody(d.taxes);
   return body;
 }

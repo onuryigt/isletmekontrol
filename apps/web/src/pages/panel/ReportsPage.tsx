@@ -41,7 +41,6 @@ import { useAccess, useSession } from '../../lib/session';
 import { RegionBranchSelect } from './BranchFilter';
 import { Bar } from './SalesInsights';
 import {
-  activePreset,
   attendanceHighlights,
   attendanceTiles,
   fulfilment,
@@ -49,6 +48,8 @@ import {
   leaveHighlights,
   leaveTiles,
   presetRange,
+  type RangePreset,
+  shownPreset,
   previousRange,
   punctuality,
   punctualityHighlights,
@@ -154,7 +155,8 @@ export function ReportsPage() {
   const set = (patch: Partial<ReportFilters>) => setFilters((f) => ({ ...f, ...patch }));
   // Seçilen şube öbür ekranlarda da açık kalsın (lib/sharedBranch).
   useSyncSharedBranch(filters.branchId, (id) => set({ branchId: id }), branches.data ? branchList : undefined);
-  const preset = activePreset(filters);
+  const [tapped, setTapped] = useState<RangePreset | null>('last-30');
+  const preset = shownPreset(filters, tapped);
   const openPerson = can(access, 'MEMBER_VIEW') ? (id: string) => navigate(`/panel/kisiler/${id}`) : undefined;
 
   const hrDays = invalid ? 0 : (new Date(`${filters.to}T00:00:00Z`).getTime() - new Date(`${filters.from}T00:00:00Z`).getTime()) / 86_400_000 + 1;
@@ -218,7 +220,7 @@ export function ReportsPage() {
               aria-pressed={preset === p.value}
               color={preset === p.value ? 'primary' : 'default'}
               variant={preset === p.value ? 'filled' : 'outlined'}
-              onClick={() => set(presetRange(p.value))}
+              onClick={() => { setTapped(p.value); set(presetRange(p.value)); }}
             />
           ))}
         </Stack>

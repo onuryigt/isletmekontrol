@@ -118,6 +118,7 @@ const sozluk: Record<string, string> = {
   "Aynı ödeme düğmesi adı iki kez yazılmış.": "Derselbe Name einer Zahlungstaste ist zweimal eingetragen.",
   "Ödeme düğmesindeki yöntem ya da indirim kaldırılmış. Düğmeyi düzenleyin.": "Die Zahlungsart oder der Rabatt der Zahlungstaste wurde entfernt. Bearbeiten Sie die Taste.",
   "Bu kasanın ekranı eski, ayrı fiyatı gösteremiyor. Ekranı yenileyip yeniden deneyin.": "Der Bildschirm dieser Kasse ist veraltet und kann den gesonderten Preis nicht anzeigen. Aktualisieren Sie ihn und versuchen Sie es erneut.",
+  "Bu bölüm size açık değil.": "Dieser Bereich ist für Sie nicht freigegeben.",
   "Bu bölüm bu terminalde kapalı.": "Dieser Bereich ist an diesem Terminal nicht verfügbar.",
   "Bu adla bir fiyat listesi var.": "Es gibt bereits eine Preisliste mit diesem Namen.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "Sie dürfen die Preislisten dieses Betriebs nicht verwalten.",
@@ -1158,6 +1159,13 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "Es gibt bereits ein Feld mit diesem Namen.",
   "Alan bulunamadı.": "Feld nicht gefunden.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "Die Reihenfolge enthält ein Feld, das nicht zu diesem Betrieb gehört.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "Der Bon wurde an einer anderen Kasse verschoben; der Tisch wurde nicht geändert.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "Tischwechsel bei Ausfall muss an oder aus sein.",
+  "İndirim tutardan büyük olamaz.": "Der Rabatt darf den Betrag nicht übersteigen.",
+  "Borcun tamamı silinecekse not yazın.": "Geben Sie eine Notiz ein, um die gesamte Schuld auszubuchen.",
+  'Seçilen menü bu şubede yok ya da kapalı.': "Die gewählte Karte gibt es in dieser Filiale nicht oder sie ist ausgeschaltet.",
+  'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Personalbestellungen sind an diesem Kiosk ausgeschaltet. Laden Sie die Karte neu.",
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "Ein Banner der QR-Karte darf kein Video sein; wählen Sie ein Bild oder eine Produktkarte.",
 };
 
 export default sozluk;

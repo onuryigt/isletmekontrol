@@ -15,6 +15,15 @@ export function ProductFilter({ products, value, onChange }: { products: Map<str
     renderInput={params => <TextField {...params} label={translate('Ürün süzgeci')} placeholder={value.length ? undefined : translate('Bütün ürünler')} />} />;
 }
 
+/** Tek menü varken seçim gösterilmez. Ana menü `main` diye gönderilir. */
+export function MenuFilter({ menus, value, onChange }: { menus: NonNullable<QrReport['menus']>; value: string; onChange: (id: string) => void }) {
+  if (menus.length < 2 && !value) return null;
+  return <label>{translate('Menü')} <select value={value} onChange={e => onChange(e.target.value)}>
+    <option value="">{translate('Bütün menüler')}</option>
+    {menus.map(m => <option key={m.id ?? 'main'} value={m.id ?? 'main'}>{m.id ? m.name : translate('Ana menü')}</option>)}
+  </select></label>;
+}
+
 /** Sunucu ürünleri tıklamaya göre azalan sırada gönderir. */
 export function TopProducts({ products }: { products: QrReport['products'] }) {
   const rows = products.filter(p => p.clicks).slice(0, TOP);

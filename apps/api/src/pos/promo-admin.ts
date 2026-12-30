@@ -30,6 +30,7 @@ import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL,
 import { promoNotesView, promoNoteText } from './promo-note-language';
 import { prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
+import { imageAddress, lockMobileContent } from '../mobile-app/mobile-files';
 import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
@@ -124,6 +125,13 @@ export function promoData(dto: PromotionDto, timezone: string) {
   };
 }
 
+/** Uygulamadaki görünüm; bu alanı bilmeyen eski ekran göndermez, kayıtlı değer kalır. */
+export async function promoApp(tx: Tx, s: { accountId: string; businessId: string }, { app }: PromotionDto) {
+  if (!app) return {};
+  if (app.imageUrl) await lockMobileContent(tx, s.businessId);
+  return { appHidden: app.hidden ?? false, appFeatured: app.featured ?? false, appPin: app.pin ?? null, appText: app.text || null, appImageUrl: await imageAddress(tx, s, app.imageUrl) };
+}
+
 /** Kimlik dizilerinin yabancı anahtarı yok. Koşulun iki yanı da aynı işletmeye ait olmalı. */
 export async function checkPromoScope(tx: Tx, businessId: string, dto: PromotionDto) {
   const sides = (dto.conditions ?? []).flatMap((c) => [c.primary, c.secondary]);
@@ -215,7 +223,7 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
   const held = await usageCounts(tx, businessId, rows.map((r) => r.id));
   const memberIds = [...new Set(rows.flatMap((r) => r.memberIds))];
   const members = new Map((memberIds.length ? await tx.loyaltyMember.findMany({ where: { businessId, id: { in: memberIds } }, select: { id: true, name: true } }) : []).map((m) => [m.id, m]));
-  return rows.map(({ accountId: _a, businessId: _b, ...p }) => {
+  return rows.map(({ accountId: _a, businessId: _b, appHidden, appFeatured, appPin, appText, appImageUrl, ...p }) => {
     const st = promoStatus(p, now, timezone);
     const s = stats.get(p.id) ?? { last30: { ...EMPTY }, allTime: { ...EMPTY } };
     const { archivedAt, ...rest } = p;
@@ -223,6 +231,7 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
     return {
       ...rest,
       kind: promotionKind(p),
+      app: { hidden: appHidden, featured: appFeatured, pin: appPin, text: appText, imageUrl: appImageUrl },
       /** Kişiye özel kampanyanın üyeleri. */
       members: p.memberIds.flatMap((id) => members.get(id) ?? []),
       archived: !!archivedAt,

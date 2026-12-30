@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -238,6 +238,8 @@ describe('cari ve fatura yardımcıları', () => {
     );
     expect(d.lines.map((l) => l.discountShare)).toEqual([900, 300]);
     expect(d).toMatchObject({ lineDiscountTotal: 1000, otvTotal: 500, shippingVat: 400, vatTotal: 2340, grandTotal: 15637 });
+    // Tevkifat: 10.000 TL hizmet, %10 KDV, 5/10.
+    expect(computeInvoice([{ quantity: 1, unitPrice: 1_000_000, vatRate: 10, withholdingRate: 5 }])).toMatchObject({ vatTotal: 100_000, withheldVat: 50_000, grandTotal: 1_050_000 });
     expect(computeInvoice([])).toMatchObject({ subtotal: 0, grandTotal: 0, vatBreakdown: [] });
   });
 
@@ -541,9 +543,45 @@ describe('faturalar', () => {
     await waitFor(() => expect(api.find('POST', '/finance/invoices')).toHaveLength(1));
     const body = api.find('POST', '/finance/invoices')[0].body;
     expect(body).toMatchObject({ branchId: BRANCH_ID, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: 'p1', documentNo: 'A-200', submit: false, discount: 0, shipping: 0, rounding: 0, isReturn: false });
-    expect(body.lines).toEqual([{ productName: 'Süt', quantity: 3, unit: 'adet', unitPrice: 3333, vatRate: 20, vatGroupId: null, vatIncluded: false, discount: 0, otv: 0, tagIds: [] }]);
+    expect(body.lines).toEqual([{ productName: 'Süt', quantity: 3, unit: 'adet', unitPrice: 3333, vatRate: 20, vatGroupId: null, vatIncluded: false, discount: 0, otv: 0, withholdingCode: null, withholdingRate: null, exemptionCode: null, tagIds: [] }]);
     // Vade, tedarikçinin vade gününden önerilir.
     expect(body.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('tevkifat formda yazılır, ödenecek tutardan düşer; %0 kalemde yerine istisna kodu gelir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const draft = detail({ status: 'DRAFT', statusLabel: 'Taslak', kind: 'SALES', kindLabel: 'Satış', partyType: 'CUSTOMER', can: can({ edit: true }) });
+    const line0 = { ...draft.lines[0], withholdingCode: '604', withholdingRate: 5, withheld: 10000 };
+    const free = { ...draft.lines[0], id: 'l2', productName: 'İstisnalı', quantity: 1, unitPrice: 1000, vatRate: 0, gross: 1000, net: 1000, base: 1000, vat: 0, total: 1000, exemptionCode: '350' };
+    const { api } = renderApp('/panel/finans/faturalar?belge=i1', {
+      ...signedIn,
+      routes: { ...baseRoutes(ledgerAccess()), 'GET /finance/branch-settings': { items: [] }, 'GET /finance/invoices': invoiceList([draft]), 'GET /finance/invoices/i1': { ...draft, withheldVat: 10000, grandTotal: 111000, lines: [line0, free] }, 'PATCH /finance/invoices/i1': draft },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Düzenle' }));
+    const form = within(await screen.findByRole('dialog', { name: /düzenle/i }));
+    // Etiketle arama her çizimden sonra bütün formu yeniden tarar (~2 sn); alanlar bir kez bulunur.
+    const codeBox = form.getByLabelText('1. kalem tevkifat kodu');
+    const exemption = form.getByLabelText('2. kalem istisna kodu');
+    const due = form.getByLabelText('Ödenecek tutar');
+    expect(codeBox).toHaveValue('604');
+    expect(form.queryByLabelText('2. kalem tevkifat kodu')).toBeNull();
+    expect(due).toHaveTextContent(fmtMoney(111000));
+
+    const save = () => user.click(form.getByRole('button', { name: 'Taslak kaydet' }));
+    const code = (v: string) => fireEvent.change(codeBox, { target: { value: v } });
+    code('801');
+    expect(due).toHaveTextContent(fmtMoney(101000));
+    fireEvent.change(exemption, { target: { value: '351' } });
+    code('624');
+    await save();
+    expect(form.getByText('1. kalem: tevkifat kodunu ve oranını birlikte yazın.')).toBeVisible();
+    fireEvent.mouseDown(within(form.getByRole('group', { name: '1. kalem' })).getByRole('combobox', { name: 'Tevkifat oranı' }));
+    fireEvent.click(await screen.findByRole('option', { name: '2/10' }));
+    expect(due).toHaveTextContent(fmtMoney(117000));
+    await save();
+    await waitFor(() => expect(api.find('PATCH', '/finance/invoices/i1')).toHaveLength(1));
+    expect(api.find('PATCH', '/finance/invoices/i1')[0].body.lines[0]).toMatchObject({ withholdingCode: '624', withholdingRate: 2, exemptionCode: null });
+    expect(api.find('PATCH', '/finance/invoices/i1')[0].body.lines[1]).toMatchObject({ withholdingCode: null, withholdingRate: null, exemptionCode: '351' });
   });
 
   it('stok modülü açıksa alış faturası kalemleri stok kartına bağlanır (50. aşama)', async () => {

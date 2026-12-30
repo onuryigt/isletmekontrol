@@ -151,6 +151,24 @@ describe('Ürün adı ve kasa dili: de, fr, ar', () => {
     expect((await menu()).categories.find((c: any) => c.id === cat).nameI18n).toEqual({});
   });
 
+  it('İspanyolca: ad, bilmeyen ekran, basılı menü, dosya, kasa dili ve hata', async () => {
+    const id = (await a.api.post('/pos/menu/items').send({ businessId: a.businessId, price: 700, taxRateBp: 1000, menuCategoryId: category, name: 'Su', nameI18n: { es: 'Agua' }, descriptionI18n: { es: 'Fría' } }).expect(201)).body.id;
+    expect((await menu()).contentLanguages).toContain('es');
+    await patch('/pos/menu/items/' + id, { nameI18n: { en: 'Water', de: '' } });
+    expect(await panelItem(id)).toMatchObject({ nameI18n: { en: 'Water', es: 'Agua' }, descriptionI18n: { es: 'Fría' } });
+    expect((await guest()).items.find((i: any) => i.id === id)).toMatchObject({ names: { en: 'Water', es: 'Agua' }, descriptions: { es: 'Fría' } });
+    expect((await a.api.get(`${a.panel}/qr-menu/pdf`).query({ lang: 'es' }).expect(200)).headers['content-type']).toMatch(/pdf/);
+    const csv = (await a.api.get('/pos/menu/export').query({ businessId: a.businessId, format: 'csv' }).expect(200)).text;
+    expect(csv.split(/\r?\n/)[0]).toMatch(/Ürün \(es\).*Açıklama \(es\)/);
+    const put = (languages: string[]) => a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { languages } }).expect(200);
+    const before = (await a.api.get('/pos/settings').query({ businessId: a.businessId }).expect(200)).body;
+    expect(before.languages).toContain('es');
+    await put(['es', 'tr']);
+    expect((await a.t.get('/pos/terminal/settings').expect(200)).body).toMatchObject({ languages: ['es', 'tr'], settings: { languages: ['tr'] } });
+    await put(before.defaults.languages);
+    await patch('/pos/menu/items/' + id, { archived: true });
+  });
+
   it('dosya: kullanılan diller sütun olur, başka işletmeye aktarınca adlar korunur', async () => {
     const csv = (await a.api.get('/pos/menu/export').query({ businessId: a.businessId, format: 'csv' }).expect(200)).text;
     const lines = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/).map((l) => l.split(';'));

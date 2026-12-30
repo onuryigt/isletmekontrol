@@ -27,6 +27,10 @@ const dict: Record<string, string> = {
   "Not güncellendi": "Nota actualizada",
   "Bölüm güncellendi": "Departamento actualizado",
   "Vardiya bu arada başka birine geçti. Sayfayı yenileyip yeniden deneyin.": "El turno se ha asignado mientras tanto a otra persona. Actualice la página e inténtelo de nuevo.",
+  "{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.": "Con este turno, {ad} trabajaría {sure} ese día; se pueden planificar como máximo {sinir} por día.",
+  "Bu kişi bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.": "Con este turno, esta persona trabajaría {sure} ese día; se pueden planificar como máximo {sinir} por día.",
+  "{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir. Açık vardiya olarak yayınlanır.": "Con este turno, {ad} trabajaría {sure} ese día; se pueden planificar como máximo {sinir} por día. Se publicará como turno abierto.",
+  "Günlük sınır aşılırsa": "Si se supera el límite diario",
 };
 
 export default dict;

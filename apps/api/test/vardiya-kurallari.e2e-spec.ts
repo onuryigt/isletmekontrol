@@ -221,6 +221,70 @@ describe('vardiya kuralları', () => {
     });
   });
 
+  describe('günlük sınırda engel kipi', () => {
+    const rules = (extra: object = {}) =>
+      api(A).put('/planning/rules').send({ businessId: A.businessId, minRestHours: 0, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN', ...extra });
+    const daily = (who: Person, dailyMaxMinutes: number | null) => api(mgr).put(`/planning/limits/people/${who.membershipId}`).send({ dailyMaxMinutes }).expect(200);
+    const week = mondayAfter(7);
+    beforeAll(async () => {
+      for (const p of [ali, ece]) await daily(p, 360);
+    });
+    afterAll(async () => {
+      await rules({ minRestHours: 11, weeklyMode: 'WARN', dailyMode: 'WARN' }).expect(200);
+      for (const p of [ali, ece]) await daily(p, null);
+    });
+
+    it('varsayılan uyarıdır; engel açılınca onayla da yazılmaz, aşan gün kısaltılabilir', async () => {
+      expect((await api(A).get(`/planning/rules?businessId=${A.businessId}`).expect(200)).body).toMatchObject({ dailyMode: 'WARN', defaults: { dailyMode: 'WARN' } });
+      expect((await shift(ali, span(week, '09:00', '17:00')).expect(409)).body.code).toBe('SHIFT_WARNING');
+      const long = (await shift(ali, span(week, '09:00', '17:00'), { allowWarnings: true }).expect(201)).body;
+
+      expect((await rules({ dailyMode: 'BLOCK' }).expect(200)).body.dailyMode).toBe('BLOCK');
+      // Alanı bilmeyen eski ekranın kaydı kipi değiştirmez.
+      expect((await rules().expect(200)).body.dailyMode).toBe('BLOCK');
+      await rules({ dailyMode: 'YOK' }).expect(400);
+      const blocked = await shift(ali, span(addDays(week, 1), '09:00', '16:00'), { allowWarnings: true }).expect(409);
+      expect(blocked.body.code).toBe('SHIFT_CONFLICT');
+      expect(blocked.body.issues).toEqual([expect.objectContaining({ kind: 'DAILY_HOURS', severity: 'BLOCK', plannedMinutes: 420, limitMinutes: 360 })]);
+      expect(blocked.body.message).toBe('Ali Merkez bu vardiyayla o gün 7 saat çalışmış oluyor; günde en fazla 6 saat yazılabilir.');
+      // Aynı günün iki vardiyası toplanır.
+      await shift(ali, span(addDays(week, 1), '09:00', '13:00')).expect(201);
+      await shift(ali, span(addDays(week, 1), '14:00', '17:00'), { allowWarnings: true }).expect(409);
+
+      const edit = (body: object) => api(mgr).patch(`/shifts/${long.id}`).send({ allowWarnings: true, ...body });
+      await edit({ note: 'Açılış' }).expect(200);
+      await edit({ endsAt: ist(week, '18:00') }).expect(409);
+      await edit({ endsAt: ist(week, '16:00') }).expect(200);
+      // Başka güne taşımak o gün için yeni bir vardiyadır.
+      await edit(span(addDays(week, 2), '09:00', '16:00')).expect(409);
+    });
+
+    it('açık vardiya, devir ve şablon da engelden geçemez', async () => {
+      const w = mondayAfter(21);
+      const target = mondayAfter(42);
+      await rules({ dailyMode: 'BLOCK' }).expect(200);
+      await shift(ece, span(w, '09:00', '13:00')).expect(201);
+      const open = await api(mgr).post('/open-shifts').send({ branchId: A.branchId, ...span(w, '14:00', '18:00') }).expect(201);
+      await api(ece).post(`/open-shifts/${open.body.id}/apply`).send({}).expect(201);
+      const waiting = (await api(mgr).get(`/open-shifts?branchId=${A.branchId}`).expect(200)).body.find((o: any) => o.id === open.body.id).applications[0];
+      expect(waiting.conflict).toContain('günde en fazla 6 saat yazılabilir');
+      await api(mgr).post(`/open-shifts/${open.body.id}/select`).send({ applicationId: waiting.id }).expect(409);
+
+      const mine = (await shift(ali, span(w, '14:00', '18:00')).expect(201)).body;
+      const handover = await api(ali).post('/shift-requests').send({ type: 'HANDOVER', shiftId: mine.id, targetMembershipId: ece.membershipId }).expect(201);
+      await api(ece).post(`/shift-requests/${handover.body.id}/respond`).send({ accept: true }).expect((r) => expect([200, 201]).toContain(r.status));
+      expect((await api(mgr).post(`/shift-requests/${handover.body.id}/decide`).send({ decision: 'APPROVED' }).expect(409)).body.message).toContain('Ece Merkez bu vardiyayla o gün 8 saat');
+
+      // Kopyalanan haftada o günün başka vardiyası varsa toplam sınırı aşan satır açık vardiya olur.
+      await shift(ece, span(target, '14:00', '18:00')).expect(201);
+      const copy = await api(mgr).post('/shift-templates/copy-week/preview').send({ branchId: A.branchId, fromWeek: w, weekStart: target, mode: 'ADD' });
+      const of = (p: Person) => copy.body.items.find((i: any) => i.membershipId === p.membershipId);
+      expect(of(ali)).toMatchObject({ action: 'SHIFT' });
+      expect(of(ece)).toMatchObject({ action: 'OPEN' });
+      expect(of(ece).reason).toContain('günde en fazla 6 saat yazılabilir');
+    });
+  });
+
   describe('geçmişten hazır vardiya önerisi', () => {
     /** Geçmişe elle yazılmış vardiyalar (ekran geçmişe de vardiya yazdırır). */
     const past = (branchId: string, who: Person, daysAgo: number, from: string, to: string) => {

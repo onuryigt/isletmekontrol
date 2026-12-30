@@ -21,7 +21,7 @@ import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
 import { QrMenuTools } from './QrMenuTools';
-import { ProductFilter, TopProducts } from './QrReportTools';
+import { MenuFilter, ProductFilter, TopProducts } from './QrReportTools';
 import { BranchSettings, ChannelPrices, type CodeFormat, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carriers, type Panel, type Client, type QrReport } from './types';
@@ -225,16 +225,18 @@ export function Reports({ api, convert, download, search = '' }: {
   const [period, setPeriod] = useState<{ from: string; to: string }>();
   const [show, setShow] = useState<'ALL' | 'UNSEEN' | 'NEGATIVE' | 'COMMENT'>('ALL');
   const [items, setItems] = useState<string[]>([]);
+  const [menu, setMenu] = useState('');
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const invalid = !!period && (!period.from || !period.to || period.from > period.to);
   const path = period ? `/report?from=${period.from}&to=${period.to}` : '/report';
-  // Süzgeçsiz rapor hep okunur: seçim listesi, menü açılışı ve görüşler ürüne bağlı değildir.
+  // Süzgeçsiz rapor hep okunur: seçim listesi, menü açılışı ve görüşler ürüne ve menüye bağlı değildir.
   const { data: r, error: readError, refresh, setError } = useRead<QrReport>(api, invalid ? null : path);
   const range = period ?? r?.range;
-  const query = range ? `from=${range.from}&to=${range.to}` + (items.length ? '&items=' + items.join(',') : '') : '';
-  const narrow = useRead<QrReport>(api, items.length && query && !invalid ? '/report?' + query : null);
+  const query = range ? `from=${range.from}&to=${range.to}` + (items.length ? '&items=' + items.join(',') : '') + (menu ? '&menu=' + menu : '') : '';
+  const filtered = !!items.length || !!menu;
+  const narrow = useRead<QrReport>(api, filtered && query && !invalid ? '/report?' + query : null);
   // Görülmemişler sunucudan süzülür: rapor yalnız son 300 görüşü taşır.
   const waiting = useRead<QrReport>(api, show === 'UNSEEN' && range && !invalid ? `/report?from=${range.from}&to=${range.to}&seen=false` : null);
   const seen = useSeen(api, () => Promise.all([refresh(), waiting.refresh()]));
@@ -243,9 +245,9 @@ export function Reports({ api, convert, download, search = '' }: {
     ...items.map(id => [id, products.current.get(id) ?? id] as const),
     ...r.products.flatMap(p => p.itemId ? [[p.itemId, p.name] as const] : []),
   ]);
-  const error = readError || (items.length ? narrow.error : '');
+  const error = readError || (filtered ? narrow.error : '');
   if (!r && !period) return error ? <p role="alert">{error}</p> : <Loading />;
-  const shown = items.length ? narrow.data : r;
+  const shown = filtered ? narrow.data : r;
   const ready = !!r && !!shown && !error && !invalid && [r, shown].every(x => !period || (x.range?.from === period.from && x.range.to === period.to));
   const t = shown?.totals;
   const source = show === 'UNSEEN' ? waiting.data : r;
@@ -271,6 +273,7 @@ export function Reports({ api, convert, download, search = '' }: {
     {range && <section className="row" aria-label={translate('QR raporu tarih aralığı')}>
       <label>{translate('Başlangıç')} <input type="date" value={range.from} max={range.to} onChange={e => setPeriod({ from: e.target.value, to: range.to })} /></label>
       <label>{translate('Bitiş')} <input type="date" value={range.to} min={range.from} onChange={e => setPeriod({ from: range.from, to: e.target.value })} /></label>
+      {r?.menus && <MenuFilter menus={r.menus} value={menu} onChange={setMenu} />}
       {!!products.current.size && <ProductFilter products={products.current} value={items} onChange={setItems} />}
       {canSave && ready && <button type="button" disabled={!!busy} onClick={() => void save('xlsx')}>{translate('Excel indir')}</button>}
       {invalid && <p role="alert">{translate('Başlangıç bitişten sonra olamaz.')}</p>}
@@ -279,6 +282,7 @@ export function Reports({ api, convert, download, search = '' }: {
     {!invalid && !error && !ready && (r && shown
       ? <p role="alert">{translate('Raporun tarih aralığı doğrulanamadı.')}</p>
       : <p role="status">{translate('Seçilen tarih aralığı yükleniyor…')}</p>)}
+    {ready && !!menu && !!r?.menuUnknown && <p role="note"><small>{translate('{n} kaydın hangi menüden geldiği bilinmiyor; seçili menünün sayısına girmez.', { n: r.menuUnknown })}</small></p>}
     {ready && t && <div className="grid" aria-label={translate('QR özet')}>
       <div className="card">{translate('Menü açılışı')}<p className="amount">{t.opens}</p><small>{translate('{n} farklı oturum', { n: t.sessions })}</small></div>
       <div className="card">{translate('Ürün tıklaması')}<p className="amount">{t.clicks}</p><small>{translate('Açılış başına {n}', { n: t.opens ? numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(t.clicks / t.opens) : '—' })}</small></div>

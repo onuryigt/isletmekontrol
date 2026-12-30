@@ -670,10 +670,12 @@ export interface CalcLine {
   vatIncluded?: boolean;
   discount?: number;
   otv?: number;
+  /** KDV'nin onda kaçı alıcıda kalır (tevkifat). */
+  withholdingRate?: number | null;
 }
 
 export interface InvoiceCalc {
-  lines: { gross: number; discount: number; net: number; discountShare: number; otv: number; base: number; vat: number; total: number }[];
+  lines: { gross: number; discount: number; net: number; discountShare: number; otv: number; base: number; vat: number; total: number; withheld: number }[];
   subtotal: number;
   lineDiscountTotal: number;
   discount: number;
@@ -682,6 +684,8 @@ export interface InvoiceCalc {
   shippingVat: number;
   vatTotal: number;
   rounding: number;
+  /** Tevkif edilen KDV; `grandTotal` bu kadar düşük olan ödenecek tutardır. */
+  withheldVat: number;
   grandTotal: number;
   vatBreakdown: VatBucket[];
 }
@@ -692,7 +696,7 @@ export function computeInvoice(lines: CalcLine[], header: { discount?: number; s
     const discount = Math.min(Math.max(l.discount ?? 0, 0), Math.max(gross, 0));
     const amount = gross - discount;
     const net = l.vatIncluded ? roundDiv(BigInt(amount) * 100n, BigInt(100 + l.vatRate)) : amount;
-    return { gross, discount, amount, net, otv: Math.max(l.otv ?? 0, 0), rate: l.vatRate, included: !!l.vatIncluded };
+    return { gross, discount, amount, net, otv: Math.max(l.otv ?? 0, 0), rate: l.vatRate, included: !!l.vatIncluded, tenths: l.withholdingRate ?? 0 };
   });
   const subtotal = pre.reduce((a, l) => a + l.net, 0);
   const discount = Math.min(Math.max(header.discount ?? 0, 0), Math.max(subtotal, 0));
@@ -713,7 +717,7 @@ export function computeInvoice(lines: CalcLine[], header: { discount?: number; s
     const b = bucket(l.rate);
     b.base += base;
     b.vat += vat;
-    return { gross: l.gross, discount: l.discount, net: l.net, discountShare, otv: l.otv, base, vat, total: base + vat };
+    return { gross: l.gross, discount: l.discount, net: l.net, discountShare, otv: l.otv, base, vat, total: base + vat, withheld: roundDiv(BigInt(vat) * BigInt(l.tenths), 10n) };
   });
   const shipping = Math.max(header.shipping ?? 0, 0);
   const shippingVatRate = header.shippingVatRate ?? 20;
@@ -726,6 +730,7 @@ export function computeInvoice(lines: CalcLine[], header: { discount?: number; s
   const rounding = header.rounding ?? 0;
   const vatTotal = out.reduce((a, l) => a + l.vat, 0) + shippingVat;
   const baseTotal = out.reduce((a, l) => a + l.base, 0);
+  const withheldVat = out.reduce((a, l) => a + l.withheld, 0);
   return {
     lines: out,
     subtotal,
@@ -736,7 +741,8 @@ export function computeInvoice(lines: CalcLine[], header: { discount?: number; s
     shippingVat,
     vatTotal,
     rounding,
-    grandTotal: baseTotal + shipping + vatTotal + rounding,
+    withheldVat,
+    grandTotal: baseTotal + shipping + vatTotal - withheldVat + rounding,
     vatBreakdown: [...buckets.values()].sort((a, b) => b.rate - a.rate),
   };
 }

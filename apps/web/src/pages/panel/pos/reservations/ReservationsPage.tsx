@@ -12,6 +12,7 @@ import { clockIn, phoneText, RESERVATION_STATUS_LABEL, type Reservation, type Re
 import { useSharedBranch } from '../../../../lib/sharedBranch';
 import { BranchPicker, NoUnits } from '../common';
 import { GuestDialog } from './GuestDialog';
+import { OnlinePageDialog } from './OnlinePageDialog';
 import { type FormMode, ReservationForm } from './ReservationForm';
 
 const CLOSED: ReservationStatus[] = ['CANCELLED', 'REJECTED', 'NO_SHOW', 'CLOSED'];
@@ -75,6 +76,7 @@ function ReservationRow({ r, d, onForm, onEnd, onGuest }: { r: Reservation; d: R
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
             <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{r.name}</Typography>
             <StatusBadge status={TONE[r.status]} label={t(RESERVATION_STATUS_LABEL[r.status])} />
+            {r.online && <StatusBadge status="info" label={t('İnternetten')} />}
           </Stack>
           <Typography variant="body2">
             {[t('{n} kişi', { n: r.partySize }), r.tables.length ? r.tables.map((x) => x.name).join(' + ') : waiting ? null : t('Masa verilmedi'), r.ticket && t('Adisyon {no}', { no: r.ticket.number })].filter(Boolean).join(' · ')}
@@ -116,6 +118,7 @@ function Day({ branchId }: { branchId: string }) {
   const [form, setForm] = useState<{ mode: FormMode; r?: Reservation } | null>(null);
   const [ending, setEnding] = useState<{ kind: CloseKind; r: Reservation } | null>(null);
   const [guestId, setGuestId] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
   const q = useReservationDay(branchId, day);
   const d = q.data;
   if (!d) {
@@ -143,6 +146,7 @@ function Day({ branchId }: { branchId: string }) {
         <IconButton aria-label={t('Sonraki gün')} onClick={() => setDay(shiftDay(shown, 1))}><ChevronRightIcon /></IconButton>
         {shown !== d.today && <Button onClick={() => setDay('')}>{t('Bugün')}</Button>}
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{fmtLongDay(noon(shown))}</Typography>
+        <Button onClick={() => setSettings(true)}>{t('İnternet sayfası')}</Button>
         <Button data-tour="c-rez-al" variant="contained" onClick={() => setForm({ mode: 'create' })}>{t('Rezervasyon al')}</Button>
       </Stack>
       <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
@@ -171,6 +175,7 @@ function Day({ branchId }: { branchId: string }) {
       <Alert severity="info">{t('Misafiri masaya satış ekranındaki terminalden oturtun; adisyon orada açılır.')}</Alert>
       {form && <ReservationForm branchId={branchId} d={d} shown={shown} mode={form.mode} r={form.r} onClose={() => setForm(null)} />}
       {ending && <CloseDialog branchId={branchId} r={ending.r} kind={ending.kind} onClose={() => setEnding(null)} />}
+      {settings && <OnlinePageDialog branchId={branchId} onClose={() => setSettings(false)} />}
       {guestId && <GuestDialog branchId={branchId} id={guestId} onClose={() => setGuestId(null)} />}
     </>
   );

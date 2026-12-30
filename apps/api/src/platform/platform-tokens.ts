@@ -34,6 +34,8 @@ export interface ViewClaims {
   vid: string;
   /** Görüntülenen hesap. */
   acc: string;
+  /** Sınırlıysa tek işletme. Asıl kaynak oturum satırıdır, uyuşmayan jeton reddedilir. */
+  biz?: string;
 }
 
 /** Personelin gözünden görme (`members/member-view.service`): `sub` görüntülemenin kimliğidir, kişinin değil. */

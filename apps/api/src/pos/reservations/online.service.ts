@@ -1,0 +1,223 @@
+/**
+ * Misafirin internetten rezervasyon istemesi (docs/sozlesme/rezervasyon.md bölüm 8).
+ *
+ * İstek `PENDING` açılır ve masa tutmaz; personel onaylayınca kesinleşir. Yanıtlarda masa adı, başka
+ * misafir, müşteri kartı ve engel bilgisi yoktur: engelli misafir de aynı yanıtı alır.
+ */
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, type PosReservationPage } from '@prisma/client';
+import type { Access } from '../../access/access';
+import { audit } from '../../audit/audit';
+import { effectiveAccountState } from '../../billing/account-state';
+import { addDays, formatHm, localClock, recordedDayShift } from '../../common/clock';
+import { PrismaService, type Tx } from '../../db/prisma.service';
+import { t } from '../../i18n/dictionary';
+import { tmsg } from '../../i18n/msg';
+import { branchModuleEnabled } from '../../modules/branch-policy';
+import { loadModuleState } from '../../modules/module-state';
+import { membersCoveringBranch } from '../../notifications/recipients';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { loadHolidayCalendar } from '../../settings/holiday-calendar';
+import { type HolidayCalendar, resolveDay } from '../../settings/holiday-hours';
+import { defaultWeek } from '../../settings/working-hours';
+import { PosEventsService } from '../events.service';
+import { guestByPhone } from './guests';
+import { holdsIn, suggestTables } from './holds';
+import { pageUrl, readPage, readRequest, requestToken } from './online-links';
+import { slotMinutes } from './online-slots';
+import type { OnlineRequestDto, OnlineSlotsDto, ReservationPageDto } from './reservations.dto';
+import { type Desk, ReservationsService } from './reservations.service';
+import { OCCUPIED_WARNING, plus, startOf } from './time';
+
+type Rules = Pick<PosReservationPage, 'enabled' | 'stepMinutes' | 'noticeMinutes' | 'daysAhead' | 'maxParty' | 'durationMinutes' | 'lastMinutes' | 'phone' | 'note' | 'version'>;
+const DEFAULTS: Rules = { enabled: false, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, phone: null, note: null, version: 0 };
+/** Aynı telefonun onay bekleyen isteği ve şubenin bekleyen bütün internet istekleri: liste kötüye kullanımla dolmasın. */
+const PER_PHONE = 3;
+const PER_BRANCH = 100;
+const GUEST = 'Misafir (internet)';
+
+const conflict = (code: string, message: string) => new ConflictException({ statusCode: 409, code, message });
+const closed = () => new ForbiddenException({ statusCode: 403, code: 'RESERVATION_PAGE_CLOSED', message: tmsg('İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.') });
+const rulesOf = ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, version }: Rules): Rules =>
+  ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, version });
+
+interface Shop {
+  desk: Desk;
+  rules: Rules;
+  businessName: string;
+  branchName: string;
+  address: string | null;
+}
+
+@Injectable()
+export class OnlineReservationsService {
+  constructor(private readonly db: PrismaService, private readonly reservations: ReservationsService, private readonly notifications: NotificationsService, private readonly events: PosEventsService) {}
+
+  // --- panel ---
+  private async view(tx: Tx, access: Access, s: Desk) {
+    const row = await tx.posReservationPage.findUnique({ where: { branchId: s.branchId } });
+    return {
+      ...rulesOf(row ?? DEFAULTS), url: pageUrl(s.accountId, s.branchId), updatedAt: row?.updatedAt ?? null, updatedByName: row?.updatedByName ?? null,
+      /** Masa yoksa misafire saat önerilemez. */
+      tables: await tx.posTable.count({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } } }),
+      canEdit: access.coversBranch('POS_MANAGE', { id: s.branchId, businessId: s.businessId }),
+    };
+  }
+  settings(access: Access, branchId: string) {
+    return this.reservations.panel(access, branchId, (tx, s) => this.view(tx, access, s));
+  }
+  save(access: Access, branchId: string, dto: ReservationPageDto) {
+    return this.reservations.panel(access, branchId, async (tx, s) => {
+      const { version, note, phone, ...rules } = dto;
+      const data = { ...rules, phone: phone || null, note: note || null, updatedByName: s.name };
+      // Eldeki sürüm eskiyse hiçbir satır yazılmaz.
+      const { count } = version
+        ? await tx.posReservationPage.updateMany({ where: { branchId, version }, data: { ...data, version: { increment: 1 } } })
+        : await tx.posReservationPage.createMany({ data: [{ ...data, branchId, accountId: s.accountId }], skipDuplicates: true });
+      if (!count) throw conflict('RESERVATION_PAGE_CHANGED', tmsg('Ayarlar bu arada değişti. Sayfayı yenileyip yeniden deneyin.'));
+      await audit(tx, { accountId: s.accountId, userId: s.userId }, { action: 'pos.reservation_page_updated', entityType: 'Branch', entityId: branchId, meta: { enabled: dto.enabled } });
+      return this.view(tx, access, s);
+    }, { permission: 'POS_MANAGE' });
+  }
+
+  // --- misafir ---
+  private async shop(tx: Tx, accountId: string, branchId: string): Promise<Shop> {
+    const b = await tx.branch.findFirst({ where: { id: branchId, accountId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { name: true, timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } }, posReservationPage: true } });
+    if (!b) throw closed();
+    return {
+      desk: { accountId, branchId, businessId: b.businessId, timezone: b.timezone ?? b.business.timezone ?? 'Europe/Istanbul', dayShift: recordedDayShift(b.dayCutoffHour, b.salesTarget), userId: null, name: GUEST, history: false, online: true },
+      rules: rulesOf(b.posReservationPage ?? DEFAULTS), businessName: b.business.name, branchName: b.name, address: b.address,
+    };
+  }
+  /** Sayfa açık mı: ayar, modül, şube kuralı ve abonelik. */
+  private async openShop(tx: Tx, accountId: string, branchId: string): Promise<Shop> {
+    const s = await this.shop(tx, accountId, branchId);
+    const account = await tx.account.findUnique({ where: { id: accountId } });
+    const { active } = await loadModuleState(tx, accountId);
+    if (!s.rules.enabled || !account || !['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, new Date()).status) || !active.includes('RESERVATION') || !await branchModuleEnabled(tx, accountId, branchId, 'RESERVATION')) throw closed();
+    return s;
+  }
+  private onPage<T>(token: string, fn: (tx: Tx, s: Shop) => Promise<T>) {
+    const { accountId, branchId } = readPage(token);
+    return this.db.run({ accountId }, async (tx) => fn(tx, await this.openShop(tx, accountId, branchId)), { timeoutMs: 20_000 });
+  }
+  private async calendar(tx: Tx, s: Desk, from: string, to: string): Promise<HolidayCalendar> {
+    const cal = await loadHolidayCalendar(tx, { id: s.branchId, businessId: s.businessId }, from, to);
+    if (cal.week.length) return cal;
+    return { ...cal, week: defaultWeek(await tx.branchSalesTarget.findFirst({ where: { branchId: s.branchId }, select: { openHour: true, closeHour: true } })) };
+  }
+
+  page(token: string) {
+    return this.onPage(token, async (tx, { desk, rules, businessName, branchName, address }) => {
+      const today = localClock(new Date(), desk.timezone).day;
+      const lastDay = addDays(today, rules.daysAhead);
+      const cal = await this.calendar(tx, desk, addDays(today, -1), lastDay);
+      const closedDays: string[] = [];
+      for (let day = today; day <= lastDay; day = addDays(day, 1)) {
+        if (!slotMinutes(resolveDay(day, cal), resolveDay(addDays(day, -1), cal), rules.stepMinutes, rules.lastMinutes).length) closedDays.push(day);
+      }
+      return { businessName, branchName, phone: rules.phone, address, timezone: desk.timezone, today, lastDay, closedDays, maxParty: rules.maxParty, note: rules.note };
+    });
+  }
+
+  /** Günün, bu kişi sayısına masa bulunabilen saatleri. */
+  private async times(tx: Tx, { desk: s, rules }: Shop, day: string, partySize: number): Promise<string[]> {
+    if (partySize > rules.maxParty) throw new BadRequestException({ statusCode: 400, code: 'RESERVATION_PARTY_TOO_BIG', message: tmsg('İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.', { n: rules.maxParty }) });
+    const now = new Date();
+    const today = localClock(now, s.timezone).day;
+    // Geçersiz gün de (2027-02-31) burada elenir.
+    if (!startOf(day, '12:00', s.timezone) || day < today || day > addDays(today, rules.daysAhead)) return [];
+    const cal = await this.calendar(tx, s, addDays(day, -1), day);
+    const earliest = plus(now, rules.noticeMinutes);
+    const starts = slotMinutes(resolveDay(day, cal), resolveDay(addDays(day, -1), cal), rules.stepMinutes, rules.lastMinutes)
+      .flatMap((m) => { const at = startOf(day, formatHm(m), s.timezone); return at && at >= earliest ? [{ time: formatHm(m), at }] : []; });
+    if (!starts.length) return [];
+    const tables = await tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, select: { id: true, areaId: true, seats: true, x: true, y: true } });
+    const holds = await holdsIn(tx, s, starts[0].at, plus(starts[starts.length - 1].at, rules.durationMinutes));
+    const occupied = new Set((await tx.posTicket.findMany({ where: { branchId: s.branchId, status: 'OPEN', tableId: { not: null } }, select: { tableId: true } })).map((x) => x.tableId!));
+    const soon = plus(now, OCCUPIED_WARNING);
+    return starts.filter(({ at }) => {
+      const end = plus(at, rules.durationMinutes);
+      const overlapping = holds.filter((h) => h.startsAt < end && h.endsAt > at);
+      const held = new Set(overlapping.flatMap((h) => h.tableIds));
+      let free = tables.filter((x) => !held.has(x.id) && !(at <= soon && occupied.has(x.id)));
+      // Masası seçilmeden onaylanan rezervasyon da yer ister: önerilecek masalar onun için ayrılmış sayılır, kalabalık önce.
+      for (const h of overlapping.filter((x) => x.status === 'CONFIRMED' && !x.tableIds.length).sort((a, b) => b.partySize - a.partySize)) {
+        const taken = suggestTables(free, h.partySize);
+        free = free.filter((x) => !taken.includes(x.id));
+      }
+      return suggestTables(free, partySize).length > 0;
+    }).map((x) => x.time);
+  }
+  slots(token: string, dto: OnlineSlotsDto) {
+    return this.onPage(token, async (tx, shop) => ({ day: dto.day, times: await this.times(tx, shop, dto.day, dto.partySize) }));
+  }
+
+  async ask(token: string, dto: OnlineRequestDto) {
+    const { view, branchId } = await this.onPage(token, async (tx, shop) => {
+      const s = shop.desk;
+      // Şubenin internet istekleri sırayla yazılır: sınırlar aynı anda gelen isteklerde de tutar.
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-reservation-online:${s.branchId}`}, 0))`);
+      const seen = await tx.posReservation.findFirst({ where: { requestId: dto.clientRequestId, branchId: s.branchId, online: true }, select: { id: true } });
+      if (seen) return { view: await this.own(tx, shop, seen.id), branchId: s.branchId };
+      const waiting = { branchId: s.branchId, status: 'PENDING', online: true, endsAt: { gt: new Date() } };
+      const guest = await guestByPhone(tx, s, dto.phone);
+      if ((guest && await tx.posReservation.count({ where: { ...waiting, customerId: guest.id } }) >= PER_PHONE) || await tx.posReservation.count({ where: waiting }) >= PER_BRANCH) {
+        throw conflict('RESERVATION_TOO_MANY', tmsg('Onay bekleyen çok sayıda istek var. Yanıtı bekleyin ya da işletmeyi arayın.'));
+      }
+      if (!(await this.times(tx, shop, dto.day, dto.partySize)).includes(dto.time)) throw conflict('RESERVATION_SLOT_TAKEN', tmsg('Bu saat artık uygun değil. Başka bir saat seçin.'));
+      const { id } = await this.reservations.create(tx, s, { ...dto, status: 'PENDING', durationMinutes: shop.rules.durationMinutes });
+      await this.tell(tx, shop, 'RESERVATION_REQUEST', dto);
+      return { view: await this.own(tx, shop, id), branchId: s.branchId };
+    });
+    this.events.publish(branchId, { type: 'floor' });
+    return view;
+  }
+
+  /** Telefon bildirime yazılmaz: bildirim kilitli ekranda da görünür. */
+  private async tell(tx: Tx, { desk: s, branchName }: Shop, kind: 'RESERVATION_REQUEST' | 'RESERVATION_GUEST_CANCELLED', r: { day: string; time: string; partySize: number; name: string }) {
+    const [y, m, d] = r.day.split('-');
+    await this.notifications.notifyLocalized(tx, s.accountId, {
+      kind, entityType: 'BRANCH', entityId: s.branchId, branchId: s.branchId, link: `/panel/satis-ekrani/rezervasyonlar?sube=${s.branchId}`,
+      title: (lang) => (kind === 'RESERVATION_REQUEST' ? t(lang, 'Yeni rezervasyon isteği: {şube}', { şube: branchName }) : t(lang, 'Misafir rezervasyonunu iptal etti: {şube}', { şube: branchName })),
+      body: (lang) => t(lang, '{ad}, {gün} {saat}, {n} kişi', { ad: r.name, gün: `${d}.${m}.${y}`, saat: r.time, n: r.partySize }),
+      recipients: await membersCoveringBranch(tx, s.accountId, 'POS_RESERVATION', { id: s.branchId, businessId: s.businessId }),
+    });
+  }
+
+  /** Misafirin kendi isteği. Gelmedi işareti ve kapanış nedeni söylenmez. */
+  private async own(tx: Tx, { desk: s, rules, businessName, branchName }: Shop, id: string) {
+    const r = await tx.posReservation.findUniqueOrThrow({ where: { id } });
+    const at = localClock(r.startsAt, s.timezone);
+    const status = r.status === 'NO_SHOW' ? 'CLOSED' : r.status === 'WAITING' ? 'PENDING' : r.status;
+    return { ref: requestToken(s.accountId, id), status, day: at.day, time: formatHm(at.minute), partySize: r.partySize, businessName, branchName, phone: rules.phone,
+      canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && r.startsAt > new Date() };
+  }
+  private onRequest<T>(ref: string, fn: (tx: Tx, shop: Shop, id: string) => Promise<T>) {
+    const { accountId, reservationId } = readRequest(ref);
+    return this.db.run({ accountId }, async (tx) => {
+      const row = await tx.posReservation.findFirst({ where: { id: reservationId, online: true }, select: { branchId: true } });
+      if (!row) throw new NotFoundException({ statusCode: 404, code: 'RESERVATION_NOT_FOUND', message: tmsg('Rezervasyon bulunamadı.') });
+      return fn(tx, await this.shop(tx, accountId, row.branchId), reservationId);
+    }, { timeoutMs: 20_000 });
+  }
+  mine(ref: string) {
+    return this.onRequest(ref, (tx, shop, id) => this.own(tx, shop, id));
+  }
+  async cancel(ref: string) {
+    const { view, branchId } = await this.onRequest(ref, async (tx, shop, id) => {
+      const s = shop.desk;
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_reservations WHERE account_id = ${s.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
+      const before = await this.own(tx, shop, id);
+      if (before.status === 'CANCELLED') return { view: before, branchId: null };
+      if (!before.canCancel) throw conflict('RESERVATION_STATE', tmsg('Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.'));
+      const { version, name } = await tx.posReservation.findUniqueOrThrow({ where: { id }, select: { version: true, name: true } });
+      await this.reservations.close(tx, s, id, { clientRequestId: randomUUID(), version }, 'CANCELLED');
+      await this.tell(tx, shop, 'RESERVATION_GUEST_CANCELLED', { ...before, name });
+      return { view: await this.own(tx, shop, id), branchId: s.branchId };
+    });
+    if (branchId) this.events.publish(branchId, { type: 'floor' });
+    return view;
+  }
+}

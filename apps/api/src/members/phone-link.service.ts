@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 
 import type { Access } from '../access/access';
-import { memberSessionOpen } from '../account/member-session-gate';
+import { memberSessionGate } from '../account/member-session-gate';
 import { SessionsService } from '../account/sessions.service';
 import { LOGIN_CHALLENGE_SECONDS } from '../account/two-factor';
 import { TwoFactorService } from '../account/two-factor.service';
@@ -87,6 +87,9 @@ export class PhoneLinkService {
       const mode = modeOf(person.user);
       if (mode === 'SETUP') await this.maySetUp(tx, access, membershipId);
       if (person.status !== 'ACTIVE') throw new ConflictException({ statusCode: 409, code: 'PHONE_LINK_PERSON_PASSIVE', message: 'Pasif kişinin telefonu bağlanamaz. Önce kişiyi etkinleştirin.' });
+      if ((await tx.memberSecurity.findUnique({ where: { membershipId }, select: { appStoppedAt: true } }))?.appStoppedAt) {
+        throw new ConflictException({ statusCode: 409, code: 'APP_ACCESS_STOPPED', message: 'Bu kişinin telefon uygulamasından girişi durdurulmuş. Önce yeniden açın.' });
+      }
       const now = this.now();
       await revokePhoneLinks(tx, membershipId);
       const row = await tx.memberPhoneLink.create({
@@ -211,7 +214,7 @@ export class PhoneLinkService {
   private async opened(accountId: string, membershipId: string, user: Parameters<typeof publicUser>[0], passwordHash: string) {
     const openedAt = new Date();
     const { token, sessionId } = await this.sessions.issue(user.id, passwordHash);
-    await this.db.run({ accountId, userId: user.id }, (tx) => memberSessionOpen(tx, { accountId, membershipId }, { id: sessionId, openedAt }, { touch: true }));
+    await this.db.run({ accountId, userId: user.id }, (tx) => memberSessionGate(tx, { accountId, membershipId }, { id: sessionId, openedAt }, { touch: true }));
     return { accessToken: token, user: publicUser(user), accounts: await this.auth.listAccounts(user.id), accountId };
   }
 

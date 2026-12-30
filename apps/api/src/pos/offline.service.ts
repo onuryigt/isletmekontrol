@@ -65,6 +65,11 @@ export interface ReplayResult {
   droppedNotes?: DroppedNote[];
   error?: ReplayError;
   /**
+   * Kesintide yapılmış masa taşıma uygulanamadı (dolu masa, yetki, başka kasada taşınmış): işlem çözülmüş
+   * sayılır, adisyon eski masasında kalır ve arkasındaki işlemler (nakit) sürer.
+   */
+  dropped?: { code?: string; message: string };
+  /**
    * §24: ana kasa üzerinden gelen nakit ödeme adisyona (tamamı ya da bir kısmı)
    * işlenemedi; işlenemeyen tutar kasa farkına "fazla tahsilat, iade/kontrol
    * gerekli" olarak yazıldı. İşlem çözülmüş sayılır (`status: 'ok'`), para kaybolmaz.
@@ -153,6 +158,11 @@ function withOriginalMethod<P extends { edits: Prisma.JsonValue }>({ edits, ...p
   return { ...payment, ...(first ? { originalPaymentMethodId: first.from.paymentMethodId } : {}) };
 }
 
+/** Yeniden denemeyle düzelebilen ya da istemcinin yeniden uygulayacağı ret: taşıma düşürülmez. */
+const retryable = (err: ReplayError) => err.status >= 500 || [401, 408, 429].includes(err.status)
+  || (err.code === 'TICKET_VERSION' && (err.details?.ticket as TicketView | undefined)?.status === 'OPEN');
+const isOfflineMove = (op: ReplayOpDto) => op.kind === 'COMMAND' && op.body.offline === true && (op.body as TicketCommandDto).type === 'MOVE_TABLE';
+
 const isPayOp = (op: ReplayOpDto) => op.kind === 'COMMAND' && (op.body as TicketCommandDto).type === 'PAY';
 
 /** HttpException → istemciye dönen hata özeti. */
@@ -204,6 +214,8 @@ export class PosOfflineService {
     const results: ReplayResult[] = [];
     /** Bu pakette hata alan adisyonlar: sonraki işlemleri uygulanmaz. */
     const failed = new Set<string>();
+    /** Bu pakette düşen taşımalar: cihaz sonraki işlemlerin sürümünü ve masasını taşıma uygulanmış gibi yazdı. */
+    const missed = new Map<string, { moves: number; shown?: string; tableId: string | null }>();
     let halted = false;
     for (const [index, op] of dto.ops.entries()) {
       const opId = op.body.clientOpId;
@@ -230,6 +242,12 @@ export class PosOfflineService {
         }
         const ctx = who.ctx;
         const at = who.at ?? null;
+        const miss = op.kind === 'COMMAND' ? missed.get(op.ticketId!) : undefined;
+        if (miss) {
+          const body = op.body as TicketCommandDto;
+          body.version -= miss.moves;
+          if (isOfflineMove(op) && miss.shown && body.fromTableId === miss.shown) body.fromTableId = miss.tableId;
+        }
         // §24: ana kasanın kasa farkına aldığı ödeme bir daha işlenmez (öteki yoldan, ör. cihazın kendi kuyruğundan gelse de).
         if (isPayOp(op)) {
           const held = (await this.heldBefore(ctx, op)) ?? (relayTerminalId ? ((await this.holdRest(ctx, op)) ?? (await this.resolvedOnDevice(ctx, op))) : null);
@@ -256,12 +274,23 @@ export class PosOfflineService {
         } catch (e) {
           // §24: ana kasa üzerinden gelen nakit; para alınmıştır, ret yerine adisyona işlenir ya da kasa farkına yazılır.
           // Kimlik biz denerken kapatılıp nakdi farka yazıldıysa işlem çözülmüştür.
+          if (isOfflineMove(op) && e instanceof HttpException && !retryable(replayError(e))) {
+            const { code, message } = replayError(e);
+            const ticket = await this.db.run({ accountId: ctx.accountId }, (tx) => this.tickets.viewIn(tx, ctx, op.ticketId!));
+            // Adisyon başka kasada taşınmışsa sonraki taşıma o kararı geri almasın: çıkış masası düzeltilmez, o da düşer.
+            const { fromTableId, tableId } = op.body as TicketCommandDto;
+            missed.set(op.ticketId!, { moves: (miss?.moves ?? 0) + 1, shown: fromTableId === ticket.tableId ? tableId : undefined, tableId: ticket.tableId });
+            results.push({ opId, status: 'ok', ticket, dropped: { ...(code ? { code } : {}), message } });
+            continue;
+          }
           const raced = isPayOp(op) ? await this.racedPay(ctx, op, e, !!relayTerminalId) : null;
           const held = raced ?? (relayTerminalId && isPayOp(op) ? await this.holdRelayedPay(ctx, op, e, exec) : null);
           if (!held) throw e;
           results.push(held);
           continue;
         }
+        // Uygulanan taşımadan sonra adisyon gerçekten o masadadır; düşen taşımanın masası artık düzeltilmez.
+        if (miss && isOfflineMove(op)) missed.set(op.ticketId!, { ...miss, shown: undefined });
         const ids = (r as { addedLineIds?: string[] }).addedLineIds;
         const added = ids?.length ? { addedLineIds: ids } : {};
         const dropped = (r as { droppedNotes?: DroppedNote[] }).droppedNotes;

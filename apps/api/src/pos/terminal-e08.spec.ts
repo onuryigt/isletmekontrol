@@ -20,6 +20,8 @@ describe('E08 terminal tercihleri ve mesai', () => {
     expect(legacyLanguages(['de', 'ar'])).toEqual(['tr']);
     expect(legacyLanguages(['en', 'de', 'tr'])).toEqual(['en', 'tr']);
     expect(legacyLanguages(['ru', 'tr'])).toEqual(['ru', 'tr']);
+    expect(normalizePartial({ languages: ['es', 'tr'] })).toEqual({ languages: ['es', 'tr'] });
+    expect(legacyLanguages(['es', 'en'])).toEqual(['tr', 'en']);
   });
 
   it('X-10 · gram ve toplu sınır, kuruş yarımda yukarı', () => {

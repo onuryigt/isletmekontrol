@@ -38,9 +38,9 @@ import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { signalFeedback } from './feedback-seen';
 import { NotificationsService } from '../../notifications/notifications.service';
-import { checkInService, kioskCallNumber, kioskOrder, kioskOrderType, kioskView, memberLoginOf } from './kiosk-settings';
+import { checkInService, kioskCallNumber, kioskMenu, kioskOrder, kioskOrderType, kioskView, memberLoginOf, orderTypesOf, staffTypeIn } from './kiosk-settings';
 import { soldToday } from './sales-counter';
-import { currentLogin, type KioskLogin, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
+import { currentLogin, type KioskLogin, memberPayment, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
 import { SMS_SENDER, type SmsSender } from '../../phone/sms';
 import type { MenuContentDto } from '../delivery/delivery.dto';
 import { withContent } from './menu-draft';
@@ -77,6 +77,9 @@ export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: strin
   await drivers.notify(tx, s, kind, call.id, true);
   return { id: call.id };
 }
+
+/** QR menünün üstünde en çok bu kadar afiş döner. */
+const BANNER_LIMIT = 5;
 
 @Injectable()
 export class QrService {
@@ -175,7 +178,7 @@ export class QrService {
         view = await tx.posQrMenuView.findFirst({ where: { id: forcedView, accountId: s.accountId, branchId: s.branchId, active: true, archivedAt: null } });
         if (!view) throw new ForbiddenException('Menü yayında değil.');
         viewClosed = !windowOpen(viewWindow(view), now, timezone);
-      } else if (!term) view = await tableView(tx, s, table, now, timezone);
+      } else view = term ? await kioskMenu(tx, s, kioskCfg, now, timezone) : await tableView(tx, s, table, now, timezone);
       const parents = view ? await categoryParents(tx, businessId) : new Map<string, string | null>();
       const i18n = await guestTranslations(tx, defs.items.values(), rows);
       // Misafir yalnız seçim metnini görür. Stok anahtarları ve maliyetler çıkmaz.
@@ -277,14 +280,19 @@ export class QrService {
         const shown = new Map(items.map((i) => [i.id, { name: i.name, ...(i.price != null ? { price: i.price } : {}), ...(i.imageUrl ? { imageUrl: i.imageUrl } : {}) }]));
         const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product: product && { ...product, ...shown.get(product.id) } }));
         const kioskSettings = kioskView(kioskCfg, cats, items, (id) => categoryOf.get(id) ?? null,
-          program ? memberLoginOf(kioskCfg, !!this.sms?.enabled) : undefined);
+          program ? memberLoginOf(kioskCfg, !!this.sms?.enabled) : undefined,
+          kioskCfg.staffOrderType ? staffTypeIn(await orderTypesOf(tx, businessId), kioskCfg.staffOrderType) : undefined);
         const look = { ...(kioskCfg.theme ? { theme: kioskCfg.theme } : {}), ...(kioskCfg.color ? { color: kioskCfg.color } : {}) };
         return { name: branch.name, ...loyalty, ...tags, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
           ...(kioskSettings ? { kioskSettings } : {}),
           style: { ...style, ...look, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
       if (noImages) Object.assign(style, { logo: '', cover: '' });
-      return { name: branch.name, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
+      // Üstteki afişler. Ürün afişi yalnız bu menüde olan ve şu an satılan üründe görünür; adı ve fiyatı menüdekidir.
+      const onSale = new Set(items.filter((i) => !i.soldOut && !i.availableAt).map((i) => i.id));
+      const banners = app ? [] : (await activeSlides(tx, businessId, s.branchId, now, 'QR')).filter((b) => !b.menuItemId || onSale.has(b.menuItemId)).slice(0, BANNER_LIMIT)
+        .map((b) => ({ id: b.id, title: b.title, ...(b.url ? { url: b.url } : {}), ...(b.menuItemId ? { itemId: b.menuItemId } : {}) }));
+      return { name: branch.name, menuId: view?.id ?? null, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 
@@ -292,7 +300,7 @@ export class QrService {
     const s = readToken(token);
     const { accountId, branchId, tableId } = s;
     return this.db.run(s, async tx => {
-      const { qr, branch } = await this.context(tx, s);
+      const { qr, branch, table, timezone } = await this.context(tx, s);
       const sessionHash = sha256(token + ':' + input.session);
       if (kind !== 'visit') {
         if (!tableId) throw closed();
@@ -316,7 +324,11 @@ export class QrService {
           const used = await tx.posTable.count({ where: { ...scope, tickets: { some: { status: 'OPEN' } } } });
           if (total) occupancyBp = Math.round(10000 * used / total);
         }
-        await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp } });
+        // Eski sayfa menüyü göndermez: masada o an geçerli görünüm yazılır. Özel adresin menüsü sunucuda bilinemez, boş kalır.
+        const asked = (input as VisitDto).menuId;
+        const menuId = asked === undefined && table ? (await tableView(tx, s, table, new Date(), timezone))?.id ?? null : asked;
+        const menuKnown = menuId === null || !!menuId && !!await tx.posQrMenuView.count({ where: { id: menuId, accountId, branchId } });
+        await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp, menuId: menuKnown ? menuId : null, menuKnown } });
         return { ok: true };
       }
     });
@@ -401,7 +413,7 @@ export class QrService {
       }
       // Yinelenen istek yukarıda yanıtlandı: hizmet dışına alma, verilmiş siparişin sonucunu gizlemez.
       if (term) checkInService(kiosk);
-      const view = term ? null : await tableView(tx, s, table, new Date(), timezone);
+      const view = term ? await kioskMenu(tx, s, kiosk, new Date(), timezone) : await tableView(tx, s, table, new Date(), timezone);
       await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, view, term ? 'KIOSK' : 'QR');
       const priceSource = priceSourceOf({ qr, kiosk }, term ? 'KIOSK' : 'QR');
       const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR', priceSource, tableId);
@@ -409,7 +421,8 @@ export class QrService {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
       const login = term && dto.member ? await currentLogin(tx, { term, sessionHash }) : null;
-      const orderType = term ? kioskOrderType(kiosk, dto.place, preview) : 'DINE_IN';
+      const staffType = term && dto.place === 'STAFF' ? staffTypeIn(await orderTypesOf(tx, branch.businessId), kiosk.staffOrderType) : undefined;
+      const orderType = term ? kioskOrderType(kiosk, dto.place, preview, staffType) : 'DINE_IN';
       const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined, login ? login.ref : undefined, orderType) : null;
       if (price) checkMinimum(price, minimum, qr.showRequestPrice);
       const callNumber = term ? await kioskCallNumber(tx, branchId, kiosk, dto.callNumber, preview) : null;
@@ -419,7 +432,7 @@ export class QrService {
         if (!qr.showRequestPrice || !price) return { total: null, ...extra };
         if (login) {
           // Üyenin kampanyası, puanı ve kalanı siparişin kendi motorundan okunur; yazılanlar geri alınır.
-          const order = await this.write(tx, ctx, lines, priceSource, undefined, callNumber, login, 'NEVER', orderType).catch(refused);
+          const order = await this.write(tx, ctx, lines, priceSource, undefined, callNumber, login, 'NEVER', orderType, staffType).catch(refused);
           const loyalty = await quoteSpend(tx, ctx, this.tickets, order, login, kiosk, dto);
           throw new Rehearsal({ ...price, total: order.total, ...extra, loyalty });
         }
@@ -432,7 +445,7 @@ export class QrService {
         await this.drivers.notify(tx, s, 'QR_ORDER', request.id);
         return { id: request.id, status: request.status, number: ticket!.callNumber || String(ticket!.number) };
       }
-      const order = await this.write(tx, ctx, lines, priceSource, ticket?.id, callNumber, login, login && dto.loyaltyAmount ? 'LATER' : 'NOW', orderType).catch(refused);
+      const order = await this.write(tx, ctx, lines, priceSource, ticket?.id, callNumber, login, login && dto.loyaltyAmount ? 'LATER' : 'NOW', orderType, staffType).catch(refused);
       const request = await tx.posQrRequest.create({ data: {
         ...data, kiosk: !!term, ticketId: order.id, status: 'APPROVED', decidedAt: new Date(), lineId: order.lineIds[0], lineIds: order.lineIds,
       } }).catch(refused);
@@ -447,8 +460,8 @@ export class QrService {
   }
 
   /** `mirror`: bkz. `orderLines`. `NEVER` kiosk hesabı için denenir ve geri alınır; mutfağa gönderilmez. */
-  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], priceSource: PriceSource, ticketId?: string, callNumber: string | null = null, login: KioskLogin | null = null, mirror: 'NOW' | 'LATER' | 'NEVER' = 'NOW', orderType: 'DINE_IN' | 'TAKEAWAY' = ticketId ? 'DINE_IN' : 'TAKEAWAY') {
-    const order = await this.tickets.orderLines(tx, ctx, orderType, 'QR_ORDER', lines, login?.ref ?? null, ticketId, { callNumber, customerLabel: login?.label, mirror, priceChannel: priceSource });
+  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], priceSource: PriceSource, ticketId?: string, callNumber: string | null = null, login: KioskLogin | null = null, mirror: 'NOW' | 'LATER' | 'NEVER' = 'NOW', orderType: 'DINE_IN' | 'TAKEAWAY' = ticketId ? 'DINE_IN' : 'TAKEAWAY', typeName?: string) {
+    const order = await this.tickets.orderLines(tx, ctx, orderType, 'QR_ORDER', lines, login?.ref ?? null, ticketId, { callNumber, customerLabel: login?.label, mirror, priceChannel: priceSource, typeName, typePrice: false });
     if (!ticketId) await tx.posTicketLine.updateMany({
       where: { accountId: ctx.accountId, ticketId: order.id, sentAt: null }, data: { sentAt: new Date() },
     });
@@ -490,10 +503,11 @@ export class QrService {
     const s = scopeOf(token, term);
     const { accountId, branchId } = s;
     return this.db.run(s, async tx => {
-      await this.context(tx, s, term);
+      const { qr } = await this.context(tx, s, term);
+      const sessionHash = sessionOf(token, dto.session, term);
       const row = await tx.posQrRequest.findFirst({
-        where: { accountId, branchId, id: dto.id, sessionHash: sessionOf(token, dto.session, term), kiosk: !!term },
-        include: { ticket: { select: { status: true, number: true, callNumber: true } } },
+        where: { accountId, branchId, id: dto.id, sessionHash, kiosk: !!term },
+        include: { ticket: { select: { id: true, status: true, number: true, callNumber: true, refundedTotal: true } } },
       });
       if (!row) throw new NotFoundException('Sipariş bulunamadı.');
       const ids = row.lineIds.length ? row.lineIds : row.lineId ? [row.lineId] : [];
@@ -502,7 +516,8 @@ export class QrService {
       }, select: { status: true } });
       const status = ['CANCELLED', 'MERGED'].includes(row.ticket.status) || (row.status === 'PENDING' && row.ticket.status !== 'OPEN')
         ? 'CLOSED' : row.status === 'APPROVED' ? kitchenState(items.map(i => i.status)) : row.status;
-      return { status, number: row.ticket.callNumber || String(row.ticket.number) };
+      const payment = term && qr.showRequestPrice ? await memberPayment(tx, { term, sessionHash }, row.ticket) : undefined;
+      return { status, number: row.ticket.callNumber || String(row.ticket.number), ...(payment !== undefined ? { payment } : {}) };
     });
   }
 }

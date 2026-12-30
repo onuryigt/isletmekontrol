@@ -25,6 +25,19 @@ const dict: Record<string, string> = {
   "Paket adisyonuna rezervasyon bağlanmaz.": "No se puede vincular una reserva a una cuenta de reparto.",
   "\"{masa}\" masasına bağlı rezervasyon var (toplam {sayi}, en yakını {gun} {saat}). Önce rezervasyonlara başka masa verin ya da onları iptal edin.": "La mesa \"{masa}\" tiene reservas asociadas ({sayi} en total, la más próxima el {gun} a las {saat}). Primero asigne otra mesa a las reservas o cancélelas.",
   "Misafir kartı bu sırada değişti. Yeniden deneyin.": "La ficha del cliente ha cambiado mientras tanto. Inténtelo de nuevo.",
+  "Rezervasyon bağlantısı geçersiz.": "El enlace de reserva no es válido.",
+  "İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.": "Las reservas por internet están cerradas ahora. Llame al establecimiento.",
+  "Ayarlar bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "Los ajustes han cambiado entretanto. Actualice la página e inténtelo de nuevo.",
+  "İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.": "Por internet se admiten reservas de hasta {n} personas. Si son más, llame al establecimiento.",
+  "Onay bekleyen çok sayıda istek var. Yanıtı bekleyin ya da işletmeyi arayın.": "Hay demasiadas solicitudes pendientes. Espere la respuesta o llame al establecimiento.",
+  "Bu saat artık uygun değil. Başka bir saat seçin.": "Esa hora ya no está disponible. Elija otra.",
+  "Yeni rezervasyon isteği: {şube}": "Nueva solicitud de reserva: {şube}",
+  "Misafir rezervasyonunu iptal etti: {şube}": "El cliente canceló su reserva: {şube}",
+  "{ad}, {gün} {saat}, {n} kişi": "{ad}, {gün} {saat}, {n} personas",
+  "Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.": "Esta reserva ya no se puede cancelar aquí. Llame al establecimiento.",
+  "Geçerli bir telefon girin.": "Introduzca un teléfono válido.",
+  "Adınızı girin (en çok 60 harf).": "Escriba su nombre (máximo 60 caracteres).",
+  "Telefonunuzu girin.": "Escriba su teléfono.",
 };
 
 export default dict;

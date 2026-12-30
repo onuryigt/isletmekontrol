@@ -112,6 +112,7 @@ export async function storeMobileImage(db: PrismaService, s: { accountId: string
             AND (c.image_url = u.url OR c.cover_url = u.url OR c.frames @> jsonb_build_array(jsonb_build_object('imageUrl', u.url))))
           AND NOT EXISTS (SELECT 1 FROM mobile_push_campaigns p WHERE p.business_id = f.business_id AND p.image_url = u.url)
           AND NOT EXISTS (SELECT 1 FROM mobile_branch_infos b WHERE b.business_id = f.business_id AND b.image_url = u.url)
+          AND NOT EXISTS (SELECT 1 FROM pos_promotions o WHERE o.business_id = f.business_id AND o.app_image_url = u.url)
           AND NOT EXISTS (SELECT 1 FROM mobile_gift_products g WHERE g.business_id = f.business_id AND g.image_url = u.url)
         RETURNING f.file_key`;
     });
