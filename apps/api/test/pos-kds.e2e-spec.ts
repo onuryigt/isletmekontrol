@@ -9,6 +9,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Client } from 'pg';
+import { unzipSync } from 'fflate';
 
 import { kitchenApp, kitchenItems, kitchenSetup, openSse } from './pos6-kit';
 
@@ -144,6 +145,35 @@ describe('POS-6 KDS', () => {
     expect(kebap.late).toBeGreaterThanOrEqual(1);
     expect(r.stations).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Sıcak', stationId: id.sicak, targetMinutes: 12 })]));
     expect(r.total.avgPrepSec).toBeGreaterThan(0);
+  });
+
+  it('gün seçilince şubenin iş günü okunur; Excel aynı dönemi taşır, 92 günü aşan dönem reddedilir', async () => {
+    const t = await S.ticket(S.W(), [id.kebap]);
+    const [item] = await kitchenItems(db, t.id);
+    // İstanbul 11 Mart 01.30: kesim 04.00 iken 10 Mart'ın işidir.
+    await db.query(`UPDATE pos_kitchen_items SET status = 'READY', sent_at = '2026-03-10T22:20:00Z', ready_at = '2026-03-10T22:30:00Z' WHERE id = $1`, [item.id]);
+    const count = async (from: string, to = from) => (await S.admin().get('/pos/kitchen/report').query({ branchId: S.A.branchId, from, to }).expect(200)).body.total.count;
+    const old = (await db.query('SELECT day_cutoff_hour FROM branches WHERE id = $1', [S.A.branchId])).rows[0].day_cutoff_hour;
+    try {
+      await db.query('UPDATE branches SET day_cutoff_hour = 4 WHERE id = $1', [S.A.branchId]);
+      expect([await count('2026-03-10'), await count('2026-03-11')]).toEqual([1, 0]);
+      await db.query('UPDATE branches SET day_cutoff_hour = 0 WHERE id = $1', [S.A.branchId]);
+      expect([await count('2026-03-10'), await count('2026-03-11'), await count('2026-03-10', '2026-03-11')]).toEqual([0, 1, 1]);
+    } finally {
+      await db.query('UPDATE branches SET day_cutoff_hour = $2 WHERE id = $1', [S.A.branchId, old]);
+    }
+    const range = { branchId: S.A.branchId, from: '2026-03-09', to: '2026-03-12' };
+    const file = await S.admin().get('/pos/kitchen/report/export').query({ ...range, format: 'xlsx' }).buffer(true).parse((res: any, done: any) => { const parts: Buffer[] = []; res.on('data', (c: Buffer) => parts.push(c)); res.on('end', () => done(null, Buffer.concat(parts))); }).expect(200);
+    const zip = unzipSync(new Uint8Array(file.body as Buffer));
+    const sheets = [1, 2, 3].map((i) => Buffer.from(zip[`xl/worksheets/sheet${i}.xml`]).toString('utf8'));
+    expect(sheets[0]).toContain('Kebap');
+    expect(sheets[0]).toContain('600');
+    expect(sheets[1]).toContain('Sıcak');
+    expect(sheets[2]).toContain('Toplam');
+    await S.admin().get('/pos/kitchen/report').query({ ...range, from: '2025-12-01' }).expect(400);
+    await S.admin().get('/pos/waiter-calls/report').query({ ...range, from: '2025-12-01' }).expect(400);
+    await S.admin().get('/pos/kitchen/report').query({ ...range, from: '2026-03-20' }).expect(400);
+    await S.admin().get('/pos/kitchen/report/export').query({ branchId: S.A.branchId }).expect(400);
   });
 
   it('ürünün hazırlama süresi istasyonun süresinin yerine geçer: kart rengi ve rapor', async () => {

@@ -14,6 +14,7 @@ import {
   Length,
   Matches,
   Max,
+  MaxLength,
   Min,
   ValidateIf,
   ValidateNested,
@@ -252,6 +253,9 @@ export class CountApproveDto {
 export class CountCheckQueryDto {
   @IsUUID() branchId!: string;
   @Matches(DAY_RE, DAY_MSG) date!: string;
+  @IsOptional() @IsUUID() warehouseId?: string;
+  /** Ürün adı ya da stok kodu. */
+  @IsOptional() @IsString() @MaxLength(80) q?: string;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 

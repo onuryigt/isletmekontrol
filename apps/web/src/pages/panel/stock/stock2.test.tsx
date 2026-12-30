@@ -551,6 +551,45 @@ describe('envanter sayımı', () => {
     expect(cells(/^Un/)[3]).toBe('0');
     expect(screen.getByText(/sürekli eksik çıkan ürünler: Çekirdek \(3 kez, -₺630,00\)/)).toBeInTheDocument();
     expect(Object.fromEntries(api.find('GET', '/stock/counts/check')[0].query)).toEqual({ branchId: BRANCH_ID, date: '2026-12-12' });
+    expect(screen.getByText('Toplam fark tutarı').parentElement).toHaveTextContent('-₺210,00');
+    expect(screen.getByText('Son alış fiyatıyla')).toBeInTheDocument();
+  });
+
+  it('sayım kontrolü: depo ve ürün süzgeci sorguya gider, fiyatsız ürün söylenir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const access = stockAccess();
+    const item = { productId: 'p-un', productName: 'Un', productCode: 'STK-2', categoryName: 'Kuru gıda', unit: 'kg', cells: [{ warehouseId: WH_MAIN, counted: 4, expected: 5, diff: -1, previousCounted: null, consumed: null }], counted: 4, expected: 5, diff: -1, diffAmount: null, errorRate: 20 };
+    const body = (items: object[]) => ({
+      date: '2026-12-12', branchId: BRANCH_ID, branchName: 'Kadıköy', today: '2026-12-13', blind: false,
+      warehouses: [{ id: WH_MAIN, name: 'Ana depo', countId: 'c-1', status: 'APPROVED' }], items, recurring: [],
+      total: { diffAmount: 0, unpriced: items.length, products: items.length, counted: items.length },
+    });
+    const { api } = renderApp(`/panel/stok/sayim/kontrol?sube=${BRANCH_ID}&gun=2026-12-12&depo=${WH_MAIN}`, {
+      ...signedIn,
+      routes: { ...baseRoutes(access), 'GET /stock/counts/check': (r: { query: URLSearchParams }) => body(r.query.get('q') ? [] : [item]) },
+    });
+    expect(await screen.findByText('Alış fiyatı olmayan 1 ürün katılmadı')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Ara'), 'süt');
+    expect(await screen.findByText('Eşleşen ürün yok')).toBeInTheDocument();
+    expect(Object.fromEntries(api.find('GET', '/stock/counts/check').at(-1)!.query)).toEqual({ branchId: BRANCH_ID, date: '2026-12-12', warehouseId: WH_MAIN, q: 'süt' });
+  });
+
+  it('sayım kontrolü: kör sayımda toplam fark tutarı görünmez', async () => {
+    renderApp(`/panel/stok/sayim/kontrol?sube=${BRANCH_ID}&gun=2026-12-12`, {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(countOnlyAccess()),
+        'GET /stock/counts/check': {
+          date: '2026-12-12', branchId: BRANCH_ID, branchName: 'Kadıköy', today: '2026-12-13', blind: true,
+          warehouses: [{ id: WH_MAIN, name: 'Ana depo', countId: 'c-1', status: 'OPEN' }],
+          items: [{ productId: 'p-un', productName: 'Un', productCode: 'STK-2', categoryName: 'Kuru gıda', unit: 'kg', cells: [{ warehouseId: WH_MAIN, counted: 4, expected: null, diff: null, previousCounted: null, consumed: null }], counted: 4, expected: null, diff: null, diffAmount: null, errorRate: null }],
+          recurring: [], total: { diffAmount: null, unpriced: null, products: 1, counted: 1 },
+        },
+      },
+    });
+    expect(await screen.findByText('Sayılan ürün')).toBeInTheDocument();
+    expect(screen.queryByText('Toplam fark tutarı')).toBeNull();
+    expect(screen.queryByText('Fark')).toBeNull();
   });
 
   it('ek kart önceki sayımı beklerken miktar girişi açık kalır, eski karta gidilebilir', async () => {

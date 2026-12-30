@@ -55,9 +55,10 @@ export const PART_G_TOURS: TourDef[] = [
   {
     key: 'g-mutfak-raporu', path: POS6_PATHS.kitchenReport, title: tx('Mutfak raporu'), section: tx('Raporlar'),
     permission: 'POS_MANAGE',
-    summary: tx('Son yedi günde ürün ve istasyon hazırlama süreleri, garson çağrılarına yanıt.'),
+    summary: tx('Seçtiğiniz günlerde ürün ve istasyon hazırlama süreleri, garson çağrılarına yanıt.'),
     steps: [
-      { target: TITLE, title: tx('Mutfak raporu'), text: tx('Seçili şubede son yedi günde hazır işaretlenen kalemlerin süreleri ve garson çağrıları.') },
+      { target: TITLE, title: tx('Mutfak raporu'), text: tx('Seçili şubede hazır işaretlenen kalemlerin süreleri ve garson çağrıları.') },
+      { target: anchor('g-mutfak-rapor-donem'), optional: true, title: tx('Dönem ve Excel'), text: tx('Günleri ya da hazır dönemi seçin; en fazla 92 gün. Excel dosyasında ürünler, istasyonlar ve çağrılar ayrı sayfalardadır.') },
       { target: anchor('g-mutfak-rapor-urunler'), optional: true, title: tx('Ürünler'), text: tx('Her ürünün kalem sayısı, ortalama ve en uzun hazırlama süresi (saniye) ve geciken kalem sayısı.') },
       { target: anchor('g-mutfak-rapor-istasyonlar'), optional: true, title: tx('İstasyonlar'), text: tx('Aynı ölçüler mutfak istasyonu bazında; yavaşlayan istasyonu buradan görürsünüz.') },
       { target: anchor('g-mutfak-rapor-cagrilar'), optional: true, title: tx('Garson çağrıları'), text: tx('Çağrı sayısı, yanıtlanan çağrı ve ortalama yanıt süresi; şube toplamı ve istek türüne göre.') },

@@ -197,6 +197,26 @@ it.each([
   }
 });
 
+it('mutfak raporu: seçilen günler iki sorguya ve Excel dosyasına gider, 92 günü aşan dönem sorulmaz', async () => {
+  const report = vi.fn(() => ({ products: [{ name: 'Kebap', count: 4, avgPrepSec: 610, maxPrepSec: 900, late: 1 }], stations: [], total: { count: 4, avgPrepSec: 610, late: 1 } }));
+  const calls = vi.fn(() => ({ total: { count: 0, answered: 0, avgResponseMs: null }, byKind: [] }));
+  const file = vi.fn(() => 'dosya');
+  panel(POS6_PATHS.kitchenReport + '?bas=2026-12-01&bit=2026-12-10', { 'GET /pos/kitchen/report': report, 'GET /pos/waiter-calls/report': calls, 'GET /pos/kitchen/report/export': file });
+  expect(await screen.findByText('Kebap')).toBeVisible();
+  const asked = (fn: typeof report | typeof calls | typeof file) => Object.fromEntries((fn.mock.calls.at(-1) as unknown as [{ query: URLSearchParams }])[0].query);
+  const range = { branchId: BRANCH_ID, from: '2026-12-01', to: '2026-12-10' };
+  expect(asked(report)).toEqual(range);
+  expect(asked(calls)).toEqual(range);
+  expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+  await waitFor(() => expect(asked(file)).toEqual({ ...range, format: 'xlsx' }));
+  const before = report.mock.calls.length;
+  fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2026-01-01' } });
+  expect(await screen.findByText('En fazla 92 gün seçin.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Excel' })).toBeDisabled();
+  expect(report.mock.calls).toHaveLength(before);
+});
+
 it('E·P-04/16,17,24–32 · numaratörde sıra, tema, ad uyarısı ve yetkili bağlantı', async () => {
   const board = { readyMinutes: 5, channels: [], stationIds: [], active: true, sound: true };
   const link = vi.fn(() => ({ path: '/numarator/deneme', qr: 'data:image/png;base64,AA==' }));

@@ -448,7 +448,8 @@ export interface CountCheck {
     errorRate: number | null;
   }[];
   recurring: { productId: string; productName: string; times: number; total: number; amount: number | null }[];
-  total: { diffAmount: number | null; products: number; counted: number };
+  /** `unpriced`: alış fiyatı bilinmediği için tutara girmeyen farklı ürün sayısı. */
+  total: { diffAmount: number | null; unpriced?: number | null; products: number; counted: number };
 }
 
 // ---------------------------------------------------------------------------
@@ -862,7 +863,7 @@ export const useSaleSyncs = (f: { businessId?: string; branchId?: string; status
 export const useCounts = (f: { branchId?: string; warehouseId?: string; status?: string; archived?: boolean; from?: string; to?: string }) =>
   useQ<CountList>('stock-counts', `/stock/counts${stockQs(f)}`, true, true);
 export const useCount = (id: string | undefined) => useQ<CountDetail>('stock-count', `/stock/counts/${id}`, !!id);
-export const useCountCheck = (branchId: string | undefined, date: string) => useQ<CountCheck>('stock-count-check', `/stock/counts/check${stockQs({ branchId, date })}`, !!branchId && !!date);
+export const useCountCheck = (f: { branchId?: string; date: string; warehouseId?: string; q?: string }) => useQ<CountCheck>('stock-count-check', `/stock/counts/check${stockQs(f)}`, !!f.branchId && !!f.date);
 export const useTransfers = (f: { branchId?: string; warehouseId?: string; direction?: string; status?: string; q?: string; from?: string; to?: string; groupByProduct?: boolean; includePreparing?: boolean; late?: boolean; decision?: string }, enabled = true) =>
   useQ<TransferList>('stock-transfers', `/stock/transfers${stockQs(f)}`, enabled, true);
 export const useTransferPriceRules = () => useQ<{ items: TransferPriceRule[] }>('stock-transfer-price-rules', '/stock/transfer-price-rules');

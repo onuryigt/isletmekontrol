@@ -232,7 +232,7 @@ export function useUrlParam(key: string, fallback = ''): [string, (v: string) =>
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Tarih aralığı adreste (?bas=&bit=); varsayılan bu ayın başından bugüne. */
-export function useUrlRange(defaultPreset: 'month' | 'last30' | 'week' = 'month') {
+export function useUrlRange(defaultPreset: 'month' | 'last30' | 'last7' | 'week' = 'month') {
   const today = todayKey();
   const def = presetRange(defaultPreset, today);
   const [fromRaw, setFrom] = useUrlParam('bas', def.from);
@@ -275,13 +275,13 @@ export function DayField(props: { label: string; value: string; onChange(v: stri
 }
 
 /** Başlangıç ve bitiş günü ile hazır aralıklar. */
-export function RangeFields({ range, onRange, today }: { range: { from: string; to: string }; onRange(r: { from: string; to: string }): void; today: string }) {
+export function RangeFields({ range, onRange, today, presets = RANGE_PRESETS }: { range: { from: string; to: string }; onRange(r: { from: string; to: string }): void; today: string; presets?: typeof RANGE_PRESETS }) {
   return (
     <>
       <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => from && onRange({ ...range, from })} />
       <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => to && onRange({ ...range, to })} />
       <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" alignItems="center" role="group" aria-label={translate('Hazır tarih aralıkları')}>
-        {RANGE_PRESETS.map((p) => {
+        {presets.map((p) => {
           const r = presetRange(p.key, today);
           const active = r.from === range.from && r.to === range.to;
           return <Chip key={p.key} size="small" label={translate(p.label)} variant={active ? 'filled' : 'outlined'} color={active ? 'primary' : 'default'} onClick={() => onRange(r)} />;
@@ -429,7 +429,7 @@ export function SortCell<K extends string>(props: { id: K; sort: SortState<K>; o
 // ---------------------------------------------------------------------------
 
 /** CSV ve Excel indirme. `path` sorgu metniyle birlikte `/export` adresidir. */
-export function ExportButtons({ path, name, disabled }: { path: string; name: string; disabled?: boolean }) {
+export function ExportButtons({ path, name, disabled, excelOnly }: { path: string; name: string; disabled?: boolean; /** Birkaç tablolu dosya CSV'ye sığmaz. */ excelOnly?: boolean }) {
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -449,9 +449,9 @@ export function ExportButtons({ path, name, disabled }: { path: string; name: st
   return (
     <Box>
       <Stack direction="row" spacing={1}>
-        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('csv')}>
+        {!excelOnly && <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('csv')}>
           {translate('CSV')}
-        </Button>
+        </Button>}
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('xlsx')}>
           {translate('Excel')}
         </Button>

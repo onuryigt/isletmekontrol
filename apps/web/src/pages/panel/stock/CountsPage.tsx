@@ -48,8 +48,9 @@ import { fmtDate, fmtDateTime, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
+import { useDebounced } from '../../../lib/useDebounced';
 import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
-import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, SearchField, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
 import { t as translate } from '../../../i18n';
 
 const TONE: Record<CountStatus, 'info' | 'behind' | 'ahead'> = { OPEN: 'info', SUBMITTED: 'behind', APPROVED: 'ahead' };
@@ -818,7 +819,13 @@ function CountEditor({ id }: { id?: string }) {
 export function StockCountCheckPage() {
   const scope = useStockScope();
   const [date, setDate] = useUrlParam('gun', todayKey());
-  const check = useCountCheck(scope.branchId || undefined, date);
+  const [warehouseId, setWarehouseId] = useUrlParam('depo');
+  const [query, setQuery] = useUrlParam('ara');
+  const q = useDebounced(query.trim());
+  const warehouses = scope.warehouses.filter((w) => w.branchId === scope.branchId);
+  const warehouse = warehouses.some((w) => w.id === warehouseId) ? warehouseId : '';
+  const filters = { branchId: scope.branchId || undefined, date, warehouseId: warehouse || undefined, q: q || undefined };
+  const check = useCountCheck(filters);
   const d = check.data;
   return (
     <>
@@ -826,7 +833,9 @@ export function StockCountCheckPage() {
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} />
         <DayField label={translate('Sayım günü')} value={date} onChange={setDate} max={todayKey()} />
-        {d && <ExportButtons path={`/stock/counts/check/export${stockQs({ branchId: scope.branchId, date })}`} name={`sayim-kontrol-${date}`} disabled={d.items.length === 0} />}
+        {warehouses.length > 1 && <WarehouseSelect warehouses={warehouses} value={warehouse} onChange={setWarehouseId} allLabel={translate('Bütün depolar')} />}
+        <SearchField value={query} onChange={setQuery} placeholder={translate('Ürün ya da stok kodu')} />
+        {d && <ExportButtons path={`/stock/counts/check/export${stockQs(filters)}`} name={`sayim-kontrol-${date}`} disabled={d.items.length === 0} />}
       </Filters>
       {!scope.branchId && <Alert severity="info">{translate('Kontrol için şube seçin.')}</Alert>}
       {check.isPending && scope.branchId && <Loading />}
@@ -834,8 +843,24 @@ export function StockCountCheckPage() {
       {d &&
         (d.warehouses.length === 0 ? (
           <EmptyState title={translate('Bu gün için sayım yok')} text={translate('Sayım ekranından bu güne sayım kartı açın.')} />
+        ) : d.items.length === 0 && q ? (
+          <EmptyState title={translate('Eşleşen ürün yok')} text={translate('Aramayı ya da depo seçimini değiştirin.')} />
         ) : (
           <>
+            <Grid container spacing={2} sx={{ mb: 2 }}>
+              <Grid size={{ xs: 6, sm: 3 }}>
+                <StatTile label={translate('Sayılan ürün')} value={`${d.total.counted} / ${d.total.products}`} />
+              </Grid>
+              {!d.blind && (
+                <Grid size={{ xs: 6, sm: 3 }}>
+                  <StatTile
+                    label={translate('Toplam fark tutarı')}
+                    value={stockAmount(d.total.diffAmount)}
+                    note={d.total.unpriced ? translate('Alış fiyatı olmayan {n} ürün katılmadı', { n: d.total.unpriced }) : translate('Son alış fiyatıyla')}
+                  />
+                </Grid>
+              )}
+            </Grid>
             {d.recurring.length > 0 && (
               <Alert severity="warning" sx={{ mb: 2 }}>
                 {translate('Son sayımlarda sürekli eksik çıkan ürünler:')}{' '}{d.recurring.map((r) => translate('{urun} ({n} kez, {tutar})', { urun: r.productName, n: r.times, tutar: stockAmount(r.amount) })).join(', ')}.

@@ -636,7 +636,20 @@ describe('stok 2', () => {
       const list = await api(A).get('/stock/counts').expect(200);
       expect(list.body.items.find((i: any) => i.id === countId)).toMatchObject({ status: 'OPEN' });
       const check = await api(A).get('/stock/counts/check').query({ branchId: A.branchId, date: D0 }).expect(200);
-      expect(check.body).toBeDefined();
+      expect(check.body.total).toMatchObject({ diffAmount: check.body.items.reduce((s: number, i: any) => s + (i.diffAmount ?? 0), 0), unpriced: 0 });
+      // Depo ve ürün süzgeci: satır, toplam ve dosya aynı kapsamı izler.
+      const filtered = async (q: object, who = api(A)) => (await who.get('/stock/counts/check').query({ branchId: A.branchId, date: D0, ...q }).expect(200)).body;
+      const one = await filtered({ warehouseId: sogukOda, q: 'KREMA' });
+      expect(one.items.map((i: any) => i.productName)).toEqual(['Krema']);
+      expect(one.warehouses.map((w: any) => w.id)).toEqual([sogukOda]);
+      expect(one.total).toMatchObject({ diffAmount: -2_500, unpriced: 0, products: 1, counted: 1 });
+      expect((await filtered({ q: one.items[0].productCode.toLowerCase() })).items.map((i: any) => i.productId)).toContain(krema);
+      expect(await filtered({ q: 'olmayan ürün' })).toMatchObject({ items: [], total: { diffAmount: 0, products: 0 } });
+      expect(await filtered({ warehouseId: kadikoyDepo })).toMatchObject({ warehouses: [], items: [] });
+      expect((await filtered({ q: 'krema' }, api(sl))).total).toMatchObject({ diffAmount: null, unpriced: null });
+      const file = async (q: string) => (await api(A).get('/stock/counts/check/export').query({ branchId: A.branchId, date: D0, format: 'csv', q }).expect(200)).text;
+      expect(await file('krem')).toContain('Krema');
+      expect(await file('olmayan ürün')).not.toContain('Krema');
       const csv = await api(A).get(`/stock/counts/${countId}/export`).query({ format: 'csv' }).expect(200);
       expect(csv.text).toContain('Krema');
       expect((await auditActions('stock.count_reopened')).length).toBe(1);
