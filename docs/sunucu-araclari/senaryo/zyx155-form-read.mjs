@@ -32,6 +32,18 @@ export default { name: 'zyx155', title: 'Formdan arka plan fatura okuma', timeou
     t.log('geri yükle sonra: ' + JSON.stringify(await kalem()) + ' belge no=' + await p.getByLabel('Belge no').inputValue()); await p.screenshot({ path: `${O}-zyx155-2.png` });
     t.log('saklanan: ' + await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ik.invoiceDraft')).map((k) => JSON.parse(localStorage[k]).d.lines.map((l) => l.productName).join('+')).join(' ; ')));
   }
+  if (!Y || Y === 'taslak') {
+    const d = () => p.getByRole('dialog', { name: 'Okunan belge forma alınsın mı?' });
+    await p.getByRole('button', { name: /^Forma al/ }).first().dblclick(); await sleep(900); t.log('pencere: ' + (await d().innerText().catch(() => 'YOK')).replace(/\s+/g, ' ')); await p.screenshot({ path: `${O}-zyx155-3.png` });
+    await d().getByRole('button', { name: 'Vazgeç' }).click(); await sleep(600); t.log('vazgeçince: ' + JSON.stringify(await kalem()));
+    await p.getByRole('button', { name: /^Forma al/ }).first().click(); await sleep(700); await d().getByRole('button', { name: 'Forma al' }).click(); await sleep(4000); t.log('onaylayınca: ' + JSON.stringify(await kalem()));
+  }
+  if (Y === 'yazarken') {
+    // Okuma sürerken kişi aynı forma elle yazar; sonuç gelince ne olur?
+    await p.goto(yeni); await sleep(2500); await sonra(); await context.route('**/items/*/form', async (r) => { await sleep(5000); await r.continue(); }); oku().catch(() => {}); await sleep(1500);
+    const alan = p.getByRole('group', { name: '1. kalem' }); if (!(await alan.count())) await p.getByRole('button', { name: /Kalem ekle|Satır ekle/ }).first().click({ timeout: 2000 }).catch((e) => t.log('kalem eklenemedi'));
+    await alan.getByLabel(/Ürün ya da hizmet/).fill('Beklerken yazdım', { timeout: 2000 }).catch((e) => t.log('yazılamadı: ' + e.message.slice(0, 120))); await p.screenshot({ path: `${O}-zyx155-4.png` }); t.log('beklerken: ' + JSON.stringify(await kalem())); await sleep(9000); t.log('okuma bitince: ' + JSON.stringify(await kalem()) + ' ' + (await p.getByRole('alert').allInnerTexts()).join(' / ').replace(/\s+/g, ' ').slice(0, 400));
+  }
   if (!Y || Y === 'kaydet') {
     await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ik.invoiceDraft')).forEach((k) => localStorage.removeItem(k)));
     await p.goto('about:blank'); await p.goto(yeni); await sleep(2500); await oku(p, 'iki.png'); await sleep(5000); t.log('kaydet öncesi: ' + JSON.stringify(await kalem()));
