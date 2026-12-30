@@ -1,0 +1,43 @@
+import { as } from './helpers';
+import { istDay, pos5Setup, Pos5 } from './pos5-kit';
+jest.setTimeout(180_000);
+const zz = (l: string, v: unknown) => process.stdout.write(`ZZ ${l} ${JSON.stringify(v)}\n`);
+describe('zz', () => {
+  let k: Pos5; const range = { from: istDay(0), to: istDay(0) };
+  const cmd = (...a: Parameters<Pos5['kit']['cmd']>) => k.kit.cmd(...a);
+  const odd = async (lang = 'tr') => (await as(k.app, k.A.token, k.A.accountId).get('/sales-alerts/oddities').set('accept-language', lang).query({ ...range, minScore: 1 }).expect(200)).body;
+  const pay = async (t: any) => (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, amount: t.total })).ticket;
+  const show = async (l: string, id: string) => { const r = await odd(); zz(l, r.rows.filter((x: any) => x.externalId.startsWith(id)).map((x: any) => [x.type, x.score, x.reasons.map((y: any) => y.text)])); };
+  const live = (t: any) => t.lines.filter((l: any) => l.status !== 'VOIDED');
+  beforeAll(async () => { k = await pos5Setup('Zz Lokanta', ['SALES']); });
+  afterAll(async () => k?.close());
+  const four = () => k.ticketWith(k.M(), [[k.items.cay, 1], [k.items.tatli, 1], [k.items.buyuk, 1], [k.items.kebap, 1]]);
+  it('a taslak kalem', async () => {
+    let t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
+    for (const i of [k.items.cay, k.items.tatli, k.items.buyuk]) t = (await cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: (i as any).id ?? i, quantity: 1 })).ticket;
+    zz('durumlar', live(t).map((l: any) => [l.name, l.status, l.sentAt ?? null]));
+    for (const l of live(t).slice(1, 4)) t = (await cmd(k.M(), t, { type: 'VOID_LINE', lineId: l.id, reason: 'Yanlış giriş' })).ticket;
+    t = (await cmd(k.M(), t, { type: 'SEND' }).catch(() => ({ ticket: t }))).ticket;
+    zz('kind', (await k.db.query(`SELECT e.type, e.payload->>'kind' AS kind FROM pos_ticket_events e WHERE ticket_id=$1 AND type LIKE '%LINE%'`, [t.id])).rows);
+    await pay(t); await show('gönderilmemiş 3 kalem silindi', t.id);
+  });
+  it('b gönderilmiş 3 silme + taslak sil/geri al', async () => {
+    let t = await four();
+    for (const l of live(t).slice(0, 3)) t = (await cmd(k.M(), t, { type: 'VOID_LINE', lineId: l.id, reason: 'Yanlış giriş' })).ticket;
+    t = (await cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay.id ?? k.items.cay, quantity: 1 })).ticket;
+    const d = live(t).at(-1);
+    const rm = await cmd(k.M(), t, { type: 'REMOVE_LINE', lineId: d.id }); t = rm.ticket;
+    const ev = (await k.db.query(`SELECT id FROM pos_ticket_events WHERE ticket_id=$1 AND type='REMOVE_LINE' ORDER BY created_at DESC LIMIT 1`, [t.id])).rows[0];
+    t = (await cmd(k.M(), t, { type: 'UNDO_REMOVE', eventId: ev.id })).ticket;
+    await pay(t); await show('gönderilmiş 3 silme + 1 taslak geri alma', t.id);
+  });
+  it('c 3 zayi', async () => {
+    let t = await four();
+    for (const l of live(t).slice(0, 3)) t = (await cmd(k.M(), t, { type: 'WASTE_LINE', lineId: l.id, reason: 'Bozulma' })).ticket;
+    await pay(t); await show('3 zayi', t.id);
+  });
+  it('d uzun açık + ertesi iade', async () => {
+    let t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]); t = await pay(t);
+    zz('dil', (await odd('en')).rows[0]?.reasons);
+  });
+});

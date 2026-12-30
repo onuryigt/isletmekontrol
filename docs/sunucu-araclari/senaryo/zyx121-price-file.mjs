@@ -1,0 +1,20 @@
+/** Tedarikçi fiyat dosyası telefonda: şablon, bozuk sayılar, çift dokunuş, yeniden yükleme (#625). */
+import { readFileSync } from 'node:fs';
+import { sleep } from '../lib/pos.mjs';
+import { ownerApi } from '../lib/http.mjs';
+import { PASSWORD, seed } from '../lib/seed.mjs';
+export default { name: 'zyx121', title: 'Tedarikçi fiyat dosyası', timeoutMs: 220_000, async run(t) {
+  const s = await seed(); const api = ownerApi(s.owner); const { businessId } = s.owner; for (const m of ['STOCK', 'FINANCE']) await api.put('/modules/' + m, { enabled: true });
+  const unit = Object.fromEntries((await api.get('/stock/units')).items.map((u) => [u.abbreviation, u.id])); const cat = (await api.post('/stock/categories', { businessId, name: 'Gıda' })).id; for (const name of ['Un', 'Tuz', 'Şeker', 'Kakao', 'Vanilya']) await api.post('/stock/products', { businessId, categoryId: cat, name, unitId: unit.kg });
+  await api.post('/finance/parties', { businessId, name: 'Hal Pazarı', isSupplier: true }); const fiyat = async (l) => t.log(l + ' ' + JSON.stringify((await api.get('/purchasing/prices?businessId=' + businessId)).items.map((x) => [x.product.name, x.unitPrice, x.unit.abbreviation, x.validFrom])));
+  const { page: p } = await t.newDevice('Telefon', { contextOptions: { viewport: { width: 390, height: 844 }, hasTouch: true, acceptDownloads: true } }); p.setDefaultTimeout(10000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); const yaz = []; p.on('request', (r) => { if (/prices\/import/.test(r.url())) yaz.push(JSON.parse(r.postData()).dryRun ? 'önizleme' : 'YAZ'); });
+  await p.goto('/giris'); await p.getByLabel(/E-posta/).fill(s.owner.email); await p.getByLabel(/^Parola/).first().fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await sleep(3000); await p.goto(`/panel/stok/satin-alma?sekme=fiyatlar&isletme=${businessId}`); await sleep(3500); const so = p.getByRole('button', { name: 'Sonra', exact: true }); if (await so.count()) await so.first().click().catch(() => {});
+  const ac = async () => { await p.getByRole('button', { name: 'Dosyadan al' }).click(); await sleep(500); const c = p.getByRole('dialog').getByRole('combobox').first(); if (!/Hal/.test(await c.innerText().catch(() => ''))) { await c.click(); await p.getByRole('option', { name: /Hal Pazarı/ }).click(); } await p.getByRole('button', { name: 'Dosya seçmeye geç' }).click(); await sleep(500); };
+  const yukle = async (csv) => { await p.getByLabel('İçe aktarılacak dosya').setInputFiles({ name: 'f.csv', mimeType: 'text/csv', buffer: Buffer.from('\ufeff' + csv) }); await sleep(1500); };
+  const pen = async () => (await p.getByRole('dialog').innerText()).replace(/\s+/g, ' ');
+  await ac(); await p.screenshot({ path: `${process.env.OUT}-zyx121-bos.png` }); const [ind] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Şablonu indir' }).click()]); t.log('şablon ' + ind.suggestedFilename() + ' ' + readFileSync(await ind.path()).length + ' bayt');
+  await yukle('Ürün adı;Birim;Birim fiyat (TL, KDV hariç);Not\nUn;kg;"1.250,75";\nTuz;kg;"₺12";\nŞeker;kg;"1,250.00";\nKakao;kg;"1TL2";\nVanilya;kg;"0";\n'); t.log('düğmeler ' + (await p.getByRole('dialog').getByRole('button').allInnerTexts()).join(' | ')); 
+  const on = p.getByRole('button', { name: /Ön ?izle/ }); if (await on.count()) { await on.first().click(); await sleep(1500); } t.log((await pen()).slice(-900)); await p.screenshot({ path: `${process.env.OUT}-zyx121-on.png` });
+  const al = p.getByRole('dialog').getByRole('button', { name: /aktar|İçe al|Kaydet|Ekle/i }).last(); t.log('basılan ' + await al.innerText()); await al.dblclick(); await sleep(2000); t.log('istekler ' + yaz.splice(0).join(',')); t.log((await pen()).slice(0, 300)); await fiyat('yazılan');
+  await p.getByRole('dialog').getByRole('button', { name: /Kapat|Bitti/ }).last().click(); await sleep(800); await p.screenshot({ path: `${process.env.OUT}-zyx121-liste.png` }); t.log('yana taşma ' + await p.evaluate(() => document.documentElement.scrollWidth - innerWidth));
+} };

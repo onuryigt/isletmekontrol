@@ -1,0 +1,19 @@
+import { randomUUID } from 'node:crypto';
+import { as } from './helpers';
+import { pos5Setup, Pos5 } from './pos5-kit';
+jest.setTimeout(180_000);
+const zz = (l: string, v: unknown) => process.stdout.write(`ZZ ${l} ${JSON.stringify(v)}\n`);
+it('zz', async () => {
+  const k: Pos5 = await pos5Setup('Zz Bar', ['SALES']); const o = as(k.app, k.A.token, k.A.accountId); try { const businessId = k.A.businessId, branchId = k.A.branchId;
+  const cat = async (name: string, parentId?: string) => { const r = await o.post('/pos/menu/categories').send({ businessId, name, ...(parentId ? { parentId } : {}) }); if (r.status > 201) zz('kat', r.body); return r.body.id ?? r.body.category?.id; };
+  const c1 = await cat('İçecek'); const c2 = await cat('Sıcak', c1); const c3 = await cat('Çaylar', c2);
+  const item = async (name: string, categoryId: string) => { const id = randomUUID(); await k.db.query(`INSERT INTO pos_menu_items SELECT (jsonb_populate_record(m, jsonb_build_object('id',$1::text,'name',$2::text,'menu_category_id',$3::text,'code',NULL,'product_key',$1::text,'barcode',NULL))).* FROM pos_menu_items m WHERE id=$4`, [id, name, categoryId, k.items.cay]); return id; };
+  const i1 = await item('Kola', c1), i2 = await item('Salep', c2), i3 = await item('Demleme', c3);
+  const c = await o.post('/pos-admin/revenue-centers').send({ branchId, name: 'Yemek' }); zz('merkez', [c.status, Object.keys(c.body)]); const id = c.body.id ?? c.body.center?.id;
+  const u = await o.patch('/pos-admin/revenue-centers/' + id).send({ hiddenCategoryIds: [c1] }); zz('kapat', [u.status, u.body.hiddenCategoryIds?.length]);
+  await k.db.query('UPDATE pos_terminals SET revenue_center_id=$1 WHERE branch_id=$2', [id, branchId]);
+  const m = await k.M().get('/pos/menu/terminal'); const names: any = { [c1]: 'İçecek', [c2]: 'Sıcak', [c3]: 'Çaylar' }; zz('kasada kapalı', m.body.centerMenus?.terminal.map((x: string) => names[x]));
+  let t = await k.ticketWith(k.M(), []);
+  for (const [n, i] of [['Kola', i1], ['Salep', i2], ['Demleme', i3]]) { const r = await k.M().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'ADD_ITEM', menuItemId: i, quantity: 1 }); zz(n as string, [r.status, r.body.code ?? null, r.body.message ?? 'eklendi']); if (r.body.ticket) t = r.body.ticket; }
+  } catch (e) { zz('hata', String(e)); } finally { await k.close(); }
+});
