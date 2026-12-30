@@ -173,6 +173,8 @@ export function createPosApi(deps: PosApiDeps) {
       }
       return api.get<Ticket[]>(`/pos/tickets?${params}`, staff());
     },
+    productPackages: (ticketId: string) => api.get<import('./ProductPackages').PackageList>(
+      '/pos/terminal/packages?ticketId=' + encodeURIComponent(ticketId), staff()),
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
     refundPreview: (id: string, body: { lines?: { lineId: string; quantity: number }[] }) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(id)}/refund-preview`, body, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),

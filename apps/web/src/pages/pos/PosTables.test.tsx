@@ -1219,3 +1219,45 @@ it('paket satışı üye isteyince müşteri ekranını açar, ödemeyi kendili�
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Müşteri ekle' })).toBeNull());
   expect(sent).toEqual(['PAY', 'SET_CUSTOMER']);
 }, 30_000);
+
+it('üyenin paketini adisyondan bir kez kullanır ve son hakkı aynı üründe geri alır', async () => {
+  let ticket = ticketOf({ customerLabel: 'Ada', total: 1500, itemCount: 1, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] });
+  const sent: unknown[] = [];
+  const queries: (string | null)[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false }), () => floorOf([table({})]), {
+    'POST /pos/tickets': () => ({ ticket, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'GET /pos/terminal/packages': (req: FakeRequest) => {
+      queries.push(req.query.get('ticketId'));
+      return { member: { id: 'm', blocked: false }, packages: sent.length ? [] : [
+        { id: 'g', name: 'Çay hakkı', left: 1, total: 5, leftToday: 1, lineIds: ['l1'] },
+      ] };
+    },
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      sent.push(req.body);
+      const using = req.body.type === 'USE_PACKAGE';
+      ticket = { ...ticket, version: ticket.version + 1, total: using ? 0 : 1500,
+        lines: [{ ...ticket.lines[0], packageGrantId: using ? 'g' : null }] };
+      return { ticket, duplicate: false };
+    },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  const open = async () => {
+    const button = await screen.findByRole('button', { name: 'Ürün paketleri' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    return within(await screen.findByRole('dialog', { name: /Ürün paketleri/ }));
+  };
+  const dlg = await open();
+  await userEvent.click(await dlg.findByRole('button', { name: '1 × Çay' }));
+  await userEvent.click(await dlg.findByRole('button', { name: '1 hak kullan' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: /Ürün paketleri/ })).toBeNull());
+  expect(sent).toMatchObject([{ type: 'USE_PACKAGE', packageGrantId: 'g', lineId: 'l1', quantity: 1, version: 1 }]);
+  const second = await open();
+  await userEvent.click(await second.findByRole('button', { name: 'Kullanımı geri al' }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]).toMatchObject({ type: 'REMOVE_DISCOUNT', lineId: 'l1', version: 2 });
+  expect(queries.every(id => id === 'tk-1')).toBe(true);
+}, 30_000);
