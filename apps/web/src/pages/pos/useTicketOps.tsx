@@ -32,6 +32,7 @@ import {
   ticketDiscountBase,
   wholeQuantity,
 } from '../../lib/posTicketOps';
+import { operationHint, type UsageScope } from './offline/opsUsage';
 import { BulkLinesDialog } from './BulkLinesDialog';
 import { ApprovalDialog } from './ApprovalDialog';
 import { RemoveUndoSnack } from './RemoveUndoSnack';
@@ -139,6 +140,7 @@ export interface TicketOpsDeps {
   discountMenu?: import('./categoryDiscount').DiscountMenu | null;
   currency?: string;
   opsState: OpsState;
+  usageScope?: () => UsageScope;
   api: PosApi;
   server: Ticket | null;
   run(cmd: TicketCommand): Promise<Ticket>;
@@ -209,6 +211,10 @@ export function useTicketOps(d: TicketOpsDeps) {
   const [removeUndo, setRemoveUndo] = useState<{ offer: UndoOffer; text: string; until: number } | null>(null);
   const onResult = useCallback((cmd: TicketCommand, res: TicketResult) => {
     lastRef.current = { cmd, res };
+    if (opsRef.current?.usage && opsRef.current.limit &&
+        ['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'UNDO_REMOVE', 'CANCEL_TICKET'].includes(cmd.type)) {
+      void depsRef.current.opsState.refresh();
+    }
     // Yalnız bu kasanın tek adımlık kayıt yanıtı. Dış güncelleme ve eski tekrarlar onay değildir.
     if (cmd.type === 'ADD_ITEM' && res.duplicate === false && res.ticket.status === 'OPEN') {
       const member = depsRef.current.membershipId;
@@ -320,7 +326,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         effect: (k, q) => ({ label: `${k === 'WASTE' ? 'Zayi' : 'İptal'} edilecek tutar`, amount: lineShare(line, whole ? q : unpaid) }),
         confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
         danger: () => true,
-        approvalHint: (k, q) => (k === 'VOID' && draft ? null : approvalHint(ops, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid), undefined, depsRef.current.currency)),
+        approvalHint: (k, q) => (k === 'VOID' && draft ? null : operationHint(opsRef.current, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid), 1, depsRef.current.usageScope?.(), depsRef.current.currency)),
         submit: async (r) => {
           const amount = whole ? r.quantity : unpaid;
           const t = await exec(
@@ -340,21 +346,23 @@ export function useTicketOps(d: TicketOpsDeps) {
 
   const openTreat = useCallback(
     (line: ViewLine) => {
-      const whole = wholeQuantity(line.quantity);
+      const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
+      if (unpaid <= 0) return depsRef.current.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.' });
+      const whole = wholeQuantity(unpaid);
       reason({
         title: `${line.name}: ikram`,
-        subtitle: `${qtyText(line.quantity)} adet · ikram edilen kalem ücretsiz olur, liste değeri raporda kalır`,
+        subtitle: `${qtyText(unpaid)} adet · ikram edilen kalem ücretsiz olur, liste değeri raporda kalır`,
         modes: [{ kind: 'TREAT', label: 'İkram' }],
-        quantity: whole ? { max: line.quantity, initial: line.quantity } : undefined,
-        effect: (_k, q) => ({ label: 'İkram tutarı', amount: lineShare(line, whole ? q : line.quantity) }),
-        confirmLabel: (_k, q) => `İkram et · ${fmtMoney(lineShare(line, whole ? q : line.quantity), depsRef.current.currency)}`,
-        approvalHint: (_k, q) => approvalHint(ops, 'TREAT', lineShare(line, whole ? q : line.quantity), undefined, depsRef.current.currency),
+        quantity: whole ? { max: unpaid, initial: unpaid } : undefined,
+        effect: (_k, q) => ({ label: 'İkram tutarı', amount: lineShare(line, whole ? q : unpaid) }),
+        confirmLabel: (_k, q) => `İkram et · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
+        approvalHint: (_k, q) => operationHint(opsRef.current, 'TREAT', lineShare(line, whole ? q : unpaid), 1, depsRef.current.usageScope?.(), depsRef.current.currency),
         submit: async (r) => {
-          const partial = whole && r.quantity < line.quantity;
-          const t = await exec({ type: 'TREAT', lineId: line.id, ...(partial ? { quantity: r.quantity } : {}), reason: r.reason ?? undefined, ...(r.note ? { reasonNote: r.note } : {}) }, `${qtyText(partial ? r.quantity : line.quantity)} × ${line.name} ikram`);
+          const quantity = whole ? r.quantity : unpaid;
+          const t = await exec({ type: 'TREAT', lineId: line.id, ...(quantity < line.quantity ? { quantity } : {}), reason: r.reason ?? undefined, ...(r.note ? { reasonNote: r.note } : {}) }, `${qtyText(quantity)} × ${line.name} ikram`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: `${qtyText(partial ? r.quantity : line.quantity)} × ${line.name} ikram edildi.` });
+          depsRef.current.notify({ severity: 'success', text: `${qtyText(quantity)} × ${line.name} ikram edildi.` });
         },
       });
     },
@@ -373,7 +381,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       effect: () => ({ label: 'İptal edilecek tutar', amount: t.total }),
       confirmLabel: () => 'Adisyonu iptal et',
       danger: () => true,
-      approvalHint: () => (allDraft ? null : approvalHint(ops, 'TICKET_CANCEL', t.total, undefined, depsRef.current.currency)),
+      approvalHint: () => (allDraft ? null : operationHint(opsRef.current, 'TICKET_CANCEL', t.total, 1, depsRef.current.usageScope?.(), depsRef.current.currency)),
       submit: async (r) => {
         const res = await exec({ type: 'CANCEL_TICKET', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Adisyon #${t.number} · ${fmtMoney(t.total, depsRef.current.currency)}`);
         if (!res) return;
@@ -667,7 +675,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'bulk' && server && ops && server.id === flow.id && flow.member === d.membershipId) {
     const changed = 'Adisyon değişti. Kalemleri yeniden seçin.';
-    layer = <BulkLinesDialog loadStaff={d.api.discountStaff} ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}
+    layer = <BulkLinesDialog usageScope={d.usageScope} loadStaff={d.api.discountStaff} ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}
       blocked={blocked ?? (server.version !== flow.version ? changed : null)}
       submit={async (cmd, summary) => {
         const now = depsRef.current;

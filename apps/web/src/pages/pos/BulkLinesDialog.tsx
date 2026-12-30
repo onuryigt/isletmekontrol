@@ -4,7 +4,8 @@ import { fmtMoney } from '../../lib/format';
 import { useItemCurrency } from './itemCurrency';
 import type { Ticket, TicketCommand, TicketLine } from '../../lib/pos';
 import type { PosSettingsValues } from '../../lib/posFloor';
-import { approvalHint, opsErrorText, type TerminalOps } from '../../lib/posTicketOps';
+import { operationHint, type UsageScope } from './offline/opsUsage';
+import { isDraftLine, opsErrorText, type TerminalOps } from '../../lib/posTicketOps';
 import type { LoadDiscountStaff } from './DiscountDetails';
 import { DiscountDialog } from './DiscountDialog';
 import { ReasonDialog } from './ReasonDialog';
@@ -25,7 +26,8 @@ export const canBulk = (ops: TerminalOps | null) => !!ops && allowed(ops).length
 const gross = (l: TicketLine) => l.displayTotal ?? l.total;
 const paid = (l: TicketLine) => !!(l.paidAmount || l.paidQuantity);
 
-export function BulkLinesDialog({ loadStaff, menu, ticket, ops, settings, blocked, onClose, submit }: {
+export function BulkLinesDialog({ usageScope, loadStaff, menu, ticket, ops, settings, blocked, onClose, submit }: {
+  usageScope?: () => UsageScope;
   loadStaff?: LoadDiscountStaff;
   menu?: import('./categoryDiscount').DiscountMenu | null;
   ticket: Ticket; ops: TerminalOps; settings: PosSettingsValues; blocked: string | null;
@@ -69,7 +71,12 @@ export function BulkLinesDialog({ loadStaff, menu, ticket, ops, settings, blocke
       modes={[{ kind, label }]} reasons={ops.reasons} settings={settings} ticketNote={ticket.ticketNote}
       effect={() => ({ label: 'Seçilen kalemlerin brüt tutarı', amount: total })}
       confirmLabel={() => `${label} · ${fmtMoney(total, currency)}`} danger={() => kind !== 'TREAT'}
-      approvalHint={() => approvalHint(ops, kind === 'VOID' ? 'LINE_VOID' : kind, total, undefined, currency)}
+      approvalHint={() => {
+        const scope = usageScope?.();
+        const charged = kind === 'VOID' && scope ? lines.filter(l => !isDraftLine(l, ticket, scope.membershipId)) : lines;
+        return charged.length ? operationHint(ops, kind === 'VOID' ? 'LINE_VOID' : kind,
+          charged.reduce((sum, l) => sum + gross(l), 0), charged.length, scope, currency) : null;
+      }}
       blocked={blocked} onClose={back}
       onSubmit={({ reason, note }) => send({ type: action, lineIds: ids,
         ...(reason ? { reason } : {}), ...(note ? { reasonNote: note } : {}) })} />;

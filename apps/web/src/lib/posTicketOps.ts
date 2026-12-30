@@ -106,6 +106,13 @@ export interface OpsCan {
   reprint?: boolean;
 }
 
+export interface DailyUsage {
+  day: string;
+  treatAmount: number;
+  voidCount: number;
+  voidAmount: number;
+}
+
 export interface TerminalOps {
   discountRateCap?: boolean;
   restrictedPaymentMethodIds?: string[];
@@ -121,6 +128,7 @@ export interface TerminalOps {
   policy: OpsPolicy;
   rules: { action: ApprovalAction; threshold: number }[];
   limit: OpsRoleLimit | null;
+  usage?: DailyUsage;
   cashLimit?: { mode: 'WARN' | 'BLOCK'; limit: number };
   can: OpsCan;
   mergeUndoMinutes: number;
