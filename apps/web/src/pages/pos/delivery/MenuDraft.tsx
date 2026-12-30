@@ -201,9 +201,11 @@ function Look({ content: c, p, set, upload }: { content: MenuContent; p: Panel; 
           {p.priceSources.map((s) => <option key={s} value={s}>{t(PRICE_SOURCE_LABEL[s] ?? s)}</option>)}</select></label>}
         <label><input type="checkbox" checked={c.showRequestPrice} onChange={(e) => set({ showRequestPrice: e.target.checked })} />{t('Fiyatları göster')}</label>
         <label><input type="checkbox" checked={c.suggestions !== false} onChange={(e) => set({ suggestions: e.target.checked })} />{t('Ürün önerilerini göster')}</label>
+        {p.acceptsForeignPrices && <label><input type="checkbox" checked={!!c.foreignPrices} disabled={!c.showRequestPrice} onChange={(e) => set({ foreignPrices: e.target.checked })} />{t('Misafir fiyatın döviz karşılığını görebilsin')}</label>}
         <ImageField label={t('Logo')} value={c.logo} p={p} upload={upload} onChange={(logo) => set({ logo })} />
         <ImageField label={t('Kapak')} value={c.cover} p={p} upload={upload} onChange={(cover) => set({ cover })} />
       </div>
+      {p.acceptsForeignPrices && c.foreignPrices && <small>{t('Karşılık, kasadaki döviz kurlarından yaklaşık hesaplanır; kur girilmemişse görünmez. Sipariş ve ödeme işletmenin para biriminde kalır.')}</small>}
       {!!p.priceSources?.length && <small>{t('Seçilen kanala fiyat yazılmamış ürün şube fiyatından satılır.')}</small>}
     </details>
     <details><summary>{t('Bağlantılar ve Wi-Fi')}</summary>

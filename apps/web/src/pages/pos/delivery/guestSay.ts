@@ -7,6 +7,9 @@ const LANGS = ['en', 'de', 'fr', 'es', 'ru', 'ar'] as const;
 type Row = readonly [en: string, de: string, fr: string, es: string, ru: string, ar: string];
 const SAY = {
   'Masanıza dokunun': ['Tap your table', 'Tippen Sie auf Ihren Tisch', 'Touchez votre table', 'Toque su mesa', 'Нажмите на свой стол', 'اضغط على طاولتك'],
+  'Döviz karşılığı': ['Show prices also in', 'Preise zusätzlich in', 'Afficher aussi les prix en', 'Mostrar precios también en', 'Показывать цены также в', 'عرض الأسعار أيضًا بعملة'],
+  'Gösterme': ["Don't show", 'Nicht anzeigen', 'Ne pas afficher', 'No mostrar', 'Не показывать', 'عدم العرض'],
+  'Döviz tutarları yaklaşıktır. Hesabınız {birim} olarak kesilir.': ['Converted prices are approximate. Your bill is in {birim}.', 'Umgerechnete Preise sind ungefähre Angaben. Ihre Rechnung wird in {birim} ausgestellt.', 'Les prix convertis sont approximatifs. Votre addition est établie en {birim}.', 'Los precios convertidos son aproximados. Su cuenta se emite en {birim}.', 'Пересчитанные цены приблизительны. Счёт выставляется в {birim}.', 'الأسعار المحوّلة تقريبية. تصدر فاتورتك بعملة {birim}.'],
   'Kasa': ['Checkout', 'Kasse', 'Caisse', 'Caja', 'Касса', 'الصندوق'],
   'Kapı': ['Door', 'Tür', 'Porte', 'Puerta', 'Дверь', 'الباب'],
   'Tuvalet': ['Toilet', 'Toilette', 'Toilettes', 'Aseo', 'Туалет', 'دورة المياه'],

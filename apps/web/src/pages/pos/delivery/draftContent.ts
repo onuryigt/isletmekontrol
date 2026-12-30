@@ -2,9 +2,9 @@
 import { t, tx } from '../../../i18n';
 import type { QrProduct, Style } from './types';
 
-export const CONTENT_KEYS = ['color', 'theme', 'logo', 'cover', 'slides', 'wifi', 'wifiQr', 'social', 'instagram', 'facebook', 'website', 'reviews', 'showRequestPrice', 'suggestions', 'priceSource', 'products'] as const;
+export const CONTENT_KEYS = ['color', 'theme', 'logo', 'cover', 'slides', 'wifi', 'wifiQr', 'social', 'instagram', 'facebook', 'website', 'reviews', 'showRequestPrice', 'suggestions', 'foreignPrices', 'priceSource', 'products'] as const;
 export type MenuContent = Pick<Style, 'color' | 'theme' | 'logo' | 'cover' | 'slides' | 'wifi' | 'wifiQr' | 'social' | 'instagram' | 'facebook' | 'website' | 'reviews' | 'showRequestPrice'> & {
-  suggestions?: boolean; priceSource?: string | null; products: QrProduct[];
+  suggestions?: boolean; foreignPrices?: boolean; priceSource?: string | null; products: QrProduct[];
 };
 export interface MenuDraftState {
   live: MenuContent;
@@ -15,7 +15,7 @@ export interface MenuDraftState {
 export const PRICE_SOURCE_LABEL: Record<string, string> = { QR_ORDER: tx('QR menü fiyatı'), BRANCH: tx('Şube fiyatı'), DINE_IN: tx('Masa fiyatı'), TAKEAWAY: tx('Gel-al fiyatı'), DELIVERY: tx('Paket fiyatı') };
 const FIELD_LABEL: Record<string, string> = {
   color: tx('Vurgu rengi'), theme: tx('Tema'), logo: tx('Logo'), cover: tx('Kapak'), slides: tx('Kiosk slaytları'), wifi: tx('Konuk Wi-Fi bilgileri'), wifiQr: tx('Wi-Fi karekodu'), social: tx('Sosyal bağlantı'),
-  instagram: tx('Instagram'), facebook: tx('Facebook'), website: tx('Web sitesi'), reviews: tx('Google yorum bağlantısı'), showRequestPrice: tx('Fiyatları göster'), suggestions: tx('Ürün önerileri'), priceSource: tx('Fiyat kaynağı'),
+  instagram: tx('Instagram'), facebook: tx('Facebook'), website: tx('Web sitesi'), reviews: tx('Google yorum bağlantısı'), showRequestPrice: tx('Fiyatları göster'), suggestions: tx('Ürün önerileri'), foreignPrices: tx('Fiyatın döviz karşılığı'), priceSource: tx('Fiyat kaynağı'),
 };
 
 /** "3 ürün · Tema · Logo"; fark yoksa boş. */

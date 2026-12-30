@@ -48,6 +48,7 @@ import { withContent } from './menu-draft';
 import { guestTags, loadItemTags } from './item-tags';
 import { contentOf, rankIn } from './channel-content';
 import { applyAppDiscounts } from './app-discount';
+import { currencyCode } from '../../sales/currency';
 import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
@@ -279,7 +280,7 @@ export class QrService {
       for (const i of items) if (tagsOf.has(i.id)) Object.assign(i, { tagIds: tagsOf.get(i.id) });
       const usedTags = guestTags(allTags, new Set(items.flatMap((i) => tagsOf.get(i.id) ?? [])));
       const tags = usedTags.length ? { tags: usedTags } : {};
-      const { products, slides, kiosk, suggestions: _suggestions, priceSource: _priceSource, ...style } = qr;
+      const { products, slides, kiosk, suggestions: _suggestions, priceSource: _priceSource, foreignPrices, ...style } = qr;
       // u-sadakat-qr 53: sahip açtıysa şubenin kayıtlı Wi-Fi ağları karekoduyla.
       const wifi = qr.wifiQr ? await guestWifi((await tx.posBranchInfo.findUnique({ where: { branchId: s.branchId }, select: { wifi: true } }))?.wifi) : [];
       const loyalty = program && scope ? { loyalty: { type: program.type, name: program.name, mode: scope.mode } } : {};
@@ -303,7 +304,10 @@ export class QrService {
       const onSale = new Set(items.filter((i) => !i.soldOut && !i.availableAt).map((i) => i.id));
       const banners = app ? [] : (await activeSlides(tx, businessId, s.branchId, now, 'QR')).filter((b) => !b.menuItemId || onSale.has(b.menuItemId)).slice(0, BANNER_LIMIT)
         .map((b) => ({ id: b.id, title: b.title, ...(b.url ? { url: b.url } : {}), ...(b.menuItemId ? { itemId: b.menuItemId } : {}) }));
-      return { name: branch.name, menuId: view?.id ?? null, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
+      // Yalnız gösterim: sipariş, ödeme ve kayıt işletmenin biriminde kalır.
+      const currencies = foreignPrices && !app && qr.showRequestPrice
+        ? (await tx.posCurrencyRate.findMany({ where: { businessId, active: true, code: { not: currencyCode(branch.business.currency) } }, orderBy: { code: 'asc' } })).map((r) => ({ code: r.code, rate: Number(r.rate) })) : [];
+      return { name: branch.name, menuId: view?.id ?? null, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 

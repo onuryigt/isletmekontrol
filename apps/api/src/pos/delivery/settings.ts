@@ -117,7 +117,7 @@ function keepUnsent(row: QrItemDto, saved?: QrItemDto): QrItemDto {
 export function mergeMenu(old: MenuDto, dto: MenuDto): MenuDto {
   const saved = new Map(old.products.map((p) => [p.itemId, p]));
   const products = dto.products.map((p) => keepUnsent(p, saved.get(p.itemId)));
-  const next = { ...dto, products, suggestions: dto.suggestions ?? old.suggestions, priceSource: dto.priceSource === undefined ? old.priceSource : dto.priceSource };
+  const next = { ...dto, products, suggestions: dto.suggestions ?? old.suggestions, foreignPrices: dto.foreignPrices ?? old.foreignPrices, priceSource: dto.priceSource === undefined ? old.priceSource : dto.priceSource };
   if (next.priceSource == null) delete next.priceSource;
   return next;
 }

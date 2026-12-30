@@ -16,6 +16,8 @@ import { type LoyaltyQuote, type Member, MemberBox, MemberEntry, type Spend } fr
 import { KioskPlan, same as sameTable } from './KioskPlan';
 import type { KioskStep } from './KioskVoice';
 import { type Banner, GuestBanners } from './GuestBanners';
+import { Approx, CurrencyPicker, usableRates } from './GuestCurrency';
+import type { Rate } from '../payment/foreignCash';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
@@ -43,7 +45,7 @@ export type GuestWifi = { ssid: string; label: string | null; password: string |
 /** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
 export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
 /** `menuId`: gösterilen menü görünümü (ana menüde null); eski sunucu göndermez. */
-export type Menu = { menuId?: string | null; currency?: string; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
+export type Menu = { menuId?: string | null; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks, lang = 'tr' }: { networks: GuestWifi[]; lang?: string }) {
@@ -345,6 +347,9 @@ export function MenuLanguage({ menu, lang, change }: { menu: Menu; lang: string;
 export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLanguage = 'tr' }: { initialLanguage?: string; onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState(initialLanguage);
+  const rates = usableRates(m.currencies);
+  const [shownIn, showIn] = useState('');
+  const foreign = rates.find(r => r.code === shownIn);
   const w = guestWords(lang);
   /** Uyarı ekranda kaldığı sürece seçilen dilde yazılır; sunucu iletisi geldiği gibi. */
   const tell = (text: string) => (knownPhrase(text) ? say(lang, text) : text);
@@ -569,6 +574,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>{say(lang, 'Masada açık adisyon yok.')} <button onClick={() => window.location.reload()}>{w.refresh}</button></p>}
       {!m.open && <p>{w.kitchenClosed}</p>}
+      <CurrencyPicker rates={rates} value={foreign} lang={lang} own={m.currency ?? 'TRY'} onChange={showIn} />
       {canOrder && !!m.minimum && q.showRequestPrice && <p>{say(lang, 'En az sepet tutarı')} · {fmtMoney(m.minimum, m.currency)}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{tell(notice)}</p>}
       {!narrowed && !cart.length && !!m.banners?.length && <GuestBanners banners={m.banners} items={m.items} lang={lang} currency={m.currency} onPick={openItem} />}
@@ -593,7 +599,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
         {price?.total != null && <div className="row spread">
           {price.discount > 0 && <span className="tag">{say(lang, 'Promosyon')} −{fmtMoney(price.discount, m.currency)}</span>}
           {price.service > 0 && <span>{say(lang, 'Servis')} {fmtMoney(price.service, m.currency)}</span>}
-          <strong>{w.total} · {fmtMoney(price.total, m.currency)}</strong></div>}
+          <strong>{w.total} · {fmtMoney(price.total, m.currency)} <Approx amount={price.total} rate={foreign} /></strong></div>}
         {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={m.items} lang={lang} busy={busy}
           onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}
         {!reset && !!tips?.options.length && <details className="card">
@@ -634,7 +640,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
           <div className="row spread">
             <div>{!grouped && category && <small>{category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}{tagsOf(i).map(tag => <span className="tag" key={tag.id} lang={lang}>{local(tag.name, tag.names, lang)}</span>)}
               {i.availableAt && <span className="tag">{say(lang, 'Şu saatlerde: {saat}', { saat: sayHours(lang, i.availableAt) })}</span>}
-              {i.price !== null && <span className="amount">{fmtMoney(i.price, m.currency)}{i.saleUnit === 'KG' && ' / kg'} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount, m.currency)}</s></small>}</span>}
+              {i.price !== null && <span className="amount">{fmtMoney(i.price, m.currency)}{i.saleUnit === 'KG' && ' / kg'} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount, m.currency)}</s></small>} <Approx amount={i.price} rate={foreign} perKg={i.saleUnit === 'KG'} /></span>}
             </div>
             {!i.wideImageUrl && i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
           </div>
