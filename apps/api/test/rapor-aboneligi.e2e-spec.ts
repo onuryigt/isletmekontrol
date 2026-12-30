@@ -199,6 +199,15 @@ describe('süzgeçli, aylık ve stoklu rapor aboneliği', () => {
       expect(to(out, sales)!.text + to(out, sales)!.html).not.toMatch(/tüketim|sayım|çekirdek/i);
       expect(to(out, narrow)!.text).toContain('Bu dönemde stok tüketimi yok.');
       expect(to(out, narrow)!.text).not.toContain('Çekirdek');
+      // Dönem içinde arşivlenen şubenin hareketi rapordaki gibi e-postada da kalır.
+      await db.query('UPDATE branches SET archived_at = now() WHERE id = $1', [A.branchId]);
+      try {
+        const again = await create({ sections: ['totals', 'stockUsage'], memberIds: [ownerMember], branchId: null });
+        expect(to(await run(again), A)!.text).toContain('Çekirdek · 0,8 kg · 80,00 TL');
+        await remove(again.id);
+      } finally {
+        await db.query('UPDATE branches SET archived_at = NULL WHERE id = $1', [A.branchId]);
+      }
       await remove(s.id);
     });
 

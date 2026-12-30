@@ -208,7 +208,7 @@ describe('dönemin stok bölümleri', () => {
   it('ekte iki sayfa vardır; dönemde hareket yoksa söylenir', () => {
     const sheets = digestSheets(input, data);
     expect(sheets.map((s) => s.name)).toEqual(['Stok tüketimi', 'Sayım farkları']);
-    expect(sheets[0].rows[2].slice(6)).toEqual([3, 0.5, -1.5, 5, 50, 'TRY']);
+    expect(sheets[0].rows[2].slice(6)).toEqual([3, 0.5, 1.5, 5, 50, 'TRY']);
     const none = renderDigest(input, { ...data, stockPeriod: [] }).text;
     expect(none).toContain('Bu dönemde stok tüketimi yok.');
     expect(none).toContain('Bu dönemde sayım farkı yok.');

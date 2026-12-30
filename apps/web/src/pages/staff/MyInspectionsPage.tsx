@@ -33,7 +33,7 @@ function Row({ r }: { r: InspectionRow }) {
               <Typography fontWeight={600}>{r.formName}</Typography>
               <Typography variant="body2" color="text.secondary">
                 {r.branchName} · {fmtDate(r.plannedDay)}
-                {open && r.dueAt ? ` · ${t('son {zaman}', { zaman: fmtDateTime(r.dueAt) })}` : ''}
+                {open && r.dueAt ? ` · ${t('son {zaman}|teslim', { zaman: fmtDateTime(r.dueAt) })}` : ''}
               </Typography>
               {open ? (
                 <Typography variant="caption" color="text.secondary">

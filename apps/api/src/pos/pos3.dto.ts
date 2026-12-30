@@ -145,6 +145,12 @@ export class PutSettingsDto {
   @IsUUID() businessId!: string;
   /** İşletme katmanı, tam liste (null değer: varsayılan). Verilmezse değişmez (POS-10a: yalnız `offline` gönderilebilir). */
   @IsOptional() @IsObject() settings?: Record<string, unknown>;
+  /**
+   * Yalnız verilen anahtarlar değişir, ötekiler kayıtlı hâliyle kalır (null değer: varsayılan).
+   * Ayarların bir bölümünü gösteren ekran bunu yollar: göstermediği ayarı eski hâline çevirmez.
+   * `settings` ile birlikte gönderilmez.
+   */
+  @IsOptional() @IsObject() changes?: Record<string, unknown>;
   /** POS-10a: çevrimdışı satış ayarı (işletme düzeyi; kısmi). */
   @IsOptional() @ValidateNested() @Type(() => OfflineSettingsDto) offline?: OfflineSettingsDto;
 }

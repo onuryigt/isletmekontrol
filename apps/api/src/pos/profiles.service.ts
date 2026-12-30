@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { type PayButton, canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, TOP_UP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { type PayButton, type PosSettingsValues, canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, TOP_UP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
@@ -166,22 +166,27 @@ export class PosProfilesService {
 
   /**
    * İşletme ayarları. `settings` verilirse katman tümüyle değişir; POS-10a:
-   * `offline` verilirse çevrimdışı ayarının yalnız verilen alanları değişir.
-   * İkisinden biri gerekli.
+   * `offline` verilirse çevrimdışı ayarının yalnız verilen alanları değişir;
+   * `changes` verilirse katmanın yalnız verilen anahtarları değişir.
+   * Birinden biri gerekli.
    */
   async put(access: Access, dto: PutSettingsDto) {
-    if (dto.settings === undefined && dto.offline === undefined) throw bad('POS_SETTINGS_INVALID', tmsg('Değiştirilecek ayar gönderilmedi.'));
-    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings, 'business');
+    if (dto.settings !== undefined && dto.changes !== undefined) throw bad('POS_SETTINGS_INVALID', tmsg('Ayarların hepsi ve bir bölümü aynı istekte gönderilemez.'));
+    if (dto.settings === undefined && dto.changes === undefined && dto.offline === undefined) throw bad('POS_SETTINGS_INVALID', tmsg('Değiştirilecek ayar gönderilmedi.'));
+    let settings = dto.settings === undefined ? undefined : parseLayer(dto.settings, 'business');
     const ids = await this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
+      // İki yönetici aynı anda kaydederse ikincisi birincinin yazdığını okur.
+      if (dto.changes) await tx.$executeRaw`SELECT 1 FROM pos_settings WHERE business_id = ${dto.businessId}::uuid FOR UPDATE`;
       const before = await tx.posSettings.findUnique({ where: { businessId: dto.businessId } });
       const by = await actorName(tx, access);
+      if (dto.changes) settings = this.withChanges(readLayer(before?.settings), dto.changes);
       const offlineBefore = readOffline(before?.offline);
       const offline = dto.offline === undefined ? undefined : { ...offlineBefore, ...stripUndefined({ ...dto.offline }) };
       if (settings?.payButtons?.length) await this.assertPayButtons(tx, dto.businessId, settings.payButtons);
       // Bahşiş, yükleme tutarı ya da ödeme ve bağlantı düğmelerini bilmeyen ekran tam listeyi onlarsız yollar: kayıtlı tercih silinmez, null kaldırır.
-      if (settings) {
+      if (settings && dto.settings) {
         const saved = readLayer(before?.settings);
         for (const k of [...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'payButtons', 'tillLinks'] as const) if (!(k in dto.settings!) && saved[k] !== undefined) Object.assign(settings, { [k]: saved[k] });
         if (!('mobileTipDefault' in dto.settings!) && settings.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...settings }).includes(settings.mobileTipDefault)) delete settings.mobileTipDefault;
@@ -211,6 +216,15 @@ export class PosProfilesService {
     });
     await this.notify(ids);
     return this.get(access, dto.businessId);
+  }
+
+  /** Kayıtlı katmanın üstüne yalnız gönderilen anahtarlar işlenir; başkasının listeden çıkardığı varsayılan düşer. */
+  private withChanges(saved: Partial<PosSettingsValues>, changes: Record<string, unknown>) {
+    const next: Record<string, unknown> = { ...saved, ...changes };
+    const values = { ...DEFAULT_SETTINGS, ...readLayer(next) };
+    if (!('mobileTipDefault' in changes) && saved.mobileTipDefault != null && !mobileTipValues(values).includes(saved.mobileTipDefault)) delete next.mobileTipDefault;
+    if (!('topUpDefault' in changes) && saved.topUpDefault != null && !values.topUpAmounts.includes(saved.topUpDefault)) delete next.topUpDefault;
+    return parseLayer(next, 'business');
   }
 
   /** Düğmenin yöntemi ve indirimi bu işletmede açık olmalı. */

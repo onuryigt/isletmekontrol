@@ -108,3 +108,5 @@ Son üç yeni alanı göndermeyen ekran kayıtlı değeri silmez; `null` kaldır
 Göndermeyen ekran kayıtlı değeri silmez, `null` kaldırır. Listeden çıkan varsayılan kendiliğinden düşer.
 
 Kasada `GET /pos/accounts/:id` yanıtında `account.topUpOptions` gelir: `{ "amounts": [10000, 50000], "default": 50000 }`. `account.qrTopUp` açıksa tutarları düğme olarak gösterin; başka tutar yazmak yine serbesttir. Alan yoksa (eski sunucu) bugünkü tutar kutusu kalır.
+
+**Ayarların bir bölümünü kaydetme.** `PUT /pos/settings` → `changes: { "tipPresets": [10], "topUpAmounts": null }`: yalnız verilen anahtarlar değişir, `null` varsayılana döndürür, ötekiler kayıtlı hâliyle kalır. `settings` ile birlikte gönderilirse 400. Müşteri uygulaması › Ayarlar bunu kullanır; aynı anda satış ekranı ayarlarını değiştiren yöneticinin kaydı geri dönmez. Listeden çıkan önceden seçili bahşiş ya da yükleme tutarı kendiliğinden düşer.

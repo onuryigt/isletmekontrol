@@ -285,6 +285,9 @@ function stockBlock(key: 'stockCritical' | 'stockOnHand', rows: StockDigestRow[]
   };
 }
 
+/** Tüketim dökümünde sayım farkı, tüketim raporundaki gibi eksik artıdır: üç sütunun toplamı tüketimi verir. */
+const missing = (r: StockPeriodRow) => (r.counted ? -r.counted : 0);
+
 /** Dönem bölümü: tüketim ya da sayım farkı. Tutarı bilinmeyen satır toplama girmez, toplamın yanında yazılır. */
 function stockPeriodBlock(key: 'stockUsage' | 'stockCounts', all: StockPeriodRow[], lang: Lang): Block {
   const counts = key === 'stockCounts';
@@ -590,7 +593,7 @@ export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'sco
     const lead = [t(lang, 'İşletme'), t(lang, 'Şube'), t(lang, 'Stok kodu'), t(lang, 'Ürün'), t(lang, 'Kategori'), t(lang, 'Birim')];
     const leadOf = (r: StockPeriodRow) => [r.business, r.branch, r.code, r.name, r.category, r.unit];
     const value = (v: number | null) => (v === null ? null : tl(v));
-    if (on('stockUsage')) sheets.push({ name: t(lang, 'Stok tüketimi'), widths: [24, 24, 14, 32, 20, 8, 14, 12, 14, 14, 14, 12], rows: [[...lead, t(lang, 'Satıştan düşen'), t(lang, 'Zayi'), t(lang, 'Sayım farkı'), t(lang, 'Tüketim'), t(lang, 'Tutar'), t(lang, 'Para birimi')], ...usageRows(data.stockPeriod).map((r) => [...leadOf(r), r.sold, r.waste, r.counted, usedQuantity(r), value(r.usedValue), r.currency])] });
+    if (on('stockUsage')) sheets.push({ name: t(lang, 'Stok tüketimi'), widths: [24, 24, 14, 32, 20, 8, 14, 12, 14, 14, 14, 12], rows: [[...lead, t(lang, 'Satıştan düşen'), t(lang, 'Zayi'), t(lang, 'Sayım farkı'), t(lang, 'Tüketim'), t(lang, 'Tutar'), t(lang, 'Para birimi')], ...usageRows(data.stockPeriod).map((r) => [...leadOf(r), r.sold, r.waste, missing(r), usedQuantity(r), value(r.usedValue), r.currency])] });
     if (on('stockCounts')) sheets.push({ name: t(lang, 'Sayım farkları'), widths: [24, 24, 14, 32, 20, 8, 14, 14, 12], rows: [[...lead, t(lang, 'Sayım farkı'), t(lang, 'Tutar'), t(lang, 'Para birimi')], ...countRows(data.stockPeriod).map((r) => [...leadOf(r), r.counted, value(r.countedValue), r.currency])] });
   }
   return sheets;

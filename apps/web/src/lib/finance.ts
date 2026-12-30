@@ -749,7 +749,7 @@ export function closingSummary(d: ClosingDraft) {
 export function diffLabel(diff: number | null | undefined, fmt: (kurus: number) => string): string {
   if (diff === null || diff === undefined) return '–';
   if (diff === 0) return t('Fark yok');
-  return diff > 0 ? t('{tutar} fazla', { tutar: fmt(Math.abs(diff)) }) : t('{tutar} eksik', { tutar: fmt(Math.abs(diff)) });
+  return diff > 0 ? t('{tutar} fazla', { tutar: fmt(Math.abs(diff)) }) : t('{tutar} eksik|kasa', { tutar: fmt(Math.abs(diff)) });
 }
 
 export const CLOSING_STATUS_BADGE: Record<ClosingStatus, Status> = {

@@ -32,5 +32,6 @@ const sozluk: Record<string, string> = {
   "istasyonu uymuyor": "станция не подходит",
   "Bilinmeyen tarayıcı": "Неизвестный браузер",
   "Bilinmeyen cihaz": "Неизвестное устройство",
+  "Ayarların hepsi ve bir bölümü aynı istekte gönderilemez.": "Нельзя отправить все настройки и их часть в одном запросе.",
 };
 export default sozluk;
