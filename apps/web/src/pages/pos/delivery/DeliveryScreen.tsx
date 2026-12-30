@@ -210,6 +210,14 @@ function deliverySnapshot({ ticketId, total, paymentChannel, collected, ticketSt
   return { ticketId, total, paymentChannel, collected, ticketStatus };
 }
 
+const isLocalOrder = (o: Order) => o.channel === 'DELIVERY' || o.channel === 'TAKEAWAY';
+
+function canResumeDelivery(current: Order, previous: ReturnType<typeof deliverySnapshot>) {
+  return !!previous.ticketId && !current.remoteCancelled && current.nextActions.includes('deliver')
+    && typeof current.collected === 'boolean' && (current.ticketStatus === 'OPEN' || (current.ticketStatus === 'PAID' && current.collected))
+    && JSON.stringify(deliverySnapshot(current)) === JSON.stringify(previous);
+}
+
 function receiptScope(order: Order) {
   return JSON.stringify([order.id, order.status, order.shiftId, order.remoteCancelled === true,
     order.nextActions.includes('deliver'), deliverySnapshot(order), order.lines]);
@@ -237,13 +245,23 @@ function useDeliveries(client: PosApi['delivery'], membershipId: string, termina
       },
     };
   }, [terminalId]);
+  const previousBoard = useRef(board);
   useLayoutEffect(() => {
+    const refreshed = previousBoard.current !== board;
+    previousBoard.current = board;
     for (const order of board?.orders ?? []) {
+      const held = entries.get(order.id);
       if (entries.get(order.id) === 'sending') continue;
       const saved = storage.read(order.id);
       if (order.status === 'DELIVERED' || inactiveTicket(order) || order.remoteCancelled) {
         if (saved && !storage.pending(order.id)) storage.write(order.id);
         if (entries.delete(order.id)) update();
+      } else if (refreshed && isLocalOrder(order) && typeof held === 'object' && !storage.pending(order.id)
+        && (saved == null || saved === JSON.stringify(held)) && canResumeDelivery(order, held)) {
+        // Güncel pano yalnız düğmeyi açar. Teslimatı kendiliğinden tekrar göndermez.
+        storage.write(order.id);
+        entries.delete(order.id);
+        update();
       } else if (saved && !entries.has(order.id)) {
         // Eski veya bozuk kayıt tek başına yeniden gönderim izni vermez.
         const snapshot = deliverySnapshot(order);
@@ -330,18 +348,15 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     : inactiveTicket(o) ? o.nextActions.filter(a => a !== 'deliver') : o.nextActions;
   const receipt = o.courierReceipt;
   const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
-  const own = ['DELIVERY', 'TAKEAWAY'].includes(o.channel);
+  const own = isLocalOrder(o);
+  const missingReply = own ? t('Teslimat yanıtı alınamadı. Müşteriden tekrar ödeme almayın.') : t('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.');
   async function checkDelivery() {
     if (working || typeof delivery !== 'object' || deliveries.get(o.id) !== delivery) return;
     setBusy(true);
     try {
       const current = (await readLatest())?.orders.find(order => order.id === o.id);
       // Sorgu yazma yapmaz. Sadece değişmemiş bir adisyonda kasiyere tekrar seçme izni verir.
-      if (current && deliveries.canRetry(o.id, delivery) && delivery.ticketId && current.ticketId === delivery.ticketId
-        && !current.remoteCancelled && current.nextActions.includes('deliver') && current.total === delivery.total
-        && current.paymentChannel === delivery.paymentChannel && current.collected === delivery.collected
-        && typeof current.collected === 'boolean' && current.ticketStatus === delivery.ticketStatus
-        && (current.ticketStatus === 'OPEN' || (current.ticketStatus === 'PAID' && current.collected))) {
+      if (current && deliveries.canRetry(o.id, delivery) && canResumeDelivery(current, delivery)) {
         deliveries.set(o.id);
       }
     } finally { setBusy(false); }
@@ -377,6 +392,12 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
         deliveries.set(o.id);
       }
       if (onFatal(e)) return;
+      if (action === 'deliver' && ['TICKET_CLOSED', 'TICKET_UNBALANCED'].includes(errorCode(e) ?? '')) {
+        setApproval(undefined);
+        setError(t('Adisyon değişti. Ödeme almadan önce kasayla görüşün.'));
+        await refresh();
+        return;
+      }
       if (action === 'call' && ['DELIVERY_COURIER_FULL', 'DELIVERY_COURIER_NONE_FREE'].includes(errorCode(e) ?? '')) {
         setShift('');
         setError(errorText(e));
@@ -397,10 +418,10 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     } finally { setBusy(false); }
   }
   return <>
-    {delivery === 'unknown' ? <p role="alert">{t('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')}</p>
+    {delivery === 'unknown' ? <p role="alert">{missingReply}</p>
     : typeof delivery === 'object' ? <>
-      <p role="alert">{t('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')}</p>
-      <Button disabled={working} onClick={checkDelivery}>{t('Fişi kontrol ettim, durumu sorgula')}</Button>
+      <p role="alert">{missingReply}</p>
+      <Button disabled={working} onClick={checkDelivery}>{own ? t('Durumu sorgula') : t('Fişi kontrol ettim, durumu sorgula')}</Button>
     </> : delivery && <p role="status">{delivery === 'sending' ? t('Gönderiliyor…') : t('İşlem tamamlandı')}</p>}
     {o.remoteCancelled && !allowed.length && <p className="warn">Kasada işlem yapılamıyor. Şube yöneticisine başvurun.</p>}
     {!delivery && !o.remoteCancelled && o.ticketId && canDocument && <FiscalTools key={o.ticketId} id={o.ticketId} open={o.ticketStatus === 'OPEN'} />}
