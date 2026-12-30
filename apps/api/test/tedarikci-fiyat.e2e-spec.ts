@@ -135,6 +135,50 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     expect(s.estimatedAmount).toBe(2000 * s.quantity);
   });
 
+  it('fiyat listesi dosyası önizlenir ve yazılır; öğrenilen ad ve koli çarpanı tanınır, hatalı satır ötekileri durdurmaz', async () => {
+    const liste = await party('Listeci');
+    const adet = (await api().get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'adet').id;
+    const ayran = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: kuru, name: 'Ayran 300 ml', unitId: adet, barcodes: ['8690000000012'] }).expect(201)).body;
+    const pecete = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: kuru, name: 'Peçete', unitId: adet }).expect(201)).body;
+    await api().post('/finance/line-matches').send({ businessId: A.businessId, supplierPartyId: liste, lineText: 'AYRAN KOLİ 12Lİ', productId: ayran.id, unitId: adet, multiplier: 12 }).expect(201);
+    const send = (rows: object[], extra: object = {}, p: { token: string } = A) => api(p).post('/purchasing/prices/import').send({ businessId: A.businessId, supplierId: liste, dryRun: false, rows, ...extra });
+    const rows = [
+      { name: 'Ayran koli 12li', unit: 'koli', unitPrice: '96,00' },
+      { name: 'un', unit: 'kg', unitPrice: '1.250' },
+      { code: pecete.code, name: 'Servis peçetesi', unitPrice: 0.0225 },
+      { name: 'Şeker', unit: 'kg', unitPrice: '' },
+      { name: 'Şeker', unit: 'adet', unitPrice: 5 },
+      { name: 'Bilinmeyen ürün', unitPrice: 5 },
+      { barcode: '8690000000012', unitPrice: 9 },
+    ];
+    const plan = (await send(rows, { dryRun: true }).expect(200)).body;
+    expect(plan.summary).toEqual({ total: 7, create: 3, update: 0, skip: 1, error: 3 });
+    expect(plan.rows.map((r: any) => r.action)).toEqual(['CREATE', 'CREATE', 'CREATE', 'SKIP', 'ERROR', 'ERROR', 'ERROR']);
+    expect(plan.rows[0].messages.join(' ')).toContain('8,00 TL / adet');
+    expect(plan.rows[2].messages.join(' ')).toContain('Servis peçetesi');
+    expect(plan.rows[6].messages[0]).toContain('2. satırda');
+    const mine = async () => (await api().get('/purchasing/prices').query({ supplierId: liste }).expect(200)).body.items.map((x: any) => [x.product.name, x.unit.abbreviation, x.unitPrice]).sort();
+    expect(await mine()).toEqual([]);
+    await send(rows).expect(200);
+    expect(await mine()).toEqual([['Ayran 300 ml', 'adet', 800], ['Peçete', 'adet', 2.25], ['Un', 'kg', 125000]]);
+    // Aynı dosya yeniden: hiçbir şey değişmez; fiyatı değişen satır aynı günün kaydını günceller.
+    expect((await send(rows).expect(200)).body.summary).toMatchObject({ create: 0, update: 0, skip: 4 });
+    expect((await send([{ name: 'Un', unit: 'kg', unitPrice: 30 }]).expect(200)).body).toMatchObject({ summary: { update: 1 }, rows: [{ action: 'UPDATE' }] });
+    expect((await mine())[2]).toEqual(['Un', 'kg', 3000]);
+    const english = await send([{ name: 'Nope', unitPrice: 5 }], { dryRun: true }).set('accept-language', 'en').expect(200);
+    expect(english.body.rows[0].messages[0]).toMatch(/^No stock card found/);
+
+    const file = await api().get('/purchasing/prices/template').query({ businessId: A.businessId, supplierId: liste, format: 'csv' }).expect(200);
+    const lines = file.text.trim().split(/\r?\n/);
+    expect(lines[0]).toContain('Birim fiyat (TL, KDV hariç)');
+    expect(lines).toHaveLength(4);
+    expect(file.text).toContain('Un');
+
+    await send(rows, {}, branchUser).expect(403);
+    await api(B, B).post('/purchasing/prices/import').send({ businessId: A.businessId, supplierId: liste, dryRun: true, rows: [{ name: 'Un', unitPrice: 1 }] }).expect((r) => expect([403, 404]).toContain(r.status));
+    await send([{ name: 'Un', unitPrice: 1 }], { validFrom: istDay(), validTo: istDay(-1) }).expect(400);
+  });
+
   it('anlaşmadan pahalı fatura kalemi uyarı verir; istemeyen eski ekran durdurulmaz, isteyene 409 sorulur', async () => {
     expect((await invoice(20)).agreementWarnings ?? []).toEqual([]);
     const fair = await invoice(2000);

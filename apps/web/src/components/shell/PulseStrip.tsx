@@ -70,7 +70,7 @@ export function PulseStrip() {
     >
       <Stack direction="row" spacing={2.5} alignItems="center">
         <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: ds.good, flexShrink: 0 }} />
-        {p.inside !== null && <Item label={translate('İçeride')} value={`${p.inside} kişi`} to="/panel/giris-cikis" />}
+        {p.inside !== null && <Item label={translate('İçeride')} value={translate('{n} kişi', { n: p.inside })} to="/panel/giris-cikis" />}
         {mixed ? (
           <Item label={translate('Bugün ciro')} value={translate('Birden çok para birimi')} to="/panel/satislar" />
         ) : p.todayNet !== null && <Item label={translate('Bugün ciro')} value={fmtMoneyWhole(p.todayNet, p.currency)} to="/panel/satislar" />}

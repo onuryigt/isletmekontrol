@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+
+import { MAX_IMPORT_ROWS } from '../stock/stock';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -35,6 +37,23 @@ export class CreateSupplierPricesDto {
   /** Son geçerli gün; boşsa süresiz. */
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) validTo?: string | null;
   @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(300) @ValidateNested({ each: true }) @Type(() => SupplierPriceLineDto) lines!: SupplierPriceLineDto[];
+}
+
+/** Fiyat listesi dosyası: web dosyayı okur, satırları sütun anahtarlarıyla gönderir. */
+export class ImportSupplierPricesDto {
+  @IsUUID() businessId!: string;
+  @IsUUID() supplierId!: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) validFrom?: string;
+  @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) validTo?: string | null;
+  /** true: hiçbir şey yazılmaz, yalnızca önizleme döner. */
+  @IsBoolean() dryRun!: boolean;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_IMPORT_ROWS) @IsObject({ each: true }) rows!: Record<string, string | number | null>[];
+}
+
+export class PriceTemplateQueryDto {
+  @IsUUID() businessId!: string;
+  @IsUUID() supplierId!: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
 export class UpdateSupplierPriceDto {

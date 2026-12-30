@@ -5,15 +5,16 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { Alert, Box, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtPct } from '../../../lib/format';
-import { apiCode, apiDetails, type PriceComparison, type SupplierPrice, type SupplierPriceStatus, unitPriceInput, unitPriceOf, usePriceComparison, useSupplierPrices } from '../../../lib/purchasing';
-import { fmtUnitCost, type LookupProduct, type UnitRef, useProductLookup } from '../../../lib/stock';
-import { DayField, Filters, MoneyField, ProductPicker, SearchField, todayKey, unitsOfFamily, useUrlParam } from '../stock/common';
+import { apiCode, apiDetails, type PriceComparison, PURCHASE_INVALIDATE, type SupplierPrice, type SupplierPriceStatus, unitPriceInput, unitPriceOf, usePriceComparison, useSupplierPrices } from '../../../lib/purchasing';
+import { fmtUnitCost, type LookupProduct, stockQs, type UnitRef, useProductLookup } from '../../../lib/stock';
+import { DayField, Filters, ImportDialog, MoneyField, ProductPicker, SearchField, todayKey, unitsOfFamily, useUrlParam } from '../stock/common';
 import { type Column, ResponsiveTable, SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
 import { t, tx } from '../../../i18n';
@@ -23,6 +24,17 @@ const STATUS_FILTERS: { key: SupplierPriceStatus | 'ALL'; label: string }[] = [
   { key: 'UPCOMING', label: tx('Başlayacaklar') },
   { key: 'EXPIRED', label: tx('Süresi geçenler') },
   { key: 'ALL', label: tx('Tümü') },
+];
+
+/** Fiyat listesi dosyasının sütunları (sunucudaki PRICE_COLUMNS ile aynı). */
+const PRICE_COLUMNS = [
+  { key: 'code', header: tx('Stok kodu') },
+  { key: 'supplierCode', header: tx('Tedarikçi ürün kodu') },
+  { key: 'barcode', header: tx('Barkod') },
+  { key: 'name', header: tx('Ürün adı') },
+  { key: 'unit', header: tx('Birim') },
+  { key: 'unitPrice', header: tx('Birim fiyat (TL, KDV hariç)') },
+  { key: 'note', header: tx('Not') },
 ];
 
 const perUnit = (price: number | null, unit: string) => (price === null ? '–' : `${fmtUnitCost(price)} / ${unit}`);
@@ -41,6 +53,7 @@ export function PricesTab({ ctx }: { ctx: PurchasingCtx }) {
   const [text, setText] = useUrlParam('ara');
   const [status, setStatus] = useUrlParam('durum', 'ACTIVE');
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<SupplierPrice | null>(null);
   const [removing, setRemoving] = useState<SupplierPrice | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -111,9 +124,14 @@ export function PricesTab({ ctx }: { ctx: PurchasingCtx }) {
     <Box>
       <SectionBar title={t('Tedarikçi fiyatları')}>
         <ToggleButtonGroup exclusive size="small" value={compare ? 'karsilastir' : 'liste'} onChange={(_, v: string | null) => v && setView(v === 'liste' ? '' : v)} aria-label={t('Görünüm')}>
-          <ToggleButton value="liste">{t('Fiyat listesi')}</ToggleButton>
-          <ToggleButton value="karsilastir">{t('Karşılaştır')}</ToggleButton>
+          <ToggleButton sx={{ minHeight: 44, px: 2 }} value="liste">{t('Fiyat listesi')}</ToggleButton>
+          <ToggleButton sx={{ minHeight: 44, px: 2 }} value="karsilastir">{t('Karşılaştır')}</ToggleButton>
         </ToggleButtonGroup>
+        {writable.length > 0 && meta.acceptsPriceImport && (
+          <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImporting(true)}>
+            {t('Dosyadan al')}
+          </Button>
+        )}
         {writable.length > 0 && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
             {t('Fiyat ekle')}
@@ -166,6 +184,7 @@ export function PricesTab({ ctx }: { ctx: PurchasingCtx }) {
           </Typography>
         </>
       )}
+      {importing && <ImportPricesDialog ctx={ctx} businesses={writable} supplierId={supplier} onClose={() => setImporting(false)} />}
       {adding && (
         <AddPricesDialog
           ctx={ctx}
@@ -432,6 +451,68 @@ function AddPricesDialog({
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Önce tedarikçi ve geçerlilik günleri sorulur, sonra dosya okunup önizlenir. */
+function ImportPricesDialog({ ctx, businesses, supplierId: initial, onClose }: { ctx: PurchasingCtx; businesses: { id: string; name: string }[]; supplierId: string; onClose(): void }) {
+  const first = ctx.meta.suppliers.find((s) => s.id === initial && businesses.some((b) => b.id === s.businessId));
+  const [businessId, setBusinessId] = useState(first?.businessId ?? (businesses.length === 1 ? businesses[0].id : ''));
+  const [supplierId, setSupplierId] = useState(first?.id ?? '');
+  const [from, setFrom] = useState(todayKey());
+  const [to, setTo] = useState('');
+  const [ready, setReady] = useState(false);
+  const supplier = ctx.meta.suppliers.find((s) => s.id === supplierId);
+  if (ready && supplier)
+    return (
+      <ImportDialog
+        title={t('{ad} fiyat listesini al', { ad: supplier.name })}
+        intro={t('Ürünler stok kodu, barkod ya da adla bulunur; bu tedarikçinin faturalarından öğrenilen adlar ve kodlar da tanınır. Listeyi tedarikçiye doldurtmak için şablonu indirip gönderin.')}
+        columns={PRICE_COLUMNS}
+        required={['unitPrice']}
+        endpoint="/purchasing/prices/import"
+        body={{ businessId, supplierId, validFrom: from, validTo: to || null }}
+        templatePath={`/purchasing/prices/template${stockQs({ businessId, supplierId, format: 'xlsx' })}`}
+        templateName="tedarikci-fiyat-listesi.xlsx"
+        invalidate={PURCHASE_INVALIDATE}
+        onClose={onClose}
+      />
+    );
+  const badRange = !!to && to < from;
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="fiyat-dosya">
+      <DialogTitle id="fiyat-dosya">{t('Fiyat listesini dosyadan al')}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          {businesses.length > 1 && (
+            <TextField select size="small" label={t('İşletme')} value={businessId} onChange={(e) => { setBusinessId(e.target.value); setSupplierId(''); }}>
+              {businesses.map((b) => (
+                <MenuItem key={b.id} value={b.id}>
+                  {b.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+          <SupplierSelect suppliers={ctx.meta.suppliers.filter((s) => s.businessId === businessId)} value={supplierId} onChange={setSupplierId} required fullWidth />
+          <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+            <DayField label={t('İlk gün')} value={from} onChange={setFrom} required fullWidth />
+            <Box>
+              <DayField label={t('Son gün')} value={to} onChange={setTo} min={from} fullWidth />
+              <Typography variant="caption" color="text.secondary">
+                {t('Boşsa süresiz sürer.')}
+              </Typography>
+            </Box>
+          </Box>
+          {badRange && <Alert severity="warning">{t('Son gün, başlangıçtan önce olamaz.')}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button variant="contained" disabled={!supplier || !from || badRange} onClick={() => setReady(true)}>
+          {t('Dosya seçmeye geç')}
         </Button>
       </DialogActions>
     </Dialog>

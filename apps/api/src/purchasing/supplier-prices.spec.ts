@@ -1,5 +1,5 @@
 import { dec, UnitRef } from '../stock/stock';
-import { PriceBook, priceIn, rankOffers, SupplierPriceRow } from './supplier-prices';
+import { PriceBook, priceCell, priceIn, rankOffers, SupplierPriceRow } from './supplier-prices';
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
 const row = (id: string, supplierId: string, unitPrice: number, from: string, to: string | null = null, unitId = 'kg'): SupplierPriceRow => ({ id, supplierId, productId: 'un', unitId, unitPrice: dec(unitPrice), validFrom: day(from), validTo: to ? day(to) : null });
@@ -34,5 +34,20 @@ describe('tedarikçi fiyatı', () => {
       { supplierId: 'b', basePrice: dec(10) },
     ]);
     expect(offers.map((o) => [o.supplierId, o.best])).toEqual([['a', true], ['b', true], ['c', false]]);
+  });
+});
+
+describe('dosyadaki fiyat hücresi', () => {
+  it.each([
+    ['21,50', 2150],
+    ['1.250', 125000],
+    ['1.250,75 TL', 125075],
+    ['₺ 12.5', 1250],
+    ['0,0225', 2.25],
+    [96, 9600],
+  ])('%s kuruşa çevrilir', (cell, kurus) => expect(Number(priceCell(cell))).toBe(kurus));
+  it('boş hücre fiyat yok, geçersiz olan hata demektir', () => {
+    expect(priceCell('')).toBeNull();
+    for (const bad of ['abc', '-5', 0, '0']) expect(priceCell(bad)).toBe('invalid');
   });
 });

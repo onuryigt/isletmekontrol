@@ -57,6 +57,8 @@ export interface PurchasingMeta {
   can: { request: boolean; manage: boolean; receive: boolean; prices: boolean };
   /** Tedarikçi fiyat listesi ve kıyaslama (eski sunucuda yok). */
   acceptsSupplierPrices?: boolean;
+  /** Fiyat listesini dosyadan alma ve doldurulacak şablon (eski sunucuda yok). */
+  acceptsPriceImport?: boolean;
   /** Teslimde geri çevirme ve tedarikçi kartı (eski sunucuda yok). */
   acceptsRejected?: boolean;
   /** Fatura satırını siparişe bağlama (eski sunucuda yok). */

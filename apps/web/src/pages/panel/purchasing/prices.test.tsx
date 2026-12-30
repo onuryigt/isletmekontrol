@@ -60,6 +60,42 @@ async function openSend(user: ReturnType<typeof userEvent.setup>, name: string |
   return screen.findByRole('dialog', { name: 'Tedarikçiye gönder: S-00001' });
 }
 
+describe('fiyat listesini dosyadan alma', () => {
+  it('tedarikçi seçilir, dosya önizlenir, onaylanınca yazılır', async () => {
+    const user = userEvent.setup();
+    const result = (dryRun: boolean) => ({
+      dryRun,
+      summary: { total: 2, create: 1, update: 0, skip: 0, error: 1 },
+      rows: [
+        { row: 2, code: 'STK-0001', name: 'Un', action: 'CREATE', messages: ['20,00 TL / kg yerine 21,50 TL / kg.'] },
+        { row: 3, code: '', name: 'Bilinmeyen', action: 'ERROR', messages: ['Bu ürüne ait stok kartı bulunamadı.'] },
+      ],
+    });
+    const { api } = renderApp(`${PATH}?sekme=fiyatlar&tedarikci=${SUP_A}`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/prices': { items: [price()], count: 1, truncated: false }, 'POST /purchasing/prices/import': (r: { body: { dryRun: boolean } }) => result(r.body.dryRun) }, meta({ acceptsPriceImport: true })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Dosyadan al' }));
+    await user.click(await screen.findByRole('button', { name: 'Dosya seçmeye geç' }));
+    const dialog = await screen.findByRole('dialog', { name: /Değirmen fiyat listesini al/ });
+    await user.upload(within(dialog).getByLabelText('İçe aktarılacak dosya'), new File(['Ürün adı;Birim;Birim fiyat (TL, KDV hariç)\nUn;kg;21,50\nBilinmeyen;kg;5\n'], 'liste.csv', { type: 'text/csv' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Ön izle' }));
+    expect(await within(dialog).findByText('20,00 TL / kg yerine 21,50 TL / kg.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Hatasız 1 satırı içe aktar' }));
+    expect(await within(dialog).findByText(/İçe aktarma tamamlandı/)).toBeInTheDocument();
+    const sent = api.calls.filter((r) => r.path === '/purchasing/prices/import').map((r) => r.body as Record<string, unknown>);
+    expect(sent.map((b) => b.dryRun)).toEqual([true, false]);
+    expect(sent[1]).toMatchObject({ businessId: BUSINESS_ID, supplierId: SUP_A, validTo: null });
+    expect((sent[1].rows as object[])[0]).toMatchObject({ name: 'Un', unit: 'kg', unitPrice: '21,50' });
+  });
+
+  it('eski sunucuda düğme çıkmaz', async () => {
+    renderApp(`${PATH}?sekme=fiyatlar`, { ...signedIn, routes: routes({ 'GET /purchasing/prices': { items: [price()], count: 1, truncated: false } }) });
+    expect(await screen.findByRole('button', { name: 'Fiyat ekle' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dosyadan al' })).toBeNull();
+  });
+});
+
 describe('tedarikçi fiyatı yazımı', () => {
   it('kuruşun altını kaybetmez, geçersizi reddeder', () => {
     expect(unitPriceOf('0,022')).toBe(2.2);
