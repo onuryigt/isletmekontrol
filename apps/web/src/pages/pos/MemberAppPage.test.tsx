@@ -138,6 +138,20 @@ const signedIn = () => {
   localStorage.setItem('uye-duyuru:p1:2026-12-01T00:00:00Z', '1');
 };
 
+it('uygulama telefonun dilinde açılır; üye dil seçtiyse o kalır', async () => {
+  const phone = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-DE']);
+  signedIn();
+  const routes = { 'GET /mobile-app/home': home, 'GET /mobile-app/me': { ...me, program: { ...me.program, type: 'STAMP', stampThreshold: 10, stampReward: 'Kahve' } }, 'GET /mobile-app/extras': extras };
+  const first = renderApp('/uye', { routes });
+  expect(await screen.findByText('Meine Abzeichen')).toBeInTheDocument();
+  first.unmount();
+  localStorage.setItem('uye-dil', 'tr');
+  renderApp('/uye', { routes });
+  expect(await screen.findByText('Rozetlerim')).toBeInTheDocument();
+  expect(screen.getByText(/damga sonra: Kahve/)).toBeInTheDocument();
+  phone.mockRestore();
+});
+
 it('kartım: aldığı paketten kaç hak kaldığını, bugünkü hakkı ve son günü görür; paketi yoksa bölüm çıkmaz', async () => {
   signedIn();
   const packages = [

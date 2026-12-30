@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createApi } from '../../api/client';
-import { dateFormat, t, tx, useT } from '../../i18n';
+import { currentLanguage, dateFormat, t, tx, useT } from '../../i18n';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../lib/format';
@@ -351,7 +351,7 @@ function TableMenu({ session, menuToken, payMode, onLinked }: { session: string;
   if (menu.isPending) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
   if ('branches' in menu.data) return <Alert severity="info">{t('Bu bağlantı masaya ait değil. Masadaki QR kodu okutun.')}</Alert>;
-  return <GuestMenu menu={menu.data} api={client} />;
+  return <GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} />;
 }
 
 const PICKUP_STAGE: Record<string, string> = { PENDING: tx('Onay bekliyor'), PREPARING: tx('Hazırlanıyor'), READY: tx('Hazır, alabilirsiniz'), SERVED: tx('Teslim edildi'), REJECTED: tx('İptal edildi') };
@@ -380,7 +380,7 @@ function PickupMenu({ session, branchId, payMode }: { session: string; branchId:
   const menu = useQuery({ queryKey: ['uye-gelal', branchId, payMode], retry: false, queryFn: () => client.get<Menu>('') });
   if (menu.isPending) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
-  return <GuestMenu menu={menu.data} api={client} />;
+  return <GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} />;
 }
 
 /** Gel-al siparişi: şube seçilir, masa gerekmez; şube paket panosunda onaylar, hazır olunca bildirim gelir. */

@@ -10,6 +10,9 @@ import { flushEmotionCaches } from './emotion';
 // tüm dosyalar paralel koşarken findBy*/waitFor'un 1 sn'lik varsayılanı yetmiyor.
 configure({ asyncUtilTimeout: process.env.CI === 'true' ? 10_000 : 5_000 });
 
+// Deneme tarayıcısı Türkçe bir cihaz: misafir menüsü ve üye uygulaması cihazın dilinde açılır.
+if (typeof navigator !== 'undefined') Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['tr-TR'] });
+
 afterEach(async () => {
   cleanup();
   flushEmotionCaches();

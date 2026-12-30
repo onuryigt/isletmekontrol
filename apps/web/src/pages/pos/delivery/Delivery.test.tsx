@@ -275,7 +275,7 @@ it('QR menü çevirisi, alerjen, sipariş, tükendi ve su çağrısı', async ()
   const menu = { ticketToken: 'örnek', style: { calls: true, orders: true }, table: 'M1', open: true, name: 'Şube', items: [item, { ...item, id: 'yok', soldOut: true }] } as unknown as Menu;
   render(<GuestMenu menu={menu} api={{ post, get: vi.fn() } as Client} />);
   fireEvent.change(screen.getByLabelText('Menü dili'), { target: { value: 'en' } });
-  expect(screen.getAllByText('Alerjenler · Yok')).toHaveLength(2);
+  expect(screen.getAllByText('Allergens · Yok')).toHaveLength(2);
   fireEvent.click(screen.getByText('Sold out'));
   expect(screen.queryByText('Send for waiter approval')).not.toBeInTheDocument();
   fireEvent.click(screen.getByText('Water · Details'));

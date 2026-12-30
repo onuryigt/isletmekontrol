@@ -628,7 +628,8 @@ const words = {
   },
 } satisfies Record<'tr' | 'en' | 'de' | 'fr' | 'es' | 'ru' | 'ar', GuestLabels>;
 
+/** Karşılığı olmayan yabancı dilde (Lehçe gibi) Türkçe değil İngilizce yazılır. */
 export function guestWords(lang: string): typeof words.tr {
   const key = lang.toLowerCase().split(/[-_]/)[0];
-  return Object.hasOwn(words, key) ? words[key as keyof typeof words] : words.tr;
+  return Object.hasOwn(words, key) ? words[key as keyof typeof words] : (words.en as typeof words.tr);
 }
