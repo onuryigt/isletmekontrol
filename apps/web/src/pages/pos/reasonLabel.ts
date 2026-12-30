@@ -47,3 +47,7 @@ const NAMES: Record<string, string> = {
 export const REASON_NAMES = NAMES;
 
 export const reasonLabel = (name: string, t: (tr: string, en: string) => string) => (Object.hasOwn(NAMES, name) ? t(name, NAMES[name]) : name);
+
+/** Garson çağrısının adı kayda Türkçe yazılır; ekranda terminalin dilinde görünür. */
+export const CALL_NAMES: Record<string, string> = { Garson: 'Waiter', Su: 'Water', Hesap: 'Bill', Diğer: 'Other' };
+export const callLabel = (name: string, t: (tr: string, en: string) => string) => Object.hasOwn(CALL_NAMES, name) ? t(name, CALL_NAMES[name]) : name;
