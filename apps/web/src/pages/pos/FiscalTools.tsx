@@ -347,7 +347,7 @@ export function FiscalTools({id,open,offline=false,showBadge=true}:{id:string;op
           ? <Button onClick={reload}>{t('Yenile','Refresh')}</Button> : undefined}>{conflict}</Alert>}
         {uncertain && !hasDocument && !readError && <Alert severity="warning">{uncertain}</Alert>}
         {readError && <Alert severity="error" action={<Button onClick={reload}>{t('Yenile','Refresh')}</Button>}>{readError}</Alert>}
-        {!offline && refreshing && <Typography role="status">{t('Yükleniyor…','Loading…')}</Typography>}
+        {!offline && !readError && (!data || refreshing) && <Typography role="status">{t('Yükleniyor…','Loading…')}</Typography>}
         {!offline && data && <>
           <FiscalBadge id={id}/>
           {beat?.enabled && <>

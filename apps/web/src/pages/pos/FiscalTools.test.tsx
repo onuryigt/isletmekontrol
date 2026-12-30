@@ -504,3 +504,23 @@ it('kesintiden önceki geç yanıt güncel fiş kararını geri almaz', async ()
   expect(get).toHaveBeenCalledTimes(2);
   expect(post.mock.calls.every(([path]) => path === 'heartbeat')).toBe(true);
 });
+
+it('fiş penceresi yeniden açıldığında güncel bilgi gelene kadar yükleme durumunu gösterir', async () => {
+  const data = { state: beat.states[0], documents: [], offices };
+  let finish!: (value: typeof data) => void;
+  const pending = new Promise<typeof data>(resolve => { finish = resolve; });
+  const get = vi.fn().mockResolvedValueOnce(data).mockReturnValueOnce(pending);
+  const api = { fiscal: { post: async () => beat, get } } as unknown as PosApi;
+  render(<FiscalBoundary api={api} live={live}><FiscalTools id="t" open/></FiscalBoundary>);
+  fireEvent.click(await screen.findByText('ÖKC ve belge'));
+  await screen.findByLabelText('Tek mali fiş');
+  fireEvent.click(screen.getByText('Kapat'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  expect(screen.getByText('Yükleniyor…')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Tek mali fiş')).toBeNull();
+  await act(async () => { finish(data); await pending; });
+  expect(await screen.findByLabelText('Tek mali fiş')).toBeChecked();
+  expect(screen.queryByText('Yükleniyor…')).toBeNull();
+});
