@@ -1,11 +1,37 @@
 /** Ürün formunda "yanında öner": misafir menüsünde ve kioskta sırayla gösterilen ürünler. */
 import CloseIcon from '@mui/icons-material/Close';
-import { Autocomplete, Box, FormLabel, IconButton, Stack, TextField, Typography } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import { Autocomplete, Box, Chip, FormLabel, IconButton, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { t } from '../../../i18n';
+import { fmtPct } from '../../../lib/format';
 import type { MenuItem } from '../../../lib/pos';
+import { useAccountQuery } from '../../../lib/queries';
 import { draggingSx, useSortable } from './Sortable';
+
+interface BoughtTogether { days: number; tickets: number; items: { itemId: string; tickets: number; shareBp: number }[] }
+
+/** Satışa göre öneri: ürünün adisyonlarında en çok birlikte satılanlar. Veri yoksa ya da okunamazsa hiçbir şey göstermez. */
+function BoughtTogetherChips({ itemId, nameOf, skip, onAdd }: { itemId: string; nameOf(id: string): string | undefined; skip: string[]; onAdd(id: string): void }) {
+  const { data } = useAccountQuery<BoughtTogether>('pos-bought-together', `/pos/menu/items/${itemId}/bought-together`, true, [itemId]);
+  const rows = (data?.items ?? []).filter((r) => nameOf(r.itemId) && !skip.includes(r.itemId)).slice(0, 5);
+  if (!data || !rows.length) return null;
+  return (
+    <Box role="group" aria-label={t('Birlikte en çok satılanlar')} sx={{ mt: 1.5 }}>
+      <Typography variant="body2" fontWeight={600}>{t('Birlikte en çok satılanlar')}</Typography>
+      <Typography variant="caption" component="p" color="text.secondary" sx={{ m: 0, mb: 1 }}>
+        {t('Bu ürünün son {gun} gündeki {adet} adisyonuna göre.', { gun: data.days, adet: data.tickets })}
+      </Typography>
+      <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
+        {rows.map((r) => {
+          const text = `${nameOf(r.itemId)} · ${fmtPct(r.shareBp / 100, 0)}`;
+          return <Chip key={r.itemId} variant="outlined" icon={<AddIcon />} label={text} aria-label={t('{ad}: önerilere ekle', { ad: text })} onClick={() => onAdd(r.itemId)} sx={{ minHeight: 44, maxWidth: '100%' }} />;
+        })}
+      </Stack>
+    </Box>
+  );
+}
 
 export function SuggestionField({ items, itemId, limit, value, onChange }: { items: MenuItem[]; itemId?: string; limit: number; value: string[]; onChange(v: string[]): void }) {
   const [picker, setPicker] = useState(0);
@@ -53,6 +79,7 @@ export function SuggestionField({ items, itemId, limit, value, onChange }: { ite
           sx={{ maxWidth: 420 }}
         />
       )}
+      {itemId && value.length < limit && <BoughtTogetherChips itemId={itemId} nameOf={(id) => { const i = byId.get(id); return i && !i.archived ? i.name : undefined; }} skip={value} onAdd={(id) => onChange([...value, id])} />}
     </Box>
   );
 }
