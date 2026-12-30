@@ -32,6 +32,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { FormEvent, Fragment, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -467,7 +468,7 @@ export function AttendancePanelPage() {
               <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
                 {translate('Toplam net çalışma')}
               </Typography>
-              <TableContainer component={Card}>
+              <StackedTable component={Card}>
                 <Table size="small" aria-label={translate('Kişi bazında toplam')}>
                   <TableHead>
                     <TableRow>
@@ -502,7 +503,7 @@ export function AttendancePanelPage() {
                     ))}
                   </TableBody>
                 </Table>
-              </TableContainer>
+              </StackedTable>
             </Box>
           )}
           <BreaksSection params={params} enabled={validRange} />

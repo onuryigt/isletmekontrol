@@ -19,13 +19,13 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Tabs,
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
@@ -81,7 +81,7 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
       {d.items.length === 0 ? (
         <EmptyState title={translate('Bu aralıkta stok hareketi yok')} text={translate('Tarih aralığını genişletin ya da süzgeçleri değiştirin.')} />
       ) : (
-        <TableContainer component={Card}>
+        <StackedTable component={Card}>
           <Table size="small" aria-label={translate('Tüketim')}>
             <TableHead>
               <TableRow>
@@ -143,7 +143,7 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
               ))}
             </TableBody>
           </Table>
-        </TableContainer>
+        </StackedTable>
       )}
     </>
   );
@@ -161,7 +161,7 @@ function Breakdown({ id, filter, close }: { id: string; filter: Record<string, s
         <ErrorAlert error={query.error} />
         {data && !query.isError && <>
           <Typography>{fmtDate(from!)} – {fmtDate(to!)}</Typography>
-          <TableContainer>
+          <StackedTable>
             <Table size="small" aria-label={translate('Reçetelerde kullanım')}>
               <TableHead><TableRow>
                 {['Ürün', 'Satılan', 'Fiş sayısı', 'Tüketim', 'Pay', ...(data.seesCost ? ['Maliyet'] : [])].map((key, i) =>
@@ -186,7 +186,7 @@ function Breakdown({ id, filter, close }: { id: string; filter: Record<string, s
                 </TableRow>
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
           {data.withoutRecipe.count > 0 && <Stack spacing={1} mt={2} alignItems="flex-start">
             <Typography variant="subtitle2">{translate('Reçetesiz satılan ürünler')} ({data.withoutRecipe.count})</Typography>
             {data.withoutRecipe.items.map(item => (
@@ -289,7 +289,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
               </Grid>
             </Grid>
             <UsageChart data={d} measure={measure} />
-            <TableContainer component={Card} sx={{ mb: 2 }}>
+            <StackedTable component={Card} sx={{ mb: 2 }}>
               <Table size="small" aria-label={translate('Dönemlere göre kullanım')}>
                 <TableHead>
                   <TableRow>
@@ -324,8 +324,8 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
-            <TableContainer component={Card}>
+            </StackedTable>
+            <StackedTable component={Card}>
               <Table size="small" aria-label={translate('Ürünlere göre kullanım')}>
                 <TableHead>
                   <TableRow>
@@ -380,7 +380,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           </>
         ))}
       {counting && <RequestCountDialog product={counting} warehouses={warehouses} initialWarehouse={filter.warehouseId} onClose={() => setCounting(null)} />}

@@ -17,7 +17,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TableSortLabel,
@@ -26,6 +25,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -213,7 +213,7 @@ export function LateTodayPage() {
         )
       ) : (
         <Card>
-          <TableContainer>
+          <StackedTable>
             <Table size="small" aria-label={t('Geç kalanlar')}>
               <TableHead>
                 <TableRow>
@@ -260,13 +260,13 @@ export function LateTodayPage() {
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
         </Card>
       )}
 
       {data && data.perBranch.length > 1 && (
         <Card sx={{ mt: 2 }}>
-          <TableContainer>
+          <StackedTable>
             <Table size="small" aria-label={t('Şube özeti')}>
               <TableHead>
                 <TableRow>
@@ -291,7 +291,7 @@ export function LateTodayPage() {
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
         </Card>
       )}
 

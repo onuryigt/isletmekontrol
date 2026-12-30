@@ -4,7 +4,8 @@
  * Raporlar yalnızca onaylı faturaları sayar; iadeler düşülür.
  */
 import AddIcon from '@mui/icons-material/Add';
-import { Alert, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -95,7 +96,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                   </Typography>
                 }
               >
-              <TableContainer component={Card} sx={{ mb: 2 }}>
+              <StackedTable component={Card} sx={{ mb: 2 }}>
                 <Table size="small" aria-label={side === 'SUPPLIER' ? translate('Tedarikçi KDV raporu') : translate('Müşteri KDV raporu')}>
                   <TableHead>
                     <TableRow>
@@ -156,11 +157,11 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                     </TableRow>
                   </TableBody>
                 </Table>
-              </TableContainer>
+              </StackedTable>
               </ResponsiveTable>
               <Grid container spacing={2}>
                 <Grid size={{ xs: 12, md: 6 }}>
-                  <TableContainer component={Card}>
+                  <StackedTable component={Card}>
                     <Table size="small" aria-label={translate('Orana göre KDV')}>
                       <TableHead>
                         <TableRow>
@@ -183,10 +184,10 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                         ))}
                       </TableBody>
                     </Table>
-                  </TableContainer>
+                  </StackedTable>
                 </Grid>
                 <Grid size={{ xs: 12, md: 6 }}>
-                  <TableContainer component={Card}>
+                  <StackedTable component={Card}>
                     <Table size="small" aria-label={translate('Aya göre KDV')}>
                       <TableHead>
                         <TableRow>
@@ -211,7 +212,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                         ))}
                       </TableBody>
                     </Table>
-                  </TableContainer>
+                  </StackedTable>
                 </Grid>
               </Grid>
             </>
@@ -327,7 +328,7 @@ function Groups() {
             ) : undefined,
           })}
         >
-        <TableContainer component={Card}>
+        <StackedTable component={Card}>
           <Table size="small" aria-label={translate('Ürün KDV grupları')}>
             <TableHead>
               <TableRow>
@@ -369,7 +370,7 @@ function Groups() {
               ))}
             </TableBody>
           </Table>
-        </TableContainer>
+        </StackedTable>
         </ResponsiveTable>
       )}
       {editing && scope.businessId && <GroupDialog key={editing === 'new' ? 'new' : editing.id} group={editing === 'new' ? null : editing} businessId={scope.businessId} onClose={() => setEditing(null)} />}

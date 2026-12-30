@@ -19,12 +19,12 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { BranchTextField } from '../../../components/BranchTextField';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -169,7 +169,7 @@ export function CashClosingPage() {
           {data.items.length === 0 ? (
             <EmptyState title={t('Bu aralıkta gösterilecek gün yok')} text={t('Tarih aralığını ya da durum süzgecini değiştirin.')} />
           ) : (
-            <TableContainer component={Card}>
+            <StackedTable component={Card}>
               <Table data-tour="muh-kasa-tablo" size="small" aria-label={t('Kasa kapanışları')}>
                 <TableHead>
                   <TableRow>
@@ -245,7 +245,7 @@ export function CashClosingPage() {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           )}
         </>
       )}

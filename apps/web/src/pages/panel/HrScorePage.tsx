@@ -26,13 +26,13 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
@@ -210,7 +210,7 @@ function ReportBody({ report }: { report: HrScoreReport }) {
       {rows.length === 0 ? (
         <EmptyState title={t('Kişi yok')} text={t('Bu işletmede görebildiğiniz çalışan yok.')} />
       ) : (
-        <TableContainer component={Card}>
+        <StackedTable component={Card}>
           <Table size="small" aria-label={t('İK karnesi')}>
             <TableHead>
               <TableRow>
@@ -241,7 +241,7 @@ function ReportBody({ report }: { report: HrScoreReport }) {
               ))}
             </TableBody>
           </Table>
-        </TableContainer>
+        </StackedTable>
       )}
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         {t('"-" o ölçütte veri olmadığını gösterir; genel puan yalnız verisi olan ölçütlerden hesaplanır.')}

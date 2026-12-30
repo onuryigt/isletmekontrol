@@ -21,7 +21,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableFooter,
   TableHead,
   TableRow,
@@ -30,6 +29,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
@@ -422,7 +422,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           <ExportButtons onMixedCurrency={markMixed} path={exportPath} name="fisler" disabled={exportDisabled} />
         </Stack>
       </Stack>
-      <TableContainer>
+      <StackedTable>
         <Table size="small" aria-label={translate('Fişler')}>
           <TableHead>
             <TableRow>
@@ -499,7 +499,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
             </TableRow>
           </TableFooter>
         </Table>
-      </TableContainer>
+      </StackedTable>
       {mixed && <MixedCurrencyNotice currencies={data.currencies} />}
       {!stale && !mixed && hasOther && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>

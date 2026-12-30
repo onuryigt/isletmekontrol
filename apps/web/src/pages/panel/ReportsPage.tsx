@@ -14,7 +14,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableFooter,
   TableHead,
   TableRow,
@@ -23,6 +22,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import SearchIcon from '@mui/icons-material/Search';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
@@ -376,7 +376,7 @@ function ReportTable<T>({
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
         />
       )}
-      <TableContainer component={Card}>
+      <StackedTable component={Card}>
         <Table size="small" aria-label={label}>
           <TableHead>
             <TableRow>
@@ -440,7 +440,7 @@ function ReportTable<T>({
             </TableFooter>
           )}
         </Table>
-      </TableContainer>
+      </StackedTable>
     </>
   );
 }

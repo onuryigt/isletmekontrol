@@ -16,7 +16,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -24,6 +23,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
@@ -122,7 +122,7 @@ function CellRow({ name, c, sales, share }: { name: ReactNode; c: LaborCell; sal
 
 function CellTable({ label, head, sales, share, children }: { label: string; head: string; sales: boolean; share?: boolean; children: ReactNode }) {
   return (
-    <TableContainer component={Card} sx={{ mb: 2 }}>
+    <StackedTable component={Card} sx={{ mb: 2 }}>
       <Table size="small" aria-label={label}>
         <TableHead>
           <TableRow>
@@ -139,7 +139,7 @@ function CellTable({ label, head, sales, share, children }: { label: string; hea
         </TableHead>
         <TableBody>{children}</TableBody>
       </Table>
-    </TableContainer>
+    </StackedTable>
   );
 }
 
@@ -248,7 +248,7 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
           ))}
         </TextField>
       </Stack>
-      <TableContainer component={Card} sx={{ mb: 2 }}>
+      <StackedTable component={Card} sx={{ mb: 2 }}>
         <Table size="small" aria-label={translate('Kişilere göre')}>
           <TableHead>
             <TableRow>
@@ -294,7 +294,7 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
             })}
           </TableBody>
         </Table>
-      </TableContainer>
+      </StackedTable>
     </>
   );
 }

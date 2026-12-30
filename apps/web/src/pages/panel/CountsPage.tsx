@@ -28,13 +28,13 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Tabs,
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import type { Theme } from '@mui/material/styles';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -251,7 +251,7 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
             <TextField size="small" label={translate('Şube, sayım, kişi ya da kalem ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 280 }} />
           </Stack>
           <Card sx={{ mb: 2 }}>
-            <TableContainer>
+            <StackedTable>
               <Table size="small" aria-label={translate('Sayımlar')}>
                 <TableHead>
                   <TableRow>
@@ -291,7 +291,7 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           </Card>
           {counters.length > 1 && (
             <SectionCard title={translate('Sayan kişiye göre')} subtitle={translate('Farklı çıkan sayım tek kişide toplanıyorsa sayım alışkanlığına ya da kasaya bakın.')}>
@@ -387,7 +387,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                 {translate('Personelin notu: {not}', { not: s.note })}
               </Alert>
             )}
-            <TableContainer>
+            <StackedTable>
               <Table size="small">
                 <TableHead>
                   <TableRow>
@@ -422,7 +422,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
             {voiding && (
               <Box sx={{ mt: 2 }}>
                 <ErrorAlert error={voidIt.error} />

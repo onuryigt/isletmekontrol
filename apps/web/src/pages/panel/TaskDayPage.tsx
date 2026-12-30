@@ -16,7 +16,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -24,6 +23,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import Grid from '@mui/material/Grid';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -59,7 +59,7 @@ function statusOf(task: DayTask, now: number): { status: 'ahead' | 'critical' | 
 function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task): void }) {
   const now = Date.now();
   return (
-    <TableContainer component={Card}>
+    <StackedTable component={Card}>
       <Table size="small" aria-label={translate('Günün görevleri')}>
         <TableHead>
           <TableRow>
@@ -152,7 +152,7 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
           })}
         </TableBody>
       </Table>
-    </TableContainer>
+    </StackedTable>
   );
 }
 

@@ -35,6 +35,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { Grid as MuiGrid } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useMemo, useState } from 'react';
@@ -683,7 +684,7 @@ function Summary({ data }: { data: Timesheet }) {
     </TableRow>
   );
   return (
-    <TableContainer component={Card}>
+    <StackedTable component={Card}>
       <Table size="small" aria-label={translate('Bordro özeti')}>
         <TableHead>
           <TableRow>
@@ -699,7 +700,7 @@ function Summary({ data }: { data: Timesheet }) {
           {row(translate('Toplam'), data.totals, true)}
         </TableBody>
       </Table>
-    </TableContainer>
+    </StackedTable>
   );
 }
 

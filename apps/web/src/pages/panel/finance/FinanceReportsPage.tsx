@@ -21,7 +21,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Tabs,
@@ -29,6 +28,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { Fragment, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -279,7 +279,7 @@ function Daily({ params }: { params: Record<string, string> }) {
           </Stack>
 
           {d.byBranch.length > 1 && (
-            <TableContainer component={Card} sx={{ mb: 2 }}>
+            <StackedTable component={Card} sx={{ mb: 2 }}>
               <Table size="small" aria-label={translate('Şube karşılaştırması')}>
                 <TableHead>
                   <TableRow>
@@ -346,13 +346,13 @@ function Daily({ params }: { params: Record<string, string> }) {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           )}
 
           {d.days.length === 0 ? (
             <EmptyState title={translate('Bu aralıkta gün yok')} text={translate('Tarih aralığını değiştirin.')} />
           ) : (
-            <TableContainer component={Card}>
+            <StackedTable component={Card}>
               <Table size="small" aria-label={translate('Günlük işletme özeti')}>
                 <TableHead>
                   <TableRow>
@@ -444,7 +444,7 @@ function Daily({ params }: { params: Record<string, string> }) {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           )}
         </>
       )}
@@ -548,7 +548,7 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
                   }))}
                 />
               </SectionCard>
-              <TableContainer component={Card} sx={{ mt: 2 }}>
+              <StackedTable component={Card} sx={{ mt: 2 }}>
                 <Table size="small" aria-label={translate('Kategoriye göre gider')}>
                   <TableHead>
                     <TableRow>
@@ -569,8 +569,8 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
                     ))}
                   </TableBody>
                 </Table>
-              </TableContainer>
-              <TableContainer component={Card} sx={{ mt: 2 }}>
+              </StackedTable>
+              <StackedTable component={Card} sx={{ mt: 2 }}>
                 <Table size="small" aria-label={translate('Döneme göre gider')}>
                   <TableHead>
                     <TableRow>
@@ -599,7 +599,7 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
                       ))}
                   </TableBody>
                 </Table>
-              </TableContainer>
+              </StackedTable>
             </>
           )}
         </>
@@ -625,7 +625,7 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
             <ExportButtons path={`/finance/reports/closing-expenses/export${financeQs(params)}`} name="kasa-kapanis-giderleri" disabled={d.items.length === 0} />
           </Stack>
           {!!d.byClosing?.length && (
-            <TableContainer component={Card} sx={{ mb: 2 }}>
+            <StackedTable component={Card} sx={{ mb: 2 }}>
               <Table size="small" aria-label={translate('Kasa günleri: gider, açık ve fazla')}>
                 <TableHead>
                   <TableRow>
@@ -662,7 +662,7 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1 }}>
                 {translate('Açık/fazla: kapanış beyanı − sistem (gün raporundaki kasa farkıyla aynı). Kapanışı gönderilmemiş günde "—".')}
               </Typography>
-            </TableContainer>
+            </StackedTable>
           )}
           {d.items.length === 0 ? (
             <EmptyState title={translate('Bu aralıkta kasadan ödenen gider yok')} text={translate('Kasa kapanışı formunda eklenen ve ödeme şekli kasadan olan giderler burada listelenir.')} />
@@ -689,7 +689,7 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
                   </Stack>
                 ))}
               </SectionCard>
-              <TableContainer component={Card} sx={{ mt: 2 }}>
+              <StackedTable component={Card} sx={{ mt: 2 }}>
                 <Table size="small" aria-label={translate('Kasa kapanış giderleri')}>
                   <TableHead>
                     <TableRow>
@@ -721,7 +721,7 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
                     ))}
                   </TableBody>
                 </Table>
-              </TableContainer>
+              </StackedTable>
             </>
           )}
         </>
@@ -820,7 +820,7 @@ function Profit({ params }: { params: Record<string, string> }) {
           <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
             <ExportButtons path={`/finance/reports/profit/export${financeQs(full)}`} name="tahmini-kar" disabled={d.rows.length === 0} />
           </Stack>
-          <TableContainer component={Card}>
+          <StackedTable component={Card}>
             <Table size="small" aria-label={translate('Tahmini kâr')}>
               <TableHead>
                 <TableRow>
@@ -880,7 +880,7 @@ function Profit({ params }: { params: Record<string, string> }) {
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
         </>
       )}
     </>
@@ -934,7 +934,7 @@ function RevenueSourceChangeTable({ d }: { d: ExpenseChartReport }) {
   const signed = (n: number) => `${n > 0 ? '+' : ''}${fmtMoney(n)}`;
   const pctText = (c: SourceChange) => (c.pct === null ? (c.current > 0 ? translate('yeni') : '–') : `${c.pct > 0 ? '+' : ''}${fmtPct(c.pct)}`);
   return (
-    <TableContainer component={Card} sx={{ mb: 1 }}>
+    <StackedTable component={Card} sx={{ mb: 1 }}>
       <Table size="small" aria-label={translate('Gelir kaynağı dağılımı ve önceki döneme göre değişim')}>
         <TableHead>
           <TableRow>
@@ -965,6 +965,6 @@ function RevenueSourceChangeTable({ d }: { d: ExpenseChartReport }) {
           ))}
         </TableBody>
       </Table>
-    </TableContainer>
+    </StackedTable>
   );
 }

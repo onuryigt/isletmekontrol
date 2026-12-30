@@ -27,7 +27,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Tabs,
@@ -35,6 +34,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -182,7 +182,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
         </Card>
       ) : (
         <Card>
-          <TableContainer>
+          <StackedTable>
             <Table size="small" aria-label={translate('Belge takibi')}>
               <TableHead>
                 <TableRow>
@@ -199,7 +199,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
           <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.25 }}>
             {translate('{n} satır', { n: rows.length })}
           </Typography>
@@ -277,7 +277,7 @@ function TypesTab() {
         </Card>
       ) : (
         <Card>
-          <TableContainer>
+          <StackedTable>
             <Table size="small" aria-label={translate('Belge türleri')}>
               <TableHead>
                 <TableRow>
@@ -313,7 +313,7 @@ function TypesTab() {
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
         </Card>
       )}
       {editing && <TypeDialog type={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}

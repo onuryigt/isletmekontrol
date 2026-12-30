@@ -20,7 +20,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableFooter,
   TableHead,
   TableRow,
@@ -28,6 +27,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { Fragment, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -255,7 +255,7 @@ export function WorkingHoursPage() {
               </Box>
             </Collapse>
           </Box>
-          <TableContainer component={Card}>
+          <StackedTable component={Card}>
             <Table size="small" aria-label={translate('Çalışma saatleri')}>
               <TableHead>
                 <TableRow>
@@ -291,7 +291,7 @@ export function WorkingHoursPage() {
                 </TableRow>
               </TableFooter>
             </Table>
-          </TableContainer>
+          </StackedTable>
           {departments.length > 0 && (
             <Box sx={{ mt: 3 }}>
               <SectionCard title={translate('Bölüm bazında')} subtitle={translate('Kayıt, girişte seçilen bölüme yazılır. Listedeki kişilerin toplamıdır.')}>
@@ -317,7 +317,7 @@ function DepartmentTable({ label, rows }: { label: string; rows: (DepartmentHour
   ];
   return (
     <ResponsiveTable label={label} rows={rows} rowKey={(d) => d.departmentId ?? ''} card={(d) => ({ title: name(d), fields: columns.map((c) => ({ label: c.label, value: c.value(d) })) })}>
-      <TableContainer>
+      <StackedTable>
         <Table size="small" aria-label={label}>
           <TableHead>
             <TableRow>
@@ -342,7 +342,7 @@ function DepartmentTable({ label, rows }: { label: string; rows: (DepartmentHour
             ))}
           </TableBody>
         </Table>
-      </TableContainer>
+      </StackedTable>
     </ResponsiveTable>
   );
 }

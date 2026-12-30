@@ -14,7 +14,8 @@
 import DownloadIcon from '@mui/icons-material/Download';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Link, MenuItem, Pagination, Radio, RadioGroup, Switch, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Link, MenuItem, Pagination, Radio, RadioGroup, Switch, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
@@ -504,7 +505,7 @@ export function PosPaymentReportsPage() {
               <DailyMethodsTable rows={rows} methods={report.data?.methods ?? []} totals={(report.data?.totals ?? {}) as Record<string, unknown>} branchId={f.branchId} />
             ) : rows.length > 0 ? (
               <SectionCard padding={0}>
-                <TableContainer>
+                <StackedTable>
                   <Table size="small" aria-label={label} sx={{ "& td, & th": { whiteSpace: "nowrap" } }}>
                     <TableHead>
                       <TableRow>
@@ -544,7 +545,7 @@ export function PosPaymentReportsPage() {
                       ))}
                     </TableBody>
                   </Table>
-                </TableContainer>
+                </StackedTable>
               </SectionCard>
             ) : null}
             {pages > 1 && (
@@ -954,7 +955,7 @@ function DailyMethodsTable({ rows, methods, totals, branchId }: { rows: Row[]; m
   const warn = { color: 'error.main' } as const;
   return (
     <SectionCard padding={0}>
-      <TableContainer>
+      <StackedTable>
         <Table size="small" aria-label={translate('Günlük hesap')} sx={{ '& td, & th': { whiteSpace: 'nowrap' } }}>
           <TableHead>
             <TableRow>
@@ -1034,7 +1035,7 @@ function DailyMethodsTable({ rows, methods, totals, branchId }: { rows: Row[]; m
             </TableRow>
           </TableBody>
         </Table>
-      </TableContainer>
+      </StackedTable>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1 }}>
         {translate('Tutara dokununca o günün ödemeleri açılır. Yöntem tutarlarından iadeler düşülmüştür; ödenmez, liste değeri olarak ayrı gösterilir.')}
       </Typography>
