@@ -901,6 +901,7 @@ const dict: Dictionary = {
   'Zayi onayında zorunlu': 'Obligatoire pour valider une perte',
   'Zeytin': 'Olive',
   'Silinen ödeme geri alındı': 'Paiement supprimé rétabli',
+  'Fişi kontrol ettim, durumu sorgula': 'Justificatif vérifié. Consulter le statut',
   'Ödeme doğrulanamadı. Fişi yeniden kontrol edin.': 'Paiement non vérifié. Vérifiez à nouveau le reçu.',
   'Silinen ödeme geri alınsın mı?': 'Rétablir le paiement supprimé ?',
   '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} sera réintégré à la note. Le client ne sera pas débité à nouveau. Reste à payer : {kalan}.',

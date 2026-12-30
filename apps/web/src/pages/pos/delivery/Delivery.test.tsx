@@ -826,7 +826,7 @@ describe('Paket adisyonunun belge türü', () => {
 });
 
 describe('Paket tesliminde yinelenen istekler', () => {
-  const first = { ...row, ticketId: 't', ticketStatus: 'OPEN', status: 'ARRIVED', nextActions: ['deliver'] };
+  const first = { ...row, collected: false, ticketId: 't', ticketStatus: 'OPEN', status: 'ARRIVED', nextActions: ['deliver'] };
   const second = { ...first, id: 'other', ticketId: 'other-ticket', number: 43, age: 15 };
   function open() {
     const { api, post, get } = setup(undefined, { ...board, orders: [first, second] });
@@ -872,6 +872,55 @@ describe('Paket tesliminde yinelenen istekler', () => {
     fireEvent.click(await screen.findByText('ÖKC ve belge'));
     expect(await screen.findByText('e-Arşiv')).toBeVisible();
     expect(screen.queryByText('e-Adisyon')).toBeNull();
+  });
+
+  it.each([new TypeError('Ağ kesildi'), new ApiError(408, 'Süre doldu'), new ApiError(502, 'Yanıt yok')])(
+    'yanıt kaybolunca siparişe geri dönmek ikinci teslimat başlatmaz (%s)', async error => {
+      const { post, get } = open();
+      fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+      post.mockRejectedValueOnce(error);
+      fireEvent.click(screen.getByText('Teslim edildi'));
+      await screen.findByRole('alert');
+      fireEvent.click(screen.getByText(/Acil · 15 dk/));
+      expect(screen.getByText('Teslim edildi')).toBeEnabled();
+      fireEvent.click(screen.getByText(/Acil · 11 dk/));
+      fireEvent.click(screen.getByText('Teslim edildi'));
+      expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+      const count = get.mock.calls.length;
+      fireEvent.click(screen.getByText('Fişi kontrol ettim, durumu sorgula'));
+      await waitFor(() => expect(screen.getByText('Teslim edildi')).toBeEnabled());
+      expect(get.mock.calls.length).toBeGreaterThan(count);
+      expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+    });
+
+  it.each([{ ticketStatus: 'PAID' }, { collected: true }, { ticketStatus: undefined }, { ticketId: 'farklı' }, { total: 999 }, { paymentChannel: 'CASH' }, { nextActions: [] }, { remoteCancelled: true, nextActions: ['cancel'] }])(
+    'belirsiz teslimatta yeni yanıt tekrar izni vermez (%j)', async change => {
+      const { post, get } = open();
+      fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+      post.mockRejectedValueOnce(new TypeError('Kesildi'));
+      fireEvent.click(screen.getByText('Teslim edildi'));
+      const check = await screen.findByText('Fişi kontrol ettim, durumu sorgula');
+      get.mockResolvedValueOnce({ ...board, orders: [{ ...first, ...change }] });
+      await act(async () => { fireEvent.click(check); });
+      expect(screen.queryByText('Teslim edildi')?.closest('button')?.disabled ?? true).toBe(true);
+      expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+    });
+
+  it('durum sorgusu kesilirse kilidi korur, kesin teslimat gelince uyarıyı kaldırır', async () => {
+    const { post, get } = open();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new TypeError('Kesildi'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    const check = await screen.findByText('Fişi kontrol ettim, durumu sorgula');
+    await waitFor(() => expect(check).toBeEnabled());
+    get.mockRejectedValueOnce(new TypeError('Kesildi'));
+    await act(async () => { fireEvent.click(check); });
+    expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, status: 'DELIVERED', collected: true, ticketStatus: 'PAID', nextActions: [] }] });
+    await act(async () => { fireEvent.click(check); });
+    expect(screen.queryByText('Fişi kontrol ettim, durumu sorgula')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Teslim edildi' })).toBeNull();
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
   });
 
   it('teslimat başarılıysa eski liste dönse bile tekrar tahsilat isteği göndermez', async () => {

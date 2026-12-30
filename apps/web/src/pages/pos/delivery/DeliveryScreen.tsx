@@ -1,3 +1,4 @@
+import { answerLost } from '../../../lib/safePost';
 import { ApiError } from '../../../api/client';
 import { CourierShifts } from './CourierShifts';
 import { useLanguage } from '../terminalLanguage';
@@ -200,21 +201,23 @@ function inactiveTicket(o: Order) {
   return o.ticketStatus === 'MERGED' || o.ticketStatus === 'CANCELLED';
 }
 
+type DeliveryState = 'sending' | 'sent' | Pick<Order, 'ticketId' | 'total' | 'paymentChannel' | 'collected' | 'ticketStatus'>;
+
 // Ayrıntı kartı sipariş değiştirince sökülür. Teslimatın kilidi panoda kalır.
 function useDeliveries(client: PosApi['delivery'], membershipId: string, board?: Board) {
-  const entries = useMemo(() => new Map<string, 'sending' | 'sent'>(), [client, membershipId]);
-  const [, update] = useReducer(n => n + 1, 0);
+  const entries = useMemo(() => new Map<string, DeliveryState>(), [client, membershipId]);
+  const [revision, update] = useReducer(n => n + 1, 0);
   useEffect(() => {
     for (const order of board?.orders ?? []) {
-      if (entries.get(order.id) === 'sent' && (order.status === 'DELIVERED' || inactiveTicket(order) || order.remoteCancelled)) {
+      if (entries.has(order.id) && entries.get(order.id) !== 'sending' && (order.status === 'DELIVERED' || inactiveTicket(order) || order.remoteCancelled)) {
         entries.delete(order.id);
         update();
       }
     }
-  }, [board, entries]);
+  }, [board, entries, revision]);
   return {
     get: (id: string) => entries.get(id),
-    set(id: string, value?: 'sending' | 'sent') {
+    set(id: string, value?: DeliveryState) {
       if (value) entries.set(id, value);
       else entries.delete(id);
       update();
@@ -222,7 +225,7 @@ function useDeliveries(client: PosApi['delivery'], membershipId: string, board?:
   };
 }
 
-function Decision({ o, b, api, refresh, onFatal, deliveries }: { deliveries: ReturnType<typeof useDeliveries>; o: Order; b: Board; refresh: () => Promise<void> } & Props) {
+function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { readLatest(): Promise<Board | undefined>; deliveries: ReturnType<typeof useDeliveries>; o: Order; b: Board; refresh: () => Promise<void> } & Props) {
   const [minutes, setMinutes] = useState('');
   const activeShifts = b.couriers.filter(c => !c.closedAt && b.staff?.some(m => m.membershipId === c.membershipId));
   // A sole eligible driver is suggested when the order opens. If availability
@@ -248,6 +251,21 @@ function Decision({ o, b, api, refresh, onFatal, deliveries }: { deliveries: Ret
   const receipt = o.courierReceipt;
   const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
   const own = ['DELIVERY', 'TAKEAWAY'].includes(o.channel);
+  async function checkDelivery() {
+    if (working || typeof delivery !== 'object' || deliveries.get(o.id) !== delivery) return;
+    setBusy(true);
+    try {
+      const current = (await readLatest())?.orders.find(order => order.id === o.id);
+      // Sorgu yazma yapmaz. Sadece değişmemiş bir adisyonda kasiyere tekrar seçme izni verir.
+      if (current && deliveries.get(o.id) === delivery && delivery.ticketId && current.ticketId === delivery.ticketId
+        && !current.remoteCancelled && current.nextActions.includes('deliver') && current.total === delivery.total
+        && current.paymentChannel === delivery.paymentChannel && current.collected === delivery.collected
+        && typeof current.collected === 'boolean' && current.ticketStatus === delivery.ticketStatus
+        && (current.ticketStatus === 'OPEN' || (current.ticketStatus === 'PAID' && current.collected))) {
+        deliveries.set(o.id);
+      }
+    } finally { setBusy(false); }
+  }
   async function send(action: string, pin?: { membershipId: string; pin: string }, confirmed = false) {
     if (busy || deliveries.get(o.id) || !allowed.includes(action) || (action === 'call' && assigning && !selectedShift && !automatic)) return;
     if (['reject', 'cancel', 'fail'].includes(action) && !reason.trim() && rejection.current) {
@@ -269,7 +287,16 @@ function Decision({ o, b, api, refresh, onFatal, deliveries }: { deliveries: Ret
       if (action === 'deliver') deliveries.set(o.id, 'sent');
       setApproval(undefined); await refresh();
     } catch (e) {
-      if (action === 'deliver' && deliveries.get(o.id) === 'sending') deliveries.set(o.id);
+      if (action === 'deliver' && deliveries.get(o.id) === 'sending') {
+        const { ticketId, total, paymentChannel, collected, ticketStatus } = o;
+        if (answerLost(e)) {
+          deliveries.set(o.id, { ticketId, total, paymentChannel, collected, ticketStatus });
+          setApproval(undefined);
+          if (!onFatal(e)) await refresh();
+          return;
+        }
+        deliveries.set(o.id);
+      }
       if (onFatal(e)) return;
       if (action === 'call' && ['DELIVERY_COURIER_FULL', 'DELIVERY_COURIER_NONE_FREE'].includes(errorCode(e) ?? '')) {
         setShift('');
@@ -291,7 +318,10 @@ function Decision({ o, b, api, refresh, onFatal, deliveries }: { deliveries: Ret
     } finally { setBusy(false); }
   }
   return <>
-    {delivery && <p role="status">{delivery === 'sending' ? t('Gönderiliyor…') : t('İşlem tamamlandı')}</p>}
+    {typeof delivery === 'object' ? <>
+      <p role="alert">{t('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')}</p>
+      <Button disabled={working} onClick={checkDelivery}>{t('Fişi kontrol ettim, durumu sorgula')}</Button>
+    </> : delivery && <p role="status">{delivery === 'sending' ? t('Gönderiliyor…') : t('İşlem tamamlandı')}</p>}
     {o.remoteCancelled && !allowed.length && <p className="warn">Kasada işlem yapılamıyor. Şube yöneticisine başvurun.</p>}
     {!delivery && !o.remoteCancelled && o.ticketId && canDocument && <FiscalTools key={o.ticketId} id={o.ticketId} open={o.ticketStatus === 'OPEN'} />}
     {b.branch.requireMinutes && allowed.includes('approve') && <label>Hazırlama süresi
@@ -429,7 +459,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
   const detail = (o: Order) => <article className="card stack" key={o.id + o.status + (o.remoteCancelled ? ':iptal:' + o.nextActions.join(',') : '')}>
     <Detail o={o} b={b!} />
     {/* Eski adisyonun teslimat tekrarını ve bekleyen onayını taşıma. */}
-    <Decision deliveries={deliveries} key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
+    <Decision readLatest={readLatest} deliveries={deliveries} key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
   </article>;
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">
