@@ -13,7 +13,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { assertTicketsVisible } from '../ticket-visibility';
 import { channelOf } from '../kitchen/board';
 import { isReprint } from './print-queue-machine';
-import { billPrinter } from './terminal-print';
+import { billPrinter, labelPrinter } from './terminal-print';
 import { targetsFor, DEFAULT_PRINT_SETTINGS } from './print-settings';
 import { jobView, PosPrintQueueService, type JobView } from './print-queue.service';
 import { messageDocument, PRINTER_MESSAGE_MAX, testDocument } from './print-queue-docs';
@@ -177,6 +177,8 @@ export class PosPrintTerminalService {
         scaleEnabled: (await this.receipts.printSettings(tx, ctx.businessId)).values.scaleEnabled,
         canOpenDrawer: ctx.access.coversBranch('POS_CASH_DRAWER', { id: ctx.branchId, businessId: ctx.businessId }),
         billPrinterId: (await billPrinter(tx, ctx))?.id ?? null,
+        /** Boşsa bu cihazdan ürün etiketi basılamaz. */
+        labelPrinterId: (await labelPrinter(tx, ctx))?.id ?? null,
         printBridgeId: me?.printBridgeId ?? null,
         paymentDrawerEnabled: me?.paymentDrawerEnabled ?? false,
         terminalBridgeId: me?.bridgeTerminalId ?? null,

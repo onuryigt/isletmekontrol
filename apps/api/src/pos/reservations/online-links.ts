@@ -28,6 +28,7 @@ export function readPage(raw: string) {
   return { accountId, branchId };
 }
 export const requestToken = (accountId: string, reservationId: string) => sign('istek', [accountId, reservationId]);
+export const requestUrl = (accountId: string, reservationId: string) => `${appUrl()}/rezervasyon/istek/${requestToken(accountId, reservationId)}`;
 export function readRequest(raw: string) {
   const [accountId, reservationId] = read('istek', raw, 2);
   return { accountId, reservationId };

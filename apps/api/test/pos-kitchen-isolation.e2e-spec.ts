@@ -279,4 +279,64 @@ describe('POS-6 hesap sınırı ve deneme çıktıları', () => {
     await first.admin().post('/pos/printers/' + id + '/archive').expect(200);
     expect((await first.M().get('/pos/print/status').expect(200)).body.billPrinterId).not.toBe(id);
   });
+
+  describe('cihazın etiket yazıcısı ve mutfak ekranı', () => {
+    const path = '/pos/printer-terminals/';
+    const pref = () => ({ branchId: first.A.branchId, billPrinterId: null, printBridgeId: null, paymentDrawerEnabled: true });
+    const save = (id: string, extra: Record<string, unknown>, status = 200) => first.admin().put(path + id).send({ ...pref(), ...extra }).expect(status);
+    const row = async (id: string) => (await first.admin().get('/pos/printer-terminals').query({ branchId: first.A.branchId }).expect(200)).body.find((t: { id: string }) => t.id === id);
+
+    it('mutfak cihazı seçilen ekranla açılır; ekran kaldırılınca bütün siparişlere döner', async () => {
+      const home = async () => (await first.K().get('/pos/kds/state').expect(200)).body.homeScreen;
+      expect(await home()).toBeNull();
+      const screen = await first.kds('Sıcak ekranı', stationId);
+      await save(first.kdsT.id, { kitchenScreenId: screen });
+      expect(await home()).toEqual({ id: screen, stationId });
+      expect(await row(first.kdsT.id)).toMatchObject({ kitchenScreenId: screen, kitchen: true });
+      expect(await row(first.till.id)).toMatchObject({ kitchenScreenId: null, kitchen: false });
+      // Alanı bilmeyen eski panel kaydedince seçim silinmez.
+      await save(first.kdsT.id, {});
+      expect(await home()).toEqual({ id: screen, stationId });
+      await first.admin().post('/pos/printers/' + screen + '/archive').expect(200);
+      expect(await home()).toBeNull();
+      await save(first.kdsT.id, { kitchenScreenId: null });
+    });
+
+    it('ekran yerine yazıcı, etiket yazıcısı yerine fiş yazıcısı ve başka şubenin cihazı seçilemez', async () => {
+      const foreign = await other.printer('Yabancı etiket', { deviceType: 'LABEL' });
+      for (const extra of [{ kitchenScreenId: printerId }, { labelPrinterId: printerId }, { labelPrinterId: foreign }]) await save(first.till.id, extra, 400);
+      expect(await row(first.till.id)).toMatchObject({ labelPrinterId: null, kitchenScreenId: null });
+    });
+
+    it('kasadan basılan etiket cihazın yazıcısından bir kez çıkar', async () => {
+      const own = await first.printer('Reyon etiketi', { deviceType: 'LABEL' });
+      await save(first.till.id, { labelPrinterId: own });
+      expect((await first.W().get('/pos/print/status').expect(200)).body.labelPrinterId).toBe(own);
+      const body = { clientRequestId: randomUUID(), menuItemId, copies: 2 };
+      const print = (b: Record<string, unknown> = body, status = 200) => first.W().post('/pos/print/labels').send(b).expect(status);
+      const { jobs } = (await print()).body;
+      expect(jobs).toHaveLength(1);
+      expect((await print()).body.jobs[0]).toMatchObject({ id: jobs[0].id, duplicate: true });
+      const rows = (await env.db.query('SELECT printer_id, kind, copies, created_by_name, created_terminal_id FROM pos_print_jobs WHERE id = $1', [jobs[0].id])).rows;
+      expect(rows).toEqual([{ printer_id: own, kind: 'LABEL', copies: 2, created_by_name: 'Ali Garson', created_terminal_id: first.till.id }]);
+      await print({ ...body, clientRequestId: randomUUID(), copies: 101 }, 400);
+      const foreign = await other.item({ name: 'Yabancı ürün', price: 100 });
+      await print({ ...body, clientRequestId: randomUUID(), menuItemId: foreign }, 400);
+    });
+
+    it('cihazda seçim yoksa şubenin tek etiket yazıcısı kullanılır; birden çoksa ya da hiç yoksa basılmaz', async () => {
+      const status = async () => (await other.W().get('/pos/print/status').expect(200)).body.labelPrinterId;
+      const { rows } = await env.db.query("SELECT id FROM pos_printers WHERE branch_id = $1 AND device_type = 'LABEL' AND archived_at IS NULL", [other.A.branchId]);
+      for (const p of rows) await other.admin().post('/pos/printers/' + p.id + '/archive').expect(200);
+      expect(await status()).toBeNull();
+      const item = await other.item({ name: 'Etiketsiz', price: 100 });
+      const ask = () => other.W().post('/pos/print/labels').send({ clientRequestId: randomUUID(), menuItemId: item });
+      expect((await ask().expect(400)).body.code).toBe('POS_LABEL_PRINTER_REQUIRED');
+      const one = await other.printer('Tek etiket', { deviceType: 'LABEL' });
+      expect(await status()).toBe(one);
+      await ask().expect(200);
+      await other.printer('İkinci etiket', { deviceType: 'LABEL' });
+      expect(await status()).toBeNull();
+    });
+  });
 });

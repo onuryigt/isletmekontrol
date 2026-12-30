@@ -20,10 +20,13 @@ import { useSession } from '../../../lib/session';
 
 interface RatingRow {
   id: string; kind: 'VISIT' | 'ORDER'; stars: number; comment: string | null; reply: string | null; memberName: string; branchName: string | null; createdAt: string;
+  /** Ayrı puanlar ve alınan ürünler (eski sunucuda yok). */
+  productStars?: number | null; serviceStars?: number | null; products?: string[];
   receipt?: { receiptNo: string | null; ticketNumber: number | null; link: string | null } | null;
 }
-export interface RatingList { paged?: boolean; average: number | null; count: number; distribution?: Record<string, number>; total?: number; items: RatingRow[] }
+export interface RatingList { paged?: boolean; average: number | null; count: number; distribution?: Record<string, number>; parts?: Record<'product' | 'service', { average: number | null; count: number }>; total?: number; items: RatingRow[] }
 const PAGE = 25;
+const partsOf = (r: RatingRow) => [r.productStars && translate('Ürün {puan}', { puan: r.productStars }), r.serviceStars && translate('Servis {puan}', { puan: r.serviceStars })].filter(Boolean).join(' · ');
 
 function Receipt({ r }: { r: RatingRow }) {
   if (!r.receipt) return null;
@@ -89,6 +92,9 @@ export function RatingsTab({ businessId, branches = [] }: { businessId: string; 
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}><StatTile label={translate('Ortalama')} value={q.data.average === null ? '–' : fmtNumber(q.data.average, 1)} /></Grid>
             <Grid size={{ xs: 6, md: 3 }}><StatTile label={translate('Değerlendirme')} value={fmtNumber(q.data.count)} /></Grid>
+            {q.data.parts && ([[translate('Ürünlere verilen puan'), q.data.parts.product], [translate('Servise verilen puan'), q.data.parts.service]] as const).filter(([, p]) => p.count > 0).map(([label, p]) => (
+              <Grid key={label} size={{ xs: 6, md: 3 }}><StatTile label={label} value={fmtNumber(p.average ?? 0, 1)} note={translate('{n} değerlendirme', { n: fmtNumber(p.count) })} /></Grid>
+            ))}
             {q.data.distribution && q.data.count > 0 && <Grid size={{ xs: 12, md: 6 }}><Stars distribution={q.data.distribution} count={q.data.count} /></Grid>}
           </Grid>
           {rows.length === 0 ? (
@@ -100,7 +106,7 @@ export function RatingsTab({ businessId, branches = [] }: { businessId: string; 
               title: r.memberName,
               subtitle: `${fmtDateTime(r.createdAt)} · ${kindOf(r)}${r.branchName ? ` · ${r.branchName}` : ''}`,
               badge: <StatusBadge status={r.stars <= 2 ? 'critical' : r.stars >= 4 ? 'ahead' : 'info'} label={translate('{stars} yıldız', { stars: r.stars })} />,
-              fields: [!!r.comment && { label: translate('Yorum'), value: r.comment }, !!r.reply && { label: translate('Yanıt'), value: r.reply }, !!r.receipt && { label: translate('Fiş'), value: <Receipt r={r} /> }],
+              fields: [!!partsOf(r) && { label: translate('Ayrı puanlar'), value: partsOf(r) }, !!r.products?.length && { label: translate('Ürünler'), value: r.products.join(', ') }, !!r.comment && { label: translate('Yorum'), value: r.comment }, !!r.reply && { label: translate('Yanıt'), value: r.reply }, !!r.receipt && { label: translate('Fiş'), value: <Receipt r={r} /> }],
               actions: <Button size="small" onClick={() => open(r)}>{r.reply ? translate('Yanıtı değiştir') : translate('Yanıtla')}</Button>,
             })}>
               <Table size="small" aria-label={translate('Değerlendirmeler')}>
@@ -113,9 +119,10 @@ export function RatingsTab({ businessId, branches = [] }: { businessId: string; 
                   <TableRow key={r.id}>
                     <TableCell><Box component="span" sx={{ whiteSpace: { md: 'nowrap' } }}>{fmtDateTime(r.createdAt)}</Box><Typography variant="caption" color="text.secondary" component="div">{kindOf(r)}{r.branchName ? ` · ${r.branchName}` : ''}</Typography></TableCell>
                     <TableCell>{r.memberName}</TableCell>
-                    <TableCell><Rating value={r.stars} readOnly size="small" /></TableCell>
+                    <TableCell><Rating value={r.stars} readOnly size="small" />{partsOf(r) && <Typography variant="caption" color="text.secondary" component="div">{partsOf(r)}</Typography>}</TableCell>
                     <TableCell sx={{ overflowWrap: 'anywhere' }}>
                       {r.comment ?? ''}
+                      {!!r.products?.length && <Typography variant="caption" color="text.secondary" component="div">{r.products.join(', ')}</Typography>}
                       {r.reply && <Typography variant="body2" color="text.secondary" sx={{ mt: r.comment ? 0.5 : 0 }}>{translate('Yanıt: {metin}', { metin: r.reply })}</Typography>}
                     </TableCell>
                     {paged && <TableCell><Receipt r={r} /></TableCell>}

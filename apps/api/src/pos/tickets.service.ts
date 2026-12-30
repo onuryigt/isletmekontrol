@@ -60,6 +60,7 @@ import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
+import { assertCenterSells } from './revenue-centers/center-menu';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, LooseRefundDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
 import { noSession, type StaffCtx } from './pos-auth.service';
@@ -71,7 +72,7 @@ import { customItemsWereOn, terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, effectiveSettings, readLayer, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
 import { openLines, quoteRefund, serviceOf, type RefundLine } from './refund-quote';
-import { AfterOps, applyChargeResult, emptyAfter, finishTotals, lockReturn, OPEN_RETURN, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, returnablePayments, runPayment, settleOpenReturn, splitView, voidPaymentRow } from './payments';
+import { AfterOps, applyChargeResult, assertDeliveryAmount, emptyAfter, finishTotals, lockReturn, OPEN_RETURN, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, returnablePayments, runPayment, settleOpenReturn, splitView, voidPaymentRow } from './payments';
 import { unpaidNetOf } from './split';
 import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
@@ -683,11 +684,23 @@ export class PosTicketsService {
     return { points: -Number(payload.points ?? 0), remaining: view.remaining };
   }
 
-  /** Onaydan sonraki iptal POS-4 limitlerinden ve yerinde onaydan geçer. */
-  async finishDelivery(tx: Tx, ctx: StaffCtx, id: string, action: string, reason: string, approver: MemberAccess | null, collection?: { channel: string; amount: number }) {
+  /** Adisyonu kilitler ve güncel hâlini döner; açık değilse 409 TICKET_CLOSED. */
+  private async lockOpen(tx: Tx, ctx: StaffCtx, id: string) {
     await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
     const t = await this.load(tx, ctx, id);
     if (t.status !== 'OPEN') throw closedError(t);
+    return t;
+  }
+
+  /** Teslimde kart, fiş ve kurye çağrılarından önce: hesap kilitlenir, tamamı alınabilir durumda mı bakılır. */
+  async lockForDelivery(tx: Tx, ctx: StaffCtx, id: string) {
+    const t = await this.lockOpen(tx, ctx, id);
+    assertDeliveryAmount(t, t.total);
+  }
+
+  /** Onaydan sonraki iptal POS-4 limitlerinden ve yerinde onaydan geçer. */
+  async finishDelivery(tx: Tx, ctx: StaffCtx, id: string, action: string, reason: string, approver: MemberAccess | null, collection?: { channel: string; amount: number }) {
+    const t = await this.lockOpen(tx, ctx, id);
     const now = new Date();
     const data: Prisma.PosTicketUncheckedUpdateInput = { closedAt: now, closedByName: ctx.staffName };
     const ev: EventInfo = { clientOpId: null, type: 'DELIVERY_' + action.toUpperCase(), payload: { reason } };
@@ -1826,6 +1839,8 @@ export class PosTicketsService {
     // Müşterinin sipariş kanallarında saati menü kuralları denetler; burada personelin girdiği satışta aranır.
     const saleAt = effects.waste || effects.returned ? undefined : fromCart ? effects.saleAt : orderedAt ?? new Date();
     if (saleAt) assertSaleWindow(item, ctx.timezone, saleAt);
+    // Kesintide eklenmiş ürün ve müşterinin kendi siparişi geri çevrilmez.
+    if (saleAt && !fromCart && !orderedAt) await assertCenterSells(tx, t.revenueCenterId, item);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
     const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
     const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, place, effects.returned);

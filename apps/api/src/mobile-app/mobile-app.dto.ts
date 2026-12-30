@@ -128,6 +128,9 @@ export class AppRateDto {
   @IsIn(['VISIT', 'ORDER']) kind!: 'VISIT' | 'ORDER';
   @IsUUID() refId!: string;
   @IsInt() @Min(1) @Max(5) stars!: number;
+  /** İsteğe bağlı ayrı puanlar. */
+  @IsOptional() @IsInt() @Min(1) @Max(5) productStars?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(5) serviceStars?: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) comment?: string | null;
 }
 export class AppSuggestionDto {

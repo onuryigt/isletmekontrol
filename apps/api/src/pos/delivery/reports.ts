@@ -73,7 +73,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const assigned = mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {};
   const rows = await tx.posDelivery.findMany({
     where: { branchId, ...assigned, OR: [{ completedAt: null }, { completedAt: { gte: today } }] },
-    include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true, typeName: true } }, externalOrders: { select: { externalId: true, raw:true } } }, orderBy: { createdAt: 'desc' }
+    include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true, typeName: true, status: true } }, externalOrders: { select: { externalId: true, raw:true } } }, orderBy: { createdAt: 'desc' }
   });
   const all = rows.map(d => ({ ...d, ...timing(d, now, cfg.platforms[d.channel]?.alertMinutes ?? cfg.branch.alertMinutes) }));
   const platformCancelled = (d: typeof all[number]) => d.externalOrders.some(row => wasCancelled(row.raw));
@@ -100,7 +100,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const customer = clients.find(c => c.id === d.customerId);
     const address = addresses.find(a => a.id === d.addressId);
     return {
-      id: d.id, ticketId: d.ticketId, ...d.ticket, externalId: d.externalOrders[0]?.externalId,
+      id: d.id, ticketId: d.ticketId, ...d.ticket, ticketStatus: d.ticket.status, externalId: d.externalOrders[0]?.externalId,
       channel: d.channel, status: d.status, group: d.group, paymentChannel: d.paymentChannel, collected: d.collected,
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
       addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,

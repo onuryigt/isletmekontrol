@@ -200,7 +200,7 @@ export async function historyDetail(tx: Tx, s: BranchScope, access: Access, id: 
     tx.posTicketLine.findMany({ where: { ticketId: d.ticketId, removedAt: null }, orderBy: { sortOrder: 'asc' }, select: { name: true, quantity: true, total: true, note: true } }),
   ]);
   return {
-    id: d.id, ticketId: d.ticketId, number: d.ticket.number, total: d.ticket.total, orderType: d.ticket.orderType, externalId: d.externalOrders[0]?.externalId,
+    id: d.id, ticketId: d.ticketId, number: d.ticket.number, total: d.ticket.total, orderType: d.ticket.orderType, ticketStatus: d.ticket.status, externalId: d.externalOrders[0]?.externalId,
     channel: d.channel, status: d.status, group: GROUPS[d.status], paymentChannel: d.paymentChannel, collected: d.collected,
     name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : undefined,
     addressLabel: address?.label ?? undefined, contact: address ? addressContact(s, address) || undefined : undefined, address: address?.address, location: address?.location, addressNote: address?.note,

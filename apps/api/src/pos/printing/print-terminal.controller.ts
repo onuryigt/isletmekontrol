@@ -11,8 +11,9 @@ import { PosAuthService } from '../pos-auth.service';
 import { PosDeviceService } from './device.service';
 import { DeviceCommandDto, DrawerLogQueryDto, DrawerOpenDto, DrawerPaymentDto } from './drawer.dto';
 import { PosDrawerService } from './drawer.service';
-import { PrintRequestDto } from './print-terminal.dto';
+import { LabelRequestDto, PrintRequestDto } from './print-terminal.dto';
 import { PrintReviewDto, AdminRerouteDto } from './printers.dto';
+import { PosLabelsService } from './labels.service';
 import { PosPrintTerminalService } from './print-terminal.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -25,6 +26,7 @@ export class PosPrintTerminalController {
     private readonly print: PosPrintTerminalService,
     private readonly drawer: PosDrawerService,
     private readonly device: PosDeviceService,
+    private readonly labels: PosLabelsService,
   ) {}
 
   /** Şubenin yazdırma özeti: bekleyen/hatalı sayıları, köprüler, yazıcı sağlığı, 3 parçalı gösterge. */
@@ -47,6 +49,14 @@ export class PosPrintTerminalController {
   async request(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: PrintRequestDto) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     return this.print.request(ctx, dto);
+  }
+
+  /** Ürün etiketi, cihazın etiket yazıcısından (`status.labelPrinterId` boşsa 400). Aynı kimlik bir kez basar. */
+  @Post('print/labels')
+  @HttpCode(200)
+  async label(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: LabelRequestDto) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.labels.printFromTerminal(ctx, dto);
   }
 
   @Get('print/requests/:clientRequestId')

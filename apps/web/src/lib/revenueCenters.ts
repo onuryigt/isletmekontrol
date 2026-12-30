@@ -8,10 +8,26 @@ export interface RevenueCenter {
   id: string;
   name: string;
   sortOrder: number;
+  /** Raporda birlikte toplanan merkezlerin grubu (eski sunucuda alan yok). */
+  groupName?: string | null;
+  /** Merkezde satılmayan menü kategorileri; altındakiler de kapanır (eski sunucuda alan yok). */
+  hiddenCategoryIds?: string[];
+  /** Merkezde alınmayan dövizler (eski sunucuda alan yok). */
+  closedCurrencies?: string[];
   areas: { id: string; name: string }[];
   terminals: { id: string; name: string }[];
   /** Merkezde çalışan kişiler (eski sunucuda yok). */
   members?: { id: string; name: string }[];
+}
+export interface CenterCategory {
+  id: string;
+  name: string;
+  parentId: string | null;
+}
+/** Alt kategori üst kategorisiyle yazılır: "Yemek › Izgara". */
+export function centerCategoryName(c: CenterCategory, all: CenterCategory[]): string {
+  const parent = all.find((p) => p.id === c.parentId);
+  return parent ? `${parent.name} › ${c.name}` : c.name;
 }
 export const REVENUE_CENTER_NAME_MAX = 40;
 /** Merkez bağı bölüm ve cihaz kaydında durur; ikisi de tazelenir. */
@@ -21,7 +37,7 @@ export function useRevenueCenters(branchId: string | undefined) {
   const { api, accountId } = useSession();
   return useQuery({
     queryKey: ['revenue-centers', accountId, branchId],
-    queryFn: () => api.get<{ limit: number; centers: RevenueCenter[]; people?: { id: string; name: string }[] }>('/pos-admin/revenue-centers?branchId=' + branchId),
+    queryFn: () => api.get<{ limit: number; centers: RevenueCenter[]; people?: { id: string; name: string }[]; groups?: string[]; categories?: CenterCategory[]; currencies?: string[] }>('/pos-admin/revenue-centers?branchId=' + branchId),
     enabled: !!accountId && !!branchId,
     retry: false,
   });

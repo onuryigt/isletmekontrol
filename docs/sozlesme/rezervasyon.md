@@ -31,7 +31,7 @@ Ekran bu alanlar yokken "bilgi gizli" gibi bir şey yazmamalıdır.
   "id": "…", "version": 1, "status": "CONFIRMED", "name": "Deniz Misafir", "partySize": 4, "note": null,
   "day": "2027-03-10", "time": "19:30", "startsAt": "2027-03-10T16:30:00.000Z", "endsAt": "2027-03-10T18:30:00.000Z", "durationMinutes": 120,
   "tables": [{ "id": "…", "name": "M1" }], "tableRemoved": false, "seatsShort": false, "late": false, "tableBusy": false,
-  "online": false, "ticket": null,
+  "online": false, "review": null, "reviewUrl": null, "ticket": null,
   "guest": { "id": "…", "name": "Deniz M.", "phone": "905321112233", "note": null, "visits": 3, "lastVisitAt": "…", "member": { "id": "…", "name": "…", "code": "…" },
              "noShows": 1, "cancelled": 0, "lastNoShowAt": "…", "blocked": true, "block": { "note": "…", "at": "…", "byName": "…" } },
   "seatedAt": null, "createdAt": "…", "createdByName": "…", "updatedByName": null, "closedAt": null, "closedByName": null, "closeReason": null
@@ -214,23 +214,27 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 | `GET P/:token` | `{ businessName, branchName, phone, address, timezone, today, lastDay, closedDays, maxParty, note }` |
 | `GET P/:token/slots?day=&partySize=` | `{ day, times: ["19:00", …] }` |
 | `POST P/:token` `{ clientRequestId, day, time, partySize, name, phone, note? }` | istek |
-| `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel }` |
+| `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel, canReview, review }` |
+| `POST P/istek/:ref/review` `{ stars: 1-5, comment? (en çok 500 harf) }` | istek |
 
 - **Boş saat:** çalışma saati, özel gün ve tatil kuralı içinde, kişi sayısına masa (gerekirse birleşik masa) bulunan saat. Onay bekleyen istekler masayı dolu saymaz. Çalışma saati girilmemişse ciro hedefinin saatleri, o da yoksa 09:00-23:00.
 - **Sızdırmama:** yanıtta masa adı, müşteri kartı ve engel yoktur; engelli misafir de aynı yanıtı alır, izinli personel listede görür. "Gelmedi" misafire `CLOSED` görünür.
 - **Sınırlar:** bir telefonun en çok 3, şubenin en çok 100 bekleyen internet isteği olur (`409 RESERVATION_TOO_MANY`). Adres ve telefon başına istek hızı da sınırlıdır.
 - **Kapanınca:** ayar, modül, şube kuralı ya da abonelik kapalıysa `403 RESERVATION_PAGE_CLOSED`. Daha önce istek bırakan misafir kendi isteğini yine görür ve iptal eder.
-- **Bildirim:** yeni istek ve misafirin iptali, `POS_RESERVATION` izni olanlara gider ("Rezervasyon istekleri" başlığından kapatılır). Telefon yazılmaz.
+- **Ziyaret sonrası yorum:** misafir oturtulduktan sonra 30 gün boyunca kendi bağlantısından bir kez puan ve yorum bırakır (`canReview`). Aynı istek yeniden gelirse kayıtlı yorum döner. Personel kaydında `review: { stars, comment, at }`; yorum yoksa `reviewUrl` misafire gönderilecek bağlantıdır (telefonla alınan kayıtta da vardır, ziyaretten önce açılmaz: `404`). Misafir kartı silinince yorum metni silinir, puan sayı olarak kalır. Sayfa kapansa da eski ziyaretin yorumu yazılır.
+- **Bildirim:** yeni istek, misafirin iptali ve ziyaret puanı (yorum metni yazılmaz), `POS_RESERVATION` izni olanlara gider ("Rezervasyon istekleri" başlığından kapatılır). Telefon yazılmaz.
 
 | Kod | Durum | Ne yapmalı |
 |---|---|---|
 | `RESERVATION_SLOT_TAKEN` | 409 | Saatleri yenileyin, başka saat seçtirin |
 | `RESERVATION_PARTY_TOO_BIG` | 400 | En çok kişi sayısını gösterin |
 | `RESERVATION_LINK_INVALID` | 403 | Bağlantı bozuk |
+| `RESERVATION_REVIEWED` | 409 | Yorum zaten yazılmış; sayfayı yenileyin |
+| `RESERVATION_REVIEW_CLOSED` | 409 | Ziyaret yok ya da 30 günü geçti |
 
 ## 9. Sonra
 
 - Ön ödeme yoktur; ödeme kuruluşu sözleşmesi gerekir.
 - Misafire SMS ya da e-posta (onay, hatırlatma, "masanız hazır") gönderilmez; misafir durumu kendi bağlantısından izler.
 - Gecikme (15 dk) ve planda görünme (3 saat) sabittir. Personelin açtığı kayıtta süre verilmezse 120 dakikadır.
-- Ziyaret sonrası misafir yorumu bu işin parçası değildir.
+- Yorum bağlantısı misafire kendiliğinden gönderilmez; internetten isteyen kendi sayfasında görür, ötekine personel gönderir.

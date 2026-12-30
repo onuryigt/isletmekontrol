@@ -177,8 +177,11 @@ const FROM = sql`FROM sales s JOIN branches br ON br.id = s.branch_id JOIN busin
 /** İşletmenin kendi sipariş türü. İade fişinin dış kimliği adisyonunkiyle başlar; iade de aynı türe yazılır. */
 const OWN_TYPE = sql`LEFT JOIN (SELECT id::text AS id, account_id, type_name FROM pos_tickets WHERE type_name IS NOT NULL) ot ON ot.account_id = s.account_id AND ot.id = split_part(s.external_id, ':', 1)`;
 /** Fişin gelir merkezi, bugünkü adıyla (docs/sozlesme/gelir-merkezi.md). */
-const CENTER = sql`LEFT JOIN (SELECT t.id::text AS id, t.account_id, c.name FROM pos_tickets t JOIN pos_revenue_centers c ON c.account_id = t.account_id AND c.id = t.revenue_center_id) rc ON rc.account_id = s.account_id AND rc.id = split_part(s.external_id, ':', 1)`;
+const CENTER = sql`LEFT JOIN (SELECT t.id::text AS id, t.account_id, c.name, c.group_name FROM pos_tickets t JOIN pos_revenue_centers c ON c.account_id = t.account_id AND c.id = t.revenue_center_id) rc ON rc.account_id = s.account_id AND rc.id = split_part(s.external_id, ':', 1)`;
 const CENTER_NAME = sql`COALESCE(rc.name, 'Gelir merkezi yok')`;
+const CENTER_GROUP = sql`CASE WHEN rc.id IS NULL THEN 'Gelir merkezi yok' ELSE COALESCE(rc.group_name, 'Merkez grubu yok') END`;
+/** Kırılım fişin gelir merkezini okuyor. */
+const byCenter = (key: string) => key === 'revenueCenter' || key === 'revenueCenterGroup';
 /** Şube ve işletme sütunu kullanmayan toplamlar için: bir yıllık fiş ve kalemde iki boş birleştirme saniyeler tutar. */
 const SALES = sql`FROM sales s`;
 const LOCAL = sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
@@ -1386,7 +1389,7 @@ export class SalesDepthService {
   private async register(ctx: Ctx): Promise<ReportResult> {
     const range = await this.range(ctx);
     const unit = moneyUnit(ctx.money.currency);
-    const by = ['payment', 'channel', 'orderType', 'device', 'staff', 'bank', 'origin', 'section', 'revenueCenter'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'payment';
+    const by = ['payment', 'channel', 'orderType', 'device', 'staff', 'bank', 'origin', 'section', 'revenueCenter', 'revenueCenterGroup'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'payment';
     const f = await this.dayFigures(ctx, range, sql`'d'`);
     const fig = f.rows.get('d') ?? {};
     const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))} AND ${DONE}`;
@@ -1401,6 +1404,7 @@ export class SalesDepthService {
       staff: sql`COALESCE(s.staff_name, ${NO_STAFF})`,
       section: sql`COALESCE(s.table_section, 'Bölüm bilgisi yok')`,
       revenueCenter: CENTER_NAME,
+      revenueCenterGroup: CENTER_GROUP,
     };
     const raw = payBased
       ? await ctx.tx.$queryRaw<Row[]>(sql`
@@ -1409,9 +1413,9 @@ export class SalesDepthService {
       : await ctx.tx.$queryRaw<Row[]>(sql`
           SELECT ${label[by]} AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS n, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS amount,
             COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests
-          ${FROM} ${by === 'orderType' ? OWN_TYPE : by === 'revenueCenter' ? CENTER : sql``} WHERE ${W} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`);
+          ${FROM} ${by === 'orderType' ? OWN_TYPE : byCenter(by) ? CENTER : sql``} WHERE ${W} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`);
     const total = raw.reduce((a, r) => a + num(r.amount), 0);
-    const title: Record<string, string> = { payment: 'Ödeme', bank: 'Banka', origin: 'Ödeme kaynağı', channel: 'Kanal', orderType: 'Satış türü', device: 'Cihaz', staff: 'Kasiyer / garson', section: 'Bölüm', revenueCenter: 'Gelir merkezi' };
+    const title: Record<string, string> = { payment: 'Ödeme', bank: 'Banka', origin: 'Ödeme kaynağı', channel: 'Kanal', orderType: 'Satış türü', device: 'Cihaz', staff: 'Kasiyer / garson', section: 'Bölüm', revenueCenter: 'Gelir merkezi', revenueCenterGroup: 'Merkez grubu' };
     const base = raw.map((r) => ({
       _raw: String(r.label),
       label: by === 'orderType' ? (orderTypeText(r.label === '-' ? null : r.label) ?? 'Tür bilgisi yok') : by === 'payment' && METHODS.includes(String(r.label) as (typeof METHODS)[number]) ? methodText(r.label) : r.label,
@@ -1770,6 +1774,7 @@ export class SalesDepthService {
       staff: itemLevel ? ITEM_STAFF : sql`COALESCE(s.staff_name, ${NO_STAFF})`,
       section: sql`COALESCE(s.table_section, 'Bölüm bilgisi yok')`,
       revenueCenter: CENTER_NAME,
+      revenueCenterGroup: CENTER_GROUP,
       payment: sql`COALESCE(NULLIF(p.label, ''), p.method::text)`,
       category: sql`COALESCE(i.category, 'Kategorisiz')`,
       product: sql`i.name`,
@@ -1802,7 +1807,7 @@ export class SalesDepthService {
     const min = itemLevel && ctx.q.minQty ? sql`HAVING SUM(${signed(ITEM_UNITS)}) >= ${ctx.q.minQty}` : Prisma.empty;
     const raw = await ctx.tx.$queryRaw<{ d: string; k: string; v: number; units: number; revenue: number }[]>(sql`
       SELECT ${dimKey[dim]} AS d, ${bk.key} AS k, (${value})::float8 AS v, ${paired}
-      ${FROM} ${join} ${dim === 'revenueCenter' ? CENTER : Prisma.empty} WHERE ${W} GROUP BY 1, 2 ${min}`);
+      ${FROM} ${join} ${byCenter(dim) ? CENTER : Prisma.empty} WHERE ${W} GROUP BY 1, 2 ${min}`);
     // Saat ekseni iş gününün başladığı saatten döner (ör. kesim 05:00 ise 05 → 04).
     const startHour = bucket === 'hour' ? await this.dayStartHour(ctx) : 0;
     const keys = bk.fill ? bk.fill(range).map((_, i, all) => (bucket === 'hour' ? all[(i + startHour) % all.length] : all[i])) : [...new Set(raw.map((r) => r.k))].sort();
@@ -1836,7 +1841,7 @@ export class SalesDepthService {
       rows = [...rows.slice(0, cap), other];
       note = `İlk ${cap} satır gösterilir; kalanı "Diğer" satırında toplanır. Tamamı için dışa aktarın.`;
     }
-    const columns = [c('label', { total: 'Kırılım', branch: 'Şube', channel: 'Kanal', staff: 'Garson', section: 'Bölüm', revenueCenter: 'Gelir merkezi', payment: 'Ödeme', category: 'Kategori', product: 'Ürün' }[dim]!), ...keys.map((k) => c(`b_${k}`, bk.label(k), kind)), c('total', 'Toplam', kind)];
+    const columns = [c('label', { total: 'Kırılım', branch: 'Şube', channel: 'Kanal', staff: 'Garson', section: 'Bölüm', revenueCenter: 'Gelir merkezi', revenueCenterGroup: 'Merkez grubu', payment: 'Ödeme', category: 'Kategori', product: 'Ürün' }[dim]!), ...keys.map((k) => c(`b_${k}`, bk.label(k), kind)), c('total', 'Toplam', kind)];
     const totals: Row = { total: round(rows.reduce((a, r) => a + num(r.total), 0)) };
     for (const k of keys) totals[`b_${k}`] = round(rows.reduce((a, r) => a + num(r[`b_${k}`]), 0));
     const best = keys.filter(k => num(totals[`b_${k}`]) !== 0).reduce<string | null>((a, k) => (a === null || num(totals[`b_${k}`]) > num(totals[`b_${a}`]) ? k : a), null);

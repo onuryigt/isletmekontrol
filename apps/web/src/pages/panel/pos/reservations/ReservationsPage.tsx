@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../../components/common';
 import { SectionCard, type Status, StatusBadge } from '../../../../components/ui';
 import { t } from '../../../../i18n';
-import { fmtDay, fmtLongDay } from '../../../../lib/format';
+import { fmtDay, fmtLongDay, fmtNumber } from '../../../../lib/format';
 import { clockIn, phoneText, RESERVATION_STATUS_LABEL, type Reservation, type ReservationDay, type ReservationStatus, shiftDay, useReservationBranches, useReservationDay, useReservationWrite } from '../../../../lib/reservations';
 import { useSharedBranch } from '../../../../lib/sharedBranch';
 import { BranchPicker, NoUnits } from '../common';
@@ -45,6 +45,18 @@ function CloseDialog({ branchId, r, kind, onClose }: { branchId: string; r: Rese
         <Button color="error" variant="contained" disabled={save.isPending} onClick={() => save.mutate({ path: `/${r.id}/${kind}`, body: { version: r.version, ...(reason.trim() ? { reason: reason.trim() } : {}) } }, { onSuccess: onClose })}>{text.go}</Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/** Yorum yazmamış misafire gönderilecek bağlantı. Kopyalanamazsa adres seçilebilir biçimde görünür. */
+function ReviewLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  return (
+    <Box>
+      <Button size="small" sx={{ px: 0, minWidth: 0 }} onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setCopied(false); } }}>{t('Yorum bağlantısını kopyala')}</Button>
+      {copied === true && <Typography variant="body2" color="text.secondary" role="status">{t('Bağlantı kopyalandı. Misafire gönderin; puanı ve yorumu burada görünür.')}</Typography>}
+      {copied === false && <TextField size="small" fullWidth label={t('Yorum bağlantısı')} value={url} onFocus={(e) => e.target.select()} slotProps={{ htmlInput: { readOnly: true, dir: 'ltr' } }} />}
+    </Box>
   );
 }
 
@@ -87,6 +99,13 @@ function ReservationRow({ r, d, onForm, onEnd, onGuest }: { r: Reservation; d: R
             </Button>
           )}
           {[r.note, r.guest?.note].filter(Boolean).map((n, i) => <Typography key={i} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{n}</Typography>)}
+          {r.review && (
+            <Box sx={{ mt: 0.5 }}>
+              <StatusBadge status={r.review.stars > 3 ? 'ahead' : r.review.stars > 2 ? 'behind' : 'critical'} label={`${r.review.stars}/5`} />
+              {r.review.comment && <Typography variant="body2" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{r.review.comment}</Typography>}
+            </Box>
+          )}
+          {r.reviewUrl && <ReviewLink url={r.reviewUrl} />}
           {closed && (r.closedByName || r.closeReason) && <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[r.closedByName, r.closeReason].filter(Boolean).join(' · ')}</Typography>}
           {!closed && warnings.length > 0 && (
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
@@ -136,6 +155,7 @@ function Day({ branchId }: { branchId: string }) {
   // İstekler günden bağımsız kendi bölümündedir; aynı kayıt iki yerde durmasın.
   const booked = d.items.filter((r) => !['WAITING', 'PENDING'].includes(r.status) && !CLOSED.includes(r.status));
   const closed = d.items.filter((r) => CLOSED.includes(r.status));
+  const stars = booked.flatMap((r) => (r.review ? [r.review.stars] : []));
   const expired = d.items.filter((r) => r.status === 'PENDING' && !d.requests.some((x) => x.id === r.id));
   const actions: RowActions & { d: ReservationDay } = { d, onForm: (mode, r) => setForm({ mode, r }), onEnd: (kind, r) => setEnding({ kind, r }), onGuest: setGuestId };
   return (
@@ -162,7 +182,10 @@ function Day({ branchId }: { branchId: string }) {
         </SectionCard>
       )}
       {!loading && <Box data-tour="c-rez-liste">
-        <SectionCard title={t('Rezervasyonlar')} subtitle={booked.length ? t('{n} rezervasyon, {kisi} kişi', { n: booked.length, kisi: booked.reduce((s, r) => s + r.partySize, 0) }) : undefined}>
+        <SectionCard title={t('Rezervasyonlar')} subtitle={booked.length ? [
+          t('{n} rezervasyon, {kisi} kişi', { n: booked.length, kisi: booked.reduce((s, r) => s + r.partySize, 0) }),
+          stars.length ? t('puan {puan} ({n} yorum)', { puan: fmtNumber(stars.reduce((a, b) => a + b, 0) / stars.length, 1), n: stars.length }) : null,
+        ].filter(Boolean).join(' · ') : undefined}>
           {booked.length ? <Rows items={booked} label={t('Rezervasyonlar')} {...actions} /> : <EmptyState title={t('Bu günde rezervasyon yok')} text={t('Telefonla ya da kapıda alınan rezervasyonu "Rezervasyon al" ile yazın.')} />}
           {closed.length + expired.length > 0 && (
             <Button sx={{ mt: 1 }} onClick={() => setShowClosed(!showClosed)} aria-expanded={showClosed}>

@@ -240,6 +240,18 @@ describe('abonelik', () => {
       expect(o.body.renewal).toMatchObject({ branches: 2, period: 'YEARLY', totalKurus: 2 * 79_000 * 10 * 1.2 });
     });
 
+    it('abonelikte eksik fatura bilgisi hangi alanların eksik olduğuyla yalnız hesap sahibine söylenir', async () => {
+      const missing = async () => (await api(u).get('/me/access').expect(200)).body.account.billingMissing;
+      const { rows: [row] } = await db.query('SELECT party_type, tax_id, tax_office, address FROM billing_profiles WHERE account_id = $1', [u.accountId]);
+      expect(await missing()).toEqual([]);
+      await db.query(`UPDATE billing_profiles SET party_type = 'CORPORATE', tax_id = '1234567890', tax_office = NULL, address = ' ' WHERE account_id = $1`, [u.accountId]);
+      expect(await missing()).toEqual(['taxOffice', 'address']);
+      await db.query('UPDATE subscriptions SET cancel_at_period_end = true WHERE account_id = $1', [u.accountId]);
+      expect(await missing()).toEqual([]);
+      await db.query('UPDATE subscriptions SET cancel_at_period_end = false WHERE account_id = $1', [u.accountId]);
+      await db.query('UPDATE billing_profiles SET party_type = $2, tax_id = $3, tax_office = $4, address = $5 WHERE account_id = $1', [u.accountId, row.party_type, row.tax_id, row.tax_office, row.address]);
+    });
+
     it('dönem bitince yenilenir; ödeme alınamazsa ek süre sonunda salt okunur', async () => {
       await db.query(
         `UPDATE subscriptions SET current_period_start = now() - interval '31 days', current_period_end = now() - interval '1 hour' WHERE account_id = $1`,

@@ -36,6 +36,8 @@ export interface Extras {
   profile: { birthMonth: number | null; birthDay: number | null; autoOff: boolean };
   /** k5-kapanis: ticari ileti izni; eski sunucuda yok. */
   consent?: { contactConsentAt: string | null; source: 'PANEL' | 'MEMBER' | null };
+  /** Sunucu ürün ve servis puanını ayrı alıyor; eski sunucuda alan yoktur. */
+  rateParts?: boolean;
   ratings: { id: string; kind: 'VISIT' | 'ORDER'; refId: string; stars: number; comment: string | null; reply: string | null; repliedAt: string | null; createdAt: string }[];
   orders: { id: string; provider?: string | null; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
   rateWindowDays: number;
@@ -208,11 +210,13 @@ export function CatalogSection({ session, extras, balance, type, accepts }: { se
 }
 
 /** Yıldızlı değerlendirme (ziyaret ya da uygulama siparişi). */
-export function RateBox({ session, kind, refId, existing }: { session: string; kind: 'VISIT' | 'ORDER'; refId: string; existing?: Extras['ratings'][number] }) {
+export function RateBox({ session, kind, refId, parts = false, existing }: { session: string; kind: 'VISIT' | 'ORDER'; refId: string; parts?: boolean; existing?: Extras['ratings'][number] }) {
   const { api, init, refresh } = useMember(session);
   const [stars, setStars] = useState<number | null>(null);
+  const [productStars, setProductStars] = useState<number | null>(null);
+  const [serviceStars, setServiceStars] = useState<number | null>(null);
   const [comment, setComment] = useState('');
-  const send = useMutation({ mutationFn: () => api.post('/mobile-app/ratings', { kind, refId, stars, comment: comment || null }, init), onSuccess: refresh });
+  const send = useMutation({ mutationFn: () => api.post('/mobile-app/ratings', { kind, refId, stars, comment: comment || null, ...(productStars ? { productStars } : {}), ...(serviceStars ? { serviceStars } : {}) }, init), onSuccess: refresh });
   if (existing) {
     return (
       <Box>
@@ -225,6 +229,12 @@ export function RateBox({ session, kind, refId, existing }: { session: string; k
     <Stack spacing={1}>
       <Rating value={stars} onChange={(_, v) => setStars(v)} aria-label={t('Puan ver')} />
       {stars !== null && <>
+        {parts && ([[t('Ürünler'), productStars, setProductStars], [t('Servis'), serviceStars, setServiceStars]] as const).map(([label, value, set]) => (
+          <Stack key={label} direction="row" alignItems="center" justifyContent="space-between" spacing={1} role="radiogroup" aria-label={label}>
+            <Typography variant="body2">{label}</Typography>
+            <Rating value={value} onChange={(_, v) => set(v)} />
+          </Stack>
+        ))}
         <TextField size="small" label={t('Yorum (isteğe bağlı)')} value={comment} onChange={(e) => setComment(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} />
         <Button size="small" variant="outlined" disabled={send.isPending} onClick={() => send.mutate()}>{t('Değerlendir')}</Button>
       </>}
@@ -413,7 +423,7 @@ export function OrderSection({ session, extras, fakePay, appToken = '' }: { sess
               <Box key={o.id} role="listitem">
                 <Stack direction="row" justifyContent="space-between"><Typography fontWeight={600}>{fmtDateTime(o.createdAt)}{o.number ? ' · ' + t('No {n}', { n: o.number }) : ''}</Typography>{o.total !== null && <Typography>{fmtMoney(o.total)}</Typography>}</Stack>
                 <Typography variant="body2" color="text.secondary">{[o.branchName, o.kind === 'PICKUP' ? t('Gel-al') : null, o.kind === 'PICKUP' ? t(PICKUP_STAGE[o.pickupStage ?? 'PENDING'] ?? tx('Hazırlanıyor')) : o.requestStatus === 'PENDING' ? t('Onay bekliyor') : o.requestStatus === 'REJECTED' ? t('Reddedildi') : o.ticketStatus === 'OPEN' ? t('Hazırlanıyor') : t('Tamamlandı'), o.payMode === 'APP' && o.provider === 'FAKE' ? t('Deneme') : null, o.payMode === 'APP' ? t('Mobil ödeme') : t('Kasada ödenecek'), o.cardLinked ? t('Kart bağlı') : null].filter(Boolean).join(' · ')}</Typography>
-                <RateBox session={session} kind="ORDER" refId={o.id} existing={rated.get(o.id)} />
+                <RateBox session={session} kind="ORDER" refId={o.id} parts={extras.rateParts} existing={rated.get(o.id)} />
               </Box>
             ))}
           </Stack>

@@ -3,11 +3,13 @@
  * gelmeyen kişi: her olay kişiye bir kez gider, yetkisi olmayana gitmez, iki
  * sunucu aynı anda çalışsa da tekrar etmez.
  */
-import { INestApplication } from '@nestjs/common';
+import { HttpException, INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
 import { FinanceControlsService } from '../src/finance/controls/controls.service';
+import { MONTHLY_CREDITS_OUT } from '../src/ai/ai-ledger';
+import { EInvoiceService } from '../src/finance/e-belge/einvoice.service';
 import { InvoiceBatchService } from '../src/finance/e-belge/invoice-batch.service';
 import { RemindersService } from '../src/notices/reminders.service';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
@@ -172,7 +174,7 @@ describe('vade, toplu okuma ve gelmeyen kişi bildirimi', () => {
       await until(batchId);
       const mine = await notes(manager, KIND);
       expect(mine).toHaveLength(1);
-      expect(mine[0]).toMatchObject({ title: 'Toplu fatura okuma bitti: Pazartesi', body: '2 belge okundu, 1 belge okunamadı.', link: `/panel/finans/toplu-fatura-okuma?parti=${batchId}` });
+      expect(mine[0]).toMatchObject({ title: 'Toplu fatura okuma bitti: Pazartesi', body: '2 belge okundu, 1 belge okunamadı. 2 belge onayınızı bekliyor.', link: `/panel/finans/toplu-fatura-okuma?parti=${batchId}` });
       expect(await notes(A, KIND)).toEqual([]);
     });
 
@@ -198,8 +200,22 @@ describe('vade, toplu okuma ve gelmeyen kişi bildirimi', () => {
       await Promise.all([app, second].map((a) => a.get(InvoiceBatchService).resumeUnfinished()));
       await until(id);
       const mine = await notes(manager, KIND);
-      expect(mine.map((n) => n.body)).toEqual(['2 belge okundu.']);
+      expect(mine.map((n) => n.body)).toEqual(['2 belge okundu. 2 belge onayınızı bekliyor.']);
       expect((await db.query(`SELECT status FROM invoice_read_items WHERE batch_id = $1`, [id])).rows.map((r) => r.status)).toEqual(['READ', 'READ']);
+    });
+
+    it('atlanan belge sayısı ve kredinin bittiği bildirimde yazar', async () => {
+      const id = await upload(manager, [PNG(6), 'g.png'], [PNG(7), 'h.png'], [PNG(8), 'i.png']);
+      await until(id);
+      await db.query(`UPDATE invoice_read_batches SET read_notified_at = NULL WHERE id = $1`, [id]);
+      await db.query(`UPDATE invoice_read_items SET status = CASE position WHEN 0 THEN 'READ' WHEN 1 THEN 'DISMISSED' ELSE 'QUEUED' END WHERE batch_id = $1`, [id]);
+      await db.query(`UPDATE invoice_read_items SET draft = NULL, read_at = NULL WHERE batch_id = $1 AND position = 2`, [id]);
+      await db.query(`DELETE FROM notifications WHERE account_id = $1 AND kind = $2`, [A.accountId, KIND]);
+      await aged(id);
+      const reader = jest.spyOn(app.get(EInvoiceService), 'readDocument').mockRejectedValueOnce(new HttpException({ statusCode: 402, code: 'AI_CREDITS_EXHAUSTED', message: MONTHLY_CREDITS_OUT }, 402));
+      await app.get(InvoiceBatchService).resumeUnfinished();
+      reader.mockRestore();
+      expect((await notes(manager, KIND)).map((n) => n.body)).toEqual(['1 belge okundu, 1 belge okunamadı. 1 belge onayınızı bekliyor. 1 belge atlandı. Yapay zekâ krediniz bittiği için okuma tamamlanamadı.']);
     });
 
     it('üç kez yarıda kalan belge okunamadı sayılır; yetkisi kalkan başlatana bildirim gitmez', async () => {

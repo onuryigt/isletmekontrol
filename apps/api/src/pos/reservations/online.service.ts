@@ -26,8 +26,9 @@ import { guestByPhone } from './guests';
 import { holdsIn, suggestTables } from './holds';
 import { pageUrl, readPage, readRequest, requestToken } from './online-links';
 import { slotMinutes } from './online-slots';
-import type { OnlineRequestDto, OnlineSlotsDto, ReservationPageDto } from './reservations.dto';
+import type { OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto } from './reservations.dto';
 import { type Desk, ReservationsService } from './reservations.service';
+import { canReview, reviewOf } from './review';
 import { OCCUPIED_WARNING, plus, startOf } from './time';
 
 type Rules = Pick<PosReservationPage, 'enabled' | 'stepMinutes' | 'noticeMinutes' | 'daysAhead' | 'maxParty' | 'durationMinutes' | 'lastMinutes' | 'phone' | 'note' | 'version'>;
@@ -192,15 +193,46 @@ export class OnlineReservationsService {
     const at = localClock(r.startsAt, s.timezone);
     const status = r.status === 'NO_SHOW' ? 'CLOSED' : r.status === 'WAITING' ? 'PENDING' : r.status;
     return { ref: requestToken(s.accountId, id), status, day: at.day, time: formatHm(at.minute), partySize: r.partySize, businessName, branchName, phone: rules.phone,
-      canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && r.startsAt > new Date() };
+      canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && r.startsAt > new Date(),
+      canReview: canReview(r), review: r.reviewStars ? { stars: r.reviewStars, comment: r.reviewComment } : null };
   }
   private onRequest<T>(ref: string, fn: (tx: Tx, shop: Shop, id: string) => Promise<T>) {
     const { accountId, reservationId } = readRequest(ref);
     return this.db.run({ accountId }, async (tx) => {
-      const row = await tx.posReservation.findFirst({ where: { id: reservationId, online: true }, select: { branchId: true } });
+      const row = await tx.posReservation.findFirst({ where: { id: reservationId, OR: [{ online: true }, { status: 'SEATED' }] }, select: { branchId: true } });
       if (!row) throw new NotFoundException({ statusCode: 404, code: 'RESERVATION_NOT_FOUND', message: tmsg('Rezervasyon bulunamadı.') });
       return fn(tx, await this.shop(tx, accountId, row.branchId), reservationId);
     }, { timeoutMs: 20_000 });
+  }
+  /** Bir kez yazılır. Aynı istek yeniden gelirse kayıtlı yorum döner, başka puan onu değiştirmez. */
+  async review(ref: string, dto: ReviewDto) {
+    const { view, branchId } = await this.onRequest(ref, async (tx, shop, id) => {
+      const s = shop.desk, now = new Date(), comment = dto.comment || null;
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_reservations WHERE account_id = ${s.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
+      const r = await tx.posReservation.findUniqueOrThrow({ where: { id } });
+      const old = reviewOf(r);
+      if (old) {
+        if (old.stars !== dto.stars || old.comment !== comment) throw conflict('RESERVATION_REVIEWED', tmsg('Bu ziyaret için yorumunuz zaten alındı.'));
+        return { view: await this.own(tx, shop, id), branchId: null };
+      }
+      if (!canReview(r, now)) throw conflict('RESERVATION_REVIEW_CLOSED', tmsg('Bu rezervasyon için yorum alınmıyor.'));
+      await tx.posReservation.update({ where: { id }, data: { reviewStars: dto.stars, reviewComment: comment, reviewedAt: now } });
+      const at = localClock(r.startsAt, s.timezone);
+      await this.tellReview(tx, shop, { day: at.day, name: r.name, stars: dto.stars });
+      return { view: await this.own(tx, shop, id), branchId: s.branchId };
+    });
+    if (branchId) this.events.publish(branchId, { type: 'floor' });
+    return view;
+  }
+  /** Yorumun metni bildirime yazılmaz: bildirim kilitli ekranda da görünür. */
+  private async tellReview(tx: Tx, { desk: s, branchName }: Shop, r: { day: string; name: string; stars: number }) {
+    const [y, m, d] = r.day.split('-');
+    await this.notifications.notifyLocalized(tx, s.accountId, {
+      kind: 'RESERVATION_REVIEW', entityType: 'BRANCH', entityId: s.branchId, branchId: s.branchId, link: `/panel/satis-ekrani/rezervasyonlar?sube=${s.branchId}`,
+      title: (lang) => t(lang, 'Rezervasyon misafiri puan verdi: {şube}', { şube: branchName }),
+      body: (lang) => t(lang, '{ad}, {gün}: 5 üzerinden {puan}', { ad: r.name, gün: `${d}.${m}.${y}`, puan: r.stars }),
+      recipients: await membersCoveringBranch(tx, s.accountId, 'POS_RESERVATION', { id: s.branchId, businessId: s.businessId }),
+    });
   }
   mine(ref: string) {
     return this.onRequest(ref, (tx, shop, id) => this.own(tx, shop, id));

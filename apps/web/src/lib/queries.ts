@@ -210,7 +210,7 @@ export const useSaleAlertSummary = (path: string, enabled = true) => useAccountL
 export const useDiscountReport = (path: string, enabled = true) => useAccountListQuery<DiscountReport>('sale-discounts', path, enabled);
 export const useSaleAlertSettings = (enabled = true) => useAccountQuery<SaleAlertSettings>('sale-alert-settings', '/sales-alerts/settings', enabled);
 /** İnceleme kaydedilince ya da geri alınınca yenilenecek listeler. */
-export const SALE_REVIEW_INVALIDATE = ['sales-list', 'sale-detail', 'sale-alerts', 'sale-alert-summary'];
+export const SALE_REVIEW_INVALIDATE = ['sales-list', 'sale-detail', 'sale-alerts', 'sale-alert-summary', 'sale-oddities'];
 /** Şube kuralı değişince hangi fişin şüpheli sayıldığı da değişir. */
 export const SALE_RULES_INVALIDATE = [...SALE_REVIEW_INVALIDATE, 'sale-alert-settings', 'sale-alert-recipients', 'sale-discounts'];
 // Belge ve sözleşme onayı (45. aşama).

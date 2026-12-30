@@ -48,6 +48,10 @@ function KitchenNote({ label, text }: { label: string; text: string }) {
   </Box>;
 }
 
+const LAST_VIEW = 'ik.kds.ekran';
+/** Cihazda son bırakılan ekran (`e:`) ya da istasyon (`i:`). */
+const remember = (kind: 'e' | 'i', id: string) => id ? localStorage.setItem(LAST_VIEW, kind + ':' + id) : localStorage.removeItem(LAST_VIEW);
+
 function Kitchen() {
   const [station, setStation] = useState('');
   const [screen, setScreen] = useState('');
@@ -67,6 +71,16 @@ function Kitchen() {
   const [undo, setUndo] = useState<{ until: number; items: Item[]; before: Item[] }>();
   const now = useClock();
   const { data, error: readError, offline, received, reload, stopReading, notice, dismiss } = useKitchen(station, done, sound);
+  // Cihaz yeniden açılınca kendi ekranıyla başlar: panelde seçilen, yoksa burada son bırakılan. Artık olmayan seçim yok sayılır.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!data || opened.current) return;
+    opened.current = true;
+    const [kind, id] = data.homeScreen ? ['e', data.homeScreen.id] : (localStorage.getItem(LAST_VIEW) ?? '').split(':');
+    const home = kind === 'e' ? data.screens.find(s => s.id === id) : undefined;
+    if (home) { setScreen(home.id); setStation(home.stationId ?? ''); }
+    else if (kind === 'i' && data.stations.some(s => s.id === id)) setStation(id);
+  }, [data]);
   const cancelled = data?.orders.filter(o => o.remoteCancelled) ?? [];
   const blockedItems = useRef(new Set<string>());
   blockedItems.current = new Set(cancelled.flatMap(o => o.items.map(i => i.id)));
@@ -151,13 +165,14 @@ function Kitchen() {
       <ScreenLogo size={40} />
       <Typography variant="h5" component="h1">Mutfak</Typography>
       <TextField size="small" select label="KDS ekranı" sx={{ minWidth: 160, width: { xs: '100%', sm: 'auto' } }} slotProps={pickerSlots} value={screen} onChange={e => {
+        remember('e', e.target.value);
         setScreen(e.target.value);
         setStation(data?.screens.find(s => s.id === e.target.value)?.stationId ?? '');
       }}>
         <MenuItem value="">Tüm ekranlar</MenuItem>
         {data?.screens.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
       </TextField>
-      <TextField size="small" select label="İstasyon" sx={{ minWidth: 160, width: { xs: '100%', sm: 'auto' } }} slotProps={pickerSlots} value={station} onChange={e => { setScreen(''); setStation(e.target.value); }}>
+      <TextField size="small" select label="İstasyon" sx={{ minWidth: 160, width: { xs: '100%', sm: 'auto' } }} slotProps={pickerSlots} value={station} onChange={e => { remember('i', e.target.value); setScreen(''); setStation(e.target.value); }}>
         <MenuItem value="">Expo · Tümü</MenuItem>
         {data?.stations.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
       </TextField>

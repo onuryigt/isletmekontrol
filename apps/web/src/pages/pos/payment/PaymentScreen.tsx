@@ -46,6 +46,7 @@ import {
   parseSplitCount,
   type PayIntent,
   payIntent,
+  splitPlan,
   type PaySettings,
   selectAllUnpaid,
   selectionTotal,
@@ -78,6 +79,7 @@ export interface PaymentScreenProps {
   /** Komut gönderiliyor: düğmeler kilitli. */
   busy: boolean;
   online: boolean;
+  queued?: boolean;
   /** Alt pencere açık (nakit adımı, onay…): ekran klavyeyi dinlemez. */
   suspended: boolean;
   /** Ödeme alınamıyorsa nedeni (taslak kalem, salt okunur…). */
@@ -114,7 +116,9 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const [fresh, setFresh] = useState(false);
   const [selection, updateSelection] = useState<Map<string, number>>(() => new Map());
   const [selectedPerson, setSelectedPerson] = useState<string>();
+  const [personExpired, setPersonExpired] = useState(false);
   function setSelection(next: Parameters<typeof updateSelection>[0], label?: string) {
+    setPersonExpired(false);
     setSelectedPerson(label);
     updateSelection(next);
   }
@@ -126,8 +130,17 @@ export function PaymentScreen(p: PaymentScreenProps) {
     method: Method; ticketId: string; version: number; amount: number; tip: number;
   } | null>(null);
   const tipConfirmed = useRef(false);
+  const { t: tr } = useLanguage();
+  // Çevrimiçi bölme seçimi kilit veya bağlantı geri geldiğinde yeniden açılmamalı.
+  const splitBlock = p.blocked || (!p.online || p.queued ? tr('İnternet gerekli', 'Internet required') : null);
+  const splitAccess = p.online && !p.blocked && !historyConflict && t?.status === 'OPEN';
+  const canSplit = splitAccess && !p.queued;
+  // Adisyondan Böl açılırken PAYING bildirimi kısa süre sırada kalır.
+  // Pencereyi koru, kuyruk değişiminde eski seçimi ve onayı sıfırla.
+  const showCount = canSplit || (splitAccess && !!p.startSplit);
   const [nOpen, setNOpen] = useState(false);
   useEffect(() => { setNOpen(p.open && !!p.startSplit); }, [p.open, p.startSplit]);
+  useEffect(() => { if (!showCount) setNOpen(false); }, [showCount, p.open, p.startSplit]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const keyboardOpen = useOskOpen();
@@ -178,7 +191,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const invalid = !selection.size && text.trim() !== '' && typed === null;
   const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
   // Kişiye göre bölmede seçim bir kişinin kalemleriyse o kişinin payı (SPLIT + kalemler) olarak gider.
-  const group = t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && (!selectedPerson || selectedPerson === g.label) && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
+  // Yetki veya bağlantı dönse de eski kişiyi kendiliğinden tahsilata açma.
+  // Seçimi silmek tüm bakiyeyi ödenebilir hale getirirdi.
+  const group = (!selectedPerson || (canSplit && !personExpired)) && t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && (!selectedPerson || selectedPerson === g.label) && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
+  useEffect(() => {
+    if (selectedPerson && !group) setPersonExpired(true);
+  }, [selectedPerson, group]);
   // Aynı kalemin eşit paylarında tutar ve adisyon sürümü değişmeyebilir.
   // Reddedilen bir giriş, kişi değiştirerek onaylanamaz.
   useEffect(() => {
@@ -205,7 +223,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   const endSplit = useCallback(
     (why: string) => {
-      if (!split) return;
+      if (!split || !canSplit) return;
       setNotice(`Bölme bitti: ${why}.`);
       keepText.current = true;
       setSplitBusy(true);
@@ -218,7 +236,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         setError(err instanceof Error ? err.message : 'Bölme sonlandırılamadı.');
       }).finally(() => setSplitBusy(false));
     },
-    [split, p],
+    [split, p, canSplit],
   );
 
   const press = useCallback(
@@ -238,6 +256,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   const doSplit = useCallback(
     async (parts: number | null) => {
+      if (!canSplit || p.busy || splitBusy) return;
       setSplitBusy(true);
       setError(null);
       setNotice(null);
@@ -251,7 +270,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         setSplitBusy(false);
       }
     },
-    [p],
+    [p, canSplit, splitBusy],
   );
 
   const checkedMethod = tipCheck && p.methods.find(s => s.method.id === tipCheck.method.id);
@@ -276,7 +295,6 @@ export function PaymentScreen(p: PaymentScreenProps) {
     [payable, p, intent, tip, tipCheck, t],
   );
 
-  const { t: tr } = useLanguage();
   const cashPreset = p.cashRoom?.mode === 'BLOCK' && payable && !p.suspended && !t?.split && !selection.size &&
     !selectedPerson && !tip && tipPct === null && !tipText && !tipCheck &&
     p.cashRoom.remaining > 0 && intent.amount > p.cashRoom.remaining &&
@@ -462,7 +480,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         </Button>
       </Stack>
 
-      {selectedPerson && !group && <Alert severity="warning" onClose={() => setSelection(new Map())}>Pay değişti. Kişiyi yeniden seçin.</Alert>}
+      {selectedPerson && !group && <Alert severity="warning">Pay değişti. Kişiyi yeniden seçin.</Alert>}
       {t && error && <Alert severity="error" onClose={() => setError(null)} sx={{ flexShrink: 0 }}>{error}</Alert>}
       {narrow && t && !historyConflict && (
         <Button variant="outlined" aria-label={showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'}
@@ -511,6 +529,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
             </Box>
             <Box component="section" aria-label="Kalemler" sx={{ minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
               <SplitPanel
+                key={JSON.stringify([t.id, p.currency])}
                 currency={p.currency}
                 lineImage={p.lineImage}
                 lines={lines}
@@ -527,7 +546,9 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 }}
                 onClear={clearSelection}
                 split={t.split}
+                splitDisabled={!canSplit}
                 onSaveGroups={(g) => {
+                  if (!canSplit) return;
                   setSelection(new Map());
                   setError(null);
                   setSplitBusy(true);
@@ -566,7 +587,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
               {split && !selection.size && (
                 <Alert severity="info" icon={false} role="status" sx={{ fontWeight: 600, fontSize: 16 }}>
                   Kişi {split.person}/{split.parts} · pay {localMoney(split.share)}
-                  <Button size="small" onClick={() => void doSplit(null)} sx={{ ml: 1 }} disabled={splitBusy}>
+                  <Button size="small" onClick={() => void doSplit(null)} sx={{ ml: 1 }} disabled={!canSplit || p.busy || splitBusy}>
                     Bölmeyi bitir
                   </Button>
                 </Alert>
@@ -634,7 +655,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       </Button>
                     </Stack>
                   ) : (
-                    <Keypad onKey={press} onSplit={(n) => (n === 'n' ? setNOpen(true) : void doSplit(n))} disabled={p.busy || t.status !== 'OPEN'} splitDisabled={splitBusy ? 'Bölünüyor…' : null} />
+                    <Keypad
+                      onKey={press}
+                      onSplit={(n) => (n === 'n' ? setNOpen(true) : void doSplit(n))}
+                      disabled={p.busy || t.status !== 'OPEN'}
+                      remaining={a.remaining}
+                      minimumShareHint={tr('Her pay en az bir kuruş olmalı.', 'Each share must be at least one cent.')}
+                      splitDisabled={splitBusy ? 'Bölünüyor…' : splitBlock}
+                    />
                   )}
 
                   {anyTip && (
@@ -758,8 +786,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
           </DialogContent>
         </Dialog>
       )}
-      {p.open && nOpen && t?.status === 'OPEN' && (
+      {p.open && nOpen && showCount && t && (
         <SplitCountDialog
+          key={JSON.stringify([t.id, a.remaining, p.currency, canSplit])}
+          remaining={a.remaining}
+          busy={p.busy || splitBusy || !canSplit}
+          currency={p.currency}
           onClose={() => setNOpen(false)}
           onSubmit={(n) => {
             setNOpen(false);
@@ -772,24 +804,45 @@ export function PaymentScreen(p: PaymentScreenProps) {
 }
 
 /** 1/n: kişi sayısı (2–999); geçersizde satır içi hata. */
-export function SplitCountDialog({ onClose, onSubmit }: { onClose(): void; onSubmit(n: number): void }) {
+export function SplitCountDialog({ remaining, currency, busy, onClose, onSubmit }: {
+  remaining: number; currency?: string; busy?: boolean; onClose(): void; onSubmit(n: number): void;
+}) {
+  const { t: tr } = useLanguage();
   const titleId = useId();
   const [text, setText] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const r = parseSplitCount(text);
+  const shares = new Map<number, number>();
+  if ('parts' in r && r.parts <= remaining) {
+    for (const amount of splitPlan(remaining, r.parts)) {
+      shares.set(amount, (shares.get(amount) ?? 0) + 1);
+    }
+  }
   const submit = () => {
-    const r = parseSplitCount(text);
+    if (busy) return;
     if ('error' in r) return setErr(r.error);
+    if (r.parts > remaining) return setErr(tr('Her pay en az bir kuruş olmalı.', 'Each share must be at least one cent.'));
     onSubmit(r.parts);
   };
   return (
     <Dialog open onClose={onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-        Kaç kişiye bölünsün?
+        {tr('Kaç kişiye bölünsün?', 'How many people?')}
       </DialogTitle>
       <DialogContent>
         <Box component="form" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
+          <Box>{tr('Kalan', 'Remaining')} · {fmtMoney(remaining, currency)}</Box>
+          <Stack direction="row" spacing={1} sx={{ my: 1 }}>
+            {[2, 3, 4].map(n => (
+              <Button key={n} type="button" aria-pressed={text === String(n)} disabled={remaining < n}
+                variant={text === String(n) ? 'contained' : 'outlined'} sx={{ flex: 1, minHeight: 48 }}
+                onClick={() => { setText(String(n)); setErr(null); }}>
+                {n} {tr('kişi', 'people')}
+              </Button>
+            ))}
+          </Stack>
           <RegisterTextField
-            label="Kişi sayısı"
+            label={tr('Kişi sayısı', 'Number of people')}
             value={text}
             onValue={v => {
               setText(v.replace(/\D/g, '').slice(0, 4));
@@ -802,12 +855,15 @@ export function SplitCountDialog({ onClose, onSubmit }: { onClose(): void; onSub
             mode="numeric"
             sx={{ mt: 1 }}
           />
+          <Box role="status" sx={{ minHeight: 24, fontWeight: 700 }}>
+            {Array.from(shares, ([amount, people]) => `${people} × ${fmtMoney(amount, currency)}`).join(' + ')}
+          </Box>
           <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
             <Button onClick={onClose} sx={{ flex: 1, minHeight: 52 }}>
-              Vazgeç
+              {tr('Vazgeç', 'Cancel')}
             </Button>
-            <Button type="submit" variant="contained" sx={{ flex: 2, minHeight: 52, fontWeight: 700 }}>
-              Böl
+            <Button type="submit" disabled={busy} variant="contained" sx={{ flex: 2, minHeight: 52, fontWeight: 700 }}>
+              {tr('Böl', 'Split')}
             </Button>
           </Stack>
         </Box>

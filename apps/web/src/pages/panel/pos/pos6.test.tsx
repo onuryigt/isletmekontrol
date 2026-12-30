@@ -266,6 +266,41 @@ it('terminal yazıcısı, ayrı baskı köprüsü ve ödeme tetiklemesi şube ki
   } })));
 });
 
+it('cihazın etiket yazıcısı ve mutfak cihazının açılış ekranı seçilir; eski sunucuda alanlar çıkmaz', async () => {
+  const put = vi.fn(() => ({}));
+  const printers = [
+    { id: 'p', kind: 'PRINTER', name: 'Termal', copies: 1, connection: 'USB' },
+    { id: 'e', kind: 'PRINTER', deviceType: 'LABEL', name: 'Reyon etiketi', copies: 1, connection: 'USB' },
+    { id: 'k', kind: 'KDS', name: 'Sıcak ekranı', copies: 1, connection: 'NONE' },
+  ];
+  const t = { id: 't', paymentDrawerEnabled: true, billPrinterId: null, printBridgeId: null };
+  const open = (rows: object[]) => panel(POS6_PATHS.printers, {
+    'GET /pos/terminals': [], 'GET /pos/printer-terminals': rows, 'GET /pos/printers': printers, 'PUT /pos/printer-terminals/t': put,
+  });
+  const pick = async (label: string, option: string) => {
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  };
+  const last = () => (put.mock.lastCall as unknown as [{ body: object }])[0].body;
+  let view = open([{ ...t, name: 'Tezgâh', labelPrinterId: null, kitchenScreenId: null, kitchen: false }]);
+  await pick('Etiket yazıcısı', 'Reyon etiketi');
+  expect(screen.queryByRole('combobox', { name: 'Açılış ekranı' })).toBeNull();
+  fireEvent.click(screen.getByText('Terminal tercihlerini kaydet'));
+  await waitFor(() => expect(last()).toMatchObject({ labelPrinterId: 'e', kitchenScreenId: null }));
+  view.unmount();
+  view = open([{ ...t, name: 'Mutfak', labelPrinterId: null, kitchenScreenId: null, kitchen: true }]);
+  await pick('Açılış ekranı', 'Sıcak ekranı');
+  expect(screen.queryByRole('combobox', { name: 'Etiket yazıcısı' })).toBeNull();
+  fireEvent.click(screen.getByText('Terminal tercihlerini kaydet'));
+  await waitFor(() => expect(last()).toMatchObject({ kitchenScreenId: 'k' }));
+  view.unmount();
+  open([{ ...t, name: 'Tezgâh' }]);
+  await pick('Varsayılan fiş yazıcısı', 'Termal');
+  expect(screen.queryByRole('combobox', { name: 'Etiket yazıcısı' })).toBeNull();
+  fireEvent.click(screen.getByText('Terminal tercihlerini kaydet'));
+  await waitFor(() => expect(last()).toEqual({ branchId: BRANCH_ID, billPrinterId: 'p', printBridgeId: null, paymentDrawerEnabled: true }));
+});
+
 it('X-16 barkod yapıştırmada ayırıcı, baştaki sıfır, ek barkod, adet ve çakışma korunur', async () => {
   panel(POS6_PATHS.labels, {
     'GET /pos/labels/changed': { items: [] },

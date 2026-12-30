@@ -112,7 +112,7 @@ export async function copyDevices(tx: Tx, access: Access, source: Branch, branch
   await tx.posTerminal.createMany({
     data: terminals.map((x, i) => ({
       ...to, id: terminalIds.get(x.id)!, name: x.name, createdById: access.userId, createdAt: new Date(start + i), profileId: x.profileId, settings: terminalSettings(x.settings, ids.areas),
-      printBridgeId: at(terminalIds, x.printBridgeId), billPrinterId: at(printerIds, x.billPrinterId), drawerId: at(drawerIds, x.drawerId),
+      printBridgeId: at(terminalIds, x.printBridgeId), billPrinterId: at(printerIds, x.billPrinterId), labelPrinterId: at(printerIds, x.labelPrinterId), kitchenScreenId: at(printerIds, x.kitchenScreenId), drawerId: at(drawerIds, x.drawerId),
       revenueCenterId: at(ids.centers, x.revenueCenterId), paymentDrawerEnabled: x.paymentDrawerEnabled,
     })),
   });

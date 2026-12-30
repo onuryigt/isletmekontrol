@@ -16,6 +16,7 @@ import { assertHireDay, todayDay } from '../personnel/person';
 import { dayDate } from '../personnel/validators';
 import { choosePin, lockAccountPins } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
+import { addCourier } from '../pos/delivery/settings';
 import { actorName } from '../stock/stock-common';
 import { CreateTillStaffDto } from './dto';
 import { MEMBER_ROW_INCLUDE, memberRow } from './member-row';
@@ -53,6 +54,8 @@ export class TillStaffService {
       const mine = branches.filter((b) => canAddTillStaff(access, b));
       const counts = await activeTillStaff(tx, mine.map((b) => b.id));
       return {
+        /** Ekleme isteğinin kabul ettiği yeni alanlar; yoksa sunucu eskidir, göndermeyin. */
+        accepts: ['phone', 'courier'],
         roles: roles.map((r) => ({ id: r.id, name: r.name, description: roleDescription(r, lang), ...tillRoleCheck(access, r, lang) })),
         branches: mine.map((b) => ({
           id: b.id,
@@ -139,12 +142,14 @@ export class TillStaffService {
         data: { accountId, membershipId: dto.id, pinHash: chosen.pinHash, pinLength: chosen.pin.length, setByName: await actorName(tx, access), temporary: true },
       });
     }
+    if (dto.phone) await tx.memberProfile.create({ data: { accountId, membershipId: dto.id, mobilePhone: dto.phone, updatedById: access.userId } });
+    if (dto.courier) for (const branchId of [...dto.branchIds].sort()) await addCourier(tx, access, branchId, dto.id);
     const generated = !!chosen && dto.pin == null;
     await audit(tx, access, {
       action: 'member.till_created',
       entityType: 'Membership',
       entityId: dto.id,
-      meta: { role: role.name, branchIds: dto.branchIds, pinGenerated: generated, ...(outside ? { externalId: outside.code } : {}) },
+      meta: { role: role.name, branchIds: dto.branchIds, pinGenerated: generated, ...(dto.phone ? { hasPhone: true } : {}), ...(dto.courier ? { courier: true } : {}), ...(outside ? { externalId: outside.code } : {}) },
     });
     const member = await tx.membership.findUniqueOrThrow({ where: { id: dto.id }, include: MEMBER_ROW_INCLUDE });
     return { member: memberRow(access, member), pin: generated ? chosen.pin : null, replayed: false };
