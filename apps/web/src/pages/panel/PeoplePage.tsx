@@ -320,7 +320,7 @@ export function PeoplePage() {
         month ? String(month.workedMinutes) : '',
         month ? String(month.plannedMinutes) : '',
         m.leftOn ? fmtDate(m.leftOn) : '',
-        m.leaveReason ? DEPARTURE_REASON_LABEL[m.leaveReason] : '',
+        m.leaveReason ? translate(DEPARTURE_REASON_LABEL[m.leaveReason]) : '',
       ];
     });
     const text = [header, ...rows].map((r) => r.map(csvCell).join(';')).join('\r\n');

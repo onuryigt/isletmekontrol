@@ -30,7 +30,7 @@ export function dayState(rows: RangeLike[]): DayState {
 export function dayLabel(s: DayState): string | null {
   if (s.kind === 'empty') return null;
   if (s.kind === 'off') return t('Tüm gün uygun değil');
-  if (s.available) return `${hoursText(s.available)} uygun`;
+  if (s.available) return t('{sure} uygun', { sure: hoursText(s.available) });
   return s.unavailable ? t('{hoursText} uygun değil', { hoursText: hoursText(s.unavailable) }) : null;
 }
 

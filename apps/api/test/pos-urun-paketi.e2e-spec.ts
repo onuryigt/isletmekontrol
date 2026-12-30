@@ -210,8 +210,14 @@ describe('Ürün paketi', () => {
     await a.api.put(`${P}/${pack}`).send(body({ dailyLimit: 2 })).expect(200);
     await sell(card);
     await sell(AYSE);
-    const view = { name: '3 kahve paketi', items: ['Kahve'], total: 3, left: 3, leftToday: 2, dailyLimit: 2, daysLeft: 29 };
+    const view = { name: '3 kahve paketi', imageUrl: null, items: ['Kahve'], total: 3, left: 3, leftToday: 2, dailyLimit: 2, daysLeft: 29 };
     expect(await mine()).toEqual([{ id: expect.any(String), expiresOn: expect.any(String), ...view }]);
+    // Kapak, satılan ürünün görselidir; uygulamada ve panelde aynı adres çıkar.
+    await db.query("UPDATE pos_menu_items SET image_key = 'pos-items/kapak.webp' WHERE id = $1", [packItem]);
+    const [{ imageUrl }] = await mine();
+    expect(imageUrl).toContain('kapak');
+    expect((await a.api.get(P).query({ businessId: a.businessId }).expect(200)).body.packages[0].imageUrl).toBe(imageUrl);
+    await db.query('UPDATE pos_menu_items SET image_key = NULL WHERE id = $1', [packItem]);
     const [g] = await mine();
     const t = await open(card, [coffee, 2]);
     await cmd(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: g.id });

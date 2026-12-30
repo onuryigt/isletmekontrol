@@ -17,6 +17,8 @@ Kök: `/finance/invoice-reader/batches`. Hepsi `INVOICE_CREATE` ister.
 
 Bildirim: `FINANCE_INVOICE_BATCH_READ`, bağlantı `/panel/finans/faturalar/yeni?tur=alis&okunan=<belge>`.
 
+Toplu okumada model: `POST ?businessId&model`, `POST /:id/files?model` ve `POST /:id/resume` `{ model? }` aynı seçimi alır. Eklemede verilmezse kendiliğinden seçilir; `resume` içinde verilmezse belgenin önceki modeli kalır. Ekran seçimi yalnız `GET /finance/invoice-reader` birden çok `models` verince gösterir.
+
 ## Süren iş günü
 
 `GET /sales-reports/:slug` yanıtındaki `businessDay` ve `GET /pos/kitchen/report` yanıtındaki `today`, seçilen şubelerin süren iş gününün en ilerisidir. 04.00'te kapanan şubede gece 01.00'de takvimin bir gün gerisindedir. Hazır "Bugün" bu günü kullanır; alan yoksa cihazın günü kalır.

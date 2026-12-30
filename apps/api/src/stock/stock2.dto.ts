@@ -139,6 +139,11 @@ export class PriceTargetDto {
   @IsOptional() @Type(() => Number) @IsInt() @IsIn([1, 10, 25, 50, 100, 250, 500, 1000]) roundTo?: number;
 }
 
+export class CostDetailQueryDto extends PriceTargetDto {
+  /** Verilirse maliyet ve satırlar bu şubenin kendi alış fiyatlarıyla da gelir. */
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
 export class CostQueryDto extends PriceTargetDto {
   @IsUUID() businessId!: string;
   /** Verilirse her ürüne bu şubenin kendi alış fiyatlarıyla maliyeti eklenir. */

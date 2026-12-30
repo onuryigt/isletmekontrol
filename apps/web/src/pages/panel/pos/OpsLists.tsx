@@ -515,7 +515,7 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
     e.preventDefault();
     const name = newName.trim();
     if (!name) return setAddProblem(translate('Sebebin adını yazın.'));
-    if (own.some((r) => fold(r.name) === fold(name))) return setAddProblem(`"${name}" bu listede zaten var.`);
+    if (own.some((r) => fold(r.name) === fold(name))) return setAddProblem(translate('"{name}" bu listede zaten var.', { name }));
     setAddProblem(null);
     create.mutate(
       { name, needsNote: newNote },
@@ -684,7 +684,7 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
 function RenameDialog({ reason, taken, onClose }: { reason: OpsReason; taken: string[]; onClose(): void }) {
   const [name, setName] = useState(reason.name);
   const save = useAccountMutation((api, body: { name: string }) => api.patch(`/pos/ops/reasons/${reason.id}`, body), POS_OPS_INVALIDATE);
-  const problem = !name.trim() ? translate('Sebebin adını yazın.') : taken.includes(fold(name)) ? `"${name.trim()}" bu listede zaten var.` : null;
+  const problem = !name.trim() ? translate('Sebebin adını yazın.') : taken.includes(fold(name)) ? translate('"{name}" bu listede zaten var.', { name: name.trim() }) : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (problem) return;

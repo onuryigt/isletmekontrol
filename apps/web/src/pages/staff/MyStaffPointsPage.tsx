@@ -145,7 +145,7 @@ function Body({ data }: { data: MyStaffPoints }) {
                     {h.reversed && t(' (geri alındı)')}
                   </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12 }}>
-                    {[fmtDateTime(h.createdAt), h.ticketNumber ? `Adisyon #${h.ticketNumber}` : null, h.note, h.byName].filter(Boolean).join(' · ')}
+                    {[fmtDateTime(h.createdAt), h.ticketNumber ? t('Adisyon #{no}', { no: h.ticketNumber }) : null, h.note, h.byName].filter(Boolean).join(' · ')}
                   </Typography>
                 </Box>
                 <Typography variant="body2" fontWeight={600} color={h.points < 0 ? 'error.main' : 'success.main'} sx={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>

@@ -241,19 +241,21 @@ describe('k-fatura: toplu okuma, gelen kutusu dökümü, SAP düzeni, mutabakat 
         // Tek tek geri alınan da, topluca sürdürülen de yeniden sıraya girer; okunan belge ikinci kez okunmaz.
         await api(A).post(`${root}/items/${stopped.items[1].id}/dismiss`).send({ dismissed: false }).expect(200);
         expect(states(await settled(id))).toBe('READ READ DISMISSED');
-        expect((await api(A).post(`${root}/${id}/resume`).expect(200)).body.stopped).toBe(0);
+        expect((await api(A).post(`${root}/${id}/resume`).send({ model: 'model-c' }).expect(200)).body.stopped).toBe(0);
         expect(states(await settled(id))).toBe('READ READ READ');
-        expect(spy).toHaveBeenCalledTimes(3);
+        expect(spy.mock.calls.map((c) => c[3])).toEqual([undefined, undefined, 'model-c']);
 
         const list = (await api(A).get(root).query({ businessId: A.businessId }).expect(200)).body;
         expect([list.maxFiles, list.filesPerRequest]).toEqual([50, 20]);
-        await send(`${root}/${id}/files`, 3, 20).expect(200);
+        await send(`${root}/${id}/files?model=model-d`, 3, 20).expect(200);
         await send(`${root}/${id}/files`, 23, 20).expect(200);
         expect((await send(`${root}/${id}/files`, 43, 8).expect(400)).body.message).toContain('50');
         const full = (await send(`${root}/${id}/files`, 43, 7).expect(200)).body;
         expect(full.items.map((i: any) => i.fileName)).toEqual(Array.from({ length: 50 }, (_, i) => `d${i}.xml`));
         expect(full.name).toMatch(/^50 belge · /);
         expect((await settled(id)).counts).toMatchObject({ READ: 50, FAILED: 0 });
+        // Belgeler sırayla okunur: ilk ekleme seçilen modelle, sonrakiler otomatik.
+        expect(spy.mock.calls.slice(3).map((c) => c[3])).toEqual([...Array(20).fill('model-d'), ...Array(27).fill(undefined)]);
       } finally {
         release();
         spy.mockRestore();

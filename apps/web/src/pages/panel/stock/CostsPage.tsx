@@ -49,8 +49,10 @@ function Suggestion({ row }: { row: CostRow }) {
 }
 
 function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
+  const branch = lines.some((l) => l.branchCost !== undefined);
   if (lines.length === 0) return <Typography variant="body2" color="text.secondary">{t('Bu reçetede malzeme yok.')}</Typography>;
   return (
+    <TableContainer>
     <Table size="small" aria-label={label}>
       <TableHead>
         <TableRow>
@@ -58,6 +60,7 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
           <TableCell align="right">{t('Miktar')}</TableCell>
           <TableCell align="right">{t('Birim maliyet')}</TableCell>
           <TableCell align="right">{t('Tutar')}</TableCell>
+          {branch && <TableCell align="right">{t('Şube tutarı')}</TableCell>}
         </TableRow>
       </TableHead>
       <TableBody>
@@ -81,10 +84,21 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
             <TableCell align="right" sx={numCell}>
               <Money v={l.cost} />
             </TableCell>
+            {branch && (
+              <TableCell align="right" sx={numCell}>
+                <Money v={l.branchCost ?? null} />
+                {l.branchUnitCost != null && (
+                  <Typography variant="caption" color="text.secondary" display="block">
+                    {l.branchPriced ? `${fmtMoney(Math.round(l.branchUnitCost))} / ${l.baseUnit}` : t('İşletmenin fiyatı')}
+                  </Typography>
+                )}
+              </TableCell>
+            )}
           </TableRow>
         ))}
       </TableBody>
     </Table>
+    </TableContainer>
   );
 }
 
@@ -116,9 +130,9 @@ export function ProfitChart({ history }: { history: History[] }) {
   </SectionCard>;
 }
 
-function CostDetailDialog({ id, target, onClose, businessId }: { id: string; target: PriceTarget; onClose(): void; businessId?: string }) {
+function CostDetailDialog({ id, target, branchId, onClose, businessId }: { id: string; target: PriceTarget; branchId?: string; onClose(): void; businessId?: string }) {
   const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId, recipeId: id }), STOCK2_INVALIDATE);
-  const detail = useCost(id, target);
+  const detail = useCost(id, { ...target, branchId });
   const d = detail.data;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -143,6 +157,11 @@ function CostDetailDialog({ id, target, onClose, businessId }: { id: string; tar
               <Grid size={{ xs: 6, sm: 3 }}>
                 <StatTile label={t('Marj')} value={pct(d.margin)} />
               </Grid>
+              {branchId && d.branchCost !== undefined && (
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <StatTile label={t('Şube maliyeti')} value={<BranchCost row={d} />} />
+                </Grid>
+              )}
               {target.targetMargin !== undefined && d.kind === 'MENU' && (
                 <Grid size={{ xs: 12, sm: 6 }}>
                   <StatTile
@@ -205,6 +224,7 @@ function CostDetailDialog({ id, target, onClose, businessId }: { id: string; tar
                   {t('Henüz kayıt yok.')}
                 </Typography>
               ) : (
+                <TableContainer>
                 <Table size="small" aria-label={t('Maliyet geçmişi')}>
                   <TableHead>
                     <TableRow>
@@ -229,6 +249,7 @@ function CostDetailDialog({ id, target, onClose, businessId }: { id: string; tar
                     ))}
                   </TableBody>
                 </Table>
+                </TableContainer>
               )}
             </SectionCard>
           </Stack>
@@ -509,7 +530,7 @@ export function StockCostsPage() {
           )}
         </>
       )}
-      {open && <CostDetailDialog id={open} target={target} businessId={data?.canManage ? scope.businessId : undefined} onClose={() => setOpen(null)} />}
+      {open && <CostDetailDialog id={open} target={target} branchId={scope.branchId || undefined} businessId={data?.canManage ? scope.businessId : undefined} onClose={() => setOpen(null)} />}
       <ConfirmDialog
         open={recalc}
         title={t('Maliyetleri yeniden hesapla')}

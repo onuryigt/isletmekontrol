@@ -344,7 +344,7 @@ function TemplateTiles({ templates }: { templates: ShiftTemplate[] }) {
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
           label={translate('En yüksek kişi saati')}
-          value={stats.top ? `${stats.top.hours} sa` : '—'}
+          value={stats.top ? translate('{n} sa', { n: stats.top.hours }) : '—'}
           trend={stats.top && stats.top.hours > WEEKLY_LIMIT_H ? 'bad' : undefined}
           note={stats.top ? `${stats.top.name}, ${stats.top.template}` : translate('Şablonlarda kişi atanmamış')}
         />
@@ -400,7 +400,7 @@ function TemplateDepth({ template: t }: { template: ShiftTemplate }) {
                 cells={[
                   p.name,
                   translate('{days} gün', { days: p.days }),
-                  `${p.hours} sa`,
+                  translate('{n} sa', { n: p.hours }),
                   <StatusBadge
                     key="b"
                     status={!p.active ? 'locked' : p.overWeekly || p.overDaily ? 'critical' : p.hours > WEEKLY_LIMIT_H - 5 ? 'behind' : 'ontrack'}
@@ -644,7 +644,7 @@ export function ApplyTemplateDialog({
                                 <Box>
                                   <Typography variant="body2">{label}</Typography>
                                   <Typography variant="caption" color={e.action === 'REMOVE' ? 'error' : 'text.secondary'}>
-                                    {e.action === 'REMOVE' ? translate('Silinecek') : e.protectedReason}
+                                    {e.action === 'REMOVE' ? translate('Silinecek') : e.protectedReason && translate(e.protectedReason)}
                                   </Typography>
                                 </Box>
                               }

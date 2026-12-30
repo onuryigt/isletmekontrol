@@ -366,7 +366,6 @@ const dict: Dictionary = {
   'Masalarınızı yerleştirin': 'رتّب طاولاتك',
   'Masasız satışta isme adisyon aç': 'فتح حساب بالاسم في البيع بدون طاولة',
   'Menü ekle': 'إضافة قائمة',
-  'Menüde "10 kahve" gibi ayrı bir ürün açın; paketin fiyatı bu ürünün fiyatıdır.': 'أنشئ صنفًا مستقلًا في القائمة مثل "10 قهوات"؛ سعر الباقة هو سعر هذا الصنف.',
   'Menüler': 'القوائم',
   'Merhaba {ad},': 'مرحبًا {ad}،',
   'Merkez grubu': 'مجموعة المراكز',

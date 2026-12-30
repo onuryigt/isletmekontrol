@@ -76,7 +76,7 @@ export function duplicateColumns(fields: MapField[], mapping: ColumnMapping): st
     const i = mapping[f.key];
     if (i === undefined) continue;
     const prev = seen.get(i);
-    if (prev) out.push(`${prev} ve ${f.label}`);
+    if (prev) out.push(t('{ilk} ve {son}', { ilk: prev, son: f.label }));
     else seen.set(i, f.label);
   }
   return out;

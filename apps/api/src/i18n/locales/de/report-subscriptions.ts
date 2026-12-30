@@ -40,5 +40,13 @@ const dict: Record<string, string> = {
   "Özet hazırlanamadı.": "Die Zusammenfassung konnte nicht erstellt werden.",
   "Raporun işletmesini ve şubesini aboneliğin kapsamından seçin.": "Wählen Sie Betrieb und Filiale des Berichts im Bereich des Abonnements.",
   "Gönderilen dosya, artık görme izniniz olmayan bilgiler içeriyor.": "Die gesendete Datei enthält Informationen, die Sie nicht mehr sehen dürfen.",
+  "Stok tüketimi": "Lagerverbrauch",
+  "Sayım farkları": "Zähldifferenzen",
+  "Dönemde satıştan düşen, zayi olan ve sayımda eksik çıkan malzeme, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.": "Material, das im Zeitraum durch Verkäufe abgezogen, als Schwund erfasst oder bei der Zählung fehlte, je Filiale mit Menge und Betrag. Nur für Empfänger mit Leserecht für den Bestand.",
+  "Dönemde sayımda eksik ya da fazla çıkan ürünler, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.": "Artikel mit Fehl- oder Mehrmengen bei Zählungen im Zeitraum, je Filiale mit Menge und Betrag. Nur für Empfänger mit Leserecht für den Bestand.",
+  "fiyatı bilinmeyen {n} ürün hariç": "ohne Artikel mit unbekanntem Preis: {n}",
+  "{n} satır daha var; tamamı stok raporlarındadır.": "{n} weitere Zeilen; die vollständige Liste steht in den Lagerberichten.",
+  "Bu dönemde sayım farkı yok.": "Keine Zähldifferenzen in diesem Zeitraum.",
+  "Bu dönemde stok tüketimi yok.": "Kein Lagerverbrauch in diesem Zeitraum.",
 };
 export default dict;

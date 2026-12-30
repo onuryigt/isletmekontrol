@@ -368,7 +368,7 @@ export function InspectionsPage() {
                           {r.status === 'COMPLETED' ? pctText(r.scorePct) : r.status === 'IN_PROGRESS' ? <Typography variant="caption">{translate('{puan} (anlık)', { puan: pctText(r.scorePct) })}</Typography> : '–'}
                         </TableCell>
                         <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
-                          {r.status === 'COMPLETED' ? `${r.failedCount}${r.criticalFailed ? ` (${r.criticalFailed} kritik)` : ''}` : '–'}
+                          {r.status === 'COMPLETED' ? `${r.failedCount}${r.criticalFailed ? ` (${translate('{n} kritik', { n: r.criticalFailed })})` : ''}` : '–'}
                         </TableCell>
                         <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', lg: 'table-cell' } }}>
                           {r.taskCount ? translate('{openTaskCount} açık / {taskCount}', { openTaskCount: r.openTaskCount, taskCount: r.taskCount }) : '–'}

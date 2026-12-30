@@ -528,7 +528,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
 /** Satırın teslim sayımı: ayrıntı tablosunda miktarın altına küçük not. */
 export function ReceivedNote({ line }: { line: TransferDetail['lines'][number] }) {
   if (line.receivedQuantity == null) return null;
-  const parts = [`gelen ${fmtQty(line.receivedQuantity)}`];
+  const parts = [translate('gelen {miktar}', { miktar: fmtQty(line.receivedQuantity) })];
   if ((line.damagedQuantity ?? 0) > 0) parts.push(translate('hasarlı {miktar}', { miktar: fmtQty(line.damagedQuantity!) }));
   return (
     <Typography variant="caption" color={line.differenceReason ? 'warning.main' : 'text.secondary'} display="block">

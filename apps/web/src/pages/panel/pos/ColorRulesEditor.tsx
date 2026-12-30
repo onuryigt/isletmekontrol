@@ -148,7 +148,7 @@ function CustomColor({ value, onChange, label }: { value: string; onChange(c: st
         size="small"
         value={text}
         error={bad}
-        helperText={bad ? '#RRGGBB biçiminde yazın' : ' '}
+        helperText={bad ? translate('#RRGGBB biçiminde yazın') : ' '}
         onChange={(e) => {
           setText(e.target.value.slice(0, 7));
           if (bad) setBad(false);

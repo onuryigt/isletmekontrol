@@ -199,7 +199,7 @@ function Documents({ data }: { data: MyPersonnelFile }) {
               </Stack>
               <Typography variant="body2" color="text.secondary">
                 {[
-                  d.number ? `No: ${d.number}` : '',
+                  d.number ? t('No: {no}', { no: d.number }) : '',
                   d.expiresOn ? t('Bitiş {tarih}', { tarih: fmtDate(d.expiresOn) }) : '',
                   d.daysLeft !== null && d.status !== 'VALID' ? daysLeftText(d.daysLeft) : '',
                 ]

@@ -120,7 +120,7 @@ export function ReceiptsPage() {
     const names = new Map<string, string>();
     for (const m of members.data ?? []) names.set(m.id, m.user.fullName);
     for (const s of currentSummary?.staff ?? []) if (s.membershipId && s.name && !names.has(s.membershipId)) names.set(s.membershipId, s.name);
-    if (filters.staffId && !names.has(filters.staffId)) names.set(filters.staffId, 'Seçili personel');
+    if (filters.staffId && !names.has(filters.staffId)) names.set(filters.staffId, translate('Seçili personel'));
     return [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   }, [members.data, currentSummary, filters.staffId]);
 

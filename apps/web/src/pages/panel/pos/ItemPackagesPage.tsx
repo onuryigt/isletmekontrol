@@ -21,6 +21,7 @@ import { DayField, todayKey } from '../finance/common';
 import { FormDialog } from '../finance/gift/GroupDialogs';
 import { MemberPicker, type PickedMember } from '../loyalty/MemberPicker';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
+import { imageSrc } from '../../pos/CatalogPane';
 import { PackageReport } from './PackageReport';
 
 const NUM = { fontVariantNumeric: 'tabular-nums' } as const;
@@ -53,7 +54,7 @@ function PackageDialog({ pack: p, packages, businessId, onClose }: { pack: ItemP
       <Autocomplete
         options={items.filter((i) => i.id === p?.menuItemId || !sold.has(i.id))} value={item} onChange={(_, v) => { setItem(v); if (v) setPicks((x) => x.filter((o) => o.id !== v.id)); }} loading={menu.isPending}
         getOptionLabel={(o) => o.name} getOptionKey={(o) => o.id} isOptionEqualToValue={(a, b) => a.id === b.id} noOptionsText={t('Ürün bulunamadı.')} loadingText={t('Yükleniyor…')}
-        renderInput={(params) => <TextField {...params} required label={t('Satılan ürün')} helperText={t('Menüde "10 kahve" gibi ayrı bir ürün açın; paketin fiyatı bu ürünün fiyatıdır.')} />}
+        renderInput={(params) => <TextField {...params} required label={t('Satılan ürün')} helperText={t('Menüde "10 kahve" gibi ayrı bir ürün açın; paketin fiyatı ve görseli bu ürününkidir.')} />}
       />
       <Autocomplete
         multiple disableCloseOnSelect options={options} value={picks} onChange={(_, v) => setPicks(v)} loading={menu.isPending} groupBy={(o) => (o.kind === 'category' ? t('Kategoriler') : t('Ürünler'))}
@@ -77,6 +78,7 @@ function PackageCard({ pack: p, onEdit, onArchive, onGrants }: { pack: ItemPacka
   const stat = (label: string, value: string) => <Box key={label}><Typography variant="body2" color="text.secondary">{label}</Typography><Typography sx={NUM}>{value}</Typography></Box>;
   return (
     <Card variant="outlined" component="article" aria-label={p.name} sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      {p.imageUrl && <Box component="img" src={imageSrc(p.imageUrl)} alt="" loading="lazy" sx={{ width: '100%', height: 140, objectFit: 'cover' }} />}
       <CardContent sx={{ flex: 1 }}>
         <Stack direction="row" justifyContent="space-between" spacing={1}>
           <Typography component="h2" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{p.name}</Typography>

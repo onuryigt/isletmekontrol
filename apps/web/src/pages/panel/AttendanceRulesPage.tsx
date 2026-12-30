@@ -21,6 +21,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -50,6 +51,12 @@ const validHours = (v: string, min: number, max: number) => /^\d+([.,]\d{1,2})?$
  * işletme / rol / kişi düzeyinde günlük toplam mola hakkı ve giriş-çıkış
  * kuralları (ikinci onay eşikleri, sayısal kod, mola uyarıları).
  */
+/** Kuralın geçerli olduğu vardiya uzunluğu, ekranın dilinde. */
+const rangeText = (r: Pick<BreakRule, 'minShiftMinutes' | 'maxShiftMinutes'>) =>
+  r.maxShiftMinutes === null
+    ? t('{ilk} ve üzeri vardiya', { ilk: minutesLabel(r.minShiftMinutes) })
+    : t('{ilk} – {son} arası vardiya', { ilk: minutesLabel(r.minShiftMinutes), son: minutesLabel(r.maxShiftMinutes) });
+
 export function AttendanceRulesPage() {
   const { data: access } = useAccess();
   const businesses = useBusinesses();
@@ -128,53 +135,55 @@ function RulesSection({ businessId, canEdit }: { businessId: string; canEdit: bo
           text={archived ? t('Arşivlenen kurallar burada durur ve geri alınabilir.') : t('Örnek: 4 – 8 saat arası vardiyada 30 dk, 8 saat ve üzerinde 60 dk mola. Kural yoksa işletmenin genel günlük hakkı geçerli olur.')}
         />
       ) : (
-        <Table size="small" aria-label={t('Mola hakkı kuralları')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('Vardiya uzunluğu')}</TableCell>
-              <TableCell align="right">{t('Alt sınır')}</TableCell>
-              <TableCell align="right">{t('Üst sınır')}</TableCell>
-              <TableCell align="right">{t('Mola süresi')}</TableCell>
-              <TableCell align="right">{t('Mola adedi')}</TableCell>
-              {canEdit && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell>{r.rangeLabel}</TableCell>
-                <TableCell align="right">{minutesLabel(r.minShiftMinutes)}</TableCell>
-                <TableCell align="right">{r.maxShiftMinutes === null ? t('ve üzeri') : minutesLabel(r.maxShiftMinutes)}</TableCell>
-                <TableCell align="right">{r.breakMinutes === 0 ? translate('Mola yok') : minutesLabel(r.breakMinutes)}</TableCell>
-                <TableCell align="right">{r.maxBreaks === null ? t('Sınırsız') : t('En çok {maxBreaks}', { maxBreaks: r.maxBreaks })}</TableCell>
-                {canEdit && (
-                  <TableCell align="right">
-                    {r.archived ? (
-                      <IconButton size="small" aria-label={t('{rangeLabel} kuralını geri al', { rangeLabel: r.rangeLabel })} onClick={() => move.mutate({ id: r.id, to: 'restore' })} disabled={move.isPending}>
-                        <RestoreIcon fontSize="small" />
-                      </IconButton>
-                    ) : (
-                      <>
-                        <IconButton size="small" aria-label={t('{rangeLabel} kuralını düzenle', { rangeLabel: r.rangeLabel })} onClick={() => setEditing(r)}>
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                        <IconButton size="small" aria-label={t('{rangeLabel} kuralını arşivle', { rangeLabel: r.rangeLabel })} onClick={() => setToArchive(r)}>
-                          <ArchiveIcon fontSize="small" />
-                        </IconButton>
-                      </>
-                    )}
-                  </TableCell>
-                )}
+        <TableContainer>
+          <Table size="small" aria-label={t('Mola hakkı kuralları')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t('Vardiya uzunluğu')}</TableCell>
+                <TableCell align="right">{t('Alt sınır')}</TableCell>
+                <TableCell align="right">{t('Üst sınır')}</TableCell>
+                <TableCell align="right">{t('Mola süresi')}</TableCell>
+                <TableCell align="right">{t('Mola adedi')}</TableCell>
+                {canEdit && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell>{rangeText(r)}</TableCell>
+                  <TableCell align="right">{minutesLabel(r.minShiftMinutes)}</TableCell>
+                  <TableCell align="right">{r.maxShiftMinutes === null ? t('ve üzeri') : minutesLabel(r.maxShiftMinutes)}</TableCell>
+                  <TableCell align="right">{r.breakMinutes === 0 ? translate('Mola yok') : minutesLabel(r.breakMinutes)}</TableCell>
+                  <TableCell align="right">{r.maxBreaks === null ? t('Sınırsız') : t('En çok {maxBreaks}', { maxBreaks: r.maxBreaks })}</TableCell>
+                  {canEdit && (
+                    <TableCell align="right">
+                      {r.archived ? (
+                        <IconButton size="small" aria-label={t('{rangeLabel} kuralını geri al', { rangeLabel: rangeText(r) })} onClick={() => move.mutate({ id: r.id, to: 'restore' })} disabled={move.isPending}>
+                          <RestoreIcon fontSize="small" />
+                        </IconButton>
+                      ) : (
+                        <>
+                          <IconButton size="small" aria-label={t('{rangeLabel} kuralını düzenle', { rangeLabel: rangeText(r) })} onClick={() => setEditing(r)}>
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                          <IconButton size="small" aria-label={t('{rangeLabel} kuralını arşivle', { rangeLabel: rangeText(r) })} onClick={() => setToArchive(r)}>
+                            <ArchiveIcon fontSize="small" />
+                          </IconButton>
+                        </>
+                      )}
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
       {editing && <RuleDialog businessId={businessId} current={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!toArchive}
         title={t('Kuralı arşivle')}
-        text={toArchive ? t('{rangeLabel} kuralı arşivlensin mi? Bu uzunluktaki vardiyalarda işletmenin genel mola hakkı geçerli olur. Arşivden geri alabilirsiniz.', { rangeLabel: toArchive.rangeLabel }) : ''}
+        text={toArchive ? t('{rangeLabel} kuralı arşivlensin mi? Bu uzunluktaki vardiyalarda işletmenin genel mola hakkı geçerli olur. Arşivden geri alabilirsiniz.', { rangeLabel: rangeText(toArchive) }) : ''}
         confirmLabel={t('Arşivle')}
         busy={move.isPending}
         error={move.error}
@@ -307,46 +316,48 @@ function AllowancesSection({ businessId, canEdit, canPerson }: { businessId: str
           {d.roles.length + d.members.length === 0 ? (
             <Typography color="text.secondary">{t('Role ya da kişiye özel hak tanımlanmamış; herkes vardiya kuralına ya da işletme geneline bağlı.')}</Typography>
           ) : (
-            <Table size="small" aria-label={t('Role ve kişiye özel mola hakları')}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('Düzey')}</TableCell>
-                  <TableCell>{t('Kime')}</TableCell>
-                  <TableCell>{t('Günlük hak')}</TableCell>
-                  <TableCell align="right">{t('İşlem|eylem')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {d.roles.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell>
-                      <Chip size="small" label={t('Rol')} />
-                    </TableCell>
-                    <TableCell>{r.roleName}</TableCell>
-                    <TableCell>{text(r)}</TableCell>
-                    <TableCell align="right">{actions(r, r.roleName, { target: 'ROLE', roleId: r.roleId }, canEdit)}</TableCell>
+            <TableContainer>
+              <Table size="small" aria-label={t('Role ve kişiye özel mola hakları')}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('Düzey')}</TableCell>
+                    <TableCell>{t('Kime')}</TableCell>
+                    <TableCell>{t('Günlük hak')}</TableCell>
+                    <TableCell align="right">{t('İşlem|eylem')}</TableCell>
                   </TableRow>
-                ))}
-                {d.members.map((m) => (
-                  <TableRow key={m.id}>
-                    <TableCell>
-                      <Chip size="small" color="primary" variant="outlined" label={t('Kişi')} />
-                    </TableCell>
-                    <TableCell>
-                      {m.personName}
-                      {m.roleName && (
-                        <Typography component="span" variant="body2" color="text.secondary">
-                          {' '}
-                          · {m.roleName}
-                        </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>{text(m)}</TableCell>
-                    <TableCell align="right">{actions(m, m.personName, { target: 'MEMBER', membershipId: m.membershipId }, canPerson)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {d.roles.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell>
+                        <Chip size="small" label={t('Rol')} />
+                      </TableCell>
+                      <TableCell>{r.roleName}</TableCell>
+                      <TableCell>{text(r)}</TableCell>
+                      <TableCell align="right">{actions(r, r.roleName, { target: 'ROLE', roleId: r.roleId }, canEdit)}</TableCell>
+                    </TableRow>
+                  ))}
+                  {d.members.map((m) => (
+                    <TableRow key={m.id}>
+                      <TableCell>
+                        <Chip size="small" color="primary" variant="outlined" label={t('Kişi')} />
+                      </TableCell>
+                      <TableCell>
+                        {m.personName}
+                        {m.roleName && (
+                          <Typography component="span" variant="body2" color="text.secondary">
+                            {' '}
+                            · {m.roleName}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>{text(m)}</TableCell>
+                      <TableCell align="right">{actions(m, m.personName, { target: 'MEMBER', membershipId: m.membershipId }, canPerson)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
         </>
       )}

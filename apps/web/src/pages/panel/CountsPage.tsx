@@ -348,7 +348,7 @@ export function entryExplanation(e: CountEntryView): string {
     if (e.received) parts.push(translate('gelen {miktar}', { miktar: fmtCountValue('ITEM', e.received, e.unit) }));
     if (e.sales) parts.push(translate('satılan {miktar}', { miktar: fmtCountValue('ITEM', e.sales.value, e.unit) }));
   }
-  if (e.tolerance) parts.push(`tolerans ${fmtCountValue(e.kind, e.tolerance, e.unit)}`);
+  if (e.tolerance) parts.push(translate('tolerans {deger}', { deger: fmtCountValue(e.kind, e.tolerance, e.unit) }));
   return parts.join(' · ');
 }
 
@@ -539,7 +539,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
   const businesses = useBusinesses();
   const branches = useBranches();
   const [form, setForm] = useState<TemplateForm>(() =>
-    template ? formFromTemplate(template) : { businessId: '', branchId: '', name: 'Gün sonu', rows: [newRow('CASH'), newRow('ITEM')] },
+    template ? formFromTemplate(template) : { businessId: '', branchId: '', name: translate('Gün sonu'), rows: [newRow('CASH'), newRow('ITEM')] },
   );
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation(

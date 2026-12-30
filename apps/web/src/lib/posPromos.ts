@@ -781,10 +781,11 @@ export function promoSummary(p: Promotion, names: Map<string, string>): string {
   const what = [target, effectText(p)].filter(Boolean).join(' ');
   const extra: string[] = [];
   if (p.effectType !== 'CONDITIONS' && (p.triggerItemIds.length || p.triggerCategoryIds.length)) {
-    extra.push(`${p.triggerQty > 1 ? `${p.triggerQty} adet ` : ''}${[listNames(p.triggerCategoryIds, names), listNames(p.triggerItemIds, names)].filter(Boolean).join(', ')} alana`);
+    const ad = [listNames(p.triggerCategoryIds, names), listNames(p.triggerItemIds, names)].filter(Boolean).join(', ');
+    extra.push(p.triggerQty > 1 ? translate('{n} adet {ad} alana', { n: p.triggerQty, ad }) : translate('{ad} alana', { ad }));
   }
   if (p.minSubtotal) extra.push(translate('sepet {tutar} ve üstü', { tutar: fmtMoney(p.minSubtotal) }));
-  if (p.orderTypes.length && p.orderTypes.length < 3) extra.push(p.orderTypes.map((o) => ORDER_TYPE_TEXT[o]).join('/'));
+  if (p.orderTypes.length && p.orderTypes.length < 3) extra.push(p.orderTypes.map((o) => translate(ORDER_TYPE_TEXT[o])).join('/'));
   if (p.requireCustomer) extra.push(translate('müşteri tanımlı adisyonda'));
   if (p.customerTypeIds?.length) extra.push(translate('seçili müşteri türlerinde'));
   if (p.memberIds?.length) extra.push(translate('kişiye özel, seçili üye: {n}', { n: p.memberIds.length }));

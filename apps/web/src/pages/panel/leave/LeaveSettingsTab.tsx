@@ -107,7 +107,7 @@ function SettingsForm({ data }: { data: LeaveSettings }) {
           </Typography>
           <Grid container spacing={1.5}>
             <Grid size={{ xs: 6, md: 3 }}>{num('defaultWeeklyDays', translate('Haftalık çalışma günü'), undefined, 1, 7)}</Grid>
-            <Grid size={{ xs: 6, md: 3 }}>{num('defaultDailyMinutes', translate('Günlük çalışma (dakika)'), '450 = 7,5 saat', 30, 1440)}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('defaultDailyMinutes', translate('Günlük çalışma (dakika)'), translate('450 = 7,5 saat'), 30, 1440)}</Grid>
           </Grid>
           <FormControlLabel
             sx={{ mt: 1 }}

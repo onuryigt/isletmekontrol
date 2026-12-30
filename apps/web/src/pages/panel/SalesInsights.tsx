@@ -311,7 +311,7 @@ export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
           )}
           <SimpleTable
             label={translate('KDV dökümü')}
-            head={[translate('KDV oranı'), 'KDV dahil', translate('KDV hariç'), 'KDV']}
+            head={[translate('KDV oranı'), translate('KDV dahil'), translate('KDV hariç'), translate('KDV')]}
             footer={[translate('Toplam'), fmtMoney(d.taxTotals.gross, d.currency), fmtMoney(d.taxTotals.base, d.currency), fmtMoney(d.taxTotals.tax, d.currency)]}
           >
             {d.tax.map((t) => (
@@ -475,33 +475,35 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
                 {translate('Kasa bu fişin ürün satırlarını göndermedi.')}
               </Typography>
             ) : (
-              <Table size="small" aria-label={translate('Fişteki ürünler')}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{translate('Ürün')}</TableCell>
-                    <TableCell align="right">{translate('Adet')}</TableCell>
-                    <TableCell align="right">{translate('KDV')}</TableCell>
-                    <TableCell align="right">{translate('Tutar')}</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {s.items.map((i, n) => (
-                    <TableRow key={n}>
-                      <TableCell>
-                        {i.name}
-                        {i.staffName && i.staffName !== s.staffName && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            {i.staffName}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell align="right">{i.quantity.toLocaleString(currentLocale())}</TableCell>
-                      <TableCell align="right">{i.taxRateBp === null ? '–' : fmtPct(i.taxRateBp / 100)}</TableCell>
-                      <TableCell align="right">{fmtMoney(i.total, s.currency)}</TableCell>
+              <TableContainer>
+                <Table size="small" aria-label={translate('Fişteki ürünler')}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>{translate('Ürün')}</TableCell>
+                      <TableCell align="right">{translate('Adet')}</TableCell>
+                      <TableCell align="right">{translate('KDV')}</TableCell>
+                      <TableCell align="right">{translate('Tutar')}</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody>
+                    {s.items.map((i, n) => (
+                      <TableRow key={n}>
+                        <TableCell>
+                          {i.name}
+                          {i.staffName && i.staffName !== s.staffName && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {i.staffName}
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell align="right">{i.quantity.toLocaleString(currentLocale())}</TableCell>
+                        <TableCell align="right">{i.taxRateBp === null ? '–' : fmtPct(i.taxRateBp / 100)}</TableCell>
+                        <TableCell align="right">{fmtMoney(i.total, s.currency)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
             <Divider sx={{ my: 2 }} />
             <Typography sx={{ fontWeight: 600, mb: 1 }}>{translate('Ödeme')}</Typography>

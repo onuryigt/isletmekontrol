@@ -379,11 +379,11 @@ export function eventDetailText(e: Pick<OpsLogEvent, 'type' | 'detail'>): string
   }
   if (e.type === 'MERGE') {
     const into = obj(d.into);
-    if (into && into.number != null) parts.push(`#${String(into.number)} adisyonuna`);
+    if (into && into.number != null) parts.push(translate('#{no} adisyonuna', { no: String(into.number) }));
   }
   if (e.type === 'MOVE_LINES') {
     const to = obj(d.to);
-    if (to && to.number != null) parts.push(`#${String(to.number)}${typeof to.tableName === 'string' ? ` (${to.tableName})` : ''} adisyonuna`);
+    if (to && to.number != null) parts.push(translate('#{no} adisyonuna', { no: `${String(to.number)}${typeof to.tableName === 'string' ? ` (${to.tableName})` : ''}` }));
   }
   if (e.type === 'TAKEOVER') {
     const from = obj(d.from);

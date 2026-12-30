@@ -215,7 +215,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
                               {i.label ? (
                                 <Typography component="span" variant="caption" color="text.secondary">
                                   {' '}
-                                  · {i.label}
+                                  · {i.label.replace('(kadro kuralı)', t('(kadro kuralı)'))}
                                 </Typography>
                               ) : null}
                             </TableCell>

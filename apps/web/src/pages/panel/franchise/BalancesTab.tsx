@@ -304,24 +304,26 @@ function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): vo
             ))}
           </Stack>
           {plan && (
-            <Table size="small" aria-label={t('Dağıtım önizlemesi')}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('Şube')}</TableCell>
-                  <TableCell align="right">{t('Pay')}</TableCell>
-                  <TableCell align="right">{t('Tutar')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {plan.rows.map((r) => (
-                  <TableRow key={r.branchId}>
-                    <TableCell>{r.branchName}</TableCell>
-                    <TableCell align="right">%{r.share.toLocaleString(currentLocale())}</TableCell>
-                    <TableCell align="right">{fmtMoney(r.amount)}</TableCell>
+            <TableContainer>
+              <Table size="small" aria-label={t('Dağıtım önizlemesi')}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('Şube')}</TableCell>
+                    <TableCell align="right">{t('Pay')}</TableCell>
+                    <TableCell align="right">{t('Tutar')}</TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {plan.rows.map((r) => (
+                    <TableRow key={r.branchId}>
+                      <TableCell>{r.branchName}</TableCell>
+                      <TableCell align="right">%{r.share.toLocaleString(currentLocale())}</TableCell>
+                      <TableCell align="right">{fmtMoney(r.amount)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
         </Stack>
       </DialogContent>

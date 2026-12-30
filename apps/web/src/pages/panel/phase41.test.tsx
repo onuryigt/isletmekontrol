@@ -9,7 +9,7 @@ import { approvalWhen, spanText } from './ApprovalsPage';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 
-const rule = (over: Partial<BreakRule> = {}): BreakRule => ({ id: 'r1', businessId: BUSINESS_ID, minShiftMinutes: 240, maxShiftMinutes: 480, breakMinutes: 30, maxBreaks: 2, archived: false, rangeLabel: '4 saat – 8 saat arası vardiya', ...over });
+const rule = (over: Partial<BreakRule> = {}): BreakRule => ({ id: 'r1', businessId: BUSINESS_ID, minShiftMinutes: 240, maxShiftMinutes: 480, breakMinutes: 30, maxBreaks: 2, archived: false, rangeLabel: '4 sa – 8 sa arası vardiya', ...over });
 const allowances: BreakAllowanceList = { business: { id: 'b1', target: 'BUSINESS', dailyMinutes: 45, maxBreaks: null, updatedAt: '2026-12-10T08:00:00Z' }, roles: [], members: [], counts: { total: 1, business: 1, role: 0, member: 0 } };
 const policy: AttendancePolicy = {
   businessId: BUSINESS_ID, saved: false, canManage: true, breakNotifyEnabled: true, forgottenBreakMinutes: 120, breakBlockOnExhausted: false,
@@ -63,7 +63,7 @@ describe('mola ve mesai kuralları', () => {
       routes: { ...signedInRoutes(ownerAccess()), ...rulesRoutes, 'POST /break-rules': (req: FakeRequest) => reply(201, rule({ id: 'r2', ...req.body })) },
     });
     const table = await screen.findByRole('table', { name: 'Mola hakkı kuralları' });
-    expect(within(table).getByText('4 saat – 8 saat arası vardiya')).toBeInTheDocument();
+    expect(within(table).getByText('4 sa – 8 sa arası vardiya')).toBeInTheDocument();
     expect(await screen.findByText('İşletme geneli')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Kural ekle' }));
     const dialog = await screen.findByRole('dialog');

@@ -75,6 +75,6 @@ export function sourcesSummary(sources: SalesSource[], now: Date): string {
   const stale = health.filter((h) => h.stale).length;
   const fresh = health.filter((h) => h.status === 'ahead').length;
   const parts = [t('{n} kaynak', { n: sources.length }), t('{n} satış', { n: fmtNumber(sales) })];
-  parts.push(stale ? `${stale} kaynakta veri gecikiyor` : fresh ? t('veri akışı yolunda') : t('kurulum sürüyor'));
+  parts.push(stale ? t('{n} kaynakta veri gecikiyor', { n: stale }) : fresh ? t('veri akışı yolunda') : t('kurulum sürüyor'));
   return parts.join(' · ');
 }

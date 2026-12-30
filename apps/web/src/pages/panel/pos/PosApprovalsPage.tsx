@@ -134,7 +134,7 @@ export function PosApprovalsPage() {
                 ))}
               </TextField>
               {personSelect(translate('İsteyen'), 'isteyen')}
-              {personSelect('Onaylayan', 'onaylayan')}
+              {personSelect(translate('Onaylayan'), 'onaylayan')}
               {active > 0 && (
                 <Button onClick={reset} sx={{ minHeight: 44 }}>
                   {translate('Süzgeçleri temizle ({adet})', { adet: active })}
@@ -335,7 +335,7 @@ function ContextCard({ it }: { it: ApprovalItem }) {
   const ds = useDs();
   const lines = (it.snapshot?.lines ?? []).filter((l) => !l.parentLineId);
   const kinds: ApprovalDayKind[] = ['VOID', 'WASTE', 'TREAT'];
-  const reasons = it.reasons.map((r) => APPROVAL_REASON_TEXT[r] ?? r).join(', ');
+  const reasons = it.reasons.map((r) => (APPROVAL_REASON_TEXT[r] ? translate(APPROVAL_REASON_TEXT[r]) : r)).join(', ');
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, md: 6 }}>

@@ -35,7 +35,7 @@ export interface ItemDef {
 }
 
 export const MAX_ITEM_NOTE = 500;
-export const MAX_COMPLETION_NOTE = 1000;
+export const MAX_COMPLETION_NOTE = 2000;
 /** Bir maddeye en fazla kaç fotoğraf eklenebilir. */
 export const MAX_PHOTOS_PER_ITEM = 3;
 /** Bir görevde (genel + maddeler) en fazla kaç fotoğraf olabilir. */

@@ -512,7 +512,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
                         <TableCell align="right">{fmtMoney(r.type === 'RETURN' ? -r.total : r.total)}</TableCell>
                         <TableCell>{r.payment ?? '–'}</TableCell>
                         <TableCell>
-                          {[r.duplicate && translate('daha önce alınmış'), r.status === 'CANCELLED' && 'iptal', r.type === 'RETURN' && 'iade', r.itemCount > 0 && translate('{itemCount} ürün', { itemCount: r.itemCount })].filter(Boolean).join(', ')}
+                          {[r.duplicate && translate('daha önce alınmış'), r.status === 'CANCELLED' && translate('iptal'), r.type === 'RETURN' && translate('iade'), r.itemCount > 0 && translate('{itemCount} ürün', { itemCount: r.itemCount })].filter(Boolean).join(', ')}
                         </TableCell>
                       </TableRow>
                     ))}

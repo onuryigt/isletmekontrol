@@ -573,7 +573,7 @@ function Rounds({ onOpen }: { onOpen(id: string): void }) {
             amount: translate('{n} mektup', { n: r.summary.letters }),
             badge: <StatusBadge status={r.status === 'OPEN' ? 'info' : 'locked'} label={r.statusLabel} />,
             fields: [
-              { label: translate('Cevap'), value: `${r.summary.answered} (${r.summary.agreed} mutabık)` },
+              { label: translate('Cevap'), value: translate('{n} ({mutabik} mutabık)', { n: r.summary.answered, mutabik: r.summary.agreed }) },
               { label: translate('Fark'), value: fmtMoney(r.summary.differenceTotal) },
             ],
             onOpen: () => onOpen(r.id),

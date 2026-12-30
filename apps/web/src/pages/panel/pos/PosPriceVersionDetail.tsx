@@ -27,6 +27,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Tabs,
@@ -184,51 +185,53 @@ function Detail({ data }: { data: PriceVersionDetail }) {
               ))}
             </Stack>
           ) : (
-            <Table aria-label={t('Kalemler|belge')} size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('Ürün')}</TableCell>
-                  <TableCell>{t('Kapsam')}</TableCell>
-                  <TableCell align="right">{draft ? t('Şu an') : t('Önceki|değer')}</TableCell>
-                  <TableCell align="right">{t('Yeni')}</TableCell>
-                  <TableCell align="right">{t('Değişim')}</TableCell>
-                  {draft && (
-                    <TableCell align="right">
-                      <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
-                        {t('İşlem|eylem')}
-                      </Box>
-                    </TableCell>
-                  )}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {lines.map((l) => (
-                  <TableRow key={l.id} hover>
-                    <TableCell>
-                      <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{l.name}</Typography>
-                      {(l.category || l.archived) && (
-                        <Typography sx={{ fontSize: 12, color: l.archived ? 'error.main' : ds.ink3 }}>{l.archived ? t('Arşivde: yayından önce silin') : l.category}</Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>{scopeText(l)}</TableCell>
-                    <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {fmtMoney(shownOld(l, v.status))}
-                    </TableCell>
-                    <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
-                      {fmtMoney(l.newPrice)}
-                    </TableCell>
-                    <TableCell align="right">
-                      <Pct l={l} status={v.status} />
-                    </TableCell>
+            <TableContainer>
+              <Table aria-label={t('Kalemler|belge')} size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('Ürün')}</TableCell>
+                    <TableCell>{t('Kapsam')}</TableCell>
+                    <TableCell align="right">{draft ? t('Şu an') : t('Önceki|değer')}</TableCell>
+                    <TableCell align="right">{t('Yeni')}</TableCell>
+                    <TableCell align="right">{t('Değişim')}</TableCell>
                     {draft && (
                       <TableCell align="right">
-                        <LineActions l={l} onEdit={() => setEditing({ itemId: l.itemId, branchId: l.branchId, channel: l.channel ?? null, price: l.newPrice })} onRemove={() => setRemoving(l)} />
+                        <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                          {t('İşlem|eylem')}
+                        </Box>
                       </TableCell>
                     )}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {lines.map((l) => (
+                    <TableRow key={l.id} hover>
+                      <TableCell>
+                        <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{l.name}</Typography>
+                        {(l.category || l.archived) && (
+                          <Typography sx={{ fontSize: 12, color: l.archived ? 'error.main' : ds.ink3 }}>{l.archived ? t('Arşivde: yayından önce silin') : l.category}</Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>{scopeText(l)}</TableCell>
+                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {fmtMoney(shownOld(l, v.status))}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                        {fmtMoney(l.newPrice)}
+                      </TableCell>
+                      <TableCell align="right">
+                        <Pct l={l} status={v.status} />
+                      </TableCell>
+                      {draft && (
+                        <TableCell align="right">
+                          <LineActions l={l} onEdit={() => setEditing({ itemId: l.itemId, branchId: l.branchId, channel: l.channel ?? null, price: l.newPrice })} onRemove={() => setRemoving(l)} />
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
         </Card>
       )}

@@ -87,7 +87,7 @@ export function spreadTimes(count: number, first = '09:00', last = '21:00'): str
 
 /** Kuralın kime açıldığı: eski sunucu yanıtında hedef türü yoktur. */
 export function ruleTargetText(r: TaskRecurrence): string {
-  if (r.targetKind === 'ROLE') return r.roles?.length ? `rol: ${r.roles.map((x) => x.name).join(', ')}` : translate('rol tabanlı');
+  if (r.targetKind === 'ROLE') return r.roles?.length ? translate('rol: {ad}', { ad: r.roles.map((x) => x.name).join(', ') }) : translate('rol tabanlı');
   if (r.targetKind === 'PERSON' && r.assignees?.length) return r.assignees.length > 3 ? translate('{n} kişi', { n: r.assignees.length }) : r.assignees.map((a) => a.fullName).join(', ');
   return r.assigneeName ?? translate('şubedeki herkes');
 }

@@ -118,7 +118,17 @@ describe('Müşteri uygulaması', () => {
     expect(sms.sent).toHaveLength(1);
     const code = /(\d{6})/.exec(sms.sent[0]!.text)![1]!;
     await pub().post('/mobile-app/login/verify', appH()).send({ phone: '05321112233', code: code === '000000' ? '111111' : '000000' }).expect(400);
+    const list = async (phoneVerified?: string) => (await admin().get('/loyalty/members').query({ businessId: a.businessId, q: 'Telefonlu', phoneVerified }).expect(200)).body;
+    expect(await list('no')).toMatchObject({ total: 1, phoneVerification: true, items: [{ id: m.id, phoneVerifiedAt: null }] });
     const s = (await pub().post('/mobile-app/login/verify', appH()).send({ phone: '05321112233', code }).expect(200)).body.session;
+    // Telefonuna gelen kodu giren üyenin numarası doğrulanmıştır; numara değişince doğrulama düşer.
+    expect(await list('yes')).toMatchObject({ total: 1, items: [{ id: m.id, phoneVerifiedAt: expect.any(String) }] });
+    expect((await list('no')).total).toBe(0);
+    await admin().get('/loyalty/members').query({ businessId: a.businessId, phoneVerified: 'belki' }).expect(400);
+    const edit = async (body: object) => (await admin().patch('/loyalty/members/' + m.id).send(body).expect(200)).body.phoneVerifiedAt;
+    expect(await edit({ name: 'Telefonlu Üye 2', phone: '0532 111 22 33' })).toEqual(expect.any(String));
+    expect(await edit({ phone: '0532 111 22 44' })).toBeNull();
+    expect(await edit({ phone: '0532 111 22 33' })).toBeNull();
     expect((await pub().get('/mobile-app/me', { 'x-member-session': s }).expect(200)).body.member.id).toBe(m.id);
     await pub().post('/mobile-app/login/verify', appH()).send({ phone: '05321112233', code }).expect(400);
     await pub().post('/mobile-app/logout', { 'x-member-session': s }).expect(200);

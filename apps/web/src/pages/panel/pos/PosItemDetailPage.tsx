@@ -32,6 +32,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -387,10 +388,10 @@ function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem
         ) : undefined
       }
     >
-      {row('Kategori tipi', CATEGORY_KIND_LABEL[kindOf(category)])}
-      {row('KDV', taxLabel(item.taxRateBp))}
-      {row('Rapor kategorisi', report?.name ?? t('Seçilmedi'))}
-      {row(t('Satış birimi'), item.saleUnit === 'LODGING' ? `${SALE_UNIT_LABEL[item.saleUnit]} (gece)` : SALE_UNIT_LABEL[item.saleUnit])}
+      {row(t('Kategori tipi'), t(CATEGORY_KIND_LABEL[kindOf(category)]))}
+      {row(t('KDV'), taxLabel(item.taxRateBp))}
+      {row(t('Rapor kategorisi'), report?.name ?? t('Seçilmedi'))}
+      {row(t('Satış birimi'), item.saleUnit === 'LODGING' ? t('Konaklama (gece)') : t(SALE_UNIT_LABEL[item.saleUnit]))}
       {item.saleWindow && row(t('Satış saatleri'), saleWindowText(item.saleWindow))}
       {item.openPrice && row(t('Açık fiyat'), t('Satış sırasında sorulur'))}
       {row(t('Paket servis fiyatı'), item.deliveryPrices?.map((p) => `${branchName(p.branchId)} · ${fmtMoney(p.price)}`).join(', ') || t('Şube fiyatı geçerli'))}
@@ -404,26 +405,28 @@ function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem
           {t('Bütün şubelerde varsayılan fiyat ({fiyat}) geçer.', { fiyat: fmtMoney(item.price) })}
         </Typography>
       ) : (
-        <Table size="small" aria-label={t('Şube fiyatları')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('Şube')}</TableCell>
-              <TableCell align="right">{t('Fiyat')}</TableCell>
-              {taxed && <TableCell align="right">{t('KDV')}</TableCell>}
-              <TableCell>{t('Durum')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {own.map((p) => (
-              <TableRow key={p.branchId}>
-                <TableCell>{branchName(p.branchId)}</TableCell>
-                <TableCell align="right">{fmtMoney(p.price ?? item.price)}</TableCell>
-                {taxed && <TableCell align="right">{taxLabel(p.taxRateBp ?? item.taxRateBp)}</TableCell>}
-                <TableCell>{p.available ? t('Satışta') : t('Satışa kapalı')}</TableCell>
+        <TableContainer>
+          <Table size="small" aria-label={t('Şube fiyatları')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t('Şube')}</TableCell>
+                <TableCell align="right">{t('Fiyat')}</TableCell>
+                {taxed && <TableCell align="right">{t('KDV')}</TableCell>}
+                <TableCell>{t('Durum')}</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {own.map((p) => (
+                <TableRow key={p.branchId}>
+                  <TableCell>{branchName(p.branchId)}</TableCell>
+                  <TableCell align="right">{fmtMoney(p.price ?? item.price)}</TableCell>
+                  {taxed && <TableCell align="right">{taxLabel(p.taxRateBp ?? item.taxRateBp)}</TableCell>}
+                  <TableCell>{p.available ? t('Satışta') : t('Satışa kapalı')}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
     </SectionCard>
   );

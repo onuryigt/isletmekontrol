@@ -40,5 +40,13 @@ const dict: Record<string, string> = {
   "Özet hazırlanamadı.": "The summary could not be prepared.",
   "Raporun işletmesini ve şubesini aboneliğin kapsamından seçin.": "Choose the report's business and branch from the subscription scope.",
   "Gönderilen dosya, artık görme izniniz olmayan bilgiler içeriyor.": "The sent file contains information you no longer have permission to view.",
+  "Stok tüketimi": "Stock consumption",
+  "Sayım farkları": "Count differences",
+  "Dönemde satıştan düşen, zayi olan ve sayımda eksik çıkan malzeme, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.": "Materials deducted by sales, wasted or found missing in counts during the period, with quantity and amount per branch. Written only for recipients allowed to view stock.",
+  "Dönemde sayımda eksik ya da fazla çıkan ürünler, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.": "Products found short or over in counts during the period, with quantity and amount per branch. Written only for recipients allowed to view stock.",
+  "fiyatı bilinmeyen {n} ürün hariç": "excluding products with unknown price: {n}",
+  "{n} satır daha var; tamamı stok raporlarındadır.": "{n} more rows; the full list is in the stock reports.",
+  "Bu dönemde sayım farkı yok.": "No count differences in this period.",
+  "Bu dönemde stok tüketimi yok.": "No stock consumption in this period.",
 };
 export default dict;

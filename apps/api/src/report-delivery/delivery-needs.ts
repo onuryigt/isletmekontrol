@@ -8,7 +8,7 @@ import type { Access, BranchRef } from '../access/access';
 import { EXTRA_PERMISSION } from '../sales/network-reports';
 import { costReport } from '../sales/sales-depth.service';
 import { seesCost } from '../stock/cost-access';
-import { SALES_SECTIONS, type SectionKey } from './digest';
+import { isStockSection, SALES_SECTIONS, type SectionKey } from './digest';
 
 /** `COST`: reçete maliyetini görme (stok değerini gören ya da stoku yöneten). */
 const BRANCH_NEEDS = ['SALES_VIEW', 'REPORT_VIEW', 'PERSONNEL_VIEW', 'STOCK_VIEW', 'FINANCE_VIEW', 'COST'] as const;
@@ -40,7 +40,7 @@ export function needsOf(access: Access, input: NeedInput): DeliveryNeeds {
   if (sections.includes('alerts')) need('REPORT_VIEW', covered('REPORT_VIEW'));
   const extra = report && EXTRA_PERMISSION[report.slug];
   if (extra) need(extra, covered(extra));
-  if (sections.includes('stockCritical') || sections.includes('stockOnHand')) need('STOCK_VIEW', covered('STOCK_VIEW'));
+  if (sections.some(isStockSection)) need('STOCK_VIEW', covered('STOCK_VIEW'));
   if (report && costReport(report.slug, report.params.cost) && seesCost(access, refs)) need('COST', refs);
   if (sections.includes('mobile')) out.loyaltyBusinessIds = [...new Set(refs.map((b) => b.businessId))].filter((id) => access.coversBusiness('LOYALTY_MANAGE', id));
   return out;

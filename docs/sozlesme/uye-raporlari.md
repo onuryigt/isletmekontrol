@@ -157,3 +157,9 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 - Kart hareketi finans kaydıdır: hediye kartlarını göremeyen kişiye kart satırları gelmez, yanıtta `cards: false` yazar.
 - Panelden yazılan kart hareketinin şubesi yoktur; şube seçilince listeye girmez.
 - Kart numarasının yalnız son dört hanesi döner.
+
+## Telefonu doğrulanmış üye
+
+`GET /loyalty/members` satırlarına ve `GET /loyalty/members/:id` yanıtına `phoneVerifiedAt` eklendi: üyenin şimdiki telefonuna giden SMS kodunu en son girdiği an (uygulamaya giriş, kiosk girişi ya da ödül kodu). Telefon değişince `null` olur; kod istendikten sonra numara değiştiyse yeni numara doğrulanmış sayılmaz. Bu alandan önce girilmiş kodlar geriye dönük sayılmaz.
+
+Liste `phoneVerified=yes` (doğrulanmış) ya da `no` (telefonu olup doğrulanmamış) ile süzülür. Yanıtta `phoneVerification: true` yoksa sunucu eskidir, süzgeç gösterilmez.

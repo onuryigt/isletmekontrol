@@ -80,7 +80,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                 card={(row) => ({
                   label: row.partyName,
                   title: row.partyName,
-                  subtitle: [row.taxId ? `VKN ${row.taxId}` : null, `${translate('{n} fatura', { n: row.invoiceCount })}${row.returnCount ? ` (+${translate('{n} iade', { n: row.returnCount })})` : ''}`].filter(Boolean).join(' · '),
+                  subtitle: [row.taxId ? translate('VKN {no}', { no: row.taxId }) : null, `${translate('{n} fatura', { n: row.invoiceCount })}${row.returnCount ? ` (+${translate('{n} iade', { n: row.returnCount })})` : ''}`].filter(Boolean).join(' · '),
                   amount: fmtMoney(row.vat),
                   amountLabel: 'KDV',
                   fields: [

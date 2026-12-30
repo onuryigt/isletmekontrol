@@ -272,6 +272,29 @@ describe('sadakat programı', () => {
   });
 });
 
+describe('telefonu doğrulanmış üye', () => {
+  it('listede ve ayrıntıda yazar, süzgeçle ayrılır; süzgeç eski sunucuda çıkmaz', async () => {
+    const user = userEvent.setup();
+    const verified = member({ phoneVerifiedAt: '2026-12-05T09:00:00.000Z' });
+    const { api, unmount } = renderApp('/panel/sadakat/uyeler', { ...signedIn, routes: routes(managerAccess(), {
+      'GET /loyalty/members': (r: { query: URLSearchParams }) => (r.query.get('phoneVerified') === 'no' ? { total: 0, items: [], searchOnly: false, phoneVerification: true } : { total: 1, items: [verified], searchOnly: false, phoneVerification: true }),
+      [`GET /loyalty/members/${MEMBER_ID}`]: { ...verified, program: program(), transactions: [] },
+    }) });
+    expect(within(await screen.findByRole('table', { name: 'Üyeler' })).getByText('Doğrulanmış')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Deniz Kaya üyesini aç' }));
+    expect(await screen.findByText(/telefonu .+ doğrulandı/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Kapat' }));
+    await user.click(await screen.findByRole('combobox', { name: 'Telefon' }));
+    await user.click(await screen.findByRole('option', { name: 'Doğrulanmamış' }));
+    expect(await screen.findByText('Bu süzgece uyan üye yok')).toBeInTheDocument();
+    expect(api.find('GET', '/loyalty/members').at(-1)!.query.get('phoneVerified')).toBe('no');
+    unmount();
+    renderApp('/panel/sadakat/uyeler', { ...signedIn, routes: routes(managerAccess()) });
+    await screen.findByRole('table', { name: 'Üyeler' });
+    expect(screen.queryByRole('combobox', { name: 'Telefon' })).toBeNull();
+  });
+});
+
 describe('kasada sadakat', () => {
   it('personel en az üç harfle arar, üyeyi seçip puan verir', async () => {
     const user = userEvent.setup();

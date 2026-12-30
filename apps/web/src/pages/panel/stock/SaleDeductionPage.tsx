@@ -191,26 +191,28 @@ function SyncDialog({ sync, onClose }: { sync: SaleSync; onClose(): void }) {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
           {fmtDate(sync.businessDate)} · {sync.branchName}{' '}{t('· Son işlem {zaman}', { zaman: fmtDateTime(sync.syncedAt) })}
         </Typography>
-        <Table size="small" aria-label={t('Fiş satırları')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('Ürün')}</TableCell>
-              <TableCell align="right">{t('Adet')}</TableCell>
-              <TableCell>{t('Durum')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {sync.lines.map((l, i) => (
-              <TableRow key={`${l.key}-${i}`}>
-                <TableCell>{l.name}</TableCell>
-                <TableCell align="right" sx={numCell}>
-                  {l.key ? fmtQty(l.quantity) : ''}
-                </TableCell>
-                <TableCell>{t(LINE_STATUS_LABEL[l.status])}</TableCell>
+        <TableContainer>
+          <Table size="small" aria-label={t('Fiş satırları')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t('Ürün')}</TableCell>
+                <TableCell align="right">{t('Adet')}</TableCell>
+                <TableCell>{t('Durum')}</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {sync.lines.map((l, i) => (
+                <TableRow key={`${l.key}-${i}`}>
+                  <TableCell>{l.name}</TableCell>
+                  <TableCell align="right" sx={numCell}>
+                    {l.key ? fmtQty(l.quantity) : ''}
+                  </TableCell>
+                  <TableCell>{t(LINE_STATUS_LABEL[l.status])}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Kapat')}</Button>

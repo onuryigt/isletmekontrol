@@ -22,10 +22,12 @@
  * Adaylar arasında: haftalık hedefine en uzak olan, ana istasyonu uyan, bu
  * hafta en az çalışan önce gelir (eşitlikte ada göre).
  */
-import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
+import { labelText } from '../i18n/label-text';
+import type { Vars } from '../i18n/msg';
 import { zonedInstant } from '../common/clock';
 import { addDays, checkAvailability, isoWeekday, localParts, SlotLike, WEEKDAY_LONG } from './availability';
-import { hoursText } from './shift-issues';
 import { EffectiveLimits, worksOnWeekday } from './planning-limits';
 import { clockOf, consecutiveRun, headcountIn, StaffingRuleLike } from './planning-rules';
 
@@ -138,6 +140,15 @@ export function bestSlot(slots: SuggestSlot[], window: { from: Date; to: Date },
   return best?.slot ?? null;
 }
 
+/** Öneri kaydedilmez, her istekte hesaplanır: metinler isteğin dilinde yazılır. */
+const say = (text: string, vars?: Vars) => t(currentLanguage(), text, vars);
+const hoursText = (minutes: number): string => {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return say('{dk} dk', { dk: m });
+  return m ? say('{h} saat {m} dk', { h, m }) : say('{h} saat', { h });
+};
+
 type Reject = 'LEAVE' | 'OVERLAP' | 'AVAILABILITY' | 'WORK_DAY' | 'REST' | 'CONSECUTIVE' | 'WEEKLY' | 'DAILY' | 'STATION';
 
 export const REJECT_LABEL: Record<Reject, string> = {
@@ -249,9 +260,9 @@ export function suggestWeek(input: SuggestInput): SuggestResult {
     const minutes = minutesOf(startsAt, endsAt);
     const target = st.p.limits.weeklyTargetMinutes.value;
     const reasons = [...why];
-    if (target !== null) reasons.push(`Haftalık hedefi ${hoursText(target)}; bu öneriyle ${hoursText(st.plannedMinutes + st.suggestedMinutes + minutes)} oluyor.`);
-    else reasons.push(`Bu hafta ${hoursText(st.plannedMinutes + st.suggestedMinutes)} planlı; adaylar arasında en az çalışanlardan.`);
-    if (slot.stationId && st.p.limits.stationIds.value[0] === slot.stationId) reasons.push(`Ana istasyonu: ${stationName(slot.stationId) ?? 'istasyon'}.`);
+    if (target !== null) reasons.push(say('Haftalık hedefi {hedef}; bu öneriyle {sure} oluyor.', { hedef: hoursText(target), sure: hoursText(st.plannedMinutes + st.suggestedMinutes + minutes) }));
+    else reasons.push(say('Bu hafta {sure} planlı; adaylar arasında en az çalışanlardan.', { sure: hoursText(st.plannedMinutes + st.suggestedMinutes) }));
+    if (slot.stationId && st.p.limits.stationIds.value[0] === slot.stationId) reasons.push(say('Ana istasyonu: {istasyon}.', { istasyon: stationName(slot.stationId) ?? say('istasyon') }));
     st.shifts.push({ startsAt, endsAt });
     st.suggestedMinutes += minutes;
     branchShifts.push({ membershipId: st.p.membershipId, startsAt, endsAt });
@@ -291,11 +302,12 @@ export function suggestWeek(input: SuggestInput): SuggestResult {
         const x = slotInstant(best, day, tz);
         return x.startsAt <= from && x.endsAt >= to;
       })();
+      // Ad, vardiyanın notu olarak kaydedilebilir: Türkçe kalır, ekran çevirip gösterir.
       const slot = full && best ? best : { quickShiftId: null, name: `${span} (kadro kuralı)`, startMinute: rule.startMinute, endMinute: rule.endMinute, stationId: null };
       let guard = rule.minPeople + 2;
       let planned = headcountIn(branchShifts, from, to).min;
       while (planned < rule.minPeople && guard-- > 0) {
-        const why = [`${WEEKDAY_LONG[weekday]} ${span} için en az ${rule.minPeople} kişi gerekli; önerilmeden önce ${planned} kişi planlı.`];
+        const why = [say('{gun} {aralik} için en az {n} kişi gerekli; önerilmeden önce {planli} kişi planlı.', { gun: labelText(WEEKDAY_LONG[weekday]), aralik: span, n: rule.minPeople, planli: planned })];
         if (!assign(day, slot, 'STAFFING', rule.id, why)) break;
         const next = headcountIn(branchShifts, from, to).min;
         if (next <= planned) break;
@@ -309,7 +321,7 @@ export function suggestWeek(input: SuggestInput): SuggestResult {
           end: clockOf(rule.endMinute),
           required: rule.minPeople,
           planned,
-          message: `${WEEKDAY_LONG[weekday]} ${span}: en az ${rule.minPeople} kişi gerekli, öneriyle ${planned} kişi. Uygun kişi kalmadı.`,
+          message: say('{gun} {aralik}: en az {n} kişi gerekli, öneriyle {planli} kişi. Uygun kişi kalmadı.', { gun: labelText(WEEKDAY_LONG[weekday]), aralik: span, n: rule.minPeople, planli: planned }),
         });
       }
     }
@@ -342,8 +354,8 @@ export function suggestWeek(input: SuggestInput): SuggestResult {
           st.suggestedMinutes += length;
           branchShifts.push({ membershipId: st.p.membershipId, startsAt, endsAt });
           const reasons = [
-            `Haftalık hedefi ${hoursText(target)}; önerilmeden önce ${hoursText(st.plannedMinutes + st.suggestedMinutes - length)} planlıydı.`,
-            ...(slot.stationId && slot.stationId === primary ? [`Ana istasyonu: ${stationName(slot.stationId) ?? 'istasyon'}.`] : []),
+            say('Haftalık hedefi {hedef}; önerilmeden önce {sure} planlıydı.', { hedef: hoursText(target), sure: hoursText(st.plannedMinutes + st.suggestedMinutes - length) }),
+            ...(slot.stationId && slot.stationId === primary ? [say('Ana istasyonu: {istasyon}.', { istasyon: stationName(slot.stationId) ?? say('istasyon') })] : []),
           ];
           items.push({
             key: `${st.p.membershipId}|${startsAt.toISOString()}`,
@@ -395,20 +407,25 @@ export function suggestionSummary(r: SuggestResult, slots: number): string {
   const unmet = unmetTargets(r);
   if (!r.items.length && !r.uncovered.length && unmet) {
     // Haftalık hedef yalnız hazır vardiyalarla doldurulur.
-    return slots ? tmsg('Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.', { n: unmet }) : tmsg('Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.');
+    return slots ? say('Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.', { n: unmet }) : say('Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.');
   }
-  if (!r.items.length && !r.uncovered.length) return 'Bu hafta için önerilecek vardiya yok: kadro kuralları karşılanmış ve haftalık hedefler dolu (ya da tanımlı değil).';
-  const parts: string[] = [];
+  if (!r.items.length && !r.uncovered.length) return say('Bu hafta için önerilecek vardiya yok: kadro kuralları karşılanmış ve haftalık hedefler dolu (ya da tanımlı değil).');
   const staffing = r.items.filter((i) => i.kind === 'STAFFING').length;
   const target = r.items.length - staffing;
-  if (staffing) parts.push(`Kadro kurallarındaki açıkları kapatmak için ${staffing} vardiya`);
-  if (target) parts.push(`haftalık hedefi dolmamış kişiler için ${target} vardiya`);
-  let text = parts.length ? `${parts.join(' ve ')} önerildi.` : 'Yeni vardiya önerilemedi.';
-  if (r.uncovered.length) text += ` ${r.uncovered.length} saat aralığında uygun kişi kalmadığı için açık kapanmadı.`;
+  const parts = [
+    staffing && target
+      ? say('Kadro kurallarındaki açıkları kapatmak için {kadro} vardiya ve haftalık hedefi dolmamış kişiler için {hedef} vardiya önerildi.', { kadro: staffing, hedef: target })
+      : staffing
+        ? say('Kadro kurallarındaki açıkları kapatmak için {n} vardiya önerildi.', { n: staffing })
+        : target
+          ? say('Haftalık hedefi dolmamış kişiler için {n} vardiya önerildi.', { n: target })
+          : say('Yeni vardiya önerilemedi.'),
+  ];
+  if (r.uncovered.length) parts.push(say('{n} saat aralığında uygun kişi kalmadığı için açık kapanmadı.', { n: r.uncovered.length }));
   const reasons = Object.entries(r.skipped)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
-    .map(([k, n]) => `${n} kez ${REJECT_LABEL[k as Reject]}`);
-  if (reasons.length) text += ` Elenen adaylar: ${reasons.join(', ')}.`;
-  return text;
+    .map(([k, n]) => say('{n} kez {neden}', { n, neden: labelText(REJECT_LABEL[k as Reject]) }));
+  if (reasons.length) parts.push(say('Elenen adaylar: {liste}.', { liste: reasons.join(', ') }));
+  return parts.join(' ');
 }

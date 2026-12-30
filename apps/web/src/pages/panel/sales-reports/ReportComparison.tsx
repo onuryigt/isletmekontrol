@@ -113,7 +113,7 @@ export function ReportSelection({ title, options, value, parents = [], onChange 
   return <Box>
     <Button size="small" aria-expanded={open} onClick={() => { setPending(productKeys(value)); setQuery(''); setOpen(!open); }}>{title} · {value ? productKeys(value).length : translate('Tümü')}</Button>
     {open && <Box role="group" aria-label={title} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 2, maxWidth: 320 }}>
-      <TextField size="small" label={title + ' ara'} value={query} onChange={e => setQuery(e.target.value)}/>
+      <TextField size="small" label={translate('{ad} ara', { ad: title })} value={query} onChange={e => setQuery(e.target.value)}/>
       <Stack direction="row">
         <Button onClick={() => setPending(visible)}>{translate('Tümünü seç')}</Button>
         <Button onClick={() => setPending([])}>{translate('Temizle')}</Button>

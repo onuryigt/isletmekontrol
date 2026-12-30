@@ -29,7 +29,7 @@ export function QuietRangeFields(props: {
   onChange: (v: { start?: string; end?: string; mode?: QuietMode }) => void;
   labelPrefix?: string;
 }) {
-  const { start, end, mode, disabled, onChange, labelPrefix = 'Sessiz saat' } = props;
+  const { start, end, mode, disabled, onChange, labelPrefix = t('Sessiz saat') } = props;
   return (
     <Stack spacing={1.5}>
       <Stack direction="row" spacing={2}>

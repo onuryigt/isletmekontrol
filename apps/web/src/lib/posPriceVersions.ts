@@ -128,12 +128,12 @@ export function lineInputProblem(v: { branchId: string | null; channel: string |
 }
 
 export function versionTitle(v: Pick<PriceVersion, 'number' | 'name'>): string {
-  return v.name ? `#${v.number} · ${v.name}` : `Versiyon #${v.number}`;
+  return v.name ? `#${v.number} · ${v.name}` : translate('Versiyon #{no}', { no: v.number });
 }
 
 /** Yüzde değişim metni: "+%12,5", "−%3", şu anki fiyat 0 ise "yeni". */
 export function pctText(pct: number | null): string {
-  if (pct === null) return 'yeni';
+  if (pct === null) return translate('yeni');
   if (pct === 0) return '%0';
   const abs = Math.abs(pct).toLocaleString(currentLocale(), { maximumFractionDigits: 1 });
   return `${pct > 0 ? '+' : '−'}%${abs}`;

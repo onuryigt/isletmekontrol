@@ -3,7 +3,7 @@
  * kalmaları ve görevleri; önceki haftayla karşılaştırma. Pazartesi sabahı
  * giden bildirim bu sayfayı geçen haftayla açar.
  */
-import { Alert, Box, Card, Chip, Stack, Table, TableBody, TableCell, TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Card, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
@@ -46,7 +46,7 @@ function Summary({ s }: { s: WeeklySummary }) {
             {a && <Figure label={translate('Çalışılan süre')} value={fmtDuration(a.workedMinutes)} />}
             {s.shifts && <Figure label={translate('Planlanan ({count} vardiya)', { count: s.shifts.count })} value={fmtDuration(s.shifts.plannedMinutes)} />}
             {a && <Figure label={translate('Çalışılan gün')} value={String(a.daysWorked)} />}
-            {a && <Figure label={translate('Geç kalma')} value={a.lateCount ? `${a.lateCount} kez` : 'Yok'} color={a.lateCount ? 'warning.main' : 'success.main'} />}
+            {a && <Figure label={translate('Geç kalma')} value={a.lateCount ? translate('{n} kez', { n: a.lateCount }) : translate('Yok')} color={a.lateCount ? 'warning.main' : 'success.main'} />}
             {a && a.absentCount > 0 && <Figure label={translate('Gelinmeyen vardiya')} value={String(a.absentCount)} color="error.main" />}
             {a && a.onLeaveCount > 0 && <Figure label={translate('İzinli gün')} value={String(a.onLeaveCount)} />}
             {a && a.breakCount > 0 && <Figure label={translate('Mola')} value={fmtDuration(a.breakMinutes)} />}
@@ -65,36 +65,38 @@ function Summary({ s }: { s: WeeklySummary }) {
       )}
       {(a || s.shifts) && (
         <Card component="section" aria-label={translate('Günler')} sx={{ p: 2 }}>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>{translate('Gün')}</TableCell>
-                <TableCell>{translate('Çalışılan')}</TableCell>
-                <TableCell>{translate('Planlanan')}</TableCell>
-                <TableCell>{translate('Not')}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {s.days.map((d) => (
-                <TableRow key={d.date}>
-                  <TableCell>
-                    {weekdayOf(d.date)} {shortDay(d.date)}
-                  </TableCell>
-                  <TableCell>{d.workedMinutes ? fmtDuration(d.workedMinutes) : '–'}</TableCell>
-                  <TableCell>{d.plannedMinutes ? fmtDuration(d.plannedMinutes) : '–'}</TableCell>
-                  <TableCell>
-                    {d.onLeave ? (
-                      <Chip size="small" label={translate('İzinli')} />
-                    ) : d.absent ? (
-                      <Chip size="small" color="error" label={translate('Gelinmedi')} />
-                    ) : d.late ? (
-                      <Chip size="small" color="warning" label={translate('Geç kalındı')} />
-                    ) : null}
-                  </TableCell>
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>{translate('Gün')}</TableCell>
+                  <TableCell>{translate('Çalışılan')}</TableCell>
+                  <TableCell>{translate('Planlanan')}</TableCell>
+                  <TableCell>{translate('Not')}</TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHead>
+              <TableBody>
+                {s.days.map((d) => (
+                  <TableRow key={d.date}>
+                    <TableCell>
+                      {weekdayOf(d.date)} {shortDay(d.date)}
+                    </TableCell>
+                    <TableCell>{d.workedMinutes ? fmtDuration(d.workedMinutes) : '–'}</TableCell>
+                    <TableCell>{d.plannedMinutes ? fmtDuration(d.plannedMinutes) : '–'}</TableCell>
+                    <TableCell>
+                      {d.onLeave ? (
+                        <Chip size="small" label={translate('İzinli')} />
+                      ) : d.absent ? (
+                        <Chip size="small" color="error" label={translate('Gelinmedi')} />
+                      ) : d.late ? (
+                        <Chip size="small" color="warning" label={translate('Geç kalındı')} />
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
         </Card>
       )}
       {t && (

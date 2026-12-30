@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createApi } from '../../api/client';
+import { API_BASE } from '../../config';
 import { currentLanguage, dateFormat, t, tx, useT } from '../../i18n';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
@@ -34,7 +35,7 @@ export interface Extras {
   suggestions: { again: { name: string; reason: string }[]; discover: { name: string; reason: string }[] };
   branches: BranchItem[];
   /** Üyenin kullanabileceği ürün paketleri; eski sunucuda yok. */
-  packages?: { id: string; name: string; items: string[]; total: number; left: number; leftToday: number; dailyLimit: number | null; expiresOn: string | null; daysLeft: number | null }[];
+  packages?: { id: string; name: string; /** Eski sunucuda yok. */ imageUrl?: string | null; items: string[]; total: number; left: number; leftToday: number; dailyLimit: number | null; expiresOn: string | null; daysLeft: number | null }[];
   profile: { birthMonth: number | null; birthDay: number | null; autoOff: boolean };
   /** k5-kapanis: ticari ileti izni; eski sunucuda yok. */
   consent?: { contactConsentAt: string | null; source: 'PANEL' | 'MEMBER' | null };
@@ -69,6 +70,7 @@ export function PackagesCard({ extras }: { extras: Extras }) {
       <Stack spacing={1.5} role="list" aria-label={t('Paketlerim')}>
         {extras.packages.map((p) => (
           <Box key={p.id} role="listitem">
+            {p.imageUrl && <Box component="img" src={API_BASE + p.imageUrl} alt="" loading="lazy" sx={{ display: 'block', width: '100%', height: 140, objectFit: 'cover', borderRadius: 2, mb: 1 }} />}
             <Stack direction="row" justifyContent="space-between" spacing={1}>
               <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{p.name}</Typography>
               <Typography fontWeight={600} sx={{ whiteSpace: 'nowrap' }}>{t('Kalan {n} / {toplam}', { n: p.left, toplam: p.total })}</Typography>

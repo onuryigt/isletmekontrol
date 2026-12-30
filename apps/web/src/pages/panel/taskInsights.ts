@@ -180,7 +180,7 @@ export function doneLine(t: Task): string {
   if (t.completedByName) parts.push(translate('{completedByName} tamamladı', { completedByName: t.completedByName }));
   if (isLateDone(t)) {
     const hours = Math.floor((Date.parse(t.completedAt!) - Date.parse(t.dueAt!)) / HOUR);
-    parts.push(`son zamandan ${spanText(hours)} sonra`);
+    parts.push(translate('son zamandan {sure} sonra', { sure: spanText(hours) }));
   } else if (t.dueAt) parts.push(translate('zamanında'));
   return parts.join(' · ');
 }

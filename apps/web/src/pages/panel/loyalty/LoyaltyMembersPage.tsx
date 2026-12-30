@@ -194,6 +194,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, activity, onCl
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
               {translate('Kart kodu {kod} · {telefon} · rıza {tarih}', { kod: m.code, telefon: m.phone ?? translate('telefon yok'), tarih: fmtDate(m.consentAt.slice(0, 10)) })}
+              {!!m.phoneVerifiedAt && ` · ${translate('telefonu {tarih} doğrulandı', { tarih: fmtDate(m.phoneVerifiedAt.slice(0, 10)) })}`}
               {m.partyId && (
                 <>
                   {' · '}
@@ -338,8 +339,9 @@ export function LoyaltyMembersPage() {
   const q = params.get('q') ?? '';
   const sort = params.get('sirala') ?? 'recent';
   const archived = params.get('arsiv') === '1';
+  const verified = ['yes', 'no'].includes(params.get('telefon') ?? '') ? params.get('telefon')! : '';
   const openId = UUID.test(params.get('uye') ?? '') ? params.get('uye') : null;
-  const list = useLoyaltyMembers({ businessId: units.businessId, q: q.trim(), archived, sort, limit: 100, ...(units.branch?.ownProgram ? { branchId: units.branch.id } : {}) });
+  const list = useLoyaltyMembers({ businessId: units.businessId, q: q.trim(), archived, sort, ...(verified ? { phoneVerified: verified } : {}), limit: 100, ...(units.branch?.ownProgram ? { branchId: units.branch.id } : {}) });
   const [creating, setCreating] = useState(false);
   const data = list.data;
   const program = units.business;
@@ -382,6 +384,13 @@ export function LoyaltyMembersPage() {
           <MenuItem value="balance">{translate('Bakiye')}</MenuItem>
           <MenuItem value="visits">{translate('Ziyaret sayısı')}</MenuItem>
         </TextField>
+        {(data?.phoneVerification || verified) && !data?.searchOnly && (
+          <TextField select size="small" label={translate('Telefon')} value={verified} onChange={(e) => setParam('telefon', e.target.value)} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{translate('Hepsi')}</MenuItem>
+            <MenuItem value="yes">{translate('Doğrulanmış')}</MenuItem>
+            <MenuItem value="no">{translate('Doğrulanmamış')}</MenuItem>
+          </TextField>
+        )}
         <FormControlLabel control={<Switch checked={archived} onChange={(e) => setParam('arsiv', e.target.checked ? '1' : '')} />} label={translate('Arşivdekiler')} />
       </Stack>
       {(units.scope.isPending || list.isPending) && <Loading />}
@@ -399,7 +408,7 @@ export function LoyaltyMembersPage() {
       {data &&
         !data.searchOnly &&
         (data.items.length === 0 ? (
-          <EmptyState title={q ? translate('Aramaya uyan üye yok') : archived ? translate('Arşivde üye yok') : translate('Henüz üye yok')} text={q || archived ? undefined : translate('İlk üyeyi kaydedin. Satış alımında müşteri telefonu ya da kart kodu gelirse puan kendiliğinden işlenir.')} />
+          <EmptyState title={q ? translate('Aramaya uyan üye yok') : verified ? translate('Bu süzgece uyan üye yok') : archived ? translate('Arşivde üye yok') : translate('Henüz üye yok')} text={q || archived || verified ? undefined : translate('İlk üyeyi kaydedin. Satış alımında müşteri telefonu ya da kart kodu gelirse puan kendiliğinden işlenir.')} />
         ) : (
           <TableContainer component={Card}>
             <Table size="small" aria-label={translate('Üyeler')}>
@@ -425,7 +434,10 @@ export function LoyaltyMembersPage() {
                         {m.partyName ? ` · ${m.partyName}` : ''}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>{m.phone ?? '–'}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>
+                      {m.phone ?? '–'}
+                      {!!m.phoneVerifiedAt && <Typography variant="caption" color="success.main" component="div">{translate('Doğrulanmış')}</Typography>}
+                    </TableCell>
                     <TableCell align="right" sx={NUM}>
                       {balanceLabel(program?.programType, m.balance, currency)}
                     </TableCell>

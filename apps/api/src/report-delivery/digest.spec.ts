@@ -1,3 +1,4 @@
+import type { StockPeriodRow } from '../stock/stock-digest';
 import { addDays, chartAttachmentName, chartSeries, type DigestData, digestSheets, nextRunAt, periodFor, renderDigest, salesChartSvg, scheduleLabel, SECTION_KEYS, validTimeZone, zonedInstant } from './digest';
 
 const IST = 'Europe/Istanbul';
@@ -178,5 +179,38 @@ describe('stok bölümleri', () => {
     const hidden: DigestData = { ...base, hidden: ['totals', 'stockCritical'] };
     expect(renderDigest(input, hidden).text).not.toMatch(/ciro|kritik|satış kaydı/i);
     expect(digestSheets(input, hidden).map((s) => s.name)).toEqual(['Eldeki stok']);
+  });
+});
+
+describe('dönemin stok bölümleri', () => {
+  const totals = { net: 0, gross: 0, receipts: 0, avgBasket: 0, discount: 0, cancelledCount: 0, cancelledTotal: 0, returnCount: 0 };
+  const row = (name: string, over: Partial<StockPeriodRow>): StockPeriodRow => ({ business: 'Kafe', branch: 'Merkez', name, code: name, category: 'Kuru', unit: 'kg', sold: 0, waste: 0, counted: 0, usedValue: 0, countedValue: 0, currency: 'TRY', ...over });
+  const data: DigestData = {
+    period: { from: '2026-12-01', to: '2026-12-31' }, compare: null, totals, branches: [], products: [], categories: [], payments: [], hours: [],
+    stockPeriod: [
+      row('Un', { sold: 3, waste: 0.5, counted: -1.5, usedValue: 5000, countedValue: -1500 }),
+      row('Süt', { sold: 10, counted: 2, usedValue: 8000, countedValue: 2000 }),
+      row('Tuz', { waste: 1, usedValue: null }),
+      row('Şeker', { counted: -1, usedValue: null, countedValue: null }),
+    ],
+  };
+  const input = { name: 'Stok', sections: ['stockUsage' as const, 'stockCounts' as const], scopeLabel: 'x', appName: 'Panel', link: 'l' };
+
+  it('tüketim satış, zayi ve sayım farkından oluşur; tutarı bilinmeyen ürün toplama girmez', () => {
+    const { text } = renderDigest(input, data);
+    const [usage, counts] = [text.slice(text.indexOf('STOK TÜKETİMİ'), text.indexOf('SAYIM FARKLARI')), text.slice(text.indexOf('SAYIM FARKLARI'))].map((x) => x.split('\n').map((l) => l.trim()));
+    expect(usage.slice(1, 6)).toEqual(['Toplam · fiyatı bilinmeyen 2 ürün hariç · 130,00 TL', 'Merkez · Süt · 8 kg · 80,00 TL', 'Merkez · Un · 5 kg · 50,00 TL', 'Merkez · Şeker · 1 kg · —', 'Merkez · Tuz · 1 kg · —']);
+    // En çok eksilen önce; sayımda farkı olmayan ürün yazılmaz.
+    expect(counts.slice(1, 5)).toEqual(['Toplam · fiyatı bilinmeyen 1 ürün hariç · 5,00 TL', 'Merkez · Un · -1,5 kg · -15,00 TL', 'Merkez · Süt · +2 kg · 20,00 TL', 'Merkez · Şeker · -1 kg · —']);
+    expect(text).not.toContain('satış kaydı');
+  });
+
+  it('ekte iki sayfa vardır; dönemde hareket yoksa söylenir', () => {
+    const sheets = digestSheets(input, data);
+    expect(sheets.map((s) => s.name)).toEqual(['Stok tüketimi', 'Sayım farkları']);
+    expect(sheets[0].rows[2].slice(6)).toEqual([3, 0.5, 1.5, 5, 50, 'TRY']);
+    const none = renderDigest(input, { ...data, stockPeriod: [] }).text;
+    expect(none).toContain('Bu dönemde stok tüketimi yok.');
+    expect(none).toContain('Bu dönemde sayım farkı yok.');
   });
 });

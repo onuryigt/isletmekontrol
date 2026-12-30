@@ -23,6 +23,8 @@ Kâr, marj ve maliyet üzerine kâr artık her yerde **KDV hariç** satış fiya
 
 Aynı iki alan `GET /stock/costs/:id`, `GET /stock/costs/export` (dosyaya "Hedef marj" ve "Önerilen fiyat" sütunları) ve `POST /stock/recipes/preview` gövdesinde de vardır.
 
+`GET /stock/costs/:id?branchId=…`: üstte listedeki `branchCost`, `branchDifference`, `branchPricedIngredients`; satırlarda `branchUnitCost`, `branchCost` ve `branchPriced` (`false`: şube bu malzemeyi almamış, işletmenin fiyatı kullanıldı). Şubenin maliyetini göremeyene 403, başka işletmenin şubesinde 404. Alanlar yoksa sunucu eskidir.
+
 ```json
 { "id": "…", "kind": "MENU", "name": "Dana ızgara", "cost": 2500, "incomplete": false,
   "salePrice": 11000, "taxRateBp": 1000, "netPrice": 10000, "grossProfit": 7500, "margin": 75, "markup": 300,

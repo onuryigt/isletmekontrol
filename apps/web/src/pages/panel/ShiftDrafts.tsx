@@ -64,7 +64,7 @@ export interface DraftIssue {
 }
 
 const EXTRA_ISSUE_LABEL: Record<string, string> = { DAILY_HOURS: tx('Günlük süre'), WORK_DAY: tx('Çalışma günü') };
-const draftIssueLabel = (i: DraftIssue): string | null => issueLabel({ ...i, kind: i.kind as ShiftIssueKind }) ?? EXTRA_ISSUE_LABEL[i.kind] ?? null;
+const draftIssueLabel = (i: DraftIssue): string | null => issueLabel({ ...i, kind: i.kind as ShiftIssueKind }) ?? (EXTRA_ISSUE_LABEL[i.kind] ? translate(EXTRA_ISSUE_LABEL[i.kind]!) : null);
 
 /** Taslak hücresindeki rozet: en ağır sorun belirler. Sorun yoksa null. */
 export function draftBadge(issues: DraftIssue[] | null | undefined): { tone: 'crit' | 'warn'; text: string; detail: string } | null {
