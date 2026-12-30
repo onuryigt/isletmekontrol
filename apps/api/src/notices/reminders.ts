@@ -121,6 +121,7 @@ export const NOTICE_KINDS = {
   TASK_OVERDUE: 'Görevin süresi geçti',
   TASK_DIGEST: 'Akşam görev özeti',
   OPEN_TICKET: 'Gün bitti, adisyon açık kaldı',
+  LONG_OPEN_TICKET: 'Adisyon uzun süredir açık',
 } as const;
 export type NoticeKind = keyof typeof NOTICE_KINDS;
 export const NOTICE_KIND_CODES = Object.keys(NOTICE_KINDS) as NoticeKind[];

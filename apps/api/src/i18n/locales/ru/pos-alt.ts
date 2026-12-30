@@ -856,6 +856,10 @@ const sozluk: Record<string, string> = {
   "Bu e-postayı rezervasyon isterken adresinizi yazdığınız için aldınız. Adresiniz ziyaretten bir gün sonra silinir.": "Вы получили это письмо, потому что указали свой адрес при запросе брони. Адрес удаляется через день после визита.",
   "Rezervasyon: {isletme}": "Бронь: {isletme}",
   "Takvim dosyası rezervasyon onaylanınca iner.": "Файл календаря доступен после подтверждения брони.",
+  "Uzun açık adisyon eşiği 30 dakika ile 48 saat arasında olmalı.": "Порог долго открытого счёта должен быть от 30 минут до 48 часов.",
+  "Adisyon uzun süredir açık": "Счёт давно открыт",
+  "{n} adisyon {saat} saatten uzun süredir açık: {şube}": "Открыты более {saat} ч: счетов {n}, {şube}",
+  "{n} adisyon {dakika} dakikadan uzun süredir açık: {şube}": "Открыты более {dakika} мин: счетов {n}, {şube}",
 };
 
 export default sozluk;

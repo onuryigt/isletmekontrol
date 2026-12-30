@@ -130,6 +130,7 @@ export interface PosSettingsValues {
   colorBase: ColorBase;
   /** C·P3-17: "uzun süre açık" adisyon eşiği (dk), 60–2880. */
   staleMinutes: number;
+  staleNotice: boolean;
 }
 export type PayStep =
   | { type: 'DISCOUNT'; discountId: string }
@@ -211,6 +212,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
+  staleNotice: true,
   averageExcludesAccountAndTreat: false,
 };
 
@@ -243,6 +245,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'showWaiterOnCard', label: tx('Masa kartında garson adı'), group: tx('Masa') },
   { key: 'colorRules', label: tx('Renk zamanlayıcısı'), hint: tx('Süre aşılınca masa kutusunda "72 dk sipariş yok" gibi bir yazı çıkar. Kasada kutunun rengi yalnız boş, dolu ve hesap istedi durumunu gösterir. Bölüm kendi süresini tanımlayabilir.'), group: tx('Masa') },
   { key: 'staleMinutes', label: tx('Uzun açık adisyon uyarısı'), hint: tx('Bu süreden uzun açık kalan adisyon masa kartında ve açık adisyonlarda uyarıyla işaretlenir ("Uyarılı" süzgeci).'), group: tx('Masa') },
+  { key: 'staleNotice', label: tx('Uzun açık adisyonu yöneticiye bildir'), hint: tx('Adisyon işletmenin uzun açık adisyon süresini aşınca şubenin yöneticisine gün içinde bir kez bildirim gider. Gün sonu bildirimi ayrıca sürer.'), group: tx('Masa') },
   { key: 'colorBase', label: tx('Renk zamanlayıcısı neye göre saysın'), hint: tx('Son siparişten: masa yeni sipariş verince süre sıfırlanır. Hesap isteyen masada bekleme yazısı çıkmaz.'), group: tx('Masa') },
   { key: 'layout', label: tx('Ekran yerleşimi'), group: tx('Cihaz') },
   { key: 'showImages', label: tx('Ürün görseli göster'), hint: tx('Satış ekranında ürün kartlarındaki fotoğrafları gösterir.'), group: tx('Cihaz') },
@@ -707,7 +710,7 @@ export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
 };
 
 /** C·P3-17: eşik seçenekleri (dk) ve etiket. */
-export const STALE_CHOICES = [120, 240, 360, 480, 720, 960, 1440, 2880] as const;
+export const STALE_CHOICES = [30, 45, 60, 90, 120, 240, 360, 480, 720, 960, 1440, 2880] as const;
 export const staleText = (min: number) => (min % 60 ? durationText(min) : translate('{n} saat', { n: min / 60 }));
 /** Uyarı metni; uzun açık eşiği ayardan. */
 export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w === 'PAYMENT_CONFLICT' ? translate('Ödeme') + ' · ' + translate(TICKET_WARNING_LABEL[w]) : w !== 'STALE' ? translate(TICKET_WARNING_LABEL[w]) : staleMin % 60 ? translate('{durationText} üstü açık', { durationText: durationText(staleMin) }) : translate('{deger} saatten uzun açık', { deger: staleMin / 60 }));

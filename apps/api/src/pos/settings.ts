@@ -177,6 +177,8 @@ export interface PosSettingsValues {
    * kartında ve açık adisyonlarda uyarı rozeti; panel dikkat listesi POS-8.
    */
   staleMinutes: number;
+  /** Yalnız işletme katmanında: adisyon eşikten uzun açık kalınca şubenin yöneticisine bildirim gider. */
+  staleNotice: boolean;
   /**
    * Yalnız işletme katmanında: cari hesaba yazılan ve tamamı ikram edilen
    * adisyonlar anasayfadaki ortalama sepete katılmaz (ciroya katılmaya devam eder).
@@ -257,6 +259,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
+  staleNotice: true,
   averageExcludesAccountAndTreat: false,
 };
 
@@ -275,8 +278,8 @@ export class SettingsError extends Error {
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const MAX_LOCK_SEC = 3600;
-/** Uzun açık adisyon eşiği sınırları (dk): 1–48 saat. */
-export const STALE_MIN = 60;
+/** Uzun açık adisyon eşiği sınırları (dk): 30 dakika–48 saat. */
+export const STALE_MIN = 30;
 export const STALE_MAX = 2880;
 
 /** Renk kuralları: 1–10 kural, dakika 0–1440 tekil, renk #RRGGBB; dakikaya göre sıralı döner. */
@@ -446,7 +449,7 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
       }
       out[key] = v;
     } else if (key === 'staleMinutes') {
-      if (!Number.isInteger(v) || (v as number) < STALE_MIN || (v as number) > STALE_MAX) throw new SettingsError(tmsg('Uzun açık adisyon eşiği 1 ile 48 saat arasında olmalı.'));
+      if (!Number.isInteger(v) || (v as number) < STALE_MIN || (v as number) > STALE_MAX) throw new SettingsError(tmsg('Uzun açık adisyon eşiği 30 dakika ile 48 saat arasında olmalı.'));
       out[key] = v;
     } else if (ENUMS[key]) {
       if (typeof v !== 'string' || !ENUMS[key]!.includes(v)) throw new SettingsError(tmsg('Geçersiz değer: {key}', { key: k }));
@@ -483,7 +486,7 @@ export function effectiveSettings(layers: { business?: unknown; profile?: unknow
     const layer = readLayer(layers[name]);
     for (const [k, v] of Object.entries(layer)) {
       if (name !== 'terminal' && k === 'marketplaceWatch') continue;
-      if (name !== 'business' && (isBusinessOnly(k) || k === 'averageExcludesAccountAndTreat')) continue;
+      if (name !== 'business' && (isBusinessOnly(k) || k === 'averageExcludesAccountAndTreat' || k === 'staleNotice')) continue;
       (values as unknown as Record<string, unknown>)[k] = v;
       source[k as SettingKey] = name;
     }
