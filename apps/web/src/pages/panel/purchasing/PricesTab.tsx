@@ -17,6 +17,7 @@ import { fmtUnitCost, type LookupProduct, stockQs, type UnitRef, useProductLooku
 import { DayField, Filters, ImportDialog, MoneyField, ProductPicker, SearchField, todayKey, unitsOfFamily, useUrlParam } from '../stock/common';
 import { type Column, ResponsiveTable, SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
+import { QuoteRequestDialog } from './QuoteRequestDialog';
 import { t, tx } from '../../../i18n';
 
 const STATUS_FILTERS: { key: SupplierPriceStatus | 'ALL'; label: string }[] = [
@@ -54,6 +55,7 @@ export function PricesTab({ ctx }: { ctx: PurchasingCtx }) {
   const [status, setStatus] = useUrlParam('durum', 'ACTIVE');
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [editing, setEditing] = useState<SupplierPrice | null>(null);
   const [removing, setRemoving] = useState<SupplierPrice | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -127,6 +129,11 @@ export function PricesTab({ ctx }: { ctx: PurchasingCtx }) {
           <ToggleButton sx={{ minHeight: 44, px: 2 }} value="liste">{t('Fiyat listesi')}</ToggleButton>
           <ToggleButton sx={{ minHeight: 44, px: 2 }} value="karsilastir">{t('Karşılaştır')}</ToggleButton>
         </ToggleButtonGroup>
+        {writable.length > 0 && meta.acceptsQuoteRequest && (
+          <Button variant="outlined" onClick={() => setAsking(true)}>
+            {t('Teklif iste')}
+          </Button>
+        )}
         {writable.length > 0 && meta.acceptsPriceImport && (
           <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImporting(true)}>
             {t('Dosyadan al')}
@@ -184,6 +191,7 @@ export function PricesTab({ ctx }: { ctx: PurchasingCtx }) {
           </Typography>
         </>
       )}
+      {asking && <QuoteRequestDialog ctx={ctx} businesses={writable} onClose={() => setAsking(false)} />}
       {importing && <ImportPricesDialog ctx={ctx} businesses={writable} supplierId={supplier} onClose={() => setImporting(false)} />}
       {adding && (
         <AddPricesDialog

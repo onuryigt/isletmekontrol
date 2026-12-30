@@ -301,9 +301,12 @@ export class SupplierPricesService {
       const supplier = await this.purchasing.supplier(tx, q.businessId, q.supplierId);
       const business = await tx.business.findUniqueOrThrow({ where: { id: q.businessId }, select: { timezone: true } });
       const today = todayIn(business.timezone);
-      const priced = await tx.supplierPrice.findMany({ where: { businessId: q.businessId, supplierId: supplier.id, archivedAt: null }, select: { productId: true }, distinct: ['productId'] });
-      const ordered = await tx.purchaseOrderLine.findMany({ where: { order: { businessId: q.businessId, supplierId: supplier.id } }, select: { productId: true }, distinct: ['productId'] });
-      const ids = [...new Set([...priced, ...ordered].map((x) => x.productId))];
+      const known = async () => {
+        const priced = await tx.supplierPrice.findMany({ where: { businessId: q.businessId, supplierId: supplier.id, archivedAt: null }, select: { productId: true }, distinct: ['productId'] });
+        const ordered = await tx.purchaseOrderLine.findMany({ where: { order: { businessId: q.businessId, supplierId: supplier.id } }, select: { productId: true }, distinct: ['productId'] });
+        return [...new Set([...priced, ...ordered].map((x) => x.productId))];
+      };
+      const ids = q.productIds?.length ? q.productIds : await known();
       const products = await tx.stockProduct.findMany({
         where: { businessId: q.businessId, archivedAt: null, ...(ids.length ? { id: { in: ids } } : {}) },
         select: { id: true, code: true, name: true, unitId: true, displayUnitId: true, barcodes: { select: { barcode: true }, take: 1 } },
@@ -315,7 +318,7 @@ export class SupplierPricesService {
       return {
         supplier,
         rows: products.map((p) => {
-          const price = book.on(supplier.id, p.id, today);
+          const price = q.blank === 'true' ? null : book.on(supplier.id, p.id, today);
           return { code: p.code, supplierCode: '', barcode: p.barcodes[0]?.barcode ?? '', name: p.name, unit: units.get(price?.unitId ?? p.displayUnitId ?? p.unitId)?.abbreviation ?? '', unitPrice: price ? Number(price.unitPrice) / 100 : '', note: '' };
         }),
       };

@@ -49,6 +49,7 @@ Yetki: görmek `STOCK_VIEW` ya da `STOCK_MANAGE` (işletmenin bir şubesi yeter)
 `GET /purchasing/meta` → `acceptsPriceImport: true` ise vardır; bu alan yoksa düğmeyi göstermeyin.
 
 - `GET /purchasing/prices/template?businessId=…&supplierId=…&format=xlsx|csv`: tedarikçiye doldurtulacak dosya. Tedarikçinin geçerli fiyatları satır olarak gelir.
+- Teklif isteme (`meta.acceptsQuoteRequest: true`): aynı adrese `productIds` (virgülle, en çok 100) ve `blank=true` eklenir. Yalnız o ürünler gelir, fiyat sütunu boştur; tedarikçi şimdiki fiyatı görmez.
 - `POST /purchasing/prices/import` (yanıt `200`):
 
 ```json

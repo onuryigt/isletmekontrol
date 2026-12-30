@@ -54,6 +54,10 @@ export class PriceTemplateQueryDto {
   @IsUUID() businessId!: string;
   @IsUUID() supplierId!: string;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+  /** Yalnız bu ürünler (teklif istenenler). */
+  @IsOptional() @Transform(list) @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) productIds?: string[];
+  /** `true`: fiyat sütunu boş gelir; teklif istenen tedarikçi şimdiki fiyatı görmez. */
+  @IsOptional() @IsIn(['true', 'false']) blank?: 'true' | 'false';
 }
 
 export class UpdateSupplierPriceDto {

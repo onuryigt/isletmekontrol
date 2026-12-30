@@ -173,6 +173,12 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     expect(lines[0]).toContain('Birim fiyat (TL, KDV hariç)');
     expect(lines).toHaveLength(4);
     expect(file.text).toContain('Un');
+    // Teklif isteme: yalnız seçilen ürünler, şimdiki fiyat yazmadan.
+    const ask = await api().get('/purchasing/prices/template').query({ businessId: A.businessId, supplierId: liste, format: 'csv', blank: 'true', productIds: [un, seker].join(',') }).expect(200);
+    const asked = ask.text.trim().split(/\r?\n/);
+    expect(asked).toHaveLength(3);
+    expect(ask.text).toContain('Şeker');
+    expect(ask.text).not.toMatch(/\b30\b|30,00/);
 
     await send(rows, {}, branchUser).expect(403);
     await api(B, B).post('/purchasing/prices/import').send({ businessId: A.businessId, supplierId: liste, dryRun: true, rows: [{ name: 'Un', unitPrice: 1 }] }).expect((r) => expect([403, 404]).toContain(r.status));

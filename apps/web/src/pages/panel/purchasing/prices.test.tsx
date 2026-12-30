@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type OrderMail, type PriceComparison, type PurchaseOrder, type PurchasingMeta, type SupplierPrice, unitPriceInput, unitPriceOf } from '../../../lib/purchasing';
 import { BRANCH_ID, BUSINESS_ID, gate, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
+import { quoteMailto } from './QuoteRequestDialog';
 import { baseRoutes, lookup, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
 
 const SUP_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -93,6 +94,44 @@ describe('fiyat listesini dosyadan alma', () => {
     renderApp(`${PATH}?sekme=fiyatlar`, { ...signedIn, routes: routes({ 'GET /purchasing/prices': { items: [price()], count: 1, truncated: false } }) });
     expect(await screen.findByRole('button', { name: 'Fiyat ekle' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Dosyadan al' })).toBeNull();
+  });
+});
+
+describe('teklif isteme', () => {
+  it('seçilen ürün ve tedarikçilerle ileti hazırlar; şimdiki fiyatı yazmaz', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}?sekme=fiyatlar`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/prices': { items: [price()], count: 1, truncated: false }, 'GET /purchasing/prices/template': reply(500, { message: 'Dosya hazırlanamadı.' }) }, meta({ acceptsQuoteRequest: true })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Teklif iste' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Fiyat teklifi iste' });
+    await user.click(within(dialog).getByRole('button', { name: 'İletiyi hazırla' }));
+    expect(await within(dialog).findByText('En az bir ürün ekleyin.')).toBeInTheDocument();
+    await user.click(await within(dialog).findByRole('combobox', { name: '1. ürün' }));
+    const first = (await screen.findAllByRole('option'))[0];
+    await user.click(first);
+    await user.type(within(dialog).getByLabelText('Yaklaşık miktar'), '100');
+    await user.click(within(dialog).getByRole('button', { name: 'İletiyi hazırla' }));
+    expect(await within(dialog).findByText('En az bir tedarikçi seçin.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Değirmen' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Toptancı' }));
+    await user.click(within(dialog).getByRole('button', { name: 'İletiyi hazırla' }));
+    const body = (await within(dialog).findByLabelText('İleti metni')) as HTMLTextAreaElement;
+    expect(body.value).toMatch(/yaklaşık 100 /);
+    expect(body.value).toContain('Yılmaz Kafe');
+    expect(body.value).not.toMatch(/₺|TL/);
+    expect(within(dialog).getByRole('link', { name: 'Değirmen için e-posta aç' })).toHaveAttribute('href', expect.stringMatching(/^mailto:siparis@degirmen\.test\?subject=/));
+    expect(within(dialog).queryByRole('link', { name: /Toptancı/ })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Doldurulacak dosyayı indir' }));
+    expect(await within(dialog).findByText('Dosya hazırlanamadı.')).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.path.startsWith('/purchasing/prices/template'))).toHaveLength(1);
+  });
+
+  it('uzun metin e-posta bağlantısına sığmazsa yalnız konu yazılır', () => {
+    expect(quoteMailto('a@b.test', 'Konu', 'kısa').bodyIncluded).toBe(true);
+    const long = quoteMailto('a@b.test', 'Konu', 'ş'.repeat(1000));
+    expect(long).toEqual({ href: 'mailto:a@b.test?subject=Konu', bodyIncluded: false });
   });
 });
 

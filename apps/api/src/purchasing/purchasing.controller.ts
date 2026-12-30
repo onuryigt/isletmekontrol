@@ -61,7 +61,7 @@ export class PurchasingController {
 
   @Get('meta')
   async meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
-    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, acceptsPriceImport: true, acceptsInvoiceLinks: true, acceptsRejected: true, orderMail: this.mails.availability(await requestLanguage()) };
+    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, acceptsPriceImport: true, acceptsQuoteRequest: true, acceptsInvoiceLinks: true, acceptsRejected: true, orderMail: this.mails.availability(await requestLanguage()) };
   }
 
   @Put('settings')
