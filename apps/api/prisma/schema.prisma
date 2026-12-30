@@ -15316,6 +15316,9 @@ model MobileRating {
   refId         String    @map("ref_id") @db.Uuid
   branchId      String?   @map("branch_id") @db.Uuid
   stars         Int
+  /// İsteğe bağlı ayrı puanlar (1-5): ürün ve servis.
+  productStars  Int?      @map("product_stars")
+  serviceStars  Int?      @map("service_stars")
   comment       String?
   reply         String?
   repliedAt     DateTime? @map("replied_at")

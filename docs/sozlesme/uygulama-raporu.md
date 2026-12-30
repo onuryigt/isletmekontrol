@@ -66,6 +66,8 @@ Satırlar `groups`, son satır "Toplam" (`current`). Başlıklar istek dilindedi
 ```
 
 - `average`, `count` ve `distribution` dönemin ve şubenin **bütün** kayıtlarındandır; `maxStars` bunları değiştirmez. Listenin satır sayısı `total`dır.
+- `parts: { "product": { "average": 4.2, "count": 80 }, "service": { … } }`: ayrı puanların ortalaması yalnız onu veren kayıtlardandır, hiç yoksa `average` boştur. Satırda `productStars`, `serviceStars` (boş olabilir) ve `products` (fişin ürünleri, en çok 8 ad; kişinin o şubede `SALES_VIEW` yetkisi yoksa boş).
+- Üye: `GET /mobile-app/extras` yanıtında `rateParts: true` varsa `POST /mobile-app/ratings` gövdesine isteğe bağlı `productStars` ve `serviceStars` (1-5) eklenir. Genel puan (`stars`) yine zorunludur. Göç: `20270301284400_urun_ve_servis_puani`.
 - Tarih verilmezse bütün zamandır; sayfa verilmezse son 200 kayıt gelir.
 - `receipt` boşsa kaydın siparişi ya da satışı bulunamamıştır. `link` boşsa sipariş henüz ödenmemiştir ya da kişinin o şubede `SALES_VIEW` yetkisi yoktur: bağlantı gösterilmez.
 

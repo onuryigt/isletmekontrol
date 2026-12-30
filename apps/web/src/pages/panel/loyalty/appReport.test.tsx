@@ -119,6 +119,15 @@ describe('uygulama değerlendirmeleri', () => {
     await waitFor(() => expect(paths().at(-1)).toContain('branchId=y'));
   });
 
+  it('ürün ve servis puanını ayrı gösterir, satırda alınan ürünleri yazar', async () => {
+    get.mockResolvedValue({ ...list, parts: { product: { average: 3.5, count: 12 }, service: { average: 4.8, count: 9 } }, items: [{ ...items[0], productStars: 1, serviceStars: 5, products: ['Çorba', 'Pide'] }, { ...items[1], productStars: null, serviceStars: null, products: [] }] });
+    mount(<RatingsTab businessId="b1" />);
+    expect(await screen.findByRole('region', { name: 'Ürünlere verilen puan' })).toHaveTextContent('3,5');
+    expect(screen.getByRole('region', { name: 'Servise verilen puan' })).toHaveTextContent('4,8');
+    expect(screen.getByText('Ürün 1 · Servis 5')).toBeInTheDocument();
+    expect(screen.getByText('Çorba, Pide')).toBeInTheDocument();
+  });
+
   it('eski sunucuda süzgeç göndermez, düşük yıldızı gelen kayıtlardan seçer; yanıt gönderir', async () => {
     get.mockResolvedValue({ average: 3, count: 2, items: items.map(({ receipt: _x, ...r }) => r) });
     mount(<RatingsTab businessId="b1" branches={[{ id: 'x', name: 'Merkez' }, { id: 'y', name: 'Sahil' }]} />);

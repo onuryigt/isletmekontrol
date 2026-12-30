@@ -201,3 +201,17 @@ export async function ratingReceipts(tx: Tx, businessId: string, tz: string, row
       WHERE s.business_id = ${businessId}::uuid AND s.id = ANY(${refs('VISIT')}::uuid[])`);
   return new Map(found.map((f) => [f.ref, { saleId: f.sale_id, ticketId: f.ticket_id, receiptNo: f.receipt_no, ticketNumber: f.number }]));
 }
+
+const RATING_PRODUCTS = 8;
+
+/** Değerlendirilen fişlerin ürünleri, alınış sırasıyla; fiş başına en çok 8 ayrı ad. */
+export async function ratingProducts(tx: Tx, saleIds: string[]) {
+  const out = new Map<string, string[]>();
+  if (!saleIds.length) return out;
+  for (const i of await tx.saleItem.findMany({ where: { saleId: { in: saleIds } }, orderBy: { lineNo: 'asc' }, select: { saleId: true, name: true } })) {
+    const names = out.get(i.saleId) ?? [];
+    if (names.length < RATING_PRODUCTS && !names.includes(i.name)) names.push(i.name);
+    out.set(i.saleId, names);
+  }
+  return out;
+}
