@@ -1,0 +1,89 @@
+/** Kesintili karışık gün: iki kasa rastgele kopar, kuyruk parça parça, yinelenerek ve yanıtı kaybolarak gider. */
+import { randomUUID } from 'node:crypto';
+import { Pos5, pos5Setup } from './pos5-kit';
+jest.setTimeout(900_000);
+const SEED = Number(process.env.TOHUM ?? 1);
+let x = SEED * 2654435761 >>> 0;
+const rnd = () => { x = (x + 0x6d2b79f5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const int = (a: number, b: number) => a + Math.floor(rnd() * (b - a + 1));
+const pick = <T,>(a: T[]) => a[int(0, a.length - 1)];
+type Op = { kind: 'OPEN' | 'COMMAND'; ticketId?: string; body: any; tries: number };
+describe('kesintili gün', () => {
+  let k: Pos5;
+  beforeAll(async () => { k = await pos5Setup('Kesintili Gün', ['FINANCE', 'SALES']); });
+  afterAll(() => k?.close());
+  it('para ve ürün tutar', async () => {
+    const api = () => k.kit.api(k.A); const b = { businessId: k.A.businessId };
+    const till = (await api().post(`/pos-admin/drawers/${k.A.branchId}/tills`).send({ name: 'Bahçe kasası' }).expect(201)).body;
+    const dev = await k.kit.pairedTerminal(k.A, k.A.branchId, 'Bahçe'); await api().patch('/pos/terminals/' + dev.id).send({ drawerId: till.id }).expect(200);
+    const G = k.kit.terminal(dev.deviceToken, await k.kit.login(dev.deviceToken, k.manager.membershipId, '8642')); const main = k.M();
+    await main.get('/pos/day-end').expect(200); const side = (await G.post(`/pos/drawers/${till.id}/open`).send({ opening: 0 }).expect(200)).body;
+    await api().put('/pos/settings').send({ ...b, offline: { enabled: true, allowCash: true, allowOps: true } }).expect(200);
+    const price: Record<string, number> = { [k.items.cay]: 2_000, [k.items.kebap]: 30_000, [k.items.tatli]: 10_000 };
+    const reason = (await main.get('/pos/terminal/ops').expect(200)).body.reasons.DISCOUNT.find((r: any) => !r.needsNote).name;
+    const codes: Record<string, number> = {}; const say = (c: string) => { codes[c] = (codes[c] ?? 0) + 1; };
+    const tickets = new Set<string>(); const items = new Map<string, number>(); // clientOpId → adet (kabul edilen)
+    const cashIn = new Map<string, { amount: number; who: any; fate?: string }>(); const open: string[] = []; const err: string[] = [];
+    const view = async (id: string) => { const r = await main.get('/pos/tickets/' + id); return r.status === 200 ? r.body : null; };
+    const online = async (who: any, t: any, body: any) => { const op = randomUUID(); const r = await who.post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: op, version: t.version, ...body }); say(`internet ${body.type} ${r.status === 200 ? 'ok' : r.body.code}`); if (r.status === 200 && body.type === 'ADD_ITEM') items.set(op, body.quantity); if (r.status === 200 && body.type === 'PAY') cashIn.set(op, { amount: body.amount ?? t.remaining, who, fate: 'internet' }); return r.status === 200 ? r.body.ticket : t; };
+    const newOnline = async (who: any) => { let t = (await who.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket; tickets.add(t.id); for (let i = int(1, 3); i > 0; i--) t = await online(who, t, { type: 'ADD_ITEM', menuItemId: pick(Object.keys(price)), quantity: int(1, 3) }); await who.post(`/pos/tickets/${t.id}/unlock`).expect(200); open.push(t.id); };
+    for (let round = 0; round < Number(process.env.ADET ?? 8); round++) {
+      for (let i = int(1, 3); i > 0; i--) await newOnline(rnd() < 0.5 ? main : G);
+      const outage = async (who: any, name: string) => {
+        const q: Op[] = []; const local = new Map<string, { version: number; total: number; paid: number; disc: boolean; status: string }>();
+        for (const id of open.filter(() => rnd() < 0.5).slice(0, 3)) { const v = await view(id); if (v?.status === 'OPEN') local.set(id, { version: v.version, total: v.total, paid: v.paidTotal, disc: (v.discountTotal ?? 0) > 0, status: 'OPEN' }); }
+        const at = () => new Date(Date.now() - 1000).toISOString();
+        const push = (id: string, body: any) => { const l = local.get(id)!; q.push({ kind: 'COMMAND', ticketId: id, tries: 0, body: { clientOpId: randomUUID(), version: l.version++, offline: true, clientAt: at(), ...body } }); };
+        for (let i = int(4, 14); i > 0; i--) {
+          const live = [...local].filter(([, l]) => l.status === 'OPEN');
+          if (!live.length || rnd() < 0.25) { const id = randomUUID(); tickets.add(id); q.push({ kind: 'OPEN', tries: 0, body: { clientOpId: randomUUID(), id, offline: true, clientAt: at(), tempNumber: 1 } }); local.set(id, { version: 1, total: 0, paid: 0, disc: false, status: 'OPEN' }); const m = pick(Object.keys(price)); const n = int(1, 3); push(id, { type: 'ADD_ITEM', menuItemId: m, quantity: n }); local.get(id)!.total += price[m] * n; continue; }
+          const [id, l] = pick(live); const r = rnd();
+          if (r < 0.4 && !l.disc) { const m = pick(Object.keys(price)); const n = int(1, 3); push(id, { type: 'ADD_ITEM', menuItemId: m, quantity: n }); l.total += price[m] * n; }
+          else if (r < 0.55 && !l.disc && !l.paid && l.total > 0) { const a = Math.round(l.total / 10); push(id, { type: 'DISCOUNT', discountType: 'PERCENT', discountValue: 1000, reason, offlineAmount: a }); l.total -= a; l.disc = true; }
+          else if (l.total > l.paid) { const rem = l.total - l.paid; const full = rnd() < 0.65 || rem < 1000; const amount = full ? rem : int(1, Math.floor(rem / 100)) * 100; push(id, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount, expectedRemaining: rem, tendered: amount + int(0, 3) * 1000 }); cashIn.set(q.at(-1)!.body.clientOpId, { amount, who: name }); l.paid += amount; if (l.paid >= l.total) l.status = 'PAID'; }
+        }
+        // Bu arada öteki kasa aynı masalara dokunur.
+        const other = who === main ? G : main;
+        for (const id of local.keys()) if (rnd() < 0.3) { let v = await view(id); if (v?.status !== 'OPEN') continue; v = rnd() < 0.5 ? await online(other, v, { type: 'ADD_ITEM', menuItemId: pick(Object.keys(price)), quantity: 1 }) : v.remaining > 0 ? await online(other, v, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'FULL' }) : v; await other.post(`/pos/tickets/${id}/unlock`); }
+        const drop = (o: Op) => { q.splice(q.indexOf(o), 1); };
+        const settle = async (o: Op, code: string) => {
+          say(`red ${o.body.type ?? 'OPEN'} ${code}`);
+          if (/BUSY|LOCKED|RACE|HTTP5/.test(code) && o.tries++ < 25) return;
+          const v = o.ticketId ? await view(o.ticketId) : null;
+          const rest = q.filter((p) => p.ticketId === o.ticketId);
+          if (o.body.type === 'PAY') {
+            if (v?.status === 'OPEN' && v.remaining >= o.body.amount && o.tries++ < 4) { let n = v.version; for (const p of rest) { p.body = { ...p.body, version: n++ }; } o.body.expectedRemaining = v.remaining; return; }
+            const resolution = pick(['REFUNDED', 'KEPT']); const send = () => who.post('/pos/offline/cash-diffs').send({ clientOpId: o.body.clientOpId, ticketId: o.ticketId, paymentMethodId: k.methods.cash.id, amount: o.body.amount, resolution, reason: v?.status === 'OPEN' ? 'AMOUNT_CHANGED' : 'TICKET_CLOSED', clientAt: o.body.clientAt });
+            const [r, r2] = rnd() < 0.4 ? await Promise.all([send(), send()]) : [await send(), null]; if (r.status !== 201 && r2?.status !== 201) err.push(`fark yazılmadı ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`); else cashIn.get(o.body.clientOpId)!.fate = resolution; drop(o);
+          } else if (v?.status === 'OPEN' && o.body.type === 'ADD_ITEM' && o.tries++ < 4) { let n = v.version; for (const p of rest) p.body = { ...p.body, version: n++ }; return; }
+          else drop(o);
+          const now = o.ticketId ? await view(o.ticketId) : null; if (now) { let n = now.version; for (const p of q.filter((p) => p.ticketId === o.ticketId)) p.body = { ...p.body, version: n++ }; }
+        };
+        let guard = 0;
+        while (q.length && guard++ < 200) {
+          const part = q.slice(0, int(1, 6)); const ops = part.map(({ tries: _t, ...o }) => o); const send = () => who.post('/pos/replay').send({ ops });
+          const mode = rnd(); const rs = mode < 0.2 ? await Promise.all([send(), send()]) : mode < 0.4 ? [await send(), await send()] : [await send()];
+          const r = rs.at(-1)!; if (mode < 0.2) say('aynı anda iki kez'); if (r.status !== 200) { say(`toplu ${r.status} ${r.body.code}`); if (r.status < 500) { err.push('toplu ' + JSON.stringify(r.body).slice(0, 300)); break; } continue; }
+          for (const o of part) { const res = r.body.results.find((y: any) => y.opId === o.body.clientOpId); if (!res) { err.push('yanıtsız işlem'); continue; }
+            if (res.status === 'ok' || res.status === 'duplicate') { say(`${o.body.type ?? 'OPEN'} ${res.status}`); if (o.body.type === 'ADD_ITEM') items.set(o.body.clientOpId, o.body.quantity); if (o.body.type === 'PAY') cashIn.get(o.body.clientOpId)!.fate = res.held ? 'BEKLETİLDİ' : 'işlendi'; drop(o); }
+            else if (res.status === 'error') { await settle(o, res.error.code ?? 'HTTP' + res.error.status + (res.error.status < 500 ? ' ' + res.error.message : '')); break; } else break; }
+        }
+        if (q.length) err.push(`kuyruk boşalmadı ${q.length} ${JSON.stringify(q[0]).slice(0, 300)}`);
+        for (const id of local.keys()) if (!open.includes(id)) open.push(id);
+      };
+      if (rnd() < 0.5) await Promise.all([outage(main, 'main'), outage(G, 'side')]); else await outage(rnd() < 0.5 ? main : G, 'tek');
+    }
+    for (const id of tickets) { let v = await view(id); if (!v) { say('açılmamış adisyon'); continue; } if (v.status === 'OPEN') { if (v.remaining > 0) v = await online(main, v, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'FULL' }); else if (v.total === 0) await online(main, v, { type: 'DISCARD' }); else v = await online(main, v, { type: 'CLOSE' }); await main.post(`/pos/tickets/${id}/unlock`); } }
+    const q1 = async (s: string, p: any[] = []) => (await k.db.query(s, p)).rows; const B = [k.A.branchId]; const n = (v: any) => Number(v ?? 0);
+    const T = await q1('SELECT id,status,total,paid_total FROM pos_tickets WHERE branch_id=$1', B); const P = await q1(`SELECT p.client_op_id,p.amount,p.status,p.kind,p.ticket_id FROM pos_ticket_payments p JOIN pos_tickets t ON t.id=p.ticket_id WHERE t.branch_id=$1`, B); const D = await q1('SELECT client_op_id,amount,resolution FROM pos_cash_diffs WHERE branch_id=$1', B);
+    const L = n((await q1(`SELECT COALESCE(SUM(l.quantity),0) s FROM pos_ticket_lines l JOIN pos_tickets t ON t.id=l.ticket_id WHERE t.branch_id=$1 AND l.removed_at IS NULL`, B))[0].s); const want = [...items.values()].reduce((a, c) => a + c, 0);
+    if (L !== want) err.push(`ürün adedi ${L} beklenen ${want}`);
+    for (const t of T) { const paid = P.filter((p) => p.ticket_id === t.id && p.status === 'SUCCESS').reduce((a, p) => a + p.amount, 0); if (paid !== t.paid_total || (t.status === 'PAID' && paid !== t.total)) err.push(`adisyon ${t.status} toplam ${t.total} ödenen ${t.paid_total} satırlar ${paid}`); if (t.status === 'OPEN') err.push('açık kaldı ' + JSON.stringify(t)); }
+    for (const [op, c] of cashIn) { const p = P.filter((r) => r.client_op_id === op && r.status === 'SUCCESS'); const d = D.filter((r) => r.client_op_id === op); const got = p.reduce((a, r) => a + r.amount, 0) + d.reduce((a, r) => a + r.amount, 0); if (got !== c.amount || p.length > 1 || d.length > 1) err.push(`nakit ${c.fate} alınan ${c.amount}, kayıt ${got} (ödeme ${p.length}, fark ${d.length})`); }
+    const cash = P.filter((p) => p.status === 'SUCCESS').reduce((a, p) => a + p.amount, 0); const kept = D.filter((d) => d.resolution === 'KEPT').reduce((a, d) => a + d.amount, 0);
+    const sales = await q1(`SELECT COALESCE(SUM(total),0) s, COUNT(*) c FROM sales WHERE branch_id=$1 AND status='COMPLETED'`, B); if (n(sales[0].s) !== cash) err.push(`satış ${sales[0].s} ödeme ${cash}`);
+    const c1 = await G.post(`/pos/drawers/${till.id}/close`).send({ sessionId: side.id, cash: 0, banks: [], mobile: 0, carryOver: 0, endDay: false, reason: 'deneme' }); const c2 = await main.post('/pos/day-end').send({ sessionId: (await main.get('/pos/day-end').expect(200)).body.session?.id, cash: 0, banks: [], mobile: 0, carryOver: 0, reason: 'deneme' });
+    const sys = [c1, c2].map((c) => c.body.system?.cash); if (n(sys[1]) !== cash && n(sys[0]) + n(sys[1]) !== cash) err.push(`gün sonu ${c1.status}/${c2.status} ${JSON.stringify(sys)} ödeme ${cash} kasada kalan ${kept} ${JSON.stringify([c1, c2].map((c) => c.status > 299 ? c.body : 0)).slice(0, 400)}`);
+    process.stdout.write(`\nZZ tohum ${SEED}: adisyon ${T.length}, nakit ${cashIn.size}, ödeme ${cash}, fark ${D.length} (kalan ${kept}), ürün ${L}, gün sonu ${JSON.stringify(sys)}\nZZ ${JSON.stringify(codes)}\n${err.map((e) => 'ZZ HATA ' + e).join('\n')}\nZZ hata ${err.length}\n`);
+  });
+});
