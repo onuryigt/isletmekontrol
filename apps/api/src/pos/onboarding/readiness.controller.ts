@@ -17,6 +17,7 @@ import { loadStockOuts } from '../option-defs';
 import { canTakePayment, effectiveSettings, isRole } from '../settings';
 import { isPracticeAi } from './ai';
 import { aiAccessReason } from './ai-access';
+import { targetHoursFromWeek } from '../../settings/working-hours';
 import { platformAiKey } from '../../platform/ai-settings.controller';
 
 type Status = 'configured' | 'missing' | 'blocked' | 'optional';
@@ -80,6 +81,9 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
   const writable = ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, now).status);
   const sales = access.moduleEnabled('SALES') && access.moduleEnabled('POS');
   const cfg = await settings(tx, scope);
+  // Kurulum sihirbazıyla aynı ölçü: haftalık saat ya da ciro hedefinin saati.
+  const hours = targetHoursFromWeek(await tx.branchWorkingHours.findMany({ where: { branchId }, orderBy: { weekday: 'asc' } })) ??
+    await tx.branchSalesTarget.findFirst({ where: { branchId }, select: { openHour: true } });
   const members = (await membersWithAccess(tx, accountId)).filter(m => m.access.coversBranch('POS_SELL', branch));
   const cashiers = members.filter(m => m.access.coversBranch('POS_TAKE_PAYMENT', branch));
   const pinCount = await tx.posStaffPin.count({ where: {
@@ -126,7 +130,7 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
   const ids = new Set(available.map(p => p.id));
   const checks: Check[] = [
     check('business', 'İşletme ve şube', writable && sales ? 'configured' : 'blocked',
-      !writable ? 'Hesap satış işlemlerine kapalı.' : !sales ? 'Satış ve POS modüllerini açın.' : 'Şube ve satış modülleri açık. Çalışma saatlerini kontrol edin.'),
+      !writable ? 'Hesap satış işlemlerine kapalı.' : !sales ? 'Satış ve POS modüllerini açın.' : hours ? 'Şube ve satış modülleri açık. Çalışma saatleri kayıtlı.' : 'Şube ve satış modülleri açık. Çalışma saatleri girilmedi.'),
     await migrationCheck(tx, access, branchId, businessId, paused.has('GOPOS')),
     paused.has('GOPOS_CUSTOMERS') ? pausedCheck('customers', 'GoPOS müşteri ve adres aktarımı') :
       check('customers', 'Müşteri ve adresler', customers ? 'configured' : 'optional',
