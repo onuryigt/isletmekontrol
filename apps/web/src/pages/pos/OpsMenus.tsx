@@ -152,18 +152,21 @@ export function LineActionsDialog({
   const titleId = useId();
   const items: MenuItem<LineAction>[] = [];
   const off: true | null = blocked ? true : null;
-  if (line.treat) items.push({ action: 'UNTREAT', label: 'İkramı kaldır', hint: line.treat.reason ? `İkram sebebi: ${line.treat.reason}` : undefined, icon: <CardGiftcardOutlinedIcon />, needsApproval: lacks(ops, 'treat'), disabled: off ?? null });
-  else items.push({ action: 'TREAT', label: 'İkram', hint: 'Kalem ücretsiz olur; liste değeri raporda kalır', icon: <CardGiftcardOutlinedIcon />, needsApproval: lacks(ops, 'treat'), disabled: off });
-  if (draft) items.push({ action: 'REMOVE', label: 'Çıkar', hint: 'Henüz gönderilmedi; sebep gerekmez', icon: <CancelOutlinedIcon />, danger: true, disabled: allowRemoveOffline ? null : off });
-  else items.push({ action: 'VOID', label: 'İptal', hint: 'Hazırlanmadı; stok geri döner', icon: <CancelOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'void'), disabled: off });
-  items.push({ action: 'WASTE', label: 'Zayi', hint: 'Hazırlandı ama satılmadı (döküldü, bozuk)', icon: <DeleteSweepOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'waste'), disabled: off });
+  const paid = line.paidQuantity ?? 0;
+  const unpaidOnly = paid >= line.quantity ? 'Kalemin tamamı ödenmiş' : off;
+  const wholeLine = paid > 0 ? 'Ödenmiş adedi olan kalem değiştirilemez' : off;
+  if (line.treat) items.push({ action: 'UNTREAT', label: 'İkramı kaldır', hint: line.treat.reason ? `İkram sebebi: ${line.treat.reason}` : undefined, icon: <CardGiftcardOutlinedIcon />, needsApproval: lacks(ops, 'treat'), disabled: wholeLine ?? null });
+  else items.push({ action: 'TREAT', label: 'İkram', hint: 'Kalem ücretsiz olur; liste değeri raporda kalır', icon: <CardGiftcardOutlinedIcon />, needsApproval: lacks(ops, 'treat'), disabled: unpaidOnly });
+  if (draft) items.push({ action: 'REMOVE', label: 'Çıkar', hint: 'Henüz gönderilmedi; sebep gerekmez', icon: <CancelOutlinedIcon />, danger: true, disabled: paid > 0 ? wholeLine : allowRemoveOffline ? null : off });
+  else items.push({ action: 'VOID', label: 'İptal', hint: 'Hazırlanmadı; stok geri döner', icon: <CancelOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'void'), disabled: unpaidOnly });
+  items.push({ action: 'WASTE', label: 'Zayi', hint: 'Hazırlandı ama satılmadı (döküldü, bozuk)', icon: <DeleteSweepOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'waste'), disabled: unpaidOnly });
   const noDiscount = line.treat ? 'İkram kaleme indirim yapılmaz' : null;
   if (line.discount) {
-    items.push({ action: 'DISCOUNT', label: 'İndirimi değiştir', hint: `Şimdiki: ${discountLabel(line.discount, currency)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
-    items.push({ action: 'REMOVE_DISCOUNT', label: 'İndirimi kaldır', hint: `${discountLabel(line.discount, currency)} · ${fmtMoney(line.discount.amount, currency)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
-  } else items.push({ action: 'DISCOUNT', label: 'İndirim', hint: 'Yüzde, tutar ya da tanımlı indirim', icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off ?? noDiscount });
-  items.push({ action: 'PRICE', label: 'Fiyat değiştir', hint: line.listUnitPrice && line.listUnitPrice !== line.unitPrice ? `Liste fiyatı ${fmtMoney(line.listUnitPrice, currency)}` : `Birim fiyat ${fmtMoney(line.unitPrice, currency)}`, icon: <PriceChangeOutlinedIcon />, needsApproval: lacks(ops, 'priceOverride') && !ops?.can.priceIncrease, disabled: off ?? (line.kind === 'SET' ? 'Menü ürününün fiyatı değişmez' : null) });
-  if (canMove) items.push({ action: 'MOVE', label: 'Ürünü taşı', hint: 'Başka masaya ya da adisyona', icon: <DriveFileMoveOutlinedIcon />, needsApproval: lacks(ops, 'moveLines'), disabled: off });
+    items.push({ action: 'DISCOUNT', label: 'İndirimi değiştir', hint: `Şimdiki: ${discountLabel(line.discount, currency)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: wholeLine });
+    items.push({ action: 'REMOVE_DISCOUNT', label: 'İndirimi kaldır', hint: `${discountLabel(line.discount, currency)} · ${fmtMoney(line.discount.amount, currency)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: wholeLine });
+  } else items.push({ action: 'DISCOUNT', label: 'İndirim', hint: 'Yüzde, tutar ya da tanımlı indirim', icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: wholeLine ?? noDiscount });
+  items.push({ action: 'PRICE', label: 'Fiyat değiştir', hint: line.listUnitPrice && line.listUnitPrice !== line.unitPrice ? `Liste fiyatı ${fmtMoney(line.listUnitPrice, currency)}` : `Birim fiyat ${fmtMoney(line.unitPrice, currency)}`, icon: <PriceChangeOutlinedIcon />, needsApproval: lacks(ops, 'priceOverride') && !ops?.can.priceIncrease, disabled: wholeLine ?? (line.kind === 'SET' ? 'Menü ürününün fiyatı değişmez' : null) });
+  if (canMove) items.push({ action: 'MOVE', label: 'Ürünü taşı', hint: 'Başka masaya ya da adisyona', icon: <DriveFileMoveOutlinedIcon />, needsApproval: lacks(ops, 'moveLines'), disabled: unpaidOnly });
   return (
     <Dialog open onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0 }}>
@@ -192,6 +195,7 @@ export function LineActionsDialog({
 
 /** Adisyonun işlemleri. */
 export function TicketMenuDialog({
+  offlineMove,
   ticket,
   ops,
   tableSales,
@@ -207,6 +211,7 @@ export function TicketMenuDialog({
   tableSales: boolean;
   canAssignWaiter: boolean;
   canUseLoyalty: boolean;
+  offlineMove?: boolean;
   /** Geri alınabilecek son işlem ("Birleştirmeyi geri al (#4)", ipucu "24 dk içinde"). */
   undo?: { label: string; hint?: string } | null;
   blocked?: string | null;
@@ -248,7 +253,7 @@ export function TicketMenuDialog({
   const picked = (ticket.promotions ?? []).filter((n) => n.selected);
   items.push({ action: 'PROMO', label: 'Kampanya / kupon', hint: picked.length ? `Seçili: ${picked.map((n) => n.name).join(', ').slice(0, 60)}` : 'Elle kampanya seç ya da kupon kodu gir', icon: <SellOutlinedIcon />, disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   if (tableSales) {
-    items.push({ action: 'MOVE_TABLE', label: ticket.tableId ? 'Masa taşı' : 'Masaya aktar', hint: ticket.tableId ? 'Adisyonu başka masaya' : 'Hızlı satışı bir masaya', icon: <TableRestaurantOutlinedIcon />, needsApproval: lacks(ops, 'moveTable'), disabled: off });
+    items.push({ action: 'MOVE_TABLE', label: ticket.tableId ? 'Masa taşı' : 'Masaya aktar', hint: ticket.tableId ? 'Adisyonu başka masaya' : 'Hızlı satışı bir masaya', icon: <TableRestaurantOutlinedIcon />, needsApproval: lacks(ops, 'moveTable'), disabled: offlineMove ? null : off });
     items.push({ action: 'MERGE', label: 'Masa birleştir', hint: 'Bu adisyonu başka bir adisyona kat', icon: <MergeTypeOutlinedIcon />, needsApproval: lacks(ops, 'mergeTable'), disabled: off ?? (paid ? 'Ödemesi alınmış adisyon birleştirilemez' : hasLines ? null : 'Adisyon boş') });
     items.push({ action: 'MOVE_LINES', label: 'Ürünleri taşı', hint: 'Seçilen ürünleri başka masaya', icon: <DriveFileMoveOutlinedIcon />, needsApproval: lacks(ops, 'moveLines'), disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   }
@@ -273,7 +278,7 @@ export function TicketMenuDialog({
         </Typography>
         {blocked && (
           <Alert severity="warning" sx={{ mb: 1.5 }}>
-            {blocked}
+            {offlineMove ? 'Masa taşıma kullanılabilir. Diğer işlemler için bağlantı gerekli.' : blocked}
           </Alert>
         )}
         <ActionGrid label="Adisyon işlemleri" items={visibleItems(items, ops)} onPick={onPick} />

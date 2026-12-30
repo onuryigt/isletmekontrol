@@ -5,8 +5,8 @@
  * yazılmaz; ortada hata olursa hiçbir satır kalmaz.
  *
  * İşletme geneli kayıtlar (terminal profilleri, şubesiz istasyonlar, menü)
- * yeni şubede zaten geçerlidir, çoğaltılmaz. Cihaza bağlı olanlar (yazıcı,
- * kasa, yazıcı yönlendirmesi) taşınmaz.
+ * yeni şubede zaten geçerlidir, çoğaltılmaz. Yazıcı ve cihaz tanımları istenirse
+ * taşınır; ağ adresi, eşleşme ve anahtar kaynakta kalır.
  *
  * Yeni şubede onay ya da kasa yönetimi yetkisi kazanan kişinin, kendisinin
  * seçmediği PIN'i kişi düzenlemedeki gibi kaldırılır (`pos/pin-authority`).
@@ -31,7 +31,7 @@ import { runPinTx } from '../pos/pin-queue';
 import { applyDuePrices } from '../pos/price-schedule';
 import { actorName } from '../stock/stock-common';
 import { shorten } from '../common/shorten';
-import { copyDelivery, copyHours, copyReceipts, settingCounts } from './branch-copy-settings';
+import { copyDelivery, copyDevices, copyHours, copyReceipts, settingCounts } from './branch-copy-settings';
 import { type CopyBranchDto, type CopyPart, DEFAULT_COPY_PARTS } from './dto';
 
 /** Kişinin yeni şubeye bağlanmama nedeni ve ekranda gösterilecek açıklaması. */
@@ -153,14 +153,15 @@ export class BranchCopyService {
         },
       });
       const by = await actorName(tx, access);
-      const floor = parts.has('FLOOR') ? await this.copyFloor(tx, source, branch, by) : { areas: 0, tables: 0, areaIds: new Map<string, string>() };
+      const floor = parts.has('FLOOR') ? await this.copyFloor(tx, source, branch, by) : { areas: 0, tables: 0, areaIds: new Map<string, string>(), centerIds: new Map<string, string>() };
       const kitchen = parts.has('STATIONS') ? await this.copyStations(tx, source, branch, by) : { stations: [], routes: 0, ids: new Map<string, string>() };
-      const { areaIds, ...floorCounts } = floor;
+      const { areaIds, centerIds, ...floorCounts } = floor;
       const prices = parts.has('PRICES') ? await this.copyPrices(tx, source, branch, by, areaIds) : { prices: 0, channelPrices: 0 };
       const settings = {
         ...(parts.has('HOURS') ? await copyHours(tx, access, source, branch) : {}),
         ...(parts.has('RECEIPTS') ? await copyReceipts(tx, source, branch, by, kitchen.ids) : {}),
         ...(parts.has('DELIVERY') ? await copyDelivery(tx, source, branch) : {}),
+        ...(parts.has('DEVICES') ? await copyDevices(tx, access, source, branch, by, { areas: areaIds, centers: centerIds, stations: kitchen.ids }) : {}),
       };
       const team = await this.copyTeam(tx, access, source, branch, members, memberIds, change);
       const copied = { ...floorCounts, stations: kitchen.stations.length, routes: kitchen.routes, ...prices, ...settings };
@@ -199,7 +200,7 @@ export class BranchCopyService {
     const both = access.coversBranch(PERM, source) && access.coversBranch(PERM, this.target(source));
     const business = both && access.coversBusiness(PERM, source.businessId);
     const hours = access.coversBranch('BRANCH_UPDATE', source) && access.coversBranch('BRANCH_UPDATE', this.target(source));
-    return { FLOOR: both, PRICES: both, STATIONS: business, HOURS: hours, RECEIPTS: business, DELIVERY: both };
+    return { FLOOR: both, PRICES: both, STATIONS: business, HOURS: hours, RECEIPTS: business, DELIVERY: both, DEVICES: business };
   }
 
   private async shared(tx: Tx, businessId: string) {
@@ -238,7 +239,7 @@ export class BranchCopyService {
         ...to, areaId: ids.get(x.areaId)!, name: x.name, shape: x.shape, x: x.x, y: x.y, w: x.w, h: x.h, rotation: x.rotation, seats: x.seats, sortOrder: x.sortOrder,
       })),
     });
-    return { areas: areas.length, tables: tables.length, areaIds: ids };
+    return { areas: areas.length, tables: tables.length, areaIds: ids, centerIds };
   }
 
   /**

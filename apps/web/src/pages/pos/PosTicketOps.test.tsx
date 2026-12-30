@@ -1858,6 +1858,49 @@ it.each([false, true])('ürünün geç yanıtında adisyon indirimini yalnız ke
   }
 }, 30000);
 
+it.each([1, 1.5, 2])('ikram ödenen adede dokunmaz (ödenen %s)', async paidQuantity => {
+  const srv = opsServer({ lines: [line({ quantity: 2, paidQuantity, paidAmount: paidQuantity * 1500 })] });
+  await openTable1(renderPos(srv.routes));
+  await openLineTools('Çay');
+  await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+  const menu = within(await screen.findByRole('dialog', { name: 'Çay' }));
+  const item = menu.getByRole('menuitem', { name: /^İkram/ });
+  expect(menu.getByRole('menuitem', { name: /^Fiyat değiştir/ })).toBeDisabled();
+  expect(menu.getByRole('menuitem', { name: /^İndirim/ })).toBeDisabled();
+  for (const name of [/^İptal/, /^Zayi/]) {
+    const choice = menu.getByRole('menuitem', { name });
+    if (paidQuantity === 2) expect(choice).toBeDisabled();
+    else expect(choice).toBeEnabled();
+  }
+  if (paidQuantity === 2) {
+    expect(item).toBeDisabled();
+    return;
+  }
+  await userEvent.click(item);
+  const dlg = within(await screen.findByRole('dialog', { name: 'Çay: ikram' }));
+  expect(dlg.getByLabelText('İkram tutarı')).toHaveTextContent(paidQuantity === 1 ? '₺15,00' : '₺7,50');
+  expect(dlg.queryByText('Tümü (2)')).toBeNull();
+  await userEvent.click(dlg.getByRole('radio', { name: 'Sadık müşteri' }));
+  await userEvent.click(dlg.getByRole('button', { name: /^İkram et ·/ }));
+  await waitFor(() => expect(srv.cmds.filter(c => c.body.type === 'TREAT').map(c => c.body.quantity)).toEqual([2 - paidQuantity]));
+});
+
+it('ikram onay uyarısı yalnız kalan adedin güncel toplamı sınırı aşınca görünür', async () => {
+  const ops = baseOps({
+    usage: { day: new Intl.DateTimeFormat('en-CA', { timeZone: terminal.timezone }).format(new Date()), treatAmount: 1000, voidCount: 0, voidAmount: 0 },
+    limit: { maxTreatDaily: 2499, maxVoidCountDaily: null, maxVoidAmountDaily: null, maxDiscountPercent: null, maxDiscountAmount: null, maxPriceDropPercent: null },
+  });
+  const srv = opsServer({ ops, lines: [line({ quantity: 2, paidQuantity: 1, paidAmount: 1500 })] });
+  await openTable1(renderPos(srv.routes));
+  await openLineTools('Çay');
+  await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: /^İkram/ }));
+  const dlg = within(await screen.findByRole('dialog', { name: 'Çay: ikram' }));
+  expect(dlg.getByLabelText('İkram tutarı')).toHaveTextContent('₺15,00');
+  expect(dlg.getByText(/Günlük ikram tutarı aşılacak/)).toBeVisible();
+  expect(srv.cmds.filter(c => c.body.type === 'TREAT')).toHaveLength(0);
+});
+
 it.each([500, 800])('toplu seçimde ödenen kalemin kullandığı payı da hesaba katar (%i kuruş tavan)', async maxAmount => {
   const { BulkLinesDialog } = await import('./BulkLinesDialog');
   const ticket = ticketOf({ lines: [

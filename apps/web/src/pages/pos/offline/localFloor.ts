@@ -76,7 +76,7 @@ export function withLocalTickets(
     return (known.status === 'PAID' || known.status === 'MERGED') && typeof t.serverVersion === 'number' &&
       Number.isSafeInteger(t.serverVersion) && t.serverVersion > known.version && t.serverVersion <= t.version;
   });
-  const plan = withHubTickets(localPlan(floor, entries, closed), current);
+  const plan = pendingMoves(withHubTickets(localPlan(floor, entries, closed), current), entries);
   const conflicts = new Set(entries.filter(isPaymentConflict).map(e => e.ticketId));
   if (!plan || !conflicts.size) return plan;
   const mark = (t: FloorTicket) => conflicts.has(t.id) ? { ...t, paymentConflict: true } : t;
@@ -141,4 +141,41 @@ function removeClosed(floor: FloorView, closed: ReadonlySet<string>): FloorView 
       }),
     })),
   };
+}
+
+// Önce salon ve ana kasa görünümünü birleştir. Kaynak değişmişse eski taşıma
+// başka kasanın kararını geçersiz kılmasın. Görünmeyen hedefe adisyon gizleme.
+function pendingMoves(plan: FloorView | null, entries: OutboxEntry[]): FloorView | null {
+  if (!plan || !entries.some(e => e.offline && e.cmd?.type === 'MOVE_TABLE')) return plan;
+  const tables = new Map(plan.areas.flatMap(a => a.tables.map(t => [t.id, t] as const)));
+  let quick = plan.quickTickets;
+  const stateOf = (tickets: FloorTicket[]) => tickets.some(t => t.payingAt) ? 'PAYING' : tickets.some(t => t.billRequestedAt) ? 'BILL'
+    : tickets.some(t => t.itemCount > 0) ? 'OPEN' : 'WAITING';
+  const blocked = new Set<string>();
+  for (const e of entries) {
+    const cmd = e.cmd;
+    if (!e.offline || cmd?.type !== 'MOVE_TABLE' || blocked.has(e.ticketId)) continue;
+    const source = cmd.fromTableId === null ? null : tables.get(cmd.fromTableId ?? '');
+    const dest = tables.get(cmd.tableId);
+    const rows = source === null ? quick : source?.tickets;
+    const ticket = rows?.find(t => t.id === e.ticketId);
+    if (e.state === 'conflict' || !dest || cmd.fromTableId === undefined) {
+      blocked.add(e.ticketId);
+      continue;
+    }
+    // Yayın bir veya birkaç kuyruk kaydının önünde olabilir.
+    if (!rows || !ticket || ticket.hidden && !ticket.amountUnknown || ticket.tableId !== cmd.fromTableId || source === dest || dest.tickets.some(t => t.id === ticket.id)) continue;
+    const left = rows.filter(t => t.id !== ticket.id);
+    if (source) tables.set(source.id, left.length ? { ...source, tickets: left, state: stateOf(left) }
+      : { ...source, tickets: [], state: 'EMPTY', minutesOpen: null });
+    else quick = left;
+    // Hızlı satışta kampanya ve servis ücreti değişebilir. Eski tutarı taşımayın.
+    const moved = { ...ticket, tableId: dest.id, ...(!source ? { hidden: true, amountUnknown: true, total: 0 } : {}) };
+    const tickets = [...dest.tickets, moved];
+    tables.set(dest.id, {
+      ...dest, tickets, dirtyAt: null, minutesOpen: dest.minutesOpen ?? source?.minutesOpen ?? 0,
+      state: stateOf(tickets),
+    });
+  }
+  return { ...plan, quickTickets: quick, areas: plan.areas.map(a => ({ ...a, tables: a.tables.map(t => tables.get(t.id)!) })) };
 }

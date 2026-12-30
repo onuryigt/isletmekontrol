@@ -41,6 +41,8 @@ export const POS_PATHS = {
   itemProposals: '/panel/satis-ekrani/urun-onerileri',
   /** POS-4: otomatik promosyonlar (happy hour, X al Y öde…). */
   promotions: '/panel/satis-ekrani/promosyonlar',
+  /** Önceden ödenen ürün paketleri (10 kahve) ve kalan haklar. */
+  itemPackages: '/panel/satis-ekrani/urun-paketleri',
   /** POS-5: personel ürün puanları (Kardo /products/staff-points). */
   staffPoints: '/panel/satis-ekrani/personel-puanlari',
   /** POS-5: personel indirimleri — puan cüzdanları (Kardo /staff-discounts). */

@@ -40,8 +40,13 @@ export const PIN_PERMISSIONS: ReadonlySet<string> = new Set<PermissionKey>([
   'TASK_MANAGE', 'STOCK_VIEW', 'STOCK_MANAGE',
 ]);
 
-/** PIN oturumunun taşıdığı izinler. `AI_USE` yalnız asistan düğmesinin görünüp görünmediğini söyler, bir iş yaptırmaz. */
-export const PIN_SESSION_PERMISSIONS: ReadonlySet<string> = new Set([...PIN_PERMISSIONS, 'AI_USE']);
+/**
+ * PIN oturumunun taşıdığı izinler. İki ek, PIN yönetiminde "daha geniş yetki"
+ * sayılmaz: `AI_USE` yalnız asistan düğmesini gösterir, `LOYALTY_OPERATE` kasada
+ * yalnız yeni üye kaydeder (`terminal-members.ts`). Kasada puan ya da ödül
+ * işlemine bağlanacaksa PIN_PERMISSIONS'a taşınmalıdır.
+ */
+export const PIN_SESSION_PERMISSIONS: ReadonlySet<string> = new Set([...PIN_PERMISSIONS, 'AI_USE', 'LOYALTY_OPERATE']);
 
 export interface ScopedPermission {
   permission: string;

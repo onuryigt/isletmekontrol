@@ -79,6 +79,18 @@ describe('POS-6 ürün etiketleri', () => {
     await pdf({ businessId, size: '60x40', items }).expect(200);
   });
 
+  it('dört yazı boyutu yüzde ile seçilir, işletmede hatırlanır; sınır dışı reddedilir', async () => {
+    const businessId = w.A.businessId;
+    const items = [{ menuItemId: w.items.Latte }];
+    await pdf({ businessId, items, textSize: { name: 80, price: 150 } }).expect(200);
+    const s = (await api().get('/pos/print-settings').query({ businessId }).expect(200)).body;
+    expect(s.values).toMatchObject({ labelNameSize: 80, labelPriceSize: 150, labelUnitPriceSize: 100, labelBarcodeSize: 100 });
+    expect(s.labelTextLimits).toEqual({ min: 50, max: 200 });
+    await pdf({ businessId, items, textSize: { price: 100 } }).expect(200);
+    expect((await api().get('/pos/print-settings').query({ businessId }).expect(200)).body.values).toMatchObject({ labelNameSize: 80, labelPriceSize: 100 });
+    for (const textSize of [{ name: 49 }, { price: 201 }, { barcode: 99.5 }, { title: 100 }]) await api().post('/pos/labels/pdf').send({ businessId, items, textSize }).expect(400);
+  });
+
   it('yön bilmeyen eski ekran başka ölçü seçince yazı dönmez; ölçü de verilmezse son yön kalır', async () => {
     const businessId = w.A.businessId;
     const items = [{ menuItemId: w.items.Latte }];

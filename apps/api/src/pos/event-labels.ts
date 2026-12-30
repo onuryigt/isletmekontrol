@@ -51,6 +51,7 @@ export const EVENT_LABEL: Record<string, string> = {
   CHANGE_PRODUCT: 'Kalemin ürünü değişti',
   APPLY_PROMOTION: 'Kampanya seçildi',
   REMOVE_PROMOTION: 'Kampanya kaldırıldı',
+  USE_PACKAGE: 'Paketten düşüldü',
   PROMO_LOST: 'Kampanya hakkı bitti',
   PAYMENT_ABANDONED: 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
   PAYMENT_DEVICE_RETURNED: 'Kart tutarı ödeme cihazından iade edildi',

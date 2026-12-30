@@ -72,6 +72,7 @@ export interface FloorMovesDeps {
   notify(n: { severity: 'error' | 'warning' | 'info' | 'success'; text: string }): void;
   refresh(): void;
   onOpen(table: FloorTable, area: FloorArea): void;
+  offlineMove?(table: FloorTable): void;
   onClean(table: FloorTable): void;
 }
 
@@ -260,10 +261,11 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
 
   const ops = d.ops;
   const moves: FloorMoves | undefined = ops ? {
+    dragDisabled: !d.online,
     canMove: ops.can.moveTable,
     canMerge: ops.can.mergeTable,
-    onMove: d.online && ops.can.moveTable ? (table, area) => void startPick({ table, area }, 'MOVE_TABLE') : undefined,
-    onDrop: (from, to, mode) => void drop(from, to, mode),
+    onMove: d.online && ops.can.moveTable ? (table, area) => void startPick({ table, area }, 'MOVE_TABLE') : d.offlineMove,
+    onDrop: (from, to, mode) => { if (depsRef.current.online) void drop(from, to, mode); },
   } : undefined;
 
   // ---- Çizim ----
@@ -280,7 +282,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
     if (u && (u.kind !== 'move' || u.tableId || u.eventId) && u.kind !== 'lines') items.push({ action: 'UNDO', label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir`, icon: <UndoOutlinedIcon />, disabled: offline });
     if (table.tickets.length) {
       const why = many ? 'Birden çok adisyon: adisyonu açıp menüsünden' : offline;
-      items.push({ action: 'MOVE_TABLE', label: 'Masa taşı', hint: 'Boş masaya (sürükleyip bırakarak da)', icon: <TableRestaurantOutlinedIcon />, needsApproval: !!ops && !ops.can.moveTable, disabled: why });
+      items.push({ action: 'MOVE_TABLE', label: 'Masa taşı', hint: !d.online && d.offlineMove ? 'Adisyondan hedef masayı seçin' : 'Boş masaya (sürükleyip bırakarak da)', icon: <TableRestaurantOutlinedIcon />, needsApproval: !!ops && !ops.can.moveTable, disabled: one && !one.hidden && d.offlineMove ? null : why });
       items.push({ action: 'MERGE', label: 'Masa birleştir', hint: 'Dolu masaya kat (sürükleyip bırakarak da)', icon: <MergeTypeOutlinedIcon />, needsApproval: !!ops && !ops.can.mergeTable, disabled: why });
     }
     if (table.dirtyAt) items.push({ action: 'CLEAN', label: 'Temizlendi', hint: 'Masa yeniden boş görünür', icon: <CleaningServicesOutlinedIcon />, disabled: offline });
@@ -294,6 +296,10 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
         return d.onClean(table);
       }
       if (a === 'UNDO' && u) return void runUndo(u);
+      if (a === 'MOVE_TABLE' && !d.online) {
+        setFlow(null);
+        return d.offlineMove?.(table);
+      }
       if (a === 'MOVE_TABLE' || a === 'MERGE') void startPick(flow.spot, a);
     };
     layer = (

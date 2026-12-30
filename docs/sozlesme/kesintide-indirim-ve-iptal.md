@@ -1,0 +1,43 @@
+# Kesintide indirim, ikram, iptal ve zayi
+
+`kesinti-islemleri.md` 4. adımının sunucu kısmı (simpra-satis-99, simpra-satis-100). Kapalı gelir; satış ekranı gelmeden panelde gösterilmez.
+
+## Ayar ve bayrak
+
+- `PUT /pos/settings` → `offline.allowOps` (boolean, varsayılan `false`). `GET` yanıtında `offline.allowOps` yoksa sunucu eskidir; alan gösterilmez ve gönderilmez.
+- `GET /pos/terminal/ops`:
+  - `offlineOps.allowed`: çevrimdışı satış ve bu ayar birlikte açık. Alan yoksa ya da `false` ise işlem kuyruğa yazılmaz.
+  - `usage: { day, treatAmount, voidCount, voidAmount }`: giriş yapan kişinin şube saatiyle bugünkü kullanımı (kuruş), günlük sınırla aynı sayım. İptal, zayi ve adisyon iptali birlikte sayılır. Kasa buna kendi kuyruğundakileri ekleyip `limit` ile karşılaştırır; `day` değiştiyse sıfırdan başlar.
+
+## İşlem
+
+`DISCOUNT`, `TREAT`, `VOID_LINE`, `WASTE_LINE` bugünkü alanlarıyla, `/pos/replay` ya da `/pos/tickets/:id/commands`:
+
+`{ clientOpId, version, type: "TREAT", lineId, quantity, reason, offline: true, clientAt, offlineAmount: 5000 }`
+
+- `offlineAmount`: ekranda görünen tutar, kuruş. İndirimde bu komutun düştüğü tutar (`addDiscount` ile yalnız eklenen), ötekilerde ürünün indirimsiz tutarı. `lineIds` ile kalemlerin toplamı.
+- Sunucu kendi hesabıyla karşılaştırır; farklıysa hiçbir şey yazmaz.
+- Yetki, rol sınırı, onay kuralı ve role kapalı indirim aynen geçerlidir. `offline: true` onay yerine geçmez.
+- Günlük sınır, işlemin yapıldığı günden sayılır: 23.30'da yapılıp sabah gelen iptal dünün hakkındandır. Cihaz saati 12 saatten eskiyse ya da adisyonun açılışından önceyse güvenilmez, bugünün hakkından düşer.
+- Kampanyalar işlemin kesintideki saatine göre hesaplanır; dönüşte saati geçmiş kampanya tutarı değiştirmez.
+
+| Durum | Yanıt |
+|---|---|
+| Tutar farklı | 409 `POS_OFFLINE_AMOUNT_CHANGED`, `expectedAmount`, `amount` |
+| Onay gerekiyor | 403 `POS_APPROVAL_REQUIRED` ya da `POS_NO_APPROVER`, bugünkü ayrıntılarla |
+| Ayar kapatılmış | 403 `POS_OFFLINE_OPS_DISABLED` |
+| `offlineAmount` başka komutta ya da `offline` olmadan | 400 `POS_COMMAND_INVALID` |
+
+`/pos/replay` içinde bu hatalardan sonra aynı adisyonun sonraki işlemleri `skipped` olur; nakit kuyrukta kalır.
+
+## Dönüşte karar
+
+- **Şimdi onayla:** aynı `clientOpId`, güncel `version`, `approval: { membershipId, pin }` ile `/pos/tickets/:id/commands`. PIN kuyruğa yazılmaz. Sonra kuyruk kaldığı yerden gönderilir.
+- **Güncel tutarla uygula:** aynı istek, `offlineAmount` yerine yanıttaki `amount`.
+- **Vazgeç:** kayıt düşer; nakit bugünkü "Alınan nakdi bu adisyona işle" akışındadır.
+
+## Ana kasa
+
+`/pos/hub/replay` bu dört işlemi `offline: true` ve `offlineAmount` varsa, gövdede `approval` yoksa kabul eder; değilse 422 `HUB_ONLINE_ONLY`. `offlineAmount` imzaya girer. Ana kasada verilen PIN gövdenin dışında gider: `ops[].approval: { membershipId, pin }`. Onaylayan, işlemi yapandan farklı olmalıdır. `/pos/replay` bu alanı 400 `HUB_APPROVAL_NOT_ALLOWED` ile reddeder. Yerel ağda ikinci kasa bu işlemleri yalnız destekleyen ana kasaya gönderir (`caps: ops1`), ekran işi.
+
+Bu pakette yok: çevrimdışı yönetici onayı, iptal fişinin kasadan basılması. Kodda denendi: `test/pos-kesintide-indirim-iptal.e2e-spec.ts`. Gerçek iki kasa ve gerçek kesinti denenmedi.

@@ -1025,3 +1025,26 @@ it('kesintide menü birimi değişse de geçen süre geri alınamaz', async () =
     rt.stop();
   }
 });
+
+it('kesintide işlem uyarısında son masayı gösterir, açılış kaydının yerini değiştirmez', async () => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+  try {
+    rt.engine.stop();
+    rt.setTerminal('t');
+    rt.setStaff({ membershipId: 'm', name: 'Ali' });
+    await rt.snapshots.save('floor', { areas: [{ id: 's', name: 'Salon', tables: [{ id: 'b', name: 'Masa 4' }] }] } as never);
+    const open = await rt.newOpenEntry({ tableId: 'a', tableName: 'Masa 3' }, false);
+    await rt.outbox.add(open);
+    const move = (fromTableId: string, tableId: string) => rt.outbox.add({
+      opId: crypto.randomUUID(), terminalId: 't', ticketId: open.ticketId, kind: 'COMMAND', membershipId: 'm',
+      staffName: 'Ali', createdAt: new Date().toISOString(), offline: true,
+      cmd: { type: 'MOVE_TABLE', fromTableId, tableId },
+    });
+    await move('a', 'b');
+    await move('a', 'c');
+    expect(rt.ticketName(open.ticketId)).toContain('Masa 4 ·');
+    expect(rt.localTickets()[0].tableName).toBe('Masa 3');
+    await move('b', 'c');
+    expect(rt.ticketName(open.ticketId)).not.toContain('Masa');
+  } finally { rt.stop(); }
+});

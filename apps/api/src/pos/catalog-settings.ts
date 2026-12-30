@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { Tx } from '../db/prisma.service';
+import { assertWholePackage } from './packages/packages';
 
 type Scope = { accountId: string; businessId: string };
 
@@ -67,4 +68,5 @@ export async function checkChangedQuantity(tx: Tx, scope: Scope, id: string | nu
   if (!id || Number.isInteger(quantity)) return;
   const item = await tx.posMenuItem.findFirst({ where: { accountId: scope.accountId, businessId: scope.businessId, id }, select: { saleUnit: true } });
   if (item) checkNights(item.saleUnit, quantity);
+  await assertWholePackage(tx, id, quantity);
 }

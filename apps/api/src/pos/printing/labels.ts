@@ -159,12 +159,17 @@ export interface LabelFields {
 
 export const DEFAULT_LABEL_FIELDS: LabelFields = { name: true, price: true, unitPrice: true, barcode: true };
 
+/** Dört yazının boyutu, yüzde (100: bugünkü boy). `barcode`, barkodun altındaki numara ve ürün kodudur. */
+export type LabelTextSize = Record<keyof LabelFields, number>;
+export const DEFAULT_LABEL_TEXT: LabelTextSize = { name: 100, price: 100, unitPrice: 100, barcode: 100 };
+
 /**
  * Tek etiketin satır yükseklikleri (pt). Temel ölçü 60×40'tır; başka ölçüde
  * hepsi, ada ve seçilen alanlara yer kalacak aynı katsayıyla çarpılır.
  */
-export function labelLayout(w: number, h: number, f: LabelFields) {
-  const base = { pad: 6, name: f.name ? 24 : 0, price: f.price ? 22 : 0, unitPrice: f.unitPrice ? 10 : 0, minBar: f.barcode ? 10 : 0, barText: 9 };
+export function labelLayout(w: number, h: number, f: LabelFields, text: LabelTextSize = DEFAULT_LABEL_TEXT) {
+  const at = (n: number, key: keyof LabelTextSize) => (n * text[key]) / 100;
+  const base = { pad: 6, name: f.name ? at(24, 'name') : 0, price: f.price ? at(22, 'price') : 0, unitPrice: f.unitPrice ? at(10, 'unitPrice') : 0, minBar: f.barcode ? 10 : 0, barText: at(9, 'barcode') };
   const need = base.pad * 2 + base.name + base.price + base.unitPrice + base.minBar + base.barText;
   const scale = Math.min(w / LABEL_60x40.width, h / need);
   const k = (n: number) => n * scale;
@@ -172,7 +177,7 @@ export function labelLayout(w: number, h: number, f: LabelFields) {
 }
 
 /** Etiketler (her biri kopya sayısı kadar açılmış) → PDF. */
-export function labelsPdf(items: LabelItem[], size: LabelSize, fields: LabelFields = DEFAULT_LABEL_FIELDS, orientation: LabelOrientation = 'HORIZONTAL'): Promise<Buffer> {
+export function labelsPdf(items: LabelItem[], size: LabelSize, fields: LabelFields = DEFAULT_LABEL_FIELDS, orientation: LabelOrientation = 'HORIZONTAL', text: LabelTextSize = DEFAULT_LABEL_TEXT): Promise<Buffer> {
   const mm = labelMm(size);
   const pageSize: [number, number] = mm ? [mm.width * MM, mm.height * MM] : [A4.width, A4.height];
   const vertical = !!mm && orientation === 'VERTICAL';
@@ -192,41 +197,45 @@ export function labelsPdf(items: LabelItem[], size: LabelSize, fields: LabelFiel
       doc.addPage();
       page = s.page;
     }
-    if (!vertical) return drawLabel(doc, item, s, fields, !!mm);
+    if (!vertical) return drawLabel(doc, item, s, fields, !!mm, text);
     // Etiketin sağ üst köşesi yazının başlangıcı olur; en ve boy yer değiştirir.
     doc.save();
     doc.transform(0, 1, -1, 0, s.w, 0);
-    drawLabel(doc, item, { ...s, w: s.h, h: s.w }, fields, true);
+    drawLabel(doc, item, { ...s, w: s.h, h: s.w }, fields, true, text);
     doc.restore();
   });
   doc.end();
   return done;
 }
 
-function drawLabel(doc: PDFKit.PDFDocument, item: LabelItem, s: Slot, f: LabelFields, single: boolean) {
-  const k = single ? labelLayout(s.w, s.h, f).scale : 1;
+function drawLabel(doc: PDFKit.PDFDocument, item: LabelItem, s: Slot, f: LabelFields, single: boolean, text: LabelTextSize) {
+  // A4 tabakada kenar 8 pt'dir ve yazı büyütülmez; yalnız seçilen boylar sığmıyorsa küçülür.
+  const k = single ? labelLayout(s.w, s.h, f, text).scale : Math.min(1, labelLayout(s.w, s.h - 4, f, text).scale);
+  const [kn, kp, ku, kb] = [text.name, text.price, text.unitPrice, text.barcode].map((n) => (k * n) / 100);
   const pad = single ? 6 * k : 8;
   const x = s.x + pad;
   const w = s.w - pad * 2;
   let y = s.y + pad;
   const kg = item.saleUnit === 'KG';
   if (f.name) {
-    doc.font('B').fontSize(9 * k).fillColor('#000000');
-    doc.text(item.name, x, y, { width: w, height: 22 * k, ellipsis: true, lineGap: 0 });
-    y += 24 * k;
+    doc.font('B').fontSize(9 * kn).fillColor('#000000');
+    doc.text(item.name, x, y, { width: w, height: 22 * kn, ellipsis: true, lineGap: 0 });
+    y += 24 * kn;
   }
   if (f.price) {
-    doc.font('B').fontSize(18 * k).text(`${tl(item.price, item.currency)}${kg ? ' / kg' : ''}`, x, y, { width: w, lineBreak: false });
-    y += 22 * k;
+    const price = `${tl(item.price, item.currency)}${kg ? ' / kg' : ''}`;
+    const wide = doc.font('B').fontSize(18 * kp).widthOfString(price);
+    doc.fontSize(18 * kp * Math.min(1, w / wide)).text(price, x, y, { width: w, lineBreak: false });
+    y += 22 * kp;
   }
   if (f.unitPrice && kg) {
-    doc.font('R').fontSize(7 * k).text(`Birim fiyat: ${tl(item.price, item.currency)} / kg`, x, y, { width: w, lineBreak: false });
-    y += 10 * k;
+    doc.font('R').fontSize(7 * ku).text(`Birim fiyat: ${tl(item.price, item.currency)} / kg`, x, y, { width: w, lineBreak: false });
+    y += 10 * ku;
   }
   const bar = f.barcode ? barcodeModules(item.barcode) : null;
   if (bar && item.barcode) {
     const bottom = s.y + s.h - pad;
-    const textH = 8 * k;
+    const textH = 8 * kb;
     const barH = Math.max(10 * k, Math.min(30 * k, bottom - y - textH - 2 * k));
     // Sessiz bölge: iki yanda 10 modül.
     const total = bar.modules.length + 20;
@@ -234,8 +243,8 @@ function drawLabel(doc: PDFKit.PDFDocument, item: LabelItem, s: Slot, f: LabelFi
     const left = x + (w - total * mw) / 2 + 10 * mw;
     doc.fillColor('#000000');
     for (const [start, len] of barRuns(bar.modules)) doc.rect(left + start * mw, y, len * mw, barH).fill();
-    doc.font('R').fontSize(6.5 * k).text(item.barcode, x, y + barH + k, { width: w, align: 'center', lineBreak: false });
+    doc.font('R').fontSize(6.5 * kb).text(item.barcode, x, y + barH + k, { width: w, align: 'center', lineBreak: false });
   } else if (item.code) {
-    doc.font('R').fontSize(7 * k).text(`Kod: ${item.code}`, x, y, { width: w, lineBreak: false });
+    doc.font('R').fontSize(7 * kb).text(`Kod: ${item.code}`, x, y, { width: w, lineBreak: false });
   }
 }

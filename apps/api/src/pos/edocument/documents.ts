@@ -84,6 +84,10 @@ export function recipientName(kind: 'TCKN' | 'VKN', dto: RecipientDto & { name?:
   return { title, name: title };
 }
 
+/** Kesilen belgenin alıcısı ile istenen alıcı her alanda aynı mı (boş alan ile yazılmamış alan birdir). */
+const sameBuyer = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => (a[k] ?? '') === (b[k] ?? ''));
+
 export const windowStart = (now: Date) => new Date(now.getTime() - 48 * 3600000);
 export function paymentMap(t: Pick<Ticket,'payments'>, mappings: Mapping[]) {
   return t.payments.map(p => {
@@ -169,8 +173,9 @@ export class SalesDocuments implements OnModuleInit, OnModuleDestroy {
     if (prior?.status === 'OK') {
       if (prior.kind !== dto.kind) throw new ConflictException('Bu adisyon zaten faturalı.');
       // Yanıtı kaybolan aynı istek önceki sonucu alır; ikinci kasanın başka alıcısı "kesildi" sanmamalı. Kesilen alıcı söylenmez.
-      const issued = (prior.payload as {buyer?:{taxId?:string}} | null)?.buyer?.taxId;
-      if (issued && issued !== buyer.taxId) fail(409,'POS_DOCUMENT_BUYER',tmsg('Bu adisyonun belgesi başka bir alıcıya düzenlenmiş. Belge listesini yenileyin.'));
+      const issued = (prior.payload as {buyer?:Record<string,unknown>} | null)?.buyer;
+      if (issued?.taxId && issued.taxId !== buyer.taxId) fail(409,'POS_DOCUMENT_BUYER',tmsg('Bu adisyonun belgesi başka bir alıcıya düzenlenmiş. Belge listesini yenileyin.'));
+      if (issued && !sameBuyer(issued, buyer)) fail(409,'POS_DOCUMENT_BUYER',tmsg('Bu adisyonun belgesi aynı vergi numarasıyla ama başka alıcı bilgileriyle düzenlenmiş. Belge listesini yenileyin.'));
       return prior;
     }
     const settings = await tx.eInvoiceSettings.findUnique({ where:{businessId}, select:{provider:true} });

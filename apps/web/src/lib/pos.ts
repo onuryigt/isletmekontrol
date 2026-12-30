@@ -660,6 +660,8 @@ export interface SaleItem {
   hiddenOptions?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün — satışta fiyat sorulur (`price` önerilen fiyat). */
   openPrice?: boolean;
+  /** Önceden ödenen paket: yalnız tam adetle ve üyeye satılır. */
+  isPackage?: boolean;
   // ---- menu2 (eski önbellekteki pakette yok) ----
   /** M33: favori ürün (satış ekranında "Favoriler" sekmesi). */
   favorite?: boolean;
@@ -746,6 +748,7 @@ export interface SalePackage {
 export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
 
 export interface TicketLine {
+  packageGrantId?: string | null;
   localTaxIncomplete?: boolean;
   /** Yayında bileşen adlarını ve kimliklerini taşımadan KDV paylarını koru. */
   localTaxParts?: { unit: number; rate: number }[];
@@ -990,6 +993,7 @@ export interface TicketRefund {
 export interface GuestMix { women: number; men: number; children: number }
 
 export interface Ticket {
+  requiresPackageMember?: boolean;
   /** Kapanmış fişin satış anında kaydedilmiş para birimi. */
   currency?: string | null;
   guests?: GuestMix | null;
@@ -1137,6 +1141,7 @@ export interface UndoOffer {
  * adisyonda 409 `TICKET_CLOSED`.
  */
 export type TicketCommand =
+  | { type: 'USE_PACKAGE'; lineId: string; packageGrantId: string; quantity: number }
   | ({ type: 'TREAT' | 'UNTREAT' | 'VOID_LINE' | 'WASTE_LINE' | 'REMOVE_DISCOUNT'; lineIds: string[] } & ReasonFields & Approval)
   | ({ type: 'DISCOUNT'; lineIds: string[]; discountId?: string; discountStaffId?: string; discountReference?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
   | { type: 'SEND' | 'RESEND' | 'MARK_SERVED'; lineIds?: string[]; holdCourses?: boolean; /** Kesikte kasanın bastığı fişler (yalnız kuyruktan). */ localPrinted?: string[] }
@@ -1165,7 +1170,7 @@ export type TicketCommand =
   | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE'; guests?: GuestMix; /** POS-4b: kişi başı ücrette kişi sayısı. */ guestCount?: number } & ReasonFields & Approval)
   | ({ type: 'PRICE_OVERRIDE'; lineId?: string; /** POS-4b: birden çok kalem. */ lineIds?: string[]; unitPrice: number } & ReasonFields & Approval)
   | ({ type: 'CANCEL_TICKET' } & ReasonFields & Approval)
-  | ({ type: 'MOVE_TABLE'; tableId: string } & Approval)
+  | ({ type: 'MOVE_TABLE'; tableId: string; fromTableId?: string | null } & Approval)
   | ({ type: 'MERGE'; targetTicketId: string } & Approval)
   | ({ type: 'UNDO_MERGE'; targetTicketId: string } & Approval)
   | { type: 'SET_TICKET_NOTE'; ticketNote: string | null }

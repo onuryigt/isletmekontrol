@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { POS_PACKAGE_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
 import * as pinRecords from './offline/offlinePin';
 import { createPosDb } from './offline/idb';
-import { type Json, offlineServer, renderPos, pkg } from './offlineTestKit';
+import { type Json, offlineServer, renderPos, pkg, terminalOps } from './offlineTestKit';
 import type { Ticket } from '../../lib/pos';
 import { KIT_KEY } from './offline/localPrint';
 import { TILL_KEY } from './offline/tillPrint';
@@ -26,6 +26,21 @@ afterEach(() => {
 const indicator = (re: RegExp) => screen.findByRole('button', { name: re });
 const lineList = () => screen.getByRole('list', { name: 'Kalemler' });
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+
+it('yerel paket satışı nakit açık olsa bile eşitlemeyi bekler', async () => {
+  const srv = offlineServer({ replay: true, allowCash: true, drawerOpen: true });
+  srv.menu = { ...pkg, items: pkg.items.map(item => ({ ...item, isPackage: true })) };
+  renderPos(srv, { signedIn: true });
+  await screen.findByRole('button', { name: /^Çay, ₺/ });
+  srv.net.down = true;
+  await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+  expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+  await userEvent.keyboard('{F8}');
+  expect(screen.getAllByText(/Paket satışı için bağlantıyı/).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull();
+  expect(srv.applied).toHaveLength(0);
+});
 
 describe('çevrimdışı satış (POS-10a)', () => {
   it('kesikken eklenen ürün "Kuyrukta" rozetiyle kalır, ödeme (nakit kapalıyken) "İnternet gerekli" der; bağlantı gelince aynı clientOpId ile bir kez gönderilir', async () => {
@@ -430,6 +445,88 @@ it('cihaz kaydı okunamazsa yanlış ret göstermez, Yenile ile kayıt yeniden o
   await userEvent.click(screen.getByRole('button', { name: 'Yenile' }));
   expect(await screen.findByRole('button', { name: 'Ayşe Yılmaz, çevrimdışı girebilir' })).toBeVisible();
   expect(screen.queryByText('Cihaz kaydı okunamadı.')).toBeNull();
+});
+
+it.each(['izinli', 'çoklu', 'yetkisiz', 'ayar kapalı', 'onay gerekli', 'bağlantı döndü'])('kesintide masaya aktar yalnız tek kasa onayıyla açılır (%s)', async scenario => {
+  const soleTerminal = scenario !== 'çoklu';
+  const srv = offlineServer({ tables: true, replay: true, ops: {
+    offlineOps: { moveTable: scenario !== 'ayar kapalı', soleTerminal },
+    can: { ...terminalOps().can, moveTable: scenario !== 'yetkisiz', approve: false },
+    rules: scenario === 'onay gerekli' ? [{ action: 'MOVE_TABLE', threshold: 0 }] : [],
+  } });
+  renderPos(srv, { signedIn: true });
+  await screen.findByRole('button', { name: /^Çay, ₺/ });
+  srv.net.down = true;
+  await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+  await userEvent.keyboard('{F6}');
+  const menu = within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' }));
+  const move = menu.getByRole('menuitem', { name: /^Masaya aktar/ });
+  if (scenario !== 'izinli' && scenario !== 'bağlantı döndü') {
+    expect(move).toBeDisabled();
+    return;
+  }
+  expect(move).toBeEnabled();
+  await userEvent.click(move);
+  const picker = within(await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' }));
+  await userEvent.click(await picker.findByRole('button', { name: /^Masa 3, Boş/ }));
+  const confirm = within(await screen.findByRole('dialog', { name: 'Masaya aktarma' }));
+  expect(confirm.queryByText(/Hemen ardından geri alınabilir/)).not.toBeInTheDocument();
+  if (scenario === 'bağlantı döndü') {
+    srv.net.down = false;
+    await waitFor(() => expect(confirm.getByRole('button', { name: 'Taşı' })).toBeDisabled());
+    expect(srv.applied.some(c => c.type === 'MOVE_TABLE')).toBe(false);
+    return;
+  }
+  await userEvent.click(confirm.getByRole('button', { name: 'Taşı' }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 3 işlem/);
+  expect(srv.applied).toHaveLength(0);
+  expect(await screen.findByRole('heading', { name: /^Masa 3 ·/ })).toBeVisible();
+  srv.net.down = false;
+  await waitFor(() => expect(srv.applied.filter(c => c.type === 'MOVE_TABLE')).toMatchObject([
+    { tableId: 'tb-3', fromTableId: null, offline: true },
+  ]));
+});
+
+it.each([true, false])('salondan çevrimdışı taşıma şube iznini ve kaynak masayı korur (izin %s)', async allowed => {
+  const srv = offlineServer({ tables: true, replay: true, ops: {
+    offlineOps: { moveTable: allowed, soleTerminal: true },
+    can: { ...terminalOps().can, moveTable: true }, rules: [],
+  } });
+  renderPos(srv, { signedIn: true });
+  await screen.findByRole('button', { name: /^Çay, ₺/ });
+  await userEvent.keyboard('{Escape}');
+  const table = await screen.findByRole('button', { name: /^Masa 3, Boş/ });
+  srv.net.down = true;
+  await userEvent.click(table);
+  await screen.findByRole('heading', { name: /^Masa 3 ·/ });
+  await userEvent.keyboard('{Escape}');
+  await screen.findByRole('button', { name: /^Masa 3, (Sipariş bekliyor|Açık)/ });
+  const move = await screen.findByRole('button', { name: 'Masa taşı' });
+  if (!allowed) {
+    expect(move).toBeDisabled();
+    return;
+  }
+  await waitFor(() => expect(move).toBeEnabled());
+  await userEvent.click(move);
+  const source = within(await screen.findByRole('dialog', { name: 'Hangi masa taşınsın?' }));
+  await userEvent.click(source.getByRole('button', { name: /^Masa 3/ }));
+  const picker = within(await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' }));
+  await userEvent.click(await picker.findByRole('button', { name: /^Masa 4, Boş/ }));
+  const confirm = within(await screen.findByRole('dialog', { name: 'Masa taşıma' }));
+  await userEvent.click(confirm.getByRole('button', { name: 'Taşı' }));
+  expect(await screen.findByRole('heading', { name: /^Masa 4 ·/ })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 3, Boş/ }));
+  await screen.findByRole('heading', { name: /^Masa 3 ·/ });
+  const tabs = within(await screen.findByRole('group', { name: 'Açık masalar' }));
+  expect(await tabs.findByRole('button', { name: /Masa 4 ·/ })).toBeVisible();
+  expect(tabs.getAllByRole('button', { name: /Masa 3 ·/ })).toHaveLength(1);
+  expect(srv.applied).toHaveLength(0);
+  srv.net.down = false;
+  await waitFor(() => expect(srv.applied.filter(c => c.type === 'MOVE_TABLE')).toMatchObject([
+    { tableId: 'tb-4', fromTableId: 'tb-3', offline: true },
+  ]));
 });
 
 it('çevrimiçi satışta cihaz yazma hatasını açıklar, depoya yazılmayan ürünü göndermeden durur', async () => {

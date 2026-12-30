@@ -7,7 +7,7 @@ import type { Response } from 'express';
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PDF_MIME } from '../../pdf/pdf';
-import { LABEL_ORIENTATIONS, type LabelOrientation, type LabelSize } from './print-settings';
+import { LABEL_ORIENTATIONS, LABEL_TEXT, type LabelOrientation, type LabelSize } from './print-settings';
 import { PosLabelsService } from './labels.service';
 
 export class LabelItemDto {
@@ -22,6 +22,14 @@ export class LabelFieldsDto {
   @IsOptional() @IsBoolean() barcode?: boolean;
 }
 
+/** Yazıların boyutu, yüzde. */
+export class LabelTextSizeDto {
+  @IsOptional() @IsInt() @Min(LABEL_TEXT.min) @Max(LABEL_TEXT.max) name?: number;
+  @IsOptional() @IsInt() @Min(LABEL_TEXT.min) @Max(LABEL_TEXT.max) price?: number;
+  @IsOptional() @IsInt() @Min(LABEL_TEXT.min) @Max(LABEL_TEXT.max) unitPrice?: number;
+  @IsOptional() @IsInt() @Min(LABEL_TEXT.min) @Max(LABEL_TEXT.max) barcode?: number;
+}
+
 export class LabelsPdfDto {
   @IsOptional() @IsUUID() businessId?: string;
   /** Şube fiyatı için; verilmezse işletmenin varsayılan fiyatı. */
@@ -32,6 +40,8 @@ export class LabelsPdfDto {
   @IsOptional() @IsIn([...LABEL_ORIENTATIONS]) orientation?: LabelOrientation;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => LabelItemDto) items!: LabelItemDto[];
   @IsOptional() @ValidateNested() @Type(() => LabelFieldsDto) fields?: LabelFieldsDto;
+  /** Verilmeyen boy son kullanılandır. */
+  @IsOptional() @ValidateNested() @Type(() => LabelTextSizeDto) textSize?: LabelTextSizeDto;
 }
 
 export class LabelsPrintDto extends LabelsPdfDto {

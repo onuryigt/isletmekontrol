@@ -51,6 +51,7 @@ import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 import { LINE_MODES, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
+import { assertPackageBuyer, assertPackagesUnused, lockPackageOwners } from './packages/packages';
 import { bump, holdProgram } from '../loyalty/loyalty-pool';
 import { assertMethodLoyaltyAllowed, loyaltyRef } from './loyalty-pay';
 import { paidOut } from './refund-rule';
@@ -459,6 +460,8 @@ async function pay(env: PayEnv) {
   // Kioskta üye kendi puanını kullanır: kasiyer ve ödeme yetkisi yoktur, yalnız sadakat yöntemi geçer.
   if (!env.proof?.kioskMemberId) requireTakePayment(env);
   if (!env.top.length) throw bad('POS_TICKET_EMPTY', tmsg('Adisyonda ürün yok.'));
+  // Kesintide alınmış para reddedilmez; hak sahipsiz yazılır, panelden atanır.
+  if (ctx.terminalId && !dto.offline) await assertPackageBuyer(tx, t, env.top);
   const pricing = priceOf(t);
   const total = pricing.total;
   // Tamamı ikram ya da %100 indirimli adisyon 0 ₺ ile kapanır.
@@ -1068,6 +1071,7 @@ async function refund(env: PayEnv) {
   const prior = await tx.posRefund.findMany({ where: { ticketId: t.id }, orderBy: { seq: 'asc' } });
   const { collectible } = refundablePayments(t);
   const { kind, amount, service, lines, parts: dist } = quoteRefund(t, prior, dto.lines);
+  await assertPackagesUnused(tx, new Map(lines.map((l) => [l.lineId, l.quantity])));
   const approvalId = await gate(env, { action: 'REFUND', amount, summary: `İade #${t.number} ${tl(amount, env)} · ${r.reason ?? ''}` });
 
   const refundId = randomUUID();
@@ -1412,6 +1416,7 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   if (['PAY', 'CLOSE', 'PAYMENT_EDIT', 'PAYMENT_RESTORE'].includes(env.dto.type) && hasDisabledAppPayment(env.t.payments)) {
     throw conflict('MOBILE_PAYMENT_DISABLED', tmsg('Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.'));
   }
+  if (env.dto.type === 'REFUND') await lockPackageOwners(env.tx, env.top.map((l) => l.id));
   if (['PAYMENT_VOID', 'PAYMENT_RETURN', 'REFUND'].includes(env.dto.type)) await lockReturn(env.tx, env.ctx, env.t.payments, env.dto.type === 'REFUND');
   switch (env.dto.type) {
     case 'PAY':

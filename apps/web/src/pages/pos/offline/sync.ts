@@ -17,6 +17,7 @@
  * sunucunun yanıtını bekler; ağ hatasında kuyrukta kalır ve hemen "kuyrukta"
  * diye çözülür (kasiyer beklemez).
  */
+import { moveDropText } from './tableMove';
 import { ApiError } from '../../../api/client';
 import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
@@ -121,7 +122,10 @@ export function relayedPayConflict<T extends Pick<ConflictInfo, 'options' | 'mes
   return { ...c, options: options.length ? options : ['retry'], message: c.message.includes(RELAYED_PAY_TEXT) ? c.message : `${c.message} ${RELAYED_PAY_TEXT}`, atOrigin: true };
 }
 
+type MoveDrop = { code: string; message: string };
+
 export interface ReplayResult {
+  dropped?: MoveDrop;
   opId: string;
   status: 'ok' | 'duplicate' | 'error' | 'skipped';
   ticket?: Ticket;
@@ -190,6 +194,8 @@ export interface SyncTransport {
 
 export type SyncEvent =
   /** k5-kapanis (9): `droppedNotes` yalnız sonucu bekleyen ekran yokken (kuyruktan sonradan giden işlem) dolar. */
+  | { type: 'hubMoveRejected'; entry: OutboxEntry; message: string }
+  | { type: 'moveDropped'; entry: OutboxEntry; ticket: Ticket; reason: MoveDrop }
   | { type: 'sent'; entry: OutboxEntry; ticket: Ticket; duplicate: boolean; droppedNotes?: DroppedNote[] }
   | { type: 'remap'; from: string; to: string }
   | { type: 'opened'; from: string; ticketId: string; tempNumber?: number; number: number }
@@ -220,7 +226,7 @@ export interface SyncDeps {
   canTakeover(): boolean;
   /** Sunucudan gelen her güncel adisyon. */
   onTicket(t: Ticket): void;
-  beforeRemove?(entry: OutboxEntry, ticket: Ticket): Promise<void>;
+  beforeRemove?(entry: OutboxEntry, ticket: Ticket, dropped?: MoveDrop): Promise<void>;
   /** Ödeme ve adisyon kopyasını aynı işlemde doğrulayıp kaldır. */
   finishTransfer?(entry: OutboxEntry): Promise<boolean>;
   onEvent(e: SyncEvent): void;
@@ -412,6 +418,14 @@ export class SyncEngine {
   async rejectFromHub(seq: number, err: OpError): Promise<void> {
     const e = this.d.outbox.find(seq);
     if (!e || e.state === 'sending') return;
+    // Sadece açık ret. Yanıtsız veya kimliği çakışan işlemi kendiliğinden silme.
+    if (e.offline && e.cmd?.type === 'MOVE_TABLE' && e.cmd.fromTableId !== undefined &&
+        (err.code === 'MOVE_REFUSED' || err.code === 'ONLINE_ONLY')) {
+      await this.d.outbox.remove(e.seq);
+      this.d.onEvent({ type: 'hubMoveRejected', entry: e, message: err.message });
+      this.settle(e.opId, { error: new ApiError(err.status, err.message, err.code) });
+      return;
+    }
     // §24: ana kasanın reddettiği nakit ödeme silinemez (para alınmıştır); kendi
     // kuyruğunda kalır, internet gelince buluta gider (fazlası kasa farkı olur).
     if (e.cmd?.type === 'PAY') {
@@ -854,7 +868,9 @@ export class SyncEngine {
       }
       for (const e of fresh) this.probed.delete(e.opId);
       if (token === HUB_RELAY_TOKEN) return await this.sendRelayed(batch);
-      if (batch.length > 1 && this.replaySupported) {
+      // Kesintide taşımanın kalıcı reddi yalnız toplu uçta ayrı sonuçtur.
+      const hasMove = batch.some(e => e.offline && e.cmd?.type === 'MOVE_TABLE');
+      if (hasMove || (batch.length > 1 && this.replaySupported)) {
         let results: ReplayResult[] | null = null;
         try {
           results = (await this.d.transport.replay(this.replayOps(batch), token!)).results;
@@ -862,6 +878,16 @@ export class SyncEngine {
         } catch (err) {
           const oe = toOpError(err);
           if (oe.status <= 0 || oe.status >= 500 || oe.status === 401 || oe.status === 408 || oe.status === 429) throw err;
+          if (hasMove && [400, 403, 422].includes(oe.status)) {
+            // Gövde tümden reddedildi. Bağımsız adisyonların ilk kayıtlarını ayır.
+            // Devamını kimlik, sürüm ve çakışmalar yeniden hesaplandıktan sonra gönder.
+            if (batch.length === 1) {
+              await this.applyError(batch[0], oe, err);
+              return true;
+            }
+            return await this.replayHeads(batch, token!, unmarked);
+          }
+          if (hasMove) throw err;
           // Uç yok (eski sunucu) ya da toplu gövde reddedildi: tek tek.
           if (isApiNotFoundRoute(err)) this.replaySupported = false;
         }
@@ -872,8 +898,7 @@ export class SyncEngine {
             const cur = this.d.outbox.find(e.seq);
             if (!r || !cur) continue;
             if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) {
-              if (r.held || r.rebased) this.d.onEvent({ type: 'hubpay', entry: cur, held: r.held, rebased: r.rebased });
-              await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, { ticket: r.ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}), ...(r.droppedNotes?.length ? { droppedNotes: r.droppedNotes } : {}) });
+              await this.applyReplayOk(cur, r, r.ticket);
             } else if (r.status === 'error' && r.error) {
               const skipped = batch.filter(next => next.ticketId === cur.ticketId && unmarked.includes(next.seq)
                 && results.some(result => result.opId === next.opId && result.status === 'skipped'));
@@ -890,7 +915,7 @@ export class SyncEngine {
     } catch (err) {
       // Bütün çağrı başarısız (ağ, 5xx, oturum).
       const oe = toOpError(err);
-      const left = seqs.map((s) => this.d.outbox.find(s)).filter((e): e is OutboxEntry => !!e);
+      const left = seqs.map((s) => this.d.outbox.find(s)).filter((e): e is OutboxEntry => e?.state === 'sending');
       if (token === HUB_RELAY_TOKEN) {
         // Ana kasa değişti / dönem yenilendi: kayıtlar silinmez, çakışmaya düşmez; bekler.
         if (oe.code && HUB_HANDOVER_CODES.has(oe.code)) {
@@ -979,7 +1004,7 @@ export class SyncEngine {
       if (!r || !cur) continue;
       if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) {
         if (r.held || r.rebased) this.d.onEvent({ type: 'hubpay', entry: cur, ...(r.held ? { held: r.held } : {}), ...(r.rebased ? { rebased: r.rebased } : {}) });
-        await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds);
+        await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, undefined, r.dropped);
       }
       else if (r.status === 'error' && r.error?.code && HUB_HANDOVER_CODES.has(r.error.code)) await this.hubRefused(cur, r.error);
       else if (r.status === 'error' && r.error?.code === 'HUB_STAFF_NOT_ALLOWED') {
@@ -993,6 +1018,42 @@ export class SyncEngine {
       changed = true;
     }
     return changed;
+  }
+
+  private async applyReplayOk(entry: OutboxEntry, r: ReplayResult, ticket: Ticket) {
+    if (r.held || r.rebased) this.d.onEvent({ type: 'hubpay', entry, held: r.held, rebased: r.rebased });
+    await this.applyOk(entry, ticket, r.status === 'duplicate', r.addedLineIds, { ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}), ...(r.droppedNotes?.length ? { droppedNotes: r.droppedNotes } : {}) }, r.dropped);
+  }
+
+  private async replayHeads(batch: OutboxEntry[], token: string, unmarked: number[]) {
+    const seen = new Set<string>();
+    for (const b of batch) {
+      // İkinci komut yeni sürümü bekler. Sonraki masa açılışı ödemeyi geçmesin.
+      if (seen.has(b.ticketId)) break;
+      seen.add(b.ticketId);
+      const e = this.d.outbox.find(b.seq);
+      if (!e || e.state !== 'sending') continue;
+      const skipped = batch.filter(next => next.ticketId === b.ticketId && next.seq !== b.seq && unmarked.includes(next.seq));
+      let r: ReplayResult;
+      try {
+        const { results } = await this.d.transport.replay(this.replayOps([e]), token);
+        if (!completeReplay([e], results)) throw new ApiError(502, 'Sunucu eksik eşitleme yanıtı döndürdü.');
+        r = results.find(x => x.opId === e.opId)!;
+      } catch (err) {
+        const oe = toOpError(err);
+        if (![400, 403, 422].includes(oe.status)) throw err;
+        await this.applyError(e, oe, err, skipped);
+        // Sonraki bağlantı koparsa bu kesin reddi bekleyenlere geri yazma.
+        this.d.outbox.markSending([e.seq], false);
+        continue;
+      }
+      if (r.status === 'error' && r.error) {
+        await this.applyError(e, r.error, undefined, skipped);
+        this.d.outbox.markSending([e.seq], false);
+        if (r.error.status === 401) return true;
+      } else if (r.ticket) await this.applyReplayOk(e, r, r.ticket);
+    }
+    return true;
   }
 
   private async sequential(batch: OutboxEntry[], token: string, unmarked: number[]) {
@@ -1022,7 +1083,7 @@ export class SyncEngine {
     }
   }
 
-  private async applyOk(e: OutboxEntry, t: Ticket, duplicate: boolean, addedLineIds?: string[], result?: TicketResult) {
+  private async applyOk(e: OutboxEntry, t: Ticket, duplicate: boolean, addedLineIds?: string[], result?: TicketResult, dropped?: MoveDrop) {
     const prev = this.known.get(e.ticketId);
     if (e.kind === 'OPEN') {
       if (t.id !== e.ticketId) {
@@ -1045,6 +1106,34 @@ export class SyncEngine {
     this.noteTicket(t);
     this.d.onTicket(t);
     // Kasa kapanırsa son ekleme ya kuyrukta ya da mutfak listesinde kalmalı.
+    if (dropped && e.offline && e.cmd?.type === 'MOVE_TABLE') {
+      // A→B düşerse yalnız henüz gönderilmemiş B→C kaydını A→C yap.
+      // Başka kasanın taşıdığı D'yi veya imzalanmış bir komutu değiştirme.
+      if (t.status === 'OPEN' && t.id === e.ticketId && t.tableId === e.cmd.fromTableId && e.cmd.fromTableId !== undefined) {
+        const next = this.d.outbox.forTicket(t.id).find(x => x.seq > e.seq && x.cmd?.type === 'MOVE_TABLE');
+        if (next?.cmd?.type === 'MOVE_TABLE' && next.offline && next.cmd.fromTableId === e.cmd.tableId &&
+            !next.attempts && !next.maybeSent && !next.relay && !next.origin && !next.relayed &&
+            (next.state === 'queued' || next.state === 'auth')) {
+          await this.d.outbox.update(next.seq, { cmd: { ...next.cmd, fromTableId: t.tableId } });
+        }
+      }
+      // Çakışma bildirimi taşıma uyarısını kapatsa da ödeme farkı anlaşılır kalsın.
+      const payments: number[] = [];
+      for (const later of this.d.outbox.forTicket(e.ticketId)) {
+        if (later.seq <= e.seq) continue;
+        if (later.cmd?.type === 'MOVE_TABLE') break;
+        if (later.cmd?.type === 'PAY') payments.push(later.seq);
+      }
+      if (payments.length) {
+        const moveNotice = moveDropText(t, dropped.message);
+        await this.d.outbox.updateMany(payments, row => row.ticketId === e.ticketId ? { moveNotice } : null);
+      }
+      await this.d.beforeRemove?.(e, t, dropped);
+      await this.d.outbox.remove(e.seq);
+      this.d.onEvent({ type: 'moveDropped', entry: e, ticket: t, reason: dropped });
+      this.settle(e.opId, { error: new ApiError(409, dropped.message, dropped.code, { ticket: t }) });
+      return;
+    }
     await this.d.beforeRemove?.(e, t);
     await this.d.outbox.remove(e.seq);
     this.reportSent(e, t, duplicate, result);

@@ -15,7 +15,7 @@ import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import type { LocalLine, PrintAs } from '../localPrint';
 import { mergeUnits } from '../../../../lib/posOptions';
-import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
+import { applyOptimistic, movedTicket, pricingUnit, type ViewLine } from '../../ticketModel';
 import { addSentVersion, isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
 import { changesPrice, lastPriceTime, missingRules, stackedDiscount, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
@@ -129,7 +129,7 @@ function shareTaxParts(line: TicketLine) {
   return collect(line.children) ? parts : undefined;
 }
 
-export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
+export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu, locate = menu?.catalog?.locate): HubTicketView {
   entries = unapplied(base, entries);
   // Menü yokken de istemciye aynı kalemi iki kez veya kesin bakiye olarak yayınlama.
   const safe = entries.filter(e => !uncertainAdd(base, addSentVersion(e)));
@@ -139,11 +139,22 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }
   // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
   // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
+  // Hızlı satıştan masaya geçince ürün listesi de değişebilir. Yalnız
+  // taşımadan sonraki satırları masa menüsünde ara, eksik fiyatı tahmin etme.
+  let available: Pick<HubMenu['items'], 'has'> | undefined = menu?.items;
+  let tableId = base.tableId ?? null;
   const canProject = menu && entries.every(({ cmd }) => {
-    if (cmd?.type === 'ADD_ITEM') return !!cmd.customItem || (!!cmd.menuItemId && menu.items.has(cmd.menuItemId));
+    if (cmd?.type === 'MOVE_TABLE' && cmd.fromTableId === tableId) {
+      if (tableId === null && menu.catalog?.byChannel) {
+        const dine = menu.catalog.byChannel(true);
+        available = dine && new Set(dine.items.map(item => item.id));
+      }
+      tableId = cmd.tableId;
+    }
+    if (cmd?.type === 'ADD_ITEM') return !!cmd.customItem || (!!cmd.menuItemId && available?.has(cmd.menuItemId));
     if (cmd?.type === 'UPDATE_LINE' && (cmd.options || cmd.components)) {
       const item = base.lines.find(l => l.id === cmd.lineId)?.menuItemId;
-      return !!item && menu.items.has(item);
+      return !!item && available?.has(item);
     }
     return true;
   });
@@ -152,6 +163,10 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes }] : [];
   }), menu.items, menu.groups, menu.pricing, menu.catalog) : null;
   if (projected) base = projected;
+  if (projected && base.tableId && locate && entries.some(e => e.cmd?.type === 'MOVE_TABLE')) {
+    const location = locate(base.tableId);
+    if (location) base = { ...base, tableName: location.tableName, areaName: location.areaName };
+  }
   const edits = projected ? [] : entries;
   const addedAt = new Map(base.lines.map(l => [l.id, l.orderedAt ?? l.createdAt]));
   let lines: HubLine[] = base.lines.map((l: ViewLine) => ({
@@ -189,6 +204,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     const c = e.cmd;
     if (c?.type !== 'PAY') paymentBalance = undefined;
     if (!c) continue;
+    if (c.type === 'MOVE_TABLE') base = movedTicket(base, c, locate);
     if (c.type === 'SET_INFO' && c.typeName !== undefined) base = { ...base, typeName: c.typeName };
     if (c.type === 'SET_INFO' && c.guestCount !== undefined) {
       base = { ...base, guestCount: c.guestCount as number | null };
@@ -236,7 +252,9 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const requiresRules = !!(base.discount || base.discountTotal || base.treatTotal || base.serviceCharge
     || base.serviceChargeTotal || base.promoTotal || base.selectedPromotionIds?.length
     || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
-  const unverified = stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result || auto?.frozen))) ||
+  // Eksik katalogla yapılan yedek hesap taşımadan sonraki fiyatı doğrulayamaz.
+  const movedWithoutPrices = changed && edits.some(e => e.cmd?.type === 'MOVE_TABLE');
+  const unverified = movedWithoutPrices || stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result || auto?.frozen))) ||
     p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
   // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
   const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;

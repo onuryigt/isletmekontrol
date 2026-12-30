@@ -368,11 +368,39 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(tips()).not.toBeInvalid();
   });
 
+  it('kesintide taşıma işletmede açılıp kapatılır, çevrimdışı satış kapalıyken seçilemez', async () => {
+    let offline = { enabled: true, maxMinutes: 240, allowCash: false, moveTable: false };
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': () => settings({ offline }),
+      'PUT /pos/settings': (r: FakeRequest) => settings({ offline: (offline = { ...offline, ...r.body.offline }) }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'Çevrimdışı satış' }));
+    const move = section.getByRole('switch', { name: 'Kesintide masa taşımaya izin ver' });
+    const sales = section.getByRole('switch', { name: /Kesikken satışa devam/ });
+    const save = section.getByRole('button', { name: 'Çevrimdışı ayarını kaydet' });
+    expect(move).not.toBeChecked();
+    fireEvent.click(sales);
+    expect(move).toBeDisabled();
+    fireEvent.click(sales);
+    for (const [index, value] of [true, false].entries()) {
+      fireEvent.click(move);
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(index + 1));
+      expect(api.find('PUT', '/pos/settings')[index].body).toMatchObject({
+        businessId: BUSINESS_ID, offline: { enabled: true, allowCash: false, moveTable: value },
+      });
+      await section.findByText('Çevrimdışı ayarı kaydedildi.');
+      expect(move).toBeEnabled();
+    }
+  });
+
   it('POS-10b: çevrimdışı satış kartı nakit, kart "sonra eşle" ve mutfağa gönderme ayarını yalnız `offline` ile kaydeder', async () => {
     const user = userEvent.setup();
     let offline = { enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' as 'ASK' | 'AUTO' };
     const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': () => settings({ offline }), 'PUT /pos/settings': (r: FakeRequest) => settings({ offline: (offline = { ...offline, ...r.body.offline }) }) }) });
     const card = await screen.findByRole('region', { name: 'Çevrimdışı satış' });
+    expect(within(card).queryByRole('switch', { name: /Kesintide masa/ })).toBeNull();
     expect(within(card).getByRole('switch', { name: /Kesikken nakit ödeme alınsın/ })).toBeChecked();
     await user.click(within(card).getByRole('switch', { name: /sonra eşle/ }));
     await user.click(within(card).getByLabelText('Bağlantı gelince mutfağa gönderme'));

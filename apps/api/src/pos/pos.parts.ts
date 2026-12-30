@@ -266,3 +266,13 @@ import { OnlineReservationsService } from './reservations/online.service';
 import { ReservationsService } from './reservations/reservations.service';
 (POS_CONTROLLERS as unknown[]).push(ReservationsPanelController, ReservationsTerminalController, OnlineReservationsController);
 (POS_PROVIDERS as unknown[]).push(ReservationsService, OnlineReservationsService);
+
+import { ItemPackagesController, ItemPackagesTerminalController } from './packages/packages.controller';
+import { ItemPackagesService } from './packages/packages.service';
+(POS_CONTROLLERS as unknown[]).push(ItemPackagesController, ItemPackagesTerminalController);
+(POS_PROVIDERS as unknown[]).push(ItemPackagesService);
+
+// ---- Kasadan üye açma ----
+import { TerminalMembersController, TerminalMembersService } from './terminal-members';
+(POS_CONTROLLERS as unknown[]).push(TerminalMembersController);
+(POS_PROVIDERS as unknown[]).push(TerminalMembersService);

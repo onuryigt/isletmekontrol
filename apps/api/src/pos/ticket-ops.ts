@@ -42,6 +42,7 @@ import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { undoneEvents } from './undone-events';
 import type { TicketCommandDto } from './pos.dto';
+import { offlineCommandAt } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
 import { refundedSince, secondApprovals, voidedSince } from './refund-rule';
@@ -58,6 +59,7 @@ import { treatCostOf } from './treat-cost';
 import { openAreas } from './revenue-centers/person-areas';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
+import { assertGrantsFit, assertPackagesUnused, assertWholePackage, claimGrant, leftOf, packageLineError } from './packages/packages';
 
 /** `tickets.service` ile paylaşılan satır ve adisyon biçimi (döngüsel bağımlılık olmasın diye gevşek). */
 export type LineRow = Prisma.PosTicketLineGetPayload<object>;
@@ -105,6 +107,8 @@ export interface OpsEnv {
   t: TicketRowLike;
   dto: TicketCommandDto;
   now: Date;
+  /** Kesintide yapılan işlemin kendi anı; günlük sınır o günden sayılır. Boşsa `now`. */
+  at?: Date | null;
   settings: PosSettingsValues;
   live: LineRow[];
   top: LineRow[];
@@ -129,7 +133,9 @@ export interface OpsEnv {
   extra?: { payload: Record<string, unknown>; amount: number | null }[];
 }
 
-export const POS4_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'UNDO_REMOVE', 'UNDO_MOVE', 'APPLY_PROMOTION', 'REMOVE_PROMOTION']);
+export const POS4_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'UNDO_REMOVE', 'UNDO_MOVE', 'APPLY_PROMOTION', 'REMOVE_PROMOTION', 'USE_PACKAGE']);
+/** Kesintide kuyruğa ekrandaki tutarıyla (`offlineAmount`) yazılabilen komutlar. */
+export const OFFLINE_AMOUNT_COMMANDS = new Set(['DISCOUNT', 'TREAT', 'VOID_LINE', 'WASTE_LINE']);
 /** İki adisyonu birden değiştiren komutlar: satır kilitleri sıralı alınır. */
 export const TWO_TICKET_COMMANDS = new Set(['MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'UNDO_MOVE']);
 
@@ -232,6 +238,39 @@ export function startOfDay(tz: string, now: Date): Date {
   const local = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
   const offset = local - Math.floor(now.getTime() / 1000) * 1000;
   return new Date(Date.UTC(get('year'), get('month') - 1, get('day')) - offset);
+}
+
+/**
+ * Kişinin `at` anının gününde (şube saati) yaptığı bu türden işlemler; geri alınanlar sayılmaz.
+ * Kesintide yapılan işlem yapıldığı güne, güvenilmeyen cihaz saatiyle gelen ise geldiği güne yazılır:
+ * cihaz saatini geri almak sınırı yenilemez.
+ */
+export async function dailyUse(tx: Tx, ctx: Pick<StaffCtx, 'branchId' | 'membershipId'>, types: string[], at: Date): Promise<{ amount: number; count: number; since: Date }> {
+  const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+  const tz = branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul';
+  const since = startOfDay(tz, at);
+  const until = startOfDay(tz, new Date(since.getTime() + 36 * 60 * 60_000));
+  const undone = await undoneEvents(tx, { membershipId: ctx.membershipId }, since);
+  const rows = await tx.posTicketEvent.findMany({
+    where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since } },
+    select: { id: true, amount: true, offline: true, clientAt: true, createdAt: true, ticket: { select: { openedAt: true, clientOpenedAt: true, offline: true } } },
+  });
+  const mine = rows.filter((e) => {
+    if (undone.has(e.id)) return false;
+    const done = offlineCommandAt({ offline: e.offline, clientAt: e.clientAt?.toISOString() }, e.createdAt, e.ticket) ?? e.createdAt;
+    return done >= since && done < until;
+  });
+  return { amount: mine.reduce((a, e) => a + (e.amount ?? 0), 0), count: mine.length, since };
+}
+
+/** Kesintide ekranda görünen tutar sunucununkiyle aynı olmalı; onaydan önce bakılır ki yönetici yanlış tutarı onaylamasın. */
+function assertOfflineAmount(env: OpsEnv, amount: number) {
+  const { offlineAmount } = env.dto;
+  if (env.collect || offlineAmount === undefined || offlineAmount === amount) return;
+  throw new ConflictException({
+    statusCode: 409, code: 'POS_OFFLINE_AMOUNT_CHANGED', expectedAmount: offlineAmount, amount,
+    message: tmsg('Tutar değişmiş: ekranda {expected}, şimdi {amount}.', { expected: tl(offlineAmount, env), amount: tl(amount, env) }),
+  });
 }
 
 /** Satış ekranı PIN'i olan etkin üyeler (kasada onaycı adayları). Yalnız QR ile giren kişi kasada PIN'le onay veremez, telefonundan onaylar. */
@@ -360,11 +399,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     rule = await loadRule(i.action);
     const types = DAILY_EVENT_TYPES[i.action as ApprovalAction];
     if (types && limit) {
-      const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
-      const since = startOfDay(branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul', env.now);
-      const undone = await undoneEvents(tx, { membershipId: ctx.membershipId }, since);
-      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since }, id: { notIn: [...undone] } }, _sum: { amount: true }, _count: { _all: true } });
-      usedToday = { amount: agg._sum.amount ?? 0, count: agg._count._all };
+      usedToday = await dailyUse(tx, ctx, types, env.at ?? env.now);
     }
   }
   if (paysOut) payoutRule = await loadRule('REFUND');
@@ -490,6 +525,7 @@ export async function gateAppRefund(tx: Tx, ctx: StaffCtx, i: { ticketId: string
 async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineRow> {
   const total = Number(line.quantity);
   if (!isValidQuantity(qty) || qty >= total) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0 ile {total} arasında olmalı.', { total }));
+  await assertWholePackage(env.tx, line.menuItemId, qty);
   const rows = subtree(env.live, line.id);
   const ratio = qty / total;
   const share = (amount: number) => lineShare(amount, total, qty);
@@ -549,7 +585,7 @@ async function rejoin(env: OpsEnv, kept: LineRow, piece: LineRow, live: LineRow[
   await env.tx.posTicketLine.delete({ where: { id: piece.id } });
 }
 
-const NO_LINE_DISCOUNT = { discountType: null, discountValue: null, discountMaxAmount: null, discountName: null, discountReason: null, discountId: null, discountByName: null };
+const NO_LINE_DISCOUNT = { discountType: null, discountValue: null, discountMaxAmount: null, discountName: null, discountReason: null, discountId: null, discountByName: null, packageGrantId: null, packageUsedAt: null };
 
 async function treat(env: OpsEnv) {
   const { tx, ctx, dto } = env;
@@ -559,8 +595,10 @@ async function treat(env: OpsEnv) {
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
   paidGuard(line, qty);
   const amount = Math.round((grossOf(subtree(env.live, line.id)) * qty) / Number(line.quantity));
+  assertOfflineAmount(env, amount);
   await gate(env, { action: 'TREAT', amount, summary: `İkram: ${qty} × ${line.name} (${tl(amount, env)}) · ${r.reason}` });
   if (qty < Number(line.quantity)) {
+    await assertPackagesUnused(tx, new Map([[line.id, qty]]));
     line = await splitLine(env, line, qty);
     env.live.push(...(await tx.posTicketLine.findMany({ where: { ticketId: env.t.id, removedAt: null, id: { notIn: env.live.map((l) => l.id) } } })));
   }
@@ -593,8 +631,10 @@ async function voidLine(env: OpsEnv, waste: boolean) {
   paidGuard(line, qty);
   // Taslak kalemi iptal etmek sebepsiz ve onaysızdır (gönderilmeden çıkarıldı); zayi her zaman kayıtlıdır.
   const kind: ReasonKind = waste ? 'WASTE' : 'VOID';
+  await assertPackagesUnused(tx, new Map([[line.id, qty]]));
   const r = !waste && draft ? await takeReason(env, kind, { optional: true }) : await takeReason(env, kind);
   const amount = Math.round((grossOf(subtree(env.live, line.id)) * qty) / Number(line.quantity));
+  assertOfflineAmount(env, amount);
   if (waste || !draft) await gate(env, { action: waste ? 'WASTE' : 'LINE_VOID', amount, summary: `${waste ? 'Zayi' : 'İptal'}: ${qty} × ${line.name} (${tl(amount, env)}) · ${r.reason ?? ''}` });
   let split: { keptLineId: string; keptQty: number; kept?: LineFingerprint } | null = null;
   if (qty < Number(line.quantity)) {
@@ -836,6 +876,7 @@ async function discount(env: OpsEnv) {
   let line: LineRow | null = null;
   if (forLine) {
     line = topLine(env, dto.lineId);
+    if (line.packageGrantId) throw packageLineError(line.name);
     if (line.treat) throw bad('POS_LINE_TREAT', tmsg('İkram kaleme indirim yapılamaz.'));
     paidGuard(line, Number(line.quantity));
     base = grossOf(subtree(env.live, line.id));
@@ -849,6 +890,7 @@ async function discount(env: OpsEnv) {
   // Yüzde ve üst sınır birlikte saklanır. Sepet büyüyünce sınır, küçülünce oran korunur.
   const { amount, capped } = cappedDiscount(base - before, type, value, maxAmount);
   if (amount <= 0) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı sıfır.'));
+  assertOfflineAmount(env, amount);
   const percent = percentOf(before + amount, base);
   const label = type === 'PERCENT' ? `%${(value / 100).toLocaleString('tr-TR')}` : tl(value, env);
   await gate(env, { action: 'DISCOUNT', amount: before + amount, percent, roleOnly, summary: `${forLine ? `Kalem indirimi: ${line!.name}` : before ? 'Ek adisyon indirimi' : 'Adisyon indirimi'} ${label} (${tl(amount, env)}${before ? `, toplam ${tl(before + amount, env)}` : ''}) · ${r.reason ?? ''}` });
@@ -863,6 +905,33 @@ async function discount(env: OpsEnv) {
   return { ...(line ? { lineId: line.id, name: line.name, ...discountDropOf(env, line, { discountId, amount }) } : { scope: 'TICKET' }), type, value, amount, percent, ...(current.length ? { added: true, discountTotal: before + amount } : {}), ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(staff ? { staff } : {}), ...(dto.discountReference ? { reference: dto.discountReference } : {}), ...(from.type && !current.length ? { from } : {}) };
 }
 
+/** USE_PACKAGE: kalemi müşterinin önceden ödediği paketten düşer. Ek seçimlerin farkı müşteriden alınır. */
+async function usePackage(env: OpsEnv) {
+  const { tx, ctx, dto, t } = env;
+  if (dto.offline) throw bad('PACKAGE_OFFLINE', tmsg('Paket hakkı internet ister: kalan hak doğrulanmadan ürün paketten düşülemez.'));
+  if (!dto.packageGrantId) throw bad('POS_COMMAND_INVALID', tmsg('Kullanılacak paketi seçin.'));
+  let line = topLine(env, dto.lineId);
+  if (line.packageGrantId) throw packageLineError(line.name);
+  if (line.treat) throw bad('POS_LINE_TREAT', tmsg('İkram kaleme indirim yapılamaz.'));
+  if (line.discountType) throw bad('PACKAGE_LINE_DISCOUNTED', tmsg('Kalemde indirim var; paketten düşmek için önce indirimi kaldırın.'));
+  const total = Number(line.quantity);
+  const qty = dto.quantity ?? total;
+  if (!Number.isInteger(qty) || qty < 1 || qty > total) throw bad('POS_QUANTITY_INVALID', tmsg('Adet geçersiz.'));
+  paidGuard(line, qty);
+  if (line.total <= 0) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı sıfır.'));
+  const grant = await claimGrant(tx, t, dto.packageGrantId, line, qty);
+  if (qty < total) {
+    line = await splitLine(env, line, qty);
+    env.live.push(...(await tx.posTicketLine.findMany({ where: { ticketId: t.id, removedAt: null, id: { notIn: env.live.map((l) => l.id) } } })));
+  }
+  await tx.posTicketLine.update({
+    where: { id: line.id },
+    data: { ...NO_LINE_DISCOUNT, discountType: 'AMOUNT', discountValue: line.total, discountName: grant.name, discountByName: ctx.staffName, packageGrantId: grant.id, packageUsedAt: env.now },
+  });
+  env.event.amount = line.total;
+  return { lineId: line.id, name: line.name, quantity: qty, amount: line.total, packageGrantId: grant.id, packageName: grant.name, left: leftOf(grant) - qty };
+}
+
 async function removeDiscount(env: OpsEnv) {
   const { tx, dto } = env;
   const pricing = ticketPricing(env);
@@ -872,8 +941,9 @@ async function removeDiscount(env: OpsEnv) {
     if (!line.discountType) throw bad('POS_NO_DISCOUNT', tmsg('Bu kalemde indirim yok.'));
     paidGuard(line, Number(line.quantity));
     env.event.amount = pricing.tops.get(line.id)?.lineDiscount ?? 0;
-    await gate(env, { action: 'DISCOUNT', amount: env.event.amount, summary: `Kalem indirimi kaldırıldı: ${line.name}` });
-    await tx.posTicketLine.update({ where: { id: line.id }, data: clear });
+    // Paket hakkını geri bırakmak indirim yetkisi istemez: müşteri ürünü parayla alır.
+    if (!line.packageGrantId) await gate(env, { action: 'DISCOUNT', amount: env.event.amount, summary: `Kalem indirimi kaldırıldı: ${line.name}` });
+    await tx.posTicketLine.update({ where: { id: line.id }, data: NO_LINE_DISCOUNT });
     return { lineId: line.id, name: line.name, ...discountDropOf(env, line), from: { type: line.discountType, value: line.discountValue, name: line.discountName, reason: line.discountReason, by: line.discountByName } };
   }
   if (!env.t.discountType) throw bad('POS_NO_DISCOUNT', tmsg('Adisyonda indirim yok.'));
@@ -936,7 +1006,10 @@ async function priceOverride(env: OpsEnv) {
   const unitPrice = dto.unitPrice;
   const rows = ids.map((id) => topLine(env, id));
   // Fiyat planında atlanacak olsa bile ödenmiş bir kalem seçildiyse isteğin tamamını reddet.
-  for (const row of rows) paidGuard(row, Number(row.quantity));
+  for (const row of rows) {
+    paidGuard(row, Number(row.quantity));
+    if (row.packageGrantId) throw packageLineError(row.name);
+  }
   const plan = planPriceChange(rows.map((row) => ({ id: row.id, name: row.name, kind: row.kind, unitPrice: row.unitPrice, quantity: Number(row.quantity), treat: row.treat, row })), unitPrice);
   if (!plan.changes.length) {
     const first = plan.skipped[0];
@@ -980,6 +1053,7 @@ async function cancelTicket(env: OpsEnv) {
   const { ctx, t, now } = env;
   // POS-5: başarılı ya da bekleyen ödeme (silinen ve geçmeyen ödeme sayılmaz).
   if (livePayments(t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; önce ödemeyi silin ya da iade edin.' });
+  await assertPackagesUnused(env.tx, new Map(env.top.map((l) => [l.id, Number(l.quantity)])));
   const allDraft = env.top.every((l) => isDraft(l, t, ctx.membershipId));
   const r = allDraft ? await takeReason(env, 'CANCEL', { optional: true }) : await takeReason(env, 'CANCEL');
   const amount = t.total;
@@ -1150,6 +1224,11 @@ async function moveLines(env: OpsEnv) {
   const splits: { keptLineId: string; movedLineId: string; keptQty: number; kept?: LineFingerprint }[] = [];
   const fingerprint: LineFingerprint[] = [];
   let order = target.lines.length;
+  // Kullanılmış paketin bir kısmı ayrılırsa yeni kalemin hakkı boş görünür ve iptal edilip parası geri alınabilirdi.
+  await assertPackagesUnused(tx, new Map(env.top.flatMap((l) => {
+    const pick = picks.find((p) => p.lineId === l.id);
+    return pick?.quantity !== undefined && pick.quantity < Number(l.quantity) ? [[l.id, pick.quantity] as const] : [];
+  })));
   for (const pick of picks) {
     let line = topLine(env, pick.lineId);
     const qty = pick.quantity !== undefined && pick.quantity < Number(line.quantity) ? pick.quantity : Number(line.quantity);
@@ -1258,6 +1337,7 @@ async function undoRemove(env: OpsEnv) {
     await rejoin(env, kept, root, env.live);
   } else {
     await tx.posTicketLine.updateMany({ where: { id: { in: rowIds } }, data: { removedAt: null, removedByName: null, removedByMembershipId: null, removeKind: null, removeReason: null, removeNote: null } });
+    await assertGrantsFit(tx, (await tx.posTicketLine.findMany({ where: { id: { in: rowIds } }, select: { packageGrantId: true } })).map((l) => l.packageGrantId));
   }
   await fitCaps(tx, t.id, [kept?.id ?? root.id]);
   return { eventId: ev.id, undoneType: ev.type, lineId: kept?.id ?? root.id, name: root.name, quantity: qty, amount: ev.amount, ...(await approvalInfo(tx, ev.approvalId)) };
@@ -1393,6 +1473,8 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
     done.push({ payload: await runOne({ ...env, dto, event, collect }), amount: event.amount });
   }
   const sum = (rows: { amount?: number | null }[]) => rows.reduce((a, x) => a + (x.amount ?? 0), 0);
+  const total = sum(done.map((x) => ({ amount: x.amount ?? (x.payload.amount as number | null) })));
+  assertOfflineAmount(env, total);
   if (collect.length) {
     const percents = collect.flatMap((i) => (i.percent === undefined ? [] : [i.percent]));
     const amount = sum(collect);
@@ -1401,7 +1483,7 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
   const [first, ...rest] = done;
   env.event.amount = first.amount;
   env.extra = rest;
-  return { ...first.payload, bulk: { count: done.length, amount: sum(done.map((x) => ({ amount: x.amount ?? (x.payload.amount as number | null) }))) } };
+  return { ...first.payload, bulk: { count: done.length, amount: total } };
 }
 
 /** Üst sınırlı kategori indiriminde kalemlerin payını hazırlar; sınırdan bir kuruş bile düşmeyen kalem atlanır. */
@@ -1477,6 +1559,8 @@ async function runOne(env: OpsEnv): Promise<Record<string, unknown>> {
     case 'REMOVE_PROMOTION':
       if (livePayments(env.t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Kampanyayı değiştirmek için önce ödemeyi silin ya da iade edin veya bekleyen ödemeyi iptal edin.' });
       return env.dto.type === 'APPLY_PROMOTION' ? applyPromotion(env) : removePromotion(env);
+    case 'USE_PACKAGE':
+      return usePackage(env);
     case 'UNDO_REMOVE':
       return undoRemove(env);
     case 'UNDO_MOVE':

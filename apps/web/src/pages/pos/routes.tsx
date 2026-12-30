@@ -21,6 +21,7 @@ const PosFloorPage = lazy(() => import('../panel/pos/PosFloorPage').then((m) => 
 const PosSettingsPage = lazy(() => import('../panel/pos/PosSettingsPage').then((m) => ({ default: m.PosSettingsPage })));
 const PosItemDetailPage = lazy(() => import('../panel/pos/PosItemDetailPage').then((m) => ({ default: m.PosItemDetailPage })));
 const PosOpsRulesPage = lazy(() => import('../panel/pos/PosOpsRulesPage').then((m) => ({ default: m.PosOpsRulesPage })));
+const ItemPackagesPage = lazy(() => import('../panel/pos/ItemPackagesPage').then((m) => ({ default: m.ItemPackagesPage })));
 const PosPromotionsPage = lazy(() => import('../panel/pos/PosPromotionsPage').then((m) => ({ default: m.PosPromotionsPage })));
 const PosApprovalsPage = lazy(() => import('../panel/pos/PosApprovalsPage').then((m) => ({ default: m.PosApprovalsPage })));
 const PosOpsLogPage = lazy(() => import('../panel/pos/PosOpsLogPage').then((m) => ({ default: m.PosOpsLogPage })));
@@ -72,6 +73,7 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/ayarlar', permission: 'POS_MANAGE', Page: PosSettingsPage },
   { path: 'satis-ekrani/islem-kurallari', permission: 'POS_MANAGE', Page: PosOpsRulesPage },
   { path: 'satis-ekrani/promosyonlar', permission: 'POS_MANAGE', Page: PosPromotionsPage },
+  { path: 'satis-ekrani/urun-paketleri', permission: 'POS_MANAGE', Page: ItemPackagesPage },
   { path: 'satis-ekrani/islem-gunlugu', permission: 'POS_MANAGE', Page: PosOpsLogPage },
   { path: 'satis-ekrani/onaylar/gecmis', permission: 'POS_MANAGE', Page: PosApprovalsPage },
   { path: 'satis-ekrani/pinim', permission: 'POS_SELL', Page: PosMyPinPage },

@@ -56,7 +56,7 @@ it('birleştirilen adisyon numarası günlükte Türkçe görünür', async () =
 
 it('aynı kullanıcının panelden kaldırdığı açık kalem geri alınabilir iptaldir', async () => {
   const lines = [{ ...fis.lines[0], addedByMembershipId: 'üye', createdAt: tarih, paidQuantity: 0 }];
-  const tx = { posReason: { findMany: () => [] }, posTicketLine: { updateMany: jest.fn() }, posRemotePolicy: { findUnique: () => null } };
+  const tx = { posReason: { findMany: () => [] }, posTicketLine: { updateMany: jest.fn() }, posRemotePolicy: { findUnique: () => null }, posPackageGrant: { findMany: () => [] } };
   const op = await runOp({ tx, ctx: { ...ctx, membershipId: 'üye', terminalId: null }, t: { lockSince: tarih },
     top: lines, live: lines, settings: {}, event: {}, now: tarih,
     dto: { type: 'VOID_LINE', lineId: 'ürün', reason: 'Yanlış giriş' } } as never);

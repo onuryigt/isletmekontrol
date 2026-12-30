@@ -524,3 +524,86 @@ it.each([{ currency: 'TRY' }, { cashierId: 'staff-2' }])('cari tahsilat taslağ�
   expect(await screen.findByLabelText('Tutar')).toHaveValue('');
   expect(api.collect).not.toHaveBeenCalled();
 });
+
+it.each(['üyesiz', 'üye', 'başka masa', 'bağlantı yok'])('paket kart çekiminden önce üyelik doğrulanır (%s)', async scenario => {
+  const prepareExternal = vi.fn().mockResolvedValue(undefined);
+  const onPackageMemberRequired = vi.fn();
+  let finish!: (data: unknown) => void;
+  const productPackages = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+  const deps = {
+    api: { productPackages }, packageSale: true, onPackageMemberRequired, methods: [card], ops: null, staff: { name: 'Kasiyer' },
+    server: initial, settings: { confirmPayment: true }, online: true, busy: false, readOnly: false, payAllowed: true,
+    queue: { active: false, hubCash: true, shared: true, allowCash: true, cardLater: false },
+    prepareExternal, isDraft: () => false, run: vi.fn(), adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const view = render(<Pos deps={deps} method={card} />);
+  const pay = screen.getByText('Öde');
+  act(() => { pay.click(); pay.click(); });
+  expect(prepareExternal).not.toHaveBeenCalled();
+  expect(productPackages.mock.calls).toEqual([[initial.id]]);
+  if (scenario === 'başka masa') view.rerender(<Pos deps={{ ...deps, server: { ...initial, id: 'other' } }} method={card} />);
+  if (scenario === 'bağlantı yok') view.rerender(<Pos deps={{ ...deps, online: false }} method={card} />);
+  await act(async () => finish({ member: scenario === 'üyesiz' ? null : { id: 'm' } }));
+  expect(prepareExternal).toHaveBeenCalledTimes(scenario === 'üye' ? 1 : 0);
+  expect(onPackageMemberRequired).toHaveBeenCalledTimes(scenario === 'üyesiz' ? 1 : 0);
+});
+
+it('paket üyesi eksikse eski menüde bile kart cihazına tutar gitmez', () => {
+  const prepareExternal = vi.fn();
+  const productPackages = vi.fn();
+  const onPackageMemberRequired = vi.fn();
+  const deps = {
+    api: { productPackages }, packageSale: false, onPackageMemberRequired, methods: [card], ops: null, staff: { name: 'Kasiyer' },
+    server: { ...initial, requiresPackageMember: true }, settings: { confirmPayment: true }, online: true, busy: false, readOnly: false, payAllowed: true,
+    queue: { active: false, hubCash: true, shared: true, allowCash: true, cardLater: false },
+    prepareExternal, isDraft: () => false, run: vi.fn(), adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  render(<Pos deps={deps} method={card} />);
+  fireEvent.click(screen.getByText('Öde'));
+  expect(onPackageMemberRequired).toHaveBeenCalledWith(initial.id);
+  expect(productPackages).not.toHaveBeenCalled();
+  expect(prepareExternal).not.toHaveBeenCalled();
+});
+
+it.each([cash, card])('paket tahsilatı kesintide üyeyi doğrulamadan başlamaz ($kind)', method => {
+  const notify = vi.fn();
+  const runPay = vi.fn();
+  const deps = {
+    api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' },
+    server: { ...initial, requiresPackageMember: true }, view: initial, settings: {}, online: false,
+    busy: false, readOnly: false, payAllowed: true, packageSale: false,
+    queue: { active: true, allowCash: true, cardLater: true },
+    runPay, isDraft: () => false, run: vi.fn(), adopt: vi.fn(), notify, onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const view = render(<Pos deps={deps} method={method} />);
+  for (const patch of [{}, { server: initial, packageSale: true }]) {
+    view.rerender(<Pos deps={{ ...deps, ...patch }} method={method} />);
+    fireEvent.click(screen.getByText('Öde'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringMatching(/Paket/) }));
+    notify.mockClear();
+  }
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('paket tahsilatı için açılan nakit penceresi bağlantı gidince kuyruğa düşmez (paket %s)', async packageSale => {
+  const runPay = vi.fn().mockResolvedValue({ ticket: initial, queued: true });
+  const deps = {
+    api: {}, methods: [cash], ops: null, staff: { name: 'Kasiyer' },
+    server: initial, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
+    packageSale, runPay, isDraft: () => false, run: vi.fn().mockResolvedValue(undefined), adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const view = render(<Pos deps={deps} method={cash} />);
+  await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+  const confirm = () => screen.getByRole('button', { name: /Ödemeyi al/ });
+  expect(confirm()).toBeEnabled();
+  view.rerender(<Pos deps={{ ...deps, online: false, view: initial, queue: { active: true, allowCash: true, cardLater: true } }} method={cash} />);
+  if (packageSale) {
+    expect(screen.queryByRole("button", { name: /Ödemeyi al/ })).toBeNull();
+    expect(screen.getByText(/Paket satışı için bağlantıyı/)).toBeVisible();
+  } else {
+    expect(confirm()).toBeEnabled();
+    await act(async () => { fireEvent.click(confirm()); });
+  }
+  expect(runPay).toHaveBeenCalledTimes(packageSale ? 0 : 1);
+});

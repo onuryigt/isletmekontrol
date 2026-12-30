@@ -398,3 +398,17 @@ it('isim sekmesinden çıkınca geciken yanıt tüm hesapları değiştirmez', a
   expect(buttons()).toHaveLength(1);
   expect(count).not.toHaveBeenCalled();
 });
+
+it('taşınan hesabı güncel masayla arar, açarken fiyatlama için asıl kaydı korur', () => {
+  const original = { ...tickets[0], tableId: 'a' };
+  const onResume = vi.fn();
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[original]} onResume={onResume}
+    displayTicket={t => ({ ...t, tableId: 'b', areaName: 'Salon', tableName: 'Masa 4' })} />);
+  expect(screen.getByText('Taşındı')).toBeVisible();
+  expect(screen.queryByText(/55,00/)).toBeNull();
+  search('Bahçe Masa 6');
+  expect(screen.getByText('Eşleşen adisyon yok.')).toBeVisible();
+  search('Salon Masa 4');
+  fireEvent.click(buttons()[0]);
+  expect(onResume.mock.calls[0][0]).toBe(original);
+});

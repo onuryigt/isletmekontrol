@@ -1,4 +1,4 @@
-import { ticketPrices, type PriceCatalog } from './ticketPrices';
+import { ticketPrices, type LocateTable, type PriceCatalog } from './ticketPrices';
 import { unapplied, uncertainAdd } from './appliedOps';
 import { dropsLimited, type PriceRules } from './automaticPricing';
 /**
@@ -242,7 +242,16 @@ export function applyOptimistic(
   if (first < 0) return applyBatch(ticket, pending, items, groups, pricing, catalog);
   const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing, catalog);
   if (!paid || first + 1 === pending.length) return paid;
-  return applyBatch(paid, pending.slice(first + 1), items, groups, pricing, catalog);
+  const next = catalog && paid.tableId && paid.tableId !== ticket?.tableId && !catalog.locate
+    ? { ...catalog, areaId: undefined } : catalog;
+  return applyBatch(paid, pending.slice(first + 1), items, groups, pricing, next);
+}
+
+export function movedTicket(base: Ticket, cmd: Extract<TicketCommand, { type: 'MOVE_TABLE' }>, locate?: LocateTable): Ticket {
+  if (cmd.fromTableId === undefined || cmd.fromTableId !== (base.tableId ?? null)) return base;
+  const target = locate?.(cmd.tableId);
+  return { ...base, tableId: cmd.tableId, tableName: target?.tableName ?? null,
+    areaName: target?.areaName ?? null, orderType: 'DINE_IN' };
 }
 
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
@@ -254,11 +263,17 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   // anındaki türü kullanır. Ödeme sınırından sonra da son tür base'den gelir.
   function selectPrices() {
     if (!catalog) return;
-    if (base.tableId && catalog.menu.areaPrices?.length && !catalog.areaId) {
+    // Ekran hedef menüye geçmiş olsa bile eski eklemeler kendi kanalında kalır.
+    const menu = catalog.byChannel ? catalog.byChannel(!!base.tableId) : catalog.menu;
+    const areaId = base.tableId && catalog.locate ? catalog.locate(base.tableId)?.areaId
+      : base.tableId === ticket?.tableId ? catalog.areaId : undefined;
+    if (!menu || (base.tableId && menu.areaPrices?.length && !areaId)) {
       unknown = true;
       return;
     }
-    const pkg = ticketPrices(catalog.menu, catalog.areaId, base.typeName);
+    if (menu === catalog.menu && !menu.areaPrices?.length && !menu.typePrices?.length &&
+        !pending.some(p => p.cmd.type === 'MOVE_TABLE')) return;
+    const pkg = ticketPrices(menu, areaId, base.typeName);
     items = new Map(pkg.items.map(i => [i.id, i]));
     groups = new Map(pkg.optionGroups.map(g => [g.id, g]));
   }
@@ -299,6 +314,11 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       continue;
     }
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
+    if (cmd.type === 'MOVE_TABLE') {
+      base = movedTicket(base, cmd, catalog?.locate);
+      selectPrices();
+      continue;
+    }
     if (cmd.type === 'SET_INFO') {
       if (cmd.typeName !== undefined) {
         base = { ...base, typeName: cmd.typeName };

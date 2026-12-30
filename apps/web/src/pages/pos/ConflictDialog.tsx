@@ -105,6 +105,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
         <ReportProblemOutlinedIcon sx={{ color: ds.crit, mt: '2px' }} aria-hidden />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography fontWeight={700}>{name}</Typography>
+          {entry.cmd?.type === 'PAY' && entry.moveNotice && <Typography variant="body2">{entry.moveNotice}</Typography>}
           <Typography sx={{ fontWeight: 600 }}>{c.code === 'POS_CASH_DECISION_REQUIRED' ? translateNotice(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : paymentReview(c.code, c.message) || message}</Typography>
           <Typography variant="body2" color="text.secondary">
             {entry.staffName} · {timeOf(entry.createdAt)} · {rt.describe(entry)}

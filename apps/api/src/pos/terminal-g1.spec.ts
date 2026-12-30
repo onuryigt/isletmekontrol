@@ -19,7 +19,7 @@ describe('G1 · terminal ve tahsilat', () => {
     const findFirst = jest.fn().mockResolvedValue({ owner: 'Kasa cihazı' });
     const tx = {
       $queryRaw: jest.fn(), posFiscalTicket: { findFirst },
-      posTicket: { findUnique: jest.fn().mockResolvedValue({ id: 'fiş', status: 'OPEN', branchId: 'şube', payments: [] }) },
+      posTicket: { findUnique: jest.fn().mockResolvedValue({ id: 'fiş', status: 'OPEN', branchId: 'şube', payments: [], lines: [] }) },
     };
     const run = jest.fn((_ctx, fn) => fn(tx));
     const tickets = new PosTicketsService({ run } as never, {} as never, {} as never, {} as never);

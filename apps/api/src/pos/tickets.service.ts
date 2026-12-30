@@ -53,6 +53,7 @@ import { checkDailyLimit, dailyLimits, lockCounters } from './daily-limits.servi
 import { LoyaltyRefusal } from './loyalty-pay';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { settleProductEarn } from './loyalty-products';
+import { assertWholePackage, grantPackages, needsPackageMember, packageLineError } from './packages/packages';
 import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
@@ -78,7 +79,7 @@ import { promoNotesView } from './promo-note-language';
 import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, erasedNotes, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
-import { ApprovalNeeded, type AppRefund, assertAreaVisible, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, discountTotalsOf, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
+import { ApprovalNeeded, type AppRefund, assertAreaVisible, isDraft, livePayments, OFFLINE_AMOUNT_COMMANDS, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, discountTotalsOf, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
 import { inDeviceDiff, lockPayChain, paidIntoDiff, restDiffs, closedReturn } from './pay-chain';
 import { CHARGE_RECORD, MOVE_UNDO_MS, PAYMENT_ABANDONED, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
@@ -118,7 +119,7 @@ export const TICKET_INCLUDE = {
   events: { where: { clientOpId: { not: null }, type: { not: PAYMENT_ABANDONED } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string };
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string; requiresPackageMember?: boolean };
 
 /**
  * Kapanmış adisyonlara satış kaydındaki para birimini ekler: işletmenin birimi
@@ -266,6 +267,8 @@ export function ticketView(t: TicketRow) {
     customerLabel: t.customerLabel,
     hasSale: !!t.saleId,
     ...(t.saleCurrency ? { currency: t.saleCurrency } : {}),
+    /** Önceden ödenen paket satılıyor, üye müşteri eklenmeden ödenemez. */
+    ...(t.requiresPackageMember ? { requiresPackageMember: true } : {}),
     // POS-3: masa, kişi, garson, durum, düzenleme kirası
     tableId: t.tableId,
     tableName: t.table?.name ?? null,
@@ -379,6 +382,7 @@ export function ticketView(t: TicketRow) {
         sent: !!l.sentAt,
         treat: l.treat ? { reason: l.treatReason, note: l.treatNote, byName: l.treatedByName } : null,
         discount: l.discountType ? { type: l.discountType, value: l.discountValue, maxAmount: l.discountMaxAmount, discountId: l.discountId, name: l.discountName, reason: l.discountReason, byName: l.discountByName, amount: p?.lineDiscount ?? 0 } : null,
+        packageGrantId: l.packageGrantId,
         listUnitPrice: l.listUnitPrice,
         priceReason: l.priceReason,
         // POS-5: kalem bazlı ödeme ve iade
@@ -577,6 +581,7 @@ export class PosTicketsService {
     const qrs = t.payments.filter((p) => p.status === 'PENDING' && p.qrPayload);
     if (qrs.length) t.qrSvgs = Object.fromEntries(await Promise.all(qrs.map(async (p) => [p.id, await QRCode.toString(p.qrPayload!, { type: 'svg', margin: 1, errorCorrectionLevel: 'H' })] as const)));
     if (t.status === 'OPEN' && t.payments.some((p) => p.status === 'SUCCESS')) t.returnable = await returnablePayments(tx, id);
+    if (t.status === 'OPEN' && await needsPackageMember(tx, t, t.lines.filter((l) => !l.removedAt && !l.parentLineId))) t.requiresPackageMember = true;
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
     await withSaleCurrency(tx, [t]);
     return t;
@@ -1815,6 +1820,7 @@ export class PosTicketsService {
       if (opt) portionPick = opt.id;
     }
     checkNights(item.saleUnit, qty);
+    await assertWholePackage(tx, item.id, qty);
     const e = effectivePrice(item, item.prices[0]);
     if (!e.available && !effects.returned) throw bad('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
     // Müşterinin sipariş kanallarında saati menü kuralları denetler; burada personelin girdiği satışta aranır.
@@ -2033,8 +2039,8 @@ export class PosTicketsService {
     const cfg = await this.settingsFor(tx, ctx);
     if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
     // Kesintide yapılan komutun kendi anı: yeni kalemin sipariş anı ve kampanya hesabı (§25). Çevrimdışı satışı
-    // kapalı kasanın ve kuyruğa hiç girmeyen komutların (kampanya seçme, taşıma, birleştirme…) beyanı okunmaz.
-    const at = cfg.offline?.enabled && !POS4_COMMANDS.has(dto.type) ? offlineCommandAt(dto, now, t, relayedAt) : null;
+    // kapalı kasanın ve kuyruğa hiç girmeyen komutların (kampanya seçme, birleştirme, fiyat değiştirme…) beyanı okunmaz.
+    const at = cfg.offline?.enabled && (!POS4_COMMANDS.has(dto.type) || OFFLINE_AMOUNT_COMMANDS.has(dto.type) || dto.type === 'MOVE_TABLE') ? offlineCommandAt(dto, now, t, relayedAt) : null;
     // Kesintide azaltılan ya da silinen kalem: kira kesintide dolsa ya da öteki kasa araya girse de, kayda geçmemiş
     // ve aynı kişinin eklediği kalem taslak kalır. Yoksa kasanın gösterdiği tutarla alınan nakit takılırdı (§25).
     const draft = (l: LineRow) => isDraft(l, t, ctx.membershipId) || (!!at && !l.sentAt && l.addedByMembershipId === ctx.membershipId);
@@ -2054,8 +2060,12 @@ export class PosTicketsService {
     const event: { amount: number | null; approvalId: string | null } = { amount: null, approvalId: null };
     let bulk: NonNullable<OpsEnv['extra']> = [];
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
+    if (dto.offlineAmount !== undefined) {
+      if (!dto.offline || !OFFLINE_AMOUNT_COMMANDS.has(dto.type)) throw bad('POS_COMMAND_INVALID', tmsg('Ekrandaki tutar yalnız kesintide yapılan indirim, ikram, iptal ve zayide gönderilir.'));
+      if (!cfg.offline?.allowOps) throw new ForbiddenException({ statusCode: 403, code: 'POS_OFFLINE_OPS_DISABLED', message: tmsg('Bu işletmede kesintide indirim, ikram ve iptal kapalı.') });
+    }
     if (POS4_COMMANDS.has(dto.type)) {
-      const env: OpsEnv = { tx, ctx, currency: await saleCurrencyOf(tx, t), t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, couponLocked, peer };
+      const env: OpsEnv = { tx, ctx, currency: await saleCurrencyOf(tx, t), t, dto, now, at, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, couponLocked, peer };
       payload = await runOp(env);
       bulk = env.extra ?? [];
     }
@@ -2125,6 +2135,7 @@ export class PosTicketsService {
         if (!line.menuItemId) throw bad('POS_COMMAND_INVALID', tmsg('Bu kalemin seçimi değiştirilemez.'));
         paidGuard(line, Number(line.quantity));
         const qty = dto.quantity ?? Number(line.quantity);
+        if (line.packageGrantId && (qty !== Number(line.quantity) || dto.options || dto.components)) throw packageLineError(line.name);
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0\'dan büyük olmalı (en çok 3 ondalık).'));
         await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
         const parts = live.filter((l) => l.parentLineId === line.id).map((l) => l.menuItemId);
@@ -2172,6 +2183,7 @@ export class PosTicketsService {
       case 'SET_QUANTITY': {
         const line = this.topLine(top, live, dto.lineId);
         const qty = dto.quantity;
+        if (line.packageGrantId && qty !== 0) throw packageLineError(line.name);
         // POS-4: kayda geçmiş kalemin adedi düşürülemez; iptal ya da zayi ile çıkar.
         if (qty !== undefined && qty < Number(line.quantity) && !draft(line)) throw sentError(line);
         // POS-5: ödenmiş adet düşürülemez.
@@ -2477,6 +2489,7 @@ export class PosTicketsService {
         },
         { existingSaleId: updated.saleId },
       );
+      if (updated.status === 'PAID' && t.status !== 'PAID') await grantPackages(tx, ctx, updated, after.filter((l) => !l.removedAt && !l.parentLineId), updated.closedAt ?? new Date());
       if (res.saleId && updated.status === 'PAID' && updated.customerRef) {
         await settleProductEarn(tx, updated, res.saleId, after, pricing, payments);
       }
