@@ -1,0 +1,24 @@
+import { Client } from 'pg';
+import request from 'supertest';
+import { as, createTestApp, signup, testEnv } from './helpers';
+const w = (x: unknown) => process.stdout.write('ZZ ' + JSON.stringify(x) + '\n');
+it('fiş dökümü birimli', async () => {
+  const app = await createTestApp();
+  try {
+    const A = await signup(app, 'Birim Kafe'); const api = as(app, A.token, A.accountId);
+    const b2 = (await api.post('/branches').send({ businessId: A.businessId, name: 'Dolar Şube' }).expect(201)).body.id;
+    const src = (await api.post('/sales-sources').send({ businessId: A.businessId, name: 'Kasa', kind: 'API' }).expect(201)).body.id;
+    const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+    for (const [br, cur, n] of [[A.branchId, 'TRY', 3], [b2, 'USD', 2]] as const) {
+      const key = (await api.post(`/sales-sources/${src}/keys`).send({ branchId: br, name: cur }).expect(201)).body.key;
+      for (let i = 0; i < n; i++) { const r = await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales: [{ externalId: cur + i, receiptNo: cur + i, soldAt: `${day}T12:0${i}:00+03:00`, total: 110, items: [{ name: 'Çay', quantity: 1, unitPrice: 110, taxRate: 10 }], payments: [{ method: 'Nakit', amount: 110 }] }] }); w([cur, i, r.status, r.body]); }
+    }
+    const db = new Client({ connectionString: testEnv().ownerUrl }); await db.connect(); w((await db.query(`UPDATE sales SET currency='USD' WHERE branch_id=$1`, [b2])).rowCount); await db.end();
+    const q = { from: day, to: day };
+    for (const extra of [{}, { branchId: b2 }]) for (const slug of ['ledger', 'ledger-receipts']) {
+      const r = await api.get('/sales-reports/' + slug).query({ ...q, ...extra }); w([slug, extra, r.status, r.body.currency, r.body.currencies, r.body.count, r.body.rows?.map((x: any) => [x.receiptNo, x.currency, x.receiptTotal, x.tax]), r.body.totals?.receiptTotal, r.body.message]);
+    }
+    const c = await api.get('/sales-reports/ledger-receipts/export').query({ ...q, format: 'csv' }); w([c.status, c.text]);
+    for (const lang of ['en', 'de', 'ar']) { const r = await api.get('/sales-reports/ledger-receipts').query({ ...q, branchId: b2 }).set('Accept-Language', lang); w([lang, r.body.columns?.map((x: any) => x.label), r.body.rows?.[0]]); const e = await api.get('/sales-reports/ledger-receipts/export').query({ ...q, branchId: b2, format: 'csv' }).set('Accept-Language', lang); w([lang, e.text]); }
+  } finally { await app.close(); }
+}, 120_000);
