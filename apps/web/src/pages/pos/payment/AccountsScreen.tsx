@@ -18,7 +18,7 @@ import { fmtMoney, timeOf } from '../../../lib/format';
 import { errorCode } from '../../../lib/posTicketOps';
 import { posPhrase } from '../../../lib/posPhrases';
 import type { PosApi } from '../posApi';
-import { type Say, useSteadyText } from '../terminalLanguage';
+import { type Say, useSharedLocale, useSteadyText } from '../terminalLanguage';
 import { displayNumberSx, useFocusRing } from '../ui';
 import { limitText, NewAccount, type PosAccount } from './AccountPicker';
 import { type CollectionFlags, CollectionChanged, collectionRejected, collectionTickets, collectionRevision, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
@@ -222,6 +222,7 @@ function percentCut(value: number | null, text: string) {
 }
 
 function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; currency?: string; account: PosAccount; onChanged(): void }) {
+  const locale = useSharedLocale();
   const tr = useSteadyText();
   const ds = useDs();
   const [acc, setAcc] = useState<PosAccount>(() => ({ ...account, qrTopUp: false }));
@@ -574,7 +575,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
                   return <FormControlLabel key={row.id} sx={{ display: 'flex', m: 0, minHeight: 48 }}
                     control={<Checkbox checked={order >= 0} disabled={busy || (row.due <= 0 && !canMatch) || (order < 0 && selection.length >= 200)}
                       onChange={(_, on) => selectTickets(on ? [...selection, row.id] : selection.filter(id => id !== row.id))} />}
-                    label={[order >= 0 ? (order + 1) + '.' : '', label, row.at && new Date(row.at).toLocaleDateString(),
+                    label={[order >= 0 ? (order + 1) + '.' : '', label, row.at && new Date(row.at).toLocaleDateString(locale),
                       row.remaining > row.due ? fmtMoney(row.remaining, currency) + ' → ' + fmtMoney(row.due, currency) : fmtMoney(row.due, currency),
                       order >= 0 && !selectionInvalid && part < row.due ? '→ ' + fmtMoney(part, currency) : ''].filter(Boolean).join(' ')} />;
                 })}
@@ -649,7 +650,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
       {undo && <Dialog open slotProps={{ paper: { 'aria-label': undo.discountAmount ? tr('İndirimi geri al', 'Reverse discount') : tr('Tahsilatı geri al', 'Reverse collection') } }} onClose={() => { if (!busy) setUndo(null); }} maxWidth="xs" fullWidth>
         <Stack spacing={2} p={2}>
           <Typography variant="h6">{acc.name} · {fmtMoney(undo.discountAmount ?? undo.amount, currency)}</Typography>
-          <Typography>{undo.discountAmount ? tr('Tam indirim', 'Full discount') : methodName(undo.method, undo.methodLabel ?? '', tr)} · {new Date(undo.createdAt).toLocaleDateString('tr-TR')} {timeOf(undo.createdAt)} · {undo.byName}</Typography>
+          <Typography>{undo.discountAmount ? tr('Tam indirim', 'Full discount') : methodName(undo.method, undo.methodLabel ?? '', tr)} · {new Date(undo.createdAt).toLocaleDateString(locale)} {timeOf(undo.createdAt)} · {undo.byName}</Typography>
           <Alert severity="warning">{undo.discountAmount ? tr('Borç yeniden açılacak. Kasadan para çıkmayacak.', 'The debt will be reopened. No cash will leave the till.') : tr('Varsa bağlı indirim ve borç eşleşmeleri geri alınır. Sayım yapıldıysa bugüne ters kayıt düşülür.', 'Any linked discount and debt matches are reversed. If the till was counted, a reversing entry is posted today.')}</Alert>
           <NoteKeyboard label={tr('Geri alma nedeni', 'Reason for reversal')} value={reason} onChange={setReason} maxLength={200} disabled={busy}>
             <RegisterTextField label={tr('Geri alma nedeni', 'Reason for reversal')} value={reason} onValue={setReason} disabled={busy} error={reason.trim().length > 200} fullWidth />
@@ -679,7 +680,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
                     {e.reversed || e.reversal ? ` · ${tr('geri alındı', 'reversed')}` : ''}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {new Date(e.createdAt).toLocaleDateString('tr-TR')} {timeOf(e.createdAt)}
+                    {new Date(e.createdAt).toLocaleDateString(locale)} {timeOf(e.createdAt)}
                     {e.byName ? ` · ${e.byName}` : ''}
                   </Typography>
                   {reversible(e) && (flags?.drawerSessionId
