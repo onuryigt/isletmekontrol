@@ -1,3 +1,4 @@
+import { terminalOps } from './offlineTestKit';
 import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
@@ -8,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SaleItem, SaleOptionGroup, SalePackage, StaffSession, TerminalHome, Ticket, TicketChildLine, TicketLine } from '../../lib/pos';
 import { lineTotal } from '../../lib/pos';
-import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { POS_SESSION_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
 import { scanBarcode } from '../../test/scanBarcode';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, type Reply, reply, type Route } from '../../test/fakeApi';
@@ -667,6 +668,79 @@ describe('satış ekranı (/satis)', () => {
     expect(search).toHaveValue('');
   });
 
+  it.each([true, false])('menü hatası üyelik denetleyen sunucuda normal kartı durdurmaz (kayıt izni %s)', async addMember => {
+    writeCachedPackage(basePkg);
+    const server = posServer();
+    renderPos({ ...server.routes,
+      'GET /pos/terminal/ops': terminalOps({ can: { ...terminalOps().can, addMember } }),
+      'GET /pos/menu/terminal': reply(500, { message: 'Menü alınamadı.' }),
+    }, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeVisible();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
+  });
+
+  it('menü hatası sırasında yeni sunucudaki üyesiz paket F9 ile kartı açmaz', async () => {
+    writeCachedPackage(basePkg);
+    const server = posServer();
+    const detail = vi.fn(() => ({ ...server.ticket, requiresPackageMember: true }));
+    renderPos({ ...server.routes,
+      'GET /pos/terminal/ops': terminalOps({ can: { ...terminalOps().can, addMember: false } }),
+      'GET /pos/menu/terminal': reply(500, { message: 'Menü alınamadı.' }),
+      'GET /pos/tickets/t1': detail,
+    }, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await openBasketTools();
+    await userEvent.click(await screen.findByRole('button', { name: 'Beklet' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #12 devam et' }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    expect(detail).toHaveBeenCalled();
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Müşteri ekle' })).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeNull();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
+  });
+
+  it('önbellekteki paket işaretsizse ilk menü doğrulanmadan kart ekranı açılmaz', async () => {
+    writeCachedPackage(basePkg);
+    const server = posServer({ ...basePkg, items: basePkg.items.map(item => item.id === ITEM_CAY ? { ...item, isPackage: true } : item) });
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const check = vi.fn(() => ({ member: null, packages: [] }));
+    renderPos({ ...server.routes, 'GET /pos/terminal/packages': check }, {
+      signedIn: true,
+      wrapFetch: f => async (input, init) => {
+        if (String(input).includes('/pos/menu/terminal')) await pending;
+        return f(input, init);
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    await userEvent.keyboard('{F9}');
+    expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeNull();
+    expect(check).not.toHaveBeenCalled();
+    await act(async () => { release(); await pending; });
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Müşteri ekle' })).toBeVisible();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
+  });
+
+  it.each([false, true])('paket satışında F9 kart çekiminden önce üyeyi kontrol eder (üye %s)', async member => {
+    const server = posServer({ ...basePkg, items: basePkg.items.map(item => item.id === ITEM_CAY ? { ...item, isPackage: true } : item) });
+    const check = vi.fn(() => ({ member: member ? { id: 'm', blocked: false } : null, packages: [] }));
+    renderPos({ ...server.routes, 'GET /pos/terminal/packages': check }, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: member ? 'Kredi kartı ile ödeme' : 'Müşteri ekle' })).toBeVisible();
+    expect(check).toHaveBeenCalledOnce();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
+    if (!member) expect(screen.queryByText(/Cihazda onaylandı, kaydet/)).toBeNull();
+  });
+
   it('arama kutusunda Enter tek eşleşeni ekler; F9 kartla ödeme penceresini açar', async () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });
@@ -774,6 +848,25 @@ describe('satış ekranı (/satis)', () => {
     await waitFor(() => expect(server.ticket?.itemCount).toBe(1));
     expect(server.ticket?.customerName).toBe('Ela');
     expect(server.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
+  });
+
+  it('paket üyesi bilgisi listede yoksa Bekleyenler dönüşünde F9 tek adisyonu kullanır', async () => {
+    const server = posServer();
+    const detail = vi.fn(() => ({ ...server.ticket, requiresPackageMember: true }));
+    server.routes['GET /pos/tickets/t1'] = detail;
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await openBasketTools();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Beklet' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Beklet' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #12 devam et' }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    expect(detail).toHaveBeenCalled();
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Müşteri ekle' })).toBeVisible();
+    expect(screen.queryByText(/Cihazda onaylandı, kaydet/)).toBeNull();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
   });
 
   it('Beklet adisyonu açık bırakır; Bekleyenler\'den devam edilir', async () => {
@@ -1324,6 +1417,20 @@ describe('satış ekranı (/satis)', () => {
       expect(server.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY });
       // Okuyucunun rakamları çarpan taslağı olarak kalmaz.
       expect(screen.queryByRole('status', { name: /Yazılan adet/ })).not.toBeInTheDocument();
+    });
+
+    it('paket ürünü tartılı tanımlansa bile kesirli satış yapılmaz, tam adet eklenir', async () => {
+      const server = posServer({ ...pkg1b, items: pkg1b.items.map(item => item.id === ITEM_PEYNIR
+        ? { ...item, isPackage: true, name: 'Kahvaltı paketi' } : item) });
+      renderPos(server.routes, { signedIn: true });
+      const button = await screen.findByRole('button', { name: /^Kahvaltı paketi,/ });
+      await userEvent.keyboard('1,5*');
+      await userEvent.click(button);
+      expect(await screen.findByText('Kahvaltı paketi adetle satılır; çarpan tam sayı olmalı.')).toBeInTheDocument();
+      expect(server.commands).toHaveLength(0);
+      await userEvent.keyboard('2*');
+      await userEvent.click(button);
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_PEYNIR, quantity: 2 }));
     });
 
     it('kg ürünü: miktar penceresi canlı tutar gösterir, Enter ekler; kalemde miktar düzenlenir', async () => {

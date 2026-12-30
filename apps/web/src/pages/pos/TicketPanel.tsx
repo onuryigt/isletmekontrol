@@ -65,7 +65,7 @@ export function TicketPanel({
   title,
   onLineActions,
   isDraft,
-  headerAction, quickActions, guestAction,
+  headerAction, quickActions, guestAction, packageAction,
   offlineHint,
   offlineOk,
   offlineSplit,
@@ -129,6 +129,7 @@ export function TicketPanel({
   quickActions?: ReactNode;
   /** Başlığın altındaki kişi sayısı düğmesi. */
   guestAction?: ReactNode;
+  packageAction?: ReactNode;
   // ---- POS-10a ----
   /** Ödeme şu an alınamaz (internet yok / kuyruk gönderiliyor): düğmeler kapalı, neden yazılı. */
   offlineHint?: string | null;
@@ -297,6 +298,7 @@ export function TicketPanel({
           sx={{ minHeight: 44, px: 0, color: ds.ink, fontSize: 'inherit', fontWeight: 600, textAlign: 'start', overflowWrap: 'anywhere' }}>
           {ticket?.customerLabel || t('Müşteri ekle', 'Add customer')}
         </Button>
+        {packageAction}
       </Stack>}
       <Box id={toolsId} hidden={!toolsOpen} sx={{ bgcolor: ds.surface2, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 1, borderTop: `1px solid ${ds.line}` }}>
         {(lines.length > 1 || grouping !== 'list') && (
@@ -316,6 +318,7 @@ export function TicketPanel({
           {ticket?.lastOrderAt && <span>{t('Son sipariş', 'Last order')} · {sinceText(minutesSince(ticket.lastOrderAt, Date.now()))}</span>}
         </Stack>}
         <Stack direction="row" alignItems="center" gap={0.5} flexWrap="wrap">
+          {!orderType && packageAction}
           {!orderType && (<Button size="small" onClick={onCustomer} disabled={locked} sx={{ minHeight: 44 }}
             aria-label={ticket?.customerLabel ? `Müşteri: ${ticket.customerLabel}` : 'Müşteri ekle'}>
             {ticket?.customerLabel ?? t('Müşteri ekle', 'Add customer')}
