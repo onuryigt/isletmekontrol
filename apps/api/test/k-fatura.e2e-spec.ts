@@ -7,6 +7,7 @@
  * Belge okuyucu deneme sürücüsüyle (fake), posta bellekteki sahte sürücüyle
  * çalışır; dış servis çağrılmaz.
  */
+import { EInvoiceService } from '../src/finance/e-belge/einvoice.service';
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
@@ -208,6 +209,54 @@ describe('k-fatura: toplu okuma, gelen kutusu dökümü, SAP düzeni, mutabakat 
         .expect(201)).body;
       const b3 = await settled(third.id);
       expect(b3.items[0].duplicate).toMatch(/zaten kayıtlı/);
+    });
+
+    it('okuma durdurulunca sıradakiler okunmaz, kalanlar sonra okunur; partiye 50 belgeye kadar eklenir', async () => {
+      const root = '/finance/invoice-reader/batches';
+      const reader = app.get(EInvoiceService);
+      const real = reader.readDocument.bind(reader);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const spy = jest.spyOn(reader, 'readDocument').mockImplementation(async (...args) => { await gate; return real(...args); });
+      const doc = (n: number) => Buffer.from(ubl({ no: `DUR20270000${String(n).padStart(5, '0')}`, date: D2, sender: halVkn, senderName: 'Hal Sebze Ltd.', receiver: ownVkn, lines: [{ name: 'Biber', qty: 1, price: 10 + n }] }));
+      const send = (path: string, from: number, count: number) => {
+        const r = api(A).post(path);
+        for (let i = from; i < from + count; i++) r.attach('files', doc(i), `d${i}.xml`);
+        return r;
+      };
+      const states = (b: any) => b.items.map((i: any) => i.status).join(' ');
+      try {
+        const id = (await send(`${root}?businessId=${A.businessId}`, 0, 3).expect(201)).body.id;
+        for (let i = 0; i < 50 && !spy.mock.calls.length; i++) await new Promise((r) => setTimeout(r, 50));
+        const stopped = (await api(A).post(`${root}/${id}/stop`).expect(200)).body;
+        expect(states(stopped)).toBe('READING DISMISSED DISMISSED');
+        expect(stopped.stopped).toBe(2);
+        await api(staff).post(`${root}/${id}/stop`).expect(403);
+        await api(B, B).post(`${root}/${id}/resume`).expect(404);
+        release();
+        expect(states(await settled(id))).toBe('READ DISMISSED DISMISSED');
+        expect(spy).toHaveBeenCalledTimes(1);
+
+        // Tek tek geri alınan da, topluca sürdürülen de yeniden sıraya girer; okunan belge ikinci kez okunmaz.
+        await api(A).post(`${root}/items/${stopped.items[1].id}/dismiss`).send({ dismissed: false }).expect(200);
+        expect(states(await settled(id))).toBe('READ READ DISMISSED');
+        expect((await api(A).post(`${root}/${id}/resume`).expect(200)).body.stopped).toBe(0);
+        expect(states(await settled(id))).toBe('READ READ READ');
+        expect(spy).toHaveBeenCalledTimes(3);
+
+        const list = (await api(A).get(root).query({ businessId: A.businessId }).expect(200)).body;
+        expect([list.maxFiles, list.filesPerRequest]).toEqual([50, 20]);
+        await send(`${root}/${id}/files`, 3, 20).expect(200);
+        await send(`${root}/${id}/files`, 23, 20).expect(200);
+        expect((await send(`${root}/${id}/files`, 43, 8).expect(400)).body.message).toContain('50');
+        const full = (await send(`${root}/${id}/files`, 43, 7).expect(200)).body;
+        expect(full.items.map((i: any) => i.fileName)).toEqual(Array.from({ length: 50 }, (_, i) => `d${i}.xml`));
+        expect(full.name).toMatch(/^50 belge · /);
+        expect((await settled(id)).counts).toMatchObject({ READ: 50, FAILED: 0 });
+      } finally {
+        release();
+        spy.mockRestore();
+      }
     });
 
     it('yetki ve hesap ayrımı', async () => {

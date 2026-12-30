@@ -1,5 +1,6 @@
 /** Önceden ödenen ürün paketi: satış hakkı doğurur, hak kaleme düşer, kalan hak satış kaydından hesaplanır. */
 import type { INestApplication } from '@nestjs/common';
+import { unzipSync } from 'fflate';
 import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import request from 'supertest';
@@ -238,6 +239,47 @@ describe('Ürün paketi', () => {
     await a.api.post(`${P}/${pack}/archive`).send({ archived: true }).expect(200);
     expect((await shown()).menu).toBeUndefined();
     await a.api.post(`${P}/${pack}/archive`).send({ archived: false }).expect(200);
+  });
+
+  it('rapor: satılan, kullanılan, kalan ve yanan hakkın parası ödenen tutardan bulunur; Excel aynı rakamları taşır', async () => {
+    // 120 ₺'lik üç haklı paket: bir hak 40 ₺.
+    await sell();
+    const first = (await grants()).grants[0];
+    let t = await open(AYSE, [coffee, 1]);
+    await pay(await cmd(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: first.id }));
+    // %50 indirimle iki paket: altı hakkın her biri 20 ₺.
+    t = await open(MEHMET, [packItem, 2]);
+    t = await cmd(t, { type: 'DISCOUNT', lineId: t.lines[0].id, discountType: 'PERCENT', discountValue: 5000, reason: 'Sadık müşteri' });
+    expect((await pay(t)).paidTotal).toBe(12_000);
+    const day = (await db.query("SELECT to_char(max(business_date), 'YYYY-MM-DD') AS d, to_char(max(business_date) - 1, 'YYYY-MM-DD') AS y FROM pos_tickets WHERE business_id = $1", [a.businessId])).rows[0];
+    const report = async (q: object = {}) => (await a.api.get(`${P}/report`).query({ businessId: a.businessId, from: day.d, to: day.d, ...q }).expect(200)).body;
+    const all = { sold: 3, revenue: 24_000, used: 1, usedValue: 4_000, left: 8, leftValue: 20_000, expired: 0, expiredValue: 0 };
+    const r = await report();
+    expect(r.total).toEqual(all);
+    expect(r.packages).toEqual([{ id: pack, name: '3 kahve paketi', ...all }]);
+    expect(r.branches).toEqual([{ id: expect.any(String), name: expect.any(String), sold: 3, revenue: 24_000, used: 1, usedValue: 4_000 }]);
+    expect(r).not.toHaveProperty('holders');
+    // Satış dönem dışındaysa yalnız bugün müşteride duran hak yazar.
+    expect((await report({ from: day.y, to: day.y })).total).toEqual({ ...all, sold: 0, revenue: 0, used: 0, usedValue: 0 });
+
+    // Süresi dün dolan paketin kalan iki hakkı dünün raporunda yanar, borçtan düşer.
+    await db.query('UPDATE pos_package_grants SET expires_on = $2 WHERE id = $1', [first.id, day.y]);
+    expect((await report({ from: day.y })).total).toEqual({ ...all, left: 6, leftValue: 12_000, expired: 2, expiredValue: 8_000 });
+    expect((await report()).total).toMatchObject({ left: 6, leftValue: 12_000, expired: 0, expiredValue: 0 });
+
+    const file = await a.api.get(`${P}/report/export`).query({ businessId: a.businessId, from: day.y, to: day.d }).buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => done(null, Buffer.concat(chunks)));
+    }).expect(200);
+    const zip = unzipSync(new Uint8Array(file.body as Buffer));
+    const sheet = (n: number) => [...Buffer.from(zip[`xl/worksheets/sheet${n}.xml`]).toString('utf8').matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((x) => [...x[1].matchAll(/<(?:t|v)(?: [^>]*)?>(.*?)<\/(?:t|v)>/gs)].map((c) => c[1]));
+    expect(sheet(1).slice(1)).toEqual([['3 kahve paketi', '3', '240', '1', '40', '6', '120', '2', '80'], ['Toplam', '3', '240', '1', '40', '6', '120', '2', '80']]);
+    expect(sheet(3)[1].slice(0, 5)).toEqual(['Mehmet Deneme', '3 kahve paketi', '6', '6', '120']);
+
+    await a.api.get(`${P}/report`).query({ businessId: a.businessId, from: day.d, to: day.y }).expect(400);
+    await a.api.get(`${P}/report`).query({ businessId: a.businessId, from: '2025-01-01', to: '2026-01-02' }).expect(400);
+    expect((await b.api.get(`${P}/report`).query({ businessId: a.businessId, from: day.d, to: day.d })).status).toBe(404);
   });
 
   it('satışı kapatılan paket yeni hak doğurmaz, satılmış hak kullanılır', async () => {

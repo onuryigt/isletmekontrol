@@ -1,17 +1,22 @@
 /** Önceden ödenen ürün paketi uçları (docs/sozlesme/urun-paketi.md). Kullanım adisyon komutuyladır: USE_PACKAGE. */
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../../access/access';
+import { AuditService } from '../../audit/audit.service';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
+import { requestLanguage } from '../../i18n/language';
+import { XLSX_MIME } from '../../stock/stock-products.service';
 import { PosAuthService } from '../pos-auth.service';
-import { ArchivePackageDto, GrantListQueryDto, PackageBusinessQueryDto, SavePackageDto, TerminalPackagesQueryDto, UpdateGrantDto } from './packages.dto';
+import { ArchivePackageDto, GrantListQueryDto, PackageBusinessQueryDto, PackageReportExportQueryDto, PackageReportQueryDto, SavePackageDto, TerminalPackagesQueryDto, UpdateGrantDto } from './packages.dto';
+import { packageReportXlsx } from './packages-report';
 import { ItemPackagesService } from './packages.service';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
 @Controller('pos/packages')
 export class ItemPackagesController {
-  constructor(private readonly packages: ItemPackagesService) {}
+  constructor(private readonly packages: ItemPackagesService, private readonly audit: AuditService) {}
 
   @Get()
   @RequirePermission('POS_MANAGE')
@@ -23,6 +28,25 @@ export class ItemPackagesController {
   @RequirePermission('POS_MANAGE')
   grants(@CurrentAccess() access: Access, @Query() q: GrantListQueryDto) {
     return this.packages.grants(access, q);
+  }
+
+  @Get('report')
+  @RequirePermission('POS_MANAGE')
+  async report(@CurrentAccess() access: Access, @Query() q: PackageReportQueryDto) {
+    const { holders: _, ...report } = await this.packages.report(access, q);
+    return report;
+  }
+
+  @Get('report/export')
+  @RequirePermission('POS_MANAGE')
+  async exportReport(@CurrentAccess() access: Access, @Query() q: PackageReportExportQueryDto, @Res() res: Response) {
+    const report = await this.packages.report(access, q);
+    const body = packageReportXlsx(report, await requestLanguage());
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'item-packages', meta: { businessId: q.businessId, from: q.from, to: q.to, format: 'xlsx', rows: report.holders.length } });
+    res.setHeader('Content-Type', XLSX_MIME);
+    res.setHeader('Content-Disposition', `attachment; filename="urun-paketi-raporu-${q.from}_${q.to}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(body);
   }
 
   @Patch('grants/:id')

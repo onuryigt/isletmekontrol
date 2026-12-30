@@ -107,6 +107,8 @@ interface BatchDetail {
   defaultWarehouseId: string | null;
   counts: Counts;
   busy: boolean;
+  /** Okunmadan atlanan belge sayısı. Alan yoksa sunucu durdurmayı bilmez. */
+  stopped?: number;
   items: BatchItem[];
 }
 
@@ -630,6 +632,16 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                 />
               </Box>
             )}
+            {canWrite && b.stopped !== undefined && b.counts.QUEUED > 0 && (
+              <Button variant="outlined" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/${id}/stop` })} sx={{ minHeight: 44 }}>
+                {t('Okumayı durdur')}
+              </Button>
+            )}
+            {canWrite && !!b.stopped && !b.busy && (
+              <Button variant="outlined" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/${id}/resume` })} sx={{ minHeight: 44 }}>
+                {t('Kalan {n} belgeyi oku', { n: b.stopped })}
+              </Button>
+            )}
             {canWrite && b.counts.READ > 0 && (
               <Button variant="contained" onClick={() => setConfirmAll(true)}>
                 {t('Uygun olanları onayla')}
@@ -714,17 +726,27 @@ export function InvoiceBatchPage() {
   const businessId = fromUrl && scope.businesses.some((b) => b.id === fromUrl) ? fromUrl : scope.businessId;
   const batchId = params.get('parti');
   const canWrite = can(access, 'INVOICE_CREATE');
-  const list = useBatchQuery<{ items: BatchHead[] }>('invoice-batches', businessId ? `${BASE}${financeQs({ businessId })}` : null);
+  const list = useBatchQuery<{ items: BatchHead[]; maxFiles?: number; filesPerRequest?: number }>('invoice-batches', businessId ? `${BASE}${financeQs({ businessId })}` : null);
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
     setParams(next, { replace: true });
   };
+  const perRequest = list.data?.filesPerRequest ?? 20;
+  const maxFiles = list.data?.maxFiles ?? 20;
+  const [tooMany, setTooMany] = useState(0);
   const upload = useAccountMutation(async (api, files: File[]) => {
-    const form = new FormData();
-    for (const f of files) form.append('files', f);
-    return api.upload<BatchDetail>(`${BASE}${financeQs({ businessId })}`, form);
+    const send = (path: string, part: File[]) => {
+      const form = new FormData();
+      for (const f of part) form.append('files', f);
+      return api.upload<BatchDetail>(path, form);
+    };
+    const batch = await send(`${BASE}${financeQs({ businessId })}`, files.slice(0, perRequest));
+    // Parti hemen açılır: sonraki bölüm yüklenemezse ilk belgeler ekranda kalır, hata üstte yazar.
+    setParam('parti', batch.id);
+    for (let i = perRequest; i < files.length; i += perRequest) await send(`${BASE}/${batch.id}/files`, files.slice(i, i + perRequest));
+    return batch;
   }, INVALIDATE);
   return (
     <>
@@ -749,7 +771,8 @@ export function InvoiceBatchPage() {
                     const files = Array.from(e.target.files ?? []);
                     e.target.value = '';
                     if (!files.length) return;
-                    upload.mutate(files.slice(0, 20), { onSuccess: (r) => setParam('parti', r.id) });
+                    setTooMany(files.length > maxFiles ? files.length : 0);
+                    upload.mutate(files.slice(0, maxFiles));
                   }}
                 />
               </Button>
@@ -760,6 +783,11 @@ export function InvoiceBatchPage() {
       <Stack spacing={2}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={(id) => setParam('businessId', id)} />
         <ErrorAlert error={upload.error} />
+        {tooMany > 0 && !upload.isPending && !upload.error && (
+          <Alert severity="warning" onClose={() => setTooMany(0)}>
+            {t('{secilen} belge seçtiniz; bir partide en çok {n} belge okunur. İlk {n} belge yüklendi, kalanları ayrı bir partide yükleyin.', { secilen: tooMany, n: maxFiles })}
+          </Alert>
+        )}
         {batchId ? (
           <Box>
             <Link component="button" type="button" underline="hover" variant="body2" onClick={() => setParam('parti', '')} sx={{ mb: 1 }}>
@@ -776,7 +804,7 @@ export function InvoiceBatchPage() {
               loading={list.isPending && !!businessId}
               error={list.error}
               onRetry={() => void list.refetch()}
-              empty={<EmptyState title={t('Henüz parti yok')} text={t('Bir seferde en çok 20 belge yükleyin; okunan belgeler burada parti parti listelenir.')} />}
+              empty={<EmptyState title={t('Henüz parti yok')} text={t('Bir seferde en çok {n} belge yükleyin; okunan belgeler burada parti parti listelenir.', { n: maxFiles })} />}
               card={(b) => ({
                 title: b.name,
                 subtitle: `${fmtDateTime(b.createdAt)} · ${b.createdByName}`,

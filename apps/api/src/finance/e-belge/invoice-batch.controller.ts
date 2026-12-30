@@ -24,7 +24,7 @@ import { Observable } from 'rxjs';
 import { Access } from '../../access/access';
 import { CurrentAccess } from '../../common/decorators';
 import { maxDocumentBytes } from '../finance-document-storage';
-import { BatchFile, InvoiceBatchService, MAX_BATCH_FILES } from './invoice-batch.service';
+import { BatchFile, InvoiceBatchService, MAX_BATCH_FILES, MAX_BATCH_ITEMS } from './invoice-batch.service';
 import { tmsg } from '../../i18n/msg';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -62,7 +62,7 @@ export class BatchListQueryDto {
 }
 
 export class ReorderDto {
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_BATCH_FILES) @IsUUID('all', { each: true }) itemIds!: string[];
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_BATCH_ITEMS) @IsUUID('all', { each: true }) itemIds!: string[];
 }
 
 export class DismissDto {
@@ -171,6 +171,25 @@ export class InvoiceBatchController {
   @Get(':id')
   detail(@CurrentAccess() access: Access, @Id() id: string) {
     return this.svc.detail(access, id);
+  }
+
+  @Post(':id/files')
+  @HttpCode(200)
+  @UseInterceptors(BatchUploadInterceptor)
+  addFiles(@CurrentAccess() access: Access, @Id() id: string, @UploadedFiles() files: BatchFile[] | undefined) {
+    return this.svc.addFiles(access, id, files);
+  }
+
+  @Post(':id/stop')
+  @HttpCode(200)
+  stop(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.svc.stop(access, id);
+  }
+
+  @Post(':id/resume')
+  @HttpCode(200)
+  resume(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.svc.resumeStopped(access, id);
   }
 
   @Post(':id/warehouse')

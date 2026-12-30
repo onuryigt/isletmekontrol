@@ -30,6 +30,53 @@ const open = (extra: Record<string, unknown> = {}, tab = '') => renderApp(`/pane
 const click = async (name: string | RegExp) => userEvent.click(await screen.findByRole('button', { name }, { timeout: 5000 }));
 const choose = async (label: string | RegExp, option: string) => { await userEvent.click(screen.getByRole('combobox', { name: label })); await userEvent.click(await screen.findByRole('option', { name: option })); };
 
+const sums = { sold: 3, revenue: 24000, used: 1, usedValue: 4000, left: 8, leftValue: 20000, expired: 2, expiredValue: 8000 };
+const other = { sold: 1, revenue: 5000, used: 0, usedValue: 0, left: 5, leftValue: 5000, expired: 0, expiredValue: 0 };
+const report = (over = {}) => ({
+  from: '2026-12-01', to: '2026-12-31', currency: 'TRY', total: { sold: 4, revenue: 29000, used: 1, usedValue: 4000, left: 13, leftValue: 25000, expired: 2, expiredValue: 8000 },
+  packages: [{ id: 'p1', name: '10 kahve', ...sums }, { id: 'p2', name: '5 çay', ...other }],
+  branches: [{ id: 'b1', name: 'Kadıköy', sold: 4, revenue: 29000, used: 0, usedValue: 0 }, { id: 'b2', name: 'Moda', sold: 0, revenue: 0, used: 1, usedValue: 4000 }], ...over,
+});
+
+describe('ürün paketi raporu', () => {
+  const withReport = (extra = {}) => ({ 'GET /pos/packages': { packages: [pack()], report: true }, 'GET /pos/packages/report': report(), 'GET /pos/packages/report/export': 'dosya', ...extra });
+
+  it('satılan, kullanılan, kalan ve yanan hakkın parasını paket ve şube kırılımıyla gösterir, Excel iner', async () => {
+    const { api } = open(withReport());
+    await userEvent.click(await screen.findByRole('tab', { name: 'Rapor' }, { timeout: 5000 }));
+    const table = await screen.findByRole('table', { name: 'Paketlere göre' });
+    expect(within(table).getAllByRole('row').map((r) => within(r).getAllByRole(r === within(table).getAllByRole('row')[0] ? 'columnheader' : 'cell').map((c) => c.textContent))).toEqual([
+      ['Paket', 'Satılan', 'Alınan para', 'Kullanılan hak', 'Kullanılanın parası', 'Kalan hak', 'Kalanın parası', 'Yanan hak', 'Yananın parası'],
+      ['10 kahve', '3', '₺240,00', '1', '₺40,00', '8', '₺200,00', '2', '₺80,00'],
+      ['5 çay', '1', '₺50,00', '0', '₺0,00', '5', '₺50,00', '0', '₺0,00'],
+      ['Toplam', '4', '₺290,00', '1', '₺40,00', '13', '₺250,00', '2', '₺80,00'],
+    ]);
+    // Bir şubede satılıp ötekinde kullanılan hak şube tablosunda ayrışır.
+    expect(within(screen.getByRole('table', { name: 'Şubelere göre' })).getByRole('row', { name: /Moda/ })).toHaveTextContent('Moda0₺0,001₺40,00');
+    expect(screen.getByText('13 hak · Şu an')).toBeInTheDocument();
+    await click('Excel');
+    await waitFor(() => expect(api.find('GET', '/pos/packages/report/export')).toHaveLength(1));
+    const asked = api.find('GET', '/pos/packages/report').at(-1)!.query;
+    const file = api.find('GET', '/pos/packages/report/export')[0].query;
+    expect(asked.get('businessId')).toBe(BUSINESS_ID);
+    expect([file.get('from'), file.get('to'), file.get('format')]).toEqual([asked.get('from'), asked.get('to'), 'xlsx']);
+  });
+
+  it('hareket yoksa söyler; bir yıldan uzun dönem istenmez; eski sunucuda sekme çıkmaz', async () => {
+    const empty = open(withReport({ 'GET /pos/packages/report': report({ packages: [], branches: [] }) }), 'rapor');
+    expect(await screen.findByText('Bu dönemde paket satılmadı ve kullanılmadı', undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Excel' })).toBeDisabled();
+    empty.unmount();
+    const long = open(withReport(), 'rapor&bas=2025-01-01&bit=2026-01-02');
+    expect(await screen.findByText('En fazla 366 gün seçin.', undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(long.api.find('GET', '/pos/packages/report')).toHaveLength(0);
+    long.unmount();
+    open({}, 'rapor');
+    expect(await screen.findByRole('article', { name: '10 kahve' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Rapor' })).toBeNull();
+  });
+});
+
 describe('ürün paketleri', () => {
   it('paket tek tek alımdan ucuzsa aradaki tutarı gösterir', async () => {
     open({ 'GET /pos/packages': { packages: [pack({ separately: 120000 }), pack({ id: 'p2', name: '10 çay', separately: null })] } });

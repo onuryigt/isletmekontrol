@@ -7,7 +7,7 @@ import { financeQs } from './finance';
 import { useSession } from './session';
 
 export const PACKAGES_ROOT = '/pos/packages';
-export const PACKAGES_INVALIDATE = ['item-packages', 'package-grants'];
+export const PACKAGES_INVALIDATE = ['item-packages', 'package-grants', 'package-report'];
 
 export interface Named { id: string; name: string }
 export interface ItemPackage {
@@ -34,6 +34,13 @@ function usePackages<T>(name: string, path: string, enabled: boolean) {
   const { api, accountId } = useSession();
   return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(path), enabled: enabled && !!accountId });
 }
-export const useItemPackages = (businessId: string | undefined) => usePackages<{ packages: ItemPackage[] }>('item-packages', `${PACKAGES_ROOT}${financeQs({ businessId })}`, !!businessId);
+export const useItemPackages = (businessId: string | undefined) => usePackages<{ packages: ItemPackage[]; /** Rapor ucu olan sunucu. */ report?: boolean }>('item-packages', `${PACKAGES_ROOT}${financeQs({ businessId })}`, !!businessId);
 export const usePackageGrants = (f: { businessId: string; state?: string; packageId?: string; q?: string; page: number }) =>
   usePackages<PackageGrants>('package-grants', `${PACKAGES_ROOT}/grants${financeQs({ ...f, page: f.page ? String(f.page) : undefined })}`, true);
+
+export interface SaleSums { sold: number; revenue: number; used: number; usedValue: number }
+export interface PackageSums extends SaleSums { left: number; leftValue: number; expired: number; expiredValue: number }
+export interface PackageReportData { from: string; to: string; currency: string; total: PackageSums; packages: (Named & PackageSums)[]; branches: (Named & SaleSums)[] }
+/** Sunucunun bir seferde okuduğu en uzun dönem. */
+export const PACKAGE_REPORT_MAX_DAYS = 366;
+export const usePackageReport = (qs: string, enabled: boolean) => usePackages<PackageReportData>('package-report', `${PACKAGES_ROOT}/report${qs}`, enabled);

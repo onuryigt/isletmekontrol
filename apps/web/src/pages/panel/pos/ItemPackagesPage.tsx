@@ -21,6 +21,7 @@ import { DayField, todayKey } from '../finance/common';
 import { FormDialog } from '../finance/gift/GroupDialogs';
 import { MemberPicker, type PickedMember } from '../loyalty/MemberPicker';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
+import { PackageReport } from './PackageReport';
 
 const NUM = { fontVariantNumeric: 'tabular-nums' } as const;
 const touch = { minHeight: 44 };
@@ -194,11 +195,13 @@ function GrantsTab({ businessId, packages, packageId, onPackage }: { businessId:
 export function ItemPackagesPage() {
   const { units, businessId, setBusinessId } = usePosBusiness();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('sekme') === 'satilan' ? 'satilan' : 'paketler';
   const packageId = params.get('paket') ?? '';
   const [editing, setEditing] = useState<ItemPackage | 'new' | null>(null);
   const [archiving, setArchiving] = useState<ItemPackage | null>(null);
   const list = useItemPackages(businessId);
+  const asked = params.get('sekme');
+  // Rapor ucu olmayan eski sunucuda sekme çıkmaz.
+  const tab = asked === 'satilan' || (asked === 'rapor' && list.data?.report) ? asked : 'paketler';
   const archive = useAccountMutation((api, p: ItemPackage) => api.post(`${PACKAGES_ROOT}/${p.id}/archive`, { archived: !p.archived }), PACKAGES_INVALIDATE);
   const packages = list.data?.packages ?? [];
   const go = (sekme: string, paket = '') => setParams((old) => {
@@ -216,8 +219,10 @@ export function ItemPackagesPage() {
       <Tabs value={tab} onChange={(_, v: string) => go(v)} variant="scrollable" sx={{ mb: 2 }} aria-label={t('Ürün paketleri')} data-tour="pos-urun-paketi-sekmeler">
         <Tab value="paketler" label={t('Paketler|ürünpaketi')} />
         <Tab value="satilan" label={t('Satılan paketler')} />
+        {list.data?.report && <Tab value="rapor" label={t('Rapor')} />}
       </Tabs>
       {tab === 'satilan' ? <GrantsTab key={businessId} businessId={businessId} packages={packages} packageId={packageId} onPackage={(id) => go('satilan', id)} />
+        : tab === 'rapor' ? <PackageReport key={businessId} businessId={businessId} />
         : list.isPending ? <Loading />
           : !list.data ? <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />
             : !packages.length ? <EmptyState title={t('Henüz ürün paketi yok')} text={t('Önce katalogda paketi ürün olarak açın, sonra burada kaç hak verdiğini seçin.')} />
