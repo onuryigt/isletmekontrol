@@ -710,6 +710,34 @@ describe('işlem ekleri: indirim türü, zayi nedenleri, günlük (POS-4b)', () 
     expect(api.find('PATCH', '/pos/ops/discounts/d1')[0].body).toEqual({ branchIds: [BRANCH2], categoryRates: [{ categoryId: CAT_COFFEE, value: 0 }], nameI18n: { en: 'Staff' } });
   });
 
+  it('indirimde çalışan seçimi ve belge numarası zorunlu yapılır, listede görünür', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: scopeRoutes([scoped({ staffRequired: false, referenceRequired: true })]) });
+    expect((await screen.findAllByText(/Referans numarası zorunlu/)).length).toBeGreaterThan(0);
+    await user.click(await screen.findByRole('button', { name: 'Personel indirimini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    expect(within(dialog).getByRole('switch', { name: 'Referans numarası zorunlu' })).toBeChecked();
+    await user.click(within(dialog).getByRole('switch', { name: 'Çalışan seçimi zorunlu' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d1')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d1')[0].body).toEqual({ staffRequired: true });
+  });
+
+  it('eski sunucuda çalışan ve referans alanları görünmez, gönderilmez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: { ...scopeRoutes([scoped()]), 'POST /pos/ops/discounts': { ok: true } } });
+    await user.click(await screen.findByRole('button', { name: 'İndirim türü ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'İndirim türü ekle' });
+    expect(within(dialog).queryByRole('switch', { name: 'Çalışan seçimi zorunlu' })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByRole('textbox', { name: /^Ad/ }), 'Öğrenci');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Oran/ }), '10');
+    await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(api.find('POST', '/pos/ops/discounts')).toHaveLength(1));
+    const body = api.find('POST', '/pos/ops/discounts')[0].body;
+    expect(body).not.toHaveProperty('staffRequired');
+    expect(body).not.toHaveProperty('referenceRequired');
+  });
+
   it('üst sınırı olan indirime kategori oranı eklenemez; sınır yalnız kişi silerse kalkar', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: scopeRoutes([scoped({ maxAmount: 5000 })]) });
