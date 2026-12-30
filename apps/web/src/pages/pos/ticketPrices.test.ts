@@ -189,3 +189,37 @@ it.each([true, false])('hızlı satıştan masaya taşımada ilk fiyat korunur, 
   expect(remote.net).toBe(4200);
   expect(hubRemaining(remote)).toBe(4200);
 });
+
+it.each([true, false])('masa menüsüne özel üründe iki kasa kısmi ödeme sonrası aynı kalanı görür (ürün var: %s)', available => {
+  const base = { id: 'q', version: 1, status: 'OPEN', lines: [], payments: [], paidTotal: 0, total: 0,
+    tableId: null, orderType: 'TAKEAWAY' } as unknown as Ticket;
+  const quick = { ...pkg, items: pkg.items.filter(i => i.id === ITEM_CAY) };
+  const dine = { ...pkg, items: pkg.items.filter(i => available && i.id === ITEM_TOST) };
+  const catalog = { menu: quick, byChannel: (table: boolean) => table ? dine : quick,
+    locate: () => ({ areaId: 'a', areaName: 'Salon', tableName: 'Masa 3' }) };
+  const items = new Map(quick.items.map(i => [i.id, i]));
+  const groups = new Map(quick.optionGroups.map(g => [g.id, g]));
+  const ops: PendingOp[] = [
+    { opId: 'ilk', outbox: true, cmd: { type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 1 } },
+    { opId: 'masa', outbox: true, cmd: { type: 'MOVE_TABLE', fromTableId: null, tableId: '3' } },
+    { opId: 'tost', outbox: true, cmd: { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 } },
+    { opId: 'pay', outbox: true, cmd: { type: 'PAY', paymentMethodId: 'nakit', mode: 'AMOUNT', amount: 2500, expectedRemaining: 7500 } },
+  ];
+  const entries = ops.map(p => ({ ...p, kind: 'COMMAND', ticketId: 'q' })) as OutboxEntry[];
+  const local = applyOptimistic(base, ops, items, groups, undefined, catalog)!;
+  const shared = hubView(base, entries, () => undefined, { items, groups, catalog }).ticket;
+  if (!available) {
+    expect(local.localPriceIssue).toBe('INCOMPLETE');
+    expect(hubRemaining(shared)).toBeNull();
+    return;
+  }
+  expect(local).toMatchObject({ total: 7500, paidTotal: 2500, remaining: 5000 });
+  expect(shared.lines.map(l => l.total)).toEqual([1500, 6000]);
+  expect(hubRemaining(shared)).toBe(5000);
+  const after = [...ops, { ...ops[2], opId: 'ikinci-tost' }];
+  const current = applyOptimistic(base, after, items, groups, undefined, catalog)!;
+  const queue = after.map(p => ({ ...p, kind: 'COMMAND', ticketId: 'q' })) as OutboxEntry[];
+  const next = hubView(base, queue, () => undefined, { items, groups, catalog }).ticket;
+  expect(current).toMatchObject({ total: 13500, paidTotal: 2500, remaining: 11000 });
+  expect(hubRemaining(next)).toBe(11000);
+});

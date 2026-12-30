@@ -139,11 +139,22 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }
   // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
   // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
+  // Hızlı satıştan masaya geçince ürün listesi de değişebilir. Yalnız
+  // taşımadan sonraki satırları masa menüsünde ara, eksik fiyatı tahmin etme.
+  let available: Pick<HubMenu['items'], 'has'> | undefined = menu?.items;
+  let tableId = base.tableId ?? null;
   const canProject = menu && entries.every(({ cmd }) => {
-    if (cmd?.type === 'ADD_ITEM') return !!cmd.customItem || (!!cmd.menuItemId && menu.items.has(cmd.menuItemId));
+    if (cmd?.type === 'MOVE_TABLE' && cmd.fromTableId === tableId) {
+      if (tableId === null && menu.catalog?.byChannel) {
+        const dine = menu.catalog.byChannel(true);
+        available = dine && new Set(dine.items.map(item => item.id));
+      }
+      tableId = cmd.tableId;
+    }
+    if (cmd?.type === 'ADD_ITEM') return !!cmd.customItem || (!!cmd.menuItemId && available?.has(cmd.menuItemId));
     if (cmd?.type === 'UPDATE_LINE' && (cmd.options || cmd.components)) {
       const item = base.lines.find(l => l.id === cmd.lineId)?.menuItemId;
-      return !!item && menu.items.has(item);
+      return !!item && available?.has(item);
     }
     return true;
   });
