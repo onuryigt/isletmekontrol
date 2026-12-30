@@ -4,9 +4,11 @@ import { validSequence } from '../../pos/payment/payButtonRun';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Button, IconButton, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Button, FormControlLabel, IconButton, Paper, Stack, Switch, TextField, Typography } from '@mui/material';
 import { t } from '../../../i18n';
-import type { PayButton, PayStep } from '../../../lib/posFloor';
+import type { PayButton, PayButtonFor, PayStep } from '../../../lib/posFloor';
+import { payButtonSx } from '../../../lib/payButtonLook';
+import { colorName, RULE_COLORS } from './settingsLayers';
 import { usePosOps } from '../../../lib/posOps';
 import { usePosPaymentMethods } from '../../../lib/posPanel';
 
@@ -43,8 +45,8 @@ const phase = (step: PayStep) => {
   }
 };
 
-export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
-  businessId: string; buttons: PayButton[]; disabled: boolean; onChange(buttons: PayButton[]): void;
+export function PayButtonsEditor({ businessId, buttons, choices, disabled, onChange }: {
+  choices?: PayButtonFor; businessId: string; buttons: PayButton[]; disabled: boolean; onChange(buttons: PayButton[]): void;
 }) {
   const [open, setOpen] = useState(false);
   const arrows = useRef<(HTMLButtonElement | null)[]>([]);
@@ -81,6 +83,12 @@ export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
       {value && !choices.some(([id]) => id === value) && <option value={value} disabled>{t('Seçim kullanılamıyor')}</option>}
       {choices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </TextField>;
+  const many = (label: string, hint: string, ids: string[] | undefined, options: { id: string; name: string }[], change: (ids?: string[]) => void) =>
+    <Autocomplete multiple disableCloseOnSelect filterSelectedOptions disabled={disabled} options={options}
+      value={(ids ?? []).map(id => options.find(o => o.id === id) ?? { id, name: t('Seçim kullanılamıyor') })}
+      getOptionLabel={o => o.name} getOptionKey={o => o.id} isOptionEqualToValue={(a, b) => a.id === b.id} getOptionDisabled={() => (ids?.length ?? 0) >= 50}
+      onChange={(_, values) => change(values.length ? values.map(o => o.id) : undefined)} noOptionsText={t('Seçenek yok')}
+      renderInput={params => <TextField {...params} label={label} helperText={ids?.length ? undefined : hint} />} />;
   return <Stack spacing={2} sx={{ py: 2 }}>
     <Button variant="outlined" aria-expanded={open} onClick={() => setOpen(!open)}>{t('Ödeme düğmeleri')} ({buttons.length}/12)</Button>
     {open && <>
@@ -136,6 +144,21 @@ export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
               {extras.filter(([step]) => !steps.some(v => v.type === step.type)).map(([step, label]) =>
                 <Button key={step.type} disabled={disabled || (step.type === 'DRAWER' && !canOpen)} onClick={() => update({ steps: [...steps, step].sort((a, b) => phase(a) - phase(b)) })}>+ {label}</Button>)}
             </Stack>
+            {choices && <>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+                <TextField select SelectProps={{ native: true }} InputLabelProps={{ shrink: true }} label={t('Düğme rengi')} sx={{ minWidth: 180 }}
+                  disabled={disabled} value={button.color ?? ''} onChange={e => update({ color: e.target.value || undefined })}>
+                  <option value="">{t('Kendi rengi')}</option>
+                  {[...RULE_COLORS, ...(button.color && !RULE_COLORS.includes(button.color) ? [button.color] : [])].map(c => <option key={c} value={c}>{colorName(c)}</option>)}
+                </TextField>
+                <FormControlLabel label={t('Büyük düğme')} sx={{ minHeight: 44 }}
+                  control={<Switch disabled={disabled} checked={!!button.wide} onChange={e => update({ wide: e.target.checked || undefined })} />} />
+                <Button component="span" variant="outlined" aria-hidden tabIndex={-1} sx={{ ...payButtonSx(button), pointerEvents: 'none', maxWidth: '100%', overflowWrap: 'anywhere' }}>{button.name.trim() || t('Düğme adı')}</Button>
+              </Stack>
+              {many(t('Görüneceği kasalar'), t('Boşsa bütün kasalarda görünür.'), button.terminalIds,
+                choices.terminals.map(x => ({ id: x.id, name: `${x.branchName} · ${x.name}` })), terminalIds => update({ terminalIds }))}
+              {many(t('Görüneceği roller'), t('Boşsa herkes görür. Hesap sahibi her zaman görür.'), button.roleIds, choices.roles, roleIds => update({ roleIds }))}
+            </>}
           </Stack>
         </Paper>;
       })}

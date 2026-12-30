@@ -35,6 +35,7 @@ import { sendDirect } from './directCommand';
 import { LoyaltyPay } from './LoyaltyPay';
 import { cashRoom } from './cashRoom';
 import { OfflineSplit } from './OfflineSplit';
+import { shownPayButtons } from '../../../lib/payButtonLook';
 import { PaymentScreen, type PaymentScreenProps } from './PaymentScreen';
 import {
   amountsOf,
@@ -1405,7 +1406,7 @@ export function usePayments(d: PaymentDeps) {
         }} />}
       <PaymentScreen
         currency={d.currency}
-        buttons={d.online && !queued && !d.queue?.hubCash ? d.settings?.payButtons : undefined}
+        buttons={d.online && !queued && !d.queue?.hubCash ? shownPayButtons(d.settings?.payButtons, d.ops) : undefined}
         onButton={(button, method) => {
           if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
               !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method, button.steps.some(s => s.type === 'DRAWER')) || !paymentScopeValid(t, method, d)) return;

@@ -34,6 +34,8 @@ Karşılanan eksik: simpra-satis-37. Sunucu hazır, ekran yapılmadı.
 - `SERVICE_CHARGE` yalnız işletmenin zaten açık olan servis ücreti ayarını adisyona uygular ya da kaldırır.
 - Yetki genişlemez: indirim, servis ücreti ve yöntem için kişinin kendi yetkisi aranır.
 - 400 `POS_SETTINGS_INVALID`: adımlar geçersiz ya da seçilen yöntem veya indirim kaldırılmış.
+- Görünüm (hepsi isteğe bağlı): `color` (`#RRGGBB`), `wide: true` (büyük düğme), `terminalIds` ve `roleIds` (en çok 50'şer; boş ya da yoksa herkeste görünür). Seçenekler `GET /pos/settings` → `payButtonFor: { terminals: [{ id, name, branchName }], roles: [{ id, name }] }` ile gelir; alan yoksa sunucu bilmiyor, seçenekler gösterilmez.
+- Başka kasaya ayrılan düğme kasanın ayarına hiç konmaz. Role göre gizlenenlerin adları `GET /pos/terminal/ops` → `closedPayButtons` ile gelir; yanıt gelene kadar `roleIds` taşıyan düğme gösterilmez. Hesap sahibi hepsini görür. Bunlar yalnız görünürlüktür, ödeme yetkisini değiştirmez.
 - Ayarı `payButtons` olmadan kaydeden eski ekran düğmeleri silmez; `null` hepsini kaldırır.
 
 ## 4. Çift fiş ve çift çekmece olmaması

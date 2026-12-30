@@ -8,6 +8,7 @@
  * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
+import { payButtonSx } from '../../../lib/payButtonLook';
 import { personLabel, useLanguage } from '../terminalLanguage';
 import { RegisterTextField } from '../RegisterTextField';
 import { useOskOpen } from '../OnScreenKeyboard';
@@ -466,7 +467,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const heading = { fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 22, lg: 28 }, letterSpacing: '-0.03em', lineHeight: 1.2 };
   const shortScreen = useMediaQuery('(max-height:540px)');
   const shortcuts = p.methods.length && p.buttons?.length && p.onButton ? (
-    <Stack direction="row" spacing={1} sx={{ gridColumn: '1 / -1', minWidth: 0, overflowX: 'auto', py: 0.5, flexShrink: 0 }}>
+    <Stack direction="row" spacing={1} alignItems="center" sx={{ gridColumn: '1 / -1', minWidth: 0, overflowX: 'auto', py: 0.5, flexShrink: 0 }}>
       {p.buttons.map(button => {
         const pay = button.steps.find(s => s.type === 'PAY');
         const state = methods.find(s => s.method.id === pay?.paymentMethodId);
@@ -475,7 +476,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           disabled={!p.online || !payable || !!state.disabled || p.suspended || !!tipCheck ||
             !!tip || !!a.pending || !!t?.split || intent.mode !== 'FULL' || intent.amount !== a.remaining}
           onClick={() => p.onButton?.(button, state.method)}
-          sx={{ minHeight: 48, flexShrink: 0, maxWidth: '90%', overflowWrap: 'anywhere' }}>
+          sx={{ ...payButtonSx(button), borderRadius: '11px', flexShrink: 0, maxWidth: '90%', overflowWrap: 'anywhere' }}>
           {button.name}
         </Button>;
       })}

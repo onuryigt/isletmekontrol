@@ -145,7 +145,17 @@ export type PayStep =
   | { type: 'PAY'; paymentMethodId: string; note?: string }
   | { type: 'PRINT' } | { type: 'DRAWER' }
   | { type: 'GO'; to: 'TABLES' | 'QUICK' | 'PIN' };
-export interface PayButton { name: string; steps: PayStep[] }
+export interface PayButton {
+  name: string;
+  steps: PayStep[];
+  color?: string;
+  wide?: boolean;
+  /** Yalnız bu kasalarda ve rollerde görünür; yoksa hepsinde. */
+  terminalIds?: string[];
+  roleIds?: string[];
+}
+/** Düğmenin gösterileceği yerler; sunucu yollamıyorsa seçenekler çizilmez. */
+export interface PayButtonFor { terminals: { id: string; name: string; branchName: string }[]; roles: { id: string; name: string }[] }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
@@ -371,6 +381,7 @@ export const TILL_OFFLINE_OPS: { ready: boolean } = { ready: true };
 export interface PosSettingsAdmin {
   business: { id: string; name: string };
   settings: Partial<PosSettingsValues>;
+  payButtonFor?: PayButtonFor;
   effective: PosSettingsValues;
   defaults: PosSettingsValues;
   keys: SettingKey[];

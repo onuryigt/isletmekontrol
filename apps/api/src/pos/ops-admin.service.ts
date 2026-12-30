@@ -5,7 +5,7 @@
  * işlem günlüğü ("şüpheli işlemler"). Terminal: sebepler, indirim türleri,
  * kurallar ve giriş yapan kişinin işlem yetkileri; onaylayabilecek kişiler.
  */
-import { canSell, isRole, readOffline } from './settings';
+import { canSell, closedPayButtons, effectiveSettings, isRole, readOffline } from './settings';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
 import { Prisma, type PosDiscount, type PosOpsPolicy, type PosPromotion } from '@prisma/client';
@@ -784,7 +784,8 @@ export class PosOpsService {
       const local = Object.fromEntries(Object.entries(ACTION_PERMISSION).map(([key, permission]) => [key,
         managers.filter(m => m.access.coversBranch(permission, branch)).map(m => ({ membershipId: m.membershipId, name: m.fullName }))]));
       const has = (p: string) => ctx.access.coversBranch(p, branch);
-      const offline = readOffline((await tx.posSettings.findUnique({ where: { businessId: ctx.businessId }, select: { offline: true } }))?.offline);
+      const saved = await tx.posSettings.findUnique({ where: { businessId: ctx.businessId }, select: { offline: true, settings: true } });
+      const offline = readOffline(saved?.offline);
       const at = new Date();
       const treats = await dailyUse(tx, ctx, DAILY_EVENT_TYPES.TREAT!, at);
       const voids = await dailyUse(tx, ctx, DAILY_EVENT_TYPES.LINE_VOID!, at);
@@ -808,6 +809,8 @@ export class PosOpsService {
         // Nakit sınırı: yalnız belirlenmişse gelir. Ekran adisyondaki nakdi toplayıp ödemeden önce uyarır.
         ...(single ? { cashLimit: single } : {}),
         // Kişinin rolüne kapalı ödeme yöntemleri: yalnız varsa gelir, ekran bu düğmeleri göstermez.
+        /** Kişinin rolüne gösterilmeyen ödeme düğmeleri (ad). */
+        closedPayButtons: closedPayButtons(effectiveSettings({ business: saved?.settings }).values.payButtons, ctx.access),
         ...(closedMethods.length ? { restrictedPaymentMethodIds: closedMethods } : {}),
         /** Bağlantı yokken tutarı sunucuyla aynı kurallarla hesaplamak için. */
         autoPromotions: await autoPromotions(tx, ctx.businessId, ctx.branchId),
