@@ -32,6 +32,11 @@ export class BulkEditFieldsDto {
   @ValidateIf(given) @IsBoolean() available?: boolean;
   /** Bu şubenin KDV oranı (on binde); null ürünün oranına döner. */
   @ValidateIf(value) @IsInt() @Min(0) @Max(10_000) branchTaxRateBp?: number | null;
+  /** Bu şubedeki doğrudan yazıcılar (tam liste); öteki şubelerin yazıcıları ve ürünün istasyonları kalır. */
+  @ValidateIf(given) @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) branchPrinterIds?: string[];
+  /** Bu şubede sorulmayacak ve yeniden sorulacak seçim grupları (yalnız ürüne bağlı olanlar değişir). */
+  @ValidateIf(given) @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) hideGroupIds?: string[];
+  @ValidateIf(given) @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) showGroupIds?: string[];
 }
 
 export class BulkEditDto extends BulkSelectionDto {

@@ -1,4 +1,5 @@
 import { moveDropText, pendingTableId } from './tableMove';
+import { waiterDropText } from './waiter';
 import { tableArea, locateTable } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
@@ -45,6 +46,7 @@ function missingCloseRoute(err: unknown, id: string) {
   return body?.statusCode === 404 && (body.message === 'Cannot POST ' + path || body.message === 'Cannot POST /api' + path);
 }
 
+const dropText = (e: OutboxEntry, t: Ticket, reason: string) => (e.cmd?.type === 'SET_WAITER' ? waiterDropText : moveDropText)(t, reason);
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
 type SettlementCheck = { opId: string; ticketId: string; version: number };
 type LostPayment = { paymentCurrency?: string; methodId?: string; tip?: number; amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
@@ -210,6 +212,8 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
       return 'kişi sayısı / müşteri adı';
     case 'SET_STAGE':
       return cmd.stage === 'BILL' ? 'hesap isteği' : 'masa durumu';
+    case 'SET_WAITER':
+      return 'garson değişikliği';
     case 'SET_TICKET_NOTE':
       return 'adisyon notu';
     case 'DISCARD':
@@ -365,7 +369,7 @@ export class OfflineRuntime {
       onTicket: (t) => this.serverTicket(t),
       beforeRemove: async (entry, ticket, dropped) => {
         if (dropped) {
-          await this.log.add('report', moveDropText(ticket, dropped.message));
+          await this.log.add('report', dropText(entry, ticket, dropped.message));
           return;
         }
         if (this.terminalId !== entry.terminalId || entry.relayed) return;
@@ -1345,7 +1349,7 @@ export class OfflineRuntime {
   private onSyncEvent(e: SyncEvent) {
     switch (e.type) {
       case 'hubMoveRejected': {
-        const text = 'Masa taşınmadı. ' + e.message;
+        const text = (e.entry.cmd?.type === 'SET_WAITER' ? 'Garson değiştirilmedi. ' : 'Masa taşınmadı. ') + e.message;
         void this.log.add('report', this.describe(e.entry) + ' · ' + text);
         this.ui({ type: 'toast', severity: 'warning', text });
         break;
@@ -1357,7 +1361,7 @@ export class OfflineRuntime {
         break;
       }
       case 'moveDropped':
-        this.ui({ type: 'toast', severity: 'warning', text: moveDropText(e.ticket, e.reason.message) });
+        this.ui({ type: 'toast', severity: 'warning', text: dropText(e.entry, e.ticket, e.reason.message) });
         break;
       case 'sent':
         if (this.log.currentOutage() || e.entry.offline) void this.log.add('sent', `${this.describe(e.entry)} gönderildi (${ticketLabel(e.ticket)}${e.duplicate ? ', sunucuda zaten vardı' : ''}).`);

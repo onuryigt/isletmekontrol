@@ -101,6 +101,38 @@ describe('seçili ürünleri topluca düzenleme', () => {
     expect((api.find('POST', `${EDIT}/preview`)[1].body as { set: object }).set).toEqual({ branchTaxRateBp: null });
   });
 
+  it('tek şubede yazıcı ve sorulan seçim grupları değişir; yalnız o şubenin yazıcıları listelenir', async () => {
+    const user = userEvent.setup();
+    const result = editResult({ scope: 'BRANCH', branchId: MODA, fields: { branchPrinterIds: 2, hideGroupIds: 1 } });
+    const printers = [{ id: BAR, name: 'Moda bar', branchId: MODA, kind: 'PRINTER' }, { id: CAT, name: 'Kadıköy bar', branchId: BRANCH_ID, kind: 'PRINTER' }];
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ [`POST ${EDIT}/preview`]: result, [`POST ${EDIT}`]: result }, menu({ branchRouting: true, printers })) });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü düzenle' }));
+    await choose(user, dialog, 'Kapsam', 'Yalnız Moda');
+    await user.click(dialog.getByRole('checkbox', { name: 'Moda şubesinde yazıcıları değiştir' }));
+    await user.click(dialog.getByRole('combobox', { name: 'Yazıcılar' }));
+    expect(screen.queryByRole('option', { name: 'Kadıköy bar' })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: 'Moda bar' }));
+    await user.click(dialog.getByRole('combobox', { name: 'Sorulmayacak seçim grupları' }));
+    await user.click(await screen.findByRole('option', { name: 'Boy' }));
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    expect(await dialog.findByText('Yazıcılar: 2 ürün')).toBeInTheDocument();
+    expect(dialog.getByText('Sorulmayacak seçim grupları: 1 ürün')).toBeInTheDocument();
+    expect(api.find('POST', `${EDIT}/preview`)[0].body).toEqual({ businessId: BUSINESS_ID, ids: [LATTE, FILTRE], branchId: MODA, set: { branchPrinterIds: [BAR], hideGroupIds: [BOY] } });
+  });
+
+  it('eski sunucuda ve yalnız şubesini yöneten kişide ortak seçim grupları sorulmaz', async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, { ...signedIn, routes: routes({}, menu({ branches: [{ id: BRANCH_ID, name: 'Kadıköy', editable: false }, { id: MODA, name: 'Moda', editable: true }] })) });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü düzenle' }));
+    await choose(user, dialog, 'Kapsam', 'Yalnız Moda');
+    expect(dialog.queryByRole('checkbox', { name: /yazıcıları/ })).toBeNull();
+    expect(dialog.queryByRole('combobox', { name: 'Sorulmayacak seçim grupları' })).toBeNull();
+  });
+
   it('yalnız seçilen alanlar önce ön izlenir, sonra aynı sayıyla kaydedilir', async () => {
     const user = userEvent.setup();
     const fields = { active: 2, courseNo: 1, stationIds: 2, addGroupIds: 2 };

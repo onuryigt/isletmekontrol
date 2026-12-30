@@ -31,6 +31,7 @@ export type PermissionKey =
   | 'COUNT_MANAGE'
   | 'STOCK_COUNT'
   | 'STOCK_TRANSFER'
+  | 'STOCK_ENTRY'
   | 'BONUS_SELF'
   | 'BONUS_MANAGE'
   | 'DOC_ACK_MANAGE'

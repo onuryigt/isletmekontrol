@@ -270,7 +270,7 @@ export function useTicket(
         const cmd = ticketCommand(e);
         if (e.kind !== 'COMMAND' || !cmd) return [];
         return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true,
-          sentFromVersion: addSentVersion(e), ...(e.discountRule ? { discountRule: e.discountRule } : {}),
+          sentFromVersion: addSentVersion(e), ...(e.discountRule ? { discountRule: e.discountRule } : {}), ...(e.waiterName ? { waiterName: e.waiterName } : {}),
           ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}), ...(cmd.type === 'ADD_ITEM' && printed.has(e.opId) ? { kitchenSent: true } : {}) }];
       });
     },

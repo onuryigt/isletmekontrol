@@ -115,7 +115,7 @@ export interface DailyUsage {
 }
 
 export interface TerminalOps {
-  offlineOps?: { moveTable: boolean; soleTerminal: boolean; /** Kesintide indirim, ikram, iptal ve zayi kuyruğa yazılabilir. */ allowed?: boolean };
+  offlineOps?: { moveTable: boolean; soleTerminal: boolean; /** Kesintide garson değişikliği kuyruğa yazılabilir. */ setWaiter?: boolean; /** Kesintide indirim, ikram, iptal ve zayi kuyruğa yazılabilir. */ allowed?: boolean };
   discountRateCap?: boolean;
   restrictedPaymentMethodIds?: string[];
   /** Kişinin rolüne gösterilmeyen ödeme düğmelerinin adları. */

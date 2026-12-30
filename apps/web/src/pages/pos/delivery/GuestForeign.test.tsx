@@ -125,6 +125,12 @@ describe('mutfak yoğunken', () => {
     fireEvent.click(screen.getByRole('heading', { name: 'Set' }).closest('article')!.querySelector('button[aria-expanded]')!);
     expect(screen.getByText('Add to cart')).toBeEnabled();
   });
+  it('kioskta da duran sipariş "kapalı" diye yazılmaz', async () => {
+    render(<SalesKiosk api={{ get: vi.fn().mockResolvedValue({ ...rich, table: undefined, open: false, busy: { until: new Date(Date.now() + 9e5).toISOString(), extra: 0, stop: true } }), post: vi.fn() }} />);
+    expect(await screen.findByText(/çok yoğun|very busy|sehr ausgelastet/)).toBeInTheDocument();
+    expect(screen.queryByText(/Mutfak şu an kapalı|kitchen is (currently )?closed/i)).toBeNull();
+  });
+
   it('duran siparişte "kapalı" yazmaz, sepete eklenmez', () => {
     const page = show({ extra: 0, stop: true }, false);
     expect(page).toHaveTextContent('Mutfak şu an çok yoğun, yeni sipariş alınmıyor.');

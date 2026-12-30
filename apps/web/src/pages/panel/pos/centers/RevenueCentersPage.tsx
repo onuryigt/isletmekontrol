@@ -9,6 +9,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { ResponsiveTable } from '../../../../components/ResponsiveTable';
 import { SectionCard } from '../../../../components/ui';
 import { t } from '../../../../i18n';
+import { fmtPct } from '../../../../lib/format';
 import { can } from '../../../../lib/permissions';
 import { usePosFloorPlan, usePosTerminals } from '../../../../lib/posPanel';
 import { useAccountMutation } from '../../../../lib/queries';
@@ -55,6 +56,12 @@ export function RevenueCentersPage() {
     });
   const swapping = centers.some((c) => swaps(c).length);
   const swapped = (c: RevenueCenter) => swaps(c).join(', ') || t('Değişmez');
+  const taxed = !!q.data?.taxRates && centers.some((c) => c.taxRates?.length);
+  const taxes = (c: RevenueCenter) =>
+    (c.taxRates ?? []).flatMap((x) => {
+      const category = categories?.find((k) => k.id === x.categoryId);
+      return category ? [`${centerCategoryName(category, categories!)}: ${fmtPct(x.rateBp / 100, 2)}`] : [];
+    }).join(', ') || t('Ürünün oranı');
   const actions = (c: RevenueCenter) => (
     <Stack direction="row" useFlexGap flexWrap="wrap" justifyContent="flex-end">
       <Button size="small" sx={{ minHeight: 44 }} disabled={!ready} aria-label={t('{ad}: düzenle', { ad: c.name })} onClick={() => setEditing(c)}>
@@ -103,7 +110,7 @@ export function RevenueCentersPage() {
                     )
                   }
                 >
-                  <ResponsiveTable label={label} rows={centers} rowKey={(c) => c.id} card={(c) => ({ title: c.name, fields: [...(q.data.groups ? [{ label: t('Merkez grubu'), value: c.groupName || t('Yok') }] : []), { label: t('Bölümler'), value: names(c.areas) }, { label: t('Cihazlar'), value: names(c.terminals) }, ...(q.data.people ? [{ label: t('Kişiler'), value: names(c.members ?? []) }] : []), ...(menus ? [{ label: t('Satılmayan kategoriler'), value: closed(c) }] : []), ...(refusing ? [{ label: t('Alınmayan dövizler'), value: refused(c) }] : []), ...(swapping ? [{ label: t('Hazırlık yerleri'), value: swapped(c) }] : [])], actions: actions(c) })}>
+                  <ResponsiveTable label={label} rows={centers} rowKey={(c) => c.id} card={(c) => ({ title: c.name, fields: [...(q.data.groups ? [{ label: t('Merkez grubu'), value: c.groupName || t('Yok') }] : []), { label: t('Bölümler'), value: names(c.areas) }, { label: t('Cihazlar'), value: names(c.terminals) }, ...(q.data.people ? [{ label: t('Kişiler'), value: names(c.members ?? []) }] : []), ...(menus ? [{ label: t('Satılmayan kategoriler'), value: closed(c) }] : []), ...(taxed ? [{ label: t('KDV oranları'), value: taxes(c) }] : []), ...(refusing ? [{ label: t('Alınmayan dövizler'), value: refused(c) }] : []), ...(swapping ? [{ label: t('Hazırlık yerleri'), value: swapped(c) }] : [])], actions: actions(c) })}>
                     <TableContainer>
                       <Table size="small" aria-label={label}>
                         <TableHead>
@@ -114,6 +121,7 @@ export function RevenueCentersPage() {
                             <TableCell>{t('Cihazlar')}</TableCell>
                             {q.data.people && <TableCell>{t('Kişiler')}</TableCell>}
                             {menus && <TableCell>{t('Satılmayan kategoriler')}</TableCell>}
+                            {taxed && <TableCell>{t('KDV oranları')}</TableCell>}
                             {refusing && <TableCell>{t('Alınmayan dövizler')}</TableCell>}
                             {swapping && <TableCell>{t('Hazırlık yerleri')}</TableCell>}
                             <TableCell />
@@ -128,6 +136,7 @@ export function RevenueCentersPage() {
                               <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.terminals)}</TableCell>
                               {q.data.people && <TableCell sx={{ overflowWrap: 'anywhere' }}>{names(c.members ?? [])}</TableCell>}
                               {menus && <TableCell sx={{ overflowWrap: 'anywhere' }}>{closed(c)}</TableCell>}
+                              {taxed && <TableCell sx={{ overflowWrap: 'anywhere' }}>{taxes(c)}</TableCell>}
                               {refusing && <TableCell sx={{ overflowWrap: 'anywhere' }}>{refused(c)}</TableCell>}
                               {swapping && <TableCell sx={{ overflowWrap: 'anywhere' }}>{swapped(c)}</TableCell>}
                               <TableCell align="right">{actions(c)}</TableCell>
@@ -152,7 +161,7 @@ export function RevenueCentersPage() {
             </Box>
           )}
           {editing && ready && (
-            <RevenueCenterDialog key={editing === 'new' ? branch.id : editing.id} branchId={branch.id} center={editing === 'new' ? null : editing} centers={centers} areas={areas} devices={devices} people={q.data?.people} groups={q.data?.groups} categories={q.data?.categories} currencies={currencies} stations={stations} onClose={() => setEditing(null)} />
+            <RevenueCenterDialog key={editing === 'new' ? branch.id : editing.id} branchId={branch.id} center={editing === 'new' ? null : editing} centers={centers} areas={areas} devices={devices} people={q.data?.people} groups={q.data?.groups} categories={q.data?.categories} currencies={currencies} taxRates={q.data?.taxRates} stations={stations} onClose={() => setEditing(null)} />
           )}
           <ConfirmDialog
             open={!!removing}

@@ -14,6 +14,7 @@ import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { isMoneyCommand } from '../moneyOps';
+import { assigned } from '../waiter';
 import type { LocalLine, PrintAs } from '../localPrint';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, movedTicket, pricingUnit, scaledLine, type ViewLine } from '../../ticketModel';
@@ -174,7 +175,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const confirmedTip = base.tipTotal ?? 0;
   const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => {
     const cmd = ticketCommand(e);
-    return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes, ...(e.discountRule ? { discountRule: e.discountRule } : {}) }] : [];
+    return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes, ...(e.discountRule ? { discountRule: e.discountRule } : {}), ...(e.waiterName ? { waiterName: e.waiterName } : {}) }] : [];
   }), menu.items, menu.groups, menu.pricing, menu.catalog) : null;
   if (projected) base = projected;
   if (projected && base.tableId && locate && entries.some(e => e.cmd?.type === 'MOVE_TABLE')) {
@@ -226,6 +227,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     const c = e.cmd;
     if (c?.type !== 'PAY') paymentBalance = undefined;
     if (!c) continue;
+    if (c.type === 'SET_WAITER') base = assigned(base, c.membershipId, e.waiterName);
     if (c.type === 'MOVE_TABLE') base = movedTicket(base, c, locate);
     if (c.type === 'SET_INFO' && c.typeName !== undefined) base = { ...base, typeName: c.typeName };
     if (c.type === 'SET_INFO' && c.guestCount !== undefined) {
@@ -501,6 +503,11 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
 const othersOps = (h: HubTicket, ownOps: ReadonlySet<string>) =>
   [...Object.keys(h.lineOps ?? {}), ...Object.keys(h.paidOps ?? {})].some(id => !ownOps.has(id));
 
+/** Ana kasanın interneti önce döndü: kuyruğundaki işlemler sunucunun yeni sürümünün içinde, işlem listesi boş gelir.
+ * Kendi işlemlerimizden hangilerinin işlendiği bilinmiyorsa (eski sunucu) iki kez sayılmasın diye yeni sürüm alınmaz. */
+const movedOn = (base: Ticket, h: HubTicket, ownOps: ReadonlySet<string>) =>
+  h.serverVersion! > base.version && (!ownOps.size || Array.isArray(h.appliedOps) || Array.isArray(base.appliedOps));
+
 /**
  * İkinci kasa, kesinti: internet varken açılmış adisyonun bu cihazdaki kopyası, ana
  * kasanın sonradan yaptığı değişikliği bilmez. Yayın aynı ya da daha yeni sunucu
@@ -508,7 +515,8 @@ const othersOps = (h: HubTicket, ownOps: ReadonlySet<string>) =>
  * geçmişi ve değişmeyen kalemin ayrıntısı eldeki kopyadan kalır.
  */
 export function seenAtHub<T extends Ticket>(base: T, h: HubTicket | undefined, ownOps: ReadonlySet<string>): T {
-  if (!h || h.id !== base.id || base.status !== 'OPEN' || !(typeof h.serverVersion === 'number' && h.serverVersion >= base.version) || !othersOps(h, ownOps)) return base;
+  if (!h || h.id !== base.id || base.status !== 'OPEN' || !(typeof h.serverVersion === 'number' && h.serverVersion >= base.version) ||
+    !(movedOn(base, h, ownOps) || othersOps(h, ownOps))) return base;
   const { id: _id, localOnly: _local, fromHub: _from, tempNumber: _temp, number: _number, version: _version, status: _status, openedAt: _opened, openedByName: _by,
     closedAt: _closed, closedByName: _closedBy, terminalName: _terminal, businessDate: _date, changeGiven: _change, customerLabel: _label, customerName: _name,
     hasSale: _sale, payments: _payments, tableName, areaName: _area, waiterMembershipId: _waiter, ownerMembershipId: _owner, waiterName: _waiterName,

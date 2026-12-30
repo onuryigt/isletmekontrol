@@ -348,6 +348,9 @@ function completeReplay(batch: OutboxEntry[], results: ReplayResult[]): boolean 
   });
 }
 
+/** Kesintide yapılmış, tutarı değiştirmeyen işlem: uygulanamazsa düşer, arkasındaki nakit durmaz. */
+const droppable = (e: OutboxEntry) => e.offline && (e.cmd?.type === 'MOVE_TABLE' || e.cmd?.type === 'SET_WAITER');
+
 export class SyncEngine {
   private known = new Map<string, Ticket>();
   /** Ana kasa, kilit ekranı: adisyonun yalnız sürümü (`hubTickets`); yalnız aktarım gövdesi için. */
@@ -422,8 +425,8 @@ export class SyncEngine {
     const e = this.d.outbox.find(seq);
     if (!e || e.state === 'sending') return;
     // Sadece açık ret. Yanıtsız veya kimliği çakışan işlemi kendiliğinden silme.
-    if (e.offline && e.cmd?.type === 'MOVE_TABLE' && e.cmd.fromTableId !== undefined &&
-        (err.code === 'MOVE_REFUSED' || err.code === 'ONLINE_ONLY')) {
+    if (droppable(e) && (e.cmd?.type !== 'MOVE_TABLE' || e.cmd.fromTableId !== undefined) &&
+        (err.code === 'MOVE_REFUSED' || err.code === 'ONLINE_ONLY' || err.code === 'TICKET_CLOSED')) {
       await this.d.outbox.remove(e.seq);
       this.d.onEvent({ type: 'hubMoveRejected', entry: e, message: err.message });
       this.settle(e.opId, { error: new ApiError(err.status, err.message, err.code) });
@@ -878,8 +881,8 @@ export class SyncEngine {
       }
       for (const e of fresh) this.probed.delete(e.opId);
       if (token === HUB_RELAY_TOKEN) return await this.sendRelayed(batch);
-      // Kesintide taşımanın kalıcı reddi yalnız toplu uçta ayrı sonuçtur.
-      const hasMove = batch.some(e => e.offline && e.cmd?.type === 'MOVE_TABLE');
+      // Kesintide taşımanın ve garson değişikliğinin kalıcı reddi yalnız toplu uçta ayrı sonuçtur.
+      const hasMove = batch.some(droppable);
       if (hasMove || (batch.length > 1 && this.replaySupported)) {
         let results: ReplayResult[] | null = null;
         try {
@@ -1116,10 +1119,10 @@ export class SyncEngine {
     this.noteTicket(t);
     this.d.onTicket(t);
     // Kasa kapanırsa son ekleme ya kuyrukta ya da mutfak listesinde kalmalı.
-    if (dropped && e.offline && e.cmd?.type === 'MOVE_TABLE') {
+    if (dropped && droppable(e)) {
       // A→B düşerse yalnız henüz gönderilmemiş B→C kaydını A→C yap.
       // Başka kasanın taşıdığı D'yi veya imzalanmış bir komutu değiştirme.
-      if (t.status === 'OPEN' && t.id === e.ticketId && t.tableId === e.cmd.fromTableId && e.cmd.fromTableId !== undefined) {
+      if (e.cmd?.type === 'MOVE_TABLE' && t.status === 'OPEN' && t.id === e.ticketId && t.tableId === e.cmd.fromTableId && e.cmd.fromTableId !== undefined) {
         const next = this.d.outbox.forTicket(t.id).find(x => x.seq > e.seq && x.cmd?.type === 'MOVE_TABLE');
         if (next?.cmd?.type === 'MOVE_TABLE' && next.offline && next.cmd.fromTableId === e.cmd.tableId &&
             !next.attempts && !next.maybeSent && !next.relay && !next.origin && !next.relayed &&
@@ -1134,7 +1137,7 @@ export class SyncEngine {
         if (later.cmd?.type === 'MOVE_TABLE') break;
         if (later.cmd?.type === 'PAY') payments.push(later.seq);
       }
-      if (payments.length) {
+      if (payments.length && e.cmd?.type === 'MOVE_TABLE') {
         const moveNotice = moveDropText(t, dropped.message);
         await this.d.outbox.updateMany(payments, row => row.ticketId === e.ticketId ? { moveNotice } : null);
       }

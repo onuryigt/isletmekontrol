@@ -795,6 +795,8 @@ export class PosOpsService {
         // Kesintide yapılabilen işlemler (docs/sozlesme/kesintide-masa-tasima.md); alan yoksa sunucu bilmiyor.
         offlineOps: {
           moveTable: offline.enabled && offline.moveTable,
+          /** Garson değiştirme (docs/sozlesme/kesintide-garson-degistirme.md). */
+          setWaiter: offline.enabled,
           /** İndirim, ikram, kalem iptali ve zayi (docs/sozlesme/kesintide-indirim-ve-iptal.md). */
           allowed: offline.enabled && offline.allowOps,
           // Tek satış kasası: ana kasa olmadan da masayı başka kasa dolduramaz.

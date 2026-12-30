@@ -56,11 +56,12 @@ import { settleProductEarn } from './loyalty-products';
 import { assertWholePackage, grantPackages, needsPackageMember, packageLineError } from './packages/packages';
 import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
-import { branchTaxRate, effectivePrice } from './catalog.service';
+import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
 import { assertCenterSells } from './revenue-centers/center-menu';
+import { applyCenterTaxes } from './revenue-centers/center-taxes';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, LooseRefundDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
 import { noSession, type StaffCtx } from './pos-auth.service';
@@ -1288,6 +1289,40 @@ export class PosTicketsService {
     }
   }
 
+  /**
+   * Birkaç komutu tek veritabanı işleminde sırayla uygular: biri olmazsa hiçbiri yazılmaz.
+   * Yalnız cihaza gitmeyen komutlar içindir. `last` aynı işlemde, son komuttan sonra koşar.
+   */
+  async commandChain(ctx: StaffCtx, id: string, version: number, steps: Omit<TicketCommandDto, 'clientOpId' | 'version'>[], approval: TicketCommandDto['approval'] | undefined, last: (tx: Tx, ticket: TicketView, ops: string[]) => Promise<void>) {
+    let approver: MemberAccess | null = null;
+    if (approval) {
+      if (approval.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
+      const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id }, select: { id: true, number: true, branchId: true } }));
+      approver = await verifyPin(this.db, ctx, approval.membershipId, approval.pin, steps.at(-1)!.type, head && head.branchId === ctx.branchId ? head : null);
+    }
+    const after = emptyAfter();
+    const ops: string[] = [];
+    let menuChanged = false;
+    const ticket = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      let next = version;
+      let view: TicketView | null = null;
+      for (const step of steps) {
+        const clientOpId = randomUUID();
+        const res = await this.apply(tx, ctx, id, { ...step, clientOpId, version: next, ...(approval ? { approval } : {}) } as TicketCommandDto, approver, after);
+        ops.push(clientOpId);
+        view = res.ticket;
+        next = view.version;
+        menuChanged ||= !!res.menuChanged;
+      }
+      if (after.charges.length || after.voids.length || after.refunds.length) throw new Error('Cihaza giden komut zincire konmaz.');
+      await last(tx, view!, ops);
+      return view!;
+    });
+    this.announce(ctx, { ticket, duplicate: false, menuChanged });
+    if (ticket.tableId) this.events.publish(ctx.branchId, { type: 'floor' });
+    return ticket;
+  }
+
   private async runCommand(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null, appRefund: AppRefund | null) {
     // POS-4: yerinde onay — PIN ayrı işlemde doğrulanır (hatalı deneme komut reddedilse de sayılır).
     let approver: MemberAccess | null = appRefund?.approver ?? null;
@@ -1655,8 +1690,9 @@ export class PosTicketsService {
   }
 
   /** Ürünün şubedeki tanımıyla seçimi çözer (`choosable`: kasa seçim penceresi açar); seçim hatası 400 ve açıklamalı kod. */
-  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY', place: PricePlace = {}, returned = false) {
+  private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY', place: PricePlace = {}, returned = false, centerId: string | null = null) {
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId], { returned });
+    await applyCenterTaxes(tx, centerId, ctx.businessId, defs);
     await applyChannel(tx, ctx.branchId, channel, defs, place);
     const def = defs.items.get(menuItemId);
     if (!def) throw bad('POS_ITEM_NOT_FOUND', tmsg('Ürün bulunamadı.'));
@@ -1668,7 +1704,7 @@ export class PosTicketsService {
       if (!options.some((o) => o.optionId === portionPick)) options.push({ optionId: portionPick });
     }
     try {
-      return { ...resolveSelection(def, { options, components: dto.components }), choosable: def.kind === 'SET' || def.groups.length > 0 || def.slots.length > 0 };
+      return { ...resolveSelection(def, { options, components: dto.components }), taxRateBp: def.taxRateBp, choosable: def.kind === 'SET' || def.groups.length > 0 || def.slots.length > 0 };
     } catch (e) {
       if (e instanceof SelectionError) throw new BadRequestException({ statusCode: 400, code: e.code, message: e.message, menuItemId, ...(portionPick ? { portionPick } : {}), ...e.details });
       throw e;
@@ -1843,7 +1879,7 @@ export class PosTicketsService {
     if (saleAt && !fromCart && !orderedAt) await assertCenterSells(tx, t.revenueCenterId, item);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
     const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
-    const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, place, effects.returned);
+    const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel, place, effects.returned, t.revenueCenterId);
     if (saleAt) await assertSaleWindowOf(tx, ctx, r.children.map((c) => c.menuItemId), saleAt);
     // POS-4: açık fiyatlı ürün — fiyat satışta girilir (katalog fiyatı önerilen fiyattır).
     let listUnitPrice: number | null = null;
@@ -1865,7 +1901,8 @@ export class PosTicketsService {
     // (`own`) birleşir, iki ayrı komut aynı milisaniyede verilmiş olsa da ayrı kalır; yalın ürün kayda geçmemiş kaleme katılır (kira kesintide dolmuş olsa da).
     const joins = (l: LineRow) =>
       !orderedAt ? isDraft(l, t, ctx.membershipId) : r.choosable ? own.some((x) => x.lineId === l.id) : !l.sentAt;
-    const same = alike.find((l) => (!limitStart || l.createdAt >= limitStart) && joins(l));
+    // Masa başka satış yerine geçtiyse yazılmış kalemin oranı kalır, yeni eklenen ayrı satıra yazılır.
+    const same = alike.find((l) => l.taxRateBp === r.taxRateBp && (!limitStart || l.createdAt >= limitStart) && joins(l));
     if (same) {
       const q = Number(same.quantity) + qty;
       if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet çok büyük.'));
@@ -1885,7 +1922,7 @@ export class PosTicketsService {
           code: item.code,
           productKey: item.productKey,
           categoryName: item.menuCategory?.name ?? null,
-          taxRateBp: branchTaxRate(item, item.prices[0]),
+          taxRateBp: r.taxRateBp,
           unitPrice: r.unitPrice,
           quantity: new Prisma.Decimal(qty),
           portionMilli: r.portionMilli ?? null,
@@ -2169,7 +2206,7 @@ export class PosTicketsService {
           break;
         }
         // Seçim gönderilmediyse ya da aynıysa fiyat da kalemdeki gibi kalır: not yazmak ya da adet değiştirmek fiyatı değiştirmez.
-        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, pricePlace(ctx, t, dto)) : null;
+        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, pricePlace(ctx, t, dto), false, t.revenueCenterId) : null;
         if (!picked || (picked.configKey ?? null) === (line.configKey ?? null)) {
           if (qty > Number(line.quantity)) await assertSaleWindowOf(tx, ctx, parts, at ?? now);
           await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
@@ -2183,7 +2220,7 @@ export class PosTicketsService {
         await assertSaleWindowOf(tx, ctx, r.children.map((c) => c.menuItemId).filter((id) => qty > Number(line.quantity) || !parts.includes(id ?? null)), at ?? now);
         await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
-        await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: amountOf(r.unitPrice, qty), portionMilli: r.portionMilli ?? null, configKey: r.configKey, note } });
+        await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: amountOf(r.unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: r.taxRateBp, configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
         payload = { lineId: line.id, name: r.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), note, ...(lineScope.dropped.length ? { droppedNotes: lineScope.dropped } : {}) };
         break;

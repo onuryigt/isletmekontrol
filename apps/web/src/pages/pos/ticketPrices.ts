@@ -38,8 +38,23 @@ export function ticketRates(menu: SalePackage | null | undefined, table: boolean
   return closed.length ? rates.filter(rate => !closed.includes(rate.code)) : rates;
 }
 
+/** Gelir merkezinin kendi KDV oranları. Menünün oranı içindeki ürünlerden gelir; tutar değişmez. */
+function centerRates(pkg: SalePackage, areaId?: string): SalePackage {
+  const rates = pkg.centerTaxes?.areas.find(area => area.areaId === areaId)?.rates ?? pkg.centerTaxes?.terminal;
+  if (!rates || !Object.keys(rates).length) return pkg;
+  const categoryOf = new Map(pkg.items.map(item => [item.id, item.categoryId]));
+  const rateOf = (id: string, rate: number) => rates[categoryOf.get(id) ?? ''] ?? rate;
+  return {
+    ...pkg,
+    items: pkg.items.map(item => (item.kind === 'SET'
+      ? { ...item, slots: item.slots?.map(slot => ({ ...slot, components: slot.components.map(c => ({ ...c, taxRateBp: rateOf(c.menuItemId, c.taxRateBp) })) })) }
+      : { ...item, taxRateBp: rateOf(item.id, item.taxRateBp) })),
+  };
+}
+
 /** Yalnız yeni ürünlerin kataloğu. Adisyona eklenmiş satırlara ve ortak pakete yazılmaz. */
-export function ticketPrices(pkg: SalePackage, areaId?: string, typeName?: string | null): SalePackage {
+export function ticketPrices(menu: SalePackage, areaId?: string, typeName?: string | null): SalePackage {
+  const pkg = centerRates(menu, areaId);
   const area = areaId ? pkg.areaPrices?.find(list => list.areaIds.includes(areaId)) : undefined;
   const type = typeName ? pkg.typePrices?.find(list => list.orderTypes.includes(typeName)) : undefined;
   if (!area && !type) return pkg;

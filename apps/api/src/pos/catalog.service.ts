@@ -15,6 +15,7 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundEx
 import { CARD_TERMINAL, type CardTerminal } from './card-terminal';
 import { FEE_KIND } from './delivery-fee';
 import { centerCurrencies, centerMenus } from './revenue-centers/center-menu';
+import { centerTaxes } from './revenue-centers/center-taxes';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
@@ -183,7 +184,7 @@ export class PosCatalogService {
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       ]);
       const [groupLinks, slotLinks] = await Promise.all([
-        tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: rows.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } }),
+        tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: rows.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true, hiddenBranchIds: true, minSelect: true, maxSelect: true } }),
         tx.posSetMenuItemSlot.findMany({ where: { setItemId: { in: rows.filter((i) => i.kind === 'SET').map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { setItemId: true, slotId: true, alternativeGroup: true } }),
       ]);
       const suggestions = await loadSuggestions(tx, businessId);
@@ -204,7 +205,7 @@ export class PosCatalogService {
       }
       const costs = await this.recipeCosts(tx, businessId, items.map((i) => i.productKey), seesRecipeCost(access, branches));
       const visible = new Set(branches.map((b) => b.id));
-      const { printers, taxGroups, bySource, portions, stations } = await catalogSettings(tx, { accountId: access.accountId, businessId }, access.coversBusiness(PERM, businessId));
+      const { printers, taxGroups, bySource, portions, stations } = await catalogSettings(tx, { accountId: access.accountId, businessId }, access.coversBusiness(PERM, businessId), editable.map((b) => b.id));
       const setCost = seesRecipeCost(access, branches) ? await this.setCosts(tx, businessId, items, costs) : new Map<string, { min: number; max: number; incomplete: boolean }>();
       return {
         business: { id: business.id, name: business.name, currency: business.currency },
@@ -219,6 +220,8 @@ export class PosCatalogService {
         bulkMax: BULK_MAX,
         /** Şubeye özel KDV oranı yazılabilir. */
         branchTax: true,
+        /** Yazıcı ve sorulan seçim grupları tek şubede topluca değişir (`branchPrinterIds`, `hideGroupIds`, `showGroupIds`). */
+        branchRouting: true,
         branchTaxReset: true,
         /** Varsa şubenin kendi ürün sırası uçları açıktır (docs/sozlesme/sube-urun-sirasi.md). */
         branchItemOrder: true,
@@ -290,6 +293,7 @@ export class PosCatalogService {
             splitOptionsPerUnit: i.splitOptionsPerUnit,
             printAsSingleLine: i.printAsSingleLine,
             // Ürün bağında gizlenen seçenekler (d1c).
+            optionGroupHiddenBranches: Object.fromEntries(i.optionGroups.filter((g) => g.hiddenBranchIds.length).map((g) => [g.groupId, g.hiddenBranchIds])),
             optionGroupHidden: Object.fromEntries(i.optionGroups.filter((g) => g.hiddenOptionIds.length).map((g) => [g.groupId, g.hiddenOptionIds])),
             // Ürüne özgü en az / en çok seçim (yalnız değiştirilen gruplar; null alan grubun sınırıdır).
             optionGroupLimits: limitsOf(i.optionGroups),
@@ -958,6 +962,7 @@ export class PosCatalogService {
       const [byArea, byType] = await Promise.all([areaPrices(tx, ctx.branchId), typePrices(tx, ctx.businessId)]);
       const rates = await tx.posCurrencyRate.findMany({ where: { businessId: ctx.businessId, active: true }, orderBy: { code: 'asc' } });
       const byCenter = await centerMenus(tx, ctx, categories);
+      const taxesByCenter = await centerTaxes(tx, ctx, categories);
       const currenciesByCenter = rates.length ? await centerCurrencies(tx, ctx) : undefined;
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency, acceptsExpectedCurrency: true },
@@ -973,6 +978,8 @@ export class PosCatalogService {
         ...(byType.length ? { typePrices: byType } : {}),
         /** Gelir merkezinde satılmayan kategoriler; adisyonun bölümüne göre. */
         ...(byCenter ? { centerMenus: byCenter } : {}),
+        /** Gelir merkezinin kendi KDV oranları; adisyonun bölümüne göre. */
+        ...(taxesByCenter ? { centerTaxes: taxesByCenter } : {}),
         /** Gelir merkezinde alınmayan dövizler; adisyonun bölümüne göre. */
         ...(currenciesByCenter ? { centerCurrencies: currenciesByCenter } : {}),
         // u-sadakat-qr 9: en çok kullanılanlar önde, kapsam ürün/kategori kimlikleriyle.

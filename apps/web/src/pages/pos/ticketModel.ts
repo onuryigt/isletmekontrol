@@ -26,6 +26,7 @@ import {
 import { applyMoneyCommand, type DiscountRule, isMoneyCommand } from './offline/moneyOps';
 import { kitchenSend, markKitchenLines } from './offline/kitchenGuard';
 import { tmpOwner } from './offline/outbox';
+import { assigned } from './offline/waiter';
 import { changesPrice, lastPriceTime, reprice } from './ticketPricing';
 export { vatOf } from '../../lib/posPricing/money';
 
@@ -42,6 +43,8 @@ export interface PendingOp {
   closes?: boolean;
   /** Kesintide uygulanan tanımlı indirimin o anki kuralı. */
   discountRule?: DiscountRule;
+  /** Kesintide seçilen garsonun adı. */
+  waiterName?: string;
   /** Bu eklemeyi başka kasa mutfağa bastı (ana kasanın yayınından). */
   kitchenSent?: boolean;
 }
@@ -278,7 +281,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       unknown = true;
       return;
     }
-    if (menu === catalog.menu && !menu.areaPrices?.length && !menu.typePrices?.length &&
+    if (menu === catalog.menu && !menu.areaPrices?.length && !menu.typePrices?.length && !menu.centerTaxes &&
         !pending.some(p => p.cmd.type === 'MOVE_TABLE')) return;
     const pkg = ticketPrices(menu, areaId, base.typeName);
     items = new Map(pkg.items.map(i => [i.id, i]));
@@ -326,6 +329,10 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       if (done) ({ base, lines } = done);
       else base = { ...base, localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' };
       touched = true;
+      continue;
+    }
+    if (cmd.type === 'SET_WAITER') {
+      base = assigned(base, cmd.membershipId, entry.waiterName);
       continue;
     }
     if (cmd.type === 'MOVE_TABLE') {

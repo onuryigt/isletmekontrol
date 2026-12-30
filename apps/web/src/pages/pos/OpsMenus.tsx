@@ -209,6 +209,7 @@ export function LineActionsDialog({
 /** Adisyonun işlemleri. */
 export function TicketMenuDialog({
   offlineMove,
+  offlineWaiter,
   offlineMoney,
   ticket,
   ops,
@@ -227,6 +228,7 @@ export function TicketMenuDialog({
   canAssignWaiter: boolean;
   canUseLoyalty: boolean;
   offlineMove?: boolean;
+  offlineWaiter?: boolean;
   offlineMoney?: boolean;
   /** Geri alınabilecek son işlem ("Birleştirmeyi geri al (#4)", ipucu "24 dk içinde"). */
   undo?: { label: string; hint?: string } | null;
@@ -242,6 +244,7 @@ export function TicketMenuDialog({
   const off: true | null = blocked ? true : null;
   const hasLines = ticket.lines.length > 0;
   const paid = ticket.payments.length > 0 || ticket.paidTotal > 0;
+  const usable = [offlineMove && 'Masa taşıma', offlineWaiter && ticket.tableId && 'Garson değiştirme', offlineMoney && 'Adisyon indirimi'].filter(Boolean);
   const items: MenuItem<TicketAction>[] = [];
   if (canUseLoyalty) items.push({ action: 'LOYALTY', label: 'Sadakat kullan', hint: ticket.customerLabel ?? 'Kart barkodunu okutun', icon: <LoyaltyIcon />, disabled: off });
   // k-mobil: müşteri uygulamasındaki hediyenin teslim kodu; ürün ikram olarak eklenir.
@@ -280,7 +283,7 @@ export function TicketMenuDialog({
   items.push({ action: 'NOTE', label: 'Adisyon notu', hint: ticket.ticketNote ? ticket.ticketNote.slice(0, 60) : 'Yok', icon: <StickyNote2OutlinedIcon />, disabled: off });
   if (ticket.tableId) {
     items.push({ action: 'GUESTS', label: 'Kişi sayısı', hint: ticket.guestCount ? `${ticket.guestCount} kişi` : 'Girilmedi', icon: <PeopleOutlineIcon />, disabled: off });
-    items.push({ action: 'WAITER', label: canAssignWaiter ? 'Başka personele ata' : 'Garson', hint: ticket.waiterName ? (canAssignWaiter ? `Garson: ${ticket.waiterName}` : ticket.waiterName) : undefined, icon: <BadgeOutlinedIcon />, disabled: off });
+    items.push({ action: 'WAITER', label: canAssignWaiter ? 'Başka personele ata' : 'Garson', hint: ticket.waiterName ? (canAssignWaiter ? `Garson: ${ticket.waiterName}` : ticket.waiterName) : undefined, icon: <BadgeOutlinedIcon />, disabled: offlineWaiter ? null : off });
   }
   // Adisyon iptali yetkisi (POS_TICKET_CANCEL) olmayana düğme hiç gösterilmez; sunucu da yetkiyi ayrıca denetler.
   const cancelKnown = ops?.can.cancelTicket !== undefined;
@@ -297,9 +300,7 @@ export function TicketMenuDialog({
         </Typography>
         {blocked && (
           <Alert severity="warning" sx={{ mb: 1.5 }}>
-            {offlineMove && offlineMoney ? 'Masa taşıma ve adisyon indirimi kullanılabilir. Diğer işlemler için bağlantı gerekli.'
-              : offlineMove ? 'Masa taşıma kullanılabilir. Diğer işlemler için bağlantı gerekli.'
-              : offlineMoney ? 'Adisyon indirimi kullanılabilir. Diğer işlemler için bağlantı gerekli.' : blocked}
+            {usable.length ? `${usable.join(', ')} kullanılabilir. Diğer işlemler için bağlantı gerekli.` : blocked}
           </Alert>
         )}
         <ActionGrid label="Adisyon işlemleri" items={visibleItems(items, ops)} onPick={onPick} />

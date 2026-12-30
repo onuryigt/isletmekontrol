@@ -189,3 +189,36 @@ it('merkezin kendi hazırlık yeri seçilir; değişen liste gider, tabloda yaza
   await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
   expect(screen.queryByRole('group', { name: 'Hazırlık yerleri' })).not.toBeInTheDocument();
 });
+
+it('merkezin kendi KDV oranı seçilir; yalnız değişen liste gider, tabloda yazar', async () => {
+  const user = userEvent.setup();
+  const categories = [{ id: 'k1', name: 'İçecekler', parentId: null }, { id: 'k2', name: 'Yemekler', parentId: null }]; // i18n-ignore: test verisi
+  const { api, unmount } = open({
+    'GET /pos-admin/revenue-centers': { limit: 30, categories, taxRates: [0, 100, 1000, 2000], centers: [{ ...bar, taxRates: [{ categoryId: 'k1', rateBp: 1000 }] }] },
+    'PATCH /pos-admin/revenue-centers/c1': bar,
+  });
+  expect(await screen.findByText('İçecekler: %10')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Bar: düzenle' }));
+  const box = within(screen.getByRole('dialog')).getByRole('group', { name: 'KDV oranları' });
+  await user.click(within(box).getByRole('combobox', { name: 'İçecekler' }));
+  await user.click(await screen.findByRole('option', { name: '%20' }));
+  await user.click(within(box).getByRole('combobox', { name: 'Kategori ekle' }));
+  await user.click(await screen.findByRole('option', { name: 'Yemekler' }));
+  // Oranı seçilmemiş kategori kaydedilmez.
+  expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+  await user.click(within(box).getByRole('combobox', { name: 'Yemekler' }));
+  await user.click(await screen.findByRole('option', { name: '%1' }));
+  await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.find('PATCH', '/pos-admin/revenue-centers/c1').map((c) => c.body)).toEqual([{ taxRates: [{ categoryId: 'k1', rateBp: 2000 }, { categoryId: 'k2', rateBp: 100 }] }]);
+
+  await user.click(screen.getByRole('button', { name: 'Bar: düzenle' }));
+  await user.click(within(screen.getByRole('group', { name: 'KDV oranları' })).getByRole('button', { name: 'İçecekler: kaldır' }));
+  await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('PATCH', '/pos-admin/revenue-centers/c1').at(-1)?.body).toEqual({ taxRates: [] }));
+  unmount();
+  // Eski sunucuda alan çıkmaz.
+  open({ 'GET /pos-admin/revenue-centers': { limit: 30, categories, centers: [bar] } });
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  expect(screen.queryByRole('group', { name: 'KDV oranları' })).not.toBeInTheDocument();
+});

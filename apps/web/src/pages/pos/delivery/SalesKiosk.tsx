@@ -86,6 +86,7 @@ function KioskSession({ api: device, reset }: { api: Client; reset: () => void }
             {data && <MenuLanguage menu={data} lang={lang} change={setLang} />}
             {error ? <p role="alert">{error} <button onClick={refresh}>{w.refresh}</button></p>
               : !data ? say(lang, 'Menü hazırlanıyor…') : data.kioskSettings?.outOfService ? w.outOfService
+                : data.busy?.stop ? say(lang, 'Mutfak şu an çok yoğun, yeni sipariş alınmıyor. Kısa süre sonra yeniden deneyin.')
                 : !data.open ? w.kitchenClosed
                 : <button className="go" onClick={() => start(true)}>{w.startOrder}</button>}
           </div>

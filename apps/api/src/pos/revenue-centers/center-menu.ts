@@ -5,7 +5,7 @@ import type { PosRevenueCenter } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 
-type Node = { id: string; parentId: string | null };
+export type Node = { id: string; parentId: string | null };
 
 /** Kapatılan kategoriler ve bütün altındakiler; menü ikiden çok seviyeli olabilir. */
 function withChildren(hidden: string[], categories: Node[]) {
@@ -26,18 +26,18 @@ function withChildren(hidden: string[], categories: Node[]) {
  * merkezi olan bölümde o merkezinki geçer. Şubede kapatılmış kategori yoksa alan hiç gelmez.
  */
 export async function centerMenus(tx: Tx, at: { branchId: string; terminalId: string }, categories: { id: string; parentId: string | null }[]) {
-  const lists = await perPlace(tx, at, (c) => withChildren(c.hiddenCategoryIds, categories), (c) => c.hiddenCategoryIds.length > 0);
+  const lists = await perPlace(tx, at, [], (c) => withChildren(c.hiddenCategoryIds, categories), (c) => c.hiddenCategoryIds.length > 0);
   return lists && { terminal: lists.terminal, areas: lists.areas.map((a) => ({ areaId: a.areaId, categoryIds: a.list })) };
 }
 
 /** Alınmayan dövizler, menüyle aynı düzende: merkezi olan bölümde o merkezinki, değilse cihazınki geçer. */
 export async function centerCurrencies(tx: Tx, at: { branchId: string; terminalId: string }) {
-  const lists = await perPlace(tx, at, (c) => c.closedCurrencies, (c) => c.closedCurrencies.length > 0);
+  const lists = await perPlace(tx, at, [], (c) => c.closedCurrencies, (c) => c.closedCurrencies.length > 0);
   return lists && { terminal: lists.terminal, areas: lists.areas.map((a) => ({ areaId: a.areaId, codes: a.list })) };
 }
 
 /** Şubede hiçbir merkezde kısıt yoksa boş döner; kasa paketi değişmez. */
-async function perPlace(tx: Tx, at: { branchId: string; terminalId: string }, listOf: (c: PosRevenueCenter) => string[], limited: (c: PosRevenueCenter) => boolean) {
+export async function perPlace<T>(tx: Tx, at: { branchId: string; terminalId: string }, empty: T, listOf: (c: PosRevenueCenter) => T, limited: (c: PosRevenueCenter) => boolean) {
   const centers = await tx.posRevenueCenter.findMany({ where: { branchId: at.branchId, archivedAt: null } });
   if (!centers.some(limited)) return undefined;
   const lists = new Map(centers.map((c) => [c.id, listOf(c)]));
@@ -45,7 +45,7 @@ async function perPlace(tx: Tx, at: { branchId: string; terminalId: string }, li
     tx.posTerminal.findUnique({ where: { id: at.terminalId }, select: { revenueCenterId: true } }),
     tx.posArea.findMany({ where: { branchId: at.branchId, archivedAt: null, revenueCenterId: { in: centers.map((c) => c.id) } }, orderBy: { id: 'asc' }, select: { id: true, revenueCenterId: true } }),
   ]);
-  return { terminal: lists.get(terminal?.revenueCenterId ?? '') ?? [], areas: areas.map((a) => ({ areaId: a.id, list: lists.get(a.revenueCenterId!)! })) };
+  return { terminal: lists.get(terminal?.revenueCenterId ?? '') ?? empty, areas: areas.map((a) => ({ areaId: a.id, list: lists.get(a.revenueCenterId!)! })) };
 }
 
 /** Adisyonun merkezinde bu döviz alınmıyorsa merkezin adı. */

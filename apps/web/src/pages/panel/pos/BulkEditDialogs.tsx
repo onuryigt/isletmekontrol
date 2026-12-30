@@ -54,6 +54,9 @@ const FIELD_LABEL: Record<keyof BulkEditSet, string> = {
   active: tx('Satış durumu'),
   available: tx('Satış durumu'),
   branchTaxRateBp: tx('KDV oranı'),
+  branchPrinterIds: tx('Yazıcılar'),
+  hideGroupIds: tx('Sorulmayacak seçim grupları'),
+  showGroupIds: tx('Yeniden sorulacak seçim grupları'),
   favorite: tx('Favori'),
   courseNo: tx('Servis sırası'),
   description: tx('Açıklama'),
@@ -242,12 +245,26 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
   const [stationIds, setStationIds] = useState<string[]>([]);
   const [addGroupIds, setAdd] = useState<string[]>([]);
   const [removeGroupIds, setRemove] = useState<string[]>([]);
-  const groupsQ = usePosOptionGroups(businessId, !category);
+  const [printing, setPrinting] = useState(false);
+  const [branchPrinterIds, setPrinters] = useState<string[]>([]);
+  const [hideGroupIds, setHide] = useState<string[]>([]);
+  const [showGroupIds, setShow] = useState<string[]>([]);
+  const groupsQ = usePosOptionGroups(businessId, !category && menu.canEditCatalog);
   const groups = groupsQ.data?.groups ?? [];
   const branch = branches.find((b) => b.id === branchId);
+  const printers = (menu.printers ?? []).filter((p) => p.branchId === branchId);
+  // Yazıcı şubeye bağlıdır: şube değişince önceki şubenin seçimi taşınmaz.
+  const pickBranch = (id: string) => {
+    setBranchId(id);
+    setPrinters([]);
+  };
 
   const set: BulkEditSet = branch
-    ? { ...(available && { available: available === '1' }), ...(branchTax && { branchTaxRateBp: branchTax === 'own' ? null : Number(branchTax) }) }
+    ? { ...(available && { available: available === '1' }), ...(branchTax && { branchTaxRateBp: branchTax === 'own' ? null : Number(branchTax) }),
+        ...(printing && { branchPrinterIds }),
+        ...(hideGroupIds.length > 0 && { hideGroupIds }),
+        ...(showGroupIds.length > 0 && { showGroupIds }),
+      }
     : category
       ? {}
       : {
@@ -276,7 +293,7 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
             ? t('Yalnız {sube} şubesinde {adet} ürün değişecek.', { sube: askedBranch.name, adet: fmtNumber(r.changed) })
             : t('Bütün şubelerde {adet} ürün değişecek.', { adet: fmtNumber(r.changed) })}
       </Typography>
-      {(!askedBranch || asked.branchTaxRateBp !== undefined) && r.changed > 0 && (
+      {(!askedBranch || Object.keys(asked).some((f) => f !== 'available')) && r.changed > 0 && (
         <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
           {(Object.keys(r.fields) as (keyof BulkEditSet)[]).map((f) => (
             <li key={f}>{t('{alan}: {adet} ürün', { alan: t(FIELD_LABEL[f]), adet: fmtNumber(r.fields[f] ?? 0) })}</li>
@@ -285,6 +302,7 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
       )}
       {r.changed > 0 && r.unchanged > 0 && <Typography color="text.secondary">{t('{adet} ürün zaten böyle.', { adet: fmtNumber(r.unchanged) })}</Typography>}
       {asked.available === true && <Alert severity="info">{t('Bu şubede tek tek kapatılmış ürünler de satışa açılır.')}</Alert>}
+      {!!asked.hideGroupIds?.length && <Alert severity="info">{t('Boy grubu sorulmazsa ürün bu şubede kendi fiyatıyla satılır.')}</Alert>}
       {asked.available === false && category && <Alert severity="info">{t('Kategoriye sonradan eklenen ürün bu şubede açık gelir.')}</Alert>}
     </Stack>
   );
@@ -312,7 +330,7 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
             select
             label={category ? t('Şube') : t('Kapsam')}
             value={branchId}
-            onChange={(e) => setBranchId(e.target.value)}
+            onChange={(e) => pickBranch(e.target.value)}
             slotProps={{ select: { displayEmpty: !category }, inputLabel: category ? undefined : { shrink: true } }}
           >
             {!category && <MenuItem value="">{t('Bütün şubeler')}</MenuItem>}
@@ -334,6 +352,30 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
                   ))}
                   <MenuItem value="own">{t('Ürünün kendi oranı')}</MenuItem>
                 </Choice>
+              )}
+              {menu.branchRouting && !category && (
+                <>
+                  <Box>
+                    <FormControlLabel control={<Checkbox checked={printing} onChange={(e) => setPrinting(e.target.checked)} />} label={t('{sube} şubesinde yazıcıları değiştir', { sube: branch.name })} />
+                    {printing && (
+                      <Autocomplete
+                        multiple
+                        disableCloseOnSelect
+                        options={printers}
+                        value={printers.filter((p) => branchPrinterIds.includes(p.id))}
+                        onChange={(_, v) => setPrinters(v.map((p) => p.id))}
+                        getOptionLabel={(p) => p.name}
+                        getOptionKey={(p) => p.id}
+                        noOptionsText={t('Bu şubede yazıcı yok')}
+                        renderInput={(params) => <TextField {...params} label={t('Yazıcılar')} helperText={branchPrinterIds.length ? t('Ürünün kendi istasyonu varsa oradan da basılır. Diğer şubeler değişmez.') : t('Boş: ürün bu şubede istasyonunun ya da kategorisinin yazıcısından çıkar.')} />}
+                      />
+                    )}
+                  </Box>
+                  {/* Seçim grupları işletmenin ortak listesidir; yalnız şubeyi yöneten kişi göremez. */}
+                  {menu.canEditCatalog && <GroupsField label={t('Sorulmayacak seçim grupları')} groups={groups.filter((g) => !g.archived && !showGroupIds.includes(g.id))} value={hideGroupIds} onChange={setHide} />}
+                  {menu.canEditCatalog && <GroupsField label={t('Yeniden sorulacak seçim grupları')} groups={groups.filter((g) => !g.archived && !hideGroupIds.includes(g.id))} value={showGroupIds} onChange={setShow} />}
+                  <ErrorAlert error={groupsQ.error} />
+                </>
               )}
             </>
           ) : (

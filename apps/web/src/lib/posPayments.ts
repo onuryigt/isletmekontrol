@@ -260,6 +260,8 @@ export interface AdminPanelState {
   restorable: string[];
   can: { addPayment: boolean; close: boolean; removeLine: boolean; reopen: boolean; voidPayment: boolean; returnPayment?: boolean; changeProduct?: boolean };
   printable?: boolean;
+  /** Kapanmış adisyonu tek adımda iptal. Eski sunucuda alan yok; yetki ya da süre yoksa null. */
+  cancel?: { allowed: boolean; reason: string | null; reasons: { name: string; needsNote: boolean }[] } | null;
 }
 
 // ---- Satılmış kalemin ürününü değiştirme ----
