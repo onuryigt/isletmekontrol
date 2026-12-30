@@ -8,7 +8,8 @@ import { AI_INVALIDATE, type AiCategory, type AiConnection, type AiReadTool, typ
 import { useAccountMutation } from '../../../lib/queries';
 
 /** Sunucudaki açıklama asistana yazılmıştır (alan adları, biçimler); kişiye bunlar gösterilir. */
-const TOOL_HELP: Partial<Record<WriteKind, string>> = {
+/** Sunucudaki açıklama asistana yazılmıştır; kişiye yalnız buradaki gösterilir, eksik tür derlenmez. */
+const TOOL_HELP: Record<WriteKind, string> = {
   INVOICE_DRAFT: tx('Alış ya da satış faturasını taslak kaydeder; cari bakiye ve stok değişmez.'),
   COLLECTION_DRAFT: tx('Alınan ödemeyi taslak kaydeder; cari bakiye ve kasa değişmez.'),
   PARTY_CREATE: tx('Yeni müşteri ya da tedarikçi kartı önerir.'),
@@ -16,6 +17,8 @@ const TOOL_HELP: Partial<Record<WriteKind, string>> = {
   SHIFT_DRAFT: tx('Taslak vardiya planına vardiya ekler; personele duyurulmaz.'),
   LINE_MATCH: tx('Faturadaki ürün adını stok kartına bağlayan kuralı önerir.'),
   STOCK_ITEM: tx('Eksik stok kartını önerir; miktar ve maliyet yazmaz.'),
+  STOCK_CATEGORY: tx('Yeni stok kategorisi önerir; boş kaldıkça geri alınabilir.'),
+  RECIPE: tx('Reçetesi olmayan ürün ya da yarı mamul için reçete önerir; var olan reçeteyi değiştirmez.'),
 };
 
 export interface CategoryPick { all: boolean; cats: AiCategory[]; /** Seçili gruplardan çıkarılan raporlar. */ off?: string[] }
@@ -93,7 +96,7 @@ export function WriteToolChoice({ tools, value, onChange }: { tools: AiWriteTool
               <Checkbox checked={value.includes(w.name)} slotProps={{ input: { 'aria-describedby': id + w.name } }}
                 onChange={(e) => onChange(e.target.checked ? [...value, w.name] : value.filter((x) => x !== w.name))} />} />
             <Typography id={id + w.name} variant="caption" component="div" color="text.secondary" sx={{ pl: 4 }}>
-              {TOOL_HELP[w.kind] ? t(TOOL_HELP[w.kind]!) : w.description} {w.needsApproval ? t('Panelde onayınızı bekler.') : t('Yalnız taslak yazar.')}
+              {TOOL_HELP[w.kind] && t(TOOL_HELP[w.kind])} {w.needsApproval ? t('Panelde onayınızı bekler.') : t('Yalnız taslak yazar.')}
             </Typography>
           </Box>
         ))}

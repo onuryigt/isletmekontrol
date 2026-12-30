@@ -20,7 +20,8 @@ export function HomeNotes() {
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
               {n.summary}
             </Typography>
-            <NoteCover url={n.coverUrl} />
+            {/* Alçak tutulur: altındaki günün rakamları aşağı itilmesin. */}
+            <NoteCover url={n.coverUrl} height={180} />
             <NoteBody body={n.body} />
             {n.tryPath && (
               <Box>

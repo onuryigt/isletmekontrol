@@ -16,8 +16,8 @@ export interface AssistantChange {
 }
 
 export const ASSISTANT_CHANGES: readonly AssistantChange[] = [
-  { key: 'STOCK_WRITES', at: '2026-12-31', tools: ['stok_kategorisi_oner', 'recete_oner'] },
-  { key: 'REPORT_CHOICE', at: '2026-12-31' },
+  { key: 'STOCK_WRITES', at: '2026-12-30', tools: ['stok_kategorisi_oner', 'recete_oner'] },
+  { key: 'REPORT_CHOICE', at: '2026-12-30' },
   { key: 'MATCH_WRITES', at: '2026-12-24', tools: ['satir_eslemesi_oner', 'stok_kalemi_oner'] },
   { key: 'TOOL_PERMISSIONS', at: '2026-12-24' },
   { key: 'FIRST_WRITES', at: '2026-12-21', tools: ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner', 'vardiya_taslagi_yaz'] },
