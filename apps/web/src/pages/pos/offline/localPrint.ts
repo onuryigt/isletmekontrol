@@ -114,6 +114,7 @@ export interface LocalTicket {
   serviceChargeTotal?: number;
   total: number;
   paidTotal?: number;
+  tipTotal?: number;
   pendingTotal?: number;
   localReceiptDeferred?: boolean;
   payments?: (LocalPayment & { status?: string })[];
@@ -313,12 +314,15 @@ export function receiptChange(tendered: number | null | undefined, amount: numbe
 }
 
 // Yalnız yeni tahsilat yazıcı ve çekmeceyi tetikler. Öncekiler sadece fişin içeriğidir.
-function priorPayments(paid: number, rows: LocalPayment[]): LocalPayment[] {
+function priorPayments(paid: number, rows: LocalPayment[], tipTotal?: number): LocalPayment[] {
   if (!paid) return [];
   const known = rows.reduce((n, p) => n + p.amount, 0);
   // İkinci kasaya önceki ödeme yöntemleri iletilmez. Toplamı kasadaki son yönteme yazma.
-  if (known > paid) return [{ name: 'Önceki ödemeler', amount: paid }];
-  return known === paid ? rows : [{ name: 'Önceki ödemeler', amount: paid - known }, ...rows];
+  if (known === paid) return rows;
+  const kept = known > paid ? [] : rows;
+  const tip = (tipTotal ?? 0) - kept.reduce((sum, p) => sum + (p.tip ?? 0), 0);
+  return [{ name: 'Önceki ödemeler', amount: known > paid ? paid : paid - known,
+    ...(Number.isSafeInteger(tip) && tip > 0 && { tip }) }, ...kept];
 }
 
 function billLogo(kit: PrintKit, columns: number) {
@@ -360,7 +364,7 @@ export function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
   const currency = recordedCurrency(codes.size ? [...codes][0] : kit.currency);
   const deferred = on && (!currency || codes.size > 1 || !!t.localReceiptDeferred || !!t.pendingTotal || (t.paidTotal != null && paid !== t.total));
   if (on && !deferred && currency) {
-    const rows = [...priorPayments(t.paidTotal ?? 0, prior), ...payments];
+    const rows = [...priorPayments(t.paidTotal ?? 0, prior, t.tipTotal), ...payments];
     const grouping = printGrouping(kit, lines);
     const data: BillReceiptData = {
       kind: 'RECEIPT',

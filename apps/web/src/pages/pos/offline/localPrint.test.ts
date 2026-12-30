@@ -654,6 +654,21 @@ describe('kesintide paylı kapanış', () => {
     } finally { render.mockRestore(); }
   });
 
+  it('diğer kasanın özetindeki bahşişi son karta ya da bilinen nakde eklemez', () => {
+    const sale = ticket({ paidTotal: 10000, tipTotal: 800, payments: [
+      { name: 'Nakit', amount: 4000, tip: 300, status: 'SUCCESS' },
+    ] });
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      expect(receiptJobs(kit(), 'ozet', sale, rows, last, 'Mine', true)).toHaveLength(1);
+      expect(render.mock.calls[0][2]).toMatchObject({ payments: [
+        { name: 'Önceki ödemeler', amount: 6000, tip: 500 },
+        { name: 'Nakit', amount: 4000, tip: 300 },
+        { name: 'Son kart', amount: 17000 },
+      ] });
+    } finally { render.mockRestore(); }
+  });
+
   it('eski tahsilatın yöntemi bilinmiyorsa son karta yüklemez', () => {
     const [bill] = receiptJobs(kit(), 'op', ticket({ paidTotal: 10000 }), rows, last, 'Mine', true);
     expect(text(bill)).toContain('Önceki ödemeler');

@@ -908,7 +908,7 @@ export class HubLink {
     });
     const ticket: LocalTicket = {
       currency: t.currency,
-      paidTotal: view.ticket.paid,
+      paidTotal: view.ticket.paid, tipTotal: t.tipTotal,
       localReceiptDeferred: !!view.ticket.paid && view.ticket.paidConfirmed !== true,
       payments: [...(t.payments ?? []), ...prior],
       id: t.id, number: t.number ?? 0, tempNumber: t.tempNumber ?? null, orderType: t.orderType ?? (t.tableId ? 'DINE_IN' : 'QUICK'),

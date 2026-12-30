@@ -3,6 +3,7 @@ import { unapplied } from '../../appliedOps';
 import type { PriceRules } from '../../automaticPricing';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../../../lib/pos';
 import { applyOptimistic, applyQueuedPayments, type PendingOp, type TicketView } from '../../ticketModel';
+import { tipSeen } from './adapt';
 import type { HubMirror } from './client';
 import type { HubTicket } from './protocol';
 
@@ -50,6 +51,7 @@ export function checkedView(
   const total = changed ? local.total : h.net!;
   const adjusted = {
     ...local, total, paidTotal: paid, remaining: Math.max(0, total - paid - pending),
+    tipTotal: tipSeen(h, new Set(pays.map(p => p.opId))) ?? local.tipTotal,
     localReceiptDeferred: paid > 0 && h.paidConfirmed !== true,
   };
   return pays.length ? applyQueuedPayments(adjusted, pays) : adjusted;
