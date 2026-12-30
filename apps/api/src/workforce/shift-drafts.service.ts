@@ -15,6 +15,7 @@ import { openShiftAudience } from '../notifications/recipients';
 import { addDays, localParts } from './availability';
 import { DAY } from './dates';
 import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
+import { replyText } from '../i18n/label-text';
 import { parseShiftTimes } from './shift-rules';
 import { isMonday } from './shift-template';
 import { CopyWeekToDraftDto, CreateShiftDraftDto, ListShiftDraftsDto, ShiftDraftRangeDto, UpdateShiftDraftDto } from './shift-drafts.dto';
@@ -160,7 +161,7 @@ export class ShiftDraftsService {
           continue;
         }
         const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch, [], d.stationId)).get(d.membershipId)!;
-        out.push({ ...view(d), issues: found.issues.map((x) => ({ kind: x.kind, severity: x.severity, message: x.message })) });
+        out.push({ ...view(d), issues: found.issues.map((x) => ({ kind: x.kind, severity: x.severity, message: replyText(x.message) })) });
       }
       return out;
     });
@@ -261,7 +262,7 @@ export class ShiftDraftsService {
       await lockRows(tx, 'memberships', drafts.flatMap((d) => d.membershipId ?? []));
       for (const d of drafts) {
         const skip = (reason: string) =>
-          skipped.push({ id: d.id, membershipId: d.membershipId, personName: d.personName, startsAt: d.startsAt, endsAt: d.endsAt, reason });
+          skipped.push({ id: d.id, membershipId: d.membershipId, personName: d.personName, startsAt: d.startsAt, endsAt: d.endsAt, reason: replyText(reason) });
         if (!d.membershipId) {
           if (d.startsAt.getTime() <= now) {
             skip('Başlangıcı geçmiş atanmamış taslak açık vardiya olarak yayınlanamaz; kişi atayın ya da silin.');
@@ -372,7 +373,7 @@ export class ShiftDraftsService {
         const local = localParts(s.startsAt, tz);
         const start = zonedInstant(addDays(local.day, shiftDays), local.minute, tz);
         const end = new Date(start.getTime() + (s.endsAt.getTime() - s.startsAt.getTime()));
-        const skip = (reason: string) => skipped.push({ id: null, membershipId: s.membershipId, personName: s.membership.user.fullName, startsAt: start, endsAt: end, reason });
+        const skip = (reason: string) => skipped.push({ id: null, membershipId: s.membershipId, personName: s.membership.user.fullName, startsAt: start, endsAt: end, reason: replyText(reason) });
         if (!ok.has(s.membershipId)) {
           const m = await tx.membership.findUnique({ where: { id: s.membershipId }, select: { status: true, shiftEnabled: true } });
           ok.set(s.membershipId, !!m && m.status === 'ACTIVE' && m.shiftEnabled && worksAt(await workplacesOf(tx, s.membershipId), branch.id));
@@ -463,7 +464,7 @@ export async function writeShiftDrafts(
         stations.set(r.stationId, !!s && !s.archivedAt && s.businessId === branch.businessId);
       }
       if (r.stationId && !stations.get(r.stationId)) {
-        skipped.push({ id: null, membershipId: null, personName: UNASSIGNED_NAME, startsAt: r.startsAt, endsAt: r.endsAt, reason: 'İstasyon bu işletmede bulunamadı.' });
+        skipped.push({ id: null, membershipId: null, personName: UNASSIGNED_NAME, startsAt: r.startsAt, endsAt: r.endsAt, reason: replyText('İstasyon bu işletmede bulunamadı.') });
         continue;
       }
       const d = await tx.shiftDraft.create({
@@ -480,7 +481,7 @@ export async function writeShiftDrafts(
       people.set(membershipId, { ok: why, name: m?.user.fullName ?? r.personName ?? '' });
     }
     const person = people.get(membershipId)!;
-    const skip = (reason: string) => skipped.push({ id: null, membershipId: membershipId, personName: person.name, startsAt: r.startsAt, endsAt: r.endsAt, reason });
+    const skip = (reason: string) => skipped.push({ id: null, membershipId: membershipId, personName: person.name, startsAt: r.startsAt, endsAt: r.endsAt, reason: replyText(reason) });
     if (person.ok) {
       skip(person.ok);
       continue;

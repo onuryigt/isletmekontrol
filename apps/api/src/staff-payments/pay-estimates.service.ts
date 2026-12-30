@@ -26,6 +26,7 @@ import { accrualParts, ConditionsFor, defaultConditions, EstimateResult, estimat
 import { MAX_STAFF_AMOUNT } from './staff-payments';
 import { AccruePayEstimateDto, PayEstimateQueryDto } from './staff-payments.dto';
 import { ledgerFigures, PAYROLL_MANAGE, PAYROLL_VIEW, StaffExportFile } from './staff-payments.service';
+import { labelText } from '../i18n/label-text';
 
 const dbDay = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const tl = (kurus: number) => Math.round(kurus) / 100;
@@ -152,7 +153,7 @@ export class PayEstimatesService {
         timeZone: ts.timeZone,
         settings: ts.settings,
         overtimeMode: mode,
-        overtimeModeLabel: OVERTIME_MODE_LABEL[mode],
+        overtimeModeLabel: labelText(OVERTIME_MODE_LABEL[mode]),
         conditions: { dailyMinutes: cond.dailyMinutes, paidLeaveTypes: [...cond.paidLeaveTypes], paidRestDay: cond.paidRestDay, paidHoliday: cond.paidHoliday },
         rows,
         totals: {

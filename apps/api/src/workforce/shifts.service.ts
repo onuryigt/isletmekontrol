@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import type { ShiftSource } from '@prisma/client';
 
 import { t } from '../i18n/dictionary';
+import { replyMessage } from '../i18n/label-text';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -51,18 +52,18 @@ const MAX_CANDIDATES = 200;
 export function assertShiftAllowed(found: PersonIssues, confirm: { allowWarnings?: boolean; allowUnavailable?: boolean }) {
   const blocks = blockingIssues(found.issues);
   if (blocks.length) {
-    throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: blocks[0].message, issues: found.issues });
+    throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: blocks[0].message, issues: found.issues.map(replyMessage) });
   }
   const open = unconfirmedWarnings(found.issues, confirm);
   if (!open.length) return;
   if (open.length === 1 && open[0].kind === 'AVAILABILITY') {
-    throw new ConflictException({ statusCode: 409, code: 'AVAILABILITY', message: open[0].message, availability: found.availability, issues: found.issues });
+    throw new ConflictException({ statusCode: 409, code: 'AVAILABILITY', message: open[0].message, availability: found.availability, issues: found.issues.map(replyMessage) });
   }
   throw new ConflictException({
     statusCode: 409,
     code: 'SHIFT_WARNING',
     message: open.length === 1 ? open[0].message : tmsg('Bu vardiya için {adet} uyarı var. Görüp onaylarsanız kaydedilir.', { adet: open.length }),
-    issues: found.issues,
+    issues: found.issues.map(replyMessage),
   });
 }
 
@@ -92,9 +93,9 @@ export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warning
     /** Yalnız vardiya planlayanlara: hazırlayan ve yayınlayan. */
     ...(origin ? { proposedByName: origin.proposedByName, approvedByName: origin.approvedByName } : {}),
     /** Yalnız vardiya planlayanlara: kişinin bildirdiği müsaitliğe uyuyor mu (25. aşama). */
-    ...(availability ? { availability } : {}),
+    ...(availability ? { availability: replyMessage(availability) } : {}),
     /** Kaydederken onaylanan uyarılar (36. aşama); yalnız kaydetme yanıtında. */
-    ...(warnings ? { warnings } : {}),
+    ...(warnings ? { warnings: warnings.map(replyMessage) } : {}),
   };
 }
 
@@ -225,14 +226,14 @@ export class ShiftsService {
               a.c.name.localeCompare(b.c.name, 'tr'),
           )
           .slice(0, MAX_ALTERNATIVES)
-          .map(({ c, f }) => ({ membershipId: c.membershipId, personName: c.name, roleName: c.roleName, weekMinutes: f.weekMinutes, warnings: f.issues }));
+          .map(({ c, f }) => ({ membershipId: c.membershipId, personName: c.name, roleName: c.roleName, weekMinutes: f.weekMinutes, warnings: f.issues.map(replyMessage) }));
       }
       return {
         ok: !found.issues.length,
         blocked,
         /** Engel yok ama onay gerektiren uyarı var. */
         needsConfirmation: !blocked && warnings.length > 0,
-        issues: found.issues,
+        issues: found.issues.map(replyMessage),
         /** Bu vardiya hariç, kişinin o haftaki planlı süresi (dakika). */
         weekMinutes: found.weekMinutes,
         alternatives,

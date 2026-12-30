@@ -411,7 +411,7 @@ export class NetworkService {
         return {
           id: r.id,
           fromStatus: r.fromStatus,
-          fromLabel: r.fromStatus ? STATUS_LABEL[r.fromStatus as BranchStatus] : null,
+          fromLabel: r.fromStatus ? labelText(STATUS_LABEL[r.fromStatus as BranchStatus]) : null,
           toStatus: r.toStatus,
           toLabel: labelText(STATUS_LABEL[r.toStatus as BranchStatus]),
           effectiveOn: isoDay(r.effectiveOn),

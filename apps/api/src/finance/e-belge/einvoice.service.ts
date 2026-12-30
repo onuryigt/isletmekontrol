@@ -596,7 +596,7 @@ export class EInvoiceService {
         payableAmount: r.payableAmount,
         paymentMeans: r.paymentMeans,
         paymentType: type,
-        paymentTypeLabel: type ? PAYMENT_TYPE_LABEL[type] : null,
+        paymentTypeLabel: type ? labelText(PAYMENT_TYPE_LABEL[type]) : null,
         status: r.status,
         partyId: r.partyId,
         partyName: r.partyId ? (partyOf.get(r.partyId) ?? null) : null,

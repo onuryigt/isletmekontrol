@@ -11,6 +11,7 @@ import { membersCoveringBranch } from '../notifications/recipients';
 import { CreateTaxDto, GenerateTaxDto, TaxDoneDto, TaxQueryDto, UpdateTaxDto } from './treasury.dto';
 import { dayStr, dueReminder, periodLabel, shiftReason, TAX_KIND_INFO, TAX_KINDS, TaxKind, taxDrafts, taxState, tlText, TREASURY_READERS } from './treasury';
 import { t, type Lang } from '../i18n/dictionary';
+import { labelText } from '../i18n/label-text';
 
 type EntryRow = Prisma.TaxCalendarEntryGetPayload<object>;
 const LINK = '/panel/finans/vergi-takvimi';
@@ -40,7 +41,7 @@ export class TaxCalendarService {
       id: r.id,
       businessId: r.businessId,
       kind,
-      kindLabel: TAX_KIND_INFO[kind]?.label ?? 'Diğer',
+      kindLabel: labelText(TAX_KIND_INFO[kind]?.label ?? 'Diğer'),
       period: r.period,
       periodLabel: periodLabel(kind, r.period),
       title: r.title,
@@ -99,7 +100,7 @@ export class TaxCalendarService {
       return {
         year,
         canManage: [...m.values()].some(Boolean),
-        kinds: TAX_KINDS.map((k) => ({ kind: k, label: TAX_KIND_INFO[k].label, description: TAX_KIND_INFO[k].description })),
+        kinds: TAX_KINDS.map((k) => ({ kind: k, label: labelText(TAX_KIND_INFO[k].label), description: labelText(TAX_KIND_INFO[k].description) })),
         entries,
         summary: {
           overdue: entries.filter((e) => e.state === 'OVERDUE').length,

@@ -89,7 +89,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { invoiceKindL } from './finance-i18n';
 import { escapeLike, trContains } from '../db/tr-search';
-import { labelText } from '../i18n/label-text';
+import { labelText, replyText } from '../i18n/label-text';
 
 /** 50. aşama: depo transferinden oluşan belge yalnızca transferden yönetilir. */
 const TRANSFER_LOCKED = tmsg('Bu belge depo transferinden oluştu; değiştirmek için transferi iptal edin.');
@@ -221,7 +221,7 @@ export class InvoicesService {
       branchId: i.branchId,
       branchName: i.branch.name,
       kind,
-      kindLabel: `${INVOICE_KIND_LABEL[kind]}${i.isReturn ? ' (iade)' : ''}`,
+      kindLabel: `${labelText(INVOICE_KIND_LABEL[kind])}${i.isReturn ? ` (${labelText('iade')})` : ''}`,
       status,
       statusLabel: labelText(INVOICE_STATUS_LABEL[status]),
       isReturn: i.isReturn,
@@ -235,7 +235,7 @@ export class InvoicesService {
       dueDate,
       description: i.description,
       paymentMethod: i.paymentMethod,
-      paymentMethodLabel: i.paymentMethod ? PAYMENT_METHOD_LABEL[i.paymentMethod as PaymentMethodKey] : null,
+      paymentMethodLabel: i.paymentMethod ? labelText(PAYMENT_METHOD_LABEL[i.paymentMethod as PaymentMethodKey]) : null,
       subtotal: i.subtotal,
       vatTotal: i.vatTotal,
       /** Alıcının vergi dairesine yatıracağı KDV; grandTotal bu düşülmüş, ödenecek tutardır. */
@@ -715,11 +715,11 @@ export class InvoicesService {
       /** Onaydan doğan gider kaydı (varsa). */
       expense: expense && !expense.deletedAt ? { id: expense.id, amount: expense.amount, categoryName: expense.category.name } : null,
       /** Onayın etkileri: onaylıysa olanlar, değilse onaylanınca olacaklar. */
-      effects: this.effects.describe({ ...row, kind, partyType: row.partyType as PartyType, partyName: partyNameOf(row) }),
+      effects: this.effects.describe({ ...row, kind, partyType: row.partyType as PartyType, partyName: partyNameOf(row) }).map((e) => replyText(e)),
       /** cari2: iskonto gideri için seçilen kategori yoksa hazır "İskonto" kategorisi kullanılır. */
       settlementDiscountCategoryName: kind === 'COLLECTION' && row.settlementDiscount > 0 ? (category?.name ?? 'İskonto') : null,
       effectsApplied: row.status === 'APPROVED',
-      ...(applied ? { applied } : {}),
+      ...(applied ? { applied: applied.map((e) => ({ ...e, text: replyText(e.text) })) } : {}),
     };
   }
 
@@ -1629,7 +1629,7 @@ export class InvoicesService {
         rounding: row.rounding,
         grandTotal: row.grandTotal,
         settlementDiscount: row.settlementDiscount,
-        paymentMethodLabel: row.paymentMethod ? PAYMENT_METHOD_LABEL[row.paymentMethod as PaymentMethodKey] : null,
+        paymentMethodLabel: row.paymentMethod ? labelText(PAYMENT_METHOD_LABEL[row.paymentMethod as PaymentMethodKey]) : null,
         generatedAt: this.now(),
         timeZone: branch.tz,
       };

@@ -52,6 +52,7 @@ import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
+import { replyText } from '../i18n/label-text';
 
 type LineRow = Prisma.BankStatementLineGetPayload<object>;
 
@@ -265,8 +266,8 @@ export class BankService {
       dto.rows.forEach((raw, i) => {
         const r = (raw ?? {}) as StatementRowInput;
         const e = rowError(r);
-        if (e) return skipped.push({ row: i + 1, reason: e });
-        if (r.date > today) return skipped.push({ row: i + 1, reason: 'Tarih bugünden sonra.' });
+        if (e) return skipped.push({ row: i + 1, reason: replyText(e) });
+        if (r.date > today) return skipped.push({ row: i + 1, reason: replyText('Tarih bugünden sonra.') });
         const key = rowKey(r);
         const n = (ordinals.get(key) ?? 0) + 1;
         ordinals.set(key, n);
@@ -819,14 +820,14 @@ export class BankService {
     const skipped: { lineId: string; reason: string }[] = [];
     let confirmed = 0;
     const found = new Set(plan.map((p) => p.id));
-    for (const id of ids) if (!found.has(id)) skipped.push({ lineId: id, reason: 'Satır bulunamadı.' });
+    for (const id of ids) if (!found.has(id)) skipped.push({ lineId: id, reason: replyText('Satır bulunamadı.') });
     for (const p of plan) {
       if (p.status !== 'OPEN') {
-        skipped.push({ lineId: p.id, reason: 'Satır zaten eşlenmiş ya da yok sayılmış.' });
+        skipped.push({ lineId: p.id, reason: replyText('Satır zaten eşlenmiş ya da yok sayılmış.') });
         continue;
       }
       if (!p.best) {
-        skipped.push({ lineId: p.id, reason: 'Güçlü bir öneri yok; elle eşleyin.' });
+        skipped.push({ lineId: p.id, reason: replyText('Güçlü bir öneri yok; elle eşleyin.') });
         continue;
       }
       const s = p.best;
@@ -843,7 +844,7 @@ export class BankService {
         });
         confirmed += 1;
       } catch (e) {
-        skipped.push({ lineId: p.id, reason: (e as Error).message });
+        skipped.push({ lineId: p.id, reason: replyText((e as Error).message) });
       }
     }
     return { confirmed, skipped };

@@ -297,7 +297,7 @@ export class FinanceReportsService {
       { header: t(lang, 'Gider (TL)'), value: (r) => r.expenses / 100 },
       { header: t(lang, 'Kasadan ödenen gider (TL)'), value: (r) => r.cashExpenses / 100 },
       { header: t(lang, 'Ciro - gider (TL)'), value: (r) => r.net / 100 },
-      { header: t(lang, 'Kasa kapanışı'), value: (r) => CLOSING_STATUS_LABEL[r.closingStatus] },
+      { header: t(lang, 'Kasa kapanışı'), value: (r) => labelText(CLOSING_STATUS_LABEL[r.closingStatus]) },
       { header: t(lang, 'Kasa farkı (TL)'), value: (r) => (r.diff === null ? null : r.diff / 100) },
       ...(wasteEnabled
         ? ([
@@ -396,7 +396,7 @@ export class FinanceReportsService {
         otherPayments: others.map((o) => ({
           id: o.id,
           direction: o.direction,
-          directionLabel: o.direction === 'PAYMENT' ? 'Ödeme' : 'Tahsilat',
+          directionLabel: labelText(o.direction === 'PAYMENT' ? 'Ödeme' : 'Tahsilat'),
           counterparty: o.counterparty,
           description: o.description,
           amount: o.amount,
@@ -655,7 +655,7 @@ export class FinanceReportsService {
           diff,
           shortage: diff !== null && diff < 0 ? -diff : 0,
           surplus: diff !== null && diff > 0 ? diff : 0,
-          verdictLabel: d ? VERDICT_LABEL[d.verdict as keyof typeof VERDICT_LABEL] : null,
+          verdictLabel: d ? labelText(VERDICT_LABEL[d.verdict as keyof typeof VERDICT_LABEL]) : null,
         };
       })
       .sort((a, b) => b.businessDate.localeCompare(a.businessDate) || a.branchName.localeCompare(b.branchName, 'tr'));

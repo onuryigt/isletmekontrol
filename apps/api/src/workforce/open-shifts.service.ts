@@ -16,6 +16,7 @@ import { ApplyOpenShiftDto, CreateOpenShiftDto, OpenShiftQueryDto, SelectOpenShi
 import { hoursBlock } from './shift-issues';
 import { findShiftConflict, parseShiftTimes } from './shift-rules';
 import { branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
+import { replyMessage, replyText } from '../i18n/label-text';
 
 /** Açık vardiya en fazla bu kadar gün ileriye yayınlanabilir. */
 const MAX_AHEAD_DAYS = 62;
@@ -330,8 +331,8 @@ export class OpenShiftsService {
           filledByMe: r.filledMembershipId === access.membershipId,
           myApplication: mine ? { id: mine.id, status: mine.status, note: mine.note, createdAt: mine.createdAt, decidedAt: mine.decidedAt } : null,
           canApply: canApply && !conflict,
-          conflict: conflict ? conflict.replace(/^Bu kişinin/, 'Sizin').replace(/^Bu kişi/, 'Siz') : null,
-          availability: checkAvailability(mySlots, r.startsAt, r.endsAt, tz, 'Siz'),
+          conflict: conflict ? replyText(conflict.replace(/^Bu kişinin/, 'Sizin').replace(/^Bu kişi/, 'Siz')) : null,
+          availability: replyMessage(checkAvailability(mySlots, r.startsAt, r.endsAt, tz, 'Siz')),
         });
       }
       return out;
@@ -428,9 +429,9 @@ export class OpenShiftsService {
         decidedAt: a.decidedAt,
         /** Seçilirse çakışma çıkar mı (aynı saatte vardiya, onaylı izin, engel kipindeki haftalık ya da günlük sınır)? Varsa seçilemez. */
         conflict: waiting
-          ? ((await findShiftConflict(tx, a.membershipId, r.startsAt, r.endsAt, tz, [], name)) ?? (await hoursBlock(tx, { membershipId: a.membershipId, name }, r, r.branch)))
+          ? replyText((await findShiftConflict(tx, a.membershipId, r.startsAt, r.endsAt, tz, [], name)) ?? (await hoursBlock(tx, { membershipId: a.membershipId, name }, r, r.branch)))
           : null,
-        availability: waiting ? checkAvailability(all.get(a.membershipId) ?? [], r.startsAt, r.endsAt, tz, name) : null,
+        availability: waiting ? replyMessage(checkAvailability(all.get(a.membershipId) ?? [], r.startsAt, r.endsAt, tz, name)) : null,
       });
     }
     // Bekleyen başvurular önce, sonra sonuçlananlar.

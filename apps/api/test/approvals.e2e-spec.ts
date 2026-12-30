@@ -297,6 +297,17 @@ describe('gün içi talepler, onay kutusu ve sayısal kod', () => {
       await api(mgr).get('/approvals?tab=bilinmeyen').expect(400);
     });
 
+    it('tür, açıklama ve süre istek dilinde yazılır', async () => {
+      const items = (await api(mgr).get('/approvals').set('accept-language', 'en').expect(200)).body.items;
+      const of = (k: string) => items.find((i: any) => i.tab === k);
+      expect(of('leaves')).toMatchObject({ kindLabel: 'Annual leave', detail: '3 days', note: 'Aile ziyareti' });
+      expect(of('shift-requests').detail).toBe('Wants the shift time changed');
+      expect(of('open-shifts')).toMatchObject({ kindLabel: 'Open shift application', detail: 'Only application' });
+      expect(of('overtime').detail).toMatch(/^40 min \(/);
+      expect(of('corrections')).toMatchObject({ kindLabel: 'Missing record', detail: 'Wants a missing clock-in/out record added' });
+      expect(of('operational').detail).toBe('10 min');
+    });
+
     it('toplu yanıt: kapsam dışındaki kayıt atlanır, diğerleri sonuçlanır', async () => {
       const r = await api(mgr).post('/approvals/bulk').send({ tab: 'overtime', ids: [eceOvertimeId, cemOvertimeId], decision: 'APPROVED' }).expect(200);
       expect(r.body).toMatchObject({ done: 1, failed: 1 });
