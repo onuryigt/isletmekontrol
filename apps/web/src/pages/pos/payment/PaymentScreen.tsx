@@ -635,7 +635,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       </Button>
                     </Stack>
                   ) : (
-                    <Keypad onKey={press} onSplit={(n) => (n === 'n' ? setNOpen(true) : void doSplit(n))} disabled={p.busy || t.status !== 'OPEN'} splitDisabled={splitBusy ? 'Bölünüyor…' : null} />
+                    <Keypad
+                      onKey={press}
+                      onSplit={(n) => (n === 'n' ? setNOpen(true) : void doSplit(n))}
+                      disabled={p.busy || t.status !== 'OPEN'}
+                      remaining={a.remaining}
+                      minimumShareHint={tr('Her pay en az bir kuruş olmalı.', 'Each share must be at least one cent.')}
+                      splitDisabled={splitBusy ? 'Bölünüyor…' : null}
+                    />
                   )}
 
                   {anyTip && (

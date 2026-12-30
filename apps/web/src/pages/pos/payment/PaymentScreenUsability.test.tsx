@@ -43,19 +43,25 @@ function mount(paid = false, disableCash = false, shared = false, limit?: number
       label, lines: [{ lineId: 'line', quantity: 1 }], amount: 3750, paid: false,
     })) };
   }
-  const view = (version: number, tipsEnabled = true) => (
+  const split = vi.fn().mockResolvedValue(undefined);
+  const view = (version: number, tipsEnabled = true, remaining = ticket.remaining) => (
     <ThemeProvider theme={makeTheme('dark')}>
-      <PaymentScreen open ticket={{ ...ticket, version }} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
+      <PaymentScreen open ticket={{ ...ticket, version, remaining }} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
         settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled, tipPresets: [10] })}
         fKeys={new Map([['F8', methods[0]], ['F9', methods[1]]])}
         cashRoom={limit === undefined ? undefined : { mode: 'BLOCK', limit, remaining: limit }}
         busy={false} online suspended={false} blocked={null}
-        onChoose={choose} onCloseTicket={closeTicket} onSplit={vi.fn()} onSplitGroups={vi.fn()}
+        onChoose={choose} onCloseTicket={closeTicket} onSplit={split} onSplitGroups={vi.fn()}
         onVoid={vi.fn()} onEdit={vi.fn()} onWait={vi.fn()} onClose={vi.fn()} />
     </ThemeProvider>
   );
   const { rerender } = render(view(1));
-  return { actor, choose, closeTicket, changeVersion: () => rerender(view(2)), setTips: (enabled: boolean) => rerender(view(1, enabled)) };
+  return {
+    actor, choose, closeTicket, split,
+    balance: (amount: number) => rerender(view(2, true, amount)),
+    changeVersion: () => rerender(view(2)),
+    setTips: (enabled: boolean) => rerender(view(1, enabled)),
+  };
 }
 
 it('bahşiş kapatılıp açıldığında F9 eski yüzdeyi yeniden kullanmaz', async () => {
@@ -312,4 +318,32 @@ describe('Bahşişi desteklemeyen yöntemler', () => {
     expect(screen.queryByText('Bahşiş olmadan devam edilsin mi?')).toBeNull();
     expect(choose).not.toHaveBeenCalled();
   });
+});
+
+it('tuş takımında kuruş sınırı güncel bakiyeye göre uygulanır', async () => {
+  const { actor, split, balance } = mount();
+  balance(1);
+  for (const name of [/Yarıya böl/, /Üçe böl/, /Dörde böl/, /Kişi sayısına böl/]) {
+    expect(screen.getByRole('button', { name })).toBeDisabled();
+  }
+  balance(2);
+  expect(screen.getByRole('button', { name: /Üçe böl/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /Dörde böl/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /Kişi sayısına böl/ })).toBeEnabled();
+  await actor.click(screen.getByRole('button', { name: /Yarıya böl/ }));
+  expect(split).toHaveBeenCalledExactlyOnceWith(2);
+});
+
+it('bakiye değişince eski kişi seçimini ve pay önizlemesini temizler', async () => {
+  const { actor, split, balance } = mount();
+  await actor.click(screen.getByRole('button', { name: /Kişi sayısına böl/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Kaç kişiye bölünsün?' }));
+  await actor.click(dialog.getByRole('button', { name: '2 kişi' }));
+  expect(dialog.getByRole('status')).toHaveTextContent('2 × ₺37,50');
+  balance(4500);
+  const updated = within(screen.getByRole('dialog', { name: 'Kaç kişiye bölünsün?' }));
+  expect(updated.getByRole('status')).toBeEmptyDOMElement();
+  expect(updated.getByLabelText('Kişi sayısı')).toHaveValue('');
+  await actor.keyboard('{Enter}');
+  expect(split).not.toHaveBeenCalled();
 });
