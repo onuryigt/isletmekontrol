@@ -193,6 +193,7 @@ export interface SyncTransport {
 
 export type SyncEvent =
   /** k5-kapanis (9): `droppedNotes` yalnız sonucu bekleyen ekran yokken (kuyruktan sonradan giden işlem) dolar. */
+  | { type: 'hubMoveRejected'; entry: OutboxEntry; message: string }
   | { type: 'moveDropped'; entry: OutboxEntry; ticket: Ticket; reason: MoveDrop }
   | { type: 'sent'; entry: OutboxEntry; ticket: Ticket; duplicate: boolean; droppedNotes?: DroppedNote[] }
   | { type: 'remap'; from: string; to: string }
@@ -416,6 +417,14 @@ export class SyncEngine {
   async rejectFromHub(seq: number, err: OpError): Promise<void> {
     const e = this.d.outbox.find(seq);
     if (!e || e.state === 'sending') return;
+    // Sadece açık ret. Yanıtsız veya kimliği çakışan işlemi kendiliğinden silme.
+    if (e.offline && e.cmd?.type === 'MOVE_TABLE' && e.cmd.fromTableId !== undefined &&
+        (err.code === 'MOVE_REFUSED' || err.code === 'ONLINE_ONLY')) {
+      await this.d.outbox.remove(e.seq);
+      this.d.onEvent({ type: 'hubMoveRejected', entry: e, message: err.message });
+      this.settle(e.opId, { error: new ApiError(err.status, err.message, err.code) });
+      return;
+    }
     // §24: ana kasanın reddettiği nakit ödeme silinemez (para alınmıştır); kendi
     // kuyruğunda kalır, internet gelince buluta gider (fazlası kasa farkı olur).
     if (e.cmd?.type === 'PAY') {

@@ -138,3 +138,23 @@ it('eski ana kasa türü bildirmemişse standart tür ile karıştırılmaz', ()
   expect(fromHubTicket(old).hubTypeUnknown).toBe(true);
   expect(fromHubTicket(current).hubTypeUnknown).not.toBe(true);
 });
+
+it('taşımadan önceki ürün korunur, sonraki ürün yeni salon fiyatıyla iki kasada da görünür', () => {
+  const base = { id: 't', version: 1, status: 'OPEN', lines: [], payments: [], paid: 0, total: 0,
+    tableId: 'eski', tableName: 'Salon 1', orderType: 'DINE_IN' } as unknown as Ticket;
+  const add = { type: 'ADD_ITEM' as const, menuItemId: ITEM_CAY };
+  const ops: PendingOp[] = [{ opId: 'bir', cmd: add },
+    { opId: 'iki', cmd: { type: 'MOVE_TABLE', fromTableId: 'eski', tableId: 'yeni' } },
+    { opId: 'üç', cmd: add }];
+  const items = new Map(menu.items.map(i => [i.id, i]));
+  const groups = new Map(menu.optionGroups.map(g => [g.id, g]));
+  const catalog = { menu, areaId: 'salon', locate: (id: string) => id === 'yeni'
+    ? { areaId: 'a', areaName: 'Teras', tableName: 'Teras 2' } : null };
+  const local = applyOptimistic(base, ops, items, groups, null, catalog)!;
+  const entries = ops.map(p => ({ ...p, kind: 'COMMAND', ticketId: 't' })) as OutboxEntry[];
+  const remote = hubView(base, entries, () => undefined, { items, groups, catalog }).ticket;
+  const total = items.get(ITEM_CAY)!.price + 2000;
+  expect(local).toMatchObject({ tableId: 'yeni', tableName: 'Teras 2', total });
+  expect(remote).toMatchObject({ tableId: 'yeni', label: 'Teras 2', net: total });
+  expect(applyOptimistic(base, ops, items, groups, null, { menu, areaId: 'salon' })).toMatchObject({ localPriceIssue: 'INCOMPLETE' });
+});

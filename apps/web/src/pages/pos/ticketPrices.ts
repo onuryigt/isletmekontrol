@@ -7,7 +7,8 @@ function portionDelta(price: number, multiplier: number) {
   return Math.floor((price * milli + 500) / 1000) - price;
 }
 
-export interface PriceCatalog { menu: SalePackage; areaId?: string }
+export type LocateTable = (id: string) => { areaId: string; areaName: string; tableName: string } | null;
+export interface PriceCatalog { menu: SalePackage; areaId?: string; locate?: LocateTable }
 
 export function tableArea(floor: FloorView | null | undefined, tableId: string | null) {
   return tableId ? floor?.areas.find(area => area.tables.some(table => table.id === tableId))?.id : undefined;

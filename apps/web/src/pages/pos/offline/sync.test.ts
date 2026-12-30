@@ -1537,3 +1537,14 @@ it.each(['a', 'd'])('ilk taşıma reddedilirse sonraki paketin kaynağı yalnız
   await s.engine.drain();
   expect(s.outbox.byOp(later.opId)?.cmd).toEqual({ type: 'MOVE_TABLE', fromTableId: real === 'a' ? 'a' : 'b', tableId: 'c' });
 });
+
+it.each(['MOVE_REFUSED', 'ONLINE_ONLY'])('ana kasa taşımayı reddedince nakit korunur ve taşıma buluta gitmez (%s)', async code => {
+  const s = setup();
+  const { id } = await s.openOffline([], 'a');
+  const move = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'b' } }));
+  const pay = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 } }));
+  await s.engine.rejectFromHub(move.seq, { status: 422, code, message: 'Taşıma reddedildi' });
+  expect(s.outbox.byOp(move.opId)).toBeUndefined();
+  expect(s.outbox.byOp(pay.opId)).toMatchObject({ state: 'queued', cmd: { type: 'PAY', amount: 5000 } });
+  expect(s.events).toContainEqual(expect.objectContaining({ type: 'hubMoveRejected' }));
+});

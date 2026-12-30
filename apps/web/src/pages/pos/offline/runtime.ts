@@ -567,10 +567,11 @@ export class OfflineRuntime {
       knownTickets: () => this.engine.knownTickets(),
       localTicket: (e) => this.localTicket(e),
       itemName: (id) => this.itemNames.get(id),
+      locate: id => this.tableInfo(id),
       menu: (table, id) => {
         const cached = this.hubMenu(table);
-        if (!cached?.catalog || !id) return cached;
-        return { ...cached, catalog: { ...cached.catalog, areaId: tableArea(this.snapshots.peek('floor'), id) } };
+        if (!cached?.catalog) return cached;
+        return { ...cached, catalog: { ...cached.catalog, locate: key => this.tableInfo(key), areaId: tableArea(this.snapshots.peek('floor'), id ?? null) } };
       },
       lineAlias: (tmp) => {
         const real = this.engine.alias(tmp);
@@ -1009,12 +1010,12 @@ export class OfflineRuntime {
   }
 
   /** Masa planındaki masa adı ve bölümü (son bilinen plan; imzaya girmez). */
-  private tableInfo(tableId: string | null | undefined): { tableName: string; areaName: string } | null {
+  private tableInfo(tableId: string | null | undefined): { tableName: string; areaName: string; areaId: string } | null {
     if (!tableId) return null;
     const floor = this.snapshots.peek('floor');
     for (const a of floor?.areas ?? []) {
       const t = a.tables.find((x) => x.id === tableId);
-      if (t) return { tableName: t.name, areaName: a.name };
+      if (t) return { tableName: t.name, areaName: a.name, areaId: a.id };
     }
     return null;
   }
@@ -1327,6 +1328,12 @@ export class OfflineRuntime {
 
   private onSyncEvent(e: SyncEvent) {
     switch (e.type) {
+      case 'hubMoveRejected': {
+        const text = 'Masa taşınmadı. ' + e.message;
+        void this.log.add('report', this.describe(e.entry) + ' · ' + text);
+        this.ui({ type: 'toast', severity: 'warning', text });
+        break;
+      }
       case 'moveDropped':
         this.ui({ type: 'toast', severity: 'warning', text: moveDropText(e.ticket, e.reason.message) });
         break;

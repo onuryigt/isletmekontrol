@@ -355,6 +355,8 @@ export interface HubServerDeps {
   ticket: (ticketId: string) => HubTicketView | null;
   /** Masadaki açık adisyon (varsa kimliği). */
   tableTicket: (tableId: string) => string | null;
+  /** Ayar veya görünür hedef bilinmiyorsa taşıma kapalıdır. */
+  moveTable?: (tableId: string) => { multiTicket: boolean } | null;
   /** Ana kasanın kuyruğunda bu `opId` var mı (relaylog yazılamadan kesilmişse). */
   queued: (opId: string) => boolean;
   /** Başka kasaların kuyruktaki kesin tahsilat toplamı, kuruş. */
@@ -596,6 +598,23 @@ export class HubServer {
         }
       }
     } else {
+      if (e.cmd?.type === 'MOVE_TABLE') {
+        const { tableId, fromTableId } = e.cmd;
+        const target = tableId && this.d.moveTable?.(tableId);
+        if (!target || fromTableId === undefined) {
+          return this.finish(e, fp, now, this.reject(e, 'ONLINE_ONLY', 'Ana kasada bu masaya taşıma açık değil.'));
+        }
+        const current = this.d.ticket(e.ticketId);
+        const lease = this.leases.holder(e.ticketId, now);
+        const pay = this.payReservations.get(e.ticketId);
+        const busy = this.opened.get(tableId) ?? this.d.tableTicket(tableId);
+        const refusal = !current?.open || current.ticket.tableId !== fromTableId || fromTableId === tableId
+          ? 'Adisyonun yeri değişti. Masa planını kontrol edin.'
+          : (lease && lease.terminalId !== e.origin.terminalId) || (pay && (pay.localOp || pay.until > now))
+            ? 'Adisyonda başka bir işlem sürüyor.'
+            : busy && target.multiTicket !== true ? 'Hedef masada açık adisyon var.' : null;
+        if (refusal) return this.finish(e, fp, now, this.reject(e, 'MOVE_REFUSED', refusal));
+      }
       // 4. base denetimi.
       const verdict = (this.d.checkBase ?? checkBase)(e, this.d.ticket(e.ticketId));
       // Hesabı başka kasanın ödemesi bitirdiyse ödemeye aşağıdaki kalan denetimi karar verir: ayırma "hesap değişti" alır,
@@ -659,6 +678,11 @@ export class HubServer {
         return { status: 200, body: this.reject(e, 'QUEUE_FULL', 'Ana kasanın kuyruğu dolu.') };
       }
       throw err;
+    }
+    if (e.cmd?.type === 'MOVE_TABLE') {
+      const { fromTableId, tableId } = e.cmd;
+      if (fromTableId && this.opened.get(fromTableId) === e.ticketId) this.opened.delete(fromTableId);
+      this.opened.set(tableId, e.ticketId);
     }
     if (e.kind === 'OPEN' && e.open?.tableId) this.opened.set(e.open.tableId, e.ticketId);
 

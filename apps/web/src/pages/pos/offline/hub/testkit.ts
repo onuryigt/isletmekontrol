@@ -19,7 +19,7 @@ export interface FakeHub {
 }
 
 /** Ana kasa: `db` paylaşılırsa yeniden başlama sınanır (kuyruk ve günlük kalır). */
-export function fakeHub(o: { cloudPayment?: HubServerDeps['cloudPayment']; db?: PosDb; queue?: RelayedOutboxEntry[]; tickets?: Map<string, HubTicketView>; clock?: { t: number }; boot?: string; relayLog?: RelayLog; limit?: number } = {}): FakeHub {
+export function fakeHub(o: { moveTable?: HubServerDeps['moveTable']; cloudPayment?: HubServerDeps['cloudPayment']; db?: PosDb; queue?: RelayedOutboxEntry[]; tickets?: Map<string, HubTicketView>; clock?: { t: number }; boot?: string; relayLog?: RelayLog; limit?: number } = {}): FakeHub {
   const db = o.db ?? memoryDb();
   const queue = o.queue ?? [];
   const tickets = o.tickets ?? new Map<string, HubTicketView>();
@@ -34,6 +34,7 @@ export function fakeHub(o: { cloudPayment?: HubServerDeps['cloudPayment']; db?: 
     boot: o.boot ?? uuid(),
     now: () => clock.t,
     relayLog: o.relayLog ?? idbRelayLog(db),
+    moveTable: o.moveTable,
     ticket: (id) => tickets.get(id) ?? null,
     tableTicket: (tableId) => [...tickets.values()].find((v) => v.open && v.ticket.tableId === tableId)?.ticket.id ?? null,
     queued: (opId) => queue.some((q) => q.opId === opId),
@@ -56,6 +57,9 @@ function applyToModel(tickets: Map<string, HubTicketView>, e: RelayedOutboxEntry
   }
   const v = tickets.get(e.ticketId);
   if (!v || !e.cmd) return;
+  if (e.cmd.type === 'MOVE_TABLE') {
+    v.ticket = { ...v.ticket, tableId: e.cmd.tableId, version: v.ticket.version + 1 };
+  }
   if (e.cmd.type === 'ADD_ITEM') {
     const line = { id: `tmp-${e.opId}`, name: e.cmd.menuItemId ?? '?', quantity: e.cmd.quantity ?? 1, note: e.cmd.note ?? null, sent: false };
     v.lines = [...v.lines, line];

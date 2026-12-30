@@ -139,6 +139,7 @@ interface Device {
 }
 
 interface DeviceOpts {
+  moves?: boolean;
   /** Yeniden denemenin bekleme tabanı (ms); denemeler tek tek sayılacaksa uzun verilir. */
   backoffBaseMs?: number;
   role: 'hub' | 'client' | null;
@@ -215,6 +216,8 @@ function device(o: DeviceOpts): Device {
       await engine.enqueue(e.cmd?.type === 'PAY' && o.paymentCurrency ? { ...e, paymentCurrency: o.paymentCurrency } : e);
     },
     assignTempNumber: async () => ++temp,
+    moveTable: o.moves ? () => ({ multiTicket: false }) : undefined,
+    locate: id => id === 'B' ? { areaId: 'a', tableName: 'Teras 2', areaName: 'Teras' } : null,
     knownTicket: (id) => engine.knownTicket(id),
     knownTickets: () => engine.knownTickets(),
     localTicket: (e: OutboxEntry) => ({ id: e.ticketId, number: 0, status: 'OPEN', version: 0, lines: [], tableId: e.open?.tableId ?? null, tempNumber: e.open?.tempNumber }) as unknown as Ticket,
@@ -259,11 +262,11 @@ const entry = (over: Partial<NewOutboxEntry>): NewOutboxEntry => ({
   opId: uuid(), terminalId: 'kasa-2', ticketId: 't1', kind: 'COMMAND', membershipId: 'm-ayse', staffName: 'Ayşe', createdAt: '2026-12-20T10:00:00.000Z', offline: true, ...over,
 });
 
-async function pair() {
+async function pair(moves = false) {
   const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
   const cloud = fakeCloud();
   const sent: CommandRequest[] = [];
-  const hub = device({ role: 'hub', cloud, clock });
+  const hub = device({ role: 'hub', cloud, clock, moves });
   const client = device({ role: 'client', cloud, clock, transport: shellTransport(() => hub, clock, sent) });
   await Promise.all([hub.outbox.ready, client.outbox.ready]);
   await hub.link.refresh();
@@ -273,6 +276,19 @@ async function pair() {
 }
 
 describe('yerel merkez bağlantısı', () => {
+  it('masayı taşıyan kasaya ana kasa yeni konumu geri yayınlar', async () => {
+    const { hub, client, clock } = await pair(true);
+    await client.engine.enqueue(entry({ kind: 'OPEN', open: { id: 't1', tableId: 'A' } }));
+    await client.engine.enqueue(entry({ cmd: { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' } }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    await hub.link.fast();
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(hub.link.view('t1')?.ticket).toMatchObject({ tableId: 'B', label: 'Teras 2' });
+    expect(client.link.snapshot().tickets).toMatchObject([{ id: 't1', tableId: 'B', label: 'Teras 2' }]);
+  });
+
   it('ana kasa kapalıyken hiç açmadığı hesaptaki kuyruk ödemesi yalnız o hesabı durdurur', async () => {
     const { clock, client, hub } = await pair();
     const payment = entry({ ticketId: 'risk', cmd: { type: 'PAY', amount: 100, paymentMethodId: 'cash' } });
