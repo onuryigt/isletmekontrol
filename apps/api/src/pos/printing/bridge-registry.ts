@@ -32,6 +32,11 @@ export interface BridgeCapabilities {
   customerDisplay: boolean;
   beep: boolean;
   ecr: unknown[];
+  /** Terazi panelden kurulabiliyor. Eski köprü bu üç alanı bildirmez. */
+  scaleSetup?: boolean;
+  /** Köprü bilgisayarında takılı seri bağlantı noktaları. */
+  scalePorts?: string[];
+  device?: { system: string; processor: string; memoryMb: number | null };
 }
 
 export const EMPTY_CAPABILITIES: BridgeCapabilities = {
@@ -45,9 +50,13 @@ export const EMPTY_CAPABILITIES: BridgeCapabilities = {
   ecr: [],
 };
 
+export const SERIAL_PORT = /^(COM\d{1,3}|\/dev\/[\w.-]{1,90})$/;
+const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 80) : '');
+
 /** Gelen yetenek nesnesini güvenli biçime çevirir (bilinmeyen alanlar atılır). */
 export function parseCapabilities(raw: unknown): BridgeCapabilities {
   const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const device = o.device && typeof o.device === 'object' ? (o.device as Record<string, unknown>) : null;
   const print = Array.isArray(o.print)
     ? o.print
         .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
@@ -67,6 +76,10 @@ export function parseCapabilities(raw: unknown): BridgeCapabilities {
     customerDisplay: o.customerDisplay === true,
     beep: o.beep === true,
     ecr: Array.isArray(o.ecr) ? o.ecr.slice(0, 10) : [],
+    ...(o.scaleSetup === true
+      ? { scaleSetup: true, scalePorts: Array.isArray(o.scalePorts) ? o.scalePorts.filter((p): p is string => typeof p === 'string' && SERIAL_PORT.test(p)).slice(0, 32) : [] }
+      : {}),
+    ...(device ? { device: { system: text(device.system), processor: text(device.processor), memoryMb: Number.isInteger(device.memoryMb) && Number(device.memoryMb) > 0 ? Number(device.memoryMb) : null } } : {}),
   };
 }
 
@@ -75,6 +88,8 @@ export const COMMAND_CAPABILITY: Record<string, keyof BridgeCapabilities | null>
   DRAWER_OPEN: 'drawer',
   BELL: 'bell',
   SCALE_READ: 'scale',
+  SCALE_SETUP: 'scaleSetup',
+  SCALE_PORTS: 'scaleSetup',
   DISPLAY: 'customerDisplay',
   BEEP: null,
 };

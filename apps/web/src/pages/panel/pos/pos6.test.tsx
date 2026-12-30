@@ -535,3 +535,56 @@ it('etikette serbest ölçü ve yön sınırlar içinde gider; eski sunucuda gö
   expect((old.mock.calls as unknown as { body: object }[][])[0]![0]!.body).not.toHaveProperty('orientation');
   expect((old.mock.calls as unknown as { body: object }[][])[0]![0]!.body).not.toHaveProperty('textSize');
 });
+
+describe('köprü bilgisayarına takılı tartı', () => {
+  const bridge = {
+    terminalId: 'b', terminalName: 'Kasa bilgisayarı', version: '1.0.2', online: true, lastSeenAt: null, scale: null,
+    capabilities: { scale: false, scaleSetup: true, scalePorts: ['COM3', 'COM10'], device: { system: 'win32 10', processor: 'N100', memoryMb: 8192 } },
+  };
+  const routes = (view: () => object, more: Record<string, unknown> = {}) => panel(POS6_PATHS.printers, {
+    'GET /pos/terminals': [], 'GET /pos/printer-terminals': [], 'GET /pos/printers': [], 'GET /pos/bridges': () => [view()], ...more,
+  });
+  const pick = async (label: string, option: string) => {
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  };
+
+  it('bağlantı noktası seçilir, köprüye uygulanır ve ağırlık okunarak denenir', async () => {
+    let saved: object | null = null;
+    const put = vi.fn(({ body }: { body: object }) => { saved = body; return { applied: true }; });
+    const reads = [{ ok: true, weightKg: 1.25, stable: true }, { ok: false, errorCode: 'TIMEOUT' }];
+    routes(() => ({ ...bridge, scale: saved, capabilities: { ...bridge.capabilities, scale: !!saved } }), {
+      'PUT /pos/bridges/b/scale': put, 'POST /pos/bridges/b/scale/read': () => reads.shift(),
+    });
+    expect(await screen.findByText(/N100 · 8 GB bellek · Köprü sürümü 1.0.2/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tartıyı dene' })).toBeDisabled();
+    await pick('Tartının bağlantı noktası', 'COM10');
+    await pick('Hız (baud)', '4800');
+    fireEvent.click(screen.getByRole('button', { name: 'Diğer ayarlar' }));
+    await pick('Eşlik (parity)', 'Çift');
+    fireEvent.click(screen.getByRole('button', { name: 'Tartı ayarını kaydet' }));
+    expect(await screen.findByText('Tartı ayarı köprüye uygulandı.')).toBeInTheDocument();
+    expect(saved).toEqual({ port: 'COM10', baud: 4800, dataBits: 8, parity: 'EVEN', stopBits: 1 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Tartıyı dene' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Tartıyı dene' }));
+    expect(await screen.findByText(/Okunan ağırlık: 1,250 kg · Dengede/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Tartıyı dene' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Tartıyı dene' }));
+    expect(await screen.findByText(/Tartıdan veri gelmiyor/)).toBeInTheDocument();
+    expect(screen.queryByText(/Okunan ağırlık/)).toBeNull();
+  });
+
+  it('çıkan kablo söylenir; eski köprü ve eski sunucuda seçim çıkmaz', async () => {
+    let view = routes(() => ({ ...bridge, online: false, scale: { port: 'COM7', baud: 9600, dataBits: 8, parity: 'NONE', stopBits: 1 } }));
+    expect(await screen.findByText(/COM7 şu an bilgisayarda görünmüyor/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Listeyi yenile' })).toBeDisabled();
+    view.unmount();
+    view = routes(() => ({ ...bridge, capabilities: { scale: true } }));
+    expect(await screen.findByText(/tartıyı panelden seçmeyi desteklemiyor/)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Tartının bağlantı noktası' })).toBeNull();
+    view.unmount();
+    routes(() => ({ ...bridge, scale: undefined }));
+    expect(await screen.findByText('Terminale göre baskı')).toBeInTheDocument();
+    expect(screen.queryByText('Kasa bilgisayarı')).toBeNull();
+  });
+});

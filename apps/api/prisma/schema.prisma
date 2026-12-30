@@ -10667,6 +10667,8 @@ model PosBridge {
   lastError    String?   @map("last_error")
   /// Yerel merkez (§23.2): köprü son `hello`'da `hub` yeteneğini bildirdi (ana kasa seçilebilir).
   hubSeenAt    DateTime? @map("hub_seen_at")
+  /// Panelden seçilen terazi bağlantısı: { port, baud, dataBits, parity, stopBits }. Boşsa köprünün kendi dosyası geçerlidir.
+  scaleConfig  Json?     @map("scale_config")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 

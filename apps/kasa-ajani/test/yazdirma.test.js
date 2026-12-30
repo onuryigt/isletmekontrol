@@ -691,7 +691,9 @@ describe('yazdırma köprüsü', () => {
     await b.hello();
     const hello = panel.calls.find((c) => c.url === '/pos/bridge/hello');
     assert.equal(hello.auth, 'Bearer ipt_deneme123');
-    assert.deepEqual(hello.body.capabilities, {
+    const { device, scalePorts, ...capabilities } = hello.body.capabilities;
+    assert.ok(Array.isArray(scalePorts) && device.system);
+    assert.deepEqual(capabilities, {
       print: [
         { id: 'p1', name: 'Mutfak', connection: 'NETWORK' },
         { id: 'Deneme', name: 'Deneme', connection: 'NETWORK' },
@@ -700,6 +702,7 @@ describe('yazdırma köprüsü', () => {
       bell: true,
       barcode: false,
       scale: true,
+      scaleSetup: true,
       customerDisplay: false,
       ecr: [],
     });

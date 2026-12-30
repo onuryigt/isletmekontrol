@@ -1052,6 +1052,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
           version: r.version,
           platform: r.platform,
           capabilities: live?.capabilities ?? r.capabilities,
+          scale: r.scaleConfig ?? null,
           online,
           streaming: !!live && this.registry.isStreaming(live),
           lastHelloAt: r.lastHelloAt,

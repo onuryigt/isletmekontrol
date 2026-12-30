@@ -7,7 +7,7 @@
 // Onay fiziksel baskı denemesinden sonradır; yazıcı hatası kaybolmaz.
 // Cihaz komutlarının (çekmece, zil, terazi, müşteri ekranı) her birine yanıt verilir;
 // bilinmeyen türe UNSUPPORTED.
-import { hostname, platform as osPlatform } from 'node:os';
+import { arch, cpus, hostname, platform as osPlatform, release, totalmem } from 'node:os';
 
 import { dataPath, VERSION } from '../config.js';
 import { call, SendError } from '../http.js';
@@ -17,6 +17,7 @@ import { asPrintError, PrintError, withTimeout } from './hata.js';
 import { AckOutbox, PrintedSet, PrintQueue } from './kuyruk.js';
 import { openStream } from './sse.js';
 import { createDriver, findLocal, resolvePrinter, toConnection } from './suruculer/index.js';
+import { listPorts, normalizeSerial } from './seri.js';
 import { createScale } from './tarti.js';
 
 const BASE = '/pos/bridge';
@@ -72,15 +73,38 @@ export class Bridge {
     this.scaleSending = false;
     this.pendingScale = null;
     this.stdin = deps.stdin;
+    this.listPorts = deps.listPorts ?? (() => listPorts({ platform: deps.platform }));
+    this.openSerial = deps.openSerial;
+    this.ports = [];
     this.scale = null;
   }
 
   /** Terazi ilk gerektiğinde açılır (stdin okuyucusu süreci açık tutar). */
   getScale() {
-    const t = this.cfg.kopru.tarti;
+    const t = this.scaleConfig;
     if (!t) return null;
-    this.scale ??= createScale(t, { stdin: this.stdin, onReading: (r) => (t.olayGonder ? this.scaleEvent(r) : undefined) });
+    this.scale ??= createScale(t, { stdin: this.stdin, openSerial: this.openSerial, onReading: (r) => (t.olayGonder ? this.scaleEvent(r) : undefined) });
     return this.scale;
+  }
+
+  /** Panelden seçilen bağlantı noktası önceliklidir; seçilmemişse yapılandırma dosyasındaki terazi. */
+  get scaleConfig() {
+    const panel = normalizeSerial(this.state.data.kopru?.tarti);
+    return panel ? { baglanti: 'seri', ...panel } : this.cfg.kopru.tarti;
+  }
+
+  /** Panelin terazi ayarını saklar; değiştiyse açık okuyucuyu kapatır. Dönüş: değişti mi. */
+  applyScale(raw) {
+    const next = normalizeSerial(raw);
+    if (JSON.stringify(next) === JSON.stringify(normalizeSerial(this.state.data.kopru?.tarti))) return false;
+    this.state.data.kopru = { ...(this.state.data.kopru ?? {}), tarti: next };
+    this.state.save();
+    this.scale?.close();
+    this.scale = null;
+    this.lastScaleSent = null;
+    this.log(next ? `Terazi bağlantısı panelden seçildi: ${next.port}, ${next.baud}.` : 'Terazi bağlantısı panelden kaldırıldı.');
+    if (this.running) this.getScale();
+    return true;
   }
 
   get locals() {
@@ -118,13 +142,17 @@ export class Bridge {
       drawer: k.cekmece.etkin && this.locals.length > 0,
       bell: k.zil.yontem !== 'yok',
       barcode: false,
-      scale: !!k.tarti,
+      scale: !!this.scaleConfig,
+      scaleSetup: true,
+      scalePorts: this.ports,
+      device: { system: `${osPlatform()} ${release()} ${arch()}`.slice(0, 80), processor: (cpus()[0]?.model ?? '').trim().slice(0, 80), memoryMb: Math.round(totalmem() / 1048576) },
       customerDisplay: !!k.musteriEkrani,
       ecr: [],
     };
   }
 
-  async hello() {
+  async hello(again = false) {
+    this.ports = await this.listPorts().catch(() => []);
     const res = await this.api('POST', '/hello', {
       version: VERSION,
       // Sunucu en çok 40 harf alır (BridgeHelloDto); uzun bilgisayar adı bağlantıyı düşürmesin.
@@ -135,6 +163,8 @@ export class Bridge {
     this.bridgeId = res?.bridgeId ?? null;
     this.state.data.kopru = { ...(this.state.data.kopru ?? {}), bridgeId: this.bridgeId, sonBaglanti: new Date().toISOString() };
     this.state.save();
+    // Eski sunucu alanı göndermez; o zaman eldeki ayar değişmez. Ayar yeni geldiyse terazi yeteneği yeniden bildirilir.
+    if (!again && res && 'scale' in res && this.applyScale(res.scale)) return this.hello(true);
     return res;
   }
 
@@ -197,8 +227,10 @@ export class Bridge {
     this.pump();
     this.flushAcks();
     const scale = this.getScale();
-    if (scale && this.cfg.kopru.tarti.olayGonder && scale.name !== 'stdin') {
+    if (scale && this.cfg.kopru.tarti?.olayGonder && ['sahte', 'dosya'].includes(scale.name)) {
       this.scaleTimer = setInterval(() => {
+        // Panelden seri terazi seçilince dosyadaki okuyucu bırakılır.
+        if (this.scale !== scale) return;
         scale
           .read()
           .then((r) => this.scaleEvent(r))
@@ -496,6 +528,17 @@ export class Bridge {
         const scale = this.getScale();
         if (!scale) return unsupported('Bu köprüde terazi yok.');
         return { ok: true, data: await scale.read() };
+      }
+      case 'SCALE_SETUP': {
+        if (p.scale && !normalizeSerial(p.scale)) throw new PrintError('DRIVER_ERROR', 'Terazi ayarı geçersiz.');
+        this.applyScale(p.scale);
+        // Yetenek listesi panele hemen yansısın.
+        await this.hello(true);
+        return { ok: true };
+      }
+      case 'SCALE_PORTS': {
+        await this.hello(true);
+        return { ok: true };
       }
       case 'DISPLAY': {
         const me = this.cfg.kopru.musteriEkrani;

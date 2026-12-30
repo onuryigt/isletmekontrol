@@ -1,5 +1,7 @@
-// Terazi (tartı) okuyucuları. Seri kapı Node'da ek paket olmadan okunamadığı için:
+// Terazi (tartı) okuyucuları:
 //
+// - seri: panelden seçilen bağlantı noktası (COM3, /dev/ttyUSB0 …), bkz. seri.js.
+//   Ağırlığı kendiliğinden, sürekli gönderen terazilerle çalışır.
 // - sahte: sabit değer döner (deneme için).
 // - dosya: başka bir programın (ör. terazinin kendi yazılımı ya da seri kapı köprüsü)
 //   yazdığı dosyanın son satırını okur.
@@ -12,6 +14,11 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 import { PrintError } from './hata.js';
+import { openSerial } from './seri.js';
+
+/** Seri terazide bundan eski okuma gösterilmez: kablo çıkınca eski ağırlık satışa girmesin. */
+const FRESH_MS = 2000;
+const WAIT_MS = 3500;
 
 /** Terazi satırını { weightKg, stable } yapar; sayı yoksa null. */
 export function parseScaleLine(line) {
@@ -25,10 +32,11 @@ export function parseScaleLine(line) {
 }
 
 /**
- * @param {{ baglanti: 'sahte' | 'dosya' | 'stdin', agirlikKg?: number, kararli?: boolean, yol?: string }} t
+ * @param {{ baglanti: 'seri' | 'sahte' | 'dosya' | 'stdin', agirlikKg?: number, kararli?: boolean, yol?: string }} t
  * @param {{ stdin?: NodeJS.ReadableStream, onReading?: (r: { weightKg: number, stable: boolean }) => void }} o
  */
 export function createScale(t, o = {}) {
+  if (t.baglanti === 'seri') return serialScale(t, o);
   if (t.baglanti === 'sahte') {
     return { name: 'sahte', read: async () => ({ weightKg: Number(t.agirlikKg ?? 0.5), stable: t.kararli !== false }), close() {} };
   }
@@ -69,4 +77,62 @@ export function createScale(t, o = {}) {
     };
   }
   throw new PrintError('UNSUPPORTED', `Bilinmeyen terazi bağlantısı: ${t.baglanti}`);
+}
+
+function serialScale(t, o) {
+  let last = null;
+  let dataAt = 0;
+  let failure = null;
+  let serial = null;
+  let waiting = [];
+  const now = o.now ?? Date.now;
+  const wake = () => {
+    const list = waiting;
+    waiting = [];
+    for (const w of list) w();
+  };
+  const open = () => {
+    failure = null;
+    serial = (o.openSerial ?? openSerial)(t, {
+      onData: () => (dataAt = now()),
+      onLine: (line) => {
+        const r = parseScaleLine(line);
+        if (!r) return;
+        last = { r, at: now() };
+        o.onReading?.(r);
+        wake();
+      },
+      onExit: (message) => {
+        failure = message;
+        serial = null;
+        last = null;
+        wake();
+      },
+    });
+  };
+  const fresh = () => (last && now() - last.at <= FRESH_MS ? last.r : null);
+  open();
+  return {
+    name: 'seri',
+    async read() {
+      // Kablo çıkıp takıldıysa ilk okuma bağlantıyı yeniden açar.
+      if (!serial) open();
+      if (!fresh() && !failure) {
+        await new Promise((ok) => {
+          const timer = setTimeout(ok, o.waitMs ?? WAIT_MS);
+          waiting.push(() => (clearTimeout(timer), ok()));
+        });
+      }
+      const r = fresh();
+      if (r) return r;
+      if (failure) throw new PrintError('OFFLINE', `Terazinin bağlantı noktası açılamadı (${t.port}): ${failure}`);
+      if (now() - dataAt <= FRESH_MS) throw new PrintError('DRIVER_ERROR', 'Teraziden veri geliyor ama ağırlık okunamadı. Hız ya da veri biçimi yanlış olabilir.');
+      throw new PrintError('TIMEOUT', 'Teraziden veri gelmiyor. Kabloyu, hızı ve terazinin sürekli gönderme ayarını kontrol edin.');
+    },
+    close() {
+      serial?.close();
+      serial = null;
+      wake();
+    },
+  };
 }

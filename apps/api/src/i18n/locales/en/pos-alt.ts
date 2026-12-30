@@ -864,6 +864,9 @@ const sozluk: Record<string, string> = {
   "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "The link button name must be 1 to 30 characters.",
   "Aynı bağlantı düğmesi adı iki kez yazılmış.": "The same link button name is used twice.",
   "Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.": "The link must start with https:// or the app's own address. Only {adisyon}, {masa}, {tutar} and {kimlik} can be added to it.",
+  "Köprü bulunamadı.": "Bridge not found.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "This bridge version does not support choosing a scale. Update the till agent.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "The selected port was not found on the bridge computer. Refresh the list.",
 };
 
 export default sozluk;

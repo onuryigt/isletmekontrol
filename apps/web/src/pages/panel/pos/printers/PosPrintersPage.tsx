@@ -1,3 +1,4 @@
+import { BridgeDevices } from './BridgeDevices';
 import { deviceProblem } from './printValidation';
 import { Alert, Box, Button, Chip, TextField } from '@mui/material';
 import { useState } from 'react';
@@ -78,6 +79,7 @@ function Printers({ branchId, businessId }: BranchProps) {
     </Section>
     {save.feedback}
     <TerminalPrinters branchId={branchId} printers={list} />
+    <BridgeDevices branchId={branchId} />
     <Section tour="pos-yazici-liste" title={translate('Cihazlar')}>
       <Row><Check label={translate('Arşivi göster')} value={archive} onChange={setArchive} />
         {Object.entries({ name: translate('Ad'), kind: translate('Tür'), connection: translate('Bağlantı|bağlanma') }).map(([k, v]) => <Button key={k} onClick={() => setSort(sort === k ? '-' + k : k)}>{v} {key === k ? sort === k ? '↑' : '↓' : ''}</Button>)}
@@ -155,8 +157,8 @@ function TerminalPrinters({ branchId, printers }: { branchId: string; printers: 
       </Row>
       <Row>
         <strong>{t.name} → {effective ? effective.name + ' ×' + effective.copies : translate('Fiş yazıcısı yok')}</strong>
-        {effective?.connection !== 'CLOUD' && (bridge ? translate('Yazdırma köprüsü · {kopru}', { kopru: options[bridge] ?? translate('Erişilemiyor') }) : translate('Otomatik köprü'))}
-        {translate('POS köprüsü · {kopru}', { kopru: t.bridgeTerminalId ? options[t.bridgeTerminalId] ?? translate('Erişilemiyor') : translate('Otomatik') })}
+        {effective?.connection !== 'CLOUD' && <span>{(bridge ? translate('Yazdırma köprüsü · {kopru}', { kopru: options[bridge] ?? translate('Erişilemiyor') }) : translate('Otomatik köprü'))}</span>}
+        <span>{translate('POS köprüsü · {kopru}', { kopru: t.bridgeTerminalId ? options[t.bridgeTerminalId] ?? translate('Erişilemiyor') : translate('Otomatik') })}</span>
       </Row>
       <small>{translate('Elle seçilen yazıcı ve hedefi sabit kurallar önceliklidir. Yazıcıda köprü seçildiğinde o köprü kullanılır. Kopya sayısı kuraldaki adetle çarpılır.')}</small>
       <Button disabled={!draft || save.busy} onClick={() => save.run(async a => {

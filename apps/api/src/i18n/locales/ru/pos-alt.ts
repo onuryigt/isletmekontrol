@@ -864,6 +864,9 @@ const sozluk: Record<string, string> = {
   "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "Название кнопки-ссылки должно содержать от 1 до 30 символов.",
   "Aynı bağlantı düğmesi adı iki kez yazılmış.": "Название кнопки-ссылки повторяется.",
   "Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.": "Ссылка должна начинаться с https:// или с собственного адреса приложения. Добавить можно только {adisyon}, {masa}, {tutar} и {kimlik}.",
+  "Köprü bulunamadı.": "Мост не найден.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Эта версия моста не поддерживает выбор весов. Обновите агент кассы.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Выбранный порт не найден на компьютере моста. Обновите список.",
 };
 
 export default sozluk;

@@ -864,6 +864,9 @@ const sozluk: Record<string, string> = {
   "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "Le nom du bouton de lien doit comporter de 1 à 30 caractères.",
   "Aynı bağlantı düğmesi adı iki kez yazılmış.": "Le même nom de bouton de lien est utilisé deux fois.",
   "Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.": "Le lien doit commencer par https:// ou par l'adresse propre à l'application. Seuls {adisyon}, {masa}, {tutar} et {kimlik} peuvent y être ajoutés.",
+  "Köprü bulunamadı.": "Passerelle introuvable.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Cette version de la passerelle ne permet pas de choisir la balance. Mettez à jour l’agent de caisse.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Le port choisi est introuvable sur l’ordinateur de la passerelle. Actualisez la liste.",
 };
 
 export default sozluk;
