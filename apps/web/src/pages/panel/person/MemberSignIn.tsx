@@ -7,7 +7,7 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { fmtDateTime, timeOf } from '../../../lib/format';
-import { type MemberSession, type MemberView, notManageable, type PhoneLinkCreated, useMemberPhoneLink, useMemberSessions } from '../../../lib/memberAccess';
+import { type AppAccess, type MemberSession, type MemberView, notManageable, type PhoneLinkCreated, useMemberPhoneLink, useMemberSessions } from '../../../lib/memberAccess';
 import { PERSON_INVALIDATE } from '../../../lib/personnel';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession, VIEW_KEY } from '../../../lib/session';
@@ -99,9 +99,57 @@ export function MemberSessions({ id, name }: { id: string; name: string }) {
   );
 }
 
+/** Yalnız telefon uygulamasından girişi durdurur; kişi tarayıcıda ve kasada çalışmayı sürdürür. */
+export function MemberAppAccess({ id, name }: { id: string; name: string }) {
+  const q = useMemberSessions(id, true);
+  const [asking, setAsking] = useState(false);
+  const save = useAccountMutation<boolean, AppAccess>((api, allowed) => api.put(`/members/${id}/app-access`, { allowed }), ['member-sessions', 'member-phone-link']);
+  const state = q.data?.appAccess;
+  if (!state) return null;
+  return (
+    <SectionCard
+      title={t('Telefon uygulaması')}
+      subtitle={t('Kişinin yalnız telefon uygulamasından bu hesaba girişini durdurun. Tarayıcı ve kasa etkilenmez.')}
+      action={
+        state.allowed ? (
+          <Button color="error" sx={{ minHeight: 48 }} onClick={() => setAsking(true)}>
+            {t('Girişi durdur')}
+          </Button>
+        ) : (
+          <Button sx={{ minHeight: 48 }} disabled={save.isPending} onClick={() => save.mutate(true)}>
+            {t('Yeniden aç')}
+          </Button>
+        )
+      }
+    >
+      <ErrorAlert error={asking ? null : save.error} />
+      <Typography variant="body2" color="text.secondary">
+        {state.allowed || !state.stoppedAt
+          ? t('Uygulamadan girebilir.')
+          : t('Durduruldu: {zaman} · {ad}', { zaman: fmtDateTime(state.stoppedAt), ad: state.stoppedByName ?? t('Yönetici') })}
+      </Typography>
+      <ConfirmDialog
+        open={asking}
+        title={t('Telefon uygulamasından giriş durdurulsun mu?')}
+        text={t('{ad} telefon uygulamasında bu hesabı açamaz ve bildirim almaz; kasaya telefonuyla QR okutarak giriyorsa onu da yapamaz. Tarayıcıdan ve kasadan girmeyi sürdürür.', { ad: name })}
+        confirmLabel={t('Girişi durdur')}
+        danger
+        busy={save.isPending}
+        error={save.error}
+        onClose={() => {
+          setAsking(false);
+          save.reset();
+        }}
+        onConfirm={() => save.mutate(false, { onSuccess: () => setAsking(false) })}
+      />
+    </SectionCard>
+  );
+}
+
 export function MemberPhoneLink({ id, name }: { id: string; name: string }) {
   const [created, setCreated] = useState<PhoneLinkCreated | null>(null);
   const q = useMemberPhoneLink(id, true, !!created);
+  const stopped = useMemberSessions(id, true).data?.appAccess?.allowed === false;
   const create = useAccountMutation<void, PhoneLinkCreated>((api) => api.post(`/members/${id}/phone-link`, {}), ['member-phone-link']);
   const cancel = useAccountMutation<void>((api) => api.delete(`/members/${id}/phone-link`), ['member-phone-link']);
   const link = q.data?.link ?? null;
@@ -120,7 +168,7 @@ export function MemberPhoneLink({ id, name }: { id: string; name: string }) {
       subtitle={setup ? t('Kişi QR kodunu kendi telefonunda okutur, e-postasını ve parolasını kendisi yazar. Siz parolayı görmezsiniz.') : t('Kişi QR kodunu kendi telefonunda okutur ve kendi parolasıyla girer.')}
       action={
         q.data && (
-          <Button sx={{ minHeight: 48 }} disabled={create.isPending} onClick={() => create.mutate(undefined, { onSuccess: setCreated })}>
+          <Button sx={{ minHeight: 48 }} disabled={create.isPending || stopped} onClick={() => create.mutate(undefined, { onSuccess: setCreated })}>
             {waiting ? t('Yeni QR oluştur') : t('QR oluştur')}
           </Button>
         )
@@ -132,7 +180,9 @@ export function MemberPhoneLink({ id, name }: { id: string; name: string }) {
       ) : (
         <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 200 }}>
-            {!link
+            {stopped
+              ? t('Telefon uygulamasından girişi durdurulmuş; önce yeniden açın.')
+              : !link
               ? t('Henüz bağlantı oluşturulmadı.')
               : link.status === 'USED'
                 ? t('Telefon {zaman} bağlandı.', { zaman: fmtDateTime(link.usedAt ?? link.createdAt) })

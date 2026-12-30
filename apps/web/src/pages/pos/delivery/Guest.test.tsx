@@ -43,6 +43,17 @@ it('E·P-10/15,18,22 · tek dokunuşla farklı ürünler, promosyon ve tek istek
   expect(screen.queryByText(/Sepet toplamı/)).toBeNull();
 });
 
+it('ziyaret hangi menüden geldiğini söyler; menüyü bildirmeyen eski sunucuya alan gitmez', () => {
+  for (const [menuId, body] of [['ogle', { menuId: 'ogle' }], [null, { menuId: null }], [undefined, {}]] as const) {
+    const { api, post } = guest();
+    const view = render(<GuestMenu menu={{ ...menu, menuId }} api={api} />);
+    click('Çay · Ayrıntılar');
+    const seen = post.mock.calls.filter(c => c[0] === '/visit').map(c => (c as unknown[])[1]);
+    expect(seen).toEqual([{ session: expect.any(String), ...body }, { session: expect.any(String), itemId: 'a', ...body }]);
+    view.unmount();
+  }
+});
+
 it('E·P-11/10–12,17–20 · bağlantılar, yıldız, ifade, olumsuz yanıt ve metin rapora taşınır', async () => {
   const { api, post } = guest();
   const view = render(<GuestMenu menu={menu} api={api} />);
@@ -341,4 +352,33 @@ it('çağrı alıcısı yoksa QR menüden aynı işletmenin bildirim ayarına y�
   expect(screen.getByText(/Ana kasa/)).toBeVisible();
   click('Menüyü kaydet');
   expect(save).toHaveBeenCalledWith('/menu', expect.objectContaining({ calls: true }));
+});
+
+it.each(['/order', '/call'])('konum beklerken masa değişince eski menüden %s gönderilmez', async path => {
+  const { api, post } = guest();
+  const locate = vi.fn<(success: PositionCallback) => void>();
+  const original = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: locate } });
+  try {
+    const gpsMenu = { ...menu, style: { ...menu.style, gps: true, calls: true } };
+    const view = render(<GuestMenu key="M1" menu={gpsMenu} api={api} />);
+    const submit = () => {
+      if (path === '/order') click('Çay · Ayrıntılar');
+      click(path === '/order' ? 'Garson onayına gönder' : 'Garson çağır');
+    };
+    const resolveLocation = (i: number) => act(async () => {
+      locate.mock.calls[i][0]({ coords: { latitude: 38, longitude: 27 } } as GeolocationPosition);
+    });
+    submit();
+    expect(locate).toHaveBeenCalledTimes(1);
+    view.rerender(<GuestMenu key="M2" menu={{ ...gpsMenu, table: 'M2', ticketToken: 'yeni' }} api={api} />);
+    await resolveLocation(0);
+    expect(post.mock.calls.filter(([url]) => url === path)).toHaveLength(0);
+    submit();
+    await resolveLocation(1);
+    expect(post.mock.calls.filter(([url]) => url === path)).toEqual([[path, expect.objectContaining({ latitude: 38, longitude: 27 })]]);
+  } finally {
+    if (original) Object.defineProperty(navigator, 'geolocation', original);
+    else Reflect.deleteProperty(navigator, 'geolocation');
+  }
 });

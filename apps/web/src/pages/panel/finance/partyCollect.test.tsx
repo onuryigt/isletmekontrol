@@ -102,6 +102,30 @@ describe('panelden veresiye tahsilatı', () => {
     expect(api.find('POST', `${BASE}/p1/collect`)[0].body).toMatchObject({ amount: 60_000, tickets: [] });
   });
 
+  it('borcun tamamı not yazılınca silinir; eski sunucuda kapalıdır, sıfır tahsilat listeden geri alınır', async () => {
+    const user = userEvent.setup();
+    const zero = { id: 'c9', date: '2026-12-10', createdAt: '2026-12-10T10:00:00Z', kind: 'COLLECTION', kindLabel: 'Tahsilat', methodLabel: 'EFT / havale', ticketNumber: null, saleId: null, branchName: 'Kadıköy', note: 'Uzlaşıldı', byName: 'Ayşe', debit: 0, credit: 0, reversed: false, balance: 0 };
+    const { api } = open({ [`GET ${BASE}/p1/open-tickets`]: sheet({ fullDiscount: true }), [`POST ${BASE}/p1/collect`]: done({ net: 0, matching: undefined }), 'GET /finance/parties/p1/statement': statement([zero]) });
+    await user.click(await pick(42));
+    await user.type(screen.getByRole('textbox', { name: /^İndirim/ }), '200');
+    expect(screen.getByText('Para alınmaz, borcun bu kısmı silinir. Nedenini nota yazın.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Borcu sil' })).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: /^Not/ }), 'Uzlaşıldı');
+    await user.click(screen.getByRole('button', { name: 'Borcu sil' }));
+    expect(await screen.findByText('Borç silindi, para alınmadı.')).toBeInTheDocument();
+    expect(api.find('POST', `${BASE}/p1/collect`)[0].body).toMatchObject({ amount: 20_000, discount: 20_000, note: 'Uzlaşıldı' });
+    expect(within(screen.getByRole('list', { name: 'Son tahsilatlar' })).getByRole('button', { name: 'Silinen borcu geri al' })).toBeInTheDocument();
+  });
+
+  it('eski sunucuda indirim tutardan küçük olmalıdır', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await pick(42));
+    await user.type(screen.getByRole('textbox', { name: /^İndirim/ }), '200');
+    expect(screen.getByText('İndirim tutardan küçük olmalı.')).toBeInTheDocument();
+    expect(collect()).toBeDisabled();
+  });
+
   it('çift dokunuş tek istek gönderir; geciken yanıtta form kilitlidir', async () => {
     const slow = gate(done());
     const { api } = open({ [`POST ${BASE}/p1/collect`]: slow.route });
@@ -136,6 +160,22 @@ describe('panelden veresiye tahsilatı', () => {
     expect(await screen.findByText(/tahsil edildi/)).toBeInTheDocument();
     const [first, second] = api.find('POST', `${BASE}/p1/collect`);
     expect(second.body).toEqual(first.body);
+  });
+
+  it('borç silme arkada kaydolup yanıtı kaybolursa yenilenen borç yanlış uyarı göstermez', async () => {
+    const user = userEvent.setup();
+    const { routes } = open({ [`GET ${BASE}/p1/open-tickets`]: sheet({ fullDiscount: true }) });
+    routes[`POST ${BASE}/p1/collect`] = () => {
+      routes[`GET ${BASE}/p1/open-tickets`] = sheet({ fullDiscount: true, items: [], totals: { remaining: 0, unmatched: 0, advance: 0, balance: 0, due: 0 } });
+      return reply(502, { message: 'Ağ hatası' }); // i18n-ignore: test verisi
+    };
+    await user.click(await pick(42));
+    await user.type(screen.getByRole('textbox', { name: /^İndirim/ }), '200');
+    await user.type(screen.getByRole('textbox', { name: /^Not/ }), 'Uzlaşıldı');
+    await user.click(screen.getByRole('button', { name: 'Borcu sil' }));
+    expect(await screen.findByText(/tahsilatın sonucu bilinmiyor/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /#42/ })).toBeNull());
+    expect(screen.queryByText('İndirimli tahsilat borcu aşamaz.')).toBeNull();
   });
 
   it('kesin ret: gün kapanmış iletisi görünür, tutar silinmez; bakiye değişmişse seçim sıfırlanır', async () => {

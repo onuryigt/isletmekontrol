@@ -35,7 +35,7 @@ import {
 import type { ReplayDto, ReplayOpDto } from './offline.dto';
 import { PosOfflineService, type ReplayError } from './offline.service';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
-import type { CommandType } from './pos.dto';
+import type { CommandType, TicketCommandDto } from './pos.dto';
 import { addedLines } from './tickets.service';
 import { tmsg } from '../i18n/msg';
 
@@ -67,6 +67,9 @@ export function relayablePay(body: unknown): boolean {
   if (Array.isArray(b.lines) && b.lines.length) return false;
   return b.mode === undefined || b.mode === 'AMOUNT' || b.mode === 'FULL';
 }
+
+/** Kesintide kuyruğa yazılmış, yerinde onaysız masa taşıma. */
+const relayableMove = (body: TicketCommandDto) => body.type === 'MOVE_TABLE' && body.offline === true && !body.approval;
 
 /** Kasa uygulamasının köprü platform adı ("windows kasa"). */
 const isWindowsTill = (platform: string | null | undefined) => !!platform && /^windows\b/i.test(platform.trim());
@@ -246,7 +249,7 @@ export class PosHubService {
   ) {
     const o = op.origin;
     if (!o) return opError(400, 'HUB_ORIGIN_REQUIRED', 'Aktarılan işlemde köken (origin) gerekli.');
-    if (op.kind === 'COMMAND' && !RELAYABLE_COMMANDS.has((op.body as { type: CommandType }).type) && !relayablePay(op.body)) {
+    if (op.kind === 'COMMAND' && !RELAYABLE_COMMANDS.has((op.body as { type: CommandType }).type) && !relayablePay(op.body) && !relayableMove(op.body as TicketCommandDto)) {
       return opError(422, 'HUB_ONLINE_ONLY', 'Bu işlem ana kasa üzerinden aktarılamaz; internet gelince cihazın kendisinden gönderilmeli.');
     }
     const ticketId = op.kind === 'OPEN' ? (op.body as { id?: string }).id : op.ticketId;

@@ -1,6 +1,6 @@
 # QR menü raporu: ürün süzgeci ve dosya (ekran sözleşmesi)
 
-Sunucu hazır, ekran yapılmadı. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen çalışır. İzin `POS_MANAGE`, kapsam o şube. Oranlar on bindedir (`7500` = %75).
+Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen çalışır. İzin `POS_MANAGE`, kapsam o şube. Oranlar on bindedir (`7500` = %75).
 
 **Yetenek bayrağı:** `GET /pos/delivery/:branchId/report` yanıtında `items` dizisi varsa süzgeci ve indirme düğmelerini gösterin.
 
@@ -12,6 +12,18 @@ Sunucu hazır, ekran yapılmadı. Yeni alanlar isteğe bağlıdır; bugünkü ek
 - Süzgeç varken `totals.clicks`, `totals.sessions`, `products`, `categories` ve `hours[].clicks` yalnız o ürünleri sayar; `hours[].shareBp` tıklamanın payıdır.
 - `totals.opens`, `hours[].opens`, `hours[].occupancyBp` ve görüşler ürüne bağlı değildir, süzgeçle değişmez.
 - Seçim listesini süzgeçsiz yanıttaki `products` ile doldurun; her satırda artık `itemId` var. Liste tıklamaya göre azalan sıradadır: "en çok tıklanan 20 ürün" grafiği ilk 20 satırdır.
+
+## Menüye göre süzme
+
+- `menu`: menü görünümünün kimliği ya da ana menü için `main`. Verilmezse bütün menüler. `items` ile birlikte kullanılabilir; dosyada da geçerlidir.
+- Süzgeç açılış, tıklama, oturum, ürün, kategori ve saatleri daraltır. Görüşler ve çağrı yanıtı menüye bağlı değildir, değişmez.
+- `menus`: aralıktaki menüler, süzgeçten bağımsız. `id: null` ana menüdür. Kaldırılmış görünüm yalnız bu aralıkta kaydı varsa gelir. Alan yoksa sunucu eskidir; seçimi göstermeyin.
+- `menuUnknown`: hangi menüden geldiği bilinmeyen kayıt sayısı (bu özellikten öncekiler). Hiçbir menünün sayısına eklenmez.
+- Misafir sayfası menü yanıtındaki `menuId` değerini (ana menüde `null`) `POST /pos/qr/visit` gövdesinde aynen gönderir. Yanıtta alan yoksa göndermeyin. Gönderilmezse masadaki ziyaret o an geçerli görünüme yazılır, özel adresteki bilinmeyen sayılır.
+
+```json
+{ "menu": "…", "menuUnknown": 12, "menus": [{ "id": null, "name": null, "opens": 6, "clicks": 15 }, { "id": "…", "name": "Öğle menüsü", "opens": 3, "clicks": 8 }] }
+```
 
 ```json
 { "range": { "from": "2026-11-01", "to": "2026-11-30" }, "items": ["…"],
@@ -33,8 +45,8 @@ Sunucu hazır, ekran yapılmadı. Yeni alanlar isteğe bağlıdır; bugünkü ek
 
 | Kod | Durum |
 |---|---|
-| `400` | Tarih geçersiz ya da 366 günden uzun, `items` bozuk ya da 100'den çok, `format`/`table` bilinmiyor |
+| `400` | Tarih geçersiz ya da 366 günden uzun, `items` bozuk ya da 100'den çok, `menu` bozuk, `format`/`table` bilinmiyor |
 | `403` | İzin yok |
-| `404` | Şube ya da ürün bu işletmede yok |
+| `404` | Şube, ürün ya da menü görünümü yok |
 
 `message` kişinin dilinde gelir, olduğu gibi gösterin.

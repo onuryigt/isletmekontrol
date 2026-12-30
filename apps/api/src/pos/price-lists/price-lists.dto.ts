@@ -19,6 +19,8 @@ export class ListPriceDto {
   @Matches(/^(item|option):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/) target!: string;
   /** Kuruş; null listeden çıkarır (bugünkü fiyat geçer). Seçenekte eksi olabilir. */
   @ValidateIf((_, v) => v !== null) @IsInt() @Min(-MAX_LIST_PRICE) @Max(MAX_LIST_PRICE) price!: number | null;
+  /** Ekranın okuduğu liste fiyatı; null listede yoktu. O arada değiştiyse hiçbir satır yazılmaz. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() was?: number | null;
 }
 export class ListPricesDto {
   @IsArray() @ArrayMaxSize(2000) @ArrayUnique((p: ListPriceDto | null) => p?.target) @ValidateNested({ each: true }) @Type(() => ListPriceDto) prices!: ListPriceDto[];

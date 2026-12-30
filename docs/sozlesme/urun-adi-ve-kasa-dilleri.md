@@ -1,13 +1,13 @@
-# Ürün adı ve kasa dilinde Almanca, Fransızca, Arapça: ekran sözleşmesi
+# Ürün adı ve kasa dilinde Almanca, Fransızca, Arapça, İspanyolca: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Yeni diller `de`, `fr`, `ar`. Bugünkü ekran ve çevrimdışı kalan eski cihaz değişmeden çalışır; yeni göç yoktur.
+Sunucu hazır, ekran yapılmadı. Yeni diller `de`, `fr`, `ar`, sonra eklenen `es`. Aşağıda `de`, `fr`, `ar` için yazılan her kural `es` için de geçerlidir; `es` yalnız bayrak listelerinde varsa gönderilir. Bugünkü ekran ve çevrimdışı kalan eski cihaz değişmeden çalışır; yeni göç yoktur.
 
 **Yetenek bayrakları**
 
 | Nerede | Alan | Anlamı |
 |---|---|---|
-| `GET /pos/menu?businessId=` kökü | `contentLanguages: ["en","ru","uz","pl","ro","sr","nl","de","fr","ar"]` | Ad, açıklama ve soru metni bu dillerde yazılabilir |
-| `GET /pos/settings?businessId=` kökü | `languages: ["tr","en",…,"de","fr","ar"]` | Kasa dili olarak seçilebilenler |
+| `GET /pos/menu?businessId=` kökü | `contentLanguages: ["en","ru","uz","pl","ro","sr","nl","de","fr","ar","es"]` | Ad, açıklama ve soru metni bu dillerde yazılabilir |
+| `GET /pos/settings?businessId=` kökü | `languages: ["tr","en",…,"de","fr","ar","es"]` | Kasa dili olarak seçilebilenler |
 | `GET /pos/terminal` içindeki `settings` ve `GET /pos/terminal/settings` | `languages` | Terminalin açık dilleri, ilki varsayılan |
 
 Alan yoksa sunucu eskidir: `de`, `fr`, `ar` göndermeyin (`400`). Dil listesini ekrana sabit yazmak yerine bu alanlardan okuyun; adı bilinmeyen kodu kodun kendisiyle gösterin.
@@ -88,4 +88,4 @@ Terminal iki liste alır:
 
 **Hata dili.** Terminal her isteğe kasada seçilen dili `Accept-Language` başlığıyla koymalıdır (bugün panelin dilini gönderiyor). `tr, en, de, fr, es, ru, ar` için ileti o dilde döner; `nl, uz, pl, ro, sr` için sunucu çevirisi yoktur, Türkçe döner. Hata kodu ve durum kodu dile göre değişmez.
 
-**Rapor baskısı.** `language` alanı üç dili de alır. `de` ve `fr` kendi dilinde, `ar` İngilizce basılır (fiş yazıcısının harf tablosunda Arapça yoktur); yanıttaki `language` gerçekte basılan dildir.
+**Rapor baskısı.** `language` alanı üç dili de alır. `de`, `fr` ve `es` kendi dilinde, `ar` İngilizce basılır (fiş yazıcısının harf tablosunda Arapça yoktur); yanıttaki `language` gerçekte basılan dildir.

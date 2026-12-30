@@ -24,6 +24,12 @@ const sozluk: Record<string, string> = {
   "{ad} bu hesaptaki bütün oturumlarınızı kapattı. Yeniden giriş yapabilirsiniz.": "{ad} cerró todas sus sesiones en esta cuenta. Puede volver a iniciar sesión.",
   "{ad} şu cihazdaki oturumunuzu kapattı: {cihaz}. Yeniden giriş yapabilirsiniz.": "{ad} cerró su sesión en este dispositivo: {cihaz}. Puede volver a iniciar sesión.",
   "Çok fazla hatalı parola denendi. E-posta ve parolanızla giriş yapın ya da yarın yeniden deneyin.": "Demasiadas contraseñas incorrectas. Inicie sesión con su correo y contraseña o inténtelo mañana.",
+  "Bu kişinin telefon uygulamasından girişi durdurulmuş. Önce yeniden açın.": "El acceso desde la aplicación móvil está suspendido para esta persona. Actívelo de nuevo primero.",
+  "Telefon uygulamasından girişiniz durduruldu. Yöneticinize başvurun.": "Su acceso desde la aplicación móvil está suspendido. Contacte con su responsable.",
+  "Telefon uygulaması girişiniz durduruldu": "Se ha suspendido su acceso desde la aplicación móvil",
+  "Telefon uygulaması girişiniz açıldı": "Se ha restablecido su acceso desde la aplicación móvil",
+  "{ad} telefon uygulamasından girişinizi yeniden açtı.": "{ad} ha restablecido su acceso desde la aplicación móvil.",
+  "{ad} telefon uygulamasından girişinizi durdurdu. Tarayıcıdan girmeyi sürdürebilirsiniz.": "{ad} ha suspendido su acceso desde la aplicación móvil. Puede seguir entrando desde el navegador.",
 };
 
 export default sozluk;

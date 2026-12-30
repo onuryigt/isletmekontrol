@@ -63,6 +63,8 @@ describe('adresteki gizli değerler', () => {
       '/public/mutabakat/:token',
       '/public/mutabakat/:token/answer',
       '/public/mutabakat/:token/pdf',
+      '/public/rezervasyon/istek/:ref',
+      '/public/rezervasyon/istek/:ref/cancel',
     ]);
   });
 
@@ -86,6 +88,9 @@ describe('adresteki gizli değerler', () => {
       '/pos/images/:accountId/:file',
       '/pos/qr/m/:slug',
       '/pos/slides/files/:accountId/:file',
+      // İşletmenin herkese verdiği rezervasyon sayfası.
+      '/public/rezervasyon/:token',
+      '/public/rezervasyon/:token/slots',
     ]);
   });
 

@@ -134,6 +134,7 @@ Yanıta `loyalty` eklenir; `total` üyenin kampanyalarıyla hesaplanır, puan d�
 ```
 
 - `loyalty` yalnız `member: true` ile (ve fiyat gösteriliyorsa) gelir. `paid: true`: adisyon kapandı, kasaya gitmesi gerekmez. `remaining: 0` ama `paid: false`: işletme adisyonu elle kapatıyor.
+- **Sipariş takibi** (`POST /pos/qr/kiosk/track`): üyenin siparişinde, fiyat gösteriliyorsa, yanıta güncel ödeme eklenir: `"payment": { "amount": 3000, "points": 3000, "remaining": 0, "paid": true, "refunded": 0 }`. Kasada sonradan alınan ödeme, silinen puan ödemesi ve iade (`refunded`) burada görünür; `status` mutfak aşamasıdır, ödemeyi anlatmaz. `payment: null`: adisyon iptal edildi ya da başka hesapla birleşti, tutar göstermeyin. Alan hiç yoksa sipariş üyesizdir, fiyat gizlidir ya da sunucu eskidir; ilk yanıttaki `loyalty` güncel sayılmaz.
 - Yanıt kaybolursa **aynı `requestId` ve aynı gövdeyle** yineleyin: puan ikinci kez düşmez, kayıtlı sonuç döner.
 - Giriş tek siparişte kullanılır.
 - Adisyonda üye ve puan ödemesi görünür. Ödeme kasada iptal edilirse puan üyeye döner.

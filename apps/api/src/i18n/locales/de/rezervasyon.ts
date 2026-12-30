@@ -25,6 +25,19 @@ const dict: Record<string, string> = {
   "Paket adisyonuna rezervasyon bağlanmaz.": "Eine Reservierung kann nicht mit einem Lieferbeleg verknüpft werden.",
   "\"{masa}\" masasına bağlı rezervasyon var (toplam {sayi}, en yakını {gun} {saat}). Önce rezervasyonlara başka masa verin ya da onları iptal edin.": "Mit „{masa}“ sind Reservierungen verknüpft (insgesamt {sayi}, die nächste am {gun} um {saat}). Verlegen Sie die Reservierungen zuerst an einen anderen Tisch oder stornieren Sie sie.",
   "Misafir kartı bu sırada değişti. Yeniden deneyin.": "Die Gästekarte wurde inzwischen geändert. Versuchen Sie es erneut.",
+  "Rezervasyon bağlantısı geçersiz.": "Der Reservierungslink ist ungültig.",
+  "İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.": "Die Online-Reservierung ist derzeit geschlossen. Bitte rufen Sie den Betrieb an.",
+  "Ayarlar bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "Die Einstellungen wurden inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
+  "İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.": "Online können höchstens {n} Personen reserviert werden. Größere Gruppen rufen bitte den Betrieb an.",
+  "Onay bekleyen çok sayıda istek var. Yanıtı bekleyin ya da işletmeyi arayın.": "Es warten zu viele Anfragen auf Bestätigung. Warten Sie auf eine Antwort oder rufen Sie den Betrieb an.",
+  "Bu saat artık uygun değil. Başka bir saat seçin.": "Diese Uhrzeit ist nicht mehr verfügbar. Wählen Sie eine andere.",
+  "Yeni rezervasyon isteği: {şube}": "Neue Reservierungsanfrage: {şube}",
+  "Misafir rezervasyonunu iptal etti: {şube}": "Gast hat die Reservierung storniert: {şube}",
+  "{ad}, {gün} {saat}, {n} kişi": "{ad}, {gün} {saat}, {n} Personen",
+  "Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.": "Diese Reservierung kann hier nicht mehr storniert werden. Bitte rufen Sie den Betrieb an.",
+  "Geçerli bir telefon girin.": "Geben Sie eine gültige Telefonnummer ein.",
+  "Adınızı girin (en çok 60 harf).": "Geben Sie Ihren Namen ein (höchstens 60 Zeichen).",
+  "Telefonunuzu girin.": "Geben Sie Ihre Telefonnummer ein.",
 };
 
 export default dict;

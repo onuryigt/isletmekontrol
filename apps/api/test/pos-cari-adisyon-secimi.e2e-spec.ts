@@ -99,6 +99,26 @@ describe('Caride adisyon seçerek kapatma', () => {
     await sheet(id);
   });
 
+  it('borcun tamamı indirimle silinir: açıklama ister, kasaya para yazmaz, tekrarı ve geri alması tutar',async () => {
+    const id = await party(), a = await buy(id), b = await buy(id);
+    expect((await k.M().get('/pos/accounts/' + id).expect(200)).body.account).toMatchObject({ canDiscount: true, fullDiscount: true });
+    const session = (await k.M().get('/pos/day-end').expect(200)).body.session.id;
+    const cash = () => query("SELECT coalesce(sum(amount),0)::int AS n FROM pos_account_entries WHERE drawer_session_id=$1 AND kind='COLLECTION' AND method='CASH'", [session]);
+    const before = await cash();
+    const body = pay(30000, { discount: 30000, method: 'CASH', sessionId: session, tickets: [{ id: a.id }] });
+    expect(await collect(id, body, 400)).toMatchObject({ code: 'COLLECTION_NOTE_REQUIRED' });
+    expect(await collect(id, { ...body, discount: 30001, note: 'Fazla' }, 400)).toMatchObject({ statusCode: 400 });
+    const full = { ...body, note: 'Uzlaşıldı, silindi' };
+    expect(await collect(id, full)).toMatchObject({ net: 0, discount: 30000, account: { balance: -30000 }, matching: { tickets: [{ id: a.id, amount: 30000, remaining: 0, closed: true }] } });
+    expect(await collect(id, full)).toMatchObject({ duplicate: true, net: 0, discount: 30000 });
+    expect(await left(id)).toEqual([[b.number, 30000, 'OPEN']]);
+    expect(await cash()).toEqual(before);
+    expect((await k.M().get('/pos/accounts/requests/' + full.clientRequestId).expect(200)).body).toMatchObject({ recorded: true, kind: 'COLLECTION', amount: 30000, discount: 30000, net: 0, method: 'CASH' });
+    await post(`${id}/collections/${full.clientRequestId}/reverse`, { reason: 'Yanlış cari' }).expect(200);
+    expect(await left(id)).toEqual([[a.number, 30000, 'OPEN'], [b.number, 30000, 'OPEN']]);
+    expect(await cash()).toEqual(before);
+  });
+
   it('aynı borcu iki kasa aynı anda kapatamaz; tekrar gönderilen tahsilat bir kez eşleşir', async () => {
     for (let i = 0; i < 4; i++) {
       const id = await party(), a = await buy(id);

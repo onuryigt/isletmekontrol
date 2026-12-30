@@ -11,6 +11,7 @@ import { SectionCard, StatusBadge } from '../../../components/ui';
 import { currentLocale, t, tx } from '../../../i18n';
 import { fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { draggingSx, useSortable } from '../pos/Sortable';
 import { type Content, type ContentKind, type Features, isoTime, KEYS, localTime, type Overview } from './appAdmin';
 import { AppImageField } from './AppMedia';
 import { ContentPreview } from './AppPreview';
@@ -123,6 +124,68 @@ function ContentDialog({ businessId, business, kind, initial, features, nextOrde
   );
 }
 
+/** Bir türün listesi: tutamaçla ya da oklarla sıralanır. */
+function ContentRows({ kind, rows, canOrder, onOrder, onEdit, onRemove }: { kind: ContentKind; rows: Content[]; canOrder: boolean; onOrder(ids: string[]): Promise<unknown>; onEdit(r: Content): void; onRemove(r: Content): void }) {
+  const now = Date.now();
+  const state = (c: Content): [string, boolean] => (!c.active ? [t('Kapalı|anahtar'), false] : c.startsAt && new Date(c.startsAt).getTime() > now ? [t('Bekliyor'), false] : c.endsAt && new Date(c.endsAt).getTime() <= now ? [t('Süresi doldu'), false] : [t('Yayında'), true]);
+  const counted = kind === 'STORY' || kind === 'POPUP';
+  const orderable = canOrder && rows.length > 1;
+  const [saving, setSaving] = useState(false);
+  const order = (ids: string[]) => { setSaving(true); return onOrder(ids).finally(() => setSaving(false)); };
+  const sort = useSortable({ items: rows, getId: (r) => r.id, getLabel: (r) => r.title, onReorder: order, disabled: !orderable || saving });
+  const shift = (i: number, by: number) => {
+    const ids = rows.map((x) => x.id);
+    ids.splice(i + by, 0, ...ids.splice(i, 1));
+    void order(ids).catch(() => undefined);
+  };
+  const badge = (r: Content) => <StatusBadge status={state(r)[1] ? 'ontrack' : 'info'} label={state(r)[0]} />;
+  const period = (r: Content) => `${r.startsAt ? fmtDateTime(r.startsAt) : t('hemen')} – ${r.endsAt ? fmtDateTime(r.endsAt) : t('süresiz')}`;
+  const name = (r: Content) => r.title + (kind === 'STORY' ? t(' · {n} kare', { n: fmtNumber(r.frames?.length ?? 0) }) : '');
+  const actions = (r: Content, i: number, handle?: boolean) => (
+    <>
+      {orderable && (
+        <>
+          {handle && sort.handle(r)}
+          <IconButton sx={{ width: 44, height: 44 }} disabled={saving || i === 0} aria-label={t('{ad}: yukarı taşı', { ad: r.title })} onClick={() => shift(i, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
+          <IconButton sx={{ width: 44, height: 44 }} disabled={saving || i === rows.length - 1} aria-label={t('{ad}: aşağı taşı', { ad: r.title })} onClick={() => shift(i, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
+        </>
+      )}
+      <Button sx={touch} aria-label={t('{ad}: düzenle', { ad: r.title })} onClick={() => onEdit(r)}>{t('Düzenle')}</Button>
+      <Button color="error" sx={touch} aria-label={t('{ad}: sil', { ad: r.title })} onClick={() => onRemove(r)}>{t('Sil')}</Button>
+    </>
+  );
+  const label = t('{KIND_LABEL} listesi', { KIND_LABEL: t(KIND_LABEL[kind]) });
+  return (
+    <>
+      <ResponsiveTable label={label} rows={sort.ordered} rowKey={(r) => r.id} card={(r, i) => ({ title: name(r), badge: badge(r), row: orderable ? sort.rowProps(r) : undefined, fields: [counted && { label: t('Görüntülenme'), value: fmtNumber(r.viewCount) }, { label: t('Yayın'), value: period(r) }], actions: actions(r, i, true) })}>
+        <Table size="small" aria-label={label}>
+          <TableHead>
+            <TableRow>
+              <TableCell>{t('Başlık')}</TableCell>
+              <TableCell>{t('Durum')}</TableCell>
+              <TableCell>{t('Yayın')}</TableCell>
+              {counted && <TableCell align="right">{t('Görüntülenme')}</TableCell>}
+              <TableCell align="right">{t('İşlem|eylem')}</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {sort.ordered.map((r, i) => (
+              <TableRow key={r.id} {...(orderable ? sort.rowProps(r) : {})} sx={draggingSx}>
+                <TableCell sx={{ overflowWrap: 'anywhere' }}>{orderable && sort.handle(r)}{name(r)}</TableCell>
+                <TableCell>{badge(r)}</TableCell>
+                <TableCell>{period(r)}</TableCell>
+                {counted && <TableCell align="right">{fmtNumber(r.viewCount)}</TableCell>}
+                <TableCell align="right" sx={{ whiteSpace: { md: 'nowrap' } }}>{actions(r, i)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </ResponsiveTable>
+      {orderable && sort.live}
+    </>
+  );
+}
+
 export function ContentsTab({ businessId, data }: { businessId: string; data: Overview }) {
   const [edit, setEdit] = useState<{ kind: ContentKind; item: Content | null } | null>(null);
   const [removing, setRemoving] = useState<Content | null>(null);
@@ -131,67 +194,19 @@ export function ContentsTab({ businessId, data }: { businessId: string; data: Ov
   const f = data.features;
   const kinds: ContentKind[] = [...(f?.intro ? ['INTRO' as const] : []), 'STORY', 'SLIDER', 'POPUP', ...(f?.articles ? ['ARTICLE' as const] : [])];
   const listOf = (kind: ContentKind) => (kind === 'INTRO' ? data.intro ?? [] : kind === 'ARTICLE' ? data.articles ?? [] : data.contents.filter((c) => c.kind === kind));
-  const now = Date.now();
-  const state = (c: Content): [string, boolean] => (!c.active ? [t('Kapalı|anahtar'), false] : c.startsAt && new Date(c.startsAt).getTime() > now ? [t('Bekliyor'), false] : c.endsAt && new Date(c.endsAt).getTime() <= now ? [t('Süresi doldu'), false] : [t('Yayında'), true]);
-  const shift = (kind: ContentKind, i: number, by: number) => {
-    const ids = listOf(kind).map((x) => x.id);
-    ids.splice(i + by, 0, ...ids.splice(i, 1));
-    sort.mutate({ kind, ids });
-  };
   return (
     <Stack spacing={2} data-tour="k-mobil-icerik">
       <ErrorAlert error={sort.error} />
       {kinds.map((kind) => {
         const rows = listOf(kind);
-        const counted = kind === 'STORY' || kind === 'POPUP';
-        const orderable = !!f && ORDERED.includes(kind) && rows.length > 1;
         const full = kind === 'INTRO' && rows.filter((r) => r.active).length >= INTRO_LIMIT;
-        const badge = (r: Content) => <StatusBadge status={state(r)[1] ? 'ontrack' : 'info'} label={state(r)[0]} />;
-        const period = (r: Content) => `${r.startsAt ? fmtDateTime(r.startsAt) : t('hemen')} – ${r.endsAt ? fmtDateTime(r.endsAt) : t('süresiz')}`;
-        const name = (r: Content) => r.title + (kind === 'STORY' ? t(' · {n} kare', { n: fmtNumber(r.frames?.length ?? 0) }) : '');
-        const actions = (r: Content, i: number) => (
-          <>
-            {orderable && (
-              <>
-                <IconButton sx={{ width: 44, height: 44 }} disabled={sort.isPending || i === 0} aria-label={t('{ad}: yukarı taşı', { ad: r.title })} onClick={() => shift(kind, i, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
-                <IconButton sx={{ width: 44, height: 44 }} disabled={sort.isPending || i === rows.length - 1} aria-label={t('{ad}: aşağı taşı', { ad: r.title })} onClick={() => shift(kind, i, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
-              </>
-            )}
-            <Button sx={touch} aria-label={t('{ad}: düzenle', { ad: r.title })} onClick={() => setEdit({ kind, item: r })}>{t('Düzenle')}</Button>
-            <Button color="error" sx={touch} aria-label={t('{ad}: sil', { ad: r.title })} onClick={() => { del.reset(); setRemoving(r); }}>{t('Sil')}</Button>
-          </>
-        );
-        const label = t('{KIND_LABEL} listesi', { KIND_LABEL: t(KIND_LABEL[kind]) });
         return (
           <SectionCard key={kind} title={t(SECTIONS[kind][0])} subtitle={t(SECTIONS[kind][1])} action={<Button variant="outlined" sx={touch} onClick={() => setEdit({ kind, item: null })}>{t('Ekle')}</Button>}>
             {full && <Alert severity="info" sx={{ mb: 1 }}>{t('5 tanıtım görseli yayında. Yenisini yayınlamak için birini kapatın.')}</Alert>}
             {rows.length === 0 ? (
               <Typography variant="body2" color="text.secondary">{t('Henüz yok.')}</Typography>
             ) : (
-              <ResponsiveTable label={label} rows={rows} rowKey={(r) => r.id} card={(r, i) => ({ title: name(r), badge: badge(r), fields: [counted && { label: t('Görüntülenme'), value: fmtNumber(r.viewCount) }, { label: t('Yayın'), value: period(r) }], actions: actions(r, i) })}>
-                <Table size="small" aria-label={label}>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>{t('Başlık')}</TableCell>
-                      <TableCell>{t('Durum')}</TableCell>
-                      <TableCell>{t('Yayın')}</TableCell>
-                      {counted && <TableCell align="right">{t('Görüntülenme')}</TableCell>}
-                      <TableCell align="right">{t('İşlem|eylem')}</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {rows.map((r, i) => (
-                      <TableRow key={r.id}>
-                        <TableCell sx={{ overflowWrap: 'anywhere' }}>{name(r)}</TableCell>
-                        <TableCell>{badge(r)}</TableCell>
-                        <TableCell>{period(r)}</TableCell>
-                        {counted && <TableCell align="right">{fmtNumber(r.viewCount)}</TableCell>}
-                        <TableCell align="right" sx={{ whiteSpace: { md: 'nowrap' } }}>{actions(r, i)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </ResponsiveTable>
+              <ContentRows kind={kind} rows={rows} canOrder={!!f && ORDERED.includes(kind)} onOrder={(ids) => sort.mutateAsync({ kind, ids })} onEdit={(item) => setEdit({ kind, item })} onRemove={(r) => { del.reset(); setRemoving(r); }} />
             )}
           </SectionCard>
         );

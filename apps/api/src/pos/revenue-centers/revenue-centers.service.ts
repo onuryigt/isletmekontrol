@@ -7,6 +7,7 @@ import { audit } from '../../audit/audit';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { coveredBranch } from '../../finance/finance-common';
 import { tmsg } from '../../i18n/msg';
+import { branchStaff } from '../discount-staff';
 import { PosEventsService } from '../events.service';
 import type { CreateRevenueCenterDto, UpdateRevenueCenterDto } from './revenue-centers.dto';
 
@@ -33,8 +34,10 @@ export class RevenueCentersService {
 
   list(access: Access, branchId: string) {
     return this.db.run(access, async (tx) => {
-      await coveredBranch(tx, access, branchId, ['POS_MANAGE']);
-      return { limit: MAX_CENTERS, centers: await this.views(tx, branchId) };
+      const branch = await coveredBranch(tx, access, branchId, ['POS_MANAGE']);
+      // `people` alanı sunucunun kişi bağını desteklediğini de söyler.
+      const people = await branchStaff(tx, { branchId, businessId: branch.businessId });
+      return { limit: MAX_CENTERS, people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
     });
   }
 
@@ -53,11 +56,23 @@ export class RevenueCentersService {
     return this.change(access, branchId, async (tx, centers) => {
       const center = this.find(centers, id);
       if (dto.name !== undefined) this.freeName(centers.filter((c) => c.id !== id), dto.name);
-      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder } });
+      if (dto.memberIds) await this.setMembers(tx, access, center, dto.memberIds);
+      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds } });
       if (dto.name !== undefined && dto.name !== center.name)
         await audit(tx, access, { action: 'pos.revenue_center_updated', entityType: 'BRANCH', entityId: branchId, meta: { centerId: id, before: center.name, after: dto.name } });
       return this.one(tx, branchId, id);
     });
+  }
+
+  /** Yeni eklenen kişi bu şubede çalışıyor olmalıdır; sonradan ayrılmış kayıtlı kişi listeyi kilitlemez. */
+  private async setMembers(tx: Tx, access: Access, center: PosRevenueCenter, ids: string[]) {
+    const added = ids.filter((x) => !center.memberIds.includes(x));
+    const removed = center.memberIds.filter((x) => !ids.includes(x));
+    if (!added.length && !removed.length) return;
+    const branch = await tx.branch.findUniqueOrThrow({ where: { id: center.branchId }, select: { businessId: true } });
+    const staff = new Map((await branchStaff(tx, { branchId: center.branchId, businessId: branch.businessId })).map((p) => [p.membershipId, p.name]));
+    if (added.some((x) => !staff.has(x))) throw new BadRequestException({ statusCode: 400, code: 'POS_REVENUE_CENTER_MEMBER_INVALID', message: tmsg('Seçilen kişi bu şubede çalışmıyor.') });
+    await audit(tx, access, { action: 'pos.revenue_center_members_updated', entityType: 'BRANCH', entityId: center.branchId, meta: { centerId: center.id, name: center.name, addedMembers: added, removedMembers: removed } });
   }
 
   /** Merkez silinmez: eski satışları adıyla kalır, bölümleri ve cihazları merkezsiz olur. */
@@ -111,12 +126,14 @@ export class RevenueCentersService {
 
   private async views(tx: Tx, branchId: string) {
     const select = { id: true, name: true, revenueCenterId: true };
-    const [centers, areas, terminals] = await Promise.all([
-      centersOf(tx, branchId),
+    const centers = await centersOf(tx, branchId);
+    const [members, areas, terminals] = await Promise.all([
+      tx.membership.findMany({ where: { id: { in: [...new Set(centers.flatMap((c) => c.memberIds))] }, status: 'ACTIVE' }, select: { id: true, user: { select: { fullName: true } } } }),
       tx.posArea.findMany({ where: { branchId, archivedAt: null, revenueCenterId: { not: null } }, orderBy: ORDER, select }),
       tx.posTerminal.findMany({ where: { branchId, revokedAt: null, revenueCenterId: { not: null } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select }),
     ]);
     const linked = (rows: typeof areas, id: string) => rows.filter((r) => r.revenueCenterId === id).map((r) => ({ id: r.id, name: r.name }));
-    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, areas: linked(areas, c.id), terminals: linked(terminals, c.id) }));
+    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, areas: linked(areas, c.id), terminals: linked(terminals, c.id),
+      members: members.filter((m) => c.memberIds.includes(m.id)).map((m) => ({ id: m.id, name: m.user.fullName })).sort((a, b) => a.name.localeCompare(b.name, 'tr')) }));
   }
 }

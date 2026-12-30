@@ -104,7 +104,7 @@ export class PosAccountsService {
 
   /** Panelin cari sayfası: açık adisyonlar ve kişinin buradan yapabilecekleri. */
   async panelSheet(ctx: StaffCtx, id: string) {
-    return { ...await this.openTickets(ctx, id), methods: PANEL_COLLECT_METHODS.map((key) => ({ key, label: labelText(COLLECT_METHOD_LABEL[key]) })), canDiscount: this.canDiscount(ctx), canReverseCollection: this.canReverse(ctx) };
+    return { ...await this.openTickets(ctx, id), methods: PANEL_COLLECT_METHODS.map((key) => ({ key, label: labelText(COLLECT_METHOD_LABEL[key]) })), canDiscount: this.canDiscount(ctx), fullDiscount: this.canDiscount(ctx), canReverseCollection: this.canReverse(ctx) };
   }
 
   private branch(ctx: StaffCtx) {
@@ -201,7 +201,7 @@ export class PosAccountsService {
       const saleOf = await saleIdsOf(tx, entries.map((e) => e.ticketId));
       const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: ctx.businessId }, select: { qrTopUp: true } });
       const { topUpAmounts = DEFAULT_SETTINGS.topUpAmounts, topUpDefault = null } = readLayer((await tx.posSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } }))?.settings);
-      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, topUpOptions: { amounts: topUpAmounts, default: topUpDefault }, canDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0, await entryMatches(tx, id, await loadBook(tx, id))), truncated: total > entries.length, ...await this.collectFlags(tx, ctx) };
+      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, topUpOptions: { amounts: topUpAmounts, default: topUpDefault }, canDiscount: this.canDiscount(ctx), fullDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0, await entryMatches(tx, id, await loadBook(tx, id))), truncated: total > entries.length, ...await this.collectFlags(tx, ctx) };
     });
   }
 
@@ -290,8 +290,10 @@ export class PosAccountsService {
       this.requireTill(ctx, dto.method);
       const discount = dto.discount ?? 0;
       if (discount && !this.canDiscount(ctx)) throw new ForbiddenException('Tahsilat indirimi için indirim ve onay yetkisi gerekli.');
-      if (discount >= dto.amount) throw new BadRequestException('İndirim tutardan küçük olmalı.');
+      if (discount > dto.amount) throw new BadRequestException(tmsg('İndirim tutardan büyük olamaz.'));
       const net = dto.amount - discount;
+      // Para alınmadan silinen borcun nedeni kayıtta durmalı.
+      if (!net && !dto.note?.trim()) throw new BadRequestException({ statusCode: 400, code: 'COLLECTION_NOTE_REQUIRED', message: tmsg('Borcun tamamı silinecekse not yazın.') });
       const picks = dto.tickets ?? [];
       if (new Set(picks.map((t) => t.id.toLowerCase())).size !== picks.length || picks.reduce((a, t) => a + (t.amount ?? 0), 0) > dto.amount) {
         throw new BadRequestException({ statusCode: 400, code: 'ACCOUNT_SELECTION_INVALID', message: tmsg('Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.') });
@@ -311,7 +313,7 @@ export class PosAccountsService {
       const now = new Date();
       const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
       const entryId = dto.clientRequestId ?? randomUUID();
-      const cashLimit = dto.method === 'CASH' ? await this.collectedCash(tx, ctx, p.id, entryId, net, new Date(`${day}T00:00:00.000Z`)) : null;
+      const cashLimit = net && dto.method === 'CASH' ? await this.collectedCash(tx, ctx, p.id, entryId, net, new Date(`${day}T00:00:00.000Z`)) : null;
       const e = await tx.posAccountEntry.create({
         data: {
           id: entryId,

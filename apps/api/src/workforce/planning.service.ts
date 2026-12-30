@@ -419,9 +419,9 @@ export class PlanningService {
       await this.loadBusiness(tx, dto.businessId);
       if (!access.coversBusiness('BUSINESS_UPDATE', dto.businessId)) throw new ForbiddenException('Bu işletmenin planlama kurallarını düzenleme yetkiniz yok.');
       const before = await tx.planningRule.findUnique({ where: { businessId: dto.businessId } });
-      // Haftalık kipi bilmeyen ekran alanı göndermez; kayıtlı kip korunur.
-      const weeklyMode = dto.weeklyMode ?? ruleValues(before).weeklyMode;
-      const data = { minRestHours: dto.minRestHours, restMode: dto.restMode, maxConsecutiveDays: dto.maxConsecutiveDays ?? null, consecutiveMode: dto.consecutiveMode, weeklyMode, updatedById: access.userId };
+      // Haftalık ya da günlük kipi bilmeyen ekran alanı göndermez; kayıtlı kip korunur.
+      const { weeklyMode, dailyMode } = { ...ruleValues(before), ...(dto.weeklyMode && { weeklyMode: dto.weeklyMode }), ...(dto.dailyMode && { dailyMode: dto.dailyMode }) };
+      const data = { minRestHours: dto.minRestHours, restMode: dto.restMode, maxConsecutiveDays: dto.maxConsecutiveDays ?? null, consecutiveMode: dto.consecutiveMode, weeklyMode, dailyMode, updatedById: access.userId };
       const row = await tx.planningRule.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, ...data }, update: data });
       await audit(tx, access, { action: 'planning_rule.updated', entityType: 'PLANNING_RULE', entityId: row.id, meta: { businessId: dto.businessId, before: ruleValues(before), after: ruleValues(row) } });
       return { businessId: dto.businessId, saved: true, canManage: true, defaults: DEFAULT_PLANNING_RULES, ...ruleValues(row) };

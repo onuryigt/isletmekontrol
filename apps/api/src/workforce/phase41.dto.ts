@@ -331,6 +331,8 @@ export class UpdatePlanningRulesDto {
   @IsIn(PLANNING_MODES) consecutiveMode: (typeof PLANNING_MODES)[number];
   /** Haftalık sınır aşılınca uyar ya da engelle; verilmezse kayıtlı kip kalır. */
   @IsOptional() @IsIn(PLANNING_MODES) weeklyMode?: (typeof PLANNING_MODES)[number];
+  /** Günlük sınır aşılınca uyar ya da engelle; verilmezse kayıtlı kip kalır. */
+  @IsOptional() @IsIn(PLANNING_MODES) dailyMode?: (typeof PLANNING_MODES)[number];
 }
 
 export class StaffingGapsQueryDto {

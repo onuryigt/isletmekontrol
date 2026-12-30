@@ -39,6 +39,8 @@ export interface PlatformViewState {
   sessionId: string;
   /** Yönetici bir personelin gözünden bakıyorsa o kişinin adı; destek ekibinin görüntülemesinde yoktur. */
   memberName?: string;
+  /** Destek görüntülemesi tek işletmeyle sınırlıysa o işletmenin adı. */
+  businessName?: string;
 }
 
 type SavedView = { view: PlatformViewState | null; ended: { member: boolean } | null };

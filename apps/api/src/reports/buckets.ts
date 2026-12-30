@@ -1,14 +1,14 @@
 /**
- * Raporları haftalara ya da aylara bölme (saf mantık). Hafta pazartesi
+ * Raporları haftalara, aylara ya da yıllara bölme (saf mantık). Hafta pazartesi
  * başlar. Rapor aralığının kenarındaki dönemler aralığa göre kırpılır:
  * dönemin `from`/`to` günleri raporun içinde kalan kısmıdır.
  */
 import { formatDayRange } from '../notifications/format';
 
-export type BucketSize = 'day' | 'week' | 'month';
+export type BucketSize = 'day' | 'week' | 'month' | 'year';
 
 export interface Bucket {
-  /** Hafta: pazartesinin tarihi; ay: "YYYY-MM". */
+  /** Hafta: pazartesinin tarihi; ay: "YYYY-MM"; yıl: "YYYY". */
   key: string;
   label: string;
   from: string;
@@ -27,6 +27,7 @@ export function weekStart(day: Date): Date {
 export function bucketKey(day: string, size: BucketSize): string {
   if (size === 'day') return day;
   if (size === 'month') return day.slice(0, 7);
+  if (size === 'year') return day.slice(0, 4);
   return iso(weekStart(new Date(`${day}T00:00:00.000Z`)));
 }
 
@@ -38,13 +39,16 @@ export function buckets(firstDay: Date, lastDay: Date, size: BucketSize): Bucket
     let end: Date;
     if (size === 'day') end = cur;
     else if (size === 'week') end = new Date(weekStart(cur).getTime() + 6 * DAY);
+    else if (size === 'year') end = new Date(Date.UTC(cur.getUTCFullYear(), 11, 31));
     else end = new Date(Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() + 1, 0));
     if (end.getTime() > lastDay.getTime()) end = lastDay;
     const key = bucketKey(iso(cur), size);
     const label =
       size === 'month'
         ? new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(cur)
-        : formatDayRange(cur, end);
+        : size === 'year'
+          ? key
+          : formatDayRange(cur, end);
     out.push({ key, label, from: iso(cur), to: iso(end) });
     cur = new Date(end.getTime() + DAY);
   }

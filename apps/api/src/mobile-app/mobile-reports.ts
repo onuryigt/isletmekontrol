@@ -126,13 +126,13 @@ const PAYMENTS = (businessId: string, tz: string, from: string, to: string) => P
 
 /** Dönemde uygulamayı kullanan üye (tekil). Gruplarda da tekildir: günlerin toplamı değildir. */
 export async function activeMembers(tx: Tx, businessId: string, from: string, to: string, size?: BucketSize): Promise<Map<string, number>> {
-  const key = size === 'month' ? Prisma.sql`to_char(day, 'YYYY-MM')` : size === 'week' ? Prisma.sql`date_trunc('week', day)::date::text` : size === 'day' ? Prisma.sql`day::text` : Prisma.sql`'all'`;
+  const key = size === 'year' ? Prisma.sql`to_char(day, 'YYYY')` : size === 'month' ? Prisma.sql`to_char(day, 'YYYY-MM')` : size === 'week' ? Prisma.sql`date_trunc('week', day)::date::text` : size === 'day' ? Prisma.sql`day::text` : Prisma.sql`'all'`;
   const rows = await tx.$queryRaw<{ key: string; n: number }[]>(Prisma.sql`SELECT ${key} AS key, COUNT(DISTINCT member_id)::int AS n FROM mobile_activity_days
     WHERE business_id = ${businessId}::uuid AND ${range(Prisma.sql`day`, from, to)} GROUP BY 1`);
   return new Map(rows.map((r) => [r.key, r.n]));
 }
 
-/** Günleri gün, hafta ya da aya toplar. Kenardaki hafta ve ay dönemin içinde kalan kısmıdır. */
+/** Günleri gün, hafta, ay ya da yıla toplar. Kenardaki hafta, ay ve yıl dönemin içinde kalan kısmıdır. */
 export async function groupFigures(tx: Tx, businessId: string, daily: DayFigures[], size: BucketSize) {
   const first = daily[0].day;
   const last = daily[daily.length - 1].day;

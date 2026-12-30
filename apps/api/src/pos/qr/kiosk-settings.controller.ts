@@ -4,7 +4,7 @@ import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { adminScope, type BranchScope } from '../delivery/settings';
-import { readKiosk, writeKiosk } from './kiosk-settings';
+import { kioskChoices, readKiosk, writeKiosk } from './kiosk-settings';
 import { KioskSettingsDto } from './kiosk-settings.dto';
 
 const Branch = () => Param('branchId', new ParseUUIDPipe());
@@ -23,6 +23,8 @@ export class KioskSettingsController {
   }
   @Get()
   read(@CurrentAccess() a: Access, @Branch() id: string) { return this.run(a, id, readKiosk); }
+  @Get('choices')
+  choices(@CurrentAccess() a: Access, @Branch() id: string) { return this.run(a, id, kioskChoices); }
   @Put()
   write(@CurrentAccess() a: Access, @Branch() id: string, @Body() dto: KioskSettingsDto) { return this.run(a, id, (tx, s) => writeKiosk(tx, s, a, dto)); }
 }

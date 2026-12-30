@@ -31,9 +31,11 @@ export const MAX_SLIDE_VIDEO_BYTES = 25 * 1024 * 1024;
 const videoLimit = () => Math.min(MAX_SLIDE_VIDEO_BYTES, (operatingSettings()?.slideVideoMb ?? 25) * 1024 * 1024);
 export const SLIDE_DURATION = { min: 1, max: 300, default: 5 };
 /** k-cihaz: slaydın döndüğü ekran. Kardo'da kiosk slider ayrı uçtur; bizde tek slayt iki ekranda da dönebilir. */
-export const SLIDE_SCREENS = ['PAY', 'KIOSK', 'BOTH'] as const;
+export const SLIDE_SCREENS = ['PAY', 'KIOSK', 'BOTH', 'QR'] as const;
 export type SlideScreen = (typeof SLIDE_SCREENS)[number];
-const screensFor = (target: 'PAY' | 'KIOSK') => [target, 'BOTH'];
+const screensFor = (target: 'PAY' | 'KIOSK' | 'QR') => (target === 'QR' ? ['QR'] : [target, 'BOTH']);
+/** QR menüdeki afiş: misafirin telefonunda video oynatılmaz. */
+const bannerVideo = () => bad('POS_SLIDE_TYPE', tmsg('QR menü afişi video olamaz; görsel ya da ürün kartı seçin.'));
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = /^pos-slides\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm)$/i;
 const MIME: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm' };
@@ -85,7 +87,7 @@ export interface SlideInput {
 }
 
 /** Şu an gösterilen slaytlar (müşteri ekranı): arşivde değil, zaman aralığında, şubeye uygun; ürün kartında fiyat canlı. */
-export async function activeSlides(tx: Tx, businessId: string, branchId: string, now = new Date(), target: 'PAY' | 'KIOSK' = 'PAY') {
+export async function activeSlides(tx: Tx, businessId: string, branchId: string, now = new Date(), target: 'PAY' | 'KIOSK' | 'QR' = 'PAY') {
   const rows = await tx.posSlide.findMany({
     where: {
       businessId,
@@ -190,7 +192,7 @@ export class PosSlidesService {
       const rows = await tx.posSlide.findMany({ where: { businessId, ...(archived ? {} : { archivedAt: null }) }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }, { sortOrder: 'asc' }, { createdAt: 'asc' }] });
       const products = await productsOf(tx, rows, null);
       const now = new Date();
-      return { slides: rows.map((r) => slideView(r, products, now)), limits: { imageBytes: MAX_SLIDE_IMAGE_BYTES, videoBytes: videoLimit(), durationSec: SLIDE_DURATION } };
+      return { slides: rows.map((r) => slideView(r, products, now)), screens: SLIDE_SCREENS, limits: { imageBytes: MAX_SLIDE_IMAGE_BYTES, videoBytes: videoLimit(), durationSec: SLIDE_DURATION } };
     });
   }
 
@@ -213,6 +215,7 @@ export class PosSlidesService {
     if (!file || !file.buffer?.length) throw bad('POS_SLIDE_FILE', tmsg('Dosya zorunludur.'));
     const type = detectSlideFile(file.buffer);
     if (!type) throw bad('POS_SLIDE_TYPE', tmsg('Yalnızca JPEG, PNG, WebP görsel ya da MP4, WebM video yüklenebilir.'));
+    if (type.kind === 'VIDEO' && dto.screen === 'QR') throw bannerVideo();
     const size = Math.max(file.size, file.buffer.length);
     if (type.kind === 'IMAGE' && size > MAX_SLIDE_IMAGE_BYTES) throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Görsel en fazla 2 MB olabilir.' });
     const max = videoLimit();
@@ -248,6 +251,7 @@ export class PosSlidesService {
       const data: Prisma.PosSlideUpdateInput = { ...this.times(dto.startsAt, dto.endsAt, s) };
       if (dto.title !== undefined) data.title = dto.title || null;
       if (dto.durationSec !== undefined) data.durationSec = dto.durationSec;
+      if (dto.screen === 'QR' && s.kind === 'VIDEO') throw bannerVideo();
       if (dto.screen !== undefined) data.screen = dto.screen;
       if (dto.branchId !== undefined) data.branchId = dto.branchId;
       if (dto.archived !== undefined) data.archivedAt = dto.archived ? (s.archivedAt ?? new Date()) : null;

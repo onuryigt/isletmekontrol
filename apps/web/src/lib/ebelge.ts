@@ -134,6 +134,9 @@ export interface ReadDraftLine {
   discount: number;
   barcode?: string | null;
   sellerCode?: string | null;
+  withholdingCode?: string | null;
+  withholdingRate?: number | null;
+  exemptionCode?: string | null;
 }
 
 export interface ReadDraft {

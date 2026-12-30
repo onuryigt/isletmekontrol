@@ -42,6 +42,8 @@ export interface PlatformViewContext {
   sessionId: string;
   adminUserId: string;
   accountId: string;
+  /** Doluysa görüntüleme bu işletmeyle sınırlıdır. */
+  businessId: string | null;
   expiresAt: Date;
 }
 

@@ -1,6 +1,7 @@
 /**
- * Müşteri uygulaması raporu (docs/sozlesme/uygulama-raporu.md): serbest tarih, gün/hafta/ay dağılımı,
+ * Müşteri uygulaması raporu (docs/sozlesme/uygulama-raporu.md): serbest tarih, gün/hafta/ay/yıl dağılımı,
  * uygulama siparişlerinin satışı, uygulamadan alınan ödemeler, ilk satışı yapan personel ve dosya.
+ * `maxDays` gelirse iki yıla kadar dönem ve yıl görünümü vardır.
  * Yanıtta `customRange` yoksa sunucu eskidir: yalnız 7/30/90 gün gösterilir, yeni alan gönderilmez.
  */
 import { Alert, Box, Button, Divider, Grid, Stack, Table, TableBody, TableCell, TableFooter, TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
@@ -9,10 +10,10 @@ import { useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { DateRangeField } from '../../../components/table/DateRangeField';
+import { DateRangeField, DEFAULT_PRESETS } from '../../../components/table/DateRangeField';
 import { SectionCard, StatTile } from '../../../components/ui';
 import { dateFormat, t as translate, tx } from '../../../i18n';
-import { type DayRange, parseDay, rangeText } from '../../../lib/dateRange';
+import { type DayRange, parseDay, type RangePreset, rangeText } from '../../../lib/dateRange';
 import { saveBlob } from '../../../lib/download';
 import { addDays, fmtDate, fmtMoney, fmtNumber, fmtPct, fmtSignedPct } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
@@ -27,7 +28,7 @@ interface Figures {
 interface Period extends Figures { openRate: number | null; ratingAvg: number | null }
 interface Payments { count: number; total: number; payers: number; average: number; refunds: number; refundTotal: number; net: number; pendingRefunds: number; pendingRefundTotal: number }
 export interface AppReport {
-  customRange?: boolean; fromDay?: string; toDay?: string;
+  customRange?: boolean; maxDays?: number; fromDay?: string; toDay?: string;
   current: Period; previous: Period; devices: number;
   daily: (Partial<Figures> & { day: string; activeMembers: number; storyViews: number; inAppOrders: number })[];
   groups?: (Figures & { key: string; from: string; to: string; ratingAvg: number | null })[];
@@ -35,9 +36,11 @@ export interface AppReport {
   firstSaleStaff?: { total: number; items: { membershipId: string | null; staffName: string | null; count: number }[] };
   topContents: { id: string; title: string; kind: string | null; views: number }[];
 }
-type Group = 'day' | 'week' | 'month';
-const GROUPS: { value: Group; label: string }[] = [{ value: 'day', label: tx('Gün') }, { value: 'week', label: tx('Hafta') }, { value: 'month', label: tx('Ay') }];
-const GROUP_TITLE: Record<Group, string> = { day: tx('Günlük seyir'), week: tx('Haftalık seyir'), month: tx('Aylık seyir') };
+type Group = 'day' | 'week' | 'month' | 'year';
+const GROUPS: { value: Group; label: string }[] = [{ value: 'day', label: tx('Gün') }, { value: 'week', label: tx('Hafta') }, { value: 'month', label: tx('Ay') }, { value: 'year', label: tx('Yıl') }];
+const GROUP_TITLE: Record<Group, string> = { day: tx('Günlük seyir'), week: tx('Haftalık seyir'), month: tx('Aylık seyir'), year: tx('Yıllık seyir') };
+const PRESETS: RangePreset[] = [...DEFAULT_PRESETS, 'last12m', 'last24m'];
+/** `maxDays` göndermeyen sunucunun sınırı. */
 const MAX_DAYS = 366;
 /** Uzun aralıkta liste kısa açılır; toplam satırı yine bütün dönemindir. */
 const SHORT = 14;
@@ -48,9 +51,10 @@ const minus = (kurus: number, currency?: string) => fmtMoney(kurus ? -kurus : 0,
 const netOf = (f: Figures) => (f.inAppSales ?? 0) - (f.inAppRefunds ?? 0);
 
 interface Row extends Figures { key: string; from: string; to: string }
-/** Dönem adı: ay tamsa yalnız ay adı, dönemin kenarında kalan hafta ve ay için gün aralığı. */
+/** Dönem adı: ay ya da yıl tamsa yalnız adı, dönemin kenarında kalan hafta, ay ve yıl için gün aralığı. */
 function rowTitle(r: Row, group: Group) {
   if (group === 'day') return fmtDate(r.from);
+  if (group === 'year' && r.from.endsWith('-01-01') && r.to.endsWith('-12-31')) return r.from.slice(0, 4);
   const whole = group === 'month' && r.from.endsWith('-01') && addDays(parseDay(r.to), 1).getDate() === 1;
   return whole ? dateFormat({ month: 'long', year: 'numeric' }).format(parseDay(r.from)) : rangeText(r);
 }
@@ -77,9 +81,9 @@ export function ReportsTab({ businessId }: { businessId: string }) {
     <Stack spacing={2} data-tour="k-mobil-rapor">
       {fresh && period ? (
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
-          <DateRangeField value={period} maxDays={MAX_DAYS} maxDay={base.data.toDay} onChange={setRange} size="medium" />
+          <DateRangeField value={period} presets={PRESETS} maxDays={base.data.maxDays ?? MAX_DAYS} maxDay={base.data.toDay} onChange={setRange} size="medium" />
           <ToggleButtonGroup exclusive value={group} onChange={(_, v: Group | null) => v && setGroup(v)} aria-label={translate('Dağılım')}>
-            {GROUPS.map((g) => <ToggleButton key={g.value} value={g.value} sx={{ minHeight: 44, px: 2, flex: { xs: 1, md: 'none' } }}>{translate(g.label)}</ToggleButton>)}
+            {GROUPS.filter((g) => g.value !== 'year' || base.data.maxDays).map((g) => <ToggleButton key={g.value} value={g.value} sx={{ minHeight: 44, px: 2, flex: { xs: 1, md: 'none' } }}>{translate(g.label)}</ToggleButton>)}
           </ToggleButtonGroup>
           <Box sx={{ flexGrow: 1 }} />
           <ReportFile businessId={businessId} period={period} group={group} />

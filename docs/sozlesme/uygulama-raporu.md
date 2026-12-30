@@ -4,7 +4,7 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran (`?days=7|30|90`) aynen çalı
 
 Tüm uçlar `LOYALTY_MANAGE` yetkisini işletmenin tamamında ister (yoksa 403). Başka hesabın işletmesi 404'tür.
 
-**Yetenek bayrakları:** `GET /mobile-admin/reports` yanıtındaki `customRange: true` serbest tarih, 12 ay, gruplama ve dosyayı; `GET /mobile-admin/ratings` yanıtındaki `paged: true` tarih, yıldız ve sayfa süzgecini bildirir. Bayrak yoksa sunucu eskidir: yalnız `businessId` ve `days` gönderin.
+**Yetenek bayrakları:** `GET /mobile-admin/reports` yanıtındaki `customRange: true` serbest tarih, 12 ay, gruplama ve dosyayı; `GET /mobile-admin/ratings` yanıtındaki `paged: true` tarih, yıldız ve sayfa süzgecini bildirir. Rapor yanıtındaki `maxDays` (731) iki yıla kadar dönemi ve `group=year`ı bildirir; yoksa sınır 366 gündür ve yıl kırılımı yoktur. Bayrak yoksa sunucu eskidir: yalnız `businessId` ve `days` gönderin.
 
 ## 1. Rapor
 
@@ -13,12 +13,12 @@ Tüm uçlar `LOYALTY_MANAGE` yetkisini işletmenin tamamında ister (yoksa 403).
 | Alan | Kural |
 |---|---|
 | `days` | 7, 30, 90 ya da 365. Bugün dahil son günler. Varsayılan 30. `from`/`to` varsa okunmaz |
-| `from`, `to` | Serbest tarih, en çok 366 gün |
-| `group` | `day`, `week`, `month`. Verilirse yanıta `groups` eklenir |
+| `from`, `to` | Serbest tarih, en çok `maxDays` (731) gün |
+| `group` | `day`, `week`, `month`, `year`. Verilirse yanıta `groups` eklenir |
 
 ```json
 {
-  "customRange": true, "days": 31, "fromDay": "2027-03-01", "toDay": "2027-03-31",
+  "customRange": true, "maxDays": 731, "days": 31, "fromDay": "2027-03-01", "toDay": "2027-03-31",
   "from": "2027-03-01T00:00:00.000Z", "to": "2027-04-01T00:00:00.000Z",
   "current": {
     "activeMembers": 120, "newUsers": 34, "installs": 12,
@@ -42,7 +42,7 @@ Tüm uçlar `LOYALTY_MANAGE` yetkisini işletmenin tamamında ister (yoksa 403).
 - İptal edilen ve reddedilen sipariş `cancelledOrders` içindedir, sayıya ve tutara girmez.
 - Henüz ödenmemiş adisyon satış raporunda yoktur; `openOrders` ve `openOrderTotal` ayrı gösterilir. `inAppOrderTotal = inAppSales - inAppRefunds + openOrderTotal`.
 - `newUsers`: uygulamayı ilk kez o gün kullanan üye. `installs`: bildirimi ilk açan cihaz.
-- **Grup toplamı dönem toplamına eşittir.** Tek istisna `activeMembers`: her satırda tekil kişidir, toplanmaz. Grafikte dönem sayısı için `current.activeMembers` yazılır. Kenardaki hafta ve ay dönemin içinde kalan kısımdır (`from`/`to`).
+- **Grup toplamı dönem toplamına eşittir.** Tek istisna `activeMembers`: her satırda tekil kişidir, toplanmaz. Grafikte dönem sayısı için `current.activeMembers` yazılır. Kenardaki hafta, ay ve yıl dönemin içinde kalan kısımdır (`from`/`to`).
 - `payments`: uygulamadan alınan ödemeler. Bankadan sonucu gelmeyen iade `pendingRefunds` içindedir, `net`ten düşmez.
 - `firstSaleStaff`: uygulamayı kullanan üyelerin dönemdeki **ilk** satışını yapan personel. `staffName: null` "Personel yazılmamış" diye gösterilir. Tutar gelmez.
 
@@ -73,6 +73,6 @@ Satırlar `groups`, son satır "Toplam" (`current`). Başlıklar istek dilindedi
 
 | Yanıt | Neden |
 |---|---|
-| 400 | Tarih biçimi, bitiş başlangıçtan önce, 366 günden uzun aralık, listede olmayan `days` ya da `group` |
+| 400 | Tarih biçimi, bitiş başlangıçtan önce, 731 günden uzun aralık, listede olmayan `days` ya da `group` |
 | 403 | `LOYALTY_MANAGE` yok ya da işletmenin tamamını kapsamıyor |
 | 404 | İşletme ya da `branchId` bulunamadı |

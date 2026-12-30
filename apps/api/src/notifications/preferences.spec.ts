@@ -10,6 +10,7 @@ describe('bildirim tercihleri', () => {
     expect(categoryOf('AI_REPLY_READY')).toBe('ASSISTANT_REPLIES');
     expect(categoryOf('AI_CREDITS_LOW')).toBe('AI');
     expect(categoryOf('POS_COMPLAINT_ESCALATED')).toBe('COMPLAINTS');
+    expect(categoryOf('RESERVATION_REQUEST')).toBe('RESERVATIONS');
   });
 
   it('şikâyet devri e-postası varsayılan açık; kişi kapatabilir, uygulama içi kapalıysa gitmez', () => {

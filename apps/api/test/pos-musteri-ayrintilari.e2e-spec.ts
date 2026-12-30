@@ -71,7 +71,50 @@ describe('Müşteri kartının ek bilgileri', () => {
     expect(await read(a, id)).toMatchObject({ name: 'Eski Ekran', code: 'E1', email: 'eski@ornek.com', gender: 'MALE' });
   });
 
+  it('ek fatura kayıtları şifreli durur, ana kayıttan ayrı değişir ve faturada seçenek olarak gelir', async () => {
+    const id = await add(a, { name: 'Çok Faturalı', phone: '05320000006', tax: { taxId: '1234567890', title: 'Ana Gıda' } });
+    expect(await read(a, id)).toMatchObject({ taxes: [], tax: { title: 'Ana Gıda' } });
+    const taxes = [{ label: ' Yazlık  şube ', taxId: '1234567890', title: 'Yazlık Gıda', city: 'İzmir' }, { label: 'Şahsım', taxId: '10000000146', firstName: 'Derya', lastName: 'Örnek' }];
+    await put(a, id, { taxes }).expect(200);
+    const kept = [{ label: 'Yazlık şube', taxId: '1234567890', kind: 'VKN', title: 'Yazlık Gıda', city: 'İzmir' }, { label: 'Şahsım', taxId: '10000000146', kind: 'TCKN', firstName: 'Derya', lastName: 'Örnek' }];
+    // Öteki ek bilgiler değişince fatura kayıtları kalır.
+    await put(a, id, { email: 'cok@ornek.com' }).expect(200);
+    const card = await read(a, id);
+    expect(card).toMatchObject({ email: 'cok@ornek.com', tax: { title: 'Ana Gıda' }, billing: { title: 'Ana Gıda' }, taxCount: 2 });
+    expect(card.taxes).toEqual(kept);
+    const row = JSON.stringify((await db.query('SELECT * FROM pos_customers WHERE id=$1', [id])).rows);
+    const log = JSON.stringify((await db.query('SELECT * FROM audit_logs WHERE account_id=$1 AND entity_id=$2', [a.accountId, id])).rows);
+    for (const secret of ['Yazlık', '10000000146']) { expect(row).not.toContain(secret); expect(log).not.toContain(secret); }
+    expect(log).toContain('"taxes"');
+    // Kasada yalnız kaydın olduğu görünür arama listesinde numara çıkmaz.
+    expect(JSON.stringify(await find(a, 'Çok Faturalı'))).not.toContain('10000000146');
+
+    const order = (await a.post('/orders', a.order({ customerId: id }))).body;
+    const bill = async () => (await a.t.get('/pos/terminal/fiscal/' + order.ticketId).expect(200)).body;
+    expect((await bill()).buyer).toMatchObject({ source: 'CUSTOMER', title: 'Ana Gıda' });
+    expect((await bill()).buyers.map((x: any) => [x.label, x.title ?? x.lastName])).toEqual([[null, 'Ana Gıda'], ['Yazlık şube', 'Yazlık Gıda'], ['Şahsım', 'Örnek']]);
+    await put(a, id, { taxes: null }).expect(200);
+    expect(await read(a, id)).toMatchObject({ taxes: [], taxCount: 0, email: 'cok@ornek.com' });
+    expect((await bill()).buyers).toHaveLength(1);
+    await put(a, id, { tax: null }).expect(200);
+    expect((await bill()).buyers).toEqual([]);
+  });
+
+  it('karta bağlı indirimler: müşterinin türüne ve üyesine tanımlanmış açık kampanyalar', async () => {
+    const type = (await a.api.post('/pos/customer-types').send({ businessId: a.businessId, name: 'Site' }).expect(201)).body.id;
+    const id = await add(a, { name: 'İndirimli', phone: '05320000007', typeId: type });
+    expect((await read(a, id)).promotions).toEqual([]);
+    const promo = (name: string, extra: object) => a.api.post('/pos/ops/promotions').send({ businessId: a.businessId, name, effectType: 'PERCENT', effectValue: 1000, scope: 'TICKET', ...extra });
+    const mine = (await promo('Siteye özel', { customerTypeIds: [type] }).expect(201)).body.id;
+    await promo('Herkese', {}).expect(201);
+    expect((await read(a, id)).promotions).toEqual([{ id: mine, name: 'Siteye özel' }]);
+    expect((await read(a, await add(a, { name: 'İndirimsiz', phone: '05320000008' }))).promotions).toEqual([]);
+  });
+
   it.each([
+    ['fatura kaydının adı yok', { taxes: [{ label: ' ', taxId: '1234567890', title: 'X' }] }], ['fatura kaydında geçersiz numara', { taxes: [{ label: 'A', taxId: '1111111111', title: 'X' }] }],
+    ['fatura kaydında unvan yok', { taxes: [{ label: 'A', taxId: '1234567890' }] }], ['aynı adlı iki fatura kaydı', { taxes: [{ label: 'Işık', taxId: '1234567890', title: 'X' }, { label: 'ışık', taxId: '1234567890', title: 'Y' }] }],
+    ['çok fatura kaydı', { taxes: Array.from({ length: 10 }, (_, i) => ({ label: 'f' + i, taxId: '1234567890', title: 'X' })) }],
     ['kodda boşluk', { code: 'A B' }], ['boş kod', { code: ' ' }], ['e-posta', { email: 'x@' }], ['cinsiyet', { gender: 'X' }],
     ['ad yok', { extra: [{ label: ' ', value: 'x' }] }], ['değer yok', { extra: [{ label: 'x', value: '' }] }],
     ['aynı ad', { extra: [{ label: 'Işık', value: '1' }, { label: 'ışık ', value: '2' }] }],
@@ -79,6 +122,6 @@ describe('Müşteri kartının ek bilgileri', () => {
   ])('geçersiz bilgi kaydedilmez: %s', async (_ad, body) => {
     const id = await add(b, { name: 'Sınır', phone: '05320000009' });
     await put(b, id, body).expect(400);
-    expect(await read(b, id)).toMatchObject({ code: null, email: null, gender: null, extra: [] });
+    expect(await read(b, id)).toMatchObject({ code: null, email: null, gender: null, extra: [], taxes: [] });
   });
 });

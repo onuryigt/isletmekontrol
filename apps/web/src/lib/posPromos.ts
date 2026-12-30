@@ -51,7 +51,20 @@ export interface UsageStats {
   avgBasketDiff: number | null;
 }
 
+/** Kampanyanın müşteri uygulamasındaki görünümü; kasadaki kuralı değiştirmez. */
+export interface PromoApp {
+  hidden: boolean;
+  featured: boolean;
+  pin: number | null;
+  text: string | null;
+  imageUrl: string | null;
+}
+export type PromoAppDraft = Omit<PromoApp, 'pin' | 'text' | 'imageUrl'> & { pin: string; text: string; imageUrl: string };
+export const EMPTY_APP: PromoAppDraft = { hidden: false, featured: false, pin: '', text: '', imageUrl: '' };
+
 export interface Promotion {
+  /** Eski sunucuda yok. */
+  app?: PromoApp;
   kind?: PromoKind;
   id: string;
   name: string;
@@ -344,6 +357,8 @@ export interface DayDraft {
 }
 
 export interface PromoDraft {
+  /** Yalnız sunucu biliyorsa dolar; doluysa kaydederken gönderilir. */
+  app?: PromoAppDraft;
   kind: PromoKind;
   requiresPair?: boolean;
   name: string;
@@ -463,6 +478,7 @@ export function draftOf(p: Promotion, tz = DEFAULT_TZ): PromoDraft {
     orderTypes: p.orderTypes,
     branchIds: p.branchIds,
     requireCustomer: p.requireCustomer,
+    ...(p.app ? { app: { ...p.app, pin: p.app.pin ? String(p.app.pin) : '', text: p.app.text ?? '', imageUrl: p.app.imageUrl ?? '' } } : {}),
     ...(p.customerTypeIds ? { customerTypeIds: p.customerTypeIds } : {}),
     ...(p.memberIds ? { members: p.memberIds.map((id) => p.members?.find((m) => m.id === id) ?? { id, name: '…' }) } : {}),
     startDate: start ? trDate(start.date) : '',
@@ -498,6 +514,7 @@ export function draftOf(p: Promotion, tz = DEFAULT_TZ): PromoDraft {
 }
 
 export interface PromoBody {
+  app?: PromoApp;
   kind: PromoKind;
   name: string;
   description: string | null;
@@ -555,6 +572,8 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
   }
   const priority = intOf(d.priority || '0', -1000, 1000);
   if (priority === null) return fail(translate('Öncelik -1000 ile 1000 arasında tam sayı olmalı.'));
+  const appPin = d.app?.pin ? intOf(d.app.pin, 1, 99) : null;
+  if (d.app?.pin && appPin === null) return fail(translate('Uygulamadaki sıra 1 ile 99 arasında olmalı (boş: sabit değil).'));
   // Uygulama biçimi
   const code = d.couponCode.trim();
   const single = d.applyMode === 'COUPON' && d.couponKind === 'SINGLE';
@@ -679,6 +698,7 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
       orderTypes: d.orderTypes,
       branchIds: d.branchIds,
       requireCustomer: d.requireCustomer,
+      ...(d.app ? { app: { hidden: d.app.hidden, featured: d.app.featured, pin: appPin, text: d.app.text.trim() || null, imageUrl: d.app.imageUrl.trim() || null } } : {}),
       ...(d.customerTypeIds ? { customerTypeIds: d.customerTypeIds } : {}),
       ...(d.members ? { memberIds: d.members.map((m) => m.id) } : {}),
       startsAt: s.value,

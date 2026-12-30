@@ -78,7 +78,7 @@ import { promoNotesView } from './promo-note-language';
 import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, erasedNotes, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
-import { ApprovalNeeded, type AppRefund, assertAreaVisible, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
+import { ApprovalNeeded, type AppRefund, assertAreaVisible, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, discountTotalsOf, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
 import { inDeviceDiff, lockPayChain, paidIntoDiff, restDiffs, closedReturn } from './pay-chain';
 import { CHARGE_RECORD, MOVE_UNDO_MS, PAYMENT_ABANDONED, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
@@ -293,9 +293,9 @@ export function ticketView(t: TicketRow) {
     selectedPromotionIds: t.selectedPromoIds,
     treatTotal: pricing.treatTotal,
     serviceChargeTotal: pricing.serviceCharge,
-    discount: t.discountType ? { type: t.discountType, value: t.discountValue, maxAmount: t.discountMaxAmount, name: t.discountName, reason: t.discountReason, byName: t.discountByName, amount: pricing.ticketDiscount } : null,
-    /** Adisyonun elle indirimleri, uygulanma sırasıyla; `discount.amount` hepsinin toplamıdır. */
-    discounts: ticketDiscounts(t).map(({ discountId: _, ...d }, i) => ({ ...d, amount: pricing.ticketDiscounts[i] })),
+    discount: t.discountType ? { type: t.discountType, value: t.discountValue, maxAmount: t.discountMaxAmount, discountId: t.discountId, name: t.discountName, reason: t.discountReason, byName: t.discountByName, amount: pricing.ticketDiscount } : null,
+    /** Adisyonun elle indirimleri, uygulanma sırasıyla; `discountId` indirim türüdür, elle girilen tutarda boştur; `discount.amount` hepsinin toplamıdır. */
+    discounts: ticketDiscounts(t).map((d, i) => ({ ...d, amount: pricing.ticketDiscounts[i] })),
     serviceCharge: t.serviceChargeType ? { type: t.serviceChargeType, value: t.serviceChargeValue, amount: pricing.serviceCharge, guestCountMissing: pricing.guestCountMissing } : null,
     /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret 0; kişi sayısı girilince uygulanır). */
     needsGuestCount: pricing.guestCountMissing,
@@ -378,7 +378,7 @@ export function ticketView(t: TicketRow) {
         /** Kayda geçti (düzenleme oturumu kapandı): çıkarmak iptal/zayi ister. */
         sent: !!l.sentAt,
         treat: l.treat ? { reason: l.treatReason, note: l.treatNote, byName: l.treatedByName } : null,
-        discount: l.discountType ? { type: l.discountType, value: l.discountValue, maxAmount: l.discountMaxAmount, name: l.discountName, reason: l.discountReason, byName: l.discountByName, amount: p?.lineDiscount ?? 0 } : null,
+        discount: l.discountType ? { type: l.discountType, value: l.discountValue, maxAmount: l.discountMaxAmount, discountId: l.discountId, name: l.discountName, reason: l.discountReason, byName: l.discountByName, amount: p?.lineDiscount ?? 0 } : null,
         listUnitPrice: l.listUnitPrice,
         priceReason: l.priceReason,
         // POS-5: kalem bazlı ödeme ve iade
@@ -588,7 +588,7 @@ export class PosTicketsService {
    * ödemesiyle birlikte yazılır. `'NEVER'`: deneme siparişi; satış kaydı yazılmaz,
    * adisyon numarası sıradan alınmaz (şubedeki kasaları bekletmez), işlem mutlaka geri alınır.
    */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date; /** Personelin seçtiği kendi sipariş türü. */ typeName?: string | null } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date; /** Personelin seçtiği kendi sipariş türü. */ typeName?: string | null; /** false: türün fiyat listesi uygulanmaz (türü kioskta kimliği bilinmeyen kişi seçti). */ typePrice?: boolean } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     const typeName = opts.typeName ? orderTypeName(opts, (await this.settingsFor(tx, ctx)).settings.orderTypes) : null;
     let id = tableTicketId;
@@ -607,7 +607,7 @@ export class PosTicketsService {
     if (t.status !== 'OPEN') throw closedError(t);
     const held = lockView(t);
     if (held && held.membershipId !== membershipId) throw lockedError(t, held);
-    const effects = { menu: false, saleAt: opts.saleAt, typeName };
+    const effects = { menu: false, saleAt: opts.saleAt, typeName: opts.typePrice === false ? null : typeName };
     const lines = [];
     await lockCounters(tx, ctx, items.map((l) => l.menuItemId), true);
     for (const line of items) {
@@ -2204,7 +2204,7 @@ export class PosTicketsService {
         const childIds = await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName, removedByMembershipId: ctx.membershipId, removeKind: 'DRAFT' } });
         // POS-4b: geri alma (UNDO_REMOVE) için çıkarılan satırlar.
-        payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total, rowIds: [line.id, ...childIds] };
+        payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total, rowIds: [line.id, ...childIds], ...discountTotalsOf(live) };
         break;
       }
       case 'SET_CUSTOMER': {

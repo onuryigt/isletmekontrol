@@ -105,7 +105,7 @@ function MenuAddress({ api, data, refresh }: { api: Client; data: QrMenuOverview
   </section>;
 }
 
-const LANGS: [string, string][] = [['tr', tx('Türkçe')], ['en', tx('İngilizce')], ['ru', tx('Rusça')], ['uz', tx('Özbekçe')], ['pl', tx('Lehçe')], ['ro', tx('Romence')], ['sr', tx('Sırpça')], ['nl', tx('Felemenkçe')], ['de', tx('Almanca')], ['fr', tx('Fransızca')], ['ar', tx('Arapça')]];
+const LANGS: [string, string][] = [['tr', tx('Türkçe')], ['en', tx('İngilizce')], ['ru', tx('Rusça')], ['uz', tx('Özbekçe')], ['pl', tx('Lehçe')], ['ro', tx('Romence')], ['sr', tx('Sırpça')], ['nl', tx('Felemenkçe')], ['de', tx('Almanca')], ['fr', tx('Fransızca')], ['ar', tx('Arapça')], ['es', tx('İspanyolca')]];
 export function PrintedMenu({ data, download }: { data: QrMenuOverview; download: Download }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

@@ -39,7 +39,7 @@ import { fmtDate, fmtDateTime, timeOf } from '../../lib/format';
 import { useTaskSingleReport } from '../../lib/queries';
 import { Stars } from '../staff/MyTasksPage';
 import { usePhotoUrl } from '../staff/TaskPhotos';
-import { activePresets, presetRange, RANGE_PRESETS } from './reportInsights';
+import { presetRange, RANGE_PRESETS, type RangePreset, shownPreset } from './reportInsights';
 import { Row, SimpleTable } from './SalesInsights';
 import { ExportButtons, rateText, ratingText, TaskSubNav, useUrlFilters, validDay } from './taskPages';
 import { t as translate } from '../../i18n';
@@ -177,6 +177,7 @@ function History({ rows }: { rows: Occurrence[] }) {
 
 export function TaskSingleReportPage() {
   const [params, patch] = useUrlFilters();
+  const [tapped, setTapped] = useState<RangePreset | null>(null);
   const key = params.get('key') ?? '';
   const validKey = KEY.test(key);
   const from = validDay(params.get('from'));
@@ -187,7 +188,7 @@ export function TaskSingleReportPage() {
   // Başka bir göreve geçilirken önceki görevin verisi gösterilmez.
   const r = invalid || (q.data && q.data.key.toLowerCase() !== key.toLowerCase()) ? undefined : q.data;
   const t = r?.totals;
-  const active = activePresets({ from, to });
+  const active = shownPreset({ from, to }, tapped);
   const exportPath = `/task-reports/single/export?key=${encodeURIComponent(key)}${from ? `&from=${from}` : ''}${to ? `&to=${to}` : ''}`;
 
   const rows = useMemo(() => {
@@ -235,9 +236,9 @@ export function TaskSingleReportPage() {
             key={p.value}
             label={p.label}
             clickable
-            color={active.includes(p.value) ? 'primary' : 'default'}
-            variant={active.includes(p.value) ? 'filled' : 'outlined'}
-            onClick={() => patch(presetRange(p.value))}
+            color={active === p.value ? 'primary' : 'default'}
+            variant={active === p.value ? 'filled' : 'outlined'}
+            onClick={() => { setTapped(p.value); patch(presetRange(p.value)); }}
           />
         ))}
       </Stack>

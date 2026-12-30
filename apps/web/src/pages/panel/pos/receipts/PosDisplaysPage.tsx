@@ -11,9 +11,9 @@ import { translatedOptions } from '../richText';
 
 interface Terminal { terminalId: string; name: string; branchId: string; sourceTerminalId: string | null; lastSeenAt: string | null }
 interface SavedSlide extends Slide { branchId: string | null; archived: boolean; expired: boolean; live: boolean; menuItemId?: string | null; screen?: SlideScreen }
-type SlideScreen = 'PAY' | 'KIOSK' | 'BOTH';
+type SlideScreen = 'PAY' | 'KIOSK' | 'BOTH' | 'QR';
 /** k-cihaz: slayt hangi ekranda döner. Kiosk bekleme ekranı ayrı slayt kümesi taşır. */
-const SLIDE_SCREENS: Record<SlideScreen, string> = { PAY: tx('Müşteri ekranı'), KIOSK: tx('Kiosk'), BOTH: tx('İkisi de') };
+const SLIDE_SCREENS: Record<SlideScreen, string> = { PAY: tx('Müşteri ekranı'), KIOSK: tx('Kiosk'), BOTH: tx('İkisi de'), QR: tx('QR menü afişi') };
 
 const images = ['image/png', 'image/jpeg', 'image/webp'];
 const videos = ['video/mp4', 'video/webm'];
@@ -30,9 +30,11 @@ export function PosDisplaysPage() {
 function Displays({ branchId, businessId, dirty }: BranchProps) {
   const [archive, setArchive] = useState(false);
   const q = useRead<{ displays: Terminal[]; sources: Terminal[]; design?: DisplayDesign; hasLogo: boolean; logoUpdatedAt?: string | null }>('customer-displays?businessId=' + businessId);
-  const slides = useRead<{ slides: SavedSlide[]; limits?: { videoBytes: number } }>('slides?businessId=' + businessId + '&archived=' + archive);
+  const slides = useRead<{ slides: SavedSlide[]; screens?: SlideScreen[]; limits?: { videoBytes: number } }>('slides?businessId=' + businessId + '&archived=' + archive);
   const menu = usePosMenu(businessId);
   const save = useSave();
+  // Eski sunucu QR afişini kabul etmez. Afişte video oynatılmaz.
+  const screens = (video?: boolean) => Object.fromEntries(Object.entries(translatedOptions(SLIDE_SCREENS, translate)).filter(([k]) => k !== 'QR' || (slides.data?.screens?.includes('QR') && !video)));
   const [title, name] = useState('');
   const [menuItemId, pick] = useState('');
   const [durationSec, duration] = useState(5);
@@ -46,7 +48,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
   const [previewUrl, setPreviewUrl] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const videoBytes = slides.data?.limits?.videoBytes ?? 25 * 1024 ** 2;
-  const mediaError = file ? fileError(file, videoBytes) : '';
+  const mediaError = file ? fileError(file, videoBytes) || (screen === 'QR' && videos.includes(file.type) ? translate('QR menü afişi video olamaz; görsel ya da ürün kartı seçin.') : '') : '';
   const error = mediaError || (!Number.isInteger(durationSec) || durationSec < 1 || durationSec > 300
     ? translate('Süre 1 ile 300 saniye arasında tam sayı olmalı.')
     : from && to && new Date(from) >= new Date(to) ? translate('Bitiş, başlangıçtan sonra olmalı.') : '');
@@ -70,7 +72,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
     return map;
   }, [menu.data, branchId]);
   const current = order.ordered
-    .filter(s => (s.screen ?? 'PAY') !== 'KIOSK')
+    .filter(s => ['PAY', 'BOTH'].includes(s.screen ?? 'PAY'))
     .filter(s => s.live && (!s.branchId || s.branchId === branchId) && (!s.menuItemId || products.has(s.menuItemId)))
     .map(s => s.menuItemId ? { ...s, product: products.get(s.menuItemId) } : s);
   const pending = menuItemId ? { kind: 'PRODUCT', product: products.get(menuItemId) }
@@ -95,7 +97,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
           <TextField label={translate('Başlık')} size="small" slotProps={{ htmlInput: { maxLength: 80 } }} value={title} onChange={e => name(e.target.value)} />
           <Count label={translate('Süre (sn)')} value={durationSec} max={300} onChange={duration} />
           <Check label={translate('Yalnız bu şube')} value={local} onChange={scope} />
-          <Pick label={translate('Ekran')} value={screen} options={translatedOptions(SLIDE_SCREENS, translate)} onChange={v => setScreen(v as SlideScreen)} />
+          <Pick label={translate('Ekran')} value={screen} options={screens()} onChange={v => setScreen(v as SlideScreen)} />
         </Row>
         <Row>
           <TextField type="datetime-local" size="small" slotProps={{ inputLabel: { shrink: true } }} label={translate('Başlangıç')} value={from} onChange={e => start(e.target.value)} />
@@ -123,14 +125,14 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
     <Section tour="pos-musteri-slaytlar" title={translate('İşletme slaytları')}>
       <Row>
         <Check label={translate('Arşivi göster')} value={archive} onChange={setArchive} />
-        <Pick label={translate('Gösterilen ekran')} value={view} options={{ ALL: translate('Tümü'), ...translatedOptions(SLIDE_SCREENS, translate) }} onChange={v => setView(v as 'ALL' | SlideScreen)} />
+        <Pick label={translate('Gösterilen ekran')} value={view} options={{ ALL: translate('Tümü'), ...screens() }} onChange={v => setView(v as 'ALL' | SlideScreen)} />
       </Row>
       {order.live}
       {!order.ordered.length && translate('Henüz slayt yok.')}
-      {order.ordered.filter(s => view === 'ALL' || (s.screen ?? 'PAY') === view || (s.screen === 'BOTH')).map(s => <Box key={s.id} {...order.rowProps(s)}><Row>
+      {order.ordered.filter(s => view === 'ALL' || (s.screen ?? 'PAY') === view || (s.screen === 'BOTH' && view !== 'QR')).map(s => <Box key={s.id} {...order.rowProps(s)}><Row>
         {order.handle(s)}{s.title || s.product?.name || (s.kind === 'VIDEO' ? translate('Video') : translate('Görsel'))} · {translate('{n} sn', { n: s.durationSec })} · {s.branchId === branchId ? translate('Bu şube') : s.branchId ? translate('Diğer şube') : translate('Tüm şubeler')}
         {s.expired ? translate('Süresi doldu') : date(s.startsAt) + ' / ' + date(s.endsAt)}
-        <Pick label={translate('Ekran')} value={s.screen ?? 'PAY'} options={translatedOptions(SLIDE_SCREENS, translate)} onChange={v => void save.run(a => a.patch('/pos/slides/' + s.id, { screen: v }))} />
+        <Pick label={translate('Ekran')} value={s.screen ?? 'PAY'} options={screens(s.kind === 'VIDEO')} onChange={v => void save.run(a => a.patch('/pos/slides/' + s.id, { screen: v }))} />
         <Button onClick={() => save.run(a => a.patch('/pos/slides/' + s.id, { archived: !s.archived }))}>{s.archived ? translate('Geri al|arşiv') : translate('Arşivle')}</Button>
         <Button color="error" onClick={() => { if (window.confirm(translate('Slayt silinsin mi?'))) void save.run(a => a.delete('/pos/slides/' + s.id)); }}>{translate('Sil')}</Button>
       </Row></Box>)}

@@ -37,6 +37,38 @@ describe('kişi kartı: oturumlar ve telefona bağlama', () => {
     expect(await within(region).findByText('Bu hesapta açık oturumu yok.')).toBeInTheDocument();
   });
 
+  it('telefon uygulamasından giriş onayla durdurulur, tek dokunuşla yeniden açılır; durdurulmuşken telefon bağlanmaz', async () => {
+    const user = userEvent.setup();
+    let appAccess = { allowed: true, stoppedAt: null as string | null, stoppedByName: null as string | null };
+    const { api } = open({
+      [`GET ${PATH}/sessions`]: () => ({ items: [session('s1', 'Android telefon')], appAccess }),
+      [`GET ${PATH}/phone-link`]: { mode: 'LOGIN', link: null },
+      [`PUT ${PATH}/app-access`]: ({ body }: { body: { allowed: boolean } }) => {
+        appAccess = body.allowed ? { allowed: true, stoppedAt: null, stoppedByName: null } : { allowed: false, stoppedAt: '2026-12-29T18:30:00Z', stoppedByName: 'Ayşe' };
+        return appAccess;
+      },
+    });
+    const region = await screen.findByRole('region', { name: 'Telefon uygulaması' });
+    await user.click(within(region).getByRole('button', { name: 'Girişi durdur' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Tarayıcıdan ve kasadan girmeyi sürdürür.');
+    expect(api.find('PUT', `${PATH}/app-access`)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Girişi durdur' }));
+    expect(await within(region).findByText(/Durduruldu/)).toHaveTextContent('Ayşe');
+    expect(api.find('PUT', `${PATH}/app-access`)[0].body).toEqual({ allowed: false });
+    const link = await screen.findByRole('region', { name: 'Telefonunu bağla' });
+    await waitFor(() => expect(within(link).getByRole('button', { name: 'QR oluştur' })).toBeDisabled());
+    await user.click(await within(region).findByRole('button', { name: 'Yeniden aç' }));
+    expect(await within(region).findByRole('button', { name: 'Girişi durdur' })).toBeInTheDocument();
+    expect(api.find('PUT', `${PATH}/app-access`)[1].body).toEqual({ allowed: true });
+  });
+
+  it('eski sunucuda telefon uygulaması bölümü çizilmez', async () => {
+    open({ [`GET ${PATH}/sessions`]: { items: [] }, [`GET ${PATH}/phone-link`]: { mode: 'LOGIN', link: null } });
+    await screen.findByText('Bu hesapta açık oturumu yok.');
+    expect(screen.queryByRole('region', { name: 'Telefon uygulaması' })).not.toBeInTheDocument();
+  });
+
   it('yönetilemeyen kişide ve eski sunucuda iki bölüm de çizilmez', async () => {
     open({
       [`GET ${PATH}/sessions`]: () => reply(403, { code: 'MEMBER_WIDER_RIGHTS', message: 'x' }),

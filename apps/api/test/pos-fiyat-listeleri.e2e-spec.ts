@@ -211,6 +211,25 @@ describe('fiyat listeleri', () => {
     await api().delete(`/pos-admin/price-lists/${list.id}`).expect(200);
   });
 
+  it('okunan fiyat bu arada değiştiyse yazılmaz; hiçbir satır işlenmez ve güncel fiyat döner', async () => {
+    const list = (await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'Yarış' }).expect(201)).body;
+    expect(list.acceptsWas).toBe(true);
+    const put = (prices: object[], status = 200) => api().put(`/pos-admin/price-lists/${list.id}/prices`).send({ prices }).expect(status);
+    const [cay, kebap] = [item(k.items.cay), item(k.items.kebap)];
+    // İkisi de listeyi boş gördü: yalnız biri yazar.
+    const both = await Promise.all([2_100, 2_200].map((price) => api().put(`/pos-admin/price-lists/${list.id}/prices`).send({ prices: [{ target: cay, price, was: null }] })));
+    expect(both.map((x) => x.status).sort()).toEqual([200, 409]);
+    const now = (await api().get(`/pos-admin/price-lists/${list.id}`).expect(200)).body.prices[0].price;
+    const stale = (await put([{ target: kebap, price: 31_000, was: null }, { target: cay, price: 2_500, was: 9 }], 409)).body;
+    expect(stale).toMatchObject({ code: 'POS_PRICE_LIST_STALE', prices: [{ target: cay, price: now }] });
+    expect((await api().get(`/pos-admin/price-lists/${list.id}`).expect(200)).body.prices).toHaveLength(1);
+    expect((await put([{ target: kebap, price: 31_000, was: null }, { target: cay, price: null, was: now }])).body.prices.map((p: any) => p.target)).toEqual([kebap]);
+    // `was` göndermeyen eski ekran eskisi gibi yazar.
+    await put([{ target: kebap, price: 32_000 }]);
+    await put([{ target: kebap, price: 1, was: 'x' }], 400);
+    await api().delete(`/pos-admin/price-lists/${list.id}`);
+  });
+
   it('yabancı ürün, bölüm ve hesap geri çevrilir', async () => {
     const put = (path: string, body: object, status: number) => api().put(`/pos-admin/price-lists/${garden.id}/${path}`).send(body).expect(status);
     await put('prices', { prices: [{ target: item(randomUUID()), price: 1 }] }, 400);
