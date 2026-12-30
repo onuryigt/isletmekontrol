@@ -833,6 +833,7 @@ const sozluk: Record<string, string> = {
   "En çok 500 indirim tanımlanır.": "Vous pouvez définir jusqu’à 500 remises.",
   "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "Un groupe dont le solde est renouvelé chaque jour ne peut pas être rechargé ; aucun bonus de rechargement n’est possible.",
   "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "Une partie du montant rechargé ou du bonus a été dépensée ; le rechargement ne peut pas être annulé.",
+  "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Plusieurs districts ont un quartier de ce nom. Ajoutez le district à l'adresse et réessayez.",
 };
 
 export default sozluk;
