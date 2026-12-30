@@ -134,7 +134,14 @@ describe('ödeme düğmesinin görünümü', () => {
     expect(normalizePayButtons([{ ...button, color: null, wide: false, terminalIds: [], roleIds: null }])).toEqual([button]);
   });
 
-  it.each([{ color: 'red' }, { color: '#12' }, { wide: 1 }, { terminalIds: ['x'] }, { roleIds: 'x' }, { roleIds: Array(51).fill(R) }])('%j reddedilir', (over) => {
+  it('satış ekranında da gösterme işareti yalnız açıkken saklanır ve kasaya iner', () => {
+    const [shown] = normalizePayButtons([{ ...button, onTicket: true }]);
+    expect(shown).toEqual({ ...button, onTicket: true });
+    expect(payButtonsAt([shown], T)).toEqual([shown]);
+    expect(normalizePayButtons([{ ...button, onTicket: false }])).toEqual([button]);
+  });
+
+  it.each([{ color: 'red' }, { color: '#12' }, { wide: 1 }, { onTicket: 'evet' }, { terminalIds: ['x'] }, { roleIds: 'x' }, { roleIds: Array(51).fill(R) }])('%j reddedilir', (over) => {
     expect(() => normalizePayButtons([{ ...button, ...over }])).toThrow(SettingsError);
   });
 

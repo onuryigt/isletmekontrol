@@ -150,12 +150,14 @@ export interface PayButton {
   steps: PayStep[];
   color?: string;
   wide?: boolean;
+  /** Satış ekranında, adisyonun altında da görünür. */
+  onTicket?: boolean;
   /** Yalnız bu kasalarda ve rollerde görünür; yoksa hepsinde. */
   terminalIds?: string[];
   roleIds?: string[];
 }
 /** Düğmenin gösterileceği yerler; sunucu yollamıyorsa seçenekler çizilmez. */
-export interface PayButtonFor { terminals: { id: string; name: string; branchName: string }[]; roles: { id: string; name: string }[] }
+export interface PayButtonFor { terminals: { id: string; name: string; branchName: string }[]; roles: { id: string; name: string }[]; onTicket?: boolean }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 

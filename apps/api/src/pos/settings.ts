@@ -372,6 +372,8 @@ export interface PayButton {
   /** #RRGGBB; yoksa ekranın kendi rengi. */
   color?: string;
   wide?: true;
+  /** Ödeme ekranından başka satış ekranında, adisyonun altında da görünür. */
+  onTicket?: true;
   /** Yalnız bu kasalarda ve bu rollerde görünür; yoksa hepsinde. Görünürlüktür, yetki vermez ve kaldırmaz. */
   terminalIds?: string[];
   roleIds?: string[];
@@ -405,9 +407,9 @@ export function normalizePayButtons(raw: unknown): PayButton[] {
   };
   const look = (b: Record<string, unknown>) => {
     if (b.color != null && (typeof b.color !== 'string' || !HEX.test(b.color))) throw new SettingsError(tmsg('Renk #RRGGBB biçiminde olmalı.'));
-    if (b.wide != null && typeof b.wide !== 'boolean') throw invalid();
+    if ((b.wide != null && typeof b.wide !== 'boolean') || (b.onTicket != null && typeof b.onTicket !== 'boolean')) throw invalid();
     const terminalIds = ids(b.terminalIds), roleIds = ids(b.roleIds);
-    return { ...(b.color ? { color: (b.color as string).toUpperCase() } : {}), ...(b.wide ? { wide: true as const } : {}),
+    return { ...(b.color ? { color: (b.color as string).toUpperCase() } : {}), ...(b.wide ? { wide: true as const } : {}), ...(b.onTicket ? { onTicket: true as const } : {}),
       ...(terminalIds.length ? { terminalIds } : {}), ...(roleIds.length ? { roleIds } : {}) };
   };
   const buttons = raw.map((b: Record<string, unknown> | null) => {

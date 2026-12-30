@@ -163,3 +163,43 @@ it('şube saati çözülemezse cihazın saatini sipariş saati gibi yazmaz', asy
   expect(screen.getAllByRole('heading', { name: 'Saat bilinmiyor' })).toHaveLength(1);
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
+
+describe('satış ekranındaki özel ödeme düğmeleri', () => {
+  const button = { name: 'Personel yemeği', steps: [{ type: 'PAY' as const, paymentMethodId: 'cash' }] };
+  const draw = (over: Partial<Parameters<typeof TicketPanel>[0]> = {}) => {
+    const onPayButton = vi.fn();
+    render(<TicketPanel ticket={ticket} methods={methods} selectedLineId={null} onSelectLine={vi.fn()} onQuantity={vi.fn()} onRemove={vi.fn()}
+      onPay={vi.fn()} onPayScreen={vi.fn()} onCustomer={vi.fn()} onHold={vi.fn()} onClear={vi.fn()} busy={false}
+      payButtons={[{ button, disabled: null }]} onPayButton={onPayButton} {...over} />);
+    return onPayButton;
+  };
+  const find = () => screen.queryByRole('button', { name: 'Personel yemeği' });
+
+  it('dokununca o düğmenin adımları istenir', async () => {
+    const onPayButton = draw();
+    await userEvent.click(find()!);
+    expect(onPayButton).toHaveBeenCalledExactlyOnceWith(button);
+  });
+
+  it.each([
+    ['adisyon boşken', { ticket: { ...ticket, lines: [], total: 0 } }],
+    ['kayıt sürerken', { busy: true }],
+    ['adisyon salt okunurken', { readOnly: true }],
+    ['bağlantı yokken', { offlineHint: 'Bağlantı yok' }],
+    ['taslak kalem varken', { payBlocked: 'Önce siparişi kaydedin' }],
+    ['ödeme bekliyorken', { ticket: { ...ticket, pendingTotal: 500 } }],
+    ['yöntem kapalıyken', { payButtons: [{ button, disabled: 'Yetkiniz yok' }] }],
+  ])('%s kapalıdır', (_, over) => {
+    draw(over as Partial<Parameters<typeof TicketPanel>[0]>);
+    expect(find()).toBeDisabled();
+  });
+
+  it('ödeme almayan terminalde çizilmez', () => {
+    draw({ canPay: false });
+    expect(find()).toBeNull();
+  });
+  it('hesabı tamamen ödenmiş adisyonda çizilmez', () => {
+    draw({ ticket: { ...ticket, paidTotal: 2000, remaining: 0 } });
+    expect(find()).toBeNull();
+  });
+});

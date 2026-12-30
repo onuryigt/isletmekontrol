@@ -10,7 +10,7 @@
  * POS_APPROVAL_REQUIRED'de yerinde onayla yeniden gönderilir.
  */
 import { Alert, Button, Dialog, DialogActions, DialogContent, ToggleButton, ToggleButtonGroup } from '@mui/material';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { inconsistentService } from './discountService';
 import { restored, sameCashDetails } from './restoreResult';
@@ -21,7 +21,7 @@ import { ApiError } from '../../../api/client';
 import { payDirectly } from '../../../lib/posD1a';
 import { fmtMoney, fmtRecordedMoney, recordedCurrency } from '../../../lib/format';
 import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
-import type { PosSettingsValues } from '../../../lib/posFloor';
+import type { PayButton, PosSettingsValues } from '../../../lib/posFloor';
 import { type ApprovalAction, type ApprovalRequest, errorCode, type TerminalOps } from '../../../lib/posTicketOps';
 import { type PayConfirm, PaymentDialog, type PayStep } from '../PaymentDialog';
 import { conflictTicket, isRetryable, newOpId, type PosApi } from '../posApi';
@@ -323,6 +323,8 @@ export function usePayments(d: PaymentDeps) {
   }, []);
   useEffect(restoreStage, [d.server, d.online, d.readOnly, d.payAllowed, d.queue?.hubCash, restoreStage]);
 
+  // Aşamanın sonucu ref'te durur; bekleyen ödeme düğmesi sonucu görsün diye ekran yenilenir.
+  const [, stageSettled] = useReducer((n: number) => n + 1, 0);
   const beginStage = useCallback(() => {
     const dd = ref.current;
     const cur = dd.server;
@@ -340,7 +342,7 @@ export function usePayments(d: PaymentDeps) {
       if (!result?.payingAt || !sameSale(cur, result, ref.current)) { stage.current = null; return; }
       mark.result = result;
       restoreStage();
-    }).catch(() => { if (stage.current === mark) stage.current = null; });
+    }).catch(() => { if (stage.current === mark) stage.current = null; }).finally(stageSettled);
   }, [restoreStage]);
 
   const leaveStage = useCallback(() => {
@@ -998,6 +1000,46 @@ export function usePayments(d: PaymentDeps) {
     leaveStage();
   }, [cancelMemberCheck, leaveStage]);
 
+  // Özel ödeme düğmesi: ödeme ekranında doğrudan, satış ekranında önce o ekran açılıp aynı yoldan başlar.
+  const shownButtons = d.online && !queued && !d.queue?.hubCash ? shownPayButtons(d.settings?.payButtons, d.ops) : undefined;
+  const buttonState = (button: PayButton) => {
+    const id = button.steps.find(x => x.type === 'PAY')?.paymentMethodId;
+    const state = states.find(x => x.method.id === id);
+    return state && buttonMethod(state.method, button.steps.some(x => x.type === 'DRAWER')) ? state : undefined;
+  };
+  const runButton = (button: PayButton, method: Method) => {
+    if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
+        !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method, button.steps.some(x => x.type === 'DRAWER')) || !paymentScopeValid(t, method, d)) return;
+    if (needsMember(t)) return;
+    const proceed = () => setChoice({ ticket: t, method, button, currency: d.currency, cashier: d.cashierId });
+    if (!checkPackageCard(t, method, proceed)) proceed();
+  };
+  const [starting, setStarting] = useState<{ button: string; ticketId: string; cashier?: string; currency?: string } | null>(null);
+  // Bağlantı yokken düğmeler yerinde kalır, satış ekranı onları kapatır.
+  const ticketButtons = (shownPayButtons(d.settings?.payButtons, d.ops) ?? []).filter(b => b.onTicket).flatMap(button => {
+    const state = buttonState(button);
+    return state ? [{ button, disabled: state.disabled ?? (t?.split ? tr('Bölünen hesapta kullanılamaz.', 'Not available on a split bill.') : null) }] : [];
+  });
+  const startButton = (button: PayButton) => {
+    if (!t || starting || choice || screen || d.busy || paying) return;
+    openScreen();
+    if (!blocked) setStarting({ button: JSON.stringify(button), ticketId: t.id, cashier: d.cashierId, currency: d.currency });
+  };
+  useEffect(() => {
+    if (!starting) return;
+    const button = shownButtons?.find(b => b.onTicket && JSON.stringify(b) === starting.button);
+    const state = button && buttonState(button);
+    if (!screen || !button || !state || state.disabled || blocked || !t || t.id !== starting.ticketId || amounts.pending || amounts.remaining <= 0 ||
+        d.cashierId !== starting.cashier || d.currency !== starting.currency) {
+      setStarting(null);
+      return;
+    }
+    // Masa ödeme durumuna geçerken adisyonun sürümü değişir; adımlar ondan sonra başlar.
+    if (d.busy || (stage.current && !stage.current.result)) return;
+    setStarting(null);
+    runButton(button, state.method);
+  });
+
   const cancelStep = useCallback(() => {
     if (step?.reserved && !payLock.current) ref.current.cancelExternal?.(tried.current);
     setStep(null);
@@ -1412,14 +1454,8 @@ export function usePayments(d: PaymentDeps) {
         }} />}
       <PaymentScreen
         currency={d.currency}
-        buttons={d.online && !queued && !d.queue?.hubCash ? shownPayButtons(d.settings?.payButtons, d.ops) : undefined}
-        onButton={(button, method) => {
-          if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
-              !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method, button.steps.some(s => s.type === 'DRAWER')) || !paymentScopeValid(t, method, d)) return;
-          if (needsMember(t)) return;
-          const proceed = () => setChoice({ ticket: t, method, button, currency: d.currency, cashier: d.cashierId });
-          if (!checkPackageCard(t, method, proceed)) proceed();
-        }}
+        buttons={shownButtons}
+        onButton={runButton}
         cashRoom={room}
         open={screen}
         confirmedItem={confirmedItem}
@@ -1504,6 +1540,9 @@ export function usePayments(d: PaymentDeps) {
   );
 
   return {
+    /** Satış ekranında da gösterilen özel ödeme düğmeleri ve kapalıysa nedeni. */
+    ticketButtons,
+    startButton,
     settings: s,
     can,
     fKeys,

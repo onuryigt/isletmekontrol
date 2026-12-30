@@ -153,6 +153,8 @@ export function PayButtonsEditor({ businessId, buttons, choices, disabled, onCha
                 </TextField>
                 <FormControlLabel label={t('Büyük düğme')} sx={{ minHeight: 44 }}
                   control={<Switch disabled={disabled} checked={!!button.wide} onChange={e => update({ wide: e.target.checked || undefined })} />} />
+                {choices.onTicket && <FormControlLabel label={t('Satış ekranında da göster')} sx={{ minHeight: 44 }}
+                  control={<Switch disabled={disabled} checked={!!button.onTicket} onChange={e => update({ onTicket: e.target.checked || undefined })} />} />}
                 <Button component="span" variant="outlined" aria-hidden tabIndex={-1} sx={{ ...payButtonSx(button), pointerEvents: 'none', maxWidth: '100%', overflowWrap: 'anywhere' }}>{button.name.trim() || t('Düğme adı')}</Button>
               </Stack>
               {many(t('Görüneceği kasalar'), t('Boşsa bütün kasalarda görünür.'), button.terminalIds,

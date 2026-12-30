@@ -13,7 +13,8 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import { methodKeys, branchTime } from '../../lib/posD1a';
-import { minutesSince } from '../../lib/posFloor';
+import { minutesSince, type PayButton } from '../../lib/posFloor';
+import { payButtonSx } from '../../lib/payButtonLook';
 import { repeatedPayment } from './payment/paymentModel';
 import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
@@ -76,7 +77,7 @@ export function TicketPanel({
   onCloseTicket,
   timeZone, currency, orderType, onSplit,
   onPromotions,
-  pendingLines,
+  pendingLines, payButtons, onPayButton,
 }: {
   awaitingPrices?: boolean;
   ticket: TicketView | null;
@@ -98,6 +99,9 @@ export function TicketPanel({
   /** Kg kaleminin miktar penceresi. */
   onEditQuantity?(line: ViewLine): void;
   onPay(method: Method): void;
+  /** Satış ekranında da gösterilen özel ödeme düğmeleri; `disabled` kapalıysa nedeni. */
+  payButtons?: { button: PayButton; disabled: string | null }[];
+  onPayButton?(button: PayButton): void;
   onCustomer(): void;
   onLoyalty?(): void;
   onHold(): void;
@@ -437,6 +441,14 @@ export function TicketPanel({
             disabled={!ticket?.id || !hasLines || historyConflict || busy || locked || (!!offlineHint && !offlineSplit) || !!payBlocked}
             aria-description={offlineSplit ? t('Kalanı eşit böl ve nakit al', 'Split the balance into equal cash payments') : undefined}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2, fontWeight: 700, fontSize: 15 }}>{t('Böl', 'Split')}</Button>}
+        </Stack>}
+        {canPay && !settled && !!payButtons?.length && onPayButton && <Stack direction="row" gap={0.75} sx={{ mb: 1, flexWrap: 'wrap' }}>
+          {payButtons.map(({ button, disabled }) => <Button key={button.name} variant="outlined" color="inherit" onClick={() => onPayButton(button)}
+            disabled={!ticket?.id || !hasLines || historyConflict || busy || locked || !!payBlocked || !!offlineHint || !!disabled || pending > 0 || remaining === 0}
+            aria-description={disabled ?? undefined}
+            sx={{ borderColor: ds.line2, borderRadius: '8px', fontWeight: 700, fontSize: 15, ...payButtonSx(button), ...ring, px: 1, minWidth: button.wide ? '100%' : 96, flex: 1, maxWidth: '100%', overflowWrap: 'anywhere' }}>
+            {button.name}
+          </Button>)}
         </Stack>}
         {sendHint && <Typography id={sendHintId} variant="body2" sx={{ color: ds.warn, mb: 1 }}>{sendHint}</Typography>}
         <Stack direction="row" gap={1.25} sx={{ '& > *': { flex: 1, minWidth: 0 }, '& > :last-child:not(:first-of-type)': { flex: 1.5 } }}>

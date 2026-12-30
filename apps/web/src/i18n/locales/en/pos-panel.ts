@@ -736,6 +736,7 @@ const dict: Dictionary = {
   'Saati temizle': 'Clear time',
   'Saatlik QR trafiği': 'QR traffic by hour',
   'Saklama': 'Retention',
+  'Satış ekranında da göster': 'Also show on the sale screen',
   'SATIŞ KANALLARI': 'SALES CHANNELS',
   'Satış kataloğundan içe aktar': 'Import from sales catalog',
   'Satış yapılmadı': 'No sales made',

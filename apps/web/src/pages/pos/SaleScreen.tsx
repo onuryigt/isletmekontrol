@@ -2385,6 +2385,8 @@ export function SaleScreen({
           unitOf={unitOf}
           onEditQuantity={editKg}
           onPay={quickPay}
+          payButtons={payments.ticketButtons}
+          onPayButton={button => { if (!payGate()) return; if (held) setWaiting(true); else payments.startButton(button); }}
           packageAction={ticket.server && (ticket.server.customerLabel || ticket.server.lines.some(l => l.packageGrantId)) &&
             <Button disabled={readOnly || orderBlocked} sx={{ minHeight: 44 }} onClick={() => setPackageOpen(true)}>
               {tr('Ürün paketleri', 'Product packages')}
