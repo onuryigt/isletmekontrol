@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
 import type { Ticket } from '../../lib/pos';
+import { PriceDialog } from './DiscountDialog';
 import { PromoDialog } from './PromoDialogs';
+import { LanguageScope } from './terminalLanguage';
+import { translate } from './terminalWords';
+import { undoTexts } from './useTicketOps';
 
 const ticket = { id: 't1', number: 5, tableName: null, total: 20_000, promotions: [] } as unknown as Ticket;
 
@@ -126,4 +130,25 @@ it('kupon başarılı olduğunda komuttan önce sürüm yenilense bile alan temi
   expect(field).toHaveValue('KIS');
   await act(async () => release(true));
   expect(field).toHaveValue('');
+});
+
+it('kampanya ve fiyat penceresi ile geri alma bildirimi terminalin dilinde açılır', async () => {
+  localStorage.setItem('ik.pos.language', 'de');
+  try {
+    const scope = { id: '', languages: ['tr' as const, 'de' as const] };
+    const { rerender } = render(<LanguageScope.Provider value={scope}>{rightsView(memberTicket, async () => ({ promotions: [], customerRights: [right] }))}</LanguageScope.Provider>);
+    expect(await screen.findByText('Verbleibend: 2')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Gutschein anwenden' })).toBeVisible();
+    expect(screen.queryByText(/Kampanya|Kupon|Kapat|hak/)).toBeNull();
+    rerender(<LanguageScope.Provider value={scope}>
+      <PriceDialog mode="override" name="Tee" current={1500} quantity={2} ops={null} settings={{} as never} onSubmit={async () => {}} onClose={() => {}} />
+    </LanguageScope.Provider>);
+    expect(screen.getByRole('dialog', { name: 'Tee: Preis ändern' })).toBeVisible();
+    expect(screen.getByText(/2 Stk\./)).toBeVisible();
+    const say = (tr: string, en: string, vars?: Record<string, unknown>) => translate('de', tr, en).replace(/\{(\w+)\}/g, (_, k: string) => String(vars?.[k]));
+    expect(undoTexts({ kind: 'move', ticketId: 't', number: 4, tableId: 'a', tableName: 'M1', toName: 'M2', expiresAt: 0 }, say as never))
+      .toEqual({ done: 'Bon #4 nach M2 verschoben.', menu: 'Tischwechsel rückgängig (M1)' });
+  } finally {
+    localStorage.removeItem('ik.pos.language');
+  }
 });

@@ -58,15 +58,17 @@ export function dailyLimitReason(ops: TerminalOps, action: DailyAction, amount: 
 
 /** Yalnız bilgi amaçlıdır. Güncel yetkiyi ve diğer kasalardaki tüketimi sunucu denetler. */
 export function operationHint(ops: TerminalOps | null, action: DailyAction, amount: number, count: number,
-  scope: UsageScope | undefined, currency?: string) {
-  const hint = approvalHint(ops, action, amount, undefined, currency);
+  scope: UsageScope | undefined, currency?: string,
+  say?: Parameters<typeof approvalHint>[5]) {
+  const hint = approvalHint(ops, action, amount, undefined, currency, say);
   if (hint || !ops?.usage || !scope) return hint;
+  const text = say ?? ((tr: string) => tr);
   const reason = dailyLimitReason(ops, action, amount, count, scope);
   switch (reason) {
-    case 'TREAT': return 'Günlük ikram tutarı aşılacak. Yönetici onayı gerekir.';
-    case 'COUNT': return 'Günlük iptal ve zayi adedi aşılacak. Yönetici onayı gerekir.';
-    case 'AMOUNT': return 'Günlük iptal ve zayi tutarı aşılacak. Yönetici onayı gerekir.';
-    case 'UNKNOWN': return 'Günlük kullanım doğrulanamadı. İşlem sırasında tekrar kontrol edilecek.';
+    case 'TREAT': return text('Günlük ikram tutarı aşılacak. Yönetici onayı gerekir.', 'The daily complimentary limit will be exceeded. Manager approval is required.');
+    case 'COUNT': return text('Günlük iptal ve zayi adedi aşılacak. Yönetici onayı gerekir.', 'The daily void and waste count will be exceeded. Manager approval is required.');
+    case 'AMOUNT': return text('Günlük iptal ve zayi tutarı aşılacak. Yönetici onayı gerekir.', 'The daily void and waste amount will be exceeded. Manager approval is required.');
+    case 'UNKNOWN': return text('Günlük kullanım doğrulanamadı. İşlem sırasında tekrar kontrol edilecek.', 'Daily usage could not be verified. It will be checked again during the action.');
     default: return null;
   }
 }
