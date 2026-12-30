@@ -13,7 +13,7 @@ import { MySurveyPage, surveyItems, type MySurveyItem } from './staff/MySurveyPa
 import { targetProgress } from './staff/MyTargetCard';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock('../lib/session', () => ({ useSession: () => ({ api: { get, post }, accountId: 'h' }), useAccess: () => ({ data: { permissions: {} } }) }));
+vi.mock('../lib/session', () => ({ useSession: () => ({ api: { get, post }, accountId: 'h' }), useAccess: () => ({ data: { account: { id: 'h', name: 'Yılmaz Kafe', defaultLanguage: 'tr', languages: ['tr'] }, role: { isOwner: false }, permissions: {} } }) }));
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
