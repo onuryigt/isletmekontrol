@@ -390,8 +390,8 @@ function ChannelFields({ channel, item, value, p, languages, upload, onChange }:
 interface AppDiscount { target: string; percentBp: number }
 interface AppSettings { pickup: boolean; hideImages: boolean; priceSource: string | null; /** Yalnız yanıtta varsa gösterilir. */ discounts?: AppDiscount[] }
 
-/** Yalnız uygulamada geçen indirim: ürün ya da kategori başına yüzde. */
-function AppDiscounts({ businessId, value, busy, onChange }: { businessId: string; value: AppDiscount[]; busy: boolean; onChange(v: AppDiscount[], done?: () => void): void }) {
+/** Uygulamadan verilen gel-al siparişinde geçen indirim: ürün ya da kategori başına yüzde. */
+function AppDiscounts({ businessId, value, busy, onChange }: { businessId: string; value: AppDiscount[]; busy: boolean; onChange(v: { target: string; percentBp: number | null }, done?: () => void): void }) {
   const { data: menu } = usePosMenu(businessId);
   const [target, setTarget] = useState('');
   const [rate, setRate] = useState('');
@@ -403,13 +403,13 @@ function AppDiscounts({ businessId, value, busy, onChange }: { businessId: strin
   const percent = parsePercent(rate);
   const bad = !!rate && (percent === null || percent < 0 || percent > 90);
   const options = (rows: typeof items) => rows.map((x) => <option key={x.target} value={x.target}>{x.name}</option>);
-  const add = () => onChange([...value.filter((r) => r.target !== target), { target, percentBp: Math.round(percent! * 100) }], () => { setTarget(''); setRate(''); });
+  const add = () => onChange({ target, percentBp: Math.round(percent! * 100) }, () => { setTarget(''); setRate(''); });
   return <fieldset className="card stack">
-    <legend>{t('Yalnız uygulamada indirim')}</legend>
-    <small>{t('Uygulamadaki fiyattan düşülür; menüde normal fiyat üstü çizili yazar. Ürüne verilen oran kategorininkinin yerine geçer, 0 yazılan ürün indirimsiz kalır.')}</small>
+    <legend>{t('Uygulamadan gel-al indirimi')}</legend>
+    <small>{t('Yalnız uygulamadan verilen gel-al siparişinde geçer; masadan verilen sipariş QR menü fiyatıyla kalır. Menüde normal fiyat üstü çizili yazar. Ürüne verilen oran kategorininkinin yerine geçer, 0 yazılan ürün indirimsiz kalır.')}</small>
     {!!value.length && <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>{value.map((r) => <li key={r.target} className="row rule">
       <span style={{ flex: 1, minWidth: 0 }}>{nameOf(r.target)}</span><strong>{fmtPct(r.percentBp / 100, 2)}</strong>
-      <button type="button" aria-label={t('{ad}: kaldır', { ad: nameOf(r.target) })} onClick={() => onChange(value.filter((x) => x !== r))}>{t('Kaldır')}</button>
+      <button type="button" aria-label={t('{ad}: kaldır', { ad: nameOf(r.target) })} onClick={() => onChange({ target: r.target, percentBp: null })}>{t('Kaldır')}</button>
     </li>)}</ul>}
     <div className="grid top">
       <label>{t('Ürün ya da kategori')}<select value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -425,7 +425,7 @@ function AppDiscounts({ businessId, value, busy, onChange }: { businessId: strin
 export function AppMenuSettings({ branchId, businessId, priceSources }: { branchId: string; businessId?: string; priceSources: string[] }) {
   const path = `/pos/delivery/${branchId}/app`;
   const q = useAccountQuery<AppSettings>('pos-app-menu', path, true, [branchId]);
-  const save = useAccountMutation((api, v: Partial<AppSettings>) => api.put(path, v), ['pos-app-menu']);
+  const save = useAccountMutation((api, v: Partial<Omit<AppSettings, 'discounts'>> & { discount?: { target: string; percentBp: number | null } }) => api.put(path, v), ['pos-app-menu']);
   if (!q.data) return q.isPending ? <Loading /> : <p role="alert" className="card">{errorText(q.error)}</p>;
   const a = q.data;
   return <section className="card stack" aria-labelledby="app-menu-title" inert={save.isPending}>
@@ -437,7 +437,7 @@ export function AppMenuSettings({ branchId, businessId, priceSources }: { branch
       <label>{t('Uygulamadaki fiyat')}<select value={a.priceSource ?? ''} onChange={(e) => save.mutate({ priceSource: e.target.value || null })}>
         <option value="">{t('QR menüyle aynı')}</option>{priceSources.map((s) => <option key={s} value={s}>{t(PRICE_SOURCE_LABEL[s] ?? s)}</option>)}</select></label>
     </div>
-    {a.discounts && businessId && <AppDiscounts businessId={businessId} value={a.discounts} busy={save.isPending} onChange={(discounts, done) => save.mutate({ discounts }, { onSuccess: done })} />}
+    {a.discounts && businessId && <AppDiscounts businessId={businessId} value={a.discounts} busy={save.isPending} onChange={(discount, done) => save.mutate({ discount }, { onSuccess: done })} />}
     {save.isSuccess && <small role="status">{t('Kaydedildi.')}</small>}
     {!!save.error && <p role="alert">{errorText(save.error)}</p>}
   </section>;

@@ -76,24 +76,28 @@ describe('Üye uygulaması menü ayarı', () => {
     expect((await k.find('APP'))?.price).toBe(10000);
   });
 
-  describe('yalnız uygulamada geçen indirim', () => {
+  describe('uygulamadan gel-al indirimi', () => {
     const rule = (target: string, percentBp: number) => ({ target, percentBp });
-    afterEach(() => put({ discounts: null, priceSource: null }));
+    const set = (target: string, percentBp: number | null) => put({ discount: { target, percentBp } });
+    afterEach(async () => {
+      for (const r of (await k.api.get(k.panel + '/app').expect(200)).body.discounts) await set(r.target, null);
+      await put({ priceSource: null });
+    });
 
     it('ürüne verilen yüzde menüde, hesapta ve adisyonda aynıdır; normal fiyat yanında döner, QR menü ve kiosk değişmez', async () => {
-      expect(await put({ discounts: [rule('item:' + k.item, 1500)] })).toMatchObject({ discounts: [rule('item:' + k.item, 1500)] });
+      expect(await set('item:' + k.item, 1500)).toMatchObject({ discounts: [rule('item:' + k.item, 1500)] });
       expect(await k.find('APP')).toMatchObject({ price: 8500, discount: 1500 });
       expect((await k.send('APP', 'quote')).total).toBe(8500);
       await k.send('APP', 'order');
       expect((await k.written()).unit_price).toBe(8500);
       for (const s of ['QR', 'KIOSK'] as const) expect(await k.find(s)).toMatchObject({ price: 10000, discount: 0 });
-      await put({ discounts: null });
+      await set('item:' + k.item, null);
       expect(await k.find('APP')).toMatchObject({ price: 10000, discount: 0 });
     });
 
     it('indirim seçilen fiyat kaynağının üstüne uygulanır', async () => {
       await k.save('/prices', { channel: 'TAKEAWAY', target: 'item:' + k.item, price: 7700 });
-      await put({ priceSource: 'TAKEAWAY', discounts: [rule('item:' + k.item, 1000)] });
+      await put({ priceSource: 'TAKEAWAY', discount: rule('item:' + k.item, 1000) });
       expect(await k.find('APP')).toMatchObject({ price: 6930, discount: 770 });
       await k.send('APP', 'order');
       expect((await k.written()).unit_price).toBe(6930);
@@ -105,20 +109,33 @@ describe('Üye uygulaması menü ayarı', () => {
       const root = await category({ name: 'Tatlılar' }), leaf = await category({ name: 'Sütlü', parentId: root });
       const id = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Sütlaç', price: 2000, menuCategoryId: leaf }).expect(201)).body.id;
       const price = async () => (await k.find('APP', id))?.price;
-      await put({ discounts: [rule('category:' + root, 1000)] });
+      await set('category:' + root, 1000);
       expect(await price()).toBe(1800);
       expect((await k.find('APP'))?.price).toBe(10000);
-      await put({ discounts: [rule('category:' + root, 1000), rule('category:' + leaf, 2000)] });
+      await set('category:' + leaf, 2000);
       expect(await price()).toBe(1600);
-      await put({ discounts: [rule('category:' + root, 1000), rule('item:' + id, 0)] });
+      await set('item:' + id, 0);
       expect(await price()).toBe(2000);
     });
 
-    it('başka işletmenin ürünü, bilinmeyen hedef, yinelenen hedef ve sınır dışı oran reddedilir', async () => {
-      await put({ discounts: [rule('item:' + b.item, 1000)] }, 400);
-      await put({ discounts: [rule('option:' + k.item, 1000)] }, 400);
-      await put({ discounts: [rule('item:' + k.item, 1000), rule('item:' + k.item, 2000)] }, 400);
-      for (const bp of [-1, 9001, 10.5]) await put({ discounts: [rule('item:' + k.item, bp)] }, 400);
+    it('her istek tek hedefi değiştirir: eski ekrandan eklenen indirim, bu sırada kaldırılmış olanı geri getirmez', async () => {
+      const other = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Su', price: 1000 }).expect(201)).body.id as string;
+      await set('item:' + k.item, 5000);
+      await set('item:' + k.item, null);
+      expect((await set('item:' + other, 2000)).discounts).toEqual([rule('item:' + other, 2000)]);
+      expect((await k.find('APP'))?.price).toBe(10000);
+      // Aynı anda gelen iki değişiklik birbirini ezmez.
+      await Promise.all([set('item:' + k.item, 1000), set('item:' + other, 3000)]);
+      const now = (await k.api.get(k.panel + '/app').expect(200)).body.discounts;
+      expect(now).toHaveLength(2);
+      expect(now).toEqual(expect.arrayContaining([rule('item:' + k.item, 1000), rule('item:' + other, 3000)]));
+    });
+
+    it('başka işletmenin ürünü, bilinmeyen hedef, bütün liste ve sınır dışı oran reddedilir', async () => {
+      await put({ discount: rule('item:' + b.item, 1000) }, 400);
+      await put({ discount: rule('option:' + k.item, 1000) }, 400);
+      await put({ discounts: [rule('item:' + k.item, 1000)] }, 400);
+      for (const bp of [-1, 9001, 10.5]) await put({ discount: rule('item:' + k.item, bp) }, 400);
       expect((await k.find('APP'))?.price).toBe(10000);
     });
   });

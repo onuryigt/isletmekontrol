@@ -827,6 +827,7 @@ const sozluk: Record<string, string> = {
   "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "امتلأت مساحة الفيديو (500 ميغابايت). أزل الفيديو من المقالات القديمة وحاول غدًا.",
   "Video bulunamadı.": "الفيديو غير موجود.",
   "Video yalnız yazıya eklenir.": "لا يمكن إضافة الفيديو إلا إلى مقال.",
+  "En çok 500 indirim tanımlanır.": "يمكن تحديد 500 خصم كحد أقصى.",
 };
 
 export default sozluk;
