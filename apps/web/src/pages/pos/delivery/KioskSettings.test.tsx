@@ -157,3 +157,17 @@ it('eski sunucuda kioska özel menü ve personel siparişi görünmez', async ()
   expect(box.queryByLabelText('Menü ekle')).toBeNull();
   expect(box.queryByText('Kiosk menüsü · 0')).toBeNull();
 });
+
+it('salon planı yalnız masa numarasında sorulur; sunucu bilmiyorsa seçenek yoktur', async () => {
+  const user = userEvent.setup();
+  const old = open({ [`GET ${BASE}/kiosk`]: kiosk({ callNumber: 'REQUIRED', callNumberKind: 'TABLE' }) });
+  expect((await region(KIOSK)).queryByLabelText(/salon planı/)).toBeNull();
+  old.unmount();
+  const { api } = open({ [`GET ${BASE}/kiosk`]: kiosk({ callNumber: 'REQUIRED', tablePlan: false }) });
+  const box = await region(KIOSK);
+  expect(box.queryByLabelText(/salon planı/)).toBeNull();
+  await user.selectOptions(box.getByLabelText('Numara türü'), 'TABLE');
+  await user.click(box.getByLabelText('Müşteriye salon planını göster'));
+  await user.click(box.getByRole('button', { name: /Kaydet|Kiosk ayarlarını kaydet/ }));
+  await waitFor(() => expect(api.find('PUT', `${BASE}/kiosk`)[0].body).toEqual({ callNumberKind: 'TABLE', tablePlan: true }));
+});

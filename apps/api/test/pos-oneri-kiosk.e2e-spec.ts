@@ -280,6 +280,39 @@ describe('QR ve kioskta öneri, kiosk ayarları', () => {
     expect(await kioskMenu()).not.toHaveProperty('kioskSettings');
   });
 
+  it('salon planı: masa numarası sorulurken bölümler ve masalar yerleriyle gelir; adı boşluklu masa da seçilir', async () => {
+    const area = async (name: string, tables: object[], fixtures: object[] = []) => {
+      const row = (await a.api.post('/pos/areas').send({ branchId: a.branchId, name }).expect(201)).body;
+      await a.api.put('/pos/areas/' + row.id + '/layout').send({ layoutVersion: 1, tables, fixtures }).expect(200);
+      return row.id as string;
+    };
+    const box = { shape: 'RECT', w: 1, h: 1, rotation: 0, seats: 4 };
+    const garden = await area('Bahçe', [{ ...box, name: 'Köşe masa 1', x: 1, y: 2, w: 2, rotation: 90 }, { ...box, name: 'B7', x: 5, y: 0, shape: 'ROUND' }], [{ id: 'f1', kind: 'DOOR_OPEN', x: 0, y: 0, w: 1, h: 1, rotation: 0 }]);
+    const terrace = await area('Teras', [{ ...box, name: 'T1', x: 0, y: 0 }]);
+    await setKiosk({ callNumber: 'REQUIRED', tablePlan: true });
+    // İşaretçi numarasında plan yoktur.
+    expect((await kioskMenu()).kioskSettings.callNumber).toEqual({ required: true, kind: 'MARKER', maxLength: 12 });
+    await setKiosk({ callNumberKind: 'TABLE' });
+    expect((await a.api.get(a.panel + '/kiosk').expect(200)).body.tablePlan).toBe(true);
+    const plan = (await kioskMenu()).kioskSettings.callNumber.plan as { name: string; tables: object[] }[];
+    const of = (name: string) => plan.find((p) => p.name === name)!;
+    expect(of('Bahçe')).toEqual({
+      name: 'Bahçe', cols: 10, rows: 5, places: [{ kind: 'DOOR_OPEN', x: 0, y: 0, w: 1, h: 1 }],
+      tables: expect.arrayContaining([{ name: 'Köşe masa 1', x: 1, y: 2, w: 1, h: 2 }, { name: 'B7', x: 5, y: 0, w: 1, h: 1, round: true }]),
+    });
+    expect(of('Teras').tables).toEqual([{ name: 'T1', x: 0, y: 0, w: 1, h: 1 }]);
+    expect((await kioskOrder({ callNumber: 'Köşe masa 1' })).body.number).toBe('Köşe masa 1');
+    expect((await kioskOrder({ callNumber: 'köşe masa 1' })).body.number).toBe('Köşe masa 1');
+    // Planda olmayan ama yazılabilen numara bugünkü gibi geçer; bilinmeyen uzun ad geçmez.
+    await kioskOrder({ callNumber: '44' });
+    expect((await kioskOrder({ callNumber: 'Olmayan masa' }, 400)).body.code).toBe('POS_CALL_NUMBER_INVALID');
+    await setKiosk({ tablePlan: false });
+    expect((await kioskMenu()).kioskSettings.callNumber).not.toHaveProperty('plan');
+    expect((await kioskOrder({ callNumber: 'Köşe masa 1' }, 400)).body.code).toBe('POS_CALL_NUMBER_INVALID');
+    await setKiosk({ callNumber: null, callNumberKind: null, tablePlan: null });
+    for (const id of [garden, terrace]) await a.api.patch('/pos/areas/' + id).send({ archived: true }).expect(200);
+  });
+
   it('kiosk ayarı yetki ister; başka hesap ve başka şube göremez, ayar şubeye özeldir', async () => {
     await b.api.get(a.panel + '/kiosk').expect(404);
     await b.api.put(a.panel + '/kiosk').send({ outOfService: true }).expect(404);

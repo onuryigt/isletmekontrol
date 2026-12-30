@@ -3,6 +3,7 @@ import { guestWords } from './guestWords';
 import { API_BASE } from '../../../config';
 import { fmtMoney } from '../../../lib/format';
 import type { MemberLogin } from './KioskMember';
+import type { PlanArea } from './KioskPlan';
 import type { Item } from './MobileMenu';
 import type { Line } from './types';
 
@@ -12,7 +13,7 @@ export type HomeEntry = { kind: 'ITEM'; id: string } | { kind: 'CATEGORY'; id: s
 /** Kiosk menüsünde yalnız doldurulan ayarlar gelir. */
 export type KioskSettings = {
   memberLogin?: MemberLogin; outOfService?: boolean; idleSeconds?: number; askPlace?: boolean; staffOrder?: boolean; home?: HomeEntry[];
-  callNumber?: { required: boolean; kind: 'MARKER' | 'TABLE'; maxLength: number };
+  callNumber?: { required: boolean; kind: 'MARKER' | 'TABLE'; maxLength: number; plan?: PlanArea[] };
 };
 
 /** Şu an tek başına sipariş edilebilir mi. */

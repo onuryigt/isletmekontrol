@@ -147,6 +147,30 @@ it('zorunlu işaretçi numarası olmadan sipariş gitmez; dolu numarada yeniden 
   expect(bodies('/order').map((b) => b.callNumber)).toEqual(['17', '18']);
 });
 
+it('salon planında masaya dokununca o masa yazılır, yeniden dokununca kalkar; bölüm değişir, yazılan numara planda işaretlenir', async () => {
+  const { api, bodies } = guest();
+  const plan = [
+    { name: 'Salon', cols: 4, rows: 2, places: [{ kind: 'CASHIER', x: 0, y: 0, w: 1, h: 1 }], tables: [{ name: 'M1', x: 1, y: 0, w: 1, h: 1 }] },
+    { name: 'Bahçe', cols: 4, rows: 2, places: [], tables: [{ name: 'Köşe masa', x: 0, y: 1, w: 2, h: 1, round: true }] },
+  ];
+  render(<GuestMenu menu={kioskOf({ callNumber: { required: true, kind: 'TABLE', maxLength: 12, plan } })} api={api} reset={vi.fn()} />);
+  click('Kola · Sepete ekle');
+  const map = within(await screen.findByRole('group', { name: 'Masanıza dokunun' }));
+  expect(map.getByText('Kasa')).toBeVisible();
+  fireEvent.change(screen.getByRole('textbox', { name: /Masa numarası/ }), { target: { value: 'm1' } });
+  expect(map.getByRole('button', { name: 'M1' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(map.getByRole('button', { name: 'M1' }));
+  expect(screen.getByRole('textbox', { name: /Masa numarası/ })).toHaveValue('');
+  expect(await screen.findByRole('button', { name: 'Siparişi gönder' })).toBeDisabled();
+  fireEvent.click(map.getByRole('button', { name: 'Bahçe' }));
+  expect(map.queryByRole('button', { name: 'M1' })).toBeNull();
+  fireEvent.click(map.getByRole('button', { name: 'Köşe masa' }));
+  expect(screen.getByRole('textbox', { name: /Masa numarası/ })).toHaveValue('Köşe masa');
+  click('Siparişi gönder');
+  await screen.findByText('Sipariş no · 71');
+  expect(bodies('/order')[0]).toMatchObject({ callNumber: 'Köşe masa' });
+});
+
 it('ayar menü açıkken değişirse sepet kaybolmaz: eksik soru açılır, kapanan alan kalkar', async () => {
   const errors = [new ApiError(400, 'Numaranızı girin.', 'POS_KIOSK_CALL_NUMBER_REQUIRED'), new ApiError(400, 'Bu kioskta numara alınmıyor.', 'POS_KIOSK_CALL_NUMBER_OFF')];
   const { api, bodies } = guest({}, () => {

@@ -38,6 +38,7 @@ Yetki `POS_MANAGE` ve o şube (`403`); başka hesabın şubesi `404`. Kayıt şu
 | `outOfService` | `true`: sipariş alınmaz | `false` |
 | `idleSeconds` | 15-600 tam sayı | `null`: ekran bugünkü sürelerini kullanır |
 | `callNumber` | `OFF`, `OPTIONAL`, `REQUIRED` | `OFF` |
+| `tablePlan` | `true`: masa numarası sorulurken salon planı da gelir (yalnız `TABLE`). Yanıtta yoksa sunucu bilmez | `false` |
 | `callNumberKind` | `MARKER` (işaretçi: açık adisyonda tek), `TABLE` (masa: aynı masadan birden çok sipariş) | `MARKER` |
 | `askPlace` | `true`: sepetten önce "burada mı, paket mi" sorulur; siparişe ve hesaba `place: "HERE"` ya da `"TAKEAWAY"` eklenir. Seçilmeden sipariş `400 POS_KIOSK_PLACE_REQUIRED`. Kiosk menüsünde `kioskSettings.askPlace`. Ekran sormayı bilmeden açılmamalıdır | `false`: her sipariş paket |
 | `staffOrderType` | İşletmenin kendi sipariş türlerinden biri (`settings.orderTypes`). `askPlace` açıkken yer sorusuna "Personel siparişi" eklenir (`kioskSettings.staffOrder: true`), sipariş ve hesap `place: "STAFF"` alır. Adisyon paket sayılır ve bu türle işaretlenir. Seçimi yapanın kim olduğu bilinmediği için türün fiyat listesi uygulanmaz; indirimi kasa verir. Tür listeden kalkınca seçenek kapanır: `400 POS_KIOSK_STAFF_OFF`, ekran yeri yeniden sorar | `null`: seçenek yok |
@@ -108,6 +109,8 @@ QR menüde öneriyi kapatmak için `POST /pos/delivery/:branchId/menu` gövdesin
 ```json
 { "id": "…", "status": "APPROVED", "number": "17", "orderNumber": "245" }
 ```
+
+`tablePlan` açıkken menüde `callNumber.plan` gelir: `[{ name, cols, rows, places: [{ kind, label?, x, y, w, h }], tables: [{ name, x, y, w, h, round? }] }]`. Ölçüler ızgara hücresidir, döndürme uygulanmıştır. Masanın dolu olup olmadığı yazılmaz. Dokunulan masanın `name` değeri `callNumber` olarak gönderilir; 12 karakterden uzun ya da boşluklu ad da geçer. Sipariş masanın adisyonuna eklenmez, masanın adı teslim yeri olarak yazılır.
 
 Numara adisyonun `callNumber` alanıdır; mutfak ekranı, mutfak fişi, adisyon fişi, numaratör ve `track` yanıtındaki `number` onu gösterir. `orderNumber` adisyon numarasıdır, yalnız numara girildiyse gelir. Numara girilmeden önce `quote` çağrılabilir; zorunluluk yalnız siparişte aranır. Numarayı hesapta da gönderirseniz çakışma erken görülür. `MARKER` numarası kasada elle girilen zil numarasıyla da çakışmaz; `a7` ile `A7` aynı numara sayılır. Adisyon kapanınca (ödenince) numara yeniden alınabilir.
 
