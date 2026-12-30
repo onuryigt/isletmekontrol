@@ -131,7 +131,7 @@ export function ReasonDialog({
         setForceNote((s) => new Set(s).add(kind));
         if (!touchKeyboardDevice()) setTimeout(() => noteRef.current?.focus(), 0);
       }
-      setError(opsErrorText(err));
+      setError(opsErrorText(err, tr));
     } finally {
       setBusy(false);
     }

@@ -8,6 +8,7 @@
  * Yüzdeler komutlarda on binde (1000 = %10), politikadaki izinli oranlar ve
  * rol limitleri tam yüzdedir; tutarlar kuruştur.
  */
+import { COUPON_REASON_ENGLISH, OPS_ERROR_ENGLISH } from './opsErrorEnglish';
 import { ApiError } from '../api/client';
 import { fmtMoney } from './format';
 import type { DiscountType, Ticket, TicketCommand, TicketLine } from './pos';
@@ -420,38 +421,40 @@ export const COUPON_REASON_TEXT: Record<string, string> = {
   LIMIT_REACHED: tx('Kuponun kullanım sınırı doldu.'),
 };
 
-/** POS-4 işlem hatasının Türkçe metni (koddan; bilinmiyorsa sunucunun mesajı). */
-export function opsErrorText(err: unknown): string {
-  if (isNetworkError(err)) return translate('Bağlantı yok: işlem gönderilemedi. Bağlantı gelince yeniden deneyin.');
-  if (!(err instanceof ApiError)) return translate('Bir sorun oluştu. Lütfen tekrar deneyin.');
+/** POS-4 işlem hatasının Türkçe metni (koddan; bilinmiyorsa sunucunun mesajı). `t`: kasada terminalin dili, panelde verilmez. */
+export function opsErrorText(err: unknown, t?: (tr: string, english: string, vars?: Record<string, string | number>) => string): string {
+  const say = (tr: string, english: string, vars?: Record<string, string | number>) => (t ? t(tr, english, vars) : translate(tr, vars));
+  const fixed = (code: string) => (t ? t(FIXED[code], OPS_ERROR_ENGLISH[code]) : FIXED[code]);
+  if (isNetworkError(err)) return say('Bağlantı yok: işlem gönderilemedi. Bağlantı gelince yeniden deneyin.', 'No connection: the action was not sent. Try again when the connection is back.');
+  if (!(err instanceof ApiError)) return say('Bir sorun oluştu. Lütfen tekrar deneyin.', 'Something went wrong. Please try again.');
   const d = detailsOf(err);
   switch (err.code) {
     case 'POS_APPROVAL_REQUIRED':
-      return typeof d.actionLabel === 'string' ? translate('{islem} için yönetici onayı gerekli.', { islem: d.actionLabel }) : translate('Bu işlem için yönetici onayı gerekli.');
+      return typeof d.actionLabel === 'string' ? say('{islem} için yönetici onayı gerekli.', 'Manager approval is required: {islem}.', { islem: d.actionLabel }) : say('Bu işlem için yönetici onayı gerekli.', 'This action needs manager approval.');
     case 'POS_APPROVER_PIN_INVALID':
-      return typeof d.attemptsLeft === 'number' ? translate('Onay PIN\'i hatalı. {attemptsLeft} deneme hakkı kaldı.', { attemptsLeft: d.attemptsLeft }) : translate('Onay PIN\'i hatalı.');
+      return typeof d.attemptsLeft === 'number' ? say('Onay PIN\'i hatalı. {attemptsLeft} deneme hakkı kaldı.', 'Wrong approval PIN. Attempts left: {attemptsLeft}.', { attemptsLeft: d.attemptsLeft }) : say('Onay PIN\'i hatalı.', 'Wrong approval PIN.');
     case 'POS_PIN_LOCKED': {
       const until = typeof d.lockedUntil === 'string' ? new Date(d.lockedUntil) : null;
       const at = until && !Number.isNaN(until.getTime()) ? until.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' }) : '';
       return at
-        ? translate('Çok fazla hatalı deneme: bu yöneticinin PIN\'i {saat}\'e kadar kilitli. Başka bir yönetici seçin.', { saat: at })
-        : translate('Çok fazla hatalı deneme: bu yöneticinin PIN\'i kilitli. Başka bir yönetici seçin.');
+        ? say('Çok fazla hatalı deneme: bu yöneticinin PIN\'i {saat}\'e kadar kilitli. Başka bir yönetici seçin.', 'Too many wrong attempts: this manager’s PIN is locked until {saat}. Choose another manager.', { saat: at })
+        : say('Çok fazla hatalı deneme: bu yöneticinin PIN\'i kilitli. Başka bir yönetici seçin.', 'Too many wrong attempts: this manager’s PIN is locked. Choose another manager.');
     }
     case 'NOTE_REQUIRED':
-      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : translate('Bu işlemde açıklama zorunlu.');
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : say('Bu işlemde açıklama zorunlu.', 'A note is required for this action.');
     case 'POS_UNDO_EXPIRED':
-      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : translate('Geri alma süresi doldu.');
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : say('Geri alma süresi doldu.', 'The time to undo has passed.');
     case 'POS_UNDO_STALE':
     case 'POS_DISCOUNT_ROLE':
       // Sunucu nedenini söyler (kalem değişti, taşındı, masa doldu…).
-      return err.message && !/^(Bilgileri kontrol edin\.|Bu işlem için yetkiniz yok\.)$/.test(err.message) ? err.message : FIXED[err.code];
+      return err.message && !/^(Bilgileri kontrol edin\.|Bu işlem için yetkiniz yok\.)$/.test(err.message) ? err.message : fixed(err.code);
     case 'POS_NO_APPROVER':
-      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : FIXED.POS_NO_APPROVER;
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : fixed('POS_NO_APPROVER');
     case 'POS_COUPON_INVALID':
     case 'POS_PROMO_UNAVAILABLE': {
       // Sunucu metni tarih/sayı ayrıntısı taşır ("… 14 Haziran'da bitti"); yoksa nedene göre.
-      const r = typeof d.reason === 'string' && COUPON_REASON_TEXT[d.reason] ? translate(COUPON_REASON_TEXT[d.reason]) : undefined;
-      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : (r ?? translate('Kupon uygulanamadı.'));
+      const r = typeof d.reason === 'string' && COUPON_REASON_TEXT[d.reason] ? say(COUPON_REASON_TEXT[d.reason], COUPON_REASON_ENGLISH[d.reason]) : undefined;
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : (r ?? say('Kupon uygulanamadı.', 'The coupon could not be applied.'));
     }
     case 'TABLE_OCCUPIED':
     case 'TICKET_LOCKED':
@@ -460,8 +463,8 @@ export function opsErrorText(err: unknown): string {
     case 'TERMINAL_ROLE':
       return err.message;
   }
-  if (err.code && FIXED[err.code]) return FIXED[err.code];
-  return err.message || translate('Bir sorun oluştu. Lütfen tekrar deneyin.');
+  if (err.code && FIXED[err.code]) return fixed(err.code);
+  return err.message || say('Bir sorun oluştu. Lütfen tekrar deneyin.', 'Something went wrong. Please try again.');
 }
 
 // ---- Komut ve işlem adları ----

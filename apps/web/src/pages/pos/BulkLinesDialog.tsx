@@ -118,7 +118,7 @@ export function BulkLinesDialog({ usageScope, loadStaff, menu, ticket, ops, sett
     <DialogActions>
       <Button disabled={busy} onClick={remove ? back : onClose}>{remove ? tr('Geri', 'Back') : tr('Vazgeç', 'Cancel')}</Button>
       {remove && <Button variant="contained" disabled={busy || !!blocked || !valid || !label}
-        onClick={() => send({ type: remove, lineIds: ids }).catch(e => setError(opsErrorText(e)))}>{label}</Button>}
+        onClick={() => send({ type: remove, lineIds: ids }).catch(e => setError(opsErrorText(e, tr)))}>{label}</Button>}
     </DialogActions>
   </Dialog>;
 }

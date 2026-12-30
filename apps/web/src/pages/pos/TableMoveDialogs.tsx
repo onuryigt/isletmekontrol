@@ -181,7 +181,7 @@ export function TablePickerDialog({
                   </Button>
                 }
               >
-                {opsErrorText(error)}
+                {opsErrorText(error, tr)}
               </Alert>
             ) : (
               <Stack spacing={2}>
@@ -374,7 +374,7 @@ export function MoveConfirmDialog({
       const code = errorCode(err);
       if (code === 'TABLE_OCCUPIED') setOccupied(conflictTickets(err));
       if (code === 'POS_TARGET_AMBIGUOUS') setAmbiguous(conflictTickets(err));
-      setError(opsErrorText(err));
+      setError(opsErrorText(err, tr));
     } finally {
       setBusy(false);
     }

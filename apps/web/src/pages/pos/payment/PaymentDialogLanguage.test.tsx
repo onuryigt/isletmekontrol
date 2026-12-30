@@ -2,12 +2,17 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { DEFAULT_REASONS as SERVER_REASONS } from '../../../../../api/src/pos/ops-policy';
+import { ApiError } from '../../../api/client';
+import { format } from '../../../i18n';
 import type { Ticket } from '../../../lib/pos';
+import { opsErrorText } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { REASON_NAMES, reasonLabel } from '../reasonLabel';
 import { LanguageScope } from '../terminalLanguage';
+import { translate } from '../terminalWords';
 import { LoyaltyPay } from './LoyaltyPay';
 import { PendingPayments } from './PendingPayments';
+import { payErrorText } from './paymentModel';
 import { DEFAULT_REASONS } from './ReasonPrompt';
 import { RefundDialog } from './RefundDialog';
 import { UnpaidDialog } from './UnpaidDialog';
@@ -72,4 +77,15 @@ it('sadakat penceresi terminalin dilinde açılır', async () => {
   expect(words()).toContain('Mit Treuepunkten zahlen');
   expect(words()).not.toMatch(turkish);
   expect(loadQuote).toHaveBeenCalledTimes(1);
+});
+
+it('hata iletisi terminalin dilinde yazılır; dil verilmezse Türkçe kalır, sunucunun ayrıntılı iletisi korunur', () => {
+  const de = (tr: string, en: string, vars?: Record<string, string | number>) => format(translate('de', tr, en), vars);
+  const err = (code: string, message = '', details?: unknown) => new ApiError(409, message, code, details as never);
+  expect(payErrorText(err('TICKET_CLOSED'), de)).toBe('Die Rechnung ist geschlossen; der aktuelle Stand wurde geladen.');
+  expect(payErrorText(err('TICKET_CLOSED'))).toBe('Adisyon kapanmış; güncel hali yüklendi.');
+  expect(payErrorText(err('PAYMENT_EXCEEDS_REMAINING', 'Kalan 12,00'), de)).toBe('Kalan 12,00');
+  expect(opsErrorText(err('POS_REASON_REQUIRED'), de)).toBe('Grund auswählen.');
+  expect(opsErrorText(err('POS_APPROVER_PIN_INVALID', '', { attemptsLeft: 2 }), de)).toBe('Falsche Genehmigungs-PIN. Verbleibende Versuche: 2.');
+  expect(opsErrorText(new TypeError('x'), de)).toMatch(/^Keine Verbindung/);
 });

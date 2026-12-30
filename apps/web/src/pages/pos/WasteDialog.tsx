@@ -139,7 +139,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       }
       menuCurrency.current = menu.terminal?.currency;
       setData({ menu, ops });
-    }, e => { if (active && !onFatal?.(e)) fail(opsErrorText(e)); });
+    }, e => { if (active && !onFatal?.(e)) fail(opsErrorText(e, t)); });
     return () => { active = false; };
   }, [api, online, reload, onFatal, t]);
   const currency = data?.menu.terminal?.currency;
@@ -285,7 +285,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         current = await api.menu();
       } catch (err) {
         if (active.current && !onFatal?.(err)) {
-          ask(false); setApproval(undefined); fail(opsErrorText(err));
+          ask(false); setApproval(undefined); fail(opsErrorText(err, t));
         }
         return;
       }
@@ -346,7 +346,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         // İlk açık ret yazma yapılmadığını bildirir. Daha önce sonucu kaybolmuş
         // bir isteğin yeniden reddedilmesi ilk denemenin sonucunu kanıtlamaz.
         if (request && !pin) {
-          if (!(err instanceof ApiError) || err.status !== 403) { fail(opsErrorText(err)); return; }
+          if (!(err instanceof ApiError) || err.status !== 403) { fail(opsErrorText(err, t)); return; }
           if (!saved.pending && !persist({ receipts: saved.receipts })) return;
           setApproval({ request, body });
           return;
@@ -367,9 +367,9 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         }
         setApproval(undefined);
         if (rejected(err)) {
-          if (saved.pending) { fail(opsErrorText(err)); return; }
+          if (saved.pending) { fail(opsErrorText(err, t)); return; }
           setRows(body.items);
-          if (persist({ receipts: saved.receipts })) fail(opsErrorText(err));
+          if (persist({ receipts: saved.receipts })) fail(opsErrorText(err, t));
         }
         return;
       }
@@ -408,7 +408,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       if (!active.current || onFatal?.(err)) return;
       if (rejected(err)) {
         persist({ receipts: saved.receipts });
-        fail(opsErrorText(err));
+        fail(opsErrorText(err, t));
       }
     } finally { sending.current = false; setBusy(false); }
   }
