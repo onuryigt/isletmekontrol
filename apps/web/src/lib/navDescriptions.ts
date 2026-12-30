@@ -101,6 +101,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/gec-kalanlar': 'Bugün geç kalan ya da gelmeyenler',
   '/panel/izinler': 'İzin talepleri, bakiyeler ve takvim',
   '/panel/gorevler': 'Personele atanan görevler ve kontrol listeleri',
+  '/panel/vardiya-devri': 'Vardiyalar arasında bırakılan notlar ve bitmeyen işler',
   '/panel/personel-maliyeti': 'Dönem bazında personel maliyeti',
   '/panel/personel-odemeleri': 'Maaş, avans ve diğer personel ödemeleri',
   '/panel/tahmini-maas': 'Çalışılan saate göre tahmini maaş',

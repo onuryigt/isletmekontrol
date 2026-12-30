@@ -167,6 +167,18 @@ const CORE_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'vardiya-devri',
+    title: tx('Devir notları'),
+    path: '/panel/vardiya-devri',
+    section: tx('Personel'),
+    summary: tx('Giden vardiyanın bıraktığı işler ve kimin devraldığı.'),
+    permission: 'TASK_MANAGE',
+    steps: [
+      { target: TITLE, title: tx('Devir notları'), text: tx('Personel bu sayfayı telefonundan da açar; işler biri bitirene kadar sonraki vardiyalara kalır.') },
+      { title: tx('Kim devraldı'), text: tx('Her notun altında devralan kişi ve saati yazar.') },
+    ],
+  },
+  {
     key: 'puantaj',
     title: tx('Puantaj'),
     path: '/panel/puantaj',

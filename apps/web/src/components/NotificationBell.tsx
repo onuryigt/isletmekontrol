@@ -196,6 +196,7 @@ export function notificationTarget(
     return n.link && /^\/panel\/yenilikler\/[a-z0-9-]+$/.test(n.link) ? n.link : '/panel/yenilikler';
   }
   const personal: Record<string, string> = {
+    SHIFT_HANDOVER: '/m/devir',
     SHIFT_OPEN_SELECTED: '/m/vardiya',
     LEAVE_APPROVED: '/m/izin',
     LEAVE_REJECTED: '/m/izin',

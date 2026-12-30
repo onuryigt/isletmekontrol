@@ -375,6 +375,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/gec-kalanlar', label: 'Bugün geç kalanlar', icon: <RunningLateIcon />, permission: 'ATTENDANCE_MANAGE', section: 'Mesai' },
       { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE', section: 'İzin ve görev' },
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE', section: 'İzin ve görev' },
+      { to: '/panel/vardiya-devri', label: 'Devir notları', icon: <SyncAltIcon />, permission: 'TASK_MANAGE', section: 'İzin ve görev' },
       { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW', section: 'Ücret ve prim' },
       { to: '/panel/personel-odemeleri', label: 'Personel ödemeleri', icon: <RequestPageIcon />, permission: 'PAYROLL_VIEW', section: 'Ücret ve prim' },
       { to: '/panel/tahmini-maas', label: 'Tahmini maaş', icon: <CalculateIcon />, permission: 'PAYROLL_VIEW', section: 'Ücret ve prim' },

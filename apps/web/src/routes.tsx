@@ -129,6 +129,8 @@ const MyAvailabilityPage = lazy(() => import('./pages/staff/MyAvailabilityPage')
 const OpenShiftsPage = lazy(() => import('./pages/staff/OpenShiftsPage').then((m) => ({ default: m.OpenShiftsPage })));
 const ShiftTemplatesPage = lazy(() => import('./pages/panel/ShiftTemplatesPage').then((m) => ({ default: m.ShiftTemplatesPage })));
 const OpenShiftsPanelPage = lazy(() => import('./pages/panel/OpenShiftsPanelPage').then((m) => ({ default: m.OpenShiftsPanelPage })));
+const MyHandoverPage = lazy(() => import('./pages/staff/HandoverPages').then((m) => ({ default: m.MyHandoverPage })));
+const HandoverPanelPage = lazy(() => import('./pages/staff/HandoverPages').then((m) => ({ default: m.HandoverPanelPage })));
 const MyTasksPage = lazy(() => import('./pages/staff/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
 const PlatformAccountPage = lazy(() => import('./pages/platform/PlatformAccountPage').then((m) => ({ default: m.PlatformAccountPage })));
 const PlatformGate = lazy(() => import('./pages/platform/PlatformGate').then((m) => ({ default: m.PlatformGate })));
@@ -643,6 +645,7 @@ export function AppRoutes() {
           <Route path="gorevler/rapor/gorev" element={<RequirePermission permission="TASK_MANAGE"><TaskSingleReportPage /></RequirePermission>} />
           <Route path="gorevler/sablonlar" element={<RequirePermission permission="TASK_MANAGE"><TaskLibraryPage /></RequirePermission>} />
           <Route path="izinler" element={<LeavesPanelPage />} />
+          <Route path="vardiya-devri" element={<RequirePermission permission="TASK_VIEW"><HandoverPanelPage /></RequirePermission>} />
           <Route path="planlama-ayarlari" element={<RequirePermission permission="SHIFT_MANAGE"><PlanningSettingsPage /></RequirePermission>} />
           <Route path="calisma-saatleri" element={<RequirePermission permission="REPORT_VIEW"><WorkingHoursPage /></RequirePermission>} />
           <Route path="puantaj" element={<RequirePermission permission="REPORT_VIEW"><TimesheetPage /></RequirePermission>} />
@@ -792,6 +795,7 @@ export function AppRoutes() {
         <Route path="/m/vardiya/talep" element={<Staff><ShiftRequestPage /></Staff>} />
         <Route path="/m/musaitlik" element={<Staff><MyAvailabilityPage /></Staff>} />
         <Route path="/m/acik-vardiyalar" element={<Staff><OpenShiftsPage /></Staff>} />
+        <Route path="/m/devir" element={<Staff><MyHandoverPage /></Staff>} />
         <Route path="/m/gorevler" element={<Staff><MyTasksPage /></Staff>} />
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/sayim" element={<Staff><MyCountPage /></Staff>} />

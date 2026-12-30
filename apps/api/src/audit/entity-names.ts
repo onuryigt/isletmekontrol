@@ -9,6 +9,7 @@ const NAMES: Record<string, string> = {
   membership: 'Kişi',
   member: 'Kişi',
   shift: 'Vardiya',
+  shifthandover: 'Vardiya devri',
   posmenuitem: 'Satış ürünü',
   task: 'Görev',
   invoice: 'Fatura',

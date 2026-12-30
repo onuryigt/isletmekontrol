@@ -167,6 +167,9 @@ model Account {
   staffLedgerDocuments    StaffLedgerDocument[]
   countEntries            CountEntry[]
   tasks                   Task[]
+  shiftHandovers          ShiftHandover[]
+  shiftHandoverItems      ShiftHandoverItem[]
+  shiftHandoverReceipts   ShiftHandoverReceipt[]
   taskRecurrences         TaskRecurrence[]
   taskPhotos              TaskPhoto[]
   taskFiles               TaskFile[]
@@ -540,6 +543,7 @@ model Branch {
   attendance           AttendanceRecord[]
   kioskDevices         KioskDevice[]
   tasks                Task[]
+  shiftHandovers       ShiftHandover[]
   taskRecurrences      TaskRecurrence[]
   salesSources         SalesSource[]
   salesApiKeys         SalesApiKey[]
@@ -937,6 +941,66 @@ model Shift {
   @@index([branchId, startsAt])
   @@index([membershipId, startsAt])
   @@map("shifts")
+}
+
+// ---------------------------------------------------------------------------
+// Vardiya devir notu
+// ---------------------------------------------------------------------------
+
+/// Giden vardiyanın bıraktığı not. Bitmeyen işleri kapatılana kadar şubede açık kalır.
+model ShiftHandover {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  note          String?   @db.VarChar(2000)
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  /// Geri alınan devrin işleri de açık listeden düşer; kayıt silinmez.
+  withdrawnAt   DateTime? @map("withdrawn_at")
+  withdrawnById String?   @map("withdrawn_by_id") @db.Uuid
+
+  account  Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch   Branch                 @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  items    ShiftHandoverItem[]
+  receipts ShiftHandoverReceipt[]
+
+  @@unique([accountId, id])
+  @@index([accountId, branchId, createdAt])
+  @@map("shift_handovers")
+}
+
+/// Devredilen iş.
+model ShiftHandoverItem {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  handoverId String    @map("handover_id") @db.Uuid
+  position   Int
+  text       String    @db.VarChar(300)
+  urgent     Boolean   @default(false)
+  doneAt     DateTime? @map("done_at")
+  doneById   String?   @map("done_by_id") @db.Uuid
+
+  account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  handover ShiftHandover @relation(fields: [accountId, handoverId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, handoverId, position])
+  @@map("shift_handover_items")
+}
+
+/// Devri okuyup alan kişi ve zamanı.
+model ShiftHandoverReceipt {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  handoverId String   @map("handover_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  account  Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  handover ShiftHandover @relation(fields: [accountId, handoverId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([handoverId, userId])
+  @@index([accountId, handoverId])
+  @@map("shift_handover_receipts")
 }
 
 // ---------------------------------------------------------------------------
