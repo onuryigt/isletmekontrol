@@ -857,6 +857,8 @@ export class PosOpsService {
           reopen: has('POS_REOPEN'),
           loyalty: has('POS_LOYALTY'),
           accountManage: has('POS_ACCOUNT_MANAGE'),
+          /** Kasadan sadakat üyesi açma; alan yoksa sunucu eskidir. */
+          addMember: has('LOYALTY_OPERATE'),
         },
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
         // POS-4b: geri alma süreleri.

@@ -772,6 +772,9 @@ const sozluk: Record<string, string> = {
   "Kalemde indirim var; paketten düşmek için önce indirimi kaldırın.": "Este producto tiene un descuento; quítelo antes de usar un paquete.",
   "Paket yalnız tam adetle satılır.": "Los paquetes solo se venden en cantidades enteras.",
   "{name} paketinin hakları müşteriye yazıldı; ürünü değiştirilemez. Kullanılmadıysa iade edip yeniden satın.": "Los derechos de {name} ya se asignaron al cliente; no se puede cambiar el producto. Si no se han usado, reembólselo y vuelva a venderlo.",
+  "Cep telefonunu 05xx xxx xx xx biçiminde girin.": "Introduzca el móvil con el formato 05xx xxx xx xx.",
+  "Müşterinin adını girin.": "Introduzca el nombre del cliente.",
+  "Bu numaranın üyeliği arşivde; panelden yeniden açılmalı.": "La membresía de este número está archivada; reactívela desde el panel.",
 };
 
 export default sozluk;

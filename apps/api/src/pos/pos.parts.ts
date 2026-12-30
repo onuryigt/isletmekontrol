@@ -271,3 +271,8 @@ import { ItemPackagesController, ItemPackagesTerminalController } from './packag
 import { ItemPackagesService } from './packages/packages.service';
 (POS_CONTROLLERS as unknown[]).push(ItemPackagesController, ItemPackagesTerminalController);
 (POS_PROVIDERS as unknown[]).push(ItemPackagesService);
+
+// ---- Kasadan üye açma ----
+import { TerminalMembersController, TerminalMembersService } from './terminal-members';
+(POS_CONTROLLERS as unknown[]).push(TerminalMembersController);
+(POS_PROVIDERS as unknown[]).push(TerminalMembersService);
