@@ -152,7 +152,8 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 | `CARD_LOAD`, `CARD_LOAD_BACK`, `CARD_GRANT`, `CARD_SPEND`, `CARD_RETURN`, `CARD_RESET` | Hediye kartı hareketi: `amount` işaretli, `balanceAfter` kalan |
 
 - Ayrı kayıt tutulmaz: satırlar paketin, adisyonun ve kartın kendi kayıtlarından okunur. Hiçbir tutar rapora ikinci kez girmez.
-- İade edilen paket, geri alınan hak ve geri alınan yükleme listede kalır, `reversed: true` döner. Aynı paketin bir kısmı iade edildiyse satır geri alınmış sayılmaz.
+- İade edilen paket, geri alınan hak ve geri alınan yükleme listede kalır, `reversed: true` döner. Aynı paketin bir kısmı iade edildiyse satır geri alınmış sayılmaz. Tek ayrım: ödemeden önce kalemden "İndirimi kaldır" ile bırakılan hak hiç kullanılmamış sayılır, satırı listeden çıkar; işlem adisyonun geçmişinde görünür.
+- Aynı anda yazılan kart hareketleri (yükleme ile bonusu) kartın işlem sırasıyla gelir; en üstteki satırın `balanceAfter` değeri kartın bakiyesidir.
 - Kart üyeye telefonuyla bağlanır. Telefonu olmayan ya da üyeye uymayan kart ve sahipsiz paket burada yer almaz; kendi sayfalarında görünür.
 - Kart hareketi finans kaydıdır: hediye kartlarını göremeyen kişiye kart satırları gelmez, yanıtta `cards: false` yazar.
 - Panelden yazılan kart hareketinin şubesi yoktur; şube seçilince listeye girmez.

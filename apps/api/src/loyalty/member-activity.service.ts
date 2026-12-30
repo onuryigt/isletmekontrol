@@ -66,7 +66,7 @@ export class MemberActivityService {
                  (SELECT round(sum(i.total) / nullif(sum(i.quantity), 0) * l.quantity)::int FROM sale_items i
                    WHERE i.sale_id = t.sale_id AND i.product_key = l.product_key AND NOT i.treat AND NOT i.in_bundle) AS amount,
                  NULL::int AS balance_after, t.id AS ticket_id, t.number AS ticket_number, t.branch_id, t.closed_by_name AS by_name, g.note,
-                 NOT (t.status = 'PAID' AND l.removed_at IS NULL AND (t.total = 0 OR t.refunded_total < t.total) AND floor(l.quantity - l.refunded_quantity) > 0) AS reversed
+                 NOT (t.status = 'PAID' AND l.removed_at IS NULL AND (t.total = 0 OR t.refunded_total < t.total) AND floor(l.quantity - l.refunded_quantity) > 0) AS reversed, 0::bigint AS seq
             FROM pos_package_grants g
             JOIN loyalty_members m ON m.account_id = g.account_id AND m.id = g.member_id
             JOIN pos_ticket_lines l ON l.account_id = g.account_id AND l.id = g.line_id
@@ -74,7 +74,7 @@ export class MemberActivityService {
            WHERE g.business_id = ${q.businessId}::uuid AND ${at(Prisma.sql`g.created_at`)} ${inBranch(Prisma.sql`t.branch_id`, branchIds)} ${ofMember}`,
         Prisma.sql`
           SELECT u.id, 'PACKAGE_USE', u.package_used_at, m.id, m.name, g.name, u.name, -ceil(u.quantity)::int, NULL::int, NULL::int, t.id, t.number, t.branch_id, NULL::text, NULL::text,
-                 (u.removed_at IS NOT NULL OR u.treat OR t.status = 'CANCELLED' OR u.refunded_quantity >= u.quantity)
+                 (u.removed_at IS NOT NULL OR u.treat OR t.status = 'CANCELLED' OR u.refunded_quantity >= u.quantity), 0::bigint
             FROM pos_package_grants g
             JOIN loyalty_members m ON m.account_id = g.account_id AND m.id = g.member_id
             JOIN pos_ticket_lines u ON u.account_id = g.account_id AND u.package_grant_id = g.id
@@ -88,7 +88,7 @@ export class MemberActivityService {
         const seen = all ? null : (await ledgerScope(tx, access, LEDGER_READERS)).branchIds;
         parts.push(Prisma.sql`
           SELECT e.id, 'CARD_' || e.kind, e.created_at, m.id, m.name, '•••• ' || right(c.number, 4), NULL::text, NULL::int, e.amount, e.balance_after, e.ticket_id, e.ticket_number, e.branch_id, e.by_name, e.note,
-                 EXISTS (SELECT 1 FROM pos_gift_card_entries x WHERE x.reverses_id = e.id)
+                 EXISTS (SELECT 1 FROM pos_gift_card_entries x WHERE x.reverses_id = e.id), e.seq
             FROM pos_gift_card_entries e
             JOIN pos_gift_cards c ON c.account_id = e.account_id AND c.id = e.card_id
             JOIN LATERAL (SELECT m.id, m.name FROM loyalty_members m
@@ -102,7 +102,7 @@ export class MemberActivityService {
         SELECT y.id::text AS id, y.type, y.at, y.member_id::text AS "memberId", y.member_name AS "memberName", y.name, y.product, y.quantity, y.amount, y.balance_after AS "balanceAfter",
                y.ticket_id::text AS "ticketId", y.ticket_number AS "ticketNumber", y.branch_id::text AS "branchId", b.name AS "branchName", y.by_name AS "byName", y.note, y.reversed
           FROM (${base}) y LEFT JOIN branches b ON b.id = y.branch_id
-         ORDER BY y.at DESC, y.id LIMIT ${q.limit ?? 100} OFFSET ${q.offset ?? 0}`);
+         ORDER BY y.at DESC, y.seq DESC, y.id LIMIT ${q.limit ?? 100} OFFSET ${q.offset ?? 0}`);
       return { total, from: r.fromDay, to: r.toDay, cards, items };
     });
   }

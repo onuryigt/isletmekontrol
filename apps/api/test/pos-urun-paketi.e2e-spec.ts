@@ -403,8 +403,25 @@ describe('Ürün paketi', () => {
       const c = await cmd(await open(AYSE, [coffee, 1]), { type: 'ADD_ITEM', menuItemId: tea, quantity: 1 });
       const u = await cmd(c, { type: 'USE_PACKAGE', lineId: c.lines[0].id, packageGrantId: id });
       await cmd(u, { type: 'VOID_LINE', lineId: u.lines.find((l: any) => l.packageGrantId).id, reason: 'Yanlış giriş' });
+      // Ödemeden önce bırakılan hak kullanılmamış sayılır, satırı kalmaz.
+      const d = await open(AYSE, [coffee, 1]);
+      const taken = await cmd(d, { type: 'USE_PACKAGE', lineId: d.lines[0].id, packageGrantId: id });
+      expect((await moves({ type: 'PACKAGE_USE' })).total).toBe(2);
+      await cmd(taken, { type: 'REMOVE_DISCOUNT', lineId: taken.lines[0].id });
+      expect((await moves({ type: 'PACKAGE_USE' })).total).toBe(1);
       await cmd(sale, { type: 'REFUND', reason: 'Müşteri iade etti' });
       expect(brief(await moves({ memberId: ayse }))).toEqual([['PACKAGE_USE', 'Ayşe Deneme', -1, null, true], ['PACKAGE_SALE', 'Ayşe Deneme', 3, 12_000, true]]);
+    });
+
+    it('yükleme ile bonusu aynı anda yazılır; listede son hareket kartın bakiyesini gösterir', async () => {
+      await a.api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      const elif = await member(a, 'Elif Deneme', '05321120005');
+      const groupId = (await a.api.post('/finance/gift-cards/groups').send({ businessId: a.businessId, name: 'Bonuslu', loadBonusBp: 1000 }).expect(201)).body.id;
+      await a.api.post('/finance/gift-cards/cards/import').send({ requestId: randomUUID(), groupId, cards: [{ number: 'BONUS7777', phone: '05321120005' }] }).expect((r) => expect(r.status).toBeLessThan(300));
+      const cardId = (await db.query(`SELECT id FROM pos_gift_cards WHERE number = 'BONUS7777'`)).rows[0].id;
+      for (let i = 0; i < 6; i++) await a.t.post(`/pos/gift-cards/${cardId}/load`).send({ clientRequestId: randomUUID(), method: 'CARD', amount: 10_000 }).expect(200);
+      const { items } = await moves({ memberId: elif });
+      expect(items.map((x: any) => x.balanceAfter)).toEqual([66_000, 65_000, 55_000, 54_000, 44_000, 43_000, 33_000, 32_000, 22_000, 21_000, 11_000, 10_000]);
     });
 
     it('üye koduyla açılan kart telefon değişince üyeyle kalır; üye silinince kartta ad ve telefon kalmaz, bakiye durur', async () => {
