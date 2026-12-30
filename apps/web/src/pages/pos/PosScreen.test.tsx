@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SaleItem, SaleOptionGroup, SalePackage, StaffSession, TerminalHome, Ticket, TicketChildLine, TicketLine } from '../../lib/pos';
 import { lineTotal } from '../../lib/pos';
-import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { POS_SESSION_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
 import { scanBarcode } from '../../test/scanBarcode';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, type Reply, reply, type Route } from '../../test/fakeApi';
@@ -665,6 +665,30 @@ describe('satış ekranı (/satis)', () => {
     expect(search).toHaveValue('a');
     await userEvent.click(screen.getByRole('button', { name: 'Ürün aramasını temizle' }));
     expect(search).toHaveValue('');
+  });
+
+  it('önbellekteki paket işaretsizse ilk menü doğrulanmadan kart ekranı açılmaz', async () => {
+    writeCachedPackage(basePkg);
+    const server = posServer({ ...basePkg, items: basePkg.items.map(item => item.id === ITEM_CAY ? { ...item, isPackage: true } : item) });
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const check = vi.fn(() => ({ member: null, packages: [] }));
+    renderPos({ ...server.routes, 'GET /pos/terminal/packages': check }, {
+      signedIn: true,
+      wrapFetch: f => async (input, init) => {
+        if (String(input).includes('/pos/menu/terminal')) await pending;
+        return f(input, init);
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    await userEvent.keyboard('{F9}');
+    expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeNull();
+    expect(check).not.toHaveBeenCalled();
+    await act(async () => { release(); await pending; });
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Müşteri ekle' })).toBeVisible();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
   });
 
   it.each([false, true])('paket satışında F9 kart çekiminden önce üyeyi kontrol eder (üye %s)', async member => {

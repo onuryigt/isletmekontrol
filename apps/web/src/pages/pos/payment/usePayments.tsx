@@ -100,6 +100,8 @@ export interface PaymentDeps {
   onFatal(err: unknown): boolean;
   onOrderTypeRequired?(): void;
   packageSale?: boolean;
+  cardMenuPending?: boolean;
+  retryCardMenu?(): Promise<void>;
   onPackageMemberRequired?(ticketId: string): void;
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
@@ -770,7 +772,13 @@ export function usePayments(d: PaymentDeps) {
   // doğrula. Eski adisyonun yanıtıyla yeni masada kart adımı başlatma.
   const checkPackageCard = useCallback((opened: Ticket, method: Method, proceed: () => void) => {
     const start = ref.current;
-    if (!start.packageSale || !CARD_LATER_KINDS.has(method.kind)) return false;
+    if (!CARD_LATER_KINDS.has(method.kind)) return false;
+    if (start.cardMenuPending) {
+      void start.retryCardMenu?.();
+      start.notify({ severity: 'warning', text: tr('Ürün bilgisi eksik. Menüyü yenileyin.', 'Missing product information. Refresh the menu.') });
+      return true;
+    }
+    if (!start.packageSale) return false;
     if (membershipCheck.current) return true;
     const request = {};
     membershipCheck.current = request;
@@ -786,7 +794,7 @@ export function usePayments(d: PaymentDeps) {
     void start.api.productPackages(opened.id).then(result => {
       if (!finish()) return;
       const latest = ref.current;
-      if (!result || !latest.online || latest.queue?.active || latest.hubOutdated || latest.cashierId !== start.cashierId ||
+      if (!result || latest.cardMenuPending || !latest.online || latest.queue?.active || latest.hubOutdated || latest.cashierId !== start.cashierId ||
           latest.currency !== start.currency || !paymentScopeValid(opened, method, latest)) {
         latest.notify({ severity: 'warning', text: CHECK_PAYMENT });
         return;
@@ -805,7 +813,7 @@ export function usePayments(d: PaymentDeps) {
       }
     });
     return true;
-  }, [leaveStage, screen]);
+  }, [leaveStage, screen, tr]);
 
   /** Yöntem seçildi (hızlı düğme, F-tuşu ya da ödeme ekranı). */
   const choose = useCallback(
@@ -928,7 +936,7 @@ export function usePayments(d: PaymentDeps) {
       const dialog = !oneTouch || s.confirmPayment || usesCashStep(m) || SPECIAL_KINDS.has(m.kind);
       // Ana kasaya bağlıyken aşama bildirimi ödeme yolunu kuyruğa
       // çevirebilir. Kart ayırması zaten diğer kasaları koruyor.
-      if (dialog && !membershipCheck.current) beginStage();
+      if (dialog && !membershipCheck.current && !(dd.cardMenuPending && !dd.queue?.active && CARD_LATER_KINDS.has(m.kind))) beginStage();
     },
     [paying, blocked, states, choose, s.confirmPayment, beginStage],
   );

@@ -174,7 +174,7 @@ export function SaleScreen({
   const [place, setPlace] = useState({ tableId: initialTicket?.tableId ?? null, typeName: initialTicket?.typeName ?? null });
   const [unknownHubType, setUnknownHubType] = useState(!!initialTicket?.hubTypeUnknown);
   const tablePrices = !!place.tableId;
-  const { pkg: verifiedMenu, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = tablePrices ? menus.table : menus.quick;
+  const { pkg: verifiedMenu, menuReady, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = tablePrices ? menus.table : menus.quick;
   const legacy = useLegacyMenu(terminal.id, tablePrices ? 'DINE_IN' : 'TAKEAWAY',
     !verifiedMenu && rt.policy.enabled && canReviewPrices(pkgError, off.offline));
   const baseMenu = verifiedMenu ?? legacy.pkg;
@@ -1192,6 +1192,8 @@ export function SaleScreen({
     rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
     discountMenu: verifiedMenu,
+    cardMenuPending: !menuReady,
+    retryCardMenu: pkgError ? refreshPkg : undefined,
     packageSale: ticket.server?.lines.some(l => !!l.menuItemId && itemMap.get(l.menuItemId)?.isPackage === true),
     currency: pkg?.terminal.currency,
     currencyRates: verifiedMenu?.currencyRates,

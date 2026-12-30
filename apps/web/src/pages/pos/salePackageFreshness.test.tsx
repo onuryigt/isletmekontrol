@@ -225,3 +225,18 @@ it.each(['DINE_IN', 'TAKEAWAY'] as const)('depolama dolduktan sonra %s menüsün
     save.mockRestore();
   }
 });
+
+it('paket bilgisi yenilenirken önceki kart izni askıya alınır, aynı sürümde bile doğru kanala geri gelir', async () => {
+  let emit!: (event: { type: string }) => void;
+  const live = { status: 'live' as const, subscribe: (fn: typeof emit) => { emit = fn; return () => undefined; } };
+  const api = { menu: vi.fn().mockResolvedValue(menu('quick')), delivery: { menu: vi.fn().mockResolvedValue(menu('table')) } };
+  const view = renderHook(() => useTerminalMenus(api, 'kasa', live, true, true, vi.fn()));
+  await waitFor(() => expect(view.result.current.quick.confirmed).toBe(true));
+  let done!: (pkg: SalePackage) => void;
+  api.menu.mockReturnValueOnce(new Promise<SalePackage>(resolve => { done = resolve; }));
+  await act(async () => { emit({ type: 'menu' }); });
+  expect(view.result.current.quick.menuReady).toBe(false);
+  expect(view.result.current.table.menuReady).toBe(true);
+  await act(async () => done(menu('quick')));
+  expect(view.result.current.quick.menuReady).toBe(true);
+});
