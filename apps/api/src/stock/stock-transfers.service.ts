@@ -50,6 +50,7 @@ import type { DifferenceDecisionDto, DispatchTransferDto, ReceiveTransferDto, Sh
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
 const STATUS_LABEL = { PREPARING: 'Hazırlanıyor', IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal' } as const;
@@ -1057,7 +1058,7 @@ export class StockTransfersService {
       documentNo: t.documentNo,
       transferDate: iso(t.transferDate),
       status: t.status,
-      statusLabel: STATUS_LABEL[t.status],
+      statusLabel: labelText(STATUS_LABEL[t.status]),
       direction: seen.has(t.sourceBranchId) ? (seen.has(t.targetBranchId) ? 'BOTH' : 'OUT') : 'IN',
       sourceBusinessId: t.sourceBusinessId,
       sourceBranchId: t.sourceBranchId,

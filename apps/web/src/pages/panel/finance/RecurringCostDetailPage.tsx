@@ -35,7 +35,7 @@ import { LEDGER_READERS } from '../../../lib/ledger';
 import { TagChips } from './ledgerCommon';
 import { CostDialog, DecideDialog } from './RecurringCostsPage';
 import { OccurrenceInvoice, occurrenceStatus, openInvoiceOf, RecurringInvoiceCard, useOpenInvoice } from './RecurringInvoice';
-import { t, tx } from '../../../i18n';
+import { currentLocale, t, tx } from '../../../i18n';
 
 const LIST_PATH = '/panel/finans/sabit-maliyetler';
 const PAGE = 60;
@@ -180,7 +180,7 @@ export function RecurringCostDetailPage() {
         <Grid size={{ xs: 12, md: 6 }}>
           <SectionCard title={t('Tanım')} padding={2}>
             <Fact label={t('Tutar')}>
-              {fmtMoney(c.amount)} ({c.amountTypeLabel.toLocaleLowerCase('tr')})
+              {fmtMoney(c.amount)} ({c.amountTypeLabel.toLocaleLowerCase(currentLocale())})
             </Fact>
             <Fact label={t('Takvim')}>{c.scheduleText}</Fact>
             <Fact label={t('Başlangıç')}>{fmtDate(c.startDate)}</Fact>

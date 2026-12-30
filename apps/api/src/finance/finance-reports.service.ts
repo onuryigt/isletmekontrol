@@ -41,6 +41,7 @@ import { settingsOf } from './finance-setup.service';
 import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
 import { moneyHead } from '../sales/currency';
+import { labelText } from '../i18n/label-text';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const CLOSING_STATUS_LABEL: Record<string, string> = { NOT_ENTERED: 'Girilmedi', DRAFT: 'Taslak', SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı', REOPENED: 'Yeniden açıldı' };
@@ -317,7 +318,7 @@ export class FinanceReportsService {
         closingView = {
           id: closing.id,
           status: closing.status as string,
-          statusLabel: CLOSING_STATUS_LABEL[closing.status],
+          statusLabel: labelText(CLOSING_STATUS_LABEL[closing.status]),
           declaredTotal: f.declaredTotal,
           countedCash: closing.countedCash,
           handedOver: f.handedOver,
@@ -328,7 +329,7 @@ export class FinanceReportsService {
           carriedCollections: carriedView(closingSystem?.carried),
           totalDiff: f.totalDiff,
           verdict: f.verdict,
-          verdictLabel: VERDICT_LABEL[f.verdict],
+          verdictLabel: labelText(VERDICT_LABEL[f.verdict]),
           submittedByName: closing.submittedByName,
           approvedByName: closing.approvedByName,
         };
@@ -340,13 +341,13 @@ export class FinanceReportsService {
         businessDate: day,
         revenue: {
           source: resolved.source,
-          sourceLabel: REVENUE_SOURCE_LABEL[resolved.source],
+          sourceLabel: labelText(REVENUE_SOURCE_LABEL[resolved.source]),
           net: resolved.net,
           /** Ödemelerin içinde olup ciroya girmeyen tutar (ciro dışı kategoriler). */
           nonRevenue: resolved.source === 'TILL' ? system!.total - resolved.net! : 0,
           receipts: resolved.receipts,
           manualIgnored: resolved.manualIgnored,
-          lines: system ? lines.map((l) => ({ lineId: l.id, name: l.name, kindLabel: LINE_KIND_LABEL[l.kind], amount: system.byLine.get(l.id) ?? 0 })).filter((l) => l.amount !== 0) : [],
+          lines: system ? lines.map((l) => ({ lineId: l.id, name: l.name, kindLabel: labelText(LINE_KIND_LABEL[l.kind]), amount: system.byLine.get(l.id) ?? 0 })).filter((l) => l.amount !== 0) : [],
           unallocated: system?.unallocated ?? 0,
         },
         expenses: expenses.map((e) => ({
@@ -355,8 +356,8 @@ export class FinanceReportsService {
           description: e.description,
           supplierName: e.supplierName,
           amount: e.amount,
-          paymentMethodLabel: PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey],
-          sourceLabel: EXPENSE_SOURCE_LABEL[e.source],
+          paymentMethodLabel: labelText(PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey]),
+          sourceLabel: labelText(EXPENSE_SOURCE_LABEL[e.source]),
           createdByName: e.createdByName,
         })),
         expenseTotal,
@@ -618,7 +619,7 @@ export class FinanceReportsService {
           expenses: expenseByDay.get(key)?.amount ?? 0,
           expenseCount: expenseByDay.get(key)?.count ?? 0,
           closingStatus: c.status as string,
-          closingStatusLabel: CLOSING_STATUS_LABEL[c.status as string],
+          closingStatusLabel: labelText(CLOSING_STATUS_LABEL[c.status as string]),
           diff,
           shortage: diff !== null && diff < 0 ? -diff : 0,
           surplus: diff !== null && diff > 0 ? diff : 0,
@@ -639,7 +640,7 @@ export class FinanceReportsService {
         amount: e.amount,
         createdByName: e.createdByName,
         closingStatus: status,
-        closingStatusLabel: CLOSING_STATUS_LABEL[status],
+        closingStatusLabel: labelText(CLOSING_STATUS_LABEL[status]),
         /** O günün kasa farkı (beyan − sistem; eksi açık, artı fazla); kapanış gönderilmediyse boş. */
         dayDiff: diffOf.get(dayKey(e.branchId, dayOf(e.businessDate)))?.diff ?? null,
       };

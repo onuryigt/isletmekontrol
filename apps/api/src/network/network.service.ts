@@ -63,6 +63,7 @@ import {
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
+import { labelText } from '../i18n/label-text';
 
 /** Satışa açmadan önceki kasa durumu (geri alma için). */
 interface LaunchPosBefore {
@@ -184,7 +185,7 @@ export class NetworkService {
           formatId: p?.formatId ?? null,
           formatName: p?.formatId ? (fmt.get(p.formatId)?.name ?? null) : null,
           status,
-          statusLabel: STATUS_LABEL[status],
+          statusLabel: labelText(STATUS_LABEL[status]),
           statusSince: day(p?.statusSince),
           nextStatuses: allowedNext(status),
           openedOn: day(p?.openedOn),
@@ -394,7 +395,7 @@ export class NetworkService {
         data: { accountId: access.accountId, branchId, fromStatus: from, toStatus: dto.status, effectiveOn: dayDate(effective), reason: dto.reason || null, changedById: access.userId, changedByName: await this.memberName(tx, access) },
       });
       await audit(tx, access, { action: 'network.status_changed', entityType: 'BRANCH', entityId: branchId, meta: { branch: branch.name, from, to: dto.status, effectiveOn: effective } });
-      return { branchId, status: dto.status, statusLabel: STATUS_LABEL[dto.status], effectiveOn: effective, changeId: change.id };
+      return { branchId, status: dto.status, statusLabel: labelText(STATUS_LABEL[dto.status]), effectiveOn: effective, changeId: change.id };
     });
   }
 
@@ -412,7 +413,7 @@ export class NetworkService {
           fromStatus: r.fromStatus,
           fromLabel: r.fromStatus ? STATUS_LABEL[r.fromStatus as BranchStatus] : null,
           toStatus: r.toStatus,
-          toLabel: STATUS_LABEL[r.toStatus as BranchStatus],
+          toLabel: labelText(STATUS_LABEL[r.toStatus as BranchStatus]),
           effectiveOn: isoDay(r.effectiveOn),
           durationDays: Math.max(0, daysBetween(isoDay(r.effectiveOn), next)),
           reason: r.reason,

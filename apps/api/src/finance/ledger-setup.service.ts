@@ -23,6 +23,7 @@ import {
 import { clean, DEFINITION_READERS, ensureVatGroups, ledgerScope, nameKey } from './ledger-common';
 import { CreateTagDto, CreateVatGroupDto, LedgerBusinessQueryDto, UpdateTagDto, UpdateVatGroupDto } from './ledger.dto';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 type TagRow = Prisma.LedgerTagGetPayload<object>;
 type VatRow = Prisma.VatGroupGetPayload<object>;
@@ -35,8 +36,8 @@ export class LedgerSetupService {
   /** Sabit listeler: arayüz etiketleri buradan alır. */
   meta() {
     return {
-      kinds: INVOICE_KINDS.map((key) => ({ key, label: INVOICE_KIND_LABEL[key], partyTypes: PARTY_TYPES_OF[key] })),
-      statuses: INVOICE_STATUSES.map((key) => ({ key, label: INVOICE_STATUS_LABEL[key] })),
+      kinds: INVOICE_KINDS.map((key) => ({ key, label: labelText(INVOICE_KIND_LABEL[key]), partyTypes: PARTY_TYPES_OF[key] })),
+      statuses: INVOICE_STATUSES.map((key) => ({ key, label: labelText(INVOICE_STATUS_LABEL[key]) })),
       partyTypes: Object.entries(PARTY_TYPE_LABEL).map(([key, label]) => ({ key, label })),
       tagDirections: Object.entries(TAG_DIRECTION_LABEL).map(([key, label]) => ({ key, label })),
       tagColors: TAG_COLORS,
@@ -85,7 +86,7 @@ export class LedgerSetupService {
       businessId: t.businessId,
       name: t.name,
       direction: t.direction,
-      directionLabel: TAG_DIRECTION_LABEL[t.direction],
+      directionLabel: labelText(TAG_DIRECTION_LABEL[t.direction]),
       color: t.color,
       archived: !!t.archivedAt,
       usage,

@@ -12,6 +12,7 @@ import { currentLanguage } from '../i18n/language';
 import { isoDate, minutesText, OvertimeService } from './overtime.service';
 import { ApprovalTab, APPROVAL_TABS, BulkApprovalDto, DecideApprovalDto } from './phase41.dto';
 import { ShiftRequestsService } from './shift-requests.service';
+import { labelText } from '../i18n/label-text';
 
 /** Sekmeler: ad ve karar için gereken yetki. */
 export const APPROVAL_TAB: Record<ApprovalTab, { label: string; permission: string; bulkable: boolean }> = {
@@ -90,7 +91,7 @@ export class ApprovalsService {
           ...base,
           id: r.id,
           kind: r.type,
-          kindLabel: LEAVE_TYPE_LABEL[r.type] ?? 'İzin',
+          kindLabel: labelText(LEAVE_TYPE_LABEL[r.type]) ?? 'İzin',
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchNames.join(', '),
@@ -119,7 +120,7 @@ export class ApprovalsService {
             ...base,
             id: r.id,
             kind: r.type,
-            kindLabel: SHIFT_REQUEST_LABEL[r.type] ?? 'Vardiya talebi',
+            kindLabel: labelText(SHIFT_REQUEST_LABEL[r.type]) ?? 'Vardiya talebi',
             membershipId: r.requesterId,
             personName: r.requesterName,
             branchName: r.targetBranchName ? `${r.branchName} ve ${r.targetBranchName}` : r.branchName,
@@ -172,7 +173,7 @@ export class ApprovalsService {
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchName,
-          detail: `${minutesText(r.declaredMinutes)} (${r.sourceLabel.toLocaleLowerCase('tr')})`,
+          detail: `${minutesText(r.declaredMinutes)} (${r.sourceLabel.toLocaleLowerCase(currentLanguage())})`,
           date: r.workDate,
           minutes: r.declaredMinutes,
           note: r.note,

@@ -12,6 +12,7 @@ import { AttendanceService } from './attendance.service';
 import { correctionReason } from './correction-reason';
 import { CorrectionQueryDto, DecideCorrectionDto, RequestCorrectionDto } from './phase41.dto';
 import { branchFilter, loadBranch, visibility, workplacesOf } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 const MANAGE = 'ATTENDANCE_MANAGE';
 export const CORRECTION_STATUS_LABEL: Record<string, string> = {
@@ -82,9 +83,9 @@ export class AttendanceCorrectionsService {
         personName: member.get(r.membershipId) ?? 'Ayrılmış kişi',
         attendanceRecordId: r.attendanceRecordId,
         kind: r.kind,
-        kindLabel: CORRECTION_KIND_LABEL[r.kind] ?? r.kind,
+        kindLabel: labelText(CORRECTION_KIND_LABEL[r.kind]) ?? r.kind,
         status: r.status,
-        statusLabel: CORRECTION_STATUS_LABEL[r.status] ?? r.status,
+        statusLabel: labelText(CORRECTION_STATUS_LABEL[r.status]) ?? r.status,
         oldValues: (r.oldValues ?? null) as Values,
         newValues: (r.newValues ?? null) as Values,
         reason: correctionReason(r, lang),

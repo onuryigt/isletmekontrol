@@ -23,6 +23,7 @@ import { CreateFeedbackDto, FEEDBACK_KIND_LABELS, FEEDBACK_STATUS_LABELS, Platfo
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
+import { labelText } from '../i18n/label-text';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Bir kişi günde en çok bu kadar öneri gönderir. */
@@ -34,13 +35,13 @@ export function feedbackView(f: Row) {
   return {
     id: f.id,
     kind: f.kind,
-    kindLabel: FEEDBACK_KIND_LABELS[f.kind as keyof typeof FEEDBACK_KIND_LABELS] ?? f.kind,
+    kindLabel: labelText(FEEDBACK_KIND_LABELS[f.kind as keyof typeof FEEDBACK_KIND_LABELS]) ?? f.kind,
     title: f.title,
     body: f.body,
     page: f.page,
     rating: f.rating,
     status: f.status,
-    statusLabel: FEEDBACK_STATUS_LABELS[f.status as keyof typeof FEEDBACK_STATUS_LABELS] ?? f.status,
+    statusLabel: labelText(FEEDBACK_STATUS_LABELS[f.status as keyof typeof FEEDBACK_STATUS_LABELS]) ?? f.status,
     teamNote: f.teamNote,
     teamNoteAt: f.teamNoteAt,
     createdByName: f.createdByName,
@@ -115,8 +116,8 @@ export class FeedbackService {
         return {
           items: rows.map(({ total_count: _t, ...r }) => ({
             ...r,
-            kindLabel: FEEDBACK_KIND_LABELS[String(r.kind) as keyof typeof FEEDBACK_KIND_LABELS] ?? r.kind,
-            statusLabel: FEEDBACK_STATUS_LABELS[String(r.status) as keyof typeof FEEDBACK_STATUS_LABELS] ?? r.status,
+            kindLabel: labelText(FEEDBACK_KIND_LABELS[String(r.kind) as keyof typeof FEEDBACK_KIND_LABELS]) ?? r.kind,
+            statusLabel: labelText(FEEDBACK_STATUS_LABELS[String(r.status) as keyof typeof FEEDBACK_STATUS_LABELS]) ?? r.status,
           })),
           total: rows.length ? Number(rows[0].total_count) : 0,
           newCount: Number(news?.total ?? 0),

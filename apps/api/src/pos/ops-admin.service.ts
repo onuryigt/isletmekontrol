@@ -35,6 +35,7 @@ import { autoPromotions } from './promo-ops';
 import { maskCustomer } from '../sales/customer-ref';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -181,7 +182,7 @@ export class PosOpsService {
       return {
         business: { id: b.id, name: b.name },
         policy: { ...policy, ...(await pos5Policy(tx, businessId)), updatedByName: policyRow?.updatedByName ?? null, updatedAt: policyRow?.updatedAt ?? null },
-        reasonKinds: REASON_KINDS.map((k) => ({ key: k, label: REASON_KIND_LABEL[k] })),
+        reasonKinds: REASON_KINDS.map((k) => ({ key: k, label: labelText(REASON_KIND_LABEL[k]) })),
         reasons: [
           ...reasons.map((r) => ({ id: r.id, kind: r.kind, name: r.name, needsNote: r.needsNote, sortOrder: r.sortOrder, archived: !!r.archivedAt, source: 'POS' as const })),
           // POS-4b: zayi nedenleri stoktan (aynı liste; stok ekranından da düzenlenir).
@@ -213,7 +214,7 @@ export class PosOpsService {
         })),
         rules: APPROVAL_ACTIONS.map((a) => {
           const r = ruleOf.get(a);
-          return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
+          return { action: a, label: labelText(APPROVAL_ACTION_LABEL[a]), enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
         }),
         /** İade kuralı onaycıya da uygulanıyor mu; kapatmak hesap sahibine kalır. */
         refundSecondApproval: { enabled: second.refundSecondApproval, canTurnOff: access.isOwner },
@@ -240,7 +241,7 @@ export class PosOpsService {
         /** POS-4b: şube kuralları (o işlem için işletme kuralını ezer). */
         branchRules: allRules
           .filter((r) => r.branchId)
-          .map((r) => ({ branchId: r.branchId, branchName: branchName.get(r.branchId!) ?? null, action: r.action, label: APPROVAL_ACTION_LABEL[r.action as ApprovalAction] ?? r.action, enabled: r.enabled, threshold: r.threshold, permission: ACTION_PERMISSION[r.action as ApprovalAction] ?? null, updatedByName: r.updatedByName, updatedAt: r.updatedAt }))
+          .map((r) => ({ branchId: r.branchId, branchName: branchName.get(r.branchId!) ?? null, action: r.action, label: labelText(APPROVAL_ACTION_LABEL[r.action as ApprovalAction]) ?? r.action, enabled: r.enabled, threshold: r.threshold, permission: ACTION_PERMISSION[r.action as ApprovalAction] ?? null, updatedByName: r.updatedByName, updatedAt: r.updatedAt }))
           .sort((a, b) => (a.branchName ?? '').localeCompare(b.branchName ?? '', 'tr') || a.action.localeCompare(b.action)),
         /** POS-4b: şubeler ve onay verebilecek kişi sayısı: kasada PIN'iyle ya da (yalnız QR ile giriyorsa) telefonundan (0 ise o şubede etkin kural kaydedilemez). */
         branches: branches.map((x) => ({ id: x.id, name: x.name, approverCount: approversAt(x).length })),
@@ -636,7 +637,7 @@ export class PosOpsService {
           id: e.id,
           at: e.createdAt,
           type: e.type,
-          label: OPS_EVENT_LABEL[e.type as (typeof OPS_EVENT_TYPES)[number]] ?? e.type,
+          label: labelText(OPS_EVENT_LABEL[e.type as (typeof OPS_EVENT_TYPES)[number]]) ?? e.type,
           branchName: branchName.get(e.ticket.branchId) ?? null,
           ticketId: e.ticket.id,
           ticketNumber: e.ticket.number,
@@ -653,7 +654,7 @@ export class PosOpsService {
           approverName: a?.approverName ?? null,
           approvalMethod: a?.method ?? null,
           approvalReasons: a?.reasons ?? [],
-          flags: flags.map((f) => ({ key: f, label: SUSPICIOUS_LABEL[f] })),
+          flags: flags.map((f) => ({ key: f, label: labelText(SUSPICIOUS_LABEL[f]) })),
           // POS-4b: ikramın reçete maliyeti (kuruş; reçetesi yoksa boş ve "Reçete yok"). Stok değerini göremeyene hiç yazılmaz.
           ...(e.type === 'TREAT' && showCost ? { cost: typeof p.cost === 'number' ? p.cost : null, costNote: typeof p.cost === 'number' ? null : 'Reçete yok' } : {}),
           undoneAt: undoneAt.get(e.id) ?? null,

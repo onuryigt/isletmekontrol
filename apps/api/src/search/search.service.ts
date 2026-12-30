@@ -6,6 +6,7 @@ import { seesMember } from '../access/member-visibility';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { digitsOf, normalizeQuery, PER_TYPE, rankHits, SearchHit, SearchType, TYPE_LABEL } from './search';
 import { escapeLike, foldTr, NEAR_MIN, trContains, trNear, trNearKey } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 /** Adı yakın yazımla aranan türler. Belge numaraları tam yazılır. */
 const NAMES = {
@@ -62,7 +63,7 @@ export class SearchService {
       }
       const groups = results
         .filter((g) => g.length > 0)
-        .map((hits) => ({ type: hits[0]!.type, label: TYPE_LABEL[hits[0]!.type], items: rankHits(hits, q).slice(0, PER_TYPE) }));
+        .map((hits) => ({ type: hits[0]!.type, label: labelText(TYPE_LABEL[hits[0]!.type]), items: rankHits(hits, q).slice(0, PER_TYPE) }));
       return { q, groups, total: groups.reduce((a, g) => a + g.items.length, 0) };
     });
   }

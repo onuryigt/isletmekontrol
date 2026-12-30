@@ -30,6 +30,7 @@ import {
 import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleValues, ruleWindow, staffingLabel } from './planning-rules';
 import { branchTimeZone, loadBranch, visibility } from './workplace';
 import { escapeLike } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 /** Hazır vardiya önerisi: bakılan hafta, sayılacak en az tekrar ve önerilen en çok saat aralığı. */
 const SUGGEST_WEEKS = 8;
@@ -82,7 +83,7 @@ const staffingView = (r: StaffingRow) => ({
   minPeople: r.minPeople,
   maxPeople: r.maxPeople,
   mode: r.mode,
-  modeLabel: MODE_LABEL[r.mode],
+  modeLabel: labelText(MODE_LABEL[r.mode]),
   note: r.note,
   label: staffingLabel(r),
   archived: !!r.archivedAt,

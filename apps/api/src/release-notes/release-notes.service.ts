@@ -13,6 +13,7 @@ import { isRelevant, KIND_LABEL, noteState, notifyAudience, RELATED_PATH_RE, Rel
 import { t, type Lang } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 export interface ReleaseNoteListQuery {
   q?: string;
@@ -78,9 +79,9 @@ export class ReleaseNotesService {
       title: n.title,
       summary: n.summary,
       kind: n.kind,
-      kindLabel: KIND_LABEL[n.kind],
+      kindLabel: labelText(KIND_LABEL[n.kind]),
       scope: n.scope,
-      scopeLabel: SCOPE_LABEL[n.scope],
+      scopeLabel: labelText(SCOPE_LABEL[n.scope]),
       moduleKey: n.moduleKey,
       moduleLabel: n.moduleKey ? (getModule(n.moduleKey)?.label ?? n.moduleKey) : null,
       permission: n.permission,
@@ -218,8 +219,8 @@ export class ReleaseNotesService {
       ...n,
       effectiveAt: n.effectiveAt?.toISOString().slice(0, 10) ?? null,
       state: noteState(n, now),
-      kindLabel: KIND_LABEL[n.kind],
-      scopeLabel: SCOPE_LABEL[n.scope],
+      kindLabel: labelText(KIND_LABEL[n.kind]),
+      scopeLabel: labelText(SCOPE_LABEL[n.scope]),
     };
   }
 

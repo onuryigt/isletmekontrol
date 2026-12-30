@@ -23,6 +23,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { CallButtonQueryDto, CreateCallButtonDto, UpdateCallButtonDto, WaiterCallReportQueryDto } from './kitchen.dto';
 import { notifyTerminals } from './kitchen-notifications';
 import { PosKitchenEventsService } from './kitchen-events.service';
+import { labelText } from '../../i18n/label-text';
 
 export const WAITER_CALL_KINDS = ['WAITER', 'BILL', 'WATER', 'OTHER'] as const;
 export type WaiterCallKind = (typeof WAITER_CALL_KINDS)[number];
@@ -40,7 +41,7 @@ export function callView(c: CallRow) {
     tableName: c.tableName,
     ticketId: c.ticketId,
     kind: c.kind,
-    kindLabel: KIND_LABEL[c.kind as WaiterCallKind] ?? c.kind,
+    kindLabel: labelText(KIND_LABEL[c.kind as WaiterCallKind]) ?? c.kind,
     source: c.source,
     buttonCode: c.buttonCode,
     status: c.status,
@@ -175,7 +176,7 @@ export class PosWaiterCallsService {
         from,
         to,
         total: agg(rows),
-        byKind: WAITER_CALL_KINDS.map((k) => ({ kind: k, label: KIND_LABEL[k], ...agg(rows.filter((r) => r.kind === k)) })).filter((x) => x.count),
+        byKind: WAITER_CALL_KINDS.map((k) => ({ kind: k, label: labelText(KIND_LABEL[k]), ...agg(rows.filter((r) => r.kind === k)) })).filter((x) => x.count),
         bySource: ['TERMINAL', 'QR', 'BELL'].map((s) => ({ source: s, ...agg(rows.filter((r) => r.source === s)) })).filter((x) => x.count),
       };
     });

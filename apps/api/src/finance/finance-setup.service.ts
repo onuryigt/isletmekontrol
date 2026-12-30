@@ -8,6 +8,7 @@ import { DENOMINATIONS, LINE_KIND_LABEL, LineKind, MAX_CATEGORIES, MAX_PAYMENT_L
 import { assertSeesBusiness, coveredBranch, coveredBusiness, ensureCategories, ensurePaymentLines, FINANCE_PERMISSIONS, requireAny, visibleBranches } from './finance-common';
 import { BranchSettingsDto, BusinessQueryDto, CreateCategoryDto, CreatePaymentLineDto, UpdateCategoryDto, UpdatePaymentLineDto } from './finance.dto';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
@@ -267,7 +268,7 @@ function lineView(l: { id: string; businessId: string; name: string; kind: strin
     businessId: l.businessId,
     name: l.name,
     kind: l.kind,
-    kindLabel: LINE_KIND_LABEL[l.kind as LineKind],
+    kindLabel: labelText(LINE_KIND_LABEL[l.kind as LineKind]),
     labelMatch: l.labelMatch,
     builtIn: !!l.systemKey,
     sortOrder: l.sortOrder,

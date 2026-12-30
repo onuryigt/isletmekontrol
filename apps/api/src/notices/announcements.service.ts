@@ -36,6 +36,7 @@ import { tmsg } from '../i18n/msg';
 import { notifyLocalized } from './localized-notify';
 import { PANEL_USERS } from '../members/login-type';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const DAY = 86_400_000;
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -261,7 +262,7 @@ export class AnnouncementsService {
       title: a.title,
       body: a.body,
       audience: a.audience,
-      audienceLabel: AUDIENCE_LABEL[a.audience],
+      audienceLabel: labelText(AUDIENCE_LABEL[a.audience]),
       branchIds: a.branchIds,
       branchNames: a.branchIds.map((id) => byId.get(id) ?? 'Kaldırılmış şube'),
       memberCount: a.memberIds.length,
@@ -796,7 +797,7 @@ export class AnnouncementsService {
       title: t.title,
       body: t.body,
       audience: t.audience,
-      audienceLabel: AUDIENCE_LABEL[t.audience],
+      audienceLabel: labelText(AUDIENCE_LABEL[t.audience]),
       hasImage: !!t.imageKey,
       useCount: t.useCount,
       lastUsedAt: t.lastUsedAt,

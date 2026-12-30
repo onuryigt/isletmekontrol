@@ -33,6 +33,7 @@ import { ITEM_UNITS } from './item-units';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const LIST_INCLUDE = {
   payments: { select: { method: true, label: true, amount: true } },
@@ -327,7 +328,7 @@ export class SalesReportsService {
     const total = rows.reduce((a, r) => a + num(r.amount), 0);
     return rows.map((r) => ({
       method: r.method,
-      label: PAYMENT_LABEL[r.method as keyof typeof PAYMENT_LABEL] ?? r.method,
+      label: labelText(PAYMENT_LABEL[r.method as keyof typeof PAYMENT_LABEL]) ?? r.method,
       amount: num(r.amount),
       count: num(r.count),
       share: total ? Math.round((num(r.amount) / total) * 1000) / 10 : 0,

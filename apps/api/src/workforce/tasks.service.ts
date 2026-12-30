@@ -52,6 +52,7 @@ import {
   workplacesOf,
   worksAt,
 } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 export type { ChecklistItem } from './task-model';
 
@@ -164,7 +165,7 @@ export class TasksService {
         assigneeId: t.assigneeId,
         assigneeName: t.assignee?.user.fullName ?? null,
         targetKind: t.targetKind,
-        targetKindLabel: TARGET_LABEL[t.targetKind],
+        targetKindLabel: labelText(TARGET_LABEL[t.targetKind]),
         targetLabel,
         roleIds: t.roleIds,
         roleNames: roleList,

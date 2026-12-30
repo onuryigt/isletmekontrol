@@ -25,6 +25,7 @@ import { CreateTicketDto, SUPPORT_CATEGORY_LABELS, SUPPORT_REPLY_TARGET_MIN, Tic
 import { bareAddress, replyAddress, parseReplyAddress, stripQuoted, supportTeamNoticeMail } from './support-mail';
 import { supportMailConfig } from './support-mail-config';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 /** Bir hesap saatte en çok bu kadar talep açar. */
 export const SUPPORT_TICKETS_PER_HOUR = 10;
@@ -73,7 +74,7 @@ export function ticketView(t: TicketRow) {
     id: t.id,
     number: t.number,
     category: t.category,
-    categoryLabel: SUPPORT_CATEGORY_LABELS[t.category as keyof typeof SUPPORT_CATEGORY_LABELS] ?? t.category,
+    categoryLabel: labelText(SUPPORT_CATEGORY_LABELS[t.category as keyof typeof SUPPORT_CATEGORY_LABELS]) ?? t.category,
     subject: t.subject,
     status: t.status,
     phone: t.phone,

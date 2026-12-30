@@ -36,6 +36,7 @@ import {
 } from './counts.dto';
 import { tmsg } from '../i18n/msg';
 import { countVarianceNotice } from '../stock/stock-notices';
+import { labelText } from '../i18n/label-text';
 
 const DAY_MS = 86_400_000;
 /** Önceki sayım bu kadar geriye kadar aranır (gün). */
@@ -76,7 +77,7 @@ function itemView(i: ItemRow) {
     name: i.name,
     unit: i.unit,
     expectation: i.expectation,
-    expectationLabel: EXPECTATION_LABEL[i.kind][i.expectation] ?? '',
+    expectationLabel: labelText(EXPECTATION_LABEL[i.kind][i.expectation]) ?? '',
     productMatch: i.productMatch,
     openingAmount: i.openingAmount === null ? null : toTl(i.openingAmount),
     tolerance: i.tolerance === null ? null : i.kind === 'CASH' ? toTl(Number(i.tolerance)) : Number(i.tolerance),

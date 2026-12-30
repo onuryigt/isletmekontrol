@@ -56,6 +56,7 @@ import {
 import { AdjustPointsDto, BonusPlanBaseDto, BonusPlanQueryDto, BonusResultsQueryDto, CreateBonusPlanDto, MarkPaidDto, UpdateBonusPlanDto } from './bonus.dto';
 import { countedEnd } from '../workforce/open-record';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 type PlanRow = Prisma.BonusPlanGetPayload<{ include: { business: { select: { name: true; timezone: true; currency: true } }; branch: { select: { name: true } } } }>;
 
@@ -558,9 +559,9 @@ export class BonusService {
         id: p.id,
         name: p.name,
         kind: p.kind,
-        kindLabel: KIND_LABEL[p.kind],
+        kindLabel: labelText(KIND_LABEL[p.kind]),
         period: p.period,
-        periodLabel: PERIOD_LABEL[p.period],
+        periodLabel: labelText(PERIOD_LABEL[p.period]),
         metric: p.kind === 'TARGET' ? p.metric : null,
         currency: currencyCode(p.business.currency),
         metricLabel: p.kind === 'TARGET' ? moneyHead(METRIC_LABEL[p.metric], p.business.currency) : null,
@@ -1049,9 +1050,9 @@ export class BonusService {
       branchName: p.branch?.name ?? null,
       name: p.name,
       kind: p.kind,
-      kindLabel: KIND_LABEL[p.kind],
+      kindLabel: labelText(KIND_LABEL[p.kind]),
       period: p.period,
-      periodLabel: PERIOD_LABEL[p.period],
+      periodLabel: labelText(PERIOD_LABEL[p.period]),
       metric: p.metric,
       /** Kademelerin, primlerin ve ciro değerinin birimi. */
       currency: currencyCode(p.business.currency),

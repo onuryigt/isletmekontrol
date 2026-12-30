@@ -32,6 +32,7 @@ import { breakMinutes } from './breaks';
 import { DAY, dayIn } from './dates';
 import { hoursText } from './shift-issues';
 import { coversPerson, workplacesOf } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 export const MAX_ENTITLEMENT_RULES = 12;
 
@@ -338,7 +339,7 @@ export class BreakPolicyService {
       return {
         businessId: chosen.id,
         businesses: businesses.map((b) => ({ id: b.id, name: b.name })),
-        allowance: { ...usage, sourceLabel: ALLOWANCE_SOURCE_LABEL[usage.source], roleName: m.role.name },
+        allowance: { ...usage, sourceLabel: labelText(ALLOWANCE_SOURCE_LABEL[usage.source]), roleName: m.role.name },
         own: own ? { id: own.id, dailyMinutes: own.dailyMinutes, maxBreaks: own.maxBreaks } : null,
         canManage: access.coversBusiness('BUSINESS_UPDATE', chosen.id) || coversPerson(access, 'ATTENDANCE_MANAGE', wp),
       };

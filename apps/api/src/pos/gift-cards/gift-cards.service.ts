@@ -32,6 +32,7 @@ import { activePaymentMethods } from '../payment-methods.service';
 import { lockParty } from '../account-matching';
 import { actorOf, assertUsable, balanceOn, cardAttempt, cardKey, cardNotFound, cardState, dayText, dbDay, GIFT_PROVIDER, lockCards, maskCard, partyAdjust, post, rollDay, type GiftActor, type GiftCard, type GiftEntryKind } from './gift-card-db';
 import { BATCH_LIMIT, type CardExportQueryDto, type CardListQueryDto, type CreateGiftGroupDto, type GenerateCardsDto, type GiftBusinessQueryDto, type GiftLoadDto, type GrantDto, type ImportCardsDto, type MovementExportQueryDto, type MovementQueryDto, type UpdateCardDto, type UpdateGiftGroupDto } from './gift-cards.dto';
+import { labelText } from '../../i18n/label-text';
 
 const PAGE = 50;
 const EXPORT_LIMIT = 20_000;
@@ -104,7 +105,7 @@ export class GiftCardsService {
     return {
       id: e.id,
       kind: e.kind as GiftEntryKind,
-      kindLabel: KIND_LABEL[e.kind as GiftEntryKind],
+      kindLabel: labelText(KIND_LABEL[e.kind as GiftEntryKind]),
       amount: e.amount,
       balanceAfter: e.balanceAfter,
       method: e.method,
@@ -445,7 +446,7 @@ export class GiftCardsService {
       ]);
       return {
         items: await this.entryViews(tx, rows), page, pageSize: PAGE, total: groups.reduce((a, g) => a + g._count._all, 0),
-        totals: groups.map((g) => ({ kind: g.kind as GiftEntryKind, label: KIND_LABEL[g.kind as GiftEntryKind], count: g._count._all, amount: g._sum.amount ?? 0 })),
+        totals: groups.map((g) => ({ kind: g.kind as GiftEntryKind, label: labelText(KIND_LABEL[g.kind as GiftEntryKind]), count: g._count._all, amount: g._sum.amount ?? 0 })),
       };
     });
   }

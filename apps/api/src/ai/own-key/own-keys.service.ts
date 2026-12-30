@@ -34,6 +34,7 @@ import {
   statusForError,
 } from './providers';
 import { tmsg } from '../../i18n/msg';
+import { labelText } from '../../i18n/label-text';
 
 type Row = NonNullable<Awaited<ReturnType<Tx['aiOwnKey']['findFirst']>>>;
 
@@ -136,7 +137,7 @@ function view(provider: OwnKeyProvider, r: Row | undefined, now: Date = new Date
     taskModels: taskModelsOf(r.taskModels),
     active: r.active,
     status,
-    statusLabel: STATUS_LABEL[status] ?? status,
+    statusLabel: labelText(STATUS_LABEL[status]) ?? status,
     checkedAt: r.checkedAt,
     lastUsedAt: r.lastUsedAt,
     requestCount: r.requestCount,
@@ -322,7 +323,7 @@ export class OwnKeysService {
       });
       if (withAudit) await audit(tx, access, { action: 'ai.own_key_tested', entityType: 'AI_OWN_KEY', entityId: row.id, meta: { provider, model: row.model, status, ...(failedModel && failedModel !== row.model ? { failedModel } : {}) } });
     });
-    return { ok: status === 'OK', status, statusLabel: STATUS_LABEL[status], message: status === 'OK' ? 'Anahtar ve model çalışıyor.' : `${ERROR_TEXT[status as keyof typeof ERROR_TEXT]}${failedModel && failedModel !== row.model ? ` (${failedModel})` : ''}`, failedModel };
+    return { ok: status === 'OK', status, statusLabel: labelText(STATUS_LABEL[status]), message: status === 'OK' ? 'Anahtar ve model çalışıyor.' : `${ERROR_TEXT[status as keyof typeof ERROR_TEXT]}${failedModel && failedModel !== row.model ? ` (${failedModel})` : ''}`, failedModel };
   }
 
   /** Anahtarın erişebildiği güncel sohbet modelleri (sağlayıcıdan). */
@@ -386,7 +387,7 @@ export class OwnKeysService {
     if (!row) return null;
     const provider = row.provider as OwnKeyProvider;
     const status = row.status as OwnKeyStatus;
-    return { provider, label: PROVIDER_INFO[provider].label, model: row.model, status, statusLabel: STATUS_LABEL[status] ?? status };
+    return { provider, label: PROVIDER_INFO[provider].label, model: row.model, status, statusLabel: labelText(STATUS_LABEL[status]) ?? status };
   }
 
   /** Hesabın etkin anahtarı; yoksa null (platform sağlayıcısı ve kredi). */

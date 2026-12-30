@@ -9,6 +9,7 @@
  */
 import { openAt, OpenSpanOn, silenceReference } from '../common/clock';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 export const PERIOD_PRESETS = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'custom'] as const;
 export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
@@ -135,7 +136,7 @@ export function resolvePeriod(preset: PeriodPreset, today: string, custom?: { fr
   }
   return {
     preset,
-    label: PERIOD_LABEL[preset],
+    label: labelText(PERIOD_LABEL[preset]),
     from,
     to,
     days: daysBetween(from, to),
