@@ -131,6 +131,30 @@ describe('sesle sorma', () => {
     expect(screen.getByRole('button', { name: 'Sesle sor' })).toBeInTheDocument();
   });
 
+  it('konuşma dili panelden ayrı seçilir, hatırlanır ve panelin diline dönülür', async () => {
+    localStorage.removeItem('ik.asistan.konusma-dili');
+    const made = speech();
+    const lang = (i: number) => (made[i] as unknown as { lang: string }).lang;
+    const user = userEvent.setup();
+    start();
+    await openPanel();
+    await user.click(await screen.findByRole('button', { name: 'Konuşma dili: Panelin dili' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Özbekçe' }));
+    await user.click(await screen.findByRole('button', { name: 'Sesle sor' }));
+    expect(lang(0)).toBe('uz-UZ');
+    // Dinlerken dil değişmez; tarayıcı dili tanımazsa ne yapılacağı yazar.
+    expect(screen.getByRole('button', { name: 'Konuşma dili: Özbekçe' })).toBeDisabled();
+    act(() => { made[0].onerror({ error: 'language-not-supported' }); made[0].onend(); });
+    expect(screen.getByText(/Başka bir konuşma dili seçin/)).toBeInTheDocument();
+    expect(localStorage.getItem('ik.asistan.konusma-dili')).toBe('uz');
+    await user.click(screen.getByRole('button', { name: 'Konuşma dili: Özbekçe' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Panelin dili' }));
+    expect(screen.queryByText(/Başka bir konuşma dili seçin/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sesle sor' }));
+    expect(lang(1)).toMatch(/^tr/);
+    expect(localStorage.getItem('ik.asistan.konusma-dili')).toBeNull();
+  });
+
   it('dinleme iptal edilince söylenen silinir, önceden yazılan metin geri gelir', async () => {
     const made = speech();
     start();

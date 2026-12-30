@@ -114,6 +114,7 @@ import { currentLocale, t as translate } from '../../i18n';
 import { AnswerCopy } from './AnswerCopy';
 import { AnswerDownload } from './AnswerDownload';
 import { MicCheck } from './MicCheck';
+import { SpeechLanguageButton } from './SpeechLanguageButton';
 import { useDictation } from './useDictation';
 import { InvoiceReadingCard } from './InvoiceReadingCard';
 import { FileQuestionCard, questionFileType, useFileQuestion } from './AssistantFile';
@@ -1362,12 +1363,15 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 },
               }}
             />
-            {!!navigator.mediaDevices?.getUserMedia && (
-              <Button type="button" size="small" color="inherit" startIcon={<GraphicEqIcon />}
-                sx={{ minHeight: 44 }} disabled={listening || micCheck} onClick={() => setMicCheck(true)}>
-                {translate('Mikrofonu dene')}
-              </Button>
-            )}
+            <Stack direction="row" useFlexGap flexWrap="wrap">
+              {!!navigator.mediaDevices?.getUserMedia && (
+                <Button type="button" size="small" color="inherit" startIcon={<GraphicEqIcon />}
+                  sx={{ minHeight: 44 }} disabled={listening || micCheck} onClick={() => setMicCheck(true)}>
+                  {translate('Mikrofonu dene')}
+                </Button>
+              )}
+              {dictation.supported && <SpeechLanguageButton disabled={listening} onChange={dictation.clearError} />}
+            </Stack>
             <input
               ref={fileRef}
               type="file"
