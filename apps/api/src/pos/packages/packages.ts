@@ -181,9 +181,14 @@ const activePackages = (tx: Tx, businessId: string, lines: TopLine[]) => {
   return ids.length ? tx.posItemPackage.findMany({ where: { businessId, menuItemId: { in: ids }, archivedAt: null } }) : Promise.resolve([]);
 };
 
+/** Adisyonda satılan paket var ama hakkın yazılacağı üye yok. */
+export async function needsPackageMember(tx: Tx, t: { businessId: string; customerRef: string | null; customerErasedAt: Date | null }, lines: TopLine[]) {
+  return !!(await activePackages(tx, t.businessId, lines)).length && !(await packageMember(tx, t));
+}
+
 /** Kasada paket satılırken müşteri adisyonda olmalı; yoksa hak kimseye yazılamaz. */
-export async function assertPackageBuyer(tx: Tx, ctx: Pick<StaffCtx, 'businessId'>, t: { businessId: string; customerRef: string | null; customerErasedAt: Date | null }, lines: TopLine[]) {
-  if (!(await activePackages(tx, ctx.businessId, lines)).length || (await packageMember(tx, t))) return;
+export async function assertPackageBuyer(tx: Tx, t: { businessId: string; customerRef: string | null; customerErasedAt: Date | null }, lines: TopLine[]) {
+  if (!(await needsPackageMember(tx, t, lines))) return;
   throw new UnprocessableEntityException({ statusCode: 422, code: 'PACKAGE_MEMBER_REQUIRED', message: tmsg('Paket satışı için önce üye müşteriyi adisyona ekleyin; haklar ona yazılır.') });
 }
 

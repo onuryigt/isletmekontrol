@@ -53,7 +53,7 @@ import { checkDailyLimit, dailyLimits, lockCounters } from './daily-limits.servi
 import { LoyaltyRefusal } from './loyalty-pay';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { settleProductEarn } from './loyalty-products';
-import { assertWholePackage, grantPackages, packageLineError } from './packages/packages';
+import { assertWholePackage, grantPackages, needsPackageMember, packageLineError } from './packages/packages';
 import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
@@ -119,7 +119,7 @@ export const TICKET_INCLUDE = {
   events: { where: { clientOpId: { not: null }, type: { not: PAYMENT_ABANDONED } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string };
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string; requiresPackageMember?: boolean };
 
 /**
  * Kapanmış adisyonlara satış kaydındaki para birimini ekler: işletmenin birimi
@@ -267,6 +267,8 @@ export function ticketView(t: TicketRow) {
     customerLabel: t.customerLabel,
     hasSale: !!t.saleId,
     ...(t.saleCurrency ? { currency: t.saleCurrency } : {}),
+    /** Önceden ödenen paket satılıyor, üye müşteri eklenmeden ödenemez. */
+    ...(t.requiresPackageMember ? { requiresPackageMember: true } : {}),
     // POS-3: masa, kişi, garson, durum, düzenleme kirası
     tableId: t.tableId,
     tableName: t.table?.name ?? null,
@@ -579,6 +581,7 @@ export class PosTicketsService {
     const qrs = t.payments.filter((p) => p.status === 'PENDING' && p.qrPayload);
     if (qrs.length) t.qrSvgs = Object.fromEntries(await Promise.all(qrs.map(async (p) => [p.id, await QRCode.toString(p.qrPayload!, { type: 'svg', margin: 1, errorCorrectionLevel: 'H' })] as const)));
     if (t.status === 'OPEN' && t.payments.some((p) => p.status === 'SUCCESS')) t.returnable = await returnablePayments(tx, id);
+    if (t.status === 'OPEN' && await needsPackageMember(tx, t, t.lines.filter((l) => !l.removedAt && !l.parentLineId))) t.requiresPackageMember = true;
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
     await withSaleCurrency(tx, [t]);
     return t;

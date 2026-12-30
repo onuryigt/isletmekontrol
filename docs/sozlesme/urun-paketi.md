@@ -27,6 +27,8 @@ Hatalar: 400 `PACKAGE_SCOPE`, `PACKAGE_SELF`, `PACKAGE_ITEM_INVALID`; 409 `PACKA
 
 `GET /pos/terminal/packages?ticketId` → `member` (yoksa `null`; `blocked`) ve `packages: [{ id, name, total, used, left, dailyLimit, leftToday, expiresOn, daysLeft, lineIds }]`. `lineIds`: bu paketle alınabilecek kalemler. Yalnız kullanılabilir paketler gelir, süresi önce dolan önce.
 
+Açık adisyonda paket satılıyor ama üye yoksa adisyon yanıtında `requiresPackageMember: true` gelir (alan yoksa gerekmiyor); karttan çekmeden önce müşteriyi isteyin. Üye değilse kasadan açılır: `kasadan-uye.md`.
+
 Kullanma: `USE_PACKAGE { lineId, packageGrantId, quantity? }`. `quantity` kalemden azsa kalem bölünür. Geri alma: `REMOVE_DISCOUNT { lineId }`, indirim yetkisi istemez. Adisyon kaleminde `packageGrantId` doludur, indirimin adı paketin adıdır.
 
 | Yanıt | Ne zaman |

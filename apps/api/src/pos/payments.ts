@@ -461,7 +461,7 @@ async function pay(env: PayEnv) {
   if (!env.proof?.kioskMemberId) requireTakePayment(env);
   if (!env.top.length) throw bad('POS_TICKET_EMPTY', tmsg('Adisyonda ürün yok.'));
   // Kesintide alınmış para reddedilmez; hak sahipsiz yazılır, panelden atanır.
-  if (ctx.terminalId && !dto.offline) await assertPackageBuyer(tx, ctx, t, env.top);
+  if (ctx.terminalId && !dto.offline) await assertPackageBuyer(tx, t, env.top);
   const pricing = priceOf(t);
   const total = pricing.total;
   // Tamamı ikram ya da %100 indirimli adisyon 0 ₺ ile kapanır.

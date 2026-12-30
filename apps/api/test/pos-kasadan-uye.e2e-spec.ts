@@ -39,9 +39,12 @@ describe('Kasadan üye açma', () => {
     await k.api.post('/pos/packages').send({ businessId: k.businessId, menuItemId: k.item, itemIds: [await other()], categoryIds: [], quantity: 5, dailyLimit: null, validDays: null }).expect(201);
     let t = (await k.t.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
     const cmd = async (body: Record<string, unknown>) => { t = (await k.kit.cmd(k.t, t, body)).ticket; };
-    await cmd({ type: 'SET_CUSTOMER', customer: phone });
-    expect(t.customerLabel).toBe(answers[0].body.label);
     await cmd({ type: 'ADD_ITEM', menuItemId: k.item, quantity: 1 });
+    expect(t.requiresPackageMember).toBe(true);
+    await cmd({ type: 'SET_CUSTOMER', customer: '05321239999' });
+    expect(t.requiresPackageMember).toBe(true);
+    await cmd({ type: 'SET_CUSTOMER', customer: phone });
+    expect([t.customerLabel, t.requiresPackageMember]).toEqual([answers[0].body.label, undefined]);
     const cash = (await k.api.get('/pos/payment-methods').query({ businessId: k.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH').id;
     await cmd({ type: 'PAY', paymentMethodId: cash });
     expect((await k.api.get('/pos/packages/grants').query({ businessId: k.businessId }).expect(200)).body.grants).toEqual([expect.objectContaining({ total: 5, used: 0 })]);
