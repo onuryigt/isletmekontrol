@@ -376,6 +376,15 @@ async function restorePrintedIncreases(db: PosDb, rows: OutboxEntry[]): Promise<
   return rows;
 }
 
+// Onay yalnız çevrimiçi isteğe aittir. Komuttan sessizce çıkarıp yetkisiz
+// biçimde yeniden göndermek yerine yazma işlemini bütünüyle reddet.
+function checkNoApproval(entry: Pick<OutboxEntry, 'cmd'>) {
+  if (('approval' in entry && entry.approval != null) ||
+      (entry.cmd && 'approval' in entry.cmd && entry.cmd.approval != null)) {
+    throw new ApiError(400, 'Yönetici onayı cihazda saklanamaz. Bağlantı gelince yeniden onaylayın.', 'POS_OFFLINE_APPROVAL');
+  }
+}
+
 export class Outbox {
   private list: OutboxEntry[] = [];
   private sending = new Set<number>();
@@ -468,6 +477,7 @@ export class Outbox {
       await this.ready;
       if (this.list.length >= OUTBOX_LIMIT) throw new OutboxFullError();
       const value = { ...entry, state: entry.state ?? 'queued', attempts: entry.attempts ?? 0 } as Omit<OutboxEntry, 'seq'>;
+      checkNoApproval(value);
       // Başka kasadan aktarılan tahsilat zaten gerçekleşmiştir. O kaydı
       // kaybetme. Burada yalnız bu ekrandaki yeni tahsilatı denetle.
       const seq = (entry.cmd?.type === 'PAY' && !entry.relayed
@@ -488,7 +498,7 @@ export class Outbox {
     return this.updateMany([seq], () => patch).then((r) => r[0]);
   }
 
-  updateMany(seqs: number[], patch: (e: OutboxEntry) => Partial<Omit<OutboxEntry, 'seq'>> | null): Promise<OutboxEntry[]> {
+  async updateMany(seqs: number[], patch: (e: OutboxEntry) => Partial<Omit<OutboxEntry, 'seq'>> | null): Promise<OutboxEntry[]> {
     const set = new Set(seqs);
     const changed: OutboxEntry[] = [];
     this.list = this.list.map((e) => {
@@ -496,6 +506,7 @@ export class Outbox {
       const p = patch(e);
       if (!p) return e;
       const next = { ...e, ...p } as OutboxEntry;
+      checkNoApproval(next);
       changed.push(next);
       return next;
     });
@@ -518,6 +529,7 @@ export class Outbox {
   transitionPayment(entry: OutboxEntry, patch: Partial<OutboxEntry>): Promise<boolean> {
     return this.serial(async () => {
       const next = { ...entry, ...patch };
+      checkNoApproval(next);
       const wrote = await this.db.putIfExists('outbox', next, current =>
         current.state === 'conflict' && entry.cmd?.type === 'PAY' &&
         paymentDecisionKey(current) === paymentDecisionKey(entry));
@@ -570,6 +582,7 @@ export class Outbox {
     return this.serial(async () => {
       await this.ready;
       const values = add.map((entry) => ({ ...entry, state: entry.state ?? 'queued', attempts: entry.attempts ?? 0 }) as Omit<OutboxEntry, 'seq'>);
+      values.forEach(checkNoApproval);
       const keys = await this.db.swap('outbox', remove, values);
       const stored = values.map((v, i) => ({ ...v, seq: keys[i] as number }) as OutboxEntry);
       const r = new Set(remove);
