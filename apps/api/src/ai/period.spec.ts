@@ -55,6 +55,16 @@ describe('tek gün', () => {
     expect(parse('29 Ekim şubesinin cirosu')).toBeNull();
   });
 
+  it.each([
+    'hangi cuma günü daha çok sattık', 'kaç cuma günü açıktık', 'bütün cuma günü ciroları', 'tüm cuma günü ciroları', 'bir cuma günü', '3 cuma günü', 'cuma günü ortalama ciro', 'cuma günü ciroları',
+    'ciro geçen cuma ile karşılaştır', 'ciro geçen cuma ile kıyasla', 'geçen cumanın cirosuyla karşılaştır', 'geçen cumayla karşılaştır', 'geçen cumanın cirosuna göre', '12 Kasım ile karşılaştır',
+    '5 Kasım cirosu düne göre', '5 Kasım cirosu önceki güne göre',
+    'en çok satan ilk 10 Kasımda', 'ilk 5 Kasımda', '19 Mayıs Caddesi cirosu',
+  ])('tek gün sanılmaz: %s', (text) => {
+    const kind = parse(text)?.spec?.kind;
+    expect(kind === 'date' || kind === 'weekday').toBe(false);
+  });
+
   it('yılsız tarih gelecekte olamaz; önceki dönem bir hafta önceki aynı gündür', () => {
     expect(at('12 Kasım', TODAY)).toEqual({ label: 'Perşembe', from: '2026-11-12', to: '2026-11-12', running: false, previous: { from: '2026-11-05', to: '2026-11-05' } });
     expect(at('30 Aralık', TODAY)).toMatchObject({ from: '2025-12-30', to: '2025-12-30' });

@@ -281,6 +281,8 @@ export class FeedbackDto extends GuestDto {
   @IsOptional() @IsIn(['GOOD', 'OK', 'BAD']) mood?: string;
   @IsOptional() @IsBoolean() recommend?: boolean;
   @IsOptional() @IsString() @MaxLength(500) comment?: string;
+  /** Menü yanıtındaki `ticketToken`: puanın hangi hesabın misafirinden geldiği. Yoksa masaya haber gitmez. */
+  @IsOptional() @IsString() @MaxLength(200) ticketToken?: string;
   // qr2: etkin özel geri bildirim formunun yanıtları.
   @IsOptional() @IsUUID() formId?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => FormAnswerDto) answers?: FormAnswerDto[];

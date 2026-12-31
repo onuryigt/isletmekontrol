@@ -41,7 +41,7 @@ export function useGuestForm(api: Client) {
 }
 
 type Value = number | boolean | string;
-export function CustomFeedback({ form, api, session, lang = 'tr' }: { form: GuestForm; api: Client; session: string; lang?: string }) {
+export function CustomFeedback({ form, api, session, lang = 'tr', ticketToken }: { form: GuestForm; api: Client; session: string; lang?: string; ticketToken?: string | null }) {
   const w = feedbackWords(lang);
   const tr = (base: string, i18n?: Record<string, string>) => (lang !== 'tr' && i18n?.[lang]) || base;
   const [values, setValues] = useState<Record<string, Value>>({});
@@ -56,7 +56,7 @@ export function CustomFeedback({ form, api, session, lang = 'tr' }: { form: Gues
     if (form.questions.some(q => q.required && !filled(q))) { fail(w.missing); return; }
     wait(true);
     try {
-      await api.post('/feedback', { session, formId: form.id, answers: form.questions.filter(filled).map(q => ({ questionId: q.id, value: values[q.id] })) });
+      await api.post('/feedback', { session, formId: form.id, answers: form.questions.filter(filled).map(q => ({ questionId: q.id, value: values[q.id] })), ...(ticketToken ? { ticketToken } : {}) });
       done(true);
     } catch (e) { fail(errorText(e)); } finally { wait(false); }
   }

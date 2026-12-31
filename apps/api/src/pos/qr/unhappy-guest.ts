@@ -1,5 +1,6 @@
 // Masadaki karekoddan düşük puan geldi ve hesap hâlâ açık: şubeyi yönetenlere haber gider,
 // misafir kalkmadan ilgilenilir. Kodu okutan herkes yazabildiği için hesap başına bir kez gider.
+// Puan, menüyü açtığı hesaba yazılır: kalkmış misafirin puanı masaya yeni oturanların sayılmaz.
 import { shorten } from '../../common/shorten';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
@@ -18,31 +19,32 @@ export const unhappy = (f: Answer | null) => !!f && ((f.stars != null && f.stars
 export async function alertUnhappyGuest(
   tx: Tx, notifications: NotificationsService,
   s: { accountId: string; branchId: string; businessId: string; tableId: string | null },
+  mine: (ticket: { id: string }) => boolean,
   before: Answer | null, now: Answer & { id: string; comment: string | null },
 ) {
   const { accountId, branchId, businessId, tableId } = s;
   if (!tableId || !unhappy(now) || unhappy(before)) return;
   // Aynı anda gönderen iki misafir tek haber doğurur.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-mutsuz-misafir:' + tableId},0))`;
-  const open = await tx.posTicket.findMany({
-    where: { accountId, branchId, tableId, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, select: { id: true, table: { select: { name: true } } },
-  });
-  if (!open.length) return;
+  const ticket = (await tx.posTicket.findMany({
+    where: { accountId, branchId, tableId, status: 'OPEN' }, select: { id: true, table: { select: { name: true } } },
+  })).find(mine);
+  if (!ticket) return;
   const told = await tx.notification.findFirst({
-    where: { accountId, kind: KIND, entityType: 'POS_TICKET', entityId: { in: open.map(x => x.id) } }, select: { id: true },
+    where: { accountId, kind: KIND, entityType: 'POS_TICKET', entityId: ticket.id }, select: { id: true },
   });
   if (told) return;
   const complaint = await tx.posComplaint.findUnique({ where: { feedbackId: now.id }, select: { id: true } });
   await notifications.notifyLocalized(tx, accountId, {
     kind: KIND,
-    title: lang => t(lang, '{masa} memnun değil', { masa: open[0].table?.name ?? '' }),
+    title: lang => t(lang, '{masa} memnun değil', { masa: ticket.table?.name ?? '' }),
     body: lang => [
       now.stars != null ? t(lang, 'Misafir {n} yıldız verdi.', { n: now.stars }) : t(lang, 'Misafir "Kötü" dedi.'),
       now.comment && `“${shorten(now.comment, COMMENT_CHARS)}”`,
       t(lang, 'Hesap henüz kapanmadı, masadayken ilgilenebilirsiniz.'),
     ].filter(Boolean).join(' '),
     entityType: 'POS_TICKET',
-    entityId: open[0].id,
+    entityId: ticket.id,
     link: complaint ? `/panel/satis-ekrani/sikayetler?sube=${branchId}&id=${complaint.id}` : `/panel/satis-ekrani/paket/rapor?sube=${branchId}`,
     branchId,
     staleAt: new Date(Date.now() + STALE_MS),

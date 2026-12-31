@@ -48,7 +48,7 @@ export type GuestWifi = { ssid: string; label: string | null; password: string |
 /** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
 export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
 /** `menuId`: gösterilen menü görünümü (ana menüde null); eski sunucu göndermez. */
-export type Menu = { menuId?: string | null; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; /** Mutfak yoğun: eklenen dakika ya da duran sipariş. */ busy?: { extra: number; stop: boolean }; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
+export type Menu = { menuId?: string | null; /** Sunucu görüşte `ticketToken` kabul ediyor. */ feedbackTicket?: boolean; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; /** Mutfak yoğun: eklenen dakika ya da duran sipariş. */ busy?: { extra: number; stop: boolean }; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks, lang = 'tr' }: { networks: GuestWifi[]; lang?: string }) {
@@ -739,7 +739,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
           ? <section className="stack" key={path || '-'} aria-label={pathIn(items[0], lang) || say(lang, 'Diğer')}><h2>{pathIn(items[0], lang) || say(lang, 'Diğer')}</h2>{list}</section>
           : <div className="stack" key="-">{list}</div>;
       })}
-      {!reset && <Feedback api={api} session={session} lang={lang} />}
+      {!reset && <Feedback api={api} session={session} lang={lang} ticketToken={m.feedbackTicket ? m.ticketToken : null} />}
       {!reset && <footer className="row">
         {q.instagram && <a href={q.instagram} rel="noreferrer">Instagram</a>}
         {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}
