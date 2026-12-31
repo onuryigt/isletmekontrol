@@ -88,6 +88,10 @@ export class DifferenceQueryDto extends RangeQueryDto {
   @IsOptional() @IsIn(['PENDING', 'DECIDED']) decision?: 'PENDING' | 'DECIDED';
 }
 
+export class RepeatQueryDto extends RangeQueryDto {
+  @IsOptional() @IsUUID() warehouseId?: string;
+}
+
 // --- Ürün talebi ---
 
 export class RequestLineDto {

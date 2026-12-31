@@ -56,6 +56,7 @@ import {
 import { REQUEST_PATH } from '../../../lib/stockRequests';
 import { shrinkPhoto } from '../../staff/TaskPhotos';
 import { amountTotal, ExportButtons, Money, numCell, QtyField } from './common';
+import { TransferRepeatsPanel } from './TransferRepeats';
 import { ShortageChoice, type ShortagePick } from './TransferStages';
 import { t as translate } from '../../../i18n';
 
@@ -427,6 +428,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
               <StatTile label={translate('Kayıp değeri')} value={<Money v={data.total.lossAmount} />} />
             </Grid>
           </Grid>
+          <TransferRepeatsPanel filter={filter} onOpen={onOpen} />
           {data.items.length === 0 ? (
             <EmptyState title={translate('Bu aralıkta teslim farkı yok')} text={translate('Teslim alırken eksik, fazla ya da hasarlı girilen satırlar burada listelenir.')} />
           ) : narrow ? (

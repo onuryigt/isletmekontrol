@@ -12,7 +12,7 @@ import {
   ApproveRequestDto,
   CreateRequestDto,
   DifferenceDecisionDto,
-  DifferenceQueryDto,
+  DifferenceQueryDto, RepeatQueryDto,
   DispatchTransferDto,
   PendingDemandQueryDto,
   RequestBodyDto,
@@ -88,6 +88,12 @@ export class StockShippingController {
   @Get('transfer-differences')
   differences(@CurrentAccess() access: Access, @Query() q: DifferenceQueryDto) {
     return this.shipping.differences(access, q);
+  }
+
+  /** Aynı ürünün aynı yönde tekrar tekrar eksik ya da hasarlı gelmesi. */
+  @Get('transfer-differences/repeats')
+  repeatedDifferences(@CurrentAccess() access: Access, @Query() q: RepeatQueryDto) {
+    return this.shipping.repeats(access, q);
   }
 
   @Get('transfer-differences/export')

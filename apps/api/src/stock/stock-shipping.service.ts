@@ -22,7 +22,8 @@ import { coveredBranch, iso, requireAny, resolveRange, stockReportDay, visibleBr
 import { StockPhotoStorage } from './stock-photo-storage';
 import { ExportFile, exportFile } from './stock-products.service';
 import { decisionOf, lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
-import type { DifferenceQueryDto } from './stock-shipping.dto';
+import type { DifferenceQueryDto, RepeatQueryDto } from './stock-shipping.dto';
+import { type ReceivedLine, transferRepeats } from './transfer-repeats';
 import type { UploadedPhoto } from './stock-wastes.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -30,6 +31,7 @@ import { labelText } from '../i18n/label-text';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
 const MAX_PHOTOS = 20;
+const REPEAT_LIMIT = 5000;
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 
 @Injectable()
@@ -207,6 +209,67 @@ export class StockShippingService {
           /** Kaybının fiyatı bilinmeyen satır sayısı; toplam bu satırları içermez. */
           unpricedCount: seesAll ? items.filter((i) => i.lossAmount === null).length : null,
         },
+      };
+    });
+  }
+
+  /** Tekrar eden eksik ve hasar. Kıyas için kişinin gördüğü bütün yönler okunur, yalnız süzgece girenler listelenir. */
+  repeats(access: Access, q: RepeatQueryDto) {
+    requireAny(access, READERS);
+    return this.db.run(access, async (tx) => {
+      const chosen = await visibleBranches(tx, access, READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+      const seen = await visibleBranches(tx, access, READERS, { includeArchived: true });
+      const range = resolveRange(q.from, q.to, stockReportDay(chosen), 30);
+      const ids = seen.map((b) => b.id);
+      const list = await tx.stockTransfer.findMany({
+        where: { status: 'RECEIVED', transferDate: { gte: range.from, lte: range.to }, OR: [{ sourceBranchId: { in: ids } }, { targetBranchId: { in: ids } }] },
+        select: {
+          id: true, transferDate: true, shortageAction: true, sourceBranchId: true, sourceBusinessId: true, sourceWarehouseId: true, targetBranchId: true, targetBusinessId: true, targetWarehouseId: true,
+          lines: { select: { productId: true, quantity: true, baseQuantity: true, baseCost: true, unpriced: true, receivedQuantity: true, damagedQuantity: true, differenceReason: true } },
+        },
+        orderBy: [{ transferDate: 'desc' }, { createdAt: 'desc' }],
+        take: REPEAT_LIMIT,
+      });
+      const pick = new Set(chosen.map((b) => b.id));
+      const shown = new Set(list.filter((x) => (pick.has(x.sourceBranchId) || pick.has(x.targetBranchId)) && (!q.warehouseId || x.sourceWarehouseId === q.warehouseId || x.targetWarehouseId === q.warehouseId)).map((x) => x.id));
+      const lines = list.flatMap((x) => {
+        const sees = seesTransferCost(access, x);
+        return x.lines.filter((l) => !l.quantity.isZero()).map((l): ReceivedLine => {
+          const base = (n: Prisma.Decimal) => Number(l.baseQuantity.mul(n).div(l.quantity));
+          const short = Prisma.Decimal.max(l.quantity.sub(l.receivedQuantity ?? l.quantity), 0);
+          return { transferId: x.id, day: iso(x.transferDate), productId: l.productId, sourceWarehouseId: x.sourceWarehouseId, targetBranchId: x.targetBranchId, sent: Number(l.baseQuantity), short: base(short), damaged: l.damagedQuantity ? base(l.damagedQuantity) : 0, loss: sees ? lossValue(l, x.shortageAction) : null, reason: l.differenceReason };
+        });
+      });
+      const rows = transferRepeats(lines, (l) => shown.has(l.transferId)).slice(0, 50);
+      const [products, warehouses, targets] = await Promise.all([
+        tx.stockProduct.findMany({ where: { id: { in: rows.map((r) => r.productId) } }, select: { id: true, name: true, unit: { select: { abbreviation: true } } } }),
+        tx.stockWarehouse.findMany({ where: { id: { in: rows.map((r) => r.sourceWarehouseId) } }, select: { id: true, name: true, branch: { select: { id: true, name: true, businessId: true } } } }),
+        tx.branch.findMany({ where: { id: { in: rows.map((r) => r.targetBranchId) } }, select: { id: true, name: true, businessId: true } }),
+      ]);
+      const productOf = new Map(products.map((p) => [p.id, p]));
+      const houseOf = new Map(warehouses.map((w) => [w.id, w]));
+      const branchOf = new Map(targets.map((b) => [b.id, b]));
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        /** Dönemde çok sevkiyat varsa yalnız en yenileri okunur. */
+        limited: list.length === REPEAT_LIMIT,
+        items: rows.map(({ loss, ...r }) => {
+          const house = houseOf.get(r.sourceWarehouseId)!;
+          const target = branchOf.get(r.targetBranchId)!;
+          // Yolda ya da teslimde ise sorumlu alan şubedir; gerisinde önce gönderen bakar.
+          const at = r.origin === 'ROUTE' ? target : house.branch;
+          return {
+            ...r,
+            productName: productOf.get(r.productId)?.name ?? '',
+            unit: productOf.get(r.productId)?.unit.abbreviation ?? '',
+            source: { branchId: house.branch.id, branchName: house.branch.name, warehouseName: house.name },
+            target: { branchId: target.id, branchName: target.name },
+            lossAmount: loss,
+            reasonLabel: r.reason ? labelText(REASON_LABEL[r.reason as keyof typeof REASON_LABEL]) : '',
+            task: { branchId: at.id, allowed: access.coversBranch('TASK_MANAGE', { id: at.id, businessId: at.businessId }) },
+          };
+        }),
       };
     });
   }
