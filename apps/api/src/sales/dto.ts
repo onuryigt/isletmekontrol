@@ -71,6 +71,13 @@ export class SalesSummaryQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['1']) byCurrency?: '1';
 }
 
+export class RevenueWhyQueryDto extends SalesQueryDto {
+  /** `week`: haftanın aynı günleri (7 günün katı kadar geri). */
+  @IsOptional() @IsIn(['week', 'previous', 'lastYear']) compare?: 'week' | 'previous' | 'lastYear';
+  /** `1`: dönem bugün bitiyorsa kıyas dönemi de bu saatte kesilir. */
+  @IsOptional() @IsIn(['1']) sameTime?: '1';
+}
+
 export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories', 'staff', 'tax'] as const;
 export type ExportTable = (typeof EXPORT_TABLES)[number];
 

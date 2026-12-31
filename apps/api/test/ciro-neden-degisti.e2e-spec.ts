@@ -1,0 +1,95 @@
+/** Ciro neden değişti (docs/sozlesme/ciro-neden-degisti.md). */
+import { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+
+import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+
+const DAY = 86_400_000;
+const now = Date.now();
+/** `days` gün önce, İstanbul öğleni. */
+const noon = (days: number) => `${new Date(now + 3 * 3_600_000 - days * DAY).toISOString().slice(0, 10)}T09:00:00Z`;
+const dayOf = (days: number) => noon(days).slice(0, 10);
+
+describe('ciro neden değişti', () => {
+  let app: INestApplication;
+  let A: SignedUp;
+  let B: SignedUp;
+  let ikinci: string;
+  let mudur: string;
+  const api = (p: { token: string }, account = A) => as(app, p.token, account.accountId);
+  const why = async (q: string, p: { token: string } = A) => (await api(p).get(`/sales/why?${q}`).expect(200)).body;
+
+  async function push(branchId: string, sales: object[]) {
+    const src = await api(A).post('/sales-sources').send({ businessId: A.businessId, name: `Kasa ${branchId.slice(0, 4)}`, kind: 'API' }).expect(201);
+    const key = (await api(A).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key as string;
+    const r = await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales }).expect(200);
+    expect(r.body).toMatchObject({ created: sales.length });
+  }
+  const sale = (id: string, soldAt: string, lines: [string, number, number][], extra: object = {}) => ({
+    externalId: id, soldAt, total: lines.reduce((s, [, q, p]) => s + q * p, 0), channel: 'Salon', items: lines.map(([name, quantity, unitPrice]) => ({ name, quantity, unitPrice, total: quantity * unitPrice })), ...extra,
+  });
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    A = await signup(app, 'Neden Kafe');
+    B = await signup(app, 'Öbür Kafe');
+    ikinci = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'İkinci' }).expect(201)).body.id;
+    const role = (await api(A).get('/roles').expect(200)).body.find((r: { name: string }) => r.name === 'Şube Müdürü');
+    const inv = await api(A).post('/invitations').send({ email: uniqueEmail('neden'), roleId: role.id, units: [{ branchId: ikinci }] }).expect(201);
+    mudur = (await request(app.getHttpServer()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Müdür', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(200)).body.accessToken;
+    // Geçen hafta (9 gün önce): merkez 4 fiş × 200, ikinci 1 fiş 100. Bu hafta (2 gün önce): merkez 2 fiş × 250, ikinci yok.
+    await push(A.branchId, [
+      ...[1, 2, 3, 4].map((n) => sale(`G${n}`, noon(9), [['Latte', 1, 80], ['Tost', 1, 120]])),
+      sale('B1', noon(2), [['Latte', 1, 80], ['Kek', 1, 170]]),
+      sale('B2', noon(2), [['Latte', 1, 80], ['Kek', 1, 170]], { channel: 'Paket' }),
+      sale('IPTAL', noon(2), [['Tost', 1, 120]], { status: 'CANCELLED' }),
+      sale('IADE', noon(2), [['Latte', 1, 80]], { type: 'RETURN' }),
+    ]);
+    await push(ikinci, [sale('I1', noon(9), [['Latte', 1, 100]])]);
+  });
+  afterAll(() => app.close());
+
+  it('farkı fiş, sepet ve iadeye böler; şube, kanal, saat ve ürün dökümü farkı verir', async () => {
+    const r = await why(`from=${dayOf(2)}&to=${dayOf(2)}`);
+    expect(r).toMatchObject({ compare: 'week', comparable: true, currency: 'TRY', previous: { from: dayOf(9), to: dayOf(9) } });
+    const x = r.result;
+    expect(x.before).toMatchObject({ net: 90_000, gross: 90_000, returns: 0, receipts: 5, avgBasket: 18_000, days: 1, itemsPerReceipt: 1.8 });
+    expect(x.after).toMatchObject({ net: 42_000, gross: 50_000, returns: 8_000, receipts: 2, avgBasket: 25_000, cancelled: 12_000, itemsPerReceipt: 2 });
+    expect(x.diff).toBe(-48_000);
+    // 3 fiş az × ortalama 215; 3,5 fişte 70 fazla; 80 iade.
+    expect(x.split).toEqual({ receipts: -64_500, basket: 24_500, returns: -8_000 });
+    for (const k of ['branches', 'channels', 'hours']) expect(x[k].items.reduce((s: number, i: { diff: number }) => s + i.diff, x[k].rest.diff)).toBe(-48_000);
+    expect(x.branches.items.map((i: { name: string; diff: number }) => [i.name, i.diff])).toEqual([[expect.any(String), -38_000], ['İkinci', -10_000]]);
+    expect(x.channels.items.map((i: { name: string; before: number; after: number }) => [i.name, i.before, i.after])).toEqual([['Salon', 90_000, 17_000], ['Paket', 0, 25_000]]);
+    expect(x.hours.items).toEqual([{ key: '12', name: null, before: 90_000, after: 42_000, diff: -48_000 }]);
+    expect(x.products.items.map((i: { name: string; diff: number; beforeQty: number; afterQty: number }) => [i.name, i.diff, i.beforeQty, i.afterQty])).toEqual([['Tost', -48_000, 4, 0], ['Kek', 34_000, 0, 2], ['Latte', -34_000, 5, 1]]);
+    expect(x.hints).toEqual({ laterSales: 0, fewerDays: [{ branchId: ikinci, name: 'İkinci', before: 1, after: 0 }] });
+  });
+
+  it('özetin rakamlarıyla aynıdır; süren günde kıyas aynı saatte kesilir', async () => {
+    const q = `from=${dayOf(8)}&to=${dayOf(0)}`;
+    const sum = (await api(A).get(`/sales/summary?${q}&compare=previous`).expect(200)).body;
+    const x = await why(`${q}&compare=previous`);
+    expect(x.previous).toEqual({ from: dayOf(17), to: dayOf(9) });
+    expect([x.result.after.net, x.result.before.net]).toEqual([sum.totals.net, sum.compare.totals.net]);
+    // Geçen haftanın bu saatinden sonraki fiş. Gece yarısına denk gelirse ertesi iş gününe düşer, o zaman kıyasta hiç yoktur.
+    const later = new Date(now - 7 * DAY + 20 * 60_000);
+    const local = (t: Date) => new Date(t.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
+    const net = local(later) === dayOf(7) ? 30_000 : 0;
+    await push(A.branchId, [sale('SONRA', later.toISOString(), [['Latte', 1, 300]])]);
+    const day = `from=${dayOf(0)}&to=${dayOf(0)}`;
+    const full = (await why(day)).result;
+    expect([full.before.net, full.hints.laterSales]).toEqual([net, net]);
+    const cut = (await why(`${day}&sameTime=1`)).result;
+    expect([cut.before.net, cut.hints.laterSales]).toEqual([0, 0]);
+  });
+
+  it('şube yetkilisi yalnız kendi şubesini görür; başka hesap ve bozuk istek kapalı', async () => {
+    const m = await why(`from=${dayOf(2)}&to=${dayOf(2)}`, { token: mudur });
+    expect(m.result.diff).toBe(-10_000);
+    expect(m.result.split).toEqual({ receipts: -10_000, basket: 0, returns: 0 });
+    await api({ token: mudur }).get(`/sales/why?branchId=${A.branchId}`).expect(403);
+    await api(B, B).get(`/sales/why?branchId=${A.branchId}`).expect(404);
+    await api(A).get('/sales/why?compare=dun').expect(400);
+  });
+});
