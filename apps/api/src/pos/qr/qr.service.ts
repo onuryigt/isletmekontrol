@@ -89,7 +89,7 @@ export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: strin
   /** Misafirin son payı yazar; payını söylemeden isteyenin eski payı düşer. */
   const shares = (old: unknown) => {
     const rest = sharesOf(old).filter((x) => x.by !== wish.by);
-    return [...rest, ...(wish.share ? [{ by: wish.by!, payBy: wish.payBy!, amount: wish.share }] : [])].slice(-SHARE_LIMIT) as unknown as Prisma.InputJsonValue;
+    return json([...rest, ...(wish.share ? [{ by: wish.by!, payBy: wish.payBy!, amount: wish.share }] : [])].slice(-SHARE_LIMIT));
   };
   if (existing) {
     // Önceki misafirden yanıtlanmadan kalan çağrı yeni misafirin çağrısı olur: süresi baştan başlar, eski seçim silinir.
