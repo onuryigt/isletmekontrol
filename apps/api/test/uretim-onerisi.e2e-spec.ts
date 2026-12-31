@@ -59,6 +59,12 @@ describe('üretim önerisi', () => {
     expect((await suggest()).items[0].short).toEqual([]);
     const order = (await api().post('/production/work-orders').send({ recipeId: recipe, sourceWarehouseId: depot, plannedDate: istDay(0), quantity: 3 }).expect(201)).body.order.id;
     expect((await suggest()).items[0]).toMatchObject({ open: 3, missing: 2, today: false, last: { sourceWarehouseId: depot, outputWarehouseId: depot, lineId: null } });
+    // Günü geçmiş, başlatılmamış emir gelecek sayılmaz; başlatılınca yeniden sayılır.
+    await k.db.query('UPDATE production_work_orders SET planned_date = $2::date WHERE id = $1', [order, istDay(3)]);
+    expect((await suggest()).items[0]).toMatchObject({ open: 0, late: 3, missing: 5 });
+    await k.db.query("UPDATE production_work_orders SET status = 'IN_PROGRESS' WHERE id = $1", [order]);
+    expect((await suggest()).items[0]).toMatchObject({ open: 3, late: 0, missing: 2 });
+    await k.db.query("UPDATE production_work_orders SET status = 'PLANNED' WHERE id = $1", [order]);
     await api().post(`/production/work-orders/${order}/cancel`).send({ reason: 'Deneme' }).expect((r: Row) => { if (r.status >= 300) throw new Error(String(r.status)); });
   });
 

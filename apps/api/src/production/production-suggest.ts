@@ -126,13 +126,13 @@ export async function productionSuggestions(tx: Tx, branches: StockBranch[], day
       WHERE w.branch_id = ANY(${branchIds}) AND l.product_id = ANY(${[...new Set([...productIds, ...usable.flatMap((r) => r.lines.map((l) => l.productId))])]}::uuid[]) GROUP BY 1`),
     // Süresi geçmiş, karantinadaki ve geri çağrılan parti kullanılamaz.
     tx.stockLot.findMany({ where: { branchId: { in: branches.map((b) => b.id) }, productId: { in: productIds }, remaining: { gt: 0 } }, select: { branchId: true, productId: true, remaining: true, expiryDate: true, recallId: true, quarantinedAt: true } }),
-    tx.productionWorkOrder.findMany({ where: { productId: { in: productIds }, status: { in: ['PLANNED', 'IN_PROGRESS', 'PAUSED'] } }, select: { productId: true, plannedDate: true, plannedQuantity: true, producedQuantity: true, outputWarehouseId: true } }),
+    tx.productionWorkOrder.findMany({ where: { productId: { in: productIds }, status: { in: ['PLANNED', 'IN_PROGRESS', 'PAUSED'] } }, select: { productId: true, status: true, plannedDate: true, plannedQuantity: true, producedQuantity: true, outputWarehouseId: true } }),
   ]);
   const level = new Map(levels.map((l) => [l.key, l.quantity]));
   const branchOfWarehouse = new Map((await tx.stockWarehouse.findMany({ where: { id: { in: [...new Set(orders.map((o) => o.outputWarehouseId))] } }, select: { id: true, branchId: true } })).map((w) => [w.id, w.branchId]));
 
   let unknown = 0;
-  const found: { p: (typeof pairs)[number]; n: Need; expected: ExpectedDay[]; usedToday: number; stock: number; open: number }[] = [];
+  const found: { p: (typeof pairs)[number]; n: Need; expected: ExpectedDay[]; usedToday: number; stock: number; open: number; late: number }[] = [];
   pairs.forEach((p, i) => {
     const day = today.get(p.branch.id)!;
     const used = usedOf.get(p.key)!;
@@ -147,10 +147,15 @@ export async function productionSuggestions(tx: Tx, branches: StockBranch[], day
     const lost = blocked.filter((l) => l.branchId === p.branch.id && l.productId === p.productId && (l.recallId || l.quarantinedAt || (l.expiryDate && l.expiryDate.toISOString().slice(0, 10) < day))).reduce((a, l) => a + Number(l.remaining), 0);
     const stock = r3(Math.max(0, (level.get(p.key) ?? 0) - lost));
     const last = expected.at(-1)!.day;
-    const open = r3(orders.filter((o) => o.productId === p.productId && branchOfWarehouse.get(o.outputWarehouseId) === p.branch.id && o.plannedDate.toISOString().slice(0, 10) <= last).reduce((a, o) => a + Math.max(0, Number(o.plannedQuantity) - Number(o.producedQuantity)), 0));
+    const mine = orders.filter((o) => o.productId === p.productId && branchOfWarehouse.get(o.outputWarehouseId) === p.branch.id && o.plannedDate.toISOString().slice(0, 10) <= last);
+    // Günü geçmiş ve hiç başlatılmamış emir unutulmuştur: gelecek sayılmaz, ayrıca söylenir.
+    const forgotten = (o: (typeof orders)[number]) => o.status === 'PLANNED' && o.plannedDate.toISOString().slice(0, 10) < day;
+    const left = (rows: typeof orders) => r3(rows.reduce((a, o) => a + Math.max(0, Number(o.plannedQuantity) - Number(o.producedQuantity)), 0));
+    const open = left(mine.filter((o) => !forgotten(o)));
+    const late = left(mine.filter(forgotten));
     const usedToday = r3(Math.max(0, used.get(day) ?? 0));
     const n = productionNeed({ expected, usedToday, stock, open, yieldQuantity: Number(p.recipe.yieldQuantity) });
-    if (n) found.push({ p, n, expected, usedToday, stock, open });
+    if (n) found.push({ p, n, expected, usedToday, stock, open, late });
   });
   found.sort((a, b) => Number(b.n.today) - Number(a.n.today) || b.n.missing / b.n.need - a.n.missing / a.n.need || a.p.recipe.name.localeCompare(b.p.recipe.name, 'tr'));
   const rows = found.slice(0, LIMIT);
@@ -164,7 +169,7 @@ export async function productionSuggestions(tx: Tx, branches: StockBranch[], day
   return {
     days,
     unknown,
-    items: rows.map(({ p, n, expected, usedToday, stock, open }) => {
+    items: rows.map(({ p, n, expected, usedToday, stock, open, late }) => {
       const card = cards.get(p.productId)!;
       const required = requirementOf(snapshotOf(p.recipe.yieldQuantity, p.recipe.lines, extraCostOf(p.recipe)), dec(n.quantity));
       const last = recent.find((o) => o.recipeId === p.recipe.id && o.branchId === p.branch.id);
@@ -181,6 +186,7 @@ export async function productionSuggestions(tx: Tx, branches: StockBranch[], day
         usedToday,
         stock,
         open,
+        late,
         expected,
         /** Şubede yetmeyen malzemeler. */
         short: [...required].filter(([id, q]) => q.gt(level.get(`${p.branch.id}|${id}`) ?? 0)).map(([id]) => materials.get(id) ?? '').filter(Boolean),

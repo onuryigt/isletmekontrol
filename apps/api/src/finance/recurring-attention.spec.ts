@@ -12,6 +12,11 @@ describe('gözden geçirilecek sabit maliyet', () => {
     expect(attentionOf(c({ amount: 1400, amountType: 'FIXED', paid: paid(1250) }), today)).toBeNull();
     expect(attentionOf(c({ paid: paid(1200, 1300, 1400) }), today)?.drift).toEqual({ planned: 1000, actual: 1300, payments: 3 });
     expect(attentionOf(c({ paid: paid(3000, 3000) }), today)).toBeNull();
+    // Tutar 1000'den 2000'e düzeltildi: eski ödemeler doğru tutarı geri düşürtmez, üç yeni ödeme beklenir.
+    const fixed = (...a: number[]) => [...paid(1000, 1000, 2000), ...a.map((amount, i) => ({ day: `2026-12-${10 + i}`, amount, planned: 2000 }))];
+    expect(attentionOf(c({ amount: 2000, paid: fixed(2000) }), today)?.drift ?? null).toBeNull();
+    expect(attentionOf(c({ amount: 2000, paid: fixed(2600, 2600) }), today)?.drift ?? null).toBeNull();
+    expect(attentionOf(c({ amount: 2000, paid: fixed(2600, 2600, 2600) }), today)?.drift).toEqual({ planned: 2000, actual: 2600, payments: 3 });
     expect(attentionOf(c({ paid: paid(1050, 1000, 1100) }), today)).toBeNull();
   });
   it('son ödeme öncekilerden yüksekse söylenir; geçen yılki aynı dönem yanında verilir', () => {

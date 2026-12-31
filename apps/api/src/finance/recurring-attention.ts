@@ -41,8 +41,10 @@ export function attentionOf(c: AttentionInput, today: string): Attention | null 
   // Tutar son ödemeden sonra değiştirildiyse tanım zaten elden geçmiştir; eski ödemeyle kıyaslanmaz.
   const current = last?.planned === c.amount;
   if (last && current && c.amountType === 'FIXED' && Math.abs(last.amount - c.amount) >= c.amount * FIXED_DRIFT) drift = { planned: c.amount, actual: last.amount, payments: 1 };
-  if (current && c.amountType === 'VARIABLE' && c.paid.length >= AVERAGE_OF) {
-    const actual = average(c.paid.slice(-AVERAGE_OF));
+  // Yalnız bugünkü tutarla beklenen ödemeler: tutar düzeltildiyse öncekiler ortalamayı geriye çeker.
+  const since = c.paid.slice(c.paid.map((p) => p.planned === c.amount).lastIndexOf(false) + 1);
+  if (current && c.amountType === 'VARIABLE' && since.length >= AVERAGE_OF) {
+    const actual = average(since.slice(-AVERAGE_OF));
     if (Math.abs(actual - c.amount) >= c.amount * VARIABLE_DRIFT) drift = { planned: c.amount, actual, payments: AVERAGE_OF };
   }
   let rise: Attention['rise'] = null;
