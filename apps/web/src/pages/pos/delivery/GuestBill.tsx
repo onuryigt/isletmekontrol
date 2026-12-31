@@ -4,7 +4,7 @@ import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { kgText } from '../../../lib/posCatalog';
 import { say } from './guestSay';
-import { type BillLine, GuestShare } from './GuestShare';
+import { type BillLine, GuestShare, shareOf } from './GuestShare';
 import { guestWords } from './guestWords';
 import type { Client } from './types';
 
@@ -15,8 +15,8 @@ interface Bill {
 const MOST = 50;
 
 /** Masadaki misafirin hesabı: ne yedi, ne ödendi, ne kaldı, kişi başı ne düşüyor; hesabı nasıl ödeyeceğini de buradan söyler. */
-export function GuestBill({ api, session, ticketToken, shared = false, lang, calls, locate, nameOf }: {
-  api: Client; session: string; ticketToken?: string | null; /** Masada birden çok hesap var; bu sayfanınki belli değil. */ shared?: boolean; lang: string; /** Garson çağırma açık. */ calls: boolean;
+export function GuestBill({ api, session, ticketToken, shared = false, shares = false, lang, calls, locate, nameOf }: {
+  api: Client; session: string; ticketToken?: string | null; /** Masada birden çok hesap var; bu sayfanınki belli değil. */ shared?: boolean; /** Kasa çağrıda misafirin payını da görür. */ shares?: boolean; lang: string; /** Garson çağırma açık. */ calls: boolean;
   /** Şube konumu doğrulanıyorsa misafirin konumu. */ locate(): Promise<object>; nameOf(name: string): string;
 }) {
   const [opened, setOpened] = useState(false);
@@ -26,6 +26,9 @@ export function GuestBill({ api, session, ticketToken, shared = false, lang, cal
   const [busy, setBusy] = useState(false);
   const [people, setPeople] = useState(1);
   const [asked, setAsked] = useState(false);
+  const [own, setOwn] = useState<Record<string, number>>({});
+  const [split, setSplit] = useState<Record<string, boolean>>({});
+  const share = shares && bill ? shareOf(bill.lines, own, split, people, bill.remaining) : 0;
   const w = guestWords(lang);
   const title = say(lang, 'Hesabım');
   async function run(work: (where: object) => Promise<void>) {
@@ -43,7 +46,7 @@ export function GuestBill({ api, session, ticketToken, shared = false, lang, cal
     }
   });
   const ask = (payBy: 'CASH' | 'CARD') => run(async where => {
-    await api.post('/call', { session, ...where, kind: 'BILL', payBy, ...(people > 1 ? { people } : {}) });
+    await api.post('/call', { session, ...where, kind: 'BILL', payBy, ...(people > 1 ? { people } : {}), ...(share ? { share } : {}) });
     setAsked(true);
   });
   const toggle = () => {
@@ -55,8 +58,8 @@ export function GuestBill({ api, session, ticketToken, shared = false, lang, cal
   const turn = (by: number) => { setPeople(people + by); setAsked(false); };
   const pay = <>
     <div className="row">
-      <button type="button" className="go" disabled={busy} onClick={() => ask('CARD')}>{say(lang, 'Kartla ödeyeceğim')}</button>
-      <button type="button" className="go" disabled={busy} onClick={() => ask('CASH')}>{say(lang, 'Nakit ödeyeceğim')}</button></div>
+      <button type="button" className="go" disabled={busy} onClick={() => ask('CARD')}>{say(lang, 'Kartla ödeyeceğim')}{!!share && ' · ' + money(share)}</button>
+      <button type="button" className="go" disabled={busy} onClick={() => ask('CASH')}>{say(lang, 'Nakit ödeyeceğim')}{!!share && ' · ' + money(share)}</button></div>
     {asked && <p role="status">{say(lang, 'Hesap istendi. Garson masanıza gelecek.')}</p>}
   </>;
   return <>
@@ -87,7 +90,7 @@ export function GuestBill({ api, session, ticketToken, shared = false, lang, cal
             <button type="button" aria-label={say(lang, 'Kişi sayısını artır')} disabled={people >= MOST} onClick={() => turn(1)}>+</button></div></div>
           {/* Yukarı yuvarlanır: toplanan para hesabın altında kalmaz. */}
           {people > 1 && <div className="row spread"><span>{say(lang, 'Kişi başı')}</span><strong>{money(Math.ceil(bill.remaining / people))}</strong></div>}
-          <GuestShare lines={bill.lines} people={people} setPeople={n => { setPeople(n); setAsked(false); }} remaining={bill.remaining} lang={lang} money={money} nameOf={nameOf} />
+          <GuestShare own={own} setOwn={v => { setOwn(v); setAsked(false); }} shared={split} setShared={v => { setSplit(v); setAsked(false); }} lines={bill.lines} people={people} setPeople={n => { setPeople(n); setAsked(false); }} remaining={bill.remaining} lang={lang} money={money} nameOf={nameOf} />
           {calls && pay}
         </>}
         <small>{say(lang, 'Bilgi içindir, mali belge değildir.')}</small>

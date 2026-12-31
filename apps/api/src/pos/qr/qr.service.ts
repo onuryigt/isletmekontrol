@@ -2,6 +2,7 @@ import { marketPaused } from '../../modules/market-runtime';
 import { branchWeekNow } from '../../settings/holiday-calendar';
 import { syncFeedbackComplaint } from '../complaints/complaints';
 import { formFeedback, guestForm, sameFeedback, writeAnswers } from './feedback-forms';
+import { sharesOf } from './call-shares';
 import { digitalReceipt, guestBill } from './digital-receipt';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
@@ -76,24 +77,32 @@ async function callOutlived(tx: Tx, branchId: string, call: { tableId: string | 
   const first = await tx.posTicket.findFirst({ where: { branchId, tableId: call.tableId, status: 'OPEN' }, orderBy: { openedAt: 'asc' }, select: { openedAt: true } });
   return !!first && first.openedAt > call.createdAt;
 }
-export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: string, drivers: DeliveryDrivers, wish: { payBy?: string; people?: number } = {}) {
+/** Bir hesap çağrısında en çok bu kadar misafirin payı durur. */
+const SHARE_LIMIT = 30;
+export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: string, drivers: DeliveryDrivers, wish: { payBy?: string; people?: number; share?: number; /** Misafirin oturum özeti. */ by?: string } = {}) {
   const { accountId, branchId } = s;
   const table = await tx.posTable.findFirst({ where: { branchId, id: tableId, archivedAt: null, area: { archivedAt: null } } });
   if (!table) throw new NotFoundException('Masa bulunamadı.');
   const existing = await tx.posServiceCall.findFirst({ where: { branchId, tableId, kind, answeredAt: null } });
   const detail = kind === 'BILL' && (wish.payBy || wish.people) ? { payBy: wish.payBy ?? null, people: wish.people ?? null } : null;
+  if (wish.share && !(kind === 'BILL' && wish.payBy && wish.by)) throw new BadRequestException('Payınızı nasıl ödeyeceğinizi seçin.');
+  /** Misafirin son payı yazar; payını söylemeden isteyenin eski payı düşer. */
+  const shares = (old: unknown) => {
+    const rest = sharesOf(old).filter((x) => x.by !== wish.by);
+    return [...rest, ...(wish.share ? [{ by: wish.by!, payBy: wish.payBy!, amount: wish.share }] : [])].slice(-SHARE_LIMIT) as unknown as Prisma.InputJsonValue;
+  };
   if (existing) {
     // Önceki misafirden yanıtlanmadan kalan çağrı yeni misafirin çağrısı olur: süresi baştan başlar, eski seçim silinir.
     if (await callOutlived(tx, branchId, existing)) {
-      await tx.posServiceCall.update({ where: { id: existing.id }, data: { createdAt: new Date(), payBy: null, people: null, ...detail } });
+      await tx.posServiceCall.update({ where: { id: existing.id }, data: { createdAt: new Date(), payBy: null, people: null, shares: shares(null), ...detail } });
       await drivers.notify(tx, s, kind, existing.id, true);
       return { id: existing.id };
     }
     // Fikrini değiştiren misafirin son seçimi yazar; ayrıntısız istek öncekini silmez.
-    if (detail) await tx.posServiceCall.update({ where: { id: existing.id }, data: detail });
+    if (detail) await tx.posServiceCall.update({ where: { id: existing.id }, data: { ...detail, shares: shares(existing.shares) } });
     return { id: existing.id };
   }
-  const call = await tx.posServiceCall.create({ data: { accountId, branchId, tableId, kind, ...detail } });
+  const call = await tx.posServiceCall.create({ data: { accountId, branchId, tableId, kind, ...detail, ...(detail ? { shares: shares(null) } : {}) } });
   await drivers.notify(tx, s, kind, call.id, true);
   return { id: call.id };
 }
@@ -334,7 +343,7 @@ export class QrService {
       // Yalnız gösterim: sipariş, ödeme ve kayıt işletmenin biriminde kalır.
       const currencies = foreignPrices && !app && qr.showRequestPrice
         ? (await tx.posCurrencyRate.findMany({ where: { businessId, active: true, code: { not: currencyCode(branch.business.currency) } }, orderBy: { code: 'asc' } })).map((r) => ({ code: r.code, rate: Number(r.rate) })) : [];
-      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: billShared ? { ...style, billShared } : style, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
+      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: { ...style, ...(billShared ? { billShared } : {}), ...(table && qr.showBill ? { billShares: true } : {}) }, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 
@@ -349,7 +358,7 @@ export class QrService {
         if (qr.gps) checkLocation(branch, input);
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-table:' + tableId},0))`;
         if (!qr.calls) throw new ForbiddenException('Çağrılar kapalı.');
-        return serviceCall(tx, s, tableId, (input as CallDto).kind, this.drivers, input as CallDto);
+        return serviceCall(tx, s, tableId, (input as CallDto).kind, this.drivers, { ...(input as CallDto), by: sessionHash });
       }
       const itemId = (input as VisitDto).itemId;
       if (itemId) {

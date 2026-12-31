@@ -11640,6 +11640,8 @@ model PosServiceCall {
   payBy       String?   @map("pay_by")
   /// Hesabı bölüşecek kişi sayısı.
   people      Int?      @db.SmallInt
+  /// Payını seçen misafirler: [{ by (oturum özeti), payBy, amount (kuruş) }].
+  shares      Json?
 
   @@index([accountId, branchId])
   @@map("pos_service_calls")

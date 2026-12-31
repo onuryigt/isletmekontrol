@@ -141,6 +141,24 @@ describe('kendi payım', () => {
     expect(within(box).queryByRole('button', { name: 'Artır: Tatlı' })).toBeNull();
   });
 
+  it('payını seçen misafir kasaya tutarıyla söyler; seçimi yoksa bütün hesap istenir', async () => {
+    reply = () => pizza;
+    const box = await open({ ...menu, style: { ...menu.style, billShares: true } } as Menu);
+    fireEvent.click(await within(box).findByRole('button', { name: 'Payımı hesapla' }));
+    press(box, 'Artır: Çay');
+    press(box, 'Kartla ödeyeceğim · ₺9,00');
+    await waitFor(() => expect(calls()).toEqual([{ session: 'oturum', kind: 'BILL', payBy: 'CARD', share: 900 }]));
+    press(box, 'Azalt: Çay');
+    press(box, 'Nakit ödeyeceğim');
+    await waitFor(() => expect(calls().at(-1)).toEqual({ session: 'oturum', kind: 'BILL', payBy: 'CASH' }));
+  });
+
+  it('tutarı bilmeyen sunucuya pay gönderilmez', async () => {
+    const box = await start();
+    press(box, 'Artır: Çay'); press(box, 'Kartla ödeyeceğim');
+    await waitFor(() => expect(calls()).toEqual([{ session: 'oturum', kind: 'BILL', payBy: 'CARD' }]));
+  });
+
   it('eski sunucuda düğme çıkmaz', async () => {
     const box = await open();
     await waitFor(() => expect(box).toHaveTextContent('Kalan'));
@@ -152,6 +170,8 @@ it('kasadaki masa çağrısında nasıl ödeneceği ve kaç kişi olduğu termin
   const list = [{ id: '1', kind: 'BILL', tableId: 'm', payBy: 'CARD', people: 3 }];
   const { rerender } = render(<TableCalls.Provider value={list}><CallBadge tableId="m" /></TableCalls.Provider>);
   expect(screen.getByText(/Çağrı/)).toHaveTextContent('Çağrı: Hesap (kart, 3 kişi)');
+  rerender(<TableCalls.Provider value={[{ ...list[0], currency: 'TRY', shares: [{ payBy: 'CARD', amount: 18000 }, { payBy: 'CASH', amount: 9000 }] }]}><CallBadge tableId="m" /></TableCalls.Provider>);
+  expect(screen.getByText(/Çağrı/)).toHaveTextContent('Çağrı: Hesap (kart ₺180,00, nakit ₺90,00)');
   localStorage.setItem('ik.pos.language', 'de');
   rerender(<LanguageScope.Provider key="de" value={{ id: '', languages: ['tr', 'de'] }}><TableCalls.Provider value={[{ ...list[0], payBy: 'CASH', people: null }]}><CallBadge tableId="m" /></TableCalls.Provider></LanguageScope.Provider>);
   expect(screen.getByText(/bar/)).toBeVisible();
