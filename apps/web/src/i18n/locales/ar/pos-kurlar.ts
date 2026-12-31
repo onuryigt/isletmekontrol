@@ -22,7 +22,7 @@ const dict: Dictionary = {
   'Kayıt doğrulanamadı. Güncel kurları kontrol edin.': 'تعذّر تأكيد الحفظ. راجع أسعار الصرف الحالية.',
   'Kayıtlı kur': 'السعر المحفوظ',
   'Kendiliğinden güncellenen kur, yeni bülten çıkınca kasaya geçer. Pay eksi yazılırsa kasada kur o kadar düşük olur.': 'ينتقل السعر المحدَّث تلقائيًا إلى الصندوق عند صدور نشرة جديدة. إذا كان الهامش سالبًا انخفض سعر الصندوق بمقداره.',
-  'Kendiliğinden güncellenir, pay %{oran}': 'يُحدَّث تلقائيًا، الهامش {oran}%',
+  'Kendiliğinden güncellenir, pay {oran}': 'يُحدَّث تلقائيًا، الهامش {oran}',
   'Kendiliğinden güncellensin': 'تحديث تلقائي',
   'Kur %20’den fazla değişiyor. Ondalık ayracını kontrol edin.': 'يتغير السعر بأكثر من 20٪. تحقّق من الفاصل العشري.',
   'Kur okunuyor…': 'جارٍ قراءة الأسعار…',

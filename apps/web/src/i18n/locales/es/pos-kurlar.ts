@@ -22,7 +22,7 @@ const dict: Dictionary = {
   'Kayıt doğrulanamadı. Güncel kurları kontrol edin.': 'No se pudo confirmar el guardado. Revisa los tipos actuales.',
   'Kayıtlı kur': 'Tipo guardado',
   'Kendiliğinden güncellenen kur, yeni bülten çıkınca kasaya geçer. Pay eksi yazılırsa kasada kur o kadar düşük olur.': 'Un tipo actualizado automáticamente llega a la caja cuando se publica un nuevo boletín. Un margen negativo baja el tipo de caja en esa medida.',
-  'Kendiliğinden güncellenir, pay %{oran}': 'Se actualiza automáticamente, margen {oran} %',
+  'Kendiliğinden güncellenir, pay {oran}': 'Se actualiza automáticamente, margen {oran}',
   'Kendiliğinden güncellensin': 'Actualizar automáticamente',
   'Kur %20’den fazla değişiyor. Ondalık ayracını kontrol edin.': 'El tipo de cambio varía más del 20 %. Revisa el separador decimal.',
   'Kur okunuyor…': 'Leyendo los tipos…',

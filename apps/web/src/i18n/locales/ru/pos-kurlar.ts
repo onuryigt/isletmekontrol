@@ -22,7 +22,7 @@ const dict: Dictionary = {
   'Kayıt doğrulanamadı. Güncel kurları kontrol edin.': 'Сохранение не подтверждено. Проверьте текущие курсы.',
   'Kayıtlı kur': 'Сохранённый курс',
   'Kendiliğinden güncellenen kur, yeni bülten çıkınca kasaya geçer. Pay eksi yazılırsa kasada kur o kadar düşük olur.': 'Автоматически обновляемый курс поступает на кассу с выходом нового бюллетеня. Отрицательная наценка настолько же снижает курс на кассе.',
-  'Kendiliğinden güncellenir, pay %{oran}': 'Обновляется автоматически, наценка {oran} %',
+  'Kendiliğinden güncellenir, pay {oran}': 'Обновляется автоматически, наценка {oran}',
   'Kendiliğinden güncellensin': 'Обновлять автоматически',
   'Kur %20’den fazla değişiyor. Ondalık ayracını kontrol edin.': 'Курс меняется более чем на 20 %. Проверьте десятичный разделитель.',
   'Kur okunuyor…': 'Чтение курсов…',

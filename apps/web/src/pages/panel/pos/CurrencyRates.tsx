@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { t } from '../../../i18n';
-import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtNumber, fmtSignedPct } from '../../../lib/format';
 import { useAccountMutation, useOnce } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 
@@ -123,7 +123,7 @@ function Editor({ businessId, name, close }: { businessId: string; name: string;
             {changes.map(c => <Box key={c.code}>
               <Typography>
                 <b>{c.code}</b> · {c.before ? fmtNumber(c.before, 6) : t('Kapalı')} → {c.after ? fmtNumber(c.after, 6) + ' ' + data.currency : t('Kapalı')}
-                {c.marginBp !== null && ` · ${t('Kendiliğinden güncellenir, pay %{oran}', { oran: fmtNumber(c.marginBp / 100, 2) })}`}
+                {c.marginBp !== null && ` · ${t('Kendiliğinden güncellenir, pay {oran}', { oran: fmtSignedPct(c.marginBp / 100, 2) })}`}
               </Typography>
               {largeChange(c.before, c.after) && <Alert severity="warning" sx={{ mt: 1 }}>
                 {c.code} · {t('Kur %20’den fazla değişiyor. Ondalık ayracını kontrol edin.')}
