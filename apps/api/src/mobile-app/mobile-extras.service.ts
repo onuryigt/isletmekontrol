@@ -4,7 +4,7 @@
  * ve panel raporları.
  */
 import { appHiddenNames } from '../pos/qr/app-visibility';
-import { appPickupBranches } from '../pos/qr/app-settings';
+import { appOrderBranches } from '../pos/qr/app-settings';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { addDays, formatHm, localClock } from '../common/clock';
 import { loadHolidayCalendar } from '../settings/holiday-calendar';
@@ -28,7 +28,7 @@ import { requireMobilePay } from './mobile-pay';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { memberGone, MobileAppService } from './mobile-app.service';
 import { imageAddress, lockMobileContent, ownImage } from './mobile-files';
-import { branchSelect, MobilePosService, pickupStage } from './mobile-pos.service';
+import { branchSelect, MobilePosService, pickupStage, toAddress } from './mobile-pos.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import type { CsvColumn } from '../reports/csv';
@@ -186,8 +186,8 @@ export class MobileExtrasService {
   private async branchList(tx: Tx, businessId: string, now: Date) {
     const branches = await tx.branch.findMany({ where: { businessId, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true, address: true, latitude: true, longitude: true, timezone: true } });
     const infos = new Map((await tx.mobileBranchInfo.findMany({ where: { businessId } })).map((i) => [i.branchId, i]));
-    // Gel-al düğmesi yalnız uygulamadan sipariş alan şubede gösterilir.
-    const pickup = await appPickupBranches(tx, businessId);
+    // Gel-al ve eve servis yalnız uygulamadan o siparişi alan şubede gösterilir.
+    const { pickup, delivery } = await appOrderBranches(tx, businessId);
     const out = [];
     for (const own of branches.filter((x) => infos.get(x.id)?.visible !== false)) {
       const info = infos.get(own.id);
@@ -200,7 +200,7 @@ export class MobileExtrasService {
       const effective = hoursForToday(hours, today, local.weekday);
       const state = { ...openState(effective, now, b.timezone), ...(overridden(today) ? { known: true } : {}), holiday: today.holidayName, special: overridden(today) ? today.source : null };
       if (overridden(today) && today.closed) Object.assign(state, { open: false, closesInMin: null });
-      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, imageUrl: info?.imageUrl ?? null, reviewUrl: info?.reviewUrl ?? null, hours, state, pickup: pickup.has(b.id), directionsUrl: directionsUrl(b), mapUrl: mapUrl(b) });
+      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, imageUrl: info?.imageUrl ?? null, reviewUrl: info?.reviewUrl ?? null, hours, state, pickup: pickup.has(b.id), delivery: delivery.has(b.id), directionsUrl: directionsUrl(b), mapUrl: mapUrl(b) });
     }
     return out;
   }
@@ -223,7 +223,7 @@ export class MobileExtrasService {
       const tickets = new Map((await tx.posTicket.findMany({ where: { id: { in: orders.map((o) => o.ticketId) } }, select: { id: true, number: true, callNumber: true, status: true, total: true } })).map((t) => [t.id, t]));
       const requests = new Map((await tx.posQrRequest.findMany({ where: { id: { in: orders.flatMap((o) => (o.qrRequestId ? [o.qrRequestId] : [])) } }, select: { id: true, status: true } })).map((r) => [r.id, r.status]));
       const branchNames = new Map((await tx.branch.findMany({ where: { businessId: member.businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
-      const deliveries = new Map((await tx.posDelivery.findMany({ where: { id: { in: orders.flatMap((o) => (o.deliveryId ? [o.deliveryId] : [])) } }, select: { id: true, status: true } })).map((d) => [d.id, d.status]));
+      const deliveries = new Map((await tx.posDelivery.findMany({ where: { id: { in: orders.flatMap((o) => (o.deliveryId ? [o.deliveryId] : [])) } }, select: { id: true, status: true, channel: true } })).map((d) => [d.id, d]));
       const giftsSent = await tx.mobilePointGift.count({ where: { fromMemberId: member.id } });
       const profile = await tx.mobileMemberProfile.findUnique({ where: { memberId: member.id } });
       const rated = new Set(ratings.map((r) => `${r.kind}:${r.refId}`));
@@ -246,7 +246,7 @@ export class MobileExtrasService {
         ratings: ratings.map((r) => ({ id: r.id, kind: r.kind, refId: r.refId, stars: r.stars, productStars: r.productStars, serviceStars: r.serviceStars, comment: r.comment, reply: r.reply, repliedAt: r.repliedAt, createdAt: r.createdAt })),
         orders: orders.map((o) => {
           const t = tickets.get(o.ticketId);
-          return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, total: t?.total ?? null, payMode: o.payMode, provider: o.paymentId ? providers.get(o.paymentId) ?? null : null, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
+          return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, delivery: toAddress(o.deliveryId ? deliveries.get(o.deliveryId) : null), total: t?.total ?? null, payMode: o.payMode, provider: o.paymentId ? providers.get(o.paymentId) ?? null : null, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
         }),
         rateWindowDays: RATE_WINDOW_DAYS,
         /** Sunucu ürün ve servis puanını ayrı alıyor. */
@@ -689,7 +689,8 @@ export class MobileExtrasService {
       const tickets = new Map((await tx.posTicket.findMany({ where: { id: { in: rows.map((r) => r.ticketId) } }, select: { id: true, number: true, status: true, total: true } })).map((t) => [t.id, t]));
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true } })).map((m) => [m.id, `${m.name} · ${m.code}`]));
       const branches = new Map((await tx.branch.findMany({ where: { businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
-      return { items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: branches.get(r.branchId) ?? '–', ticketNumber: tickets.get(r.ticketId)?.number ?? null, ticketStatus: tickets.get(r.ticketId)?.status ?? null, total: tickets.get(r.ticketId)?.total ?? null })) };
+      const homes = new Set((await tx.posDelivery.findMany({ where: { id: { in: rows.flatMap((r) => r.deliveryId ?? []) }, channel: 'DELIVERY' }, select: { id: true } })).map((d) => d.id));
+      return { items: rows.map((r) => ({ ...r, delivery: !!r.deliveryId && homes.has(r.deliveryId), memberName: names.get(r.memberId) ?? '–', branchName: branches.get(r.branchId) ?? '–', ticketNumber: tickets.get(r.ticketId)?.number ?? null, ticketStatus: tickets.get(r.ticketId)?.status ?? null, total: tickets.get(r.ticketId)?.total ?? null })) };
     });
   }
 

@@ -211,8 +211,8 @@ const sozluk: Record<string, string> = {
   "Faturanız hazırlanıyor; kesilince fatura e-posta adresinize gönderilecek.": "Ваш счёт готовится; после выставления он будет отправлен на e-mail для счетов.",
   "Franchise türünü yalnız destek ekibi değiştirebilir.": "Тип франшизы может изменить только служба поддержки.",
   "Franchise yönetimi bu hesapta açık değil.": "Управление франшизой в этом аккаунте не включено.",
-  "Gel-al siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "Заказ на самовывоз открыт: сначала отклоните или отмените его на панели доставки, затем оформите возврат.",
-  "Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "По заказу на самовывоз частичный возврат невозможен: отмените заказ на панели доставки и оформите полный возврат.",
+  "Uygulama siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "Заказ из приложения ещё открыт: сначала отклоните или отмените его на панели доставки, затем оформите возврат.",
+  "Uygulama siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "По заказу из приложения частичный возврат невозможен: отмените заказ на панели доставки и сделайте полный возврат.",
   "Gerekli modülleri önce hesapta ve şubede açın.": "Сначала включите необходимые модули в аккаунте и в филиале.",
   "Geçerli bir cep telefonu girin.": "Введите действительный номер мобильного телефона.",
   "Geçerli bir e-posta adresi yazın.": "Введите действительный адрес электронной почты.",
@@ -601,6 +601,11 @@ const sozluk: Record<string, string> = {
   "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "Выбранный товар не найден в этом заведении. Обновите список.",
   "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "Выбранная категория не найдена в этом заведении. Обновите список.",
   "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "В счёте нет товара, который можно выдать как награду лояльности.",
+  "Teslimat adresini yazın.": "Укажите адрес доставки.",
+  "Kuryenin arayabileceği cep telefonunu yazın.": "Укажите номер мобильного, по которому курьер сможет позвонить.",
+  "Bu şube uygulamadan eve servis siparişi almıyor.": "Этот филиал не принимает заказы с доставкой через приложение.",
+  "Siparişin yola çıktı": "Ваш заказ в пути",
+  "{sube} kuryesi adresine geliyor. Sipariş no {no}.": "Курьер из {sube} едет по вашему адресу. Номер заказа: {no}.",
 };
 
 export default sozluk;

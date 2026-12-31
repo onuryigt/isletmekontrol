@@ -184,7 +184,8 @@ export class OrdersService {
     if (dto.customerId && !customer) throw new NotFoundException('Müşteri bulunamadı.');
     // Kart üyeden önce tutulur: üye silme de bu sırayla kilitler, sipariş yazılırken karta sonradan dönülmez.
     if (customer) await tx.$queryRaw`SELECT id FROM pos_customers WHERE id = ${customer.id}::uuid FOR KEY SHARE`;
-    const links = customer && await orderLinks(tx, ctx, customer);
+    // Uygulamadan sipariş verenin kimliği üyeliğidir: yazdığı telefon başkasının olabilir, o kartın carisi ve puanı kullanılmaz.
+    const links = customer && !opts.member ? await orderLinks(tx, ctx, customer) : null;
     const address = dto.addressId && customer ? await tx.posAddress.findFirst({ where: { id: dto.addressId, branchId, customerId: customer.id, expiresAt: { gt: now } } }) : null;
     if (dto.addressId && !address) throw new NotFoundException('Adres bulunamadı.');
     const courier = dto.orderType === 'TAKEAWAY' ? 'PICKUP' : dto.courier ?? 'OWN';
@@ -265,7 +266,7 @@ export class OrdersService {
     }
     // Bir deneme veritabanı taşındığında eski gel-al siparişindeki "ödendi"
     // bayrağı tek başına yeterli değildir. İptal ve ret yolu açık kalır.
-    if (d.channel === 'TAKEAWAY' && d.paymentChannel === 'ONLINE' && ['approve', 'prepared', 'deliver'].includes(action)) {
+    if (['TAKEAWAY', 'DELIVERY'].includes(d.channel) && d.paymentChannel === 'ONLINE' && ['approve', 'prepared', 'handover', 'deliver'].includes(action)) {
       const order = await tx.mobileOrder.findFirst({
         where: { accountId, branchId, deliveryId: id, kind: 'PICKUP', payMode: 'APP' },
         select: { paymentId: true, memberId: true },

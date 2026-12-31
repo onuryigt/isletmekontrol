@@ -138,7 +138,7 @@ describe('k4-sadakat 6 · kısmi iade penceresi', () => {
   });
 
   it('kısmi iade yapılamayan ödemede sunucunun gerekçesini yazar, gönderme düğmesi kapalı', async () => {
-    const why = 'Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.';
+    const why = 'Uygulama siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.';
     mount({ ...open, ticket: null, lines: [], modes: { amount: why, lines: why } });
     const dialog = within(await screen.findByRole('dialog', { name: 'Kısmi iade' }));
     expect(await dialog.findByText(why)).toBeInTheDocument();

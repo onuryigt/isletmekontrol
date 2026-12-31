@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { RequestDto } from '../pos/delivery/delivery.dto';
 import { ApprovalPinDto } from '../pos/pos.dto';
 
@@ -222,7 +222,23 @@ export class ReportExportQueryDto extends ReportQueryDto {
 
 // ---- k-mobil üçüncü geçiş: gel-al ve satış ekranında hediye kodu ----
 
-export class PickupOrderDto extends RequestDto {
+/** Eve servis adresi: üyenin kendi siparişlerindeki kayıtlı adres ya da yeni yazılan. */
+export class AppDeliveryDto {
+  @IsOptional() @IsUUID() addressId?: string;
+  @IsOptional() @IsString() @MaxLength(300) address?: string;
+  @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  /** Kuryeye not. */
+  @IsOptional() @IsString() @MaxLength(140) note?: string;
+  @IsOptional() @IsString() @MaxLength(24) phone?: string;
+}
+export class AppDeliveryCheckDto {
+  @IsDefined() @ValidateNested() @Type(() => AppDeliveryDto) delivery!: AppDeliveryDto;
+}
+/** Uygulama menüsünden hesap: `delivery` yoksa gel-al. */
+export class PickupQuoteDto extends RequestDto {
+  @IsOptional() @ValidateNested() @Type(() => AppDeliveryDto) delivery?: AppDeliveryDto;
+}
+export class PickupOrderDto extends PickupQuoteDto {
   @IsOptional() @IsIn(['CASHIER', 'APP']) payMode?: 'CASHIER' | 'APP';
 }
 

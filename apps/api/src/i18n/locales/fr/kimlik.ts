@@ -211,8 +211,8 @@ const sozluk: Record<string, string> = {
   "Faturanız hazırlanıyor; kesilince fatura e-posta adresinize gönderilecek.": "Votre facture est en préparation ; une fois émise, elle sera envoyée à votre adresse e-mail de facturation.",
   "Franchise türünü yalnız destek ekibi değiştirebilir.": "Seule l’équipe d’assistance peut modifier le type de franchise.",
   "Franchise yönetimi bu hesapta açık değil.": "La gestion de franchise n’est pas activée sur ce compte.",
-  "Gel-al siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "Une commande à emporter est ouverte : refusez-la ou annulez-la d’abord depuis le tableau des livraisons, puis remboursez.",
-  "Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "Pas de remboursement partiel sur une commande à emporter : annulez la commande depuis le tableau des livraisons et effectuez un remboursement total.",
+  "Uygulama siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "La commande de l’application est encore ouverte : refusez-la ou annulez-la d’abord depuis le tableau des livraisons, puis remboursez.",
+  "Uygulama siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "Pas de remboursement partiel sur une commande de l’application : annulez la commande depuis le tableau des livraisons et effectuez un remboursement total.",
   "Gerekli modülleri önce hesapta ve şubede açın.": "Activez d’abord les modules requis sur le compte et dans l’établissement.",
   "Geçerli bir cep telefonu girin.": "Saisissez un numéro de mobile valide.",
   "Geçerli bir e-posta adresi yazın.": "Saisissez une adresse e-mail valide.",
@@ -601,6 +601,11 @@ const sozluk: Record<string, string> = {
   "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "Le produit sélectionné est introuvable dans cet établissement. Actualisez la liste.",
   "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "La catégorie sélectionnée est introuvable dans cet établissement. Actualisez la liste.",
   "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "L'addition ne contient aucun produit pouvant être offert comme récompense de fidélité.",
+  "Teslimat adresini yazın.": "Saisissez l’adresse de livraison.",
+  "Kuryenin arayabileceği cep telefonunu yazın.": "Saisissez un numéro de mobile où le livreur peut vous joindre.",
+  "Bu şube uygulamadan eve servis siparişi almıyor.": "Cet établissement n’accepte pas les commandes en livraison via l’application.",
+  "Siparişin yola çıktı": "Ta commande est en route",
+  "{sube} kuryesi adresine geliyor. Sipariş no {no}.": "Le livreur de {sube} arrive à ton adresse. Commande n° {no}.",
 };
 
 export default sozluk;

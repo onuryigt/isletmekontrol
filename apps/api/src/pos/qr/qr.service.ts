@@ -174,7 +174,7 @@ export class QrService {
     return { ...await this.menu(token, undefined, target.viewId), token, slug };
   }
 
-  menu(token: string, term?: TerminalCtx, forcedView?: string | null, app = false, preview?: MenuContentDto) {
+  menu(token: string, term?: TerminalCtx, forcedView?: string | null, app: false | 'PICKUP' | 'DELIVERY' = false, preview?: MenuContentDto) {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
@@ -192,7 +192,8 @@ export class QrService {
       }));
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
       await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs, { tableId: s.tableId });
-      const appOff = surface === 'APP' ? await applyAppDiscounts(tx, s.branchId, defs) : null;
+      // Uygulama indirimi gel-al içindir; eve servis menüsünde uygulanmaz.
+      const appOff = app === 'PICKUP' ? await applyAppDiscounts(tx, s.branchId, defs) : null;
       // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.
       const cats = await loadVisibilityCategories(tx, businessId);
       const hiddenCats = hiddenCategoryIds(cats, surface);
@@ -247,7 +248,7 @@ export class QrService {
         const availableAt = viewClosed && view ? windowText(viewWindow(view)) : state.availableAt;
         const gross = def.price;
         const promo = applyPromotions(promos, [{ id: row.id, menuItemId: row.id, categoryId: row.menuCategoryId, quantity: 1, unitGross: gross, gross, at: now, excluded: false }],
-          { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term || app ? 'TAKEAWAY' : 'DINE_IN' });
+          { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: app === 'DELIVERY' ? 'DELIVERY' : term || app ? 'TAKEAWAY' : 'DINE_IN' });
         const discount = (promo.lines.get(row.id)?.amount ?? 0) + promo.ticket.amount;
         // M31: şube QR ayarındaki ürün bilgisi doluysa o, boşsa katalogdaki açıklama, alerjen ve kalori.
         const ownText = meta?.description?.trim();
