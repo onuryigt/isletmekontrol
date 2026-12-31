@@ -72,6 +72,7 @@ import {
   useUrlRange,
   WarehouseSelect,
   withBold,
+  warehouseDay,
 } from './common';
 import { t } from '../../../i18n';
 
@@ -99,7 +100,9 @@ export function lineTotal(quantity: string, unitPrice: string): number | null {
 function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selectedWarehouse?: string; scope: StockScope; suppliers: string[]; onClose(): void }) {
   const warehouses = scope.warehouses;
   const [warehouseId, setWarehouseId] = useState(() => initialWarehouse(scope, selectedWarehouse ?? ''));
-  const [entryDate, setEntryDate] = useState(todayKey());
+  // Gün seçilmediyse deponun şubesinde süren iş günüdür.
+  const [pickedEntryDate, setEntryDate] = useState<string | null>(null);
+  const entryDate = pickedEntryDate ?? warehouseDay(scope, warehouseId);
   const [supplierName, setSupplierName] = useState('');
   const [invoiceNo, setInvoiceNo] = useState('');
   const [note, setNote] = useState('');

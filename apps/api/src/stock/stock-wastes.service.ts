@@ -72,7 +72,7 @@ export class StockWastesService {
         if (saved) return { ...(await answer(tx, branch, saved)), duplicate: true };
       }
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_WASTE'], { active: true });
-      const wasteDate = documentDay(dto.wasteDate, branch.tz);
+      const wasteDate = documentDay(dto.wasteDate, branch);
       await ensureWasteReasons(tx, access.accountId, warehouse.businessId);
       const units = await unitMap(tx);
       const [cards, reasons] = await Promise.all([

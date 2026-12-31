@@ -50,7 +50,7 @@ import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
 import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
-import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, SearchField, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, SearchField, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, warehouseDay, WarehouseSelect, workDayKey } from './common';
 import { CountSuggest } from './CountSuggest';
 import { CountWhyDialog } from './CountWhyDialog';
 import { t as translate } from '../../../i18n';
@@ -75,7 +75,10 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
     const id = initialWarehouse(scope, selectedWarehouse ?? '');
     return id ? [id] : [];
   });
-  const [countDate, setCountDate] = useState(todayKey());
+  // Gün seçilmediyse deponun şubesinde süren iş günüdür.
+  const [pickedCountDate, setCountDate] = useState<string | null>(null);
+  const manyDays = pickedCountDate === null && new Set(picked.map((id) => warehouseDay(scope, id))).size > 1;
+  const countDate = pickedCountDate ?? warehouseDay(scope, picked[0] ?? '');
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const businessId = warehouses.find((w) => w.id === picked[0])?.businessId;
@@ -132,7 +135,7 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
             disabled={create.isPending || picked.length === 0 || !countDate || picked.some(id => !warehouses.some(w => w.id === id))}
             onClick={() =>
               create.mutate(
-                { warehouseIds: picked, countDate, categoryIds: sameBusiness && categoryIds.length ? categoryIds : undefined, note: note.trim() || undefined },
+                { warehouseIds: picked, ...(manyDays ? {} : { countDate }), categoryIds: sameBusiness && categoryIds.length ? categoryIds : undefined, note: note.trim() || undefined },
                 { onSuccess: (r) => (r.skipped.length ? setSkipped(r.skipped) : onCreated(r.created)) },
               )
             }
@@ -839,7 +842,7 @@ function CountEditor({ id }: { id?: string }) {
 
 export function StockCountCheckPage() {
   const scope = useStockScope();
-  const [date, setDate] = useUrlParam('gun', todayKey());
+  const [date, setDate] = useUrlParam('gun', workDayKey(scope.branches.find((b) => b.id === scope.branchId)));
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [query, setQuery] = useUrlParam('ara');
   const q = useDebounced(query.trim());

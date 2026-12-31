@@ -16,7 +16,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty } from '../../../lib/stock';
 import { SHORTAGE_ACTION_LABEL, type ShortageAction, STOCK2_INVALIDATE, type TransferDetail, type TransferRow, useTransfers, useTransferTargets } from '../../../lib/stock2';
 import { REQUEST_PATH } from '../../../lib/stockRequests';
-import { DayField, todayKey } from './common';
+import { DayField, todayKey, useWarehouseDay } from './common';
 import { ShortLifeAlert, shortLifeOf } from './LotPick';
 
 // ---------------------------------------------------------------------------
@@ -242,7 +242,10 @@ function DispatchDialog({ transfer, onClose }: { transfer: TransferDetail; onClo
   const targets = useTransferTargets(transfer.sourceWarehouseId);
   const target = targets.data?.items.find((x) => x.id === transfer.targetWarehouseId);
   const sameBranch = transfer.sourceBranchId === transfer.targetBranchId;
-  const [day, setDay] = useState(todayKey());
+  const ownDay = useWarehouseDay(transfer.sourceWarehouseId);
+  // Gün seçilmediyse deponun şubesinde süren iş günüdür.
+  const [pickedDay, setDay] = useState<string | null>(null);
+  const day = pickedDay ?? ownDay;
   const [receive, setReceive] = useState<boolean | null>(null);
   const [invoiced, setInvoiced] = useState(false);
   const [forced, setForced] = useState(false);

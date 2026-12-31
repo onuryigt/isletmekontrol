@@ -616,7 +616,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
   const [rows, setRows] = useState<ReceiveRow[]>(() =>
     defaultReceiptLines(order).map((l) => ({ orderLineId: l.orderLineId, qty: qtyInput(l.quantity), price: purchasePriceInput(l.unitPrice), lotNo: '', expiry: '' })),
   );
-  const [day, setDay] = useState(todayKey());
+  const [day, setDay] = useState(order.receiptDay ?? todayKey());
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   // k4-muhasebe C6: sunucu son alış fiyatından sapan satırları 409 PRICE_DEVIATION ile döndürürse

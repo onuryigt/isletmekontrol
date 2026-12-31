@@ -27,7 +27,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { seesCost } from '../stock/cost-access';
 import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
-import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, documentTotal, iso, requireAny, StockBranch, stockReportDay, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, documentTotal, iso, requireAny, StockBranch, stockReportDay, todayIn, unitMap, UnitRow, unitsFor, visibleBranches, workDay } from '../stock/stock-common';
 import { DEFAULT_HISTORY_DAYS } from '../stock/stock-consumption';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
@@ -700,6 +700,8 @@ export class PurchasingService {
       warehouse: ctx.warehouses.find((w) => w.id === o.warehouseId) ?? { id: o.warehouseId, name: '' },
       orderDate: iso(o.orderDate),
       expectedDate: expected,
+      /** Şimdi teslim alınırsa yazılacak gün: şubenin süren iş günü, sipariş gününden önce değil. */
+      receiptDay: branch ? [iso(o.orderDate), workDay(branch)].sort()[1] : undefined,
       overdue: !!expected && expected < today && OPEN_ORDER.includes(status),
       note: o.note,
       totalAmount: prices ? o.totalAmount : null,
@@ -980,7 +982,8 @@ export class PurchasingService {
       if ((dto.receiptCount ?? order.receipts.length) !== order.receipts.length || order.lines.some((l) => Number(l.receivedQuantity) !== (before.get(l.id) ?? 0) || Number(l.receivedQuantity) !== (shown.get(l.id) ?? Number(l.receivedQuantity))))
         throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
       const surplus = await this.checkQuantities(tx, lines, lineOf, dto.confirmQuantityDeviation === true);
-      const receiptDate = documentDay(dto.receiptDate, branch.tz);
+      // Sipariş gece yarısından sonra takvim günüyle verilmiş olabilir: gün yazılmadıysa teslim siparişten öncesine düşmez.
+      const receiptDate = !dto.receiptDate && dbDay(workDay(branch)) < order.orderDate ? order.orderDate : documentDay(dto.receiptDate, branch);
       if (receiptDate < order.orderDate) throw new BadRequestException('Teslim tarihi sipariş tarihinden önce olamaz.');
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };

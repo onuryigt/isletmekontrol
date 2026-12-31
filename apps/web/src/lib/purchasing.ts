@@ -214,6 +214,8 @@ export interface PurchaseOrder {
   warehouse: { id: string; name: string };
   orderDate: string;
   expectedDate: string | null;
+  /** Teslimin varsayılan günü (şubenin süren iş günü); eski sunucuda yoktur. */
+  receiptDay?: string;
   overdue: boolean;
   note: string | null;
   unpricedCount?: number | null;

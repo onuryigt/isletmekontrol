@@ -76,6 +76,28 @@ export function withBold(sentence: string, value: ReactNode) {
 
 export const todayKey = () => dayKey(new Date());
 
+/**
+ * Şubenin süren iş günü: gece yarısını geçen şubede gün kesim saatine kadar
+ * sürer. Yeni kaydın günü bununla başlar; ileri tarih sınırı takvim günüdür.
+ */
+export function workDayKey(branch: Pick<StockBranch, 'timezone' | 'dayShift'> | undefined, now = new Date()): string {
+  if (!branch?.timezone) return dayKey(now);
+  // Kaydırılan süre yerel saatten düşülür: saat değişen günlerde de gün doğru kalır.
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: branch.timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(now).map((x) => [x.type, x.value]));
+  const local = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
+  return new Date(local - (branch.dayShift ?? 0) * 60_000).toISOString().slice(0, 10);
+}
+
+/** Deponun şubesindeki iş günü. */
+export const warehouseDay = (scope: { branches: readonly StockBranch[]; warehouses: readonly Warehouse[] }, warehouseId: string) =>
+  workDayKey(scope.branches.find((b) => b.id === scope.warehouses.find((w) => w.id === warehouseId)?.branchId));
+
+/** Pencerede depo listesi elde yoksa: deponun şubesindeki iş günü. */
+export function useWarehouseDay(warehouseId: string): string {
+  const { data } = useWarehouses();
+  return warehouseDay({ branches: data?.branches ?? [], warehouses: data?.items ?? [] }, warehouseId);
+}
+
 // ---------------------------------------------------------------------------
 // Kapsam: şube, işletme, depolar
 // ---------------------------------------------------------------------------

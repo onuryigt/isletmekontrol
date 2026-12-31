@@ -25,7 +25,7 @@ import { PosEventsService } from '../pos/events.service';
 import { registerSalesHook } from '../sales/sales-hooks';
 import { Dec, valueOf, ZERO } from './stock';
 import { deductionDelta, RecipeShape, saleContentHash } from './stock-calc';
-import { actorName, assertSeesBusiness, dbDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, todayIn, visibleBranches } from './stock-common';
+import { actorName, assertSeesBusiness, dbDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, todayIn, visibleBranches, workDay } from './stock-common';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { lockBusinessProducts, lockProducts, lockRows } from './stock-locks';
 import type { RemovedItemPart } from '../sales/normalized';
@@ -509,7 +509,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       const before = await tx.stockSettings.findUnique({ where: { businessId: dto.businessId } });
       const today = todayIn(biz.timezone);
       let since = dto.deductSince === undefined ? (before?.deductSince ? iso(before.deductSince) : null) : dto.deductSince;
-      if (dto.saleDeduction && !since) since = today;
+      // Gece yarısından sonra açılırsa süren iş gününün kalan satışları da düşsün: başlangıç, en geride kalan şubenin iş günüdür.
+      if (dto.saleDeduction && !since) since = (await visibleBranches(tx, access, ['STOCK_MANAGE'], { businessId: dto.businessId })).map((b) => workDay(b)).sort()[0] ?? today;
       if (since && since > today) throw new BadRequestException('Başlangıç tarihi gelecekte olamaz.');
       const name = await actorName(tx, access);
       const data = {

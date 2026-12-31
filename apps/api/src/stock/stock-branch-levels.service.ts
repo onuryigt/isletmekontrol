@@ -9,7 +9,7 @@ import { CsvColumn } from '../reports/csv';
 import { ADJUST_REASONS, convertQuantity, Dec, dec, isCritical, num, UnitMismatchError, valueOf, ZERO } from './stock';
 import { effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
 import { BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
-import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitView, visibleBranches } from './stock-common';
+import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitView, visibleBranches, workDay } from './stock-common';
 import { groupScope } from './stock-category-tree';
 import { StockLedger } from './stock-ledger';
 import { StockRequestsService } from './stock-requests.service';
@@ -527,7 +527,7 @@ export class StockBranchLevelsService {
           }
         });
         const batchId = randomUUID();
-        const today = dbDay(todayIn(branch.tz));
+        const today = dbDay(workDay(branch));
         const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
         const { movements } = await this.ledger.post(
           tx,

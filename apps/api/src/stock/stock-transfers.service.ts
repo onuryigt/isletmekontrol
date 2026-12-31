@@ -32,7 +32,7 @@ import { CsvColumn } from '../reports/csv';
 import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, formatQty, nameKey, num, roundCost, splitPrice, UnitMismatchError, ZERO } from './stock';
 import { transferLineTotal, transferNo } from './stock-calc';
 import { seesRecipeCost, seesTransferCost } from './cost-access';
-import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches, stockBranch } from './stock-common';
 import { StockCostsService } from './stock-costs.service';
 import { lockUnits } from './stock-unit-change';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
@@ -211,10 +211,8 @@ export class StockTransfersService {
     const w = await tx.stockWarehouse.findUnique({ where: { id: targetWarehouseId }, select: { id: true, name: true, branchId: true, businessId: true, archivedAt: true } });
     if (!w) throw new NotFoundException('Hedef depo bulunamadı.');
     if (w.archivedAt) throw new BadRequestException('Arşivlenmiş depoya transfer yapılamaz.');
-    const branch = await tx.branch.findUnique({ where: { id: w.branchId }, select: { id: true, name: true, businessId: true, timezone: true, archivedAt: true, business: { select: { name: true, timezone: true, archivedAt: true } } } });
-    if (!branch) throw new NotFoundException('Hedef depo bulunamadı.');
-    if (branch.archivedAt || branch.business.archivedAt) throw new BadRequestException('Arşivlenmiş şubeye transfer yapılamaz.');
-    const tb: StockBranch = { id: branch.id, name: branch.name, businessId: branch.businessId, businessName: branch.business.name, tz: branch.timezone ?? branch.business.timezone, archived: false };
+    const tb = await stockBranch(tx, w.branchId);
+    if (tb.archived) throw new BadRequestException('Arşivlenmiş şubeye transfer yapılamaz.');
     if (w.businessId !== source.businessId && !access.coversBranch('STOCK_TRANSFER', tb)) throw new ForbiddenException('Başka işletmeye transfer için o şubede de transfer yetkiniz olmalı.');
     return { warehouse: w, branch: tb };
   }
@@ -491,7 +489,7 @@ export class StockTransfersService {
     return this.db.run(access, async (tx) => {
       const { warehouse: source, branch: sb } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['STOCK_TRANSFER']);
       const { warehouse: target } = await this.resolveTarget(tx, access, source, dto.targetWarehouseId);
-      const day = iso(documentDay(dto.transferDate, sb.tz));
+      const day = iso(documentDay(dto.transferDate, sb));
       const units = await unitMap(tx);
       const cards = new Map((await tx.stockProduct.findMany({ where: { id: { in: dto.lines.map((l) => l.productId) }, businessId: source.businessId }, select: { ...PRICE_CARD, name: true, unitId: true } })).map((c) => [c.id, c]));
       const show = seesTransferCost(access, { sourceBranchId: source.branchId, sourceBusinessId: source.businessId, targetBranchId: target.branchId, targetBusinessId: target.businessId });
@@ -544,7 +542,7 @@ export class StockTransfersService {
     if (prepare && (dto.receiveNow || dto.invoiced)) throw new BadRequestException('Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.');
     const receiveNow = !prepare && this.receivesNow(access, sb, tb, dto.receiveNow);
     if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
-    const day = documentDay(dto.transferDate, sb.tz);
+    const day = documentDay(dto.transferDate, sb);
     const seesCost = seesTransferCost(access, { sourceBranchId: sb.id, sourceBusinessId: source.businessId, targetBranchId: tb.id, targetBusinessId: target.businessId });
     const lines = fitAmounts(await this.prepare(tx, source, target, iso(day), { lines: dto.lines.map(({ id: _id, ...l }) => l) }), seesCost);
     const name = await actorName(tx, access);
@@ -618,7 +616,7 @@ export class StockTransfersService {
     const { warehouse: target, branch: tb } = await this.resolveTarget(tx, access, source, t.targetWarehouseId);
     const receiveNow = this.receivesNow(access, sb, tb, dto.receiveNow);
     if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
-    const day = documentDay(dto.transferDate, sb.tz);
+    const day = documentDay(dto.transferDate, sb);
     const stored = t.lines.map((l) => ({ id: l.id, productId: l.productId, quantity: Number(l.quantity), unitId: l.unitId, discountBp: l.unpriced && !l.discountBp ? undefined : l.discountBp, lotId: l.lotId, ...(l.unpriced ? {} : { stored: l.exactUnitPrice ?? dec(l.unitPrice) }) }));
     const lines = fitAmounts(await this.prepare(tx, source, target, iso(day), { lines: stored }), seesTransferCost(access, t));
     keepOrigins(lines, t.lines);
@@ -697,7 +695,7 @@ export class StockTransfersService {
       const preparing = t.status === 'PREPARING';
       if (t.status !== 'IN_TRANSIT' && !preparing) throw new ConflictException('Yalnızca yoldaki transfer düzeltilir; teslim alınmış transferi iptal edip yeniden gönderin.');
       if (t.invoiced) throw new ConflictException('Faturalı transfer düzeltilemez; iptal edip yeniden gönderin.');
-      const day = documentDay(dto.transferDate ?? iso(t.transferDate), sb.tz);
+      const day = documentDay(dto.transferDate ?? iso(t.transferDate), sb);
       const nameOf = (productId: string) => t.lines.find((l) => l.productId === productId)?.product.name ?? '';
       const seesCost = seesTransferCost(access, t);
       // Parti seçimini bilmeyen ekran satırı seçim alanı olmadan geri gönderir: kayıtlı seçim korunur.
@@ -770,7 +768,9 @@ export class StockTransfersService {
       if (t.status === 'PREPARING') throw new ConflictException('Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.');
       if (t.status !== 'IN_TRANSIT') throw new ConflictException(t.status === 'RECEIVED' ? 'Transfer zaten teslim alındı.' : 'İptal edilen transfer teslim alınamaz.');
       const name = by ?? (await actorName(tx, access));
-      const day = documentDay(undefined, tb.tz);
+      // İki şubenin günü ayrı saatte dönebilir: teslim, gönderimden önceki güne düşmez.
+      const own = documentDay(undefined, tb);
+      const day = own < t.transferDate ? t.transferDate : own;
       const counted = countReceipt(t.lines, dto);
       const lines = this.preparedOf(t);
       for (const [i, c] of counted.entries()) lines[i].targetQuantity = c.targetIn;
@@ -883,7 +883,7 @@ export class StockTransfersService {
       const shortageAction = short ? await this.shortageResult(tx, access, t, counted, dto.shortageAction!, target.timezone ?? target.business.timezone, name) : null;
       if (shortageAction === 'RETURN_TO_SOURCE') {
         await lockProducts(tx, t.lines.map((l) => l.productId));
-        const today = documentDay(undefined, sb.tz);
+        const today = documentDay(undefined, sb);
         const fixes = this.sourceFixes(t, counted.map((c) => c.shortBase), await this.lotSharesOf(tx, t, this.preparedOf(t)), today < t.transferDate ? t.transferDate : today);
         await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, fixes, { allowNegative: true });
       }

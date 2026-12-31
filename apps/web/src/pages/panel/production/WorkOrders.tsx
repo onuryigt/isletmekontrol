@@ -59,7 +59,7 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
-import { DayField, ExportButtons, Filters, numCell, QtyField, ReasonDialog, SearchField, type StockScope, todayKey, useUrlParam, WarehouseSelect } from '../stock/common';
+import { DayField, ExportButtons, Filters, numCell, QtyField, ReasonDialog, SearchField, type StockScope, todayKey, useUrlParam, useWarehouseDay, WarehouseSelect } from '../stock/common';
 import { Progress, RequirementTable, StatusChip } from './parts';
 import { ProductionSuggest } from './ProductionSuggest';
 import { t as translate, tx } from '../../../i18n';
@@ -390,7 +390,10 @@ export function RecordDialog({ order, mode, onClose }: { order: WorkOrder; mode:
   const remaining = Math.max(0, order.plannedQuantity - order.producedQuantity);
   const canPost = mode === 'record' || order.status === 'IN_PROGRESS';
   const [qty, setQty] = useState(mode === 'record' && remaining ? String(remaining).replace('.', ',') : '');
-  const [day, setDay] = useState(todayKey());
+  const ownDay = useWarehouseDay(order.sourceWarehouse.id);
+  // Gün seçilmediyse malzeme deposunun şubesinde süren iş günüdür.
+  const [pickedDay, setDay] = useState<string | null>(null);
+  const day = pickedDay ?? ownDay;
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const quantity = parseQty(qty);

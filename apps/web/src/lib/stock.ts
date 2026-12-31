@@ -66,6 +66,9 @@ export interface StockBranch {
   name: string;
   businessId: string;
   businessName: string;
+  /** Şubenin saat dilimi ve iş günü kayması (dakika); eski sunucuda yoktur. */
+  timezone?: string;
+  dayShift?: number;
   canManage: boolean;
 }
 

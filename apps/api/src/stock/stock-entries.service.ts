@@ -143,7 +143,7 @@ export class StockEntriesService {
         if (saved) return { ...(await this.detailIn(tx, access, saved)), openOrderWarning: null, duplicate: true };
       }
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY'], { active: true });
-      const entryDate = documentDay(dto.entryDate, branch.tz);
+      const entryDate = documentDay(dto.entryDate, branch);
       const openOrderWarning = await openOrdersFor(tx, access, { businessId: warehouse.businessId, branchId: branch.id, productIds: dto.lines.map((l) => l.productId), supplierName: dto.supplierName });
       askOpenOrders(openOrderWarning, dto.confirmOpenOrder, 'Bu malın ya da tedarikçinin teslim bekleyen onaylı siparişi var. Malı siparişten teslim alın; ayrı bir mal ise bilerek devam edin.');
       const deviations = await this.checkPrices(tx, warehouse.businessId, dto, seesCost(access, [branch]));

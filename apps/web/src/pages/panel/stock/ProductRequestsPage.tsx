@@ -102,6 +102,7 @@ import {
   useUrlParam,
   useUrlRange,
   WarehouseSelect,
+  useWarehouseDay,
 } from './common';
 import { t as translate } from '../../../i18n';
 
@@ -550,7 +551,10 @@ const isLotError = (e: unknown) => e instanceof ApiError && !!e.code?.startsWith
 function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: { ids: string[]; labels: string[]; lines?: RequestDetail['lines']; supplyWarehouseId: string; onClose(): void; onDone(): void }) {
   const narrow = useNarrow();
   const qc = useQueryClient();
-  const [transferDate, setTransferDate] = useState(todayKey());
+  const ownDay = useWarehouseDay(supplyWarehouseId);
+  // Gün seçilmediyse deponun şubesinde süren iş günüdür.
+  const [pickedTransferDate, setTransferDate] = useState<string | null>(null);
+  const transferDate = pickedTransferDate ?? ownDay;
   const [perLine, setPerLine] = useState(!!lines);
   // Toplu tam sevkte miktar gösterilmez, sunucu kilit altında kalanı gönderir.
   const details = useProductRequestDetails(lines ? [] : ids, perLine);

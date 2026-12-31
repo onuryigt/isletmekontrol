@@ -68,6 +68,7 @@ import {
   useUrlParam,
   useUrlRange,
   WarehouseSelect,
+  warehouseDay,
 } from './common';
 import { LotSelect } from './LotSelect';
 import { t, tx } from '../../../i18n';
@@ -96,7 +97,9 @@ const emptyLine = (reasonId = ''): LineDraft => ({ key: ++lineSeq, productId: ''
 function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?: string; scope: StockScope; onClose(): void }) {
   const warehouses = scope.warehouses;
   const [warehouseId, setWarehouseId] = useState(() => initialWarehouse(scope, selectedWarehouse ?? ''));
-  const [wasteDate, setWasteDate] = useState(todayKey());
+  // Gün seçilmediyse deponun şubesinde süren iş günüdür.
+  const [pickedWasteDate, setWasteDate] = useState<string | null>(null);
+  const wasteDate = pickedWasteDate ?? warehouseDay(scope, warehouseId);
   const [lines, setLines] = useState<LineDraft[]>(() => [emptyLine()]);
   const [error, setError] = useState<string | null>(null);
   const [shortage, setShortage] = useState<string | null>(null);
