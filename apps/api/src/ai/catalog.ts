@@ -175,6 +175,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     match: [['kritik'], ['stok'], ['azalan'], ['biten'], ['tukenmek'], ['biten urun'], ['bitmek uzere']],
   },
   {
+    key: 'stock_value',
+    question: 'Stok değeri ne kadar, bu ay neden değişti?',
+    description: 'Eldeki malın son alış fiyatıyla değeri ve dönem başına göre farkın nedeni: alış, satış, zayi, sayım, transfer, üretim, elle düzeltme ve alış fiyatının değişmesi. Dönem verilmezse bu ay.',
+    category: 'OPERATIONS',
+    match: [],
+    period: true,
+  },
+  {
     key: 'staff_products',
     question: 'Bu ay hangi personel hangi ürünleri sattı?',
     description: 'Kişilerin sattığı ürünler, adedi ve tutarı (satış sayıları raporu). Kişinin adı yazılırsa yalnız onun ürünleri: "Ali hangi ürünleri sattı".',
@@ -590,6 +598,7 @@ const FOLLOW_UPS: Record<string, string[]> = {
   covers_today: ['top_products_today', 'revenue_today'],
   top_products_today: ['critical_stock', 'revenue_today', 'payments_today'],
   critical_stock: ['top_products_today', 'overdue_tasks'],
+  stock_value: ['critical_stock', 'profit_why', 'staff_purchases'],
   working_now: ['late_today', 'tomorrow_shifts', 'staffing_gaps'],
   overdue_invoices: ['expenses_month', 'revenue_today'],
   expenses_month: ['overdue_invoices', 'revenue_week'],

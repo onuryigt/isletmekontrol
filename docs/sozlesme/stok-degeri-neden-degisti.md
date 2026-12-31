@@ -27,3 +27,5 @@
 O günkü fiyat: fiyat geçmişindeki son geçerli kayıt; üretilen malda daha yeni üretim; kaydı olmayan kartta o güne kadarki son fiyatlı hareket. Belge tarihi geçmişe yazılan giriş, yazıldığı günden değil belge gününden sayılır.
 
 `unpriced`: elde olan ama alış fiyatı bulunmayan ürün sayısı. En çok altı ürün tek tek, kalanlar `rest` ile gelir. Bugün arşivde olan ürün, sayfadaki gibi, iki uçta da sayılmaz.
+
+**Asistan:** "Stok değeri ne kadar?", "Stok değeri bu hafta neden düştü?" gibi sorular (`stock_value`) aynı hesapla, kredi harcamadan yanıtlanır. Dönem yazılmazsa bu ay; dönemden önceki gün sonu ile kıyaslanır. Bitmiş dönemde ("geçen ay") son değer bugünkü stok değil, dönemin son gününün sonudur. Ürün, kategori ve şube şube döküm asistanda yoktur; stok ekranındadır.

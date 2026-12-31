@@ -389,6 +389,20 @@ describe('asistan rapor yanıtları', () => {
     expect((await ask('Bu ay personel maliyeti neden değişti?', narrow)).table ?? null).toBeNull();
   });
 
+  it('stok değeri stok durumuyla aynıdır, farkı nedenlere ayırır; stok izni aranır', async () => {
+    const a = await ask('Stok değeri ne kadar, bu ay neden değişti?');
+    expect(a.intent).toBe('stock_value');
+    const value = ((await panel('/stock/levels', { businessId: A.businessId })) as any).total.stockValue as number;
+    expect(value).toBe(36_000);
+    expect(a.content).toContain(`Stok değeri şu anda ${tl(value)}.`);
+    expect(a.content).toContain(`30 Kasım 2026 gün sonunda ${tl(0)} idi`);
+    expect(a.table.columns).toEqual(['Konu', 'Tutar']);
+    expect(a.table.rows).toEqual([['30 Kasım 2026 gün sonu', tl(0)], ['Alış ve giriş', `+${tl(40_000)}`], ['Zayi', tl(-4_000)], ['Bugün', tl(value)], ['En çok değişen: Ekmek', `+${tl(value)}`]]);
+    // Bitmiş dönemin sonu bugünkü stoktan değil hareketlerden bulunur.
+    expect((await ask('Geçen ay stok değeri neden değişti?')).content).toContain('fiyatı girilmiş stok yok');
+    expect((await ask('Stok değeri neden değişti?', narrow)).table ?? null).toBeNull();
+  });
+
   it('mola süreleri mola ekranıyla aynıdır; adlar yalnız tablodadır', async () => {
     const a = await ask('Bu ay kim ne kadar mola yaptı?');
     expect(a.intent).toBe('staff_breaks');
@@ -1045,6 +1059,7 @@ describe('asistan rapor yanıtları', () => {
     expect(labor.cost).toBeGreaterThan(0);
     expect(labor.ratioPct).toBeNull();
     expect((await call(['STAFF', 'SALES'], 'labor_cost')).data.results[0].ratioPct).toBeGreaterThan(0);
+    expect((await call(['OPERATIONS'], 'stock_value')).data.results[0].value).toBe(36_000);
   });
 
   it('görülmeyen şubenin adı gündelik bir sözcükse de başka şubenin rakamı verilmez', async () => {

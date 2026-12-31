@@ -54,7 +54,7 @@ import { seesCost } from './cost-access';
 import { StockLedger } from './stock-ledger';
 import { lockBusinessProducts, lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
-import { stockValueWhy } from './stock-value-why';
+import { type StockValueInput, stockValueWhy } from './stock-value-why';
 import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto, ValueWhyQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -64,6 +64,7 @@ import { labelText, noteText } from '../i18n/label-text';
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
 const PRODUCT_LIMIT = 3000;
+const DAY_MS = 86_400_000;
 /** Genel bakışta kritik ürünlerin kaç gün yeteceğine ayrılan en uzun süre. */
 const OUTLOOK_TIMEOUT_MS = 1500;
 
@@ -219,29 +220,63 @@ export class StockLevelsService {
     requireAny(access, ['STOCK_VIEW']);
     const days = q.days ?? 30;
     return this.db.run(access, async (tx) => {
-      // Bugün bitmiş ürün de farkın nedenidir: "sıfırları gizle" burada geçmez.
-      const s = await this.loadStatus(tx, access, { ...q, hideZero: false });
-      const to = stockReportDay(s.branches);
-      const start = new Date(dbDay(to).getTime() - days * 86_400_000);
-      const ids = s.rows.map((r) => r.productId);
-      const moves = ids.length && s.warehouses.length
-        ? await tx.$queryRaw<{ product_id: string; type: MovementType; quantity: Prisma.Decimal }[]>(Prisma.sql`
-            SELECT m."product_id", m."type", SUM(m."quantity") AS quantity FROM "stock_movements" m
-            WHERE m."warehouse_id" = ANY(${s.warehouses.map((w) => w.id)}::uuid[]) AND m."business_date" > ${start}
-            GROUP BY m."product_id", m."type"`)
-        : [];
-      const moved = new Map<string, { type: MovementType; quantity: number }[]>();
-      for (const m of moves) moved.set(m.product_id, [...(moved.get(m.product_id) ?? []), { type: m.type, quantity: Number(m.quantity) }]);
-      const costs = await this.costsAt(tx, ids, start);
+      const { branches, items, start, end } = await this.valueItems(tx, access, q, (today) => ({ start: new Date(dbDay(today).getTime() - days * DAY_MS), end: null }));
       return {
         days,
         from: iso(start),
         /** Farka giren hareketlerin ilk günü. */
-        firstDay: iso(new Date(start.getTime() + 86_400_000)),
-        to,
-        ...stockValueWhy(s.rows.map((r) => ({ productId: r.productId, productName: r.name, unit: r.unit, displayUnit: r.displayUnit, quantity: r.quantity, cost: r.lastCost, value: r.stockValue, costBefore: costs.get(r.productId) ?? null, moved: moved.get(r.productId) ?? [] }))),
+        firstDay: iso(new Date(start.getTime() + DAY_MS)),
+        to: end ? iso(end) : stockReportDay(branches),
+        ...stockValueWhy(items),
       };
     });
+  }
+
+  /**
+   * Asistanın sorusu: dönemden önceki gün sonundan dönemin son gününe. Dönem
+   * bugünü kapsıyorsa bugünkü değer, bitmişse son gününün sonundaki değer.
+   */
+  valueChange(access: Access, scope: { businessIds: string[]; branchId?: string }, range: { from: string; to: string }, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const items: StockValueInput[] = [];
+      for (const businessId of scope.businessIds) {
+        const part = await this.valueItems(tx, access, { businessId, branchId: scope.branchId }, (today) => ({ start: new Date(dbDay(range.from).getTime() - DAY_MS), end: range.to < today ? dbDay(range.to) : null }), now);
+        items.push(...part.items);
+      }
+      return { before: iso(new Date(dbDay(range.from).getTime() - DAY_MS)), why: stockValueWhy(items) };
+    });
+  }
+
+  /** Stok durumunun satırları; başlangıçtaki fiyat ve aradaki hareketlerle. `end` boşsa bitiş şimdidir. */
+  private async valueItems(tx: Tx, access: Access, q: LevelQueryDto, span: (today: string) => { start: Date; end: Date | null }, now = new Date()) {
+    // Bugün bitmiş ürün de farkın nedenidir: "sıfırları gizle" burada geçmez.
+    const s = await this.loadStatus(tx, access, { ...q, hideZero: false });
+    const { start, end } = span(stockReportDay(s.branches, now));
+    const ids = s.rows.map((r) => r.productId);
+    const moves = ids.length && s.warehouses.length
+      ? await tx.$queryRaw<{ product_id: string; type: MovementType; late: boolean; quantity: Prisma.Decimal }[]>(Prisma.sql`
+          SELECT m."product_id", m."type", ${end ? Prisma.sql`m."business_date" > ${end}` : Prisma.sql`FALSE`} AS late, SUM(m."quantity") AS quantity FROM "stock_movements" m
+          WHERE m."warehouse_id" = ANY(${s.warehouses.map((w) => w.id)}::uuid[]) AND m."business_date" > ${start}
+          GROUP BY 1, 2, 3`)
+      : [];
+    const moved = new Map<string, { type: MovementType; quantity: number }[]>();
+    const later = new Map<string, number>();
+    for (const m of moves) {
+      if (m.late) later.set(m.product_id, (later.get(m.product_id) ?? 0) + Number(m.quantity));
+      else moved.set(m.product_id, [...(moved.get(m.product_id) ?? []), { type: m.type, quantity: Number(m.quantity) }]);
+    }
+    const before = await this.costsAt(tx, ids, start);
+    const after = end ? await this.costsAt(tx, ids, end) : null;
+    const items = s.rows.map((r): StockValueInput => ({
+      productId: r.productId,
+      productName: r.name,
+      unit: r.unit,
+      displayUnit: r.displayUnit,
+      ...(after ? { quantity: Math.round((r.quantity - (later.get(r.productId) ?? 0)) * 10_000) / 10_000, cost: after.get(r.productId) ?? null } : { quantity: r.quantity, cost: r.lastCost, value: r.stockValue }),
+      costBefore: before.get(r.productId) ?? null,
+      moved: moved.get(r.productId) ?? [],
+    }));
+    return { branches: s.branches, items, start, end };
   }
 
   /**

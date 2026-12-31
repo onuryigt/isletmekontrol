@@ -28,6 +28,7 @@ import type { LoyaltyService } from '../loyalty/loyalty.service';
 import { activeMembers, appProducts, dailyFigures, paymentSummary, sumFigures } from '../mobile-app/mobile-reports';
 import type { LaborReportService } from '../payroll/labor-report.service';
 import { hourlyCost } from '../payroll/labor-why';
+import type { StockLevelsService } from '../stock/stock-levels.service';
 import { MAX_REPORT_DAYS } from '../reports/period';
 import type { WorkingHoursService } from '../workforce/working-hours.service';
 import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
@@ -54,6 +55,7 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   staff_products: 'SALES_VIEW',
   staff_hours: 'REPORT_VIEW',
   labor_cost: 'PAYROLL_VIEW',
+  stock_value: 'STOCK_VIEW',
   discounts: 'SALES_VIEW',
   cash_out: 'POS_REPORTS_VIEW',
   daily_sales: 'SALES_VIEW',
@@ -81,6 +83,8 @@ export interface PresetKit {
   breakEven: (s: Scope) => ReturnType<FinanceReportsService['breakEven']>;
   /** Personel maliyeti ve verilen dönemle farkı; Personel maliyeti sayfasıyla aynı hesap. */
   laborCost: (s: Scope, before: DayRange) => ReturnType<LaborReportService['compare']>;
+  /** Stok değeri ve dönem başına göre farkı; stok durumuyla aynı hesap. */
+  stockValue: (businessIds: string[], branchId?: string) => ReturnType<StockLevelsService['valueChange']>;
   /** Finans raporları sayfası. */
   financeLink: (tab: string) => ToolSource;
   loyalty: (q: TransactionQueryDto) => ReturnType<LoyaltyService['transactions']>;
@@ -631,6 +635,48 @@ const laborCost: Run = async (kit, ctx) => {
 
 // ---- Operasyon ----
 
+const STOCK_EFFECT = {
+  purchase: 'Alış ve giriş', sale: 'Satışta kullanılan', waste: 'Zayi', count: 'Sayım düzeltmesi', transfer: 'Transfer', production: 'Üretim', adjustment: 'Açılış ve elle düzeltme',
+  price: 'Alış fiyatının değişmesi', costGap: 'Fiyatı sonradan girilen ya da silinen ürünler',
+};
+const STOCK_PRODUCTS = 5;
+
+/** Miktar değişimi dönem sonundaki alış fiyatıyla yazılır; alış faturalarının toplamı değildir. */
+const stockValue: Run = async (kit, ctx) => {
+  if (spanDays(ctx.period) > MAX_REPORT_DAYS) return refuse(say('Stok değeri en fazla {n} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.', { n: MAX_REPORT_DAYS }));
+  const only = ctx.branches.length === 1 ? ctx.branches[0].id : undefined;
+  const sources = [{ label: say('Stok durumu'), path: `/panel/stok/durum${only ? `?sube=${only}` : ''}` }];
+  return kit.collect([say('Konu'), say('Tutar')], sources, { idle: 'stock' }, async (s, fmt) => {
+    // Stok durumu arşivdeki şubeleri okumaz.
+    const live = ctx.branches.filter((b) => b.active && (!s.q.businessId || b.businessId === s.q.businessId));
+    if (!live.length) return { text: say('arşivdeki şubenin stok değeri okunmaz.'), rows: [], data: { archived: true } };
+    const { before: day, why: w } = await kit.stockValue([...new Set(live.map((b) => b.businessId))], s.q.branchId);
+    const data = { value: w.after, previousValue: w.before, diff: w.diff, previousDay: day, effects: w.effects, unpricedProducts: w.unpriced };
+    const missing = w.unpriced ? [say('{n} ürünün alış fiyatı olmadığı için değeri hesapta yok.', { n: nf(w.unpriced) })] : [];
+    if (!w.after && !w.before && !w.effects.length) return { text: [say('fiyatı girilmiş stok yok.'), ...missing].join(' '), rows: [], data };
+    const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+    const pct = w.before > 0 ? change(w.after, w.before) : null;
+    const head = { after: fmt(w.after), before: fmt(w.before), gun: dayText(day), diff: fmt(Math.abs(w.diff)), pct: pct === null ? '' : ` (${signedPct(pct)})` };
+    const running = ctx.period.running;
+    const products = w.products.items.slice(0, STOCK_PRODUCTS);
+    return {
+      text: [
+        say(running ? 'Stok değeri şu anda {after}.' : 'Dönem sonunda stok değeri {after}.', head),
+        say(w.diff < 0 ? '{gun} gün sonunda {before} idi, {diff} azaldı{pct}.' : w.diff > 0 ? '{gun} gün sonunda {before} idi, {diff} arttı{pct}.' : '{gun} gün sonunda da aynıydı.', head),
+        ...w.effects.map((e) => `${say(STOCK_EFFECT[e.key])}: ${signed(e.effect)}.`),
+        ...missing,
+      ].join(' '),
+      rows: [
+        [say('{gun} gün sonu', head), fmt(w.before)],
+        ...w.effects.map((e): Cell[] => [say(STOCK_EFFECT[e.key]), signed(e.effect)]),
+        [running ? say('Bugün') : say('Dönem sonu'), fmt(w.after)],
+        ...products.map((p): Cell[] => [say('En çok değişen: {urun}', { urun: p.productName }), signed(p.diff)]),
+      ],
+      data,
+    };
+  });
+};
+
 /** Günün net cirosu, önceki haftanın aynı gününden bu yüzde kadar ayrılırsa sapma sayılır. */
 const DEVIATION_PCT = 30;
 const weeklyDeviations: Run = (kit, ctx) => {
@@ -948,6 +994,7 @@ export const PRESET_ANSWERS: Record<string, Run> = {
   staff_products: staffProducts,
   staff_hours: staffHours,
   labor_cost: laborCost,
+  stock_value: stockValue,
   discounts,
   cash_out: cashOut,
   daily_sales: dailySales,

@@ -125,6 +125,16 @@ describe('ciro soruları', () => {
     ]) expect([q, matchTool(q, NAMES) === 'labor_cost']).toEqual([q, false]);
   });
 
+  it('stok değeri ve nedeni kendi aracından yanıtlanır', () => {
+    for (const [q, spec] of [
+      ['Stok değeri ne kadar?', { kind: 'month' }], ['Stok değeri neden değişti?', { kind: 'month' }], ['stoğumuzun değeri ne kadar', { kind: 'month' }], ['depodaki malın değeri ne kadar', { kind: 'month' }], ['geçen ay stok değeri neden arttı', { kind: 'lastMonth' }],
+      ['bugün stok değeri ne kadar', { kind: 'today' }], ['bu hafta stok değerimiz niye düştü', { kind: 'week' }], ["Kadıköy'ün stok değeri", { kind: 'month' }], ['toplam stok tutarı ne kadar', { kind: 'month' }],
+    ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('stock_value', reportText(q))]).toEqual([q, 'stock_value', spec]);
+    for (const q of [
+      'kritik stoklar', 'stok nasıl girilir', 'sütün stok değeri ne kadar', 'hangi ürünün stok değeri yüksek', 'şubelere göre stok değeri', 'kategorilere göre stok değeri', 'Bostancı stok değeri', 'stok zayisi ne kadar', 'stok değerleme yöntemi nedir', 'besin değeri ne kadar', 'stok değerini sıfırla',
+    ]) expect([q, matchTool(q, NAMES) === 'stock_value']).toEqual([q, false]);
+  });
+
   it('kısa "neden" sorusu tanınır, başka konu soran tanınmaz', () => {
     for (const q of ['Neden?', 'neden düştü', 'Peki neden?', 'niye bu kadar az', 'bunun sebebi ne', 'neden böyle oldu', 'neden düşmüş']) expect([q, asksWhy(reportText(q))]).toEqual([q, true]);
     for (const q of ['kahve neden düştü', 'neden personel gelmedi', 'ne', 'neden düştü ne yapmalıyım', 'ciro']) expect([q, asksWhy(reportText(q))]).toEqual([q, false]);
