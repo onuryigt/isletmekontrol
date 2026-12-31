@@ -41,7 +41,7 @@ const DEFAULT_RANGE: Record<string, string> = {
 
 const tl = (minor: number) => money(minor, 'TRY');
 const pct = (v: number) => `%${v.toLocaleString('tr-TR')}`;
-const signed = (v: number) => `${v > 0 ? '+' : ''}${v.toLocaleString('tr-TR')}%`;
+const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '-' : ''}%${Math.abs(v).toLocaleString('tr-TR')}`;
 const share = (part: number, total: number) => pct(Math.round((part / total) * 1000) / 10);
 
 type Item = [name: string, category: string, quantity: number, total: number];
@@ -275,7 +275,7 @@ describe('asistan rapor yanıtları', () => {
     expect(a.content).toContain(DEC_TEXT);
     expect(a.content).toContain('1 Kasım 2026 – 21 Kasım 2026');
     expect(a.content).toContain(`Net ciro ${tl(90_000)}`);
-    expect(a.content).toContain('+125%');
+    expect(a.content).toContain('+%125');
   });
 
   it('altı aylık gelir ve gider, gider grafiğiyle aynıdır', async () => {
@@ -927,9 +927,9 @@ describe('asistan rapor yanıtları', () => {
     await db.query('UPDATE branches SET archived_at=now() WHERE id=$1', [eski]);
     const a = await own(x).ask('Şube ciroları geçen aya göre');
     expect(a.table.rows).toHaveLength(3);
-    expect(a.table.rows).toContainEqual(['Değişen · Eski', 'Satış yok', tl(6_000), '-100%']);
+    expect(a.table.rows).toContainEqual(['Değişen · Eski', 'Satış yok', tl(6_000), '-%100']);
     // -100,00 TL'den 50,00 TL'ye: artış %150.
-    expect(a.table.rows).toContainEqual(['Değişen · İadeli', tl(5_000), tl(-10_000), '+150%']);
+    expect(a.table.rows).toContainEqual(['Değişen · İadeli', tl(5_000), tl(-10_000), '+%150']);
     expect(a.content).toContain(`Net ciro ${tl(8_000)}`);
   });
 
