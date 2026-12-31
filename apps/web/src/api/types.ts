@@ -3418,6 +3418,8 @@ export interface AckConfirmResult {
 
 /** GET /shifts/week-summary: vardiya planının haftalık özeti. */
 export interface ShiftWeekSummary {
+  /** İşletmenin para birimi; eski sunucuda yok (TL). */
+  currency?: string;
   branchId: string;
   weekStart: string;
   timeZone: string;
