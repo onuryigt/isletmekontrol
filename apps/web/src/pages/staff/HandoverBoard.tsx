@@ -269,7 +269,7 @@ function HandoverForm({ branchId, onClose }: { branchId: string; onClose(): void
         <TextField label={t('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 2000 } }} fullWidth />
         <ErrorAlert error={error} />
         <Stack direction="row" spacing={1}>
-          <Button type="submit" variant="contained" disabled={saving || (!pending.length && !note.trim())} sx={{ minHeight: 44 }}>{t('Devret')}</Button>
+          <Button type="submit" variant="contained" disabled={saving || (!pending.length && !note.trim())} sx={{ minHeight: 44 }}>{t('Devret|devir notu')}</Button>
           <Button color="inherit" onClick={onClose} disabled={saving} sx={{ minHeight: 44 }}>{t('Vazgeç')}</Button>
         </Stack>
       </Stack>
