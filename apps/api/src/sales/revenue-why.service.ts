@@ -85,10 +85,11 @@ export function whyRange(p: ReportPeriod, compare: 'week' | 'previous' | 'lastYe
  * şubenin kesim saatinde biter (04.00'te kapanan şubede gece 01.00 dünün
  * devamıdır) ve yaz saati değişse de duvar saati aynı kalır. Dönem bittiyse boş.
  */
-export function runningCuts(branches: { id: string; timezone: string; dayShift: number }[], p: { fromDay: string; toDay: string }, shift: number, now: Date): { id: string; at: Date }[] {
+export function runningCuts(branches: { id: string; timezone: string; dayShift: number }[], p: { toDay: string }, shift: number, now: Date): { id: string; at: Date }[] {
   return branches.flatMap((b) => {
     const { day } = recordedClock(now, b.timezone, b.dayShift);
-    if (day < p.fromDay || day > p.toDay) return [];
+    // Dönemi henüz başlamamış şube bitmiş sayılmaz: kıyas gününün de bu saatten sonrası dışarıda kalır.
+    if (day > p.toDay) return [];
     const local = localClock(now, b.timezone);
     return [{ id: b.id, at: new Date(zonedInstant(addDays(local.day, -shift), local.minute, b.timezone).getTime() + (now.getTime() % 60_000)) }];
   });
@@ -112,7 +113,13 @@ export class RevenueWhyService {
       const { shift, ...range } = against
         ? { fromDay: against.from, toDay: against.to, shift: Math.round((scope.period.lastDay.getTime() - Date.parse(against.to)) / DAY) }
         : whyRange(scope.period, compare);
-      const money = await this.reports.currency(tx, scope, range);
+      const settings = new Map((await tx.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, dayCutoffHour: true, salesTarget: { select: { openHour: true, closeHour: true } } } })).map((b) => [b.id, recordedDayShift(b.dayCutoffHour, b.salesTarget)]));
+      const clocks = scope.branches.map((b) => ({ id: b.id, timezone: b.timezone, dayShift: settings.get(b.id) ?? 0 }));
+      // Ana sayfadaki kart her şubenin kendi süren gününü toplar: gece 01.00'de biri 30, öteki 31 Aralık'tadır.
+      const back = new Map(q.ownDay ? clocks.map((b) => [b.id, Math.max(0, Math.round((Date.parse(scope.period.toDay) - Date.parse(recordedClock(now, b.timezone, b.dayShift).day)) / DAY))]) : []);
+      const most = Math.max(0, ...back.values());
+      const wide = <T extends { fromDay: string }>(r: T): T => ({ ...r, fromDay: addDays(r.fromDay, -most) });
+      const money = await this.reports.currency(tx, { ...scope, period: wide(scope.period) }, wide(range));
       const head = {
         period: { from: scope.period.fromDay, to: scope.period.toDay },
         previous: { from: range.fromDay, to: range.toDay },
@@ -122,18 +129,20 @@ export class RevenueWhyService {
       };
       // Başka para birimindeki dönemle kıyas yapılmaz.
       if (!money.comparable) return { ...head, result: null };
-      const hours = new Map((await tx.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, dayCutoffHour: true, salesTarget: { select: { openHour: true, closeHour: true } } } })).map((b) => [b.id, recordedDayShift(b.dayCutoffHour, b.salesTarget)]));
-      const cuts = runningCuts(scope.branches.map((b) => ({ id: b.id, timezone: b.timezone, dayShift: hours.get(b.id) ?? 0 })), scope.period, shift, now);
-      return { ...head, result: await this.result(tx, scope, range, cuts, !!q.sameTime) };
+      return { ...head, result: await this.result(tx, scope, range, runningCuts(clocks, scope.period, shift, now), !!q.sameTime, back) };
     }, { ...SNAPSHOT, timeoutMs: TIMEOUT_MS });
   }
 
-  private async result(tx: Tx, scope: SalesScope, range: DayRange, cuts: { id: string; at: Date }[], sameTime: boolean) {
-    const side = (n: number, r: DayRange) => Prisma.sql`(${n}::int, ${sqlDay(r.fromDay)}, ${sqlDay(r.toDay)})`;
+  private async result(tx: Tx, scope: SalesScope, range: DayRange, cuts: { id: string; at: Date }[], sameTime: boolean, back: ReadonlyMap<string, number>) {
+    // Günü geride olan şubeler kendi günleriyle, ayrı satırda.
+    const groups = new Map<number, string[]>();
+    for (const id of scope.branchIds) groups.set(back.get(id) ?? 0, [...(groups.get(back.get(id) ?? 0) ?? []), id]);
+    if (!groups.size) groups.set(0, []);
+    const side = (n: number, r: DayRange) => Prisma.join([...groups].map(([days, ids]) => Prisma.sql`(${n}::int, ${sqlDay(addDays(r.fromDay, -days))}, ${sqlDay(addDays(r.toDay, -days))}, ${ids}::uuid[])`));
     // Kıyas döneminde bu saatten sonraki satış; dönem bittiyse hiçbiri.
     const late = cuts.length ? Prisma.sql`(w.side = 0 AND EXISTS (SELECT 1 FROM (VALUES ${Prisma.join(cuts.map((c) => Prisma.sql`(${c.id}::uuid, ${c.at.toISOString()}::timestamp)`))}) c(branch_id, at) WHERE c.branch_id = s.branch_id AND s.sold_at > c.at))` : Prisma.sql`false`;
-    const sales = Prisma.sql`(VALUES ${side(1, scope.period)}, ${side(0, range)}) w(side, first_day, last_day)
-      JOIN sales s ON s.business_date >= w.first_day AND s.business_date <= w.last_day AND s.branch_id = ANY(${scope.branchIds}::uuid[])${sameTime ? Prisma.sql` AND NOT ${late}` : Prisma.empty}`;
+    const sales = Prisma.sql`(VALUES ${side(1, scope.period)}, ${side(0, range)}) w(side, first_day, last_day, branch_ids)
+      JOIN sales s ON s.business_date >= w.first_day AND s.business_date <= w.last_day AND s.branch_id = ANY(w.branch_ids)${sameTime ? Prisma.sql` AND NOT ${late}` : Prisma.empty}`;
 
     // Aynı ürün kodu iki işletmede iki ayrı üründür.
     const businesses = new Map(scope.branches.map((b) => [b.businessId, b.businessName]));

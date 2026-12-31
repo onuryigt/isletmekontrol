@@ -24,12 +24,12 @@ const perUnit = (kurus: number, unit: string) => `${fmtUnitCost(kurus)}/${unit}`
 /** Taslağa yazılabilen satır: kasada karşılığı var ve önerilen fiyat bugünkünden yüksek. */
 const ready = (r: PriceRiseRow) => !!r.itemId && r.suggestedPrice > r.priceNow;
 /** Taslakta zaten fiyat yazıyorsa seçili gelmez: başkasının yazdığı bilmeden ezilmesin. */
-const wanted = (r: PriceRiseRow, flipped: ReadonlySet<string>) => ready(r) && (r.draftPrice == null) !== flipped.has(r.recipeId);
+const wanted = (r: PriceRiseRow, chosen: ReadonlyMap<string, boolean>) => ready(r) && (chosen.get(r.recipeId) ?? r.draftPrice == null);
 
-function RiseCard({ r, checked, onCheck }: { r: PriceRiseRow; checked?: boolean; onCheck?(): void }) {
+function RiseCard({ r, checked, onCheck }: { r: PriceRiseRow; checked?: boolean; onCheck?(on: boolean): void }) {
   return (
     <Card component="li" sx={{ display: 'flex', gap: 1, p: { xs: 1.5, sm: 2 }, pl: onCheck ? { xs: 0.5, sm: 1 } : undefined, alignItems: 'flex-start' }}>
-      {onCheck && <Checkbox checked={!!checked} disabled={!ready(r)} onChange={onCheck} slotProps={{ input: { 'aria-label': t('{urun}: taslağa ekle', { urun: r.name }) } }} sx={{ minWidth: 44, minHeight: 44 }} />}
+      {onCheck && <Checkbox checked={!!checked} disabled={!ready(r)} onChange={(e) => onCheck(e.target.checked)} slotProps={{ input: { 'aria-label': t('{urun}: taslağa ekle', { urun: r.name }) } }} sx={{ minWidth: 44, minHeight: 44 }} />}
       <Box sx={{ flex: 1, minWidth: 0, display: 'grid', columnGap: 3, rowGap: 1, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)' }, pt: onCheck ? { xs: 1, sm: 1.25 } : 0 }}>
         <Box sx={{ minWidth: 0 }}>
           <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{r.name}</Typography>
@@ -61,7 +61,7 @@ export function PriceRises({ businessId, roundTo, roundOptions, onRound }: { bus
   const navigate = useNavigate();
   const [daysText, setDays] = useUrlParam('gun', '30');
   const days = DAYS.includes(daysText) ? daysText : '30';
-  const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
   const query = usePriceRises({ businessId, days, roundTo });
   const data = query.data;
   const draft = useAccountMutation(async (api, rows: PriceRiseRow[]) => {
@@ -70,7 +70,7 @@ export function PriceRises({ businessId, roundTo, roundOptions, onRound }: { bus
     for (const r of rows) await api.put(`/pos/price-versions/${v.id}/items`, { itemId: r.itemId, price: r.suggestedPrice });
     return v;
   }, [...PRICE_VERSIONS_INVALIDATE, ...STOCK2_INVALIDATE]);
-  const picked = data?.items.filter((r) => wanted(r, flipped)) ?? [];
+  const picked = data?.items.filter((r) => wanted(r, chosen)) ?? [];
   const busy = draft.isPending || query.isPlaceholderData;
 
   return (
@@ -104,7 +104,7 @@ export function PriceRises({ businessId, roundTo, roundOptions, onRound }: { bus
           </Stack>
           <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={t('Kârı düşen ürünler')}>
             {data.items.map((r) => (
-              <RiseCard key={r.recipeId} r={r} checked={wanted(r, flipped)} onCheck={data.canDraft ? () => setFlipped((s) => { const next = new Set(s); if (!next.delete(r.recipeId)) next.add(r.recipeId); return next; }) : undefined} />
+              <RiseCard key={r.recipeId} r={r} checked={wanted(r, chosen)} onCheck={data.canDraft ? (on) => setChosen((s) => new Map(s).set(r.recipeId, on)) : undefined} />
             ))}
           </Stack>
           {(data.covered > 0 || data.unknown > 0) && (

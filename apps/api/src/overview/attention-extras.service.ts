@@ -39,8 +39,9 @@ async function tillGap(tx: Tx, branchId: string, day: string) {
   if (!gaps.length) return null;
   const top = gaps.reduce((a, b) => (size(b.diff) > size(a.diff) ? b : a));
   // Kart ve diğer ödemelerdeki fark ayrı gelir: nakit 1 lira, kart 500 lira eksikken yalnız 1 lira yazmasın.
+  // Kart eksiği mobil fazlasını tam götürüyorsa tutar yazılmaz, genel uyarı çıkar.
   const other = Object.entries(top.diff).reduce((s, [k, v]) => (k === 'cash' ? s : s + v), 0);
-  return { sessionId: top.id, at: gaps[0].closedAt!.toISOString(), data: { count: gaps.length, cashier: top.cashier, cash: top.diff.cash ?? 0, other, closedAt: top.closedAt!.toISOString() } };
+  return { sessionId: top.id, at: gaps[0].closedAt!.toISOString(), data: { count: gaps.length, cashier: top.cashier, cash: !other && size({ ...top.diff, cash: 0 }) ? 0 : top.diff.cash ?? 0, other, closedAt: top.closedAt!.toISOString() } };
 }
 
 @Injectable()

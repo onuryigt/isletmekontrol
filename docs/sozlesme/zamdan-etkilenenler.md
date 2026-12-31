@@ -12,12 +12,12 @@ Alış fiyatı arttığı için kârı düşen menü ürünleri, buna yol açan 
 | `roundTo` | Önerilen fiyat bu kuruşun katına yukarı yuvarlanır. Varsayılan 100 |
 | `items[]` | Adet başına kârı düşen ürünler, kaybı büyük olan önce |
 | `items[].priceNow` | Kasadaki merkez fiyatı; ürün menüde değilse reçetedeki, o da yoksa son satışın fiyatı |
-| `items[].priceBefore` | Dönem başındaki fiyat (`sale_price_changes`). Şubenin kendi fiyatının konması ya da kaldırılması (`external_id` sonunda `:sube`) ve adisyonda elle değişen fiyat okunmaz. Fiyat indirildiyse bugünkü fiyata eşittir: indirimin payı zamma yazılmaz |
+| `items[].priceBefore` | Dönem başındaki fiyat (`sale_price_changes`). Şubenin kendi fiyatının konması ya da kaldırılması (`external_id` içinde `:sube:`) ve adisyonda elle değişen fiyat okunmaz. Fiyat indirildiyse bugünkü fiyata eşittir: indirimin payı zamma yazılmaz |
 | `items[].drop`, `sold`, `loss` | Bir adette azalan kâr (KDV hariç), son 30 günde satılan adet, ikisinin çarpımı |
 | `items[].causes[]` | En çok 3 malzeme; `effect`: bir adedin maliyetine etkisi |
 | `items[].suggestedPrice` | Kaybı kapatan KDV dahil fiyat: bir adetten dönem başındaki kadar lira kazandırır. Taslağa bu yazılır |
 | `items[].marginPrice` | Marj yüzdesini de geri getiren fiyat (eski fiyat, maliyetin arttığı oranda). Yalnız bilgi; eskiden de kâr yoksa `null` |
-| `items[].draftPrice` | Açık fiyat taslağında bu ürüne yazılmış merkez fiyatı, yoksa `null`. Ekranda satır seçili gelmez |
+| `items[].draftPrice` | Açık fiyat taslağında bu ürüne yazılmış merkez fiyatı, yoksa ve `canDraft` değilse `null`. Ekranda satır seçili gelmez |
 | `items[].branchPrices` | Ayrı fiyatı olan şube sayısı; taslak yalnız merkez fiyatını değiştirir |
 | `covered` | Maliyeti artan ama satış fiyatı bunu karşılayan ürün sayısı |
 | `unknown` | Maliyeti ya da fiyatı eksik olduğu için hesaplanamayan ürün sayısı (KDV oranı bilinmeyen de burada) |
