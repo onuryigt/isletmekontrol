@@ -414,6 +414,8 @@ export class MobileExtrasService {
       const req = await tx.posQrRequest.findFirst({ where: { accountId: member.accountId, branchId: scope.branchId, sessionHash, requestId: dto.requestId, kiosk: false } });
       if (!req) throw new NotFoundException('Sipariş bulunamadı.');
       await lockRequest(tx, req.id);
+      // Garson onaylamadan sipariş adisyonda yoktur: o anki kalan üyenin siparişi değildir, çekilmez.
+      const waits = req.status !== 'APPROVED';
       let order = await tx.mobileOrder.findFirst({ where: { qrRequestId: req.id } });
       if (order && order.memberId !== member.id) throw new ConflictException('Bu sipariş başka bir karta bağlı.');
       if (!order) {
@@ -423,7 +425,10 @@ export class MobileExtrasService {
         if (!ticket) throw new NotFoundException('Adisyon bulunamadı.');
         if ((await holdMember(tx, member.businessId, { id: member.id }))?.deletedAt !== null) throw memberGone();
         const cardLinked = await this.pos.linkMember(tx, member, branch, ticket.id);
-        order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' ? 'APP' : 'CASHIER', cardLinked } });
+        order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' && !waits ? 'APP' : 'CASHIER', cardLinked } });
+      }
+      if (waits && dto.payMode === 'APP') {
+        return { order, member, payment: null, first: false, refused: { code: 'APP_PAY_AFTER_APPROVAL', message: tmsg('Siparişi garson onaylayacak. Hesabı kasada ödeyin.') } };
       }
       return { order, member, ...(order.payMode === 'APP' ? await this.orderPayment(tx, member, order, dto.tip) : { payment: null, first: false, refused: null }) };
     });

@@ -598,7 +598,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       <input type="search" aria-label={w.search} placeholder={w.hint} value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       {!!filter.length && !visible.length && <p role="status">{say(lang, 'Bu seçime uyan ürün yok.')}</p>}
-      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '')}>
+      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '') + (payTips ? ' paying' : '')}>
         <div className="row spread"><h2 ref={basketTitle} tabIndex={reset ? -1 : undefined}>{w.cart} · {itemCount}{countUnit}</h2>
           <button disabled={busy} onClick={() => change([])}>{w.clear}</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
@@ -620,7 +620,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
           <strong>{w.total} · {fmtMoney(price.total, m.currency)} <Approx amount={price.total} rate={foreign} /></strong></div>}
         {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={m.items} lang={lang} busy={busy}
           onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}
-        {!!payTips?.options.length && price?.total != null && <fieldset>
+        {!!payTips?.options.length && price?.total != null && <fieldset className="tips">
           <legend>{say(lang, 'Bahşiş eklemek ister misiniz?')}</legend>
           <div className="row">
             <button type="button" aria-pressed={!tip} disabled={busy} onClick={() => setTipChoice(undefined)}>{say(lang, 'Bahşiş yok')}</button>

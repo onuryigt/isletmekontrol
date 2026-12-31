@@ -93,3 +93,17 @@ it('masada bahşiş misafir siparişine değil, üyenin ödemesine yazılır', a
   expect(api.find('POST', '/pos/qr/order')[0]!.body).not.toHaveProperty('tip');
   expect(api.find('POST', '/mobile-app/orders')[0]!.body).toMatchObject({ payMode: 'APP', tip: 500 });
 });
+
+it('siparişi garson onaylayan masada uygulamadan ödeme ve bahşiş sorulmaz, hesap kasada ödenir', async () => {
+  const api = open({ 'GET /pos/qr': { ...menu, style: { ...menu.style, direct: false } } });
+  fireEvent.change(screen.getByLabelText('Masa bağlantısı'), { target: { value: 'masa1' } });
+  press('Uygulamadan öde');
+  press('Menüyü aç');
+  expect(await screen.findByText('Bu masada siparişi garson onaylar. Hesabı kasada ödersiniz.')).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Çay · Sepete ekle' }));
+  expect(await screen.findByText(/Sepet toplamı/)).toBeVisible();
+  expect(screen.queryByRole('group', { name: 'Bahşiş eklemek ister misiniz?' })).toBeNull();
+  press('Garson onayına gönder');
+  await waitFor(() => expect(api.find('POST', '/mobile-app/orders')).toHaveLength(1));
+  expect(api.find('POST', '/mobile-app/orders')[0]!.body).toMatchObject({ payMode: 'CASHIER' });
+});

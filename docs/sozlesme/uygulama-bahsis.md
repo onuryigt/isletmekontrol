@@ -19,6 +19,8 @@
 
 Gel-al ve eve serviste 400 döner, sipariş açılmaz. Masada sipariş zaten verilmiştir: yanıt 201 ve `payment: null`, `paymentError`, `paymentCode`. İki durumda da para çekilmez.
 
+Garson onayı bekleyen masa siparişi adisyonda olmadığı için uygulamadan ödenmez: yanıt `APP_PAY_AFTER_APPROVAL`, sipariş "Kasada ödenecek" olur. Üye ekranı bu menüde ödemeyi baştan kasaya alır.
+
 ## Kayıt ve iade
 
 - `mobile_payments.amount` karttan çekilen tutardır, `tip` onun içindeki bahşiştir.

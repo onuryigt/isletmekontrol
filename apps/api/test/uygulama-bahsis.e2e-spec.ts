@@ -62,6 +62,14 @@ describe('Üye uygulamasından bahşiş', () => {
     expect(listed).toMatchObject({ id: first.id, amount: 11_000, tip: 1_000 });
   });
 
+  it('garson onayı bekleyen siparişte masanın o anki hesabı karttan çekilmez', async () => {
+    const first = await k.tableOrder();
+    const o = await k.tableOrder(2, first, false);
+    expect((await o.link(m, 'APP', { tip: 500 }).expect(201)).body).toMatchObject({ payment: null, paymentCode: 'APP_PAY_AFTER_APPROVAL' });
+    expect(k.bank.charges).toBe(0);
+    expect((await k.rows('SELECT pay_mode FROM mobile_orders WHERE ticket_id = $1', o.ticketId))[0].pay_mode).toBe('CASHIER');
+  });
+
   it('hesabı aşan bahşiş çekilmez', async () => {
     const o = await table(10_001);
     expect((await o.pay().expect(201)).body).toMatchObject({ payment: null, paymentCode: 'APP_TIP_LIMIT' });

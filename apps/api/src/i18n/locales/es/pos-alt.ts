@@ -889,6 +889,7 @@ const sozluk: Record<string, string> = {
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "El importe ha cambiado y su pedido no se envió. Revise el nuevo importe y vuelva a enviarlo.",
   "Bahşiş hesap tutarını aşamaz.": "La propina no puede superar la cuenta.",
   "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "No se aceptan propinas con este pago. Quite la propina e inténtelo de nuevo.",
+  "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Un camarero confirmará el pedido. Pague en la caja.",
 };
 
 export default sozluk;

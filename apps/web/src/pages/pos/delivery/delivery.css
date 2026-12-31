@@ -71,6 +71,13 @@
 .p7 .basket {position:sticky;top:calc(4px + var(--rp-demo-height, 0px));z-index:2;gap:6px;border-color:var(--accent);max-height:48dvh;overflow:auto}
 .p7 .basket.member {max-height:78dvh}
 .p7 .basket .scroll {max-height:17dvh}
+.p7 .basket.paying {max-height:72dvh}
+.p7 .basket.paying > .scroll {flex-shrink:0}
+.p7 .basket .tips {min-inline-size:0;margin:0;padding:0;border:0}
+.p7 .basket .tips legend {padding:0}
+.p7 .basket .tips .row {flex-wrap:nowrap;overflow-x:auto;padding:4px 0}
+.p7 .basket .tips button {flex:none;white-space:nowrap}
+.p7 .basket .tips p {margin:4px 0 0}
 .p7 .band {padding:4px 8px;font-weight:700;border-radius:6px}
 .p7 .scheduled {background:var(--soft);color:var(--accent)}
 .p7 .cancelled {background:var(--critSoft);color:var(--crit)}

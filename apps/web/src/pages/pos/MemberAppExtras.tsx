@@ -351,21 +351,26 @@ function QrScan({ onCode }: { onCode(v: string): void }) {
 
 function TableMenu({ session, menuToken, payMode, onLinked }: { session: string; menuToken: string; payMode: 'CASHIER' | 'APP'; onLinked(r: { cardLinked: boolean; paymentError?: string }): void }) {
   const { api } = useSession();
+  // Siparişi garsonun onayladığı menüde tutar onaydan önce belli değildir: hesap kasada ödenir.
+  const [approves, setApproves] = useState(false);
+  const pay = approves ? 'CASHIER' : payMode;
   const client = useMemo<Client>(() => {
     const init = { account: false, headers: { 'x-member-session': session } };
     const c = createApi({ getAccountId: () => null, getToken: () => null });
     const qrInit = { account: false, headers: { 'x-menu-token': menuToken } };
     const base: Client = { get: (p) => c.get('/pos/qr' + p, qrInit), post: (p, b) => c.post('/pos/qr' + p, b, qrInit) };
     return linkedClient(base, async ({ session: s, requestId, tip }) => {
-      const r = await api.post<{ cardLinked: boolean; paymentError?: string }>('/mobile-app/orders', { menuToken, session: s, requestId, payMode, ...(tip ? { tip } : {}) }, init);
+      const r = await api.post<{ cardLinked: boolean; paymentError?: string }>('/mobile-app/orders', { menuToken, session: s, requestId, payMode: pay, ...(tip ? { tip } : {}) }, init);
       onLinked(r);
-    }, payMode === 'APP');
-  }, [menuToken, payMode, api, session, onLinked]);
+    }, pay === 'APP');
+  }, [menuToken, pay, api, session, onLinked]);
   const menu = useQuery({ queryKey: ['uye-masa', menuToken], retry: false, queryFn: () => client.get<Menu | { branches: unknown[] }>('') });
-  if (menu.isPending) return <Loading />;
+  const waiter = !!menu.data && 'style' in menu.data && !menu.data.style.direct;
+  useEffect(() => { if (menu.data) setApproves(waiter); }, [menu.data, waiter]);
+  if (menu.isPending || (menu.data && waiter !== approves)) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
   if ('branches' in menu.data) return <Alert severity="info">{t('Bu bağlantı masaya ait değil. Masadaki QR kodu okutun.')}</Alert>;
-  return <GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} />;
+  return <>{approves && payMode === 'APP' && <Alert severity="info">{t('Bu masada siparişi garson onaylar. Hesabı kasada ödersiniz.')}</Alert>}<GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} /></>;
 }
 
 const PICKUP_STAGE: Record<string, string> = { PENDING: tx('Onay bekliyor'), PREPARING: tx('Hazırlanıyor'), READY: tx('Hazır, alabilirsiniz'), SERVED: tx('Teslim edildi'), REJECTED: tx('İptal edildi'), ON_WAY: tx('Yolda') };

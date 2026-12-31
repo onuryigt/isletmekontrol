@@ -889,6 +889,7 @@ const sozluk: Record<string, string> = {
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "Сумма изменилась, заказ не отправлен. Проверьте новую сумму и отправьте ещё раз.",
   "Bahşiş hesap tutarını aşamaz.": "Чаевые не могут превышать сумму счёта.",
   "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "С этим платежом чаевые не принимаются. Уберите чаевые и повторите попытку.",
+  "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Заказ подтвердит официант. Оплатите на кассе.",
 };
 
 export default sozluk;

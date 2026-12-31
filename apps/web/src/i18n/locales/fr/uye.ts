@@ -40,6 +40,7 @@ const dict: Dictionary = {
   'Bu işletmenin üyelik ve puan takibi için adımı ve kart hareketlerimi kaydetmesine izin veriyorum.': 'J’autorise cet établissement à enregistrer mon nom et les opérations de ma carte pour le suivi de mon adhésion et de mes points.',
   'Bu kod zaten kuponlarınızda.': 'Ce code figure déjà dans vos coupons.',
   'Bu mahalleye teslimat yok': 'Pas de livraison dans ce quartier',
+  'Bu masada siparişi garson onaylar. Hesabı kasada ödersiniz.': 'À cette table, un serveur valide la commande. Vous payez à la caisse.',
   'Bu programda hediye edilecek puan yok.': 'Ce programme ne propose pas de points à offrir.',
   'Bu rezervasyonun haberleri e-postanıza da gelir.': 'Les nouvelles de cette réservation vous parviennent aussi par e-mail.',
   'Bu tarayıcı bildirim desteklemiyor. iPhone\'da önce “Ana ekrana ekle” ile kurun.': 'Ce navigateur ne prend pas en charge les notifications. Sur iPhone, installez d’abord l’application via « Sur l’écran d’accueil ».',

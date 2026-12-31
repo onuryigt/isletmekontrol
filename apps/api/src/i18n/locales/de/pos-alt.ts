@@ -889,6 +889,7 @@ const sozluk: Record<string, string> = {
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "Der Betrag hat sich geändert, Ihre Bestellung wurde nicht gesendet. Prüfen Sie den neuen Betrag und senden Sie erneut.",
   "Bahşiş hesap tutarını aşamaz.": "Das Trinkgeld darf nicht höher als die Rechnung sein.",
   "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "Bei dieser Zahlung ist kein Trinkgeld möglich. Entfernen Sie es und versuchen Sie es erneut.",
+  "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Die Bestellung wird vom Personal bestätigt. Bitte zahlen Sie an der Kasse.",
 };
 
 export default sozluk;
