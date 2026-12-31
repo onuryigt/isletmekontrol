@@ -1,6 +1,6 @@
 /**
  * Müşteri uygulamasının ayarları tek yerde. Kayıt yerleri değişmez: bahşiş ve
- * yükleme tutarları işletmenin satış ekranı ayarında, gel-al ve görsel şubenin
+ * yükleme tutarları işletmenin satış ekranı ayarında; gel-al, eve servis ve görsel şubenin
  * uygulama menüsünde durur; burada aynı uçlardan okunup yazılır.
  */
 import { Alert, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
@@ -41,7 +41,7 @@ function MoneyChoices({ data, onDirty }: { data: PosSettingsAdmin; onDirty(dirty
   );
 }
 
-interface BranchApp { pickup: boolean; hideImages: boolean }
+interface BranchApp { pickup: boolean; /** Eski sunucuda yoktur; satır gösterilmez. */ delivery?: boolean; hideImages: boolean }
 
 function BranchChoices({ branches }: { branches: { id: string; name: string }[] }) {
   const [picked, setPicked] = useState('');
@@ -65,6 +65,10 @@ function BranchChoices({ branches }: { branches: { id: string; name: string }[] 
         <ErrorAlert error={q.error ?? save.error} />
         {q.data && <>
           {row(t('Uygulamadan gel-al siparişi al'), q.data.pickup, { pickup: !q.data.pickup })}
+          {q.data.delivery !== undefined && <>
+            {row(t('Uygulamadan eve servis siparişi al'), q.data.delivery, { delivery: !q.data.delivery })}
+            {q.data.delivery && <Typography variant="body2" color="text.secondary">{t('Teslimat bölgeleri, ücretleri ve en az sepet paket servisten gelir. Uygulamadaki gel-al indirimi eve serviste geçmez.')} <Link to="/panel/satis-ekrani/paket/bolgeler">{t('Teslimat bölgeleri')}</Link></Typography>}
+          </>}
           {row(t('Uygulamada görselleri göster'), !q.data.hideImages, { hideImages: !q.data.hideImages })}
         </>}
       </Stack>

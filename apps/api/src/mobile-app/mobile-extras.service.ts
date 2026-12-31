@@ -689,8 +689,7 @@ export class MobileExtrasService {
       const tickets = new Map((await tx.posTicket.findMany({ where: { id: { in: rows.map((r) => r.ticketId) } }, select: { id: true, number: true, status: true, total: true } })).map((t) => [t.id, t]));
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true } })).map((m) => [m.id, `${m.name} · ${m.code}`]));
       const branches = new Map((await tx.branch.findMany({ where: { businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
-      const homes = new Set((await tx.posDelivery.findMany({ where: { id: { in: rows.flatMap((r) => r.deliveryId ?? []) }, channel: 'DELIVERY' }, select: { id: true } })).map((d) => d.id));
-      return { items: rows.map((r) => ({ ...r, delivery: !!r.deliveryId && homes.has(r.deliveryId), memberName: names.get(r.memberId) ?? '–', branchName: branches.get(r.branchId) ?? '–', ticketNumber: tickets.get(r.ticketId)?.number ?? null, ticketStatus: tickets.get(r.ticketId)?.status ?? null, total: tickets.get(r.ticketId)?.total ?? null })) };
+      return { items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: branches.get(r.branchId) ?? '–', ticketNumber: tickets.get(r.ticketId)?.number ?? null, ticketStatus: tickets.get(r.ticketId)?.status ?? null, total: tickets.get(r.ticketId)?.total ?? null })) };
     });
   }
 

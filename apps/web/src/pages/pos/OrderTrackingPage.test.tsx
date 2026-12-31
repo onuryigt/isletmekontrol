@@ -85,6 +85,7 @@ it('kısmen ödenen açık hesapta kalan tutarı yazar; ödenmiş ya da hiç öd
   vi.stubGlobal('fetch', fetch);
   open();
   expect((await screen.findByText('Kalan')).parentElement).toHaveTextContent(/74[,.]00/);
+  expect(screen.getByText('Kalan').nextElementSibling).toHaveAttribute('dir', 'ltr');
   for (const paid of [/^Ödenen.*0[,.]00/, /99[,.]00/]) {
     fireEvent.click(screen.getByText('Fişi yenile'));
     await waitFor(() => expect(screen.getByText('Ödenen').parentElement).toHaveTextContent(paid));
