@@ -45,7 +45,7 @@ export interface Extras {
   /** Sunucu ürün ve servis puanını ayrı alıyor; eski sunucuda alan yoktur. */
   rateParts?: boolean;
   ratings: { id: string; kind: 'VISIT' | 'ORDER'; refId: string; stars: number; comment: string | null; reply: string | null; repliedAt: string | null; createdAt: string }[];
-  orders: { id: string; provider?: string | null; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; delivery?: boolean; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
+  orders: { id: string; provider?: string | null; /** Eski sunucuda yoktur. */ branchId?: string; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; delivery?: boolean; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
   rateWindowDays: number;
 }
 type ProgramType = 'STAMP' | 'POINTS' | 'DISCOUNT';
@@ -429,14 +429,15 @@ function PickupMenu({ session, branchId, payMode, place, on }: { session: string
 }
 
 /** Gel-al ve eve servis: şube seçilir, masa gerekmez; şube paket panosunda onaylar, hazır olunca ya da yola çıkınca bildirim gelir. */
-function PickupSection({ session, token, fakePay }: { session: string; token: string; fakePay: boolean }) {
+function PickupSection({ session, token, fakePay, last }: { session: string; token: string; fakePay: boolean; /** Üyenin son gel-al ya da eve servis siparişi. */ last?: Extras['orders'][number] }) {
   const { api } = useSession();
   const list = useQuery({ queryKey: ['uye-subeler', token], retry: false, enabled: !!token, queryFn: () => api.get<{ items: BranchItem[] }>('/mobile-app/branches', { account: false, headers: { 'x-app-token': token } }) });
   const [branchId, setBranchId] = useState('');
   const [selectedMode, setPayMode] = useState<'CASHIER' | 'APP'>('CASHIER');
   const payMode = fakePay ? selectedMode : 'CASHIER';
   const [open, setOpen] = useState(false);
-  const [wantsHome, setHome] = useState(false);
+  const [chosenHome, setHome] = useState<boolean>();
+  const wantsHome = chosenHome ?? !!last?.delivery;
   /** Menü açıkken adres değiştiriliyor: sepet durur. */
   const [changing, setChanging] = useState(false);
   const [sending, setSending] = useState(false);
@@ -450,7 +451,11 @@ function PickupSection({ session, token, fakePay }: { session: string; token: st
   // Şube bu arada eve servisi kapattıysa üye boş listede kalmaz.
   const home = wantsHome && delivers;
   const branches = all.filter((b) => (home ? b.delivery : b.pickup !== false));
-  const picked = branches.some((b) => b.id === branchId) ? branchId : '';
+  // Üye seçmediyse tek şube ya da son sipariş verdiği şube hazır gelir; o şube şimdi kapalıysa kendi seçer.
+  const usual = branches.find((b) => b.id === last?.branchId && !(b.state.known && !b.state.open));
+  const picked = branches.some((b) => b.id === branchId) ? branchId : branches.length === 1 ? branches[0]!.id : !branchId && usual ? usual.id : '';
+  /** Menü açılınca seçim sabitlenir: sipariş geçmişi yenilense de şube değişmez. */
+  const start = () => { setBranchId(picked); setHome(home); setOpen(true); };
   return (
     <SectionCard title={delivers ? t('Gel-al ve eve servis') : t('Gel-al siparişi')} subtitle={home ? t('Siparişiniz adresinize gelir; yola çıkınca bildirim alırsınız.') : t('Masaya oturmadan sipariş verin; hazır olunca bildirim gelir, şubeden alırsınız.')}>
       <Stack spacing={1.5} data-tour="k-mobil-gelal">
@@ -461,7 +466,7 @@ function PickupSection({ session, token, fakePay }: { session: string; token: st
               <ToggleButton value>{t('Eve servis')}</ToggleButton>
             </ToggleButtonGroup>
           )}
-          <TextField select label={t('Şube')} value={picked} onChange={(e) => { setBranchId(e.target.value); setPlace(undefined); }} disabled={!branches.length} helperText={list.isSuccess && !branches.length ? t('Şube bilgisi yok.') : undefined}>
+          <TextField select label={t('Şube')} value={picked} onChange={(e) => { setBranchId(e.target.value); setPlace(undefined); }} disabled={!branches.length} helperText={list.isSuccess && !branches.length ? t('Şube bilgisi yok.') : branches.length > 1 && picked && picked === usual?.id && !branchId ? t('Son sipariş verdiğiniz şube') : undefined}>
             {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}{b.state.known && !b.state.open ? t(' (kapalı)') : ''}</MenuItem>)}
           </TextField>
           <ToggleButtonGroup exclusive size="small" value={payMode} onChange={(_, v) => v && setPayMode(v)} aria-label={home ? t('Eve servis ödemesi') : t('Gel-al ödemesi')}>
@@ -469,8 +474,8 @@ function PickupSection({ session, token, fakePay }: { session: string; token: st
             {fakePay && <ToggleButton value="APP">{t('Uygulamadan öde')}</ToggleButton>}
           </ToggleButtonGroup>
           {payMode === 'APP' && fakePay && <Alert severity="warning">{t('Deneme kipi: gerçek tahsilat yapılmaz.')}</Alert>}
-          {home ? picked && <DeliveryAddressForm key={picked} session={session} branchId={picked} last={place?.delivery} onReady={(p) => { setPlace(p); setFee(undefined); setOpen(true); }} />
-            : <Button variant="contained" disabled={!picked} onClick={() => { setPlace(undefined); setOpen(true); }}>{t('Menüyü aç')}</Button>}
+          {home ? picked && <DeliveryAddressForm key={picked} session={session} branchId={picked} last={place?.delivery} onReady={(p) => { setPlace(p); setFee(undefined); start(); }} />
+            : <Button variant="contained" disabled={!picked} onClick={() => { setPlace(undefined); start(); }}>{t('Menüyü aç')}</Button>}
         </>}
         {open && <>
           {place && (changing
@@ -512,7 +517,7 @@ export function OrderSection({ session, extras, fakePay, appToken = '' }: { sess
           {token && <><TableMenu session={session} menuToken={token} payMode={payMode} onLinked={onLinked} /><Button onClick={() => { setToken(''); setRaw(''); }}>{t('Başka masa')}</Button></>}
         </Stack>
       </SectionCard>
-      <PickupSection session={session} token={appToken} fakePay={fakePay} />
+      <PickupSection session={session} token={appToken} fakePay={fakePay} last={extras.orders.find((o) => o.kind === 'PICKUP')} />
       {extras.orders.length > 0 && (
         <SectionCard title={t('Uygulama siparişlerim')}>
           <Stack spacing={1.5} role="list" aria-label={t('Uygulama siparişlerim')}>

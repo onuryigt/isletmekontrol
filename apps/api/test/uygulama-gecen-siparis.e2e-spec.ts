@@ -32,6 +32,9 @@ describe('Üye uygulamasında geçen siparişler', () => {
       [2, [[k.a.item, 2, 'Az şekerli']]],
       [1, [[k.a.item, 1, undefined]]],
     ]);
+    // Ekran son sipariş verilen şubeyi hazır seçer.
+    const extras = (await k.http().get('/mobile-app/extras').set(m.h).expect(200)).body;
+    expect(extras.orders[0]).toMatchObject({ kind: 'PICKUP', branchId: k.a.branchId });
     expect(await past(await k.member('Yabancı'))).toEqual({ items: [] });
     await k.http().get('/mobile-app/orders/again').expect(401);
   });

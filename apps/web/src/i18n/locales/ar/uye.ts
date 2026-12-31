@@ -168,6 +168,7 @@ const dict: Dictionary = {
   'Size en yakın şube': 'أقرب فرع إليك',
   'Size en yakın üstte.': 'الأقرب أولًا.',
   'Son gün: {tarih}': 'آخر يوم: {tarih}',
+  'Son sipariş verdiğiniz şube': 'الفرع الذي طلبت منه آخر مرة',
   'Sonucu beklenen ödemeler': 'مدفوعات بانتظار النتيجة',
   'Sonucu bekleniyor': 'بانتظار النتيجة',
   'Süresi doldu (puan iade)': 'منتهي الصلاحية (أُعيدت النقاط)',

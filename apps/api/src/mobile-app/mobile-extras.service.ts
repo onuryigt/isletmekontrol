@@ -253,7 +253,7 @@ export class MobileExtrasService {
         ratings: ratings.map((r) => ({ id: r.id, kind: r.kind, refId: r.refId, stars: r.stars, productStars: r.productStars, serviceStars: r.serviceStars, comment: r.comment, reply: r.reply, repliedAt: r.repliedAt, createdAt: r.createdAt })),
         orders: orders.map((o) => {
           const t = tickets.get(o.ticketId);
-          return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, delivery: toAddress(o.deliveryId ? deliveries.get(o.deliveryId) : null), total: t?.total ?? null, payMode: o.payMode, provider: o.paymentId ? providers.get(o.paymentId) ?? null : null, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
+          return { id: o.id, branchId: o.branchId, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, delivery: toAddress(o.deliveryId ? deliveries.get(o.deliveryId) : null), total: t?.total ?? null, payMode: o.payMode, provider: o.paymentId ? providers.get(o.paymentId) ?? null : null, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
         }),
         rateWindowDays: RATE_WINDOW_DAYS,
         /** Sunucu ürün ve servis puanını ayrı alıyor. */

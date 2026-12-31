@@ -8,3 +8,7 @@
 - Zorunlu ad açıkken nota yazılan "Ad: …" taşınmaz, üyenin kendi notu kalır.
 - Ekran o menüde en az bir ürünü verilebilen ilk üç sepeti gösterir. Verilemeyen ürünler eklenmez ve adlarıyla söylenir.
 - Uç yoksa (eski sunucu) ya da okunamazsa bölüm çıkmaz, menü açılır.
+
+## Son sipariş verilen şube
+
+`GET /mobile-app/extras` yanıtındaki `orders[]` satırına `branchId` eklendi. Ekran gel-al ve eve serviste son siparişin türünü ve şubesini hazır seçer; üye değiştirebilir. Tek şube varsa o seçilir. Şube şimdi kapalıysa, artık sipariş almıyorsa ya da sunucu `branchId` göndermiyorsa üye kendi seçer. Menü açılınca seçim sabitlenir.
