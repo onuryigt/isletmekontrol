@@ -188,6 +188,8 @@ describe('Kasada sadakat', () => {
     expect(screen.getByText(/Altın için 25/)).toBeVisible();
     expect(screen.getByText(/İşlem sonrası/)).toHaveTextContent('250 puan');
     expect(screen.getByRole('button', { name: /Su ·/ })).toBeDisabled();
+    // Pencere açılırken gelen dokunuş sayılmaz (0,75 sn).
+    await act(() => new Promise((done) => setTimeout(done, 850)));
     await userEvent.click(screen.getByRole('button', { name: /puanla öde/ }));
     expect(pay).toHaveBeenCalledWith({ lineId: 'a', amount: 900 });
   });

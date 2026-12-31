@@ -35,8 +35,13 @@ describe('paketler nerede bekliyor', () => {
       timeline = (SELECT jsonb_agg(e || jsonb_build_object('at', to_char(base + make_interval(mins => CASE e->>'action' WHEN 'prepared' THEN 11 WHEN 'handover' THEN 13 + wait ELSE 0 END), 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))) FROM jsonb_array_elements(d.timeline) e)
       FROM (SELECT id, date_trunc('second', created_at) - interval '3 hours' AS base, CASE WHEN id = ANY($1::uuid[]) THEN 30 ELSE 0 END AS wait FROM pos_deliveries WHERE id = ANY($2::uuid[])) x WHERE x.id = d.id`, [ids.slice(17), ids]);
     const r = await read();
-    expect(r).toMatchObject({ packages: 22, skipped: 0, usual: 23, slow: { count: 5, average: 53 }, main: 'WAIT', zone: null });
+    expect(r).toMatchObject({ packages: 22, skipped: 0, usual: 23, slow: { count: 5, minutes: 53 }, main: 'WAIT', zone: null });
     expect(r.stages).toEqual([{ key: 'ACCEPT', usual: 1, slow: 1 }, { key: 'KITCHEN', usual: 10, slow: 10 }, { key: 'WAIT', usual: 2, slow: 32 }, { key: 'ROAD', usual: 10, slow: 10 }]);
+
+    // Teslim edilemeyip yeniden yola çıkan paket ilk çıkışında yola çıkmış sayılır.
+    await db.query(`UPDATE pos_deliveries SET timeline = timeline || jsonb_build_array(jsonb_build_object('action', 'prepared', 'at', to_char(completed_at - interval '2 minutes', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+      jsonb_build_object('action', 'handover', 'at', to_char(completed_at - interval '1 minute', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))) WHERE id = ANY($1::uuid[])`, [ids.slice(0, 17)]);
+    expect((await read()).stages).toEqual(r.stages);
 
     await db.query(`UPDATE pos_deliveries SET timeline = (SELECT jsonb_agg(CASE WHEN e->>'action' = 'approve' THEN e || '{"timeSource":"CHOSEN"}' ELSE e END) FROM jsonb_array_elements(timeline) e) WHERE id = $1`, [ids[21]]);
     await db.query(`UPDATE pos_deliveries SET timeline = (SELECT jsonb_agg(e) FROM jsonb_array_elements(timeline) e WHERE e->>'action' <> 'prepared') WHERE id = $1`, [ids[0]]);

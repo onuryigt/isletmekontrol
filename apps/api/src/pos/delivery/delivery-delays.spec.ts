@@ -11,7 +11,7 @@ const usual = (n: number) => Array.from({ length: n }, () => trip([1, 12, 2, 15]
 describe('paketler nerede bekliyor', () => {
   it('uzun süren dörtte birde fazladan süreyi aşamasına yazar', () => {
     const r = delaysOf([...usual(24), ...Array.from({ length: 8 }, () => trip([1, 14, 22, 16], 19, 'Uzak'))]);
-    expect(r).toMatchObject({ packages: 32, skipped: 0, usual: 30, slow: { count: 8, average: 53, from: 53 }, main: 'WAIT' });
+    expect(r).toMatchObject({ packages: 32, skipped: 0, usual: 30, slow: { count: 8, minutes: 53, from: 53 }, main: 'WAIT' });
     expect(r.stages).toEqual([
       { key: 'ACCEPT', usual: 1, slow: 1 }, { key: 'KITCHEN', usual: 12, slow: 14 }, { key: 'WAIT', usual: 2, slow: 22 }, { key: 'ROAD', usual: 15, slow: 16 }]);
     expect(r.hours).toEqual({ from: 19, to: 20, count: 8 });
@@ -26,6 +26,11 @@ describe('paketler nerede bekliyor', () => {
   it('gecikme her saate ve bölgeye yayılmışsa yer göstermez', () => {
     const r = delaysOf([...usual(24), ...Array.from({ length: 8 }, () => trip([1, 40, 2, 15]))]);
     expect(r).toMatchObject({ main: 'KITCHEN', hours: null, zone: null });
+  });
+
+  it('unutulup saatler sonra basılan tek adım gecikme sayılmaz', () => {
+    for (const late of [[1, 12, 2, 720], [1, 720, 2, 15], [1, 12, 720, 15]] as [number, number, number, number][])
+      expect(delaysOf([...usual(40), trip(late)])).toMatchObject({ packages: 41, slow: { minutes: 30 }, main: null, hours: null, zone: null });
   });
 
   it('gece yarısını aşan yoğunluğu bulur', () => {

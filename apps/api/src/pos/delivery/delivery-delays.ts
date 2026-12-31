@@ -22,7 +22,6 @@ const NOTABLE = 10;
 const SHARE = 0.5;
 const LIFT = 1.5;
 
-const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 function median(v: number[]) {
   const s = [...v].sort((a, b) => a - b);
   const m = s.length >> 1;
@@ -35,7 +34,7 @@ export interface Delays {
   skipped: number;
   /** Öteki paketlerin olağan süresi (dakika); az pakette boş. */
   usual: number | null;
-  slow: { count: number; average: number; from: number } | null;
+  slow: { count: number; minutes: number; from: number } | null;
   stages: { key: Stage; usual: number; slow: number }[];
   /** Fazladan sürenin en çoğu burada; fark küçükse boş. */
   main: Stage | null;
@@ -56,15 +55,16 @@ export function delaysOf(trips: Trip[]): Delays {
   const sorted = known.sort((a, b) => b.total - a.total);
   const slow = sorted.slice(0, Math.floor(sorted.length / 4));
   const rest = sorted.slice(slow.length);
-  const raw = STAGES.map((key, i) => ({ key, usual: median(rest.map((t) => t.steps[i])), slow: mean(slow.map((t) => t.steps[i])) }));
+  const raw = STAGES.map((key, i) => ({ key, usual: median(rest.map((t) => t.steps[i])), slow: median(slow.map((t) => t.steps[i])) }));
   const usual = median(rest.map((t) => t.total));
-  const average = mean(slow.map((t) => t.total));
+  // Ortanca: basmayı unutup saatler sonra kapatılan tek paket bütün sonucu değiştirmez.
+  const minutes = median(slow.map((t) => t.total));
   const out: Delays = {
     ...base, usual: Math.round(usual),
-    slow: { count: slow.length, average: Math.round(average), from: Math.round(slow.at(-1)!.total) },
+    slow: { count: slow.length, minutes: Math.round(minutes), from: Math.round(slow.at(-1)!.total) },
     stages: raw.map((s) => ({ key: s.key, usual: Math.round(s.usual), slow: Math.round(s.slow) })), main: null, hours: null, zone: null,
   };
-  if (average - usual < NOTABLE) return out;
+  if (minutes - usual < NOTABLE) return out;
   out.main = raw.reduce((a, b) => (b.slow - b.usual > a.slow - a.usual ? b : a)).key;
   const dense = (inside: (t: Trip) => boolean) => {
     const count = slow.filter(inside).length;
@@ -86,16 +86,16 @@ export function delaysOf(trips: Trip[]): Delays {
 export async function deliveryDelays(tx: Tx, s: BranchScope, access: Access, q: { courier?: string; from?: string; to?: string }) {
   const range = await rangeOf(tx, s, access, q.from, q.to);
   checkCourier(q.courier);
-  // Saati müşterinin seçtiği ileri tarihli sipariş bilerek bekletilir. Adım geri alınıp yinelendiyse son kayıt geçer.
-  const step = (action: string) => Prisma.sql`max((e->>'at')::timestamptz) FILTER (WHERE e->>'action' = ${action})`;
+  // Saati müşterinin seçtiği ileri tarihli sipariş bilerek bekletilir. Yeniden yola çıkan paket ilk çıkışında yola çıkmıştır; ondan önceki son "hazır" geçer.
   const trips = await tx.$queryRaw<Trip[]>(Prisma.sql`
     SELECT d.created_at AT TIME ZONE 'UTC' AS created, d.accepted_at AT TIME ZONE 'UTC' AS accepted, p.ready, p.left, d.completed_at AT TIME ZONE 'UTC' AS done,
       EXTRACT(HOUR FROM d.created_at AT TIME ZONE 'UTC' AT TIME ZONE ${s.timezone})::int AS hour, d.zone_name AS zone
     FROM pos_deliveries d
     JOIN pos_tickets t ON t.id = d.ticket_id AND t.account_id = d.account_id
     LEFT JOIN pos_courier_shifts c ON c.id = d.shift_id AND c.account_id = d.account_id
-    CROSS JOIN LATERAL (SELECT ${step('prepared')} AS ready, ${step('handover')} AS left, bool_or(e->>'timeSource' = 'CHOSEN') AS chosen
-      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.timeline) = 'array' THEN d.timeline ELSE '[]'::jsonb END) e) p
+    CROSS JOIN LATERAL (SELECT max(e.at) FILTER (WHERE e.action = 'prepared' AND e.at <= e.first) AS ready, max(e.first) AS left, bool_or(e.source = 'CHOSEN') AS chosen
+      FROM (SELECT e->>'action' AS action, e->>'timeSource' AS source, (e->>'at')::timestamptz AS at, min((e->>'at')::timestamptz) FILTER (WHERE e->>'action' = 'handover') OVER () AS first
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.timeline) = 'array' THEN d.timeline ELSE '[]'::jsonb END) e) e) p
     WHERE ${closedIn(s, range)} ${q.courier ? Prisma.sql`AND ${KEY} = ${q.courier}` : Prisma.empty} AND p.chosen IS NOT TRUE`);
   return { from: range.fromDay, to: range.toDay, ...delaysOf(trips) };
 }
