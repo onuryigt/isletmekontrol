@@ -422,6 +422,7 @@ const sozluk: Record<string, string> = {
   "Kendi giriş-çıkış kaydınızı değiştiremezsiniz.": "You cannot change your own attendance record.",
   "Kendi izin talebinizi onaylayamazsınız.": "You cannot approve your own leave request.",
   'Vardiya bu arada değişti ya da başladı. Sayfayı yenileyip yeniden deneyin.': 'The shift has changed or started in the meantime. Refresh the page and try again.',
+  "Taslaklar bu arada değişti. Yenilenen özete bakıp yeniden onaylayın.": "The drafts changed in the meantime. Check the updated summary and approve again.",
   'Vardiya devri yalnız onayla birlikte yapılır.': 'Shifts can only be handed over together with an approval.',
   'Aynı vardiya iki kez yazılmış.': 'The same shift is listed twice.',
   "Kendi izninizi iptal edemezsiniz.": "You cannot cancel your own leave.",

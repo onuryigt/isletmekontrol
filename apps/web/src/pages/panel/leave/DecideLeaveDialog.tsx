@@ -14,13 +14,14 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import type { Leave } from '../../../api/types';
 import { ErrorAlert } from '../../../components/common';
 import { ShiftIssueBox } from '../../../components/ShiftIssues';
 import { fmtDay, LEAVE_TYPE_LABEL } from '../../../lib/format';
-import { LEAVE_KEYS, openGaps, useLeaveImpact, type FreedShift, type LeaveImpact } from '../../../lib/leaveTerms';
+import { LEAVE_KEYS, useLeaveImpact, type FreedShift, type LeaveImpact } from '../../../lib/leaveTerms';
 import { useAccountMutation } from '../../../lib/queries';
-import { hoursText, shiftWarningConflict } from '../../../lib/shiftIssues';
+import { blockingIssues, hoursText, shiftWarningConflict, warningIssues } from '../../../lib/shiftIssues';
 import { leaveRange } from '../../staff/MyLeavePage';
 import { t } from '../../../i18n';
 
@@ -34,21 +35,22 @@ export function DecideLeaveDialog({ deciding, onClose, onDone }: { deciding: Dec
   const [note, setNote] = useState('');
   const [picks, setPicks] = useState<Record<string, string>>({});
   // Yetenek bayrağı: eski sunucuda uç yoksa pencere bugünkü gibi çalışır.
-  const impact = useLeaveImpact(leave.id, approve && !!leave.shiftConflicts);
+  const impact = useLeaveImpact(leave.id, approve && !!leave.shiftConflicts, picks);
   const decide = useAccountMutation((api, body: object) => api.post<Decided>(`/leaves/${leave.id}/decide`, body), LEAVE_KEYS);
   const needsReason = !approve && !!leave.rejectReasonRequired;
   const warned = shiftWarningConflict(decide.error);
+  const chosen = Object.values(picks).some(Boolean);
+  const blocked = (impact.data?.shifts ?? []).some((s) => blockingIssues(s.candidates.find((c) => c.membershipId === picks[s.id])?.warnings ?? []).length);
+  // Son seçimle hesap gelmeden onay verilmez: görülen uyarı kaydedilenin uyarısı olmalı.
+  const unsettled = chosen && (!impact.data || impact.isPlaceholderData);
 
   const submit = () => {
     const cover = (impact.data?.shifts ?? [])
       .filter((s) => picks[s.id])
-      .map((s) => ({
-        shiftId: s.id,
-        membershipId: picks[s.id],
-        ...(warned || s.candidates.find((c) => c.membershipId === picks[s.id])?.warnings.length ? { allowWarnings: true } : {}),
-      }));
+      .map((s) => ({ shiftId: s.id, membershipId: picks[s.id] }));
+    const seen = (warned && decide.error instanceof ApiError && (decide.error.details as { warningKey?: string } | null)?.warningKey) || impact.data?.warningKey;
     decide.mutate(
-      { decision, note: note.trim() || undefined, ...(cover.length ? { cover } : {}) },
+      { decision, note: note.trim() || undefined, ...(cover.length ? { cover, ...(seen ? { warningKey: seen } : {}) } : {}) },
       { onSuccess: (r) => { onDone(approve ? (r?.keptShifts?.length ?? 0) : 0); onClose(); } },
     );
   };
@@ -67,8 +69,10 @@ export function DecideLeaveDialog({ deciding, onClose, onDone }: { deciding: Dec
             <Typography variant="body2" color="text.secondary">{t('Vardiyalara bakılıyor…')}</Typography>
           </Stack>
         )}
+        {chosen && <ErrorAlert error={impact.error} onRetry={() => void impact.refetch()} />}
         {impact.data && (
           <ImpactPart
+            leave={leave}
             impact={impact.data}
             picks={picks}
             onPick={(id, who) => {
@@ -96,7 +100,7 @@ export function DecideLeaveDialog({ deciding, onClose, onDone }: { deciding: Dec
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" color={approve ? 'success' : 'error'} disabled={decide.isPending || (needsReason && !note.trim())} onClick={submit}>
+        <Button variant="contained" color={approve ? 'success' : 'error'} disabled={decide.isPending || unsettled || blocked || (needsReason && !note.trim())} onClick={submit}>
           {!approve ? t('Reddet') : warned ? t('Yine de onayla') : t('Onayla')}
         </Button>
       </DialogActions>
@@ -104,16 +108,17 @@ export function DecideLeaveDialog({ deciding, onClose, onDone }: { deciding: Dec
   );
 }
 
-function ImpactPart({ impact, picks, onPick }: { impact: LeaveImpact; picks: Record<string, string>; onPick(shiftId: string, membershipId: string): void }) {
+function ImpactPart({ leave, impact, picks, onPick }: { leave: Leave; impact: LeaveImpact; picks: Record<string, string>; onPick(shiftId: string, membershipId: string): void }) {
   if (!impact.shifts.length) return null;
   const more = impact.shiftCount - impact.shifts.length;
-  const gaps = openGaps(impact, picks);
+  const { gaps } = impact;
+  const title = impact.shifts.every((s) => s.partial) ? t('İzin saatine düşen vardiyalar') : t('Onaylarsanız boşalan vardiyalar');
   return (
-    <Box component="section" aria-label={t('Onaylarsanız boşalan vardiyalar')} sx={{ mb: 2.5 }}>
-      <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('Onaylarsanız boşalan vardiyalar')}</Typography>
+    <Box component="section" aria-label={title} sx={{ mb: 2.5 }}>
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>{title}</Typography>
       <Stack spacing={1.5}>
         {impact.shifts.map((s) => (
-          <ShiftRow key={s.id} shift={s} picked={picks[s.id] ?? ''} onPick={(who) => onPick(s.id, who)} />
+          <ShiftRow key={s.id} leave={leave} shift={s} picked={picks[s.id] ?? ''} onPick={(who) => onPick(s.id, who)} />
         ))}
       </Stack>
       {more > 0 && (
@@ -137,8 +142,10 @@ function ImpactPart({ impact, picks, onPick }: { impact: LeaveImpact; picks: Rec
   );
 }
 
-function ShiftRow({ shift: s, picked, onPick }: { shift: FreedShift; picked: string; onPick(membershipId: string): void }) {
+function ShiftRow({ leave, shift: s, picked, onPick }: { leave: Leave; shift: FreedShift; picked: string; onPick(membershipId: string): void }) {
   const chosen = s.candidates.find((c) => c.membershipId === picked);
+  const blocks = blockingIssues(chosen?.warnings ?? []);
+  const warnings = warningIssues(chosen?.warnings ?? []);
   const label = `${fmtDay(`${s.day}T12:00:00`)} ${s.start}–${s.end}`;
   return (
     <Box>
@@ -146,6 +153,9 @@ function ShiftRow({ shift: s, picked, onPick }: { shift: FreedShift; picked: str
         <Box>
           <Typography>{label}</Typography>
           <Typography variant="body2" color="text.secondary">{s.branchName}</Typography>
+          {s.partial && leave.startTime && leave.endTime && (
+            <Typography variant="body2" color="text.secondary">{t('Yalnız {saat} boşalır; vardiya {ad} üzerinde kalır.', { saat: `${leave.startTime}–${leave.endTime}`, ad: leave.personName })}</Typography>
+          )}
         </Box>
         {s.candidates.length > 0 ? (
           <TextField
@@ -154,7 +164,7 @@ function ShiftRow({ shift: s, picked, onPick }: { shift: FreedShift; picked: str
             label={t('Yerine')}
             value={picked}
             onChange={(e) => onPick(e.target.value)}
-            sx={{ width: { xs: '100%', sm: 260 } }}
+            sx={{ width: { xs: '100%', sm: 260 }, '& .MuiSelect-select.MuiSelect-select': { minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center' } }}
             slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, renderValue: () => chosen?.personName ?? t('Şimdilik kimse'), SelectDisplayProps: { 'aria-label': t('{vardiya} yerine', { vardiya: label }) } } }}
           >
             <MenuItem value="">{t('Şimdilik kimse')}</MenuItem>
@@ -177,9 +187,14 @@ function ShiftRow({ shift: s, picked, onPick }: { shift: FreedShift; picked: str
           s.canCover && <Typography variant="body2" color="text.secondary">{t('Bu saatte uygun kişi yok')}</Typography>
         )}
       </Stack>
-      {!!chosen?.warnings.length && (
+      {blocks.length > 0 && (
         <Box sx={{ mt: 1 }}>
-          <ShiftIssueBox tone="warn" title={t('Kaydetmeden önce bakın')} issues={chosen.warnings} />
+          <ShiftIssueBox tone="block" title={t('Bu seçimle yazılamaz')} issues={blocks} />
+        </Box>
+      )}
+      {warnings.length > 0 && (
+        <Box sx={{ mt: 1 }}>
+          <ShiftIssueBox tone="warn" title={t('Kaydetmeden önce bakın')} issues={warnings} />
         </Box>
       )}
     </Box>

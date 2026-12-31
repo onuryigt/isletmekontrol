@@ -43,7 +43,10 @@ export function RecurringAttention({ branchId, manyBranches }: { branchId: strin
   const qc = useQueryClient();
   const d = useRecurringAttention({ branchId }).data;
   const [all, setAll] = useState(false);
-  const [fixing, setFixing] = useState<RecurringAttentionItem | null>(null);
+  const [chosen, setFixing] = useState<RecurringAttentionItem | null>(null);
+  // Tutar bu arada değiştiyse pencere listeyle birlikte yenilenir; yeniden denemek eski tutarı göndermez.
+  const now = chosen && d?.items?.find((i) => i.id === chosen.id);
+  const fixing = now?.drift ? now : chosen;
   const save = useAccountMutation((api, i: RecurringAttentionItem) => api.patch(`/finance/recurring-costs/${i.id}`, { amount: i.drift!.actual, expectedAmount: i.drift!.planned }), FINANCE_INVALIDATE);
   if (!d?.items?.length) return null;
   const rows = all ? d.items : d.items.slice(0, FIRST);

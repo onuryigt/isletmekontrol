@@ -6,8 +6,9 @@
  */
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
+import { ApiError } from '../../api/client';
 import type { Shift, ShiftWeekSummary } from '../../api/types';
 import { useSession } from '../../lib/session';
 import { errorText } from '../../components/common';
@@ -23,6 +24,8 @@ export interface ApprovePreview {
   weekStart: string;
   /** Önizlemeye giren taslaklar; onay bunlarla gönderilir. */
   draftIds: string[];
+  /** Taslakların önizlemedeki hâli; onayla geri gider. */
+  stamp?: string;
   shifts: number;
   openShifts: number;
   people: { membershipId: string; personName: string; shifts: number; minutes: number }[];
@@ -121,7 +124,7 @@ function Body({ p, warned, hold, onHold, busy }: { p: ApprovePreview; warned: Ap
   );
 }
 
-export function ApproveDraftsDialog({ range, count, busy, error, onApprove, onClose }: { range: ApproveRange; count: number; busy: boolean; error: unknown; onApprove(draftIds: string[] | undefined): void; onClose(): void }) {
+export function ApproveDraftsDialog({ range, count, busy, error, onApprove, onClose }: { range: ApproveRange; count: number; busy: boolean; error: unknown; onApprove(draftIds: string[] | undefined, stamp?: string): void; onClose(): void }) {
   const first = usePreview(range, undefined, true);
   const [hold, setHold] = useState(false);
   const warned = first.data?.warned ?? [];
@@ -129,6 +132,15 @@ export function ApproveDraftsDialog({ range, count, busy, error, onApprove, onCl
   const second = usePreview(range, kept, hold && !!kept);
   const q = hold ? second : first;
   const p = q.data ?? first.data;
+  const changed = error instanceof ApiError && error.code === 'DRAFTS_CHANGED';
+  const [refetch, refetchKept] = [first.refetch, second.refetch];
+  useEffect(() => {
+    if (!changed) return;
+    void refetch();
+    if (hold) void refetchKept();
+    // Yalnız yeni hatada yenilenir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changed, error]);
   const total = p ? p.shifts + p.openShifts : count;
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="draft-approve-title">
@@ -158,7 +170,7 @@ export function ApproveDraftsDialog({ range, count, busy, error, onApprove, onCl
         <Button onClick={onClose} disabled={busy}>
           {t('Vazgeç')}
         </Button>
-        <Button variant="contained" disabled={busy || (q.isFetching && !q.error) || !total} onClick={() => onApprove(hold ? kept : p?.draftIds)}>
+        <Button variant="contained" disabled={busy || (q.isFetching && !q.error) || !total} onClick={() => onApprove(hold ? kept : p?.draftIds, q.error ? undefined : q.data?.stamp)}>
           {t('Onayla ve yayınla ({n})', { n: total })}
         </Button>
       </DialogActions>

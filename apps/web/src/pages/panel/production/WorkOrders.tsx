@@ -354,6 +354,8 @@ function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: Stoc
                   onProduce: (id, n) => {
                     if (!usable.some((r) => r.id === id)) return;
                     setRecipeId(id);
+                    // Yarı mamul, malzemenin düşeceği depoya girmeli; önceki ürünün deposu ona ait değildir.
+                    setOutputId('');
                     setQty(qtyInput(n));
                     setLotNo('');
                     setExpiry('');

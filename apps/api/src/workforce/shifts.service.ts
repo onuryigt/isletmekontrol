@@ -78,8 +78,8 @@ export interface ShiftAlternative {
 /** Bu saatlerde aynı şubede yazılabilecek, engeli olmayan kişiler. `exceptIds`: sayılmayacak vardiyalar. */
 export async function shiftAlternatives(
   tx: Tx,
-  q: { start: Date; end: Date; branch: IssueBranch; exceptMemberId: string; stationId?: string | null; exceptIds?: string[]; branches: WorkBranch[] },
-): Promise<ShiftAlternative[]> {
+  q: { start: Date; end: Date; branch: IssueBranch; exceptMemberId: string; stationId?: string | null; exceptIds?: string[]; branches: WorkBranch[]; /** Aynı pencerede seçilmiş, kaydedilmemiş devirler. */ moved?: ReadonlyMap<string, string>; /** Seçilmiş kişi: engeli çıksa ya da sıradan düşse de listede kalır. */ keep?: string },
+): Promise<(ShiftAlternative & { issues: ShiftIssue[] })[]> {
   const members = await tx.membership.findMany({
     where: { status: 'ACTIVE', shiftEnabled: true, id: { not: q.exceptMemberId } },
     include: { user: { select: { fullName: true } }, role: { select: { name: true } }, units: { select: { businessId: true, branchId: true } } },
@@ -90,14 +90,15 @@ export async function shiftAlternatives(
     .filter(({ wp }) => wp.branches.some((b) => b.id === q.branch.id))
     // Birimi olmayan (hesabın tamamında çalışan, ör. hesap sahibi) en sona.
     .map(({ m, wp }) => ({ membershipId: m.id, name: m.user.fullName, roleName: m.role.name, wide: wp.all }));
-  const all = await loadShiftIssues(tx, candidates, q.start, q.end, q.branch, q.exceptIds ?? [], q.stationId);
-  return candidates
+  const all = await loadShiftIssues(tx, candidates, q.start, q.end, q.branch, q.exceptIds ?? [], q.stationId, q.moved);
+  const list = candidates
     .map((c) => ({ c, f: all.get(c.membershipId)! }))
-    .filter(({ f }) => !blockingIssues(f.issues).length)
+    .filter(({ c, f }) => c.membershipId === q.keep || !blockingIssues(f.issues).length)
     // Önce şubenin kendi personeli, sonra hiç uyarısı olmayanlar, sonra o hafta en az planlananlar.
-    .sort((a, b) => Number(a.c.wide) - Number(b.c.wide) || a.f.issues.length - b.f.issues.length || a.f.weekMinutes - b.f.weekMinutes || a.c.name.localeCompare(b.c.name, 'tr'))
-    .slice(0, MAX_ALTERNATIVES)
-    .map(({ c, f }) => ({ membershipId: c.membershipId, personName: c.name, roleName: c.roleName, weekMinutes: f.weekMinutes, warnings: f.issues.map(replyMessage) }));
+    .sort((a, b) => Number(a.c.wide) - Number(b.c.wide) || a.f.issues.length - b.f.issues.length || a.f.weekMinutes - b.f.weekMinutes || a.c.name.localeCompare(b.c.name, 'tr'));
+  return list
+    .filter(({ c }, i) => i < MAX_ALTERNATIVES || c.membershipId === q.keep)
+    .map(({ c, f }) => ({ issues: f.issues, membershipId: c.membershipId, personName: c.name, roleName: c.roleName, weekMinutes: f.weekMinutes, warnings: f.issues.map(replyMessage) }));
 }
 
 /** İstasyon verildiyse şubenin işletmesinde ve etkin olmalı (41. aşama). */
@@ -236,7 +237,7 @@ export class ShiftsService {
 
       let alternatives: ShiftAlternative[] = [];
       if (found.issues.length) {
-        alternatives = await shiftAlternatives(tx, { start, end, branch, exceptMemberId: member.id, stationId: dto.stationId, branches });
+        alternatives = (await shiftAlternatives(tx, { start, end, branch, exceptMemberId: member.id, stationId: dto.stationId, branches })).map(({ issues: _, ...a }) => a);
       }
       return {
         ok: !found.issues.length,

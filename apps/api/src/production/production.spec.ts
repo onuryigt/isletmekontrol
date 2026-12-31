@@ -178,4 +178,10 @@ describe('eldekiyle en çok üretim', () => {
     expect(most([{ productId: 'un', need: d(3), have: d(-2) }], false)).toEqual([0, 'un']);
     expect(most([{ productId: 'un', need: d(0), have: d(0) }], false)).toEqual([10, null]);
   });
+
+  it('ihtiyacın yuvarlanması bir adet eksik göstermez; gerçekten yetmeyen adet yazılmaz', () => {
+    // Kiloda 3 adet: 50 adet 16,6667 kg, 10 kg ile tam 30 adet.
+    const most = (have: number) => Number(canMakeWith(d(50), [{ productId: 'un', need: d(16.6667), have: d(have) }], true).quantity);
+    expect([most(10), most(9.9999), most(9.7)]).toEqual([30, 29, 29]);
+  });
 });

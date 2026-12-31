@@ -10,7 +10,7 @@ import { Access } from '../access/access';
 import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
-import { shortageOf, type ShortSource } from '../production/material-shortage';
+import { blockedStock, shortageOf, type ShortSource } from '../production/material-shortage';
 import { CsvColumn } from '../reports/csv';
 import { MixedCurrencyException } from '../sales/currency';
 import { convertQuantity, convertUnitPrice, dec, nameKey, ZERO } from '../stock/stock';
@@ -233,7 +233,7 @@ export class PurchasingInsightsService {
     // Boşluğu kapatacak miktarı başka şube verebilir mi: bir kez, bütün riskli ürünler için.
     const risky = items.filter((i) => i.risk);
     if (risky.length) {
-      const help = await shortageOf(tx, access, branch, warehouse.id, dec(1), false, risky.map((i) => ({ productId: i.product.id, need: dec(i.risk!.quantity), have: ZERO })), true);
+      const help = await shortageOf(tx, access, branch, warehouse.id, dec(1), false, risky.map((i) => ({ productId: i.product.id, need: dec(i.risk!.quantity), have: ZERO })), await blockedStock(tx, risky.map((i) => i.product.id)), true);
       for (const i of risky) {
         const source = help.sources.find((x) => x.productId === i.product.id);
         i.risk!.warehouse = source?.warehouse ?? null;

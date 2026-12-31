@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
 import type { ShiftSource } from '@prisma/client';
@@ -103,6 +105,8 @@ const APPROVE_TIMEOUT_MS = 20_000;
  * kişiye tek bildirimle haber verir. Engeli çıkan taslak nedeniyle birlikte
  * taslakta kalır. Taslak, personelin görebildiği hiçbir yerde görünmez.
  */
+const stampOf = (drafts: { id: string; updatedAt: Date }[]) => createHash('sha256').update(drafts.map((d) => `${d.id}|${d.updatedAt.toISOString()}`).sort().join()).digest('hex').slice(0, 24);
+
 @Injectable()
 export class ShiftDraftsService {
   constructor(
@@ -312,7 +316,9 @@ export class ShiftDraftsService {
 
   private async previewIn(tx: Tx, access: Access, dto: ApproveShiftDraftsDto) {
     const branch = await this.branch(tx, access, dto.branchId);
-    const day = localParts(range(dto).from, branchTimeZone(branch)).day;
+    // Aralığın ortası: cihazın saati şubeninkinden ilerideyse başlangıç bir önceki haftaya düşer.
+    const { from, to } = range(dto);
+    const day = localParts(new Date((from.getTime() + to.getTime()) / 2), branchTimeZone(branch)).day;
     const weekStart = addDays(day, 1 - isoWeekday(day));
     const read = async () => ({ week: await this.weeks.summaryIn(tx, access, { branchId: branch.id, weekStart }), gaps: await staffingGapsIn(tx, branch, weekStart) });
     const before = await read();
@@ -324,6 +330,8 @@ export class ShiftDraftsService {
     return {
       weekStart,
       draftIds: drafts.map((d) => d.id),
+      /** Taslakların o anki hâli; onayla geri gelir. */
+      stamp: stampOf(drafts),
       shifts: drafts.length - skipped.length - openShifts,
       openShifts,
       people: [...published].map(([membershipId, list]) => ({ membershipId, personName: names.get(membershipId) ?? '', shifts: list.length, minutes: minutes(list) })).sort((a, b) => a.personName.localeCompare(b.personName, 'tr')),
@@ -356,6 +364,7 @@ export class ShiftDraftsService {
         take: MAX_DRAFTS,
       }),
     );
+    if (dto.stamp && dto.stamp !== stampOf(drafts)) throw new ConflictException({ statusCode: 409, code: 'DRAFTS_CHANGED', message: 'Taslaklar bu arada değişti. Yenilenen özete bakıp yeniden onaylayın.' });
     const skipped: SkippedDraft[] = [];
     const published = new Map<string, { startsAt: Date; endsAt: Date }[]>();
     const warned: WarnedDraft[] = [];

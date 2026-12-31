@@ -422,6 +422,7 @@ const sozluk: Record<string, string> = {
   "Kendi giriş-çıkış kaydınızı değiştiremezsiniz.": "لا يمكنكم تغيير سجل الحضور والانصراف الخاص بكم.",
   "Kendi izin talebinizi onaylayamazsınız.": "لا يمكنكم الموافقة على طلب إجازتكم الخاص.",
   'Vardiya bu arada değişti ya da başladı. Sayfayı yenileyip yeniden deneyin.': 'تغيّرت المناوبة أو بدأت في هذه الأثناء. حدّث الصفحة وحاول مرة أخرى.',
+  "Taslaklar bu arada değişti. Yenilenen özete bakıp yeniden onaylayın.": "تغيّرت المسودات في هذه الأثناء. راجع الملخص المحدَّث ووافق مجددًا.",
   'Vardiya devri yalnız onayla birlikte yapılır.': 'لا يمكن نقل المناوبات إلا مع الموافقة.',
   'Aynı vardiya iki kez yazılmış.': 'المناوبة نفسها مكتوبة مرتين.',
   "Kendi izninizi iptal edemezsiniz.": "لا يمكنكم إلغاء إجازتكم الخاصة.",

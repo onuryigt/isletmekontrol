@@ -58,6 +58,12 @@ it('mal kabulde düğmeye basınca etkisini yazar; fiyat değişince yeniden sor
   expect(api.find('POST', '/stock/entries')).toHaveLength(0);
 });
 
+it('ilk kez alınan malzemede "aynı" demez', async () => {
+  const { user, dialog } = await fill(effect({ materials: [], items: [], count: 0, monthly: 0, losing: 0, unknown: 0, first: ['Un'] }), '60');
+  await user.click(dialog.getByRole('button', { name: ASK }));
+  expect(await dialog.findByText('Kıyaslanacak eski alış fiyatı yok; ilk fiyat bu girişle yazılır.')).toBeInTheDocument();
+});
+
 it('fiyat son alışla aynıysa ya da maliyet görünmüyorsa düğme çıkmaz', async () => {
   // Son alış gramı 2,5 kuruş: kilosu 25 lira.
   const { user, dialog } = await fill(effect(), '25');

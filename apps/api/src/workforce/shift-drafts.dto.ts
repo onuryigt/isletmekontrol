@@ -14,6 +14,8 @@ export class ShiftDraftRangeDto {
 /** Onay ve onay önizlemesi. `draftIds`: yalnız kişinin gözden geçirdiği taslaklar; sonradan eklenen taslak onaya karışmaz. */
 export class ApproveShiftDraftsDto extends ShiftDraftRangeDto {
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID(undefined, { each: true }) draftIds?: string[];
+  /** Önizlemenin `stamp`i: taslaklar o günden beri değiştiyse onay yapılmaz (409 `DRAFTS_CHANGED`). */
+  @IsOptional() @IsString() @MaxLength(64) stamp?: string;
 }
 
 /** Liste: `withIssues=true` ise her taslağın güncel uyarı ve engelleri de döner. */

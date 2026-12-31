@@ -1,6 +1,6 @@
 # Üretimde malzeme yetmezse
 
-Yeni uç yok. `GET /production/recipes/:id/requirement` ve `GET /production/work-orders/:id/preview` yanıtına `shortage` eklendi. Malzeme yetiyorsa `null`. Yalnız okur, göç yok.
+Yeni uç yok. `GET /production/recipes/:id/requirement` ve `GET /production/work-orders/:id/preview` yanıtına `shortage`, satırlara `blocked` eklendi. Karantinadaki ve geri çağrılan parti (`blocked`) `available` içinde değildir; eksik buna göre hesaplanır, çünkü üretim kaydı o partiyi kullanamaz. Malzeme yetiyorsa `null`. Yalnız okur, göç yok.
 
 | Alan | Anlamı |
 |---|---|
@@ -9,7 +9,7 @@ Yeni uç yok. `GET /production/recipes/:id/requirement` ve `GET /production/work
 | `searched` | Kişi bu şubenin stoğunu görebiliyor mu. `false` ise "başka yerde yok" denmez |
 | `sources[].warehouse` | Eksiği verebilecek tek depo ve verebileceği miktar (en çok eksik kadar). Önce eksiğin tamamını karşılayan, sonra aynı şubedeki, sonra çok veren |
 | `sources[].transfer` | Bu şubeye başka şubeden hazırlanan ve yoldaki sevkiyatın toplamı, en yakın planlanan zaman |
-| `sources[].order` | Bu şubenin onaylı ve bekleyen siparişlerinden günü en yakın olan, kalan miktarıyla (stok birimi) |
+| `sources[].order` | Bu şubenin onaylı ve bekleyen siparişlerinden günü en yakın olan (günü geçmiş sipariş ancak başkası yoksa), kalan miktarıyla (stok birimi) |
 | `sources[].recipeId` | Malzeme yarı mamulse kendi üretim reçetesi |
 
 **Başka şube** kritik seviyesine (şubeye özel ya da kart) inmeden verir; hazırlanan sevkiyata ayrılmış ve kullanılamayan parti düşülür. Aynı şubedeki depoda kritik seviye aranmaz, mal şubede kalır.

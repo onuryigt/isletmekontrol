@@ -63,6 +63,7 @@ export function RequirementTable({ data, label = translate('Malzeme ihtiyacı'),
                 </TableCell>
                 <TableCell align="right" sx={numCell}>
                   {fmtQty(i.available)} {i.unit}
+                  {!!i.blocked && <Typography variant="body2" color="text.secondary">{translate('ayrıca {miktar} karantinada', { miktar: `${fmtQty(i.blocked)} ${i.unit}` })}</Typography>}
                 </TableCell>
                 <TableCell align="right" sx={{ ...numCell, color: i.shortage > 0 ? 'error.main' : undefined, fontWeight: i.shortage > 0 ? 600 : undefined }}>
                   {i.shortage > 0 ? `${fmtQty(i.shortage)} ${i.unit}` : '–'}

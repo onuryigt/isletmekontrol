@@ -24,6 +24,8 @@ export interface PriceEffectResult {
   monthly: number;
   losing: number;
   unknown: number;
+  /** Kayıtlı alış fiyatı olmayan malzemeler. */
+  first?: string[];
 }
 export interface PriceEffectQuery {
   businessId: string;
@@ -44,6 +46,7 @@ function itemLine(r: PriceEffectResult['items'][number]): string {
 }
 
 function headline(e: PriceEffectResult): string {
+  if (!e.materials.length && e.first?.length) return t('Kıyaslanacak eski alış fiyatı yok; ilk fiyat bu girişle yazılır.');
   if (!e.materials.length) return t('Yazılan fiyatlar son alış fiyatıyla aynı; ürünlerin kârı değişmez.');
   if (!e.count) return e.unknown ? t('Bu fiyatların kârı nasıl değiştireceği hesaplanamadı.') : t('Bu fiyatlar menü ürünlerinin kârını değiştirmez.');
   const v = { n: e.count, tutar: fmtMoney(Math.abs(e.monthly)) };
@@ -66,6 +69,7 @@ function Result({ e }: { e: PriceEffectResult }) {
       <ShortList title={t('Kârı değişen ürünler')} items={e.items.map(itemLine)} />
       {e.count > e.items.length && <Typography variant="body2" color="text.secondary">{t('Etkisi en büyük {n} ürün yazıldı.', { n: e.items.length })}</Typography>}
       {older.length > 0 && <Typography variant="body2" color="text.secondary">{t('{urunler}: daha yeni tarihli bir alış var, bu giriş ürünün maliyetini değiştirmez.', { urunler: older.map((m) => m.name).join(', ') })}</Typography>}
+      {!!e.first?.length && e.materials.length > 0 && <Typography variant="body2" color="text.secondary">{t('{urunler}: ilk alış, kıyaslanacak fiyat yok.', { urunler: e.first.join(', ') })}</Typography>}
       {e.unknown > 0 && <Typography variant="body2" color="text.secondary">{t('{n} ürünün maliyeti ya da satış fiyatı eksik, hesaplanamadı.', { n: e.unknown })}</Typography>}
     </Stack>
   );
