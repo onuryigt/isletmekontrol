@@ -9,12 +9,12 @@ const run = (rows: WasteDayRow[]) => wasteWeekdays(rows, (id) => keys[id]);
 describe('her hafta aynı gün atılan ürün', () => {
   it('dört haftanın en az üçünde aynı gün atılanı bulur; ortanca ve en az miktarı verir', () => {
     const { items } = run([row(0, 1, 3), row(1, 1, 5), row(3, 1, 4), row(0, 2, 9), row(1, 2, 9)]);
-    expect(items).toEqual([{ productId: 'ekmek', branchId: 'moda', reasonId: 'skt', surplus: true, weeklyCost: 3000, days: [{ weekday: 1, hits: 3, usual: 4, least: 3 }] }]);
+    expect(items).toEqual([{ productId: 'ekmek', branchId: 'moda', reasonId: 'skt', surplus: true, weeklyCost: 3000, days: [{ weekday: 1, hits: 3, usual: 4, least: 3, reasonId: 'skt', surplus: true }] }]);
   });
 
   it('aynı günün birden çok kaydı tek gün sayılır, miktarı toplanır', () => {
     expect(run([row(0, 1, 1), row(0, 1, 2), row(0, 1, 3)]).items).toEqual([]);
-    expect(run([row(0, 7, 1), row(0, 7, 2), row(1, 7, 3), row(2, 7, 3)]).items[0].days).toEqual([{ weekday: 7, hits: 3, usual: 3, least: 3 }]);
+    expect(run([row(0, 7, 1), row(0, 7, 2), row(1, 7, 3), row(2, 7, 3)]).items[0].days).toEqual([{ weekday: 7, hits: 3, usual: 3, least: 3, reasonId: 'skt', surplus: true }]);
   });
 
   it('dağınık zayi haftanın günlerine düşmez', () => {
@@ -31,6 +31,12 @@ describe('her hafta aynı gün atılan ürün', () => {
     const { items } = run([row(0, 1, 5, { reasonId: 'kirik' }), row(1, 1, 5, { reasonId: 'kirik' }), row(2, 1, 1)]);
     expect(items[0]).toMatchObject({ reasonId: 'kirik', surplus: false });
     expect(run([0, 1, 2].map((w) => row(w, 1, 1, { reasonId: 'ozel' }))).items[0].surplus).toBe(false);
+  });
+
+  it('neden güne göre ayrılır: kırılan gün azaltma önerisi almaz', () => {
+    const { items } = run([0, 1, 2].flatMap((w) => [row(w, 1, 6), row(w, 2, 2, { reasonId: 'kirik' })]));
+    expect(items[0]).toMatchObject({ reasonId: 'skt', surplus: true });
+    expect(items[0].days.map((d) => [d.weekday, d.reasonId, d.surplus])).toEqual([[1, 'skt', true], [2, 'kirik', false]]);
   });
 
   it('en çok 20 satır verir, kalanı sayar', () => {

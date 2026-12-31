@@ -44,6 +44,15 @@ describe('girişte alışılmış mal', () => {
     expect((await usual(depo2)).suppliers).toEqual([]);
   });
 
+  it('arşivlenen birim önerilmez; miktar stok birimine çevrilir', async () => {
+    const cuval = (await k.api(k.A).post('/stock/units').send({ name: 'Çuval', abbreviation: 'çvl', family: 'WEIGHT', ratio: 25_000 }).expect(201)).body.id;
+    for (const back of [8, 6]) await enter(back, [{ productId: un, quantity: 2, unitId: cuval }], 'Değirmen');
+    const of = async () => (await usual()).suppliers.find((s: { name: string }) => s.name === 'Değirmen').items[0];
+    expect(await of()).toMatchObject({ unitId: cuval, quantity: 2 });
+    await k.db.query('UPDATE stock_units SET archived_at = now() WHERE id = $1', [cuval]);
+    expect(await of()).toMatchObject({ unitId: g, quantity: 50_000 });
+  });
+
   it('arşivdeki ürün önerilmez', async () => {
     await k.db.query(`UPDATE stock_products SET archived_at = now() WHERE id = $1`, [tuz]);
     expect((await usual()).suppliers[0].items.map((i: { productId: string }) => i.productId)).toEqual([un]);

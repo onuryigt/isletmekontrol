@@ -125,8 +125,7 @@ export function numberFormat(opts: Intl.NumberFormatOptions = {}): Intl.NumberFo
 }
 
 /** Etkin dilin tarih biçimcisi; yerel ayar ve seçeneklere göre önbelleklenir. */
-export function dateFormat(opts: Intl.DateTimeFormatOptions = {}): Intl.DateTimeFormat {
-  const locale = currentLocale();
+export function dateFormat(opts: Intl.DateTimeFormatOptions = {}, locale = currentLocale()): Intl.DateTimeFormat {
   const key = locale + JSON.stringify(opts);
   let f = dateFormats.get(key);
   if (!f) { f = new Intl.DateTimeFormat(locale, opts); dateFormats.set(key, f); }

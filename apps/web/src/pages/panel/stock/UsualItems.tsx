@@ -4,6 +4,7 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import { Button, Stack, Typography } from '@mui/material';
+import { type MouseEvent, useRef } from 'react';
 
 import { t } from '../../../i18n';
 import { convertQty, type EntryUsual, fmtQty, type LookupProduct } from '../../../lib/stock';
@@ -32,14 +33,25 @@ export function oddQuantity(usual: EntryUsual | undefined, productId: string, qu
     : t('Bu depoya genelde {az} ile {cok} {birim} arası girilir. Miktarı ve birimi kontrol edin.', { az: show(range.low), cok: show(range.high), birim: unit.abbreviation });
 }
 
+const DOUBLE_MS = 500;
+const DOUBLE_PX = 24;
+
 export function UsualItems({ supplier, items, products, units, some, onAdd }: { supplier: string; items: Item[]; products: LookupProduct[]; units: Unit[]; /** Girişte satır var: kalanlar eksik olabilir. */ some: boolean; onAdd(items: Item[]): void }) {
+  // Eklenen ürünün düğmesi kalkar, sıradaki onun yerine kayar: aynı yere hızlı ikinci dokunuş onu da eklemesin.
+  const last = useRef<{ at: number; x: number; y: number } | null>(null);
+  const guard = (e: MouseEvent) => {
+    if (!e.detail) return; // klavye
+    const [p, now] = [last.current, Date.now()];
+    if (p && now - p.at < DOUBLE_MS && Math.hypot(e.clientX - p.x, e.clientY - p.y) < DOUBLE_PX) return e.stopPropagation();
+    last.current = { at: now, x: e.clientX, y: e.clientY };
+  };
   const title = some ? t('{firma} ile genelde bunlar da gelir', { firma: supplier }) : t('{firma} firmasından genelde alınanlar', { firma: supplier });
   return (
     <Stack component="section" aria-label={title} spacing={1} sx={{ pb: 1 }}>
       <Typography variant="body2" color="text.secondary">
         {title}
       </Typography>
-      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} onClickCapture={guard}>
         {items.map((i) => {
           const name = products.find((p) => p.id === i.productId)?.name ?? '';
           return (

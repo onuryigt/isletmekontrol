@@ -3,17 +3,20 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
-import { habitMinutes, MAX_SUGGEST_MS, suggestOut, suggestShift, type Till } from './attendance-gaps';
+import { habitMinutes, lateIn, MAX_SUGGEST_MS, settled, suggestOut, suggestShift, suggestSwapped, type Till } from './attendance-gaps';
 import { planForRecords } from './attendance-plan';
 import { AttendanceService, PLAN_GRACE_MINUTES } from './attendance.service';
 import { DAY, parseRange } from './dates';
 import { AttendanceQueryDto } from './dto';
 import { isMissingClockOutRecord } from './open-record';
-import { branchFilter, visibility } from './workplace';
+import { activeBranches, branchFilter, visibility, workplacesOf, worksAt } from './workplace';
 
 const MAX_RANGE_DAYS = 62;
 const HABIT_DAYS = 60;
 const LIMIT = 200;
+const HOUR = 3_600_000;
+/** Vardiyadan bu kadar sonraki giriş hâlâ o vardiyanın olabilir. */
+const AFTER_SHIFT_MS = 4 * HOUR;
 
 /** Yöneticinin tamamlayacağı kayıtlar ve dayanaklı saat önerisi. Okur, hiçbir şey yazmaz. */
 @Injectable()
@@ -56,7 +59,7 @@ export class AttendanceGapsService {
       const since = new Date(Math.min(range.from.getTime(), now.getTime()) - HABIT_DAYS * DAY);
       const until = new Date(Math.min(range.to.getTime() + 2 * DAY, now.getTime()));
       const [records, plans, requests, tills] = await Promise.all([
-        tx.attendanceRecord.findMany({ where: { membershipId: { in: people }, clockInAt: { gte: since } }, select: { id: true, membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true }, orderBy: { clockInAt: 'asc' } }),
+        tx.attendanceRecord.findMany({ where: { membershipId: { in: people }, clockInAt: { gte: since } }, select: { id: true, membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true }, orderBy: { clockInAt: 'asc' } }),
         tx.shift.findMany({ where: { membershipId: { in: people }, startsAt: { gte: new Date(range.from.getTime() - DAY), lt: new Date(range.to.getTime() + DAY) } }, select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true } }),
         tx.attendanceCorrection.findMany({ where: { membershipId: { in: people }, status: 'PENDING' }, select: { membershipId: true, attendanceRecordId: true, newValues: true } }),
         // Çevrimdışı işlem kasaya sonradan ulaşır: yapıldığı an sayılır.
@@ -81,10 +84,41 @@ export class AttendanceGapsService {
       };
       /** Bu andan sonraki ilk giriş: öneri onu aşmaz, o girişin işlemleri de buna sayılmaz. */
       const nextIn = (person: string, at: Date, id?: string) => recordsOf(person).find((r) => r.id !== id && r.clockInAt > at)?.clockInAt ?? now;
+      /** Bu andan önceki son kaydın çıkışı: ondan önceki işlemler o kayda aittir. */
+      const lastOut = (person: string, at: Date, id?: string) => {
+        const r = recordsOf(person).filter((x) => x.id !== id && x.clockInAt < at).at(-1);
+        return r ? (r.clockOutAt && !r.clockOutMissing ? min(r.clockOutAt, at) : r.clockInAt) : new Date(0);
+      };
+      const plansOf = by(plans, (s) => s.membershipId);
+      const mid = (a: Date, b: Date) => new Date((a.getTime() + b.getTime()) / 2);
+      /** Vardiyaya sayılan kasa saatleri: komşu vardiyayla aradaki boşluğun ortasında biter. */
+      const windowOf = (s: { id: string; membershipId: string; startsAt: Date; endsAt: Date }) => {
+        const mine = plansOf(s.membershipId).filter((x) => x.id !== s.id);
+        const before = mine.filter((x) => x.endsAt <= s.startsAt).map((x) => mid(x.endsAt, s.startsAt));
+        const after = mine.filter((x) => x.startsAt >= s.endsAt).map((x) => mid(s.endsAt, x.startsAt));
+        return { from: max(new Date(s.startsAt.getTime() - 3 * HOUR), ...before), to: min(new Date(s.endsAt.getTime() + AFTER_SHIFT_MS), ...after) };
+      };
+      /** Çıkışı yazılmamış giriş vardiyanın ortasında ya da hemen ardındaysa o vardiya. */
+      /** Vardiyanın bu girişten önce açılmış kendi kaydı var mı. */
+      const hasOwn = (s: { startsAt: Date; endsAt: Date }, r: { id: string; membershipId: string; clockInAt: Date }) => recordsOf(r.membershipId).some((x) => x.id !== r.id && x.clockInAt < r.clockInAt && x.clockInAt < s.endsAt && x.clockInAt.getTime() >= s.startsAt.getTime() - 3 * HOUR);
+      const shiftOf = (r: { id: string; membershipId: string; branchId: string; clockInAt: Date }, planId?: string) => {
+        const mine = plansOf(r.membershipId).filter((s) => s.branchId === r.branchId);
+        return planId ? mine.find((s) => s.id === planId) : mine.filter((s) => s.startsAt < r.clockInAt && r.clockInAt < windowOf(s).to && !hasOwn(s, r)).sort((a, b) => b.startsAt.getTime() - a.startsAt.getTime())[0];
+      };
       const min = (...xs: Date[]) => new Date(Math.min(...xs.map((x) => x.getTime())));
-      const planOf = planForRecords(open.map((r) => ({ id: r.id, membershipId: r.membershipId, clockInAt: r.clockInAt, clockOutAt: null, missingClockOut: true })), plans, { graceMinutes: PLAN_GRACE_MINUTES, now });
+      const max = (...xs: Date[]) => new Date(Math.max(...xs.map((x) => x.getTime())));
+      // Bugün çıkarken okutulmuş kayıt henüz "çıkışı eksik" sayılmaz, ama vardiyası boş da değildir.
+      const unclosed = records.filter((r) => !r.clockOutAt || r.clockOutMissing);
+      const planOf = planForRecords(unclosed.map((r) => ({ id: r.id, membershipId: r.membershipId, clockInAt: r.clockInAt, clockOutAt: null, missingClockOut: true })), plans, { graceMinutes: PLAN_GRACE_MINUTES, now });
       const view = (x: { inAt: Date; outAt: Date; sure: boolean } | null) => x && { clockInAt: x.inAt, clockOutAt: x.outAt, sure: x.sure, minutes: Math.round((x.outAt.getTime() - x.inAt.getTime()) / 60_000) };
       const seen = (t: Till | null) => t && { first: t.first, last: t.last, count: t.count };
+
+      const taken = new Set(unclosed.flatMap((r) => shiftOf(r, planOf.get(r.id)?.shiftId)?.id ?? []));
+      // Ayrılmış ya da bu şubeden alınmış kişiye kayıt eklenemez; eklenemeyecek kayıt önerilmez.
+      const active = new Set((await tx.membership.findMany({ where: { id: { in: [...new Set(shifts.map((s) => s.membershipId))] }, status: 'ACTIVE' }, select: { id: true } })).map((m) => m.id));
+      const branches = shifts.length ? await activeBranches(tx) : [];
+      const places = new Map<string, Awaited<ReturnType<typeof workplacesOf>>>();
+      for (const id of active) places.set(id, await workplacesOf(tx, id, branches));
 
       const items = [
         ...open
@@ -94,22 +128,31 @@ export class AttendanceGapsService {
             const plan = planOf.get(r.id) ?? null;
             const limit = nextIn(r.membershipId, r.clockInAt, r.id);
             const t = till(r.membershipId, r.branchId, r.clockInAt, min(limit, new Date(r.clockInAt.getTime() + MAX_SUGGEST_MS)));
+            const s = shiftOf(r, plan?.shiftId);
+            const before = s ? till(r.membershipId, r.branchId, max(windowOf(s).from, lastOut(r.membershipId, r.clockInAt, r.id)), r.clockInAt) : null;
+            // Vardiyanın sonunda okutulmuş ya da öncesinde kasada çalışılmışsa kayıttaki giriş, giriş olmayabilir.
+            const doubtful = !!s && (!!before || (lateIn(s, r.clockInAt) && !hasOwn(s, r)));
+            const swapped = s && !t && lateIn(s, r.clockInAt) ? suggestSwapped(s, r.clockInAt, before) : null;
             const usual = habitMinutes(recordsOf(r.membershipId).filter((x) => x.clockOutAt && !x.clockOutMissing).map((x) => (x.clockOutAt!.getTime() - x.clockInAt.getTime()) / 60_000));
-            const habit = !plan && usual ? new Date(r.clockInAt.getTime() + usual * 60_000) : null;
+            const out = suggestOut(r.clockInAt, { shiftEnd: plan?.endsAt ?? null, habit: null, till: t, limit });
+            const habit = !s && usual ? new Date(r.clockInAt.getTime() + usual * 60_000) : null;
             return {
               kind: 'NO_CLOCK_OUT' as const, id: r.id, recordId: r.id, membershipId: r.membershipId, personName: r.membership.user.fullName, branchId: r.branchId, branchName: r.branch.name, at: r.clockInAt,
-              shift: plan && { startsAt: plan.startsAt, endsAt: plan.endsAt }, till: seen(t), usualOut: habit,
-              suggest: view(suggestOut(r.clockInAt, { shiftEnd: plan?.endsAt ?? null, habit, till: t, limit })),
+              shift: s ? { startsAt: s.startsAt, endsAt: s.endsAt } : null, till: seen(swapped || (doubtful && !t) ? before : t), usualOut: habit, swapped: !!swapped,
+              suggest: view(swapped ?? (doubtful ? out && { ...out, sure: false } : habit ? suggestOut(r.clockInAt, { shiftEnd: null, habit, till: t, limit }) : out)),
             };
           }),
         ...shifts.flatMap((s) => {
           if (requests.some((c) => c.membershipId === s.membershipId && !c.attendanceRecordId && Math.abs(new Date((c.newValues as { clockInAt?: string } | null)?.clockInAt ?? 0).getTime() - s.startsAt.getTime()) < DAY / 2)) return [];
+          if (taken.has(s.shiftId) || !active.has(s.membershipId) || !worksAt(places.get(s.membershipId)!, s.branchId)) return [];
           // Kişinin aynı saatlere düşen başka kaydı varsa vardiya boş değildir.
           if (recordsOf(s.membershipId).some((r) => r.clockInAt < s.endsAt && (r.clockOutAt ?? r.clockInAt) > s.startsAt)) return [];
-          const t = till(s.membershipId, s.branchId, new Date(s.startsAt.getTime() - 3 * 3_600_000), min(nextIn(s.membershipId, s.startsAt), new Date(s.endsAt.getTime() + 4 * 3_600_000)));
+          const w = windowOf({ id: s.shiftId, membershipId: s.membershipId, startsAt: s.startsAt, endsAt: s.endsAt });
+          const t = till(s.membershipId, s.branchId, max(w.from, lastOut(s.membershipId, s.startsAt)), min(nextIn(s.membershipId, s.startsAt), w.to));
+          if (!settled(max(s.endsAt, t?.last ?? s.endsAt), now)) return [];
           const suggest = view(suggestShift(s, t, nextIn(s.membershipId, s.startsAt)));
           if (!suggest) return [];
-          return [{ kind: 'NO_RECORD' as const, id: s.shiftId, recordId: null, membershipId: s.membershipId, personName: s.personName, branchId: s.branchId, branchName: s.branchName, at: s.startsAt, shift: { startsAt: s.startsAt, endsAt: s.endsAt }, till: seen(t), usualOut: null, suggest }];
+          return [{ kind: 'NO_RECORD' as const, id: s.shiftId, recordId: null, membershipId: s.membershipId, personName: s.personName, branchId: s.branchId, branchName: s.branchName, at: s.startsAt, shift: { startsAt: s.startsAt, endsAt: s.endsAt }, till: seen(t), usualOut: null, swapped: false, suggest }];
         }),
       ];
       return { items: items.sort((a, b) => b.at.getTime() - a.at.getTime() || a.personName.localeCompare(b.personName, 'tr')) };

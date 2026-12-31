@@ -21,7 +21,7 @@ export interface WeekdayWaste {
   branchName: string;
   unit: UnitRef;
   displayUnit: UnitRef | null;
-  days: { weekday: number; hits: number; usual: number; least: number }[];
+  days: { weekday: number; hits: number; usual: number; least: number; /** Günün en çok yazılan nedeni; eski sunucuda yok. */ reasonName?: string; surplus?: boolean }[];
   weeklyCost: number | null;
   reasonId: string;
   reasonName: string;
@@ -36,15 +36,30 @@ const qty = (r: WeekdayWaste, n: number) => showQty(n, r.unit, r.displayUnit);
 const dayLine = (r: WeekdayWaste, d: WeekdayWaste['days'][number], weeks: number) =>
   t('{gun}: {hafta} haftanın {n} tanesinde, genelde {miktar}', { gun: dayName(d.weekday), hafta: weeks, n: d.hits, miktar: qty(r, d.usual) });
 const leastLine = (r: WeekdayWaste, d: WeekdayWaste['days'][number]) => t('{gun}: atıldığı her hafta en az {miktar}', { gun: dayName(d.weekday), miktar: qty(r, d.least) });
-const advice = (r: WeekdayWaste) =>
-  r.surplus ? t('Bu günlere kalan miktar fazla. Hazırlığı ya da siparişi en az bu kadar azaltmayı deneyin.') : t('Neden fazlalık değil; önce bu günlerde ne olduğuna bakın.');
+/** Azaltma yalnız fazlalıktan atılan günlere önerilir; ötekilerde önce nedene bakılır. */
+const adviceLines = (r: WeekdayWaste) => {
+  const extra = r.days.filter((d) => d.surplus ?? r.surplus);
+  const other = r.days.filter((d) => !extra.includes(d));
+  const names = (list: WeekdayWaste['days']) => list.map((d) => dayName(d.weekday)).join(', ');
+  return [
+    ...(new Set(r.days.map((d) => d.reasonName)).size > 1
+      ? r.days.map((d) => t('{gun}: en çok yazılan neden {neden}', { gun: dayName(d.weekday), neden: d.reasonName ?? '' }))
+      : [t('En çok yazılan neden: {neden}', { neden: r.reasonName })]),
+    ...extra.map((d) => leastLine(r, d)),
+    ...(!extra.length
+      ? [t('Neden fazlalık değil; önce bu günlerde ne olduğuna bakın.')]
+      : !other.length
+        ? [t('Bu günlere kalan miktar fazla. Hazırlığı ya da siparişi en az bu kadar azaltmayı deneyin.')]
+        : [t('Fazla kalan günler: {gunler}. Hazırlığı ya da siparişi o günlerde en az bu kadar azaltmayı deneyin.', { gunler: names(extra) }), t('Neden fazlalık değil, önce ne olduğuna bakın: {gunler}.', { gunler: names(other) })]),
+  ];
+};
 
 const taskOf = (r: WeekdayWaste, weeks: number): QuickTaskProps => ({
   branchId: r.branchId,
   title: t('Her hafta aynı gün atılan ürün: {urun}', { urun: r.productName }),
   about: `${r.productName}, ${r.branchName}`,
   // Maliyeti görevde yazmaz: görevi alan kişi görmeyebilir.
-  description: [...r.days.map((d) => dayLine(r, d, weeks)), t('En çok yazılan neden: {neden}', { neden: r.reasonName }), advice(r)].join('\n'),
+  description: [...r.days.map((d) => dayLine(r, d, weeks)), ...adviceLines(r)].join('\n'),
 });
 
 function Row({ r, weeks, branch, onShow }: { r: WeekdayWaste; weeks: number; branch: boolean; onShow(r: WeekdayWaste): void }) {
@@ -64,9 +79,7 @@ function Row({ r, weeks, branch, onShow }: { r: WeekdayWaste; weeks: number; bra
       </Stack>
       <Collapse in={open} id={id} unmountOnExit>
         <Stack spacing={0.5} alignItems="flex-start" sx={{ typography: 'body2', color: 'text.secondary' }}>
-          {r.days.map((d) => <span key={d.weekday}>{leastLine(r, d)}</span>)}
-          <span>{t('En çok yazılan neden: {neden}', { neden: r.reasonName })}</span>
-          <span>{advice(r)}</span>
+          {adviceLines(r).map((line) => <span key={line}>{line}</span>)}
           <Button size="small" onClick={() => onShow(r)} sx={{ minHeight: 44, marginInlineStart: -1.5 }}>{t('Bu ürünün kayıtlarını göster')}</Button>
         </Stack>
       </Collapse>

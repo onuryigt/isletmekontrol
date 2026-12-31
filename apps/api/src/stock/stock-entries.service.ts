@@ -124,11 +124,12 @@ export class StockEntriesService {
       const { warehouse } = await coveredWarehouse(tx, access, warehouseId, ['STOCK_ENTRY']);
       const lines = await tx.stockEntryLine.findMany({
         where: { entry: { warehouseId: warehouse.id, status: 'ACTIVE', entryDate: { gte: new Date(Date.now() - USUAL_WINDOW * 86_400_000) } }, product: { archivedAt: null } },
-        select: { productId: true, unitId: true, quantity: true, baseQuantity: true, entry: { select: { entryDate: true, supplierName: true } } },
+        select: { productId: true, unitId: true, quantity: true, baseQuantity: true, unit: { select: { archivedAt: true } }, product: { select: { unitId: true } }, entry: { select: { entryDate: true, supplierName: true } } },
         orderBy: [{ entry: { entryDate: 'desc' } }, { id: 'asc' }],
         take: USUAL_ROWS,
       });
-      const rows = lines.map((l): EntryRow => ({ day: iso(l.entry.entryDate), supplier: l.entry.supplierName, productId: l.productId, unitId: l.unitId, quantity: Number(l.quantity), base: Number(l.baseQuantity) }));
+      // Arşivlenen birimle artık giriş yapılamaz: o satırlar stok birimiyle sayılır.
+      const rows = lines.map((l): EntryRow => ({ day: iso(l.entry.entryDate), supplier: l.entry.supplierName, productId: l.productId, ...(l.unit.archivedAt ? { unitId: l.product.unitId, quantity: Number(l.baseQuantity) } : { unitId: l.unitId, quantity: Number(l.quantity) }), base: Number(l.baseQuantity) }));
       return { warehouseId: warehouse.id, suppliers: usualBySupplier(rows), ranges: usualRanges(rows) };
     });
   }

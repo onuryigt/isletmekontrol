@@ -29,7 +29,8 @@ export function SupplierChange({ change }: { change: NonNullable<SupplierScoreca
       <Typography variant="body2" color="text.secondary">
         {!change.compared
           ? t('Kıyaslamak için bu dönemde de önceki dönemde de en az üç sipariş gerekir.')
-          : `${t('Karşılaştırılan dönem: {bas} – {bit}.', { bas: fmtDate(change.previous.from), bit: fmtDate(change.previous.to) })}${items.length ? '' : ` ${t('Belirgin bir değişiklik yok.')}`}`}
+          : `${t('Karşılaştırılan dönem: {bas} – {bit}.', { bas: fmtDate(change.previous.from), bit: fmtDate(change.previous.to) })}${items.length ? '' : ` ${change.overdue ? t('Gelen siparişlerde belirgin bir değişiklik yok.') : t('Belirgin bir değişiklik yok.')}`}`}
+        {!!change.compared && !!change.overdue && ` ${t('Günü geçmiş {n} sipariş tamamlanmadı, bu kıyasa daha tam girmedi.', { n: change.overdue })}`}
       </Typography>
       {!!items.length && (
         <Stack component="ul" spacing={1} sx={{ m: 0, mt: 1, p: 0, listStyle: 'none' }}>
@@ -48,7 +49,7 @@ export function SupplierChange({ change }: { change: NonNullable<SupplierScoreca
 const countText = (p: SupplierProductProblem) =>
   [
     p.counts.LATE && t('{n} kez geç geldi', { n: p.counts.LATE }),
-    p.counts.WAITING && t('{n} sipariş gününü geçti, gelmedi', { n: p.counts.WAITING }),
+    p.counts.WAITING && t('{n} sipariş gününü geçti, tamamı gelmedi', { n: p.counts.WAITING }),
     p.counts.SHORT && t('{n} kez eksik geldi', { n: p.counts.SHORT }),
     p.counts.REJECTED && t('{n} kez geri çevrildi', { n: p.counts.REJECTED }),
     p.counts.DEARER && t('{n} kez siparişten pahalı yazıldı ({tutar} fazla)', { n: p.counts.DEARER, tutar: fmtMoney(p.extraPaid) }),

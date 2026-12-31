@@ -45,6 +45,25 @@ export function suggestShift(shift: { startsAt: Date; endsAt: Date }, till: Till
   return { inAt, outAt, sure: Math.abs(till.first.getTime() - shift.startsAt.getTime()) <= NEAR_MS && Math.abs(till.last.getTime() - shift.endsAt.getTime()) <= NEAR_MS };
 }
 
+/**
+ * Girişi unutup çıkarken okutmuş kişinin tek kaydı: okuttuğu an çıkıştır.
+ * `before`: bu girişten önce, aynı vardiyada yaptığı kasa işlemleri.
+ */
+export function suggestSwapped(shift: { startsAt: Date; endsAt: Date }, clockIn: Date, before: Till | null): Suggestion | null {
+  if (!before || before.count < TILL_MIN) return null;
+  const inAt = before.first < shift.startsAt ? before.first : shift.startsAt;
+  if (inAt >= clockIn || clockIn.getTime() - inAt.getTime() > MAX_SUGGEST_MS) return null;
+  const near = (a: Date, b: Date) => Math.abs(a.getTime() - b.getTime()) <= NEAR_MS;
+  return { inAt, outAt: clockIn, sure: near(before.first, shift.startsAt) && near(clockIn, shift.endsAt) && near(before.last, clockIn) };
+}
+
+/** Giriş vardiyanın sonuna mı denk geliyor: bitişe en çok 90 dakika kala ve vardiyanın ikinci yarısında. */
+export const lateIn = (shift: { startsAt: Date; endsAt: Date }, clockIn: Date) =>
+  clockIn.getTime() >= Math.max(shift.endsAt.getTime() - NEAR_MS, (shift.startsAt.getTime() + shift.endsAt.getTime()) / 2);
+
+/** Vardiya biteli bir buçuk saat olmadıysa kişi hâlâ çalışıyor olabilir: öneri çıkmaz. */
+export const settled = (endsAt: Date, now: Date) => now.getTime() - endsAt.getTime() >= NEAR_MS;
+
 /** Kişinin alıştığı çalışma süresi (dakika): en az beş kapanmış kaydın ortancası. */
 export function habitMinutes(lengths: number[]): number | null {
   if (lengths.length < 5) return null;

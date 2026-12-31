@@ -45,7 +45,21 @@ describe('her hafta aynı gün atılanlar', () => {
     expect(within(dialog).getByLabelText(/Başlık/)).toHaveValue('Her hafta aynı gün atılan ürün: Ekmek');
     const text = (within(dialog).getByLabelText('Açıklama') as HTMLTextAreaElement).value;
     expect(text).toContain('Pazartesi: 4 haftanın 4 tanesinde');
+    expect(text).toContain('Pazartesi: atıldığı her hafta en az 2 kg');
+    expect(text.indexOf('en az 2 kg')).toBeLessThan(text.indexOf('en az bu kadar azaltmayı'));
     expect(text).not.toContain('450');
+  });
+
+  it('neden güne göre değişiyorsa azaltma yalnız fazlalık gününe önerilir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const [mon, sun] = bread.days;
+    open(list({ ...bread, days: [{ ...mon, reasonName: 'Bozulma', surplus: true }, { ...sun, reasonName: 'Kırılma ya da dökülme', surplus: false }] }));
+    await user.click(await screen.findByRole('button', { name: /^Ayrıntı: Ekmek/ }));
+    const row = screen.getByRole('region', { name: title });
+    expect(row).toHaveTextContent('Pazar: en çok yazılan neden Kırılma ya da dökülme');
+    expect(row).toHaveTextContent('Fazla kalan günler: Pazartesi.');
+    expect(row).toHaveTextContent('Neden fazlalık değil, önce ne olduğuna bakın: Pazar.');
+    expect(row).not.toHaveTextContent('Pazar: atıldığı her hafta en az');
   });
 
   it('kayıtları göster, listeyi o ürüne ve dört haftaya getirir', async () => {

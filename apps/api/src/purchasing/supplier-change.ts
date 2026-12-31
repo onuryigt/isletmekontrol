@@ -91,7 +91,8 @@ function lineProblems(l: ProductLine, today: string): { problems: Problem[]; day
   const problems: Problem[] = [];
   let daysLate = 0;
   if (l.expectedDate && l.firstReceipt && l.firstReceipt > l.expectedDate) { problems.push('LATE'); daysLate = dayDiff(l.expectedDate, l.firstReceipt); }
-  if (l.expectedDate && !l.firstReceipt && !l.done && l.expectedDate < today) { problems.push('WAITING'); daysLate = dayDiff(l.expectedDate, today); }
+  // Bir kısmı gelen sipariş de bekleniyor: kalan mal gününü geçti.
+  if (l.expectedDate && !l.done && l.expectedDate < today && l.received + EPS < l.ordered) { problems.push('WAITING'); daysLate = dayDiff(l.expectedDate, today); }
   if (l.done && l.received + EPS < l.ordered) problems.push('SHORT');
   if (l.rejected > EPS) problems.push('REJECTED');
   let extra = 0;
@@ -106,7 +107,10 @@ function casesOf(lines: ProductLine[], today: string) {
   for (const l of lines) {
     const p = lineProblems(l, today);
     const cur = byOrder.get(l.orderId) ?? { orderId: l.orderId, no: l.no, orderDate: l.orderDate, problems: [], daysLate: 0, extra: 0 };
-    cur.problems = [...new Set([...cur.problems, ...p.problems])];
+    // Kalanı beklenen siparişte "geç geldi" ayrıca yazılmaz: gecikme sürüyor.
+    const all = new Set([...cur.problems, ...p.problems]);
+    if (all.has('WAITING')) all.delete('LATE');
+    cur.problems = [...all];
     cur.daysLate = Math.max(cur.daysLate, p.daysLate);
     cur.extra += p.extra;
     byOrder.set(l.orderId, cur);

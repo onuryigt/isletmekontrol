@@ -15,13 +15,28 @@ const LINK = { minHeight: 44, px: 0, textAlign: 'start' } as const;
 
 function Consequence({ i }: { i: OverdueSupply['items'][number] }) {
   const qty = (n: number) => `${fmtQty(n)} ${i.unit}`;
-  const p = { urun: i.product.name, miktar: qty(i.quantity), gun: i.runsOut ? fmtDate(i.runsOut) : '', gereken: qty(i.needed), oneri: qty(i.suggested) };
+  const p = { urun: i.product.name, miktar: qty(i.quantity), gun: i.runsOut ? fmtDate(i.runsOut) : '', gereken: qty(i.needed), oneri: qty(i.suggested), nolar: i.alsoLate?.join(', ') ?? '' };
+  // Aynı ürünü birden çok geciken sipariş getirecekse gün ve ihtiyaç hepsi içindir; her birinde ayrıca istenmez.
+  if (p.nolar)
+    return (
+      <Typography component="li" variant="body2">
+        {t('{urun}: {miktar} bekleniyor.', p)}{' '}
+        {i.runsOut ? `${t('{nolar} ile birlikte gelmezse {gun} günü biter.', p)} ` : ''}
+        {i.suggested > 0 ? t('{nolar} ile birlikte gelmezse öneri {oneri} yerine toplam {gereken} olmalı.', p) : t('{nolar} ile birlikte gelmezse toplam {gereken} sipariş gerekir.', p)}
+      </Typography>
+    );
   return (
     <Typography component="li" variant="body2">
       {i.runsOut ? t('{urun}: {miktar} bekleniyor. Gelmezse {gun} günü biter.', p) : t('{urun}: {miktar} bekleniyor.', p)}{' '}
       {i.suggested > 0 ? t('Öneri {oneri} yerine {gereken} olmalı.', p) : t('Yeniden {gereken} sipariş gerekir.', p)}
     </Typography>
   );
+}
+
+function ignoredText(items: OverdueSupply['items']) {
+  const missing = items.filter((i) => i.listed === false);
+  if (!missing.length) return t('Gelmeyecek sayıldı; ürünleri aşağıda öneriliyor.');
+  return t('Gelmeyecek sayıldı. Başka siparişle geleceği sayılan ürünler yine önerilmiyor: {urunler}.', { urunler: missing.map((i) => i.product.name).join(', ') });
 }
 
 function Order({ o, busy, onOpen, onToggle }: { o: OverdueSupply; busy: boolean; onOpen(): void; onToggle(): void }) {
@@ -35,7 +50,7 @@ function Order({ o, busy, onOpen, onToggle }: { o: OverdueSupply; busy: boolean;
         {o.sent ? '' : ` ${t('Tedarikçiye gönderildiği işaretlenmemiş.')}`}
       </Typography>
       {o.ignored ? (
-        <Typography variant="body2">{t('Gelmeyecek sayıldı; ürünleri aşağıda öneriliyor.')}</Typography>
+        <Typography variant="body2">{ignoredText(o.items)}</Typography>
       ) : (
         <Box component="ul" sx={{ m: 0, mt: 0.5, paddingInlineStart: 2.5 }}>
           {(all ? o.items : o.items.slice(0, FIRST)).map((i) => <Consequence key={i.product.id} i={i} />)}

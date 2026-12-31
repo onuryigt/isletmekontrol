@@ -330,7 +330,7 @@ export interface OverdueSupply {
   sent: boolean;
   delayDays: number;
   ignored: boolean;
-  items: { product: { id: string; name: string }; unit: string; quantity: number; runsOut: string | null; needed: number; suggested: number }[];
+  items: { product: { id: string; name: string }; unit: string; quantity: number; runsOut: string | null; needed: number; suggested: number; /** Aynı ürünü getirecek öteki geciken siparişler; `runsOut` ve `needed` hiçbiri gelmediğindedir. */ alsoLate?: string[]; listed?: boolean }[];
 }
 
 export interface SuggestionGroup {
@@ -429,7 +429,7 @@ export interface SupplierScorecard {
   rejectReasons: { reason: RejectReason; lines: number; amount: number | null }[];
   deliveries: SupplierDelivery[];
   /** Eski sunucuda yok. Önceki aynı uzunluktaki döneme göre belirgin değişenler. */
-  change?: { previous: { from: string; to: string }; compared: number; items: { measure: SupplierMeasure; before: number; now: number; worse: boolean }[] };
+  change?: { previous: { from: string; to: string }; /** Günü geçmiş, tamamlanmamış sipariş; karşılaştırmaya daha tam girmedi. */ overdue?: number; compared: number; items: { measure: SupplierMeasure; before: number; now: number; worse: boolean }[] };
   problems?: { total: number; items: SupplierProductProblem[] };
 }
 

@@ -327,7 +327,8 @@ export class StockWastesService {
         items: r.items.map((i) => {
           const p = products.get(i.productId)!;
           const branch = branchOf.get(i.branchId)!;
-          return { ...i, productName: p.name, unit: unitView(p.unit), displayUnit: p.displayUnit ? unitView(p.displayUnit) : null, branchName: branch.name, reasonName: labelText(reasons.get(i.reasonId)?.name) ?? '', canAssign: access.coversBranch('TASK_MANAGE', branch) };
+          const nameOf = (id: string) => labelText(reasons.get(id)?.name) ?? '';
+          return { ...i, days: i.days.map((d) => ({ ...d, reasonName: nameOf(d.reasonId) })), productName: p.name, unit: unitView(p.unit), displayUnit: p.displayUnit ? unitView(p.displayUnit) : null, branchName: branch.name, reasonName: nameOf(i.reasonId), canAssign: access.coversBranch('TASK_MANAGE', branch) };
         }),
       };
     });

@@ -43,6 +43,13 @@ describe('sorun çıkaran ürünler', () => {
     expect(p).toMatchObject({ orders: 3, bad: 2, counts: { WAITING: 2, SHORT: 0 } });
   });
 
+  it('bir kısmı gelen siparişin kalanı da beklenir; geç gelen kısım ayrıca geç sayılmaz', () => {
+    const part = { done: false, received: 4, receipts: [] };
+    const [p] = productProblems([line(part), line({ ...part, firstReceipt: '2026-12-05' }), line({ ...part, received: 10 })], [], T);
+    expect(p).toMatchObject({ orders: 3, bad: 2, counts: { WAITING: 2, LATE: 0, SHORT: 0 } });
+    expect(p.cases.every((c) => c.daysLate > 2)).toBe(true);
+  });
+
   it('siparişten pahalı yazılan malın farkını toplar, kuruş yuvarlamasını saymaz', () => {
     const dear = (price: number) => line({ receipts: [{ day: '2026-12-03', quantity: 10, price }] });
     const [p] = productProblems([dear(120), dear(110), dear(100.5)], [], T);

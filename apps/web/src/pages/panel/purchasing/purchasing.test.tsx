@@ -359,6 +359,17 @@ describe('geciken sipariş yüzünden önerilmeyen ürün', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Süt' })).toBeNull());
   });
 
+  it('aynı ürünü iki geciken sipariş getirecekse ihtiyacı bir kez söyler; sayılmayınca listede olmayan ürünü adıyla yazar', async () => {
+    const item = { ...late.items[0], alsoLate: ['S-00002'], listed: false };
+    const first = renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: [{ ...late, ignored: false, items: [item] }] }) }) });
+    expect(await screen.findByRole('region', { name: 'Geciken siparişler' })).toHaveTextContent('Süt: 40 adet bekleniyor. S-00002 ile birlikte gelmezse 23 Ara 2026 günü biter. S-00002 ile birlikte gelmezse toplam 25 adet sipariş gerekir.');
+    first.unmount();
+    renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: [{ ...late, ignored: true, items: [item] }] }) }) });
+    const box = await screen.findByRole('region', { name: 'Geciken siparişler' });
+    expect(box).toHaveTextContent('Başka siparişle geleceği sayılan ürünler yine önerilmiyor: Süt.');
+    expect(box).not.toHaveTextContent('aşağıda öneriliyor');
+  });
+
   it('öneri azsa kaç olması gerektiğini, günü yazılmamışsa verildiği günü yazar; eski sunucuda bölüm çıkmaz', async () => {
     const first = renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: [{ ...late, ignored: false, sent: true, expectedDate: null, items: [{ ...late.items[0], runsOut: null, suggested: 5 }] }] }) }) });
     const box = await screen.findByRole('region', { name: 'Geciken siparişler' });
@@ -895,8 +906,12 @@ describe('tedarikçi karnesinin ayrıntısı', () => {
     expect(await screen.findByText('Kıyaslamak için bu dönemde de önceki dönemde de en az üç sipariş gerekir.')).toBeInTheDocument();
     expect(screen.queryByText('Sorunun geldiği ürünler')).toBeNull();
     few.unmount();
-    const same = openCard({ ...card, change: { ...why.change, items: [] } });
+    let same = openCard({ ...card, change: { ...why.change, items: [] } });
     expect(await screen.findByText(/Belirgin bir değişiklik yok/)).toBeInTheDocument();
+    same.unmount();
+    // Günü geçmiş sipariş varken düz "değişiklik yok" denmez.
+    same = openCard({ ...card, change: { ...why.change, overdue: 2, items: [] } });
+    expect(await screen.findByText(/Gelen siparişlerde belirgin bir değişiklik yok\. Günü geçmiş 2 sipariş tamamlanmadı/)).toBeInTheDocument();
     same.unmount();
     openCard(card);
     await screen.findByText('Hasarlı · 2 satır');

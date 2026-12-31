@@ -12,7 +12,7 @@ import { countMoney } from './countMoney';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import { fmtMoney, fmtPct } from '../../../lib/format';
-import { useLanguage, useSharedText } from '../terminalLanguage';
+import { useLanguage, useSharedLocale, useSharedText } from '../terminalLanguage';
 import { Count, Entry, FiscalZ, localTime, Stats } from './types';
 
 export { OpenList, wrap };
@@ -33,6 +33,7 @@ function TransferPath({ row }: { row: Entry }) {
 
 export function Timeline({ rows, tz, currency }: { currency?: string | null; rows: Entry[]; tz: string }) {
   const t = useSharedText();
+  const locale = useSharedLocale();
   const movement = (kind: string) => {
     if (kind === 'DAY_REOPEN') return t('Yeniden açıldı', 'Reopened');
     if (kind === 'COUNT') return t('Ara sayım', 'Spot count');
@@ -46,7 +47,7 @@ export function Timeline({ rows, tz, currency }: { currency?: string | null; row
     </TextField>
     {!rows.length && <Alert severity="info">{t('Bu aralıkta kasa hareketi yok.')}</Alert>}
     {rows.filter(r => !person || r.actor === person).map(r => <Box key={r.id} sx={{ ...wrap, py: 1, borderBottom: 1, borderColor: 'divider' }}>
-      <Typography variant="body2" color="text.secondary">{localTime(r.createdAt, tz)}</Typography>
+      <Typography variant="body2" color="text.secondary">{localTime(r.createdAt, tz, locale)}</Typography>
       <Chip label={movement(r.kind)}/><b>{r.actor}</b><TransferPath row={r}/><span>{r.reason}</span>
       {r.kind === 'COUNT' || r.diff != null ? <Box sx={{ marginInlineStart: 'auto' }}>
         {countMoney(r.amount, currency)}
@@ -210,6 +211,7 @@ export function Report({ data, panel = false, printing, view }: {
   const terminal = useLanguage();
   const panelLanguage = usePanelLanguage();
   const translate = useSharedText();
+  const locale = useSharedLocale();
   const t: Translate = panel ? tr => panelLanguage.t(tr) : terminal.t;
   // Hesap ve gruplama özgün anahtarı kullanır. Yalnız görünen adı çevir.
   const label = (name: string) => Object.hasOwn(reportLabels, name) ? t(name, reportLabels[name]) : name;
@@ -251,7 +253,7 @@ export function Report({ data, panel = false, printing, view }: {
   return <Stack spacing={2} sx={{ minWidth: 0 }}>
     <Box sx={{ ...wrap, justifyContent: 'space-between' }}>
       <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
-        <Typography variant="subtitle2">{t('İş günü','Business day')} · {localTime(data.from, data.timezone)} – {localTime(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone)} · {data.timezone}</Typography>
+        <Typography variant="subtitle2">{t('İş günü','Business day')} · {localTime(data.from, data.timezone, locale)} – {localTime(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone, locale)} · {data.timezone}</Typography>
         {scope && <Typography variant="subtitle1" fontWeight={700}>
           {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device, data.applied?.areaName, data.applied?.ticketState && ticketStateLabel(data.applied.ticketState, t)].filter(Boolean).join(' · ')}
         </Typography>}

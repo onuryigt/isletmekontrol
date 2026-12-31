@@ -65,6 +65,60 @@ describe('tamamlanacak giriş çıkış kayıtları', () => {
     expect(await of(p)).toBeUndefined();
   });
 
+  it('girişi unutup çıkarken okutanın tek satırı çıkar, iki saat birden önerilir', async () => {
+    for (const scan of ['17:03', '16:55']) {
+      const p = await kisi();
+      await shift(p, '09:00', '17:00');
+      await till(p, ['09:10', '13:00', '16:50']);
+      const id = await record(p, scan);
+      const mine = await gaps(k.A, { membershipId: p.membershipId });
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toMatchObject({ kind: 'NO_CLOCK_OUT', recordId: id, swapped: true, till: { count: 3 }, suggest: { clockInAt: at(D, '09:00').toISOString(), clockOutAt: at(D, scan).toISOString(), sure: true } });
+      await k.api(k.A).patch(`/attendance/${id}`).send({ clockInAt: mine[0].suggest.clockInAt, clockOutAt: mine[0].suggest.clockOutAt, reason: 'Çıkışta okutulan giriş', onlyIfMissing: true }).expect(200);
+      expect(await gaps(k.A, { membershipId: p.membershipId })).toEqual([]);
+    }
+  });
+
+  it('vardiya sonunda ya da kasada çalıştıktan sonra yapılan giriş kesin sayılmaz', async () => {
+    const late = await kisi();
+    await shift(late, '09:00', '17:00');
+    await record(late, '16:55');
+    expect((await of(late)).suggest?.sure ?? false).toBe(false);
+    const noon = await kisi();
+    await shift(noon, '09:00', '17:00');
+    await till(noon, ['09:10', '10:00', '16:50']);
+    await record(noon, '12:00');
+    expect(await of(noon)).toMatchObject({ swapped: false, suggest: { clockOutAt: at(D, '17:00').toISOString(), sure: false } });
+  });
+
+  it('günde iki vardiyada her işlem kendi vardiyasına sayılır', async () => {
+    const p = await kisi();
+    await shift(p, '10:00', '14:00');
+    await shift(p, '16:00', '21:00');
+    await till(p, ['10:05', '14:10', '16:05', '20:50']);
+    const mine = await gaps(k.A, { membershipId: p.membershipId });
+    expect(mine.map((g) => [g.suggest.clockInAt, g.suggest.clockOutAt])).toEqual([[at(D, '16:00').toISOString(), at(D, '21:00').toISOString()], [at(D, '10:00').toISOString(), at(D, '14:10').toISOString()]]);
+  });
+
+  it('ayrılmış ya da şubeden alınmış kişinin eklenemeyecek kaydı önerilmez', async () => {
+    const p = await kisi();
+    await shift(p, '09:00', '17:00');
+    await till(p, ['09:10', '16:50']);
+    expect(await of(p)).toBeDefined();
+    await k.db.query('UPDATE membership_units SET branch_id = $1 WHERE membership_id = $2', [k.sube2, p.membershipId]);
+    expect(await of(p)).toBeUndefined();
+  });
+
+  it('aynı kayıt aynı anda iki kez eklenirse biri yazılır; tek harflik neden anlaşılır hata verir', async () => {
+    const p = await kisi();
+    const body = { membershipId: p.membershipId, branchId: k.A.branchId, clockInAt: at(D, '18:00').toISOString(), clockOutAt: at(D, '23:00').toISOString(), reason: 'Unutulan kayıt' };
+    const codes = (await Promise.all([1, 2, 3].map(() => k.api(k.A).post('/attendance').send(body)))).map((r) => r.status).sort();
+    expect(codes).toEqual([201, 409, 409]);
+    const other = { ...body, clockInAt: at(day(4), '18:00').toISOString(), clockOutAt: at(day(4), '23:00').toISOString() };
+    await k.api(k.A).post('/attendance').send({ ...other, reason: 'x' }).expect(400);
+    await k.api(k.A).post('/attendance').send({ ...other, reason: undefined, note: 'x' }).expect(201);
+  });
+
   it('kişinin bekleyen düzeltme talebi varsa satır çıkmaz', async () => {
     const p = await kisi();
     const id = await record(p, '09:00');

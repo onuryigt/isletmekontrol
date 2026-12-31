@@ -37,7 +37,7 @@ describe('her hafta aynı gün atılan ürün', () => {
     const r = await oku();
     expect(r).toMatchObject({ from: gun(28), to: gun(1), weeks: 4, more: 0 });
     const weekday = new Date(`${gun(1)}T00:00:00Z`).getUTCDay() || 7;
-    expect(r.items).toEqual([expect.objectContaining({ productName: 'Ekmek', branchName: expect.any(String), reasonName: 'Son kullanma tarihi geçti', surplus: true, canAssign: true, weeklyCost: 3000, days: [{ weekday, hits: 3, usual: 4, least: 3 }] })]);
+    expect(r.items).toEqual([expect.objectContaining({ productName: 'Ekmek', branchName: expect.any(String), reasonName: 'Son kullanma tarihi geçti', surplus: true, canAssign: true, weeklyCost: 3000, days: [{ weekday, hits: 3, usual: 4, least: 3, reasonId: skt, reasonName: 'Son kullanma tarihi geçti', surplus: true }] })]);
   });
 
   it('şube ve neden süzgecine uyar, tarih ve durum süzgecine bakmaz', async () => {

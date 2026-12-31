@@ -8,6 +8,7 @@
 | --- | --- |
 | `previous` | Seçilen dönemden hemen önceki, aynı uzunluktaki dönem (`from`, `to`) |
 | `compared` | İki dönemde de en az üç siparişe dayanan ölçüt sayısı; `0` ise kıyas yapılmamıştır |
+| `overdue` | Tedarikçinin günü geçmiş, tamamlanmamış sipariş sayısı. Sıfır değilse yalın "değişiklik yok" yazmayın |
 | `items[]` | Belirgin değişen ölçütler, kötüleşenler önce: `measure`, `before`, `now`, `worse` |
 
 | `measure` | Birim | Belirgin sayılan fark |
@@ -27,7 +28,7 @@ Günü geçmiş, hâlâ gelmemiş sipariş varsa `ON_TIME` ve `LEAD` için iyile
 | Alan | Anlamı |
 | --- | --- |
 | `orders`, `bad` | Ürünün geçtiği ve sorun çıkan sipariş sayısı. Bir sipariş birden çok nedenle de bir kez sayılır |
-| `counts` | Nedene göre sipariş: `LATE` (ilk kabul beklenen günden sonra), `WAITING` (günü geçti, hiç gelmedi), `SHORT` (tamamlanan siparişte eksik), `REJECTED`, `DEARER` (teslim fiyatı siparişten en az %1 pahalı) |
+| `counts` | Nedene göre sipariş: `LATE` (ilk kabul beklenen günden sonra), `WAITING` (açık siparişte günü geçti, tamamı gelmedi; bir kısmı geç geldiyse ayrıca `LATE` sayılmaz), `SHORT` (tamamlanan siparişte eksik), `REJECTED`, `DEARER` (teslim fiyatı siparişten en az %1 pahalı) |
 | `extraPaid` | Siparişten pahalı yazılan malın farkı (kuruş). Yalnız teslimdeki fiyata bakılır; fatura fiyatı katılmaz |
 | `cases[]` | En yeni beş sorunlu sipariş: `orderId`, `no`, `orderDate`, `problems`, `daysLate` |
 | `alternative` | Aynı ürünü dönemde en az iki siparişte getirmiş, hiç sorun çıkarmamış tedarikçi; yoksa `null`. `pricePct`: son teslim fiyatlarının farkı (yüzde, eksi: daha ucuz); fiyat bilinmiyorsa `null` |

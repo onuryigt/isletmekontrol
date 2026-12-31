@@ -62,6 +62,19 @@ describe('girişte alışılmış mal', () => {
     await waitFor(() => expect(api.find('POST', '/stock/entries')[0]?.body).toMatchObject({ lines: [{ quantity: 750 }] }));
   });
 
+  it('aynı yere hızlı ikinci dokunuş sıradaki ürünü eklemez; başka yere dokunuş ve klavye ekler', async () => {
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText('Tedarikçi'), 'Güven Toptan');
+    const tap = (target: Element, x: number) => user.pointer({ keys: '[MouseLeft]', target, coords: { clientX: x, clientY: 50 } });
+    await tap(await within(dialog).findByRole('button', { name: 'Un · 12,5 kg' }), 40);
+    const milk = within(dialog).getByRole('button', { name: /^Süt · 24/ });
+    await tap(milk, 46);
+    expect(within(dialog).queryByLabelText('2. satır miktar')).toHaveValue('');
+    milk.focus();
+    await user.keyboard('{Enter}');
+    expect(within(dialog).getByLabelText('2. satır miktar')).toHaveValue('24');
+  });
+
   it('eski sunucuda giriş eskisi gibi yapılır', async () => {
     const { user, dialog, api } = await open(reply(404, { statusCode: 404, message: 'Cannot GET' }));
     await waitFor(() => expect(api.find('GET', '/stock/entries/usual').length).toBeGreaterThan(0));

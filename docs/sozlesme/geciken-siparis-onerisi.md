@@ -5,9 +5,11 @@ Sipariş önerisi açık siparişleri yolda sayar. Günü geçmiş bir sipariş 
 | Alan | Anlamı |
 |---|---|
 | `overdue[]` | Gecikmiş ve gelmediğinde öneriyi değiştiren siparişler; malı önce bitecek olan önce |
-| `overdue[].days` | Kaç gün gecikti. Günü yazılmamış siparişte (`expectedDate: null`) tedarikçinin alıştığı süre, bilinmiyorsa 7 gün geçince başlar |
+| `overdue[].days` | Kaç gün gecikti. Günü yazılmamış siparişte (`expectedDate: null`) tedarikçinin alıştığı süre, bilinmiyorsa 7 gün geçince başlar. Taslakta bekleyen sipariş onaylandığı günden sayılır; o siparişte `orderDate` onay günüdür |
 | `overdue[].delayDays`, `sent` | Tedarikçinin alışılmış gecikmesi; sipariş gönderildi olarak işaretli mi |
-| `overdue[].items[]` | `quantity`: beklenen, `runsOut`: gelmezse biteceği gün (60 günde bitmiyorsa `null`), `needed`: gelmezse önerilecek miktar, `suggested`: bugünkü öneri (yoksa 0). Miktarlar stok biriminde |
+| `overdue[].items[]` | `quantity`: beklenen, `runsOut`: gelmezse biteceği gün (60 günde bitmiyorsa `null`), `needed`: gelmezse önerilecek miktar, `suggested`: bugünkü öneri (yoksa 0). Miktarlar stok biriminde. Aynı ürünün bir siparişteki satırları toplanır |
+| `overdue[].items[].alsoLate` | Aynı ürünü getirecek öteki geciken siparişlerin numaraları. Doluysa `runsOut` ve `needed` hiçbiri gelmediğindedir; ihtiyaç her siparişte ayrıca istenmez |
+| `overdue[].items[].listed` | Ürün bu yanıtın `items` listesinde var. Sipariş gelmeyecek sayıldığı halde `false` ise ürün başka siparişle geleceği için önerilmiyordur |
 | `overdue[].ignored` | Bu istekte gelmeyecek sayıldı |
 
 **`?withoutOrders=<id>,<id>`** (en çok 50): bu siparişler gelmeyecek sayılır, ürünleri olağan öneri olur. Gecikmemiş ya da tanınmayan sipariş yok sayılır. Hiçbir şey kaydedilmez, sipariş değişmez. Satırda:
@@ -18,5 +20,3 @@ Sipariş önerisi açık siparişleri yolda sayar. Günü geçmiş bir sipariş 
 Bir ürünü geciktiren tedarikçi o ürün için `risk.faster` olarak da önerilmez.
 
 **Ekran:** önerilerin üstünde "Geciken siparişler". "Gelmeyecek say" listeyi yeniden hesaplar ve geri alınabilir; seçim adreste durur (`gelmez`). "Siparişi aç" kalanı kapatmaya ya da günü değiştirmeye götürür.
-
-**Sınır:** aynı ürünü birden çok gecikmiş sipariş getirecekse `needed` hiçbiri gelmediğinde gereken miktardır.

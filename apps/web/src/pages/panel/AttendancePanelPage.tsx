@@ -630,8 +630,8 @@ function RecordDialog(props: {
   const gap = props.prefill;
   const [branchId, setBranchId] = useState(r?.branchId ?? gap?.branchId ?? props.defaultBranchId);
   const [membershipId, setMember] = useState(r?.membershipId ?? gap?.membershipId ?? '');
-  const [day, setDay] = useState(r ? dayKey(new Date(r.clockInAt)) : gap ? dayKey(new Date(gap.at)) : props.defaultDay);
-  const [inTime, setIn] = useState(r ? timeOf(r.clockInAt) : gap?.suggest ? timeOf(gap.suggest.clockInAt) : '09:00');
+  const [day, setDay] = useState(gap?.suggest ? dayKey(new Date(gap.suggest.clockInAt)) : r ? dayKey(new Date(r.clockInAt)) : gap ? dayKey(new Date(gap.at)) : props.defaultDay);
+  const [inTime, setIn] = useState(gap?.suggest ? timeOf(gap.suggest.clockInAt) : r ? timeOf(r.clockInAt) : '09:00');
   // Çıkışı eksik kayıtta çıkış anı giriş anına eşittir; o saat önerilmez, yönetici girer.
   const missing = !!r?.missingClockOut;
   const [outTime, setOut] = useState(gap?.suggest ? timeOf(gap.suggest.clockOutAt) : r?.clockOutAt && !missing ? timeOf(r.clockOutAt) : r ? '' : '17:00');
@@ -643,7 +643,7 @@ function RecordDialog(props: {
   // Kaydın bölümü arşivlenmiş olabilir; listede yoksa kendi adıyla durur.
   const choices = [...(departments.data ?? []), ...(r?.departmentId && !departments.data?.some((d) => d.id === r.departmentId) ? [{ id: r.departmentId, name: r.departmentName ?? '' }] : [])];
   // Önerilen çıkış kayıtta yoktur: dokunulmasa da değişiklik sayılır.
-  const first = useRef({ day, inTime, outTime: gap && r ? '' : outTime });
+  const first = useRef(gap && r ? { day: dayKey(new Date(r.clockInAt)), inTime: timeOf(r.clockInAt), outTime: '' } : { day, inTime, outTime });
   // Eski sunucuda (bölüm alanı yok) ve çıkışı eksik kayıtta iki saat birlikte gider; yoksa yalnız değişen.
   const whole = !r || r.departmentId === undefined || missing;
   const times = day && inTime ? editedTimes(r, first.current, { day, inTime, outTime }) : null;

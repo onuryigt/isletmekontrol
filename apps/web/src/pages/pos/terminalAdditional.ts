@@ -6,6 +6,7 @@ export type AdditionalLocale = typeof additionalLocales[number];
 const messages: Record<string, readonly [string, string, string, string]> = {
   "Apply updated amount": ["Neuen Betrag anwenden", "Appliquer le nouveau montant", "تطبيق المبلغ الجديد", "Aplicar el importe actualizado"],
   "Confirm the new amount": ["Neuen Betrag bestätigen", "Confirmez le nouveau montant", "أكّد المبلغ الجديد", "Confirma el nuevo importe"],
+  "Whole check": ["Gesamte Rechnung", "Addition entière", "كامل الفاتورة", "Cuenta completa"],
   "Print labels": ["Etiketten drucken", "Imprimer les étiquettes", "طباعة الملصقات", "Imprimir etiquetas"],
   "Labels use the current branch price.": ["Etiketten zeigen den aktuellen Filialpreis.", "Les étiquettes indiquent le prix actuel du point de vente.", "تظهر على الملصقات أسعار الفرع الحالية.", "Las etiquetas muestran el precio actual de la sucursal."],
   "Item no longer on menu.": ["Artikel nicht mehr auf der Karte.", "Article retiré du menu.", "لم يعد المنتج في القائمة.", "El producto ya no está en el menú."],

@@ -124,6 +124,12 @@ function recordView(r: RecordRow) {
  * konum çemberi tanımlıysa giriş yalnızca çemberin içinden kabul edilir.
  * Yönetici (ATTENDANCE_MANAGE) kayıt ekler, düzeltir ve siler.
  */
+/** Düzeltme geçmişi en az üç harflik neden ister (veritabanı kuralı). */
+const MIN_REASON = 3;
+function assertReason(reason: string | undefined) {
+  if (reason && reason.length < MIN_REASON) throw new BadRequestException('Değişikliğin nedenini yazın (en az 3 karakter).');
+}
+
 @Injectable()
 export class AttendanceService {
   private qrKey: Buffer | null = null;
@@ -760,6 +766,8 @@ export class AttendanceService {
 
   /** Aynı kişinin çakışan kaydı ya da (açık kayıt için) başka açık kaydı varsa 409. */
   private async assertNoOverlap(tx: Tx, membershipId: string, inAt: Date, outAt: Date | null, exceptId?: string) {
+    // Aynı kişinin kayıtları sırayla yazılır: iki yönetici aynı anda eklerse ikincisi birincinin kaydını görür.
+    await tx.$queryRaw`SELECT id FROM memberships WHERE id = ${membershipId}::uuid FOR NO KEY UPDATE`;
     const except = exceptId ? { id: { not: exceptId } } : {};
     if (!outAt) {
       const open = await tx.attendanceRecord.findFirst({ where: { membershipId, clockOutAt: null, ...except } });
@@ -785,6 +793,7 @@ export class AttendanceService {
 
   async create(access: Access, dto: CreateAttendanceDto) {
     const { inAt, outAt } = this.parseTimes(dto.clockInAt, dto.clockOutAt);
+    assertReason(dto.reason);
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'ATTENDANCE_MANAGE', branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
@@ -820,7 +829,7 @@ export class AttendanceService {
         kind: 'CREATE',
         oldValues: null,
         newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note, ...(record.department ? { department: record.department.name } : {}) },
-        reason: dto.reason || dto.note || AUTO_REASON.CREATED,
+        reason: dto.reason || (dto.note && dto.note.length >= MIN_REASON ? dto.note : AUTO_REASON.CREATED),
       });
       return recordView(record);
     });
@@ -928,7 +937,8 @@ export class AttendanceService {
       const timesTouched = dto.clockInAt !== undefined || dto.clockOutAt !== undefined;
       const timesChanged = inAt.getTime() !== current.clockInAt.getTime() || (outAt?.getTime() ?? null) !== (current.clockOutAt?.getTime() ?? null);
       const reason = dto.reason?.trim() ?? '';
-      if (timesChanged && reason.length < 3) throw new BadRequestException('Saatleri değiştirirken düzeltme nedenini yazın.');
+      assertReason(reason);
+      if (timesChanged && !reason) throw new BadRequestException('Saatleri değiştirirken düzeltme nedenini yazın.');
       await this.assertNoOverlap(tx, current.membershipId, inAt, outAt, id);
       // Arşivlenmiş bölümü değişmeden gönderilen kayıt reddedilmez.
       const departmentChanged = dto.departmentId !== undefined && dto.departmentId !== current.departmentId;

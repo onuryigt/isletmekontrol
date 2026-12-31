@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import type { MyAccess } from '../../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { Result } from './Report';
-import { localTime, type Count } from './types';
+import { LanguageScope } from '../terminalLanguage';
+import { Result, Timeline } from './Report';
+import { localTime, type Count, type Entry } from './types';
 
 const day = '2026-12-31';
 const operation = { staff: 'Ayşe', reason: 'Sadık müşteri', quantity: 1, total: 900, cost: null };
@@ -73,4 +74,10 @@ it.each([
   const view = render(<Result data={counted(banks)} currency="TRY"/>);
   expect(view.container.textContent).toContain('Kart · Sayılan ₺250,00');
   expect(screen.queryAllByText(/^(Kart|Garanti) · ₺/)).toHaveLength(lines);
+});
+
+it('kasada tarih kasanın dilindedir', () => {
+  const row = { id: 't1', actor: 'Ayşe', kind: 'OUT', amount: 3_000, reason: 'Su', createdAt: '2026-12-31T21:30:00Z' } as Entry;
+  render(<LanguageScope.Provider value={{ id: 'k1', languages: ['de'] }}><Timeline rows={[row]} tz="Europe/Istanbul" currency="TRY"/></LanguageScope.Provider>);
+  expect(screen.getByText('1. Jan. 2027, 00:30')).toBeVisible();
 });

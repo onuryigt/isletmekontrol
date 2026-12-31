@@ -60,7 +60,7 @@ interface OverdueOrder {
   /** Tedarikçinin alışılmış gecikmesi. */
   delayDays: number;
   ignored: boolean;
-  items: { product: { id: string; name: string }; unit: string; quantity: number; /** Gelmezse biteceği gün; 60 günde bitmiyorsa null. */ runsOut: string | null; needed: number; suggested: number }[];
+  items: { product: { id: string; name: string }; unit: string; quantity: number; /** Gelmezse biteceği gün; 60 günde bitmiyorsa null. */ runsOut: string | null; needed: number; suggested: number; /** Aynı ürünü getirecek öteki geciken siparişler; `runsOut` ve `needed` hiçbiri gelmediğindedir. */ alsoLate: string[]; /** Ürün bu yanıtın önerilerinde var. */ listed: boolean }[];
 }
 const firstOut = (o: Pick<OverdueOrder, 'items'>) => o.items.map((i) => i.runsOut ?? '9999').sort()[0];
 
@@ -132,7 +132,7 @@ export class PurchasingInsightsService {
     const units = await unitMap(tx);
     const openLines = await tx.purchaseOrderLine.findMany({
       where: { order: { branchId: branch.id, status: { in: ['DRAFT', ...OPEN_ORDER] } } },
-      select: { productId: true, unitId: true, quantity: true, receivedQuantity: true, order: { select: { status: true, id: true, number: true, supplierId: true, orderDate: true, expectedDate: true, sentAt: true } } },
+      select: { productId: true, unitId: true, quantity: true, receivedQuantity: true, order: { select: { status: true, id: true, number: true, supplierId: true, orderDate: true, expectedDate: true, sentAt: true, approvedAt: true } } },
     });
     const incomingOf = new Map<string, number>();
     const comingOf = new Map<string, OpenOrder[]>();
@@ -153,7 +153,17 @@ export class PurchasingInsightsService {
         draftOf.set(l.productId, cur);
       } else {
         incomingOf.set(l.productId, (incomingOf.get(l.productId) ?? 0) + rest);
-        comingOf.set(l.productId, [...(comingOf.get(l.productId) ?? []), { id: l.order.id, no: orderNo(l.order.number), supplierId: l.order.supplierId, quantity: rest, orderDate: iso(l.order.orderDate), expectedDate: l.order.expectedDate && iso(l.order.expectedDate), sent: !!l.order.sentAt }]);
+        const list = comingOf.get(l.productId) ?? [];
+        // Aynı ürün siparişte iki satırsa tek bekleyen sayılır.
+        const same = list.find((o) => o.id === l.order.id);
+        if (same) same.quantity += rest;
+        else {
+          // Günü yazılmamış siparişte beklenen gün verildiği günden sayılır; taslakta bekleyen sipariş onaylandığı gün verilmiştir.
+          const approved = l.order.approvedAt && !l.order.expectedDate ? todayIn(branch.tz, l.order.approvedAt) : '';
+          const written = iso(l.order.orderDate);
+          list.push({ id: l.order.id, no: orderNo(l.order.number), supplierId: l.order.supplierId, quantity: rest, orderDate: approved > written ? approved : written, expectedDate: l.order.expectedDate && iso(l.order.expectedDate), sent: !!l.order.sentAt });
+        }
+        comingOf.set(l.productId, list);
       }
     }
     // Bu şubenin depolarından sevk bekleyen onaylı ürün talepleri (kalan, stok biriminde).
@@ -237,7 +247,7 @@ export class PurchasingInsightsService {
           const runsOut = runsOutOn(today, addDays(today, OVERDUE_HORIZON), given.stock - (given.requested ?? 0), daily, arrivals);
           for (const o of late) {
             const row = overdue.get(o.id) ?? { id: o.id, no: o.no, supplierId: o.supplierId, expectedDate: o.expectedDate, orderDate: o.orderDate, days: o.days, sent: o.sent, delayDays: habits.get(o.supplierId)?.delayDays ?? 0, ignored: ignored.some((x) => x.id === o.id), items: [] };
-            row.items.push({ product: { id: p.id, name: p.name }, unit: unit.abbreviation, quantity: round(o.quantity), runsOut, needed: without.quantity, suggested: counted?.quantity ?? 0 });
+            row.items.push({ product: { id: p.id, name: p.name }, unit: unit.abbreviation, quantity: round(o.quantity), runsOut, needed: without.quantity, suggested: counted?.quantity ?? 0, alsoLate: late.filter((x) => x.id !== o.id).map((x) => x.no).sort(), listed: !!s });
             overdue.set(o.id, row);
           }
         }
@@ -552,7 +562,7 @@ export class PurchasingInsightsService {
     const shown = problems.slice(0, PROBLEM_LIMIT);
     const names = new Map((await tx.ledgerParty.findMany({ where: { id: { in: shown.flatMap((p) => (p.alternative ? [p.alternative.supplierId] : [])) } }, select: { id: true, name: true } })).map((s) => [s.id, s.name]));
     return {
-      change: { previous, ...changesOf(score(now), score(before), overdue) },
+      change: { previous, overdue, ...changesOf(score(now), score(before), overdue) },
       problems: {
         total: problems.length,
         items: shown.map(({ productId, alternative, cases, ...p }) => ({

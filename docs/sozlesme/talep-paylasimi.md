@@ -21,7 +21,7 @@
 - Hızı bilinmeyen ya da ürünü kullanmayan şubenin (`perDay: null`) isteği, bu depodan önceden onaylanıp gitmemiş miktarla birlikte **bir haftalık ihtiyaç** sayılır; onaylanmış miktar elindeki maldır. Kendi aralarında pay, isteğe göredir.
 - Elindeki, ötekilerin yeteceği günden uzun süre yeten şube pay almaz; listede olması ötekilerin payını değiştirmez.
 - `hidden: true`: kişi o şubenin stoğunu görmüyor. Stok ve hız yazılmaz, hesaba da katılmaz; isteği bir haftalık sayılır. İki kişi bu yüzden farklı öneri görebilir.
-- Aynı şube hem koli hem adet istediyse payı önce tam koliye, sonra adede yazılır; hiçbirine sığmayan birkaç adet depoda kalır.
+- Aynı şube hem koli hem adet istediyse payı önce tam koliye, sonra adede yazılır; hiçbirine sığmayan birkaç adet stoğu önce bitecek öteki şubenin talebine geçer, kimseye sığmazsa depoda kalır.
 - Kimse istediğinden çok almaz. Adet bölünmez. Ötekinde pay, dağıtılan miktarın üç hanesine yuvarlanır (12 kg için 0,1 kg).
 
 **Ekran:** onay penceresinde bu talebin payı ve "Önerilen miktarı yaz"; "Bekleyen talepler"de "Paylaştır". Onay yine `POST /stock/product-requests/:id/approve` ile verilir.

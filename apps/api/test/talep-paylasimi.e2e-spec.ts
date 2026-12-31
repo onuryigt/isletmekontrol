@@ -220,9 +220,10 @@ describe('taleplerin paylaşımı', () => {
     await ask(kadikoyDepo, soda, 34, piece);
     const given = (item: Row) => Object.fromEntries(branch(item, moda).requests.map((r: Row) => [r.id, r.lines[0].quantity]));
     const [item] = await share(of(soda));
-    // Hakkı 17 adet: bir kasaya yetmez, 10 adet yazılır; kalan 7 depoda kalır.
+    // Hakkı 17 adet: bir kasaya yetmez, 10 adet yazılır; sığmayan 7 adet öteki şubeye gider.
     expect(branch(item, moda)).toMatchObject({ quantity: 10, asked: 34, packQuantity: null });
     expect(given(item)).toEqual({ [loose.id]: 10, [cased.id]: 0 });
+    expect(branch(item, kadikoy)).toMatchObject({ quantity: 24, asked: 34 });
     await buy(depot, soda, 20, 0, piece);
     // Hakkı 27: önce kasa, sonra adet.
     expect(given((await share(of(soda)))[0])).toEqual({ [loose.id]: 3, [cased.id]: 1 });

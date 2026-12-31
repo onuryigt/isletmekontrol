@@ -53,6 +53,18 @@ describe('tamamlanacak kayıtlar', () => {
     expect(api.find('POST', '/attendance')[0].body).toMatchObject({ membershipId: 'm-2', branchId: BRANCH_ID, clockInAt: local('10:00'), clockOutAt: local('18:00') });
   });
 
+  it('çıkarken okutulan girişte iki saati birden yazar', async () => {
+    const user = userEvent.setup({ delay: null });
+    const swapped = gap({ at: local('17:04'), swapped: true, till: { first: local('09:12'), last: local('16:50'), count: 9 }, suggest: { clockInAt: local('09:00'), clockOutAt: local('17:04'), sure: true, minutes: 484 } });
+    const { api } = open({ items: [swapped] }, { 'PATCH /attendance/a1': record });
+    const s = await part();
+    expect(s).toHaveTextContent('Dayanak: vardiya 09:00–17:00, kasada 9 işlem, 09:12–16:50.');
+    expect(s).toHaveTextContent('Giriş unutulmuş, okutulan saat çıkış görünüyor.');
+    await user.click(within(s).getByRole('button', { name: /Giriş 09:00, çıkış 17:04 yaz/ }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tamamla' }));
+    await waitFor(() => expect(api.find('PATCH', '/attendance/a1')[0]?.body).toMatchObject({ clockInAt: local('09:00'), clockOutAt: local('17:04'), onlyIfMissing: true }));
+  });
+
   it('başka saat: pencere önerilen çıkışla dolu açılır ve neden ister', async () => {
     const user = userEvent.setup({ delay: null });
     const { api } = open({ items: [gap()] }, { 'PATCH /attendance/a1': record, 'GET /attendance/a1/history': [] });

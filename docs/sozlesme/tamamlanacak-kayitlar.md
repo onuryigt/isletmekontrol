@@ -5,7 +5,9 @@
 | `kind` | Ne zaman |
 |---|---|
 | `NO_CLOCK_OUT` | Çıkış unutulmuş: kayıt 14 saati geçmiş ya da sistem kapatmış. `recordId` dolu |
-| `NO_RECORD` | Vardiya bitmiş, giriş çıkış yok **ve** kişi o saatlerde aynı şubenin kasasında en az iki işlem yapmış. `recordId` boş |
+| `NO_RECORD` | Vardiya biteli (ya da kasadaki son işlemden beri) en az 90 dakika olmuş, giriş çıkış yok **ve** kişi o saatlerde aynı şubenin kasasında en az iki işlem yapmış. `recordId` boş |
+
+Çıkışı yazılmamış bir giriş vardiyanın içinde ya da bitişinden sonraki 4 saatteyse vardiya ayrıca `NO_RECORD` olarak çıkmaz. Ayrılmış ya da o şubede artık çalışmayan kişinin kayıtsız vardiyası da çıkmaz: kayıt eklenemez. Günde birden çok vardiyada kasa işlemleri, aradaki boşluğun ortasından bölünür.
 
 Kasada işlemi olmayan kayıtsız vardiya burada çıkmaz: kişi gerçekten gelmemiş olabilir, "Gelmedi" listesindedir. Kişinin kendisi düzeltme istemişse satır çıkmaz; karar talepte verilir.
 
@@ -19,9 +21,16 @@ Kasada işlemi olmayan kayıtsız vardiya burada çıkmaz: kişi gerçekten gelm
 
 `suggest.sure`: vardiya ya da alışkanlık var ve kasadaki işlemler ondan en çok 90 dakika uzakta. `false` ise ekran tek dokunuş sunmaz, saati yöneticiye sordurur.
 
+`swapped: true`: kişi girişi unutmuş, çıkarken okutmuş. Giriş vardiyanın sonuna denk gelir (bitişe 90 dakikadan az ya da sonrası), aynı vardiyada girişten **önce** en az iki kasa işlemi, sonrasında hiç işlem yoktur. `suggest` iki saati birden verir: vardiya başlangıcı (kasada daha erken işlem varsa o) ve okutulan saat.
+
+Girişten önce kasa işlemi varsa ya da giriş vardiyanın sonundaysa ve `swapped` değilse öneri her zaman `sure: false` olur.
+
 ## Yazma
 
 - `NO_CLOCK_OUT`: `PATCH /attendance/:id` `{ clockOutAt, reason, onlyIfMissing: true }`. Çıkış bu arada yazıldıysa `409 ATTENDANCE_COMPLETED`, bir şey değişmez.
+- `swapped`: aynı istek, `clockInAt` ile birlikte.
 - `NO_RECORD`: `POST /attendance`. Bu arada kayıt açıldıysa çakışma denetimi `409` döner.
 
-Dayanak `reason` olarak düzeltme geçmişine yazılır. Toplu tamamlamada istekler sırayla gider; birinin hatası ötekileri durdurmaz.
+Dayanak `reason` olarak düzeltme geçmişine yazılır. Toplu tamamlamada istekler eskiden yeniye, sırayla gider; birinin hatası ötekileri durdurmaz.
+
+Bir kişinin kayıtları sırayla yazılır: aynı kayıt iki kez aynı anda gönderilirse ikincisi `409` alır.
