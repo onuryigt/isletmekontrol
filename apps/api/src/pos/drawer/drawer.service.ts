@@ -33,6 +33,7 @@ import { paymentBreakdown } from './breakdown';
 import { expenseAction, expenseKey, findRepeat, movementKey, openingKey, refuseReused, type RepeatKey } from './repeat';
 import { checks, mismatches, offlineChecks, period, type Period, pulse, report, reportArea, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
+import { sessionWhy } from './session-why';
 import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, kindCounts, money, reason, refuse, sameSession, sum, tillRequired } from './rules';
 import { cashLines, countForeign } from '../foreign-cash';
 import { coverAtClose, dayExpired, tillState } from './session-day';
@@ -927,6 +928,11 @@ export class DrawerService {
     if (missingZ(own)) return own;
     const bound = new Set((await tx.posDrawerSession.findMany({ where: { accountId, branchId, businessDate } })).map(s => snapshotOf(s)?.dayCloseId));
     return closes.find(c => !bound.has(c.id) && missingZ(c.id))?.id ?? own;
+  }
+
+  /** Kapanan kasanın farkını parçalarına ayırır; yalnız okur. */
+  why(access: Access, branchId: string, sessionId: string) {
+    return this.db.run(access, tx => sessionWhy(tx, access, branchId, sessionId), { timeoutMs: 20000 });
   }
 
   retryZ(access: Access, branchId: string, sessionId: string) {

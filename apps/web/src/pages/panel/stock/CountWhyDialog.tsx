@@ -3,16 +3,15 @@
  * hareketleri, açıklanamayan kısmı ve farkı açıklayabilecek kayıtlar. Her satır
  * kendi kayıtlarına gider; adres pencereyi tuttuğu için geri dönünce açık kalır.
  */
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Stack, type Theme, Typography, useMediaQuery } from '@mui/material';
+import { Alert, Box, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
 
-import { ErrorAlert, Loading } from '../../../components/common';
+import { WhyDialog, WhyReason as Reason, WhyReasons, WhyRow as Row, WhySection } from '../../../components/WhyDialog';
 import { t as translate, tx } from '../../../i18n';
 import { fmtDate, fmtDateTime, fmtPct } from '../../../lib/format';
 import { fmtQty, STOCK_PATHS, stockQs } from '../../../lib/stock';
 import { type CountWhy, type CountWhyGroup, type CountWhyMovement, countPath, STOCK2_PATHS, useCountWhy } from '../../../lib/stock2';
-import { numCell, stockAmount } from './common';
+import { stockAmount } from './common';
 
 const GROUP_LABEL: Record<CountWhyGroup, string> = {
   PURCHASE: tx('Alış ve giriş'),
@@ -32,35 +31,6 @@ const short = (q: number, unit: string) => translate(q < 0 ? tx('{miktar} eksik'
 /** Hareketler sayfası: yalnız bu malzeme, depo, tür ve dönem. */
 export function whyMovementsPath(w: CountWhy, types: string[], from?: string, to?: string) {
   return `${STOCK_PATHS.movements}${stockQs({ sube: w.branchId, depo: w.warehouseId, urun: w.productId, tur: types.join(','), bas: from, bit: to })}`;
-}
-
-function Row({ label, note, value, to, strong, tone }: { label: string; note?: string; value: string; to?: string; strong?: boolean; tone?: string }) {
-  return (
-    <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between" sx={{ minHeight: 44, pb: note ? 0.75 : 0, borderTop: strong ? 1 : 0, borderColor: 'divider' }}>
-      <Box sx={{ minWidth: 0 }}>
-        {to ? (
-          <Link component={RouterLink} to={to} sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{label}</Link>
-        ) : (
-          <Typography component="span" sx={{ fontWeight: strong ? 600 : undefined }}>{label}</Typography>
-        )}
-        {note && <Typography variant="caption" color="text.secondary" display="block">{note}</Typography>}
-      </Box>
-      <Typography component="span" sx={{ ...numCell, fontWeight: strong ? 600 : undefined, color: tone }}>{value}</Typography>
-    </Stack>
-  );
-}
-
-function Reason({ text, to, action }: { text: string; to?: string; action?: string }) {
-  return (
-    <Box component="li" sx={{ mb: 1 }}>
-      <Typography component="span">{text}</Typography>
-      {to && action && (
-        <Box>
-          <Link component={RouterLink} to={to} sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{action}</Link>
-        </Box>
-      )}
-    </Box>
-  );
 }
 
 function Body({ w }: { w: CountWhy }) {
@@ -101,7 +71,7 @@ function Body({ w }: { w: CountWhy }) {
           {!!w.diffAmount && <Typography color="text.secondary">{stockAmount(w.diffAmount)}</Typography>}
         </Box>
       )}
-      <Box component="section" aria-label={translate('Miktar nasıl oluştu')}>
+      <WhySection label={translate('Miktar nasıl oluştu')}>
         {w.since ? (
           <Row label={translate('Önceki sayım, {tarih}', { tarih: fmtDate(w.since.countDate) })} value={q(w.start)} to={countPath(w.since.countId)} />
         ) : (
@@ -112,31 +82,28 @@ function Body({ w }: { w: CountWhy }) {
         ))}
         <Row strong label={translate('Olması gereken')} value={q(w.expected)} />
         {w.counted !== null && <Row label={translate('Sayılan')} value={q(w.counted)} />}
-      </Box>
+      </WhySection>
       {w.late.items.length > 0 && (
-        <Box component="section" aria-label={translate('Sayımdan sonra yazılanlar')}>
-          <Typography variant="subtitle2">{translate('Sayımdan sonra yazılanlar')}</Typography>
+        <WhySection title={translate('Sayımdan sonra yazılanlar')}>
           <Typography variant="body2" color="text.secondary">{translate('Tarihi sayımdan önce, ama sayım yapılırken defterde yoktu.')}</Typography>
           {w.late.items.map((m) => (
             <Row key={m.id} label={`${m.typeLabel}, ${fmtDate(m.businessDate)}`} note={translate('{kisi}, {zaman} yazdı', { kisi: m.createdByName, zaman: fmtDateTime(m.createdAt) })} value={signed(m.quantity, unit)} to={see(m)} />
           ))}
           {w.unexplained !== null && <Row strong label={translate('Açıklanamayan')} value={w.unexplained === 0 ? q(0) : signed(w.unexplained, unit)} tone={w.unexplained < 0 ? 'error.main' : undefined} />}
           {w.status === 'APPROVED' && <Alert severity="warning" sx={{ mt: 1 }}>{translate('Bu sayım onaylandı. Sonradan yazılan miktar stoğa ikinci kez işlenmiş olabilir; depodaki miktarı yeniden sayın.')}</Alert>}
-        </Box>
+        </WhySection>
       )}
       {!!w.unexplained && (
-        <Box component="section" aria-label={translate('Olası nedenler')}>
-          <Typography variant="subtitle2" gutterBottom>{translate('Olası nedenler')}</Typography>
-          {reasons.length ? <Box component="ul" sx={{ m: 0, paddingInlineStart: 2.5 }}>{reasons}</Box> : <Typography color="text.secondary">{translate('Kayıtlarda bu farkı açıklayan bir şey bulunamadı. Yazılmamış zayi, ikram ya da fazla porsiyon olabilir.')}</Typography>}
-        </Box>
+        <WhySection title={translate('Olası nedenler')}>
+          <WhyReasons items={reasons} none={translate('Kayıtlarda bu farkı açıklayan bir şey bulunamadı. Yazılmamış zayi, ikram ya da fazla porsiyon olabilir.')} />
+        </WhySection>
       )}
       {past.length > 0 && (
-        <Box component="section" aria-label={translate('Önceki sayımlar')}>
-          <Typography variant="subtitle2">{translate('Önceki sayımlar')}</Typography>
+        <WhySection title={translate('Önceki sayımlar')}>
           {past.map((h) => (
             <Row key={h.countId} label={fmtDate(h.countDate)} value={h.diff === 0 ? translate('Fark yok') : short(h.diff!, unit)} to={`${countPath(h.countId)}?neden=${w.productId}`} />
           ))}
-        </Box>
+        </WhySection>
       )}
     </Stack>
   );
@@ -144,18 +111,10 @@ function Body({ w }: { w: CountWhy }) {
 
 export function CountWhyDialog({ countId, productId, productName, onClose }: { countId: string; productId: string; productName: string; onClose(): void }) {
   const why = useCountWhy(countId, productId);
-  const fullScreen = useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
   const w = why.data?.productId === productId && why.data.countId === countId ? why.data : undefined;
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby="fark-baslik">
-      <DialogTitle id="fark-baslik">{translate('{urun}: fark nereden geldi?', { urun: productName })}</DialogTitle>
-      <DialogContent>
-        <ErrorAlert error={why.error} onRetry={() => void why.refetch()} />
-        {w ? <Body w={w} /> : !why.error && <Loading />}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
-      </DialogActions>
-    </Dialog>
+    <WhyDialog title={translate('{urun}: fark nereden geldi?', { urun: productName })} error={why.error} retry={() => void why.refetch()} onClose={onClose}>
+      {w && <Body w={w} />}
+    </WhyDialog>
   );
 }

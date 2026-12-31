@@ -1,0 +1,20 @@
+# Kasa farkının nedeni
+
+`GET /pos-admin/drawers/:branchId/sessions/:sessionId/why` · yetki `POS_REPORTS_VIEW` · yalnız okur.
+
+Kapanan bir kasada nakit farkının hangi kayıtlardan gelebileceğini anlatır. Tutarlar kuruş; `diff` = sayılan − beklenen.
+
+| Alan | Anlamı |
+| --- | --- |
+| `expected`, `counted`, `diff.{cash,card,mobile}` | Kapanış anında saklanan değerler; sonradan değişmez |
+| `parts[]` | Beklenen nakdin parçaları (`OPENING, SALES, COLLECTIONS, IN, REFUNDS, OUT, DROP, EXPENSES, TIPS, OTHER`). Toplamı `expected`. `OTHER`: kapanıştan sonra değişen kayıtların payı |
+| `late` | Kapanıştan sonra bu kasa için yazılan kasa giderleri |
+| `unexplained` | Bu giderler düşüldükten sonra kalan fark |
+| `hints.swap` | Bir türün eksiği öbürünün fazlasına eşitse yanlış türle yazılmış ödeme ihtimali |
+| `hints.payments`, `hints.moves` | Farka eşit ödeme ve kasa hareketleri |
+| `hints.window` | Ara sayımlara göre farkın çıktığı aralık; `from` boşsa ilk sayımda da fark vardı |
+| `hints.opening` | Önceki kapanışta bırakılan ile açılış farklıysa |
+| `hints.kept` | Adisyona yazılamayıp kasada bırakılan çevrimdışı tutar |
+| `history[]` | Aynı kasanın önceki kapanışları |
+
+İpuçları kesin sonuç değildir; ekran "olabilir" diye yazar. Açık ya da bulunamayan kasa: 404 `TILL_COUNT_NOT_FOUND`.

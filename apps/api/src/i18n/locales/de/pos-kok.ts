@@ -1169,6 +1169,7 @@ const sozluk: Record<string, string> = {
   "Tutar değişmiş: ekranda {expected}, şimdi {amount}.": "Der Betrag hat sich geändert: auf dem Bildschirm {expected}, jetzt {amount}.",
   "Ekrandaki tutar yalnız kesintide yapılan indirim, ikram, iptal ve zayide gönderilir.": "Der angezeigte Betrag wird nur bei Rabatt, Gratisartikel, Storno und Verlust während eines Ausfalls gesendet.",
   "Bu işletmede kesintide indirim, ikram ve iptal kapalı.": "Rabatte, Gratisartikel und Stornos bei Ausfall sind für diesen Betrieb ausgeschaltet.",
+  'Bu kasanın sayımı bulunamadı.': 'Für diese Kasse wurde keine Zählung gefunden.',
 };
 
 export default sozluk;
