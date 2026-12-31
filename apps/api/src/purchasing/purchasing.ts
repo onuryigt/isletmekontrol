@@ -88,7 +88,8 @@ export interface SuggestionInput {
   recentDaily: number;
   historyDays: number;
   today: string;
-  delivery: { first: string; next: string; fromSchedule: boolean };
+  /** `note`: teslim günü tedarikçinin geçmişinden bulunduysa gerekçesi. */
+  delivery: { first: string; next: string; fromSchedule: boolean; note?: string };
   supplierName: string | null;
   unit: string;
   /** Adetle sayılan ürünler tam sayıya yuvarlanır. */
@@ -164,7 +165,7 @@ export function suggest(i: SuggestionInput): Suggestion | null {
   if (i.incoming > 0) why.push(`Açık siparişlerde ${fmt(i.incoming)} ${u} yolda; hesaba katıldı.`);
   if (requested > 0) why.push(`Onaylı ürün taleplerinde ${fmt(requested)} ${u} sevk bekliyor${i.requestNos?.length ? ` (${i.requestNos.join(', ')})` : ''}; stoktan çıkacağı için düşüldü.`);
   why.push(
-    i.delivery.fromSchedule
+    i.delivery.note ? i.delivery.note : i.delivery.fromSchedule
       ? `${i.supplierName ?? 'Tedarikçi'} en erken ${dayText(i.delivery.first)} teslim edebilir (${daysUntil} gün); sonraki teslim ${dayText(i.delivery.next)}.`
       : `Teslim takvimi girilmemiş; teslim ${daysUntil} gün sonra, sonraki teslim ${cover} gün sonra varsayıldı.`,
   );

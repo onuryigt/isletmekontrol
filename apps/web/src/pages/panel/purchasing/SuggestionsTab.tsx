@@ -14,6 +14,7 @@ import { type PurchaseOrder, type SuggestionItem, useSuggestions } from '../../.
 import { fmtQty, fmtUnitCost, parseQty, qtyInput } from '../../../lib/stock';
 import { Filters, QtyField, useUrlParam, WarehouseSelect } from '../stock/common';
 import { coverageState, EmptyCritical } from '../stock/criticalCoverage';
+import { DeliveryRisk } from './DeliveryRisk';
 import { SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
 import { t } from '../../../i18n';
@@ -32,11 +33,14 @@ interface DraftPick extends Partial<SuggestionPick> {
 
 type Drafts = { scope: string; rows: Record<string, DraftPick> };
 
-function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: boolean; ctx: PurchasingCtx; businessId: string; onPick(p: Partial<SuggestionPick>): void }) {
+function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: boolean; ctx: PurchasingCtx; businessId: string; target: { warehouseId: string; branchId: string }; onPick(p: Partial<SuggestionPick>): void }) {
   const { item: i, pick } = props;
   const [why, setWhy] = useState(false);
   const u = i.unit.abbreviation;
   const qty = parseQty(pick.qty);
+  // Daha erken getiren tedarikçi seçildiyse tutar onun fiyatıyla yazılır.
+  const switched = i.risk?.faster && pick.supplierId === i.risk.faster.supplier.id ? i.risk.faster : null;
+  const unitCost = switched ? switched.unitPrice : i.unitCost;
   return (
     <Box sx={{ py: 1.25, borderTop: 1, borderColor: 'divider' }} role="group" aria-label={i.product.name}>
       <Stack direction="row" spacing={1} alignItems="flex-start">
@@ -60,9 +64,9 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
               [t('Yolda'), `${fmtQty(i.incoming)} ${u}`],
               ...(i.requested ? [[t('Talep bekliyor'), `${fmtQty(i.requested)} ${u}`]] : []),
               [t('Günlük tüketim'), `${fmtQty(i.dailyUse)} ${u}`],
-              [t('Teslim günü'), fmtDate(i.deliveryDate)],
-              ...(i.unitCost !== null && i.priceSource ? [[i.priceSource === 'AGREEMENT' ? t('Anlaşma fiyatı') : t('Son alış'), `${fmtUnitCost(i.unitCost)} / ${u}`]] : []),
-              ...(i.estimatedAmount !== null ? [[t('Tahmini tutar'), fmtMoney(qty !== null && i.unitCost !== null ? Math.round(i.unitCost * qty) : i.estimatedAmount)]] : []),
+              [t('Teslim günü'), fmtDate(switched?.arrival ?? i.deliveryDate)],
+              ...(!switched && i.unitCost !== null && i.priceSource ? [[i.priceSource === 'AGREEMENT' ? t('Anlaşma fiyatı') : t('Son alış'), `${fmtUnitCost(i.unitCost)} / ${u}`]] : []),
+              ...(i.estimatedAmount !== null ? [[t('Tahmini tutar'), unitCost === null ? '–' : fmtMoney(Math.round(unitCost * (qty ?? i.quantity)))]] : []),
             ].map(([k, v]) => (
               <Box key={k}>
                 <Typography component="dt" variant="caption" color="text.secondary">
@@ -74,7 +78,8 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
               </Box>
             ))}
           </Box>
-          {i.bestOffer && i.supplier && i.bestOffer.supplier.id !== i.supplier.id && i.unitCost !== null && i.bestOffer.unitPrice < i.unitCost && (
+          <DeliveryRisk item={i} target={props.target} supplierId={pick.supplierId} canOrder={props.canOrder} onSupplier={(supplierId) => props.onPick({ supplierId })} onOrder={props.ctx.openOrder} />
+          {!switched && i.bestOffer && i.supplier && i.bestOffer.supplier.id !== i.supplier.id && i.unitCost !== null && i.bestOffer.unitPrice < i.unitCost && (
             <Typography variant="body2" sx={{ mt: 0.5 }}>
               {t('Daha ucuzu var: {tedarikci}, {fiyat} / {birim}', { tedarikci: i.bestOffer.supplier.name, fiyat: fmtUnitCost(i.bestOffer.unitPrice), birim: u })}{' '}
               <Button size="small" onClick={() => props.ctx.go('fiyatlar', { gorunum: 'karsilastir', ara: i.product.name })} aria-label={t('{name} fiyatlarını karşılaştır', { name: i.product.name })}>
@@ -169,7 +174,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
   for (const i of data?.items ?? []) {
     const row = drafts.scope === scope ? drafts.rows[i.product.id] : undefined;
     picks[i.product.id] = { checked: row?.checked ?? false, qty: row?.qty ?? qtyInput(i.quantity),
-      supplierId: i.supplier?.id ?? row?.supplierId ?? '' };
+      supplierId: row?.supplierId || i.supplier?.id || '' };
   }
   const edit = (i: SuggestionItem, patch: Partial<SuggestionPick>) => {
     setDrafts((current) => {
@@ -192,7 +197,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
       const p = picks[i.product.id];
       const quantity = p ? parseQty(p.qty) : null;
       if (quantity === null || quantity <= 0) return setFormError(t('{name}: miktar geçersiz.', { name: i.product.name }));
-      const supplierId = i.supplier?.id ?? p?.supplierId;
+      const supplierId = p?.supplierId || i.supplier?.id;
       if (!supplierId) return setFormError(t('{name} için tedarikçi seçin.', { name: i.product.name }));
       lines.push({ productId: i.product.id, supplierId, quantity });
     }
@@ -306,6 +311,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
                       item={i}
                       ctx={ctx}
                       businessId={businessId}
+                      target={{ warehouseId, branchId: data.branch.id }}
                       canOrder={data.canOrder}
                       pick={picks[i.product.id]}
                       onPick={(p) => edit(i, p)}

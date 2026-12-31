@@ -48,7 +48,8 @@ export function canMakeWith(quantity: Dec, items: { productId: string; need: Dec
   return { quantity: quantity.mul(ratio).toDecimalPlaces(whole ? 0 : 4, 3), limitedBy };
 }
 
-export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, warehouseId: string, quantity: Dec, whole: boolean, items: { productId: string; need: Dec; have: Dec }[]): Promise<Shortage> {
+/** `elsewhere`: aynı şubenin depoları önerilmez (stoğu zaten sayılmış). */
+export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, warehouseId: string, quantity: Dec, whole: boolean, items: { productId: string; need: Dec; have: Dec }[], elsewhere = false): Promise<Shortage> {
   const missing = new Map(items.filter((i) => i.have.lt(i.need)).map((i) => [i.productId, i.need.sub(i.have.gt(0) ? i.have : ZERO)]));
   const ids = [...missing.keys()];
   const { businessId } = branch;
@@ -82,7 +83,7 @@ export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, wa
     const short = missing.get(card.id)!;
     const free = levels.filter((l) => l.productId === card.id).map((l) => ({ ...l, free: l.quantity.sub(held.get(`${l.warehouseId}|${card.id}`) ?? ZERO) }));
     const best = free
-      .filter((l) => l.warehouseId !== warehouseId)
+      .filter((l) => l.warehouseId !== warehouseId && !(elsewhere && l.warehouse.branchId === branch.id))
       .map((l) => {
         // Kritik seviye şubenindir: aynı şubedeki depodan almak şubeyi eksiltmez.
         const same = l.warehouse.branchId === branch.id;

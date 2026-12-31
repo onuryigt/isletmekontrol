@@ -295,6 +295,20 @@ export interface SuggestionItem {
   /** Onaylı ürün taleplerinde bu depodan sevk bekleyen miktar (stoktan düşüldü). */
   requested?: number;
   requestNos?: string[];
+  /** Tedarikçinin son 90 gündeki alışkanlığı; üçten az teslimde null. */
+  habit?: { timed: number; late: number; delayDays: number; leadDays: number | null } | null;
+  /** Bugün sipariş verilse malın gerçekte beklendiği gün. */
+  expectedArrival?: string | null;
+  /** Mal gelmeden bitecekse. */
+  risk?: {
+    day: string;
+    gapDays: number;
+    quantity: number;
+    uncounted: { id: string; no: string; quantity: number; expectedDate: string | null }[];
+    faster: { supplier: { id: string; name: string }; arrival: string; unitPrice: number | null } | null;
+    warehouse: { id: string; name: string; branchId: string; branchName: string; quantity: number } | null;
+    transfer: { quantity: number; plannedDate: string | null } | null;
+  } | null;
 }
 
 export interface SuggestionGroup {
