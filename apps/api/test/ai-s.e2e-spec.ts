@@ -133,9 +133,9 @@ describe('asistan: konu, taslak fatura, kullanım, görev modeli', () => {
     const body = calls.at(-1)!.body as any;
     expect(body).toMatchObject({ model: 'gpt-5', reasoning: { effort: 'low' } });
 
-    // Kullanım model adına göre değil anahtar satırına yazılır.
+    // Kullanım model adına göre değil anahtar satırına yazılır; serbest soru rapor seçimi ve yanıt olarak iki istektir.
     const list = (await api(A).get('/ai/own-keys').expect(200)).body;
-    expect(list.providers.find((x: any) => x.provider === 'openai').requestCount).toBe(1);
+    expect(list.providers.find((x: any) => x.provider === 'openai').requestCount).toBe(2);
   });
 
   it('görev modeli sınamada çalışmazsa hangi model olduğu söylenir', async () => {
