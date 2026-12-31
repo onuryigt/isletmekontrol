@@ -1,6 +1,6 @@
 /** Taslak vardiya uçlarının girdileri. */
 import { Transform } from 'class-transformer';
-import { IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -9,6 +9,11 @@ export class ShiftDraftRangeDto {
   @IsUUID() branchId: string;
   @IsISO8601() from: string;
   @IsISO8601() to: string;
+}
+
+/** Onay ve onay önizlemesi. `draftIds`: yalnız kişinin gözden geçirdiği taslaklar; sonradan eklenen taslak onaya karışmaz. */
+export class ApproveShiftDraftsDto extends ShiftDraftRangeDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID(undefined, { each: true }) draftIds?: string[];
 }
 
 /** Liste: `withIssues=true` ise her taslağın güncel uyarı ve engelleri de döner. */

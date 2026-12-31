@@ -123,7 +123,26 @@ describe('taslak vardiyalar', () => {
         .send({ branchId: A.branchId, membershipId: mehmet.membershipId, startsAt: at(addDays(week1, 5), '12:00'), endsAt: at(addDays(week1, 5), '20:00'), allowWarnings: true })
         .expect(201);
 
-      const res = await api(mgr).post('/shift-drafts/approve').send(weekRange(week1)).expect(200);
+      // Önce ne olacağı: aynı sonuç, ama hiçbir şey yazılmaz ve bildirim gitmez.
+      await api(A).post('/planning/staffing-rules').send({ branchId: A.branchId, weekday: 3, startMinute: 600, endMinute: 720, minPeople: 2 }).expect(201);
+      const preview = (await api(mgr).post('/shift-drafts/approve-preview').send(weekRange(week1)).expect(200)).body;
+      expect(preview).toMatchObject({
+        weekStart: week1, shifts: 2, openShifts: 0, sources: { MANUAL: 2 }, warned: [],
+        people: [{ membershipId: ayse.membershipId, personName: 'Ayşe Yılmaz', shifts: 2, minutes: 960 }],
+        skipped: [{ personName: 'Mehmet Demir' }],
+        before: { plannedMinutes: 480 }, after: { weekStart: week1, totals: { plannedMinutes: 1440 } },
+        gaps: [{ day: addDays(week1, 2), start: '10:00', end: '12:00', required: 2, before: 0, planned: 1 }],
+      });
+      expect(preview.draftIds).toHaveLength(3);
+      expect((await api(mgr).get('/shift-drafts').query(weekRange(week1)).expect(200)).body).toHaveLength(3);
+      expect(await myShifts(ayse, week1)).toHaveLength(0);
+      expect((await notes(ayse)).filter((n) => n.kind === 'SHIFT_ASSIGNED')).toHaveLength(0);
+      await api(ayse).post('/shift-drafts/approve-preview').send(weekRange(week1)).expect(403);
+      await api(B, B).post('/shift-drafts/approve-preview').send(weekRange(week1)).expect(404);
+      // Yalnız gözden geçirilen taslaklar: listede olmayan taslak yerinde kalır.
+      expect((await api(mgr).post('/shift-drafts/approve').send({ ...weekRange(week1), draftIds: [] }).expect(200)).body).toMatchObject({ approved: 0, skipped: [] });
+
+      const res = await api(mgr).post('/shift-drafts/approve').send({ ...weekRange(week1), draftIds: preview.draftIds }).expect(200);
       expect(res.body.approved).toBe(2);
       expect(res.body.people).toBe(1);
       expect(res.body.skipped).toHaveLength(1);
@@ -187,6 +206,20 @@ describe('taslak vardiyalar', () => {
       await api(mgr).post('/shift-drafts/copy-week').send({ branchId: A.branchId, fromWeek: week1, weekStart: week1 }).expect(400);
       await api(mgr).post('/shift-drafts/copy-week').send({ branchId: A.branchId, fromWeek: week1, weekStart: addDays(week2, 1) }).expect(400);
     });
+  });
+
+  it('önizleme taslakları birbiriyle toplar: haftalık sınır ancak hepsi yazılınca aşılır', async () => {
+    const week = addDays(thisMonday, 21);
+    for (let i = 0; i < 6; i++)
+      await api(mgr).post('/shift-drafts').send({ branchId: A.branchId, membershipId: ayse.membershipId, startsAt: at(addDays(week, i), '09:00'), endsAt: at(addDays(week, i), '18:00') }).expect(201);
+    const all = (await api(mgr).post('/shift-drafts/approve-preview').send(weekRange(week)).expect(200)).body;
+    const weekly = all.warned.filter((w: any) => w.issues.some((i: any) => i.kind === 'WEEKLY_HOURS'));
+    expect(weekly.map((w: any) => w.startsAt)).toEqual([at(addDays(week, 5), '09:00')]);
+    expect(all.after.people.find((p: any) => p.membershipId === ayse.membershipId)).toMatchObject({ weekMinutes: 3240, overLimit: true });
+    const draftIds = all.draftIds.filter((id: string) => id !== weekly[0].id);
+    const kept = (await api(mgr).post('/shift-drafts/approve-preview').send({ ...weekRange(week), draftIds }).expect(200)).body;
+    expect(kept).toMatchObject({ shifts: 5, after: { totals: { overLimit: 0 } } });
+    await api(mgr).post('/shift-drafts/discard').send(weekRange(week)).expect(200);
   });
 
   describe('geçmişten şablon', () => {
