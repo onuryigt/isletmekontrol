@@ -4,9 +4,9 @@ p=os.environ.get('TABLO') or 'docs/ustunluk.md'; s=open(p).read()
 ac=[c[1].strip() for l in s.split('\n') for c in [re.split(r'(?<!\\)\|',l)] if len(c)==10 and c[6].strip() in('eksik','bilinmiyor')]
 O=[('Banka kart cihazı','Bankayla ya da cihaz üreticisiyle anlaşma, deneme cihazı ve gerçek ödeme denemesi. Sürücüyü biz yazarız.','isletme-10 isletme-14 isletme-26 isletme-99 simpra-satis-39 simpra-satis-40 simpra-satis-82 simpra-satis-108 simpra-satis-112 simpra-musteri-baglanti-18 simpra-musteri-baglanti-52'),
 ('Yazarkasa','Gerçek Hugin ve Ingenico cihazı, üretici izni ve kitaplığı, Ingenico hesabı ve şubede deneme.','isletme-27 simpra-satis-67 simpra-musteri-baglanti-49 simpra-musteri-baglanti-50 simpra-musteri-baglanti-51 simpra-rapor-personel-33 simpra-ek-5 simpra-ek-6'),
-('Ödeme kuruluşu','Karekodla, bağlantıyla ve uygulamadan ödeme için sözleşme ve işyeri hesabı.','simpra-satis-36 simpra-musteri-baglanti-24 simpra-musteri-baglanti-26 simpra-musteri-baglanti-56 bildirim-mobil-64 bildirim-mobil-78 bildirim-mobil-87'),
+('Ödeme kuruluşu','Karekodla, bağlantıyla ve uygulamadan ödeme için sözleşme ve işyeri hesabı.','simpra-satis-36 simpra-musteri-baglanti-24 simpra-musteri-baglanti-26 simpra-musteri-baglanti-56 bildirim-mobil-64 bildirim-mobil-78 '),
 ('E-fatura, e-arşiv ve e-adisyon','Bir entegratörle sözleşme, deneme hesabı ve mali mühür.','isletme-52 isletme-54 isletme-95 isletme-114 isletme-115 simpra-musteri-baglanti-46 simpra-musteri-baglanti-47 simpra-urun-stok-114'),
-('Fatura okuma hizmeti (WeFact)','WeFact hesabı. Toplu okumada durdurma ve 50 belge sınırı hesap beklemeden yazılıyor.','asistan-28 isletme-55'),
+('Fatura okuma hizmeti (WeFact)','WeFact hesabı. Toplu okumanın kalanı hazır; yalnız WeFact\'ten çekme bekliyor.','asistan-28 isletme-55'),
 ('Muhasebe ve kaynak programları','Paraşüt ve DIA hesabı, uygulama onayı; büyük programlarda müşterinin kendi hesabı.','isletme-56 isletme-57 isletme-103 simpra-musteri-baglanti-45 simpra-ek-2 simpra-urun-stok-121'),
 ('Yemek platformları','Her platformdan resmî deneme hesabı ve sunucumuza izin. Eşlemeyi biz tamamlarız.','isletme-47 simpra-musteri-baglanti-36 simpra-musteri-baglanti-37 simpra-musteri-baglanti-38'),
 ('Yemek kartı ve mobil cüzdanla ödeme','Yemek kartı firmalarıyla sözleşme ya da kartı kabul eden ödeme cihazı.','simpra-musteri-baglanti-53'),
