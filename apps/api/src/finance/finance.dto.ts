@@ -304,3 +304,10 @@ export class ReportQueryDto extends RangeQueryDto {
   /** Aylık ve yıllık sabit maliyetleri ayın günlerine yay. */
   @IsOptional() @Transform(bool) @IsBoolean() spread?: boolean;
 }
+
+export class ProfitWhyQueryDto extends RangeQueryDto {
+  /** Aylık ve yıllık sabit maliyetleri ayın günlerine yay. */
+  @IsOptional() @Transform(bool) @IsBoolean() spread?: boolean;
+  /** `previous` (varsayılan): ay başından başlayan dönem önceki ayın aynı günleriyle, ötekiler haftanın aynı günleriyle. */
+  @IsOptional() @IsIn(['previous', 'lastYear']) compare?: 'previous' | 'lastYear';
+}

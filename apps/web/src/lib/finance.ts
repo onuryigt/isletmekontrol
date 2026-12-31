@@ -681,6 +681,30 @@ export interface ProfitReport {
   disclaimer: string;
 }
 
+/** Kâr neden değişti (docs/sozlesme/kar-neden-degisti.md). Tutarlar kuruş. */
+export type ProfitWhyCompare = 'previous' | 'lastYear';
+export interface ProfitWhyChanges { items: { key: string; name: string | null; before: number; after: number; diff: number }[]; rest: { count: number; diff: number } }
+export interface ProfitWhy {
+  from: string;
+  to: string;
+  previous: { from: string; to: string };
+  compare: ProfitWhyCompare;
+  spread: boolean;
+  currency: string | null;
+  running: boolean;
+  comparable: boolean;
+  result: null | {
+    before: { profit: number };
+    after: { profit: number };
+    diff: number;
+    /** `effect` kâra etkisidir; toplamı `diff`. */
+    effects: { key: string; before: number; after: number; effect: number }[];
+    categories: ProfitWhyChanges;
+    fixedCosts: ProfitWhyChanges;
+    hints: { staff: 'OK' | 'INCOMPLETE' | 'EXCLUDED'; pendingFixedCosts: number; noExpenses: { before: boolean; after: boolean }; noRevenue: { before: boolean; after: boolean } };
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Hesaplar
 // ---------------------------------------------------------------------------

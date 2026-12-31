@@ -29,7 +29,7 @@ import {
   Typography,
 } from '@mui/material';
 import { StackedTable } from '../../../components/table/StackedTable';
-import { Fragment, useState } from 'react';
+import { Fragment, lazy, Suspense, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ReportComparison } from '../sales-reports/ReportComparison';
@@ -57,6 +57,9 @@ import { fmtQty, STOCK_WASTE_READERS } from '../../../lib/stock';
 import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
 import { t as translate, tx } from '../../../i18n';
+
+/** Pencere ancak basınca yüklenir. */
+const ProfitWhyDialog = lazy(() => import('./ProfitWhyDialog').then((m) => ({ default: m.ProfitWhyDialog })));
 
 type TabKey = 'daily' | 'expenses' | 'closing' | 'profit';
 
@@ -782,6 +785,7 @@ function profitWarning(report: ProfitReport) {
 function Profit({ params }: { params: Record<string, string> }) {
   const [groupBy, setGroupBy] = useState<FinanceBucket>('day');
   const [spread, setSpread] = useState(false);
+  const [why, setWhy] = useState(false);
   const full = { ...params, groupBy, spread };
   const q = useFinanceReport<ProfitReport>('profit', full);
   const d = q.data;
@@ -817,7 +821,9 @@ function Profit({ params }: { params: Record<string, string> }) {
             </Grid>
           </Grid>
           <ProfitBreakdown report={d} />
-          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          {why && <Suspense fallback={null}><ProfitWhyDialog params={params} spread={spread} onClose={() => setWhy(false)} /></Suspense>}
+          <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 1 }}>
+            <Button onClick={() => setWhy(true)} sx={{ minHeight: 44, marginInlineStart: -1 }}>{translate('Kâr neden değişti?')}</Button>
             <ExportButtons path={`/finance/reports/profit/export${financeQs(full)}`} name="tahmini-kar" disabled={d.rows.length === 0} />
           </Stack>
           <StackedTable component={Card}>

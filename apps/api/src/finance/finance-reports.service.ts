@@ -38,9 +38,11 @@ import { seesCost } from '../stock/cost-access';
 import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, oneMoney, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { tableFile } from './ledger-common';
 import { settingsOf } from './finance-setup.service';
-import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
+import { profitEffects, profitWhyRange } from './profit-why';
+import { BranchDayQueryDto, ProfitWhyQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
-import { moneyHead } from '../sales/currency';
+import { MixedCurrencyException, moneyHead } from '../sales/currency';
+import { topChanges } from '../sales/revenue-why.service';
 import { labelText } from '../i18n/label-text';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -97,6 +99,8 @@ function exportFile<T>(format: 'csv' | 'xlsx' | undefined, base: string, sheet: 
 }
 
 const firstOfMonth = (day: string) => `${day.slice(0, 8)}01`;
+/** Sabit maliyet: ödendiyse gerçekleşen tutar, bekliyorsa beklenen tutar. */
+const paidOrExpected = (o: { status: string; amount: number; expense: { amount: number; deletedAt: Date | null } | null }) => (o.status === 'PAID' && o.expense && !o.expense.deletedAt ? o.expense.amount : o.amount);
 const lastOfMonth = (day: string) => dayOf(new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)));
 
 /**
@@ -828,8 +832,7 @@ export class FinanceReportsService {
     const expenseByDay = new Map(base.expenseRows.map((r) => [dayOf(r.businessDate), r._sum.amount ?? 0]));
     const fixedItems: FixedCostItem[] = base.occurrences.map((o) => ({
       day: dayOf(o.dueDate),
-      // Ödendiyse gerçekleşen tutar, bekliyorsa beklenen tutar.
-      amount: o.status === 'PAID' && o.expense && !o.expense.deletedAt ? o.expense.amount : o.amount,
+      amount: paidOrExpected(o),
       schedule: o.recurringCost.schedule as ScheduleKind,
     }));
     const fixedByDay = fixedCostsByDay(fixedItems, spread);
@@ -905,6 +908,92 @@ export class FinanceReportsService {
   /** Günlük / aylık tahmini kâr: ciro − giderler − sabit maliyetler − personel maliyeti. Muhasebe değildir. */
   profit(access: Access, q: ReportQueryDto) {
     return this.profitData(access, q);
+  }
+
+  /**
+   * İki dönemin tahmini kâr farkı ve nedenleri. Rakamlar `profit` ile aynıdır;
+   * gider türü ve sabit maliyet dökümü de o toplamların kendisini böler.
+   */
+  async profitWhy(access: Access, q: ProfitWhyQueryDto) {
+    const compare = q.compare ?? 'previous';
+    const scope = { branchId: q.branchId, businessId: q.businessId, spread: q.spread, groupBy: 'day' as const };
+    const now = await this.profitData(access, { ...scope, from: q.from, to: q.to });
+    const previous = profitWhyRange(now.from, now.to, compare);
+    const old = await this.profitData(access, { ...scope, ...previous }).catch((e: unknown) => {
+      if (e instanceof MixedCurrencyException) return null;
+      throw e;
+    });
+    const head = { from: now.from, to: now.to, previous, compare, spread: now.spread, currency: now.currency, running: now.to >= now.today };
+    // Kaydı olmayan dönemin birimi yoktur; başka birimdeki dönemle kıyas yapılmaz.
+    if (!old || (old.hasRevenue && now.hasRevenue && old.currency !== now.currency)) return { ...head, comparable: false, result: null };
+    const parts = await this.profitParts(access, q, now, old);
+    const effects = profitEffects(old.total, now.total);
+    const staff = effects.some((e) => e.key === 'staffCost') || (old.total.staffCost !== null && now.total.staffCost !== null);
+    const profit = (t: typeof now.total) => profitOf({ ...t, staffCost: staff ? t.staffCost : null }).profit;
+    return {
+      ...head,
+      comparable: true,
+      result: {
+        before: { ...old.total, profit: profit(old.total) },
+        after: { ...now.total, profit: profit(now.total) },
+        diff: profit(now.total) - profit(old.total),
+        effects,
+        ...parts,
+        hints: {
+          /** Personel maliyeti kıyasa girdi mi, girdiyse iki dönemde de tam mı? */
+          staff: !staff ? ('EXCLUDED' as const) : [now, old].every((r) => r.staffCostStatus === 'OK' && !r.staffMissingRates) ? ('OK' as const) : ('INCOMPLETE' as const),
+          /** Bu dönemin sabit maliyetlerinde henüz ödenmemiş tutar. */
+          pendingFixedCosts: now.pendingFixedCosts,
+          noExpenses: { before: !old.total.expenses && old.total.revenue > 0, after: !now.total.expenses && now.total.revenue > 0 },
+          noRevenue: { before: !old.hasRevenue, after: !now.hasRevenue },
+        },
+      },
+    };
+  }
+
+  /** Gider türü ve sabit maliyet adına göre iki dönemin tutarları. */
+  private profitParts(access: Access, q: ProfitWhyQueryDto, now: { from: string; to: string }, old: { from: string; to: string }) {
+    return this.db.run(access, async (tx) => {
+      const { branches } = await this.scope(tx, access, { ...q, from: now.from, to: now.to }, 30);
+      const ids = branches.map((b) => b.id);
+      const rows = new Map<string, { key: string; name: string | null; before: number; after: number }>();
+      const fixed = new Map<string, { key: string; name: string | null; before: number; after: number }>();
+      for (const [side, r] of [['before', old], ['after', now]] as const) {
+        const expenses = ids.length ? await tx.expense.groupBy({
+          by: ['categoryId'],
+          where: { branchId: { in: ids }, deletedAt: null, occurrence: { is: null }, businessDate: { gte: dbDate(r.from), lte: dbDate(r.to) } },
+          _sum: { amount: true },
+        }) : [];
+        for (const e of expenses) {
+          const row = rows.get(e.categoryId) ?? { key: e.categoryId, name: null, before: 0, after: 0 };
+          row[side] = e._sum.amount ?? 0;
+          rows.set(e.categoryId, row);
+        }
+        const occurrences = ids.length ? await tx.recurringCostOccurrence.findMany({
+          where: { branchId: { in: ids }, dueDate: { gte: dbDate(q.spread ? firstOfMonth(r.from) : r.from), lte: dbDate(q.spread ? lastOfMonth(r.to) : r.to) }, status: { not: 'SKIPPED' } },
+          select: { dueDate: true, amount: true, status: true, expense: { select: { amount: true, deletedAt: true } }, recurringCost: { select: { id: true, name: true, schedule: true } } },
+        }) : [];
+        for (const o of occurrences) {
+          const { id, name, schedule } = o.recurringCost;
+          const item = { day: dayOf(o.dueDate), amount: paidOrExpected(o), schedule: schedule as ScheduleKind };
+          const amount = [...fixedCostsByDay([item], !!q.spread)].filter(([day]) => day >= r.from && day <= r.to).reduce((a, [, v]) => a + v, 0);
+          const row = fixed.get(id) ?? { key: id, name, before: 0, after: 0 };
+          row[side] += amount;
+          fixed.set(id, row);
+        }
+      }
+      const names = new Map((await tx.expenseCategory.findMany({ where: { id: { in: [...rows.keys()] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
+      // Aynı adlı tür başka işletmede de varsa tek satırda toplanır.
+      const byName = new Map<string, { key: string; name: string | null; before: number; after: number }>();
+      for (const row of rows.values()) {
+        const name = names.get(row.key) ?? null;
+        const same = byName.get(name ?? row.key) ?? { key: row.key, name: name && (labelText(name) ?? name), before: 0, after: 0 };
+        same.before += row.before;
+        same.after += row.after;
+        byName.set(name ?? row.key, same);
+      }
+      return { categories: topChanges([...byName.values()]), fixedCosts: topChanges([...fixed.values()]) };
+    });
   }
 
   async profitExport(access: Access, q: ReportQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {

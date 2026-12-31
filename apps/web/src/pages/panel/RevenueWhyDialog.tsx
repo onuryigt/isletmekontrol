@@ -8,13 +8,12 @@ import { type ReactNode, useState } from 'react';
 import { Loading } from '../../components/common';
 import { WhyDialog, WhyReason, WhyReasons, WhyRow, WhySection } from '../../components/WhyDialog';
 import { t as translate, tx } from '../../i18n';
-import { fmtDate, fmtMoney, fmtNumber } from '../../lib/format';
+import { fmtMoney, fmtNumber } from '../../lib/format';
 import { type RevenueWhy, type RevenueWhyChange, type RevenueWhyDimension, type RevenueWhyScope, useRevenueWhy, type WhyCompare } from '../../lib/revenueWhy';
+import { signedMoney, whyRange as range, whyTone as tone } from '../../lib/why';
 
 const COMPARE: Record<WhyCompare, string> = { week: tx('Haftanın aynı günleri'), previous: tx('Önceki dönem'), lastYear: tx('Geçen yıl aynı günler') };
 const ORDER_TYPE: Record<string, string> = { DINE_IN: tx('Masalı'), TAKEAWAY: tx('Gel-al'), DELIVERY: tx('Paket'), '': tx('Kanal bilgisi yok') };
-const tone = (n: number) => (n < 0 ? 'error.main' : n > 0 ? 'success.main' : undefined);
-const range = (r: { from: string; to: string }) => (r.from === r.to ? fmtDate(r.from) : `${fmtDate(r.from)} – ${fmtDate(r.to)}`);
 const hour = (key: string) => `${key.padStart(2, '0')}:00–${String((Number(key) + 1) % 24).padStart(2, '0')}:00`;
 
 function Body({ w }: { w: RevenueWhy }) {
@@ -22,8 +21,7 @@ function Body({ w }: { w: RevenueWhy }) {
   if (!r) return <Alert severity="info">{translate('Para birimleri farklı olduğu için dönemler karşılaştırılmadı.')}</Alert>;
   const { before, after, hints } = r;
   const money = (n: number) => fmtMoney(n, w.currency);
-  // Artı, eksinin durduğu yere konur: Arapçada ikisi de rakamın aynı yanında kalır.
-  const signed = (n: number) => (n > 0 ? money(-n).replace(/[-−]/, '+') : money(n));
+  const signed = (n: number) => signedMoney(n, w.currency);
   const moved = (a: string, b: string) => translate('{eski} idi, {yeni} oldu', { eski: a, yeni: b });
   if (!before.receipts && !after.receipts) return <Typography color="text.secondary">{translate('İki dönemde de satış yok.')}</Typography>;
 

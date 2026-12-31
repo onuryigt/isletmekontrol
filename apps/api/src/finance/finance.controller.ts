@@ -28,6 +28,7 @@ import {
   RecurringListQueryDto,
   RejectDto,
   ReopenClosingDto,
+  ProfitWhyQueryDto,
   ReportQueryDto,
   SaveClosingDto,
   SaveManualRevenueDto,
@@ -451,6 +452,12 @@ export class FinanceController {
   @RequirePermission('FINANCE_VIEW')
   profit(@CurrentAccess() access: Access, @Query() q: ReportQueryDto) {
     return this.reports.profit(access, q);
+  }
+
+  @Get('reports/profit-why')
+  @RequirePermission('FINANCE_VIEW')
+  profitWhy(@CurrentAccess() access: Access, @Query() q: ProfitWhyQueryDto) {
+    return this.reports.profitWhy(access, q);
   }
 
   @Get('reports/profit/export')
