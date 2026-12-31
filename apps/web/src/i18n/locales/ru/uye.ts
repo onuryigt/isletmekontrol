@@ -26,6 +26,7 @@ const dict: Dictionary = {
   'Al': 'Получить',
   'Alıcının kart kodu': 'Код карты получателя',
   'Alma sınırınız doldu': 'Лимит исчерпан',
+  'Bahşiş {tutar}': 'Чаевые {tutar}',
   'Bakiyeniz {tutar}': 'Ваш баланс: {tutar}',
   'Bakiyeniz {tutar} · bugün {n} hediye hakkınız var.': 'Баланс: {tutar} · Осталось подарков на сегодня: {n}.',
   'Barkodu göster': 'Показать штрихкод',

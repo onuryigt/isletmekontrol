@@ -251,6 +251,12 @@ export async function ratingReceipts(tx: Tx, businessId: string, tz: string, row
 
 const RATING_PRODUCTS = 8;
 
+/** Değerlendirilen fişlerin bahşişi, fişin kendi para biriminde; bahşişsiz fiş yazılmaz. */
+export async function ratingTips(tx: Tx, saleIds: string[]) {
+  const rows = saleIds.length ? await tx.sale.findMany({ where: { id: { in: saleIds }, tipTotal: { gt: 0 } }, select: { id: true, tipTotal: true, currency: true } }) : [];
+  return new Map(rows.map((s) => [s.id, { amount: s.tipTotal, currency: s.currency }]));
+}
+
 /** Değerlendirilen fişlerin ürünleri, alınış sırasıyla; fiş başına en çok 8 ayrı ad. */
 export async function ratingProducts(tx: Tx, saleIds: string[]) {
   const out = new Map<string, string[]>();
