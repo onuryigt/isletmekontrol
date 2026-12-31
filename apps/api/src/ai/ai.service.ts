@@ -466,12 +466,12 @@ export class AiService {
       const canManage = access.has('AI_MANAGE');
       const available = !!own || this.provider.available;
       const models = own
-        ? own.chatModels.map((key, i) => ({
+        ? [own, ...own.others].flatMap((k, n) => k.chatModels.map((key, i) => ({
             key,
-            label: PROVIDER_INFO[own.provider].suggestions.find((s) => s.id === key)?.label ?? key,
-            provider: own.provider, providerLabel: `${own.label} · ${labelText('kendi anahtarınız')}`, speed: 2 as const, creditMultiplier: 0, recommended: i === 0,
-            description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.', thinkingLevels: thinkingLevels(own.provider, key),
-          }))
+            label: PROVIDER_INFO[k.provider].suggestions.find((s) => s.id === key)?.label ?? key,
+            provider: k.provider, providerLabel: `${k.label} · ${labelText('kendi anahtarınız')}`, speed: 2 as const, creditMultiplier: 0, recommended: n === 0 && i === 0,
+            description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.', thinkingLevels: thinkingLevels(k.provider, key),
+          })))
         : this.orderedModels(settings.modelOrder);
       return {
         greeting: greetingFor(now),
@@ -491,7 +491,7 @@ export class AiService {
         },
         /** `efforts`: sohbette seçilebilen derinlikler; `defaultEffort`: yöneticinin asistan için seçtiği. */
         models: models.map((m) => {
-          const row = own ? own.effort : rowFor(settings, 'ASSISTANT', m.key).effort;
+          const row = own ? [own, ...own.others].find((k) => k.provider === m.provider)!.effort : rowFor(settings, 'ASSISTANT', m.key).effort;
           return { ...m, description: labelText(m.description), efforts: effortChoices(m.thinkingLevels, !!own), defaultEffort: row ? chosenEffort(m, !!own, row) : ('medium' as const) };
         }),
         /** "Otomatik" seçimde ilk denenecek model. */
@@ -927,7 +927,7 @@ export class AiService {
       credits,
       holdId: hold?.holdId,
       // Birim saymayan sağlayıcıda sıfır değil, bilinmiyor yazılır.
-      detail: { provider: own?.provider ?? model.provider, inputTokens: out.inputUnits || null, outputTokens: out.outputUnits || null, effort },
+      detail: { provider: model.provider, inputTokens: out.inputUnits || null, outputTokens: out.outputUnits || null, effort },
     });
   }
 
