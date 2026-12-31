@@ -58,7 +58,7 @@ interface Me {
   orders: { id: string; soldAt: string; total: number; status: string; branchName: string | null; items: { name: string; quantity: number; total: number }[] }[];
   gifts: { id: string; direction: 'SENT' | 'RECEIVED'; other: string; points: number; note: string | null; createdAt: string }[];
   giftsLeftToday: number;
-  payments: { id: string; provider?: string; amount: number; note: string | null; status: string; createdAt: string; refundedAmount?: number }[];
+  payments: { id: string; provider?: string; amount: number; note: string | null; status: string; createdAt: string; tip?: number; refundedAmount?: number }[];
   /** Sonucu bekleyen ödemeler ve tekrar kimliği; eski sunucuda yok. */
   pendingPayments?: { id: string; amount: number; note: string | null; createdAt: string }[];
   acceptsRequestId?: boolean;
@@ -392,7 +392,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           </SectionCard>
           {d.payments.length > 0 && (
             <SectionCard title={t('Ödemelerim')}>
-              {d.payments.map((p) => <Typography key={p.id} variant="body2">{fmtDateTime(p.createdAt)} · {fmtMoney(p.amount)} · {p.provider === 'FAKE' && t('Deneme') + ' · '}{p.status === 'PAID' ? t('Ödendi') + (p.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(p.refundedAmount)}` : '') : p.status === 'REFUNDED' ? t('İade edildi') : p.status === 'CANCELLED' ? t('İptal') : t('Reddedildi')}</Typography>)}
+              {d.payments.map((p) => <Typography key={p.id} variant="body2">{fmtDateTime(p.createdAt)} · {fmtMoney(p.amount)} · {!!p.tip && t('{tutar} bahşiş dahil', { tutar: fmtMoney(p.tip) }) + ' · '}{p.provider === 'FAKE' && t('Deneme') + ' · '}{p.status === 'PAID' ? t('Ödendi') + (p.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(p.refundedAmount)}` : '') : p.status === 'REFUNDED' ? t('İade edildi') : p.status === 'CANCELLED' ? t('İptal') : t('Reddedildi')}</Typography>)}
             </SectionCard>
           )}
         </Stack>

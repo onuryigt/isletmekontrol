@@ -97,6 +97,8 @@ const DEFAULT_RULES: Omit<LoyaltyProgram, 'id' | 'accountId' | 'businessId' | 'c
   birthdayEnabled: false,
   birthdayBonus: 0,
   birthdayGiftProductId: null,
+  firstLoadGiftProductId: null,
+  firstLoadMinAmount: 0,
   birthdayMessage: null,
 };
 

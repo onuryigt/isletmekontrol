@@ -154,6 +154,8 @@ export class AppOrderDto {
   @IsString() @Length(4, 100) session!: string;
   @IsUUID() requestId!: string;
   @IsOptional() @IsIn(['CASHIER', 'APP']) payMode?: 'CASHIER' | 'APP';
+  /** Karttan hesapla birlikte çekilecek bahşiş (kuruş); yalnız `appTips` dönen teklifte. */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) tip?: number;
 }
 export class GiftProductDto {
   @IsString() @Length(1, 80) name!: string;
@@ -242,6 +244,8 @@ export class PickupOrderDto extends PickupQuoteDto {
   @IsOptional() @IsIn(['CASHIER', 'APP']) payMode?: 'CASHIER' | 'APP';
   /** Üyenin ekranında yazan toplam; değiştiyse sipariş 409 alır. */
   @IsOptional() @IsInt() @Min(0) seenTotal?: number;
+  /** Karttan hesapla birlikte çekilecek bahşiş (kuruş); yalnız `appTips` dönen teklifte. */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) tip?: number;
 }
 
 export class PosGiftCodeDto {

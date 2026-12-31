@@ -229,6 +229,16 @@ it('hediye kataloğu: kilitli hediye eksiği söyler, alınan hediyenin kodu gö
   expect(await screen.findByText('482913')).toBeVisible();
 });
 
+it('puansız verilen hediyenin kodu görünür, puan iadeli iptal düğmesi yalnız puanla alınanda çıkar', async () => {
+  signedIn();
+  const code = (id: string, productName: string, points: number, c: string) => ({ id, productName, points, code: c, status: 'ISSUED', expiresAt: '2026-12-28T10:00:00Z', closedAt: null, createdAt: '2026-12-20T10:00:00Z' });
+  renderApp('/uye', { routes: { 'GET /mobile-app/home': home, 'GET /mobile-app/me': me, 'GET /mobile-app/extras': { ...extras, redemptions: [code('r1', 'Cheesecake', 0, '111111'), code('r2', 'Kupa', 500, '222222')] } } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Hediye' }));
+  expect(await screen.findByText('111111')).toBeVisible();
+  expect(screen.getByText('222222')).toBeVisible();
+  expect(screen.getAllByRole('button', { name: 'İptal et (puan iade)' })).toHaveLength(1);
+});
+
 it('şubeler: açık/kapalı, kapanışa kalan dakika ve yol tarifi', async () => {
   signedIn();
   const branch = { id: 'b1', name: 'Moda', address: 'Moda Cad. 1', latitude: 40.98, longitude: 29.02, phone: '0216 000 00 00', note: null, hours: [{ day: 1, open: '08:00', close: '23:00' }], state: { known: true, open: true, closesInMin: 45, opensAt: null }, directionsUrl: 'https://www.google.com/maps/dir/?api=1&destination=40.98,29.02' };

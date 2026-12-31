@@ -42,6 +42,8 @@ export interface GiftEntry {
   method: string | null; methodLabel: string | null; createdAt: string; reversed?: boolean;
 }
 export interface GiftView {
+  /** Bu yüklemenin doğurduğu, henüz kullanılmamış hediye. */
+  gift?: { name: string; code: string; expiresAt: string } | null;
   cashLimit?: { mode: 'WARN' | 'BLOCK'; limit: number; cashTotal: number; over: number };
   card: {
     id: string; number: string; groupName: string; balance: number; state: string;
@@ -53,7 +55,7 @@ export interface GiftView {
   entryId?: string;
 }
 export type GiftLoadStatus = { recorded: false } | {
-  recorded: true; cardId: string; amount: number; method: string; reversed: boolean;
+  recorded: true; cardId: string; amount: number; method: string; reversed: boolean; gift?: GiftView['gift'];
 };
 export interface GiftLoad {
   clientRequestId: string; sessionId: string; amount: number; method: 'CASH' | 'CARD';

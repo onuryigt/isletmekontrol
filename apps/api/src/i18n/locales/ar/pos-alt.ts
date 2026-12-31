@@ -884,7 +884,12 @@ const sozluk: Record<string, string> = {
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "لا يمكن إيقاف مجموعة الخيارات نفسها وتشغيلها في الوقت نفسه.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: لا يمكن أن تبقى مجموعة الخيارات المشروطة مفعّلة بينما المجموعة التي تعتمد عليها متوقفة في هذا الفرع؛ أوقفهما أو فعّلهما معًا.",
   "Hesap menüde gösterilmiyor.": "لا يُعرض الحساب في القائمة.",
+  "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "تعذّرت قراءة أسعار البنك المركزي الآن. أعد المحاولة بعد قليل أو اكتب السعر يدويًا.",
+  "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "لا تُستخدم أسعار البنك المركزي إلا في منشأة تعمل بالليرة التركية.",
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "تغيّر المبلغ ولم يُرسل طلبك. راجع المبلغ الجديد وأرسل من جديد.",
+  "Bahşiş hesap tutarını aşamaz.": "لا يمكن أن تتجاوز الإكرامية مبلغ الحساب.",
+  "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "لا تُقبل الإكرامية مع هذا الدفع. أزل الإكرامية وحاول مرة أخرى.",
+  "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "سيوافق النادل على الطلب. ادفع عند الصندوق.",
 };
 
 export default sozluk;

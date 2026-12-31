@@ -906,6 +906,7 @@ const sozluk: Record<string, string> = {
   "Kişi açamadığı sayfa için hesap sahibinden erişim istedi": "Person asked the account owner for access to a page they cannot open",
   "Sayımda ürün ikinci kez sayıldı": "Product counted a second time in the count",
   "Üretim planı kalemi başka hatta alındı": "Production plan item moved to another line",
+  "İlk yükleme hediyesi ayarı değişti": "First load gift setting changed",
   "Sadakat doğum günü kutlaması ayarı değişti": "Loyalty birthday greeting setting changed",
   "Sadakat üyesinin doğum günü ya da iletişim izni değişti": "Birthday or contact consent of the loyalty member changed",
   "Sadakat üyesine doğum günü kutlaması gönderildi": "Birthday greeting sent to the loyalty member",

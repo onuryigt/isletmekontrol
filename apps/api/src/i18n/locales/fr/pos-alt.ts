@@ -884,7 +884,12 @@ const sozluk: Record<string, string> = {
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "Le même groupe d'options ne peut pas être à la fois désactivé et activé.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name} : un groupe d'options conditionnel ne peut pas rester actif si le groupe dont il dépend est désactivé dans ce point de vente ; désactivez ou activez les deux ensemble.",
   "Hesap menüde gösterilmiyor.": "L'addition n'est pas affichée dans le menu.",
+  "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "Les taux de la Banque centrale n’ont pas pu être lus. Réessayez dans un instant ou saisissez le taux à la main.",
+  "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "Les taux de la Banque centrale ne s’utilisent que dans un établissement qui travaille en livres turques.",
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "Le montant a changé, votre commande n’a pas été envoyée. Vérifiez le nouveau montant et renvoyez-la.",
+  "Bahşiş hesap tutarını aşamaz.": "Le pourboire ne peut pas dépasser l'addition.",
+  "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "Le pourboire n'est pas accepté avec ce paiement. Retirez-le et réessayez.",
+  "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Un serveur validera la commande. Veuillez payer à la caisse.",
 };
 
 export default sozluk;

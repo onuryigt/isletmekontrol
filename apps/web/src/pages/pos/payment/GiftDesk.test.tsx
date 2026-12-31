@@ -153,8 +153,10 @@ it.each(['ok', 'reversed', 'absent', 'wrongCard', 'wrongMethod', 'wrongAmount', 
       recorded: true, cardId: mode === 'wrongCard' ? 'another' : 'card',
       amount: mode === 'wrongAmount' ? 1999 : 2000, method: mode === 'wrongMethod' ? 'CARD' : 'CASH',
       reversed: mode === 'missingFlag' ? undefined : mode === 'reversed',
+      gift: mode === 'ok' ? { name: 'Cheesecake', code: '012345', expiresAt: '2027-01-14T09:00:00Z' } : null,
     });
     show('second'); await scan();
+    expect(!!screen.queryByText(/Cheesecake.*012345/)).toBe(mode === 'ok');
     expect(api.giftLoadStatus).toHaveBeenCalledExactlyOnceWith(clientRequestId);
     expect(api.giftLoad).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Yükleme tutarı')).toBeNull();
@@ -213,3 +215,32 @@ it.each(['ok', 'duplicate', 'otherCard', 'otherAmount', 'otherMethod', 'notRever
     if (mode === 'conflict') expect(api.giftLoadStatus).not.toHaveBeenCalled();
     else expect(api.giftLoadStatus).toHaveBeenCalledWith('load1');
   });
+
+it('ilk yüklemenin hediyesini ve kodunu söyler', async () => {
+  const { api, show } = setup();
+  api.giftLoad.mockImplementationOnce(async (_id: string, body: GiftLoad) => ({
+    ...loaded(body.clientRequestId), gift: { name: 'Cheesecake', code: '012345', expiresAt: '2027-01-14T09:00:00Z' },
+  }));
+  show(); await scan();
+  expect(screen.queryByText(/hediye/)).toBeNull();
+  await submit();
+  expect(screen.getByText('İlk yükleme hediyesi: Cheesecake. Kod: 012345')).toBeVisible();
+});
+
+it('yanıtı kaybolan yükleme son hareketlerde bulunursa hediye kodu yine yazar; kod okunamazsa yükleme doğrulanmış kalır', async () => {
+  for (const status of [{ recorded: true, cardId: 'card', amount: 2000, method: 'CASH', reversed: false, gift: { name: 'Cheesecake', code: '012345', expiresAt: '2027-01-14T09:00:00Z' } }, null]) {
+    localStorage.clear();
+    const { api, show } = setup();
+    api.giftLoad.mockRejectedValueOnce(new TypeError());
+    const ui = show(); await scan(); await submit();
+    const { clientRequestId } = api.giftLoad.mock.calls[0][1];
+    ui.unmount();
+    api.giftLookup.mockResolvedValue(loaded(clientRequestId));
+    if (status) api.giftLoadStatus.mockResolvedValue(status); else api.giftLoadStatus.mockRejectedValue(new TypeError());
+    const next = show(); await scan();
+    expect(screen.getByText(/Yükleme doğrulandı/)).toBeVisible();
+    expect(!!screen.queryByText(/Cheesecake.*012345/)).toBe(!!status);
+    expect(pendingGift('term', 'card')).toBeNull();
+    next.unmount();
+  }
+});

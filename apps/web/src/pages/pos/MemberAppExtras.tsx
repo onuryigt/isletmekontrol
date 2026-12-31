@@ -15,7 +15,7 @@ import { SectionCard } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../lib/format';
 import { wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
-import { GuestMenu, type Menu } from './delivery/MobileMenu';
+import { GuestMenu, type Menu, type TipOptions } from './delivery/MobileMenu';
 import type { Client } from './delivery/types';
 import { type DeliveryAddress, DeliveryAddressForm, type DeliveryPlace, DeliverySummary } from './MemberDelivery';
 
@@ -204,7 +204,7 @@ export function CatalogSection({ session, extras, balance, type, accepts }: { se
                 <Typography fontWeight={600}>{r.productName}</Typography>
                 <Typography variant="h4" sx={{ letterSpacing: 6, fontWeight: 700 }} aria-label={t('Teslim kodu {kod}', { kod: r.code ?? '—' })}>{r.code ?? '—'}</Typography>
                 <Typography variant="caption" color="text.secondary">{t('Son gün {tarih}', { tarih: fmtDateTime(r.expiresAt) })}</Typography>
-                <Box><Button size="small" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id)}>{t('İptal et (puan iade)')}</Button></Box>
+                {r.points > 0 && <Box><Button size="small" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id)}>{t('İptal et (puan iade)')}</Button></Box>}
               </Box>
             ))}
           </Stack>
@@ -280,19 +280,28 @@ export function menuTokenOf(raw: string) {
   return i >= 0 ? v.slice(i + 1) : v;
 }
 
+/** Sunucunun karttan bahşiş seçeneklerini menüye açar; yalnız "Uygulamadan öde" seçiliyken çağrılır. */
+function withPayTips<T>(quote: T, whole: boolean): T {
+  const { appTips } = quote as { appTips?: TipOptions };
+  return appTips ? { ...quote, payTips: { ...appTips, whole } } : quote;
+}
+
 /**
  * QR menü istemcisini sarar: sipariş başarıyla gidince aynı oturum ve istek kimliğiyle
  * siparişi üyenin kartına bağlar (yeni sipariş motoru yok; mevcut QR ucu kullanılır).
  */
-export function linkedClient(base: Client, link: (body: { session: string; requestId: string }) => Promise<unknown>): Client {
+export function linkedClient(base: Client, link: (body: { session: string; requestId: string; tip?: number }) => Promise<unknown>, payTips = false): Client {
   return {
     get: (path) => base.get(path),
     post: async <T,>(path: string, body: unknown) => {
-      const out = await base.post<T>(path, body);
-      if (path === '/order') {
-        const b = body as { session?: string; requestId?: string };
-        if (b.session && b.requestId) await link({ session: b.session, requestId: b.requestId });
+      if (path !== '/order') {
+        const out = await base.post<T>(path, body);
+        return payTips && path === '/quote' ? withPayTips(out, false) : out;
       }
+      // Bahşiş misafir siparişine değil, üyenin ödemesine yazılır.
+      const { tip, ...order } = body as { session?: string; requestId?: string; tip?: number };
+      const out = await base.post<T>(path, order);
+      if (order.session && order.requestId) await link({ session: order.session, requestId: order.requestId, ...(tip ? { tip } : {}) });
       return out;
     },
   };
@@ -342,21 +351,26 @@ function QrScan({ onCode }: { onCode(v: string): void }) {
 
 function TableMenu({ session, menuToken, payMode, onLinked }: { session: string; menuToken: string; payMode: 'CASHIER' | 'APP'; onLinked(r: { cardLinked: boolean; paymentError?: string }): void }) {
   const { api } = useSession();
+  // Siparişi garsonun onayladığı menüde tutar onaydan önce belli değildir: hesap kasada ödenir.
+  const [approves, setApproves] = useState(false);
+  const pay = approves ? 'CASHIER' : payMode;
   const client = useMemo<Client>(() => {
     const init = { account: false, headers: { 'x-member-session': session } };
     const c = createApi({ getAccountId: () => null, getToken: () => null });
     const qrInit = { account: false, headers: { 'x-menu-token': menuToken } };
     const base: Client = { get: (p) => c.get('/pos/qr' + p, qrInit), post: (p, b) => c.post('/pos/qr' + p, b, qrInit) };
-    return linkedClient(base, async ({ session: s, requestId }) => {
-      const r = await api.post<{ cardLinked: boolean; paymentError?: string }>('/mobile-app/orders', { menuToken, session: s, requestId, payMode }, init);
+    return linkedClient(base, async ({ session: s, requestId, tip }) => {
+      const r = await api.post<{ cardLinked: boolean; paymentError?: string }>('/mobile-app/orders', { menuToken, session: s, requestId, payMode: pay, ...(tip ? { tip } : {}) }, init);
       onLinked(r);
-    });
-  }, [menuToken, payMode, api, session, onLinked]);
+    }, pay === 'APP');
+  }, [menuToken, pay, api, session, onLinked]);
   const menu = useQuery({ queryKey: ['uye-masa', menuToken], retry: false, queryFn: () => client.get<Menu | { branches: unknown[] }>('') });
-  if (menu.isPending) return <Loading />;
+  const waiter = !!menu.data && 'style' in menu.data && !menu.data.style.direct;
+  useEffect(() => { if (menu.data) setApproves(waiter); }, [menu.data, waiter]);
+  if (menu.isPending || (menu.data && waiter !== approves)) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
   if ('branches' in menu.data) return <Alert severity="info">{t('Bu bağlantı masaya ait değil. Masadaki QR kodu okutun.')}</Alert>;
-  return <GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} />;
+  return <>{approves && payMode === 'APP' && <Alert severity="info">{t('Bu masada siparişi garson onaylar. Hesabı kasada ödersiniz.')}</Alert>}<GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} /></>;
 }
 
 const PICKUP_STAGE: Record<string, string> = { PENDING: tx('Onay bekliyor'), PREPARING: tx('Hazırlanıyor'), READY: tx('Hazır, alabilirsiniz'), SERVED: tx('Teslim edildi'), REJECTED: tx('İptal edildi'), ON_WAY: tx('Yolda') };
@@ -381,7 +395,7 @@ export function pickupClient(base: Pick<ReturnType<typeof createApi>, 'get' | 'p
         const price = await base.post<T & { total?: number | null; acceptsSeenTotal?: boolean; deliveryFee?: number }>(`${root}/${branchId}/quote`, { ...(body as object), ...to }, init);
         if (price.acceptsSeenTotal && typeof price.total === 'number') seen.set(cartOf(body), price.total);
         if (price.deliveryFee !== undefined) on?.fee(price.deliveryFee);
-        return price;
+        return payMode === 'APP' ? withPayTips(price, true) : price;
       }
       if (path === '/order') {
         on?.sending(true);

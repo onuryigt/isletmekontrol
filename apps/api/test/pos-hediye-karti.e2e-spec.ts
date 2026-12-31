@@ -139,7 +139,7 @@ describe('hediye ve ön ödemeli kart', () => {
     expect((await load(c.id, { clientRequestId: requestId, amount: 1 }).expect(409)).body.code).toBe('REQUEST_ID_REUSED');
     // Yanıtı kaybolan yüklemenin sonucu yazmadan sorulur; kartın son hareketlerinden düşmüş olsa da bulunur.
     const result = async (id: string, t = C()) => (await t.get(`/pos/gift-cards/loads/${id}`).expect(200)).body;
-    expect(await result(requestId.toUpperCase())).toEqual({ recorded: true, cardId: c.id, amount: 25_000, bonus: 0, method: 'CASH', note: null, createdAt: expect.any(String), reversed: false });
+    expect(await result(requestId.toUpperCase())).toEqual({ recorded: true, cardId: c.id, amount: 25_000, bonus: 0, gift: null, method: 'CASH', note: null, createdAt: expect.any(String), reversed: false });
     expect(await result(randomUUID())).toEqual({ recorded: false });
     const undone = randomUUID();
     await load(c.id, { clientRequestId: undone, amount: 700 }).expect(200);

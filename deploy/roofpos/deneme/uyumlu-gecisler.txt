@@ -199,5 +199,11 @@
 20270301286500_secim_grubu_sube 5fd3e5dd126aeeb9b158f875aec955b6b513e71401d48cdac3f0e044aa133037
 # Masa çağrısına iki boş sütun (hesabı nasıl ödeyecek, kaç kişi); eski sürüm okumaz ve yazmaz.
 20270301286600_cagri_odeme_secimi cc9e9bc1c52ed9754120c0f6650a581ae77f39b94e44078b0feb656f77942234
+# Sadakat programına boş gelen hediye ve sıfır gelen en az tutar, hediye koduna boş gelen yükleme bağı; eski sürüm okumaz ve yazmaz.
+20270301287500_ilk_yukleme_hediyesi 908b304c731ae091105bbac6e125a57763aacf9f170b11e679064464cf8c3c34
+# Kasa kuruna boş gelen bir sütun (Merkez Bankası payı) ve onu okuyan işlev; eski sürüm ikisini de kullanmaz.
+20270301287600_kendiliginden_kur 4ba3a9e7815bf831f6b79500968b40c34713c371c6c4bc8c284a0ef7f9711291
 # Uygulama siparişine üç boş sütun (üyenin yazdığı adres) ve saatin baktığı hesaplara süresi dolan adres; eski sürüm sütunları okumaz ve yazmaz.
 20270301287450_eve_servis_adresi b210af4e0f5d79fab55347053a7541555e95c22f9410885c5045126cdb7c39d6
+# Uygulama ödemesine sıfır gelen bahşiş sütunu; eski sürüm okumaz ve yazmaz.
+20270301287700_uygulama_bahsisi e37ca5a1a52ee3eb317b78cd5d48e8c3109359515d7041e4cc11514aae1386cc

@@ -42,7 +42,12 @@ export async function reconcileGift(api: Pick<PosApi, 'giftLoadStatus' | 'giftLo
   revision: string | null, active: () => boolean) {
   let entry: { reversed?: boolean } | undefined = matchingLoad(view, attempt);
   let current = view;
-  if (!entry) {
+  let gift: GiftView['gift'];
+  if (entry && !entry.reversed) {
+    // Hediye kodu hareketlerde yoktur; okunamazsa yükleme yine doğrulanmıştır.
+    const status = await api.giftLoadStatus(attempt.clientRequestId).catch(() => null);
+    if (status?.recorded) ({ gift } = status);
+  } else if (!entry) {
     // Aynı numaralı çelişkili bir satırı ikinci sorguyla geçerli sayma.
     if (view.entries.some(e => e.id === attempt.clientRequestId)) return;
     const status = await api.giftLoadStatus(attempt.clientRequestId);
@@ -56,12 +61,13 @@ export async function reconcileGift(api: Pick<PosApi, 'giftLoadStatus' | 'giftLo
     if ((!refreshed && current.entries.some(e => e.id === attempt.clientRequestId)) ||
         (status.reversed && refreshed?.reversed === false)) throw changed();
     entry = refreshed ?? status;
+    ({ gift } = status);
   }
   return withGiftLock(terminal, async () => {
     if (!active() || giftRevision(terminal) !== revision ||
         JSON.stringify(pendingGift(terminal, view.card.id)) !== JSON.stringify(attempt)) throw changed();
     localStorage.removeItem(key(terminal, view.card.id));
-    return { reversed: entry.reversed, current };
+    return { reversed: entry.reversed, current: gift ? { ...current, gift } : current };
   });
 }
 

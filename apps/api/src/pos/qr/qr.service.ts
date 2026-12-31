@@ -7,7 +7,7 @@ import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { runKitchenHook } from '../kitchen/kitchen-hook';
-import { mobileTipOptions } from './mobile-tips';
+import { appTipOptions, mobileTipOptions } from './mobile-tips';
 import { terminalSettings } from '../profiles.service';
 import { ticketPromotions } from '../promo-ops';
 import { cartOf, checkMinimum, guestActor, quote, storedCart, unavailable, validateCart } from './cart';
@@ -503,7 +503,7 @@ export class QrService {
           throw new Rehearsal({ ...price, total: order.total, ...extra, loyalty });
         }
         if (term || !price.total) return { ...price, ...extra };
-        return { ...price, ...await mobileTipOptions(tx, ctx, price.total), ...extra };
+        return { ...price, ...await mobileTipOptions(tx, ctx, price.total), ...await appTipOptions(tx, ctx, price.total), ...extra };
       }
       const data = { ...key, guestName, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
       if (!term && !qr.direct) {

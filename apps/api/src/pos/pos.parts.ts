@@ -119,6 +119,8 @@ import { TillCashService } from './drawer/till-cash.service';
 import { CashLimitsController } from './cash-limits.controller';
 import { CashLimitsService } from './cash-limits.service';
 import { CurrencyRatesController } from './currency-rates.controller';
+import { CentralBankRates } from './central-bank-rates';
+import { CurrencyRatesScheduler } from './currency-rates.scheduler';
 import { CurrencyRatesService } from './currency-rates.service';
 import { PriceListsController } from './price-lists/price-lists.controller';
 import { PriceListsService } from './price-lists/price-lists.service';
@@ -127,7 +129,7 @@ import { RevenueCentersService } from './revenue-centers/revenue-centers.service
 import { BranchFavoriteController, BranchOrderController } from './branch-order/branch-order.controller';
 import { BranchOrderService } from './branch-order/branch-order.service';
 (POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController, CashLimitsController, CurrencyRatesController, PriceListsController, RevenueCentersController, BranchOrderController, BranchFavoriteController);
-(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillAdminService, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, CurrencyRatesService, PriceListsService, RevenueCentersService, BranchOrderService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
+(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillAdminService, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, CentralBankRates, CurrencyRatesService, CurrencyRatesScheduler, PriceListsService, RevenueCentersService, BranchOrderService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
 
 // POS sadakat programı, kartlar ve ürün kuralları
 import { PosLoyaltyController } from './pos-loyalty.controller';

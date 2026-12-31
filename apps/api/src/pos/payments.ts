@@ -328,7 +328,7 @@ export function assertDeliveryAmount(t: PayEnv['t'], amount: number) {
 }
 
 /** Paket sürücüsünün doğruladığı tahsilat. Kapıdaki kartı kasada yeniden çekmeyiz. */
-export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRole }, channel: string, amount: number) {
+export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRole }, channel: string, amount: number, tip = 0) {
   requireTakePayment(env);
   const { tx, ctx, t, now } = env;
   if (channel !== 'ONLINE' && channel !== 'CARD' && channel !== 'CASH') throw bad('POS_PAYMENT_METHOD_INVALID', tmsg('Paket ödeme türü geçersiz.'));
@@ -336,7 +336,7 @@ export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRol
   const name = { ONLINE: 'Çevrimiçi ödendi', CARD: 'Teslimde kart', CASH: 'Teslimde nakit' }[channel];
   const payment = await tx.posTicketPayment.create({
     data: {
-      accountId: ctx.accountId, ticketId: t.id, kind: channel, name, amount, status: 'SUCCESS', source: 'DELIVERY',
+      accountId: ctx.accountId, ticketId: t.id, kind: channel, name, amount, tip, status: 'SUCCESS', source: 'DELIVERY',
       tendered: channel === 'CASH' ? amount : null, takenByMembershipId: ctx.membershipId, takenByName: ctx.staffName, settledAt: now,
       terminalId: ctx.terminalId || null,
     },
@@ -346,7 +346,7 @@ export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRol
   // Teslim, paket panosunda açıkça verilen kapatma komutudur.
   const done = await finishTotals({ ...env, settings: { ...env.settings, autoCloseOnPaid: true } }, amount);
   if (!done.closed) throw conflict('TICKET_UNBALANCED', tmsg('Paket tahsilatı tamamlanamadı.'));
-  return { paymentId: payment.id, kind: channel, amount, name };
+  return { paymentId: payment.id, kind: channel, amount, name, ...(tip ? { tip } : {}) };
 }
 
 /** Kalem paylarını (ödenen adet/tutar) ekler ya da geri alır. */
@@ -570,7 +570,9 @@ async function pay(env: PayEnv) {
   await assertLoyaltyMethod(env, method, live);
   const special = SPECIAL_KINDS.includes(method.kind);
   const tip = dto.tip ?? 0;
-  if (tip > 0) {
+  // Üyenin kartından çekilmiş bahşiş: kural ödeme alınmadan uygulandı, alınan para burada reddedilmez.
+  const appPaid = method.kind === 'MOBILE' && method.provider === APP_METHOD_PROVIDER && !ctx.membershipId && !ctx.terminalId;
+  if (tip > 0 && !appPaid) {
     if (!settings.tipsEnabled) throw bad('POS_TIP_DISABLED', tmsg('Bu terminalde bahşiş kapalı.'));
     if (!method.allowTip || special) throw bad('POS_TIP_NOT_ALLOWED', tmsg('{name} ile bahşiş alınmaz.', { name: method.name }));
   }
@@ -586,7 +588,7 @@ async function pay(env: PayEnv) {
     }
     change = tendered - amount - tip;
   }
-  if (tip > 0) assertTipLimit(env, method, amount, tip);
+  if (tip > 0 && !appPaid) assertTipLimit(env, method, amount, tip);
   const payNote = dto.note?.trim() || null;
   // Kesintide alınmış para reddedilmez; panelde ve müşterinin kendi ödemesinde kasa kuralı aranmaz.
   if (method.noteMode === 'REQUIRED' && !payNote && ctx.terminalId && !fromQueue && !env.proof?.kioskMemberId) throw bad('POS_PAY_NOTE_REQUIRED', tmsg('{name} ile ödemede not yazın.', { name: method.name }));
@@ -1014,7 +1016,7 @@ async function returnPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow, reason: st
   await applyLineShares(tx, p.lineShares, -1);
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'RETURNED', refundedAmount: p.amount } });
   // Kilit sırası her yolda aynıdır: önce adisyon ödemesi, sonra uygulama ödemesi.
-  await ticketPaymentReturned(tx, ctx, p, p.amount - p.refundedAmount, { reason });
+  await ticketPaymentReturned(tx, ctx, p, p.amount - p.refundedAmount, { reason, counted: true });
 }
 
 /** Cihaz açık adisyondaki iadeyi onayladı: belge o anda kesinleşir. */

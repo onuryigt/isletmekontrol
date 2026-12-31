@@ -906,6 +906,7 @@ const sozluk: Record<string, string> = {
   "Kişi açamadığı sayfa için hesap sahibinden erişim istedi": "Person hat beim Inhaber Zugriff auf eine gesperrte Seite angefragt",
   "Sayımda ürün ikinci kez sayıldı": "Produkt bei der Zählung ein zweites Mal gezählt",
   "Üretim planı kalemi başka hatta alındı": "Position des Produktionsplans auf andere Linie verlegt",
+  "İlk yükleme hediyesi ayarı değişti": "Einstellung für das Geschenk zur ersten Aufladung geändert",
   "Sadakat doğum günü kutlaması ayarı değişti": "Einstellung für Geburtstagsgrüße der Treue geändert",
   "Sadakat üyesinin doğum günü ya da iletişim izni değişti": "Geburtstag oder Kontakteinwilligung des Treuemitglieds geändert",
   "Sadakat üyesine doğum günü kutlaması gönderildi": "Geburtstagsgruß an Treuemitglied gesendet",

@@ -1,7 +1,7 @@
 /** Kasada alınan dövizlerin kurları (docs/sozlesme/dovizle-odeme.md). */
 import { Body, Controller, Get, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
@@ -15,6 +15,8 @@ export class CurrencyRatesQuery {
 export class CurrencyRateDto {
   @IsIn(FOREIGN_CODES) code!: ForeignCode;
   @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.0001) @Max(1_000_000) rate!: number;
+  /** Merkez Bankası kuruna on binde pay; doluysa kur kendiliğinden güncellenir. `null`: elle. Gönderilmezse kur değişmediyse eskisi kalır. */
+  @IsOptional() @IsInt() @Min(-2000) @Max(2000) marginBp?: number | null;
 }
 
 export class PutCurrencyRatesDto {
@@ -31,6 +33,10 @@ export class CurrencyRatesController {
 
   @Get() @RequirePermission('POS_MANAGE')
   get(@CurrentAccess() a: Access, @Query() q: CurrencyRatesQuery) { return this.service.get(a, q.businessId); }
+
+  /** Günün Merkez Bankası kurları; hiçbir şey kaydetmez. */
+  @Get('central-bank') @RequirePermission('POS_MANAGE')
+  centralBank(@CurrentAccess() a: Access, @Query() q: CurrencyRatesQuery) { return this.service.centralBank(a, q.businessId); }
 
   @Put() @RequirePermission('POS_MANAGE')
   put(@CurrentAccess() a: Access, @Body() b: PutCurrencyRatesDto) { return this.service.put(a, b); }

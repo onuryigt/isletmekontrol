@@ -333,7 +333,10 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
     </details>}
   </div>;
 }
-interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; /** Yalnız eve serviste. */ deliveryFee?: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
+export interface TipOptions { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }
+/** Üye uygulamasında karttan çekilecek bahşiş; `whole`: çekilecek toplam sepetle aynıdır (masada adisyonun kalanı çekilir). */
+export type PayTips = TipOptions & { whole: boolean };
+interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: TipOptions; payTips?: PayTips; subtotal: number; discount: number; service: number; /** Yalnız eve serviste. */ deliveryFee?: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
 export const menuLanguages = (menu: Menu) => [...new Set(['tr', ...menu.items.flatMap(i => Object.keys(i.names ?? {}))])];
 export function MenuLanguage({ menu, lang, change }: { menu: Menu; lang: string; change(value: string): void }) {
   // Menü telefonun dilinde açıldıysa o dil, ürün adları çevrilmemiş olsa da listede kalır.
@@ -366,6 +369,10 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
   const [price, setPrice] = useState<Quote>();
   // Eski sunucu yalnız yüzde listesini yollar.
   const tips = price?.tipOptions ?? (price?.tips && { kind: 'PERCENT', options: price.tips.map(t => ({ value: t.percent, amount: t.amount })), default: null });
+  // Seçim önerinin kendisidir: sepet değişince yüzdenin tutarı da değişir.
+  const [tipChoice, setTipChoice] = useState<number>();
+  const payTips = price?.total != null ? price.payTips : undefined;
+  const tip = payTips?.options.find(o => o.value === tipChoice)?.amount ?? 0;
   const [receipts, setReceipts] = useState<(Receipt & { lines: Line[] })[]>([]);
   const requestId = useRef('');
   // Konum izni eski masa kapandıktan sonra da sonuçlanabilir. Aynı masada yenilenen ticketToken bağlamı değiştirmez.
@@ -490,7 +497,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
         const points = member && spend.on && price?.loyalty?.canSpend ? price.loyalty : undefined;
         const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
           ...(guestName.trim() ? { guestName: guestName.trim() } : {}), ...(askPlace && place ? { place } : {}), ...(callNumber && number ? { callNumber: number } : {}),
-          ...(member ? { member: true } : {}), ...(points ? { loyaltyAmount: points.amount } : {}), ...(points?.rewards ? { loyaltyLine: spend.line ?? points.rewards[0].line } : {}) });
+          ...(member ? { member: true } : {}), ...(points ? { loyaltyAmount: points.amount } : {}), ...(points?.rewards ? { loyaltyLine: spend.line ?? points.rewards[0].line } : {}), ...(!line && tip ? { tip } : {}) });
+        setTipChoice(undefined);
         const lines = line ? [line] : cart;
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, lines, currency: result.currency ?? m.currency, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
@@ -506,7 +514,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       if (code === 'POS_KIOSK_STAFF_OFF') { setStaffOrder(false); changePlaceRule(true); }
       if (code === 'POS_KIOSK_MEMBER_EXPIRED') signIn(undefined);
       // Yeni tutar görülmeden yeniden gönderilemez.
-      if (code === 'APP_TOTAL_CHANGED') { setPrice(undefined); retry(n => n + 1); }
+      if (code === 'APP_TOTAL_CHANGED' || code === 'APP_TIP_OFF' || code === 'APP_TIP_LIMIT') { setPrice(undefined); retry(n => n + 1); }
       if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
         setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
         setNotice('Kullanabileceğiniz puan değişti, siparişiniz gönderilmedi. Puanınızı yeniden seçip gönderin.');
@@ -590,7 +598,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       <input type="search" aria-label={w.search} placeholder={w.hint} value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       {!!filter.length && !visible.length && <p role="status">{say(lang, 'Bu seçime uyan ürün yok.')}</p>}
-      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '')}>
+      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '') + (payTips ? ' paying' : '')}>
         <div className="row spread"><h2 ref={basketTitle} tabIndex={reset ? -1 : undefined}>{w.cart} · {itemCount}{countUnit}</h2>
           <button disabled={busy} onClick={() => change([])}>{w.clear}</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
@@ -612,7 +620,17 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
           <strong>{w.total} · {fmtMoney(price.total, m.currency)} <Approx amount={price.total} rate={foreign} /></strong></div>}
         {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={m.items} lang={lang} busy={busy}
           onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}
-        {!reset && !!tips?.options.length && <details className="card">
+        {!!payTips?.options.length && price?.total != null && <fieldset className="tips">
+          <legend>{say(lang, 'Bahşiş eklemek ister misiniz?')}</legend>
+          <div className="row">
+            <button type="button" aria-pressed={!tip} disabled={busy} onClick={() => setTipChoice(undefined)}>{say(lang, 'Bahşiş yok')}</button>
+            {payTips.options.map(o => <button type="button" key={o.value} aria-pressed={!!tip && o.value === tipChoice} disabled={busy} onClick={() => setTipChoice(o.value)}>
+              {payTips.kind === 'PERCENT' && `%${o.value} · `}{fmtMoney(o.amount, m.currency)}{o.value === payTips.default && ' · ' + say(lang, 'Önerilen')}</button>)}
+          </div>
+          {payTips.whole ? <p role="status">{say(lang, 'Karttan çekilecek')} · <strong>{fmtMoney(price.total + tip, m.currency)}</strong></p>
+            : !!tip && <p role="status">{say(lang, 'Bahşiş, hesabınızla birlikte karttan çekilir.')}</p>}
+        </fieldset>}
+        {!reset && !payTips?.options.length && !!tips?.options.length && <details className="card">
           <summary>{say(lang, 'Bahşiş seçenekleri')}</summary>
           <p>{say(lang, 'Kasada iletebilirsiniz. Sepete eklenmez.')}</p>
           <div className="row">{tips.options.map(o => <span className="tag" key={o.value}>{tips.kind === 'PERCENT' && `%${o.value} · `}{fmtMoney(o.amount, m.currency)}{o.value === tips.default && ' · ' + say(lang, 'Önerilen')}</span>)}</div>

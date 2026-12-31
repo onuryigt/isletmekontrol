@@ -1040,6 +1040,7 @@ export const AUDIT_ACTIONS = {
   'production.plan_item_moved': 'Üretim planı kalemi başka hatta alındı',
   // k4-sadakat: üyeye doğum günü kutlaması.
   'loyalty.birthday_settings_saved': 'Sadakat doğum günü kutlaması ayarı değişti',
+  'loyalty.first_load_gift_saved': 'İlk yükleme hediyesi ayarı değişti',
   'loyalty.member_birthday_saved': 'Sadakat üyesinin doğum günü ya da iletişim izni değişti',
   'loyalty.birthday_sent': 'Sadakat üyesine doğum günü kutlaması gönderildi',
 } as const;
