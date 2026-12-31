@@ -44,6 +44,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtNumber, fmtRecordedMoney, recordedCurrency } from '../../lib/format';
@@ -240,7 +241,7 @@ export function HistoryScreen({
         <Box sx={{ minHeight: 0, overflow: 'auto', px: { xs: 1, sm: 2 }, py: 1.5 }} aria-busy={loading || undefined}>
           {error ? (
             <Alert severity="warning" action={<Button color="inherit" onClick={() => setTick((n) => n + 1)}>{tr('Yeniden dene', 'Try again')}</Button>}>
-              {tr('Adisyonlar yüklenemedi:', 'Tickets could not be loaded:')} {errorText(error)}
+              {tr('Adisyonlar yüklenemedi:', 'Tickets could not be loaded:')} {posPhrase(errorText(error), tr)}
             </Alert>
           ) : !data ? (
             <Stack spacing={1}>
@@ -491,7 +492,7 @@ function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: Rece
       <Box sx={{ p: 2, overflow: 'auto' }}>
         {error ? (
           <Alert severity="warning" action={<Button color="inherit" onClick={() => setTick((n) => n + 1)}>{tr('Yeniden dene', 'Try again')}</Button>}>
-            {errorText(error)}
+            {posPhrase(errorText(error), tr)}
           </Alert>
         ) : !d ? (
           <Stack spacing={1}>
@@ -530,7 +531,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
       setMessage(await onReprint(d.id));
       station.refresh();
     } catch (err) {
-      setMessage(errorText(err));
+      setMessage(posPhrase(errorText(err), tr));
     } finally {
       setPrinting(false);
     }

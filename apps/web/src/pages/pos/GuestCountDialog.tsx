@@ -35,7 +35,7 @@ export function GuestCountDialog({ mode, guests, title, text, initial, submitLab
     try {
       await onSubmit(v);
     } catch (err) {
-      setError(opsErrorText(err));
+      setError(opsErrorText(err, tr));
     } finally {
       setBusy(false);
     }
@@ -48,7 +48,7 @@ export function GuestCountDialog({ mode, guests, title, text, initial, submitLab
         if (busy || !v.guestCount) return;
         setBusy(true); setError(null);
         try { await onSubmit(v.guestCount, v.guests ?? undefined); }
-        catch (err) { setError(opsErrorText(err)); }
+        catch (err) { setError(opsErrorText(err, tr)); }
         finally { setBusy(false); }
       }} />
   );

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
+import { posPhrase } from '../../../lib/posPhrases';
 import type { Ticket } from '../../../lib/pos';
 import type { CashRoom } from './cashRoom';
 import { PaymentDialog } from '../PaymentDialog';
@@ -95,7 +96,7 @@ export function OfflineSplit({ cashRoom, ticket, methods, available, busy, share
       </DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          {last?.warning && <Alert severity="warning">{last.warning}</Alert>}
+          {last?.warning && <Alert severity="warning">{posPhrase(last.warning, t)}</Alert>}
           {changed && paid > 0 && <Typography role="status">{progress}</Typography>}
           {changed ? (
             <Alert severity="warning">{t('Ödeme koşulları değişti. Yeniden para almadan önce adisyonu ve ödemeleri kontrol edin.', 'Payment conditions changed. Check the ticket and payments before taking more cash.')}</Alert>

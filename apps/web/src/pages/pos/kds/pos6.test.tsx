@@ -14,6 +14,7 @@ import { CallBadge, useStationEvents, useKitchenTicket, KitchenEvents, DrawerSho
 import type { PosApi } from '../posApi';
 import type { TerminalHome, Ticket } from '../../../lib/pos';
 import { KdsPage } from './KdsPage';
+import { LanguageScope } from '../terminalLanguage';
 
 const item = { id: 'kalem', quantity: 2, name: 'Çorba', version: 3, status: 'SENT', detail: [{ name: 'Acısız' }] };
 const order = { id: 'kart', number: '15', ageSec: 305, stationId: 's', items: [item] };
@@ -263,7 +264,7 @@ it('masa ve adisyon çekmece kısayolu yetkiyle açılır ve gerekçeyi gönderi
   expect(screen.queryByText('Çekmece aç')).toBeNull();
   await tick();
   fireEvent.click(screen.getByText('Çekmece aç'));
-  fireEvent.click(screen.getByText('Aç'));
+  fireEvent.click(screen.getByText('Çekmeceyi aç'));
   await tick();
   expect(post).toHaveBeenCalledWith('drawer/open', expect.objectContaining({ reason: 'NO_SALE', clientRequestId: expect.any(String) }));
   expect(screen.getByText('Çekmece açıldı.')).toBeVisible();
@@ -744,4 +745,27 @@ it.each(['geç başarı', 'geç hata'])('ikinci ekranda eski ayar yanıtı yeni 
     expect(message).toMatchObject({ mode: 'IDLE' });
     expect(message).not.toHaveProperty('cart');
   }
+});
+
+it('"Mutfak ve fiş" penceresi, yazıcı uyarısı ve çekmece terminalin dilinde', async () => {
+  localStorage.setItem('ik.pos.language', 'de');
+  const station = { streamHeaders: () => ({}), streamFetch: fetch, kitchenPost: vi.fn(async () => ({ ok: false, error: 'Yazıcıya ulaşılamıyor.' })), kitchenGet: vi.fn(async (path: string) => path === 'print/status'
+    ? { printers: [], indicator: { bridge: { label: 'Köprü yok' } }, warnings: ['Bar: 2 fiş basılamadı (Yazıcıda kağıt bitti.).'], canOpenDrawer: true }
+    : path === 'waiter-calls' ? { calls: [{ id: 'c', status: 'OPEN', tableId: 'm', tableName: 'Masa 4', kindLabel: 'Hesap' }] } : {}) };
+  const summary = { ticketId: 't', courseNames: ['Başlangıç'], coursesEnabled: true, callNumberMode: 'OFF', courses: [{ number: 1, name: 'Başlangıç', status: 'HELD', pending: 2, ready: false }],
+    lines: [{ lineId: 'l', name: 'Çorba', quantity: 1, course: 2, status: 'READY', sent: true }] } as unknown as Summary;
+  try {
+    render(<LanguageScope.Provider value={{ id: '', languages: ['tr', 'de'] }}><KitchenEvents api={station as never} settings={{ waiterCalls: true } as never}>
+      <KitchenTools api={station as never} open toggle={() => {}} send={vi.fn()} ticket={{ id: 't', tableId: 'm', number: 1 } as Ticket} summary={summary} disabled={false} />
+    </KitchenEvents></LanguageScope.Provider>);
+    await tick();
+    const page = document.body;
+    for (const text of ['Keine Druckbrücke', 'Bar: 2 Bons nicht gedruckt (Der Drucker hat kein Papier mehr.).', '1. Başlangıç · 2 wartend', 'Alles senden', 'Anfordern: Rechnung', 'Übernehmen', 'Masa 4 · Rechnung', 'Gang 2'])
+      expect(page).toHaveTextContent(text);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Kassenlade öffnen', hidden: true })[0]);
+    fireEvent.click([...screen.getByRole('textbox', { name: 'Notiz' }).closest('[role=dialog]')!.querySelectorAll('button')].at(-1)!);
+    await tick();
+    expect(page).toHaveTextContent('Der Drucker ist nicht erreichbar.');
+    expect(page.textContent).not.toMatch(/marş|Yazıcı|Çekmece|Kapat|gönder|bekliyor/i);
+  } finally { localStorage.removeItem('ik.pos.language'); }
 });

@@ -13,6 +13,7 @@ import { FONT_DISPLAY } from '../../../design/tokens';
 import type { TerminalHome, Ticket } from '../../../lib/pos';
 import type { PosApi } from '../posApi';
 import { qtyText } from '../ticketModel';
+import { type Say, useSteadyText } from '../terminalLanguage';
 import { useFocusRing } from '../ui';
 import { listOf, ticketOf } from './directCommand';
 import { payErrorText } from './paymentModel';
@@ -36,7 +37,7 @@ function eligibleOf(r: Record<string, unknown>): Eligible {
   return { lineId: String(r.lineId), name: String(r.name ?? ''), quantity, points, eligible: r.eligible !== false && quantity > 0, blockedReason: typeof r.blockedReason === 'string' ? r.blockedReason : null };
 }
 
-const BLOCKED: Record<string, string> = { NOT_ALLOWED: 'puanla alınmaz', EXTRAS: 'ek ücretli seçenekli', PAID: 'ödendi' };
+const blockedText = (reason: string, tr: Say) => (reason === 'NOT_ALLOWED' ? tr('puanla alınmaz', 'not available for points') : reason === 'EXTRAS' ? tr('ek ücretli seçenekli', 'has paid extras') : reason === 'PAID' ? tr('ödendi', 'paid') : reason);
 
 interface Purchase {
   id: string;
@@ -71,6 +72,7 @@ export function StaffPurchase({
   onTicket(t: Ticket): void;
   onClose(): void;
 }) {
+  const tr = useSteadyText();
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
@@ -95,10 +97,10 @@ export function StaffPurchase({
       },
       (err) => {
         setRows([]);
-        setError(payErrorText(err));
+        setError(payErrorText(err, tr));
       },
     );
-  }, [api, ticket.id]);
+  }, [api, ticket.id, tr]);
 
   const lines = useMemo(() => (rows ?? []).filter((r) => picked.has(r.lineId)).map((r) => ({ lineId: r.lineId, quantity: r.quantity })), [rows, picked]);
   const points = (rows ?? []).filter((r) => picked.has(r.lineId)).reduce((a, r) => a + r.points, 0);
@@ -119,14 +121,14 @@ export function StaffPurchase({
         const response = r as Purchase & { ticketId: string };
         if (response.id !== purchase.id || response.ticketId !== ticket.id) {
           live = false;
-          setError('Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.');
+          setError(tr('Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.', 'The ticket changed. Check the payment history of the previous ticket before taking payment again.'));
           return;
         }
         const st = (response.status ?? '').toUpperCase();
         if (st === 'EXPIRED' || st === 'CANCELLED' || st === 'REJECTED') {
           live = false;
           setPurchase(null);
-          setError(st === 'EXPIRED' ? 'QR süresi doldu; yeniden oluşturun.' : 'Personel onaylamadı.');
+          setError(st === 'EXPIRED' ? tr('QR süresi doldu; yeniden oluşturun.', 'The QR code expired; create a new one.') : tr('Personel onaylamadı.', 'The staff member did not approve.'));
           return;
         }
         if (!['APPROVED', 'CONFIRMED', 'COMPLETED', 'PAID'].includes(st)) return;
@@ -143,7 +145,7 @@ export function StaffPurchase({
         if (!live) return;
         if (current.id !== ticket.id) {
           live = false;
-          setError('Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.');
+          setError(tr('Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.', 'The ticket changed. Check the payment history of the previous ticket before taking payment again.'));
           return;
         }
         live = false;
@@ -153,8 +155,8 @@ export function StaffPurchase({
         if (awaitingResult && err instanceof ApiError && err.status >= 400 && err.status < 500 &&
             ![408, 429].includes(err.status)) live = false;
         if (mounted) setError(live && awaitingResult
-          ? 'Ödeme sonucu kontrol ediliyor. Yeniden tahsil etmeyin.'
-          : payErrorText(err));
+          ? tr('Ödeme sonucu kontrol ediliyor. Yeniden tahsil etmeyin.', 'Checking the payment result. Do not take payment again.')
+          : payErrorText(err, tr));
       } finally {
         checking = false;
         if (mounted && (!live || !awaitingResult)) {
@@ -168,7 +170,7 @@ export function StaffPurchase({
       live = false;
       clearInterval(t);
     };
-  }, [api, purchase, ticket.id, onPending]);
+  }, [api, purchase, ticket.id, onPending, tr]);
 
   const payPin = async () => {
     if (!who || pin.length < 4 || !lines.length) return;
@@ -178,7 +180,7 @@ export function StaffPurchase({
       await onPayPin({ staffMembershipId: who, staffPin: pin, lines });
     } catch (err) {
       setPin('');
-      setError(payErrorText(err));
+      setError(payErrorText(err, tr));
     } finally {
       setBusy(false);
     }
@@ -191,7 +193,7 @@ export function StaffPurchase({
     try {
       setPurchase((await api.staffPurchase(ticket.id, lines)) as Purchase);
     } catch (err) {
-      setError(payErrorText(err));
+      setError(payErrorText(err, tr));
     } finally {
       setBusy(false);
     }
@@ -206,20 +208,20 @@ export function StaffPurchase({
   return (
     <Dialog open onClose={busy ? undefined : () => void cancelQr().then(onClose)} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-        Personel puanıyla öde
+        {tr('Personel puanıyla öde', 'Pay with staff points')}
       </DialogTitle>
       <DialogContent>
         {!rows ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
-            <CircularProgress aria-label="Yükleniyor" />
+            <CircularProgress aria-label={tr('Yükleniyor', 'Loading')} />
           </Box>
         ) : !rows.some((r) => r.eligible) ? (
           <Typography color="text.secondary" sx={{ py: 2 }}>
-            Bu adisyonda personel puanıyla alınabilen ürün yok.
+            {tr('Bu adisyonda personel puanıyla alınabilen ürün yok.', 'No items on this ticket can be bought with staff points.')}
           </Typography>
         ) : (
           <>
-            <Box component="ul" aria-label="Puanla alınabilen kalemler" sx={{ listStyle: 'none', m: 0, p: 0, mb: 1.5 }}>
+            <Box component="ul" aria-label={tr('Puanla alınabilen kalemler', 'Items available for points')} sx={{ listStyle: 'none', m: 0, p: 0, mb: 1.5 }}>
               {rows.map((r) => {
                 const on = picked.has(r.lineId);
                 return (
@@ -233,34 +235,34 @@ export function StaffPurchase({
                     >
                       <span>
                         {qtyText(r.quantity)} × {r.name}
-                        {!r.eligible && r.blockedReason ? ` (${BLOCKED[r.blockedReason] ?? r.blockedReason})` : ''}
+                        {!r.eligible && r.blockedReason ? ` (${blockedText(r.blockedReason, tr)})` : ''}
                       </span>
-                      {r.eligible && <Chip size="small" label={`${r.points.toLocaleString('tr-TR')} puan`} />}
+                      {r.eligible && <Chip size="small" label={tr('{n} puan', '{n} points', { n: r.points.toLocaleString('tr-TR') })} />}
                     </ButtonBase>
                   </Box>
                 );
               })}
             </Box>
-            <Typography sx={{ fontWeight: 700, mb: 1 }}>Gereken: {points.toLocaleString('tr-TR')} puan</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Günlük içecek hakkı varsa personel tanındığında düşülür.</Typography>
-            <ToggleButtonGroup exclusive value={tab} onChange={(_, v) => v && setTab(v)} size="small" sx={{ mb: 1.5 }} aria-label="Doğrulama yolu">
+            <Typography sx={{ fontWeight: 700, mb: 1 }}>{tr('Gereken: {n} puan', 'Required: {n} points', { n: points.toLocaleString('tr-TR') })}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{tr('Günlük içecek hakkı varsa personel tanındığında düşülür.', 'Any daily drink allowance is deducted once the staff member is identified.')}</Typography>
+            <ToggleButtonGroup exclusive value={tab} onChange={(_, v) => v && setTab(v)} size="small" sx={{ mb: 1.5 }} aria-label={tr('Doğrulama yolu', 'Verification method')}>
               <ToggleButton value="pin" sx={{ minHeight: 48, px: 2 }} disabled={!!purchase}>
-                PIN ile
+                {tr('PIN ile', 'With PIN')}
               </ToggleButton>
               <ToggleButton disabled={hasPaymentNote} value="qr" sx={{ minHeight: 48, px: 2 }}>
-                QR ile
+                {tr('QR ile', 'With QR')}
               </ToggleButton>
             </ToggleButtonGroup>
-            {hasPaymentNote && <Typography variant="body2">Ödeme notunu kaydetmek için PIN ile devam edin.</Typography>}
+            {hasPaymentNote && <Typography variant="body2">{tr('Ödeme notunu kaydetmek için PIN ile devam edin.', 'Continue with PIN to save the payment note.')}</Typography>}
             {tab === 'pin' ? (
               <Stack spacing={1.5}>
-                <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }} role="radiogroup" aria-label="Personel">
+                <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }} role="radiogroup" aria-label={tr('Personel', 'Staff')}>
                   {staff.map((s) => (
                     <Chip key={s.membershipId} role="radio" aria-checked={who === s.membershipId} label={s.name} onClick={() => setWho(s.membershipId)} color={who === s.membershipId ? 'primary' : 'default'} variant={who === s.membershipId ? 'filled' : 'outlined'} sx={{ minHeight: 48 }} />
                   ))}
                 </Stack>
                 <RegisterTextField
-                  label="Personel PIN'i"
+                  label={tr("Personel PIN'i", 'Staff PIN')}
                   type="password"
                   value={pin}
                   onValue={v => setPin(v.replace(/\D/g, '').slice(0, 8))}
@@ -270,29 +272,29 @@ export function StaffPurchase({
                   mode="numeric" autoComplete="off"
                 />
                 <Button variant="contained" onClick={() => void payPin()} disabled={busy || !who || pin.length < 4 || !lines.length} sx={{ minHeight: 52, fontWeight: 700 }}>
-                  {busy ? 'Gönderiliyor…' : 'Puanla öde'}
+                  {busy ? tr('Gönderiliyor…', 'Sending…') : tr('Puanla öde', 'Pay with points')}
                 </Button>
               </Stack>
             ) : purchase ? (
               <Stack alignItems="center" spacing={1}>
                 {purchase.svg ? (
-                  <Box component="img" alt="Personel onay QR kodu" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(purchase.svg)}`} sx={{ width: 240, height: 240, bgcolor: 'common.white', p: 1, borderRadius: '12px' }} />
+                  <Box component="img" alt={tr('Personel onay QR kodu', 'Staff approval QR code')} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(purchase.svg)}`} sx={{ width: 240, height: 240, bgcolor: 'common.white', p: 1, borderRadius: '12px' }} />
                 ) : (
                   // Web paketinde QR üreticisi yok; sunucu `svg` verirse QR, yoksa bağlantı.
-                  <Typography aria-label="Onay bağlantısı" sx={{ fontFamily: 'monospace', fontSize: 15, wordBreak: 'break-all', textAlign: 'center' }}>
+                  <Typography aria-label={tr('Onay bağlantısı', 'Approval link')} sx={{ fontFamily: 'monospace', fontSize: 15, wordBreak: 'break-all', textAlign: 'center' }}>
                     {purchase.url ? `${typeof window !== 'undefined' ? window.location.origin : ''}${purchase.url}` : purchase.token}
                   </Typography>
                 )}
                 <Typography role="status" aria-live="polite" color="text.secondary">
-                  Personel telefonunda "Puanım" ekranından onaylasın. Bekleniyor…
+                  {tr('Personel telefonunda "Puanım" ekranından onaylasın. Bekleniyor…', 'The staff member approves it on the “My points” screen of their phone. Waiting…')}
                 </Typography>
                 <Button color="error" disabled={busy} onClick={() => void cancelQr()} sx={{ minHeight: 48 }}>
-                  QR'ı iptal et
+                  {tr("QR'ı iptal et", 'Cancel QR')}
                 </Button>
               </Stack>
             ) : (
               <Button variant="contained" onClick={() => void makeQr()} disabled={busy || !lines.length} sx={{ minHeight: 52, fontWeight: 700 }} fullWidth>
-                QR oluştur
+                {tr('QR oluştur', 'Create QR')}
               </Button>
             )}
           </>
@@ -303,7 +305,7 @@ export function StaffPurchase({
           </Alert>
         )}
         <Button onClick={() => void cancelQr().then(onClose)} disabled={busy} sx={{ mt: 2, minHeight: 48 }}>
-          Kapat
+          {tr('Kapat', 'Close')}
         </Button>
       </DialogContent>
     </Dialog>

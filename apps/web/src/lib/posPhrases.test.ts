@@ -1,0 +1,48 @@
+import { expect, it } from 'vitest';
+
+import { POS_PHRASES, posPhrase } from './posPhrases';
+
+const english = (_tr: string, en: string, vars?: Record<string, string | number>) => en.replace(/\{(\w+)\}/g, (_, k: string) => String(vars?.[k]));
+const turkish = (tr: string, _en: string, vars?: Record<string, string | number>) => tr.replace(/\{(\w+)\}/g, (_, k: string) => String(vars?.[k]));
+
+it('kasanın kaydettiği cümle terminalin dilinde, tutar ve adlar yerinde', () => {
+  expect(posPhrase('Ödeme işlenemedi: sunucuda kalan 80,00 ₺, bu cihazda 120,00 ₺ görünüyordu.', english)).toBe('Payment not applied: 80,00 ₺ is due on the server, this device showed 120,00 ₺.');
+  expect(posPhrase('nakit ödeme 120,00 ₺ (alınan 200,00 ₺)', english)).toBe('cash payment 120,00 ₺ (received 200,00 ₺)');
+  expect(posPhrase('2 × Ayran ekleme', english)).toBe('add 2 × Ayran');
+});
+
+it('özel cümle genel kalıba düşmez', () => {
+  expect(posPhrase('Adisyonu Başka bir personel (Kasa 2 cihazında) düzenliyor.', english)).toBe('Another staff member is editing the ticket on Kasa 2.');
+  expect(posPhrase('Ödeme işlenemedi: sunucu kabul etmedi.', english)).toBe('Payment not applied: the server rejected it.');
+  expect(posPhrase('Ödeme işlenemedi: Limit doldu.', english)).toBe('Payment not applied: Limit doldu.');
+});
+
+it('tanınmayan metin değişmez; Türkçe terminalde her cümle aynı kalır', () => {
+  expect(posPhrase('Sunucunun kendi iletisi.', english)).toBe('Sunucunun kendi iletisi.');
+  // Eski kayıtta ileti yoksa ekran açılır.
+  expect(posPhrase(undefined as never, english)).toBeUndefined();
+  for (const tr of Object.keys(POS_PHRASES)) {
+    const sample = tr.replace(/\{\w+\}/g, 'x1');
+    expect(posPhrase(sample, turkish)).toBe(sample);
+  }
+});
+
+it('birleşik uyarı cümle cümle çevrilir, tanınmayan cümle yerinde kalır', () => {
+  expect(posPhrase('Kasa yeniden açıldı. Ana kasada kalan tutarı doğrulamadan para almayın. Bağlantıyı kontrol edin.', english))
+    .toBe('The till was reopened. Do not collect until the main till confirms the balance. Check the connection.');
+  expect(posPhrase('Bilinmeyen durum. Deneme sınırı aşıldı.', english)).toBe('Bilinmeyen durum. The retry limit was exceeded.');
+  expect(posPhrase('Ödeme yalnızca bellekte. Eşitleme bitene kadar bu sayfayı kapatmayın veya yenilemeyin. Fiş kasadan basılamadı (kasa yanıt vermedi). Bağlantı gelince basılacak.', english))
+    .toBe('The payment is only in memory. Do not close or refresh this page until sync is finished. The receipt could not be printed at the till (the till did not respond). It will print when the connection is back.');
+});
+
+it('cümledeki işlem ve neden de çevrilir, kişi ve masa adı çevrilmez', () => {
+  expect(posPhrase('Yapılmadı: kalem notu. Kalem notu başka kasada değişti.', english)).toBe('Not done: item note. The item note was changed on another till.');
+  expect(posPhrase('A. Yılmaz: nakit ödeme 120,00 ₺ — 80,00 ₺ adisyona işlendi, 40,00 ₺ kasa farkına yazıldı (iş günü kapanmıştı). Para almadan veya iade yapmadan önce kasa hareketlerini kontrol edin.', english))
+    .toBe('A. Yılmaz: cash payment 120,00 ₺ — 80,00 ₺ applied to the ticket, 40,00 ₺ recorded as a cash difference (the business day was closed). Check the till movements before collecting or refunding.');
+  expect(posPhrase('müşteri · 40,00 ₺ için iade kayıtlı. İkinci kez para vermeyin.', english)).toBe('müşteri · a refund of 40,00 ₺ is recorded. Do not pay out a second time.');
+});
+
+it('bağlantı hatasının iki cümlesi de çevrilir', () => {
+  expect(posPhrase('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.', english)).toBe('The server could not be reached. Check your internet connection and try again.');
+  expect(posPhrase('Sunucuya ulaşılamadı. Lütfen tekrar deneyin.', english)).toBe('The server could not be reached. Please try again.');
+});

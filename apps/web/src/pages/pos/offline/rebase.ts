@@ -4,6 +4,7 @@
  * hata → yeniden gönder / bekle / PIN iste / çakışma (neden ve seçenekler).
  */
 import { isMoneyCommand } from './moneyOps';
+import { fillWords } from '../terminalWords';
 import type { Ticket, TicketCommand, TicketLine } from '../../../lib/pos';
 import type { TicketLock } from '../../../lib/posFloor';
 import type { LineBase, OutboxEntry } from './outbox';
@@ -339,23 +340,44 @@ export const OPTION_HINT: Record<ConflictOption, string> = {
   verify_payment: 'Sadece kayıt sorgulanır. Yeni tahsilat veya iade yapılmaz.',
 };
 
+export const OPTION_ENGLISH: Record<ConflictOption, [label: string, hint: string]> = {
+  apply_amount: ['Apply updated amount', 'The operation is sent again with the same record.'],
+  apply_mine: ['Apply my change', 'Your change is written over the current item.'],
+  keep_server: ['Keep the server version', 'The version on the other device stays; your change is dropped and logged.'],
+  to_new_ticket: ['Move queued items to a new ticket', 'Items you added to this ticket move to a new quick sale ticket.'],
+  add_to_table_ticket: ['Add to the table’s ticket', 'Items are added to the ticket already open at the table.'],
+  takeover: ['Take over', 'You take over editing; the other device becomes read-only.'],
+  retry: ['Try again', 'If the problem is solved (account, branch, terminal setting), the same operation is sent again.'],
+  discard: ['Discard', 'The queued operation is not sent; who discarded it and when is logged.'],
+  pay_apply: ['Apply the cash received to this ticket', 'The amount received is applied to the ticket as it is; nothing else is collected. If a balance remains, the ticket stays open.'],
+  pay_part_refunded: ['Apply the balance and refund the excess', 'Only the current balance is applied; the excess is returned to the customer and recorded as a cash difference.'],
+  pay_diff_refunded: ['Money returned to the customer (cash difference)', 'The payment is not applied to the ticket; a cash difference is recorded as returned to the customer.'],
+  pay_diff_kept: ['Money stayed in the till (cash difference)', 'The payment is not applied to the ticket; the amount is recorded as excess in the till (shown at day end).'],
+  verify_payment: ['Check payment result', 'Only the record is checked. Nothing is collected or refunded.'],
+};
+
+type Tr = (tr: string, en: string, vars?: Record<string, string | number>) => string;
+const turkish: Tr = (text, _en, vars) => fillWords(text, Object.fromEntries(Object.entries(vars ?? {}).map(([k, v]) => [k, String(v)])));
+
+export const optionText = (o: ConflictOption, tr: Tr = turkish) => ({ label: tr(OPTION_LABEL[o], OPTION_ENGLISH[o][0]), hint: tr(OPTION_HINT[o], OPTION_ENGLISH[o][1]) });
+
 /** POS-10b: ödeme çakışmasında seçeneğin tutarlı metni ("Alınan 120,00 ₺'yi işle; kalan 30,00 ₺ kalır"). */
-export function payOptionText(o: ConflictOption, p: PayConflictInfo, money: (k: number) => string): { label: string; hint: string } {
+export function payOptionText(o: ConflictOption, p: PayConflictInfo, money: (k: number) => string, tr: Tr = turkish): { label: string; hint: string } {
   const rem = p.remaining ?? 0;
   switch (o) {
     case 'pay_apply':
-      return { label: `Alınan ${money(p.amount)} nakdi bu adisyona işle`, hint: p.amount === rem ? 'Adisyon kapanır. Başka tutar alınmaz.' : `Adisyon açık kalır: kalan ${money(rem - p.amount)}. Başka tutar alınmaz.` };
+      return { label: tr('Alınan {tutar} nakdi bu adisyona işle', 'Apply the {tutar} cash received to this ticket', { tutar: money(p.amount) }), hint: p.amount === rem ? tr('Adisyon kapanır. Başka tutar alınmaz.', 'The ticket is closed. Nothing else is collected.') : tr('Adisyon açık kalır: kalan {kalan}. Başka tutar alınmaz.', 'The ticket stays open: {kalan} due. Nothing else is collected.', { kalan: money(rem - p.amount) }) };
     case 'pay_part_refunded':
-      return { label: `Kalanı (${money(rem)}) işle, fazlasını (${money(p.amount - rem)}) müşteriye iade et`, hint: 'Fazla tutar kasa farkı olarak kaydedilir. Onay gelmeden para vermeyin.' };
+      return { label: tr('Kalanı ({kalan}) işle, fazlasını ({fazla}) müşteriye iade et', 'Apply the balance ({kalan}) and refund the excess ({fazla})', { kalan: money(rem), fazla: money(p.amount - rem) }), hint: tr('Fazla tutar kasa farkı olarak kaydedilir. Onay gelmeden para vermeyin.', 'The excess is recorded as a cash difference. Do not hand over money before it is confirmed.') };
     case 'pay_diff_refunded':
-      return { label: `${money(p.amount)} müşteriye geri verildi`, hint: 'Ödeme adisyona işlenmez; kasa farkı (iade) kaydı yazılır.' };
+      return { label: tr('{tutar} müşteriye geri verildi', '{tutar} was returned to the customer', { tutar: money(p.amount) }), hint: tr('Ödeme adisyona işlenmez; kasa farkı (iade) kaydı yazılır.', 'The payment is not applied to the ticket; a cash difference (refund) is recorded.') };
     case 'pay_diff_kept':
-      return { label: `${money(p.amount)} kasada fazla olarak kalsın`, hint: 'Ödeme adisyona işlenmez; kasa farkı (kasada fazla) kaydı yazılır, gün sonunda görünür.' };
+      return { label: tr('{tutar} kasada fazla olarak kalsın', 'Keep {tutar} in the till as excess', { tutar: money(p.amount) }), hint: tr('Ödeme adisyona işlenmez; kasa farkı (kasada fazla) kaydı yazılır, gün sonunda görünür.', 'The payment is not applied to the ticket; a cash difference (excess) is recorded and shown at day end.') };
     case 'retry':
-      if (p.expiredDrawer) return { label: 'Yeni kasayı açtım, yeniden dene', hint: 'Önce gün sonunu tamamlayıp yeni kasayı açın. Müşteriden tekrar para almayın.' };
-      if (p.drawer) return { label: 'Kasayı başlattım, yeniden dene', hint: 'Satış ekranında ⋮ › Kasa ve vardiya ile kasayı başlatın; ödeme aynı anahtarla yeniden gönderilir (çift tahsilat olmaz).' };
-      return { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
+      if (p.expiredDrawer) return { label: tr('Yeni kasayı açtım, yeniden dene', 'I opened a new till, try again'), hint: tr('Önce gün sonunu tamamlayıp yeni kasayı açın. Müşteriden tekrar para almayın.', 'Complete the day end and open the new till first. Do not collect from the customer again.') };
+      if (p.drawer) return { label: tr('Kasayı başlattım, yeniden dene', 'I opened the till, try again'), hint: tr('Satış ekranında ⋮ › Kasa ve vardiya ile kasayı başlatın; ödeme aynı anahtarla yeniden gönderilir (çift tahsilat olmaz).', 'Open the till on the sale screen with ⋮ › Till and shift; the same payment is sent again (no double charge).') };
+      return optionText(o, tr);
     default:
-      return { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
+      return optionText(o, tr);
   }
 }

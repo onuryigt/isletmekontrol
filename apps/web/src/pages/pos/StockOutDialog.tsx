@@ -8,6 +8,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import { useEffect, useId, useMemo, useState } from 'react';
 
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { useDs } from '../../design/ds';
 import type { SalePackage } from '../../lib/pos';
 import { stockOutWhen } from '../../lib/posFloor';
@@ -111,7 +112,7 @@ export function StockOutDialog({
       // Sebep pakette yok; kim/ne zaman ve sebep yeniden okunur (okunamazsa eski hali kalır).
       if (reason !== undefined && loadMarks) await loadMarks().then((rows) => setMarks(markMap(rows)), () => undefined);
     } catch (err) {
-      setError(errorText(err));
+      setError(posPhrase(errorText(err), tr));
     } finally {
       setBusy(null);
     }

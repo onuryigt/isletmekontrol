@@ -14,6 +14,7 @@ import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } fr
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { Box } from '@mui/material';
 import { useDs } from '../../design/ds';
 import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
@@ -333,7 +334,7 @@ export function TerminalApp({
           setNotice({ severity: 'warning', text: tr('Bu adisyonun son hali cihazda yok; internet gelince açılabilir.', 'Ticket unavailable offline.') });
           return;
         }
-        setNotice({ severity: 'error', text: errorText(err) });
+        setNotice({ severity: 'error', text: posPhrase(errorText(err), tr) });
       }
     },
     [api, floor, onFatal, rt, lastKnown, tr, off.openConflicts],
@@ -374,19 +375,19 @@ export function TerminalApp({
           try {
             await openLocal();
           } catch (e) {
-            setOpenError(errorText(e));
+            setOpenError(posPhrase(errorText(e), tr));
           }
           return;
         }
         if (err instanceof ApiError && err.code === 'TABLE_OCCUPIED') {
           // Başka terminal aynı anda açtı: güncel masayı göster.
           setOpening(null);
-          setNotice({ severity: 'warning', text: err.message });
+          setNotice({ severity: 'warning', text: posPhrase(err.message, tr) });
           void floor.refresh();
           return;
         }
-        if (askGuests || settings.askCustomerName) setOpenError(errorText(err));
-        else setNotice({ severity: 'error', text: errorText(err) });
+        if (askGuests || settings.askCustomerName) setOpenError(posPhrase(errorText(err), tr));
+        else setNotice({ severity: 'error', text: posPhrase(errorText(err), tr) });
       } finally {
         setOpenBusy(false);
       }
@@ -421,7 +422,7 @@ export function TerminalApp({
         await api.cleanTable(table.id);
         void floor.refresh();
       } catch (err) {
-        if (!onFatal(err)) setNotice({ severity: 'error', text: errorText(err) });
+        if (!onFatal(err)) setNotice({ severity: 'error', text: posPhrase(errorText(err), tr) });
       }
     },
     [api, floor, onFatal, rt],
@@ -610,7 +611,7 @@ export function TerminalApp({
       {drawerView && <Drawer openingPresets={settings.openingPresets} initial={drawerView} api={api} memberId={membershipId} dismiss={() => { setDrawerView(undefined); void rt.refreshDrawer(); }} lock={onLock} onDayEnd={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: theme => theme.zIndex.modal - 1, top: 'var(--rp-demo-height, 0px)', right: 0 }} onClose={() => setStartShift(false)}
-        action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>
+        action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: posPhrase(errorText(e), tr) }); })}>{tr('Başlat', 'Clock in')}</Button>}>
         {tr('Mesaiyi başlat?', 'Start shift?')} <Button onClick={() => setStartShift(false)}>{tr('Sonra', 'Later')}</Button>
       </Alert>}
       <ServiceNotices headerCalls api={api} onFatal={onFatal} watchMarketplace={online && settings.marketplaceWatch}>

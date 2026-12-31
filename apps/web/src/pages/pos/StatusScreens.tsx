@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import LockIcon from '@mui/icons-material/Lock';
 import TabletMacIcon from '@mui/icons-material/TabletMac';
 import type { TerminalSettings } from '../../lib/posFloor';
@@ -82,7 +83,7 @@ export function ErrorScreen({ error, onRetry, onUnpair, offline = false, queued 
           {tr('Satış ekranı açılamadı', 'The sales screen could not be opened')}
         </Typography>
         <Typography role="alert" color="text.secondary">
-          {errorText(error)}
+          {posPhrase(errorText(error), tr)}
         </Typography>
         {note && <Typography color="text.secondary">{note}</Typography>}
         <Stack direction="row" spacing={1.5}>

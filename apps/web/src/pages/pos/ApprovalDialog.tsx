@@ -10,8 +10,9 @@ import LockIcon from '@mui/icons-material/Lock';
 import { Alert, Box, Button, ButtonBase, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
-import { useSharedText } from './terminalLanguage';
+import { useLanguage, useSharedText } from './terminalLanguage';
 import { useDs } from '../../design/ds';
+import { useInPanel } from '../../i18n';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, fmtRecordedMoney } from '../../lib/format';
 import { APPROVAL_REASON_LABEL, type ApprovalRequest, type Approver, errorCode, opsErrorText } from '../../lib/posTicketOps';
@@ -72,6 +73,8 @@ export function ApprovalDialog({
 }) {
   const ds = useDs();
   const t = useSharedText();
+  const { t: terminalText } = useLanguage();
+  const words = useInPanel() ? undefined : terminalText;
   const ring = useFocusRing();
   const titleId = useId();
   const [approvers, setApprovers] = useState<Approver[] | null>(request.approvers);
@@ -115,7 +118,7 @@ export function ApprovalDialog({
       setApprovers(list);
       if (list.length === 1) setWho(list[0].membershipId);
     } catch (err) {
-      setError(opsErrorText(err));
+      setError(opsErrorText(err, words));
     } finally {
       setLoadingList(false);
     }
@@ -140,7 +143,7 @@ export function ApprovalDialog({
         const code = errorCode(err);
         if (code === 'POS_PIN_LOCKED') setLocked((s) => new Set(s).add(who));
         if (code === 'POS_APPROVER_INVALID' || code === 'POS_APPROVER_SELF' || code === 'POS_PIN_LOCKED') setWho(null);
-        setError(opsErrorText(err));
+        setError(opsErrorText(err, words));
       } finally {
         setBusy(false);
       }
@@ -225,7 +228,7 @@ export function ApprovalDialog({
               if (interruptedRef.current || navigator.onLine === false || busyRef.current) return;
               busyRef.current = true;
               setBusy(true);
-              remote().catch(e => setError(opsErrorText(e))).finally(() => setBusy(false));
+              remote().catch(e => setError(opsErrorText(e, words))).finally(() => setBusy(false));
             }}>{t('Uzaktan onay iste', 'Request remote approval')}</Button>}
         {(!remote || offline || !!list.length) && <Typography fontWeight={600} id={`${titleId}-who`} sx={{ mb: 1 }}>
           {t('Onaylayacak kişi', 'Approver')}

@@ -18,6 +18,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { useDs } from '../../design/ds';
 import { CallBadge as KitchenCallBadge } from './kds/TerminalKitchen';
 import { FONT_DISPLAY, shape, tableFills } from '../../design/tokens';
@@ -308,7 +309,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="error" action={<Button onClick={onRetry}>{tr('Tekrar dene', 'Try again')}</Button>}>
-          {tr('Masa bilgileri alınamadı.', 'Could not load tables.')} {error ? errorText(error) : ''}
+          {tr('Masa bilgileri alınamadı.', 'Could not load tables.')} {error ? posPhrase(errorText(error), tr) : ''}
         </Alert>
       </Box>
     );

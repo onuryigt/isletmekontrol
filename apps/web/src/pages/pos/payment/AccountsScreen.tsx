@@ -16,6 +16,7 @@ import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney, timeOf } from '../../../lib/format';
 import { errorCode } from '../../../lib/posTicketOps';
+import { posPhrase } from '../../../lib/posPhrases';
 import type { PosApi } from '../posApi';
 import { type Say, useSteadyText } from '../terminalLanguage';
 import { displayNumberSx, useFocusRing } from '../ui';
@@ -475,7 +476,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
       if (generation.current !== request) return;
       if (err instanceof CollectionChanged || collectionRejected(err)) {
         if (collectionRejected(err) && !uncertainUndo) clearUndo(key, undo.id);
-        setError(err.message);
+        setError(posPhrase(err.message, tr));
       } else {
         setUncertainUndo(undo.id);
       }

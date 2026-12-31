@@ -102,7 +102,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
   const fail = useCallback((err: unknown) => {
     const dd = depsRef.current;
     if (dd.onFatal(err)) return;
-    dd.notify({ severity: errorCode(err) === 'TICKET_VERSION' || errorCode(err) === 'TICKET_LOCKED' ? 'warning' : 'error', text: opsErrorText(err) });
+    dd.notify({ severity: errorCode(err) === 'TICKET_VERSION' || errorCode(err) === 'TICKET_LOCKED' ? 'warning' : 'error', text: opsErrorText(err, say) });
   }, []);
 
   /** Adisyona komut (güncel sürümle); onay gerekirse onay penceresinin sonucunu bekler (vazgeçilirse null). */

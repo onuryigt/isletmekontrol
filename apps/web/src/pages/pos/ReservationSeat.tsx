@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Stack, Typography } from '@mui/material';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import type { FloorTable } from '../../lib/posFloor';
 import { newOpId, type PosApi } from './posApi';
 import { useLanguage } from './terminalLanguage';
@@ -65,7 +66,7 @@ export function ReservationSeat({ api, tableId, summary, current, hasVisibleTick
       }
       setRow(r);
     }, err => {
-      if (reading && !fatal.current(err)) setProblem(errorText(err));
+      if (reading && !fatal.current(err)) setProblem(posPhrase(errorText(err), t));
     });
     return () => { reading = false; active.current = false; };
   }, [api, tableId, summary.id, changed]);
@@ -90,7 +91,7 @@ export function ReservationSeat({ api, tableId, summary, current, hasVisibleTick
       setProblem(changed);
     } catch (err) {
       if (!active.current || fatal.current(err)) return;
-      setProblem(errorText(err));
+      setProblem(posPhrase(errorText(err), t));
       if (err instanceof ApiError && err.status === 409 && err.code === 'TABLE_OCCUPIED') {
         // Sunucu metninde başka personele ait adisyon numarası yer alabilir.
         setProblem(t('Bu masada açık adisyon var.', 'There is an open ticket at this table.'));

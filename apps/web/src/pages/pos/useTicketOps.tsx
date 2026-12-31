@@ -324,9 +324,9 @@ export function useTicketOps(d: TicketOpsDeps) {
     if (dd.onFatal(err)) return;
     if (errorCode(err) === 'TICKET_LOCKED') {
       const t = (err as ApiError).details as { ticket?: { id?: string } } | undefined;
-      if (t?.ticket?.id && t.ticket.id === dd.server?.id && dd.markLocked(err)) return dd.notify({ severity: 'warning', text: opsErrorText(err) });
+      if (t?.ticket?.id && t.ticket.id === dd.server?.id && dd.markLocked(err)) return dd.notify({ severity: 'warning', text: opsErrorText(err, tr) });
     }
-    dd.notify({ severity: errorCode(err) === 'TICKET_VERSION' ? 'warning' : 'error', text: opsErrorText(err) });
+    dd.notify({ severity: errorCode(err) === 'TICKET_VERSION' ? 'warning' : 'error', text: opsErrorText(err, tr) });
   }, []);
 
   /** Doğrudan (pencere açmadan) işlem. */
@@ -807,7 +807,7 @@ export function useTicketOps(d: TicketOpsDeps) {
             return null;
           } catch (err) {
             if (dd.onFatal(err)) return null;
-            return opsErrorText(err);
+            return opsErrorText(err, say);
           }
         }}
       />

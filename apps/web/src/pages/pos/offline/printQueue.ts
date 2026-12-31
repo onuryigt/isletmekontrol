@@ -23,16 +23,6 @@ import type { PosDb } from './idb';
 export type PrintStatus = 'waiting' | 'sent' | 'printed' | 'failed' | 'none';
 export type PrintKind = 'RECEIPT' | 'KITCHEN';
 
-export const PRINT_STATUS_LABEL: Record<PrintStatus, string> = {
-  waiting: 'Bekliyor',
-  sent: 'Gönderildi',
-  printed: 'Basıldı',
-  failed: 'Hata',
-  none: 'Yazdırma yok',
-};
-
-export const PRINT_KIND_LABEL: Record<PrintKind, string> = { RECEIPT: 'Fiş ve mutfak', KITCHEN: 'Mutfak fişi' };
-
 export interface PrintJob {
   /** `<clientOpId>:<tür>`: sunucudaki işlerle aynı kökten (tekil). */
   id: string;
