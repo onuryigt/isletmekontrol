@@ -385,6 +385,26 @@ export interface Scorecard {
   scoreAlert?: number | null;
 }
 
+/** Daha ucuza alabilirdiniz: fiyatlar `unit` birimi başına kuruş. */
+export interface PurchaseSavings {
+  range: { from: string; to: string };
+  lookbackDays: number;
+  currency: string | null;
+  compared: number;
+  saving: number;
+  items: {
+    product: { id: string; name: string };
+    unit: string;
+    lines: number;
+    quantity: number;
+    paid: number;
+    saving: number;
+    example: { supplierName: string; day: string; cost: number; alternative: { supplierId: string | null; supplierName: string; cost: number; source: 'OFFER' | 'PURCHASE'; day: string } };
+  }[];
+  rest: { count: number; saving: number };
+  unknownSupplier: number;
+}
+
 export interface PurchaseSummary {
   range: { from: string; to: string };
   orderedUnpricedCount?: number | null; orderedAmount: number | null;
@@ -609,6 +629,7 @@ export const PURCHASE_INVALIDATE = [
   'supplier-prices',
   'supplier-price-compare',
   'purchase-yearly',
+  'purchase-savings',
   ...STOCK_INVALIDATE,
 ];
 
@@ -642,6 +663,7 @@ export const useScorecard = (f: Scope & { from?: string; to?: string }, enabled 
 export const useSupplierScorecard = (supplierId: string, f: Scope & { from?: string; to?: string }) =>
   usePurchaseQuery<SupplierScorecard>('purchase-scorecard-supplier', `/purchasing/scorecard/${supplierId}${stockQs(f)}`);
 export const usePurchaseSummary = (f: Scope, enabled = true) => usePurchaseQuery<PurchaseSummary>('purchase-summary', `/purchasing/summary${stockQs(f)}`, enabled, true);
+export const usePurchaseSavings = (f: Scope) => usePurchaseQuery<PurchaseSavings>('purchase-savings', `/purchasing/savings${stockQs(f)}`, !!f.businessId, true);
 export const useSupplierPrices = (f: { businessId?: string; supplierId?: string; q?: string; status?: SupplierPriceStatus | 'ALL' }, enabled = true) =>
   usePurchaseQuery<SupplierPriceList>('supplier-prices', `/purchasing/prices${stockQs(f)}`, enabled, true);
 export const usePriceComparison = (f: { businessId?: string; supplierId?: string }, enabled = true) =>

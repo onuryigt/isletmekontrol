@@ -67,5 +67,8 @@ const sozluk: Record<string, string> = {
   "Bu ay kâr neden değişti?": "لماذا تغيّر الربح هذا الشهر؟",
   "Bu ay hangi şube ne kadar kâr etti?": "كم ربح كل فرع هذا الشهر؟",
   "Bu ay masrafı çıkarmak için ne kadar ciro gerekiyor?": "كم نحتاج من الإيراد هذا الشهر لتغطية التكاليف؟",
+  "Bu ay personel maliyeti ne kadar, neden değişti?": "كم تكلفة الموظفين هذا الشهر ولماذا تغيرت؟",
+  "Stok değeri ne kadar, bu ay neden değişti?": "كم قيمة المخزون، ولماذا تغيّرت هذا الشهر؟",
+  "Bu ay hangi ürünü daha ucuza alabilirdim?": "ما المنتج الذي كان يمكنني شراؤه بسعر أرخص هذا الشهر؟",
 };
 export default sozluk;

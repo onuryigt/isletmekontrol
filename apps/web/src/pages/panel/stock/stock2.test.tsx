@@ -247,6 +247,34 @@ describe('birim maliyetler', () => {
     expect(within(dialog).getByText('Karamel · ₺2,00 · ek fiyat ₺15,00')).toBeInTheDocument();
   });
 
+  it('maliyet neden değişti: malzeme ve reçete payları, dönem seçimi', async () => {
+    const user = userEvent.setup({ delay: null });
+    const row = { id: 'r', kind: 'MENU', name: 'Köfte', cost: 7650, costMin: 7650, costMax: 7650, unitCost: 7650, yieldQuantity: 1, yieldUnit: null, grossProfit: null, margin: null, salePrice: null };
+    const { api } = renderApp('/panel/stok/maliyet', { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()),
+      'GET /stock/costs': { items: [row], total: { count: 1, averageMargin: null, lowMargin: 0, incomplete: 0 } },
+      'GET /stock/costs/r': { ...row, lines: [], history: [], groups: [] },
+      'GET /stock/costs/r/why': (req: { query: URLSearchParams }) => req.query.get('days') === '30'
+        ? { status: 'INCOMPLETE', from: '2026-12-01', short: false, before: null, now: null, change: null, ingredients: [], recipe: 0, recipeChanges: [], missing: ['Tuz'] }
+        : {
+          status: 'OK', from: '2026-10-02', short: true, before: 4200, now: 7650, change: 3450, recipe: 1000, missing: [],
+          ingredients: [{ productId: 'p-et', name: 'Kıyma', unit: 'kg', before: 20000, after: 30000, effect: 2500 }, { productId: 'p-un', name: 'Un', unit: 'kg', before: 2000, after: 1500, effect: -50 }],
+          recipeChanges: [{ at: '2026-12-20T10:00:00.000Z', text: 'Kıyma 200 g → 250 g' }],
+        },
+    } });
+    await user.click(await screen.findByText('Köfte'));
+    await user.click(await screen.findByRole('button', { name: 'Neden değişti?' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Köfte: maliyet neden değişti?' });
+    expect(await within(dialog).findByText('Maliyet geçmişi 2 Eki 2026 tarihinde başlıyor.')).toBeInTheDocument();
+    for (const text of ['+₺25,00', '-₺0,50', '+₺10,00', '₺76,50', 'Fark +₺34,50', '₺200,00/kg idi, ₺300,00/kg oldu', '20 Ara 2026 · Kıyma 200 g → 250 g']) expect(within(dialog).getByText(text)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Kıyma' })).toHaveAttribute('href', expect.stringContaining('p-et'));
+    expect(api.find('GET', '/stock/costs/r/why')[0].query.get('days')).toBe('90');
+
+    await user.click(within(dialog).getByRole('combobox', { name: 'Dönem' }));
+    await user.click(await screen.findByRole('option', { name: 'Son 30 gün' }));
+    expect(await within(dialog).findByText('Alış fiyatı olmayan malzeme var, bugünkü maliyet eksik: Tuz.')).toBeInTheDocument();
+  });
+
   it('yeniden hesaplama onay ister', async () => {
     const user = userEvent.setup({ delay: null });
     const { api } = renderApp('/panel/stok/maliyet', {

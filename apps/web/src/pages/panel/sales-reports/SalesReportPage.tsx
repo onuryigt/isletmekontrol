@@ -46,7 +46,7 @@ import {
 } from '@mui/material';
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { alpha } from '@mui/material/styles';
-import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { saveBlob } from '../../../lib/download';
 import { BackgroundExportButton } from '../report-delivery/BackgroundExportButton';
@@ -65,7 +65,7 @@ import {
   BUCKETS,
   type CatalogEntry,
   cellsForCurrency,
-  datePresets, presetNow,
+  datePresets, presetNow, reportCap,
   dayPresets,
   DIMS,
   GROUP_BY,
@@ -104,6 +104,7 @@ import { ExportButtons } from '../finance/common';
 import { BranchSignal, indexSignals, SignalTime, type Signals } from '../pano/BranchSignal';
 import { useBranchFreshness } from '../../../lib/pano';
 import { freshnessLabel } from '../../../lib/reportShortcuts';
+import { resolvePeriod } from '../../../lib/savedReports';
 import { can } from '../../../lib/permissions';
 import { ReportShortcutStar } from './ReportShortcutStar';
 import { localizeEntry, localizeReport } from '../../../lib/reportTexts';
@@ -351,13 +352,9 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   const comparisonDay = (key: string) => String(result?.columns.find(c => c.key === key)?.label ?? '');
   // Kırılım seçilmediyse sunucu aralığa göre seçer ve hangisini kullandığını yazar; eski sunucuda gün kalır.
   const bucket = v('bucket') || result?.bucket || 'day';
-  const auto = !v('bucket') && !!result?.bucket;
-  const trend = ['matrix', 'covers'].includes(slug) && (auto || ['week', 'month', 'year'].includes(v('bucket')));
-  const longRange = slug === 'sell-counts' || TABLE_SLUGS.includes(slug);
   const weekly = slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day';
-  const daily = slug === 'ledger' || slug === 'ledger-receipts' || (slug === 'matrix' && !auto && bucket === 'day');
   const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
-  const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : trend ? 1830 : slug === 'covers' || (daily && slug === 'matrix' && v('dim') === 'payment') ? 731 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
+  const cap = reportCap(slug, params, result?.bucket);
   const presets = datePresets(presetNow(result?.businessDay)).filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
   const choice = (key: string, label: string, checked: boolean, yes?: string, no?: string) =>
     <FormControlLabel label={label} control={<Checkbox checked={checked} onChange={e => set({ [key]: e.target.checked ? yes : no })}/>}/>;
@@ -473,7 +470,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
       {withRange && (
         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1.25 }} role="group" aria-label={translate('Hazır aralıklar')}>
           {presets.map((p) => (
-            <Chip key={p.key} size="small" label={p.label} variant={v('from') === p.from && v('to') === p.to ? 'filled' : 'outlined'} color={v('from') === p.from && v('to') === p.to ? 'primary' : 'default'} onClick={() => set({ from: p.from, to: p.to })} />
+            <Chip key={p.key} size="small" label={p.label} variant={v('from') === p.from && v('to') === p.to ? 'filled' : 'outlined'} color={v('from') === p.from && v('to') === p.to ? 'primary' : 'default'} onClick={() => set({ from: p.from, to: p.to }, p.key)} />
           ))}
         </Stack>
       )}
@@ -487,7 +484,6 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
 }
 
 /** Masa raporları iki yıla kadar açılır. */
-const TABLE_SLUGS = ['tables', 'tables-none', 'table-history'];
 
 /** u-rapor-satis: eşik ve kesinti ayarının açıldığı raporlar. */
 const THRESHOLD_SLUGS = ['register', 'matrix', 'discounts', 'unusual-treats', 'staff-hours'];
@@ -652,6 +648,8 @@ export function SalesReportPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  // Tarihlerin geldiği hazır dönem; adreste yazmaz, kaydederken ve kayıtlıyı bulurken kullanılır.
+  const chosen = (useLocation().state as { period?: string } | null)?.period;
   const catalog = useSalesReportCatalog();
   const found = catalog.data?.find((e) => e.slug === slug);
   const entry = found && localizeEntry(found);
@@ -664,11 +662,18 @@ export function SalesReportPage() {
   useEffect(() => setConflict(undefined), [scope]);
   const onMixedCurrency = (error: unknown) => setConflict({ scope, error });
   const emptyDays = slug === 'days-side' && params.has('bos');
-  const report = useSalesReport(slug, qs, !!entry && !emptyDays);
+  // Kayıtlı rapor dönemi adıyla açar ("Bu hafta"); gün belli olmadan rapor istenmez.
+  const rolling = params.has('period');
+  const report = useSalesReport(slug, qs, !!entry && !emptyDays && !rolling);
   const optionQs = reportQs({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, businessId: params.get('businessId') ?? undefined, branchId: params.get('branchId') ?? undefined });
   const needsOptions = !!entry && (!!entry.exportFormats || entry.filters.some((f) => ['staff', 'staffs', 'category', 'group', 'channel', 'device', 'devices', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f)));
   const [thresholdsOpen, setThresholdsOpen] = useState(false);
-  const options = useSalesReportOptions(optionQs, needsOptions || thresholdsOpen);
+  const options = useSalesReportOptions(optionQs, needsOptions || thresholdsOpen || rolling);
+  const optionsSettled = !!options.data || !!options.error;
+  const businessDay = options.data?.businessDay ?? options.data?.today;
+  useEffect(() => {
+    if (rolling && optionsSettled) setParams(resolvePeriod(params, businessDay), { replace: true, state: { period: params.get('period') } });
+  }, [rolling, optionsSettled, businessDay, params, setParams]);
   const [saleId, setSaleId] = useState<string | null>(null);
   const [royaltyOpen, setRoyaltyOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
@@ -677,7 +682,7 @@ export function SalesReportPage() {
   const fresh = useBranchFreshness(shown, params.get('branchId') || undefined, params.get('businessId') || undefined);
   const freshness = shown.length && !fresh.error ? fresh.data ?? undefined : undefined;
 
-  const set: Setter = (patch) => {
+  const set: Setter = (patch, preset) => {
     const next = new URLSearchParams(params);
     for (const [k, value] of Object.entries(patch)) {
       if (value) next.set(k, value);
@@ -695,7 +700,8 @@ export function SalesReportPage() {
     if (VIEW_FIELDS.some((k) => next.get(k) !== params.get(k))) next.delete('columns');
     if (slug === 'matrix' && next.get('measure') === 'quantity' && !itemScope(next)) next.delete('measure');
     if (!('offset' in patch)) next.delete('offset');
-    setParams(next, { replace: true });
+    const sameDays = ['from', 'to'].every((k) => next.get(k) === params.get(k));
+    setParams(next, { replace: true, state: { period: preset ?? (sameDays ? chosen : undefined) } });
   };
 
   // Son sütun seçimi, rapor sütunsuz adresle (menüden) açılınca bir kez geri gelir. Adresteki seçim önceliklidir.
@@ -712,8 +718,8 @@ export function SalesReportPage() {
     if (kept.length < 2 || kept.length === reportColumns.length) return;
     const next = new URLSearchParams(params);
     next.set('columns', productsParam(kept));
-    setParams(next, { replace: true });
-  }, [columnScope, reportColumns, plainView, params, setParams]);
+    setParams(next, { replace: true, state: { period: chosen } });
+  }, [columnScope, reportColumns, plainView, params, chosen, setParams]);
   const chooseColumns = (next: string | undefined) => {
     if (columnScope && plainView) writeReportColumns(columnScope, productKeys(next));
     set({ columns: next });
@@ -764,7 +770,7 @@ export function SalesReportPage() {
             <Typography variant="h5" component="h1">
               {entry.title}
             </Typography>
-            <ReportShortcutStar title={entry.title} />
+            <ReportShortcutStar entry={entry} businessDay={data?.businessDay ?? businessDay} chosen={chosen} />
             {data && freshnessLabel(data.generatedAt) && (
               <Tooltip title={translate('Rapor bu saatte hesaplandı. Yenilemek için tıklayın.')}>
                 <Chip
@@ -846,7 +852,7 @@ export function SalesReportPage() {
         sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2,1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2 }}>
         {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} variant="rounded" height={96}/>)}
       </Box>}
-      {report.isLoading && <Loading rows={5} />}
+      {(report.isLoading || rolling) && <Loading rows={5} />}
       <ErrorAlert error={error} onRetry={() => void report.refetch()} />
 
       <ValueLabels.Provider value={data?.valueLabels}>

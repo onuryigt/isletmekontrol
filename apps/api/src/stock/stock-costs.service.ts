@@ -28,6 +28,7 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { extraCostsOf, recipeSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleTaxRates, toShape } from './stock-recipe-data';
 import { CostDetailQueryDto, CostQueryDto, CostRecordDto, PriceRiseQueryDto, ReasonDto, RecalculateDto } from './stock2.dto';
 import { priceRises } from './stock-price-rises';
+import { recipeCostWhy } from './recipe-cost-why';
 import { lockProducts } from './stock-locks';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -423,6 +424,21 @@ export class StockCostsService {
         })),
         history: history.map((h) => ({ id: h.id, createdAt: h.createdAt, cost: h.cost, costMin: h.costMin, costMax: h.costMax, salePrice: h.salePrice, incomplete: h.incomplete, reason: h.reason, ...profitOf(h.salePrice, h.cost, archivedItem.taxRateBp) })),
       };
+    });
+  }
+
+  /** Menü ürününün maliyeti dönem başından bugüne neden değişti; malzeme ve reçete payı. */
+  why(access: Access, recipeId: string, days: number) {
+    requireAny(access, COST_READERS);
+    return this.db.run(access, async (tx) => {
+      const r = await tx.stockRecipe.findUnique({ where: { id: recipeId }, select: { businessId: true } });
+      if (!r) throw new NotFoundException('Reçete bulunamadı.');
+      await assertSeesBusiness(tx, access, r.businessId, COST_READERS);
+      const data = await loadRecipeData(tx, r.businessId);
+      const recipe = [...data.menuByKey.values()].find((x) => x.id === recipeId);
+      if (!recipe) throw new NotFoundException('Reçete bulunamadı.');
+      const branches = await visibleBranches(tx, access, COST_READERS, { businessId: r.businessId });
+      return { recipeId, name: recipe.name, days, ...(await recipeCostWhy(tx, recipe, data, branches[0]?.tz ?? 'Europe/Istanbul', days)) };
     });
   }
 

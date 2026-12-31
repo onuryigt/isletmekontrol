@@ -17,7 +17,7 @@ import { ReceiveTransferDto } from './stock-shipping.dto';
 import {
   BackfillDto,
   ConsumptionQueryDto,
-  CostDetailQueryDto, CostQueryDto,
+  CostDetailQueryDto, CostQueryDto, CostWhyQueryDto,
   CostRecordDto,
   CountApproveDto,
   CountRecountDto,
@@ -179,6 +179,12 @@ export class Stock2Controller {
   @Get('costs/:id')
   cost(@CurrentAccess() access: Access, @Id() id: string, @Query() target: CostDetailQueryDto) {
     return this.costs.detail(access, id, target);
+  }
+
+  /** Ürün maliyetinin dönem başından bugüne neden değiştiği. */
+  @Get('costs/:id/why')
+  costWhy(@CurrentAccess() access: Access, @Id() id: string, @Query() q: CostWhyQueryDto) {
+    return this.costs.why(access, id, q.days ?? 90);
   }
 
   @Get('products/:id/costs')

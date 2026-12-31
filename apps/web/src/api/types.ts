@@ -2313,7 +2313,25 @@ export interface LaborCell {
   ratio: number | null;
 }
 
+export type LaborEffectKey = 'hours' | 'rate' | 'started' | 'absent' | 'rateGap' | 'hidden';
+interface LaborWhySide {
+  cost: number;
+  minutes: number;
+}
+
+/** Personel maliyetinin son iki tam dönem arasındaki farkı; etkilerin toplamı farka eşittir. */
+export interface LaborWhy {
+  before: LaborCell & { from: string; to: string; label: string };
+  after: LaborCell & { from: string; to: string; label: string };
+  diff: number;
+  effects: { key: LaborEffectKey; effect: number; people: number }[];
+  people: { items: { membershipId: string; personName: string; before: LaborWhySide; after: LaborWhySide; diff: number; cause: LaborEffectKey; hours: number; rate: number }[]; rest: { count: number; diff: number } };
+  ratio: { before: number; after: number; costOnly: number } | null;
+}
+
 export interface LaborCostReport {
+  /** Eski sunucuda yoktur; iki tam dönem yoksa null. */
+  why?: LaborWhy | null;
   from: string;
   to: string;
   groupBy: 'week' | 'month';
@@ -3400,6 +3418,8 @@ export interface AckConfirmResult {
 
 /** GET /shifts/week-summary: vardiya planının haftalık özeti. */
 export interface ShiftWeekSummary {
+  /** İşletmenin para birimi; eski sunucuda yok (TL). */
+  currency?: string;
   branchId: string;
   weekStart: string;
   timeZone: string;
@@ -3443,6 +3463,8 @@ export interface ShiftWeekSummary {
     weekday: number;
     plannedMinutes: number;
     people: number;
+    /** Önceki günün vardiyası yazılmış mı. */
+    previousPlanned?: boolean;
     coverage: number[];
     plannedCost: number | null;
     expectedNet: number | null;

@@ -41,6 +41,7 @@ import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { fmtRatio } from './DailyOverview';
 import { arrangePeople, gapText, hourlyCost, LABOR_PEOPLE_SORTS, type LaborPeopleSort, periodCompare, planDeviants, planGap, sharePct, signedPct } from './laborInsights';
+import { LaborWhyDialog } from './LaborWhyDialog';
 import { Row, SimpleTable } from './SalesInsights';
 import { dateFormat, t as translate } from '../../i18n';
 
@@ -307,6 +308,7 @@ export function LaborCostPage() {
   const [filters, setFilters] = useState<LaborFilters>(defaultLaborFilters);
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [downloading, setDownloading] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false);
   const set = (patch: Partial<LaborFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
   const invalid = laborRangeError(filters);
@@ -389,9 +391,13 @@ export function LaborCostPage() {
       {!invalid && q.isPending && <Loading label={translate('Personel maliyeti yükleniyor')} />}
       {r && (
         <>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {fmtDate(r.from)} – {fmtDate(r.to)}
-          </Typography>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap spacing={1} sx={{ mb: 1.5, minHeight: 44 }}>
+            <Typography variant="body2" color="text.secondary">
+              {fmtDate(r.from)} – {fmtDate(r.to)}
+            </Typography>
+            {r.why && <Button onClick={() => setWhyOpen(true)} sx={{ minHeight: 44 }} data-tour="c-maliyet-neden">{translate('Neden değişti?')}</Button>}
+          </Stack>
+          {whyOpen && r.why && <LaborWhyDialog why={r.why} missing={r.missingRates.length} personLink={openPerson && ((id) => `/panel/kisiler/${id}`)} onClose={() => setWhyOpen(false)} />}
           <LaborTiles r={r} />
           {r.missingRates.length > 0 && (
             <Alert

@@ -85,7 +85,7 @@ export function commentedReport(messages: Stored[]): { tool: string; data: unkno
 
 /** Modele verilebilen raporlar: yalnız işletme toplamları. Personelin adını, geç kalmasını ya da iznini taşıyan araç buraya eklenmez. */
 export const MODEL_READABLE: readonly string[] = ['daily_priorities', 'revenue_today', 'revenue_yesterday', 'revenue_week', 'revenue_period', 'revenue_why', 'top_products_today', 'covers_today', 'payments_today', 'expenses_month', 'overdue_invoices',
-  'sales_by_category', 'busiest_hours', 'cancellations', 'branch_change', 'income_expense', 'net_profit', 'profit_why', 'branch_profit', 'break_even',
+  'sales_by_category', 'busiest_hours', 'cancellations', 'branch_change', 'income_expense', 'net_profit', 'profit_why', 'branch_profit', 'break_even', 'labor_cost', 'stock_value', 'purchase_savings',
   'branch_top_products', 'branch_basket', 'branch_no_sales', 'branch_list', 'menu_suggestions', 'option_sales', 'delivery_sales', 'table_history', 'weekly_deviations', 'discounts', 'cash_out', 'daily_sales', 'top_products', 'app_usage', 'app_payments', 'app_products'];
 
 /** A follow-up analysis gets fresh aggregates, not a stale transcript, IDs

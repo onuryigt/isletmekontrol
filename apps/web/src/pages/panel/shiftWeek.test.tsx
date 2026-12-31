@@ -7,6 +7,7 @@ import { addDays, dayKey, startOfWeek } from '../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
+import { weekBalance } from '../../lib/shiftBalance';
 import { coverageRows, shiftsCsv } from './ShiftWeekInsights';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -102,6 +103,57 @@ describe('vardiya planı: haftalık özet', () => {
     const row12 = within(table).getByText('12:00–13:00').closest('tr')!;
     expect(within(row12).getByText('Yoğun, kişi az')).toBeInTheDocument();
     expect(within(panel).getByText(/12:00 yoğun, kişi az, 18:00 kimse yok/)).toBeInTheDocument();
+  });
+
+  /** Her gün 9-17 arası iki kişi: öğlen iş yoğun, 14'ten sonra sakin; 18-20 boş. */
+  const uneven = (over: Partial<ShiftWeekSummary> = {}) => {
+    const s = summary();
+    return summary({
+      missingRates: [], totals: { ...s.totals, plannedMinutes: 6720, plannedCost: 1_120_000 },
+      days: s.days.map((d) => ({ ...d, plannedMinutes: 960, people: 2, basisDays: 4, expectedNet: 1, coverage: hours({ 9: 2, 10: 2, 11: 2, 12: 2, 13: 2, 14: 2, 15: 2, 16: 2 }), expectedHours: hours({ 9: 20_000, 10: 20_000, 11: 20_000, 12: 60_000, 13: 60_000, 14: 5_000, 15: 5_000, 16: 5_000, 18: 20_000, 19: 20_000, 22: 100 }) })),
+      ...over,
+    });
+  };
+
+  it('gece yarısından sonrası, önceki günün planı yazılmadıysa boş sayılmaz', () => {
+    const night = (previousPlanned: boolean) => uneven({
+      days: uneven().days.map((d, i) => (i ? d : { ...d, previousPlanned, expectedHours: d.expectedHours!.map((v, h) => (h < 2 ? 20_000 : v)) })),
+    });
+    const empty = (planned: boolean) => weekBalance(night(planned), monday)!.blocks.filter((b) => b.date === monday && b.kind === 'EMPTY').map((b) => [b.from, b.to]);
+    expect(empty(false)).toEqual([[18, 20]]);
+    expect(empty(true)).toEqual([[0, 2], [18, 20]]);
+  });
+
+  it('fazla ve eksik saatler: bloklar, süre ve tutar; geçmiş gün ve yazılmamış gün söylenmez', () => {
+    // Kişi saati başına 195.000 / 16 = 12.187,5: sabah iki, öğlen dört, öğleden sonra bir kişi gerekir.
+    const b = weekBalance(uneven(), monday)!;
+    expect(b.blocks.filter((x) => x.date === monday)).toEqual([
+      { date: monday, from: 12, to: 14, kind: 'SHORT', people: 2, personHours: 4, expected: 120_000 },
+      { date: monday, from: 14, to: 17, kind: 'OVER', people: 1, personHours: 3, expected: 15_000 },
+      { date: monday, from: 18, to: 20, kind: 'EMPTY', people: 2, personHours: 4, expected: 40_000 },
+    ]);
+    expect(b).toMatchObject({ overHours: 21, overCost: 210_000 });
+    const last = uneven().days[6].date;
+    expect(new Set(weekBalance(uneven(), last)!.blocks.map((x) => x.date))).toEqual(new Set([last]));
+    const unplanned = uneven();
+    unplanned.days[6] = { ...unplanned.days[6], people: 0, coverage: hours({ 0: 1, 1: 1 }) };
+    expect(weekBalance(unplanned, last)!.blocks).toEqual([]);
+    expect(weekBalance(uneven({ missingRates: summary().missingRates }), monday)!.overCost).toBeNull();
+    expect(weekBalance({ ...uneven(), days: uneven().days.map((d) => ({ ...d, basisDays: 1 })) }, monday)).toBeNull();
+  });
+
+  it('fazla ve eksik saat satırı o günün tablosunu açar; satış yetkisi yoksa görünmez', async () => {
+    const { unmount } = renderApp('/panel/vardiya', { ...signedIn, routes: routes(uneven()) });
+    const box = within(await screen.findByRole('region', { name: 'Fazla ve eksik saatler' }));
+    const rows = box.getAllByRole('button', { name: /1 kişi fazla görünüyor/ });
+    await userEvent.click(rows[rows.length - 1]);
+    const panel = within(screen.getByRole('region', { name: 'Saat saat kapsama' }));
+    expect(panel.getAllByRole('button', { pressed: true })).toHaveLength(1);
+    expect(box.getByText(/Fazla görünen süre toplam .*₺/)).toBeInTheDocument();
+    unmount();
+    renderApp('/panel/vardiya', { ...signedIn, routes: routes(uneven({ salesVisible: false })) });
+    await screen.findByRole('region', { name: 'Saat saat kapsama' });
+    expect(screen.queryByRole('region', { name: 'Fazla ve eksik saatler' })).toBeNull();
   });
 
   it('maliyet yetkisi yoksa maliyet görünmez', async () => {

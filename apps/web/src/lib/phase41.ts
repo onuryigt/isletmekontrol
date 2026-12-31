@@ -19,6 +19,7 @@ import type {
   ShiftList,
   StaffingGaps,
   StaffingRule,
+  StaffingSuggestions,
   Station,
   WorkingHoursReport,
 } from '../api/phase41';
@@ -100,6 +101,8 @@ export const useQuickShiftSuggestions = (businessId: string, enabled = true) =>
   useAccountQuery<QuickShiftSuggestions>('planning', `/planning/quick-shifts/suggestions${qs({ businessId })}`, !!businessId && enabled, ['quick-shift-suggestions', businessId]);
 export const useStaffingRules = (branchId?: string, archived = false, enabled = true) =>
   useAccountQuery<StaffingRule[]>('planning', `/planning/staffing-rules${qs({ branchId, archived: archivedFlag(archived) })}`, !!branchId && enabled, ['staffing-rules', branchId, archived]);
+export const useStaffingSuggestions = (branchId: string) =>
+  useAccountQuery<StaffingSuggestions>('planning', `/planning/staffing-rules/suggestions${qs({ branchId })}`, !!branchId, ['staffing-suggestions', branchId]);
 export const usePlanningRules = (businessId?: string, enabled = true) =>
   useAccountQuery<PlanningRules>('planning', `/planning/rules${qs({ businessId })}`, !!businessId && enabled, ['rules', businessId]);
 export const useStaffingGaps = (branchId?: string, weekStart?: string, enabled = true) =>

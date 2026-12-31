@@ -162,6 +162,8 @@ export interface CatalogEntry {
 
 export interface ReportOptions {
   today?: string;
+  /** Gün başlangıcına göre şu anki iş günü; eski sunucuda yoktur. */
+  businessDay?: string | null;
   platforms?: string[];
   paymentLabels?: string[];
   integrations?: string[];
@@ -341,6 +343,23 @@ const shift = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(),
 export const presetNow = (day: string | null | undefined) => (day ? new Date(`${day}T12:00:00`) : new Date());
 
 /** Hazır tarih aralıkları. */
+export const TABLE_SLUGS = ['tables', 'tables-none', 'table-history'];
+
+/** Raporun kaldırabildiği en uzun aralık (gün). `bucket`: sunucunun kendi seçtiği kırılım. */
+export function reportCap(slug: string, params: URLSearchParams, bucket?: string): number {
+  const v = (k: string) => params.get(k) ?? '';
+  const auto = !v('bucket') && !!bucket;
+  if (slug === 'removed') return 90;
+  if (['price-changes', 'discounts'].includes(slug)) return 365;
+  if (slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day') return 7;
+  if (['matrix', 'covers'].includes(slug) && (auto || ['week', 'month', 'year'].includes(v('bucket')))) return 1830;
+  const daily = slug === 'ledger' || slug === 'ledger-receipts' || (slug === 'matrix' && !auto && (v('bucket') || bucket || 'day') === 'day');
+  if (slug === 'covers' || (daily && slug === 'matrix' && v('dim') === 'payment')) return 731;
+  if (daily) return 92;
+  if (['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug)) return 730;
+  return slug === 'sell-counts' || TABLE_SLUGS.includes(slug) ? 731 : 366;
+}
+
 export function datePresets(now = new Date()): { key: string; label: string; from: string; to: string }[] {
   const today = iso(now);
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);

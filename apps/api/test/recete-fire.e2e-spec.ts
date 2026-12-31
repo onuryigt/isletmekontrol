@@ -265,7 +265,7 @@ describe('reçetede fire ve ek maliyetler', () => {
     expect((await costDetail(r.id)).history.map((h: any) => h.reason).slice(0, 3)).toEqual([
       'Reçete değiştirildi: Kuşbaşı eti firesi 200 g → %0',
       'Reçete değiştirildi: Kuşbaşı eti firesi %20 → 200 g',
-      'Reçete değiştirildi: Kuşbaşı eti firesi 0,05 kg → %20',
+      'Reçete değiştirildi: Kuşbaşı eti 0,4 kg → 800 g; Kuşbaşı eti firesi 0,05 kg → %20',
     ]);
     const preview = (await api().post('/stock/recipes/preview').send({ businessId: A.businessId, kind: 'MENU', recipeId: r.id, lines: [line(et, 800, { wasteQuantity: 200 })] }).expect(200)).body;
     expect(preview).toMatchObject({ cost: 10_000, lines: [{ grossQuantity: 1 }] });
