@@ -10,8 +10,9 @@ import { fitBreaksToRecord, recordDurations } from './breaks';
 import { BreakPolicyService, policyOf, policyView } from './break-policy.service';
 import { BREAK_VIEW_INCLUDE, BreaksService, breakTypeView, breakView, endAfter } from './breaks.service';
 import { EARLY_WINDOW_MS } from '../reports/punctuality';
-import { missedShifts, planForRecords } from './attendance-plan';
+import { missedShifts, PLAN_GRACE_MINUTES, planForRecords } from './attendance-plan';
 import { DAY, dayIn, parseDay, parseRange } from './dates';
+import { COVER_SELECT, coverView } from './shift-cover';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
 import { AUTO_REASON } from './correction-reason';
@@ -34,8 +35,6 @@ import {
 
 const MAX_RECORD_HOURS = 24;
 const MAX_RANGE_DAYS = 62;
-/** Geç giriş / erken çıkış toleransı (dakika): geç kalma raporunun varsayılanıyla aynı. */
-export const PLAN_GRACE_MINUTES = 5;
 /** Yöneticinin girdiği saatler için saat farkı payı. */
 const FUTURE_SLACK_MS = 5 * 60_000;
 /**
@@ -707,7 +706,7 @@ export class AttendanceService {
             q.membershipId ? { membershipId: q.membershipId } : {},
           ],
         },
-        include: { membership: { select: { roleId: true, user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } } },
+        include: { membership: { select: { roleId: true, user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } }, coveredBy: { select: COVER_SELECT } },
         orderBy: { startsAt: 'desc' },
         take: 1000,
       });
@@ -743,6 +742,8 @@ export class AttendanceService {
           startsAt: s.startsAt,
           endsAt: s.endsAt,
           state,
+          /** Yerine yazılan kişi. */
+          cover: coverView(s.coveredBy),
         };
       });
     });

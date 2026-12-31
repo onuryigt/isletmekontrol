@@ -28,6 +28,7 @@ import { memberAccesses, membersCoveringPerson } from '../notifications/recipien
 import { REVIEW_LATE_HOURS, reviewableIn } from '../workforce/task-model';
 import { targetMembers } from '../workforce/task-targets';
 import { activeBranches, coversPerson, expandUnits, visibility, WorkBranch } from '../workforce/workplace';
+import { COVER_SELECT, coverView } from '../workforce/shift-cover';
 import { parseDay } from '../workforce/dates';
 import { addDays, localClock, recordedClock } from '../common/clock';
 import { allBranches, dayEnd, dayStart, FinBranch } from '../finance/finance-common';
@@ -701,7 +702,7 @@ export class RemindersService {
       const raw = branches.length
         ? await tx.shift.findMany({
             where: { branchId: { in: branches.map((b) => b.id) }, startsAt: { gte: new Date(dayDate.getTime() - DAY), lt: new Date(dayDate.getTime() + 2 * DAY) } },
-            select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true, confirmedAt: true, membership: { select: { status: true, user: { select: { fullName: true } } } } },
+            select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true, confirmedAt: true, membership: { select: { status: true, user: { select: { fullName: true } } } }, coveredBy: { select: COVER_SELECT } },
             orderBy: { startsAt: 'asc' },
           })
         : [];
@@ -757,6 +758,8 @@ export class RemindersService {
           lastNoticeKind: mine[0]?.kind ?? null,
           canRemind: st.status === 'NOT_STARTED' && access.coversBranch('ATTENDANCE_MANAGE', b) && cooldownLeft === 0,
           remindWaitMinutes: cooldownLeft,
+          /** Yerine yazılan kişi. */
+          cover: coverView(s.coveredBy),
         };
       });
       const order: Record<LateStatus, number> = { NOT_STARTED: 0, LATE: 1, ABSENT: 2, UPCOMING: 3, ON_TIME: 4, ON_LEAVE: 5 };

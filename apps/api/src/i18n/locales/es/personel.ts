@@ -916,6 +916,12 @@ const sozluk: Record<string, string> = {
   "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "No se pudo hacer ninguna sugerencia porque no hay turnos predefinidos. Añada primero uno.",
   "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "No se pudieron sugerir turnos para esta semana. Personas por debajo de su objetivo semanal: {n}.",
   "Geri alınacak vardiya kalmadı.": "No quedan turnos que deshacer.",
+  "Vardiya daha başlamadı. Kişiyi vardiya planından değiştirin.": "El turno aún no ha empezado. Cambie a la persona en el plan de turnos.",
+  "Vardiya bitti; yerine kişi yazılamaz.": "El turno ha terminado; ya no se puede asignar un sustituto.",
+  "Bu vardiyanın yerine {kisi} yazılmış.": "{kisi} ya cubre este turno.",
+  "Kişi bu arada giriş yaptı.": "La persona ha fichado la entrada mientras tanto.",
+  "Yerine başka bir kişi seçin.": "Elija a otra persona como sustituto.",
+  "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "El turno de sustitución no puede terminar después del turno original.",
 };
 
 export default sozluk;

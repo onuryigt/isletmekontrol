@@ -916,6 +916,12 @@ const sozluk: Record<string, string> = {
   "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "تعذّر تقديم اقتراح لعدم وجود مناوبات جاهزة. أضف مناوبة جاهزة أولاً.",
   "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "تعذّر اقتراح مناوبات لهذا الأسبوع. عدد الأشخاص الذين لم يبلغوا هدفهم الأسبوعي: {n}.",
   "Geri alınacak vardiya kalmadı.": "لم تبقَ مناوبات يمكن التراجع عنها.",
+  "Vardiya daha başlamadı. Kişiyi vardiya planından değiştirin.": "لم تبدأ المناوبة بعد. غيّر الشخص من جدول المناوبات.",
+  "Vardiya bitti; yerine kişi yazılamaz.": "انتهت المناوبة؛ لا يمكن تعيين بديل.",
+  "Bu vardiyanın yerine {kisi} yazılmış.": "تم تعيين {kisi} بديلًا لهذه المناوبة بالفعل.",
+  "Kişi bu arada giriş yaptı.": "سجّل الشخص دخوله في هذه الأثناء.",
+  "Yerine başka bir kişi seçin.": "اختر شخصًا آخر بديلًا.",
+  "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "لا يمكن أن تنتهي مناوبة البديل بعد المناوبة الأصلية.",
 };
 
 export default sozluk;

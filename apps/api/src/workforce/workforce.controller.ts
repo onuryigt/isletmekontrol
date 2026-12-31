@@ -87,6 +87,7 @@ import { OpenShiftsService } from './open-shifts.service';
 import { ShiftRequestsService } from './shift-requests.service';
 import { ShiftsService } from './shifts.service';
 import { ShiftTemplatesService } from './shift-templates.service';
+import { ShiftCoverService } from './shift-cover.service';
 import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
@@ -105,6 +106,7 @@ export class ShiftsController {
   constructor(
     private readonly service: ShiftsService,
     private readonly weekSummary: ShiftWeekSummaryService,
+    private readonly covers: ShiftCoverService,
   ) {}
 
   @RequirePermission('SHIFT_VIEW')
@@ -126,6 +128,13 @@ export class ShiftsController {
   @HttpCode(200)
   check(@CurrentAccess() access: Access, @Body() dto: CheckShiftDto) {
     return this.service.check(access, dto);
+  }
+
+  /** Süren vardiyasına gelmeyenin yerine o anda kim yazılabilir; bir şey kaydetmez. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Get(':id/cover')
+  cover(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.covers.options(access, id);
   }
 
   @RequirePermission('SHIFT_MANAGE')

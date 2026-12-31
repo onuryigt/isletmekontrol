@@ -14,6 +14,7 @@ import { AvailabilityCheck, checkAvailability } from './availability';
 import { loadSlots } from './availability.service';
 import { DAY, parseRange } from './dates';
 import { blockingIssues, IssueBranch, loadShiftIssues, PersonIssues, relaxHours, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
+import { assertUncovered } from './shift-cover';
 import { parseShiftTimes } from './shift-rules';
 import { ShiftOrigin, shiftOrigins, writtenBy } from './shift-source';
 import { CheckShiftDto, CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
@@ -34,6 +35,7 @@ type ShiftRow = {
   endsAt: Date;
   note: string | null;
   stationId?: string | null;
+  coversShiftId?: string | null;
   confirmedAt?: Date | null;
   source?: ShiftSource | null;
   membership: { user: { fullName: string } };
@@ -120,6 +122,8 @@ export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warning
     note: s.note,
     /** 41. aşama: vardiyanın istasyonu (yoksa null). */
     stationId: s.stationId ?? null,
+    /** Gelmeyen birinin yerine yazıldıysa o vardiya. */
+    coversShiftId: s.coversShiftId ?? null,
     /** 42. aşama: çalışanın vardiyayı onayladığı an (onaylamadıysa null). */
     confirmedAt: s.confirmedAt ?? null,
     /** Nereden geldiği; alan eklenmeden önceki kayıtta null. */
@@ -182,6 +186,7 @@ export class ShiftsService {
       }
       // Aynı anda yazılan başka vardiya (sabit mesai, ikinci yönetici) görülmeden üst üste yazılmasın.
       await lockRow(tx, 'memberships', member.id);
+      if (dto.coversShiftId) await this.lockCovered(tx, dto.coversShiftId, branch.id, member.id, end);
       await assertStation(tx, branch.businessId, dto.stationId);
       const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch, [], dto.stationId)).get(dto.membershipId)!;
       assertShiftAllowed(found, dto);
@@ -195,6 +200,7 @@ export class ShiftsService {
           endsAt: end,
           note: dto.note || null,
           stationId: dto.stationId ?? null,
+          coversShiftId: dto.coversShiftId ?? null,
           ...writtenBy('MANUAL', access.userId),
           createdById: access.userId,
         },
@@ -212,6 +218,16 @@ export class ShiftsService {
       });
       return shiftView(shift, availability, warningIssues(found.issues), (await shiftOrigins(tx, access, [shift])).get(shift.id));
     });
+  }
+
+  /** Yerine yazılan vardiya kilitlenir: iki yönetici aynı vardiyanın yerine iki kişi yazamaz. */
+  private async lockCovered(tx: Tx, id: string, branchId: string, membershipId: string, end: Date) {
+    await lockRow(tx, 'shifts', id);
+    const covered = await tx.shift.findUnique({ where: { id } });
+    if (!covered || covered.branchId !== branchId) throw new NotFoundException('Vardiya bulunamadı.');
+    if (covered.membershipId === membershipId) throw new BadRequestException('Yerine başka bir kişi seçin.');
+    if (end > covered.endsAt) throw new BadRequestException('Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.');
+    await assertUncovered(tx, covered, new Date());
   }
 
   /**

@@ -49,6 +49,8 @@ export class CreateShiftDto {
   @IsOptional() @IsBoolean() allowUnavailable?: boolean;
   /** Bütün uyarıları (kısa dinlenme, haftalık sınır, müsaitlik) görüp onayladım (36. aşama). */
   @IsOptional() @IsBoolean() allowWarnings?: boolean;
+  /** Süren vardiyasına gelmeyen kişinin yerine: o vardiya. */
+  @IsOptional() @IsUUID() coversShiftId?: string;
 }
 
 /** Vardiyayı yazmadan önce çakışma ve uyarı önizlemesi (36. aşama). */

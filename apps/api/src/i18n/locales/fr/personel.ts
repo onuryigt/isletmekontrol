@@ -916,6 +916,12 @@ const sozluk: Record<string, string> = {
   "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "Aucune proposition possible, car il n’y a aucun créneau prédéfini. Ajoutez-en d’abord un.",
   "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "Aucun créneau n’a pu être proposé pour cette semaine. Personnes sous leur objectif hebdomadaire : {n}.",
   "Geri alınacak vardiya kalmadı.": "Il ne reste aucun créneau à annuler.",
+  "Vardiya daha başlamadı. Kişiyi vardiya planından değiştirin.": "Le service n’a pas encore commencé. Changez la personne dans le planning.",
+  "Vardiya bitti; yerine kişi yazılamaz.": "Le service est terminé ; aucun remplaçant ne peut être ajouté.",
+  "Bu vardiyanın yerine {kisi} yazılmış.": "{kisi} remplace déjà sur ce service.",
+  "Kişi bu arada giriş yaptı.": "La personne a pointé son arrivée entre-temps.",
+  "Yerine başka bir kişi seçin.": "Choisissez une autre personne comme remplaçant.",
+  "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "Le service de remplacement ne peut pas se terminer après le service d’origine.",
 };
 
 export default sozluk;

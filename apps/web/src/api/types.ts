@@ -849,6 +849,15 @@ export interface MissedShift {
   endsAt: string;
   /** ABSENT: vardiya bitti, gelmedi. NOT_ARRIVED: vardiya sürüyor, henüz giriş yok. */
   state: 'ABSENT' | 'NOT_ARRIVED';
+  /** Yerine yazılan kişi; eski sunucu alanı göndermez. */
+  cover?: ShiftCover | null;
+}
+
+/** Gelmeyenin yerine yazılan vardiya. */
+export interface ShiftCover {
+  personName: string;
+  startsAt: string;
+  endsAt: string;
 }
 
 /** Mola (29. aşama). */

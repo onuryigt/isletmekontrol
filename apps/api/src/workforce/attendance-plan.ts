@@ -9,6 +9,9 @@
  */
 import { EARLY_WINDOW_MS } from '../reports/punctuality';
 
+/** Geç giriş / erken çıkış toleransı (dakika): geç kalma raporunun varsayılanıyla aynı. */
+export const PLAN_GRACE_MINUTES = 5;
+
 export interface PlanShift {
   id: string;
   membershipId: string;
