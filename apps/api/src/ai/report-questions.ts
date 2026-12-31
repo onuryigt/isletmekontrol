@@ -70,6 +70,8 @@ const CHANGED = /\b(?:degis(?!tir)|art(?:ti|is|iyor|mis|an)|dus(?:tu|us|uyor|mus
 const CHANGED_BRANCH = /^(?!.*\bdegis)(?=.*\b(?:hangi sube|en (?:\w+ ){1,3}sube))/;
 /** Ciro farkının nedenini soran araç ve sorusu. */
 export const WHY = 'revenue_why';
+/** Tahmini kâr farkının nedenini soran araç. */
+export const PROFIT_WHY = 'profit_why';
 const REASON = /\b(?:neden|niye|nicin|sebeb\w*|sebep\w*)\b|\bneden(?:i|ini|leri|lerini)\b/;
 const WHY_CHANGED = 'dusu[ks]\\w*|artis\\w*|degisim\\w*|azal\\w*|gerile\\w*|yuksel\\w*|kotu\\w*|zayif|az|iyi';
 /** Karşılaştırma yazılmadan da şubelerin değişimini soran yazımlar. */
@@ -150,6 +152,13 @@ export const REPORT_RULES: ReportRule[] = [
     all: [REASON, SOLD, new RegExp(`${CHANGED.source}|\\b(?:${WHY_CHANGED})\\b`)],
     not: new RegExp(`${PROFIT}|${EXPENSE.source}|\\b(?:iade|iptal|ikram|indirim)\\w*`),
     words: only('neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|net|boyle|kadar', WHY_CHANGED, SOLD, CHANGED),
+  },
+  {
+    // Bugün sorulamaz: giderler gün içinde girilir. Kâr marjı ve ürün kârı başka hesaptır.
+    key: PROFIT_WHY, period: MONTH, first: true, months: true, compares: true,
+    all: [REASON, new RegExp(PROFIT), new RegExp(`${CHANGED.source}|\\b(?:${WHY_CHANGED})\\b`)],
+    not: new RegExp(`${EXPENSE.source}|\\b(?:marj|brut|karlilik|karlilig|urun|menu|recete|kategori|garson|personel|kisi|hangi|saat|iade|iptal|ikram|indirim)\\w*|\\bkar (?:pay|yag|topu|tatil|lasti)\\w*`),
+    words: only('neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|net|tahmini|boyle|kadar|ama|halde|ragmen|kazanc\\w*', PROFIT, WHY_CHANGED, SOLD, CHANGED),
   },
   {
     key: 'daily_sales', period: { kind: 'days', n: 7 }, first: true, months: true,

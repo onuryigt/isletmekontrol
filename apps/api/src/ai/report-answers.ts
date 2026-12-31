@@ -220,6 +220,9 @@ export class AiReportAnswers {
       link: (label, slug, params, range) => this.link(ctx, label, slug, params, range),
       read: (fn) => this.db.run(ctx.access, fn),
       why: (s) => this.whys.why(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, sameTime: '1' }, ctx.now, ctx.period.previous),
+      // Personel ayrı bir bağlantı grubudur; izinsiz grubun tutarı farka da girmez.
+      profitWhy: (s, spread) => this.finance.profitWhy(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, spread }, !ctx.categories.length || ctx.categories.includes('STAFF')),
+      financeLink: (tab) => this.financeSource(ctx, tab),
       loyalty: (q) => this.loyalty.transactions(ctx.access, q),
       hours: ({ branchIds, ...range }) => this.hours.report(ctx.access, range, { branchIds }),
     };

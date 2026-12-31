@@ -19,3 +19,5 @@
 **Ekran:** Gider ve kasa raporları, Tahmini kâr sekmesi. Dökümlerde de kâra etkisi yazılır; sabit maliyetin adı kaydına gider.
 
 **Sınır:** tahmini kâr muhasebe kaydı değildir. Stok sayım farkı ve reçete maliyeti bu hesaba girmez; alışlar gider olarak sayılır.
+
+**Asistan:** "Kâr neden düştü?", "Geçen ay kâr neden arttı?" gibi sorular (`profit_why`) aynı hesapla, kredi harcamadan yanıtlanır. Dönem yazılmazsa bu ay. Ayın 1'inde başlamayan dönemde sabit maliyetler günlere yayılır ve bu söylenir. Kâr yanıtının hemen ardından yazılan kısa "neden?" o yanıtın dönem ve şubesini kullanır. Bugün, kâr marjı ve ürün kârı bu hesaba girmez. Sabit maliyet adları yalnız tablodadır. Personel grubu verilmemiş dış bağlantıda personel maliyeti farka hiç girmez.

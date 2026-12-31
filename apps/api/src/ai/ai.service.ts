@@ -30,7 +30,7 @@ import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, MONTHLY_CREDITS_OUT, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import { analysisTool, answeredScope, type Basis, commentedReport, conversationScope, savedScope } from './conversation-scope';
-import { asksWhy, isRevenue, WHY } from './report-questions';
+import { asksWhy, isRevenue, PROFIT_WHY, WHY } from './report-questions';
 import { rangeText } from './period';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
 import { greetingFor, questionText, reportText, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALOG, toolMeta, type ToolMeta, toolQuery } from './catalog';
@@ -830,10 +830,10 @@ export class AiService {
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
     const matched = dto.tool ?? (await this.tools.match(access, dto.text));
     const why = !matched && !attachment ? await this.whyOfLast(access, dto, scope, now, run?.askedAt) : null;
-    const toolKey = matched ?? (why && WHY);
+    const toolKey = matched ?? (why && why.key);
     // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
     // Rapor araçları dönemi ve şube adını sorunun kendisinden okur.
-    const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text, ...(why ? { answered: why } : {}) } : {};
+    const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text, ...(why ? { answered: why.answered } : {}) } : {};
     const reads: ReportRead[] = [];
 
     const answered = (reply: Reply): Answered => ({ ...reply, scope, toolKey, reads, durationMs: Math.round(performance.now() - began) });
@@ -931,15 +931,19 @@ export class AiService {
     });
   }
 
-  /** "Neden düştü?" gibi kısa soru son ciro yanıtını soruyorsa onun dönemi ve şubesi; değilse boş. */
+  /** "Neden düştü?" gibi kısa soru son ciro ya da kâr yanıtını soruyorsa aracı, dönemi ve şubesi; değilse boş. */
   private async whyOfLast(access: Access, dto: AskDto, scope: string, now: Date, before?: Date) {
     if (!dto.conversationId || !asksWhy(reportText(dto.text))) return null;
     const stored = await this.db.run(access, (tx) => this.answeredMessages(tx, dto.conversationId!, before));
     // Araya yorum girdiyse kısa soru yorumun devamıdır; modele gider.
     const last = stored.find((m) => m.role === 'ASSISTANT');
-    if (!last?.intent || !isRevenue(last.intent) || savedScope(last.data) !== scope) return null;
+    const key = !last?.intent ? null : isRevenue(last.intent) ? WHY : last.intent === 'net_profit' ? PROFIT_WHY : null;
+    if (!last?.intent || !key || savedScope(last.data) !== scope) return null;
     const answered = answeredScope(last.intent, last.data, now)?.answered;
-    return answered && 'period' in answered ? answered : null;
+    if (!answered || !('period' in answered)) return null;
+    // Bugünün giderleri tamam değildir; kâr farkı bitmemiş tek günle aranmaz.
+    if (key === PROFIT_WHY && answered.period.running && answered.period.from === answered.period.to) return null;
+    return { key, answered };
   }
 
   /** Yanıtlanmış iletiler, yeniden eskiye. Yanıtı hazırlanan ya da alınamayan soru geçmişe girmez. */

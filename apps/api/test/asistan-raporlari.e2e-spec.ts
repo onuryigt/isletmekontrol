@@ -320,6 +320,34 @@ describe('asistan rapor yanıtları', () => {
     expect((await ask('Mayıs ayında net kâr')).content).toContain('kâr hesaplanamıyor');
   });
 
+  it('kâr farkının nedeni panelin "Kâr neden değişti?" hesabıyla aynıdır; kısa "neden" kâr yanıtını sürdürür', async () => {
+    const plus = (n: number) => (n > 0 ? '+' : '') + tl(n);
+    const a = await ask('Kâr neden değişti?');
+    expect(a.intent).toBe('profit_why');
+    const w = await panel('/finance/reports/profit-why', DECEMBER);
+    const r = w.result;
+    expect(r.effects.reduce((s: number, e: any) => s + e.effect, 0)).toBe(r.diff);
+    expect(r.after.profit).toBe(57_500);
+    expect(a.content).toContain(`${DEC_TEXT}): Tahmini net kâr ${tl(r.after.profit)}. Karşılaştırılan dönemde (1 Kasım 2026 – 21 Kasım 2026) ${tl(r.before.profit)} idi, ${tl(Math.abs(r.diff))} ${r.diff < 0 ? 'azaldı' : 'arttı'}`);
+    const spent = r.effects.find((e: any) => e.key === 'expenses');
+    expect(a.content).toContain(`Giderler ${tl(spent.before)} iken ${tl(spent.after)} oldu; kâra etkisi ${plus(spent.effect)}.`);
+    expect(a.content).toContain('Personel maliyeti eksik olduğu için fark kesin değil.');
+    expect(a.content).toContain('Bugün henüz bitmedi');
+    expect(a.table.columns).toEqual(['Neden', 'Önce', 'Şimdi', 'Kâra etkisi']);
+    expect(a.table.rows).toContainEqual(['Giderler', tl(spent.before), tl(spent.after), plus(spent.effect)]);
+    for (const c of r.categories.items) expect(a.table.rows).toContainEqual([`Gider: ${c.name}`, tl(c.before), tl(c.after), plus(-c.diff)]);
+
+    const first = (await api().post('/ai/ask').send({ text: 'Bu ay net kâr ne kadar?' }).expect(200)).body;
+    const next = (await api().post('/ai/ask').send({ text: 'neden düştü?', conversationId: first.conversation?.id ?? first.conversationId }).expect(200)).body;
+    expect(next.credits).toBe(0);
+    expect(next.messages.at(-1)).toMatchObject({ intent: 'profit_why', content: a.content });
+    // Ay ortasından başlayan dönemde aylık maliyetler günlere yayılır; panelin aynı seçeneğiyle aynıdır.
+    const week = await ask('Son 7 günde kâr neden değişti?');
+    const s = (await panel('/finance/reports/profit-why', { from: '2026-12-15', to: '2026-12-21', spread: 'true' })).result;
+    expect(week.content).toContain(`Tahmini net kâr ${tl(s.after.profit)}`);
+    expect(week.content).toContain('günlere yayılarak');
+  });
+
   it('mola süreleri mola ekranıyla aynıdır; adlar yalnız tablodadır', async () => {
     const a = await ask('Bu ay kim ne kadar mola yaptı?');
     expect(a.intent).toBe('staff_breaks');
@@ -943,9 +971,9 @@ describe('asistan rapor yanıtları', () => {
   });
 
   it('dış bağlantıya Personel grubu verilmediyse personel maliyeti net kâr yanıtına girmez', async () => {
-    const call = async (categories: string[]) => {
-      const { token } = (await api().post('/ai/connections').send({ name: `Kâr ${categories.join()}`, days: 30, categories }).expect(201)).body;
-      return (await request(app.getHttpServer()).post('/mcp').set('Authorization', `Bearer ${token}`).send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'net_profit', arguments: {} } }).expect(200)).body.result.structuredContent;
+    const call = async (categories: string[], name = 'net_profit') => {
+      const { token } = (await api().post('/ai/connections').send({ name: `Kâr ${name} ${categories.join()}`, days: 30, categories }).expect(201)).body;
+      return (await request(app.getHttpServer()).post('/mcp').set('Authorization', `Bearer ${token}`).send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }).expect(200)).body.result.structuredContent;
     };
     const finance = await call(['FINANCE']);
     expect(finance.text).toContain('Personel maliyeti, bu bağlantının izinli grupları dışında');
@@ -954,6 +982,12 @@ describe('asistan rapor yanıtları', () => {
     expect(finance.data.results[0]).toMatchObject({ revenue: 90_000, expenses: 25_000, staffCost: null, marginPct: null, staffWithoutRate: null, profit: 65_000 });
     expect(secretScan(finance)).not.toMatch(/7500|75,00|57500|575,00/);
     expect((await call(['FINANCE', 'STAFF'])).data.results[0]).toMatchObject({ staffCost: 7_500, profit: 57_500, marginPct: null, staffWithoutRate: 1 });
+    // Farkın nedeninde de öyle.
+    const why = await call(['FINANCE'], 'profit_why');
+    expect(why.data.results[0]).toMatchObject({ profit: 65_000, hints: { staff: 'EXCLUDED' } });
+    expect(why.text).toContain('Personel maliyeti kıyasa girmedi.');
+    expect(secretScan(why)).not.toMatch(/7500|75,00|57500|575,00/);
+    expect((await call(['FINANCE', 'STAFF'], 'profit_why')).data.results[0]).toMatchObject({ profit: 57_500 });
   });
 
   it('görülmeyen şubenin adı gündelik bir sözcükse de başka şubenin rakamı verilmez', async () => {

@@ -914,7 +914,7 @@ export class FinanceReportsService {
    * İki dönemin tahmini kâr farkı ve nedenleri. Rakamlar `profit` ile aynıdır;
    * gider türü ve sabit maliyet dökümü de o toplamların kendisini böler.
    */
-  async profitWhy(access: Access, q: ProfitWhyQueryDto) {
+  async profitWhy(access: Access, q: ProfitWhyQueryDto, withStaff = true) {
     const compare = q.compare ?? 'previous';
     const scope = { branchId: q.branchId, businessId: q.businessId, spread: q.spread, groupBy: 'day' as const };
     const now = await this.profitData(access, { ...scope, from: q.from, to: q.to });
@@ -927,16 +927,18 @@ export class FinanceReportsService {
     // Kaydı olmayan dönemin birimi yoktur; başka birimdeki dönemle kıyas yapılmaz.
     if (!old || (old.hasRevenue && now.hasRevenue && old.currency !== now.currency)) return { ...head, comparable: false, result: null };
     const parts = await this.profitParts(access, q, now, old);
-    const effects = profitEffects(old.total, now.total);
-    const staff = effects.some((e) => e.key === 'staffCost') || (old.total.staffCost !== null && now.total.staffCost !== null);
-    const profit = (t: typeof now.total) => profitOf({ ...t, staffCost: staff ? t.staffCost : null }).profit;
+    // `withStaff` kapalıysa personel tutarı yanıtın hiçbir yerinde bulunmaz.
+    const staff = withStaff && old.total.staffCost !== null && now.total.staffCost !== null;
+    const totals = (t: typeof now.total) => (staff ? t : { ...t, staffCost: null, ...profitOf({ ...t, staffCost: null }) });
+    const [was, is] = [totals(old.total), totals(now.total)];
+    const effects = profitEffects(was, is);
     return {
       ...head,
       comparable: true,
       result: {
-        before: { ...old.total, profit: profit(old.total) },
-        after: { ...now.total, profit: profit(now.total) },
-        diff: profit(now.total) - profit(old.total),
+        before: was,
+        after: is,
+        diff: is.profit - was.profit,
         effects,
         ...parts,
         hints: {

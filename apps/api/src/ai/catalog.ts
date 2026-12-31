@@ -486,6 +486,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     period: true,
   },
   {
+    key: 'profit_why',
+    question: 'Bu ay kâr neden değişti?',
+    description: 'Tahmini kârın önceki döneme göre neden arttığı ya da düştüğü: ciro, gider, sabit maliyet ve personel maliyetinin etkisi; en çok değişen gider türleri. Dönem verilmezse bu ay.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
     key: 'find_sale',
     question: 'Numarası verilen fiş ya da adisyon',
     description: 'Fiş/adisyon numarasıyla tek satış kaydını bulur (şube, tarih, tutar, durum); yalnız satışını görebildiğiniz şubelerde arar.',
@@ -593,7 +601,8 @@ const FOLLOW_UPS: Record<string, string[]> = {
   staff_purchases: ['critical_stock', 'menu_suggestions'],
   staff_breaks: ['late_today', 'working_now'],
   income_expense: ['net_profit', 'expenses_month'],
-  net_profit: ['income_expense', 'expenses_month'],
+  net_profit: ['profit_why', 'income_expense', 'expenses_month'],
+  profit_why: ['revenue_why', 'income_expense', 'expenses_month'],
 };
 
 /** Preserve priority order without suggesting a disabled module or a tool
