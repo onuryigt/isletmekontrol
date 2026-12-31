@@ -4,8 +4,7 @@ import { useContext, useState } from 'react';
 import PhoneCallbackOutlinedIcon from '@mui/icons-material/PhoneCallbackOutlined';
 import PhoneMissedOutlinedIcon from '@mui/icons-material/PhoneMissedOutlined';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
-import { kinds, PhoneNotices, type PhoneNotice } from './delivery/CallBadge';
-import { t as panelText } from '../../i18n';
+import { PhoneNotices, type PhoneNotice } from './delivery/CallBadge';
 import { registerActions } from '../../design/tokens';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
 import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
@@ -59,21 +58,21 @@ function CallsMenu({ calls, onDelivery }: { calls: PhoneNotice[]; onDelivery?():
   const [open, setOpen] = useState(false);
   const active = calls.filter(c => !c.missed);
   const count = active.length || calls.length;
-  const caption = active.length ? panelText(kinds.PHONE) : panelText('Çağrı kaydı');
-  const label = panelText('Telefon') + ' · ' + caption + ' (' + count + ')';
+  const caption = active.length ? t('Gelen arama', 'Incoming call') : t('Çağrı kaydı', 'Call log');
+  const label = t('Telefon', 'Phone') + ' · ' + caption + ' (' + count + ')';
   return <>
-    <TopButton label={label} text={panelText('Telefon')} color="inherit" aria-haspopup="dialog"
+    <TopButton label={label} text={t('Telefon', 'Phone')} color="inherit" aria-haspopup="dialog"
       icon={<Badge color={active.length ? 'error' : 'warning'} badgeContent={count} max={99}>
         {active.length ? <PhoneCallbackOutlinedIcon /> : <PhoneMissedOutlinedIcon />}
       </Badge>}
       onClick={() => setOpen(true)} />
     <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs" aria-label={label}>
-      <DialogTitle>{panelText('Telefon')} ({calls.length})</DialogTitle>
+      <DialogTitle>{t('Telefon', 'Phone')} ({calls.length})</DialogTitle>
       <DialogContent dividers>
         <Stack component="ul" sx={{ m: 0, p: 0, fontVariantNumeric: 'tabular-nums' }}>
           {calls.map(call => (
             <Stack component="li" direction="row" key={call.id} alignItems="center" spacing={1.5} sx={{ minHeight: 48 }}>
-              {call.missed ? <PhoneMissedOutlinedIcon color="warning" titleAccess={panelText('Çağrı kaydı')} /> : <PhoneCallbackOutlinedIcon />}
+              {call.missed ? <PhoneMissedOutlinedIcon color="warning" titleAccess={t('Çağrı kaydı', 'Call log')} /> : <PhoneCallbackOutlinedIcon />}
               <Typography component="b" dir="ltr" sx={{ flex: 1 }}>••• {call.phone.slice(-4)}</Typography>
               {call.createdAt && <time dateTime={call.createdAt}>{timeOf(call.createdAt)}</time>}
             </Stack>
@@ -244,7 +243,7 @@ export function TopBar({
               fontSize: 12, lineHeight: '18px', fontWeight: 700, whiteSpace: 'nowrap',
               '@container (max-width: 154px)': { '& > span': { position: 'absolute', clipPath: 'inset(50%)' } },
             }}>
-              <span>{panelText(kinds.PHONE)}</span>
+              <span>{t('Gelen arama', 'Incoming call')}</span>
               <bdi dir="ltr">••• {incoming[0].phone.slice(-4)}</bdi>
               {incoming.length > 1 && <span>+{incoming.length - 1}</span>}
             </Box>}

@@ -11633,6 +11633,10 @@ model PosServiceCall {
   tableId     String?   @map("table_id") @db.Uuid
   phoneCipher String?   @map("phone_cipher")
   answeredAt  DateTime? @map("answered_at")
+  /// Hesap isteyen misafirin seçimi: CASH ya da CARD.
+  payBy       String?   @map("pay_by")
+  /// Hesabı bölüşecek kişi sayısı.
+  people      Int?      @db.SmallInt
 
   @@index([accountId, branchId])
   @@map("pos_service_calls")

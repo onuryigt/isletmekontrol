@@ -98,7 +98,7 @@ export function CustomerDialog({
   };
   // D1-12: ekran klavyesi (terminal ayarı açıksa).
   const osk = useOskField({ value: text, onChange: editPhone, layout: register ? 'numeric' : 'text',
-    onEnter: () => ready && void save(text.trim()), label: register ? t('Cep telefonu', 'Mobile phone') : 'Müşteri', maxLength: register ? 30 : 40 });
+    onEnter: () => ready && void save(text.trim()), label: register ? t('Cep telefonu', 'Mobile phone') : t('Müşteri', 'Customer'), maxLength: register ? 30 : 40 });
   const nameOsk = useOskField({ value: name, onChange: editName, label: t('Ad soyad', 'Full name'), maxLength: 120 });
 
   return (
@@ -108,19 +108,19 @@ export function CustomerDialog({
     }} fullWidth maxWidth="xs" aria-labelledby="pos-customer-title">
       <Box component="form" onSubmit={submit} noValidate>
         <DialogTitle id="pos-customer-title" fontWeight={700}>
-          {register ? t('Yeni üye', 'New member') : 'Müşteri ekle'}
+          {register ? t('Yeni üye', 'New member') : t('Müşteri ekle', 'Add customer')}
         </DialogTitle>
         <DialogContent>
           {packageSale && <Alert severity="info" sx={{ mb: 2 }}>{t('Paket yalnız üyeye satılır. Ödeme otomatik tekrarlanmaz.', 'Packages are for members only. Payment will not retry automatically.')}</Alert>}
           {current && !packageSale && !register && (
             <Typography variant="body2" sx={{ mb: 2 }}>
-              Şu an: <b>{current}</b>
+              {t('Şu an:', 'Current customer:')} <b>{current}</b>
             </Typography>
           )}
           {register && <TextField label={t('Ad soyad', 'Full name')} value={name} autoComplete="off" disabled={busy || !!registered}
             fullWidth sx={{ my: 2 }} onChange={e => editName(e.target.value)} slotProps={{ htmlInput: { maxLength: 120, ...nameOsk } }} />}
           <TextField
-            label={register ? t('Cep telefonu', 'Mobile phone') : 'Telefon ya da sadakat kart kodu'}
+            label={register ? t('Cep telefonu', 'Mobile phone') : t('Telefon ya da sadakat kart kodu', 'Phone number or loyalty card code')}
             type={register ? 'tel' : 'text'}
             disabled={busy || !!registered}
             value={text}
@@ -129,7 +129,7 @@ export function CustomerDialog({
             fullWidth
             autoComplete="off"
             placeholder="05xx xxx xx xx"
-            helperText={register ? '05xx xxx xx xx' : packageSale ? t('Üyenin kayıtlı telefonunu veya kart kodunu girin.', 'Enter the registered phone number or card code.') : 'Sadakat üyesiyse puan bu satışa yazılır.'}
+            helperText={register ? '05xx xxx xx xx' : packageSale ? t('Üyenin kayıtlı telefonunu veya kart kodunu girin.', 'Enter the registered phone number or card code.') : t('Sadakat üyesiyse puan bu satışa yazılır.', 'If this is a loyalty member, points are added to this sale.')}
             slotProps={{ htmlInput: { maxLength: register ? 30 : 40, style: { fontSize: 20, height: 36 }, ...osk } }}
           />
           {register && !registered && <FormControlLabel sx={{ mt: 1 }} disabled={busy}
@@ -147,15 +147,15 @@ export function CustomerDialog({
           <Stack direction="row" spacing={1} sx={{ mt: 3 }}>
             {current && !packageSale && !register && (
               <Button color="error" onClick={() => void save(null)} disabled={busy}>
-                Müşteriyi kaldır
+                {t('Müşteriyi kaldır', 'Remove customer')}
               </Button>
             )}
             <Box sx={{ flex: 1 }} />
             <Button onClick={onClose} disabled={busy}>
-              Vazgeç
+              {t('Vazgeç', 'Cancel')}
             </Button>
             <Button type="submit" variant="contained" disabled={busy || !ready}>
-              {register && !registered ? t('Kaydet ve ekle', 'Save and attach') : 'Ekle'}
+              {register && !registered ? t('Kaydet ve ekle', 'Save and attach') : t('Ekle', 'Add')}
             </Button>
           </Stack>
         </DialogContent>

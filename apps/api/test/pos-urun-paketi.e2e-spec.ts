@@ -387,6 +387,15 @@ describe('Ürün paketi', () => {
 
       expect(brief(await moves({ type: 'PACKAGE_USE' }))).toHaveLength(1);
       expect(await moves({ memberId: mehmet })).toMatchObject({ total: 1, items: [{ type: 'CARD_GRANT' }] });
+      // Üye adı (büyük-küçük ve Türkçe harf ayrılmadan), telefon ve kart kodu aranır; sayı da süzülür.
+      expect((await a.api.get('/loyalty/scope').expect(200)).body.movementSearch).toBe(true);
+      const code = (await a.api.get('/loyalty/members').query({ businessId: a.businessId, q: 'Mehmet' }).expect(200)).body.items[0].code;
+      for (const q of ['MEHMET', ' mehmet den ', MEHMET, MEHMET.slice(-7), code]) expect([q, await moves({ q })]).toMatchObject([q, { total: 1, items: [{ memberId: mehmet }] }]);
+      expect(await moves({ q: 'ayse' })).toMatchObject({ total: 2 });
+      expect(await moves({ q: 'ayse', type: 'PACKAGE_USE' })).toMatchObject({ total: 1 });
+      for (const q of ['%', '_', 'yok böyle biri']) expect((await moves({ q })).total).toBe(0);
+      expect((await moves({ q: '  ' })).total).toBe(3);
+      await a.api.get('/loyalty/activity').query({ businessId: a.businessId, q: 'x'.repeat(61) }).expect(400);
       // Şube seçilince panelden yazılan şubesiz bakiye girmez.
       expect((await moves({ branchId: a.branchId })).items.map((x: any) => x.type)).toEqual(['PACKAGE_USE', 'PACKAGE_SALE']);
       expect(await moves({ limit: 1, offset: 1 })).toMatchObject({ total: 3, items: [{ type: 'PACKAGE_USE' }] });

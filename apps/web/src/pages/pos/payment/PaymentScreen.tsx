@@ -865,7 +865,7 @@ export function SplitCountDialog({ remaining, currency, busy, onClose, onSubmit 
   }
   const submit = () => {
     if (busy) return;
-    if ('error' in r) return setErr(r.error);
+    if ('error' in r) return setErr(posPhrase(r.error, tr));
     if (r.parts > remaining) return setErr(tr('Her pay en az bir kuruş olmalı.', 'Each share must be at least one cent.'));
     onSubmit(r.parts);
   };

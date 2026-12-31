@@ -225,7 +225,7 @@ export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuin
         {field('middleName', t('İkinci ad','Middle name'), 60)}
         {field('lastName', t('Soyad','Last name'), 60, true)}
       </> : field('title', t('Unvan','Company name'), 140, true)}
-      {field('phone', t('Alıcı telefonu','Phone'), 22)}
+      {field('phone', t('Alıcı telefonu','Recipient phone'), 22)}
       {field('email', t('E-posta','Email'), 254)}
       {field('country', t('Ülke','Country'), 80)}
       {field('city', t('Şehir','City'), 80)}

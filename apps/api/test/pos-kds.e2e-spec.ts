@@ -49,6 +49,14 @@ describe('POS-6 KDS', () => {
     expect(typeof ok.cursor).toBe('number');
   });
 
+  it('ekranın açık dilleri durumla gelir; işletme ayarı değişince izler', async () => {
+    expect((await state()).languages[0]).toBe('tr');
+    await S.admin().put('/pos/settings').send({ businessId: S.A.businessId, settings: { languages: ['de', 'tr'] } }).expect(200);
+    expect((await state()).languages).toEqual(['de', 'tr']);
+    await S.admin().put('/pos/settings').send({ businessId: S.A.businessId, settings: {} }).expect(200);
+    expect((await state()).languages[0]).toBe('tr');
+  });
+
   it('kart alanları ayrı ayrı gizlenir: işletme ayarı bütün ekranlara, cihaz ayarı o ekrana geçer', async () => {
     const fields = async () => (await state()).cardFields;
     const open = { waiter: true, channel: true, station: true };

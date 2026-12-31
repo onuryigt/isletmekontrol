@@ -161,6 +161,8 @@ export class AdjustDto {
 export class TransactionQueryDto {
   @IsUUID() businessId!: string;
   @IsOptional() @IsUUID() memberId?: string;
+  /** Üyenin adı, telefonu ya da kart kodu. */
+  @IsOptional() @IsString() @Length(0, 60) q?: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(['EARN', 'REDEEM', 'ADJUST', 'EXPIRE']) kind?: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE';
   /** Hareketin kaynağı: hediye, satış, elle düzeltme… (bkz. tx-source.ts). */
@@ -174,6 +176,8 @@ export class TransactionQueryDto {
 export class ActivityQueryDto {
   @IsUUID() businessId!: string;
   @IsOptional() @IsUUID() memberId?: string;
+  /** Üyenin adı, telefonu ya da kart kodu. */
+  @IsOptional() @IsString() @Length(0, 60) q?: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(ACTIVITY_TYPES) type?: ActivityType;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;

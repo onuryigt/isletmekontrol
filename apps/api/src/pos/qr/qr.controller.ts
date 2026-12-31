@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post } from '@
 import { RateLimit } from '../../common/rate-limit';
 import { Public } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
-import { FeedbackDto, TrackDto, CallDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
+import { BillDto, FeedbackDto, TrackDto, CallDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
 import { QrService } from './qr.service';
 
 @Controller('pos/qr')
@@ -56,6 +56,11 @@ export class QrController {
   visit(@Headers('x-menu-token') token: string, @Body() dto: VisitDto) { return this.qr.guest(token, 'visit', dto); }
   @Post('order')
   order(@Headers('x-menu-token') token: string, @Body() dto: RequestDto) { return this.qr.submit(token, dto, false); }
+  /** Yalnız `showBill` açıkken: masadaki adisyonun ürünleri, ödeneni ve kalanı. */
+  @Post('bill')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  bill(@Headers('x-menu-token') token: string, @Body() dto: BillDto) { return this.qr.bill(token, dto); }
   @Post('call')
   call(@Headers('x-menu-token') token: string, @Body() dto: CallDto) { return this.qr.guest(token, 'call', dto); }
 }

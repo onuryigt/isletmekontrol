@@ -624,6 +624,8 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  /** Yanında önerilen ürünler, sırasıyla; yoksa öneri yok. */
+  suggestedItemIds?: string[];
   /** Yalnız kasa görünümünde. Stok durumunu ve menü içeriğini değiştirmez. */
   centerClosed?: boolean;
   saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;
@@ -799,6 +801,8 @@ export interface TicketLine {
   createdAt?: string;
   /** Kayda geçti: çıkarmak iptal ya da zayi ister. */
   sent?: boolean;
+  /** Mutfağa gönderilme anı; birlikte giden kalemlerde aynıdır (eski sunucuda yok). */
+  sentAt?: string | null;
   treat?: { reason: string | null; note: string | null; byName: string | null } | null;
   discount?: LineDiscount | null;
   /** Fiyat değiştirildiyse liste fiyatı ve sebebi. */

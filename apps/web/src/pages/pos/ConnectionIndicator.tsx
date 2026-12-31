@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Box, ButtonBase, Typography } from '@mui/material';
 
 import { useDs } from '../../design/ds';
+import { posPhrase } from '../../lib/posPhrases';
 import type { ConnState } from './offline/connectivity';
 import { useOfflineOptional } from './offline/OfflineContext';
 import { usePosShell } from './PosShell';
@@ -126,7 +127,7 @@ export function HubIndicator() {
     tone = hub.conflicts ? { bg: ds.critSoft, fg: ds.crit, border: ds.critSoft } : { bg: 'transparent', fg: ds.ink2, border: ds.line2 };
     if (hub.printIssue) {
       // Ana kasada mutfak fişi, ödeme fişi veya çekmece bekliyor olabilir.
-      text = `${text} · ${hub.printIssue}`;
+      text = `${text} · ${posPhrase(hub.printIssue, t)}`;
       if (!hub.conflicts) tone = { bg: ds.warnSoft, fg: ds.warn, border: ds.warnSoft };
     }
   } else {

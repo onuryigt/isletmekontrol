@@ -43,7 +43,7 @@ export function SuggestionField({ items, itemId, limit, value, onChange }: { ite
     <Box component="fieldset" sx={{ border: 0, m: 0, p: 0, minWidth: 0 }}>
       <FormLabel component="legend">{t('Yanında öner')}</FormLabel>
       <Typography variant="caption" component="p" color="text.secondary" sx={{ m: 0, mb: 1 }}>
-        {t('Müşteri bu ürünü sepete ekleyince QR menüde ve kioskta sorulur. En çok {adet} ürün.', { adet: limit })}
+        {t('Bu ürün sepete eklenince QR menüde ve kioskta müşteriye, kasada kasiyere gösterilir. En çok {adet} ürün.', { adet: limit })}
       </Typography>
       {sort.live}
       {value.length > 0 && (

@@ -279,6 +279,10 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   const names = new Map((await tx.posMenuItem.findMany({
     where: { businessId: ctx.businessId, id: { in: ids } }, select: { name: true, id: true, saleUnit: true },
   })).map(i => [i.id, i]));
+  // Hesap çağrısındaki ödeme biçimi ve kişi sayısı, onu söyleyen misafirin adisyonu açıkken yazar.
+  const wished = calls.filter((c) => c.tableId && (c.payBy || c.people)).map((c) => c.tableId!);
+  const seated = wished.length ? await tx.posTicket.findMany({ where: { branchId, tableId: { in: wished }, status: 'OPEN' }, select: { tableId: true, openedAt: true } }) : [];
+  const wish = (c: (typeof calls)[number]) => seated.some((t) => t.tableId === c.tableId && t.openedAt <= c.createdAt) ? { payBy: c.payBy, people: c.people } : { payBy: null, people: null };
   const list = await tables(tx, ctx);
   const name = (id: string | null) => list.find(t => t.id === id)?.name;
   return {
@@ -286,7 +290,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
     bell: prefs.waiterCallBell, tables: list,
     orderBellIds: prefs.orderBell ? [...orders.map(d => d.id), ...requests.map(r => r.id)] : [],
     calls: calls.filter(c => c.kind !== 'PHONE' || cfg.branch.phone).map(c => ({
-      id: c.id, kind: c.kind, tableId: c.tableId, table: name(c.tableId), createdAt: c.createdAt,
+      id: c.id, kind: c.kind, tableId: c.tableId, table: name(c.tableId), createdAt: c.createdAt, ...wish(c),
       phone: c.phoneCipher ? openConnectionSecret<string>(connectionId(ctx, c.id), c.phoneCipher) : null
     })),
     ...(cfg.branch.phone ? { missedCalls: await missedCalls(tx, ctx) } : {}),
@@ -353,7 +357,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   const fallbackReceivers = terminals.filter(t => !t.chosen).map(t => t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, acceptsEverywhereZone: true, channelRank: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsCustomerTaxes: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsWideImage: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, acceptsForeignPrices: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: { ...cfg.branch, courierMinutes: cfg.branch.courierMinutes ?? 0 }, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, acceptsEverywhereZone: true, channelRank: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsCustomerTaxes: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsWideImage: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, acceptsForeignPrices: true, acceptsGuestBill: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: { ...cfg.branch, courierMinutes: cfg.branch.courierMinutes ?? 0 }, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };

@@ -1,5 +1,5 @@
 /** Fişteki karekodla açılan dijital fiş: basılı fişteki tutarlar, adisyonun güncel hâliyle. */
-import type { PrismaService } from '../../db/prisma.service';
+import type { PrismaService, Tx } from '../../db/prisma.service';
 import { branchModuleEnabled } from '../../modules/branch-policy';
 import { PosReceiptsService } from '../printing/receipts.service';
 import { readReceiptToken, unavailable } from './receipt-tracking';
@@ -33,4 +33,15 @@ export function digitalReceipt(db: PrismaService, token: unknown) {
       fiscal: false,
     };
   });
+}
+
+/** Masadaki misafirin telefonunda gördüğü hesap: hesap fişindeki tutarlar. Ad ve not yazılmaz. */
+export async function guestBill(tx: Tx, s: { accountId: string; businessId: string; branchId: string }, ticketId: string) {
+  const d = await receipts.billData(tx, s, ticketId, 'BILL');
+  return {
+    ticketNumber: d.ticketNumber, currency: d.currency,
+    lines: d.lines.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit ?? (l.weighed ? 'kg' : null), total: l.total })),
+    discountTotal: d.discountTotal, treatTotal: d.treatTotal, serviceCharge: d.serviceCharge, total: d.total,
+    paidTotal: d.paidTotal, remaining: Math.max(0, d.total - d.paidTotal),
+  };
 }

@@ -12,6 +12,7 @@ import type { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { LEDGER_READERS, ledgerScope } from '../finance/ledger-common';
 import type { ActivityQueryDto } from './loyalty.dto';
+import { memberMatch } from './member-search';
 import { LoyaltyService, requireLoyalty } from './loyalty.service';
 import type { ActivityType } from './tx-source';
 
@@ -57,7 +58,8 @@ export class MemberActivityService {
       const branchIds = q.branchId ? [q.branchId] : access.coversBusiness('LOYALTY_MANAGE', q.businessId) ? null : own;
       const at = (column: Prisma.Sql) => Prisma.sql`${column} >= ${r.gte} AND ${column} < ${r.lt}`;
       const inBranch = (column: Prisma.Sql, ids: string[] | null) => (ids ? Prisma.sql`AND ${column} = ANY(${ids}::uuid[])` : Prisma.empty);
-      const ofMember = q.memberId ? Prisma.sql`AND m.id = ${q.memberId}::uuid` : Prisma.empty;
+      const search = memberMatch(q.q);
+      const ofMember = Prisma.sql`${q.memberId ? Prisma.sql`AND m.id = ${q.memberId}::uuid` : Prisma.empty} ${search ? Prisma.sql`AND ${search}` : Prisma.empty}`;
 
       const parts = [
         Prisma.sql`
@@ -91,7 +93,7 @@ export class MemberActivityService {
                  EXISTS (SELECT 1 FROM pos_gift_card_entries x WHERE x.reverses_id = e.id), e.seq
             FROM pos_gift_card_entries e
             JOIN pos_gift_cards c ON c.account_id = e.account_id AND c.id = e.card_id
-            JOIN LATERAL (SELECT m.id, m.name FROM loyalty_members m
+            JOIN LATERAL (SELECT m.id, m.name, m.code, m.phone, m.phone_hash FROM loyalty_members m
                            WHERE m.business_id = e.business_id AND m.phone = c.phone AND m.deleted_at IS NULL
                            ORDER BY m.archived_at IS NOT NULL, m.created_at LIMIT 1) m ON true
            WHERE e.business_id = ${q.businessId}::uuid AND ${at(Prisma.sql`e.created_at`)} ${inBranch(Prisma.sql`e.branch_id`, branchIds)} ${inBranch(Prisma.sql`e.branch_id`, seen)} ${ofMember}`);

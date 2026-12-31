@@ -1,6 +1,7 @@
 import { useCallback, createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import { currentLocale, format, splitContext, t as panelText, useInPanel, type Vars } from '../../i18n';
 import { DEFAULT_SETTINGS, POS_LANGUAGES, type PosLanguage, type TerminalSettings } from '../../lib/posFloor';
+import { SHARED_ENGLISH } from './sharedEnglish';
 import { onWords, word, wordsReady } from './terminalDictionary';
 
 const key = 'ik.pos.language';
@@ -75,17 +76,27 @@ export const turkishText: SharedText = (tr, second) => format(splitContext(tr).t
 
 /**
  * Hem panelde hem terminalde çizilen bileşenlerin metni: panelde panelin dili;
- * terminalde İngilizcesi verilmişse terminalin dili, verilmemişse Türkçe.
+ * terminalde terminalin dili (İngilizcesi yanında ya da `SHARED_ENGLISH` içinde).
+ * İngilizcesi hiç yazılmamış metin (sunucudan gelen ad) olduğu gibi kalır.
  */
 export function useSharedText(): SharedText {
   const inPanel = useInPanel();
   const { t } = useLanguage();
   return useCallback((tr, second) => {
     if (inPanel) return panelText(tr, typeof second === 'object' ? second : undefined);
-    return typeof second === 'string' ? t(splitContext(tr).text, second) : turkishText(tr, second);
+    if (typeof second === 'string') return t(splitContext(tr).text, second);
+    return Object.hasOwn(SHARED_ENGLISH, tr) ? t(splitContext(tr).text, SHARED_ENGLISH[tr], second) : turkishText(tr, second);
   }, [inPanel, t]);
 }
-export const useSharedLocale = () => useInPanel() ? currentLocale() : 'tr-TR';
+const LOCALES: Record<PosLanguage, string> = {
+  tr: 'tr-TR', en: 'en-GB', nl: 'nl-NL', ru: 'ru-RU', uz: 'uz-Latn-UZ', pl: 'pl-PL', ro: 'ro-RO', sr: 'sr-Latn-RS', de: 'de-DE', fr: 'fr-FR', ar: 'ar-u-nu-latn', es: 'es-ES',
+};
+/** Tarih ve saatin yazılacağı yerel ayar: panelde panelin, terminalde terminalin dili. */
+export function useSharedLocale(): string {
+  const inPanel = useInPanel();
+  const { language } = useLanguage();
+  return inPanel ? currentLocale() : LOCALES[language];
+}
 
 export function localize<T extends { name: string; nameI18n?: Record<string, string> }>(items: T[], language: PosLanguage): T[] {
   return language === 'tr' ? items : items.map(i => i.nameI18n?.[language] ? { ...i, name: i.nameI18n[language] } : i);

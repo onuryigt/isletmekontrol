@@ -142,6 +142,8 @@ export interface PosSettingsValues {
   // ---- POS-5: ödeme ----
   /** Kalan sıfırlanınca adisyon kendiliğinden kapanır; kapalıysa "Adisyonu kapat" ile kapanır. */
   autoCloseOnPaid: boolean;
+  /** Nakit penceresinde hazır tutara dokununca ödeme alınır (ayrıca onay düğmesine basılmaz). */
+  cashQuickPay: boolean;
   /** Adisyonda hızlı ödeme düğmeleri (tek dokunuşla kalanın tamamı). */
   fastPayment: boolean;
   /** Ödeme ekranında tutar alanının varsayılanı: kalan tutar ya da boş. */
@@ -247,6 +249,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnDiscount: false,
   noteOnPriceChange: false,
   autoCloseOnPaid: true,
+  cashQuickPay: false,
   fastPayment: true,
   defaultPaymentAmount: 'REMAINING',
   mobileTips: false,
@@ -372,6 +375,8 @@ export interface PayButton {
   /** #RRGGBB; yoksa ekranın kendi rengi. */
   color?: string;
   wide?: true;
+  /** Ödeme ekranından başka satış ekranında, adisyonun altında da görünür. */
+  onTicket?: true;
   /** Yalnız bu kasalarda ve bu rollerde görünür; yoksa hepsinde. Görünürlüktür, yetki vermez ve kaldırmaz. */
   terminalIds?: string[];
   roleIds?: string[];
@@ -405,9 +410,9 @@ export function normalizePayButtons(raw: unknown): PayButton[] {
   };
   const look = (b: Record<string, unknown>) => {
     if (b.color != null && (typeof b.color !== 'string' || !HEX.test(b.color))) throw new SettingsError(tmsg('Renk #RRGGBB biçiminde olmalı.'));
-    if (b.wide != null && typeof b.wide !== 'boolean') throw invalid();
+    if ((b.wide != null && typeof b.wide !== 'boolean') || (b.onTicket != null && typeof b.onTicket !== 'boolean')) throw invalid();
     const terminalIds = ids(b.terminalIds), roleIds = ids(b.roleIds);
-    return { ...(b.color ? { color: (b.color as string).toUpperCase() } : {}), ...(b.wide ? { wide: true as const } : {}),
+    return { ...(b.color ? { color: (b.color as string).toUpperCase() } : {}), ...(b.wide ? { wide: true as const } : {}), ...(b.onTicket ? { onTicket: true as const } : {}),
       ...(terminalIds.length ? { terminalIds } : {}), ...(roleIds.length ? { roleIds } : {}) };
   };
   const buttons = raw.map((b: Record<string, unknown> | null) => {

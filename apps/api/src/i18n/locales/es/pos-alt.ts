@@ -883,6 +883,7 @@ const sozluk: Record<string, string> = {
   "Yazıcı bulunamadı (arşivde ya da başka şubede).": "Impresora no encontrada (archivada o en otra sucursal).",
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "El mismo grupo de opciones no puede desactivarse y activarse a la vez.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: un grupo de opciones condicional no puede seguir activo si el grupo del que depende está desactivado en esta sucursal; desactive o active ambos a la vez.",
+  "Hesap menüde gösterilmiyor.": "La cuenta no se muestra en el menú.",
 };
 
 export default sozluk;

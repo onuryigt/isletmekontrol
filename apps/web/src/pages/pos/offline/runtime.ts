@@ -1388,7 +1388,10 @@ export class OfflineRuntime {
           const dropped = droppedNotesText(e.droppedNotes);
           if (dropped) {
             void this.log.add('report', `${ticketLabel(e.ticket)}: ${dropped}`);
-            this.ui({ type: 'toast', severity: 'info', text: `${ticketLabel(e.ticket)}: ${dropped}` });
+            // Her ürünün bilgisi ayrı parça: öteki dillerde cümle cümle çevrilir.
+            const parts = (e.droppedNotes ?? []).flatMap(d => droppedNotesText([d]) ?? []);
+            const pattern = `{adisyon}: ${parts.map((_, i) => `{n${i}}`).join(' ')}`;
+            this.ui({ type: 'toast', severity: 'info', text: `${ticketLabel(e.ticket)}: ${dropped}`, words: { tr: pattern, en: pattern, vars: { adisyon: ticketLabel(e.ticket), ...Object.fromEntries(parts.map((p, i) => [`n${i}`, p])) } } });
           }
         }
         break;

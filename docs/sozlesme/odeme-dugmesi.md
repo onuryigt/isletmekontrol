@@ -35,6 +35,7 @@ Karşılanan eksik: simpra-satis-37. Sunucu hazır, ekran yapılmadı.
 - Yetki genişlemez: indirim, servis ücreti ve yöntem için kişinin kendi yetkisi aranır.
 - 400 `POS_SETTINGS_INVALID`: adımlar geçersiz ya da seçilen yöntem veya indirim kaldırılmış.
 - Görünüm (hepsi isteğe bağlı): `color` (`#RRGGBB`), `wide: true` (büyük düğme), `terminalIds` ve `roleIds` (en çok 50'şer; boş ya da yoksa herkeste görünür). Seçenekler `GET /pos/settings` → `payButtonFor: { terminals: [{ id, name, branchName }], roles: [{ id, name }] }` ile gelir; alan yoksa sunucu bilmiyor, seçenekler gösterilmez.
+- `onTicket: true`: düğme satış ekranında, adisyonun altında da görünür. Ekran, `payButtonFor.onTicket` gelmiyorsa anahtarı göstermez. Dokununca ödeme ekranı açılır, masa ödeme durumuna geçince adımlar kendiliğinden başlar; ayrı bir ödeme yolu yoktur. Beklerken kasiyer, adisyon, bağlantı ya da düğmenin tanımı değişirse adımlar başlamaz, ödeme ekranı açık kalır.
 - Başka kasaya ayrılan düğme kasanın ayarına hiç konmaz. Role göre gizlenenlerin adları `GET /pos/terminal/ops` → `closedPayButtons` ile gelir; yanıt gelene kadar `roleIds` taşıyan düğme gösterilmez. Hesap sahibi hepsini görür. Bunlar yalnız görünürlüktür, ödeme yetkisini değiştirmez.
 - Ayarı `payButtons` olmadan kaydeden eski ekran düğmeleri silmez; `null` hepsini kaldırır.
 

@@ -152,6 +152,8 @@ export class PosProfilesService {
         payButtonFor: {
           terminals: terminals.map((x) => ({ id: x.id, name: x.name, branchName: x.branch.name })),
           roles: memberRoles,
+          /** Düğme satış ekranında da gösterilebilir. */
+          onTicket: true,
         },
         /** Seçilebilen kasa dilleri. */
         languages: POS_LANGUAGES,

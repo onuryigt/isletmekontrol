@@ -124,6 +124,15 @@ describe('POS-10a çevrimdışı ayarı', () => {
   });
 });
 
+describe('hazır nakit tutarıyla ödeme', () => {
+  it('kapalı başlar; kasa ve profilde de açılabilir, açık/kapalı dışında değer almaz', () => {
+    expect(effectiveSettings({}).values.cashQuickPay).toBe(false);
+    expect(effectiveSettings({ business: { cashQuickPay: true }, terminal: { cashQuickPay: false } }).values.cashQuickPay).toBe(false);
+    expect(effectiveSettings({ profile: { cashQuickPay: true } }).values.cashQuickPay).toBe(true);
+    expect(() => normalizePartial({ cashQuickPay: 'evet' })).toThrow(SettingsError);
+  });
+});
+
 describe('ödeme düğmesinin görünümü', () => {
   const T = '1b000000-0000-4000-8000-000000000001', R = '1b000000-0000-4000-8000-000000000002';
   const button = { name: 'Nakit', steps: [{ type: 'PAY', paymentMethodId: T }] };
@@ -134,7 +143,14 @@ describe('ödeme düğmesinin görünümü', () => {
     expect(normalizePayButtons([{ ...button, color: null, wide: false, terminalIds: [], roleIds: null }])).toEqual([button]);
   });
 
-  it.each([{ color: 'red' }, { color: '#12' }, { wide: 1 }, { terminalIds: ['x'] }, { roleIds: 'x' }, { roleIds: Array(51).fill(R) }])('%j reddedilir', (over) => {
+  it('satış ekranında da gösterme işareti yalnız açıkken saklanır ve kasaya iner', () => {
+    const [shown] = normalizePayButtons([{ ...button, onTicket: true }]);
+    expect(shown).toEqual({ ...button, onTicket: true });
+    expect(payButtonsAt([shown], T)).toEqual([shown]);
+    expect(normalizePayButtons([{ ...button, onTicket: false }])).toEqual([button]);
+  });
+
+  it.each([{ color: 'red' }, { color: '#12' }, { wide: 1 }, { onTicket: 'evet' }, { terminalIds: ['x'] }, { roleIds: 'x' }, { roleIds: Array(51).fill(R) }])('%j reddedilir', (over) => {
     expect(() => normalizePayButtons([{ ...button, ...over }])).toThrow(SettingsError);
   });
 

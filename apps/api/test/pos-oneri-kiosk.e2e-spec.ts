@@ -88,6 +88,20 @@ describe('QR ve kioskta öneri, kiosk ayarları', () => {
     expect((await a.api.get('/pos/menu').query({ businessId: a.businessId }).expect(200)).body).toMatchObject({ suggestionLimit: 5 });
   });
 
+  it('kasa menüsünde ürünün önerileri sırasıyla gelir; şubede satılmayan öneri ve önerisiz ürün yazılmaz', async () => {
+    const till = async () => (await a.t.get('/pos/menu/terminal').expect(200)).body as { version: string; items: { id: string; suggestedItemIds?: string[] }[] };
+    const before = await till();
+    expect(before.items.every((i) => !('suggestedItemIds' in i))).toBe(true);
+    await suggest([id.cola, id.ayran, id.tea]);
+    await a.api.put(`/pos/menu/items/${id.ayran}/branches/${a.branchId}`).send({ available: false }).expect(200);
+    const after = await till();
+    expect(after.version).not.toBe(before.version);
+    expect(after.items.find((i) => i.id === id.burger)?.suggestedItemIds).toEqual([id.cola, id.tea]);
+    expect(after.items.filter((i) => 'suggestedItemIds' in i)).toHaveLength(1);
+    await a.api.put(`/pos/menu/items/${id.ayran}/branches/${a.branchId}`).send({ available: true }).expect(200);
+    await suggest([]);
+  });
+
   it('en çok 5 öneri sırasıyla QR ve kiosk menüsünde döner; kurala aykırı liste yazılmaz', async () => {
     const five = [id.tea, id.cola, id.ayran, id.water, id.cake];
     await suggest(five);

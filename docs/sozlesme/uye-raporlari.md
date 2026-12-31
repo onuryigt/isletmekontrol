@@ -143,7 +143,9 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 
 ## Paket ve hediye kartı hareketleri
 
-`GET /loyalty/activity?businessId=…&branchId=&memberId=&type=&from=&to=&limit=100&offset=0`. Süzgeçler isteğe bağlıdır; aralık verilmezse son 30 gün. Yetki `LOYALTY_MANAGE`; şube yetkilisi yalnız kendi şubelerini görür.
+`GET /loyalty/activity?businessId=…&branchId=&memberId=&q=&type=&from=&to=&limit=100&offset=0`. Süzgeçler isteğe bağlıdır; aralık verilmezse son 30 gün. Yetki `LOYALTY_MANAGE`; şube yetkilisi yalnız kendi şubelerini görür.
+
+`q` üyenin adında (büyük-küçük ve Türkçe harf ayrılmaz), telefonunda ya da kart kodunda arar, en çok 60 karakter; aynı süzgeç `GET /loyalty/transactions` ucunda da var. `GET /loyalty/scope` yanıtında `movementSearch: true` yoksa sunucu eskidir, arama gösterilmez.
 
 | `type` | Satır |
 |---|---|

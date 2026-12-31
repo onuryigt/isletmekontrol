@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
-import { setLanguage } from '../../../i18n';
+import { LanguageScope } from '../terminalLanguage';
 import { CourierShifts } from './CourierShifts';
 import type { Board, Client } from './types';
 
@@ -27,7 +27,7 @@ function start(first: object, after: object = first, answer: object | Error = cl
     return <CourierShifts board={data} api={api} courier={false} membershipId="yonetici" visible stale={false}
       onFatal={() => false} readLatest={async () => { setData(latest); return latest; }} {...props} />;
   }
-  render(<Till />);
+  render(<LanguageScope.Provider value={{ id: '', languages: ['tr', 'en', 'de'] }}><Till /></LanguageScope.Provider>);
   return { post, show: (next: object) => act(() => show(next)) };
 }
 const title = () => screen.getByRole('heading', { name: 'Kurye vardiyaları' });
@@ -41,7 +41,7 @@ async function handOver(user = userEvent.setup()) {
   return user;
 }
 
-afterEach(() => setLanguage('tr', { remember: false }));
+afterEach(() => localStorage.removeItem('ik.pos.language'));
 
 it('olağan devirde alınan tutarı kısa bir satırla doğrular', async () => {
   start(board, { ...board, couriers: [] });
@@ -162,10 +162,10 @@ it('onay açıkken kurye listeden çıksa da aynı nakit devredilir', async () =
 });
 
 it.each([
-  ['en', 'Hand over cash and close', 'Confirm handover', /Deniz’s shift cash .*150.50.* was already collected/],
+  ['en', 'Hand over cash and close', 'Confirm handover', /cash from Deniz’s shift .*150.50.* was already taken over/],
   ['de', 'Bargeld übergeben und schließen', 'Übergabe bestätigen', /bereits/],
 ] as const)('devir yazıları seçilen dilde görünür (%s)', async (language, open, confirm, done) => {
-  await setLanguage(language, { remember: false });
+  localStorage.setItem('ik.pos.language', language);
   start(board, { ...board, couriers: [] }, { ...closed, alreadyClosed: true });
   fireEvent.click(screen.getByRole('button', { name: open }));
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: confirm }));

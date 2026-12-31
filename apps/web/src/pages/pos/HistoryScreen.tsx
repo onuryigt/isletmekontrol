@@ -51,7 +51,7 @@ import { fmtNumber, fmtRecordedMoney, recordedCurrency } from '../../lib/format'
 import { branchTime, type ReceiptDetail, type ReceiptFilter, type ReceiptPage, type ReceiptRow, defaultFilter, diffBadge, filterToQuery, itemsText } from '../../lib/posD1a';
 import { SALE_MARKS, searchAmount } from '../../lib/saleSearch';
 import { useOskField } from './OnScreenKeyboard';
-import { useLanguage } from './terminalLanguage';
+import { useLanguage, useSharedLocale } from './terminalLanguage';
 
 type Say = ReturnType<typeof useLanguage>['t'];
 import { childRows } from './TicketPanel';
@@ -67,10 +67,10 @@ export interface HistoryOptions {
   methods: { id: string; name: string }[];
 }
 
-const dateTime = (iso: string | null, timeZone?: string) => {
+const dateTime = (iso: string | null, timeZone: string | undefined, locale: string) => {
   if (!iso) return '—';
   const d = new Date(iso);
-  return `${d.toLocaleDateString('tr-TR', { timeZone, day: '2-digit', month: '2-digit' })} ${branchTime(iso, timeZone)}`;
+  return `${d.toLocaleDateString(locale, { timeZone, day: '2-digit', month: '2-digit' })} ${branchTime(iso, timeZone)}`;
 };
 
 interface ReceiptActions {
@@ -352,6 +352,7 @@ const tableText = (r: ReceiptRow, tr: Say) => (r.tableName ? `${r.areaName ? `${
 
 function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: ReceiptRow[]; onOpen(id: string): void }) {
   const { t: tr } = useLanguage();
+  const locale = useSharedLocale();
   const ds = useDs();
   const num = { textAlign: 'right' as const, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' as const };
   return (
@@ -394,7 +395,7 @@ function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
               )}
             </TableCell>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>
-              {dateTime(r.closedAt, timeZone)}
+              {dateTime(r.closedAt, timeZone, locale)}
               <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
                 {r.closedByName ?? ''}
               </Typography>
@@ -423,6 +424,7 @@ function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
 
 function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: ReceiptRow[]; onOpen(id: string): void }) {
   const { t: tr } = useLanguage();
+  const locale = useSharedLocale();
   const ds = useDs();
   return (
     <Stack component="ul" spacing={1} aria-label={tr('Önceki adisyonlar', 'Previous tickets')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -446,7 +448,7 @@ function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
             {itemsText(r.items) || '—'}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            {dateTime(r.closedAt, timeZone)} · {r.closedByName ?? ''} · {tr('ürün', 'items')} {fmtRecordedMoney(r.productTotal, r.currency)} · {tr('ödeme', 'payment')} {fmtRecordedMoney(r.paymentTotal, r.currency)}
+            {dateTime(r.closedAt, timeZone, locale)} · {r.closedByName ?? ''} · {tr('ürün', 'items')} {fmtRecordedMoney(r.productTotal, r.currency)} · {tr('ödeme', 'payment')} {fmtRecordedMoney(r.paymentTotal, r.currency)}
             {r.paymentNames.length ? ` (${r.paymentNames.join(', ')})` : ''}
           </Typography>
           <Button size="small" sx={{ display: 'block', mt: 0.5, minHeight: 44 }} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} aria-label={tr('Adisyon #{n} ayrıntısı', 'Details of ticket #{n}', { n: r.number })}>
@@ -538,10 +540,11 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
   };
   const ds = useDs();
   const { t: tr, language } = useLanguage();
+  const locale = useSharedLocale();
   const entered = (lineId: string) => {
     const e = d.entries?.find((x) => x.lineId === lineId);
     if (!e) return null;
-    const time = dateTime(e.at, timeZone) + (e.deviceTime ? ` (${tr('cihaz saati', 'device time')})` : '');
+    const time = dateTime(e.at, timeZone, locale) + (e.deviceTime ? ` (${tr('cihaz saati', 'device time')})` : '');
     const round = e.round && (language === 'tr' ? `${e.round}. sipariş` : `${tr('Sipariş', 'Order')} ${e.round}`);
     return (
       <Typography variant="caption" component="p" sx={{ pl: 1.5, color: ds.ink3 }}>
@@ -632,9 +635,9 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
       </Box>
 
       <Section title={tr('Açan ve kapatan', 'Opened and closed by')}>
-        {row(tr('Açan', 'Opened by'), `${d.openedByName} · ${dateTime(d.openedAt, timeZone)}`)}
+        {row(tr('Açan', 'Opened by'), `${d.openedByName} · ${dateTime(d.openedAt, timeZone, locale)}`)}
         {d.waiterName && d.waiterName !== d.openedByName && row(tr('Garson', 'Waiter'), d.waiterName)}
-        {row(d.status === 'CANCELLED' ? tr('İptal eden', 'Cancelled by') : tr('Kapatan', 'Closed by'), `${d.closedByName ?? '—'} · ${dateTime(d.closedAt, timeZone)}`)}
+        {row(d.status === 'CANCELLED' ? tr('İptal eden', 'Cancelled by') : tr('Kapatan', 'Closed by'), `${d.closedByName ?? '—'} · ${dateTime(d.closedAt, timeZone, locale)}`)}
         {d.terminalName && row(tr('Terminal', 'Terminal'), d.terminalName)}
       </Section>
 

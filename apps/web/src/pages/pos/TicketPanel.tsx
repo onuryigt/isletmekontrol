@@ -2,6 +2,7 @@ import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import { PaidOpenWarning } from './PaidOpenWarning';
 import { terminalDuration, useLanguage } from './terminalLanguage';
+import ReplayIcon from '@mui/icons-material/Replay';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -13,9 +14,10 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import { methodKeys, branchTime } from '../../lib/posD1a';
-import { minutesSince } from '../../lib/posFloor';
+import { minutesSince, type PayButton } from '../../lib/posFloor';
+import { payButtonSx } from '../../lib/payButtonLook';
 import { repeatedPayment } from './payment/paymentModel';
-import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
+import type { SaleItem, SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
 import { LineAmount, LineBadges, lineOpsText, RemovedList, SelectedPromotions, SentMark, TotalsBreakdown } from './TicketOpsView';
@@ -33,6 +35,23 @@ export function shortcutMethods(methods: Method[]): { cash?: Method; card?: Meth
 
 
 const NO_LINES: ViewLine[] = [];
+
+/** Son gönderilen siparişi tek dokunuşla yeniden sepete koyar; göndermek ayrı adımdır. */
+export function RepeatRound({ text, disabled, onRepeat }: { text: string; disabled?: boolean; onRepeat(): void }) {
+  const { t } = useLanguage();
+  const ds = useDs();
+  const ring = useFocusRing();
+  return (
+    <Box sx={{ px: 'var(--pad)', py: 1 }}>
+      <Button fullWidth variant="outlined" color="inherit" startIcon={<ReplayIcon />} disabled={disabled} onClick={onRepeat}
+        aria-label={t('Bir tur daha: {items}', 'Same again: {items}', { items: text })}
+        sx={{ minHeight: 48, justifyContent: 'flex-start', borderColor: ds.line2, textAlign: 'start', ...ring }}>
+        <Box component="span" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{t('Bir tur daha', 'Same again')}</Box>
+        <Box component="span" sx={{ ml: 1, color: ds.ink2, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</Box>
+      </Button>
+    </Box>
+  );
+}
 
 export function TicketPanel({
   awaitingPrices,
@@ -76,7 +95,7 @@ export function TicketPanel({
   onCloseTicket,
   timeZone, currency, orderType, onSplit,
   onPromotions,
-  pendingLines,
+  pendingLines, payButtons, onPayButton, suggestions, onSuggest, round, onRepeatRound,
 }: {
   awaitingPrices?: boolean;
   ticket: TicketView | null;
@@ -98,6 +117,15 @@ export function TicketPanel({
   /** Kg kaleminin miktar penceresi. */
   onEditQuantity?(line: ViewLine): void;
   onPay(method: Method): void;
+  /** Seçili kalemin yanında önerilen ürünler. */
+  suggestions?: SaleItem[];
+  /** Son gönderilen siparişin özeti; doluysa "Bir tur daha" çıkar. */
+  round?: string | null;
+  onRepeatRound?(): void;
+  onSuggest?(item: SaleItem): void;
+  /** Satış ekranında da gösterilen özel ödeme düğmeleri; `disabled` kapalıysa nedeni. */
+  payButtons?: { button: PayButton; disabled: string | null }[];
+  onPayButton?(button: PayButton): void;
   onCustomer(): void;
   onLoyalty?(): void;
   onHold(): void;
@@ -355,6 +383,8 @@ export function TicketPanel({
       </Box>}
 
       <Box sx={{ flex: 1, minHeight: { xs: 120, md: 128 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', mx: 'calc(-1 * var(--pad))' }}>
+        {/* Listenin başında: kısa ekranda da kaydırmadan görünür. */}
+        {!!round && onRepeatRound && !locked && !settled && selectedTab !== 'basket' && <RepeatRound text={round} disabled={busy} onRepeat={onRepeatRound} />}
         {shown.length ? (
           <TicketLines
             currency={currency}
@@ -385,6 +415,16 @@ export function TicketPanel({
       </Box>
 
       </Box>
+      {/* Adisyonla ödeme arasında durur: ürün ızgarası da ödeme düğmeleri de yerinden oynamaz. */}
+      {!!suggestions?.length && onSuggest && !locked && !settled && <Stack direction="row" alignItems="center" gap={0.75} role="group" aria-label={t('Yanında önerilenler', 'Goes well with')}
+        sx={{ flexShrink: 0, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 0.75, borderTop: `1px solid ${ds.line}`, overflowX: 'auto' }}>
+        {suggestions.map(item => <Button key={item.id} color="inherit" disabled={busy} onClick={() => onSuggest(item)}
+          aria-label={t('{item} ekle, {price}', 'Add {item}, {price}', { item: item.name, price: fmtMoney(item.price, currency) })}
+          sx={{ minHeight: 44, px: 1.5, flexShrink: 0, maxWidth: '70%', borderRadius: '9999px', bgcolor: ds.surface2, fontWeight: 600, fontSize: 14, lineHeight: 1.2, ...ring }}>
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>+ {item.name}</Box>
+          <Box component="span" sx={{ ml: 0.75, color: ds.ink2, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(item.price, currency)}</Box>
+        </Button>)}
+      </Stack>}
       <Box sx={{ flexShrink: 0, containerName: 'checkout', containerType: 'inline-size',
         '& .MuiButton-root': { borderRadius: '9999px', lineHeight: 1.2 },
         mx: 'calc(-1 * var(--pad))', px: 'var(--pad)',
@@ -437,6 +477,17 @@ export function TicketPanel({
             disabled={!ticket?.id || !hasLines || historyConflict || busy || locked || (!!offlineHint && !offlineSplit) || !!payBlocked}
             aria-description={offlineSplit ? t('Kalanı eşit böl ve nakit al', 'Split the balance into equal cash payments') : undefined}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2, fontWeight: 700, fontSize: 15 }}>{t('Böl', 'Split')}</Button>}
+        </Stack>}
+        {canPay && !settled && !!payButtons?.length && onPayButton && <Stack direction="row" gap={0.75}
+          /* Çok düğme sepeti örtmesin: iki sıradan fazlası kendi içinde, kısa ekranda tek sıra yana kayar. */
+          sx={{ mb: 1, flexWrap: 'wrap', maxHeight: { md: 132 }, overflowY: { md: 'auto' },
+            '@media (max-height: 700px)': { flexWrap: 'nowrap', overflowX: 'auto', '&& > button': { flex: '0 0 auto', minWidth: 96, minHeight: 48, maxWidth: '70%', fontSize: 15 } } }}>
+          {payButtons.map(({ button, disabled }) => <Button key={button.name} variant="outlined" color="inherit" onClick={() => onPayButton(button)}
+            disabled={!ticket?.id || !hasLines || historyConflict || busy || locked || !!payBlocked || !!offlineHint || !!disabled || pending > 0 || remaining === 0}
+            aria-description={disabled ?? undefined}
+            sx={{ borderColor: ds.line2, borderRadius: '8px', fontWeight: 700, fontSize: 15, ...payButtonSx(button), ...ring, px: 1, minWidth: 96, flex: button.wide ? '1 0 100%' : '1 1 0', maxWidth: '100%', overflowWrap: 'anywhere' }}>
+            {button.name}
+          </Button>)}
         </Stack>}
         {sendHint && <Typography id={sendHintId} variant="body2" sx={{ color: ds.warn, mb: 1 }}>{sendHint}</Typography>}
         <Stack direction="row" gap={1.25} sx={{ '& > *': { flex: 1, minWidth: 0 }, '& > :last-child:not(:first-of-type)': { flex: 1.5 } }}>

@@ -176,6 +176,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
 
   // ---- POS-4b: sürükle-bırak ----
   type Spot = { table: FloorTable; area: FloorArea };
+  const dropLabel = (mark: DropMark | null) => mark === 'MOVE_TABLE' ? tr('Taşı', 'Move') : mark === 'MERGE' ? tr('Birleştir', 'Merge') : tr('Olmaz', 'Not possible');
   const [drag, setDrag] = useState<{ from: Spot; x: number; y: number; over: Spot | null; mark: DropMark | null } | null>(null);
   const dragRef = useRef(drag);
   dragRef.current = drag;
@@ -524,7 +525,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
         </Dialog>
       )}
       <Box role="status" aria-live="polite" sx={srOnly}>
-        {drag ? `${drag.from.table.name} sürükleniyor${drag.over && drag.over.table.id !== drag.from.table.id ? `; ${drag.over.table.name}: ${drag.mark === 'MOVE_TABLE' ? 'bırakınca taşınır' : drag.mark === 'MERGE' ? 'bırakınca birleştirilir' : 'buraya bırakılamaz'}` : ''}` : ''}
+        {drag ? `${tr('{masa} sürükleniyor', 'Dragging {masa}', { masa: drag.from.table.name })}${drag.over && drag.over.table.id !== drag.from.table.id ? `; ${drag.over.table.name}: ${dropLabel(drag.mark)}` : ''}` : ''}
       </Box>
       {drag && (
         <Box
@@ -532,7 +533,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
           sx={{ position: 'fixed', left: drag.x + 14, top: drag.y + 14, zIndex: 1500, pointerEvents: 'none', px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.button, color: ds.buttonText, fontWeight: 700, fontSize: 14, boxShadow: '0 6px 20px rgba(0,0,0,.25)', whiteSpace: 'nowrap' }}
         >
           {drag.from.table.name}
-          {drag.over && drag.over.table.id !== drag.from.table.id ? ` → ${drag.over.table.name} · ${drag.mark === 'MOVE_TABLE' ? 'Taşı' : drag.mark === 'MERGE' ? 'Birleştir' : 'Olmaz'}` : ''}
+          {drag.over && drag.over.table.id !== drag.from.table.id ? ` → ${drag.over.table.name} · ${dropLabel(drag.mark)}` : ''}
         </Box>
       )}
       {settings.showOpenTickets && !narrow && (

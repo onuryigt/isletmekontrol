@@ -2,7 +2,7 @@ import { answerLost } from '../../../lib/safePost';
 import { ApiError } from '../../../api/client';
 import { BusyState } from './BusyState';
 import { CourierShifts } from './CourierShifts';
-import { useLanguage } from '../terminalLanguage';
+import { type Say, useLanguage, useSharedText } from '../terminalLanguage';
 import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { FiscalBoundary, FiscalTools } from '../FiscalTools';
@@ -15,15 +15,15 @@ import { kgText } from '../../../lib/posCatalog';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { errorCode, approvalRequest, type ApprovalRequest } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
+import { reasonLabel } from '../reasonLabel';
 import { newOpId, type PosApi } from '../posApi';
 import { MarketplaceSync, MarketplaceWatch } from './MarketplaceSync';
 import { OrderForm } from './OrderForm';
-import { t } from '../../../i18n';
 import { Detail, useBoard, useRead } from './shared';
 import { actions, carriers, panelPath, type Board, type Inbox, type Order } from './types';
 
 import { timeOf } from '../../../lib/format';
-import { PhoneNotices, TableCalls, kinds, type PhoneNotice } from './CallBadge';
+import { PhoneNotices, TableCalls, callText, type PhoneNotice } from './CallBadge';
 type Props = { api: PosApi; onFatal: (e: unknown) => boolean };
 function ring() {
   if (!window.AudioContext) return;
@@ -49,6 +49,8 @@ function ring() {
 
 export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, headerCalls, children, watchMarketplace = false, onOrderBell = ring }: { headerCalls?: boolean; onClaim?(busy: boolean): void; watchMarketplace?: boolean; children?: React.ReactNode; onPhone?: (phone: string) => void; phoneBusy?: boolean; onOrderBell?: () => void } & Props) {
   const { data, refresh, tryRefresh, setError, error } = useRead<Inbox>(api.delivery, '/inbox', 5000, onFatal);
+  const { t: tr } = useLanguage();
+  const t = useSharedText();
   const seen = useRef(new Set<string>());
   const [incoming, setIncoming] = useState<string[]>([]);
   useEffect(() => {
@@ -157,9 +159,9 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
   const visible = !!(notices.length || data?.requests?.length || (onPhone && (data?.tables.length || missed.length || error)));
   function phoneActions(id: string, phone: string) {
     return <>
-      <button disabled={phoneBusy || claiming} onClick={() => answer('/answer/' + id, {}, { id, phone })}>Müşteriyi ara</button>
-      {phoneBusy && <small>Önce açık siparişi tamamlayın veya kapatın.</small>}
-      <button disabled={claiming} onClick={() => answer('/answer/' + id, {}, { id })}>Çağrıyı kapat</button>
+      <button disabled={phoneBusy || claiming} onClick={() => answer('/answer/' + id, {}, { id, phone })}>{tr('Müşteriyi ara', 'Find customer')}</button>
+      {phoneBusy && <small>{tr('Önce açık siparişi tamamlayın veya kapatın.', 'Finish or close the open order first.')}</small>}
+      <button disabled={claiming} onClick={() => answer('/answer/' + id, {}, { id })}>{tr('Çağrıyı kapat', 'Dismiss call')}</button>
     </>;
   }
   return <TableCalls.Provider value={active}>
@@ -168,12 +170,12 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
     <OpenDeliveryCount.Provider value={data?.orderBellIds?.filter(id => !data.requests?.some(r => r.id === id)).length ?? 0}>
       <PhoneNotices.Provider value={header}>{children}</PhoneNotices.Provider>
     </OpenDeliveryCount.Provider>
-    {visible && <aside className="p7 stack delivery-notices" aria-label="Servis çağrıları" style={onPhone ? { padding: 0 } : { position: 'fixed', bottom: 8, right: 8, zIndex: 1100, maxWidth: '95vw', maxHeight: '35vh', overflow: 'auto' }}>
+    {visible && <aside className="p7 stack delivery-notices" aria-label={tr('Servis çağrıları', 'Service calls')} style={onPhone ? { padding: 0 } : { position: 'fixed', bottom: 8, right: 8, zIndex: 1100, maxWidth: '95vw', maxHeight: '35vh', overflow: 'auto' }}>
       {error && <p role="alert">{error}</p>}
       {notices.map(c => <div key={c.id} role="status" className="row card flash">
-        <strong>{c.table ? c.table + ' · ' : ''}{kinds[c.kind]} {c.phone && (onPhone ? c.phone : '••• ' + c.phone.slice(-4))}</strong>
-        {c.phone ? onPhone ? phoneActions(c.id, c.phone) : <a href="/satis/paket">Paket servise git</a>
-          : <button onClick={() => answer('/answer/' + c.id)}>Yanıtla</button>}
+        <strong>{c.table ? c.table + ' · ' : ''}{callText(c, tr)} {c.phone && (onPhone ? c.phone : '••• ' + c.phone.slice(-4))}</strong>
+        {c.phone ? onPhone ? phoneActions(c.id, c.phone) : <a href="/satis/paket">{tr('Paket servise git', 'Go to delivery')}</a>
+          : <button onClick={() => answer('/answer/' + c.id)}>{tr('Yanıtla', 'Answer')}</button>}
       </div>)}
       {onPhone && missed.length > 0 && <details>
         <summary>{t('Çağrı kaydı')} ({missed.length})</summary>
@@ -188,15 +190,18 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
         {(r.lines ?? [{ ...r.selection, name: r.name, saleUnit: undefined, componentText: undefined }]).map((l, i) => <span key={i}>
           {l.saleUnit === 'KG' ? kgText(l.quantity) + ' kg' : l.quantity} × {l.name} {l.note}
           {l.componentText && <small> · {l.componentText}</small>}
-        </span>)} · Onay bekliyor
-        <button onClick={() => answer('/qr/' + r.id, { approve: true })}>Onayla ve gönder</button>
-        <button onClick={() => answer('/qr/' + r.id, { approve: false })}>Reddet</button>
+        </span>)} · {t('Onay bekliyor')}
+        <button onClick={() => answer('/qr/' + r.id, { approve: true })}>{tr('Onayla ve gönder', 'Approve and send')}</button>
+        <button onClick={() => answer('/qr/' + r.id, { approve: false })}>{tr('Reddet', 'Reject')}</button>
       </div>)}
-      {onPhone && data && data.tables.length > 0 && <details className="bell-demo"><summary>Wi-Fi zili denemesi</summary><div className="row">
+      {onPhone && data && data.tables.length > 0 && <details className="bell-demo"><summary>{tr('Wi-Fi zili denemesi', 'Wi-Fi bell test')}</summary><div className="row">
         {data.tables.map(t => <button key={t.id} onClick={() => answer('/bell/' + t.id)}>{t.name}</button>)}</div></details>}
     </aside>}
   </TableCalls.Provider>;
 }
+
+/** Platformun hazır sebebi "Getir · Kurye bulunamadı" biçiminde de gelir. */
+const deliveryReason = (reason: string, tr: Say) => reason.split(' · ').map(part => reasonLabel(part, tr)).join(' · ');
 
 function inactiveTicket(o: Order) {
   return o.ticketStatus === 'MERGED' || o.ticketStatus === 'CANCELLED';
@@ -310,6 +315,8 @@ function useDeliveries(client: PosApi['delivery'], membershipId: string, termina
 }
 
 function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { readLatest(): Promise<Board | undefined>; deliveries: ReturnType<typeof useDeliveries>; o: Order; b: Board; refresh: () => Promise<void> } & Props) {
+  const { t: tr } = useLanguage();
+  const t = useSharedText();
   const [minutes, setMinutes] = useState('');
   const activeShifts = b.couriers.filter(c => !c.closedAt && b.staff?.some(m => m.membershipId === c.membershipId));
   // A sole eligible driver is suggested when the order opens. If availability
@@ -360,7 +367,7 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
   const allowed = o.remoteCancelled ? o.nextActions.filter(a => a === 'cancel' || a === 'reject' || (a === 'fail' && ['HANDOVER', 'ARRIVED'].includes(o.status)))
     : inactiveTicket(o) ? o.nextActions.filter(a => a !== 'deliver') : o.nextActions;
   const receipt = o.courierReceipt;
-  const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
+  const callLabel = receipt?.status === 'PENDING' ? tr('Kurye durumunu sorgula', 'Check courier status') : receipt?.status === 'REJECTED' ? tr('Yeniden kurye çağır', 'Call courier again') : t(actions.call);
   const own = isLocalOrder(o);
   const missingReply = own ? t('Teslimat yanıtı alınamadı. Müşteriden tekrar ödeme almayın.') : t('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.');
   async function checkDelivery() {
@@ -379,7 +386,7 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     if (['reject', 'cancel', 'fail'].includes(action) && !reason.trim() && rejection.current) {
       rejection.current.open = true;
       rejection.current.querySelector('summary')?.focus();
-      setError('Önce işlem nedenini seçin.');
+      setError(tr('Önce işlem nedenini seçin.', 'Choose the reason first.'));
       return;
     }
     if (o.remoteCancelled && !confirmed && !pin) {
@@ -419,8 +426,8 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
       }
       if (action === 'deliver' && e instanceof ApiError && e.status === 409 && e.code === 'DRAWER_REQUIRED') {
         const reason = (e.details as { reason?: string } | undefined)?.reason;
-        if (reason === 'EXPIRED') return setError('Kasa süresi doldu. Kurye nakdini devralıp gün sonunu tamamlayın. Yeni kasayı açtıktan sonra teslimatı kaydedin.');
-        if (reason === 'NOT_OPENED') return setError('Yeni kasayı açın ve ardından teslimatı kaydedin.');
+        if (reason === 'EXPIRED') return setError(tr('Kasa süresi doldu. Kurye nakdini devralıp gün sonunu tamamlayın. Yeni kasayı açtıktan sonra teslimatı kaydedin.', 'The till session expired. Take over the courier cash and finish the day end. Record the delivery after opening the new till.'));
+        if (reason === 'NOT_OPENED') return setError(tr('Yeni kasayı açın ve ardından teslimatı kaydedin.', 'Open the new till, then record the delivery.'));
       }
       if (action === 'deliver' && ['FISCAL_UNAVAILABLE', 'FISCAL_DEPARTMENT'].includes(errorCode(e) ?? '')) return setReceiptError({ scope, message: errorText(e) });
       if (errorCode(e) === 'POS_DELIVERY_RECEIPT') return setReceiptError({ scope, message: errorText(e) });
@@ -437,52 +444,52 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
       <p role="alert">{missingReply}</p>
       <Button disabled={working} onClick={checkDelivery}>{own ? t('Durumu sorgula') : t('Fişi kontrol ettim, durumu sorgula')}</Button>
     </> : delivery && <p role="status">{delivery === 'sending' ? t('Gönderiliyor…') : t('İşlem tamamlandı')}</p>}
-    {o.remoteCancelled && !allowed.length && <p className="warn">Kasada işlem yapılamıyor. Şube yöneticisine başvurun.</p>}
+    {o.remoteCancelled && !allowed.length && <p className="warn">{tr('Kasada işlem yapılamıyor. Şube yöneticisine başvurun.', 'No action is possible at the till. Ask the branch manager.')}</p>}
     {!delivery && !o.remoteCancelled && o.ticketId && canDocument && <FiscalTools key={o.ticketId} id={o.ticketId} open={o.ticketStatus === 'OPEN'} />}
-    {b.branch.requireMinutes && allowed.includes('approve') && <label>Hazırlama süresi
-      <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">Süre seçin</option>
-        {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
+    {b.branch.requireMinutes && allowed.includes('approve') && <label>{tr('Hazırlama süresi', 'Preparation time')}
+      <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">{tr('Süre seçin', 'Choose a time')}</option>
+        {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{tr('{n} dk', '{n} min', { n })}</option>)}</select></label>}
     {!o.remoteCancelled && receipt && (o.status !== 'CANCELLED' || receipt.status === 'CANCELLED') && <p role="status">
-      <strong>{carriers[o.courier] ?? o.courier}</strong> · {receipt.status === 'PENDING'
-        ? 'Yanıt bekleniyor. Yeni çağrı açmadan durumu sorgulayın.'
-        : receipt.status === 'REJECTED' ? 'Kurye talebi reddedildi. Sipariş hazır.'
-        : receipt.status === 'CANCELLED' ? 'Kurye çağrısı iptal edildi.'
-        : 'Çağrı onaylandı.'} {receipt.reference}
+      <strong>{t(carriers[o.courier] ?? o.courier)}</strong> · {receipt.status === 'PENDING'
+        ? tr('Yanıt bekleniyor. Yeni çağrı açmadan durumu sorgulayın.', 'Waiting for a reply. Check the status before making a new call.')
+        : receipt.status === 'REJECTED' ? tr('Kurye talebi reddedildi. Sipariş hazır.', 'The courier request was rejected. The order is ready.')
+        : receipt.status === 'CANCELLED' ? tr('Kurye çağrısı iptal edildi.', 'The courier call was cancelled.')
+        : tr('Çağrı onaylandı.', 'The call was accepted.')} {receipt.reference}
     </p>}
-    {b.branch.assign !== false && allowed.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>Kurye ata</legend>
+    {b.branch.assign !== false && allowed.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>{tr('Kurye ata', 'Assign courier')}</legend>
       {b.acceptsZones && !!activeShifts.length && <button disabled={busy || !eligible.length}
-        aria-pressed={!!automatic} onClick={() => setShift('auto')}>Otomatik ata</button>}
+        aria-pressed={!!automatic} onClick={() => setShift('auto')}>{tr('Otomatik ata', 'Assign automatically')}</button>}
       {activeShifts.map(c => <button key={c.id} disabled={busy || !!c.full} aria-pressed={selectedShift?.id === c.id} onClick={() => setShift(c.id)}>
-        {c.name} · {c.active} aktif · Bugün {c.daily}{c.full && ' · Dolu'}</button>)}
-      {!activeShifts.length && 'Önce kurye vardiyası açın.'}
+        {tr('{name} · {active} aktif · Bugün {daily}', '{name} · {active} active · Today {daily}', { name: c.name, active: c.active, daily: c.daily })}{c.full && ' · ' + tr('Dolu', 'Full')}</button>)}
+      {!activeShifts.length && tr('Önce kurye vardiyası açın.', 'Open a courier shift first.')}
     </fieldset>}
-    {allowed.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <details ref={rejection}><summary>İptal ve ret nedeni</summary><label>Ret, iptal veya başarısız teslim sebebi
-      <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">Sebep seçin</option>{o.reasons.map(r => <option key={r}>{r}</option>)}</select>
-      </label>{own && <NoteKeyboard value={reason} onChange={setReason} label="Serbest açıklama" maxLength={200}><input placeholder="Diğer neden" aria-label="Serbest açıklama" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></NoteKeyboard>}</details>}
+    {allowed.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <details ref={rejection}><summary>{tr('İptal ve ret nedeni', 'Cancellation and rejection reason')}</summary><label>{tr('Ret, iptal veya başarısız teslim sebebi', 'Reason for rejection, cancellation or failed delivery')}
+      <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">{tr('Sebep seçin', 'Choose a reason')}</option>{o.reasons.map(r => <option key={r} value={r}>{deliveryReason(r, tr)}</option>)}</select>
+      </label>{own && <NoteKeyboard value={reason} onChange={setReason} label={tr('Serbest açıklama', 'Free text')} maxLength={200}><input placeholder={tr('Diğer neden', 'Other reason')} aria-label={tr('Serbest açıklama', 'Free text')} value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></NoteKeyboard>}</details>}
     <div className="row">{allowed.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && assigning && !selectedShift && !automatic)} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
-      {a === 'call' ? (selectedShift ? callLabel + ' · ' + selectedShift.name : automatic ? callLabel + ' · Otomatik' : callLabel) : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? 'Yola çıkar' : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
+      {a === 'call' ? (selectedShift ? callLabel + ' · ' + selectedShift.name : automatic ? callLabel + ' · ' + tr('Otomatik', 'Automatic') : callLabel) : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? tr('Yola çıkar', 'Send out') : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? tr("Getir'e teslim ettim", 'Handed to Getir') : t(actions[a])}
     </button>)}</div>
     {error && <p role="alert">{error}</p>}
-    {!!confirm && <Dialog open onClose={() => setConfirm('')} aria-label="Yerel kaydı kapat">
-      <DialogTitle>#{o.number} · {actions[confirm]}</DialogTitle>
+    {!!confirm && <Dialog open onClose={() => setConfirm('')} aria-label={tr('Yerel kaydı kapat', 'Close local record')}>
+      <DialogTitle>#{o.number} · {t(actions[confirm])}</DialogTitle>
       <DialogContent>
-        Platform siparişi zaten iptal etti. Yalnızca kasadaki sipariş kaydı kapanacak. Platforma tekrar iptal gönderilmeyecek.
-        {confirm === 'cancel' && receipt?.status === 'ACCEPTED' && <p>Aktif kurye çağrısı için iptal istenecek.</p>}
-        <p>Kurye ve ödeme durumunu ayrıca kontrol edin.</p>
-        <p>İşlem nedeni · {reason}</p>
+        {tr('Platform siparişi zaten iptal etti. Yalnızca kasadaki sipariş kaydı kapanacak. Platforma tekrar iptal gönderilmeyecek.', 'The platform already cancelled the order. Only the order record at the till will close. No cancellation will be sent to the platform again.')}
+        {confirm === 'cancel' && receipt?.status === 'ACCEPTED' && <p>{tr('Aktif kurye çağrısı için iptal istenecek.', 'Cancellation will be requested for the active courier call.')}</p>}
+        <p>{tr('Kurye ve ödeme durumunu ayrıca kontrol edin.', 'Also check the courier and payment status.')}</p>
+        <p>{tr('İşlem nedeni', 'Reason')} · {deliveryReason(reason, tr)}</p>
       </DialogContent>
       <DialogActions>
-        <Button sx={{ minHeight: 48 }} onClick={() => setConfirm('')}>Vazgeç</Button>
-        <Button sx={{ minHeight: 48 }} variant="contained" color="error" disabled={busy} onClick={() => void send(confirm, undefined, true)}>Yerel kaydı kapat</Button>
+        <Button sx={{ minHeight: 48 }} onClick={() => setConfirm('')}>{tr('Vazgeç', 'Cancel')}</Button>
+        <Button sx={{ minHeight: 48 }} variant="contained" color="error" disabled={busy} onClick={() => void send(confirm, undefined, true)}>{tr('Yerel kaydı kapat', 'Close local record')}</Button>
       </DialogActions>
     </Dialog>}
     {!!receiptError && <Dialog open onClose={() => setReceiptError(undefined)} aria-labelledby="receipt-error">
-      <DialogTitle id="receipt-error">ÖKC fişi · Deneme</DialogTitle>
-      <DialogContent>{receiptError.message} Teslimat açık kaldı.</DialogContent>
-      <DialogActions><button onClick={() => setReceiptError(undefined)}>Kapat</button>
-        <button disabled={busy} onClick={retryReceipt}>Yeniden dene</button></DialogActions>
+      <DialogTitle id="receipt-error">{tr('ÖKC fişi · Deneme', 'Fiscal receipt · Test')}</DialogTitle>
+      <DialogContent>{receiptError.message} {tr('Teslimat açık kaldı.', 'The delivery stayed open.')}</DialogContent>
+      <DialogActions><button onClick={() => setReceiptError(undefined)}>{tr('Kapat', 'Close')}</button>
+        <button disabled={busy} onClick={retryReceipt}>{tr('Yeniden dene', 'Try again')}</button></DialogActions>
     </Dialog>}
-    {approval && <ApprovalDialog request={approval.request} summary={o.remoteCancelled ? '#' + o.number + ' · Yalnızca yerel kayıt kapanacak.' : undefined} onClose={() => setApproval(undefined)} onSubmit={pin => send(approval.action, pin)} />}
+    {approval && <ApprovalDialog request={approval.request} summary={o.remoteCancelled ? '#' + o.number + ' · ' + tr('Yalnızca yerel kayıt kapanacak.', 'Only the local record will close.') : undefined} onClose={() => setApproval(undefined)} onSubmit={pin => send(approval.action, pin)} />}
   </>;
 }
 
@@ -545,6 +552,8 @@ function PrepTime({ platform, label, minutes, options, api, readLatest, onFatal 
 }
 
 export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, terminalId, orderTypes }: Props & { terminalId?: string; orderTypes?: string[]; onLock: () => void; courier: boolean; membershipId: string }) {
+  const { t: tr } = useLanguage();
+  const t = useSharedText();
   const ds = useDs();
   const register = useRegister();
   const { data: b, refresh, tryRefresh, readLatest, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
@@ -578,39 +587,39 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, te
   </article>;
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">
-    <header className="delivery-header"><div><h1>{courier ? 'Teslimatlarım' : 'Paket servis'}</h1></div>
-      <nav aria-label="Paket servis navigasyonu"><a href="/satis">Masalar</a>{(courier || b?.branch.assign) && <a href={courier ? '/satis/paket' : '/m/kurye'}>{courier ? 'Paket servis' : 'Kurye'}</a>}{!courier && register && <button onClick={() => register.openTools(true)}>Personel</button>}{register && <button onClick={register.toggle} aria-label={register.mode === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}>{register.mode === 'dark' ? 'Açık tema' : 'Koyu tema'}</button>}<button onClick={onLock}>Kilitle</button></nav>
+    <header className="delivery-header"><div><h1>{courier ? tr('Teslimatlarım', 'My deliveries') : tr('Paket servis', 'Delivery service')}</h1></div>
+      <nav aria-label={tr('Paket servis navigasyonu', 'Delivery navigation')}><a href="/satis">{tr('Masalar', 'Tables')}</a>{(courier || b?.branch.assign) && <a href={courier ? '/satis/paket' : '/m/kurye'}>{courier ? tr('Paket servis', 'Delivery service') : tr('Kurye', 'Courier')}</a>}{!courier && register && <button onClick={() => register.openTools(true)}>{tr('Personel', 'Staff')}</button>}{register && <button onClick={register.toggle} aria-label={register.mode === 'dark' ? tr('Açık temaya geç', 'Switch to light theme') : tr('Koyu temaya geç', 'Switch to dark theme')}>{register.mode === 'dark' ? tr('Açık tema', 'Light theme') : tr('Koyu tema', 'Dark theme')}</button>}<button onClick={onLock}>{tr('Kilitle', 'Lock')}</button></nav>
     </header>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status" className="row spread">{notice}<button type="button" onClick={() => setNotice(undefined)}>{t('Tamam')}</button></p>}
-    {!b && !error && <p>Yükleniyor…</p>}
+    {!b && !error && <p>{tr('Yükleniyor…', 'Loading…')}</p>}
     <FiscalBoundary api={api}>
     {b && <>
       {!courier && <>
         <MarketplaceSync api={api.delivery} board={b} refresh={tryRefresh} onFatal={onFatal} />
         <ServiceNotices api={api} onFatal={onFatal} onClaim={setClaimPending} phoneBusy={form !== undefined} onPhone={n => { setForm(current => current ?? n); }} />
         {form === undefined && <div className="delivery-actions row">
-          {b.branch.phone && <><button className="go" disabled={claimPending} onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? 'Telefon siparişi' : 'Yeni telefon siparişi'}</button>
-            {b.demoSettings?.simulateCalls && <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><RegisterInput numeric label="Arayan numara" type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details>}</>}
-          {!b.bridgeMode && b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button disabled={claimPending} onClick={() => { setRemote(true); setForm(''); }}>Platform siparişi dene</button>}
-        {b.platforms.some(p => p.state !== 'NONE') && <details className="delivery-connections"><summary>Sipariş kanalları <span>{b.platforms.filter(p => p.state === 'OPEN').length}/{b.platforms.filter(p => p.state !== 'NONE').length} açık</span></summary>
-        <nav aria-label="Platform bağlantıları">{b.platforms.filter(p => p.state !== 'NONE').map(p => <div className="row" key={p.platform}>
+          {b.branch.phone && <><button className="go" disabled={claimPending} onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? tr('Telefon siparişi', 'Phone order') : tr('Yeni telefon siparişi', 'New phone order')}</button>
+            {b.demoSettings?.simulateCalls && <details className="delivery-call-test"><summary>{tr('Arama simülasyonu', 'Call simulation')}</summary><div className="row"><RegisterInput numeric label={tr('Arayan numara', 'Caller number')} type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label={tr('Arayan numara', 'Caller number')} placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>{tr('Çağrı dene', 'Test call')}</button></div></details>}</>}
+          {!b.bridgeMode && b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button disabled={claimPending} onClick={() => { setRemote(true); setForm(''); }}>{tr('Platform siparişi dene', 'Test platform order')}</button>}
+        {b.platforms.some(p => p.state !== 'NONE') && <details className="delivery-connections"><summary>{tr('Sipariş kanalları', 'Order channels')} <span>{tr('{n}/{total} açık', '{n}/{total} open', { n: b.platforms.filter(p => p.state === 'OPEN').length, total: b.platforms.filter(p => p.state !== 'NONE').length })}</span></summary>
+        <nav aria-label={tr('Platform bağlantıları', 'Platform connections')}>{b.platforms.filter(p => p.state !== 'NONE').map(p => <div className="row" key={p.platform}>
           <button className={'dot ' + p.state} disabled={!b.canManage || p.state === 'NONE'} onClick={() => send('/switch', { platform: p.platform, enabled: p.state !== 'OPEN' })}>
-          {b.labels[p.platform]} · {p.state === 'OPEN' ? 'Açık' : p.state === 'CLOSED' ? 'Kapalı' : 'Kurulmadı'}</button>
+          {t(b.labels[p.platform] ?? p.platform)} · {p.state === 'OPEN' ? tr('Açık', 'Open') : p.state === 'CLOSED' ? tr('Kapalı', 'Closed') : tr('Kurulmadı', 'Not set up')}</button>
           {b.canManage && Array.isArray(b.prepMinutes) && typeof p.minutes === 'number' && p.minutes > 0 && !carriers[p.platform] &&
-            <PrepTime key={p.minutes} platform={p.platform} label={b.labels[p.platform] ?? p.platform} minutes={p.minutes}
+            <PrepTime key={p.minutes} platform={p.platform} label={t(b.labels[p.platform] ?? p.platform)} minutes={p.minutes}
               options={b.prepMinutes} api={api} readLatest={readLatest} onFatal={onFatal} />}
         </div>)}
 
         </nav></details>}
           {b.canManage && b.acceptsBusy && <BusyState busy={b.busy} api={api} readLatest={readLatest} onFatal={onFatal} />}
-          {b.branch.assign && <button aria-pressed={shifts} onClick={() => showShifts(!shifts)}>Kurye hesabı</button>}
+          {b.branch.assign && <button aria-pressed={shifts} onClick={() => showShifts(!shifts)}>{tr('Kurye hesabı', 'Courier account')}</button>}
           {b.canManage && (b.demoSettings
             ? <DemoOptions branch={b.branch} simulateCalls={b.demoSettings.simulateCalls} save={async body => { await api.delivery.post('/demo-settings', body); await refresh(); }} />
-            : <a className="link" href={panelPath + 'ayarlar'}>Teslimat ayarları</a>)}
+            : <a className="link" href={panelPath + 'ayarlar'}>{tr('Teslimat ayarları', 'Delivery settings')}</a>)}
         </div>}
       </>}
-      {courier && !b.branch.assign && <p>Bu şubede kurye ataması kapalı. <a href="/satis/paket">Paket servise dön</a></p>}
+      {courier && !b.branch.assign && <p>{tr('Bu şubede kurye ataması kapalı.', 'Courier assignment is off at this branch.')} <a href="/satis/paket">{tr('Paket servise dön', 'Back to delivery')}</a></p>}
       {b.branch.assign && <CourierShifts key={membershipId} board={b} api={api.delivery} courier={courier}
         membershipId={membershipId} visible={shifts && form === undefined} stale={!!error}
         onFatal={onFatal} readLatest={readLatest} />}
@@ -618,11 +627,11 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, te
       {form === undefined && (courier ? <><div className="delivery-filters">{tabs}</div>{b.orders.filter(o => mine && o.shiftId === mine.id).map(detail)}{pagination}</> : <>
         <div className="delivery-filters">{tabs}</div>
         {!b.counts.ALL ? <section className="delivery-empty-state">
-          <strong>Şu anda sipariş yok</strong>
-          <p>{b.branch.phone ? 'Telefon siparişi aldığınızda ürünleri seçip teslimatı buradan takip edebilirsiniz.' : 'Siparişler geldiğinde bu ekranda görünecek.'}</p>
-        </section> : <div className="layout delivery-layout"><section className="delivery-queue" aria-label="Sipariş listesi"><div className="delivery-section-title"><h2>Siparişler</h2><span>{b.counts.ALL ?? 0} toplam</span></div>{list}</section><section className="delivery-detail" aria-label="Sipariş ayrıntısı">{order ? detail(order) : <div className="card delivery-empty"><strong>Sipariş seçin</strong><p>Sipariş ayrıntıları ve işlemleri burada görünür.</p></div>}</section></div>}
+          <strong>{tr('Şu anda sipariş yok', 'No orders right now')}</strong>
+          <p>{b.branch.phone ? tr('Telefon siparişi aldığınızda ürünleri seçip teslimatı buradan takip edebilirsiniz.', 'When you take a phone order, choose the items and follow the delivery here.') : tr('Siparişler geldiğinde bu ekranda görünecek.', 'Orders will appear here when they arrive.')}</p>
+        </section> : <div className="layout delivery-layout"><section className="delivery-queue" aria-label={tr('Sipariş listesi', 'Order list')}><div className="delivery-section-title"><h2>{tr('Siparişler', 'Orders')}</h2><span>{tr('{n} toplam', '{n} in total', { n: b.counts.ALL ?? 0 })}</span></div>{list}</section><section className="delivery-detail" aria-label={tr('Sipariş ayrıntısı', 'Order details')}>{order ? detail(order) : <div className="card delivery-empty"><strong>{tr('Sipariş seçin', 'Choose an order')}</strong><p>{tr('Sipariş ayrıntıları ve işlemleri burada görünür.', 'Order details and actions appear here.')}</p></div>}</section></div>}
       </>)}
-      {import.meta.env.VITE_POS_DEMO === '1' && <small>Deneme kasası · Gerçek ödeme alınmaz</small>}
+      {import.meta.env.VITE_POS_DEMO === '1' && <small>{tr('Deneme kasası · Gerçek ödeme alınmaz', 'Demo till · No real payments')}</small>}
     </>}
     </FiscalBoundary>
   </div></main>;
@@ -631,16 +640,17 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, te
 function DemoOptions({ branch, simulateCalls, save }: {
   branch: Board['branch']; simulateCalls: boolean; save: (options: Record<string, boolean>) => Promise<void>;
 }) {
+  const { t: tr } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const options = [
-    ['requireMinutes', 'Hazırlama süresini sor', branch.requireMinutes],
-    ['scheduledOrders', 'İleri tarihli sipariş', branch.scheduledOrders],
-    ['assign', 'Kendi kuryemi ata', branch.assign],
-    ['simulateCalls', 'Arama simülasyonu', simulateCalls],
+    ['requireMinutes', tr('Hazırlama süresini sor', 'Ask for preparation time'), branch.requireMinutes],
+    ['scheduledOrders', tr('İleri tarihli sipariş', 'Scheduled order'), branch.scheduledOrders],
+    ['assign', tr('Kendi kuryemi ata', 'Assign my own courier'), branch.assign],
+    ['simulateCalls', tr('Arama simülasyonu', 'Call simulation'), simulateCalls],
   ] as const;
   return <details className="delivery-options">
-    <summary>Teslimat ayarları</summary>
+    <summary>{tr('Teslimat ayarları', 'Delivery settings')}</summary>
     <div className="stack">
       {options.map(([key, label, value]) => <label key={key}>
         {label}<input type="checkbox" role="switch" checked={!!value} disabled={busy} onChange={async e => {
@@ -650,7 +660,7 @@ function DemoOptions({ branch, simulateCalls, save }: {
           finally { setBusy(false); }
         }} />
       </label>)}
-      <small>Bu ayarlar yalnızca bu deneme sekmesinde geçerli.</small>
+      <small>{tr('Bu ayarlar yalnızca bu deneme sekmesinde geçerli.', 'These settings apply only in this demo tab.')}</small>
       {error && <p role="alert">{error}</p>}
     </div>
   </details>;

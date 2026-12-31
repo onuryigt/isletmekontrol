@@ -147,6 +147,27 @@ describe('paket ve kart hareketleri', () => {
     await waitFor(() => expect([last().get('type'), last().get('offset') ?? '0']).toEqual(['PACKAGE_SALE', '0']));
   }, 20000);
 
+  it('üye adıyla aranır: iki sekmede aynı arama, ilk sayfa; tek üye açıkken ve eski sunucuda kutu yoktur', async () => {
+    const user = userEvent.setup();
+    const search = { ...on, 'GET /loyalty/scope': scope({ memberActivity: true, movementSearch: true }) };
+    const { api, unmount } = open('/panel/sadakat/hareketler?gorunum=paket-kart', search);
+    await user.click(await screen.findByRole('button', { name: 'Sonraki' }));
+    const last = (path: string) => api.find('GET', path).at(-1)!.query;
+    await waitFor(() => expect(last('/loyalty/activity').get('offset')).toBe('50'));
+    await user.type(screen.getByRole('textbox', { name: 'Üye ara' }), ' ayşe ');
+    await waitFor(() => expect([last('/loyalty/activity').get('q'), last('/loyalty/activity').get('offset') ?? '0']).toEqual(['ayşe', '0']));
+    await user.click(screen.getByRole('tab', { name: 'Puan' }));
+    await waitFor(() => expect(last('/loyalty/transactions').get('q')).toBe('ayşe'));
+    unmount();
+    const one = open(`/panel/sadakat/hareketler?gorunum=paket-kart&uye=${ID}`, search);
+    expect(await screen.findByRole('table', { name: 'Paket ve hediye kartı hareketleri' })).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Üye ara' })).toBeNull();
+    one.unmount();
+    open('/panel/sadakat/hareketler', on);
+    expect(await screen.findByText('Bu aralıkta hareket yok')).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Üye ara' })).toBeNull();
+  }, 20000);
+
   it('kart kayıtlarını göremeyene kart türleri sunulmaz; bağlantıyla tek üye açılır; eski sunucuda sekme yoktur', async () => {
     const user = userEvent.setup();
     const { api, unmount } = open(`/panel/sadakat/hareketler?gorunum=paket-kart&uye=${ID}`, { ...on, 'GET /loyalty/activity': activity({ cards: false, total: 1, items: [line({})] }) });

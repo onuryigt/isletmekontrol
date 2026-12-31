@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDs } from '../../../design/ds';
 import { ApiError } from '../../../api/client';
+import { type Say, useLanguage } from '../terminalLanguage';
 import { bridgeChannels, type Board, type Client, type Inbox } from './types';
 
 interface SyncProps {
@@ -12,12 +13,13 @@ interface SyncProps {
 
 /** Only a visible package desk, never a courier view, admin report or demo. */
 export function MarketplaceSync({ board, api, refresh, onFatal }: SyncProps) {
+  const { t: tr } = useLanguage();
   if (!board.bridgeMode) return null;
   const active = bridgeChannels.filter(channel => board.bridgePlatforms?.includes(channel) &&
     board.platforms.some(p => p.platform === channel && p.state === 'OPEN'));
   if (!active.length) return null;
   return <>
-    <small>Test bağlantısı · Bu ekran açıkken siparişler 30 saniyede bir kontrol edilir. Mali fiş kesilemez.</small>
+    <small>{tr('Test bağlantısı · Bu ekran açıkken siparişler 30 saniyede bir kontrol edilir. Mali fiş kesilemez.', 'Test connection · While this screen is open, orders are checked every 30 seconds. Fiscal receipts cannot be issued.')}</small>
     {active.map(channel => <ChannelSync key={channel} api={api} channel={channel}
       label={board.labels[channel] ?? channel} refresh={refresh} onFatal={onFatal} />)}
   </>;
@@ -33,6 +35,7 @@ type WatchProps = Omit<SyncProps, 'board'> & {
 /** Kasa yalnız anonim sayaçları gösterir. Pano, eylemler ve müşteri verileri burada açılmaz. */
 export function MarketplaceWatch({ summary, api, refresh, onFatal, readFailed }: WatchProps) {
   const ds = useDs();
+  const { t: tr } = useLanguage();
   const channels = bridgeChannels.filter(c => Array.isArray(summary.channels) && summary.channels.includes(c));
   const pending = Number.isSafeInteger(summary.pending) && summary.pending > 0 ? summary.pending : 0;
   const cancelled = Number.isSafeInteger(summary.cancelled) && summary.cancelled > 0 ? summary.cancelled : 0;
@@ -40,15 +43,23 @@ export function MarketplaceWatch({ summary, api, refresh, onFatal, readFailed }:
   return <div className="marketplace-watch" role="status" aria-live="polite" aria-atomic="true"
     style={{ color: cancelled ? ds.crit : pending ? ds.warn : ds.ink2,
       background: cancelled ? ds.critSoft : pending ? ds.warnSoft : ds.surface2, pointerEvents: 'none' }}>
-    <strong>Paket · {pending} bekliyor · {cancelled} iptal</strong>
-    {readFailed && <span>Güncel değil</span>}
+    <strong>{tr('Paket · {pending} bekliyor · {cancelled} iptal', 'Delivery · {pending} waiting · {cancelled} cancelled', { pending, cancelled })}</strong>
+    {readFailed && <span>{tr('Güncel değil', 'Out of date')}</span>}
     {channels.map(channel => <ChannelSync key={channel} watch api={api} channel={channel} label={channel}
       refresh={refresh} onFatal={onFatal} />)}
   </div>;
 }
 
+/** Eşitleme sorunu; okuma sürerken dil değişirse uyarı da değişir. */
+const ISSUES = {
+  OFFLINE: (tr: Say) => tr('Çevrimdışı. Bağlantı geri geldiğinde siparişler kontrol edilecek.', 'Offline. Orders will be checked when the connection is back.'),
+  CONFLICT: (tr: Say) => tr('Sipariş numarası aynı ancak mağaza veya içerik farklı. Platformla karşılaştırın.', 'The order number is the same but the store or contents differ. Compare with the platform.'),
+  FAILED: (tr: Say) => tr('Siparişler alınamadı. Platform ekranını kontrol edin. Otomatik olarak tekrar denenecek.', 'Orders could not be received. Check the platform screen. It will be retried automatically.'),
+};
+
 function ChannelSync({ channel, label, api, refresh, onFatal, watch = false }: ChannelProps) {
-  const [issue, setIssue] = useState('');
+  const { t: tr } = useLanguage();
+  const [issue, setIssue] = useState<'' | keyof typeof ISSUES>('');
   const [cancelled, setCancelled] = useState(0);
   const [uncertain, setUncertain] = useState(false);
   // Board filters and the current staff session can change while a pull is in flight.
@@ -65,7 +76,7 @@ function ChannelSync({ channel, label, api, refresh, onFatal, watch = false }: C
       if (stopped) return;
       clearTimeout(timer);
       if (offline()) {
-        setIssue('Çevrimdışı. Bağlantı geri geldiğinde siparişler kontrol edilecek.');
+        setIssue('OFFLINE');
         return;
       }
       if (document.hidden || busy) return;
@@ -99,9 +110,9 @@ function ChannelSync({ channel, label, api, refresh, onFatal, watch = false }: C
             setUncertain(true);
             setIssue('');
           } else if (error instanceof ApiError && error.code === 'BRIDGE_ORDER_CONFLICT') {
-            setIssue('Sipariş numarası aynı ancak mağaza veya içerik farklı. Platformla karşılaştırın.');
+            setIssue('CONFLICT');
           } else {
-            setIssue('Siparişler alınamadı. Platform ekranını kontrol edin. Otomatik olarak tekrar denenecek.');
+            setIssue('FAILED');
           }
           try { await handlers.current.refresh(); }
           catch (readError) { if (!stopped && handlers.current.onFatal(readError)) stopped = true; }
@@ -124,16 +135,16 @@ function ChannelSync({ channel, label, api, refresh, onFatal, watch = false }: C
       document.removeEventListener('visibilitychange', sync);
     };
   }, [api, channel, watch]);
-  if (watch) return issue || uncertain ? <span>{uncertain ? 'Kabul belirsiz' : 'Bağlantı sorunu'}</span> : null;
+  if (watch) return issue || uncertain ? <span>{uncertain ? tr('Kabul belirsiz', 'Acceptance unknown') : tr('Bağlantı sorunu', 'Connection problem')}</span> : null;
   return <>
     {cancelled > 0 && <div className="card row spread warn" role="alert">
-      <strong>{label} · Platform {cancelled} siparişi iptal etti. Hazırlığı durdurun, kuryeyi ve ödemeyi kontrol edin.</strong>
-      <button type="button" onClick={() => setCancelled(0)}>İptal uyarısını kapat</button>
+      <strong>{tr('{label} · Platform {n} siparişi iptal etti. Hazırlığı durdurun, kuryeyi ve ödemeyi kontrol edin.', '{label} · The platform cancelled {n} orders. Stop preparing, check the courier and the payment.', { label, n: cancelled })}</strong>
+      <button type="button" onClick={() => setCancelled(0)}>{tr('İptal uyarısını kapat', 'Dismiss cancellation alert')}</button>
     </div>}
     {uncertain && <div className="warn" role="alert">
-      {label} · Sipariş kasaya kaydedildi. Otomatik kabul doğrulanamadı. Bekleyen siparişi işlem yapmadan önce platformla karşılaştırın. Kabul otomatik olarak tekrarlanmayacak.
-      <button type="button" onClick={() => setUncertain(false)}>Uyarıyı kapat</button>
+      {label} · {tr('Sipariş kasaya kaydedildi. Otomatik kabul doğrulanamadı. Bekleyen siparişi işlem yapmadan önce platformla karşılaştırın. Kabul otomatik olarak tekrarlanmayacak.', 'The order was saved at the till. Automatic acceptance could not be verified. Compare the pending order with the platform before acting. Acceptance will not be repeated automatically.')}
+      <button type="button" onClick={() => setUncertain(false)}>{tr('Uyarıyı kapat', 'Dismiss alert')}</button>
     </div>}
-    {issue && <p className="warn" role="alert">{label} · {issue}</p>}
+    {issue && <p className="warn" role="alert">{label} · {ISSUES[issue](tr)}</p>}
   </>;
 }

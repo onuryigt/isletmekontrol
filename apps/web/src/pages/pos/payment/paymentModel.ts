@@ -23,13 +23,14 @@ export const MAX_SPLIT = 999;
 
 // ---- Ayarlar ----
 
-export type PaySettings = Pick<PosSettingsValues, 'autoCloseOnPaid' | 'confirmPayment' | 'fastPayment' | 'defaultPaymentAmount' | 'tipsEnabled' | 'tipPresets' | 'payRequiresSaved'>;
+export type PaySettings = Pick<PosSettingsValues, 'autoCloseOnPaid' | 'cashQuickPay' | 'confirmPayment' | 'fastPayment' | 'defaultPaymentAmount' | 'tipsEnabled' | 'tipPresets' | 'payRequiresSaved'>;
 
 /** Eski sunucuda olmayan POS-5 ayarları varsayılanla doldurulur. */
 export function paySettings(s: Partial<PosSettingsValues> | null | undefined): PaySettings {
   const d = DEFAULT_SETTINGS;
   return {
     autoCloseOnPaid: s?.autoCloseOnPaid ?? d.autoCloseOnPaid,
+    cashQuickPay: s?.cashQuickPay ?? d.cashQuickPay,
     confirmPayment: s?.confirmPayment ?? d.confirmPayment,
     fastPayment: s?.fastPayment ?? d.fastPayment,
     defaultPaymentAmount: s?.defaultPaymentAmount ?? d.defaultPaymentAmount,
