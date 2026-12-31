@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Loading } from '../../../components/common';
 import { t } from '../../../i18n';
 import { fmtMoney } from '../../../lib/format';
+import { DeliveryDelays } from './DeliveryDelays';
 import { useRead } from './shared';
 import { panelWhen as when, payments, type Client } from './types';
 
@@ -59,6 +60,7 @@ export function CourierReport({ api }: { api: Client }) {
           <tbody>{r.couriers.map(c => <tr key={c.key}><td dir="auto">{nameOf(c)}</td><td>{c.delivered}</td><td>{money(c.total)}</td><td>{money(c.cash)}</td><td>{money(c.card)}</td><td>{money(c.online)}</td>
             <td>{money(c.deliveryFee)}</td><td>{money(c.returnedTotal)}</td><td>{c.averageMinutes === null ? '—' : t('{n} dk', { n: c.averageMinutes })}</td></tr>)}</tbody></table>
       </div></section>
+      <DeliveryDelays key={query} api={api} query={query} />
       <section className="card stack"><h3>{t('Teslim edilen paketler')}</h3>
         {!r.rows.length ? <p>{t('Seçilen kuryenin bu aralıkta teslimatı yok.')}</p> : <div className="scroll" role="region" aria-label={t('Teslim edilen paketler')} tabIndex={0}>
           <table aria-label={t('Teslim edilen paketler')}><thead><tr>{[t('Sipariş'), t('Teslim'), t('Kurye'), t('Kanal'), t('Bölge'), t('Ödeme'), t('Tutar'), t('Teslimat ücreti'), t('İade'), t('Süre')].map(h => <th key={h}>{h}</th>)}</tr></thead>

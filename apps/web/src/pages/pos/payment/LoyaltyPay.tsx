@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import { errorCode } from '../../../lib/posTicketOps';
+import { useCloseGuard } from '../drawer/useCloseGuard';
 import { useSteadyText } from '../terminalLanguage';
 import { amountText, parseAmount, payErrorText } from './paymentModel';
 
@@ -67,6 +68,8 @@ export function LoyaltyPay({
 }) {
   const tr = useSteadyText();
   const titleId = useId();
+  // Açan düğmeye çift dokununca ikincisi pencerenin dışına denk gelir.
+  const guard = useCloseGuard(true);
   const initial = typeof available === 'number' ? Math.min(amount, available) : amount;
   const [lineId, setLineId] = useState('');
   const [text, setText] = useState(amountText(initial));
@@ -128,7 +131,7 @@ export function LoyaltyPay({
   };
 
   return (
-    <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="xs">
+    <Dialog open {...guard.dialog} onClose={(_, reason) => { if (!busy && (reason !== 'backdropClick' || guard.ready)) onClose(); }} aria-labelledby={titleId} fullWidth maxWidth="xs">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
         {tr('Sadakat puanıyla öde', 'Pay with loyalty points')}
       </DialogTitle>
@@ -179,7 +182,8 @@ export function LoyaltyPay({
             mode="numeric" autoComplete="one-time-code"
           />
           {error && <Alert severity="error">{error}</Alert>}
-          <Stack direction="row" spacing={1}>
+          {/* Telefonda açan düğmenin yerine bu ikisi gelir. Klavyeyle basış (detail 0) bekletilmez. */}
+          <Stack direction="row" spacing={1} onClickCapture={(e) => { if (e.detail > 0 && !guard.accepts(e)) { e.preventDefault(); e.stopPropagation(); } }}>
             <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }}>
               {tr('Vazgeç', 'Cancel')}
             </Button>

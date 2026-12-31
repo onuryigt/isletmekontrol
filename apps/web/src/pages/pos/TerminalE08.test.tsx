@@ -373,6 +373,8 @@ describe('E08 · satış ekranı', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sadakat kullan' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sadakat puanıyla öde' });
     expect(await within(dialog).findByRole('button', { name: /10 puan/ })).toHaveAttribute('aria-pressed', 'true');
+    // Pencere açılırken gelen dokunuş sayılmaz (0,75 sn).
+    await act(() => new Promise((done) => setTimeout(done, 850)));
     act(() => { window.dispatchEvent(new Event('offline')); });
     await userEvent.click(within(dialog).getByRole('button', { name: /puanla öde$/ }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Bağlantı yok/);

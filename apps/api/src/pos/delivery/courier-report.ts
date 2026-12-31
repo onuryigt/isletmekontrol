@@ -19,10 +19,10 @@ const DAY = /^\d{4}-\d\d-\d\d$/;
 const OTHER: Record<string, string> = { PLATFORM: 'Platform kuryesi', UNASSIGNED: 'Kurye seçilmemiş' };
 
 /** Kuryenin anahtarı: kişinin üyelik kimliği, dış kurye firması, PLATFORM ya da UNASSIGNED. */
-const KEY = Prisma.sql`COALESCE(c.membership_id::text, CASE WHEN d.courier IN (${Prisma.join([...CARRIERS, 'PLATFORM'])}) THEN d.courier ELSE 'UNASSIGNED' END)`;
+export const KEY = Prisma.sql`COALESCE(c.membership_id::text, CASE WHEN d.courier IN (${Prisma.join([...CARRIERS, 'PLATFORM'])}) THEN d.courier ELSE 'UNASSIGNED' END)`;
 interface Sum { key: string; name: string | null; currency: string | null; delivered: number; total: number; cash: number; card: number; online: number; fee: number; returnedTotal: number; minutes: number }
 
-async function rangeOf(tx: Tx, s: BranchScope, access: Access, from?: string, to?: string) {
+export async function rangeOf(tx: Tx, s: BranchScope, access: Access, from?: string, to?: string) {
   const site = await coveredBranch(tx, access, s.branchId, ['POS_MANAGE']);
   const now = new Date();
   const valid = (d: string) => DAY.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().startsWith(d);
@@ -34,12 +34,20 @@ async function rangeOf(tx: Tx, s: BranchScope, access: Access, from?: string, to
   return { fromDay: first.day, toDay: last.day, from: first.from, to: last.to };
 }
 
+export function checkCourier(courier?: string) {
+  if (courier && !/^[\w-]{1,40}$/.test(courier)) throw new BadRequestException('Geçersiz kurye durumu süzgeci.');
+}
+const deliveredBy = ({ accountId, branchId }: BranchScope) => Prisma.sql`d.account_id = ${accountId}::uuid AND d.branch_id = ${branchId}::uuid AND d.courier <> 'PICKUP' AND d.status = 'DELIVERED'`;
+/** Aralıkta teslim edilip kapanan paketler (`d`, adisyonu `t`). */
+export const closedIn = (s: BranchScope, range: { from: Date; to: Date }) =>
+  Prisma.sql`${deliveredBy(s)} AND t.branch_id = ${s.branchId}::uuid AND t.closed_at >= ${range.from} AND t.closed_at < ${range.to}`;
+
 export async function courierReport(tx: Tx, s: BranchScope, access: Access, q: { courier?: string; from?: string; to?: string; page?: number }) {
   const { accountId, branchId } = s;
   const range = await rangeOf(tx, s, access, q.from, q.to);
-  if (q.courier && !/^[\w-]{1,40}$/.test(q.courier)) throw new BadRequestException('Geçersiz kurye durumu süzgeci.');
-  const delivered = Prisma.sql`d.account_id = ${accountId}::uuid AND d.branch_id = ${branchId}::uuid AND d.courier <> 'PICKUP' AND d.status = 'DELIVERED'`;
-  const closed = Prisma.sql`${delivered} AND t.branch_id = ${branchId}::uuid AND t.closed_at >= ${range.from} AND t.closed_at < ${range.to}`;
+  checkCourier(q.courier);
+  const delivered = deliveredBy(s);
+  const closed = closedIn(s, range);
   const paid = (channel: string) => Prisma.sql`COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = ${channel}), 0)::float8`;
   const sales = await tx.$queryRaw<Sum[]>(Prisma.sql`
     SELECT ${KEY} AS key, (array_agg(c.name ORDER BY c.created_at DESC))[1] AS name, x.currency, count(*)::int AS delivered,

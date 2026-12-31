@@ -30,6 +30,7 @@ import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, Ord
 import { customerCost, customerDetail, pageSizeOf, updateCustomer } from './customer-card';
 import { listTypes } from './customer-types';
 import { courierReport } from './courier-report';
+import { deliveryDelays } from './delivery-delays';
 import { listZones, quoteZone, removeZone, saveZone } from './zones';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
@@ -168,6 +169,10 @@ export class DeliveryAdminController {
   @Get('courier-deliveries')
   courierDeliveries(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('courier') courier?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('page') page = '') {
     return this.run(a, id, (tx, s) => courierReport(tx, s, a, { courier: courier || undefined, from, to, page: pageOf(page) }));
+  }
+  @Get('courier-deliveries/delays')
+  courierDelays(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('courier') courier?: string, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.run(a, id, (tx, s) => deliveryDelays(tx, s, a, { courier: courier || undefined, from, to }));
   }
   @Post('settings')
   branch(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: BranchDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }

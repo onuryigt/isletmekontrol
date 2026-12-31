@@ -126,3 +126,11 @@ Aynı ayar gövdesine `courierMinutes` (0-180, `0`: kapalı) eklendi; gönderilm
 ```
 
 `kind`: `MEMBER` (personel), `CARRIER` (dış kurye firması), `PLATFORM`, `UNASSIGNED`. `couriers` seçimden bağımsız olarak aralığın bütün kuryeleridir (seçim listesi); `totals` ve `rows` seçilen kuryenindir, yeni teslimat üstte. Aynı günler için `total`, kasa raporundaki kurye satırıyla aynıdır. İade toplamdan düşülmez, `returnedTotal` ve `refundedTotal` alanlarında ayrı durur. Aralıkta birden çok para birimi varsa tutarlar ve `currency` `null` gelir, adetler kalır.
+
+## Paketler nerede bekliyor
+
+`GET /pos/delivery/:branchId/courier-deliveries/delays?courier&from&to` (`delivery-delays.ts`): kurye raporuyla aynı paketler ve aynı yetki. Her paketin süresi dört aşamaya ayrılır: onay (`created_at` → `accepted_at`), hazırlama (→ `prepared`), kurye bekleme (→ `handover`), yol (→ `completed_at`). En uzun süren dörtte bir, ötekilerle ortanca süreleri üzerinden karşılaştırılır (geç basılan tek adım sonucu değiştirmez); fazlalığı en büyük olan aşama `main` olur.
+
+- 20 paketten azsa `slow` boştur. Fark 10 dakikadan azsa `main`, `hours` ve `zone` boştur.
+- Saat dilimi (en çok iki saat, sipariş saatine göre) ve bölge yalnız uzun sürenlerin en az yarısı oradaysa ve payı genel payın bir buçuk katıysa yazılır.
+- Saati müşterinin seçtiği siparişler sayılmaz; adımı eksik paketler `skipped` içindedir. Yeniden yola çıkan paket ilk çıkışında yola çıkmış sayılır. Anlar düğmelere basılan zamandır.

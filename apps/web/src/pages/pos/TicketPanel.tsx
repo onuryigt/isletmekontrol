@@ -1,6 +1,7 @@
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import { PaidOpenWarning } from './PaidOpenWarning';
+import type { Reward } from './rewardHint';
 import { terminalDuration, useLanguage } from './terminalLanguage';
 import ReplayIcon from '@mui/icons-material/Replay';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
@@ -115,7 +116,7 @@ export function TicketPanel({
   onCloseTicket,
   timeZone, currency, orderType, onSplit,
   onPromotions,
-  pendingLines, payButtons, onPayButton, suggestions, onSuggest, round, onRepeatRound, usual, onUsual,
+  pendingLines, payButtons, onPayButton, suggestions, onSuggest, reward, onReward, round, onRepeatRound, usual, onUsual,
 }: {
   awaitingPrices?: boolean;
   ticket: TicketView | null;
@@ -139,6 +140,9 @@ export function TicketPanel({
   onPay(method: Method): void;
   /** Seçili kalemin yanında önerilen ürünler. */
   suggestions?: SaleItem[];
+  /** Müşterinin bu adisyonda kullanabileceği sadakat hakkı; dokununca sadakat penceresi açılır. */
+  reward?: Reward | null;
+  onReward?(): void;
   /** Son gönderilen siparişin özeti; doluysa "Bir tur daha" çıkar. */
   round?: string | null;
   onRepeatRound?(): void;
@@ -260,6 +264,9 @@ export function TicketPanel({
   const partlyPaid = paid > 0 || pending > 0;
   // Kalan 0: ödeme alınmış ya da tamamı ikram/indirimli (0 ₺ ile kapanır; yalnız POS-5 sunucusunda).
   const settled = !unverified && !!ticket && ticket.status === 'OPEN' && hasLines && remaining === 0 && (partlyPaid || (total === 0 && typeof ticket.remaining === 'number'));
+  const offer = reward && onReward ? reward.name ? t('Sadakat: {item} hediye', 'Loyalty: {item} free', { item: reward.name })
+    : t('Sadakat: {amount} kullanabilir', 'Loyalty: {amount} available', { amount: fmtMoney(reward.amount, currency) }) : null;
+  const suggest = suggestions?.length ? onSuggest : undefined;
   const listRef = useRef<HTMLUListElement>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const breakdownId = useId();
@@ -440,14 +447,20 @@ export function TicketPanel({
 
       </Box>
       {/* Adisyonla ödeme arasında durur: ürün ızgarası da ödeme düğmeleri de yerinden oynamaz. */}
-      {!!suggestions?.length && onSuggest && !locked && !settled && <Stack direction="row" alignItems="center" gap={0.75} role="group" aria-label={t('Yanında önerilenler', 'Goes well with')}
+      {(offer || !!suggest) && !locked && !settled && <Stack direction="row" alignItems="center" gap={0.75}
         sx={{ flexShrink: 0, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 0.75, borderTop: `1px solid ${ds.line}`, overflowX: 'auto' }}>
-        {suggestions.map(item => <Button key={item.id} color="inherit" disabled={busy} onClick={() => onSuggest(item)}
-          aria-label={t('{item} ekle, {price}', 'Add {item}, {price}', { item: item.name, price: fmtMoney(item.price, currency) })}
-          sx={{ minHeight: 44, px: 1.5, flexShrink: 0, maxWidth: '70%', borderRadius: '9999px', bgcolor: ds.surface2, fontWeight: 600, fontSize: 14, lineHeight: 1.2, ...ring }}>
-          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>+ {item.name}</Box>
-          <Box component="span" sx={{ ml: 0.75, color: ds.ink2, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(item.price, currency)}</Box>
-        </Button>)}
+        {offer && <Button variant="outlined" color="inherit" disabled={busy} onClick={onReward}
+          sx={{ minHeight: 44, px: 1.5, flexShrink: 0, maxWidth: '85%', borderColor: ds.line2, fontWeight: 600, fontSize: 14, lineHeight: 1.2, ...ring }}>
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{offer}</Box>
+        </Button>}
+        {suggest && <Box role="group" aria-label={t('Yanında önerilenler', 'Goes well with')} sx={{ display: 'contents' }}>
+          {suggestions!.map(item => <Button key={item.id} color="inherit" disabled={busy} onClick={() => suggest(item)}
+            aria-label={t('{item} ekle, {price}', 'Add {item}, {price}', { item: item.name, price: fmtMoney(item.price, currency) })}
+            sx={{ minHeight: 44, px: 1.5, flexShrink: 0, maxWidth: '70%', borderRadius: '9999px', bgcolor: ds.surface2, fontWeight: 600, fontSize: 14, lineHeight: 1.2, ...ring }}>
+            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>+ {item.name}</Box>
+            <Box component="span" sx={{ ml: 0.75, color: ds.ink2, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(item.price, currency)}</Box>
+          </Button>)}
+        </Box>}
       </Stack>}
       <Box sx={{ flexShrink: 0, containerName: 'checkout', containerType: 'inline-size',
         '& .MuiButton-root': { borderRadius: '9999px', lineHeight: 1.2 },
