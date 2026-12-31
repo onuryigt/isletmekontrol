@@ -42,7 +42,7 @@ it('fiyat basamakları menünün kendisinden çıkar; menünün tamamını kapsa
   expect(priceLevels(items.map(i => ({ ...i, price: null })))).toEqual([]);
 });
 
-const menu = { ticketToken: 'b', table: 'Masa 1', session: 's', name: 'Örnek', open: true, currency: 'TRY', style: { orders: true }, items } as unknown as Menu;
+const menu = { ticketToken: 'b', table: 'Masa 1', session: 's', name: 'Örnek', open: true, currency: 'TRY', style: { orders: true, suggest: true }, items } as unknown as Menu;
 const post = vi.fn(async (_path: string, _body?: unknown) => ({}));
 const show = (m = menu, lang = 'tr') => render(<GuestMenu menu={m} api={{ get: vi.fn(), post } as never} initialLanguage={lang} />);
 const box = () => within(screen.getByText('Karar veremedim, bana öner').closest('details')!);
@@ -77,6 +77,14 @@ it('seçilen alerjeni içeren ya da bilgisi eksik ürün ne ana ürün ne yanın
   const text = box().getByRole('list').textContent!;
   expect(text).toContain('Köfte');
   expect(text).not.toMatch(/Ayran|Çay/);
+});
+
+it('işletme önerileri kapattıysa ve kioskta çıkmaz', () => {
+  show({ ...menu, style: { orders: true } } as unknown as Menu);
+  expect(screen.queryByText('Karar veremedim, bana öner')).toBeNull();
+  cleanup();
+  render(<GuestMenu menu={menu} api={{ get: vi.fn(), post } as never} initialLanguage="tr" reset={vi.fn()} />);
+  expect(screen.queryByText('Karar veremedim, bana öner')).toBeNull();
 });
 
 it('küçük menüde çıkmaz; menü yalnız görüntülenirken sepete eklemez; misafirin dilinde yazar', () => {

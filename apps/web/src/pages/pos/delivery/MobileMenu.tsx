@@ -626,7 +626,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
       <input type="search" aria-label={w.search} placeholder={w.hint} value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       <AllergyPicker allergy={allergy} lang={lang} />
-      {!reset && !search.trim() && <GuestSuggest menu={m.items} items={allergy.offered.filter(i => filter.every(id => i.tagIds?.includes(id)))} lang={lang} currency={m.currency} canAdd={!!orderable && cart.length < 39} busy={busy} onOpen={openItem}
+      {q.suggest && !reset && !search.trim() && <GuestSuggest menu={m.items} items={allergy.offered.filter(i => filter.every(id => i.tagIds?.includes(id)))} lang={lang} currency={m.currency} canAdd={!!orderable && cart.length < 39} busy={busy} onOpen={openItem}
         onAdd={list => {
           change([...cart, ...list.map(i => ({ menuItemId: i.id, quantity: 1 }))]);
           for (const i of list) void api.post('/visit', { session, itemId: i.id, ...seenMenu }).catch(() => undefined);

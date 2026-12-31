@@ -114,3 +114,15 @@ Kasada `GET /pos/accounts/:id` yanıtında `account.topUpOptions` gelir: `{ "amo
 ## Alerjisi olan misafir
 
 Menüde "Alerjim var" açılınca 14 alerjenin hepsi sorulur; ürünün `allergenCodes` alanına bakılır. Seçileni içeren ürün menüden, önerilerden, kampanya görsellerinden ve geçen siparişlerden kalkar; kaç ürünün gizlendiği ve mutfakta bulaşma olabileceği yazar. Alerjeni kodla girilmemiş ürün güvenli sayılmaz, "Alerjen bilgisi girilmemiş. Personele sorun." uyarısıyla kalır; seçenekli ürün ve menüde de uyarı çıkar. Bilgisi eksik ürün "Yanına ister misiniz?" ve kampanya görsellerinde önerilmez. Sepetteki ürün alerjeni içeriyorsa ya da bilgisi eksikse adıyla söylenir, silinmez. Seçim yalnız ekranda durur: sunucuya gitmez, saklanmaz, siparişe yazılmaz. Hiçbir üründe kod yoksa düğme çıkmaz.
+
+## Kararsız misafire öneri
+
+"Ürün önerilerini göster" açıkken `GET /pos/qr` yanıtında `style.suggest: true` gelir; kapalıyken ve kioskta alan yoktur. Beş üründen az satılabilen menüde düğme çıkmaz.
+
+Misafir "Karar veremedim, bana öner"i açıp kişi başı üst sınırını (basamaklar menünün fiyatlarından çıkar) ve acelesi olup olmadığını (15 dakikaya kadar) seçer. Ekran üçer üçer önerir, "Başka öner" sıradakilere geçer:
+
+- Panelde yan ürünü bağlanmış ürünler önce, yalnız yan ürün olanlar en sonda gelir; içeride bugün çok satan öndedir. Her kategoriden bir ürün verilmeden aynı kategoriden ikincisi çıkmaz.
+- Üst sınır, ürünle yanındakinin toplamına uygulanır; zorunlu seçimin en ucuzu katılır. Seçimli üründe "tutarından başlar" yazar ve ürün açılır, sepete kendiliğinden girmez.
+- Seçilen alerjeni içeren ya da alerjen bilgisi eksik ürün, tükenen ve saati gelmemiş ürün önerilmez. Etiket süzgeci uygulanır.
+
+Hesap telefonda, gelen menüyle yapılır: yapay zekâ ve kredi kullanılmaz, seçimler sunucuya gitmez ve saklanmaz. Öneriden sepete eklenen ürün, menüden eklenen gibi bakılan ürün sayılır.
