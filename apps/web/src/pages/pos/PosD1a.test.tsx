@@ -1748,3 +1748,18 @@ describe('müşterinin her zamankileri', () => {
     expect(api.find('GET', '/pos/tickets/t1/usual')).toHaveLength(1);
   });
 });
+
+describe('müşterinin sadakat hakkı', () => {
+  it('ödemeden önce söylenir, dokununca sadakat penceresi açılır', async () => {
+    const s = server();
+    s.routes['GET /pos/menu/terminal'] = pkgOf([...METHODS, { id: 'pm-puan', kind: 'LOYALTY', name: 'Puan' }]);
+    const opened = s.routes['POST /pos/tickets'] as () => object;
+    s.routes['POST /pos/tickets'] = () => { opened(); s.ticket!.customerLabel = 'Örnek Üye'; return { ticket: s.ticket, duplicate: false }; };
+    s.routes['GET /pos/tickets/t1/loyalty'] = { ticketId: 't1', canPay: true, suggestedAmount: 1200, remaining: 1500, program: { type: 'POINTS' }, member: { name: 'Örnek Üye', balance: 1200 } };
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Sadakat: ₺12,00 kullanabilir' }, { timeout: 4000 }));
+    expect(await screen.findByRole('dialog', { name: 'Sadakat puanıyla öde' })).toBeVisible();
+    expect(api.find('POST', '/pos/tickets/t1/payments')).toHaveLength(0);
+  });
+});

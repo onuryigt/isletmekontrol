@@ -129,3 +129,7 @@ Numara adisyonun `callNumber` alanıdır; mutfak ekranı, mutfak fişi, adisyon 
 | `409` | `POS_CALL_NUMBER_TAKEN` | Numara açık başka siparişte; yeniden sorun |
 
 Sipariş yanıtı kaybolursa aynı `requestId` ile yineleyin: kiosk bu arada hizmet dışına alınsa da ilk siparişin sonucu döner. Yinelemede farklı `callNumber` gönderilse de kayıtlı numara geçerlidir; ekran yanıttaki `number` değerini göstermelidir. QR (masa) siparişinde `callNumber` `400` verir.
+
+## Sadakat hakkını ödemeden önce söylemek
+
+Müşterisi olan açık adisyonda kasa `GET /pos/tickets/:id/loyalty` yanıtını kendisi okur (`rewardHint.ts`) ve kullanılabilecek hak varsa öneri şeridinde tek düğme gösterir: yeten ilk ödülün adı ya da kullanılabilecek tutar. Düğme bugünkü sadakat penceresini açar, ödeme kendiliğinden alınmaz. Adisyon değişince 0,6 saniye durulduktan sonra bir kez yeniden sorulur. Bu adisyonda sadakat kullanıldıysa, bağlantı yoksa ya da yanıt okunamazsa düğme çıkmaz.

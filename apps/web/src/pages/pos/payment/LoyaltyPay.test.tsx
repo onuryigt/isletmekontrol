@@ -37,6 +37,20 @@ describe('Puan tahsilatı', () => {
     expect(submit()).toBeDisabled();
     expect(pay).not.toHaveBeenCalled();
   });
+  it('açan düğmeye ikinci dokunuş pencereyi kapatmaz, biraz sonra dışına dokunmak kapatır', async () => {
+    vi.useFakeTimers();
+    try {
+      const onClose = vi.fn();
+      render(<LoyaltyPay ticketId="tk" customer="Üye" amount={2000} onPay={vi.fn()} onClose={onClose} loadQuote={async () => quote} />);
+      const outside = screen.getByRole('dialog').parentElement!;
+      const tap = () => { fireEvent.mouseDown(outside); fireEvent.click(outside); };
+      tap();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => { vi.advanceTimersByTime(800); });
+      tap();
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
   it('yenilenen kalan tutar aşılamaz', async () => {
     mount(async () => ({ ...quote, remaining: 500, suggestedAmount: 500 }));
     await waitFor(() => expect(submit()).toBeEnabled());
