@@ -104,9 +104,20 @@ it('şube şube kâr: zarar eden ve eksiği olan şube yazılır, farktan o şub
   expect(bostanci).toHaveTextContent('Ciro kaydı yok');
   expect(within(bostanci).getByRole('button')).toHaveTextContent('+₺500,00');
   expect(screen.getByText('Zarar eden şubeler: Bostancı')).toBeVisible();
+  expect(screen.queryByText(/günlere yayma seçeneğini/)).toBeNull();
   await user.click(within(kadikoy).getByRole('button', { name: 'Kadıköy: -₺1.100,00, kâr neden değişti?' }));
   expect(await screen.findByRole('dialog', { name: 'Kadıköy: kâr neden değişti?' })).toBeVisible();
   expect(api.find('GET', '/finance/reports/profit-why').at(-1)!.query.get('branchId')).toBe(BRANCH_ID);
+});
+
+it('kira yalnız bir döneme düştüyse şube tablosu bunu söyler', async () => {
+  Object.assign(BRANCH_ROWS[0], { unevenFixedCosts: true });
+  const { user } = await start(why({}), 3);
+  await user.click(await screen.findByRole('button', { name: 'Şube' }));
+  const [, kadikoy, moda] = within(await screen.findByRole('table', { name: 'Şube şube tahmini kâr' })).getAllByRole('row');
+  expect(screen.getByText(/günlere yayma seçeneğini açıp yeniden bakın/)).toBeVisible();
+  expect(kadikoy).toHaveTextContent('Fark sabit maliyetten olabilir');
+  expect(moda).not.toHaveTextContent('Fark sabit maliyetten olabilir');
 });
 
 it('tek şubede şube dökümü çıkmaz', async () => {

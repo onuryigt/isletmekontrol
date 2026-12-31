@@ -783,6 +783,8 @@ const sozluk: Record<string, string> = {
   "Açıklama yok": "Keine Beschreibung",
   "Açıklamalar": "Beschreibungen",
   "Önceki dönem kârı (TL)": "Gewinn im Vorzeitraum (TL)",
+  "Önceki dönem notu": "Hinweis zum Vorzeitraum",
+  "Kira gibi aylık maliyetler dönemlerden yalnız birine düşmüş olabilir; günlere yayarak yeniden bakın": "Monatliche Kosten wie Miete fallen möglicherweise nur in einen der Zeiträume; verteilen Sie sie auf Tage und prüfen Sie erneut",
 };
 
 export default sozluk;

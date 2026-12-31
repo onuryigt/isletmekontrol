@@ -673,6 +673,8 @@ export interface ProfitBranchRow extends ProfitRow {
   hasRevenue: boolean;
   staffStatus: 'OK' | 'INCOMPLETE' | 'EXCLUDED';
   previousProfit: number | null;
+  /** Aylık sabit maliyet iki dönemden yalnız birine düşmüş olabilir: fark yanıltır. */
+  unevenFixedCosts?: boolean;
 }
 
 export interface ProfitReport {

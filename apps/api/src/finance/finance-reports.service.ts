@@ -941,7 +941,9 @@ export class FinanceReportsService {
       rows: r.rows.map((x) => {
         const o = before.get(x.key);
         // Bir yanda personel maliyeti bilinmiyor ya da eksikse aradaki fark kârın değil, eksik ücretin farkıdır.
-        return { ...x, previousProfit: o && o.hasRevenue && o.staffStatus === x.staffStatus ? o.profit : null };
+        const previousProfit = o && o.hasRevenue && o.staffStatus === x.staffStatus ? o.profit : null;
+        // Ay ortasından başlayan dönemde aylık kira yalnız bir yana düşebilir; fark kârdaki değişim değildir.
+        return { ...x, previousProfit, unevenFixedCosts: previousProfit !== null && !r.spread && !r.from.endsWith('-01') && x.fixedCosts !== o!.fixedCosts };
       }),
     };
   }
@@ -1152,6 +1154,7 @@ export class FinanceReportsService {
       { header: t(lang, 'Tahmini kâr (TL)'), value: (x) => x.profit / 100 },
       { header: t(lang, 'Kâr oranı (%)'), value: (x) => x.marginPct },
       ...(byBranch ? [{ header: t(lang, 'Önceki dönem kârı (TL)'), value: (x: R) => ('previousProfit' in x && x.previousProfit !== null ? (x.previousProfit as number) / 100 : null) }] : []),
+      ...(byBranch ? [{ header: t(lang, 'Önceki dönem notu'), value: (x: R) => ('unevenFixedCosts' in x && x.unevenFixedCosts ? t(lang, 'Kira gibi aylık maliyetler dönemlerden yalnız birine düşmüş olabilir; günlere yayarak yeniden bakın') : '') }] : []),
       // Eksik maliyet dosyada da söylenir: oranın neden boş, kârın neden yüksek olabileceği anlaşılsın.
       { header: t(lang, 'Personel maliyeti durumu'), value: (x) => (byBranch ? branchNote[x.staffStatus ?? 'EXCLUDED'] : staffNote) },
     ];
