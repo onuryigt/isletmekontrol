@@ -161,6 +161,12 @@ export const REPORT_RULES: ReportRule[] = [
     words: only('neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|net|tahmini|boyle|kadar|ama|halde|ragmen|kazanc\\w*', PROFIT, WHY_CHANGED, SOLD, CHANGED),
   },
   {
+    key: 'branch_profit', period: MONTH, first: true, byBranch: true, months: true, compares: true,
+    all: [new RegExp(PROFIT), PER_BRANCH],
+    not: new RegExp(`${REASON.source}|${EXPENSE.source}|\\b(?:marj|brut|karlilik|karlilig|urun|menu|recete|kategori|garson|personel|kisi|saat|gunler|masa|isletmel)\\w*|\\bkar (?:pay|yag|topu|tatil|lasti)\\w*`),
+    words: only('net|tahmini|sube|fark\\w*', PROFIT, WHY_CHANGED, CHANGED),
+  },
+  {
     key: 'daily_sales', period: { kind: 'days', n: 7 }, first: true, months: true,
     all: [DAILY_ASKED, new RegExp(`${SOLD.source}|\\btrend\\w*|\\bseyir\\w*|\\bseyri\\w*`)],
     words: only('trend\\w*|seyi?r\\w*|net|fis\\w*', SOLD),

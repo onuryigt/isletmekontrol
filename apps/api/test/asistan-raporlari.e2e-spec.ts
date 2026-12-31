@@ -348,6 +348,22 @@ describe('asistan rapor yanıtları', () => {
     expect(week.content).toContain('günlere yayılarak');
   });
 
+  it('şubelerin kârı panelin şube dökümüyle aynıdır; gideri girilmemiş şube söylenir', async () => {
+    const a = await ask('Hangi şube zarar ediyor?');
+    expect(a.intent).toBe('branch_profit');
+    const r = await panel('/finance/reports/profit', { groupBy: 'branch', ...DECEMBER });
+    const known = r.rows.filter((x: any) => x.hasRevenue || x.expenses || x.fixedCosts || x.staffCost);
+    expect(known.length).toBeGreaterThan(1);
+    expect(a.table.columns).toEqual(['Şube', 'Ciro', 'Gider ve maliyet', 'Tahmini net kâr', 'Kâr marjı', 'Fark']);
+    expect(a.table.rows.map((x: any) => [x[0], x[1], x[3]])).toEqual(known.map((x: any) => [x.label, x.hasRevenue ? tl(x.revenue) : 'Kayıt yok', tl(x.profit)]));
+    const best = known[0];
+    expect(a.content).toContain(`${DEC_TEXT}): En kârlı: ${best.label} (${tl(best.profit)})`);
+    const costless = known.filter((x: any) => x.hasRevenue && !x.expenses && !x.fixedCosts);
+    expect(a.content.includes('Gideri girilmemiş:')).toBe(costless.length > 0);
+    expect(a.content).toContain('Personel maliyeti eksik:');
+    expect((await ask('Hangi şube zarar ediyor?', bare)).table ?? null).toBeNull();
+  });
+
   it('mola süreleri mola ekranıyla aynıdır; adlar yalnız tablodadır', async () => {
     const a = await ask('Bu ay kim ne kadar mola yaptı?');
     expect(a.intent).toBe('staff_breaks');
@@ -987,6 +1003,11 @@ describe('asistan rapor yanıtları', () => {
     expect(why.data.results[0]).toMatchObject({ profit: 65_000, hints: { staff: 'EXCLUDED' } });
     expect(why.text).toContain('Personel maliyeti kıyasa girmedi.');
     expect(secretScan(why)).not.toMatch(/7500|75,00|57500|575,00/);
+    const shops = await call(['FINANCE'], 'branch_profit');
+    expect(shops.data.results[0].branches.every((b: any) => b.staffStatus === 'EXCLUDED' && b.marginPct === null)).toBe(true);
+    // Kâr yalnız ciro eksi giderdir; personel tutarı ne kârda ne maliyette görünür.
+    expect(shops.data.results[0].branches.map((b: any) => [b.revenue, b.cost, b.profit])).toEqual([[75_000, 20_000, 55_000], [15_000, 5_000, 10_000]]);
+    expect(shops.data.results[0].branches[0]).not.toHaveProperty('staffCost');
     expect((await call(['FINANCE', 'STAFF'], 'profit_why')).data.results[0]).toMatchObject({ profit: 57_500 });
   });
 

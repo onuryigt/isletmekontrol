@@ -13,3 +13,5 @@
 **Ekran:** Gider ve kasa raporları, Tahmini kâr, "Şube". Birden çok şube görülüyor ve şube süzülmemişse çıkar. Zarar eden şubeler üstte yazılır; gideri girilmemiş şubenin satırında bu söylenir. Farka dokununca o şubenin "Kâr neden değişti?" penceresi açılır.
 
 **Sınır:** merkezin ortak giderleri şubelere dağıtılmaz; gider hangi şubeye girildiyse ondadır.
+
+**Asistan:** "Hangi şube zarar ediyor?", "En kârlı şube hangisi?" gibi sorular (`branch_profit`) aynı hesapla, kredi harcamadan yanıtlanır. Ayın 1'inde başlamayan dönemde sabit maliyetler günlere yayılır. Gideri ya da personel maliyeti eksik şubeler adıyla söylenir. Personel grubu verilmemiş dış bağlantıda personel maliyeti hiç okunmaz.

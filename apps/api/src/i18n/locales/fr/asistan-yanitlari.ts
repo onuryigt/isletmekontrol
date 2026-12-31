@@ -506,5 +506,14 @@ const sozluk: Record<string, string> = {
   "Personel maliyeti eksik olduğu için fark kesin değil.": "Le coût du personnel est incomplet : l'écart n'est pas exact.",
   "Gider: {name}": "Dépense : {name}",
   "Sabit maliyet: {name}": "Coût fixe : {name}",
+  "Fark sütunu {span} dönemine göredir.": "La colonne d'écart compare avec {span}.",
+  "Gider ve maliyet": "Dépenses et coûts",
+  "ve {n} şube daha": "et {n} autres établissements",
+  "En kârlı: {names}.": "Les plus rentables : {names}.",
+  "Kâr eden şube yok.": "Aucun établissement n'est bénéficiaire.",
+  "Zarar eden: {names}.": "En perte : {names}.",
+  "Zarar eden şube yok.": "Aucun établissement n'est en perte.",
+  "Gideri girilmemiş: {names}; bu yüzden olduğundan kârlı görünür.": "Aucune dépense saisie : {names} ; le bénéfice paraît donc trop élevé.",
+  "Personel maliyeti eksik: {names}; gerçek kâr daha düşük olabilir.": "Coût du personnel incomplet : {names} ; le bénéfice réel peut être inférieur.",
 };
 export default sozluk;

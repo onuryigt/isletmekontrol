@@ -506,5 +506,14 @@ const sozluk: Record<string, string> = {
   "Personel maliyeti eksik olduğu için fark kesin değil.": "Staff costs are incomplete, so the difference is not exact.",
   "Gider: {name}": "Expense: {name}",
   "Sabit maliyet: {name}": "Fixed cost: {name}",
+  "Fark sütunu {span} dönemine göredir.": "The difference column compares with {span}.",
+  "Gider ve maliyet": "Expenses and costs",
+  "ve {n} şube daha": "and {n} more branches",
+  "En kârlı: {names}.": "Most profitable: {names}.",
+  "Kâr eden şube yok.": "No branch made a profit.",
+  "Zarar eden: {names}.": "Making a loss: {names}.",
+  "Zarar eden şube yok.": "No branch made a loss.",
+  "Gideri girilmemiş: {names}; bu yüzden olduğundan kârlı görünür.": "No expenses entered: {names}; the profit therefore looks higher than it is.",
+  "Personel maliyeti eksik: {names}; gerçek kâr daha düşük olabilir.": "Staff costs are incomplete: {names}; actual profit may be lower.",
 };
 export default sozluk;

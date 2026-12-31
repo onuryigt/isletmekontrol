@@ -65,5 +65,6 @@ const sozluk: Record<string, string> = {
   "Önceki yanıtın hangi tarih ve şube için olduğu artık bilinmiyor; tahmin ederek yorum yapmayayım. Sorunuzu tarihiyle yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.": "Es ist nicht mehr bekannt, für welches Datum und welche Filiale die frühere Antwort galt; ich möchte nicht raten. Fragen Sie mit Datum erneut und bitten Sie mich dann um einen Kommentar; für ein anderes Thema öffnen Sie einen neuen Chat. Es wurden keine Credits verbraucht.",
   "Son 7 günde ciro neden değişti?": "Warum hat sich der Umsatz in den letzten 7 Tagen verändert?",
   "Bu ay kâr neden değişti?": "Warum hat sich der Gewinn diesen Monat verändert?",
+  "Bu ay hangi şube ne kadar kâr etti?": "Wie viel Gewinn hat jede Filiale diesen Monat gemacht?",
 };
 export default sozluk;

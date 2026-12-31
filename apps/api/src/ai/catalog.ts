@@ -486,6 +486,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     period: true,
   },
   {
+    key: 'branch_profit',
+    question: 'Bu ay hangi şube ne kadar kâr etti?',
+    description: 'Şube şube tahmini kâr: ciro, gider ve maliyet, kâr, marj ve önceki döneme göre fark; zarar eden şubeler ve eksik veriler belirtilir. Dönem verilmezse bu ay.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
     key: 'profit_why',
     question: 'Bu ay kâr neden değişti?',
     description: 'Tahmini kârın önceki döneme göre neden arttığı ya da düştüğü: ciro, gider, sabit maliyet ve personel maliyetinin etkisi; en çok değişen gider türleri. Dönem verilmezse bu ay.',
@@ -601,7 +609,8 @@ const FOLLOW_UPS: Record<string, string[]> = {
   staff_purchases: ['critical_stock', 'menu_suggestions'],
   staff_breaks: ['late_today', 'working_now'],
   income_expense: ['net_profit', 'expenses_month'],
-  net_profit: ['profit_why', 'income_expense', 'expenses_month'],
+  net_profit: ['profit_why', 'branch_profit', 'expenses_month'],
+  branch_profit: ['profit_why', 'branch_change', 'income_expense'],
   profit_why: ['revenue_why', 'income_expense', 'expenses_month'],
 };
 

@@ -36,6 +36,7 @@ export type ReportPermission = 'LOYALTY_MANAGE' | 'POS_REPORTS_VIEW' | 'REPORT_V
 export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   revenue_why: 'SALES_VIEW',
   profit_why: 'FINANCE_VIEW',
+  branch_profit: 'FINANCE_VIEW',
   branch_top_products: 'SALES_VIEW',
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
@@ -69,6 +70,8 @@ export interface PresetKit {
   why: (s: Scope) => ReturnType<RevenueWhyService['why']>;
   /** Kâr farkının nedenleri; panelin "Kâr neden değişti?" penceresiyle aynı hesap. */
   profitWhy: (s: Scope, spread: boolean) => ReturnType<FinanceReportsService['profitWhy']>;
+  /** Panelin "Şube" dökümüyle aynı tahmini kâr. */
+  branchProfit: (s: Scope, spread: boolean) => ReturnType<FinanceReportsService['profitBranches']>;
   /** Finans raporları sayfası. */
   financeLink: (tab: string) => ToolSource;
   loyalty: (q: TransactionQueryDto) => ReturnType<LoyaltyService['transactions']>;
@@ -292,6 +295,44 @@ const profitWhy: Run = (kit, ctx) => {
         ...r.categories.items.map((i) => row(say('Gider: {name}', { name: i.name ?? '–' }), i, -i.diff)),
         ...r.fixedCosts.items.map((i) => row(say('Sabit maliyet: {name}', { name: i.name ?? '–' }), i, -i.diff)),
       ],
+      data,
+    };
+  });
+};
+
+const branchProfit: Run = (kit, ctx) => {
+  const { from, to, running } = ctx.period;
+  const spread = !from.endsWith('-01');
+  const previous = profitWhyRange(from, to, 'previous');
+  const note = [
+    say('Fark sütunu {span} dönemine göredir.', { span: rangeText(previous) }),
+    ...(spread ? [say('Aylık ve yıllık sabit maliyetler günlere yayılarak hesaplandı.')] : []),
+    ...(running ? [say('Bugün henüz bitmedi; bugünün cirosu ve giderleri eksik olabilir.')] : []),
+    say('Bu işletme içi bir tahmindir; vergi, amortisman ve stok hareketi içermez.'),
+  ].join(' ');
+  const columns = [say('Şube'), say('Ciro'), say('Gider ve maliyet'), say('Tahmini net kâr'), say('Kâr marjı'), say('Fark')];
+  return kit.collect(columns, [kit.financeLink(say('Tahmini kâr'))], { idle: 'finance', rows: BRANCH_ROWS, note }, async (s, fmt) => {
+    const r = await kit.branchProfit(s, spread);
+    const cost = (x: (typeof r.rows)[number]) => x.expenses + x.fixedCosts + (x.staffCost ?? 0) + x.otherPayments - x.otherCollections;
+    const known = r.rows.filter((x) => x.hasRevenue || cost(x));
+    const data = { branches: r.rows.map((x) => ({ branch: x.label, revenue: x.revenue, cost: cost(x), profit: x.profit, marginPct: x.marginPct, previousProfit: x.previousProfit, staffStatus: x.staffStatus })) };
+    if (!known.length) return { text: say('girilmiş ciro ya da gider yok; kâr hesaplanamıyor.'), rows: [], data };
+    const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+    const names = (list: typeof known) => list.slice(0, TOP).map((x) => `${x.label} (${fmt(x.profit)})`).join(', ') + (list.length > TOP ? ' ' + say('ve {n} şube daha', { n: nf(list.length - TOP) }) : '');
+    const only = (list: typeof known) => list.slice(0, TOP).map((x) => x.label).join(', ') + (list.length > TOP ? ' ' + say('ve {n} şube daha', { n: nf(list.length - TOP) }) : '');
+    const [winning, losing] = [known.filter((x) => x.profit > 0), known.filter((x) => x.profit < 0).reverse()];
+    // Gideri ya da personel maliyeti eksik şube olduğundan kârlı görünür.
+    const costless = known.filter((x) => x.hasRevenue && !x.expenses && !x.fixedCosts);
+    const staffless = known.filter((x) => x.staffStatus !== 'OK');
+    const text = [
+      winning.length ? say('En kârlı: {names}.', { names: names(winning) }) : say('Kâr eden şube yok.'),
+      losing.length ? say('Zarar eden: {names}.', { names: names(losing) }) : say('Zarar eden şube yok.'),
+      ...(costless.length ? [say('Gideri girilmemiş: {names}; bu yüzden olduğundan kârlı görünür.', { names: only(costless) })] : []),
+      ...(staffless.length ? [say('Personel maliyeti eksik: {names}; gerçek kâr daha düşük olabilir.', { names: only(staffless) })] : []),
+    ].join(' ');
+    return {
+      text,
+      rows: known.map((x) => [x.label, x.hasRevenue ? fmt(x.revenue) : say('Kayıt yok'), fmt(cost(x)), fmt(x.profit), x.marginPct === null ? '—' : pctText(x.marginPct), x.previousProfit === null ? '—' : signed(x.profit - x.previousProfit)]),
       data,
     };
   });
@@ -795,6 +836,7 @@ const menuSuggestions: Run = (kit, ctx) => {
 export const PRESET_ANSWERS: Record<string, Run> = {
   revenue_why: revenueWhy,
   profit_why: profitWhy,
+  branch_profit: branchProfit,
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,

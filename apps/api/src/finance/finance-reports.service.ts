@@ -753,7 +753,7 @@ export class FinanceReportsService {
     });
   }
 
-  private async profitData(access: Access, q: ProfitQueryDto) {
+  private async profitData(access: Access, q: ProfitQueryDto, withStaff = true) {
     requireAny(access, ['FINANCE_VIEW']);
     const size = q.groupBy ?? 'day';
     const byBranch = size === 'branch';
@@ -803,7 +803,7 @@ export class FinanceReportsService {
     /** Şubenin personel maliyeti tam mı (`OK`), ücret eksiği var mı, yoksa hiç okunamadı mı? */
     const staffOf = new Map<string, 'OK' | 'INCOMPLETE' | 'EXCLUDED'>();
     let staff: 'OK' | 'NO_PERMISSION' | 'PARTIAL' | 'UNAVAILABLE' = 'NO_PERMISSION';
-    if (access.has('PAYROLL_VIEW') && branches.length) {
+    if (withStaff && access.has('PAYROLL_VIEW') && branches.length) {
       try {
         const r = await this.labor.report(access, { from: range.from, to: range.to, groupBy: 'day', ...(q.businessId ? { businessId: q.businessId } : {}) }, this.now(), { allBusinesses: true });
         const covered = new Set<string>();
@@ -916,14 +916,19 @@ export class FinanceReportsService {
 
   /** Günlük / aylık tahmini kâr: ciro − giderler − sabit maliyetler − personel maliyeti. Muhasebe değildir. */
   async profit(access: Access, q: ProfitQueryDto) {
-    const r = await this.profitData(access, q);
-    return q.groupBy === 'branch' ? this.withPrevious(access, q, r) : r;
+    return q.groupBy === 'branch' ? this.profitBranches(access, q) : this.profitData(access, q);
+  }
+
+  /** Şube şube kâr. `withStaff` kapalıysa personel maliyeti hiç okunmaz. */
+  async profitBranches(access: Access, q: ProfitQueryDto, withStaff = true) {
+    const own = { ...q, groupBy: 'branch' as const };
+    return this.withPrevious(access, own, await this.profitData(access, own, withStaff), withStaff);
   }
 
   /** Şube satırına önceki dönemin kârı; "Kâr neden değişti?" ile aynı kıyas dönemi. */
-  private async withPrevious(access: Access, q: ProfitQueryDto, r: Awaited<ReturnType<FinanceReportsService['profitData']>>) {
+  private async withPrevious(access: Access, q: ProfitQueryDto, r: Awaited<ReturnType<FinanceReportsService['profitData']>>, withStaff: boolean) {
     const previous = profitWhyRange(r.from, r.to, 'previous');
-    const old = await this.profitData(access, { ...q, ...previous }).catch((e: unknown) => {
+    const old = await this.profitData(access, { ...q, ...previous }, withStaff).catch((e: unknown) => {
       if (e instanceof MixedCurrencyException) return null;
       throw e;
     });
