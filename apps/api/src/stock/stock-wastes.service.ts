@@ -22,6 +22,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
 import { previousRange } from '../network/network.logic';
+import { wasteWeekdays, WEEKS, WINDOW_DAYS } from './waste-weekdays';
 import { type WasteWhyRow, wasteWhy } from './waste-why';
 
 const PAGE_SIZE = 100;
@@ -296,6 +297,38 @@ export class StockWastesService {
         },
         reasons: { ...w.reasons, items: w.reasons.items.map((r) => ({ ...r, label: labelText(reasonOf.get(r.key)) ?? '' })) },
         branches: { ...w.branches, items: w.branches.items.map((b) => ({ ...b, label: branchOf.get(b.key) ?? '' })) },
+      };
+    });
+  }
+
+  /** Son dört haftada hep aynı gün atılan ürünler. Tarih ve durum süzgeci uygulanmaz; dün biter. */
+  weekdays(access: Access, q: WasteQueryDto) {
+    requireAny(access, WASTE_READERS);
+    return this.db.run(access, async (tx) => {
+      const all = await visibleBranches(tx, access, WASTE_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+      const today = Date.parse(`${stockReportDay(all)}T00:00:00Z`);
+      const [from, to] = [iso(new Date(today - WINDOW_DAYS * 86_400_000)), iso(new Date(today - 86_400_000))];
+      const { where, branches } = await this.where(tx, access, { ...q, from, to, status: 'ACTIVE' });
+      const g = await tx.stockWaste.groupBy({ by: ['productId', 'reasonId', 'branchId', 'wasteDate'], where, _sum: { costAmount: true, baseQuantity: true }, _count: { _all: true, costAmount: true } });
+      const reasons = new Map((await tx.stockWasteReason.findMany({ where: { id: { in: [...new Set(g.map((x) => x.reasonId))] } }, select: { id: true, name: true, systemKey: true } })).map((r) => [r.id, r]));
+      const branchOf = new Map(branches.map((b) => [b.id, b]));
+      const showCost = new Set(branches.filter((b) => seesCost(access, [b])).map((b) => b.id));
+      // Maliyeti görülmeyen şubenin tutarı sıralamayı da etkilemez.
+      const r = wasteWeekdays(
+        g.map((x) => ({ productId: x.productId, reasonId: x.reasonId, branchId: x.branchId, day: iso(x.wasteDate), quantity: Number(x._sum.baseQuantity ?? 0), cost: showCost.has(x.branchId) && x._count.costAmount === x._count._all ? (x._sum.costAmount ?? 0) : null })),
+        (id) => reasons.get(id)?.systemKey ?? null,
+      );
+      const products = new Map((await tx.stockProduct.findMany({ where: { id: { in: r.items.map((i) => i.productId) } }, select: { id: true, name: true, unit: true, displayUnit: true } })).map((p) => [p.id, p]));
+      return {
+        from,
+        to,
+        weeks: WEEKS,
+        more: r.more,
+        items: r.items.map((i) => {
+          const p = products.get(i.productId)!;
+          const branch = branchOf.get(i.branchId)!;
+          return { ...i, productName: p.name, unit: unitView(p.unit), displayUnit: p.displayUnit ? unitView(p.displayUnit) : null, branchName: branch.name, reasonName: labelText(reasons.get(i.reasonId)?.name) ?? '', canAssign: access.coversBranch('TASK_MANAGE', branch) };
+        }),
       };
     });
   }

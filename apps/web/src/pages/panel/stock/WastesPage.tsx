@@ -34,6 +34,8 @@ import {
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 
+import { useSearchParams } from 'react-router-dom';
+import { WasteWeekdays } from './WasteWeekdays';
 import { WasteWhyDialog } from './WasteWhyDialog';
 import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
@@ -422,6 +424,7 @@ export function StockWastesPage() {
   const [groupRaw, setGroup] = useUrlParam('grup', 'reason');
   const [q, setQ] = useUrlParam('ara');
   const [page, setPage] = usePage();
+  const [, setParams] = useSearchParams();
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<Waste | null>(null);
   const [why, setWhy] = useState(false);
@@ -505,6 +508,21 @@ export function StockWastesPage() {
               {t('Zayi neden değişti?')}
             </Button>
           )}
+
+          <WasteWeekdays
+            filter={{ branchId: scope.branchId, warehouseId: validWarehouse, reasonId, q: q.trim() }}
+            onShow={(r, days) =>
+              setParams(
+                (prev) => {
+                  const next = new URLSearchParams(prev);
+                  for (const [key, value] of [['ara', r.productName], ['bas', days.from], ['bit', days.to]]) next.set(key, value);
+                  for (const key of ['sayfa', 'durum']) next.delete(key);
+                  return next;
+                },
+                { replace: true },
+              )
+            }
+          />
 
           {data.groups.length > 0 && (
             <Box sx={{ mb: 2 }}>

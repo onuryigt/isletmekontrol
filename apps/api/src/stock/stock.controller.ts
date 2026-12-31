@@ -399,6 +399,12 @@ export class StockController {
     return this.wastes.why(access, q);
   }
 
+  /** Son dört haftada hep aynı gün atılan ürünler. */
+  @Get('wastes/weekdays')
+  wasteWeekdays(@CurrentAccess() access: Access, @Query() q: WasteQueryDto) {
+    return this.wastes.weekdays(access, q);
+  }
+
   /** Aynı süzgeçlerle dosya (`format=csv|xlsx`). */
   @Get('wastes/export')
   async listWastesExport(@CurrentAccess() access: Access, @Query() q: WasteQueryDto, @Res() res: Response) {
