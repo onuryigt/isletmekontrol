@@ -29,7 +29,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
 import type { XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
-import { deliveryPlatform, discountKey, isPackage, kitchenLabel, platformIs, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
+import { deliveryPlatform, discountKey, isPackage, kitchenLabel, platformIs, receiptLines, withDraftTickets } from './receipt-integrity';
 import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
 import { latestBusinessDay } from './business-day';
 import { campaignRows, MAX_CAMPAIGNS } from './campaign-report';
@@ -51,7 +51,7 @@ import { DELIVERY_CHANNEL_LABEL } from '../finance/closings.service';
 import { CUSTOM_KEY_LIKE } from '../pos/custom-item';
 import { FEE_KEY } from '../pos/delivery-fee';
 import { saleDays } from './day-sql';
-import { vatFigures, type VatFigure } from './vat-figures';
+import { RECEIPT_VAT, vatFigures, type VatFigure } from './vat-figures';
 import { BUNDLE_EXTRA, BUNDLE_EXTRA_SUM, ITEM_UNITS } from './item-units';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
@@ -1022,11 +1022,12 @@ export class SalesDepthService {
     return { rows: out, rates };
   }
 
-  private ledgerColumns(rates: number[]): Col[] {
+  /** `fromReceipt`: KDV'si yalnız fişte yazan tutar varsa sütunu açılır. */
+  private ledgerColumns(rates: number[], fromReceipt = false): Col[] {
     return [
       c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('gross', 'Brüt satış', 'money'), c('returns', 'İade', 'money'), c('net', 'Net ciro', 'money'),
       c('receiptTotal', 'Fiş toplamı', 'money'), c('paymentTotal', 'Ödeme toplamı', 'money'), c('paymentDifference', 'Fiş − ödeme', 'money'), c('unallocated', 'Kalemlere dağılmayan tutar', 'money'), c('taxDelta', 'Fiş KDV farkı', 'money'),
-      c('taxBase', 'KDV matrahı', 'money'), ...rates.map((bp) => c(`tax_${bp}`, `KDV %${bp / 100}`, 'money')), c('tax', 'KDV toplamı', 'money'), c('taxUnknown', 'KDV oranı bilinmeyen satış', 'money'),
+      c('taxBase', 'KDV matrahı', 'money'), ...rates.map((bp) => c(`tax_${bp}`, `KDV %${bp / 100}`, 'money')), ...(fromReceipt ? [c('receiptTax', 'Oranı yazmayan KDV', 'money')] : []), c('tax', 'KDV toplamı', 'money'), c('taxUnknown', 'KDV oranı bilinmeyen satış', 'money'),
       c('discount', 'İndirim', 'money'), c('treat', 'İkram', 'money'), c('service', 'Servis ücreti', 'money'), c('tip', 'Bahşiş', 'money'),
       c('cancelled', 'İptal', 'money'), c('removed', 'Silinen ürün', 'money'), c('waste', 'Atık', 'money'),
       ...METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('openCount', 'Açık adisyon', 'number'),
@@ -1046,6 +1047,7 @@ export class SalesDepthService {
       columns: [c('rate', 'Oran'), c('base', 'Matrah', 'money'), c('tax', 'KDV', 'money')],
       rows: [
         ...rates.map((bp) => ({ rate: `%${bp / 100}`, base: num(fig[`base_${bp}`]), tax: num(fig[`tax_${bp}`]) })),
+        ...(num(fig.receiptBase) || num(fig.receiptTax) ? [{ rate: RECEIPT_VAT, base: num(fig.receiptBase), tax: num(fig.receiptTax) }] : []),
         ...(num(fig.taxDelta) ? [{ rate: 'Fiş KDV farkı', base: -num(fig.taxDelta), tax: num(fig.taxDelta) }] : []),
         ...(num(fig.unallocated) ? [{ rate: 'Kalemlere dağılmayan', base: num(fig.unallocated), tax: null }] : []),
         ...(num(fig.taxUnknown) ? [{ rate: 'Oranı bilinmeyen', base: num(fig.taxUnknown), tax: null }] : []),
@@ -1056,7 +1058,7 @@ export class SalesDepthService {
   private async ledger(ctx: Ctx): Promise<ReportResult> {
     const range = await this.range(ctx, 92);
     const f = await this.dayFigures(ctx, range, sql`to_char(s.business_date, 'YYYY-MM-DD')`);
-    const metric = this.ledgerColumns(f.rates);
+    const metric = this.ledgerColumns(f.rates, [...f.rows.values()].some((r) => num(r.receiptTax) !== 0));
     const rows = [...f.rows.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, r]) => ({ day, ...r, _link: { slug: 'ledger-day', params: { day } } }));
     const totals = this.sum(rows, metric);
     const asc = [...rows].reverse();
@@ -1101,7 +1103,7 @@ export class SalesDepthService {
       ...[c('treat', 'İkram', 'money'), c('service', 'Servis ücreti', 'money')].filter(used),
       c('taxBase', 'KDV matrahı', 'money'), c('tax', 'KDV toplamı', 'money'),
       ...all.rates.flatMap((bp) => [c(`base_${bp}`, `Matrah %${bp / 100}`, 'money'), c(`tax_${bp}`, `KDV %${bp / 100}`, 'money')]),
-      ...[c('taxUnknown', 'KDV oranı bilinmeyen satış', 'money'), c('unallocated', 'Kalemlere dağılmayan tutar', 'money'), c('taxDelta', 'Fiş KDV farkı', 'money')].filter(used),
+      ...[c('taxUnknown', 'KDV oranı bilinmeyen satış', 'money'), c('unallocated', 'Kalemlere dağılmayan tutar', 'money'), c('taxDelta', 'Fiş KDV farkı', 'money'), c('receiptBase', 'Oranı yazmayan matrah', 'money'), c('receiptTax', 'Oranı yazmayan KDV', 'money')].filter(used),
       c('paymentTotal', 'Ödeme toplamı', 'money'),
       ...[...METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('tip', 'Bahşiş', 'money'), c('cancelled', 'İptal', 'money')].filter(used),
     ];

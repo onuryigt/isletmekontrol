@@ -50,6 +50,22 @@ describe('stokta iş günü', () => {
     }
   });
 
+  it('geri çağırmada sayım farkı ve imha, partinin şubesindeki iş gününe düşer', async () => {
+    const a = k.api(k.A);
+    const m = k.api(await k.davet('İşletme Yöneticisi', 'İkinci Yetkili', [{ businessId: k.A.businessId }]));
+    const categoryId = (await a.post('/stock/categories').send({ businessId: k.A.businessId, name: 'Süt ürünü' }).expect(201)).body.id;
+    const sut = (await a.post('/stock/products').send({ businessId: k.A.businessId, categoryId, name: 'Süt', unitId: kg, trackLots: true }).expect(201)).body.id;
+    for (const warehouseId of [gece, gunduz]) await a.post('/stock/entries').send({ warehouseId, lines: [{ productId: sut, quantity: 10, unitId: kg, unitPrice: 1000, lotNo: 'L1' }] }).expect(201);
+    const { id } = (await a.post('/stock/recalls').send({ businessId: k.A.businessId, productId: sut, lotNo: 'L1', source: 'INTERNAL', reason: 'İç kontrol' }).expect(201)).body.recall;
+    const lots = (await k.db.query('SELECT id, warehouse_id FROM stock_lots WHERE product_id = $1', [sut])).rows;
+    for (const lot of lots) await a.post(`/stock/recalls/${id}/counts`).send({ lotId: lot.id, countedQuantity: 9 }).expect(200);
+    for (const { id: c } of (await k.db.query('SELECT id FROM stock_recall_counts WHERE recall_id = $1', [id])).rows) await m.post(`/stock/recalls/${id}/counts/${c}/confirm`).expect(200);
+    await m.post(`/stock/recalls/${id}/close`).send({ disposition: 'WASTED' }).expect(201);
+    const days = (await k.db.query("SELECT DISTINCT warehouse_id AS w, type::text AS t, to_char(business_date, 'YYYY-MM-DD') AS d FROM stock_movements WHERE product_id = $1 AND type::text IN ('WASTE', 'COUNT_CORRECTION')", [sut])).rows;
+    expect(days).toHaveLength(4);
+    for (const r of days) expect(r.d).toBe(r.w === gece ? dun : bugun);
+  });
+
   it('elle yazılan gün korunur; takvimde bugün yazılabilir, yarın yazılamaz', async () => {
     const send = (wasteDate: string) => k.api(k.A).post('/stock/wastes').send({ warehouseId: gece, wasteDate, lines: [{ productId: un, quantity: 1, unitId: kg, reasonId: neden }] });
     expect((await send(bugun).expect(201)).body.items[0].wasteDate).toBe(bugun);

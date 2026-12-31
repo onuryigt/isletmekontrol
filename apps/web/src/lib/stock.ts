@@ -541,8 +541,13 @@ export const RANGE_PRESETS: { key: RangePreset; label: string }[] = [
   { key: 'last30', label: tx('Son 30 gün') },
 ];
 
+/** Aralıkların bugünü. Günü farklı saatte dönen şubeler birlikteyse en geride ve en ileride olan gün. */
+export type RangeDay = string | { first: string; last: string };
+
 /** Hazır tarih aralıkları (hafta pazartesi başlar). */
-export function presetRange(preset: RangePreset, today: string): { from: string; to: string } {
+export function presetRange(preset: RangePreset, day: RangeDay): { from: string; to: string } {
+  if (typeof day !== 'string') return { from: presetRange(preset, day.first).from, to: day.last };
+  const today = day;
   if (preset === 'today') return { from: today, to: today };
   if (preset === 'month') return { from: `${today.slice(0, 7)}-01`, to: today };
   if (preset === 'last7') return { from: shiftDay(today, -6), to: today };

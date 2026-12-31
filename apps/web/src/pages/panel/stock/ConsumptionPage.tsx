@@ -40,7 +40,7 @@ import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
 import { countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useConsumption, useConsumptionBreakdown, type UsagePeriod, usagePeriodStarts, type UsageReport, useSaleSettings, useUsage } from '../../../lib/stock2';
 import { UsageWhyDialog } from './UsageWhyDialog';
-import { BranchSelect, ExportButtons, Filters, Money, numCell, RangeFields, SearchField, SortCell, sortRows, useSort, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { BranchSelect, ExportButtons, Filters, Money, numCell, RangeFields, SearchField, SortCell, sortRows, useSort, useStockScope, useUrlParam, useUrlRange, WarehouseSelect, scopeDay } from './common';
 import { dateFormat, t as translate, tx } from '../../../i18n';
 
 const PERIOD_LABEL: Record<UsagePeriod, string> = { day: tx('Günlük'), week: tx('Haftalık'), month: tx('Aylık'), year: tx('Yıllık') };
@@ -514,7 +514,7 @@ function RequestCountDialog({ product, warehouses, initialWarehouse, onClose }: 
 
 export function StockConsumptionPage() {
   const scope = useStockScope();
-  const { range, setRange, error: rangeError, today } = useUrlRange('month');
+  const { range, setRange, error: rangeError, today } = useUrlRange('month', scopeDay(scope));
   const [tab, setTab] = useUrlParam('gorunum', 'tur');
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [categoryId, setCategoryId] = useUrlParam('kategori');

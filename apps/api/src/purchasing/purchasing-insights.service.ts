@@ -246,8 +246,12 @@ export class PurchasingInsightsService {
           const arrivals = coming.filter((o) => o.expectedDate && !late.some((l) => l.id === o.id)).map((o) => ({ day: addDays(o.expectedDate!, habits.get(o.supplierId)?.delayDays ?? 0), quantity: o.quantity }));
           const runsOut = runsOutOn(today, addDays(today, OVERDUE_HORIZON), given.stock - (given.requested ?? 0), daily, arrivals);
           for (const o of late) {
-            const row = overdue.get(o.id) ?? { id: o.id, no: o.no, supplierId: o.supplierId, expectedDate: o.expectedDate, orderDate: o.orderDate, days: o.days, sent: o.sent, delayDays: habits.get(o.supplierId)?.delayDays ?? 0, ignored: ignored.some((x) => x.id === o.id), items: [] };
-            row.items.push({ product: { id: p.id, name: p.name }, unit: unit.abbreviation, quantity: round(o.quantity), runsOut, needed: without.quantity, suggested: counted?.quantity ?? 0, alsoLate: late.filter((x) => x.id !== o.id).map((x) => x.no).sort(), listed: !!s });
+            const out = ignored.some((x) => x.id === o.id);
+            // Ötekiler gelmeyecek sayıldıysa listedeki öneri zaten onlarsızdır; bunun ekleyeceği yoksa söylenmez.
+            const now = out ? (counted?.quantity ?? 0) : (s?.quantity ?? 0);
+            if (!out && without.quantity <= now) continue;
+            const row = overdue.get(o.id) ?? { id: o.id, no: o.no, supplierId: o.supplierId, expectedDate: o.expectedDate, orderDate: o.orderDate, days: o.days, sent: o.sent, delayDays: habits.get(o.supplierId)?.delayDays ?? 0, ignored: out, items: [] };
+            row.items.push({ product: { id: p.id, name: p.name }, unit: unit.abbreviation, quantity: round(o.quantity), runsOut, needed: without.quantity, suggested: now, alsoLate: late.filter((x) => x.id !== o.id && (out || !ignored.some((i) => i.id === x.id))).map((x) => x.no).sort(), listed: !!s });
             overdue.set(o.id, row);
           }
         }

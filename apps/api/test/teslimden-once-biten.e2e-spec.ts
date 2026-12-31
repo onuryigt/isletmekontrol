@@ -148,6 +148,13 @@ describe('teslimden önce biten ürün', () => {
     expect(of(r, b.id)).toEqual([expect.objectContaining({ quantity: 60, alsoLate: [a.no], needed: of(r, a.id)[0].needed })]);
     expect(of(await list({ withoutOrders: a.id }), a.id)[0]).toMatchObject({ listed: false });
     expect(of(await list({ withoutOrders: `${a.id},${b.id}` }), a.id)[0]).toMatchObject({ listed: true });
+    // Biri gelmeyecek sayılınca öteki onu bir daha saymaz: kalan 3, ihtiyacın bir kısmını kapatır.
+    await db.query('UPDATE purchase_order_lines SET quantity = 3 WHERE order_id = $1', [b.id]);
+    const half = await list({ withoutOrders: a.id });
+    const listed = half.items.find((i: Row) => i.product.id === seker).quantity;
+    expect(of(half, b.id)).toEqual([expect.objectContaining({ alsoLate: [], suggested: listed })]);
+    expect(of(half, b.id)[0].needed).toBeGreaterThan(listed);
+    await db.query('UPDATE purchase_order_lines SET quantity = 60 WHERE order_id = $1', [b.id]);
     // Günü yazılmamış, taslakta beklemiş sipariş onaylandığı günden sayılır.
     await db.query('UPDATE purchase_orders SET order_date = $2::date, expected_date = NULL WHERE id = ANY($1)', [[a.id, b.id], istDay(40)]);
     expect(of(await list(), a.id)).toBeUndefined();

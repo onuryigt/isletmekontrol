@@ -50,7 +50,7 @@ import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
 import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
-import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, SearchField, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, warehouseDay, WarehouseSelect, workDayKey } from './common';
+import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, SearchField, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, warehouseDay, WarehouseSelect, workDayKey, scopeDay } from './common';
 import { CountSuggest } from './CountSuggest';
 import { CountWhyDialog } from './CountWhyDialog';
 import { t as translate } from '../../../i18n';
@@ -219,7 +219,7 @@ function RecountDialog({ line, busy, error, onSave, onClose }: { line: CountLine
 export function StockCountsPage() {
   const scope = useStockScope();
   const navigate = useNavigate();
-  const { range, setRange, error: rangeError, today } = useUrlRange('last30');
+  const { range, setRange, error: rangeError, today } = useUrlRange('last30', scopeDay(scope));
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [status, setStatus] = useUrlParam('durum');
   const [archivedRaw, setArchived] = useUrlParam('arsiv');

@@ -33,7 +33,7 @@ import { ITEM_UNITS } from './item-units';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 import { trContains } from '../db/tr-search';
-import { vatFigures } from './vat-figures';
+import { RECEIPT_VAT, vatFigures } from './vat-figures';
 import { labelText } from '../i18n/label-text';
 
 const LIST_INCLUDE = {
@@ -556,9 +556,13 @@ export class SalesReportsService {
       const tax = num(f[`tax_${bp}`]);
       return { rateBp: bp, label: `%${(bp / 100).toLocaleString('tr-TR')}`, gross: base + tax, base, tax };
     });
+    const extra = (label: string, base: number, tax: number) => (base || tax ? list.push({ rateBp: null, label: labelText(label), gross: base + tax, base, tax }) : 0);
+    extra(RECEIPT_VAT, num(f.receiptBase), num(f.receiptTax));
     // Kasa fişin KDV'sini ayrıca gönderdiyse kalemlerden çıkan KDV ile farkı ayrı satırdır.
-    if (f.taxDelta) list.push({ rateBp: null, label: 'Fiş KDV farkı', gross: 0, base: -f.taxDelta, tax: f.taxDelta });
-    if (f.taxUnknown) list.push({ rateBp: null, label: 'Oranı bilinmiyor', gross: f.taxUnknown, base: null, tax: null });
+    extra('Fiş KDV farkı', -num(f.taxDelta), num(f.taxDelta));
+    if (f.taxUnknown) list.push({ rateBp: null, label: labelText('Oranı bilinmiyor'), gross: f.taxUnknown, base: null, tax: null });
+    // Hiç kalem ve KDV gelmediyse liste boş kalır: ekran "KDV bilgisi yok" der.
+    if (f.unallocated && list.length) list.push({ rateBp: null, label: labelText('Kalemlere dağılmayan'), gross: f.unallocated, base: null, tax: null });
     return { rows: list, base: f.taxBase, tax: f.tax };
   }
 
@@ -599,7 +603,7 @@ export class SalesReportsService {
         },
         discount: await this.discounts(tx, scope),
       };
-    }, SNAPSHOT);
+    }, { ...SNAPSHOT, timeoutMs: SUMMARY_TIMEOUT_MS });
   }
 
   /** Tek ürünün satışı: toplam, önceki dönem, günler, şubeler, saatler, garsonlar ve fişlerdeki payı. */
@@ -777,7 +781,7 @@ export class SalesReportsService {
           break;
       }
       return { filename: name, csv };
-    }, SNAPSHOT);
+    }, { ...SNAPSHOT, timeoutMs: SUMMARY_TIMEOUT_MS });
   }
 
   /** Fiş listesi: süzgeçler, ödenen tutar, personel, şüpheli işlem türü ve inceleme durumu. */

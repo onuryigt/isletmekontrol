@@ -73,6 +73,7 @@ import {
   WarehouseSelect,
   withBold,
   warehouseDay,
+  scopeDay,
 } from './common';
 import { t } from '../../../i18n';
 
@@ -495,7 +496,7 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
 
 export function StockEntriesPage() {
   const scope = useStockScope();
-  const { range, setRange, error: rangeError, today } = useUrlRange('month');
+  const { range, setRange, error: rangeError, today } = useUrlRange('month', scopeDay(scope));
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [supplier, setSupplier] = useUrlParam('tedarikci');
   const [status, setStatus] = useUrlParam('durum');

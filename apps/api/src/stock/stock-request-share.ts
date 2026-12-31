@@ -230,17 +230,20 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
     const place = (c: Claim, share: number) => {
       // Önce daha önce bırakılan miktar, sonra talepler eskiden yeniye.
       const carriedHere = restOf(waiting, c.id);
-      let left = dec(Math.max(0, share - carriedHere)).toDecimalPlaces(4);
       const parts = new Map<string, number>();
       const size = (l: StockProductRequestLine) => convertQuantity(1, units.get(l.unitId)!, to);
+      /** Satıra düşen; adetli üründe koli bölünmez. */
+      const fit = (l: StockProductRequestLine, need: Dec, have: Dec) =>
+        need.lte(have) ? need : whole && size(l).gt(1) && size(l).lte(Math.max(0, free)) ? have.div(size(l)).floor().mul(size(l)) : have;
+      let left = dec(Math.max(0, share)).toDecimalPlaces(4);
+      for (const l of waiting.filter((r) => r.branchId === c.id).flatMap((r) => reqLines(r.id))) left = left.sub(fit(l, base(l, lineRemaining(l)), left));
       const wants = pending.filter((p) => p.r.branchId === c.id).flatMap((p) => reqLines(p.r.id));
       // Adetli üründe önce koli satırları dolar: adet satırı her kalanı alabilir, koli alamaz.
       if (whole) wants.sort((a, b) => size(b).comparedTo(size(a)));
       for (const l of wants) {
         const need = base(l, l.quantity);
-        let part = need.lte(left) ? need : left;
-        // Hem koli hem adet isteyen şubede de koli bölünmez: sığmayan miktar adet talebine geçer.
-        if (whole && part.lt(need) && size(l).gt(1) && size(l).lte(Math.max(0, free))) part = part.div(size(l)).floor().mul(size(l));
+        // Hem koli hem adet isteyen şubede sığmayan miktar adet talebine geçer.
+        const part = fit(l, need, left);
         left = left.sub(part);
         // Satırın kendi birimiyle; istenenden çok yazılmaz.
         parts.set(l.id, Number(part.eq(need) ? l.quantity : inUnit(part, units.get(l.unitId)!, to)));
@@ -282,7 +285,7 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
       asked: asked + carried,
       /** Bütün payların katı olan koli; şubeler farklı istediyse boş (`branches[].packQuantity`). */
       packQuantity: packs.size === 1 ? [...packs][0] : null,
-      keep: mineToo && need > ownAsked ? row(mineToo, dec(keep).toDecimalPlaces(4).toNumber(), given.get(mineToo.id)!) : null,
+      keep: mineToo && need > ownAsked ? row(mineToo, dec(keep).toDecimalPlaces(4).toNumber(), keep + (spots.get(mineToo.id)?.placed ?? 0)) : null,
       branches: claims.filter((c) => branches.includes(c.id)).map((c) => {
         const { carriedHere, parts, placed } = spots.get(c.id)!;
         return {

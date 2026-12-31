@@ -69,6 +69,7 @@ import {
   useUrlRange,
   WarehouseSelect,
   warehouseDay,
+  scopeDay,
 } from './common';
 import { LotSelect } from './LotSelect';
 import { t, tx } from '../../../i18n';
@@ -420,7 +421,7 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
 
 export function StockWastesPage() {
   const scope = useStockScope();
-  const { range, setRange, error: rangeError, today } = useUrlRange('month');
+  const { range, setRange, error: rangeError, today } = useUrlRange('month', scopeDay(scope));
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [reasonId, setReasonId] = useUrlParam('neden');
   const [status, setStatus] = useUrlParam('durum');

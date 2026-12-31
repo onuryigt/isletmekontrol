@@ -292,7 +292,7 @@ export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('KDV dahil')} value={fmtMoney(d.taxTotals.gross, d.currency)} note={translate('ürün satırlarından')} />
+              <StatTile label={translate('KDV dahil')} value={fmtMoney(d.taxTotals.gross, d.currency)} note={d.tax.every((t) => t.rateBp !== null) ? translate('ürün satırlarından') : undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={translate('KDV hariç')} value={fmtMoney(d.taxTotals.base, d.currency)} note={d.taxTotals.unknownGross ? translate('oranı bilinenler') : undefined} />

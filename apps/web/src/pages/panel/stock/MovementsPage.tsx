@@ -9,7 +9,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { fmtQty, type Movement, productPath, stockQs, useMovements } from '../../../lib/stock';
-import { BranchSelect, ExportButtons, Filters, Money, numCell, Pager, RangeFields, SearchField, usePage, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { BranchSelect, ExportButtons, Filters, Money, numCell, Pager, RangeFields, SearchField, usePage, useStockScope, useUrlParam, useUrlRange, WarehouseSelect, scopeDay } from './common';
 import { t as translate } from '../../../i18n';
 
 /** Artı ya da eksi işaretli miktar. */
@@ -123,7 +123,7 @@ const instant = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? v : n
 
 export function StockMovementsPage() {
   const scope = useStockScope();
-  const { range, setRange, error: rangeError, today } = useUrlRange('last30');
+  const { range, setRange, error: rangeError, today } = useUrlRange('last30', scopeDay(scope));
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [type, setType] = useUrlParam('tur');
   const [q, setQ] = useUrlParam('ara');

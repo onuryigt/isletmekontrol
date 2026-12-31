@@ -12,7 +12,8 @@ export interface ReceiptTax {
 }
 
 /** Matrahı yuvarlanmış vergiden geri hesaplama. Servisin oran payları fiş kaydında yoksa
- * fiyat motorundaki gibi nete dağıt. Kaynaktaki farkı bir orana mal etmeden ayrı tut. */
+ * fiyat motorundaki gibi nete dağıt. Kaynaktaki farkı bir orana mal etmeden ayrı tut.
+ * Raporlar aynı hesabı veritabanında toplar (`vat-figures.ts`); test ikisini kuruşu kuruşuna karşılaştırır. */
 export function taxParts(f: ReceiptTax) {
   const shares = allocate(f.service, f.rates.map(r => Math.max(0, r.gross)));
   const parts = f.rates.map((r, i) => {
@@ -23,8 +24,16 @@ export function taxParts(f: ReceiptTax) {
   const gross = parts.reduce((sum, r) => sum + r.base + r.tax, 0);
   const vat = parts.reduce((sum, r) => sum + r.tax, 0);
   const delta = f.tax === null ? 0 : f.sign * f.tax - vat;
-  return { parts, delta, difference: f.sign * f.total - gross };
+  const difference = f.sign * f.total - gross;
+  // Oranı bilinmeyen kalem ve kalemlere dağılmayan tutar; fişteki KDV'nin artanı bunlarınsa matraha girer.
+  const loose = difference + parts.reduce((sum, r) => sum + (r.bp === null ? r.base : 0), 0);
+  return { parts, delta, difference, fromReceipt: f.tax !== null && f.tax > 0 && ownsTax(loose, delta) };
 }
+
+/** Fişin kalemlerden artan KDV'si oransız tutarın vergisi olabilir mi: aynı yönde, tutarın %0,5'i ile %50'si arasında. */
+const ownsTax = (loose: number, delta: number) => loose * delta > 0 && Math.abs(delta) * 200 >= Math.abs(loose) && Math.abs(delta) * 2 <= Math.abs(loose);
+/** Aynı kural, fiş başına tek satırlık sorguda. */
+export const ownsTaxSql = (loose: Prisma.Sql, delta: Prisma.Sql) => sql`(${loose} * ${delta} > 0 AND ABS(${delta}) * 200 >= ABS(${loose}) AND ABS(${delta}) * 2 <= ABS(${loose}))`;
 
 // Aynı satıştaki satır türlerini birleştirirken iptal, zayi ve taslaklardan ciro oluşmaz.
 // Taşınan ve geri alınan satırlar eski masada tekrar sayılmaz.

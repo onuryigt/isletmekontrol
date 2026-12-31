@@ -7,8 +7,8 @@ Sipariş önerisi açık siparişleri yolda sayar. Günü geçmiş bir sipariş 
 | `overdue[]` | Gecikmiş ve gelmediğinde öneriyi değiştiren siparişler; malı önce bitecek olan önce |
 | `overdue[].days` | Kaç gün gecikti. Günü yazılmamış siparişte (`expectedDate: null`) tedarikçinin alıştığı süre, bilinmiyorsa 7 gün geçince başlar. Taslakta bekleyen sipariş onaylandığı günden sayılır; o siparişte `orderDate` onay günüdür |
 | `overdue[].delayDays`, `sent` | Tedarikçinin alışılmış gecikmesi; sipariş gönderildi olarak işaretli mi |
-| `overdue[].items[]` | `quantity`: beklenen, `runsOut`: gelmezse biteceği gün (60 günde bitmiyorsa `null`), `needed`: gelmezse önerilecek miktar, `suggested`: bugünkü öneri (yoksa 0). Miktarlar stok biriminde. Aynı ürünün bir siparişteki satırları toplanır |
-| `overdue[].items[].alsoLate` | Aynı ürünü getirecek öteki geciken siparişlerin numaraları. Doluysa `runsOut` ve `needed` hiçbiri gelmediğindedir; ihtiyaç her siparişte ayrıca istenmez |
+| `overdue[].items[]` | `quantity`: beklenen, `runsOut`: gelmezse biteceği gün (60 günde bitmiyorsa `null`), `needed`: gelmezse önerilecek miktar, `suggested`: listedeki güncel öneri (yoksa 0); öteki geciken sipariş gelmeyecek sayıldıysa onsuz öneridir. Miktarlar stok biriminde. Aynı ürünün bir siparişteki satırları toplanır |
+| `overdue[].items[].alsoLate` | Aynı ürünü getirecek öteki geciken siparişlerin numaraları. Doluysa `runsOut` ve `needed` hiçbiri gelmediğindedir; ihtiyaç her siparişte ayrıca istenmez. Gelmeyecek sayılan sipariş burada yazılmaz; kalanın ekleyeceği miktar yoksa ürün satırı çıkmaz |
 | `overdue[].items[].listed` | Ürün bu yanıtın `items` listesinde var. Sipariş gelmeyecek sayıldığı halde `false` ise ürün başka siparişle geleceği için önerilmiyordur |
 | `overdue[].ignored` | Bu istekte gelmeyecek sayıldı |
 

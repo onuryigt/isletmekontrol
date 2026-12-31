@@ -92,6 +92,7 @@ import {
   BOLD_MARK,
   withBold,
   warehouseDay,
+  scopeDay,
 } from './common';
 import { ReceiptSummary, ReceiveDialog, ReceivedNote, TransferDifferencesView } from './TransferShipping';
 import { percentText, PriceOrigin, PriceRulesDialog, suggestionNote, useSuggestedPrices } from './TransferPrices';
@@ -649,7 +650,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
 
 export function StockTransfersPage() {
   const scope = useStockScope();
-  const { range, setRange, error: rangeError, today } = useUrlRange('last30');
+  const { range, setRange, error: rangeError, today } = useUrlRange('last30', scopeDay(scope));
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [direction, setDirection] = useUrlParam('yon');
   const [status, setStatus] = useUrlParam('durum');

@@ -261,6 +261,10 @@ const dict: Record<string, string> = {
   "Dönemde satılan üründe, ürün × seçenek": "В проданных товарах, товар × опция",
   "Dönemde satılan menülerde, bölüm × bileşen": "В проданных меню, часть × компонент",
   "Kredi/banka kartı": "Кредитная/банковская карта",
+  "Oranı yazmayan, KDV’si fişte": "Ставка не указана, НДС в чеке",
+  "Oranı yazmayan matrah": "База НДС без ставки",
+  "Oranı yazmayan KDV": "НДС без ставки",
+  "Oranı bilinmiyor": "Ставка неизвестна",
 };
 
 export default dict;
