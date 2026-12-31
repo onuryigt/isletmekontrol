@@ -405,6 +405,20 @@ export interface SupplierDelivery {
   rejected: { product: { id: string; name: string }; quantity: number; unit: string; reason: RejectReason }[];
 }
 
+export type SupplierMeasure = 'ON_TIME' | 'FILL' | 'REJECT' | 'PRICE' | 'LEAD';
+export type SupplierProblem = 'LATE' | 'WAITING' | 'SHORT' | 'REJECTED' | 'DEARER';
+
+/** Bir üründe tekrar eden sorun: hangi siparişlerde, ne; başka kimden sorunsuz geliyor. */
+export interface SupplierProductProblem {
+  product: { id: string; name: string };
+  orders: number;
+  bad: number;
+  counts: Record<SupplierProblem, number>;
+  extraPaid: number;
+  cases: { orderId: string; no: string; orderDate: string; problems: SupplierProblem[]; daysLate: number }[];
+  alternative: { supplier: { id: string; name: string }; orders: number; pricePct: number | null } | null;
+}
+
 export interface SupplierScorecard {
   range: { from: string; to: string };
   supplier: { id: string; name: string };
@@ -412,6 +426,9 @@ export interface SupplierScorecard {
   card: ScoreRow | null;
   rejectReasons: { reason: RejectReason; lines: number; amount: number | null }[];
   deliveries: SupplierDelivery[];
+  /** Eski sunucuda yok. Önceki aynı uzunluktaki döneme göre belirgin değişenler. */
+  change?: { previous: { from: string; to: string }; compared: number; items: { measure: SupplierMeasure; before: number; now: number; worse: boolean }[] };
+  problems?: { total: number; items: SupplierProductProblem[] };
 }
 
 export interface Scorecard {

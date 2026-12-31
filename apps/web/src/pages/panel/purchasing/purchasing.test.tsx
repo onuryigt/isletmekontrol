@@ -852,6 +852,57 @@ describe('tedarikçi karnesinin ayrıntısı', () => {
     await waitFor(() => expect(api.find('GET', '/purchasing/orders/o-1')).not.toHaveLength(0));
   });
 
+  const why = {
+    change: { previous: { from: '2026-07-01', to: '2026-09-30' }, compared: 4, items: [{ measure: 'ON_TIME', before: 1, now: 0.25, worse: true }, { measure: 'LEAD', before: 4, now: 2.5, worse: false }, { measure: 'YENI', before: 1, now: 2, worse: true }] },
+    problems: { total: 7, items: [{
+      product: { id: 'p-sut', name: 'Süt' }, orders: 6, bad: 3, counts: { LATE: 2, WAITING: 0, SHORT: 1, REJECTED: 0, DEARER: 1 }, extraPaid: 1600,
+      cases: [{ orderId: 'o-1', no: 'S-00001', orderDate: '2026-12-07', problems: ['LATE', 'SHORT'], daysLate: 3 }, { orderId: 'o-9', no: 'S-00009', orderDate: '2026-12-01', problems: ['DEARER'], daysLate: 0 }],
+      alternative: { supplier: { id: SUP_B, name: 'Ege Süt' }, orders: 4, pricePct: -3.5 },
+    }] },
+  };
+  const openCard = (data: object) => renderApp(`${PATH}?sekme=tedarikciler&karne=${SUP_A}`, { ...signedIn, routes: routes({ 'GET /purchasing/scorecard': { range, rows: [row] }, [`GET /purchasing/scorecard/${SUP_A}`]: data, [`GET /purchasing/scorecard/${SUP_B}`]: { ...card, supplier: { id: SUP_B, name: 'Ege Süt' } }, 'GET /purchasing/orders/o-9': reply(404, { statusCode: 404, message: 'Yok' }) }, meta({ acceptsRejected: true })) });
+
+  it('neyin kötüleştiği, sorunun hangi üründen geldiği görünür; siparişler yerinde açılır, öteki tedarikçinin karnesine geçilir', async () => {
+    const user = userEvent.setup();
+    const { api } = openCard({ ...card, ...why });
+    const box = await screen.findByRole('dialog', { name: 'Anadolu Gıda karnesi' });
+    const change = await within(box).findByRole('region', { name: 'Önceki döneme göre' });
+    expect(within(change).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['Zamanında teslim: önceden %100, şimdi %25Kötüleşti', 'Ortalama teslim süresi: önceden 4 gün, şimdi 2,5 günİyileşti']);
+    const part = within(box).getByRole('region', { name: 'Sorunun geldiği ürünler' });
+    expect(part).toHaveTextContent('6 siparişin 3 tanesinde sorun var: 2 kez geç geldi, 1 kez eksik geldi, 1 kez siparişten pahalı yazıldı (₺16,00 fazla).');
+    expect(part).toHaveTextContent('Ege Süt aynı ürünü bu dönemde 4 siparişte sorunsuz getirdi. Son fiyatı %3,5 daha düşük.');
+    expect(part).toHaveTextContent('Sorunu tekrar eden 6 ürün daha var');
+    const toggle = within(part).getByRole('button', { name: 'Sorunlu siparişler: Süt' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(within(part).getByText('7 Ara 2026 · 3 gün geç geldi · Eksik geldi')).toBeInTheDocument();
+    expect(within(part).getByText('En yeni 2 sipariş gösteriliyor.')).toBeInTheDocument();
+    await user.click(within(part).getByRole('button', { name: 'Ege Süt karnesini aç' }));
+    expect(await screen.findByRole('dialog', { name: 'Ege Süt karnesi' })).toBeInTheDocument();
+    expect(api.find('GET', `/purchasing/scorecard/${SUP_B}`)).toHaveLength(1);
+  });
+
+  it('sorunlu sipariş satırından siparişe gidilir', async () => {
+    const user = userEvent.setup();
+    const { api } = openCard({ ...card, ...why });
+    await user.click(await screen.findByRole('button', { name: 'Sorunlu siparişler: Süt' }));
+    await user.click(screen.getByRole('button', { name: 'Sipariş S-00009' }));
+    await waitFor(() => expect(api.find('GET', '/purchasing/orders/o-9')).not.toHaveLength(0));
+  });
+
+  it('az siparişte kıyas yapılmadığını, değişiklik yoksa onu söyler; eski sunucuda iki bölüm de çıkmaz', async () => {
+    const few = openCard({ ...card, change: { ...why.change, compared: 0, items: [] }, problems: { total: 0, items: [] } });
+    expect(await screen.findByText('Kıyaslamak için bu dönemde de önceki dönemde de en az üç sipariş gerekir.')).toBeInTheDocument();
+    expect(screen.queryByText('Sorunun geldiği ürünler')).toBeNull();
+    few.unmount();
+    const same = openCard({ ...card, change: { ...why.change, items: [] } });
+    expect(await screen.findByText(/Belirgin bir değişiklik yok/)).toBeInTheDocument();
+    same.unmount();
+    openCard(card);
+    await screen.findByText('Hasarlı · 2 satır');
+    expect(screen.queryByText('Önceki döneme göre')).toBeNull();
+  });
+
   it('eski sunucuda ayrıntı ve geri çevrilen sütunu yoktur', async () => {
     renderApp(`${PATH}?sekme=tedarikciler&karne=${SUP_A}`, { ...signedIn, routes: routes({ 'GET /purchasing/scorecard': { range, rows: [row] } }) });
     await screen.findByRole('table', { name: 'Tedarikçi karnesi' });

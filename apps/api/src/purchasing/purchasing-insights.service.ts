@@ -22,7 +22,8 @@ import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
 import { addDays, dayDiff, LONG_COVER_DAYS, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest, type SuggestionInput, trackedDays } from './purchasing';
 import { type Arrival, arrivalOf, deliveryHabits, type Habit, type OpenOrder, OVERDUE_HORIZON, overdueDays, runsOutOn } from './delivery-risk';
-import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
+import { productLinesOf, SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
+import { changesOf, productProblems } from './supplier-change';
 import { refusedOnly } from './order-line-links';
 import { LOOKBACK_DAYS, savings } from './savings';
 import { returnedOf } from './returned-goods';
@@ -42,6 +43,9 @@ const unpricedNote = (lang: Lang, sayi: number) => t(lang, 'Fiyatı belli olmaya
 type PricedReject = { rejectedQuantity: Prisma.Decimal; unitPrice: Prisma.Decimal | null; exactUnitPrice: Prisma.Decimal | null };
 const rejectedAmount = (lines: readonly PricedReject[]) => lines.reduce((s, l) => s + Math.round(Number(l.rejectedQuantity) * Number(linePrice(l) ?? 0)), 0);
 const DELIVERY_LIMIT = 10;
+/** Karnede gösterilen sorunlu ürün ve ürün başına sipariş sayısı. */
+const PROBLEM_LIMIT = 5;
+const CASE_LIMIT = 5;
 
 const shortDay = (day: string) => day.split('-').reverse().join('.');
 
@@ -487,6 +491,7 @@ export class PurchasingInsightsService {
       const rejects = await tx.purchaseReceiptLine.findMany({ where: { rejectedQuantity: { gt: 0 }, receipt: inPeriod }, select: { rejectReason: true, rejectedQuantity: true, unitPrice: true, exactUnitPrice: true } });
       const units = await unitMap(tx);
       const products = new Map((await tx.stockProduct.findMany({ where: { id: { in: [...new Set(receipts.flatMap((r) => r.lines.map((l) => l.productId)))] } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+      const why = await this.supplierWhy(tx, branches, supplier.id, range, rows[0]?.overdueOrders ?? 0, units);
       const byReason = new Map<string, typeof rejects>();
       for (const r of rejects) byReason.set(r.rejectReason!, [...(byReason.get(r.rejectReason!) ?? []), r]);
       return {
@@ -495,6 +500,7 @@ export class PurchasingInsightsService {
         scoreAlert,
         /** Dönemde siparişi yoksa null. */
         card: rows[0] ?? null,
+        ...why,
         rejectReasons: [...byReason].map(([reason, list]) => ({ reason, lines: list.length, amount: rejectedAmount(list) })).sort((a, b) => b.lines - a.lines || (a.reason < b.reason ? -1 : 1)),
         deliveries: receipts.map((r) => {
           const day = iso(r.receiptDate), expected = r.order.expectedDate && iso(r.order.expectedDate);
@@ -518,6 +524,45 @@ export class PurchasingInsightsService {
         }),
       };
     });
+  }
+
+  /**
+   * Karnenin nedeni: önceki aynı uzunluktaki döneme göre değişenler ve sorunun
+   * geldiği ürünler. Başka tedarikçi yalnız görünen şubelerin siparişlerinden aranır.
+   */
+  private async supplierWhy(tx: Tx, branches: Awaited<ReturnType<typeof visibleBranches>>, supplierId: string, range: { from: string; to: string }, overdue: number, units: Awaited<ReturnType<typeof unitMap>>) {
+    const span = dayDiff(range.from, range.to) + 1;
+    const previous = { from: addDays(range.from, -span), to: addDays(range.from, -1) };
+    const where = (from: string) => ({ branchId: { in: branches.map((b) => b.id) }, status: { notIn: ['DRAFT', 'CANCELLED'] }, orderDate: { gte: dbDay(from), lte: dbDay(range.to) } });
+    const orders = await tx.purchaseOrder.findMany({ where: { ...where(previous.from), supplierId }, include: SCORE_INCLUDE });
+    const productIds = [...new Set(orders.flatMap((o) => o.lines.map((l) => l.productId)))];
+    const products = new Map((await tx.stockProduct.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, unitId: true } })).map((p) => [p.id, p]));
+    const baseOf = new Map([...products.values()].map((p) => [p.id, p.unitId]));
+    const [now, before] = [orders.filter((o) => iso(o.orderDate) >= range.from), orders.filter((o) => iso(o.orderDate) < range.from)];
+    const score = (list: typeof orders) => list.map((o) => scoreOrderOf(o, units, baseOf));
+    const today = stockReportDay(branches);
+    const own = now.flatMap((o) => productLinesOf(o, units, baseOf));
+    const suspects = productProblems(own, [], today).map((p) => p.productId);
+    // Arşivlenen tedarikçiden artık alınamaz; seçenek olarak gösterilmez.
+    const active = suspects.length ? (await tx.ledgerParty.findMany({ where: { businessId: { in: [...new Set(branches.map((b) => b.businessId))] }, isSupplier: true, archivedAt: null, id: { not: supplierId } }, select: { id: true } })).map((s) => s.id) : [];
+    const rivals = active.length
+      ? await tx.purchaseOrder.findMany({ where: { ...where(range.from), supplierId: { in: active }, lines: { some: { productId: { in: suspects } } } }, include: { lines: { where: { productId: { in: suspects } } }, receipts: { where: { status: 'ACTIVE' }, include: { lines: { where: { productId: { in: suspects } } } } } } })
+      : [];
+    const problems = productProblems(own, rivals.flatMap((o) => productLinesOf(o, units, baseOf)), today);
+    const shown = problems.slice(0, PROBLEM_LIMIT);
+    const names = new Map((await tx.ledgerParty.findMany({ where: { id: { in: shown.flatMap((p) => (p.alternative ? [p.alternative.supplierId] : [])) } }, select: { id: true, name: true } })).map((s) => [s.id, s.name]));
+    return {
+      change: { previous, ...changesOf(score(now), score(before), overdue) },
+      problems: {
+        total: problems.length,
+        items: shown.map(({ productId, alternative, cases, ...p }) => ({
+          product: { id: productId, name: products.get(productId)?.name ?? '' },
+          ...p,
+          cases: cases.slice(0, CASE_LIMIT),
+          alternative: alternative && { supplier: { id: alternative.supplierId, name: names.get(alternative.supplierId) ?? '' }, orders: alternative.orders, pricePct: alternative.pricePct },
+        })),
+      },
+    };
   }
 
   /** Genel özet: açık, geciken, eşlenmemiş siparişler, onay bekleyen talepler, en çok alım yapılan tedarikçiler. */

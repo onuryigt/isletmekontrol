@@ -10,9 +10,10 @@ import { Prisma } from '@prisma/client';
 import { Tx } from '../db/prisma.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import type { NotificationsService } from '../notifications/notifications.service';
-import { convertQuantity, ZERO } from '../stock/stock';
+import { convertQuantity, convertUnitPrice, ZERO } from '../stock/stock';
 import { iso, todayIn, unitMap } from '../stock/stock-common';
-import { addDays, scorecard, ScoreOrder } from './purchasing';
+import { addDays, orderNo, scorecard, ScoreOrder } from './purchasing';
+import type { ProductLine } from './supplier-change';
 import { supplierScoreNotice } from '../stock/stock-notices';
 import type { Lang } from '../i18n/dictionary';
 
@@ -54,6 +55,34 @@ export function scoreOrderOf(o: ScoredOrder, units: Units, baseOf: Map<string, s
     rejectedLines: o.receipts.reduce((s, r) => s + r.lines.filter((l) => l.rejectedQuantity.gt(0)).length, 0),
     priceDeviations: deviations,
   };
+}
+
+/** Siparişin ürün satırları (miktar ve fiyat stok biriminde): karnenin nedeni buradan çıkar. */
+export function productLinesOf(o: Pick<ScoredOrder, 'id' | 'number' | 'orderDate' | 'expectedDate' | 'status' | 'supplierId' | 'lines' | 'receipts'>, units: Units, baseOf: Map<string, string>): ProductLine[] {
+  return o.lines.map((l) => {
+    const from = units.get(l.unitId)!;
+    const base = units.get(baseOf.get(l.productId) ?? l.unitId) ?? from;
+    const to = base.family === from.family ? base : from;
+    const amount = (q: Prisma.Decimal) => Number(convertQuantity(q, from, to));
+    const price = (x: { unitPrice: Prisma.Decimal | null; exactUnitPrice: Prisma.Decimal | null }) => { const p = x.exactUnitPrice ?? x.unitPrice; return p === null ? null : Number(convertUnitPrice(p, from, to)); };
+    const got = o.receipts.flatMap((r) => r.lines.filter((x) => x.orderLineId === l.id).map((x) => ({ day: iso(r.receiptDate), line: x })));
+    const came = got.filter((g) => g.line.quantity.gt(0));
+    return {
+      orderId: o.id,
+      no: orderNo(o.number),
+      orderDate: iso(o.orderDate),
+      expectedDate: o.expectedDate && iso(o.expectedDate),
+      done: o.status === 'RECEIVED' || o.status === 'CLOSED',
+      supplierId: o.supplierId,
+      productId: l.productId,
+      ordered: amount(l.quantity),
+      received: amount(l.receivedQuantity),
+      rejected: amount(got.reduce((s, g) => s.add(g.line.rejectedQuantity), ZERO)),
+      firstReceipt: came.map((g) => g.day).sort()[0] ?? null,
+      orderPrice: price(l),
+      receipts: came.map((g) => ({ day: g.day, quantity: amount(g.line.quantity), price: price(g.line) })),
+    };
+  });
 }
 
 /** Uyarı kararı: eşiğin altına iniş anında bildir; durum (altında mı) her hesapta güncellenir. */
