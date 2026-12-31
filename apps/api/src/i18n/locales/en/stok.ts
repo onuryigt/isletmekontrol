@@ -865,6 +865,7 @@ const sozluk: Record<string, string> = {
   "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: part of lot {lotNo} has been used, {miktar} {birim} left. It cannot be reversed.",
   "{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.": "{ad}: lot tracking was turned on after this production. Reversing it would take goods from another lot; make a stock adjustment instead.",
   "{ad} deposu arşivde; önce arşivden geri alın.": "Warehouse {ad} is archived; restore it first.",
+  "Ürün bu sayımda yok.": "This product is not in this count.",
 };
 
 export default sozluk;

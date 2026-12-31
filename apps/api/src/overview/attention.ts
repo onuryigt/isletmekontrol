@@ -50,7 +50,9 @@ export type AttentionKind =
   | 'SALE_CANCELLED'
   /** Satırının birimi ürün kartıyla bağdaşmayan reçete (yalnız ayrıntı istenince). */
   | 'RECIPE_UNIT'
-  | 'POS_STALE';
+  | 'POS_STALE'
+  /** Bir günden uzun süredir bitmeyen devir notu işleri. */
+  | 'HANDOVER_OPEN';
 
 export interface AttentionItem {
   /** Aynı satırın tekrar çizilmesinde anahtar. */

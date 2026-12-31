@@ -24,6 +24,7 @@ import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, num, roundQty, UnitMismatchError, ZERO } from './stock';
 import { seesCost } from './cost-access';
 import { countDiff } from './stock-calc';
+import { countLineWhy } from './stock-count-why';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { loadGroups, withDescendants } from './stock-category-tree';
 import { StockLedger } from './stock-ledger';
@@ -423,6 +424,12 @@ export class StockCountsService {
   detail(access: Access, id: string) {
     requireAny(access, COUNT_READERS);
     return this.db.run(access, (tx) => this.detailIn(tx, access, id));
+  }
+
+  /** Bir satırın farkı nereden geliyor: önceki sayımdan bu yana hareketler ve farkı açıklayabilecek kayıtlar. */
+  why(access: Access, id: string, productId: string) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, (tx) => countLineWhy(tx, access, id, productId, async (warehouseId, at) => (await this.expectedAt(tx, warehouseId, [productId], at)).get(productId) ?? ZERO));
   }
 
   async exportOne(access: Access, id: string, format: 'csv' | 'xlsx' | undefined, lang: Lang = 'tr'): Promise<ExportFile> {

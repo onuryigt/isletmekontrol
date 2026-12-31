@@ -865,6 +865,7 @@ const sozluk: Record<string, string> = {
   "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: استُخدم جزء من الدفعة {lotNo} وبقي {miktar} {birim}. لا يمكن التراجع.",
   "{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.": "{ad}: فُعّل تتبع الدفعات بعد هذا الإنتاج. التراجع عنه سيخصم بضاعة من دفعة أخرى؛ أجرِ تسوية للمخزون.",
   "{ad} deposu arşivde; önce arşivden geri alın.": "المستودع {ad} مؤرشف؛ استعده أولاً.",
+  "Ürün bu sayımda yok.": "هذا المنتج غير موجود في هذا الجرد.",
 };
 
 export default sozluk;

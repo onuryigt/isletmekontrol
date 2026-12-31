@@ -909,5 +909,10 @@ const sozluk: Record<string, string> = {
   "Sadakat doğum günü kutlaması ayarı değişti": "Einstellung für Geburtstagsgrüße der Treue geändert",
   "Sadakat üyesinin doğum günü ya da iletişim izni değişti": "Geburtstag oder Kontakteinwilligung des Treuemitglieds geändert",
   "Sadakat üyesine doğum günü kutlaması gönderildi": "Geburtstagsgruß an Treuemitglied gesendet",
+  "Vardiya devir notu yazıldı": "Übergabenotiz geschrieben",
+  "Vardiya devralındı": "Schicht übernommen",
+  "Devredilen iş bitti olarak işaretlendi": "Übergebene Aufgabe als erledigt markiert",
+  "Devredilen iş yeniden açıldı": "Übergebene Aufgabe wieder geöffnet",
+  "Vardiya devir notu geri alındı": "Übergabenotiz zurückgezogen",
 };
 export default sozluk;

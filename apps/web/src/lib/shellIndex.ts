@@ -49,6 +49,7 @@ export const NAV_KEYWORDS: Record<string, string> = {
   '/panel/puantaj': 'mesai cetveli çizelge maaş hesabı',
   '/panel/izinler': 'tatil rapor yıllık izin',
   '/panel/gorevler': 'kontrol listesi iş checklist',
+  '/panel/vardiya-devri': 'devir teslim vardiya notu defter handover',
   '/panel/personel-maliyeti': 'işçilik maliyet ücret',
   '/panel/satislar': 'ciro hasılat satış',
   '/panel/fisler': 'adisyon makbuz fiş',

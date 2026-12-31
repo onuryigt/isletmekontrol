@@ -367,6 +367,7 @@ export class StockLevelsService {
       ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}),
       ...(q.productId ? { productId: q.productId } : {}),
       ...(q.types?.length ? { type: { in: q.types } } : {}),
+      ...(q.writtenFrom || q.writtenTo ? { createdAt: { ...(q.writtenFrom ? { gt: new Date(q.writtenFrom) } : {}), ...(q.writtenTo ? { lte: new Date(q.writtenTo) } : {}) } } : {}),
       ...(text
         ? {
             OR: [

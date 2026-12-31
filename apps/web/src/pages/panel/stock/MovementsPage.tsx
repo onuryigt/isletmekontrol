@@ -3,7 +3,7 @@
  * Türe, ürüne, depoya ve tarihe göre süzülür; CSV ve Excel olarak iner.
  */
 import { Alert, Box, Card, Chip, Link, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -124,10 +124,16 @@ export function StockMovementsPage() {
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [type, setType] = useUrlParam('tur');
   const [q, setQ] = useUrlParam('ara');
+  // Sayım farkından gelince yalnız o malzemenin kayıtları.
+  const [productId, setProductId] = useUrlParam('urun');
+  const [params, setParams] = useSearchParams();
+  const writtenFrom = params.get('yazbas');
+  const writtenTo = params.get('yazbit');
+  const clearWritten = () => setParams((prev) => new URLSearchParams([...prev].filter(([k]) => !['yazbas', 'yazbit', 'sayfa'].includes(k))), { replace: true });
   const [page, setPage] = usePage();
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
   const validWarehouse = warehouses.some((w) => w.id === warehouseId) ? warehouseId : '';
-  const filter = { branchId: scope.branchId, warehouseId: validWarehouse, types: type, q: q.trim(), from: range.from, to: range.to };
+  const filter = { branchId: scope.branchId, warehouseId: validWarehouse, productId: productId || undefined, types: type, writtenFrom: writtenFrom || undefined, writtenTo: writtenTo || undefined, q: q.trim(), from: range.from, to: range.to };
   const list = useMovements({ ...filter, page }, !rangeError);
   const data = list.data;
 
@@ -148,6 +154,10 @@ export function StockMovementsPage() {
         <SearchField value={q} onChange={setQ} placeholder={translate('Ürün adı, stok kodu ya da not')} />
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
+      {(productId || writtenFrom || writtenTo) && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+        {productId && <Chip sx={{ height: 44 }} label={translate('Yalnız {urun}', { urun: data?.items[0]?.productName ?? translate('seçilen malzeme') })} onDelete={() => setProductId('')} />}
+        {(writtenFrom || writtenTo) && <Chip sx={{ height: 44, maxWidth: '100%' }} label={writtenFrom && writtenTo ? translate('Yazılma: {bas} – {bit}', { bas: fmtDateTime(writtenFrom), bit: fmtDateTime(writtenTo) }) : translate('Yazılma: {bit} ve öncesi', { bit: fmtDateTime((writtenTo || writtenFrom)!) })} onDelete={clearWritten} />}
+      </Stack>}
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {rangeError}

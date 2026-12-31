@@ -2214,6 +2214,7 @@ export type AttentionKind =
   | 'POS_TREAT_RATE'
   | 'POS_CASH_DIFF'
   | 'POS_STALE'
+  | 'HANDOVER_OPEN'
   | 'SALE_CANCELLED'
   | 'RECIPE_UNIT';
 

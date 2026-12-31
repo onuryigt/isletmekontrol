@@ -865,6 +865,7 @@ const sozluk: Record<string, string> = {
   "{ad}: {lotNo} partisinin bir kısmı kullanılmış, {miktar} {birim} kalmış. Geri alınamaz.": "{ad}: Ein Teil der Charge {lotNo} wurde verbraucht, {miktar} {birim} übrig. Stornieren ist nicht möglich.",
   "{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.": "{ad}: Die Chargenverfolgung wurde erst nach dieser Produktion aktiviert. Eine Stornierung würde Ware einer anderen Charge abbuchen; nehmen Sie eine Bestandskorrektur vor.",
   "{ad} deposu arşivde; önce arşivden geri alın.": "Das Lager {ad} ist archiviert. Stellen Sie es zuerst wieder her.",
+  "Ürün bu sayımda yok.": "Dieser Artikel gehört nicht zu dieser Zählung.",
 };
 
 export default sozluk;

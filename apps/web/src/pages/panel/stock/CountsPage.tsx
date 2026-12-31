@@ -51,6 +51,7 @@ import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
 import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
 import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, SearchField, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { CountWhyDialog } from './CountWhyDialog';
 import { t as translate } from '../../../i18n';
 
 const TONE: Record<CountStatus, 'info' | 'behind' | 'ahead'> = { OPEN: 'info', SUBMITTED: 'behind', APPROVED: 'ahead' };
@@ -425,6 +426,8 @@ function CountEditor({ id }: { id?: string }) {
   const [confirm, setConfirm] = useState<'submit' | 'approve' | 'archive' | null>(null);
   const [reopen, setReopen] = useState(false);
   const [recounting, setRecounting] = useState<CountLine | null>(null);
+  // Adreste durur: kayıtlara gidip geri dönünce pencere yine açıktır.
+  const [whyId, setWhyId] = useUrlParam('neden');
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [scanning, setScanning] = useState(false);
   const client = useQueryClient();
@@ -469,12 +472,41 @@ function CountEditor({ id }: { id?: string }) {
       change={text => edit(line.productId, text)} save={(text, qty) => void saveEntry(line.productId, text, qty)} />;
   };
   const act = useAccountMutation((a, v: { path: string; body?: unknown }) => a.post<CountDetail>(`/stock/counts/${id}/${v.path}`, v.body ?? {}), STOCK2_INVALIDATE);
-  const lines = useMemo(() => (c?.lines ?? []).filter((l) => !!drafts[l.productId] || ((!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0)))), [c, category, onlyDiff, drafts]);
+  const lines = useMemo(() => {
+    const shown = (c?.lines ?? []).filter((l) => !!drafts[l.productId] || ((!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0))));
+    // Farklar süzülünce tutarı büyük olan önce gelir: farkın çoğu birkaç kalemdedir.
+    return onlyDiff ? [...shown].sort((a, b) => Math.abs(b.diffAmount ?? 0) - Math.abs(a.diffAmount ?? 0)) : shown;
+  }, [c, category, onlyDiff, drafts]);
+  const whyLine = whyId && !c?.blind ? c?.lines.find((l) => l.productId === whyId) : undefined;
+  const whyButton = (l: CountLine) => !c?.blind && !!l.diff && !drafts[l.productId] && (
+    <Button size="small" sx={{ minHeight: { xs: 44, md: 32 } }} aria-label={translate('{urun}: fark nereden geldi?', { urun: l.productName })} onClick={() => setWhyId(l.productId)}>{translate('Neden?')}</Button>
+  );
   const categories = useMemo(() => [...new Map((c?.lines ?? []).map((l) => [l.categoryId, l.categoryName])).entries()], [c]);
   if (count.isPending) return <Loading />;
   if (!c) return <RecordError error={count.error} to={STOCK2_PATHS.counts} label={translate('Sayım')} />;
   const editable = c.can.count;
   const approving = c.status === 'SUBMITTED' && c.can.approve;
+
+  const cardActions = (l: CountLine) => {
+    const why = whyButton(l);
+    const own = c.can.recount && l.countedQuantity !== null ? (
+      <Button size="small" color={l.needsRecount ? 'warning' : 'inherit'} onClick={() => setRecounting(l)}>
+        {translate('İkinci sayım')}
+      </Button>
+    ) : editable ? (
+      <FormControlLabel
+        control={
+          <Checkbox
+            checked={drafts[l.productId]?.availability ?? l.outOfStock}
+            onChange={(e) => void saveEntry(l.productId, '', null, e.target.checked)}
+            slotProps={{ input: { 'aria-label': translate('{productName}: stokta yok', { productName: l.productName }) } }}
+          />
+        }
+        label={translate('Stokta yok')}
+      />
+    ) : null;
+    return why || own ? <>{why}{own}</> : undefined;
+  };
 
   const scan = async (code: string) => {
     if (!code.trim() || unsettled) return;
@@ -641,22 +673,7 @@ function CountEditor({ id }: { id?: string }) {
             l.firstCountedQuantity !== null && l.firstCountedQuantity !== undefined && { label: translate('İlk sayım'), value: `${fmtQty(l.firstCountedQuantity)} ${l.unit}${l.firstCountedByName ? ` (${l.firstCountedByName})` : ''}` },
             l.needsRecount && { label: translate('Durum'), value: <Chip size="small" color="warning" label={translate('İkinci sayım gerekli')} /> },
           ],
-          actions: c.can.recount && l.countedQuantity !== null ? (
-            <Button size="small" color={l.needsRecount ? 'warning' : 'inherit'} onClick={() => setRecounting(l)}>
-              {translate('İkinci sayım')}
-            </Button>
-          ) : editable ? (
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={drafts[l.productId]?.availability ?? l.outOfStock}
-                  onChange={(e) => void saveEntry(l.productId, '', null, e.target.checked)}
-                  slotProps={{ input: { 'aria-label': translate('{productName}: stokta yok', { productName: l.productName }) } }}
-                />
-              }
-              label={translate('Stokta yok')}
-            />
-          ) : undefined,
+          actions: cardActions(l),
         })}
       >
       <TableContainer component={Card}>
@@ -732,6 +749,7 @@ function CountEditor({ id }: { id?: string }) {
                     <TableCell align="right" sx={{ ...numCell, color: l.diff ? (l.diff < 0 ? 'error.main' : 'success.main') : undefined }}>
                       {l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}`}
                       <ErrorRate row={l} />
+                      {whyButton(l)}
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
                       <Money v={l.diffAmount} />
@@ -745,6 +763,7 @@ function CountEditor({ id }: { id?: string }) {
         </Table>
       </TableContainer>
       </ResponsiveTable>
+      {whyLine && <CountWhyDialog key={whyLine.productId} countId={c.id} productId={whyLine.productId} productName={whyLine.productName} onClose={() => setWhyId('')} />}
       {recounting && (
         <RecountDialog
           line={recounting}

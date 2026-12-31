@@ -68,7 +68,7 @@ export async function seenRequest(tx: Tx, access: Access, key: RequestKey | unde
 /** Birincil anahtarı isteğin kimliği olan tablolar. Satır güvenliği yüzünden veritabanı çakışan alanı söylemez, yalnız tablo bilinir. */
 const KEYED: readonly string[] = [
   'Expense', 'StaffLedgerEntry', 'LedgerInvoice', 'OtherPayment', 'FranchiseLedgerEntry', 'LoyaltyTransaction', 'LoyaltyAdjustRequest',
-  'PosStaffPointTx', 'BonusPointAdjustment', 'ChannelSettlement', 'FixedAsset',
+  'PosStaffPointTx', 'BonusPointAdjustment', 'ChannelSettlement', 'FixedAsset', 'ShiftHandover',
 ] satisfies Prisma.ModelName[];
 
 /** Kimlik başka hesapta (ya da çok önce) kullanılmışsa birincil anahtar reddeder ve işlem bütünüyle geri alınır. */

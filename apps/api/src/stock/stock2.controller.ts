@@ -259,6 +259,11 @@ export class Stock2Controller {
     await this.send(access, res, 'stock-count', await this.counts.exportOne(access, id, q.format, await requestLanguage()));
   }
 
+  @Get('counts/:id/lines/:productId/why')
+  countWhy(@CurrentAccess() access: Access, @Id() id: string, @Id('productId') productId: string) {
+    return this.counts.why(access, id, productId);
+  }
+
   @Get('counts/:id/scan')
   scan(@CurrentAccess() access: Access, @Id() id: string, @Query() q: ScanQueryDto) {
     return this.counts.scan(access, id, q.code);
