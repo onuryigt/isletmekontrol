@@ -11,12 +11,25 @@ const SHOWN = 3;
 const FAST_MINUTES = 15;
 
 const sellable = (i: Item) => !i.soldOut && !i.availableAt && i.saleUnit !== 'KG';
-/** Ürünün en az tutacağı para: zorunlu seçimlerin en ucuzu eklenir. */
+const cheapest = (prices: number[], n: number) => [...prices].sort((a, b) => a - b).slice(0, n).reduce((sum, v) => sum + v, 0);
+const chosenLeast = (groups: Item['groups']) => groups.filter(g => !g.showWhen?.length).reduce((sum, g) =>
+  sum + cheapest(g.options.filter(o => o.active).map(o => o.priceDelta), g.kind === 'PORTION' ? 1 : g.minSelect), 0);
+/** Menü paketinde bölümün zorunlu kısmının en ucuzu. */
+function slotLeast(s: Item['slots'][number]): number {
+  const need = s.minSelect ?? 0;
+  const prices = s.components.map(c => c.priceDelta + chosenLeast(c.groups));
+  return s.allowRepeat && prices.length ? Math.min(...prices) * need : cheapest(prices, need);
+}
+/** Ürünün en az tutacağı para: zorunlu seçimlerin ve menü bölümlerinin en ucuzu eklenir. */
 function least(i: Item): number {
-  return (i.price ?? 0) + i.groups.filter(g => !g.showWhen?.length).reduce((sum, g) => {
-    const need = g.kind === 'PORTION' ? 1 : g.minSelect;
-    return sum + g.options.filter(o => o.active).map(o => o.priceDelta).sort((a, b) => a - b).slice(0, need).reduce((n, v) => n + v, 0);
-  }, 0);
+  // Birbirinin yerine geçen bölümlerden yalnız biri doldurulur.
+  const either = new Map<string, number>();
+  let slots = 0;
+  for (const s of i.slots) {
+    if (!s.alternativeGroup) slots += slotLeast(s);
+    else either.set(s.alternativeGroup, Math.min(either.get(s.alternativeGroup) ?? Infinity, slotLeast(s)));
+  }
+  return (i.price ?? 0) + chosenLeast(i.groups) + slots + [...either.values()].reduce((sum, v) => sum + v, 0);
 }
 
 export interface Suggestion {
@@ -52,7 +65,7 @@ export function suggestFor(items: Item[], { max, fast }: { max?: number; fast?: 
     .sort((a, b) => Number(rank(a) === 0) - Number(rank(b) === 0) || turn.get(a.id)! - turn.get(b.id)!)
     .map(item => {
       const own = least(item);
-      const side = (item.suggestions ?? []).flatMap(id => open.filter(s => s.id === id)).find(s => fits(own + least(s)));
+      const side = (item.suggestions ?? []).flatMap(id => open.filter(s => s.id === id)).find(s => fits(own + least(s)) && (!fast || (s.prepMinutes ?? 0) <= FAST_MINUTES));
       return { item, side, total: item.price === null ? null : own + (side ? least(side) : 0), from: !oneTouch(item) || (!!side && !oneTouch(side)) };
     });
 }

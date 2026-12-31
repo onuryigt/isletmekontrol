@@ -32,8 +32,25 @@ it('zorunlu ücretli seçim üst sınıra katılır', () => {
   expect(suggestFor([portion], { max: 15_000 })[0]).toMatchObject({ total: 15_000, from: true });
 });
 
+it('menü paketinin zorunlu ek ücreti üst sınıra katılır; seçmeli bölüm katılmaz, seçeneklerden biri yeten bölümde ucuzu sayılır', () => {
+  const part = (menuItemId: string, priceDelta: number, groups: object[] = []) => ({ menuItemId, name: menuItemId, priceDelta, isDefault: false, groups });
+  const pack = (slots: object[]) => item('menu', 'Menü', 10_000, { slots });
+  const least = (slots: object[]) => suggestFor([pack(slots)])[0]!.total;
+  expect(least([{ id: 'a', name: 'İçecek', minSelect: 1, maxSelect: 1, components: [part('x', 3_000), part('y', 2_000)] }])).toBe(12_000);
+  expect(suggestFor([pack([{ id: 'a', name: 'İçecek', minSelect: 1, maxSelect: 1, components: [part('x', 3_000)] }])], { max: 12_000 })).toEqual([]);
+  expect(least([{ id: 'a', name: 'Ek', minSelect: 0, maxSelect: 1, components: [part('x', 3_000)] }])).toBe(10_000);
+  expect(least([{ id: 'a', name: 'İki', minSelect: 2, maxSelect: 2, components: [part('x', 3_000), part('y', 1_000)] }])).toBe(14_000);
+  expect(least([{ id: 'a', name: 'İki', minSelect: 2, maxSelect: 2, allowRepeat: true, components: [part('x', 3_000), part('y', 1_000)] }])).toBe(12_000);
+  expect(least([{ id: 'a', name: 'A', minSelect: 1, alternativeGroup: 'g', components: [part('x', 3_000)] }, { id: 'b', name: 'B', minSelect: 1, alternativeGroup: 'g', components: [part('y', 1_000)] }])).toBe(11_000);
+  const size = { id: 'g', name: 'Boy', kind: 'PORTION', minSelect: 1, maxSelect: 1, options: [{ id: 'o', active: true, name: 'Büyük', priceDelta: 500 }] };
+  expect(least([{ id: 'a', name: 'İçecek', minSelect: 1, components: [part('x', 2_000, [size])] }])).toBe(12_500);
+});
+
 it('acelesi olana yalnız hazırlama süresi yazılı ve kısa olan ürün önerilir', () => {
   expect(ids({ fast: true })).toEqual(['kofte+ayran', 'corba+cay', 'salata+ayran']);
+  // Uzun süren yan ürün eklenmez; süresi yazılmamış olan (içecek) eklenir.
+  const slow = items.map(i => (i.id === 'ayran' ? { ...i, prepMinutes: 20 } : i));
+  expect(suggestFor(slow, { fast: true }).map(s => s.item.id + (s.side ? '+' + s.side.id : ''))).toEqual(['kofte+cay', 'corba+cay', 'salata']);
 });
 
 it('fiyat basamakları menünün kendisinden çıkar; menünün tamamını kapsayan basamak yazılmaz', () => {
@@ -96,4 +113,13 @@ it('küçük menüde çıkmaz; menü yalnız görüntülenirken sepete eklemez; 
   cleanup();
   show(menu, 'en');
   expect(screen.getByText("I can't decide, suggest something")).toBeInTheDocument();
+});
+
+it('ayrıntı açılınca ürünün de taşıdığı etiket süzgeci kalır', () => {
+  const list = [...items.slice(0, 5), { ...items[5]!, tagIds: ['v'], groups: [{ id: 'g', name: 'Boy', kind: 'OPTION', minSelect: 0, maxSelect: 1, options: [{ id: 'a', active: true, name: 'Büyük', priceDelta: 0 }] }] }];
+  show({ ...menu, items: list, tags: [{ id: 'v', name: 'Vegan', quick: true }] } as unknown as Menu);
+  fireEvent.click(screen.getByRole('button', { name: 'Vegan' }));
+  fireEvent.click(screen.getByText('Karar veremedim, bana öner'));
+  fireEvent.click(box().getByRole('button', { name: /^Çorba · Ayrıntılar/ }));
+  expect(screen.getByRole('button', { name: 'Vegan' })).toHaveAttribute('aria-pressed', 'true');
 });

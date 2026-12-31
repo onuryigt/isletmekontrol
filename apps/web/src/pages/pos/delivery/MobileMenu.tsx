@@ -442,7 +442,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
   // Rapor menüye göre süzülür. Alanı göndermeyen eski sunucu bilmediği alanı geri çevirir.
   const seenMenu = m.menuId === undefined ? {} : { menuId: m.menuId };
   function openItem(i: Item) {
-    setSearch(''); setPicked([]); setArea([]); setCurrent(i.id); setTarget(i.id);
+    // Ürün seçili etiketleri taşıyorsa süzgeç kalır; yoksa ürün listede görünmezdi.
+    setSearch(''); setPicked(p => (p.every(id => i.tagIds?.includes(id)) ? p : [])); setArea([]); setCurrent(i.id); setTarget(i.id);
   }
   useEffect(() => {
     if (reset || opened.current) return;

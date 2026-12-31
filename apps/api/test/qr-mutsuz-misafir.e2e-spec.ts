@@ -93,6 +93,18 @@ describe('Memnun kalmayan misafir masadayken şubeyi yönetene haber', () => {
     expect((await notes()).map((n) => n.entity_id)).toContain(now.id);
   });
 
+  it('satış ekranı yetkisi kişiye özel kaldırılan müdüre haber gitmez', async () => {
+    await close();
+    await ticket();
+    const id = (await db.query("SELECT m.id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.account_id=$1 AND u.full_name='Nöbetçi Müdür'", [a.accountId])).rows[0].id;
+    await db.query("INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, updated_at) VALUES (gen_random_uuid(), $1, $2, 'POS_MANAGE', 'REVOKE', now())", [a.accountId, id]);
+    await send({ stars: 1 });
+    const told = (await notes()).map((n) => n.member);
+    expect(told.length).toBeGreaterThan(0);
+    expect(told).not.toContain(id);
+    await db.query('DELETE FROM member_permission_overrides WHERE membership_id=$1', [id]);
+  });
+
   it('bildirim kişinin dilinde yazar', async () => {
     await close();
     await ticket();
