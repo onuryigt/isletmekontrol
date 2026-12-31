@@ -205,6 +205,25 @@ export interface Requirement {
   /** Toplamın işçilik, paketleme ve diğer kalemlerden gelen kısmı. */
   extraCost?: number | null;
   costIncomplete: boolean;
+  /** Yalnız malzeme yetmeyince; eski sunucuda hiç gelmez. */
+  shortage?: Shortage | null;
+}
+
+/** Eldekiyle ne kadar üretilir, eksik nereden gelir (docs/sozlesme/uretimde-eksik-malzeme.md). */
+export interface Shortage {
+  canMake: number;
+  /** En az yeten malzeme. */
+  limitedBy: string | null;
+  /** Kişi başka depoyu ve siparişi görebiliyor mu. */
+  searched: boolean;
+  sources: {
+    productId: string;
+    unitId: string;
+    warehouse: { id: string; name: string; branchId: string; branchName: string; quantity: number } | null;
+    transfer: { quantity: number; plannedDate: string | null } | null;
+    order: { id: string; no: string; supplierName: string; quantity: number; expectedDate: string | null } | null;
+    recipeId: string | null;
+  }[];
 }
 
 export interface VersionLine {

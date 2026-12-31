@@ -13,6 +13,7 @@ import { fmtQty, type LookupProduct, parseQty, type UnitRef } from '../../../lib
 import { numCell, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
 import { NetGross, recipeLineDelete, recipeLineGrid, type WasteDraft, wasteDraft, WasteField, wasteOut } from '../stock/recipeCosts';
 import { t as translate } from '../../../i18n';
+import { ShortageHelp, type ShortageHelpProps } from './ShortageHelp';
 
 export function StatusChip({ status, label }: { status: WorkOrderStatus; label?: string }) {
   const tone = STATUS_TONE[status] ?? 'default';
@@ -32,7 +33,7 @@ export function Progress({ value, label }: { value: number; label: string }) {
 }
 
 /** Malzeme ihtiyacı ve depodaki miktar; eksik satırlar kırmızı. */
-export function RequirementTable({ data, label = translate('Malzeme ihtiyacı') }: { data: Requirement; label?: string }) {
+export function RequirementTable({ data, label = translate('Malzeme ihtiyacı'), help }: { data: Requirement; label?: string; help?: Omit<ShortageHelpProps, 'data'> }) {
   return (
     <Stack spacing={1}>
       {data.short ? (
@@ -42,6 +43,7 @@ export function RequirementTable({ data, label = translate('Malzeme ihtiyacı') 
       ) : (
         <Alert severity="success">{translate('Malzemeler depoda yeterli.')}</Alert>
       )}
+      {help && data.shortage && <ShortageHelp data={data} {...help} />}
       <TableContainer component={Card} variant="outlined" sx={{ overflowX: 'auto' }}>
         <Table size="small" aria-label={label}>
           <TableHead>

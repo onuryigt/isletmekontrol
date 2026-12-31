@@ -122,6 +122,8 @@ interface TransferDraft {
   warehouseId: string;
   /** Hedef şube; depo, şubenin ilk hedef deposudur. */
   branchId: string;
+  /** Hedef depo belliyse (ör. üretimin malzeme deposu). */
+  targetWarehouseId?: string;
   productId: string;
   unitId: string;
   quantity: number;
@@ -167,7 +169,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: {
   const lookup = useProductLookup(source?.businessId);
   const targets = useTransferTargets(editing ? '' : sourceId);
   const targetList = targets.data?.items ?? [];
-  const targetId = chosenTarget ?? targetList.find((t) => t.branchId === draft?.branchId)?.id ?? '';
+  const targetId = chosenTarget ?? (targetList.find((t) => t.id === draft?.targetWarehouseId) ?? targetList.find((t) => t.branchId === draft?.branchId))?.id ?? '';
   const target = targetList.find((t) => t.id === targetId);
   const products = lookup.data?.items ?? [];
   const units = lookup.data?.units ?? [];

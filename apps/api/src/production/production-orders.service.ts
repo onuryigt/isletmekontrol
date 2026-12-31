@@ -34,6 +34,7 @@ import { lockProducts } from '../stock/stock-locks';
 import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { extraCostOf } from '../stock/stock-recipe-data';
+import { shortageOf } from './material-shortage';
 import {
   addRequirement,
   allowedActions,
@@ -510,7 +511,7 @@ export class ProductionOrdersService {
       const { wo, branch } = await this.load(tx, access, id);
       const remaining = wo.plannedQuantity.sub(wo.producedQuantity);
       const qty = q.quantity !== undefined ? dec(q.quantity) : remaining.gt(0) ? remaining : wo.plannedQuantity;
-      return this.requirementView(tx, access, branch, readSnapshot(wo.recipeSnapshot), qty, wo.sourceWarehouseId);
+      return this.requirementView(tx, access, branch, readSnapshot(wo.recipeSnapshot), qty, wo.sourceWarehouseId, wo.productId);
     });
   }
 
@@ -518,12 +519,12 @@ export class ProductionOrdersService {
     return this.db.run(access, async (tx) => {
       requireAny(access, [...PRODUCTION_READERS]);
       const { branch } = await coveredWarehouse(tx, access, warehouseId, PRODUCTION_READERS);
-      const { snapshot } = await this.producible(tx, recipeId, branch.businessId);
-      return this.requirementView(tx, access, branch, snapshot, dec(quantity), warehouseId);
+      const { snapshot, product } = await this.producible(tx, recipeId, branch.businessId);
+      return this.requirementView(tx, access, branch, snapshot, dec(quantity), warehouseId, product.id);
     });
   }
 
-  private async requirementView(tx: Tx, access: Access, branch: StockBranch, snapshot: RecipeSnapshot, qty: Dec, warehouseId: string) {
+  private async requirementView(tx: Tx, access: Access, branch: StockBranch, snapshot: RecipeSnapshot, qty: Dec, warehouseId: string, outputId: string) {
     const req = requirementOf(snapshot, qty);
     const ids = [...req.keys()];
     const [products, levels] = await Promise.all([
@@ -547,11 +548,15 @@ export class ProductionOrdersService {
         shortage: have.gte(need) ? 0 : Number(need.sub(Prisma.Decimal.max(have, ZERO))),
       };
     });
+    const short = items.some((i) => i.shortage > 0);
+    const whole = short && (await tx.stockProduct.findUniqueOrThrow({ where: { id: outputId }, select: { unit: { select: { family: true } } } })).unit.family === 'PIECE';
     return {
       quantity: Number(qty),
       batches: batchesFor(qty, dec(snapshot.yieldQuantity)),
       items,
-      short: items.some((i) => i.shortage > 0),
+      short,
+      /** Yalnız malzeme yetmeyince: eldekiyle ne kadar üretilir, eksik nereden gelir. */
+      shortage: short ? await shortageOf(tx, access, branch, warehouseId, qty, whole, ids.map((productId) => ({ productId, need: req.get(productId)!, have: lOf.get(productId) ?? ZERO }))) : null,
       totalCost: seesCost ? kurus(cost.total) : null,
       unitCost: seesCost ? kurus(unitCostOf(cost.total, qty)) : null,
       /** Toplamın işçilik, paketleme ve diğer kalemlerden gelen kısmı. */
