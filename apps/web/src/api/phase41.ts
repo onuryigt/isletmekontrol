@@ -363,6 +363,23 @@ export interface QuickShiftSuggestions {
   since: string;
   items: { startMinute: number; endMinute: number; start: string; end: string; overnight: boolean; durationMinutes: number; count: number }[];
 }
+/** Satışa göre kadro ihtiyacı önerisi; hiçbiri kendiliğinden kaydedilmez. */
+export interface StaffingSuggestion {
+  weekdays: number[];
+  startMinute: number;
+  endMinute: number;
+  minPeople: number;
+  hourlyNet: number;
+  plannedPeople: number;
+}
+export interface StaffingSuggestions {
+  branchId: string;
+  weeks: number;
+  currency: string;
+  status: 'OK' | 'NO_SALES_ACCESS' | 'NO_SALES' | 'NO_SHIFTS';
+  perPersonHour: number | null;
+  items: StaffingSuggestion[];
+}
 export interface StaffingGaps {
   branchId: string;
   weekStart: string;

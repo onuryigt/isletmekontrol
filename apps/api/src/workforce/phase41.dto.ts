@@ -309,6 +309,17 @@ export class CreateStaffingRuleDto {
   @IsOptional() @IsIn(PLANNING_MODES) mode?: (typeof PLANNING_MODES)[number];
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
 }
+/** Kadro ihtiyacı önerisinden seçilenler: hepsi birlikte yazılır. */
+export class StaffingRuleItemDto {
+  @IsOptional() @IsInt() @Min(1) @Max(7) weekday?: number | null;
+  @IsInt() @Min(0) @Max(1439) startMinute: number;
+  @IsInt() @Min(1) @Max(1440) endMinute: number;
+  @IsInt() @Min(1) @Max(500) minPeople: number;
+}
+export class CreateStaffingRulesDto {
+  @IsUUID() branchId: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => StaffingRuleItemDto) items: StaffingRuleItemDto[];
+}
 export class UpdateStaffingRuleDto {
   @IsOptional() @IsInt() @Min(1) @Max(7) weekday?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(1439) startMinute?: number;

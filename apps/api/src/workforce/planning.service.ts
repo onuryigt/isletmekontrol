@@ -21,6 +21,7 @@ import { parseDay } from './dates';
 import {
   CreateQuickShiftDto,
   CreateStaffingRuleDto,
+  CreateStaffingRulesDto,
   CreateStationDto,
   UpdatePlanningRulesDto,
   UpdateQuickShiftDto,
@@ -28,6 +29,8 @@ import {
   UpdateStationDto,
 } from './phase41.dto';
 import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleValues, ruleWindow, staffingLabel } from './planning-rules';
+import { PastDay, suggestStaffing, workPerPerson } from './staffing-suggest';
+import { currencyCode } from '../sales/currency';
 import { branchTimeZone, loadBranch, visibility } from './workplace';
 import { escapeLike } from '../db/tr-search';
 import { labelText, replyText } from '../i18n/label-text';
@@ -36,6 +39,9 @@ import { labelText, replyText } from '../i18n/label-text';
 const SUGGEST_WEEKS = 8;
 const SUGGEST_MIN_COUNT = 2;
 const SUGGEST_MAX_ITEMS = 5;
+/** Kadro ihtiyacı önerisi: bakılan hafta. Bir saatte en az yarım saat işte olan kişi o saatte sayılır. */
+const STAFFING_WEEKS = 8;
+const COVER_MS = 30 * 60_000;
 
 type StationRow = { id: string; businessId: string; name: string; color: string | null; sortOrder: number; archivedAt: Date | null };
 type QuickShiftRow = { id: string; businessId: string; name: string; startMinute: number; endMinute: number; stationId: string | null; sortOrder: number; archivedAt: Date | null };
@@ -331,6 +337,78 @@ export class PlanningService {
       });
       await audit(tx, access, { action: 'staffing_rule.created', entityType: 'STAFFING_RULE', entityId: row.id, meta: { branchId: branch.id, rule: staffingLabel(row), mode: row.mode } });
       return staffingView(row);
+    });
+  }
+
+  /** Seçilen önerileri birlikte yazar; aynısı zaten yürürlükteyse ikinci kez yazılmaz. */
+  async createStaffingRules(access: Access, dto: CreateStaffingRulesDto) {
+    const items = dto.items.map((i) => ({ weekday: i.weekday ?? null, startMinute: i.startMinute, endMinute: i.endMinute, minPeople: i.minPeople, maxPeople: null }));
+    items.forEach((i) => this.validateStaffing(i));
+    return this.db.run(access, async (tx) => {
+      const branch = await this.planningBranch(tx, access, dto.branchId);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`staffing_rules:${branch.id}`}))`;
+      const key = (r: { weekday: number | null; startMinute: number; endMinute: number; minPeople: number }) => `${r.weekday}|${r.startMinute}|${r.endMinute}|${r.minPeople}`;
+      const have = new Set((await tx.staffingRule.findMany({ where: { branchId: branch.id, archivedAt: null } })).map(key));
+      const created: ReturnType<typeof staffingView>[] = [];
+      for (const i of items) {
+        if (have.has(key(i))) continue;
+        have.add(key(i));
+        const row = await tx.staffingRule.create({ data: { accountId: access.accountId, branchId: branch.id, ...i, mode: 'WARN' } });
+        await audit(tx, access, { action: 'staffing_rule.created', entityType: 'STAFFING_RULE', entityId: row.id, meta: { branchId: branch.id, rule: staffingLabel(row), mode: row.mode, suggested: true } });
+        created.push(staffingView(row));
+      }
+      return { created, skipped: items.length - created.length };
+    });
+  }
+
+  /**
+   * Hangi gün ve saatte en az kaç kişi gerektiği: son 8 haftanın biten günlerinde
+   * saat saat ciro ile planda olan kişi. Ciroyu göremeyen kişiye hesaplanmaz.
+   */
+  async staffingSuggestions(access: Access, branchId: string, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const branch = await this.planningBranch(tx, access, branchId);
+      const business = await tx.business.findUniqueOrThrow({ where: { id: branch.businessId }, select: { currency: true } });
+      const currency = currencyCode(business.currency);
+      const result = (status: 'OK' | 'NO_SALES_ACCESS' | 'NO_SALES' | 'NO_SHIFTS', rest: object = {}) => ({ branchId, weeks: STAFFING_WEEKS, currency, status, perPersonHour: null as number | null, items: [] as ReturnType<typeof suggestStaffing>, ...rest });
+      if (!access.coversBranch('SALES_VIEW', branch)) return result('NO_SALES_ACCESS');
+      const tz = branchTimeZone(branch);
+      const today = localParts(now, tz).day;
+      const dates = Array.from({ length: STAFFING_WEEKS * 7 }, (_, i) => addDays(today, i - STAFFING_WEEKS * 7));
+      const from = zonedInstant(dates[0], 0, tz);
+      const to = zonedInstant(today, 0, tz);
+      const rows = await tx.$queryRaw<{ day: string; hour: number; net: number }[]>(Prisma.sql`
+        SELECT to_char((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day,
+          EXTRACT(HOUR FROM (s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz})::int AS hour,
+          COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total)), 0)::float8 AS net
+        FROM sales s
+        WHERE s.branch_id = ${branch.id}::uuid AND s.status = 'COMPLETED' AND s.sold_at >= ${from} AND s.sold_at < ${to} AND upper(trim(s.currency)) = ${currency}
+        GROUP BY 1, 2`);
+      const past = new Map<string, PastDay & { start: number }>();
+      for (const r of rows) {
+        const d = past.get(r.day) ?? { weekday: isoWeekday(r.day), start: zonedInstant(r.day, 0, tz).getTime(), net: new Array(24).fill(0), people: new Array(24).fill(0) };
+        d.net[r.hour] += Number(r.net);
+        past.set(r.day, d);
+      }
+      if (!past.size) return result('NO_SALES');
+      const shifts = await tx.shift.findMany({ where: { branchId, startsAt: { lt: to }, endsAt: { gt: from } }, select: { startsAt: true, endsAt: true } });
+      for (const s of shifts) {
+        // Gece yarısını geçen vardiya ertesi günün saatlerine de girer.
+        const first = localParts(s.startsAt, tz).day;
+        for (const day of [first, addDays(first, 1)]) {
+          const d = past.get(day);
+          if (!d) continue;
+          for (let h = 0; h < 24; h++) {
+            const a = d.start + h * 3_600_000;
+            if (Math.min(s.endsAt.getTime(), a + 3_600_000) - Math.max(s.startsAt.getTime(), a) >= COVER_MS) d.people[h] += 1;
+          }
+        }
+      }
+      const days = [...past.values()];
+      const perPerson = workPerPerson(days);
+      if (!perPerson) return result('NO_SHIFTS');
+      const rules = await tx.staffingRule.findMany({ where: { branchId, archivedAt: null } });
+      return result('OK', { perPersonHour: Math.round(perPerson), items: suggestStaffing(days, rules) });
     });
   }
 

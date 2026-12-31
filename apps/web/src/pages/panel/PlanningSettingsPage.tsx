@@ -45,6 +45,7 @@ import { useAccountMutation, useBranches, useBusinesses } from '../../lib/querie
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { RolePlanningLimitsCard } from './PlanningLimits';
+import { StaffingSuggestDialog } from './StaffingSuggestDialog';
 import { t as translate, tx } from '../../i18n';
 
 const TABS = [
@@ -410,6 +411,7 @@ function StaffingTab({ branchId }: { branchId: string }) {
   const [archived, setArchived] = useState(false);
   const list = useStaffingRules(branchId, archived);
   const [editing, setEditing] = useState<StaffingRule | 'new' | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
   const archive = useArchive();
   return (
     <>
@@ -417,9 +419,16 @@ function StaffingTab({ branchId }: { branchId: string }) {
         archived={archived}
         onArchived={setArchived}
         action={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            {translate('Kadro kuralı ekle')}
-          </Button>
+          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent="flex-end">
+            {!archived && (
+              <Button variant="outlined" onClick={() => setSuggesting(true)}>
+                {translate('Satışa göre öner')}
+              </Button>
+            )}
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+              {translate('Kadro kuralı ekle')}
+            </Button>
+          </Stack>
         }
       />
       <ErrorAlert error={list.error} />
@@ -477,6 +486,7 @@ function StaffingTab({ branchId }: { branchId: string }) {
           </Table>
         </TableContainer>
       )}
+      {suggesting && <StaffingSuggestDialog branchId={branchId} onClose={() => setSuggesting(false)} />}
       {editing && <StaffingDialog branchId={branchId} rule={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
       {archive.dialog}
     </>
@@ -527,7 +537,7 @@ function StaffingDialog({ branchId, rule, onClose }: { branchId: string; rule?: 
               <MenuItem value="">{translate('Her gün')}</MenuItem>
               {WEEKDAYS.map((d, i) => (
                 <MenuItem key={d} value={String(i + 1)}>
-                  {d}
+                  {translate(d)}
                 </MenuItem>
               ))}
             </TextField>
