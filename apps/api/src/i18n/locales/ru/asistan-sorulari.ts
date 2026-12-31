@@ -63,5 +63,6 @@ const sozluk: Record<string, string> = {
   "Yetkinizde yanıtlayabileceğim hazır soru yok.": "С вашими правами нет готовых вопросов, на которые я могу ответить.",
   "Erişim kapsamınız değişti ya da önceki yanıtın şubeleri artık aynı değil; o yanıtı yorumlayamıyorum. Sorunuzu yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.": "Ваш доступ изменился или филиалы прошлого ответа уже не те, поэтому я не могу его прокомментировать. Задайте вопрос снова, а затем попросите комментарий; для другой темы откройте новый чат. Кредиты не списаны.",
   "Önceki yanıtın hangi tarih ve şube için olduğu artık bilinmiyor; tahmin ederek yorum yapmayayım. Sorunuzu tarihiyle yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.": "Уже неизвестно, к какой дате и филиалу относился прошлый ответ, а гадать я не буду. Спросите снова с датой, а затем попросите комментарий; для другой темы откройте новый чат. Кредиты не списаны.",
+  "Son 7 günde ciro neden değişti?": "Почему изменилась выручка за последние 7 дней?",
 };
 export default sozluk;

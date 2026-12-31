@@ -21,6 +21,7 @@ import { DayRange, rangeText, spanDays } from './period';
 import { money } from './business-day';
 import { answerLocale, hoursText, inline, say } from './say';
 import type { TransactionQueryDto } from '../loyalty/loyalty.dto';
+import type { WhyChange, RevenueWhyService } from '../sales/revenue-why.service';
 import type { LoyaltyService } from '../loyalty/loyalty.service';
 import { activeMembers, appProducts, dailyFigures, paymentSummary, sumFigures } from '../mobile-app/mobile-reports';
 import type { WorkingHoursService } from '../workforce/working-hours.service';
@@ -31,6 +32,7 @@ export type ReportPermission = 'LOYALTY_MANAGE' | 'POS_REPORTS_VIEW' | 'REPORT_V
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const PRESET_PERMISSION: Record<string, ReportPermission> = {
+  revenue_why: 'SALES_VIEW',
   branch_top_products: 'SALES_VIEW',
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
@@ -60,6 +62,8 @@ export interface PresetKit {
   report: (slug: string, q: Partial<DepthQueryDto>, range?: DayRange) => Promise<ReportResult>;
   link: (label: string, slug: string, params?: Record<string, string>, range?: DayRange) => ToolSource;
   read: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
+  /** Ciro farkının nedenleri; panelin "Ciro neden değişti?" penceresiyle aynı hesap. */
+  why: (s: Scope) => ReturnType<RevenueWhyService['why']>;
   loyalty: (q: TransactionQueryDto) => ReturnType<LoyaltyService['transactions']>;
   hours: (q: DayRange & { branchIds: string[] }) => ReturnType<WorkingHoursService['report']>;
 }
@@ -175,6 +179,64 @@ const branchList: Run = (kit) =>
   });
 
 // ---- Satış ve ürünler ----
+
+const ORDER_TYPE: Record<string, string> = { DINE_IN: 'Masalı', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket', '': 'Kanal bilgisi yok' };
+const hourRange = (key: string) => `${key.padStart(2, '0')}:00–${String((Number(key) + 1) % 24).padStart(2, '0')}:00`;
+/** Neden tablosunda ürün ve saat başına en çok bu kadar satır. */
+const WHY_ROWS = 4;
+/** Farkın bundan küçük payı cümlede söylenmez, tabloda durur. */
+const SMALL_EFFECT = 0.05;
+
+const revenueWhy: Run = (kit, ctx) => {
+  const { previous, running } = ctx.period;
+  const span = rangeText(previous) + (running ? say(', aynı saate kadar') : '');
+  return kit.collect([say('Neden'), say('Önce'), say('Şimdi'), say('Fark')], [kit.link(say('Şube gelir raporu'), 'branches')], { range: { from: previous.from, to: ctx.period.to }, rows: 60 }, async (s, fmt) => {
+    const w = await kit.why(s);
+    const r = w.result;
+    if (!r) return { text: say('iki dönemin para birimi farklı olduğu için karşılaştırılmadı.'), rows: [], data: { comparable: false } };
+    const { before, after, split, hints } = r;
+    const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+    const pct = change(after.net, before.net);
+    const data = { net: after.net, previousNet: before.net, diff: r.diff, changePct: pct, previousFrom: previous.from, previousTo: previous.to, sameTime: running, split, before, after, products: r.products.items, hours: r.hours.items, branches: r.branches.items, channels: r.channels.items, hints };
+    if (!before.receipts && !after.receipts) return { text: say('bu dönemde ve karşılaştırılan dönemde ({span}) satış yok.', { span }), rows: [], data };
+    if (!before.receipts) return { text: say('Net ciro {after}. Karşılaştırılan dönemde ({span}) satış olmadığı için farkın nedeni hesaplanamıyor.', { after: fmt(after.net), span }), rows: [], data };
+    const head = { after: fmt(after.net), before: fmt(before.net), span, diff: fmt(Math.abs(r.diff)), pct: pct === null ? '' : ` (${signedPct(pct)})` };
+    const parts = [
+      { effect: split.receipts, text: 'Fiş sayısı {before} iken {after} oldu; ciroya etkisi {effect}.', name: say('Fiş sayısı'), from: nf(before.receipts), to: nf(after.receipts) },
+      { effect: split.basket, text: 'Fiş ortalaması {before} iken {after} oldu; ciroya etkisi {effect}.', name: say('Fiş ortalaması'), from: fmt(before.avgBasket), to: fmt(after.avgBasket) },
+      { effect: split.returns, text: 'İade {before} iken {after} oldu; ciroya etkisi {effect}.', name: say('İade'), from: fmt(before.returns), to: fmt(after.returns) },
+    ].sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect));
+    // Ciro düştüyse en çok düşen, arttıysa en çok artan söylenir.
+    const most = (items: WhyChange[]) => (r.diff ? items.find((i) => Math.sign(i.diff) === Math.sign(r.diff)) : undefined);
+    const named = (i: WhyChange | undefined, down: string, up: string, name: (i: WhyChange) => string) => (i ? [say(r.diff < 0 ? down : up, { name: name(i), diff: signed(i.diff) })] : []);
+    const channel = (i: WhyChange) => i.name ?? (i.key in ORDER_TYPE ? say(ORDER_TYPE[i.key]) : i.key);
+    const plain = (i: WhyChange) => i.name ?? '–';
+    const [days, gap] = [spanDays(ctx.period), Math.round((Date.parse(ctx.period.from) - Date.parse(previous.from)) / 86_400_000)];
+    const text = [
+      say(r.diff < 0 ? 'Net ciro {after}. Karşılaştırılan dönemde ({span}) {before} idi, {diff} azaldı{pct}.' : r.diff > 0 ? 'Net ciro {after}. Karşılaştırılan dönemde ({span}) {before} idi, {diff} arttı{pct}.' : 'Net ciro {after}. Karşılaştırılan dönemde de ({span}) aynıydı.', head),
+      ...parts.filter((p) => p.effect && Math.abs(p.effect) >= Math.abs(r.diff) * SMALL_EFFECT).map((p) => say(p.text, { before: p.from, after: p.to, effect: signed(p.effect) })),
+      ...named(r.branches.items.length > 1 ? most(r.branches.items) : undefined, 'En çok düşen şube {name} ({diff}).', 'En çok artan şube {name} ({diff}).', plain),
+      ...named(most(r.products.items), 'En çok düşen ürün {name} ({diff}).', 'En çok artan ürün {name} ({diff}).', plain),
+      ...named(most(r.hours.items), 'En çok düşen saat {name} ({diff}).', 'En çok artan saat {name} ({diff}).', (i) => hourRange(i.key)),
+      ...hints.fewerDays.slice(0, 2).map((b) => say('{branch} şubesinde {after} gün satış var, önceki dönemde {before} gün vardı.', { branch: b.name, after: nf(b.after), before: nf(b.before) })),
+      ...(after.discount > before.discount ? [say('İndirim {amount} arttı.', { amount: fmt(after.discount - before.discount) })] : []),
+      ...(after.cancelled > before.cancelled ? [say('İptal edilen fişler {amount} arttı; iptal ciroya girmez.', { amount: fmt(after.cancelled - before.cancelled) })] : []),
+      ...(days % 7 && gap % 7 ? [say('İki dönemde haftanın günleri aynı değil; hafta sonu farkı yanıltabilir.')] : []),
+    ].join(' ');
+    const row = (label: string, i: WhyChange): Cell[] => [label, fmt(i.before), fmt(i.after), signed(i.diff)];
+    return {
+      text,
+      rows: [
+        ...parts.filter((p) => p.effect || p.from !== p.to).map((p): Cell[] => [p.name, p.from, p.to, signed(p.effect)]),
+        ...(r.branches.items.length > 1 ? r.branches.items.map((i) => row(say('Şube: {name}', { name: plain(i) }), i)) : []),
+        ...r.products.items.slice(0, WHY_ROWS).map((i) => row(say('Ürün: {name}', { name: plain(i) }), i)),
+        ...r.hours.items.slice(0, WHY_ROWS).map((i) => row(say('Saat: {name}', { name: hourRange(i.key) }), i)),
+        ...(r.channels.items.length > 1 ? r.channels.items.map((i) => row(say('Kanal: {name}', { name: channel(i) }), i)) : []),
+      ],
+      data,
+    };
+  });
+};
 
 /** Gün defterinin okuduğu en uzun dönem. */
 const LEDGER_DAYS = 92;
@@ -672,6 +734,7 @@ const menuSuggestions: Run = (kit, ctx) => {
 };
 
 export const PRESET_ANSWERS: Record<string, Run> = {
+  revenue_why: revenueWhy,
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,

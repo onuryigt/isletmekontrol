@@ -82,11 +82,14 @@ const num = (v: unknown) => Number(v ?? 0);
 export class RevenueWhyService {
   constructor(private readonly db: PrismaService, private readonly reports: SalesReportsService) {}
 
-  why(access: Access, q: RevenueWhyQueryDto, now = new Date()) {
+  /** `against`: kıyas dönemini çağıran belirler (asistan, kendi yanıtındaki önceki dönemi verir). */
+  why(access: Access, q: RevenueWhyQueryDto, now = new Date(), against?: { from: string; to: string }) {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
       const compare = q.compare ?? 'week';
-      const { shift, ...range } = whyRange(scope.period, compare);
+      const { shift, ...range } = against
+        ? { fromDay: against.from, toDay: against.to, shift: Math.round((scope.period.lastDay.getTime() - Date.parse(against.to)) / DAY) }
+        : whyRange(scope.period, compare);
       const money = await this.reports.currency(tx, scope, range);
       const head = {
         period: { from: scope.period.fromDay, to: scope.period.toDay },

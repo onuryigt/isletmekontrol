@@ -30,10 +30,10 @@ import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, MONTHLY_CREDITS_OUT, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import { analysisTool, answeredScope, type Basis, commentedReport, conversationScope, savedScope } from './conversation-scope';
-import { isRevenue } from './report-questions';
+import { asksWhy, isRevenue, WHY } from './report-questions';
 import { rangeText } from './period';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
-import { greetingFor, questionText, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALOG, toolMeta, type ToolMeta, toolQuery } from './catalog';
+import { greetingFor, questionText, reportText, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALOG, toolMeta, type ToolMeta, toolQuery } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
@@ -828,10 +828,12 @@ export class AiService {
     const now = this.now();
     const scope = conversationScope(access);
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
-    const toolKey = dto.tool ?? (await this.tools.match(access, dto.text));
+    const matched = dto.tool ?? (await this.tools.match(access, dto.text));
+    const why = !matched && !attachment ? await this.whyOfLast(access, dto, scope, now, run?.askedAt) : null;
+    const toolKey = matched ?? (why && WHY);
     // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
     // Rapor araçları dönemi ve şube adını sorunun kendisinden okur.
-    const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text } : {};
+    const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text, ...(why ? { answered: why } : {}) } : {};
     const reads: ReportRead[] = [];
 
     const answered = (reply: Reply): Answered => ({ ...reply, scope, toolKey, reads, durationMs: Math.round(performance.now() - began) });
@@ -927,6 +929,17 @@ export class AiService {
       // Birim saymayan sağlayıcıda sıfır değil, bilinmiyor yazılır.
       detail: { provider: own?.provider ?? model.provider, inputTokens: out.inputUnits || null, outputTokens: out.outputUnits || null, effort },
     });
+  }
+
+  /** "Neden düştü?" gibi kısa soru son ciro yanıtını soruyorsa onun dönemi ve şubesi; değilse boş. */
+  private async whyOfLast(access: Access, dto: AskDto, scope: string, now: Date, before?: Date) {
+    if (!dto.conversationId || !asksWhy(reportText(dto.text))) return null;
+    const stored = await this.db.run(access, (tx) => this.answeredMessages(tx, dto.conversationId!, before));
+    // Araya yorum girdiyse kısa soru yorumun devamıdır; modele gider.
+    const last = stored.find((m) => m.role === 'ASSISTANT');
+    if (!last?.intent || !isRevenue(last.intent) || savedScope(last.data) !== scope) return null;
+    const answered = answeredScope(last.intent, last.data, now)?.answered;
+    return answered && 'period' in answered ? answered : null;
   }
 
   /** Yanıtlanmış iletiler, yeniden eskiye. Yanıtı hazırlanan ya da alınamayan soru geçmişe girmez. */

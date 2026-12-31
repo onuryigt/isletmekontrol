@@ -32,6 +32,7 @@ const DEFAULT_RANGE: Record<string, string> = {
   branch_no_sales: 'Bugün (21 Aralık 2026)',
   menu_suggestions: '22 Kasım 2026 – 21 Aralık 2026',
   weekly_deviations: '15 Aralık 2026 – 21 Aralık 2026',
+  revenue_why: '15 Aralık 2026 – 21 Aralık 2026',
   staff_hours: '21 Aralık 2026',
   staff_demographics: 'Bugün (21 Aralık 2026)',
   daily_sales: '15 Aralık 2026 – 21 Aralık 2026',

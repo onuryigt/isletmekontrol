@@ -17,3 +17,5 @@
 **Ekranlar:** ana sayfada günün cirosu (`week`, bugünse `sameTime=1`) ve satış eğilimi (`previous`), Satışlar sayfası (seçili karşılaştırma). Karışık para biriminde düğme çıkmaz.
 
 **Sınır:** nedenler sayılardan çıkar; hava, tatil ya da çevredeki etkinlik bilinmez.
+
+**Asistan:** "Ciro neden düştü?", "Bu ay satışlar neden arttı?" gibi sorular (`revenue_why`) aynı hesapla, kredi harcamadan yanıtlanır. Dönem yazılmazsa son 7 gün; tek gün geçen haftanın aynı günüyle, süren dönem öncekinin aynı saatine kadar karşılaştırılır. Ciro yanıtının hemen ardından yazılan kısa "neden?" o yanıtın dönem ve şubesini kullanır. Ürün, kişi ya da kanal adı geçen soru bu hesaba girmez.
