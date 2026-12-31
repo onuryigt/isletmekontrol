@@ -19,9 +19,13 @@ afterEach(() => { cleanup(); post.mockClear(); });
 
 it('seçilen alerjeni içeren ürün menüden kalkar; bilgisi olmayan ürün güvenli sayılmaz, uyarıyla kalır', () => {
   show();
-  // Yalnız menüde geçen alerjenler sorulur.
   fireEvent.click(screen.getByText('Alerjim var'));
-  expect(within(screen.getByRole('group', { name: 'Alerjim var' })).getAllByRole('checkbox')).toHaveLength(4);
+  expect(within(screen.getByRole('group', { name: 'Alerjim var' })).getAllByRole('checkbox')).toHaveLength(14);
+  // Menüde kodu geçmeyen alerjen de sorulur: bilgisi olmayan ürün onu içerebilir.
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Yer fıstığı' }));
+  expect(screen.getByText(/0 ürün gizlendi/)).toBeInTheDocument();
+  expect(screen.getAllByText('Alerjen bilgisi girilmemiş. Personele sorun.')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Yer fıstığı' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Süt (laktoz dahil)' }));
   expect(names()).toEqual(['Kadayıf', 'Çay', 'Ayran', 'Tatlı menüsü']);
   expect(screen.getByText(/1 ürün gizlendi/)).toHaveTextContent('siparişten önce personele sorun');
@@ -44,6 +48,17 @@ it('sepetteki ürün seçilen alerjeni içeriyorsa söylenir; öneride çıkmaz;
   fireEvent.click(screen.getByRole('checkbox', { name: 'Süt (laktoz dahil)' }));
   expect(screen.getByRole('alert')).toHaveTextContent('Sepetinizde seçtiğiniz alerjeni içeren ürün var: Sütlaç');
   expect(JSON.stringify(post.mock.calls)).not.toMatch(/MILK|NUTS/);
+});
+
+it('bilgisi olmayan ya da seçenekli ürün sepete girince de uyarılır; önerilmez', async () => {
+  show({ ...menu, items: [{ ...items[1], suggestions: ['cay'] }, ...items.slice(2)] } as unknown as Menu);
+  fireEvent.click(screen.getByRole('button', { name: 'Kadayıf · Sepete ekle' }));
+  expect(await screen.findByRole('region', { name: /Yanına/ })).toHaveTextContent('Çay');
+  pick('Süt (laktoz dahil)');
+  expect(screen.queryByRole('region', { name: /Yanına/ })).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Çay · Sepete ekle' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Sepetinizde alerjen bilgisi eksik ürün var, personele sorun: Çay');
 });
 
 it('hiçbir üründe alerjen kodu yoksa sorulmaz; misafirin dilinde yazar', () => {

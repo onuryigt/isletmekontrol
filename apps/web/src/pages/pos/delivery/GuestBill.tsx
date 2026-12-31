@@ -87,7 +87,7 @@ export function GuestBill({ api, session, ticketToken, shared = false, lang, cal
             <button type="button" aria-label={say(lang, 'Kişi sayısını artır')} disabled={people >= MOST} onClick={() => turn(1)}>+</button></div></div>
           {/* Yukarı yuvarlanır: toplanan para hesabın altında kalmaz. */}
           {people > 1 && <div className="row spread"><span>{say(lang, 'Kişi başı')}</span><strong>{money(Math.ceil(bill.remaining / people))}</strong></div>}
-          <GuestShare lines={bill.lines} people={people} setPeople={n => { setPeople(n); setAsked(false); }} remaining={bill.remaining} lang={lang} money={money} nameOf={nameOf} />
+          <GuestShare lines={bill.lines} people={people} remaining={bill.remaining} lang={lang} money={money} nameOf={nameOf} />
           {calls && pay}
         </>}
         <small>{say(lang, 'Bilgi içindir, mali belge değildir.')}</small>

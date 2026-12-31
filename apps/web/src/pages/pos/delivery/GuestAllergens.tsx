@@ -21,16 +21,22 @@ export function allergyOf(item: Coded, avoid: string[], items: Coded[]): 'HAS' |
 /** Misafirin kaçındığı alerjenler: yalnız bu ekranda durur, sunucuya gitmez ve saklanmaz. */
 export function useAllergy(items: Item[]) {
   const [avoid, setAvoid] = useState<string[]>([]);
-  const codes: string[] = ALLERGENS.map(a => a.code as string).filter(c => items.some(i => i.allergenCodes?.includes(c)));
-  const active = avoid.filter(c => codes.includes(c));
+  // Hepsi sorulur: menüde kodu geçmeyen alerjen, bilgisi girilmemiş üründe olabilir.
+  const codes: string[] = items.some(i => i.allergenCodes?.length) ? ALLERGENS.map(a => a.code) : [];
+  const active = codes.length ? avoid : [];
   const state = new Map(items.map(i => [i.id, allergyOf(i, active, items)]));
   const has = (id: string) => state.get(id) === 'HAS';
+  const inLine = (l: Line) => has(l.menuItemId) || !!l.components?.some(c => has(c.menuItemId));
   return {
     codes, avoid: active, setAvoid, state,
     /** Alerjeni içermeyenler; seçim yokken bütün menü. */
     items: active.length ? items.filter(i => !has(i.id)) : items,
+    /** Kendiliğinden önerilebilenler: bilgisi eksik ürün önerilmez, misafir menüde uyarısıyla görür. */
+    offered: active.length ? items.filter(i => !state.get(i.id)) : items,
     /** Satır ya da menünün seçilen parçası alerjeni içeriyor. */
-    inLine: (l: Line) => has(l.menuItemId) || !!l.components?.some(c => has(c.menuItemId)),
+    inLine,
+    /** İçerdiği bilinmiyor: bilgisi girilmemiş ya da seçimi alerjen taşıyabilir. */
+    unsure: (l: Line) => !inLine(l) && !!state.get(l.menuItemId),
   };
 }
 

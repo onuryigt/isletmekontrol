@@ -604,7 +604,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
       <CurrencyPicker rates={rates} value={foreign} lang={lang} own={m.currency ?? 'TRY'} onChange={showIn} />
       {canOrder && !!m.minimum && q.showRequestPrice && <p>{say(lang, 'En az sepet tutarı')} · {fmtMoney(m.minimum, m.currency)}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{tell(notice)}</p>}
-      {!narrowed && !cart.length && !!m.banners?.length && <GuestBanners banners={m.banners} items={allergy.items} lang={lang} currency={m.currency} onPick={openItem} />}
+      {!narrowed && !cart.length && !!m.banners?.length && <GuestBanners banners={m.banners} items={allergy.offered} lang={lang} currency={m.currency} onPick={openItem} />}
       {!narrowed && !cart.length && !current && !receipts.length && !!again.length && <section className="card stack past" aria-label={say(lang, 'Geçen siparişleriniz')}>
         <h2>{say(lang, 'Geçen siparişleriniz')}</h2>
         {again.map((p, i) => <div className="row spread rule" key={p.at + i}>
@@ -632,6 +632,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
           </div>}
         </div>)}</div>
         {cart.some(allergy.inLine) && <p role="alert">{say(lang, 'Sepetinizde seçtiğiniz alerjeni içeren ürün var: {adlar}', { adlar: [...new Set(cart.filter(allergy.inLine).map(l => itemName(l.menuItemId)))].join(', ') })}</p>}
+        {cart.some(allergy.unsure) && <p role="alert">{say(lang, 'Sepetinizde alerjen bilgisi eksik ürün var, personele sorun: {adlar}', { adlar: [...new Set(cart.filter(allergy.unsure).map(l => itemName(l.menuItemId)))].join(', ') })}</p>}
         {quoteError && <p role="alert">{quoteError} <button onClick={() => { setQuoteError(''); retry(n => n + 1); }}>{w.retry}</button></p>}
         {price?.total != null && <div className="row spread">
           {price.discount > 0 && <span className="tag">{say(lang, 'Promosyon')} −{fmtMoney(price.discount, m.currency)}</span>}
@@ -639,7 +640,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
           {!!price.deliveryFee && <span>{say(lang, 'Teslimat ücreti')} {fmtMoney(price.deliveryFee, m.currency)}</span>}
           <strong>{w.total} · {fmtMoney(price.total, m.currency)} <Approx amount={price.total} rate={foreign} /></strong></div>}
         {orderable && price?.nextOffer && <p role="status" className="tag">{say(lang, price.nextOffer.gain ? '{x} daha ekleyin, en az {y} indirim kazanın' : '{x} daha ekleyin, indirim başlasın', { x: fmtMoney(price.nextOffer.missing, m.currency), y: fmtMoney(price.nextOffer.gain ?? 0, m.currency) })}</p>}
-        {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={allergy.items} lang={lang} busy={busy}
+        {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={allergy.offered} lang={lang} busy={busy}
           onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}
         {!!payTips?.options.length && price?.total != null && <fieldset className="tips">
           <legend>{say(lang, 'Bahşiş eklemek ister misiniz?')}</legend>
