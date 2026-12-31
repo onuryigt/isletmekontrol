@@ -120,3 +120,63 @@ it('öncelikli dövizleri doğrudan, diğerlerini açılır listede sunar ve se�
   expect(dlg.queryByRole('button', { name: 'CAD ekle' })).toBeNull();
   expect(writes()).toHaveLength(0);
 });
+
+const auto = { ...view, acceptsAuto: true, rates: [{ code: 'EUR', rate: 40.285, marginBp: null }, { code: 'USD', rate: 35, marginBp: null }] };
+const bank = { date: '2026-12-30', rates: [{ code: 'EUR', rate: 41 }, { code: 'USD', rate: 36.5 }] };
+async function openAuto(data: object = auto, sheet: unknown = bank) {
+  const a = ownerAccess();
+  const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { token: 'tok', accountId: ACCOUNT_ID, routes: {
+    ...signedInRoutes({ ...a, permissions: { ...a.permissions, POS_MANAGE: 'ACCOUNT', POS_SELL: 'ACCOUNT' }, modules: { POS: true } }),
+    'GET /me/branches': [{ id: BRANCH_ID, name: 'Salon', businessId: BUSINESS_ID, businessName: 'Kafe' }],
+    'GET /pos/payment-methods': { methods: [], closingLines: [] },
+    ['GET ' + path]: data, ['GET ' + path + '/central-bank']: sheet,
+    ['PUT ' + path]: ({ body }: FakeRequest) => ({ ...data, rates: body.rates, revision: 'v2' }),
+  } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Döviz kurları' }));
+  const dlg = within(await screen.findByRole('dialog', { name: /Döviz kurları/ }));
+  await dlg.findByRole('textbox', { name: 'EUR' });
+  return { api, dlg, writes: () => api.find('PUT', path) };
+}
+it('Merkez Bankası kuru alanlara gelir, elle kalır ve incelenmeden kaydedilmez', async () => {
+  const { dlg, api, writes } = await openAuto();
+  expect(api.find('GET', path + '/central-bank')).toHaveLength(0);
+  fireEvent.click(dlg.getByRole('button', { name: 'Merkez Bankası kurunu getir' }));
+  await waitFor(() => expect(dlg.getByRole('textbox', { name: 'EUR' })).toHaveValue('41'));
+  expect(dlg.getByRole('textbox', { name: 'USD' })).toHaveValue('36,5');
+  expect(dlg.getByText(/30 Ara.* bülteni/)).toBeVisible();
+  fireEvent.click(dlg.getByText('Değişiklikleri incele'));
+  expect(writes()).toHaveLength(0);
+  fireEvent.click(dlg.getByText('Kurları kaydet'));
+  await waitFor(() => expect(writes()[0].body.rates).toEqual([{ code: 'EUR', rate: 41, marginBp: null }, { code: 'USD', rate: 36.5, marginBp: null }]));
+});
+it('kendiliğinden güncelleme payla açılır; kur alanı elle değişmez, hatalı pay kaydedilmez', async () => {
+  const { dlg, writes } = await openAuto();
+  fireEvent.click(dlg.getByRole('switch', { name: 'USD kendiliğinden güncellensin' }));
+  const margin = await dlg.findByRole('textbox', { name: 'USD payı (%)' });
+  await waitFor(() => expect(dlg.getByRole('textbox', { name: 'USD' })).toHaveValue('36,5'));
+  expect(dlg.getByRole('textbox', { name: 'USD' })).toHaveAttribute('readonly');
+  for (const value of ['abc', '-21', '20,5']) {
+    fireEvent.change(margin, { target: { value } });
+    expect(dlg.getByRole('button', { name: 'Değişiklikleri incele' })).toBeDisabled();
+  }
+  fireEvent.change(margin, { target: { value: '-2' } });
+  expect(dlg.getByRole('textbox', { name: 'USD' })).toHaveValue('35,77');
+  fireEvent.click(dlg.getByText('Değişiklikleri incele'));
+  expect(dlg.getByText(/Kendiliğinden güncellenir/)).toBeVisible();
+  fireEvent.click(dlg.getByText('Kurları kaydet'));
+  await waitFor(() => expect(writes()[0].body.rates).toEqual([{ code: 'EUR', rate: 40.285, marginBp: null }, { code: 'USD', rate: 35.77, marginBp: -200 }]));
+});
+it('kendiliğinden güncellenen kur kapatılınca elle yazılır', async () => {
+  const { dlg, writes } = await openAuto({ ...auto, rates: [auto.rates[0], { code: 'USD', rate: 35.77, marginBp: -200 }] });
+  expect(dlg.getByRole('textbox', { name: 'USD payı (%)' })).toHaveValue('-2');
+  fireEvent.click(dlg.getByRole('switch', { name: 'USD kendiliğinden güncellensin' }));
+  fireEvent.click(dlg.getByText('Değişiklikleri incele'));
+  fireEvent.click(dlg.getByText('Kurları kaydet'));
+  await waitFor(() => expect(writes()[0].body.rates[1]).toEqual({ code: 'USD', rate: 35.77, marginBp: null }));
+});
+it('Merkez Bankası’na ulaşılamazsa kurlar durur ve neden yazar', async () => {
+  const { dlg } = await openAuto(auto, reply(503, { statusCode: 503, message: 'Merkez Bankası kurları şu an okunamadı.' }));
+  fireEvent.click(dlg.getByRole('button', { name: 'Merkez Bankası kurunu getir' }));
+  expect(await dlg.findByText(/şu an okunamadı/)).toBeVisible();
+  expect(dlg.getByRole('textbox', { name: 'EUR' })).toHaveValue('40,285');
+});

@@ -12058,6 +12058,8 @@ model PosCurrencyRate {
   businessId    String   @map("business_id") @db.Uuid
   code          String
   rate          Decimal  @db.Decimal(14, 6)
+  /// Doluysa kur Merkez Bankası listesinden kendiliğinden güncellenir: on binde pay (-200 = %2 altı).
+  marginBp      Int?     @map("margin_bp")
   active        Boolean  @default(true)
   updatedByName String   @map("updated_by_name")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")

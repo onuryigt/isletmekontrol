@@ -884,6 +884,8 @@ const sozluk: Record<string, string> = {
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "Dieselbe Auswahlgruppe kann nicht gleichzeitig aus- und eingeschaltet werden.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: Eine bedingte Auswahlgruppe kann nicht aktiv bleiben, wenn die Gruppe, von der sie abhängt, in dieser Filiale nicht abgefragt wird; schalten Sie beide zusammen aus oder ein.",
   "Hesap menüde gösterilmiyor.": "Die Rechnung wird in der Karte nicht angezeigt.",
+  "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "Die Zentralbankkurse konnten gerade nicht gelesen werden. Versuchen Sie es gleich noch einmal oder geben Sie den Kurs von Hand ein.",
+  "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "Zentralbankkurse können nur in einem Betrieb verwendet werden, der in türkischer Lira arbeitet.",
 };
 
 export default sozluk;
