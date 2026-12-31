@@ -12,7 +12,7 @@ import type {
   WorkConditions,
   WorkConditionValue,
 } from '../api/leaveTerms';
-import type { Leave, LeaveType } from '../api/types';
+import type { Leave, LeaveType, ShiftAlternative } from '../api/types';
 import { addDays, dayKey, fmtDate, LEAVE_TYPE_LABEL } from './format';
 import { useAccountQuery } from './queries';
 import { numberFormat, t as translate, tx } from '../i18n';
@@ -45,10 +45,49 @@ export type LeaveRangeParams = { status?: string; type?: string; from?: string; 
 /** Tarih aralığı verilince 60 günlük varsayılan pencere kalkar. */
 export const useLeavesRange = (p: LeaveRangeParams, enabled = true) => useAccountQuery<Leave[]>('leaves', `/leaves${qs(p)}`, enabled, ['range', p]);
 
+/** Onaylanırsa boşalan vardiya ve yerine yazılabilecek kişiler. */
+export interface FreedShift {
+  id: string;
+  day: string;
+  start: string;
+  end: string;
+  branchId: string;
+  branchName: string;
+  canCover: boolean;
+  candidates: (ShiftAlternative & { leavePending: boolean })[];
+}
+export interface LeaveGap {
+  day: string;
+  start: string;
+  end: string;
+  required: number;
+  before: number;
+  after: number;
+  branchId: string;
+  branchName: string;
+}
+export interface LeaveImpact {
+  shiftCount: number;
+  shifts: FreedShift[];
+  gaps: LeaveGap[];
+}
+export const useLeaveImpact = (id: string, enabled: boolean) => useAccountQuery<LeaveImpact>('leave-impact', `/leaves/${id}/impact`, enabled, [id]);
+
+/** Yerine kişi seçilmemiş vardiyaların bıraktığı eksik saatler. */
+export function openGaps(impact: LeaveImpact, picks: Record<string, string>): LeaveGap[] {
+  const allCovered = impact.shiftCount === impact.shifts.length && impact.shifts.every((s) => picks[s.id]);
+  if (allCovered) return [];
+  return impact.gaps.filter((g) => {
+    const same = impact.shifts.filter((s) => s.branchId === g.branchId && s.day === g.day);
+    return !same.length || same.some((s) => !picks[s.id]);
+  });
+}
+
 /** İzin ve bakiye değişince yenilenecek sorgular. */
 export const LEAVE_KEYS = [
   'leaves',
   'leaves-mine',
+  'leave-impact',
   'leave-balances',
   'leave-preview',
   'weekly-offs',

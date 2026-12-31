@@ -909,6 +909,13 @@ export class LeavesController {
     return this.service.list(access, q);
   }
 
+  /** Onaylanırsa ne olur: boşalan vardiyalar, yerine yazılabilecekler, eksik kalan saatler. */
+  @RequirePermission('LEAVE_APPROVE')
+  @Get(':id/impact')
+  impact(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.impact(access, id);
+  }
+
   @RequirePermission('LEAVE_APPROVE')
   @Post(':id/decide')
   decide(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DecideLeaveDto) {

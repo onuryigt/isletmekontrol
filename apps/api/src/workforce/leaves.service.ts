@@ -5,7 +5,7 @@ import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { lockRow } from '../db/row-lock';
+import { lockRow, lockRows } from '../db/row-lock';
 import { formatDayRange, formatShiftRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch, membersCoveringPerson } from '../notifications/recipients';
@@ -13,14 +13,19 @@ import { DAY, daysInclusive, parseDay } from './dates';
 import { balancesFor, loadLeaveConfig, workDaysFor } from './leave-data';
 import { leaveActual, workedByDay } from './leave-actuals';
 import { todayIn } from '../stock/stock-common';
-import { parseHours, findLeaveOverlap, shiftsOverLeave } from './leave-rules';
+import { parseHours, findLeaveOverlap, overlapsLeave, shiftsOverLeave } from './leave-rules';
+import { coverageDrops } from './leave-impact';
 import { clockText, LeaveTypeKey } from './leave-terms';
-import { CreateLeaveDto, DecideLeaveDto, LeaveQueryDto } from './dto';
-import { activeBranches, coversPerson, expandUnits } from './workplace';
+import { ShiftsService, shiftAlternatives } from './shifts.service';
+import { CreateLeaveDto, CoverShiftDto, DecideLeaveDto, LeaveQueryDto } from './dto';
+import { activeBranches, branchTimeZone, coversPerson, expandUnits } from './workplace';
+import { localClock } from '../common/clock';
 
 const MAX_LEAVE_DAYS = 90;
 /** Geriye dönük talep sınırı (gün). Unutulmuş raporlu günler için. */
 const MAX_BACKDATE_DAYS = 30;
+/** Onay penceresinde yerine yazılacak kişi aranan en çok vardiya. */
+const MAX_IMPACT_SHIFTS = 14;
 
 const LEAVE_INCLUDE = { membership: { select: { user: { select: { fullName: true } } } } } as const;
 
@@ -88,6 +93,7 @@ export class LeavesService {
   constructor(
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly shifts: ShiftsService,
   ) {}
 
   async mine(access: Access) {
@@ -325,27 +331,93 @@ export class LeavesService {
     });
   }
 
-  async decide(access: Access, id: string, dto: DecideLeaveDto) {
+  /** Karar verilecek talep; kişiyi kapsamayan yetkili talebi görmez. */
+  private async loadForDecision(tx: Tx, access: Access, id: string) {
+    const leave = await tx.leaveRequest.findUnique({ where: { id } });
+    if (!leave) throw new NotFoundException('Talep bulunamadı.');
+    const units = await tx.membershipUnit.findMany({ where: { membershipId: leave.membershipId }, select: { businessId: true, branchId: true } });
+    const branches = await activeBranches(tx);
+    if (!coversPerson(access, 'LEAVE_APPROVE', expandUnits(units, branches))) throw new NotFoundException('Talep bulunamadı.');
+    return { leave, branches };
+  }
+
+  /**
+   * Bekleyen talep onaylanırsa ne olur: boşalan vardiyalar, yerine yazılabilecek
+   * kişiler ve en az kişi kuralının altında kalan saatler. Hiçbir şey kaydetmez.
+   */
+  async impact(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const leave = await tx.leaveRequest.findUnique({ where: { id } });
-      if (!leave) throw new NotFoundException('Talep bulunamadı.');
-      const units = await tx.membershipUnit.findMany({
-        where: { membershipId: leave.membershipId },
-        select: { businessId: true, branchId: true },
-      });
-      if (!coversPerson(access, 'LEAVE_APPROVE', expandUnits(units, await activeBranches(tx)))) {
-        throw new NotFoundException('Talep bulunamadı.');
+      const { leave, branches } = await this.loadForDecision(tx, access, id);
+      if (leave.status !== 'PENDING') throw new ConflictException('Bu talep zaten sonuçlanmış.');
+      const now = new Date();
+      const freed = (await shiftsOverLeave(tx, leave)).filter((s) => s.endsAt > now);
+      const shifts = [];
+      for (const s of freed.slice(0, MAX_IMPACT_SHIFTS)) {
+        // Başlamış vardiya devredilmez; plan yetkisi olmayana kişi önerilmez.
+        const canCover = s.startsAt > now && access.coversBranch('SHIFT_MANAGE', s.branch);
+        const people = canCover ? await shiftAlternatives(tx, { start: s.startsAt, end: s.endsAt, branch: s.branch, exceptMemberId: leave.membershipId, stationId: s.stationId, exceptIds: [s.id], branches }) : [];
+        const asked = people.length
+          ? await tx.leaveRequest.findMany({
+              where: { membershipId: { in: people.map((p) => p.membershipId) }, status: 'PENDING', startDate: { lte: leave.endDate }, endDate: { gte: leave.startDate } },
+            })
+          : [];
+        const waiting = new Set(asked.filter((a) => overlapsLeave(a, s, s.timeZone)).map((a) => a.membershipId));
+        const from = localClock(s.startsAt, s.timeZone);
+        shifts.push({
+          id: s.id,
+          day: from.day,
+          start: clockText(from.minute),
+          end: clockText(localClock(s.endsAt, s.timeZone).minute),
+          branchId: s.branch.id,
+          branchName: s.branch.name,
+          canCover,
+          candidates: people
+            .map((p) => ({ ...p, leavePending: waiting.has(p.membershipId) }))
+            .sort((a, b) => Number(a.leavePending) - Number(b.leavePending)),
+        });
       }
+      const gaps = [];
+      for (const branch of new Map(freed.map((s) => [s.branch.id, s.branch])).values()) {
+        const rules = await tx.staffingRule.findMany({ where: { branchId: branch.id, archivedAt: null, minPeople: { gt: 0 } }, orderBy: [{ startMinute: 'asc' }, { createdAt: 'asc' }] });
+        if (!rules.length) continue;
+        const planned = await tx.shift.findMany({
+          where: { branchId: branch.id, startsAt: { lt: new Date(leave.endDate.getTime() + 3 * DAY) }, endsAt: { gt: new Date(leave.startDate.getTime() - 2 * DAY) } },
+          select: { id: true, membershipId: true, startsAt: true, endsAt: true },
+        });
+        const drops = coverageDrops({ rules, shifts: planned, removedIds: freed.filter((s) => s.branch.id === branch.id).map((s) => s.id), firstDay: day(leave.startDate), lastDay: day(leave.endDate), timeZone: branchTimeZone(branch), now });
+        gaps.push(...drops.map((d) => ({ ...d, branchId: branch.id, branchName: branch.name })));
+      }
+      return { shiftCount: freed.length, shifts, gaps: gaps.sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start)) };
+    });
+  }
+
+  /** Onayla birlikte vardiya devri: biri yazılamazsa izin de onaylanmaz. */
+  private async coverShifts(tx: Tx, access: Access, leave: { membershipId: string; startDate: Date; endDate: Date; startMinute: number | null; endMinute: number | null }, cover: CoverShiftDto[]) {
+    const now = new Date();
+    const freed = new Set((await shiftsOverLeave(tx, leave)).filter((s) => s.startsAt > now).map((s) => s.id));
+    for (const c of cover) {
+      if (!freed.has(c.shiftId)) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CHANGED', message: 'Vardiya bu arada değişti ya da başladı. Sayfayı yenileyip yeniden deneyin.' });
+      await this.shifts.updateIn(tx, access, c.shiftId, { membershipId: c.membershipId, allowWarnings: c.allowWarnings });
+    }
+  }
+
+  async decide(access: Access, id: string, dto: DecideLeaveDto) {
+    const cover = dto.cover ?? [];
+    if (cover.length && dto.decision !== 'APPROVED') throw new BadRequestException('Vardiya devri yalnız onayla birlikte yapılır.');
+    if (new Set(cover.map((c) => c.shiftId)).size !== cover.length) throw new BadRequestException('Aynı vardiya iki kez yazılmış.');
+    return this.db.run(access, async (tx) => {
+      const { leave } = await this.loadForDecision(tx, access, id);
       if (leave.membershipId === access.membershipId && !access.isOwner) {
         throw new ForbiddenException('Kendi izin talebinizi onaylayamazsınız.');
       }
       // Durum kilitten sonra okunur: aynı anda gelen ikinci karar ilkini ezmesin.
-      await lockRow(tx, 'memberships', leave.membershipId);
+      await lockRows(tx, 'memberships', [...new Set([leave.membershipId, ...cover.map((c) => c.membershipId)])]);
       if (!(await tx.leaveRequest.count({ where: { id, status: 'PENDING' } }))) throw new ConflictException('Bu talep zaten sonuçlanmış.');
       const config = await loadLeaveConfig(tx);
       if (dto.decision === 'REJECTED' && config.rejectReasonRequired && !dto.note) {
         throw new BadRequestException({ statusCode: 400, code: 'LEAVE_REJECT_REASON_REQUIRED', message: 'İzni reddederken nedenini yazın.' });
       }
+      if (cover.length) await this.coverShifts(tx, access, leave, cover);
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: {
@@ -374,7 +446,7 @@ export class LeavesService {
         action: 'leave.decided',
         entityType: 'LeaveRequest',
         entityId: updated.id,
-        meta: { decision: dto.decision, person: updated.membership.user.fullName, ...(kept.length ? { keptShifts: kept.length } : {}) },
+        meta: { decision: dto.decision, person: updated.membership.user.fullName, ...(kept.length ? { keptShifts: kept.length } : {}), ...(cover.length ? { coveredShifts: cover.length } : {}) },
       });
       return { ...leaveView(updated, config.types), keptShifts: kept.map((s) => ({ id: s.id, startsAt: s.startsAt, endsAt: s.endsAt, branchName: s.branch.name })) };
     });

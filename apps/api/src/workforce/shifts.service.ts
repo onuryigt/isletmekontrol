@@ -13,11 +13,11 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
 import { loadSlots } from './availability.service';
 import { DAY, parseRange } from './dates';
-import { blockingIssues, loadShiftIssues, PersonIssues, relaxHours, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
+import { blockingIssues, IssueBranch, loadShiftIssues, PersonIssues, relaxHours, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
 import { parseShiftTimes } from './shift-rules';
 import { ShiftOrigin, shiftOrigins, writtenBy } from './shift-source';
 import { CheckShiftDto, CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
-import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadActiveMember, loadBranch, loadShiftMember, visibility, workplacesOf, worksAt } from './workplace';
+import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadActiveMember, loadBranch, loadShiftMember, visibility, WorkBranch, workplacesOf, worksAt } from './workplace';
 
 const MAX_RANGE_DAYS = 62;
 
@@ -65,6 +65,39 @@ export function assertShiftAllowed(found: PersonIssues, confirm: { allowWarnings
     message: open.length === 1 ? open[0].message : tmsg('Bu vardiya için {adet} uyarı var. Görüp onaylarsanız kaydedilir.', { adet: open.length }),
     issues: found.issues.map(replyMessage),
   });
+}
+
+export interface ShiftAlternative {
+  membershipId: string;
+  personName: string;
+  roleName: string;
+  weekMinutes: number;
+  warnings: ShiftIssue[];
+}
+
+/** Bu saatlerde aynı şubede yazılabilecek, engeli olmayan kişiler. `exceptIds`: sayılmayacak vardiyalar. */
+export async function shiftAlternatives(
+  tx: Tx,
+  q: { start: Date; end: Date; branch: IssueBranch; exceptMemberId: string; stationId?: string | null; exceptIds?: string[]; branches: WorkBranch[] },
+): Promise<ShiftAlternative[]> {
+  const members = await tx.membership.findMany({
+    where: { status: 'ACTIVE', shiftEnabled: true, id: { not: q.exceptMemberId } },
+    include: { user: { select: { fullName: true } }, role: { select: { name: true } }, units: { select: { businessId: true, branchId: true } } },
+    take: MAX_CANDIDATES,
+  });
+  const candidates = members
+    .map((m) => ({ m, wp: expandUnits(m.units, q.branches) }))
+    .filter(({ wp }) => wp.branches.some((b) => b.id === q.branch.id))
+    // Birimi olmayan (hesabın tamamında çalışan, ör. hesap sahibi) en sona.
+    .map(({ m, wp }) => ({ membershipId: m.id, name: m.user.fullName, roleName: m.role.name, wide: wp.all }));
+  const all = await loadShiftIssues(tx, candidates, q.start, q.end, q.branch, q.exceptIds ?? [], q.stationId);
+  return candidates
+    .map((c) => ({ c, f: all.get(c.membershipId)! }))
+    .filter(({ f }) => !blockingIssues(f.issues).length)
+    // Önce şubenin kendi personeli, sonra hiç uyarısı olmayanlar, sonra o hafta en az planlananlar.
+    .sort((a, b) => Number(a.c.wide) - Number(b.c.wide) || a.f.issues.length - b.f.issues.length || a.f.weekMinutes - b.f.weekMinutes || a.c.name.localeCompare(b.c.name, 'tr'))
+    .slice(0, MAX_ALTERNATIVES)
+    .map(({ c, f }) => ({ membershipId: c.membershipId, personName: c.name, roleName: c.roleName, weekMinutes: f.weekMinutes, warnings: f.issues.map(replyMessage) }));
 }
 
 /** İstasyon verildiyse şubenin işletmesinde ve etkin olmalı (41. aşama). */
@@ -201,32 +234,9 @@ export class ShiftsService {
       const blocked = blockingIssues(found.issues).length > 0;
       const warnings = warningIssues(found.issues);
 
-      let alternatives: { membershipId: string; personName: string; roleName: string; weekMinutes: number; warnings: ShiftIssue[] }[] = [];
+      let alternatives: ShiftAlternative[] = [];
       if (found.issues.length) {
-        const members = await tx.membership.findMany({
-          where: { status: 'ACTIVE', shiftEnabled: true, id: { not: member.id } },
-          include: { user: { select: { fullName: true } }, role: { select: { name: true } }, units: { select: { businessId: true, branchId: true } } },
-          take: MAX_CANDIDATES,
-        });
-        const candidates = members
-          .map((m) => ({ m, wp: expandUnits(m.units, branches) }))
-          .filter(({ wp }) => wp.branches.some((b) => b.id === branch.id))
-          // Birimi olmayan (hesabın tamamında çalışan, ör. hesap sahibi) en sona.
-          .map(({ m, wp }) => ({ membershipId: m.id, name: m.user.fullName, roleName: m.role.name, wide: wp.all }));
-        const all = await loadShiftIssues(tx, candidates, start, end, branch, [], dto.stationId);
-        alternatives = candidates
-          .map((c) => ({ c, f: all.get(c.membershipId)! }))
-          .filter(({ f }) => !blockingIssues(f.issues).length)
-          // Önce şubenin kendi personeli, sonra hiç uyarısı olmayanlar, sonra o hafta en az planlananlar.
-          .sort(
-            (a, b) =>
-              Number(a.c.wide) - Number(b.c.wide) ||
-              a.f.issues.length - b.f.issues.length ||
-              a.f.weekMinutes - b.f.weekMinutes ||
-              a.c.name.localeCompare(b.c.name, 'tr'),
-          )
-          .slice(0, MAX_ALTERNATIVES)
-          .map(({ c, f }) => ({ membershipId: c.membershipId, personName: c.name, roleName: c.roleName, weekMinutes: f.weekMinutes, warnings: f.issues.map(replyMessage) }));
+        alternatives = await shiftAlternatives(tx, { start, end, branch, exceptMemberId: member.id, stationId: dto.stationId, branches });
       }
       return {
         ok: !found.issues.length,
@@ -242,82 +252,85 @@ export class ShiftsService {
   }
 
   async update(access: Access, id: string, dto: UpdateShiftDto) {
-    return this.db.run(access, async (tx) => {
-      const seen = await tx.shift.findUnique({ where: { id } });
-      if (!seen) throw new NotFoundException('Vardiya bulunamadı.');
-      const branch = await loadBranch(tx, seen.branchId);
-      assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
-      const membershipId = dto.membershipId ?? seen.membershipId;
-      if (membershipId !== seen.membershipId) {
-        await loadShiftMember(tx, membershipId);
-        if (!worksAt(await workplacesOf(tx, membershipId), branch.id)) {
-          throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
-        }
+    return this.db.run(access, (tx) => this.updateIn(tx, access, id, dto));
+  }
+
+  /** Vardiya düzenleme, çağıranın işlemi içinde (izin onayıyla birlikte devir). */
+  async updateIn(tx: Tx, access: Access, id: string, dto: UpdateShiftDto) {
+    const seen = await tx.shift.findUnique({ where: { id } });
+    if (!seen) throw new NotFoundException('Vardiya bulunamadı.');
+    const branch = await loadBranch(tx, seen.branchId);
+    assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
+    const membershipId = dto.membershipId ?? seen.membershipId;
+    if (membershipId !== seen.membershipId) {
+      await loadShiftMember(tx, membershipId);
+      if (!worksAt(await workplacesOf(tx, membershipId), branch.id)) {
+        throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
-      // Vardiya kilitten sonra yeniden okunur: arada onaylanan talep ya da başka düzenleme geri yazılmasın.
-      await lockRows(tx, 'memberships', [seen.membershipId, membershipId]);
-      const current = await tx.shift.findUnique({ where: { id } });
-      if (!current) throw new NotFoundException('Vardiya bulunamadı.');
-      if (current.membershipId !== seen.membershipId) {
-        throw new ConflictException({ statusCode: 409, code: 'SHIFT_CHANGED', message: 'Vardiya bu arada başka birine geçti. Sayfayı yenileyip yeniden deneyin.' });
-      }
-      const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
-      const member = await loadActiveMember(tx, membershipId).catch(() => null);
-      if (dto.stationId) await assertStation(tx, branch.businessId, dto.stationId);
-      const stationId = dto.stationId === undefined ? current.stationId : dto.stationId;
-      let found = (await loadShiftIssues(tx, [{ membershipId, name: member?.user.fullName }], start, end, branch, [id], stationId)).get(membershipId)!;
-      if (membershipId === current.membershipId) found = relaxHours(found, current, { startsAt: start, endsAt: end }, branchTimeZone(branch));
-      const availability = found.availability;
-      const planChanged =
-        membershipId !== current.membershipId || start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
-      // Yalnız not değişiyorsa uyarılar yeniden sorulmaz, yalnız istasyon değişiyorsa istasyon uyarısı sorulur; engeller her zaman denetlenir.
-      if (!planChanged) found = { ...found, issues: found.issues.filter((i) => i.severity === 'BLOCK' || (i.kind === 'STATION' && stationId !== current.stationId)) };
-      assertShiftAllowed(found, dto);
-      const shift = await tx.shift.update({
-        where: { id },
-        data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null, ...(dto.stationId !== undefined ? { stationId: dto.stationId } : {}) },
-        include: SHIFT_INCLUDE,
-      });
-      const tz = branchTimeZone(branch);
-      const timeChanged = start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
-      if (membershipId !== current.membershipId) {
-        await this.notifications.notifyLocalized(tx, access.accountId, {
-          kind: 'SHIFT_CANCELLED',
-          title: (lang) => t(lang, 'Vardiyanız kaldırıldı'),
-          body: `${formatShiftRange(current.startsAt, current.endsAt, tz)} · ${branch.name}`,
-          entityType: 'SHIFT',
-          entityId: shift.id,
-          branchId: branch.id,
-          recipients: [current.membershipId],
-          exclude: access.membershipId,
-        });
-        await this.notifications.notifyLocalized(tx, access.accountId, {
-          kind: 'SHIFT_ASSIGNED',
-          title: (lang) => t(lang, 'Yeni vardiya'),
-          body: `${formatShiftRange(start, end, tz)} · ${branch.name}`,
-          entityType: 'SHIFT',
-          entityId: shift.id,
-          branchId: branch.id,
-          recipients: [membershipId],
-          exclude: access.membershipId,
-        });
-      } else if (timeChanged) {
-        await this.notifications.notifyLocalized(tx, access.accountId, {
-          kind: 'SHIFT_CHANGED',
-          title: (lang) => t(lang, 'Vardiyanız değişti'),
-          body: (lang) => t(lang, 'Yeni: {zaman} (önce {zaman2}) · {sube}', { zaman: formatShiftRange(start, end, tz), zaman2: formatShiftRange(current.startsAt, current.endsAt, tz), sube: branch.name }),
-          entityType: 'SHIFT',
-          entityId: shift.id,
-          branchId: branch.id,
-          recipients: [membershipId],
-          exclude: access.membershipId,
-        });
-      } else {
-        // Yalnız not ya da istasyon değişti: bildirim gitmez, kişinin açık ekranı tazelenir.
-        this.notifications.signal('SHIFTS', [membershipId]);
-      }
-      return shiftView(shift, availability, planChanged || found.issues.length ? warningIssues(found.issues) : undefined, (await shiftOrigins(tx, access, [shift])).get(shift.id));
+    }
+    // Vardiya kilitten sonra yeniden okunur: arada onaylanan talep ya da başka düzenleme geri yazılmasın.
+    await lockRows(tx, 'memberships', [seen.membershipId, membershipId]);
+    const current = await tx.shift.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('Vardiya bulunamadı.');
+    if (current.membershipId !== seen.membershipId) {
+      throw new ConflictException({ statusCode: 409, code: 'SHIFT_CHANGED', message: 'Vardiya bu arada başka birine geçti. Sayfayı yenileyip yeniden deneyin.' });
+    }
+    const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
+    const member = await loadActiveMember(tx, membershipId).catch(() => null);
+    if (dto.stationId) await assertStation(tx, branch.businessId, dto.stationId);
+    const stationId = dto.stationId === undefined ? current.stationId : dto.stationId;
+    let found = (await loadShiftIssues(tx, [{ membershipId, name: member?.user.fullName }], start, end, branch, [id], stationId)).get(membershipId)!;
+    if (membershipId === current.membershipId) found = relaxHours(found, current, { startsAt: start, endsAt: end }, branchTimeZone(branch));
+    const availability = found.availability;
+    const planChanged =
+      membershipId !== current.membershipId || start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
+    // Yalnız not değişiyorsa uyarılar yeniden sorulmaz, yalnız istasyon değişiyorsa istasyon uyarısı sorulur; engeller her zaman denetlenir.
+    if (!planChanged) found = { ...found, issues: found.issues.filter((i) => i.severity === 'BLOCK' || (i.kind === 'STATION' && stationId !== current.stationId)) };
+    assertShiftAllowed(found, dto);
+    const shift = await tx.shift.update({
+      where: { id },
+      data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null, ...(dto.stationId !== undefined ? { stationId: dto.stationId } : {}) },
+      include: SHIFT_INCLUDE,
     });
+    const tz = branchTimeZone(branch);
+    const timeChanged = start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
+    if (membershipId !== current.membershipId) {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
+        kind: 'SHIFT_CANCELLED',
+        title: (lang) => t(lang, 'Vardiyanız kaldırıldı'),
+        body: `${formatShiftRange(current.startsAt, current.endsAt, tz)} · ${branch.name}`,
+        entityType: 'SHIFT',
+        entityId: shift.id,
+        branchId: branch.id,
+        recipients: [current.membershipId],
+        exclude: access.membershipId,
+      });
+      await this.notifications.notifyLocalized(tx, access.accountId, {
+        kind: 'SHIFT_ASSIGNED',
+        title: (lang) => t(lang, 'Yeni vardiya'),
+        body: `${formatShiftRange(start, end, tz)} · ${branch.name}`,
+        entityType: 'SHIFT',
+        entityId: shift.id,
+        branchId: branch.id,
+        recipients: [membershipId],
+        exclude: access.membershipId,
+      });
+    } else if (timeChanged) {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
+        kind: 'SHIFT_CHANGED',
+        title: (lang) => t(lang, 'Vardiyanız değişti'),
+        body: (lang) => t(lang, 'Yeni: {zaman} (önce {zaman2}) · {sube}', { zaman: formatShiftRange(start, end, tz), zaman2: formatShiftRange(current.startsAt, current.endsAt, tz), sube: branch.name }),
+        entityType: 'SHIFT',
+        entityId: shift.id,
+        branchId: branch.id,
+        recipients: [membershipId],
+        exclude: access.membershipId,
+      });
+    } else {
+      // Yalnız not ya da istasyon değişti: bildirim gitmez, kişinin açık ekranı tazelenir.
+      this.notifications.signal('SHIFTS', [membershipId]);
+    }
+    return shiftView(shift, availability, planChanged || found.issues.length ? warningIssues(found.issues) : undefined, (await shiftOrigins(tx, access, [shift])).get(shift.id));
   }
 
   async remove(access: Access, id: string) {

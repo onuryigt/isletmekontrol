@@ -469,7 +469,16 @@ export class MyBranchesQueryDto {
   @IsIn(PERMISSIONS.map((p) => p.key), { message: 'Geçerli bir izin adı verin.' }) permission: string;
 }
 
+/** İzinle boşalan vardiyanın yerine yazılacak kişi. */
+export class CoverShiftDto {
+  @IsUUID() shiftId: string;
+  @IsUUID() membershipId: string;
+  /** Kişinin uyarıları (haftalık süre, dinlenme) görülüp onaylandı. */
+  @IsOptional() @IsBoolean() allowWarnings?: boolean;
+}
+
 export class DecideLeaveDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(31) @ValidateNested({ each: true }) @Type(() => CoverShiftDto) cover?: CoverShiftDto[];
   @IsIn(['APPROVED', 'REJECTED']) decision: 'APPROVED' | 'REJECTED';
   @IsOptional() @Transform(trim) @IsString() @MaxLength(500) note?: string;
 }
