@@ -1,3 +1,4 @@
+import '../terminalWords';   // mutfak ekranı tek başına açılır: dili internet kesikken de çalışır
 import { errorCode } from '../../../lib/posTicketOps';
 import { PreparationList } from './PreparationList';
 import { ScreenLogo } from '../ScreenLogo';
