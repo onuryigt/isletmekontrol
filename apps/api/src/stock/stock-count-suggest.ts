@@ -96,7 +96,8 @@ export async function countSuggestions(tx: Tx, branches: (StockBranch & { seesCo
   if (!warehouses.length) return { warehouses: [] };
   const ids = Prisma.sql`${warehouses.map((w) => w.id)}::uuid[]`;
   const since = new Date(now.getTime() - NEVER_DAYS * DAY_MS);
-  const out = Prisma.sql`m.type IN ('SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'PRODUCTION_CONSUME', 'TRANSFER_OUT')`;
+  // Geri alınan üretimin malzemesi ve iptal edilen gönderim depoya artı hareketle döner; eksi olanı ürünün ya da alan deponun düşümüdür.
+  const out = Prisma.sql`(m.type IN ('SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'PRODUCTION_CONSUME', 'TRANSFER_OUT') OR (m.type IN ('PRODUCTION_REVERSAL', 'TRANSFER_REVERSAL') AND m.quantity > 0))`;
   const rows = await tx.$queryRaw<{ warehouse_id: string; product_id: string; stock: number; used: number; past: { at: string; diff: number; used: number | null }[] | null }[]>(Prisma.sql`
     WITH counted AS (
       SELECT c.warehouse_id, l.product_id, c.snapshot_at AS at, COALESCE(l.correction, 0) AS diff,

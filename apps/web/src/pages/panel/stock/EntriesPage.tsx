@@ -5,6 +5,7 @@
  */
 import { pricedTotal } from '../../../lib/stock';
 import { fmtEntryPrice } from './entryPrice';
+import { PriceEffect, type PriceEffectQuery } from './PriceEffect';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import {
@@ -124,6 +125,18 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   };
   const filled = lines.filter((l) => l.productId);
   const total = amountTotal(filled.map(l => lineTotal(l.quantity, l.unitPrice)));
+
+  /** Son alıştan farklı fiyat yazılan satırlar; maliyeti göremeyene son alış gelmez, etkisi de sorulmaz. */
+  const priced = filled.flatMap((l) => {
+    const p = products.find((x) => x.id === l.productId);
+    const unit = units.find((u) => u.id === l.unitId);
+    const stockUnit = p && units.find((u) => u.id === p.unitId);
+    const unitPrice = kurusOf(l.unitPrice);
+    return p?.lastCost && unit && stockUnit && unitPrice !== null ? [{ line: { productId: p.id, unitId: unit.id, unitPrice }, differs: !!costChangePct(p.lastCost, unitPrice / convertQty(1, unit, stockUnit)) }] : [];
+  });
+  const effect: PriceEffectQuery | null = warehouse && entryDate && priced.some((x) => x.differs)
+    ? { businessId: warehouse.businessId, entryDate, ...(supplierName.trim() ? { supplierName: supplierName.trim() } : {}), lines: priced.map((x) => x.line) }
+    : null;
 
   const submit = () => {
     if (!warehouse) return setError(t('Depoyu seçin.'));
@@ -273,6 +286,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
                 {withBold(t('{n} ürün · Toplam {tutar}', { n: filled.length, tutar: BOLD_MARK }), <Money v={total} />)}
               </Typography>
             </Stack>
+            {effect && !deviation && <PriceEffect query={effect} />}
           </Stack>
         )}
 
@@ -321,6 +335,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
                 </Typography>
               ))}
             </Stack>
+            {effect && <Box sx={{ mt: 2 }}><PriceEffect query={effect} show /></Box>}
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setDeviation(null)}>{t('Fiyatı düzelt')}</Button>

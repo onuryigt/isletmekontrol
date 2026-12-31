@@ -159,6 +159,8 @@ export class UpdateRecurringCostDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() supplierId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) tagIds?: string[];
   @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) amount?: number;
+  /** Kişinin ekranda gördüğü tutar; bu arada değiştiyse kayıt yapılmaz (409 `COST_AMOUNT_CHANGED`). */
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_AMOUNT) expectedAmount?: number;
   @IsOptional() @IsIn(['FIXED', 'VARIABLE']) amountType?: 'FIXED' | 'VARIABLE';
   @IsOptional() @IsIn(['NONE', 'DAILY', 'MONTHLY', 'YEARLY']) schedule?: 'NONE' | 'DAILY' | 'MONTHLY' | 'YEARLY';
   @IsOptional() @IsArray() @ArrayMaxSize(31) @IsInt({ each: true }) @Min(1, { each: true }) @Max(31, { each: true }) monthDays?: number[];

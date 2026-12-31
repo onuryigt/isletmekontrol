@@ -178,7 +178,7 @@ export class StockReportsService {
     requireAny(access, STOCK_READERS);
     return this.db.run(access, async (tx) => {
       const { range, cells: _cells, ...r } = await this.usageRows(tx, access, q);
-      return { from: range.fromDay, to: range.toDay, ...r, /** Yetenek: dönem sütunlu dosya (`usage/export`). */ periodExport: true };
+      return { from: range.fromDay, to: range.toDay, ...r, /** Yetenek: dönem sütunlu dosya (`usage/export`). */ periodExport: true, /** Yetenek: ürün satırında "neden değişti" (`products/:id/usage-why`). */ why: true };
     });
   }
 

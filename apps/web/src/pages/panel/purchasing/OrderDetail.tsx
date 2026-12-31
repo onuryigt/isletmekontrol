@@ -58,6 +58,7 @@ import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
 import { whatsappLink } from '../../../lib/whatsapp';
 import { purchasePriceInput, purchasePriceText, receiptPrice } from './purchasePrice';
 import { DayField, MoneyField, QtyField, ReasonDialog, todayKey } from '../stock/common';
+import { PriceEffect, type PriceEffectQuery } from '../stock/PriceEffect';
 import { OrderFormDialog } from './OrderForm';
 import { type Column, OrderStatusChip, ResponsiveTable, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
@@ -638,6 +639,16 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
     setConfirmQuantity(false);
   };
 
+  /** Teslim alınacak satırların fiyatı: elle yazılan, yoksa siparişteki. Fiyatı göremeyende boş kalır. */
+  const effect: PriceEffectQuery = {
+    businessId: order.businessId, entryDate: day, supplierId: order.supplier.id,
+    lines: rows.flatMap((r) => {
+      const l = order.lines.find((x) => x.id === r.orderLineId)!;
+      const unitPrice = receiptPrice(l.unitPrice, r.price);
+      return l.unitPrice !== null && unitPrice !== undefined && parseQty(r.qty) ? [{ productId: l.product.id, unitId: l.unit.id, unitPrice: unitPrice ?? l.unitPrice }] : [];
+    }),
+  };
+
   const submit = () => {
     setFormError(null);
     const lines = [];
@@ -728,6 +739,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
               </Box>
             );
           })}
+          {day && !deviation && <PriceEffect query={effect} />}
           {surplus && (
             <Alert severity="warning" role="group" aria-label={t('Fazla teslim')}>
               <Typography variant="body2" sx={{ mb: 0.5 }}>{surplus.message}</Typography>
@@ -775,6 +787,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
               />
             </Alert>
           )}
+          {day && deviation && <PriceEffect query={effect} show />}
           {formError && <Alert severity="warning">{formError}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>

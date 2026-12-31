@@ -33,7 +33,7 @@ import {
   PreviewRecipeDto,
   PriceTargetDto,
   ReasonDto,
-  PriceRiseQueryDto,
+  PriceEffectDto, PriceRiseQueryDto,
   RecalculateDto,
   RecipeQueryDto,
   SaleProductQueryDto,
@@ -168,6 +168,13 @@ export class Stock2Controller {
   @Get('costs/price-rises')
   costPriceRises(@CurrentAccess() access: Access, @Query() q: PriceRiseQueryDto) {
     return this.costs.priceRises(access, q);
+  }
+
+  /** Alış kaydedilmeden önce, yazılan fiyatların menü ürünlerinin kârına etkisi. Yalnız okur. */
+  @Post('costs/price-effect')
+  @HttpCode(200)
+  costPriceEffect(@CurrentAccess() access: Access, @Body() dto: PriceEffectDto) {
+    return this.costs.priceEffect(access, dto);
   }
 
   @Post('costs/recalculate')

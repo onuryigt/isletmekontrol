@@ -773,6 +773,38 @@ export interface ConsumptionBreakdown {
   withoutRecipe: { count: number; items: { productKey: string; name: string; quantity: number }[] };
 }
 
+export interface UsageWhyItem {
+  key: string;
+  name: string;
+  before: { soldQuantity: number; quantity: number };
+  after: { soldQuantity: number; quantity: number };
+  diff: number;
+  soldEffect: number;
+  perItemEffect: number;
+}
+interface UsageWhySide {
+  recipe: number;
+  waste: number;
+  count: number;
+  actual: number;
+  value: number | null;
+}
+/** `GET /stock/products/:id/usage-why` */
+export interface UsageWhy {
+  product: { id: string; name: string; unit: string };
+  from: string;
+  to: string;
+  previous: { from: string; to: string };
+  seesCost: boolean;
+  before: UsageWhySide;
+  after: UsageWhySide;
+  diff: number;
+  effects: { sold: number; perItem: number; unmatched: number; waste: number; count: number };
+  items: UsageWhyItem[];
+  rest: { count: number; diff: number };
+  deductSince: string | null;
+}
+
 /** Aralıktaki bütün dönemlerin başlangıçları; hareketsiz dönem yanıtta gelmez, grafikte boş kalmalıdır. */
 export function usagePeriodStarts(from: string, to: string, period: UsagePeriod): string[] {
   const first = parseDay(from);
@@ -784,6 +816,8 @@ export function usagePeriodStarts(from: string, to: string, period: UsagePeriod)
 
 export interface UsageReport {
   periodExport?: boolean;
+  /** Yetenek: satırda "Neden değişti?". */
+  why?: boolean;
   from: string;
   to: string;
   period: UsagePeriod;
@@ -862,6 +896,7 @@ export const STOCK2_INVALIDATE = [
   'stock-counts',
   'stock-count',
   'stock-count-why',
+  'stock-usage-why',
   'stock-count-check',
   'stock-transfers',
   'stock-transfer',
@@ -956,6 +991,8 @@ export const useConsumption = (f: { branchId?: string; warehouseId?: string; cat
   useQ<ConsumptionReport>('stock-consumption', `/stock/consumption${stockQs(f)}`, enabled, true);
 export const useConsumptionBreakdown = (id: string, f: { from?: string; to?: string; branchId?: string; warehouseId?: string }) =>
   useQ<ConsumptionBreakdown>('stock-consumption-breakdown', `/stock/products/${encodeURIComponent(id)}/consumption-breakdown${stockQs(f)}`);
+export const useUsageWhy = (id: string, f: { from?: string; to?: string; branchId?: string; warehouseId?: string }) =>
+  useQ<UsageWhy>('stock-usage-why', `/stock/products/${encodeURIComponent(id)}/usage-why${stockQs(f)}`);
 export const useUsage = (f: { branchId?: string; warehouseId?: string; q?: string; from?: string; to?: string; period?: UsagePeriod }, enabled = true) =>
   useQ<UsageReport>('stock-usage', `/stock/usage${stockQs(f)}`, enabled, true);
 export const useTransferDifferences = (f: { branchId?: string; warehouseId?: string; reason?: string; decision?: string; from?: string; to?: string }, enabled = true) =>

@@ -88,19 +88,23 @@ export async function loadCostHistory(tx: Tx, businessId: string, productIds: st
  */
 export async function costsAt(tx: Tx, productIds: string[], day: Date): Promise<Map<string, number>> {
   if (!productIds.length) return new Map();
-  type Row = { product_id: string; cost: Prisma.Decimal; day: Date };
+  type Row = { product_id: string; cost: Prisma.Decimal; day: Date; written?: Date };
   const [records, made] = await Promise.all([
     tx.$queryRaw<Row[]>(Prisma.sql`
-      SELECT DISTINCT ON (r."product_id") r."product_id", r."unit_cost" AS cost, r."effective_date" AS day FROM "stock_cost_records" r
+      SELECT DISTINCT ON (r."product_id") r."product_id", r."unit_cost" AS cost, r."effective_date" AS day, r."created_at" AS written FROM "stock_cost_records" r
       WHERE r."product_id" = ANY(${productIds}::uuid[]) AND r."status" = 'ACTIVE' AND r."effective_date" <= ${day}
       ORDER BY r."product_id", r."effective_date" DESC, r."created_at" DESC`),
     tx.$queryRaw<Row[]>(Prisma.sql`
-      SELECT DISTINCT ON (m."product_id") m."product_id", m."unit_cost" AS cost, m."business_date" AS day FROM "stock_movements" m
+      SELECT DISTINCT ON (m."product_id") m."product_id", m."unit_cost" AS cost, m."business_date" AS day, m."created_at" AS written FROM "stock_movements" m
       WHERE m."product_id" = ANY(${productIds}::uuid[]) AND m."type" = 'PRODUCTION_OUTPUT' AND m."unit_cost" > 0 AND m."business_date" <= ${day}
       ORDER BY m."product_id", m."business_date" DESC, m."created_at" DESC`),
   ]);
   const out = new Map(records.map((r) => [r.product_id, r]));
-  for (const m of made) if (!out.has(m.product_id) || out.get(m.product_id)!.day < m.day) out.set(m.product_id, m);
+  for (const m of made) {
+    // Aynı gün hem alış hem üretim varsa kartta kalan, sonra yazılandır.
+    const r = out.get(m.product_id);
+    if (!r || r.day < m.day || (+r.day === +m.day && r.written! < m.written!)) out.set(m.product_id, m);
+  }
   const missing = () => productIds.filter((id) => !out.has(id));
   /** O güne kadarki son fiyatlı hareket; `written`: o gün bitmeden yazılmış olanlar. Sonradan geçmiş tarihle yazılan yeni fiyatı taşır. */
   const moved = async (ids: string[], written: boolean) => {
@@ -110,6 +114,8 @@ export async function costsAt(tx: Tx, productIds: string[], day: Date): Promise<
       SELECT DISTINCT ON (m."product_id") m."product_id", m."unit_cost" AS cost, m."business_date" AS day FROM "stock_movements" m
       WHERE m."product_id" = ANY(${ids}::uuid[]) AND m."unit_cost" > 0 AND m."business_date" <= ${day} AND m."type" <> 'PURCHASE_REVERSAL' ${written ? Prisma.sql`AND m."created_at" < ${end}` : Prisma.empty}
         AND NOT EXISTS (SELECT 1 FROM "stock_entries" e WHERE m."source_type" = 'STOCK_ENTRY' AND e."id" = m."source_id" AND e."status" = 'CANCELLED')
+        -- Satış ve zayi, o an kartta duran fiyatı taşır: iptal edilen alışınkiyse o da sayılmaz.
+        AND NOT (m."quantity" < 0 AND EXISTS (SELECT 1 FROM "stock_cost_records" c WHERE c."product_id" = m."product_id" AND c."status" = 'CANCELLED' AND c."unit_cost" = m."unit_cost" AND c."created_at" <= m."created_at"))
       ORDER BY m."product_id", m."business_date" DESC, m."created_at" DESC`);
     for (const r of rows) out.set(r.product_id, r);
   };

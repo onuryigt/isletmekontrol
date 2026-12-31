@@ -34,6 +34,7 @@ const sozluk: Record<string, string> = {
   "Arşivlenmiş kategori seçilemez.": "لا يمكن اختيار فئة مؤرشفة.",
   "Arşivlenmiş kategoriye gider yazılamaz.": "لا يمكن تسجيل مصروف في فئة مؤرشفة.",
   "Arşivlenmiş sabit maliyet düzenlenemez. Önce geri alın.": "لا يمكن تعديل تكلفة ثابتة مؤرشفة. استعيدوها أولًا.",
+  "Bu sabit maliyetin tutarı bu arada değişti. Yeni tutarı kontrol edip yeniden deneyin.": "تغيّر مبلغ هذه التكلفة الثابتة في هذه الأثناء. تحقق من المبلغ الجديد وحاول مرة أخرى.",
   "Arşivlenmiş stok kartına eşlenemez.": "لا يمكن المطابقة مع بطاقة مخزون مؤرشفة.",
   "Arşivlenmiş şubeye kayıt girilemez.": "لا يمكن إدخال سجلات لفرع مؤرشف.",
   "Asıl faturadan açılan iadenin bağı kaldırılamaz; iadeyi iptal edin ya da silin.": "لا يمكن فك ربط مرتجع فُتح من الفاتورة الأصلية؛ ألغوا المرتجع أو احذفوه.",

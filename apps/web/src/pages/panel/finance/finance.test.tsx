@@ -494,7 +494,26 @@ describe('gider ekranları', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Elektrik tutarı değişsin mi?' });
     expect(api.find('PATCH', '/finance/recurring-costs/rc1')).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'Tutarı değiştir' }));
-    await waitFor(() => expect(api.find('PATCH', '/finance/recurring-costs/rc1')[0]?.body).toEqual({ amount: 530000 }));
+    await waitFor(() => expect(api.find('PATCH', '/finance/recurring-costs/rc1')[0]?.body).toEqual({ amount: 530000, expectedAmount: 400000 }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('sabit maliyeti bu arada başkası düzelttiyse pencere kapanır, nedeni yazar', async () => {
+    const user = userEvent.setup();
+    let fixed = false;
+    const item = { id: 'rc1', name: 'Elektrik', branch: { id: BRANCH_ID, name: 'Kadıköy' }, amountType: 'VARIABLE', drift: { planned: 400000, actual: 530000, payments: 3 }, rise: null, ending: null, monthlyEffect: 130000, canManage: true };
+    renderApp('/panel/finans/sabit-maliyetler', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(financeAccess()),
+        'GET /finance/recurring-costs/occurrences': { from: '2026-11-13', to: '2027-01-27', today: '2026-12-13', items: [], totals: { pending: 0, overdue: 0, overdueCount: 0, next7Days: 0, paid: 0 }, overdueBefore: 0 },
+        'GET /finance/recurring-costs/attention': () => ({ monthlyEffect: 0, items: fixed ? [] : [item] }),
+        'PATCH /finance/recurring-costs/rc1': () => { fixed = true; return reply(409, { statusCode: 409, code: 'COST_AMOUNT_CHANGED', message: 'Tutar bu arada değişti.' }); },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Elektrik: tutarı ₺5.300,00 yap' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Elektrik tutarı değişsin mi?' })).getByRole('button', { name: 'Tutarı değiştir' }));
+    expect(await screen.findByText('Elektrik bu arada güncellenmiş, düzeltilecek tutar kalmadı.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 

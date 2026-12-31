@@ -26,7 +26,8 @@ import { type CostLookup, profitOf, recipeCost, suggestPrice, unitCostOf } from 
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
 import { extraCostsOf, recipeSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleTaxRates, toShape } from './stock-recipe-data';
-import { CostDetailQueryDto, CostQueryDto, CostRecordDto, PriceRiseQueryDto, ReasonDto, RecalculateDto } from './stock2.dto';
+import { CostDetailQueryDto, CostQueryDto, CostRecordDto, PriceEffectDto, PriceRiseQueryDto, ReasonDto, RecalculateDto } from './stock2.dto';
+import { priceEffect } from './stock-price-effect';
 import { priceRises } from './stock-price-rises';
 import { recipeCostWhy } from './recipe-cost-why';
 import { lockProducts } from './stock-locks';
@@ -364,6 +365,16 @@ export class StockCostsService {
         /** Önerilen fiyatı fiyat versiyonu taslağına yazabilir mi. */
         canDraft,
       };
+    });
+  }
+
+  /** Kaydedilmemiş alış fiyatlarının etkisi: hangi ürünün kârı ne kadar değişir. */
+  priceEffect(access: Access, dto: PriceEffectDto) {
+    requireAny(access, COST_READERS);
+    return this.db.run(access, async (tx) => {
+      await assertSeesBusiness(tx, access, dto.businessId, COST_READERS);
+      const today = stockReportDay(await visibleBranches(tx, access, COST_READERS, { businessId: dto.businessId }));
+      return priceEffect(tx, dto, today);
     });
   }
 

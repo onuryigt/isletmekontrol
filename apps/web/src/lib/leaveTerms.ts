@@ -1,4 +1,6 @@
 /** 40. aşama: izin bakiyesi, izin atama, izin ayarları, çalışma koşulları (sorgular ve saf yardımcılar). */
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+
 import { ApiError } from '../api/client';
 import type {
   LeaveBalanceList,
@@ -12,9 +14,10 @@ import type {
   WorkConditions,
   WorkConditionValue,
 } from '../api/leaveTerms';
-import type { Leave, LeaveType } from '../api/types';
+import type { Leave, LeaveType, ShiftAlternative } from '../api/types';
 import { addDays, dayKey, fmtDate, LEAVE_TYPE_LABEL } from './format';
 import { useAccountQuery } from './queries';
+import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
 
 function qs(params: Record<string, string | undefined | null>) {
@@ -45,10 +48,55 @@ export type LeaveRangeParams = { status?: string; type?: string; from?: string; 
 /** Tarih aralığı verilince 60 günlük varsayılan pencere kalkar. */
 export const useLeavesRange = (p: LeaveRangeParams, enabled = true) => useAccountQuery<Leave[]>('leaves', `/leaves${qs(p)}`, enabled, ['range', p]);
 
+/** Onaylanırsa boşalan vardiya ve yerine yazılabilecek kişiler. */
+export interface FreedShift {
+  id: string;
+  day: string;
+  start: string;
+  end: string;
+  branchId: string;
+  branchName: string;
+  /** Saatlik izin: vardiya kişide kalır, yalnız izin saatleri boşalır. */
+  partial?: boolean;
+  canCover: boolean;
+  /** Seçilmiş kişi, öteki seçimler yüzünden engeli çıksa da listede kalır. */
+  candidates: (ShiftAlternative & { leavePending: boolean })[];
+}
+export interface LeaveGap {
+  day: string;
+  start: string;
+  end: string;
+  required: number;
+  before: number;
+  after: number;
+  branchId: string;
+  branchName: string;
+}
+export interface LeaveImpact {
+  shiftCount: number;
+  shifts: FreedShift[];
+  /** Seçilen kişilerle birlikte hâlâ eksik kalan saatler. */
+  gaps: LeaveGap[];
+  /** Seçimlerin uyarılarının özeti; onayla geri gönderilir. */
+  warningKey?: string | null;
+}
+/** Seçimler sunucuda birlikte hesaplanır; yenisi gelene kadar önceki yanıt durur. */
+export function useLeaveImpact(id: string, enabled: boolean, picks: Record<string, string>) {
+  const { api, accountId } = useSession();
+  const cover = Object.entries(picks).filter(([, who]) => who).map((p) => p.join(':')).sort().join(',');
+  return useQuery({
+    queryKey: ['leave-impact', accountId, id, cover],
+    queryFn: () => api.get<LeaveImpact>(`/leaves/${id}/impact${cover ? `?cover=${cover}` : ''}`),
+    enabled: !!accountId && enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** İzin ve bakiye değişince yenilenecek sorgular. */
 export const LEAVE_KEYS = [
   'leaves',
   'leaves-mine',
+  'leave-impact',
   'leave-balances',
   'leave-preview',
   'weekly-offs',

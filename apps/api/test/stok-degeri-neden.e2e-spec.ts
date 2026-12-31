@@ -102,6 +102,25 @@ describe('stok değeri neden değişti', () => {
     expect(await why({ q: 'Nohut' })).toMatchObject({ before: 10_000, after: 10_000, effects: [] });
   });
 
+  it('iptal edilen alış sürerken yapılan satış da o yanlış fiyatı geri getirmez', async () => {
+    const fasulye = await card('Fasulye');
+    await direct(fasulye, 'OPENING', 10, 1000, 60);
+    const wrong = (await buy(fasulye, 5, 90_000, 40)).body.id;
+    await db.query("UPDATE stock_cost_records SET created_at = now() - interval '40 days' WHERE product_id = $1", [fasulye]);
+    await direct(fasulye, 'SALE', -2, 90_000, 39);
+    await api().post(`/stock/entries/${wrong}/cancel`).send({ reason: 'Yanlış fiyat' }).expect((r) => expect(r.status).toBeLessThan(300));
+    await db.query('UPDATE stock_products SET last_cost = 1000 WHERE id = $1', [fasulye]);
+    expect(await why({ q: 'Fasulye' })).toMatchObject({ before: 8_000, after: 8_000, effects: [] });
+  });
+
+  it('aynı gün alıştan sonra parçalama varsa günün fiyatı sonuncusudur', async () => {
+    const but = await card('But');
+    await buy(but, 10, 1000, 40);
+    await db.query("UPDATE stock_cost_records SET created_at = now() - interval '41 days' WHERE product_id = $1", [but]);
+    await direct(but, 'PRODUCTION_OUTPUT', 10, 1500, 40);
+    expect(await why({ q: 'But' })).toMatchObject({ before: 30_000, after: 30_000, effects: [] });
+  });
+
   it('kartın eski fiyatı kıyas gününden sonra başladıysa o günün kendi fiyatı alınır', async () => {
     const mercimek = await card('Mercimek');
     await direct(mercimek, 'OPENING', 10, 500, 60);

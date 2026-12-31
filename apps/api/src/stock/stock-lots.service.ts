@@ -177,6 +177,20 @@ export class StockLotsService {
         const key = `${l.warehouse.branchId}|${l.productId}`;
         stockOf.set(key, (stockOf.get(key) ?? 0) + Number(l.quantity));
       }
+      // Hazırlanan ve yoldaki sevkiyat da şubeye girecek: boş yerini o doldurur.
+      const coming = new Map<string, number>();
+      for (const l of await tx.stockTransferLine.findMany({ where: { targetProductId: { in: productIds }, transfer: { status: { in: ['PREPARING', 'IN_TRANSIT'] }, targetBranchId: { in: [...branchOf.keys()] } } }, select: { targetProductId: true, targetQuantity: true, transfer: { select: { sourceBranchId: true, targetBranchId: true } } } })) {
+        if (l.transfer.sourceBranchId === l.transfer.targetBranchId) continue;
+        const key = `${l.transfer.targetBranchId}|${l.targetProductId}`;
+        coming.set(key, (coming.get(key) ?? 0) + Number(l.targetQuantity));
+      }
+      // Hazırlanan sevkiyata konmuş mal ikinci bir şubeye önerilmez; partisi yazılmamışsa önce çıkacak partiden sayılır.
+      const promised = new Map<string, number>();
+      for (const l of await tx.stockTransferLine.findMany({ where: { productId: { in: productIds }, transfer: { status: 'PREPARING', sourceBranchId: { in: branches.map((b) => b.id) } } }, select: { productId: true, lotId: true, baseQuantity: true, transfer: { select: { sourceBranchId: true, targetBranchId: true } } } })) {
+        if (l.transfer.sourceBranchId === l.transfer.targetBranchId) continue;
+        const key = l.lotId ?? `${l.transfer.sourceBranchId}|${l.productId}`;
+        promised.set(key, (promised.get(key) ?? 0) + Number(l.baseQuantity));
+      }
       const ship = new Map((await tx.stockProduct.findMany({ where: { id: { in: productIds } }, select: { id: true, minShipDays: true } })).map((p) => [p.id, p.minShipDays]));
       // Ürünü hiç tutmayan şubenin hızı da yoktur; çift sayısı böyle sınırlı kalır.
       const keys = new Set([...near.map((n) => `${n.branchId}|${n.productId}`), ...stockOf.keys()]);
@@ -196,14 +210,10 @@ export class StockLotsService {
           continue;
         }
         const branch = branchOf.get(n.branchId)!;
-        const others = pairs
-          .filter((p) => p.productId === n.productId && p.branchId !== n.branchId && p.businessId === branch.businessId)
-          .map((p) => ({ branchId: p.branchId, perDay: use.get(`${p.branchId}|${p.productId}`) ?? 0, stock: Math.max(0, stockOf.get(`${p.branchId}|${p.productId}`) ?? 0) }));
         const byId = new Map(mine.map((l) => [l.id, l]));
         for (const x of leftoverOf(mine.map((l) => ({ id: l.id, remaining: Number(l.remaining), daysLeft: l.expiryDate ? daysUntil(l.expiryDate, today) : null })), perDay)) {
           const l = byId.get(x.lotId)!;
           const lot = this.view(l, today, DEFAULT_SOON_DAYS, branch.name, access.coversBranch('STOCK_VIEW', branch));
-          const move = moveTo(x.quantity, lot.daysLeft!, ship.get(n.productId) ?? null, others);
           items.push({
             id: lot.id, lotNo: lot.lotNo, expiryDate: lot.expiryDate, daysLeft: lot.daysLeft!, product: { ...lot.product, unitId: l.product.unitId }, warehouse: lot.warehouse, branch: lot.branch,
             remaining: Number(l.remaining),
@@ -211,11 +221,31 @@ export class StockLotsService {
             value: lot.value === null ? null : valueOf(new Prisma.Decimal(x.quantity), l.product.lastCost),
             perDay,
             neededPerDay: x.neededPerDay,
-            moveTo: move && { branch: { id: move.branchId, name: branchOf.get(move.branchId)!.name }, quantity: move.quantity, perDay: move.perDay },
+            moveTo: null as { branch: { id: string; name: string }; quantity: number; perDay: number } | null,
           });
         }
       }
       items.sort((a, b) => a.daysLeft - b.daysLeft || (b.value ?? 0) - (a.value ?? 0));
+      // Şubenin boş yeri bir kez dağıtılır: son günü yakın partiye önerilen, sonrakinden düşülür.
+      for (const i of items) {
+        const productId = i.product.id;
+        const businessId = branchOf.get(i.branch.id)!.businessId;
+        const others = pairs
+          .filter((p) => p.productId === productId && p.branchId !== i.branch.id && p.businessId === businessId)
+          .map((p) => ({ branchId: p.branchId, perDay: use.get(`${p.branchId}|${productId}`) ?? 0, stock: Math.max(0, stockOf.get(`${p.branchId}|${productId}`) ?? 0) + (coming.get(`${p.branchId}|${productId}`) ?? 0) }));
+        let left = i.leftover;
+        for (const key of [i.id, `${i.branch.id}|${productId}`]) {
+          const taken = Math.min(left, promised.get(key) ?? 0);
+          if (taken) promised.set(key, promised.get(key)! - taken);
+          left = Math.round((left - taken) * 10_000) / 10_000;
+        }
+        if (left <= 0) continue;
+        const move = moveTo(left, i.daysLeft, ship.get(productId) ?? null, others);
+        if (!move) continue;
+        const key = `${move.branchId}|${productId}`;
+        coming.set(key, (coming.get(key) ?? 0) + move.quantity);
+        i.moveTo = { branch: { id: move.branchId, name: branchOf.get(move.branchId)!.name }, quantity: move.quantity, perDay: move.perDay };
+      }
       return { ...empty, value: items.reduce((s, i) => s + (i.value ?? 0), 0), unknown, items };
     });
   }

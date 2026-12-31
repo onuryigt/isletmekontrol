@@ -13,6 +13,7 @@ import { fmtQty, type LookupProduct, parseQty, type UnitRef } from '../../../lib
 import { numCell, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
 import { NetGross, recipeLineDelete, recipeLineGrid, type WasteDraft, wasteDraft, WasteField, wasteOut } from '../stock/recipeCosts';
 import { t as translate } from '../../../i18n';
+import { ShortageHelp, type ShortageHelpProps } from './ShortageHelp';
 
 export function StatusChip({ status, label }: { status: WorkOrderStatus; label?: string }) {
   const tone = STATUS_TONE[status] ?? 'default';
@@ -32,16 +33,19 @@ export function Progress({ value, label }: { value: number; label: string }) {
 }
 
 /** Malzeme ihtiyacı ve depodaki miktar; eksik satırlar kırmızı. */
-export function RequirementTable({ data, label = translate('Malzeme ihtiyacı') }: { data: Requirement; label?: string }) {
+export function RequirementTable({ data, label = translate('Malzeme ihtiyacı'), help }: { data: Requirement; label?: string; help?: Omit<ShortageHelpProps, 'data'> }) {
   return (
     <Stack spacing={1}>
       {data.short ? (
         <Alert severity="warning">
-          {translate('Depoda yetmeyen malzeme var ({n} kalem). Üretim kaydında stok yetmezse kayıt durur; stok düzeltme yetkisi olan kişi yine de kaydedebilir.', { n: data.items.filter((i) => i.shortage > 0).length })}
+          {data.items.some((i) => i.lotBlocked)
+            ? translate('Depoda yetmeyen malzeme var ({n} kalem). Karantinadaki ya da geri çağrılan parti üretimde kullanılamaz; başka mal gelmeden kayıt yapılamaz.', { n: data.items.filter((i) => i.shortage > 0).length })
+            : translate('Depoda yetmeyen malzeme var ({n} kalem). Üretim kaydında stok yetmezse kayıt durur; stok düzeltme yetkisi olan kişi yine de kaydedebilir.', { n: data.items.filter((i) => i.shortage > 0).length })}
         </Alert>
       ) : (
         <Alert severity="success">{translate('Malzemeler depoda yeterli.')}</Alert>
       )}
+      {help && data.shortage && <ShortageHelp data={data} {...help} />}
       <TableContainer component={Card} variant="outlined" sx={{ overflowX: 'auto' }}>
         <Table size="small" aria-label={label}>
           <TableHead>
@@ -61,6 +65,7 @@ export function RequirementTable({ data, label = translate('Malzeme ihtiyacı') 
                 </TableCell>
                 <TableCell align="right" sx={numCell}>
                   {fmtQty(i.available)} {i.unit}
+                  {!!i.blocked && <Typography variant="body2" color="text.secondary">{translate('ayrıca {miktar} karantinada', { miktar: `${fmtQty(i.blocked)} ${i.unit}` })}</Typography>}
                 </TableCell>
                 <TableCell align="right" sx={{ ...numCell, color: i.shortage > 0 ? 'error.main' : undefined, fontWeight: i.shortage > 0 ? 600 : undefined }}>
                   {i.shortage > 0 ? `${fmtQty(i.shortage)} ${i.unit}` : '–'}

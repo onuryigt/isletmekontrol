@@ -55,6 +55,13 @@ export function leaveWindow(startDay: string, endDay: string, hours: LeaveHours,
 
 type LeaveSpan = { membershipId: string; startDate: Date; endDate: Date; startMinute?: number | null; endMinute?: number | null };
 
+/** İzin, şubenin saatiyle bu zaman aralığına düşüyor mu? */
+export function overlapsLeave(leave: Omit<LeaveSpan, 'membershipId'>, s: { startsAt: Date; endsAt: Date }, timeZone: string): boolean {
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const w = leaveWindow(iso(leave.startDate), iso(leave.endDate), { startMinute: leave.startMinute ?? null, endMinute: leave.endMinute ?? null }, timeZone);
+  return s.startsAt < w.to && s.endsAt > w.from;
+}
+
 /**
  * İzinle çakışan vardiyalar: her vardiya kendi şubesinin saatiyle karşılaştırılır (izin günü o şubenin günüdür);
  * vardiya yazarken uygulanan kuralın aynısı.
@@ -66,12 +73,9 @@ export async function shiftsOverLeave(tx: Tx, leave: LeaveSpan) {
     include: { branch: { select: { id: true, name: true, businessId: true, timezone: true, business: { select: { timezone: true } } } } },
     orderBy: { startsAt: 'asc' },
   });
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const hours = { startMinute: leave.startMinute ?? null, endMinute: leave.endMinute ?? null };
   return near.flatMap((s) => {
     const timeZone = s.branch.timezone ?? s.branch.business.timezone;
-    const w = leaveWindow(iso(leave.startDate), iso(leave.endDate), hours, timeZone);
-    return s.startsAt < w.to && s.endsAt > w.from ? [{ ...s, timeZone }] : [];
+    return overlapsLeave(leave, s, timeZone) ? [{ ...s, timeZone }] : [];
   });
 }
 

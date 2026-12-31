@@ -77,6 +77,27 @@ export function priceAtStart(all: { branchId: string; externalId: string; oldPri
   return [...byBranch.values()].find((b) => b.last === now)?.first ?? now;
 }
 
+/** Reçeteli ürünlerin bugünkü fiyatı, KDV oranı ve son `SOLD_DAYS` günde satılan adedi. */
+export async function menuSales(tx: Tx, businessId: string, recipes: { productKey: string | null; salePrice: number | null }[], today: string) {
+  const keys = recipes.map((r) => r.productKey!);
+  const menu = await tx.posMenuItem.findMany({ where: { businessId, productKey: { in: keys }, archivedAt: null }, select: { id: true, productKey: true, price: true, prices: { where: { price: { not: null }, branch: { archivedAt: null } }, select: { price: true } } } });
+  const itemOf = new Map(menu.map((m) => [m.productKey, m]));
+  // Kasada gerçekten istenen fiyat önce gelir: menüde fiyat düzeltilince ürün listeden düşer. Menüde yoksa reçetedeki, o da yoksa son satışın fiyatı.
+  const lastPrices = await recipeSalePrices(tx, businessId, keys.filter((k) => !itemOf.get(k)?.price));
+  const rates = await saleTaxRates(tx, businessId, keys);
+  const sold = new Map((await tx.$queryRaw<{ key: string; qty: number }[]>(Prisma.sql`
+    SELECT si.product_key AS key, SUM(si.quantity * COALESCE(si.portion_milli, 1000) / 1000.0)::float8 AS qty
+    FROM sale_items si JOIN sales s ON s.id = si.sale_id
+    WHERE s.business_id = ${businessId}::uuid AND s.status = 'COMPLETED' AND s.type = 'SALE' AND si.treat = false
+      AND s.business_date > ${addDays(today, -SOLD_DAYS)}::date AND si.product_key = ANY(${keys}::text[])
+    GROUP BY 1`)).map((x) => [x.key, Number(x.qty)]));
+  const priceOf = (r: { productKey: string | null; salePrice: number | null }): number | null => {
+    const key = r.productKey ?? '';
+    return itemOf.get(key)?.price || r.salePrice || lastPrices.get(key) || null;
+  };
+  return { menu, itemOf, priceOf, rates, sold };
+}
+
 export async function priceRises(tx: Tx, businessId: string, today: string, days: number, roundTo = 100): Promise<PriceRises> {
   const from = addDays(today, -days);
   const data = await loadRecipeData(tx, businessId);
@@ -109,18 +130,8 @@ export async function priceRises(tx: Tx, businessId: string, today: string, days
   if (!risen.length) return empty;
 
   const keys = risen.map((x) => x.r.productKey!);
-  const menu = await tx.posMenuItem.findMany({ where: { businessId, productKey: { in: keys }, archivedAt: null }, select: { id: true, productKey: true, price: true, prices: { where: { price: { not: null }, branch: { archivedAt: null } }, select: { price: true } } } });
-  const itemOf = new Map(menu.map((m) => [m.productKey, m]));
-  // Kasada gerçekten istenen fiyat önce gelir: menüde fiyat düzeltilince ürün listeden düşer. Menüde yoksa reçetedeki, o da yoksa son satışın fiyatı.
-  const lastPrices = await recipeSalePrices(tx, businessId, keys.filter((k) => !itemOf.get(k)?.price));
-  const rates = await saleTaxRates(tx, businessId, keys);
+  const { menu, itemOf, priceOf, rates, sold } = await menuSales(tx, businessId, risen.map((x) => x.r), today);
   const changes = await tx.salePriceChange.findMany({ where: { businessId, productKey: { in: keys }, changedAt: { gte: dbDay(from) } }, orderBy: [{ changedAt: 'asc' }, { createdAt: 'asc' }], select: { productKey: true, branchId: true, externalId: true, oldPrice: true, newPrice: true } });
-  const sold = new Map((await tx.$queryRaw<{ key: string; qty: number }[]>(Prisma.sql`
-    SELECT si.product_key AS key, SUM(si.quantity * COALESCE(si.portion_milli, 1000) / 1000.0)::float8 AS qty
-    FROM sale_items si JOIN sales s ON s.id = si.sale_id
-    WHERE s.business_id = ${businessId}::uuid AND s.status = 'COMPLETED' AND s.type = 'SALE' AND si.treat = false
-      AND s.business_date > ${addDays(today, -SOLD_DAYS)}::date AND si.product_key = ANY(${keys}::text[])
-    GROUP BY 1`)).map((x) => [x.key, Number(x.qty)]));
 
   // Açık taslakta zaten yazan fiyat: kişi, başkasının yazdığını bilmeden ezmesin.
   const drafts = new Map((await tx.posPriceVersionItem.findMany({
@@ -134,7 +145,7 @@ export async function priceRises(tx: Tx, businessId: string, today: string, days
   for (const { r, shape, now, before } of risen) {
     const key = r.productKey!;
     const item = itemOf.get(key);
-    const priceNow = item?.price || r.salePrice || lastPrices.get(key) || null;
+    const priceNow = priceOf(r);
     if (now.incomplete || !priceNow) { unknown++; continue; }
     // Fiyat indirildiyse indirimin payı zamma yazılmaz: kıyas bugünkü fiyattan başlar.
     const priceBefore = Math.min(priceAtStart(changes.filter((c) => c.productKey === key), priceNow), priceNow);

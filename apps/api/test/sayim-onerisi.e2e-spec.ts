@@ -55,6 +55,11 @@ describe('sayım önerisi', () => {
     await move(et, 'PURCHASE', 30, 18);
     await move(et, 'SALE', -50, 120);
     await move(un, 'SALE', -30, 10);
+    // Geri alınan üretim ve iptal edilen gönderim depoya döndü: çıkmış sayılmaz.
+    await move(un, 'PRODUCTION_CONSUME', -500, 9);
+    await move(un, 'PRODUCTION_REVERSAL', 500, 8);
+    await move(un, 'TRANSFER_OUT', -500, 7);
+    await move(un, 'TRANSFER_REVERSAL', 500, 6);
     await move(tuz, 'SALE', -3, 10);
     expect(await suggest()).toEqual([
       {

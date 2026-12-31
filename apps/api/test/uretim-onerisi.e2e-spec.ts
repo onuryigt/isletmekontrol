@@ -2,6 +2,8 @@
  * Bugün ne kadar üretmeli: yarı mamulün haftanın aynı günlerindeki kullanımı,
  * eldeki stok ve açık iş emirleri; kullanılamayan parti, izin ve kapsam.
  */
+import { randomUUID } from 'node:crypto';
+
 import { signup, SignedUp } from './helpers';
 import { istDay, pos5Setup, Pos5 } from './pos5-kit';
 
@@ -15,11 +17,11 @@ describe('üretim önerisi', () => {
   const api = (p?: { token: string }) => k.kit.api((p ?? k.A) as SignedUp);
   const make = async (path: string, body: object) => (await api().post(path).send({ businessId: k.A.businessId, ...body }).expect(201)).body.id as string;
   const suggest = async (q: object = {}) => (await api().get('/production/suggestions').query({ businessId: k.A.businessId, ...q }).expect(200)).body as Row;
-  const move = (productId: string, type: string, quantity: number, back: number) =>
+  const move = (productId: string, type: string, quantity: number, back: number, source: string | null = null) =>
     k.db.query(
-      `INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, business_date, source_type, created_by_name, created_at)
-       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::"StockMovementType", $7, 0, abs($7::numeric), $8, $9::date, 'DENEME', 'Deneme', now() - make_interval(days => $10))`,
-      [k.A.accountId, k.A.businessId, k.A.branchId, depot, productId, type, quantity, kg, istDay(back), back],
+      `INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, business_date, source_type, created_by_name, created_at, source_id)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::"StockMovementType", $7, 0, abs($7::numeric), $8, $9::date, 'DENEME', 'Deneme', now() - make_interval(days => $10), $11::uuid)`,
+      [k.A.accountId, k.A.businessId, k.A.branchId, depot, productId, type, quantity, kg, istDay(back), back, source],
     );
   const stock = (productId: string, quantity: number) =>
     k.db.query('INSERT INTO stock_levels (id, account_id, warehouse_id, product_id, quantity, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, now()) ON CONFLICT (warehouse_id, product_id) DO UPDATE SET quantity = $4', [k.A.accountId, depot, productId, quantity]);
@@ -45,6 +47,10 @@ describe('üretim önerisi', () => {
   it('beklenen kullanımdan stok ve açık iş emri düşülür; zayi kullanım sayılmaz', async () => {
     for (let back = 2; back <= 28; back++) await move(hamur, 'SALE', -4, back);
     await move(hamur, 'WASTE', -50, 7);
+    // Başka gün geri alınan üretim, kullanıldığı günün beklentisini şişirmez.
+    const undone = randomUUID();
+    await move(hamur, 'PRODUCTION_CONSUME', -40, 7, undone);
+    await move(hamur, 'PRODUCTION_REVERSAL', 40, 5, undone);
     await move(hamur, 'SALE', -1, 0);
     await stock(hamur, 2);
     const s = await suggest();
@@ -77,6 +83,9 @@ describe('üretim önerisi', () => {
       [k.A.accountId, k.A.businessId, k.A.branchId, depot, hamur, istDay(1)],
     );
     expect((await suggest()).items).toMatchObject([{ stock: 2, missing: 5 }]);
+    // Son günü bugün: 20 kg'ın 3'ü bugün gider, 15'i yarına kalmadan biter; yarına 2 kg vardır.
+    await k.db.query("UPDATE stock_lots SET expiry_date = $2::date WHERE product_id = $1 AND lot_no = 'ESKI'", [hamur, istDay(0)]);
+    expect((await suggest()).items).toMatchObject([{ stock: 20, expiring: 15, missing: 2, today: false }]);
   });
 
   it('izin ve kapsam', async () => {
