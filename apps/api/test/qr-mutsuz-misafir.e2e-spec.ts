@@ -113,6 +113,26 @@ describe('Memnun kalmayan misafir masadayken şubeyi yönetene haber', () => {
     expect(await notes()).toEqual([]);
   });
 
+  it('okutanın hesabı başka masaya taşındıysa ya da hiç açılmadıysa puanı masaya sonradan oturanlara yazılmaz', async () => {
+    await close();
+    const visit = async () => { const session = randomUUID(); await request(app.getHttpServer()).post('/pos/qr/visit').set('x-menu-token', token).send({ session }).expect(201); return session; };
+    const moved = await visit();
+    const tk = await ticket();
+    const area = (await a.api.post('/pos/areas').send({ branchId: a.branchId, name: 'Bahçe' }).expect(201)).body.id;
+    const other = (await a.api.put(`/pos/areas/${area}/layout`).send({ layoutVersion: 1, tables: [{ name: 'B1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }], fixtures: [] }).expect(200)).body.tables[0].id;
+    await a.kit.cmd(a.t, tk, { type: 'MOVE_TABLE', tableId: other });
+    await ticket();
+    await send({ stars: 1 }, moved, token, null);
+    expect(await notes()).toEqual([]);
+    await close();
+
+    const left = await visit();
+    await db.query("UPDATE pos_qr_visits SET created_at = created_at - interval '40 minutes' WHERE account_id=$1", [a.accountId]);
+    await ticket();
+    await send({ stars: 1 }, left, token, null);
+    expect(await notes()).toEqual([]);
+  });
+
   it('satış ekranı yetkisi kişiye özel kaldırılan müdüre haber gitmez', async () => {
     await close();
     await ticket();
