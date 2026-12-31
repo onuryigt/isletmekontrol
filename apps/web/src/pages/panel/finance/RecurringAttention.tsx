@@ -4,7 +4,7 @@
  * düzeltir (docs/sozlesme/sabit-maliyet-gozden-gecir.md). Söylenecek bir şey
  * yoksa ya da sunucu eskiyse görünmez.
  */
-import { Box, Button, Card, Link, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Link, Stack, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -46,12 +46,20 @@ export function RecurringAttention({ branchId, manyBranches }: { branchId: strin
   const [chosen, setFixing] = useState<RecurringAttentionItem | null>(null);
   // Tutar bu arada değiştiyse pencere listeyle birlikte yenilenir; yeniden denemek eski tutarı göndermez.
   const now = chosen && d?.items?.find((i) => i.id === chosen.id);
-  const fixing = now?.drift ? now : chosen;
   const save = useAccountMutation((api, i: RecurringAttentionItem) => api.patch(`/finance/recurring-costs/${i.id}`, { amount: i.drift!.actual, expectedAmount: i.drift!.planned }), FINANCE_INVALIDATE);
-  if (!d?.items?.length) return null;
+  // Başkası aynı düzeltmeyi yaptıysa satır listeden düşer: gönderilecek bir şey kalmamıştır.
+  const settled = save.isError && !!chosen && !!d && !now?.drift;
+  const fixing = settled ? null : now?.drift ? now : chosen;
+  const close = () => {
+    save.reset();
+    setFixing(null);
+  };
+  const notice = settled && <Alert severity="info" onClose={close} sx={{ mb: 2 }}>{t('{ad} bu arada güncellenmiş, düzeltilecek tutar kalmadı.', { ad: chosen.name })}</Alert>;
+  if (!d?.items?.length) return notice || null;
   const rows = all ? d.items : d.items.slice(0, FIRST);
   return (
     <Card component="section" aria-label={t('Gözden geçirilecek sabit maliyetler')} sx={{ p: 2, mb: 2 }}>
+      {notice}
       <Typography variant="subtitle1" component="h2">
         {t('Gözden geçirilecek {n} sabit maliyet', { n: d.items.length })}
       </Typography>
@@ -95,10 +103,7 @@ export function RecurringAttention({ branchId, manyBranches }: { branchId: strin
           busy={save.isPending}
           error={save.error}
           onConfirm={() => save.mutate(fixing, { onSuccess: () => setFixing(null), onError: () => FINANCE_INVALIDATE.forEach((k) => void qc.invalidateQueries({ queryKey: [k] })) })}
-          onClose={() => {
-            save.reset();
-            setFixing(null);
-          }}
+          onClose={close}
         />
       )}
     </Card>

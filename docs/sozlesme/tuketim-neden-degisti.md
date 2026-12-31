@@ -8,7 +8,7 @@
   - `perItem`: iki dönemde de satılmış üründe bir adede düşen miktar farkı çarpı bu dönemki adet. Reçete, boy ya da seçenek değişikliğinden gelebilir; yüzde 1'e kadar fark yuvarlama sayılır.
   - Satılan adede, malzemeyi düşmeden yapılmış satışlar da girer. Malzeme reçeteye sonradan eklendiyse ya da çıkarıldıysa fark `perItem` olur, "önceki dönemde yoktu" denmez. Başka seçenekle satılıp malzemeyi kullanmayan satır sayılmaz.
   - `sold`: gerisi (adet farkı, yeni ve artık satılmayan ürün).
-  - `unmatched`: ürüne bağlanamayan düşüm.
+  - `unmatched`: ürüne bağlanamayan düşüm. Malzemesi reçeteden çıkarılmış ürün, malzemeyi kullanmayan başka ürünle satıldıysa adet de miktar da ona yazılır; fişte böyle iki ürün varsa ikisi de yazılmaz.
 - `items`: en çok değişen 6 ürün; kalanların toplamı `rest: { count, diff }`.
 - `deductSince`: satıştan düşüm önceki dönem başladıktan sonra açıldıysa o gün; önceki dönem eksik sayılmıştır. Değilse `null`.
 

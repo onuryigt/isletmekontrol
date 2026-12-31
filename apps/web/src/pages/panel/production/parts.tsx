@@ -38,7 +38,9 @@ export function RequirementTable({ data, label = translate('Malzeme ihtiyacı'),
     <Stack spacing={1}>
       {data.short ? (
         <Alert severity="warning">
-          {translate('Depoda yetmeyen malzeme var ({n} kalem). Üretim kaydında stok yetmezse kayıt durur; stok düzeltme yetkisi olan kişi yine de kaydedebilir.', { n: data.items.filter((i) => i.shortage > 0).length })}
+          {data.items.some((i) => i.lotBlocked)
+            ? translate('Depoda yetmeyen malzeme var ({n} kalem). Karantinadaki ya da geri çağrılan parti üretimde kullanılamaz; başka mal gelmeden kayıt yapılamaz.', { n: data.items.filter((i) => i.shortage > 0).length })
+            : translate('Depoda yetmeyen malzeme var ({n} kalem). Üretim kaydında stok yetmezse kayıt durur; stok düzeltme yetkisi olan kişi yine de kaydedebilir.', { n: data.items.filter((i) => i.shortage > 0).length })}
         </Alert>
       ) : (
         <Alert severity="success">{translate('Malzemeler depoda yeterli.')}</Alert>

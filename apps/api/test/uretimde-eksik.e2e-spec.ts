@@ -97,7 +97,7 @@ describe('üretimde eksik malzeme', () => {
     const r = await need(hamurRecipe, 40);
     expect(r.shortage).toMatchObject({ canMake: 0, limitedBy: seker });
     // Eksik de karantinasız hesaplanır: 3 kg değil, 4 kg'ın tamamı gerekir.
-    expect(r.items.find((i: Row) => i.productId === seker)).toMatchObject({ required: 4, available: 0, blocked: 3, shortage: 4 });
+    expect(r.items.find((i: Row) => i.productId === seker)).toMatchObject({ required: 4, available: 0, blocked: 3, shortage: 4, lotBlocked: true });
   });
 
   it('yalnız kendi şubesini gören, öteki şubenin stoğunu görmez; stok yetkisi olmayana "yok" denmez', async () => {
@@ -114,5 +114,18 @@ describe('üretimde eksik malzeme', () => {
     const helper = await need(hamurRecipe, 40, await worker(['PRODUCTION_MANAGE']));
     expect(helper.shortage.searched).toBe(false);
     expect(source(helper, seker)).toMatchObject({ warehouse: null, order: null });
+  });
+
+  it('temiz parti yetiyorsa ya da parti takibi kapalıysa karantina eksik göstermez', async () => {
+    const db2 = new Client({ connectionString: testEnv().ownerUrl });
+    await db2.connect();
+    // Kayıtla aynı kural: temiz parti yetiyorsa karantina eksik göstermez; satış partisiz düştüyse de.
+    await buy(depot, seker, 5, { lotNo: 'TEMIZ-1' });
+    await db2.query('UPDATE stock_levels SET quantity = 6 WHERE warehouse_id = $1 AND product_id = $2', [depot, seker]);
+    const clean = await need(hamurRecipe, 40);
+    expect(clean.items.find((i: Row) => i.productId === seker)).toMatchObject({ required: 4, available: 5, blocked: 1, shortage: 0, lotBlocked: false });
+    await db2.query('UPDATE stock_products SET track_lots = false WHERE id = $1', [seker]);
+    expect((await need(hamurRecipe, 40)).items.find((i: Row) => i.productId === seker)).toMatchObject({ available: 6, blocked: 0, lotBlocked: false });
+    await db2.end();
   });
 });

@@ -233,7 +233,7 @@ export class PurchasingInsightsService {
     // Boşluğu kapatacak miktarı başka şube verebilir mi: bir kez, bütün riskli ürünler için.
     const risky = items.filter((i) => i.risk);
     if (risky.length) {
-      const help = await shortageOf(tx, access, branch, warehouse.id, dec(1), false, risky.map((i) => ({ productId: i.product.id, need: dec(i.risk!.quantity), have: ZERO })), await blockedStock(tx, risky.map((i) => i.product.id)), true);
+      const help = await shortageOf(tx, access, branch, warehouse.id, dec(1), false, risky.map((i) => ({ productId: i.product.id, need: dec(i.risk!.quantity), have: ZERO })), await blockedStock(tx, risky.map((i) => i.product.id)), { elsewhere: true });
       for (const i of risky) {
         const source = help.sources.find((x) => x.productId === i.product.id);
         i.risk!.warehouse = source?.warehouse ?? null;

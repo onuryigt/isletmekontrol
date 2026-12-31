@@ -198,6 +198,22 @@ describe('iş emirleri', () => {
     await waitFor(() => expect(api.find('GET', '/production/work-orders/wo-1/preview').at(-1)!.query.get('quantity')).toBe('1.6'));
   });
 
+  it('karantinadaki parti yüzünden eksikse "yetkili kaydedebilir" demez', async () => {
+    const short = shortOf([]);
+    renderApp(`${PATH}&emir=wo-1`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/work-orders/wo-1': detail(),
+        'GET /production/work-orders/wo-1/preview': { ...short, items: [short.items[0], { ...short.items[1], blocked: 900, lotBlocked: true }] },
+      }),
+    });
+    await userEvent.click(await within(await screen.findByRole('dialog', { name: 'İş emri #12' })).findByRole('button', { name: 'Üretim kaydet' }));
+    const dialog = await screen.findByRole('dialog', { name: /Üretim kaydet/ });
+    expect(await within(dialog).findByText(/Karantinadaki ya da geri çağrılan parti üretimde kullanılamaz/)).toBeInTheDocument();
+    expect(within(dialog).getByText('ayrıca 900 g karantinada')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/yine de kaydedebilir/)).toBeNull();
+  });
+
   it('hiçbir yerde yoksa söyler, göremeyene söylemez; yeni iş emrinde önce yarı mamul üretilir', async () => {
     const user = userEvent.setup({ delay: null });
     const recipe = { id: 'r-1', name: 'Pizza hamuru', productId: 'p-hamur', productName: 'Pizza hamuru', unit: 'kg', yieldQuantity: 2.5, category: null, lineCount: 3, archived: false };

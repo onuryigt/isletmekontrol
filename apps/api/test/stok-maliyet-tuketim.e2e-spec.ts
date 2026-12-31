@@ -209,6 +209,21 @@ describe('stok: fiyat önerisi, maliyet düzeltme ve tüketim', () => {
     expect(gone.items).toEqual([{ key: 'n:sosburger', name: 'Sosburger', before: { soldQuantity: 5, quantity: 0.5 }, after: { soldQuantity: 5, quantity: 0 }, diff: -0.5, soldEffect: 0, perItemEffect: -0.5 }]);
   });
 
+  it('reçeteden çıkarılan malzeme: yanında başka ürün satılan fişte adet de miktar da o ürüne yazılır', async () => {
+    const pul = await card('Pul biber');
+    await entry(pul, 2_000, istDay(25));
+    const lahmacun = await recipe('Lahmacun', [line(pul, 100)], { productKey: 'n:lahmacun' });
+    // İki dönemde de 3 adet, 300 g; önceki gün hep şalgamla, ertesi gün çoğu tek başına satıldı.
+    await sell([['Lahmacun', 3], ['Şalgam', 3]], { daysAgo: 23 });
+    await sell([['Lahmacun', 2]], { daysAgo: 22 });
+    await sell([['Lahmacun', 1], ['Şalgam', 1]], { daysAgo: 22 });
+    await api().put(`/stock/recipes/${lahmacun.id}`).send({ lines: [line(await card('Nane'), 5)] }).expect(200);
+    const why = await get(`/stock/products/${pul}/usage-why`, { from: istDay(22), to: istDay(22) });
+    expect(why.before).toMatchObject({ recipe: 0.3 });
+    expect(why.effects).toEqual({ sold: 0, perItem: 0, unmatched: 0, waste: 0, count: 0 });
+    expect(why.items).toEqual([]);
+  });
+
   it('sayım fazlası dosyada sayı olarak yazılır, metne dönmez', async () => {
     const susam = await card('Susam');
     await entry(susam, 2_000, istDay(4));
