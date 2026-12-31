@@ -114,6 +114,7 @@ export function DigitalReceipt({ bill: b, refresh, lang = 'tr' }: { bill: Return
         {p.tip > 0 && <Row label={say(lang, 'Bahşiş')} amount={money(p.tip)} />}
       </Box>)}
       <Row label={say(lang, 'Ödenen')} amount={money(b.paid)} />
+      {b.status === 'OPEN' && b.paid > 0 && b.total > b.paid && <Row label={say(lang, 'Kalan')} amount={money(b.total - b.paid)} bold />}
       {b.refunded > 0 && <Row label={say(lang, 'İade edilen')} amount={money(b.refunded)} />}
     </Stack>
     {b.footer && <Typography textAlign="center" whiteSpace="pre-line">{b.footer}</Typography>}

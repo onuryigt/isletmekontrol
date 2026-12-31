@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { OrderTrackingPage } from './OrderTrackingPage';
@@ -76,6 +76,20 @@ it('ödenen fişi kişisel alanlar olmadan açar, iade için yeniler ve kodsuz y
     expect((await screen.findByText('İade edilen')).parentElement).toHaveTextContent(/15[,.]00/);
     expect(fetch).toHaveBeenCalledTimes(2);
   } finally { history.replaceState(null, '', url); }
+});
+
+it('kısmen ödenen açık hesapta kalan tutarı yazar; ödenmiş ya da hiç ödenmemiş hesapta yazmaz', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...bill, status: 'OPEN', closedAt: null, paidTotal: 2500 }))
+    .mockResolvedValueOnce(Response.json({ ...bill, status: 'OPEN', closedAt: null, payments: [], paidTotal: 0 }))
+    .mockResolvedValueOnce(Response.json(bill));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  expect((await screen.findByText('Kalan')).parentElement).toHaveTextContent(/74[,.]00/);
+  for (const paid of [/^Ödenen.*0[,.]00/, /99[,.]00/]) {
+    fireEvent.click(screen.getByText('Fişi yenile'));
+    await waitFor(() => expect(screen.getByText('Ödenen').parentElement).toHaveTextContent(paid));
+    expect(screen.queryByText('Kalan')).toBeNull();
+  }
 });
 
 it.each([Response.json({}, { status: 500 }), Response.json({ ...bill, fiscal: true }),
