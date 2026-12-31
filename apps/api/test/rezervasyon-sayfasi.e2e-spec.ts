@@ -80,6 +80,33 @@ describe('internetten rezervasyon', () => {
     expect(await act(c, 'confirm', { tableIds: [T.M1] })).toMatchObject({ status: 'CONFIRMED', queued: true });
     expect(await at(c)).toMatchObject({ status: 'CONFIRMED', tableReady: { name: 'M1' }, canCancel: true });
     await act(c, 'cancel');
+    const e = await add('Beş');
+    // Salon dolu: masasız onaylanan misafir hâlâ bekler; masa verilince sayfa kendisi değişir.
+    await act(e, 'confirm');
+    expect(await at(e)).toMatchObject({ status: 'CONFIRMED', tablePending: true, canCancel: true });
+    expect(await at(e)).not.toHaveProperty('tableReady');
+    // Verilen masada başka adisyon açıkken "hazır" denmez.
+    const { version } = (await api(manager, A).get(`${panel()}/${e.id}`).expect(200)).body;
+    await api(manager, A).put(`${panel()}/${e.id}`).send({ clientRequestId: randomUUID(), version, tableIds: [T.M1] }).expect(200);
+    expect(await at(e)).toMatchObject({ tableReady: { name: 'M1' } });
+    const ticket = randomUUID();
+    await db.query(`INSERT INTO pos_tickets (id, account_id, business_id, branch_id, table_id, number, status, opened_by_name, updated_at) VALUES ($1, $2, $3, $4, $5, 9001, 'OPEN', 'Kasa', now())`, [ticket, A.accountId, A.businessId, A.branchId, T.M1]);
+    expect(await at(e)).toMatchObject({ tablePending: true });
+    expect(await at(e)).not.toHaveProperty('tableReady');
+    await db.query("UPDATE pos_tickets SET status = 'CANCELLED', closed_at = now() WHERE id = $1", [ticket]);
+    expect(await at(e)).toMatchObject({ tableReady: { name: 'M1' } });
+    await act(e, 'cancel');
+    // Güncellemeden önce sıraya yazılan kayıt işaretsizdir; masası verilince sayfası kapanmaz.
+    const old = await add('Eski');
+    await db.query('UPDATE pos_reservations SET queued = false WHERE id = $1', [old.id]);
+    await act(old, 'confirm', { tableIds: [T.M1] });
+    expect(await at(old)).toMatchObject({ tableReady: { name: 'M1' } });
+    await act(old, 'cancel');
+    // Gece yarısını geçen şubede birkaç saat önce sıraya giren hâlâ sıradadır (gece koşan testte gün değişmiştir).
+    const night = await add('Gece');
+    await db.query(`UPDATE pos_reservations SET created_at = now() - interval '5 hours', starts_at = now() - interval '5 hours' WHERE id = $1`, [night.id]);
+    expect(await at(night)).toMatchObject({ queue: { ahead: 0 } });
+    await act(night, 'cancel');
     const d = await add('Dört');
     await act(d, 'confirm', { day: DAY, time: '19:00' });
     expect(await at(d)).toMatchObject({ status: 'CONFIRMED', day: DAY });
@@ -118,6 +145,11 @@ describe('internetten rezervasyon', () => {
     const twice = (await join().expect(409)).body;
     expect(twice.code).toBe('RESERVATION_ALREADY_WAITING');
     expect(JSON.stringify(twice)).not.toContain(a.ref);
+    // Masası verilmiş ama henüz oturmamış misafir de ikinci kez sıraya giremez.
+    const held = (await api(manager, A).get(panel()).expect(200)).body.items.find((x: any) => x.name === 'Kapıdaki' && x.status === 'WAITING');
+    await db.query("UPDATE pos_reservations SET status = 'CONFIRMED' WHERE id = $1", [held.id]);
+    expect((await join().expect(409)).body.code).toBe('RESERVATION_ALREADY_WAITING');
+    await db.query("UPDATE pos_reservations SET status = 'WAITING' WHERE id = $1", [held.id]);
     expect((await join({ phone: '0532 700 09 02', partySize: 7 }).expect(400)).body.code).toBe('RESERVATION_PARTY_TOO_BIG');
     const [b, c] = await Promise.all(['0532 700 09 03', '0532 700 09 04'].map((phone) => join({ phone }).expect(201).then((r) => r.body)));
     expect([b.queue.ahead, c.queue.ahead].sort()).toEqual([1, 2]);

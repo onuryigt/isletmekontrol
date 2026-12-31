@@ -308,7 +308,7 @@ export class ReservationsService {
     // Masa verilmediyse isteğin kendi masaları kalır; kaldırılmış olan ayrılmaz ama yanıtta `tableRemoved` ile bildirilir.
     const tables = dto.tableIds ? await this.hold(tx, s, dto.tableIds) : await this.holdOwn(tx, s, row);
     await assertFree(tx, s, tables, startsAt, endsAt, { id });
-    await this.save(tx, s, id, dto, { status: 'CONFIRMED', startsAt, endsAt, ticketId: null, seatedAt: null, closedAt: null, closedByName: null, closeReason: null });
+    await this.save(tx, s, id, dto, { status: 'CONFIRMED', ...(status === 'WAITING' ? { queued: true } : {}), startsAt, endsAt, ticketId: null, seatedAt: null, closedAt: null, closedByName: null, closeReason: null });
     if (dto.tableIds) await this.assign(tx, s, id, tables.map((x) => x.id));
     await this.log(tx, s, 'pos.reservation_confirmed', id);
     return this.one(tx, s, id);

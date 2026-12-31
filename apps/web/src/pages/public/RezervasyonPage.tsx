@@ -48,9 +48,10 @@ interface Request {
   /** Gün, saat ve kişi sayısı buradan değişir; `page` boş günlerin okunduğu sayfa. Eski sunucuda yoktur. */
   canChange?: boolean;
   page?: string;
-  /** Bekleme listesinde: önünde kaç misafir var. Masası verilince yerine masanın adı gelir. */
+  /** Bekleme listesinde: önünde kaç misafir var. Masası verilip boşalınca yerine masanın adı, o ana kadar `tablePending` gelir. */
   queue?: { ahead: number };
   tableReady?: { name: string };
+  tablePending?: boolean;
 }
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -225,11 +226,12 @@ export function RezervasyonIstekPage() {
   const key = ['public-rezervasyon-istek', reference];
   const path = `${BASE}istek/${encodeURIComponent(reference)}`;
   // İşletme onaylayınca misafir sayfayı yenilemeden görür.
-  const q = useQuery({ queryKey: key, queryFn: () => api.get<Request>(path, PUBLIC), retry: false, refetchInterval: (x) => (!x.state.data?.canCancel ? false : x.state.data.queue ? 15_000 : 30_000), refetchOnWindowFocus: 'always' });
+  const q = useQuery({ queryKey: key, queryFn: () => api.get<Request>(path, PUBLIC), retry: false, refetchInterval: (x) => (!x.state.data?.canCancel ? false : x.state.data.queue || x.state.data.tablePending ? 15_000 : 30_000), refetchOnWindowFocus: 'always' });
   const cancel = useMutation({ mutationFn: () => api.post<Request>(`${path}/cancel`, {}, PUBLIC), onSuccess: (r) => { cache.setQueryData(key, r); setAsking(false); } });
   const r = q.data;
-  const line = r?.queue ?? r?.tableReady;
+  const line = !!(r?.queue || r?.tableReady || r?.tablePending);
   const status = r?.tableReady ? { severity: 'success' as const, text: t('Masanız hazır: {masa}. Sizi bekliyoruz.', { masa: r.tableReady.name }) }
+    : r?.tablePending ? { severity: 'info' as const, text: t('Masanız hazırlanıyor. Hazır olunca burada görürsünüz.') }
     : r?.queue ? { severity: 'info' as const, text: r.queue.ahead ? t('Önünüzde {n} misafir var. Masanız hazır olunca burada görürsünüz.', { n: r.queue.ahead }) : t('Sıradaki misafir sizsiniz. Masanız hazır olunca burada görürsünüz.') }
     : r && {
     PENDING: { severity: 'info' as const, text: t('İsteğiniz işletmeye ulaştı, onay bekliyor. Onaylanınca bu sayfada görürsünüz.') },

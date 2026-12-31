@@ -40,6 +40,10 @@ const DEFAULTS: Rules = { enabled: false, stepMinutes: 30, noticeMinutes: 60, da
 /** Aynı telefonun onay bekleyen isteği ve şubenin bekleyen bütün internet istekleri: liste kötüye kullanımla dolmasın. */
 const PER_PHONE = 3;
 const PER_BRANCH = 100;
+/** Masasız ya da az sonrasına onaylanan sıradaki misafir bu kadar dakika boyunca hâlâ kapıda sayılır. */
+const AT_DOOR = 15;
+/** Gün dönüşü seçilmemiş şubede gece yarısından önce sıraya giren bu kadar saat daha sırada kalır. */
+const PAST_MIDNIGHT_HOURS = 6;
 const GUEST = 'Misafir (internet)';
 
 const queueClosed = () => new ForbiddenException({ statusCode: 403, code: 'RESERVATION_QUEUE_CLOSED', message: tmsg('Karekodla sıraya girme şu an kapalı. Lütfen görevliye söyleyin.') });
@@ -241,7 +245,10 @@ export class OnlineReservationsService {
   }
   /** Bugünün bekleme listesi; önceki günden kalan kayıt sayılmaz. */
   private today(s: Desk) {
-    const { from, to } = dayRange(businessDayOf(new Date(), s.timezone, s.dayShift), s.timezone, s.dayShift);
+    const now = new Date();
+    const { from: opened, to } = dayRange(businessDayOf(now, s.timezone, s.dayShift), s.timezone, s.dayShift);
+    const night = plus(now, -PAST_MIDNIGHT_HOURS * 60);
+    const from = !s.dayShift && night < opened ? night : opened;
     return { branchId: s.branchId, status: 'WAITING', startsAt: { gte: from, lt: to } };
   }
   queuePage(token: string) {
@@ -257,7 +264,10 @@ export class OnlineReservationsService {
       if (dto.partySize > shop.rules.maxParty) throw new BadRequestException({ statusCode: 400, code: 'RESERVATION_PARTY_TOO_BIG', message: tmsg('Karekodla en çok {n} kişi sıraya girer. Daha kalabalıksanız görevliye söyleyin.', { n: shop.rules.maxParty }) });
       const waiting = this.today(s);
       const guest = await guestByPhone(tx, s, dto.phone);
-      if (guest && await tx.posReservation.count({ where: { ...waiting, customerId: guest.id } })) throw conflict('RESERVATION_ALREADY_WAITING', tmsg('Bu telefonla zaten sıradasınız. Sayfanızı kapattıysanız görevliden bağlantınızı isteyin.'));
+      const now = new Date();
+      // Masası verilen ama henüz oturmayan misafir de sıradadır.
+      const held = { branchId: s.branchId, queued: true, status: 'CONFIRMED', startsAt: { gte: waiting.startsAt.gte, lte: plus(now, AT_DOOR) }, endsAt: { gt: now } };
+      if (guest && await tx.posReservation.count({ where: { customerId: guest.id, OR: [waiting, held] } })) throw conflict('RESERVATION_ALREADY_WAITING', tmsg('Bu telefonla zaten sıradasınız. Sayfanızı kapattıysanız görevliden bağlantınızı isteyin.'));
       if (await tx.posReservation.count({ where: waiting }) >= PER_BRANCH) throw conflict('RESERVATION_TOO_MANY', tmsg('Sıra çok kalabalık. Lütfen görevliye söyleyin.'));
       const { id } = await this.reservations.create(tx, s, { ...dto, status: 'WAITING' });
       return { view: await this.own(tx, shop, id), branchId: s.branchId };
@@ -278,10 +288,10 @@ export class OnlineReservationsService {
   }
 
   /**
-   * Bekleme listesindeki misafirin sırası: önünde kaç kayıt var. Masa verilince sıranın yerine masanın adı gelir.
+   * Bekleme listesindeki misafirin sırası: önünde kaç kayıt var. Masa verilip boşalınca sıranın yerine masanın adı gelir.
    * Süre tahmini yapılmaz, başkasının adı ve kişi sayısı söylenmez. Önceki günden kalan kayıt kapanmış sayılır.
    */
-  private async line(tx: Tx, s: Desk, r: PosReservation & { tables: { table: { name: string; archivedAt: Date | null } }[] }): Promise<{ live: boolean; over: boolean; shown: { queue?: { ahead: number }; tableReady?: { name: string } } }> {
+  private async line(tx: Tx, s: Desk, r: PosReservation & { tables: { tableId: string; table: { name: string; archivedAt: Date | null } }[] }): Promise<{ live: boolean; over: boolean; shown: { queue?: { ahead: number }; tableReady?: { name: string }; tablePending?: true } }> {
     const none = { live: false, over: false, shown: {} };
     if (!waited(r) || !['WAITING', 'CONFIRMED'].includes(r.status)) return none;
     const now = new Date();
@@ -291,14 +301,17 @@ export class OnlineReservationsService {
       const ahead = await tx.posReservation.count({ where: { ...today, OR: [{ createdAt: { lt: r.createdAt } }, { createdAt: r.createdAt, id: { lt: r.id } }] } });
       return { live: true, over: false, shown: { queue: { ahead } } };
     }
-    const name = r.tables.filter((x) => !x.table.archivedAt).map((x) => x.table.name).join(' + ');
-    return name && r.startsAt <= now && r.endsAt > now ? { live: true, over: false, shown: { tableReady: { name } } } : none;
+    if (r.startsAt > plus(now, AT_DOOR) || r.endsAt <= now) return none;
+    const tables = r.tables.filter((x) => !x.table.archivedAt);
+    // Masa seçilmemişse ya da üstünde açık adisyon varsa misafir masaya çağrılmaz.
+    const busy = r.startsAt > now || !tables.length || await tx.posTicket.count({ where: { branchId: s.branchId, status: 'OPEN', tableId: { in: tables.map((x) => x.tableId) } } });
+    return { live: true, over: false, shown: busy ? { tablePending: true } : { tableReady: { name: tables.map((x) => x.table.name).join(' + ') } } };
   }
 
   /** Misafirin kendi isteği. Gelmedi işareti ve kapanış nedeni söylenmez. */
   private async own(tx: Tx, shop: Shop, id: string) {
     const { desk: s, rules, businessName, branchName } = shop;
-    const r = await tx.posReservation.findUniqueOrThrow({ where: { id }, include: { mail: { select: { reservationId: true } }, tables: { orderBy: { sortOrder: 'asc' }, select: { table: { select: { name: true, archivedAt: true } } } } } });
+    const r = await tx.posReservation.findUniqueOrThrow({ where: { id }, include: { mail: { select: { reservationId: true } }, tables: { orderBy: { sortOrder: 'asc' }, select: { tableId: true, table: { select: { name: true, archivedAt: true } } } } } });
     const line = await this.line(tx, s, r);
     const at = localClock(r.startsAt, s.timezone);
     const status = r.status === 'NO_SHOW' || line.over ? 'CLOSED' : r.status === 'WAITING' ? 'PENDING' : r.status;

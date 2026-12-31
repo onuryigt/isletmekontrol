@@ -92,12 +92,15 @@ export class ReservationsTerminalController {
 @RateLimit({ name: 'rezervasyon-sayfasi', limit: 120, windowSec: 60, by: ['ip'] })
 export class OnlineReservationsController {
   constructor(private readonly online: OnlineReservationsService) {}
+  // Sıradakilerin hepsi mekânın aynı ağından sorabilir; kalabalık kapıda da sayfalar yenilenir.
   @Get('istek/:ref')
+  @RateLimit({ name: 'rezervasyon-durum', limit: 900, windowSec: 60, by: ['ip'] })
   mine(@Param('ref') ref: string) { return this.online.mine(ref); }
   @Get('istek/:ref/takvim.ics')
   @Header('Content-Type', 'text/calendar; charset=utf-8') @Header('Content-Disposition', 'attachment; filename="rezervasyon.ics"') @Header('Cache-Control', 'no-store')
   calendar(@Param('ref') ref: string) { return this.online.calendarFile(ref); }
   @Post('istek/:ref/cancel') @HttpCode(200)
+  @RateLimit({ name: 'rezervasyon-iptal', limit: 60, windowSec: 60, by: ['ip'] })
   cancel(@Param('ref') ref: string) { return this.online.cancel(ref); }
   @Get('istek/:ref/slots')
   freeFor(@Param('ref') ref: string, @Query() q: OnlineSlotsDto) { return this.online.slotsFor(ref, q); }

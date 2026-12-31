@@ -371,6 +371,7 @@ const dict: Dictionary = {
   'Masa süresi (dakika)': 'Durée de table (minutes)',
   'Masalarınızı yerleştirin': 'Placez vos tables',
   'Masanız hazır: {masa}. Sizi bekliyoruz.': 'Votre table est prête : {masa}. Nous vous attendons.',
+  'Masanız hazırlanıyor. Hazır olunca burada görürsünüz.': 'Votre table est en préparation. Vous le verrez ici dès qu\'elle sera prête.',
   'Masasız satışta isme adisyon aç': 'Ouvrir une addition au nom du client sans table',
   'Menü ekle': 'Ajouter un menu',
   'Menüler': 'Menus',

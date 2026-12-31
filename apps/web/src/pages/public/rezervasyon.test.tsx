@@ -59,6 +59,11 @@ describe('internetten rezervasyon', () => {
     now = { ...mine, queue: { ahead: 0 } };
     fireEvent(window, new Event('visibilitychange'));
     expect(await screen.findByText(/^Sıradaki misafir sizsiniz/)).toBeInTheDocument();
+    now = { ...mine, status: 'CONFIRMED', tablePending: true };
+    fireEvent(window, new Event('visibilitychange'));
+    expect(await screen.findByText('Masanız hazırlanıyor. Hazır olunca burada görürsünüz.')).toBeInTheDocument();
+    expect(screen.queryByText(/onaylandı/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sıradan çık' })).toBeInTheDocument();
     now = { ...mine, status: 'CONFIRMED', tableReady: { name: 'M1' } };
     fireEvent(window, new Event('visibilitychange'));
     expect(await screen.findByText('Masanız hazır: M1. Sizi bekliyoruz.')).toBeInTheDocument();
