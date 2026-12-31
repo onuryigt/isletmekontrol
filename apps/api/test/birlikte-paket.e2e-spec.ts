@@ -62,5 +62,15 @@ describe('birlikte gidecek paketler', () => {
     expect([(await of(one)).status, (await of(two)).status]).toEqual(['HANDOVER', 'HANDOVER']);
     expect((await of(cooking)).together).toBeNull();
     await a.act(one, 'handover', { together: ['yok'] }, 400);
+
+    // İki kasa aynı anda aynı paketi başka paketlerle alırsa biri bütünüyle geri çevrilir.
+    await save({ courierLimit: 0 });
+    const x = await parcel('Moda Mah. 1'), y = await parcel('Moda Mah. 2'), z = await parcel('Moda Mah. 3');
+    const call = (id: string, other: string) => a.t.post(a.root + '/orders/' + id).send({ action: 'call', shiftId: shift, together: [other] });
+    const both = await Promise.all([call(x, y), call(z, y)]);
+    expect(both.map(r => r.status).sort()).toEqual([201, 409]);
+    const lost = both[0].status === 409 ? x : z;
+    expect(await of(lost)).toMatchObject({ status: 'READY', shiftId: null });
+    expect(await of(y)).toMatchObject({ status: 'CALLED', shiftId: shift });
   });
 });
