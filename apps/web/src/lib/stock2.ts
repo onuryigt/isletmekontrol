@@ -853,6 +853,7 @@ export const STOCK2_INVALIDATE = [
   'stock-recipes',
   'stock-recipe',
   'stock-costs',
+  'stock-price-rises',
   'stock-cost',
   'stock-product-costs',
   'stock-product-insights',
@@ -890,6 +891,20 @@ export const useRecipe = (id: string | null) => useQ<RecipeDetail>('stock-recipe
 export const useSaleProducts = (businessId: string | undefined, q: string, enabled = true) =>
   useQ<{ items: SaleProduct[] }>('stock-sale-products', `/stock/recipes/sale-products${stockQs({ businessId, q })}`, enabled && !!businessId, true);
 export const useCosts = (f: { businessId?: string; branchId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean } & PriceTarget) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
+export interface PriceRiseRow {
+  recipeId: string; name: string; category: string | null; itemId: string | null; branchPrices: number;
+  costBefore: number; costNow: number; priceBefore: number; priceNow: number; marginBefore: number; marginNow: number;
+  drop: number; sold: number; loss: number;
+  causes: { productId: string; name: string; unit: string; before: number; after: number; effect: number }[];
+  /** Kaybı kapatan fiyat; `marginPrice` eski marj yüzdesini de geri getirir. */
+  suggestedPrice: number; marginPrice: number | null;
+}
+/** Zamdan etkilenen ürünler (docs/sozlesme/zamdan-etkilenenler.md). Tutarlar kuruş, `loss` son 30 günün satışıyla. */
+export interface PriceRiseList {
+  from: string; soldDays: number; items: PriceRiseRow[]; loss: number; covered: number; unknown: number; canDraft: boolean;
+  materials: { productId: string; name: string; unit: string; before: number; after: number; pct: number; products: number }[];
+}
+export const usePriceRises = (f: { businessId?: string; days: string; roundTo: number }) => useQ<PriceRiseList>('stock-price-rises', `/stock/costs/price-rises${stockQs(f)}`, !!f.businessId, true);
 export const useCost = (id: string | null, target: PriceTarget & { branchId?: string } = {}) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}${stockQs(target)}`, !!id);
 export const useProductCosts = (id: string | undefined, enabled = true) => useQ<ProductCosts>('stock-product-costs', `/stock/products/${id}/costs`, !!id && enabled);
 export const useProductInsights = (id: string | undefined, enabled = true) => useQ<ProductInsights>('stock-product-insights', `/stock/products/${id}/insights`, !!id && enabled);

@@ -50,6 +50,8 @@ export type AttentionKind =
   | 'SALE_CANCELLED'
   /** Satırının birimi ürün kartıyla bağdaşmayan reçete (yalnız ayrıntı istenince). */
   | 'RECIPE_UNIT'
+  /** Son bir haftada malzemeye zam geldi, ürünlerin kârı düştü (yalnız ayrıntı istenince). */
+  | 'COST_RISE'
   | 'POS_STALE'
   /** Bir günden uzun süredir bitmeyen devir notu işleri. */
   | 'HANDOVER_OPEN';

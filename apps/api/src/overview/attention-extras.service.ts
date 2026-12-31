@@ -15,11 +15,14 @@ import { InvoicesService } from '../finance/invoices.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
 import { openCancellations } from '../sales/sale-alerts.service';
 import { COST_READERS } from '../stock/cost-access';
+import { priceRises } from '../stock/stock-price-rises';
 import { recipeUnitIssues } from '../stock/stock-recipe-data';
 import { type AttentionItem, DETAIL_LIMIT } from './attention';
 import { longOpenReceipts, treatReceipts } from './attention-receipts';
 import { freshnessOf } from './period-range';
 
+/** Zam uyarısı bu kadar gün öncesinin alış fiyatıyla kıyaslar. */
+const RISE_DAYS = 7;
 const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'];
 
 /**
@@ -50,7 +53,7 @@ export class AttentionExtrasService {
 
   async items(access: Access, q: { branchId?: string; detail?: boolean }, now: Date): Promise<AttentionItem[]> {
     const parts = await Promise.all([this.stockCritical(access, q, now), this.invoiceItems(access, q, now), this.posStale(access, q, now), this.handovers(access, q, now),
-      ...(q.detail ? [this.cancelled(access, q, now), this.recipeUnits(access, q, now)] : [])]);
+      ...(q.detail ? [this.cancelled(access, q, now), this.recipeUnits(access, q, now), this.costRises(access, q, now)] : [])]);
     if (this.manager(access, 'POS_REPORTS_VIEW')) parts.push(await this.safe<AttentionItem[]>('Kasa', () => this.db.run(access, async tx => {
       const out: AttentionItem[] = [];
       const branches = await visibleBranches(tx, access, ['POS_REPORTS_VIEW'], q);
@@ -121,6 +124,31 @@ export class AttentionExtrasService {
           id: `recipe-unit:${businessId}`, kind: 'RECIPE_UNIT', severity: 'warning', branchId: null, branchName: null, at: now.toISOString(), link: '/panel/stok/receteler',
           data: { count: new Set(issues.map((i) => i.recipeId)).size, recipeName: issues[0].recipeName, productName: issues[0].productName, businessId, businessName },
           recipes: { total: issues.length, items: issues.slice(0, DETAIL_LIMIT) },
+        });
+      }
+      return out;
+    }), []);
+  }
+
+  /** Malzeme zammı: satılan ürünlerin aylık tahmini kaybı; işletme başına bir satır. Fiyat düzeltilince ya da hafta dolunca düşer. */
+  private async costRises(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
+    const perms = COST_READERS.filter((p) => this.manager(access, p));
+    if (!perms.length) return [];
+    return this.safe('Malzeme zammı', () => this.db.run(access, async (tx) => {
+      const out: AttentionItem[] = [];
+      const branches = await visibleBranches(tx, access, perms, q);
+      for (const businessId of new Set(branches.map((b) => b.businessId))) {
+        const own = branches.filter((b) => b.businessId === businessId);
+        const today = own.map((b) => businessToday(b, now)).sort().at(-1)!;
+        // Çoğu gün zam yoktur: reçeteler ancak yeni bir maliyet kaydı varsa hesaplanır.
+        if (!(await tx.stockCostRecord.count({ where: { businessId, status: 'ACTIVE', effectiveDate: { gt: new Date(addDays(today, -RISE_DAYS)) } } }))) continue;
+        const { items, loss } = await priceRises(tx, businessId, today, RISE_DAYS);
+        const sold = items.filter((i) => i.loss > 0);
+        if (!sold.length) continue;
+        out.push({
+          id: `cost-rise:${businessId}`, kind: 'COST_RISE', severity: 'warning', branchId: null, branchName: null, at: now.toISOString(),
+          link: `/panel/stok/maliyet?gorunum=zam&gun=${RISE_DAYS}`,
+          data: { count: sold.length, loss, material: sold[0].causes[0]?.name ?? '', productName: sold[0].name, businessId, businessName: own[0].businessName },
         });
       }
       return out;

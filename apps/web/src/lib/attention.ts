@@ -151,6 +151,8 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
         action: t('Reçeteleri aç'),
       };
     }
+    case 'COST_RISE':
+      return { text: t('{malzeme} zamlandı: {n} ürünün kârı düştü, ayda yaklaşık {tutar}', { malzeme: str(d.material) ?? t('Malzeme'), n: num(d.count), tutar: fmtMoney(num(d.loss)) }), action: t('Önerilen fiyatlara bak') };
     case 'POS_CASH_DIFF': {
       const cash = num(d.cash);
       const who = str(d.cashier);

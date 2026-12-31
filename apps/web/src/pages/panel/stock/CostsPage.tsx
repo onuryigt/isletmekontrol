@@ -3,7 +3,7 @@
  * maliyet aralığı, satış fiyatı, brüt kâr ve marj. Malzemenin alış fiyatı
  * değişince reçete maliyeti yeniden hesaplanır ve geçmişe nedeniyle yazılır.
  */
-import { Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -14,6 +14,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, stockQs } from '../../../lib/stock';
 import { type CostLine, type CostRow, marginTone, type PriceTarget, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
+import { PriceRises } from './PriceRises';
 import { extraRows, netGross, wasteText } from './recipeCosts';
 import { currentLocale, t, tx } from '../../../i18n';
 
@@ -285,7 +286,37 @@ function BranchCost({ row }: { row: CostRow }) {
 const SORT_KEYS = ['name', 'cost', 'salePrice', 'grossProfit', 'margin', 'markup', 'change'] as const;
 const SORT_LABEL: Record<(typeof SORT_KEYS)[number], string> = { name: tx('Ürün'), cost: tx('Maliyet'), salePrice: tx('Satış fiyatı'), grossProfit: tx('Brüt kâr'), margin: tx('Marj'), markup: tx('Maliyet üzerine kâr'), change: tx('Son değişiklik') };
 
+/** Maliyet listesi ile zamdan etkilenen ürünler aynı sayfanın iki görünümüdür. */
 export function StockCostsPage() {
+  const [view] = useUrlParam('gorunum');
+  return view === 'zam' ? <PriceRisesView /> : <CostList />;
+}
+
+function CostViews() {
+  const [view, setView] = useUrlParam('gorunum');
+  return (
+    <Tabs value={view === 'zam' ? 'zam' : ''} onChange={(_, v: string) => setView(v)} sx={{ mb: 2 }} aria-label={t('Birim maliyetler')}>
+      <Tab value="" label={t('Bütün ürünler')} />
+      <Tab value="zam" label={t('Zamdan etkilenenler')} />
+    </Tabs>
+  );
+}
+
+function PriceRisesView() {
+  const scope = useStockScope();
+  const [roundText, setRound] = useUrlParam('yuvarla', '100');
+  return (
+    <>
+      <PageHeader title={t('Birim maliyetler')} subtitle={t('Malzemenin alış fiyatı arttığı için kârı düşen ürünler ve kaybı kapatan fiyat.')} />
+      <CostViews />
+      <Filters><BusinessSelect scope={scope} /></Filters>
+      <ErrorAlert error={scope.list.error} />
+      {scope.businessId && <PriceRises key={scope.businessId} businessId={scope.businessId} roundTo={ROUND_TO.includes(Number(roundText)) ? Number(roundText) : 100} roundOptions={ROUND_TO} onRound={(n) => setRound(String(n))} />}
+    </>
+  );
+}
+
+function CostList() {
   const scope = useStockScope();
   const [kind, setKind] = useUrlParam('tur');
   const [q, setQ] = useUrlParam('ara');
@@ -335,6 +366,7 @@ export function StockCostsPage() {
           )
         }
       />
+      <CostViews />
       <Filters>
         <BusinessSelect scope={scope} />
         {scope.branches.length > 1 && <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={t('Bütün şubeler')} />}
