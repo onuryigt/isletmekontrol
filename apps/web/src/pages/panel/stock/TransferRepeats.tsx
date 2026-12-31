@@ -57,7 +57,9 @@ const amounts = (r: TransferRepeat) => [
 ].filter(Boolean).join(', ');
 
 const compared = (r: TransferRepeat) =>
-  r.others.shipments
+  r.others.shipments && !r.others.badShipments
+    ? t('Aynı depodan öteki şubelere giden {toplam} sevkiyat tam ve sağlam geldi.', { toplam: r.others.shipments })
+    : r.others.shipments
     ? t('Aynı depodan öteki şubelere giden {toplam} sevkiyatın {n} tanesi sorunlu.', { toplam: r.others.shipments, n: r.others.badShipments })
     : t('Bu ürün aynı depodan başka şubeye gitmemiş; sorunun yeri söylenemiyor.');
 
@@ -84,7 +86,7 @@ function Row({ r, onOpen }: { r: TransferRepeat; onOpen(id: string): void }) {
         {howOften(r)}
         {!!r.lossAmount && ` · ${t('kayıp {tutar}', { tutar: fmtMoney(r.lossAmount) })}`}
       </Typography>
-      {r.origin && <StatusBadge status={r.origin === 'SOURCE' ? 'critical' : 'behind'} label={r.origin === 'SOURCE' ? t('Sorun gönderende: öteki şubelere de sorunlu gidiyor') : t('Yalnız bu şubede: öteki şubelere tam gidiyor')} />}
+      {r.origin && <StatusBadge status={r.origin === 'SOURCE' ? 'critical' : 'behind'} label={r.origin === 'SOURCE' ? t('Sorun gönderen depoda') : t('Sorun yalnız bu şubede')} />}
       <Stack direction="row" alignItems="center" flexWrap="wrap" columnGap={1.5}>
         {r.task.allowed && <QuickTaskButton {...taskOf(r)} />}
         <Button size="small" color="inherit" aria-expanded={open} aria-controls={id} aria-label={t('Ayrıntı: {is}', { is: about })} onClick={() => setOpen(!open)} sx={{ minHeight: 44 }}>{open ? t('Ayrıntıyı gizle') : t('Ayrıntı')}</Button>
@@ -95,7 +97,7 @@ function Row({ r, onOpen }: { r: TransferRepeat; onOpen(id: string): void }) {
           {r.reason && r.reason !== 'SHORT' && r.reason !== 'DAMAGED' && <span>{t('En çok yazılan neden: {neden}', { neden: t(DIFFERENCE_REASON_LABEL[r.reason]) })}</span>}
           <span>{compared(r)}</span>
           {r.origin && <span>{advice(r)}</span>}
-          <Button size="small" onClick={() => onOpen(r.lastTransferId)} sx={{ minHeight: 44, marginInlineStart: -0.625 }}>{t('Son sorunlu sevkiyatı aç ({tarih})', { tarih: fmtDate(r.lastDay) })}</Button>
+          <Button size="small" onClick={() => onOpen(r.lastTransferId)} sx={{ minHeight: 44, marginInlineStart: -1.5 }}>{t('Son sorunlu sevkiyatı aç ({tarih})', { tarih: fmtDate(r.lastDay) })}</Button>
         </Stack>
       </Collapse>
     </Box>

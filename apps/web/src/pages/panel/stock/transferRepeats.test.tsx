@@ -35,10 +35,10 @@ describe('tekrar eden eksik ve hasar', () => {
     const [tomato, milk] = within(part).getAllByRole('listitem');
     expect(tomato).toHaveTextContent('Merkez / Ana depo → Kadıköy');
     expect(tomato).toHaveTextContent(/6 sevkiyatın 4 tanesi eksik geldi · kayıp .*450/);
-    expect(tomato).toHaveTextContent('Yalnız bu şubede: öteki şubelere tam gidiyor');
+    expect(tomato).toHaveTextContent('Sorun yalnız bu şubede');
     expect(milk).toHaveTextContent('6 sevkiyatın 4 tanesi eksik ya da hasarlı geldi');
     expect(milk).not.toHaveTextContent('kayıp');
-    expect(milk).toHaveTextContent('Sorun gönderende');
+    expect(milk).toHaveTextContent('Sorun gönderen depoda');
     expect(within(milk).queryByRole('button', { name: /Görev ver/ })).toBeNull();
     await user.click(within(milk).getByRole('button', { name: /^Ayrıntı: Süt/ }));
     expect(milk).toHaveTextContent('Gönderilen 60 kg, eksik 7,5 kg, hasarlı 2 kg');
@@ -55,6 +55,7 @@ describe('tekrar eden eksik ve hasar', () => {
     expect(within(dialog).getByLabelText(/Başlık/)).toHaveValue('Sevkiyatta tekrar eden sorun: Domates');
     const text = (within(dialog).getByLabelText('Açıklama') as HTMLTextAreaElement).value;
     expect(text).toContain('6 sevkiyatın 4 tanesi eksik geldi');
+    expect(text).toContain('giden 5 sevkiyat tam ve sağlam geldi');
     expect(text).toContain('Önce taşımaya');
     expect(text).not.toContain('450');
   });
@@ -63,7 +64,7 @@ describe('tekrar eden eksik ve hasar', () => {
     const user = userEvent.setup({ delay: null });
     open(list(...['A', 'B', 'C', 'D'].map((n) => ({ ...base, productId: n, productName: `Ürün ${n}`, origin: null, others: { shipments: 0, badShipments: 0 } }))));
     const part = await screen.findByRole('region', { name: 'Tekrar eden eksik ve hasar' });
-    expect(within(part).queryByText(/Sorun gönderende|Yalnız bu şubede/)).toBeNull();
+    expect(within(part).queryByText(/Sorun gönderen depoda|Sorun yalnız/)).toBeNull();
     expect(within(part).getAllByRole('listitem')).toHaveLength(3);
     await user.click(within(part).getByRole('button', { name: 'Hepsini göster (4)' }));
     expect(within(part).getAllByRole('listitem')).toHaveLength(4);
