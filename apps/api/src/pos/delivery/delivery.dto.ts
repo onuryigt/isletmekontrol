@@ -44,6 +44,8 @@ export class ActionDto {
   @IsOptional() @IsUUID() shiftId?: string;
   /** `call`: vardiya seçilmediyse en az paketi olan, sınırı dolmamış açık kuryeye atanır. */
   @IsOptional() @IsBoolean() auto?: boolean;
+  /** `call` ve `handover`: aynı kuryeye verilecek ya da onunla yola çıkacak öteki paketler. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) together?: string[];
   @IsOptional() @IsString() @Length(1, 200) reason?: string;
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }

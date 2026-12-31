@@ -20,6 +20,7 @@ import { newOpId, type PosApi } from '../posApi';
 import { MarketplaceSync, MarketplaceWatch } from './MarketplaceSync';
 import { OrderForm } from './OrderForm';
 import { Detail, useBoard, useRead } from './shared';
+import { courierHint, TogetherPick } from './TogetherPick';
 import { actions, carriers, panelPath, type Board, type Inbox, type Order } from './types';
 
 import { timeOf } from '../../../lib/format';
@@ -326,6 +327,10 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
   const assigning = o.courier === 'OWN' && b.branch.assign !== false;
   const automatic = assigning && b.acceptsZones && shiftId === 'auto' && eligible.length > 0;
   const selectedShift = assigning ? eligible.find(c => c.id === shiftId) : undefined;
+  const [picked, setPicked] = useState<string[]>([]);
+  // Liste yenilenince artık uygun olmayan paket seçimden düşer.
+  const extra = picked.filter(id => o.together?.orders.some(other => other.id === id));
+  const packages = extra.length ? ' · ' + tr('{n} paket', '{n} orders', { n: extra.length + 1 }) : '';
   const [reason, setReason] = useState('');
   const rejection = useRef<HTMLDetailsElement>(null);
   const [error, setError] = useState('');
@@ -398,9 +403,9 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     setBusy(true); setError('');
     if (action === 'deliver') deliveries.start(o);
     try {
-      await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' ? selectedShift?.id : undefined, ...(action === 'call' && automatic ? { auto: true } : {}), approval: pin });
+      await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' ? selectedShift?.id : undefined, ...(action === 'call' && automatic ? { auto: true } : {}), ...(extra.length && (action === 'call' || action === 'handover') ? { together: extra } : {}), approval: pin });
       if (action === 'deliver') deliveries.set(o.id, 'sent');
-      setApproval(undefined); await refresh();
+      setPicked([]); setApproval(undefined); await refresh();
     } catch (e) {
       if (action === 'deliver' && deliveries.get(o.id) === 'sending') {
         if (answerLost(e)) {
@@ -420,6 +425,12 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
       }
       if (action === 'call' && ['DELIVERY_COURIER_FULL', 'DELIVERY_COURIER_NONE_FREE'].includes(errorCode(e) ?? '')) {
         setShift('');
+        setError(errorText(e));
+        await refresh();
+        return;
+      }
+      if (errorCode(e) === 'DELIVERY_TOGETHER_CHANGED') {
+        setPicked([]);
         setError(errorText(e));
         await refresh();
         return;
@@ -460,14 +471,15 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
       {b.acceptsZones && !!activeShifts.length && <button disabled={busy || !eligible.length}
         aria-pressed={!!automatic} onClick={() => setShift('auto')}>{tr('Otomatik ata', 'Assign automatically')}</button>}
       {activeShifts.map(c => <button key={c.id} disabled={busy || !!c.full} aria-pressed={selectedShift?.id === c.id} onClick={() => setShift(c.id)}>
-        {tr('{name} · {active} aktif · Bugün {daily}', '{name} · {active} active · Today {daily}', { name: c.name, active: c.active, daily: c.daily })}{c.full && ' · ' + tr('Dolu', 'Full')}</button>)}
+        {tr('{name} · {active} aktif · Bugün {daily}', '{name} · {active} active · Today {daily}', { name: c.name, active: c.active, daily: c.daily })}{c.full && ' · ' + tr('Dolu', 'Full')}{courierHint(o.together, c.id) && ' · ' + tr('{list} ile aynı yöne çıkacak', 'leaving the same way with {list}', { list: courierHint(o.together, c.id) })}</button>)}
       {!activeShifts.length && tr('Önce kurye vardiyası açın.', 'Open a courier shift first.')}
     </fieldset>}
+    {o.together && !o.remoteCancelled && allowed.some(a => a === 'call' || a === 'handover') && <TogetherPick value={o.together} picked={extra} disabled={busy} onPick={setPicked} />}
     {allowed.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <details ref={rejection}><summary>{tr('İptal ve ret nedeni', 'Cancellation and rejection reason')}</summary><label>{tr('Ret, iptal veya başarısız teslim sebebi', 'Reason for rejection, cancellation or failed delivery')}
       <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">{tr('Sebep seçin', 'Choose a reason')}</option>{o.reasons.map(r => <option key={r} value={r}>{deliveryReason(r, tr)}</option>)}</select>
       </label>{own && <NoteKeyboard value={reason} onChange={setReason} label={tr('Serbest açıklama', 'Free text')} maxLength={200}><input placeholder={tr('Diğer neden', 'Other reason')} aria-label={tr('Serbest açıklama', 'Free text')} value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></NoteKeyboard>}</details>}
     <div className="row">{allowed.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && assigning && !selectedShift && !automatic)} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
-      {a === 'call' ? (selectedShift ? callLabel + ' · ' + selectedShift.name : automatic ? callLabel + ' · ' + tr('Otomatik', 'Automatic') : callLabel) : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? tr('Yola çıkar', 'Send out') : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? tr("Getir'e teslim ettim", 'Handed to Getir') : t(actions[a])}
+      {a === 'call' ? (selectedShift ? callLabel + ' · ' + selectedShift.name : automatic ? callLabel + ' · ' + tr('Otomatik', 'Automatic') : callLabel) + packages : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? tr('Yola çıkar', 'Send out') : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? tr("Getir'e teslim ettim", 'Handed to Getir') : t(actions[a]) + (a === 'handover' ? packages : '')}
     </button>)}</div>
     {error && <p role="alert">{error}</p>}
     {!!confirm && <Dialog open onClose={() => setConfirm('')} aria-label={tr('Yerel kaydı kapat', 'Close local record')}>

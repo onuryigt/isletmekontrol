@@ -111,6 +111,25 @@ Aynı ayar gövdesine `courierMinutes` (0-180, `0`: kapalı) eklendi; gönderilm
 - Panonun kökünde `courierLate: ["sipariş"]`: yeni kimlik gelince `urgent` gibi bir kez ses verin. Panel yanıtında `branch.courierMinutes` hiç ayarlanmamış şubede `0` gelir; alan yoksa sunucu eskidir, ayarı göstermeyin ve göndermeyin.
 - Yalnız uyarıdır: sunucu kuryeyi kendiliğinden atamaz, siparişi durdurmaz.
 
+### Birlikte gidecek paketler
+
+Kasa panosunda (`GET /pos/terminal/delivery`) her siparişte `together` alanı vardır; öneri yoksa `null`, alan hiç yoksa sunucu eskidir. Yalnız işletmenin kendi kuryesinde ve kurye ataması açıkken dolar.
+
+```json
+{ "by": "PLACE", "name": "Caferağa", "orders": [{ "id": "…", "number": 43 }], "soon": [{ "number": 45, "minutes": 4 }], "couriers": [{ "shiftId": "…", "numbers": [40, 41] }] }
+```
+
+- Hazır pakette `by: "PLACE"`: aynı mahalle. Mahalle adres kaydındaki alandan, boşsa "… Mah." yazımından okunur. O mahalleye giden yoksa ve iki paketten birinin mahallesi bilinmiyorsa `ZONE`: aynı teslimat bölgesi (bütün adresleri alan bölge sayılmaz).
+- `orders`: kuryeye hazır en çok beş paket. `soon`: on dakika içinde hazır olacaklar, yalnız bilgi. `couriers`: aynı yere paketi olup yola çıkmamış, sınırı dolmamış kuryeler.
+- Kuryeye verilmiş pakette `by: "COURIER"`: aynı kuryedeki, yola çıkmamış öteki paketler.
+
+`POST /pos/terminal/delivery/orders/:id` gövdesine `together: ["sipariş"]` (en çok 10) eklendi; yalnız `call` ve `handover` adımında geçer, ötekinde `400`. Paketlerin hepsi birlikte yazılır, biri olmazsa hiçbiri değişmez:
+
+- `409 DELIVERY_TOGETHER_CHANGED` + `{ numbers }`: paket artık hazır değil, başkasına verildi ya da platform iptal etti. Panoyu yenileyip yeniden seçtirin.
+- `409 DELIVERY_TOGETHER_LIMIT` + `{ limit }`: seçilenler kuryenin sınırına sığmıyor. `auto` yalnız hepsine yeri olan kuryeyi seçer.
+
+Öneridir: hiçbir paket kendiliğinden eklenmez, mesafe ve yol hesaplanmaz.
+
 ## 7. Kurye teslimat raporu
 
 `GET /pos/delivery/:branchId/courier-deliveries?courier=&from=&to=&page=0`, yetki `POS_MANAGE`. Günler `YYYY-AA-GG` iş günüdür, en çok 92 gün; ikisi de boşsa bugün, yalnız `to` verilirse o gün. Geçersiz gün, ters aralık ya da bozuk `courier` `400`. `courier` boşsa hepsi; değer `couriers[].key` alanından alınır.

@@ -335,7 +335,7 @@ export class DeliveryTerminalController {
   }
   @Post('orders/:id')
   action(@Headers() h: Head, @Id() id: string, @Body() dto: ActionDto) {
-    return this.run(h, async (tx, c) => this.orders.act(tx, c, id, dto, await this.orders.checkPin(c, id, dto)));
+    return this.run(h, async (tx, c) => this.orders.actTogether(tx, c, id, dto, await this.orders.checkPin(c, id, dto)));
   }
   @Post('shift/open')
   start(@Headers() h: Head, @Body() dto: ShiftDto) { return this.run(h, (tx, c) => this.orders.shift(tx, c, dto.membershipId, false)); }

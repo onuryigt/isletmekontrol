@@ -241,6 +241,29 @@ export class OrdersService {
     return verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, 'CANCEL_TICKET', d.ticket);
   }
 
+  /**
+   * Seçilen paketler aynı kuryeye verilir ya da birlikte yola çıkar. Hepsi önce denetlenir: biri artık uygun
+   * değilse ya da kuryenin sınırına sığmıyorsa hiçbiri değişmez.
+   */
+  async actTogether(tx: Tx, ctx: StaffCtx, id: string, dto: ActionDto, approver: MemberAccess | null = null) {
+    const ids = [...new Set(dto.together ?? [])].filter(other => other !== id).sort();
+    if (!ids.length) return this.act(tx, ctx, id, dto, approver);
+    const { branchId } = ctx;
+    if (!['call', 'handover'].includes(dto.action)) throw new BadRequestException('Bu adım birden çok pakete uygulanamaz.');
+    const cfg = await settings(tx, ctx, true);
+    const rows = await tx.posDelivery.findMany({ where: { branchId, id: { in: [id, ...ids] } }, include: { externalOrders: true, ticket: { select: { number: true } } } });
+    const main = rows.find(d => d.id === id);
+    if (!main || rows.length !== ids.length + 1) throw missing();
+    const wanted = dto.action === 'call' ? 'READY' : 'CALLED';
+    const changed = rows.filter(d => d.status !== wanted || d.courier !== 'OWN' || !cfg.branch.assign || (dto.action === 'handover' && d.shiftId !== main.shiftId) || d.externalOrders.some(row => wasCancelled(row.raw)));
+    if (changed.length) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_TOGETHER_CHANGED', message: tmsg('Seçilen paketlerden #{n} artık birlikte gönderilemez. Güncel listeden yeniden seçin.', { n: changed[0].ticket.number }), numbers: changed.map(d => d.ticket.number) });
+    const { together: _, ...one } = dto;
+    if (dto.action === 'call') Object.assign(one, { shiftId: await this.assignCourier(tx, ctx, cfg, dto, rows.length), auto: undefined });
+    const result = await this.act(tx, ctx, id, one, approver);
+    for (const other of ids) await this.act(tx, ctx, other, one, approver);
+    return { ...result, together: ids };
+  }
+
   async act(tx: Tx, ctx: StaffCtx, id: string, dto: ActionDto, approver: MemberAccess | null = null, /** Otomatik kabulde bağlantının süresi. */ autoMinutes?: number) {
     const { branchId, accountId } = ctx;
     const { action } = dto;
@@ -365,7 +388,7 @@ export class OrdersService {
    * Şube kilidi `act` başında alındı: iki kasa aynı anda atasa da ikincisi birincinin paketini sayar.
    * Seçilen kurye doluysa 409; `auto` ise dolu kurye atlanır, en az paketi olana (eşitse vardiyası önce açılana) verilir.
    */
-  private async assignCourier(tx: Tx, ctx: StaffCtx, cfg: Settings, dto: ActionDto) {
+  private async assignCourier(tx: Tx, ctx: StaffCtx, cfg: Settings, dto: ActionDto, /** Birlikte verilecek paket sayısı. */ packages = 1) {
     const { branchId } = ctx;
     const auto = dto.auto && !dto.shiftId;
     const shifts = dto.shiftId || auto
@@ -377,8 +400,9 @@ export class OrdersService {
     if (!auto && limit === Infinity) return open[0].id;
     const counts = await tx.posDelivery.groupBy({ by: ['shiftId'], where: { branchId, shiftId: { in: open.map(s => s.id) }, completedAt: null }, _count: true });
     const active = (id: string) => counts.find(c => c.shiftId === id)?._count ?? 0;
-    const free = open.filter(s => active(s.id) < limit).sort((a, b) => active(a.id) - active(b.id));
+    const free = open.filter(s => active(s.id) + packages <= limit).sort((a, b) => active(a.id) - active(b.id));
     if (free.length) return free[0].id;
+    if (packages > 1) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_TOGETHER_LIMIT', message: tmsg('{n} paket kuryenin sınırını aşıyor. Daha az paket ya da başka kurye seçin.', { n: packages }), limit });
     throw new ConflictException(auto
       ? { statusCode: 409, code: 'DELIVERY_COURIER_NONE_FREE', message: tmsg('Bütün kuryeler paket sınırında. Bir teslimat bitince yeniden deneyin.'), limit }
       : { statusCode: 409, code: 'DELIVERY_COURIER_FULL', message: tmsg('Kurye paket sınırına ulaştı. Başka kurye seçin.'), limit, active: active(open[0].id) });
