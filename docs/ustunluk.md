@@ -42,7 +42,7 @@ Son güncelleme: 29 Aralık. 33. güncellemede tek teslimat ücreti, JSON ve HTM
 5. **İnternet kesilince indirim, ikram ve iptal** (simpra-satis-99, simpra-satis-100). Kesintide nakit satış, masa taşıma ve bölme sürüyor, hesap doğru. Ana kasası olmayan şubenin indirim, ikram, iptal ve zayi düğmeleri yazıldı, denetim bekliyor; ana kasalı şube ve gerçek şubede deneme kalıyor. Sözleşme: [kesinti-islemleri](sozlesme/kesinti-islemleri.md).
 6. **Geç gelen kart onayı** (isletme-99). Gerçek cihaz sürücüsüyle birlikte yapılır. Cihazın onayı geç gelirse adisyona uygulanamıyor ya da gerekçeyle yok sayılamıyor.
 
-Yayındaki sürüm `000b79d68` (31 Aralık 2026). Teslimat bölgesini haritada çizmek (simpra-musteri-baglanti-32) harita hizmeti seçilince yapılır.
+Yayındaki sürüm `91a887000` (31 Aralık 2026). Teslimat bölgesini haritada çizmek (simpra-musteri-baglanti-32) harita hizmeti seçilince yapılır.
 
 ## Onur bekliyor
 
