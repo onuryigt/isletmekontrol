@@ -624,6 +624,8 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  /** Yanında önerilen ürünler, sırasıyla; yoksa öneri yok. */
+  suggestedItemIds?: string[];
   /** Yalnız kasa görünümünde. Stok durumunu ve menü içeriğini değiştirmez. */
   centerClosed?: boolean;
   saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;

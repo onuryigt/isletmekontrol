@@ -16,7 +16,7 @@ import { methodKeys, branchTime } from '../../lib/posD1a';
 import { minutesSince, type PayButton } from '../../lib/posFloor';
 import { payButtonSx } from '../../lib/payButtonLook';
 import { repeatedPayment } from './payment/paymentModel';
-import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
+import type { SaleItem, SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
 import { LineAmount, LineBadges, lineOpsText, RemovedList, SelectedPromotions, SentMark, TotalsBreakdown } from './TicketOpsView';
@@ -77,7 +77,7 @@ export function TicketPanel({
   onCloseTicket,
   timeZone, currency, orderType, onSplit,
   onPromotions,
-  pendingLines, payButtons, onPayButton,
+  pendingLines, payButtons, onPayButton, suggestions, onSuggest,
 }: {
   awaitingPrices?: boolean;
   ticket: TicketView | null;
@@ -99,6 +99,9 @@ export function TicketPanel({
   /** Kg kaleminin miktar penceresi. */
   onEditQuantity?(line: ViewLine): void;
   onPay(method: Method): void;
+  /** Seçili kalemin yanında önerilen ürünler. */
+  suggestions?: SaleItem[];
+  onSuggest?(item: SaleItem): void;
   /** Satış ekranında da gösterilen özel ödeme düğmeleri; `disabled` kapalıysa nedeni. */
   payButtons?: { button: PayButton; disabled: string | null }[];
   onPayButton?(button: PayButton): void;
@@ -389,6 +392,16 @@ export function TicketPanel({
       </Box>
 
       </Box>
+      {/* Adisyonla ödeme arasında durur: ürün ızgarası da ödeme düğmeleri de yerinden oynamaz. */}
+      {!!suggestions?.length && onSuggest && !locked && !settled && <Stack direction="row" alignItems="center" gap={0.75} role="group" aria-label={t('Yanında önerilenler', 'Goes well with')}
+        sx={{ flexShrink: 0, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 0.75, borderTop: `1px solid ${ds.line}`, overflowX: 'auto' }}>
+        {suggestions.map(item => <Button key={item.id} color="inherit" disabled={busy} onClick={() => onSuggest(item)}
+          aria-label={t('{item} ekle, {price}', 'Add {item}, {price}', { item: item.name, price: fmtMoney(item.price, currency) })}
+          sx={{ minHeight: 44, px: 1.5, flexShrink: 0, maxWidth: '70%', borderRadius: '9999px', bgcolor: ds.surface2, fontWeight: 600, fontSize: 14, lineHeight: 1.2, ...ring }}>
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>+ {item.name}</Box>
+          <Box component="span" sx={{ ml: 0.75, color: ds.ink2, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(item.price, currency)}</Box>
+        </Button>)}
+      </Stack>}
       <Box sx={{ flexShrink: 0, containerName: 'checkout', containerType: 'inline-size',
         '& .MuiButton-root': { borderRadius: '9999px', lineHeight: 1.2 },
         mx: 'calc(-1 * var(--pad))', px: 'var(--pad)',

@@ -959,6 +959,10 @@ export class PosCatalogService {
         .filter((i) => i.kind !== 'SET' || setSellable(defs.items.get(i.id)?.slots ?? []))
         // Koşulsuz zorunlu seçim grubu geçici kapalı ürün satılamaz.
         .filter((i) => i.kind === 'SET' || !pausedGroupBlocker(defs.items.get(i.id)?.groups ?? []));
+      // Kasada da "yanında" gösterilir; şubede satılmayan öneri yazılmaz.
+      const links = await loadSuggestions(tx, ctx.businessId);
+      const onSale = new Set(sellable.map((i) => i.id));
+      const suggested = (id: string) => (links.get(id) ?? []).filter((x) => onSale.has(x));
       const [byArea, byType] = await Promise.all([areaPrices(tx, ctx.branchId), typePrices(tx, ctx.businessId)]);
       const rates = await tx.posCurrencyRate.findMany({ where: { businessId: ctx.businessId, active: true }, orderBy: { code: 'asc' } });
       const byCenter = await centerMenus(tx, ctx, categories);
@@ -967,7 +971,7 @@ export class PosCatalogService {
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency, acceptsExpectedCurrency: true },
         categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos && !draftOnly.has(c.id), kind: c.kind, imageUrl: imageUrlOf(c.imageKey), courseNo: c.courseNo ?? null })),
-        items: sellable,
+        items: links.size ? sellable.map((i) => { const ids = suggested(i.id); return ids.length ? { ...i, suggestedItemIds: ids } : i; }) : sellable,
         topSellingItemIds: sellableTop(await topSellers(tx, ctx), sellable),
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m), ...(!this.cardTerminal.available ? { terminalAvailable: false } : {}) })),
         currencyRates: rates.filter((r) => r.code !== currencyCode(ctx.currency)).map((r) => ({ code: r.code, rate: Number(r.rate) })),

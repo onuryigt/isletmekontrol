@@ -83,6 +83,8 @@ import { usePayments } from './payment/usePayments';
 import { isRetryable, canReadSnapshot, conflictTicket, newOpId, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
+import { branchClock } from './saleHours';
+import { saleSuggestions } from './saleSuggestions';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
 import { OpsRetry } from './OpsRetry';
@@ -593,6 +595,9 @@ export function SaleScreen({
     for (const l of lines) if (l.menuItemId) m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.quantity);
     return m;
   }, [lines]);
+
+  const suggestedFor = lines.find(l => l.id === selectedLineId)?.menuItemId;
+  const suggestions = saleSuggestions(suggestedFor ? itemMap.get(suggestedFor) : undefined, itemMap, inTicket, branchClock(pkg?.terminal?.timezone, new Date()), nav.hidden);
 
   // Seçili kalem silinince seçim düşer.
   useEffect(() => {
@@ -2385,6 +2390,8 @@ export function SaleScreen({
           unitOf={unitOf}
           onEditQuantity={editKg}
           onPay={quickPay}
+          suggestions={suggestions}
+          onSuggest={addItem}
           payButtons={payments.ticketButtons}
           onPayButton={button => { if (!payGate()) return; if (held) setWaiting(true); else payments.startButton(button); }}
           packageAction={ticket.server && (ticket.server.customerLabel || ticket.server.lines.some(l => l.packageGrantId)) &&

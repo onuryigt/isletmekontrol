@@ -34,7 +34,7 @@ const dict: Dictionary = {
   'Kiosktaki fiyat': 'Kiosk price',
   'Kiosku tek düğmeyle hizmet dışına alın; sorulacak numarayı, ana sayfayı ve kategori sırasını belirleyin.': 'Take the kiosk out of service with one button; set the number to ask for, the home page and the category order.',
   'Masa (aynı masadan çok sipariş)': 'Table (several orders per table)',
-  'Müşteri bu ürünü sepete ekleyince QR menüde ve kioskta sorulur. En çok {adet} ürün.': 'Offered in the QR menu and on the kiosk when a customer adds this item. Up to {adet} items.',
+  'Bu ürün sepete eklenince QR menüde ve kioskta müşteriye, kasada kasiyere gösterilir. En çok {adet} ürün.': 'Shown to the customer in the QR menu and on the kiosk, and to the cashier at the till, when this item is added. Up to {adet} items.',
   'Müşteri önce bunları görür; en çok 9 kategori ya da ürün. Boşsa menü doğrudan açılır.': 'Customers see these first; up to 9 categories or items. If empty, the menu opens directly.',
   'Müşteriden numara': 'Number from customer',
   'Numara türü': 'Number type',

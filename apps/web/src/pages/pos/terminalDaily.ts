@@ -1972,6 +1972,8 @@ const all: Record<string, Ten> = {
   "Waste undone": ["Verlust rückgängig gemacht", "Perte retirée", "تراجع عن الهدر", "Merma deshecha", "Verspilling ongedaan gemaakt", "Списание снято", "Isrof qaytarildi", "Cofnięto stratę", "Pierdere revocată", "Otpis poništen"],
   "Begin": ["Starten", "Commencer", "ابدأ", "Empezar", "Beginnen", "Начать", "Boshlash", "Rozpocznij", "Începe", "Počni"],
   "Not available on a split bill.": ["Bei geteilter Rechnung nicht verfügbar.", "Indisponible sur une addition partagée.", "غير متاح عند تقسيم الحساب.", "No disponible con la cuenta dividida.", "Niet beschikbaar bij een gesplitste rekening.", "Недоступно при разделённом счёте.", "Boʻlingan hisobda mavjud emas.", "Niedostępne przy podzielonym rachunku.", "Indisponibil la nota împărțită.", "Nije dostupno za podeljen račun."],
+  "Goes well with": ["Passt dazu", "Va bien avec", "يناسبه أيضًا", "Combina bien con", "Past er goed bij", "Хорошо сочетается", "Yoniga mos keladi", "Pasuje do tego", "Se potrivește cu", "Dobro ide uz"],
+  "Add {item}, {price}": ["{item} hinzufügen, {price}", "Ajouter {item}, {price}", "إضافة {item}، {price}", "Añadir {item}, {price}", "{item} toevoegen, {price}", "Добавить {item}, {price}", "{item} qoʻshish, {price}", "Dodaj {item}, {price}", "Adaugă {item}, {price}", "Dodaj {item}, {price}"],
 };
 /** İlk dördü `terminalAdditional` içinde olanlar. Sıra: nl, ru, uz, pl, ro, sr. */
 const rest: Record<string, readonly [string, string, string, string, string, string]> = {

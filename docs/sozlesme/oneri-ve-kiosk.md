@@ -24,6 +24,8 @@ Bayrak yoksa sunucu eskidir: bilinmeyen alan `400` verir, göndermeyin.
 
 `400 POS_SUGGESTION_INVALID`: ürün kendisi, başka işletmenin ürünü ya da arşivdeki ürün. Listede dururken arşive giden ürün kayıtta kalır ve yeniden gönderilebilir, misafire gösterilmez. Açık fiyatlı ürün bağlanabilir ama misafir menüsünde satılmadığı için gösterilmez.
 
+**Kasada:** `GET /pos/menu/terminal` ürünlerinde önerisi olan üründe `suggestedItemIds` gelir (sıralı; şubede satılmayan öneri yazılmaz; öneri yoksa alan hiç gelmez). Kasa, seçili kalemin yanında en çok üç öneriyi adisyonun altında gösterir; dokununca ürün kendi ekleme yolundan geçer. Adisyonda olan, tükenen, saati dışındaki, bölümde satılmayan, kasada gizli ve paket ürün gösterilmez. Menü cihazda saklandığı için kesintide de çalışır.
+
 ## 2. Kiosk ayarları (panel)
 
 | Uç | İş |
