@@ -14,6 +14,8 @@ export interface AppDiscount { target: string; percentBp: number }
 export class AppSettingsDto {
   /** false: şube uygulamadan gel-al siparişi almaz; telefon siparişi ve QR menü etkilenmez. */
   @IsOptional() @IsBoolean() pickup?: boolean | null;
+  /** true: şube uygulamadan eve servis siparişi alır. Ücret, bölge ve en az tutar paket ayarlarından gelir. */
+  @IsOptional() @IsBoolean() delivery?: boolean | null;
   /** true: uygulama menüsünde görsel gösterilmez. */
   @IsOptional() @IsBoolean() hideImages?: boolean | null;
   /** Uygulamada fiyatın kaynağı; boşsa QR menünün kaynağı. */

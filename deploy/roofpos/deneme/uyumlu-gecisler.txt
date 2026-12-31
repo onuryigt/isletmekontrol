@@ -199,3 +199,5 @@
 20270301286500_secim_grubu_sube 5fd3e5dd126aeeb9b158f875aec955b6b513e71401d48cdac3f0e044aa133037
 # Masa çağrısına iki boş sütun (hesabı nasıl ödeyecek, kaç kişi); eski sürüm okumaz ve yazmaz.
 20270301286600_cagri_odeme_secimi cc9e9bc1c52ed9754120c0f6650a581ae77f39b94e44078b0feb656f77942234
+# Uygulama siparişine üç boş sütun (üyenin yazdığı adres) ve saatin baktığı hesaplara süresi dolan adres; eski sürüm sütunları okumaz ve yazmaz.
+20270301287450_eve_servis_adresi b210af4e0f5d79fab55347053a7541555e95c22f9410885c5045126cdb7c39d6

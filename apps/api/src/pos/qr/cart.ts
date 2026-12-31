@@ -98,7 +98,7 @@ export function checkMinimum(price: { total: number }, minimum: number, show: bo
 }
 
 /** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */
-export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, guestRef?: string | null, orderType: 'DINE_IN' | 'TAKEAWAY' = 'TAKEAWAY') {
+export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, guestRef?: string | null, orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' = 'TAKEAWAY') {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
   // Kartıyla giren misafirin siparişi adisyona onun adıyla yazılır; giriş yoksa adisyonun müşterisi geçerlidir.

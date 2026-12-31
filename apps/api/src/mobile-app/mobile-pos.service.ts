@@ -1,12 +1,15 @@
 /**
  * Müşteri uygulamasının satış ekranıyla bağı (k-mobil üçüncü geçiş):
- * - gel-al siparişi: masa istemez; var olan paket sipariş altyapısıyla (`OrdersService.create`,
- *   TAKEAWAY → kurye PICKUP) açılır, paket panosunda onaylanır; hazır olunca üyeye bildirim gider;
+ * - gel-al ve eve servis siparişi: masa istemez; var olan paket sipariş altyapısıyla (`OrdersService.create`,
+ *   TAKEAWAY → kurye PICKUP, DELIVERY → işletmenin kuryesi) açılır, paket panosunda onaylanır; hazır olunca
+ *   ya da yola çıkınca üyeye bildirim gider. İkisinin `mobile_orders.kind` değeri de PICKUP'tır (paket panosuna
+ *   bağlı sipariş); hangisi olduğu paket kaydının kanalındadır;
  * - "Uygulamadan öde": masa siparişinde tutar adisyona var olan ödeme komutuyla (PAY) "Mobil ödeme"
  *   yöntemiyle işlenir; iade/iptalde ödeme silme komutuyla (PAYMENT_VOID) geri alınır;
  * - hediye teslim kodu satış ekranında: kod doğrulanınca hediye ürünü adisyona eklenir ve ikram
  *   edilir (sıfır tutar), kod kullanıldı sayılır.
  */
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { MobilePaymentRefund } from '@prisma/client';
 import { Access } from '../access/access';
@@ -23,9 +26,10 @@ import { verifyPin } from '../pos/pin-check';
 import type { StaffCtx } from '../pos/pos-auth.service';
 import type { ApprovalPinDto, TicketCommandDto } from '../pos/pos.dto';
 import { cartOf, checkMinimum, quote, validateCart } from '../pos/qr/cart';
-import { checkAppPickup } from '../pos/qr/app-settings';
+import { checkAppDelivery, checkAppPickup } from '../pos/qr/app-settings';
 import { checkOrderRules } from '../pos/qr/menu-rules';
 import { appChannelOf } from '../pos/qr/app-discount';
+import { priceSourceOf } from '../pos/qr/price-source';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
 import { returnablePayments } from '../pos/payments';
@@ -38,6 +42,8 @@ import { lockRequest, requestReused } from './mobile-repeat';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { memberGone, MobileAppService } from './mobile-app.service';
+import type { AppDeliveryDto } from './mobile-app.dto';
+import { checkDelivery, deliveryForm, forgetExpired, holdDelivery } from './mobile-delivery';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
@@ -51,14 +57,17 @@ const DAY = 86_400_000;
 const round3 = (q: number) => Math.round(q * 1000) / 1000;
 
 /** Paket siparişinin durumu misafir izleme diline. */
-export function pickupStage(status: string | null | undefined) {
-  if (!status) return 'PENDING';
-  if (status === 'PENDING') return 'PENDING';
-  if (status === 'READY') return 'READY';
-  if (status === 'DELIVERED') return 'SERVED';
-  if (GROUPS[status] === 'CANCELLED') return 'REJECTED';
-  return 'PREPARING';
+export function pickupStage(d: { status: string; channel: string } | null | undefined) {
+  if (!d || d.status === 'PENDING') return 'PENDING';
+  // Kurye bekleyen paket misafir için hâlâ hazırlanıyordur; "hazır" yazısı onu şubeye çağırır.
+  if (d.status === 'READY' && !toAddress(d)) return 'READY';
+  if (d.status === 'DELIVERED') return 'SERVED';
+  if (GROUPS[d.status] === 'CANCELLED') return 'REJECTED';
+  return GROUPS[d.status] === 'ROAD' ? 'ON_WAY' : 'PREPARING';
 }
+/** Sipariş adrese mi gidiyor (gel-al değil). */
+export const toAddress = (d: { channel: string } | null | undefined) => d?.channel === 'DELIVERY';
+const STAGE = { status: true, channel: true } as const;
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
@@ -89,6 +98,13 @@ export function appAccess(accountId: string, permissions: string[]) {
 
 export const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
 
+/** Menü açıkken fiyat ya da teslimat ücreti değiştiyse üye yeni tutarı görmeden sipariş açılmaz, para alınmaz. */
+function checkSeen(seen: number | undefined, total: number) {
+  if (seen !== undefined && seen !== total) throw new ConflictException({ statusCode: 409, code: 'APP_TOTAL_CHANGED', total, message: tmsg('Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.') });
+}
+
+type PickupCart = { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string; delivery?: AppDeliveryDto };
+
 @Injectable()
 export class MobilePosService {
   constructor(
@@ -104,30 +120,47 @@ export class MobilePosService {
 
   // ---------- Gel-al ----------
 
-  private async pickupScope(tx: Tx, member: { accountId: string; businessId: string }, branchId: string) {
+  private async pickupScope(tx: Tx, member: { accountId: string; businessId: string }, branchId: string, home = false) {
     const branch = await tx.branch.findFirst({ where: { id: branchId, accountId: member.accountId, businessId: member.businessId, archivedAt: null }, select: branchSelect });
     if (!branch) throw new NotFoundException('Şube bulunamadı.');
     const cfg = await deliverySettings(tx, { accountId: member.accountId, branchId });
-    checkAppPickup(cfg);
+    (home ? checkAppDelivery : checkAppPickup)(cfg);
     return { branch, cfg };
   }
 
-  /** Gel-al menüsü: şubenin QR menüsü; sipariş masa yerine paket altyapısına gider. */
-  async pickupMenu(raw: string | undefined, branchId: string) {
+  /** Eve servis penceresi: kayıtlı adresler ve mahalleler yalnız üyenin kendisine gider. */
+  deliveryForm(raw: string | undefined, branchId: string) {
+    return this.app.member(raw, async (tx, { member }) => {
+      const { branch } = await this.pickupScope(tx, member, branchId, true);
+      return { currency: branch.business.currency, ...(await deliveryForm(tx, { accountId: member.accountId, branchId }, member)) };
+    });
+  }
+
+  deliveryCheck(raw: string | undefined, branchId: string, dto: AppDeliveryDto) {
+    return this.app.member(raw, async (tx, { member }) => {
+      await this.pickupScope(tx, member, branchId, true);
+      const { fee, minimum } = await checkDelivery(tx, { accountId: member.accountId, branchId }, member, dto);
+      return { fee, minimum };
+    });
+  }
+
+  /** Gel-al ve eve servis menüsü: şubenin QR menüsü; sipariş masa yerine paket altyapısına gider. */
+  async pickupMenu(raw: string | undefined, branchId: string, home = false) {
     const member = await this.app.member(raw, async (tx, { member }) => {
-      await this.pickupScope(tx, member, branchId);
+      await this.pickupScope(tx, member, branchId, home);
       return member;
     });
-    const m = await this.qr.menu(menuToken({ accountId: member.accountId, branchId, tableId: null }), undefined, null, true) as Record<string, unknown> & { style: Record<string, unknown> };
+    const m = await this.qr.menu(menuToken({ accountId: member.accountId, branchId, tableId: null }), undefined, null, home ? 'DELIVERY' : 'PICKUP') as Record<string, unknown> & { style: Record<string, unknown> };
     return {
-      ...m, table: 'Gel-al', ticketToken: ticketToken(`pickup:${member.id}:${branchId}`),
+      ...m, table: home ? 'Eve servis' : 'Gel-al', ticketToken: ticketToken(`pickup:${member.id}:${branchId}`),
       style: { ...m.style, orders: true, direct: true, gps: false, calls: false, validateProductRequest: false },
     };
   }
 
 
-  private async prepareCart(tx: Tx, member: { id: string; accountId: string; businessId: string; code: string }, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
-    const { branch, cfg } = await this.pickupScope(tx, member, branchId);
+  private async prepareCart(tx: Tx, member: { id: string; accountId: string; businessId: string; code: string; name: string; phone: string | null }, branchId: string, dto: PickupCart) {
+    const home = !!dto.delivery;
+    const { branch, cfg } = await this.pickupScope(tx, member, branchId, home);
     if (!dto.ticketToken || !validTicketToken(`pickup:${member.id}:${branchId}`, dto.ticketToken)) throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
     // Menüde "kapalı" görünen mutfak ve saati dışındaki ürün ödeme alınmadan reddedilir.
     const { open, timezone, busy } = await this.qr.context(tx, { accountId: member.accountId, branchId, tableId: null });
@@ -136,17 +169,22 @@ export class MobilePosService {
     const lines = cartOf(dto as never) as CartLineDto[];
     await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null, 'APP');
     const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));
-    const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', appChannelOf(cfg));
-    const price = await quote(tx, ctx, cart, undefined, `c:${member.code}`);
-    return { branch, cfg, lines, price };
+    // Uygulama indirimi gel-al içindir; eve servis yalnız seçilen fiyat kaynağıyla satılır.
+    const priceSource = home ? priceSourceOf(cfg, 'APP') : appChannelOf(cfg);
+    const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', priceSource);
+    const price = await quote(tx, ctx, cart, undefined, `c:${member.code}`, home ? 'DELIVERY' : 'TAKEAWAY');
+    const delivery = dto.delivery ? await checkDelivery(tx, ctx, member, dto.delivery) : null;
+    // En az tutar sepetle karşılaştırılır; teslimat ücreti sepet değildir.
+    const minimum = delivery?.minimum ?? cfg.branch.minimum;
+    return { branch, cfg, lines, price, priceSource, delivery, minimum, total: price.total + (delivery?.fee ?? 0) };
   }
 
-  async pickupQuote(raw: string | undefined, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
+  async pickupQuote(raw: string | undefined, branchId: string, dto: PickupCart) {
     return this.app.member(raw, async (tx, { member }) => {
-      const { cfg, price } = await this.prepareCart(tx, member, branchId, dto);
+      const { cfg, price, delivery, minimum, total } = await this.prepareCart(tx, member, branchId, dto);
       if (!cfg.qr.showRequestPrice) return { total: null };
-      const missing = cfg.branch.minimum - price.total;
-      return missing > 0 ? { ...price, minimum: cfg.branch.minimum, missing } : price;
+      const missing = minimum - price.total;
+      return { ...price, total, /** Siparişte görülen tutar (`seenTotal`) gönderilebilir. */ acceptsSeenTotal: true, ...(delivery ? { deliveryFee: delivery.fee } : {}), ...(missing > 0 ? { minimum, missing } : {}) };
     });
   }
 
@@ -156,11 +194,11 @@ export class MobilePosService {
   }
 
   /**
-   * Gel-al siparişi. İstek kimliği paket siparişinin ve ödemesinin işlem kimliğidir: aynı istek aynı anda
+   * Gel-al ya da (`delivery` varsa) eve servis siparişi. İstek kimliği paket siparişinin ve ödemesinin işlem kimliğidir: aynı istek aynı anda
    * ya da sonradan yinelenirse ikinci sipariş ve ikinci tahsilat olmaz. "Uygulamadan öde" seçilirse tutar
    * önce alınır, sipariş "çevrimiçi ödendi" olarak açılır; sipariş açılamazsa iade edilir.
    */
-  async pickupOrder(raw: string | undefined, branchId: string, dto: { requestId: string; lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string; payMode?: 'CASHIER' | 'APP' }) {
+  async pickupOrder(raw: string | undefined, branchId: string, dto: PickupCart & { requestId: string; payMode?: 'CASHIER' | 'APP'; seenTotal?: number }) {
     if (dto.payMode === 'APP') requireMobilePay(this.app.pay);
     if (!/^[0-9a-f-]{36}$/i.test(dto.requestId ?? '')) throw new BadRequestException('İstek kimliği geçersiz.');
     const app = dto.payMode === 'APP';
@@ -173,18 +211,23 @@ export class MobilePosService {
       await lockRequest(tx, dto.requestId);
       const prev = await prevOrder(tx, member);
       if (prev) return { prev, member };
-      const { branch, cfg, lines, price } = await this.prepareCart(tx, member, branchId, dto);
-      checkMinimum(price, cfg.branch.minimum, cfg.qr.showRequestPrice);
-      if (!app) return { prev: null, member, branch, lines, priceSource: appChannelOf(cfg), payment: null, first: false };
-      if (price.total < 100) throw new BadRequestException('Bu tutar uygulamadan ödenemez; kasada ödeyin.');
+      const { cfg, price, minimum, total, ...rest } = await this.prepareCart(tx, member, branchId, dto);
+      checkMinimum(price, minimum, cfg.qr.showRequestPrice);
+      if (!app) {
+        checkSeen(dto.seenTotal, total);
+        return { prev: null, member, ...rest, payment: null, first: false };
+      }
+      if (total < 100) throw new BadRequestException('Bu tutar uygulamadan ödenemez; kasada ödeyin.');
       // Aynı siparişin alınmış ya da sonucu beklenen ödemesi varsa yeniden tahsil edilmez.
       const live = await tx.mobilePayment.findFirst({ where: { requestId: dto.requestId, status: { in: ['PENDING', 'PAID'] } } });
       if (live && live.memberId !== member.id) throw new ConflictException('Bu istek başka bir karta ait.');
-      const payment = live ?? (await this.app.openPayment(tx, member, { amount: price.total, note: 'Gel-al siparişi', requestId: dto.requestId }));
-      return { prev: null, member, branch, lines, priceSource: appChannelOf(cfg), payment, first: !live };
+      // Parası alınmış siparişin yinelenen isteği tutara takılmaz.
+      if (!live) checkSeen(dto.seenTotal, total);
+      const payment = live ?? (await this.app.openPayment(tx, member, { amount: total, note: rest.delivery ? 'Eve servis siparişi' : 'Gel-al siparişi', requestId: dto.requestId }));
+      return { prev: null, member, ...rest, payment, first: !live };
     });
     if (prep.prev) return this.pickupView(prep.member.accountId, prep.prev.id);
-    const { member, branch, lines, priceSource } = prep as Required<typeof prep>;
+    const { member, branch, lines, priceSource, delivery } = prep;
     const payment = prep.payment ? await this.app.finishPayment(prep.payment, prep.first) : null;
     if (payment?.status === 'FAILED') throw this.app.declined(payment);
     try {
@@ -199,20 +242,22 @@ export class MobilePosService {
           if (p.status !== 'PAID' || p.refundedAmount || p.ticketId) throw new ConflictException('Ödeme iade edildi; sipariş açılmadı. Yeniden deneyin.');
         }
         const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));
-        const note = `Uygulama · ${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.slice(0, 300);
+        const place = delivery && await holdDelivery(tx, ctx, member, delivery);
+        const note = [`Uygulama · ${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`, place?.note].filter(Boolean).join(' · ').slice(0, 300);
         const created = await this.orders.create(tx, ctx, {
-          clientOpId: dto.requestId, orderType: 'TAKEAWAY', paymentChannel: payment ? 'ONLINE' : 'CASH',
+          clientOpId: dto.requestId, orderType: place ? 'DELIVERY' : 'TAKEAWAY', ...(place ? { customerId: place.customerId, addressId: place.addressId } : {}), paymentChannel: payment ? 'ONLINE' : 'CASH',
           ...(payment ? { confirmedOnlineKurus: payment.amount } : {}), items: lines, note,
         }, undefined, { priceChannel: priceSource, member: ticketMember(member) });
         if (!('ticketId' in created) || !created.ticketId) throw new ConflictException('Sipariş açılamadı. Menüyü yenileyin.');
         // Yeni adisyon bizde kilitli; üye bu arada silindiyse sipariş açılmaz, ödeme iade edilir.
         if ((await holdMember(tx, member.businessId, { id: member.id }))?.deletedAt !== null) throw memberGone();
+        const orderId = randomUUID();
         const order = await tx.mobileOrder.create({ data: {
-          accountId: member.accountId, businessId: member.businessId, branchId: branch.id, memberId: member.id, kind: 'PICKUP',
+          id: orderId, ...place?.trace(orderId), accountId: member.accountId, businessId: member.businessId, branchId: branch.id, memberId: member.id, kind: 'PICKUP',
           ticketId: created.ticketId, deliveryId: created.id, clientOpId: dto.requestId, payMode: app ? 'APP' : 'CASHIER', paymentId: payment?.id ?? null, cardLinked: true,
         } });
         // Tahsilat paket akışında "çevrimiçi ödendi" olarak teslimde adisyona yazılır; ayrıca işlenmez.
-        if (payment) await tx.mobilePayment.update({ where: { id: payment.id }, data: { ticketId: created.ticketId, postedAt: new Date(), note: 'Gel-al siparişi (paket panosunda çevrimiçi ödendi)' } });
+        if (payment) await tx.mobilePayment.update({ where: { id: payment.id }, data: { ticketId: created.ticketId, postedAt: new Date(), note: `${delivery ? 'Eve servis' : 'Gel-al'} siparişi (paket panosunda çevrimiçi ödendi)` } });
         return order.id;
       }, { timeoutMs: 30000 });
       return this.pickupView(member.accountId, id);
@@ -226,9 +271,9 @@ export class MobilePosService {
   private async pickupView(accountId: string, id: string) {
     return this.db.run({ accountId }, async (tx) => {
       const o = await tx.mobileOrder.findUniqueOrThrow({ where: { id } });
-      const d = o.deliveryId ? await tx.posDelivery.findFirst({ where: { id: o.deliveryId }, select: { status: true } }) : null;
+      const d = o.deliveryId ? await tx.posDelivery.findFirst({ where: { id: o.deliveryId }, select: STAGE }) : null;
       const t = await tx.posTicket.findFirst({ where: { id: o.ticketId }, select: { number: true, callNumber: true } });
-      return { id: o.id, status: pickupStage(d?.status), number: t ? t.callNumber || String(t.number) : '' };
+      return { id: o.id, status: pickupStage(d), ...(toAddress(d) ? { delivery: true } : {}), number: t ? t.callNumber || String(t.number) : '' };
     });
   }
 
@@ -241,21 +286,27 @@ export class MobilePosService {
     return this.pickupView(accountId, id);
   }
 
-  /** Saat: paket panosunda "hazır" olan gel-al siparişi için üyeye bir kez bildirim. */
+  /** Saat: saklama süresi dolan eve servis adresleri silinir. */
+  forgetAddresses(accountId: string, now: Date) {
+    return this.db.run({ accountId }, (tx) => forgetExpired(tx, now));
+  }
+
+  /** Saat: paket panosunda "hazır" olan gel-al ve yola çıkan eve servis siparişi için üyeye bir kez bildirim. */
   async notifyReady(accountId: string) {
     const due = await this.db.run({ accountId }, async (tx) => {
       const rows = await tx.mobileOrder.findMany({ where: { kind: 'PICKUP', readyNotifiedAt: null, createdAt: { gt: new Date(Date.now() - 2 * DAY) } }, take: 200 });
-      const out: { id: string; businessId: string; memberId: string; branch: string; number: string }[] = [];
+      const out: { id: string; businessId: string; memberId: string; branch: string; number: string; home: boolean }[] = [];
       for (const o of rows) {
-        const d = o.deliveryId ? await tx.posDelivery.findFirst({ where: { id: o.deliveryId }, select: { status: true } }) : null;
+        const d = o.deliveryId ? await tx.posDelivery.findFirst({ where: { id: o.deliveryId }, select: STAGE }) : null;
         if (!d) continue;
-        if (d.status === 'READY') {
+        const home = toAddress(d), group = GROUPS[d.status] ?? '';
+        if (home ? group === 'ROAD' : d.status === 'READY') {
           const claimed = await tx.mobileOrder.updateMany({ where: { id: o.id, readyNotifiedAt: null }, data: { readyNotifiedAt: new Date() } });
           if (!claimed.count) continue;
           const t = await tx.posTicket.findFirst({ where: { id: o.ticketId }, select: { number: true, callNumber: true } });
           const b = await tx.branch.findFirst({ where: { id: o.branchId }, select: { name: true } });
-          out.push({ id: o.id, businessId: o.businessId, memberId: o.memberId, branch: b?.name ?? '', number: t ? t.callNumber || String(t.number) : '' });
-        } else if (['DONE', 'CANCELLED', 'ROAD'].includes(GROUPS[d.status] ?? '')) {
+          out.push({ id: o.id, businessId: o.businessId, memberId: o.memberId, branch: b?.name ?? '', number: t ? t.callNumber || String(t.number) : '', home });
+        } else if (['DONE', 'CANCELLED', 'ROAD'].includes(group)) {
           // Hazır adımı atlanıp teslim ya da iptal edildiyse bildirim beklenmez.
           await tx.mobileOrder.updateMany({ where: { id: o.id, readyNotifiedAt: null }, data: { readyNotifiedAt: new Date() } });
         }
@@ -265,8 +316,9 @@ export class MobilePosService {
     // Üyeye giden ileti: işletmenin varsayılan dili.
     const lang = due.length ? await this.db.run({ accountId }, (tx) => accountLanguage(tx, accountId)) : 'tr';
     for (const o of due) {
-      const body = t(lang, '{sube} şubesinden alabilirsin. Sipariş no {no}.', { sube: o.branch, no: o.number });
-      await this.app.notifyMembers(accountId, o.businessId, [o.memberId], { title: t(lang, 'Siparişin hazır'), body, url: '/uye' }, { kind: 'ORDER' });
+      const title = o.home ? t(lang, 'Siparişin yola çıktı') : t(lang, 'Siparişin hazır');
+      const body = o.home ? t(lang, '{sube} kuryesi adresine geliyor. Sipariş no {no}.', { sube: o.branch, no: o.number }) : t(lang, '{sube} şubesinden alabilirsin. Sipariş no {no}.', { sube: o.branch, no: o.number });
+      await this.app.notifyMembers(accountId, o.businessId, [o.memberId], { title, body, url: '/uye' }, { kind: 'ORDER' });
     }
     return due.length;
   }
@@ -382,7 +434,7 @@ export class MobilePosService {
       const order = await tx.mobileOrder.findFirst({ where: { paymentId: p.id } });
       if (order?.kind === 'PICKUP' && order.deliveryId) {
         const d = await tx.posDelivery.findFirst({ where: { id: order.deliveryId }, select: { status: true } });
-        if (d && GROUPS[d.status] !== 'CANCELLED') throw new ConflictException('Gel-al siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.');
+        if (d && GROUPS[d.status] !== 'CANCELLED') throw new ConflictException('Uygulama siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.');
         return null;
       }
       if (!p.ticketPaymentId || !p.ticketId) return null;
@@ -462,7 +514,7 @@ export class MobilePosService {
   private async refundView(tx: Tx, p: { id: string; ticketId: string | null; ticketPaymentId: string | null; postedAt: Date | null; status: string }) {
     const order = await tx.mobileOrder.findFirst({ where: { paymentId: p.id }, select: { kind: true } });
     const blocked = p.status !== 'PAID' ? tmsg('Yalnız alınmış ödemede iade yapılır.')
-      : order?.kind === 'PICKUP' ? tmsg('Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.') : null;
+      : order?.kind === 'PICKUP' ? tmsg('Uygulama siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.') : null;
     const ticket = p.ticketId ? await tx.posTicket.findFirst({ where: { id: p.ticketId }, select: { id: true, number: true, status: true } }) : null;
     const posted = !!(ticket && p.ticketPaymentId && p.postedAt && (await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { status: true } }))?.status === 'SUCCESS');
     const raw = ticket ? await tx.posTicketLine.findMany({

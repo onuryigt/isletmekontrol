@@ -211,8 +211,8 @@ const sozluk: Record<string, string> = {
   "Faturanız hazırlanıyor; kesilince fatura e-posta adresinize gönderilecek.": "Estamos preparando su factura; cuando se emita, se enviará a su dirección de correo de facturación.",
   "Franchise türünü yalnız destek ekibi değiştirebilir.": "Solo el equipo de soporte puede cambiar el tipo de franquicia.",
   "Franchise yönetimi bu hesapta açık değil.": "La gestión de franquicias no está activada en esta cuenta.",
-  "Gel-al siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "El pedido para llevar está abierto: primero rechácelo o cancélelo en el panel de reparto y después haga la devolución.",
-  "Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "En los pedidos para llevar no se hacen devoluciones parciales: cancele el pedido en el panel de reparto y haga una devolución total.",
+  "Uygulama siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "El pedido de la aplicación sigue abierto: primero rechácelo o cancélelo en el panel de reparto y después haga la devolución.",
+  "Uygulama siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "En los pedidos de la aplicación no se hacen devoluciones parciales: cancele el pedido en el panel de reparto y haga una devolución total.",
   "Gerekli modülleri önce hesapta ve şubede açın.": "Active primero los módulos necesarios en la cuenta y en la sucursal.",
   "Geçerli bir cep telefonu girin.": "Introduzca un número de móvil válido.",
   "Geçerli bir e-posta adresi yazın.": "Escriba una dirección de correo electrónico válida.",
@@ -601,6 +601,11 @@ const sozluk: Record<string, string> = {
   "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "El producto seleccionado no se encontró en este negocio. Actualice la lista.",
   "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "La categoría seleccionada no se encontró en este negocio. Actualice la lista.",
   "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "La cuenta no tiene ningún producto que se pueda dar como recompensa de fidelidad.",
+  "Teslimat adresini yazın.": "Escriba la dirección de entrega.",
+  "Kuryenin arayabileceği cep telefonunu yazın.": "Escriba un número de móvil al que pueda llamar el repartidor.",
+  "Bu şube uygulamadan eve servis siparişi almıyor.": "Esta sucursal no acepta pedidos a domicilio desde la aplicación.",
+  "Siparişin yola çıktı": "Tu pedido está en camino",
+  "{sube} kuryesi adresine geliyor. Sipariş no {no}.": "El repartidor de {sube} va hacia tu dirección. Pedido n.º {no}.",
 };
 
 export default sozluk;

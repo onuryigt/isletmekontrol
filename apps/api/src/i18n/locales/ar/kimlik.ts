@@ -211,8 +211,8 @@ const sozluk: Record<string, string> = {
   "Faturanız hazırlanıyor; kesilince fatura e-posta adresinize gönderilecek.": "يتم إعداد فاتورتكم؛ وعند إصدارها ستُرسل إلى البريد الإلكتروني للفواتير.",
   "Franchise türünü yalnız destek ekibi değiştirebilir.": "لا يغيّر نوع الامتياز إلا فريق الدعم.",
   "Franchise yönetimi bu hesapta açık değil.": "إدارة الامتياز غير مفعّلة في هذا الحساب.",
-  "Gel-al siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "طلبية الاستلام من المكان مفتوحة: ارفضوا الطلبية أو ألغوها أولًا في لوحة التوصيل، ثم نفّذوا الاسترداد.",
-  "Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "لا يُجرى استرداد جزئي في طلبية الاستلام من المكان: ألغوا الطلبية في لوحة التوصيل ونفّذوا استردادًا كاملًا.",
+  "Uygulama siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "طلبية التطبيق ما زالت مفتوحة: ارفضوها أو ألغوها أولًا في لوحة التوصيل ثم أعيدوا المبلغ.",
+  "Uygulama siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "لا يُجرى استرداد جزئي في طلبية التطبيق: ألغوا الطلبية في لوحة التوصيل وأعيدوا المبلغ كاملًا.",
   "Gerekli modülleri önce hesapta ve şubede açın.": "فعّلوا الوحدات المطلوبة أولًا في الحساب وفي الفرع.",
   "Geçerli bir cep telefonu girin.": "أدخلوا رقم هاتف محمول صالحًا.",
   "Geçerli bir e-posta adresi yazın.": "اكتبوا عنوان بريد إلكتروني صالحًا.",
@@ -601,6 +601,11 @@ const sozluk: Record<string, string> = {
   "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "لم يتم العثور على المنتج المحدد في هذه المنشأة. حدّث القائمة.",
   "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "لم يتم العثور على الفئة المحددة في هذه المنشأة. حدّث القائمة.",
   "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "لا يوجد في الفاتورة منتج يمكن منحه كمكافأة ولاء.",
+  "Teslimat adresini yazın.": "اكتبوا عنوان التوصيل.",
+  "Kuryenin arayabileceği cep telefonunu yazın.": "اكتبوا رقم جوال يمكن للمندوب الاتصال به.",
+  "Bu şube uygulamadan eve servis siparişi almıyor.": "لا يستقبل هذا الفرع طلبيات التوصيل عبر التطبيق.",
+  "Siparişin yola çıktı": "طلبيتك في الطريق",
+  "{sube} kuryesi adresine geliyor. Sipariş no {no}.": "مندوب {sube} في الطريق إلى عنوانك. رقم الطلبية {no}.",
 };
 
 export default sozluk;

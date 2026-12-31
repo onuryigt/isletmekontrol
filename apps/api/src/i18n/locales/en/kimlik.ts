@@ -208,8 +208,8 @@ const sozluk: Record<string, string> = {
   "Faturanız hazırlanıyor; kesilince fatura e-posta adresinize gönderilecek.": "Your invoice is being prepared; once issued, it will be sent to your billing email address.",
   "Franchise türünü yalnız destek ekibi değiştirebilir.": "Only the support team can change the franchise type.",
   "Franchise yönetimi bu hesapta açık değil.": "Franchise management is not enabled for this account.",
-  "Gel-al siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "The takeaway order is open: first reject or cancel it on the delivery board, then refund it.",
-  "Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "Takeaway orders cannot be partly refunded: cancel the order on the delivery board and make a full refund.",
+  "Uygulama siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.": "The app order is still open: first reject or cancel it on the delivery board, then refund it.",
+  "Uygulama siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.": "App orders cannot be partly refunded: cancel the order on the delivery board and make a full refund.",
   "Gerekli modülleri önce hesapta ve şubede açın.": "First turn on the required modules for the account and the branch.",
   "Geçerli bir cep telefonu girin.": "Enter a valid mobile number.",
   "Geçerli bir e-posta adresi yazın.": "Enter a valid email address.",
@@ -586,6 +586,11 @@ const sozluk: Record<string, string> = {
   "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "The selected product was not found in this business. Refresh the list.",
   "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "The selected category was not found in this business. Refresh the list.",
   "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "The bill has no product that can be given as a loyalty reward.",
+  "Teslimat adresini yazın.": "Enter the delivery address.",
+  "Kuryenin arayabileceği cep telefonunu yazın.": "Enter a mobile number the courier can call.",
+  "Bu şube uygulamadan eve servis siparişi almıyor.": "This branch does not take delivery orders through the app.",
+  "Siparişin yola çıktı": "Your order is on its way",
+  "{sube} kuryesi adresine geliyor. Sipariş no {no}.": "The courier from {sube} is coming to your address. Order no. {no}.",
 };
 
 export default sozluk;

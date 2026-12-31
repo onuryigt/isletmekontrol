@@ -884,6 +884,7 @@ const sozluk: Record<string, string> = {
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "Dieselbe Auswahlgruppe kann nicht gleichzeitig aus- und eingeschaltet werden.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: Eine bedingte Auswahlgruppe kann nicht aktiv bleiben, wenn die Gruppe, von der sie abhängt, in dieser Filiale nicht abgefragt wird; schalten Sie beide zusammen aus oder ein.",
   "Hesap menüde gösterilmiyor.": "Die Rechnung wird in der Karte nicht angezeigt.",
+  "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "Der Betrag hat sich geändert, Ihre Bestellung wurde nicht gesendet. Prüfen Sie den neuen Betrag und senden Sie erneut.",
 };
 
 export default sozluk;
