@@ -113,7 +113,7 @@ export function CountWhyDialog({ countId, productId, productName, onClose }: { c
   const w = why.data?.productId === productId && why.data.countId === countId ? why.data : undefined;
   return (
     <WhyDialog title={translate('{urun}: fark nereden geldi?', { urun: productName })} error={why.error} retry={() => void why.refetch()} onClose={onClose}
-      task={w?.diff ? { branchId: w.branchId, title: translate('{urun} sayım farkını araştır', { urun: productName }), description: `${fmtDate(w.at.slice(0, 10))} · ${short(w.diff, w.unit)}` } : undefined}>
+      task={w?.diff ? { branchId: w.branchId, title: translate('{urun} sayım farkını araştır', { urun: productName }), description: `${fmtDate(w.at)} · ${short(w.diff, w.unit)}` } : undefined}>
       {w && <Body w={w} />}
     </WhyDialog>
   );

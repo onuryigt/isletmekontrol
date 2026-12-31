@@ -7,6 +7,7 @@ import type { AttentionItem, AttentionSeverity } from '../api/types';
 import type { Status } from '../components/ui';
 import { fmtDateTime, fmtDay, fmtDuration, fmtMoney, fmtMoneyWhole, fmtPct, timeOf } from './format';
 import { t, tx } from '../i18n';
+import { signedMoney } from './why';
 
 export interface AttentionText {
   /** Satırın cümlesi; şube adı ayrıca gösterilir. */
@@ -158,7 +159,10 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
       const who = str(d.cashier);
       const at = str(d.closedAt);
       const more = num(d.count) - 1;
-      const what = cash && who && at
+      const other = num(d.other);
+      const what = cash && other && who && at
+        ? t('{kisi} kasayı farkla kapattı: nakit {nakit}, diğer ödemeler {diger} ({zaman})', { kisi: who, nakit: signedMoney(cash), diger: signedMoney(other), zaman: whenOf(at, now) })
+        : cash && who && at
         ? t(cash < 0 ? tx('{kisi} kasayı {tutar} eksikle kapattı ({zaman})') : tx('{kisi} kasayı {tutar} fazlayla kapattı ({zaman})'), { kisi: who, tutar: fmtMoney(Math.abs(cash)), zaman: whenOf(at, now) })
         : t('Kapanışta ödeme yöntemi veya tutar farkı var');
       return { text: more > 0 ? t('{ilk}, farklı kapanan {n} kasa daha var', { ilk: what, n: more }) : what, action: t('Kasa farkına bak') };

@@ -9,8 +9,10 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import type { Access } from '../access/access';
+import { addDays, localClock, recordedClock, recordedDayShift, zonedInstant } from '../common/clock';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { labelText } from '../i18n/label-text';
+import { labelKeyOf } from './normalized';
 import type { ReportPeriod } from '../reports/period';
 import { sqlDay } from './day-sql';
 import type { RevenueWhyQueryDto } from './dto';
@@ -18,6 +20,8 @@ import { ITEM_UNITS } from './item-units';
 import { type DayRange, DONE, ITEM_REVENUE, ITEM_SIGNED, LOCAL, REVENUE, SalesReportsService, type SalesScope, shiftPeriod, SIGNED, SNAPSHOT } from './sales-reports.service';
 
 const DAY = 86_400_000;
+/** Kendi kasamızın her satışı "Satış ekranı" kanalındadır; ayrım sipariş türündedir. */
+const OWN_TILL = Prisma.sql`(s.channel_key = ${labelKeyOf('Satış ekranı')} AND s.order_type IS NOT NULL)`;
 const TOP = 6;
 const TIMEOUT_MS = 30_000;
 
@@ -76,6 +80,20 @@ export function whyRange(p: ReportPeriod, compare: 'week' | 'previous' | 'lastYe
   return { fromDay: r.fromDay, toDay: r.toDay, shift: Math.round((p.lastDay.getTime() - Date.parse(r.toDay)) / DAY) };
 }
 
+/**
+ * Dönem sürüyorsa kıyas döneminde bu ana denk gelen an, şube şube: iş günü
+ * şubenin kesim saatinde biter (04.00'te kapanan şubede gece 01.00 dünün
+ * devamıdır) ve yaz saati değişse de duvar saati aynı kalır. Dönem bittiyse boş.
+ */
+export function runningCuts(branches: { id: string; timezone: string; dayShift: number }[], p: { fromDay: string; toDay: string }, shift: number, now: Date): { id: string; at: Date }[] {
+  return branches.flatMap((b) => {
+    const { day } = recordedClock(now, b.timezone, b.dayShift);
+    if (day < p.fromDay || day > p.toDay) return [];
+    const local = localClock(now, b.timezone);
+    return [{ id: b.id, at: new Date(zonedInstant(addDays(local.day, -shift), local.minute, b.timezone).getTime() + (now.getTime() % 60_000)) }];
+  });
+}
+
 const num = (v: unknown) => Number(v ?? 0);
 
 @Injectable()
@@ -86,6 +104,10 @@ export class RevenueWhyService {
   why(access: Access, q: RevenueWhyQueryDto, now = new Date(), against?: { from: string; to: string }) {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
+      if (q.open) {
+        scope.branches = scope.branches.filter((b) => !b.archived);
+        scope.branchIds = scope.branches.map((b) => b.id);
+      }
       const compare = q.compare ?? 'week';
       const { shift, ...range } = against
         ? { fromDay: against.from, toDay: against.to, shift: Math.round((scope.period.lastDay.getTime() - Date.parse(against.to)) / DAY) }
@@ -100,18 +122,22 @@ export class RevenueWhyService {
       };
       // Başka para birimindeki dönemle kıyas yapılmaz.
       if (!money.comparable) return { ...head, result: null };
-      const running = now >= scope.period.start && now < scope.period.end;
-      return { ...head, result: await this.result(tx, scope, range, running ? new Date(now.getTime() - shift * DAY) : null, !!q.sameTime) };
+      const hours = new Map((await tx.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, dayCutoffHour: true, salesTarget: { select: { openHour: true, closeHour: true } } } })).map((b) => [b.id, recordedDayShift(b.dayCutoffHour, b.salesTarget)]));
+      const cuts = runningCuts(scope.branches.map((b) => ({ id: b.id, timezone: b.timezone, dayShift: hours.get(b.id) ?? 0 })), scope.period, shift, now);
+      return { ...head, result: await this.result(tx, scope, range, cuts, !!q.sameTime) };
     }, { ...SNAPSHOT, timeoutMs: TIMEOUT_MS });
   }
 
-  /** `cut`: dönem sürüyorsa kıyas döneminde bu ana denk gelen an. */
-  private async result(tx: Tx, scope: SalesScope, range: DayRange, cut: Date | null, sameTime: boolean) {
-    const until = cut ? Prisma.sql`${cut.toISOString()}::timestamp` : Prisma.sql`NULL::timestamp`;
-    const side = (n: number, r: DayRange, end: Prisma.Sql) => Prisma.sql`(${n}::int, ${sqlDay(r.fromDay)}, ${sqlDay(r.toDay)}, ${end})`;
-    const windows = Prisma.sql`(VALUES ${side(1, scope.period, Prisma.sql`NULL::timestamp`)}, ${side(0, range, sameTime ? until : Prisma.sql`NULL::timestamp`)}) w(side, first_day, last_day, cut)`;
-    const sales = Prisma.sql`${windows}
-      JOIN sales s ON s.business_date >= w.first_day AND s.business_date <= w.last_day AND (w.cut IS NULL OR s.sold_at <= w.cut) AND s.branch_id = ANY(${scope.branchIds}::uuid[])`;
+  private async result(tx: Tx, scope: SalesScope, range: DayRange, cuts: { id: string; at: Date }[], sameTime: boolean) {
+    const side = (n: number, r: DayRange) => Prisma.sql`(${n}::int, ${sqlDay(r.fromDay)}, ${sqlDay(r.toDay)})`;
+    // Kıyas döneminde bu saatten sonraki satış; dönem bittiyse hiçbiri.
+    const late = cuts.length ? Prisma.sql`(w.side = 0 AND EXISTS (SELECT 1 FROM (VALUES ${Prisma.join(cuts.map((c) => Prisma.sql`(${c.id}::uuid, ${c.at.toISOString()}::timestamp)`))}) c(branch_id, at) WHERE c.branch_id = s.branch_id AND s.sold_at > c.at))` : Prisma.sql`false`;
+    const sales = Prisma.sql`(VALUES ${side(1, scope.period)}, ${side(0, range)}) w(side, first_day, last_day)
+      JOIN sales s ON s.business_date >= w.first_day AND s.business_date <= w.last_day AND s.branch_id = ANY(${scope.branchIds}::uuid[])${sameTime ? Prisma.sql` AND NOT ${late}` : Prisma.empty}`;
+
+    // Aynı ürün kodu iki işletmede iki ayrı üründür.
+    const businesses = new Map(scope.branches.map((b) => [b.businessId, b.businessName]));
+    const many = businesses.size > 1;
 
     const totals = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
       SELECT w.side, s.branch_id::text AS branch_id,
@@ -127,15 +153,15 @@ export class RevenueWhyService {
         COALESCE(SUM(${SIGNED}) FILTER (WHERE w.side = 0), 0)::float8 AS before, COALESCE(SUM(${SIGNED}) FILTER (WHERE w.side = 1), 0)::float8 AS after
       FROM ${sales} JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id WHERE ${DONE} GROUP BY 1`);
     const channels = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
-      SELECT COALESCE(NULLIF(s.channel_key, ''), s.order_type, '') AS key, MAX(NULLIF(BTRIM(s.channel), '')) AS name,
+      SELECT CASE WHEN ${OWN_TILL} THEN s.order_type ELSE COALESCE(NULLIF(s.channel_key, ''), s.order_type, '') END AS key, MAX(CASE WHEN ${OWN_TILL} THEN NULL ELSE NULLIF(BTRIM(s.channel), '') END) AS name,
         COALESCE(SUM(${SIGNED}) FILTER (WHERE w.side = 0), 0)::float8 AS before, COALESCE(SUM(${SIGNED}) FILTER (WHERE w.side = 1), 0)::float8 AS after
       FROM ${sales} WHERE ${DONE} GROUP BY 1`);
     const products = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
-      SELECT COALESCE(NULLIF(i.product_key, ''), i.name) AS key, MAX(i.name) AS name,
+      SELECT ${many ? Prisma.sql`s.business_id::text || ':' ||` : Prisma.empty} COALESCE(NULLIF(i.product_key, ''), i.name) AS key, MAX(i.name) AS name, s.business_id::text AS business_id,
         COALESCE(SUM(${ITEM_SIGNED(ITEM_REVENUE)}) FILTER (WHERE w.side = 0), 0)::float8 AS before, COALESCE(SUM(${ITEM_SIGNED(ITEM_REVENUE)}) FILTER (WHERE w.side = 1), 0)::float8 AS after,
         COALESCE(SUM(${ITEM_SIGNED(ITEM_UNITS)}) FILTER (WHERE w.side = 0), 0)::float8 AS before_qty, COALESCE(SUM(${ITEM_SIGNED(ITEM_UNITS)}) FILTER (WHERE w.side = 1), 0)::float8 AS after_qty,
         COALESCE(SUM(${ITEM_UNITS}) FILTER (WHERE w.side = 0 AND s.type = 'SALE'), 0)::float8 AS before_sold, COALESCE(SUM(${ITEM_UNITS}) FILTER (WHERE w.side = 1 AND s.type = 'SALE'), 0)::float8 AS after_sold
-      FROM ${sales} JOIN sale_items i ON i.sale_id = s.id WHERE ${DONE} GROUP BY 1`);
+      FROM ${sales} JOIN sale_items i ON i.sale_id = s.id WHERE ${DONE} GROUP BY 1, s.business_id`);
 
     const sideOf = (n: 0 | 1): WhySide => {
       const rows = totals.filter((r) => num(r.side) === n);
@@ -156,11 +182,11 @@ export class RevenueWhyService {
     const seen = scope.branches.filter((b) => at(b.id, 0) || at(b.id, 1));
     const change = (r: Record<string, unknown>) => ({ key: String(r.key), name: r.name ? (labelText(String(r.name)) ?? String(r.name)) : null, before: num(r.before), after: num(r.after) });
     const quantity = new Map(products.map((r) => [String(r.key), { before: num(r.before_qty), after: num(r.after_qty) }]));
-    const topProducts = topChanges(products.map(change));
+    const topProducts = topChanges(products.map((r) => { const c = change(r); return many ? { ...c, name: [c.name, businesses.get(String(r.business_id))].filter(Boolean).join(' · ') } : c; }));
 
     // Süren gün: kıyas döneminde bu saatten sonra yapılan satış henüz bu dönemde yok.
-    const [later] = cut && !sameTime ? await tx.$queryRaw<{ net: number }[]>(Prisma.sql`
-      SELECT COALESCE(SUM(${SIGNED}), 0)::float8 AS net FROM ${sales} WHERE ${DONE} AND w.side = 0 AND s.sold_at > ${until}`) : [];
+    const [later] = cuts.length && !sameTime ? await tx.$queryRaw<{ net: number }[]>(Prisma.sql`
+      SELECT COALESCE(SUM(${SIGNED}), 0)::float8 AS net FROM ${sales} WHERE ${DONE} AND ${late}`) : [];
     return {
       before, after, diff: after.net - before.net,
       split: splitChange(before, after),

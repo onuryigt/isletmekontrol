@@ -12,6 +12,7 @@ import type { Tx } from '../db/prisma.service';
 import { costOnDay, loadCostHistory } from './cost-on-day';
 import { type Dec, dec } from './stock';
 import { vatOf } from '../pos/money';
+import { isBranchPrice } from '../pos/price-change-id';
 import { type CostLookup, profitOf, recipeCost } from './stock-calc';
 import { dbDay, unitMap } from './stock-common';
 import { loadRecipeData, recipeIngredients, recipeSalePrices, saleTaxRates, toShape } from './stock-recipe-data';
@@ -31,6 +32,8 @@ export interface PriceRiseRow {
   itemId: string | null;
   /** Kaç şubede ayrı fiyatı var; taslak yalnız merkez fiyatını değiştirir. */
   branchPrices: number;
+  /** Açık fiyat taslağında bu ürüne yazılmış merkez fiyatı. */
+  draftPrice: number | null;
   costBefore: number; costNow: number;
   priceBefore: number; priceNow: number;
   marginBefore: number; marginNow: number;
@@ -43,10 +46,6 @@ export interface PriceRiseRow {
 }
 export interface PriceRises { from: string; soldDays: number; items: PriceRiseRow[]; loss: number; covered: number; unknown: number; materials: { productId: string; name: string; unit: string; before: number; after: number; pct: number; products: number }[] }
 
-/**
- * Dönem başındaki fiyat. Bir şubenin ayrı fiyatı karışmasın diye yalnız son
- * değişikliği bugünkü fiyata varan şubenin geçmişine bakılır.
- */
 /**
  * Maliyet hangi oranda arttıysa fiyat da o oranda artarsa marj aynı kalır. Yüzde
  * üzerinden gidilmez: yuvarlanmış %96,4, ucuz üründe fiyatı liralarca oynatır.
@@ -62,7 +61,14 @@ export function priceForOldProfit(net: number, taxRateBp: number, roundTo: numbe
   return price;
 }
 
-export function priceAtStart(changes: { branchId: string; oldPrice: number; newPrice: number }[], now: number): number {
+/**
+ * Dönem başındaki merkez fiyatı. Şubenin kendi fiyatının konması ya da
+ * kaldırılması (`isBranchPrice`) ve adisyonda elle değişen fiyat merkezi
+ * değiştirmez, okunmaz. Eski kayıtlarda bu işaret yoktur: yalnız son
+ * değişikliği bugünkü fiyata varan şubenin geçmişine bakılır.
+ */
+export function priceAtStart(all: { branchId: string; externalId: string; oldPrice: number; newPrice: number }[], now: number): number {
+  const changes = all.filter((c) => !isBranchPrice(c.externalId) && !c.externalId.startsWith('pos-line:'));
   const byBranch = new Map<string, { first: number; last: number }>();
   for (const c of changes) {
     const b = byBranch.get(c.branchId);
@@ -108,13 +114,19 @@ export async function priceRises(tx: Tx, businessId: string, today: string, days
   // Kasada gerçekten istenen fiyat önce gelir: menüde fiyat düzeltilince ürün listeden düşer. Menüde yoksa reçetedeki, o da yoksa son satışın fiyatı.
   const lastPrices = await recipeSalePrices(tx, businessId, keys.filter((k) => !itemOf.get(k)?.price));
   const rates = await saleTaxRates(tx, businessId, keys);
-  const changes = await tx.salePriceChange.findMany({ where: { businessId, productKey: { in: keys }, changedAt: { gte: dbDay(from) } }, orderBy: [{ changedAt: 'asc' }, { createdAt: 'asc' }], select: { productKey: true, branchId: true, oldPrice: true, newPrice: true } });
+  const changes = await tx.salePriceChange.findMany({ where: { businessId, productKey: { in: keys }, changedAt: { gte: dbDay(from) } }, orderBy: [{ changedAt: 'asc' }, { createdAt: 'asc' }], select: { productKey: true, branchId: true, externalId: true, oldPrice: true, newPrice: true } });
   const sold = new Map((await tx.$queryRaw<{ key: string; qty: number }[]>(Prisma.sql`
     SELECT si.product_key AS key, SUM(si.quantity * COALESCE(si.portion_milli, 1000) / 1000.0)::float8 AS qty
     FROM sale_items si JOIN sales s ON s.id = si.sale_id
     WHERE s.business_id = ${businessId}::uuid AND s.status = 'COMPLETED' AND s.type = 'SALE' AND si.treat = false
       AND s.business_date > ${addDays(today, -SOLD_DAYS)}::date AND si.product_key = ANY(${keys}::text[])
     GROUP BY 1`)).map((x) => [x.key, Number(x.qty)]));
+
+  // Açık taslakta zaten yazan fiyat: kişi, başkasının yazdığını bilmeden ezmesin.
+  const drafts = new Map((await tx.posPriceVersionItem.findMany({
+    where: { branchId: null, channel: null, itemId: { in: menu.map((m) => m.id) }, versionId: { in: (await tx.posPriceVersion.findMany({ where: { businessId, status: 'DRAFT' }, select: { id: true } })).map((v) => v.id) } },
+    select: { itemId: true, newPrice: true },
+  })).map((d) => [d.itemId, d.newPrice]));
 
   let covered = 0;
   let unknown = 0;
@@ -124,7 +136,8 @@ export async function priceRises(tx: Tx, businessId: string, today: string, days
     const item = itemOf.get(key);
     const priceNow = item?.price || r.salePrice || lastPrices.get(key) || null;
     if (now.incomplete || !priceNow) { unknown++; continue; }
-    const priceBefore = priceAtStart(changes.filter((c) => c.productKey === key), priceNow);
+    // Fiyat indirildiyse indirimin payı zamma yazılmaz: kıyas bugünkü fiyattan başlar.
+    const priceBefore = Math.min(priceAtStart(changes.filter((c) => c.productKey === key), priceNow), priceNow);
     const rate = rates.get(key) ?? null;
     const was = profitOf(priceBefore, before.cost, rate);
     const is = profitOf(priceNow, now.cost, rate);
@@ -139,7 +152,7 @@ export async function priceRises(tx: Tx, businessId: string, today: string, days
     }).sort((a, b) => b.effect - a.effect);
     const qty = sold.get(key) ?? 0;
     items.push({
-      recipeId: r.id, name: r.name, category: r.category, itemId: item?.id ?? null, branchPrices: item?.prices.length ?? 0,
+      recipeId: r.id, name: r.name, category: r.category, itemId: item?.id ?? null, branchPrices: item?.prices.length ?? 0, draftPrice: (item && drafts.get(item.id)) ?? null,
       costBefore: before.cost, costNow: now.cost, priceBefore, priceNow, marginBefore: was.margin!, marginNow: is.margin!,
       drop, sold: qty, loss: Math.round(drop * qty), causes: causes.slice(0, CAUSES),
       suggestedPrice: priceForOldProfit(is.netPrice! + drop, rate!, roundTo), marginPrice: was.margin! >= 1 ? priceForOldMargin(priceBefore, before.cost, now.cost, roundTo) : null,

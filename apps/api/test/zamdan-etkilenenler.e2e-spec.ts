@@ -65,7 +65,7 @@ describe('zamdan etkilenen ürünler', () => {
     // 62 / 0,42 = 147,62 + KDV = 162,38 → lira katına yukarı.
     expect(r.items[0]).toMatchObject({ suggestedPrice: 13_200, marginPrice: 16_300 });
     expect((await rises(30, 500)).items[0]).toMatchObject({ suggestedPrice: 13_500, marginPrice: 16_500 });
-    expect(await home()).toMatchObject({ severity: 'warning', link: '/panel/stok/maliyet?gorunum=zam&gun=7', data: { count: 1, loss: 40_000, material: 'Kıyma', productName: 'Zam köfte' } });
+    expect(await home()).toMatchObject({ severity: 'warning', link: `/panel/stok/maliyet?gorunum=zam&gun=7&isletme=${k.A.businessId}`, data: { count: 1, loss: 40_000, material: 'Kıyma', productName: 'Zam köfte' } });
   });
 
   it('ucuzlayan malzeme ve reçete değişikliği zam sayılmaz; yarı mamuldeki zam menüye yansır', async () => {
@@ -87,12 +87,28 @@ describe('zamdan etkilenen ürünler', () => {
   it('menüde fiyat yükselince ürün listeden düşer, taslak yayınlanana kadar durur', async () => {
     const v = (await api().post('/pos/price-versions').send({ businessId: k.A.businessId }).expect(201)).body;
     await api().put(`/pos/price-versions/${v.id}/items`).send({ itemId: kofte, price: 16_300 }).expect(200);
-    expect((await rises()).items.map((i: Row) => i.name)).toContain('Zam köfte');
+    expect((await rises()).items.find((i: Row) => i.name === 'Zam köfte')).toMatchObject({ draftPrice: 16_300 });
     await api().post(`/pos/price-versions/${v.id}/publish`).send({}).expect(200);
     const r = await rises();
     expect(r).toMatchObject({ covered: 1, loss: 0 });
     expect(r.items.map((i: Row) => i.name)).toEqual(['Zam börek']);
     expect(await home()).toBeUndefined();
+  });
+
+  it('fiyat indirimi ve kaldırılan şube fiyatı zammın kaybı sayılmaz', async () => {
+    const tuz = await card('Tuz');
+    await buy(tuz, 1_000, 20);
+    const indirim = await product('Zam indirimli', 22_000, [[tuz, 100]]);
+    const sube = await product('Zam şubeli', 10_000, [[tuz, 100]]);
+    await api().patch(`/pos/menu/items/${indirim}`).send({ price: 16_500 }).expect(200);
+    for (const price of [15_000, null]) await api().put(`/pos/menu/items/${sube}/branches/${k.A.branchId}`).send({ price }).expect(200);
+    const log = (await k.db.query("SELECT old_price, new_price FROM sale_price_changes WHERE external_id LIKE $1 ORDER BY changed_at", [`pos:${sube}:%:sube`])).rows;
+    expect(log).toEqual([{ old_price: 10_000, new_price: 15_000 }, { old_price: 15_000, new_price: 10_000 }]);
+    await buy(tuz, 1_100, 1);
+    const { items } = await rises();
+    // Zammın payı bir adette 10 kuruş; öneri bugünkü fiyatın bir lira üstüdür, eski fiyat değil.
+    expect(items.find((i: Row) => i.name === 'Zam indirimli')).toMatchObject({ drop: 10, priceBefore: 16_500, priceNow: 16_500, suggestedPrice: 16_600 });
+    expect(items.find((i: Row) => i.name === 'Zam şubeli')).toMatchObject({ drop: 10, priceBefore: 10_000, priceNow: 10_000, suggestedPrice: 10_100 });
   });
 
   it('maliyeti göremeyen, başka hesap ve bozuk dönem', async () => {

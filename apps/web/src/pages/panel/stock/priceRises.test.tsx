@@ -7,7 +7,7 @@ import type { AttentionItem } from '../../../api/types';
 import { attentionText } from '../../../lib/attention';
 import { reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { baseRoutes, signedIn, stockAccess } from './fixtures';
+import { baseRoutes, signedIn, stockAccess, warehouses } from './fixtures';
 
 const row = (over: object = {}) => ({
   recipeId: 'r1', name: 'Köfte', category: 'Izgara', itemId: 'i1', branchPrices: 0, costBefore: 4200, costNow: 6200, priceBefore: 11_000, priceNow: 11_000, marginBefore: 58, marginNow: 38, drop: 2000, sold: 20, loss: 40_000,
@@ -42,6 +42,25 @@ it('kaybı, nedeni ve önerilen fiyatı yazar; seçilenleri taslağa yazıp tasl
   await user.click(screen.getByRole('button', { name: '1 fiyatı taslağa yaz' }));
   await waitFor(() => expect(screen.queryByRole('heading', { name: '3 ürünün kârı düştü' })).toBeNull());
   expect(api.find('PUT', '/pos/price-versions/v1/items').map((c) => c.body)).toEqual([{ itemId: 'i1', price: 13_200 }, { itemId: 'i1', price: 13_200 }]);
+});
+
+it('taslakta başka fiyat yazıyorsa seçili gelmez, yazan fiyatı söyler; ucuz birimde dört hane gösterir', async () => {
+  const user = userEvent.setup({ delay: null });
+  open(list({ items: [row({ draftPrice: 13_500, causes: [{ productId: 'p-sut', name: 'Süt', unit: 'ml', before: 2.9, after: 3.2, effect: 60 }] })] }));
+  const box = await screen.findByRole('checkbox', { name: 'Köfte: taslağa ekle' });
+  expect(box).not.toBeChecked();
+  expect(screen.getByText('Taslakta ₺135,00 yazıyor. Seçerseniz üzerine yazılır.')).toBeVisible();
+  expect(screen.getByText('Süt: ₺0,029/ml idi, ₺0,032/ml oldu')).toBeVisible();
+  expect(screen.getByRole('button', { name: '0 fiyatı taslağa yaz' })).toBeDisabled();
+  await user.click(box);
+  expect(screen.getByRole('button', { name: '1 fiyatı taslağa yaz' })).toBeEnabled();
+});
+
+it('ana sayfadaki uyarı hangi işletmeninse onu açar', async () => {
+  const other = { id: 'b-2', name: 'Moda', businessId: 'biz-2', businessName: 'İkinci', canManage: true };
+  const { api } = open(list(), { 'GET /stock/warehouses': { ...warehouses, branches: [...warehouses.branches, other] } }, '/panel/stok/maliyet?gorunum=zam&isletme=biz-2');
+  await screen.findByRole('heading', { name: '3 ürünün kârı düştü' });
+  expect(api.find('GET', '/stock/costs/price-rises').at(-1)!.query.get('businessId')).toBe('biz-2');
 });
 
 it('dönem ve yuvarlama sorguya gider; izni olmayan yalnız görür', async () => {

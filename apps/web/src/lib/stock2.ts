@@ -898,6 +898,8 @@ export interface PriceRiseRow {
   causes: { productId: string; name: string; unit: string; before: number; after: number; effect: number }[];
   /** Kaybı kapatan fiyat; `marginPrice` eski marj yüzdesini de geri getirir. */
   suggestedPrice: number; marginPrice: number | null;
+  /** Açık fiyat taslağında bu ürüne yazılmış fiyat; eski sunucuda gelmez. */
+  draftPrice?: number | null;
 }
 /** Zamdan etkilenen ürünler (docs/sozlesme/zamdan-etkilenenler.md). Tutarlar kuruş, `loss` son 30 günün satışıyla. */
 export interface PriceRiseList {

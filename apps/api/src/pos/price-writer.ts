@@ -18,6 +18,7 @@ import type { Tx } from '../db/prisma.service';
 import { effectivePrice } from './catalog.service';
 import { byItem } from './catalog-rows';
 import { type MenuActor, MenuChanges, saleAt } from './menu-changes';
+import { priceChangeId } from './price-change-id';
 import { recordPriceChanges } from './sales-bridge';
 
 export interface PriceActor {
@@ -156,8 +157,8 @@ export class PriceWriter {
 
   private readonly menuActor = (a: PriceActor, n: PriceNote): MenuActor => ({ id: a.changedById, name: a.changedByName, reason: n.reason, ...n.work });
 
-  private note(a: PriceActor, item: PricedItem, branchId: string, oldPrice: number, newPrice: number, n: PriceNote) {
-    this.changes.push({ branchId, externalId: `pos:${item.id}:${branchId}:${n.tag}`, productName: item.name, productCode: item.code, category: null, oldPrice, newPrice, reason: n.reason, changedById: a.changedById, changedByName: a.changedByName, changedAt: n.at });
+  private note(a: PriceActor, item: PricedItem, branchId: string, oldPrice: number, newPrice: number, n: PriceNote, own = false) {
+    this.changes.push({ branchId, externalId: priceChangeId(item.id, branchId, n.tag, own), productName: item.name, productCode: item.code, category: null, oldPrice, newPrice, reason: n.reason, changedById: a.changedById, changedByName: a.changedByName, changedAt: n.at });
   }
 
   /**
@@ -186,7 +187,7 @@ export class PriceWriter {
     if (prev) prev.price = price;
     else s.prices.push({ branchId, price, available });
     if (before === price) return false;
-    this.note(a, s, branchId, before, price, n);
+    this.note(a, s, branchId, before, price, n, true);
     if (s.active && !s.archivedAt && available) this.menu.add(this.menuActor(a, n), [branchId], s.id, before, price);
     return true;
   }
@@ -201,7 +202,7 @@ export class PriceWriter {
     else s.prices.push({ branchId, ...next });
     this.restored.set(`${s.id}:${branchId}`, { item: s.id, branch: branchId, ...next, name: a.changedByName });
     const after = effectivePrice(s, next).price;
-    if (after !== before) this.note(a, s, branchId, before, after, n);
+    if (after !== before) this.note(a, s, branchId, before, after, n, true);
     this.menu.add(this.menuActor(a, n), [branchId], s.id, sold, saleAt(s, branchId));
   }
 

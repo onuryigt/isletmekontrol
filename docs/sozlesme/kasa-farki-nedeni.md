@@ -20,4 +20,4 @@ Kapanan bir kasada nakit farkının hangi kayıtlardan gelebileceğini anlatır.
 
 İpuçları kesin sonuç değildir; ekran "olabilir" diye yazar. Açık ya da bulunamayan kasa: 404 `TILL_COUNT_NOT_FOUND`.
 
-**Ana sayfa:** `GET /overview/today` içindeki `POS_CASH_DIFF` satırı bugünün ve bir önceki iş gününün farkla kapanan kasalarını şube başına tek satırda verir: `data: { count, cashier, cash, closedAt }` (en büyük fark), `link` içinde `fark=<sessionId>`. Panel bu adresle açılınca pencere kendiliğinden gelir. Kasa ekranındaki uyarı listesi yalnız bugünü sayar.
+**Ana sayfa:** `GET /overview/today` içindeki `POS_CASH_DIFF` satırı bugünün ve bir önceki iş gününün farkla kapanan kasalarını şube başına tek satırda verir: `data: { count, cashier, cash, other, closedAt }` (en büyük fark; `other` kart ve diğer ödemelerin farkı), `link` içinde `fark=<sessionId>`. Panel bu adresle açılınca pencere kendiliğinden gelir. Kasa ekranındaki uyarı listesi yalnız bugünü sayar.

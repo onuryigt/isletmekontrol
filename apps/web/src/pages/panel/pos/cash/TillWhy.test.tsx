@@ -76,6 +76,7 @@ it('ana sayfa satırı kimin ne kadar farkla kapattığını yazar; eski sunucud
   const closedAt = new Date(2026, 0, 3, 1, 30).toISOString();
   expect(text({ count: 1, cashier: 'Ayşe', cash: -12_050, closedAt })).toBe('Ayşe kasayı ₺120,50 eksikle kapattı (01:30)');
   expect(text({ count: 3, cashier: 'Ayşe', cash: 500, closedAt })).toBe('Ayşe kasayı ₺5,00 fazlayla kapattı (01:30), farklı kapanan 2 kasa daha var');
+  expect(text({ count: 1, cashier: 'Ayşe', cash: -100, other: -50_000, closedAt })).toBe('Ayşe kasayı farkla kapattı: nakit -₺1,00, diğer ödemeler -₺500,00 (01:30)');
   expect(text({ count: 1, cashier: 'Ayşe', cash: 0, closedAt })).toBe('Kapanışta ödeme yöntemi veya tutar farkı var');
   expect(text({ count: 0, minutes: 60, ratio: 0 })).toBe('Kapanışta ödeme yöntemi veya tutar farkı var');
 });

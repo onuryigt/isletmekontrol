@@ -117,7 +117,7 @@ function SalesHero({ o, dayLabel, branchId }: { o: Overview; dayLabel: string; b
               {day.cancelledCount > 0 && ` · ${translate('{n} iptal', { n: day.cancelledCount })}`}
             </Box>
           </Stack>
-          {weekPct !== null && weekPct !== 0 && <RevenueWhyButton scope={{ from: o.day, to: o.day, branchId: branchId || undefined, sameTime: o.isToday }} compare="week" sx={{ marginInlineStart: -1 }} />}
+          {weekPct !== null && weekPct !== 0 && <RevenueWhyButton scope={{ from: o.day, to: o.day, branchId: branchId || undefined, sameTime: o.isToday, open: true }} compare="week" sx={{ marginInlineStart: -1 }} />}
         </Box>
         {st && <StatusBadge status={st.status} label={st.label} />}
       </Stack>

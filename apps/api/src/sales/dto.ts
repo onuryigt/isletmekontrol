@@ -76,6 +76,8 @@ export class RevenueWhyQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['week', 'previous', 'lastYear']) compare?: 'week' | 'previous' | 'lastYear';
   /** `1`: dönem bugün bitiyorsa kıyas dönemi de bu saatte kesilir. */
   @IsOptional() @IsIn(['1']) sameTime?: '1';
+  /** `1`: arşivlenen şubeler sayılmaz (ana sayfadaki kart gibi). */
+  @IsOptional() @IsIn(['1']) open?: '1';
 }
 
 export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories', 'staff', 'tax'] as const;
