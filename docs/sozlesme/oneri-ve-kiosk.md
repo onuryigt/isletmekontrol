@@ -26,6 +26,8 @@ Bayrak yoksa sunucu eskidir: bilinmeyen alan `400` verir, göndermeyin.
 
 **Kasada:** `GET /pos/menu/terminal` ürünlerinde önerisi olan üründe `suggestedItemIds` gelir (sıralı; şubede satılmayan öneri yazılmaz; öneri yoksa alan hiç gelmez). Kasa, seçili kalemin yanında en çok üç öneriyi adisyonun altında gösterir; dokununca ürün kendi ekleme yolundan geçer. Adisyonda olan, tükenen, saati dışındaki, bölümde satılmayan, kasada gizli ve paket ürün gösterilmez. Menü cihazda saklandığı için kesintide de çalışır.
 
+**Bir tur daha:** adisyon kaleminde `sentAt` gelir (mutfağa gönderilme anı; birlikte giden kalemlerde aynı, gönderilmemişte `null`). Masadaki bütün kalemler gönderilmişse kasa en son giden siparişi tek dokunuşla sepete yeniden ekler: aynı adet, seçim ve not, bugünkü fiyat; ikram ve indirim taşınmaz. Tükenen, tartılan, paket, gizli ve saati dışındaki ürün atlanır, adı bildirilir. Mutfağa kendiliğinden gitmez. `sentAt` göndermeyen eski sunucuda düğme çıkmaz.
+
 ## 2. Kiosk ayarları (panel)
 
 | Uç | İş |
