@@ -1056,9 +1056,10 @@ export function SaleScreen({
 
   // Bir tur daha: masaya en son gönderilen ürünler sırayla sepete eklenir.
   const round = ticket.server?.tableId ? lastRound(lines, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden) : null;
+  const [customerSaved, setCustomerSaved] = useState(0);
   // Müşteri bağlanan ve henüz sipariş gönderilmeyen adisyonda her zamankileri.
-  const usualItems = useUsual(api, online && !readOnly && ticket.server?.status === 'OPEN' && !ticket.server.localOnly && ticket.server.customerLabel && !lines.some((l) => l.sent || l.sentAt) ? ticket.server : null);
-  const usual = usualRounds(usualItems, lines, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden);
+  const usualItems = useUsual(api, online && !readOnly && ticket.server?.status === 'OPEN' && !ticket.server.localOnly && ticket.server.customerLabel && !lines.some((l) => l.sent || l.sentAt) ? ticket.server : null, customerSaved);
+  const usual = usualRounds(usualItems, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden);
   const repeating = useRef(false);
   const repeatRound = async (round: Round | null | undefined) => {
     if (!round || readOnly || repeating.current) return;
@@ -1885,6 +1886,7 @@ export function SaleScreen({
       if (onFatal(err)) return;
       throw err;
     });
+    setCustomerSaved((n) => n + 1);
   }, [send, onFatal]);
 
   // ---- Klavye ----

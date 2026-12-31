@@ -10,8 +10,8 @@ export interface Usual { visits: number; items: UsualItem[] }
 const NONE: UsualItem[] = [];
 
 /** Müşterinin her zamankileri. Yardımcı bilgidir: okunamazsa (eski sunucu, kopuk ağ) sessizce çıkmaz. */
-export function useUsual(api: PosApi, ticket: { id: string; customerLabel: string | null } | null): UsualItem[] {
-  const key = ticket ? `${ticket.id}|${ticket.customerLabel}` : null;
+export function useUsual(api: PosApi, ticket: { id: string; customerLabel: string | null } | null, /** Bu kasada müşteri her yazıldığında artar: iki numaranın maskeli yazısı aynı olabilir. */ saved = 0): UsualItem[] {
+  const key = ticket ? `${ticket.id}|${ticket.customerLabel}|${saved}` : null;
   const [found, setFound] = useState<{ key: string; items: UsualItem[] } | null>(null);
   const id = ticket?.id;
   useEffect(() => {
@@ -25,11 +25,10 @@ export function useUsual(api: PosApi, ticket: { id: string; customerLabel: strin
 
 const choices = (l: TicketChildLine): string[] => l.children?.length || l.kind === 'COMPONENT' ? [l.name, ...(l.children ?? []).flatMap(choices)] : [l.name];
 
-/** Bugün satılabilen ve sepette olmayan her zamankiler; düğmede adet, ad ve seçimler yazar. */
-export function usualRounds(usual: readonly UsualItem[], inTicket: readonly Pick<TicketLine, 'menuItemId' | 'configKey'>[], items: ReadonlyMap<string, SaleItem>,
+/** Bugün satılabilen her zamankiler; düğmede adet, ad ve seçimler yazar. Eklenen de yerinde kalır: düğmeler kayarsa ikinci dokunuş başka ürün eklerdi. */
+export function usualRounds(usual: readonly UsualItem[], items: ReadonlyMap<string, SaleItem>,
   catalog: ReadonlyMap<string, SaleOptionGroup>, zone: string | null | undefined, now = new Date(), hidden?: ReadonlySet<string>): Round[] {
   return usual.flatMap((u) => {
-    if (inTicket.some((l) => l.menuItemId === u.menuItemId && (l.configKey ?? null) === (u.configKey ?? null))) return [];
     const item = items.get(u.menuItemId);
     // Fiyatı kasada yazılan üründe eski fiyat bugünkü sayılmaz.
     if (!item || item.openPrice) return [];

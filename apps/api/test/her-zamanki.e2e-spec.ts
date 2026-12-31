@@ -70,4 +70,27 @@ describe('müşterinin her zamankileri', () => {
     await a.api.post('/loyalty/members').send({ businessId: a.businessId, name: 'Yeni Sahibi', phone, consent: true }).expect(201);
     expect(await usual((await open(phone)).id)).toEqual({ visits: 0, items: [] });
   });
+
+  it('üye numarasını değiştirince kendi eski alışverişi kalır, numaranın önceki sahibininki gelmez', async () => {
+    const [own, taken] = ['05551110001', '05551110002'];
+    const m = (await a.api.post('/loyalty/members').send({ businessId: a.businessId, name: 'Numarası Değişen', phone: own, consent: true }).expect(201)).body;
+    const old = (await a.api.post('/loyalty/members').send({ businessId: a.businessId, name: 'Eski Sahip', phone: taken, consent: true }).expect(201)).body;
+    for (let i = 0; i < 2; i++) { await visit(own, [{ menuItemId: tea }]); await visit(taken, [{ menuItemId: cake }]); }
+    await a.api.patch(`/loyalty/members/${old.id}`).send({ phone: '05551110003' }).expect(200);
+    // Numara boştayken gelen, eski sahibin alışkanlığını görmez.
+    expect(await usual((await open(taken)).id)).toEqual({ visits: 0, items: [] });
+    await a.api.patch(`/loyalty/members/${m.id}`).send({ phone: taken }).expect(200);
+    expect((await usual((await open(taken)).id)).items.map((i: any) => i.name)).toEqual(['Çay']);
+    expect((await usual((await open(old.code)).id)).items.map((i: any) => i.name)).toEqual(['Pasta']);
+  });
+
+  it('tamamı iade edilen adisyon ve kalem geliş sayılmaz', async () => {
+    const phone = '05553334444';
+    await visit(phone, [{ menuItemId: cake }]);
+    await a.kit.cmd(a.t, await visit(phone, [{ menuItemId: cake }]), { type: 'REFUND', reason: 'Müşteri iade etti' });
+    expect(await usual((await open(phone)).id)).toEqual({ visits: 1, items: [] });
+    const both = await visit(phone, [{ menuItemId: cake }, { menuItemId: tea }]);
+    await a.kit.cmd(a.t, both, { type: 'REFUND', reason: 'Müşteri iade etti', lines: [{ lineId: both.lines.find((l: any) => l.menuItemId === cake).id, quantity: 1 }] });
+    expect(await usual((await open(phone)).id)).toEqual({ visits: 2, items: [] });
+  });
 });

@@ -1728,7 +1728,7 @@ it('sayfalı geçmişte bütün sonuçların ortak para birimi doğrulanmışsa 
 });
 
 describe('müşterinin her zamankileri', () => {
-  it('müşterisi olan adisyonda düğme çıkar, dokununca eklenir; sepetteki ürün önerilmez', async () => {
+  it('müşterisi olan adisyonda düğme çıkar, dokununca eklenir ve yerinde kalır', async () => {
     const s = server();
     const KAHVE = '99999999-9999-4999-8999-999999999991';
     const pkg = pkgOf(METHODS);
@@ -1740,9 +1740,11 @@ describe('müşterinin her zamankileri', () => {
     const api = renderPos(s.routes);
     await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
     const button = await screen.findByRole('button', { name: 'Her zamanki: 2 Kahve' });
-    expect(screen.queryByRole('button', { name: /Her zamanki: 1 Çay/ })).toBeNull();
+    // Sepette olan da yerindedir: düğmeler kaymaz.
+    expect(screen.getByRole('button', { name: 'Her zamanki: 1 Çay' })).toBeVisible();
     await userEvent.click(button);
     await waitFor(() => expect(s.commands.at(-1)?.body).toMatchObject({ type: 'ADD_ITEM', menuItemId: KAHVE, quantity: 2 }));
+    expect(await screen.findByRole('button', { name: 'Her zamanki: 2 Kahve' })).toBeVisible();
     expect(api.find('GET', '/pos/tickets/t1/usual')).toHaveLength(1);
   });
 });

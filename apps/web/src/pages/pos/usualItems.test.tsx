@@ -11,8 +11,8 @@ const item = (id: string, over: object = {}) => ({ id, name: id, price: 100, sal
 const usual = (menuItemId: string, over: Partial<UsualItem> = {}): UsualItem => ({ menuItemId, name: 'eski ad', kind: 'ITEM', unitPrice: 50, configKey: null, quantity: 1, times: 3, children: [], ...over });
 const milk = { id: 'g', name: 'Süt', kind: 'OPTION', minSelect: 0, maxSelect: 1, options: [{ id: 'yulaf', name: 'Yulaf sütü', priceDelta: 0 }] } as unknown as SaleOptionGroup;
 const child = { id: 'c', kind: 'OPTION', name: 'Yulaf sütü', optionId: 'yulaf', unitQuantity: 1, children: [] } as never;
-const of = (list: UsualItem[], menu: SaleItem[], inTicket: { menuItemId: string; configKey: string | null }[] = []) =>
-  usualRounds(list, inTicket, new Map(menu.map((i) => [i.id, i])), new Map([['g', milk]]), null);
+const of = (list: UsualItem[], menu: SaleItem[]) =>
+  usualRounds(list, new Map(menu.map((i) => [i.id, i])), new Map([['g', milk]]), null);
 
 it('seçimiyle ve adediyle eklenir; ad bugünkü menüdendir', () => {
   const [coffee, tea] = of([usual('kahve', { configKey: 'k1', children: [child] }), usual('cay', { quantity: 2 })], [item('kahve', { optionGroups: ['g'], groupIds: ['g'] }), item('cay')]);
@@ -20,26 +20,30 @@ it('seçimiyle ve adediyle eklenir; ad bugünkü menüdendir', () => {
   expect(tea.commands).toEqual([{ type: 'ADD_ITEM', menuItemId: 'cay', quantity: 2 }]);
 });
 
-it('sepetteki, tükenen, menüden ya da seçimi kalkan ve fiyatı elle yazılan ürün çıkmaz', () => {
-  expect(of([usual('cay')], [item('cay')], [{ menuItemId: 'cay', configKey: null }])).toEqual([]);
-  // Aynı ürünün başka seçimlisi sepetteyken her zamanki yine önerilir.
-  expect(of([usual('cay')], [item('cay')], [{ menuItemId: 'cay', configKey: 'k2' }])).toHaveLength(1);
+it('tükenen, menüden ya da seçimi kalkan ve fiyatı elle yazılan ürün çıkmaz', () => {
   expect(of([usual('cay'), usual('yok'), usual('acik'), usual('kahve', { children: [child] })], [item('cay', { soldOut: true }), item('acik', { openPrice: true }), item('kahve')])).toEqual([]);
 });
 
 it('müşteri değişince yeniden sorulur; okunamazsa ve müşteri yokken boştur', async () => {
   const ask = vi.fn((id: string) => (id === 'bozuk' ? Promise.reject(new Error('404')) : Promise.resolve({ visits: 3, items: [usual('cay')] })));
   const api = { usual: ask } as unknown as PosApi;
-  const hook = renderHook(({ t }: { t: { id: string; customerLabel: string | null } | null }) => useUsual(api, t), { initialProps: { t: { id: 'a', customerLabel: 'Ayşe' } as { id: string; customerLabel: string | null } | null } });
+  const hook = renderHook(({ t, saved }: { t: { id: string; customerLabel: string | null } | null; saved?: number }) => useUsual(api, t, saved), {
+    initialProps: { t: { id: 'a', customerLabel: 'Ayşe' } } as { t: { id: string; customerLabel: string | null } | null; saved?: number },
+  });
   await waitFor(() => expect(hook.result.current).toHaveLength(1));
   hook.rerender({ t: { id: 'a', customerLabel: 'Ayşe' } });
   expect(ask).toHaveBeenCalledTimes(1);
+  // Maskesi aynı başka numara yazıldı.
+  hook.rerender({ t: { id: 'a', customerLabel: 'Ayşe' }, saved: 1 });
+  expect(hook.result.current).toEqual([]);
+  await waitFor(() => expect(hook.result.current).toHaveLength(1));
+  ask.mockClear();
   hook.rerender({ t: { id: 'bozuk', customerLabel: 'Ali' } });
   expect(hook.result.current).toEqual([]);
-  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
   hook.rerender({ t: null });
   expect(hook.result.current).toEqual([]);
-  expect(ask).toHaveBeenCalledTimes(2);
+  expect(ask).toHaveBeenCalledTimes(1);
 });
 
 it('düğme ne ekleyeceğini yazar ve sırasını bildirir', async () => {

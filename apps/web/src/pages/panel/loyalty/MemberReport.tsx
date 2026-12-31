@@ -287,7 +287,7 @@ export function MemberReportSection({ period, type, enabled, canFindLost = false
         <>
           <Typography variant="body2" color="text.secondary">{fmtDate(d.from)} – {fmtDate(d.to)}</Typography>
           {lost && <Typography variant="body2">{t('En az üç haftaya yayılan dört ayrı gün gelmiş, sonra kendi sıklığının üç katı kadar gelmemiş üyeler. Her hafta gelen üç hafta, ayda bir gelen üç ay gelmeyince listeye girer.')}</Typography>}
-          {lost && Date.parse(d.to) - Date.parse(d.from) < LOST_ENOUGH_DAYS * 86_400_000 && <Typography variant="body2" color="text.secondary">{t('Seçtiğiniz aralık kısa: seyrek gelen üyeler görünmez. En az {n} gün seçin.', { n: LOST_ENOUGH_DAYS })}</Typography>}
+          {lost && Date.parse(d.to) - Date.parse(d.from) < (LOST_ENOUGH_DAYS - 1) * 86_400_000 && <Typography variant="body2" color="text.secondary">{t('Seçtiğiniz aralık kısa: seyrek gelen üyeler görünmez. En az {n} gün seçin.', { n: LOST_ENOUGH_DAYS })}</Typography>}
           {d.list !== 'all' && period.businessId && !report.isPlaceholderData && <ReachMembers businessId={period.businessId} reason={d.list} total={d.total} filter={filter} />}
           <Grid container spacing={2}>
             {lost && <Grid size={{ xs: 12, sm: 6, md: 3 }}>
