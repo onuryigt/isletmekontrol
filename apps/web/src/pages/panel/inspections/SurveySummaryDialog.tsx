@@ -12,6 +12,7 @@ import type { Form, InspectionBranch } from '../../../lib/inspections';
 import { useAccountQuery } from '../../../lib/queries';
 import { currentLocale, t as translate } from '../../../i18n';
 import { fmtNumber } from '../../../lib/format';
+import { SurveyIssues } from './SurveyIssues';
 
 export interface SurveySummary {
   form: { id: string; name: string };
@@ -67,6 +68,7 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
             </TextField>
           )}
         </Stack>
+        <SurveyIssues formId={form.id} branchId={branchId} />
         <ErrorAlert error={q.error} />
         {q.isPending ? (
           <Loading />

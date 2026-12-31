@@ -22,6 +22,8 @@ export interface QuickTaskProps {
   about?: string;
   /** Görev açıldıktan sonraki adım, ör. devir işini listeden düşürmek; seçim kişide kalır. */
   after?: { label: string; run(): Promise<unknown> };
+  /** Görev bir kayda bağlanacaksa başka adrese gider; `refresh` o kaydı gösteren listelerdir. */
+  send?: { path: string; wrap(task: object): object; refresh: string[] };
 }
 
 const TEAM = 'team';
@@ -44,7 +46,7 @@ export function QuickTaskButton({ onOpen, ...props }: QuickTaskProps & { onOpen?
   </>;
 }
 
-export function QuickTaskDialog({ branchId, after, onClose, ...start }: QuickTaskProps & { onClose(): void }) {
+export function QuickTaskDialog({ branchId, after, send, onClose, ...start }: QuickTaskProps & { onClose(): void }) {
   const id = useId();
   const fullScreen = useMediaQuery((x: Theme) => x.breakpoints.down('sm'));
   const [title, setTitle] = useState(fit(start.title, TITLE_MAX));
@@ -58,7 +60,7 @@ export function QuickTaskDialog({ branchId, after, onClose, ...start }: QuickTas
   const [made, setMade] = useState(false);
   const [followError, setFollowError] = useState<unknown>(null);
   const staff = useBranchStaff(branchId);
-  const save = useAccountMutation((api, body: object) => api.post('/tasks', body), ['tasks']);
+  const save = useAccountMutation((api, body: object) => (send ? api.post(send.path, send.wrap(body)) : api.post('/tasks', body)), ['tasks', ...(send?.refresh ?? [])]);
   const once = useOnce(save);
 
   const submit = (e: FormEvent) => {

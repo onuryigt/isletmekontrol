@@ -1032,6 +1032,7 @@ export const AUDIT_ACTIONS = {
   'pano.birthday_celebrated': 'Doğum günü kutlaması gönderildi',
   // Üstünlük turu (u-personel).
   'inspection.survey_answered': 'Günlük anket dolduruldu',
+  'inspection.survey_task_created': 'Günlük anketten görev açıldı',
   'shift_list.sent': 'Vardiya listesi personele gönderildi',
   // Üstünlük turu (u-kabuk): açamadığı sayfa için hesap sahibinden erişim isteği
   'access.requested': 'Kişi açamadığı sayfa için hesap sahibinden erişim istedi',

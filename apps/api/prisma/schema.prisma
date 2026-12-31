@@ -170,6 +170,7 @@ model Account {
   shiftHandovers          ShiftHandover[]
   shiftHandoverItems      ShiftHandoverItem[]
   shiftHandoverReceipts   ShiftHandoverReceipt[]
+  inspectionSurveyTasks   InspectionSurveyTask[]
   taskRecurrences         TaskRecurrence[]
   taskPhotos              TaskPhoto[]
   taskFiles               TaskFile[]
@@ -1494,6 +1495,7 @@ model Task {
   photos            TaskPhoto[]
   files             TaskFile[]
   inspectionAnswers InspectionAnswer[]
+  surveyTasks       InspectionSurveyTask[]
 
   @@unique([accountId, id])
   /// Bir kural bir gün, bir saat dilimi ve bir kişi için tek görev üretir.
@@ -16106,6 +16108,24 @@ model InspectionSurveyResponse {
   @@unique([formId, membershipId, day])
   @@index([accountId, formId, day])
   @@map("inspection_survey_responses")
+}
+
+/// Günlük ankette tekrar eden soru için açılan görev.
+model InspectionSurveyTask {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  formId     String   @map("form_id") @db.Uuid
+  questionId String   @map("question_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  taskId     String   @map("task_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  task    Task    @relation(fields: [accountId, taskId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, taskId])
+  @@index([accountId, branchId, questionId])
+  @@map("inspection_survey_tasks")
 }
 
 model TrainingSessionAttendee {
