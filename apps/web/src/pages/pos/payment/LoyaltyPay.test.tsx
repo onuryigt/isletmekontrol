@@ -51,6 +51,27 @@ describe('Puan tahsilatı', () => {
       expect(onClose).toHaveBeenCalledOnce();
     } finally { vi.useRealTimers(); }
   });
+  it('açan düğmeye ikinci dokunuş Vazgeç ya da ödeme düğmesine denk gelirse sayılmaz', async () => {
+    vi.useFakeTimers();
+    try {
+      const onClose = vi.fn();
+      const pay = vi.fn().mockResolvedValue(undefined);
+      render(<LoyaltyPay ticketId="tk" customer="Üye" amount={2000} onPay={pay} onClose={onClose} loadQuote={async () => quote} />);
+      await act(async () => {});
+      const tap = async (el: HTMLElement) => { await act(async () => { fireEvent.pointerDown(el); fireEvent.click(el, { detail: 1 }); }); };
+      const cancel = screen.getByRole('button', { name: 'Vazgeç' });
+      expect(submit()).toBeEnabled();
+      await tap(submit());
+      await tap(cancel);
+      expect(pay).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => { vi.advanceTimersByTime(800); });
+      await tap(submit());
+      expect(pay).toHaveBeenCalledOnce();
+      await tap(cancel);
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
   it('yenilenen kalan tutar aşılamaz', async () => {
     mount(async () => ({ ...quote, remaining: 500, suggestedAmount: 500 }));
     await waitFor(() => expect(submit()).toBeEnabled());

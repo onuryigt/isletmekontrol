@@ -182,7 +182,8 @@ export function LoyaltyPay({
             mode="numeric" autoComplete="one-time-code"
           />
           {error && <Alert severity="error">{error}</Alert>}
-          <Stack direction="row" spacing={1}>
+          {/* Telefonda açan düğmenin yerine bu ikisi gelir. Klavyeyle basış (detail 0) bekletilmez. */}
+          <Stack direction="row" spacing={1} onClickCapture={(e) => { if (e.detail > 0 && !guard.accepts(e)) { e.preventDefault(); e.stopPropagation(); } }}>
             <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }}>
               {tr('Vazgeç', 'Cancel')}
             </Button>
