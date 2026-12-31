@@ -5,6 +5,7 @@ import InsightsIcon from '@mui/icons-material/InsightsOutlined';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import AddToHomeScreenIcon from '@mui/icons-material/AddToHomeScreen';
+import SyncAltIcon from '@mui/icons-material/SyncAlt';
 import AssignmentIcon from '@mui/icons-material/AssignmentTurnedIn';
 import ChecklistRtlIcon from '@mui/icons-material/ChecklistRtl';
 import BeachAccessIcon from '@mui/icons-material/BeachAccess';
@@ -42,6 +43,7 @@ import { useAvailableOpenShifts, useBranches, useBusinesses, useMyAckDocuments }
 import { MY_TRAINING_PATH, useMyTraining } from '../../lib/training';
 import { useAccess, useSession } from '../../lib/session';
 import { ColorModeButton } from '../../components/ColorModeButton';
+import { useHandoverSummary } from './HandoverBoard';
 import { StaffLanguageMenu } from '../../components/shell/StaffLanguage';
 import { NotificationBell } from '../../components/NotificationBell';
 import { StatusBadge } from '../../components/ui';
@@ -71,6 +73,7 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'openShifts', title: tx('Açık vardiyalar'), text: tx('Boş vardiyalara başvurun.'), icon: <EventAvailableIcon />, permission: 'SHIFT_VIEW', to: '/m/acik-vardiyalar' },
   { key: 'availability', title: tx('Müsaitliğim'), text: tx('Hangi gün ve saatlerde çalışabileceğinizi bildirin.'), icon: <EventBusyIcon />, permission: 'SHIFT_VIEW', to: '/m/musaitlik' },
   { key: 'tasks', title: tx('Görevlerim'), text: tx('Size verilen işler ve kontrol listeleri.'), icon: <AssignmentIcon />, permission: 'TASK_VIEW', to: '/m/gorevler' },
+  { key: 'handover', title: tx('Devir notları'), text: tx('Yarım kalan işleri bırakın, önceki vardiyanınkileri görün.'), icon: <SyncAltIcon />, permission: 'TASK_VIEW', to: '/m/devir' },
   { key: 'leave', title: tx('İzin talebi'), text: tx('Yıllık izin veya mazeret izni isteyin.'), icon: <BeachAccessIcon />, permission: 'LEAVE_REQUEST', to: '/m/izin' },
   { key: 'count', title: tx('Gün sonu sayım'), text: tx('Kasayı ve ürünleri sayıp girin.'), icon: <FactCheckIcon />, permission: 'COUNT_SUBMIT', to: '/m/sayim' },
   // Kapanış formu panelde açılır; dar ekranda tam ekran çalışır (47. aşama).
@@ -110,6 +113,7 @@ export function StaffHome() {
   const cards = visibleCards(access);
   const openShifts = useAvailableOpenShifts(can(access, 'SHIFT_VIEW'));
   const openCount = openShiftCount(openShifts.data);
+  const handover = useHandoverSummary(can(access, 'TASK_VIEW')).data;
   // Belgelerim (45. aşama): kişiye sunulan belge varsa görünür; izin istemez.
   const myDocs = useMyAckDocuments();
   // Eğitimlerim (kapanış turu): kişiye atanmış kurs ya da sertifika varsa kart görünür.
@@ -276,13 +280,16 @@ export function StaffHome() {
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
             {cards.map((c) => (
               <Card key={c.key} component="section" aria-label={translate(c.title)}>
-                <CardActionArea onClick={() => navigate(c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                  <IconBox>{c.icon}</IconBox>
+                <CardActionArea onClick={() => navigate(c.key === 'handover' && handover?.branchId ? `${c.to}?sube=${handover.branchId}` : c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                  <Stack direction="row" sx={{ width: '100%', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <IconBox>{c.icon}</IconBox>
+                    {c.key === 'handover' && !!handover?.fresh && <StatusBadge status="info" label={translate('Yeni')} />}
+                  </Stack>
                   <Typography fontWeight={600} sx={{ mt: 1.5 }}>
                     {translate(c.title)}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {c.key === 'openShifts' && openCount > 0 ? translate('{openCount} vardiya başvuruya açık.', { openCount }) : translate(c.text)}
+                    {c.key === 'openShifts' && openCount > 0 ? translate('{openCount} vardiya başvuruya açık.', { openCount }) : c.key === 'handover' && handover?.open ? translate('{n} bitmeyen iş var.', { n: handover.open }) : translate(c.text)}
                   </Typography>
                 </CardActionArea>
               </Card>

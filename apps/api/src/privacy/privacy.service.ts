@@ -307,6 +307,13 @@ export class PrivacyService {
             select: { readAt: true, createdAt: true, announcement: { select: { title: true, body: true, sentAt: true, createdByName: true } } },
             orderBy: { createdAt: 'asc' },
           });
+          // Yazdığı ve devraldığı vardiya devirleri.
+          const shiftHandovers = await tx.shiftHandover.findMany({
+            where: { createdById: userId },
+            select: { note: true, createdAt: true, withdrawnAt: true, branch: { select: { name: true } }, items: { select: { text: true, urgent: true, doneAt: true }, orderBy: { position: 'asc' } } },
+            orderBy: { createdAt: 'asc' },
+          });
+          const shiftHandoverReceipts = await tx.shiftHandoverReceipt.findMany({ where: { userId }, select: { receivedAt: true, handover: { select: { createdAt: true, branch: { select: { name: true } } } } }, orderBy: { receivedAt: 'asc' } });
           // Yüz yüze eğitimleri (puanıyla) ve şube adına açtığı denetim itirazları.
           const trainingSessions = await ownTrainingSessions(tx, mid);
           const inspectionAppeals = await tx.inspectionAppeal.findMany({
@@ -336,6 +343,8 @@ export class PrivacyService {
             // Kişisel dışa aktarma üyelik kapandıktan sonra da açıktır. Şube cirosunu taşıma.
             notifications: notifications.map(n => n.kind === BRIEF_KIND ? { ...n, title: BRIEF_KIND, body: null } : n),
             announcements,
+            shiftHandovers,
+            shiftHandoverReceipts,
             trainingSessions,
             inspectionAppeals,
             inspectionResponses,
@@ -499,6 +508,7 @@ export class PrivacyService {
       // Zamanlanmış bildirimler ve duyurular (42. aşama). Görsellerin kendisi dökümde yer almaz.
       const reminderPolicies = await tx.reminderPolicy.findMany({ orderBy: { createdAt: 'asc' } });
       const scheduledNoticeLogs = await tx.scheduledNoticeLog.findMany({ orderBy: { createdAt: 'asc' } });
+      const shiftHandovers = await tx.shiftHandover.findMany({ include: { items: { orderBy: { position: 'asc' } }, receipts: { orderBy: { receivedAt: 'asc' } } }, orderBy: { createdAt: 'asc' } });
       const announcements = await tx.announcement.findMany({ omit: { imageKey: true }, orderBy: { createdAt: 'asc' } });
       const announcementRecipients = await tx.announcementRecipient.findMany({ orderBy: { createdAt: 'asc' } });
       const announcementTemplates = await tx.announcementTemplate.findMany({ omit: { imageKey: true }, orderBy: { createdAt: 'asc' } });
@@ -602,6 +612,7 @@ export class PrivacyService {
         scheduledNoticeLogs,
         announcements,
         announcementRecipients,
+        shiftHandovers,
         announcementTemplates,
         tasks,
         taskRecurrences,

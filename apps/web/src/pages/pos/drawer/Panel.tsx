@@ -17,6 +17,7 @@ import { OpenList, Report, Result, wrap } from './Report';
 import { OpeningDifference } from './CountSummary';
 import { ReopenedDays } from './ReopenedDays';
 import { DrawerHistory } from './DrawerHistory';
+import { TillWhyButton } from '../../panel/pos/cash/TillWhy';
 import { TillsSection } from '../../panel/pos/TillsSection';
 import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
 
@@ -206,6 +207,7 @@ export default function DrawerPanel() {
           </Box>)}
           {s.snapshot?.receipts === 0 && <Chip label={translate('Satış yapılmadı')} />}
           {s.snapshot && canAny(access, CLOSING_READERS) && <ClosingLink branchId={item.branchId} businessDate={s.businessDate} />}
+          {s.snapshot && <TillWhyButton branchId={item.branchId} sessionId={s.id} currency={data.stats.currency ?? ''} tz={data.stats.timezone} diff={s.snapshot.diff}/>}
           {s.snapshot && <Result currency={data.stats.currency ?? ''} data={s.snapshot} retry={data.manage ? () => save('z',s.id) : undefined}/>}
         </Card>)}
         {canAny(access, CLOSING_READERS) && <Button href={'/panel/finans/kasa-kapanisi?sube=' + item.branchId + '&gun=' + data.stats.day}>{translate('Finans kapanışını aç')}</Button>}

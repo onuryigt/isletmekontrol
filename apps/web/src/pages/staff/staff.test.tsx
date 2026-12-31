@@ -7,7 +7,7 @@ import { visibleCards } from './StaffHome';
 
 describe('personel mobil görünümü (V1)', () => {
   it('kartlar rolün izinlerine göre gösterilir', () => {
-    expect(visibleCards(staffAccess()).map((c) => c.key)).toEqual(['attendance', 'shift', 'openShifts', 'availability', 'tasks', 'leave']);
+    expect(visibleCards(staffAccess()).map((c) => c.key)).toEqual(['attendance', 'shift', 'openShifts', 'availability', 'tasks', 'handover', 'leave']);
     const access = staffAccess();
     delete access.permissions.TASK_VIEW;
     delete access.permissions.LEAVE_REQUEST;

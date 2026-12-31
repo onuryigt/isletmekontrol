@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsISO8601,
   IsInt,
   IsNumber,
   IsObject,
@@ -238,6 +239,9 @@ export class MovementQueryDto extends RangeQueryDto {
   @IsArray()
   @IsIn(MOVEMENT_TYPE_KEYS, { each: true })
   types?: MovementType[];
+  /** Deftere yazılma anı: `writtenFrom`'dan sonra, `writtenTo` dahil. Sayım farkı kendi aralığını böyle açar. */
+  @IsOptional() @IsISO8601({ strict: true }) writtenFrom?: string;
+  @IsOptional() @IsISO8601({ strict: true }) writtenTo?: string;
   @IsOptional() @IsString() @Length(1, 80) q?: string;
 }
 

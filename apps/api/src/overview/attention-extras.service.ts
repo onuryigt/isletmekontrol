@@ -32,7 +32,7 @@ export class AttentionExtrasService {
   ) {}
 
   async items(access: Access, q: { branchId?: string; detail?: boolean }, now: Date): Promise<AttentionItem[]> {
-    const parts = await Promise.all([this.stockCritical(access, q, now), this.invoiceItems(access, q, now), this.posStale(access, q, now),
+    const parts = await Promise.all([this.stockCritical(access, q, now), this.invoiceItems(access, q, now), this.posStale(access, q, now), this.handovers(access, q, now),
       ...(q.detail ? [this.cancelled(access, q, now), this.recipeUnits(access, q, now)] : [])]);
     if (this.manager(access, 'POS_REPORTS_VIEW')) parts.push(await this.safe<AttentionItem[]>('Kasa', () => this.db.run(access, async tx => {
       const out: AttentionItem[] = [];
@@ -169,6 +169,39 @@ export class AttentionExtrasService {
   }
 
   /** Gecikme süresi tanımlı kaynaklardan sınırın iki katı süredir veri gelmeyen ya da çekmesi hata veren. */
+  /** Vardiyadan vardiyaya geçip bir gündür bitmeyen işler; şube başına tek satır. */
+  private async handovers(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
+    if (!this.manager(access, 'TASK_MANAGE')) return [];
+    return this.safe('Devir notu', () =>
+      this.db.run(access, async (tx) => {
+        const where = access.branchWhere('TASK_MANAGE');
+        if (!where) return [];
+        const rows = await tx.shiftHandoverItem.findMany({
+          where: {
+            doneAt: null,
+            handover: {
+              withdrawnAt: null, createdAt: { lte: new Date(now.getTime() - 86_400_000) },
+              branch: { AND: [where, { archivedAt: null }, ...(q.branchId ? [{ id: q.branchId }] : [])] },
+            },
+          },
+          select: { text: true, urgent: true, handover: { select: { createdAt: true, branch: { select: { id: true, name: true } } } } },
+          orderBy: [{ urgent: 'desc' }, { handover: { createdAt: 'asc' } }, { position: 'asc' }],
+          take: 1000,
+        });
+        const out = new Map<string, AttentionItem>();
+        for (const { text, urgent, handover: { createdAt, branch } } of rows) {
+          const known = out.get(branch.id);
+          if (known) known.data.count = Number(known.data.count) + 1;
+          else out.set(branch.id, {
+            id: `HANDOVER_OPEN:${branch.id}`, kind: 'HANDOVER_OPEN', severity: urgent ? 'critical' : 'warning',
+            branchId: branch.id, branchName: branch.name, at: createdAt.toISOString(), link: `/panel/vardiya-devri?sube=${branch.id}`,
+            data: { count: 1, first: text, days: Math.floor((now.getTime() - createdAt.getTime()) / 86_400_000) },
+          });
+        }
+        return [...out.values()];
+      }), []);
+  }
+
   private async posStale(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
     if (!this.manager(access, 'SALES_VIEW')) return [];
     return this.safe('Kasa', () =>

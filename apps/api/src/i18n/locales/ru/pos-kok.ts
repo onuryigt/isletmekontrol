@@ -1194,6 +1194,7 @@ const sozluk: Record<string, string> = {
   "Tutar değişmiş: ekranda {expected}, şimdi {amount}.": "Сумма изменилась: на экране {expected}, сейчас {amount}.",
   "Ekrandaki tutar yalnız kesintide yapılan indirim, ikram, iptal ve zayide gönderilir.": "Сумма с экрана отправляется только для скидки, угощения, отмены и списания во время сбоя связи.",
   "Bu işletmede kesintide indirim, ikram ve iptal kapalı.": "Скидки, угощения и отмены при сбое связи отключены для этого заведения.",
+  'Bu kasanın sayımı bulunamadı.': 'Пересчёт этой кассы не найден.',
 };
 
 export default sozluk;

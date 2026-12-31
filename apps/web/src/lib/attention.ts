@@ -162,6 +162,14 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
         action: t('Kaynağı kontrol et'),
       };
     }
+    case 'HANDOVER_OPEN': {
+      const count = num(d.count);
+      const v = { is: str(d.first) ?? '', gun: num(d.days), n: count - 1 };
+      return {
+        text: count > 1 ? t('{gun} gündür bitmeyen devir işi: {is}; {n} iş daha var', v) : t('{gun} gündür bitmeyen devir işi: {is}', v),
+        action: t('Devir notlarını aç'),
+      };
+    }
     default:
       return { text: t('Kontrol edilmesi gereken bir kayıt var'), action: t('Aç') };
   }

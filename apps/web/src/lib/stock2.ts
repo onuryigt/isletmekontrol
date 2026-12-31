@@ -401,6 +401,37 @@ export interface CountLine {
   recountedByName?: string | null;
 }
 
+export type CountWhyGroup = 'PURCHASE' | 'SALE' | 'WASTE' | 'TRANSFER' | 'PRODUCTION' | 'ADJUSTMENT' | 'COUNT' | 'OTHER';
+export interface CountWhyMovement { id: string; type: string; typeLabel: string; quantity: number; businessDate: string; createdAt: string; createdByName: string }
+/** Sayım farkının nedeni (docs/sozlesme/sayim-farki-nedeni.md). `start` ile grupların toplamı `expected` olur. */
+export interface CountWhy {
+  countId: string;
+  productId: string;
+  productName: string;
+  unit: string;
+  status: CountStatus;
+  warehouseId: string;
+  branchId: string;
+  at: string;
+  counted: number | null;
+  expected: number;
+  diff: number | null;
+  diffAmount: number | null;
+  since: { countId: string; countDate: string; at: string } | null;
+  start: number;
+  groups: { key: CountWhyGroup; quantity: number; records: number; from: string | null; to: string | null; types: string[] }[];
+  late: { quantity: number; items: CountWhyMovement[] };
+  unexplained: number | null;
+  hints: {
+    sameDay: CountWhyMovement[];
+    equal: CountWhyMovement[];
+    inTransit: { transferId: string; documentNo: string; quantity: number }[];
+    otherWarehouses: { countId: string; warehouseName: string; countDate: string; diff: number }[];
+    unit: { entered: number; enteredUnit: string; unit: string } | null;
+  };
+  history: { countId: string; countDate: string; counted: number | null; diff: number | null }[];
+}
+
 export interface CountDetail {
   pendingCountId?: string | null;
   id: string;
@@ -829,6 +860,7 @@ export const STOCK2_INVALIDATE = [
   'stock-sale-syncs',
   'stock-counts',
   'stock-count',
+  'stock-count-why',
   'stock-count-check',
   'stock-transfers',
   'stock-transfer',
@@ -867,6 +899,7 @@ export const useSaleSyncs = (f: { businessId?: string; branchId?: string; status
 export const useCounts = (f: { branchId?: string; warehouseId?: string; status?: string; archived?: boolean; from?: string; to?: string }) =>
   useQ<CountList>('stock-counts', `/stock/counts${stockQs(f)}`, true, true);
 export const useCount = (id: string | undefined) => useQ<CountDetail>('stock-count', `/stock/counts/${id}`, !!id);
+export const useCountWhy = (countId: string, productId: string) => useQ<CountWhy>('stock-count-why', `/stock/counts/${countId}/lines/${productId}/why`);
 export const useCountCheck = (f: { branchId?: string; date: string; warehouseId?: string; q?: string }) => useQ<CountCheck>('stock-count-check', `/stock/counts/check${stockQs(f)}`, !!f.branchId && !!f.date);
 export const useTransfers = (f: { branchId?: string; warehouseId?: string; direction?: string; status?: string; q?: string; from?: string; to?: string; groupByProduct?: boolean; includePreparing?: boolean; late?: boolean; decision?: string }, enabled = true) =>
   useQ<TransferList>('stock-transfers', `/stock/transfers${stockQs(f)}`, enabled, true);

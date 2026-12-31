@@ -89,6 +89,9 @@ export class DrawerPanelController {
   @Get(':id') @RequirePermission('POS_REPORTS_VIEW')
   panel(@CurrentAccess() a: Access, @Id() id: string, @Query() q: ReportFilter) { return this.service.panel(a, id, q); }
 
+  @Get(':id/sessions/:sessionId/why') @RequirePermission('POS_REPORTS_VIEW')
+  why(@CurrentAccess() a: Access, @Id() id: string, @Param('sessionId', new ParseUUIDPipe()) sessionId: string) { return this.service.why(a, id, sessionId); }
+
   @Post(':id/sessions/:sessionId/z') @HttpCode(200) @RequirePermission('POS_MANAGE')
   retryZ(@CurrentAccess() a: Access, @Id() id: string, @Param('sessionId', new ParseUUIDPipe()) sessionId: string) {
     return this.service.retryZ(a, id, sessionId);

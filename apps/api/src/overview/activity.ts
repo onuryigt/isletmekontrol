@@ -35,7 +35,7 @@ export const ACTIVITY_CATEGORIES: ActivityCategory[] = [
     prefixes: ['attendance', 'attendance_break', 'attendance_policy', 'break_rule', 'break_type', 'break_allowance', 'overtime', 'kiosk', 'operational_request', 'department'],
   },
   { key: 'leaves', label: 'İzin', permissions: ['LEAVE_APPROVE', 'LEAVE_MANAGE'], prefixes: ['leave', 'weekly_off', 'work_condition'] },
-  { key: 'tasks', label: 'Görevler', permissions: ['TASK_VIEW', 'TASK_MANAGE'], prefixes: ['task'] },
+  { key: 'tasks', label: 'Görevler', permissions: ['TASK_VIEW', 'TASK_MANAGE'], prefixes: ['task', 'shift_handover'] },
   { key: 'counts', label: 'Sayım', permissions: ['COUNT_MANAGE'], prefixes: ['count', 'count_template'] },
   { key: 'sales', label: 'Satış ve kasa bağlantısı', permissions: ['SALES_VIEW', 'SALES_MANAGE', 'POS_HUB_MANAGE'], prefixes: ['sales', 'pos'] },
   { key: 'finance', label: 'Gider, kasa ve cari', permissions: ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'], prefixes: ['finance', 'ledger'] },
