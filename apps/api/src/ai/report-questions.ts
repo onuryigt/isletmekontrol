@@ -161,6 +161,13 @@ export const REPORT_RULES: ReportRule[] = [
     words: only('neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|net|tahmini|boyle|kadar|ama|halde|ragmen|kazanc\\w*', PROFIT, WHY_CHANGED, SOLD, CHANGED),
   },
   {
+    // Tek kişinin ücreti, maaş ödemesi ve şube sıralaması başka sorudur. Bugün giriş-çıkış bitmeden karşılaştırılmaz.
+    key: 'labor_cost', period: MONTH, first: true, compares: true,
+    all: [new RegExp(`\\b(?:personel|calisan|isci|eleman)(?:in|ler|lerin|imiz|imizin)? (?:maliyet|gider|masraf)\\w*|\\biscilik\\b`)],
+    not: new RegExp(`${PROFIT}|\\b(?:urun|menu|recete|kategori|garson|kisi|hangi|gunler|maas|avans|prim|sube(?=l[ae]r))\\w*`),
+    words: only('personel|calisan\\w*|isci\\w*|eleman\\w*|maliyet\\w*|gider\\w*|masraf\\w*|neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|boyle|kadar|ciro(?:ya|ma|muza|nun)?', WHY_CHANGED, CHANGED),
+  },
+  {
     key: 'branch_profit', period: MONTH, first: true, byBranch: true, months: true, compares: true,
     all: [new RegExp(PROFIT), PER_BRANCH],
     not: new RegExp(`${REASON.source}|${EXPENSE.source}|\\b(?:marj|brut|karlilik|karlilig|urun|menu|recete|kategori|garson|personel|kisi|saat|gunler|masa|isletmel)\\w*|\\bkar (?:pay|yag|topu|tatil|lasti)\\w*`),

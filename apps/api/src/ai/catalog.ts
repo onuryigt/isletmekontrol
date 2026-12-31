@@ -193,6 +193,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     personal: true,
   },
   {
+    key: 'labor_cost',
+    question: 'Bu ay personel maliyeti ne kadar, neden değişti?',
+    description: 'Giriş-çıkış ve ücretlerden personel maliyeti, ciroya oranı ve önceki döneme göre farkın nedeni: çalışma süresi, saat ücreti, başlayan ve çalışmayan kişiler. Kişi adı ve ücreti yazılmaz. Dönem verilmezse bu ay.',
+    category: 'STAFF',
+    match: [],
+    period: true,
+  },
+  {
     key: 'staff_demographics',
     question: 'Personelin yaş, cinsiyet ve kıdem dağılımı nasıl?',
     description: 'Bugünkü kadronun yaş bandı, cinsiyet, medeni durum, eğitim, kıdem ve rol dağılımı; yalnız toplu sayılar, küçük gruplar gizlenir.',
@@ -616,6 +624,7 @@ const FOLLOW_UPS: Record<string, string[]> = {
   staff_demographics: ['staff_hours', 'working_now', 'staff_sales'],
   staff_purchases: ['critical_stock', 'menu_suggestions'],
   staff_breaks: ['late_today', 'working_now'],
+  labor_cost: ['staff_hours', 'net_profit', 'profit_why'],
   income_expense: ['net_profit', 'expenses_month'],
   net_profit: ['profit_why', 'branch_profit', 'break_even'],
   break_even: ['net_profit', 'expenses_month', 'income_expense'],

@@ -369,6 +369,19 @@ export class LaborReportService {
     });
   }
 
+  /** Verilen iki dönemin farkı; asistanın "personel maliyeti neden arttı" yanıtı (labor-why.ts). */
+  async compare(access: Access, q: Pick<LaborReportQuery, 'businessId' | 'branchId'>, before: { from: string; to: string }, after: { from: string; to: string }, now = new Date()) {
+    const read = (r: { from: string; to: string }) => this.report(access, { ...q, from: r.from, to: r.to, groupBy: 'month' }, now);
+    const [old, current] = [await read(before), await read(after)];
+    const none = { cost: 0, minutes: 0 };
+    const side = (r: typeof old, id: string) => r.people.find((p) => p.membershipId === id) ?? none;
+    const names = new Map([...old.people, ...current.people].map((p) => [p.membershipId, p.personName]));
+    const pick = ({ cost, minutes }: { cost: number; minutes: number }) => ({ cost, minutes });
+    const people = [...names].map(([membershipId, personName]) => ({ membershipId, personName, before: pick(side(old, membershipId)), after: pick(side(current, membershipId)) }));
+    const missing = new Set([...old.missingRates, ...current.missingRates].map((m) => m.membershipId)).size;
+    return { ...laborWhy({ before: old.total, after: current.total, people }), before: old.total, after: current.total, missing };
+  }
+
   csv(r: Awaited<ReturnType<LaborReportService['report']>>, by: 'branch' | 'person', lang: Lang = 'tr'): CsvResult {
     const tl = (k: number | null) => (k === null ? null : Math.round(k) / 100);
     const hours = (m: number) => Math.round((m / 60) * 100) / 100;

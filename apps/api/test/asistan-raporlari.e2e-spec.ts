@@ -375,6 +375,20 @@ describe('asistan rapor yanıtları', () => {
     expect((await ask('Hangi şube zarar ediyor?', bare)).table ?? null).toBeNull();
   });
 
+  it('personel maliyeti ve nedeni Personel maliyeti sayfasıyla aynıdır; kişi adı yazılmaz, ücret izni aranır', async () => {
+    const a = await ask('Bu ay personel maliyeti neden değişti?');
+    expect(a.intent).toBe('labor_cost');
+    const now = (await panel('/reports/labor-cost', { ...DECEMBER, groupBy: 'month' })) as any;
+    const old = (await panel('/reports/labor-cost', { ...PREVIOUS, groupBy: 'month' })) as any;
+    expect(a.table.columns).toEqual(['Konu', 'Önce', 'Şimdi', 'Fark']);
+    expect(a.table.rows[0].slice(0, 3)).toEqual(['Personel maliyeti', tl(old.total.cost), tl(now.total.cost)]);
+    expect(a.table.rows[1].slice(0, 3)).toEqual(['Çalışılan süre', hoursText(old.total.minutes), hoursText(now.total.minutes)]);
+    expect(a.content).toContain(`Personel maliyeti ${tl(now.total.cost)}.`);
+    expect(now.missingRates.length > 0).toBe(a.content.includes('ücreti girilmediği için'));
+    expect(JSON.stringify(a)).not.toMatch(/Ayşe|Burak/);
+    expect((await ask('Bu ay personel maliyeti neden değişti?', narrow)).table ?? null).toBeNull();
+  });
+
   it('mola süreleri mola ekranıyla aynıdır; adlar yalnız tablodadır', async () => {
     const a = await ask('Bu ay kim ne kadar mola yaptı?');
     expect(a.intent).toBe('staff_breaks');
@@ -999,8 +1013,11 @@ describe('asistan rapor yanıtları', () => {
 
   it('dış bağlantıya Personel grubu verilmediyse personel maliyeti net kâr yanıtına girmez', async () => {
     const call = async (categories: string[], name = 'net_profit') => {
-      const { token } = (await api().post('/ai/connections').send({ name: `Kâr ${name} ${categories.join()}`, days: 30, categories }).expect(201)).body;
-      return (await request(app.getHttpServer()).post('/mcp').set('Authorization', `Bearer ${token}`).send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }).expect(200)).body.result.structuredContent;
+      const { connection, token } = (await api().post('/ai/connections').send({ name: `Kâr ${name} ${categories.join()}`, days: 30, categories }).expect(201)).body;
+      const out = (await request(app.getHttpServer()).post('/mcp').set('Authorization', `Bearer ${token}`).send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }).expect(200)).body.result.structuredContent;
+      // Açık bağlantı sayısı sınırlıdır.
+      await api().post(`/ai/connections/${connection.id}/revoke`).expect(200);
+      return out;
     };
     const finance = await call(['FINANCE']);
     expect(finance.text).toContain('Personel maliyeti, bu bağlantının izinli grupları dışında');
@@ -1023,6 +1040,11 @@ describe('asistan rapor yanıtları', () => {
     expect(need.data.results[0].staffStatus).toBe('EXCLUDED');
     expect(secretScan(need)).not.toMatch(/7500|75,00/);
     expect((await call(['FINANCE', 'STAFF'], 'profit_why')).data.results[0]).toMatchObject({ profit: 57_500 });
+    // Satış grubu verilmemiş bağlantı personel maliyetini alır, ciroya oranını almaz.
+    const labor = (await call(['STAFF'], 'labor_cost')).data.results[0];
+    expect(labor.cost).toBeGreaterThan(0);
+    expect(labor.ratioPct).toBeNull();
+    expect((await call(['STAFF', 'SALES'], 'labor_cost')).data.results[0].ratioPct).toBeGreaterThan(0);
   });
 
   it('görülmeyen şubenin adı gündelik bir sözcükse de başka şubenin rakamı verilmez', async () => {

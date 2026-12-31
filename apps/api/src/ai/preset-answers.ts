@@ -26,11 +26,14 @@ import { profitWhyRange } from '../finance/profit-why';
 import type { WhyChange, RevenueWhyService } from '../sales/revenue-why.service';
 import type { LoyaltyService } from '../loyalty/loyalty.service';
 import { activeMembers, appProducts, dailyFigures, paymentSummary, sumFigures } from '../mobile-app/mobile-reports';
+import type { LaborReportService } from '../payroll/labor-report.service';
+import { hourlyCost } from '../payroll/labor-why';
+import { MAX_REPORT_DAYS } from '../reports/period';
 import type { WorkingHoursService } from '../workforce/working-hours.service';
 import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
 import type { ToolSource } from './tools';
 
-export type ReportPermission = 'LOYALTY_MANAGE' | 'POS_REPORTS_VIEW' | 'REPORT_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW' | 'PERSONNEL_VIEW' | 'STOCK_VIEW';
+export type ReportPermission = 'LOYALTY_MANAGE' | 'POS_REPORTS_VIEW' | 'REPORT_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW' | 'PAYROLL_VIEW' | 'PERSONNEL_VIEW' | 'STOCK_VIEW';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const PRESET_PERMISSION: Record<string, ReportPermission> = {
@@ -50,6 +53,7 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   weekly_deviations: 'SALES_VIEW',
   staff_products: 'SALES_VIEW',
   staff_hours: 'REPORT_VIEW',
+  labor_cost: 'PAYROLL_VIEW',
   discounts: 'SALES_VIEW',
   cash_out: 'POS_REPORTS_VIEW',
   daily_sales: 'SALES_VIEW',
@@ -75,6 +79,8 @@ export interface PresetKit {
   branchProfit: (s: Scope, spread: boolean) => ReturnType<FinanceReportsService['profitBranches']>;
   /** Bu ayın başabaş cirosu; paneldeki kartla aynı hesap. */
   breakEven: (s: Scope) => ReturnType<FinanceReportsService['breakEven']>;
+  /** Personel maliyeti ve verilen dönemle farkı; Personel maliyeti sayfasıyla aynı hesap. */
+  laborCost: (s: Scope, before: DayRange) => ReturnType<LaborReportService['compare']>;
   /** Finans raporları sayfası. */
   financeLink: (tab: string) => ToolSource;
   loyalty: (q: TransactionQueryDto) => ReturnType<LoyaltyService['transactions']>;
@@ -576,6 +582,53 @@ const staffHours: Run = async (kit, ctx) => {
 };
 const HOURS_ROWS = 50;
 
+const LABOR_EFFECT = {
+  hours: 'Çalışma süresinin etkisi', rate: 'Saat ücretinin etkisi', started: 'Bu dönemde çalışmaya başlayanlar', absent: 'Bu dönemde hiç çalışmayanlar',
+  rateGap: 'Ücreti bir dönemde eksik olanlar', hidden: 'Ücretini göremediğiniz kişiler',
+};
+
+/** Kişi adı ve ücreti yazılmaz; ayrıntı Personel maliyeti sayfasındadır. */
+const laborCost: Run = async (kit, ctx) => {
+  const { from, to, running } = ctx.period;
+  if (spanDays(ctx.period) > MAX_REPORT_DAYS) return refuse(say('Personel maliyeti en fazla {n} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.', { n: MAX_REPORT_DAYS }));
+  const previous = profitWhyRange(from, to, 'previous');
+  const span = rangeText(previous);
+  // Ciro ayrı bir bağlantı grubudur; izinsiz bağlantıya oranı da verilmez.
+  const sales = !ctx.categories.length || ctx.categories.includes('SALES');
+  const sources = [{ label: say('Personel maliyeti'), path: '/panel/personel-maliyeti' }];
+  const note = running ? say('Bugün henüz bitmedi; açık giriş-çıkış kayıtları şu ana kadar sayıldı.') : undefined;
+  return kit.collect([say('Konu'), say('Önce'), say('Şimdi'), say('Fark')], sources, { idle: 'finance', range: { from: previous.from, to }, note }, async (s, fmt) => {
+    // Personel maliyeti raporu arşivdeki şubeleri okumaz.
+    if (!ctx.branches.some((b) => b.active && (!s.q.businessId || b.businessId === s.q.businessId))) return { text: say('arşivdeki şubenin personel maliyeti raporda yok.'), rows: [], data: { archived: true } };
+    const w = await kit.laborCost(s, previous);
+    const { before, after, diff } = w;
+    const ratio = sales ? { before: before.ratio, after: after.ratio } : { before: null, after: null };
+    const data = { cost: after.cost, previousCost: before.cost, diff, previousFrom: previous.from, previousTo: previous.to, minutes: after.minutes, previousMinutes: before.minutes, ratioPct: ratio.after, previousRatioPct: ratio.before, effects: w.effects, missingRates: w.missing };
+    if (!after.minutes && !before.minutes) return { text: say('bu dönemde ve karşılaştırılan dönemde ({span}) giriş-çıkış kaydı yok.', { span }), rows: [], data };
+    const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+    const pct = before.cost > 0 ? change(after.cost, before.cost) : null;
+    const head = { after: fmt(after.cost), before: fmt(before.cost), span, diff: fmt(Math.abs(diff)), pct: pct === null ? '' : ` (${signedPct(pct)})` };
+    const share = (n: number | null) => (n === null ? '—' : pctText(n));
+    const hourly = (c: { cost: number; minutes: number }) => (c.minutes ? fmt(hourlyCost(c)) : '—');
+    return {
+      text: [
+        say(diff < 0 ? 'Personel maliyeti {after}. Karşılaştırılan dönemde ({span}) {before} idi, {diff} azaldı{pct}.' : diff > 0 ? 'Personel maliyeti {after}. Karşılaştırılan dönemde ({span}) {before} idi, {diff} arttı{pct}.' : 'Personel maliyeti {after}. Karşılaştırılan dönemde de ({span}) aynıydı.', head),
+        ...(ratio.after === null ? [] : [ratio.before === null ? say('Ciroya oranı {oran}.', { oran: pctText(ratio.after) }) : say('Ciroya oranı {oran}; önce {eski} idi.', { oran: pctText(ratio.after), eski: pctText(ratio.before) })]),
+        ...w.effects.map((e) => `${say(LABOR_EFFECT[e.key])}: ${signed(e.effect)}.`),
+        ...(w.missing ? [say('{n} kişinin ücreti girilmediği için maliyeti hesapta yok.', { n: nf(w.missing) })] : []),
+      ].join(' '),
+      rows: [
+        [say('Personel maliyeti'), fmt(before.cost), fmt(after.cost), signed(diff)],
+        [say('Çalışılan süre'), hoursText(before.minutes), hoursText(after.minutes), signedHours(after.minutes - before.minutes)],
+        [say('Saat başı maliyet'), hourly(before), hourly(after), before.minutes && after.minutes ? signed(hourlyCost(after) - hourlyCost(before)) : '—'],
+        ...(sales ? [[say('Ciroya oranı'), share(ratio.before), share(ratio.after), '—']] : []),
+        ...w.effects.map((e): Cell[] => [say(LABOR_EFFECT[e.key]), '—', '—', signed(e.effect)]),
+      ],
+      data,
+    };
+  });
+};
+
 // ---- Operasyon ----
 
 /** Günün net cirosu, önceki haftanın aynı gününden bu yüzde kadar ayrılırsa sapma sayılır. */
@@ -894,6 +947,7 @@ export const PRESET_ANSWERS: Record<string, Run> = {
   weekly_deviations: weeklyDeviations,
   staff_products: staffProducts,
   staff_hours: staffHours,
+  labor_cost: laborCost,
   discounts,
   cash_out: cashOut,
   daily_sales: dailySales,

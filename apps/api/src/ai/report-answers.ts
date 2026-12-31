@@ -23,6 +23,7 @@ import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { LaborReportService } from '../payroll/labor-report.service';
 import { WorkingHoursService } from '../workforce/working-hours.service';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
@@ -35,7 +36,7 @@ import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, is
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Takvim gününe bakan raporlar; ötekiler iş gününe bakar. */
-const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'customer_transactions', 'app_usage', 'app_payments', 'app_products', 'staff_purchases']);
+const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'labor_cost', 'customer_transactions', 'app_usage', 'app_payments', 'app_products', 'staff_purchases']);
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   sales_by_category: 'SALES_VIEW',
@@ -118,6 +119,7 @@ export class AiReportAnswers {
     private readonly hours: WorkingHoursService,
     private readonly loyalty: LoyaltyService,
     private readonly whys: RevenueWhyService,
+    private readonly labor: LaborReportService,
   ) {}
 
   async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
@@ -224,6 +226,7 @@ export class AiReportAnswers {
       profitWhy: (s, spread) => this.finance.profitWhy(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, spread }, !ctx.categories.length || ctx.categories.includes('STAFF')),
       branchProfit: (s, spread) => this.finance.profitBranches(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, spread }, !ctx.categories.length || ctx.categories.includes('STAFF')),
       breakEven: (s) => this.finance.breakEven(ctx.access, s.q, !ctx.categories.length || ctx.categories.includes('STAFF')),
+      laborCost: (s, before) => this.labor.compare(ctx.access, s.q, before, ctx.period, ctx.now),
       financeLink: (tab) => this.financeSource(ctx, tab),
       loyalty: (q) => this.loyalty.transactions(ctx.access, q),
       hours: ({ branchIds, ...range }) => this.hours.report(ctx.access, range, { branchIds }),

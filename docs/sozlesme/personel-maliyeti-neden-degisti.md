@@ -26,3 +26,5 @@
 `ratio.costOnly`: ciro önceki dönemdeki gibi kalsaydı oranın ne olacağı. `costOnly - before` maliyetin, `after - costOnly` cironun payıdır. Ciroyu görmeyen kişide, ciro sıfırsa ya da başka birimde satış varsa `ratio` `null` gelir.
 
 En çok altı kişi tek tek, kalanlar `rest` ile gelir. Yetki raporunkiyle aynıdır (`PAYROLL_VIEW`).
+
+**Asistan:** "Personel maliyeti ne kadar?", "Geçen ay işçilik neden arttı?" gibi sorular (`labor_cost`) aynı hesapla, kredi harcamadan yanıtlanır. Dönem yazılmazsa bu ay; kıyas aynı uzunluktaki önceki dönemledir (sayfadaki gibi son iki tam dönem değil). Kişi adı ve ücreti yanıtta yer almaz. Bugün için sorulamaz. Arşivdeki şube hesaba girmez. Satış grubu verilmemiş dış bağlantıya ciroya oran verilmez.

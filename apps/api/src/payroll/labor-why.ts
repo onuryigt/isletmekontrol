@@ -39,6 +39,9 @@ export interface LaborWhy {
 const ORDER: LaborEffectKey[] = ['hours', 'rate', 'started', 'absent', 'rateGap', 'hidden'];
 export const WHY_PEOPLE = 6;
 
+/** Çalışılan saat başına maliyet (kuruş). */
+export const hourlyCost = (c: Side) => Math.round((c.cost / c.minutes) * 60);
+
 /** Bir kişinin farkı: çalışma süresi eski ücretle, ücret farkı yeni süreyle çarpılır. */
 export function personEffect(before: Side, after: Side): { cause: LaborEffectKey; hours: number; rate: number } {
   const diff = after.cost - before.cost;

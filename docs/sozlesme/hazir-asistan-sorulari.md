@@ -34,6 +34,7 @@ Yetenek bayrağı yoktur: bir soru `presets` içindeyse sunucu destekler ve kiş
 | `branch_no_sales` | Şubeler | Bugün | `SALES_VIEW` | `branches` |
 | `branch_list` | Şubeler | Bu ay | `SALES_VIEW` | `branches` |
 | `revenue_why` | Satış | Son 7 gün, birkaç aya kadar | `SALES_VIEW` | `/sales/why` ([sözleşme](ciro-neden-degisti.md)) |
+| `labor_cost` | Personel | Bu ay, en çok 366 gün; bugün hariç | `PAYROLL_VIEW` | `/reports/labor-cost` ([sözleşme](personel-maliyeti-neden-degisti.md)) |
 | `profit_why` | Finans | Bu ay, birkaç aya kadar; bugün hariç | `FINANCE_VIEW` | `/finance/reports/profit-why` ([sözleşme](kar-neden-degisti.md)) |
 | `branch_profit` | Finans | Bu ay, birkaç aya kadar; bugün hariç | `FINANCE_VIEW` | `/finance/reports/profit?groupBy=branch` ([sözleşme](sube-kari.md)) |
 | `break_even` | Finans | Yalnız bu ay | `FINANCE_VIEW` | `/finance/reports/break-even` ([sözleşme](basabas-ciro.md)) |

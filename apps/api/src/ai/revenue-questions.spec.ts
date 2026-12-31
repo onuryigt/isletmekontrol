@@ -115,6 +115,16 @@ describe('ciro soruları', () => {
     ]) expect([q, matchTool(q, NAMES) === 'profit_why']).toEqual([q, false]);
   });
 
+  it('personel maliyeti ve nedeni kendi aracından yanıtlanır', () => {
+    for (const [q, spec] of [
+      ['Bu ay personel maliyeti ne kadar?', { kind: 'month' }], ['Personel maliyeti ne kadar?', { kind: 'month' }], ['personel maliyeti neden arttı', { kind: 'month' }], ['Personel giderimiz niye yükseldi?', { kind: 'month' }], ['geçen ay işçilik maliyeti ne kadar', { kind: 'lastMonth' }], ['çalışan maliyeti geçen aya göre arttı mı', { kind: 'month' }],
+      ['personel maliyetinin ciroya oranı', { kind: 'month' }], ['bu hafta personel maliyeti neden düştü', { kind: 'week' }], ["Kadıköy'ün personel maliyeti", { kind: 'month' }],
+    ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('labor_cost', reportText(q))]).toEqual([q, 'labor_cost', spec]);
+    for (const q of [
+      'bugün personel maliyeti neden arttı', 'hangi personelin maliyeti yüksek', 'Ali personel maliyeti', 'ürün maliyeti ne kadar', 'personel maaşları ödendi mi', 'şubelere göre personel maliyeti', 'personel maliyeti kârı neden düşürdü', 'personel maliyeti nasıl girilir', 'Bostancı personel maliyeti', 'bu ay kim kaç saat çalıştı', 'personel satışları',
+    ]) expect([q, matchTool(q, NAMES) === 'labor_cost']).toEqual([q, false]);
+  });
+
   it('kısa "neden" sorusu tanınır, başka konu soran tanınmaz', () => {
     for (const q of ['Neden?', 'neden düştü', 'Peki neden?', 'niye bu kadar az', 'bunun sebebi ne', 'neden böyle oldu', 'neden düşmüş']) expect([q, asksWhy(reportText(q))]).toEqual([q, true]);
     for (const q of ['kahve neden düştü', 'neden personel gelmedi', 'ne', 'neden düştü ne yapmalıyım', 'ciro']) expect([q, asksWhy(reportText(q))]).toEqual([q, false]);
