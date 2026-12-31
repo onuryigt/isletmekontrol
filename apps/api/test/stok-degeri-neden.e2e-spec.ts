@@ -102,6 +102,14 @@ describe('stok değeri neden değişti', () => {
     expect(await why({ q: 'Nohut' })).toMatchObject({ before: 10_000, after: 10_000, effects: [] });
   });
 
+  it('kartın eski fiyatı kıyas gününden sonra başladıysa o günün kendi fiyatı alınır', async () => {
+    const mercimek = await card('Mercimek');
+    await direct(mercimek, 'OPENING', 10, 500, 60);
+    await direct(mercimek, 'PRODUCTION_OUTPUT', 10, 900, 20);
+    await buy(mercimek, 10, 1000, 5);
+    expect(await why({ q: 'Mercimek' })).toMatchObject({ before: 5_000, after: 30_000 });
+  });
+
   it('parçalamada pay verilmeyen parçanın eski fiyatı 0 görünmez', async () => {
     const kemik = await card('Kemik');
     await buy(kemik, 10, 500, 50);

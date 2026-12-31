@@ -18,7 +18,7 @@ const EFFECT: Record<LaborEffectKey, string> = {
   rate: tx('Saat ücreti'),
   started: tx('Bu dönemde çalışmaya başlayanlar'),
   absent: tx('Bu dönemde hiç çalışmayanlar'),
-  rateGap: tx('Ücreti bir dönemde eksik olanlar'),
+  rateGap: tx('Ücreti girilmemiş günler'),
   hidden: tx('Ücretini göremediğiniz kişiler'),
 };
 
@@ -31,7 +31,8 @@ function personNote(p: Person): string {
   if (p.cause === 'absent') return translate('Önceki dönemde {sure} çalışmıştı; bu dönem hiç', { sure: fmtDuration(p.before.minutes) });
   if (p.cause === 'rateGap') return translate('Dönemlerden birinde ücreti girilmemiş');
   const parts = [translate('{eski} idi, {yeni} oldu', { eski: fmtDuration(p.before.minutes), yeni: fmtDuration(p.after.minutes) })];
-  if (p.rate) parts.push(translate('saat ücreti {eski} idi, {yeni} oldu', { eski: fmtMoney(hourlyCost(p.before) ?? 0), yeni: fmtMoney(hourlyCost(p.after) ?? 0) }));
+  if (p.rate) parts.push(translate('saat ücreti {eski} idi, {yeni} oldu', { eski: fmtMoney(p.hourly?.before ?? hourlyCost(p.before) ?? 0), yeni: fmtMoney(p.hourly?.after ?? hourlyCost(p.after) ?? 0) }));
+  if (p.gap) parts.push(translate('Bazı günlerde ücreti girilmemiş'));
   return parts.join(' · ');
 }
 

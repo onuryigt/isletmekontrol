@@ -78,6 +78,7 @@ describe('kayıtlı rapor dönemi', () => {
     const keys = (slug: string, path: string, day: string) => periodChoices(path, { slug, filters: ['range'] }, day).map((c) => c.value);
     const march = '/x?from=2026-01-01&to=2026-03-01';
     expect(keys('ledger', march, '2026-03-01')).not.toContain('year');
+    expect(keys('staff-hours', march, '2026-03-01')).not.toContain('year');
     expect(keys('branches', march, '2026-03-01')).toContain('year');
     const two = '/x?from=2026-12-28&to=2026-12-31&from2=2026-12-21&to2=2026-12-24';
     expect(keys('category-compare', two, DAY)).toEqual(['fixed']);

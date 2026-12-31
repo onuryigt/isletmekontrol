@@ -599,7 +599,7 @@ const HOURS_ROWS = 50;
 
 const LABOR_EFFECT = {
   hours: 'Çalışma süresinin etkisi', rate: 'Saat ücretinin etkisi', started: 'Bu dönemde çalışmaya başlayanlar', absent: 'Bu dönemde hiç çalışmayanlar',
-  rateGap: 'Ücreti bir dönemde eksik olanlar', hidden: 'Ücretini göremediğiniz kişiler',
+  rateGap: 'Ücreti girilmemiş günlerin etkisi', hidden: 'Ücretini göremediğiniz kişiler',
 };
 
 /** Kişi adı ve ücreti yazılmaz; ayrıntı Personel maliyeti sayfasındadır. */

@@ -19,6 +19,7 @@ import { tmsg } from '../i18n/msg';
 import { seesCost } from '../stock/cost-access';
 import { convertQuantity, Dec, dec, num, roundCost, ZERO } from '../stock/stock';
 import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, type StockBranch, stockReportDay, unitMap, type UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { type CostChange, StockCostsService } from '../stock/stock-costs.service';
 import { MovementInput, StockLedger } from '../stock/stock-ledger';
 import { lockProducts } from '../stock/stock-locks';
 import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
@@ -55,6 +56,7 @@ export class CuttingService {
   constructor(
     private readonly db: PrismaService,
     private readonly ledger: StockLedger,
+    private readonly costs: StockCostsService,
   ) {}
 
   create(access: Access, dto: CreateCuttingDto) {
@@ -155,11 +157,14 @@ export class CuttingService {
         }),
       ];
       await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, inputs, { allowNegative: !!dto.force });
+      const changes: CostChange[] = [];
       for (const l of lines) {
         // Değeri olmayan parçanın (0 pay) fiyatı ve daha yeni bir alışın fiyatı ezilmez.
         if (!l.unitCost?.gt(0) || (l.product.lastCostAt && l.product.lastCostAt > day)) continue;
         await tx.stockProduct.update({ where: { id: l.product.id }, data: { lastCost: l.unitCost, lastCostAt: day } });
+        changes.push({ productId: l.product.id, before: l.product.lastCost, after: l.unitCost });
       }
+      await this.costs.afterCostChange(tx, access.accountId, source.businessId, changes);
       await audit(tx, access, {
         action: 'production.cutting_recorded', entityType: 'STOCK_CUTTING', entityId: saved.id,
         meta: { no, product: input.product.name, quantity: Number(input.base), pieces: lines.length, waste: num(saved.wasteQuantity), cost: Number(total), costIncomplete: !known, forced: !!dto.force },

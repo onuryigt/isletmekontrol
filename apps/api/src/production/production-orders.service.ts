@@ -28,6 +28,7 @@ import { CsvColumn } from '../reports/csv';
 import { Dec, dec, MOVEMENT_TYPES, MovementType, num, roundCost, ZERO } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, visibleBranches, warehousesOf } from '../stock/stock-common';
 import { lockUnits } from '../stock/stock-unit-change';
+import { StockCostsService } from '../stock/stock-costs.service';
 import { MovementInput, StockLedger } from '../stock/stock-ledger';
 import { lockProducts } from '../stock/stock-locks';
 import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
@@ -108,6 +109,7 @@ export class ProductionOrdersService {
   constructor(
     private readonly db: PrismaService,
     private readonly ledger: StockLedger,
+    private readonly costs: StockCostsService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -641,7 +643,10 @@ export class ProductionOrdersService {
       lot: out.trackLots ? { lotNo, expiryDate: wo.expiryDate ?? shelfLifeExpiry(day, out.shelfLifeDays), expiryComputed: !wo.expiryDate } : null,
     });
     await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, inputs, { allowNegative: !!force });
-    if (unitCost) await tx.stockProduct.update({ where: { id: wo.productId }, data: { lastCost: unitCost, lastCostAt: day } });
+    if (unitCost) {
+      await tx.stockProduct.update({ where: { id: wo.productId }, data: { lastCost: unitCost, lastCostAt: day } });
+      await this.costs.afterCostChange(tx, access.accountId, wo.businessId, [{ productId: wo.productId, before: out.lastCost, after: unitCost }]);
+    }
     await tx.productionWorkOrder.update({
       where: { id: wo.id },
       data: {

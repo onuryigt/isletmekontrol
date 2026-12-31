@@ -18,5 +18,6 @@
 Eski gündeki malzeme fiyatı stok değerinin nedeniyle aynı kuraldan gelir (`cost-on-day.ts`, `costsAt`): üretimden ve parçalamadan gelen malzemede o günkü üretim fiyatı.
 
 **Sınırlar**
+- Üretim ve parçalama da ürünün maliyet geçmişine kayıt yazar. Daha önce yazılmamış olanlar, kıyas gününden önceyse eski tutara (`before`) eklenir; bu yüzden `before` geçmişteki son kayıttan farklı olabilir.
 - Reçete dönemde değişmediği hâlde `recipe` sıfır olmayabilir: geriye tarihli alış, sonradan iptal edilen kayıt, ek maliyet kalemi ya da yarı mamul reçetesinin değişmesi. Ekran o zaman "Reçete değişikliği" değil "Öteki" yazar.
 - Seçenekli üründe varsayılan seçenek hesaplanır. Şubenin kendi alış fiyatı ayrıca hesaplanmaz. Yarı mamul kartında düğme yoktur.

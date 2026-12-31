@@ -74,7 +74,6 @@ export async function recipeCostWhy(tx: Tx, recipe: RecipeRow, data: RecipeData,
     from = localParts(first.createdAt, tz).day;
     base = await atDay(from);
   }
-  const before = base!.cost;
 
   const ids = [...recipeIngredients([recipe], data.semiByProduct)];
   // Üretimden ve parçalamadan gelen malzemenin fiyatı da o günküdür.
@@ -86,6 +85,14 @@ export async function recipeCostWhy(tx: Tx, recipe: RecipeRow, data: RecipeData,
     if (then && now?.gt(0) && !dec(then).eq(now)) old.set(id, dec(then));
   }
   const { start, shares } = priceShares(shape, data.lookup, old, ids);
+  // Maliyet geçmişine yazılmamış fiyat değişikliği (eski üretim ve parçalama kayıtları) kıyas gününden önceyse eski tutara eklenir.
+  const baseDay = localParts(base!.createdAt, tz).day;
+  let before = base!.cost;
+  if (baseDay < from) {
+    const then = await costsAt(tx, ids, new Date(`${baseDay}T00:00:00.000Z`));
+    const at = (m: Map<string, number>) => recipeCost(shape, (id) => { const info = data.lookup(id); return info && m.has(id) ? { ...info, unitCost: dec(m.get(id)!) } : info; }).cost;
+    before += at(costs) - at(then);
+  }
   const units = await unitMap(tx);
   const edits = await tx.stockRecipeCost.findMany({ where: { recipeId: recipe.id, createdAt: { gt: base!.createdAt }, OR: [{ reason: { startsWith: RECIPE_CHANGED } }, { reason: { endsWith: SEMI_CHANGED } }] }, orderBy: { createdAt: 'desc' }, take: CHANGES, select: { createdAt: true, reason: true } });
   return result({

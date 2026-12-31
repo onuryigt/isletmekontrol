@@ -23,9 +23,19 @@ describe('personel maliyeti neden değişti', () => {
   });
 
   it('ücreti dönemin ortasında girilen kişi zam almış görünmez', () => {
-    const w = laborWhy({ before: { ...side(40, 5_000), net: null, ratio: null }, after: { ...side(40, 10_000), net: null, ratio: null }, people: [{ ...person('Ece', side(40, 5_000), side(40, 10_000)), gap: true }] });
+    const w = laborWhy({ before: { ...side(40, 5_000), net: null, ratio: null }, after: { ...side(40, 10_000), net: null, ratio: null }, people: [{ ...person('Ece', side(40, 5_000), side(40, 10_000)), unpaid: { before: 20 * 60, after: 0 } }] });
     expect(effects(w)).toEqual({ rateGap: [200_000, 1] });
-    expect(w.people.items[0]).not.toHaveProperty('gap');
+    expect(w.people.items[0]).toMatchObject({ cause: 'rateGap', rate: 0, gap: 200_000, hourly: { before: 10_000, after: 10_000 } });
+  });
+
+  it('ücretsiz tek gün gerçek zammı örtmez', () => {
+    // 160 saat; ilk dönemin 8 saati ücretsiz, saat ücreti 200'den 300'e çıktı.
+    const b = { minutes: 160 * 60, cost: 152 * 20_000 };
+    const a = side(160, 30_000);
+    const w = laborWhy({ before: { ...b, net: null, ratio: null }, after: { ...a, net: null, ratio: null }, people: [{ ...person('Ayşe', b, a), unpaid: { before: 480, after: 0 } }] });
+    expect(effects(w)).toEqual({ rate: [1_600_000, 1], rateGap: [160_000, 1] });
+    expect(w.people.items[0]).toMatchObject({ cause: 'rate', hourly: { before: 20_000, after: 30_000 } });
+    expect(w.diff).toBe(1_760_000);
   });
 
   it('yeni başlayan, çalışmayan ve ücreti sonradan girilen kişi zam gibi gösterilmez', () => {

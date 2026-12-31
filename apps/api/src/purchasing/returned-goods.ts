@@ -55,9 +55,13 @@ export async function returnedOf(tx: Tx, entryIds: string[]): Promise<Map<string
   const [back, refused] = await Promise.all([
     invoices.length
       ? tx.$queryRaw<Row[]>(Prisma.sql`
-          SELECT i.return_of_id::text AS source, m.product_id::text AS product_id, m.unit_cost::float8 AS cost, -SUM(m.quantity)::float8 AS quantity
-          FROM ledger_invoices i JOIN stock_movements m ON m.source_type = 'INVOICE' AND m.source_id = i.id
-          WHERE i.return_of_id = ANY(${invoices}::uuid[]) GROUP BY 1, 2, 3 HAVING SUM(m.quantity) < 0`)
+          SELECT source, product_id, cost, -quantity AS quantity FROM (
+            SELECT i.return_of_id::text AS source, m.product_id::text AS product_id, m.unit_cost::float8 AS cost, SUM(m.quantity)::float8 AS quantity,
+              -- Onayı kaldırılıp fiyatı değişen iadenin çıkışı eski, geri girişi yeni fiyatlıdır: mal gerçekte gitmemiştir.
+              SUM(SUM(m.quantity)) OVER (PARTITION BY i.id, m.product_id) AS net
+            FROM ledger_invoices i JOIN stock_movements m ON m.source_type = 'INVOICE' AND m.source_id = i.id
+            WHERE i.return_of_id = ANY(${invoices}::uuid[]) GROUP BY i.id, m.product_id, m.unit_cost
+          ) x WHERE quantity < 0 AND net < 0`)
       : [],
     tx.$queryRaw<Row[]>(Prisma.sql`
       SELECT o.source_id::text AS source, m.product_id::text AS product_id, m.unit_cost::float8 AS cost, -SUM(m.quantity)::float8 AS quantity
