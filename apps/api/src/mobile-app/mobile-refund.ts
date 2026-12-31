@@ -33,6 +33,12 @@ type Tipped = Pick<MobilePayment, 'amount' | 'refundedAmount' | 'tip'>;
 export const tipLeft = (p: Tipped) => Math.min(p.tip, leftOf(p));
 /** Kalanın hesaba (adisyona) ait kısmı. */
 export const billLeft = (p: Tipped) => leftOf(p) - tipLeft(p);
+/** Ödemenin bahşişi, kasası sayıldıktan sonra iade edilmiş bir adisyon ödemesinde personele yazılı kaldı mı: üyeye dönmez, ikinci kez yazılmaz. */
+export async function tipKept(tx: Tx, p: Pick<MobilePayment, 'id' | 'tip'>): Promise<boolean> {
+  if (!p.tip) return false;
+  const refs = (await tx.mobilePaymentRefund.findMany({ where: { paymentId: p.id, status: { not: 'CANCELLED' }, ticketRef: { not: null } }, select: { ticketRef: true } })).map((r) => r.ticketRef!);
+  return refs.length > 0 && (await tx.posTicketPayment.count({ where: { id: { in: refs }, status: 'RETURNED', tip: { gt: 0 } } })) > 0;
+}
 
 export interface Reserve {
   amount: number;
@@ -117,7 +123,7 @@ export async function settleRefund(db: PrismaService, pay: MobilePayProvider, ac
 /** Tutarın tamamı sağlayıcıda geri verildiyse ödeme kapanır. */
 async function closeIfReturned(tx: Tx, paymentId: string, r: MobilePaymentRefund) {
   const p = await tx.mobilePayment.findUniqueOrThrow({ where: { id: paymentId } });
-  if (p.status !== 'PAID' || leftOf(p) > 0 || (await tx.mobilePaymentRefund.count({ where: { paymentId, status: { in: ['PENDING', 'FAILED'] } } }))) return;
+  if (p.status !== 'PAID' || (leftOf(p) > 0 && !(billLeft(p) <= 0 && (await tipKept(tx, p)))) || (await tx.mobilePaymentRefund.count({ where: { paymentId, status: { in: ['PENDING', 'FAILED'] } } }))) return;
   await tx.mobilePayment.update({ where: { id: paymentId }, data: { status: r.closeAction === 'CANCEL' ? 'CANCELLED' : 'REFUNDED', closedAt: new Date(), closedByName: r.byName, closeReason: r.reason } });
 }
 
@@ -134,7 +140,7 @@ export const withRefundIntent = (ctx: StaffCtx, intent: RefundIntent) => void in
 let settle: ((accountId: string, refundId: string) => Promise<unknown>) | null = null;
 export const onTicketRefund = (fn: typeof settle) => void (settle = fn);
 
-type TicketPayment = { id: string; ticketId: string; kind: string; provider: string | null; source: string; amount: number; clientOpId: string | null };
+type TicketPayment = { id: string; ticketId: string; kind: string; provider: string | null; source: string; amount: number; tip: number; clientOpId: string | null };
 
 /** Aynı girdiden hep aynı işlem kimliği: komut tekrarlanırsa motor ikinci kez uygulamaz. */
 export function opId(seed: string) {
@@ -181,7 +187,7 @@ export async function linkByHand(tx: Tx, p: Pick<TicketPayment, 'id' | 'ticketId
  * Adisyonda geri verilen tutar uygulama ödemesindense iadesi aynı işlemde yazılır, işlem bitince sağlayıcıya
  * gider. Kasiyer para vermez: tutar üyenin kartına döner.
  */
-export async function ticketPaymentReturned(tx: Tx, ctx: StaffCtx, p: TicketPayment, amount: number, how: { reason: string | null; ref?: string }) {
+export async function ticketPaymentReturned(tx: Tx, ctx: StaffCtx, p: TicketPayment, amount: number, how: { reason: string | null; ref?: string; /** Kasası sayılmış ödeme iade edildi: bahşişi personelde kalır. */ counted?: boolean }) {
   const linked = await mobilePaymentOf(tx, p);
   if (!linked) return;
   // Panelden süren iade varsa bitmesi beklenir; kalan kilitten sonra okunur.
@@ -192,8 +198,9 @@ export async function ticketPaymentReturned(tx: Tx, ctx: StaffCtx, p: TicketPaym
   const intent = found?.paymentId === m.id ? found : null;
   // Ödeme silindi, panel kalanı yeniden işleyecek ya da ödemeyi kapatacak.
   const repost = !!intent && !how.ref;
-  // Ödeme adisyondan bütünüyle çıkarsa bahşiş de döner; kapanmış adisyonun iadesinde personelde kalır.
-  const due = Math.min(intent?.amount ?? (how.ref ? amount : leftOf(m)), leftOf(m));
+  // Ödeme adisyondan bütünüyle çıkarsa bahşiş de döner; kapanmış adisyonun ve sayılmış kasanın iadesinde personelde kalır.
+  const kept = (!!how.counted && p.tip > 0) || (await tipKept(tx, m));
+  const due = Math.min(intent?.amount ?? (how.ref ? amount : kept ? billLeft(m) : leftOf(m)), leftOf(m));
   if (due <= 0) return;
   const row = await reserveRefund(tx, m, {
     amount: due, reason: intent?.reason ?? (how.reason || 'Adisyonda iade edildi'), byName: ctx.staffName, byMembershipId: ctx.membershipId ?? null, lines: intent?.lines,

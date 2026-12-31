@@ -6,6 +6,7 @@ import { randomInt } from 'node:crypto';
 
 import type { Tx } from '../db/prisma.service';
 import { lockMembers } from '../mobile-app/mobile-repeat';
+import { isModuleEnabled } from '../modules/module-state';
 
 const DAY = 86_400_000;
 
@@ -16,19 +17,19 @@ interface Card { id: string; businessId: string; number: string; phone: string |
 async function ownerOf(tx: Tx, c: Card) {
   const live = { businessId: c.businessId, deletedAt: null };
   return (await tx.loyaltyMember.findFirst({ where: { ...live, code: c.number } }))
-    ?? (c.phone ? await tx.loyaltyMember.findFirst({ where: { ...live, phone: c.phone }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) : null);
+    ?? (c.phone ? await tx.loyaltyMember.findFirst({ where: { ...live, archivedAt: null, phone: c.phone }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) : null);
 }
 
 /** Yükleme yazıldıktan sonra, kart kilitliyken çağrılır. Hediye yoksa ya da bittiyse yükleme yine geçer. */
 export async function giveFirstLoadGift(tx: Tx, card: Card, loadId: string, amount: number): Promise<LoadGift | null> {
   const p = await tx.loyaltyProgram.findUnique({ where: { businessId: card.businessId } });
-  if (!p?.active || p.type === 'DISCOUNT' || !p.firstLoadGiftProductId || amount < p.firstLoadMinAmount) return null;
+  if (!p?.active || p.type === 'DISCOUNT' || !p.firstLoadGiftProductId || amount < p.firstLoadMinAmount || !(await isModuleEnabled(tx, 'LOYALTY'))) return null;
   const found = await ownerOf(tx, card);
   if (!found) return null;
   // Üyenin iki kartına aynı anda yükleme: ikincisi birincinin yüklemesini görür.
   await lockMembers(tx, found.id);
   const m = await tx.loyaltyMember.findUniqueOrThrow({ where: { id: found.id } });
-  if (m.deletedAt || m.frozenAt) return null;
+  if (m.deletedAt || m.archivedAt || m.frozenAt) return null;
   const loads = await tx.posGiftCardEntry.findMany({
     where: { kind: 'LOAD', id: { not: loadId }, businessId: m.businessId, card: { OR: [{ id: card.id }, { number: m.code }, ...(m.phone ? [{ phone: m.phone }] : [])] } },
     select: { id: true },

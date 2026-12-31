@@ -180,3 +180,24 @@ it('Merkez Bankası’na ulaşılamazsa kurlar durur ve neden yazar', async () =
   expect(await dlg.findByText(/şu an okunamadı/)).toBeVisible();
   expect(dlg.getByRole('textbox', { name: 'EUR' })).toHaveValue('40,285');
 });
+it('%20’den çok uzaklaştığı için yazılmayan kur yöneticiye söylenir', async () => {
+  const { dlg } = await openAuto({ ...auto, rates: [{ code: 'EUR', rate: 35, marginBp: 0, heldRate: 48 }, auto.rates[1]] });
+  expect(dlg.getByText(/Merkez Bankası kuru 48 olduğu hâlde kendiliğinden yazılmadı/)).toBeVisible();
+  expect(dlg.getAllByRole('alert')).toHaveLength(1);
+  fireEvent.click(dlg.getByRole('button', { name: 'Merkez Bankası kurunu getir' }));
+  await waitFor(() => expect(dlg.getByRole('textbox', { name: 'EUR' })).toHaveValue('41'));
+  expect(dlg.queryByText(/kendiliğinden yazılmadı/)).toBeNull();
+});
+it('kur beklenirken yazılan değişiklik yanıt gelince silinmez', async () => {
+  let go: (() => void) | undefined;
+  const { dlg } = await openAuto(auto, () => new Promise((r) => { go = () => r(bank); }));
+  fireEvent.click(dlg.getByRole('button', { name: 'Merkez Bankası kurunu getir' }));
+  fireEvent.click(dlg.getByRole('button', { name: 'USD kapat' }));
+  fireEvent.click(dlg.getByRole('button', { name: 'GBP ekle' }));
+  fireEvent.change(dlg.getByRole('textbox', { name: 'GBP' }), { target: { value: '50' } });
+  await waitFor(() => expect(go).toBeDefined());
+  go!();
+  await waitFor(() => expect(dlg.getByRole('textbox', { name: 'EUR' })).toHaveValue('41'));
+  expect(dlg.getByRole('textbox', { name: 'GBP' })).toHaveValue('50');
+  expect(dlg.queryByRole('textbox', { name: 'USD' })).toBeNull();
+});

@@ -11,7 +11,7 @@ import { financeQs } from '../../../lib/finance';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { MoneyField } from '../finance/common';
 
-const KEY = 'loyalty-first-load-gift';
+export const FIRST_LOAD_KEY = 'loyalty-first-load-gift';
 const PATH = '/loyalty/first-load-gift';
 interface Settings {
   businessId: string;
@@ -23,7 +23,7 @@ interface Settings {
 }
 
 export function FirstLoadGiftCard({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
-  const q = useAccountQuery<Settings>(KEY, `${PATH}${financeQs({ businessId })}`, true, [businessId]);
+  const q = useAccountQuery<Settings>(FIRST_LOAD_KEY, `${PATH}${financeQs({ businessId })}`, true, [businessId]);
   // Bu ayarı bilmeyen sunucuda kart hiç görünmez.
   if (q.error) return q.error instanceof ApiError && q.error.status === 404 ? null : <ErrorAlert error={q.error} />;
   if (!q.data?.programSaved) return null;
@@ -33,7 +33,7 @@ export function FirstLoadGiftCard({ businessId, canEdit }: { businessId: string;
 function Form({ s, canEdit }: { s: Settings; canEdit: boolean }) {
   const [gift, setGift] = useState(s.giftProductId ?? '');
   const [min, setMin] = useState(s.minAmount ? tlText(s.minAmount) : '');
-  const save = useAccountMutation((api, body: object) => api.put(PATH, body), [KEY]);
+  const save = useAccountMutation((api, body: object) => api.put(PATH, body), [FIRST_LOAD_KEY]);
   const amount = gift ? parseTl(min) ?? 0 : 0;
   const bad = Number.isNaN(amount) || amount > 100_000_000;
   const lost = !!gift && !s.giftProducts.some((g) => g.id === gift);

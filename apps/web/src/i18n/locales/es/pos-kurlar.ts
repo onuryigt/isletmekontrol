@@ -30,6 +30,7 @@ const dict: Dictionary = {
   'Kurları değiştirmek için işletme genelinde yetki gerekir.': 'Necesitas permisos para toda la empresa para modificar los tipos de cambio.',
   'Kurları kaydet': 'Guardar tipos de cambio',
   'Merkez Bankası bu dövizin kurunu yayınlamıyor; kuru elle yazın.': 'El banco central no publica el tipo de esta moneda; escríbalo a mano.',
+  'Merkez Bankası kuru {kur} olduğu hâlde kendiliğinden yazılmadı: fark %20’den büyük. Kuru getirip kontrol edin ve kaydedin.': 'El tipo del Banco Central es {kur}, pero no se aplicó automáticamente: la diferencia supera el 20 %. Obtenga el tipo, revíselo y guárdelo.',
   'Merkez Bankası kurunu getir': 'Obtener tipos del banco central',
   'Payınız (%)': 'Su margen (%)',
   'Sunucu güncellenene kadar kurlar yalnızca görüntülenebilir.': 'Los tipos son de solo lectura hasta que se actualice el servidor.',

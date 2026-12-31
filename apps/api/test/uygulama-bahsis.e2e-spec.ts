@@ -146,4 +146,54 @@ describe('Üye uygulamasından bahşiş', () => {
     expect((await k.cmd(p.ticketId, { type: 'PAYMENT_VOID', paymentId: id, reason: 'Yanlış tutar' })).status).toBe(200);
     expect(await out(11_000)).toBe(11_000);
   });
+
+  it('bahşiş raporu: uygulama bahşişi adisyonun garsonuna yazılır, havuzda uygulama pay almaz', async () => {
+    const report = async () => (await k.a.api.get('/pos-admin/reports/tips').query({ branchId: k.a.branchId }).expect(200)).body as { byStaff: { staffName: string; tip: number }[]; totals: { tip: number } };
+    const app = (r: { byStaff: { staffName: string }[] }) => r.byStaff.filter((x) => x.staffName === 'Mobil uygulama');
+    const before = await report();
+    const p = await paid(1_000);
+    const [{ waiter }] = await k.rows('SELECT waiter_name AS waiter FROM pos_tickets WHERE id = $1', p.ticketId);
+    const of = (r: { byStaff: { staffName: string; tip: number }[] }) => r.byStaff.find((x) => x.staffName === waiter)?.tip ?? 0;
+    const after = await report();
+    expect(app(after)).toEqual([]);
+    expect(of(after) - of(before)).toBe(1_000);
+    const rule = (tipDistribution: string) => k.a.api.put('/pos/ops/policy').send({ ...k.q, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: [], allowedDiscountRates: [], onlyDefinedDiscounts: false, tipDistribution }).expect(200);
+    await rule('POOL');
+    const pool = await report();
+    expect(app(pool)).toEqual([]);
+    expect(pool.totals.tip).toBe(after.totals.tip);
+    await rule('TAKER');
+  });
+
+  it('kasası sayılmış ödemenin iadesinde bahşiş personelde kalır ve bir kez sayılır', async () => {
+    const [part, full] = [await paid(1_000), await paid(1_000)];
+    const till = (await k.a.t.get('/pos/day-end').expect(200)).body;
+    await k.a.t.post(`/pos/drawers/${till.id}/close`).send({ sessionId: till.session.id, cash: 0, banks: [], mobile: 0, carryOver: 0, reason: 'Deneme sayımı', endDay: false }).expect(200);
+    // Uygulama ödemesi hiçbir kasaya yazılmaz; gün beklemeden sayılmış olsun diye sayılan kasaya bağlanır.
+    await k.rows('SET session_replication_role = replica');
+    await k.rows('UPDATE pos_ticket_payments SET drawer_session_id = $1 WHERE ticket_id = ANY($2::uuid[])', till.session.id, [part.ticketId, full.ticketId]);
+    await k.rows('SET session_replication_role = DEFAULT');
+    const t = k.a.kit.terminal(k.a.terminal.deviceToken, await k.a.kit.login(k.a.terminal.deviceToken, k.a.membershipId, '8642'));
+    await t.post(`/pos/drawers/${till.id}/open`).send({ opening: 100_000 }).expect(200);
+    const read = async (id: string) => { const b = (await t.get(`/pos/tickets/${id}`).expect(200)).body; return b.ticket ?? b; };
+    const run = async (id: string, body: object) => t.post(`/pos/tickets/${id}/commands`).send({ clientOpId: randomUUID(), version: (await read(id)).version, ...body }).expect(200);
+    for (const { ticketId } of [part, full]) await run(ticketId, { type: 'REOPEN', reason: 'Ürün eklenecek' });
+    const pays = (id: string) => k.rows('SELECT amount, tip, status FROM pos_ticket_payments WHERE ticket_id = $1 ORDER BY created_at', id);
+    const refund = (amount: number) => k.a.api.post(`/mobile-admin/payments/${part.id}/refunds`).send({ ...k.q, amount, reason: 'Ürün soğuktu', clientRequestId: randomUUID() }).expect(200);
+    const info = async () => (await k.a.api.get(`/mobile-admin/payments/${part.id}/refunds`).query(k.q).expect(200)).body;
+
+    expect(await info()).toMatchObject({ remaining: 10_000, tip: 0 });
+    await refund(4_000);
+    const sealed = { amount: 10_000, tip: 1_000, status: 'RETURNED' };
+    expect(await pays(part.ticketId)).toEqual([sealed, { amount: 6_000, tip: 0, status: 'SUCCESS' }]);
+    expect(await info()).toMatchObject({ remaining: 6_000, tip: 0 });
+    await refund(6_000);
+    expect(k.bank.out).toBe(10_000);
+    expect(await row(part.id)).toMatchObject({ refunded: 10_000, status: 'REFUNDED' });
+
+    await k.a.api.post(`/mobile-admin/payments/${full.id}/close`).send({ ...k.q, action: 'REFUND', reason: 'Panelden iade' }).expect(200);
+    expect(k.bank.out).toBe(20_000);
+    expect(await pays(full.ticketId)).toEqual([sealed]);
+    expect(await row(full.id)).toMatchObject({ refunded: 10_000, status: 'REFUNDED' });
+  });
 });

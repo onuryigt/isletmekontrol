@@ -23,6 +23,7 @@ const text = (rows: RateLike[]) => rows.map((r) => `${r.code} ${Number(r.rate)}$
 const withMargin = (rate: number, marginBp: number) => Number((rate * (1 + marginBp / 10_000)).toFixed(4));
 /** Bundan büyük günlük sıçrama yanlış okunmuş liste olabilir; kendiliğinden yazılmaz. */
 const MAX_JUMP = 0.2;
+const jumped = (was: number, rate: number) => Math.abs(rate - was) > was * MAX_JUMP;
 
 /** Kur listesinin sürümü: aynı ana birim, döviz ve kurlar aynı değeri verir. */
 const revisionOf = (currency: string, rows: RateLike[]) => createHash('sha256').update(`${currency}: ${text(rows) ?? ''}`).digest('hex').slice(0, 16);
@@ -66,8 +67,15 @@ export class CurrencyRatesService {
     const currency = currencyCode(business.currency);
     const rows = await tx.posCurrencyRate.findMany({ where: { businessId, active: true }, orderBy: { code: 'asc' } });
     const rates = rows.filter((r) => r.code !== currency);
+    const daily = new Map(this.bank.seen()?.rates.map((r) => [r.code, r.rate]));
+    // Çok değiştiği için kendiliğinden yazılmayan kur: yönetici görüp kendisi kaydeder.
+    const held = (r: (typeof rates)[number]) => {
+      const today = r.marginBp === null ? undefined : daily.get(r.code);
+      const rate = today === undefined ? null : withMargin(today, r.marginBp!);
+      return rate !== null && jumped(Number(r.rate), rate) ? rate : null;
+    };
     return { currency, revision: revisionOf(currency, rates), codes: FOREIGN_CODES.filter((c) => c !== currency), canEdit: access.coversBusiness('POS_MANAGE', businessId), acceptsAuto: true,
-      rates: rates.map((r) => ({ code: r.code, rate: Number(r.rate), marginBp: r.marginBp, updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
+      rates: rates.map((r) => ({ code: r.code, rate: Number(r.rate), marginBp: r.marginBp, heldRate: held(r), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
   }
 
   async centralBank(access: Access, businessId: string) {
@@ -106,7 +114,7 @@ export class CurrencyRatesService {
       const today = r.marginBp === null ? undefined : daily.get(r.code);
       if (today === undefined) return r;
       const rate = withMargin(today, r.marginBp!), was = Number(r.rate);
-      if (Math.abs(rate - was) <= was * MAX_JUMP) return { ...r, rate };
+      if (!jumped(was, rate)) return { ...r, rate };
       Logger.warn(`${r.code} kuru bir günde beşte birden fazla değişmiş görünüyor; kendiliğinden yazılmadı.`);
       return r;
     });

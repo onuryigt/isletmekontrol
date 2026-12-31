@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { MobilePaymentRefund } from '@prisma/client';
+import type { MobilePayment, MobilePaymentRefund } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -38,7 +38,7 @@ import { openLines, quoteRefund, refundablePayments } from '../pos/refund-quote'
 import { gateAppRefund, reasonOptions } from '../pos/ticket-ops';
 import { assertTicketsVisible } from '../pos/ticket-visibility';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
-import { billLeft, CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, PreparedRefund, RefundIntent, RefundLine, reserveRefund, settleRefund, tipLeft, withRefundIntent } from './mobile-refund';
+import { billLeft, CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, PreparedRefund, RefundIntent, RefundLine, reserveRefund, settleRefund, tipKept, tipLeft, withRefundIntent } from './mobile-refund';
 import { lockRequest, requestReused } from './mobile-repeat';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
 import { holdMember } from '../loyalty/loyalty-pool';
@@ -71,6 +71,14 @@ export const toAddress = (d: { channel: string } | null | undefined) => d?.chann
 const STAGE = { status: true, channel: true } as const;
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
+
+/** Hesabın kalanıyla birlikte üyeye dönecek bahşiş. Kasası sayılmış ödemenin bahşişi personelde kalır. */
+async function tipDue(tx: Tx, p: MobilePayment): Promise<number> {
+  if (!tipLeft(p) || (await tipKept(tx, p))) return 0;
+  if (!p.ticketId || !p.ticketPaymentId || !(await returnablePayments(tx, p.ticketId)).includes(p.ticketPaymentId)) return tipLeft(p);
+  const row = await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { tip: true } });
+  return row?.tip ? 0 : tipLeft(p);
+}
 
 /** Uygulamadan sipariş veren üyenin adisyondaki kimliği. */
 export const ticketMember = (m: { code: string; name: string }) => ({ ref: `c:${m.code}`, label: `${firstName(m.name)} · ${maskCustomer(m.code) ?? ''}`.trim() });
@@ -371,15 +379,14 @@ export class MobilePosService {
       const branch = await tx.branch.findFirstOrThrow({ where: { id: t.branchId }, select: branchSelect });
       const method = await this.appMethod(tx, accountId, branch.businessId);
       const m = await tx.loyaltyMember.findUnique({ where: { id: p.memberId }, select: { name: true, code: true } });
-      return { p, op, branch, method, who: m ? `${firstName(m.name)} · ${maskCustomer(m.code) ?? ''}` : '' };
+      return { p, op, branch, method, tip: (await tipKept(tx, p)) ? 0 : tipLeft(p), who: m ? `${firstName(m.name)} · ${maskCustomer(m.code) ?? ''}` : '' };
     });
     if (!prep) return 'SKIPPED';
     if (typeof prep === 'string') return prep;
-    const { p, op, branch, method, who } = prep;
+    const { p, op, branch, method, tip, who } = prep;
     const ctx = ctxOf(accountId, branch, APP_ACTOR, appAccess(accountId, ['POS_TAKE_PAYMENT']));
     const ticketId = p.ticketId!;
     const due = billLeft(p);
-    const tip = tipLeft(p);
     try {
       for (let attempt = 0; ; attempt++) {
         const version = (await this.db.run({ accountId }, (tx) => tx.posTicket.findUniqueOrThrow({ where: { id: ticketId }, select: { version: true } }))).version;
@@ -455,7 +462,7 @@ export class MobilePosService {
       const reasons = await reasonOptions(tx, branch.businessId, returned ? 'REFUND' : 'PAYMENT_VOID');
       const reason = (reasons.find((r) => /iade|müşteri/i.test(r.name)) ?? reasons[0])?.name;
       if (!reason) throw new ConflictException('Ödeme silme sebebi tanımlı değil.');
-      return { t, branch, reason, returned, amount: leftOf(p), ticketPaymentId: p.ticketPaymentId, ticketId: p.ticketId, staffName: (await actorName(tx, access)) || 'Panel' };
+      return { t, branch, reason, returned, amount: billLeft(p) + (await tipDue(tx, p)), ticketPaymentId: p.ticketPaymentId, ticketId: p.ticketId, staffName: (await actorName(tx, access)) || 'Panel' };
     });
     if (!prep) return prepared;
     const ctx = ctxOf(access.accountId, prep.branch, prep.staffName, access, { membershipId: access.membershipId, userId: access.userId });
@@ -506,7 +513,7 @@ export class MobilePosService {
       }
       const refunds = await tx.mobilePaymentRefund.findMany({ where: { paymentId: p.id, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'desc' } });
       return {
-        id: p.id, amount: p.amount, refundedAmount: p.refundedAmount, remaining: p.status === 'PAID' ? billLeft(p) : 0, /** Hesabın kalanı da iade edilirse geri verilecek bahşiş; kapanmış adisyonda personelde kalır. */ tip: p.status === 'PAID' && !(view.posted && view.closed) ? tipLeft(p) : 0, status: p.status,
+        id: p.id, amount: p.amount, refundedAmount: p.refundedAmount, remaining: p.status === 'PAID' ? billLeft(p) : 0, /** Hesabın kalanı da iade edilirse geri verilecek bahşiş; kapanmış adisyonda ve sayılmış kasada personelde kalır. */ tip: p.status === 'PAID' && !(view.posted && view.closed) ? await tipDue(tx, p) : 0, status: p.status,
         ticket: view.ticket ? { number: view.ticket.number, status: view.ticket.status } : null,
         modes: this.app.pay.driver === 'NONE' || p.provider !== this.app.pay.driver
           ? { amount: MOBILE_PAYMENT_UNAVAILABLE, lines: MOBILE_PAYMENT_UNAVAILABLE } : view.modes,
@@ -606,7 +613,7 @@ export class MobilePosService {
         throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_EXCEEDS', message: tmsg('Bu ödemede en çok {tutar} iade edilebilir.', { tutar: (remaining / 100).toFixed(2) }), remaining });
       }
       // Hesaptan geriye bir şey kalmıyorsa bahşiş de döner.
-      if (!closedTicket && amount === remaining) amount += tipLeft(p);
+      if (!closedTicket && amount === remaining) amount += await tipDue(tx, p);
       let ticketPaymentAvailable = 0;
       if (closedTicket) {
         // Adisyon iadesi ödemeleri sondan başa dağıtır: tutarın tamamı uygulama ödemesine düşmeli.

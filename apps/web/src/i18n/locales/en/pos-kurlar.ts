@@ -30,6 +30,7 @@ const dict: Dictionary = {
   'Kurları değiştirmek için işletme genelinde yetki gerekir.': 'You need business-wide permission to change exchange rates.',
   'Kurları kaydet': 'Save rates',
   'Merkez Bankası bu dövizin kurunu yayınlamıyor; kuru elle yazın.': 'The central bank does not publish a rate for this currency; enter it by hand.',
+  'Merkez Bankası kuru {kur} olduğu hâlde kendiliğinden yazılmadı: fark %20’den büyük. Kuru getirip kontrol edin ve kaydedin.': 'The Central Bank rate is {kur} but was not applied automatically: the difference is over 20%. Fetch the rate, check it and save.',
   'Merkez Bankası kurunu getir': 'Get central bank rates',
   'Payınız (%)': 'Your margin (%)',
   'Sunucu güncellenene kadar kurlar yalnızca görüntülenebilir.': 'Rates are read-only until the server is updated.',

@@ -10,7 +10,7 @@ import { useSession } from '../../../lib/session';
 
 const commonCodes = ['EUR', 'USD', 'GBP'];
 const path = '/pos-admin/currency-rates';
-type Rate = { code: string; rate: number; /** Merkez Bankası kuruna on binde pay; `null`: elle girilir. */ marginBp?: number | null; updatedByName?: string; updatedAt?: string };
+type Rate = { code: string; rate: number; /** Merkez Bankası kuruna on binde pay; `null`: elle girilir. */ marginBp?: number | null; /** Günün kuru %20'den çok farklı olduğu için yazılmadı. */ heldRate?: number | null; updatedByName?: string; updatedAt?: string };
 type List = { currency: string; codes: string[]; rates: Rate[]; canEdit: boolean; revision?: string; /** Yoksa sunucu Merkez Bankası kurunu bilmez. */ acceptsAuto?: boolean };
 type Sheet = { date: string; rates: { code: string; rate: number }[] };
 /** `margin` doluysa kur kendiliğinden güncellenir. */
@@ -85,7 +85,8 @@ function Editor({ businessId, name, close }: { businessId: string; name: string;
   const bank = useAccountMutation((client) => client.get<Sheet>(path + '/central-bank?businessId=' + encodeURIComponent(businessId)), []);
   const editable = data?.canEdit === true && !!data.revision;
   const auto = data?.acceptsAuto === true && data.currency === 'TRY';
-  const rows = (draft ?? data?.rates.map(r => ({ code: r.code, value: shown(r.rate), margin: r.marginBp == null ? null : shown(r.marginBp / 100) })) ?? []).map(r => {
+  const base: Draft[] = data?.rates.map(r => ({ code: r.code, value: shown(r.rate), margin: r.marginBp == null ? null : shown(r.marginBp / 100) })) ?? [];
+  const rows = (draft ?? base).map(r => {
     const daily = bank.data?.rates.find(b => b.code === r.code)?.rate, margin = r.margin === null ? null : parseMargin(r.margin);
     return daily && margin !== null ? { ...r, value: shown(Number((daily * (1 + margin / 10_000)).toFixed(4))) } : r;
   });
@@ -101,7 +102,7 @@ function Editor({ businessId, name, close }: { businessId: string; name: string;
   const missing = (r: Draft) => r.margin !== null && !!bank.data && !bank.data.rates.some(b => b.code === r.code);
   const valid = editable && changes.length > 0 && rates.every(r => r.rate > 0) && rows.every(r => r.margin === null || parseMargin(r.margin) !== null) && !rows.some(missing) && !bank.isPending;
   const change = (code: string, next: Partial<Draft>) => set(rows.map(r => (r.code === code ? { ...r, ...next } : r)));
-  const fromBank = () => bank.mutate(undefined, { onSuccess: sheet => set(rows.map(r => {
+  const fromBank = () => bank.mutate(undefined, { onSuccess: sheet => set(now => (now ?? base).map(r => {
     const daily = sheet.rates.find(b => b.code === r.code)?.rate;
     return daily && r.margin === null ? { ...r, value: shown(daily) } : r;
   })) });
@@ -152,6 +153,7 @@ function Editor({ businessId, name, close }: { businessId: string; name: string;
                     slotProps={{ htmlInput: { inputMode: 'text', maxLength: 6, 'aria-label': t('{kod} payı (%)', { kod: row.code }) } }}
                     onChange={e => { change(row.code, { margin: e.target.value }); if (!bank.data && !bank.isPending) bank.mutate(undefined); }} />}
                 </Stack>}
+                {!!old?.heldRate && row.margin !== null && !bank.data && <Alert severity="warning">{t('Merkez Bankası kuru {kur} olduğu hâlde kendiliğinden yazılmadı: fark %20’den büyük. Kuru getirip kontrol edin ve kaydedin.', { kur: fmtNumber(old.heldRate, 6) })}</Alert>}
                 {missing(row) && <Alert severity="warning">{t('Merkez Bankası bu dövizin kurunu yayınlamıyor; kuru elle yazın.')}</Alert>}
                 {old && <Typography variant="caption" color="text.secondary">
                   {t('Kayıtlı kur')} {fmtNumber(old.rate, 6)} {old.updatedByName} {old.updatedAt && Number.isFinite(Date.parse(old.updatedAt)) && fmtDateTime(old.updatedAt)}

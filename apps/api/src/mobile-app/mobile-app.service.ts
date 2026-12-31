@@ -34,7 +34,7 @@ import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { answered, MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } from './mobile-pay';
-import { ATTEMPT_MS, CloseAction, leftOf, PreparedRefund, reserveRefund, settleRefund } from './mobile-refund';
+import { ATTEMPT_MS, billLeft, CloseAction, leftOf, PreparedRefund, reserveRefund, settleRefund, tipKept } from './mobile-refund';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
 import { usageCounts } from '../pos/promo-rights';
@@ -1059,8 +1059,9 @@ export class MobileAppService {
       // `beforeRefund` baktıktan sonra adisyona işlendi: adisyondan silinmeden iade edilirse hesap ödenmiş kalır.
       if (p.ticketPaymentId && (await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { status: true } }))?.status === 'SUCCESS') throw new ConflictException('Ödeme bu arada değişti.');
       // Onay, tutarın ayrıldığı işlemde bir kez tartılır; reddedilirse hiçbir şey yazılmaz.
-      if (leftOf(p) > 0) await prepared.gate?.(tx, leftOf(p));
-      const r = leftOf(p) > 0 && (await reserveRefund(tx, p, { amount: leftOf(p), reason: why, byName: (await actorName(tx, access)) || 'Panel', byMembershipId: access.membershipId, ticketAction: 'NONE', closeAction: action, clientRequestId: key }));
+      const due = (await tipKept(tx, p)) ? billLeft(p) : leftOf(p);
+      if (due > 0) await prepared.gate?.(tx, due);
+      const r = due > 0 && (await reserveRefund(tx, p, { amount: due, reason: why, byName: (await actorName(tx, access)) || 'Panel', byMembershipId: access.membershipId, ticketAction: 'NONE', closeAction: action, clientRequestId: key }));
       if (!r) throw new ConflictException('Bu ödemenin iadesi zaten sürüyor ya da tamamlandı.');
       return { refundId: r.id, repeat: false, retry: false };
     });

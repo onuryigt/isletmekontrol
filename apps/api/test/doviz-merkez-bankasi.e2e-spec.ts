@@ -53,7 +53,8 @@ describe('Merkez Bankası kurları', () => {
     const was = (await get()).rates[1].rate;
     usd = '411.1110';
     expect(await tick()).toBe(0);
-    expect((await get()).rates[1].rate).toBe(was);
+    expect((await get()).rates[1]).toMatchObject({ rate: was, heldRate: 402.8888 });
+    expect((await get()).rates[0]).toMatchObject({ code: 'EUR', heldRate: null });
     usd = '42.0000';
     await put([{ code: 'EUR', rate: 48 }]);
     expect(await tick()).toBe(0);

@@ -48,6 +48,7 @@ export class FirstLoadGiftService {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, dto.businessId);
+      if (!access.coversBusiness('LOYALTY_MANAGE', dto.businessId)) throw new ForbiddenException('Sadakat programını işletmenin tamamında sadakat yönetme yetkisi olan kişi değiştirir.');
       const p = await tx.loyaltyProgram.findUnique({ where: { businessId: dto.businessId } });
       if (!p) throw new ConflictException('Önce sadakat programını kaydedin.');
       if (dto.giftProductId && !(await tx.mobileGiftProduct.count({ where: { id: dto.giftProductId, businessId: dto.businessId } }))) throw new BadRequestException('Hediye ürünü bulunamadı.');

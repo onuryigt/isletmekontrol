@@ -1016,7 +1016,7 @@ async function returnPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow, reason: st
   await applyLineShares(tx, p.lineShares, -1);
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'RETURNED', refundedAmount: p.amount } });
   // Kilit sırası her yolda aynıdır: önce adisyon ödemesi, sonra uygulama ödemesi.
-  await ticketPaymentReturned(tx, ctx, p, p.amount - p.refundedAmount, { reason });
+  await ticketPaymentReturned(tx, ctx, p, p.amount - p.refundedAmount, { reason, counted: true });
 }
 
 /** Cihaz açık adisyondaki iadeyi onayladı: belge o anda kesinleşir. */

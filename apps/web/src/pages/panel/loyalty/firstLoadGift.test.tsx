@@ -9,7 +9,7 @@ import { renderApp } from '../../../test/render';
 
 const KEY = '/loyalty/first-load-gift';
 const settings = { businessId: BUSINESS_ID, programSaved: true, programType: 'POINTS', giftProductId: null, minAmount: 0, giftProducts: [{ id: 'g1', name: 'Cheesecake' }] };
-async function open(over: object | null = {}) {
+async function open(over: object | null | (() => object) = {}) {
   const sent: unknown[] = [];
   const a = ownerAccess();
   const access = { ...a, permissions: { ...a.permissions, LOYALTY_MANAGE: 'ACCOUNT', LOYALTY_OPERATE: 'ACCOUNT' }, modules: { ...(a as { modules?: object }).modules, LOYALTY: true } } as MyAccess;
@@ -19,7 +19,7 @@ async function open(over: object | null = {}) {
       ...signedInRoutes(access),
       'GET /loyalty/scope': { items: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Kafe', canManage: true }], businesses: [{ id: BUSINESS_ID, name: 'Kafe', canManage: true, programActive: true, programType: 'POINTS', programName: 'Puan' }], smsEnabled: true },
       'GET /loyalty/program': { businessId: BUSINESS_ID, saved: true, type: 'POINTS', typeLabel: 'Para puan', active: true, name: 'Puan', stampThreshold: 10, stampReward: 'Kahve', earnRateBp: 500, minSpend: 0, discountRateBp: 1000, discountCap: null, discountFrequency: 'UNLIMITED', discountFrequencyLabel: 'Sınırsız', expiryDays: null, codeFormat: 'QR', cardTitle: null, updatedByName: null, updatedAt: null, canEdit: true, smsEnabled: true },
-      ...(over ? { [`GET ${KEY}`]: { ...settings, ...over } } : { [`GET ${KEY}`]: () => reply(404, { statusCode: 404, message: 'Cannot GET' }) }),
+      ...(typeof over === 'function' ? { [`GET ${KEY}`]: () => ({ ...settings, ...over() }), 'PUT /loyalty/program': ({ body }: FakeRequest) => body } : over ? { [`GET ${KEY}`]: { ...settings, ...over } } : { [`GET ${KEY}`]: () => reply(404, { statusCode: 404, message: 'Cannot GET' }) }),
       [`PUT ${KEY}`]: (r: FakeRequest) => { sent.push(r.body); return reply(200, {}); },
     },
   });
@@ -57,4 +57,11 @@ it('indirim programında ayar yerine nedeni yazar', async () => {
   await open({ programType: 'DISCOUNT' });
   expect(await screen.findByText('Yüzde indirim programında hediye verilmez.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Hediye ayarını kaydet' })).toBeNull();
+});
+
+it('program kaydedilince hediye ayarı sayfa yenilenmeden açılır', async () => {
+  let saved = false;
+  await open(() => { const now = saved; saved = true; return { programSaved: now }; });
+  await userEvent.click(await screen.findByRole('button', { name: 'Programı kaydet' }));
+  expect(await screen.findByRole('combobox', { name: 'İlk yüklemede verilecek hediye' })).toBeVisible();
 });

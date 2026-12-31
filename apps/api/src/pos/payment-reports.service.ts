@@ -373,9 +373,12 @@ export class PosPaymentReportsService {
     const ruleOf = new Map(policies.map((p) => [p.businessId, p.tipDistribution]));
     const branchOf = new Map(s.branches.map((b) => [b.id, b]));
     const ruleFor = (branchId: string) => ruleOf.get(branchOf.get(branchId)?.businessId ?? '') ?? 'TAKER';
+    // Üyenin uygulamadan ödediğini kasada kimse almadı: bahşişi adisyonun garsonuna yazılır, havuzda pay almaz.
+    const takerOf = (p: (typeof paid)[number]) => (p.takenByMembershipId ? p.takenByName : p.ticket.waiterMembershipId ? p.ticket.waiterName ?? p.takenByName : p.takenByName);
     // Havuz: o gün o şubede ödeme alan personel.
     const takers = new Map<string, Set<string>>();
     for (const p of paid) {
+      if (!p.takenByMembershipId) continue;
       const k = `${p.ticket.branchId}|${dayOf(p.ticket.businessDate)}`;
       if (!takers.has(k)) takers.set(k, new Set());
       takers.get(k)!.add(p.takenByName);
@@ -394,16 +397,17 @@ export class PosPaymentReportsService {
       const day = dayOf(p.ticket.businessDate);
       const rule = ruleFor(p.ticket.branchId);
       if (rule === 'POOL') {
-        const staff = [...(takers.get(`${p.ticket.branchId}|${day}`) ?? new Set([p.takenByName]))].sort((a, b) => a.localeCompare(b, 'tr'));
+        const staff = [...(takers.get(`${p.ticket.branchId}|${day}`) ?? new Set([takerOf(p)]))].sort((a, b) => a.localeCompare(b, 'tr'));
         const base = Math.floor(p.tip / staff.length);
         let rest = p.tip - base * staff.length;
+        const counted = staff.includes(takerOf(p)) ? takerOf(p) : staff[0];
         for (const name of staff) {
-          add(day, p.ticket.branchId, name, p, base + (rest > 0 ? 1 : 0), name === p.takenByName ? 1 : 0);
+          add(day, p.ticket.branchId, name, p, base + (rest > 0 ? 1 : 0), name === counted ? 1 : 0);
           if (rest > 0) rest--;
         }
       } else if (rule === 'WAITER') {
         add(day, p.ticket.branchId, p.ticket.waiterName ?? p.takenByName, p, p.tip, 1);
-      } else add(day, p.ticket.branchId, p.takenByName, p, p.tip, 1);
+      } else add(day, p.ticket.branchId, takerOf(p), p, p.tip, 1);
     }
     const all = [...acc.values()]
       .map((r) => ({ ...r, branchName: branchOf.get(r.branchId)?.name ?? null, rule: ruleFor(r.branchId), ruleLabel: labelText(TIP_RULE_LABEL[ruleFor(r.branchId)]) ?? ruleFor(r.branchId) }))

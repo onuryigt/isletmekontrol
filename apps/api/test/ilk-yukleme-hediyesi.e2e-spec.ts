@@ -141,4 +141,29 @@ describe('ilk yükleme hediyesi', () => {
     await member('Geç Kalan', last);
     expect((await load(await card({ phone: last }), 40_000).expect(200)).body).toMatchObject({ gift: null, card: { balance: 40_000 } });
   });
+
+  it('ayarı yalnız işletmenin tamamında yetkili kişi değiştirir; şube müdürü görür', async () => {
+    const boss = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Tek Şube');
+    const mine = api(boss, A);
+    const before = (await mine.get(URL).query({ businessId: A.businessId }).expect(200)).body;
+    await mine.put(URL).send({ businessId: A.businessId, giftProductId: null, minAmount: 0 }).expect(403);
+    await mine.put('/loyalty/birthday/settings').send({ businessId: A.businessId, enabled: true }).expect(403);
+    expect((await mine.get(URL).query({ businessId: A.businessId }).expect(200)).body).toEqual(before);
+  });
+
+  it('arşivlenmiş üyeye ve sadakat modülü kapalıyken hediye verilmez', async () => {
+    await db.query('UPDATE mobile_gift_products SET stock = 5 WHERE id = $1', [gift]);
+    const [old, off] = [phone(), phone()];
+    const m = await member('Arşivli', old);
+    await db.query('UPDATE loyalty_members SET archived_at = now() WHERE id = $1', [m.id]);
+    expect((await load(await card({ phone: old }), 40_000).expect(200)).body.gift).toBeNull();
+    await member('Modülsüz', off);
+    const id = await card({ phone: off });
+    await api(A).put('/modules/LOYALTY').send({ enabled: false }).expect(200);
+    expect((await load(id, 40_000).expect(200)).body.gift).toBeNull();
+    await api(A).put('/modules/LOYALTY').send({ enabled: true }).expect(200);
+    const tel = phone();
+    await member('Karşılaştırma', tel);
+    expect((await load(await card({ phone: tel }), 40_000).expect(200)).body.gift).toMatchObject({ name: 'Cheesecake' });
+  });
 });

@@ -55,7 +55,7 @@ export interface GiftView {
   entryId?: string;
 }
 export type GiftLoadStatus = { recorded: false } | {
-  recorded: true; cardId: string; amount: number; method: string; reversed: boolean;
+  recorded: true; cardId: string; amount: number; method: string; reversed: boolean; gift?: GiftView['gift'];
 };
 export interface GiftLoad {
   clientRequestId: string; sessionId: string; amount: number; method: 'CASH' | 'CARD';

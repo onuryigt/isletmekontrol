@@ -26,5 +26,7 @@ Garson onayı bekleyen masa siparişi adisyonda olmadığı için uygulamadan ö
 - `mobile_payments.amount` karttan çekilen tutardır, `tip` onun içindeki bahşiştir.
 - Kısmi iade önce hesaptan düşer. Hesabın kalanı bütünüyle iade edilirse bahşiş de döner. `GET /mobile-admin/payments/:id/refunds` yanıtında `remaining` hesabın kalanı, `tip` onunla dönecek bahşiştir.
 - Kasada ödeme silinirse ya da sipariş reddedilip ödeme iade edilirse tamamı döner.
+- Raporda bahşiş adisyonun garsonuna yazılır (garson yoksa "Mobil uygulama"). Havuzda yalnız ödeme alan personel pay alır.
+- Kasası sayılmış ödeme açık adisyonda iade edilirse bahşiş alındığı kayıtta, personelde kalır: üyeye yalnız hesap döner, yeniden işlenen ödeme bahşişsizdir, hesabın tamamı dönünce ödeme "İade edildi" olur.
 - Kapanmış adisyonun iadesinde bahşiş personelde kalır (nakit ve karttaki kural). Bu ödeme "Alındı" görünmeyi sürdürür.
 - Adisyona kendiliğinden işlenemeyen ödeme kasada hesap tutarıyla, bahşişsiz elle işlenir.

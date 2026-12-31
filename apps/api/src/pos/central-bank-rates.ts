@@ -28,6 +28,9 @@ export class CentralBankRates {
   fetch: (url: string, init: RequestInit) => Promise<Response> = (url, init) => fetch(url, init);
   private last?: { at: number; value: BankRates };
 
+  /** Son okunan liste; ağa çıkmaz. */
+  seen() { return this.last?.value; }
+
   forget() { this.last = undefined; }
 
   async today(now = Date.now()): Promise<BankRates> {

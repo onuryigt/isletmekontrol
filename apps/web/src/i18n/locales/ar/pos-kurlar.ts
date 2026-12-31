@@ -30,6 +30,7 @@ const dict: Dictionary = {
   'Kurları değiştirmek için işletme genelinde yetki gerekir.': 'تعديل الأسعار يتطلب صلاحية على مستوى المنشأة بأكملها.',
   'Kurları kaydet': 'حفظ أسعار الصرف',
   'Merkez Bankası bu dövizin kurunu yayınlamıyor; kuru elle yazın.': 'لا ينشر البنك المركزي سعر هذه العملة؛ اكتبه يدويًا.',
+  'Merkez Bankası kuru {kur} olduğu hâlde kendiliğinden yazılmadı: fark %20’den büyük. Kuru getirip kontrol edin ve kaydedin.': 'سعر البنك المركزي {kur} لكنه لم يُطبَّق تلقائيًا: الفرق أكبر من 20٪. اجلب السعر وتحقق منه ثم احفظ.',
   'Merkez Bankası kurunu getir': 'جلب أسعار البنك المركزي',
   'Payınız (%)': 'هامشك (%)',
   'Sunucu güncellenene kadar kurlar yalnızca görüntülenebilir.': 'يمكن عرض الأسعار فقط حتى تحديث الخادم.',
