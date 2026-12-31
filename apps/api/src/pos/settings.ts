@@ -142,6 +142,8 @@ export interface PosSettingsValues {
   // ---- POS-5: ödeme ----
   /** Kalan sıfırlanınca adisyon kendiliğinden kapanır; kapalıysa "Adisyonu kapat" ile kapanır. */
   autoCloseOnPaid: boolean;
+  /** Nakit penceresinde hazır tutara dokununca ödeme alınır (ayrıca onay düğmesine basılmaz). */
+  cashQuickPay: boolean;
   /** Adisyonda hızlı ödeme düğmeleri (tek dokunuşla kalanın tamamı). */
   fastPayment: boolean;
   /** Ödeme ekranında tutar alanının varsayılanı: kalan tutar ya da boş. */
@@ -247,6 +249,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnDiscount: false,
   noteOnPriceChange: false,
   autoCloseOnPaid: true,
+  cashQuickPay: false,
   fastPayment: true,
   defaultPaymentAmount: 'REMAINING',
   mobileTips: false,

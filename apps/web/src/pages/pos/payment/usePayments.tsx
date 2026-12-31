@@ -598,9 +598,11 @@ export function usePayments(d: PaymentDeps) {
           left === amountsOf(opened).remaining - amount) {
         setConfirmedItem({ ticketId: res.id, version: res.version, paymentId: fresh.id, remaining: left });
       }
-      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency)} ${posPhrase(res.localPrintWarning, tr)}` });
-      else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: tr('Ödeme tamam. "Adisyonu kapat" ile kapatın.', 'Payment complete. Close the ticket.') });
-      else dd.notify({ severity: 'success', text: paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency) });
+      // Hesap açık kaldığında "Ödeme alındı" ekranı çıkmaz; verilecek para üstü bildirimde kalır.
+      const back = fresh?.change ? { sticky: true, text: ` ${tr('Para üstü', 'Change')} ${fmtMoney(fresh.change, dd.currency)}` } : { text: '' };
+      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency)}${back.text} ${posPhrase(res.localPrintWarning, tr)}` });
+      else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', ...back, text: tr('Ödeme tamam. "Adisyonu kapat" ile kapatın.', 'Payment complete. Close the ticket.') + back.text });
+      else dd.notify({ severity: 'success', ...back, text: paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency) + back.text });
     },
     [closeAll],
   );
@@ -1491,7 +1493,7 @@ export function usePayments(d: PaymentDeps) {
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
-      <PaymentDialog currency={d.currency} currencyRates={onlineRates(d)} tipsEnabled={s.tipsEnabled && d.online && !queued} cashRoom={room} step={step} attempted={tried.current} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : recordable ? recordCard : undefined} restartLabel={recordable ? `${tr('Cihazda çekilen tutarı kaydet', 'Record the charged amount')} · ${fmtMoney(step!.amount)}` : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (recordable && !isExternalCard(step.method) ? tr(RECORD_CARD, RECORD_CARD_EN) : cardStep ? checkCardOf(step.method) : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
+      <PaymentDialog quickCash={s.cashQuickPay} currency={d.currency} currencyRates={onlineRates(d)} tipsEnabled={s.tipsEnabled && d.online && !queued} cashRoom={room} step={step} attempted={tried.current} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : recordable ? recordCard : undefined} restartLabel={recordable ? `${tr('Cihazda çekilen tutarı kaydet', 'Record the charged amount')} · ${fmtMoney(step!.amount)}` : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (recordable && !isExternalCard(step.method) ? tr(RECORD_CARD, RECORD_CARD_EN) : cardStep ? checkCardOf(step.method) : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
       {specialLayer}
       {wait && t && waitPayment && (
         <TerminalWait

@@ -124,6 +124,15 @@ describe('POS-10a çevrimdışı ayarı', () => {
   });
 });
 
+describe('hazır nakit tutarıyla ödeme', () => {
+  it('kapalı başlar; kasa ve profilde de açılabilir, açık/kapalı dışında değer almaz', () => {
+    expect(effectiveSettings({}).values.cashQuickPay).toBe(false);
+    expect(effectiveSettings({ business: { cashQuickPay: true }, terminal: { cashQuickPay: false } }).values.cashQuickPay).toBe(false);
+    expect(effectiveSettings({ profile: { cashQuickPay: true } }).values.cashQuickPay).toBe(true);
+    expect(() => normalizePartial({ cashQuickPay: 'evet' })).toThrow(SettingsError);
+  });
+});
+
 describe('ödeme düğmesinin görünümü', () => {
   const T = '1b000000-0000-4000-8000-000000000001', R = '1b000000-0000-4000-8000-000000000002';
   const button = { name: 'Nakit', steps: [{ type: 'PAY', paymentMethodId: T }] };
