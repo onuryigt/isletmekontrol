@@ -32,6 +32,8 @@ const dict: Record<string, string> = {
   "Onay bekleyen çok sayıda istek var. Yanıtı bekleyin ya da işletmeyi arayın.": "Too many requests are awaiting approval. Wait for a reply or call the restaurant.",
   "Bu saat artık uygun değil. Başka bir saat seçin.": "This time is no longer available. Choose another time.",
   "Yeni rezervasyon isteği: {şube}": "New reservation request: {şube}",
+  "Misafir rezervasyonunu değiştirdi: {şube}": "Guest changed their reservation: {şube}",
+  "Bu rezervasyon artık buradan değiştirilemez. Lütfen işletmeyi arayın.": "This reservation can no longer be changed here. Please call the restaurant.",
   "Misafir rezervasyonunu iptal etti: {şube}": "Guest cancelled their reservation: {şube}",
   "{ad}, {gün} {saat}, {n} kişi": "{ad}, {gün} {saat}, party of {n}",
   "Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.": "This reservation can no longer be cancelled here. Please call the restaurant.",
