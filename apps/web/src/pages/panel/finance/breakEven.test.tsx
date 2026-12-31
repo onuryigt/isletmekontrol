@@ -92,3 +92,35 @@ it('ana sayfadan gelen bağlantı kâr sekmesini açar', async () => {
   await start(report(), '/panel/finans/raporlar?sekme=kar');
   expect(screen.getByRole('tab', { name: 'Tahmini kâr' })).toHaveAttribute('aria-selected', 'true');
 });
+
+it('masraf artarsa gereken ciroyu ve günlük farkı hesaplar; hiçbir şey kaydedilmez', async () => {
+  const { user, api, card } = await start(report());
+  await user.click(card.getByRole('button', { name: 'Masrafım değişirse?' }));
+  const box = within(card.getByRole('region', { name: 'Masrafım değişirse' }));
+  expect(box.getByRole('status')).toBeEmptyDOMElement();
+  // Yük 3.000 + 600; cironun 40'ı kalır: 9.000. Bugünkünden 1.500 fazla, 30 günde günde 50. Hız günde 464, ayda 13.920.
+  await user.type(box.getByLabelText('Aylık tutar'), '600');
+  expect(box.getByText(/9\.000,00.*ciro gerekir/)).toBeInTheDocument();
+  expect(box.getByText(/1\.500,00.*50,00.*daha çok satış/)).toBeInTheDocument();
+  expect(box.getByText(/13\.920,00.*masraf çıkar/)).toBeInTheDocument();
+  await user.click(box.getByRole('button', { name: 'Azalırsa' }));
+  expect(box.getByText(/6\.000,00.*ciro gerekir/)).toBeInTheDocument();
+  expect(box.getByText(/daha az satış yeter/)).toBeInTheDocument();
+  const pct = box.getByLabelText('Malzeme gibi ciroyla artan gider (%)');
+  await user.clear(pct);
+  await user.type(pct, '85');
+  expect(box.getByText(/16\.000,00.*ciro gerekir/)).toBeInTheDocument();
+  expect(box.getByText(/2\.080,00.*eksik kalır/)).toBeInTheDocument();
+  await user.clear(pct);
+  await user.type(pct, '100');
+  expect(box.getByText('Bu oranla masraf hiçbir ciroda çıkmaz.')).toBeInTheDocument();
+  await user.type(pct, '0');
+  expect(box.getByText('0 ile 100 arasında bir sayı girin.')).toBeInTheDocument();
+  expect(box.getByRole('status')).toBeEmptyDOMElement();
+  expect(api.find('PATCH', '/finance/categories')).toHaveLength(0);
+});
+
+it('sonuç yokken deneme düğmesi çıkmaz', async () => {
+  const { card } = await start(report({ status: 'NO_FIXED', result: null }));
+  expect(card.queryByRole('button', { name: 'Masrafım değişirse?' })).toBeNull();
+});

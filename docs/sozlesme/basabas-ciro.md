@@ -25,3 +25,7 @@
 **Sınır:** tahmindir. Arşivdeki şubenin satışı ve gideri girmez. Girilmeyen gider hesapta yoktur; diğer ödeme ve tahsilatlar, vergi ve amortisman girmez.
 
 **Asistan:** "Masrafı çıkarmak için ne kadar satmam lazım?", "Ne zaman kâra geçeriz?" gibi sorular (`break_even`) aynı hesapla, kredi harcamadan yanıtlanır. Yalnız bu ay sorulabilir. Personel grubu verilmemiş dış bağlantıda personel maliyeti hiç okunmaz.
+
+## Masrafım değişirse?
+
+Kartın altındaki deneme alanı yalnız ekranda hesaplar (`apps/web/src/lib/breakEven.ts`), sunucuya bir şey yazmaz: `gereken = (fixed.total ± aylık tutar) / (1 - oran)`. Oran elle değiştirilmediyse `basis.variable / basis.revenue` kullanılır; böylece değişiklik yokken sonuç `result.breakEven` ile aynıdır. Günlük fark ayın gün sayısına bölünür; "son dört haftanın hızı" `pace` × ayın gün sayısıdır.

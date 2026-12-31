@@ -14,6 +14,7 @@ import { type BreakEvenReport, type CostBehavior, useFinanceReport } from '../..
 import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { whyTone } from '../../../lib/why';
+import { BreakEvenTry } from './BreakEvenTry';
 
 const BEHAVIOR: Record<CostBehavior, string> = { VARIABLE: tx('Ciroyla artar'), FIXED: tx('Her ay aynı'), IGNORE: tx('Hesaba girmesin') };
 const NO_RESULT: Record<Exclude<BreakEvenReport['status'], 'OK'>, string> = {
@@ -103,6 +104,7 @@ function How({ d, branchId, error, retry, onClose }: { d: BreakEvenReport; branc
 export function BreakEvenCard({ branchId }: { branchId?: string }) {
   const q = useFinanceReport<BreakEvenReport>('break-even', { branchId });
   const [open, setOpen] = useState(false);
+  const [trying, setTrying] = useState(false);
   const d = q.data;
   if (!d) return <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />;
   const r = d.result;
@@ -123,9 +125,11 @@ export function BreakEvenCard({ branchId }: { branchId?: string }) {
       )}
       <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" alignItems="center">
         {(r || d.categories.length > 0) && <Button onClick={() => setOpen(true)} sx={{ minHeight: 44, marginInlineStart: -1 }}>{translate('Nasıl hesaplandı?')}</Button>}
+        {r && <Button onClick={() => setTrying(!trying)} aria-expanded={trying} sx={{ minHeight: 44 }}>{translate('Masrafım değişirse?')}</Button>}
         {d.status === 'NO_FIXED' && <Link component={RouterLink} to="/panel/finans/sabit-maliyetler" sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{translate('Sabit maliyet gir')}</Link>}
         {d.status === 'NO_EXPENSES' && <Link component={RouterLink} to="/panel/finans/giderler" sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{translate('Gider gir')}</Link>}
       </Stack>
+      {trying && r && <BreakEvenTry d={d} />}
       {open && <How d={d} branchId={branchId} error={q.error} retry={() => void q.refetch()} onClose={() => setOpen(false)} />}
     </Card>
   );
