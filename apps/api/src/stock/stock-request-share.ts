@@ -251,8 +251,24 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
         // Önce daha önce bırakılan miktar, sonra talepler eskiden yeniye.
         const carriedHere = restOf(waiting, c.id);
         let left = dec(Math.max(0, toRequest(c) - carriedHere)).toDecimalPlaces(4);
+        const parts = new Map<string, number>();
+        const size = (l: StockProductRequestLine) => convertQuantity(1, units.get(l.unitId)!, to);
+        const wants = pending.filter((p) => p.r.branchId === c.id).flatMap((p) => reqLines(p.r.id));
+        // Adetli üründe önce koli satırları dolar: adet satırı her kalanı alabilir, koli alamaz.
+        if (whole) wants.sort((a, b) => size(b).comparedTo(size(a)));
+        for (const l of wants) {
+          const need = base(l, l.quantity);
+          let part = need.lte(left) ? need : left;
+          // Hem koli hem adet isteyen şubede de koli bölünmez: sığmayan miktar adet talebine geçer.
+          if (whole && part.lt(need) && size(l).gt(1) && size(l).lte(Math.max(0, free))) part = part.div(size(l)).floor().mul(size(l));
+          left = left.sub(part);
+          // Satırın kendi birimiyle; istenenden çok yazılmaz.
+          parts.set(l.id, Number(part.eq(need) ? l.quantity : inUnit(part, units.get(l.unitId)!, to)));
+        }
+        // Hiçbir satıra sığmayan birkaç adet depoda kalır; pay yazılabilen miktardır.
+        const placed = whole ? dec(toRequest(c)).sub(left).toDecimalPlaces(4).toNumber() : toRequest(c);
         return {
-          ...row(c, toRequest(c)),
+          ...row(c, placed),
           asked: askedOf(c.id) + carriedHere,
           /** Bunun ne kadarı önceki onaydan sonraki sevkiyata bırakılmış. */
           carried: carriedHere,
@@ -262,13 +278,7 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
             id: p.r.id,
             documentNo: p.r.documentNo,
             asked: p.asked,
-            lines: reqLines(p.r.id).map((l) => {
-              const need = base(l, l.quantity);
-              const part = need.lte(left) ? need : left;
-              left = left.sub(part);
-              // Satırın kendi birimiyle; istenenden çok yazılmaz.
-              return { lineId: l.id, quantity: Number(part.eq(need) ? l.quantity : inUnit(part, units.get(l.unitId)!, to)) };
-            }),
+            lines: reqLines(p.r.id).map((l) => ({ lineId: l.id, quantity: parts.get(l.id)! })),
           })),
         };
       }).sort((a, b) => (a.daysNow ?? Infinity) - (b.daysNow ?? Infinity) || a.branchName.localeCompare(b.branchName, 'tr')),

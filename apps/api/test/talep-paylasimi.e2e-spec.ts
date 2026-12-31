@@ -211,6 +211,23 @@ describe('taleplerin paylaşımı', () => {
     expect(few.requests[0].lines[0].quantity * 24).toBeGreaterThan(9.99);
   });
 
+  it('hem koli hem adet isteyen şubeye kesirli koli önerilmez', async () => {
+    const box = await make('/stock/units', { name: 'Kasa 24', abbreviation: 'kasa24', family: 'PIECE', ratio: 24 });
+    const soda = await card('Soda', piece);
+    await buy(depot, soda, 34, 0, piece);
+    const loose = await ask(modaDepo, soda, 10, piece);
+    const cased = await ask(modaDepo, soda, 1, box);
+    await ask(kadikoyDepo, soda, 34, piece);
+    const given = (item: Row) => Object.fromEntries(branch(item, moda).requests.map((r: Row) => [r.id, r.lines[0].quantity]));
+    const [item] = await share(of(soda));
+    // Hakkı 17 adet: bir kasaya yetmez, 10 adet yazılır; kalan 7 depoda kalır.
+    expect(branch(item, moda)).toMatchObject({ quantity: 10, asked: 34, packQuantity: null });
+    expect(given(item)).toEqual({ [loose.id]: 10, [cased.id]: 0 });
+    await buy(depot, soda, 20, 0, piece);
+    // Hakkı 27: önce kasa, sonra adet.
+    expect(given((await share(of(soda)))[0])).toEqual({ [loose.id]: 3, [cased.id]: 1 });
+  });
+
   it('yalnız tedarik eden görür; göremediği şubenin stoğu ve hızı yazılmaz, hesaba katılmaz', async () => {
     const tuz = await card('Tuz');
     await buy(modaDepo, tuz, 50, 40);
