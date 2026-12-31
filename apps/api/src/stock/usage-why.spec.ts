@@ -18,6 +18,11 @@ describe('usageWhy', () => {
     expect(r).toMatchObject({ diff: 0, effects: { sold: 20_000, perItem: -20_000 }, items: [{ key: 'latte', diff: 0 }] });
   });
 
+  it('malzeme reçeteye eklendiyse ya da çıkarıldıysa neden adet değil, bir adetteki miktardır', () => {
+    expect(usageWhy(side([['burger', 30, 0]]), side([['burger', 31, 15_500]])).effects).toMatchObject({ sold: 0, perItem: 15_500 });
+    expect(usageWhy(side([['burger', 30, 15_000]]), side([['burger', 31, 0]])).effects).toMatchObject({ sold: 500, perItem: -15_500 });
+  });
+
   it('yuvarlama farkı reçete değişikliği sayılmaz; iadesi ağır basan dönem adede yazılır', () => {
     expect(usageWhy(side([['latte', 3, 1_000]]), side([['latte', 6, 2_001]])).effects).toMatchObject({ sold: 1_001, perItem: 0 });
     expect(usageWhy(side([['latte', -1, -200]]), side([['latte', 2, 400]])).effects).toMatchObject({ sold: 600, perItem: 0 });

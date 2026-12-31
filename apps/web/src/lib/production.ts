@@ -198,7 +198,7 @@ export interface RecipeList {
 export interface Requirement {
   quantity: number;
   batches: number;
-  items: { productId: string; productName: string; unit: string; required: number; available: number; shortage: number }[];
+  items: { productId: string; productName: string; unit: string; required: number; available: number; /** Karantinada; `available` içinde değildir. */ blocked?: number; shortage: number }[];
   short: boolean;
   totalCost: number | null;
   unitCost: number | null;

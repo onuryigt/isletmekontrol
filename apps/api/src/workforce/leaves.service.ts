@@ -13,11 +13,13 @@ import { DAY, daysInclusive, parseDay } from './dates';
 import { balancesFor, loadLeaveConfig, workDaysFor } from './leave-data';
 import { leaveActual, workedByDay } from './leave-actuals';
 import { todayIn } from '../stock/stock-common';
-import { parseHours, findLeaveOverlap, overlapsLeave, shiftsOverLeave } from './leave-rules';
-import { coverageDrops } from './leave-impact';
+import { parseHours, findLeaveOverlap, leaveWindow, overlapsLeave, shiftsOverLeave } from './leave-rules';
+import { coverageDrops, outsideLeave, type PlannedShift, warningKey } from './leave-impact';
+import { loadShiftIssues, type ShiftIssue } from './shift-issues';
+import { replyMessage } from '../i18n/label-text';
 import { clockText, LeaveTypeKey } from './leave-terms';
 import { ShiftsService, shiftAlternatives } from './shifts.service';
-import { CreateLeaveDto, CoverShiftDto, DecideLeaveDto, LeaveQueryDto } from './dto';
+import { CreateLeaveDto, CoverShiftDto, DecideLeaveDto, LeaveImpactQueryDto, LeaveQueryDto } from './dto';
 import { activeBranches, branchTimeZone, coversPerson, expandUnits } from './workplace';
 import { localClock } from '../common/clock';
 
@@ -49,6 +51,8 @@ export type LeaveRow = {
   cancelNote?: string | null;
   membership: { user: { fullName: string } };
 };
+
+type LeaveSpanLike = { startDate: Date; endDate: Date; startMinute: number | null; endMinute: number | null };
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -343,19 +347,29 @@ export class LeavesService {
 
   /**
    * Bekleyen talep onaylanırsa ne olur: boşalan vardiyalar, yerine yazılabilecek
-   * kişiler ve en az kişi kuralının altında kalan saatler. Hiçbir şey kaydetmez.
+   * kişiler ve en az kişi kuralının altında kalan saatler. `cover`: pencerede
+   * seçilmiş kişiler; hepsi birlikte yazılmış gibi hesaplanır. Hiçbir şey kaydetmez.
    */
-  async impact(access: Access, id: string) {
+  async impact(access: Access, id: string, q: LeaveImpactQueryDto = {}) {
     return this.db.run(access, async (tx) => {
       const { leave, branches } = await this.loadForDecision(tx, access, id);
       if (leave.status !== 'PENDING') throw new ConflictException('Bu talep zaten sonuçlanmış.');
       const now = new Date();
       const freed = (await shiftsOverLeave(tx, leave)).filter((s) => s.endsAt > now);
+      const shown = freed.slice(0, MAX_IMPACT_SHIFTS).map((s) => {
+        const partial = this.isPartial(leave, s);
+        // Başlamış vardiya devredilmez; plan yetkisi olmayana kişi önerilmez; saatlik izinde vardiya kişide kalır.
+        return { s, partial, canCover: !partial && s.startsAt > now && access.coversBranch('SHIFT_MANAGE', s.branch) };
+      });
+      const coverable = new Set(shown.filter((x) => x.canCover).map((x) => x.s.id));
+      const moved = new Map((q.cover?.split(',') ?? []).map((c) => c.split(':') as [string, string]).filter(([shiftId]) => coverable.has(shiftId)));
       const shifts = [];
-      for (const s of freed.slice(0, MAX_IMPACT_SHIFTS)) {
-        // Başlamış vardiya devredilmez; plan yetkisi olmayana kişi önerilmez.
-        const canCover = s.startsAt > now && access.coversBranch('SHIFT_MANAGE', s.branch);
-        const people = canCover ? await shiftAlternatives(tx, { start: s.startsAt, end: s.endsAt, branch: s.branch, exceptMemberId: leave.membershipId, stationId: s.stationId, exceptIds: [s.id], branches }) : [];
+      const picked: { shiftId: string; membershipId: string; issues: ShiftIssue[] }[] = [];
+      for (const { s, partial, canCover } of shown) {
+        const people = canCover ? await shiftAlternatives(tx, { start: s.startsAt, end: s.endsAt, branch: s.branch, exceptMemberId: leave.membershipId, stationId: s.stationId, exceptIds: [s.id], branches, moved, keep: moved.get(s.id) }) : [];
+        const chosen = people.find((p) => p.membershipId === moved.get(s.id));
+        if (chosen) picked.push({ shiftId: s.id, membershipId: chosen.membershipId, issues: chosen.issues });
+        else moved.delete(s.id);
         const asked = people.length
           ? await tx.leaveRequest.findMany({
               where: { membershipId: { in: people.map((p) => p.membershipId) }, status: 'PENDING', startDate: { lte: leave.endDate }, endDate: { gte: leave.startDate } },
@@ -370,9 +384,11 @@ export class LeavesService {
           end: clockText(localClock(s.endsAt, s.timeZone).minute),
           branchId: s.branch.id,
           branchName: s.branch.name,
+          /** Saatlik izin: vardiya kişide kalır, yalnız izin saatleri boşalır. */
+          partial,
           canCover,
           candidates: people
-            .map((p) => ({ ...p, leavePending: waiting.has(p.membershipId) }))
+            .map(({ issues: _, ...p }) => ({ ...p, leavePending: waiting.has(p.membershipId) }))
             .sort((a, b) => Number(a.leavePending) - Number(b.leavePending)),
         });
       }
@@ -380,25 +396,63 @@ export class LeavesService {
       for (const branch of new Map(freed.map((s) => [s.branch.id, s.branch])).values()) {
         const rules = await tx.staffingRule.findMany({ where: { branchId: branch.id, archivedAt: null, minPeople: { gt: 0 } }, orderBy: [{ startMinute: 'asc' }, { createdAt: 'asc' }] });
         if (!rules.length) continue;
-        const planned = await tx.shift.findMany({
+        const timeZone = branchTimeZone(branch);
+        const before = await tx.shift.findMany({
           where: { branchId: branch.id, startsAt: { lt: new Date(leave.endDate.getTime() + 3 * DAY) }, endsAt: { gt: new Date(leave.startDate.getTime() - 2 * DAY) } },
           select: { id: true, membershipId: true, startsAt: true, endsAt: true },
         });
-        const drops = coverageDrops({ rules, shifts: planned, removedIds: freed.filter((s) => s.branch.id === branch.id).map((s) => s.id), firstDay: day(leave.startDate), lastDay: day(leave.endDate), timeZone: branchTimeZone(branch), now });
-        gaps.push(...drops.map((d) => ({ ...d, branchId: branch.id, branchName: branch.name })));
+        const gone = new Map(freed.map((s) => [s.id, s]));
+        const after: PlannedShift[] = before.flatMap((s) => {
+          const f = gone.get(s.id);
+          if (!f) return [s];
+          const who = moved.get(s.id);
+          return who ? [{ ...s, membershipId: who }] : this.isPartial(leave, f) ? outsideLeave(s, this.windowOf(leave, timeZone)) : [];
+        });
+        gaps.push(...coverageDrops({ rules, before, after, timeZone, now }).map((d) => ({ ...d, branchId: branch.id, branchName: branch.name })));
       }
-      return { shiftCount: freed.length, shifts, gaps: gaps.sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start)) };
+      return { shiftCount: freed.length, shifts, gaps: gaps.sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start)), warningKey: warningKey(picked) };
     });
   }
 
-  /** Onayla birlikte vardiya devri: biri yazılamazsa izin de onaylanmaz. */
-  private async coverShifts(tx: Tx, access: Access, leave: { membershipId: string; startDate: Date; endDate: Date; startMinute: number | null; endMinute: number | null }, cover: CoverShiftDto[]) {
+  private windowOf(leave: LeaveSpanLike, timeZone: string) {
+    return leaveWindow(day(leave.startDate), day(leave.endDate), { startMinute: leave.startMinute ?? null, endMinute: leave.endMinute ?? null }, timeZone);
+  }
+
+  /** Saatlik izin vardiyanın yalnız bir bölümüne düşüyor: kişi kalan saatte çalışır, vardiya devredilmez. */
+  private isPartial(leave: LeaveSpanLike, s: { startsAt: Date; endsAt: Date; timeZone: string }) {
+    if (leave.startMinute == null) return false;
+    const w = this.windowOf(leave, s.timeZone);
+    return s.startsAt < w.from || s.endsAt > w.to;
+  }
+
+  /**
+   * Onayla birlikte vardiya devri: biri yazılamazsa izin de onaylanmaz. Uyarılar
+   * bütün devirler yazıldıktan sonra ölçülür; yönetici son toplamı görmediyse sorulur.
+   */
+  private async coverShifts(tx: Tx, access: Access, leave: LeaveSpanLike & { membershipId: string }, cover: CoverShiftDto[], seenKey?: string) {
     const now = new Date();
-    const freed = new Set((await shiftsOverLeave(tx, leave)).filter((s) => s.startsAt > now).map((s) => s.id));
+    const freed = new Map((await shiftsOverLeave(tx, leave)).filter((s) => s.startsAt > now && !this.isPartial(leave, s)).map((s) => [s.id, s]));
     for (const c of cover) {
       if (!freed.has(c.shiftId)) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CHANGED', message: 'Vardiya bu arada değişti ya da başladı. Sayfayı yenileyip yeniden deneyin.' });
-      await this.shifts.updateIn(tx, access, c.shiftId, { membershipId: c.membershipId, allowWarnings: c.allowWarnings });
+      await this.shifts.updateIn(tx, access, c.shiftId, { membershipId: c.membershipId, allowWarnings: true });
     }
+    const names = new Map((await tx.membership.findMany({ where: { id: { in: cover.map((c) => c.membershipId) } }, select: { id: true, user: { select: { fullName: true } } } })).map((m) => [m.id, m.user.fullName]));
+    const found: { shiftId: string; membershipId: string; issues: ShiftIssue[] }[] = [];
+    for (const c of cover) {
+      const s = freed.get(c.shiftId)!;
+      const issues = (await loadShiftIssues(tx, [{ membershipId: c.membershipId, name: names.get(c.membershipId) }], s.startsAt, s.endsAt, s.branch, [s.id], s.stationId)).get(c.membershipId)!.issues;
+      found.push({ ...c, issues });
+    }
+    const key = warningKey(found);
+    if (!key || key === seenKey) return;
+    const issues = found.flatMap((f) => f.issues);
+    throw new ConflictException({
+      statusCode: 409,
+      code: 'SHIFT_WARNING',
+      message: issues.length === 1 ? issues[0].message : tmsg('Bu vardiya için {adet} uyarı var. Görüp onaylarsanız kaydedilir.', { adet: issues.length }),
+      issues: issues.map(replyMessage),
+      warningKey: key,
+    });
   }
 
   async decide(access: Access, id: string, dto: DecideLeaveDto) {
@@ -417,7 +471,7 @@ export class LeavesService {
       if (dto.decision === 'REJECTED' && config.rejectReasonRequired && !dto.note) {
         throw new BadRequestException({ statusCode: 400, code: 'LEAVE_REJECT_REASON_REQUIRED', message: 'İzni reddederken nedenini yazın.' });
       }
-      if (cover.length) await this.coverShifts(tx, access, leave, cover);
+      if (cover.length) await this.coverShifts(tx, access, leave, cover, dto.warningKey);
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: {

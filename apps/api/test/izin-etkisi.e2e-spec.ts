@@ -40,7 +40,8 @@ describe('izin onayının etkisi', () => {
   const shift = async (who: Person, day: string, from: string, to: string) =>
     (await api(mgr).post('/shifts').send({ branchId: A.branchId, membershipId: who.membershipId, startsAt: ist(day, from), endsAt: ist(day, to) }).expect(201)).body;
   const ask = async (who: Person, day: string, end = day) => (await api(who).post('/leaves').send({ type: 'ANNUAL', startDate: day, endDate: end }).expect(201)).body.id as string;
-  const impact = (id: string, p: { token: string } = mgr) => api(p).get(`/leaves/${id}/impact`);
+  type Cover = { shiftId: string; membershipId: string }[];
+  const impact = (id: string, p: { token: string } = mgr, cover: Cover = []) => api(p).get(`/leaves/${id}/impact${cover.length ? `?cover=${cover.map((c) => `${c.shiftId}:${c.membershipId}`).join(',')}` : ''}`);
   const decide = (id: string, body: object, p: { token: string } = mgr) => api(p).post(`/leaves/${id}/decide`).send(body);
   const owner = async (shiftId: string, day: string) =>
     (await api(mgr).get(`/shifts?branchId=${A.branchId}&from=${ist(day, '00:00')}&to=${ist(day, '23:59')}`).expect(200)).body.find((s: any) => s.id === shiftId)?.membershipId;
@@ -105,7 +106,7 @@ describe('izin onayının etkisi', () => {
     const other = await shift(ece, day, '12:00', '20:00');
     const id = await ask(ali, day);
     // Dolu kişi, izne düşmeyen vardiya, plan yetkisi olmayan onaycı, retle devir, aynı vardiya iki kez.
-    expect((await decide(id, { decision: 'APPROVED', cover: [{ shiftId: s.id, membershipId: ece.membershipId, allowWarnings: true }] }).expect(409)).body.code).toBe('SHIFT_CONFLICT');
+    expect((await decide(id, { decision: 'APPROVED', cover: [{ shiftId: s.id, membershipId: ece.membershipId }] }).expect(409)).body.code).toBe('SHIFT_CONFLICT');
     expect((await decide(id, { decision: 'APPROVED', cover: [{ shiftId: other.id, membershipId: can.membershipId }] }).expect(409)).body.code).toBe('SHIFT_CHANGED');
     await decide(id, { decision: 'APPROVED', cover: [{ shiftId: s.id, membershipId: can.membershipId }] }, hr).expect(403);
     await decide(id, { decision: 'REJECTED', cover: [{ shiftId: s.id, membershipId: can.membershipId }] }).expect(400);
@@ -127,9 +128,53 @@ describe('izin onayının etkisi', () => {
     const c = (await impact(id).expect(200)).body.shifts[0].candidates.find((x: any) => x.membershipId === can.membershipId);
     expect(c.warnings.map((w: any) => w.kind)).toEqual(['REST']);
     const cover = { shiftId: s.id, membershipId: can.membershipId };
-    expect((await decide(id, { decision: 'APPROVED', cover: [cover] }).expect(409)).body.code).toBe('SHIFT_WARNING');
+    const asked = (await decide(id, { decision: 'APPROVED', cover: [cover] }).expect(409)).body;
+    expect(asked).toMatchObject({ code: 'SHIFT_WARNING', issues: [{ kind: 'REST' }] });
     expect(await status(id)).toBe('PENDING');
-    await decide(id, { decision: 'APPROVED', cover: [{ ...cover, allowWarnings: true }] }).expect(201);
+    // Pencerenin gördüğü uyarı ile kaydederken bulunan aynıysa yeniden sorulmaz.
+    expect((await impact(id, mgr, [cover]).expect(200)).body.warningKey).toBe(asked.warningKey);
+    await decide(id, { decision: 'APPROVED', cover: [cover], warningKey: asked.warningKey }).expect(201);
     expect(await owner(s.id, next)).toBe(can.membershipId);
+  });
+
+  it('aynı kişi birden çok vardiyaya seçilince haftanın son toplamı söylenir ve o toplam onaylanır', async () => {
+    const mon = addDays(monday, 7);
+    const days = [0, 1, 2, 3, 4].map((n) => addDays(mon, n));
+    await shift(can, addDays(mon, 5), '08:00', '18:00');
+    await shift(can, addDays(mon, 6), '08:00', '18:00');
+    const cover: Cover = [];
+    for (const d of days) cover.push({ shiftId: (await shift(ali, d, '10:00', '19:00')).id, membershipId: can.membershipId });
+    const id = await ask(ali, days[0], days[4]);
+    const weekly = (body: any) => body.shifts.map((s: any) => s.candidates.find((c: any) => c.membershipId === can.membershipId).warnings.find((w: any) => w.kind === 'WEEKLY_HOURS')?.plannedMinutes);
+    expect(weekly((await impact(id).expect(200)).body)).toEqual(days.map(() => undefined));
+    // Tek seçim sınırı aşmaz: onay sorulmadan geçerdi; beşi birlikte 65 saat.
+    const all = (await impact(id, mgr, cover).expect(200)).body;
+    expect(weekly(all)).toEqual(days.map(() => 65 * 60));
+    expect(all.gaps).toEqual([]);
+    const res = (await decide(id, { decision: 'APPROVED', cover, warningKey: 'eski' }).expect(409)).body;
+    expect(res.code).toBe('SHIFT_WARNING');
+    expect(res.issues.filter((i: any) => i.kind === 'WEEKLY_HOURS').map((i: any) => i.plannedMinutes)).toEqual(days.map(() => 65 * 60));
+    expect(res.warningKey).toBe(all.warningKey);
+    expect(await status(id)).toBe('PENDING');
+    await decide(id, { decision: 'APPROVED', cover, warningKey: all.warningKey }).expect(201);
+  });
+
+  it('gece vardiyası boşalınca ertesi günün eksiği; saatlik izinde yalnız o saat eksilir ve vardiya devredilmez', async () => {
+    const day = addDays(monday, 15);
+    const next = addDays(day, 1);
+    await api(mgr).post('/planning/staffing-rules').send({ branchId: A.branchId, startMinute: 120, endMinute: 360, minPeople: 1 }).expect(201);
+    const s = (await api(mgr).post('/shifts').send({ branchId: A.branchId, membershipId: ali.membershipId, startsAt: ist(day, '22:00'), endsAt: ist(next, '06:00') }).expect(201)).body;
+    const id = await ask(ali, day);
+    expect((await impact(id).expect(200)).body.gaps).toMatchObject([{ day: next, start: '02:00', end: '06:00', required: 1, before: 1, after: 0 }]);
+    expect((await impact(id, mgr, [{ shiftId: s.id, membershipId: can.membershipId }]).expect(200)).body.gaps).toEqual([]);
+
+    const later = addDays(monday, 18);
+    const long = await shift(ali, later, '10:00', '18:00');
+    await shift(ece, later, '10:00', '18:00');
+    const hourly = (await api(ali).post('/leaves').send({ type: 'ANNUAL', startDate: later, endDate: later, startTime: '13:00', endTime: '14:00' }).expect(201)).body.id;
+    const seen = (await impact(hourly).expect(200)).body;
+    expect(seen.shifts).toMatchObject([{ id: long.id, partial: true, canCover: false, candidates: [] }]);
+    expect(seen.gaps).toMatchObject([{ day: later, start: '13:00', end: '14:00', before: 2, after: 1 }]);
+    expect((await decide(hourly, { decision: 'APPROVED', cover: [{ shiftId: long.id, membershipId: can.membershipId }] }).expect(409)).body.code).toBe('SHIFT_CHANGED');
   });
 });

@@ -1,8 +1,9 @@
 /** Üretimde malzeme yetmezse: eldekiyle ne kadar çıkar, eksik nereden gelir (docs/sozlesme/uretimde-eksik-malzeme.md). */
 import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 import { istDay } from './pos5-kit';
 
 type Row = Record<string, any>;
@@ -81,9 +82,22 @@ describe('üretimde eksik malzeme', () => {
     await api().post(`/purchasing/orders/${o.id}/approve`).expect((x) => expect(x.status).toBeLessThan(300));
     expect(source(await need(hamurRecipe, 40), seker)).toMatchObject({ warehouse: { id: modaDepot, quantity: 1 }, transfer: { quantity: 2 }, order: { id: o.id, supplierName: 'Güven Toptan', quantity: 25, expectedDate: istDay(-3) } });
 
+    // Günü geçmiş sipariş, günü belli olanı gizlemez.
+    const late = (await api().post('/purchasing/orders').send({ warehouseId: depot, supplierId, expectedDate: istDay(0), lines: [{ productId: seker, unitId: kg, quantity: 1, unitPrice: 1_000 }] }).expect(201)).body;
+    await api().post(`/purchasing/orders/${late.id}/approve`).expect((x) => expect(x.status).toBeLessThan(300));
+    expect(source(await need(hamurRecipe, 40), seker).order).toMatchObject({ id: late.id });
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    await db.query('UPDATE purchase_orders SET expected_date = $2::date WHERE id = $1', [late.id, istDay(2)]);
+    await db.end();
+    expect(source(await need(hamurRecipe, 40), seker).order).toMatchObject({ id: o.id });
+
     const lots = (await api().get('/stock/lots').query({ businessId: A.businessId }).expect(200)).body.items as Row[];
     await api().post(`/stock/lots/${lots.find((l) => l.lotNo === 'S-1')!.id}/quarantine`).send({ reason: 'Koku var' }).expect((x) => expect(x.status).toBeLessThan(300));
-    expect((await need(hamurRecipe, 40)).shortage).toMatchObject({ canMake: 0, limitedBy: seker });
+    const r = await need(hamurRecipe, 40);
+    expect(r.shortage).toMatchObject({ canMake: 0, limitedBy: seker });
+    // Eksik de karantinasız hesaplanır: 3 kg değil, 4 kg'ın tamamı gerekir.
+    expect(r.items.find((i: Row) => i.productId === seker)).toMatchObject({ required: 4, available: 0, blocked: 3, shortage: 4 });
   });
 
   it('yalnız kendi şubesini gören, öteki şubenin stoğunu görmez; stok yetkisi olmayana "yok" denmez', async () => {

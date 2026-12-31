@@ -47,9 +47,8 @@ export function splitWhole(total: number, weights: number[]): number[] {
   return total < 0 ? out.map((x) => 0 - x) : out;
 }
 
-export function distribute(groups: BreakdownGroup[], data: RecipeData, productId: string) {
-  const rows = new Map<string, BreakdownRow>();
-  const unmatched = { quantity: 0, value: 0, receipts: 0 };
+/** Fişteki satırların bugünkü reçeteye göre bu malzemedeki payı. */
+function weigher(data: RecipeData, productId: string) {
   const shapes = new Map<string, RecipeShape>();
   const shape = (r: RecipeRow) => {
     let s = shapes.get(r.id);
@@ -58,10 +57,10 @@ export function distribute(groups: BreakdownGroup[], data: RecipeData, productId
   };
   /** Ürün ve fişte seçilen seçenekler → bir adedin payı: aynı ürün her fişte yeniden hesaplanmaz. */
   const units = new Map<string, { weight: number; status: ReturnType<typeof itemsConsumption>['statuses'][number] }>();
-  for (const g of groups) {
-    const items = (g.items ?? []).map(([productKey, quantity, portions]) => ({ productKey, quantity, portions: portions ?? quantity }));
+  return (lines: BreakdownGroup['items']) => {
+    const items = (lines ?? []).map(([productKey, quantity, portions]) => ({ productKey, quantity, portions: portions ?? quantity }));
     const chosen = [...chosenOptions(new Set(items.map((i) => i.productKey)), data.optionsByKey)].sort().join();
-    const parts = items.map((item) => {
+    return items.map((item) => {
       const id = JSON.stringify([item.productKey, chosen]);
       let unit = units.get(id);
       if (!unit) {
@@ -71,9 +70,23 @@ export function distribute(groups: BreakdownGroup[], data: RecipeData, productId
       }
       return { item, weight: unit.weight * item.portions, status: unit.status };
     });
+  };
+}
+
+export function distribute(groups: BreakdownGroup[], data: RecipeData, productId: string) {
+  const rows = new Map<string, BreakdownRow>();
+  const unmatched = { quantity: 0, value: 0, receipts: 0 };
+  /** Malzeme düşmüş ama bugünkü reçetesinde o malzeme olmayan ürünler. */
+  const removed = new Set<string>();
+  const weigh = weigher(data, productId);
+  for (const g of groups) {
+    const parts = weigh(g.items);
     let used = parts.filter((p) => p.weight > 0);
     // Fişte tek ürün varsa düşüm onundur; reçetesi sonradan değişmiş olsa da.
-    if (!used.length && parts.length === 1) used = [{ ...parts[0], weight: 1 }];
+    if (!used.length && parts.length === 1) {
+      used = [{ ...parts[0], weight: 1 }];
+      removed.add(parts[0].item.productKey);
+    }
     if (!used.length) {
       unmatched.quantity += g.quantity;
       unmatched.value += g.value;
@@ -92,7 +105,26 @@ export function distribute(groups: BreakdownGroup[], data: RecipeData, productId
       rows.set(key, row);
     });
   }
-  return { rows: [...rows.values()].sort((a, b) => b.quantity - a.quantity || a.productKey.localeCompare(b.productKey)), unmatched };
+  return { rows: [...rows.values()].sort((a, b) => b.quantity - a.quantity || a.productKey.localeCompare(b.productKey)), unmatched, removed };
+}
+
+/**
+ * Bu malzemeyi düşmeden (ya da ürüne bağlanamadan) satılan adet, ürün başına.
+ * Reçeteye sonradan eklenen ya da çıkarılan malzemede adedin değişmediği buradan
+ * anlaşılır. Başka seçenekle satılıp malzemeyi hiç kullanmayan satır sayılmaz.
+ */
+export function soldBesides(groups: { without: BreakdownGroup[]; posted: BreakdownGroup[] }, data: RecipeData, productId: string, removed: ReadonlySet<string>): Map<string, number> {
+  const out = new Map<string, number>();
+  const weigh = weigher(data, productId);
+  const add = (g: BreakdownGroup, parts: ReturnType<typeof weigh>) => {
+    for (const p of parts) if (p.weight > 0 || removed.has(p.item.productKey)) out.set(p.item.productKey, (out.get(p.item.productKey) ?? 0) + p.item.quantity * g.receipts * g.sign);
+  };
+  for (const g of groups.without) add(g, weigh(g.items));
+  for (const g of removed.size ? groups.posted : []) {
+    const parts = weigh(g.items);
+    if (parts.length > 1 && !parts.some((p) => p.weight > 0)) add(g, parts);
+  }
+  return out;
 }
 
 const uuids = (ids: string[]) => Prisma.sql`ANY(${ids}::uuid[])`;
@@ -117,6 +149,26 @@ export async function breakdownGroups(tx: Tx, productId: string, warehouseIds: s
     )
     SELECT items, sign, COUNT(*)::int AS receipts, SUM(quantity) AS quantity, SUM(value) AS value FROM content GROUP BY items, sign`);
   return rows.map((r) => ({ items: r.items, sign: r.sign, receipts: Number(r.receipts), quantity: Math.round(Number(r.quantity) * 10_000), value: Math.round(Number(r.value)) }));
+}
+
+/** Düşümü yapılmış ama bu malzemeyi düşmemiş fişler; yalnız verilen ürünleri içerenler. */
+export async function groupsWithout(tx: Tx, productId: string, warehouseIds: string[], keys: string[], from: Date, to: Date): Promise<BreakdownGroup[]> {
+  if (!keys.length) return [];
+  const rows = await tx.$queryRaw<{ items: BreakdownGroup['items']; sign: number; receipts: number }[]>(Prisma.sql`
+    WITH content AS (
+      SELECT CASE WHEN s."type" = 'RETURN' THEN -1 ELSE 1 END AS sign,
+        (SELECT jsonb_agg(CASE WHEN i.portions = i.quantity THEN jsonb_build_array(i.key, i.quantity) ELSE jsonb_build_array(i.key, i.quantity, i.portions) END ORDER BY i.key) FROM (
+          SELECT si."product_key" AS key, SUM(ABS(si."quantity")) AS quantity, SUM(ABS(si."quantity") * COALESCE(si."portion_milli", 1000) / 1000) AS portions FROM "sale_items" si
+          WHERE si."sale_id" = s."id" AND si."product_key" IS NOT NULL AND si."quantity" <> 0 GROUP BY si."product_key"
+        ) i) AS items
+      FROM "stock_sale_syncs" y JOIN "sales" s ON s."id" = y."sale_id"
+      WHERE y."warehouse_id" = ${uuids(warehouseIds)} AND y."business_date" BETWEEN ${from} AND ${to} AND y."status" NOT IN ('SKIPPED', 'REVERSED')
+        AND EXISTS (SELECT 1 FROM "sale_items" k WHERE k."sale_id" = s."id" AND k."product_key" = ANY(${keys}::text[]))
+        AND NOT EXISTS (SELECT 1 FROM "stock_movements" m WHERE m."source_id" = s."id" AND m."product_id" = ${productId}::uuid AND m."type" IN ('SALE', 'SALE_REVERSAL')
+                        GROUP BY m."source_id" HAVING SUM(m."quantity") <> 0)
+    )
+    SELECT items, sign, COUNT(*)::int AS receipts FROM content GROUP BY items, sign`);
+  return rows.map((r) => ({ items: r.items, sign: r.sign, receipts: Number(r.receipts), quantity: 0, value: 0 }));
 }
 
 export interface WithoutRecipeRow {

@@ -56,6 +56,8 @@ export interface PriceEffect {
   losing: number;
   /** Maliyeti ya da fiyatı eksik olduğu için hesaplanamayan ürün. */
   unknown: number;
+  /** Kayıtlı alış fiyatı olmayan malzemeler: kıyaslanacak fiyat yok. */
+  first: string[];
 }
 
 export async function priceEffect(tx: Tx, input: PriceEffectInput, today: string): Promise<PriceEffect> {
@@ -75,7 +77,8 @@ export async function priceEffect(tx: Tx, input: PriceEffectInput, today: string
     const p = cards.get(id)!;
     return p.lastCost?.gt(0) && !after.eq(p.lastCost) ? [{ p, before: p.lastCost, after, older: !!p.lastCostAt && iso(p.lastCostAt) > day }] : [];
   });
-  const empty: PriceEffect = { soldDays: SOLD_DAYS, materials: [], items: [], count: 0, monthly: 0, losing: 0, unknown: 0 };
+  const first = [...typed.keys()].filter((id) => !cards.get(id)!.lastCost?.gt(0)).map((id) => cards.get(id)!.name);
+  const empty: PriceEffect = { soldDays: SOLD_DAYS, materials: [], items: [], count: 0, monthly: 0, losing: 0, unknown: 0, first };
   if (!changed.length) return empty;
 
   const data = await loadRecipeData(tx, businessId);
@@ -103,7 +106,7 @@ export async function priceEffect(tx: Tx, input: PriceEffectInput, today: string
       const rate = rates.get(r.productKey!) ?? null;
       const was = profitOf(price, before.cost, rate);
       const is = profitOf(price, now.cost, rate);
-      if (before.incomplete || now.incomplete || !price || was.grossProfit === null || is.grossProfit === null) { unknown++; continue; }
+      if (before.incomplete || now.incomplete || !price || rate === null || was.grossProfit === null || is.grossProfit === null) { unknown++; continue; }
       const diff = is.grossProfit - was.grossProfit;
       const qty = sold.get(r.productKey!) ?? 0;
       items.push({ recipeId: r.id, name: r.name, costBefore: before.cost, costNow: now.cost, price, marginBefore: was.margin!, marginNow: is.margin!, diff, sold: qty, monthly: Math.round(diff * qty), loss: is.grossProfit < 0 && was.grossProfit >= 0 });
@@ -130,5 +133,5 @@ export async function priceEffect(tx: Tx, input: PriceEffectInput, today: string
     };
   }).sort((a, b) => b.products - a.products || Math.abs(b.pct) - Math.abs(a.pct));
 
-  return { soldDays: SOLD_DAYS, materials, items: items.slice(0, SHOWN), count: items.length, monthly: items.reduce((s, i) => s + i.monthly, 0), losing: items.filter((i) => i.loss).length, unknown };
+  return { soldDays: SOLD_DAYS, materials, items: items.slice(0, SHOWN), count: items.length, monthly: items.reduce((s, i) => s + i.monthly, 0), losing: items.filter((i) => i.loss).length, unknown, first };
 }

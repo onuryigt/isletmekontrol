@@ -20,8 +20,10 @@ Sunucu aynı onayı işlem içinde yapar, sonucu okur ve bütünüyle geri alır
 - `skipped`: onaylansa da yayınlanmayacak, taslakta kalacak olanlar ve nedeni.
 - `warned`: yayınlanacak ama uyarısı olanlar.
 - `sources`: yayınlanacakların kaynağı (elle, şablon, öneri, kopya); kaynağı yazılmamış eski taslak sayılmaz.
-- `before` ve `after`: `from` gününün haftası. Maliyet `PAYROLL_VIEW`, beklenen ciro `SALES_VIEW` ister; yetki yoksa boş gelir.
+- `before` ve `after`: aralığın ortasındaki günün haftası. Maliyet `PAYROLL_VIEW`, beklenen ciro `SALES_VIEW` ister; yetki yoksa boş gelir.
 - `gaps`: onaydan sonra da en az kişi sayısının altında kalan saatler (bugün ve sonrası).
 - `draftIds`: verilirse yalnız o taslaklar. `POST /shift-drafts/approve` da aynı alanı alır: ekran, gözden geçirilen taslakları gönderir; bu arada eklenen taslak onaya karışmaz. Verilmezse aralıktaki bütün taslaklar onaylanır (eski ekran).
+
+- `stamp`: taslakların önizlemedeki hâli. `POST /shift-drafts/approve` alırsa ve taslak o günden beri değiştiyse `409 DRAFTS_CHANGED` döner; ekran özeti yeniler.
 
 Ekran: "Tümünü onayla" bu özeti açar. "Bunları taslakta bırak" uyarısı olanları çıkarıp rakamları yeniden hesaplatır. Özet hazırlanamazsa nedeni yazılır, onay yine yapılabilir.

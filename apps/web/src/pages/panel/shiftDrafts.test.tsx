@@ -111,6 +111,25 @@ describe('vardiya planı: taslak', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('özetten sonra taslak değiştiyse onaylamaz, özeti yeniler', async () => {
+    let n = 0;
+    const { api } = renderApp('/panel/vardiya', {
+      ...signedIn,
+      routes: routes({
+        'POST /shift-drafts/approve-preview': () => preview({ draftIds: ['d-1'], stamp: `s-${++n}` }),
+        'POST /shift-drafts/approve': (req: { body: { stamp?: string } }) => (req.body.stamp === 's-1' ? reply(409, { statusCode: 409, code: 'DRAFTS_CHANGED', message: 'Taslaklar bu arada değişti.' }) : { approved: 1, people: 1, warnings: 0, skipped: [] }),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Tümünü onayla (1)' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Haftayı onaylarsanız' }));
+    await userEvent.click(await dialog.findByRole('button', { name: 'Onayla ve yayınla (1)' }));
+    expect(await dialog.findByText('Taslaklar bu arada değişti.')).toBeInTheDocument();
+    await waitFor(() => expect(api.find('POST', '/shift-drafts/approve-preview')).toHaveLength(2));
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Onayla ve yayınla (1)' })).toBeEnabled());
+    await userEvent.click(dialog.getByRole('button', { name: 'Onayla ve yayınla (1)' }));
+    await waitFor(() => expect(api.find('POST', '/shift-drafts/approve').at(-1)!.body).toMatchObject({ stamp: 's-2' }));
+  });
+
   it('özet hazırlanamazsa onay yine yapılabilir', async () => {
     const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes({ 'POST /shift-drafts/approve-preview': reply(500, { message: 'Bakım var.' }), 'POST /shift-drafts/approve': reply(200, { approved: 1, people: 1, warnings: 0, skipped: [] }) }) });
     await userEvent.click(await screen.findByRole('button', { name: 'Tümünü onayla (1)' }));

@@ -476,6 +476,7 @@ export interface PersonIssues {
  * Bir ya da birkaç kişi için aynı saat aralığının denetimi (kişi başına ayrı
  * sorgu atmadan). `exceptIds`: sayılmayacak vardiyalar (düzenlenen vardiya).
  * `stationId`: vardiyanın istasyonu; verilirse kişinin istasyon sınırına bakılır.
+ * `moved`: kaydedilmemiş devirler (vardiya → kişi); o vardiya yeni kişinin sayılır.
  */
 export async function loadShiftIssues(
   tx: Tx,
@@ -485,8 +486,10 @@ export async function loadShiftIssues(
   branch: IssueBranch,
   exceptIds: string[] = [],
   stationId: string | null = null,
+  moved: ReadonlyMap<string, string> = new Map(),
 ): Promise<Map<string, PersonIssues>> {
   const out = new Map<string, PersonIssues>();
+  const settle = <S extends { id: string; membershipId: string }>(rows: S[]) => (moved.size ? rows.map((s) => ({ ...s, membershipId: moved.get(s.id) ?? s.membershipId })) : rows);
   if (!people.length) return out;
   const timeZone = branch.timezone ?? branch.business.timezone;
   const ids = people.map((p) => p.membershipId);
@@ -497,13 +500,13 @@ export async function loadShiftIssues(
   const branchShifts = staffingRules.length
     ? await tx.shift.findMany({
         where: { branchId: branch.id, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}) },
-        select: { membershipId: true, startsAt: true, endsAt: true },
+        select: { id: true, membershipId: true, startsAt: true, endsAt: true },
       })
     : [];
-  const [shifts, leaves, slots, weeklyLimitMinutes, personLimits] = await Promise.all([
+  const [found, leaves, slots, weeklyLimitMinutes, personLimits] = await Promise.all([
     tx.shift.findMany({
       where: {
-        membershipId: { in: ids },
+        ...(moved.size ? { OR: [{ membershipId: { in: ids } }, { id: { in: [...moved.keys()] } }] } : { membershipId: { in: ids } }),
         startsAt: { lt: new Date(end.getTime() + WINDOW) },
         endsAt: { gt: new Date(start.getTime() - WINDOW) },
         ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}),
@@ -525,6 +528,8 @@ export async function loadShiftIssues(
     // Kişi ve rol planlama sınırları (56. aşama).
     loadEffectiveLimits(tx, ids, { weeklyLimitMinutes: null, rules }),
   ]);
+  const shifts = settle(found);
+  const branchPlan = settle(branchShifts);
   const week = weekOf(start, timeZone);
   // Kişi başka işletmede de çalışabilir; yalnız bu işletmenin açık istasyonlarına bakılır.
   const limited = stationId ? [...new Set([...personLimits.values()].flatMap((l) => l.stationIds.value))] : [];
@@ -567,7 +572,7 @@ export async function loadShiftIssues(
         staffing: staffingRules.length
           ? staffingExcess(
               staffingRules,
-              branchShifts.filter((s) => s.membershipId !== p.membershipId),
+              branchPlan.filter((s) => s.membershipId !== p.membershipId),
               start,
               end,
               timeZone,

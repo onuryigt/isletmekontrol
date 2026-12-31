@@ -422,6 +422,7 @@ const sozluk: Record<string, string> = {
   "Kendi giriş-çıkış kaydınızı değiştiremezsiniz.": "No puede modificar su propio registro de fichaje.",
   "Kendi izin talebinizi onaylayamazsınız.": "No puede aprobar su propia solicitud de permiso.",
   'Vardiya bu arada değişti ya da başladı. Sayfayı yenileyip yeniden deneyin.': 'El turno ha cambiado o ya ha empezado. Actualice la página y vuelva a intentarlo.',
+  "Taslaklar bu arada değişti. Yenilenen özete bakıp yeniden onaylayın.": "Los borradores han cambiado mientras tanto. Revise el resumen actualizado y vuelva a aprobar.",
   'Vardiya devri yalnız onayla birlikte yapılır.': 'Los turnos solo se pueden traspasar junto con una aprobación.',
   'Aynı vardiya iki kez yazılmış.': 'El mismo turno aparece dos veces.',
   "Kendi izninizi iptal edemezsiniz.": "No puede cancelar su propio permiso.",

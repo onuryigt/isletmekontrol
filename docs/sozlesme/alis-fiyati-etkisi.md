@@ -18,6 +18,7 @@ Mal kabulde ve sipariş tesliminde yazılan fiyatların menü ürünlerinin kâr
 | `items[].diff`, `sold`, `monthly` | Bir adette kâr farkı (eksi azalma), son 30 günde satılan adet, ikisinin çarpımı |
 | `items[].loss` | Ürün bu fiyatla zararına satılır, önceden satılmıyordu |
 | `count`, `monthly`, `losing` | Gösterilmeyenler dahil bütün ürünler |
+| `first[]` | Kayıtlı alış fiyatı olmayan malzemelerin adı; kıyaslanacak fiyat yoktur, "aynı" denmez |
 | `unknown` | Maliyeti, fiyatı ya da KDV oranı eksik olduğu için hesaplanamayan ürün |
 
 **Ekran:** mal kabulde fiyat son alıştan farklıysa, sipariş tesliminde fiyat görünüyorsa "Bu fiyatlar kârı nasıl değiştirir?" düğmesi çıkar. Sunucu fiyat sapmasını sorduğunda (409 `PRICE_DEVIATION`) etki aynı yerde kendiliğinden açılır. Yetki yoksa (403) hiçbir şey çizilmez; kaydetmeyi engellemez.

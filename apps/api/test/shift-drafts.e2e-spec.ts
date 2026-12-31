@@ -142,7 +142,17 @@ describe('taslak vardiyalar', () => {
       // Yalnız gözden geçirilen taslaklar: listede olmayan taslak yerinde kalır.
       expect((await api(mgr).post('/shift-drafts/approve').send({ ...weekRange(week1), draftIds: [] }).expect(200)).body).toMatchObject({ approved: 0, skipped: [] });
 
-      const res = await api(mgr).post('/shift-drafts/approve').send({ ...weekRange(week1), draftIds: preview.draftIds }).expect(200);
+      // Önizlemeden sonra değiştirilen taslak görülmeden yayınlanmaz.
+      const send = (stamp: string) => api(mgr).post('/shift-drafts/approve').send({ ...weekRange(week1), draftIds: preview.draftIds, stamp });
+      await api(mgr).patch(`/shift-drafts/${preview.draftIds[0]}`).send({ note: 'Yeni not' }).expect(200);
+      expect((await send(preview.stamp).expect(409)).body.code).toBe('DRAFTS_CHANGED');
+      // Cihazın saati şubeden iki saat ileride: aralık pazar akşamı başlar, hafta aynıdır.
+      const shifted = (x: string) => new Date(Date.parse(x) - 2 * 3_600_000).toISOString();
+      const w = weekRange(week1);
+      const again = (await api(mgr).post('/shift-drafts/approve-preview').send({ ...w, from: shifted(w.from), to: shifted(w.to) }).expect(200)).body;
+      expect(again.weekStart).toBe(week1);
+
+      const res = await send(again.stamp).expect(200);
       expect(res.body.approved).toBe(2);
       expect(res.body.people).toBe(1);
       expect(res.body.skipped).toHaveLength(1);

@@ -134,7 +134,10 @@ interface TransferDraft {
 function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: { selectedWarehouse?: string; scope: StockScope; editing?: TransferDetail; draft?: TransferDraft; onClose(): void }) {
   const qc = useQueryClient();
   const warehouses = scope.warehouses;
-  const [sourceId, setSourceId] = useState(() => editing?.sourceWarehouseId ?? initialWarehouse(scope, draft?.warehouseId ?? selectedWarehouse ?? ''));
+  const [sourceId, setSourceId] = useState(() => editing?.sourceWarehouseId
+    // Hazırlanan transferin kaynağı üstteki şube seçimine bağlı değildir.
+    ?? (draft && warehouses.find((w) => !w.archived && w.id === draft.warehouseId)?.id)
+    ?? initialWarehouse(scope, draft ? '' : (selectedWarehouse ?? '')));
   const [chosenTarget, setTargetId] = useState<string | null>(editing?.targetWarehouseId ?? (draft ? null : ''));
   const [transferDate, setTransferDate] = useState(editing?.transferDate ?? todayKey());
   const [note, setNote] = useState(editing?.note ?? '');
@@ -272,10 +275,10 @@ function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: {
               warehouses={warehouses}
               value={sourceId}
               onChange={(id) => {
-                if (warehouses.find((w) => w.id === id)?.businessId !== source?.businessId) setLines([emptyLine()]);
+                if (source && warehouses.find((w) => w.id === id)?.businessId !== source.businessId) setLines([emptyLine()]);
                 else setLines((all) => all.map((l) => ({ ...l, lot: undefined })));
                 setSourceId(id);
-                setTargetId('');
+                setTargetId(source ? '' : chosenTarget);
                 setShortage(null);
               }}
               required

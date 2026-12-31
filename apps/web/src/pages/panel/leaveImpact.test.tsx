@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { Leave } from '../../api/types';
-import { openGaps, type LeaveImpact } from '../../lib/leaveTerms';
+import type { LeaveImpact } from '../../lib/leaveTerms';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 
@@ -17,7 +17,13 @@ const REST = { kind: 'REST' as const, severity: 'WARN' as const, message: 'Ece K
 const freed = (id: string, day: string, candidates = [person('m-3', 'Can Ak'), person('m-4', 'Ece Kaya', { warnings: [REST], leavePending: true })]) => ({ id, day, start: '10:00', end: '18:00', branchId: 'b1', branchName: 'Merkez', canCover: true, candidates });
 const gap = (day: string) => ({ day, start: '12:00', end: '15:00', required: 2, before: 2, after: 1, branchId: 'b1', branchName: 'Merkez' });
 const impact: LeaveImpact = { shiftCount: 2, shifts: [freed('s1', '2027-01-11'), freed('s2', '2027-01-12')], gaps: [gap('2027-01-11'), gap('2027-01-12')] };
-const routes = (extra: object = {}) => ({ ...signedInRoutes(ownerAccess()), 'GET /leaves': [pending], 'GET /leaves/p1/impact': impact, 'POST /leaves/p1/decide': { ...pending, status: 'APPROVED', keptShifts: [] }, ...extra });
+/** Sunucu gibi: seçilen günün eksiği düşer, uyarılı seçimde özet gelir. */
+const withPicks = (req: { query: URLSearchParams }) => {
+  const cover = (req.query.get('cover') ?? '').split(',').filter(Boolean).map((c) => c.split(':'));
+  const days = new Set(cover.map(([id]) => impact.shifts.find((s) => s.id === id)!.day));
+  return { ...impact, gaps: impact.gaps.filter((g) => !days.has(g.day)), warningKey: cover.some(([, who]) => who === 'm-4') ? 'ozet-1' : null };
+};
+const routes = (extra: object = {}) => ({ ...signedInRoutes(ownerAccess()), 'GET /leaves': [pending], 'GET /leaves/p1/impact': withPicks, 'POST /leaves/p1/decide': { ...pending, status: 'APPROVED', keptShifts: [] }, ...extra });
 const open = async (extra: object = {}, name = 'Onayla') => {
   const { api } = renderApp('/panel/izinler', { ...signedIn, routes: routes(extra) });
   await userEvent.click(within(await screen.findByRole('region', { name: 'Ali Demir izin talebi' })).getByRole('button', { name }));
@@ -30,19 +36,13 @@ const pick = async (dialog: HTMLElement, row: number, who: RegExp) => {
 const sent = (api: Awaited<ReturnType<typeof open>>['api']) => api.find('POST', '/leaves/p1/decide').map((c) => c.body);
 
 describe('izin onayında boşalan vardiyalar', () => {
-  it('seçilen kişinin kapattığı gün eksik listesinden düşer', () => {
-    expect(openGaps(impact, {})).toHaveLength(2);
-    expect(openGaps(impact, { s1: 'm-3' }).map((g) => g.day)).toEqual(['2027-01-12']);
-    expect(openGaps(impact, { s1: 'm-3', s2: 'm-3' })).toEqual([]);
-    expect(openGaps({ ...impact, gaps: [gap('2027-01-10')] }, { s1: 'm-3' })).toHaveLength(1);
-  });
-
   it('yerine kişi seçilir, eksik saat güncellenir ve onayla birlikte gider', async () => {
     const { api, dialog } = await open();
     const part = await within(dialog).findByRole('region', { name: 'Onaylarsanız boşalan vardiyalar' });
     expect(within(part).getAllByText(/en az 2 kişi gerekli, 1 kişi kalır/)).toHaveLength(2);
     await pick(dialog, 0, /Can Ak/);
-    expect(within(part).getAllByText(/en az 2 kişi gerekli/)).toHaveLength(1);
+    await waitFor(() => expect(within(part).getAllByText(/en az 2 kişi gerekli/)).toHaveLength(1));
+    expect(api.find('GET', '/leaves/p1/impact').at(-1)!.query.get('cover')).toBe('s1:m-3');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(sent(api)).toEqual([{ decision: 'APPROVED', cover: [{ shiftId: 's1', membershipId: 'm-3' }] }]);
@@ -53,17 +53,19 @@ describe('izin onayında boşalan vardiyalar', () => {
     await within(dialog).findByRole('region', { name: 'Onaylarsanız boşalan vardiyalar' });
     await pick(dialog, 1, /Ece Kaya.*o gün izin istedi.*1 uyarı/);
     expect(within(dialog).getByText(REST.message)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Onayla' })).toBeEnabled());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
-    await waitFor(() => expect(sent(api)).toEqual([{ decision: 'APPROVED', cover: [{ shiftId: 's2', membershipId: 'm-4', allowWarnings: true }] }]));
+    await waitFor(() => expect(sent(api)).toEqual([{ decision: 'APPROVED', cover: [{ shiftId: 's2', membershipId: 'm-4' }], warningKey: 'ozet-1' }]));
   });
 
   it('sunucu yeni uyarı bulursa pencere kapanmaz, "Yine de onayla" ister', async () => {
     const { api, dialog } = await open({
-      'POST /leaves/p1/decide': (req: { body: { cover: { allowWarnings?: boolean }[] } }) =>
-        req.body.cover[0].allowWarnings ? { ...pending, status: 'APPROVED', keptShifts: [{ id: 's2' }] } : reply(409, { statusCode: 409, code: 'SHIFT_WARNING', message: 'Uyarı var.', issues: [{ ...REST, message: 'Can Ak: haftalık süre aşılıyor.' }] }),
+      'POST /leaves/p1/decide': (req: { body: { warningKey?: string } }) =>
+        req.body.warningKey === 'ozet-2' ? { ...pending, status: 'APPROVED', keptShifts: [{ id: 's2' }] } : reply(409, { statusCode: 409, code: 'SHIFT_WARNING', message: 'Uyarı var.', warningKey: 'ozet-2', issues: [{ ...REST, message: 'Can Ak: haftalık süre aşılıyor.' }] }),
     });
     await within(dialog).findByRole('region', { name: 'Onaylarsanız boşalan vardiyalar' });
     await pick(dialog, 0, /Can Ak/);
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Onayla' })).toBeEnabled());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
     expect(await within(dialog).findByText('Can Ak: haftalık süre aşılıyor.')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Yine de onayla' }));
@@ -91,5 +93,35 @@ describe('izin onayında boşalan vardiyalar', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reddet' }));
     await waitFor(() => expect(sent(api)).toEqual([{ decision: 'REJECTED' }]));
     expect(api.find('GET', '/leaves/p1/impact')).toHaveLength(0);
+  });
+
+  it('birlikte seçilince engele takılan kişi görünür kalır ve onaylanmaz; hesap gelmezse yeniden denenir', async () => {
+    const WEEK = { kind: 'WEEKLY_HOURS' as const, severity: 'BLOCK' as const, message: 'Can Ak bu vardiyayla o hafta 65 saat planlanmış oluyor.' };
+    let fail = true;
+    const { dialog } = await open({
+      'GET /leaves/p1/impact': (req: { query: URLSearchParams }) => {
+        if (!req.query.get('cover')) return impact;
+        if (fail) return reply(400, { statusCode: 400, message: 'Olmadı.' });
+        return { ...impact, shifts: impact.shifts.map((s) => ({ ...s, candidates: [person('m-3', 'Can Ak', { warnings: [WEEK] })] })) };
+      },
+    });
+    await within(dialog).findByRole('region', { name: 'Onaylarsanız boşalan vardiyalar' });
+    await pick(dialog, 0, /Can Ak/);
+    expect(await within(dialog).findByText('Olmadı.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Onayla' })).toBeDisabled();
+    fail = false;
+    await userEvent.click(within(dialog).getByRole('button', { name: /dene/i }));
+    expect(await within(dialog).findByText(WEEK.message)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Onayla' })).toBeDisabled();
+  });
+
+  it('saatlik izinde vardiya kişide kalır, yerine kişi sorulmaz', async () => {
+    const { dialog } = await open({
+      'GET /leaves': [{ ...pending, endDate: '2027-01-11', days: 1, startTime: '16:00', endTime: '17:00', shiftConflicts: 1 }],
+      'GET /leaves/p1/impact': { shiftCount: 1, shifts: [{ ...freed('s1', '2027-01-11', []), canCover: false, partial: true }], gaps: [], warningKey: null },
+    });
+    const part = await within(dialog).findByRole('region', { name: 'İzin saatine düşen vardiyalar' });
+    expect(part).toHaveTextContent('Yalnız 16:00–17:00 boşalır; vardiya Ali Demir üzerinde kalır.');
+    expect(within(part).queryByRole('combobox')).toBeNull();
   });
 });

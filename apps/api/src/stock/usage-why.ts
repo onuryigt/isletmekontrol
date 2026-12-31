@@ -9,6 +9,7 @@ export const USAGE_WHY_ROWS = 6;
 
 export interface UsageProduct {
   key: string;
+  /** Malzeme düşmemiş satışlar da içindedir. */
   soldQuantity: number;
   quantity: number;
 }
@@ -46,7 +47,8 @@ export function usageWhy(before: UsageSide, after: UsageSide) {
     const diff = a.quantity - b.quantity;
     let perItemEffect = 0;
     // İki dönemde de satılmış üründe bir adetlik fark bugünkü adetle çarpılır; gerisi adettendir.
-    if (b.soldQuantity > 0 && a.soldQuantity > 0 && b.quantity > 0 && a.quantity > 0) {
+    // Bir dönemde hiç düşmediyse malzeme reçeteye eklenmiş ya da çıkarılmıştır.
+    if (b.soldQuantity > 0 && a.soldQuantity > 0 && b.quantity >= 0 && a.quantity >= 0) {
       const [pb, pa] = [b.quantity / b.soldQuantity, a.quantity / a.soldQuantity];
       if (Math.abs(pa - pb) > pb * SAME_PER_ITEM) perItemEffect = Math.round((pa - pb) * a.soldQuantity);
     }

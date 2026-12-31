@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import type { TransferDetail, TransferRow } from '../../../lib/stock2';
 import { BRANCH_ID, BUSINESS_ID, type FakeRequest, gate, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { baseRoutes, lookup, product, productList, signedIn, stockAccess, WH_MAIN } from './fixtures';
+import { baseRoutes, lookup, product, productList, signedIn, stockAccess, warehouses, WH_MAIN } from './fixtures';
 import { planBody, planOf } from './TransferStages';
 
 const NO = 'TRF-20261212-001';
@@ -62,6 +62,20 @@ const prices = (over: object = {}) => ({ body }: FakeRequest) => ({
   ),
   ...over,
 });
+it('hazırlanan transfer, üstte alan şube seçiliyken de kaynağı, hedefi ve ürünü dolu açılır', async () => {
+  const MODA = '7d1f0a34-5b6c-4d7e-8f90-a1b2c3d4e5f6';
+  // Seçili şube Moda; mal Kadıköy'den gelecek.
+  open(
+    { 'GET /stock/warehouses': { branches: [...warehouses.branches, { ...warehouses.branches[0], id: MODA, name: 'Moda' }], items: [...warehouses.items, { ...warehouses.items[0], id: 'w-moda', name: 'Moda depo', branchId: MODA, branchName: 'Moda' }] }, 'GET /stock/transfers/targets': { ...targets, items: [{ ...targets.items[0], branchId: MODA }, { ...targets.items[0], id: 'w-x', name: 'Başka depo', branchId: 'b-x', branchName: 'Başka' }] }, 'POST /stock/transfers/prices': prices() },
+    { pathname: '/panel/stok/transfer', search: `?sube=${MODA}`, state: { transfer: { warehouseId: WH_MAIN, branchId: MODA, targetWarehouseId: 'w-moda', productId: 'p-un', unitId: 'u-kg', quantity: 2.5 } } } as never,
+  );
+  const dialog = within(await screen.findByRole('dialog', { name: 'Depo transferi' }));
+  await waitFor(() => expect(dialog.getByLabelText('1. ürün')).toHaveValue('Un'));
+  expect(dialog.getByLabelText(/Kaynak depo/)).toHaveTextContent('Ana depo');
+  expect(dialog.getByLabelText(/Hedef depo/)).toHaveTextContent('Moda · Moda depo');
+  expect(dialog.getByLabelText('1. satır miktar')).toHaveValue('2,5');
+});
+
 async function openNew(routes: Record<string, unknown> = {}) {
   const o = open({ 'GET /stock/transfers': list(), 'POST /stock/transfers/prices': prices(), 'POST /stock/transfers': { id: 't-9' }, ...routes });
   await o.user.click((await screen.findAllByRole('button', { name: 'Transfer yap' }))[0]);

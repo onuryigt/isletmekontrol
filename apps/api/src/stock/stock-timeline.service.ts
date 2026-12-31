@@ -17,7 +17,7 @@ import { requireAny, resolveRange, stockReportDay, STOCK_READERS, unitMap, visib
 import { ExportFile, exportFile } from './stock-products.service';
 import { buildTimeline, DEFAULT_DAYS, IN_KEYS, IN_LABELS, MAX_PERIODS, OUT_KEYS, OUT_LABELS, TimelinePeriod } from './stock-timeline';
 import { loadRecipeData } from './stock-recipe-data';
-import { breakdownGroups, distribute, productNames, soldWithoutRecipe } from './stock-breakdown';
+import { breakdownGroups, type BreakdownGroup, distribute, productNames, soldWithoutRecipe, groupsWithout, soldBesides } from './stock-breakdown';
 import { previousRange } from '../network/network.logic';
 import { usageWhy, type UsageSide } from './usage-why';
 import { BreakdownQueryDto, TimelineQueryDto } from './stock-timeline.dto';
@@ -91,8 +91,9 @@ export class StockTimelineService {
       const previous = previousRange(range.fromDay, range.toDay);
       const data = await loadRecipeData(tx, product.businessId);
       const warehouseIds = warehouses.map((w) => w.id);
-      const read = async (from: Date, to: Date): Promise<UsageSide & { value: number }> => {
-        const { rows, unmatched } = distribute(await breakdownGroups(tx, product.id, warehouseIds, from, to), data, product.id);
+      const read = async (from: Date, to: Date): Promise<UsageSide & { value: number; posted: BreakdownGroup[]; removed: Set<string> }> => {
+        const posted = await breakdownGroups(tx, product.id, warehouseIds, from, to);
+        const { rows, unmatched, removed } = distribute(posted, data, product.id);
         const other = await tx.$queryRaw<{ waste: Prisma.Decimal | null; count: Prisma.Decimal | null; value: Prisma.Decimal | null }[]>(Prisma.sql`
           SELECT -SUM(m."quantity") FILTER (WHERE m."type" IN ('WASTE', 'WASTE_REVERSAL')) AS waste,
                  -SUM(m."quantity") FILTER (WHERE m."type" = 'COUNT_CORRECTION') AS count,
@@ -101,12 +102,19 @@ export class StockTimelineService {
           WHERE m."product_id" = ${product.id}::uuid AND m."warehouse_id" = ANY(${warehouseIds}::uuid[]) AND m."business_date" BETWEEN ${from} AND ${to}
             AND m."type" IN ('SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'COUNT_CORRECTION')`);
         const milli = (n: Prisma.Decimal | null) => Math.round(Number(n ?? 0) * 10_000);
-        return { products: rows.map((r) => ({ key: r.productKey, soldQuantity: r.soldQuantity, quantity: r.quantity })), unmatched: unmatched.quantity, waste: milli(other[0].waste), count: milli(other[0].count), value: Math.round(Number(other[0].value ?? 0)) };
+        return { posted, removed, products: rows.map((r) => ({ key: r.productKey, soldQuantity: r.soldQuantity, quantity: r.quantity })), unmatched: unmatched.quantity, waste: milli(other[0].waste), count: milli(other[0].count), value: Math.round(Number(other[0].value ?? 0)) };
       };
       const day = (d: string) => new Date(`${d}T00:00:00.000Z`);
       const before = await read(day(previous.from), day(previous.to));
       const after = await read(range.from, range.to);
-      const why = usageWhy(before, after);
+      // Malzeme reçeteye sonradan eklendiyse ya da çıkarıldıysa düşmediği satışların adedi de okunur.
+      const keys = [...new Set([...before.products, ...after.products].map((p) => p.key))];
+      const removed = new Set([...before.removed, ...after.removed]);
+      const withSold = async (side: typeof before, from: Date, to: Date): Promise<UsageSide> => {
+        const extra = soldBesides({ without: await groupsWithout(tx, product.id, warehouseIds, keys, from, to), posted: side.posted }, data, product.id, removed);
+        return { ...side, products: keys.map((key) => { const p = side.products.find((x) => x.key === key); return { key, soldQuantity: (p?.soldQuantity ?? 0) + (extra.get(key) ?? 0), quantity: p?.quantity ?? 0 }; }) };
+      };
+      const why = usageWhy(await withSold(before, day(previous.from), day(previous.to)), await withSold(after, range.from, range.to));
       const names = await productNames(tx, product.businessId, why.items.map((i) => i.key), data);
       const settings = await tx.stockSettings.findUnique({ where: { businessId: product.businessId }, select: { deductSince: true } });
       const since = settings?.deductSince?.toISOString().slice(0, 10) ?? null;

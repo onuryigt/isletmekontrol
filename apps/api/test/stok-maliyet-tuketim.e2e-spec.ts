@@ -187,6 +187,28 @@ describe('stok: fiyat önerisi, maliyet düzeltme ve tüketim', () => {
     await api().get(path).query({ from: range.to, to: range.from }).expect(400);
   });
 
+  it('malzeme reçeteye sonradan eklenir ya da çıkarılırsa neden satılan adet değil, reçetedir', async () => {
+    const sos = await card('Burger sosu');
+    const et = await card('Burger eti');
+    for (const id of [sos, et]) await entry(id, 2_000, istDay(12));
+    const burger = await recipe('Sosburger', [line(et, 100)], { productKey: 'n:sosburger' });
+    await recipe('Sade tost', [line(et, 10)], { productKey: 'n:sade tost' });
+    await sell([['Sosburger', 3]], { daysAgo: 5 });
+    await sell([['Sosburger', 1], ['Sade tost', 2]], { daysAgo: 4 });
+    await api().put(`/stock/recipes/${burger.id}`).send({ lines: [line(et, 100), line(sos, 50)] }).expect(200);
+    await sell([['Sosburger', 5]], { daysAgo: 1 });
+    const range = { from: istDay(2), to: istDay(0) };
+    const added = await get(`/stock/products/${sos}/usage-why`, range);
+    expect(added.effects).toEqual({ sold: 0, perItem: 0.25, unmatched: 0, waste: 0, count: 0 });
+    expect(added.items).toEqual([{ key: 'n:sosburger', name: 'Sosburger', before: { soldQuantity: 4, quantity: 0 }, after: { soldQuantity: 5, quantity: 0.25 }, diff: 0.25, soldEffect: 0, perItemEffect: 0.25 }]);
+    // Etin reçeteden çıkarılması: önceki 4 adet 400 g, şimdi 5 adet 0 g.
+    await api().put(`/stock/recipes/${burger.id}`).send({ lines: [line(sos, 50)] }).expect(200);
+    await sell([['Sosburger', 5]], { daysAgo: 0 });
+    const today = { from: istDay(0), to: istDay(0) };
+    const gone = await get(`/stock/products/${et}/usage-why`, today);
+    expect(gone.items).toEqual([{ key: 'n:sosburger', name: 'Sosburger', before: { soldQuantity: 5, quantity: 0.5 }, after: { soldQuantity: 5, quantity: 0 }, diff: -0.5, soldEffect: 0, perItemEffect: -0.5 }]);
+  });
+
   it('sayım fazlası dosyada sayı olarak yazılır, metne dönmez', async () => {
     const susam = await card('Susam');
     await entry(susam, 2_000, istDay(4));

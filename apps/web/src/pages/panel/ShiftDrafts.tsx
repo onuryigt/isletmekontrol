@@ -153,7 +153,7 @@ export function DraftBar({
   onDraftMode(on: boolean): void;
 }) {
   const range = { branchId, from: week.toISOString(), to: addDays(week, 7).toISOString() };
-  const approve = useAccountMutation((api, draftIds: string[] | undefined) => api.post<ApproveResult>('/shift-drafts/approve', { ...range, ...(draftIds ? { draftIds } : {}) }), INVALIDATE);
+  const approve = useAccountMutation((api, v: { draftIds?: string[]; stamp?: string }) => api.post<ApproveResult>('/shift-drafts/approve', { ...range, ...v }), INVALIDATE);
   const discard = useAccountMutation((api, _: void) => api.post<{ discarded: number }>('/shift-drafts/discard', range), INVALIDATE);
   const copy = useAccountMutation(
     (api, _: void) => api.post<CopyResult>('/shift-drafts/copy-week', { branchId, fromWeek: dayKey(addDays(week, -7)), weekStart: dayKey(week) }),
@@ -165,8 +165,8 @@ export function DraftBar({
   const busy = approve.isPending || discard.isPending || copy.isPending;
   const failure = discard.error ?? copy.error ?? (draftMode ? error : null);
 
-  const runApprove = (draftIds: string[] | undefined) =>
-    approve.mutate(draftIds, {
+  const runApprove = (draftIds: string[] | undefined, stamp?: string) =>
+    approve.mutate({ ...(draftIds ? { draftIds } : {}), ...(draftIds && stamp ? { stamp } : {}) }, {
       onSuccess: (r) => {
         setApproving(false);
         setResult({ text: approveText(r), skipped: r.skipped, severity: r.skipped.length ? 'warning' : 'success' });

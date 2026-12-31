@@ -65,7 +65,7 @@ import {
   UpdateTaskRecurrenceDto,
   DecideLeaveDto,
   DecideShiftRequestDto,
-  LeaveQueryDto,
+  LeaveImpactQueryDto, LeaveQueryDto,
   MyBranchesQueryDto,
   PositionDto,
   RespondShiftRequestDto,
@@ -912,8 +912,8 @@ export class LeavesController {
   /** Onaylanırsa ne olur: boşalan vardiyalar, yerine yazılabilecekler, eksik kalan saatler. */
   @RequirePermission('LEAVE_APPROVE')
   @Get(':id/impact')
-  impact(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.service.impact(access, id);
+  impact(@CurrentAccess() access: Access, @Id() id: string, @Query() q: LeaveImpactQueryDto) {
+    return this.service.impact(access, id, q);
   }
 
   @RequirePermission('LEAVE_APPROVE')
