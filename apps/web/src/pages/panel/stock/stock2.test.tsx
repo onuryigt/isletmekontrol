@@ -507,7 +507,7 @@ describe('envanter sayımı', () => {
   const why = (over: Record<string, unknown> = {}, hints: Record<string, unknown> = {}) => ({
     countId: 'c-1', productId: 'p-sut', productName: 'Süt', unit: 'lt', status: 'SUBMITTED', warehouseId: WH_MAIN, branchId: BRANCH_ID, at: '2026-12-13T12:00:00Z', counted: 11, expected: 12, diff: -1, diffAmount: -4000,
     since: { countId: 'c-0', countDate: '2026-12-06', at: '2026-12-06T12:00:00Z' }, start: 9,
-    groups: [{ key: 'PURCHASE', quantity: 25, records: 2, types: ['PURCHASE', 'PURCHASE_REVERSAL'] }, { key: 'SALE', quantity: -20, records: 40, types: ['SALE', 'SALE_REVERSAL'] }, { key: 'WASTE', quantity: -2, records: 1, types: ['WASTE'] }],
+    groups: [{ key: 'PURCHASE', quantity: 25, records: 2, from: '2026-12-08', to: '2026-12-12', types: ['PURCHASE', 'PURCHASE_REVERSAL'] }, { key: 'SALE', quantity: -20, records: 40, from: '2026-12-01', to: '2026-12-12', types: ['SALE', 'SALE_REVERSAL'] }, { key: 'WASTE', quantity: -2, records: 1, from: '2026-12-10', to: '2026-12-10', types: ['WASTE'] }],
     late: { quantity: 0, items: [] }, unexplained: -1, history: [],
     ...over, hints: { sameDay: [], equal: [], inTransit: [], otherWarehouses: [], unit: null, ...hints },
   });
@@ -532,7 +532,7 @@ describe('envanter sayımı', () => {
     expect(how.getByRole('link', { name: /^Önceki sayım/ })).toHaveAttribute('href', '/panel/stok/sayim/c-0');
     const href = new URL(how.getByRole('link', { name: 'Satış' }).getAttribute('href')!, 'http://x');
     expect(href.pathname).toBe('/panel/stok/hareketler');
-    expect(Object.fromEntries(href.searchParams)).toEqual({ sube: BRANCH_ID, depo: WH_MAIN, urun: 'p-sut', tur: 'SALE,SALE_REVERSAL', bas: '2026-12-06', bit: '2026-12-13' });
+    expect(Object.fromEntries(href.searchParams)).toEqual({ sube: BRANCH_ID, depo: WH_MAIN, urun: 'p-sut', tur: 'SALE,SALE_REVERSAL', bas: '2026-12-01', bit: '2026-12-12', yazbas: '2026-12-06T12:00:00Z', yazbit: '2026-12-13T12:00:00Z' });
     expect(how.getByText('-20 lt')).toBeVisible();
     expect(how.getByText('12 lt')).toBeVisible();
     // 1 lt fark, satıştan düşen 20 lt'nin yüzde 5'i.

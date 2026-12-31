@@ -114,17 +114,19 @@ export class HandoversService {
     return this.db.run(access, async (tx) => {
       const { branches } = await workplacesOf(tx, access.membershipId);
       const branchId = { in: branches.map((b) => b.id) };
-      const [open, fresh] = await Promise.all([
+      const unread = {
+        branchId, withdrawnAt: null, createdById: { not: access.userId },
+        createdAt: { gte: new Date(Date.now() - FRESH_MS) },
+        receipts: { none: { userId: access.userId } },
+      };
+      const [open, fresh, newest, waiting] = await Promise.all([
         tx.shiftHandoverItem.count({ where: { doneAt: null, handover: { branchId, withdrawnAt: null } } }),
-        tx.shiftHandover.count({
-          where: {
-            branchId, withdrawnAt: null, createdById: { not: access.userId },
-            createdAt: { gte: new Date(Date.now() - FRESH_MS) },
-            receipts: { none: { userId: access.userId } },
-          },
-        }),
+        tx.shiftHandover.count({ where: unread }),
+        tx.shiftHandover.findFirst({ where: unread, orderBy: { createdAt: 'desc' }, select: { branchId: true } }),
+        tx.shiftHandoverItem.findFirst({ where: { doneAt: null, handover: { branchId, withdrawnAt: null } }, orderBy: { handover: { createdAt: 'desc' } }, select: { handover: { select: { branchId: true } } } }),
       ]);
-      return { open, fresh };
+      // Kart, sayının geldiği şubeyi açar: iki şubede çalışan boş şubeye düşmesin.
+      return { open, fresh, branchId: newest?.branchId ?? waiting?.handover.branchId ?? null };
     });
   }
 
@@ -230,6 +232,7 @@ export class HandoversService {
       body: (lang) => (count ? t(lang, '{sube}: {n} iş devredildi', { sube: branch.name, n: count }) : branch.name),
       entityType: 'SHIFT_HANDOVER',
       entityId: id,
+      link: `/m/devir?sube=${branch.id}`,
       branchId: branch.id,
       recipients,
       exclude: access.membershipId,

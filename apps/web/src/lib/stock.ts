@@ -662,7 +662,7 @@ export const useProductLookup = (businessId: string | undefined, enabled = true)
 export const useProduct = (id: string | undefined) => useStockQuery<ProductDetail>('stock-product', `/stock/products/${id}`, !!id);
 export const useLevels = (f: { businessId?: string; branchId?: string; warehouseId?: string; categoryId?: string; q?: string; critical?: boolean; hideZero?: boolean }) =>
   useStockQuery<LevelStatus>('stock-levels', `/stock/levels${stockQs(f)}`, true, true);
-export const useMovements = (f: { branchId?: string; warehouseId?: string; productId?: string; types?: string; q?: string; from?: string; to?: string; page?: number }, enabled = true) =>
+export const useMovements = (f: { branchId?: string; warehouseId?: string; productId?: string; types?: string; writtenFrom?: string; writtenTo?: string; q?: string; from?: string; to?: string; page?: number }, enabled = true) =>
   useStockQuery<MovementList>('stock-movements', `/stock/movements${stockQs(f)}`, enabled, true);
 export const useEntries = (f: { branchId?: string; warehouseId?: string; productId?: string; supplier?: string; q?: string; status?: string; from?: string; to?: string; page?: number }, enabled = true) =>
   useStockQuery<EntryList>('stock-entries', `/stock/entries${stockQs(f)}`, enabled, true);

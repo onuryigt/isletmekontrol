@@ -1,9 +1,10 @@
 /** Sayım farkının nedeni: önceki sayımdan bu yana hareketler, sayımdan sonra yazılan kayıt ve olası nedenler (docs/sozlesme/sayim-farki-nedeni.md). */
 import type { INestApplication } from '@nestjs/common';
 
+import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, type SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, type SignedUp, testEnv, uniqueEmail } from './helpers';
 
 jest.setTimeout(120_000);
 
@@ -11,6 +12,7 @@ const day = (back: number) => new Date(Date.now() + 3 * 3_600_000 - back * 86_40
 
 describe('sayım farkının nedeni', () => {
   let app: INestApplication;
+  let db: Client;
   let A: SignedUp;
   let cat: string, depo: string, soguk: string, neden: string;
   let unit: Record<string, string>;
@@ -30,6 +32,8 @@ describe('sayım farkının nedeni', () => {
 
   beforeAll(async () => {
     app = await createTestApp();
+    db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
     A = await signup(app, 'Fark Lokantası');
     await api().put('/modules/STOCK').send({ enabled: true }).expect(200);
     unit = Object.fromEntries((await api().get('/stock/units').expect(200)).body.items.map((u: any) => [u.abbreviation, u.id]));
@@ -38,7 +42,7 @@ describe('sayım farkının nedeni', () => {
     neden = (await api().get('/stock/waste-reasons').query({ businessId: A.businessId }).expect(200)).body.items[0].id;
     cat = (await api().post('/stock/categories').send({ businessId: A.businessId, name: 'Gıda' }).expect(201)).body.id;
   });
-  afterAll(async () => app?.close());
+  afterAll(async () => { await db?.end(); await app?.close(); });
 
   it('hareketler önceki sayımdan başlar, toplamı beklenen miktardır; onaydan sonra da aynı kalır', async () => {
     const et = await card('Kıyma');
@@ -66,6 +70,43 @@ describe('sayım farkının nedeni', () => {
     await entry(et, 1, day(3));
     await check();
     expect((await why(ilk, et)).late).toMatchObject({ quantity: 1 });
+  });
+
+  it('gece yarısından sonra gönderilen sayım önceki iş gününe aittir', async () => {
+    await db.query('UPDATE branches SET day_cutoff_hour = 4 WHERE id = $1', [A.branchId]);
+    const pirinc = await card('Pirinç');
+    const id = await open(pirinc, 5);
+    await submit(id);
+    await db.query('UPDATE stock_counts SET snapshot_at = $2 WHERE id = $1', [id, `${day(2)}T22:30:00`]);
+    await entry(pirinc, 2, day(2));
+    // Saat İstanbul'da 01.30, gün sonu 04.00. Sayımın kendi iş günü: önce mi geldi sonra mı bilinmez, toplama katılmaz.
+    expect(await why(id, pirinc)).toMatchObject({ late: { quantity: 0 }, unexplained: 5, hints: { sameDay: [{ quantity: 2, businessDate: day(2) }] } });
+    await entry(pirinc, 3, day(3));
+    expect(await why(id, pirinc)).toMatchObject({ late: { quantity: 3 }, unexplained: 2 });
+    await db.query('UPDATE branches SET day_cutoff_hour = NULL WHERE id = $1', [A.branchId]);
+    await approve(id);
+  });
+
+  it('önceki sayımdan eski tarihli fatura gruptaki sayıyla birlikte açılan listede de çıkar', async () => {
+    const seker = await card('Toz şeker');
+    await entry(seker, 4);
+    const ilk = await open(seker, 4);
+    await submit(ilk);
+    await approve(ilk);
+    await entry(seker, 6, day(5));
+    await entry(seker, 1);
+    const son = await open(seker, 11);
+    await submit(son);
+    await entry(seker, 9);
+    const w = await why(son, seker);
+    const g = w.groups.find((x: any) => x.key === 'PURCHASE');
+    expect(g).toMatchObject({ quantity: 7, records: 2, from: day(5), to: day(0) });
+    const list = async (extra: object) => (await api().get('/stock/movements').query({ warehouseId: depo, productId: seker, types: g.types.join(','), from: g.from, to: g.to, ...extra }).expect(200)).body;
+    expect((await list({})).count).toBe(4);
+    const acilan = await list({ writtenFrom: w.since.at, writtenTo: w.at });
+    expect(acilan.items.map((m: any) => m.quantity)).toEqual([1, 6]);
+    await approve(son);
+    await api().get('/stock/movements').query({ writtenFrom: 'dün' }).expect(400);
   });
 
   it('sayımdan sonra yazılan eski tarihli giriş farkı kapatır; aynı günkü yalnız sorulur', async () => {

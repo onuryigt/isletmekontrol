@@ -1,4 +1,4 @@
-import { counted, gapWindow, swapOf } from './session-why';
+import { counted, gapWindow, openingHint, swapOf } from './session-why';
 
 describe('kasa farkının nedeni', () => {
   const at = (h: number) => new Date(Date.UTC(2026, 11, 31, h));
@@ -22,5 +22,17 @@ describe('kasa farkının nedeni', () => {
     expect(counted({ kind: 'CASH', amount: 30000, tip: 0, tendered: 50000, change: 20000 })).toBe(30000);
     expect(counted({ kind: 'CASH', amount: 30000, tip: 1000, tendered: null, change: 0 })).toBe(30000);
     expect(counted({ kind: 'CARD', amount: 30000, tip: 1000, tendered: null, change: 0 })).toBe(31000);
+  });
+});
+
+describe('openingHint', () => {
+  it('açılış yalnız yönü farkı açıklıyorsa neden sayılır, tutarı farkı aşmaz', () => {
+    expect(openingHint(50_000, 55_000, -5_000)).toEqual({ left: 50_000, opening: 55_000, diff: 5_000, explains: 5_000 });
+    expect(openingHint(55_000, 50_000, 2_000)).toEqual({ left: 55_000, opening: 50_000, diff: -5_000, explains: 2_000 });
+    // 550 bırakılmış, 500 yazılmış: eksik açılış fazla çıkarır, 120 eksiği açıklamaz.
+    expect(openingHint(55_000, 50_000, -12_000)).toBeNull();
+    expect(openingHint(55_000, 50_000, 0)).toBeNull();
+    expect(openingHint(50_000, 50_000, -12_000)).toBeNull();
+    expect(openingHint(null, 50_000, -12_000)).toBeNull();
   });
 });

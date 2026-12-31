@@ -280,7 +280,7 @@ export function StaffHome() {
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
             {cards.map((c) => (
               <Card key={c.key} component="section" aria-label={translate(c.title)}>
-                <CardActionArea onClick={() => navigate(c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                <CardActionArea onClick={() => navigate(c.key === 'handover' && handover?.branchId ? `${c.to}?sube=${handover.branchId}` : c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
                   <Stack direction="row" sx={{ width: '100%', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <IconBox>{c.icon}</IconBox>
                     {c.key === 'handover' && !!handover?.fresh && <StatusBadge status="info" label={translate('Yeni')} />}

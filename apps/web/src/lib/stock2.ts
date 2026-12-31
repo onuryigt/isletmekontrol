@@ -419,7 +419,7 @@ export interface CountWhy {
   diffAmount: number | null;
   since: { countId: string; countDate: string; at: string } | null;
   start: number;
-  groups: { key: CountWhyGroup; quantity: number; records: number; types: string[] }[];
+  groups: { key: CountWhyGroup; quantity: number; records: number; from: string | null; to: string | null; types: string[] }[];
   late: { quantity: number; items: CountWhyMovement[] };
   unexplained: number | null;
   hints: {

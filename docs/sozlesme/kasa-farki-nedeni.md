@@ -8,12 +8,13 @@ Kapanan bir kasada nakit farkının hangi kayıtlardan gelebileceğini anlatır.
 | --- | --- |
 | `expected`, `counted`, `diff.{cash,card,mobile}` | Kapanış anında saklanan değerler; sonradan değişmez |
 | `parts[]` | Beklenen nakdin parçaları (`OPENING, SALES, COLLECTIONS, IN, REFUNDS, OUT, DROP, EXPENSES, TIPS, OTHER`). Toplamı `expected`. `OTHER`: kapanıştan sonra değişen kayıtların payı |
-| `late` | Kapanıştan sonra bu kasa için yazılan kasa giderleri |
-| `unexplained` | Bu giderler düşüldükten sonra kalan fark |
+| `late` | Kapanıştan sonra yazılan ve bu kasaya ait olduğu kesin giderler: kasası yazılmış olanlar, o gün tek kasa açıldıysa kasası yazılmamış olanlar da |
+| `unassigned` | O gün başka kasa da açıldıysa kasası yazılmamış giderler. Hangi kasadan çıktığı bilinmez, `unexplained` hesabına girmez |
+| `unexplained` | `late` giderleri düşüldükten sonra kalan fark |
 | `hints.swap` | Bir türün eksiği öbürünün fazlasına eşitse yanlış türle yazılmış ödeme ihtimali |
 | `hints.payments`, `hints.moves` | Farka eşit ödeme ve kasa hareketleri |
 | `hints.window` | Ara sayımlara göre farkın çıktığı aralık; `from` boşsa ilk sayımda da fark vardı |
-| `hints.opening` | Önceki kapanışta bırakılan ile açılış farklıysa |
+| `hints.opening` | Önceki kapanışta bırakılan ile açılış farklı ve yönü kalan farkı açıklıyorsa: fazla yazılan açılış eksik, az yazılan fazla çıkarır. `explains`: farkın buradan gelebilecek kısmı |
 | `hints.kept` | Adisyona yazılamayıp kasada bırakılan çevrimdışı tutar |
 | `history[]` | Aynı kasanın önceki kapanışları |
 

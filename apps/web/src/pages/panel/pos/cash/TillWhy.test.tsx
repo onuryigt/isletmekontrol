@@ -16,9 +16,9 @@ const till = (id: string, cash: number, card = 0) => ({ id, businessDate: '2026-
 const why = {
   sessionId: 's1', cashier: 'Ayşe', openedAt: from, closedAt: '2026-01-02T20:00:00Z', note: 'Saydım, eksik', expected: 100_000, counted: 88_000, diff: { cash: -12_000, card: 12_000, mobile: 0 },
   parts: [{ key: 'OPENING', amount: 50_000, records: 0 }, { key: 'SALES', amount: 60_000, records: 4 }, { key: 'OUT', amount: -10_000, records: 1 }],
-  late: { amount: 2_000, items: [{ id: 'e', amount: 2_000, description: 'Su', createdByName: 'Veli', createdAt: '2026-01-02T21:00:00Z' }] }, unexplained: -10_000,
+  late: { amount: 2_000, items: [{ id: 'e', amount: 2_000, description: 'Su', createdByName: 'Veli', createdAt: '2026-01-02T21:00:00Z' }] }, unassigned: { amount: 0, items: [] }, unexplained: -10_000,
   hints: { swap: { recorded: 'CASH', actual: 'CARD', amount: 12_000 }, payments: [{ id: 'p', kind: 'CASH', name: 'Nakit', amount: 12_000, takenByName: 'Ayşe', createdAt: '2026-01-02T15:00:00Z', ticketNumber: 41 }],
-    moves: [], window: { from: '2026-01-02T12:00:00Z', to: '2026-01-02T16:00:00Z', diff: -12_000 }, opening: { left: 55_000, opening: 50_000, diff: -5_000 }, kept: { amount: 0, items: [] } },
+    moves: [], window: { from: '2026-01-02T12:00:00Z', to: '2026-01-02T16:00:00Z', diff: -12_000 }, opening: { left: 50_000, opening: 55_000, diff: 5_000, explains: 4_000 }, kept: { amount: 0, items: [] } },
   history: [{ sessionId: 's0', closedAt: '2026-01-01T20:00:00Z', cashier: 'Veli', diff: 0 }],
 };
 
@@ -45,7 +45,7 @@ it('farkı olan kasada tek düğmeyle hesabı, farkın çıktığı aralığı v
   expect(box.getByRole('region', { name: 'Kapanıştan sonra yazılan gider' })).toHaveTextContent('-₺100,00');
   expect(box.getByText('Nakit ₺120,00 eksik, Kart aynı tutarda fazla. Ödeme yanlış türle yazılmış olabilir.')).toBeVisible();
   expect(box.getByText('Bakılacak ödeme: adisyon #41, Nakit, ₺120,00, 2026-01-02 18:00 (Ayşe).')).toBeVisible();
-  expect(box.getByText(/Önceki kapanışta ₺550,00 bırakılmış, kasa ₺500,00 ile açılmış/)).toBeVisible();
+  expect(box.getByText(/Önceki kapanışta ₺500,00 bırakılmış, kasa ₺550,00 ile açılmış.*₺40,00/)).toBeVisible();
   expect(box.getByRole('region', { name: 'Bu kasanın önceki kapanışları' })).toHaveTextContent('Fark yok');
 });
 
@@ -55,4 +55,14 @@ it('kayıtlarda neden bulunamazsa bunu açıkça söyler', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Fark nereden geldi?' }));
   expect(await screen.findByText(/Kayıtlarda bu farkı açıklayan bir şey bulunamadı/)).toBeVisible();
   expect(screen.queryByText('Fark ne zaman çıktı')).toBeNull();
+});
+
+it('kasası yazılmamış gideri ayrı gösterir, açıklanamayandan düşmez', async () => {
+  await open([till('s1', -12_000)], { ...why, diff: { cash: -12_000, card: 0, mobile: 0 }, late: { amount: 0, items: [] }, unassigned: why.late, unexplained: -12_000, history: [],
+    hints: { swap: null, payments: [], moves: [], window: null, opening: null, kept: { amount: 0, items: [] } } });
+  fireEvent.click(screen.getByRole('button', { name: 'Fark nereden geldi?' }));
+  expect(await screen.findByRole('region', { name: 'Hangi kasadan ödendiği yazılmamış gider' })).toHaveTextContent('Su');
+  expect(screen.queryByText('Kapanıştan sonra yazılan gider')).toBeNull();
+  expect(screen.queryByText('Açıklanamayan')).toBeNull();
+  expect(screen.queryByText(/açıklayan bir şey bulunamadı/)).toBeNull();
 });

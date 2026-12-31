@@ -195,8 +195,9 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.link && /^\/panel\/yenilikler\/[a-z0-9-]+$/.test(n.link) ? n.link : '/panel/yenilikler';
   }
+  // Vardiya devri: sunucu şubeyi bağlantıya yazar; iki şubede çalışan doğru şubeye düşer.
+  if (n.kind === 'SHIFT_HANDOVER') return n.link && /^\/m\/devir\?sube=[0-9a-f-]{36}$/i.test(n.link) ? n.link : '/m/devir';
   const personal: Record<string, string> = {
-    SHIFT_HANDOVER: '/m/devir',
     SHIFT_OPEN_SELECTED: '/m/vardiya',
     LEAVE_APPROVED: '/m/izin',
     LEAVE_REJECTED: '/m/izin',

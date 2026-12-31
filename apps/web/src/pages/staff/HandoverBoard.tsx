@@ -8,6 +8,7 @@ import SwapIcon from '@mui/icons-material/SyncAlt';
 import { Box, Button, Card, Checkbox, Chip, FormControlLabel, IconButton, List, ListItem, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { t } from '../../i18n';
@@ -44,14 +45,20 @@ const SUMMARY = 'shift-handovers-summary';
 const PATH = '/shift-handovers';
 const wrap = { overflowWrap: 'anywhere' } as const;
 
-export const useHandoverSummary = (enabled: boolean) => useAccountQuery<{ open: number; fresh: number }>(SUMMARY, `${PATH}/summary`, enabled);
+export const useHandoverSummary = (enabled: boolean) => useAccountQuery<{ open: number; fresh: number; branchId: string | null }>(SUMMARY, `${PATH}/summary`, enabled);
 
 const Urgent = () => <Chip size="small" color="error" variant="outlined" label={t('Acil')} />;
 const SectionTitle = ({ children }: { children: string }) => (
   <Typography component="h2" variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>{children}</Typography>
 );
 
-export function HandoverBoard({ wide = false }: { wide?: boolean }) {
+/** Sayfa açıkken başka şubenin bildirimine dokunulunca o şube açılır. */
+export function HandoverBoard(props: { wide?: boolean }) {
+  const [params] = useSearchParams();
+  return <Board key={params.get('sube') ?? ''} {...props} />;
+}
+
+function Board({ wide = false }: { wide?: boolean }) {
   const { api, accountId } = useSession();
   // Şube listesi ayrı durur: iş işaretlenince yeniden istenmez.
   const known = useAccountQuery<HandoverPage>('shift-handover-branches', PATH);
