@@ -17,7 +17,7 @@ describe('stok neden eksiye düştü', () => {
   const waste = (warehouseId: string, productId: string, quantity: number) =>
     a().post('/stock/wastes').send({ warehouseId, force: true, lines: [{ productId, quantity, unitId: kg, reasonId: reason }] }).expect(201);
   let reason: string;
-  const list = async (q: object = {}, who = k.A): Promise<Row> => (await k.api(who).get('/stock/levels/negative').query(q).expect(200)).body;
+  const list = async (q: object = {}, who: { token: string } = k.A): Promise<Row> => (await k.api(who).get('/stock/levels/negative').query(q).expect(200)).body;
   const of = async (id: string) => (await list()).items.find((i: Row) => i.product.id === id);
 
   beforeAll(async () => {
