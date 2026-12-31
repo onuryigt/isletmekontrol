@@ -15,7 +15,7 @@ import { SectionCard } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../lib/format';
 import { wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
-import { GuestMenu, type Menu, type TipOptions } from './delivery/MobileMenu';
+import { GuestMenu, type Menu, type PastBasket, type TipOptions } from './delivery/MobileMenu';
 import type { Client } from './delivery/types';
 import { type DeliveryAddress, DeliveryAddressForm, type DeliveryPlace, DeliverySummary } from './MemberDelivery';
 
@@ -349,6 +349,12 @@ function QrScan({ onCode }: { onCode(v: string): void }) {
   return <>{err && <Alert severity="info">{t(err)}</Alert>}<Button variant="outlined" onClick={() => { setErr(''); setOn((v) => !v); }}>{on ? t('Taramayı durdur') : t('Masadaki kodu okut')}</Button></>;
 }
 
+/** Üyenin eski sepetleri. Bu ucu bilmeyen sunucuda ve okuma aksarsa menü önerisiz açılır. */
+const usePast = (session: string) => {
+  const { api } = useSession();
+  return useQuery({ queryKey: ['uye-gecen', session], retry: false, queryFn: () => api.get<{ items: PastBasket[] }>('/mobile-app/orders/again', { account: false, headers: { 'x-member-session': session } }) }).data?.items;
+};
+
 function TableMenu({ session, menuToken, payMode, onLinked }: { session: string; menuToken: string; payMode: 'CASHIER' | 'APP'; onLinked(r: { cardLinked: boolean; paymentError?: string }): void }) {
   const { api } = useSession();
   // Siparişi garsonun onayladığı menüde tutar onaydan önce belli değildir: hesap kasada ödenir.
@@ -365,12 +371,13 @@ function TableMenu({ session, menuToken, payMode, onLinked }: { session: string;
     }, pay === 'APP');
   }, [menuToken, pay, api, session, onLinked]);
   const menu = useQuery({ queryKey: ['uye-masa', menuToken], retry: false, queryFn: () => client.get<Menu | { branches: unknown[] }>('') });
+  const past = usePast(session);
   const waiter = !!menu.data && 'style' in menu.data && !menu.data.style.direct;
   useEffect(() => { if (menu.data) setApproves(waiter); }, [menu.data, waiter]);
   if (menu.isPending || (menu.data && waiter !== approves)) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
   if ('branches' in menu.data) return <Alert severity="info">{t('Bu bağlantı masaya ait değil. Masadaki QR kodu okutun.')}</Alert>;
-  return <>{approves && payMode === 'APP' && <Alert severity="info">{t('Bu masada siparişi garson onaylar. Hesabı kasada ödersiniz.')}</Alert>}<GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} /></>;
+  return <>{approves && payMode === 'APP' && <Alert severity="info">{t('Bu masada siparişi garson onaylar. Hesabı kasada ödersiniz.')}</Alert>}<GuestMenu menu={menu.data} api={client} past={past} initialLanguage={currentLanguage()} /></>;
 }
 
 const PICKUP_STAGE: Record<string, string> = { PENDING: tx('Onay bekliyor'), PREPARING: tx('Hazırlanıyor'), READY: tx('Hazır, alabilirsiniz'), SERVED: tx('Teslim edildi'), REJECTED: tx('İptal edildi'), ON_WAY: tx('Yolda') };
@@ -413,11 +420,12 @@ function PickupMenu({ session, branchId, payMode, place, on }: { session: string
   const { api } = useSession();
   const client = useMemo(() => pickupClient(api, session, branchId, payMode, place?.delivery, on), [api, session, branchId, payMode, place, on]);
   const menu = useQuery({ queryKey: ['uye-gelal', session, branchId, payMode, !!place], retry: false, queryFn: () => client.get<Menu>('') });
+  const past = usePast(session);
   if (menu.isPending) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
   // Bölgenin en az tutarı şubeninkinin yerine geçer.
   const shown = place && menu.data.minimum !== undefined ? { ...menu.data, minimum: place.minimum } : menu.data;
-  return <GuestMenu menu={shown} api={client} initialLanguage={currentLanguage()} />;
+  return <GuestMenu menu={shown} api={client} past={past} initialLanguage={currentLanguage()} />;
 }
 
 /** Gel-al ve eve servis: şube seçilir, masa gerekmez; şube paket panosunda onaylar, hazır olunca ya da yola çıkınca bildirim gelir. */

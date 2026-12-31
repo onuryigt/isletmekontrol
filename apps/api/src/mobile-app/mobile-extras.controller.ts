@@ -80,6 +80,12 @@ export class MobileExtrasAppController {
     return this.x.saveConsent(session, dto.consent);
   }
 
+  /** Uygulamadan verdiği son sepetler; menüde tek dokunuşla yeniden sepete eklenir. */
+  @Get('orders/again')
+  again(@Headers('x-member-session') session: string) {
+    return this.x.pastOrders(session);
+  }
+
   @Post('orders')
   order(@Headers('x-member-session') session: string, @Body() dto: AppOrderDto) {
     return this.x.linkOrder(session, dto);

@@ -348,7 +348,10 @@ export function MenuLanguage({ menu, lang, change }: { menu: Menu; lang: string;
   </select>;
 }
 
-export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLanguage = 'tr' }: { initialLanguage?: string; onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
+/** Üyenin uygulamadan verdiği eski sepet (docs/sozlesme/uygulama-gecen-siparis.md). */
+export type PastBasket = { at: string; times: number; lines: Line[] };
+
+export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initialLanguage = 'tr' }: { past?: PastBasket[]; initialLanguage?: string; onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState(initialLanguage);
   const rates = usableRates(m.currencies);
@@ -567,6 +570,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
     const amount = weighted(l.menuItemId) ? kgText(l.quantity) + ' kg ' : l.quantity + ' × ';
     return [amount + (itemName(l.menuItemId) ?? ''), choicesOf(m.items.find(i => i.id === l.menuItemId), l, lang), l.note].filter(Boolean).join(' · ');
   };
+  // Bugünkü menüde hiçbir ürünü verilemeyen eski sepet önerilmez.
+  const again = orderable ? (past ?? []).filter(p => p.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang))).slice(0, 3) : [];
   return <main data-basket-fields={reset && (callNumber || q.requireName) ? true : undefined} lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full ' + (q.theme ?? '').toLowerCase()} style={{ borderTop: '6px solid ' + q.color }}>
     <div className="guest stack">
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
@@ -595,6 +600,13 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       {canOrder && !!m.minimum && q.showRequestPrice && <p>{say(lang, 'En az sepet tutarı')} · {fmtMoney(m.minimum, m.currency)}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{tell(notice)}</p>}
       {!narrowed && !cart.length && !!m.banners?.length && <GuestBanners banners={m.banners} items={m.items} lang={lang} currency={m.currency} onPick={openItem} />}
+      {!narrowed && !cart.length && !current && !receipts.length && !!again.length && <section className="card stack past" aria-label={say(lang, 'Geçen siparişleriniz')}>
+        <h2>{say(lang, 'Geçen siparişleriniz')}</h2>
+        {again.map((p, i) => <div className="row spread rule" key={p.at + i}>
+          <span>{p.lines.map(orderedText).join(', ')}{p.times > 1 && <> <small>{say(lang, '{n} kez', { n: p.times })}</small></>}</span>
+          <button disabled={busy} aria-label={w.add + ': ' + p.lines.map(orderedText).join(', ')} onClick={() => repeat(p.lines)}>{w.add}</button>
+        </div>)}
+      </section>}
       <input type="search" aria-label={w.search} placeholder={w.hint} value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       {!!filter.length && !visible.length && <p role="status">{say(lang, 'Bu seçime uyan ürün yok.')}</p>}

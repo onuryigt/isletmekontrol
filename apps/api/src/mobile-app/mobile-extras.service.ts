@@ -26,6 +26,7 @@ import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
 import { billLeft } from './mobile-refund';
+import { pastBaskets } from './past-baskets';
 import { checkAppTip } from '../pos/qr/mobile-tips';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { memberGone, MobileAppService } from './mobile-app.service';
@@ -208,6 +209,10 @@ export class MobileExtrasService {
   }
 
   /** Uygulamanın ikinci tur verisi: katalog, kodlarım, rozetler, öneriler, şubeler, profil, siparişler. */
+  pastOrders(raw: string | undefined) {
+    return this.app.member(raw, async (tx, { member }) => ({ items: await pastBaskets(tx, member.id) }));
+  }
+
   extras(raw: string | undefined) {
     return this.app.member(raw, async (tx, { member, program }) => {
       const now = new Date();
