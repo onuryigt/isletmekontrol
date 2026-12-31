@@ -66,6 +66,29 @@ describe('vardiya devri', () => {
     expect(api.find('POST', '/shift-handovers').at(-1)?.body).toMatchObject({ branchId: B1, note: null, items: [{ text: 'Birinci', urgent: false }, { text: 'İkinci', urgent: true }] });
   });
 
+  it('yönetici devir işinden görev verir: kişi seçmeden gitmez, iş listeden düşer, onay ekranda kalır', async () => {
+    let left = true;
+    const { api } = open({ ...signedInRoutes(ownerAccess()), 'GET /shift-handovers': () => page(left ? {} : { open: [] }), [`GET /branches/${B1}/staff`]: [{ membershipId: 'm1', fullName: 'Selim Kaya', roleName: 'Garson' }],
+      'POST /tasks': { id: 't1' }, 'POST /shift-handovers/items/i1/done': () => { left = false; return row(); } }, '/panel/vardiya-devri');
+    await userEvent.click(await screen.findByRole('button', { name: 'Görev ver: Köfte sipariş edilecek' }));
+    const box = within(await screen.findByRole('dialog', { name: 'Görev ver' }));
+    expect(box.getByRole('textbox', { name: /Başlık/ })).toHaveValue('Köfte sipariş edilecek');
+    expect(box.getByRole('button', { name: 'Görevi ver' })).toBeDisabled();
+    await userEvent.click(box.getByRole('combobox', { name: 'Kime' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Selim Kaya · Garson' }));
+    await userEvent.click(box.getByRole('button', { name: 'Görevi ver' }));
+    expect(await box.findByText('Görev açıldı.')).toBeInTheDocument();
+    expect(api.find('POST', '/tasks').map((c) => c.body)).toEqual([expect.objectContaining({ branchId: B1, title: 'Köfte sipariş edilecek', urgent: true, targetKind: 'PERSON', assignees: [{ membershipId: 'm1', notify: true }], description: expect.stringContaining('Aylin') })]);
+    expect(await screen.findByText('Önceki vardiyalardan kalan iş yok.')).toBeInTheDocument();
+    expect(box.getByText('Görev açıldı.')).toBeInTheDocument();
+  });
+
+  it('görev verme yetkisi olmayan düğmeyi görmez', async () => {
+    open({});
+    await screen.findByRole('checkbox', { name: 'Bitti: Köfte sipariş edilecek' });
+    expect(screen.queryByRole('button', { name: /^Görev ver/ })).toBeNull();
+  });
+
   it('panelde geri alma önce sorulur; bildirim personel ekranını açar', async () => {
     const { api } = open({ ...signedInRoutes(ownerAccess()), 'GET /shift-handovers': page({ handovers: [row({ canWithdraw: true })] }), 'POST /shift-handovers/h1/withdraw': row() }, '/panel/vardiya-devri');
     await userEvent.click(await screen.findByRole('button', { name: 'Notu geri al' }));

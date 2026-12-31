@@ -47,6 +47,10 @@ it('farkı olan kasada tek düğmeyle hesabı, farkın çıktığı aralığı v
   expect(box.getByText('Bakılacak ödeme: adisyon #41, Nakit, ₺120,00, 2026-01-02 18:00 (Ayşe).')).toBeVisible();
   expect(box.getByText(/Önceki kapanışta ₺550,00 bırakılmış, kasa ₺500,00 ile açılmış/)).toBeVisible();
   expect(box.getByRole('region', { name: 'Bu kasanın önceki kapanışları' })).toHaveTextContent('Fark yok');
+  fireEvent.click(box.getByRole('button', { name: 'Görev ver' }));
+  const task = within(await screen.findByRole('dialog', { name: 'Görev ver' }));
+  expect(task.getByRole('textbox', { name: /Başlık/ })).toHaveValue('Kasa farkını araştır');
+  expect(task.getByRole('textbox', { name: /Açıklama/ })).toHaveValue('2026-01-02 23:00 · Ayşe · Nakit: ₺120,00 eksik · Kart: ₺120,00 fazla');
 });
 
 it('kayıtlarda neden bulunamazsa bunu açıkça söyler', async () => {
