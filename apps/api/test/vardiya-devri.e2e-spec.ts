@@ -101,6 +101,20 @@ describe('vardiya devri', () => {
     expect((await oku(aksam)).handovers.filter((h: any) => h.note === 'Tek')).toHaveLength(1);
   });
 
+  it('bir günden eski bitmeyen iş yöneticinin ana sayfasına düşer; yeni, bitmiş ve başka şubenin işi düşmez', async () => {
+    const dikkat = async (p: { token: string }) =>
+      ((await k.api(p).get('/overview/today').expect(200)).body.attention.items as any[]).filter((i) => i.kind === 'HANDOVER_OPEN');
+    await k.db.query('UPDATE shift_handover_items SET done_at = now(), done_by_id = $1 WHERE account_id = $1', [k.A.accountId]);
+    const devir = (await yaz(aksam, { items: [{ text: 'Lamba yanmıyor' }, { text: 'Musluk damlıyor', urgent: true }] }).expect(201)).body;
+    expect(await dikkat(mudur)).toEqual([]);
+    await k.db.query(`UPDATE shift_handovers SET created_at = now() - interval '50 hours' WHERE id = $1`, [devir.id]);
+    expect(await dikkat(mudur)).toMatchObject([{ severity: 'critical', branchId: k.A.branchId, link: `/panel/vardiya-devri?sube=${k.A.branchId}`, data: { count: 2, first: 'Musluk damlıyor', days: 2 } }]);
+    const kadikoyMuduru = await k.davet('Şube Müdürü', 'Kadıköy Müdürü', [{ branchId: k.sube2 }]);
+    expect(await dikkat(kadikoyMuduru)).toEqual([]);
+    for (const i of devir.items) await k.api(sabah).post(`/shift-handovers/items/${i.id}/done`).send({ done: true }).expect(200);
+    expect(await dikkat(mudur)).toEqual([]);
+  });
+
   it('eski devirler sayfa sayfa gelir', async () => {
     for (let i = 0; i < 21; i++) await k.db.query(
       `INSERT INTO shift_handovers (id, account_id, branch_id, note, created_by_id, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,

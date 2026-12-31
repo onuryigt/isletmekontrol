@@ -18,3 +18,5 @@ Giden vardiya bitmeyen işleri ve isteğe bağlı bir not yazar; gelen vardiya o
 **Kişisel veri:** kişinin yazdığı ve devraldığı notlar kendi dökümünde, hepsi hesap dökümünde yer alır. İsim saklanmaz, üyelikten okunur.
 
 Göç: `20270301287400_vardiya_devri` (üç yeni tablo; var olan tabloya kolon eklenmez).
+
+**Yönetici ana sayfası:** `GET /overview/today` içinde `HANDOVER_OPEN`, 24 saatten uzun süredir bitmeyen işleri şube başına tek satırda verir: `data: { count, first, days }`. `first` ve `days` acil olan, yoksa en eski işe aittir. Acil iş varsa önem `critical`. `TASK_MANAGE` ister.

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { notificationTarget } from '../../components/NotificationBell';
+import { attentionText } from '../../lib/attention';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import type { Handover, HandoverPage } from './HandoverBoard';
@@ -72,5 +73,11 @@ describe('vardiya devri', () => {
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Notu geri al' }));
     await waitFor(() => expect(api.find('POST', '/shift-handovers/h1/withdraw')).toHaveLength(1));
     expect(notificationTarget({ kind: 'SHIFT_HANDOVER', entityType: 'SHIFT_HANDOVER' as never }, 'panel')).toBe('/m/devir');
+  });
+
+  it('uzun süredir bitmeyen iş yöneticinin ana sayfasında cümle olur', () => {
+    const satir = (count: number) => attentionText({ id: 'x', kind: 'HANDOVER_OPEN', severity: 'warning', branchId: B1, branchName: 'Bornova', at: '2026-01-10T20:00:00.000Z', link: '/panel/vardiya-devri', data: { count, first: 'Lamba yanmıyor', days: 2 } }).text;
+    expect(satir(1)).toBe('2 gündür bitmeyen devir işi: Lamba yanmıyor');
+    expect(satir(3)).toBe('2 gündür bitmeyen devir işi: Lamba yanmıyor; 2 iş daha var');
   });
 });
