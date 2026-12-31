@@ -30,7 +30,12 @@ describe('gözden geçirilecek sabit maliyetler', () => {
     await api(A).put('/modules/FINANCE').send({ enabled: true }).expect(200);
     category = (await api(A).post('/finance/categories').send({ businessId: A.businessId, name: 'Kira ve fatura' }).expect(201)).body.id;
   });
-  afterAll(() => app.close());
+  afterAll(async () => {
+    // Üretim bütün hesapları gezer: açık kalan günlük tanım, aynı veritabanındaki öteki dosyanın sayısını bozar.
+    const { items } = (await api(A).get('/finance/recurring-costs').query({ branchId: A.branchId }).expect(200)).body;
+    for (const c of items) await api(A).post(`/finance/recurring-costs/${c.id}/archive`).send({}).expect((r: any) => expect(r.status).toBeLessThan(300));
+    await app.close();
+  });
 
   it('gerçek ödeme tanımdan ayrılınca, artınca ve bitiş yaklaşınca söyler; düzeltilince susar', async () => {
     expect(await attention()).toEqual({ monthlyEffect: 0, items: [] });
