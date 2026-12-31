@@ -17,10 +17,11 @@ const labels = {
 export type TrackingStatus = keyof typeof labels;
 const finished = (status?: TrackingStatus) => status === 'CANCELLED' || status === 'COMPLETED';
 
-export function OrderProgress({ status, lang = 'tr' }: { status: TrackingStatus; lang?: string }) {
+export function OrderProgress({ status, lang = 'tr', readyIn }: { status: TrackingStatus; lang?: string; /** Hazır olmaya kalan dakika. */ readyIn?: number }) {
   const steps: TrackingStatus[] = ['RECEIVED', 'PREPARING', 'READY', 'ON_WAY', 'COMPLETED'];
   return <Stack spacing={2} role="status" aria-live="polite">
     <Typography variant="h4" component="p" fontWeight={700}>{say(lang, labels[status])}</Typography>
+    {!!readyIn && <Typography>{say(lang, 'Yaklaşık {n} dakikaya hazır olur.', { n: readyIn })}</Typography>}
     {status !== 'CANCELLED' && <Box aria-hidden="true" sx={{ display: 'flex', gap: 0.75 }}>
       {steps.map((step, index) => <Box key={step} sx={{ height: 6, borderRadius: 4, flex: 1,
         bgcolor: index <= steps.indexOf(status) ? 'primary.main' : 'action.disabledBackground' }} />)}
@@ -33,6 +34,7 @@ function OrderStatus({ token, lang, trackingOnly = false }: { token: string; lan
   const [receipt, show] = useState<ReturnType<typeof parseReceipt>>();
   const [track, toggle] = useState(false);
   const [status, update] = useState<TrackingStatus>();
+  const [readyIn, setReadyIn] = useState<number>();
   const [invalid, invalidate] = useState(!/^[a-zA-Z0-9_-]{112}$/.test(token));
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
@@ -74,7 +76,7 @@ function OrderStatus({ token, lang, trackingOnly = false }: { token: string; lan
             const data = await res.json();
             request.signal.throwIfAborted();
             if (!Object.hasOwn(labels, data.status)) throw new Error();
-            fail(false); update(data.status);
+            fail(false); update(data.status); setReadyIn(typeof data.readyIn === 'number' ? data.readyIn : undefined);
             if (finished(data.status)) return;
           }
         } catch {
@@ -101,7 +103,7 @@ function OrderStatus({ token, lang, trackingOnly = false }: { token: string; lan
   </>;
   return <>
     {status && !trackingOnly && <Typography component="h1" variant="h6">{say(lang, 'Sipariş takibi')}</Typography>}
-    {status && <OrderProgress status={status} lang={lang} />}
+    {status && <OrderProgress status={status} lang={lang} readyIn={failed ? undefined : readyIn} />}
     {!status && !failed && <LinearProgress aria-label={say(lang, 'Sipariş durumu alınıyor')} />}
     {failed ? <Alert severity="warning" action={<Button onClick={() => { fail(false); retry(n => n + 1); }}>{guestWords(lang).refresh}</Button>}>{say(lang, 'Durum güncellenemedi. Bağlantınızı kontrol edin.')}</Alert>
       : !finished(status) && <Typography color="text.secondary">{say(lang, 'Bu sayfa 15 saniyede bir güncellenir.')}</Typography>}

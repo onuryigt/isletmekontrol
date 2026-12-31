@@ -63,4 +63,9 @@ export class QrController {
   bill(@Headers('x-menu-token') token: string, @Body() dto: BillDto) { return this.qr.bill(token, dto); }
   @Post('call')
   call(@Headers('x-menu-token') token: string, @Body() dto: CallDto) { return this.qr.guest(token, 'call', dto); }
+  /** Misafirin çağrısı görüldü mü. */
+  @Post('call-state')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  callState(@Headers('x-menu-token') token: string, @Body() dto: TrackDto) { return this.qr.callState(token, dto.id); }
 }

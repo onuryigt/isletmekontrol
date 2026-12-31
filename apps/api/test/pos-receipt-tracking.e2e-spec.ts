@@ -22,7 +22,7 @@ describe('Fişten müşteri sipariş takibi', () => {
     await read(link({ ...scope, accountId: b.accountId })).expect(404);
     await read(link(scope, Date.now() - 7 * 3600000)).expect(404);
     await a.act(id, 'approve', { minutes: 10 });
-    await read(token).expect(200, { status: 'PREPARING' });
+    await read(token).expect(200, { status: 'PREPARING', readyIn: 10 });
     await a.act(id, 'prepared');
     await read(token).expect(200, { status: 'READY' });
     await a.act(id, 'deliver');

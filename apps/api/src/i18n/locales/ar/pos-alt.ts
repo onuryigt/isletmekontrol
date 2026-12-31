@@ -571,6 +571,7 @@ const sozluk: Record<string, string> = {
   "Çalışanın şirketi seçili cariyle uyuşmuyor.": "شركة الموظف لا تطابق الحساب المختار.",
   "Çağrı bulunamadı.": "لم يتم العثور على النداء.",
   "Çağrı kapanmış.": "تم إغلاق النداء.",
+  "Payınızı nasıl ödeyeceğinizi seçin.": "اختر كيف ستدفع حصتك.",
   "Çağrılar kapalı.": "النداءات مغلقة.",
   "Çevrimiçi": "عبر الإنترنت",
   "Çoktan seçmeli soruya en az iki seçenek yazın.": "اكتب خيارين على الأقل لسؤال الاختيار من متعدد.",

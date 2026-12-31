@@ -77,6 +77,45 @@ describe('QR menüde "Hesabım": misafir hesabını görür ve nasıl ödeyeceğ
     expect((await calls()).find((c: { kind: string }) => c.kind === 'WATER')).toMatchObject({ payBy: null, people: null });
   });
 
+  it('payını seçen misafirlerin tutarı kasadaki çağrıda kişi kişi yazar; fikrini değiştirenin son hâli kalır', async () => {
+    expect((await page()).style.billShares).toBe(true);
+    const bill = async () => (await a.get('/inbox')).body.calls.find((c: { tableId: string; kind: string }) => c.tableId === tableId && c.kind === 'BILL');
+    const other = randomUUID();
+    await guest('call', { kind: 'BILL', payBy: 'CARD', share: 9000 });
+    await guest('call', { kind: 'BILL', payBy: 'CASH', share: 4000, session: other });
+    expect(await bill()).toMatchObject({ currency: 'TRY', shares: [{ payBy: 'CARD', amount: 9000 }, { payBy: 'CASH', amount: 4000 }] });
+    expect(JSON.stringify(await bill())).not.toContain('"by"');
+    await guest('call', { kind: 'BILL', payBy: 'CASH', share: 8000 });
+    expect((await bill()).shares).toEqual([{ payBy: 'CASH', amount: 4000 }, { payBy: 'CASH', amount: 8000 }]);
+    // Payını bırakıp bütün hesabı isteyen misafirin tutarı düşer, kendisi kasada görünmeyi sürdürür.
+    await guest('call', { kind: 'BILL', payBy: 'CARD' });
+    expect((await bill()).shares).toEqual([{ payBy: 'CASH', amount: 4000 }, { payBy: 'CARD' }]);
+    // Payını söylemeyen misafir de paylar varken kasada görünür; misafir kimliği aynı kalan sayfa yenilense de bir kez yazar.
+    const same = randomUUID();
+    await guest('call', { kind: 'BILL', payBy: 'CARD', share: 700, session: randomUUID(), guest: same });
+    await guest('call', { kind: 'BILL', payBy: 'CARD', people: 2, session: randomUUID(), guest: same });
+    expect((await bill()).shares).toEqual([{ payBy: 'CASH', amount: 4000 }, { payBy: 'CARD' }, { payBy: 'CARD', people: 2 }]);
+    await guest('call', { kind: 'BILL', share: 100 }, 400);
+    await guest('call', { kind: 'BILL', payBy: 'CARD', share: 0 }, 400);
+    // Aynı anda gelen paylar birbirini ezmez.
+    await Promise.all([1, 2, 3].map((n) => guest('call', { kind: 'BILL', payBy: 'CARD', share: n * 100, session: randomUUID() })));
+    expect((await bill()).shares).toHaveLength(6);
+  });
+
+  it('misafir çağrısının görüldüğünü öğrenir; başka masanın çağrısı sorulamaz', async () => {
+    const call = (await guest('call', { kind: 'WAITER' })).body;
+    expect(call).toMatchObject({ id: expect.any(String), watch: true });
+    expect((await guest('call-state', { id: call.id }, 200)).body).toEqual({ seen: false });
+    await a.t.post(`/pos/terminal/delivery/answer/${call.id}`).send({}).expect((r) => { if (r.status >= 300) throw new Error(JSON.stringify(r.body)); });
+    expect((await guest('call-state', { id: call.id }, 200)).body).toEqual({ seen: true });
+    await guest('call-state', { id: randomUUID() }, 404);
+    const area = (await a.api.post('/pos/areas').send({ branchId: a.branchId, name: 'Bahçe' }).expect(201)).body;
+    const layout = await a.api.put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: [{ name: 'B1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }], fixtures: [] }).expect(200);
+    const far = layout.body.tables[0].id;
+    const link = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string }) => l.id === far).url.split('#')[1];
+    await request(app.getHttpServer()).post('/pos/qr/call-state').set('x-menu-token', link).send({ session, id: call.id }).expect(404);
+  });
+
   it('masada iki adisyon varken herkes kendi hesabını görür; hangisi olduğu bilinmeyen sayfada hesap gösterilmez', async () => {
     await a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { multiTicket: true } }).expect(200);
     const first = await page();
