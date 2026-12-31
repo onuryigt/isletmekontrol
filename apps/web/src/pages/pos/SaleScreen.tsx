@@ -85,6 +85,7 @@ import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './Quantity
 import { SetMenuDialog } from './SetMenuDialog';
 import { branchClock } from './saleHours';
 import { saleSuggestions } from './saleSuggestions';
+import { useReward } from './rewardHint';
 import { addRound, lastRound, type Round } from './repeatRound';
 import { usualRounds, useUsual } from './usualItems';
 import { TicketPanel } from './TicketPanel';
@@ -1060,6 +1061,9 @@ export function SaleScreen({
   // Müşteri bağlanan ve henüz sipariş gönderilmeyen adisyonda her zamankileri.
   const usualItems = useUsual(api, online && !readOnly && ticket.server?.status === 'OPEN' && !ticket.server.localOnly && ticket.server.customerLabel && !lines.some((l) => l.sent || l.sentAt) ? ticket.server : null, customerSaved);
   const usual = usualRounds(usualItems, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden);
+  // Puanı bu adisyonda kullanıldıysa yeniden hatırlatılmaz.
+  const reward = useReward(api, loyalty && online && !readOnly && !ticket.queued && ticket.server?.customerLabel && !ticket.server.localOnly &&
+    !ticket.server.payments.some((p) => p.kind === 'LOYALTY' && p.status === 'SUCCESS') ? ticket.server : null, customerSaved);
   const repeating = useRef(false);
   const repeatRound = async (round: Round | null | undefined) => {
     if (!round || readOnly || repeating.current) return;
@@ -2417,6 +2421,8 @@ export function SaleScreen({
           onPay={quickPay}
           suggestions={suggestions}
           onSuggest={addItem}
+          reward={reward}
+          onReward={openLoyalty}
           round={round?.text}
           onRepeatRound={() => void repeatRound(round)}
           usual={usual.map((u) => u.text)}
