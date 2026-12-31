@@ -42,3 +42,31 @@ it('yarım saat sonra sormayı bırakır; eski sunucuda hiç sormaz', async () =
   await wait(60_000);
   expect(asked()).toBe(0);
 });
+
+it('yeni istekte önceki "görüldü" yazısı kalkar', async () => {
+  const bill = { lines: [{ name: 'Çay', quantity: 1, unit: null, total: 1000 }], discountTotal: 0, treatTotal: 0, serviceCharge: 0, total: 1000, paidTotal: 0, remaining: 1000 };
+  const api = { get: vi.fn(), post: vi.fn(async (path: string, body?: unknown) => (path === '/bill' ? bill : post(path, body))) };
+  render(<GuestMenu menu={{ ...menu, ticketToken: 't', style: { ...menu.style, showBill: true } } as Menu} api={api as never} initialLanguage="tr" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Garson çağır' }));
+  await wait(0);
+  answer = () => ({ seen: true });
+  await wait(8000);
+  expect(screen.getByText(/^Çağrınız görüldü/)).toBeInTheDocument();
+  answer = () => ({ seen: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Hesabım' }));
+  await wait(0);
+  fireEvent.click(screen.getByRole('button', { name: /^Kartla ödeyeceğim/ }));
+  await wait(0);
+  expect(screen.getByText('Hesap istendi. Garson masanıza gelecek.')).toBeInTheDocument();
+  expect(screen.queryByText(/^Çağrınız görüldü/)).toBeNull();
+});
+
+it('izleme durduktan sonra aynı çağrı yinelenince yeniden izlenir', async () => {
+  await call();
+  await wait(40 * 60_000);
+  const n = asked();
+  fireEvent.click(screen.getByRole('button', { name: 'Garson çağır' }));
+  await wait(0);
+  await wait(9000);
+  expect(asked()).toBe(n + 1);
+});

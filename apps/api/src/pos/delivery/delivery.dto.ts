@@ -295,6 +295,8 @@ export class CallDto extends GuestDto {
   @IsOptional() @IsInt() @Min(2) @Max(50) people?: number;
   /** Misafirin seçtiği payı (kuruş); `payBy` ile gelir. Bilgidir: adisyonu bölmez. */
   @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) share?: number;
+  /** Sayfa yenilense de değişmeyen misafir kimliği: aynı misafirin payı ikinci kez yazılmaz. */
+  @IsOptional() @IsUUID() guest?: string;
 }
 export class BillDto extends GuestDto {
   /** Menü yanıtındaki `ticketToken`. */

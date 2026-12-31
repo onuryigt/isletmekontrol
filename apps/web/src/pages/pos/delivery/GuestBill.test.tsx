@@ -151,10 +151,15 @@ describe('kendi payım', () => {
     fireEvent.click(await within(box).findByRole('button', { name: 'Payımı hesapla' }));
     press(box, 'Artır: Çay');
     press(box, 'Kartla ödeyeceğim · ₺9,00');
-    await waitFor(() => expect(calls()).toEqual([{ session: 'oturum', kind: 'BILL', payBy: 'CARD', share: 900 }]));
+    await waitFor(() => expect(calls()).toEqual([{ session: 'oturum', kind: 'BILL', payBy: 'CARD', share: 900, guest: expect.any(String) }]));
     press(box, 'Azalt: Çay');
     press(box, 'Nakit ödeyeceğim');
-    await waitFor(() => expect(calls().at(-1)).toEqual({ session: 'oturum', kind: 'BILL', payBy: 'CASH' }));
+    await waitFor(() => expect(calls().at(-1)).toEqual({ session: 'oturum', kind: 'BILL', payBy: 'CASH', guest: (calls()[0] as { guest: string }).guest }));
+    // Sayfa yenilenince oturum değişir, misafir aynı kalır: kasada payı ikinci kez yazmaz.
+    cleanup();
+    const again = await open({ ...menu, session: 'yeni', style: { ...menu.style, billShares: true } } as Menu);
+    fireEvent.click(await within(again).findByRole('button', { name: 'Nakit ödeyeceğim' }));
+    await waitFor(() => expect(calls().at(-1)).toMatchObject({ session: 'yeni', guest: (calls()[0] as { guest: string }).guest }));
   });
 
   it('tutarı bilmeyen sunucuya pay gönderilmez', async () => {
@@ -180,4 +185,6 @@ it('kasadaki masa çağrısında nasıl ödeneceği ve kaç kişi olduğu termin
   rerender(<LanguageScope.Provider key="de" value={{ id: '', languages: ['tr', 'de'] }}><TableCalls.Provider value={[{ ...list[0], payBy: 'CASH', people: null }]}><CallBadge tableId="m" /></TableCalls.Provider></LanguageScope.Provider>);
   expect(screen.getByText(/bar/)).toBeVisible();
   localStorage.clear();
+  rerender(<TableCalls.Provider value={[{ ...list[0], currency: 'TRY', shares: [{ payBy: 'CARD', amount: 18000 }, { payBy: 'CASH' }, { payBy: 'CARD', people: 2 }] }]}><CallBadge tableId="m" /></TableCalls.Provider>);
+  expect(screen.getByText(/^Hesap|^Bill/)).toHaveTextContent(/^(Hesap|Bill) \((kart|card) ₺180,00, (nakit|cash), (kart|card) (2 kişi|2 guests)\)$/);
 });

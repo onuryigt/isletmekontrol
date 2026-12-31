@@ -196,7 +196,7 @@ export class MobilePosService {
       const { cfg, lines, price, delivery, minimum, total } = await this.prepareCart(tx, member, branchId, dto);
       if (!cfg.qr.showRequestPrice) return { total: null };
       const missing = minimum - price.total;
-      const earn = await basketEarn(tx, member, branchId, lines.map((l, i) => ({ menuItemId: l.menuItemId, quantity: l.quantity, net: price.amounts[i] })), price.total);
+      const earn = await basketEarn(tx, member, branchId, lines.map((l, i) => ({ menuItemId: l.menuItemId, quantity: l.quantity, net: price.amounts[i] })), total);
       return { ...price, total, /** Siparişte görülen tutar (`seenTotal`) gönderilebilir. */ acceptsSeenTotal: true, ...(delivery ? { deliveryFee: delivery.fee } : {}), ...(earn ? { earn } : {}), ...await appTipOptions(tx, member, price.total), ...(missing > 0 ? { minimum, missing } : {}) };
     });
   }

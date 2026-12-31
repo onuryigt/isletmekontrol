@@ -18,7 +18,7 @@ export interface BasketEarn {
   missing?: number;
 }
 
-/** Kural, satış kancasının ve kapanışın kullandığıyla aynıdır. Söz verilemeyecek durumda null döner. */
+/** `total`: satışın yazacağı tutar, eve serviste teslimat ücretiyle. Kural, satış kancasının ve kapanışın kullandığıyla aynıdır. Söz verilemeyecek durumda null döner. */
 export async function basketEarn(tx: Tx, member: LoyaltyMember, branchId: string, lines: { menuItemId: string; quantity: number; net: number }[], total: number): Promise<BasketEarn | null> {
   if (member.frozenAt || member.archivedAt || total <= 0) return null;
   const program = await programAt(tx, member.businessId, branchId);
@@ -27,6 +27,8 @@ export async function basketEarn(tx: Tx, member: LoyaltyMember, branchId: string
   const rules = { ...tiered, type: tiered.type as ProgramType };
   const type = rules.type as BasketEarn['type'];
   const products = type === 'POINTS' ? await productRules(tx, member.businessId) : null;
+  // Eklemek de kazandırmıyorsa (kademenin oranı sıfır) eksik tutar söylenmez.
+  const short = (amount: number): BasketEarn | null => (earnFor(rules, rules.minSpend) > 0 ? { type, points: 0, missing: rules.minSpend - amount } : null);
   let points: number;
   if (products) {
     const rate = new Map(products.earn.map((r) => [r.itemId, r.points]));
@@ -37,14 +39,15 @@ export async function basketEarn(tx: Tx, member: LoyaltyMember, branchId: string
     const amount = earn ? Math.min(total, lines.reduce((a, l) => a + (inside(l.menuItemId) ? l.net : 0), 0)) : total;
     // Yalnız seçilen ürünler kazandırıyorsa eksik tutar söylenmez: başka ürün eklemek kazandırmaz.
     if (amount <= 0 || (earn && !qualifies(rules, amount))) return null;
-    if (!qualifies(rules, amount)) return { type, points: 0, missing: rules.minSpend - amount };
+    if (!qualifies(rules, amount)) return short(amount);
     points = earnFor(rules, amount);
   }
   if (!qualifies(rules, total)) return points > 0 ? { type, points: 0, missing: rules.minSpend - total } : null;
   if (points <= 0) return null;
   if (type === 'POINTS') return { type, points };
   const { balance } = await pooled(tx, member, program.programBranchId);
-  const after = Math.max(0, balance) + points;
+  // Eksi bakiye de sayılır: önce açık kapanır.
+  const after = balance + points;
   const need = rules.stampThreshold;
-  return { type, points, ...(need > 0 ? { left: after % need ? need - (after % need) : 0 } : {}) };
+  return { type, points, ...(need > 0 ? { left: after > 0 && after % need === 0 ? 0 : need - (after > 0 ? after % need : after) } : {}) };
 }

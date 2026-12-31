@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import type { PrismaService } from '../../db/prisma.service';
 import { branchModuleEnabled } from '../../modules/branch-policy';
 import { appUrl } from '../../mail/mail';
-import { busyNow } from '../delivery/busy';
+import { busyAt } from '../delivery/busy';
 import { settings } from '../delivery/settings';
 import { deliveryReady, kitchenReady } from './ready-in';
 
@@ -92,6 +92,6 @@ export function receiptStatus(db: PrismaService, token: unknown) {
     if (delivery) return { status, ...deliveryReady(delivery) };
     if (status !== 'PREPARING' || !items.some(i => i.menuItemId)) return { status };
     const cfg = await settings(tx, { accountId, branchId });
-    return { status, ...await kitchenReady(tx, items, cfg.qr.products, busyNow(cfg)?.extra ?? 0) };
+    return { status, ...await kitchenReady(tx, items, cfg.qr.products, (at) => busyAt(cfg, at)) };
   });
 }

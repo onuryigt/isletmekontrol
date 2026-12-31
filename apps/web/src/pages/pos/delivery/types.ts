@@ -94,7 +94,7 @@ export interface Inbox {
   marketplace?: { channels: string[]; pending: number; cancelled: number };
   orderBellIds?: string[];
   bell: boolean; tables: { id: string; name: string }[];
-  calls: { id: string; kind: string; table?: string; tableId: string; phone?: string; createdAt?: string; /** Hesap isteyen misafirin seçimi. */ payBy?: string | null; people?: number | null; /** Payını seçen misafirler. */ shares?: { payBy: string; amount: number }[]; currency?: string }[];
+  calls: { id: string; kind: string; table?: string; tableId: string; phone?: string; createdAt?: string; /** Hesap isteyen misafirin seçimi. */ payBy?: string | null; people?: number | null; /** Payını seçen misafirler ve onların yanında payını söylemeden hesap isteyenler. */ shares?: { payBy: string; amount?: number; people?: number }[]; currency?: string }[];
   missedCalls?: { id: string; phone: string; createdAt: string }[];
   requests: { guestName?: string; id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string; saleUnit?: string; componentText?: string })[] }[];
 }

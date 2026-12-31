@@ -6,6 +6,7 @@ import { kgText } from '../../../lib/posCatalog';
 import { say } from './guestSay';
 import { type BillLine, GuestShare, shareOf } from './GuestShare';
 import { guestWords } from './guestWords';
+import { newOpId } from '../posApi';
 import type { Client } from './types';
 import type { CallReply } from './useCallSeen';
 
@@ -14,6 +15,14 @@ interface Bill {
   discountTotal: number; treatTotal: number; serviceCharge: number; total: number; paidTotal: number; remaining: number;
 }
 const MOST = 50;
+/** Kasa misafiri sayfa yenilense de tanısın diye kimlik bu sayfanın geçmiş kaydında durur; telefona bir şey kaydedilmez, sayfa kapanınca gider. */
+function guestId(): string {
+  const kept = (window.history.state as { billGuest?: string } | null)?.billGuest;
+  if (kept) return kept;
+  const id = newOpId();
+  window.history.replaceState({ ...window.history.state, billGuest: id }, '');
+  return id;
+}
 
 /** Masadaki misafirin hesabı: ne yedi, ne ödendi, ne kaldı, kişi başı ne düşüyor; hesabı nasıl ödeyeceğini de buradan söyler. */
 export function GuestBill({ api, session, ticketToken, shared = false, shares = false, onCalled, lang, calls, locate, nameOf }: {
@@ -47,7 +56,7 @@ export function GuestBill({ api, session, ticketToken, shared = false, shares = 
     }
   });
   const ask = (payBy: 'CASH' | 'CARD') => run(async where => {
-    onCalled?.(await api.post<CallReply>('/call', { session, ...where, kind: 'BILL', payBy, ...(people > 1 ? { people } : {}), ...(share ? { share } : {}) }));
+    onCalled?.(await api.post<CallReply>('/call', { session, ...where, kind: 'BILL', payBy, ...(people > 1 ? { people } : {}), ...(share ? { share } : {}), ...(shares ? { guest: guestId() } : {}) }));
     setAsked(true);
   });
   const toggle = () => {

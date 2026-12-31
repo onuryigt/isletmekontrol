@@ -37,6 +37,15 @@ describe('sipariş takibinde hazır olma süresi', () => {
 
     await k.rows(`UPDATE pos_kitchen_items SET sent_at = sent_at - interval '5 minutes' WHERE ticket_id = $1`, ticketId);
     expect((await track()).readyIn).toBe(7);
+    // Sipariş verildikten sonra başlayan yoğunluk verilmiş süreyi değiştirmez.
+    await k.a.post('/busy', { minutes: 30, extra: 20 }, 200);
+    expect((await track()).readyIn).toBe(7);
+    // Yoğunken verilen siparişin süresi, yoğunluk bitince düşmez.
+    await k.rows(`UPDATE pos_kitchen_items SET sent_at = now() WHERE ticket_id = $1`, ticketId);
+    expect((await track()).readyIn).toBe(32);
+    await k.a.post('/busy', { minutes: 0 }, 200);
+    expect((await track()).readyIn).toBe(32);
+    expect((await slip()).readyIn).toBe(32);
     await prep(null);
     expect(await track()).not.toHaveProperty('readyIn');
     expect(await slip()).toEqual({ status: 'PREPARING' });
@@ -56,5 +65,6 @@ describe('sipariş takibinde hazır olma süresi', () => {
     expect(await track()).toMatchObject({ status: 'PREPARING', readyIn: 20 });
     await k.a.act(delivery, 'prepared');
     expect(await track()).not.toHaveProperty('readyIn');
+    await k.a.act(delivery, 'deliver');
   });
 });

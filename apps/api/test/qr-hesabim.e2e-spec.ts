@@ -87,14 +87,19 @@ describe('QR menüde "Hesabım": misafir hesabını görür ve nasıl ödeyeceğ
     expect(JSON.stringify(await bill())).not.toContain('"by"');
     await guest('call', { kind: 'BILL', payBy: 'CASH', share: 8000 });
     expect((await bill()).shares).toEqual([{ payBy: 'CASH', amount: 4000 }, { payBy: 'CASH', amount: 8000 }]);
-    // Payını bırakıp bütün hesabı isteyen misafirin payı düşer, ötekininki kalır.
+    // Payını bırakıp bütün hesabı isteyen misafirin tutarı düşer, kendisi kasada görünmeyi sürdürür.
     await guest('call', { kind: 'BILL', payBy: 'CARD' });
-    expect((await bill()).shares).toEqual([{ payBy: 'CASH', amount: 4000 }]);
+    expect((await bill()).shares).toEqual([{ payBy: 'CASH', amount: 4000 }, { payBy: 'CARD' }]);
+    // Payını söylemeyen misafir de paylar varken kasada görünür; misafir kimliği aynı kalan sayfa yenilense de bir kez yazar.
+    const same = randomUUID();
+    await guest('call', { kind: 'BILL', payBy: 'CARD', share: 700, session: randomUUID(), guest: same });
+    await guest('call', { kind: 'BILL', payBy: 'CARD', people: 2, session: randomUUID(), guest: same });
+    expect((await bill()).shares).toEqual([{ payBy: 'CASH', amount: 4000 }, { payBy: 'CARD' }, { payBy: 'CARD', people: 2 }]);
     await guest('call', { kind: 'BILL', share: 100 }, 400);
     await guest('call', { kind: 'BILL', payBy: 'CARD', share: 0 }, 400);
     // Aynı anda gelen paylar birbirini ezmez.
     await Promise.all([1, 2, 3].map((n) => guest('call', { kind: 'BILL', payBy: 'CARD', share: n * 100, session: randomUUID() })));
-    expect((await bill()).shares).toHaveLength(4);
+    expect((await bill()).shares).toHaveLength(6);
   });
 
   it('misafir çağrısının görüldüğünü öğrenir; başka masanın çağrısı sorulamaz', async () => {

@@ -7,6 +7,6 @@
   - `missing`: en az harcamaya kalan tutar; gelirse `points` 0'dır. Yalnız seçilen ürünler kazandırıyorsa verilmez: başka ürün eklemek kazandırmaz.
 - Kural, satışın kazanımını yazan kuralla aynıdır: şubenin kendi programı, üyenin kademesi, kademenin tavanı, seçilen ürünler ve ürün puanı.
 - Alan gelmez: program kapalıysa ya da yüzde indirimse, üye dondurulmuş ya da arşivlenmişse, sepette kazandıran ürün yoksa, menü fiyat göstermiyorsa.
-- Tutar sepetin tutarıdır; teslimat ücreti sayılmaz. Hesabı puanla öderse kazanım daha az olabilir.
+- Tutar satışın yazacağı toplamdır; eve serviste teslimat ücreti de sayılır. Hesabı puanla öderse kazanım daha az olabilir.
 - Kioskta üye girişi yapıldıysa `POST /pos/qr/kiosk/quote` yanıtında da gelir. Üye puanını kullanmayı seçince gelmez.
 - Masadan siparişte gelmez: puan masanın kapanan hesabından yazılır.
