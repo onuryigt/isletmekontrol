@@ -15,6 +15,7 @@ import { fmtQty, fmtUnitCost, parseQty, qtyInput } from '../../../lib/stock';
 import { Filters, QtyField, useUrlParam, WarehouseSelect } from '../stock/common';
 import { coverageState, EmptyCritical } from '../stock/criticalCoverage';
 import { DeliveryRisk } from './DeliveryRisk';
+import { OverdueOrders, WithoutOrders } from './OverdueOrders';
 import { SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
 import { t } from '../../../i18n';
@@ -39,7 +40,8 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
   const u = i.unit.abbreviation;
   const qty = parseQty(pick.qty);
   // Daha erken getiren tedarikçi seçildiyse tutar onun fiyatıyla yazılır.
-  const switched = i.risk?.faster && pick.supplierId === i.risk.faster.supplier.id ? i.risk.faster : null;
+  const swap = i.risk?.faster ?? i.alternative;
+  const switched = swap && pick.supplierId === swap.supplier.id ? swap : null;
   const unitCost = switched ? switched.unitPrice : i.unitCost;
   return (
     <Box sx={{ py: 1.25, borderTop: 1, borderColor: 'divider' }} role="group" aria-label={i.product.name}>
@@ -64,7 +66,7 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
               [t('Yolda'), `${fmtQty(i.incoming)} ${u}`],
               ...(i.requested ? [[t('Talep bekliyor'), `${fmtQty(i.requested)} ${u}`]] : []),
               [t('Günlük tüketim'), `${fmtQty(i.dailyUse)} ${u}`],
-              [t('Teslim günü'), fmtDate(switched?.arrival ?? i.deliveryDate)],
+              [t('Teslim günü'), switched ? (switched.arrival ? fmtDate(switched.arrival) : '–') : fmtDate(i.deliveryDate)],
               ...(!switched && i.unitCost !== null && i.priceSource ? [[i.priceSource === 'AGREEMENT' ? t('Anlaşma fiyatı') : t('Son alış'), `${fmtUnitCost(i.unitCost)} / ${u}`]] : []),
               ...(i.estimatedAmount !== null ? [[t('Tahmini tutar'), unitCost === null ? '–' : fmtMoney(Math.round(unitCost * (qty ?? i.quantity)))]] : []),
             ].map(([k, v]) => (
@@ -78,6 +80,7 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
               </Box>
             ))}
           </Box>
+          <WithoutOrders item={i} supplierId={pick.supplierId} canOrder={props.canOrder} onSupplier={(supplierId) => props.onPick({ supplierId })} />
           <DeliveryRisk item={i} target={props.target} supplierId={pick.supplierId} canOrder={props.canOrder} onSupplier={(supplierId) => props.onPick({ supplierId })} onOrder={props.ctx.openOrder} />
           {!switched && i.bestOffer && i.supplier && i.bestOffer.supplier.id !== i.supplier.id && i.unitCost !== null && i.bestOffer.unitPrice < i.unitCost && (
             <Typography variant="body2" sx={{ mt: 0.5 }}>
@@ -134,7 +137,7 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
 }
 
 /** Kendi tedarikçisi olan üründe başkası yalnız o öneri hâlâ ekrandaysa geçerlidir: satırın gösterdiğinden başkasına sipariş açılmaz. */
-const chosenSupplier = (i: SuggestionItem, picked?: string) => (picked && (!i.supplier || i.risk?.faster?.supplier.id === picked) ? picked : (i.supplier?.id ?? ''));
+const chosenSupplier = (i: SuggestionItem, picked?: string) => (picked && (!i.supplier || (i.risk?.faster ?? i.alternative)?.supplier.id === picked) ? picked : (i.supplier?.id ?? ''));
 
 /** Başka tedarikçiye çevrilen ürün, grubun tutarına ve en az sipariş sınırına girmez. */
 function groupTotals(g: { supplier: { id: string } | null; items: SuggestionItem[]; amount: number | null; minOrderAmount: number | null; belowMinimum: boolean }, picks: Record<string, SuggestionPick>) {
@@ -153,7 +156,8 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
   const warehouseId = warehouses.some((w) => w.id === depo) ? depo : fallback;
   const [days, setDays] = useUrlParam('gun');
   const coverDays = Number(days) >= 1 && Number(days) <= 90 ? Number(days) : undefined;
-  const q = useSuggestions({ warehouseId: warehouseId || undefined, coverDays });
+  const [without, setWithout] = useUrlParam('gelmez');
+  const q = useSuggestions({ warehouseId: warehouseId || undefined, coverDays, withoutOrders: without || undefined });
   const [drafts, setDrafts] = useState<Drafts>({ scope: '', rows: {} });
   const [created, setCreated] = useState<PurchaseOrder[] | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -230,7 +234,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
     <Box>
       <SectionBar title={t('Sipariş önerisi')}>
         {data?.canOrder && (
-          <Button variant="contained" disabled={!selected.length || create.isPending} onClick={() => order(selected)}>
+          <Button variant="contained" disabled={!selected.length || create.isPending || q.isPlaceholderData} onClick={() => order(selected)}>
             {t('Seçilenlerden sipariş oluştur')}{selected.length ? ` (${selected.length})` : ''}
           </Button>
         )}
@@ -269,6 +273,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
         </Alert>
       )}
       <ErrorAlert error={create.error} />
+      {data?.overdue && <OverdueOrders orders={data.overdue} busy={q.isPlaceholderData} onOpen={ctx.openOrder} onIgnore={(ids) => setWithout(ids.join(','))} />}
       {!warehouseId ? (
         <EmptyState title={t('Depo seçin')} text={t('Öneri, seçilen deponun şubesindeki bütün depoların stoğuna ve tüketimine göre hesaplanır.')} />
       ) : q.isPending ? (
@@ -280,7 +285,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
       ) : !data.items.length ? (
         <EmptyState
           title={t('Şu an sipariş önerisi yok')}
-          text={t('{name} şubesinde stoklar, bir sonraki teslime kadar kritik seviyenin üstünde kalıyor. Öneri için ürün kartlarında kritik ya da azami seviye tanımlı olmalı.', { name: data.branch.name })}
+          text={data.overdue?.length ? t('Yukarıdaki siparişler gelirse yeni siparişe gerek yok.') : t('{name} şubesinde stoklar, bir sonraki teslime kadar kritik seviyenin üstünde kalıyor. Öneri için ürün kartlarında kritik ya da azami seviye tanımlı olmalı.', { name: data.branch.name })}
         />
       ) : (
         <Stack spacing={2}>
@@ -306,7 +311,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
                     </Typography>
                   </Box>
                   {data.canOrder && (
-                    <Button variant="outlined" size="small" disabled={create.isPending} onClick={() => order(g.items)} aria-label={t('{name} için sipariş oluştur', { name })}>
+                    <Button variant="outlined" size="small" disabled={create.isPending || q.isPlaceholderData} onClick={() => order(g.items)} aria-label={t('{name} için sipariş oluştur', { name })}>
                       {t('Sipariş oluştur')}
                     </Button>
                   )}

@@ -329,6 +329,45 @@ describe('mal gelmeden bitecek ürün', () => {
   });
 });
 
+describe('geciken sipariş yüzünden önerilmeyen ürün', () => {
+  const late = { id: 'o-1', no: 'S-00001', supplier: { id: SUP_A, name: 'Anadolu Gıda' }, orderDate: '2026-12-10', expectedDate: '2026-12-18', days: 3, sent: false, delayDays: 3, items: [{ product: { id: 'p-sut', name: 'Süt' }, unit: 'adet', quantity: 40, runsOut: '2026-12-23', needed: 25, suggested: 0 }] };
+  const milk = { product: { id: 'p-sut', name: 'Süt', code: 'STK-0002' }, unit: { id: 'u-adet', abbreviation: 'adet' }, supplier: { id: SUP_A, name: 'Anadolu Gıda' }, stock: 4, incoming: 0, critical: 10, max: null, dailyUse: 3, deliveryDate: '2026-12-22', quantity: 25, urgency: 'CRITICAL', projected: -5, target: 20, daysUntilDelivery: 4, coverDays: 1, why: [], deviations: [], unitCost: 4500, estimatedAmount: 112500, priceSource: 'LAST_COST', risk: null,
+    withoutOrders: [{ id: 'o-1', no: 'S-00001', quantity: 40 }], alternative: { supplier: { id: SUP_B, name: 'Ege Süt' }, arrival: null, unitPrice: 5000 } };
+  const list = (ignored: boolean, more: object = {}) => ({ warehouse: { id: WH_MAIN, name: 'Ana depo' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, today: '2026-12-21', historyDays: 28, coverDays: 7, canOrder: true, overdue: [{ ...late, ignored }], items: ignored ? [milk] : [], suppliers: ignored ? [{ supplier: milk.supplier, count: 1, amount: 112500, minOrderAmount: null, deliveryDate: '2026-12-22', belowMinimum: false }] : [], ...more });
+  const url = `${PATH}?sekme=oneri&depo=${WH_MAIN}`;
+
+  it('sonucu yazar; gelmeyecek sayılınca ürün önerilir ve başka tedarikçiden alınır, geri alınır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': (r: { query: URLSearchParams }) => list(r.query.get('withoutOrders') === 'o-1'), 'POST /purchasing/suggestions/order': { orders: [] } }) });
+    const box = await screen.findByRole('region', { name: 'Geciken siparişler' });
+    for (const text of ['18 Ara 2026 günü gelecekti, 3 gün gecikti.', 'Bu tedarikçi genelde 3 gün geciktirir.', 'Tedarikçiye gönderildiği işaretlenmemiş.', 'Süt: 40 adet bekleniyor. Gelmezse 23 Ara 2026 günü biter. Yeniden 25 adet sipariş gerekir.']) expect(box).toHaveTextContent(text);
+    expect(screen.getByText('Yukarıdaki siparişler gelirse yeni siparişe gerek yok.')).toBeInTheDocument();
+
+    await user.click(within(box).getByRole('button', { name: 'S-00001 siparişini gelmeyecek say' }));
+    const row = await screen.findByRole('group', { name: 'Süt' });
+    expect(row).toHaveTextContent('S-00001 gelmeyecek sayıldı. O da gelirse 40 adet fazla olur.');
+    await user.click(within(row).getByRole('button', { name: 'Ege Süt firmasından al' }));
+    expect(row).toHaveTextContent('Sipariş Ege Süt için açılacak.');
+    await user.click(screen.getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toEqual({ warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_B, quantity: 25 }] }));
+
+    await user.click(screen.getByRole('button', { name: 'S-00001 siparişini hesaba kat' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Süt' })).toBeNull());
+  });
+
+  it('öneri azsa kaç olması gerektiğini, günü yazılmamışsa verildiği günü yazar; eski sunucuda bölüm çıkmaz', async () => {
+    const first = renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: [{ ...late, ignored: false, sent: true, expectedDate: null, items: [{ ...late.items[0], runsOut: null, suggested: 5 }] }] }) }) });
+    const box = await screen.findByRole('region', { name: 'Geciken siparişler' });
+    expect(box).toHaveTextContent('10 Ara 2026 günü verildi, teslim günü yazılmamış.');
+    expect(box).toHaveTextContent('Süt: 40 adet bekleniyor. Öneri 5 adet yerine 25 adet olmalı.');
+    expect(box).not.toHaveTextContent('işaretlenmemiş');
+    first.unmount();
+    renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: undefined }) }) });
+    expect(await screen.findByText('Şu an sipariş önerisi yok')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Geciken siparişler' })).toBeNull();
+  });
+});
+
 describe('sipariş ayrıntısı', () => {
   it('dış programın bildirdiği durum listede ve ayrıntıda görünür; reddedilince uyarır, bildirim yoksa çıkmaz', async () => {
     const external = { status: 'SHIPPED', statusLabel: 'Yola çıktı', reference: 'LG-778', note: 'Plaka 34 ABC 12', source: 'Muhasebe', at: '2026-12-15T05:00:00.000Z' };

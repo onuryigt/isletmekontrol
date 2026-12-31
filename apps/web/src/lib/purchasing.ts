@@ -309,6 +309,24 @@ export interface SuggestionItem {
     warehouse: { id: string; name: string; branchId: string; branchName: string; quantity: number } | null;
     transfer: { quantity: number; plannedDate: string | null } | null;
   } | null;
+  /** Gelmeyecek sayılan gecikmiş siparişlerin bu üründen getireceği. */
+  withoutOrders?: { id: string; no: string; quantity: number }[];
+  /** O siparişi geciktiren önerilen tedarikçinin kendisiyse, bu ürün için fiyatı olan başkası. */
+  alternative?: { supplier: { id: string; name: string }; arrival: string | null; unitPrice: number | null } | null;
+}
+
+/** Günü geçtiği halde yolda sayılan sipariş (docs/sozlesme/geciken-siparis-onerisi.md). */
+export interface OverdueSupply {
+  id: string;
+  no: string;
+  supplier: { id: string; name: string };
+  orderDate: string;
+  expectedDate: string | null;
+  days: number;
+  sent: boolean;
+  delayDays: number;
+  ignored: boolean;
+  items: { product: { id: string; name: string }; unit: string; quantity: number; runsOut: string | null; needed: number; suggested: number }[];
 }
 
 export interface SuggestionGroup {
@@ -327,6 +345,8 @@ export interface SuggestionList extends LevelCoverage {
   historyDays: number;
   coverDays: number;
   canOrder: boolean;
+  /** Eski sunucuda yok. */
+  overdue?: OverdueSupply[];
   items: SuggestionItem[];
   suppliers: SuggestionGroup[];
 }
@@ -647,13 +667,13 @@ export const PURCHASE_INVALIDATE = [
   ...STOCK_INVALIDATE,
 ];
 
-function usePurchaseQuery<T>(name: string, path: string, enabled = true, keep = false, poll?: (data: T | undefined) => number | false) {
+function usePurchaseQuery<T>(name: string, path: string, enabled = true, keep: boolean | ((previous: T | undefined) => T | undefined) = false, poll?: (data: T | undefined) => number | false) {
   const { api, accountId } = useSession();
   return useQuery({
     queryKey: [name, accountId, path],
     queryFn: () => api.get<T>(path),
     enabled: !!accountId && enabled,
-    placeholderData: keep ? keepPreviousData : undefined,
+    placeholderData: typeof keep === 'function' ? (keep as never) : keep ? keepPreviousData : undefined,
     refetchInterval: poll ? (q) => poll(q.state.data) : undefined,
   });
 }
@@ -670,8 +690,9 @@ export const usePurchaseOrder = (id: string | null) => usePurchaseQuery<Purchase
   (o) => (o?.mails?.[0]?.status === 'SENDING' ? 4000 : false));
 export const useMatchCandidates = (id: string, enabled: boolean) => usePurchaseQuery<MatchCandidates>('purchase-candidates', `/purchasing/orders/${id}/match-candidates`, enabled);
 export const useOrderMessage = (id: string, enabled: boolean) => usePurchaseQuery<OrderMessage>('purchase-message', `/purchasing/orders/${id}/message`, enabled);
-export const useSuggestions = (f: { warehouseId?: string; coverDays?: number }) =>
-  usePurchaseQuery<SuggestionList>('purchase-suggestions', `/purchasing/suggestions${stockQs(f)}`, !!f.warehouseId);
+/** Aynı depoda yeniden hesaplanırken liste ekranda kalır; başka deponun önerisi gösterilmez. */
+export const useSuggestions = (f: { warehouseId?: string; coverDays?: number; withoutOrders?: string }) =>
+  usePurchaseQuery<SuggestionList>('purchase-suggestions', `/purchasing/suggestions${stockQs(f)}`, !!f.warehouseId, (old) => (old?.warehouse.id === f.warehouseId ? old : undefined));
 export const useScorecard = (f: Scope & { from?: string; to?: string }, enabled = true) =>
   usePurchaseQuery<Scorecard>('purchase-scorecard', `/purchasing/scorecard${stockQs(f)}`, enabled, true);
 export const useSupplierScorecard = (supplierId: string, f: Scope & { from?: string; to?: string }) =>

@@ -20,8 +20,8 @@ import { lineRemaining } from '../stock/stock-request-shipments';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
-import { addDays, dayDiff, LONG_COVER_DAYS, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest, trackedDays } from './purchasing';
-import { type Arrival, arrivalOf, deliveryHabits, type Habit, runsOutOn } from './delivery-risk';
+import { addDays, dayDiff, LONG_COVER_DAYS, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest, type SuggestionInput, trackedDays } from './purchasing';
+import { type Arrival, arrivalOf, deliveryHabits, type Habit, type OpenOrder, OVERDUE_HORIZON, overdueDays, runsOutOn } from './delivery-risk';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
 import { refusedOnly } from './order-line-links';
 import { LOOKBACK_DAYS, savings } from './savings';
@@ -44,6 +44,21 @@ const rejectedAmount = (lines: readonly PricedReject[]) => lines.reduce((s, l) =
 const DELIVERY_LIMIT = 10;
 
 const shortDay = (day: string) => day.split('-').reverse().join('.');
+
+interface OverdueOrder {
+  id: string;
+  no: string;
+  supplierId: string;
+  orderDate: string;
+  expectedDate: string | null;
+  days: number;
+  sent: boolean;
+  /** Tedarikçinin alışılmış gecikmesi. */
+  delayDays: number;
+  ignored: boolean;
+  items: { product: { id: string; name: string }; unit: string; quantity: number; /** Gelmezse biteceği gün; 60 günde bitmiyorsa null. */ runsOut: string | null; needed: number; suggested: number }[];
+}
+const firstOut = (o: Pick<OverdueOrder, 'items'>) => o.items.map((i) => i.runsOut ?? '9999').sort()[0];
 
 /** Tedarikçinin geçmişi başka bir gün gösteriyorsa öneri o güne göre hesaplanır; sipariş aralığı aynı kalır. */
 function realDelivery(lang: Lang, today: string, delivery: ReturnType<typeof nextDeliveries>, timing: { habit: Habit | null; expectedArrival: string | null }, supplier: string) {
@@ -113,10 +128,10 @@ export class PurchasingInsightsService {
     const units = await unitMap(tx);
     const openLines = await tx.purchaseOrderLine.findMany({
       where: { order: { branchId: branch.id, status: { in: ['DRAFT', ...OPEN_ORDER] } } },
-      select: { productId: true, unitId: true, quantity: true, receivedQuantity: true, order: { select: { status: true, id: true, number: true, supplierId: true, expectedDate: true } } },
+      select: { productId: true, unitId: true, quantity: true, receivedQuantity: true, order: { select: { status: true, id: true, number: true, supplierId: true, orderDate: true, expectedDate: true, sentAt: true } } },
     });
     const incomingOf = new Map<string, number>();
-    const comingOf = new Map<string, { id: string; no: string; supplierId: string; quantity: number; expectedDate: string | null }[]>();
+    const comingOf = new Map<string, OpenOrder[]>();
     const draftOf = new Map<string, { quantity: number; orders: string[] }>();
     const productOf = new Map(products.map((p) => [p.id, p]));
     for (const l of openLines) {
@@ -134,7 +149,7 @@ export class PurchasingInsightsService {
         draftOf.set(l.productId, cur);
       } else {
         incomingOf.set(l.productId, (incomingOf.get(l.productId) ?? 0) + rest);
-        comingOf.set(l.productId, [...(comingOf.get(l.productId) ?? []), { id: l.order.id, no: orderNo(l.order.number), supplierId: l.order.supplierId, quantity: rest, expectedDate: l.order.expectedDate && iso(l.order.expectedDate) }]);
+        comingOf.set(l.productId, [...(comingOf.get(l.productId) ?? []), { id: l.order.id, no: orderNo(l.order.number), supplierId: l.order.supplierId, quantity: rest, orderDate: iso(l.order.orderDate), expectedDate: l.order.expectedDate && iso(l.order.expectedDate), sent: !!l.order.sentAt }]);
       }
     }
     // Bu şubenin depolarından sevk bekleyen onaylı ürün talepleri (kalan, stok biriminde).
@@ -165,6 +180,8 @@ export class PurchasingInsightsService {
     const habitBranches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_MANAGE'], { businessId: warehouse.businessId, includeArchived: true });
     const habits = await deliveryHabits(tx, habitBranches.map((b) => b.id), [...new Set([...supplierIds, ...[...comingOf.values()].flat().map((o) => o.supplierId)])], today);
     const scheduleOf = (id: string) => { const s = schedules.find((x) => x.supplierId === id); return s ? { weekdays: s.weekdays, leadDays: s.leadDays } : null; };
+    const round = (n: number) => Math.round(n * 10_000) / 10_000;
+    const overdue = new Map<string, OverdueOrder>();
     const items = [];
     const considered: typeof products = [];
     for (const p of products) {
@@ -182,10 +199,17 @@ export class PurchasingInsightsService {
       const daily = (usedOf.get(p.id) ?? 0) / days;
       const level = effectiveLevels(p, levelOverrides.get(levelKey(branch.id, p.id)));
       const [critical, max] = [level.critical && Number(level.critical), level.max && Number(level.max)];
-      const timing = this.risk({ today, supplierId: supplier?.id ?? null, stock: (levelOf.get(p.id) ?? 0) - (requestedOf.get(p.id)?.quantity ?? 0), daily, whole: unit.family === 'PIECE', coming: comingOf.get(p.id) ?? [], offers, habits, scheduleOf, nameOf: (id) => activeSupplier.get(id)?.name ?? '', seesPrices });
-      const s = suggest({
+      const coming = comingOf.get(p.id) ?? [];
+      const late = coming.flatMap((o) => { const days = overdueDays(o, habits.get(o.supplierId) ?? null, today); return days === null ? [] : [{ ...o, days }]; });
+      const ignored = late.filter((o) => q.withoutOrders?.includes(o.id));
+      // Bu ürünü zaten geciktiren tedarikçi "daha erken getirir" diye önerilmez.
+      const reliable = offers.filter((o) => !late.some((l) => l.supplierId === o.supplierId));
+      const timing = this.risk({ today, supplierId: supplier?.id ?? null, stock: (levelOf.get(p.id) ?? 0) - (requestedOf.get(p.id)?.quantity ?? 0), daily, whole: unit.family === 'PIECE', coming, offers: reliable, habits, scheduleOf, nameOf: (id) => activeSupplier.get(id)?.name ?? '', seesPrices });
+      const total = (list: { quantity: number }[]) => list.reduce((sum, o) => sum + o.quantity, 0);
+      const incoming = (incomingOf.get(p.id) ?? 0) - total(ignored);
+      const given: SuggestionInput = {
         stock: levelOf.get(p.id) ?? 0,
-        incoming: incomingOf.get(p.id) ?? 0,
+        incoming,
         critical,
         max,
         daily,
@@ -198,7 +222,22 @@ export class PurchasingInsightsService {
         wholeUnits: unit.family === 'PIECE',
         requested: requestedOf.get(p.id)?.quantity ?? 0,
         requestNos: [...(requestedOf.get(p.id)?.nos ?? [])].filter(Boolean).sort(),
-      });
+      };
+      const s = suggest(given);
+      if (late.length) {
+        // Gecikmiş sipariş hiç gelmezse ne kadar gerekir; saymak bir şey değiştirmiyorsa söylenmez.
+        const without = suggest({ ...given, incoming: (incomingOf.get(p.id) ?? 0) - total(late) });
+        const counted = suggest({ ...given, incoming: incomingOf.get(p.id) ?? 0 });
+        if (without && without.quantity > (counted?.quantity ?? 0)) {
+          const arrivals = coming.filter((o) => o.expectedDate && !late.some((l) => l.id === o.id)).map((o) => ({ day: addDays(o.expectedDate!, habits.get(o.supplierId)?.delayDays ?? 0), quantity: o.quantity }));
+          const runsOut = runsOutOn(today, addDays(today, OVERDUE_HORIZON), given.stock - (given.requested ?? 0), daily, arrivals);
+          for (const o of late) {
+            const row = overdue.get(o.id) ?? { id: o.id, no: o.no, supplierId: o.supplierId, expectedDate: o.expectedDate, orderDate: o.orderDate, days: o.days, sent: o.sent, delayDays: habits.get(o.supplierId)?.delayDays ?? 0, ignored: ignored.some((x) => x.id === o.id), items: [] };
+            row.items.push({ product: { id: p.id, name: p.name }, unit: unit.abbreviation, quantity: round(o.quantity), runsOut, needed: without.quantity, suggested: counted?.quantity ?? 0 });
+            overdue.set(o.id, row);
+          }
+        }
+      }
       if (!s) continue;
       const draft = draftOf.get(p.id);
       const deviations = [...s.deviations];
@@ -208,13 +247,20 @@ export class PurchasingInsightsService {
       const agreedPrice = agreed && priceIn(agreed, units, p.unitId);
       // Siparişe yazılacak fiyatla aynı: anlaşma varsa o, yoksa son alış.
       const unitCost = agreedPrice ? Number(agreedPrice) : p.lastCost ? Number(p.lastCost) : null;
+      // Gelmeyecek sayılan sipariş önerilen tedarikçininse aynı yere yazmamak için başkası gösterilir.
+      const other = !timing.risk?.faster && ignored.some((o) => o.supplierId === supplier?.id)
+        ? reliable.filter((o) => o.supplierId !== supplier?.id).map((o) => ({ ...o, arrival: arrivalOf(today, scheduleOf(o.supplierId), habits.get(o.supplierId) ?? null) })).sort((a, b) => (a.arrival ?? '9999').localeCompare(b.arrival ?? '9999') || (a.basePrice ?? Infinity) - (b.basePrice ?? Infinity))[0]
+        : undefined;
       items.push({
         ...timing,
+        alternative: other ? { supplier: { id: other.supplierId, name: activeSupplier.get(other.supplierId)!.name }, arrival: other.arrival, unitPrice: seesPrices ? other.basePrice : null } : null,
         product: { id: p.id, name: p.name, code: p.code },
         unit: { id: unit.id, abbreviation: unit.abbreviation },
         supplier: supplier ? { id: supplier.id, name: supplier.name } : null,
         stock: levelOf.get(p.id) ?? 0,
-        incoming: incomingOf.get(p.id) ?? 0,
+        incoming,
+        /** Gelmeyecek sayılan siparişler; gelirlerse fazla mal olur. */
+        withoutOrders: ignored.map((o) => ({ id: o.id, no: o.no, quantity: round(o.quantity) })),
         requested: Math.round((requestedOf.get(p.id)?.quantity ?? 0) * 10000) / 10000,
         requestNos: [...(requestedOf.get(p.id)?.nos ?? [])].filter(Boolean).sort(),
         critical,
@@ -240,6 +286,7 @@ export class PurchasingInsightsService {
         i.risk!.transfer = source?.transfer ?? null;
       }
     }
+    const lateSuppliers = new Map(overdue.size ? (await tx.ledgerParty.findMany({ where: { id: { in: [...new Set([...overdue.values()].map((o) => o.supplierId))] } }, select: { id: true, name: true } })).map((s) => [s.id, s.name]) : []);
     items.sort((a, b) => (a.urgency === b.urgency ? a.product.name.localeCompare(b.product.name, 'tr') : a.urgency === 'CRITICAL' ? -1 : 1));
     const groups = new Map<string, { supplier: { id: string; name: string } | null; count: number; amount: number | null; minOrderAmount: number | null; deliveryDate: string | null }>();
     for (const i of items) {
@@ -258,6 +305,10 @@ export class PurchasingInsightsService {
       canOrder: access.coversBranch('STOCK_MANAGE', branch),
       // Öneri çıkmaması "stok yeterli" demek değildir: bu şubede kritik seviyesi girilmemiş ürün sayısı da döner.
       ...levelCoverage(considered.map((p) => levelState(p, [{ override: levelOverrides.get(levelKey(branch.id, p.id)), carried: true }]))),
+      /** Günü geçtiği halde yolda sayılan siparişler; ürünü öneriden düşüren ya da miktarı azaltan. */
+      overdue: [...overdue.values()]
+        .map(({ supplierId, ...o }) => ({ ...o, items: o.items.sort((a, b) => (a.runsOut ?? '9999').localeCompare(b.runsOut ?? '9999')), supplier: { id: supplierId, name: lateSuppliers.get(supplierId) ?? '' } }))
+        .sort((a, b) => firstOut(a).localeCompare(firstOut(b)) || b.days - a.days || a.no.localeCompare(b.no)),
       items,
       suppliers: [...groups.values()].map((g) => ({ ...g, belowMinimum: g.amount !== null && g.minOrderAmount !== null && g.amount < g.minOrderAmount })),
     };
@@ -270,7 +321,7 @@ export class PurchasingInsightsService {
     stock: number;
     daily: number;
     whole: boolean;
-    coming: { id: string; no: string; supplierId: string; quantity: number; expectedDate: string | null }[];
+    coming: OpenOrder[];
     offers: { supplierId: string; basePrice: number | null }[];
     habits: Map<string, Habit>;
     scheduleOf: (id: string) => { weekdays: number[]; leadDays: number } | null;

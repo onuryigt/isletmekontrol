@@ -1,0 +1,22 @@
+# Gecikmiş siparişe güvenip önerilmeyen ürün
+
+Sipariş önerisi açık siparişleri yolda sayar. Günü geçmiş bir sipariş ihtiyacı kapatıyor görünürse ürün listeye girmez, mal gelmezse kimse fark etmez. `GET /purchasing/suggestions` bunu artık söyler. Göç yok, yetki aynı. Alanlar yoksa sunucu eskidir; ekran bölümü göstermez.
+
+| Alan | Anlamı |
+|---|---|
+| `overdue[]` | Gecikmiş ve gelmediğinde öneriyi değiştiren siparişler; malı önce bitecek olan önce |
+| `overdue[].days` | Kaç gün gecikti. Günü yazılmamış siparişte (`expectedDate: null`) tedarikçinin alıştığı süre, bilinmiyorsa 7 gün geçince başlar |
+| `overdue[].delayDays`, `sent` | Tedarikçinin alışılmış gecikmesi; sipariş gönderildi olarak işaretli mi |
+| `overdue[].items[]` | `quantity`: beklenen, `runsOut`: gelmezse biteceği gün (60 günde bitmiyorsa `null`), `needed`: gelmezse önerilecek miktar, `suggested`: bugünkü öneri (yoksa 0). Miktarlar stok biriminde |
+| `overdue[].ignored` | Bu istekte gelmeyecek sayıldı |
+
+**`?withoutOrders=<id>,<id>`** (en çok 50): bu siparişler gelmeyecek sayılır, ürünleri olağan öneri olur. Gecikmemiş ya da tanınmayan sipariş yok sayılır. Hiçbir şey kaydedilmez, sipariş değişmez. Satırda:
+
+- `withoutOrders[]`: sayılmayan sipariş ve miktarı; o da gelirse fazla olur.
+- `alternative`: geciktiren, önerilen tedarikçinin kendisiyse bu ürün için fiyatı olan başkası; önce erken getiren, sonra ucuz. `arrival` bilinmiyorsa `null`, `unitPrice` maliyet yetkisi yoksa `null`.
+
+Bir ürünü geciktiren tedarikçi o ürün için `risk.faster` olarak da önerilmez.
+
+**Ekran:** önerilerin üstünde "Geciken siparişler". "Gelmeyecek say" listeyi yeniden hesaplar ve geri alınabilir; seçim adreste durur (`gelmez`). "Siparişi aç" kalanı kapatmaya ya da günü değiştirmeye götürür.
+
+**Sınır:** aynı ürünü birden çok gecikmiş sipariş getirecekse `needed` hiçbiri gelmediğinde gereken miktardır.
