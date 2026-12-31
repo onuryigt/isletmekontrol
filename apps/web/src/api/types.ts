@@ -2325,7 +2325,7 @@ export interface LaborWhy {
   after: LaborCell & { from: string; to: string; label: string };
   diff: number;
   effects: { key: LaborEffectKey; effect: number; people: number }[];
-  people: { items: { membershipId: string; personName: string; before: LaborWhySide; after: LaborWhySide; diff: number; cause: LaborEffectKey; hours: number; rate: number }[]; rest: { count: number; diff: number } };
+  people: { items: { membershipId: string; personName: string; before: LaborWhySide; after: LaborWhySide; diff: number; cause: LaborEffectKey; hours: number; rate: number; /** Ücreti girilmemiş günlerin payı; eski sunucuda yoktur. */ gap?: number; /** Ücretli saatin maliyeti. */ hourly?: { before: number; after: number } | null }[]; rest: { count: number; diff: number } };
   ratio: { before: number; after: number; costOnly: number } | null;
 }
 

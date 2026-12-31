@@ -29,6 +29,7 @@ import {
   RecordDto,
   RejectVersionDto,
   SkipStepDto,
+  SuggestionsQueryDto,
   StepActionDto,
   UpdateCategoryDto,
   UpdateLineDto,
@@ -169,6 +170,11 @@ export class ProductionController {
   @Get('work-orders/export')
   async export(@CurrentAccess() access: Access, @Query() q: WorkOrderQueryDto, @Res() res: Response) {
     await this.send(access, res, 'production-work-orders', await this.orders.export(access, q, await requestLanguage()));
+  }
+
+  @Get('suggestions')
+  suggestions(@CurrentAccess() access: Access, @Query() q: SuggestionsQueryDto) {
+    return this.orders.suggestions(access, q);
   }
 
   @Post('work-orders')

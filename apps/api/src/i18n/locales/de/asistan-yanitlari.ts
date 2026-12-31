@@ -583,5 +583,6 @@ const sozluk: Record<string, string> = {
   "Başka tedarikçiden alınsaydı {saving} daha az ödenirdi; {compared} tutarındaki alış kıyaslandı.": "Bei einem anderen Lieferanten hätten Sie {saving} weniger bezahlt; verglichen wurden Einkäufe über {compared}.",
   "En çok fark eden ürün: {urun} ({tutar}).": "Größter Unterschied: {urun} ({tutar}).",
   "Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.": "Die Tabelle zeigt die {n} Produkte mit dem größten Unterschied von insgesamt {count}.",
+  "Ücreti girilmemiş günlerin etkisi": "Auswirkung der Tage ohne Lohnsatz",
 };
 export default sozluk;

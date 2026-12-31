@@ -562,6 +562,7 @@ export const PRODUCTION_INVALIDATE = [
   'production-categories',
   'production-lines',
   'production-orders',
+  'production-suggest',
   'production-order',
   'production-preview',
   'production-plans',
@@ -570,6 +571,28 @@ export const PRODUCTION_INVALIDATE = [
   'production-cutting',
   'production-cutting-yields',
 ];
+
+/** Bugün ne kadar üretmeli (docs/sozlesme/uretim-onerisi.md). */
+export interface ProductionSuggestion {
+  recipe: { id: string; name: string };
+  product: { id: string; name: string; unit: string };
+  branch: { id: string; name: string };
+  quantity: number;
+  batches: number;
+  yieldQuantity: number;
+  need: number;
+  missing: number;
+  /** Eldeki, bugünün kalanına da yetmiyor. */
+  today: boolean;
+  usedToday: number;
+  stock: number;
+  open: number;
+  /** Plan günü geçmiş, başlatılmamış iş emirlerinden; gelecek sayılmaz. */
+  late?: number;
+  expected: { day: string; quantity: number; basis: number; sameWeekday: boolean }[];
+  short: string[];
+  last: { sourceWarehouseId: string; outputWarehouseId: string; lineId: string | null } | null;
+}
 
 function useQ<T>(name: string, path: string, enabled = true, keep = false) {
   const { api, accountId } = useSession();
@@ -596,6 +619,8 @@ export const useProductionLines = (f: { businessId?: string; branchId?: string; 
   useQ<{ items: ProductionLine[] }>('production-lines', `/production/lines${stockQs(f)}`, enabled, true);
 export const useWorkOrders = (f: { businessId?: string; branchId?: string; status?: string; from?: string; to?: string; q?: string; planId?: string }) =>
   useQ<WorkOrderList>('production-orders', `/production/work-orders${stockQs(f)}`, true, true);
+export const useProductionSuggestions = (f: { businessId?: string; branchId?: string; days: number }) =>
+  useQ<{ days: number; items: ProductionSuggestion[]; unknown: number }>('production-suggest', `/production/suggestions${stockQs(f)}`, true, true);
 export const useWorkOrder = (id: string | null) => useQ<WorkOrderDetail>('production-order', `/production/work-orders/${id}`, !!id);
 export const useWorkOrderPreview = (id: string, quantity: number | null) =>
   useQ<Requirement>('production-preview', `/production/work-orders/${id}/preview${stockQs({ quantity })}`, !!id && !!quantity && quantity > 0, true);

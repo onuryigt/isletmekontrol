@@ -266,6 +266,12 @@ export class CountApproveDto {
   @IsOptional() @IsBoolean() approveAll?: boolean;
 }
 
+export class CountSuggestQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() warehouseId?: string;
+}
+
 export class CountCheckQueryDto {
   @IsUUID() branchId!: string;
   @Matches(DAY_RE, DAY_MSG) date!: string;

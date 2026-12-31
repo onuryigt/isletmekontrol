@@ -40,6 +40,7 @@ import {
 } from '@mui/material';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
@@ -109,16 +110,30 @@ interface LineDraft {
   /** Elle yazılmayan fiyat ve iskonto öneridir: gönderilmez, sunucu uygular. */
   priceTouched?: boolean;
   discountTouched?: boolean;
+  /** Hazır taslakta gönderilecek parti; ürün ya da kaynak depo değişince kalkar. */
+  lot?: { id: string; no: string };
 }
 
 let lineSeq = 0;
 const emptyLine = (): LineDraft => ({ key: ++lineSeq, productId: '', quantity: '', unitId: '', price: '', discount: '' });
 
-function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { selectedWarehouse?: string; scope: StockScope; editing?: TransferDetail; onClose(): void }) {
+/** Başka ekranın hazırladığı taslak (ör. son gününe kadar bitmeyecek parti). */
+interface TransferDraft {
+  warehouseId: string;
+  /** Hedef şube; depo, şubenin ilk hedef deposudur. */
+  branchId: string;
+  productId: string;
+  unitId: string;
+  quantity: number;
+  lotId?: string;
+  lotNo?: string;
+}
+
+function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: { selectedWarehouse?: string; scope: StockScope; editing?: TransferDetail; draft?: TransferDraft; onClose(): void }) {
   const qc = useQueryClient();
   const warehouses = scope.warehouses;
-  const [sourceId, setSourceId] = useState(() => editing?.sourceWarehouseId ?? initialWarehouse(scope, selectedWarehouse ?? ''));
-  const [targetId, setTargetId] = useState(editing?.targetWarehouseId ?? '');
+  const [sourceId, setSourceId] = useState(() => editing?.sourceWarehouseId ?? initialWarehouse(scope, draft?.warehouseId ?? selectedWarehouse ?? ''));
+  const [chosenTarget, setTargetId] = useState<string | null>(editing?.targetWarehouseId ?? (draft ? null : ''));
   const [transferDate, setTransferDate] = useState(editing?.transferDate ?? todayKey());
   const [note, setNote] = useState(editing?.note ?? '');
   const [vat, setVat] = useState(String(editing?.vatRate ?? 10));
@@ -140,7 +155,9 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
           })),
           emptyLine(),
         ]
-      : [emptyLine()],
+      : draft
+        ? [{ ...emptyLine(), productId: draft.productId, unitId: draft.unitId, quantity: String(draft.quantity).replace('.', ','), ...(draft.lotId ? { lot: { id: draft.lotId, no: draft.lotNo ?? '' } } : {}) }, emptyLine()]
+        : [emptyLine()],
   );
   const [stage, setStage] = useState(emptyStage);
   const [plan, setPlan] = useState(() => planOf(editing));
@@ -150,6 +167,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
   const lookup = useProductLookup(source?.businessId);
   const targets = useTransferTargets(editing ? '' : sourceId);
   const targetList = targets.data?.items ?? [];
+  const targetId = chosenTarget ?? targetList.find((t) => t.branchId === draft?.branchId)?.id ?? '';
   const target = targetList.find((t) => t.id === targetId);
   const products = lookup.data?.items ?? [];
   const units = lookup.data?.units ?? [];
@@ -181,7 +199,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, p: LookupProduct | null) =>
     setLines((all) => {
-      const next = all.map((l) => (l.key === key ? { ...l, productId: p?.id ?? '', unitId: p ? p.unitId : '', price: p ? tlInput(p.lastCost) : '', ...(suggesting ? { discount: '' } : {}), priceTouched: false, discountTouched: false } : l));
+      const next = all.map((l) => (l.key === key ? { ...l, productId: p?.id ?? '', unitId: p ? p.unitId : '', lot: undefined, price: p ? tlInput(p.lastCost) : '', ...(suggesting ? { discount: '' } : {}), priceTouched: false, discountTouched: false } : l));
       const last = next[next.length - 1];
       return p && last.key === key && next.length < 200 ? [...next, emptyLine()] : next;
     });
@@ -217,7 +235,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
       // Yuvarlanmış öneriyi geri göndermek elle değişiklik sayılır: dokunulmayan alan hiç gitmez.
       const sendPrice = !suggesting || (!!l.priceTouched && (unitPrice !== null || !!l.id));
       const sendDiscount = !suggesting || !!l.discountTouched;
-      out.push({ ...(l.id ? { id: l.id } : {}), productId: l.productId, quantity, unitId: l.unitId, ...(sendPrice ? { unitPrice } : {}), ...(sendDiscount ? { discountBp } : {}) });
+      out.push({ ...(l.id ? { id: l.id } : {}), productId: l.productId, quantity, unitId: l.unitId, ...(sendPrice ? { unitPrice } : {}), ...(sendDiscount ? { discountBp } : {}), ...(l.lot ? { lotId: l.lot.id } : {}) });
     }
     setError(null);
     setShortage(null);
@@ -253,6 +271,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
               value={sourceId}
               onChange={(id) => {
                 if (warehouses.find((w) => w.id === id)?.businessId !== source?.businessId) setLines([emptyLine()]);
+                else setLines((all) => all.map((l) => ({ ...l, lot: undefined })));
                 setSourceId(id);
                 setTargetId('');
                 setShortage(null);
@@ -304,6 +323,9 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
                 <Box key={l.key} sx={{ display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr', md: prices.hidden ? 'minmax(200px, 3fr) 110px 100px 100px 40px' : 'minmax(200px, 3fr) 110px 100px 150px 100px 40px' } }}>
                   <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
                     <ProductPicker products={products} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={translate('{sira}. ürün', { sira: i + 1 })} fullWidth />
+                    {l.lot && (
+                      <Chip size="small" sx={{ mt: 0.5 }} label={translate('Yalnız {parti} partisi gider', { parti: l.lot.no })} onDelete={() => setLine(l.key, { lot: undefined })} />
+                    )}
                   </Box>
                   <QtyField label={translate('Miktar')} value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': translate('{sira}. satır miktar', { sira: i + 1 }) } }} />
                   <TextField select size="small" label={translate('Birim')} value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => setUnit(l, e.target.value)} disabled={!p}>
@@ -626,7 +648,15 @@ export function StockTransfersPage() {
   const [q, setQ] = useUrlParam('ara');
   const [group, setGroup] = useUrlParam('grup');
   const [view, setView] = useUrlParam('gorunum');
-  const [adding, setAdding] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const draft = (location.state as { transfer?: TransferDraft } | null)?.transfer;
+  const [adding, setAdding] = useState(!!draft);
+  const closeAdding = () => {
+    setAdding(false);
+    // Taslak bir kez kullanılır: yenilemede ya da ikinci transferde geri gelmesin.
+    if (draft) navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+  };
   const [openId, setOpenId] = useState<string | null>(null);
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
   const validWarehouse = warehouses.some((w) => w.id === warehouseId) ? warehouseId : '';
@@ -852,7 +882,7 @@ export function StockTransfersPage() {
           )}
         </>
       )}
-      {adding && <TransferDialog scope={scope} selectedWarehouse={direction === 'OUT' ? validWarehouse : undefined} onClose={() => setAdding(false)} />}
+      {adding && (!draft || scope.warehouses.length > 0) && <TransferDialog scope={scope} draft={draft} selectedWarehouse={direction === 'OUT' ? validWarehouse : undefined} onClose={closeAdding} />}
       {pricing && <PriceRulesDialog scope={scope} onClose={() => setPricing(false)} />}
       {openId && <TransferDetailDialog id={openId} scope={scope} onClose={() => setOpenId(null)} />}
     </>

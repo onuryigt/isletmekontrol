@@ -174,6 +174,32 @@ function useLotQuery<T>(name: string, path: string, enabled = true, keep = false
 
 export const useLots = (f: { businessId?: string; branchId?: string; warehouseId?: string; productId?: string; q?: string; state?: LotState; soonDays?: number }, enabled = true) =>
   useLotQuery<LotList>('stock-lots', `/stock/lots${stockQs(f)}`, enabled, true);
+/** Bugünkü hızla son gününe kadar bitmeyecek parti. */
+export interface LeftoverLot {
+  id: string;
+  lotNo: string;
+  expiryDate: string;
+  daysLeft: number;
+  product: Lot['product'] & { unitId: string };
+  warehouse: { id: string; name: string };
+  branch: { id: string; name: string };
+  remaining: number;
+  leftover: number;
+  /** Kalacak miktarın tutarı; maliyeti görmeyene boş. */
+  value: number | null;
+  perDay: number;
+  neededPerDay: number;
+  moveTo: { branch: { id: string; name: string }; quantity: number; perDay: number } | null;
+}
+export interface LotLeftoverList {
+  today: string;
+  horizonDays: number;
+  value: number;
+  /** Hızı bilinmediği için hesaplanmayan ürün. */
+  unknown: number;
+  items: LeftoverLot[];
+}
+export const useLotLeftover = (f: { businessId?: string; branchId?: string }) => useLotQuery<LotLeftoverList>('stock-lots', `/stock/lots/leftover${stockQs(f)}`);
 export const useLot = (id: string | null) => useLotQuery<LotDetail>('stock-lot', `/stock/lots/${id}`, !!id);
 export const useRecalls = (f: { businessId?: string; status?: 'OPEN' | 'CLOSED' | 'ALL' }, enabled = true) => useLotQuery<RecallList>('stock-recalls', `/stock/recalls${stockQs(f)}`, enabled, true);
 export const useRecall = (id: string | null) => useLotQuery<RecallDetail>('stock-recall', `/stock/recalls/${id}`, !!id);

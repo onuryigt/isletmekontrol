@@ -919,6 +919,21 @@ export const useExpenses = (f: RangeFilter & { categoryId?: string; paymentMetho
   useFinanceQuery<ExpenseList>('finance-expenses', `/finance/expenses${financeQs(f)}`);
 export const useRecurringCosts = (f: { branchId?: string; includeArchived?: boolean; tagId?: string; supplierId?: string }) =>
   useFinanceQuery<RecurringCostList>('finance-recurring', `/finance/recurring-costs${financeQs(f)}`);
+/** Gözden geçirilecek sabit maliyet: en az biri doludur. */
+export interface RecurringAttentionItem {
+  id: string;
+  name: string;
+  branch: { id: string; name: string };
+  amountType: 'FIXED' | 'VARIABLE';
+  drift: { planned: number; actual: number; payments: number } | null;
+  rise: { day: string; amount: number; average: number; pct: number; yearAgo: number | null } | null;
+  ending: { day: string; daysLeft: number } | null;
+  /** Tutar düzeltilince aylık gider tahmininin değişimi. */
+  monthlyEffect: number;
+  canManage: boolean;
+}
+export const useRecurringAttention = (f: { branchId?: string }) =>
+  useFinanceQuery<{ monthlyEffect: number; items: RecurringAttentionItem[] }>('finance-recurring', `/finance/recurring-costs/attention${financeQs(f)}`);
 export const useRecurringCostDetail = (id: string | undefined) =>
   useFinanceQuery<RecurringCostDetail>('finance-recurring', `/finance/recurring-costs/${id}`, !!id);
 export const useOccurrences = (f: RangeFilter & { status?: string }) =>

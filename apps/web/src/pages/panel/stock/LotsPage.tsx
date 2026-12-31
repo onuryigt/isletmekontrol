@@ -61,6 +61,7 @@ import {
   useRecalls,
 } from '../../../lib/stock-lots';
 import { BranchSelect, BusinessSelect, Filters, numCell, ProductPicker, SearchField, useStockScope, useUrlParam, WarehouseSelect } from './common';
+import { LotLeftover } from './LotLeftover';
 import {
   LotBlocksAlert,
   type LotDetailX,
@@ -270,6 +271,7 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
           {!!s.quarantined && <StatTile label={translate('Karantinada')} value={s.quarantined} />}
         </Box>
       )}
+      <LotLeftover businessId={scope.branchId ? undefined : scope.businessId || undefined} branchId={scope.branchId || undefined} onOpen={setOpen} />
       <Filters>
         <TextField data-tour="stok-parti-durum" select size="small" label={translate('Durum')} value={state} onChange={(e) => setState(e.target.value)} sx={{ minWidth: 220 }}>
           {STATE_OPTIONS.map((o) => (

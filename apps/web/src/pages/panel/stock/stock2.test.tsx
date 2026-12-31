@@ -1130,3 +1130,63 @@ it.each([new Date(2026, 11, 22, 11, 25, 45).toISOString(), '2026-12-22', 'geçer
   await userEvent.click(product);
   expect(await screen.findByRole('dialog', { name: 'Maliyet: Vitrin keki' })).toBeVisible();
 });
+
+describe('sayım önerisi', () => {
+  const item = (over: object = {}) => ({ product: { id: 'p-sut', name: 'Süt', unit: 'lt' }, negative: false, stock: 4, lastCountAt: '2026-12-19T10:00:00Z', days: 12, used: 40, usedValue: 320000, past: { counts: 3, short: 3, over: 0, net: -4, value: -32000 }, ...over });
+  const suggestions = {
+    warehouses: [
+      {
+        warehouse: { id: WH_MAIN, name: 'Ana depo' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, unpriced: 2, share: 71,
+        items: [
+          item({ product: { id: 'p-tuz', name: 'Tuz', unit: 'kg' }, negative: true, stock: -2, days: null, used: 0, usedValue: null, past: { counts: 0, short: 0, over: 0, net: 0, value: null } }),
+          item(),
+          item({ product: { id: 'p-un', name: 'Un', unit: 'kg' }, past: { counts: 1, short: 0, over: 1, net: 2, value: null } }),
+          item({ product: { id: 'p-et', name: 'Kıyma', unit: 'kg' }, days: null }),
+        ],
+      },
+      { warehouse: { id: WH_BAR, name: 'Bar' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, unpriced: 0, share: 90, items: [item({ product: { id: 'p-kahve', name: 'Kahve', unit: 'kg' } })] },
+    ],
+  };
+  const empty = { from: '2026-12-01', to: '2026-12-31', items: [], total: { count: 0, open: 0, submitted: 0, approved: 0, diffAmount: 0 }, canCreate: true };
+
+  it('nedenini yazar; dokununca yalnız o malzemelerle sayım açar', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp('/panel/stok/sayim', {
+      ...signedIn,
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/counts': empty, 'GET /stock/counts/suggestions': suggestions, 'POST /stock/counts': { created: ['c-9'], skipped: [], preview: [], results: [{ countId: 'c-9' }] }, 'GET /stock/counts/c-9': () => reply(404, { message: 'Sayım bulunamadı.' }) },
+    });
+    const card = await screen.findByRole('region', { name: 'Sayım önerisi' });
+    expect(card).toHaveTextContent('Bütün depoyu saymadan önce şu 4 malzemeyi sayın');
+    expect(card).toHaveTextContent('Kayıtta -2 kg görünüyor; stok eksi olamaz. Hiç sayılmadı.');
+    expect(card).toHaveTextContent(/12 gün önce sayıldı, o günden beri 40 lt \(.*3\.200.*\) çıktı\. Son 3 sayımın 3 tanesinde eksik çıktı, toplam 4 lt/);
+    expect(card).toHaveTextContent('Son sayımda 2 kg fazla çıktı.');
+    expect(card).toHaveTextContent('Alış fiyatı bilinmeyen 2 malzeme sıraya giremedi.');
+    expect(card).not.toHaveTextContent('Kıyma');
+    await user.click(within(card).getByRole('button', { name: 'Hepsini göster (4)' }));
+    expect(card).toHaveTextContent('Kıyma');
+    await user.click(within(card).getByRole('button', { name: 'Yalnız bunları say' }));
+    await waitFor(() => expect(api.find('POST', '/stock/counts')).toHaveLength(1));
+    expect(api.find('POST', '/stock/counts')[0].body).toEqual({ warehouseIds: [WH_MAIN], productIds: ['p-tuz', 'p-sut', 'p-un', 'p-et'] });
+    await waitFor(() => expect(api.find('GET', '/stock/counts/c-9').length).toBeGreaterThan(0));
+  });
+
+  it('depo değişir; sunucu eskiyse kart yok, kör sayan sormaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderApp('/panel/stok/sayim', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/counts': empty, 'GET /stock/counts/suggestions': suggestions } });
+    const card = await screen.findByRole('region', { name: 'Sayım önerisi' });
+    await user.click(within(card).getByRole('combobox', { name: 'Depo' }));
+    await user.click(await screen.findByRole('option', { name: 'Kadıköy · Bar' }));
+    expect(card).toHaveTextContent('Bütün depoyu saymadan önce şu malzemeyi sayın');
+    expect(card).toHaveTextContent('Kahve');
+    view.unmount();
+
+    const old = renderApp('/panel/stok/sayim', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/counts': empty, 'GET /stock/counts/suggestions': () => reply(400, { message: 'uuid' }) } });
+    expect(await screen.findByText('Bu aralıkta sayım yok')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Sayım önerisi' })).not.toBeInTheDocument();
+    old.unmount();
+
+    const { api } = renderApp('/panel/stok/sayim', { ...signedIn, routes: { ...baseRoutes(countOnlyAccess()), 'GET /stock/counts': empty } });
+    expect(await screen.findByText('Bu aralıkta sayım yok')).toBeInTheDocument();
+    expect(api.find('GET', '/stock/counts/suggestions')).toHaveLength(0);
+  });
+});

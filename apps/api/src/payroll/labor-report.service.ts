@@ -244,6 +244,13 @@ export class LaborReportService {
         add(pa, r);
         personAcc.set(`${r.membershipId}|${k}`, pa);
       }
+      // Ücreti sonradan girilen kişinin önceki günleri maliyetsizdir ("Neden değişti?" bunu zam saymaz).
+      const unpaid = new Map<string, number>(); // `${membershipId}|${bucket}`
+      for (const r of labor.rows) {
+        if (!inRange(r.day) || !r.minutes || book.on(r.membershipId, new Date(`${r.day}T00:00:00.000Z`))) continue;
+        const k = `${r.membershipId}|${bucketKey(r.day, size)}`;
+        unpaid.set(k, (unpaid.get(k) ?? 0) + r.minutes);
+      }
       const branchNet = new Map<string, number>();
       for (const [k, v] of net) {
         const [branchId, day] = k.split('|');
@@ -314,6 +321,8 @@ export class LaborReportService {
             minutes: t.minutes,
             plannedCost: t.plannedCost,
             plannedMinutes: t.plannedMinutes,
+            /** Ücreti girilmemiş günlerde çalıştığı dakika. */
+            unpaidMinutes: keys.reduce((a, k) => a + (unpaid.get(`${m.id}|${k}`) ?? 0), 0),
             periods: per,
           };
         })
@@ -334,14 +343,9 @@ export class LaborReportService {
           const c = p.periods.find((x) => x.key === key)!;
           return { cost: c.cost, minutes: c.minutes };
         };
-        // Ücreti dönemin ortasında girilen kişinin önceki günleri maliyetsizdir.
-        const gaps = new Set(
-          labor.rows
-            .filter((r) => r.minutes > 0 && [before.key, after.key].includes(bucketKey(r.day, size)) && !book.on(r.membershipId, new Date(`${r.day}T00:00:00.000Z`)))
-            .map((r) => r.membershipId),
-        );
+        const gap = (id: string, key: string) => unpaid.get(`${id}|${key}`) ?? 0;
         if (from.minutes || to.minutes) {
-          why = { ...laborWhy({ before: from, after: to, people: people.map((p) => ({ membershipId: p.membershipId, personName: p.personName, before: at(p, before.key), after: at(p, after.key), gap: gaps.has(p.membershipId) })) }), before: from, after: to };
+          why = { ...laborWhy({ before: from, after: to, people: people.map((p) => ({ membershipId: p.membershipId, personName: p.personName, before: at(p, before.key), after: at(p, after.key), unpaid: { before: gap(p.membershipId, before.key), after: gap(p.membershipId, after.key) } })) }), before: from, after: to };
         }
       }
 
@@ -380,11 +384,11 @@ export class LaborReportService {
   async compare(access: Access, q: Pick<LaborReportQuery, 'businessId' | 'branchId'>, before: { from: string; to: string }, after: { from: string; to: string }, now = new Date()) {
     const read = (r: { from: string; to: string }) => this.report(access, { ...q, from: r.from, to: r.to, groupBy: 'month' }, now);
     const [old, current] = [await read(before), await read(after)];
-    const none = { cost: 0, minutes: 0 };
+    const none = { cost: 0, minutes: 0, unpaidMinutes: 0 };
     const side = (r: typeof old, id: string) => r.people.find((p) => p.membershipId === id) ?? none;
     const names = new Map([...old.people, ...current.people].map((p) => [p.membershipId, p.personName]));
     const pick = ({ cost, minutes }: { cost: number; minutes: number }) => ({ cost, minutes });
-    const people = [...names].map(([membershipId, personName]) => ({ membershipId, personName, before: pick(side(old, membershipId)), after: pick(side(current, membershipId)) }));
+    const people = [...names].map(([membershipId, personName]) => ({ membershipId, personName, before: pick(side(old, membershipId)), after: pick(side(current, membershipId)), unpaid: { before: side(old, membershipId).unpaidMinutes, after: side(current, membershipId).unpaidMinutes } }));
     const missing = new Set([...old.missingRates, ...current.missingRates].map((m) => m.membershipId)).size;
     return { ...laborWhy({ before: old.total, after: current.total, people }), before: old.total, after: current.total, missing };
   }

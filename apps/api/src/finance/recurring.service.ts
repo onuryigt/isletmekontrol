@@ -37,8 +37,9 @@ import {
 } from './finance-common';
 import { documentsOf } from './expenses.service';
 import { copyTags, expenseTagFits, resolveSupplier, setTags, tagFilter, tagsOf, TagView } from './ledger-common';
+import { attentionOf } from './recurring-attention';
 import { LINKED_INVOICE, liveInvoice, openInvoices } from './recurring-invoice';
-import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
+import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringAttentionQueryDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
 import { tmsg } from '../i18n/msg';
 import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { labelText } from '../i18n/label-text';
@@ -287,6 +288,36 @@ export class RecurringCostsService {
         canCreate: branches.some((b) => access.coversBranch('FINANCE_MANAGE', b)),
       };
     }, { timeoutMs: 15_000 });
+  }
+
+  /**
+   * Gözden geçirilecek sabit maliyetler: gerçek ödemesi tanımdan ayrılan, son
+   * ödemesi artan ve bitişi yaklaşan ya da geçen tanımlar. Yalnız okur.
+   */
+  attention(access: Access, q: RecurringAttentionQueryDto) {
+    requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], q);
+      const branchOf = new Map(branches.map((b) => [b.id, b]));
+      const costs = await tx.recurringCost.findMany({ where: { branchId: { in: branches.map((b) => b.id) }, archivedAt: null }, select: { id: true, name: true, branchId: true, businessId: true, amount: true, amountType: true, schedule: true, monthDays: true, yearDates: true, endDate: true } });
+      // Gerçek tutar giderdedir; silinen giderin ödemesi sayılmaz. On üç ay, geçen yılın aynı ayına yeter.
+      const since = plusDays(dayIn(this.now(), 'Europe/Istanbul'), -400);
+      const paid = await inChunks(costs.map((c) => c.id), (part) =>
+        tx.recurringCostOccurrence.findMany({ where: { recurringCostId: { in: part }, status: 'PAID', dueDate: { gte: dbDate(since) }, expense: { is: { deletedAt: null } } }, select: { recurringCostId: true, dueDate: true, amount: true, expense: { select: { amount: true } } }, orderBy: { dueDate: 'asc' } }),
+      );
+      const paidOf = new Map<string, { day: string; amount: number; planned: number }[]>();
+      for (const p of paid) paidOf.set(p.recurringCostId, [...(paidOf.get(p.recurringCostId) ?? []), { day: dayOf(p.dueDate), amount: p.expense!.amount, planned: p.amount }]);
+      const items = costs.flatMap((c) => {
+        const branch = branchOf.get(c.branchId)!;
+        const a = attentionOf({ amount: c.amount, amountType: c.amountType, schedule: c.schedule, endDate: c.endDate ? dayOf(c.endDate) : null, paid: paidOf.get(c.id) ?? [] }, businessToday(branch, this.now()));
+        if (!a) return [];
+        // Aylık tahmin ne kadar değişir: kâr tahmini bugün bu kadar yanlış.
+        const monthlyEffect = a.drift ? monthlyEquivalent({ ...c, amount: a.drift.actual }) - monthlyEquivalent(c) : 0;
+        return [{ id: c.id, name: c.name, branch: { id: c.branchId, name: branch.name }, amountType: c.amountType, ...a, monthlyEffect, canManage: access.coversBranch('FINANCE_MANAGE', { id: c.branchId, businessId: c.businessId }) }];
+      });
+      items.sort((x, y) => Math.abs(y.monthlyEffect) - Math.abs(x.monthlyEffect) || (x.ending?.daysLeft ?? 999) - (y.ending?.daysLeft ?? 999) || x.name.localeCompare(y.name, 'tr'));
+      return { monthlyEffect: items.reduce((s, i) => s + i.monthlyEffect, 0), items };
+    });
   }
 
   create(access: Access, dto: CreateRecurringCostDto) {

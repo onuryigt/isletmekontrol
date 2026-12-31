@@ -929,6 +929,21 @@ export const useSaleSyncs = (f: { businessId?: string; branchId?: string; status
   useQ<SaleSyncList>('stock-sale-syncs', `/stock/sale-deduction${stockQs(f)}`, true, true);
 export const useCounts = (f: { branchId?: string; warehouseId?: string; status?: string; archived?: boolean; from?: string; to?: string }) =>
   useQ<CountList>('stock-counts', `/stock/counts${stockQs(f)}`, true, true);
+/** Hangi malzemeyi saymalı (docs/sozlesme/sayim-onerisi.md). */
+export interface CountSuggestion {
+  product: { id: string; name: string; unit: string };
+  negative: boolean;
+  stock: number;
+  lastCountAt: string | null;
+  days: number | null;
+  used: number;
+  usedValue: number | null;
+  past: { counts: number; short: number; over: number; net: number; value: number | null };
+}
+export interface CountSuggestions {
+  warehouses: { warehouse: { id: string; name: string }; branch: { id: string; name: string }; unpriced: number; share: number | null; items: CountSuggestion[] }[];
+}
+export const useCountSuggestions = (f: { businessId?: string; branchId?: string; warehouseId?: string }, enabled: boolean) => useQ<CountSuggestions>('stock-counts', `/stock/counts/suggestions${stockQs(f)}`, enabled, true);
 export const useCount = (id: string | undefined) => useQ<CountDetail>('stock-count', `/stock/counts/${id}`, !!id);
 export const useCountWhy = (countId: string, productId: string) => useQ<CountWhy>('stock-count-why', `/stock/counts/${countId}/lines/${productId}/why`);
 export const useCountCheck = (f: { branchId?: string; date: string; warehouseId?: string; q?: string }) => useQ<CountCheck>('stock-count-check', `/stock/counts/check${stockQs(f)}`, !!f.branchId && !!f.date);

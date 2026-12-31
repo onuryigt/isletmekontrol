@@ -827,7 +827,7 @@ export function SalesReportPage() {
               if (value) keep.set(k, value);
             }
             if (next === 'takeaway') keep.set('orderType', 'TAKEAWAY');
-            navigate(`${REPORTS_PATH}/${next === 'takeaway' ? 'tables-none' : next}${keep.size ? `?${keep}` : ''}`);
+            navigate(`${REPORTS_PATH}/${next === 'takeaway' ? 'tables-none' : next}${keep.size ? `?${keep}` : ''}`, { state: { period: chosen } });
           }}
           sx={{ mb: 2 }}
           aria-label={translate('Masa raporu sekmeleri')}

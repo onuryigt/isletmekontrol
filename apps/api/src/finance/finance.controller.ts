@@ -25,6 +25,7 @@ import {
   OtherPaymentQueryDto,
   PayOccurrenceDto,
   RangeQueryDto,
+  RecurringAttentionQueryDto,
   RecurringListQueryDto,
   RejectDto,
   ReopenClosingDto,
@@ -222,6 +223,12 @@ export class FinanceController {
   @Get('recurring-costs/occurrences')
   occurrences(@CurrentAccess() access: Access, @Query() q: OccurrenceQueryDto) {
     return this.recurring.occurrences(access, q);
+  }
+
+  /** Gözden geçirilecekler: ödemesi tanımdan ayrılan, artan ya da süresi biten sabit maliyetler. */
+  @Get('recurring-costs/attention')
+  recurringAttention(@CurrentAccess() access: Access, @Query() q: RecurringAttentionQueryDto) {
+    return this.recurring.attention(access, q);
   }
 
   /** Sabit gider detayı: tanım, ödeme takvimi, belgeler, bağlı cari, geçmiş (57. aşama). */
