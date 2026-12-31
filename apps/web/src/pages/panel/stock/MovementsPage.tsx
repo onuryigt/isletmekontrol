@@ -124,10 +124,12 @@ export function StockMovementsPage() {
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [type, setType] = useUrlParam('tur');
   const [q, setQ] = useUrlParam('ara');
+  // Sayım farkından gelince yalnız o malzemenin kayıtları.
+  const [productId, setProductId] = useUrlParam('urun');
   const [page, setPage] = usePage();
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
   const validWarehouse = warehouses.some((w) => w.id === warehouseId) ? warehouseId : '';
-  const filter = { branchId: scope.branchId, warehouseId: validWarehouse, types: type, q: q.trim(), from: range.from, to: range.to };
+  const filter = { branchId: scope.branchId, warehouseId: validWarehouse, productId: productId || undefined, types: type, q: q.trim(), from: range.from, to: range.to };
   const list = useMovements({ ...filter, page }, !rangeError);
   const data = list.data;
 
@@ -148,6 +150,7 @@ export function StockMovementsPage() {
         <SearchField value={q} onChange={setQ} placeholder={translate('Ürün adı, stok kodu ya da not')} />
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
+      {productId && <Chip sx={{ mb: 2, height: 44 }} label={translate('Yalnız {urun}', { urun: data?.items[0]?.productName ?? translate('seçilen malzeme') })} onDelete={() => setProductId('')} />}
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {rangeError}

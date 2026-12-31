@@ -503,6 +503,62 @@ describe('envanter sayımı', () => {
     await waitFor(() => expect(api.find('POST', '/stock/counts/c-1/submit')).toHaveLength(1));
   });
 
+  const move = (over: Record<string, unknown> = {}) => ({ id: 'm1', type: 'PURCHASE', typeLabel: 'Alış girişi', quantity: 3, businessDate: '2026-12-10', createdAt: '2026-12-14T09:00:00Z', createdByName: 'Ece', ...over });
+  const why = (over: Record<string, unknown> = {}, hints: Record<string, unknown> = {}) => ({
+    countId: 'c-1', productId: 'p-sut', productName: 'Süt', unit: 'lt', status: 'SUBMITTED', warehouseId: WH_MAIN, branchId: BRANCH_ID, at: '2026-12-13T12:00:00Z', counted: 11, expected: 12, diff: -1, diffAmount: -4000,
+    since: { countId: 'c-0', countDate: '2026-12-06', at: '2026-12-06T12:00:00Z' }, start: 9,
+    groups: [{ key: 'PURCHASE', quantity: 25, records: 2, types: ['PURCHASE', 'PURCHASE_REVERSAL'] }, { key: 'SALE', quantity: -20, records: 40, types: ['SALE', 'SALE_REVERSAL'] }, { key: 'WASTE', quantity: -2, records: 1, types: ['WASTE'] }],
+    late: { quantity: 0, items: [] }, unexplained: -1, history: [],
+    ...over, hints: { sameDay: [], equal: [], inTransit: [], otherWarehouses: [], unit: null, ...hints },
+  });
+  const whyPage = (body: unknown, url = '/panel/stok/sayim/c-1') => renderApp(url, { ...signedIn, routes: {
+    ...baseRoutes(stockAccess()),
+    'GET /stock/counts/c-1': detail({ blind: false, status: 'SUBMITTED', can: { count: false, submit: false, approve: true, recount: false, reopen: true, archive: true }, lines: [
+      line({ countedQuantity: 11, expectedQuantity: 12, diff: -1, diffAmount: -4000, unit: 'lt' }),
+      line({ id: 'cl-2', productId: 'p-un', productName: 'Un', countedQuantity: 5, expectedQuantity: 5, diff: 0, diffAmount: 0 }),
+      line({ id: 'cl-3', productId: 'p-et', productName: 'Kıyma', countedQuantity: 1, expectedQuantity: 3, diff: -2, diffAmount: -90000 }),
+    ] }),
+    'GET /stock/counts/c-1/lines/p-sut/why': body as never,
+  } });
+
+  it('farkın yanındaki "Neden?" hareketleri, açıklanamayanı ve kayıtlara giden bağlantıları açar', async () => {
+    const user = userEvent.setup({ delay: null });
+    whyPage(why({ history: [{ countId: 'c-0', countDate: '2026-12-06', counted: 9, diff: -1 }, { countId: 'c-y', countDate: '2026-11-29', counted: 4, diff: -2 }] }));
+    const table = await screen.findByRole('table', { name: 'Sayım satırları' });
+    expect(within(table).queryByRole('button', { name: 'Un: fark nereden geldi?' })).toBeNull();
+    await user.click(within(table).getByRole('button', { name: 'Süt: fark nereden geldi?' }));
+    const box = within(await screen.findByRole('dialog', { name: 'Süt: fark nereden geldi?' }));
+    const how = within(await box.findByRole('region', { name: 'Miktar nasıl oluştu' }));
+    expect(how.getByRole('link', { name: /^Önceki sayım/ })).toHaveAttribute('href', '/panel/stok/sayim/c-0');
+    const href = new URL(how.getByRole('link', { name: 'Satış' }).getAttribute('href')!, 'http://x');
+    expect(href.pathname).toBe('/panel/stok/hareketler');
+    expect(Object.fromEntries(href.searchParams)).toEqual({ sube: BRANCH_ID, depo: WH_MAIN, urun: 'p-sut', tur: 'SALE,SALE_REVERSAL', bas: '2026-12-06', bit: '2026-12-13' });
+    expect(how.getByText('-20 lt')).toBeVisible();
+    expect(how.getByText('12 lt')).toBeVisible();
+    // 1 lt fark, satıştan düşen 20 lt'nin yüzde 5'i.
+    expect(box.getByText(/üst üste eksik çıkıyor.*%5/)).toBeVisible();
+    await user.click(box.getByRole('button', { name: 'Kapat' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('checkbox', { name: 'Yalnızca farklı olanlar' }));
+    expect(within(table).getAllByRole('button', { name: /fark nereden geldi/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Kıyma: fark nereden geldi?', 'Süt: fark nereden geldi?']);
+  });
+
+  it('adresten açılan farkta sonradan yazılan kayıt ve olası nedenler görünür', async () => {
+    whyPage(why({ status: 'APPROVED', late: { quantity: -3, items: [move({ quantity: -3 })] }, unexplained: 2 }, {
+      equal: [move()], otherWarehouses: [{ countId: 'c-9', warehouseName: 'Soğuk oda', countDate: '2026-12-13', diff: -2 }],
+      inTransit: [{ transferId: 't1', documentNo: 'TR-7', quantity: 2 }], unit: { entered: 2000, enteredUnit: 'lt', unit: 'ml' },
+    }), '/panel/stok/sayim/c-1?neden=p-sut');
+    const box = within(await screen.findByRole('dialog', { name: 'Süt: fark nereden geldi?' }));
+    const late = within(await box.findByRole('region', { name: 'Sayımdan sonra yazılanlar' }));
+    expect(late.getByText('+2 lt')).toBeVisible();
+    expect(late.getByText(/ikinci kez işlenmiş olabilir/)).toBeVisible();
+    const reasons = within(box.getByRole('region', { name: 'Olası nedenler' }));
+    expect(reasons.getAllByRole('listitem')).toHaveLength(4);
+    expect(reasons.getByText('Miktar başka birimle yazılmış olabilir: 2.000 lt yerine 2.000 ml.')).toBeVisible();
+    expect(reasons.getByRole('link', { name: 'O sayıma bak' })).toHaveAttribute('href', '/panel/stok/sayim/c-9?neden=p-sut');
+    expect(reasons.getByRole('link', { name: 'Transfere git' })).toHaveAttribute('href', '/panel/stok/transfer?ara=TR-7');
+  });
+
   it('hızlı sayım: okutulan barkod 1 birim ekler, tanınmayan barkod sayıma yazılmaz', async () => {
     const user = userEvent.setup();
     let counted = 11;
