@@ -56,11 +56,12 @@ import { lockBusinessProducts, lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { costsAt } from './cost-on-day';
 import { type StockValueInput, stockValueWhy } from './stock-value-why';
-import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto, ValueWhyQueryDto } from './stock.dto';
+import { AdjustDto, ImportOpeningDto, LevelQueryDto, NegativeQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto, ValueWhyQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
 import { labelText, noteText } from '../i18n/label-text';
+import { negativeStock } from './stock-negative';
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -211,6 +212,16 @@ export class StockLevelsService {
     if (q.critical) rows = rows.filter((r) => r.critical);
     if (q.hideZero) rows = rows.filter((r) => r.quantity !== 0);
     return { businessId, businesses, branches, warehouses, allWarehouses, units, rows, coverage, truncated: products.length > PRODUCT_LIMIT };
+  }
+
+  /** Eksiye düşen malzemeler ve olası nedenleri; bütün depolarda ya da seçilen depoda. */
+  negative(access: Access, q: NegativeQueryDto) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, async (tx) => {
+      const { branches, businessId } = await this.scope(tx, access, q);
+      if (!businessId) return { count: 0, items: [] };
+      return negativeStock(tx, branches, q.warehouseId);
+    });
   }
 
   /**
