@@ -176,6 +176,10 @@ export interface ReservationPageSettings {
   lastMinutes: number;
   phone: string | null;
   note: string | null;
+  /** Kapıdaki misafir sıraya karekodla girer. Eski sunucuda bu üçü yoktur, ayar gösterilmez. */
+  queue?: boolean;
+  queueUrl?: string;
+  queueQr?: string;
   /** Hiç kaydedilmemişse 0. */
   version: number;
   url: string;

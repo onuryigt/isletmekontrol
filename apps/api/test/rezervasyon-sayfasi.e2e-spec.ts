@@ -101,6 +101,36 @@ describe('internetten rezervasyon', () => {
     settings.version = 1;
   });
 
+  it('kapıdaki misafir karekodla sıraya kendisi girer: kapalı gelir, aynı telefon bir kez, eski ekran ayarı bozmaz', async () => {
+    const at = (path = '') => web().get('/public/rezervasyon/sira/' + token + path);
+    const join = (body: object = {}) => web().post('/public/rezervasyon/sira/' + token).send({ clientRequestId: randomUUID(), name: 'Kapıdaki', phone: '0532 700 09 01', partySize: 2, ...body });
+    expect((await at().expect(403)).body.code).toBe('RESERVATION_QUEUE_CLOSED');
+    await join().expect(403);
+    const saved = await save({ queue: true, enabled: false });
+    expect(saved).toMatchObject({ queue: true, enabled: false, queueUrl: expect.stringMatching(/\/rezervasyon\/sira\//), queueQr: expect.stringMatching(/^data:image\/png/) });
+    // Gün seçilen sayfa kapalı olsa da sıra açıktır.
+    await web().get('/public/rezervasyon/' + token).expect(403);
+    expect((await at().expect(200)).body).toMatchObject({ waiting: 0, maxParty: 6 });
+    const key = randomUUID();
+    const a = (await join({ clientRequestId: key }).expect(201)).body;
+    expect(a).toMatchObject({ status: 'PENDING', queue: { ahead: 0 }, canCancel: true });
+    expect((await join({ clientRequestId: key }).expect(201)).body.ref).toBe(a.ref);
+    const twice = (await join().expect(409)).body;
+    expect(twice.code).toBe('RESERVATION_ALREADY_WAITING');
+    expect(JSON.stringify(twice)).not.toContain(a.ref);
+    expect((await join({ phone: '0532 700 09 02', partySize: 7 }).expect(400)).body.code).toBe('RESERVATION_PARTY_TOO_BIG');
+    const [b, c] = await Promise.all(['0532 700 09 03', '0532 700 09 04'].map((phone) => join({ phone }).expect(201).then((r) => r.body)));
+    expect([b.queue.ahead, c.queue.ahead].sort()).toEqual([1, 2]);
+    expect((await at().expect(200)).body.waiting).toBe(3);
+    const listed = (await api(manager, A).get(panel()).expect(200)).body.items.filter((x: any) => x.status === 'WAITING');
+    expect(listed).toEqual(expect.arrayContaining([expect.objectContaining({ online: true, queued: true, name: 'Kapıdaki' })]));
+    for (const r of [a, b, c]) await web().post(`/public/rezervasyon/istek/${r.ref}/cancel`).send({}).expect(200);
+    // Alanı bilmeyen eski ekran kaydedince ayar kalır.
+    expect(await save()).toMatchObject({ enabled: true, queue: true });
+    expect(await save({ queue: false })).toMatchObject({ queue: false });
+    await at().expect(403);
+  });
+
   it('bozuk ya da başka şubeye çevrilmiş bağlantı açılmaz', async () => {
     const [a, , sig] = token.split('.');
     for (const bad of ['x', token + 'x', [a, randomUUID(), sig].join('.')]) await web().get('/public/rezervasyon/' + bad).expect(403);

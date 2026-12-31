@@ -40,6 +40,10 @@ const dict: Record<string, string> = {
   "Geçerli bir telefon girin.": "Geben Sie eine gültige Telefonnummer ein.",
   "Adınızı girin (en çok 60 harf).": "Geben Sie Ihren Namen ein (höchstens 60 Zeichen).",
   "Telefonunuzu girin.": "Geben Sie Ihre Telefonnummer ein.",
+  "Karekodla sıraya girme şu an kapalı. Lütfen görevliye söyleyin.": "Die Warteliste per QR-Code ist gerade geschlossen. Bitte wenden Sie sich an das Personal.",
+  "Karekodla en çok {n} kişi sıraya girer. Daha kalabalıksanız görevliye söyleyin.": "Per QR-Code können sich höchstens {n} Personen eintragen. Für größere Gruppen wenden Sie sich bitte an das Personal.",
+  "Bu telefonla zaten sıradasınız. Sayfanızı kapattıysanız görevliden bağlantınızı isteyin.": "Diese Telefonnummer steht bereits auf der Warteliste. Falls Sie Ihre Seite geschlossen haben, bitten Sie das Personal um Ihren Link.",
+  "Sıra çok kalabalık. Lütfen görevliye söyleyin.": "Die Warteliste ist sehr voll. Bitte wenden Sie sich an das Personal.",
 };
 
 export default dict;

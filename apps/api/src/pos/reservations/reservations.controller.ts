@@ -4,7 +4,7 @@ import type { Access } from '../../access/access';
 import { RateLimit } from '../../common/rate-limit';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
-import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, ChangeRequestDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
+import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, ChangeRequestDto, OnlineRequestDto, QueueRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { OnlineReservationsService } from './online.service';
 import { ReservationsService } from './reservations.service';
 
@@ -107,6 +107,11 @@ export class OnlineReservationsController {
   @Post('istek/:ref/review') @HttpCode(200)
   @RateLimit({ name: 'rezervasyon-yorum', limit: 20, windowSec: 600, by: ['ip'] })
   review(@Param('ref') ref: string, @Body() dto: ReviewDto) { return this.online.review(ref, dto); }
+  @Get('sira/:token')
+  queue(@Param('token') token: string) { return this.online.queuePage(token); }
+  @Post('sira/:token')
+  @RateLimit({ name: 'rezervasyon-sira', limit: 60, windowSec: 600, by: ['ip'] }, { name: 'rezervasyon-sira-tel', limit: 6, windowSec: 3600, by: ['phone'] })
+  join(@Param('token') token: string, @Body() dto: QueueRequestDto) { return this.online.join(token, dto); }
   @Get(':token')
   page(@Param('token') token: string) { return this.online.page(token); }
   @Get(':token/slots')

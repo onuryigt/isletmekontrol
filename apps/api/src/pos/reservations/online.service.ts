@@ -11,6 +11,7 @@ import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { effectiveAccountState } from '../../billing/account-state';
 import { addDays, formatHm, localClock, recordedDayShift } from '../../common/clock';
+import QRCode from 'qrcode';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import { currentLanguage } from '../../i18n/language';
@@ -26,25 +27,26 @@ import { defaultWeek } from '../../settings/working-hours';
 import { PosEventsService } from '../events.service';
 import { guestByPhone } from './guests';
 import { holdsIn, suggestTables } from './holds';
-import { pageToken, pageUrl, readPage, readRequest, requestToken, requestUrl } from './online-links';
+import { pageToken, pageUrl, queueUrl, readPage, readRequest, requestToken, requestUrl } from './online-links';
 import { slotMinutes } from './online-slots';
 import { canMail, reservationIcs, sealEmail, stateKey, type Visit } from './reservation-mail';
-import type { ChangeRequestDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto } from './reservations.dto';
+import type { ChangeRequestDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, QueueRequestDto } from './reservations.dto';
 import { type Desk, ReservationsService, waited } from './reservations.service';
 import { canReview, reviewOf } from './review';
 import { businessDayOf, dayRange, OCCUPIED_WARNING, plus, startOf } from './time';
 
-type Rules = Pick<PosReservationPage, 'enabled' | 'stepMinutes' | 'noticeMinutes' | 'daysAhead' | 'maxParty' | 'durationMinutes' | 'lastMinutes' | 'phone' | 'note' | 'version'>;
-const DEFAULTS: Rules = { enabled: false, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, phone: null, note: null, version: 0 };
+type Rules = Pick<PosReservationPage, 'enabled' | 'stepMinutes' | 'noticeMinutes' | 'daysAhead' | 'maxParty' | 'durationMinutes' | 'lastMinutes' | 'phone' | 'note' | 'queue' | 'version'>;
+const DEFAULTS: Rules = { enabled: false, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, phone: null, note: null, queue: false, version: 0 };
 /** Aynı telefonun onay bekleyen isteği ve şubenin bekleyen bütün internet istekleri: liste kötüye kullanımla dolmasın. */
 const PER_PHONE = 3;
 const PER_BRANCH = 100;
 const GUEST = 'Misafir (internet)';
 
+const queueClosed = () => new ForbiddenException({ statusCode: 403, code: 'RESERVATION_QUEUE_CLOSED', message: tmsg('Karekodla sıraya girme şu an kapalı. Lütfen görevliye söyleyin.') });
 const conflict = (code: string, message: string) => new ConflictException({ statusCode: 409, code, message });
 const closed = () => new ForbiddenException({ statusCode: 403, code: 'RESERVATION_PAGE_CLOSED', message: tmsg('İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.') });
-const rulesOf = ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, version }: Rules): Rules =>
-  ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, version });
+const rulesOf = ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, queue, version }: Rules): Rules =>
+  ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, queue, version });
 
 const placeOf = (x: Pick<Shop, 'businessName' | 'branchName'>) => (x.branchName !== x.businessName ? `${x.businessName} · ${x.branchName}` : x.businessName);
 
@@ -64,7 +66,7 @@ export class OnlineReservationsService {
   private async view(tx: Tx, access: Access, s: Desk) {
     const row = await tx.posReservationPage.findUnique({ where: { branchId: s.branchId } });
     return {
-      ...rulesOf(row ?? DEFAULTS), url: pageUrl(s.accountId, s.branchId), updatedAt: row?.updatedAt ?? null, updatedByName: row?.updatedByName ?? null,
+      ...rulesOf(row ?? DEFAULTS), url: pageUrl(s.accountId, s.branchId), queueUrl: queueUrl(s.accountId, s.branchId), queueQr: await QRCode.toDataURL(queueUrl(s.accountId, s.branchId), { margin: 2, width: 640 }), updatedAt: row?.updatedAt ?? null, updatedByName: row?.updatedByName ?? null,
       /** Masa yoksa misafire saat önerilemez. */
       tables: await tx.posTable.count({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } } }),
       canEdit: access.coversBranch('POS_MANAGE', { id: s.branchId, businessId: s.businessId }),
@@ -103,7 +105,9 @@ export class OnlineReservationsService {
     return s;
   }
   private async isOpen(tx: Tx, { rules, desk: { accountId, branchId } }: Shop): Promise<boolean> {
-    if (!rules.enabled) return false;
+    return rules.enabled && this.active(tx, accountId, branchId);
+  }
+  private async active(tx: Tx, accountId: string, branchId: string): Promise<boolean> {
     const account = await tx.account.findUnique({ where: { id: accountId } });
     const { active } = await loadModuleState(tx, accountId);
     return !!account && ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, new Date()).status) && active.includes('RESERVATION') && branchModuleEnabled(tx, accountId, branchId, 'RESERVATION');
@@ -226,6 +230,42 @@ export class OnlineReservationsService {
     return view;
   }
 
+  // --- kapıdaki misafirin sırası ---
+  private onQueue<T>(token: string, fn: (tx: Tx, s: Shop) => Promise<T>) {
+    const { accountId, branchId } = readPage(token);
+    return this.db.run({ accountId }, async (tx) => {
+      const shop = await this.shop(tx, accountId, branchId);
+      if (!shop.rules.queue || !await this.active(tx, accountId, branchId)) throw queueClosed();
+      return fn(tx, shop);
+    }, { timeoutMs: 20_000 });
+  }
+  /** Bugünün bekleme listesi; önceki günden kalan kayıt sayılmaz. */
+  private today(s: Desk) {
+    const { from, to } = dayRange(businessDayOf(new Date(), s.timezone, s.dayShift), s.timezone, s.dayShift);
+    return { branchId: s.branchId, status: 'WAITING', startsAt: { gte: from, lt: to } };
+  }
+  queuePage(token: string) {
+    return this.onQueue(token, async (tx, { desk, rules, businessName, branchName }) => ({ businessName, branchName, phone: rules.phone, maxParty: rules.maxParty, waiting: await tx.posReservation.count({ where: this.today(desk) }) }));
+  }
+  /** Misafir bekleme listesinin sonuna yazılır. Aynı telefon sırada bir kez durur; bağlantısı başkasına söylenmez. */
+  async join(token: string, dto: QueueRequestDto) {
+    const { view, branchId } = await this.onQueue(token, async (tx, shop) => {
+      const s = shop.desk;
+      await this.queue(tx, s);
+      const seen = await tx.posReservation.findFirst({ where: { requestId: dto.clientRequestId, branchId: s.branchId, online: true, queued: true }, select: { id: true } });
+      if (seen) return { view: await this.own(tx, shop, seen.id), branchId: null };
+      if (dto.partySize > shop.rules.maxParty) throw new BadRequestException({ statusCode: 400, code: 'RESERVATION_PARTY_TOO_BIG', message: tmsg('Karekodla en çok {n} kişi sıraya girer. Daha kalabalıksanız görevliye söyleyin.', { n: shop.rules.maxParty }) });
+      const waiting = this.today(s);
+      const guest = await guestByPhone(tx, s, dto.phone);
+      if (guest && await tx.posReservation.count({ where: { ...waiting, customerId: guest.id } })) throw conflict('RESERVATION_ALREADY_WAITING', tmsg('Bu telefonla zaten sıradasınız. Sayfanızı kapattıysanız görevliden bağlantınızı isteyin.'));
+      if (await tx.posReservation.count({ where: waiting }) >= PER_BRANCH) throw conflict('RESERVATION_TOO_MANY', tmsg('Sıra çok kalabalık. Lütfen görevliye söyleyin.'));
+      const { id } = await this.reservations.create(tx, s, { ...dto, status: 'WAITING' });
+      return { view: await this.own(tx, shop, id), branchId: s.branchId };
+    });
+    if (branchId) this.events.publish(branchId, { type: 'floor' });
+    return view;
+  }
+
   /** Telefon bildirime yazılmaz: bildirim kilitli ekranda da görünür. */
   private async tell(tx: Tx, { desk: s, branchName }: Shop, kind: 'RESERVATION_REQUEST' | 'RESERVATION_GUEST_CANCELLED' | 'RESERVATION_GUEST_CHANGED', r: { day: string; time: string; partySize: number; name: string }) {
     const [y, m, d] = r.day.split('-');
@@ -245,10 +285,10 @@ export class OnlineReservationsService {
     const none = { live: false, over: false, shown: {} };
     if (!waited(r) || !['WAITING', 'CONFIRMED'].includes(r.status)) return none;
     const now = new Date();
-    const { from, to } = dayRange(businessDayOf(now, s.timezone, s.dayShift), s.timezone, s.dayShift);
     if (r.status === 'WAITING') {
-      if (r.startsAt < from) return { ...none, over: true };
-      const ahead = await tx.posReservation.count({ where: { branchId: s.branchId, status: 'WAITING', startsAt: { gte: from, lt: to }, OR: [{ createdAt: { lt: r.createdAt } }, { createdAt: r.createdAt, id: { lt: r.id } }] } });
+      const today = this.today(s);
+      if (r.startsAt < today.startsAt.gte) return { ...none, over: true };
+      const ahead = await tx.posReservation.count({ where: { ...today, OR: [{ createdAt: { lt: r.createdAt } }, { createdAt: r.createdAt, id: { lt: r.id } }] } });
       return { live: true, over: false, shown: { queue: { ahead } } };
     }
     const name = r.tables.filter((x) => !x.table.archivedAt).map((x) => x.table.name).join(' + ');

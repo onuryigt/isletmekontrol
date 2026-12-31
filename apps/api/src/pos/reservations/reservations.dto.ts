@@ -103,8 +103,18 @@ export class ReservationPageDto {
   /** Misafirin arayacağı numara; sayfada görünür. */
   @Sent() @Transform(trim) @Matches(/^[+\d][\d ()-]{4,19}$/, { message: tmsg('Geçerli bir telefon girin.') }) phone?: string | null;
   @Sent() @Transform(trimText) @IsString() @MaxLength(300) note?: string | null;
+  /** Kapıdaki misafir sıraya kendisi girer. Eski ekran göndermez, değer korunur. */
+  @IsOptional() @IsBoolean() queue?: boolean;
   /** Ekranda görülen sürüm; hiç kaydedilmemişse 0. */
   @IsInt() @Min(0) version!: number;
+}
+
+/** Kapıdaki misafirin bekleme listesine girmesi. */
+export class QueueRequestDto {
+  @Transform(lower) @IsUUID() clientRequestId!: string;
+  @IsInt() @Min(1) @Max(999) partySize!: number;
+  @Transform(trim) @IsString() @Length(2, 60, { message: tmsg('Adınızı girin (en çok 60 harf).') }) name!: string;
+  @Transform(trim) @IsString() @Length(1, 20, { message: tmsg('Telefonunuzu girin.') }) phone!: string;
 }
 
 export class OnlineSlotsDto {

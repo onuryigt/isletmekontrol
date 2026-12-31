@@ -15,6 +15,7 @@ import { fmtLongDay } from '../../lib/format';
 import { useSafePost } from '../../lib/safePost';
 import { useSession } from '../../lib/session';
 import { AuthShell } from '../auth/AuthShell';
+import { BASE, placeOf, PUBLIC } from './rezervasyonOrtak';
 
 interface Page {
   businessName: string;
@@ -52,11 +53,8 @@ interface Request {
   tableReady?: { name: string };
 }
 
-const PUBLIC = { account: false } as const;
-const BASE = '/public/rezervasyon/';
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const noon = (day: string) => `${day}T12:00:00`;
-const placeOf = (x: { businessName: string; branchName: string }) => (x.branchName && x.branchName !== x.businessName ? `${x.businessName} · ${x.branchName}` : x.businessName);
 const Call = ({ phone }: { phone: string }) => <Typography variant="body2">{t('Telefon:')}{' '}<a href={`tel:${phone.replace(/[^\d+]/g, '')}`} dir="ltr">{phone}</a></Typography>;
 
 /** Kişi, gün ve boş saat seçimi: yeni istek ve değişiklik aynı alanları kullanır. */

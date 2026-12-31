@@ -11187,6 +11187,8 @@ model PosReservationPage {
   phone           String?
   /// Misafirin sayfada okuduğu not.
   note            String?
+  /// Kapıdaki misafir bekleme listesine karekodla kendisi girer.
+  queue           Boolean  @default(false)
   version         Int      @default(1)
   updatedByName   String?  @map("updated_by_name")
   createdAt       DateTime @default(now()) @map("created_at")

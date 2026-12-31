@@ -162,6 +162,7 @@ const PlatformUpdatesPage = lazy(() => import('./pages/platform/PlatformUpdatesP
 const PlatformReleaseNotesPage = lazy(() => import('./pages/platform/ReleaseNotesAdminPage').then((m) => ({ default: m.PlatformReleaseNotesPage })));
 const MutabakatAnswerPage = lazy(() => import('./pages/public/MutabakatAnswerPage').then((m) => ({ default: m.MutabakatAnswerPage })));
 const RezervasyonPage = lazy(() => import('./pages/public/RezervasyonPage').then((m) => ({ default: m.RezervasyonPage })));
+const SiraPage = lazy(() => import('./pages/public/SiraPage').then((m) => ({ default: m.SiraPage })));
 const RezervasyonIstekPage = lazy(() => import('./pages/public/RezervasyonPage').then((m) => ({ default: m.RezervasyonIstekPage })));
 const ItirazAnswerPage = lazy(() => import('./pages/public/ItirazAnswerPage').then((m) => ({ default: m.ItirazAnswerPage })));
 const InvoiceBatchPage = lazy(() => import('./pages/panel/finance/InvoiceBatchPage').then((m) => ({ default: m.InvoiceBatchPage })));
@@ -604,6 +605,7 @@ export function AppRoutes() {
         <Route path="/mutabakat/:token" element={<MutabakatAnswerPage />} />
         <Route path="/itiraz/:token" element={<ItirazAnswerPage />} />
         <Route path="/rezervasyon/istek/:reference" element={<RezervasyonIstekPage />} />
+        <Route path="/rezervasyon/sira/:token" element={<SiraPage />} />
         <Route path="/rezervasyon/:token" element={<RezervasyonPage />} />
         <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
         <Route path="/eposta-degistir" element={<EmailChangeConfirmPage />} />
