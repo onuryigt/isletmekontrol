@@ -28,6 +28,7 @@ export class CreateFixedShiftDto extends FixedShiftFieldsDto {
 
 export class UpdateFixedShiftDto extends FixedShiftFieldsDto {
   /** Kişinin ekranda gördüğü saatler; bu arada değiştiyse 409. */
+  @IsOptional() @IsInt() @Min(1) @Max(7) expectedWeekday?: number;
   @IsOptional() @IsString() @MaxLength(5) expectedStart?: string;
   @IsOptional() @IsString() @MaxLength(5) expectedEnd?: string;
   @IsOptional() @IsInt() @Min(1) @Max(7) weekday?: number;

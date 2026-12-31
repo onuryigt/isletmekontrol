@@ -93,6 +93,8 @@ export class FixedShiftDriftService {
         // Gece yarısını aşan başlangıç öteki güne yazılır; pazarla pazartesi arasında hafta da değişir, o hafta boş kalmasın diye önerilmez.
         const weekday = r.weekday + (drift.suggest?.dayShift ?? 0);
         if (weekday < 1 || weekday > 7) return [];
+        // Programın son günü bu günse ertesi güne geçen vardiya programın dışında kalır, silinirdi.
+        if (weekday > r.weekday && r.endsOn && (r.endsOn.getUTCDay() || 7) === r.weekday) return [];
         return [{
           fixedShiftId: r.id,
           membershipId: r.membershipId,

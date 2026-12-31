@@ -14,12 +14,13 @@
 | `branches[].requests[].lines[]` | Payın taleplere eskiden yeniye dağılımı; `quantity` **satırın kendi birimiyle**, onaya olduğu gibi yazılır |
 | `keep` | Tedarik eden şube malı kendisi de kullanıyorsa kalan; en çok 7 günlük. Kendi deposundan gelen talep bunun içindedir |
 | `packQuantity` | Bütün paylar bu kolinin katıdır: ürünün koli katı, yoksa bütün şubelerin istediği koli. Şubeler farklı istediyse ya da mal bir koliden azsa `null` |
-| `branches[].packQuantity` | Bu şubenin payının katı olduğu koli. Adetli üründe yalnız koliyle isteyene uygulanır (en yakın kata yuvarlanır); artan adet, adetle isteyene gider |
+| `branches[].packQuantity` | Bu şubenin payının katı olduğu koli. Adetli üründe yalnız koliyle isteyene uygulanır (koli bölünmez). Koliyle isteyenlerin toplamı, toplam haklarını en çok bir koli aşar; bu yüzden payı en az bir adet olan başka şube sıfırlanmaz |
 
 **Hesap**
-- Hızı bilinen şubelerin stoğu aynı gün bitecek biçimde bölünür: önce bitecek olan önce alır. Elde olana şubenin bütün depoları, yoldaki sevkiyat ve onaylanıp daha gitmemiş talepleri girer. Hız, son haftaların günlük satışıdır; zayi ve başka şubeye gönderilen sayılmaz.
-- Hızı bilinmeyen ya da ürünü kullanmayan şube, istediği miktarın payını alır (`perDay: null`); bu depodan önceden onaylanmış miktar, hızı bilinen şubelerle karışık da olsa payından sayılır.
-- `hidden: true`: kişi o şubenin stoğunu görmüyor. Stok ve hız yazılmaz, hesaba da katılmaz; pay istediğine göredir. İki kişi bu yüzden farklı öneri görebilir.
+- Şubelerin stoğu aynı gün bitecek biçimde bölünür: önce bitecek olan önce alır. Elde olana şubenin bütün depoları, yoldaki sevkiyat ve onaylanıp daha gitmemiş talepleri girer. Hız, son haftaların günlük satışıdır; zayi ve başka şubeye gönderilen sayılmaz.
+- Hızı bilinmeyen ya da ürünü kullanmayan şubenin (`perDay: null`) isteği, bu depodan önceden onaylanıp gitmemiş miktarla birlikte **bir haftalık ihtiyaç** sayılır; onaylanmış miktar elindeki maldır. Kendi aralarında pay, isteğe göredir.
+- Elindeki, ötekilerin yeteceği günden uzun süre yeten şube pay almaz; listede olması ötekilerin payını değiştirmez.
+- `hidden: true`: kişi o şubenin stoğunu görmüyor. Stok ve hız yazılmaz, hesaba da katılmaz; isteği bir haftalık sayılır. İki kişi bu yüzden farklı öneri görebilir.
 - Kimse istediğinden çok almaz. Adet bölünmez. Ötekinde pay, dağıtılan miktarın üç hanesine yuvarlanır (12 kg için 0,1 kg).
 
 **Ekran:** onay penceresinde bu talebin payı ve "Önerilen miktarı yaz"; "Bekleyen talepler"de "Paylaştır". Onay yine `POST /stock/product-requests/:id/approve` ile verilir.

@@ -56,7 +56,7 @@ function factText(f: DriftItem['facts'][number]): string {
 }
 
 function bodyOf(i: DriftItem) {
-  return { ...(i.suggest ? { ...(moves(i) ? { weekday: i.suggest.weekday } : {}), start: i.suggest.start, end: i.suggest.end } : { paused: true }), expectedStart: i.start, expectedEnd: i.end, applyToUpcoming: true };
+  return { ...(i.suggest ? { ...(moves(i) ? { weekday: i.suggest.weekday } : {}), start: i.suggest.start, end: i.suggest.end } : { paused: true }), expectedWeekday: i.weekday, expectedStart: i.start, expectedEnd: i.end, applyToUpcoming: true };
 }
 
 function confirmText(i: DriftItem, lost: string): string {

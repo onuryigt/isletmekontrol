@@ -14,8 +14,8 @@ import { type RequestLine, type ShareBranch, type ShareItem, useRequestShare } f
 const days = (n: number) => fmtQty(n);
 
 function why(b: ShareBranch) {
-  if (b.hidden) return t('Stoğunu görme yetkiniz yok; istediği miktara göre pay aldı.');
-  if (b.daysNow === null || b.daysAfter === null) return t('Günlük kullanımı bilinmiyor; istediği miktara göre pay aldı.');
+  if (b.hidden) return t('Stoğunu görme yetkiniz yok; isteği bir haftalık ihtiyaç sayıldı.');
+  if (b.daysNow === null || b.daysAfter === null) return t('Günlük kullanımı bilinmiyor; isteği bir haftalık ihtiyaç sayıldı.');
   return t('Elindeki {once} gün yeter; bununla {sonra} gün.', { once: days(b.daysNow), sonra: days(b.daysAfter) });
 }
 
