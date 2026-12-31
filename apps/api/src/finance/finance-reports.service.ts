@@ -1038,7 +1038,7 @@ export class FinanceReportsService {
    * Bu ay masrafı çıkarmak için gereken ciro (docs/sozlesme/basabas-ciro.md).
    * Ciroyla artan gider payı son üç tam aydan, sabit yük bu ayın kayıtlarından gelir.
    */
-  async breakEven(access: Access, q: BreakEvenQueryDto) {
+  async breakEven(access: Access, q: BreakEvenQueryDto, withStaff = true) {
     requireAny(access, ['FINANCE_VIEW']);
     const base = await this.db.run(access, async (tx) => {
       const { branches, today } = await this.scope(tx, access, q, 1);
@@ -1063,7 +1063,7 @@ export class FinanceReportsService {
       return { today, month, from, revenue, expenses, categories, occurrences };
     });
     const { today, month } = base;
-    const report = await this.profitData(access, { businessId: q.businessId, branchId: q.branchId, from: base.from, to: today, groupBy: 'month' });
+    const report = await this.profitData(access, { businessId: q.businessId, branchId: q.branchId, from: base.from, to: today, groupBy: 'month' }, withStaff);
     const current = report.rows.find((r) => r.key === bucketOf(today, 'month'))!;
 
     const kind = new Map(base.categories.map((c) => [c.id, costBehaviorOf(c)]));

@@ -23,3 +23,5 @@
 **Ekran:** Gider ve kasa raporları, Tahmini kâr sekmesi. "Nasıl hesaplandı?" dökümü ve tür seçimini açar.
 
 **Sınır:** tahmindir. Girilmeyen gider hesapta yoktur; diğer ödeme ve tahsilatlar, vergi ve amortisman girmez.
+
+**Asistan:** "Masrafı çıkarmak için ne kadar satmam lazım?", "Ne zaman kâra geçeriz?" gibi sorular (`break_even`) aynı hesapla, kredi harcamadan yanıtlanır. Yalnız bu ay sorulabilir. Personel grubu verilmemiş dış bağlantıda personel maliyeti hiç okunmaz.

@@ -35,6 +35,14 @@ describe('rapor soruları', () => {
     for (const q of ['tüm şubelerin net kârı', 'işletmelerin net karı', 'hangi şubenin kâr marjı yüksek', 'hangi şubenin kârı neden düştü', 'bugün hangi şube zararda', 'hangi şubede en kârlı ürün ne']) expect([q, matchTool(q) === 'branch_profit']).toEqual([q, false]);
   });
 
+  it('başabaş ciro yalnız bu ay için ve kendi hesabından yanıtlanır', () => {
+    for (const q of [
+      'Bu ay masrafı çıkarmak için ne kadar ciro gerekiyor?', 'Masrafı çıkarmak için ne kadar satmam lazım?', 'masrafımızı çıkardık mı', 'bu ay masrafları karşılamak için günde ne kadar satış yapmalıyız', 'başabaş ciro', 'başabaş noktası nedir', 'başa baş noktamız kaç', 'ne zaman kâra geçeriz', 'bu ay kâra geçtik mi',
+      'zarar etmemek için ne kadar satmalıyız', 'giderleri karşılamak için ne kadar ciro lazım', 'bu ay masraf hangi gün çıkar', 'masrafı kurtardık mı',
+    ]) expect([q, matchTool(q)]).toEqual([q, 'break_even']);
+    for (const q of ['gideri çıkar', 'bu masrafı listeden çıkar', 'gider nasıl çıkarılır', 'geçen ay masrafı çıkardık mı', 'hangi şube masrafını çıkardı', 'bugün ne kadar masraf çıktı', 'giderleri karşılaştır', 'neden masrafı çıkaramıyoruz', 'lahmacun masrafını çıkarıyor mu', 'net kâr', 'bu ay ne kadar kâr ettik', 'karşılama metni yaz']) expect([q, matchTool(q) === 'break_even']).toEqual([q, false]);
+  });
+
   it('başka konular bu raporlara düşmez', () => {
     for (const q of [
       'Garson nasıl eklerim?', 'Fiş nasıl iptal edilir?', 'Kategori nasıl silinir?', 'Kâr marjımı nasıl artırırım?', 'Personel vardiyaları', 'Garsonun maaşı ne kadar?',

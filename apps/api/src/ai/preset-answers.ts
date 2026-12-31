@@ -37,6 +37,7 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   revenue_why: 'SALES_VIEW',
   profit_why: 'FINANCE_VIEW',
   branch_profit: 'FINANCE_VIEW',
+  break_even: 'FINANCE_VIEW',
   branch_top_products: 'SALES_VIEW',
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
@@ -72,6 +73,8 @@ export interface PresetKit {
   profitWhy: (s: Scope, spread: boolean) => ReturnType<FinanceReportsService['profitWhy']>;
   /** Panelin "Şube" dökümüyle aynı tahmini kâr. */
   branchProfit: (s: Scope, spread: boolean) => ReturnType<FinanceReportsService['profitBranches']>;
+  /** Bu ayın başabaş cirosu; paneldeki kartla aynı hesap. */
+  breakEven: (s: Scope) => ReturnType<FinanceReportsService['breakEven']>;
   /** Finans raporları sayfası. */
   financeLink: (tab: string) => ToolSource;
   loyalty: (q: TransactionQueryDto) => ReturnType<LoyaltyService['transactions']>;
@@ -333,6 +336,47 @@ const branchProfit: Run = (kit, ctx) => {
     return {
       text,
       rows: known.map((x) => [x.label, x.hasRevenue ? fmt(x.revenue) : say('Kayıt yok'), fmt(cost(x)), fmt(x.profit), x.marginPct === null ? '—' : pctText(x.marginPct), x.previousProfit === null ? '—' : signed(x.profit - x.previousProfit)]),
+      data,
+    };
+  });
+};
+
+const NO_BREAK_EVEN: Record<string, string> = {
+  NO_REVENUE: 'başabaş hesabı için ciro ve gider kaydı olan en az iki hafta gerekir.',
+  NO_EXPENSES: 'mal alışı gibi ciroyla artan bir gider girilmemiş; başabaş ciro hesaplanamıyor.',
+  NO_FIXED: 'bu ay için kira ya da maaş gibi sabit bir maliyet girilmemiş; başabaş ciro hesaplanamıyor.',
+  NO_MARGIN: 'son aylarda girilen giderler cirodan yüksek; bu oranla masraf hiçbir ciroda çıkmaz.',
+};
+
+const breakEven: Run = (kit) => {
+  const note = say('Bu işletme içi bir tahmindir; girilmeyen gider hesapta yoktur.');
+  return kit.collect([say('Kalem'), say('Tutar')], [kit.financeLink(say('Tahmini kâr'))], { idle: 'finance', note }, async (s, fmt) => {
+    const d = await kit.breakEven(s);
+    const { result: r, fixed } = d;
+    const { variablePct, breakEven: needed, perDay, daysLeft, pace, day, reached, projected } = r ?? {};
+    const data = { status: d.status, revenue: d.revenue, fixedCosts: fixed.total, staffStatus: d.staffStatus, partialBasis: d.basis.partial, needed, variablePct, perDay, daysLeft, dailyAverage: pace, day, reached, projected };
+    if (!r) return { text: say(NO_BREAK_EVEN[d.status]), rows: [], data };
+    const on = (x: string) => rangeText({ from: x, to: x });
+    const text = [
+      say('Masrafı çıkarmak için {needed} ciro gerekiyor; şu ana kadar {revenue} yapıldı.', { needed: fmt(r.breakEven), revenue: fmt(d.revenue) }),
+      r.reached ? say('Masraf {day} günü çıktı.', { day: on(r.day!) })
+        : [r.day ? say('Bu gidişle masraf {day} günü çıkar.', { day: on(r.day) }) : say('Bu gidişle masraf bu ay çıkmıyor.'),
+          say('Bugün dahil kalan {n} günde günlük {perDay} gerekiyor; son dört haftada günlük ortalama {pace} yapıldı.', { n: nf(r.daysLeft), perDay: fmt(r.perDay), pace: fmt(r.pace) })].join(' '),
+      ...(d.basis.partial ? [say('Hesap yalnız bu ayın geçen günlerine dayanır.')] : []),
+      ...(d.staffStatus === 'OK' ? [] : [say(d.staffStatus === 'EXCLUDED' ? 'Personel maliyeti bu hesapta yok; gerçekte daha çok ciro gerekir.' : 'Bazı çalışanların maliyeti eksik; gerçekte daha çok ciro gerekebilir.')]),
+    ].join(' ');
+    return {
+      text,
+      rows: [
+        [say('Gereken ciro'), fmt(r.breakEven)],
+        [say('Bu ayki ciro'), fmt(d.revenue)],
+        [say('Sabit maliyetler'), fmt(fixed.recurring)],
+        [say('Her ay aynı giderler'), fmt(fixed.expenses)],
+        [say('Personel maliyeti'), fixed.staff === null ? '—' : fmt(fixed.staff)],
+        [say('Ciroyla artan giderlerin payı'), pctText(r.variablePct)],
+        [say('Bu gidişle ay sonu cirosu'), fmt(r.projected.revenue)],
+        [say('Bu gidişle ay sonu kârı'), fmt(r.projected.profit)],
+      ],
       data,
     };
   });
@@ -837,6 +881,7 @@ export const PRESET_ANSWERS: Record<string, Run> = {
   revenue_why: revenueWhy,
   profit_why: profitWhy,
   branch_profit: branchProfit,
+  break_even: breakEven,
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,

@@ -66,5 +66,6 @@ const sozluk: Record<string, string> = {
   "Son 7 günde ciro neden değişti?": "Почему изменилась выручка за последние 7 дней?",
   "Bu ay kâr neden değişti?": "Почему прибыль изменилась в этом месяце?",
   "Bu ay hangi şube ne kadar kâr etti?": "Какую прибыль принёс каждый филиал в этом месяце?",
+  "Bu ay masrafı çıkarmak için ne kadar ciro gerekiyor?": "Какая выручка нужна в этом месяце, чтобы покрыть затраты?",
 };
 export default sozluk;

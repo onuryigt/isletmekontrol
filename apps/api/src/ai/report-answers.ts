@@ -223,6 +223,7 @@ export class AiReportAnswers {
       // Personel ayrı bir bağlantı grubudur; izinsiz grubun tutarı farka da girmez.
       profitWhy: (s, spread) => this.finance.profitWhy(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, spread }, !ctx.categories.length || ctx.categories.includes('STAFF')),
       branchProfit: (s, spread) => this.finance.profitBranches(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, spread }, !ctx.categories.length || ctx.categories.includes('STAFF')),
+      breakEven: (s) => this.finance.breakEven(ctx.access, s.q, !ctx.categories.length || ctx.categories.includes('STAFF')),
       financeLink: (tab) => this.financeSource(ctx, tab),
       loyalty: (q) => this.loyalty.transactions(ctx.access, q),
       hours: ({ branchIds, ...range }) => this.hours.report(ctx.access, range, { branchIds }),

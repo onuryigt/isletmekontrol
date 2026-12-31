@@ -167,6 +167,13 @@ export const REPORT_RULES: ReportRule[] = [
     words: only('net|tahmini|sube|fark\\w*', PROFIT, WHY_CHANGED, CHANGED),
   },
   {
+    // Başabaş ciro yalnız içinde bulunulan ay için hesaplanır. "Gideri çıkar" bir işlem isteğidir.
+    key: 'break_even', period: MONTH, first: true, refuses: (spec) => spec.kind !== 'month',
+    all: [new RegExp(`\\bbasa ?bas\\w*|\\b(?:masraf|gider)\\w* (?:\\w+ ){0,2}(?:cikar|kurtar|karsila)\\w*|\\b(?:cikar|kurtar|karsila)\\w* (?:masraf|gider)\\w*|\\bkara gec\\w*|\\bzarar etme(?:mek|den|yelim|meli\\w*|yiz)\\b`)],
+    not: new RegExp(`${REASON.source}|\\b(?<!\\b(?:hangi gun|ne zaman)(?: \\w+){0,2} )(?:cikar|cikart|kurtar)$|\\bcikar(?:il|t|ir misin)\\w*|\\bkarsilastir\\w*|\\b(?:nereden|urun|menu|recete|kategori|garson|personel|kisi|masa)\\w*`),
+    words: only('basabas\\w*|basa|kara|bas\\w*|nokta\\w*|cikar\\w*|kurtar\\w*|karsila\\w*|gec\\w*|etme\\w*|icin|lazim|gerek\\w*|gunde|zaman|gun|kendi\\w*|yap\\w*|sat\\w*|gunu\\w*|yeter\\w*|artik', PROFIT, SOLD, EXPENSE),
+  },
+  {
     key: 'daily_sales', period: { kind: 'days', n: 7 }, first: true, months: true,
     all: [DAILY_ASKED, new RegExp(`${SOLD.source}|\\btrend\\w*|\\bseyir\\w*|\\bseyri\\w*`)],
     words: only('trend\\w*|seyi?r\\w*|net|fis\\w*', SOLD),
@@ -332,8 +339,10 @@ const MONTH_AS_NAME = new RegExp(
 const MONTHLY = /(?<!\b(?:\d+|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|ilk|son|her) )\baylik(?: bazda)?\b|\b(?:aylara gore|ay ay|aydan aya|ay(?:lar)? bazinda)\b/g;
 /** "Bugün geçen haftaya göre": tek gün zaten geçen haftanın aynı günüyle karşılaştırılır. */
 const SAME_WEEKDAY = /(\b(?:bugun|dun)\w*\b.*?)\bgecen hafta(?:ya|nin ayni gunu\w*) (?:gore|nazaran|oranla)\b/;
+/** "Günde ne kadar", "hangi gün çıkar" başabaş sorusunda dönem değil, sorulan şeydir. */
+const WHICH_DAY = /\bgunde\b|\bhangi gun\w*/g;
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
-const forRule = (key: string, normalized: string) => (key === 'daily_sales' ? tidy(normalized.replace(DAILY, ' ')) : key === WHY ? tidy(normalized.replace(SAME_WEEKDAY, '$1')) : key === REVENUE ? revenueText(normalized) : BY_KEY.get(key)!.monthly ? tidy(normalized.replace(MONTHLY, ' ')) : normalized);
+const forRule = (key: string, normalized: string) => (key === 'break_even' ? tidy(normalized.replace(WHICH_DAY, ' ')) : key === 'daily_sales' ? tidy(normalized.replace(DAILY, ' ')) : key === WHY ? tidy(normalized.replace(SAME_WEEKDAY, '$1')) : key === REVENUE ? revenueText(normalized) : BY_KEY.get(key)!.monthly ? tidy(normalized.replace(MONTHLY, ' ')) : normalized);
 
 // ---- Ciro ----
 
