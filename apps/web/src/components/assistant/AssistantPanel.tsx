@@ -119,6 +119,7 @@ import { SpeechLanguageButton } from './SpeechLanguageButton';
 import { useDictation } from './useDictation';
 import { InvoiceReadingCard } from './InvoiceReadingCard';
 import { documentFile, FileQuestionCard, questionFileType, SentFiles, useFileQuestion } from './AssistantFile';
+import { AssistantGuide } from './AssistantGuide';
 import { AssistantActions, AssistantStart } from './AssistantStart';
 import { AnswerInfo, ChatUsage, ReportsRead, RetryAnswer, RunFailed, RunProgress, TurnCost } from './AssistantRun';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
@@ -1394,6 +1395,10 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               </Alert>
             )}
             {micCheck && <MicCheck onClose={() => setMicCheck(false)} />}
+            {text.trim() && !disabled && !listening && !micCheck && !editing && !invoiceFile && !attachment &&
+              !docs.length && !fileQuestion.picked && !access.isError && !access.isFetching && (
+                <AssistantGuide text={text} access={access.data} />
+              )}
             <TextField
               fullWidth
               size="small"
