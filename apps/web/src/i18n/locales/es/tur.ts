@@ -933,7 +933,6 @@ const dict: Dictionary = {
   'Kendi anahtarınız': 'Su propia clave',
   'Kendi anahtarınız kullanılmadığında serbest soru, belge okuma ve açıklamalar platformun sağlayıcısından geçer ve yapay zekâ kredisi düşer.': 'Si no usa su propia clave, las preguntas libres, la lectura de documentos y las explicaciones pasan por el proveedor de la plataforma y descuentan crédito de IA.',
   'Kendi anahtarınız kullanılmıyor; asistan yapay zekâ kredisiyle çalışıyor.': 'No se usa su propia clave; el asistente funciona con crédito de IA.',
-  'Kendi sağlayıcı hesabınızın anahtarını girin: serbest soru, belge okuma, vardiya açıklaması ve fatura okuma bu anahtarla çalışır, yapay zekâ kredisi düşmez; ücreti sağlayıcınız alır. Aynı anda bir anahtar kullanılır.': 'Introduzca la clave de su propia cuenta de proveedor: las preguntas libres, la lectura de documentos, la explicación de turnos y la lectura de facturas funcionan con esa clave y no descuentan crédito de IA; el cobro lo hace su proveedor. Se usa una clave a la vez.',
   'Kendi yazılımınız için anahtar oluşturun ve kullanımı izleyin.': 'Cree una clave para su propio software y siga su uso.',
   'Kesiliyor': 'Emitiéndose',
   'Kırılımlar': 'Desgloses',

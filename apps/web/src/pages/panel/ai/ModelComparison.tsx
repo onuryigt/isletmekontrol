@@ -110,6 +110,7 @@ export function ModelComparison({ keys, start }: { keys: OwnKeyProvider[]; /** �
         {key?.configured && (
           <Typography variant="body2" color="text.secondary" role="status">
             {save.isPending ? t('Model sınanıyor…') : full ? t('Sohbete en çok {n} model eklenir.', { n: key.maxChatModels ?? 0 }) : t('İşaretlediğiniz modeller sohbette seçilebilir. Eklenen model önce ücretsiz sınanır.')}
+            {!key.active && ` ${keys.some((k) => k.active) ? t('Bu modeller sohbette ana anahtarınızın modellerinin yanında çıkar; seçilince ücreti {saglayici} alır.', { saglayici: p.label }) : t('Sohbette çıkmaları için önce bir anahtarı "Kullan" ile ana anahtar yapın.')}`}
           </Typography>
         )}
         {wide ? (

@@ -6,6 +6,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { DENOMINATIONS, LINE_KIND_LABEL, LineKind, MAX_CATEGORIES, MAX_PAYMENT_LINES, normalizeLabels, PAYMENT_METHOD_LABEL } from './finance';
 import { assertSeesBusiness, coveredBranch, coveredBusiness, ensureCategories, ensurePaymentLines, FINANCE_PERMISSIONS, requireAny, visibleBranches } from './finance-common';
+import { costBehaviorOf } from './break-even';
 import { BranchSettingsDto, BusinessQueryDto, CreateCategoryDto, CreatePaymentLineDto, UpdateCategoryDto, UpdatePaymentLineDto } from './finance.dto';
 import { tmsg } from '../i18n/msg';
 import { labelText } from '../i18n/label-text';
@@ -88,8 +89,10 @@ export class FinanceSetupService {
         data.name = name;
       }
       if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
+      if (dto.costBehavior !== undefined) data.costBehavior = dto.costBehavior;
       const updated = await tx.expenseCategory.update({ where: { id }, data });
-      await audit(tx, access, { action: 'finance.category_saved', entityType: 'EXPENSE_CATEGORY', entityId: id, meta: { name: updated.name, previousName: row.name } });
+      const behavior = dto.costBehavior === undefined ? {} : { costBehavior: dto.costBehavior, previousCostBehavior: costBehaviorOf(row) };
+      await audit(tx, access, { action: 'finance.category_saved', entityType: 'EXPENSE_CATEGORY', entityId: id, meta: { name: updated.name, previousName: row.name, ...behavior } });
       return categoryView(updated);
     });
   }

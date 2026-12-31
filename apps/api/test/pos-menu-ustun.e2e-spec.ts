@@ -217,9 +217,26 @@ describe('Menü üstünlük turu', () => {
       r = (await api(A).get(`/pos/price-versions/${id}/reach`).expect(200)).body;
       expect(r).toMatchObject({ published: true, reached: 0, total: 2 });
       expect(r.relabel.items).toBe(1);
+      // Liste de aynı sayıyı yazar.
+      const listed = async () => (await api(A).get('/pos/price-versions').query({ businessId: A.businessId }).expect(200)).body.versions.find((v: any) => v.id === id).reach;
+
+      expect(await listed()).toMatchObject({ reached: 0, total: 2 });
       expect((await terminalItem(cayId)).price).toBe(2_500);
       r = (await api(A).get(`/pos/price-versions/${id}/reach`).expect(200)).body;
       expect(r.reached).toBe(1);
+      expect(await listed()).toMatchObject({ reached: 1, total: 2, waiting: r.branches.flatMap((b: any) => b.terminals).filter((t: any) => t.state === 'WAITING').length });
+      // Kiosk ve mutfak ekranı satış paketini çekmez: sayıya girmez, sayfa onları beklemez.
+      for (const role of ['KIOSK', 'KDS']) {
+        const profile = (await api(A).post('/pos/terminal-profiles').send({ businessId: A.businessId, name: role, role }).expect(201)).body;
+        const device = await pairedTerminal(A, A.branchId, role);
+        await api(A).patch('/pos/terminals/' + device.id).send({ profileId: profile.id }).expect(200);
+      }
+      expect(await listed()).toMatchObject({ reached: 1, total: 2 });
+      expect((await api(A).get(`/pos/price-versions/${id}/reach`).expect(200)).body).toMatchObject({ reached: 1, total: 2 });
+      // Bir haftadan eski yayının ulaşması listede yazılmaz.
+      await db.query(`UPDATE pos_price_versions SET published_at = published_at - interval '8 days' WHERE id = $1`, [id]);
+      expect(await listed()).toBeNull();
+      await db.query(`UPDATE pos_price_versions SET published_at = published_at + interval '8 days' WHERE id = $1`, [id]);
       const main = r.branches.find((b: any) => b.id === A.branchId);
       expect(main.terminals[0]).toMatchObject({ name: 'Ana kasa', state: 'REACHED' });
       expect(r.branches.find((b: any) => b.id === branch2).terminals[0].state).not.toBe('REACHED');

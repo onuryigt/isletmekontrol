@@ -25,6 +25,8 @@ export interface AiModel {
   efforts?: AiEffort[];
   /** Yöneticinin asistan için seçtiği derinlik. */
   defaultEffort?: AiEffort;
+  /** Bu model seçiliyken PDF sorulabilir; eski sunucuda alan yok, `fileQuestions.types` geçerlidir. */
+  readsPdf?: boolean;
   label: string;
   provider: string;
   providerLabel: string;

@@ -28,7 +28,7 @@ describe('hazır yanıtların dili', () => {
 
   it('istek yokken ve Türkçede yazım aynı kalır', () => {
     const tr = revenueAnswer([row({})]);
-    expect(tr.text).toBe('Net ciro 1.234,50 TL, 3 satış fişi. Geçen haftanın aynı saatine göre 234,50 TL daha yüksek (+23,5%); o zaman 1.000,00 TL.');
+    expect(tr.text).toBe('Net ciro 1.234,50 TL, 3 satış fişi. Geçen haftanın aynı saatine göre 234,50 TL daha yüksek (+%23,5); o zaman 1.000,00 TL.');
     expect(as('tr', () => revenueAnswer([row({})]))).toEqual(tr);
     expect([pctText(12.5), hoursText(200), rangeText({ from: '2026-12-01', to: '2026-12-02' })]).toEqual(['%12,5', '3 saat 20 dk', '1 Aralık 2026 – 2 Aralık 2026']);
   });

@@ -104,6 +104,27 @@ describe('model karşılaştırması', () => {
     expect(within(old).queryByRole('checkbox')).toBeNull();
   });
 
+  it('ikinci sağlayıcının modeli de sohbete eklenir; ücreti kimin aldığı ve ana anahtar gerektiği yazar', async () => {
+    const user = userEvent.setup();
+    const second = (over: Partial<OwnKeyProvider> = {}) => key({ provider: 'openai', label: 'OpenAI', active: false, model: 'gpt-5', ...over });
+    let keys = list(key(), second());
+    const { api } = renderApp(SETTINGS, { ...signedIn, routes: routes({ 'GET /ai/own-keys': () => keys, 'PUT /ai/own-keys/openai/chat-models': () => (keys = list(key(), second({ chatModels: ['gpt-6.2-sol'] }))) }) });
+    await rows();
+    expect(within(screen.getByRole('region', { name: 'OpenAI anahtarı' })).queryByText('Sohbette')).toBeNull();
+    await pick(user, /^Sağlayıcı/, 'OpenAI');
+    expect(screen.getByText(/seçilince ücreti OpenAI alır/)).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Sol sohbette seçilsin' }));
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'OpenAI anahtarı' })).getByText('Sohbette')).toBeInTheDocument());
+    expect(api.find('PUT', '/ai/own-keys/openai/chat-models').at(-1)!.body).toEqual({ add: ['gpt-6.2-sol'] });
+  });
+
+  it('ana anahtar yokken eklenen modelin sohbette çıkmayacağı söylenir', async () => {
+    renderApp(SETTINGS, { ...signedIn, routes: routes({ 'GET /ai/own-keys': list(key({ active: false, chatModels: [HAIKU] })) }) });
+    await rows();
+    expect(screen.getByText(/önce bir anahtarı "Kullan" ile ana anahtar yapın/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Claude anahtarı' })).queryByText('Sohbette')).toBeNull();
+  });
+
   it('kapanan modelin yerine önerilen tek dokunuşla alana yazılır, kaydedince gönderilir; liste fiyatı tavana dolar', async () => {
     const user = userEvent.setup();
     const saved = list(key({ model: HAIKU, taskModels: { INVOICE_READ: 'gpt-5' }, closing: [{ model: 'gpt-5', on: '2026-12-11', closed: true, replacement: OPUS }] }));

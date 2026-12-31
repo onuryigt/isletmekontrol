@@ -73,6 +73,8 @@ function ProviderCard({ p, anyActive, price }: { p: OwnKeyProvider; anyActive: b
   const busy = save.isPending || test.isPending || activate.isPending || deactivate.isPending || remove.isPending || chatSwap.isPending;
   const options = [...new Set([...p.suggestions.map((s) => s.id), ...(live ?? [])])];
   const fieldId = `own-key-${p.provider}`;
+  /** Ana anahtar değil ama modeli sohbette seçilebiliyor. */
+  const inChat = anyActive && !p.active && !!p.chatModels?.length && p.status !== 'INVALID_KEY' && p.status !== 'UNTESTED';
 
   /** Kapanan modelin yerine önerileni alanlara yazar; kişi kaydedince sınanır. Sohbet listesindeki model sınanıp hemen değişir. */
   function replaceModel(from: string, to: string) {
@@ -108,6 +110,7 @@ function ProviderCard({ p, anyActive, price }: { p: OwnKeyProvider; anyActive: b
           <Typography fontWeight={600}>{p.label}</Typography>
           <Stack direction="row" gap={0.5}>
             {p.active && <StatusBadge status="info" label={translate('Kullanımda')} />}
+            {inChat && <StatusBadge status="info" label={translate('Sohbette')} />}
             <StatusBadge status={ownKeyTone(p.status)} label={p.statusLabel} />
           </Stack>
         </Stack>
@@ -313,7 +316,7 @@ export function OwnKeysCard() {
     <Stack spacing={3}>
     <SectionCard
       title={translate('Kendi anahtarınız')}
-      subtitle={translate('Kendi sağlayıcı hesabınızın anahtarını girin: serbest soru, belge okuma, vardiya açıklaması ve fatura okuma bu anahtarla çalışır, yapay zekâ kredisi düşmez; ücreti sağlayıcınız alır. Aynı anda bir anahtar kullanılır.')}
+      subtitle={translate('Kendi sağlayıcı hesabınızın anahtarını girin: serbest soru, belge okuma, vardiya açıklaması ve fatura okuma bu anahtarla çalışır, yapay zekâ kredisi düşmez; ücreti sağlayıcınız alır. Bir anahtar asistanın ana anahtarıdır; öteki sağlayıcıların modelleri de sohbete eklenebilir.')}
     >
       {keys.isPending ? (
         <Loading rows={2} label={translate('Anahtarlar yükleniyor')} />
