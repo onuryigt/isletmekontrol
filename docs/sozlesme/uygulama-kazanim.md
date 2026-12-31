@@ -1,0 +1,11 @@
+# Uygulama sepetinde kazanım
+
+Üye gel-al ya da eve servis sepetinde bu siparişle ne kazanacağını görür.
+
+- `POST /mobile-app/pickup/:branchId/quote` yanıtında `earn`: `{ type: 'POINTS' | 'STAMP', points, left?, missing? }`.
+  - `points`: kazanılacak puan (kuruş) ya da damga. `left`: damgada, bu siparişten sonra ödüle kalan damga (0: ödül kazanılır).
+  - `missing`: en az harcamaya kalan tutar; gelirse `points` 0'dır. Yalnız seçilen ürünler kazandırıyorsa verilmez: başka ürün eklemek kazandırmaz.
+- Kural, satışın kazanımını yazan kuralla aynıdır: şubenin kendi programı, üyenin kademesi, kademenin tavanı, seçilen ürünler ve ürün puanı.
+- Alan gelmez: program kapalıysa ya da yüzde indirimse, üye dondurulmuş ya da arşivlenmişse, sepette kazandıran ürün yoksa, menü fiyat göstermiyorsa.
+- Tutar sepetin tutarıdır; teslimat ücreti sayılmaz. Hesabı puanla öderse kazanım daha az olabilir.
+- Masadan siparişte gelmez: puan masanın kapanan hesabından yazılır.

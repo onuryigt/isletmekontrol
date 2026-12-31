@@ -336,7 +336,15 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
 export interface TipOptions { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }
 /** Üye uygulamasında karttan çekilecek bahşiş; `whole`: çekilecek toplam sepetle aynıdır (masada adisyonun kalanı çekilir). */
 export type PayTips = TipOptions & { whole: boolean };
-interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: TipOptions; payTips?: PayTips; subtotal: number; discount: number; service: number; /** Yalnız eve serviste. */ deliveryFee?: number; total: number | null; /** Sepet bir kampanyanın alt sınırına yakınsa eksik tutar ve en az kazanç; masada başka sipariş varken gelmez. */ nextOffer?: { missing: number; gain?: number }; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
+/** Üyenin bu siparişle kazanacağı (docs/sozlesme/uygulama-kazanim.md). */
+interface Earn { type: 'POINTS' | 'STAMP'; points: number; left?: number; missing?: number }
+function earnText({ type, points, left, missing }: Earn, lang: string, currency?: string) {
+  if (missing) return say(lang, type === 'STAMP' ? 'Damga kazanmak için {x} daha ekleyin.' : 'Puan kazanmak için {x} daha ekleyin.', { x: fmtMoney(missing, currency) });
+  if (type === 'POINTS') return say(lang, 'Bu siparişle {x} puan kazanırsınız.', { x: fmtMoney(points, currency) });
+  if (left === undefined) return say(lang, 'Bu siparişle damga kazanırsınız.');
+  return left ? say(lang, 'Bu siparişle damga kazanırsınız, ödüle {n} damga kalır.', { n: left }) : say(lang, 'Bu siparişle ödülünüzü kazanırsınız.');
+}
+interface Quote { earn?: Earn; tips?: { percent: number; amount: number }[]; tipOptions?: TipOptions; payTips?: PayTips; subtotal: number; discount: number; service: number; /** Yalnız eve serviste. */ deliveryFee?: number; total: number | null; /** Sepet bir kampanyanın alt sınırına yakınsa eksik tutar ve en az kazanç; masada başka sipariş varken gelmez. */ nextOffer?: { missing: number; gain?: number }; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
 export const menuLanguages = (menu: Menu) => [...new Set(['tr', ...menu.items.flatMap(i => Object.keys(i.names ?? {}))])];
 export function MenuLanguage({ menu, lang, change }: { menu: Menu; lang: string; change(value: string): void }) {
   // Menü telefonun dilinde açıldıysa o dil, ürün adları çevrilmemiş olsa da listede kalır.
@@ -641,6 +649,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
           {price.service > 0 && <span>{say(lang, 'Servis')} {fmtMoney(price.service, m.currency)}</span>}
           {!!price.deliveryFee && <span>{say(lang, 'Teslimat ücreti')} {fmtMoney(price.deliveryFee, m.currency)}</span>}
           <strong>{w.total} · {fmtMoney(price.total, m.currency)} <Approx amount={price.total} rate={foreign} /></strong></div>}
+        {orderable && price?.earn && <p role="status">{earnText(price.earn, lang, m.currency)}</p>}
         {orderable && price?.nextOffer && <p role="status" className="tag">{say(lang, price.nextOffer.gain ? '{x} daha ekleyin, en az {y} indirim kazanın' : '{x} daha ekleyin, indirim başlasın', { x: fmtMoney(price.nextOffer.missing, m.currency), y: fmtMoney(price.nextOffer.gain ?? 0, m.currency) })}</p>}
         {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={allergy.offered} lang={lang} busy={busy}
           onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}

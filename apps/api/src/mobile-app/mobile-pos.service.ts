@@ -9,6 +9,7 @@
  * - hediye teslim kodu satış ekranında: kod doğrulanınca hediye ürünü adisyona eklenir ve ikram
  *   edilir (sıfır tutar), kod kullanıldı sayılır.
  */
+import { basketEarn } from './basket-earn';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { MobilePayment, MobilePaymentRefund } from '@prisma/client';
@@ -190,10 +191,11 @@ export class MobilePosService {
 
   async pickupQuote(raw: string | undefined, branchId: string, dto: PickupCart) {
     return this.app.member(raw, async (tx, { member }) => {
-      const { cfg, price, delivery, minimum, total } = await this.prepareCart(tx, member, branchId, dto);
+      const { cfg, lines, price, delivery, minimum, total } = await this.prepareCart(tx, member, branchId, dto);
       if (!cfg.qr.showRequestPrice) return { total: null };
       const missing = minimum - price.total;
-      return { ...price, total, /** Siparişte görülen tutar (`seenTotal`) gönderilebilir. */ acceptsSeenTotal: true, ...(delivery ? { deliveryFee: delivery.fee } : {}), ...await appTipOptions(tx, member, price.total), ...(missing > 0 ? { minimum, missing } : {}) };
+      const earn = await basketEarn(tx, member, branchId, lines.map((l, i) => ({ menuItemId: l.menuItemId, quantity: l.quantity, net: price.amounts[i] })), price.total);
+      return { ...price, total, /** Siparişte görülen tutar (`seenTotal`) gönderilebilir. */ acceptsSeenTotal: true, ...(delivery ? { deliveryFee: delivery.fee } : {}), ...(earn ? { earn } : {}), ...await appTipOptions(tx, member, price.total), ...(missing > 0 ? { minimum, missing } : {}) };
     });
   }
 
