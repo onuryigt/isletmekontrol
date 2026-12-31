@@ -209,3 +209,5 @@
 20270301287700_uygulama_bahsisi e37ca5a1a52ee3eb317b78cd5d48e8c3109359515d7041e4cc11514aae1386cc
 # Masa çağrısına boş pay listesi (misafir payını ve ödeme biçimini söyler); eski sürüm okumaz ve yazmaz.
 20270301287900_hesap_paylari 01224051e5d7c5ea7f6c7265588a960250cf0d74b1a1ac0c6955a09b058d752e
+# Rezervasyona bekleme listesinden geldi işareti (varsayılan hayır); eski sürüm okumaz ve yazmaz.
+20270301288000_bekleme_sirasi 2aca4e072cdf8ea23a92e3451b812508848b043d22629786ac21079ffe5b6dd8

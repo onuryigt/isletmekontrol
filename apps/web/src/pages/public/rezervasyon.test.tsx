@@ -49,6 +49,25 @@ describe('internetten rezervasyon', () => {
     expect(api.find('POST', P)[0].body).toMatchObject({ email: 'ece@ornek.test' });
   });
 
+  it('sıradaki misafir önündekileri ve hazır olan masasını görür; sıradan çıkar', async () => {
+    const I = '/public/rezervasyon/istek/r.s';
+    let now: object = { ...mine, queue: { ahead: 2 } };
+    const { api } = guest('/rezervasyon/istek/r.s', { [`GET ${I}`]: () => now, [`POST ${I}/cancel`]: { ...mine, status: 'CANCELLED', canCancel: false } });
+    expect(await screen.findByText('Önünüzde 2 misafir var. Masanız hazır olunca burada görürsünüz.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sıranız' })).toBeInTheDocument();
+    expect(screen.queryByText(/onay bekliyor/)).toBeNull();
+    now = { ...mine, queue: { ahead: 0 } };
+    fireEvent(window, new Event('visibilitychange'));
+    expect(await screen.findByText(/^Sıradaki misafir sizsiniz/)).toBeInTheDocument();
+    now = { ...mine, status: 'CONFIRMED', tableReady: { name: 'M1' } };
+    fireEvent(window, new Event('visibilitychange'));
+    expect(await screen.findByText('Masanız hazır: M1. Sizi bekliyoruz.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sıradan çık' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Evet, sıradan çık' }));
+    expect(await screen.findByText('Rezervasyon iptal edildi.')).toBeInTheDocument();
+    expect(api.find('POST', `${I}/cancel`)).toHaveLength(1);
+  });
+
   it('eski sunucuda e-posta sorulmaz', async () => {
     guest('/rezervasyon/tok1', { [`GET ${P}`]: page });
     expect(await screen.findByLabelText(/^Cep telefonunuz/)).toBeInTheDocument();

@@ -47,6 +47,9 @@ interface Request {
   /** Gün, saat ve kişi sayısı buradan değişir; `page` boş günlerin okunduğu sayfa. Eski sunucuda yoktur. */
   canChange?: boolean;
   page?: string;
+  /** Bekleme listesinde: önünde kaç misafir var. Masası verilince yerine masanın adı gelir. */
+  queue?: { ahead: number };
+  tableReady?: { name: string };
 }
 
 const PUBLIC = { account: false } as const;
@@ -224,10 +227,13 @@ export function RezervasyonIstekPage() {
   const key = ['public-rezervasyon-istek', reference];
   const path = `${BASE}istek/${encodeURIComponent(reference)}`;
   // İşletme onaylayınca misafir sayfayı yenilemeden görür.
-  const q = useQuery({ queryKey: key, queryFn: () => api.get<Request>(path, PUBLIC), retry: false, refetchInterval: (x) => (x.state.data?.canCancel ? 30_000 : false) });
+  const q = useQuery({ queryKey: key, queryFn: () => api.get<Request>(path, PUBLIC), retry: false, refetchInterval: (x) => (!x.state.data?.canCancel ? false : x.state.data.queue ? 15_000 : 30_000), refetchOnWindowFocus: 'always' });
   const cancel = useMutation({ mutationFn: () => api.post<Request>(`${path}/cancel`, {}, PUBLIC), onSuccess: (r) => { cache.setQueryData(key, r); setAsking(false); } });
   const r = q.data;
-  const status = r && {
+  const line = r?.queue ?? r?.tableReady;
+  const status = r?.tableReady ? { severity: 'success' as const, text: t('Masanız hazır: {masa}. Sizi bekliyoruz.', { masa: r.tableReady.name }) }
+    : r?.queue ? { severity: 'info' as const, text: r.queue.ahead ? t('Önünüzde {n} misafir var. Masanız hazır olunca burada görürsünüz.', { n: r.queue.ahead }) : t('Sıradaki misafir sizsiniz. Masanız hazır olunca burada görürsünüz.') }
+    : r && {
     PENDING: { severity: 'info' as const, text: t('İsteğiniz işletmeye ulaştı, onay bekliyor. Onaylanınca bu sayfada görürsünüz.') },
     CONFIRMED: { severity: 'success' as const, text: t('Rezervasyonunuz onaylandı. Sizi bekliyoruz.') },
     SEATED: { severity: 'success' as const, text: t('Hoş geldiniz, afiyet olsun.') },
@@ -236,15 +242,15 @@ export function RezervasyonIstekPage() {
     CLOSED: { severity: 'info' as const, text: t('Bu rezervasyon kapandı.') },
   }[r.status];
   return (
-    <AuthShell title={t('Rezervasyonunuz')} subtitle={r ? placeOf(r) : undefined} wide>
+    <AuthShell title={line ? t('Sıranız') : t('Rezervasyonunuz')} subtitle={r ? placeOf(r) : undefined} wide>
       {q.isPending && <Loading />}
       {q.error && !r && <Alert severity="error">{errorText(q.error)}</Alert>}
       {r && status && (
         <Stack spacing={2}>
-          <Typography variant="h6" component="p">{fmtLongDay(noon(r.day))} · {r.time} · {t('{n} kişi', { n: r.partySize })}</Typography>
+          <Typography variant="h6" component="p">{!line && `${fmtLongDay(noon(r.day))} · ${r.time} · `}{t('{n} kişi', { n: r.partySize })}</Typography>
           <Alert severity={status.severity} role="status">{status.text}</Alert>
           {r.emailUpdates && r.canCancel && <Typography variant="body2" color="text.secondary">{t('Bu rezervasyonun haberleri e-postanıza da gelir.')}</Typography>}
-          {r.status === 'CONFIRMED' && r.canCancel && r.emailUpdates !== undefined && <Button href={`${API_BASE}${path}/takvim.ics`} variant="outlined" sx={{ alignSelf: 'flex-start' }}>{t('Takvime ekle')}</Button>}
+          {r.status === 'CONFIRMED' && r.canCancel && !line && r.emailUpdates !== undefined && <Button href={`${API_BASE}${path}/takvim.ics`} variant="outlined" sx={{ alignSelf: 'flex-start' }}>{t('Takvime ekle')}</Button>}
           {r.phone && <Call phone={r.phone} />}
           {r.canChange && r.page && (changing
             ? <ChangeForm path={path} request={r} onDone={(x) => { cache.setQueryData(key, x); setChanging(false); }} onCancel={() => setChanging(false)}
@@ -258,15 +264,15 @@ export function RezervasyonIstekPage() {
               {r.review.comment && <Typography sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{r.review.comment}</Typography>}
             </Box>
           )}
-          {r.canCancel && <Typography variant="body2" color="text.secondary">{r.canChange ? t('Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler, değiştirir ya da iptal edersiniz.') : t('Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler ya da iptal edersiniz.')}</Typography>}
+          {r.canCancel && <Typography variant="body2" color="text.secondary">{line ? t('Bu sayfayı açık tutun; kendiliğinden yenilenir. Yanlışlıkla kapatırsanız aynı bağlantıdan yeniden açın.') : r.canChange ? t('Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler, değiştirir ya da iptal edersiniz.') : t('Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler ya da iptal edersiniz.')}</Typography>}
           {fixed && r.canCancel && <Alert severity="error">{errorText(fixed)}</Alert>}
           {cancel.error && <Alert severity="error">{errorText(cancel.error)}</Alert>}
-          {r.canCancel && !asking && !changing && <Button color="error" sx={{ alignSelf: 'flex-start' }} onClick={() => setAsking(true)}>{t('Rezervasyonu iptal et')}</Button>}
+          {r.canCancel && !asking && !changing && <Button color="error" sx={{ alignSelf: 'flex-start' }} onClick={() => setAsking(true)}>{line ? t('Sıradan çık') : t('Rezervasyonu iptal et')}</Button>}
           {r.canCancel && asking && !changing && (
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" role="group" aria-label={t('Rezervasyon iptal edilsin mi?')}>
-              <Typography>{t('Rezervasyon iptal edilsin mi?')}</Typography>
-              <Button color="error" variant="contained" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{t('Evet, iptal et')}</Button>
-              <Button disabled={cancel.isPending} onClick={() => setAsking(false)}>{t('Vazgeç')}</Button>
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" role="group" aria-label={line ? t('Sıradan çıkmak istiyor musunuz?') : t('Rezervasyon iptal edilsin mi?')}>
+              <Typography>{line ? t('Sıradan çıkmak istiyor musunuz?') : t('Rezervasyon iptal edilsin mi?')}</Typography>
+              <Button color="error" variant="contained" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{line ? t('Evet, sıradan çık') : t('Evet, iptal et')}</Button>
+              <Button disabled={cancel.isPending} onClick={() => setAsking(false)}>{line ? t('Sırada kal') : t('Vazgeç')}</Button>
             </Stack>
           )}
         </Stack>

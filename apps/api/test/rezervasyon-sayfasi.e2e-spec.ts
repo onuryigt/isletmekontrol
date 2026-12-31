@@ -56,6 +56,37 @@ describe('internetten rezervasyon', () => {
     await app?.close();
   });
 
+  it('bekleme listesindeki misafir sırasını ve masasının hazır olduğunu kendi sayfasında görür; internet sayfası kapalıyken de açılır', async () => {
+    const add = async (name: string) => (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name, partySize: 2, status: 'WAITING' }).expect(201)).body;
+    const at = async (r: { guestUrl: string }) => (await web().get('/public/rezervasyon/istek/' + r.guestUrl.split('/').pop()).expect(200)).body;
+    const act = async (r: { id: string }, what: string, body: object = {}) => {
+      const { version } = (await api(manager, A).get(`${panel()}/${r.id}`).expect(200)).body;
+      return (await api(manager, A).post(`${panel()}/${r.id}/${what}`).send({ clientRequestId: randomUUID(), version, ...body }).expect(200)).body;
+    };
+    const [a, b, c] = [await add('Bir'), await add('İki'), await add('Üç')];
+    expect(a).toMatchObject({ queued: true, guestUrl: expect.stringContaining('/rezervasyon/istek/') });
+    expect(await at(a)).toMatchObject({ status: 'PENDING', queue: { ahead: 0 }, canCancel: true, canChange: false });
+    expect(await at(c)).toMatchObject({ queue: { ahead: 2 } });
+    expect(JSON.stringify(await at(c))).not.toMatch(/Bir|İki/);
+    // Dünden kalan kayıt sırada sayılmaz; kendi sayfası kapandığını yazar.
+    await db.query(`UPDATE pos_reservations SET created_at = created_at - interval '1 day', starts_at = starts_at - interval '1 day', ends_at = ends_at - interval '1 day' WHERE id = $1`, [a.id]);
+    expect(await at(c)).toMatchObject({ queue: { ahead: 1 } });
+    expect(await at(a)).toMatchObject({ status: 'CLOSED', canCancel: false });
+    expect(await at(a)).not.toHaveProperty('queue');
+    // Vazgeçen misafir sıradan çıkar, arkasındaki ilerler.
+    expect((await web().post(`/public/rezervasyon/istek/${b.guestUrl.split('/').pop()}/cancel`).send({}).expect(200)).body).toMatchObject({ status: 'CANCELLED', canCancel: false });
+    expect(await at(c)).toMatchObject({ queue: { ahead: 0 } });
+    // Masa verilince sayfa masasını yazar; başka güne çevrilen kayıt sıradan bir rezervasyondur.
+    expect(await act(c, 'confirm', { tableIds: [T.M1] })).toMatchObject({ status: 'CONFIRMED', queued: true });
+    expect(await at(c)).toMatchObject({ status: 'CONFIRMED', tableReady: { name: 'M1' }, canCancel: true });
+    await act(c, 'cancel');
+    const d = await add('Dört');
+    await act(d, 'confirm', { day: DAY, time: '19:00' });
+    expect(await at(d)).toMatchObject({ status: 'CONFIRMED', day: DAY });
+    expect(await at(d)).not.toHaveProperty('tableReady');
+    await act(d, 'cancel');
+  });
+
   it('sayfa kapalı gelir; yalnız satış ekranını yöneten açar', async () => {
     settings = (await api(lead, A).get(panel() + '/page').expect(200)).body;
     expect(settings).toMatchObject({ enabled: false, version: 0, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, tables: 2, canEdit: false });

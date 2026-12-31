@@ -53,7 +53,8 @@ Ekran bu alanlar yokken "bilgi gizli" gibi bir şey yazmamalıdır.
 - `tableRemoved`: ayrılan masalardan biri salon planından kaldırıldı. Başka masa verin (bölüm 5).
 - `seatsShort`: masaların sandalyesi kişi sayısına yetmiyor. Yalnız uyarıdır, kayıt engellenmez.
 - `late`: saatinden 15 dakika geçti, gelmedi. "Gelmedi" kendiliğinden işaretlenmez.
-- `guestUrl`: internetten isteyen misafirin kendi sayfası (durum, iptal); telefonla alınan kayıtta `null`. Panel onay, sıra, ret ve yorum iletisini bu bağlantılarla personelin WhatsApp yazışmasına hazır koyar; gönderen personeldir.
+- `queued`: bekleme listesinden geldi; masası verildikten sonra da kalır.
+- `guestUrl`: internetten isteyenin ve bekleme listesindeki misafirin kendi sayfası (durum, sıra, iptal); telefonla alınan kayıtta `null`. Panel onay, sıra, ret ve yorum iletisini bu bağlantılarla personelin WhatsApp yazışmasına hazır koyar; gönderen personeldir.
 - `tableBusy`: saatine 30 dakikadan az kaldı (ya da geçti) ama masasında açık adisyon var.
 
 ## 3. Uçlar
@@ -215,7 +216,7 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 | `GET P/:token` | `{ businessName, branchName, phone, address, timezone, today, lastDay, closedDays, maxParty, note, acceptsEmail? }` |
 | `GET P/:token/slots?day=&partySize=` | `{ day, times: ["19:00", …] }` |
 | `POST P/:token` `{ clientRequestId, day, time, partySize, name, phone, note?, email? }` | istek |
-| `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel, canChange, page?, emailUpdates, canReview, review }` |
+| `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel, canChange, page?, queue?, tableReady?, emailUpdates, canReview, review }` |
 | `GET P/istek/:ref/takvim.ics` | onaylanan rezervasyonun takvim dosyası; öteki durumlarda `409 RESERVATION_STATE` |
 | `GET P/istek/:ref/slots?day=&partySize=` | `{ day, times }`; değiştirilen rezervasyonun kendi masası boş sayılır |
 | `POST P/istek/:ref/change` `{ day, time, partySize }` | istek. Aynı saatte daha az kişi onayı bozmaz. Öteki değişiklik kaydı `PENDING` yapar, masasını boşaltır ve personele haber verir. Aynı değerler yeniden gelirse bir şey yazılmaz. `canChange` yoksa ya da `false` ise `409 RESERVATION_STATE`; `page` boş günlerin okunduğu sayfanın anahtarıdır |
@@ -225,6 +226,7 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 - **Sızdırmama:** yanıtta masa adı, müşteri kartı ve engel yoktur; engelli misafir de aynı yanıtı alır, izinli personel listede görür. "Gelmedi" misafire `CLOSED` görünür.
 - **Sınırlar:** bir telefonun en çok 3, şubenin en çok 100 bekleyen internet isteği olur (`409 RESERVATION_TOO_MANY`). Adres ve telefon başına istek hızı da sınırlıdır.
 - **Kapanınca:** ayar, modül, şube kuralı ya da abonelik kapalıysa `403 RESERVATION_PAGE_CLOSED`. Daha önce istek bırakan misafir kendi isteğini yine görür ve iptal eder.
+- **Sıra:** bekleme listesindeki misafirin sayfasında `queue: { ahead }` (o günün listesinde önünde kaç kayıt var), masası verilince `tableReady: { name }` gelir. Süre tahmini yapılmaz, başkasının adı söylenmez. `status` eski sayfa için `PENDING` kalır; önceki günden kalan kayıt `CLOSED` yazar. İnternet sayfası kapalı olsa da açılır; bağlantıyı personel WhatsApp yazışmasından gönderir. Başka güne çevrilen kayıt sıradan rezervasyon gibi görünür.
 - **Ziyaret sonrası yorum:** misafir oturtulduktan sonra 30 gün boyunca kendi bağlantısından bir kez puan ve yorum bırakır (`canReview`). Aynı istek yeniden gelirse kayıtlı yorum döner. Personel kaydında `review: { stars, comment, at }`; yorum yoksa `reviewUrl` misafire gönderilecek bağlantıdır (telefonla alınan kayıtta da vardır, ziyaretten önce açılmaz: `404`). Misafir kartı silinince yorum metni silinir, puan sayı olarak kalır. Sayfa kapansa da eski ziyaretin yorumu yazılır.
 - **E-posta (isteğe bağlı):** sunucuda e-posta gönderimi kurulu ve zamanlayıcı açıksa (`POS_TILL_WARN_INTERVAL_MINUTES`, kasa uyarılarıyla ortak) sayfa `acceptsEmail: true` döner ve adres sorulur; kurulu değilse alan gelmez, gönderilen adres saklanmaz. Bu aralıkla duruma bakılır ve misafire, isteği bıraktığı dilde yazılır: onay, işletmenin reddi ya da iptali, onaydan sonra gün, saat ya da kişi değişikliği, başlangıca 24 saat kala hatırlatma. Son 24 saatte onaylanan rezervasyona ayrıca hatırlatma gitmez; misafirin kendi iptali, masa ve not değişikliği yazılmaz. Onay ve değişiklikte takvim dosyası eklidir. Gönderilemeyen e-posta 1, 5, 30 ve 120 dakika sonra yeniden denenir. Misafirin yazdığı ad ve not e-postaya girmez (adres başkasının olabilir). Adres şifreli durur, personele gösterilmez; ziyaretten bir gün sonra ve misafir silinince silinir.
 - **Bildirim:** yeni istek, misafirin iptali ve ziyaret puanı (yorum metni yazılmaz), `POS_RESERVATION` izni olanlara gider ("Rezervasyon istekleri" başlığından kapatılır). Telefon yazılmaz.

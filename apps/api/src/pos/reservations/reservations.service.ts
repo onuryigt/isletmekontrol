@@ -41,6 +41,8 @@ export interface Desk extends BranchScope {
 const INCLUDE = { tables: { orderBy: { sortOrder: 'asc' as const }, select: { tableId: true, table: { select: { id: true, name: true, seats: true, archivedAt: true, area: { select: { archivedAt: true } } } } } }, customer: true } satisfies Prisma.PosReservationInclude;
 type Row = Prisma.PosReservationGetPayload<{ include: typeof INCLUDE }>;
 /** SEATED satırının adisyona göre durumu: açık SEATED, ödenmiş COMPLETED, iptal TICKET_CANCELLED. */
+/** İşaret gelmeden önce sıraya yazılan kayıtta yalnız durum bilinir. */
+export const waited = (r: { queued: boolean; status: string }) => r.queued || r.status === 'WAITING';
 type Status = 'PENDING' | 'WAITING' | 'CONFIRMED' | 'SEATED' | 'COMPLETED' | 'TICKET_CANCELLED' | 'CANCELLED' | 'REJECTED' | 'NO_SHOW';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -120,8 +122,9 @@ export class ReservationsService {
         review: reviewOf(r),
         /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boş. */
         reviewUrl: (status === 'SEATED' || status === 'COMPLETED') && canReview(r, now) ? requestUrl(s.accountId, r.id) : null,
-        /** İnternetten isteyen misafirin kendi sayfası (durum, iptal). Telefonla alınan kayıtta ziyaretten önce açılmadığı için boş. */
-        guestUrl: r.online && !veiled ? requestUrl(s.accountId, r.id) : null,
+        queued: waited(r),
+        /** İnternetten isteyenin ve bekleme listesindeki misafirin kendi sayfası (durum, sıra, iptal). Telefonla alınan kayıtta ziyaretten önce açılmadığı için boş. */
+        guestUrl: (r.online || waited(r)) && !veiled ? requestUrl(s.accountId, r.id) : null,
         ticket: ticket ? { id: ticket.id, number: ticket.number, status: ticket.status } : null,
         guest: r.customerId ? guests.get(r.customerId)! : null,
         seatedAt: r.seatedAt, createdAt: r.createdAt, createdByName: r.createdByName, updatedByName: veiled ? null : r.updatedByName,
@@ -223,7 +226,7 @@ export class ReservationsService {
     const tables = await this.hold(tx, s, dto.tableIds ?? []);
     if (status === 'CONFIRMED') await assertFree(tx, s, tables, startsAt, endsAt);
     const id = randomUUID();
-    await tx.posReservation.create({ data: { id, accountId: s.accountId, branchId: s.branchId, requestId: dto.clientRequestId, status, customerId: guest?.id ?? null, customerSetAt: guest ? now : null, name: dto.name, partySize: dto.partySize, startsAt, endsAt, note: dto.note || null, createdByName: s.name, online: !!s.online } });
+    await tx.posReservation.create({ data: { id, accountId: s.accountId, branchId: s.branchId, requestId: dto.clientRequestId, status, queued: status === 'WAITING', customerId: guest?.id ?? null, customerSetAt: guest ? now : null, name: dto.name, partySize: dto.partySize, startsAt, endsAt, note: dto.note || null, createdByName: s.name, online: !!s.online } });
     await this.assign(tx, s, id, tables.map((t) => t.id));
     await this.log(tx, s, 'pos.reservation_created', id, { status, partySize: dto.partySize, tables: tables.length });
     return this.one(tx, s, id);

@@ -30,9 +30,9 @@ import { pageToken, pageUrl, readPage, readRequest, requestToken, requestUrl } f
 import { slotMinutes } from './online-slots';
 import { canMail, reservationIcs, sealEmail, stateKey, type Visit } from './reservation-mail';
 import type { ChangeRequestDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto } from './reservations.dto';
-import { type Desk, ReservationsService } from './reservations.service';
+import { type Desk, ReservationsService, waited } from './reservations.service';
 import { canReview, reviewOf } from './review';
-import { OCCUPIED_WARNING, plus, startOf } from './time';
+import { businessDayOf, dayRange, OCCUPIED_WARNING, plus, startOf } from './time';
 
 type Rules = Pick<PosReservationPage, 'enabled' | 'stepMinutes' | 'noticeMinutes' | 'daysAhead' | 'maxParty' | 'durationMinutes' | 'lastMinutes' | 'phone' | 'note' | 'version'>;
 const DEFAULTS: Rules = { enabled: false, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, phone: null, note: null, version: 0 };
@@ -237,15 +237,35 @@ export class OnlineReservationsService {
     });
   }
 
+  /**
+   * Bekleme listesindeki misafirin sırası: önünde kaç kayıt var. Masa verilince sıranın yerine masanın adı gelir.
+   * Süre tahmini yapılmaz, başkasının adı ve kişi sayısı söylenmez. Önceki günden kalan kayıt kapanmış sayılır.
+   */
+  private async line(tx: Tx, s: Desk, r: PosReservation & { tables: { table: { name: string; archivedAt: Date | null } }[] }): Promise<{ live: boolean; over: boolean; shown: { queue?: { ahead: number }; tableReady?: { name: string } } }> {
+    const none = { live: false, over: false, shown: {} };
+    if (!waited(r) || !['WAITING', 'CONFIRMED'].includes(r.status)) return none;
+    const now = new Date();
+    const { from, to } = dayRange(businessDayOf(now, s.timezone, s.dayShift), s.timezone, s.dayShift);
+    if (r.status === 'WAITING') {
+      if (r.startsAt < from) return { ...none, over: true };
+      const ahead = await tx.posReservation.count({ where: { branchId: s.branchId, status: 'WAITING', startsAt: { gte: from, lt: to }, OR: [{ createdAt: { lt: r.createdAt } }, { createdAt: r.createdAt, id: { lt: r.id } }] } });
+      return { live: true, over: false, shown: { queue: { ahead } } };
+    }
+    const name = r.tables.filter((x) => !x.table.archivedAt).map((x) => x.table.name).join(' + ');
+    return name && r.startsAt <= now && r.endsAt > now ? { live: true, over: false, shown: { tableReady: { name } } } : none;
+  }
+
   /** Misafirin kendi isteği. Gelmedi işareti ve kapanış nedeni söylenmez. */
   private async own(tx: Tx, shop: Shop, id: string) {
     const { desk: s, rules, businessName, branchName } = shop;
-    const r = await tx.posReservation.findUniqueOrThrow({ where: { id }, include: { mail: { select: { reservationId: true } } } });
+    const r = await tx.posReservation.findUniqueOrThrow({ where: { id }, include: { mail: { select: { reservationId: true } }, tables: { orderBy: { sortOrder: 'asc' }, select: { table: { select: { name: true, archivedAt: true } } } } } });
+    const line = await this.line(tx, s, r);
     const at = localClock(r.startsAt, s.timezone);
-    const status = r.status === 'NO_SHOW' ? 'CLOSED' : r.status === 'WAITING' ? 'PENDING' : r.status;
+    const status = r.status === 'NO_SHOW' || line.over ? 'CLOSED' : r.status === 'WAITING' ? 'PENDING' : r.status;
     const ahead = r.startsAt > new Date();
     return { ref: requestToken(s.accountId, id), status, day: at.day, time: formatHm(at.minute), partySize: r.partySize, businessName, branchName, phone: rules.phone,
-      canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && ahead,
+      canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && (ahead || line.live),
+      ...line.shown,
       /** Gün, saat ya da kişi sayısı buradan değişir; `page` boş günleri veren sayfadır. */
       ...(r.online && ['PENDING', 'CONFIRMED'].includes(r.status) && ahead && await this.isOpen(tx, shop) ? { canChange: true, page: pageToken(s.accountId, s.branchId) } : { canChange: false }),
       emailUpdates: !!r.mail && canMail(this.mail),
@@ -254,7 +274,7 @@ export class OnlineReservationsService {
   private onRequest<T>(ref: string, fn: (tx: Tx, shop: Shop, id: string) => Promise<T>) {
     const { accountId, reservationId } = readRequest(ref);
     return this.db.run({ accountId }, async (tx) => {
-      const row = await tx.posReservation.findFirst({ where: { id: reservationId, OR: [{ online: true }, { status: 'SEATED' }] }, select: { branchId: true } });
+      const row = await tx.posReservation.findFirst({ where: { id: reservationId, OR: [{ online: true }, { queued: true }, { status: { in: ['SEATED', 'WAITING'] } }] }, select: { branchId: true } });
       if (!row) throw new NotFoundException({ statusCode: 404, code: 'RESERVATION_NOT_FOUND', message: tmsg('Rezervasyon bulunamadı.') });
       return fn(tx, await this.shop(tx, accountId, row.branchId), reservationId);
     }, { timeoutMs: 20_000 });
