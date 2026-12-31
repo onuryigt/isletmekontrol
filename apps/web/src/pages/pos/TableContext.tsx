@@ -8,7 +8,7 @@ import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import { Alert, Box, Button, Chip, Stack } from '@mui/material';
 
 import { useLanguage } from './terminalLanguage';
-import { fillWords } from './terminalWords';
+import { fillWords } from './terminalDictionary';
 import { useDs } from '../../design/ds';
 import type { DesignTokens } from '../../design/tokens';
 import type { Ticket } from '../../lib/pos';

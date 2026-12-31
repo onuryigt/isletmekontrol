@@ -1,4 +1,4 @@
-import { fillWords } from '../terminalWords';
+import { fillWords } from '../terminalDictionary';
 import { ReopenDay } from './ReopenDay';
 import { cashDenominations } from '../../../lib/cashDenominations';
 import { countCurrencies, currencies, CurrencyInputs } from './ForeignCount';

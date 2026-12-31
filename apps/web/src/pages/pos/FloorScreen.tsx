@@ -71,7 +71,7 @@ export interface FloorMoves {
 type DropMark = 'MOVE_TABLE' | 'MERGE' | 'BAD';
 
 import { terminalDuration, useLanguage } from './terminalLanguage';
-import { fillWords } from './terminalWords';
+import { fillWords } from './terminalDictionary';
 
 export const PendingTickets = createContext<ReadonlySet<string>>(new Set());
 

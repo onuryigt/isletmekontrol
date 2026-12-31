@@ -1,5 +1,6 @@
 import { additionalText, isAdditionalLocale, type AdditionalLocale } from './terminalAdditional';
 import { dailyText } from './terminalDaily';
+import { registerWords } from './terminalDictionary';
 import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
@@ -918,8 +919,6 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Other registers cannot see it. Take the payment on this one.": ["Andere kassa's zien dit niet. Reken af op deze kassa.", "Другие кассы этого не видят. Примите оплату на этой кассе.", "Boshqa kassalarda ko‘rinmaydi. To‘lovni shu kassada oling.", "Inne kasy tego nie widzą. Przyjmij płatność w tej kasie.", "Celelalte case nu văd acest lucru. Încasează la această casă.", "Druge kase ovo ne vide. Naplatite na ovoj kasi."],
 };
 /** `{ad}` yerlerini doldurur. */
-export const fillWords = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (all, k: string) => vars[k] ?? all);
-
 export function translate(language: PosLanguage | AdditionalLocale, tr: string, english: string): string {
   if (language === 'tr') return tr;
   if (language === 'en') return english;
@@ -929,3 +928,5 @@ export function translate(language: PosLanguage | AdditionalLocale, tr: string, 
   const index = { nl: 0, ru: 1, uz: 2, pl: 3, ro: 4, sr: 5 }[language];
   return words[english]?.[index] ?? dailyText(language, english) ?? tr;
 }
+
+registerWords(translate);

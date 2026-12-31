@@ -6,7 +6,7 @@ import { paymentProof, transferredPaymentProof } from './paymentProof';
 import { externalRecord, type RecordOptions, recordTaken } from './externalReview';
 import { consistentBalance, ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
 import type { CloudResult } from './hub/protocol';
-import { fillWords } from '../terminalWords';
+import { fillWords } from '../terminalDictionary';
 import { openingService, trackPriceLifetime, type PriceRules } from '../automaticPricing';
 /**
  * POS-10a: çevrimdışı çalışmanın parçalarını bir araya getirir (çerçeveden

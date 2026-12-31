@@ -1,5 +1,5 @@
 /**
- * Yönetici ana sayfası açılırken kasa ekranının parçaları inmez. Kasanın on iki dilli sözlüğü tek
+ * Yönetici sayfaları, QR menü ve üye uygulaması açılırken kasa ekranının parçaları inmez. Kasanın on iki dilli sözlüğü tek
  * başına sayfanın öteki bütün dosyalarına yakın büyüktür; bir içe aktarma satırı onu geri getirebilir.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -29,7 +29,8 @@ function pathTo(entry: string, target: string): string[] | null {
   return null;
 }
 
-it.each(['main.tsx', 'pages/panel/PanelLayout.tsx', 'pages/panel/OverviewPage.tsx', 'pages/staff/StaffHome.tsx'])('%s kasa sözlüğünü indirmez', (entry) => {
+it.each(['main.tsx', 'pages/panel/PanelLayout.tsx', 'pages/panel/OverviewPage.tsx', 'pages/staff/StaffHome.tsx', 'pages/panel/ReceiptsPage.tsx', 'pages/panel/sales-reports/SalesReportPage.tsx',
+  'pages/panel/finance/CashClosingPage.tsx', 'pages/panel/pos/PosSettingsPage.tsx', 'pages/pos/drawer/Panel.tsx', 'pages/pos/delivery/MobileMenu.tsx', 'pages/pos/MemberAppPage.tsx'])('%s kasa sözlüğünü indirmez', (entry) => {
   expect(pathTo(entry, 'pages/pos/terminalWords.ts')).toBeNull();
 });
 
