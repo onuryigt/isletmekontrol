@@ -34,6 +34,7 @@ const sozluk: Record<string, string> = {
   "Arşivlenmiş kategori seçilemez.": "Нельзя выбрать архивную категорию.",
   "Arşivlenmiş kategoriye gider yazılamaz.": "Нельзя записать расход в архивную категорию.",
   "Arşivlenmiş sabit maliyet düzenlenemez. Önce geri alın.": "Архивные постоянные затраты нельзя изменить. Сначала восстановите их.",
+  "Bu sabit maliyetin tutarı bu arada değişti. Yeni tutarı kontrol edip yeniden deneyin.": "Сумма этого постоянного расхода за это время изменилась. Проверьте новую сумму и попробуйте снова.",
   "Arşivlenmiş stok kartına eşlenemez.": "Нельзя сопоставить с архивной складской карточкой.",
   "Arşivlenmiş şubeye kayıt girilemez.": "Нельзя вносить записи в архивный филиал.",
   "Asıl faturadan açılan iadenin bağı kaldırılamaz; iadeyi iptal edin ya da silin.": "Нельзя снять привязку возврата, открытого из исходного счёта; отмените или удалите возврат.",

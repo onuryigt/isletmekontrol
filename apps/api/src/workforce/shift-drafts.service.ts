@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
 import type { ShiftSource } from '@prisma/client';
@@ -12,13 +14,15 @@ import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { openShiftAudience } from '../notifications/recipients';
-import { addDays, localParts } from './availability';
+import { addDays, isoWeekday, localParts } from './availability';
 import { DAY } from './dates';
 import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
 import { replyText } from '../i18n/label-text';
+import { staffingGapsIn } from './planning.service';
 import { parseShiftTimes } from './shift-rules';
+import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { isMonday } from './shift-template';
-import { CopyWeekToDraftDto, CreateShiftDraftDto, ListShiftDraftsDto, ShiftDraftRangeDto, UpdateShiftDraftDto } from './shift-drafts.dto';
+import { ApproveShiftDraftsDto, CopyWeekToDraftDto, CreateShiftDraftDto, ListShiftDraftsDto, ShiftDraftRangeDto, UpdateShiftDraftDto } from './shift-drafts.dto';
 import { assertCoversBranch, branchTimeZone, loadBranch, loadShiftMember, workplacesOf, worksAt } from './workplace';
 
 /** Bir seferde bakılan en uzun aralık (gün). */
@@ -84,17 +88,31 @@ export interface SkippedDraft {
   reason: string;
 }
 
+/** Yayınlanan ama uyarısı olan taslak. */
+export interface WarnedDraft extends Omit<SkippedDraft, 'reason'> {
+  issues: { kind: string; severity: string; message: string }[];
+}
+
+/** Önizleme bitti: işlem bilerek geri alınır. */
+class RolledBack extends Error {}
+
+/** Taslaklar tek tek denetlenir: kalabalık haftada varsayılan süre yetmez. */
+const APPROVE_TIMEOUT_MS = 20_000;
+
 /**
  * Taslak vardiyalar. Yönetici (SHIFT_MANAGE) haftayı taslak olarak kurar;
  * "Tümünü onayla" engeli olmayan her taslağı gerçek vardiyaya çevirir ve
  * kişiye tek bildirimle haber verir. Engeli çıkan taslak nedeniyle birlikte
  * taslakta kalır. Taslak, personelin görebildiği hiçbir yerde görünmez.
  */
+const stampOf = (drafts: { id: string; updatedAt: Date }[]) => createHash('sha256').update(drafts.map((d) => `${d.id}|${d.updatedAt.toISOString()}`).sort().join()).digest('hex').slice(0, 24);
+
 @Injectable()
 export class ShiftDraftsService {
   constructor(
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly weeks: ShiftWeekSummaryService,
   ) {}
 
   private async branch(tx: Tx, access: Access, branchId: string): Promise<Branch> {
@@ -241,80 +259,12 @@ export class ShiftDraftsService {
    * taslak açık vardiya olarak yayınlanır (şablonun "Hemen yayınla"sı gibi
    * bildirimsiz); başlangıcı geçmişse atlanır.
    */
-  async approve(access: Access, dto: ShiftDraftRangeDto) {
-    const { from, to } = range(dto);
+  async approve(access: Access, dto: ApproveShiftDraftsDto) {
     return this.db.run(access, async (tx) => {
       const branch = await this.branch(tx, access, dto.branchId);
+      const { drafts, skipped, published, warned, openShifts } = await this.publish(tx, access, branch, dto);
+      const warnings = warned.reduce((n, w) => n + w.issues.length, 0);
       const tz = branchTimeZone(branch);
-      const drafts = await withNames(
-        tx,
-        await tx.shiftDraft.findMany({
-          where: { branchId: branch.id, startsAt: { lt: to }, endsAt: { gt: from } },
-          orderBy: { startsAt: 'asc' },
-          take: MAX_DRAFTS,
-        }),
-      );
-      const skipped: SkippedDraft[] = [];
-      const published = new Map<string, { startsAt: Date; endsAt: Date }[]>();
-      let warnings = 0;
-      let openShifts = 0;
-      const now = Date.now();
-      await lockRows(tx, 'memberships', drafts.flatMap((d) => d.membershipId ?? []));
-      for (const d of drafts) {
-        const skip = (reason: string) =>
-          skipped.push({ id: d.id, membershipId: d.membershipId, personName: d.personName, startsAt: d.startsAt, endsAt: d.endsAt, reason: replyText(reason) });
-        if (!d.membershipId) {
-          if (d.startsAt.getTime() <= now) {
-            skip('Başlangıcı geçmiş atanmamış taslak açık vardiya olarak yayınlanamaz; kişi atayın ya da silin.');
-            continue;
-          }
-          await tx.openShift.create({
-            data: { accountId: access.accountId, branchId: branch.id, startsAt: d.startsAt, endsAt: d.endsAt, note: d.note, createdById: access.userId },
-          });
-          await tx.shiftDraft.delete({ where: { id: d.id } });
-          openShifts++;
-          continue;
-        }
-        const member = await tx.membership.findUnique({ where: { id: d.membershipId }, select: { status: true, shiftEnabled: true } });
-        if (!member || member.status !== 'ACTIVE') {
-          skip('Kişi artık etkin değil.');
-          continue;
-        }
-        if (!member.shiftEnabled) {
-          skip('Kişinin mesaisi kapalı.');
-          continue;
-        }
-        if (!worksAt(await workplacesOf(tx, d.membershipId), branch.id)) {
-          skip('Kişi artık bu şubede çalışmıyor.');
-          continue;
-        }
-        // Daha önce onaylanan taslaklar da artık vardiya: aralarındaki çakışma burada yakalanır.
-        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch, [], d.stationId)).get(d.membershipId)!;
-        const blocks = blockingIssues(found.issues);
-        if (blocks.length) {
-          skip(blocks[0].message);
-          continue;
-        }
-        warnings += warningIssues(found.issues).length;
-        await tx.shift.create({
-          data: {
-            accountId: access.accountId,
-            branchId: branch.id,
-            membershipId: d.membershipId,
-            startsAt: d.startsAt,
-            endsAt: d.endsAt,
-            note: d.note,
-            stationId: d.stationId,
-            source: d.source,
-            ...(d.source ? { proposedById: d.createdById, approvedById: access.userId } : {}),
-            createdById: access.userId,
-          },
-        });
-        await tx.shiftDraft.delete({ where: { id: d.id } });
-        const list = published.get(d.membershipId) ?? [];
-        list.push({ startsAt: d.startsAt, endsAt: d.endsAt });
-        published.set(d.membershipId, list);
-      }
       for (const [membershipId, shifts] of published) {
         await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_ASSIGNED',
@@ -344,7 +294,143 @@ export class ShiftDraftsService {
         });
       }
       return { approved, skipped, warnings, people: published.size, openShifts };
+    }, { timeoutMs: APPROVE_TIMEOUT_MS });
+  }
+
+  /**
+   * Onaylanırsa ne olur: aynı onay işlem içinde yapılır, sonucu okunur ve
+   * bütünüyle geri alınır. Böylece önizleme ile onay hiçbir kuralda ayrışmaz;
+   * bildirim gitmez, kayıt kalmaz.
+   */
+  async previewApprove(access: Access, dto: ApproveShiftDraftsDto) {
+    const done = new RolledBack();
+    let out: Awaited<ReturnType<typeof this.previewIn>> | undefined;
+    await this.db.run(access, async (tx) => {
+      out = await this.previewIn(tx, access, dto);
+      throw done;
+    }, { timeoutMs: APPROVE_TIMEOUT_MS }).catch((e) => {
+      if (e !== done) throw e;
     });
+    return out!;
+  }
+
+  private async previewIn(tx: Tx, access: Access, dto: ApproveShiftDraftsDto) {
+    const branch = await this.branch(tx, access, dto.branchId);
+    // Aralığın ortası: cihazın saati şubeninkinden ilerideyse başlangıç bir önceki haftaya düşer.
+    const { from, to } = range(dto);
+    const day = localParts(new Date((from.getTime() + to.getTime()) / 2), branchTimeZone(branch)).day;
+    const weekStart = addDays(day, 1 - isoWeekday(day));
+    const read = async () => ({ week: await this.weeks.summaryIn(tx, access, { branchId: branch.id, weekStart }), gaps: await staffingGapsIn(tx, branch, weekStart) });
+    const before = await read();
+    const { drafts, skipped, published, warned, openShifts, sources } = await this.publish(tx, access, branch, dto);
+    const after = await read();
+    const minutes = (list: { startsAt: Date; endsAt: Date }[]) => list.reduce((n, s) => n + Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000), 0);
+    const names = new Map(drafts.map((d) => [d.membershipId, d.personName]));
+    const today = localParts(new Date(), branchTimeZone(branch)).day;
+    return {
+      weekStart,
+      draftIds: drafts.map((d) => d.id),
+      /** Taslakların o anki hâli; onayla geri gelir. */
+      stamp: stampOf(drafts),
+      shifts: drafts.length - skipped.length - openShifts,
+      openShifts,
+      people: [...published].map(([membershipId, list]) => ({ membershipId, personName: names.get(membershipId) ?? '', shifts: list.length, minutes: minutes(list) })).sort((a, b) => a.personName.localeCompare(b.personName, 'tr')),
+      sources,
+      skipped,
+      warned,
+      before: before.week.totals,
+      /** Onaydan sonraki hafta; `GET /shifts/week-summary` ile aynı biçim. */
+      after: after.week,
+      /** Onaydan sonra da en az kişi sayısının altında kalan saatler. */
+      gaps: after.gaps.items.filter((g) => g.kind === 'UNDER' && g.day >= today).map((g) => ({
+        day: g.day,
+        start: g.start,
+        end: g.end,
+        required: g.required,
+        before: before.gaps.items.find((b) => b.kind === 'UNDER' && b.ruleId === g.ruleId && b.day === g.day)?.planned ?? g.required,
+        planned: g.planned,
+      })),
+    };
+  }
+
+  /** Taslakları sırayla vardiyaya çevirir; engeli çıkan taslak nedeniyle taslakta kalır. Bildirim ve denetim kaydını çağıran yapar. */
+  private async publish(tx: Tx, access: Access, branch: Branch, dto: ApproveShiftDraftsDto) {
+    const { from, to } = range(dto);
+    const drafts = await withNames(
+      tx,
+      await tx.shiftDraft.findMany({
+        where: { branchId: branch.id, startsAt: { lt: to }, endsAt: { gt: from }, ...(dto.draftIds ? { id: { in: dto.draftIds } } : {}) },
+        orderBy: { startsAt: 'asc' },
+        take: MAX_DRAFTS,
+      }),
+    );
+    if (dto.stamp && dto.stamp !== stampOf(drafts)) throw new ConflictException({ statusCode: 409, code: 'DRAFTS_CHANGED', message: 'Taslaklar bu arada değişti. Yenilenen özete bakıp yeniden onaylayın.' });
+    const skipped: SkippedDraft[] = [];
+    const published = new Map<string, { startsAt: Date; endsAt: Date }[]>();
+    const warned: WarnedDraft[] = [];
+    const sources: Partial<Record<ShiftSource, number>> = {};
+    let openShifts = 0;
+    const now = Date.now();
+    await lockRows(tx, 'memberships', drafts.flatMap((d) => d.membershipId ?? []));
+    for (const d of drafts) {
+      const skip = (reason: string) =>
+        skipped.push({ id: d.id, membershipId: d.membershipId, personName: d.personName, startsAt: d.startsAt, endsAt: d.endsAt, reason: replyText(reason) });
+      if (!d.membershipId) {
+        if (d.startsAt.getTime() <= now) {
+          skip('Başlangıcı geçmiş atanmamış taslak açık vardiya olarak yayınlanamaz; kişi atayın ya da silin.');
+          continue;
+        }
+        await tx.openShift.create({
+          data: { accountId: access.accountId, branchId: branch.id, startsAt: d.startsAt, endsAt: d.endsAt, note: d.note, createdById: access.userId },
+        });
+        await tx.shiftDraft.delete({ where: { id: d.id } });
+        openShifts++;
+        if (d.source) sources[d.source] = (sources[d.source] ?? 0) + 1;
+        continue;
+      }
+      const member = await tx.membership.findUnique({ where: { id: d.membershipId }, select: { status: true, shiftEnabled: true } });
+      if (!member || member.status !== 'ACTIVE') {
+        skip('Kişi artık etkin değil.');
+        continue;
+      }
+      if (!member.shiftEnabled) {
+        skip('Kişinin mesaisi kapalı.');
+        continue;
+      }
+      if (!worksAt(await workplacesOf(tx, d.membershipId), branch.id)) {
+        skip('Kişi artık bu şubede çalışmıyor.');
+        continue;
+      }
+      // Daha önce onaylanan taslaklar da artık vardiya: aralarındaki çakışma burada yakalanır.
+      const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch, [], d.stationId)).get(d.membershipId)!;
+      const blocks = blockingIssues(found.issues);
+      if (blocks.length) {
+        skip(blocks[0].message);
+        continue;
+      }
+      const warns = warningIssues(found.issues);
+      if (warns.length) warned.push({ id: d.id, membershipId: d.membershipId, personName: d.personName, startsAt: d.startsAt, endsAt: d.endsAt, issues: warns.map((x) => ({ kind: x.kind, severity: x.severity, message: replyText(x.message) })) });
+      if (d.source) sources[d.source] = (sources[d.source] ?? 0) + 1;
+      await tx.shift.create({
+        data: {
+          accountId: access.accountId,
+          branchId: branch.id,
+          membershipId: d.membershipId,
+          startsAt: d.startsAt,
+          endsAt: d.endsAt,
+          note: d.note,
+          stationId: d.stationId,
+          source: d.source,
+          ...(d.source ? { proposedById: d.createdById, approvedById: access.userId } : {}),
+          createdById: access.userId,
+        },
+      });
+      await tx.shiftDraft.delete({ where: { id: d.id } });
+      const list = published.get(d.membershipId) ?? [];
+      list.push({ startsAt: d.startsAt, endsAt: d.endsAt });
+      published.set(d.membershipId, list);
+    }
+    return { drafts, skipped, published, warned, openShifts, sources };
   }
 
   /**

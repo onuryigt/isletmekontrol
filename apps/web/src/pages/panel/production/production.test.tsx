@@ -165,13 +165,90 @@ describe('iş emirleri', () => {
     expect(api.find('POST', '/production/work-orders')[0].body).toMatchObject({ recipeId: 'r-1', sourceWarehouseId: WH_MAIN, outputWarehouseId: null, lineId: 'ln-1', quantity: 7.5 });
   });
 
+  const line = { productId: 'p-un', unitId: 'u-g', warehouse: null, transfer: null, order: null, recipeId: null };
+  const shortOf = (sources: object[], over: object = {}) => ({
+    ...requirement,
+    items: [requirement.items[0], { productId: 'p-mus', productName: 'Muska', unit: 'g', required: 900, available: 0, shortage: 900 }],
+    shortage: { canMake: 1.6, limitedBy: 'p-un', searched: true, sources, ...over },
+  });
+
+  it('kayıtta malzeme yetmezse eldekiyle çıkanı ve eksiğin nereden geleceğini yazar; transfer dolu açılır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}&emir=wo-1`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/work-orders/wo-1': detail(),
+        'GET /production/work-orders/wo-1/preview': shortOf([
+          { ...line, warehouse: { id: 'w-moda', name: 'Moda depo', branchId: 'b-moda', branchName: 'Moda', quantity: 2000 }, transfer: { quantity: 500, plannedDate: null }, order: { id: 'o-7', no: 'S-00007', supplierName: 'Güven Toptan', quantity: 5000, expectedDate: '2027-01-02' } },
+          { ...line, productId: 'p-mus', recipeId: 'r-9' },
+        ]),
+      }),
+    });
+    await user.click(await within(await screen.findByRole('dialog', { name: 'İş emri #12' })).findByRole('button', { name: 'Üretim kaydet' }));
+    const dialog = await screen.findByRole('dialog', { name: /Üretim kaydet/ });
+    const box = within(await within(dialog).findByRole('region', { name: 'Eksik malzeme için' }));
+    expect(box.getByRole('status')).toHaveTextContent('Eldeki malzemeyle en çok 1,6 kg üretilir; Un sınırlıyor.');
+    expect(box.getByText('Moda şubesi (Moda depo) kritik seviyesine inmeden 2.000 g verebilir.')).toBeInTheDocument();
+    expect(box.getByText('Bu şubeye 500 g sevkiyat bekleniyor.')).toBeInTheDocument();
+    expect(box.getByRole('link', { name: 'S-00007 siparişi bekleniyor: Güven Toptan, 5.000 g, 2 Oca 2027.' })).toHaveAttribute('href', '/panel/stok/satin-alma?sekme=siparisler&siparis=o-7');
+    expect(box.getByText('Kendi reçetesi var; önce bunu üretebilirsiniz.')).toBeInTheDocument();
+    expect(box.queryByText(/Başka depoda fazlası/)).toBeNull();
+    await user.click(box.getByRole('button', { name: 'Miktarı 1,6 kg yap' }));
+    expect(within(dialog).getByRole('textbox', { name: /Üretilen miktar/ })).toHaveValue('1,6');
+    await waitFor(() => expect(api.find('GET', '/production/work-orders/wo-1/preview').at(-1)!.query.get('quantity')).toBe('1.6'));
+  });
+
+  it('karantinadaki parti yüzünden eksikse "yetkili kaydedebilir" demez', async () => {
+    const short = shortOf([]);
+    renderApp(`${PATH}&emir=wo-1`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/work-orders/wo-1': detail(),
+        'GET /production/work-orders/wo-1/preview': { ...short, items: [short.items[0], { ...short.items[1], blocked: 900, lotBlocked: true }] },
+      }),
+    });
+    await userEvent.click(await within(await screen.findByRole('dialog', { name: 'İş emri #12' })).findByRole('button', { name: 'Üretim kaydet' }));
+    const dialog = await screen.findByRole('dialog', { name: /Üretim kaydet/ });
+    expect(await within(dialog).findByText(/Karantinadaki ya da geri çağrılan parti üretimde kullanılamaz/)).toBeInTheDocument();
+    expect(within(dialog).getByText('ayrıca 900 g karantinada')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/yine de kaydedebilir/)).toBeNull();
+  });
+
+  it('hiçbir yerde yoksa söyler, göremeyene söylemez; yeni iş emrinde önce yarı mamul üretilir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const recipe = { id: 'r-1', name: 'Pizza hamuru', productId: 'p-hamur', productName: 'Pizza hamuru', unit: 'kg', yieldQuantity: 2.5, category: null, lineCount: 3, archived: false };
+    let searched = true;
+    const { api } = renderApp(PATH, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/suggestions': suggested,
+        'GET /production/recipes': { canManage: true, canApprove: true, items: [recipe, { ...recipe, id: 'r-9', name: 'Muska', productId: 'p-mus', unit: 'g' }] },
+        'GET /production/recipes/r-1/requirement': () => shortOf([line, { ...line, productId: 'p-mus', recipeId: 'r-9' }], { canMake: 0, searched }),
+        'GET /production/recipes/r-9/requirement': () => { searched = false; return shortOf([line], { searched }); },
+        'GET /production/lines': { items: [] },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Pizza hamuru: iş emrini hazırla' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Yeni iş emri' }));
+    expect(await dialog.findByText('Eldeki malzemeyle üretim yapılamaz; Un yetmiyor.')).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: /^Miktarı/ })).toBeNull();
+    expect(dialog.getByText('Başka depoda fazlası, yolda sevkiyatı ya da bekleyen siparişi yok.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Önce 900 g Muska üret' }));
+    expect(dialog.getByRole('textbox', { name: /Üretilecek miktar/ })).toHaveValue('900');
+    await waitFor(() => expect(api.find('GET', '/production/recipes/r-9/requirement').at(-1)?.query.get('quantity')).toBe('900'));
+    expect(await dialog.findByText(/en çok 1,6 g üretilir/)).toBeInTheDocument();
+    expect(dialog.queryByText(/Başka depoda fazlası/)).toBeNull();
+  });
+
   it('öneri yoksa ya da sunucu eskiyse kart yok; iş emri açamayan düğmeyi görmez', async () => {
     const view = renderApp(PATH, { ...signedIn, routes: routes(producer()) });
     await screen.findByRole('table', { name: 'İş emirleri' });
     expect(screen.queryByRole('region', { name: 'Üretim önerisi' })).not.toBeInTheDocument();
     view.unmount();
-    renderApp(PATH, { ...signedIn, routes: routes(producer(), { 'GET /production/work-orders': orderList({ canCreate: false }), 'GET /production/suggestions': suggested }) });
+    renderApp(PATH, { ...signedIn, routes: routes(producer(), { 'GET /production/work-orders': orderList({ canCreate: false }), 'GET /production/suggestions': { ...suggested, items: [{ ...suggestion, expiring: 2, late: 6 }] } }) });
     const card = await screen.findByRole('region', { name: 'Üretim önerisi' });
+    expect(card).toHaveTextContent('elde 3 kg var. Bunun 2 kg kadarının son günü, kullanılmadan gelecek.');
+    expect(card).toHaveTextContent('Günü geçmiş ve başlatılmamış 6 kg iş emri var; hesaba katılmadı.');
     await screen.findByRole('table', { name: 'İş emirleri' });
     expect(within(card).queryByRole('button', { name: /iş emrini hazırla/ })).not.toBeInTheDocument();
   });

@@ -34,6 +34,7 @@ import { lockProducts } from '../stock/stock-locks';
 import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { extraCostOf } from '../stock/stock-recipe-data';
+import { blockedStock, shortageOf } from './material-shortage';
 import {
   addRequirement,
   allowedActions,
@@ -510,7 +511,7 @@ export class ProductionOrdersService {
       const { wo, branch } = await this.load(tx, access, id);
       const remaining = wo.plannedQuantity.sub(wo.producedQuantity);
       const qty = q.quantity !== undefined ? dec(q.quantity) : remaining.gt(0) ? remaining : wo.plannedQuantity;
-      return this.requirementView(tx, access, branch, readSnapshot(wo.recipeSnapshot), qty, wo.sourceWarehouseId);
+      return this.requirementView(tx, access, branch, readSnapshot(wo.recipeSnapshot), qty, wo.sourceWarehouseId, wo.productId);
     });
   }
 
@@ -518,40 +519,52 @@ export class ProductionOrdersService {
     return this.db.run(access, async (tx) => {
       requireAny(access, [...PRODUCTION_READERS]);
       const { branch } = await coveredWarehouse(tx, access, warehouseId, PRODUCTION_READERS);
-      const { snapshot } = await this.producible(tx, recipeId, branch.businessId);
-      return this.requirementView(tx, access, branch, snapshot, dec(quantity), warehouseId);
+      const { snapshot, product } = await this.producible(tx, recipeId, branch.businessId);
+      return this.requirementView(tx, access, branch, snapshot, dec(quantity), warehouseId, product.id);
     });
   }
 
-  private async requirementView(tx: Tx, access: Access, branch: StockBranch, snapshot: RecipeSnapshot, qty: Dec, warehouseId: string) {
+  private async requirementView(tx: Tx, access: Access, branch: StockBranch, snapshot: RecipeSnapshot, qty: Dec, warehouseId: string, outputId: string) {
     const req = requirementOf(snapshot, qty);
     const ids = [...req.keys()];
-    const [products, levels] = await Promise.all([
+    const [products, levels, blocked] = await Promise.all([
       tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, lastCost: true, unit: { select: { abbreviation: true } } } }),
       tx.stockLevel.findMany({ where: { warehouseId, productId: { in: ids } }, select: { productId: true, quantity: true } }),
+      blockedStock(tx, ids),
     ]);
     const pOf = new Map(products.map((p) => [p.id, p]));
     const lOf = new Map(levels.map((l) => [l.productId, l.quantity]));
+    // Karantinadaki mal kayıtta reddedilir: depoda sayılmaz, ayrıca yazılır.
+    const blockedOf = (pid: string) => blocked.get(`${warehouseId}|${pid}`) ?? ZERO;
+    const haveOf = (pid: string) => (lOf.get(pid) ?? ZERO).sub(blockedOf(pid));
     const seesCost = access.coversBranch('STOCK_VIEW', branch);
     const extra = extraCostFor(snapshot, qty);
     const cost = costOf(req, (pid) => pOf.get(pid)?.lastCost ?? null, extra);
     const items = ids.map((pid) => {
       const need = req.get(pid)!;
-      const have = lOf.get(pid) ?? ZERO;
+      const have = haveOf(pid);
       return {
         productId: pid,
         productName: pOf.get(pid)?.name ?? '—',
         unit: pOf.get(pid)?.unit.abbreviation ?? '',
         required: Number(need),
         available: Number(have),
+        /** Karantinada ya da geri çağrılmış; `available` içinde değildir. */
+        blocked: Number(blockedOf(pid)),
+        /** Eksikken engelli partisi var: stok düzeltme yetkisi olan da kaydedemez (`LOT_BLOCKED`). */
+        lotBlocked: have.lt(need) && blocked.has(`${warehouseId}|${pid}`),
         shortage: have.gte(need) ? 0 : Number(need.sub(Prisma.Decimal.max(have, ZERO))),
       };
     });
+    const short = items.some((i) => i.shortage > 0);
+    const whole = short && (await tx.stockProduct.findUniqueOrThrow({ where: { id: outputId }, select: { unit: { select: { family: true } } } })).unit.family === 'PIECE';
     return {
       quantity: Number(qty),
       batches: batchesFor(qty, dec(snapshot.yieldQuantity)),
       items,
-      short: items.some((i) => i.shortage > 0),
+      short,
+      /** Yalnız malzeme yetmeyince: eldekiyle ne kadar üretilir, eksik nereden gelir. */
+      shortage: short ? await shortageOf(tx, access, branch, warehouseId, qty, whole, ids.map((productId) => ({ productId, need: req.get(productId)!, have: haveOf(productId) })), blocked, (n) => requirementOf(snapshot, n)) : null,
       totalCost: seesCost ? kurus(cost.total) : null,
       unitCost: seesCost ? kurus(unitCostOf(cost.total, qty)) : null,
       /** Toplamın işçilik, paketleme ve diğer kalemlerden gelen kısmı. */

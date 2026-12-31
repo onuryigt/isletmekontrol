@@ -111,13 +111,48 @@ describe('zamdan etkilenen ürünler', () => {
     expect(items.find((i: Row) => i.name === 'Zam şubeli')).toMatchObject({ drop: 10, priceBefore: 10_000, priceNow: 10_000, suggestedPrice: 10_100 });
   });
 
+  it('alış kaydedilmeden önce fiyatın etkisi: kâr, zarar, anlaşılan ve daha ucuz fiyat; kaydedince sonuç aynıdır', async () => {
+    await api().put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    const sut = await card('Süt');
+    await buy(sut, 4_000, 5);
+    await product('Etki sütlaç', 1_100, [[sut, 200]]); // maliyet 8, KDV hariç fiyat 10 lira
+    await product('Etki latte', 11_000, [[sut, 250]]);
+    await sell('Etki sütlaç', 30, 2);
+    const [pahali, ucuz] = [await make('/finance/parties', { name: 'Etki Mandıra', isSupplier: true }), await make('/finance/parties', { name: 'Etki Toptan', isSupplier: true })];
+    for (const [supplierId, unitPrice] of [[pahali, 5_500], [ucuz, 4_500]] as const) await api().post('/purchasing/prices').send({ businessId: k.A.businessId, supplierId, validFrom: istDay(10), lines: [{ productId: sut, unitId: kg, unitPrice }] }).expect(201);
+    const effect = async (unitPrice: number, extra: object = {}) => (await api().post('/stock/costs/price-effect').send({ businessId: k.A.businessId, lines: [{ productId: sut, unitId: kg, unitPrice }], ...extra }).expect(200)).body as Row;
+
+    const e = await effect(6_000, { supplierName: ' etki MANDIRA ' });
+    expect(e).toMatchObject({ count: 2, losing: 1, monthly: -400 * 30, unknown: 0 });
+    expect(e.materials).toEqual([{ productId: sut, name: 'Süt', unit: 'kg', before: 4_000, after: 6_000, pct: 50, products: 2, older: false, agreed: 5_500, cheaper: { supplierName: 'Etki Toptan', price: 4_500 } }]);
+    // Maliyet 8 → 12 lira: 10 liraya satılan ürün artık zararına.
+    expect(e.items[0]).toMatchObject({ name: 'Etki sütlaç', costBefore: 800, costNow: 1_200, diff: -400, sold: 30, monthly: -12_000, loss: true });
+    expect(e.items[1]).toMatchObject({ name: 'Etki latte', diff: -500, sold: 0, monthly: 0, loss: false });
+
+    // Aynı fiyatın gramı da kilosu da aynı sonucu verir; değişmeyen fiyat boş döner.
+    expect((await api().post('/stock/costs/price-effect').send({ businessId: k.A.businessId, lines: [{ productId: sut, unitId: g, unitPrice: 6 }] }).expect(200)).body).toMatchObject({ monthly: -12_000, materials: [{ agreed: null, cheaper: { price: 4_500 } }] });
+    expect(await effect(4_000)).toMatchObject({ materials: [], items: [], count: 0 });
+    // Ucuzlayan alış kazançtır; tedarikçi önerilmez.
+    expect(await effect(3_000)).toMatchObject({ monthly: 6_000, losing: 0, materials: [{ agreed: null, cheaper: null }] });
+    // Karttakinden eski tarihli giriş son alış fiyatını değiştirmez.
+    expect(await effect(6_000, { entryDate: istDay(9) })).toMatchObject({ count: 0, monthly: 0, materials: [{ older: true, products: 0 }] });
+
+    // Yalnız okudu; gerçek giriş aynı maliyeti verir.
+    expect((await rises()).items.some((i: Row) => i.name.startsWith('Etki'))).toBe(false);
+    await buy(sut, 6_000, 0);
+    expect((await rises()).items.find((i: Row) => i.name === 'Etki sütlaç')).toMatchObject({ costBefore: 800, costNow: 1_200, drop: 400, loss: 12_000 });
+  });
+
   it('maliyeti göremeyen, başka hesap ve bozuk dönem', async () => {
     const q = { businessId: k.A.businessId };
     await k.kit.api(k.cashier as never, k.A).get('/stock/costs/price-rises').query(q).expect(403);
+    const lines = [{ productId: et, unitId: kg, unitPrice: 40_000 }];
+    await k.kit.api(k.cashier as never, k.A).post('/stock/costs/price-effect').send({ ...q, lines }).expect(403);
     await api().get('/stock/costs/price-rises').query({ ...q, days: 5 }).expect(400);
     const B = await signup(k.app, 'Yabancı');
     await k.kit.api(B, B).put('/modules/STOCK').send({ enabled: true }).expect(200);
     const res = await k.kit.api(B, B).get('/stock/costs/price-rises').query(q);
     expect([403, 404]).toContain(res.status);
+    expect([403, 404]).toContain((await k.kit.api(B, B).post('/stock/costs/price-effect').send({ ...q, lines })).status);
   });
 });

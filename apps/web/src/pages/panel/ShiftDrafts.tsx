@@ -34,6 +34,7 @@ import { dsOf } from '../../design/ds';
 import { addDays, dayKey, fmtDay, shiftTimes, timeOf } from '../../lib/format';
 import { useAccountMutation, useAccountQuery } from '../../lib/queries';
 import { issueLabel, type ShownIssue } from '../../lib/shiftIssues';
+import { ApproveDraftsDialog } from './ApproveDraftsDialog';
 import { srOnly } from './srOnly';
 import { t as translate, tx } from '../../i18n';
 
@@ -64,7 +65,7 @@ export interface DraftIssue {
 }
 
 const EXTRA_ISSUE_LABEL: Record<string, string> = { DAILY_HOURS: tx('Günlük süre'), WORK_DAY: tx('Çalışma günü') };
-const draftIssueLabel = (i: DraftIssue): string | null => issueLabel({ ...i, kind: i.kind as ShiftIssueKind }) ?? (EXTRA_ISSUE_LABEL[i.kind] ? translate(EXTRA_ISSUE_LABEL[i.kind]!) : null);
+export const draftIssueLabel = (i: DraftIssue): string | null => issueLabel({ ...i, kind: i.kind as ShiftIssueKind }) ?? (EXTRA_ISSUE_LABEL[i.kind] ? translate(EXTRA_ISSUE_LABEL[i.kind]!) : null);
 
 /** Taslak hücresindeki rozet: en ağır sorun belirler. Sorun yoksa null. */
 export function draftBadge(issues: DraftIssue[] | null | undefined): { tone: 'crit' | 'warn'; text: string; detail: string } | null {
@@ -130,7 +131,7 @@ export function copyText(r: CopyResult): string {
   return r.skipped.length ? translate('{created} taslak eklendi, {atlanan} satır atlandı.', { created: r.created, atlanan: r.skipped.length }) : translate('{created} taslak eklendi.', { created: r.created });
 }
 
-const skippedLine = (s: SkippedDraft) => `${s.personName}, ${fmtDay(s.startsAt)} ${timeOf(s.startsAt)}–${timeOf(s.endsAt)}: ${s.reason}`;
+export const skippedLine = (s: SkippedDraft) => `${s.personName}, ${fmtDay(s.startsAt)} ${timeOf(s.startsAt)}–${timeOf(s.endsAt)}: ${s.reason.startsWith(`${s.personName}: `) ? s.reason.slice(s.personName.length + 2) : s.reason}`;
 
 /**
  * Taslak çubuğu: taslak modunu açıp kapatır, haftadaki taslak sayısını
@@ -152,7 +153,7 @@ export function DraftBar({
   onDraftMode(on: boolean): void;
 }) {
   const range = { branchId, from: week.toISOString(), to: addDays(week, 7).toISOString() };
-  const approve = useAccountMutation((api, _: void) => api.post<ApproveResult>('/shift-drafts/approve', range), INVALIDATE);
+  const approve = useAccountMutation((api, v: { draftIds?: string[]; stamp?: string }) => api.post<ApproveResult>('/shift-drafts/approve', { ...range, ...v }), INVALIDATE);
   const discard = useAccountMutation((api, _: void) => api.post<{ discarded: number }>('/shift-drafts/discard', range), INVALIDATE);
   const copy = useAccountMutation(
     (api, _: void) => api.post<CopyResult>('/shift-drafts/copy-week', { branchId, fromWeek: dayKey(addDays(week, -7)), weekStart: dayKey(week) }),
@@ -160,12 +161,16 @@ export function DraftBar({
   );
   const [result, setResult] = useState<{ text: string; skipped: SkippedDraft[]; severity: 'success' | 'info' | 'warning' } | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [approving, setApproving] = useState(false);
   const busy = approve.isPending || discard.isPending || copy.isPending;
-  const failure = approve.error ?? discard.error ?? copy.error ?? (draftMode ? error : null);
+  const failure = discard.error ?? copy.error ?? (draftMode ? error : null);
 
-  const runApprove = () =>
-    approve.mutate(undefined, {
-      onSuccess: (r) => setResult({ text: approveText(r), skipped: r.skipped, severity: r.skipped.length ? 'warning' : 'success' }),
+  const runApprove = (draftIds: string[] | undefined, stamp?: string) =>
+    approve.mutate({ ...(draftIds ? { draftIds } : {}), ...(draftIds && stamp ? { stamp } : {}) }, {
+      onSuccess: (r) => {
+        setApproving(false);
+        setResult({ text: approveText(r), skipped: r.skipped, severity: r.skipped.length ? 'warning' : 'success' });
+      },
     });
   const runCopy = () =>
     copy.mutate(undefined, {
@@ -196,7 +201,7 @@ export function DraftBar({
               <Button size="small" color="error" onClick={() => setConfirmDiscard(true)} disabled={busy}>
                 {translate('Taslakları sil')}
               </Button>
-              <Button size="small" variant="contained" startIcon={<DoneAllIcon />} onClick={runApprove} disabled={busy}>
+              <Button size="small" variant="contained" startIcon={<DoneAllIcon />} onClick={() => setApproving(true)} disabled={busy}>
                 {translate('Tümünü onayla ({n})', { n: drafts.length })}
               </Button>
             </>
@@ -220,6 +225,19 @@ export function DraftBar({
             </Box>
           )}
         </Alert>
+      )}
+      {approving && (
+        <ApproveDraftsDialog
+          range={range}
+          count={drafts.length}
+          busy={approve.isPending}
+          error={approve.error}
+          onApprove={runApprove}
+          onClose={() => {
+            approve.reset();
+            setApproving(false);
+          }}
+        />
       )}
       <Dialog open={confirmDiscard} onClose={() => setConfirmDiscard(false)} aria-labelledby="draft-discard-title">
         <DialogTitle id="draft-discard-title">{translate('Taslaklar silinsin mi?')}</DialogTitle>

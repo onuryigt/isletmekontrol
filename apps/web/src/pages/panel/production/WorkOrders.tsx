@@ -345,7 +345,23 @@ function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: Stoc
             ) : req.isError ? (
               <ErrorAlert error={req.error} onRetry={() => req.refetch()} />
             ) : req.data ? (
-              <RequirementTable data={req.data} />
+              <RequirementTable
+                data={req.data}
+                help={source && {
+                  target: { warehouseId: source.id, branchId: source.branchId },
+                  unit: recipe?.unit ?? '',
+                  onQuantity: (n) => setQty(qtyInput(n)),
+                  onProduce: (id, n) => {
+                    if (!usable.some((r) => r.id === id)) return;
+                    setRecipeId(id);
+                    // Yarı mamul, malzemenin düşeceği depoya girmeli; önceki ürünün deposu ona ait değildir.
+                    setOutputId('');
+                    setQty(qtyInput(n));
+                    setLotNo('');
+                    setExpiry('');
+                  },
+                }}
+              />
             ) : null
           ) : (
             <Typography variant="body2" color="text.secondary">
@@ -419,7 +435,7 @@ export function RecordDialog({ order, mode, onClose }: { order: WorkOrder; mode:
           )}
           {canPost && <DayField label={translate('İş günü')} value={day} onChange={setDay} max={todayKey()} fullWidth />}
           <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
-          {canPost && quantity && preview.data && <RequirementTable data={preview.data} label={translate('Bu kayıtta düşecek malzeme')} />}
+          {canPost && quantity && preview.data && <RequirementTable data={preview.data} label={translate('Bu kayıtta düşecek malzeme')} help={{ target: { warehouseId: order.sourceWarehouse.id, branchId: order.branch.id }, unit: order.product.unit, onQuantity: (n) => setQty(qtyInput(n)) }} />}
           {error && <Alert severity="error">{error}</Alert>}
           {short ? (
             <Alert severity="warning">

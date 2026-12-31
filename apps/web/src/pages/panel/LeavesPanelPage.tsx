@@ -9,10 +9,6 @@ import {
   Card,
   CardContent,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Grid,
   IconButton,
   InputAdornment,
@@ -34,18 +30,18 @@ import { FilterRow, StatTile } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { addDays, dayKey, fmtDate, LEAVE_STATUS, LEAVE_TYPE_LABEL, startOfWeek } from '../../lib/format';
 import { can } from '../../lib/permissions';
-import { fmtDays, LEAVE_KEYS, leaveLength, paidLabel, presetRange, RANGE_PRESET_LABEL, RangePreset, useLeavesRange } from '../../lib/leaveTerms';
-import { useAccountMutation, useLeaves } from '../../lib/queries';
+import { fmtDays, leaveLength, paidLabel, presetRange, RANGE_PRESET_LABEL, RangePreset, useLeavesRange } from '../../lib/leaveTerms';
+import { useLeaves } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { LeaveStatusChip, leaveRange } from '../staff/MyLeavePage';
 import { AssignLeaveDialog } from './leave/AssignLeaveDialog';
+import { DecideLeaveDialog, type Deciding } from './leave/DecideLeaveDialog';
 import { LeaveBalancesTab } from './leave/LeaveBalancesTab';
 import { LeaveSettingsTab } from './leave/LeaveSettingsTab';
 import { RevokeLeaveDialog } from './leave/RevokeLeaveDialog';
 import { Row, SimpleTable } from './SalesInsights';
 import { numberFormat, t as translate, tx } from '../../i18n';
 
-type Deciding = { leave: Leave; decision: 'APPROVED' | 'REJECTED' };
 type TabKey = 'PENDING' | 'CALENDAR' | 'ALL' | 'BALANCES' | 'SETTINGS';
 /** Açık sekme adreste tutulur: `?sekme=bakiyeler`. */
 const TAB_SLUG: Record<TabKey, string> = { PENDING: 'bekleyen', CALENDAR: 'takvim', ALL: 'tumu', BALANCES: 'bakiyeler', SETTINGS: 'ayarlar' };
@@ -170,6 +166,7 @@ export function LeavesPanelPage() {
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const [assigning, setAssigning] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [kept, setKept] = useState(0);
   const canManage = can(access, 'LEAVE_MANAGE');
   const canBalances = canManage || can(access, 'LEAVE_APPROVE');
   const list = useMemo(() => leaves.data ?? [], [leaves.data]);
@@ -194,6 +191,22 @@ export function LeavesPanelPage() {
       {done && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setDone(null)}>
           {done}
+        </Alert>
+      )}
+      {kept > 0 && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          onClose={() => setKept(0)}
+          action={
+            can(access, 'SHIFT_VIEW') || can(access, 'SHIFT_MANAGE') ? (
+              <Button color="inherit" size="small" onClick={() => navigate('/panel/vardiya')}>
+                {translate('Vardiya planına git')}
+              </Button>
+            ) : undefined
+          }
+        >
+          {translate('İzin onaylandı. {n} vardiya planda duruyor; kaldırın ya da başkasına verin.', { n: kept })}
         </Alert>
       )}
       {leaves.isPending ? (
@@ -243,7 +256,7 @@ export function LeavesPanelPage() {
           {tab === 'SETTINGS' && canBalances && <LeaveSettingsTab />}
         </>
       )}
-      {deciding && <DecideDialog deciding={deciding} onClose={() => setDeciding(null)} />}
+      {deciding && <DecideLeaveDialog deciding={deciding} onClose={() => setDeciding(null)} onDone={setKept} />}
       <AssignLeaveDialog open={assigning} onClose={() => setAssigning(false)} onDone={setDone} />
     </>
   );
@@ -297,7 +310,7 @@ function RequestCard({ leave: l, onOpen, onDecide }: { leave: Leave; onOpen?: (i
         </Stack>
         {!!l.shiftConflicts && (
           <Alert severity="warning" icon={<WarningIcon />} sx={{ mt: 1.5 }}>
-            {translate('Bu tarihlerde {n} vardiyası var. Onaylarsanız vardiya planını da düzenleyin.', { n: l.shiftConflicts })}
+            {translate('Bu tarihlerde {n} vardiyası var. Onaylarken yerine kişi seçebilirsiniz.', { n: l.shiftConflicts })}
           </Alert>
         )}
         {!!l.overlaps?.length && (
@@ -553,38 +566,5 @@ function ActualCell({ actual }: { actual: LeaveActual | null | undefined }) {
     <Typography variant="body2" color="text.secondary">
       {t.text}
     </Typography>
-  );
-}
-
-function DecideDialog({ deciding, onClose }: { deciding: Deciding; onClose(): void }) {
-  const [note, setNote] = useState('');
-  const decide = useAccountMutation(
-    (api, body: object) => api.post(`/leaves/${deciding.leave.id}/decide`, body),
-    LEAVE_KEYS,
-  );
-  const approve = deciding.decision === 'APPROVED';
-  const needsReason = !approve && !!deciding.leave.rejectReasonRequired;
-  return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{approve ? translate('İzni onayla') : translate('İzni reddet')}</DialogTitle>
-      <DialogContent>
-        <ErrorAlert error={decide.error} />
-        <Typography sx={{ mb: 2 }}>
-          {deciding.leave.personName} · {translate(LEAVE_TYPE_LABEL[deciding.leave.type])} · {leaveRange(deciding.leave)}
-        </Typography>
-        <TextField fullWidth label={approve ? translate('Not (isteğe bağlı)') : needsReason ? translate('Neden') : translate('Neden (isteğe bağlı)')} required={needsReason} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} helperText={translate('Kişiye bildirimle gider.')} slotProps={{ htmlInput: { maxLength: 500 } }} />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button
-          variant="contained"
-          color={approve ? 'success' : 'error'}
-          disabled={decide.isPending || (needsReason && !note.trim())}
-          onClick={() => decide.mutate({ decision: deciding.decision, note: note.trim() || undefined }, { onSuccess: onClose })}
-        >
-          {approve ? translate('Onayla') : translate('Reddet')}
-        </Button>
-      </DialogActions>
-    </Dialog>
   );
 }

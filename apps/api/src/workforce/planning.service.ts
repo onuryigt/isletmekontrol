@@ -95,6 +95,36 @@ const staffingView = (r: StaffingRow) => ({
   archived: !!r.archivedAt,
 });
 
+/** Haftanın kadro kurallarına uymayan saatleri; şube yetkisini çağıran denetler. */
+export async function staffingGapsIn(tx: Tx, branch: Awaited<ReturnType<typeof loadBranch>>, weekStart: string) {
+  const branchId = branch.id;
+  const timeZone = branchTimeZone(branch);
+  const rules = await tx.staffingRule.findMany({ where: { branchId, archivedAt: null }, orderBy: [{ startMinute: 'asc' }, { createdAt: 'asc' }] });
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const from = dayStartIn(new Date(`${weekStart}T00:00:00.000Z`), timeZone);
+  const to = dayStartIn(new Date(`${addDays(weekStart, 7)}T00:00:00.000Z`), timeZone);
+  const shifts = rules.length
+    ? await tx.shift.findMany({ where: { branchId, startsAt: { lt: to }, endsAt: { gt: from } }, select: { membershipId: true, startsAt: true, endsAt: true } })
+    : [];
+  const items: { ruleId: string; day: string; kind: 'UNDER' | 'OVER'; start: string; end: string; required: number; planned: number; mode: 'WARN' | 'BLOCK'; message: string }[] = [];
+  for (const day of days) {
+    const dayStart = dayStartIn(new Date(`${day}T00:00:00.000Z`), timeZone);
+    for (const rule of rules) {
+      const w = ruleWindow(rule, day, isoWeekday(day), dayStart);
+      if (!w) continue;
+      const count = headcountIn(shifts, w.from, w.to);
+      const span = `${clockOf(rule.startMinute)}–${clockOf(rule.endMinute)}`;
+      if (rule.minPeople > 0 && count.min < rule.minPeople) {
+        items.push({ ruleId: rule.id, day, kind: 'UNDER', start: clockOf(rule.startMinute), end: clockOf(rule.endMinute), required: rule.minPeople, planned: count.min, mode: rule.mode, message: replyText(tmsg('{saat} arasında en az {gerekli} kişi gerekli; planlanan en az {planlanan} kişi.', { saat: span, gerekli: rule.minPeople, planlanan: count.min })) });
+      }
+      if (rule.maxPeople !== null && count.max > rule.maxPeople) {
+        items.push({ ruleId: rule.id, day, kind: 'OVER', start: clockOf(rule.startMinute), end: clockOf(rule.endMinute), required: rule.maxPeople, planned: count.max, mode: rule.mode, message: replyText(tmsg('{saat} arasında en çok {sinir} kişi çalışabilir; planlanan {planlanan} kişi.', { saat: span, sinir: rule.maxPeople, planlanan: count.max })) });
+      }
+    }
+  }
+  return { branchId, weekStart, ruleCount: rules.length, under: items.filter((i) => i.kind === 'UNDER').length, over: items.filter((i) => i.kind === 'OVER').length, items };
+}
+
 @Injectable()
 export class PlanningService {
   constructor(private readonly db: PrismaService) {}
@@ -450,35 +480,9 @@ export class PlanningService {
    * karşılanmadığı ve en çok kişi sayısının aşıldığı gün ve saat aralıkları.
    */
   async staffingGaps(access: Access, branchId: string, weekStart: string) {
-    const monday = parseDay(weekStart);
-    if (!monday) throw new BadRequestException('Hafta başlangıcı geçersiz.');
+    if (!parseDay(weekStart)) throw new BadRequestException('Hafta başlangıcı geçersiz.');
     return this.db.run(access, async (tx) => {
-      const branch = await this.planningBranch(tx, access, branchId);
-      const timeZone = branchTimeZone(branch);
-      const rules = await tx.staffingRule.findMany({ where: { branchId, archivedAt: null }, orderBy: [{ startMinute: 'asc' }, { createdAt: 'asc' }] });
-      const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-      const from = dayStartIn(monday, timeZone);
-      const to = dayStartIn(new Date(`${addDays(weekStart, 7)}T00:00:00.000Z`), timeZone);
-      const shifts = rules.length
-        ? await tx.shift.findMany({ where: { branchId, startsAt: { lt: to }, endsAt: { gt: from } }, select: { membershipId: true, startsAt: true, endsAt: true } })
-        : [];
-      const items: { ruleId: string; day: string; kind: 'UNDER' | 'OVER'; start: string; end: string; required: number; planned: number; mode: 'WARN' | 'BLOCK'; message: string }[] = [];
-      for (const day of days) {
-        const dayStart = dayStartIn(new Date(`${day}T00:00:00.000Z`), timeZone);
-        for (const rule of rules) {
-          const w = ruleWindow(rule, day, isoWeekday(day), dayStart);
-          if (!w) continue;
-          const count = headcountIn(shifts, w.from, w.to);
-          const span = `${clockOf(rule.startMinute)}–${clockOf(rule.endMinute)}`;
-          if (rule.minPeople > 0 && count.min < rule.minPeople) {
-            items.push({ ruleId: rule.id, day, kind: 'UNDER', start: clockOf(rule.startMinute), end: clockOf(rule.endMinute), required: rule.minPeople, planned: count.min, mode: rule.mode, message: replyText(tmsg('{saat} arasında en az {gerekli} kişi gerekli; planlanan en az {planlanan} kişi.', { saat: span, gerekli: rule.minPeople, planlanan: count.min })) });
-          }
-          if (rule.maxPeople !== null && count.max > rule.maxPeople) {
-            items.push({ ruleId: rule.id, day, kind: 'OVER', start: clockOf(rule.startMinute), end: clockOf(rule.endMinute), required: rule.maxPeople, planned: count.max, mode: rule.mode, message: replyText(tmsg('{saat} arasında en çok {sinir} kişi çalışabilir; planlanan {planlanan} kişi.', { saat: span, sinir: rule.maxPeople, planlanan: count.max })) });
-          }
-        }
-      }
-      return { branchId, weekStart, ruleCount: rules.length, under: items.filter((i) => i.kind === 'UNDER').length, over: items.filter((i) => i.kind === 'OVER').length, items };
+      return staffingGapsIn(tx, await this.planningBranch(tx, access, branchId), weekStart);
     });
   }
 

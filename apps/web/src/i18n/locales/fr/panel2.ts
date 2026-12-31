@@ -595,7 +595,6 @@ const dict: Dictionary = {
   'Bu şubeye özel kurallar geçerli (son değişiklik {tarih}).': 'Des règles propres à cet établissement s’appliquent (dernière modification le {tarih}).',
   'Bu şubeye özel kurallar geçerli.': 'Des règles propres à cet établissement s’appliquent.',
   'Bu tanımlar işletmenin bütün şubelerinde ortaktır; yalnız işletme genelinde planlama yetkisi olanlar değiştirebilir.': 'Ces définitions sont communes à tous les établissements de l’entreprise ; seules les personnes autorisées à planifier pour toute l’entreprise peuvent les modifier.',
-  'Bu tarihlerde {n} vardiyası var. Onaylarsanız vardiya planını da düzenleyin.': '{n} a des créneaux à ces dates. Si vous validez, modifiez aussi le planning des créneaux.',
   'Bu türde bitiş tarihi zorunlu değil.': 'La date de fin n’est pas obligatoire pour ce type.',
   'Bu yıl': 'Cette année',
   'bu yıl {n} gün izin kullandı': 'a pris {n} jours de congé cette année',

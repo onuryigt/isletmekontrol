@@ -48,11 +48,14 @@ function groupDiff(before: WasteWhyRow[], after: WasteWhyRow[], keyOf: (r: Waste
     }
   return [...m.values()]
     .map((g) => ({ ...g, diff: g.after.cost - g.before.cost }))
-    .filter((g) => g.diff !== 0)
     .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff) || a.key.localeCompare(b.key));
 }
 
-const top = (rows: WhyGroup[]) => ({ items: rows.slice(0, WHY_ROWS), rest: { count: Math.max(0, rows.length - WHY_ROWS), diff: rows.slice(WHY_ROWS).reduce((s, r) => s + r.diff, 0) } });
+/** Tutarı değişen satırlar; miktarı ve fiyatı ters yönde değişip eşitlenen satır listede yer tutmaz. */
+const top = (all: WhyGroup[]) => {
+  const rows = all.filter((g) => g.diff !== 0);
+  return { items: rows.slice(0, WHY_ROWS), rest: { count: Math.max(0, rows.length - WHY_ROWS), diff: rows.slice(WHY_ROWS).reduce((s, r) => s + r.diff, 0) } };
+};
 
 export function wasteWhy(beforeAll: WasteWhyRow[], afterAll: WasteWhyRow[]) {
   const priced = (rows: WasteWhyRow[]) => rows.filter((r) => r.cost !== null);

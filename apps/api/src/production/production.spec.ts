@@ -1,3 +1,4 @@
+import { canMakeWith } from './material-shortage';
 import { dec } from '../stock/stock';
 import { allowedActions, batchesFor, capacityOf, costOf, daysBetween, loadOf, MAX_STEPS, minutesFor, normalizeSteps, openSteps, productionLotNo, requirementOf, routeMinutes, snapshotOf, stepActions, stepDiff, stepMinutes, unitCostOf, workedMinutes } from './production';
 
@@ -161,5 +162,29 @@ describe('adım süresi ve rota farkı', () => {
       { kind: 'removed', name: 'Paketleme', details: ['3. sıradaydı'] },
     ]);
     expect(stepDiff(before, before, name)).toEqual([]);
+  });
+});
+
+describe('eldekiyle en çok üretim', () => {
+  const d = (n: number) => dec(n);
+  it('en dar malzeme belirler, aşağı yuvarlanır; hiç yoksa ya da eksideyse 0', () => {
+    const most = (items: Parameters<typeof canMakeWith>[1], whole: boolean) => {
+      const r = canMakeWith(d(10), items, whole);
+      return [Number(r.quantity), r.limitedBy];
+    };
+    const items = [{ productId: 'un', need: d(3), have: d(1) }, { productId: 'su', need: d(1), have: d(5) }];
+    expect(most(items, false)).toEqual([3.3333, 'un']);
+    expect(most(items, true)).toEqual([3, 'un']);
+    expect(most([{ productId: 'un', need: d(3), have: d(-2) }], false)).toEqual([0, 'un']);
+    expect(most([{ productId: 'un', need: d(0), have: d(0) }], false)).toEqual([10, null]);
+  });
+
+  it('ihtiyacın yuvarlanması bir adet eksik göstermez; gerçekten yetmeyen adet yazılmaz', () => {
+    // Kiloda 3 adet: 50 adet 16,6667 kg, 10 kg ile tam 30 adet.
+    const most = (have: number) => Number(canMakeWith(d(50), [{ productId: 'un', need: d(16.6667), have: d(have) }], true).quantity);
+    expect([most(10), most(9.9999), most(9.7)]).toEqual([30, 29, 29]);
+    // Reçetenin gerçek ihtiyacı biliniyorsa onunla sınanır: 25 adet 8,3333 kg ister, 8,33335 değil.
+    const exact = (have: number) => Number(canMakeWith(d(50), [{ productId: 'un', need: d(50 / 3).toDecimalPlaces(4), have: d(have) }], true, (n) => new Map([['un', n.div(3).toDecimalPlaces(4)]])).quantity);
+    expect([exact(8.3333), exact(8.3332), exact(10)]).toEqual([25, 24, 30]);
   });
 });
