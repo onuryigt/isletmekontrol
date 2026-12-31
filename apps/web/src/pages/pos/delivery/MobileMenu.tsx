@@ -349,9 +349,12 @@ export function MenuLanguage({ menu, lang, change }: { menu: Menu; lang: string;
 }
 
 /** Üyenin uygulamadan verdiği eski sepet (docs/sozlesme/uygulama-gecen-siparis.md). */
-export type PastBasket = { at: string; times: number; lines: Line[] };
+export type PastBasket = { at: string; times: number; names?: Record<string, string>; lines: Line[] };
+/** Sepete ekleyince liste kapanır ve yerine sepet gelir: çift dokunuşun ikincisi "Temizle"ye ya da göndermeye gitmez. */
+const SETTLE_MS = 600;
 
 export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initialLanguage = 'tr' }: { past?: PastBasket[]; initialLanguage?: string; onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
+  const settling = useRef(0);
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState(initialLanguage);
   const rates = usableRates(m.currencies);
@@ -481,12 +484,14 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
     setNotice(spend.on && lines.length ? 'Sepetiniz değişti. Puanınızı kullanmak için yeniden seçin.' : ''); requestId.current = newOpId();
   }
   /** Önceki sipariş sepete eklenir; fiyatı yeniden hesaplanır, misafir göndermeden mutfağa gitmez. */
-  function repeat(lines: Line[]) {
+  function repeat(lines: Line[], names: Record<string, string> = {}) {
+    settling.current = performance.now() + SETTLE_MS;
     const item = (l: Line) => m.items.find(i => i.id === l.menuItemId);
     const ready = lines.filter(l => repeatable(item(l), l, lang));
-    const missing = lines.filter(l => !ready.includes(l)).map(l => itemName(l.menuItemId) ?? '').filter(Boolean);
+    const missing = lines.filter(l => !ready.includes(l)).map(l => itemName(l.menuItemId) ?? names[l.menuItemId] ?? '');
     change([...cart, ...ready].slice(0, 40)); setCurrent('');
-    if (missing.length) setNotice(say(lang, 'Şu an verilemeyen ürünler eklenmedi: {adlar}', { adlar: [...new Set(missing)].join(', ') }));
+    const known = [...new Set(missing.filter(Boolean))].join(', ');
+    if (missing.length) setNotice(known ? say(lang, 'Şu an verilemeyen ürünler eklenmedi: {adlar}', { adlar: known }) : say(lang, 'Bazı ürünler şu an verilemiyor, sepete eklenmedi.'));
   }
   async function send(kind: string, line?: Line) {
     if (kind === 'ORDER' && q.validateProductRequest && !confirm(say(lang, q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?'))) return;
@@ -566,9 +571,9 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
     const item = m.items.find(i => i.id === id);
     return item?.names?.[lang] || item?.name;
   };
-  const orderedText = (l: Line) => {
+  const orderedText = (l: Line, names?: Record<string, string>) => {
     const amount = weighted(l.menuItemId) ? kgText(l.quantity) + ' kg ' : l.quantity + ' × ';
-    return [amount + (itemName(l.menuItemId) ?? ''), choicesOf(m.items.find(i => i.id === l.menuItemId), l, lang), l.note].filter(Boolean).join(' · ');
+    return [amount + (itemName(l.menuItemId) ?? names?.[l.menuItemId] ?? say(lang, 'Artık satılmayan ürün')), choicesOf(m.items.find(i => i.id === l.menuItemId), l, lang), l.note].filter(Boolean).join(' · ');
   };
   // Bugünkü menüde hiçbir ürünü verilemeyen eski sepet önerilmez.
   const again = orderable ? (past ?? []).filter(p => p.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang))).slice(0, 3) : [];
@@ -586,7 +591,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>{w.home}</button>}
       </div>}
       {receipts.map(r => <Tracking lang={lang} key={r.id} receipt={r} api={api} session={session}
-        items={r.lines.map(orderedText)}
+        items={r.lines.map(l => orderedText(l))}
         onRepeat={orderable && !busy && cart.length < 40 && r.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang)) ? () => repeat(r.lines) : undefined} />)}
       {m.wifiNetworks?.length ? <WifiCards lang={lang} networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
@@ -603,14 +608,15 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
       {!narrowed && !cart.length && !current && !receipts.length && !!again.length && <section className="card stack past" aria-label={say(lang, 'Geçen siparişleriniz')}>
         <h2>{say(lang, 'Geçen siparişleriniz')}</h2>
         {again.map((p, i) => <div className="row spread rule" key={p.at + i}>
-          <span>{p.lines.map(orderedText).join(', ')}{p.times > 1 && <> <small>{say(lang, '{n} kez', { n: p.times })}</small></>}</span>
-          <button disabled={busy} aria-label={w.add + ': ' + p.lines.map(orderedText).join(', ')} onClick={() => repeat(p.lines)}>{w.add}</button>
+          <span>{p.lines.map(l => orderedText(l, p.names)).join(', ')}{p.times > 1 && <> <small>{say(lang, '{n} kez', { n: p.times })}</small></>}</span>
+          <button disabled={busy} aria-label={w.add + ': ' + p.lines.map(l => orderedText(l, p.names)).join(', ')} onClick={() => repeat(p.lines, p.names)}>{w.add}</button>
         </div>)}
       </section>}
       <input type="search" aria-label={w.search} placeholder={w.hint} value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       {!!filter.length && !visible.length && <p role="status">{say(lang, 'Bu seçime uyan ürün yok.')}</p>}
-      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '') + (payTips ? ' paying' : '')}>
+      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '') + (payTips ? ' paying' : '')}
+        onClickCapture={e => { if (e.detail > 0 && performance.now() < settling.current) { e.preventDefault(); e.stopPropagation(); } }}>
         <div className="row spread"><h2 ref={basketTitle} tabIndex={reset ? -1 : undefined}>{w.cart} · {itemCount}{countUnit}</h2>
           <button disabled={busy} onClick={() => change([])}>{w.clear}</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>

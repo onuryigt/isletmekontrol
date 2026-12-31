@@ -32,6 +32,10 @@ describe('Üye uygulamasında geçen siparişler', () => {
       [2, [[k.a.item, 2, 'Az şekerli']]],
       [1, [[k.a.item, 1, undefined]]],
     ]);
+    // Satıştan kalkan ürünün adı da gelir.
+    await k.rows('UPDATE pos_menu_items SET archived_at = now() WHERE id = $1', k.a.item);
+    expect((await past()).items[0]).toMatchObject({ names: { [k.a.item]: 'Örnek ürün' } });
+    await k.rows('UPDATE pos_menu_items SET archived_at = NULL WHERE id = $1', k.a.item);
     // Ekran son sipariş verilen şubeyi hazır seçer.
     const extras = (await k.http().get('/mobile-app/extras').set(m.h).expect(200)).body;
     expect(extras.orders[0]).toMatchObject({ kind: 'PICKUP', branchId: k.a.branchId });

@@ -7,7 +7,7 @@ import { storedCart } from '../pos/qr/cart';
 const LOOKBACK = 40;
 const SHOWN = 6;
 
-export interface PastBasket { at: Date; /** Aynı sepet son siparişlerde kaç kez verildi. */ times: number; lines: (Pick<CartLineDto, 'menuItemId' | 'quantity' | 'note'> & Partial<Pick<CartLineDto, 'options' | 'components'>>)[] }
+export interface PastBasket { at: Date; /** Aynı sepet son siparişlerde kaç kez verildi. */ times: number; /** Ürün adları: satıştan kalkan ürün menüde yoktur, ekran adını buradan yazar. */ names: Record<string, string>; lines: (Pick<CartLineDto, 'menuItemId' | 'quantity' | 'note'> & Partial<Pick<CartLineDto, 'options' | 'components'>>)[] }
 
 /** Misafirin adı mutfak için nota yazılmıştı (`withGuestName`); yeni siparişe taşınmaz. */
 function ownNote(note: string | null | undefined, guest: string | null) {
@@ -34,7 +34,10 @@ export async function pastBaskets(tx: Tx, memberId: string): Promise<PastBasket[
     const key = JSON.stringify(lines.map((l) => JSON.stringify(l)).sort());
     const same = found.get(key);
     if (same) same.times++;
-    else found.set(key, { at: o.createdAt, times: 1, lines });
+    else found.set(key, { at: o.createdAt, times: 1, names: {}, lines });
   }
-  return [...found.values()].slice(0, SHOWN);
+  const shown = [...found.values()].slice(0, SHOWN);
+  const names = new Map((await tx.posMenuItem.findMany({ where: { id: { in: shown.flatMap((b) => b.lines.map((l) => l.menuItemId)) } }, select: { id: true, name: true } })).map((i) => [i.id, i.name]));
+  for (const b of shown) b.names = Object.fromEntries(b.lines.flatMap((l) => (names.has(l.menuItemId) ? [[l.menuItemId, names.get(l.menuItemId)!]] : [])));
+  return shown;
 }

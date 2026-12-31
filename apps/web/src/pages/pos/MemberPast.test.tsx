@@ -62,3 +62,29 @@ it('ucu bilmeyen sunucuda menü önerisiz açılır', async () => {
   expect(box()).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+it('çift dokunuş sepeti boşaltmaz ve göndermez; kısa süre sonra düğmeler çalışır', async () => {
+  await open();
+  const list = within(await screen.findByRole('region', { name: 'Geçen siparişleriniz' }));
+  const clock = vi.spyOn(performance, 'now');
+  try {
+    clock.mockReturnValue(10_000);
+    fireEvent.click(list.getByRole('button'), { detail: 1 });
+    clock.mockReturnValue(10_250);
+    fireEvent.click(screen.getByRole('button', { name: 'Temizle' }), { detail: 2 });
+    expect(screen.getByRole('heading', { name: /2 ürün/ })).toBeVisible();
+    clock.mockReturnValue(11_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Temizle' }), { detail: 1 });
+    expect(screen.queryByRole('heading', { name: /2 ürün/ })).toBeNull();
+  } finally { clock.mockRestore(); }
+});
+it('satıştan kalkan ürün sunucunun verdiği adla yazılır ve eklenmediği söylenir; ad yoksa genel uyarı çıkar', async () => {
+  const lines = [{ menuItemId: 'latte', quantity: 1 }, { menuItemId: 'tost', quantity: 1 }];
+  await open({ 'GET /mobile-app/orders/again': { items: [{ at: '2026-12-30T09:00:00Z', times: 1, names: { tost: 'Tost' }, lines }] } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sepete ekle: 1 × Latte, 1 × Tost' }));
+  expect(screen.getByText('Şu an verilemeyen ürünler eklenmedi: Tost')).toBeVisible();
+});
+it('adı bilinmeyen ürün de habersiz düşmez', async () => {
+  await open({ 'GET /mobile-app/orders/again': { items: [{ at: '2026-12-30T09:00:00Z', times: 1, lines: [{ menuItemId: 'latte', quantity: 1 }, { menuItemId: 'tost', quantity: 1 }] }] } });
+  fireEvent.click(await screen.findByRole('button', { name: /Latte, 1 × Artık satılmayan ürün/ }));
+  expect(screen.getByText('Bazı ürünler şu an verilemiyor, sepete eklenmedi.')).toBeVisible();
+});
