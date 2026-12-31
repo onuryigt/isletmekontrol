@@ -164,7 +164,7 @@ export function TerminalWait({
             )}
             {elapsed < CHECK_AFTER_MS && (
               <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
-                {tr('Yanıt gelmezse 10 sn sonra "Kontrol et" açılır.', 'If there is no response, “Check” appears after 10 seconds.')}
+                {tr('Yanıt gelmezse 10 sn sonra "Kontrol et" açılır.', 'If there is no response, “Check status” appears after 10 seconds.')}
               </Typography>
             )}
           </Stack>
