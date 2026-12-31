@@ -308,6 +308,8 @@ export interface SuggestionItem {
     faster: { supplier: { id: string; name: string }; arrival: string; unitPrice: number | null } | null;
     warehouse: { id: string; name: string; branchId: string; branchName: string; quantity: number } | null;
     transfer: { quantity: number; plannedDate: string | null } | null;
+    /** Öteki şubeden onaylanmış, yola çıkmamış kendi talebi. */
+    requested?: { quantity: number; nos: string[] } | null;
   } | null;
 }
 

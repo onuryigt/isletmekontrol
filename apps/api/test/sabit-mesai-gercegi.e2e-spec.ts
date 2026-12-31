@@ -16,14 +16,14 @@ describe('sabit program ile gerçeğin farkı', () => {
   const of = async (p: Kisi) => (await drift(k.A, { membershipId: p.membershipId }))[0];
 
   /** Salı 09:00-17:00 programı ve geçmiş `count` haftada onun yazdığı vardiyalar. */
-  const program = async (p: Kisi, count = 4) => {
-    const id = (await k.api(k.A).post('/fixed-shifts').send({ branchId: k.A.branchId, membershipId: p.membershipId, weekdays: [2], start: '09:00', end: '17:00' }).expect(201)).body.items[0].id as string;
+  const program = async (p: Kisi, count = 4, weekday = 2, [start, end] = ['09:00', '17:00']) => {
+    const id = (await k.api(k.A).post('/fixed-shifts').send({ branchId: k.A.branchId, membershipId: p.membershipId, weekdays: [weekday], start, end }).expect(201)).body.items[0].id as string;
     const days: { day: string; shiftId: string }[] = [];
     for (let w = count; w >= 1; w--) {
       const weekStart = addDays(monday, -7 * w);
-      const day = addDays(weekStart, 1);
-      const shiftId = (await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, starts_at, ends_at, source, created_by_id, updated_at) SELECT gen_random_uuid(), $1, $2, $3, $4, $5, 'FIXED', user_id, now() FROM memberships WHERE id = $3 RETURNING id`, [k.A.accountId, k.A.branchId, p.membershipId, at(day, '09:00'), at(day, '17:00')])).rows[0].id;
-      await k.db.query(`INSERT INTO fixed_shift_weeks (id, account_id, fixed_shift_id, week_start, outcome, starts_at, ends_at, shift_id) VALUES (gen_random_uuid(), $1, $2, $3, 'CREATED', $4, $5, $6)`, [k.A.accountId, id, weekStart, at(day, '09:00'), at(day, '17:00'), shiftId]);
+      const day = addDays(weekStart, weekday - 1);
+      const shiftId = (await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, starts_at, ends_at, source, created_by_id, updated_at) SELECT gen_random_uuid(), $1, $2, $3, $4, $5, 'FIXED', user_id, now() FROM memberships WHERE id = $3 RETURNING id`, [k.A.accountId, k.A.branchId, p.membershipId, at(day, start), at(day, end)])).rows[0].id;
+      await k.db.query(`INSERT INTO fixed_shift_weeks (id, account_id, fixed_shift_id, week_start, outcome, starts_at, ends_at, shift_id) VALUES (gen_random_uuid(), $1, $2, $3, 'CREATED', $4, $5, $6)`, [k.A.accountId, id, weekStart, at(day, start), at(day, end), shiftId]);
       days.push({ day, shiftId });
     }
     return { id, days };
@@ -48,6 +48,34 @@ describe('sabit program ile gerçeğin farkı', () => {
     await k.api(k.A).patch(`/fixed-shifts/${id}`).send({ start: '09:45', end: '18:00', expectedStart: '08:00', expectedEnd: '17:00', applyToUpcoming: true }).expect(409).expect((r) => expect(r.body.code).toBe('FIXED_SHIFT_CHANGED'));
     await k.api(k.A).patch(`/fixed-shifts/${id}`).send({ start: '09:45', end: '18:00', expectedStart: '09:00', expectedEnd: '17:00', applyToUpcoming: true }).expect(200);
     expect(await of(p)).toBeUndefined();
+  });
+
+  it('gece yarısından önce başlayana önceki gün önerilir, vardiya doğru geceye yazılır; hafta değişecekse önerilmez', async () => {
+    const night = async (weekday: number) => {
+      const p = await kisi();
+      const { id, days } = await program(p, 4, weekday, ['00:00', '08:00']);
+      for (const d of days) await k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now())`, [k.A.accountId, k.A.branchId, p.membershipId, at(addDays(d.day, -1), '23:32'), at(d.day, '08:00')]);
+      return { p, id };
+    };
+    const { p, id } = await night(6);
+    const row = await of(p);
+    expect(row).toMatchObject({ weekday: 6, start: '00:00', suggest: { weekday: 5, start: '23:30', end: '08:00', minutesDelta: 30 } });
+    const body = { weekday: 5, start: '23:30', end: '08:00', expectedStart: '00:00', expectedEnd: '08:00', applyToUpcoming: true };
+    await k.api(k.A).post(`/fixed-shifts/${id}/preview`).send(body).expect((r) => expect(r.status).toBeLessThan(300));
+    await k.api(k.A).patch(`/fixed-shifts/${id}`).send(body).expect(200);
+    const next = (await k.db.query(`SELECT starts_at FROM shifts WHERE membership_id = $1 AND starts_at > now() ORDER BY 1 DESC LIMIT 1`, [p.membershipId])).rows[0].starts_at as Date;
+    expect(next).toEqual(at(addDays(monday, 7 + 4), '23:30'));
+    expect(await of(p)).toBeUndefined();
+    // Pazartesi 00.00 pazar gecesine kayar: hafta da değişir.
+    expect(await of((await night(1)).p)).toBeUndefined();
+  });
+
+  it('ilk gün ileri alınınca bilerek kaldırılan vardiya yazılamadı sayılmaz', async () => {
+    const p = await kisi();
+    const { id } = await program(p, 1, 7);
+    const r = (await k.api(k.A).patch(`/fixed-shifts/${id}`).send({ startsOn: addDays(monday, 14), applyToUpcoming: true }).expect(200)).body;
+    expect(r.removed).toBeGreaterThan(0);
+    expect(r.lost).toEqual([]);
   });
 
   it('programa uyan kişi ve az hafta söylenmez', async () => {

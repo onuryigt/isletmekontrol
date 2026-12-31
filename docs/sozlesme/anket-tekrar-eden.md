@@ -11,7 +11,7 @@ Satır, bir formun bir sorusu ve bir şubedir. Yalnız formda hâlâ sorulan sor
 | `lastDay`, `lastNo`, `lastYes` | Son yanıtlanan gün ve o günün yanıtları |
 | `onlyPerson` | Ardışık günlerde yalnız bu kişi "Hayır", başkası "Evet" dedi; değilse `null` |
 | `reasons[]` | En yeni üç farklı gerekçe |
-| `task` | Bu soru için açılan görev: açık olan, hepsi bittiyse son açılan; yoksa `null` |
+| `task` | Bu soru için açılan görev: açık olan, hepsi bittiyse son bitirilen; yoksa `null` |
 | `after` | Görev bittikten **sonraki** yanıtlar: gün ve "Hayır" denen gün |
 | `canTask` | Kişi bu şubeye görev verebilir |
 

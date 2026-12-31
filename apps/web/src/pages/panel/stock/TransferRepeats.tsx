@@ -58,12 +58,12 @@ const amounts = (r: TransferRepeat) => [
 ].filter(Boolean).join(', ');
 
 const compared = (r: TransferRepeat) =>
-  r.others.shipments && !r.others.badShipments
+  r.others.hidden
+    ? t('Öteki şubelere gidenleri görme yetkiniz yok; sorunun yeri söylenemiyor.')
+    : r.others.shipments && !r.others.badShipments
     ? t('Aynı depodan öteki şubelere giden {toplam} sevkiyat tam ve sağlam geldi.', { toplam: r.others.shipments })
     : r.others.shipments
     ? t('Aynı depodan öteki şubelere giden {toplam} sevkiyatın {n} tanesi sorunlu.', { toplam: r.others.shipments, n: r.others.badShipments })
-    : r.others.hidden
-    ? t('Öteki şubelere gidenleri görme yetkiniz yok; sorunun yeri söylenemiyor.')
     : t('Bu ürün aynı depodan başka şubeye gitmemiş; sorunun yeri söylenemiyor.');
 
 const advice = (r: TransferRepeat) =>

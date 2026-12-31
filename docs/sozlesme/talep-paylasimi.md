@@ -13,11 +13,12 @@
 | `branches[].carried` | `asked`'in önceki onaydan sonraki sevkiyata bırakılmış kısmı; şubenin payından önce bu düşülür |
 | `branches[].requests[].lines[]` | Payın taleplere eskiden yeniye dağılımı; `quantity` **satırın kendi birimiyle**, onaya olduğu gibi yazılır |
 | `keep` | Tedarik eden şube malı kendisi de kullanıyorsa kalan; en çok 7 günlük. Kendi deposundan gelen talep bunun içindedir |
-| `packQuantity` | Paylar bu katın katıdır: ürünün koli katı, yoksa adetli üründe talebin yazıldığı koli. Mal bir koliden azsa `null` |
+| `packQuantity` | Bütün paylar bu kolinin katıdır: ürünün koli katı, yoksa bütün şubelerin istediği koli. Şubeler farklı istediyse ya da mal bir koliden azsa `null` |
+| `branches[].packQuantity` | Bu şubenin payının katı olduğu koli. Adetli üründe yalnız koliyle isteyene uygulanır (en yakın kata yuvarlanır); artan adet, adetle isteyene gider |
 
 **Hesap**
 - Hızı bilinen şubelerin stoğu aynı gün bitecek biçimde bölünür: önce bitecek olan önce alır. Elde olana şubenin bütün depoları, yoldaki sevkiyat ve onaylanıp daha gitmemiş talepleri girer. Hız, son haftaların günlük satışıdır; zayi ve başka şubeye gönderilen sayılmaz.
-- Hızı bilinmeyen ya da ürünü kullanmayan şube, istediği miktarın payını alır (`perDay: null`); bu depodan önceden onaylanmış miktar payından sayılır.
+- Hızı bilinmeyen ya da ürünü kullanmayan şube, istediği miktarın payını alır (`perDay: null`); bu depodan önceden onaylanmış miktar, hızı bilinen şubelerle karışık da olsa payından sayılır.
 - `hidden: true`: kişi o şubenin stoğunu görmüyor. Stok ve hız yazılmaz, hesaba da katılmaz; pay istediğine göredir. İki kişi bu yüzden farklı öneri görebilir.
 - Kimse istediğinden çok almaz. Adet bölünmez. Ötekinde pay, dağıtılan miktarın üç hanesine yuvarlanır (12 kg için 0,1 kg).
 

@@ -614,6 +614,21 @@ describe('sipariş kuralı, tutar, kalan stok ve arşiv', () => {
     expect(await screen.findByRole('dialog', { name: 'Ürün talebi TLP-0001' })).toBeInTheDocument();
   });
 
+  it('koliyi yalnız koliyle isteyen şubenin payında söyler', async () => {
+    const user = userEvent.setup();
+    const [one, two] = shared().branches;
+    const row = { supplyWarehouseId: WH_CENTER, supplyWarehouseName: 'Merkez depo', productId: 'p-un', productName: 'Un', productCode: 'STK-0001', unit: 'g', quantity: 8000, approved: 0, pending: 8000, available: 3000, shortage: 5000, requestCount: 2, requestIds: ['r-1', 'r-2'], branches: ['Kadıköy', 'Moda'], neededDate: null };
+    renderPage('/?sekme=bekleyen', {
+      'GET /stock/product-requests': list(sample),
+      'GET /stock/product-requests/pending-demands': { canShare: true, items: [row], total: { products: 1, short: 1, requests: 2 } },
+      'GET /stock/product-requests/share': { items: [shared({ branches: [{ ...one, packQuantity: 1000 }, { ...two, packQuantity: null }] })] },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Un nasıl paylaştırılır?' }));
+    const box = await screen.findByRole('dialog', { name: 'Un nasıl paylaştırılır?' });
+    expect(await within(box).findAllByText('Koliyle istedi; payı 1.000 g kolinin katıdır.')).toHaveLength(1);
+    expect(within(box).queryByText(/^Paylar/)).toBeNull();
+  });
+
   it('sevk edilen taslak kararı kilitlerse engelleyen talep açılır', async () => {
     const user = userEvent.setup();
     const r = detail({ status: 'APPROVED', can: can({ revert: true }), nextShipment: { id: 'r-9', documentNo: 'TLP-0009', status: 'SHIPPED' } });

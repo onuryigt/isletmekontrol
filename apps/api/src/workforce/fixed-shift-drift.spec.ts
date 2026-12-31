@@ -8,8 +8,8 @@ const gone = w(null, null, 'ABSENT');
 
 describe('sabit program ile gerçeğin farkı', () => {
   it('tekrar eden kaymayı çeyrek saate yuvarlayıp önerir', () => {
-    expect(driftOf(nine, [w(38, 25), w(44, 31), w(50, 28)])).toEqual({ kind: 'HOURS', weeks: 3, offWeeks: 3, suggest: { startMinute: 585, endMinute: 1050 } });
-    expect(driftOf(nine, [w(-60), w(-55), w(0), w(-65), w(-62)])).toEqual({ kind: 'HOURS', weeks: 5, offWeeks: 4, suggest: { startMinute: 480, endMinute: 1020 } });
+    expect(driftOf(nine, [w(38, 25), w(44, 31), w(50, 28)])).toEqual({ kind: 'HOURS', weeks: 3, offWeeks: 3, suggest: { startMinute: 585, endMinute: 1050, dayShift: 0 } });
+    expect(driftOf(nine, [w(-60), w(-55), w(0), w(-65), w(-62)])).toEqual({ kind: 'HOURS', weeks: 5, offWeeks: 4, suggest: { startMinute: 480, endMinute: 1020, dayShift: 0 } });
   });
 
   it('az hafta, küçük fark, karışık yön ve düzelmiş son hafta söylenmez', () => {
@@ -20,7 +20,7 @@ describe('sabit program ile gerçeğin farkı', () => {
   });
 
   it('unutulan çıkış yalnız başlangıcı kanıtlar', () => {
-    expect(driftOf(nine, [w(45, null), w(45, null), w(45, 60)])?.suggest).toEqual({ startMinute: 585, endMinute: 1020 });
+    expect(driftOf(nine, [w(45, null), w(45, null), w(45, 60)])?.suggest).toEqual({ startMinute: 585, endMinute: 1020, dayShift: 0 });
   });
 
   it('gelinmeyen gün saatten ayrı söylenir; bir kez gelmek alışkanlığı bozar', () => {
@@ -30,7 +30,7 @@ describe('sabit program ile gerçeğin farkı', () => {
   });
 
   it('gece yarısını aşan programda saatler doğru sarar; anlamsız uzunluk önerilmez', () => {
-    expect(driftOf({ startMinute: 1080, endMinute: 0 }, [w(0, 60), w(0, 65), w(0, 55)])?.suggest).toEqual({ startMinute: 1080, endMinute: 60 });
+    expect(driftOf({ startMinute: 1080, endMinute: 0 }, [w(0, 60), w(0, 65), w(0, 55)])?.suggest).toEqual({ startMinute: 1080, endMinute: 60, dayShift: 0 });
     expect(driftOf(nine, [w(450), w(450), w(450)])).toBeNull();
   });
 
@@ -69,5 +69,11 @@ describe('sabit program ile gerçeğin farkı', () => {
     expect(driftOf(nine, [gone, kept, kept, gone, kept, gone])).toBeNull();
     // Giriş çıkışa sonradan başlayanın eski haftaları saatini gizlemez.
     expect(driftOf(nine, [kept, kept, kept, w(60, 60), w(60, 60), w(60, 60)])).toMatchObject({ kind: 'HOURS', weeks: 3 });
+  });
+
+  it('başlangıç gece yarısını aşarsa hafta günü de kayar', () => {
+    const eight = 8 * 60;
+    expect(driftOf({ startMinute: 0, endMinute: eight }, [w(-30, 0), w(-30, 0), w(-30, 0)])?.suggest).toEqual({ startMinute: 1410, endMinute: eight, dayShift: -1 });
+    expect(driftOf({ startMinute: 1410, endMinute: eight }, [w(30, 0), w(30, 0), w(30, 0)])?.suggest).toEqual({ startMinute: 0, endMinute: eight, dayShift: 1 });
   });
 });

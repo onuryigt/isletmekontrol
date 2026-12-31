@@ -30,6 +30,7 @@ function Shares({ item, onOpen }: { item: ShareItem; onOpen?(id: string): void }
           </Typography>
           <Typography variant="body2">{why(b)}</Typography>
           {!!b.carried && <Typography variant="body2">{t('Bunun {miktar} kadarı önceki onaydan sonraki sevkiyata bırakılmıştı.', { miktar: qty(b.carried) })}</Typography>}
+          {!item.packQuantity && !!b.packQuantity && <Typography variant="body2">{t('Koliyle istedi; payı {miktar} kolinin katıdır.', { miktar: qty(b.packQuantity) })}</Typography>}
           {onOpen && b.requests.map((r) => (
             <Button key={r.id} onClick={() => onOpen(r.id)} sx={{ minHeight: 44 }}>
               {t('{belge} talebini aç', { belge: r.documentNo })}

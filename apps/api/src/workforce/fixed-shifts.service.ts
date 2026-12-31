@@ -12,7 +12,7 @@ import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { addDays, formatClock } from './availability';
 import { dayIn, parseDay } from './dates';
-import { DueOccurrence, dueOccurrences, fixedShiftsOverlap, FixedShiftTimes, generatedWeeks, sameHours } from './fixed-shift';
+import { DueOccurrence, dueOccurrences, fixedShiftsOverlap, FixedShiftTimes, generatedWeeks, sameHours, occurrenceIn } from './fixed-shift';
 import { CreateFixedShiftDto, FixedShiftQueryDto, UpdateFixedShiftDto } from './fixed-shifts.dto';
 import { loadShiftIssues } from './shift-issues';
 import { normalizeSlots, SlotError, slotMinutes } from './shift-template';
@@ -312,7 +312,8 @@ export class FixedShiftsService {
       const written = gone.length && !next.pausedAt && next.createsShift ? await tx.fixedShiftWeek.findMany({ where: { fixedShiftId: id, weekStart: { in: gone.map((w) => w.weekStart) } } }) : null;
       const lost = !written ? [] : gone.flatMap((w) => {
         const fresh = written.find((x) => x.weekStart.getTime() === w.weekStart.getTime());
-        if (fresh?.shiftId || (next.endsOn && w.startsAt > new Date(next.endsOn.getTime() + 86_400_000))) return [];
+        // Programın yeni ilk ve son gününün dışında kalan, bilerek kaldırılmıştır.
+        if (fresh?.shiftId || !occurrenceIn(next, w.weekStart.toISOString().slice(0, 10), zoneOf(r))) return [];
         return [{ startsAt: w.startsAt, reasons: fresh?.reasons ?? [] }];
       });
       const result = { item, created: generated, ...cleared, lost };

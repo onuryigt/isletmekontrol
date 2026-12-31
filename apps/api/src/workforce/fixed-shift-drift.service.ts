@@ -90,6 +90,9 @@ export class FixedShiftDriftService {
         }
         const drift = driftOf(r, facts);
         if (!drift) return [];
+        // Gece yarısını aşan başlangıç öteki güne yazılır; pazarla pazartesi arasında hafta da değişir, o hafta boş kalmasın diye önerilmez.
+        const weekday = r.weekday + (drift.suggest?.dayShift ?? 0);
+        if (weekday < 1 || weekday > 7) return [];
         return [{
           fixedShiftId: r.id,
           membershipId: r.membershipId,
@@ -102,7 +105,7 @@ export class FixedShiftDriftService {
           kind: drift.kind,
           weeks: drift.weeks,
           offWeeks: drift.offWeeks,
-          suggest: drift.suggest && { start: formatClock(drift.suggest.startMinute), end: formatClock(drift.suggest.endMinute), minutesDelta: slotMinutes(drift.suggest) - slotMinutes(r) },
+          suggest: drift.suggest && { weekday, start: formatClock(drift.suggest.startMinute), end: formatClock(drift.suggest.endMinute), minutesDelta: slotMinutes(drift.suggest) - slotMinutes(r) },
           hasTask: !!r.taskTitle,
           canManage: !r.taskTitle || access.coversBranch('TASK_MANAGE', r.branch),
           facts: facts.reverse().map((f) => ({ day: f.day, kind: f.kind, from: f.from && clock(f.from), to: f.to && clock(f.to) })),

@@ -80,7 +80,10 @@ describe('ankette tekrar eden sorunlar', () => {
     await sql(`UPDATE tasks SET status = 'DONE', completed_at = now() - interval '12 hours' WHERE id = $1::uuid`, [yeni]);
     await sql(`UPDATE tasks SET status = 'OPEN', completed_at = NULL WHERE id = $1::uuid`, [id]);
     expect((await sorunlar(k.A)).items[0]).toMatchObject({ state: 'TASKED', task: { id } });
-    await sql(`UPDATE tasks SET status = 'DONE', completed_at = now() - interval '12 hours' WHERE id = $1::uuid`, [id]);
+    // Sonra bitirilen eski görev, önce bitmiş yeni görevin gölgesinde kalmaz.
+    await sql(`UPDATE tasks SET status = 'DONE', completed_at = now() WHERE id = $1::uuid`, [id]);
+    expect((await sorunlar(k.A)).items[0]).toMatchObject({ state: 'CHECKING', task: { id } });
+    await sql(`UPDATE tasks SET completed_at = now() - interval '12 hours' WHERE id = $1::uuid`, [id]);
     // Görev silinince bağ da kalkar.
     await sql('DELETE FROM tasks WHERE id = $1::uuid', [yeni]);
     expect((await sorunlar(k.A)).items[0].state).toBe('RETURNED');
