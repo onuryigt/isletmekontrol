@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { LanguageScope } from '../terminalLanguage';
 import { CallBadge, TableCalls } from './CallBadge';
@@ -103,6 +103,49 @@ it('sayfa açıkken ödenip kapanan hesapta yalnız ödendiği yazar; başka otu
   expect(await within(other).findByRole('alert')).toHaveTextContent('Oturum değişti');
   expect(other).not.toHaveTextContent('Kalan');
   expect(within(other).queryByRole('button', { name: /ödeyeceğim/ })).toBeNull();
+});
+
+describe('kendi payım', () => {
+  const pizza = { ...bill, lines: [
+    { name: 'Çay', quantity: 3, unit: null, total: 3000, due: 2700 }, { name: 'Peynir', quantity: 0.25, unit: 'kg', total: 7000, due: 6300 },
+    { name: 'Tatlı', quantity: 1, unit: null, total: 500, due: 0 }], paidTotal: 0, remaining: 9000 };
+  const start = async (extra = {}) => {
+    reply = () => ({ ...pizza, ...extra });
+    const box = await open();
+    fireEvent.click(await within(box).findByRole('button', { name: 'Payımı hesapla' }));
+    return box;
+  };
+  const press = (box: HTMLElement, name: string) => fireEvent.click(within(box).getByRole('button', { name }));
+
+  it('yediğini seçen misafir indirimli payını görür; ortak ürün kişi sayısına bölünür', async () => {
+    const box = await start();
+    press(box, 'Artır: Çay'); press(box, 'Artır: Çay');
+    expect(box).toHaveTextContent(/Payınız₺18,00/);
+    press(box, 'Ortak: Peynir');
+    // Kişi sayısı seçilmemişse ortak ürün iki kişiye bölünür.
+    expect(box).toHaveTextContent(/Payınız₺49,50/);
+    press(box, 'Kişi sayısını artır');
+    expect(box).toHaveTextContent(/Payınız₺39,00/);
+    press(box, 'Azalt: Çay');
+    expect(box).toHaveTextContent(/Payınız₺30,00/);
+    press(box, 'Ortak: Peynir');
+    expect(box).toHaveTextContent(/Payınız₺9,00/);
+  });
+
+  it('pay kalan tutarı geçmez, adet hesaptakini aşmaz, ikram ürün seçilmez', async () => {
+    const box = await start({ paidTotal: 7000, remaining: 2000 });
+    for (let i = 0; i < 3; i++) press(box, 'Artır: Çay');
+    expect(within(box).getByRole('button', { name: 'Artır: Çay' })).toBeDisabled();
+    press(box, 'Artır: Peynir');
+    expect(box).toHaveTextContent(/Payınız₺20,00/);
+    expect(within(box).queryByRole('button', { name: 'Artır: Tatlı' })).toBeNull();
+  });
+
+  it('eski sunucuda düğme çıkmaz', async () => {
+    const box = await open();
+    await waitFor(() => expect(box).toHaveTextContent('Kalan'));
+    expect(within(box).queryByRole('button', { name: 'Payımı hesapla' })).toBeNull();
+  });
 });
 
 it('kasadaki masa çağrısında nasıl ödeneceği ve kaç kişi olduğu terminalin dilinde yazar', () => {

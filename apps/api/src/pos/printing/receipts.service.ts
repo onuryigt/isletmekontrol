@@ -262,6 +262,7 @@ export class PosReceiptsService {
           quantity: q,
           unitPrice: q > 0 ? Math.round(gross / q) : l.unitPrice,
           total: gross,
+          due: top?.net ?? gross,
           detail: detailOf(l.id),
           note: l.note,
           treat: l.treat,
