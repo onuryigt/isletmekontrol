@@ -70,6 +70,16 @@ export const lateIn = (shift: { startsAt: Date; endsAt: Date }, clockIn: Date) =
 /** Vardiya biteli bir buçuk saat olmadıysa kişi hâlâ çalışıyor olabilir: öneri çıkmaz. */
 export const settled = (endsAt: Date, now: Date) => now.getTime() - endsAt.getTime() >= NEAR_MS;
 
+/** Okutma, kişinin alıştığı giriş saatlerinden birine yakın mı: kapanmış kayıtların en az beşte biri iki saat içinde. */
+export function usualEntry(clockIn: Date, entries: Date[]): boolean {
+  const DAY_MS = 86_400_000;
+  const near = entries.filter((e) => {
+    const d = Math.abs(clockIn.getTime() - e.getTime()) % DAY_MS;
+    return Math.min(d, DAY_MS - d) <= 2 * 3_600_000;
+  }).length;
+  return near >= 2 && near * 5 >= entries.length;
+}
+
 /** Kişinin alıştığı çalışma süresi (dakika): en az beş kapanmış kaydın ortancası. */
 export function habitMinutes(lengths: number[]): number | null {
   if (lengths.length < 5) return null;

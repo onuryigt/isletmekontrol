@@ -547,10 +547,10 @@ export class SalesReportsService {
   }
 
   /** KDV oranlarına göre döküm. Hesap gün defteriyle ortaktır: aynı dönemin KDV'si iki ekranda da aynıdır. */
-  private async tax(tx: Tx, scope: SalesScope): Promise<{ rows: TaxRow[]; base: number; tax: number }> {
+  private async tax(tx: Tx, scope: SalesScope): Promise<{ rows: TaxRow[]; base: number; tax: number; unknown: number }> {
     const { rows, rates } = await vatFigures(tx, Prisma.sql`${this.ids(scope)} AND ${this.range(scope.period)}`, Prisma.sql`'d'`);
     const f = rows.get('d');
-    if (!f) return { rows: [], base: 0, tax: 0 };
+    if (!f) return { rows: [], base: 0, tax: 0, unknown: 0 };
     const list: TaxRow[] = rates.map((bp) => {
       const base = num(f[`base_${bp}`]);
       const tax = num(f[`tax_${bp}`]);
@@ -563,7 +563,7 @@ export class SalesReportsService {
     if (f.taxUnknown) list.push({ rateBp: null, label: labelText('Oranı bilinmiyor'), gross: f.taxUnknown, base: null, tax: null });
     // Hiç kalem ve KDV gelmediyse liste boş kalır: ekran "KDV bilgisi yok" der.
     if (f.unallocated && list.length) list.push({ rateBp: null, label: labelText('Kalemlere dağılmayan'), gross: f.unallocated, base: null, tax: null });
-    return { rows: list, base: f.taxBase, tax: f.tax };
+    return { rows: list, base: f.taxBase, tax: f.tax, unknown: num(f.taxUnknown) };
   }
 
   /** İndirimli fiş sayısı ve indirimin indirimsiz tutara oranı. */
@@ -600,6 +600,8 @@ export class SalesReportsService {
           base: vat.base,
           tax: vat.tax,
           unknownGross: tax.filter((t) => t.base === null).reduce((a, t) => a + t.gross, 0),
+          // Oranı tanımlanabilecek satırlar; ayrı gelen servis ücreti gibi satıra dağılmayan tutar burada yoktur.
+          unknownLines: vat.unknown,
         },
         discount: await this.discounts(tx, scope),
       };
