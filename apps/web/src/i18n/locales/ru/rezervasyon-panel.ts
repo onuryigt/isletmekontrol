@@ -15,6 +15,7 @@ const dict: Dictionary = {
   'ayrılmış': 'занят бронью',
   'Boşaltıp kaydedince engel kalkar.': 'Очистите поле и сохраните, чтобы снять блокировку.',
   'Bu günde rezervasyon yok': 'На этот день броней нет',
+  'Bu kalabalıktaki rezervasyon buradan değiştirilemez. Lütfen işletmeyi arayın.': 'Бронь на столько человек нельзя изменить здесь. Пожалуйста, позвоните в ресторан.',
   'Bu saatte yeten boş masa yok. Masasız kaydedip sonra verebilirsiniz.': 'На это время нет свободного стола нужного размера. Можно сохранить без стола и назначить его позже.',
   'Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler, değiştirir ya da iptal edersiniz.': 'Сохраните адрес этой страницы: здесь можно следить за бронью, изменить или отменить её.',
   'Bugünün listesi açılır; oklarla ya da takvimle başka güne geçin.': 'Открывается список на сегодня; меняйте день стрелками или в календаре.',

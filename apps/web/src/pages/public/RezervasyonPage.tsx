@@ -164,20 +164,22 @@ export function RezervasyonPage() {
 }
 
 /** Misafir gününü, saatini ya da kişi sayısını değiştirir. Aynı saatte daha az kişi dışında yeni hâli yeniden onay bekler. */
-function ChangeForm({ path, request, onDone, onCancel }: { path: string; request: Request; onDone(r: Request): void; onCancel(): void }) {
+function ChangeForm({ path, request, onDone, onCancel, onFixed }: { path: string; request: Request; onDone(r: Request): void; onCancel(): void; /** Kayıt bu arada kapandı ya da değişmez oldu. */ onFixed(e: ApiError): void }) {
   const { api } = useSession();
   const page = useQuery({ queryKey: ['public-rezervasyon', request.page], queryFn: () => api.get<Page>(BASE + encodeURIComponent(request.page!), PUBLIC), retry: false });
   if (page.isPending) return <Loading />;
   if (!page.data) return <Alert severity="error" action={<Button color="inherit" size="small" onClick={onCancel}>{t('Vazgeç')}</Button>}>{errorText(page.error)}</Alert>;
-  return <ChangeFields path={path} page={page.data} request={request} onDone={onDone} onCancel={onCancel} />;
+  // İşletme sınırın üstüne çıkarmış: form açılsa sayı habersiz düşerdi.
+  if (request.partySize > page.data.maxParty) return <Alert severity="info" action={<Button color="inherit" size="small" onClick={onCancel}>{t('Vazgeç')}</Button>}>{t('Bu kalabalıktaki rezervasyon buradan değiştirilemez. Lütfen işletmeyi arayın.')}</Alert>;
+  return <ChangeFields path={path} page={page.data} request={request} onDone={onDone} onCancel={onCancel} onFixed={onFixed} />;
 }
-function ChangeFields({ path, page, request, onDone, onCancel }: { path: string; page: Page; request: Request; onDone(r: Request): void; onCancel(): void }) {
+function ChangeFields({ path, page, request, onDone, onCancel, onFixed }: { path: string; page: Page; request: Request; onDone(r: Request): void; onCancel(): void; onFixed(e: ApiError): void }) {
   const { api } = useSession();
   const { party, day, time, fields, refetch } = useSlotPicker(path, page, request);
   const save = useMutation({
     mutationFn: () => api.post<Request>(`${path}/change`, { day, time, partySize: party }, PUBLIC),
     onSuccess: onDone,
-    onError: (e) => { if (e instanceof ApiError && e.status === 409) void refetch(); },
+    onError: (e) => { if (e instanceof ApiError && e.code === 'RESERVATION_STATE') onFixed(e); else if (e instanceof ApiError && e.status === 409) void refetch(); },
   });
   const sameTime = day === request.day && time === request.time;
   const same = sameTime && party === request.partySize;
@@ -218,6 +220,7 @@ export function RezervasyonIstekPage() {
   const cache = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [fixed, setFixed] = useState<ApiError>();
   const key = ['public-rezervasyon-istek', reference];
   const path = `${BASE}istek/${encodeURIComponent(reference)}`;
   // İşletme onaylayınca misafir sayfayı yenilemeden görür.
@@ -244,8 +247,9 @@ export function RezervasyonIstekPage() {
           {r.status === 'CONFIRMED' && r.canCancel && r.emailUpdates !== undefined && <Button href={`${API_BASE}${path}/takvim.ics`} variant="outlined" sx={{ alignSelf: 'flex-start' }}>{t('Takvime ekle')}</Button>}
           {r.phone && <Call phone={r.phone} />}
           {r.canChange && r.page && (changing
-            ? <ChangeForm path={path} request={r} onDone={(x) => { cache.setQueryData(key, x); setChanging(false); }} onCancel={() => setChanging(false)} />
-            : <Button variant="outlined" sx={{ alignSelf: 'flex-start' }} onClick={() => { setAsking(false); setChanging(true); }}>{t('Günü, saati ya da kişi sayısını değiştir')}</Button>)}
+            ? <ChangeForm path={path} request={r} onDone={(x) => { cache.setQueryData(key, x); setChanging(false); }} onCancel={() => setChanging(false)}
+              onFixed={(e) => { setFixed(e); setChanging(false); void q.refetch(); }} />
+            : <Button variant="outlined" sx={{ alignSelf: 'flex-start' }} onClick={() => { setAsking(false); setFixed(undefined); setChanging(true); }}>{t('Günü, saati ya da kişi sayısını değiştir')}</Button>)}
           {r.canReview && <ReviewForm path={path} onDone={(x) => cache.setQueryData(key, x)} />}
           {r.review && (
             <Box>
@@ -255,6 +259,7 @@ export function RezervasyonIstekPage() {
             </Box>
           )}
           {r.canCancel && <Typography variant="body2" color="text.secondary">{r.canChange ? t('Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler, değiştirir ya da iptal edersiniz.') : t('Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler ya da iptal edersiniz.')}</Typography>}
+          {fixed && r.canCancel && <Alert severity="error">{errorText(fixed)}</Alert>}
           {cancel.error && <Alert severity="error">{errorText(cancel.error)}</Alert>}
           {r.canCancel && !asking && !changing && <Button color="error" sx={{ alignSelf: 'flex-start' }} onClick={() => setAsking(true)}>{t('Rezervasyonu iptal et')}</Button>}
           {r.canCancel && asking && !changing && (

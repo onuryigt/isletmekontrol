@@ -15,6 +15,7 @@ const dict: Dictionary = {
   'ayrılmış': 'محجوزة',
   'Boşaltıp kaydedince engel kalkar.': 'أفرغ الحقل واحفظ لإزالة الحظر.',
   'Bu günde rezervasyon yok': 'لا توجد حجوزات في هذا اليوم',
+  'Bu kalabalıktaki rezervasyon buradan değiştirilemez. Lütfen işletmeyi arayın.': 'لا يمكن تغيير حجز لهذا العدد من الأشخاص من هنا. يرجى الاتصال بالمطعم.',
   'Bu saatte yeten boş masa yok. Masasız kaydedip sonra verebilirsiniz.': 'لا توجد طاولة شاغرة تكفي في هذا الوقت. يمكنك الحفظ دون طاولة وتخصيصها لاحقًا.',
   'Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler, değiştirir ya da iptal edersiniz.': 'احتفظ بعنوان هذه الصفحة: يمكنك منها متابعة حجزك أو تغييره أو إلغاؤه.',
   'Bugünün listesi açılır; oklarla ya da takvimle başka güne geçin.': 'تُفتح قائمة اليوم؛ انتقل إلى يوم آخر بالأسهم أو التقويم.',

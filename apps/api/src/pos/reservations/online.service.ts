@@ -191,6 +191,8 @@ export class OnlineReservationsService {
       else {
         if (!(await this.times(tx, shop, dto.day, dto.partySize, id)).includes(dto.time)) throw conflict('RESERVATION_SLOT_TAKEN', tmsg('Bu saat artık uygun değil. Başka bir saat seçin.'));
         await this.reservations.askAgain(tx, s, id, { ...key, ...dto, durationMinutes: shop.rules.durationMinutes });
+        // Eski onayın haberi geçersiz: eski saatine dönüp yeniden onaylanan misafire de haber gider.
+        await tx.posReservationMail.updateMany({ where: { reservationId: id }, data: { sentKey: null } });
       }
       await this.tell(tx, shop, 'RESERVATION_GUEST_CHANGED', { ...dto, name });
       return { view: await this.own(tx, shop, id), branchId: s.branchId };

@@ -70,6 +70,24 @@ describe('internetten rezervasyon', () => {
     expect(screen.getByText(/20:00/)).toBeInTheDocument();
     expect(api.find('POST', `${I}/change`)[0].body).toEqual({ day: '2027-03-12', time: '20:00', partySize: 2 });
   });
+  it('kişi sayısı sayfanın sınırını aşan kayıt buradan değiştirilmez, işletme aranır', async () => {
+    const I = P.replace('tok1', 'istek/r.s');
+    const { api } = guest('/rezervasyon/istek/r.s', { [`GET ${I}`]: { ...mine, status: 'CONFIRMED', partySize: 7, canChange: true, page: 'tok1' }, [`GET ${P}`]: page });
+    await userEvent.click(await screen.findByRole('button', { name: /kişi sayısını değiştir/ }));
+    expect(await screen.findByText('Bu kalabalıktaki rezervasyon buradan değiştirilemez. Lütfen işletmeyi arayın.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Değişikliği gönder' })).toBeNull();
+    expect(api.find('GET', `${I}/slots`)).toHaveLength(0);
+  });
+  it('form açıkken işletme iptal ettiyse sayfa hemen güncel durumu gösterir', async () => {
+    const I = P.replace('tok1', 'istek/r.s');
+    let row: object = { ...mine, status: 'CONFIRMED', canChange: true, page: 'tok1' };
+    guest('/rezervasyon/istek/r.s', { [`GET ${I}`]: () => reply(200, row), [`GET ${P}`]: page, [`GET ${I}/slots`]: { day: '2027-03-12', times: ['19:00', '20:00'] }, [`POST ${I}/change`]: () => { row = { ...mine, status: 'CANCELLED', canCancel: false }; return reply(409, { code: 'RESERVATION_STATE', message: 'Bu rezervasyon artık buradan değiştirilemez.' }); } });
+    await userEvent.click(await screen.findByRole('button', { name: /kişi sayısını değiştir/ }));
+    await userEvent.click(await screen.findByRole('button', { name: '20:00' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği gönder' }));
+    expect(await screen.findByText(/iptal edildi/)).toBeInTheDocument();
+    expect(screen.queryByText(/Sizi bekliyoruz/)).toBeNull();
+  });
   it('eski sunucuda ve değişmeyecek kayıtta değiştirme düğmesi çıkmaz', async () => {
     guest('/rezervasyon/istek/r.s', { 'GET /public/rezervasyon/istek/r.s': mine });
     expect(await screen.findByRole('button', { name: 'Rezervasyonu iptal et' })).toBeInTheDocument();

@@ -15,6 +15,7 @@ const dict: Dictionary = {
   'ayrılmış': 'réservée',
   'Boşaltıp kaydedince engel kalkar.': 'Videz le champ et enregistrez pour lever le blocage.',
   'Bu günde rezervasyon yok': 'Aucune réservation ce jour-là',
+  'Bu kalabalıktaki rezervasyon buradan değiştirilemez. Lütfen işletmeyi arayın.': 'Une réservation pour autant de personnes ne peut pas être modifiée ici. Veuillez appeler le restaurant.',
   'Bu saatte yeten boş masa yok. Masasız kaydedip sonra verebilirsiniz.': 'Aucune table libre assez grande à cette heure. Vous pouvez enregistrer sans table et en attribuer une plus tard.',
   'Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler, değiştirir ya da iptal edersiniz.': 'Conservez l\'adresse de cette page : vous pouvez y suivre, modifier ou annuler votre réservation.',
   'Bugünün listesi açılır; oklarla ya da takvimle başka güne geçin.': 'La liste du jour s’ouvre ; changez de jour avec les flèches ou le calendrier.',

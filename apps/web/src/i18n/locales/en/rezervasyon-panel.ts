@@ -15,6 +15,7 @@ const dict: Dictionary = {
   'ayrılmış': 'reserved',
   'Boşaltıp kaydedince engel kalkar.': 'Clear it and save to lift the block.',
   'Bu günde rezervasyon yok': 'No reservations on this day',
+  'Bu kalabalıktaki rezervasyon buradan değiştirilemez. Lütfen işletmeyi arayın.': 'A reservation for this many people can\'t be changed here. Please call the restaurant.',
   'Bu saatte yeten boş masa yok. Masasız kaydedip sonra verebilirsiniz.': 'No free table is large enough at this time. You can save without a table and assign one later.',
   'Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler, değiştirir ya da iptal edersiniz.': 'Keep this page\'s address: you can follow, change or cancel your reservation here.',
   'Bugünün listesi açılır; oklarla ya da takvimle başka güne geçin.': 'Today’s list opens; use the arrows or the calendar to change the day.',
