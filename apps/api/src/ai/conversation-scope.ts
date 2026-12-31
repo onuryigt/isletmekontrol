@@ -75,6 +75,8 @@ export function commentedReport(messages: Stored[]): { tool: string; data: unkno
     const basis = basisOf(m.data);
     if (basis) return { tool: basis.tool, data: { ...(m.data as object), asOf: basis.at } };
     if (m.intent !== 'free') return m.intent ? { tool: m.intent, data: m.data } : null;
+    // Birkaç rapordan yazılan yanıtın tek bir dayanağı yoktur; takip sorusunda raporlar yeniden seçilir.
+    if ((m.data as { read?: unknown } | null)?.read) return null;
     // Verisiz serbest yanıt yorum değildir; önceki raporla ilgisi yoktur.
     if ((m.data as { grounding?: unknown } | null)?.grounding !== 'data') return null;
   }

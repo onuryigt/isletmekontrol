@@ -945,6 +945,7 @@ export class AiService {
       sources: cited.sources,
       data: {
         grounding: groundingOf(!!usable || !!(reports as ToolResult[] | null)?.length, !!attachment), asOf: now.toISOString(),
+        ...((reports as ToolResult[] | null)?.length ? { read: (reports as unknown as ToolResult[]).map((r) => r.tool) } : {}),
         // Sonraki yorum aynı rapora dönebilsin: aracı, anı ve çözülmüş kapsamı yorumla da saklanır.
         ...(basis && previous ? { basis: { tool: previous, at: basis.at.toISOString() } satisfies Basis, answered: basis.answered } : {}),
       },

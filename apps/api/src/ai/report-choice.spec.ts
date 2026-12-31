@@ -1,4 +1,5 @@
 import { TOOL_CATALOG } from './catalog';
+import { commentedReport } from './conversation-scope';
 import { choiceRequest, choosable, chosenReports, REPORT_CHARS, reportContext } from './report-choice';
 
 const all = choosable(TOOL_CATALOG);
@@ -49,6 +50,13 @@ describe('serbest soruda okunacak raporun seçimi', () => {
   it('okunamayan yanıtta hiçbir rapor seçilmez', () => {
     for (const text of ['', 'Ciroya bakarım.', '{"raporlar":"net_profit"}', '{"raporlar":[1,null]}', '{bozuk}', '[]']) expect(keys(text)).toEqual([]);
     expect(keys('Seçimim:\n```json\n{"raporlar":[{"ad":"net_profit"}]}\n```')).toEqual(['net_profit']);
+  });
+
+  it('raporlardan yazılan serbest yanıtın ardından "bunu yorumla" daha eski bir rapora dönmez', () => {
+    const report = { role: 'ASSISTANT', intent: 'net_profit', data: { grounding: 'data', asOf: '2026-12-20T10:00:00Z' } };
+    const free = (data: object) => ({ role: 'ASSISTANT', intent: 'free', data: { grounding: 'data', ...data } });
+    expect(commentedReport([free({ read: ['discounts'] }), report])).toBeNull();
+    expect(commentedReport([free({}), report])?.tool).toBe('net_profit');
   });
 
   it('uzun tablo satırdan kesilir ve kesildiği söylenir; ham çıktı gitmez', () => {
