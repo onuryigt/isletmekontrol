@@ -494,6 +494,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     period: true,
   },
   {
+    key: 'break_even',
+    question: 'Bu ay masrafı çıkarmak için ne kadar ciro gerekiyor?',
+    description: 'Başabaş ciro: bu ayın sabit yükünü karşılamak için gereken ciro, bugüne kadar yapılan, kalan günlerde günde gereken ve masrafın çıkacağı gün. Yalnız içinde bulunulan ay.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
     key: 'profit_why',
     question: 'Bu ay kâr neden değişti?',
     description: 'Tahmini kârın önceki döneme göre neden arttığı ya da düştüğü: ciro, gider, sabit maliyet ve personel maliyetinin etkisi; en çok değişen gider türleri. Dönem verilmezse bu ay.',
@@ -609,7 +617,8 @@ const FOLLOW_UPS: Record<string, string[]> = {
   staff_purchases: ['critical_stock', 'menu_suggestions'],
   staff_breaks: ['late_today', 'working_now'],
   income_expense: ['net_profit', 'expenses_month'],
-  net_profit: ['profit_why', 'branch_profit', 'expenses_month'],
+  net_profit: ['profit_why', 'branch_profit', 'break_even'],
+  break_even: ['net_profit', 'expenses_month', 'income_expense'],
   branch_profit: ['profit_why', 'branch_change', 'income_expense'],
   profit_why: ['revenue_why', 'income_expense', 'expenses_month'],
 };

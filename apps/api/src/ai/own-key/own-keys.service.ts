@@ -209,6 +209,22 @@ function view(provider: OwnKeyProvider, r: Row | undefined, now: Date = new Date
   };
 }
 
+/** Bu durumdaki öteki anahtarın modeli sohbette gösterilmez; geçici hata (kota, bağlantı) gizlemez. */
+const UNUSABLE: OwnKeyStatus[] = ['INVALID_KEY', 'UNTESTED'];
+
+export interface OwnKeyInfo {
+  provider: OwnKeyProvider;
+  label: string;
+  model: string;
+  status: OwnKeyStatus;
+  statusLabel: string;
+  assistantModel: string;
+  chatModels: string[];
+  effort: Effort | null;
+  /** Etkin anahtarın yanında sohbette modeli seçilebilen sağlayıcılar. */
+  others: { provider: OwnKeyProvider; label: string; chatModels: string[]; effort: Effort | null }[];
+}
+
 /** Asistanın kullanacağı etkin anahtar. */
 export interface OwnKeyRoute {
   /** Anahtar satırı; kullanım bu satıra yazılır. */
@@ -556,29 +572,51 @@ export class OwnKeysService {
   // Asistanın kullandığı yol
   // -------------------------------------------------------------------------
 
-  /** Etkin anahtarın özeti (anahtar açılmaz); genel bakış ve durum için. */
-  async activeInfo(access: Access): Promise<{ provider: OwnKeyProvider; label: string; model: string; status: OwnKeyStatus; statusLabel: string; assistantModel: string; chatModels: string[]; effort: Effort | null } | null> {
-    const row = await this.db.run(access, (tx) => tx.aiOwnKey.findFirst({ where: { accountId: access.accountId, active: true } }));
-    if (!row) return null;
+  /** Hesabın anahtarları: etkin olan ve sohbete model eklenmiş öteki sağlayıcılar. Etkin anahtar yoksa null. */
+  private async rows(access: Access): Promise<{ active: Row; others: Row[] } | null> {
+    const rows = await this.db.run(access, (tx) => tx.aiOwnKey.findMany({ where: { accountId: access.accountId } }));
+    const active = rows.find((r) => r.active);
+    if (!active) return null;
+    const others = OWN_KEY_PROVIDERS.flatMap((p) => rows.filter((r) => r.provider === p && !r.active && !UNUSABLE.includes(r.status as OwnKeyStatus) && chatModelsOf(r.chatModels).length > 0));
+    return { active, others };
+  }
+
+  /** Etkin anahtarın özeti (anahtar açılmaz); genel bakış ve durum için. `others`: sohbette modeli seçilebilen öteki sağlayıcılar. */
+  async activeInfo(access: Access): Promise<OwnKeyInfo | null> {
+    const found = await this.rows(access);
+    if (!found) return null;
+    const row = found.active;
     const provider = row.provider as OwnKeyProvider;
     const status = row.status as OwnKeyStatus;
-    return { provider, label: PROVIDER_INFO[provider].label, model: row.model, status, statusLabel: labelText(STATUS_LABEL[status]) ?? status, assistantModel: taskModelsOf(row.taskModels).ASSISTANT ?? row.model, chatModels: chatChoices(row), effort: taskEffortsOf(row.taskEfforts).ASSISTANT ?? null };
+    const effortOf = (r: Row) => taskEffortsOf(r.taskEfforts).ASSISTANT ?? null;
+    return {
+      provider, label: PROVIDER_INFO[provider].label, model: row.model, status, statusLabel: labelText(STATUS_LABEL[status]) ?? status,
+      assistantModel: taskModelsOf(row.taskModels).ASSISTANT ?? row.model, chatModels: chatChoices(row), effort: effortOf(row),
+      others: found.others.map((r) => ({ provider: r.provider as OwnKeyProvider, label: PROVIDER_INFO[r.provider as OwnKeyProvider].label, chatModels: chatModelsOf(r.chatModels), effort: effortOf(r) })),
+    };
   }
 
   /**
    * Hesabın etkin anahtarı; yoksa null (platform sağlayıcısı ve kredi). `wanted` kişinin
    * sohbette seçtiği model: yönetici sohbete açmadıysa sayılmaz, asistanın modeli yanıtlar.
+   * Seçilen model öteki sağlayıcınınsa onun anahtarıyla gider, yanıt alınamazsa etkin anahtar dener.
    */
   async route(access: Access, task?: OwnKeyTask, wanted?: string | null): Promise<OwnKeyRoute | null> {
-    const row = await this.db.run(access, (tx) => tx.aiOwnKey.findFirst({ where: { accountId: access.accountId, active: true } }));
-    if (!row) return null;
-    const provider = row.provider as OwnKeyProvider;
+    const found = await this.rows(access);
+    if (!found) return null;
+    const row = found.active;
+    const at = (r: Row, m: string): OwnKeyRoute => {
+      const provider = r.provider as OwnKeyProvider;
+      const effort = task && taskEffortsOf(r.taskEfforts)[task];
+      return { ...(effort ? { effort } : {}), id: r.id, provider, label: PROVIDER_INFO[provider].label, model: m, client: this.client(r, m) };
+    };
     // Göreve ayrı model seçildiyse o, yoksa anahtarın ana modeli.
     const usual = (task && taskModelsOf(row.taskModels)[task]) || row.model;
-    const model = wanted && chatChoices(row).includes(wanted) ? wanted : usual;
-    const effort = task && taskEffortsOf(row.taskEfforts)[task];
-    const at = (m: string): OwnKeyRoute => ({ ...(effort ? { effort } : {}), id: row.id, provider, label: PROVIDER_INFO[provider].label, model: m, client: this.client(row, m) });
-    return { ...at(model), ...(model !== usual ? { spare: at(usual) } : model !== row.model ? { spare: at(row.model) } : {}) };
+    const listed = !!wanted && chatChoices(row).includes(wanted);
+    const other = wanted && !listed ? found.others.find((r) => chatModelsOf(r.chatModels).includes(wanted)) : undefined;
+    if (other) return { ...at(other, wanted!), spare: at(row, usual) };
+    const model = listed ? wanted : usual;
+    return { ...at(row, model), ...(model !== usual ? { spare: at(row, usual) } : model !== row.model ? { spare: at(row, row.model) } : {}) };
   }
 
   /** İsteği çalıştırır, kullanımı ya da hatayı anahtarın satırına yazar. */
@@ -643,7 +681,8 @@ export class OwnKeysService {
       title: level === 100 ? 'Yapay zekâ anahtarının aylık tavanı doldu' : 'Yapay zekâ anahtarı tavana yaklaştı',
       body:
         level === 100
-          ? `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavan ${cap} $. Ay sonuna kadar serbest soru ve belge okuma durdu; hazır sorular çalışır.`
+          ? !row.active ? `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavan ${cap} $. Ay sonuna kadar bu sağlayıcının modelleri yanıt vermez; ana anahtarınızın modelleri çalışmaya devam eder.`
+          : `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavan ${cap} $. Ay sonuna kadar serbest soru ve belge okuma durdu; hazır sorular çalışır.`
           : `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavanın %${Math.floor(percent)}'i (tavan ${cap} $).`,
       entityType: 'ACCOUNT',
       entityId: access.accountId,

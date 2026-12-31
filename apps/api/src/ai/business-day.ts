@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { ITEM_UNITS } from '../sales/item-units';
 import { PAYMENT_LABEL } from '../sales/normalized';
+import { signedPct as signed } from './answer-format';
 import { answerLocale, say } from './say';
 import type { ToolResult } from './tools';
 
@@ -56,7 +57,7 @@ export interface RevenueView {
   row: (b: BranchSales) => (string | number)[];
 }
 const changePct = (now: number, before: number) => (before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null);
-const signedPct = (v: number | null) => (v === null ? '' : ` (${v > 0 ? '+' : ''}${v.toLocaleString(answerLocale())}%)`);
+const signedPct = (v: number | null) => (v === null ? '' : ` (${signed(v)})`);
 const sold = (b: { net: number; receipts: number; returns: number }) => !!(b.receipts || b.returns || b.net);
 const REVENUE_ROWS = 100;
 const todayView = (): RevenueView => ({

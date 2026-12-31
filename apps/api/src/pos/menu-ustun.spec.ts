@@ -1,4 +1,5 @@
-import { deviationBp, reachState, TERMINAL_STALE_MS } from './menu-insights.service';
+import { deviationBp } from './menu-insights.service';
+import { reachState, TERMINAL_STALE_MS } from './version-reach';
 import { categoryClosedText, type VisibilityCategory } from './qr/visibility';
 import { yesNoCell } from './catalog-tools.service';
 import { reopenInstant } from './stock-out-reopen';

@@ -23,6 +23,7 @@ import { tmsg } from '../i18n/msg';
 import { actorName } from '../stock/stock-common';
 import { lockPriceBatches } from './catalog-d1b.service';
 import { byItem } from './catalog-rows';
+import { reachState, SELLING_TERMINAL } from './version-reach';
 import { PosCatalogService, applyBranchPrices, effectivePrice } from './catalog.service';
 import { CHANNELS } from './delivery/delivery.dto';
 import { PosEventsService } from './events.service';
@@ -32,8 +33,6 @@ import { pricedItems } from './price-writer';
 
 const PERM = 'POS_MANAGE';
 const DAY_MS = 86_400_000;
-/** Kasanın paketi bu kadar süredir çekilmediyse "çevrimdışı olabilir" diye ayrılır. */
-export const TERMINAL_STALE_MS = 15 * 60_000;
 
 export const TOGETHER_DAYS = 90;
 /** Rastlantı sayılmasın: en az bu kadar adisyonda birlikte görülen ürün yazılır. */
@@ -45,13 +44,6 @@ const TOGETHER_TICKETS = 5000;
 export function deviationBp(price: number, base: number): number | null {
   if (!base) return null;
   return Math.round(((price - base) / base) * 10_000);
-}
-
-/** Kasanın versiyona göre durumu. */
-export function reachState(t: { catalogFetchedAt: Date | null; lastSeenAt: Date | null }, publishedAt: Date, now: Date): 'REACHED' | 'WAITING' | 'OFFLINE' {
-  if (t.catalogFetchedAt && t.catalogFetchedAt.getTime() >= publishedAt.getTime()) return 'REACHED';
-  const seen = Math.max(t.catalogFetchedAt?.getTime() ?? 0, t.lastSeenAt?.getTime() ?? 0);
-  return now.getTime() - seen > TERMINAL_STALE_MS ? 'OFFLINE' : 'WAITING';
 }
 
 @Injectable()
@@ -208,7 +200,7 @@ export class PosMenuInsightsService {
       const affected = branches.filter((b) => touchesAll || touched.has(b.id));
       const published = v.status === 'PUBLISHED' && v.publishedAt ? v.publishedAt : null;
       const terminals = await tx.posTerminal.findMany({
-        where: { branchId: { in: affected.map((b) => b.id) }, revokedAt: null, pairedAt: { not: null } },
+        where: { branchId: { in: affected.map((b) => b.id) }, ...SELLING_TERMINAL },
         select: { id: true, name: true, branchId: true, catalogFetchedAt: true, lastSeenAt: true },
         orderBy: { name: 'asc' },
       });

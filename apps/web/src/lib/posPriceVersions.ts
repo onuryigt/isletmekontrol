@@ -44,6 +44,8 @@ export interface PriceVersion {
   createdAt: string;
   updatedAt: string;
   itemCount: number;
+  /** Son 7 günde yayınlananda kaç kasanın yeni fiyatları aldığı. Eski yanıtta yok. */
+  reach?: { reached: number; waiting: number; total: number } | null;
 }
 
 export interface PriceVersionList {
@@ -183,6 +185,9 @@ export function scheduleProblem(iso: string | null, maxDays: number, now = Date.
 
 export const PRICE_VERSIONS_INVALIDATE = ['pos-price-versions', 'pos-price-version', 'pos-price-version-impact', 'pos-menu'];
 
+/** Açık kasalar yeni fiyatları alana kadar liste ve ayrıntı bu aralıkla yenilenir. */
+export const REACH_REFRESH_MS = 10_000;
+
 function useVersionQuery<T>(name: string, path: string, enabled = true) {
   const { api, accountId } = useSession();
   return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(path), enabled: !!accountId && enabled });
@@ -190,8 +195,16 @@ function useVersionQuery<T>(name: string, path: string, enabled = true) {
 
 export const usePriceVersioning = (businessId: string | undefined, enabled = true) =>
   useVersionQuery<{ enabled: boolean }>('pos-price-versions', `/pos/price-versions/setting${financeQs({ businessId })}`, enabled && !!businessId);
-export const usePriceVersions = (businessId: string | undefined, status: VersionStatus | '') =>
-  useVersionQuery<PriceVersionList>('pos-price-versions', `/pos/price-versions${financeQs({ businessId, status: status || undefined })}`, !!businessId);
+export function usePriceVersions(businessId: string | undefined, status: VersionStatus | '') {
+  const { api, accountId } = useSession();
+  const path = `/pos/price-versions${financeQs({ businessId, status: status || undefined })}`;
+  return useQuery({
+    queryKey: ['pos-price-versions', accountId, path],
+    queryFn: () => api.get<PriceVersionList>(path),
+    enabled: !!accountId && !!businessId,
+    refetchInterval: ({ state }) => (state.data?.versions.some((v) => v.reach?.waiting) ? REACH_REFRESH_MS : false),
+  });
+}
 export const usePriceVersion = (id: string | undefined) => useVersionQuery<PriceVersionDetail>('pos-price-version', `/pos/price-versions/${id}`, !!id);
 export const usePriceVersionImpact = (id: string | undefined, days: number, enabled = true) =>
   useVersionQuery<PriceVersionImpact>('pos-price-version-impact', `/pos/price-versions/${id}/impact${financeQs({ days })}`, enabled && !!id);

@@ -40,6 +40,7 @@ describe('kendi anahtarda model seçimi', () => {
       calls.push(r);
       const model = r.method === 'GET' ? r.url.split('/').at(-1)! : (r.body as any).model;
       if (fail[model]) return { status: fail[model]!, json: null };
+      if (r.url.includes('openai.com') && r.method === 'POST') return { status: 200, json: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Merhaba' }] }], usage: { input_tokens: 10, output_tokens: 5 } } };
       return { status: 200, json: r.method === 'GET' ? { id: model } : { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"documentNo":"A1","lines":[{"productName":"Un","quantity":1,"unitPrice":100,"vatRate":1}]}' }], usage: { input_tokens: 100, output_tokens: 50 } } };
     };
     A = await signup(app, 'Model Kafe');
@@ -105,6 +106,82 @@ describe('kendi anahtarda model seçimi', () => {
     expect(both.map((r) => r.status)).toEqual([200, 200]);
     expect(claude((await api().get('/ai/own-keys')).body).chatModels.sort()).toEqual([FABLE, HAIKU, SONNET].sort());
     expect(claude((await put(undefined, [SONNET, FABLE]).expect(200)).body).chatModels).toEqual([HAIKU]);
+  });
+
+  it('iki sağlayıcının modeli birlikte seçilir; istek ve kullanım kendi anahtarına yazılır', async () => {
+    const GPT = PROVIDER_INFO.openai.suggestions[0]!.id;
+    const chat = (add?: string[], remove?: string[]) => api().put('/ai/own-keys/openai/chat-models').send({ add, remove });
+    const openai = async () => (await api().get('/ai/own-keys').expect(200)).body.providers.find((p: any) => p.provider === 'openai');
+    const claudeOnly = (await api().get('/ai').expect(200)).body.models.map((m: any) => m.key);
+    await api().put('/ai/own-keys/openai').send({ apiKey: 'sk-proj-IKINCISAGLAYICIDENEME1234', model: GPT }).expect(200);
+    // Kaydetmek yetmez: yönetici sohbete eklemeden model görünmez ve istenirse ana model yanıtlar.
+    expect((await api().get('/ai').expect(200)).body.models.map((m: any) => m.key)).toEqual(claudeOnly);
+    expect((await ask({ model: GPT })).model).toBe(OPUS);
+
+    await chat([GPT]).expect(200);
+    const o = (await api().get('/ai').expect(200)).body;
+    expect(o.models.map((m: any) => m.key)).toEqual([...claudeOnly, GPT]);
+    expect(o.models.at(-1)).toMatchObject({ provider: 'openai', recommended: false });
+    expect(o.models.at(-1).providerLabel).toContain(PROVIDER_INFO.openai.label);
+    expect(o.autoModel).toBe(OPUS);
+
+    calls = [];
+    const [c0, o0] = [claude((await api().get('/ai/own-keys')).body).requestCount, (await openai()).requestCount];
+    const reply = await ask({ model: GPT });
+    expect(reply.model).toBe(GPT);
+    expect(new URL(calls.find((c) => c.method === 'POST')!.url).host).toBe('api.openai.com');
+    expect((await openai()).requestCount).toBe(o0 + 1);
+    expect(claude((await api().get('/ai/own-keys')).body).requestCount).toBe(c0);
+    expect((await db.query(`SELECT provider FROM ai_messages WHERE account_id = $1 AND model = $2`, [A.accountId, GPT])).rows).toEqual([{ provider: 'openai' }]);
+
+    // PDF okumayan sağlayıcı seçiliyse PDF'li soruyu ana anahtarın modeli, fotoğraflıyı seçilen model yanıtlar.
+    const GROK = PROVIDER_INFO.xai.suggestions[0]!.id;
+    await api().put('/ai/own-keys/xai').send({ apiKey: 'xai-UCUNCUSAGLAYICIDENEME12345', model: GROK }).expect(200);
+    await api().put('/ai/own-keys/xai/chat-models').send({ add: [GROK] }).expect(200);
+    const file = async (mimeType: string) => (await api().post('/ai/runs/file/quote').send({ text: 'Toplam ne?', model: GROK, mimeType, size: 1000 }).expect(200)).body;
+    expect(await file('application/pdf')).toMatchObject({ ownKey: true, maxCredits: 0, model: { key: OPUS } });
+    expect(await file('image/jpeg')).toMatchObject({ ownKey: true, model: { key: GROK } });
+    // Ana anahtar PDF okumuyorsa dosya yalnız okuyan model seçiliyken eklenir.
+    await api().post('/ai/own-keys/xai/activate').send({}).expect(200);
+    const mixed = (await api().get('/ai').expect(200)).body;
+    expect(mixed.fileQuestions.types).toContain('application/pdf');
+    expect(Object.fromEntries(mixed.models.map((m: any) => [m.provider, m.readsPdf]))).toEqual({ xai: false, claude: true, openai: true });
+    const reader = mixed.models.find((m: any) => m.provider === 'claude').key;
+    expect((await api().post('/ai/runs/file/quote').send({ text: 'Toplam ne?', model: reader, mimeType: 'application/pdf', size: 1000 }).expect(200)).body.model.key).toBe(reader);
+    await api().post('/ai/own-keys/claude/activate').send({}).expect(200);
+    await api().delete('/ai/own-keys/xai').expect(200);
+
+    // Öteki sağlayıcının tavanı dolunca yalnız onun modelleri durur; bildirim de bunu yazar.
+    await api().put('/ai/own-keys/openai/cap').send({ monthlyCapUsd: 0.01, inputPricePerMillionUsd: 4, outputPricePerMillionUsd: 20 }).expect(200);
+    await ask({ model: GPT });
+    await db.query(`UPDATE ai_own_keys SET spend_micros = 9999 WHERE account_id = $1 AND provider = 'openai'`, [A.accountId]);
+    await ask({ model: GPT });
+    const [note] = (await db.query(`SELECT body FROM notifications WHERE account_id = $1 AND kind = 'AI_OWN_KEY_CAP_REACHED'`, [A.accountId])).rows;
+    expect(note.body).toContain('ana anahtarınızın modelleri çalışmaya devam eder');
+    expect(note.body).not.toContain('belge okuma durdu');
+    await api().post('/ai/ask').send({ text: 'Havalar nasıl olacak?', model: GPT }).expect(429);
+    expect((await ask({})).model).toBe(OPUS);
+    await api().put('/ai/own-keys/openai/cap').send({ monthlyCapUsd: null }).expect(200);
+
+    // Yanıt vermezse ana anahtar yanıtlar; yanıtın sağlayıcısı doğru yazılır ve model listede kalır.
+    fail = { [GPT]: 500 };
+    expect((await ask({ model: GPT })).model).toBe(OPUS);
+    expect((await db.query(`SELECT provider FROM ai_messages WHERE account_id = $1 AND role = 'ASSISTANT' AND model IS NOT NULL ORDER BY created_at DESC LIMIT 1`, [A.accountId])).rows).toEqual([{ provider: 'claude' }]);
+    expect((await api().get('/ai')).body.models.map((m: any) => m.key)).toContain(GPT);
+    // Anahtar reddedilirse açık hata yazar, model listeden kalkar.
+    fail = { [GPT]: 401 };
+    await api().post('/ai/ask').send({ text: 'Havalar nasıl olacak?', model: GPT }).expect(502);
+    expect((await api().get('/ai')).body.models.map((m: any) => m.key)).toEqual(claudeOnly);
+    fail = {};
+    await api().post('/ai/own-keys/openai/test').send({}).expect(200);
+    expect((await api().get('/ai')).body.models.map((m: any) => m.key)).toContain(GPT);
+
+    // Ana anahtar bırakılınca öteki anahtar kendiliğinden kullanılmaz.
+    await api().post('/ai/own-keys/deactivate').send({}).expect(200);
+    expect((await api().get('/ai')).body.models.map((m: any) => m.key)).not.toContain(GPT);
+    await api().post('/ai/own-keys/claude/activate').send({}).expect(200);
+    await api().delete('/ai/own-keys/openai').expect(200);
+    expect((await api().get('/ai')).body.models.map((m: any) => m.key)).toEqual(claudeOnly);
   });
 
   it('karşılaştırma bu işletmede ölçülen ortancayı, liste fiyatını ve kapanan modeli verir; başka işletmenin süresi girmez', async () => {

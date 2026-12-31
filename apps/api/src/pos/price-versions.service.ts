@@ -45,6 +45,7 @@ import { LABELS } from './delivery/workflow';
 import { COUNTABLE_CHANNELS, versionImpact } from './price-version-impact';
 import { CreatePriceVersionDto, PriceVersionItemDto, PublishPriceVersionDto, UpdatePriceVersionDto, VersionStatus } from './price-versions.dto';
 import { tmsg } from '../i18n/msg';
+import { reachCounts } from './version-reach';
 
 const PERM = 'POS_MANAGE';
 /** İleri tarihli yayın en çok bu kadar gün sonrası için. */
@@ -290,7 +291,8 @@ export class PosPriceVersionsService {
       const counts = rows.length ? await tx.posPriceVersionItem.groupBy({ by: ['versionId'], where: { versionId: { in: rows.map((r) => r.id) } }, _count: { _all: true } }) : [];
       const byId = new Map(counts.map((c) => [c.versionId, c._count._all]));
       const draft = await tx.posPriceVersion.findFirst({ where: { businessId, status: 'DRAFT' }, select: { id: true } });
-      return { enabled: await priceVersioningOn(tx, businessId), draftId: draft?.id ?? null, versions: rows.map((r) => this.view(r, byId.get(r.id) ?? 0)) };
+      const reach = await reachCounts(tx, businessId, rows, now);
+      return { enabled: await priceVersioningOn(tx, businessId), draftId: draft?.id ?? null, versions: rows.map((r) => ({ ...this.view(r, byId.get(r.id) ?? 0), reach: reach.get(r.id) ?? null })) };
     }, { timeoutMs: 60_000 });
   }
 

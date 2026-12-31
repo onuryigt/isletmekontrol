@@ -253,7 +253,7 @@ describe('hazır asistan soruları ve veri araçları', () => {
       const avg = (r: any, name: string) => r.rows.find((x: any) => x.branch === name);
       expect(before.totals.avgBasket).toBe(40_000);
       const [m, k] = [avg(now, 'Merkez'), avg(now, 'Kadıköy')];
-      expect(a.table.rows).toContainEqual([named(m), tl(m.avgBasket), tl(40_000), expect.stringMatching(/^-\d+(,\d)?%$/), 4]);
+      expect(a.table.rows).toContainEqual([named(m), tl(m.avgBasket), tl(40_000), expect.stringMatching(/^-%\d+(,\d)?$/), 4]);
       expect(a.table.rows).toContainEqual([named(k), tl(k.avgBasket), 'Satış yok', '—', 2]);
       expect(a.table.rows).toHaveLength(2);
       expect(a.content).toContain(`Ortalama hesap ${tl(now.totals.avgBasket)}`);
@@ -484,7 +484,7 @@ describe('hazır asistan soruları ve veri araçları', () => {
       expect(a.intent).toBe('weekly_deviations');
       const [now, before] = [await panel('/sales-reports/ledger', SEVEN), await panel('/sales-reports/ledger', { from: '2026-12-08', to: '2026-12-14' })];
       expect(a.table.rows).toHaveLength(7);
-      expect(a.table.rows[0]).toEqual(['15 Aralık 2026', tl(45_000), tl(54_000), '-16,7%', tl(0), tl(5_000), tl(0)]);
+      expect(a.table.rows[0]).toEqual(['15 Aralık 2026', tl(45_000), tl(54_000), '-%16,7', tl(0), tl(5_000), tl(0)]);
       expect(a.table.rows[3][4]).toBe(tl(70_000));
       expect(a.content).toContain(`Net ciro ${tl(now.totals.net)} (önceki hafta ${tl(before.totals.net)}`);
       expect(a.content).toContain(`iptal ${tl(now.totals.cancelled)} (önceki hafta ${tl(0)})`);

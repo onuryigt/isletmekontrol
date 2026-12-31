@@ -696,6 +696,22 @@ export interface ProfitReport {
   disclaimer: string;
 }
 
+/** Başabaş ciro (docs/sozlesme/basabas-ciro.md). Tutarlar kuruş; hep içinde bulunulan ay. */
+export type CostBehavior = 'VARIABLE' | 'FIXED' | 'IGNORE';
+export interface BreakEvenReport {
+  currency: string | null;
+  month: { from: string; to: string };
+  today: string;
+  status: 'OK' | 'NO_REVENUE' | 'NO_EXPENSES' | 'NO_FULL_MONTH' | 'NO_FIXED' | 'NO_MARGIN';
+  revenue: number;
+  result: null | { variablePct: number; breakEven: number; daysLeft: number; perDay: number; pace: number; day: string | null; reached: boolean; projected: { revenue: number; profit: number } };
+  /** `partial`: tam ay yok, bu ayın geçen günleri örnek alındı. */
+  basis: { partial: boolean; months: { key: string; label: string }[]; revenue: number; variable: number };
+  fixed: { recurring: number; expenses: number; staff: number | null; total: number; pending: number; /** Artık sabit maliyet olan eski elle giderlerin düşülen aylık tutarı. */ moved?: number };
+  staffStatus: 'OK' | 'INCOMPLETE' | 'EXCLUDED' | 'NONE';
+  categories: { id: string; name: string; businessName: string | null; behavior: CostBehavior; canManage: boolean; monthly: number; current: number }[];
+}
+
 /** Kâr neden değişti (docs/sozlesme/kar-neden-degisti.md). Tutarlar kuruş. */
 export type ProfitWhyCompare = 'previous' | 'lastYear';
 export interface ProfitWhyChanges { items: { key: string; name: string | null; before: number; after: number; diff: number }[]; rest: { count: number; diff: number } }
