@@ -20,7 +20,7 @@
 - **Kullanım**: ürünün şubede satışla, üretimde malzeme olarak ve başka şubeye gönderimle çıkışı; geri alınan düşülür. Zayi ve şube içi depo aktarımı kullanım değildir. Satışta malzemesine açılan yarı mamul kendi stoğundan düşmediği için burada çıkmaz.
 - **Beklenen** (`expected`): son 8 haftada haftanın aynı günlerinin ortalaması; ilk kullanımdan beri aynı günden 3 taneden az varsa bütün günlerin ortalaması (`sameWeekday: false`). `basis` ortalamaya giren gün sayısı. Kullanımsız gün sıfır sayılır, bugün ortalamaya girmez.
 - **Gereken** (`need`): bugün beklenenden bugün gidenin çıkarılmış hâli ve sonraki günler. Raf ömrü daha kısa ürün için, ömrünün yettiği günden ötesi sayılmaz.
-- **Eksik** (`missing`): gerekenden eldeki (`stock`) ve açık iş emirlerinden çıkacak (`open`) düşülür. Süresi geçmiş, karantinadaki ve geri çağrılan parti eldekine katılmaz. İş emri, ürünü o şubeye giriyorsa ve plan günü aralığın içindeyse sayılır. Gerekenin yirmide birinden az eksik yazılmaz.
+- **Eksik** (`missing`): gerekenden eldeki (`stock`) ve açık iş emirlerinden çıkacak (`open`) düşülür. Süresi geçmiş, karantinadaki ve geri çağrılan parti eldekine katılmaz. İş emri, ürünü o şubeye giriyorsa ve plan günü aralığın içindeyse sayılır. Plan günü geçmiş ve hiç başlatılmamış emir sayılmaz; miktarı `late` alanındadır. Gerekenin yirmide birinden az eksik yazılmaz.
 - **Miktar** (`quantity`): eksik, reçete veriminin tam katına (`batches`) yukarı yuvarlanır.
 - `today`: eldeki ile açık iş emirleri bugünün kalanına da yetmiyor; bunlar üstte gelir.
 - `short`: bu miktar için şubenin bütün depolarında toplam yetmeyen malzemeler. Kesin ihtiyaç iş emri penceresinde depo seçilince görünür.

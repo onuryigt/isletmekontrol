@@ -47,7 +47,8 @@ function SuggestionRow({ s, showBranch, onCreate }: { s: ProductionSuggestion; s
       </Stack>
       <Typography variant="body2" sx={{ mt: 0.5 }}>
         {t('{gereken} {birim} gerekiyor, elde {stok} {birim} var.', { gereken: fmtQty(s.need), stok: fmtQty(s.stock), birim })}{' '}
-        {s.open > 0 && t('Açık iş emirlerinden {miktar} {birim} gelecek.', { miktar: fmtQty(s.open), birim })}
+        {s.open > 0 && t('Açık iş emirlerinden {miktar} {birim} gelecek.', { miktar: fmtQty(s.open), birim })}{' '}
+        {!!s.late && t('Günü geçmiş ve başlatılmamış {miktar} {birim} iş emri var; hesaba katılmadı.', { miktar: fmtQty(s.late), birim })}
       </Typography>
       <Typography variant="body2" color="text.secondary">
         {t('Bugün genelde {beklenen} {birim} gider, şu ana kadar {giden} {birim} gitti.', { beklenen: average(first.quantity), giden: fmtQty(s.usedToday), birim })}{' '}

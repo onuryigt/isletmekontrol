@@ -58,7 +58,7 @@ function LeftoverRow({ lot, canTransfer, onOpen }: { lot: LeftoverLot; canTransf
             <Button
               component={RouterLink}
               to="/panel/stok/transfer"
-              state={{ transfer: { warehouseId: lot.warehouse.id, branchId: lot.moveTo.branch.id, productId: lot.product.id, unitId: lot.product.unitId, quantity: lot.moveTo.quantity } }}
+              state={{ transfer: { warehouseId: lot.warehouse.id, branchId: lot.moveTo.branch.id, productId: lot.product.id, unitId: lot.product.unitId, quantity: lot.moveTo.quantity, lotId: lot.id, lotNo: lot.lotNo } }}
               sx={{ minHeight: 44 }}
             >
               {t('Transferi hazırla')}

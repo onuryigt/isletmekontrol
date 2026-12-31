@@ -123,7 +123,7 @@ describe('partiler ve geri çağırma', () => {
 
   it('son gününe kadar bitmeyecek partiyi nedeniyle söyler; kalanı bitirecek şubeye transferi hazır açar', async () => {
     const user = userEvent.setup({ delay: null });
-    renderApp(`/panel/stok/partiler?sube=${BRANCH_ID}`, {
+    const { api } = renderApp(`/panel/stok/partiler?sube=${BRANCH_ID}`, {
       ...signedIn,
       routes: {
         ...leftoverRoutes([leftover(), leftover({ id: 'l-3', lotNo: 'C-3', perDay: 0, moveTo: null }), leftover({ id: 'l-4', lotNo: 'D-4' }), leftover({ id: 'l-5', lotNo: 'E-5' })], 2),
@@ -131,6 +131,7 @@ describe('partiler ve geri çağırma', () => {
         'GET /stock/transfers/targets': { items: [{ id: 'w-moda', name: 'Moda depo', branchId: 'b-2', branchName: 'Moda', businessId: 'b', businessName: 'Kafe', sameBranch: false, crossBusiness: false, canReceive: true }], financeActive: false, acceptsPriceSuggestions: true },
         'GET /stock/products/lookup': lookup,
         'POST /stock/transfers/prices': { priceHidden: false, items: [] },
+        'POST /stock/transfers': { id: 't-1' },
       },
     });
     const box = await screen.findByRole('region', { name: 'Son gününe kadar bitmeyecek partiler' });
@@ -147,8 +148,11 @@ describe('partiler ve geri çağırma', () => {
     expect(await within(dialog).findByText(/Moda depo/)).toBeInTheDocument();
     expect(within(dialog).getByDisplayValue('3,5')).toBeInTheDocument();
     expect(await within(dialog).findByDisplayValue(/Süt/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    // Kartın söylediği parti gider; süresi önce dolan başka parti değil.
+    expect(within(dialog).getByText('Yalnız A-1 partisi gider')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Transferi kaydet' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.find('POST', '/stock/transfers').at(-1)?.body).toMatchObject({ lines: [{ productId: 'p-sut', quantity: 3.5, lotId: 'l-1' }] });
   });
 
   it('bitmeyecek parti yoksa ya da sunucu bilmiyorsa bölüm görünmez', async () => {

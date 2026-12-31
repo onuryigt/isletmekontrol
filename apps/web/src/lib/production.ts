@@ -587,6 +587,8 @@ export interface ProductionSuggestion {
   usedToday: number;
   stock: number;
   open: number;
+  /** Plan günü geçmiş, başlatılmamış iş emirlerinden; gelecek sayılmaz. */
+  late?: number;
   expected: { day: string; quantity: number; basis: number; sameWeekday: boolean }[];
   short: string[];
   last: { sourceWarehouseId: string; outputWarehouseId: string; lineId: string | null } | null;
