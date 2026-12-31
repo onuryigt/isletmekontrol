@@ -2,10 +2,19 @@
  * Yayınlanan fiyat versiyonunun kasalara ulaşma durumu. Yayın tek veritabanı
  * işlemidir (ara yüzde yoktur); bekleyen kısım kasaların yeni paketi almasıdır.
  */
+import type { Prisma } from '@prisma/client';
+
 import type { Tx } from '../db/prisma.service';
+import { canSell, TERMINAL_ROLES } from './settings';
 
 /** Kasanın paketi bu kadar süredir çekilmediyse "çevrimdışı olabilir" diye ayrılır. */
 export const TERMINAL_STALE_MS = 15 * 60_000;
+/** Satış paketini yalnız satış yapan cihaz çeker; kiosk fiyatı her açılışta sunucudan okur, mutfak ekranı hiç göstermez. */
+export const SELLING_TERMINAL: Prisma.PosTerminalWhereInput = {
+  revokedAt: null, pairedAt: { not: null },
+  OR: [{ profileId: null }, { profile: { is: { OR: [{ archivedAt: { not: null } }, { role: { notIn: TERMINAL_ROLES.filter((r) => !canSell(r)) } }] } } }],
+};
+
 /** Kasanın versiyona göre durumu. */
 export function reachState(t: { catalogFetchedAt: Date | null; lastSeenAt: Date | null }, publishedAt: Date, now: Date): 'REACHED' | 'WAITING' | 'OFFLINE' {
   if (t.catalogFetchedAt && t.catalogFetchedAt.getTime() >= publishedAt.getTime()) return 'REACHED';
@@ -32,7 +41,7 @@ export async function reachCounts(tx: Tx, businessId: string, versions: { id: st
   const [touched, terminals] = await Promise.all([
     tx.posPriceVersionItem.groupBy({ by: ['versionId', 'branchId'], where: { versionId: { in: recent.map((v) => v.id) } } }),
     tx.posTerminal.findMany({
-      where: { branchId: { in: open.map((b) => b.id) }, revokedAt: null, pairedAt: { not: null } },
+      where: { branchId: { in: open.map((b) => b.id) }, ...SELLING_TERMINAL },
       select: { branchId: true, catalogFetchedAt: true, lastSeenAt: true },
     }),
   ]);

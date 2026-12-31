@@ -354,8 +354,15 @@ const branchProfit: Run = (kit, ctx) => {
 const NO_BREAK_EVEN: Record<string, string> = {
   NO_REVENUE: 'başabaş hesabı için ciro ve gider kaydı olan en az iki hafta gerekir.',
   NO_EXPENSES: 'mal alışı gibi ciroyla artan bir gider girilmemiş; başabaş ciro hesaplanamıyor.',
+  NO_FULL_MONTH: 'satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.',
   NO_FIXED: 'bu ay için kira ya da maaş gibi sabit bir maliyet girilmemiş; başabaş ciro hesaplanamıyor.',
   NO_MARGIN: 'son aylarda girilen giderler cirodan yüksek; bu oranla masraf hiçbir ciroda çıkmaz.',
+};
+
+const NO_STAFF_COST = {
+  EXCLUDED: 'Personel maliyeti bu hesapta yok; gerçekte daha çok ciro gerekir.',
+  INCOMPLETE: 'Bazı çalışanların maliyeti eksik; gerçekte daha çok ciro gerekebilir.',
+  NONE: 'Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.',
 };
 
 const breakEven: Run = (kit) => {
@@ -373,7 +380,7 @@ const breakEven: Run = (kit) => {
         : [r.day ? say('Bu gidişle masraf {day} günü çıkar.', { day: on(r.day) }) : say('Bu gidişle masraf bu ay çıkmıyor.'),
           say('Bugün dahil kalan {n} günde günlük {perDay} gerekiyor; son dört haftada günlük ortalama {pace} yapıldı.', { n: nf(r.daysLeft), perDay: fmt(r.perDay), pace: fmt(r.pace) })].join(' '),
       ...(d.basis.partial ? [say('Hesap yalnız bu ayın geçen günlerine dayanır.')] : []),
-      ...(d.staffStatus === 'OK' ? [] : [say(d.staffStatus === 'EXCLUDED' ? 'Personel maliyeti bu hesapta yok; gerçekte daha çok ciro gerekir.' : 'Bazı çalışanların maliyeti eksik; gerçekte daha çok ciro gerekebilir.')]),
+      ...(d.staffStatus === 'OK' ? [] : [say(NO_STAFF_COST[d.staffStatus])]),
     ].join(' ');
     return {
       text,

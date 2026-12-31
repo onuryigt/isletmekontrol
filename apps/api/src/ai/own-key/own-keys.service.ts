@@ -681,7 +681,8 @@ export class OwnKeysService {
       title: level === 100 ? 'Yapay zekâ anahtarının aylık tavanı doldu' : 'Yapay zekâ anahtarı tavana yaklaştı',
       body:
         level === 100
-          ? `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavan ${cap} $. Ay sonuna kadar serbest soru ve belge okuma durdu; hazır sorular çalışır.`
+          ? !row.active ? `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavan ${cap} $. Ay sonuna kadar bu sağlayıcının modelleri yanıt vermez; ana anahtarınızın modelleri çalışmaya devam eder.`
+          : `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavan ${cap} $. Ay sonuna kadar serbest soru ve belge okuma durdu; hazır sorular çalışır.`
           : `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavanın %${Math.floor(percent)}'i (tavan ${cap} $).`,
       entityType: 'ACCOUNT',
       entityId: access.accountId,

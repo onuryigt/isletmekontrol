@@ -571,5 +571,7 @@ const sozluk: Record<string, string> = {
   "Açılış ve elle düzeltme": "Начальные остатки и ручные корректировки",
   "Alış fiyatının değişmesi": "Изменение закупочной цены",
   "Fiyatı sonradan girilen ya da silinen ürünler": "Товары, цену которых добавили или удалили позже",
+  "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "продажи начались в середине прошлого месяца, поэтому полного месяца для расчёта пока нет; расчёт появится, когда пройдут первые две недели этого месяца.",
+  "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "Расходы на персонал не внесены; если у вас есть сотрудники, на деле нужно больше выручки.",
 };
 export default sozluk;

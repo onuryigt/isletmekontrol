@@ -571,5 +571,7 @@ const sozluk: Record<string, string> = {
   "Açılış ve elle düzeltme": "الرصيد الافتتاحي والتعديل اليدوي",
   "Alış fiyatının değişmesi": "تغيّر سعر الشراء",
   "Fiyatı sonradan girilen ya da silinen ürünler": "منتجات أُدخل سعرها أو حُذف لاحقًا",
+  "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "بدأت المبيعات في منتصف الشهر الماضي، لذلك لا يوجد بعد شهر كامل يُحسب على أساسه؛ سيظهر الحساب بعد اكتمال أول أسبوعين من هذا الشهر.",
+  "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "لم تُدخل تكلفة الموظفين؛ إذا كان لديك موظفون فالإيرادات المطلوبة فعليًا أكبر.",
 };
 export default sozluk;

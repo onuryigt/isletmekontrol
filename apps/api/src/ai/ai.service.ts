@@ -492,7 +492,9 @@ export class AiService {
         /** `efforts`: sohbette seçilebilen derinlikler; `defaultEffort`: yöneticinin asistan için seçtiği. */
         models: models.map((m) => {
           const row = own ? [own, ...own.others].find((k) => k.provider === m.provider)!.effort : rowFor(settings, 'ASSISTANT', m.key).effort;
-          return { ...m, description: labelText(m.description), efforts: effortChoices(m.thinkingLevels, !!own), defaultEffort: row ? chosenEffort(m, !!own, row) : ('medium' as const) };
+          // PDF'i okuyamayan modelin sorusunu ana anahtar okuyabiliyorsa dosya eklenebilir.
+          const readsPdf = own ? [m.provider as typeof own.provider, own.provider].some((p) => PROVIDER_INFO[p].readsPdf) : !!this.provider.readsPdf;
+          return { ...m, readsPdf, description: labelText(m.description), efforts: effortChoices(m.thinkingLevels, !!own), defaultEffort: row ? chosenEffort(m, !!own, row) : ('medium' as const) };
         }),
         /** "Otomatik" seçimde ilk denenecek model. */
         autoModel: own ? own.assistantModel : this.provider.available ? this.resolveModel(undefined, orderFor(settings, 'ASSISTANT'), 'ASSISTANT').key : null,
@@ -504,9 +506,9 @@ export class AiService {
         retentionDays: CONVERSATION_RETENTION_DAYS,
         /** Soru arka planda yanıtlanabilir (`POST /ai/runs`); ekran durumu bu aralıkla yoklar. */
         backgroundAnswers: { pollSeconds: 3 },
-        /** Fotoğraf ya da PDF ile soru (`POST /ai/runs/file`); `types` boşsa bu hesapta kapalıdır. */
+        /** Fotoğraf ya da PDF ile soru (`POST /ai/runs/file`); `types` boşsa bu hesapta kapalıdır. PDF seçili modele göredir (`models[].readsPdf`). */
         fileQuestions: {
-          types: settings.assistantEnabled && settings.documentEnabled && (own || (this.provider.available && this.provider.askDocument)) ? fileTypes(own ? PROVIDER_INFO[own.provider].readsPdf : !!this.provider.readsPdf) : [],
+          types: settings.assistantEnabled && settings.documentEnabled && (own || (this.provider.available && this.provider.askDocument)) ? fileTypes(own ? [own, ...own.others].some((k) => PROVIDER_INFO[k.provider].readsPdf) : !!this.provider.readsPdf) : [],
           ...fileLimits(),
         },
         /** Dış asistan bağlantısı: bağlama izni ve araç başına verilebilen yazma izinleri. */

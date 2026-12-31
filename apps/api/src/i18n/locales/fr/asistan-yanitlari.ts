@@ -571,5 +571,7 @@ const sozluk: Record<string, string> = {
   "Açılış ve elle düzeltme": "Stock initial et corrections manuelles",
   "Alış fiyatının değişmesi": "Variation du prix d’achat",
   "Fiyatı sonradan girilen ya da silinen ürünler": "Produits dont le prix a été saisi ou supprimé ensuite",
+  "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "les ventes ont commencé au milieu du mois dernier, il n'y a donc pas encore de mois complet de référence ; le calcul sera possible après les deux premières semaines de ce mois.",
+  "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "Aucun coût de personnel n'a été saisi ; si vous avez des employés, il faut en réalité plus de chiffre d'affaires.",
 };
 export default sozluk;
