@@ -100,6 +100,7 @@ import { paymentProof, type PaymentProof } from './payment-proof';
 import { assertLooseRefund, looseRefund, LOOSE_REFUND } from './loose-refund';
 import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
+import { usualOrder } from './usual-order';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
@@ -1052,6 +1053,26 @@ export class PosTicketsService {
 
   get(ctx: StaffCtx, id: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => ticketView(await this.load(tx, ctx, id)), { snapshot: true });
+  }
+
+  /** Müşterinin her zamankileri; satır biçimi adisyondakiyle aynıdır, fiyatı ekleyen kasa menüden alır. Eski not taşınmaz. */
+  usual(ctx: StaffCtx, id: string) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const { visits, rows } = await usualOrder(tx, { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, ticketId: id });
+      if (!rows.length) return { visits, items: [] };
+      const found = await tx.posTicketLine.findMany({ where: { id: { in: rows.map((r) => r.lineId) } }, select: { ticketId: true } });
+      const lines = await tx.posTicketLine.findMany({ where: { ticketId: { in: found.map((l) => l.ticketId) }, removedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      const byId = new Map(lines.map((l) => [l.id, l]));
+      const kids = new Map<string, LineRow[]>();
+      for (const l of lines) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
+      return {
+        visits,
+        items: rows.map(({ lineId, quantity, times }) => {
+          const l = byId.get(lineId)!;
+          return { menuItemId: l.menuItemId, name: l.name, kind: l.kind, unitPrice: l.unitPrice, configKey: l.configKey, quantity, times, children: (kids.get(l.id) ?? []).map((c) => childView(c, kids)) };
+        }),
+      };
+    });
   }
 
   /**

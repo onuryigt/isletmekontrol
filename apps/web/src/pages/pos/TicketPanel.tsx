@@ -53,6 +53,26 @@ export function RepeatRound({ text, disabled, onRepeat }: { text: string; disabl
   );
 }
 
+/** Adisyona bağlanan müşterinin hep aldığı ürünler: dokununca aynı seçimlerle bugünkü fiyattan eklenir. */
+export function UsualItems({ items, disabled, onPick }: { items: readonly string[]; disabled?: boolean; onPick(index: number): void }) {
+  const { t } = useLanguage();
+  const ds = useDs();
+  const ring = useFocusRing();
+  return (
+    <Box role="group" aria-label={t('Her zamanki', 'The usual')} sx={{ px: 'var(--pad)', py: 1 }}>
+      <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600, mb: 0.75 }}>{t('Her zamanki', 'The usual')}</Typography>
+      {/* Tek satır: sepet aşağı itilmez, sığmayan yana kayar. */}
+      <Stack direction="row" gap={0.75} sx={{ overflowX: 'auto', py: 0.25 }}>
+        {items.map((text, i) => <Button key={text} variant="outlined" color="inherit" disabled={disabled} onClick={() => onPick(i)}
+          aria-label={t('Her zamanki: {items}', 'The usual: {items}', { items: text })}
+          sx={{ minHeight: 48, maxWidth: '85%', flexShrink: 0, borderColor: ds.line2, lineHeight: 1.2, ...ring }}>
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</Box>
+        </Button>)}
+      </Stack>
+    </Box>
+  );
+}
+
 export function TicketPanel({
   awaitingPrices,
   ticket,
@@ -95,7 +115,7 @@ export function TicketPanel({
   onCloseTicket,
   timeZone, currency, orderType, onSplit,
   onPromotions,
-  pendingLines, payButtons, onPayButton, suggestions, onSuggest, round, onRepeatRound,
+  pendingLines, payButtons, onPayButton, suggestions, onSuggest, round, onRepeatRound, usual, onUsual,
 }: {
   awaitingPrices?: boolean;
   ticket: TicketView | null;
@@ -122,6 +142,9 @@ export function TicketPanel({
   /** Son gönderilen siparişin özeti; doluysa "Bir tur daha" çıkar. */
   round?: string | null;
   onRepeatRound?(): void;
+  /** Müşterinin her zamankileri; dokununca `onUsual` aynı sıradakini ekler. */
+  usual?: readonly string[];
+  onUsual?(index: number): void;
   onSuggest?(item: SaleItem): void;
   /** Satış ekranında da gösterilen özel ödeme düğmeleri; `disabled` kapalıysa nedeni. */
   payButtons?: { button: PayButton; disabled: string | null }[];
@@ -385,6 +408,7 @@ export function TicketPanel({
       <Box sx={{ flex: 1, minHeight: { xs: 120, md: 128 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', mx: 'calc(-1 * var(--pad))' }}>
         {/* Listenin başında: kısa ekranda da kaydırmadan görünür. */}
         {!!round && onRepeatRound && !locked && !settled && selectedTab !== 'basket' && <RepeatRound text={round} disabled={busy} onRepeat={onRepeatRound} />}
+        {!!usual?.length && onUsual && !locked && !settled && <UsualItems items={usual} disabled={busy} onPick={onUsual} />}
         {shown.length ? (
           <TicketLines
             currency={currency}

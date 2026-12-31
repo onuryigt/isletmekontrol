@@ -28,6 +28,8 @@ Bayrak yoksa sunucu eskidir: bilinmeyen alan `400` verir, göndermeyin.
 
 **Bir tur daha:** adisyon kaleminde `sentAt` gelir (mutfağa gönderilme anı; birlikte giden kalemlerde aynı, gönderilmemişte `null`). Masadaki bütün kalemler gönderilmişse kasa en son giden siparişi tek dokunuşla sepete yeniden ekler: aynı adet, seçim ve not, bugünkü fiyat; ikram ve indirim taşınmaz. Tükenen, tartılan, paket, gizli ve saati dışındaki ürün atlanır, adı bildirilir. Mutfağa kendiliğinden gitmez. `sentAt` göndermeyen eski sunucuda düğme çıkmaz.
 
+**Her zamanki:** `GET /pos/tickets/:id/usual` adisyondaki müşterinin bu şubede hep aldığı ürünleri verir: `{ visits, items: [{ menuItemId, name, kind, unitPrice, configKey, quantity, times, children }] }`. Son 180 günün en çok 30 ödenmiş adisyonuna bakılır; aynı ürün aynı seçimlerle en az iki gelişte ve gelişlerin en az dörtte birinde alınmışsa sayılır, en çok dört ürün döner. `quantity` en sık alınan adettir. Kart koduyla ve telefonla açılan adisyonlar birliktedir; telefonunu sonradan alan üyeye önceki sahibinin alışverişi gösterilmez. Eski not taşınmaz. Kasa bunları henüz sipariş gönderilmemiş adisyonda düğme olarak gösterir; ekleme "Bir tur daha" ile aynı kurallarla ve bugünkü fiyatladır. Sepette olan, satılamayan ve fiyatı elle yazılan ürün çıkmaz. Uç yoksa ya da bağlantı kopuksa düğme çıkmaz.
+
 ## 2. Kiosk ayarları (panel)
 
 | Uç | İş |

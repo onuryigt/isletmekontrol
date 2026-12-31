@@ -1726,3 +1726,23 @@ it('sayfalı geçmişte bütün sonuçların ortak para birimi doğrulanmışsa 
   await userEvent.click(await screen.findByText('Önceki adisyonlar'));
   expect(await screen.findByText(/ödenen 2 adisyon/)).toHaveTextContent('€60,00 · net €55,00');
 });
+
+describe('müşterinin her zamankileri', () => {
+  it('müşterisi olan adisyonda düğme çıkar, dokununca eklenir; sepetteki ürün önerilmez', async () => {
+    const s = server();
+    const KAHVE = '99999999-9999-4999-8999-999999999991';
+    const pkg = pkgOf(METHODS);
+    s.routes['GET /pos/menu/terminal'] = { ...pkg, items: [...pkg.items, { ...pkg.items[0], id: KAHVE, name: 'Kahve', price: 3000 }] };
+    const opened = s.routes['POST /pos/tickets'] as () => object;
+    s.routes['POST /pos/tickets'] = () => { opened(); s.ticket!.customerLabel = 'Örnek Üye'; return { ticket: s.ticket, duplicate: false }; };
+    const row = (menuItemId: string, quantity: number) => ({ menuItemId, name: 'x', kind: 'ITEM', unitPrice: 1, configKey: null, quantity, times: 3, children: [] });
+    s.routes['GET /pos/tickets/t1/usual'] = { visits: 4, items: [row(ITEM_CAY, 1), row(KAHVE, 2)] };
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+    const button = await screen.findByRole('button', { name: 'Her zamanki: 2 Kahve' });
+    expect(screen.queryByRole('button', { name: /Her zamanki: 1 Çay/ })).toBeNull();
+    await userEvent.click(button);
+    await waitFor(() => expect(s.commands.at(-1)?.body).toMatchObject({ type: 'ADD_ITEM', menuItemId: KAHVE, quantity: 2 }));
+    expect(api.find('GET', '/pos/tickets/t1/usual')).toHaveLength(1);
+  });
+});
