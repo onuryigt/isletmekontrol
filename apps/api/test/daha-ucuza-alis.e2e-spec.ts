@@ -87,4 +87,18 @@ describe('daha ucuza alabilirdiniz', () => {
     expect(await only()).toBeUndefined();
     expect((await get()).unknownSupplier).toBe(1);
   });
+
+  it('asistan aynı hesabı söyler', async () => {
+    await api().put('/modules/AI').send({ enabled: true }).expect(200);
+    const r = await get({ from: istDay(29), to: istDay() });
+    const res = await api().post('/ai/ask').send({ text: 'Son 30 günde hangi ürünü daha ucuza alabilirdim?' }).expect(200);
+    const a = res.body.messages.find((m: any) => m.role === 'ASSISTANT');
+    const money = (n: number) => new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n / 100);
+    expect(a.intent).toBe('purchase_savings');
+    expect(r.saving).toBeGreaterThan(0);
+    expect(a.content).toContain(money(r.saving));
+    expect(a.table.rows.map((x: any) => x[0])).toEqual(r.items.map((i: any) => i.product.name));
+    expect(a.table.rows[0][2]).toContain(r.items[0].example.alternative.supplierName);
+    expect(res.body.credits).toBe(0);
+  });
 });

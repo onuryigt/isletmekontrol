@@ -23,6 +23,7 @@ import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { PurchasingInsightsService } from '../purchasing/purchasing-insights.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
 import { LaborReportService } from '../payroll/labor-report.service';
 import { WorkingHoursService } from '../workforce/working-hours.service';
@@ -37,7 +38,7 @@ import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, is
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Takvim gününe bakan raporlar; ötekiler iş gününe bakar. */
-const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'labor_cost', 'stock_value', 'customer_transactions', 'app_usage', 'app_payments', 'app_products', 'staff_purchases']);
+const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'labor_cost', 'stock_value', 'purchase_savings', 'customer_transactions', 'app_usage', 'app_payments', 'app_products', 'staff_purchases']);
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   sales_by_category: 'SALES_VIEW',
@@ -122,6 +123,7 @@ export class AiReportAnswers {
     private readonly whys: RevenueWhyService,
     private readonly labor: LaborReportService,
     private readonly stock: StockLevelsService,
+    private readonly purchasing: PurchasingInsightsService,
   ) {}
 
   async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
@@ -231,6 +233,7 @@ export class AiReportAnswers {
       // Geçmiş yanıt yeniden kurulurken eldeki stok o günkü değildir; o günün sonu hareketlerden bulunur.
       stockValue: (businessIds, branchId) => this.stock.valueChange(ctx.access, { businessIds, branchId }, ctx.period, ctx.replay ? new Date() : ctx.now),
       breakEven: (s) => this.finance.breakEven(ctx.access, s.q, !ctx.categories.length || ctx.categories.includes('STAFF'), ctx.replay ? ctx.period.to : undefined),
+      purchaseSavings: (s) => this.purchasing.savings(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q }),
       financeLink: (tab) => this.financeSource(ctx, tab),
       loyalty: (q) => this.loyalty.transactions(ctx.access, q),
       hours: ({ branchIds, ...range }) => this.hours.report(ctx.access, range, { branchIds }),

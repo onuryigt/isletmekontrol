@@ -573,5 +573,15 @@ const sozluk: Record<string, string> = {
   "Fiyatı sonradan girilen ya da silinen ürünler": "منتجات أُدخل سعرها أو حُذف لاحقًا",
   "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "بدأت المبيعات في منتصف الشهر الماضي، لذلك لا يوجد بعد شهر كامل يُحسب على أساسه؛ سيظهر الحساب بعد اكتمال أول أسبوعين من هذا الشهر.",
   "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "لم تُدخل تكلفة الموظفين؛ إذا كان لديك موظفون فالإيرادات المطلوبة فعليًا أكبر.",
+  "Alış kıyası en fazla {n} günlük dönem okur. Örneğin \"geçen ay\" ya da \"son 90 gün\" yazabilirsiniz.": "تغطي مقارنة المشتريات فترة لا تتجاوز {n} يومًا. يمكنك مثلًا كتابة «الشهر الماضي» أو «آخر 90 يومًا».",
+  "Kalite, teslim ve en az sipariş farkı hesapta yoktur.": "لا تُحتسب الفروق في الجودة والتسليم والحد الأدنى للطلب.",
+  "Aldığınız": "ما دفعته",
+  "Daha ucuzu": "الخيار الأرخص",
+  "{n} alış satırında tedarikçi yazılmadığı için kıyaslanmadı.": "لم تُقارن {n} من بنود الشراء لعدم كتابة المورّد فيها.",
+  "alışlarla kıyaslanacak başka tedarikçi fiyatı yok.": "لا يوجد سعر مورّد آخر لمقارنة المشتريات به.",
+  "{compared} tutarındaki alış kıyaslandı; daha ucuz tedarikçi bulunmadı.": "تمت مقارنة مشتريات بقيمة {compared}؛ ولم يُعثر على مورّد أرخص.",
+  "Başka tedarikçiden alınsaydı {saving} daha az ödenirdi; {compared} tutarındaki alış kıyaslandı.": "لو تم الشراء من مورّد آخر لدُفع أقل بمقدار {saving}؛ وتمت مقارنة مشتريات بقيمة {compared}.",
+  "En çok fark eden ürün: {urun} ({tutar}).": "أكبر فرق: {urun} ({tutar}).",
+  "Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.": "يعرض الجدول {n} من المنتجات ذات الفرق الأكبر من أصل {count}.",
 };
 export default sozluk;

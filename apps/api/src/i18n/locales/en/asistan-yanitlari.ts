@@ -573,5 +573,15 @@ const sozluk: Record<string, string> = {
   "Fiyatı sonradan girilen ya da silinen ürünler": "Products whose price was added or removed later",
   "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "sales started in the middle of last month, so there is no full month to use as an example yet; the calculation will be ready once the first two weeks of this month are complete.",
   "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "No staff cost has been entered; if you have employees, more revenue is actually needed.",
+  "Alış kıyası en fazla {n} günlük dönem okur. Örneğin \"geçen ay\" ya da \"son 90 gün\" yazabilirsiniz.": "The purchase comparison covers periods of up to {n} days. For example, you can write \"last month\" or \"last 90 days\".",
+  "Kalite, teslim ve en az sipariş farkı hesapta yoktur.": "Differences in quality, delivery and minimum order are not included.",
+  "Aldığınız": "What you paid",
+  "Daha ucuzu": "Cheaper option",
+  "{n} alış satırında tedarikçi yazılmadığı için kıyaslanmadı.": "{n} purchase lines have no supplier, so they were not compared.",
+  "alışlarla kıyaslanacak başka tedarikçi fiyatı yok.": "there is no other supplier price to compare the purchases with.",
+  "{compared} tutarındaki alış kıyaslandı; daha ucuz tedarikçi bulunmadı.": "{compared} of purchases were compared; no cheaper supplier was found.",
+  "Başka tedarikçiden alınsaydı {saving} daha az ödenirdi; {compared} tutarındaki alış kıyaslandı.": "Buying from another supplier would have cost {saving} less; {compared} of purchases were compared.",
+  "En çok fark eden ürün: {urun} ({tutar}).": "Biggest difference: {urun} ({tutar}).",
+  "Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.": "The table shows the {n} products with the biggest difference, out of {count}.",
 };
 export default sozluk;

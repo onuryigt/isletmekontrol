@@ -403,6 +403,14 @@ describe('asistan rapor yanıtları', () => {
     expect((await ask('Stok değeri neden değişti?', narrow)).table ?? null).toBeNull();
   });
 
+  it('daha ucuza alınabilecek ürün: kıyaslanacak fiyat yoksa sayı uydurulmaz; stok izni aranır', async () => {
+    const a = await ask('Bu ay hangi ürünü daha ucuza alabilirdim?');
+    expect(a.intent).toBe('purchase_savings');
+    expect(a.content).toContain('kıyaslanacak başka tedarikçi fiyatı yok');
+    expect(a.table ?? null).toBeNull();
+    expect((await ask('Bu ay hangi ürünü daha ucuza alabilirdim?', narrow)).content).not.toContain('kıyaslanacak');
+  });
+
   it('mola süreleri mola ekranıyla aynıdır; adlar yalnız tablodadır', async () => {
     const a = await ask('Bu ay kim ne kadar mola yaptı?');
     expect(a.intent).toBe('staff_breaks');

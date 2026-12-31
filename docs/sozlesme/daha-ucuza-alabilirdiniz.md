@@ -27,3 +27,5 @@ En ucuz seçenek alış fiyatından en az yüzde bir düşükse fark `saving` ol
 - Kalite, teslim ve en az sipariş farkı hesaba katılmaz; ekranda yazar.
 
 En çok 20 ürün gelir, kalanlar `rest` içindedir.
+
+**Asistan:** "Hangi ürünü daha ucuza alabilirdim?", "Geçen ay hangi malzemeleri pahalı aldık?" gibi sorular (`purchase_savings`) aynı hesapla, kredi harcamadan yanıtlanır. Dönem yazılmazsa bu ay. Tek ürünün adı yazılırsa bu araç yanıtlamaz; dökümü satın alma ekranındadır.

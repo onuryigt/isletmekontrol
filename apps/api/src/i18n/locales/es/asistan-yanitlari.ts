@@ -573,5 +573,15 @@ const sozluk: Record<string, string> = {
   "Fiyatı sonradan girilen ya da silinen ürünler": "Productos cuyo precio se añadió o se eliminó después",
   "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "las ventas empezaron a mediados del mes pasado, así que aún no hay un mes completo de referencia; el cálculo estará listo cuando pasen las dos primeras semanas de este mes.",
   "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "No se ha registrado el costo de personal; si tiene empleados, en realidad se necesitan más ingresos.",
+  "Alış kıyası en fazla {n} günlük dönem okur. Örneğin \"geçen ay\" ya da \"son 90 gün\" yazabilirsiniz.": "La comparación de compras abarca períodos de hasta {n} días. Por ejemplo, puede escribir «el mes pasado» o «últimos 90 días».",
+  "Kalite, teslim ve en az sipariş farkı hesapta yoktur.": "No se tienen en cuenta las diferencias de calidad, entrega y pedido mínimo.",
+  "Aldığınız": "Lo que pagó",
+  "Daha ucuzu": "Opción más barata",
+  "{n} alış satırında tedarikçi yazılmadığı için kıyaslanmadı.": "{n} líneas de compra no tienen proveedor y no se compararon.",
+  "alışlarla kıyaslanacak başka tedarikçi fiyatı yok.": "no hay precio de otro proveedor con el que comparar las compras.",
+  "{compared} tutarındaki alış kıyaslandı; daha ucuz tedarikçi bulunmadı.": "Se compararon compras por {compared}; no se encontró un proveedor más barato.",
+  "Başka tedarikçiden alınsaydı {saving} daha az ödenirdi; {compared} tutarındaki alış kıyaslandı.": "Comprando a otro proveedor se habrían pagado {saving} menos; se compararon compras por {compared}.",
+  "En çok fark eden ürün: {urun} ({tutar}).": "Mayor diferencia: {urun} ({tutar}).",
+  "Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.": "La tabla muestra los {n} productos con mayor diferencia, de un total de {count}.",
 };
 export default sozluk;

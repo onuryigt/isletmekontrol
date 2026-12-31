@@ -573,5 +573,15 @@ const sozluk: Record<string, string> = {
   "Fiyatı sonradan girilen ya da silinen ürünler": "Товары, цену которых добавили или удалили позже",
   "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "продажи начались в середине прошлого месяца, поэтому полного месяца для расчёта пока нет; расчёт появится, когда пройдут первые две недели этого месяца.",
   "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "Расходы на персонал не внесены; если у вас есть сотрудники, на деле нужно больше выручки.",
+  "Alış kıyası en fazla {n} günlük dönem okur. Örneğin \"geçen ay\" ya da \"son 90 gün\" yazabilirsiniz.": "Сравнение закупок охватывает период не более {n} дней. Например, можно написать «прошлый месяц» или «последние 90 дней».",
+  "Kalite, teslim ve en az sipariş farkı hesapta yoktur.": "Разница в качестве, доставке и минимальном заказе не учитывается.",
+  "Aldığınız": "Ваша закупка",
+  "Daha ucuzu": "Дешевле",
+  "{n} alış satırında tedarikçi yazılmadığı için kıyaslanmadı.": "В {n} строках закупок не указан поставщик, поэтому они не сравнивались.",
+  "alışlarla kıyaslanacak başka tedarikçi fiyatı yok.": "нет цены другого поставщика для сравнения закупок.",
+  "{compared} tutarındaki alış kıyaslandı; daha ucuz tedarikçi bulunmadı.": "Сравнены закупки на {compared}; более дешёвый поставщик не найден.",
+  "Başka tedarikçiden alınsaydı {saving} daha az ödenirdi; {compared} tutarındaki alış kıyaslandı.": "У другого поставщика вы заплатили бы на {saving} меньше; сравнены закупки на {compared}.",
+  "En çok fark eden ürün: {urun} ({tutar}).": "Наибольшая разница: {urun} ({tutar}).",
+  "Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.": "В таблице {n} товаров с наибольшей разницей, всего {count}.",
 };
 export default sozluk;

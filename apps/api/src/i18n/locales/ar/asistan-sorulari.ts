@@ -69,5 +69,6 @@ const sozluk: Record<string, string> = {
   "Bu ay masrafı çıkarmak için ne kadar ciro gerekiyor?": "كم نحتاج من الإيراد هذا الشهر لتغطية التكاليف؟",
   "Bu ay personel maliyeti ne kadar, neden değişti?": "كم تكلفة الموظفين هذا الشهر ولماذا تغيرت؟",
   "Stok değeri ne kadar, bu ay neden değişti?": "كم قيمة المخزون، ولماذا تغيّرت هذا الشهر؟",
+  "Bu ay hangi ürünü daha ucuza alabilirdim?": "ما المنتج الذي كان يمكنني شراؤه بسعر أرخص هذا الشهر؟",
 };
 export default sozluk;

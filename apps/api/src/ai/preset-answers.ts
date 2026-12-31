@@ -28,6 +28,7 @@ import type { LoyaltyService } from '../loyalty/loyalty.service';
 import { activeMembers, appProducts, dailyFigures, paymentSummary, sumFigures } from '../mobile-app/mobile-reports';
 import type { LaborReportService } from '../payroll/labor-report.service';
 import { hourlyCost } from '../payroll/labor-why';
+import type { PurchasingInsightsService } from '../purchasing/purchasing-insights.service';
 import type { StockLevelsService } from '../stock/stock-levels.service';
 import { MAX_REPORT_DAYS } from '../reports/period';
 import type { WorkingHoursService } from '../workforce/working-hours.service';
@@ -56,6 +57,7 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   staff_hours: 'REPORT_VIEW',
   labor_cost: 'PAYROLL_VIEW',
   stock_value: 'STOCK_VIEW',
+  purchase_savings: 'STOCK_VIEW',
   discounts: 'SALES_VIEW',
   cash_out: 'POS_REPORTS_VIEW',
   daily_sales: 'SALES_VIEW',
@@ -85,6 +87,8 @@ export interface PresetKit {
   laborCost: (s: Scope, before: DayRange) => ReturnType<LaborReportService['compare']>;
   /** Stok değeri ve dönem başına göre farkı; stok durumuyla aynı hesap. */
   stockValue: (businessIds: string[], branchId?: string) => ReturnType<StockLevelsService['valueChange']>;
+  /** Satın alma özetindeki "Daha ucuza alabilirdiniz" ile aynı hesap. */
+  purchaseSavings: (s: Scope) => ReturnType<PurchasingInsightsService['savings']>;
   /** Finans raporları sayfası. */
   financeLink: (tab: string) => ToolSource;
   loyalty: (q: TransactionQueryDto) => ReturnType<LoyaltyService['transactions']>;
@@ -684,6 +688,35 @@ const stockValue: Run = async (kit, ctx) => {
   });
 };
 
+const SAVING_PRODUCTS = 10;
+
+const purchaseSavings: Run = async (kit, ctx) => {
+  if (spanDays(ctx.period) > MAX_REPORT_DAYS) return refuse(say('Alış kıyası en fazla {n} günlük dönem okur. Örneğin "geçen ay" ya da "son 90 gün" yazabilirsiniz.', { n: MAX_REPORT_DAYS }));
+  const only = ctx.branches.length === 1 ? ctx.branches[0] : undefined;
+  const sources = [{ label: say('Satın alma'), path: `/panel/stok/satin-alma${only ? `?isletme=${only.businessId}&sube=${only.id}` : ''}` }];
+  const note = say('Kalite, teslim ve en az sipariş farkı hesapta yoktur.');
+  return kit.collect([say('Ürün'), say('Aldığınız'), say('Daha ucuzu'), say('Fark')], sources, { idle: 'stock', rows: SAVING_PRODUCTS, note }, async (s, fmt) => {
+    const r = await kit.purchaseSavings(s);
+    const items = r.items.slice(0, SAVING_PRODUCTS);
+    const data = { compared: r.compared, saving: r.saving, products: items.map((i) => ({ product: i.product.name, saving: i.saving, purchases: i.lines, supplier: i.example.supplierName, price: i.example.cost, cheaperSupplier: i.example.alternative.supplierName, cheaperPrice: i.example.alternative.cost, unit: i.unit })), withoutSupplier: r.unknownSupplier };
+    const missing = r.unknownSupplier ? [say('{n} alış satırında tedarikçi yazılmadığı için kıyaslanmadı.', { n: nf(r.unknownSupplier) })] : [];
+    if (!r.compared) return { text: [say('alışlarla kıyaslanacak başka tedarikçi fiyatı yok.'), ...missing].join(' '), rows: [], data };
+    if (!r.saving) return { text: [say('{compared} tutarındaki alış kıyaslandı; daha ucuz tedarikçi bulunmadı.', { compared: fmt(r.compared) }), ...missing].join(' '), rows: [], data };
+    const count = r.items.length + r.rest.count;
+    const price = (cost: number, unit: string, supplier: string) => `${supplier} · ${fmt(cost)} / ${unit}`;
+    return {
+      text: [
+        say('Başka tedarikçiden alınsaydı {saving} daha az ödenirdi; {compared} tutarındaki alış kıyaslandı.', { saving: fmt(r.saving), compared: fmt(r.compared) }),
+        say('En çok fark eden ürün: {urun} ({tutar}).', { urun: items[0].product.name, tutar: fmt(items[0].saving) }),
+        ...(count > items.length ? [say('Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.', { n: nf(items.length), count: nf(count) })] : []),
+        ...missing,
+      ].join(' '),
+      rows: items.map((i): Cell[] => [i.product.name, price(i.example.cost, i.unit, i.example.supplierName), price(i.example.alternative.cost, i.unit, i.example.alternative.supplierName), fmt(i.saving)]),
+      data,
+    };
+  });
+};
+
 /** Günün net cirosu, önceki haftanın aynı gününden bu yüzde kadar ayrılırsa sapma sayılır. */
 const DEVIATION_PCT = 30;
 const weeklyDeviations: Run = (kit, ctx) => {
@@ -1002,6 +1035,7 @@ export const PRESET_ANSWERS: Record<string, Run> = {
   staff_hours: staffHours,
   labor_cost: laborCost,
   stock_value: stockValue,
+  purchase_savings: purchaseSavings,
   discounts,
   cash_out: cashOut,
   daily_sales: dailySales,

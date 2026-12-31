@@ -573,5 +573,15 @@ const sozluk: Record<string, string> = {
   "Fiyatı sonradan girilen ya da silinen ürünler": "Produkte, deren Preis später eingetragen oder gelöscht wurde",
   "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "der Verkauf begann erst Mitte des letzten Monats, daher gibt es noch keinen vollen Monat als Grundlage; die Berechnung ist möglich, sobald die ersten zwei Wochen dieses Monats vorbei sind.",
   "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "Es sind keine Personalkosten eingetragen; wenn Sie Mitarbeiter haben, ist tatsächlich mehr Umsatz nötig.",
+  "Alış kıyası en fazla {n} günlük dönem okur. Örneğin \"geçen ay\" ya da \"son 90 gün\" yazabilirsiniz.": "Der Einkaufsvergleich umfasst Zeiträume von höchstens {n} Tagen. Sie können zum Beispiel „letzter Monat“ oder „letzte 90 Tage“ schreiben.",
+  "Kalite, teslim ve en az sipariş farkı hesapta yoktur.": "Unterschiede bei Qualität, Lieferung und Mindestbestellung sind nicht berücksichtigt.",
+  "Aldığınız": "Ihr Einkauf",
+  "Daha ucuzu": "Günstigere Option",
+  "{n} alış satırında tedarikçi yazılmadığı için kıyaslanmadı.": "{n} Einkaufszeilen haben keinen Lieferanten und wurden nicht verglichen.",
+  "alışlarla kıyaslanacak başka tedarikçi fiyatı yok.": "es gibt keinen Preis eines anderen Lieferanten zum Vergleich.",
+  "{compared} tutarındaki alış kıyaslandı; daha ucuz tedarikçi bulunmadı.": "Einkäufe über {compared} wurden verglichen; es wurde kein günstigerer Lieferant gefunden.",
+  "Başka tedarikçiden alınsaydı {saving} daha az ödenirdi; {compared} tutarındaki alış kıyaslandı.": "Bei einem anderen Lieferanten hätten Sie {saving} weniger bezahlt; verglichen wurden Einkäufe über {compared}.",
+  "En çok fark eden ürün: {urun} ({tutar}).": "Größter Unterschied: {urun} ({tutar}).",
+  "Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.": "Die Tabelle zeigt die {n} Produkte mit dem größten Unterschied von insgesamt {count}.",
 };
 export default sozluk;

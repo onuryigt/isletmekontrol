@@ -573,5 +573,15 @@ const sozluk: Record<string, string> = {
   "Fiyatı sonradan girilen ya da silinen ürünler": "Produits dont le prix a été saisi ou supprimé ensuite",
   "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "les ventes ont commencé au milieu du mois dernier, il n'y a donc pas encore de mois complet de référence ; le calcul sera possible après les deux premières semaines de ce mois.",
   "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "Aucun coût de personnel n'a été saisi ; si vous avez des employés, il faut en réalité plus de chiffre d'affaires.",
+  "Alış kıyası en fazla {n} günlük dönem okur. Örneğin \"geçen ay\" ya da \"son 90 gün\" yazabilirsiniz.": "La comparaison des achats couvre des périodes de {n} jours au plus. Vous pouvez par exemple écrire « le mois dernier » ou « les 90 derniers jours ».",
+  "Kalite, teslim ve en az sipariş farkı hesapta yoktur.": "Les différences de qualité, de livraison et de commande minimale ne sont pas prises en compte.",
+  "Aldığınız": "Votre achat",
+  "Daha ucuzu": "Option moins chère",
+  "{n} alış satırında tedarikçi yazılmadığı için kıyaslanmadı.": "{n} lignes d'achat n'ont pas de fournisseur et n'ont pas été comparées.",
+  "alışlarla kıyaslanacak başka tedarikçi fiyatı yok.": "il n'y a pas de prix d'un autre fournisseur pour comparer les achats.",
+  "{compared} tutarındaki alış kıyaslandı; daha ucuz tedarikçi bulunmadı.": "{compared} d'achats ont été comparés ; aucun fournisseur moins cher n'a été trouvé.",
+  "Başka tedarikçiden alınsaydı {saving} daha az ödenirdi; {compared} tutarındaki alış kıyaslandı.": "Chez un autre fournisseur, vous auriez payé {saving} de moins ; {compared} d'achats ont été comparés.",
+  "En çok fark eden ürün: {urun} ({tutar}).": "Plus grand écart : {urun} ({tutar}).",
+  "Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.": "Le tableau montre les {n} produits au plus grand écart, sur {count} au total.",
 };
 export default sozluk;

@@ -135,6 +135,16 @@ describe('ciro soruları', () => {
     ]) expect([q, matchTool(q, NAMES) === 'stock_value']).toEqual([q, false]);
   });
 
+  it('daha ucuza alınabilecek ürün sorusu kendi aracından yanıtlanır', () => {
+    for (const [q, spec] of [
+      ['Bu ay hangi ürünü daha ucuza alabilirdim?', { kind: 'month' }], ['Hangi ürünleri pahalıya aldım?', { kind: 'month' }], ['daha ucuza alabilir miydik', { kind: 'month' }], ['geçen ay hangi malzemeleri pahalı aldık', { kind: 'lastMonth' }],
+      ['son 90 günde başka tedarikçiden daha ucuza alabilir miydim', { kind: 'days', n: 90 }], ["Kadıköy'de hangi ürünü daha ucuza alabilirdik", { kind: 'month' }],
+    ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('purchase_savings', reportText(q))]).toEqual([q, 'purchase_savings', spec]);
+    for (const q of [
+      'sütü daha ucuza alabilir miydim', 'en ucuz ürün hangisi', 'müşteri ucuza aldı mı', 'hangi ürünü ucuza satıyorum', 'şubelere göre pahalı alınanlar', 'daha ucuza nasıl satarım', 'pahalı ürünler',
+    ]) expect([q, matchTool(q, NAMES) === 'purchase_savings']).toEqual([q, false]);
+  });
+
   it('kısa "neden" sorusu tanınır, başka konu soran tanınmaz', () => {
     for (const q of ['Neden?', 'neden düştü', 'Peki neden?', 'niye bu kadar az', 'bunun sebebi ne', 'neden böyle oldu', 'neden düşmüş']) expect([q, asksWhy(reportText(q))]).toEqual([q, true]);
     for (const q of ['kahve neden düştü', 'neden personel gelmedi', 'ne', 'neden düştü ne yapmalıyım', 'ciro']) expect([q, asksWhy(reportText(q))]).toEqual([q, false]);

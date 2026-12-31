@@ -177,6 +177,13 @@ export const REPORT_RULES: ReportRule[] = [
     words: only('stok\\w*|stog\\w*|depo(?:daki|muzdaki|nun|lardaki)?|mal(?:in|imiz|imizin|larin)?|urunlerin|elimizdeki|toplam|deger\\w*|tutar\\w*|neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|boyle|kadar|su an|suan|simdi\\w*', WHY_CHANGED, CHANGED),
   },
   {
+    // Tek ürünün adı yazılırsa tanınmayan sözcük kalır: dökümü satın alma ekranındadır.
+    key: 'purchase_savings', period: MONTH, first: true,
+    all: [/\b(?:ucuza|pahaliya|pahali) (?:mi )?al(?:d|ab|m|iy|in|s)\w*/],
+    not: new RegExp(`${PROFIT}|\\b(?:musteri|misafir|menu|recete|personel|garson|sube(?=l[ae]r))\\w*`),
+    words: only('hangi(?:si|leri|lerini)?|urun\\w*|mal(?:i|lar|lari|zeme\\w*)?|daha|ucuza|pahali(?:ya)?|al(?:d|ab|m|iy|in|s)\\w*|m[iu]y?\\w*|nere(?:de|den)|kimden|baska|tedarikci\\w*|kadar|kac|para'),
+  },
+  {
     key: 'branch_profit', period: MONTH, first: true, byBranch: true, months: true, compares: true,
     all: [new RegExp(PROFIT), PER_BRANCH],
     not: new RegExp(`${REASON.source}|${EXPENSE.source}|\\b(?:marj|brut|karlilik|karlilig|urun|menu|recete|kategori|garson|personel|kisi|saat|gunler|masa|isletmel)\\w*|\\bkar (?:pay|yag|topu|tatil|lasti)\\w*`),
