@@ -231,6 +231,39 @@ export interface LevelRow {
   levelMissing?: boolean;
 }
 
+export type StockValueEffectKey = 'purchase' | 'sale' | 'waste' | 'count' | 'transfer' | 'production' | 'adjustment' | 'price' | 'costGap';
+
+interface StockValueSide {
+  quantity: number;
+  cost: number | null;
+  value: number;
+}
+
+export interface StockValueProduct {
+  productId: string;
+  productName: string;
+  unit: UnitRef;
+  displayUnit: UnitRef | null;
+  before: StockValueSide;
+  after: StockValueSide;
+  diff: number;
+  cause: StockValueEffectKey;
+}
+
+/** Stok değeri neden değişti: `from` gün sonundan `to` gününe; `firstDay` hareketlerin ilk günü. */
+export interface StockValueWhy {
+  days: number;
+  from: string;
+  firstDay: string;
+  to: string;
+  before: number;
+  after: number;
+  diff: number;
+  effects: { key: StockValueEffectKey; effect: number; products: number }[];
+  products: { items: StockValueProduct[]; rest: { count: number; diff: number } };
+  unpriced: number;
+}
+
 export interface LevelStatus {
   businessId: string | null;
   businesses: { id: string; name: string }[];
@@ -662,6 +695,8 @@ export const useProductLookup = (businessId: string | undefined, enabled = true)
 export const useProduct = (id: string | undefined) => useStockQuery<ProductDetail>('stock-product', `/stock/products/${id}`, !!id);
 export const useLevels = (f: { businessId?: string; branchId?: string; warehouseId?: string; categoryId?: string; q?: string; critical?: boolean; hideZero?: boolean }) =>
   useStockQuery<LevelStatus>('stock-levels', `/stock/levels${stockQs(f)}`, true, true);
+export const useStockValueWhy = (f: { businessId?: string; branchId?: string; warehouseId?: string; categoryId?: string; q?: string; critical?: boolean; days: string }) =>
+  useStockQuery<StockValueWhy>('stock-value-why', `/stock/levels/value-why${stockQs(f)}`, !!f.businessId, true);
 export const useMovements = (f: { branchId?: string; warehouseId?: string; productId?: string; types?: string; writtenFrom?: string; writtenTo?: string; q?: string; from?: string; to?: string; page?: number }, enabled = true) =>
   useStockQuery<MovementList>('stock-movements', `/stock/movements${stockQs(f)}`, enabled, true);
 export const useEntries = (f: { branchId?: string; warehouseId?: string; productId?: string; supplier?: string; q?: string; status?: string; from?: string; to?: string; page?: number }, enabled = true) =>

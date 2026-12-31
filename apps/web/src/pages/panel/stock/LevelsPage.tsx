@@ -46,6 +46,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { convertQty, fmtQty, fmtUnitCost, type LevelRow, type LevelStatus, parseQty, productPath, showQty, STOCK_INVALIDATE, STOCK_PATHS, stockQs, type UnitRef, useLevels, useStockMeta, useUnits } from '../../../lib/stock';
 import { BranchMatrixView } from './BranchMatrixView';
+import { StockValueWhyDialog, WHY_DAYS } from './StockValueWhyDialog';
 import { GroupTotals } from './GroupTotals';
 import { groupIndent, groupTree } from '../../../lib/productLists';
 import { type BulkLine, BulkReasonDialog, type BulkResult, BulkSaveBar } from './BulkAdjust';
@@ -248,6 +249,8 @@ export function StockLevelsPage() {
   const [critical, setCritical] = useUrlParam('kritik');
   const [hideZero, setHideZero] = useUrlParam('sifirsiz');
   const [q, setQ] = useUrlParam('ara');
+  const [whyParam, setWhy] = useUrlParam('neden');
+  const whyDays = WHY_DAYS.find((d) => d === whyParam);
   const [sort, toggleSort] = useSort<SortKey>(SORT_KEYS, { key: 'name', dir: 'asc' });
   const [adjusting, setAdjusting] = useState<LevelRow | null>(null);
   const [resetting, setResetting] = useState(false);
@@ -430,6 +433,12 @@ export function StockLevelsPage() {
               <StatTile label={t('Eksi bakiye|stok')} value={data.total.negativeCount} trend={data.total.negativeCount > 0 ? 'bad' : 'neutral'} note={data.total.negativeCount > 0 ? t('Sayım ya da giriş eksik') : undefined} />
             </Grid>
           </Grid>
+          {data.items.some((r) => r.hasLevel) && (
+            <Stack direction="row" justifyContent="flex-end" sx={{ mt: -1, mb: 1 }}>
+              <Button onClick={() => setWhy('30')} sx={{ minHeight: 44 }}>{t('Stok değeri neden değişti?')}</Button>
+            </Stack>
+          )}
+          {whyDays && <StockValueWhyDialog filter={{ businessId: scope.businessId, branchId: scope.branchId, warehouseId: validWarehouse, categoryId, q: q.trim(), critical: critical === '1' }} movements={!!scope.branchId || data.businesses.length === 1} days={whyDays} onDays={setWhy} onClose={() => setWhy('')} />}
           {!!data.categoryTotals?.length && <GroupTotals rows={data.categoryTotals} />}
           <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">

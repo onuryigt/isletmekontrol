@@ -54,7 +54,8 @@ import { seesCost } from './cost-access';
 import { StockLedger } from './stock-ledger';
 import { lockBusinessProducts, lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
-import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto } from './stock.dto';
+import { stockValueWhy } from './stock-value-why';
+import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto, ValueWhyQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
@@ -208,6 +209,70 @@ export class StockLevelsService {
     if (q.critical) rows = rows.filter((r) => r.critical);
     if (q.hideZero) rows = rows.filter((r) => r.quantity !== 0);
     return { businessId, businesses, branches, warehouses, allWarehouses, units, rows, coverage, truncated: products.length > PRODUCT_LIMIT };
+  }
+
+  /**
+   * Stok değeri neden değişti: `days` gün önceki gün sonundan bugüne. Satırlar
+   * stok durumuyla aynıdır; bugünkü toplam sayfadaki stok değerine eşittir.
+   */
+  valueWhy(access: Access, q: ValueWhyQueryDto) {
+    requireAny(access, ['STOCK_VIEW']);
+    const days = q.days ?? 30;
+    return this.db.run(access, async (tx) => {
+      // Bugün bitmiş ürün de farkın nedenidir: "sıfırları gizle" burada geçmez.
+      const s = await this.loadStatus(tx, access, { ...q, hideZero: false });
+      const to = stockReportDay(s.branches);
+      const start = new Date(dbDay(to).getTime() - days * 86_400_000);
+      const ids = s.rows.map((r) => r.productId);
+      const moves = ids.length && s.warehouses.length
+        ? await tx.$queryRaw<{ product_id: string; type: MovementType; quantity: Prisma.Decimal }[]>(Prisma.sql`
+            SELECT m."product_id", m."type", SUM(m."quantity") AS quantity FROM "stock_movements" m
+            WHERE m."warehouse_id" = ANY(${s.warehouses.map((w) => w.id)}::uuid[]) AND m."business_date" > ${start}
+            GROUP BY m."product_id", m."type"`)
+        : [];
+      const moved = new Map<string, { type: MovementType; quantity: number }[]>();
+      for (const m of moves) moved.set(m.product_id, [...(moved.get(m.product_id) ?? []), { type: m.type, quantity: Number(m.quantity) }]);
+      const costs = await this.costsAt(tx, ids, start);
+      return {
+        days,
+        from: iso(start),
+        /** Farka giren hareketlerin ilk günü. */
+        firstDay: iso(new Date(start.getTime() + 86_400_000)),
+        to,
+        ...stockValueWhy(s.rows.map((r) => ({ productId: r.productId, productName: r.name, unit: r.unit, displayUnit: r.displayUnit, quantity: r.quantity, cost: r.lastCost, value: r.stockValue, costBefore: costs.get(r.productId) ?? null, moved: moved.get(r.productId) ?? [] }))),
+      };
+    });
+  }
+
+  /**
+   * Kartların o günün sonundaki fiyatı. Fiyat geçmişindeki son geçerli kayıt;
+   * geçmişe yazılmayan üretim daha yeniyse onunki. Kaydı olmayan kartta
+   * (açılış fiyatı) o güne kadarki son fiyatlı hareket.
+   */
+  private async costsAt(tx: Tx, productIds: string[], day: Date): Promise<Map<string, number>> {
+    if (!productIds.length) return new Map();
+    type Row = { product_id: string; cost: Prisma.Decimal; day: Date };
+    const [records, made] = await Promise.all([
+      tx.$queryRaw<Row[]>(Prisma.sql`
+        SELECT DISTINCT ON (r."product_id") r."product_id", r."unit_cost" AS cost, r."effective_date" AS day FROM "stock_cost_records" r
+        WHERE r."product_id" = ANY(${productIds}::uuid[]) AND r."status" = 'ACTIVE' AND r."effective_date" <= ${day}
+        ORDER BY r."product_id", r."effective_date" DESC, r."created_at" DESC`),
+      tx.$queryRaw<Row[]>(Prisma.sql`
+        SELECT DISTINCT ON (m."product_id") m."product_id", m."unit_cost" AS cost, m."business_date" AS day FROM "stock_movements" m
+        WHERE m."product_id" = ANY(${productIds}::uuid[]) AND m."type" = 'PRODUCTION_OUTPUT' AND m."unit_cost" IS NOT NULL AND m."business_date" <= ${day}
+        ORDER BY m."product_id", m."business_date" DESC, m."created_at" DESC`),
+    ]);
+    const out = new Map(records.map((r) => [r.product_id, r]));
+    for (const m of made) if (!out.has(m.product_id) || out.get(m.product_id)!.day < m.day) out.set(m.product_id, m);
+    const rest = productIds.filter((id) => !out.has(id));
+    // Sonradan geçmiş tarihle yazılan hareket yeni fiyatı taşır: o gün yazılmış olan önce gelir.
+    const first = rest.length
+      ? await tx.$queryRaw<Row[]>(Prisma.sql`
+          SELECT DISTINCT ON (m."product_id") m."product_id", m."unit_cost" AS cost, m."business_date" AS day FROM "stock_movements" m
+          WHERE m."product_id" = ANY(${rest}::uuid[]) AND m."unit_cost" IS NOT NULL AND m."business_date" <= ${day}
+          ORDER BY m."product_id", (m."created_at" < ${new Date(day.getTime() + 86_400_000)}) DESC, m."business_date" DESC, m."created_at" DESC`)
+      : [];
+    return new Map([...out.values(), ...first].map((r) => [r.product_id, Number(r.cost)]));
   }
 
   /** Stok durumu: ürün başına depo depo bakiye, kritik işareti, son alış fiyatıyla değer. */
