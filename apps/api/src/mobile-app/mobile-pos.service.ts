@@ -181,7 +181,7 @@ export class MobilePosService {
     // Uygulama indirimi gel-al içindir; eve servis yalnız seçilen fiyat kaynağıyla satılır.
     const priceSource = home ? priceSourceOf(cfg, 'APP') : appChannelOf(cfg);
     const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', priceSource);
-    const price = await quote(tx, ctx, cart, undefined, `c:${member.code}`, home ? 'DELIVERY' : 'TAKEAWAY');
+    const price = await quote(tx, ctx, cart, undefined, `c:${member.code}`, home ? 'DELIVERY' : 'TAKEAWAY', cfg.qr.suggestions !== false);
     const delivery = dto.delivery ? await checkDelivery(tx, ctx, member, dto.delivery) : null;
     // En az tutar sepetle karşılaştırılır; teslimat ücreti sepet değildir.
     const minimum = delivery?.minimum ?? cfg.branch.minimum;

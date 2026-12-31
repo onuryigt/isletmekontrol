@@ -116,6 +116,8 @@ const SAY = {
   'Banka kartı': ['Debit card', 'Debitkarte', 'Carte de débit', 'Tarjeta de débito', 'Дебетовая карта', 'بطاقة خصم'],
   'Alerjenler': ['Allergens', 'Allergene', 'Allergènes', 'Alérgenos', 'Аллергены', 'مسببات الحساسية'],
   'Geçen siparişleriniz': ['Your past orders', 'Ihre letzten Bestellungen', 'Vos commandes précédentes', 'Sus pedidos anteriores', 'Ваши прошлые заказы', 'طلباتك السابقة'],
+  '{x} daha ekleyin, en az {y} indirim kazanın': ['Add {x} more to save at least {y}', 'Noch {x} hinzufügen und mindestens {y} sparen', 'Ajoutez {x} pour économiser au moins {y}', 'Añada {x} más y ahorre al menos {y}', 'Добавьте ещё {x} и сэкономьте не менее {y}', 'أضف {x} لتوفر {y} على الأقل'],
+  '{x} daha ekleyin, indirim başlasın': ['Add {x} more to get a discount', 'Noch {x} hinzufügen und Rabatt erhalten', 'Ajoutez {x} pour obtenir une remise', 'Añada {x} más y obtenga un descuento', 'Добавьте ещё {x}, чтобы получить скидку', 'أضف {x} للحصول على خصم'],
   '{n} kez': ['{n} times', '{n}-mal', '{n} fois', '{n} veces', '{n} раз', '{n} مرات'],
   'Aynısını sepete ekle': ['Add the same again', 'Dasselbe noch einmal', 'Ajouter la même chose', 'Añadir lo mismo', 'Добавить то же самое', 'أضف الطلب نفسه'],
   'Şu an verilemeyen ürünler eklenmedi: {adlar}': ['Not available now, so not added: {adlar}', 'Derzeit nicht verfügbar und nicht hinzugefügt: {adlar}', 'Indisponible pour le moment, non ajouté : {adlar}', 'No disponible ahora, no añadido: {adlar}', 'Сейчас недоступно и не добавлено: {adlar}', 'غير متوفر الآن ولم يُضف: {adlar}'],
