@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
-import { guessSwapped, habitMinutes, lateIn, MAX_SUGGEST_MS, settled, suggestOut, suggestShift, suggestSwapped, type Till } from './attendance-gaps';
+import { guessSwapped, habitMinutes, lateIn, MAX_SUGGEST_MS, settled, suggestOut, suggestShift, suggestSwapped, type Till, usualEntry } from './attendance-gaps';
 import { PLAN_GRACE_MINUTES, planForRecords } from './attendance-plan';
 import { AttendanceService } from './attendance.service';
 import { DAY, parseRange } from './dates';
@@ -19,6 +19,8 @@ const HOUR = 3_600_000;
 const AFTER_SHIFT_MS = 4 * HOUR;
 /** Önceki çıkıştan bu kadar sonraki giriş yeni bir çalışma günüdür. */
 const NIGHT_MS = 8 * HOUR;
+/** Çıkış okuttuktan hemen sonra kasada bitirilen iş, moladan dönüş sayılmaz. */
+const WRAP_UP_MS = 15 * 60_000;
 
 /** Yöneticinin tamamlayacağı kayıtlar ve dayanaklı saat önerisi. Okur, hiçbir şey yazmaz. */
 @Injectable()
@@ -136,7 +138,9 @@ export class AttendanceGapsService {
             const limit = nextIn(r.membershipId, r.clockInAt, r.id);
             const t = till(r.membershipId, r.branchId, r.clockInAt, min(limit, new Date(r.clockInAt.getTime() + MAX_SUGGEST_MS)));
             const s = shiftOf(r, plan?.shiftId);
-            const out0 = lastOut(r.membershipId, r.clockInAt, r.id);
+            const prev = recordsOf(r.membershipId).filter((x) => x.id !== r.id && x.clockInAt < r.clockInAt).at(-1);
+            const closed = prev?.clockOutAt && !prev.clockOutMissing;
+            const out0 = new Date(lastOut(r.membershipId, r.clockInAt, r.id).getTime() + (closed ? WRAP_UP_MS : 0));
             // Önceki kaydın çıkışı bir gece öncesiyse aradaki boşluğun ilk yarısı o güne aittir.
             const since = max(s ? windowOf(s).from : new Date(r.clockInAt.getTime() - MAX_SUGGEST_MS), r.clockInAt.getTime() - out0.getTime() < NIGHT_MS ? out0 : mid(out0, r.clockInAt));
             const before = till(r.membershipId, r.branchId, since, r.clockInAt);
@@ -147,13 +151,19 @@ export class AttendanceGapsService {
               : s && !own.length ? (lateIn(s, r.clockInAt) ? suggestSwapped(s, r.clockInAt, before) : null)
               // Vardiya yok ya da bir kısmı kayıtlı: başlangıç kasadaki ilk işlemdir, kesin sayılmaz.
               : own.some((x) => !x.clockOutAt || x.clockOutMissing) ? null : guessSwapped(r.clockInAt, before);
-            const usual = habitMinutes(recordsOf(r.membershipId).filter((x) => x.clockOutAt && !x.clockOutMissing).map((x) => (x.clockOutAt!.getTime() - x.clockInAt.getTime()) / 60_000));
+            const done = recordsOf(r.membershipId).filter((x) => x.clockOutAt && !x.clockOutMissing);
+            const usual = habitMinutes(done.map((x) => (x.clockOutAt!.getTime() - x.clockInAt.getTime()) / 60_000));
+            // Yalnız alışkanlığa dayanan öneri: o gün başka kaydı varsa, başka şubedeki vardiyası yeni bittiyse ya da saat alıştığı giriş değilse okutma çıkış olabilir.
+            const sameDay = !!prev && (r.clockInAt.getTime() - prev.clockInAt.getTime() < 12 * HOUR || r.clockInAt.getTime() - out0.getTime() < NIGHT_MS);
+            const elsewhere = plansOf(r.membershipId).some((x) => x.startsAt < r.clockInAt && r.clockInAt < windowOf(x).to && !filled(x, r));
+            const entry = !sameDay && !elsewhere && usualEntry(r.clockInAt, done.map((x) => x.clockInAt));
             const out = suggestOut(r.clockInAt, { shiftEnd: s && plan?.shiftId === s.id ? s.endsAt : null, habit: null, till: t, limit });
+            const sure = <T extends { sure: boolean }>(x: T | null, ok: boolean) => x && (ok ? x : { ...x, sure: false });
             const habit = !s && !doubtful && usual ? new Date(r.clockInAt.getTime() + usual * 60_000) : null;
             return {
               kind: 'NO_CLOCK_OUT' as const, id: r.id, recordId: r.id, membershipId: r.membershipId, personName: r.membership.user.fullName, branchId: r.branchId, branchName: r.branch.name, at: r.clockInAt,
               shift: s ? { startsAt: s.startsAt, endsAt: s.endsAt } : null, till: seen(swapped || (doubtful && !t) ? before : t), usualOut: habit, swapped: !!swapped,
-              suggest: view(swapped ?? (doubtful ? out && { ...out, sure: false } : habit ? suggestOut(r.clockInAt, { shiftEnd: null, habit, till: t, limit }) : out)),
+              suggest: view(swapped ?? (habit ? sure(suggestOut(r.clockInAt, { shiftEnd: null, habit, till: t, limit }), entry) : sure(out, !doubtful))),
             };
           }),
         ...shifts.flatMap((s) => {

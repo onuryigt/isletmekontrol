@@ -121,6 +121,45 @@ describe('tamamlanacak giriş çıkış kayıtları', () => {
     expect((await of(q)).suggest).toMatchObject({ clockOutAt: at(D, '17:00').toISOString(), sure: true });
   });
 
+  it('kasada işlemi olmayanın çıkarken okuttuğu alışkanlıkla kesinleşmez; sabah girip çıkışı unutan kesin kalır', async () => {
+    const habit = async (from = '09:00', to = '17:00') => {
+      const p = await kisi();
+      for (const b of [10, 11, 12, 13, 14]) await record(p, from, to, day(b));
+      return p;
+    };
+    // Moladan dönüşü okutmamış, çıkarken okutmuş.
+    const back = await habit('09:00', '13:00');
+    await record(back, '09:00', '13:00');
+    await record(back, '17:03');
+    expect(await of(back)).toMatchObject({ till: null, swapped: false, suggest: { sure: false } });
+    // Sabah girişi unutmuş, çıkarken okutmuş: saat alıştığı giriş değil.
+    const evening = await habit('09:00', '13:00');
+    await record(evening, '17:03');
+    expect((await of(evening)).suggest.sure).toBe(false);
+    // Alıştığı saat uysa da öteki şubedeki vardiyası yeni bitmiş.
+    const other = await habit('17:00', '21:00');
+    await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, starts_at, ends_at, created_by_id, updated_at) SELECT gen_random_uuid(), $1, $2, $3, $4, $5, user_id, now() FROM memberships WHERE id = $3`, [k.A.accountId, k.sube2, other.membershipId, at(D, '09:00'), at(D, '16:00')]);
+    await record(other, '17:03');
+    expect((await of(other)).suggest.sure).toBe(false);
+    // İki ayrı saatte çalışan kişinin ikisi de alıştığı giriştir.
+    const both = await habit();
+    for (const b of [15, 16, 17]) await record(both, '15:00', '23:00', day(b));
+    await record(both, '15:20');
+    expect((await of(both)).suggest).toMatchObject({ clockOutAt: at(D, '23:20').toISOString(), sure: true });
+    const plain = await habit();
+    await record(plain, '09:20');
+    expect((await of(plain)).suggest).toMatchObject({ clockOutAt: at(D, '17:20').toISOString(), sure: true });
+  });
+
+  it('çıkış okuttuktan hemen sonra kasada iş bitirip moladan dönenin girişi, giriş kalır', async () => {
+    const p = await kisi();
+    await shift(p, '09:00', '17:00');
+    await record(p, '09:00', '13:00');
+    await till(p, ['13:01', '13:02']);
+    await record(p, '14:00');
+    expect(await of(p)).toMatchObject({ swapped: false, suggest: { clockInAt: at(D, '14:00').toISOString(), clockOutAt: at(D, '17:00').toISOString() } });
+  });
+
   it('başka şubede çalışılan vardiya dayanak olarak yazılır, sonunda okutulan kesin sayılmaz', async () => {
     const add = (p: Kisi, from: string) => k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, now())`, [k.A.accountId, k.sube2, p.membershipId, at(D, from)]);
     const [p, q] = [await kisi(), await kisi()];

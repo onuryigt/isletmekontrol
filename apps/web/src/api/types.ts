@@ -2104,7 +2104,7 @@ export interface SalesBreakdown extends SalesCurrency {
   weekdays: { weekday: number; label: string; days: number; net: number; receipts: number; avgNet: number; avgReceipts: number }[];
   staff: StaffSalesRow[];
   tax: { rateBp: number | null; label: string; gross: number; base: number | null; tax: number | null }[];
-  taxTotals: { gross: number; base: number; tax: number; unknownGross: number };
+  taxTotals: { gross: number; base: number; tax: number; unknownGross: number; /** Oranı eşlemeden tanımlanabilecek satırlar. */ unknownLines?: number };
   discount: { total: number; receipts: number; rate: number };
 }
 

@@ -74,7 +74,7 @@ describe('KDV tek hesap', () => {
     const b = (await k.api(k.A).get('/sales/breakdown').query(q).expect(200)).body;
     const l = (await k.api(k.A).get('/sales-reports/ledger').query(q).expect(200)).body.rows[0];
     expect(Object.fromEntries(b.tax.filter((t: any) => t.rateBp !== null).map((t: any) => [t.rateBp, t.tax]))).toEqual(want.rate);
-    expect(b.taxTotals).toEqual({ gross: want.gross, base: want.gross - want.tax - want.unknown - want.unallocated, tax: want.tax, unknownGross: want.unknown + want.unallocated });
+    expect(b.taxTotals).toEqual({ gross: want.gross, base: want.gross - want.tax - want.unknown - want.unallocated, tax: want.tax, unknownGross: want.unknown + want.unallocated, unknownLines: want.unknown });
     expect(l).toMatchObject({ receiptTotal: want.gross, tax: want.tax, taxUnknown: want.unknown, unallocated: want.unallocated });
   });
 
@@ -94,15 +94,18 @@ describe('KDV tek hesap', () => {
       return b.taxTotals;
     };
     await send([{ externalId: 'K1', receiptNo: 'K1', ...at, total: 110, taxTotal: 10, items: [] }]);
-    expect(await read()).toEqual({ gross: 11_000, base: 10_000, tax: 1_000, unknownGross: 0 });
+    expect(await read()).toEqual({ gross: 11_000, base: 10_000, tax: 1_000, unknownGross: 0, unknownLines: 0 });
     await send([{ externalId: 'K2', receiptNo: 'K2', ...at, total: 220, taxTotal: 20, items: [line(220)] }]);
-    expect(await read()).toEqual({ gross: 33_000, base: 30_000, tax: 3_000, unknownGross: 0 });
+    expect(await read()).toEqual({ gross: 33_000, base: 30_000, tax: 3_000, unknownGross: 0, unknownLines: 0 });
     // Kalemler ₺110, fişte ₺11 indirim: ₺99 ve ₺9 KDV.
     await send([{ externalId: 'K3', receiptNo: 'K3', ...at, total: 99, taxTotal: 9, items: [line(110, 10)] }]);
-    expect(await read()).toEqual({ gross: 42_900, base: 39_000, tax: 3_900, unknownGross: 0 });
+    expect(await read()).toEqual({ gross: 42_900, base: 39_000, tax: 3_900, unknownGross: 0, unknownLines: 0 });
     // Kasanın KDV'sine katılmamış oransız kalem bilinmeyen kalır.
     await send([{ externalId: 'K4', receiptNo: 'K4', ...at, total: 160, taxTotal: 10, items: [line(110, 10), line(50)] }]);
-    expect(await read()).toEqual({ gross: 58_900, base: 49_000, tax: 4_900, unknownGross: 5_000 });
+    expect(await read()).toEqual({ gross: 58_900, base: 49_000, tax: 4_900, unknownGross: 5_000, unknownLines: 5_000 });
+    // Kalemlere yazılmadan gelen servis ücretinin oranı tanımlanamaz: satır uyarısına girmez.
+    await send([{ externalId: 'K5', receiptNo: 'K5', ...at, total: 120, serviceCharge: 10, items: [line(110, 10)] }]);
+    expect(await read()).toEqual({ gross: 70_900, base: 59_000, tax: 5_900, unknownGross: 6_000, unknownLines: 5_000 });
   });
 
   it('toplam, oran satırları ve dosya gün defteriyle aynıdır', async () => {
@@ -114,7 +117,7 @@ describe('KDV tek hesap', () => {
     expect(by['%20']).toMatchObject({ gross: 4_000, base: 3_333, tax: 667 });
     expect(by['Fiş KDV farkı']).toEqual({ rateBp: null, label: 'Fiş KDV farkı', gross: 0, base: 2, tax: -2 });
     expect(by['Oranı bilinmiyor']).toMatchObject({ gross: 500, base: null, tax: null });
-    expect(b.taxTotals).toEqual({ gross: 84_500, base: 84_000 - 7_945, tax: 7_945, unknownGross: 500 });
+    expect(b.taxTotals).toEqual({ gross: 84_500, base: 84_000 - 7_945, tax: 7_945, unknownGross: 500, unknownLines: 500 });
 
     const ledger = (await a.get('/sales-reports/ledger').query(q).expect(200)).body;
     const sum = (key: string) => ledger.rows.reduce((s: number, r: any) => s + r[key], 0);

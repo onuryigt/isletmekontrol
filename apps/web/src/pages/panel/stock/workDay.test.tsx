@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderApp } from '../../../test/render';
-import { scopeDay, workDayKey } from './common';
+import { listDay, scopeDay, workDayKey } from './common';
 import { presetRange } from '../../../lib/stock';
 import { baseRoutes, signedIn, stockAccess, warehouses } from './fixtures';
 
@@ -54,6 +54,18 @@ describe('gece yarısından sonra açılan pencere', () => {
     await waitFor(() => expect(api.find('GET', '/stock/wastes').at(-1)?.query.get('to')).toBe('2026-12-31'));
     await userEvent.setup({ delay: null }).click(screen.getByRole('button', { name: 'Bugün' }));
     expect(screen.getByLabelText('Başlangıç')).toHaveValue('2026-12-31');
+  });
+
+  it('ürün talebi listesi gecenin takvim gününü de kapsar: 01.30\'da açılan talep o gece görünür', async () => {
+    const list = { ...warehouses, branches: warehouses.branches.map((b) => ({ ...b, ...ist(240) })) };
+    const { api } = renderApp('/panel/stok/urun-talepleri', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/warehouses': list, 'GET /stock/categories': { items: [] } } });
+    await waitFor(() => expect(api.find('GET', '/stock/product-requests').at(-1)?.query.get('to')).toBe('2027-01-01'));
+    await userEvent.setup({ delay: null }).click(await screen.findByRole('button', { name: 'Bugün' }));
+    await waitFor(() => expect(api.find('GET', '/stock/product-requests').at(-1)?.query.get('from')).toBe('2026-12-31'));
+    expect(api.find('GET', '/stock/product-requests').at(-1)?.query.get('to')).toBe('2027-01-01');
+    // Kesimden sonra ve gece yarısı dönen şubede tek gündür.
+    vi.setSystemTime(new Date('2027-01-01T01:00:00Z'));
+    expect(listDay({ branches: list.branches, branchId: '' })).toBe('2027-01-01');
   });
 
   it('günü farklı saatte dönen şubeler birlikteyken aralık ikisini de içine alır', () => {

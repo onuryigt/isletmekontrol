@@ -103,7 +103,7 @@ import {
   useUrlRange,
   WarehouseSelect,
   useWarehouseDay,
-  scopeDay,
+  listDay,
 } from './common';
 import { t as translate } from '../../../i18n';
 import { hasPlace, isRepeat, type Tap, tapOf } from '../../../lib/doubleTap';
@@ -1062,7 +1062,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
 
 /** Liste süzgeçleri adreste tutulur. */
 function useRequestFilter(scope: StockScope) {
-  const { range, setRange, error: rangeError, today } = useUrlRange('last30', scopeDay(scope));
+  const { range, setRange, error: rangeError, today } = useUrlRange('last30', listDay(scope));
   const [direction, setDirection] = useUrlParam('yon');
   const [status, setStatus] = useUrlParam('durum');
   const [q, setQ] = useUrlParam('ara');
