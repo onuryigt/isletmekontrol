@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
 import { StockLotsService, UploadedDoc } from './stock-lots.service';
-import { AddRecallLotsDto, CloseRecallDto, CreateRecallTaskDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto, UpdateRecallDto, UpdateRecallTaskDto } from './stock-lots.dto';
+import { AddRecallLotsDto, CloseRecallDto, CreateRecallTaskDto, LotBlockQueryDto, LotLeftoverQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto, UpdateRecallDto, UpdateRecallTaskDto } from './stock-lots.dto';
 import { RecallDocUploadInterceptor } from './stock-recall-docs-storage';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -23,6 +23,12 @@ export class StockLotsController {
   @Get('lot-blocks')
   lotBlocks(@CurrentAccess() access: Access, @Query() q: LotBlockQueryDto) {
     return this.lots.lotBlocks(access, q);
+  }
+
+  /** Bugünkü kullanım hızıyla son gününe kadar bitmeyecek partiler. */
+  @Get('lots/leftover')
+  leftover(@CurrentAccess() access: Access, @Query() q: LotLeftoverQueryDto) {
+    return this.lots.leftover(access, q);
   }
 
   @Get('lots/:id')

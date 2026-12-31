@@ -24,7 +24,8 @@ import { StockLedger } from './stock-ledger';
 import { lockProducts, lockRows } from './stock-locks';
 import { lotBlockMarks, syncLotBlocks } from './stock-lot-blocks';
 import { daysUntil, estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
-import { AddRecallLotsDto, CloseRecallDto, CreateRecallTaskDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto, UpdateRecallDto, UpdateRecallTaskDto } from './stock-lots.dto';
+import { AddRecallLotsDto, CloseRecallDto, CreateRecallTaskDto, LotBlockQueryDto, LotLeftoverQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto, UpdateRecallDto, UpdateRecallTaskDto } from './stock-lots.dto';
+import { dailyUseByPair, HORIZON_DAYS, leftoverOf, moveTo } from './stock-lot-leftover';
 import { recallChain, withCopies } from './stock-recall-chain';
 import { cleanFileName, detectRecallDoc, MAX_RECALL_DOC_BYTES, MAX_RECALL_DOCS, StockRecallDocsStorage } from './stock-recall-docs-storage';
 import { tmsg } from '../i18n/msg';
@@ -64,7 +65,7 @@ const LOT_SELECT = {
   quarantineReason: true,
   quarantinedByName: true,
   warehouse: { select: { id: true, name: true } },
-  product: { select: { id: true, name: true, code: true, lastCost: true, expiryWarnDays: true, unit: { select: { abbreviation: true } } } },
+  product: { select: { id: true, name: true, code: true, lastCost: true, expiryWarnDays: true, unitId: true, unit: { select: { abbreviation: true } } } },
 } satisfies Prisma.StockLotSelect;
 type LotRow = Prisma.StockLotGetPayload<{ select: typeof LOT_SELECT }>;
 
@@ -144,6 +145,78 @@ export class StockLotsService {
         items: rows.slice(0, LIST_LIMIT).map((l) => this.view(l, today, soonDays, branchOf.get(l.branchId)?.name ?? '', seesCost(l.branchId))),
         untracked: await this.untracked(tx, branches.map((b) => b.id), q),
       };
+    });
+  }
+
+  /**
+   * Bugünkü kullanım hızıyla son gününe kadar bitmeyecek partiler: ne kadarı
+   * kalır, tutarı, yetişmesi için gereken hız ve kalanı bitirebilecek şube.
+   */
+  leftover(access: Access, q: LotLeftoverQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, STOCK_READERS, { businessId: q.businessId, branchId: q.branchId });
+      const today = new Date(`${stockReportDay(branches)}T00:00:00Z`);
+      const usable = { remaining: { gt: 0 }, recallId: null, quarantinedAt: null } satisfies Prisma.StockLotWhereInput;
+      const near = await tx.stockLot.findMany({
+        where: { ...usable, branchId: { in: branches.map((b) => b.id) }, expiryDate: { gte: today, lte: new Date(today.getTime() + HORIZON_DAYS * 86_400_000) } },
+        select: { branchId: true, productId: true },
+        distinct: ['branchId', 'productId'],
+        orderBy: [{ expiryDate: 'asc' }],
+        take: LIST_LIMIT,
+      });
+      const empty = { today: iso(today), horizonDays: HORIZON_DAYS, value: 0, unknown: 0, items: [] };
+      if (!near.length) return empty;
+      const productIds = [...new Set(near.map((n) => n.productId))];
+      // Kalanı bitirebilecek şube, süzgeçteki şubenin dışında da aranır; kişinin gördüğü şubelerle sınırlıdır.
+      const all = q.branchId ? await visibleBranches(tx, access, STOCK_READERS, { businessId: branches[0]?.businessId }) : branches;
+      const branchOf = new Map([...all, ...branches].map((b) => [b.id, b]));
+      const lots = await tx.stockLot.findMany({ where: { ...usable, branchId: { in: branches.map((b) => b.id) }, productId: { in: productIds } }, select: LOT_SELECT });
+      const levels = await tx.stockLevel.findMany({ where: { productId: { in: productIds }, warehouse: { branchId: { in: [...branchOf.keys()] } } }, select: { productId: true, quantity: true, warehouse: { select: { branchId: true } } } });
+      const stockOf = new Map<string, number>();
+      for (const l of levels) {
+        const key = `${l.warehouse.branchId}|${l.productId}`;
+        stockOf.set(key, (stockOf.get(key) ?? 0) + Number(l.quantity));
+      }
+      const ship = new Map((await tx.stockProduct.findMany({ where: { id: { in: productIds } }, select: { id: true, minShipDays: true } })).map((p) => [p.id, p.minShipDays]));
+      // Ürünü hiç tutmayan şubenin hızı da yoktur; çift sayısı böyle sınırlı kalır.
+      const keys = new Set([...near.map((n) => `${n.branchId}|${n.productId}`), ...stockOf.keys()]);
+      const pairs = [...keys].map((k) => {
+        const [branchId, productId] = k.split('|');
+        const b = branchOf.get(branchId)!;
+        return { branchId, productId, businessId: b.businessId, tz: b.tz };
+      });
+      const use = await dailyUseByPair(tx, pairs);
+      const items = [];
+      let unknown = 0;
+      for (const n of near) {
+        const mine = lots.filter((l) => l.branchId === n.branchId && l.product.id === n.productId);
+        const perDay = use.get(`${n.branchId}|${n.productId}`) ?? null;
+        if (perDay === null) {
+          unknown++;
+          continue;
+        }
+        const branch = branchOf.get(n.branchId)!;
+        const others = pairs
+          .filter((p) => p.productId === n.productId && p.branchId !== n.branchId && p.businessId === branch.businessId)
+          .map((p) => ({ branchId: p.branchId, perDay: use.get(`${p.branchId}|${p.productId}`) ?? 0, stock: Math.max(0, stockOf.get(`${p.branchId}|${p.productId}`) ?? 0) }));
+        const byId = new Map(mine.map((l) => [l.id, l]));
+        for (const x of leftoverOf(mine.map((l) => ({ id: l.id, remaining: Number(l.remaining), daysLeft: l.expiryDate ? daysUntil(l.expiryDate, today) : null })), perDay)) {
+          const l = byId.get(x.lotId)!;
+          const lot = this.view(l, today, DEFAULT_SOON_DAYS, branch.name, access.coversBranch('STOCK_VIEW', branch));
+          const move = moveTo(x.quantity, lot.daysLeft!, ship.get(n.productId) ?? null, others);
+          items.push({
+            id: lot.id, lotNo: lot.lotNo, expiryDate: lot.expiryDate, daysLeft: lot.daysLeft!, product: { ...lot.product, unitId: l.product.unitId }, warehouse: lot.warehouse, branch: lot.branch,
+            remaining: Number(l.remaining),
+            leftover: x.quantity,
+            value: lot.value === null ? null : valueOf(new Prisma.Decimal(x.quantity), l.product.lastCost),
+            perDay,
+            neededPerDay: x.neededPerDay,
+            moveTo: move && { branch: { id: move.branchId, name: branchOf.get(move.branchId)!.name }, quantity: move.quantity, perDay: move.perDay },
+          });
+        }
+      }
+      items.sort((a, b) => a.daysLeft - b.daysLeft || (b.value ?? 0) - (a.value ?? 0));
+      return { ...empty, value: items.reduce((s, i) => s + (i.value ?? 0), 0), unknown, items };
     });
   }
 
