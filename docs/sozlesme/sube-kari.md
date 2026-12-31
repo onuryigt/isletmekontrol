@@ -8,7 +8,7 @@
 | `rows[].staffCost`, `staffStatus` | `OK`; `INCOMPLETE`: şubede çalışmış birinin ücreti girilmemiş; `EXCLUDED`: maliyet okunamadı (`staffCost` boş) |
 | `rows[].marginPct` | Yalnız `staffStatus: OK` ise; eksik maliyetle marj yazılmaz |
 | `rows[].hasRevenue` | Dönemde ciro kaydı var |
-| `previous`, `rows[].previousProfit` | Kıyas dönemi ([kural](kar-neden-degisti.md)) ve o dönemin kârı. O dönemde cirosu olmayan ya da personel maliyeti bir yanda bilinmeyen şubede boş |
+| `previous`, `rows[].previousProfit` | Kıyas dönemi ([kural](kar-neden-degisti.md)) ve o dönemin kârı. O dönemde cirosu olmayan ya da personel maliyeti bir yanda bilinmeyen veya eksik olan şubede boş |
 
 **Ekran:** Gider ve kasa raporları, Tahmini kâr, "Şube". Birden çok şube görülüyor ve şube süzülmemişse çıkar. Zarar eden şubeler üstte yazılır; gideri girilmemiş şubenin satırında bu söylenir. Farka dokununca o şubenin "Kâr neden değişti?" penceresi açılır.
 

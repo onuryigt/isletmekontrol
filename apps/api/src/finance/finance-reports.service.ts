@@ -939,8 +939,8 @@ export class FinanceReportsService {
       previous,
       rows: r.rows.map((x) => {
         const o = before.get(x.key);
-        // Bir yanda personel maliyeti bilinmiyorsa iki kâr kıyaslanamaz.
-        return { ...x, previousProfit: o && o.hasRevenue && (o.staffCost === null) === (x.staffCost === null) ? o.profit : null };
+        // Bir yanda personel maliyeti bilinmiyor ya da eksikse aradaki fark kârın değil, eksik ücretin farkıdır.
+        return { ...x, previousProfit: o && o.hasRevenue && o.staffStatus === x.staffStatus ? o.profit : null };
       }),
     };
   }
