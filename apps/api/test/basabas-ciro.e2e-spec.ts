@@ -77,6 +77,20 @@ describe('başabaş ciro', () => {
     expect(r.categories.map((c: any) => [c.name, c.behavior, c.monthly, c.canManage])).toEqual([['Et', 'VARIABLE', 400_000, true], ['Yeni dolap', 'VARIABLE', 200_000, true], ['Elektrik', 'FIXED', 50_000, true]]);
   });
 
+  it('kapanmış şubenin satışı ve gideri hesaba girmez', async () => {
+    const before = await get();
+    const kapali = (await api().post('/branches').send({ businessId: A.businessId, name: 'Kapanan' }).expect(201)).body.id;
+    const source = await insert('sales_sources', { name: 'Eski kasa', kind: 'FILE' });
+    for (const day of ['2026-05-20', '2026-06-10']) {
+      const id = randomUUID();
+      await insert('sales', { id, branch_id: kapali, source_id: source, external_id: id, sold_at: `${day}T09:00:00`, type: 'SALE', status: 'COMPLETED', total: 3_000_000 });
+      await insert('expenses', { branch_id: kapali, category_id: cats.elektrik, business_date: day, amount: 700_000, payment_method: 'CASH', created_by_name: 'Test' });
+    }
+    expect((await get()).revenue).toBe(before.revenue + 3_000_000);
+    await db.query('UPDATE branches SET archived_at = now() WHERE id = $1', [kapali]);
+    expect(await get()).toEqual(before);
+  });
+
   it('bir kerelik gider hesaptan çıkarılır; seçim kaydedilir ve işlem kaydına yazılır', async () => {
     await api().patch(`/finance/categories/${cats.dolap}`).send({ costBehavior: 'BIR_KERE' }).expect(400);
     await api().patch(`/finance/categories/${cats.dolap}`).send({ costBehavior: 'IGNORE' }).expect(200);

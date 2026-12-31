@@ -139,8 +139,8 @@ export class FinanceReportsService {
     private readonly labor: LaborReportService,
   ) {}
 
-  private async scope(tx: Tx, access: Access, q: RangeQueryDto, defaultDays: number, maxDays?: number) {
-    const branches = await visibleBranches(tx, access, ['FINANCE_VIEW'], { ...q, includeArchived: true });
+  private async scope(tx: Tx, access: Access, q: RangeQueryDto, defaultDays: number, maxDays?: number, openOnly = false) {
+    const branches = await visibleBranches(tx, access, ['FINANCE_VIEW'], { ...q, includeArchived: !openOnly });
     const today = latestToday(branches, this.now());
     const range = resolveRange(q.from, q.to, today, defaultDays, maxDays);
     return { branches, range, today };
@@ -754,13 +754,13 @@ export class FinanceReportsService {
     });
   }
 
-  private async profitData(access: Access, q: ProfitQueryDto, withStaff = true) {
+  private async profitData(access: Access, q: ProfitQueryDto, withStaff = true, openOnly = false) {
     requireAny(access, ['FINANCE_VIEW']);
     const size = q.groupBy ?? 'day';
     const byBranch = size === 'branch';
     const spread = !!q.spread;
     const base = await this.db.run(access, async (tx) => {
-      const { branches, range, today } = await this.scope(tx, access, q, size === 'day' || byBranch ? 30 : 365);
+      const { branches, range, today } = await this.scope(tx, access, q, size === 'day' || byBranch ? 30 : 365, undefined, openOnly);
       const ids = branches.map((b) => b.id);
       const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
       const { currency } = oneMoney(branches, revenue.till);
@@ -1041,7 +1041,8 @@ export class FinanceReportsService {
   async breakEven(access: Access, q: BreakEvenQueryDto, withStaff = true) {
     requireAny(access, ['FINANCE_VIEW']);
     const base = await this.db.run(access, async (tx) => {
-      const { branches, today } = await this.scope(tx, access, q, 1);
+      // Kapanmış şubenin satışı da masrafı da bu ay beklenmez.
+      const { branches, today } = await this.scope(tx, access, q, 1, undefined, true);
       const month = { from: firstOfMonth(today), to: lastOfMonth(today) };
       let from = month.from;
       for (let n = 0; n < 3; n++) from = firstOfMonth(addDays(from, -1));
@@ -1063,7 +1064,7 @@ export class FinanceReportsService {
       return { today, month, from, revenue, expenses, categories, occurrences };
     });
     const { today, month } = base;
-    const report = await this.profitData(access, { businessId: q.businessId, branchId: q.branchId, from: base.from, to: today, groupBy: 'month' }, withStaff);
+    const report = await this.profitData(access, { businessId: q.businessId, branchId: q.branchId, from: base.from, to: today, groupBy: 'month' }, withStaff, true);
     const current = report.rows.find((r) => r.key === bucketOf(today, 'month'))!;
 
     const kind = new Map(base.categories.map((c) => [c.id, costBehaviorOf(c)]));
