@@ -177,9 +177,12 @@ describe('QR ve kioskta öneri, kiosk ayarları', () => {
     await a.save('/menu', menu);
     expect((await a.api.get(a.panel).expect(200)).body.qr.suggestions).toBe(false);
     expect(suggestions(await page(), id.burger)).toBeUndefined();
+    expect((await page()).style).not.toHaveProperty('suggest');
     expect(await quote(id.burger)).not.toHaveProperty('suggestions');
     expect(suggestions(await kioskMenu(), id.burger)).toEqual([id.cola]);
     await a.save('/menu', { ...menu, suggestions: true });
+    expect((await page()).style).toMatchObject({ suggest: true });
+    expect((await kioskMenu()).style).not.toHaveProperty('suggest');
     await setKiosk({ suggestions: false });
     expect(suggestions(await kioskMenu(), id.burger)).toBeUndefined();
     expect((await kioskOrder({}, 201, 'quote')).body).not.toHaveProperty('suggestions');

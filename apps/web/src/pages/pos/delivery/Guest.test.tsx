@@ -54,6 +54,18 @@ it('ziyaret hangi menüden geldiğini söyler; menüyü bildirmeyen eski sunucuy
   }
 });
 
+it('görüş menünün açıldığı hesabı söyler; alanı bilmeyen eski sunucuya gitmez', async () => {
+  for (const [feedbackTicket, extra] of [[true, { ticketToken: 'kod' }], [undefined, {}]] as const) {
+    const { api, post } = guest();
+    const view = render(<GuestMenu menu={{ ...menu, feedbackTicket }} api={api} />);
+    click('Geri bildirim ver'); fireEvent.click(screen.getByLabelText('1 yıldız')); click('Görüşümü gönder');
+    expect(await screen.findByText(/teşekkür/)).toBeVisible();
+    const sent = post.mock.calls.find(c => c[0] === '/feedback') as unknown as [string, Record<string, unknown>];
+    expect('ticketToken' in sent[1] ? { ticketToken: sent[1].ticketToken } : {}).toEqual(extra);
+    view.unmount();
+  }
+});
+
 it('E·P-11/10–12,17–20 · bağlantılar, yıldız, ifade, olumsuz yanıt ve metin rapora taşınır', async () => {
   const { api, post } = guest();
   const view = render(<GuestMenu menu={menu} api={api} />);

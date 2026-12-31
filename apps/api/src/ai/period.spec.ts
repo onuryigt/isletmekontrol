@@ -35,10 +35,50 @@ describe('sorudaki dönem', () => {
   });
 
   it.each([
-    '15 Mart', '3 gün önce', 'evvelsi gün', 'geçen yıl', 'geçen sene', 'geçen yılın aralık ayı', 'pazartesi', 'cumartesi günü', 'hafta sonu', 'bu hafta sonu', 'ay başından beri', 'son çeyrek',
+    '31 Kasım', '0 Mart', '12-18 Kasım', '1 Kasım ve 5 Kasım', '12 Kasıma kadar', '12 Kasıma göre', '12 Kasımdan beri', '3 gün önce', 'evvelsi gün', 'geçen yıl', 'geçen sene', 'geçen yılın aralık ayı', 'pazartesi', 'cuma günleri', 'geçen cuma günleri', 'her cuma günü', 'bu cuma günü', 'gelecek cuma günü', 'geçen cumaya göre', 'geçen cuma ve cumartesi', 'bu ay cuma günü', 'hafta sonu', 'bu hafta sonu', 'ay başından beri', 'son çeyrek',
     'ocak ve şubat', 'bu ay ve geçen ay', 'mart ile nisan arası', 'son 400 gün', 'son 0 gün', 'son 24 ay', 'gelecek ay', 'yarın', 'ramazanda', 'bu sabah', 'dün akşam', '2025', '01.12.2026', 'son dönem',
     'bugün geçen haftaya göre', 'son 7 gün geçen aya göre', '2025 mart 2024', 'iki hafta önce', 'kışın', 'öğleden sonra',
   ])('okunamayan ya da birden çok dönem başka döneme dönmez: %s', (text) => expect(parse(text)).toBeNull());
+});
+
+describe('tek gün', () => {
+  it.each<[string, object]>([
+    ['12 Kasım', { kind: 'date', day: 12, month: 11 }], ["12 Kasım'da", { kind: 'date', day: 12, month: 11 }], ['12 kasım günü', { kind: 'date', day: 12, month: 11 }], ["5 Ocak'ın", { kind: 'date', day: 5, month: 1 }],
+    ['12 Kasım 2025', { kind: 'date', day: 12, month: 11, year: 2025 }], ["12 Kasım 2025'te", { kind: 'date', day: 12, month: 11, year: 2025 }], ['29 Şubat', { kind: 'date', day: 29, month: 2 }],
+    ['geçen cuma', { kind: 'weekday', day: 5 }], ['geçtiğimiz pazar günü', { kind: 'weekday', day: 7 }], ['cumartesi günü', { kind: 'weekday', day: 6 }], ['salı gününün', { kind: 'weekday', day: 2 }], ['geçen pazartesinin', { kind: 'weekday', day: 1 }],
+  ])('%s', (text, spec) => expect(parse(text)).toEqual({ spec, compare: false }));
+
+  it('sayı ve ay başka sözcüklerle karışmaz', () => {
+    expect(parse('kasımda ilk 5 ürün')?.spec).toEqual({ kind: 'named', month: 11 });
+    expect(parse('en çok satan 10 ürün kasımda')?.spec).toEqual({ kind: 'named', month: 11 });
+    expect(parse('en çok satan 10 kasımda')?.spec).not.toEqual({ kind: 'named', month: 11 });
+    expect(parse('29 Ekim şubesinin cirosu')).toBeNull();
+  });
+
+  it.each([
+    'hangi cuma günü daha çok sattık', 'kaç cuma günü açıktık', 'bütün cuma günü ciroları', 'tüm cuma günü ciroları', 'bir cuma günü', '3 cuma günü', 'cuma günü ortalama ciro', 'cuma günü ciroları',
+    'ciro geçen cuma ile karşılaştır', 'ciro geçen cuma ile kıyasla', 'geçen cumanın cirosuyla karşılaştır', 'geçen cumayla karşılaştır', 'geçen cumanın cirosuna göre', '12 Kasım ile karşılaştır',
+    '5 Kasım cirosu düne göre', '5 Kasım cirosu önceki güne göre',
+    'en çok satan ilk 10 Kasımda', 'ilk 5 Kasımda', '19 Mayıs Caddesi cirosu',
+  ])('tek gün sanılmaz: %s', (text) => {
+    const kind = parse(text)?.spec?.kind;
+    expect(kind === 'date' || kind === 'weekday').toBe(false);
+  });
+
+  it('yılsız tarih gelecekte olamaz; önceki dönem bir hafta önceki aynı gündür', () => {
+    expect(at('12 Kasım', TODAY)).toEqual({ label: 'Perşembe', from: '2026-11-12', to: '2026-11-12', running: false, previous: { from: '2026-11-05', to: '2026-11-05' } });
+    expect(at('30 Aralık', TODAY)).toMatchObject({ from: '2025-12-30', to: '2025-12-30' });
+    expect(at('30 Aralık 2026', TODAY)).toBeNull();
+    expect(at('29 Şubat', TODAY)).toMatchObject({ from: '2024-02-29' });
+    expect(at('29 Şubat 2026', TODAY)).toBeNull();
+    expect(at('23 Aralık', TODAY)).toMatchObject({ label: 'Bugün', running: true });
+  });
+
+  it('haftanın günü en yakın geçmiş gündür, bugün değildir', () => {
+    expect(at('geçen cuma', TODAY)).toMatchObject({ label: 'Cuma', from: '2026-12-18', previous: { from: '2026-12-11' } });
+    expect(at('salı günü', TODAY)).toMatchObject({ from: '2026-12-22' });
+    expect(at('çarşamba günü', TODAY)).toMatchObject({ from: '2026-12-16', running: false });
+  });
 });
 
 describe('dönem sözcükleriyle karışan yazımlar', () => {

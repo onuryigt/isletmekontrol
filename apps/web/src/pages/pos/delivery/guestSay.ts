@@ -37,6 +37,8 @@ const SAY = {
   'Süzgeç': ['Filter', 'Filter', 'Filtre', 'Filtro', 'Фильтр', 'تصفية'],
   'Süzgeci temizle': ['Clear filter', 'Filter löschen', 'Effacer le filtre', 'Quitar filtro', 'Сбросить фильтр', 'مسح التصفية'],
   'Diğer': ['Other', 'Weitere', 'Autres', 'Otros', 'Другое', 'أخرى'],
+  'Tam eşleşme yok, benzerleri gösteriliyor.': ['No exact match. Showing similar items.', 'Kein genauer Treffer. Ähnliche Artikel werden angezeigt.', 'Aucun résultat exact. Voici des articles proches.', 'No hay coincidencias exactas. Se muestran productos parecidos.', 'Точного совпадения нет. Показаны похожие позиции.', 'لا يوجد تطابق تام. نعرض أصنافًا مشابهة.'],
+  'Aradığınız ürün menüde bulunamadı.': ['We could not find that on the menu.', 'Das haben wir auf der Karte nicht gefunden.', 'Nous n’avons pas trouvé cet article à la carte.', 'No hemos encontrado ese producto en la carta.', 'Такой позиции в меню нет.', 'لم نجد هذا الصنف في القائمة.'],
   'Bu seçime uyan ürün yok.': ['Nothing matches your choice.', 'Kein Artikel passt zu Ihrer Auswahl.', 'Aucun article ne correspond à votre choix.', 'Ningún producto coincide con su selección.', 'Ничего не найдено по вашему выбору.', 'لا يوجد صنف يطابق اختيارك.'],
   'Kullanabileceğiniz tutar değişti. Puanınızı kullanmak için yeniden seçin.': ['The amount you can use has changed. Select your points again to use them.', 'Der nutzbare Betrag hat sich geändert. Wählen Sie Ihre Punkte erneut aus.', 'Le montant utilisable a changé. Sélectionnez à nouveau vos points.', 'El importe disponible ha cambiado. Vuelva a seleccionar sus puntos.', 'Доступная сумма изменилась. Выберите баллы ещё раз.', 'تغيّر المبلغ المتاح. اختر نقاطك من جديد لاستخدامها.'],
   'Sepetiniz değişti. Puanınızı kullanmak için yeniden seçin.': ['Your basket has changed. Select your points again to use them.', 'Ihr Warenkorb hat sich geändert. Wählen Sie Ihre Punkte erneut aus.', 'Votre panier a changé. Sélectionnez à nouveau vos points.', 'Su cesta ha cambiado. Vuelva a seleccionar sus puntos.', 'Корзина изменилась. Выберите баллы ещё раз.', 'تغيّرت سلتك. اختر نقاطك من جديد لاستخدامها.'],
@@ -209,6 +211,14 @@ const SAY = {
   'Kükürt dioksit ve sülfitler': ['Sulphur dioxide and sulphites', 'Schwefeldioxid und Sulfite', 'Anhydride sulfureux et sulfites', 'Dióxido de azufre y sulfitos', 'Диоксид серы и сульфиты', 'ثاني أكسيد الكبريت والكبريتيت'],
   'Acı bakla (lupin)': ['Lupin', 'Lupine', 'Lupin', 'Altramuz', 'Люпин', 'الترمس (لوبين)'],
   'Yumuşakçalar': ['Molluscs', 'Weichtiere', 'Mollusques', 'Moluscos', 'Моллюски', 'الرخويات'],
+  'Karar veremedim, bana öner': ["I can't decide, suggest something", 'Ich kann mich nicht entscheiden, schlagen Sie etwas vor', "Je n'arrive pas à choisir, proposez-moi", 'No me decido, recomiéndeme algo', 'Не могу выбрать, посоветуйте', 'لا أستطيع الاختيار، اقترح عليّ'],
+  'Bir kişi için ne kadar ayırıyorsunuz?': ['How much would you like to spend per person?', 'Wie viel möchten Sie pro Person ausgeben?', 'Quel budget par personne ?', '¿Cuánto quiere gastar por persona?', 'Сколько вы готовы потратить на человека?', 'كم تود أن تنفق للشخص الواحد؟'],
+  'Fark etmez': ['Any price', 'Egal', 'Peu importe', 'Cualquier precio', 'Любая цена', 'لا يهم'],
+  'En çok {x}': ['Up to {x}', 'Bis {x}', "Jusqu'à {x}", 'Hasta {x}', 'До {x}', 'حتى {x}'],
+  'Acelem var ({n} dakikaya kadar)': ["I'm in a hurry (up to {n} minutes)", 'Ich habe es eilig (bis {n} Minuten)', 'Je suis pressé(e) ({n} minutes max.)', 'Tengo prisa (hasta {n} minutos)', 'Я спешу (до {n} минут)', 'أنا في عجلة (حتى {n} دقيقة)'],
+  'Yanında {ad}': ['with {ad}', 'dazu {ad}', 'avec {ad}', 'con {ad}', 'с этим: {ad}', 'مع {ad}'],
+  '{x} tutarından başlar': ['From {x}', 'Ab {x}', 'À partir de {x}', 'Desde {x}', 'От {x}', 'ابتداءً من {x}'],
+  'Başka öner': ['Suggest others', 'Andere vorschlagen', 'Autres suggestions', 'Otras sugerencias', 'Другие варианты', 'اقتراحات أخرى'],
 } satisfies Record<string, Row>;
 
 export type GuestPhrase = keyof typeof SAY;

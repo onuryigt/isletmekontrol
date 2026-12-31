@@ -29,11 +29,15 @@ describe('İşletme asistanı', () => {
     ['Dünkü ödemeler', null],
     ['Bugün stokta bitmek üzere olan neler var?', 'critical_stock'],
     ['Bugün kim çalışıyor?', 'working_now'],
+    // Tek gün kendi raporundan okunur, bugünün rakamı verilmez.
+    ['15 Ocak en çok satan ürünler', 'top_products'],
+    ['Pazar günü ciro ne kadardı?', 'revenue_period'],
+    ['15 Mart garson satışları', 'staff_sales'],
   ])('%s', (q, key) => expect(matchTool(q as string)).toBe(key));
 
   it.each([
-    '15 Mart şube cirosu', '15 Ocak en çok satan ürünler',
-    'Geçen sene ciro ne kadardı?', 'Pazartesi ciro ne kadardı?', 'Pazar günü ciro ne kadardı?',
+    '15 Mart ile 20 Mart arası şube cirosu', 'Ocak ortasında en çok satan ürünler',
+    'Geçen sene ciro ne kadardı?', 'Pazartesi ciro ne kadardı?', 'Pazar günleri ciro ne kadardı?',
     'Önceki gün ciro ne kadar?', 'Evvelsi gün ciro ne kadardı?', 'Ramazanda ciro ne kadardı?',
     'En çok satan şube hangisi?',
   ])('bugünün rakamını başka dönem ya da konu için vermez: %s', (q) => expect(matchTool(q)).toBeNull());

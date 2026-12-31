@@ -80,6 +80,8 @@ export function MoreMenu({ locked = false, businessId, extra = [] }: { businessI
   const shell = usePosShell();
   const ds = useDs();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  /** Menü açıldığı andaki satırlar: sonradan gelen yetki araya satır sokup basılanı değiştirmez. */
+  const [shown, setShown] = useState<Item[]>([]);
   const id = useId();
   const [shortcuts, show] = useState(false);
   const [handheld, setHandheld] = useState(false);
@@ -122,7 +124,7 @@ export function MoreMenu({ locked = false, businessId, extra = [] }: { businessI
         aria-haspopup="menu"
         aria-expanded={anchor ? 'true' : undefined}
         aria-controls={anchor ? id : undefined}
-        onClick={(e) => setAnchor(e.currentTarget)}
+        onClick={(e) => { setShown(items); setAnchor(e.currentTarget); }}
         sx={{ width: 44, height: 44, border: `1px solid ${ds.line2}`, borderRadius: '10px' }}
       >
         <MoreVertIcon />
@@ -137,19 +139,23 @@ export function MoreMenu({ locked = false, businessId, extra = [] }: { businessI
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ paper: { sx: { minWidth: 'min(280px, 90vw)', mt: 0.5, overflowWrap: 'anywhere', '& li': { whiteSpace: 'normal' } } } }}
       >
-        {items.map((it) => (
-          <MenuItem
-            key={it.key}
-            onClick={() => {
-              close();
-              it.run();
-            }}
-            sx={{ minHeight: 48 }}
-          >
-            <ListItemIcon>{it.icon}</ListItemIcon>
-            <ListItemText primary={it.label} secondary={it.hint} />
-          </MenuItem>
-        ))}
+        {shown.map((row) => {
+          const it = items.find((i) => i.key === row.key);
+          return (
+            <MenuItem
+              key={row.key}
+              disabled={!it}
+              onClick={() => {
+                close();
+                it?.run();
+              }}
+              sx={{ minHeight: 48 }}
+            >
+              <ListItemIcon>{(it ?? row).icon}</ListItemIcon>
+              <ListItemText primary={(it ?? row).label} secondary={(it ?? row).hint} />
+            </MenuItem>
+          );
+        })}
         <Divider />
         {SUPPORT_PHONE && (
           <MenuItem component="a" href={`tel:${SUPPORT_PHONE.replace(/\s+/g, '')}`} sx={{ minHeight: 48 }}>

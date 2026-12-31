@@ -1,4 +1,5 @@
 import { deviceLanguage, type GuestPhrase, knownPhrase, say, sayHours } from './guestSay';
+import { guestFind } from './guestSearch';
 import { guestWords } from './guestWords';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -17,13 +18,13 @@ import type { KioskStep } from './KioskVoice';
 import { AllergyPicker, guestAllergen, useAllergy } from './GuestAllergens';
 import { GuestBill } from './GuestBill';
 import { type Banner, GuestBanners } from './GuestBanners';
+import { GuestSuggest } from './GuestSuggest';
 import { Approx, CurrencyPicker, usableRates } from './GuestCurrency';
 import type { Rate } from '../payment/foreignCash';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
 import { type CallReply, useCallSeen } from './useCallSeen';
-import { searchKey } from '../../../lib/searchKey';
 
 type Names = Record<string, string>;
 type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean; imageUrl?: string }[] };
@@ -47,7 +48,7 @@ export type GuestWifi = { ssid: string; label: string | null; password: string |
 /** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
 export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
 /** `menuId`: gösterilen menü görünümü (ana menüde null); eski sunucu göndermez. */
-export type Menu = { menuId?: string | null; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; /** Mutfak yoğun: eklenen dakika ya da duran sipariş. */ busy?: { extra: number; stop: boolean }; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
+export type Menu = { menuId?: string | null; /** Sunucu görüşte `ticketToken` kabul ediyor. */ feedbackTicket?: boolean; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; /** Mutfak yoğun: eklenen dakika ya da duran sipariş. */ busy?: { extra: number; stop: boolean }; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks, lang = 'tr' }: { networks: GuestWifi[]; lang?: string }) {
@@ -228,13 +229,11 @@ export function searchText(i: Pick<Item, 'name' | 'names' | 'category' | 'catego
 
 /**
  * Misafir menüsünü kategori yoluna göre bölümler (bölüm sırası ilk ürünün
- * sırası; bölüm içinde menü sırası korunur). Arama ad ve kategori yolunda.
+ * sırası; bölüm içinde verilen sıra korunur).
  */
-export function menuSections<T extends Pick<Item, 'categoryPath' | 'category'>>(items: T[], text: (i: T) => string, search: string) {
-  const q = searchKey(search);
+export function menuSections<T extends Pick<Item, 'categoryPath' | 'category'>>(items: T[]) {
   const out = new Map<string, T[]>();
   for (const i of items) {
-    if (q && !searchKey(text(i) + ' ' + (i.category ?? '')).includes(q)) continue;
     const key = pathOf(i);
     out.set(key, [...(out.get(key) ?? []), i]);
   }
@@ -424,6 +423,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
   const narrowed = !!search.trim() || !!filter.length;
   const allergy = useAllergy(m.items);
   const visible = allergy.items.filter(i => filter.every(id => i.tagIds?.includes(id)) && (narrowed || under(area ?? [])(i)));
+  const found = guestFind(visible, i => [searchText(i, lang), ...tagsOf(i).map(tag => tag.name + ' ' + local(tag.name, tag.names, lang))].join(' '),
+    i => [i.description, i.descriptions?.[lang]].filter(Boolean).join(' '), search);
   const numberLabel = callNumber?.kind === 'TABLE' ? w.table : w.marker;
   const plan = callNumber?.kind === 'TABLE' ? callNumber.plan : undefined;
   /** Planlı kioskta masa adı yazılır: boşluk içerebilir, zil numarasından uzun olabilir. */
@@ -625,7 +626,13 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
       <input type="search" aria-label={w.search} placeholder={w.hint} value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       <AllergyPicker allergy={allergy} lang={lang} />
+      {q.suggest && !reset && !search.trim() && <GuestSuggest menu={m.items} items={allergy.offered.filter(i => filter.every(id => i.tagIds?.includes(id)))} lang={lang} currency={m.currency} canAdd={!!orderable && cart.length < 39} busy={busy} onOpen={openItem}
+        onAdd={list => {
+          change([...cart, ...list.map(i => ({ menuItemId: i.id, quantity: 1 }))]);
+          for (const i of list) void api.post('/visit', { session, itemId: i.id, ...seenMenu }).catch(() => undefined);
+        }} />}
       {!!(filter.length || allergy.avoid.length) && !visible.length && <p role="status">{say(lang, 'Bu seçime uyan ürün yok.')}</p>}
+      {!!visible.length && (found.near || !found.items.length) && <p role="status">{say(lang, found.near ? 'Tam eşleşme yok, benzerleri gösteriliyor.' : 'Aradığınız ürün menüde bulunamadı.')}</p>}
       {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '') + (payTips ? ' paying' : '')}
         onClickCapture={e => { if (e.detail > 0 && performance.now() < settling.current) { e.preventDefault(); e.stopPropagation(); } }}>
         <div className="row spread"><h2 ref={basketTitle} tabIndex={reset ? -1 : undefined}>{w.cart} · {itemCount}{countUnit}</h2>
@@ -686,7 +693,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? w.calc : q.direct ? w.send : w.approve}</button>
       </section>}
       {area === null && !narrowed ? <KioskHome currency={m.currency} home={home ?? []} items={allergy.items} lang={lang} onCategory={setArea} onItem={openItem} onAll={() => setArea([])} />
-      : menuSections(visible, i => [searchText(i, lang), ...tagsOf(i).map(tag => tag.name + ' ' + local(tag.name, tag.names, lang))].join(' '), search).map(({ path, items }, _n, all) => {
+      : menuSections(found.items).map(({ path, items }, _n, all) => {
         const grouped = all.length > 1 || !!path;
         const Title = grouped ? 'h3' : 'h2';
         const list = items.map(i => {
@@ -732,7 +739,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
           ? <section className="stack" key={path || '-'} aria-label={pathIn(items[0], lang) || say(lang, 'Diğer')}><h2>{pathIn(items[0], lang) || say(lang, 'Diğer')}</h2>{list}</section>
           : <div className="stack" key="-">{list}</div>;
       })}
-      {!reset && <Feedback api={api} session={session} lang={lang} />}
+      {!reset && <Feedback api={api} session={session} lang={lang} ticketToken={m.feedbackTicket ? m.ticketToken : null} />}
       {!reset && <footer className="row">
         {q.instagram && <a href={q.instagram} rel="noreferrer">Instagram</a>}
         {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}

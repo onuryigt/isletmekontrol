@@ -25,3 +25,9 @@ Hazır soruyla eşleşmeyen bir soru gelince asistan önce hangi raporlara bakac
 ## Yanıt
 
 İleti `intent: "free"`, rapor okunduysa `grounding: "data"` ve `sources` doludur. Bunu izleyen "bunu yorumla" sorusunda raporlar yeniden seçilir.
+
+## Tek gün
+
+"12 Kasım", "12 Kasım 2025", "geçen cuma" ve "cumartesi günü" hem hazır raporlarda hem serbest soruda okunur. Yılsız tarih en yakın geçmiş yıldadır; haftanın günü bugünden önceki en yakın gündür. Yanıtta gün adı ve tarihi birlikte yazar, bir hafta önceki aynı günle kıyaslanır. Bugünün tarihi "bugün" ile aynıdır.
+
+Okunmayanlar (rakam verilmez): "cuma günleri", "her cuma", "bu cuma", "12-18 Kasım", "12 Kasım'dan beri", gelecekteki gün ve yazıyla yazılan tarih ("on iki kasım"). "19 Mayıs" adlı şube varken "19 Mayıs cirosu" okunmaz; "19 Mayıs şubesi cirosu" şubedir.

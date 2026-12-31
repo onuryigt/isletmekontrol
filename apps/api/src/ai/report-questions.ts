@@ -525,6 +525,8 @@ export function takeNames(normalized: string, names: string[]): { rest: string; 
       found.push({ name, ...(m[1] ? { marker: m[1].startsWith('sube') ? ('sube' as const) : ('isletme' as const) } : {}) });
       rest = rest.replace(re, ` ; ${m[1] ?? 'subesi'} `).replace(/\s+/g, ' ').trim();
     }
+    // "19 Mayıs" adlı şube varken "19 Mayıs cirosu" gün mü şube mi belli değildir: gün olarak okunmaz.
+    if (/^\d+ /.test(name) && parsePeriod(name)?.spec?.kind === 'date') rest = rest.replace(new RegExp(`\\b${name}`, 'g'), name.replace(' ', ' ; '));
   }
   return { rest, found };
 }

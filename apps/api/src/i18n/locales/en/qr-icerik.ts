@@ -1,4 +1,8 @@
 const dict: Record<string, string> = {
+  "{masa} memnun değil": "{masa} is not happy",
+  "Misafir {n} yıldız verdi.": "The guest gave {n} out of 5 stars.",
+  "Misafir \"Kötü\" dedi.": "The guest answered \"Bad\".",
+  "Hesap henüz kapanmadı, masadayken ilgilenebilirsiniz.": "The bill is still open, so you can help while they are at the table.",
   "Hazırlama süresi (dakika)": "Preparation time (minutes)",
   "Hızlı süzgeç": "Quick filter",
   "Bu adda bir etiket var.": "There is already a tag with this name.",

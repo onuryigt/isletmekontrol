@@ -59,6 +59,9 @@ describe('serbest soruda okunacak raporun seçimi', () => {
     const text = (q: string, reply = plain, earlier: string[] = []) => chosen(reply, q, names, earlier).read.map((c) => c.text);
     expect(text('Kadıköy için ne düşünüyorsun?')).toEqual(['kadikoy']);
     expect(text('Kasım ayında sence nasıldı?')).toEqual(['kasim']);
+    // Tek gün aya genişlemez.
+    expect(text("12 Kasım'da sence nasıldı?")).toEqual(['12 kasim']);
+    expect(text('Geçen cuma sence nasıldı?')).toEqual(['gecen cuma']);
     expect(text('Moda geçen ay sence nasıldı?')).toEqual(['gecen ay moda']);
     expect(text('Kadıköy geçen aya göre toparladı mı sence?')).toEqual(['kadikoy']);
     // Model aynı raporu şubeli de seçtiyse ya da soru bütün şubeleri de istiyorsa boş bırakılan bilerek boştur.
