@@ -131,4 +131,6 @@ Hesap telefonda, gelen menüyle yapılır: yapay zekâ ve kredi kullanılmaz, se
 
 Masanın karekodundan 1-2 yıldız ya da "Kötü" gelirse ve o masada açık hesap varsa, şubede satış ekranını yönetenlere (`POS_MANAGE`) `POS_COMPLAINT_GUEST` bildirimi gider: masanın adı, verilen puan, varsa yorumun başı. Kişi "Şikâyetler" bildirim tercihiyle kapatabilir. Yorum şikâyet kaydı açtıysa bağlantı kayda, açmadıysa QR görüşlerine gider.
 
+Menü yanıtında `feedbackTicket: true` varsa görüş gövdesine menünün `ticketToken` değeri de konur (isteğe bağlı alan). Puan yalnız o hesap hâlâ açıksa haber doğurur: kalkmış misafirin puanı masaya yeni oturanlara yazılmaz. Kodsuz gelen görüş kaydedilir, haber doğurmaz.
+
 Hesap başına bir kez gönderilir; aynı masadaki ikinci düşük puan yeni bildirim doğurmaz, yeni hesapta yeniden sayılır. İyi puanını düşüren misafir de sayılır. Masasız menüden gelen görüşte ve hesap kapandıktan sonra bildirim gitmez. Özel formda yıldız sorularının ortalamasına bakılır.

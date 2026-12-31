@@ -10,8 +10,12 @@ import { kitchenApp } from './pos6-kit';
 jest.setTimeout(120000);
 describe('Memnun kalmayan misafir masadayken şubeyi yönetene haber', () => {
   let app: INestApplication, db: Client, a: DeliveryKit, tableId: string, token: string, open: string;
-  const send = (dto: object, session = randomUUID(), code = token, status = 201) =>
-    request(app.getHttpServer()).post('/pos/qr/feedback').set('x-menu-token', code).send({ session, ...dto }).expect(status);
+  /** Misafirin sayfası: menüyü açtığı andaki hesabın kodu. */
+  const page = async (code = token) => (await request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', code).expect(200)).body as { ticketToken: string | null; feedbackTicket: boolean };
+  const send = async (dto: object, session = randomUUID(), code = token, ticketToken?: string | null) => {
+    const bill = ticketToken === undefined ? (await page(code)).ticketToken : ticketToken;
+    await request(app.getHttpServer()).post('/pos/qr/feedback').set('x-menu-token', code).send({ session, ...dto, ...(bill ? { ticketToken: bill } : {}) }).expect(201);
+  };
   const notes = async () => (await db.query("SELECT n.title, n.body, n.link, n.entity_id, m.id AS member FROM notifications n JOIN memberships m ON m.id=n.membership_id WHERE n.account_id=$1 AND n.kind='POS_COMPLAINT_GUEST' ORDER BY n.created_at", [a.accountId])).rows;
   const clear = () => db.query("DELETE FROM notifications WHERE account_id=$1", [a.accountId]);
   const close = () => db.query("UPDATE pos_tickets SET status='CANCELLED', closed_at=now() WHERE table_id=$1 AND status='OPEN'", [tableId]);
@@ -72,6 +76,21 @@ describe('Memnun kalmayan misafir masadayken şubeyi yönetene haber', () => {
     const complaint = (await db.query("SELECT id FROM pos_complaints WHERE account_id=$1 AND summary='Çorba soğuk geldi'", [a.accountId])).rows[0].id;
     expect(row).toMatchObject({ entity_id: tk.id, link: `/panel/satis-ekrani/sikayetler?sube=${a.branchId}&id=${complaint}` });
     expect(row.body).toContain('Çorba soğuk geldi');
+  });
+
+  it('kalkmış misafirin puanı masaya yeni oturanlara yazılmaz; onların kendi puanı yine haber verir', async () => {
+    await close();
+    await ticket();
+    const old = await page();
+    expect(old.feedbackTicket).toBe(true);
+    await close();
+    const now = await ticket();
+    await send({ stars: 1 }, randomUUID(), token, old.ticketToken);
+    await send({ stars: 1 }, randomUUID(), token, null);
+    await send({ stars: 1 }, randomUUID(), token, 'uydurma.kod');
+    expect(await notes()).toEqual([]);
+    await send({ stars: 1 });
+    expect((await notes()).map((n) => n.entity_id)).toContain(now.id);
   });
 
   it('bildirim kişinin dilinde yazar', async () => {

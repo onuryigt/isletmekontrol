@@ -17,10 +17,18 @@ function mistakes(a: string, b: string): number {
   }
   return last[b.length];
 }
+/** "-siz" ile "-li" karşıt anlamdadır: "glutensiz" yazan misafire yakın diye glutenli ürün gösterilmez. */
+const WITHOUT = /.s[iu]z/, WITH = /^(.{2,})l[iu](?:d[iu]r|d[iu]|y?s[ae]|k)?$/;
+function opposite(typed: string, word: string): boolean {
+  if (WITHOUT.test(typed) !== WITHOUT.test(word)) return WITHOUT.test(typed) || WITH.test(typed);
+  // Ek yarım ya da hatalı yazılmış olabilir ("glutensi", "glutensz"): kökten sonra "s" geliyorsa "-li" değildir.
+  const stem = WITH.exec(word)?.[1];
+  return !!stem && !WITHOUT.test(word) && !WITH.test(typed) && typed.slice(stem.length - 1).includes('s');
+}
 /** Yazılan sözcük, ek almış ya da yarım bırakılmış olabilir: üründeki sözcüğün başıyla kıyaslanır. */
 function near(typed: string, word: string): boolean {
   if (typed === word) return true;
-  if (typed.length < NEAR_LETTERS || word.length < NEAR_LETTERS - 1 || typed[0] !== word[0]) return false;
+  if (typed.length < NEAR_LETTERS || word.length < NEAR_LETTERS - 1 || typed[0] !== word[0] || opposite(typed, word)) return false;
   const allowed = typed.length >= 8 ? 2 : 1;
   for (let cut = typed.length - allowed; cut <= typed.length + allowed; cut++) {
     if (cut <= word.length && cut >= NEAR_LETTERS - 1 && mistakes(typed, word.slice(0, cut)) <= allowed) return true;

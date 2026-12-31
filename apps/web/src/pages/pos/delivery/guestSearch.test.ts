@@ -34,6 +34,18 @@ describe('misafir menüsünde bağışlayan arama', () => {
     expect(find('sushi')).toEqual(['', false]);
     expect(find('hamburger')).toEqual(['', false]);
   });
+  it('"-siz" ile aranan "-li" ürünü, "-li" ile aranan "-siz" ürünü göstermez', () => {
+    const list = ['Glutenli Ekmek', 'Alkollü Kokteyl', 'Şekerli Kek', 'Yumurtalı Tost', 'Laktozlu Süt', 'Sütlü Kahve'];
+    const names = (all: string[], q: string) => guestFind(all, i => i, () => '', q).items;
+    for (const q of ['glutensiz', 'glutensz', 'glutensi', 'gluetnsiz', 'alkolsüz', 'şekersiz', 'yumurtasız', 'laktozsuz', 'sütsüz']) expect([q, names(list, q)]).toEqual([q, []]);
+    expect(guestFind(['Makarna'], i => i, () => 'Glutenlidir, yumurtalıdır', 'glutensiz').items).toEqual([]);
+    expect(names(['Glutensiz Ekmek', 'Alkolsüz Mojito'], 'glutenli')).toEqual([]);
+    expect(names(['Glutensiz Ekmek', 'Alkolsüz Mojito'], 'alkollü')).toEqual([]);
+    // Aynı eki taşıyan sözcükte yazım hatası yine hoş görülür.
+    expect(names(['Glutensiz Ekmek', 'Glutenli Ekmek'], 'glutnsiz')).toEqual(['Glutensiz Ekmek']);
+    expect(names(['Alkolsüz Mojito', 'Alkollü Mojito'], 'alkolsuzz')).toEqual(['Alkolsüz Mojito']);
+    expect(names(['Mantarlı Pilav'], 'mantralı')).toEqual(['Mantarlı Pilav']);
+  });
   it('boş arama ve yalnız işaret listeyi değiştirmez', () => {
     expect(find('  ')).toEqual(['corba,sote,pilav,mantar,kunefe', false]);
     expect(find('-')).toEqual(['corba,sote,pilav,mantar,kunefe', false]);

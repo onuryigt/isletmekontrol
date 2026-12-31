@@ -70,18 +70,21 @@ type Rule = [RegExp, (m: RegExpMatchArray) => PeriodSpec | null];
 const NAMED = new RegExp(
   `\\b(?:(20\\d\\d) )?(${MONTHS.join('|')}|ocag|aralig)(?:${CASE})?(?: ${CASE})?(?: ay(?:i|in|inin|inda|indaki)?)?(?: (20\\d\\d)(?: (?:de|da|te|ta))?)?\\b`,
 );
-/** Yanındaki söz günü kıyasa ya da şube adına çeviriyorsa gün okunmaz ("12 Kasım'a göre", "29 Ekim şubesi"). */
-const NOT_DAY = '(?!(?: [ae]| y[ae])? (?:gore|nazaran|oranla|kiyasla|kadar|dek|oncesi|sube|isletme))';
+/** Yanındaki söz günü kıyasa, birçok güne ya da şube adına çeviriyorsa gün okunmaz ("12 Kasım'a göre", "cuma günü ciroları", "29 Ekim şubesi"). */
+const NOT_DAY = '(?!(?: [ae]| y[ae]| ile| y?l[ae])? (?:gore|nazaran|oranla|kiyas|karsilastir|kadar|dek|oncesi|sube|isletme|cadde|sokak|sokag|mahalle|bulvar|meydan|ortalama|genel|(?:ciro|satis|kar|gider)l[ae]r))';
+/** Tek günün yanında başka bir şeyle kıyas isteniyor ("geçen cumanın cirosuyla karşılaştır"): neyle kıyaslanacağı okunamaz. */
+const AGAINST = /\b(?:gore|nazaran|oranla|kiyas\w*|karsilastir\w*)\b/;
+const singleDay = (s: PeriodSpec) => s.kind === 'date' || s.kind === 'weekday';
 const DAY_SUFFIX = '(?: gun(?:u(?:n(?:un|ku|de(?:ki)?)?)?))';
 const RULES: Rule[] = [
-  [new RegExp(`(?<!\\d )\\b(\\d{1,2}) (${MONTHS.join('|')}|ocag|aralig)(?:${CASE})?(?: (20\\d\\d))?(?: ${CASE})?${DAY_SUFFIX}?\\b${NOT_DAY}`), (m) => {
+  [new RegExp(`(?<!\\d |\\bilk |\\ben cok \\w+ )\\b(\\d{1,2}) (${MONTHS.join('|')}|ocag|aralig)(?:${CASE})?(?: (20\\d\\d))?(?: ${CASE})?${DAY_SUFFIX}?\\b${NOT_DAY}`), (m) => {
     const [day, month, year] = [Number(m[1]), monthOf(m[2]), m[3] ? Number(m[3]) : undefined];
     // Yılsız 29 Şubat en yakın artık yıldadır.
     return day >= 1 && day <= Number(monthEnd(2024, month).slice(8)) ? { kind: 'date', day, month, ...(year ? { year } : {}) } : null;
   }],
-  // Yalnız geçmişteki tek gün: "cuma günleri", "her cuma", "bu cuma" okunmaz.
+  // Yalnız geçmişteki tek gün: "cuma günleri", "her cuma", "bu cuma", "hangi cuma günü" okunmaz.
   [new RegExp(`\\b(?:gecen|gectigimiz) ${DAY}(?:n?in|n?un|ki)?${DAY_SUFFIX}?\\b${NOT_DAY}`), (m) => ({ kind: 'weekday', day: DAYS.indexOf(m[1]) + 1 })],
-  [new RegExp(`(?<!\\b(?:her|bu|gelecek|onumuzdeki|son|ilk|ikinci|hafta) )\\b${DAY}${DAY_SUFFIX}\\b${NOT_DAY}`), (m) => ({ kind: 'weekday', day: DAYS.indexOf(m[1]) + 1 })],
+  [new RegExp(`(?<!\\b(?:her|bu|gelecek|onumuzdeki|son|ilk|ikinci|hafta|hangi|kac|kacinci|butun|tum|cogu|bazi|\\d+|${Object.keys(NUMBERS).join('|')}) )\\b${DAY}${DAY_SUFFIX}\\b${NOT_DAY}`), (m) => ({ kind: 'weekday', day: DAYS.indexOf(m[1]) + 1 })],
   [new RegExp(`\\b(?:son )?${N} (gun|hafta)l[iu]k\\b`), (m) => days(count(m[1]) * (m[2] === 'gun' ? 1 : 7))],
   [/\bbugun(?:ku\w*|un)?\b/, () => ({ kind: 'today' })],
   [/\bdun(?:ku\w*|un)?\b/, () => ({ kind: 'yesterday' })],
@@ -149,7 +152,7 @@ const SAME = (text: string) =>
 /** "Geçtiğimiz ay", "önceki ay": geçen ay. Yanında "geçen ay" da varsa ondan öncekidir, okunmaz. */
 const LAST = /\b(?:gectigimiz|onceki) (hafta|ay)(?=(?:nin|ki\w*|da|yi|in|i)?\b)/g;
 
-const UNIT: Partial<Record<PeriodKind, string>> = { week: 'hafta', lastWeek: 'hafta', month: 'ay', lastMonth: 'ay', named: 'ay', year: 'yil', yesterday: 'gun', today: 'gun', date: 'gun', weekday: 'gun' };
+const UNIT: Partial<Record<PeriodKind, string>> = { week: 'hafta', lastWeek: 'hafta', month: 'ay', lastMonth: 'ay', named: 'ay', year: 'yil', yesterday: 'gun', today: 'gun' };
 
 export const parsePeriod = (normalized: string): ParsedPeriod | null => readPeriod(normalized)?.period ?? null;
 
@@ -179,6 +182,7 @@ export function readPeriod(normalized: string): { period: ParsedPeriod; rest: st
   }
   if (LEFTOVER.test(rest) || new Set(found.map((s) => JSON.stringify(s))).size > 1) return null;
   let spec: PeriodSpec | undefined = found[0];
+  if (spec && singleDay(spec) && AGAINST.test(rest)) return null;
   if (!unit || unit === 'donem') return { period: { spec, compare: !!unit }, rest };
   // "Geçen haftaya göre": dönem yazılmamışsa bu haftadır; yazılmışsa birimi aynı olmalı.
   spec ??= unit === 'hafta' ? { kind: 'week' } : unit === 'ay' ? { kind: 'month' } : unit === 'yil' ? { kind: 'year' } : { kind: 'today' };
