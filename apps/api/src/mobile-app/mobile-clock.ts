@@ -30,6 +30,7 @@ export class MobileClock implements OnModuleInit, OnModuleDestroy {
         out.queued += await this.app.processQueue(id).catch(() => { Logger.error('Kampanya kuyruğu yeniden denenecek.'); return 0; });
         out.expired += await this.extras.expireRedemptions(id, now).catch(() => { Logger.error('Hediye kodu iadesi yeniden denenecek.'); return 0; });
         out.auto += await this.extras.runAutoRules(id, now).catch(() => { Logger.error('Otomatik bildirim yeniden denenecek.'); return 0; });
+        await this.pos.forgetAddresses(id, now).catch(() => { Logger.error('Süresi dolan adresler yeniden silinecek.'); });
         out.ready += await this.pos.notifyReady(id).catch(() => { Logger.error('Hazır bildirimi yeniden denenecek.'); return 0; });
         // Önce sonucu belli olmayan ödemeler: alınmış çıkan aynı turda adisyona işlenir.
         out.settled += await this.app.settlePending(id).catch(() => { Logger.error('Uygulama ödemesinin sonucu yeniden sorulacak.'); return 0; });

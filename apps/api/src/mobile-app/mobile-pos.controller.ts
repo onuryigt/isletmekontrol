@@ -1,16 +1,16 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 
 import { Public } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
-import { RequestDto, TrackDto } from '../pos/delivery/delivery.dto';
+import { TrackDto } from '../pos/delivery/delivery.dto';
 import { PosAuthService } from '../pos/pos-auth.service';
 import { requireVersion } from '../pos/remote-policy';
-import { PickupOrderDto, PosGiftCodeDto } from './mobile-app.dto';
+import { AppDeliveryCheckDto, PickupOrderDto, PickupQuoteDto, PosGiftCodeDto } from './mobile-app.dto';
 import { MobilePosService } from './mobile-pos.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
-/** Uygulamadan gel-al: menü, fiyat, sipariş ve izleme (üye oturumu). İstemci QR menü bileşenini kullanır. */
+/** Uygulamadan gel-al ve eve servis: menü, fiyat, sipariş ve izleme (üye oturumu). İstemci QR menü bileşenini kullanır. */
 @Controller('mobile-app/pickup')
 @Public()
 @RateLimit({ name: 'musteri-uygulamasi-gelal', limit: 120, windowSec: 60, by: ['ip'] })
@@ -18,13 +18,26 @@ export class MobilePickupController {
   constructor(private readonly pos: MobilePosService) {}
 
   @Get(':branchId')
-  menu(@Headers('x-member-session') session: string, @Id('branchId') branchId: string) {
-    return this.pos.pickupMenu(session, branchId);
+  menu(@Headers('x-member-session') session: string, @Id('branchId') branchId: string, @Query('delivery') delivery?: string) {
+    return this.pos.pickupMenu(session, branchId, delivery === '1');
+  }
+
+  /** Eve servis: üyenin telefonu, kayıtlı adresleri ve teslimat yapılan mahalleler. */
+  @Get(':branchId/delivery')
+  deliveryForm(@Headers('x-member-session') session: string, @Id('branchId') branchId: string) {
+    return this.pos.deliveryForm(session, branchId);
+  }
+
+  /** Adresin teslimat ücreti ve en az sepeti; hiçbir şey kaydetmez. */
+  @Post(':branchId/delivery')
+  @HttpCode(200)
+  deliveryCheck(@Headers('x-member-session') session: string, @Id('branchId') branchId: string, @Body() dto: AppDeliveryCheckDto) {
+    return this.pos.deliveryCheck(session, branchId, dto.delivery);
   }
 
   @Post(':branchId/quote')
   @HttpCode(200)
-  quote(@Headers('x-member-session') session: string, @Id('branchId') branchId: string, @Body() dto: RequestDto) {
+  quote(@Headers('x-member-session') session: string, @Id('branchId') branchId: string, @Body() dto: PickupQuoteDto) {
     return this.pos.pickupQuote(session, branchId, dto);
   }
 

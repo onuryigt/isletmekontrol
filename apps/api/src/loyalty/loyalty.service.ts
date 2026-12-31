@@ -45,6 +45,7 @@ import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 import { foldTr } from '../db/tr-search';
+import { forgetMemberHomes } from '../mobile-app/mobile-delivery';
 import { forgetMemberGuest } from '../pos/reservations/guests';
 import { labelText, noteText } from '../i18n/label-text';
 
@@ -653,6 +654,7 @@ export class LoyaltyService {
       const m = await this.loadMember(tx, access, id, MANAGE);
       // Kilit sırası kasayla aynı: önce rezervasyon ve adisyonlar, sonra satışlar, puan hareketleri, kiosk girişi ve üye (bkz. reservations/guests `lockTrail`).
       const added = await forgetMemberGuest(tx, { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) }, m);
+      await forgetMemberHomes(tx, access.accountId, id);
       await setCardOwner(tx, (await lockMemberCards(tx, m)).map((c) => c.id), { phone: null, holderName: null });
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
       const kiosk = { OR: [{ memberId: id }, ...(m.phoneHash ? [{ accountId: m.accountId, phoneHash: m.phoneHash }] : [])] };
@@ -660,7 +662,7 @@ export class LoyaltyService {
       // Puan geri alma hareketten, kiosk girişten sonra üyeyi kilitler; üye bu yüzden ikisinin ardından gelir.
       const held = await lockedForErase(tx, m);
       if (held.deletedAt) throw new NotFoundException('Üye bulunamadı.');
-      if (held.phoneHash !== m.phoneHash || (await added()) || (await tx.posKioskMember.count({ where: kiosk }))) throw new TraceAdded();
+      if (held.phoneHash !== m.phoneHash || (await added()) || (await tx.posKioskMember.count({ where: kiosk })) || (await tx.mobileOrder.count({ where: { memberId: id, homeCipher: { not: null } } }))) throw new TraceAdded();
       await tx.loyaltyMemberPhone.deleteMany({ where: { memberId: id } });
       // Puan kullanma önce üyeyi, sonra kodunu kilitler.
       await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });

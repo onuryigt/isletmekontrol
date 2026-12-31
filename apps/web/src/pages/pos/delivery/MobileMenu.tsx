@@ -333,7 +333,7 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
     </details>}
   </div>;
 }
-interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
+interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; /** Yalnız eve serviste. */ deliveryFee?: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
 export const menuLanguages = (menu: Menu) => [...new Set(['tr', ...menu.items.flatMap(i => Object.keys(i.names ?? {}))])];
 export function MenuLanguage({ menu, lang, change }: { menu: Menu; lang: string; change(value: string): void }) {
   // Menü telefonun dilinde açıldıysa o dil, ürün adları çevrilmemiş olsa da listede kalır.
@@ -372,6 +372,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
   const menuRevision = useRef(0);
   useLayoutEffect(() => () => { menuRevision.current++; }, [api, session, m.table]);
   const [quoteError, setQuoteError] = useState('');
+  // Üye teslimat adresini değiştirdi: sepet durur, hesap yeni adrese göre yeniden gelir.
+  useEffect(() => { setPrice(undefined); setQuoteError(''); }, [api]);
   const [revision, retry] = useState(0);
   // qr2: siparişte ad (yalnız ad; telefon istenmez).
   const [guestName, setGuestName] = useState('');
@@ -503,6 +505,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       if (code === 'POS_KIOSK_PLACE_OFF') changePlaceRule(false);
       if (code === 'POS_KIOSK_STAFF_OFF') { setStaffOrder(false); changePlaceRule(true); }
       if (code === 'POS_KIOSK_MEMBER_EXPIRED') signIn(undefined);
+      // Yeni tutar görülmeden yeniden gönderilemez.
+      if (code === 'APP_TOTAL_CHANGED') { setPrice(undefined); retry(n => n + 1); }
       if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
         setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
         setNotice('Kullanabileceğiniz puan değişti, siparişiniz gönderilmedi. Puanınızı yeniden seçip gönderin.');
@@ -604,6 +608,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
         {price?.total != null && <div className="row spread">
           {price.discount > 0 && <span className="tag">{say(lang, 'Promosyon')} −{fmtMoney(price.discount, m.currency)}</span>}
           {price.service > 0 && <span>{say(lang, 'Servis')} {fmtMoney(price.service, m.currency)}</span>}
+          {!!price.deliveryFee && <span>{say(lang, 'Teslimat ücreti')} {fmtMoney(price.deliveryFee, m.currency)}</span>}
           <strong>{w.total} · {fmtMoney(price.total, m.currency)} <Approx amount={price.total} rate={foreign} /></strong></div>}
         {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={m.items} lang={lang} busy={busy}
           onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}

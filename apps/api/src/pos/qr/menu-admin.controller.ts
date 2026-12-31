@@ -41,7 +41,7 @@ export class QrMenuAdminController {
   @Get('draft/preview')
   async preview(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query() q: DraftPreviewDto) {
     const { content, accountId, branchId } = await this.run(a, id, async (tx, s) => ({ ...s, content: await draftContent(tx, s) }));
-    return this.qr.menu(menuToken({ accountId, branchId, tableId: null }), undefined, q.view, q.channel === 'APP', content);
+    return this.qr.menu(menuToken({ accountId, branchId, tableId: null }), undefined, q.view, q.channel === 'APP' && 'PICKUP', content);
   }
   @Post('draft/publish')
   @HttpCode(200)
