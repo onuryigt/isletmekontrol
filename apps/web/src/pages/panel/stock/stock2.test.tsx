@@ -543,6 +543,19 @@ describe('envanter sayımı', () => {
     expect(within(table).getAllByRole('button', { name: /fark nereden geldi/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Kıyma: fark nereden geldi?', 'Süt: fark nereden geldi?']);
   });
 
+  it('sayımdan açılan hareket listesi yalnız o arada yazılanları ister; süzgeç tek dokunuşla kalkar', async () => {
+    const { api } = renderApp(`/panel/stok/hareketler?depo=${WH_MAIN}&urun=p-sut&bas=2026-12-01&bit=2026-12-12&yazbas=2026-12-06T12:00:00Z&yazbit=2026-12-13T12:00:00Z`, { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()), 'GET /stock/movements': { from: '2026-12-01', to: '2026-12-12', page: 1, pageSize: 50, count: 0, items: [], byType: [], types: [] },
+    } });
+    const chip = (await screen.findByText(/^Yazılma:/)).closest('.MuiChip-root')!;
+    const last = () => Object.fromEntries(api.find('GET', '/stock/movements').at(-1)!.query);
+    await waitFor(() => expect(last()).toMatchObject({ productId: 'p-sut', from: '2026-12-01', writtenFrom: '2026-12-06T12:00:00Z', writtenTo: '2026-12-13T12:00:00Z' }));
+    fireEvent.click(chip.querySelector('svg')!);
+    await waitFor(() => expect(screen.queryByText(/^Yazılma:/)).toBeNull());
+    await waitFor(() => { expect(last()).not.toHaveProperty('writtenFrom'); expect(last()).not.toHaveProperty('writtenTo'); });
+    expect(last()).toMatchObject({ productId: 'p-sut', from: '2026-12-01' });
+  });
+
   it('adresten açılan farkta sonradan yazılan kayıt ve olası nedenler görünür', async () => {
     whyPage(why({ status: 'APPROVED', late: { quantity: -3, items: [move({ quantity: -3 })] }, unexplained: 2 }, {
       equal: [move()], otherWarehouses: [{ countId: 'c-9', warehouseName: 'Soğuk oda', countDate: '2026-12-13', diff: -2 }],
