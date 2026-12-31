@@ -9,6 +9,7 @@
  * - hediye teslim kodu satış ekranında: kod doğrulanınca hediye ürünü adisyona eklenir ve ikram
  *   edilir (sıfır tutar), kod kullanıldı sayılır.
  */
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { MobilePaymentRefund } from '@prisma/client';
 import { Access } from '../access/access';
@@ -42,7 +43,7 @@ import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } fro
 import { holdMember } from '../loyalty/loyalty-pool';
 import { memberGone, MobileAppService } from './mobile-app.service';
 import type { AppDeliveryDto } from './mobile-app.dto';
-import { checkDelivery, deliveryForm, holdDelivery } from './mobile-delivery';
+import { checkDelivery, deliveryForm, forgetExpired, holdDelivery } from './mobile-delivery';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
@@ -97,6 +98,11 @@ export function appAccess(accountId: string, permissions: string[]) {
 
 export const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
 
+/** Menü açıkken fiyat ya da teslimat ücreti değiştiyse üye yeni tutarı görmeden sipariş açılmaz, para alınmaz. */
+function checkSeen(seen: number | undefined, total: number) {
+  if (seen !== undefined && seen !== total) throw new ConflictException({ statusCode: 409, code: 'APP_TOTAL_CHANGED', total, message: tmsg('Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.') });
+}
+
 type PickupCart = { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string; delivery?: AppDeliveryDto };
 
 @Injectable()
@@ -125,8 +131,8 @@ export class MobilePosService {
   /** Eve servis penceresi: kayıtlı adresler ve mahalleler yalnız üyenin kendisine gider. */
   deliveryForm(raw: string | undefined, branchId: string) {
     return this.app.member(raw, async (tx, { member }) => {
-      await this.pickupScope(tx, member, branchId, true);
-      return deliveryForm(tx, { accountId: member.accountId, branchId }, member);
+      const { branch } = await this.pickupScope(tx, member, branchId, true);
+      return { currency: branch.business.currency, ...(await deliveryForm(tx, { accountId: member.accountId, branchId }, member)) };
     });
   }
 
@@ -178,7 +184,7 @@ export class MobilePosService {
       const { cfg, price, delivery, minimum, total } = await this.prepareCart(tx, member, branchId, dto);
       if (!cfg.qr.showRequestPrice) return { total: null };
       const missing = minimum - price.total;
-      return { ...price, total, ...(delivery ? { deliveryFee: delivery.fee } : {}), ...(missing > 0 ? { minimum, missing } : {}) };
+      return { ...price, total, /** Siparişte görülen tutar (`seenTotal`) gönderilebilir. */ acceptsSeenTotal: true, ...(delivery ? { deliveryFee: delivery.fee } : {}), ...(missing > 0 ? { minimum, missing } : {}) };
     });
   }
 
@@ -192,7 +198,7 @@ export class MobilePosService {
    * ya da sonradan yinelenirse ikinci sipariş ve ikinci tahsilat olmaz. "Uygulamadan öde" seçilirse tutar
    * önce alınır, sipariş "çevrimiçi ödendi" olarak açılır; sipariş açılamazsa iade edilir.
    */
-  async pickupOrder(raw: string | undefined, branchId: string, dto: PickupCart & { requestId: string; payMode?: 'CASHIER' | 'APP' }) {
+  async pickupOrder(raw: string | undefined, branchId: string, dto: PickupCart & { requestId: string; payMode?: 'CASHIER' | 'APP'; seenTotal?: number }) {
     if (dto.payMode === 'APP') requireMobilePay(this.app.pay);
     if (!/^[0-9a-f-]{36}$/i.test(dto.requestId ?? '')) throw new BadRequestException('İstek kimliği geçersiz.');
     const app = dto.payMode === 'APP';
@@ -207,11 +213,16 @@ export class MobilePosService {
       if (prev) return { prev, member };
       const { cfg, price, minimum, total, ...rest } = await this.prepareCart(tx, member, branchId, dto);
       checkMinimum(price, minimum, cfg.qr.showRequestPrice);
-      if (!app) return { prev: null, member, ...rest, payment: null, first: false };
+      if (!app) {
+        checkSeen(dto.seenTotal, total);
+        return { prev: null, member, ...rest, payment: null, first: false };
+      }
       if (total < 100) throw new BadRequestException('Bu tutar uygulamadan ödenemez; kasada ödeyin.');
       // Aynı siparişin alınmış ya da sonucu beklenen ödemesi varsa yeniden tahsil edilmez.
       const live = await tx.mobilePayment.findFirst({ where: { requestId: dto.requestId, status: { in: ['PENDING', 'PAID'] } } });
       if (live && live.memberId !== member.id) throw new ConflictException('Bu istek başka bir karta ait.');
+      // Parası alınmış siparişin yinelenen isteği tutara takılmaz.
+      if (!live) checkSeen(dto.seenTotal, total);
       const payment = live ?? (await this.app.openPayment(tx, member, { amount: total, note: rest.delivery ? 'Eve servis siparişi' : 'Gel-al siparişi', requestId: dto.requestId }));
       return { prev: null, member, ...rest, payment, first: !live };
     });
@@ -240,8 +251,9 @@ export class MobilePosService {
         if (!('ticketId' in created) || !created.ticketId) throw new ConflictException('Sipariş açılamadı. Menüyü yenileyin.');
         // Yeni adisyon bizde kilitli; üye bu arada silindiyse sipariş açılmaz, ödeme iade edilir.
         if ((await holdMember(tx, member.businessId, { id: member.id }))?.deletedAt !== null) throw memberGone();
+        const orderId = randomUUID();
         const order = await tx.mobileOrder.create({ data: {
-          accountId: member.accountId, businessId: member.businessId, branchId: branch.id, memberId: member.id, kind: 'PICKUP',
+          id: orderId, ...place?.trace(orderId), accountId: member.accountId, businessId: member.businessId, branchId: branch.id, memberId: member.id, kind: 'PICKUP',
           ticketId: created.ticketId, deliveryId: created.id, clientOpId: dto.requestId, payMode: app ? 'APP' : 'CASHIER', paymentId: payment?.id ?? null, cardLinked: true,
         } });
         // Tahsilat paket akışında "çevrimiçi ödendi" olarak teslimde adisyona yazılır; ayrıca işlenmez.
@@ -272,6 +284,11 @@ export class MobilePosService {
       return member.accountId;
     });
     return this.pickupView(accountId, id);
+  }
+
+  /** Saat: saklama süresi dolan eve servis adresleri silinir. */
+  forgetAddresses(accountId: string, now: Date) {
+    return this.db.run({ accountId }, (tx) => forgetExpired(tx, now));
   }
 
   /** Saat: paket panosunda "hazır" olan gel-al ve yola çıkan eve servis siparişi için üyeye bir kez bildirim. */

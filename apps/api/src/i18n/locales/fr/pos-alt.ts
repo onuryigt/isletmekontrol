@@ -886,6 +886,7 @@ const sozluk: Record<string, string> = {
   "Hesap menüde gösterilmiyor.": "L'addition n'est pas affichée dans le menu.",
   "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "Les taux de la Banque centrale n’ont pas pu être lus. Réessayez dans un instant ou saisissez le taux à la main.",
   "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "Les taux de la Banque centrale ne s’utilisent que dans un établissement qui travaille en livres turques.",
+  "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "Le montant a changé, votre commande n’a pas été envoyée. Vérifiez le nouveau montant et renvoyez-la.",
 };
 
 export default sozluk;

@@ -15615,10 +15615,17 @@ model MobileOrder {
   deliveryId      String?   @map("delivery_id") @db.Uuid
   clientOpId      String?   @map("client_op_id") @db.Uuid
   readyNotifiedAt DateTime? @map("ready_notified_at")
+  /// Eve servis: üyenin yazdığı adres, telefon ve not (şifreli); `homeUntil` gelince silinir.
+  homeCipher      String?   @map("home_cipher")
+  homeUntil       DateTime? @map("home_until")
+  /// Müşteri kartını bu sipariş açtıysa o kart.
+  homeCardId      String?   @map("home_card_id") @db.Uuid
 
   @@unique([accountId, qrRequestId], map: "mobile_orders_qr_request_key")
   @@unique([accountId, clientOpId], map: "mobile_orders_client_op_key")
   @@index([kind, readyNotifiedAt], map: "mobile_orders_ready_idx")
+  /// Yalnız adresi duran satırlar dizindedir.
+  @@index([homeUntil])
   @@index([accountId])
   @@index([memberId, createdAt])
   @@index([businessId, createdAt])
