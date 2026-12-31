@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { capacityGrid, fmtMinutes, type PlanDetail, type RecipeVersion, type VersionList, type WorkOrder, type WorkOrderDetail, type WorkOrderList } from '../../../lib/production';
+import { capacityGrid, fmtMinutes, type PlanDetail, type ProductionSuggestion, type RecipeVersion, type VersionList, type WorkOrder, type WorkOrderDetail, type WorkOrderList } from '../../../lib/production';
 import { BRANCH_ID, BUSINESS_ID, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, branchManagerAccess, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
@@ -119,6 +119,61 @@ describe('iş emirleri', () => {
     renderApp(PATH, { ...signedIn, routes: routes(producer(), { 'GET /production/work-orders': orderList({ items: [], summary: { open: 0, inProgress: 0, paused: 0, planned: 0, completed: 0 } }) }) });
     expect(await screen.findByText('Açık iş emri yok')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'İş emri aç' })).toBeInTheDocument();
+  });
+
+  const suggestion: ProductionSuggestion = {
+    recipe: { id: 'r-1', name: 'Pizza hamuru' }, product: { id: 'p-hamur', name: 'Pizza hamuru', unit: 'kg' }, branch: { id: BRANCH_ID, name: 'Kadıköy' },
+    quantity: 7.5, batches: 3, yieldQuantity: 2.5, need: 14, missing: 6, today: true, usedToday: 4, stock: 3, open: 5,
+    expected: [{ day: '2026-12-31', quantity: 10, basis: 8, sameWeekday: true }, { day: '2027-01-01', quantity: 8, basis: 8, sameWeekday: true }],
+    short: ['Un'], last: { sourceWarehouseId: WH_MAIN, outputWarehouseId: WH_MAIN, lineId: 'ln-1' },
+  };
+  const suggested = { days: 2, items: [suggestion], unknown: 1 };
+
+  it('üretim önerisi nedenini yazar; dokununca iş emri dolu açılır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(PATH, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/suggestions': (req: { query: URLSearchParams }) => (req.query.get('days') === '1' ? { days: 1, items: [], unknown: 0 } : suggested),
+        'GET /production/recipes': { canManage: true, canApprove: true, items: [{ id: 'r-1', name: 'Pizza hamuru', productId: 'p-hamur', productName: 'Pizza hamuru', unit: 'kg', yieldQuantity: 2.5, category: null, lineCount: 3, archived: false }] },
+        'GET /production/recipes/r-1/requirement': requirement,
+        'GET /production/lines': { items: [{ id: 'ln-1', name: 'Hamur hattı', archived: false }] },
+        'POST /production/work-orders': detail({ id: 'wo-1' }),
+        'GET /production/work-orders/wo-1': detail(),
+        'GET /production/work-orders/wo-1/preview': requirement,
+      }),
+    });
+    const card = await screen.findByRole('region', { name: 'Üretim önerisi' });
+    expect(card).toHaveTextContent('7,5 kg üretin');
+    expect(card).toHaveTextContent('Bugüne yetmiyor');
+    expect(card).toHaveTextContent('14 kg gerekiyor, elde 3 kg var. Açık iş emirlerinden 5 kg gelecek.');
+    expect(card).toHaveTextContent('Bugün genelde 10 kg gider, şu ana kadar 4 kg gitti.');
+    expect(card).toHaveTextContent('Şubede yetmeyen malzeme: Un');
+    expect(card).toHaveTextContent('1 yarı mamulde kullanım güvenilir bilinmediği');
+
+    // Seçilen günde eksik yoksa kart ve seçim yerinde kalır.
+    await user.click(within(card).getByRole('button', { name: 'Bugün' }));
+    expect(await within(card).findByText('Bu günler için eksik yok')).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Bugün ve yarın' }));
+
+    await user.click(await within(card).findByRole('button', { name: 'Pizza hamuru: iş emrini hazırla' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Yeni iş emri' });
+    expect(within(dialog).getByRole('textbox', { name: /Üretilecek miktar/ })).toHaveValue('7,5');
+    expect(await within(dialog).findByText('Hamur hattı')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'İş emrini aç' }));
+    await waitFor(() => expect(api.find('POST', '/production/work-orders')).toHaveLength(1));
+    expect(api.find('POST', '/production/work-orders')[0].body).toMatchObject({ recipeId: 'r-1', sourceWarehouseId: WH_MAIN, outputWarehouseId: null, lineId: 'ln-1', quantity: 7.5 });
+  });
+
+  it('öneri yoksa ya da sunucu eskiyse kart yok; iş emri açamayan düğmeyi görmez', async () => {
+    const view = renderApp(PATH, { ...signedIn, routes: routes(producer()) });
+    await screen.findByRole('table', { name: 'İş emirleri' });
+    expect(screen.queryByRole('region', { name: 'Üretim önerisi' })).not.toBeInTheDocument();
+    view.unmount();
+    renderApp(PATH, { ...signedIn, routes: routes(producer(), { 'GET /production/work-orders': orderList({ canCreate: false }), 'GET /production/suggestions': suggested }) });
+    const card = await screen.findByRole('region', { name: 'Üretim önerisi' });
+    await screen.findByRole('table', { name: 'İş emirleri' });
+    expect(within(card).queryByRole('button', { name: /iş emrini hazırla/ })).not.toBeInTheDocument();
   });
 
   it('üretim kaydı miktarı gönderir; malzeme yetmezse "Yine de kaydet" zorlar', async () => {

@@ -63,9 +63,10 @@ import {
   WorkOrderAction,
   WorkOrderStatus,
 } from './production';
-import { CompleteDto, CreateWorkOrderDto, MovePlanItemDto, PlanDto, PlanItemsDto, PlanQueryDto, PreviewQueryDto, ReasonDto, RecordDto, StepActionDto, WorkOrderNoteDto, WorkOrderQueryDto } from './production.dto';
+import { CompleteDto, CreateWorkOrderDto, MovePlanItemDto, PlanDto, PlanItemsDto, PlanQueryDto, PreviewQueryDto, ReasonDto, RecordDto, StepActionDto, SuggestionsQueryDto, WorkOrderNoteDto, WorkOrderQueryDto } from './production.dto';
 import { PRODUCTION_SOURCE, refuseArchivedWarehouse, refuseBlockedLots, refuseUsedLots } from './production-lots';
 import { PRODUCTION_READERS } from './production-setup.service';
+import { productionSuggestions } from './production-suggest';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
@@ -228,6 +229,12 @@ export class ProductionOrdersService {
       );
       return this.detailIn(tx, access, wo.id);
     });
+  }
+
+  /** Bugün ne kadar üretmeli: haftanın aynı günlerindeki kullanım, stok ve açık iş emirleri. */
+  suggestions(access: Access, q: SuggestionsQueryDto) {
+    requireAny(access, [...PRODUCTION_READERS]);
+    return this.db.run(access, async (tx) => productionSuggestions(tx, await visibleBranches(tx, access, PRODUCTION_READERS, { businessId: q.businessId, branchId: q.branchId }), q.days ?? 2));
   }
 
   private async listRows(tx: Tx, access: Access, q: WorkOrderQueryDto) {

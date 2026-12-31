@@ -39,6 +39,7 @@ import {
   fmtDiff,
   fmtMinutes,
   PRODUCTION_INVALIDATE,
+  type ProductionSuggestion,
   STEP_ACTION_LABEL,
   STEP_TONE,
   type StepAction,
@@ -56,10 +57,11 @@ import {
   workOrdersExportPath,
 } from '../../../lib/production';
 import { useAccountMutation } from '../../../lib/queries';
-import { fmtQty, parseQty } from '../../../lib/stock';
+import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
 import { DayField, ExportButtons, Filters, numCell, QtyField, ReasonDialog, SearchField, type StockScope, todayKey, useUrlParam, WarehouseSelect } from '../stock/common';
 import { Progress, RequirementTable, StatusChip } from './parts';
+import { ProductionSuggest } from './ProductionSuggest';
 import { t as translate, tx } from '../../../i18n';
 
 const ACTION_LABEL: Record<WorkOrderAction, string> = {
@@ -82,7 +84,8 @@ export function WorkOrdersTab({ scope }: { scope: StockScope }) {
   const [q, setQ] = useState('');
   const query = useDebounced(q.trim());
   const [open, setOpen] = useUrlParam('emir');
-  const [creating, setCreating] = useState(false);
+  // Öneriden açılırsa iş emri onunla dolu gelir.
+  const [creating, setCreating] = useState<boolean | ProductionSuggestion>(false);
   const filter = { branchId: scope.branchId || undefined, businessId: scope.branchId ? undefined : scope.businessId, status, from: from || undefined, to: to || undefined, q: query || undefined };
   const list = useWorkOrders(filter);
   const data = list.data;
@@ -100,6 +103,7 @@ export function WorkOrdersTab({ scope }: { scope: StockScope }) {
           <StatTile label={translate('Tamamlanan')} value={s.completed} />
         </Box>
       )}
+      <ProductionSuggest businessId={filter.businessId} branchId={filter.branchId} onCreate={data?.canCreate && scope.businessId ? setCreating : undefined} />
       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" role="group" aria-label={translate('Durum süzgeci')} sx={{ mb: 1.5 }}>
         {WORK_ORDER_FILTERS.map((f) => (
           <Chip key={f.key} label={translate(f.label)} clickable color={status === f.key ? 'primary' : 'default'} variant={status === f.key ? 'filled' : 'outlined'} onClick={() => setStatus(f.key)} aria-pressed={status === f.key} />
@@ -173,6 +177,7 @@ export function WorkOrdersTab({ scope }: { scope: StockScope }) {
         <NewWorkOrderDialog
           scope={scope}
           businessId={scope.businessId}
+          draft={creating === true ? undefined : creating}
           onClose={(id) => {
             setCreating(false);
             if (id) setOpen(id);
@@ -229,18 +234,23 @@ function OrderRow({ o, seesCost, onOpen }: { o: WorkOrder; seesCost: boolean; on
 // Yeni iş emri
 // ---------------------------------------------------------------------------
 
-function NewWorkOrderDialog({ scope, businessId, onClose }: { scope: StockScope; businessId: string; onClose(id?: string): void }) {
+function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: StockScope; businessId: string; draft?: ProductionSuggestion; onClose(id?: string): void }) {
   const recipes = useProductionRecipes(businessId);
   const usable = (recipes.data?.items ?? []).filter((r) => !r.archived && r.lineCount > 0 && r.productId);
   const warehouses = scope.warehouses.filter((w) => w.businessId === businessId && (!scope.branchId || w.branchId === scope.branchId));
-  const [recipeId, setRecipeId] = useState('');
-  const [sourceId, setSourceId] = useState(warehouses.length === 1 ? warehouses[0].id : '');
+  const [recipeId, setRecipeId] = useState(draft?.recipe.id ?? '');
+  const [sourceId, setSourceId] = useState(() => {
+    const own = draft ? warehouses.filter((w) => w.branchId === draft.branch.id) : warehouses;
+    return own.find((w) => w.id === draft?.last?.sourceWarehouseId)?.id ?? (own.length === 1 ? own[0].id : '');
+  });
+  /** Son iş emrindeki ürün deposu ve hat, yalnız malzeme deposu da aynıysa geçerlidir. */
+  const last = draft?.last?.sourceWarehouseId === sourceId ? draft.last : null;
   const source = warehouses.find((w) => w.id === sourceId);
-  const [outputId, setOutputId] = useState('');
+  const [outputId, setOutputId] = useState(() => (last && last.outputWarehouseId !== sourceId && scope.warehouses.some((w) => w.id === last.outputWarehouseId && w.branchId === draft?.branch.id) ? last.outputWarehouseId : ''));
   const lines = useProductionLines({ branchId: source?.branchId }, !!source);
-  const [lineId, setLineId] = useState('');
+  const [lineId, setLineId] = useState(last?.lineId ?? '');
   const [plannedDate, setPlannedDate] = useState(todayKey());
-  const [qty, setQty] = useState('');
+  const [qty, setQty] = useState(draft ? qtyInput(draft.quantity) : '');
   const [lotNo, setLotNo] = useState('');
   const [expiry, setExpiry] = useState('');
   const [note, setNote] = useState('');
@@ -263,7 +273,8 @@ function NewWorkOrderDialog({ scope, businessId, onClose }: { scope: StockScope;
         recipeId,
         sourceWarehouseId: sourceId,
         outputWarehouseId: outputId || null,
-        lineId: lineId || null,
+        // Son iş emrinden gelen hat arşivlenmiş olabilir.
+        lineId: lines.data && !lineOptions.some((l) => l.id === lineId) ? null : lineId || null,
         plannedDate,
         quantity,
         lotNo: lotNo.trim() || null,

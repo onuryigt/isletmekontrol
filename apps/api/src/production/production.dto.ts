@@ -203,6 +203,13 @@ export class MovePlanItemDto {
   @IsUUID() lineId!: string;
 }
 
+export class SuggestionsQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  /** Bugün dahil kaç günün ihtiyacı. */
+  @IsOptional() @Type(() => Number) @IsIn([1, 2, 3]) days?: number;
+}
+
 export class PlanQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsUUID() branchId?: string;
