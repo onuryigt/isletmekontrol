@@ -60,6 +60,7 @@ describe('serbest soruda okunacak raporun seçimi', () => {
     expect(text('Kadıköy için ne düşünüyorsun?')).toEqual(['kadikoy']);
     expect(text('Kasım ayında sence nasıldı?')).toEqual(['kasim']);
     expect(text('Moda geçen ay sence nasıldı?')).toEqual(['gecen ay moda']);
+    expect(text('Kadıköy geçen aya göre toparladı mı sence?')).toEqual(['kadikoy']);
     // Model aynı raporu şubeli de seçtiyse ya da soru bütün şubeleri de istiyorsa boş bırakılan bilerek boştur.
     expect(text('Kadıköy genel duruma göre nasıl?', '{"raporlar":[{"ad":"net_profit","sube":"Kadıköy"},{"ad":"net_profit"}]}')).toEqual(['Kadıköy', '']);
     expect(text('Kadıköy neden diğer şubelerin gerisinde?')).toEqual(['']);
