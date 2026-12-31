@@ -95,6 +95,13 @@ export class PayEstimateQueryDto {
 
 export class PayEstimatePersonQueryDto extends PayEstimateQueryDto {}
 
+export class AdvanceBasisQueryDto {
+  /** Avansın günü; ileri tarihse bugüne kadar hesaplanır. */
+  @IsOptional() @Matches(DAY_RE, { message: 'Tarih YYYY-AA-GG olmalı.' }) day?: string;
+  /** Düzeltilen kayıt: kendi tutarı alınan avanstan sayılmaz. */
+  @IsOptional() @IsUUID() exceptId?: string;
+}
+
 export class AccruePayEstimateDto {
   @IsOptional() @Matches(MONTH_RE, { message: 'month YYYY-AA olmalı.' }) month?: string;
   @IsOptional() @Matches(DAY_RE, { message: 'from YYYY-AA-GG olmalı.' }) from?: string;

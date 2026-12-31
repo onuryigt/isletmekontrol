@@ -10,10 +10,11 @@
  */
 import { t, type Lang } from '../i18n/dictionary';
 import { currentLanguage } from '../i18n/language';
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { localClock } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { RateBook } from '../payroll/cost';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -22,9 +23,10 @@ import { TimesheetService } from '../timesheet/timesheet.service';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { parseDay } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
+import { advanceBasis, monthStart, previousMonthEnd } from './advance-basis';
 import { accrualParts, ConditionsFor, defaultConditions, EstimateResult, estimatePerson, OVERTIME_MODE_LABEL, OvertimeMode } from './pay-estimate';
 import { MAX_STAFF_AMOUNT } from './staff-payments';
-import { AccruePayEstimateDto, PayEstimateQueryDto } from './staff-payments.dto';
+import { AccruePayEstimateDto, AdvanceBasisQueryDto, PayEstimateQueryDto } from './staff-payments.dto';
 import { ledgerFigures, PAYROLL_MANAGE, PAYROLL_VIEW, StaffExportFile } from './staff-payments.service';
 import { labelText } from '../i18n/label-text';
 
@@ -197,6 +199,45 @@ export class PayEstimatesService {
       person: row,
       entries: entries.map((e) => ({ ...e, entryDate: e.entryDate.toISOString().slice(0, 10) })),
     };
+  }
+
+  /**
+   * Avans dayanağı: kişinin çalıştığı işletmede bu ay (maaşı yazılmadıysa geçen
+   * ay da) tahmini hak ettiği ile aldığı. Yetkilinin göremediği şubedeki ya da
+   * öteki işletmedeki çalışma sayılamaz; o zaman `partial` döner.
+   */
+  async advance(access: Access, membershipId: string, q: AdvanceBasisQueryDto, now = new Date()) {
+    if (!access.has(PAYROLL_VIEW)) throw new ForbiddenException('Tahmini maaşı görme yetkiniz yok.');
+    if (q.day && !parseDay(q.day)) throw new BadRequestException('Tarih geçersiz.');
+    const where = await this.db.run(access, async (tx) => {
+      const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { units: { select: { businessId: true, branchId: true } } } });
+      if (!m) throw new NotFoundException('Kişi bulunamadı.');
+      const wp = expandUnits(m.units, await activeBranches(tx));
+      if (!coversPerson(access, PAYROLL_VIEW, wp)) throw new ForbiddenException('Bu kişinin ödemelerini görme yetkiniz yok.');
+      const seen = wp.branches.filter((b) => access.coversBranch(PAYROLL_VIEW, b));
+      const main = seen[0]?.businessId;
+      const business = main ? await tx.business.findUnique({ where: { id: main }, select: { timezone: true } }) : null;
+      return { businessId: main, timeZone: business?.timezone ?? 'Europe/Istanbul', partial: seen.length < wp.branches.length || seen.some((b) => b.businessId !== main) };
+    });
+    const today = localClock(now, where.timeZone).day;
+    const day = q.day && q.day < today ? q.day : today;
+    const end = previousMonthEnd(day);
+    const read = (from: string, to: string) => this.estimate(access, { from, to, businessId: where.businessId, membershipId }, now);
+    const [current, previous] = [await read(monthStart(day), day), await read(monthStart(end), end)];
+    const row = current.rows[0];
+    const payments = await this.db.run(access, (tx) =>
+      tx.staffLedgerEntry.findMany({
+        where: { membershipId, kind: 'PAYMENT', deletedAt: null, entryDate: { gte: dbDay(monthStart(end)) }, ...(q.exceptId ? { id: { not: q.exceptId } } : {}) },
+        select: { category: true, amount: true, entryDate: true, periodEnd: true },
+      }),
+    );
+    const iso = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
+    const basis = advanceBasis(
+      day,
+      { current: row?.totals.total ?? 0, previous: previous.rows[0]?.totals.total ?? 0 },
+      payments.map((p) => ({ category: p.category, amount: p.amount, day: iso(p.entryDate)!, periodEnd: iso(p.periodEnd) })),
+    );
+    return { day, priced: !!row?.rate, partial: where.partial, ...basis };
   }
 
   exportFile(r: Awaited<ReturnType<PayEstimatesService['summary']>>, format: 'csv' | 'xlsx', lang: Lang = 'tr'): StaffExportFile {
