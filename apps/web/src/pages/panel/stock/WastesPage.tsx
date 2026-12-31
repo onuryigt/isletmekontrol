@@ -34,6 +34,7 @@ import {
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 
+import { WasteWhyDialog } from './WasteWhyDialog';
 import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -423,6 +424,7 @@ export function StockWastesPage() {
   const [page, setPage] = usePage();
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<Waste | null>(null);
+  const [why, setWhy] = useState(false);
   const groupBy = (GROUPS.some((g) => g.key === groupRaw) ? groupRaw : 'reason') as WasteGroupBy;
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
   const validWarehouse = warehouses.some((w) => w.id === warehouseId) ? warehouseId : '';
@@ -498,6 +500,11 @@ export function StockWastesPage() {
               </>
             )}
           </Grid>
+          {data.seesCost && status !== 'CANCELLED' && (
+            <Button variant="outlined" onClick={() => setWhy(true)} sx={{ mb: 2, minHeight: 44 }}>
+              {t('Zayi neden değişti?')}
+            </Button>
+          )}
 
           {data.groups.length > 0 && (
             <Box sx={{ mb: 2 }}>
@@ -647,6 +654,7 @@ export function StockWastesPage() {
           )}
         </>
       )}
+      {why && <WasteWhyDialog filter={{ branchId: scope.branchId, warehouseId: validWarehouse, reasonId, q: q.trim(), from: range.from, to: range.to }} onClose={() => setWhy(false)} />}
       {adding && <WasteDialog scope={scope} selectedWarehouse={validWarehouse} onClose={() => setAdding(false)} />}
       {current && data && <WasteDetailDialog waste={current} seesCost={data.seesCost} onClose={() => setOpen(null)} />}
     </>
