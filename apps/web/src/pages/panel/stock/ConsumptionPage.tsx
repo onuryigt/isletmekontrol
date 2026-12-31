@@ -39,6 +39,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
 import { countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useConsumption, useConsumptionBreakdown, type UsagePeriod, usagePeriodStarts, type UsageReport, useSaleSettings, useUsage } from '../../../lib/stock2';
+import { UsageWhyDialog } from './UsageWhyDialog';
 import { BranchSelect, ExportButtons, Filters, Money, numCell, RangeFields, SearchField, SortCell, sortRows, useSort, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
 import { dateFormat, t as translate, tx } from '../../../i18n';
 
@@ -237,6 +238,8 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
   const [details, setDetails] = useState<string | null>(null);
   const supported = d?.periodExport === true && can(access.data, 'STOCK_VIEW') && !report.isError;
   const exportPath = '/stock/usage/export' + stockQs({ ...filter, period, measure });
+  const [why, setWhy] = useState<string | null>(null);
+  const canWhy = d?.why === true && can(access.data, 'STOCK_VIEW') && !report.isError;
   const [counting, setCounting] = useState<{ productId: string; productName: string } | null>(null);
   const flagged = d?.items.filter((r) => r.overThreshold).length ?? 0;
   return (
@@ -261,6 +264,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
         </TextField>
         {supported && <ExportButtons key={exportPath} name="tuketim" path={exportPath} disabled={!d?.items.length || report.isFetching} />}
       </Stack>
+      {canWhy && why && <UsageWhyDialog productId={why} filter={{ from: filter.from, to: filter.to, branchId: filter.branchId, warehouseId: filter.warehouseId }} onClose={() => setWhy(null)} />}
       {supported && details && <Breakdown id={details} filter={filter} close={() => setDetails(null)} />}
       {d && d.threshold != null && flagged > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -362,6 +366,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
                         {r.deviation === null ? '–' : `%${r.deviation}`}
                       </TableCell>
                       <TableCell>
+                        {canWhy && <Button size="small" onClick={() => setWhy(r.productId)} aria-label={translate('{urun} kullanımı neden değişti?', { urun: r.productName })}>{translate('Neden değişti?')}</Button>}
                         {supported && <Button size="small" onClick={() => setDetails(r.productId)}>{translate('Reçetelerde kullanım')}</Button>}
                         {r.overThreshold && (
                           <Stack direction="row" spacing={1}>

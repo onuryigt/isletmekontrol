@@ -18,6 +18,8 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { buildTimeline, DEFAULT_DAYS, IN_KEYS, IN_LABELS, MAX_PERIODS, OUT_KEYS, OUT_LABELS, TimelinePeriod } from './stock-timeline';
 import { loadRecipeData } from './stock-recipe-data';
 import { breakdownGroups, distribute, productNames, soldWithoutRecipe } from './stock-breakdown';
+import { previousRange } from '../network/network.logic';
+import { usageWhy, type UsageSide } from './usage-why';
 import { BreakdownQueryDto, TimelineQueryDto } from './stock-timeline.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -72,6 +74,59 @@ export class StockTimelineService {
         /** Reçetesi sonradan değiştiği ya da fişi silindiği için ürüne bağlanamayan düşüm. */
         unmatched: { quantity: unmatched.quantity / 10_000, value: seesCost ? unmatched.value : null, receipts: unmatched.receipts, share: share(unmatched.quantity) },
         withoutRecipe: { count: without.length, quantity: Math.round(without.reduce((s, r) => s + r.quantity, 0) * 1000) / 1000, items: without.slice(0, 200) },
+      };
+    }, { snapshot: true, timeoutMs: 30_000 });
+  }
+
+  /**
+   * Gerçek kullanım (satış düşümü + zayi + sayım farkı) neden değişti: dönem,
+   * hemen önceki eşit uzunluktaki dönemle kıyaslanır. Toplamlar kullanım
+   * raporundaki (`GET /stock/usage`) satırla aynıdır.
+   */
+  usageWhy(access: Access, productId: string, q: BreakdownQueryDto) {
+    requireAny(access, STOCK_READERS);
+    return this.db.run(access, async (tx) => {
+      const { product, branches, warehouses, seesCost } = await this.scope(tx, access, productId, q);
+      const range = resolveRange(q.from, q.to, stockReportDay(branches), 30, 731);
+      const previous = previousRange(range.fromDay, range.toDay);
+      const data = await loadRecipeData(tx, product.businessId);
+      const warehouseIds = warehouses.map((w) => w.id);
+      const read = async (from: Date, to: Date): Promise<UsageSide & { value: number }> => {
+        const { rows, unmatched } = distribute(await breakdownGroups(tx, product.id, warehouseIds, from, to), data, product.id);
+        const other = await tx.$queryRaw<{ waste: Prisma.Decimal | null; count: Prisma.Decimal | null; value: Prisma.Decimal | null }[]>(Prisma.sql`
+          SELECT -SUM(m."quantity") FILTER (WHERE m."type" IN ('WASTE', 'WASTE_REVERSAL')) AS waste,
+                 -SUM(m."quantity") FILTER (WHERE m."type" = 'COUNT_CORRECTION') AS count,
+                 -SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value
+          FROM "stock_movements" m
+          WHERE m."product_id" = ${product.id}::uuid AND m."warehouse_id" = ANY(${warehouseIds}::uuid[]) AND m."business_date" BETWEEN ${from} AND ${to}
+            AND m."type" IN ('SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'COUNT_CORRECTION')`);
+        const milli = (n: Prisma.Decimal | null) => Math.round(Number(n ?? 0) * 10_000);
+        return { products: rows.map((r) => ({ key: r.productKey, soldQuantity: r.soldQuantity, quantity: r.quantity })), unmatched: unmatched.quantity, waste: milli(other[0].waste), count: milli(other[0].count), value: Math.round(Number(other[0].value ?? 0)) };
+      };
+      const day = (d: string) => new Date(`${d}T00:00:00.000Z`);
+      const before = await read(day(previous.from), day(previous.to));
+      const after = await read(range.from, range.to);
+      const why = usageWhy(before, after);
+      const names = await productNames(tx, product.businessId, why.items.map((i) => i.key), data);
+      const settings = await tx.stockSettings.findUnique({ where: { businessId: product.businessId }, select: { deductSince: true } });
+      const since = settings?.deductSince?.toISOString().slice(0, 10) ?? null;
+      const qty = (n: number) => n / 10_000;
+      const all = <K extends string>(o: Record<K, number>) => Object.fromEntries(Object.entries<number>(o).map(([k, v]) => [k, qty(v)])) as Record<K, number>;
+      const sold = (s: { soldQuantity: number; quantity: number }) => ({ soldQuantity: Math.round(s.soldQuantity * 1000) / 1000, quantity: qty(s.quantity) });
+      return {
+        product: { id: product.id, name: product.name, code: product.code, unit: (await unitMap(tx)).get(product.unitId)?.abbreviation ?? '' },
+        from: range.fromDay,
+        to: range.toDay,
+        previous,
+        seesCost,
+        before: { ...all(why.before), value: seesCost ? before.value : null },
+        after: { ...all(why.after), value: seesCost ? after.value : null },
+        diff: qty(why.diff),
+        effects: all(why.effects),
+        items: why.items.map((i) => ({ key: i.key, name: names.get(i.key) ?? i.key, before: sold(i.before), after: sold(i.after), diff: qty(i.diff), soldEffect: qty(i.soldEffect), perItemEffect: qty(i.perItemEffect) })),
+        rest: { count: why.rest.count, diff: qty(why.rest.diff) },
+        /** Satıştan düşüm önceki dönem başladıktan sonra açıldıysa o gün: önceki dönem eksik sayılmıştır. */
+        deductSince: since && since > previous.from && since <= range.toDay ? since : null,
       };
     }, { snapshot: true, timeoutMs: 30_000 });
   }

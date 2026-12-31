@@ -30,6 +30,12 @@ export class StockTimelineController {
     return this.timelines.breakdown(access, id, q);
   }
 
+  /** Malzemenin gerçek kullanımı önceki eşit döneme göre neden değişti. */
+  @Get('products/:id/usage-why')
+  usageWhy(@CurrentAccess() access: Access, @Param('id', new ParseUUIDPipe()) id: string, @Query() q: BreakdownQueryDto) {
+    return this.timelines.usageWhy(access, id, q);
+  }
+
   @Get('products/:id/timeline/export')
   async export(@CurrentAccess() access: Access, @Param('id', new ParseUUIDPipe()) id: string, @Query() q: TimelineQueryDto, @Res() res: Response) {
     const file = await this.timelines.export(access, id, q, await requestLanguage());

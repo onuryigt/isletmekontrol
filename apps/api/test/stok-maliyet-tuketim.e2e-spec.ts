@@ -146,6 +146,47 @@ describe('stok: fiyat önerisi, maliyet düzeltme ve tüketim', () => {
     expect(r.items).toMatchObject([{ name: 'Tozlu', quantity: -0.3, soldQuantity: -3 }]);
   });
 
+  it('kullanım neden değişti: satılan adet, bir adetteki miktar, zayi ve sayım farkı; toplam kullanım raporuyla aynı', async () => {
+    const krema = await card('Krema');
+    await entry(krema, 2_000, istDay(12));
+    const pasta = await recipe('Kremalı', [line(krema, 100)], { productKey: 'n:kremalı' });
+    await recipe('Ekler', [line(krema, 50)], { productKey: 'n:ekler' });
+    await sell([['Kremalı', 2]], { daysAgo: 5 });
+    await api().put(`/stock/recipes/${pasta.id}`).send({ lines: [line(krema, 150)] }).expect(200);
+    await sell([['Kremalı', 3]], { daysAgo: 1 });
+    await sell([['Ekler', 4]], { daysAgo: 1 });
+    const move = (type: string, quantity: number, day: string) => k.db.query(`INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, entered_quantity, entered_unit_id, unit_cost, balance_after, business_date, source_type, created_by_name)
+      SELECT gen_random_uuid(), account_id, business_id, branch_id, warehouse_id, product_id, $3::"StockMovementType", $4, abs($4::numeric), entered_unit_id, 2000, 100, $2::date, 'COUNT', 'Deneme' FROM stock_movements WHERE product_id = $1 LIMIT 1`, [krema, day, type, quantity]);
+    await move('WASTE', -0.3, istDay(1));
+    await move('COUNT_CORRECTION', 0.1, istDay(4));
+    const range = { from: istDay(2), to: istDay(0) };
+    const path = `/stock/products/${krema}/usage-why`;
+    const r = await get(path, range);
+    expect(r).toMatchObject({ product: { name: 'Krema', unit: 'kg' }, ...range, previous: { from: istDay(5), to: istDay(3) }, seesCost: true, deductSince: null });
+    // Önce: 2 × 100 g satış − 100 g sayım fazlası. Şimdi: 3 × 150 g + 4 × 50 g + 300 g zayi.
+    expect(r.before).toEqual({ recipe: 0.2, waste: 0, count: -0.1, actual: 0.1, value: 200 });
+    expect(r.after).toEqual({ recipe: 0.65, waste: 0.3, count: 0, actual: 0.95, value: 1_900 });
+    expect(r.diff).toBe(0.85);
+    expect(r.effects).toEqual({ sold: 0.3, perItem: 0.15, unmatched: 0, waste: 0.3, count: 0.1 });
+    expect(r.items).toEqual([
+      { key: 'n:kremalı', name: 'Kremalı', before: { soldQuantity: 2, quantity: 0.2 }, after: { soldQuantity: 3, quantity: 0.45 }, diff: 0.25, soldEffect: 0.1, perItemEffect: 0.15 },
+      { key: 'n:ekler', name: 'Ekler', before: { soldQuantity: 0, quantity: 0 }, after: { soldQuantity: 4, quantity: 0.2 }, diff: 0.2, soldEffect: 0.2, perItemEffect: 0 },
+    ]);
+    const usage = await get('/stock/usage', { businessId: A.businessId, ...range });
+    expect(usage.why).toBe(true);
+    expect(usage.items.find((i: Row) => i.productId === krema)).toMatchObject({ recipe: r.after.recipe, waste: r.after.waste, count: r.after.count, actual: r.after.actual, actualValue: r.after.value });
+    // Satıştan düşüm yeni açıldıysa önceki dönem eksiktir; bu yazar.
+    await k.db.query('UPDATE stock_settings SET deduct_since = $2::date WHERE business_id = $1', [A.businessId, istDay(4)]);
+    expect((await get(path, range)).deductSince).toBe(istDay(4));
+    await k.db.query('UPDATE stock_settings SET deduct_since = NULL WHERE business_id = $1', [A.businessId]);
+    // Şube kapsamı ve yetki.
+    expect((await get(path, range, who.branchManager)).after.actual).toBe(0);
+    await api(who.branchManager).get(path).query({ ...range, branchId: A.branchId }).expect(403);
+    await api(who.nobody).get(path).query(range).expect(403);
+    await foreign().get(path).query(range).expect(404);
+    await api().get(path).query({ from: range.to, to: range.from }).expect(400);
+  });
+
   it('sayım fazlası dosyada sayı olarak yazılır, metne dönmez', async () => {
     const susam = await card('Susam');
     await entry(susam, 2_000, istDay(4));
