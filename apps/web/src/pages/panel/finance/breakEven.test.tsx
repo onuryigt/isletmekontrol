@@ -20,11 +20,11 @@ const report = (over: object = {}) => ({
   ], ...over,
 });
 
-const start = async (body: unknown) => {
+const start = async (body: unknown, url = '/panel/finans/raporlar') => {
   const user = userEvent.setup({ delay: null });
   const a = ownerAccess();
   const access = { ...a, permissions: { ...a.permissions, FINANCE_VIEW: 'ACCOUNT' }, modules: { FINANCE: true } } as MyAccess;
-  const { api } = renderApp('/panel/finans/raporlar', {
+  const { api } = renderApp(url, {
     token: 'tok', accountId: ACCOUNT_ID,
     routes: {
       ...signedInRoutes(access),
@@ -35,7 +35,7 @@ const start = async (body: unknown) => {
       'PATCH /finance/categories/dolap': {},
     },
   });
-  await user.click(await screen.findByRole('tab', { name: 'Tahmini kâr' }));
+  if (!url.includes('?')) await user.click(await screen.findByRole('tab', { name: 'Tahmini kâr' }));
   return { user, api, card: within(await screen.findByRole('region', { name: 'Başabaş ciro' })) };
 };
 
@@ -86,4 +86,9 @@ it('veri yetmiyorsa sayı yerine neyin eksik olduğunu söyler', async () => {
   expect(card.getByText(/ciroyla artan bir gider girilmemiş/)).toBeInTheDocument();
   expect(card.getByRole('link', { name: 'Gider gir' })).toHaveAttribute('href', '/panel/finans/giderler');
   expect(card.queryByRole('progressbar')).toBeNull();
+});
+
+it('ana sayfadan gelen bağlantı kâr sekmesini açar', async () => {
+  await start(report(), '/panel/finans/raporlar?sekme=kar');
+  expect(screen.getByRole('tab', { name: 'Tahmini kâr' })).toHaveAttribute('aria-selected', 'true');
 });

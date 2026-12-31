@@ -20,7 +20,7 @@
 
 **Gider türünün davranışı:** kira, elektrik, internet, personel, bakım, reklam ve muhasebe türleri `FIXED`, ötekiler ve işletmenin kendi türleri `VARIABLE` başlar. `PATCH /finance/categories/:id { costBehavior }` ile değişir (`FINANCE_MANAGE`), işlem kaydına yazılır; işletmenin bütün şubelerinde geçerlidir ve kâr raporunu değiştirmez.
 
-**Ekran:** Gider ve kasa raporları, Tahmini kâr sekmesi. "Nasıl hesaplandı?" dökümü ve tür seçimini açar.
+**Ekran:** Gider ve kasa raporları, Tahmini kâr sekmesi. "Nasıl hesaplandı?" dökümü ve tür seçimini açar. Ana sayfada, bugün seçiliyken, "Bu ayın masrafı" satırı aynı yanıtı gösterir (yarım saatte bir istenir, `OK` dışında görünmez) ve `?sekme=kar` ile bu sekmeyi açar.
 
 **Sınır:** tahmindir. Girilmeyen gider hesapta yoktur; diğer ödeme ve tahsilatlar, vergi ve amortisman girmez.
 
