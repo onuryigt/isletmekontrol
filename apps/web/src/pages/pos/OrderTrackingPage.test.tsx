@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { OrderTrackingPage } from './OrderTrackingPage';
@@ -76,6 +76,20 @@ it('ödenen fişi kişisel alanlar olmadan açar, iade için yeniler ve kodsuz y
     expect((await screen.findByText('İade edilen')).parentElement).toHaveTextContent(/15[,.]00/);
     expect(fetch).toHaveBeenCalledTimes(2);
   } finally { history.replaceState(null, '', url); }
+});
+
+it('kısmen ödenen açık hesapta kalan tutarı yazar; ödenmiş ya da hiç ödenmemiş hesapta yazmaz', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...bill, status: 'OPEN', closedAt: null, paidTotal: 2500 }))
+    .mockResolvedValueOnce(Response.json({ ...bill, status: 'OPEN', closedAt: null, payments: [], paidTotal: 0 }))
+    .mockResolvedValueOnce(Response.json(bill));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  expect((await screen.findByText('Kalan')).parentElement).toHaveTextContent(/74[,.]00/);
+  for (const paid of [/^Ödenen.*0[,.]00/, /99[,.]00/]) {
+    fireEvent.click(screen.getByText('Fişi yenile'));
+    await waitFor(() => expect(screen.getByText('Ödenen').parentElement).toHaveTextContent(paid));
+    expect(screen.queryByText('Kalan')).toBeNull();
+  }
 });
 
 it.each([Response.json({}, { status: 500 }), Response.json({ ...bill, fiscal: true }),
@@ -169,4 +183,30 @@ it('geçersiz bileşen miktarını tek adet gibi göstermez', async () => {
   await screen.findByText(/Durum güncellenemedi|Mali değeri yoktur/);
   expect(screen.queryByText('Yazdır / PDF kaydet')).toBeNull();
   expect(screen.getByText('Yenile')).toBeVisible();
+});
+
+const phone = (tag: string) => { const spy = vi.spyOn(navigator, 'languages', 'get').mockReturnValue([tag]); return () => spy.mockRestore(); };
+
+it('dijital fiş ve takip misafirin telefonunun dilinde açılır; ürün adı ve tutar değişmez', async () => {
+  const done = phone('de-DE');
+  try {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(bill)).mockResolvedValueOnce(Response.json({ status: 'PREPARING' })));
+    open();
+    expect(await screen.findByText('Kein Steuerbeleg')).toBeVisible();
+    expect(document.body).toHaveTextContent(/Digitaler Beleg · Bezahlt/);
+    expect(document.body).toHaveTextContent(/Beleg Nr\. 42.*Tatlı.*Aufs Haus.*MwSt\. 10 %.*Bar/);
+    expect(document.body).not.toHaveTextContent(/Dijital|Adisyon|Ödenen|Nakit|Matrah|Kapanış/);
+    fireEvent.click(screen.getByRole('button', { name: 'Bestellstatus' }));
+    expect(await screen.findByText('Ihre Bestellung wird zubereitet')).toBeVisible();
+  } finally { done(); }
+});
+
+it('Arapça telefonda sayfa sağdan sola akar, geçersiz bağlantı kendi dilinde yazar', () => {
+  const done = phone('ar');
+  try {
+    open('bozuk');
+    expect(screen.getByRole('main')).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByRole('main')).toHaveAttribute('lang', 'ar');
+    expect(screen.getByRole('alert')).toHaveTextContent('رابط');
+  } finally { done(); }
 });

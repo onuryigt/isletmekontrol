@@ -25,8 +25,12 @@ export function ticketToken(ticketId: string, now = Date.now()) {
   return until + '.' + sign('ticket:' + ticketId + ':' + until);
 }
 export function validTicketToken(ticketId: string, token: string, now = Date.now()) {
+  return Number(token.split('.')[0]) > now && ticketTokenOf(ticketId, token);
+}
+/** Belge bu adisyonun mu? Süresi geçmiş olabilir: hesabını soran misafirin sayfası yemek boyunca açık kalır. */
+export function ticketTokenOf(ticketId: string, token: string) {
   const until = Number(token.split('.')[0]);
-  if (!Number.isSafeInteger(until) || until <= now) return false;
+  if (!Number.isSafeInteger(until)) return false;
   const expected = Buffer.from(ticketToken(ticketId, until - 15 * 60000));
   return expected.length === Buffer.byteLength(token) && timingSafeEqual(expected, Buffer.from(token));
 }

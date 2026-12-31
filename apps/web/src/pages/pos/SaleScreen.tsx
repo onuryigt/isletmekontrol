@@ -17,7 +17,7 @@ import { FiscalBadge, FiscalTools } from './FiscalTools';
 import { useMediaQuery } from '@mui/material';
 import { TerminalTools, type Tool } from './TerminalTools';
 import { SaleScanner, useMarketScan } from './SaleScanner';
-import { localize, useLanguage } from './terminalLanguage';
+import { localize, useLanguage, useSharedText } from './terminalLanguage';
 import AddIcon from '@mui/icons-material/Add';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
@@ -41,7 +41,7 @@ import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import type { StockOutReason } from '../../lib/stockOutReasons';
-import { useLease } from './useLease';
+import { lockedReason, useLease } from './useLease';
 import {
   defaultOptionSelection,
   itemGroups,
@@ -83,6 +83,9 @@ import { usePayments } from './payment/usePayments';
 import { isRetryable, canReadSnapshot, conflictTicket, newOpId, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
+import { branchClock } from './saleHours';
+import { saleSuggestions } from './saleSuggestions';
+import { addRound, lastRound } from './repeatRound';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
 import { OpsRetry } from './OpsRetry';
@@ -219,6 +222,7 @@ export function SaleScreen({
   const sendHintId = useId();
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
+  const shared = useSharedText();
   const items = useMemo(() => {
     const list = localize(pkg?.items ?? [], language).map((item) =>
       localizeSlots(item.isPackage ? { ...item, saleUnit: 'PIECE' as const } : item, language));
@@ -593,6 +597,9 @@ export function SaleScreen({
     return m;
   }, [lines]);
 
+  const suggestedFor = lines.find(l => l.id === selectedLineId)?.menuItemId;
+  const suggestions = saleSuggestions(suggestedFor ? itemMap.get(suggestedFor) : undefined, itemMap, inTicket, branchClock(pkg?.terminal?.timezone, new Date()), nav.hidden);
+
   // Seçili kalem silinince seçim düşer.
   useEffect(() => {
     if (selectedLineId && !lines.some((l) => l.id === selectedLineId)) setSelectedLineId(null);
@@ -818,7 +825,7 @@ export function SaleScreen({
   onResultRef.current = (cmd, res) => {
     opsRef.current?.onResult(cmd, res);
     // k5-kapanis (9): sunucu kapsam dışı hazır notu ayıkladıysa kısa bilgi.
-    const dropped = droppedNotesText(res.droppedNotes);
+    const dropped = droppedNotesText(res.droppedNotes, shared);
     if (dropped) setNotice({ severity: 'info', text: dropped });
     if (cmd.type !== 'ADD_ITEM' || !res.campaignChoices?.length || !opsRef.current?.available) return;
     const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || tr('Ürün', 'Product');
@@ -1045,6 +1052,24 @@ export function SaleScreen({
     },
     [send, failOrPrice, openChoice, takeMultiplier, selectAdded, readOnly, priceScope],
   );
+
+  // Bir tur daha: masaya en son gönderilen ürünler sırayla sepete eklenir.
+  const round = ticket.server?.tableId ? lastRound(lines, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden) : null;
+  const repeating = useRef(false);
+  const repeatRound = async () => {
+    if (!round || readOnly || repeating.current) return;
+    repeating.current = true;
+    try {
+      // Adisyonun kendisiyle ilgili ret (kilit, kapanma, değişiklik) kalan ürünlerde de aynı olur: orada durulur.
+      const { missing, reason } = await addRound(round, send, (e) => [400, 404, 409, 422].includes(e.status) && !lockedReason(e) && !conflictTicket(e) &&
+        !['POS_LEASE_CHANGED', 'POS_CLOSED_ELSEWHERE', 'POS_ORDER_NOT_SAVED'].includes(e.code ?? ''));
+      if (missing.length) setNotice({ severity: 'warning', text: tr('Eklenemedi: {items}. Gerekirse menüden ekleyin.', 'Not added: {items}. Add them from the menu if needed.', { items: missing.join(', ') }) + (reason ? ' ' + posPhrase(reason.message, tr) : '') });
+    } catch (err) {
+      fail(err);
+    } finally {
+      repeating.current = false;
+    }
+  };
 
   const submitKg = useCallback(
     async (q: number, measuredKg?: number) => {
@@ -2384,6 +2409,12 @@ export function SaleScreen({
           unitOf={unitOf}
           onEditQuantity={editKg}
           onPay={quickPay}
+          suggestions={suggestions}
+          onSuggest={addItem}
+          round={round?.text}
+          onRepeatRound={() => void repeatRound()}
+          payButtons={payments.ticketButtons}
+          onPayButton={button => { if (!payGate()) return; if (held) setWaiting(true); else payments.startButton(button); }}
           packageAction={ticket.server && (ticket.server.customerLabel || ticket.server.lines.some(l => l.packageGrantId)) &&
             <Button disabled={readOnly || orderBlocked} sx={{ minHeight: 44 }} onClick={() => setPackageOpen(true)}>
               {tr('Ürün paketleri', 'Product packages')}

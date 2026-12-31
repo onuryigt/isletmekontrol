@@ -106,6 +106,8 @@ export interface PosSettingsValues {
   // POS-5 (eski sunucuda yok: varsayılanlar geçer)
   /** Kalan sıfırlanınca adisyon kendiliğinden kapanır; kapalıysa "Adisyonu kapat". */
   autoCloseOnPaid: boolean;
+  /** Nakit penceresinde hazır tutara dokununca ödeme alınır. */
+  cashQuickPay: boolean;
   /** Adisyonda hızlı ödeme düğmeleri (tek dokunuşla kalanın tamamı). */
   fastPayment: boolean;
   /** Ödeme ekranında tutar alanı: kalan tutarla dolu ya da boş. */
@@ -150,12 +152,14 @@ export interface PayButton {
   steps: PayStep[];
   color?: string;
   wide?: boolean;
+  /** Satış ekranında, adisyonun altında da görünür. */
+  onTicket?: boolean;
   /** Yalnız bu kasalarda ve rollerde görünür; yoksa hepsinde. */
   terminalIds?: string[];
   roleIds?: string[];
 }
 /** Düğmenin gösterileceği yerler; sunucu yollamıyorsa seçenekler çizilmez. */
-export interface PayButtonFor { terminals: { id: string; name: string; branchName: string }[]; roles: { id: string; name: string }[] }
+export interface PayButtonFor { terminals: { id: string; name: string; branchName: string }[]; roles: { id: string; name: string }[]; onTicket?: boolean }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
@@ -211,6 +215,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnDiscount: false,
   noteOnPriceChange: false,
   autoCloseOnPaid: true,
+  cashQuickPay: false,
   fastPayment: true,
   defaultPaymentAmount: 'REMAINING',
   mobileTips: false,
@@ -291,6 +296,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'autoCloseOnPaid', label: tx('Ödeme tamamlanınca adisyonu kapat'), hint: tx('Kapalıysa kalan sıfırlansa da adisyon açık kalır; "Adisyonu kapat" ile kapanır. Kapanış her durumda tutar eşitliği ister.'), group: tx('Ödeme') },
   { key: 'confirmPayment', label: tx('Ödemeden önce onay sor'), hint: tx('Ödeme düğmesinden sonra "Emin misiniz?" sorulur.'), group: tx('Ödeme') },
   { key: 'fastPayment', label: tx('Hızlı ödeme düğmeleri'), hint: tx('Adisyonda hızlı ödeme işaretli yöntemlerle tek dokunuşla kalanın tamamı alınır.'), group: tx('Ödeme') },
+  { key: 'cashQuickPay', label: tx('Hazır nakit tutarına dokununca ödemeyi al'), hint: tx('Nakit penceresinde ₺100, ₺200 gibi düğmeye dokunmak yeter; para üstü ödeme alınınca yazar. Zorunlu not ve nakit sınırı yine sorulur.'), group: tx('Ödeme') },
   { key: 'defaultPaymentAmount', label: tx('Ödeme tutarının başlangıcı'), hint: tx('Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.'), group: tx('Ödeme') },
   { key: 'breakQr', label: tx('Satış terminalinde mola QR kodu'), hint: tx('PIN ve mesai ekranında mola kodu gösterilir. Personel uygulamasındaki mola hakkı değişmez.'), group: tx('Cihaz') },
   { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır.'), group: tx('Ödeme') },

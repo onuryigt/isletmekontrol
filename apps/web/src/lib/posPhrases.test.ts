@@ -1,3 +1,5 @@
+import { relayedError } from '../pages/pos/offline/sync';
+import { describeHubPrint } from '../pages/pos/offline/hub/link';
 import { expect, it } from 'vitest';
 
 import { POS_PHRASES, posPhrase } from './posPhrases';
@@ -42,7 +44,49 @@ it('cümledeki işlem ve neden de çevrilir, kişi ve masa adı çevrilmez', () 
   expect(posPhrase('müşteri · 40,00 ₺ için iade kayıtlı. İkinci kez para vermeyin.', english)).toBe('müşteri · a refund of 40,00 ₺ is recorded. Do not pay out a second time.');
 });
 
+it('ayıklanan hazır notun bilgisi terminalin dilinde; not ve ürün adı değişmez', () => {
+  expect(posPhrase('"Az şekerli" notu Ayran için geçerli değil, çıkarıldı.', english)).toBe('The note "Az şekerli" does not apply to Ayran and was removed.');
+});
+
 it('bağlantı hatasının iki cümlesi de çevrilir', () => {
   expect(posPhrase('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.', english)).toBe('The server could not be reached. Check your internet connection and try again.');
   expect(posPhrase('Sunucuya ulaşılamadı. Lütfen tekrar deneyin.', english)).toBe('The server could not be reached. Please try again.');
+});
+
+const sources = import.meta.glob(['../pages/pos/offline/**/*.ts', '../pages/pos/useTicket.ts', '!../pages/pos/offline/**/*.test.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const MONEY = /para almayın|para almadan|kart çekmeyin|yeniden çekmeyin|ödeme alınıyor|ikinci kez|tahsil etmeyin/i;
+
+it('kasanın kendi ürettiği para uyarılarının hepsi çevrilir', () => {
+  const missing: string[] = [];
+  for (const [name, code] of Object.entries(sources)) {
+    const plain = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    for (const m of plain.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) {
+      const text = m[1].trim();
+      // {değer} taşıyanlar kendi İngilizcesiyle birlikte yazılır.
+      if (!MONEY.test(text) || text.includes('{') || posPhrase(text.replace(/^· /, 'x · '), english) !== text.replace(/^· /, 'x · ')) continue;
+      const after = plain.slice(m.index + m[0].length, m.index + m[0].length + 40);
+      if (/^,\s*(en: |')/.test(after)) continue;
+      missing.push(name.split('/').pop() + ': ' + text);
+    }
+  }
+  expect(missing.join('\n')).toBe('');
+});
+
+it('başka kasanın adı uyarının içinde kalır', () => {
+  expect(posPhrase('Başka kasada (Kasa 2) ödeme alınıyor olabilir. Önce oraya sorun.', english)).toBe('Another till (Kasa 2) may be taking a payment. Ask there first.');
+  expect(posPhrase('Ödeme belirsiz. Tekrar para almayın.', english)).toBe('Payment uncertain. Do not collect again.');
+  expect(posPhrase('PIN hatalı. 3 deneme hakkınız kaldı.', english)).toBe('Wrong PIN. 3 attempts left.');
+  expect(posPhrase('En az 2 kişiye bölünür.', english)).toBe('Split between at least 2 people.');
+});
+
+it('başka kasadan aktarılan işlemin ve ana kasadaki fişin uyarıları nedeniyle birlikte çevrilir', () => {
+  const t = (_: string, en: string, v: Record<string, unknown> = {}) => en.replace(/\{(\w+)\}/g, (_m, k) => String(v[k]));
+  const hata = relayedError({ status: 403, code: 'HUB_ONLINE_ONLY', message: '' }, { staffName: 'Ayşe' }).message;
+  expect(posPhrase(hata, t)).toBe('An operation from another till (Ayşe) could not be sent to the cloud: this operation cannot be passed through the main till.');
+  const text = (r: object) => posPhrase(describeHubPrint({ by: 'hub', done: true, marks: [], missed: [], ...r })!.text, t);
+  expect(text({ missed: [{ station: 'Izgara', reason: 'FAILED' }] })).toBe('Kitchen slip (main till): Izgara could not print; this slip prints once online.');
+  expect(text({ missed: [{ station: 'Izgara', reason: 'NO_KIT' }] })).not.toMatch(/[ğışç]/);
+  expect(text({ kitchenCheck: true, missed: [{ station: 'Bar', reason: 'FAILED' }] })).toBe('Kitchen slip (main till): The kitchen slip status is uncertain. Check in the kitchen before sending again. Bar could not print; this slip prints once online.');
+  expect(posPhrase('Mutfak fişi · Masa 4 (Ayşe): Izgara basılamadı; bu fiş internet gelince basılacak.', t)).toBe('Kitchen slip · Masa 4 (Ayşe): Izgara could not print; this slip prints once online.');
+  expect(text({ unsure: true })).toBe('Kitchen slip unclear: the main till closed while printing. Check in the kitchen.');
 });

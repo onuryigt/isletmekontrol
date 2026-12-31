@@ -197,3 +197,5 @@
 20270301286400_gelir_merkezi_kdv 1f8f8ea4d1ac8a73c690a0da3c5981dcfce5d9f62137aeb8a142d9a403f7e72c
 # Ürün ile seçim grubu bağına boş diziyle gelen bir sütun (grubun sorulmadığı şubeler); eski sürüm okumaz ve yazmaz.
 20270301286500_secim_grubu_sube 5fd3e5dd126aeeb9b158f875aec955b6b513e71401d48cdac3f0e044aa133037
+# Masa çağrısına iki boş sütun (hesabı nasıl ödeyecek, kaç kişi); eski sürüm okumaz ve yazmaz.
+20270301286600_cagri_odeme_secimi cc9e9bc1c52ed9754120c0f6650a581ae77f39b94e44078b0feb656f77942234

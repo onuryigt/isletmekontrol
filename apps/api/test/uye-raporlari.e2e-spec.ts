@@ -140,6 +140,13 @@ describe('Üye raporları ve sadakat kayıtları', () => {
         expect([r.earned, r.redeemed, r.adjusted, r.expired]).toEqual([sum('EARN'), sum('REDEEM') ? -sum('REDEEM') : 0, sum('ADJUST'), sum('EXPIRE') ? -sum('EXPIRE') : 0]);
         expect(r.earned - r.redeemed + r.adjusted - r.expired).toBe(live.reduce((n: number, t: any) => n + t.points, 0));
       }
+      // Hareket listesi üye adıyla da aranır; üyenin kendi listesiyle aynı satırlar gelir.
+      const moves = async (query: object) => (await api(a).get('/loyalty/transactions').query({ businessId: a.businessId, ...period, ...query }).expect(200)).body;
+      const mine = await moves({ memberId: spender.id });
+      const found = await moves({ q: 'COK HARC' });
+      expect(found.total).toBeGreaterThan(0);
+      expect(found.items.map((t: any) => t.id)).toEqual(mine.items.map((t: any) => t.id));
+      expect((await moves({ q: 'yok böyle biri' })).total).toBe(0);
       expect(all.totals).toMatchObject({ earned: earned.reduce((n: number, v: number) => n + v, 0), redeemed: 5_000 });
     });
 

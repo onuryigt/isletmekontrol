@@ -1,4 +1,4 @@
-import { businessToken, readBusiness, checkLocation, kitchenOpen, menuPdf, menuToken, readToken, ticketToken, validTicketToken } from './menu';
+import { businessToken, readBusiness, checkLocation, kitchenOpen, menuPdf, menuToken, readToken, ticketToken, ticketTokenOf, validTicketToken } from './menu';
 
 describe('Masa menüsü', () => {
   const before = process.env.JWT_SECRET;
@@ -22,6 +22,10 @@ describe('Masa menüsü', () => {
     expect(validTicketToken('masa-1', token, 1001)).toBe(true);
     expect(validTicketToken('masa-2', token, 1001)).toBe(false);
     expect(validTicketToken('masa-1', token, 901000)).toBe(false);
+    // Hesabını soran misafirin sayfası yemek boyunca açık kalır: süre bitse de belge aynı adisyonundur.
+    expect(ticketTokenOf('masa-1', token)).toBe(true);
+    expect(ticketTokenOf('masa-2', token)).toBe(false);
+    expect(ticketTokenOf('masa-1', 'x.y')).toBe(false);
   });
   it('mutfak ve haftalık çalışma aralıkları gece yarısında da birlikte uygulanır', () => {
     const at = new Date('2027-01-11T21:30:00Z');

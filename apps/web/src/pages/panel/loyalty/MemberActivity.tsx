@@ -18,10 +18,10 @@ const rights = (n: number) => signed(n, (x) => t('{n} hak', { n: fmtNumber(x) })
 const money = (r: MemberActivity, currency?: string) => (r.amount === null ? '–' : r.type === 'PACKAGE_SALE' ? fmtMoney(r.amount, currency) : signed(r.amount, (x) => fmtMoney(x, currency)));
 const subject = (r: MemberActivity) => [r.name, r.product, r.ticketNumber ? `#${r.ticketNumber}` : null].filter(Boolean).join(' · ');
 
-export function MemberActivitySection({ period, memberId, onAllMembers, currency, enabled }: { period: { businessId?: string; branchId?: string; from: string; to: string }; memberId?: string; onAllMembers: () => void; currency?: string; enabled: boolean }) {
+export function MemberActivitySection({ period, memberId, q, onAllMembers, currency, enabled }: { period: { businessId?: string; branchId?: string; from: string; to: string }; memberId?: string; q?: string; onAllMembers: () => void; currency?: string; enabled: boolean }) {
   const [type, setType] = useState('');
   const [offset, setOffset] = useState(0);
-  const filter = { ...period, memberId, type };
+  const filter = { ...period, memberId, q, type };
   // Süzgeç değişince ilk sayfaya dönülür.
   const scope = JSON.stringify(filter);
   const [seen, setSeen] = useState(scope);

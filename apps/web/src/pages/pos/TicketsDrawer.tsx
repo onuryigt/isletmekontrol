@@ -246,7 +246,7 @@ function TicketList({
                     <Typography variant="body2" color="text.secondary">
                       {open
                         ? `${[t.openedByName, t.waiterName !== t.openedByName && t.waiterName].filter(Boolean).join(' · ')} · ${tr('{n} ürün', '{n} items', { n: t.itemCount.toLocaleString('tr-TR') })} · ${terminalDuration(tr, minutesBetween(t.openedAt, now))}`
-                        : `${t.closedAt ? timeOf(t.closedAt) : ''} · ${t.closedByName ?? ''}${payment ? ` · ${payment}` : ''}${t.changeGiven ? ` · ${tr('para üstü', 'change')} ${fmtRecordedMoney(t.changeGiven, t.currency)}` : ''}`}
+                        : `${t.closedAt ? timeOf(t.closedAt) : ''} · ${t.closedByName ?? ''}${payment ? ` · ${payment}` : ''}${t.changeGiven ? ` · ${tr('para üstü', 'Change')} ${fmtRecordedMoney(t.changeGiven, t.currency)}` : ''}`}
                     </Typography>
                     {(t.customerLabel || t.customerName) && (
                       <Typography variant="caption" sx={{ color: ds.accent }}>

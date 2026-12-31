@@ -5,16 +5,23 @@ import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { importAddressFile } from './addressFile';
+import { type Say, useLanguage, useSharedLocale } from '../terminalLanguage';
 import type { Client, Customer, Address, PastOrder } from './types';
 
 const empty = { name: '', kind: 'Bireysel', phone: '', address: '', location: '', note: '', label: '', contact: '' };
-const labels: Record<keyof typeof empty, string> = {
-  name: 'Ad', kind: 'Müşteri tipi', phone: 'Telefon', address: 'Adres',
-  location: 'Konum', note: 'Teslim notu', label: 'Adres adı', contact: 'İrtibat telefonu',
-};
+const fieldLabels = (tr: Say): Record<keyof typeof empty, string> => ({
+  name: tr('Ad', 'Name'), kind: tr('Müşteri tipi', 'Customer type'), phone: tr('Telefon', 'Phone'), address: tr('Adres', 'Address'),
+  location: tr('Konum', 'Location'), note: tr('Teslim notu', 'Delivery note'), label: tr('Adres adı', 'Address name'), contact: tr('İrtibat telefonu', 'Contact phone'),
+});
+/** Hazır müşteri tipi kayda Türkçe yazılır. */
+const kindLabel = (kind: string, tr: Say) => kind === 'Bireysel' ? tr('Bireysel', 'Individual') : kind === 'Kurumsal' ? tr('Kurumsal', 'Company') : kind;
+/** Ekranda çevrilmiş görünen hazır tip yazılınca kayıttaki karşılığı. */
+const kindValue = (text: string, tr: Say) => ['Bireysel', 'Kurumsal'].find(k => kindLabel(k, tr).toLocaleLowerCase() === text.trim().toLocaleLowerCase()) ?? text;
 const PAST = 5;
 /** Müşterinin geçmiş siparişleri; paket siparişi sepeti, notu ve ödeme türüyle yeniden açılır. */
 function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: (c: Customer) => void }) {
+  const { t: tr } = useLanguage();
+  const locale = useSharedLocale();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const [data, setData] = useState<{ count: number; orders: PastOrder[] } | null>(null);
@@ -30,26 +37,28 @@ function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: 
     return () => { live = false; setData(null); };
   }, [api, c.id, open, page, attempt]);
   return <>
-    <div className="row"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Geçmiş siparişler</button></div>
+    <div className="row"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{tr('Geçmiş siparişler', 'Past orders')}</button></div>
     {open && <div className="stack">
-      {error && <p role="alert">{error} <button type="button" onClick={() => setAttempt(n => n + 1)}>Tekrar dene</button></p>}
-      {!data && !error && <small role="status">Geçmiş siparişler yükleniyor</small>}
-      {data && !data.orders.length && <small role="status">Bu müşterinin siparişi yok.</small>}
-      <ul className="address-book__past" aria-label={`${c.name} geçmiş siparişler`}>
+      {error && <p role="alert">{error} <button type="button" onClick={() => setAttempt(n => n + 1)}>{tr('Tekrar dene', 'Try again')}</button></p>}
+      {!data && !error && <small role="status">{tr('Geçmiş siparişler yükleniyor', 'Loading past orders')}</small>}
+      {data && !data.orders.length && <small role="status">{tr('Bu müşterinin siparişi yok.', 'This customer has no orders.')}</small>}
+      <ul className="address-book__past" aria-label={tr('{name} geçmiş siparişler', 'Past orders of {name}', { name: c.name })}>
         {data?.orders.map(o => <li key={o.ticketId} className="stack address-book__address">
-          <p><strong>{fmtDateTime(o.at)}</strong> · {fmtMoney(o.total)}{o.status === 'CANCELLED' && ' · İptal'}{o.status === 'OPEN' && ' · Açık'}<br />
-            {o.items.map(i => `${i.quantity.toLocaleString('tr-TR')} × ${i.name}`).join(', ')}</p>
-          {o.repeat && <div className="row"><button type="button" onClick={() => onRepeat({ ...c, last: o.repeat })}>Bunu tekrarla</button></div>}
+          <p><strong>{fmtDateTime(o.at)}</strong> · {fmtMoney(o.total)}{o.status === 'CANCELLED' && ' · ' + tr('İptal', 'Cancelled')}{o.status === 'OPEN' && ' · ' + tr('Açık', 'Open')}<br />
+            {o.items.map(i => `${i.quantity.toLocaleString(locale)} × ${i.name}`).join(', ')}</p>
+          {o.repeat && <div className="row"><button type="button" onClick={() => onRepeat({ ...c, last: o.repeat })}>{tr('Bunu tekrarla', 'Repeat this')}</button></div>}
         </li>)}
       </ul>
       {data && data.count > PAST && <div className="row">
-        {page > 0 && <button type="button" onClick={() => setPage(page - 1)}>Daha yeni siparişler</button>}
-        {(page + 1) * PAST < data.count && <button type="button" onClick={() => setPage(page + 1)}>Daha eski siparişler</button>}
+        {page > 0 && <button type="button" onClick={() => setPage(page - 1)}>{tr('Daha yeni siparişler', 'Newer orders')}</button>}
+        {(page + 1) * PAST < data.count && <button type="button" onClick={() => setPage(page + 1)}>{tr('Daha eski siparişler', 'Older orders')}</button>}
       </div>}
     </div>}
   </>;
 }
 export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, download }: { api: Client; zonesActive?: boolean; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
+  const { t: tr } = useLanguage();
+  const labels = fieldLabels(tr);
   const [query, setQuery] = useState(phone);
   const [list, setList] = useState<Customer[]>([]);
   const [draft, setDraft] = useState<typeof empty & { addressId?: string }>({ ...empty, phone });
@@ -66,6 +75,9 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
     const n = ++seq.current;
     try {
       const rows = await api.post<Customer[]>('/customers', { query: q });
+      // Hazır tipin çevirisi arandıysa o tipteki müşteriler de gelir.
+      const kind = kindValue(q, tr);
+      if (kind !== q) rows.push(...(await api.post<Customer[]>('/customers', { query: kind })).filter(c => c.kind === kind && !rows.some(r => r.id === c.id)));
       if (seq.current === n) { setList(rows); setSearched(true); setError(''); }
     } catch (e) { if (seq.current === n) setError(errorText(e)); }
   }
@@ -91,12 +103,12 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
     setEditing(true);
   }
   async function run(fn: () => Promise<unknown>, q = query) {
-    try { await fn(); setEditing(false); setMessage('Adres defteri güncellendi.'); if (q === query) await search(q); else setQuery(q); }
+    try { await fn(); setEditing(false); setMessage(tr('Adres defteri güncellendi.', 'Address book updated.')); if (q === query) await search(q); else setQuery(q); }
     catch (e) { setError(errorText(e)); }
   }
   return <section className="stack address-book">
     <div className="row address-book__search">
-      <RegisterInput label="Müşteri ara" type="search" value={query} aria-label="Müşteri ara" placeholder="Telefon, ad veya tip"
+      <RegisterInput label={tr('Müşteri ara', 'Find customer')} type="search" value={query} aria-label={tr('Müşteri ara', 'Find customer')} placeholder={tr('Telefon, ad veya tip', 'Phone, name or type')}
         autoComplete="off" enterKeyHint="search" onValue={setQuery}
         onKeyDown={e => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
@@ -104,8 +116,8 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
           e.currentTarget.blur();
           void search(query);
         }} />
-      <button onClick={() => search(query)}>Ara</button><button onClick={() => edit()}>Yeni müşteri</button>
-      {download && <><button onClick={download}>XLSX indir</button><label>XLSX yükle
+      <button onClick={() => search(query)}>{tr('Ara', 'Search')}</button><button onClick={() => edit()}>{tr('Yeni müşteri', 'New customer')}</button>
+      {download && <><button onClick={download}>{tr('XLSX indir', 'Download XLSX')}</button><label>{tr('XLSX yükle', 'Upload XLSX')}
         <input type="file" accept=".xlsx" onChange={e => {
           const file = e.target.files?.[0];
           if (file) void run(() => importAddressFile(api, file), '');
@@ -114,10 +126,10 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
     </div>
     {message && <small role="status">{message}</small>}
     {error && <p role="alert">{error}</p>}
-    {!editing && !error && searched && query.trim() && !list.length && <small role="status">Eşleşen müşteri bulunamadı.</small>}
+    {!editing && !error && searched && query.trim() && !list.length && <small role="status">{tr('Eşleşen müşteri bulunamadı.', 'No matching customer found.')}</small>}
     {editing && <form className="card stack" autoComplete="off" onSubmit={e => {
       e.preventDefault();
-      const row = { ...draft, address: draft.address || undefined,
+      const row = { ...draft, kind: kindValue(draft.kind, tr), address: draft.address || undefined,
         ...(zonesActive && draft.address.trim() ? { neighborhood } : {}) };
       void run(() => download ? api.post('/import', { rows: [row] }) : api.post('/customer', row), draft.phone);
     }}>
@@ -132,32 +144,32 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
           <label key={k}>{labels[k]}
             <RegisterInput label={labels[k]} type={phoneField ? 'tel' : 'text'} numeric={phoneField}
               required={k === 'name' || k === 'kind' || k === 'phone' || (!!draft.addressId && k === 'address')}
-              value={draft[k]} onValue={update} />
+              value={k === 'kind' ? kindLabel(draft.kind, tr) : draft[k]} onValue={update} />
           </label>
         );
       })}</div>
-      {zonesActive && !!draft.address.trim() && !!(neighborhoods.length || neighborhood) && <label>Mahalle<select value={neighborhood} onChange={e => setNeighborhood(e.target.value)}>
-        <option value="">Adresten belirle</option>
+      {zonesActive && !!draft.address.trim() && !!(neighborhoods.length || neighborhood) && <label>{tr('Mahalle', 'Neighbourhood')}<select value={neighborhood} onChange={e => setNeighborhood(e.target.value)}>
+        <option value="">{tr('Adresten belirle', 'Detect from address')}</option>
         {neighborhood && !neighborhoods.includes(neighborhood) && <option value={neighborhood}>{neighborhood}</option>}
         {neighborhoods.map(name => <option key={name} value={name}>{name}</option>)}
       </select></label>}
-      <small>Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.</small>
-      <div className="row"><button className="go">Kaydet</button><button type="button" onClick={() => setEditing(false)}>Vazgeç</button></div>
+      <small>{tr('Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.', 'The same mobile number links to one card. If the same address is added again, its note and location are updated.')}</small>
+      <div className="row"><button className="go">{tr('Kaydet', 'Save')}</button><button type="button" onClick={() => setEditing(false)}>{tr('Vazgeç', 'Cancel')}</button></div>
     </form>}
     <div className="list stack address-book__results">
       {list.map(c => <article key={c.id} className="card stack address-book__customer">
-        <div className="row spread"><h3>{c.name} · {c.kind}</h3><span>{c.phone}</span></div>
+        <div className="row spread"><h3>{c.name} · {kindLabel(c.kind, tr)}</h3><span>{c.phone}</span></div>
         <div className="row">
-          {onPick && <button onClick={() => onPick(c)}>Gel-al seç</button>}
-          <button onClick={() => edit(c)}>Adres ekle</button>
-          {c.last && <><small>Son sipariş{c.last.ticket.total != null && <> · {fmtMoney(c.last.ticket.total)}</>}</small>{onRepeat && <button onClick={() => onRepeat(c)}>Aynısını tekrarla</button>}</>}
+          {onPick && <button onClick={() => onPick(c)}>{tr('Gel-al seç', 'Choose takeaway')}</button>}
+          <button onClick={() => edit(c)}>{tr('Adres ekle', 'Add address')}</button>
+          {c.last && <><small>{tr('Son sipariş', 'Last order')}{c.last.ticket.total != null && <> · {fmtMoney(c.last.ticket.total)}</>}</small>{onRepeat && <button onClick={() => onRepeat(c)}>{tr('Aynısını tekrarla', 'Repeat the same')}</button>}</>}
         </div>
         {onRepeat && <PastOrders api={api} c={c} onRepeat={onRepeat} />}
         {c.addresses.map(a => <div key={a.id} className="rule stack address-book__address">
           <p><strong>{a.label}</strong> {a.contact} {a.neighborhood && <>{a.neighborhood} · </>}{a.address} · {a.location} {a.note}</p>
-          <div className="row">{onPick && <button onClick={() => onPick(c, a)}>Bu adrese gönder</button>}
-            <button onClick={() => edit(c, a)}>Düzenle</button>
-            <button onClick={() => { if (confirm('Adres silinsin mi?')) void run(() => api.post('/address/' + a.id + '/remove', {})); }}>Sil</button>
+          <div className="row">{onPick && <button onClick={() => onPick(c, a)}>{tr('Bu adrese gönder', 'Deliver to this address')}</button>}
+            <button onClick={() => edit(c, a)}>{tr('Düzenle', 'Edit')}</button>
+            <button onClick={() => { if (confirm(tr('Adres silinsin mi?', 'Delete this address?'))) void run(() => api.post('/address/' + a.id + '/remove', {})); }}>{tr('Sil', 'Delete')}</button>
           </div>
         </div>)}
       </article>)}

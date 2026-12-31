@@ -243,7 +243,7 @@ export function MenuSettings({ p, save, download, upload, businessId, switchesOn
   return <>
     <form className="stack card" onSubmit={submit(f => save('/menu', {
       ...q, kiosk: checked(f, 'kiosk'), direct: checked(f, 'direct'), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
-      validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'), start: field(f, 'start'), end: field(f, 'end'),
+      validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'), ...(p.acceptsGuestBill ? { showBill: checked(f, 'showBill') } : {}), start: field(f, 'start'), end: field(f, 'end'),
       ...(switchesOnly ? {} : {
         ...images, slides, products: products.filter(x => p.items.some(i => i.id === x.itemId)), showRequestPrice: checked(f, 'show'), wifiQr: checked(f, 'wifiQr'),
         ...Object.fromEntries(['theme', 'color', 'instagram', 'facebook', 'website', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
@@ -260,10 +260,12 @@ export function MenuSettings({ p, save, download, upload, businessId, switchesOn
         <Check name="validate" label={translate('Göndermeden önce müşteriye doğrulat')} value={q.validateProductRequest} />
         <Check name="gps" label={translate('Şube konumunu doğrula')} value={q.gps} />
         <Check name="requireName" label={translate('Siparişte ad zorunlu')} value={!!q.requireName} />
+        {p.acceptsGuestBill && <Check name="showBill" label={translate('Misafir hesabını menüde görsün')} value={!!q.showBill} />}
         {!switchesOnly && <Check name="wifiQr" label={translate('Wi-Fi karekodunu menüde göster')} value={!!q.wifiQr} />}
       </div>
       {!switchesOnly && <small>{translate('Wi-Fi karekodu şubenin Yazdırma ayarlarındaki Wi-Fi ağlarından üretilir; ağ adı ve şifre menüde herkese görünür.')}</small>}
       <small>{translate('Ad zorunluysa misafir yalnız adını yazar (telefon istenmez); ad mutfak fişinde ve adisyonda satır notunun başında görünür.')}</small>
+      {p.acceptsGuestBill && <small>{translate('Hesap açıkken masadaki karekodu okutan herkes o masanın ürünlerini, ödeneni ve kalanı görür; ad ve not görünmez. Masadan uzakta açılmasın isterseniz “Şube konumunu doğrula” seçeneğini de açın.')}</small>}
       {calls && !receivers.length ? (
         <div role="alert" className="card call-receivers">
           <strong>{translate('Uyarı')} · {translate('Bildirim alan terminaller')} · {translate('Henüz yok')}</strong>

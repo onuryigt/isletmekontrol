@@ -5,7 +5,7 @@ import { fmtMoney } from '../../../lib/format';
 import { posPhrase } from '../../../lib/posPhrases';
 import { RegisterTextField } from '../RegisterTextField';
 import { newOpId, type GiftEntry, type GiftView, type PosApi } from '../posApi';
-import { useLanguage } from '../terminalLanguage';
+import { useLanguage, useSharedLocale } from '../terminalLanguage';
 import { giftRevision, loadGift, pendingGift, reconcileGift, validGift, type Pending } from './giftLoad';
 import { parseAmount } from './paymentModel';
 
@@ -16,6 +16,7 @@ type Props = {
 
 export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: Props) {
   const { t } = useLanguage();
+  const locale = useSharedLocale();
   const [value, input] = useState('');
   const [view, show] = useState<GiftView>();
   const [session, setSession] = useState('');
@@ -168,7 +169,7 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
             <Typography fontWeight={600}>{t('Son hareketler', 'Recent activity')}</Typography>
             {view.entries.map(e => <Stack key={e.id} direction="row" alignItems="center" spacing={1}>
               <Typography sx={{ flex: 1 }}>{e.kindLabel} · {e.methodLabel} {e.reversed && t('· Geri alındı', '· Reversed')}
-                <br />{new Date(e.createdAt).toLocaleString('tr-TR')}</Typography>
+                <br />{new Date(e.createdAt).toLocaleString(locale)}</Typography>
               <Typography>{money(e.amount)}</Typography>
               {!reconciled && !pending && card.canReverse && e.kind === 'LOAD' && e.reversed === false && (e.method === 'CASH' || e.method === 'CARD') &&
                 <Button disabled={!session || busy || e.amount > card.balance} onClick={() => { reset(); setReverse(e); }}>{t('Geri al', 'Reverse')}</Button>}

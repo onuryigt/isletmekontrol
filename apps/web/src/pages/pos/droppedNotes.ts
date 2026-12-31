@@ -4,13 +4,13 @@
  * (`droppedNotes`). Kasa, paket formu ve çevrimdışı kuyruk aynı kısa bilgiyi
  * gösterir: "şu not bu ürün için geçerli değil, çıkarıldı".
  */
-import { t } from '../../i18n';
+import { type SharedText, turkishText } from './terminalLanguage';
 import type { DroppedNote } from '../../lib/pos';
 
 export type { DroppedNote };
 
 /** Kısa bilgi metni; ayıklanan not yoksa null. */
-export function droppedNotesText(list?: readonly DroppedNote[] | null): string | null {
+export function droppedNotesText(list: readonly DroppedNote[] | null | undefined, t: SharedText = turkishText): string | null {
   const items = (list ?? []).filter((d) => d.notes?.length);
   if (!items.length) return null;
   return items

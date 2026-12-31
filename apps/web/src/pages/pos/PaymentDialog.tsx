@@ -74,6 +74,7 @@ export function PaymentDialog({
   currency, currencyRates,
   cashRoom,
   tipsEnabled = false,
+  quickCash = false,
   step,
   warning,
   checking = false,
@@ -90,6 +91,8 @@ export function PaymentDialog({
   currencyRates?: Rate[];
   cashRoom?: CashRoom;
   tipsEnabled?: boolean;
+  /** Hazır tutara dokunmak ödemeyi de alır. */
+  quickCash?: boolean;
   step?: PayStep | null;
   warning?: string;
   /** Hesap eşitleniyor: yazılan tutar ve odak korunur, onay kısa süre bekler. */
@@ -183,6 +186,15 @@ export function PaymentDialog({
   const canPay = (!requireNote || !!note.trim()) && !reviewChange && limitOk && !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
+
+  // Hazır tutar yazıldıktan sonraki çizimde denetlenir: engel varsa dokunuş düşer, sonradan kendiliğinden ödeme almaz.
+  const [tapped, setTapped] = useState<number | null>(null);
+  useEffect(() => {
+    if (tapped === null) return;
+    setTapped(null);
+    if (tendered === tapped && !partial) void submit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tapped]);
 
   async function submit(e?: FormEvent, force = false) {
     e?.preventDefault();
@@ -369,6 +381,7 @@ export function PaymentDialog({
                         onClick={() => {
                           changeCash(String(v / 100).replace('.', ','));
                           confirmRef.current?.focus();
+                          if (quickCash) setTapped(v);
                         }}
                         aria-label={v === need ? t('Tam tutar', 'Exact amount') + ' ' + fmtMoney(v, currency) : fmtMoney(v, currency) + ' ' + t('alındı', 'Received')}
                         sx={{ minHeight: 52, px: 0.5, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums' }}

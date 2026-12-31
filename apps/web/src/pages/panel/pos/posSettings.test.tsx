@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -1066,7 +1066,18 @@ describe('ödeme düğmesinin görünümü', () => {
     } }));
   });
 
+  it('düğme satış ekranında da gösterilebilir; sunucu bilmiyorsa anahtar çizilmez', async () => {
+    const api = await open({ payButtonFor: { terminals: [], roles: [], onTicket: true } });
+    await screen.findByRole('option', { name: 'Banka' });
+    fireEvent.click(screen.getByLabelText('Satış ekranında da göster'));
+    fireEvent.click(screen.getByText('Ayarları kaydet'));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: { payButtons: [{ ...button, onTicket: true }] } }));
+  });
+
   it('sunucu bilmiyorsa seçenekler görünmez', async () => {
+    await open({ payButtonFor: { terminals: [], roles: [] } });
+    expect(screen.queryByLabelText('Satış ekranında da göster')).toBeNull();
+    cleanup();
     await open({});
     expect(screen.getByLabelText('Düğme adı')).toHaveValue('Kart');
     expect(screen.queryByLabelText('Düğme rengi')).toBeNull();
