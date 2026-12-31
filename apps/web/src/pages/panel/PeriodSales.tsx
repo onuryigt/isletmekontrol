@@ -16,6 +16,7 @@ import { useDs } from '../../design/ds';
 import { fmtChange, fmtDay, fmtMoneyWhole, fmtNumber } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { dateFormat, t as translate, tx } from '../../i18n';
+import { RevenueWhyButton } from './RevenueWhyButton';
 
 export type PeriodKey = '7' | '30' | 'month';
 
@@ -86,6 +87,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                       {fmtChange(change)}
                     </Typography>
                   )}
+                  {!!change && <RevenueWhyButton scope={{ from, to, branchId: branchId || undefined }} compare="previous" />}
                 </Stack>
                 <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
                   {s.compare ? translate('önceki dönem {tutar}', { tutar: fmtMoneyWhole(s.compare.totals.net, s.currency) }) : translate('Para birimleri farklı olduğu için dönemler karşılaştırılmadı.')}

@@ -24,6 +24,7 @@ import { useAccess, useSession } from '../../lib/session';
 import { AttentionList, useToday } from './AttentionList';
 import { BranchSelect } from './BranchFilter';
 import { PeriodSales } from './PeriodSales';
+import { RevenueWhyButton } from './RevenueWhyButton';
 import { TeamSection } from './TeamToday';
 import { t as translate } from '../../i18n';
 
@@ -81,7 +82,7 @@ function Compare({ label, value, current, currency }: { label: string; value: nu
 }
 
 /** Ana kart: günün cirosu, karşılaştırmalar, hedef ve saatlik grafik. */
-function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
+function SalesHero({ o, dayLabel, branchId }: { o: Overview; dayLabel: string; branchId: string }) {
   const ds = useDs();
   const day = o.sales!.total.day;
   const prev = comparisonOf(o, 'previousDay')!;
@@ -116,6 +117,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
               {day.cancelledCount > 0 && ` · ${translate('{n} iptal', { n: day.cancelledCount })}`}
             </Box>
           </Stack>
+          {weekPct !== null && weekPct !== 0 && <RevenueWhyButton scope={{ from: o.day, to: o.day, branchId: branchId || undefined, sameTime: o.isToday }} compare="week" sx={{ marginInlineStart: -1 }} />}
         </Box>
         {st && <StatusBadge status={st.status} label={st.label} />}
       </Stack>
@@ -433,7 +435,7 @@ export function DailyOverview() {
                   <Card component="section" aria-label={translate('Ciro')} sx={{ p: 2.5 }}>
                     <CurrencyTotals totals={o.currencyTotals} />
                   </Card>
-                ) : <SalesHero o={o} dayLabel={dayLabel} />}
+                ) : <SalesHero o={o} dayLabel={dayLabel} branchId={branchId} />}
               </Grid>
             )}
             {showAttention && (
