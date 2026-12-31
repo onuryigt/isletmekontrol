@@ -6,12 +6,13 @@
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
-import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { EmptyState, ErrorAlert, Loading, useSteadyClose } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import type { Form, InspectionBranch } from '../../../lib/inspections';
 import { useAccountQuery } from '../../../lib/queries';
 import { currentLocale, t as translate } from '../../../i18n';
 import { fmtNumber } from '../../../lib/format';
+import { SurveyIssues } from './SurveyIssues';
 
 export interface SurveySummary {
   form: { id: string; name: string };
@@ -49,8 +50,9 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
   const explains = !!s?.questions.some((x) => x.reasonCount !== undefined);
   // Gerekçe "Evet"e de yazılabilir; o yanıtlar da burada görünür.
   const noted = (s?.responses ?? []).filter((r) => r.no.length || r.reasons?.length);
+  const steady = useSteadyClose(true, onClose);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="survey-summary-title">
+    <Dialog open onClose={steady} fullWidth maxWidth="md" aria-labelledby="survey-summary-title">
       <DialogTitle id="survey-summary-title">{translate('Anket sonuçları: {form}', { form: form.name })}</DialogTitle>
       <DialogContent>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ my: 1 }}>
@@ -67,6 +69,7 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
             </TextField>
           )}
         </Stack>
+        <SurveyIssues formId={form.id} branchId={branchId} />
         <ErrorAlert error={q.error} />
         {q.isPending ? (
           <Loading />

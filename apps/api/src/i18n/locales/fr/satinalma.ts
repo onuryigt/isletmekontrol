@@ -18,6 +18,8 @@ const sozluk: Record<string, string> = {
   "Fiyat kuruş olarak en çok dört ondalık basamaklı bir sayı olmalı.": "Le prix doit être un nombre en kuruş avec quatre décimales au maximum.",
   "Yıllık alış": "Achats annuels",
   "Azami seviye ({miktar} {birim}) bu tüketimle {gun} gün yeter; miktarı ve seviyeyi gözden geçirin.": "À ce rythme, le niveau maximal ({miktar} {birim}) suffit pour {gun} jours ; vérifiez la quantité et le niveau.",
+  "{tedarikci} takvime göre {gun} günü getirmeli; son teslimlerde genelde {n} gün geciktiği için {beklenen} beklenir.": "{tedarikci} devrait livrer le {gun} selon son calendrier ; les dernières livraisons avaient en général {n} jours de retard, on attend donc le {beklenen}.",
+  "Teslim takvimi girilmemiş; {tedarikci} son siparişleri genelde {n} gün sonra getirdi, {beklenen} beklenir.": "Aucun calendrier de livraison ; {tedarikci} a livré les dernières commandes en général après {n} jours, on attend donc le {beklenen}.",
 };
 
 export default sozluk;

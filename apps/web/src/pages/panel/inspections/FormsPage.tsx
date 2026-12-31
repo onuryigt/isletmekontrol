@@ -47,6 +47,7 @@ import { fmtDateTime } from '../../../lib/format';
 import { type Form, INSPECTION_INVALIDATE, type InspectionMeta, pctText, type Question, ruleSummary, useForm, useForms, useInspectionMeta, useQuestions } from '../../../lib/inspections';
 import { useAccountMutation } from '../../../lib/queries';
 import { InspectionTabs, numCell, SearchField, SortCell, sortRows, useSort, useUrlParam } from './common';
+import { waitingIssues, useSurveyIssues } from './SurveyIssues';
 import { SurveySummaryDialog } from './SurveySummaryDialog';
 import { t as translate } from '../../../i18n';
 
@@ -292,6 +293,8 @@ export function FormsPage() {
   const [q, setQ] = useUrlParam('ara');
   const archivedTab = tab === 'arsiv';
   const forms = useForms(true);
+  const issues = useSurveyIssues(!!forms.data?.items.some((f) => f.dailySurvey && !f.archived));
+  const waiting = (id: string) => waitingIssues(issues.data, id).length;
   const [sort, onSort] = useSort<SortKey>(SORT_KEYS, { key: 'name', dir: 'asc' });
   const [edit, setEdit] = useState<string | null | 'new'>(null);
   const [archiving, setArchiving] = useState<Form | null>(null);
@@ -404,6 +407,7 @@ export function FormsPage() {
                           {translate('Anket sonuçları')}
                         </Button>
                       )}
+                      {f.dailySurvey && waiting(f.id) > 0 && <StatusBadge status="behind" label={translate('{n} sorun tekrar ediyor', { n: waiting(f.id) })} />}
                       {f.scheduleCount > 0 && <StatusBadge status="ontrack" label={translate('{scheduleCount} plan', { scheduleCount: f.scheduleCount })} />}
                       {f.archivedQuestionCount > 0 && <StatusBadge status="behind" label={translate('{archivedQuestionCount} arşivli soru atlanır', { archivedQuestionCount: f.archivedQuestionCount })} />}
                       {f.description && (

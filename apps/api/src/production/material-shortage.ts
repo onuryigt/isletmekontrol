@@ -9,6 +9,7 @@ import type { Tx } from '../db/prisma.service';
 import { OPEN_ORDER, orderNo } from '../purchasing/purchasing';
 import { convertQuantity, type Dec, dec, ZERO } from '../stock/stock';
 import { effectiveCritical, loadBranchLevels } from '../stock/stock-branch-levels';
+import { lineRemaining } from '../stock/stock-request-shipments';
 import { iso, type StockBranch, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 
 /** Başka deponun stoğunu ve bekleyen siparişi kim görür. */
@@ -82,8 +83,8 @@ export async function blockedStock(tx: Tx, productIds: string[]): Promise<Map<st
   }));
 }
 
-/** `have`: bu depoda üretime çıkabilen miktar; `blocked`: `blockedStock` sonucu. */
-export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, warehouseId: string, quantity: Dec, whole: boolean, items: { productId: string; need: Dec; have: Dec }[], blocked: ReadonlyMap<string, Dec>, needAt?: (quantity: Dec) => ReadonlyMap<string, Dec>): Promise<Shortage> {
+/** `have`: bu depoda üretime çıkabilen miktar; `blocked`: `blockedStock` sonucu; `needAt`: reçetenin bir miktardaki gerçek ihtiyacı; `elsewhere`: aynı şubenin depoları önerilmez (stoğu zaten sayılmış). */
+export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, warehouseId: string, quantity: Dec, whole: boolean, items: { productId: string; need: Dec; have: Dec }[], blocked: ReadonlyMap<string, Dec>, opts: { needAt?: (quantity: Dec) => ReadonlyMap<string, Dec>; elsewhere?: boolean } = {}): Promise<Shortage> {
   const missing = new Map(items.filter((i) => i.have.lt(i.need)).map((i) => [i.productId, i.need.sub(i.have.gt(0) ? i.have : ZERO)]));
   const ids = [...missing.keys()];
   const { businessId } = branch;
@@ -107,6 +108,16 @@ export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, wa
   // Hazırlanan sevkiyat stoktan henüz düşmedi ama sözü verildi.
   for (const l of moving) if (l.transfer.status === 'PREPARING') hold(l.transfer.sourceWarehouseId, l.productId, l.baseQuantity);
 
+  // Onaylanıp daha gitmemiş talep de öyle.
+  const promised = await tx.stockProductRequest.findMany({ where: { supplyBranchId: { in: branchIds }, status: { in: ['APPROVED', 'PARTIAL'] } }, select: { id: true, supplyWarehouseId: true } });
+  if (promised.length) {
+    const from = new Map(promised.map((r) => [r.id, r.supplyWarehouseId]));
+    for (const l of await tx.stockProductRequestLine.findMany({ where: { requestId: { in: [...from.keys()] }, productId: { in: ids } } })) {
+      const unit = units.get(cards.find((c) => c.id === l.productId)!.unitId)!;
+      hold(from.get(l.requestId)!, l.productId, convertQuantity(lineRemaining(l), units.get(l.unitId)!, unit));
+    }
+  }
+
   // Günü geçmiş sipariş, günü belli olanı gizlemez: ne zaman geleceği bilinmez.
   const today = todayIn(branch.tz);
   const overdue = (o: { expectedDate: Date | null }) => !!o.expectedDate && iso(o.expectedDate) < today;
@@ -116,7 +127,7 @@ export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, wa
     const short = missing.get(card.id)!;
     const free = levels.filter((l) => l.productId === card.id).map((l) => ({ ...l, free: l.quantity.sub(held.get(`${l.warehouseId}|${card.id}`) ?? ZERO) }));
     const best = free
-      .filter((l) => l.warehouseId !== warehouseId)
+      .filter((l) => l.warehouseId !== warehouseId && !(opts.elsewhere && l.warehouse.branchId === branch.id))
       .map((l) => {
         // Kritik seviye şubenindir: aynı şubedeki depodan almak şubeyi eksiltmez.
         const same = l.warehouse.branchId === branch.id;
@@ -147,6 +158,6 @@ export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, wa
       recipeId: recipes.find((r) => r.stockProductId === card.id)?.id ?? null,
     };
   });
-  const most = canMakeWith(quantity, items, whole, needAt);
+  const most = canMakeWith(quantity, items, whole, opts.needAt);
   return { canMake: Number(most.quantity), limitedBy: most.limitedBy, searched: here, sources };
 }

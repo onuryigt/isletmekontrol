@@ -906,6 +906,7 @@ const sozluk: Record<string, string> = {
   "Sabit mesai bulunamadı.": "Turno fijo no encontrado.",
   "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Un turno fijo que crea tareas también requiere permiso para asignar tareas en esta sucursal.",
   "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} ya tiene otro turno fijo en ese día y horario.",
+  "Bu sabit mesainin saatleri bu arada değişmiş. Güncel saatlere bakıp yeniden deneyin.": "El horario de este turno fijo ha cambiado mientras tanto. Revise el horario actual e inténtelo de nuevo.",
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Un turno fijo debe crear un turno o una tarea: active el turno o escriba el nombre de la tarea.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Una persona puede tener como máximo {adet} filas de turno fijo.",
   "{adet} yeni görev": "{adet} tareas nuevas",

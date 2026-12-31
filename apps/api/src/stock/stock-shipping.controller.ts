@@ -12,7 +12,7 @@ import {
   ApproveRequestDto,
   CreateRequestDto,
   DifferenceDecisionDto,
-  DifferenceQueryDto,
+  DifferenceQueryDto, RepeatQueryDto,
   DispatchTransferDto,
   PendingDemandQueryDto,
   RequestBodyDto,
@@ -21,6 +21,7 @@ import {
   RequestNoteDto,
   RequestQueryDto,
   RequestRuleDto,
+  RequestShareQueryDto,
   RequestSourcesQueryDto,
   ShipmentPlanDto,
   ShipRequestsDto,
@@ -89,6 +90,12 @@ export class StockShippingController {
     return this.shipping.differences(access, q);
   }
 
+  /** Aynı ürünün aynı yönde tekrar tekrar eksik ya da hasarlı gelmesi. */
+  @Get('transfer-differences/repeats')
+  repeatedDifferences(@CurrentAccess() access: Access, @Query() q: RepeatQueryDto) {
+    return this.shipping.repeats(access, q);
+  }
+
   @Get('transfer-differences/export')
   async exportDifferences(@CurrentAccess() access: Access, @Query() q: DifferenceQueryDto, @Res() res: Response) {
     await this.send(access, res, 'stock-transfer-differences', await this.shipping.exportDifferences(access, q, await requestLanguage()));
@@ -152,6 +159,11 @@ export class StockShippingController {
   @Get('product-requests/pending-demands/export')
   async pendingDemandsExport(@CurrentAccess() access: Access, @Query() q: PendingDemandQueryDto, @Res() res: Response) {
     await this.send(access, res, 'stock-pending-demands', await this.requests.exportDemands(access, q, await requestLanguage()));
+  }
+
+  @Get('product-requests/share')
+  shareRequests(@CurrentAccess() access: Access, @Query() q: RequestShareQueryDto) {
+    return this.requests.share(access, q);
   }
 
   @Get('product-requests/sources')

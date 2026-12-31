@@ -564,7 +564,7 @@ export class ProductionOrdersService {
       items,
       short,
       /** Yalnız malzeme yetmeyince: eldekiyle ne kadar üretilir, eksik nereden gelir. */
-      shortage: short ? await shortageOf(tx, access, branch, warehouseId, qty, whole, ids.map((productId) => ({ productId, need: req.get(productId)!, have: haveOf(productId) })), blocked, (n) => requirementOf(snapshot, n)) : null,
+      shortage: short ? await shortageOf(tx, access, branch, warehouseId, qty, whole, ids.map((productId) => ({ productId, need: req.get(productId)!, have: haveOf(productId) })), blocked, { needAt: (n) => requirementOf(snapshot, n) }) : null,
       totalCost: seesCost ? kurus(cost.total) : null,
       unitCost: seesCost ? kurus(unitCostOf(cost.total, qty)) : null,
       /** Toplamın işçilik, paketleme ve diğer kalemlerden gelen kısmı. */

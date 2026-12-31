@@ -904,6 +904,7 @@ const sozluk: Record<string, string> = {
   "Sabit mesai bulunamadı.": "Fixed shift not found.",
   "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "A fixed shift that opens tasks also requires permission to assign tasks at this branch.",
   "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} already has another fixed shift on this day and time.",
+  "Bu sabit mesainin saatleri bu arada değişmiş. Güncel saatlere bakıp yeniden deneyin.": "The hours of this fixed shift have changed in the meantime. Check the current hours and try again.",
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "A fixed shift must create a shift or a task: turn on the shift or enter a task name.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "A person can have at most {adet} fixed shift rows.",
   "{adet} yeni görev": "{adet} new tasks",

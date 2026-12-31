@@ -5,10 +5,12 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
+import { TasksService } from '../workforce/tasks.service';
 import { activeBranches, WorkBranch, workplacesOf } from '../workforce/workplace';
-import { ANY } from './inspection-common';
+import { ANY, memberNames } from './inspection-common';
 import { daysBetween, matchAnswers, MAX_SUMMARY_DAYS, summarize, SurveyAnswer, withWeights } from './daily-survey';
-import { SubmitSurveyDto, SurveySummaryQueryDto } from './daily-survey.dto';
+import { SubmitSurveyDto, SurveyIssuesQueryDto, SurveySummaryQueryDto, SurveyTaskDto } from './daily-survey.dto';
+import { ISSUE_DAYS, IssueAnswer, sortIssues, surveyIssue } from './survey-issues';
 import { tmsg } from '../i18n/msg';
 
 /**
@@ -20,7 +22,10 @@ import { tmsg } from '../i18n/msg';
  */
 @Injectable()
 export class DailySurveyService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly tasks: TasksService,
+  ) {}
 
   private static questionsOf(form: { questionIds: string[] }, rows: { id: string; text: string; guidance: string | null; answerType: string; archivedAt: Date | null; weight: number }[]) {
     const byId = new Map(rows.map((q) => [q.id, q]));
@@ -187,6 +192,98 @@ export class DailySurveyService {
           createdAt: r.createdAt,
         })),
       };
+    });
+  }
+
+  private static readable(access: Access, b: WorkBranch) {
+    return ANY.some((p) => access.coversBranch(p, b));
+  }
+
+  /** Yönetici: şube şube tekrar eden "Hayır"lar; görevi varsa durumu ve işe yarayıp yaramadığı. */
+  async issues(access: Access, q: SurveyIssuesQueryDto, now = new Date()) {
+    if (!ANY.some((p) => access.has(p))) throw new ForbiddenException('Anket sonuçlarını görme yetkiniz yok.');
+    return this.db.run(access, async (tx) => {
+      const branches = (await activeBranches(tx)).filter((b) => DailySurveyService.readable(access, b) && (!q.branchId || b.id === q.branchId));
+      if (q.branchId && !branches.length) throw new ForbiddenException('Bu şubenin anket sonuçlarını görme yetkiniz yok.');
+      const forms = (await this.forms(tx)).filter((f) => !q.formId || f.id === q.formId);
+      const branchIds = branches.map((b) => b.id);
+      const from = new Date(Date.parse(`${dayIn(now, 'UTC')}T00:00:00Z`) - ISSUE_DAYS * 86_400_000);
+      const [rows, links] = await Promise.all([
+        tx.inspectionSurveyResponse.findMany({
+          where: { formId: { in: forms.map((f) => f.id) }, branchId: { in: branchIds }, day: { gt: from } },
+          select: { formId: true, branchId: true, membershipId: true, personName: true, day: true, createdAt: true, answers: true },
+          orderBy: { createdAt: 'desc' },
+          take: 20_000,
+        }),
+        tx.inspectionSurveyTask.findMany({
+          where: { formId: { in: forms.map((f) => f.id) }, branchId: { in: branchIds } },
+          orderBy: { createdAt: 'desc' },
+          select: { formId: true, questionId: true, branchId: true, task: { select: { id: true, title: true, status: true, assigneeId: true, dueAt: true, completedAt: true, createdAt: true } } },
+        }),
+      ]);
+      const answers = new Map<string, IssueAnswer[]>();
+      for (const r of rows) {
+        for (const a of (r.answers ?? []) as unknown as SurveyAnswer[]) {
+          const key = `${r.formId}|${r.branchId}|${a.questionId}`;
+          (answers.get(key) ?? answers.set(key, []).get(key)!).push({ day: r.day.toISOString().slice(0, 10), at: r.createdAt, membershipId: r.membershipId, personName: r.personName, yes: a.yes, reason: a.reason });
+        }
+      }
+      // Açık olan önce gelir (yeniden açılan eski görev de); hepsi bittiyse son bitirilen.
+      const doneAt = (x: (typeof links)[number]['task']) => (x.completedAt ?? x.createdAt).getTime();
+      const taskOf = new Map<string, (typeof links)[number]['task']>();
+      for (const l of links) {
+        const key = `${l.formId}|${l.branchId}|${l.questionId}`;
+        const have = taskOf.get(key);
+        if (!have || (have.status === 'DONE' && (l.task.status !== 'DONE' || doneAt(l.task) > doneAt(have)))) taskOf.set(key, l.task);
+      }
+      const names = await memberNames(tx, links.map((l) => l.task.assigneeId));
+      const items = forms.flatMap((f) =>
+        branches.filter((b) => DailySurveyService.applies(f, b)).flatMap((b) =>
+          // Formdan çıkarılan ve arşivlenen soru artık sorulmuyor: burada da yer almaz.
+          f.questions.flatMap((x) => {
+            const key = `${f.id}|${b.id}|${x.id}`;
+            const task = taskOf.get(key) ?? null;
+            const issue = surveyIssue(answers.get(key) ?? [], task && { createdAt: task.createdAt, completedAt: task.completedAt, done: task.status === 'DONE' }, dayIn(now, b.timezone));
+            if (!issue) return [];
+            return [{
+              ...issue,
+              formId: f.id,
+              formName: f.name,
+              questionId: x.id,
+              text: x.text,
+              weight: x.weight,
+              branchId: b.id,
+              branchName: b.name,
+              task: task && { id: task.id, title: task.title, done: task.status === 'DONE', assigneeName: task.assigneeId ? (names.get(task.assigneeId) ?? null) : null, dueAt: task.dueAt, overdue: task.status !== 'DONE' && !!task.dueAt && task.dueAt < now, completedAt: task.completedAt },
+              canTask: access.coversBranch('TASK_MANAGE', b),
+            }];
+          }),
+        ),
+      );
+      return { days: ISSUE_DAYS, items: sortIssues(items) };
+    });
+  }
+
+  /** Tekrar eden soru için görev açar ve soruya bağlar; açık görevi olan soruya ikincisi açılmaz. */
+  async createTask(access: Access, dto: SurveyTaskDto) {
+    const { formId, questionId, task } = dto;
+    return this.tasks.create(access, task, {
+      link: {
+        before: async (tx) => {
+          const b = (await activeBranches(tx)).find((x) => x.id === task.branchId);
+          if (!b || !DailySurveyService.readable(access, b)) throw new ForbiddenException('Bu şubenin anket sonuçlarını görme yetkiniz yok.');
+          const f = (await this.forms(tx)).find((x) => x.id === formId);
+          if (!f || !DailySurveyService.applies(f, b)) throw new NotFoundException('Anket bulunamadı.');
+          if (!f.questions.some((x) => x.id === questionId)) throw new NotFoundException('Soru bulunamadı.');
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`survey-task|${b.id}|${formId}|${questionId}`}, 0))::text`;
+          const open = await tx.inspectionSurveyTask.findFirst({ where: { formId, questionId, branchId: b.id, task: { status: { not: 'DONE' } } }, select: { id: true } });
+          if (open) throw new ConflictException({ statusCode: 409, code: 'TASK_EXISTS', message: 'Bu soru için açık bir görev zaten var.' });
+        },
+        after: async (tx, made) => {
+          await tx.inspectionSurveyTask.create({ data: { accountId: access.accountId, formId, questionId, branchId: task.branchId, taskId: made.id } });
+          await audit(tx, access, { action: 'inspection.survey_task_created', entityType: 'Task', entityId: made.id, meta: { branchId: task.branchId, formId, questionId } });
+        },
+      },
     });
   }
 }

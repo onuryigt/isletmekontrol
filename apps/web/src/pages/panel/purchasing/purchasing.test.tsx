@@ -255,6 +255,84 @@ describe('sipariş önerisi', () => {
   });
 });
 
+describe('mal gelmeden bitecek ürün', () => {
+  const base = { product: { id: 'p-sut', name: 'Süt', code: 'STK-0002' }, unit: { id: 'u-adet', abbreviation: 'adet' }, supplier: { id: SUP_A, name: 'Anadolu Gıda' }, stock: 4, incoming: 6, critical: 10, max: null, dailyUse: 3, deliveryDate: '2026-12-22', quantity: 25, urgency: 'CRITICAL' as const, projected: -5, target: 20, daysUntilDelivery: 4, coverDays: 1, why: [], deviations: [], unitCost: 4500, estimatedAmount: 112500, priceSource: 'LAST_COST' as const };
+  const risk = {
+    day: '2026-12-23', gapDays: 2, quantity: 6,
+    uncounted: [{ id: 'o-1', no: 'S-00001', quantity: 6, expectedDate: '2026-12-18' }],
+    faster: { supplier: { id: SUP_B, name: 'Ege Süt' }, arrival: '2026-12-22', unitPrice: 5000 },
+    warehouse: { id: 'w-moda', name: 'Ana Depo', branchId: 'b-moda', branchName: 'Moda', quantity: 6 },
+    transfer: null,
+  };
+  const page = (item: object) => renderApp(`${PATH}?sekme=oneri&depo=${WH_MAIN}`, {
+    ...signedIn,
+    routes: routes({
+      'GET /purchasing/suggestions': { warehouse: { id: WH_MAIN, name: 'Ana depo' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, today: '2026-12-21', historyDays: 28, coverDays: 7, canOrder: true, items: [{ ...base, ...item }], suppliers: [{ supplier: base.supplier, count: 1, amount: 112500, minOrderAmount: null, deliveryDate: '2026-12-22', belowMinimum: false }] },
+      'POST /purchasing/suggestions/order': { orders: [] },
+    }),
+  });
+
+  it('biteceği günü, gecikmeyi ve seçenekleri yazar; seçilen tedarikçiyle sipariş açılır, geri alınır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = page({ habit: { timed: 5, late: 3, delayDays: 3, leadDays: 4 }, expectedArrival: '2026-12-25', risk });
+    const row = await screen.findByRole('group', { name: 'Süt' });
+    expect(row).toHaveTextContent('23 Ara 2026 günü bitebilir; mal 25 Ara 2026 günü beklenir.');
+    expect(row).toHaveTextContent('Anadolu Gıda son 5 teslimin 3 tanesinde gecikti, genelde 3 gün.');
+    expect(row).toHaveTextContent('S-00001 siparişinin günü geçti (6 adet)');
+    expect(within(row).getByRole('link', { name: 'Transferi hazırla' })).toHaveAttribute('href', '/panel/stok/transfer');
+    await user.click(within(row).getByRole('button', { name: 'Ege Süt firmasından al' }));
+    expect(row).toHaveTextContent('Sipariş Ege Süt için açılacak; mal 22 Ara 2026 günü beklenir.');
+    expect(row).toHaveTextContent('₺1.250,00');
+    await user.click(screen.getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toEqual({ warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_B, quantity: 25 }] }));
+  });
+
+  it('seçim geri alınınca ilk tedarikçi kalır; seçenek yoksa bunu söyler, eski sunucuda uyarı çıkmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const first = page({ habit: null, expectedArrival: '2026-12-25', risk: { ...risk, uncounted: [], warehouse: null } });
+    const row = await screen.findByRole('group', { name: 'Süt' });
+    await user.click(within(row).getByRole('button', { name: 'Ege Süt firmasından al' }));
+    await user.click(within(row).getByRole('button', { name: 'Anadolu Gıda olarak bırak' }));
+    await user.click(screen.getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
+    await waitFor(() => expect(first.api.find('POST', '/purchasing/suggestions/order')[0]?.body).toMatchObject({ lines: [{ supplierId: SUP_A }] }));
+    first.unmount();
+    const second = page({ habit: null, expectedArrival: '2026-12-25', risk: { ...risk, uncounted: [], faster: null, warehouse: null } });
+    expect(await screen.findByText(/Daha erken getiren tedarikçi ya da fazlası olan başka şube bulunamadı/)).toBeInTheDocument();
+    second.unmount();
+    const third = page({ habit: null, expectedArrival: '2026-12-25', risk: { ...risk, uncounted: [], faster: null, warehouse: null, requested: { quantity: 8, nos: ['TLP-0004'] } } });
+    expect(await screen.findByText('Öteki şubeden onaylanmış talebiniz var (TLP-0004): 8 adet gönderilecek, günü belli değil.')).toBeInTheDocument();
+    expect(screen.queryByText(/Daha erken getiren tedarikçi ya da/)).toBeNull();
+    third.unmount();
+    page({});
+    await screen.findByRole('group', { name: 'Süt' });
+    expect(screen.queryByText(/günü bitebilir/)).toBeNull();
+  });
+
+  it('risk kalkınca satır da sipariş de kendi tedarikçisine döner; çevrilen ürün grubun tutarından çıkar', async () => {
+    const user = userEvent.setup({ delay: null });
+    const milk = { ...base, habit: null, expectedArrival: '2026-12-25', risk: { ...risk, uncounted: [], warehouse: null } };
+    const bread = { ...base, product: { id: 'p-un', name: 'Un', code: 'STK-0001' }, estimatedAmount: 50_000, habit: null, expectedArrival: null, risk: null };
+    let items: object[] = [milk, bread];
+    const { api, queryClient } = renderApp(`${PATH}?sekme=oneri&depo=${WH_MAIN}`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/suggestions': () => ({ warehouse: { id: WH_MAIN, name: 'Ana depo' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, today: '2026-12-21', historyDays: 28, coverDays: 7, canOrder: true, items, suppliers: [{ supplier: base.supplier, count: 2, amount: 162_500, minOrderAmount: 100_000, deliveryDate: '2026-12-22', belowMinimum: false }] }),
+        'POST /purchasing/suggestions/order': { orders: [] },
+      }),
+    });
+    const group = await screen.findByRole('region', { name: 'Anadolu Gıda' });
+    expect(group).toHaveTextContent('₺1.625,00');
+    await user.click(within(group).getByRole('button', { name: 'Ege Süt firmasından al' }));
+    expect(group).toHaveTextContent('tahmini ₺500,00');
+    expect(group).toHaveTextContent('en az sipariş tutarının altında');
+    items = [{ ...milk, risk: null }, bread];
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(group).toHaveTextContent('₺1.625,00'));
+    await user.click(within(group).getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toMatchObject({ lines: [{ productId: 'p-sut', supplierId: SUP_A }, { productId: 'p-un', supplierId: SUP_A }] }));
+  });
+});
+
 describe('sipariş ayrıntısı', () => {
   it('dış programın bildirdiği durum listede ve ayrıntıda görünür; reddedilince uyarır, bildirim yoksa çıkmaz', async () => {
     const external = { status: 'SHIPPED', statusLabel: 'Yola çıktı', reference: 'LG-778', note: 'Plaka 34 ABC 12', source: 'Muhasebe', at: '2026-12-15T05:00:00.000Z' };

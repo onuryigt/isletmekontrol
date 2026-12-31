@@ -32,7 +32,7 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 
-import { ErrorAlert, Loading } from '../../../components/common';
+import { ErrorAlert, Loading, useSteadyClose } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { t } from '../../../i18n';
@@ -45,6 +45,7 @@ import {
   fixedReasons,
   type FixedWeek,
   isCurrent,
+  lostText,
   sortFixed,
   useFixedShifts,
   weeklyFixedMinutes,
@@ -55,6 +56,7 @@ import { WEEKDAYS } from '../../../lib/purchasing';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { StationField } from '../ShiftPlanExtras';
+import { FixedShiftDrift } from './FixedShiftDrift';
 
 export interface FixedBranch {
   id: string;
@@ -130,6 +132,7 @@ export function FixedShiftsCard({ membershipId, branches, canWrite }: { membersh
           </Alert>
         )}
         <ErrorAlert error={pause.error} />
+        {canWrite && rows.length > 0 && can(access, 'ATTENDANCE_VIEW') && <FixedShiftDrift membershipId={membershipId} />}
         {rows.some((r) => !r.personActive) && <Alert severity="info">{t('Kişinin mesaisi kapalı olduğu için yeni vardiya yazılmıyor. Mesaisi açılınca program kaldığı yerden sürer.')}</Alert>}
         {rows.length > 0 && (
           <ResponsiveTable
@@ -326,12 +329,13 @@ function FixedShiftDialog({
     if (!Object.keys(body).length) return onClose();
     update.mutate(
       { ...body, ...(hasWeeks && apply ? { applyToUpcoming: true } : {}) },
-      { onSuccess: (r) => onSaved([t('Sabit mesai güncellendi.'), createdText(r.created), keptText(r.kept)].filter(Boolean).join(' ')) },
+      { onSuccess: (r) => onSaved([t('Sabit mesai güncellendi.'), createdText(r.created), keptText(r.kept), lostText(r.lost)].filter(Boolean).join(' ')) },
     );
   };
 
+  const steady = useSteadyClose(true, onClose);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="sabit-mesai-baslik">
+    <Dialog open onClose={steady} maxWidth="sm" fullWidth aria-labelledby="sabit-mesai-baslik">
       <DialogTitle id="sabit-mesai-baslik">{row ? t('Sabit mesaiyi düzenle') : t('Sabit mesai ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -451,8 +455,9 @@ function RemoveDialog({ row, onClose, onDone }: { row: FixedShift; onClose(): vo
   const [upcoming, setUpcoming] = useState(false);
   const remove = useAccountMutation((api, all: boolean) => api.delete<FixedShiftRemoved>(`/fixed-shifts/${row.id}${all ? '?removeUpcoming=true' : ''}`), FIXED_SHIFT_INVALIDATE);
   const hasWeeks = row.weeks.some((w) => w.status === 'CREATED');
+  const steady = useSteadyClose(true, onClose);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="sabit-mesai-sil">
+    <Dialog open onClose={steady} maxWidth="xs" fullWidth aria-labelledby="sabit-mesai-sil">
       <DialogTitle id="sabit-mesai-sil">{t('Sabit mesaiyi sil')}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>

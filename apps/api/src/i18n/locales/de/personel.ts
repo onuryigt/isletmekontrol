@@ -906,6 +906,7 @@ const sozluk: Record<string, string> = {
   "Sabit mesai bulunamadı.": "Feste Schicht nicht gefunden.",
   "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Für eine feste Schicht mit Aufgabe benötigen Sie auch das Recht, in dieser Filiale Aufgaben zu vergeben.",
   "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} hat an diesem Tag und zu dieser Zeit bereits eine andere feste Schicht.",
+  "Bu sabit mesainin saatleri bu arada değişmiş. Güncel saatlere bakıp yeniden deneyin.": "Die Zeiten dieser festen Schicht wurden inzwischen geändert. Prüfen Sie die aktuellen Zeiten und versuchen Sie es erneut.",
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Eine feste Schicht muss eine Schicht oder eine Aufgabe erzeugen: Schicht einschalten oder Aufgabennamen eingeben.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Pro Person sind höchstens {adet} feste Schichtzeilen möglich.",
   "{adet} yeni görev": "{adet} neue Aufgaben",

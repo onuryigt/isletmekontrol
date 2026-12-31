@@ -134,6 +134,8 @@ export interface RequestDetail extends RequestView {
   lines: RequestLine[];
   ruleWarnings?: Violation[];
   pricing?: RequestPricing | null;
+  /** Sunucu paylaşım önerisi verebilir. */
+  canShare?: boolean;
   /** Eksiği taşıyan taslak ve bu talebin geldiği belge. */
   nextShipment?: { id: string; documentNo: string; status: RequestStatus } | null;
   carriedFrom?: { type: 'REQUEST' | 'TRANSFER'; id: string; documentNo: string } | null;
@@ -207,7 +209,43 @@ export interface PendingDemand {
   lastSupplierId?: string | null;
 }
 
+export interface ShareBranch {
+  branchId: string;
+  branchName: string;
+  /** Önerilen ve istenen, ürünün stok birimiyle. */
+  quantity: number;
+  asked: number;
+  /** Bunun önceki onaydan sonraki sevkiyata bırakılan kısmı. */
+  carried?: number;
+  /** Şube koliyle istediyse payının katı olan koli (stok birimiyle). */
+  packQuantity?: number | null;
+  perDay: number | null;
+  daysNow: number | null;
+  daysAfter: number | null;
+  /** Kişi bu şubenin stoğunu görmüyor. */
+  hidden: boolean;
+  /** Satır miktarı satırın kendi birimiyle. */
+  requests: { id: string; documentNo: string; asked: number; lines: { lineId: string; quantity: number }[] }[];
+}
+
+/** Bekleyen taleplere yetmeyen ürün. */
+export interface ShareItem {
+  productId: string;
+  productName: string;
+  unit: string;
+  free: number;
+  reserved: number;
+  asked: number;
+  packQuantity: number | null;
+  /** Tedarik eden şubenin kendi kullanımı için kalan. */
+  keep: Omit<ShareBranch, 'asked' | 'hidden' | 'requests'> | null;
+  branches: ShareBranch[];
+}
+
+export type ShareQuery = { requestId: string } | { supplyWarehouseId: string; productId: string };
+
 export interface PendingDemandList {
+  canShare?: boolean;
   items: PendingDemand[];
   total: { products: number; short: number; requests: number };
 }
@@ -285,7 +323,7 @@ export const REQUEST_READERS = ['STOCK_VIEW', 'STOCK_TRANSFER', 'STOCK_REQUEST']
 export const REQUEST_PATH = '/panel/stok/urun-talepleri';
 
 /** Talepler transferi, stok bakiyesini ve birbirini etkiler. */
-export const REQUEST_INVALIDATE = [...STOCK2_INVALIDATE, 'stock-requests', 'stock-request', 'stock-request-demands', 'stock-request-catalog'];
+export const REQUEST_INVALIDATE = [...STOCK2_INVALIDATE, 'stock-requests', 'stock-request', 'stock-request-demands', 'stock-request-catalog', 'stock-request-share'];
 
 const BASE = '/stock/product-requests';
 
@@ -295,6 +333,7 @@ export const requestPaths = {
   detail: (id: string) => `${BASE}/${id}`,
   sources: (warehouseId: string) => `${BASE}/sources${stockQs({ warehouseId })}`,
   catalog: (supplyWarehouseId: string, warehouseId?: string) => `${BASE}/catalog${stockQs({ supplyWarehouseId, warehouseId })}`,
+  share: (q: ShareQuery) => `${BASE}/share${stockQs({ ...q })}`,
   demands: (f: DemandFilter) => `${BASE}/pending-demands${stockQs({ ...f, includePending: f.includePending === undefined ? undefined : String(f.includePending) })}`,
   demandsExport: (f: DemandFilter) => `${BASE}/pending-demands/export${stockQs({ ...f, includePending: f.includePending === undefined ? undefined : String(f.includePending) })}`,
 };
@@ -326,6 +365,7 @@ export const useProductRequest = (id: string | null) => useQ<RequestDetail>('sto
 export const useRequestSources = (warehouseId: string) => useQ<{ items: RequestSource[] }>('stock-request-sources', requestPaths.sources(warehouseId), !!warehouseId);
 export const useRequestCatalog = (supplyWarehouseId: string, warehouseId?: string) => useQ<RequestCatalog>('stock-request-catalog', requestPaths.catalog(supplyWarehouseId, warehouseId), !!supplyWarehouseId);
 export const usePendingDemands = (f: DemandFilter, enabled = true) => useQ<PendingDemandList>('stock-request-demands', requestPaths.demands(f), enabled, true);
+export const useRequestShare = (q: ShareQuery) => useQ<{ items: ShareItem[] }>('stock-request-share', requestPaths.share(q));
 
 type Api = ReturnType<typeof useSession>['api'];
 

@@ -7,7 +7,7 @@ import { type ReactNode, useId } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { t as translate } from '../i18n';
-import { ErrorAlert, Loading } from './common';
+import { ErrorAlert, Loading, useSteadyClose } from './common';
 import { QuickTaskButton, type QuickTaskProps } from './QuickTask';
 
 export function WhyRow({ label, note, value, to, strong, tone }: { label: string; note?: string; value: string; to?: string; strong?: boolean; tone?: string }) {
@@ -57,8 +57,9 @@ export function WhySection({ title, label, children }: { title?: string; label?:
 export function WhyDialog({ title, error, retry, onClose, task, children }: { title: string; error: unknown; retry(): void; onClose(): void; /** Farkı araştırma görevi; sonuç gelmeden gösterilmez. */ task?: QuickTaskProps; children: ReactNode }) {
   const id = useId();
   const fullScreen = useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
+  const steady = useSteadyClose(true, onClose);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby={id}>
+    <Dialog open onClose={steady} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby={id}>
       <DialogTitle id={id}>{title}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={error} onRetry={retry} />

@@ -1029,6 +1029,11 @@ describe('gider ve kasa', () => {
     });
 
     it('gün sonu e-postası açıksa ilk gönderimde, e-postası doğrulanmış gider görüntüleyicilerine bir kez gider', async () => {
+      // İzni kişiye özel kaldırılan müdür, aynı roldeki öteki müdür alsa da özeti almaz.
+      const [allowed, revoked] = [await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Özet Alan'), await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Özet Almayan')];
+      const emailOf = async (p: Person) => (await db.query('UPDATE users SET email_verified_at = now() WHERE id = (SELECT user_id FROM memberships WHERE id = $1) RETURNING email', [p.membershipId])).rows[0].email as string;
+      const [allowedMail, revokedMail] = [await emailOf(allowed), await emailOf(revoked)];
+      await api(A).put(`/members/${revoked.membershipId}/permission-overrides/FINANCE_VIEW`).send({ effect: 'REVOKE' }).expect(200);
       const before = mail.sent.length;
       await api(A).put(`/finance/branch-settings/${A.branchId}`).send({ dailyEmailEnabled: true }).expect(200);
       const body = { branchId: A.branchId, businessDate: D1, openingFloat: 50_000, countedCash: 69_000, carryOver: 50_000, lines: [{ lineId: line.CARD, declared: 10_000 }], submit: true };
@@ -1042,6 +1047,8 @@ describe('gider ve kasa', () => {
       expect(own.text).toContain('310,00');
       expect(own.text).toContain(`/panel/finans/kasa-kapanisi?sube=${A.branchId}&gun=${D1}`);
       expect(new Set(mails.map((m) => m.to)).size).toBe(mails.length);
+      expect(mails.map((m) => m.to)).toContain(allowedMail);
+      expect(mails.map((m) => m.to)).not.toContain(revokedMail);
       // Düzeltme ve yeniden gönderme ikinci e-postayı üretmez.
       const count = mail.sent.length;
       await api(bm).put('/finance/closings').send({ ...body, submit: undefined }).expect(200);

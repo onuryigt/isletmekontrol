@@ -906,6 +906,7 @@ const sozluk: Record<string, string> = {
   "Sabit mesai bulunamadı.": "Постоянная смена не найдена.",
   "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Для постоянной смены с задачей нужно также право назначать задачи в этом филиале.",
   "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "У сотрудника {ad} уже есть другая постоянная смена в этот день и время.",
+  "Bu sabit mesainin saatleri bu arada değişmiş. Güncel saatlere bakıp yeniden deneyin.": "Время этой постоянной смены за это время изменилось. Проверьте текущее время и повторите попытку.",
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Постоянная смена должна создавать смену или задачу: включите смену или укажите название задачи.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Для одного сотрудника можно задать не более {adet} строк постоянных смен.",
   "{adet} yeni görev": "Новых задач: {adet}",

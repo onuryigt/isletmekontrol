@@ -71,9 +71,10 @@ export function moveTo(quantity: number, daysLeft: number, minShipDays: number |
 
 /**
  * Şube × ürün başına günlük kullanım (zayi hariç); hız bilinmiyorsa null.
+ * `ownUse`: başka şubeye gönderilen de sayılmaz, yalnız şubenin kendi kullanımı.
  * `loadConsumption` ile aynı koşullarda çağrılır.
  */
-export async function dailyUseByPair(tx: Tx, pairs: Omit<ConsumptionPair, 'quantity'>[], now = new Date()): Promise<Map<string, number | null>> {
+export async function dailyUseByPair(tx: Tx, pairs: Omit<ConsumptionPair, 'quantity'>[], now = new Date(), ownUse = false): Promise<Map<string, number | null>> {
   if (!pairs.length) return new Map();
   // Eldeki miktar hızı değiştirmez; sıfır stok "bitti" durumuna düşmesin diye 1 verilir.
   const outlook = await loadConsumption(tx, pairs.map((p) => ({ ...p, quantity: dec(1) })), now);
@@ -83,7 +84,7 @@ export async function dailyUseByPair(tx: Tx, pairs: Omit<ConsumptionPair, 'quant
     SELECT p.branch_id::text, p.product_id::text, p.days, SUM(m.quantity)::float8 AS net
     FROM p JOIN stock_warehouses w ON w.branch_id = p.branch_id
     JOIN stock_movements m ON m.product_id = p.product_id AND m.warehouse_id = w.id
-    WHERE m.type IN ('WASTE', 'WASTE_REVERSAL') AND m.business_date >= p.since AND m.created_at >= p.since - interval '1 day'
+    WHERE m.type::text IN (${Prisma.join(['WASTE', 'WASTE_REVERSAL', ...(ownUse ? ['TRANSFER_OUT'] : [])])}) AND m.business_date >= p.since AND m.created_at >= p.since - interval '1 day'
     GROUP BY 1, 2, 3`);
   const wasteOf = new Map(waste.map((w) => [`${w.branch_id}|${w.product_id}`, -Number(w.net) / w.days]));
   return new Map(pairs.map((p, i) => {

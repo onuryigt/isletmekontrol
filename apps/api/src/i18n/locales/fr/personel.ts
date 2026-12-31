@@ -906,6 +906,7 @@ const sozluk: Record<string, string> = {
   "Sabit mesai bulunamadı.": "Horaire fixe introuvable.",
   "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Un horaire fixe qui crée des tâches exige aussi le droit d'attribuer des tâches dans cet établissement.",
   "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} a déjà un autre horaire fixe ce jour et à ces heures.",
+  "Bu sabit mesainin saatleri bu arada değişmiş. Güncel saatlere bakıp yeniden deneyin.": "Les heures de cet horaire fixe ont changé entre-temps. Vérifiez les heures actuelles et réessayez.",
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Un horaire fixe doit créer un service ou une tâche : activez le service ou saisissez un nom de tâche.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Une personne peut avoir au maximum {adet} lignes d'horaire fixe.",
   "{adet} yeni görev": "{adet} nouvelles tâches",

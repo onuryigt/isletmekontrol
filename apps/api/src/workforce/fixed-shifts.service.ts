@@ -12,7 +12,7 @@ import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { addDays, formatClock } from './availability';
 import { dayIn, parseDay } from './dates';
-import { DueOccurrence, dueOccurrences, fixedShiftsOverlap, FixedShiftTimes, generatedWeeks, sameHours } from './fixed-shift';
+import { DueOccurrence, dueOccurrences, fixedShiftsOverlap, FixedShiftTimes, generatedWeeks, sameHours, occurrenceIn } from './fixed-shift';
 import { CreateFixedShiftDto, FixedShiftQueryDto, UpdateFixedShiftDto } from './fixed-shifts.dto';
 import { loadShiftIssues } from './shift-issues';
 import { normalizeSlots, SlotError, slotMinutes } from './shift-template';
@@ -32,6 +32,10 @@ const INCLUDE = {
 
 type RuleRow = Prisma.FixedShiftGetPayload<{ include: typeof INCLUDE }>;
 type Counts = { shifts: number; tasks: number };
+/** Denemenin sonucu: işlem geri alınsın diye fırlatılır. */
+class Tried<T> {
+  constructor(readonly result: T) {}
+}
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const zoneOf = (r: RuleRow) => branchTimeZone(r.branch);
@@ -244,9 +248,29 @@ export class FixedShiftsService {
     }, PERSON_TIMEOUT);
   }
 
-  async update(access: Access, id: string, dto: UpdateFixedShiftDto, now = new Date()) {
+  /**
+   * Değişikliğin sonucunu yazmadan söyler: kaç vardiya kalkar, hangileri yeni saatle yazılamaz. Aynı işlem
+   * baştan sona çalıştırılıp geri alınır; bildirim ve iz de kaydedilmez.
+   */
+  async preview(access: Access, id: string, dto: UpdateFixedShiftDto, now = new Date()) {
+    try {
+      await this.update(access, id, dto, now, true);
+    } catch (e) {
+      if (e instanceof Tried) {
+        const { created, removed, kept, lost } = e.result as { created: Counts; removed: number; kept: number; lost: { startsAt: Date; reasons: string[] }[] };
+        return { created, removed, kept, lost };
+      }
+      throw e;
+    }
+    throw new Error('Deneme sonuç vermedi.');
+  }
+
+  async update(access: Access, id: string, dto: UpdateFixedShiftDto, now = new Date(), dry = false) {
     return this.db.run(access, async (tx) => {
       const r = await this.one(tx, access, id);
+      if ((dto.expectedWeekday && dto.expectedWeekday !== r.weekday) || (dto.expectedStart && dto.expectedStart !== formatClock(r.startMinute)) || (dto.expectedEnd && dto.expectedEnd !== formatClock(r.endMinute))) {
+        throw new ConflictException({ statusCode: 409, code: 'FIXED_SHIFT_CHANGED', message: tmsg('Bu sabit mesainin saatleri bu arada değişmiş. Güncel saatlere bakıp yeniden deneyin.') });
+      }
       const taskTitle = dto.taskTitle === undefined ? r.taskTitle : dto.taskTitle || null;
       this.assertTaskRight(access, r.branch, r.taskTitle, taskTitle);
       const createsShift = dto.createsShift ?? r.createsShift;
@@ -275,7 +299,7 @@ export class FixedShiftsService {
         this.assertNoClash({ ...next, id, branchId: r.branchId }, others, r.membership.user.fullName);
       }
       await tx.fixedShift.update({ where: { id }, data: next });
-      const cleared = dto.applyToUpcoming ? await this.clearUpcoming(tx, access, r, now) : { removed: 0, kept: 0 };
+      const { gone, ...cleared } = dto.applyToUpcoming ? await this.clearUpcoming(tx, access, r, now) : { removed: 0, kept: 0, gone: [] };
       await audit(tx, access, {
         action: 'fixed_shift.updated',
         entityType: 'FixedShift',
@@ -284,7 +308,17 @@ export class FixedShiftsService {
       });
       const generated = await this.generatePerson(tx, access.accountId, r.membershipId, now, access.membershipId);
       const [item] = await this.view(tx, access, [await tx.fixedShift.findUniqueOrThrow({ where: { id }, include: INCLUDE })], now);
-      return { item, created: generated, ...cleared };
+      // Kaldırılan ama yeni saatle yazılamayan vardiya sessizce kaybolmaz.
+      const written = gone.length && !next.pausedAt && next.createsShift ? await tx.fixedShiftWeek.findMany({ where: { fixedShiftId: id, weekStart: { in: gone.map((w) => w.weekStart) } } }) : null;
+      const lost = !written ? [] : gone.flatMap((w) => {
+        const fresh = written.find((x) => x.weekStart.getTime() === w.weekStart.getTime());
+        // Programın yeni ilk ve son gününün dışında kalan, bilerek kaldırılmıştır.
+        if (fresh?.shiftId || !occurrenceIn(next, w.weekStart.toISOString().slice(0, 10), zoneOf(r))) return [];
+        return [{ startsAt: w.startsAt, reasons: fresh?.reasons ?? [] }];
+      });
+      const result = { item, created: generated, ...cleared, lost };
+      if (dry) throw new Tried(result);
+      return result;
     }, PERSON_TIMEOUT);
   }
 
@@ -292,7 +326,8 @@ export class FixedShiftsService {
     return this.db.run(access, async (tx) => {
       const r = await this.one(tx, access, id);
       this.assertTaskRight(access, r.branch, r.taskTitle);
-      const cleared = removeUpcoming ? await this.clearUpcoming(tx, access, r, now) : { removed: 0, kept: 0 };
+      const { removed, kept } = removeUpcoming ? await this.clearUpcoming(tx, access, r, now) : { removed: 0, kept: 0 };
+      const cleared = { removed, kept };
       await tx.fixedShift.delete({ where: { id } });
       await audit(tx, access, {
         action: 'fixed_shift.deleted',
@@ -378,7 +413,7 @@ export class FixedShiftsService {
         exclude: access.membershipId,
       });
     }
-    return { removed: drop.filter((w) => w.outcome === 'CREATED').length, kept };
+    return { removed: drop.filter((w) => w.outcome === 'CREATED').length, kept, gone };
   }
 
   // --- Oluşturma --------------------------------------------------------------

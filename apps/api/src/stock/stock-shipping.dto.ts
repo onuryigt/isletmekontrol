@@ -88,6 +88,10 @@ export class DifferenceQueryDto extends RangeQueryDto {
   @IsOptional() @IsIn(['PENDING', 'DECIDED']) decision?: 'PENDING' | 'DECIDED';
 }
 
+export class RepeatQueryDto extends RangeQueryDto {
+  @IsOptional() @IsUUID() warehouseId?: string;
+}
+
 // --- Ürün talebi ---
 
 export class RequestLineDto {
@@ -180,6 +184,13 @@ export class PendingDemandQueryDto {
   /** Onay bekleyenleri de say. */
   @IsOptional() @Transform(bool) @IsBoolean() includePending?: boolean;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+/** Paylaşım önerisi: bir talebin bütün ürünleri ya da bir depodaki tek ürün. */
+export class RequestShareQueryDto {
+  @ValidateIf((q: RequestShareQueryDto) => q.requestId !== undefined || !q.supplyWarehouseId) @IsUUID() requestId?: string;
+  @ValidateIf((q: RequestShareQueryDto) => q.requestId === undefined) @IsUUID() supplyWarehouseId?: string;
+  @ValidateIf((q: RequestShareQueryDto) => q.requestId === undefined) @IsUUID() productId?: string;
 }
 
 export class RequestCatalogQueryDto {

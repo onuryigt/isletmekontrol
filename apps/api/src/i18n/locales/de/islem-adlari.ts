@@ -902,6 +902,7 @@ const sozluk: Record<string, string> = {
   "Personel indiriminin aylık limiti değişti": "Monatslimit des Personalrabatts geändert",
   "Doğum günü kutlaması gönderildi": "Geburtstagsgruß gesendet",
   "Günlük anket dolduruldu": "Tagesumfrage ausgefüllt",
+  "Günlük anketten görev açıldı": "Aufgabe aus der Tagesumfrage angelegt",
   "Vardiya listesi personele gönderildi": "Dienstplan an Personal gesendet",
   "Kişi açamadığı sayfa için hesap sahibinden erişim istedi": "Person hat beim Inhaber Zugriff auf eine gesperrte Seite angefragt",
   "Sayımda ürün ikinci kez sayıldı": "Produkt bei der Zählung ein zweites Mal gezählt",

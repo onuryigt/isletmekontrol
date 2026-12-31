@@ -81,6 +81,7 @@ import {
 import { ruleRefusal, useRequestCheck } from '../../../lib/requestRules';
 import { ListFill } from './ListFill';
 import { OrderTerms, RequestRulesDialog, Violations } from './RequestRules';
+import { ApproveShare, ShareDialog } from './RequestShare';
 import { emptyStage, stageBody, StageFields } from './TransferStages';
 import { LotPick, type LotPicks, pickedLots, ShortLifeAlert, shortLifeOf } from './LotPick';
 import {
@@ -485,6 +486,9 @@ function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; o
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {translate('Her satırda gönderebileceğiniz miktarı girin. Sıfır yazılan satır gönderilmez. Mevcut, {depo} deposundaki stoktur.', { depo: request.supplyWarehouseName })}
         </Typography>
+        {request.canShare && (
+          <ApproveShare requestId={request.id} lines={request.lines} onApply={(list) => setValues((all) => ({ ...all, ...Object.fromEntries(list.map((x) => [x.lineId, qtyInput(x.quantity)])) }))} />
+        )}
         <Stack spacing={1.5} role="group" aria-label={translate('Onaylanacak miktarlar')}>
           {request.lines.map((l) => {
             const q = parseQty(values[l.id] ?? '');
@@ -1437,7 +1441,7 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
 // Bekleyen talepler sekmesi
 // ---------------------------------------------------------------------------
 
-function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDemand): void }) {
+function DemandsTab({ scope, onPick, onOpen }: { scope: StockScope; onPick(d: PendingDemand): void; onOpen(id: string): void }) {
   const narrow = useNarrow();
   const [supplyId, setSupplyId] = useUrlParam('tedarik');
   const [pendingRaw, setPendingRaw] = useUrlParam('bekleyen', '1');
@@ -1453,6 +1457,13 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
   const [ordering, setOrdering] = useState(false);
   const meta = usePurchasingMeta();
   const canOrder = !!meta.data?.can.manage;
+  const [sharing, setSharing] = useState<PendingDemand | null>(null);
+  const shareButton = (d: PendingDemand) =>
+    data?.canShare && d.shortage > 0 && d.pending > 0 && (
+      <Button size="small" onClick={() => setSharing(d)} aria-label={translate('{urun} nasıl paylaştırılır?', { urun: d.productName })} sx={{ whiteSpace: 'nowrap', minHeight: { xs: 44, sm: 0 } }}>
+        {translate('Paylaştır')}
+      </Button>
+    );
 
   return (
     <>
@@ -1512,6 +1523,7 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
                   <Button size="small" sx={{ mt: 0.5, px: 0 }} onClick={() => onPick(d)} aria-label={translate('{urun}: {n} talebi seç', { urun: d.productName, n: d.requestCount })}>
                     {translate('{n} talebi seç', { n: d.requestCount })}
                   </Button>
+                  {shareButton(d)}
                 </Card>
               ))}
             </Stack>
@@ -1565,6 +1577,7 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
                           <Button size="small" onClick={() => onPick(d)} aria-label={translate('{urun}: {n} talebi seç', { urun: d.productName, n: d.requestCount })} sx={{ whiteSpace: 'nowrap' }}>
                             {translate('{n} talep', { n: d.requestCount })}
                           </Button>
+                          {shareButton(d)}
                         </TableCell>
                       </TableRow>
                     );
@@ -1579,6 +1592,18 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
         </>
       )}
       {ordering && meta.data && <DemandOrderDialog warehouseId={validSupply} items={shortItems} suppliers={meta.data.suppliers} onClose={() => setOrdering(false)} />}
+      {sharing && (
+        <ShareDialog
+          supplyWarehouseId={sharing.supplyWarehouseId}
+          productId={sharing.productId}
+          productName={sharing.productName}
+          onClose={() => setSharing(null)}
+          onOpen={(id) => {
+            setSharing(null);
+            onOpen(id);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -1628,6 +1653,7 @@ export default function ProductRequestsPage() {
       ) : (
         <DemandsTab
           scope={scope}
+          onOpen={setOpenId}
           onPick={(d) => {
             setSelected(new Set(d.requestIds));
             setStatus('');

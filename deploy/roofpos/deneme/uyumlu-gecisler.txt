@@ -213,3 +213,5 @@
 20270301287900_hesap_paylari 01224051e5d7c5ea7f6c7265588a960250cf0d74b1a1ac0c6955a09b058d752e
 # Rezervasyona bekleme listesinden geldi işareti ve şubeye karekodla sıra ayarı (ikisi de varsayılan hayır); eski sürüm okumaz ve yazmaz.
 20270301288000_bekleme_sirasi d181a54ad769d052aa341fe167a2e7a9d156e55d41fa2cef7b05e94bb2a30b8f
+# Günlük anketten açılan görevin hangi soruya ait olduğu (yeni tablo); eski sürüm okumaz ve yazmaz.
+20270301288400_anket_gorevi 25df8ff4d852c9c6e6d8267d4a1437f30f566a7980c26106937e74300b62a30b
