@@ -45,6 +45,10 @@ export const POS_PHRASES: Record<string, string> = {
   'Kasa farkı için daha önce karar verilmiş. Tekrar ödeme almayın veya iade yapmayın.': 'The cash difference was already decided. Do not collect again or refund.',
   'Bir sorun oluştu.': 'Something went wrong.',
   'Sunucuya ulaşılamadı.': 'The server could not be reached.',
+  'İnternet bağlantınızı kontrol edip tekrar deneyin.': 'Check your internet connection and try again.',
+  'Lütfen tekrar deneyin.': 'Please try again.',
+  'İnternet bağlantınızı kontrol edin.': 'Check your internet connection.',
+  'Bir sorun oluştu. Lütfen tekrar deneyin.': 'Something went wrong. Please try again.',
   'Adisyonu Başka bir personel ({cihaz} cihazında) düzenliyor.': 'Another staff member is editing the ticket on {cihaz}.',
   'Adisyonu Başka bir personel düzenliyor.': 'Another staff member is editing the ticket.',
   'Adisyonu {kim} ({cihaz} cihazında) düzenliyor.': '{kim} is editing the ticket on {cihaz}.',
@@ -268,7 +272,17 @@ const templates = () => (patterns ??= Object.entries(POS_PHRASES).filter(([tr]) 
   re: new RegExp(`^${tr.split(/\{\w+\}/).map(escape).join('(.+?)')}$`, 'su'),
 })));
 
-const SENTENCE = /(?<=[.!?]) (?=\S)/u;
+/** Cümlelere böler. Geriye bakan ifade kullanılmaz: eski Safari dosyayı hiç yükleyemez. */
+function sentences(text: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (const m of text.matchAll(/[.!?] (?=\S)/gu)) {
+    out.push(text.slice(from, m.index + 1));
+    from = m.index + 2;
+  }
+  out.push(text.slice(from));
+  return out;
+}
 /** İçinde kasanın kendi sözü geçen değerler. Kişi, masa ve ürün adı çevrilmez. */
 const NESTED = new Set(['islem', 'neden']);
 
@@ -277,7 +291,7 @@ function known(text: string, t: Tr): string | undefined {
   for (const p of templates()) {
     const m = p.re.exec(text);
     // Baştaki ad, birleşik uyarının önceki cümlesini yutmasın.
-    if (!m || (p.tr.startsWith('{') && m[1].split(SENTENCE).some((part) => /[.!?]$/u.test(part) && Object.hasOwn(POS_PHRASES, part)))) continue;
+    if (!m || (p.tr.startsWith('{') && sentences(m[1]).some((part) => /[.!?]$/u.test(part) && Object.hasOwn(POS_PHRASES, part)))) continue;
     return t(p.tr, p.en, Object.fromEntries(p.names.map((n, i) => [n, NESTED.has(n) ? posPhrase(m[i + 1], t) : m[i + 1]])));
   }
   return undefined;
@@ -289,7 +303,7 @@ export function posPhrase(text: string, t: Tr): string {
   if (!text) return text;
   const whole = known(text, t);
   if (whole !== undefined) return whole;
-  const parts = text.split(SENTENCE);
+  const parts = sentences(text);
   const out: string[] = [];
   for (let i = 0; i < parts.length;) {
     let end = parts.length;

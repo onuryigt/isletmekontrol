@@ -41,3 +41,8 @@ it('cümledeki işlem ve neden de çevrilir, kişi ve masa adı çevrilmez', () 
     .toBe('A. Yılmaz: cash payment 120,00 ₺ — 80,00 ₺ applied to the ticket, 40,00 ₺ recorded as a cash difference (the business day was closed). Check the till movements before collecting or refunding.');
   expect(posPhrase('müşteri · 40,00 ₺ için iade kayıtlı. İkinci kez para vermeyin.', english)).toBe('müşteri · a refund of 40,00 ₺ is recorded. Do not pay out a second time.');
 });
+
+it('bağlantı hatasının iki cümlesi de çevrilir', () => {
+  expect(posPhrase('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.', english)).toBe('The server could not be reached. Check your internet connection and try again.');
+  expect(posPhrase('Sunucuya ulaşılamadı. Lütfen tekrar deneyin.', english)).toBe('The server could not be reached. Please try again.');
+});

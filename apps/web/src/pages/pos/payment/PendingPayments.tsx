@@ -156,7 +156,7 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
                     {r.status !== 'PENDING_DEVICE_VOID' && (
                       <>
                         <Button variant="contained" onClick={() => void act(r, 'check')} disabled={!!busy} sx={{ minHeight: 48 }}>
-                          {t('Kontrol et', 'Check')}
+                          {t('Kontrol et', 'Check status')}
                         </Button>
                         <Button color="error" variant="outlined" onClick={() => void act(r, 'cancel')} disabled={!!busy} sx={{ minHeight: 48 }}>
                           {t('İptal et', 'Cancel payment')}
