@@ -694,7 +694,10 @@ export function usePayments(d: PaymentDeps) {
               ? say('Kuyruğa yazıldı: {method} {amount} alındı, kalan {left}. Bağlantı gelince sunucuya gönderilir.', 'Queued: {method} {amount} received, {left} remaining. It is sent when the connection is back.', { method: method.name, amount: fmtMoney(intent.amount, dd.currency), left: fmtMoney(left, dd.currency) })
               : say('Kuyruğa yazıldı: {method} {amount} alındı. Bağlantı gelince sunucuya gönderilir.', 'Queued: {method} {amount} received. It is sent when the connection is back.', { method: method.name, amount: fmtMoney(intent.amount, dd.currency) });
             const warning = r.ticket.localPrintWarning;
-            dd.notify(warning ? { severity: 'warning', sticky: true, text: `${saved} ${posPhrase(warning, tr)}` } : { severity: 'success', text: saved });
+            // Hesap açık kaldığında verilecek para üstü bildirimde durur.
+            const change = method.kind === 'CASH' ? Math.max(0, (extra.tendered ?? 0) - intent.amount - (extra.tip ?? 0)) : 0;
+            const text = [saved, change ? `${say('Para üstü', 'Change')} ${fmtMoney(change, dd.currency)}` : '', warning ? posPhrase(warning, tr) : ''].filter(Boolean).join(' ');
+            dd.notify({ severity: warning ? 'warning' : 'success', text, ...(warning || change ? { sticky: true } : {}) });
           }
           return r.ticket;
         }
@@ -1029,6 +1032,9 @@ export function usePayments(d: PaymentDeps) {
   };
   useEffect(() => {
     if (!starting) return;
+    // Masayı ödeme durumuna alan işlem gönderilirken kuyruk bir an etkin görünür ve düğmeler kapanır; sonucu beklenir.
+    if (screen && queued && d.online && !d.queue?.hubCash && (d.busy || (stage.current && !stage.current.result)) &&
+        t?.id === starting.ticketId && d.cashierId === starting.cashier && d.currency === starting.currency) return;
     const button = shownButtons?.find(b => b.onTicket && JSON.stringify(b) === starting.button);
     const state = button && buttonState(button);
     if (!screen || !button || !state || state.disabled || blocked || !t || t.id !== starting.ticketId || amounts.pending || amounts.remaining <= 0 ||

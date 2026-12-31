@@ -159,7 +159,7 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
   const visible = !!(notices.length || data?.requests?.length || (onPhone && (data?.tables.length || missed.length || error)));
   function phoneActions(id: string, phone: string) {
     return <>
-      <button disabled={phoneBusy || claiming} onClick={() => answer('/answer/' + id, {}, { id, phone })}>{tr('Müşteriyi ara', 'Call the customer')}</button>
+      <button disabled={phoneBusy || claiming} onClick={() => answer('/answer/' + id, {}, { id, phone })}>{tr('Müşteriyi ara', 'Find customer')}</button>
       {phoneBusy && <small>{tr('Önce açık siparişi tamamlayın veya kapatın.', 'Finish or close the open order first.')}</small>}
       <button disabled={claiming} onClick={() => answer('/answer/' + id, {}, { id })}>{tr('Çağrıyı kapat', 'Dismiss call')}</button>
     </>;

@@ -59,6 +59,42 @@ it('masada adımlar, masa ödeme durumuna geçtikten sonra başlar', async () =>
   expect(await screen.findByRole('button', { name: 'Devam et' })).toBeVisible();
 });
 
+it('masa ödeme durumuna geçerken işlem bir an kuyrukta görünür; düğme yine ilk basışta başlar', async () => {
+  const table = { ...ticket, tableId: 'a' } as Ticket;
+  let staged!: (t: Ticket) => void;
+  const run = vi.fn(() => new Promise<Ticket>(resolve => { staged = resolve; }));
+  const sending = { queue: { active: true }, view: table, busy: true, run };
+  const { update } = open({ server: table, run } as unknown as Partial<PaymentDeps>);
+  await tap();
+  update({ ...sending, server: table } as unknown as Partial<PaymentDeps>);
+  expect(screen.queryByRole('button', { name: 'Devam et' })).toBeNull();
+  const paying = { ...table, version: 6, payingAt: '2026-12-31T10:00:00Z' } as Ticket;
+  await act(async () => { staged(paying); });
+  // Sonuç geldiğinde kuyruk bir çizim daha etkin kalabilir.
+  update({ ...sending, server: paying, view: paying } as unknown as Partial<PaymentDeps>);
+  update({ server: paying, run } as unknown as Partial<PaymentDeps>);
+  expect(await screen.findByRole('button', { name: 'Devam et' })).toBeVisible();
+});
+
+it.each<[string, Partial<PaymentDeps>]>([
+  ['işlem kuyrukta beklemeye kalırsa', { queue: { active: true }, busy: false }],
+  ['kuyruktayken bağlantı kesilirse', { queue: { active: true }, busy: true, online: false }],
+  ['kuyruktayken kasiyer değişirse', { queue: { active: true }, busy: true, cashierId: 'm2' }],
+] as unknown as [string, Partial<PaymentDeps>][])('%s adımlar sonradan kendiliğinden başlamaz', async (_, patch) => {
+  const table = { ...ticket, tableId: 'a' } as Ticket;
+  let staged!: (t: Ticket) => void;
+  const run = vi.fn(() => new Promise<Ticket>(resolve => { staged = resolve; }));
+  const { update, runPay } = open({ server: table, run } as unknown as Partial<PaymentDeps>);
+  await tap();
+  const paying = { ...table, version: 6, payingAt: '2026-12-31T10:00:00Z' } as Ticket;
+  await act(async () => { staged(paying); });
+  update({ server: paying, view: paying, run, ...patch } as unknown as Partial<PaymentDeps>);
+  update({ server: paying, run } as unknown as Partial<PaymentDeps>);
+  await act(async () => undefined);
+  expect(screen.queryByRole('button', { name: 'Devam et' })).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+});
+
 it.each<[string, Partial<PaymentDeps>]>([
   ['kasiyer değişirse', { cashierId: 'm2' }],
   ['adisyon değişirse', { server: { ...ticket, id: 'other' } as Ticket }],

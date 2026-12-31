@@ -41,7 +41,7 @@ import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import type { StockOutReason } from '../../lib/stockOutReasons';
-import { useLease } from './useLease';
+import { lockedReason, useLease } from './useLease';
 import {
   defaultOptionSelection,
   itemGroups,
@@ -85,7 +85,7 @@ import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './Quantity
 import { SetMenuDialog } from './SetMenuDialog';
 import { branchClock } from './saleHours';
 import { saleSuggestions } from './saleSuggestions';
-import { lastRound } from './repeatRound';
+import { addRound, lastRound } from './repeatRound';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
 import { OpsRetry } from './OpsRetry';
@@ -1060,8 +1060,10 @@ export function SaleScreen({
     if (!round || readOnly || repeating.current) return;
     repeating.current = true;
     try {
-      for (const cmd of round.commands) await send(cmd);
-      if (round.skipped.length) setNotice({ severity: 'warning', text: tr('Eklenemedi: {items}. Gerekirse menüden ekleyin.', 'Not added: {items}. Add them from the menu if needed.', { items: round.skipped.join(', ') }) });
+      // Adisyonun kendisiyle ilgili ret (kilit, kapanma, değişiklik) kalan ürünlerde de aynı olur: orada durulur.
+      const { missing, reason } = await addRound(round, send, (e) => [400, 404, 409, 422].includes(e.status) && !lockedReason(e) && !conflictTicket(e) &&
+        !['POS_LEASE_CHANGED', 'POS_CLOSED_ELSEWHERE', 'POS_ORDER_NOT_SAVED'].includes(e.code ?? ''));
+      if (missing.length) setNotice({ severity: 'warning', text: tr('Eklenemedi: {items}. Gerekirse menüden ekleyin.', 'Not added: {items}. Add them from the menu if needed.', { items: missing.join(', ') }) + (reason ? ' ' + posPhrase(reason.message, tr) : '') });
     } catch (err) {
       fail(err);
     } finally {

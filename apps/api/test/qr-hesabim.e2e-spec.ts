@@ -10,6 +10,7 @@ jest.setTimeout(120000);
 describe('QR menüde "Hesabım": misafir hesabını görür ve nasıl ödeyeceğini söyler', () => {
   let app: INestApplication, a: DeliveryKit, tableId: string, token: string;
   const session = randomUUID();
+  const ids: string[] = [];
   const menu = { ...defaults.qr, published: true, orders: true, calls: true, showBill: true };
   const guest = (path: string, body: object, status = 201) => request(app.getHttpServer()).post('/pos/qr/' + path).set('x-menu-token', token).send({ session, ...body }).expect(status);
   const page = async () => (await request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', token).expect(200)).body;
@@ -23,6 +24,7 @@ describe('QR menüde "Hesabım": misafir hesabını görür ve nasıl ödeyeceğ
 
   it('ayar kapalıyken hesap görünmez; açıkken ürün, ödenen ve kalan görünür, not ve ad görünmez', async () => {
     const tk = (await a.t.post('/pos/tickets').send({ tableId, clientOpId: randomUUID() }).expect(200)).body.ticket;
+    ids.push(tk.id);
     let row = (await a.kit.cmd(a.t, tk, { type: 'ADD_ITEM', menuItemId: a.item, quantity: 2, note: 'Gizli not' })).ticket;
     const { ticketToken, style } = await page();
     expect(style.showBill).toBe(true);
@@ -64,5 +66,45 @@ describe('QR menüde "Hesabım": misafir hesabını görür ve nasıl ödeyeceğ
     await guest('call', { kind: 'BILL', people: 1 }, 400);
     await guest('call', { kind: 'WATER' });
     expect((await calls()).find((c: { kind: string }) => c.kind === 'WATER')).toMatchObject({ payBy: null, people: null });
+  });
+
+  it('masada iki adisyon varken herkes kendi hesabını görür; hangisi olduğu bilinmeyen sayfada hesap gösterilmez', async () => {
+    await a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { multiTicket: true } }).expect(200);
+    const first = await page();
+    const birinci = (await guest('bill', { ticketToken: first.ticketToken }, 200)).body.ticketNumber;
+    expect(first.style.billShared).toBeUndefined();
+    const tk = (await a.t.post('/pos/tickets').send({ tableId, clientOpId: randomUUID() }).expect(200)).body.ticket;
+    await a.kit.cmd(a.t, tk, { type: 'ADD_ITEM', menuItemId: a.item, quantity: 1 });
+    ids.push(tk.id);
+    expect((await guest('bill', { ticketToken: first.ticketToken }, 200)).body).toMatchObject({ ticketNumber: birinci, remaining: 15000 });
+    expect((await page()).style.billShared).toBe(true);
+  });
+
+  it('ödenip kapanan hesabın sayfasında ödendiği yazar; sonraki misafire eski çağrının ayrıntısı kalmaz', async () => {
+    const calls = async () => (await a.get('/inbox')).body.calls.filter((c: { tableId: string; kind: string }) => c.tableId === tableId && c.kind === 'BILL');
+    const { ticketToken } = await page();
+    await guest('call', { kind: 'BILL', payBy: 'CARD', people: 3 });
+    expect(await calls()).toEqual([expect.objectContaining({ payBy: 'CARD', people: 3 })]);
+    const nakit = (await a.api.get('/pos/payment-methods').query({ businessId: a.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH');
+    for (const id of ids) {
+      const row = (await a.t.post('/pos/tickets/' + id + '/unlock').expect(200)).body.ticket;
+      const amount = row.total - row.paidTotal;
+      const paid = (await a.kit.cmd(a.t, row, { type: 'PAY', paymentMethodId: nakit.id, mode: 'AMOUNT', amount, tendered: amount, expectedRemaining: amount })).ticket;
+      expect(paid.status).toBe('PAID');
+    }
+    expect((await guest('bill', { ticketToken }, 200)).body).toEqual({ settled: true });
+    await guest('bill', { ticketToken: '1.sahte' }, 403);
+    // Masa boşaldı: çağrı durur, eski misafirin seçimi yazmaz.
+    expect(await calls()).toEqual([expect.objectContaining({ payBy: null, people: null })]);
+    const tk = (await a.t.post('/pos/tickets').send({ tableId, clientOpId: randomUUID() }).expect(200)).body.ticket;
+    await a.kit.cmd(a.t, tk, { type: 'ADD_ITEM', menuItemId: a.item, quantity: 1 });
+    expect(await calls()).toEqual([expect.objectContaining({ payBy: null, people: null })]);
+    const old = (await calls())[0].createdAt;
+    await guest('call', { kind: 'BILL', payBy: 'CASH' });
+    const now = await calls();
+    expect(now).toEqual([expect.objectContaining({ payBy: 'CASH', people: null })]);
+    expect(now[0].createdAt > old).toBe(true);
+    // Eski sayfa yeni misafirin hesabını görmez.
+    expect((await guest('bill', { ticketToken }, 200)).body).toEqual({ settled: true });
   });
 });

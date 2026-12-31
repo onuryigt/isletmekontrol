@@ -71,6 +71,11 @@ const refused = (e: unknown): never => {
 const scopeOf = (token: string, term?: TerminalCtx): MenuScope => term
   ? { accountId: term.accountId, branchId: term.branchId, tableId: null } : readToken(token);
 const sessionOf = (token: string, session: string, term?: TerminalCtx) => sha256(term ? kioskKey(term, session) : token + ':' + session);
+/** Masada bir adisyon açık ve çağrı onların hepsinden eski. */
+async function callOutlived(tx: Tx, branchId: string, call: { tableId: string | null; createdAt: Date }) {
+  const first = await tx.posTicket.findFirst({ where: { branchId, tableId: call.tableId, status: 'OPEN' }, orderBy: { openedAt: 'asc' }, select: { openedAt: true } });
+  return !!first && first.openedAt > call.createdAt;
+}
 export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: string, drivers: DeliveryDrivers, wish: { payBy?: string; people?: number } = {}) {
   const { accountId, branchId } = s;
   const table = await tx.posTable.findFirst({ where: { branchId, id: tableId, archivedAt: null, area: { archivedAt: null } } });
@@ -78,6 +83,12 @@ export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: strin
   const existing = await tx.posServiceCall.findFirst({ where: { branchId, tableId, kind, answeredAt: null } });
   const detail = kind === 'BILL' && (wish.payBy || wish.people) ? { payBy: wish.payBy ?? null, people: wish.people ?? null } : null;
   if (existing) {
+    // Önceki misafirden yanıtlanmadan kalan çağrı yeni misafirin çağrısı olur: süresi baştan başlar, eski seçim silinir.
+    if (await callOutlived(tx, branchId, existing)) {
+      await tx.posServiceCall.update({ where: { id: existing.id }, data: { createdAt: new Date(), payBy: null, people: null, ...detail } });
+      await drivers.notify(tx, s, kind, existing.id, true);
+      return { id: existing.id };
+    }
     // Fikrini değiştiren misafirin son seçimi yazar; ayrıntısız istek öncekini silmez.
     if (detail) await tx.posServiceCall.update({ where: { id: existing.id }, data: detail });
     return { id: existing.id };
@@ -87,6 +98,8 @@ export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: strin
   return { id: call.id };
 }
 
+/** Kapanan hesabın "ödendi" yazısı bu süre boyunca görünür. */
+const SETTLED_MS = 12 * 3600_000;
 /** QR menünün üstünde en çok bu kadar afiş döner. */
 const BANNER_LIMIT = 5;
 
@@ -202,6 +215,8 @@ export class QrService {
         }))
       }));
       const ticket = table && await tx.posTicket.findFirst({ where: { branchId: s.branchId, tableId: table.id, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, select: { id: true } });
+      // Aynı masada birden çok hesap varsa yeni açılan sayfa hangisinin misafiri olduğunu bilemez.
+      const billShared = !!table && !!qr.showBill && await tx.posTicket.count({ where: { branchId: s.branchId, tableId: table.id, status: 'OPEN' } }) > 1;
       const categoryOrder = kioskOrder(kioskCfg, cats);
       // Kategori bilgisi ürün başına değil kategori başına bir kez hesaplanır.
       const placeOf = new Map([...new Set(rows.map((r) => r.menuCategoryId))].map((id) => {
@@ -318,7 +333,7 @@ export class QrService {
       // Yalnız gösterim: sipariş, ödeme ve kayıt işletmenin biriminde kalır.
       const currencies = foreignPrices && !app && qr.showRequestPrice
         ? (await tx.posCurrencyRate.findMany({ where: { businessId, active: true, code: { not: currencyCode(branch.business.currency) } }, orderBy: { code: 'asc' } })).map((r) => ({ code: r.code, rate: Number(r.rate) })) : [];
-      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
+      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: billShared ? { ...style, billShared } : style, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 
@@ -369,9 +384,16 @@ export class QrService {
       if (!tableId) throw closed();
       if (!qr.showBill) throw new ForbiddenException('Hesap menüde gösterilmiyor.');
       if (qr.gps) checkLocation(branch, dto);
-      const ticket = await tx.posTicket.findFirst({ where: { accountId, branchId, tableId, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, select: { id: true } });
-      if (!ticket) throw closed();
-      if (!ticketTokenOf(ticket.id, dto.ticketToken)) throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
+      const mine = (t: { id: string }) => ticketTokenOf(t.id, dto.ticketToken);
+      const open = await tx.posTicket.findMany({ where: { accountId, branchId, tableId, status: 'OPEN' }, select: { id: true } });
+      const ticket = open.find(mine);
+      if (!ticket) {
+        // Hesabı kapanan misafirin sayfasında yalnız ödendiği yazar; ürün ve tutar artık açılmaz.
+        const paid = await tx.posTicket.findMany({ where: { accountId, branchId, tableId, status: 'PAID', closedAt: { gte: new Date(Date.now() - SETTLED_MS) } }, orderBy: { closedAt: 'desc' }, take: 50, select: { id: true } });
+        if (paid.some(mine)) return { settled: true };
+        if (!open.length) throw closed();
+        throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
+      }
       return guestBill(tx, { accountId, branchId, businessId: branch.businessId }, ticket.id);
     });
   }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ApiError } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { kgText } from '../../../lib/posCatalog';
@@ -13,12 +14,13 @@ interface Bill {
 const MOST = 50;
 
 /** Masadaki misafirin hesabı: ne yedi, ne ödendi, ne kaldı, kişi başı ne düşüyor; hesabı nasıl ödeyeceğini de buradan söyler. */
-export function GuestBill({ api, session, ticketToken, lang, calls, locate, nameOf }: {
-  api: Client; session: string; ticketToken?: string | null; lang: string; /** Garson çağırma açık. */ calls: boolean;
+export function GuestBill({ api, session, ticketToken, shared = false, lang, calls, locate, nameOf }: {
+  api: Client; session: string; ticketToken?: string | null; /** Masada birden çok hesap var; bu sayfanınki belli değil. */ shared?: boolean; lang: string; /** Garson çağırma açık. */ calls: boolean;
   /** Şube konumu doğrulanıyorsa misafirin konumu. */ locate(): Promise<object>; nameOf(name: string): string;
 }) {
   const [opened, setOpened] = useState(false);
   const [bill, setBill] = useState<Bill>();
+  const [settled, setSettled] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [people, setPeople] = useState(1);
@@ -29,26 +31,44 @@ export function GuestBill({ api, session, ticketToken, lang, calls, locate, name
     setBusy(true); setError('');
     try { await work(await locate()); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
-  const load = () => run(async where => { setBill(await api.post<Bill>('/bill', { session, ...where, ticketToken })); });
+  const load = () => run(async where => {
+    try {
+      const got = await api.post<Bill | { settled: true }>('/bill', { session, ...where, ticketToken });
+      setSettled('settled' in got); setBill('settled' in got ? undefined : got);
+    } catch (e) {
+      // Sunucu hesabı artık vermiyorsa eski tutar ve ödeme düğmeleri kalmaz; bağlantı kesintisinde son hâli durur.
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) setBill(undefined);
+      throw e;
+    }
+  });
   const ask = (payBy: 'CASH' | 'CARD') => run(async where => {
     await api.post('/call', { session, ...where, kind: 'BILL', payBy, ...(people > 1 ? { people } : {}) });
     setAsked(true);
   });
   const toggle = () => {
     setOpened(!opened); setAsked(false);
-    if (!opened && ticketToken) void load();
+    if (!opened && ticketToken && !shared) void load();
   };
   const money = (amount: number) => fmtMoney(amount, bill?.currency);
   const row = (label: string, amount: number, minus = false) => <div className="row spread"><span>{label}</span><span>{minus && '−'}{money(amount)}</span></div>;
   const turn = (by: number) => { setPeople(people + by); setAsked(false); };
+  const pay = <>
+    <div className="row">
+      <button type="button" className="go" disabled={busy} onClick={() => ask('CARD')}>{say(lang, 'Kartla ödeyeceğim')}</button>
+      <button type="button" className="go" disabled={busy} onClick={() => ask('CASH')}>{say(lang, 'Nakit ödeyeceğim')}</button></div>
+    {asked && <p role="status">{say(lang, 'Hesap istendi. Garson masanıza gelecek.')}</p>}
+  </>;
   return <>
     <button type="button" aria-expanded={opened} onClick={toggle}>{title}</button>
     {opened && <section className="card stack" aria-label={title}>
       <div className="row spread"><h2>{title}</h2>
-        {ticketToken && <button type="button" disabled={busy} onClick={load}>{error && !bill ? say(lang, 'Yeniden dene') : w.refresh}</button>}</div>
+        {ticketToken && !shared && <button type="button" disabled={busy} onClick={load}>{error && !bill ? say(lang, 'Yeniden dene') : w.refresh}</button>}</div>
       {!ticketToken && <p>{say(lang, 'Masada açık adisyon yok.')} <button type="button" onClick={() => window.location.reload()}>{w.refresh}</button></p>}
       {error && <p role="alert">{error}</p>}
-      {!bill && busy && <p role="status">{say(lang, 'Yükleniyor…')}</p>}
+      {shared && !!ticketToken && <p>{say(lang, 'Masada birden çok hesap var. Hesabınızı garson getirsin.')}</p>}
+      {shared && !!ticketToken && calls && pay}
+      {settled && !error && <p role="status">{say(lang, 'Hesap ödendi. Teşekkür ederiz.')}</p>}
+      {!bill && !shared && busy && <p role="status">{say(lang, 'Yükleniyor…')}</p>}
       {bill && !bill.lines.length && <p>{say(lang, 'Hesabınız henüz boş.')}</p>}
       {bill && !!bill.lines.length && <>
         <div>{bill.lines.map((l, i) => <div className="row spread rule" key={i}>
@@ -66,10 +86,7 @@ export function GuestBill({ api, session, ticketToken, lang, calls, locate, name
             <button type="button" aria-label={say(lang, 'Kişi sayısını artır')} disabled={people >= MOST} onClick={() => turn(1)}>+</button></div></div>
           {/* Yukarı yuvarlanır: toplanan para hesabın altında kalmaz. */}
           {people > 1 && <div className="row spread"><span>{say(lang, 'Kişi başı')}</span><strong>{money(Math.ceil(bill.remaining / people))}</strong></div>}
-          {calls && <div className="row">
-            <button type="button" className="go" disabled={busy} onClick={() => ask('CARD')}>{say(lang, 'Kartla ödeyeceğim')}</button>
-            <button type="button" className="go" disabled={busy} onClick={() => ask('CASH')}>{say(lang, 'Nakit ödeyeceğim')}</button></div>}
-          {asked && <p role="status">{say(lang, 'Hesap istendi. Garson masanıza gelecek.')}</p>}
+          {calls && pay}
         </>}
         <small>{say(lang, 'Bilgi içindir, mali belge değildir.')}</small>
       </>}

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { PosApi } from '../posApi';
 import { LanguageScope } from '../terminalLanguage';
 import { DeliveryScreen } from './DeliveryScreen';
+import { AddressBook } from './AddressBook';
 import { OrderForm } from './OrderForm';
 import type { Board } from './types';
 
@@ -39,4 +40,21 @@ it('sipariş formu Almanca görünür; hazır teslim notu kayda Türkçe yazıl�
   expect(document.body.textContent).not.toMatch(/Sipariş|Müşteri|Teslim|Ödeme/);
   fireEvent.click(screen.getByRole('button', { name: /Bestellung öffnen/ }));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({ note: expect.stringContaining('Zili çalma') })));
+});
+
+it('müşteri tipi ekranda çevrili görünür; aramada ve kayıtta Türkçe karşılığı kullanılır', async () => {
+  const firma = { id: 'f', name: 'Deniz AŞ', kind: 'Kurumsal', phone: '905000000001', addresses: [] }, ece = { id: 'e', name: 'Firma Ece', kind: 'Bireysel', phone: '905000000002', addresses: [] };
+  const post = vi.fn(async (path: string, body: { query?: string }): Promise<unknown> => path !== '/customers' ? {} : body.query === 'Kurumsal' ? [firma] : body.query === 'Firma' ? [ece] : []);
+  german(<AddressBook api={{ post, get: async () => ({ zones: [] }) } as never} />);
+  fireEvent.change(await screen.findByLabelText('Kunden suchen'), { target: { value: 'Firma' } });
+  expect(await screen.findByText(/Deniz AŞ · Firma/)).toBeVisible();
+  expect(screen.getByText(/Firma Ece/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Neuer Kunde' }));
+  const type = screen.getByLabelText('Kundentyp');
+  expect(type).not.toHaveValue('Bireysel');
+  fireEvent.change(type, { target: { value: 'firma' } });
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Yeni' } });
+  fireEvent.change(screen.getByLabelText('Telefon'), { target: { value: '05000000003' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+  await waitFor(() => expect(post.mock.calls.some(([, body]) => (body as { kind?: string }).kind === 'Kurumsal')).toBe(true));
 });

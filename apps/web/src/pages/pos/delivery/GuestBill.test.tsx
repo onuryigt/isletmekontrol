@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
 import { LanguageScope } from '../terminalLanguage';
 import { CallBadge, TableCalls } from './CallBadge';
 import { GuestMenu, type Menu } from './MobileMenu';
@@ -74,6 +75,34 @@ it('masada adisyon yokken hesap istenmez, misafire söylenir', async () => {
   const box = await open({ ...menu, ticketToken: null });
   expect(box).toHaveTextContent('Masada açık adisyon yok.');
   expect(post.mock.calls.some(([path]) => path === '/bill')).toBe(false);
+});
+
+it('masada birden çok hesap varsa başkasının hesabı gösterilmez; hesap yine istenir', async () => {
+  const box = await open({ ...menu, style: { ...menu.style, billShared: true } } as Menu);
+  expect(box).toHaveTextContent('Masada birden çok hesap var. Hesabınızı garson getirsin.');
+  expect(post.mock.calls.some(([path]) => path === '/bill')).toBe(false);
+  expect(within(box).queryByRole('button', { name: /Yenile|Kişi/ })).toBeNull();
+  fireEvent.click(within(box).getByRole('button', { name: 'Kartla ödeyeceğim' }));
+  await waitFor(() => expect(calls()).toEqual([{ session: 'oturum', kind: 'BILL', payBy: 'CARD' }]));
+  expect(await within(box).findByText('Hesap istendi. Garson masanıza gelecek.')).toBeVisible();
+});
+
+it('sayfa açıkken ödenip kapanan hesapta yalnız ödendiği yazar; başka oturumda eski tutar ve düğme kalmaz', async () => {
+  const box = await open();
+  await waitFor(() => expect(box).toHaveTextContent('Kalan'));
+  reply = () => ({ settled: true });
+  fireEvent.click(within(box).getByRole('button', { name: 'Yenile' }));
+  expect(await within(box).findByText('Hesap ödendi. Teşekkür ederiz.')).toBeVisible();
+  expect(box).not.toHaveTextContent(/Kalan|Çay/);
+  expect(within(box).queryByRole('button', { name: /ödeyeceğim/ })).toBeNull();
+  cleanup(); reply = () => bill;
+  const other = await open();
+  await waitFor(() => expect(other).toHaveTextContent('Kalan'));
+  reply = () => { throw new ApiError(403, 'Oturum değişti. Menüyü yenileyin.'); };
+  fireEvent.click(within(other).getByRole('button', { name: 'Yenile' }));
+  expect(await within(other).findByRole('alert')).toHaveTextContent('Oturum değişti');
+  expect(other).not.toHaveTextContent('Kalan');
+  expect(within(other).queryByRole('button', { name: /ödeyeceğim/ })).toBeNull();
 });
 
 it('kasadaki masa çağrısında nasıl ödeneceği ve kaç kişi olduğu terminalin dilinde yazar', () => {

@@ -90,3 +90,15 @@ it.each([true, false])('hesap açık kalsa da verilecek para üstü ekranda kal�
   await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ sticky: true, text: expect.stringContaining('Para üstü ₺35,00') })));
 });
+
+it('ödeme kuyruğa yazıldığında ve hesap açık kaldığında para üstü bildirimde yazar', async () => {
+  const ticket = { id: 'a', version: 5, status: 'OPEN', total: 9000, paidTotal: 0, lines: [{ id: 'l', name: 'Pide', quantity: 1, total: 9000 }], payments: [] } as unknown as Ticket;
+  const runPay = vi.fn().mockResolvedValue({ ticket: { ...ticket, version: 6, paidTotal: 9000, remaining: 0 }, queued: true });
+  const deps = { api: { drawer: { get: vi.fn().mockResolvedValue({ open: true }) } }, cashierId: 'm1', methods: [{ ...cash, offline: true }], ops: null, staff: { name: 'K' }, server: ticket, view: ticket,
+    queue: { active: true, allowCash: true }, settings: { cashQuickPay: true }, online: false, busy: false, readOnly: false, payAllowed: true, isDraft: () => false, run: vi.fn(), runPay, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  render(<Sale deps={deps} />);
+  fireEvent.click(screen.getByText('Nakit'));
+  fireEvent.click(await screen.findByRole('button', { name: '₺100,00 alındı' }));
+  await waitFor(() => expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', sticky: true, text: expect.stringContaining('Para üstü ₺10,00') })));
+});

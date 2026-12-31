@@ -15,6 +15,8 @@ const fieldLabels = (tr: Say): Record<keyof typeof empty, string> => ({
 });
 /** Hazır müşteri tipi kayda Türkçe yazılır. */
 const kindLabel = (kind: string, tr: Say) => kind === 'Bireysel' ? tr('Bireysel', 'Individual') : kind === 'Kurumsal' ? tr('Kurumsal', 'Company') : kind;
+/** Ekranda çevrilmiş görünen hazır tip yazılınca kayıttaki karşılığı. */
+const kindValue = (text: string, tr: Say) => ['Bireysel', 'Kurumsal'].find(k => kindLabel(k, tr).toLocaleLowerCase() === text.trim().toLocaleLowerCase()) ?? text;
 const PAST = 5;
 /** Müşterinin geçmiş siparişleri; paket siparişi sepeti, notu ve ödeme türüyle yeniden açılır. */
 function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: (c: Customer) => void }) {
@@ -73,6 +75,9 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
     const n = ++seq.current;
     try {
       const rows = await api.post<Customer[]>('/customers', { query: q });
+      // Hazır tipin çevirisi arandıysa o tipteki müşteriler de gelir.
+      const kind = kindValue(q, tr);
+      if (kind !== q) rows.push(...(await api.post<Customer[]>('/customers', { query: kind })).filter(c => c.kind === kind && !rows.some(r => r.id === c.id)));
       if (seq.current === n) { setList(rows); setSearched(true); setError(''); }
     } catch (e) { if (seq.current === n) setError(errorText(e)); }
   }
@@ -124,7 +129,7 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
     {!editing && !error && searched && query.trim() && !list.length && <small role="status">{tr('Eşleşen müşteri bulunamadı.', 'No matching customer found.')}</small>}
     {editing && <form className="card stack" autoComplete="off" onSubmit={e => {
       e.preventDefault();
-      const row = { ...draft, address: draft.address || undefined,
+      const row = { ...draft, kind: kindValue(draft.kind, tr), address: draft.address || undefined,
         ...(zonesActive && draft.address.trim() ? { neighborhood } : {}) };
       void run(() => download ? api.post('/import', { rows: [row] }) : api.post('/customer', row), draft.phone);
     }}>
@@ -139,7 +144,7 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
           <label key={k}>{labels[k]}
             <RegisterInput label={labels[k]} type={phoneField ? 'tel' : 'text'} numeric={phoneField}
               required={k === 'name' || k === 'kind' || k === 'phone' || (!!draft.addressId && k === 'address')}
-              value={draft[k]} onValue={update} />
+              value={k === 'kind' ? kindLabel(draft.kind, tr) : draft[k]} onValue={update} />
           </label>
         );
       })}</div>

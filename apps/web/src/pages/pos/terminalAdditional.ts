@@ -623,7 +623,7 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "Pending": ["Wartet auf Freigabe", "En attente de validation", "بانتظار الموافقة", "Pendiente de aprobación"],
   "Pending approval": ["Wartet auf Freigabe", "En attente de validation", "بانتظار الموافقة", "Pendiente de aprobación"],
   "Pending dispatch": ["Senden an ÖKC ausstehend", "Envoi à l’ÖKC en attente", "بانتظار الإرسال إلى ÖKC", "Envío a la ÖKC pendiente"],
-  "Phone": ["Telefon des Empfängers", "Téléphone du destinataire", "هاتف المستلم", "Teléfono del destinatario"],
+  "Phone": ["Telefon", "Téléphone", "الهاتف", "Teléfono"],
   "Photo required": ["Foto erforderlich", "Photo requise", "الصورة مطلوبة", "Foto obligatoria"],
   "Present": ["Anwesend", "Présents", "في الداخل", "Dentro"],
   "Print customer copy": ["Kundenkopie drucken", "Imprimer l’exemplaire client", "طباعة نسخة العميل", "Imprimir copia del cliente"],
