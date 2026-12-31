@@ -76,7 +76,8 @@ describe('asistan yanıtının ayrıntısı', () => {
     expect(all).not.toHaveProperty('older');
     const two = await read('?last=2');
     expect(two.messages).toEqual(all.messages.slice(4));
-    expect(two.older).toEqual({ count: 4, inputTokens: 80, outputTokens: 20 });
+    // Her soru iki istektir (rapor seçimi ve yanıt); birimleri yanıtta toplanır.
+    expect(two.older).toEqual({ count: 4, inputTokens: 2 * 80, outputTokens: 2 * 20 });
     // Üçüncü ileti sorusuz bir yanıt olurdu; önceki parçaya bırakılır.
     expect((await read('?last=3')).messages).toEqual(two.messages);
     expect(await read('?last=6')).toMatchObject({ messages: all.messages, older: { count: 0, inputTokens: 0, outputTokens: 0 } });
@@ -123,7 +124,7 @@ describe('asistan yanıtının ayrıntısı', () => {
     };
     const r = await ask({ text: 'Kısa yanıt ver', effort: 'low' });
     const [question, given] = r.messages;
-    expect(given).toMatchObject({ provider: 'claude', inputTokens: 1234, outputTokens: 56, effort: 'low' });
+    expect(given).toMatchObject({ provider: 'claude', inputTokens: 2 * 1234, outputTokens: 2 * 56, effort: 'low' });
     expect(given.durationMs).toBeGreaterThanOrEqual(39);
     expect(question).toMatchObject(empty);
     const read = async () => (await api().get(`/ai/conversations/${r.conversation.id}`).expect(200)).body.messages;
