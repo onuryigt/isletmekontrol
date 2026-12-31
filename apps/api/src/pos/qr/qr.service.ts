@@ -443,7 +443,7 @@ export class QrService {
       // Yorumlu olumsuz görüş beklemeden şikâyet kaydına dönüşür.
       await syncFeedbackComplaint(tx, { accountId, branchId }, row.id);
       if (!same) await signalFeedback(tx, this.notifications, { accountId, branchId, businessId: branch.businessId });
-      if (!same) await alertUnhappyGuest(tx, this.notifications, { accountId, branchId, businessId: branch.businessId, tableId: s.tableId ?? null }, t => !!dto.ticketToken && ticketTokenOf(t.id, dto.ticketToken), old, row);
+      if (!same) await alertUnhappyGuest(tx, this.notifications, { accountId, branchId, businessId: branch.businessId, tableId: s.tableId ?? null }, { ticketToken: dto.ticketToken, sessionHash: key.sessionHash }, old, row);
       return { ok: true };
     });
   }
