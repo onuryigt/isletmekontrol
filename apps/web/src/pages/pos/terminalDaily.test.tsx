@@ -15,7 +15,7 @@ import { translate } from './terminalWords';
 
 const files = import.meta.glob<string>([
   './payment/PaymentScreen.tsx', './payment/SplitPanel.tsx', './payment/PaymentHistory.tsx', './payment/Keypad.tsx',
-  './TableDialogs.tsx', './TicketPanel.tsx', './CatalogPane.tsx', './FloorScreen.tsx', './TableContext.tsx', './ConnectionIndicator.tsx', './PosShell.tsx', './TicketOpsView.tsx', './ui.tsx',
+  './TableDialogs.tsx', './CustomerDialog.tsx', './TicketPanel.tsx', './CatalogPane.tsx', './FloorScreen.tsx', './TableContext.tsx', './ConnectionIndicator.tsx', './PosShell.tsx', './TicketOpsView.tsx', './ui.tsx',
   './OpsMenus.tsx', './DiscountDialog.tsx', './PromoDialogs.tsx', './TableMoveDialogs.tsx', './FloorMoves.tsx', './useTicketOps.tsx', './offline/opsUsage.ts', '../../lib/posTicketOps.ts',
   './OptionDialog.tsx', './OptionGroupSection.tsx', './SetMenuDialog.tsx', './ReasonDialog.tsx', './TicketsDrawer.tsx', './StockOutDialog.tsx', './GuestCountDialog.tsx', './TicketNoteDialog.tsx', './NoteEditor.tsx', './BulkLinesDialog.tsx', '../../lib/posOptions.ts', './HistoryScreen.tsx', './StatusScreens.tsx', './payment/paymentModel.ts', './payment/AccountPicker.tsx', './payment/CorporateCode.tsx', './payment/AccountsScreen.tsx',
   './payment/PendingPayments.tsx', './payment/StaffPurchase.tsx', './payment/LoyaltyPay.tsx', './payment/TerminalWait.tsx', './payment/RefundDialog.tsx', './payment/UnpaidDialog.tsx', './payment/ReasonPrompt.tsx', './DailyLimitDialog.tsx', './payment/usePayments.tsx', './WasteDialog.tsx', './ConnectionPanel.tsx', './OfflineLayer.tsx', './BarcodeChoiceDialog.tsx', './OnScreenKeyboard.tsx', './GuestNameField.tsx', './QueuedBadge.tsx', './ConflictDialog.tsx', './offline/rebase.ts', './kds/TerminalKitchen.tsx', './kds/KdsPage.tsx', './kds/PreparationList.tsx', './kds/useKitchen.ts', './kds/kitchenText.ts', './delivery/DeliveryScreen.tsx', './delivery/OrderForm.tsx', './delivery/AddressBook.tsx', './delivery/CourierShifts.tsx', './delivery/MarketplaceSync.tsx', './delivery/CallBadge.tsx', './delivery/BusyState.tsx', './delivery/shared.tsx', './delivery/useDeliveryQuote.ts', './ApprovalDialog.tsx', './ApprovalCard.tsx', './FiscalTools.tsx',
@@ -36,7 +36,7 @@ function scan() {
         node.expression.properties.forEach(p => ts.isPropertyAssignment(p) && literals(p.initializer));
     };
     const word = (text: string) => {
-      if (/\p{L}{3,}/u.test(text) && !['Esc', 'Enter', '0xxx xxx xx xx'].includes(text.trim())) bare.push(`${file}: ${text.trim()}`);
+      if (/\p{L}{3,}/u.test(text) && !['Esc', 'Enter', '0xxx xxx xx xx', '05xx xxx xx xx'].includes(text.trim())) bare.push(`${file}: ${text.trim()}`);
     };
     const visit = (node: ts.Node, visible: boolean): void => {
       if (ts.isCallExpression(node)) {
