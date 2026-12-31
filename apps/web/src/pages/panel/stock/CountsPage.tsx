@@ -51,6 +51,7 @@ import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
 import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
 import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, SearchField, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { CountSuggest } from './CountSuggest';
 import { CountWhyDialog } from './CountWhyDialog';
 import { t as translate } from '../../../i18n';
 
@@ -264,6 +265,7 @@ export function StockCountsPage() {
           {rangeError}
         </Alert>
       )}
+      <CountSuggest businessId={scope.branchId ? undefined : scope.businessId} branchId={scope.branchId || undefined} warehouseId={validWarehouse || undefined} canCreate={!!data?.canCreate} onOpen={(id) => navigate(countPath(id))} />
       {scope.businessId && <RecountSetting businessId={scope.businessId} />}
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error ?? scope.list.error} />

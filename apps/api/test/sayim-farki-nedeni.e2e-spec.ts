@@ -171,6 +171,7 @@ describe('sayım farkının nedeni', () => {
     const sayan = await request(app.getHttpServer()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Kör Sayan', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(200);
     await api(sayan.body.accessToken).get(`/stock/counts/${id}`).expect(200);
     await api(sayan.body.accessToken).get(`/stock/counts/${id}/lines/${su}/why`).expect(403);
+    await api(sayan.body.accessToken).get('/stock/counts/suggestions').expect(403);
     await api().get(`/stock/counts/${id}/lines/${await card('Başka')}/why`).expect(404);
     const B = await signup(app, 'Yabancı');
     await as(app, B.token, B.accountId).put('/modules/STOCK').send({ enabled: true }).expect(200);
