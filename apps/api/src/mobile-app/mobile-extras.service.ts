@@ -25,6 +25,8 @@ import { joinScope } from '../pos/loyalty-join.controller';
 import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
+import { billLeft } from './mobile-refund';
+import { checkAppTip } from '../pos/qr/mobile-tips';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { memberGone, MobileAppService } from './mobile-app.service';
 import { imageAddress, lockMobileContent, ownImage } from './mobile-files';
@@ -401,7 +403,7 @@ export class MobileExtrasService {
    * (yeni sipariş motoru yok); bu uç yalnız aynı oturumun açtığı isteği bulur, açık adisyona
    * üyenin kartını yazar (kapanışta puan kendiliğinden işler) ve isterse sahte sağlayıcıyla öder.
    */
-  async linkOrder(raw: string | undefined, dto: { menuToken: string; session: string; requestId: string; payMode?: 'CASHIER' | 'APP' }) {
+  async linkOrder(raw: string | undefined, dto: { menuToken: string; session: string; requestId: string; payMode?: 'CASHIER' | 'APP'; tip?: number }) {
     if (dto.payMode === 'APP') requireMobilePay(this.app.pay);
     const scope = readToken(dto.menuToken);
     const linked = await this.app.member(raw, async (tx, { member }) => {
@@ -423,9 +425,11 @@ export class MobileExtrasService {
         const cardLinked = await this.pos.linkMember(tx, member, branch, ticket.id);
         order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' ? 'APP' : 'CASHIER', cardLinked } });
       }
-      return { order, member, ...(order.payMode === 'APP' ? await this.orderPayment(tx, member, order) : { payment: null, first: false }) };
+      return { order, member, ...(order.payMode === 'APP' ? await this.orderPayment(tx, member, order, dto.tip) : { payment: null, first: false, refused: null }) };
     });
     const out = { id: linked.order.id, cardLinked: linked.order.cardLinked };
+    // Sipariş masada durur: yalnız ödeme alınmaz, üye nedenini görür.
+    if (linked.refused) return { ...out, payment: null, paymentError: linked.refused.message, paymentCode: linked.refused.code };
     if (!linked.payment) return { ...out, payment: null };
     const accountId = linked.member.accountId;
     try {
@@ -445,19 +449,25 @@ export class MobileExtrasService {
    * Masa siparişinin uygulama ödemesi: varsa o, yoksa yeni tahsilat niyeti. Tutar adisyonun kalanıdır;
    * aynı masadaki başka üyenin adisyona henüz işlenmemiş ödemesi düşülür ki hesap iki kez alınmasın.
    */
-  private async orderPayment(tx: Tx, member: { id: string; accountId: string; businessId: string }, order: { id: string; ticketId: string; paymentId: string | null }): Promise<{ payment: MobilePayment | null; first: boolean }> {
+  private async orderPayment(tx: Tx, member: { id: string; accountId: string; businessId: string }, order: { id: string; ticketId: string; paymentId: string | null }, tip = 0): Promise<{ payment: MobilePayment | null; first: boolean; refused: { message: string; code?: string } | null }> {
     await lockRequest(tx, 'adisyon:' + order.ticketId);
     const prev = order.paymentId ? await tx.mobilePayment.findUnique({ where: { id: order.paymentId } }) : null;
     // Reddedilen ödeme yeniden denenir; iade ya da iptal edilen yeniden alınmaz.
-    if (prev && prev.status !== 'FAILED') return { payment: prev, first: false };
+    if (prev && prev.status !== 'FAILED') return { payment: prev, first: false, refused: null };
     const ticket = await tx.posTicket.findFirst({ where: { id: order.ticketId, accountId: member.accountId }, select: { status: true, total: true, paidTotal: true } });
-    if (ticket?.status !== 'OPEN') return { payment: null, first: false };
-    const others = await tx.mobilePayment.findMany({ where: { ticketId: order.ticketId, postedAt: null, status: { in: ['PENDING', 'PAID'] } }, select: { amount: true, refundedAmount: true } });
-    const due = ticket.total - ticket.paidTotal - others.reduce((a, p) => a + p.amount - p.refundedAmount, 0);
-    if (due < 100) return { payment: null, first: false };
-    const payment = await this.app.openPayment(tx, member, { amount: due, note: 'Masa siparişi', requestId: order.id, ticketId: order.ticketId });
+    if (ticket?.status !== 'OPEN') return { payment: null, first: false, refused: null };
+    const others = await tx.mobilePayment.findMany({ where: { ticketId: order.ticketId, postedAt: null, status: { in: ['PENDING', 'PAID'] } }, select: { amount: true, tip: true, refundedAmount: true } });
+    const due = ticket.total - ticket.paidTotal - others.reduce((a, p) => a + billLeft(p), 0);
+    if (due < 100) return { payment: null, first: false, refused: null };
+    try {
+      await checkAppTip(tx, member, tip, due);
+    } catch (e) {
+      if (!(e instanceof HttpException)) throw e;
+      return { payment: null, first: false, refused: e.getResponse() as { message: string; code?: string } };
+    }
+    const payment = await this.app.openPayment(tx, member, { amount: due + tip, tip, note: 'Masa siparişi', requestId: order.id, ticketId: order.ticketId });
     await tx.mobileOrder.update({ where: { id: order.id }, data: { paymentId: payment.id } });
-    return { payment, first: true };
+    return { payment, first: true, refused: null };
   }
 
   // ---------- Panel ----------

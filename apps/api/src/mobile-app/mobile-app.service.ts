@@ -433,7 +433,7 @@ export class MobileAppService {
         orders: sales.map((s) => ({ id: s.id, soldAt: s.soldAt, total: s.total, status: s.status, receiptNo: s.receiptNo, branchName: branches.get(s.branchId) ?? null, items: s.items.map((i) => ({ name: i.name, quantity: Number(i.quantity), total: i.total })) })),
         gifts: gifts.map((g) => ({ id: g.id, direction: g.fromMemberId === member.id ? 'SENT' : 'RECEIVED', other: others.get(g.fromMemberId === member.id ? g.toMemberId : g.fromMemberId) ?? '–', points: g.points, note: g.note, createdAt: g.createdAt })),
         giftsLeftToday: Math.max(0, GIFTS_PER_DAY - sentToday),
-        payments: payments.map((p) => ({ id: p.id, provider: p.provider, amount: p.amount, note: p.note, status: p.status, refundedAmount: p.refundedAmount, createdAt: p.createdAt })),
+        payments: payments.map((p) => ({ id: p.id, provider: p.provider, amount: p.amount, tip: p.tip, note: p.note, status: p.status, refundedAmount: p.refundedAmount, createdAt: p.createdAt })),
         /** Sonucu bekleyen ödemeler (`payments` içinde yer almaz). */
         pendingPayments: waiting.map((p) => ({ id: p.id, amount: p.amount, note: p.note, createdAt: p.createdAt })),
         devices,
@@ -550,8 +550,8 @@ export class MobileAppService {
   }
 
   /** Tahsilat niyeti: sağlayıcıya gitmeden önce yazılır ki yanıt kaybolsa da sonucu sorulabilsin. */
-  openPayment(tx: Tx, member: { id: string; accountId: string; businessId: string }, p: { id?: string; amount: number; note: string | null; requestId?: string; ticketId?: string }) {
-    return tx.mobilePayment.create({ data: { id: p.id, accountId: member.accountId, businessId: member.businessId, memberId: member.id, amount: p.amount, note: p.note, requestId: p.requestId, ticketId: p.ticketId, provider: this.pay.driver, status: 'PENDING' } });
+  openPayment(tx: Tx, member: { id: string; accountId: string; businessId: string }, p: { id?: string; amount: number; /** `amount` içindeki bahşiş. */ tip?: number; note: string | null; requestId?: string; ticketId?: string }) {
+    return tx.mobilePayment.create({ data: { id: p.id, accountId: member.accountId, businessId: member.businessId, memberId: member.id, amount: p.amount, tip: p.tip ?? 0, note: p.note, requestId: p.requestId, ticketId: p.ticketId, provider: this.pay.driver, status: 'PENDING' } });
   }
 
   declined(p: { closeReason: string | null }) {

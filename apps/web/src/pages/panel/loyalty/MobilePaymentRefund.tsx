@@ -23,7 +23,10 @@ export interface RefundInfo {
   id: string;
   amount: number;
   refundedAmount: number;
+  /** Hesaptan iade edilebilecek kalan. */
   remaining: number;
+  /** Hesabın kalanı bütünüyle iade edilirse geri verilecek bahşiş (eski sunucuda yok). */
+  tip?: number;
   status: string;
   ticket: { number: number; status: string } | null;
   modes: { amount: string | null; lines: string | null };
@@ -88,6 +91,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
             <Typography role="status">
               {t('Ödenen')}: {fmtMoney(d.amount, currency)} · {t('İade edilen')}: {fmtMoney(d.refundedAmount, currency)} · <strong>{t('Kalan iade edilebilir')}: {fmtMoney(d.remaining, currency)}</strong>
             </Typography>
+            {!!d.tip && <Typography variant="body2" color="text.secondary">{t('Hesabın kalanı bütünüyle iade edilirse {tutar} bahşiş de üyeye döner.', { tutar: fmtMoney(d.tip, currency) })}</Typography>}
             {d.ticket && <Typography variant="body2" color="text.secondary">{t('Adisyon')} #{d.ticket.number} · {d.ticket.status === 'OPEN' ? t('Açık: uygulama ödemesi silinip kalan tutar yeniden işlenir.') : t('Kapalı: iade adisyonun kendi iadesiyle yapılır.')}</Typography>}
             {waiting && <Alert severity="info">{t('İade sürüyor. Ödeme kuruluşu yanıt verince tamamlanır; yeni iade o zaman yapılır.')}</Alert>}
             {owed && <Alert severity="warning">{t('Adisyonda iade edilen para üyeye dönmedi. Aşağıdaki listeden yeniden deneyin.')}</Alert>}

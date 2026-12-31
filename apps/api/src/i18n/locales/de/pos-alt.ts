@@ -887,6 +887,8 @@ const sozluk: Record<string, string> = {
   "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "Die Zentralbankkurse konnten gerade nicht gelesen werden. Versuchen Sie es gleich noch einmal oder geben Sie den Kurs von Hand ein.",
   "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "Zentralbankkurse können nur in einem Betrieb verwendet werden, der in türkischer Lira arbeitet.",
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "Der Betrag hat sich geändert, Ihre Bestellung wurde nicht gesendet. Prüfen Sie den neuen Betrag und senden Sie erneut.",
+  "Bahşiş hesap tutarını aşamaz.": "Das Trinkgeld darf nicht höher als die Rechnung sein.",
+  "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "Bei dieser Zahlung ist kein Trinkgeld möglich. Entfernen Sie es und versuchen Sie es erneut.",
 };
 
 export default sozluk;

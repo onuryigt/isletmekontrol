@@ -887,6 +887,8 @@ const sozluk: Record<string, string> = {
   "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "تعذّرت قراءة أسعار البنك المركزي الآن. أعد المحاولة بعد قليل أو اكتب السعر يدويًا.",
   "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "لا تُستخدم أسعار البنك المركزي إلا في منشأة تعمل بالليرة التركية.",
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "تغيّر المبلغ ولم يُرسل طلبك. راجع المبلغ الجديد وأرسل من جديد.",
+  "Bahşiş hesap tutarını aşamaz.": "لا يمكن أن تتجاوز الإكرامية مبلغ الحساب.",
+  "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "لا تُقبل الإكرامية مع هذا الدفع. أزل الإكرامية وحاول مرة أخرى.",
 };
 
 export default sozluk;

@@ -15,7 +15,7 @@ import { SectionCard } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../lib/format';
 import { wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
-import { GuestMenu, type Menu } from './delivery/MobileMenu';
+import { GuestMenu, type Menu, type TipOptions } from './delivery/MobileMenu';
 import type { Client } from './delivery/types';
 import { type DeliveryAddress, DeliveryAddressForm, type DeliveryPlace, DeliverySummary } from './MemberDelivery';
 
@@ -280,19 +280,28 @@ export function menuTokenOf(raw: string) {
   return i >= 0 ? v.slice(i + 1) : v;
 }
 
+/** Sunucunun karttan bahşiş seçeneklerini menüye açar; yalnız "Uygulamadan öde" seçiliyken çağrılır. */
+function withPayTips<T>(quote: T, whole: boolean): T {
+  const { appTips } = quote as { appTips?: TipOptions };
+  return appTips ? { ...quote, payTips: { ...appTips, whole } } : quote;
+}
+
 /**
  * QR menü istemcisini sarar: sipariş başarıyla gidince aynı oturum ve istek kimliğiyle
  * siparişi üyenin kartına bağlar (yeni sipariş motoru yok; mevcut QR ucu kullanılır).
  */
-export function linkedClient(base: Client, link: (body: { session: string; requestId: string }) => Promise<unknown>): Client {
+export function linkedClient(base: Client, link: (body: { session: string; requestId: string; tip?: number }) => Promise<unknown>, payTips = false): Client {
   return {
     get: (path) => base.get(path),
     post: async <T,>(path: string, body: unknown) => {
-      const out = await base.post<T>(path, body);
-      if (path === '/order') {
-        const b = body as { session?: string; requestId?: string };
-        if (b.session && b.requestId) await link({ session: b.session, requestId: b.requestId });
+      if (path !== '/order') {
+        const out = await base.post<T>(path, body);
+        return payTips && path === '/quote' ? withPayTips(out, false) : out;
       }
+      // Bahşiş misafir siparişine değil, üyenin ödemesine yazılır.
+      const { tip, ...order } = body as { session?: string; requestId?: string; tip?: number };
+      const out = await base.post<T>(path, order);
+      if (order.session && order.requestId) await link({ session: order.session, requestId: order.requestId, ...(tip ? { tip } : {}) });
       return out;
     },
   };
@@ -347,10 +356,10 @@ function TableMenu({ session, menuToken, payMode, onLinked }: { session: string;
     const c = createApi({ getAccountId: () => null, getToken: () => null });
     const qrInit = { account: false, headers: { 'x-menu-token': menuToken } };
     const base: Client = { get: (p) => c.get('/pos/qr' + p, qrInit), post: (p, b) => c.post('/pos/qr' + p, b, qrInit) };
-    return linkedClient(base, async ({ session: s, requestId }) => {
-      const r = await api.post<{ cardLinked: boolean; paymentError?: string }>('/mobile-app/orders', { menuToken, session: s, requestId, payMode }, init);
+    return linkedClient(base, async ({ session: s, requestId, tip }) => {
+      const r = await api.post<{ cardLinked: boolean; paymentError?: string }>('/mobile-app/orders', { menuToken, session: s, requestId, payMode, ...(tip ? { tip } : {}) }, init);
       onLinked(r);
-    });
+    }, payMode === 'APP');
   }, [menuToken, payMode, api, session, onLinked]);
   const menu = useQuery({ queryKey: ['uye-masa', menuToken], retry: false, queryFn: () => client.get<Menu | { branches: unknown[] }>('') });
   if (menu.isPending) return <Loading />;
@@ -381,7 +390,7 @@ export function pickupClient(base: Pick<ReturnType<typeof createApi>, 'get' | 'p
         const price = await base.post<T & { total?: number | null; acceptsSeenTotal?: boolean; deliveryFee?: number }>(`${root}/${branchId}/quote`, { ...(body as object), ...to }, init);
         if (price.acceptsSeenTotal && typeof price.total === 'number') seen.set(cartOf(body), price.total);
         if (price.deliveryFee !== undefined) on?.fee(price.deliveryFee);
-        return price;
+        return payMode === 'APP' ? withPayTips(price, true) : price;
       }
       if (path === '/order') {
         on?.sending(true);

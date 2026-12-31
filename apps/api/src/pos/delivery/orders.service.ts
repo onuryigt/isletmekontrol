@@ -4,6 +4,7 @@ import { cancellationReason, cancelledIds, rememberCancellations, wasCancelled, 
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, PosDelivery } from '@prisma/client';
 import { mobilePayFromEnv, requireMobilePay } from '../../mobile-app/mobile-pay';
+import { billLeft, tipLeft } from '../../mobile-app/mobile-refund';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { PosCatalogService } from '../catalog.service';
@@ -264,6 +265,8 @@ export class OrdersService {
       d = await read();
       if (!d) throw missing();
     }
+    /** Üyenin uygulamada hesapla birlikte ödediği bahşiş. */
+    let tip = 0;
     // Bir deneme veritabanı taşındığında eski gel-al siparişindeki "ödendi"
     // bayrağı tek başına yeterli değildir. İptal ve ret yolu açık kalır.
     if (['TAKEAWAY', 'DELIVERY'].includes(d.channel) && d.paymentChannel === 'ONLINE' && ['approve', 'prepared', 'handover', 'deliver'].includes(action)) {
@@ -276,12 +279,13 @@ export class OrdersService {
         requireMobilePay(pay);
         const payment = order.paymentId && await tx.mobilePayment.findFirst({
           where: { id: order.paymentId, accountId, businessId: ctx.businessId, memberId: order.memberId, ticketId: d.ticketId },
-          select: { provider: true, status: true, amount: true, refundedAmount: true },
+          select: { provider: true, status: true, amount: true, tip: true, refundedAmount: true },
         });
-        if (!payment || payment.status !== 'PAID' || payment.amount - payment.refundedAmount !== d.ticket.total) {
+        if (!payment || payment.status !== 'PAID' || billLeft(payment) !== d.ticket.total) {
           throw new ConflictException('Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.');
         }
         requireMobilePay(pay, payment.provider);
+        tip = tipLeft(payment);
       }
     }
     const status = transitions[action];
@@ -345,7 +349,7 @@ export class OrdersService {
       if (!ok) throw new ConflictException('Tahsilat doğrulanmadı.');
       Object.assign(change, { collected: true, completedAt: now });
       if (d.shiftId && d.paymentChannel === 'CASH') await tx.posCourierShift.update({ where: { id: d.shiftId, branchId, closedAt: null }, data: { cash: { increment: d.ticket.total } } });
-      await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, '', null, { channel: d.paymentChannel, amount: d.ticket.total });
+      await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, '', null, { channel: d.paymentChannel, amount: d.ticket.total, tip });
     }
     change.timeline = timeline(action);
     await tx.posDelivery.update({ where: { branchId, id }, data: change });

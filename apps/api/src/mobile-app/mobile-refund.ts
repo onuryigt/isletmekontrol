@@ -28,6 +28,11 @@ export const lockFree = (now = Date.now()): Prisma.MobilePaymentWhereInput => ({
 
 /** Siparişi açılamamış ya da kalanı bütünüyle iade edilecek ödemenin kalanı. */
 export const leftOf = (p: Pick<MobilePayment, 'amount' | 'refundedAmount'>) => p.amount - p.refundedAmount;
+type Tipped = Pick<MobilePayment, 'amount' | 'refundedAmount' | 'tip'>;
+/** Kalanın içindeki bahşiş: iadede önce hesap döner, bahşiş en son. */
+export const tipLeft = (p: Tipped) => Math.min(p.tip, leftOf(p));
+/** Kalanın hesaba (adisyona) ait kısmı. */
+export const billLeft = (p: Tipped) => leftOf(p) - tipLeft(p);
 
 export interface Reserve {
   amount: number;
@@ -168,7 +173,7 @@ export async function mobilePaymentOf(tx: Tx, p: TicketPayment): Promise<MobileP
 export async function linkByHand(tx: Tx, p: Pick<TicketPayment, 'id' | 'ticketId' | 'kind' | 'provider' | 'amount'>) {
   if (p.kind !== 'MOBILE' || p.provider !== APP_METHOD_PROVIDER) return;
   const waiting = await tx.mobilePayment.findMany({ where: { ticketId: p.ticketId, ticketPaymentId: null, postedAt: null, status: 'PAID', postError: { not: null } }, orderBy: { createdAt: 'asc' } });
-  const m = waiting.find((x) => leftOf(x) === p.amount);
+  const m = waiting.find((x) => billLeft(x) === p.amount);
   if (m) await tx.mobilePayment.updateMany({ where: { id: m.id, status: 'PAID', ticketPaymentId: null, refundedAmount: m.refundedAmount, ...lockFree() }, data: { ticketPaymentId: p.id, postedAt: new Date(), postError: null } });
 }
 
@@ -187,7 +192,8 @@ export async function ticketPaymentReturned(tx: Tx, ctx: StaffCtx, p: TicketPaym
   const intent = found?.paymentId === m.id ? found : null;
   // Ödeme silindi, panel kalanı yeniden işleyecek ya da ödemeyi kapatacak.
   const repost = !!intent && !how.ref;
-  const due = Math.min(intent?.amount ?? amount, leftOf(m));
+  // Ödeme adisyondan bütünüyle çıkarsa bahşiş de döner; kapanmış adisyonun iadesinde personelde kalır.
+  const due = Math.min(intent?.amount ?? (how.ref ? amount : leftOf(m)), leftOf(m));
   if (due <= 0) return;
   const row = await reserveRefund(tx, m, {
     amount: due, reason: intent?.reason ?? (how.reason || 'Adisyonda iade edildi'), byName: ctx.staffName, byMembershipId: ctx.membershipId ?? null, lines: intent?.lines,

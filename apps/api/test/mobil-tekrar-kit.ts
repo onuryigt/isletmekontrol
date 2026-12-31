@@ -111,7 +111,7 @@ export async function mobileKit() {
     const placed = (await http().post('/pos/qr/order').set('x-menu-token', menuToken).send({ session, ticketToken: menu.ticketToken, requestId, lines: [{ ...a.line, quantity }] }).expect(201)).body;
     await a.post('/qr/' + placed.id, { approve: true });
     const ticketId = (await db.query('SELECT ticket_id FROM pos_qr_requests WHERE id = $1', [placed.id])).rows[0].ticket_id as string;
-    return { menuToken, ticketId, link: (m: Member, payMode = 'APP') => m.post('/orders', { menuToken, session, requestId, payMode }) };
+    return { menuToken, ticketId, link: (m: Member, payMode = 'APP', extra: object = {}) => m.post('/orders', { menuToken, session, requestId, payMode, ...extra }) };
   }
 
   const ticket = async (id: string) => { const r = (await a.t.get(`/pos/tickets/${id}`).expect(200)).body; return r.ticket ?? r; };

@@ -887,6 +887,8 @@ const sozluk: Record<string, string> = {
   "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "The central bank rates could not be read right now. Try again shortly or enter the rate by hand.",
   "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "Central bank rates can only be used by a business that works in Turkish lira.",
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "The total has changed, so your order was not sent. Check the new total and send again.",
+  "Bahşiş hesap tutarını aşamaz.": "The tip cannot be more than the bill.",
+  "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "Tips are not accepted with this payment. Remove the tip and try again.",
 };
 
 export default sozluk;

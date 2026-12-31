@@ -35,7 +35,7 @@ const dict: Dictionary = {
   'Karşılık, kasadaki döviz kurlarından yaklaşık hesaplanır; kur girilmemişse görünmez. Sipariş ve ödeme işletmenin para biriminde kalır.': 'Der Betrag wird näherungsweise aus den Wechselkursen der Kasse berechnet und ist ohne Kurs nicht sichtbar. Bestellung und Zahlung bleiben in der Währung des Betriebs.',
   'Kategori QR menüde gizli': 'Kategorie ist in der QR-Karte ausgeblendet',
   'Masa fiyatı': 'Tischpreis',
-  'Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır.': 'Zeigt Trinkgeldoptionen im Warenkorb, wenn am Tisch Preise sichtbar sind. Bezahlt wird an der Kasse.',
+  'Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır; üye uygulamasından ödenirse seçilen bahşiş de karttan çekilir.': 'Zeigt Trinkgeldoptionen im Warenkorb, wenn am Tisch Preise sichtbar sind. Bezahlt wird an der Kasse; bei Zahlung in der App wird auch das gewählte Trinkgeld von der Karte abgebucht.',
   'Menü ayarları': 'Karteneinstellungen',
   'Menü bu yayından önceki hâline döner. Sipariş alma gibi ayarlar değişmez.': 'Die Karte kehrt zum Stand vor dieser Veröffentlichung zurück. Einstellungen wie die Bestellannahme bleiben unverändert.',
   'Menü içeriği': 'Karteninhalt',

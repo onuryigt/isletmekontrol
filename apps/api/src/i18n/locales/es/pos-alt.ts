@@ -887,6 +887,8 @@ const sozluk: Record<string, string> = {
   "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "No se pudieron leer los tipos del banco central. Inténtelo de nuevo en un momento o escriba el tipo a mano.",
   "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "Los tipos del banco central solo se usan en un negocio que trabaja en liras turcas.",
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "El importe ha cambiado y su pedido no se envió. Revise el nuevo importe y vuelva a enviarlo.",
+  "Bahşiş hesap tutarını aşamaz.": "La propina no puede superar la cuenta.",
+  "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "No se aceptan propinas con este pago. Quite la propina e inténtelo de nuevo.",
 };
 
 export default sozluk;

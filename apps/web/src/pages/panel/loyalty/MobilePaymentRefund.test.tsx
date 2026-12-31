@@ -23,6 +23,15 @@ function mount(info: RefundInfo) {
 
 beforeEach(() => { get.mockReset(); post.mockReset().mockResolvedValue({}); });
 
+it('ödemedeki bahşişin hangi iadede döneceğini yazar; bahşiş yoksa yazmaz', async () => {
+  mount({ ...open, tip: 500 });
+  expect(await screen.findByText(/Hesabın kalanı bütünüyle iade edilirse .*5,00.* bahşiş de üyeye döner/)).toBeInTheDocument();
+  cleanup();
+  mount(open);
+  expect(await screen.findByText(/Kalan iade edilebilir/)).toBeInTheDocument();
+  expect(screen.queryByText(/bahşiş de üyeye döner/)).toBeNull();
+});
+
 describe('iadenin tekrarı ve geri dönmeyen para', () => {
   const fill = async (amount: string) => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Kısmi iade' }));

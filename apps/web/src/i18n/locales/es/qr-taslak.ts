@@ -35,7 +35,7 @@ const dict: Dictionary = {
   'Karşılık, kasadaki döviz kurlarından yaklaşık hesaplanır; kur girilmemişse görünmez. Sipariş ve ödeme işletmenin para biriminde kalır.': 'El importe se calcula de forma aproximada con los tipos de cambio de la caja y no se muestra si no hay ninguno. Los pedidos y pagos siguen en la moneda del negocio.',
   'Kategori QR menüde gizli': 'Categoría oculta en el menú QR',
   'Masa fiyatı': 'Precio en mesa',
-  'Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır.': 'Muestra opciones de propina en la cesta cuando los precios son visibles en la mesa. El pago se hace en caja.',
+  'Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır; üye uygulamasından ödenirse seçilen bahşiş de karttan çekilir.': 'Muestra opciones de propina en la cesta cuando los precios son visibles en la mesa. El pago se hace en caja; si el socio paga en la aplicación, la propina elegida también se cobra en la tarjeta.',
   'Menü ayarları': 'Ajustes del menú',
   'Menü bu yayından önceki hâline döner. Sipariş alma gibi ayarlar değişmez.': 'El menú vuelve a como estaba antes de esta publicación. Ajustes como la toma de pedidos no cambian.',
   'Menü içeriği': 'Contenido del menú',

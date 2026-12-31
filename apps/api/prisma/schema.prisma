@@ -15393,7 +15393,10 @@ model MobilePayment {
   accountId      String    @map("account_id") @db.Uuid
   businessId     String    @map("business_id") @db.Uuid
   memberId       String    @map("member_id") @db.Uuid
+  /// Karttan çekilen tutar; bahşişi de içerir.
   amount         Int
+  /// Tutarın içindeki bahşiş (kuruş).
+  tip            Int       @default(0)
   note           String?
   provider       String
   providerRef    String?   @map("provider_ref")

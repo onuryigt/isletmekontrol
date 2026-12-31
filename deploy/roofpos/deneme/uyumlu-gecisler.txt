@@ -205,3 +205,5 @@
 20270301287600_kendiliginden_kur 4ba3a9e7815bf831f6b79500968b40c34713c371c6c4bc8c284a0ef7f9711291
 # Uygulama siparişine üç boş sütun (üyenin yazdığı adres) ve saatin baktığı hesaplara süresi dolan adres; eski sürüm sütunları okumaz ve yazmaz.
 20270301287450_eve_servis_adresi b210af4e0f5d79fab55347053a7541555e95c22f9410885c5045126cdb7c39d6
+# Uygulama ödemesine sıfır gelen bahşiş sütunu; eski sürüm okumaz ve yazmaz.
+20270301287700_uygulama_bahsisi e37ca5a1a52ee3eb317b78cd5d48e8c3109359515d7041e4cc11514aae1386cc
