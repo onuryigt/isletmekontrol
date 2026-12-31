@@ -149,7 +149,7 @@ export function TerminalWait({
           <Stack spacing={1} sx={{ mt: 2 }}>
             {elapsed >= CHECK_AFTER_MS && (
               <Button variant="contained" onClick={() => void act('check')} disabled={!!busy} sx={{ minHeight: 52, fontWeight: 700 }}>
-                {busy === 'check' ? tr('Kontrol ediliyor…', 'Checking…') : tr('Kontrol et', 'Check')}
+                {busy === 'check' ? tr('Kontrol ediliyor…', 'Checking…') : tr('Kontrol et', 'Check status')}
               </Button>
             )}
             {elapsed >= CLOSE_AFTER_MS && (

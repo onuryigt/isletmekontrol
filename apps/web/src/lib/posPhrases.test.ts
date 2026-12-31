@@ -45,3 +45,8 @@ it('cümledeki işlem ve neden de çevrilir, kişi ve masa adı çevrilmez', () 
 it('ayıklanan hazır notun bilgisi terminalin dilinde; not ve ürün adı değişmez', () => {
   expect(posPhrase('"Az şekerli" notu Ayran için geçerli değil, çıkarıldı.', english)).toBe('The note "Az şekerli" does not apply to Ayran and was removed.');
 });
+
+it('bağlantı hatasının iki cümlesi de çevrilir', () => {
+  expect(posPhrase('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.', english)).toBe('The server could not be reached. Check your internet connection and try again.');
+  expect(posPhrase('Sunucuya ulaşılamadı. Lütfen tekrar deneyin.', english)).toBe('The server could not be reached. Please try again.');
+});
