@@ -211,6 +211,7 @@ const dict: Dictionary = {
   '{n} kart, {bakiye}': 'Karten: {n}, {bakiye}',
   '{n} kartı kaydet': '{n} Artikel speichern',
   '{n} kartın fiyatı güncellendi.': 'Preise für {n} Artikel aktualisiert.',
+  '{n} kasa çevrimdışı olabilir': '{n} Kassen sind möglicherweise offline',
   '{n} kaynakta veri gecikiyor': 'Verspätete Daten bei {n} Quellen',
   '{n} kişi atlandı': '{n} übersprungen',
   '{n} kişi güncellendi': '{n} aktualisiert',

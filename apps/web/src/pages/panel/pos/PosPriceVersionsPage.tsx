@@ -27,6 +27,7 @@ import {
 } from '../../../lib/posPriceVersions';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
+import { ReachBar } from './ReachBar';
 import { t } from '../../../i18n';
 
 export function PosPriceVersionsPage() {
@@ -112,6 +113,7 @@ export function PosPriceVersionsPage() {
                         <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.5 }}>
                           {t('{n} kalem · {zaman}', { n: v.itemCount, zaman: whenText(v) })}
                         </Typography>
+                        <Result v={v} />
                       </Box>
                     </Box>
                   ))}
@@ -138,6 +140,7 @@ export function PosPriceVersionsPage() {
                           </TableCell>
                           <TableCell>
                             <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={t(VERSION_STATUS_LABEL[v.status])} />
+                            <Result v={v} />
                           </TableCell>
                           <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                             {v.itemCount}
@@ -156,6 +159,23 @@ export function PosPriceVersionsPage() {
         </>
       )}
     </>
+  );
+}
+
+/** Yayının sonucu: kaç kasa yeni fiyatları aldı ya da neden uygulanmadı. */
+function Result({ v }: { v: PriceVersion }) {
+  const ds = useDs();
+  if (v.status === 'FAILED' && v.failure) return <Typography sx={{ fontSize: 12, color: ds.ink2, mt: 0.5, maxWidth: 320 }}>{v.failure}</Typography>;
+  if (!v.reach?.total) return null;
+  const { reached, waiting, total } = v.reach;
+  return (
+    <Box sx={{ mt: 0.5, maxWidth: 260 }}>
+      <ReachBar reached={reached} total={total} label={t('Kasalara ulaşma')} />
+      <Typography sx={{ fontSize: 12, color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
+        {t('{reached}/{total} kasa yeni fiyatları aldı', { reached, total })}
+        {reached + waiting < total && ` · ${t('{n} kasa çevrimdışı olabilir', { n: total - reached - waiting })}`}
+      </Typography>
+    </Box>
   );
 }
 
