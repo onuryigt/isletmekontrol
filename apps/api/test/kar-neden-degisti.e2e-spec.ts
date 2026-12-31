@@ -97,6 +97,26 @@ describe('kâr neden değişti', () => {
     await api().get(`/finance/reports/profit-why?${MART}&compare=week`).expect(400);
   });
 
+  it('şube şube kâr: satırların toplamı raporun toplamıdır, önceki dönem yanında gelir', async () => {
+    const r = await get(`profit?${MART}&groupBy=branch`);
+    const day = await get(`profit?${MART}`);
+    expect(r.total).toEqual(day.total);
+    expect(r.previous).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+    expect(r.rows.map((x: any) => [x.key, x.revenue, x.expenses, x.fixedCosts, x.profit, x.previousProfit, x.hasRevenue, x.staffStatus])).toEqual([
+      [A.branchId, 900_000, 370_000, 150_000, 380_000, 640_000, true, 'OK'], [ikinci, 50_000, 0, 0, 50_000, null, true, 'OK'],
+    ]);
+    const why = await get(`profit-why?${MART}&branchId=${A.branchId}`);
+    expect(why.result.diff).toBe(380_000 - 640_000);
+    // Yayma, dönem dışına düşen payı hiçbir şubeye yazmaz.
+    const half = await get('profit?from=2026-03-01&to=2026-03-10&spread=true&groupBy=branch');
+    expect(half.total).toEqual((await get('profit?from=2026-03-01&to=2026-03-10&spread=true')).total);
+    expect(half.rows.reduce((n: number, x: any) => n + x.profit, 0)).toBe(half.total.profit);
+    const file = (await api().get(`/finance/reports/profit/export?${MART}&groupBy=branch&format=csv`).expect(200)).text;
+    expect(file).toContain('Önceki dönem kârı');
+    expect(file).toMatch(/İkinci/);
+    await api().get(`/finance/reports/profit?${MART}&groupBy=kisi`).expect(400);
+  });
+
   it('başka hesap görmez', async () => {
     const other = (await api(B).get(`/finance/reports/profit-why?${MART}`).expect(200)).body;
     expect(other.result.effects).toEqual([]);

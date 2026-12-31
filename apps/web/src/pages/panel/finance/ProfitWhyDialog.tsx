@@ -65,12 +65,12 @@ function Body({ w }: { w: ProfitWhy }) {
   );
 }
 
-export function ProfitWhyDialog({ params, spread, onClose }: { params: Record<string, string>; spread: boolean; onClose(): void }) {
+export function ProfitWhyDialog({ params, branchName, spread, onClose }: { params: Record<string, string>; branchName?: string; spread: boolean; onClose(): void }) {
   const [compare, setCompare] = useState<ProfitWhyCompare>('previous');
   const why = useFinanceReport<ProfitWhy>('profit-why', { ...params, spread, compare });
   const w = why.data;
   return (
-    <WhyDialog title={translate('Kâr neden değişti?')} error={why.error} retry={() => void why.refetch()} onClose={onClose}
+    <WhyDialog title={branchName ? translate('{sube}: kâr neden değişti?', { sube: branchName }) : translate('Kâr neden değişti?')} error={why.error} retry={() => void why.refetch()} onClose={onClose}
       task={w?.result && w.result.diff < 0 && params.branchId ? { branchId: params.branchId, title: translate('Kâr düşüşünü araştır'), description: `${whyRange(w)} · ${fmtMoney(w.result.diff, w.currency)}` } : undefined}>
       <Box sx={{ pt: 1 }}>
         <TextField select fullWidth size="small" label={translate('Neyle kıyaslansın')} value={compare} onChange={(e) => setCompare(e.target.value as ProfitWhyCompare)}

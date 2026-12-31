@@ -39,7 +39,7 @@ import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mus
 import { tableFile } from './ledger-common';
 import { settingsOf } from './finance-setup.service';
 import { profitEffects, profitWhyRange } from './profit-why';
-import { BranchDayQueryDto, ProfitWhyQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
+import { BranchDayQueryDto, ProfitQueryDto, ProfitWhyQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
 import { MixedCurrencyException, moneyHead } from '../sales/currency';
 import { topChanges } from '../sales/revenue-why.service';
@@ -753,19 +753,20 @@ export class FinanceReportsService {
     });
   }
 
-  private async profitData(access: Access, q: ReportQueryDto) {
+  private async profitData(access: Access, q: ProfitQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
-    const size: FinanceBucket = q.groupBy ?? 'day';
+    const size = q.groupBy ?? 'day';
+    const byBranch = size === 'branch';
     const spread = !!q.spread;
     const base = await this.db.run(access, async (tx) => {
-      const { branches, range, today } = await this.scope(tx, access, q, size === 'day' ? 30 : 365);
+      const { branches, range, today } = await this.scope(tx, access, q, size === 'day' || byBranch ? 30 : 365);
       const ids = branches.map((b) => b.id);
       const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
       const { currency } = oneMoney(branches, revenue.till);
       // Sabit maliyet ödemesinden oluşan giderler "sabit maliyet" satırında sayılır; burada yalnızca diğerleri.
       const expenseRows = ids.length
         ? await tx.expense.groupBy({
-            by: ['businessDate'],
+            by: ['branchId', 'businessDate'],
             where: { branchId: { in: ids }, deletedAt: null, occurrence: { is: null }, businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } },
             _sum: { amount: true },
           })
@@ -776,12 +777,12 @@ export class FinanceReportsService {
       const occurrences = ids.length
         ? await tx.recurringCostOccurrence.findMany({
             where: { branchId: { in: ids }, dueDate: { gte: dbDate(occFrom), lte: dbDate(occTo) }, status: { not: 'SKIPPED' } },
-            select: { dueDate: true, amount: true, status: true, expense: { select: { amount: true, deletedAt: true } }, recurringCost: { select: { schedule: true } } },
+            select: { branchId: true, dueDate: true, amount: true, status: true, expense: { select: { amount: true, deletedAt: true } }, recurringCost: { select: { schedule: true } } },
           })
         : [];
       const others = ids.length
         ? await tx.otherPayment.groupBy({
-            by: ['businessDate', 'direction'],
+            by: ['branchId', 'businessDate', 'direction'],
             where: { branchId: { in: ids }, deletedAt: null, status: 'APPROVED', businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } },
             _sum: { amount: true },
           })
@@ -791,10 +792,16 @@ export class FinanceReportsService {
     const { branches, range, today } = base;
     const ids = new Set(branches.map((b) => b.id));
 
+    const keys = byBranch ? branches.map((b) => b.id) : bucketKeys(range.from, range.to, size);
+    const acc = new Map(keys.map((k) => [k, { revenue: 0, expenses: 0, fixedCosts: 0, staffCost: 0, otherPayments: 0, otherCollections: 0, manual: false, recorded: false }]));
+    // Yayılan sabit maliyetin dönem dışına düşen günleri hiçbir satıra girmez.
+    const at = (branchId: string, day: string) => (day < range.from || day > range.to ? undefined : acc.get(byBranch ? branchId : bucketOf(day, size)));
+
     // Personel maliyeti: mevcut personel maliyeti raporundan (8-9. aşama), gün gün. Görme yetkisi yoksa boş.
-    const staffByDay = new Map<string, number>();
     // Çalışmış ama ücreti girilmemiş kişiler: maliyetleri 0 sayılır.
     let staffMissingRates = 0;
+    /** Şubenin personel maliyeti tam mı (`OK`), ücret eksiği var mı, yoksa hiç okunamadı mı? */
+    const staffOf = new Map<string, 'OK' | 'INCOMPLETE' | 'EXCLUDED'>();
     let staff: 'OK' | 'NO_PERMISSION' | 'PARTIAL' | 'UNAVAILABLE' = 'NO_PERMISSION';
     if (access.has('PAYROLL_VIEW') && branches.length) {
       try {
@@ -804,76 +811,77 @@ export class FinanceReportsService {
           for (const b of p.branches) {
             if (!ids.has(b.id)) continue;
             covered.add(b.id);
-            staffByDay.set(p.key, (staffByDay.get(p.key) ?? 0) + Math.round(b.cost));
+            const a = at(b.id, p.key);
+            if (a) a.staffCost += Math.round(b.cost);
           }
         }
         const missing = new Set(r.missingRates.map((m) => m.membershipId));
-        staffMissingRates = r.people.filter((p) => p.minutes > 0 && missing.has(p.membershipId) && p.branchIds.some((id) => ids.has(id))).length;
+        const unpaid = r.people.filter((p) => p.minutes > 0 && missing.has(p.membershipId) && p.branchIds.some((id) => ids.has(id)));
+        staffMissingRates = unpaid.length;
+        for (const id of covered) staffOf.set(id, unpaid.some((p) => p.branchIds.includes(id)) ? 'INCOMPLETE' : 'OK');
         const uncovered = branches.filter((b) => !covered.has(b.id));
         // Personel maliyeti raporu arşivdeki şubeyi okumaz; dönemde orada çalışılmışsa maliyet eksiktir.
         const incomplete = uncovered.some((b) => !b.archived) || (await this.anyAttendance(access, uncovered, range));
         staff = incomplete ? 'PARTIAL' : 'OK';
+        if (byBranch) for (const b of uncovered) staffOf.set(b.id, b.archived && !(await this.anyAttendance(access, [b], range)) ? 'OK' : 'EXCLUDED');
       } catch (e) {
         this.logger.warn(`Personel maliyeti alınamadı: ${(e as Error).message}`);
         staff = 'UNAVAILABLE';
       }
     }
 
-    const revenueByDay = new Map<string, number>();
-    const manualDays = new Set<string>();
     let hasRevenue = false;
     for (const k of new Set([...base.revenue.till.keys(), ...base.revenue.manual.keys()])) {
       const [branchId, day] = k.split('|');
       const r = base.revenue.of(branchId, day);
-      revenueByDay.set(day, (revenueByDay.get(day) ?? 0) + (r.net ?? 0));
-      if (r.source !== 'NONE') hasRevenue = true;
-      if (r.source === 'MANUAL') manualDays.add(day);
+      const a = at(branchId, day);
+      if (!a) continue;
+      a.revenue += r.net ?? 0;
+      if (r.source !== 'NONE') hasRevenue = a.recorded = true;
+      if (r.source === 'MANUAL') a.manual = true;
     }
-    const expenseByDay = new Map(base.expenseRows.map((r) => [dayOf(r.businessDate), r._sum.amount ?? 0]));
-    const fixedItems: FixedCostItem[] = base.occurrences.map((o) => ({
-      day: dayOf(o.dueDate),
-      amount: paidOrExpected(o),
-      schedule: o.recurringCost.schedule as ScheduleKind,
-    }));
-    const fixedByDay = fixedCostsByDay(fixedItems, spread);
+    for (const r of base.expenseRows) {
+      const a = at(r.branchId, dayOf(r.businessDate));
+      if (a) a.expenses += r._sum.amount ?? 0;
+    }
+    const fixedItems = new Map<string, FixedCostItem[]>();
+    for (const o of base.occurrences) {
+      const item = { day: dayOf(o.dueDate), amount: paidOrExpected(o), schedule: o.recurringCost.schedule as ScheduleKind };
+      fixedItems.set(o.branchId, [...(fixedItems.get(o.branchId) ?? []), item]);
+    }
+    for (const [branchId, items] of fixedItems) {
+      for (const [day, amount] of fixedCostsByDay(items, spread)) {
+        const a = at(branchId, day);
+        if (a) a.fixedCosts += amount;
+      }
+    }
     const pendingFixed = base.occurrences.filter((o) => o.status === 'PENDING').reduce((a, o) => a + o.amount, 0);
-    const payByDay = new Map<string, number>();
-    const collectByDay = new Map<string, number>();
     for (const o of base.others) {
-      const m = o.direction === 'PAYMENT' ? payByDay : collectByDay;
-      m.set(dayOf(o.businessDate), (m.get(dayOf(o.businessDate)) ?? 0) + (o._sum.amount ?? 0));
-    }
-
-    const keys = bucketKeys(range.from, range.to, size);
-    const acc = new Map(keys.map((k) => [k, { revenue: 0, expenses: 0, fixedCosts: 0, staffCost: 0, otherPayments: 0, otherCollections: 0, manual: false }]));
-    for (const day of eachDay(range.from, range.to)) {
-      const a = acc.get(bucketOf(day, size))!;
-      a.revenue += revenueByDay.get(day) ?? 0;
-      a.expenses += expenseByDay.get(day) ?? 0;
-      a.fixedCosts += fixedByDay.get(day) ?? 0;
-      a.staffCost += staffByDay.get(day) ?? 0;
-      a.otherPayments += payByDay.get(day) ?? 0;
-      a.otherCollections += collectByDay.get(day) ?? 0;
-      if (manualDays.has(day)) a.manual = true;
+      const a = at(o.branchId, dayOf(o.businessDate));
+      if (a) a[o.direction === 'PAYMENT' ? 'otherPayments' : 'otherCollections'] += o._sum.amount ?? 0;
     }
     const seesStaff = staff === 'OK' || staff === 'PARTIAL';
     // Eksik maliyetle hesaplanan oran kesin bir marj gibi görünür: ücreti girilmemiş kişi varken de verilmez.
     const exact = staff === 'OK' && !staffMissingRates;
+    const names = new Map(branches.map((b) => [b.id, branches.some((o) => o.id !== b.id && o.name === b.name) ? `${b.businessName} · ${b.name}` : b.name]));
     const rows = keys.map((k) => {
       const a = acc.get(k)!;
-      const p = profitOf({ ...a, staffCost: seesStaff ? a.staffCost : null });
+      const own = !seesStaff ? 'EXCLUDED' : byBranch ? staffOf.get(k) ?? 'EXCLUDED' : exact ? 'OK' : 'INCOMPLETE';
+      const staffCost = own === 'EXCLUDED' ? null : a.staffCost;
+      const p = profitOf({ ...a, staffCost });
       return {
         key: k,
-        label: bucketLabel(k, size),
+        label: byBranch ? names.get(k)! : bucketLabel(k, size),
         revenue: a.revenue,
         expenses: a.expenses,
         fixedCosts: a.fixedCosts,
-        staffCost: seesStaff ? a.staffCost : null,
+        staffCost,
         otherPayments: a.otherPayments,
         otherCollections: a.otherCollections,
         profit: p.profit,
-        marginPct: exact ? p.margin : null,
+        marginPct: own === 'OK' ? p.margin : null,
         hasManualRevenue: a.manual,
+        ...(byBranch ? { hasRevenue: a.recorded, staffStatus: own } : {}),
       };
     });
     const sum = (f: (r: (typeof rows)[number]) => number) => rows.reduce((a, r) => a + f(r), 0);
@@ -893,7 +901,8 @@ export class FinanceReportsService {
       today,
       groupBy: size,
       spread,
-      rows,
+      // Arşivdeki şube ancak dönemde kaydı varsa görünür; en kârlı şube önce.
+      rows: !byBranch ? rows : rows.filter((r) => r.hasRevenue || r.expenses || r.fixedCosts || r.staffCost || r.otherPayments || r.otherCollections || !branches.find((b) => b.id === r.key)!.archived).sort((a, b) => b.profit - a.profit || a.label.localeCompare(b.label, 'tr')),
       total: { ...totals, profit: p.profit, marginPct: exact ? p.margin : null },
       /** Dönemde ciro kaydı var mı? Satış ve iadesi birbirini götüren dönemin cirosu 0'dır, "kayıt yok" değildir. */
       hasRevenue,
@@ -906,8 +915,29 @@ export class FinanceReportsService {
   }
 
   /** Günlük / aylık tahmini kâr: ciro − giderler − sabit maliyetler − personel maliyeti. Muhasebe değildir. */
-  profit(access: Access, q: ReportQueryDto) {
-    return this.profitData(access, q);
+  async profit(access: Access, q: ProfitQueryDto) {
+    const r = await this.profitData(access, q);
+    return q.groupBy === 'branch' ? this.withPrevious(access, q, r) : r;
+  }
+
+  /** Şube satırına önceki dönemin kârı; "Kâr neden değişti?" ile aynı kıyas dönemi. */
+  private async withPrevious(access: Access, q: ProfitQueryDto, r: Awaited<ReturnType<FinanceReportsService['profitData']>>) {
+    const previous = profitWhyRange(r.from, r.to, 'previous');
+    const old = await this.profitData(access, { ...q, ...previous }).catch((e: unknown) => {
+      if (e instanceof MixedCurrencyException) return null;
+      throw e;
+    });
+    const comparable = !!old && (old.currency === r.currency || !old.hasRevenue || !r.hasRevenue);
+    const before = new Map(comparable ? old.rows.map((x) => [x.key, x]) : []);
+    return {
+      ...r,
+      previous,
+      rows: r.rows.map((x) => {
+        const o = before.get(x.key);
+        // Bir yanda personel maliyeti bilinmiyorsa iki kâr kıyaslanamaz.
+        return { ...x, previousProfit: o && o.hasRevenue && (o.staffCost === null) === (x.staffCost === null) ? o.profit : null };
+      }),
+    };
   }
 
   /**
@@ -998,8 +1028,9 @@ export class FinanceReportsService {
     });
   }
 
-  async profitExport(access: Access, q: ReportQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
-    const r = await this.profitData(access, q);
+  async profitExport(access: Access, q: ProfitQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
+    const r = await this.profit(access, q);
+    const byBranch = r.groupBy === 'branch';
     const staffNote =
       r.staffCostStatus === 'NO_PERMISSION' ? t(lang, 'Görme yetkiniz yok; kâra katılmadı')
       : r.staffCostStatus === 'UNAVAILABLE' ? t(lang, 'Hesaplanamadı; kâra katılmadı')
@@ -1007,8 +1038,10 @@ export class FinanceReportsService {
       : r.staffMissingRates ? t(lang, 'Eksik: {n} kişinin ücreti girilmemiş; gerçek kâr daha düşük olabilir', { n: r.staffMissingRates })
       : t(lang, 'Eksiksiz');
     type R = (typeof r.rows)[number];
+    // Şube satırında eksik, o şubenin kendi eksiğidir.
+    const branchNote = { OK: t(lang, 'Eksiksiz'), INCOMPLETE: t(lang, 'Eksik; gerçek kâr daha düşük olabilir'), EXCLUDED: r.staffCostStatus === 'NO_PERMISSION' || r.staffCostStatus === 'UNAVAILABLE' ? staffNote : t(lang, 'Hesaplanamadı; kâra katılmadı') };
     const columns: CsvColumn<R>[] = [
-      { header: t(lang, 'Dönem'), value: (x) => x.label },
+      { header: byBranch ? t(lang, 'Şube') : t(lang, 'Dönem'), value: (x) => x.label },
       { header: t(lang, 'Ciro (TL)'), value: (x) => x.revenue / 100 },
       { header: t(lang, 'Giderler (TL)'), value: (x) => x.expenses / 100 },
       { header: t(lang, 'Sabit maliyetler (TL)'), value: (x) => x.fixedCosts / 100 },
@@ -1017,8 +1050,9 @@ export class FinanceReportsService {
       { header: t(lang, 'Diğer tahsilatlar (TL)'), value: (x) => x.otherCollections / 100 },
       { header: t(lang, 'Tahmini kâr (TL)'), value: (x) => x.profit / 100 },
       { header: t(lang, 'Kâr oranı (%)'), value: (x) => x.marginPct },
+      ...(byBranch ? [{ header: t(lang, 'Önceki dönem kârı (TL)'), value: (x: R) => ('previousProfit' in x && x.previousProfit !== null ? (x.previousProfit as number) / 100 : null) }] : []),
       // Eksik maliyet dosyada da söylenir: oranın neden boş, kârın neden yüksek olabileceği anlaşılsın.
-      { header: t(lang, 'Personel maliyeti durumu'), value: () => staffNote },
+      { header: t(lang, 'Personel maliyeti durumu'), value: (x) => (byBranch ? branchNote[x.staffStatus ?? 'EXCLUDED'] : staffNote) },
     ];
     return exportFile(q.format, `tahmini-kar-${r.from}_${r.to}`, t(lang, 'Tahmini kâr'), inCurrency(columns, r.currency), r.rows, { from: r.from, to: r.to, groupBy: r.groupBy, spread: r.spread, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }

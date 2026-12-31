@@ -782,6 +782,7 @@ const sozluk: Record<string, string> = {
   "Giderin ciroya oranı (%)": "Expenses to revenue (%)",
   "Açıklama yok": "No description",
   "Açıklamalar": "Descriptions",
+  "Önceki dönem kârı (TL)": "Profit in the previous period (TL)",
 };
 
 export default sozluk;

@@ -305,6 +305,13 @@ export class ReportQueryDto extends RangeQueryDto {
   @IsOptional() @Transform(bool) @IsBoolean() spread?: boolean;
 }
 
+export class ProfitQueryDto extends RangeQueryDto {
+  /** `branch`: satırlar gün yerine şubedir. */
+  @IsOptional() @IsIn(['day', 'week', 'month', 'year', 'branch']) groupBy?: 'day' | 'week' | 'month' | 'year' | 'branch';
+  /** Aylık ve yıllık sabit maliyetleri ayın günlerine yay. */
+  @IsOptional() @Transform(bool) @IsBoolean() spread?: boolean;
+}
+
 export class ProfitWhyQueryDto extends RangeQueryDto {
   /** Aylık ve yıllık sabit maliyetleri ayın günlerine yay. */
   @IsOptional() @Transform(bool) @IsBoolean() spread?: boolean;

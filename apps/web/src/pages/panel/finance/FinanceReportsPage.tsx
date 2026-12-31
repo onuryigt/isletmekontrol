@@ -58,6 +58,7 @@ import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
 import { t as translate, tx } from '../../../i18n';
 
+import { ProfitBranches } from './ProfitBranches';
 /** Pencere ancak basınca yüklenir. */
 const ProfitWhyDialog = lazy(() => import('./ProfitWhyDialog').then((m) => ({ default: m.ProfitWhyDialog })));
 
@@ -782,10 +783,18 @@ function profitWarning(report: ProfitReport) {
   };
 }
 
-function Profit({ params }: { params: Record<string, string> }) {
-  const [groupBy, setGroupBy] = useState<FinanceBucket>('day');
+/** Sunucunun gönderdiği açıklamanın aynısı; çevirisi bu yazıya bağlıdır. */
+const DISCLAIMER = tx('Bu tablo işletme içi bir tahmindir: ciro, girilen giderler, sabit maliyetler ve personel maliyetinden hesaplanır. Muhasebe kaydı ya da resmi kâr-zarar tablosu değildir; vergi, amortisman ve stok hareketi içermez.');
+const PROFIT_ROWS = [{ value: 'day', label: tx('Gün') }, { value: 'month', label: tx('Ay') }, { value: 'branch', label: tx('Şube') }] as const;
+type ProfitRows = (typeof PROFIT_ROWS)[number]['value'];
+
+function Profit({ params, branchCount }: { params: Record<string, string>; branchCount: number }) {
+  const [picked, setGroupBy] = useState<ProfitRows>('day');
+  // Tek şube seçiliyken şube dökümü tek satır olurdu.
+  const many = branchCount > 1 && !params.branchId;
+  const groupBy = picked === 'branch' && !many ? 'day' : picked;
   const [spread, setSpread] = useState(false);
-  const [why, setWhy] = useState(false);
+  const [why, setWhy] = useState<{ id?: string; name?: string } | null>(null);
   const full = { ...params, groupBy, spread };
   const q = useFinanceReport<ProfitReport>('profit', full);
   const d = q.data;
@@ -793,7 +802,9 @@ function Profit({ params }: { params: Record<string, string> }) {
   return (
     <>
       <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        <GroupToggle value={groupBy} onChange={setGroupBy} options={BUCKETS.filter((b) => b.value === 'day' || b.value === 'month')} />
+        <ToggleButtonGroup size="small" exclusive value={groupBy} onChange={(_, v: ProfitRows | null) => v && setGroupBy(v)} aria-label={translate('Döküm')}>
+          {PROFIT_ROWS.filter((b) => many || b.value !== 'branch').map((b) => <ToggleButton key={b.value} value={b.value}>{translate(b.label)}</ToggleButton>)}
+        </ToggleButtonGroup>
         <FormControlLabel control={<Checkbox checked={spread} onChange={(e) => setSpread(e.target.checked)} />} label={translate('Aylık ve yıllık sabit maliyetleri günlere yay')} />
       </Stack>
       {q.isPending && <Loading />}
@@ -801,7 +812,7 @@ function Profit({ params }: { params: Record<string, string> }) {
       {d && (
         <>
           <Alert severity="info" sx={{ mb: 2 }}>
-            {d.disclaimer}
+            {translate(d.disclaimer || DISCLAIMER)}
           </Alert>
           {warning && <Alert severity="warning" sx={{ mb: 2 }}>{warning.message}</Alert>}
           <Grid container spacing={2} sx={{ mb: 2 }}>
@@ -821,12 +832,12 @@ function Profit({ params }: { params: Record<string, string> }) {
             </Grid>
           </Grid>
           <ProfitBreakdown report={d} />
-          {why && <Suspense fallback={null}><ProfitWhyDialog params={params} spread={spread} onClose={() => setWhy(false)} /></Suspense>}
+          {why && <Suspense fallback={null}><ProfitWhyDialog params={why.id ? { ...params, branchId: why.id } : params} branchName={why.name} spread={spread} onClose={() => setWhy(null)} /></Suspense>}
           <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 1 }}>
-            <Button onClick={() => setWhy(true)} sx={{ minHeight: 44, marginInlineStart: -1 }}>{translate('Kâr neden değişti?')}</Button>
+            <Button onClick={() => setWhy({})} sx={{ minHeight: 44, marginInlineStart: -1 }}>{translate('Kâr neden değişti?')}</Button>
             <ExportButtons path={`/finance/reports/profit/export${financeQs(full)}`} name="tahmini-kar" disabled={d.rows.length === 0} />
           </Stack>
-          <StackedTable component={Card}>
+          {d.groupBy === 'branch' ? <ProfitBranches report={d} onWhy={setWhy} /> : <StackedTable component={Card}>
             <Table size="small" aria-label={translate('Tahmini kâr')}>
               <TableHead>
                 <TableRow>
@@ -886,7 +897,7 @@ function Profit({ params }: { params: Record<string, string> }) {
                 ))}
               </TableBody>
             </Table>
-          </StackedTable>
+          </StackedTable>}
         </>
       )}
     </>
@@ -921,7 +932,7 @@ export function FinanceReportsPage() {
       {!invalid && tab === 'daily' && <Daily params={params} />}
       {!invalid && tab === 'expenses' && <ExpenseChart params={params} />}
       {!invalid && tab === 'closing' && <ClosingExpenses params={params} />}
-      {!invalid && tab === 'profit' && <Profit params={params} />}
+      {!invalid && tab === 'profit' && <Profit params={params} branchCount={scope.branches.length} />}
     </>
   );
 }

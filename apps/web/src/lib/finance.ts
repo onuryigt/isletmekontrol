@@ -666,13 +666,26 @@ export interface ProfitRow {
   hasManualRevenue?: boolean;
 }
 
+/** Şube şube kâr (docs/sozlesme/sube-kari.md). */
+export interface ProfitBranchRow extends ProfitRow {
+  key: string;
+  label: string;
+  hasRevenue: boolean;
+  staffStatus: 'OK' | 'INCOMPLETE' | 'EXCLUDED';
+  previousProfit: number | null;
+}
+
 export interface ProfitReport {
   from: string;
   to: string;
   today: string;
-  groupBy: FinanceBucket;
+  currency?: string | null;
+  groupBy: FinanceBucket | 'branch';
   spread: boolean;
+  /** `groupBy=branch` iken satır `ProfitBranchRow` olur. */
   rows: (ProfitRow & { key: string; label: string })[];
+  /** Yalnız şube satırlarında: kıyaslanan günler. */
+  previous?: { from: string; to: string };
   total: ProfitRow;
   staffCostStatus: 'OK' | 'PARTIAL' | 'NO_PERMISSION' | 'UNAVAILABLE';
   /** Dönemde çalışmış ve ücreti eksik kişi sayısı. Eski sunucu göndermez. */
