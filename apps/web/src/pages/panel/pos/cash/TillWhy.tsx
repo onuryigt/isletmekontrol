@@ -11,7 +11,7 @@ import { WhyDialog, WhyReason as Reason, WhyReasons, WhyRow as Row, WhySection }
 import { t as translate, tx } from '../../../../i18n';
 import { useSession } from '../../../../lib/session';
 import { countMoney } from '../../../pos/drawer/countMoney';
-import { localInput } from '../../../pos/drawer/types';
+import { localTime } from '../../../pos/drawer/types';
 
 type Kind = 'CASH' | 'CARD' | 'MOBILE';
 export interface TillWhy {
@@ -51,7 +51,7 @@ function Body({ w, currency, tz }: { w: TillWhy; currency: string; tz: string })
   const money = (n: number) => countMoney(n, currency);
   const signed = (n: number) => (n > 0 ? '+' : '') + money(n);
   const short = (n: number) => gap(n, currency);
-  const at = (d: string) => localInput(d, tz).replace('T', ' ');
+  const at = (d: string) => localTime(d, tz);
   const expense = (e: TillWhy['late']['items'][number]) => <Row key={e.id} label={e.description || translate('Kasadan gider')} note={translate('{kisi}, {zaman} yazdı', { kisi: e.createdByName, zaman: at(e.createdAt) })} value={money(-e.amount)} />;
   const { diff, hints } = w;
   const others = (['card', 'mobile'] as const).filter((k) => diff[k]);
@@ -119,7 +119,7 @@ function TillWhyDialog({ branchId, sessionId, currency, tz, onClose }: { branchI
   const why = useQuery({ queryKey: ['pos-kasa-neden', accountId, branchId, sessionId], queryFn: () => api.get<TillWhy>(`/pos-admin/drawers/${branchId}/sessions/${sessionId}/why`) });
   return (
     <WhyDialog title={translate('Kasa farkı nereden geldi?')} error={why.error} retry={() => void why.refetch()} onClose={onClose}
-      task={why.data && { branchId, title: translate('Kasa farkını araştır'), description: [localInput(why.data.closedAt, tz).replace('T', ' '), why.data.cashier, ...(['cash', 'card', 'mobile'] as const).filter((k) => why.data.diff[k]).map((k) => `${translate(KIND[k === 'cash' ? 'CASH' : k === 'card' ? 'CARD' : 'MOBILE'])}: ${gap(why.data.diff[k], currency)}`)].join(' · ') }}>
+      task={why.data && { branchId, title: translate('Kasa farkını araştır'), description: [localTime(why.data.closedAt, tz), why.data.cashier, ...(['cash', 'card', 'mobile'] as const).filter((k) => why.data.diff[k]).map((k) => `${translate(KIND[k === 'cash' ? 'CASH' : k === 'card' ? 'CARD' : 'MOBILE'])}: ${gap(why.data.diff[k], currency)}`)].join(' · ') }}>
       {why.data && <Body w={why.data} currency={currency} tz={tz} />}
     </WhyDialog>
   );

@@ -1,6 +1,6 @@
 import { SpotDetails, type SpotResult } from './SpotKinds';
 import { paymentCurrency } from './types';
-import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Checkbox, Chip, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { countMoney } from './countMoney';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useQuery } from '@tanstack/react-query';
@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { ErrorAlert, Loading, PageHeader, errorText } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { t as translate, tx } from '../../../i18n';
-import { fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtMoney } from '../../../lib/format';
 import { canAny } from '../../../lib/permissions';
 import { CLOSING_READERS } from '../../../lib/finance';
 import { useAccess, useSession } from '../../../lib/session';
@@ -19,7 +19,7 @@ import { ReopenedDays } from './ReopenedDays';
 import { DrawerHistory } from './DrawerHistory';
 import { TillWhyButton, TillWhyFromLink } from '../../panel/pos/cash/TillWhy';
 import { TillsSection } from '../../panel/pos/TillsSection';
-import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
+import { Issue, localInput, localTime, Panel, Pulse, Rules, Stats } from './types';
 
 const statusTitle: Record<string,string> = { SUBMITTED: tx('Onay bekliyor'), APPROVED: tx('Onaylandı'), REOPENED: tx('Yeniden açıldı'), DRAFT: tx('Taslak') };
 function Issues({ rows, save, manage, currency }: { currency: string; rows: Issue[]; save(data: unknown): void; manage: boolean }) {
@@ -43,24 +43,25 @@ function Issues({ rows, save, manage, currency }: { currency: string; rows: Issu
   </Stack>;
 }
 
+const field = { width: { xs: '100%', sm: 220 } };
 function Settings({ item, save }: { item: Pulse; save(rules: Rules): Promise<boolean> }) {
   const [r, set] = useState<Rules>(item.drawer ?? { noSaleLimit: 3, treatPoints: 5, deviation: 50, resetStock: false });
   const supported = item.openTooLong != null || item.drawer?.maxOpenHours !== undefined;
   const [edited, edit] = useState<string>();
   const hours = edited ?? String(item.drawer?.maxOpenHours ?? '');
   const invalid = supported && !!hours && (!/^\d+$/.test(hours) || Number(hours) < 1 || Number(hours) > 48);
-  return <Box sx={wrap} data-tour="f-kasa-kurallar">
+  return <Card variant="outlined" component="section" aria-label={translate('Uyarı sınırları')} sx={{ ...wrap, p: 2, gap: 2 }}>
     {supported && <TextField label={translate('Açık kasa uyarısı (saat)')} value={hours} inputProps={{ inputMode: 'numeric' }}
       error={invalid} helperText={translate('1–48 saat. Boş bırakırsanız yalnızca iş günü bitince uyarı verilir.')}
-      sx={{ width: '100%', maxWidth: 380 }} onChange={e => edit(e.target.value)}/>}
+      sx={{ width: '100%', maxWidth: { sm: 380 } }} onChange={e => edit(e.target.value)}/>}
     {(['noSaleLimit','treatPoints','deviation'] as const).map((k,i) => <TextField key={k} type="number" label={[translate('Satışsız açılış sınırı'),translate('İkram farkı (puan)'),translate('Dört haftadan sapma (%)')][i]}
-      value={r[k]} onChange={e => set({ ...r, [k]: Number(e.target.value) })}/>)}
-    <label><input type="checkbox" checked={r.resetStock} onChange={e => set({ ...r, resetStock: e.target.checked })}/>{translate('Z sonrası tükendi işaretlerini kaldır')}</label>
+      sx={field} value={r[k]} onChange={e => set({ ...r, [k]: Number(e.target.value) })}/>)}
+    <FormControlLabel control={<Checkbox checked={r.resetStock} onChange={e => set({ ...r, resetStock: e.target.checked })}/>} label={translate('Z sonrası tükendi işaretlerini kaldır')} sx={{ minHeight: 44 }}/>
     <Button disabled={invalid} onClick={() => save({ ...(supported && edited !== undefined && { maxOpenHours: hours ? Number(hours) : null }),
       noSaleLimit: r.noSaleLimit, treatPoints: r.treatPoints, deviation: r.deviation, resetStock: r.resetStock }).then(ok => {
         if (ok) edit(current => current === edited ? undefined : current);
       })}>{translate('Kuralları kaydet')}</Button>
-  </Box>;
+  </Card>;
 }
 
 export function paymentsCsv(stats: Stats) {
@@ -75,7 +76,7 @@ export function paymentsCsv(stats: Stats) {
 export function ClosingLink({ branchId, businessDate }: { branchId: string; businessDate: string }) {
   const day = businessDate.slice(0, 10);
   return <Button href={'/panel/finans/kasa-kapanisi?' + new URLSearchParams({ sube: branchId, gun: day })}>
-    {translate('Gün sonu beyanını aç')} · {day}
+    {translate('Gün sonu beyanını aç')} · {fmtDate(day)}
   </Button>;
 }
 
@@ -90,6 +91,7 @@ export default function DrawerPanel() {
   const [params, setParams] = useState('');
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const [limits, setLimits] = useState(false);
   const url = path + '/' + item?.branchId;
   const panel = useQuery({ queryKey: ['pos-kasa-ozet',accountId,url,params], enabled: !!item, queryFn: () => api.get<Panel>(url + params) });
   const data = panel.data;
@@ -113,15 +115,17 @@ export default function DrawerPanel() {
     {(q.isLoading || panel.isLoading) && <Loading/>}
     {q.data && !item && <Alert severity="info">{translate('Görülebilen şube yok.')}</Alert>}
     {item && <>
-      <Box sx={wrap} data-tour="f-kasa-suzgec">
-        <TextField select label={translate('Şube')} value={item.branchId} onChange={e => { setBranch(e.target.value); setFrom(''); setTo(''); setParams(''); }} sx={{ minWidth: 190 }}>
+      <Box sx={{ ...wrap, gap: 1.5 }} data-tour="f-kasa-suzgec">
+        <TextField select label={translate('Şube')} value={item.branchId} onChange={e => { setBranch(e.target.value); setFrom(''); setTo(''); setParams(''); }} sx={{ width: { xs: '100%', sm: 260 } }}>
           {q.data?.map(r => <MenuItem key={r.branchId} value={r.branchId}>{r.name} · {translate('{n} uyuşmazlık', { n: r.issues.length })}</MenuItem>)}
         </TextField>
-        <TextField label={translate('Başlangıç')} type="datetime-local" InputLabelProps={{ shrink: true }} value={from || (data ? localInput(data.stats.from,data.stats.timezone) : '')} onChange={e => setFrom(e.target.value)}/>
-        <TextField label={translate('Bitiş')} type="datetime-local" InputLabelProps={{ shrink: true }} value={to || (data ? localInput(data.stats.to,data.stats.timezone) : '')} onChange={e => setTo(e.target.value)}/>
+        <TextField label={translate('Başlangıç')} type="datetime-local" sx={field} InputLabelProps={{ shrink: true }} value={from || (data ? localInput(data.stats.from,data.stats.timezone) : '')} onChange={e => setFrom(e.target.value)}/>
+        <TextField label={translate('Bitiş')} type="datetime-local" sx={field} InputLabelProps={{ shrink: true }} value={to || (data ? localInput(data.stats.to,data.stats.timezone) : '')} onChange={e => setTo(e.target.value)}/>
         <Button variant="contained" onClick={() => setParams('?' + new URLSearchParams({ ...(from && { from }), ...(to && { to }) }))}>{translate('Filtrele')}</Button>
         <Button onClick={() => window.print()}>{translate('Yazdır / PDF')}</Button>
+        {data?.manage && <Button data-tour="f-kasa-kurallar" aria-expanded={limits} onClick={() => setLimits(!limits)}>{translate('Uyarı sınırları')}</Button>}
       </Box>
+      {data?.manage && limits && <Settings key={'sinir-' + item.branchId} item={item} save={v => save('rules',v)}/>}
       <PulseCard key={item.branchId} item={item}/>
       {data && <TillsSection key={'kasalar-' + item.branchId} branchId={item.branchId} canEdit={data.manage}/>}
       {panel.error && <ErrorAlert error={panel.error}/>}
@@ -131,11 +135,11 @@ export default function DrawerPanel() {
         <ReopenedDays days={data.days} timezone={data.stats.timezone}/>
         {!data.sessions.length && <Alert severity="info">{translate('Bu aralıkta kasa açılmamış.')}</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
-          <Typography>{s.drawerName && manyTills && <><b>{s.drawerName}</b> · </>}{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · {translate('Açılış')} {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? translate('Kasa açık')} · {translate(statusTitle[s.status ?? ''] ?? '')}</Typography>
+          <Typography>{s.drawerName && manyTills && <><b>{s.drawerName}</b> · </>}{localTime(s.openedAt,data.stats.timezone)} · {s.openedBy} · {translate('Açılış')} {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? translate('Kasa açık')} · {translate(statusTitle[s.status ?? ''] ?? '')}</Typography>
           <OpeningDifference row={s} currency={data.stats.currency ?? ''}/>
           {s.overdue && <Alert severity="warning">{translate('Kasa önceki iş gününden açık kaldı.')}</Alert>}
           {s.spotCounts?.map(row => <Box key={row.id} sx={{ ...wrap, py: 1, overflowWrap: 'anywhere' }}>
-            <Chip label={translate('Ara sayım')}/>{localInput(row.createdAt, data.stats.timezone).replace('T', ' ')} · {row.actor}
+            <Chip label={translate('Ara sayım')}/>{localTime(row.createdAt, data.stats.timezone)} · {row.actor}
             <b>{countMoney(row.cash, data.stats.currency ?? '')}</b>
             {row.expected != null && <span>{translate('Beklenen nakit')} {countMoney(row.expected, data.stats.currency ?? '')}</span>}
             {row.diff != null && <span>{translate('Fark')} {countMoney(row.diff, data.stats.currency ?? '')}</span>}
@@ -156,7 +160,6 @@ export default function DrawerPanel() {
         <Issues currency={data.stats.currency ?? ''} rows={data.issues} manage={data.manage} save={v => save('resolve',v)}/>
         <Button disabled={paymentCurrency(data.stats) === null} onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>{translate('Ödeme işlemlerini indir')}</Button>
         <Report key={JSON.stringify([accountId, item.branchId, params])} panel data={data.stats}/>
-        {data.manage && <Settings key={item.branchId} item={item} save={v => save('rules',v)}/>}
       </>}
     </>}
   </Stack>;

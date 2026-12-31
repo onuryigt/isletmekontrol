@@ -1,3 +1,4 @@
+import { dateFormat } from '../../../i18n';
 import type { CourierList, ProductList } from './ReportLists.types';
 
 export interface Choice { id: string; name: string; approve?: boolean }
@@ -131,6 +132,11 @@ export interface Panel {
 export const localInput = (date: string, timeZone: string) => new Intl.DateTimeFormat('sv-SE', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }).format(new Date(date)).replace(' ', 'T');
+
+/** Ekranda okunan tarih ve saat; `localInput` yalnız tarih alanlarının değeridir. */
+export const localTime = (date: string, timeZone: string) => dateFormat({
+  timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+}).format(new Date(date));
 
 export function kurus(text: string) {
   if (!/^-?\d+([,.]\d{0,2})?$/.test(text)) throw new Error('Tutarı en fazla iki ondalıkla girin.');

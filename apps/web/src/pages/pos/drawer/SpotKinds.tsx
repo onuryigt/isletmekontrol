@@ -5,7 +5,7 @@ import { errorText } from '../../../components/common';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useSharedText } from '../terminalLanguage';
 import { countMoney } from './countMoney';
-import { kurus, localInput, type SpotCount, type SpotKind, type SpotDecision } from './types';
+import { kurus, localTime, type SpotCount, type SpotKind, type SpotDecision } from './types';
 
 const names = {
   CASH: [tx('Nakit'), 'Cash'], CARD: [tx('Kart'), 'Card'], MOBILE: [tx('Mobil ödeme'), 'Mobile payment'],
@@ -85,7 +85,7 @@ export function SpotDetails({ row, report, currency, timezone, decide }: Props) 
   return <Stack spacing={1} sx={{ width: '100%', overflowWrap: 'anywhere' }}>
     {lines}
     {report && row.totalDiff != null && <b>{t('Sayılan türlerin farkı','Difference for counted types')} {money(row.totalDiff)}</b>}
-    {approval ? <Typography>{approval.decision === 'APPROVED' ? t('Onaylandı','Approved') : t('Reddedildi','Rejected')} · {approval.byName} · {localInput(approval.at, timezone).replace('T',' ')} {report && approval.note}</Typography>
+    {approval ? <Typography>{approval.decision === 'APPROVED' ? t('Onaylandı','Approved') : t('Reddedildi','Rejected')} · {approval.byName} · {localTime(approval.at, timezone)} {report && approval.note}</Typography>
       : report && decide && <>
         <Stack direction="row" spacing={1}>
           {(['APPROVED','REJECTED'] as const).map(d => <Button key={d} variant="outlined" sx={{ minHeight: 44 }} disabled={busy}
@@ -96,7 +96,7 @@ export function SpotDetails({ row, report, currency, timezone, decide }: Props) 
         {choice && <Dialog open onClose={() => { if (!busy) setChoice(undefined); }} fullWidth maxWidth="sm">
           <DialogTitle>{reject ? t('Sayımı reddet','Reject count') : t('Sayımı onayla','Approve count')}</DialogTitle>
           <DialogContent><Stack spacing={1.5} sx={{ pt: 1 }}>
-            <b>{row.actor} · {localInput(row.createdAt, timezone).replace('T',' ')} · {money(row.cash)}</b>
+            <b>{row.actor} · {localTime(row.createdAt, timezone)} · {money(row.cash)}</b>
             {lines}
             {row.diff != null && <span>{t('Nakit farkı','Cash difference')} {money(row.diff)}</span>}
             {error && <Alert severity="error">{error}</Alert>}
