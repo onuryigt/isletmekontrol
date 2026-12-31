@@ -33,7 +33,7 @@ Y=[('Test edildi, yayın sırasında','','bildirim-mobil-45 bildirim-mobil-95 ')
 ('Yazılıyor','','simpra-satis-100 kurulum-rapor-64'),
 ('Satış ekranı ve menü','',' simpra-satis-74 simpra-satis-77 simpra-urun-stok-3 simpra-urun-stok-27 simpra-urun-stok-36 simpra-urun-stok-39 simpra-urun-stok-57'),
 ('Asistan','','asistan-22 asistan-41 asistan-51 asistan-56 asistan-60 '),
-('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-65 bildirim-mobil-81 bildirim-mobil-83 kurulum-rapor-90 simpra-musteri-baglanti-71'),
+('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-81 bildirim-mobil-83 kurulum-rapor-90 simpra-musteri-baglanti-71'),
 ('Kurulum, dil, hesap','','kurulum-rapor-8 simpra-musteri-baglanti-62 simpra-musteri-baglanti-64 bildirim-mobil-55 simpra-ek-4 '),
 ('Dış geliştirici','','simpra-musteri-baglanti-42 simpra-musteri-baglanti-58')]
 hep=[i for L in(O,N,Y) for g in L for i in g[2].split()]
