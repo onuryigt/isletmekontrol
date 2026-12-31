@@ -110,3 +110,7 @@ Göndermeyen ekran kayıtlı değeri silmez, `null` kaldırır. Listeden çıkan
 Kasada `GET /pos/accounts/:id` yanıtında `account.topUpOptions` gelir: `{ "amounts": [10000, 50000], "default": 50000 }`. `account.qrTopUp` açıksa tutarları düğme olarak gösterin; başka tutar yazmak yine serbesttir. Alan yoksa (eski sunucu) bugünkü tutar kutusu kalır.
 
 **Ayarların bir bölümünü kaydetme.** `PUT /pos/settings` → `changes: { "tipPresets": [10], "topUpAmounts": null }`: yalnız verilen anahtarlar değişir, `null` varsayılana döndürür, ötekiler kayıtlı hâliyle kalır. `settings` ile birlikte gönderilirse 400. Müşteri uygulaması › Ayarlar bunu kullanır; aynı anda satış ekranı ayarlarını değiştiren yöneticinin kaydı geri dönmez. Listeden çıkan önceden seçili bahşiş ya da yükleme tutarı kendiliğinden düşer.
+
+## Alerjisi olan misafir
+
+Menüde "Alerjim var" açılınca ürünlerde kodla girilmiş alerjenler sorulur (`items[].allergenCodes`). Seçileni içeren ürün menüden, önerilerden, kampanya görsellerinden ve geçen siparişlerden kalkar; kaç ürünün gizlendiği ve mutfakta bulaşma olabileceği yazar. Alerjeni kodla girilmemiş ürün güvenli sayılmaz, "Alerjen bilgisi girilmemiş. Personele sorun." uyarısıyla kalır; seçenekli ürün ve menüde de uyarı çıkar. Sepette duran ürün içeriyorsa söylenir, silinmez. Seçim yalnız ekranda durur: sunucuya gitmez, saklanmaz, siparişe yazılmaz. Hiçbir üründe kod yoksa düğme çıkmaz.
