@@ -163,6 +163,22 @@ export class PriceRiseQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @IsIn([1, 10, 25, 50, 100, 250, 500, 1000]) roundTo?: number;
 }
 
+export class PriceEffectLineDto {
+  @IsUUID() productId!: string;
+  @IsUUID() unitId!: string;
+  /** Birim başına kuruş; sipariş fiyatı kuruşun altını taşıyabilir. */
+  @IsNumber({ maxDecimalPlaces: 6 }) @Min(0) @Max(MAX_PRICE) unitPrice!: number;
+}
+
+export class PriceEffectDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) entryDate?: string;
+  /** Kart kimliği ya da elle yazılan ad; ikisi de yoksa anlaşılan fiyat aranmaz. */
+  @IsOptional() @IsUUID() supplierId?: string;
+  @IsOptional() @IsString() @MaxLength(120) supplierName?: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PriceEffectLineDto) lines!: PriceEffectLineDto[];
+}
+
 export class CostWhyQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @IsIn([30, 90, 180, 365]) days?: number;
 }

@@ -6,13 +6,14 @@
  */
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 
 import type { Shift, ShiftWeekSummary } from '../../api/types';
 import { useSession } from '../../lib/session';
 import { errorText } from '../../components/common';
 import { fmtDay, fmtMoney, fmtPct, dayKey, timeOf } from '../../lib/format';
 import { weekBalance } from '../../lib/shiftBalance';
+import { ShortList } from '../../components/ShortList';
 import { t } from '../../i18n';
 import { type DraftIssue, draftIssueLabel, type SkippedDraft, skippedLine } from './ShiftDrafts';
 import { shiftSourceLabel } from './ShiftOrigin';
@@ -33,9 +34,6 @@ export interface ApprovePreview {
   gaps: { day: string; start: string; end: string; required: number; before: number; planned: number }[];
 }
 
-/** Bir listede ilk bakışta gösterilen satır. */
-const FIRST = 4;
-
 export type ApproveRange = { branchId: string; from: string; to: string };
 
 function usePreview(range: ApproveRange, draftIds: string[] | undefined, enabled: boolean) {
@@ -50,31 +48,6 @@ function usePreview(range: ApproveRange, draftIds: string[] | undefined, enabled
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
-}
-
-function Part({ title, items, children }: { title: string; items: string[]; children?: ReactNode }) {
-  const [all, setAll] = useState(false);
-  if (!items.length) return null;
-  return (
-    <Box component="section" aria-label={title}>
-      <Typography component="h3" variant="subtitle2">
-        {title}
-      </Typography>
-      <Box component="ul" sx={{ m: 0, mt: 0.5, paddingInlineStart: 2.5 }}>
-        {(all ? items : items.slice(0, FIRST)).map((x, i) => (
-          <Typography component="li" variant="body2" key={i} sx={{ overflowWrap: 'anywhere' }}>
-            {x}
-          </Typography>
-        ))}
-      </Box>
-      {items.length > FIRST && (
-        <Button onClick={() => setAll(!all)} aria-expanded={all} sx={{ minHeight: 44 }}>
-          {all ? t('Daha az göster') : t('Hepsini göster ({n})', { n: items.length })}
-        </Button>
-      )}
-      {children}
-    </Box>
-  );
 }
 
 const hour = (h: number) => `${String(h).padStart(2, '0')}:00`;
@@ -119,13 +92,13 @@ function Body({ p, warned, hold, onHold, busy }: { p: ApprovePreview; warned: Ap
           </Typography>
         )}
       </Box>
-      <Part title={t('Yayınlanmaz, taslakta kalır')} items={p.skipped.map(skippedLine)} />
-      <Part
+      <ShortList title={t('Yayınlanmaz, taslakta kalır')} items={p.skipped.map(skippedLine)} />
+      <ShortList
         title={t('Uyarısı olanlar')}
         items={warned.map((w) => `${w.personName}, ${fmtDay(w.startsAt)} ${timeOf(w.startsAt)}–${timeOf(w.endsAt)}: ${w.issues.map((i) => (draftIssueLabel(i) ? `${draftIssueLabel(i)}: ${i.message}` : i.message)).join(' · ')}`)}
       >
         <FormControlLabel sx={{ minHeight: 44 }} control={<Switch checked={hold} onChange={(e) => onHold(e.target.checked)} />} label={t('Bunları taslakta bırak')} />
-      </Part>
+      </ShortList>
       <Box component="section" aria-label={t('Onaydan sonra bu hafta')}>
         <Typography component="h3" variant="subtitle2">
           {t('Onaydan sonra bu hafta')}
@@ -139,11 +112,11 @@ function Body({ p, warned, hold, onHold, busy }: { p: ApprovePreview; warned: Ap
         )}
         {clean && <Typography variant="body2">{t('Sınırı aşan kişi ya da kişi eksiği görünmüyor.')}</Typography>}
       </Box>
-      <Part
+      <ShortList
         title={t('Haftalık sınırı aşanlar')}
         items={over.filter((x) => !told.has(x.membershipId)).map((x) => (x.limitMinutes ? t('{ad}: {plan}, sınırı {sinir}.', { ad: x.personName, plan: minutesText(x.weekMinutes), sinir: minutesText(x.limitMinutes) }) : `${x.personName}: ${minutesText(x.weekMinutes)}`))}
       />
-      <Part title={t('Kişi eksiği kalan saatler')} items={gaps} />
+      <ShortList title={t('Kişi eksiği kalan saatler')} items={gaps} />
     </Stack>
   );
 }

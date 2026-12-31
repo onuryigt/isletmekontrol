@@ -416,6 +416,27 @@ describe('sipariş ayrıntısı', () => {
     expect(second).not.toHaveProperty('confirmQuantityDeviation');
   });
 
+  it('teslimde yazılan fiyatın kâra etkisi kaydetmeden görünür; gelmeyen satır sorulmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders/o-1': order(),
+        'POST /stock/costs/price-effect': { soldDays: 30, materials: [{ productId: 'p-sut', name: 'Süt', unit: 'adet', before: 40000, after: 45000, pct: 12.5, products: 0, older: true, agreed: null, cheaper: null }], items: [], count: 0, monthly: 0, losing: 0, unknown: 0 },
+      }),
+    });
+    await user.click(within(await screen.findByRole('dialog', { name: 'Sipariş S-00001' })).getByRole('button', { name: 'Teslim al' }));
+    const recv = within(await screen.findByRole('dialog', { name: 'Teslim al: S-00001' }));
+    await user.click(recv.getByRole('button', { name: 'Bu fiyatlar kârı nasıl değiştirir?' }));
+    expect(await recv.findByText('Bu fiyatlar menü ürünlerinin kârını değiştirmez.')).toBeInTheDocument();
+    expect(recv.getByText('Süt: daha yeni tarihli bir alış var, bu giriş ürünün maliyetini değiştirmez.')).toBeInTheDocument();
+    const [ask] = api.find('POST', '/stock/costs/price-effect');
+    expect(ask.body).toMatchObject({ businessId: BUSINESS_ID, supplierId: SUP_B, lines: [{ productId: 'p-sut', unitId: 'u-adet', unitPrice: 45000 }] });
+    await user.clear(recv.getByLabelText('Süt alınan miktar'));
+    expect(recv.queryByRole('button', { name: 'Bu fiyatlar kârı nasıl değiştirir?' })).toBeNull();
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(0);
+  });
+
   it('fazla teslim ve fiyat farkı ayrı onaylanır, miktar değişince ikisi de sıfırlanır', async () => {
     const user = userEvent.setup({ delay: null });
     const path = '/purchasing/orders/o-1/receipts';
