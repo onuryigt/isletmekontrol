@@ -365,7 +365,7 @@ export class InvoiceBatchService {
       const waiting = having('READ');
       const dismissed = having('DISMISSED');
       const outOfCredits = items.some((i) => i.status === 'FAILED' && (i.error === CREDITS_OUT || i.error === MONTHLY_CREDITS_OUT));
-      const starter = (await memberAccesses(tx, accountId, true)).find((a) => a.membershipId === batch.createdById);
+      const starter = (await memberAccesses(tx, accountId)).find((a) => a.membershipId === batch.createdById);
       if (starter && (await coversAnyBranch(tx, starter, batch.businessId, EINVOICE_READERS))) {
         if (batch.fromForm && items.length === 1) {
           // Atlanan ya da kaydedilen belge için söylenecek bir şey kalmadı.

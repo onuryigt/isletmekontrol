@@ -262,7 +262,7 @@ export class InvoiceDisputesService {
   private async tell(tx: Tx, access: Access, d: LedgerInvoiceDispute, to: 'RAISER' | 'ISSUER', kind: string, title: (l: Lang) => string, body: string) {
     const issuer = issuerBranch(d);
     if (!issuer) return;
-    const people = (await memberAccesses(tx, access.accountId, true)).filter((a) => sideOf(a, d) === to).map((a) => a.membershipId);
+    const people = (await memberAccesses(tx, access.accountId)).filter((a) => sideOf(a, d) === to).map((a) => a.membershipId);
     await this.notifications.notifyLocalized(tx, access.accountId, {
       kind,
       title,

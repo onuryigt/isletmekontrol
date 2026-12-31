@@ -193,7 +193,7 @@ export class HqMessagesService {
 
   /** Yazışmanın bir yanındaki kişiler: o yan bir şubeyse şubenin yazışmaya yetkili çalışanları. */
   private async sideMembers(tx: Tx, accountId: string, branch: BranchRef, peer: BranchRef | null, side: HqSide) {
-    const all = await memberAccesses(tx, accountId, true);
+    const all = await memberAccesses(tx, accountId);
     if (!peer) return all.filter((a) => sideFor(a, branch) === side).map((a) => a.membershipId);
     const own = side === 'HQ' ? peer : branch;
     return all.filter((a) => sideFor(a, own) === 'BRANCH').map((a) => a.membershipId);
@@ -237,7 +237,7 @@ export class HqMessagesService {
       const rows = await tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, businessId: true, name: true }, orderBy: { name: 'asc' } });
       const from = rows.filter((b) => this.canStartPeer(access, b));
       if (!from.length) return { from: [], to: [] };
-      const members = await memberAccesses(tx, access.accountId, true);
+      const members = await memberAccesses(tx, access.accountId);
       return {
         from: from.map((b) => ({ id: b.id, name: b.name })),
         // Yazışmaya yetkili kimsesi olmayan şubeye yazılamaz: mesajı kimse görmez.

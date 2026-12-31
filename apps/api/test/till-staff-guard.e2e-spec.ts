@@ -346,7 +346,7 @@ describe('kasa personeli: yarışlar ve sınırlar', () => {
         );
         const one = await app.get(AccessService, { strict: false }).load(users.get(id)!, A.accountId);
         if (!one.ok) throw new Error('Üyelik yüklenmedi.');
-        const listed = (await app.get(PrismaService, { strict: false }).run({ accountId: A.accountId }, (tx) => memberAccesses(tx, A.accountId, true))).find((a) => a.membershipId === id)!;
+        const listed = (await app.get(PrismaService, { strict: false }).run({ accountId: A.accountId }, (tx) => memberAccesses(tx, A.accountId))).find((a) => a.membershipId === id)!;
         return { request: one.access, recipient: listed };
       };
       const rights = (a: Access) => ({

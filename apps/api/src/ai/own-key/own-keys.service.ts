@@ -673,7 +673,7 @@ export class OwnKeysService {
     if (prev >= level) return;
     const claimed = await tx.aiOwnKey.updateMany({ where: { id: row.id, capWarned: row.capWarned }, data: { capWarned: marker } });
     if (!claimed.count) return;
-    const managers = (await memberAccesses(tx, access.accountId, true)).filter((a) => a.has('AI_MANAGE')).map((a) => a.membershipId);
+    const managers = (await memberAccesses(tx, access.accountId)).filter((a) => a.has('AI_MANAGE')).map((a) => a.membershipId);
     const cap = (row.monthlyCapCents / 100).toFixed(2);
     const spent = (total / 1_000_000).toFixed(2);
     await this.notifications.notify(tx, access.accountId, {
