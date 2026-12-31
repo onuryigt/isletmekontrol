@@ -918,6 +918,9 @@ export class AttendanceService {
       if (!current) throw new NotFoundException('Kayıt bulunamadı.');
       assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
       this.assertNotOwn(access, current.membershipId);
+      if (dto.onlyIfMissing && !isMissingClockOutRecord(current, new Date())) {
+        throw new ConflictException({ statusCode: 409, code: 'ATTENDANCE_COMPLETED', message: tmsg('Bu kaydın çıkışı bu arada yazılmış. Güncel saatlere bakın.') });
+      }
       const { inAt, outAt } = this.parseTimes(
         dto.clockInAt ?? current.clockInAt,
         dto.clockOutAt === undefined ? current.clockOutAt : dto.clockOutAt,

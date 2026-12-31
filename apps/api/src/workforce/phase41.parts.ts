@@ -1,4 +1,5 @@
 /** 41. aşamanın denetleyici ve sağlayıcı kayıtları (app.module.ts tek satırla ekler). */
+import { AttendanceGapsService } from './attendance-gaps.service';
 import { APPROVAL_CONTROLLERS } from './approvals.controller';
 import { ApprovalsService } from './approvals.service';
 import { AttendanceCorrectionsService } from './attendance-corrections.service';
@@ -21,4 +22,4 @@ import { WorkingHoursService } from './working-hours.service';
 import { ShiftListSendService } from './shift-list-send.service';
 
 export const PHASE41_CONTROLLERS = [...BREAK_CONTROLLERS, ...OVERTIME_CONTROLLERS, ...APPROVAL_CONTROLLERS, ...WORKING_HOURS_CONTROLLERS, ...PLANNING_CONTROLLERS, ...SHIFT_DRAFT_CONTROLLERS, DepartmentsController, HandoversController];
-export const PHASE41_PROVIDERS = [BreakPolicyService, BreakMonitorScheduler, OvertimeService, AttendanceCorrectionsService, OperationalRequestsService, ApprovalsService, WorkingHoursService, PlanningService, ShiftDraftsService, ShiftListSendService, DepartmentsService, HandoversService];
+export const PHASE41_PROVIDERS = [BreakPolicyService, BreakMonitorScheduler, OvertimeService, AttendanceCorrectionsService, OperationalRequestsService, ApprovalsService, WorkingHoursService, PlanningService, ShiftDraftsService, ShiftListSendService, DepartmentsService, HandoversService, AttendanceGapsService];

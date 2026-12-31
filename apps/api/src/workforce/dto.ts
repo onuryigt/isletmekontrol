@@ -149,6 +149,8 @@ export class UpdateAttendanceDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
   /** Saatler değişiyorsa zorunlu; düzeltme geçmişine yazılır (41. aşama). */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) reason?: string;
+  /** Öneriyle tamamlama: çıkışı bu arada yazılmışsa üstüne yazılmaz, 409. */
+  @IsOptional() @IsBoolean() onlyIfMissing?: boolean;
 }
 
 // ---- Görev ----

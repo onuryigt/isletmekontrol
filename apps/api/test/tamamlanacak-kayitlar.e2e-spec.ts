@@ -1,0 +1,86 @@
+/** Tamamlanacak giriş çıkış kayıtları: dayanak, öneri, kapsam ve üstüne yazmama. */
+import { merkezKit, type Kisi, type MerkezKit } from './merkez-kit';
+
+const day = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() - back * 86_400_000));
+const at = (d: string, hm: string) => new Date(`${d}T${hm}:00+03:00`);
+
+describe('tamamlanacak giriş çıkış kayıtları', () => {
+  let k: MerkezKit;
+  let mudur: Kisi;
+  let businessId: string;
+  let n = 0;
+  const D = day(3);
+  const kisi = (branchId = k.A.branchId) => k.davet('Personel', `Kişi ${++n}`, [{ branchId }]);
+  const gaps = async (p: { token: string }, q: object = {}) => (await k.api(p).get('/attendance/gaps').query({ from: at(day(5), '00:00').toISOString(), to: at(day(1), '00:00').toISOString(), ...q }).expect(200)).body.items as any[];
+  const of = async (p: Kisi) => (await gaps(k.A, { membershipId: p.membershipId }))[0];
+  const shift = (p: Kisi, from: string, to: string, d = D) => k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, starts_at, ends_at, created_by_id, updated_at) SELECT gen_random_uuid(), $1, $2, $3, $4, $5, user_id, now() FROM memberships WHERE id = $3`, [k.A.accountId, k.A.branchId, p.membershipId, at(d, from), at(d, to)]);
+  const record = async (p: Kisi, from: string, to: string | null = null, d = D) =>
+    (await k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now()) RETURNING id`, [k.A.accountId, k.A.branchId, p.membershipId, at(d, from), to && at(d, to)])).rows[0].id as string;
+  /** Kişinin kasadaki işlemleri; `offline`: sunucuya ertesi gün ulaşmış. */
+  const till = async (p: Kisi, times: string[], offline = false, branchId = k.A.branchId) => {
+    const ticket = (await k.db.query(`INSERT INTO pos_tickets (id, account_id, business_id, branch_id, number, status, opened_by_name, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'OPEN', 'Kasa', now()) RETURNING id`, [k.A.accountId, businessId, branchId, 9000 + ++n])).rows[0].id;
+    for (const t of times) await k.db.query(`INSERT INTO pos_ticket_events (id, account_id, ticket_id, type, version_after, membership_id, actor_name, client_at, created_at) VALUES (gen_random_uuid(), $1, $2, 'ADD_ITEMS', 1, $3, 'X', $4, $5)`, [k.A.accountId, ticket, p.membershipId, at(D, t), offline ? at(day(2), '12:00') : at(D, t)]);
+  };
+
+  beforeAll(async () => {
+    k = await merkezKit('Eksik Kayıt');
+    businessId = k.A.businessId;
+    mudur = await k.davet('Şube Müdürü', 'Merkez Müdürü', [{ branchId: k.A.branchId }]);
+  }, 60_000);
+  afterAll(() => k.kapat());
+
+  it('unutulan çıkışa vardiya ve kasadan saat önerir; yazılan çıkışın üstüne ikinci kez yazmaz', async () => {
+    const p = await kisi();
+    await shift(p, '09:00', '17:00');
+    const id = await record(p, '09:04');
+    await till(p, ['09:20', '17:25'], true);
+    const g = await of(p);
+    expect(g).toMatchObject({ kind: 'NO_CLOCK_OUT', recordId: id, till: { count: 2, last: at(D, '17:25').toISOString() }, suggest: { clockOutAt: at(D, '17:25').toISOString(), sure: true, minutes: 501 } });
+    const body = { clockOutAt: g.suggest.clockOutAt, reason: 'Unutulan çıkış', onlyIfMissing: true };
+    await k.api(k.A).patch(`/attendance/${id}`).send(body).expect(200);
+    expect(await of(p)).toBeUndefined();
+    await k.api(k.A).patch(`/attendance/${id}`).send({ ...body, clockOutAt: at(D, '20:00').toISOString() }).expect(409).expect((r) => expect(r.body.code).toBe('ATTENDANCE_COMPLETED'));
+  });
+
+  it('vardiya yoksa alıştığı süre; hiçbir dayanak yoksa öneri yok', async () => {
+    const p = await kisi();
+    for (const b of [10, 11, 12, 13, 14]) await record(p, '10:00', '18:10', day(b));
+    await record(p, '10:05');
+    expect((await of(p)).suggest).toMatchObject({ clockOutAt: at(D, '18:15').toISOString(), sure: true });
+    const q = await kisi();
+    await record(q, '10:00');
+    expect(await of(q)).toMatchObject({ till: null, shift: null, suggest: null });
+  });
+
+  it('kasada çalıştığı görülen kayıtsız vardiya çıkar; işlemi olmayan ve başka şubede işlem yapan çıkmaz', async () => {
+    const p = await kisi();
+    await shift(p, '09:00', '17:00');
+    expect(await of(p)).toBeUndefined();
+    await till(p, ['09:10', '16:00'], false, k.sube2);
+    expect(await of(p)).toBeUndefined();
+    await till(p, ['09:15', '12:00', '16:50']);
+    const g = await of(p);
+    expect(g).toMatchObject({ kind: 'NO_RECORD', recordId: null, till: { count: 3 }, suggest: { clockInAt: at(D, '09:00').toISOString(), clockOutAt: at(D, '17:00').toISOString(), sure: true } });
+    await k.api(k.A).post('/attendance').send({ membershipId: p.membershipId, branchId: k.A.branchId, clockInAt: g.suggest.clockInAt, clockOutAt: g.suggest.clockOutAt, reason: 'Unutulan giriş çıkış' }).expect(201);
+    expect(await of(p)).toBeUndefined();
+  });
+
+  it('kişinin bekleyen düzeltme talebi varsa satır çıkmaz', async () => {
+    const p = await kisi();
+    const id = await record(p, '09:00');
+    expect(await of(p)).toBeDefined();
+    await k.db.query(`INSERT INTO attendance_corrections (id, account_id, branch_id, membership_id, attendance_record_id, kind, status, reason, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'UPDATE', 'PENDING', 'Unuttum', now())`, [k.A.accountId, k.A.branchId, p.membershipId, id]);
+    expect(await of(p)).toBeUndefined();
+  });
+
+  it('müdür kendi kaydını ve başka şubeyi görmez; personel giremez; komşu hesap boştur', async () => {
+    await record(mudur, '09:00');
+    const seen = await gaps(mudur);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.map((g) => g.membershipId)).not.toContain(mudur.membershipId);
+    const obur = await k.davet('Şube Müdürü', 'Kadıköy Müdürü', [{ branchId: k.sube2 }]);
+    expect(await gaps(obur)).toEqual([]);
+    await k.api(await kisi()).get('/attendance/gaps').expect(403);
+    expect((await k.api(k.B, k.B).get('/attendance/gaps').expect(200)).body.items).toEqual([]);
+  });
+});
