@@ -361,6 +361,13 @@ export class StockController {
     await this.send(access, res, 'stock-entries', await this.entries.export(access, q, await requestLanguage()));
   }
 
+  /** Yeni girişte alışılmış mal: tedarikçiden genelde alınanlar ve olağan miktarlar. */
+  @Get('entries/usual')
+  @RequirePermission('STOCK_ENTRY')
+  usualEntries(@CurrentAccess() access: Access, @Query('warehouseId', new ParseUUIDPipe()) warehouseId: string) {
+    return this.entries.usual(access, warehouseId);
+  }
+
   @Get('entries/:id')
   entry(@CurrentAccess() access: Access, @Id() id: string) {
     return this.entries.detail(access, id);

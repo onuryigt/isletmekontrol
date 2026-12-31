@@ -5,6 +5,7 @@
  */
 import { pricedTotal } from '../../../lib/stock';
 import { fmtEntryPrice } from './entryPrice';
+import { oddQuantity, usualOf, UsualItems } from './UsualItems';
 import { PriceEffect, type PriceEffectQuery } from './PriceEffect';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -39,7 +40,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useProductLookup } from '../../../lib/stock';
+import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type LookupProduct, parseQty, qtyInput, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useEntryUsual, useProductLookup } from '../../../lib/stock';
 import type { OpenOrderWarning } from '../../../lib/ledger';
 import { OpenOrderDialog } from './OpenOrderDialog';
 import { useStockCreate, useStockSave } from './useStockCreate';
@@ -112,6 +113,8 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   const lookup = useProductLookup(warehouse?.businessId);
   const products = lookup.data?.items ?? [];
   const units = lookup.data?.units ?? [];
+  // Yardımcı bilgi: gelmezse (eski sunucu, hata) giriş eskisi gibi yapılır.
+  const usual = useEntryUsual(warehouse?.id).data;
   const { create, close, confirmation } = useStockCreate(onClose, '/stock/entries', STOCK_INVALIDATE);
   const save = useStockSave((_, body: Record<string, unknown>) => create<EntryDetail>(body), STOCK_INVALIDATE);
 
@@ -124,6 +127,13 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
     });
   };
   const filled = lines.filter((l) => l.productId);
+  const offered = usualOf(usual, supplierName).filter((i) => products.some((p) => p.id === i.productId) && !lines.some((l) => l.productId === i.productId));
+  const addUsual = (items: typeof offered) =>
+    setLines((all) => {
+      const next = all.filter((l) => l.productId || l.quantity || l.unitPrice);
+      for (const i of items) if (next.length < 100) next.push({ ...emptyLine(), productId: i.productId, brand: products.find((p) => p.id === i.productId)?.brand ?? '', quantity: qtyInput(i.quantity), unitId: i.unitId });
+      return next.length < 100 ? [...next, emptyLine()] : next;
+    });
   const total = amountTotal(filled.map(l => lineTotal(l.quantity, l.unitPrice)));
 
   /** Son alıştan farklı fiyat yazılan satırlar; maliyeti göremeyene son alış gelmez, etkisi de sorulmaz. */
@@ -221,6 +231,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
           <Alert severity="info">{t('Bu işletmede henüz ürün kartı yok. Önce Ürün kartları ekranından ürün ekleyin.')}</Alert>
         ) : (
           <Stack spacing={1.25} role="group" aria-label={t('Giriş satırları')}>
+            {offered.length > 0 && <UsualItems supplier={supplierName.trim()} items={offered} products={products} units={units} some={filled.length > 0} onAdd={addUsual} />}
             {lines.map((l, i) => {
               const p = products.find((x) => x.id === l.productId);
               const options = p ? unitsOfFamily(units, p.family, p.displayUnitId ?? p.unitId) : [];
@@ -231,6 +242,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
               // Girilen birim fiyatın stok birimi karşılığı; son alış fiyatıyla karşılaştırılır.
               const baseCost = price !== null && unit && stockUnit ? price / convertQty(1, unit, stockUnit) : null;
               const change = p ? costChangePct(p.lastCost, baseCost) : null;
+              const odd = p && unit && stockUnit ? oddQuantity(usual, p.id, parseQty(l.quantity), unit, stockUnit) : null;
               return (
                 <Box key={l.key} sx={{ display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr', md: 'minmax(220px, 3fr) minmax(110px, 1.4fr) 110px 110px 130px 110px 40px' } }}>
                   <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
@@ -259,6 +271,11 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
                   <IconButton size="small" aria-label={t('{sira}. satırı sil', { sira: i + 1 })} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
+                  {odd && (
+                    <Alert severity="warning" sx={{ gridColumn: '1 / -1' }}>
+                      {odd}
+                    </Alert>
+                  )}
                   {p?.trackLots && (
                     <Box sx={{ gridColumn: '1 / -1', display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: '220px 180px 1fr' }, alignItems: 'start' }}>
                       <TextField
