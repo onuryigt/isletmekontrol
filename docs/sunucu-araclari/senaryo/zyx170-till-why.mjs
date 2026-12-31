@@ -1,0 +1,20 @@
+/** #664: gerçek kapanış farkı panelde açıklanır; kasası yazılmamış gider iki kasada hesaba katılmaz. TEK=1: günde tek kasa */
+import { deviceToken, enterPin, pair, sleep } from '../lib/pos.mjs';
+import { ownerApi, terminalApi } from '../lib/http.mjs';
+import { seed, PASSWORD } from '../lib/seed.mjs';
+export default { name: 'zyx170', title: 'Kasa farkının nedeni', timeoutMs: 200_000, async run(t) {
+  const s = await seed(); const api = ownerApi(s.owner); const { businessId, branchId } = s.owner; const O = process.env.OUT; await api.put('/modules/FINANCE', { enabled: true });
+  await api.put('/pos/settings', { businessId, settings: { askGuestCount: false } });
+  const kapat = async (term, ad, eksik) => { const { page } = await t.newDevice(ad); await pair(page, term.code).catch(() => {}); const dev = await deviceToken(page); const k = terminalApi(dev, await terminalApi(dev).login(s.staff.lead.membershipId, s.staff.lead.pin)); await k.ensureDrawer();
+    const ms = (await api.get(`/pos/payment-methods?businessId=${businessId}`)).methods; const tk = (await k.post('/pos/tickets', { clientOpId: crypto.randomUUID() })).ticket; await k.cmd(tk.id, { type: 'ADD_ITEM', menuItemId: s.items['Tost'].id ?? s.items['Tost'], quantity: 10 }); await k.cmd(tk.id, { type: 'PAY', paymentMethodId: ms.find((m) => m.kind === 'CASH').id, mode: 'FULL', tendered: 90000 });
+    const d = await k.get('/pos/drawers').catch((e) => (t.log('drawer ' + e.message.slice(0, 200)), null)); t.log(ad + ' ' + JSON.stringify(d).slice(0, 300)); return { k, d, page }; };
+  const a = await kapat(s.terminals[0], 'A'); 
+  const dr = a.d?.drawer ?? a.d; const sess = a.d?.session ?? dr?.session; const acilis = sess?.opening ?? 0; t.log(`açılış ${acilis}`);
+  const c = async (k, d, cash) => k.post(`/pos/drawers/${d.drawerId ?? d.drawer?.id ?? d.id}/close`, { sessionId: (d.session ?? d.drawer?.session)?.id ?? d.sessionId, cash, banks: [], mobile: 0, carryOver: 0, endDay: false, reason: 'Sayım' });
+  await c(a.k, a.d, acilis + 90000 - 12000).catch((e) => t.log('kapat ' + e.message.slice(0, 400)));
+  if (!process.env.TEK) { const t2 = await api.post(`/pos-admin/drawers/${branchId}/tills`, { name: 'Bar' }).catch((e) => t.log('till ' + e.message.slice(0, 200))); await api.patch('/pos/terminals/' + s.terminals[1].id, { drawerId: t2.id ?? t2.till?.id }).catch((e) => t.log('bağla ' + e.message.slice(0, 200))); const b = await kapat(s.terminals[1], 'B'); await c(b.k, b.d, ((b.d.session ?? b.d.drawer?.session)?.opening ?? 0) + 90000 - 50000).catch((e) => t.log('kapat ' + e.message.slice(0, 400))); }
+  const cats = await api.get(`/finance/categories?businessId=${businessId}`).catch((e) => (t.log('kat ' + e.message.slice(0, 160)), [])); const kat = (cats.items ?? cats)[0]; const bugun = new Date(Date.now() + 3 * 36e5 - 4 * 36e5).toISOString().slice(0, 10);
+  await api.post('/finance/expenses', { branchId, amount: 5000, businessDate: bugun, categoryId: kat?.id, description: 'Manav', paymentMethod: 'CASH_REGISTER' }).catch((e) => t.log('gider ' + e.message.slice(0, 400)));
+  const { page: p } = await t.newDevice('Panel', { contextOptions: { viewport: { width: 1366, height: 900 } } }); p.setDefaultTimeout(8000); p.on('pageerror', (e) => t.log('HATA ' + e.message)); await p.goto('/giris'); await p.getByLabel(/E-posta/).fill(s.owner.email); await p.getByLabel(/^Parola/).fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await sleep(3000); await p.goto('/panel/satis-ekrani/kasa'); await sleep(3500); await p.getByRole('button', { name: 'Sonra', exact: true }).click({ timeout: 1500 }).catch(() => {});
+  const g = p.getByRole('button', { name: /Fark nereden geldi/ }); t.log('düğme ' + await g.count()); for (let i = 0; i < await g.count(); i++) { await g.nth(i).click(); await sleep(1500); t.log((await p.getByRole('dialog').last().innerText()).replace(/\s+/g, ' ').slice(0, 900)); await p.screenshot({ path: `${O}-zyx170-${i}.png` }); await p.keyboard.press('Escape'); await sleep(600); }
+} };
