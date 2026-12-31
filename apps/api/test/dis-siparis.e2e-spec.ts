@@ -140,9 +140,9 @@ describe('dış programdan sipariş, adisyon ve müşteri', () => {
     // Telefon istek kaydına düşmez.
     await k.app.get(ApiUsageRecorder).flush();
     const logs = await sql('SELECT to_jsonb(r) AS row FROM api_request_logs r WHERE account_id = $1', [A.accountId]);
-    // Rastgele kimlik ve zaman damgasında aynı rakamlar çıkabilir; metin alanlarına bakılır.
+    // Rastgele kimlik ve zaman damgasında aynı rakamlar çıkabilir; metin alanlarına bakılır, yoldaki kimlik çıkarılır.
     expect(logs.some(({ row }) => row.path.endsWith('/customers/find'))).toBe(true);
-    for (const { row: { id, account_id, key_id, created_at, ...text } } of logs) expect(JSON.stringify(text)).not.toMatch(/5321112233|0532/);
+    for (const { row: { id, account_id, key_id, created_at, ...text } } of logs) expect(JSON.stringify(text).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<kimlik>')).not.toMatch(/5321112233|0532/);
   });
 
   it('adisyon açılır, ürün eklenir ve kapatılır: tekrar ikinci kayıt üretmez, stok ve kasa satış ekranıyla aynıdır', async () => {
