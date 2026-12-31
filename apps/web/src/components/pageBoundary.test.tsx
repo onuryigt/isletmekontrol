@@ -75,3 +75,14 @@ it('açık duran sayfanın sonradan istediği parça inmezse sayfa haber vermede
   expect(reload).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent('Sayfa açılamadı');
 });
+
+it('pencere içindeki hata, pencereyi kapatan satırı da gösterir', () => {
+  render(
+    <MemoryRouter initialEntries={['/panel']}>
+      <PageBoundary auto={false} head={<button>Kapat</button>}><Broken error={missing} /></PageBoundary>
+    </MemoryRouter>,
+  );
+  expect(reload).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Kapat' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Sayfayı yenile' })).toBeVisible();
+});

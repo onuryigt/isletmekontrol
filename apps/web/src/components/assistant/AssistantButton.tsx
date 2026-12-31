@@ -4,6 +4,7 @@
  * sabitlenirse sayfalar arasında açık kalır ve içerik yanında daralır.
  */
 import AssistantIcon from '@mui/icons-material/ChatBubbleOutline';
+import CloseIcon from '@mui/icons-material/Close';
 import { Badge, Box, Drawer, IconButton, Tooltip, useMediaQuery } from '@mui/material';
 import { lazy, type PointerEvent, Suspense, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -59,6 +60,10 @@ export function AssistantButton() {
     change(docked ? { pinned: false, open: false } : { pinned: true, open: true });
   };
   const at = (e: PointerEvent) => clampDock(document.documentElement.dir === 'rtl' ? e.clientX : window.innerWidth - e.clientX);
+  // Asistanın dosyası inene kadar ya da inmezse pencere yine kapanabilsin: telefonda ekranın tamamını kaplar.
+  const closeRow = (
+    <IconButton sx={{ alignSelf: 'flex-end', width: 44, height: 44 }} aria-label={t('Asistanı kapat')} onClick={close}><CloseIcon /></IconButton>
+  );
   const panel = (
     <Box sx={{
       p: { xs: 1.5, sm: 2 },
@@ -66,8 +71,8 @@ export function AssistantButton() {
       pb: 'max(12px, env(safe-area-inset-bottom))',
       flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
     }}>
-      <PageBoundary auto={false}>
-      <Suspense fallback={<Loading />}>
+      <PageBoundary auto={false} head={closeRow}>
+      <Suspense fallback={<>{closeRow}<Loading /></>}>
         <AssistantPanel onClose={close} compact start={start} onConversation={(id) => setLast({ account, id })} pin={canDock ? { on: docked, toggle: pin } : undefined} />
       </Suspense>
       </PageBoundary>

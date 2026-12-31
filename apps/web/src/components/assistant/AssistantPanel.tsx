@@ -658,6 +658,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const [docs, setDocs] = useState<Attachment[]>([]);
   const attachment = useMemo(() => joinAttachments(docs), [docs]);
   const [attachError, setAttachError] = useState<string | null>(null);
+  // Fotoğraf kaldırılınca geri dönen belgeler birlikte sığmayabilir: biri kaldırılana kadar soru gitmez.
+  const docsTooLong = (attachment?.text.length ?? 0) > ATTACHMENT_MAX_BYTES;
   const [readingFile, setReadingFile] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const invoiceRef = useRef<HTMLInputElement>(null);
@@ -932,7 +934,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     ? o.presets.find((p) => p.key === editing.answer.intent)?.key : undefined;
 
   const send = (body: { text: string; tool?: string }) => {
-    if (disabled || composingInvoice || (!body.tool && attachment && !canDoc)) return;
+    if (disabled || composingInvoice || (!body.tool && attachment && (!canDoc || docsTooLong))) return;
     dictation.cancel();
     // Hazır soruyu daima kredisiz çalıştır. Eki sadece yazılı soruyla gönder.
     if (body.tool && !o.presets.some((p) => p.key === body.tool)) return;
@@ -1230,7 +1232,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
 
             <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? (olderError?.id === conversationId ? olderError?.error : null) ?? rate.error} />
-            {attachError && <Alert severity="warning">{attachError}</Alert>}
+            {(attachError || docsTooLong) && <Alert severity="warning">{attachError ?? translate('Belgeler birlikte tek soruya sığmıyor. Birini kaldırıp ayrı sorun.')}</Alert>}
             {!canFree && o.features.assistant && (
               <Box>
                 <Typography variant="caption" color="text.secondary">
@@ -1434,7 +1436,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                           </span>
                         </Tooltip>
                       )}
-                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || (!!attachment && !canDoc)}>
+                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || (!!attachment && (!canDoc || docsTooLong))}>
                         <SendIcon fontSize="small" />
                       </IconButton>
                     </InputAdornment>
