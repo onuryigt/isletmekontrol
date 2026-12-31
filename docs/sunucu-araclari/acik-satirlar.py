@@ -4,7 +4,7 @@ p=os.environ.get('TABLO') or 'docs/ustunluk.md'; s=open(p).read()
 ac=[c[1].strip() for l in s.split('\n') for c in [re.split(r'(?<!\\)\|',l)] if len(c)==10 and c[6].strip() in('eksik','bilinmiyor')]
 O=[('Banka kart cihazı','Bankayla ya da cihaz üreticisiyle anlaşma, deneme cihazı ve gerçek ödeme denemesi. Sürücüyü biz yazarız.','isletme-10 isletme-14 isletme-26 isletme-99 simpra-satis-39 simpra-satis-40 simpra-satis-82 simpra-satis-108 simpra-satis-112 simpra-musteri-baglanti-18 simpra-musteri-baglanti-52'),
 ('Yazarkasa','Gerçek Hugin ve Ingenico cihazı, üretici izni ve kitaplığı, Ingenico hesabı ve şubede deneme.','isletme-27 simpra-satis-67 simpra-musteri-baglanti-49 simpra-musteri-baglanti-50 simpra-musteri-baglanti-51 simpra-rapor-personel-33 simpra-ek-5 simpra-ek-6'),
-('Ödeme kuruluşu','Karekodla, bağlantıyla ve uygulamadan ödeme için sözleşme ve işyeri hesabı.','simpra-satis-36 simpra-musteri-baglanti-24 simpra-musteri-baglanti-26 simpra-musteri-baglanti-56 bildirim-mobil-64 bildirim-mobil-78 bildirim-mobil-79 bildirim-mobil-87'),
+('Ödeme kuruluşu','Karekodla, bağlantıyla ve uygulamadan ödeme için sözleşme ve işyeri hesabı.','simpra-satis-36 simpra-musteri-baglanti-24 simpra-musteri-baglanti-26 simpra-musteri-baglanti-56 bildirim-mobil-64 bildirim-mobil-78 bildirim-mobil-87'),
 ('E-fatura, e-arşiv ve e-adisyon','Bir entegratörle sözleşme, deneme hesabı ve mali mühür.','isletme-52 isletme-54 isletme-95 isletme-114 isletme-115 simpra-musteri-baglanti-46 simpra-musteri-baglanti-47 simpra-urun-stok-114'),
 ('Fatura okuma hizmeti (WeFact)','WeFact hesabı. Toplu okumada durdurma ve 50 belge sınırı hesap beklemeden yazılıyor.','asistan-28 isletme-55'),
 ('Muhasebe ve kaynak programları','Paraşüt ve DIA hesabı, uygulama onayı; büyük programlarda müşterinin kendi hesabı.','isletme-56 isletme-57 isletme-103 simpra-musteri-baglanti-45 simpra-ek-2 simpra-urun-stok-121'),
@@ -30,10 +30,10 @@ N=[('Kanun engelliyor','30 Ocak 2026 yönetmeliğiyle lokantada servis ve kuver 
 ('Oturum süresi','Boşta 1 saat, en çok 12 saat; 12 saati Onur seçti. Süre dolunca parola istenir, yazılan form kaybolmaz.','bildirim-mobil-51'),
 ('Çok dar kullanım','Hazır basılı fatura kâğıdı ve havalimanı biniş kartı. İsteyen müşteri çıkarsa yapılır.','simpra-satis-92 simpra-kasa-8')]
 Y=[('Test edildi, yayın sırasında','','bildirim-mobil-45 bildirim-mobil-95 '),
-('Yazılıyor','','simpra-satis-100 kurulum-rapor-64'),
+('Yazılıyor','','simpra-satis-100 '),
 ('Satış ekranı ve menü','',' simpra-satis-74 simpra-satis-77 simpra-urun-stok-3 simpra-urun-stok-27 simpra-urun-stok-36 simpra-urun-stok-39 simpra-urun-stok-57'),
 ('Asistan','','asistan-22 asistan-41 asistan-51 asistan-56 asistan-60 '),
-('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-81 bildirim-mobil-83 kurulum-rapor-90 simpra-musteri-baglanti-71'),
+('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-83 kurulum-rapor-90 simpra-musteri-baglanti-71'),
 ('Kurulum, dil, hesap','','kurulum-rapor-8 simpra-musteri-baglanti-62 simpra-musteri-baglanti-64 bildirim-mobil-55 simpra-ek-4 '),
 ('Dış geliştirici','','simpra-musteri-baglanti-42 simpra-musteri-baglanti-58')]
 hep=[i for L in(O,N,Y) for g in L for i in g[2].split()]
