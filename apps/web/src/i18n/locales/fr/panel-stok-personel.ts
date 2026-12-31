@@ -888,7 +888,7 @@ const dict: Dictionary = {
   'Devir notu yaz': 'Rédiger une note de relève',
   'Devirler': 'Relèves',
   'Devralan: {liste}': 'Pris en charge par : {liste}',
-  'Devret|devir notu': 'Transmettre',
+  'Devret|devir': 'Transmettre',
   'Dış asistan bağlama': 'Connexion d’un assistant externe',
   'Dış asistan bağlantısı açık.': 'La connexion d’assistants externes est activée.',
   'Dış asistan bağlantısı kapalı. Yapay zekâ ayarlarından açın.': 'La connexion d’assistants externes est désactivée. Activez-la dans les réglages de l’IA.',

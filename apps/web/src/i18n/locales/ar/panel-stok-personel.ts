@@ -888,7 +888,7 @@ const dict: Dictionary = {
   'Devir notu yaz': 'كتابة مذكرة تسليم',
   'Devirler': 'عمليات التسليم',
   'Devralan: {liste}': 'استلمها: {liste}',
-  'Devret|devir notu': 'تسليم',
+  'Devret|devir': 'تسليم',
   'Dış asistan bağlama': 'توصيل مساعد خارجي',
   'Dış asistan bağlantısı açık.': 'توصيل المساعدين الخارجيين مفعّل.',
   'Dış asistan bağlantısı kapalı. Yapay zekâ ayarlarından açın.': 'توصيل المساعدين الخارجيين متوقف. فعّله من إعدادات الذكاء الاصطناعي.',

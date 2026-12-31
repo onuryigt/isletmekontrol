@@ -888,7 +888,7 @@ const dict: Dictionary = {
   'Devir notu yaz': 'Write a handover note',
   'Devirler': 'Handovers',
   'Devralan: {liste}': 'Taken over by: {liste}',
-  'Devret|devir notu': 'Hand over',
+  'Devret|devir': 'Hand over',
   'Dış asistan bağlama': 'Connecting an external assistant',
   'Dış asistan bağlantısı açık.': 'External assistant connections are on.',
   'Dış asistan bağlantısı kapalı. Yapay zekâ ayarlarından açın.': 'External assistant connections are off. Turn them on in the AI settings.',
