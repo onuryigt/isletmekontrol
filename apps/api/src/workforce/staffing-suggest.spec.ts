@@ -1,4 +1,4 @@
-import { PastDay, suggestStaffing, workPerPerson } from './staffing-suggest';
+import { PastDay, suggestStaffing, tooFewDays, workPerPerson } from './staffing-suggest';
 
 const hours = (f: (h: number) => number) => Array.from({ length: 24 }, (_, h) => f(h));
 /** Dört hafta aynı gün: 10–22 açık, planda iki kişi. */
@@ -44,6 +44,19 @@ describe('kadro ihtiyacı önerisi', () => {
     expect(suggestStaffing(month([3], day, undefined, 2), [])).toEqual([]);
     expect(suggestStaffing(month([3], day, () => 0), [])).toEqual([]);
     expect(suggestStaffing([], [])).toEqual([]);
+  });
+
+  it('eklenen öneri aynı günlere yeniden önerilmez', () => {
+    const peak = (from: number, to: number) => (h: number) => (!open(h) ? 0 : h >= from && h < to ? 300 : 75);
+    const days = [...month([1], peak(12, 16)), ...month([2], peak(13, 16)), ...month([3], peak(12, 17))];
+    const [added] = suggestStaffing(days, []);
+    expect(suggestStaffing(days, added.weekdays.map((weekday) => rule({ weekday, startMinute: added.startMinute, endMinute: added.endMinute, minPeople: added.minPeople })))).toEqual([]);
+  });
+
+  it('planı yazılmamış hafta plandaki ortalamayı düşürmez; az günlü şube ayrılır', () => {
+    const half = [...month([5], day), ...month([5], day, () => 0)];
+    expect(suggestStaffing(half, []).map((s) => s.plannedPeople)).toEqual([2, 2]);
+    expect([tooFewDays(month([1, 2, 3], day, undefined, 2)), tooFewDays([...month([1], day, undefined, 2), ...month([2], day, undefined, 3)]), tooFewDays([])]).toEqual([true, false, true]);
   });
 
   it('yürürlükteki kuralın karşıladığı gün ve saat yeniden önerilmez', () => {

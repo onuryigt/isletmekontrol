@@ -8,18 +8,23 @@ import type { CatalogEntry } from '../../../lib/salesReports';
 import { FIXED, MAX_VIEW_PATH, periodChoices, periodLabel, periodOf, REPORT_DEFAULT, withPeriod } from '../../../lib/savedReports';
 import { t } from '../../../i18n';
 
-export function SavedReportDialog({ path, entry, saved, businessDay, onClose }: {
+export function SavedReportDialog({ path, entry, saved, businessDay, chosen, onClose }: {
   /** Kaydedilecek ya da düzenlenen görünümün adresi. */
   path: string;
-  entry: Pick<CatalogEntry, 'title' | 'filters'>;
+  entry: Pick<CatalogEntry, 'slug' | 'title' | 'filters'>;
   saved?: ReportShortcut;
   businessDay?: string | null;
+  /** Tarihler hazır bir dönemden seçildiyse adı. */
+  chosen?: string;
   onClose(): void;
 }) {
   const { add, edit, remove } = useShortcutMutations();
-  const [period, setPeriod] = useState(() => periodOf(path, businessDay, !!saved));
-  const [typed, setTyped] = useState<string | null>(saved?.title ?? null);
   const choices = periodChoices(path, entry, businessDay);
+  const [period, setPeriod] = useState(() => {
+    const own = periodOf(path, businessDay, !!saved, chosen);
+    return choices.length && !choices.some((c) => c.value === own) ? FIXED : own;
+  });
+  const [typed, setTyped] = useState<string | null>(saved?.title ?? null);
   const rolling = choices.length > 0 && period !== FIXED && period !== REPORT_DEFAULT;
   // Ad yazılmadıysa dönemle birlikte önerilir; aynı raporun iki kaydı karışmaz.
   const title = typed ?? (rolling ? `${entry.title} · ${periodLabel(period)}` : entry.title);

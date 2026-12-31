@@ -29,7 +29,7 @@ import {
   UpdateStationDto,
 } from './phase41.dto';
 import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleValues, ruleWindow, staffingLabel } from './planning-rules';
-import { PastDay, suggestStaffing, workPerPerson } from './staffing-suggest';
+import { PastDay, suggestStaffing, tooFewDays, workPerPerson } from './staffing-suggest';
 import { currencyCode } from '../sales/currency';
 import { branchTimeZone, loadBranch, visibility } from './workplace';
 import { escapeLike } from '../db/tr-search';
@@ -370,7 +370,7 @@ export class PlanningService {
       const branch = await this.planningBranch(tx, access, branchId);
       const business = await tx.business.findUniqueOrThrow({ where: { id: branch.businessId }, select: { currency: true } });
       const currency = currencyCode(business.currency);
-      const result = (status: 'OK' | 'NO_SALES_ACCESS' | 'NO_SALES' | 'NO_SHIFTS', rest: object = {}) => ({ branchId, weeks: STAFFING_WEEKS, currency, status, perPersonHour: null as number | null, items: [] as ReturnType<typeof suggestStaffing>, ...rest });
+      const result = (status: 'OK' | 'NO_SALES_ACCESS' | 'NO_SALES' | 'FEW_DAYS' | 'NO_SHIFTS', rest: object = {}) => ({ branchId, weeks: STAFFING_WEEKS, currency, status, perPersonHour: null as number | null, items: [] as ReturnType<typeof suggestStaffing>, ...rest });
       if (!access.coversBranch('SALES_VIEW', branch)) return result('NO_SALES_ACCESS');
       const tz = branchTimeZone(branch);
       const today = localParts(now, tz).day;
@@ -405,6 +405,7 @@ export class PlanningService {
         }
       }
       const days = [...past.values()];
+      if (tooFewDays(days)) return result('FEW_DAYS');
       const perPerson = workPerPerson(days);
       if (!perPerson) return result('NO_SHIFTS');
       const rules = await tx.staffingRule.findMany({ where: { branchId, archivedAt: null } });

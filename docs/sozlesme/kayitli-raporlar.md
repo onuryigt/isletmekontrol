@@ -13,6 +13,8 @@ Kişi, satış raporunu süzgeçleri, seçili sütunları ve dönemiyle adını 
 
 **Dönem:** adreste tarih yerine `period` bulunabilir: `today`, `yesterday`, `week`, `prevWeek`, `7`, `30`, `month`, `prevMonth` ve rapor sayfasındaki öteki hazır aralıklar. Rapor sayfası açılırken bunu `from` ve `to` tarihlerine çevirir; `period` rapor isteğine gitmez. Tanınmayan ad atılır, rapor kendi döneminde açılır.
 
+**Hangi dönem:** hazır dönem düğmesinden seçilen tarihler, haftanın ya da ayın ilk gününde başka dönemle aynı güne denk gelse de seçilen adla saklanır ve kayıtlı karşılığı o adla aranır. Raporun aralık sınırını ileride aşabilecek dönem (92 günlük gün defterinde "Bu yıl") önerilmez. İkinci tarih aralığı seçiliyse yalnız sabit tarihler saklanır; ikinci aralık boşsa sunucu önceki eşit dönemi alır.
+
 **Gün:** çevirme, `GET /sales-reports/options` yanıtındaki `businessDay` ile yapılır (şubelerin gün başlangıcına göre şu anki iş günü; gece yarısından sonra kapanan işletmede hâlâ dünün günü olabilir). Alan yoksa `today` kullanılır.
 
 Eskiden yıldızla eklenen kısayollar sabit tarihlidir ve öyle kalır; düzenleme penceresinden kayan döneme çevrilir.

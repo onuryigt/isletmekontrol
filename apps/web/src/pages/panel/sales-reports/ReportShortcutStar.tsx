@@ -15,12 +15,17 @@ import { findSaved } from '../../../lib/savedReports';
 import { SavedReportDialog } from './SavedReportDialog';
 import { t } from '../../../i18n';
 
-export function ReportShortcutStar({ entry, businessDay }: { entry: CatalogEntry; businessDay?: string | null }) {
+export function ReportShortcutStar({ entry, businessDay, chosen }: {
+  entry: CatalogEntry;
+  businessDay?: string | null;
+  /** Tarihler hazır bir dönemden seçildiyse adı. */
+  chosen?: string;
+}) {
   const location = useLocation();
   const path = shortcutPath(location.pathname, location.search);
   const list = useReportShortcuts();
   const [open, setOpen] = useState(false);
-  const mine = findSaved(list.data, path, businessDay);
+  const mine = findSaved(list.data, path, businessDay, chosen);
   const full = !mine && (list.data?.length ?? 0) >= MAX_SHORTCUTS;
   const label = mine ? t('Kayıtlı raporu düzenle: {title}', { title: mine.title }) : full ? t('En çok {MAX_SHORTCUTS} rapor kaydedilebilir', { MAX_SHORTCUTS }) : t('Raporu kaydet: {title}', { title: entry.title });
   return (
@@ -38,7 +43,7 @@ export function ReportShortcutStar({ entry, businessDay }: { entry: CatalogEntry
           </IconButton>
         </span>
       </Tooltip>
-      {open && <SavedReportDialog path={mine?.path ?? path} entry={entry} saved={mine} businessDay={businessDay} onClose={() => setOpen(false)} />}
+      {open && <SavedReportDialog path={mine?.path ?? path} entry={entry} saved={mine} businessDay={businessDay} chosen={chosen} onClose={() => setOpen(false)} />}
     </>
   );
 }

@@ -202,7 +202,8 @@ export class LaborReportService {
             select: { membershipId: true, payType: true, amount: true, monthlyHours: true, effectiveFrom: true },
           })
         : [];
-      const labor = laborByPersonDay(windows, records, shifts, new RateBook(rates), now);
+      const book = new RateBook(rates);
+      const labor = laborByPersonDay(windows, records, shifts, book, now);
 
       // Ciro: yalnızca SALES_VIEW ile de görülen şubeler.
       const salesBranches = branches.filter((b) => access.coversBranch('SALES_VIEW', b));
@@ -333,8 +334,14 @@ export class LaborReportService {
           const c = p.periods.find((x) => x.key === key)!;
           return { cost: c.cost, minutes: c.minutes };
         };
+        // Ücreti dönemin ortasında girilen kişinin önceki günleri maliyetsizdir.
+        const gaps = new Set(
+          labor.rows
+            .filter((r) => r.minutes > 0 && [before.key, after.key].includes(bucketKey(r.day, size)) && !book.on(r.membershipId, new Date(`${r.day}T00:00:00.000Z`)))
+            .map((r) => r.membershipId),
+        );
         if (from.minutes || to.minutes) {
-          why = { ...laborWhy({ before: from, after: to, people: people.map((p) => ({ membershipId: p.membershipId, personName: p.personName, before: at(p, before.key), after: at(p, after.key) })) }), before: from, after: to };
+          why = { ...laborWhy({ before: from, after: to, people: people.map((p) => ({ membershipId: p.membershipId, personName: p.personName, before: at(p, before.key), after: at(p, after.key), gap: gaps.has(p.membershipId) })) }), before: from, after: to };
         }
       }
 

@@ -45,8 +45,10 @@ export function weekBalance(summary: ShiftWeekSummary, today: string): WeekBalan
   const perHead = revenue / personHours;
   const blocks: BalanceBlock[] = [];
   for (const d of days) {
-    // Planı hiç yazılmamış gün eksik değil, henüz yapılmamıştır.
-    if (d.date < today || !d.coverage.some((n) => n > 0)) continue;
+    // Planı hiç yazılmamış gün eksik değil, henüz yapılmamıştır; önceki günün gece vardiyası plan sayılmaz.
+    if (d.date < today || !d.people) continue;
+    // Gece yarısından sonrası önceki günün işidir: o günün planı yoksa boş görünmesi uyarı değildir.
+    let eve = d.previousPlanned === false;
     let open: BalanceBlock | null = null;
     const close = () => {
       if (open && (open.kind === 'EMPTY' || open.to - open.from >= MIN_HOURS)) blocks.push(open);
@@ -57,8 +59,9 @@ export function weekBalance(summary: ShiftWeekSummary, today: string): WeekBalan
       const people = d.coverage[h];
       const ratio = expected / perHead;
       const over = expected > 0 ? people - Math.max(1, Math.ceil(ratio)) : 0;
+      if (eve && (people > 0 || expected <= 0)) eve = false;
       const short = expected > 0 && people > 0 ? Math.floor(ratio - people) : 0;
-      const kind = people === 0 && ratio >= MIN_EMPTY ? 'EMPTY' : over > 0 ? 'OVER' : short > 0 ? 'SHORT' : null;
+      const kind = people === 0 && !eve && ratio >= MIN_EMPTY ? 'EMPTY' : over > 0 ? 'OVER' : short > 0 ? 'SHORT' : null;
       const n = kind === 'EMPTY' ? Math.max(1, Math.round(ratio)) : kind === 'OVER' ? over : short;
       const last = open as BalanceBlock | null;
       if (last && last.kind !== kind) close();

@@ -17,6 +17,7 @@ const EMPTY: Record<StaffingSuggestions['status'], { title: string; text: string
   OK: { title: tx('Eklenecek kural yok'), text: tx('Son haftaların satışına göre en az iki kişi isteyen ve kuralı olmayan bir saat aralığı bulunmadı.') },
   NO_SALES_ACCESS: { title: tx('Satışları görme yetkiniz yok'), text: tx('Öneri saatlik cirodan hesaplanır. Bu şubenin satışlarını görebilen biri bakabilir.') },
   NO_SALES: { title: tx('Henüz satış yok'), text: tx('Öneri için haftanın aynı gününden en az üç satışlı gün gerekir.') },
+  FEW_DAYS: { title: tx('Henüz yeterli satış günü yok'), text: tx('Öneri için haftanın aynı gününden en az üç satışlı gün gerekir.') },
   NO_SHIFTS: { title: tx('Geçmişte vardiya planı yok'), text: tx('Bir kişinin saatte ne kadar iş taşıdığı, satış olan saatlerdeki plandan hesaplanır. Birkaç hafta plan yazınca öneri çıkar.') },
 };
 

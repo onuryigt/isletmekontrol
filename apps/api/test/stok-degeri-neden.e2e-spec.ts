@@ -83,6 +83,32 @@ describe('stok değeri neden değişti', () => {
     await api(mudur).get('/stock/levels/value-why').query({ businessId: A.businessId, branchId: A.branchId }).expect((r) => expect([403, 404]).toContain(r.status));
   });
 
+  /** Fiyatı geçmişe yazılmayan hareket (açılış, parçalama). */
+  const direct = async (productId: string, type: string, quantity: number, unitCost: number, daysAgo: number) => {
+    await db.query(
+      `INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, unit_cost, business_date, source_type, created_by_name, created_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::"StockMovementType", $7, $7, $7, $8, $9, $10::date, 'DENEME', 'Deneme', now() - make_interval(days => $11))`,
+      [A.accountId, A.businessId, A.branchId, depot, productId, type, quantity, kg, unitCost, istDay(daysAgo), daysAgo],
+    );
+    await db.query(`INSERT INTO stock_levels (id, account_id, warehouse_id, product_id, quantity, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, now()) ON CONFLICT (warehouse_id, product_id) DO UPDATE SET quantity = stock_levels.quantity + $4`, [A.accountId, depot, productId, quantity]);
+    if (unitCost) await db.query(`UPDATE stock_products SET last_cost = $2, last_cost_at = $3::date WHERE id = $1`, [productId, unitCost, istDay(daysAgo)]);
+  };
+
+  it('yanlış fiyatla girilip iptal edilen alış eski fiyat sayılmaz', async () => {
+    const nohut = await card('Nohut');
+    await direct(nohut, 'OPENING', 10, 1000, 60);
+    const wrong = (await buy(nohut, 5, 90_000, 40)).body.id;
+    await api().post(`/stock/entries/${wrong}/cancel`).send({ reason: 'Yanlış fiyat' }).expect((r) => expect(r.status).toBeLessThan(300));
+    expect(await why({ q: 'Nohut' })).toMatchObject({ before: 10_000, after: 10_000, effects: [] });
+  });
+
+  it('parçalamada pay verilmeyen parçanın eski fiyatı 0 görünmez', async () => {
+    const kemik = await card('Kemik');
+    await buy(kemik, 10, 500, 50);
+    await direct(kemik, 'PRODUCTION_OUTPUT', 10, 0, 40);
+    expect(await why({ q: 'Kemik' })).toMatchObject({ before: 10_000, after: 10_000, effects: [] });
+  });
+
   it('fiyatı sonradan girilen mal "alış" değil "fiyatı bilinmiyordu" diye yazılır', async () => {
     const tuz = await card('Tuz');
     await buy(tuz, 5, null, 40);

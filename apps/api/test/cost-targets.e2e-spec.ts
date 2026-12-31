@@ -219,6 +219,16 @@ describe('personel maliyeti raporu ve ciro hedefi', () => {
     expect(await why(A, plus(W1, 1), plus(W2, 6))).toBeNull();
     expect(await why(A, W1, plus(W2, 5))).toBeNull();
     expect(await why(A, W1, plus(W2, 6), '&groupBy=month')).toBeNull();
+
+    // Cem'in ücreti ilk haftanın ortasında girilmiş olsa: önceki günü maliyetsizdir, zam almamıştır.
+    const extra = [(await work(cem, kadikoyId, plus(W1, 3), '10:00', '15:00')).body.id, (await work(cem, kadikoyId, W2, '10:00', '20:00')).body.id];
+    const start = async (day: string) => db.query('UPDATE member_pay_rates SET effective_from = $2::date WHERE membership_id = $1', [cem.membershipId, day]);
+    await start(plus(W1, 2));
+    const gap = await why(A, W1, plus(W2, 6));
+    expect(gap.effects.find((e: any) => e.key === 'rateGap')).toEqual({ key: 'rateGap', effect: 50_000, people: 1 });
+    expect(gap.people.items.find((p: any) => p.personName === 'Cem Kadıköy')).toMatchObject({ cause: 'rateGap', hours: 0, rate: 0 });
+    await start(istDay(60));
+    await db.query('DELETE FROM attendance_records WHERE id = ANY($1::uuid[])', [extra]);
   });
 
   describe('ciro hedefi', () => {

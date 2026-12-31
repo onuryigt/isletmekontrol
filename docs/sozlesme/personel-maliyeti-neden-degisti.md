@@ -20,7 +20,7 @@
 | `hours` | İki dönemde de çalışanların süre farkı, eski saat ücretiyle |
 | `rate` | Aynı kişilerin saat ücreti farkı, yeni süreyle. Kuruş kesiri ücret değişimi sayılmaz |
 | `started` / `absent` | Yalnız yeni ya da yalnız eski dönemde çalışan kişinin maliyeti |
-| `rateGap` | Dönemlerden birinde çalışmış ama ücreti girilmemiş kişi; zam gibi gösterilmez |
+| `rateGap` | Dönemlerden birinde çalıştığı günlerin hepsinde ya da bir kısmında ücreti girilmemiş kişi; zam gibi gösterilmez |
 | `hidden` | Ücretini görme yetkiniz olmayan kişilerin toplam farkı. Ad, sayı ve neden verilmez |
 
 `ratio.costOnly`: ciro önceki dönemdeki gibi kalsaydı oranın ne olacağı. `costOnly - before` maliyetin, `after - costOnly` cironun payıdır. Ciroyu görmeyen kişide, ciro sıfırsa ya da başka birimde satış varsa `ratio` `null` gelir.

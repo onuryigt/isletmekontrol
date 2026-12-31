@@ -141,7 +141,7 @@ describe('ciro soruları', () => {
       ['son 90 günde başka tedarikçiden daha ucuza alabilir miydim', { kind: 'days', n: 90 }], ["Kadıköy'de hangi ürünü daha ucuza alabilirdik", { kind: 'month' }],
     ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('purchase_savings', reportText(q))]).toEqual([q, 'purchase_savings', spec]);
     for (const q of [
-      'sütü daha ucuza alabilir miydim', 'en ucuz ürün hangisi', 'müşteri ucuza aldı mı', 'hangi ürünü ucuza satıyorum', 'şubelere göre pahalı alınanlar', 'daha ucuza nasıl satarım', 'pahalı ürünler',
+      'sütü daha ucuza alabilir miydim', 'en ucuz ürün hangisi', 'müşteri ucuza aldı mı', 'hangi ürünü ucuza satıyorum', 'şubelere göre pahalı alınanlar', 'daha ucuza nasıl satarım', 'pahalı ürünler', 'En pahalı aldığımız ürün hangisi?', 'Hangi ürünü daha ucuza aldık?', 'hangi malzemeyi ucuza alıyoruz',
     ]) expect([q, matchTool(q, NAMES) === 'purchase_savings']).toEqual([q, false]);
   });
 

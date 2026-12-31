@@ -20,6 +20,8 @@ export interface LaborWhyPerson {
   personName: string;
   before: Side;
   after: Side;
+  /** Dönemlerden birinde çalıştığı bir günde geçerli ücreti yoktu. */
+  gap?: boolean;
 }
 
 export interface LaborWhyInput {
@@ -31,7 +33,7 @@ export interface LaborWhyInput {
 export interface LaborWhy {
   diff: number;
   effects: { key: LaborEffectKey; effect: number; people: number }[];
-  people: { items: (LaborWhyPerson & { diff: number; cause: LaborEffectKey; hours: number; rate: number })[]; rest: { count: number; diff: number } };
+  people: { items: (Omit<LaborWhyPerson, 'gap'> & { diff: number; cause: LaborEffectKey; hours: number; rate: number })[]; rest: { count: number; diff: number } };
   /** Ciroya oranın değişimi: `costOnly` ciro aynı kalsaydı oranın ne olacağıdır. */
   ratio: { before: number; after: number; costOnly: number } | null;
 }
@@ -43,12 +45,12 @@ export const WHY_PEOPLE = 6;
 export const hourlyCost = (c: Side) => Math.round((c.cost / c.minutes) * 60);
 
 /** Bir kişinin farkı: çalışma süresi eski ücretle, ücret farkı yeni süreyle çarpılır. */
-export function personEffect(before: Side, after: Side): { cause: LaborEffectKey; hours: number; rate: number } {
+export function personEffect(before: Side, after: Side, gap = false): { cause: LaborEffectKey; hours: number; rate: number } {
   const diff = after.cost - before.cost;
   if (!before.minutes) return { cause: 'started', hours: 0, rate: 0 };
   if (!after.minutes) return { cause: 'absent', hours: 0, rate: 0 };
-  // Bir dönemde çalışmış ama ücreti hiç girilmemiş: zam gibi gösterilmez.
-  if (!before.cost || !after.cost) return { cause: 'rateGap', hours: 0, rate: 0 };
+  // Çalıştığı günlerin hepsinde ya da bir kısmında ücreti girilmemiş: zam gibi gösterilmez.
+  if (gap || !before.cost || !after.cost) return { cause: 'rateGap', hours: 0, rate: 0 };
   const hours = Math.round((after.minutes - before.minutes) * (before.cost / before.minutes));
   const rate = diff - hours;
   return { cause: Math.abs(rate) > Math.abs(hours) ? 'rate' : 'hours', hours, rate };
@@ -62,7 +64,7 @@ export function laborWhy({ before, after, people }: LaborWhyInput): LaborWhy {
     const s = sums.get(key) ?? { effect: 0, people: 0 };
     sums.set(key, { effect: s.effect + effect, people: s.people + count });
   };
-  const moved = people.map((p) => ({ ...p, diff: p.after.cost - p.before.cost, ...personEffect(p.before, p.after) }));
+  const moved = people.map(({ gap, ...p }) => ({ ...p, diff: p.after.cost - p.before.cost, ...personEffect(p.before, p.after, gap) }));
   for (const p of moved) {
     // Ücretin kuruş kesiri "ücret değişti" sayılmaz.
     if (p.cause === 'hours' || p.cause === 'rate') {

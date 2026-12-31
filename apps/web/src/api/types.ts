@@ -3463,6 +3463,8 @@ export interface ShiftWeekSummary {
     weekday: number;
     plannedMinutes: number;
     people: number;
+    /** Önceki günün vardiyası yazılmış mı. */
+    previousPlanned?: boolean;
     coverage: number[];
     plannedCost: number | null;
     expectedNet: number | null;

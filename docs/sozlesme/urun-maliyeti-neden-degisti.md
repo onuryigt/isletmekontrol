@@ -15,7 +15,7 @@
 
 **Hesap:** bugünkü reçete önce bütün malzemelerin eski fiyatıyla hesaplanır, sonra malzemeler sırayla bugünkü fiyata çevrilir; her adımdaki fark o malzemenin payıdır. Eski fiyatlı bugünkü reçete ile eski kayıt arasındaki fark `recipe` olur. `ingredients[].effect` toplamı + `recipe` = `change`. Yarı mamulün içindeki malzeme kendi adıyla yazılır.
 
-Eski gündeki malzeme fiyatı, satış raporuyla aynı kuraldan gelir (`cost-on-day.ts`).
+Eski gündeki malzeme fiyatı stok değerinin nedeniyle aynı kuraldan gelir (`cost-on-day.ts`, `costsAt`): üretimden ve parçalamadan gelen malzemede o günkü üretim fiyatı.
 
 **Sınırlar**
 - Reçete dönemde değişmediği hâlde `recipe` sıfır olmayabilir: geriye tarihli alış, sonradan iptal edilen kayıt, ek maliyet kalemi ya da yarı mamul reçetesinin değişmesi. Ekran o zaman "Reçete değişikliği" değil "Öteki" yazar.

@@ -14,6 +14,9 @@ export const MIN_HOURS = 2;
 /** Bir kişilik ihtiyaç zaten açık olmanın kendisidir; kural iki kişiden başlar. */
 const FIRST_LEVEL = 2;
 
+/** Günler arasında bu kadar saat kayan aralık aynı sayılır; ortak kısmı önerilir. */
+const SHIFT_HOURS = 1;
+
 export interface PastDay {
   /** 1 Pazartesi ... 7 Pazar. */
   weekday: number;
@@ -36,6 +39,9 @@ export interface StaffingSuggestion {
 
 const mean = (list: number[]) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : 0);
 
+/** Haftanın hiçbir günü öneri için yeterli değil mi. */
+export const tooFewDays = (days: PastDay[]) => [1, 2, 3, 4, 5, 6, 7].every((w) => days.filter((d) => d.weekday === w).length < MIN_SAME_DAYS);
+
 /** Bir kişinin bir saatte taşıdığı ortalama iş; planlı saatte satış yoksa null. */
 export function workPerPerson(days: PastDay[]): number | null {
   let net = 0;
@@ -47,8 +53,9 @@ export function workPerPerson(days: PastDay[]): number | null {
   return people ? net / people : null;
 }
 
+/** Kural ortak saatlerle yazılır (`joinDays`): aralığın iki ucunda en çok bir saat eksik kalan kural karşılamış sayılır. */
 const covered = (rules: StaffingRuleLike[], weekday: number, start: number, end: number, n: number) =>
-  rules.some((r) => (r.weekday === null || r.weekday === weekday) && r.minPeople >= n && r.startMinute <= start && r.endMinute >= end);
+  rules.some((r) => (r.weekday === null || r.weekday === weekday) && r.minPeople >= n && r.startMinute <= start + SHIFT_HOURS * 60 && r.endMinute >= end - SHIFT_HOURS * 60);
 
 interface Span {
   weekdays: number[];
@@ -56,9 +63,6 @@ interface Span {
   end: number;
   n: number;
 }
-
-/** Günler arasında bu kadar saat kayan aralık aynı sayılır; ortak kısmı önerilir. */
-const SHIFT_HOURS = 1;
 
 /** Aynı kişi sayısını isteyen, saatleri birbirine yakın günleri tek öneride toplar. */
 function joinDays(spans: Span[]): Span[] {
@@ -93,7 +97,9 @@ export function suggestStaffing(days: PastDay[], rules: StaffingRuleLike[]): Sta
     const same = days.filter((d) => d.weekday === weekday);
     if (same.length < MIN_SAME_DAYS) continue;
     const net = Array.from({ length: 24 }, (_, h) => mean(same.map((d) => d.net[h])));
-    averages.set(weekday, { net, people: Array.from({ length: 24 }, (_, h) => mean(same.map((d) => d.people[h]))) });
+    // Planı hiç yazılmamış gün "planda 0 kişi" değildir.
+    const planned = same.filter((d) => d.people.some((n) => n > 0));
+    averages.set(weekday, { net, people: Array.from({ length: 24 }, (_, h) => mean(planned.map((d) => d.people[h]))) });
     const need = net.map((v) => Math.round(v / perHead));
     // Aynı aralıkta daha yüksek sayı alttakinin yerine geçer.
     const own = new Map<string, Span>();

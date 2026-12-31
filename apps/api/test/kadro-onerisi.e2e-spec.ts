@@ -51,6 +51,16 @@ describe('kadro ihtiyacı önerisi', () => {
   });
   afterAll(() => app.close());
 
+  it('haftanın hiçbir gününden üç satışlı gün yoksa "kural gerekmez" demez', async () => {
+    const soon = new Date(Date.now() - 14 * 86_400_000);
+    await api(B, B).get('/planning/staffing-rules/suggestions').query({ branchId: B.branchId }).expect(200).expect((r) => expect(r.body.status).toBe('NO_SALES'));
+    const src = await api(B, B).post('/sales-sources').send({ businessId: B.businessId, name: 'Kasa', kind: 'API' }).expect(201);
+    const key = (await api(B, B).post(`/sales-sources/${src.body.id}/keys`).send({ branchId: B.branchId, name: 'Kasa' }).expect(201)).body.key as string;
+    const sales = [soon, new Date(soon.getTime() + 7 * 86_400_000)].map((d, i) => ({ externalId: `B${i}`, receiptNo: `B${i}`, soldAt: d.toISOString(), total: 100, items: [{ name: 'Latte', quantity: 1, unitPrice: 100 }] }));
+    await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales }).expect(200);
+    expect((await api(B, B).get('/planning/staffing-rules/suggestions').query({ branchId: B.branchId }).expect(200)).body).toMatchObject({ status: 'FEW_DAYS', items: [] });
+  });
+
   it('planı olmayan geçmişte sayı uydurmaz', async () => {
     expect((await suggest(A).expect(200)).body).toMatchObject({ status: 'NO_SHIFTS', perPersonHour: null, items: [] });
   });

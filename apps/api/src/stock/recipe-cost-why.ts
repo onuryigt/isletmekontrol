@@ -8,7 +8,7 @@
 import { zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { addDays, localParts } from '../workforce/availability';
-import { costOnDay, loadCostHistory } from './cost-on-day';
+import { costsAt } from './cost-on-day';
 import { type Dec, dec } from './stock';
 import { type CostLookup, recipeCost, type RecipeShape } from './stock-calc';
 import { unitMap } from './stock-common';
@@ -57,7 +57,7 @@ export function priceShares(shape: RecipeShape, lookup: CostLookup, old: Map<str
   return { start, now: last, shares };
 }
 
-export async function recipeCostWhy(tx: Tx, businessId: string, recipe: RecipeRow, data: RecipeData, tz: string, days: number, instant = new Date()): Promise<CostWhy> {
+export async function recipeCostWhy(tx: Tx, recipe: RecipeRow, data: RecipeData, tz: string, days: number, instant = new Date()): Promise<CostWhy> {
   const wanted = addDays(localParts(instant, tz).day, -days);
   const shape = toShape(recipe);
   const current = recipeCost(shape, data.lookup);
@@ -77,10 +77,11 @@ export async function recipeCostWhy(tx: Tx, businessId: string, recipe: RecipeRo
   const before = base!.cost;
 
   const ids = [...recipeIngredients([recipe], data.semiByProduct)];
-  const history = await loadCostHistory(tx, businessId, ids);
+  // Üretimden ve parçalamadan gelen malzemenin fiyatı da o günküdür.
+  const costs = await costsAt(tx, ids, new Date(`${from}T00:00:00.000Z`));
   const old = new Map<string, Dec>();
   for (const id of ids) {
-    const then = costOnDay(history.get(id), from);
+    const then = costs.get(id);
     const now = data.products.get(id)?.lastCost;
     if (then && now?.gt(0) && !dec(then).eq(now)) old.set(id, dec(then));
   }

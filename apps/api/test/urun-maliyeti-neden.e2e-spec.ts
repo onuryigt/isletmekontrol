@@ -64,6 +64,23 @@ describe('ürün maliyeti neden değişti', () => {
     expect(await why(eksik)).toMatchObject({ status: 'INCOMPLETE', now: null, change: null, missing: ['Tuz'], ingredients: [] });
   });
 
+  it('parçalamadan ya da üretimden gelen malzemenin zammı kendi adına ve kendi dönemine yazılır', async () => {
+    const but = await card('Kuzu but');
+    const made = async (unitCost: number, back: number) => {
+      await k.db.query(
+        `INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, unit_cost, business_date, source_type, created_by_name)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'PRODUCTION_OUTPUT', 10, 10, 10, $6, $7, $8::date, 'PRODUCTION', 'Deneme')`,
+        [k.A.accountId, k.A.businessId, k.A.branchId, depot, but, kg, unitCost, istDay(back)],
+      );
+      await k.db.query('UPDATE stock_products SET last_cost = $2, last_cost_at = $3::date WHERE id = $1', [but, unitCost, istDay(back)]);
+    };
+    await made(10_000, 60);
+    const tandir = await make('/stock/recipes', { kind: 'MENU', name: 'Tandır', productKey: 'tandır', lines: [line(but, 200)] });
+    await age(tandir, 50);
+    await made(14_000, 10);
+    expect(await why(tandir)).toMatchObject({ before: 2_000, now: 2_800, change: 800, recipe: 0, ingredients: [{ name: 'Kuzu but', before: 10_000, after: 14_000, effect: 800 }] });
+  });
+
   it('yetki ve kapsam: başka hesap göremez, dönem listeden seçilir', async () => {
     await api().get(`/stock/costs/${recipe}/why`).query({ days: 12 }).expect(400);
     const B = await signup(k.app, 'Başka Mutfak');

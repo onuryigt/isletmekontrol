@@ -5,7 +5,8 @@ import { currentLocale, t as translate, tx } from '../../../i18n';
 import { SALE_MARKS } from '../../../lib/saleSearch';
 import { productKeys, type ReportOptions } from '../../../lib/salesReports';
 
-export type Setter = (patch: Record<string, string | undefined>) => void;
+/** `preset`: tarihler hazır bir dönemden geldiyse adı; "Bu hafta" pazartesi "Bugün" ile karışmaz. */
+export type Setter = (patch: Record<string, string | undefined>, preset?: string) => void;
 
 /** Etkin süzgeç çipleri: her süzgeç tek tıkla kalkar; "Tümünü temizle" dönemi ve görünümü korur. */
 const CHIP_LABELS: Record<string, string> = {
