@@ -28,6 +28,8 @@ import {
   RecurringListQueryDto,
   RejectDto,
   ReopenClosingDto,
+  ProfitQueryDto,
+  ProfitWhyQueryDto,
   ReportQueryDto,
   SaveClosingDto,
   SaveManualRevenueDto,
@@ -449,13 +451,19 @@ export class FinanceController {
 
   @Get('reports/profit')
   @RequirePermission('FINANCE_VIEW')
-  profit(@CurrentAccess() access: Access, @Query() q: ReportQueryDto) {
+  profit(@CurrentAccess() access: Access, @Query() q: ProfitQueryDto) {
     return this.reports.profit(access, q);
+  }
+
+  @Get('reports/profit-why')
+  @RequirePermission('FINANCE_VIEW')
+  profitWhy(@CurrentAccess() access: Access, @Query() q: ProfitWhyQueryDto) {
+    return this.reports.profitWhy(access, q);
   }
 
   @Get('reports/profit/export')
   @RequirePermission('FINANCE_VIEW')
-  async profitExport(@CurrentAccess() access: Access, @Query() q: ReportQueryDto, @Res() res: Response) {
+  async profitExport(@CurrentAccess() access: Access, @Query() q: ProfitQueryDto, @Res() res: Response) {
     await this.send(access, res, 'finance-profit', await this.reports.profitExport(access, q, await requestLanguage()));
   }
 }

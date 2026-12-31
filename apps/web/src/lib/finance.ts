@@ -666,19 +666,58 @@ export interface ProfitRow {
   hasManualRevenue?: boolean;
 }
 
+/** Şube şube kâr (docs/sozlesme/sube-kari.md). */
+export interface ProfitBranchRow extends ProfitRow {
+  key: string;
+  label: string;
+  hasRevenue: boolean;
+  staffStatus: 'OK' | 'INCOMPLETE' | 'EXCLUDED';
+  previousProfit: number | null;
+  /** Aylık sabit maliyet iki dönemden yalnız birine düşmüş olabilir: fark yanıltır. */
+  unevenFixedCosts?: boolean;
+}
+
 export interface ProfitReport {
   from: string;
   to: string;
   today: string;
-  groupBy: FinanceBucket;
+  currency?: string | null;
+  groupBy: FinanceBucket | 'branch';
   spread: boolean;
+  /** `groupBy=branch` iken satır `ProfitBranchRow` olur. */
   rows: (ProfitRow & { key: string; label: string })[];
+  /** Yalnız şube satırlarında: kıyaslanan günler. */
+  previous?: { from: string; to: string };
   total: ProfitRow;
   staffCostStatus: 'OK' | 'PARTIAL' | 'NO_PERMISSION' | 'UNAVAILABLE';
   /** Dönemde çalışmış ve ücreti eksik kişi sayısı. Eski sunucu göndermez. */
   staffMissingRates?: number;
   pendingFixedCosts: number;
   disclaimer: string;
+}
+
+/** Kâr neden değişti (docs/sozlesme/kar-neden-degisti.md). Tutarlar kuruş. */
+export type ProfitWhyCompare = 'previous' | 'lastYear';
+export interface ProfitWhyChanges { items: { key: string; name: string | null; before: number; after: number; diff: number }[]; rest: { count: number; diff: number } }
+export interface ProfitWhy {
+  from: string;
+  to: string;
+  previous: { from: string; to: string };
+  compare: ProfitWhyCompare;
+  spread: boolean;
+  currency: string | null;
+  running: boolean;
+  comparable: boolean;
+  result: null | {
+    before: { profit: number };
+    after: { profit: number };
+    diff: number;
+    /** `effect` kâra etkisidir; toplamı `diff`. */
+    effects: { key: string; before: number; after: number; effect: number }[];
+    categories: ProfitWhyChanges;
+    fixedCosts: ProfitWhyChanges;
+    hints: { staff: 'OK' | 'INCOMPLETE' | 'EXCLUDED'; pendingFixedCosts: number; noExpenses: { before: boolean; after: boolean }; noRevenue: { before: boolean; after: boolean } };
+  };
 }
 
 // ---------------------------------------------------------------------------

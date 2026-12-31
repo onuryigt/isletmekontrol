@@ -63,5 +63,8 @@ const sozluk: Record<string, string> = {
   "Yetkinizde yanıtlayabileceğim hazır soru yok.": "لا يوجد سؤال جاهز يمكنني الإجابة عنه ضمن صلاحياتك.",
   "Erişim kapsamınız değişti ya da önceki yanıtın şubeleri artık aynı değil; o yanıtı yorumlayamıyorum. Sorunuzu yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.": "تغيّر نطاق وصولك أو لم تعد فروع الإجابة السابقة كما هي، لذلك لا يمكنني التعليق عليها. اطرح سؤالك من جديد ثم اطلب التعليق؛ ولموضوع آخر افتح محادثة جديدة. لم يُستهلك أي رصيد.",
   "Önceki yanıtın hangi tarih ve şube için olduğu artık bilinmiyor; tahmin ederek yorum yapmayayım. Sorunuzu tarihiyle yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.": "لم يعد معروفًا لأي تاريخ وفرع كانت الإجابة السابقة، ولن أخمّن. اسأل من جديد مع التاريخ ثم اطلب التعليق؛ ولموضوع آخر افتح محادثة جديدة. لم يُستهلك أي رصيد.",
+  "Son 7 günde ciro neden değişti?": "لماذا تغيّرت الإيرادات في آخر 7 أيام؟",
+  "Bu ay kâr neden değişti?": "لماذا تغيّر الربح هذا الشهر؟",
+  "Bu ay hangi şube ne kadar kâr etti?": "كم ربح كل فرع هذا الشهر؟",
 };
 export default sozluk;

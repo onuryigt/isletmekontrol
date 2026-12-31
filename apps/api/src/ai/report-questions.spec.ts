@@ -27,11 +27,19 @@ describe('rapor soruları', () => {
     ]) expect([q, matchTool(q)]).toEqual([q, null]);
   });
 
+  it('şubelerin kârı kendi raporundan yanıtlanır', () => {
+    for (const q of [
+      'en karlı şube', 'en kârlı şubemiz', 'en çok kâr eden şube', 'zarar eden şube var mı', 'en kârlı şube hangisi', 'hangi şube karlı', 'her şube ne kadar kar etti bu ay', 'her şubenin net karı', 'şube şube net kar', 'şube şube kar zarar', 'kaç şube kar etti', 'zararda olan şube var mı', 'zararda şube var mı', 'kârlı şubelerimiz', 'şubeye göre net kâr', 'Şubelerin kârı',
+      'Bu ay hangi şube ne kadar kâr etti?', 'Hangi şube zarar ediyor?', 'geçen ay zarar eden şubeler', 'Son 7 günde şubelerin kârı', 'bu hafta en kârlı şube', 'hangi şubenin kârı düştü',
+    ]) expect([q, matchTool(q)]).toEqual([q, 'branch_profit']);
+    for (const q of ['tüm şubelerin net kârı', 'işletmelerin net karı', 'hangi şubenin kâr marjı yüksek', 'hangi şubenin kârı neden düştü', 'bugün hangi şube zararda', 'hangi şubede en kârlı ürün ne']) expect([q, matchTool(q) === 'branch_profit']).toEqual([q, false]);
+  });
+
   it('başka konular bu raporlara düşmez', () => {
     for (const q of [
-      'Garson nasıl eklerim?', 'Fiş nasıl iptal edilir?', 'Kategori nasıl silinir?', 'Kâr marjımı nasıl artırırım?', 'Satışlar neden düştü?', 'Personel vardiyaları', 'Garsonun maaşı ne kadar?',
+      'Garson nasıl eklerim?', 'Fiş nasıl iptal edilir?', 'Kategori nasıl silinir?', 'Kâr marjımı nasıl artırırım?', 'Personel vardiyaları', 'Garsonun maaşı ne kadar?',
       'Aboneliği iptal etmek istiyorum', 'Mola kuralları neler?', 'Ürün kârlılığı', 'Karşılama metni yaz', 'Kargo takibi', 'Kategori bazında gider', 'Garson primleri', 'Şube adresi nedir?', 'Masa kaç saat dolu?', 'Kar yağıyor',
-      'Personel maliyeti ne kadar?', 'Paket servis iptalleri', 'Net kâr nasıl hesaplanır?', 'Şubelerin kârı', 'Bu ay kaç kişi izin aldı?',
+      'Personel maliyeti ne kadar?', 'Paket servis iptalleri', 'Net kâr nasıl hesaplanır?', 'Bu ay kaç kişi izin aldı?',
     ]) expect([q, KEYS.includes(matchTool(q) ?? '')]).toEqual([q, false]);
   });
 
@@ -54,7 +62,7 @@ describe('rapor soruları', () => {
     ['istek ve nasıl yapılır', [
       'aboneliğimi iptal et', 'üyeliğimi iptal et', 'iznimi iptal et', 'kaydımı iptal et', 'siparişimi iptal et', 'toplantı iptal mi', 'kampanya iptali', 'sözleşme iptali', 'silinen dosyayı geri getir', 'silinen ürünü geri nasıl getiririm', 'zayi ekle', 'zayi nereden girilir',
     ]],
-    ['en çok hangi şube', ['en çok iptal yapan şube', 'en çok zayi veren şube', 'en karlı şube', 'en kârlı şubemiz', 'en çok kâr eden şube', 'zarar eden şube var mı', 'en karlı ayımız', 'en kârlı şube hangisi', 'hangi şube karlı']],
+    ['en çok hangi şube', ['en çok iptal yapan şube', 'en çok zayi veren şube', 'en karlı ayımız']],
     ['kişilerin başka ölçüsü', ['en çok kahve satan personel', 'en çok tatlı satan garson', 'en çok kola satan garson kim bu ay', 'satış yapmayan garson var mı', 'kim satışları görebilir', 'satışları kim yönetiyor', 'garson satış yapamıyor', 'satış elemanı arıyoruz', 'personel yemeği satışı']],
     ['mola kuralı', ['mola kaç dakika olmalı', 'yasal mola süresi kaç dakika', 'mola süresini nasıl ayarlarım', 'mola süresi ücretli mi']],
     ['tek gider kalemi', ['geçen ay elektrik gideri ne kadar', 'geçen ay kira gideri', 'reklam gideri geçen ay', 'geçen ay sabit giderler', 'müşteri başına harcama geçen ay', 'geçen ay misafir harcaması']],
@@ -62,7 +70,7 @@ describe('rapor soruları', () => {
     ['yoğun saatin başka ölçüsü', ['yoğun olmayan saatler', 'yoğun saat ücreti nedir']],
     ['ay adı taşıyan kişi', ['Kasım ne kadar mola yaptı', 'Eylül ne kadar mola yaptı', 'garson Kasım ne kadar sattı']],
     ['şube şube döküm', [
-      'her şube ne kadar kar etti bu ay', 'her şubenin net karı', 'şube şube net kar', 'şube şube kar zarar', 'kaç şube kar etti', 'zararda olan şube var mı', 'zararda şube var mı', 'işletmelerin net karı', 'kârlı şubelerimiz', 'şubeye göre net kâr',
+      'işletmelerin net karı',
       'her şubede kaç iptal var', 'şube şube iptaller', 'iptali çok olan şube', 'hangi işletmede daha çok iptal var', 'şube şube en yoğun saatler', 'her şubenin en yoğun saati', 'her bir restoranın en yoğun saati', 'her şubenin kategori cirosu', 'şube bazlı kategori satışları',
       'her şubenin geçen ayki gideri', 'şube şube geçen ay giderler', 'her şubenin gelir gideri', 'her şubenin gideri', 'hangi dükkanın gideri daha yüksek', 'her şubenin mola süresi', 'hangi şubede daha çok mola yapıldı', 'şube şube garson satışları',
     ]],
@@ -197,7 +205,7 @@ describe('rapor soruları', () => {
 
   it('araç yalnız gösterebildiği dönemi kabul eder, dönem yoksa varsayılanı kullanır', () => {
     const of = (key: string, text: string) => reportPeriodOf(key, normalizeTr(text));
-    const other: Record<string, object> = { income_expense: { kind: 'months', n: 6 }, revenue_period: { kind: 'today' }, branch_no_sales: { kind: 'today' }, menu_suggestions: { kind: 'days', n: 30 }, weekly_deviations: { kind: 'days', n: 7 }, staff_hours: { kind: 'week' }, staff_demographics: { kind: 'today' }, daily_sales: { kind: 'days', n: 7 }, top_products: { kind: 'lastWeek' } };
+    const other: Record<string, object> = { income_expense: { kind: 'months', n: 6 }, revenue_period: { kind: 'today' }, revenue_why: { kind: 'days', n: 7 }, branch_no_sales: { kind: 'today' }, menu_suggestions: { kind: 'days', n: 30 }, weekly_deviations: { kind: 'days', n: 7 }, staff_hours: { kind: 'week' }, staff_demographics: { kind: 'today' }, daily_sales: { kind: 'days', n: 7 }, top_products: { kind: 'lastWeek' } };
     for (const { key } of REPORT_RULES) expect([key, of(key, '')]).toEqual([key, other[key] ?? { kind: 'month' }]);
     expect(of('net_profit', 'son 3 ay')).toEqual({ kind: 'months', n: 3 });
     expect(of('cancellations', 'son 3 ay')).toBeNull();

@@ -153,6 +153,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     period: true,
   },
   {
+    key: 'revenue_why',
+    question: 'Son 7 günde ciro neden değişti?',
+    description: 'Net cironun önceki döneme göre neden arttığı ya da düştüğü: fiş sayısı, fiş ortalaması ve iadenin etkisi; en çok değişen şube, ürün, saat ve satış kanalı. Dönem verilmezse son 7 gün.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
     key: 'pending_approvals',
     question: 'Onay bekleyen neler var?',
     description: 'Karar verebileceğiniz bekleyen onaylar: izin, vardiya talebi, açık vardiya başvurusu, fazla mesai, mesai düzeltmesi, gün içi talepler.',
@@ -478,6 +486,22 @@ export const TOOL_CATALOG: ToolMeta[] = [
     period: true,
   },
   {
+    key: 'branch_profit',
+    question: 'Bu ay hangi şube ne kadar kâr etti?',
+    description: 'Şube şube tahmini kâr: ciro, gider ve maliyet, kâr, marj ve önceki döneme göre fark; zarar eden şubeler ve eksik veriler belirtilir. Dönem verilmezse bu ay.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'profit_why',
+    question: 'Bu ay kâr neden değişti?',
+    description: 'Tahmini kârın önceki döneme göre neden arttığı ya da düştüğü: ciro, gider, sabit maliyet ve personel maliyetinin etkisi; en çok değişen gider türleri. Dönem verilmezse bu ay.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
     key: 'find_sale',
     question: 'Numarası verilen fiş ya da adisyon',
     description: 'Fiş/adisyon numarasıyla tek satış kaydını bulur (şube, tarih, tutar, durum); yalnız satışını görebildiğiniz şubelerde arar.',
@@ -553,9 +577,10 @@ const FOLLOW_UPS: Record<string, string[]> = {
   working_now: ['late_today', 'tomorrow_shifts', 'staffing_gaps'],
   overdue_invoices: ['expenses_month', 'revenue_today'],
   expenses_month: ['overdue_invoices', 'revenue_week'],
-  revenue_yesterday: ['revenue_today', 'revenue_week'],
-  revenue_week: ['revenue_today', 'revenue_yesterday'],
-  revenue_period: ['branch_change', 'sales_by_category', 'busiest_hours'],
+  revenue_yesterday: ['revenue_today', 'revenue_week', 'revenue_why'],
+  revenue_week: ['revenue_why', 'revenue_today', 'revenue_yesterday'],
+  revenue_why: ['discounts', 'cancellations', 'busiest_hours'],
+  revenue_period: ['revenue_why', 'branch_change', 'sales_by_category', 'busiest_hours'],
   sales_by_category: ['busiest_hours', 'staff_sales', 'branch_change'],
   busiest_hours: ['sales_by_category', 'staff_sales'],
   cancellations: ['sales_by_category', 'critical_stock'],
@@ -584,7 +609,9 @@ const FOLLOW_UPS: Record<string, string[]> = {
   staff_purchases: ['critical_stock', 'menu_suggestions'],
   staff_breaks: ['late_today', 'working_now'],
   income_expense: ['net_profit', 'expenses_month'],
-  net_profit: ['income_expense', 'expenses_month'],
+  net_profit: ['profit_why', 'branch_profit', 'expenses_month'],
+  branch_profit: ['profit_why', 'branch_change', 'income_expense'],
+  profit_why: ['revenue_why', 'income_expense', 'expenses_month'],
 };
 
 /** Preserve priority order without suggesting a disabled module or a tool

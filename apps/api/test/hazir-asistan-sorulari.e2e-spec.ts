@@ -314,6 +314,49 @@ describe('hazır asistan soruları ve veri araçları', () => {
       expect((await ask('Bu yıl gün gün satış')).content).toContain('en fazla 92 günlük');
     });
 
+    it('ciro farkının nedeni panelin "Ciro neden değişti?" hesabıyla aynıdır', async () => {
+      const a = await ask('Ciro neden değişti?');
+      expect(a.intent).toBe('revenue_why');
+      const w = await panel('/sales/why', { ...SEVEN, compare: 'week' });
+      const r = w.result;
+      const plus = (n: number) => (n > 0 ? '+' : '') + tl(n);
+      expect(r.diff).toBe(r.split.receipts + r.split.basket + r.split.returns);
+      expect(a.content).toContain(`Son 7 gün (15 Aralık 2026 – 21 Aralık 2026): Net ciro ${tl(r.after.net)}. Karşılaştırılan dönemde (8 Aralık 2026 – 14 Aralık 2026, aynı saate kadar) ${tl(r.before.net)} idi, ${tl(r.diff)} arttı`);
+      expect(a.content).toContain(`Fiş sayısı ${r.before.receipts} iken ${r.after.receipts} oldu; ciroya etkisi ${plus(r.split.receipts)}.`);
+      expect(a.table.columns).toEqual(['Neden', 'Önce', 'Şimdi', 'Fark']);
+      const top = r.products.items.find((x: any) => x.diff > 0);
+      expect(a.content).toContain(`En çok artan ürün ${top.name} (${plus(top.diff)}).`);
+      expect(a.table.rows).toContainEqual([`Ürün: ${top.name}`, tl(top.before), tl(top.after), plus(top.diff)]);
+      expect(a.table.rows).toContainEqual(['Şube: Kadıköy', tl(0), tl(52_000), plus(52_000)]);
+      expect(a.sources).toHaveLength(1);
+      // Aylık soru geçen ayın aynı günleriyle; toplamlar şube raporundaki gibidir.
+      const month = await ask('Bu ay ciro neden arttı?');
+      const [now, before] = [await panel('/sales-reports/branches', DECEMBER), await panel('/sales-reports/branches', NOVEMBER)];
+      expect(month.content).toContain(`Net ciro ${tl(now.totals.net)}. Karşılaştırılan dönemde (1 Kasım 2026 – 21 Kasım 2026, aynı saate kadar) ${tl(before.totals.net)} idi`);
+      // Yalnız izinli şube; adı yazılan şube de süzülür.
+      const own = await ask('Ciro neden değişti?', narrow);
+      expect(own.content).not.toContain('şube Kadıköy');
+      expect(JSON.stringify(own.table)).not.toContain('Kadıköy');
+      expect((await ask("Kadıköy'ün cirosu neden arttı")).content).toContain(`Net ciro ${tl(52_000)}. Karşılaştırılan dönemde (8 Aralık 2026 – 14 Aralık 2026, aynı saate kadar) satış olmadığı için`);
+      expect((await ask('Ciro neden değişti?', bare)).table ?? null).toBeNull();
+    });
+
+    it('ciro yanıtının ardından yazılan kısa "neden" aynı dönem ve şubeyle, kredisiz yanıtlanır', async () => {
+      const first = (await api().post('/ai/ask').send({ text: 'Kadıköy geçen hafta ciro ne kadar?' }).expect(200)).body;
+      const conversationId = first.conversation?.id ?? first.conversationId;
+      expect(conversationId).toBeTruthy();
+      const next = (await api().post('/ai/ask').send({ text: 'Peki neden arttı?', conversationId }).expect(200)).body;
+      expect(next.credits).toBe(0);
+      const a = next.messages.at(-1);
+      expect(a.intent).toBe('revenue_why');
+      expect(a.content).toContain('Kadıköy');
+      expect(a.content).toContain('Geçen hafta (14 Aralık 2026 – 20 Aralık 2026)');
+      // Önceki yanıt ciro değilse kısa soru bu hesaba gitmez.
+      const other = (await api().post('/ai/ask').send({ text: 'Bugün satış yapmayan şubeler hangileri?' }).expect(200)).body;
+      const free = await api().post('/ai/ask').send({ text: 'neden?', conversationId: other.conversation?.id ?? other.conversationId });
+      expect(free.body.messages?.at(-1)?.intent).not.toBe('revenue_why');
+    });
+
     it('geçen haftanın en çok satanları satış sayıları raporundadır', async () => {
       const a = await ask('geçen hafta en çok satan');
       expect(a.intent).toBe('top_products');

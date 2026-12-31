@@ -781,6 +781,9 @@ const sozluk: Record<string, string> = {
   "Giderin ciroya oranı (%)": "Gastos sobre ingresos (%)",
   "Açıklama yok": "Sin descripción",
   "Açıklamalar": "Descripciones",
+  "Önceki dönem kârı (TL)": "Beneficio del período anterior (TL)",
+  "Önceki dönem notu": "Nota del periodo anterior",
+  "Kira gibi aylık maliyetler dönemlerden yalnız birine düşmüş olabilir; günlere yayarak yeniden bakın": "Los costes mensuales, como el alquiler, pueden caer solo en uno de los periodos; repártalos por días y vuelva a mirar",
 };
 
 export default sozluk;

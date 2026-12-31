@@ -33,6 +33,9 @@ Yetenek bayrağı yoktur: bir soru `presets` içindeyse sunucu destekler ve kiş
 | `branch_basket` | Şubeler | Bu ay ve önceki dönem | `SALES_VIEW` | `branches` |
 | `branch_no_sales` | Şubeler | Bugün | `SALES_VIEW` | `branches` |
 | `branch_list` | Şubeler | Bu ay | `SALES_VIEW` | `branches` |
+| `revenue_why` | Satış | Son 7 gün, birkaç aya kadar | `SALES_VIEW` | `/sales/why` ([sözleşme](ciro-neden-degisti.md)) |
+| `profit_why` | Finans | Bu ay, birkaç aya kadar; bugün hariç | `FINANCE_VIEW` | `/finance/reports/profit-why` ([sözleşme](kar-neden-degisti.md)) |
+| `branch_profit` | Finans | Bu ay, birkaç aya kadar; bugün hariç | `FINANCE_VIEW` | `/finance/reports/profit?groupBy=branch` ([sözleşme](sube-kari.md)) |
 | `daily_sales` | Satış | Son 7 gün, en çok 92 gün | `SALES_VIEW` | `ledger` |
 | `top_products` | Satış | Geçen hafta | `SALES_VIEW` | `sell-counts` |
 | `option_sales` | Satış | Bu ay | `SALES_VIEW` | `option-sales` |
