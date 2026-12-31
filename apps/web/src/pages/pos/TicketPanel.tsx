@@ -383,6 +383,8 @@ export function TicketPanel({
       </Box>}
 
       <Box sx={{ flex: 1, minHeight: { xs: 120, md: 128 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', mx: 'calc(-1 * var(--pad))' }}>
+        {/* Listenin başında: kısa ekranda da kaydırmadan görünür. */}
+        {!!round && onRepeatRound && !locked && !settled && selectedTab !== 'basket' && <RepeatRound text={round} disabled={busy} onRepeat={onRepeatRound} />}
         {shown.length ? (
           <TicketLines
             currency={currency}
@@ -401,7 +403,6 @@ export function TicketPanel({
             </Box>
           </Box>
         )}
-        {!!round && onRepeatRound && !locked && !settled && selectedTab !== 'basket' && <RepeatRound text={round} disabled={busy} onRepeat={onRepeatRound} />}
         {!!ticket?.removed?.length && <RemovedList currency={currency} removed={ticket.removed} />}
         {ticket?.ticketNote && (
           <Box role="note" aria-label={t('Adisyon notu', 'Ticket note')} sx={{ px: 'var(--pad)', py: 1.5, borderTop: `1px solid ${ds.line}`, color: ds.ink2, fontSize: 15, whiteSpace: 'pre-wrap' }}>
