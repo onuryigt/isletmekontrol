@@ -10,6 +10,7 @@ import request from 'supertest';
 import { OwnKeysService } from '../src/ai/own-key/own-keys.service';
 import { OwnKeyError, type HttpRequest, type HttpResponse } from '../src/ai/own-key/providers';
 import { AI_PROVIDER, PlatformAiProvider } from '../src/ai/provider';
+import { choiceReply, withChoice } from './asistan-secim-kit';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const PLATFORM_KEY = 'sk-ant-api03-PLATFORMTESTANAHTARI9876';
@@ -34,6 +35,8 @@ describe('u-ai: platform sağlayıcısı, kaynak gösterimi, kendi anahtar tavan
   let staffToken: string;
   let platform: PlatformAiProvider;
   const platformCalls: HttpRequest[] = [];
+  /** Rapor seçme adımının yanıtı; çoğu test yalnız asıl yanıta bakar. */
+  let choice = () => choiceReply();
   let platformReply: (r: HttpRequest) => HttpResponse | Promise<HttpResponse> = () => claudeReply('Tamam.', 10, 10);
   const ownCalls: HttpRequest[] = [];
   let ownReply: (r: HttpRequest) => HttpResponse = () => ({ status: 200, json: { id: 'claude-opus-5-5' } });
@@ -60,15 +63,15 @@ describe('u-ai: platform sağlayıcısı, kaynak gösterimi, kendi anahtar tavan
       }
     }
     platform = app.get(AI_PROVIDER);
-    platform.transport = async (r) => {
+    platform.transport = withChoice(async (r) => {
       platformCalls.push(r);
       return platformReply(r);
-    };
+    }, () => choice());
     const own = app.get(OwnKeysService);
-    own.transport = async (r) => {
+    own.transport = withChoice(async (r) => {
       ownCalls.push(r);
       return ownReply(r);
-    };
+    });
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
     A = await signup(app, 'Platform Kafe');
@@ -126,6 +129,18 @@ describe('u-ai: platform sağlayıcısı, kaynak gösterimi, kendi anahtar tavan
     const usage = await db.query("SELECT amount, unique_key FROM ai_credit_entries WHERE account_id = $1 AND kind = 'USAGE'", [A.accountId]);
     expect(usage.rows).toHaveLength(1);
     expect(usage.rows[0].amount).toBe(-13);
+  });
+
+  it('rapor seçme adımının birimleri yanıtla birlikte tek harekette düşer', async () => {
+    const entries = async () => (await db.query("SELECT amount FROM ai_credit_entries WHERE account_id=$1 AND kind='USAGE'", [A.accountId])).rows;
+    const before = (await entries()).length;
+    platformReply = () => claudeReply('Yanıt.', 4000, 400);
+    choice = () => choiceReply([], 4000, 400);
+    const res = await api(A).post('/ai/ask').send({ text: 'Bu ay sence nasıl geçer?' }).expect(200);
+    choice = () => choiceReply();
+    expect(res.body.credits).toBe(26);
+    expect(await entries()).toHaveLength(before + 1);
+    expect(res.body.balance.reserved).toBe(0);
   });
 
   it('sağlayıcı hatası ve zaman aşımında kredi geri bırakılır; konuşmaya yazılmaz', async () => {

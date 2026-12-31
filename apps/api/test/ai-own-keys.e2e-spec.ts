@@ -12,6 +12,7 @@ import request from 'supertest';
 
 import type { HttpRequest, HttpResponse } from '../src/ai/own-key/providers';
 import { OwnKeysService } from '../src/ai/own-key/own-keys.service';
+import { withChoice } from './asistan-secim-kit';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const KEY = 'sk-ant-api03-GIZLIANAHTARGIZLIANAHTAR9Z8Y';
@@ -37,10 +38,10 @@ describe('kendi yapay zekâ anahtarı', () => {
     A = await signup(app, 'Anahtar Kafe');
     B = await signup(app, 'Başka Kafe');
     keys = app.get(OwnKeysService);
-    keys.transport = async (r) => {
+    keys.transport = withChoice(async (r) => {
       calls.push(r);
       return reply(r);
-    };
+    });
     const roles = await api(A).get('/roles').expect(200);
     const role = roles.body.find((r: any) => r.name === 'Personel');
     const inv = await api(A).post('/invitations').send({ email: uniqueEmail('anahtar'), roleId: role.id, units: [{ branchId: A.branchId }] }).expect(201);
@@ -140,7 +141,8 @@ describe('kendi yapay zekâ anahtarı', () => {
     expect((post.body as any).model).toBe('claude-opus-5-5');
 
     const list = (await api(A).get('/ai/own-keys').expect(200)).body;
-    expect(list.providers[0]).toMatchObject({ requestCount: 1, inputUnits: 120, outputUnits: 8, errorCount: 0 });
+    // Serbest soru iki istektir: rapor seçimi ve yanıt.
+    expect(list.providers[0]).toMatchObject({ requestCount: 2, inputUnits: 120, outputUnits: 8, errorCount: 0 });
     expect(list.providers[0].lastUsedAt).toBeTruthy();
   });
 
