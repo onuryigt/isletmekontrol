@@ -16,6 +16,13 @@ const items = [
 describe('bildirimler', () => {
   it('bildirim türüne göre doğru ekranı açar', () => {
     expect(notificationTarget({ kind: 'LEAVE_REQUESTED', entityType: 'LEAVE' }, 'panel')).toBe('/panel/izinler');
+    // Şikâyet ve memnun kalmayan misafir haberi ilgili kaydı açar; tanınmayan bağlantı yalnız listeyi.
+    const uuid = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const to = (link: string | null, variant: 'panel' | 'staff' = 'panel') => notificationTarget({ kind: 'POS_COMPLAINT_GUEST', entityType: 'POS_TICKET', link }, variant);
+    for (const link of [`/panel/satis-ekrani/sikayetler?tab=ESCALATED&id=${uuid}`, `/panel/satis-ekrani/sikayetler?sube=${uuid}&id=${uuid}`, `/panel/satis-ekrani/paket/rapor?sube=${uuid}`]) expect(to(link)).toBe(link);
+    expect(to('https://kotu.example/panel/satis-ekrani/sikayetler')).toBe('/panel/satis-ekrani/sikayetler');
+    expect(to(null)).toBe('/panel/satis-ekrani/sikayetler');
+    expect(to(`/panel/satis-ekrani/paket/rapor?sube=${uuid}`, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'ACCESS_REQUEST', entityType: 'MEMBER', entityId: 'aaaaaaaa-0000-4000-8000-000000000001' }, 'panel')).toBe(
       '/panel/kisiler/aaaaaaaa-0000-4000-8000-000000000001',
     );
