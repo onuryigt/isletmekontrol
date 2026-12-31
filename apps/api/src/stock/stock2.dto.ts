@@ -156,6 +156,13 @@ export class CostQueryDto extends PriceTargetDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+/** Zamdan etkilenen ürünler: kaç gün öncesinin alış fiyatıyla kıyaslanacağı. */
+export class PriceRiseQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @IsIn([7, 30, 90, 180]) days?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @IsIn([1, 10, 25, 50, 100, 250, 500, 1000]) roundTo?: number;
+}
+
 export class RecalculateDto {
   @IsUUID() businessId!: string;
   @IsOptional() @IsUUID() recipeId?: string;

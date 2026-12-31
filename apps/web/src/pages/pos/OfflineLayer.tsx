@@ -17,7 +17,7 @@ import { usePosBarHeight } from './usePosBarHeight';
 import { pinErrorText } from './PinScreen';
 import { useLanguage } from './terminalLanguage';
 import { posPhrase } from '../../lib/posPhrases';
-import { fillWords } from './terminalWords';
+import { fillWords } from './terminalDictionary';
 
 type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' | 'panel'; sticky?: true; words?: { tr: string; en: string; vars: Record<string, string> } };
 

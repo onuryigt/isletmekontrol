@@ -106,6 +106,7 @@ import { SalesIngestController, SalesIngestService } from './sales/ingest';
 import { SalesController, SalesSourcesController } from './sales/sales.controller';
 import { SaleAlertsController } from './sales/sale-alerts.controller';
 import { SaleAlertsService } from './sales/sale-alerts.service';
+import { RevenueWhyService } from './sales/revenue-why.service';
 import { SalesReportsService } from './sales/sales-reports.service';
 import { SalesDepthAdminService } from './sales/sales-depth-admin.service';
 import { SalesDepthController, SalesReportGroupsController } from './sales/sales-depth.controller';
@@ -222,6 +223,7 @@ import { DownloadStorage } from './downloads/download-storage';
     NoticesScheduler,
     BonusService,
     SalesSourcesService,
+    RevenueWhyService,
     SalesReportsService,
     SalesDepthService,
     SalesDepthAdminService,

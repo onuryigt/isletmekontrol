@@ -118,6 +118,9 @@ export function MovementTable({ items, showProduct = true, showBranch = false }:
   );
 }
 
+/** Adresteki bozuk bir an yok sayılır: süzgeç uygulanmaz, sayfa açılır. */
+const instant = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? v : null);
+
 export function StockMovementsPage() {
   const scope = useStockScope();
   const { range, setRange, error: rangeError, today } = useUrlRange('last30');
@@ -127,8 +130,8 @@ export function StockMovementsPage() {
   // Sayım farkından gelince yalnız o malzemenin kayıtları.
   const [productId, setProductId] = useUrlParam('urun');
   const [params, setParams] = useSearchParams();
-  const writtenFrom = params.get('yazbas');
-  const writtenTo = params.get('yazbit');
+  const writtenFrom = instant(params.get('yazbas'));
+  const writtenTo = instant(params.get('yazbit'));
   const clearWritten = () => setParams((prev) => new URLSearchParams([...prev].filter(([k]) => !['yazbas', 'yazbit', 'sayfa'].includes(k))), { replace: true });
   const [page, setPage] = usePage();
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);

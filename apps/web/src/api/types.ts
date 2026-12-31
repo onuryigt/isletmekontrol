@@ -2216,7 +2216,8 @@ export type AttentionKind =
   | 'POS_STALE'
   | 'HANDOVER_OPEN'
   | 'SALE_CANCELLED'
-  | 'RECIPE_UNIT';
+  | 'RECIPE_UNIT'
+  | 'COST_RISE';
 
 /** Uyarının dayandığı fiş ya da adisyon (yalnız `detail=true`). Tutar kendi para biriminde, kuruş. */
 export interface AttentionReceipt {

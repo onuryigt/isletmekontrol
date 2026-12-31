@@ -1,3 +1,4 @@
+import './terminalWords';   // sözlük sayfayla gelir: dil internet kesikken de çalışır
 import { samePerson, sameSession } from '../../lib/sessionClock';
 import { Alert, Box, Button, Paper, Snackbar, Stack, Typography } from '@mui/material';
 import { ApiError } from '../../api/client';

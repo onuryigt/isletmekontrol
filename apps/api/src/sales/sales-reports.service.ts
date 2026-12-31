@@ -94,13 +94,13 @@ export interface Totals {
 
 const tl = (kurus: number) => Math.round(kurus) / 100;
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
-const LOCAL = Prisma.sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
+export const LOCAL = Prisma.sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
 /** D1b: ciroya giren tutar — fiş toplamından ciro dışı satırlar (satış ekranının ciro dışı kategorisi) düşülür. */
-const REVENUE = Prisma.sql`(s.total - s.non_revenue_total)`;
-const SIGNED = Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE} END)`;
-const DONE = Prisma.sql`s.status = 'COMPLETED'`;
-const ITEM_REVENUE = Prisma.sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
-const ITEM_SIGNED = (col: Prisma.Sql) => Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -${col} ELSE ${col} END)`;
+export const REVENUE = Prisma.sql`(s.total - s.non_revenue_total)`;
+export const SIGNED = Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE} END)`;
+export const DONE = Prisma.sql`s.status = 'COMPLETED'`;
+export const ITEM_REVENUE = Prisma.sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
+export const ITEM_SIGNED = (col: Prisma.Sql) => Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -${col} ELSE ${col} END)`;
 /** Garson bilgisi gelmemiş fişlerin satırı. */
 export const NO_STAFF = 'Garson bilgisi yok';
 const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
@@ -140,7 +140,7 @@ function change(now: number, before: number): number | null {
   return Math.round(((now - before) / Math.abs(before)) * 1000) / 10;
 }
 
-function shiftPeriod(p: ReportPeriod, compare: 'previous' | 'lastYear') {
+export function shiftPeriod(p: ReportPeriod, compare: 'previous' | 'lastYear') {
   if (compare === 'previous') {
     const len = p.end.getTime() - p.start.getTime();
     const days = Math.round((p.lastDay.getTime() - p.firstDay.getTime()) / DAY) + 1;

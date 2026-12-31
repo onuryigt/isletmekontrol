@@ -1,3 +1,4 @@
+import '../terminalWords';   // mutfak ekranı tek başına açılır, kasa sözlüğünü kendi getirir
 import { errorCode } from '../../../lib/posTicketOps';
 import { PreparationList } from './PreparationList';
 import { ScreenLogo } from '../ScreenLogo';

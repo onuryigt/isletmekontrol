@@ -26,7 +26,8 @@ import { type CostLookup, profitOf, recipeCost, suggestPrice, unitCostOf } from 
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
 import { extraCostsOf, recipeSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleTaxRates, toShape } from './stock-recipe-data';
-import { CostDetailQueryDto, CostQueryDto, CostRecordDto, ReasonDto, RecalculateDto } from './stock2.dto';
+import { CostDetailQueryDto, CostQueryDto, CostRecordDto, PriceRiseQueryDto, ReasonDto, RecalculateDto } from './stock2.dto';
+import { priceRises } from './stock-price-rises';
 import { lockProducts } from './stock-locks';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -345,6 +346,24 @@ export class StockCostsService {
       { header: t(lang, 'Eşiği aşan maliyet artışı'), value: (r) => (r.costJump ? t(lang, 'Evet') : '') },
     ];
     return exportFile(`birim-maliyetler`, 'Birim maliyetler', q.format, columns, rows, { businessId: q.businessId }, lang);
+  }
+
+  /** Alış fiyatı arttığı için kârı düşen menü ürünleri. */
+  priceRises(access: Access, q: PriceRiseQueryDto) {
+    requireAny(access, COST_READERS);
+    return this.db.run(access, async (tx) => {
+      await assertSeesBusiness(tx, access, q.businessId, COST_READERS);
+      const today = stockReportDay(await visibleBranches(tx, access, COST_READERS, { businessId: q.businessId }));
+      const canDraft = access.coversBusiness('POS_MANAGE', q.businessId);
+      const r = await priceRises(tx, q.businessId, today, q.days ?? 30, q.roundTo);
+      return {
+        ...r,
+        // Taslağı göremeyen, içindeki fiyatı da görmez.
+        items: canDraft ? r.items : r.items.map((i) => ({ ...i, draftPrice: null })),
+        /** Önerilen fiyatı fiyat versiyonu taslağına yazabilir mi. */
+        canDraft,
+      };
+    });
   }
 
   /** Reçetenin maliyet dökümü: satır ve opsiyon maliyetleri, geçmiş. */

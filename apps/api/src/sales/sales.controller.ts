@@ -4,8 +4,9 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { CreateKeyDto, CreateSourceDto, FileRowsDto, SalesExportQueryDto, SalesListExportQueryDto, SalesListQueryDto, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto, UpdateSourceDto } from './dto';
+import { RevenueWhyQueryDto, CreateKeyDto, CreateSourceDto, FileRowsDto, SalesExportQueryDto, SalesListExportQueryDto, SalesListQueryDto, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto, UpdateSourceDto } from './dto';
 import { FIELD_LABEL, MAPPING_FIELDS } from './mapping';
+import { RevenueWhyService } from './revenue-why.service';
 import { SalesReportsService } from './sales-reports.service';
 import { SalesSourcesService } from './sources.service';
 import { requestLanguage } from '../i18n/language';
@@ -81,6 +82,7 @@ export class SalesSourcesController {
 @RequirePermission('SALES_VIEW')
 export class SalesController {
   constructor(
+    private readonly why: RevenueWhyService,
     private readonly reports: SalesReportsService,
     private readonly audit: AuditService,
   ) {}
@@ -88,6 +90,12 @@ export class SalesController {
   @Get('summary')
   summary(@CurrentAccess() access: Access, @Query() q: SalesSummaryQueryDto) {
     return q.byCurrency ? this.reports.summaryByCurrency(access, q) : this.reports.summary(access, q);
+  }
+
+  /** Ciro neden değişti: iki dönemin farkı, nedenlerine ayrılmış. */
+  @Get('why')
+  whyRevenue(@CurrentAccess() access: Access, @Query() q: RevenueWhyQueryDto) {
+    return this.why.why(access, q);
   }
 
   /** Yoğunluk (gün × saat), garson, KDV ve indirim kırılımları. */

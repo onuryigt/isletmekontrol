@@ -32,6 +32,7 @@ import {
   PreviewRecipeDto,
   PriceTargetDto,
   ReasonDto,
+  PriceRiseQueryDto,
   RecalculateDto,
   RecipeQueryDto,
   SaleProductQueryDto,
@@ -161,6 +162,11 @@ export class Stock2Controller {
   @Get('costs/export')
   async costExport(@CurrentAccess() access: Access, @Query() q: CostQueryDto, @Res() res: Response) {
     await this.send(access, res, 'stock-costs', await this.costs.export(access, q, await requestLanguage()));
+  }
+
+  @Get('costs/price-rises')
+  costPriceRises(@CurrentAccess() access: Access, @Query() q: PriceRiseQueryDto) {
+    return this.costs.priceRises(access, q);
   }
 
   @Post('costs/recalculate')
