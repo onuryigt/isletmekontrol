@@ -31,6 +31,13 @@ describe('Asistanın isteğe bağlı ekran ipucu', () => {
     },
   );
 
+  it('stok için fiş ve reçete denetimini aynı rehberden getirir', () => {
+    const guide = assistantGuide('Stok neden düşmedi?', allowed(), '/panel/stok/satis-dusumu');
+    expect(guide?.to).toBeNull();
+    expect(guide?.hint).toMatch(/fiş listesi/i);
+    expect(guide?.hint).toMatch(/reçetesi/i);
+  });
+
   it('aynı sayfada seçimleri değiştirecek bağlantı vermez', () => {
     const here = '/panel/satis-ekrani/kurulum?sube=a&adim=ekip';
     expect(assistantGuide('Menümü nasıl yüklerim?', allowed(), here)).toMatchObject({ to: null, title: 'Menü ve fiyatlar' });
