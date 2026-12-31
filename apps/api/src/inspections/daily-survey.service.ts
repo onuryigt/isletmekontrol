@@ -228,12 +228,13 @@ export class DailySurveyService {
           (answers.get(key) ?? answers.set(key, []).get(key)!).push({ day: r.day.toISOString().slice(0, 10), at: r.createdAt, membershipId: r.membershipId, personName: r.personName, yes: a.yes, reason: a.reason });
         }
       }
-      // Yeniden açılan eski görev, sonra açılıp bitenden önce gelir: ikinci görev zaten açılamaz.
+      // Açık olan önce gelir (yeniden açılan eski görev de); hepsi bittiyse son bitirilen.
+      const doneAt = (x: (typeof links)[number]['task']) => (x.completedAt ?? x.createdAt).getTime();
       const taskOf = new Map<string, (typeof links)[number]['task']>();
       for (const l of links) {
         const key = `${l.formId}|${l.branchId}|${l.questionId}`;
         const have = taskOf.get(key);
-        if (!have || (have.status === 'DONE' && l.task.status !== 'DONE')) taskOf.set(key, l.task);
+        if (!have || (have.status === 'DONE' && (l.task.status !== 'DONE' || doneAt(l.task) > doneAt(have)))) taskOf.set(key, l.task);
       }
       const names = await memberNames(tx, links.map((l) => l.task.assigneeId));
       const items = forms.flatMap((f) =>

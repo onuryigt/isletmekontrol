@@ -12,6 +12,7 @@
 | `risk.faster` | Bu ürün için kayıtlı fiyatı olan, daha erken getiren tedarikçi. Bitmeden getirenlerin ucuzu, yoksa en erken getiren. `unitPrice` maliyet yetkisi yoksa `null` |
 | `risk.warehouse` | Boşluğu kapatacak fazlası olan başka şubenin deposu ve verebileceği miktar; o depodan onaylanıp gitmemiş talepler düşülür |
 | `risk.transfer` | Bu şubeye yoldaki sevkiyat |
+| `risk.requested` | Öteki şubeden onaylanmış, yola çıkmamış kendi talebi: miktar ve belge numaraları (`nos`) |
 
 **Hesap**
 - Şubenin eldeki stoğundan onaylı ürün talepleri düşülür; gün gün ortalama kullanım çıkarılır, günü belli siparişler (tedarikçisinin gecikmesiyle) eklenir. Mal geldiği gün kullanılabilir sayılır.

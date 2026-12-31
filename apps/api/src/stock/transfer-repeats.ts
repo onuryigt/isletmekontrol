@@ -1,7 +1,8 @@
 /**
  * Sevkiyatta tekrar eden eksik ve hasar: aynı ürün aynı depodan aynı şubeye
  * giderken kaç sevkiyatın kaçında eksik ya da hasarlı geldi. Öteki şubelere
- * giden sevkiyatlar sorunun gönderende mi yolda mı olduğunu gösterir.
+ * giden sevkiyatlar sorunun gönderende mi yolda mı olduğunu gösterir. Sorunsuz
+ * satırlar tek tek okunmaz, veritabanında sayılır.
  */
 export interface ReceivedLine {
   transferId: string;
@@ -18,6 +19,17 @@ export interface ReceivedLine {
   loss: number | null;
   /** Teslim alanın seçtiği neden. */
   reason?: string | null;
+}
+
+/** Bir ürünün bir depodan bir şubeye giden bütün sevkiyatları; `shown*` seçili süzgece girenler. */
+export interface RouteTotal {
+  productId: string;
+  sourceWarehouseId: string;
+  sourceBranchId: string;
+  targetBranchId: string;
+  shipments: number;
+  shownShipments: number;
+  shownSent: number;
 }
 
 export type Origin =
@@ -54,8 +66,8 @@ function mostly(reasons: (string | null | undefined)[]): string | null {
   return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
 }
 
-/** `shown`: ekranda seçili süzgece giren yön; öteki yönler yalnız kıyasa girer. */
-export function transferRepeats(lines: ReceivedLine[], shown: (l: ReceivedLine) => boolean = () => true): TransferRepeat[] {
+/** `lines`: yalnız eksik ya da hasarlı satırlar. `shown`: ekranda seçili süzgece giren sevkiyat; ötekiler yalnız kıyasa girer. */
+export function transferRepeats(lines: ReceivedLine[], totals: RouteTotal[], shown: (l: ReceivedLine) => boolean = () => true): TransferRepeat[] {
   // Bir ürün aynı sevkiyatta iki satırda (iki parti) olabilir: tek sevkiyat sayılır.
   const ships = new Map<string, ReceivedLine & { show: boolean }>();
   for (const l of lines) {
@@ -70,35 +82,40 @@ export function transferRepeats(lines: ReceivedLine[], shown: (l: ReceivedLine) 
     const targets = bySource.get(k) ?? bySource.set(k, new Map()).get(k)!;
     (targets.get(s.targetBranchId) ?? targets.set(s.targetBranchId, []).get(s.targetBranchId)!).push(s);
   }
-  const isBad = (s: ReceivedLine) => s.short > 0 || s.damaged > 0;
+  const routes = new Map<string, RouteTotal[]>();
+  for (const r of totals) {
+    const k = `${r.productId}|${r.sourceWarehouseId}`;
+    (routes.get(k) ?? routes.set(k, []).get(k)!).push(r);
+  }
   const out: TransferRepeat[] = [];
-  for (const targets of bySource.values()) {
+  for (const [key, targets] of bySource) {
     for (const [target, all] of targets) {
       // Depo süzgecinde şubenin başka deposuna gelenler ne listelenir ne sayılır.
-      const list = all.filter((s) => s.show);
-      const bad = list.filter(isBad);
+      const bad = all.filter((s) => s.show);
       if (bad.length < 2) continue;
+      const mine = routes.get(key)?.find((r) => r.targetBranchId === target);
+      if (!mine) continue;
       // Aynı şubenin depoları arasındaki aktarım "öteki şube" değildir.
-      const rest = [...targets].filter(([t]) => t !== target).flatMap(([, l]) => l).filter((s) => s.targetBranchId !== s.sourceBranchId);
-      const others = { shipments: rest.length, badShipments: rest.filter(isBad).length };
-      const rate = bad.length / list.length;
+      const rest = routes.get(key)!.filter((r) => r.targetBranchId !== target && r.targetBranchId !== r.sourceBranchId);
+      const others = { shipments: rest.reduce((n, r) => n + r.shipments, 0), badShipments: rest.reduce((n, r) => n + (targets.get(r.targetBranchId)?.length ?? 0), 0) };
+      const rate = bad.length / mine.shownShipments;
       // İki sevkiyattan azına bakıp taraf söylenmez.
       const origin: Origin | null = others.shipments < 2 ? null : others.badShipments / others.shipments >= rate / 2 ? 'SOURCE' : others.badShipments === 0 ? 'ROUTE' : null;
       // Satırlar yeniden eskiye gelir: aynı günde ilk olan en yenisidir.
       const last = bad.reduce((a, b) => (b.day > a.day ? b : a));
-      const sum = (f: (s: ReceivedLine) => number, of: ReceivedLine[] = list) => r4(of.reduce((n, s) => n + f(s), 0));
+      const sum = (f: (s: ReceivedLine) => number) => r4(bad.reduce((n, s) => n + f(s), 0));
       out.push({
         productId: last.productId,
         sourceWarehouseId: last.sourceWarehouseId,
         targetBranchId: target,
-        shipments: list.length,
+        shipments: mine.shownShipments,
         badShipments: bad.length,
-        shortShipments: list.filter((s) => s.short > 0).length,
-        damagedShipments: list.filter((s) => s.damaged > 0).length,
-        sent: sum((s) => s.sent),
+        shortShipments: bad.filter((s) => s.short > 0).length,
+        damagedShipments: bad.filter((s) => s.damaged > 0).length,
+        sent: r4(mine.shownSent),
         short: sum((s) => s.short),
         damaged: sum((s) => s.damaged),
-        loss: bad.some((s) => s.loss === null) ? null : Math.round(sum((s) => s.loss!, bad)),
+        loss: bad.some((s) => s.loss === null) ? null : Math.round(sum((s) => s.loss!)),
         reason: mostly(bad.map((s) => s.reason)),
         lastDay: last.day,
         lastTransferId: last.transferId,

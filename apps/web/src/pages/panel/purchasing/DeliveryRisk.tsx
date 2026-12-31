@@ -78,7 +78,8 @@ export function DeliveryRisk({ item: i, target, supplierId, canOrder, onSupplier
           {r.transfer.plannedDate ? t('Bu şubeye {miktar} sevkiyat bekleniyor: {zaman}.', { miktar: qty(r.transfer.quantity), zaman: fmtDateTime(r.transfer.plannedDate) }) : t('Bu şubeye {miktar} sevkiyat bekleniyor.', { miktar: qty(r.transfer.quantity) })}
         </Typography>
       )}
-      {!r.faster && !i.alternative && !r.warehouse && !r.transfer && <Typography variant="body2">{t('Daha erken getiren tedarikçi ya da fazlası olan başka şube bulunamadı.')}</Typography>}
+      {r.requested && <Typography variant="body2">{t('Öteki şubeden onaylanmış talebiniz var ({talepler}): {miktar} gönderilecek, günü belli değil.', { talepler: r.requested.nos.join(', '), miktar: qty(r.requested.quantity) })}</Typography>}
+      {!r.faster && !i.alternative && !r.warehouse && !r.transfer && !r.requested && <Typography variant="body2">{t('Daha erken getiren tedarikçi ya da fazlası olan başka şube bulunamadı.')}</Typography>}
     </Alert>
   );
 }

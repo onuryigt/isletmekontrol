@@ -29,7 +29,8 @@ export interface DriftItem {
   kind: 'HOURS' | 'ABSENT';
   weeks: number;
   offWeeks: number;
-  suggest: { start: string; end: string; minutesDelta: number } | null;
+  /** `weekday`: başlangıç gece yarısını aştıysa öteki gün. */
+  suggest: { weekday?: number; start: string; end: string; minutesDelta: number } | null;
   hasTask: boolean;
   canManage: boolean;
   /** En yeni hafta başta; saatler şubenin yerel saatiyle. */
@@ -37,8 +38,10 @@ export interface DriftItem {
 }
 
 const FIRST = 3;
-const planned = (i: DriftItem) => `${t(WEEKDAYS.find((d) => d.n === i.weekday)?.label ?? '')} ${i.start}–${i.end}`;
-const suggested = (i: DriftItem) => (i.suggest ? `${i.suggest.start}–${i.suggest.end}` : '');
+const dayName = (n: number) => t(WEEKDAYS.find((d) => d.n === n)?.label ?? '');
+const planned = (i: DriftItem) => `${dayName(i.weekday)} ${i.start}–${i.end}`;
+const moves = (i: DriftItem) => i.suggest?.weekday !== undefined && i.suggest.weekday !== i.weekday;
+const suggested = (i: DriftItem) => (i.suggest ? `${moves(i) ? `${dayName(i.suggest.weekday!)} ` : ''}${i.suggest.start}–${i.suggest.end}` : '');
 
 const says = (i: DriftItem) =>
   i.suggest
@@ -53,7 +56,7 @@ function factText(f: DriftItem['facts'][number]): string {
 }
 
 function bodyOf(i: DriftItem) {
-  return { ...(i.suggest ? { start: i.suggest.start, end: i.suggest.end } : { paused: true }), expectedStart: i.start, expectedEnd: i.end, applyToUpcoming: true };
+  return { ...(i.suggest ? { ...(moves(i) ? { weekday: i.suggest.weekday } : {}), start: i.suggest.start, end: i.suggest.end } : { paused: true }), expectedStart: i.start, expectedEnd: i.end, applyToUpcoming: true };
 }
 
 function confirmText(i: DriftItem, lost: string): string {
@@ -99,7 +102,7 @@ export function FixedShiftDrift({ branchId, membershipId }: { branchId?: string;
   const [shown, setShown] = useState(!!membershipId);
   const [chosen, setChosen] = useState<DriftItem | null>(null);
   const [notice, setNotice] = useState<{ text: string; lost: boolean } | null>(null);
-  const q = useAccountQuery<{ weeks: number; items: DriftItem[] }>('fixed-shift-drift', `/fixed-shifts/drift?${membershipId ? `membershipId=${membershipId}` : `branchId=${branchId}`}`);
+  const q = useAccountQuery<{ weeks: number; items: DriftItem[] }>('fixed-shift-drift', `/fixed-shifts/drift?${membershipId ? `membershipId=${membershipId}` : `branchId=${branchId}`}`, true, [membershipId ?? '', branchId ?? '']);
   const save = useAccountMutation(
     (api, i: DriftItem) => api.patch<FixedShiftUpdated>(`/fixed-shifts/${i.fixedShiftId}`, bodyOf(i)),
     FIXED_SHIFT_INVALIDATE,

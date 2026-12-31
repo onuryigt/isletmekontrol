@@ -77,8 +77,8 @@ describe('taleplerin paylaşımı', () => {
     // 12 + 2 + 6 = 20 kg, günde 5 kg: ikisine de 4 gün.
     expect(item).toMatchObject({ productName: 'Un', unit: 'kg', free: 12, reserved: 0, asked: 30, keep: null });
     expect(item.branches).toEqual([
-      { branchId: moda, branchName: 'Moda', quantity: 6, perDay: 2, daysNow: 1, daysAfter: 4, asked: 10, carried: 0, hidden: false, requests: [{ id: m.id, documentNo: m.documentNo, asked: 10, lines: [{ lineId: m.lines[0].id, quantity: 6 }] }] },
-      { branchId: kadikoy, branchName: 'Kadıköy', quantity: 6, perDay: 3, daysNow: 2, daysAfter: 4, asked: 20, carried: 0, hidden: false, requests: [{ id: k.id, documentNo: k.documentNo, asked: 20, lines: [{ lineId: k.lines[0].id, quantity: 6000 }] }] },
+      { branchId: moda, branchName: 'Moda', quantity: 6, perDay: 2, daysNow: 1, daysAfter: 4, asked: 10, carried: 0, packQuantity: null, hidden: false, requests: [{ id: m.id, documentNo: m.documentNo, asked: 10, lines: [{ lineId: m.lines[0].id, quantity: 6 }] }] },
+      { branchId: kadikoy, branchName: 'Kadıköy', quantity: 6, perDay: 3, daysNow: 2, daysAfter: 4, asked: 20, carried: 0, packQuantity: null, hidden: false, requests: [{ id: k.id, documentNo: k.documentNo, asked: 20, lines: [{ lineId: k.lines[0].id, quantity: 6000 }] }] },
     ]);
     // Talepten sorulunca aynı yanıt; onaylanınca payı ayrılır, kalan ötekinindir.
     expect(await share({ requestId: m.id })).toEqual([item]);
@@ -141,13 +141,15 @@ describe('taleplerin paylaşımı', () => {
     const nohut = await card('Nohut');
     await buy(depot, nohut, 20);
     const m = await ask(modaDepo, nohut, 20);
-    await ask(kadikoyDepo, nohut, 20);
+    const k = await ask(kadikoyDepo, nohut, 20);
     expect((await share(of(nohut)))[0].branches.map((b: Row) => b.quantity)).toEqual([10, 10]);
     await approve(m, 10, { deferShortage: true });
     const [item] = await share(of(nohut));
     expect(item).toMatchObject({ free: 10, reserved: 10, asked: 30 });
     expect(branch(item, kadikoy)).toMatchObject({ quantity: 10, carried: 0 });
     expect(branch(item, moda)).toMatchObject({ quantity: 0, asked: 10, carried: 10, requests: [] });
+    // Onay penceresi de bırakılanı ayrılmış saymaz: yalnız onaylanıp sevk bekleyen düşülür.
+    expect((await api().get(`${PR}/${k.id}`).expect(200)).body.lines[0]).toMatchObject({ reserved: 10, stockAfterReserved: -10 });
   });
 
   it('onaylanıp gitmemiş mal şubenin elinde sayılır', async () => {
@@ -187,6 +189,26 @@ describe('taleplerin paylaşımı', () => {
     const [item] = await share(of(yag));
     expect(item.packQuantity).toBe(6);
     expect(item.branches.map((b: Row) => b.quantity).sort((a: number, b: number) => a - b)).toEqual([6, 12]);
+  });
+
+  it('koliyle isteyen koli, adetle isteyen artan adedi alır; bir koliden az malda öneri eldekini aşmaz', async () => {
+    const box = await make('/stock/units', { name: 'Koli 24', abbreviation: 'koli24', family: 'PIECE', ratio: 24 });
+    const bardak = await card('Bardak', piece);
+    await buy(depot, bardak, 40, 0, piece);
+    const m = await ask(modaDepo, bardak, 1, box);
+    await ask(kadikoyDepo, bardak, 30, piece);
+    const [item] = await share(of(bardak));
+    expect(item.packQuantity).toBeNull();
+    expect(branch(item, moda)).toMatchObject({ quantity: 24, packQuantity: 24, requests: [{ id: m.id, lines: [{ quantity: 1 }] }] });
+    expect(branch(item, kadikoy)).toMatchObject({ quantity: 16, packQuantity: null });
+
+    const tabak = await card('Tabak', piece);
+    await buy(depot, tabak, 10, 0, piece);
+    await ask(modaDepo, tabak, 1, box);
+    const few = branch((await share(of(tabak)))[0], moda);
+    expect(few).toMatchObject({ quantity: 10, packQuantity: null });
+    expect(few.requests[0].lines[0].quantity * 24).toBeLessThanOrEqual(10);
+    expect(few.requests[0].lines[0].quantity * 24).toBeGreaterThan(9.99);
   });
 
   it('yalnız tedarik eden görür; göremediği şubenin stoğu ve hızı yazılmaz, hesaba katılmaz', async () => {

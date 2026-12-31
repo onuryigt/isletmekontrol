@@ -24,6 +24,10 @@ export interface Claim {
   stock: number;
   /** Günlük kullanım; bilinmiyorsa ya da kullanmıyorsa null. */
   perDay: number | null;
+  /** Bu depodan önceden onaylanmış; yazılmazsa hızı bilinmeyende `stock`. */
+  given?: number;
+  /** Kendi pay adımı (koliyle isteyen şube); yazılmazsa ortak adım. */
+  step?: number;
 }
 
 /** Pay adımı: koli katı, adetli üründe 1, ötekinde dağıtılan miktarın üç hanesi (12 kg için 0,1 kg). */
@@ -37,43 +41,63 @@ export function shareStep(free: number, pack: number | null, whole: boolean): nu
  * Hızı bilinen şubeler aynı güne kadar yetecek biçimde doldurulur (önce ilk
  * bitecek olan). Hızı bilinmeyen, istediği miktarın payını alır; ona önceden
  * onaylanan da payından sayılır. Kimse istediğinden çoğunu almaz, toplam
- * eldekini aşmaz.
+ * eldekini aşmaz. Adımı büyük olan (koliyle isteyen) en yakın kata yuvarlanır,
+ * artan küçük adımla isteyene gider.
  */
 export function shareOut(free: number, claims: Claim[], step: number): Map<string, number> {
   const out = new Map(claims.map((c) => [c.id, 0]));
-  const asked = claims.reduce((s, c) => s + c.asked, 0);
+  const total = (of: Claim[], f: (c: Claim) => number) => of.reduce((s, c) => s + f(c), 0);
+  const asked = total(claims, (c) => c.asked);
   if (!(free > 0) || !(asked > 0)) return out;
   if (asked <= free) return new Map(claims.map((c) => [c.id, c.asked]));
+  const stepOf = (c: Claim) => c.step ?? step;
+  const tiny = Math.min(step, ...claims.map(stepOf)) * 1e-6;
   // Hızı bilinmeyende "gün" yerine toplam isteğin oranı dolar.
   const pace = (c: Claim) => c.perDay || c.stock + c.asked || 1;
+  const givenOf = (c: Claim) => c.given ?? (c.perDay ? 0 : c.stock);
+  let high = 0;
   const fill = (group: Claim[], pool: number) => {
     const give = (c: Claim, level: number) => Math.min(c.asked, Math.max(0, level * pace(c) - c.stock));
     let low = 0;
     let top = Math.max(0, ...group.map((c) => (c.stock + c.asked) / pace(c)));
     for (let i = 0; i < 60; i++) {
       const mid = (low + top) / 2;
-      if (group.reduce((s, c) => s + give(c, mid), 0) > pool) top = mid;
+      if (total(group, (c) => give(c, mid)) > pool) top = mid;
       else low = mid;
     }
     for (const c of group) out.set(c.id, give(c, low));
     return top;
   };
-  const unknown = claims.filter((c) => !c.perDay);
-  const paced = claims.filter((c) => c.perDay);
-  const want = unknown.reduce((s, c) => s + c.asked, 0);
-  fill(unknown, (free * want) / asked);
-  const high = fill(paced, Math.min(asked - want, free - (free * want) / asked));
-  // Aşağı yuvarlanır; artan, adım adım en erken bitecek olana gider.
-  const tiny = step * 1e-6;
-  for (const c of claims) {
-    const v = out.get(c.id)!;
-    out.set(c.id, v >= c.asked - tiny ? c.asked : Math.floor((v + tiny) / step) * step);
+  const divide = (group: Claim[], pool: number) => {
+    const unknown = group.filter((c) => !c.perDay);
+    const want = total(unknown, (c) => c.asked);
+    // Önceden onaylanan iki yanda da hesaba girer: bir kısmını almış olan, kalanı için yeni baştan pay almaz.
+    const share = ((pool + total(group, givenOf)) * (want + total(unknown, givenOf))) / (total(group, (c) => c.asked + givenOf(c)) || 1) - total(unknown, givenOf);
+    const first = Math.min(want, pool, Math.max(0, share));
+    fill(unknown, first);
+    const paced = group.filter((c) => c.perDay);
+    high = fill(paced, Math.min(total(paced, (c) => c.asked), pool - first)) || high;
+  };
+  const down = (c: Claim) => { const v = out.get(c.id)!; out.set(c.id, v >= c.asked - tiny ? c.asked : Math.floor((v + tiny) / stepOf(c)) * stepOf(c)); };
+  divide(claims, free);
+  const least = Math.min(...claims.map(stepOf));
+  const coarse = claims.filter((c) => stepOf(c) > least + tiny);
+  if (coarse.length) {
+    const ideal = new Map(out);
+    for (const c of coarse) out.set(c.id, Math.min(c.asked, Math.round(ideal.get(c.id)! / stepOf(c)) * stepOf(c)));
+    while (total(coarse, (c) => out.get(c.id)!) > free + tiny) {
+      const over = [...coarse].reverse().filter((c) => out.get(c.id)! > 0).sort((a, b) => out.get(b.id)! - ideal.get(b.id)! - (out.get(a.id)! - ideal.get(a.id)!))[0];
+      out.set(over.id, Math.max(0, out.get(over.id)! - stepOf(over)));
+    }
+    divide(claims.filter((c) => !coarse.includes(c)), Math.max(0, free - total(coarse, (c) => out.get(c.id)!)));
   }
-  let rest = free - [...out.values()].reduce((s, v) => s + v, 0);
+  // Aşağı yuvarlanır; artan, adım adım en erken bitecek olana gider.
+  for (const c of claims) if (!coarse.includes(c)) down(c);
+  let rest = free - total(claims, (c) => out.get(c.id)!);
   const rank = (c: Claim) => ((c.stock + out.get(c.id)!) / pace(c)) * (c.perDay ? 1 : high || 1);
   for (;;) {
     const next = claims
-      .map((c) => ({ c, add: Math.min(step, c.asked - out.get(c.id)!) }))
+      .map((c) => ({ c, add: Math.min(stepOf(c), c.asked - out.get(c.id)!) }))
       .filter((x) => x.add > tiny && x.add <= rest + tiny)
       .sort((a, b) => rank(a.c) - rank(b.c))[0];
     if (!next) break;
@@ -81,6 +105,12 @@ export function shareOut(free: number, claims: Claim[], step: number): Map<strin
     rest -= next.add;
   }
   return new Map([...out].map(([id, v]) => [id, Math.round(v * 10_000) / 10_000]));
+}
+
+/** Stok birimindeki miktarın satır birimiyle karşılığı; yuvarlanınca eldekini aşmaz. */
+function inUnit(quantity: Dec, unit: Parameters<typeof convertQuantity>[1], stock: Parameters<typeof convertQuantity>[1]): Dec {
+  const q = convertQuantity(quantity, stock, unit);
+  return convertQuantity(q, unit, stock).gt(quantity) ? q.sub('0.0001') : q;
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -166,7 +196,15 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
       approvedOf(branchId);
     const branches = [...new Set([...pending.map((p) => p.r.branchId), ...waiting.filter((r) => reqLines(r.id).length).map((r) => r.branchId)])];
     const askedOf = (id: string) => pending.filter((p) => p.r.branchId === id).reduce((s, p) => s + p.asked, 0);
-    const claims: Claim[] = branches.map((id) => ({ id, asked: askedOf(id) + restOf(waiting, id), stock: paceOf(id) ? stockOf(id) : approvedOf(id), perDay: paceOf(id) }));
+    const pack = card.requestPackQuantity ? Number(card.requestPackQuantity) : null;
+    const whole = to.family === 'PIECE';
+    // Adetli ürünü koliyle isteyen şubenin payı da koli katıdır; adetle isteyeninki değil. Koliyi bölmek ancak mal bir koliden azsa olur.
+    const boxOf = (branchId: string) => {
+      if (pack || !whole) return pack;
+      const box = Math.min(...requests.filter((r) => r.branchId === branchId && (r.status === 'PENDING' || waits(r))).flatMap((r) => reqLines(r.id).map((l) => Number(convertQuantity(1, units.get(l.unitId)!, to)))));
+      return box > 1 && Number.isFinite(box) ? box : null;
+    };
+    const claims: Claim[] = branches.map((id) => ({ id, asked: askedOf(id) + restOf(waiting, id), stock: paceOf(id) ? stockOf(id) : approvedOf(id), perDay: paceOf(id), given: approvedOf(id), step: shareStep(free, boxOf(id), whole) }));
     const own = paceOf(t.supplyBranchId);
     const need = own ? own * KEEP_DAYS - stockOf(t.supplyBranchId) : 0;
     // Tedarik eden şubenin kendi talebi varsa bir haftalığı ondan büyük olabilir; ikisi tek pay olur.
@@ -174,23 +212,21 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
     const ownAsked = ownClaim?.asked ?? 0;
     if (need > ownAsked) {
       if (ownClaim) ownClaim.asked = need;
-      else claims.push({ id: t.supplyBranchId, asked: need, stock: stockOf(t.supplyBranchId), perDay: own });
+      else claims.push({ id: t.supplyBranchId, asked: need, stock: stockOf(t.supplyBranchId), perDay: own, given: 0, step: shareStep(free, pack, whole) });
     }
-    const pack = card.requestPackQuantity ? Number(card.requestPackQuantity) : null;
-    // Adetli ürün koliyle istendiyse pay da koli katıdır; koliyi bölmek ancak mal bir koliden azsa olur.
-    const box = to.family === 'PIECE' ? Math.max(1, ...pending.flatMap((p) => reqLines(p.r.id).map((l) => Number(convertQuantity(1, units.get(l.unitId)!, to))))) : 1;
-    const multiple = pack ?? (box > 1 ? box : null);
-    const step = shareStep(free, multiple, to.family === 'PIECE');
-    const given = shareOut(Math.max(0, free), claims, step);
+    const given = shareOut(Math.max(0, free), claims, shareStep(free, pack, whole));
+    /** Payı koli katı olan şubede koli; mal bir koliden azsa boş. */
+    const packOf = (id: string) => { const box = boxOf(id); return box && free >= box ? box : null; };
+    const packs = new Set(branches.map(packOf));
     /** Şubenin talebine giden; tedarik eden şubede kalanı kendine ayrılır. */
     const toRequest = (c: Claim) => (c.id === t.supplyBranchId ? Math.min(given.get(c.id)!, ownAsked) : given.get(c.id)!);
-    const row = (c: Claim, quantity: number) => ({
+    const row = (c: Claim, quantity: number, gets = quantity) => ({
       branchId: c.id,
       branchName: nameOf.get(c.id) ?? '',
       quantity,
       perDay: c.perDay,
       daysNow: c.perDay && r1(c.stock / c.perDay),
-      daysAfter: c.perDay && r1((c.stock + given.get(c.id)!) / c.perDay),
+      daysAfter: c.perDay && r1((c.stock + gets) / c.perDay),
     });
     const mineToo = claims.find((c) => c.id === t.supplyBranchId);
     const keep = mineToo ? given.get(mineToo.id)! - toRequest(mineToo) : 0;
@@ -202,9 +238,9 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
       free: Math.max(0, free),
       reserved: Number(reserved),
       asked: asked + carried,
-      /** Pay adımı koliyse katı; mal bir koliden azsa boş. */
-      packQuantity: multiple && step === multiple ? multiple : null,
-      keep: mineToo && need > ownAsked ? row(mineToo, dec(keep).toDecimalPlaces(4).toNumber()) : null,
+      /** Bütün payların katı olan koli; şubeler farklı istediyse boş (`branches[].packQuantity`). */
+      packQuantity: packs.size === 1 ? [...packs][0] : null,
+      keep: mineToo && need > ownAsked ? row(mineToo, dec(keep).toDecimalPlaces(4).toNumber(), given.get(mineToo.id)!) : null,
       branches: claims.filter((c) => branches.includes(c.id)).map((c) => {
         // Önce daha önce bırakılan miktar, sonra talepler eskiden yeniye.
         const carriedHere = restOf(waiting, c.id);
@@ -214,6 +250,7 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
           asked: askedOf(c.id) + carriedHere,
           /** Bunun ne kadarı önceki onaydan sonraki sevkiyata bırakılmış. */
           carried: carriedHere,
+          packQuantity: packOf(c.id),
           hidden: !seen.has(c.id),
           requests: pending.filter((p) => p.r.branchId === c.id).map((p) => ({
             id: p.r.id,
@@ -224,7 +261,7 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
               const part = need.lte(left) ? need : left;
               left = left.sub(part);
               // Satırın kendi birimiyle; istenenden çok yazılmaz.
-              return { lineId: l.id, quantity: Number(part.eq(need) ? l.quantity : convertQuantity(part, to, units.get(l.unitId)!)) };
+              return { lineId: l.id, quantity: Number(part.eq(need) ? l.quantity : inUnit(part, units.get(l.unitId)!, to)) };
             }),
           })),
         };

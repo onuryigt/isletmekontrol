@@ -50,4 +50,23 @@ describe('yetmeyen malın paylaşımı', () => {
     expect(share(10, [c('a', 10, 10), c('b', 20)], 1)).toEqual({ a: 0, b: 10 });
     expect(share(15, [c('a', 10, 10), c('b', 20)], 1)).toEqual({ a: 3, b: 12 });
   });
+
+  it('hızı bilinmeyen ile bilinen karışınca da önceden onaylanan paydan düşer', () => {
+    // 20 birim, ikisi de 20 istedi: pay 10/10. Biri 10'unu alıp kalanı bekleyince öteki yine 10 alır.
+    expect(share(20, [c('yeni', 20), c('b', 20, 0, 1)], 1)).toEqual({ yeni: 10, b: 10 });
+    expect(share(10, [{ ...c('yeni', 10, 10), given: 10 }, c('b', 20, 0, 1)], 1)).toEqual({ yeni: 0, b: 10 });
+    expect(share(10, [c('yeni', 20), { ...c('b', 10, 10, 1), given: 10 }], 1)).toEqual({ yeni: 10, b: 0 });
+  });
+
+  it('koli yalnız koliyle isteyene uygulanır; artan adet adetle isteyene gider', () => {
+    const box = (x: Claim, step = 24): Claim => ({ ...x, step });
+    expect(share(40, [box(c('koli', 24)), c('adet', 30)], 1)).toEqual({ koli: 24, adet: 16 });
+    // Payı yarım koliden azsa koli bölünmez, mal ötekine gider.
+    expect(share(30, [box(c('koli', 24)), c('adet', 60)], 1)).toEqual({ koli: 0, adet: 30 });
+    // Yukarı yuvarlanan koliler eldekini aşmaz.
+    expect(share(40, [box(c('a', 24)), box(c('b', 24)), c('adet', 5)], 1)).toEqual({ a: 24, b: 0, adet: 5 });
+    // Koli isteği en yakın kata yuvarlanır, adetle isteyen doyar.
+    expect(share(60, [box(c('koli', 60, 0, 1)), c('adet', 10, 90, 10)], 1)).toEqual({ koli: 48, adet: 10 });
+    expect(share(59, [box(c('koli', 72, 30, 1)), c('adet', 5, 0, 1)], 1)).toEqual({ koli: 48, adet: 5 });
+  });
 });

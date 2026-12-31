@@ -299,6 +299,10 @@ describe('mal gelmeden bitecek ürün', () => {
     const second = page({ habit: null, expectedArrival: '2026-12-25', risk: { ...risk, uncounted: [], faster: null, warehouse: null } });
     expect(await screen.findByText(/Daha erken getiren tedarikçi ya da fazlası olan başka şube bulunamadı/)).toBeInTheDocument();
     second.unmount();
+    const third = page({ habit: null, expectedArrival: '2026-12-25', risk: { ...risk, uncounted: [], faster: null, warehouse: null, requested: { quantity: 8, nos: ['TLP-0004'] } } });
+    expect(await screen.findByText('Öteki şubeden onaylanmış talebiniz var (TLP-0004): 8 adet gönderilecek, günü belli değil.')).toBeInTheDocument();
+    expect(screen.queryByText(/Daha erken getiren tedarikçi ya da/)).toBeNull();
+    third.unmount();
     page({});
     await screen.findByRole('group', { name: 'Süt' });
     expect(screen.queryByText(/günü bitebilir/)).toBeNull();

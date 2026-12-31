@@ -84,7 +84,8 @@ export interface Drift {
   weeks: number;
   offWeeks: number;
   /** Önerilen saatler, günün dakikası; ABSENT'te boş. */
-  suggest: { startMinute: number; endMinute: number } | null;
+  /** `dayShift`: başlangıç gece yarısını aştıysa hafta gününün kayması (-1, 0, 1). */
+  suggest: { startMinute: number; endMinute: number; dayShift: number } | null;
 }
 
 /** Bir ucun alışılmış kayması (çeyrek saate yuvarlanmış); alışkanlık yoksa 0. `values` eskiden yeniye. */
@@ -116,5 +117,5 @@ export function driftOf(rule: { startMinute: number; endMinute: number }, facts:
   if (length < 60 || length > 16 * 60) return null;
   const clock = (m: number) => ((m % 1440) + 1440) % 1440;
   const off = facts.filter((f) => (start && f.start !== null && Math.sign(f.start) === Math.sign(start) && Math.abs(f.start) >= NOTICE) || (end && f.end !== null && Math.sign(f.end) === Math.sign(end) && Math.abs(f.end) >= NOTICE)).length;
-  return { kind: 'HOURS', weeks: timed.filter((f) => f.kind !== 'ABSENT').length, offWeeks: off, suggest: { startMinute: clock(rule.startMinute + start), endMinute: clock(rule.endMinute + end) } };
+  return { kind: 'HOURS', weeks: timed.filter((f) => f.kind !== 'ABSENT').length, offWeeks: off, suggest: { startMinute: clock(rule.startMinute + start), endMinute: clock(rule.endMinute + end), dayShift: Math.floor((rule.startMinute + start) / 1440) } };
 }

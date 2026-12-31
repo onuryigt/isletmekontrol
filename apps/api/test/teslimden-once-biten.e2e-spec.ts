@@ -72,7 +72,7 @@ describe('teslimden önce biten ürün', () => {
     const i = await item();
     expect(i).toMatchObject({ stock: 5, dailyUse: 2, supplier: { id: gec }, deliveryDate: istDay(-1), expectedArrival: istDay(-4), habit: { timed: 3, late: 2, delayDays: 3 } });
     // 5 kg, günde 2 kg: üçüncü gün yetmez; mal dördüncü gün sonra gelir, iki gün boş kalır.
-    expect(i.risk).toEqual({ day: istDay(-2), gapDays: 2, quantity: 4, uncounted: [], faster: null, warehouse: null, transfer: null });
+    expect(i.risk).toEqual({ day: istDay(-2), gapDays: 2, quantity: 4, uncounted: [], faster: null, warehouse: null, transfer: null, requested: null });
   });
 
   it('daha erken getiren tedarikçiyi ve fazlası olan şubeyi önerir; öneriden o tedarikçiye sipariş açılır', async () => {
@@ -87,6 +87,8 @@ describe('teslimden önce biten ürün', () => {
     const ask = (await api().post('/stock/product-requests').send({ warehouseId: depot, supplyWarehouseId: modaDepo, lines: [{ productId: sut, quantity: 2, unitId: kg }] }).expect(201)).body;
     await api().post(`/stock/product-requests/${ask.id}/approve`).send({}).expect(200);
     expect((await item()).risk.warehouse).toMatchObject({ id: modaDepo, quantity: 1 });
+    // Kendi onaylı talebi gelecek mal olarak yazılır.
+    expect((await item()).risk.requested).toEqual({ quantity: 2, nos: [ask.documentNo] });
     const made = (await api().post('/purchasing/suggestions/order').send({ warehouseId: depot, lines: [{ productId: sut, supplierId: hizli, quantity: 4 }] }).expect(201)).body;
     expect(made.orders[0]).toMatchObject({ supplier: { id: hizli }, lines: [{ unitPrice: 3_400 }] });
     await db.query('DELETE FROM purchase_orders WHERE id = $1', [made.orders[0].id]);

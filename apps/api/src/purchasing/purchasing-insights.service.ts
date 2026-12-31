@@ -285,6 +285,14 @@ export class PurchasingInsightsService {
         i.risk!.warehouse = source?.warehouse ?? null;
         i.risk!.transfer = source?.transfer ?? null;
       }
+      // Öteki şubeden onaylanmış, daha yola çıkmamış kendi talebi: günü belli değil ama gelecek.
+      const asks = await tx.stockProductRequest.findMany({ where: { branchId: branch.id, supplyBranchId: { not: branch.id }, supplyBusinessId: warehouse.businessId, status: { in: ['APPROVED', 'PARTIAL'] } }, select: { id: true, documentNo: true } });
+      const askLines = asks.length ? await tx.stockProductRequestLine.findMany({ where: { requestId: { in: asks.map((r) => r.id) }, productId: { in: risky.map((i) => i.product.id) } } }) : [];
+      for (const i of risky) {
+        const mine = askLines.filter((l) => l.productId === i.product.id && lineRemaining(l).gt(0));
+        const quantity = mine.reduce((s, l) => s.add(convertQuantity(lineRemaining(l), units.get(l.unitId)!, units.get(i.unit.id)!)), ZERO);
+        if (mine.length) i.risk!.requested = { quantity: Number(quantity), nos: asks.filter((r) => mine.some((l) => l.requestId === r.id)).map((r) => r.documentNo).sort() };
+      }
     }
     const lateSuppliers = new Map(overdue.size ? (await tx.ledgerParty.findMany({ where: { id: { in: [...new Set([...overdue.values()].map((o) => o.supplierId))] } }, select: { id: true, name: true } })).map((s) => [s.id, s.name]) : []);
     items.sort((a, b) => (a.urgency === b.urgency ? a.product.name.localeCompare(b.product.name, 'tr') : a.urgency === 'CRITICAL' ? -1 : 1));
@@ -355,6 +363,7 @@ export class PurchasingInsightsService {
         faster: faster ? { supplier: { id: faster.supplierId, name: i.nameOf(faster.supplierId) }, arrival: faster.arrival, unitPrice: i.seesPrices ? faster.basePrice : null } : null,
         warehouse: null as ShortSource['warehouse'],
         transfer: null as ShortSource['transfer'],
+        requested: null as { quantity: number; nos: string[] } | null,
       },
     };
   }

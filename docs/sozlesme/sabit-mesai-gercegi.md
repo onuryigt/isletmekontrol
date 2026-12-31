@@ -30,6 +30,8 @@ En az **3** hafta ve haftaların en az **dörtte üçü** aynı yönde; son haft
 
 `expectedStart` ve `expectedEnd` (isteğe bağlı) kişinin gördüğü saatlerdir. Satır bu arada değiştiyse `409 FIXED_SHIFT_CHANGED` döner, bir şey yazılmaz.
 
+`suggest.weekday`: başlangıç gece yarısını aşarsa önerinin yazılacağı gün (salı 00.00 yerine pazartesi 23.30); düzeltmede `weekday` olarak gönderilir. Pazarla pazartesi arasında hafta da değişeceği için öneri çıkmaz.
+
 Yanıttaki `lost`, kaldırılan ama yeni saatle yazılamayan önümüzdeki vardiyalardır: `[{ startsAt, reasons }]` (`reasons` sabit mesainin atlama nedenleri, ör. `WEEKLY_HOURS`).
 
 `POST /fixed-shifts/:id/preview` aynı gövdeyi alır, hiçbir şey yazmadan `{ created, removed, kept, lost }` döner; yetki ve denetimler aynıdır. Ekran bunu onay penceresi açılınca sorar ve `lost` doluysa uyarır. Adres yoksa (eski sunucu) uyarı yalnız kayıttan sonra çıkar.

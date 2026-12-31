@@ -1,7 +1,20 @@
-import { type ReceivedLine, transferRepeats } from './transfer-repeats';
+import { type ReceivedLine, type RouteTotal, transferRepeats as repeatsOf } from './transfer-repeats';
 
 let n = 0;
 const l = (over: Partial<ReceivedLine> = {}): ReceivedLine => ({ transferId: `t${++n}`, day: `2027-01-${String((n % 28) + 1).padStart(2, '0')}`, productId: 'domates', sourceWarehouseId: 'merkez', sourceBranchId: 'merkez-sube', targetBranchId: 'kadikoy', sent: 10, short: 0, damaged: 0, loss: 0, ...over });
+
+/** Sunucuda veritabanının saydığı toplamlar, aynı satırlardan. */
+function transferRepeats(lines: ReceivedLine[], shown: (l: ReceivedLine) => boolean = () => true) {
+  const of = new Map<string, RouteTotal & { all: Set<string>; some: Set<string> }>();
+  for (const x of lines) {
+    const key = `${x.productId}|${x.sourceWarehouseId}|${x.targetBranchId}`;
+    const r = of.get(key) ?? { productId: x.productId, sourceWarehouseId: x.sourceWarehouseId, sourceBranchId: x.sourceBranchId, targetBranchId: x.targetBranchId, shipments: 0, shownShipments: 0, shownSent: 0, all: new Set<string>(), some: new Set<string>() };
+    r.all.add(x.transferId);
+    if (shown(x)) { r.some.add(x.transferId); r.shownSent += x.sent; }
+    of.set(key, Object.assign(r, { shipments: r.all.size, shownShipments: r.some.size }));
+  }
+  return repeatsOf(lines.filter((x) => x.short > 0 || x.damaged > 0), [...of.values()], shown);
+}
 
 describe('sevkiyatta tekrar eden eksik', () => {
   it('en az iki sevkiyatta eksik ya da hasarlı gelen yönü sayar; tek sefer sorun değildir', () => {

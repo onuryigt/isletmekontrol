@@ -217,6 +217,8 @@ export interface ShareBranch {
   asked: number;
   /** Bunun önceki onaydan sonraki sevkiyata bırakılan kısmı. */
   carried?: number;
+  /** Şube koliyle istediyse payının katı olan koli (stok birimiyle). */
+  packQuantity?: number | null;
   perDay: number | null;
   daysNow: number | null;
   daysAfter: number | null;

@@ -50,4 +50,10 @@ describe('ankette tekrar eden sorun', () => {
     const out = sortIssues([x('görevli', 9, surveyIssue(two, task(null), TODAY)), x('hafif', 1, surveyIssue(two, null, TODAY)), x('ağır', 5, surveyIssue(two, null, TODAY)), x('uzun', 1, surveyIssue([...two, a(18, false)], null, TODAY)), x('dönen', 1, surveyIssue(two, task(19, 8), TODAY))]);
     expect(out.map((i) => i.text)).toEqual(['dönen', 'uzun', 'ağır', 'hafif', 'görevli']);
   });
+
+  it('görev günü önce Hayır sonra Evet dendiyse iki hafta sonra sorun yeniden açılmaz', () => {
+    const answers = [a(18, false, 'Ali', undefined, 9), a(18, true, 'Veli', undefined, 15), a(17, false), a(16, false)];
+    expect(surveyIssue(answers, task(18), TODAY)?.state).toBe('FIXED');
+    expect(surveyIssue(answers, task(18), '2027-02-05')).toBeNull();
+  });
 });

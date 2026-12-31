@@ -43,6 +43,16 @@ describe('sabit program ile gerçeğin farkı', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /programı 09:45–18:00 yap/ })).toBeNull());
   });
 
+  it('başlangıç gece yarısından önceye kayınca günü de yazar ve gönderir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = open({ weeks: 8, items: [item({ start: '00:00', end: '08:00', suggest: { weekday: 1, start: '23:30', end: '08:00', minutesDelta: 30 } })] }, { 'POST /fixed-shifts/fs-1/preview': { lost: [] }, 'PATCH /fixed-shifts/fs-1': reply(409, { statusCode: 409, message: 'x' }) });
+    await user.click(within(await part()).getByRole('button', { name: /programı Pazartesi 23:30–08:00 yap/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Salı 00:00–08:00 yerine Pazartesi 23:30–08:00 yazılır.');
+    await user.click(within(dialog).getByRole('button', { name: 'Programı değiştir' }));
+    await waitFor(() => expect(api.find('PATCH', '/fixed-shifts/fs-1')[0]?.body).toMatchObject({ weekday: 1, start: '23:30', end: '08:00' }));
+  });
+
   it('gelinmeyen günde durdurmayı önerir ve görevin de duracağını söyler; süreyi kısaltan öneride konuşun der', async () => {
     const user = userEvent.setup({ delay: null });
     const { api } = open({ weeks: 8, items: [item({ kind: 'ABSENT', suggest: null, hasTask: true }), item({ fixedShiftId: 'fs-2', weekday: 3, suggest: { start: '09:45', end: '17:00', minutesDelta: -45 } })] }, { 'PATCH /fixed-shifts/fs-1': reply(409, { statusCode: 409, code: 'FIXED_SHIFT_CHANGED', message: 'Bu arada değişmiş.' }) });

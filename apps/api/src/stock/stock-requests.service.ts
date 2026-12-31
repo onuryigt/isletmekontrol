@@ -680,9 +680,10 @@ export class StockRequestsService {
     });
   }
 
-  /** Aynı tedarik deposundan onaylanıp sevk bekleyen öteki taleplerin kalanı ve hazırlanan sevkiyatlar (ürün başına, stok birimiyle). */
+  /** Onayda, sonraki sevkiyata bırakılmış miktar ayrılmış sayılmaz: o da mal için bekler (talep paylaşımıyla aynı kural).
+   * Aynı tedarik deposundan onaylanıp sevk bekleyen öteki taleplerin kalanı ve hazırlanan sevkiyatlar (ürün başına, stok birimiyle). */
   private async reserved(tx: Tx, r: RequestRow, productIds: string[], unitOf: Map<string, string>, units: Awaited<ReturnType<typeof unitMap>>) {
-    const others = await tx.stockProductRequest.findMany({ where: { supplyBranchId: r.supplyBranchId, supplyWarehouseId: r.supplyWarehouseId, status: { in: ['APPROVED', 'PARTIAL'] }, id: { not: r.id } }, select: { id: true } });
+    const others = await tx.stockProductRequest.findMany({ where: { supplyBranchId: r.supplyBranchId, supplyWarehouseId: r.supplyWarehouseId, status: { in: ['APPROVED', 'PARTIAL'] }, id: { not: r.id }, ...(r.status === 'PENDING' ? { carriedFromRequestId: null, carriedFromTransferId: null } : {}) }, select: { id: true } });
     const lines = others.length ? await tx.stockProductRequestLine.findMany({ where: { requestId: { in: others.map((o) => o.id) }, productId: { in: productIds } } }) : [];
     const prepared = await tx.stockTransferLine.findMany({ where: { productId: { in: productIds }, transfer: { status: 'PREPARING', sourceBranchId: r.supplyBranchId, sourceWarehouseId: r.supplyWarehouseId } }, select: { productId: true, baseQuantity: true } });
     const out = new Map<string, Dec>();

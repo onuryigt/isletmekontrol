@@ -54,7 +54,7 @@ export interface SurveyIssue {
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** Tek şube ve tek soru. `task`: bu soru için açık olan, yoksa son açılan görev. Söylenecek bir şey yoksa null. */
+/** Tek şube ve tek soru. `task`: bu soru için açık olan, yoksa son bitirilen görev. Söylenecek bir şey yoksa null. */
 export function surveyIssue(answers: IssueAnswer[], task: IssueTask | null, today: string): SurveyIssue | null {
   if (!answers.length) return null;
   const byDay = new Map<string, IssueAnswer[]>();
@@ -76,7 +76,11 @@ export function surveyIssue(answers: IssueAnswer[], task: IssueTask | null, toda
   else if (doneAt && later.length && no(later[0][1]).length) state = 'RETURNED';
   // Görevden sonra kimse yanıtlamadıysa ne kadar geçerse geçsin sonuç bilinmez.
   else if (doneAt && !later.length) state = 'CHECKING';
-  else if (doneAt && doneAt.toISOString().slice(0, 10) > addDays(today, -RECENT_DAYS)) state = 'FIXED';
+  // Son yanıt "Evet": sorun bitti. Bittiği günün sabahındaki "Hayır" onu yeniden açmaz.
+  else if (doneAt) {
+    if (doneAt.toISOString().slice(0, 10) <= addDays(today, -RECENT_DAYS)) return null;
+    state = 'FIXED';
+  }
   else if (repeating) state = 'REPEATING';
   else return null;
 
