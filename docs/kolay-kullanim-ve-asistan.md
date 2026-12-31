@@ -7,7 +7,8 @@
 1. Önce web ve altyapı. Kurulum, kasa, mutfak, stok, personel, rapor, satın alma ve muhasebe akışlarını sırayla doğrula. Mevcut özellikleri ve yetkileri koru. Her değişiklik için ilgili test ve geriye dönük kullanım kontrolü ekle.
 2. En sık yapılan işlemleri aynı menü ve görevlerle karşılaştır. Dokunuş, süre, hata ve yardım ihtiyacını ölç. Tüm ekranları ve iç pencereleri, en son da kurulumun yedi adımını yeniden gözden geçir.
 3. İndirmeden gün sonuna temiz işletme, eski kasadan geçiş ve yeni şube senaryolarını sına. İşletmenin kendi menüsüyle 14 günlük deneme başlasın. Zorunlu örnek restoran yok. Deneme hareketleri gerçek satış ve stoktan ayrı kalsın.
-4. Web ve altyapı kabulünden sonra mobil uygulamalar ve Windows ile macOS programları. Mobilde ilk pilot Roof Waiter. Masa, mutfak, ödeme ve stok kayıtları mevcut işletme ve cihaz eşlemelerini kullanır. Masaüstünde kurulum, güncelleme, geri dönüş, kesinti ve çevre birimleri iki işletim sisteminde ayrı sınanır. Saha onayı olmayan bağlantılar gerçek işleme kapalı kalır.
+4. Web ve altyapı tamamlanınca Onur ürünü bizzat inceler. İstediği düzeltmeler web aşamasında tamamlanır. **Onur açıkça geçiş onayı verene kadar mobil uygulamalar, Windows ve macOS programları için tasarım, geliştirme veya pilot çalışması başlatılmaz.** Testlerin geçmesi, ekip onayı veya webin yayına alınması bu onayın yerine geçmez. [Geçiş kararı](https://github.com/onuryigt/isletmekontrol/pull/638#issuecomment-8258598166)
+5. Onaydan sonra mobilde ilk pilot Roof Waiter. Masa, mutfak, ödeme ve stok kayıtları mevcut işletme ve cihaz eşlemelerini kullanır. Masaüstünde kurulum, güncelleme, geri dönüş, kesinti ve çevre birimleri iki işletim sisteminde ayrı sınanır. Saha onayı olmayan bağlantılar gerçek işleme kapalı kalır.
 
 ## Aynı ekranda üç kullanım yolu
 
