@@ -23,6 +23,8 @@ function read(kind: Kind, raw: string, count: number): string[] {
 
 export const pageToken = (accountId: string, branchId: string) => sign('sayfa', [accountId, branchId]);
 export const pageUrl = (accountId: string, branchId: string) => `${appUrl()}/rezervasyon/${pageToken(accountId, branchId)}`;
+/** Kapıya asılan karekodun adresi: misafir bekleme listesine kendisi girer. */
+export const queueUrl = (accountId: string, branchId: string) => `${appUrl()}/rezervasyon/sira/${pageToken(accountId, branchId)}`;
 export function readPage(raw: string) {
   const [accountId, branchId] = read('sayfa', raw, 2);
   return { accountId, branchId };

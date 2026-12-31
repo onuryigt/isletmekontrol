@@ -62,8 +62,10 @@ export interface Reservation {
   review?: { stars: number; comment: string | null; at: string } | null;
   /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boştur. */
   reviewUrl?: string | null;
-  /** İnternetten isteyen misafirin durumunu görüp iptal edebildiği kendi sayfası; telefonla alınan kayıtta boş, eski sunucuda yoktur. */
+  /** İnternetten isteyen misafirin durumunu görüp iptal edebildiği kendi sayfası; bekleme listesindekinin sıra sayfasıdır; telefonla alınan kayıtta boş, eski sunucuda yoktur. */
   guestUrl?: string | null;
+  /** Bekleme listesinden geldi; eski sunucuda yoktur. */
+  queued?: boolean;
   ticket: { id: string; number: number; status: string } | null;
   guest: Guest | null;
   seatedAt: string | null;
@@ -174,6 +176,10 @@ export interface ReservationPageSettings {
   lastMinutes: number;
   phone: string | null;
   note: string | null;
+  /** Kapıdaki misafir sıraya karekodla girer. Eski sunucuda bu üçü yoktur, ayar gösterilmez. */
+  queue?: boolean;
+  queueUrl?: string;
+  queueQr?: string;
   /** Hiç kaydedilmemişse 0. */
   version: number;
   url: string;

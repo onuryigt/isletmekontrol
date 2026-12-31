@@ -18,6 +18,7 @@ const PHONE = /^[+\d][\d ()-]{4,19}$/;
 
 function Form({ branchId, saved, onClose }: { branchId: string; saved: ReservationPageSettings; onClose(): void }) {
   const [enabled, setEnabled] = useState(saved.enabled);
+  const [queue, setQueue] = useState(!!saved.queue);
   const [step, setStep] = useState(saved.stepMinutes);
   const [phone, setPhone] = useState(saved.phone ?? '');
   const [note, setNote] = useState(saved.note ?? '');
@@ -36,7 +37,7 @@ function Form({ branchId, saved, onClose }: { branchId: string; saved: Reservati
   const invalid = phoneBad || (Object.keys(NUMBERS) as NumberKey[]).some(bad);
   const locked = !saved.canEdit || save.isPending;
   const submit = () => save.mutate({
-    enabled, stepMinutes: step, phone: phone.trim() || null, note: note.trim() || null, version: saved.version,
+    enabled, stepMinutes: step, phone: phone.trim() || null, note: note.trim() || null, version: saved.version, ...(saved.queue === undefined ? {} : { queue }),
     ...(Object.fromEntries((Object.keys(NUMBERS) as NumberKey[]).map((k) => [k, Number(numbers[k])])) as Record<NumberKey, number>),
   }, { onSuccess: onClose });
   return (
@@ -67,6 +68,19 @@ function Form({ branchId, saved, onClose }: { branchId: string; saved: Reservati
           ))}
           <TextField size="small" label={t('Misafirin arayacağı telefon (isteğe bağlı)')} value={phone} disabled={locked} error={phoneBad} helperText={phoneBad ? t('Geçerli bir telefon girin.') : t('Sayfada herkes görür.')} onChange={(e) => setPhone(e.target.value)} slotProps={{ htmlInput: { inputMode: 'tel', maxLength: 20 } }} />
           <TextField size="small" label={t('Misafire not (isteğe bağlı)')} value={note} disabled={locked} multiline minRows={2} helperText={t('Sayfada herkes görür.')} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          {saved.queue !== undefined && (
+            <Stack spacing={1.5} component="section" aria-labelledby="rez-sira">
+              <Typography id="rez-sira" variant="subtitle1" component="h3">{t('Bekleme listesi')}</Typography>
+              <FormControlLabel control={<Switch checked={queue} disabled={locked} onChange={(e) => setQueue(e.target.checked)} />} label={t('Kapıdaki misafir sıraya karekodla girsin')} />
+              <Typography variant="body2" color="text.secondary">{t('Karekodu kapıya asın. Misafir adını ve telefonunu yazıp sıraya girer, önündekileri ve masasının hazır olduğunu telefonundan görür. Sayfa kapalıyken de çalışır.')}</Typography>
+              {queue && saved.queueQr && (
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <img src={saved.queueQr} alt={t('Sıra karekodu')} width={132} height={132} />
+                  <Button component="a" variant="outlined" href={saved.queueQr} download="sira-karekodu.png">{t('Karekodu indir')}</Button>
+                </Stack>
+              )}
+            </Stack>
+          )}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>

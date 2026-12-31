@@ -245,11 +245,16 @@ export class AiToolsService {
     return { manyBranches, presets: this.presets(access).filter((t) => manyBranches || !t.manyOnly) };
   }
 
-  /** Yazılan sorunun aracı. Rapor soruları, soranın panelde gördüğü şube ve işletme adlarıyla okunur. */
-  async match(access: Access, text: string): Promise<string | null> {
+  /** Soranın panelde gördüğü şube ve işletme adları. */
+  async unitNames(access: Access): Promise<string[]> {
     const ors = [...new Set(['AI_USE', ...Object.values(REPORT_PERMISSION)])].map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
     const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where: anyBranchWhere(ors), select: { name: true, business: { select: { name: true } } } }));
-    return matchTool(text, rows.flatMap((b) => [b.name, b.business.name]));
+    return rows.flatMap((b) => [b.name, b.business.name]);
+  }
+
+  /** Yazılan sorunun aracı. Rapor soruları, soranın panelde gördüğü şube ve işletme adlarıyla okunur. */
+  async match(access: Access, text: string): Promise<string | null> {
+    return matchTool(text, await this.unitNames(access));
   }
 
   async run(key: string, access: Access, now = new Date(), input: ToolInput = {}): Promise<ToolResult> {

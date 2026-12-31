@@ -56,6 +56,64 @@ describe('internetten rezervasyon', () => {
     await app?.close();
   });
 
+  it('bekleme listesindeki misafir sırasını ve masasının hazır olduğunu kendi sayfasında görür; internet sayfası kapalıyken de açılır', async () => {
+    const add = async (name: string) => (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name, partySize: 2, status: 'WAITING' }).expect(201)).body;
+    const at = async (r: { guestUrl: string }) => (await web().get('/public/rezervasyon/istek/' + r.guestUrl.split('/').pop()).expect(200)).body;
+    const act = async (r: { id: string }, what: string, body: object = {}) => {
+      const { version } = (await api(manager, A).get(`${panel()}/${r.id}`).expect(200)).body;
+      return (await api(manager, A).post(`${panel()}/${r.id}/${what}`).send({ clientRequestId: randomUUID(), version, ...body }).expect(200)).body;
+    };
+    const [a, b, c] = [await add('Bir'), await add('İki'), await add('Üç')];
+    expect(a).toMatchObject({ queued: true, guestUrl: expect.stringContaining('/rezervasyon/istek/') });
+    expect(await at(a)).toMatchObject({ status: 'PENDING', queue: { ahead: 0 }, canCancel: true, canChange: false });
+    expect(await at(c)).toMatchObject({ queue: { ahead: 2 } });
+    expect(JSON.stringify(await at(c))).not.toMatch(/Bir|İki/);
+    // Dünden kalan kayıt sırada sayılmaz; kendi sayfası kapandığını yazar.
+    await db.query(`UPDATE pos_reservations SET created_at = created_at - interval '1 day', starts_at = starts_at - interval '1 day', ends_at = ends_at - interval '1 day' WHERE id = $1`, [a.id]);
+    expect(await at(c)).toMatchObject({ queue: { ahead: 1 } });
+    expect(await at(a)).toMatchObject({ status: 'CLOSED', canCancel: false });
+    expect(await at(a)).not.toHaveProperty('queue');
+    // Vazgeçen misafir sıradan çıkar, arkasındaki ilerler.
+    expect((await web().post(`/public/rezervasyon/istek/${b.guestUrl.split('/').pop()}/cancel`).send({}).expect(200)).body).toMatchObject({ status: 'CANCELLED', canCancel: false });
+    expect(await at(c)).toMatchObject({ queue: { ahead: 0 } });
+    // Masa verilince sayfa masasını yazar; başka güne çevrilen kayıt sıradan bir rezervasyondur.
+    expect(await act(c, 'confirm', { tableIds: [T.M1] })).toMatchObject({ status: 'CONFIRMED', queued: true });
+    expect(await at(c)).toMatchObject({ status: 'CONFIRMED', tableReady: { name: 'M1' }, canCancel: true });
+    await act(c, 'cancel');
+    const e = await add('Beş');
+    // Salon dolu: masasız onaylanan misafir hâlâ bekler; masa verilince sayfa kendisi değişir.
+    await act(e, 'confirm');
+    expect(await at(e)).toMatchObject({ status: 'CONFIRMED', tablePending: true, canCancel: true });
+    expect(await at(e)).not.toHaveProperty('tableReady');
+    // Verilen masada başka adisyon açıkken "hazır" denmez.
+    const { version } = (await api(manager, A).get(`${panel()}/${e.id}`).expect(200)).body;
+    await api(manager, A).put(`${panel()}/${e.id}`).send({ clientRequestId: randomUUID(), version, tableIds: [T.M1] }).expect(200);
+    expect(await at(e)).toMatchObject({ tableReady: { name: 'M1' } });
+    const ticket = randomUUID();
+    await db.query(`INSERT INTO pos_tickets (id, account_id, business_id, branch_id, table_id, number, status, opened_by_name, updated_at) VALUES ($1, $2, $3, $4, $5, 9001, 'OPEN', 'Kasa', now())`, [ticket, A.accountId, A.businessId, A.branchId, T.M1]);
+    expect(await at(e)).toMatchObject({ tablePending: true });
+    expect(await at(e)).not.toHaveProperty('tableReady');
+    await db.query("UPDATE pos_tickets SET status = 'CANCELLED', closed_at = now() WHERE id = $1", [ticket]);
+    expect(await at(e)).toMatchObject({ tableReady: { name: 'M1' } });
+    await act(e, 'cancel');
+    // Güncellemeden önce sıraya yazılan kayıt işaretsizdir; masası verilince sayfası kapanmaz.
+    const old = await add('Eski');
+    await db.query('UPDATE pos_reservations SET queued = false WHERE id = $1', [old.id]);
+    await act(old, 'confirm', { tableIds: [T.M1] });
+    expect(await at(old)).toMatchObject({ tableReady: { name: 'M1' } });
+    await act(old, 'cancel');
+    // Gece yarısını geçen şubede birkaç saat önce sıraya giren hâlâ sıradadır (gece koşan testte gün değişmiştir).
+    const night = await add('Gece');
+    await db.query(`UPDATE pos_reservations SET created_at = now() - interval '5 hours', starts_at = now() - interval '5 hours' WHERE id = $1`, [night.id]);
+    expect(await at(night)).toMatchObject({ queue: { ahead: 0 } });
+    await act(night, 'cancel');
+    const d = await add('Dört');
+    await act(d, 'confirm', { day: DAY, time: '19:00' });
+    expect(await at(d)).toMatchObject({ status: 'CONFIRMED', day: DAY });
+    expect(await at(d)).not.toHaveProperty('tableReady');
+    await act(d, 'cancel');
+  });
+
   it('sayfa kapalı gelir; yalnız satış ekranını yöneten açar', async () => {
     settings = (await api(lead, A).get(panel() + '/page').expect(200)).body;
     expect(settings).toMatchObject({ enabled: false, version: 0, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, tables: 2, canEdit: false });
@@ -68,6 +126,41 @@ describe('internetten rezervasyon', () => {
     settings.version = 0;
     await save({}, 409);
     settings.version = 1;
+  });
+
+  it('kapıdaki misafir karekodla sıraya kendisi girer: kapalı gelir, aynı telefon bir kez, eski ekran ayarı bozmaz', async () => {
+    const at = (path = '') => web().get('/public/rezervasyon/sira/' + token + path);
+    const join = (body: object = {}) => web().post('/public/rezervasyon/sira/' + token).send({ clientRequestId: randomUUID(), name: 'Kapıdaki', phone: '0532 700 09 01', partySize: 2, ...body });
+    expect((await at().expect(403)).body.code).toBe('RESERVATION_QUEUE_CLOSED');
+    await join().expect(403);
+    const saved = await save({ queue: true, enabled: false });
+    expect(saved).toMatchObject({ queue: true, enabled: false, queueUrl: expect.stringMatching(/\/rezervasyon\/sira\//), queueQr: expect.stringMatching(/^data:image\/png/) });
+    // Gün seçilen sayfa kapalı olsa da sıra açıktır.
+    await web().get('/public/rezervasyon/' + token).expect(403);
+    expect((await at().expect(200)).body).toMatchObject({ waiting: 0, maxParty: 6 });
+    const key = randomUUID();
+    const a = (await join({ clientRequestId: key }).expect(201)).body;
+    expect(a).toMatchObject({ status: 'PENDING', queue: { ahead: 0 }, canCancel: true });
+    expect((await join({ clientRequestId: key }).expect(201)).body.ref).toBe(a.ref);
+    const twice = (await join().expect(409)).body;
+    expect(twice.code).toBe('RESERVATION_ALREADY_WAITING');
+    expect(JSON.stringify(twice)).not.toContain(a.ref);
+    // Masası verilmiş ama henüz oturmamış misafir de ikinci kez sıraya giremez.
+    const held = (await api(manager, A).get(panel()).expect(200)).body.items.find((x: any) => x.name === 'Kapıdaki' && x.status === 'WAITING');
+    await db.query("UPDATE pos_reservations SET status = 'CONFIRMED' WHERE id = $1", [held.id]);
+    expect((await join().expect(409)).body.code).toBe('RESERVATION_ALREADY_WAITING');
+    await db.query("UPDATE pos_reservations SET status = 'WAITING' WHERE id = $1", [held.id]);
+    expect((await join({ phone: '0532 700 09 02', partySize: 7 }).expect(400)).body.code).toBe('RESERVATION_PARTY_TOO_BIG');
+    const [b, c] = await Promise.all(['0532 700 09 03', '0532 700 09 04'].map((phone) => join({ phone }).expect(201).then((r) => r.body)));
+    expect([b.queue.ahead, c.queue.ahead].sort()).toEqual([1, 2]);
+    expect((await at().expect(200)).body.waiting).toBe(3);
+    const listed = (await api(manager, A).get(panel()).expect(200)).body.items.filter((x: any) => x.status === 'WAITING');
+    expect(listed).toEqual(expect.arrayContaining([expect.objectContaining({ online: true, queued: true, name: 'Kapıdaki' })]));
+    for (const r of [a, b, c]) await web().post(`/public/rezervasyon/istek/${r.ref}/cancel`).send({}).expect(200);
+    // Alanı bilmeyen eski ekran kaydedince ayar kalır.
+    expect(await save()).toMatchObject({ enabled: true, queue: true });
+    expect(await save({ queue: false })).toMatchObject({ queue: false });
+    await at().expect(403);
   });
 
   it('bozuk ya da başka şubeye çevrilmiş bağlantı açılmaz', async () => {

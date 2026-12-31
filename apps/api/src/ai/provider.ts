@@ -30,6 +30,7 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { type Effort, thinkingLevels } from './own-key/effort';
 import { driverPlatformKey, envPlatformKey, PanelKeys } from './platform-key';
 import type { DocumentFile } from './question-files';
+import { CHOICE_PROMPT } from './report-choice';
 import { fetchTransport, HttpTransport, isOwnKeyProvider, MODEL_ID, OwnKeyClient, OwnKeyError, OwnKeyErrorCode, OwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 import { tmsg } from '../i18n/msg';
 
@@ -163,6 +164,9 @@ export class FakeAiProvider implements AiProvider {
   readonly driver = 'fake' as const;
   readonly available = true;
   calls: AiCompletionInput[] = [];
+  /** Serbest soruda rapor seçme adımları; testler seçimi `choice` ile verir, verilmezse hiçbir rapor seçilmez. */
+  choices: AiCompletionInput[] = [];
+  choice?: (input: AiCompletionInput) => string;
   documentCalls: Omit<AiDocumentReadInput, 'bytes'>[] = [];
   readonly readsPdf = true;
 
@@ -205,6 +209,11 @@ export class FakeAiProvider implements AiProvider {
   }
 
   async complete(input: AiCompletionInput): Promise<AiCompletion> {
+    if (input.system === CHOICE_PROMPT) {
+      this.choices.push(input);
+      const text = this.choice?.(input) ?? '{"raporlar":[]}';
+      return { text, model: input.model, inputUnits: wordCount(input.system), outputUnits: wordCount(text) };
+    }
     this.calls.push(input);
     const last = [...input.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
     const parts = [`Deneme yanıtı: "${last.slice(0, 120)}" sorusunu aldım.`];

@@ -42,7 +42,7 @@ type Switches = Pick<AiSettings, 'assistantEnabled' | 'freeTextEnabled' | 'docum
 
 const SWITCHES: { key: keyof Switches; label: string; help: string; needsProvider?: boolean }[] = [
   { key: 'assistantEnabled', label: tx('Asistan'), help: tx('Panelin sağından açılan asistan ve hazır sorular (kredi harcamaz).') },
-  { key: 'freeTextEnabled', label: tx('Serbest soru'), help: tx('Hazır sorulara uymayan sorular sağlayıcıya gider ve kredi harcar.'), needsProvider: true },
+  { key: 'freeTextEnabled', label: tx('Serbest soru'), help: tx('Hazır sorulara uymayan sorular sağlayıcıya gider ve kredi harcar. Yanıt için gereken ciro, kâr, gider ve stok gibi raporların toplamları da gönderilir; kişinin yetkisi dışındaki veri ve personel adları gönderilmez. Kendi anahtarınızda bir soru iki istek sayılır.'), needsProvider: true },
   { key: 'documentEnabled', label: tx('Belge okuma'), help: tx('Konuşmaya eklenen metin belgesini özetler, kredi harcar.'), needsProvider: true },
   { key: 'shiftExplainEnabled', label: tx('Vardiya önerisi açıklaması'), help: tx('Kural tabanlı öneriyi düz Türkçeyle açıklar, kredi harcar.'), needsProvider: true },
   { key: 'invoiceReadEnabled', label: tx('Fatura okuma'), help: tx('Fatura fotoğrafından satırları okur (fatura okuyucu hazır olduğunda), kredi harcar.'), needsProvider: true },
