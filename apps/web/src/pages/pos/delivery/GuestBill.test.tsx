@@ -117,15 +117,19 @@ describe('kendi payım', () => {
   };
   const press = (box: HTMLElement, name: string) => fireEvent.click(within(box).getByRole('button', { name }));
 
-  it('yediğini seçen misafir indirimli payını görür; ortak ürün kişi sayısına bölünür', async () => {
+  it('yediğini seçen misafir indirimli payını görür; ortak ürün paylaşanlara bölünür', async () => {
     const box = await start();
+    expect(box).toHaveTextContent(/Payınız₺0,00/);
     press(box, 'Artır: Çay'); press(box, 'Artır: Çay');
+    expect(within(box).getByText('2 / 3')).toHaveAttribute('dir', 'ltr');
     expect(box).toHaveTextContent(/Payınız₺18,00/);
     press(box, 'Ortak: Peynir');
-    // Kişi sayısı seçilmemişse ortak ürün iki kişiye bölünür.
+    // Ortak ürün önce iki kişiye bölünür; paylaşan sayısı masadaki kişi sayısından ayrıdır.
     expect(box).toHaveTextContent(/Payınız₺49,50/);
-    press(box, 'Kişi sayısını artır');
+    press(box, 'Peynir: Kişi sayısını artır');
+    expect(box).toHaveTextContent(/÷ 3/);
     expect(box).toHaveTextContent(/Payınız₺39,00/);
+    expect(box).not.toHaveTextContent('Kişi başı');
     press(box, 'Azalt: Çay');
     expect(box).toHaveTextContent(/Payınız₺30,00/);
     press(box, 'Ortak: Peynir');

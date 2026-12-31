@@ -27,8 +27,8 @@ export function GuestBill({ api, session, ticketToken, shared = false, shares = 
   const [people, setPeople] = useState(1);
   const [asked, setAsked] = useState(false);
   const [own, setOwn] = useState<Record<string, number>>({});
-  const [split, setSplit] = useState<Record<string, boolean>>({});
-  const share = shares && bill ? shareOf(bill.lines, own, split, people, bill.remaining) : 0;
+  const [split, setSplit] = useState<Record<string, number>>({});
+  const share = shares && bill ? shareOf(bill.lines, own, split, bill.remaining) : 0;
   const w = guestWords(lang);
   const title = say(lang, 'Hesabım');
   async function run(work: (where: object) => Promise<void>) {
@@ -90,7 +90,7 @@ export function GuestBill({ api, session, ticketToken, shared = false, shares = 
             <button type="button" aria-label={say(lang, 'Kişi sayısını artır')} disabled={people >= MOST} onClick={() => turn(1)}>+</button></div></div>
           {/* Yukarı yuvarlanır: toplanan para hesabın altında kalmaz. */}
           {people > 1 && <div className="row spread"><span>{say(lang, 'Kişi başı')}</span><strong>{money(Math.ceil(bill.remaining / people))}</strong></div>}
-          <GuestShare own={own} setOwn={v => { setOwn(v); setAsked(false); }} shared={split} setShared={v => { setSplit(v); setAsked(false); }} lines={bill.lines} people={people} setPeople={n => { setPeople(n); setAsked(false); }} remaining={bill.remaining} lang={lang} money={money} nameOf={nameOf} />
+          <GuestShare own={own} setOwn={v => { setOwn(v); setAsked(false); }} shared={split} setShared={v => { setSplit(v); setAsked(false); }} lines={bill.lines} people={people} remaining={bill.remaining} lang={lang} money={money} nameOf={nameOf} />
           {calls && pay}
         </>}
         <small>{say(lang, 'Bilgi içindir, mali belge değildir.')}</small>
