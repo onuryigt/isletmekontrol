@@ -87,6 +87,8 @@ export interface WeekDay {
   weekday: number;
   plannedMinutes: number;
   people: number;
+  /** Önceki günün vardiyası yazılmış mı: gece yarısından sonrasını o gün doldurur. */
+  previousPlanned: boolean;
   /** 0..23: o saatte en az yarım saat işte olan kişi sayısı. */
   coverage: number[];
   /** Planlanan personel maliyeti (kuruş); yetki yoksa null. */
@@ -129,6 +131,12 @@ export class ShiftWeekSummaryService {
           orderBy: { startsAt: 'asc' },
         })
       ).filter((s) => indexOf(s.startsAt) >= 0);
+
+      // Pazartesinin ilk saatleri pazar gecesi başlayan vardiyanındır; o vardiya haftanın toplamına girmez.
+      const eve = await tx.shift.findMany({
+        where: { branchId: branch.id, startsAt: { gte: zonedInstant(addDays(q.weekStart, -1), 0, tz), lt: weekFrom } },
+        select: { startsAt: true, endsAt: true },
+      });
 
       // Şubede çalışan aktif kişiler ve vardiyası olanlar.
       const branches = await activeBranches(tx);
@@ -258,12 +266,15 @@ export class ShiftWeekSummaryService {
       let history: Map<string, number[]> | null = null;
       if (salesVisible) {
         const from = zonedInstant(addDays(q.weekStart, -7 * LOOKBACK_WEEKS), 0, tz);
+        // Bugün bitmedi: yarım satış tam gün sayılırsa ortalama düşer, plan fazla görünür.
+        const today = zonedInstant(localParts(new Date(), tz).day, 0, tz);
+        const until = today < weekFrom ? today : weekFrom;
         const rows = await tx.$queryRaw<{ day: string; hour: number; currency: string; net: number }[]>(Prisma.sql`
           SELECT to_char((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day,
             EXTRACT(HOUR FROM (s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz})::int AS hour, upper(trim(s.currency)) AS currency,
             COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total)), 0)::float8 AS net
           FROM sales s
-          WHERE s.branch_id = ${branch.id}::uuid AND s.status = 'COMPLETED' AND s.sold_at >= ${from} AND s.sold_at < ${weekFrom}
+          WHERE s.branch_id = ${branch.id}::uuid AND s.status = 'COMPLETED' AND s.sold_at >= ${from} AND s.sold_at < ${until}
           GROUP BY 1, 2, 3`);
         history = new Map();
         for (const r of rows) {
@@ -285,7 +296,7 @@ export class ShiftWeekSummaryService {
           const a = dayStart[i].getTime() + h * 3_600_000;
           const b = a + 3_600_000;
           // Bu şubenin bütün vardiyaları: gece yarısını geçen dünkü vardiya da sayılır.
-          coverage[h] = shifts.filter((s) => Math.min(s.endsAt.getTime(), b) - Math.max(s.startsAt.getTime(), a) >= COVER_MINUTES * 60_000).length;
+          coverage[h] = [...eve, ...shifts].filter((s) => Math.min(s.endsAt.getTime(), b) - Math.max(s.startsAt.getTime(), a) >= COVER_MINUTES * 60_000).length;
         }
         let expectedNet: number | null = null;
         let expectedHours: number[] | null = null;
@@ -304,6 +315,7 @@ export class ShiftWeekSummaryService {
           weekday: i + 1,
           plannedMinutes: today.reduce((a, s) => a + minutes(s), 0),
           people: new Set(today.map((s) => s.membershipId)).size,
+          previousPlanned: i ? shifts.some((s) => indexOf(s.startsAt) === i - 1) : eve.length > 0,
           coverage,
           plannedCost,
           expectedNet,

@@ -273,6 +273,11 @@ export class PurchasingController {
     return this.insights.summary(access, q);
   }
 
+  @Get('savings')
+  savings(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto) {
+    return this.insights.savings(access, q);
+  }
+
   @Get('scorecard')
   scorecard(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto) {
     return this.insights.scorecard(access, q);

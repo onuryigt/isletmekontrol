@@ -4,7 +4,7 @@
  * Veri tek uçtan gelir (GET /shifts/week-summary); maliyet ve ciro yalnız
  * yetkisi olana döner, yoksa bu parçalar gösterilmez.
  */
-import { Alert, Box, Button, Chip, Grid, ToggleButton, ToggleButtonGroup } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Chip, Grid, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -13,6 +13,7 @@ import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
 import { dayKey, fmtDate, fmtMoney, fmtPct, LEAVE_TYPE_LABEL, timeOf, fmtNumber } from '../../lib/format';
+import { type BalanceBlock, weekBalance } from '../../lib/shiftBalance';
 import { Bar, Row, SimpleTable } from './SalesInsights';
 import { t as translate, tx, currentLocale } from '../../i18n';
 
@@ -158,8 +159,44 @@ export function coverageRows(day: WeekSummary['days'][number]): HourRow[] {
 
 const STATUS_TEXT = { critical: tx('Kimse yok'), behind: tx('Yoğun, kişi az'), info: tx('Satış beklenmiyor') } as const;
 
+const BALANCE_TEXT: Record<BalanceBlock['kind'], string> = { OVER: tx('{n} kişi fazla görünüyor'), SHORT: tx('{n} kişi eksik görünüyor'), EMPTY: tx('Satış bekleniyor, planda kimse yok') };
+const BALANCE_ROWS = 6;
+
+/** Haftanın fazla ve eksik saatleri (docs/sozlesme/vardiya-dengesi.md); satır, o günün saat tablosunu açar. */
+function WeekBalanceList({ summary, today, onPick }: { summary: WeekSummary; today: string; onPick(date: string): void }) {
+  const [all, setAll] = useState(false);
+  const b = useMemo(() => weekBalance(summary, today), [summary, today]);
+  if (!b?.blocks.length) return null;
+  const shown = all ? b.blocks : b.blocks.slice(0, BALANCE_ROWS);
+  return (
+    <Box component="section" aria-label={translate('Fazla ve eksik saatler')} sx={{ mb: 3 }}>
+      <Typography component="h3" sx={{ fontWeight: 600 }}>{translate('Fazla ve eksik saatler')}</Typography>
+      <Typography variant="body2" color="text.secondary">
+        {translate('Plandaki kişi sayısı, haftanın kişi başı ortalama işine göre. Görev ayrımı ve kadro kuralınız hesapta yoktur.')}
+      </Typography>
+      <Stack sx={{ my: 1 }}>
+        {shown.map((x) => (
+          <ButtonBase key={`${x.date}-${x.from}`} onClick={() => onPick(x.date)} sx={{ minHeight: 44, py: 0.75, px: 1, mx: -1, borderRadius: 1, justifyContent: 'flex-start', textAlign: 'start', gap: 1.5, flexWrap: 'wrap', '&:hover': { bgcolor: 'action.hover' } }}>
+            <Box component="span" sx={{ minWidth: 200, fontVariantNumeric: 'tabular-nums' }}>{translate(WEEKDAY_SHORT[summary.days.findIndex((d) => d.date === x.date)])} · {fmtDate(x.date)} <bdi>{hh(x.from)}:00–{hh(x.to)}:00</bdi></Box>
+            <StatusBadge status={x.kind === 'EMPTY' ? 'critical' : x.kind === 'SHORT' ? 'behind' : 'info'} label={translate(BALANCE_TEXT[x.kind], { n: x.people })} />
+            <Box component="span" sx={{ color: 'text.secondary', fontSize: 14 }}>{translate('beklenen ciro {tutar}', { tutar: fmtMoney(x.expected, summary.currency) })}</Box>
+          </ButtonBase>
+        ))}
+      </Stack>
+      {b.blocks.length > BALANCE_ROWS && <Button onClick={() => setAll(!all)} aria-expanded={all} sx={{ minHeight: 44, marginInlineStart: -1 }}>{all ? translate('Daha az göster') : translate('Tümünü göster')}</Button>}
+      {b.overHours > 0 && (
+        <Typography variant="body2">
+          {b.overCost === null
+            ? translate('Fazla görünen süre toplam {saat}.', { saat: minutesText(b.overHours * 60) })
+            : translate('Fazla görünen süre toplam {saat}, yaklaşık {tutar}.', { saat: minutesText(b.overHours * 60), tutar: fmtMoney(b.overCost, summary.currency) })}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
 /** Saat saat kapsama: plandaki kişi sayısı beklenen yoğunlukla yan yana. */
-export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; initialDay?: string }) {
+export function CoveragePanel({ summary, initialDay, today }: { summary: WeekSummary; initialDay?: string; today: string }) {
   const pick = () => {
     if (initialDay && summary.days.some((d) => d.date === initialDay)) return initialDay;
     return (summary.days.find((d) => d.plannedMinutes > 0) ?? summary.days[0]).date;
@@ -185,6 +222,7 @@ export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; i
           : translate('Her saatte en az yarım saat işte olan kişi sayısı.')
       }
     >
+      {summary.salesVisible && <WeekBalanceList summary={summary} today={today} onPick={setDate} />}
       <ToggleButtonGroup
         exclusive
         size="small"

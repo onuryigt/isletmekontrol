@@ -7,12 +7,12 @@
  * (s-rapor): her kayıt "geçerlilik başlangıcı" gününden itibaren geçerlidir;
  * tarih verilmeyen kayıt bütün dönemlere uygulanır (2000-01-01).
  *
- * Kısayollar kişiye aittir: kişi yalnız kendi kısayollarını görür, ekler ve
+ * Kısayollar kişiye aittir: kişi yalnız kendi kısayollarını görür, ekler, düzenler ve
  * kaldırır. Yol yalnız panel içi adres olabilir.
  */
 import { recordedClock, recordedDayShift } from '../common/clock';
 import { EAdisyonController, EAdisyonService } from './e-adisyon';
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
@@ -324,6 +324,20 @@ export class ReportNetworkService {
     });
   }
 
+  /** Kayıtlı raporun adı ve adresi (süzgeç, dönem) değişir; sırası korunur. */
+  editShortcut(access: Access, id: string, dto: AddShortcutDto) {
+    const path = normalizePath(dto.path);
+    const title = dto.title.trim();
+    if (!title) throw new BadRequestException('Kısayolun adı boş olamaz.');
+    return this.db.run(access, async (tx) => {
+      const mine = await tx.reportShortcut.findFirst({ where: { id, membershipId: access.membershipId }, select: { id: true } });
+      if (!mine) throw new NotFoundException('Kısayol bulunamadı.');
+      const same = await tx.reportShortcut.findFirst({ where: { membershipId: access.membershipId, path, id: { not: id } }, select: { title: true } });
+      if (same) throw new ConflictException(tmsg('Bu görünüm zaten "{ad}" adıyla kayıtlı.', { ad: same.title }));
+      return tx.reportShortcut.update({ where: { id }, data: { path, title }, select: { id: true, path: true, title: true, createdAt: true } });
+    });
+  }
+
   removeShortcut(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const n = await tx.reportShortcut.deleteMany({ where: { id, membershipId: access.membershipId } });
@@ -380,6 +394,11 @@ export class ReportShortcutsController {
   @Post()
   add(@CurrentAccess() access: Access, @Body() dto: AddShortcutDto) {
     return this.svc.addShortcut(access, dto);
+  }
+
+  @Patch(':id')
+  edit(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddShortcutDto) {
+    return this.svc.editShortcut(access, id, dto);
   }
 
   @Delete(':id')

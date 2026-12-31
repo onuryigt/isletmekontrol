@@ -27,6 +27,7 @@ describe('vardiya planı: haftalık özet ve hafta kopyalama', () => {
   let mgr: Person;
   let thisMonday: string;
   let week: string;
+  let key: string;
 
   const api = (p: { token: string }, account = A) => as(app, p.token, account.accountId);
 
@@ -70,7 +71,7 @@ describe('vardiya planı: haftalık özet ve hafta kopyalama', () => {
 
     // Geçmiş satışlar: iki ve üç hafta önceki pazartesiler.
     const src = await api(A).post('/sales-sources').send({ businessId: A.businessId, name: 'Kasa', kind: 'API' }).expect(201);
-    const key = (await api(A).post(`/sales-sources/${src.body.id}/keys`).send({ branchId: A.branchId, name: 'Kasa' }).expect(201)).body.key as string;
+    key = (await api(A).post(`/sales-sources/${src.body.id}/keys`).send({ branchId: A.branchId, name: 'Kasa' }).expect(201)).body.key as string;
     const w2 = addDays(week, -14);
     const w3 = addDays(week, -21);
     await request(app.getHttpServer())
@@ -154,6 +155,24 @@ describe('vardiya planı: haftalık özet ve hafta kopyalama', () => {
       await summary(B, week, B).expect((r) => expect([403, 404]).toContain(r.status));
       await summary(A, addDays(week, 1)).expect(400);
     });
+  });
+
+  it('bugünün yarım satışı ortalamaya girmez', async () => {
+    const before = (await summary(A).expect(200)).body.days;
+    const now = new Date().toISOString();
+    await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`)
+      .send({ sales: [{ externalId: 'BUGUN', receiptNo: '9', soldAt: now, total: 70, items: [{ name: 'Su', quantity: 1, unitPrice: 70 }] }] }).expect(200);
+    expect((await summary(A).expect(200)).body.days).toEqual(before);
+  });
+
+  it('pazar gecesi başlayan vardiya pazartesinin ilk saatlerini doldurur, haftanın toplamına girmez', async () => {
+    const monday = addDays(week, 42);
+    const day = async () => (await summary(A, monday).expect(200)).body.days[0];
+    expect(await day()).toMatchObject({ previousPlanned: false, coverage: expect.not.arrayContaining([1]) });
+    await api(A).post('/shifts').send({ branchId: A.branchId, membershipId: mehmet.membershipId, startsAt: at(addDays(monday, -1), '18:00'), endsAt: at(monday, '02:00'), allowWarnings: true }).expect(201);
+    const d = await day();
+    expect(d).toMatchObject({ previousPlanned: true, people: 0, plannedMinutes: 0 });
+    expect(d.coverage.slice(0, 4)).toEqual([1, 1, 0, 0]);
   });
 
   describe('geçen haftayı kopyala', () => {

@@ -540,7 +540,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
       )}
       {sum && people.length > 0 && (
         <Box sx={{ mt: 3, '@media print': { display: 'none' } }}>
-          <CoveragePanel summary={sum} initialDay={todayKey} />
+          <CoveragePanel summary={sum} initialDay={todayKey} today={todayKey} />
         </Box>
       )}
       {applying && branchId && (

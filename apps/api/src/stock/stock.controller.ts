@@ -27,6 +27,7 @@ import {
   ImportOpeningDto,
   ImportProductsDto,
   LevelQueryDto,
+  ValueWhyQueryDto,
   MovementQueryDto,
   OpeningTemplateQueryDto,
   ProductListQueryDto,
@@ -292,6 +293,11 @@ export class StockController {
   @Get('levels')
   status(@CurrentAccess() access: Access, @Query() q: LevelQueryDto) {
     return this.levels.status(access, q);
+  }
+
+  @Get('levels/value-why')
+  valueWhy(@CurrentAccess() access: Access, @Query() q: ValueWhyQueryDto) {
+    return this.levels.valueWhy(access, q);
   }
 
   /** Aynı süzgeçlerle dosya (`format=csv|xlsx`). */

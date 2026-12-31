@@ -9,6 +9,7 @@ import { Box, Card, CardActionArea, Chip, Stack, Typography } from '@mui/materia
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate } from '../../../lib/format';
 import { usePurchaseSummary } from '../../../lib/purchasing';
+import { SavingsCard } from './SavingsCard';
 import type { PurchasingCtx, TabKey } from './PurchasingPage';
 import { t as translate } from '../../../i18n';
 
@@ -73,6 +74,7 @@ export function SummaryTab({ ctx }: { ctx: PurchasingCtx }) {
           <Tile label={translate('Teslim alınan tutar')} value={pricedTotal(s.receivedAmount, s.receivedUnpricedCount)} note={`${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`} />
         </Box>
       )}
+      <SavingsCard businessId={ctx.businessId} branchId={ctx.branchId} />
       {empty ? (
         <EmptyState
           title={translate('Henüz satın alma kaydı yok')}

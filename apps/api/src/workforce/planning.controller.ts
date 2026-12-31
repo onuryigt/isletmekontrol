@@ -6,6 +6,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import {
   CreateQuickShiftDto,
   CreateStaffingRuleDto,
+  CreateStaffingRulesDto,
   CreateStationDto,
   PlanningListQueryDto,
   PlanningRulesQueryDto,
@@ -97,6 +98,19 @@ export class PlanningController {
   @Get('staffing-rules')
   staffingRules(@CurrentAccess() access: Access, @Query() q: StaffingRuleQueryDto) {
     return this.service.staffingRules(access, q.branchId, q.archived === 'true');
+  }
+
+  /** Son haftaların satışına ve planına göre en az kişi önerisi; kaydetmez. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Get('staffing-rules/suggestions')
+  staffingSuggestions(@CurrentAccess() access: Access, @Query() q: StaffingRuleQueryDto) {
+    return this.service.staffingSuggestions(access, q.branchId);
+  }
+
+  @RequirePermission('SHIFT_MANAGE')
+  @Post('staffing-rules/bulk')
+  createStaffingRules(@CurrentAccess() access: Access, @Body() dto: CreateStaffingRulesDto) {
+    return this.service.createStaffingRules(access, dto);
   }
 
   @RequirePermission('SHIFT_MANAGE')

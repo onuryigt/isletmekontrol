@@ -28,7 +28,7 @@ import { lockRows } from './stock-locks';
 import { recipeNutrition } from './stock-nutrition';
 import { lockUnits } from './stock-unit-change';
 import { ExportFile, exportFile } from './stock-products.service';
-import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, grossBase, recipeSalePrices, type LineWaste, saleTaxRates, loadRecipeData, menuProducts, mergeExtraCosts, RECIPE_INCLUDE, recipeLineOf, type RecipeLineState, saleProducts, wasteKeeper } from './stock-recipe-data';
+import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, grossBase, recipeSalePrices, type LineWaste, saleTaxRates, loadRecipeData, menuProducts, mergeExtraCosts, RECIPE_INCLUDE, lineChanges, recipeLineOf, type RecipeLineState, saleProducts, wasteKeeper } from './stock-recipe-data';
 import { CreateRecipeDto, IgnoreProductDto, PreviewRecipeDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
@@ -585,6 +585,7 @@ export class StockRecipesService {
     const extras = mergeExtraCosts(dto, r);
     const diff = created ? { waste: [], extras: [] } : costInputChanges({ waste: stored, extras: extraCostsOf(r) }, { waste: prepared.waste, extras });
     const changes = [...diff.waste, ...diff.extras].join('; ');
+    const linesBefore = created ? [] : (await this.mainOf(tx, id)).lines;
     const content = await this.writeContent(tx, access.accountId, r, prepared);
     await tx.stockRecipe.update({
       where: { id },
@@ -601,8 +602,11 @@ export class StockRecipesService {
       },
     });
     const data = await loadRecipeData(tx, r.businessId);
+    const units = await unitMap(tx);
+    const lines = created ? [] : lineChanges(linesBefore, (await this.mainOf(tx, id)).lines, (p) => data.products.get(p)?.name ?? 'Malzeme', (u) => units.get(u)?.abbreviation ?? '');
+    const text = [...lines, changes].filter(Boolean).join('; ');
     // Fiyatı bilinmeyen malzemede maliyet değişmese de fire ve kalem değişimi geçmişte görünür.
-    await this.costs.snapshot(tx, access.accountId, data, created ? 'Reçete oluşturuldu' : `Reçete değiştirildi${changes ? `: ${changes}` : ''}`.slice(0, 300), { recipeIds: [id], force: !!changes });
+    await this.costs.snapshot(tx, access.accountId, data, created ? 'Reçete oluşturuldu' : `Reçete değiştirildi${text ? `: ${text}` : ''}`.slice(0, 300), { recipeIds: [id], force: !!changes });
     // Bu yarı mamulü kullanan menü reçetelerinin maliyeti de değişmiş olabilir.
     if (r.kind === 'SEMI' && r.stockProductId) await this.costs.snapshot(tx, access.accountId, data, `${r.name} reçetesi değişti`, { touching: new Set([r.stockProductId]) });
     await audit(tx, access, { action: 'stock.recipe_saved', entityType: 'STOCK_RECIPE', entityId: id, meta: { name: r.name, kind: r.kind, created, ...content, ...(diff.waste.length ? { wasteChanges: diff.waste.join('; ').slice(0, 1000) } : {}), ...(diff.extras.length ? { extraCostChanges: diff.extras.join('; ') } : {}) } });

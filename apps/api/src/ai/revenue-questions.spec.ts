@@ -115,6 +115,36 @@ describe('ciro soruları', () => {
     ]) expect([q, matchTool(q, NAMES) === 'profit_why']).toEqual([q, false]);
   });
 
+  it('personel maliyeti ve nedeni kendi aracından yanıtlanır', () => {
+    for (const [q, spec] of [
+      ['Bu ay personel maliyeti ne kadar?', { kind: 'month' }], ['Personel maliyeti ne kadar?', { kind: 'month' }], ['personel maliyeti neden arttı', { kind: 'month' }], ['Personel giderimiz niye yükseldi?', { kind: 'month' }], ['geçen ay işçilik maliyeti ne kadar', { kind: 'lastMonth' }], ['çalışan maliyeti geçen aya göre arttı mı', { kind: 'month' }],
+      ['personel maliyetinin ciroya oranı', { kind: 'month' }], ['bu hafta personel maliyeti neden düştü', { kind: 'week' }], ["Kadıköy'ün personel maliyeti", { kind: 'month' }],
+    ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('labor_cost', reportText(q))]).toEqual([q, 'labor_cost', spec]);
+    for (const q of [
+      'bugün personel maliyeti neden arttı', 'hangi personelin maliyeti yüksek', 'Ali personel maliyeti', 'ürün maliyeti ne kadar', 'personel maaşları ödendi mi', 'şubelere göre personel maliyeti', 'personel maliyeti kârı neden düşürdü', 'personel maliyeti nasıl girilir', 'Bostancı personel maliyeti', 'bu ay kim kaç saat çalıştı', 'personel satışları',
+    ]) expect([q, matchTool(q, NAMES) === 'labor_cost']).toEqual([q, false]);
+  });
+
+  it('stok değeri ve nedeni kendi aracından yanıtlanır', () => {
+    for (const [q, spec] of [
+      ['Stok değeri ne kadar?', { kind: 'month' }], ['Stok değeri neden değişti?', { kind: 'month' }], ['stoğumuzun değeri ne kadar', { kind: 'month' }], ['depodaki malın değeri ne kadar', { kind: 'month' }], ['geçen ay stok değeri neden arttı', { kind: 'lastMonth' }],
+      ['bugün stok değeri ne kadar', { kind: 'today' }], ['bu hafta stok değerimiz niye düştü', { kind: 'week' }], ["Kadıköy'ün stok değeri", { kind: 'month' }], ['toplam stok tutarı ne kadar', { kind: 'month' }],
+    ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('stock_value', reportText(q))]).toEqual([q, 'stock_value', spec]);
+    for (const q of [
+      'kritik stoklar', 'stok nasıl girilir', 'sütün stok değeri ne kadar', 'hangi ürünün stok değeri yüksek', 'şubelere göre stok değeri', 'kategorilere göre stok değeri', 'Bostancı stok değeri', 'stok zayisi ne kadar', 'stok değerleme yöntemi nedir', 'besin değeri ne kadar', 'stok değerini sıfırla',
+    ]) expect([q, matchTool(q, NAMES) === 'stock_value']).toEqual([q, false]);
+  });
+
+  it('daha ucuza alınabilecek ürün sorusu kendi aracından yanıtlanır', () => {
+    for (const [q, spec] of [
+      ['Bu ay hangi ürünü daha ucuza alabilirdim?', { kind: 'month' }], ['Hangi ürünleri pahalıya aldım?', { kind: 'month' }], ['daha ucuza alabilir miydik', { kind: 'month' }], ['geçen ay hangi malzemeleri pahalı aldık', { kind: 'lastMonth' }],
+      ['son 90 günde başka tedarikçiden daha ucuza alabilir miydim', { kind: 'days', n: 90 }], ["Kadıköy'de hangi ürünü daha ucuza alabilirdik", { kind: 'month' }],
+    ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('purchase_savings', reportText(q))]).toEqual([q, 'purchase_savings', spec]);
+    for (const q of [
+      'sütü daha ucuza alabilir miydim', 'en ucuz ürün hangisi', 'müşteri ucuza aldı mı', 'hangi ürünü ucuza satıyorum', 'şubelere göre pahalı alınanlar', 'daha ucuza nasıl satarım', 'pahalı ürünler', 'En pahalı aldığımız ürün hangisi?', 'Hangi ürünü daha ucuza aldık?', 'hangi malzemeyi ucuza alıyoruz',
+    ]) expect([q, matchTool(q, NAMES) === 'purchase_savings']).toEqual([q, false]);
+  });
+
   it('kısa "neden" sorusu tanınır, başka konu soran tanınmaz', () => {
     for (const q of ['Neden?', 'neden düştü', 'Peki neden?', 'niye bu kadar az', 'bunun sebebi ne', 'neden böyle oldu', 'neden düşmüş']) expect([q, asksWhy(reportText(q))]).toEqual([q, true]);
     for (const q of ['kahve neden düştü', 'neden personel gelmedi', 'ne', 'neden düştü ne yapmalıyım', 'ciro']) expect([q, asksWhy(reportText(q))]).toEqual([q, false]);
