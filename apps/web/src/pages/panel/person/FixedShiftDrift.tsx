@@ -12,7 +12,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { ConfirmDialog, ErrorAlert } from '../../../components/common';
 import { t } from '../../../i18n';
 import { isOldServer } from '../../../lib/accountCollection';
-import { FIXED_SHIFT_INVALIDATE, type FixedShiftUpdated } from '../../../lib/fixedShifts';
+import { FIXED_SHIFT_INVALIDATE, type FixedShiftUpdated, lostText } from '../../../lib/fixedShifts';
 import { fmtDate, fmtDuration } from '../../../lib/format';
 import { WEEKDAYS } from '../../../lib/purchasing';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
@@ -33,11 +33,10 @@ export interface DriftItem {
   hasTask: boolean;
   canManage: boolean;
   /** En yeni hafta başta; saatler şubenin yerel saatiyle. */
-  facts: { day: string; kind: 'WORKED' | 'MOVED' | 'ABSENT'; from: string | null; to: string | null }[];
+  facts: { day: string; kind: 'WORKED' | 'MOVED' | 'ABSENT' | 'KEPT'; from: string | null; to: string | null }[];
 }
 
 const FIRST = 3;
-const KEYS = [...FIXED_SHIFT_INVALIDATE, 'fixed-shift-drift'];
 const planned = (i: DriftItem) => `${t(WEEKDAYS.find((d) => d.n === i.weekday)?.label ?? '')} ${i.start}–${i.end}`;
 const suggested = (i: DriftItem) => (i.suggest ? `${i.suggest.start}–${i.suggest.end}` : '');
 
@@ -48,16 +47,22 @@ const says = (i: DriftItem) =>
 
 function factText(f: DriftItem['facts'][number]): string {
   if (f.kind === 'ABSENT') return t('gelmedi ya da vardiyası silindi');
+  if (f.kind === 'KEPT') return t('giriş çıkış kaydı yok, vardiya değişmemiş');
   if (f.kind === 'MOVED') return t('vardiya elle değişti: {saat}', { saat: `${f.from}–${f.to}` });
   return f.to ? t('giriş {giris}, çıkış {cikis}', { giris: f.from!, cikis: f.to }) : t('giriş {giris}, çıkış yok', { giris: f.from! });
 }
 
-function confirmText(i: DriftItem): string {
+function bodyOf(i: DriftItem) {
+  return { ...(i.suggest ? { start: i.suggest.start, end: i.suggest.end } : { paused: true }), expectedStart: i.start, expectedEnd: i.end, applyToUpcoming: true };
+}
+
+function confirmText(i: DriftItem, lost: string): string {
   if (!i.suggest) return [t('{gun} programı durur, yeni vardiya yazılmaz. Başlamamış ve elle değiştirilmemiş vardiyaları kaldırılır.', { gun: planned(i) }), i.hasTask ? t('Bu programın açtığı görev de durur.') : '', t('Kişinin sayfasından yeniden sürdürebilirsiniz.')].filter(Boolean).join(' ');
   const d = i.suggest.minutesDelta;
   return [
     t('{eski} yerine {yeni} yazılır. Başlamamış ve elle değiştirilmemiş vardiyalar da yeni saate geçer.', { eski: planned(i), yeni: suggested(i) }),
     d ? t(d > 0 ? 'Haftalık süre {sure} artar.' : 'Haftalık süre {sure} azalır.', { sure: fmtDuration(Math.abs(d)) }) : '',
+    lost,
   ].filter(Boolean).join(' ');
 }
 
@@ -93,12 +98,14 @@ export function FixedShiftDrift({ branchId, membershipId }: { branchId?: string;
   // Plan ekranında asıl iş haftadır: orada tek satır durur, istenince açılır.
   const [shown, setShown] = useState(!!membershipId);
   const [chosen, setChosen] = useState<DriftItem | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; lost: boolean } | null>(null);
   const q = useAccountQuery<{ weeks: number; items: DriftItem[] }>('fixed-shift-drift', `/fixed-shifts/drift?${membershipId ? `membershipId=${membershipId}` : `branchId=${branchId}`}`);
   const save = useAccountMutation(
-    (api, i: DriftItem) => api.patch<FixedShiftUpdated>(`/fixed-shifts/${i.fixedShiftId}`, { ...(i.suggest ? { start: i.suggest.start, end: i.suggest.end } : { paused: true }), expectedStart: i.start, expectedEnd: i.end, applyToUpcoming: true }),
-    KEYS,
+    (api, i: DriftItem) => api.patch<FixedShiftUpdated>(`/fixed-shifts/${i.fixedShiftId}`, bodyOf(i)),
+    FIXED_SHIFT_INVALIDATE,
   );
+  // Yeni saat bir kurala takılırsa vardiya kalkıp yazılmaz: onaydan önce sorulur. Yanıt gelmezse kayıttan sonra söylenir.
+  const trial = useAccountMutation((api, i: DriftItem) => api.post<Pick<FixedShiftUpdated, 'lost'>>(`/fixed-shifts/${i.fixedShiftId}/preview`, bodyOf(i)), []);
   const close = () => {
     save.reset();
     setChosen(null);
@@ -109,28 +116,29 @@ export function FixedShiftDrift({ branchId, membershipId }: { branchId?: string;
   return (
     <Box component="section" aria-labelledby={id} sx={{ mb: 2, '@media print': { display: 'none' } }}>
       <Typography id={id} variant="subtitle1" component="h2" fontWeight={600}>{t('Sabit program gerçekle uyuşuyor mu?')}</Typography>
-      {notice && <Alert severity="success" onClose={() => setNotice(null)} sx={{ my: 1 }}>{notice}</Alert>}
+      {notice && <Alert severity={notice.lost ? 'warning' : 'success'} onClose={() => setNotice(null)} sx={{ my: 1 }}>{notice.text}</Alert>}
       {q.data && items.length > 0 && <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>{t('Son {n} haftanın giriş çıkışına ve elle değişen vardiyalara göre {adet} gün uymuyor.', { n: q.data.weeks, adet: items.length })}</Typography>}
       {!membershipId && items.length > 0 && <Button size="small" onClick={() => setShown(!shown)} aria-expanded={shown} sx={{ minHeight: 44, marginInlineStart: -0.625 }}>{shown ? t('Gizle') : t('Göster')}</Button>}
       {shown && <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {(all ? items : items.slice(0, FIRST)).map((i) => <Row key={i.fixedShiftId} i={i} withName={!membershipId} onFix={() => { setNotice(null); setChosen(i); }} />)}
+        {(all ? items : items.slice(0, FIRST)).map((i) => <Row key={i.fixedShiftId} i={i} withName={!membershipId} onFix={() => { setNotice(null); trial.reset(); if (i.suggest) trial.mutate(i); setChosen(i); }} />)}
       </Box>}
       {shown && items.length > FIRST && <Button size="small" onClick={() => setAll(!all)} aria-expanded={all} sx={{ minHeight: 44 }}>{all ? t('Daha az göster') : t('Hepsini göster ({n})', { n: items.length })}</Button>}
       {chosen && (
         <ConfirmDialog
           open
           title={chosen.suggest ? t('{ad} programı değişsin mi?', { ad: chosen.personName }) : t('{ad} programı dursun mu?', { ad: chosen.personName })}
-          text={confirmText(chosen)}
+          text={confirmText(chosen, lostText(trial.data?.lost, true))}
           confirmLabel={chosen.suggest ? t('Programı değiştir') : t('Programı durdur')}
-          busy={save.isPending}
+          busy={save.isPending || trial.isPending}
           error={save.error}
           onConfirm={() =>
             save.mutate(chosen, {
               onSuccess: (r) => {
-                setNotice([chosen.suggest ? t('{ad} programı güncellendi.', { ad: chosen.personName }) : t('{ad} programı durduruldu.', { ad: chosen.personName }), r.kept ? t('{n} hafta elle değiştirildiği ya da başladığı için olduğu gibi kaldı.', { n: r.kept }) : ''].filter(Boolean).join(' '));
+                const text = [chosen.suggest ? t('{ad} programı güncellendi.', { ad: chosen.personName }) : t('{ad} programı durduruldu.', { ad: chosen.personName }), r.kept ? t('{n} hafta elle değiştirildiği ya da başladığı için olduğu gibi kaldı.', { n: r.kept }) : '', lostText(r.lost)].filter(Boolean).join(' ');
+                setNotice({ text, lost: !!r.lost?.length });
                 setChosen(null);
               },
-              onError: () => KEYS.forEach((k) => void qc.invalidateQueries({ queryKey: [k] })),
+              onError: () => FIXED_SHIFT_INVALIDATE.forEach((k) => void qc.invalidateQueries({ queryKey: [k] })),
             })
           }
           onClose={close}

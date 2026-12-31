@@ -1,7 +1,7 @@
 import { type ReceivedLine, transferRepeats } from './transfer-repeats';
 
 let n = 0;
-const l = (over: Partial<ReceivedLine> = {}): ReceivedLine => ({ transferId: `t${++n}`, day: `2027-01-${String((n % 28) + 1).padStart(2, '0')}`, productId: 'domates', sourceWarehouseId: 'merkez', targetBranchId: 'kadikoy', sent: 10, short: 0, damaged: 0, loss: 0, ...over });
+const l = (over: Partial<ReceivedLine> = {}): ReceivedLine => ({ transferId: `t${++n}`, day: `2027-01-${String((n % 28) + 1).padStart(2, '0')}`, productId: 'domates', sourceWarehouseId: 'merkez', sourceBranchId: 'merkez-sube', targetBranchId: 'kadikoy', sent: 10, short: 0, damaged: 0, loss: 0, ...over });
 
 describe('sevkiyatta tekrar eden eksik', () => {
   it('en az iki sevkiyatta eksik ya da hasarlı gelen yönü sayar; tek sefer sorun değildir', () => {
@@ -31,5 +31,14 @@ describe('sevkiyatta tekrar eden eksik', () => {
     const out = transferRepeats(rows, (x) => x.targetBranchId === 'kadikoy');
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({ origin: 'SOURCE', loss: null, others: { shipments: 2, badShipments: 2 } });
+  });
+
+  it('şube içi aktarım kıyasa girmez; depo süzgecinde öteki deponun sorunu sayılmaz', () => {
+    const own = [l({ short: 1 }), l({ short: 1 })];
+    const inside = () => l({ targetBranchId: 'merkez-sube', short: 1 });
+    expect(transferRepeats([...own, inside(), inside()]).find((r) => r.targetBranchId === 'kadikoy')).toMatchObject({ origin: null, others: { shipments: 0, badShipments: 0 } });
+    const bar = l({ transferId: 'bar', short: 1 });
+    expect(transferRepeats([...own, bar], (x) => x.transferId === 'bar')).toEqual([]);
+    expect(transferRepeats([...own, bar], (x) => x.transferId !== 'bar')).toEqual([expect.objectContaining({ shipments: 2, badShipments: 2 })]);
   });
 });

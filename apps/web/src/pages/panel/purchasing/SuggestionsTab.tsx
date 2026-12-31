@@ -133,6 +133,17 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
   );
 }
 
+/** Kendi tedarikçisi olan üründe başkası yalnız o öneri hâlâ ekrandaysa geçerlidir: satırın gösterdiğinden başkasına sipariş açılmaz. */
+const chosenSupplier = (i: SuggestionItem, picked?: string) => (picked && (!i.supplier || i.risk?.faster?.supplier.id === picked) ? picked : (i.supplier?.id ?? ''));
+
+/** Başka tedarikçiye çevrilen ürün, grubun tutarına ve en az sipariş sınırına girmez. */
+function groupTotals(g: { supplier: { id: string } | null; items: SuggestionItem[]; amount: number | null; minOrderAmount: number | null; belowMinimum: boolean }, picks: Record<string, SuggestionPick>) {
+  const moved = g.supplier ? g.items.filter((i) => picks[i.product.id].supplierId !== g.supplier!.id) : [];
+  if (!moved.length || g.amount === null) return { amount: g.amount, belowMinimum: g.belowMinimum };
+  const amount = g.amount - moved.reduce((s, i) => s + (i.estimatedAmount ?? 0), 0);
+  return { amount, belowMinimum: g.minOrderAmount !== null && moved.length < g.items.length && amount < g.minOrderAmount };
+}
+
 export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
   const { meta } = ctx;
   const { accountId } = useSession();
@@ -174,7 +185,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
   for (const i of data?.items ?? []) {
     const row = drafts.scope === scope ? drafts.rows[i.product.id] : undefined;
     picks[i.product.id] = { checked: row?.checked ?? false, qty: row?.qty ?? qtyInput(i.quantity),
-      supplierId: row?.supplierId || i.supplier?.id || '' };
+      supplierId: chosenSupplier(i, row?.supplierId) };
   }
   const edit = (i: SuggestionItem, patch: Partial<SuggestionPick>) => {
     setDrafts((current) => {
@@ -279,6 +290,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
           {!data.canOrder && <Alert severity="info">{t('Sipariş oluşturmak için bu şubede stok yönetimi izni gerekir.')}</Alert>}
           {groups.map((g) => {
             const name = g.supplier?.name ?? t('Tedarikçisi belli olmayan ürünler');
+            const { amount, belowMinimum } = groupTotals(g, picks);
             return (
               <Card key={g.supplier?.id ?? 'none'} variant="outlined" sx={{ p: 1.5 }} component="section" aria-label={name}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }}>
@@ -289,7 +301,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
                     <Typography variant="caption" color="text.secondary">
                       {t('{n} ürün', { n: g.count })}
                       {g.deliveryDate ? t(' · ilk teslim {tarih}', { tarih: fmtDate(g.deliveryDate) }) : ''}
-                      {g.amount !== null ? t(' · tahmini {tutar}', { tutar: fmtMoney(g.amount) }) : ''}
+                      {amount !== null ? t(' · tahmini {tutar}', { tutar: fmtMoney(amount) }) : ''}
                       {g.minOrderAmount !== null ? t(' · en az sipariş {tutar}', { tutar: fmtMoney(g.minOrderAmount) }) : ''}
                     </Typography>
                   </Box>
@@ -299,7 +311,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
                     </Button>
                   )}
                 </Stack>
-                {g.belowMinimum && (
+                {belowMinimum && (
                   <Alert severity="warning" sx={{ mt: 1 }}>
                     {t('Tahmini tutar tedarikçinin en az sipariş tutarının altında; ürün ekleyin ya da miktarı artırın.')}
                   </Alert>

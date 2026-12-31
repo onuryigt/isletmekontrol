@@ -8,6 +8,7 @@ export interface ReceivedLine {
   day: string;
   productId: string;
   sourceWarehouseId: string;
+  sourceBranchId: string;
   targetBranchId: string;
   /** Kaynak kartın stok birimiyle. */
   sent: number;
@@ -72,10 +73,13 @@ export function transferRepeats(lines: ReceivedLine[], shown: (l: ReceivedLine) 
   const isBad = (s: ReceivedLine) => s.short > 0 || s.damaged > 0;
   const out: TransferRepeat[] = [];
   for (const targets of bySource.values()) {
-    for (const [target, list] of targets) {
+    for (const [target, all] of targets) {
+      // Depo süzgecinde şubenin başka deposuna gelenler ne listelenir ne sayılır.
+      const list = all.filter((s) => s.show);
       const bad = list.filter(isBad);
-      if (bad.length < 2 || !list.some((s) => s.show)) continue;
-      const rest = [...targets].filter(([t]) => t !== target).flatMap(([, l]) => l);
+      if (bad.length < 2) continue;
+      // Aynı şubenin depoları arasındaki aktarım "öteki şube" değildir.
+      const rest = [...targets].filter(([t]) => t !== target).flatMap(([, l]) => l).filter((s) => s.targetBranchId !== s.sourceBranchId);
       const others = { shipments: rest.length, badShipments: rest.filter(isBad).length };
       const rate = bad.length / list.length;
       // İki sevkiyattan azına bakıp taraf söylenmez.

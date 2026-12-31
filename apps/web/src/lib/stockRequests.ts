@@ -215,6 +215,8 @@ export interface ShareBranch {
   /** Önerilen ve istenen, ürünün stok birimiyle. */
   quantity: number;
   asked: number;
+  /** Bunun önceki onaydan sonraki sevkiyata bırakılan kısmı. */
+  carried?: number;
   perDay: number | null;
   daysNow: number | null;
   daysAfter: number | null;

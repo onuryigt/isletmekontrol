@@ -36,7 +36,8 @@ export interface TransferRepeat {
   lastDay: string;
   lastTransferId: string;
   origin: 'SOURCE' | 'ROUTE' | null;
-  others: { shipments: number; badShipments: number };
+  /** `hidden`: gönderen şubeyi görmediği için öteki sevkiyatları da görmüyor. */
+  others: { shipments: number; badShipments: number; hidden?: boolean };
   task: { branchId: string; allowed: boolean };
 }
 export interface TransferRepeats { from: string; to: string; limited: boolean; items: TransferRepeat[] }
@@ -61,6 +62,8 @@ const compared = (r: TransferRepeat) =>
     ? t('Aynı depodan öteki şubelere giden {toplam} sevkiyat tam ve sağlam geldi.', { toplam: r.others.shipments })
     : r.others.shipments
     ? t('Aynı depodan öteki şubelere giden {toplam} sevkiyatın {n} tanesi sorunlu.', { toplam: r.others.shipments, n: r.others.badShipments })
+    : r.others.hidden
+    ? t('Öteki şubelere gidenleri görme yetkiniz yok; sorunun yeri söylenemiyor.')
     : t('Bu ürün aynı depodan başka şubeye gitmemiş; sorunun yeri söylenemiyor.');
 
 const advice = (r: TransferRepeat) =>
@@ -107,11 +110,12 @@ function Row({ r, onOpen }: { r: TransferRepeat; onOpen(id: string): void }) {
 export function TransferRepeatsPanel({ filter, onOpen }: { filter: { branchId?: string; warehouseId?: string; from: string; to: string }; onOpen(id: string): void }) {
   const id = useId();
   const [all, setAll] = useState(false);
-  const q = useAccountQuery<TransferRepeats>('stock-transfer-differences', `/stock/transfer-differences/repeats${stockQs(filter)}`);
+  const q = useAccountQuery<TransferRepeats>('stock-transfer-differences', `/stock/transfer-differences/repeats${stockQs(filter)}`, true, ['repeats', stockQs(filter)]);
   // Eski sunucuda adres yoktur: bölüm hiç çizilmez.
   if (q.error) return isOldServer(q.error) ? null : <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />;
   const items = q.data?.items ?? [];
-  if (!q.data || !items.length) return null;
+  if (!q.data || (!items.length && !q.data.limited)) return null;
+  if (!items.length) return <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('Tekrar eden eksik ya da hasar bulunmadı. Çok sevkiyat var; yalnız en yenilerine bakıldı.')}</Typography>;
   return (
     <Box component="section" aria-labelledby={id} sx={{ mb: 2 }}>
       <Typography id={id} variant="subtitle1" component="h2" fontWeight={600}>{t('Tekrar eden eksik ve hasar')}</Typography>

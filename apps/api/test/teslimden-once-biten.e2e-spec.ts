@@ -82,6 +82,11 @@ describe('teslimden önce biten ürün', () => {
     const { risk } = await item();
     expect(risk.faster).toEqual({ supplier: { id: hizli, name: 'Hızlı Gıda' }, arrival: istDay(-1), unitPrice: 3_400 });
     expect(risk.warehouse).toMatchObject({ id: modaDepo, branchName: 'Moda', quantity: 3 });
+    // Moda'dan onaylanmış, gitmemiş talep: o mal ikinci kez söz verilmez.
+    await db.query('UPDATE stock_products SET requestable = true WHERE id = $1', [sut]);
+    const ask = (await api().post('/stock/product-requests').send({ warehouseId: depot, supplyWarehouseId: modaDepo, lines: [{ productId: sut, quantity: 2, unitId: kg }] }).expect(201)).body;
+    await api().post(`/stock/product-requests/${ask.id}/approve`).send({}).expect(200);
+    expect((await item()).risk.warehouse).toMatchObject({ id: modaDepo, quantity: 1 });
     const made = (await api().post('/purchasing/suggestions/order').send({ warehouseId: depot, lines: [{ productId: sut, supplierId: hizli, quantity: 4 }] }).expect(201)).body;
     expect(made.orders[0]).toMatchObject({ supplier: { id: hizli }, lines: [{ unitPrice: 3_400 }] });
     await db.query('DELETE FROM purchase_orders WHERE id = $1', [made.orders[0].id]);

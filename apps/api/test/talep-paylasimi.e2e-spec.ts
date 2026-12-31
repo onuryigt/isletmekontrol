@@ -77,8 +77,8 @@ describe('taleplerin paylaşımı', () => {
     // 12 + 2 + 6 = 20 kg, günde 5 kg: ikisine de 4 gün.
     expect(item).toMatchObject({ productName: 'Un', unit: 'kg', free: 12, reserved: 0, asked: 30, keep: null });
     expect(item.branches).toEqual([
-      { branchId: moda, branchName: 'Moda', quantity: 6, perDay: 2, daysNow: 1, daysAfter: 4, asked: 10, hidden: false, requests: [{ id: m.id, documentNo: m.documentNo, asked: 10, lines: [{ lineId: m.lines[0].id, quantity: 6 }] }] },
-      { branchId: kadikoy, branchName: 'Kadıköy', quantity: 6, perDay: 3, daysNow: 2, daysAfter: 4, asked: 20, hidden: false, requests: [{ id: k.id, documentNo: k.documentNo, asked: 20, lines: [{ lineId: k.lines[0].id, quantity: 6000 }] }] },
+      { branchId: moda, branchName: 'Moda', quantity: 6, perDay: 2, daysNow: 1, daysAfter: 4, asked: 10, carried: 0, hidden: false, requests: [{ id: m.id, documentNo: m.documentNo, asked: 10, lines: [{ lineId: m.lines[0].id, quantity: 6 }] }] },
+      { branchId: kadikoy, branchName: 'Kadıköy', quantity: 6, perDay: 3, daysNow: 2, daysAfter: 4, asked: 20, carried: 0, hidden: false, requests: [{ id: k.id, documentNo: k.documentNo, asked: 20, lines: [{ lineId: k.lines[0].id, quantity: 6000 }] }] },
     ]);
     // Talepten sorulunca aynı yanıt; onaylanınca payı ayrılır, kalan ötekinindir.
     expect(await share({ requestId: m.id })).toEqual([item]);
@@ -133,6 +133,50 @@ describe('taleplerin paylaşımı', () => {
     const [item] = await share(of(kutu));
     expect(branch(item, moda)).toMatchObject({ quantity: 6, perDay: null, daysNow: null, daysAfter: null, hidden: false, requests: [{ id: m1.id, lines: [{ quantity: 4 }] }, { id: m2.id, lines: [{ quantity: 2 }] }] });
     expect(branch(item, kadikoy)).toMatchObject({ quantity: 3 });
+  });
+
+  const approve = async (r: Row, quantity: number, extra: object = {}) => (await api().post(`${PR}/${r.id}/approve`).send({ lines: [{ lineId: r.lines[0].id, approvedQuantity: quantity }], ...extra }).expect(200)).body;
+
+  it('sonraki sevkiyata bırakılan miktar öteki şubenin payını sıfırlamaz', async () => {
+    const nohut = await card('Nohut');
+    await buy(depot, nohut, 20);
+    const m = await ask(modaDepo, nohut, 20);
+    await ask(kadikoyDepo, nohut, 20);
+    expect((await share(of(nohut)))[0].branches.map((b: Row) => b.quantity)).toEqual([10, 10]);
+    await approve(m, 10, { deferShortage: true });
+    const [item] = await share(of(nohut));
+    expect(item).toMatchObject({ free: 10, reserved: 10, asked: 30 });
+    expect(branch(item, kadikoy)).toMatchObject({ quantity: 10, carried: 0 });
+    expect(branch(item, moda)).toMatchObject({ quantity: 0, asked: 10, carried: 10, requests: [] });
+  });
+
+  it('onaylanıp gitmemiş mal şubenin elinde sayılır', async () => {
+    const bulgur = await card('Bulgur');
+    for (const d of [modaDepo, kadikoyDepo]) {
+      await buy(d, bulgur, 1, 40);
+      await sold(d, bulgur, 5);
+    }
+    await buy(depot, bulgur, 20);
+    const m1 = await ask(modaDepo, bulgur, 20);
+    const m2 = await ask(modaDepo, bulgur, 20);
+    await ask(kadikoyDepo, bulgur, 20);
+    await approve(m1, 10);
+    const [item] = await share(of(bulgur));
+    expect(branch(item, moda)).toMatchObject({ quantity: 0, daysNow: 2.2, requests: [{ id: m2.id, lines: [{ quantity: 0 }] }] });
+    expect(branch(item, kadikoy)).toMatchObject({ quantity: 10, daysAfter: 2.2 });
+  });
+
+  it('kendi barının küçük talebi tedarik eden şubenin haftalık payını kaldırmaz', async () => {
+    const bar = await make('/stock/warehouses', { branchId: A.branchId, name: 'Bar deposu' });
+    const sirke = await card('Sirke');
+    await buy(depot, sirke, 12, 40);
+    await sold(depot, sirke, 1);
+    await ask(bar, sirke, 1);
+    await ask(modaDepo, sirke, 30);
+    const [item] = await share(of(sirke));
+    expect(item.keep.quantity + branch(item, A.branchId).quantity).toBeGreaterThan(1);
+    expect(branch(item, A.branchId)).toMatchObject({ asked: 1, quantity: 1 });
+    expect(item.keep.quantity + item.branches.reduce((n: number, b: Row) => n + b.quantity, 0)).toBeCloseTo(12);
   });
 
   it('koli katı korunur', async () => {

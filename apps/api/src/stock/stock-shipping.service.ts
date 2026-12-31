@@ -237,7 +237,7 @@ export class StockShippingService {
         return x.lines.filter((l) => !l.quantity.isZero()).map((l): ReceivedLine => {
           const base = (n: Prisma.Decimal) => Number(l.baseQuantity.mul(n).div(l.quantity));
           const short = Prisma.Decimal.max(l.quantity.sub(l.receivedQuantity ?? l.quantity), 0);
-          return { transferId: x.id, day: iso(x.transferDate), productId: l.productId, sourceWarehouseId: x.sourceWarehouseId, targetBranchId: x.targetBranchId, sent: Number(l.baseQuantity), short: base(short), damaged: l.damagedQuantity ? base(l.damagedQuantity) : 0, loss: sees ? lossValue(l, x.shortageAction) : null, reason: l.differenceReason };
+          return { transferId: x.id, day: iso(x.transferDate), productId: l.productId, sourceWarehouseId: x.sourceWarehouseId, sourceBranchId: x.sourceBranchId, targetBranchId: x.targetBranchId, sent: Number(l.baseQuantity), short: base(short), damaged: l.damagedQuantity ? base(l.damagedQuantity) : 0, loss: sees ? lossValue(l, x.shortageAction) : null, reason: l.differenceReason };
         });
       });
       const rows = transferRepeats(lines, (l) => shown.has(l.transferId)).slice(0, 50);
@@ -261,6 +261,8 @@ export class StockShippingService {
           const at = r.origin === 'ROUTE' ? target : house.branch;
           return {
             ...r,
+            // Gönderen şubeyi görmeyen, oradan öteki şubelere gidenleri de görmez.
+            others: { ...r.others, hidden: !ids.includes(house.branch.id) },
             productName: productOf.get(r.productId)?.name ?? '',
             unit: productOf.get(r.productId)?.unit.abbreviation ?? '',
             source: { branchId: house.branch.id, branchName: house.branch.name, warehouseName: house.name },

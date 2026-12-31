@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
@@ -37,6 +37,14 @@ export class FixedShiftsController {
   @Patch(':id')
   update(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateFixedShiftDto) {
     return this.service.update(access, id, dto);
+  }
+
+  /** Değişikliğin sonucu, yazmadan. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Post(':id/preview')
+  @HttpCode(200)
+  preview(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateFixedShiftDto) {
+    return this.service.preview(access, id, dto);
   }
 
   @RequirePermission('SHIFT_MANAGE')

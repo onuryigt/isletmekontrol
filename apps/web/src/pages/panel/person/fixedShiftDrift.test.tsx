@@ -82,4 +82,16 @@ describe('sabit program ile gerçeğin farkı', () => {
     expect(within(s).getByRole('link', { name: 'Ali Demir' })).toHaveAttribute('href', `/panel/kisiler/${ID}?sekme=vardiyalar`);
     expect(api.find('GET', '/fixed-shifts/drift')[0].query.get('branchId')).toBeTruthy();
   });
+
+  it('yeni saatle yazılamayacak vardiya onaydan önce ve sonra söylenir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const lost = [{ startsAt: '2027-03-09T06:00:00.000Z', reasons: ['WEEKLY_HOURS'] }, { startsAt: '2027-03-16T06:00:00.000Z', reasons: ['WEEKLY_HOURS'] }];
+    const { api } = open({ weeks: 8, items: [item()] }, { 'POST /fixed-shifts/fs-1/preview': { lost }, 'PATCH /fixed-shifts/fs-1': { item: rule, created: { shifts: 0, tasks: 0 }, removed: 2, kept: 0, lost } });
+    await user.click(within(await part()).getByRole('button', { name: /programı 09:45–18:00 yap/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/önümüzdeki 2 vardiya kaldırılacak ama yeni saatle yazılamayacak \(haftalık süre sınırı aşılıyor\)/)).toBeInTheDocument();
+    expect(api.find('POST', '/fixed-shifts/fs-1/preview')[0].body).toMatchObject({ start: '09:45', end: '18:00', expectedStart: '09:00', applyToUpcoming: true });
+    await user.click(within(dialog).getByRole('button', { name: 'Programı değiştir' }));
+    expect(await screen.findByText(/2 vardiya kaldırıldı ama yeni saatle yazılamadı/)).toBeInTheDocument();
+  });
 });

@@ -11,7 +11,7 @@ import { t } from '../i18n';
 import { can } from '../lib/permissions';
 import { useAccountMutation, useBranchStaff, useOnce } from '../lib/queries';
 import { useAccess } from '../lib/session';
-import { ErrorAlert } from './common';
+import { ErrorAlert, useSteadyClose } from './common';
 
 export interface QuickTaskProps {
   branchId: string;
@@ -77,8 +77,9 @@ export function QuickTaskDialog({ branchId, after, send, onClose, ...start }: Qu
     });
   };
 
+  const steady = useSteadyClose(true, onClose);
   return (
-    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby={id}>
+    <Dialog open onClose={save.isPending ? undefined : steady} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby={id}>
       <DialogTitle id={id}>{t('Görev ver')}</DialogTitle>
       {made ? <>
         <DialogContent>

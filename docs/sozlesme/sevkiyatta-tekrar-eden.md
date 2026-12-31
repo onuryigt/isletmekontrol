@@ -12,7 +12,7 @@ Satır, bir ürünün bir depodan bir şubeye gidişidir. Yalnız **teslim alın
 | `lossAmount` | Kuruş; fark raporuyla aynı hesap: yolda kayıp sayılan eksik ve hasarlı kısım. Maliyeti görmeyene ya da fiyatı bilinmeyen kayıpta `null` |
 | `reason`, `reasonLabel` | En çok yazılan neden |
 | `lastDay`, `lastTransferId` | Son sorunlu sevkiyat |
-| `others` | Aynı ürünün aynı depodan **öteki** şubelere gidişi: sevkiyat ve sorunlu sevkiyat |
+| `others` | Aynı ürünün aynı depodan **öteki** şubelere gidişi: sevkiyat ve sorunlu sevkiyat. Gönderen şubenin kendi depoları arasındaki aktarım girmez. `hidden: true`: kişi gönderen şubeyi görmüyor, öteki sevkiyatlar bilinmez |
 | `task` | Görevin açılacağı şube ve kişinin oraya görev verip veremeyeceği |
 
 `origin`:
@@ -23,4 +23,4 @@ Satır, bir ürünün bir depodan bir şubeye gidişidir. Yalnız **teslim alın
 | `ROUTE` | Öteki şubelere giden en az iki sevkiyatın hiçbiri sorunlu değil |
 | `null` | Kıyas için ikiden az sevkiyat var ya da sonuç ikisinin arasında; sorunun yeri söylenmez |
 
-Kıyas yalnız kişinin gördüğü sevkiyatlarla yapılır. Şube ve depo süzgeci listeyi daraltır, kıyası daraltmaz. Dönemde 5.000'den çok sevkiyat varsa en yenileri okunur ve `limited` `true` döner.
+Kıyas yalnız kişinin gördüğü sevkiyatlarla yapılır. Şube ve depo süzgeci listeyi ve satırdaki sayıları daraltır, kıyası daraltmaz. Dönemde 5.000'den çok sevkiyat varsa en yenileri okunur ve `limited` `true` döner.

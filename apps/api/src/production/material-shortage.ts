@@ -9,6 +9,7 @@ import type { Tx } from '../db/prisma.service';
 import { OPEN_ORDER, orderNo } from '../purchasing/purchasing';
 import { convertQuantity, type Dec, dec, ZERO } from '../stock/stock';
 import { effectiveCritical, loadBranchLevels } from '../stock/stock-branch-levels';
+import { lineRemaining } from '../stock/stock-request-shipments';
 import { iso, type StockBranch, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 
 /** Başka deponun stoğunu ve bekleyen siparişi kim görür. */
@@ -106,6 +107,16 @@ export async function shortageOf(tx: Tx, access: Access, branch: StockBranch, wa
   const hold = (warehouse: string, product: string, q: Dec) => held.set(`${warehouse}|${product}`, (held.get(`${warehouse}|${product}`) ?? ZERO).add(q));
   // Hazırlanan sevkiyat stoktan henüz düşmedi ama sözü verildi.
   for (const l of moving) if (l.transfer.status === 'PREPARING') hold(l.transfer.sourceWarehouseId, l.productId, l.baseQuantity);
+
+  // Onaylanıp daha gitmemiş talep de öyle.
+  const promised = await tx.stockProductRequest.findMany({ where: { supplyBranchId: { in: branchIds }, status: { in: ['APPROVED', 'PARTIAL'] } }, select: { id: true, supplyWarehouseId: true } });
+  if (promised.length) {
+    const from = new Map(promised.map((r) => [r.id, r.supplyWarehouseId]));
+    for (const l of await tx.stockProductRequestLine.findMany({ where: { requestId: { in: [...from.keys()] }, productId: { in: ids } } })) {
+      const unit = units.get(cards.find((c) => c.id === l.productId)!.unitId)!;
+      hold(from.get(l.requestId)!, l.productId, convertQuantity(lineRemaining(l), units.get(l.unitId)!, unit));
+    }
+  }
 
   // Günü geçmiş sipariş, günü belli olanı gizlemez: ne zaman geleceği bilinmez.
   const today = todayIn(branch.tz);

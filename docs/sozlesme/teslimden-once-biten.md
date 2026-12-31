@@ -10,7 +10,7 @@
 | `risk.day`, `gapDays`, `quantity` | Biteceği gün, mal gelene kadar geçen gün, o boşlukta gereken miktar (stok birimi) |
 | `risk.uncounted[]` | Günü geçmiş ya da günü yazılmamış açık siparişler. Ne zaman geleceği bilinmediği için hesaba katılmaz, adıyla söylenir |
 | `risk.faster` | Bu ürün için kayıtlı fiyatı olan, daha erken getiren tedarikçi. Bitmeden getirenlerin ucuzu, yoksa en erken getiren. `unitPrice` maliyet yetkisi yoksa `null` |
-| `risk.warehouse` | Boşluğu kapatacak fazlası olan başka şubenin deposu ve verebileceği miktar |
+| `risk.warehouse` | Boşluğu kapatacak fazlası olan başka şubenin deposu ve verebileceği miktar; o depodan onaylanıp gitmemiş talepler düşülür |
 | `risk.transfer` | Bu şubeye yoldaki sevkiyat |
 
 **Hesap**

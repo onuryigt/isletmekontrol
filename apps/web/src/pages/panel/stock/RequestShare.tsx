@@ -6,7 +6,7 @@
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
 import { useState } from 'react';
 
-import { ErrorAlert, Loading } from '../../../components/common';
+import { ErrorAlert, Loading, useSteadyClose } from '../../../components/common';
 import { t } from '../../../i18n';
 import { fmtQty } from '../../../lib/stock';
 import { type RequestLine, type ShareBranch, type ShareItem, useRequestShare } from '../../../lib/stockRequests';
@@ -29,6 +29,7 @@ function Shares({ item, onOpen }: { item: ShareItem; onOpen?(id: string): void }
             {t('{sube}: {miktar} ({istenen} istedi)', { sube: b.branchName, miktar: qty(b.quantity), istenen: qty(b.asked) })}
           </Typography>
           <Typography variant="body2">{why(b)}</Typography>
+          {!!b.carried && <Typography variant="body2">{t('Bunun {miktar} kadarı önceki onaydan sonraki sevkiyata bırakılmıştı.', { miktar: qty(b.carried) })}</Typography>}
           {onOpen && b.requests.map((r) => (
             <Button key={r.id} onClick={() => onOpen(r.id)} sx={{ minHeight: 44 }}>
               {t('{belge} talebini aç', { belge: r.documentNo })}
@@ -84,8 +85,9 @@ export function ApproveShare({ requestId, lines, onApply }: { requestId: string;
 export function ShareDialog({ supplyWarehouseId, productId, productName, onOpen, onClose }: { supplyWarehouseId: string; productId: string; productName: string; onOpen(id: string): void; onClose(): void }) {
   const share = useRequestShare({ supplyWarehouseId, productId });
   const item = share.data?.items[0];
+  const steady = useSteadyClose(true, onClose);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={steady} maxWidth="sm" fullWidth>
       <DialogTitle>{t('{urun} nasıl paylaştırılır?', { urun: productName })}</DialogTitle>
       <DialogContent>
         {share.isPending && <Loading rows={2} label={t('Paylar hesaplanıyor')} />}
