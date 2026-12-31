@@ -405,10 +405,10 @@ describe('Üye raporları ve sadakat kayıtları', () => {
     await sell(one, [[kebab, 1]], came.code);
     await sell(two, [[tea, 1]], came.code);
     await refund(one, await sell(one, [[tea, 1]], came.code));
-    await daysAgo(await sell(one, [[kebab, 1]], regular.code), 5);
+    await daysAgo(await sell(one, [[kebab, 1]], regular.code), 9);
     await sell(one, [[tea, 2]], regular.code);
-    // Dört gün önce gönderildi: ondan önceki dört güne bakılır, dokuz gün önceki sayılmaz.
-    await daysAgo(await sell(one, [[kebab, 1]], silent.code), 9);
+    // Dört gün önce gönderildi: bir hafta öncenin aynı dört gününe bakılır; gönderimden bir gün önceki geliş sayılmaz.
+    await daysAgo(await sell(one, [[kebab, 1]], silent.code), 5);
     await sell(one, [[tea, 1]], missed.code);
     await sell(one, [[tea, 1]], waiting.code);
     const path = `/mobile-admin/campaigns/${id}/result`;
@@ -417,7 +417,7 @@ describe('Üye raporları ve sadakat kayıtları', () => {
     expect(r).toMatchObject({
       days: 7, running: true, currency: 'TRY',
       reached: { members: 3, came: 2, cameBefore: 1, spend: 36_000, spendBefore: 30_000, opened: 1, openedCame: 1 },
-      missed: { members: 1, came: 1, cameBefore: 0 },
+      missed: { members: 1, came: 1, cameBefore: 0 }, unknown: 1,
     });
     // Süre dolunca sonraki satış sayılmaz.
     await db.query(`UPDATE mobile_push_deliveries SET created_at = created_at - interval '6 days' WHERE campaign_id = $1`, [id]);

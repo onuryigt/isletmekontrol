@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { SALE_MEMBER_ID, SALE_MEMBER_JOIN } from '../loyalty/sale-member';
 
-/** Bildirimden sonra bakılan süre. Önceki dönem aynı uzunluktadır; süre dolmadıysa ikisi de geçen süre kadardır. */
+/** Bildirimden sonra bakılan süre. Kıyas bir hafta öncenin aynı gün ve saatleridir; süre dolmadıysa ikisi de geçen süre kadardır. */
 export const RESULT_DAYS = 7;
 
 export interface CampaignResult {
@@ -15,6 +15,8 @@ export interface CampaignResult {
   reached: { members: number; came: number; cameBefore: number; spend: number | null; spendBefore: number | null; opened: number; openedCame: number };
   /** Telefonu olmayan ya da bildirimi gitmeyen üyeler: kıyas için. */
   missed: { members: number; came: number; cameBefore: number };
+  /** Ulaşıp ulaşmadığı bilinmeyen üyeler; iki yana da yazılmaz. */
+  unknown: number;
 }
 
 interface Row { reached: boolean; members: number; came: number; came_before: number; spend: number; spend_before: number; opened: number; opened_came: number; currencies: string[] | null; last: Date }
@@ -47,11 +49,11 @@ export async function campaignResult(tx: Tx, at: { accountId: string; businessId
     ), per AS (
       SELECT m.member_id, m.reached, m.opened, m.at,
         COALESCE(bool_or(v.visit) FILTER (WHERE v.at >= m.at), false) AS came,
-        COALESCE(bool_or(v.visit) FILTER (WHERE v.at < m.at), false) AS came_before,
+        COALESCE(bool_or(v.visit) FILTER (WHERE v.at < m.at - ${span} + m.span), false) AS came_before,
         COALESCE(sum(v.amount) FILTER (WHERE v.at >= m.at), 0) AS spend,
-        COALESCE(sum(v.amount) FILTER (WHERE v.at < m.at), 0) AS spend_before,
+        COALESCE(sum(v.amount) FILTER (WHERE v.at < m.at - ${span} + m.span), 0) AS spend_before,
         array_agg(DISTINCT v.currency) FILTER (WHERE v.currency IS NOT NULL) AS currencies
-      FROM sent m LEFT JOIN visits v ON v.member_id = m.member_id AND v.at >= m.at - m.span AND v.at < m.at + m.span
+      FROM sent m LEFT JOIN visits v ON v.member_id = m.member_id AND v.at >= m.at - ${span} AND v.at < m.at + m.span
       GROUP BY 1, 2, 3, 4
     )
     SELECT reached, count(*)::int AS members, (count(*) FILTER (WHERE came))::int AS came, (count(*) FILTER (WHERE came_before))::int AS came_before,
@@ -59,6 +61,7 @@ export async function campaignResult(tx: Tx, at: { accountId: string; businessId
       (count(*) FILTER (WHERE opened))::int AS opened, (count(*) FILTER (WHERE opened AND came))::int AS opened_came,
       (SELECT array_agg(DISTINCT c) FROM per p2 CROSS JOIN LATERAL unnest(p2.currencies) c WHERE p2.reached = per.reached) AS currencies, max(at) AS last
     FROM per GROUP BY reached`);
+  const unknown = await tx.mobilePushDelivery.count({ where: { accountId, businessId, campaignId, pending: true } });
   const yes = rows.find((r) => r.reached);
   const no = rows.find((r) => !r.reached);
   const found = yes?.currencies ?? [];
@@ -74,5 +77,6 @@ export async function campaignResult(tx: Tx, at: { accountId: string; businessId
       opened: yes?.opened ?? 0, openedCame: yes?.opened_came ?? 0,
     },
     missed: { members: no?.members ?? 0, came: no?.came ?? 0, cameBefore: no?.came_before ?? 0 },
+    unknown,
   };
 }

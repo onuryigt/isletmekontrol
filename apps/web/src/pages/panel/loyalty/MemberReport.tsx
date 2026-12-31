@@ -188,10 +188,10 @@ function ReachMembers({ businessId, reason, total, filter }: { businessId: strin
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  // İki sayfa da işletmenin bütününde yetki ister; yetkisi tek şubede olana açılmaz.
+  // İki sayfa da işletmenin bütününde yetki ister; yetkisi tek şubede olana açılmaz. Bildirimde üye seçmek ayrıca sadakat yönetimi ister.
   const whole = (key: PermissionKey) => can(access, key) && scopeOf(access, key) !== 'BRANCH';
   const discount = whole('POS_MANAGE') && moduleOn(access, 'POS');
-  const notify = whole('MOBILE_NOTIFY') && moduleOn(access, 'LOYALTY');
+  const notify = whole('MOBILE_NOTIFY') && whole('LOYALTY_MANAGE') && moduleOn(access, 'LOYALTY');
   // Liste okunurken başka sayfaya geçen kişi oradan alınmaz.
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);

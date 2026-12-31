@@ -72,7 +72,7 @@ export const KEYS = ['mobile-admin', 'mobile-deliveries', 'mobile-gifts', 'mobil
 export function useAdmin<T>(key: string, path: string, businessId: string | undefined, extra: Record<string, string> = {}, refetchInterval?: (data: T | undefined) => number | false) {
   const { api, accountId } = useSession();
   const qs = new URLSearchParams({ businessId: businessId ?? '', ...extra }).toString();
-  return useQuery({ queryKey: [key, accountId, qs], queryFn: () => api.get<T>(`${path}?${qs}`), enabled: !!businessId, refetchInterval: refetchInterval ? (q) => refetchInterval(q.state.data as T | undefined) : undefined });
+  return useQuery({ queryKey: [key, accountId, path, qs], queryFn: () => api.get<T>(`${path}?${qs}`), enabled: !!businessId, refetchInterval: refetchInterval ? (q) => refetchInterval(q.state.data as T | undefined) : undefined });
 }
 
 /** `datetime-local` alanı ile ISO arası. Değişmeyen zaman saniyesiyle birlikte olduğu gibi kalır. */

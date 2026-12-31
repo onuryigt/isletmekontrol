@@ -109,6 +109,13 @@ describe('üye raporu', () => {
     expect(screen.queryByRole('button', { name: 'İndirim tanımla' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Bildirim hazırla' })).toBeNull();
     cleanup();
+    // Bildirim yetkisi geniş, sadakat yetkisi tek şubede: üye seçemez, düğme de çıkmaz.
+    const half = { ...limited, permissions: { ...limited.permissions, LOYALTY_MANAGE: 'BRANCH', MOBILE_NOTIFY: 'BUSINESS' } } as unknown as MyAccess;
+    open('/panel/sadakat/rapor?gorunum=uyeler', { ...signedInRoutes(half), ...lostRoutes(3) });
+    await user.click(await screen.findByRole('button', { name: 'Gelmeyi bırakanlar' }));
+    await screen.findByText('Üye 1');
+    expect(screen.queryByRole('button', { name: 'Bildirim hazırla' })).toBeNull();
+    cleanup();
 
     let release!: () => void;
     const wait = new Promise<void>((r) => { release = r; });

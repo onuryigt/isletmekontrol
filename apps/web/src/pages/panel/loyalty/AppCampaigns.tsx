@@ -27,19 +27,19 @@ const DELIVERY_LABEL: Record<Outcome, string> = { SENT: tx('Gönderildi'), FAILE
 const STATE_LABEL: Record<CampaignState, string> = { DRAFT: tx('Taslak'), SCHEDULED: tx('Zamanlandı'), QUEUED: tx('Sırada'), SENDING: tx('Gönderiliyor'), SENT: tx('Gönderildi') };
 const day = (iso: string) => `${fmtDate(iso)} ${timeOf(iso)}`;
 
-interface Result { days: number; running: boolean; currency: string | null; reached: { members: number; came: number; cameBefore: number; spend: number | null; spendBefore: number | null; opened: number; openedCame: number }; missed: { members: number; came: number; cameBefore: number } }
+interface Result { days: number; running: boolean; currency: string | null; reached: { members: number; came: number; cameBefore: number; spend: number | null; spendBefore: number | null; opened: number; openedCame: number }; missed: { members: number; came: number; cameBefore: number }; unknown: number }
 
-/** Bildirimden sonra gelen üyeler: önceki eşit süre ve bildirim ulaşmayanlarla yan yana. Nedeni bildirimdir denmez. */
+/** Bildirimden sonra gelen üyeler: bir hafta öncenin aynı günleri ve bildirim ulaşmayanlarla yan yana. Nedeni bildirimdir denmez. */
 function CampaignResult({ businessId, campaign }: { businessId: string; campaign: Campaign }) {
   const q = useAdmin<Result>('mobile-deliveries', `/mobile-admin/campaigns/${campaign.id}/result`, businessId);
   if (!q.data) return q.isPending ? <Loading /> : <ErrorAlert error={q.error} />;
-  const { days, running, currency, reached, missed } = q.data;
+  const { days, running, currency, reached, missed, unknown } = q.data;
   const rate = (n: number, of: number) => fmtPct((n / of) * 100, 0);
-  const lines = !reached.members ? [t('Bildirim hiçbir üyeye ulaşmadı.')] : [
-    t('Bildirim ulaşan {n} üyeden {gelen} üye geldi ({oran}). Bildirimden önceki eşit sürede {once} üye gelmişti ({onceki}).', { n: fmtNumber(reached.members), gelen: fmtNumber(reached.came), oran: rate(reached.came, reached.members), once: fmtNumber(reached.cameBefore), onceki: rate(reached.cameBefore, reached.members) }),
+  const lines = !reached.members ? [unknown ? t('Bildirimin ulaşıp ulaşmadığı bilinmiyor.') : t('Bildirim hiçbir üyeye ulaşmadı.')] : [
+    t('Bildirim ulaşan {n} üyeden {gelen} üye geldi ({oran}). Bir hafta önce aynı günlerde {once} üye gelmişti ({onceki}).', { n: fmtNumber(reached.members), gelen: fmtNumber(reached.came), oran: rate(reached.came, reached.members), once: fmtNumber(reached.cameBefore), onceki: rate(reached.cameBefore, reached.members) }),
     reached.spend === null || reached.spendBefore === null
       ? t('Satışlar birden çok para biriminde olduğu için harcama toplanmadı.')
-      : t('Harcadıkları: {tutar} · bildirimden önce: {once}', { tutar: fmtMoney(reached.spend, currency), once: fmtMoney(reached.spendBefore, currency) }),
+      : t('Harcadıkları: {tutar} · bir hafta önce: {once}', { tutar: fmtMoney(reached.spend, currency), once: fmtMoney(reached.spendBefore, currency) }),
     ...(reached.opened ? [t('Bildirimi açan {n} üyeden {gelen} üye geldi.', { n: fmtNumber(reached.opened), gelen: fmtNumber(reached.openedCame) })] : []),
     ...(missed.members ? [t('Bildirim ulaşmayan {n} üyeden {gelen} üye geldi ({oran}).', { n: fmtNumber(missed.members), gelen: fmtNumber(missed.came), oran: rate(missed.came, missed.members) })] : []),
   ];
@@ -227,6 +227,7 @@ export function CampaignsTab({ businessId, data }: { businessId: string; data: O
   return (
     <Stack spacing={2}>
       <SectionCard title={t('Yeni bildirim kampanyası')} subtitle={t('Uygulamada bildirime izin veren üyelerin telefonuna gider. Önce taslak olarak kaydedilir, sonra gönderilir.')}>
+        {chosen && !ready && <Alert severity="warning" sx={{ mb: 2 }}>{t('Listeden seçtiğiniz üyeler taşınamadı: üye seçmek için işletmenin tamamında sadakat yetkisi gerekir. Aşağıdaki taslak seçtiğiniz kitleye gider.')}</Alert>}
         <CampaignForm businessId={businessId} data={data} initial={ready ? { ...BLANK, title: t(CHOSEN_TITLE[chosen.reason]), audience: 'MEMBERS', members: chosen.members } : BLANK} onSaved={() => undefined} />
       </SectionCard>
       <ErrorAlert error={(sending ? null : send.error) ?? unschedule.error} />

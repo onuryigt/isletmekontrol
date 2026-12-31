@@ -221,15 +221,15 @@ it('yetkinin olmadığı bölümün bağlantısı izinli ilk bölümü açar', a
 
 it('gönderilen bildirimin getirdiği kayıtta okunur; süre dolmadıysa söylenir, eski sunucuda ve yalnız bildirim yetkisinde istenmez', async () => {
   const sent = campaign('k', 'Seni özledik', { status: 'SENT', state: 'SENT', sentAt: '2026-12-20T10:00:00.000Z', targeted: 24, delivered: 20, failed: 0 });
-  const result = { days: 7, running: true, currency: 'TRY', reached: { members: 20, came: 5, cameBefore: 2, spend: 125_000, spendBefore: 40_000, opened: 8, openedCame: 4 }, missed: { members: 4, came: 1, cameBefore: 1 } };
+  const result = { days: 7, running: true, currency: 'TRY', reached: { members: 20, came: 5, cameBefore: 2, spend: 125_000, spendBefore: 40_000, opened: 8, openedCame: 4 }, missed: { members: 4, came: 1, cameBefore: 1 }, unknown: 0 };
   const routes = { 'GET /mobile-admin/deliveries': { items: [] }, 'GET /mobile-admin/campaigns/k/result': result };
   const show = async () => { const tab = await waitFor(() => screen.queryByRole('tab', { name: 'Bildirimler' }) ?? screen.getByRole('button', { name: 'Gönderim kaydı' })); if (tab.getAttribute('role') === 'tab') fireEvent.click(tab); fireEvent.click(await screen.findByRole('button', { name: 'Gönderim kaydı' })); return screen.findByRole('dialog'); };
   const next = { ...FEATURES, campaignResult: true };
   const first = open(overview({ features: next, campaigns: [sent] }), routes);
   const d = await show();
   const box = await within(d).findByRole('region', { name: 'Bildirimden sonra gelenler' });
-  expect(box).toHaveTextContent('Bildirim ulaşan 20 üyeden 5 üye geldi (%25). Bildirimden önceki eşit sürede 2 üye gelmişti (%10).');
-  expect(box).toHaveTextContent('Harcadıkları: ₺1.250,00 · bildirimden önce: ₺400,00');
+  expect(box).toHaveTextContent('Bildirim ulaşan 20 üyeden 5 üye geldi (%25). Bir hafta önce aynı günlerde 2 üye gelmişti (%10).');
+  expect(box).toHaveTextContent('Harcadıkları: ₺1.250,00 · bir hafta önce: ₺400,00');
   expect(box).toHaveTextContent('Bildirimi açan 8 üyeden 4 üye geldi.');
   expect(box).toHaveTextContent('Bildirim ulaşmayan 4 üyeden 1 üye geldi (%25).');
   expect(box).toHaveTextContent('7 gün dolmadı');
@@ -242,4 +242,25 @@ it('gönderilen bildirimin getirdiği kayıtta okunur; süre dolmadıysa söylen
   const notifier = open(overview({ features: next, campaigns: [sent], permissions: { loyalty: false, content: false, notify: true } }), routes, { MOBILE_NOTIFY: 'ACCOUNT' });
   await show();
   expect(notifier.find('GET', '/mobile-admin/campaigns/k/result')).toHaveLength(0);
+});
+
+it('iki kampanyanın sonucu karışmaz; sonucu bilinmeyen gönderime "ulaşmadı" denmez', async () => {
+  const sent = (id: string, title: string) => campaign(id, title, { status: 'SENT', state: 'SENT', sentAt: '2026-12-20T10:00:00.000Z', targeted: 10, delivered: 10, failed: 0 });
+  const none = { members: 0, came: 0, cameBefore: 0 };
+  const api = open(overview({ features: { ...FEATURES, campaignResult: true }, campaigns: [sent('a', 'Birinci'), sent('b', 'İkinci')] }), {
+    'GET /mobile-admin/deliveries': { items: [] },
+    'GET /mobile-admin/campaigns/a/result': { days: 7, running: false, currency: 'TRY', reached: { members: 10, came: 5, cameBefore: 2, spend: 50_000, spendBefore: 0, opened: 0, openedCame: 0 }, missed: none, unknown: 0 },
+    'GET /mobile-admin/campaigns/b/result': { days: 7, running: false, currency: 'TRY', reached: { ...none, spend: 0, spendBefore: 0, opened: 0, openedCame: 0 }, missed: none, unknown: 10 },
+  });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+  const logs = await screen.findAllByRole('button', { name: 'Gönderim kaydı' });
+  fireEvent.click(logs[0]!);
+  expect(await screen.findByText(/10 üyeden 5 üye geldi/)).toBeVisible();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Kapat' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(logs[1]!);
+  await screen.findByRole('dialog');
+  expect(screen.queryByText(/5 üye geldi/)).toBeNull();
+  expect(await screen.findByText('Bildirimin ulaşıp ulaşmadığı bilinmiyor.')).toBeVisible();
+  expect(api.find('GET', '/mobile-admin/campaigns/b/result')).toHaveLength(1);
 });
