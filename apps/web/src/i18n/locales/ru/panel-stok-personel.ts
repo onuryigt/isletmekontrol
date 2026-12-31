@@ -1938,6 +1938,7 @@ const dict: Dictionary = {
   'Kasa ekle': 'Добавить кассу',
   'Kasa farkı nereden geldi?': 'Откуда расхождение в кассе?',
   'Kasa farkını araştır': 'Разобраться с расхождением в кассе',
+  'Kasa fişin KDV’sini gönderdiyse o tutar, göndermediyse ürün satırlarından oranla hesaplanan tutar yazar; gün defteriyle aynıdır. Resmi beyan için muhasebe kayıtlarınızı esas alın.': 'Если касса передала НДС чека, показана эта сумма; иначе НДС рассчитан по ставке из строк товаров. Сумма совпадает с журналом дня. Для официальной отчётности используйте данные бухгалтерии.',
   'Kasa kapalı': 'Касса закрыта',
   'Kasa menüsünde yok, fiyatı buradan değişmez.': 'Нет в меню кассы, цену здесь изменить нельзя.',
   'Kasa özetine bak': 'Открыть сводку кассы',

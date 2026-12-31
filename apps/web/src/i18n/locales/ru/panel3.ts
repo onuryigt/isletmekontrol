@@ -1089,7 +1089,6 @@ const dict: Dictionary = {
   'KDV dökümü, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.': 'Разбивка НДС появляется, когда касса или файл передают строки товаров.',
   'KDV hariç': 'Без НДС',
   'KDV oranı': 'Ставка НДС',
-  'KDV, satır tutarından oranla hesaplanır; resmi beyan için muhasebe kayıtlarınızı esas alın.': 'НДС рассчитывается по ставке от суммы строки; для официальной отчётности опирайтесь на бухгалтерские записи.',
   'Kendi saati yazılmayan günler bunu kullanır. Boşsa saat yok.': 'Используется для дней без собственного времени. Если пусто, времени нет.',
   'Kısa sınav': 'Короткий тест',
   'Kim': 'Кто',

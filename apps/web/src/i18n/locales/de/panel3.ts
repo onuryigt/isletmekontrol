@@ -1089,7 +1089,6 @@ const dict: Dictionary = {
   'KDV dökümü, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.': 'Die MwSt.-Aufschlüsselung erscheint, wenn Kasse oder Datei Artikelzeilen übermitteln.',
   'KDV hariç': 'Exkl. MwSt.',
   'KDV oranı': 'MwSt.-Satz',
-  'KDV, satır tutarından oranla hesaplanır; resmi beyan için muhasebe kayıtlarınızı esas alın.': 'Die MwSt. wird anhand des Satzes aus dem Zeilenbetrag berechnet; für die amtliche Erklärung sind Ihre Buchhaltungsunterlagen maßgeblich.',
   'Kendi saati yazılmayan günler bunu kullanır. Boşsa saat yok.': 'Tage ohne eigene Uhrzeit verwenden diese. Leer: keine Uhrzeit.',
   'Kısa sınav': 'Quiz',
   'Kim': 'Wer',

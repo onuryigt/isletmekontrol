@@ -1089,7 +1089,6 @@ const dict: Dictionary = {
   'KDV dökümü, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.': 'The VAT breakdown appears when the register or file sends product lines.',
   'KDV hariç': 'Excl. VAT',
   'KDV oranı': 'VAT rate',
-  'KDV, satır tutarından oranla hesaplanır; resmi beyan için muhasebe kayıtlarınızı esas alın.': 'VAT is calculated from the line amount by rate; use your accounting records for official returns.',
   'Kendi saati yazılmayan günler bunu kullanır. Boşsa saat yok.': 'Days without their own time use this. If empty, no time.',
   'Kısa sınav': 'Quiz',
   'Kim': 'Who',

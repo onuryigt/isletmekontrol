@@ -1089,7 +1089,6 @@ const dict: Dictionary = {
   'KDV dökümü, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.': 'El desglose de IVA aparece cuando la caja o el archivo envían las filas de producto.',
   'KDV hariç': 'Sin IVA',
   'KDV oranı': 'Tipo de IVA',
-  'KDV, satır tutarından oranla hesaplanır; resmi beyan için muhasebe kayıtlarınızı esas alın.': 'El IVA se calcula a partir del importe de la fila según el tipo; para la declaración oficial, tome como base sus registros contables.',
   'Kendi saati yazılmayan günler bunu kullanır. Boşsa saat yok.': 'Lo usan los días que no tienen horario propio. Si está vacío, sin horario.',
   'Kısa sınav': 'Cuestionario',
   'Kim': 'Quién',

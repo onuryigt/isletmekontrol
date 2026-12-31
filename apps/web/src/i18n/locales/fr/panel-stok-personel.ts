@@ -1937,6 +1937,7 @@ const dict: Dictionary = {
   'Kasa ekle': 'Ajouter une caisse',
   'Kasa farkı nereden geldi?': 'D’où vient l’écart de caisse ?',
   'Kasa farkını araştır': 'Examiner l’écart de caisse',
+  'Kasa fişin KDV’sini gönderdiyse o tutar, göndermediyse ürün satırlarından oranla hesaplanan tutar yazar; gün defteriyle aynıdır. Resmi beyan için muhasebe kayıtlarınızı esas alın.': 'Si la caisse a transmis la TVA du ticket, ce montant est affiché ; sinon, elle est calculée par taux à partir des lignes d’articles. Elle correspond au journal quotidien. Pour les déclarations officielles, référez-vous à votre comptabilité.',
   'Kasa kapalı': 'Caisse fermée',
   'Kasa menüsünde yok, fiyatı buradan değişmez.': 'Absent du menu de caisse, son prix ne se change pas ici.',
   'Kasa özetine bak': 'Voir le résumé de caisse',

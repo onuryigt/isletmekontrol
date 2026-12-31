@@ -1938,6 +1938,7 @@ const dict: Dictionary = {
   'Kasa ekle': 'Add register',
   'Kasa farkı nereden geldi?': 'Where did the till difference come from?',
   'Kasa farkını araştır': 'Look into the till difference',
+  'Kasa fişin KDV’sini gönderdiyse o tutar, göndermediyse ürün satırlarından oranla hesaplanan tutar yazar; gün defteriyle aynıdır. Resmi beyan için muhasebe kayıtlarınızı esas alın.': 'If the POS sent the receipt’s VAT, that amount is shown; otherwise VAT is worked out from the item lines by rate. It matches the daily ledger. For official filings, rely on your accounting records.',
   'Kasa kapalı': 'Register closed',
   'Kasa menüsünde yok, fiyatı buradan değişmez.': 'Not in the till menu, its price cannot be changed here.',
   'Kasa özetine bak': 'See till summary',

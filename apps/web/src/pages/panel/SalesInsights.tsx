@@ -319,7 +319,7 @@ export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
             ))}
           </SimpleTable>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {translate('KDV, satır tutarından oranla hesaplanır; resmi beyan için muhasebe kayıtlarınızı esas alın.')}
+            {translate('Kasa fişin KDV’sini gönderdiyse o tutar, göndermediyse ürün satırlarından oranla hesaplanan tutar yazar; gün defteriyle aynıdır. Resmi beyan için muhasebe kayıtlarınızı esas alın.')}
           </Typography>
         </>
       )}

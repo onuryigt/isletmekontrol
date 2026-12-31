@@ -51,6 +51,7 @@ import { DELIVERY_CHANNEL_LABEL } from '../finance/closings.service';
 import { CUSTOM_KEY_LIKE } from '../pos/custom-item';
 import { FEE_KEY } from '../pos/delivery-fee';
 import { saleDays } from './day-sql';
+import { vatFigures, type VatFigure } from './vat-figures';
 import { BUNDLE_EXTRA, BUNDLE_EXTRA_SUM, ITEM_UNITS } from './item-units';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
@@ -968,11 +969,7 @@ export class SalesDepthService {
     const withTax = only !== 'plain';
     const withRest = only !== 'tax';
     const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and([...this.saleFilters(ctx.q), ...(saleIds ? [sql`s.id = ANY(${saleIds}::uuid[])`] : [])])}`;
-    // Servis ücreti KDV oranlarına fiş fiş dağıtılır (`taxParts`); yalnız bu fişler tek tek okunur.
-    const SHARED = sql`(s.tax_total IS NOT NULL AND s.service_charge <> 0)`;
-    const SIGN = sql`(CASE WHEN s.type='RETURN' THEN -1 ELSE 1 END)`;
-    const VAT = sql`(i.total - ROUND(i.total::numeric * 10000 / (10000 + i.tax_rate_bp)))`;
-    const [sales, tax, plainSales, plainRates, pays, removed] = await Promise.all([
+    const [sales, vat, pays, removed] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${key} AS k,
           COUNT(*) FILTER (WHERE ${SALE})::int AS receipts,
@@ -988,21 +985,7 @@ export class SalesDepthService {
           COUNT(*) FILTER (WHERE s.status = 'OPEN')::int AS open_n,
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'OPEN'), 0)::float8 AS open
         ${SALES} WHERE ${W} GROUP BY 1`),
-      !withTax ? [] : ctx.tx.$queryRaw<ReceiptTax[]>(sql`
-        SELECT ${key} AS k, ${SIGN} AS sign, s.total, s.tax_total AS tax, s.service_charge AS service,
-          COALESCE((SELECT json_agg(x ORDER BY bp) FROM (
-            SELECT i.tax_rate_bp AS bp, SUM(i.total) AS gross,
-              SUM(${VAT}) AS vat
-            FROM sale_items i WHERE i.account_id=s.account_id AND i.sale_id=s.id GROUP BY i.tax_rate_bp
-          ) x), '[]'::json) AS rates
-        ${SALES} WHERE ${W} AND ${DONE} AND ${SHARED}`),
-      !withTax ? [] : ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT ${key} AS k, SUM(${SIGN} * s.total)::float8 AS total, COALESCE(SUM(${SIGN} * s.tax_total), 0)::float8 AS tax
-        ${SALES} WHERE ${W} AND ${DONE} AND NOT ${SHARED} GROUP BY 1`),
-      !withTax ? [] : ctx.tx.$queryRaw<{ k: string; day: string; sent: boolean; bp: number | null; gross: number; vat: number }[]>(sql`
-        SELECT ${key} AS k, to_char(s.business_date, 'YYYY-MM-DD') AS day, s.tax_total IS NOT NULL AS sent, i.tax_rate_bp AS bp,
-          SUM(${SIGN} * i.total)::float8 AS gross, COALESCE(SUM(${SIGN} * ${VAT}), 0)::float8 AS vat
-        ${SALES} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} AND ${DONE} AND NOT ${SHARED} GROUP BY 1, 2, 3, 4`),
+      withTax ? vatFigures(ctx.tx, W, key) : { rows: new Map<string, VatFigure>(), rates: [] },
       !withRest ? [] : ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${key} AS k, p.method::text AS method, COALESCE(SUM(${signed(sql`p.amount`)}), 0)::float8 AS amount
         ${SALES} JOIN sale_payments p ON p.sale_id = s.id WHERE ${W} AND ${DONE} GROUP BY 1, 2`),
@@ -1010,7 +993,7 @@ export class SalesDepthService {
         SELECT ${key} AS k, COALESCE(SUM(r.total) FILTER (WHERE NOT r.waste), 0)::float8 AS removed, COALESCE(SUM(r.total) FILTER (WHERE r.waste), 0)::float8 AS waste
         ${SALES} JOIN sale_removed_items r ON r.sale_id = s.id WHERE ${W} GROUP BY 1`),
     ]);
-    const rates = [...new Set([...tax.flatMap(f => f.rates), ...plainRates].filter((t) => t.bp !== null).map((t) => num(t.bp)))].sort((a, b) => a - b);
+    const { rates } = vat;
     const out = new Map<string, Row>();
     const of = (k: unknown) => {
       const key2 = String(k);
@@ -1029,51 +1012,7 @@ export class SalesDepthService {
         service: num(s.service), tip: num(s.tip), cancelled: num(s.cancelled), cancelledCount: num(s.cancelled_n), open: num(s.open), openCount: num(s.open_n),
       });
     }
-    const addRate = (row: Row, bp: number, base: number, vat: number) => {
-      row[`tax_${bp}`] = num(row[`tax_${bp}`]) + vat;
-      row[`base_${bp}`] = num(row[`base_${bp}`]) + base;
-      row.tax = num(row.tax) + vat;
-      row.taxBase = num(row.taxBase) + base;
-    };
-    // KDV göndermeyen kasalarda eski gün defteri kuralı geçerli. İadeleri düşüp
-    // rapor satırındaki aynı gün ve orandaki brüt toplamdan bir kez KDV ayır:
-    // birkaç günü tek satırda toplayan rapor da gün defterinin toplamını verir.
-    for (const t of tax) {
-      const row = of(t.k);
-      const { parts, delta, difference } = taxParts(t);
-      row.receiptTotal = num(row.receiptTotal) + t.sign * t.total;
-      row.taxDelta = num(row.taxDelta) + delta;
-      row.taxBase = num(row.taxBase) - delta;
-      row.unallocated = num(row.unallocated) + difference;
-      row.tax = num(row.tax) + delta;
-      for (const part of parts) {
-        if (part.bp === null) row.taxUnknown = num(row.taxUnknown) + part.base;
-        else addRate(row, part.bp, part.base, part.tax);
-      }
-    }
-    // Servis payı olmayan fişte aynı hesap toplam üzerinde yapılır: fark = fiş toplamı − kalemler, KDV farkı = fişteki vergi − kalemlerin KDV'si.
-    for (const p of plainSales) {
-      const row = of(p.k);
-      row.receiptTotal = num(row.receiptTotal) + num(p.total);
-      row.unallocated = num(row.unallocated) + num(p.total);
-      row.taxDelta = num(row.taxDelta) + num(p.tax);
-      row.taxBase = num(row.taxBase) - num(p.tax);
-      row.tax = num(row.tax) + num(p.tax);
-    }
-    for (const { k, bp, sent, gross, vat: exact } of plainRates) {
-      const row = of(k);
-      row.unallocated = num(row.unallocated) - gross;
-      if (bp === null) {
-        row.taxUnknown = num(row.taxUnknown) + gross;
-        continue;
-      }
-      const vat = sent ? exact : Math.round((gross * bp) / (10_000 + bp));
-      addRate(row, bp, gross - vat, vat);
-      if (!sent) continue;
-      row.taxDelta = num(row.taxDelta) - vat;
-      row.taxBase = num(row.taxBase) + vat;
-      row.tax = num(row.tax) - vat;
-    }
+    for (const [k, v] of vat.rows) Object.assign(of(k), v);
     for (const p of pays) of(p.k)[`pay_${String(p.method)}`] = num(p.amount);
     for (const r of removed) Object.assign(of(r.k), { removed: num(r.removed), waste: num(r.waste) });
     for (const row of out.values()) {
