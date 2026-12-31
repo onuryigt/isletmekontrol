@@ -21,7 +21,7 @@ function open(manage = true, settings: Record<string, unknown> = {}, ids = ['bz'
     'GET /pos/settings': admin(settings),
     'PUT /pos/settings': admin({ mobileTips: true }),
     'GET /pos/delivery/Merkez/app': app,
-    'GET /pos/delivery/Sahil/app': { pickup: true, hideImages: false },
+    'GET /pos/delivery/Sahil/app': { pickup: true, delivery: false, hideImages: false },
     'PUT /pos/delivery/Sahil/app': {},
   } as never }).api;
 }
@@ -84,6 +84,17 @@ it('gel-al ve görsel seçilen şubeye yazılır', async () => {
   fireEvent.click(images);
   await waitFor(() => expect(api.find('PUT', '/pos/delivery/Sahil/app')).toHaveLength(1));
   expect(api.find('PUT', '/pos/delivery/Sahil/app')[0]!.body).toEqual({ hideImages: true });
+});
+
+it('eve servis seçilen şubede açılır; sunucu bilmiyorsa satır görünmez', async () => {
+  const api = open();
+  expect(await screen.findByRole('switch', { name: 'Uygulamadan gel-al siparişi al' })).toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Uygulamadan eve servis siparişi al' })).toBeNull();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Şube' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Sahil' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Uygulamadan eve servis siparişi al' }));
+  await waitFor(() => expect(api.find('PUT', '/pos/delivery/Sahil/app')).toHaveLength(1));
+  expect(api.find('PUT', '/pos/delivery/Sahil/app')[0]!.body).toEqual({ delivery: true });
 });
 
 it('satış ekranını yönetemeyen kişi Ayarlar bölümünü görmez', async () => {

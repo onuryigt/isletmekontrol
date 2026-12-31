@@ -6,7 +6,7 @@ const ctx = { accountId: 'a', branchId: 'b', businessId: 'biz', staffName: 'Test
 const valid = { status: 'PAID', amount: 4500, refundedAmount: 0, provider: 'FAKE' };
 
 function setup(mobile = true, status = 'READY', channel = 'TAKEAWAY') {
-  const order = { id: 'd', channel, paymentChannel: 'ONLINE', courier: 'PICKUP', status, collected: true, timeline: [], externalOrders: [], ticketId: 't', ticket: { total: 4500, lines: [] } };
+  const order = { id: 'd', channel, paymentChannel: 'ONLINE', courier: channel === 'DELIVERY' ? 'OWN' : 'PICKUP', status, collected: true, timeline: [], externalOrders: [], ticketId: 't', ticket: { total: 4500, lines: [] } };
   const tx = {
     $executeRaw: jest.fn(), $queryRaw: jest.fn(), posDeliverySettings: { findFirst: async () => null },
     posDelivery: { findFirst: async () => order, update: jest.fn() },
@@ -16,7 +16,7 @@ function setup(mobile = true, status = 'READY', channel = 'TAKEAWAY') {
   const collect = jest.fn().mockResolvedValue(true);
   const finishDelivery = jest.fn();
   const service = new OrdersService(null!, { finishDelivery, lockForDelivery: jest.fn() } as never, null!, { payment: { collect } } as never);
-  const act = (action: 'deliver' | 'approve') => service.act(tx as unknown as Tx, ctx, order.id, { action });
+  const act = (action: 'deliver' | 'approve' | 'handover') => service.act(tx as unknown as Tx, ctx, order.id, { action });
   return { act, collect, finishDelivery, tx };
 }
 
@@ -29,6 +29,13 @@ it.each(['approve', 'deliver'] as const)('eski deneme gel-al siparişi üretimde
   expect(tx.mobileOrder.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ accountId: 'a', branchId: 'b', deliveryId: 'd', kind: 'PICKUP', payMode: 'APP' }) }));
   expect(collect).not.toHaveBeenCalled();
   expect(finishDelivery).not.toHaveBeenCalled();
+  expect(tx.posDelivery.update).not.toHaveBeenCalled();
+});
+
+it('eve servis siparişinde de uygulama tahsilatı doğrulanmadan yola çıkmaz', async () => {
+  const { act, tx } = setup(true, 'READY', 'DELIVERY');
+  tx.mobilePayment.findFirst.mockResolvedValue({ ...valid, status: 'CANCELLED' });
+  await expect(act('handover')).rejects.toMatchObject({ status: 409 });
   expect(tx.posDelivery.update).not.toHaveBeenCalled();
 });
 

@@ -62,7 +62,7 @@ export function parseReceipt(value: unknown, lang = 'tr') {
 function Row({ label, amount, bold = false }: { label: string; amount: string; bold?: boolean }) {
   return <Stack direction="row" justifyContent="space-between" gap={1}
     sx={{ fontWeight: bold ? 700 : 400, fontSize: bold ? '1.15rem' : 'inherit' }}>
-    <span>{label}</span><Box component="span" sx={{ textAlign: 'right' }}>{amount}</Box>
+    <span>{label}</span>{/* Sağdan sola yazıda eksi işareti tutarın sonuna kaymasın. */}<Box component="span" dir="ltr" sx={{ textAlign: 'right' }}>{amount}</Box>
   </Stack>;
 }
 

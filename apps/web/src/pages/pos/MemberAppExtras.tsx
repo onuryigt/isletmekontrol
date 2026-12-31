@@ -17,11 +17,14 @@ import { wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
 import { GuestMenu, type Menu } from './delivery/MobileMenu';
 import type { Client } from './delivery/types';
+import { type DeliveryAddress, DeliveryAddressForm, type DeliveryPlace, DeliverySummary } from './MemberDelivery';
 
 export interface BranchItem {
   id: string; name: string; address: string | null; latitude: number | null; longitude: number | null; phone: string | null; note: string | null;
   hours: { day: number; open: string; close: string }[];
   state: { known: boolean; open: boolean; closesInMin: number | null; opensAt: string | null };
+  /** Uygulamadan hangi sipariş alınıyor. */
+  pickup?: boolean; delivery?: boolean;
   directionsUrl: string | null;
   mapUrl?: string | null;
   /** Şube fotoğrafı ve Google yorum adresi; eski sunucuda yok. */
@@ -42,7 +45,7 @@ export interface Extras {
   /** Sunucu ürün ve servis puanını ayrı alıyor; eski sunucuda alan yoktur. */
   rateParts?: boolean;
   ratings: { id: string; kind: 'VISIT' | 'ORDER'; refId: string; stars: number; comment: string | null; reply: string | null; repliedAt: string | null; createdAt: string }[];
-  orders: { id: string; provider?: string | null; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
+  orders: { id: string; provider?: string | null; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; delivery?: boolean; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
   rateWindowDays: number;
 }
 type ProgramType = 'STAMP' | 'POINTS' | 'DISCOUNT';
@@ -356,36 +359,54 @@ function TableMenu({ session, menuToken, payMode, onLinked }: { session: string;
   return <GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} />;
 }
 
-const PICKUP_STAGE: Record<string, string> = { PENDING: tx('Onay bekliyor'), PREPARING: tx('Hazırlanıyor'), READY: tx('Hazır, alabilirsiniz'), SERVED: tx('Teslim edildi'), REJECTED: tx('İptal edildi') };
+const PICKUP_STAGE: Record<string, string> = { PENDING: tx('Onay bekliyor'), PREPARING: tx('Hazırlanıyor'), READY: tx('Hazır, alabilirsiniz'), SERVED: tx('Teslim edildi'), REJECTED: tx('İptal edildi'), ON_WAY: tx('Yolda') };
+
+interface PickupEvents { sending(on: boolean): void; /** Teslimat ücretinin güncel hâli. */ fee(amount: number): void }
 
 /**
- * Gel-al: QR menü bileşeni aynen kullanılır; uçlar paket sipariş altyapısına giden gel-al uçlarıdır.
+ * Gel-al ve eve servis (`delivery`): QR menü bileşeni aynen kullanılır; uçlar paket sipariş altyapısına giden gel-al uçlarıdır.
  * Masa ve ziyaret kaydı yoktur; sipariş paket panosuna düşer.
  */
-export function pickupClient(base: Pick<ReturnType<typeof createApi>, 'get' | 'post'>, session: string, branchId: string, payMode: 'CASHIER' | 'APP'): Client {
+export function pickupClient(base: Pick<ReturnType<typeof createApi>, 'get' | 'post'>, session: string, branchId: string, payMode: 'CASHIER' | 'APP', delivery?: DeliveryAddress, on?: PickupEvents): Client {
   const init = { account: false, headers: { 'x-member-session': session } };
   const root = '/mobile-app/pickup';
+  const to = delivery && { delivery };
+  /** Sepet başına ekranda yazan tutar. */
+  const seen = new Map<string, number>();
+  const cartOf = (body: unknown) => JSON.stringify((body as { lines?: unknown }).lines);
   return {
-    get: <T,>(path: string) => base.get<T>(`${root}/${branchId}${path}`, init),
+    get: <T,>(path: string) => base.get<T>(`${root}/${branchId}${path}${delivery ? '?delivery=1' : ''}`, init),
     post: async <T,>(path: string, body: unknown) => {
-      if (path === '/quote') return base.post<T>(`${root}/${branchId}/quote`, body, init);
-      if (path === '/order') return base.post<T>(`${root}/${branchId}/order`, { ...(body as object), payMode }, init);
+      if (path === '/quote') {
+        const price = await base.post<T & { total?: number | null; acceptsSeenTotal?: boolean; deliveryFee?: number }>(`${root}/${branchId}/quote`, { ...(body as object), ...to }, init);
+        if (price.acceptsSeenTotal && typeof price.total === 'number') seen.set(cartOf(body), price.total);
+        if (price.deliveryFee !== undefined) on?.fee(price.deliveryFee);
+        return price;
+      }
+      if (path === '/order') {
+        on?.sending(true);
+        // Ekranda yazan tutar gider; değiştiyse sunucu para almadan geri çevirir.
+        try { return await base.post<T>(`${root}/${branchId}/order`, { ...(body as object), payMode, ...to, ...(seen.has(cartOf(body)) ? { seenTotal: seen.get(cartOf(body)) } : {}) }, init); }
+        finally { on?.sending(false); }
+      }
       if (path === '/track') return base.post<T>(`${root}/track`, body, init);
       return {} as T;
     },
   };
 }
 
-function PickupMenu({ session, branchId, payMode }: { session: string; branchId: string; payMode: 'CASHIER' | 'APP' }) {
+function PickupMenu({ session, branchId, payMode, place, on }: { session: string; branchId: string; payMode: 'CASHIER' | 'APP'; place?: DeliveryPlace; on: PickupEvents }) {
   const { api } = useSession();
-  const client = useMemo(() => pickupClient(api, session, branchId, payMode), [api, session, branchId, payMode]);
-  const menu = useQuery({ queryKey: ['uye-gelal', branchId, payMode], retry: false, queryFn: () => client.get<Menu>('') });
+  const client = useMemo(() => pickupClient(api, session, branchId, payMode, place?.delivery, on), [api, session, branchId, payMode, place, on]);
+  const menu = useQuery({ queryKey: ['uye-gelal', session, branchId, payMode, !!place], retry: false, queryFn: () => client.get<Menu>('') });
   if (menu.isPending) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
-  return <GuestMenu menu={menu.data} api={client} initialLanguage={currentLanguage()} />;
+  // Bölgenin en az tutarı şubeninkinin yerine geçer.
+  const shown = place && menu.data.minimum !== undefined ? { ...menu.data, minimum: place.minimum } : menu.data;
+  return <GuestMenu menu={shown} api={client} initialLanguage={currentLanguage()} />;
 }
 
-/** Gel-al siparişi: şube seçilir, masa gerekmez; şube paket panosunda onaylar, hazır olunca bildirim gelir. */
+/** Gel-al ve eve servis: şube seçilir, masa gerekmez; şube paket panosunda onaylar, hazır olunca ya da yola çıkınca bildirim gelir. */
 function PickupSection({ session, token, fakePay }: { session: string; token: string; fakePay: boolean }) {
   const { api } = useSession();
   const list = useQuery({ queryKey: ['uye-subeler', token], retry: false, enabled: !!token, queryFn: () => api.get<{ items: BranchItem[] }>('/mobile-app/branches', { account: false, headers: { 'x-app-token': token } }) });
@@ -393,22 +414,49 @@ function PickupSection({ session, token, fakePay }: { session: string; token: st
   const [selectedMode, setPayMode] = useState<'CASHIER' | 'APP'>('CASHIER');
   const payMode = fakePay ? selectedMode : 'CASHIER';
   const [open, setOpen] = useState(false);
-  const branches = list.data?.items ?? [];
+  const [wantsHome, setHome] = useState(false);
+  /** Menü açıkken adres değiştiriliyor: sepet durur. */
+  const [changing, setChanging] = useState(false);
+  const [sending, setSending] = useState(false);
+  /** Menü açıkken ücret değiştiyse özet satırı da yenisini yazar. */
+  const [fee, setFee] = useState<number>();
+  const events = useMemo<PickupEvents>(() => ({ sending: setSending, fee: setFee }), []);
+  const [place, setPlace] = useState<DeliveryPlace>();
+  const all = list.data?.items ?? [];
+  // Eski sunucuda `delivery` yoktur: seçim hiç gösterilmez.
+  const delivers = all.some((b) => b.delivery);
+  // Şube bu arada eve servisi kapattıysa üye boş listede kalmaz.
+  const home = wantsHome && delivers;
+  const branches = all.filter((b) => (home ? b.delivery : b.pickup !== false));
+  const picked = branches.some((b) => b.id === branchId) ? branchId : '';
   return (
-    <SectionCard title={t('Gel-al siparişi')} subtitle={t('Masaya oturmadan sipariş verin; hazır olunca bildirim gelir, şubeden alırsınız.')}>
+    <SectionCard title={delivers ? t('Gel-al ve eve servis') : t('Gel-al siparişi')} subtitle={home ? t('Siparişiniz adresinize gelir; yola çıkınca bildirim alırsınız.') : t('Masaya oturmadan sipariş verin; hazır olunca bildirim gelir, şubeden alırsınız.')}>
       <Stack spacing={1.5} data-tour="k-mobil-gelal">
         {!open && <>
-          <TextField select label={t('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={!branches.length} helperText={list.isSuccess && !branches.length ? t('Şube bilgisi yok.') : undefined}>
+          {delivers && (
+            <ToggleButtonGroup exclusive size="small" value={home} onChange={(_, v) => v !== null && setHome(v)} aria-label={t('Sipariş türü')}>
+              <ToggleButton value={false}>{t('Gel-al')}</ToggleButton>
+              <ToggleButton value>{t('Eve servis')}</ToggleButton>
+            </ToggleButtonGroup>
+          )}
+          <TextField select label={t('Şube')} value={picked} onChange={(e) => { setBranchId(e.target.value); setPlace(undefined); }} disabled={!branches.length} helperText={list.isSuccess && !branches.length ? t('Şube bilgisi yok.') : undefined}>
             {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}{b.state.known && !b.state.open ? t(' (kapalı)') : ''}</MenuItem>)}
           </TextField>
-          <ToggleButtonGroup exclusive size="small" value={payMode} onChange={(_, v) => v && setPayMode(v)} aria-label={t('Gel-al ödemesi')}>
+          <ToggleButtonGroup exclusive size="small" value={payMode} onChange={(_, v) => v && setPayMode(v)} aria-label={home ? t('Eve servis ödemesi') : t('Gel-al ödemesi')}>
             <ToggleButton value="CASHIER">{t('Teslimde öde')}</ToggleButton>
             {fakePay && <ToggleButton value="APP">{t('Uygulamadan öde')}</ToggleButton>}
           </ToggleButtonGroup>
           {payMode === 'APP' && fakePay && <Alert severity="warning">{t('Deneme kipi: gerçek tahsilat yapılmaz.')}</Alert>}
-          <Button variant="contained" disabled={!branchId} onClick={() => setOpen(true)}>{t('Menüyü aç')}</Button>
+          {home ? picked && <DeliveryAddressForm key={picked} session={session} branchId={picked} last={place?.delivery} onReady={(p) => { setPlace(p); setFee(undefined); setOpen(true); }} />
+            : <Button variant="contained" disabled={!picked} onClick={() => { setPlace(undefined); setOpen(true); }}>{t('Menüyü aç')}</Button>}
         </>}
-        {open && <><PickupMenu session={session} branchId={branchId} payMode={payMode} /><Button onClick={() => setOpen(false)}>{t('Başka şube')}</Button></>}
+        {open && <>
+          {place && (changing
+            ? <DeliveryAddressForm session={session} branchId={branchId} last={place.delivery} onReady={(p) => { setPlace(p); setFee(undefined); setChanging(false); }} onCancel={() => setChanging(false)} />
+            : <DeliverySummary place={{ ...place, fee: fee ?? place.fee }} sending={sending} onChange={() => setChanging(true)} />)}
+          <Box sx={{ display: changing ? 'none' : undefined }}><PickupMenu session={session} branchId={branchId} payMode={payMode} place={place} on={events} /></Box>
+          {!changing && <Button disabled={sending} onClick={() => setOpen(false)}>{t('Başka şube')}</Button>}
+        </>}
       </Stack>
     </SectionCard>
   );
@@ -449,7 +497,7 @@ export function OrderSection({ session, extras, fakePay, appToken = '' }: { sess
             {extras.orders.map((o) => (
               <Box key={o.id} role="listitem">
                 <Stack direction="row" justifyContent="space-between"><Typography fontWeight={600}>{fmtDateTime(o.createdAt)}{o.number ? ' · ' + t('No {n}', { n: o.number }) : ''}</Typography>{o.total !== null && <Typography>{fmtMoney(o.total)}</Typography>}</Stack>
-                <Typography variant="body2" color="text.secondary">{[o.branchName, o.kind === 'PICKUP' ? t('Gel-al') : null, o.kind === 'PICKUP' ? t(PICKUP_STAGE[o.pickupStage ?? 'PENDING'] ?? tx('Hazırlanıyor')) : o.requestStatus === 'PENDING' ? t('Onay bekliyor') : o.requestStatus === 'REJECTED' ? t('Reddedildi') : o.ticketStatus === 'OPEN' ? t('Hazırlanıyor') : t('Tamamlandı'), o.payMode === 'APP' && o.provider === 'FAKE' ? t('Deneme') : null, o.payMode === 'APP' ? t('Mobil ödeme') : t('Kasada ödenecek'), o.cardLinked ? t('Kart bağlı') : null].filter(Boolean).join(' · ')}</Typography>
+                <Typography variant="body2" color="text.secondary">{[o.branchName, o.kind === 'PICKUP' ? (o.delivery ? t('Eve servis') : t('Gel-al')) : null, o.kind === 'PICKUP' ? t(PICKUP_STAGE[o.pickupStage ?? 'PENDING'] ?? tx('Hazırlanıyor')) : o.requestStatus === 'PENDING' ? t('Onay bekliyor') : o.requestStatus === 'REJECTED' ? t('Reddedildi') : o.ticketStatus === 'OPEN' ? t('Hazırlanıyor') : t('Tamamlandı'), o.payMode === 'APP' && o.provider === 'FAKE' ? t('Deneme') : null, o.payMode === 'APP' ? t('Mobil ödeme') : o.delivery ? t('Kapıda ödenecek') : t('Kasada ödenecek'), o.cardLinked ? t('Kart bağlı') : null].filter(Boolean).join(' · ')}</Typography>
                 <RateBox session={session} kind="ORDER" refId={o.id} parts={extras.rateParts} existing={rated.get(o.id)} />
               </Box>
             ))}

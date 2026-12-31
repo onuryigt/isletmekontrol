@@ -8,18 +8,19 @@ import { CustomFeedback, feedbackWords, useGuestForm } from './GuestFeedbackForm
 
 type Payment = { amount: number; points: number; remaining: number; paid: boolean };
 type OrderState = { number: string; status: string };
-type TrackingResult = OrderState & { payment?: (Payment & { refunded: number }) | null };
-export type Receipt = OrderState & { currency?: string; id: string; orderNumber?: string; loyalty?: Payment };
+type TrackingResult = OrderState & { /** Adrese giden sipariş. */ delivery?: boolean; payment?: (Payment & { refunded: number }) | null };
+export type Receipt = OrderState & { currency?: string; id: string; orderNumber?: string; loyalty?: Payment; delivery?: boolean };
 export function Tracking({ receipt, api, session, reset, items, onRepeat, lang = 'tr' }: { lang?: string; receipt: Receipt; api: Client; session: string; reset?: () => void; /** Siparişte istenenler, misafirin dilinde. */ items?: string[]; onRepeat?: () => void }) {
   const { currency } = receipt;
   const w = guestWords(lang);
-  const stages: Record<string, string> = {
-    PENDING: w.pending, APPROVED: w.approved, REJECTED: w.rejected, QUEUED: w.queued,
-    PREPARING: w.preparing, READY: w.ready, SERVED: w.served, CLOSED: w.closed,
-  };
   const card = useRef<HTMLElement>(null);
   useEffect(() => { card.current?.scrollIntoView?.({ block: 'center' }); }, []);
   const [tracked, set] = useState<TrackingResult>();
+  const home = (tracked ?? receipt).delivery;
+  const stages: Record<string, string> = {
+    PENDING: home ? say(lang, 'Siparişiniz restoranın onayını bekliyor.') : w.pending, APPROVED: w.approved, REJECTED: w.rejected, QUEUED: w.queued,
+    PREPARING: w.preparing, READY: w.ready, SERVED: home ? say(lang, 'Teslim edildi') : w.served, ON_WAY: say(lang, 'Siparişiniz yolda'), CLOSED: w.closed,
+  };
   const current = tracked ?? receipt;
   const { orderNumber } = receipt;
   // İptal veya birleşme sonrası ilk siparişin tutarı artık yönlendirme için kullanılamaz.
