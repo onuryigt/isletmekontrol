@@ -126,3 +126,9 @@ Misafir "Karar veremedim, bana öner"i açıp kişi başı üst sınırını (ba
 - Seçilen alerjeni içeren ya da alerjen bilgisi eksik ürün, tükenen ve saati gelmemiş ürün önerilmez. Etiket süzgeci uygulanır.
 
 Hesap telefonda, gelen menüyle yapılır: yapay zekâ ve kredi kullanılmaz, seçimler sunucuya gitmez ve saklanmaz. Öneriden sepete eklenen ürün, menüden eklenen gibi bakılan ürün sayılır.
+
+## Memnun kalmayan misafir masadayken haber
+
+Masanın karekodundan 1-2 yıldız ya da "Kötü" gelirse ve o masada açık hesap varsa, şubede satış ekranını yönetenlere (`POS_MANAGE`) `POS_COMPLAINT_GUEST` bildirimi gider: masanın adı, verilen puan, varsa yorumun başı. Kişi "Şikâyetler" bildirim tercihiyle kapatabilir. Yorum şikâyet kaydı açtıysa bağlantı kayda, açmadıysa QR görüşlerine gider.
+
+Hesap başına bir kez gönderilir; aynı masadaki ikinci düşük puan yeni bildirim doğurmaz, yeni hesapta yeniden sayılır. İyi puanını düşüren misafir de sayılır. Masasız menüden gelen görüşte ve hesap kapandıktan sonra bildirim gitmez. Özel formda yıldız sorularının ortalamasına bakılır.

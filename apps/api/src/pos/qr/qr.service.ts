@@ -43,6 +43,7 @@ import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { signalFeedback } from './feedback-seen';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { alertUnhappyGuest } from './unhappy-guest';
 import { checkInService, kioskCallNumber, kioskPlan, kioskMenu, kioskOrder, kioskOrderType, kioskView, memberLoginOf, orderTypesOf, staffTypeIn } from './kiosk-settings';
 import { soldToday } from './sales-counter';
 import { currentLogin, type KioskLogin, memberPayment, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
@@ -442,6 +443,7 @@ export class QrService {
       // Yorumlu olumsuz görüş beklemeden şikâyet kaydına dönüşür.
       await syncFeedbackComplaint(tx, { accountId, branchId }, row.id);
       if (!same) await signalFeedback(tx, this.notifications, { accountId, branchId, businessId: branch.businessId });
+      if (!same) await alertUnhappyGuest(tx, this.notifications, { accountId, branchId, businessId: branch.businessId, tableId: s.tableId ?? null }, old, row);
       return { ok: true };
     });
   }
