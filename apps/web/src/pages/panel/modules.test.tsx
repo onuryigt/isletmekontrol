@@ -58,6 +58,7 @@ describe('modül kapalıyken menü ve sayfalar', () => {
   it('bağlantıyla gelince "modül kapalı" anlatılır ve Modüller sayfasına yol gösterilir', async () => {
     renderApp('/panel/satislar', { ...signedIn, routes: signedInRoutes(salesOff()) });
     expect(await screen.findByText(/Satış ve kasa modülü bu hesapta kapalı/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Satış ve kasa' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Modüller' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/ayarlar/moduller'));
   });

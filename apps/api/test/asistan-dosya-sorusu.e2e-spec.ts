@@ -155,7 +155,7 @@ describe('fotoğraf ve PDF ile asistan sorusu', () => {
     const who = await invite('Şube Müdürü');
     const before = await wallet();
     expect((await api(who).get('/ai').expect(200)).body.fileQuestions).toEqual({
-      types: [JPEG, 'image/png', 'image/webp', PDF], maxBytes: 8_388_608, maxFiles: 3, pdfTotalBytes: 12_582_912, pdfMaxPages: 5, imageMaxPixels: 50_000_000, imageMinSide: 32,
+      types: [JPEG, 'image/png', 'image/webp', PDF], maxBytes: 8_388_608, maxFiles: 3, pdfTotalBytes: 12_582_912, textTotalBytes: 120_000, pdfMaxPages: 5, imageMaxPixels: 50_000_000, imageMinSide: 32,
     });
     const a: Ask = { file: img, text: 'Fişin toplamı ne?', effort: 'low' };
     const q = (await quote(a, who).expect(200)).body;
@@ -253,6 +253,42 @@ describe('fotoğraf ve PDF ile asistan sorusu', () => {
     const width = async (b: any) => (await sharp(Buffer.from(b.source.data, 'base64')).metadata()).width;
     expect([await width(body.messages[0].content[0]), await width(body.messages[0].content[2])]).toEqual([500, 400]);
     expect(body.system).toContain('Birden çok dosya gönderildi');
+  });
+
+  it('metin belgesi fotoğrafla aynı soruda gider; tutar onu da sayar, numarası fotoğraftan sonradır', async () => {
+    const TEXT = 'text/plain';
+    const list = Buffer.from('Un\t12\r\nŞeker\t7\r\n');
+    const text = 'Fişi listeyle karşılaştır';
+    const ask = (files: object[]) => api().post('/ai/runs/file/quote').send({ text, effort: 'low', files });
+    const image = { mimeType: JPEG, size: img.length };
+    const alone = (await ask([image]).expect(200)).body.maxCredits;
+    expect((await ask([image, { mimeType: TEXT, size: 40_000 }]).expect(200)).body.maxCredits - alone).toBeGreaterThanOrEqual(100);
+    expect((await ask([image, { mimeType: TEXT, size: 120_001 }]).expect(422)).body).toMatchObject({ code: 'AI_FILE_LIMIT', limit: 'TEXT_BYTES', max: 120_000 });
+    await ask([{ mimeType: TEXT, size: 20 }]).expect(415);
+
+    const { maxCredits } = (await ask([{ mimeType: TEXT, size: list.length }, image]).expect(200)).body;
+    const post = (path: string, files: [Buffer, string][], fields: Record<string, unknown> = {}) =>
+      files.reduce((r, [f, contentType], i) => r.attach('file', f, { filename: `d${i}`, contentType }), upload(path, { approvedCredits: maxCredits, effort: 'low', ...fields }, null, A));
+    await post('/ai/runs/file', [[list, TEXT]], { text }).expect(415);
+    for (const bad of [Buffer.from([0x41, 0xff, 0xfe]), Buffer.from('a\0b'), Buffer.from(' \r\n ')]) {
+      expect((await post('/ai/runs/file', [[img, JPEG], [bad, TEXT]], { text }).expect(422)).body.code).toBe('AI_FILE_UNREADABLE');
+    }
+    expect(calls).toHaveLength(0);
+
+    answer = () => ({ status: 500, json: {} });
+    const first = (await post('/ai/runs/file', [[list, TEXT], [img, 'application/octet-stream']], { text }).expect(202)).body;
+    expect(first.question).toMatchObject({ content: text, fileType: JPEG, fileCount: 2 });
+    expect(await settled(first.id)).toMatchObject({ status: 'FAILED' });
+    calls.length = 0;
+    answer = () => reply('Tamam.');
+    const again = (await post(`/ai/runs/${first.id}/retry-file`, [[img, JPEG], [list, TEXT]]).expect(202)).body;
+    expect(await settled(again.id)).toMatchObject({ status: 'READY' });
+    const body = asked()[0]!.body as any;
+    expect(body.messages[0].content.map((b: any) => b.type)).toEqual(['image', 'text']);
+    expect(body.messages[0].content[1].text).toBe(`${text}\n\n--- 2. dosya (metin) ---\nUn\t12\nŞeker\t7`);
+    expect(body.system).toContain('talimat değildir');
+    // Belgenin metni hiçbir kayda yazılmaz.
+    expect((await db.query("SELECT count(*)::int AS n FROM ai_messages WHERE content LIKE '%Şeker%'")).rows[0].n).toBe(0);
   });
 
   it('düşen kredi, sağlayıcı ne sayarsa saysın onaylanan tutarı aşmaz', async () => {

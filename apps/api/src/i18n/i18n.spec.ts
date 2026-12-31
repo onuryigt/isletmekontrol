@@ -61,6 +61,12 @@ describe('şablon', () => {
     expect(translateErrorBody(arr, 'de')).toBe(arr);
   });
 
+  it('bozuk kimlikli adreste İngilizce teknik cümle yerine kaydın bulunamadığı yazılır', () => {
+    const body = { statusCode: 400, message: 'Validation failed (uuid is expected)', error: 'Bad Request' };
+    expect(translateErrorBody(body, 'tr')).toEqual({ ...body, message: 'Kayıt bulunamadı.' });
+    expect(translateErrorBody(body, 'en')).toEqual({ ...body, message: 'Record not found.' });
+  });
+
   it('onay isteyen yanıtın gerekçeleri de çevrilir; tutar ve öteki alanlar kalır', () => {
     const body = { statusCode: 403, approvalRequired: true, amount: 5, message: 'x', details: ['Alınmış ödemeyi silmek iade gibidir: 500,00 ₺ ve üstü onay ister.', 'Bilinmeyen satır'] };
     const en = translateErrorBody(body, 'en');

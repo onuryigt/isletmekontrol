@@ -12,6 +12,25 @@ const apiTarget = process.env.API_URL ?? 'http://localhost:3000';
 // D1-3: satış ekranındaki sürüm etiketi (paket sürümü + derleme günü).
 const appVersion = `${(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }).version} · ${new Date().toISOString().slice(0, 10)}`;
 
+const VENDOR = /\/node_modules\/(?:react|react-dom|scheduler|react-is|react-router|react-router-dom|react-transition-group|@tanstack\/(?:react-query|query-core)|@mui\/(?!icons-material|lab|x-)[\w-]+|@emotion\/[\w-]+|@popperjs\/core|stylis)\//;
+
+/**
+ * Kütüphaneler ayrı dosyada: uygulama güncellenince tarayıcı önbellekteki kütüphaneleri yeniden indirmez.
+ * Simgeler de tek dosyada: her biri 0,3 KB'lık ayrı dosya olunca bir panel sayfası yüzden çok dosya indiriyordu.
+ * Giriş sayfasının (tanıtım sitesi) doğrudan kullandığı simgeler kendi dosyasında kalır, site hepsini indirmez.
+ */
+function chunkOf(id: string, { getModuleInfo }: { getModuleInfo(id: string): { isEntry: boolean; importers: readonly string[] } | null }) {
+  if (VENDOR.test(id)) return 'vendor';
+  if (!id.includes('/@mui/icons-material/')) return undefined;
+  const seen = new Set([id]);
+  for (const at of seen) {
+    const info = getModuleInfo(at);
+    if (info?.isEntry) return undefined;
+    info?.importers.forEach((x) => seen.add(x));
+  }
+  return 'icons';
+}
+
 export default defineConfig({
   plugins: [react(), roofManifests()],
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
@@ -30,10 +49,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // Kütüphaneler ayrı dosyada: uygulama güncellenince tarayıcı önbellekteki kütüphaneleri yeniden indirmez.
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query', '@mui/material', '@emotion/react', '@emotion/styled'],
-        },
+        manualChunks: chunkOf,
       },
     },
   },

@@ -3,7 +3,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useRef } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 
 import { CameraEntry } from './components/CameraEntry';
-import { errorText, Loading } from './components/common';
+import { errorText, Loading, PageHeader } from './components/common';
 import { HQ_PERMS } from './lib/iletisim';
 import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from './lib/modules';
@@ -419,6 +419,7 @@ function Denied({ need }: { need: { permissions: string[]; module?: string | nul
 function ModuleOff({ label, canManage, need }: { label: string; canManage: boolean; need?: { permissions: string[]; module?: string | null } }) {
   return (
     <Box sx={{ maxWidth: 560 }}>
+      <PageHeader title={label} />
       <Alert
         severity="info"
         action={canManage && <Button color="inherit" size="small" component={Link} to={MODULES_PATH}>{t('Modüller')}</Button>}

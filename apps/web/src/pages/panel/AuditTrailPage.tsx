@@ -113,6 +113,11 @@ export function AuditTrailPage() {
     setParams(auditFiltersToSearch(next), { replace: true });
   };
   const anyFilter = Object.values(filters).some(Boolean);
+  // Adresteki tür, listedeki seçeneğin yazımlarından yalnız biri olabilir ("Task" ile "TASK,Task").
+  const typeCodes = (v: string) => v.toLowerCase().split(',');
+  const typeValue =
+    (filters.entityType && facets.data?.entityTypes.find((x) => typeCodes(filters.entityType!).every((c) => typeCodes(x.entityType).includes(c)))?.entityType) ||
+    (filters.entityType ?? '');
 
   const exportFile = useMutation({
     mutationFn: async (format: 'xlsx' | 'csv') => {
@@ -168,11 +173,11 @@ export function AuditTrailPage() {
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label={translate('Kayıt türü')} value={filters.entityType ?? ''} onChange={(e) => setFilter('entityType', e.target.value)} sx={{ minWidth: 160 }}>
+          <TextField select size="small" label={translate('Kayıt türü')} value={typeValue} onChange={(e) => setFilter('entityType', e.target.value)} sx={{ minWidth: 160 }}>
             <MenuItem value="">{translate('Hepsi')}</MenuItem>
             {(facets.data?.entityTypes ?? []).map((t) => (
               <MenuItem key={t.entityType} value={t.entityType}>
-                {t.entityType}
+                {t.label ?? t.entityType}
               </MenuItem>
             ))}
           </TextField>
@@ -224,7 +229,7 @@ function Chunk({ filters, before, last, narrow, currencyOf, onMore }: { filters:
   const q = useAuditTrail(filters, before);
   const full = (node: ReactNode) =>
     narrow ? (
-      <Box>{node}</Box>
+      <Box role="listitem">{node}</Box>
     ) : (
       <TableRow>
         <TableCell colSpan={5}>{node}</TableCell>
@@ -256,11 +261,11 @@ function Subject({ it }: { it: AuditTrailItem }) {
   const subject = auditSubject(it);
   return link ? (
     <Link component={RouterLink} to={link}>
-      {subject ?? it.entityType}
+      {subject ?? it.entityTypeLabel ?? it.entityType}
     </Link>
   ) : (
     <Typography component="span" variant="body2" color={subject ? 'text.primary' : 'text.secondary'}>
-      {subject ?? it.entityType ?? '-'}
+      {subject ?? it.entityTypeLabel ?? it.entityType ?? '-'}
     </Typography>
   );
 }

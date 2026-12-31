@@ -124,7 +124,7 @@ export function StatTile({
   const changeColor = trend === 'good' ? ds.good : trend === 'bad' ? ds.crit : ds.ink2;
   return (
     <Card component="section" aria-label={label} sx={{ p: size === 'lg' ? 2.5 : 2, height: '100%' }}>
-      <Typography component="h3" sx={{ fontSize: 14, fontWeight: 500, color: 'text.secondary', m: 0 }}>
+      <Typography component="h2" sx={{ fontSize: 14, fontWeight: 500, color: 'text.secondary', m: 0 }}>
         {label}
       </Typography>
       <Typography

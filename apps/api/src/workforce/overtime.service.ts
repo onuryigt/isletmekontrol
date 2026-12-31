@@ -119,6 +119,22 @@ export class OvertimeService {
     return { from: new Date(isoDate(from)), to: new Date(isoDate(to)) };
   }
 
+  /** Onay kutusu: bekleyen kayıtlar, dönemin sonuçlanmış kayıtları okunmadan. Kapsam `list` ile aynıdır. */
+  async pending(access: Access, q: { from: string; to: string }) {
+    const range = this.range(q);
+    return this.db.run(access, async (tx) => {
+      const vis = await visibility(tx, access, 'ATTENDANCE_VIEW');
+      if (vis.kind === 'none') throw new ForbiddenException('Fazla mesai kayıtlarını görme yetkiniz yok.');
+      const scope = vis.kind === 'own' ? { membershipId: access.membershipId } : branchFilter(vis)!;
+      const rows = (await tx.overtimeRecord.findMany({
+        where: { AND: [{ workDate: { gte: range.from, lte: range.to }, status: 'PENDING' }, scope] },
+        orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }],
+        take: 3000,
+      })) as Row[];
+      return this.views(tx, access, rows);
+    });
+  }
+
   /** Yöneticinin listesi: kapsadığı şubelerin fazla mesaileri, özet ve kişi toplamlarıyla. */
   async list(access: Access, q: OvertimeQueryDto) {
     const range = this.range(q);
