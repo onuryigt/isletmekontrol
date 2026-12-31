@@ -19,8 +19,8 @@ Bayrak yoksa sunucu eskidir; yeni alan göndermeyin (tanımadığı alana `400` 
 | Alan | Değer |
 |---|---|
 | `from`, `to` | İş günü, iki uç dahil. Verilmezse son 30 gün; en çok bir yıl |
-| `list` | `all` (varsayılan), `once` dönemde bir kez gelenler |
-| `sort` | `spend` (varsayılan) çok harcayan, `visits` çok gelen, `average`, `earned`, `redeemed`, `lastVisit`, `name` |
+| `list` | `all` (varsayılan), `once` dönemde bir kez gelenler, `lost` gelmeyi bırakanlar (aşağıda) |
+| `sort` | `spend` (varsayılan) çok harcayan, `visits` çok gelen, `average`, `earned`, `redeemed`, `lastVisit`, `name`; `lost` listesinde ayrıca `away`, `monthly` |
 | `dir` | Verilmezse `desc`; `name` için `asc` |
 | `q` | Ad, kart kodu ya da telefonun en az üç hanesi |
 | `limit` | 1-200, varsayılan 50 |
@@ -45,6 +45,8 @@ Bayrak yoksa sunucu eskidir; yeni alan göndermeyin (tanımadığı alana `400` 
 - `counts` arama metnine uyar, `list` seçimine uymaz: iki sekmenin sayısı için kullanın. `totals` listenin tamamıdır, sayfanın değil.
 - `earned`, `redeemed`, `adjusted`, `expired` geri alınmamış hareketlerin toplamıdır. Bu sütunlar ve `manualVisits` işletme saatindeki takvim gününe, `spend` ve `receipts` satış raporu gibi iş gününe göre toplanır: gün başlangıcı gece yarısından sonra olan işletmede 01.30'daki fişin tutarı önceki günde, puanı sonraki gündedir. Ayrıca şube seçiliyken şubesiz düzeltmeler girmez. `balance` ve `lifetimeVisits` dönemden ve şubeden bağımsızdır.
 - Silinen üyenin alışverişi `others` içindedir.
+
+**Gelmeyi bırakanlar** (`list=lost`; `GET /loyalty/scope` → `lostMembers: true`): dönemde en az dört ayrı gün gelmiş, sonra genelde geldiği aranın üç katından ve 14 günden uzun süre gelmemiş üyeler. `from` verilmezse son 180 güne bakılır. Satıra `usualGapDays` (araların ortancası), `awayDays` ve `monthlySpend` (düzenli geldiği sürede ayda net harcaması), `counts`'a `lost`, `totals`'a `monthlySpend` eklenir. Başka şubeye gelen üye kaybedilmiş sayılmaz; arşivlenen üye listeye girmez. Bitiş günü geçmişteyse gelmediği gün o güne göre sayılır, sonradan dönen yine girmez.
 
 **Dosya:** `GET /loyalty/member-report/export` aynı süzgeçler + `format=csv|xlsx` (varsayılan `csv`). En çok 20.000 satır; satır sayısı `X-Export-Rows` başlığındadır. Başlıklar istek dilindedir.
 

@@ -61,6 +61,37 @@ describe('üye raporu', () => {
     await waitFor(() => expect(last().get('list')).toBe('once'));
   }, 20000);
 
+  it('gelmeyi bırakanlar: sıklığı, gelmediği gün ve aylık harcaması yazar; eski sunucuda seçenek çıkmaz', async () => {
+    const user = userEvent.setup();
+    const lost = report({ list: 'lost', total: 1, from: '2026-07-05', counts: { all: 120, once: 7, lost: 1 }, totals: { visits: 5, spend: 50000, manualSpend: 0, earned: 0, redeemed: 0, adjusted: 0, expired: 0, monthlySpend: 42900 }, items: [row({ usualGapDays: 7, awayDays: 40, monthlySpend: 42900 })] });
+    const { api } = open('/panel/sadakat/rapor?gorunum=uyeler', {
+      'GET /loyalty/scope': scope({ lostMembers: true }),
+      'GET /loyalty/member-report': (r: FakeRequest) => reply(200, r.query.get('list') === 'lost' ? lost : report()),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Gelmeyi bırakanlar' }));
+    const cell = await screen.findByText('7 günde bir');
+    const line = cell.closest('tr')!;
+    expect(line).toHaveTextContent('40 gün');
+    expect(line).toHaveTextContent(fmtMoney(42900));
+    expect(line).toHaveTextContent('0532 123 45 67');
+    expect(screen.getByRole('region', { name: 'Düzenli gelirken ayda harcadıkları' })).toHaveTextContent(fmtMoney(42900));
+    expect(screen.getByRole('button', { name: 'Gelmeyi bırakanlar (1)' })).toBeVisible();
+    // Öteki listelerin sayısı 30 günlüktür; altı aylık aralıkta yazılmaz.
+    expect(screen.getByRole('button', { name: 'Bir kez gelenler' })).toBeVisible();
+    const last = () => api.find('GET', '/loyalty/member-report').at(-1)!.query;
+    expect([last().get('sort'), last().get('from')]).toEqual(['monthly', null]);
+    await user.click(screen.getByRole('button', { name: 'Kaç gündür yok' }));
+    await waitFor(() => expect(last().get('sort')).toBe('away'));
+    await user.click(screen.getByRole('button', { name: 'Bir kez gelenler' }));
+    await waitFor(() => expect([last().get('list'), last().get('sort')]).toEqual(['once', 'spend']));
+  }, 20000);
+
+  it('eski sunucuda gelmeyi bırakanlar çıkmaz', async () => {
+    open('/panel/sadakat/rapor?gorunum=uyeler');
+    await screen.findByRole('button', { name: 'Bir kez gelenler (7)' });
+    expect(screen.queryByRole('button', { name: /Gelmeyi bırakanlar/ })).toBeNull();
+  });
+
   it('satışları göremeyene üye olmayanların cirosunu ve payı göstermez', async () => {
     open('/panel/sadakat/rapor?gorunum=uyeler', { 'GET /loyalty/member-report': report({ sales: { members: { net: 119000, receipts: 6 } } }) });
     expect(await screen.findByRole('region', { name: 'Üyelerin harcaması' })).toHaveTextContent(fmtMoney(119000));

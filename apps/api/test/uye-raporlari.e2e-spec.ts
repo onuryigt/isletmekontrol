@@ -174,6 +174,34 @@ describe('Üye raporları ve sadakat kayıtları', () => {
       await report({}, staff).expect(403);
     });
 
+    it('gelmeyi bırakanlar: kendi sıklığına göre kesilen düzenli üye, aylık harcamasıyla listelenir', async () => {
+      const [lost, regular, elsewhere] = [await customer('Kesilen Üye'), await customer('Süren Üye'), await customer('Öteki Şubede Üye')];
+      // Haftada bir beş geliş; son gelişten bugüne geçen gün.
+      for (const [m, away] of [[lost, 40], [regular, 5], [elsewhere, 40]] as const) {
+        for (let i = 0; i < 5; i++) {
+          const t = await sell(one, [[tea, 5]], m.code);
+          await db.query("UPDATE sales SET business_date = $2::date, sold_at = $2::date + interval '12 hours' WHERE external_id LIKE '%' || $1::text || '%'", [t.id, day(-away - 7 * i)]);
+        }
+        await db.query('UPDATE loyalty_members SET last_visit_at = $2::date WHERE id = $1', [m.id, day(m === elsewhere ? -2 : -away)]);
+      }
+      const ask = (query: Record<string, string> = {}, who: { token: string } = a) => api(who).get('/loyalty/member-report').query({ businessId: a.businessId, list: 'lost', ...query });
+      const body = (await ask().expect(200)).body;
+      expect(body.items.map((r: any) => r.name)).toEqual(['Kesilen Üye']);
+      expect(body.items[0]).toMatchObject({ visits: 5, spend: 50_000, usualGapDays: 7, awayDays: 40, monthlySpend: Math.round((50_000 * 30) / 35) });
+      expect(body).toMatchObject({ list: 'lost', total: 1, from: day(-179), to: day(), counts: { lost: 1 }, totals: { monthlySpend: body.items[0].monthlySpend } });
+      for (const sort of ['away', 'monthly']) expect((await ask({ sort }).expect(200)).body.items).toHaveLength(1);
+      expect((await ask({}, boss).expect(200)).body.items.map((r: any) => r.id)).toEqual([lost.id]);
+      expect((await ask({ branchId: second }).expect(200)).body.items).toEqual([]);
+      // Bitmiş bir dönem o günün gözüyle bakılır, sonradan dönen yine listeye girmez.
+      expect((await ask({ from: day(-100), to: day(-45) }).expect(200)).body.items).toEqual([]);
+      // Öteki listelerde yeni alan yoktur.
+      expect((await report().expect(200)).body.items[0].awayDays).toBeUndefined();
+      const csv = await api(a).get('/loyalty/member-report/export').query({ businessId: a.businessId, list: 'lost' }).expect(200);
+      expect(csv.text.split('\r\n')[0]).toMatch(/Kaç günde bir gelirdi.*Kaç gündür gelmiyor.*Aylık harcaması/);
+      expect(csv.text).toContain('Kesilen Üye');
+      expect((await api(a).get('/loyalty/scope').expect(200)).body.lostMembers).toBe(true);
+    });
+
     it('telefonu değişen üyenin eski alışverişi üyede kalır, sonradan kaydolan başkasının geçmişini almaz', async () => {
       await sell(one, [[tea, 7]], '05339998877');
       const late = await customer('Sonradan gelen', 0, '0533 999 88 77');

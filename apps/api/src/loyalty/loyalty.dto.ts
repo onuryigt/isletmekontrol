@@ -193,12 +193,12 @@ export class ReportQueryDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
 }
 
-export const MEMBER_REPORT_SORTS = ['spend', 'visits', 'average', 'earned', 'redeemed', 'lastVisit', 'name'] as const;
+export const MEMBER_REPORT_SORTS = ['spend', 'visits', 'average', 'earned', 'redeemed', 'lastVisit', 'away', 'monthly', 'name'] as const;
 export type MemberReportSort = (typeof MEMBER_REPORT_SORTS)[number];
 
 export class MemberReportQueryDto extends ReportQueryDto {
-  /** all: dönemde alışverişi ya da hareketi olan bütün üyeler; once: dönemde bir kez gelenler. */
-  @IsOptional() @IsIn(['all', 'once']) list?: 'all' | 'once';
+  /** all: dönemde alışverişi ya da hareketi olan bütün üyeler; once: dönemde bir kez gelenler; lost: düzenli gelirken kesilenler. */
+  @IsOptional() @IsIn(['all', 'once', 'lost']) list?: 'all' | 'once' | 'lost';
   @IsOptional() @IsIn(MEMBER_REPORT_SORTS) sort?: MemberReportSort;
   @IsOptional() @IsIn(['asc', 'desc']) dir?: 'asc' | 'desc';
   /** Ad, telefon ya da kart kodu. */

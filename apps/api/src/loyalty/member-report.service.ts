@@ -12,10 +12,12 @@ import { file } from '../pos/loyalty-records';
 import { bucketKey, buckets, defaultRange } from '../reports/buckets';
 import { moneyHead, one, storedCurrencies } from '../sales/currency';
 import { normalizeMemberCode } from '../sales/customer-ref';
+import { addDays } from '../common/clock';
 import { dayIn } from '../workforce/dates';
 import { formatMobile } from './loyalty';
 import type { MemberReportExportDto, MemberReportQueryDto, MemberReportSort, MemberSeriesQueryDto } from './loyalty.dto';
 import { walletTotals } from './loyalty-pool';
+import { LOST_RANGE_DAYS, lostVisit } from './lost-members';
 import { LoyaltyService, requireLoyalty } from './loyalty.service';
 import { SALE_MEMBER_ID, SALE_MEMBER_JOIN } from './sale-member';
 
@@ -55,6 +57,10 @@ export interface MemberReportRow {
   balance: number;
   lifetimeVisits: number;
   lastVisitAt: string | null;
+  /** Yalnız gelmeyi bırakanlarda: genelde kaç günde bir gelirdi, kaç gündür gelmiyor, düzenli gelirken ayda ne harcardı. */
+  usualGapDays?: number;
+  awayDays?: number;
+  monthlySpend?: number;
 }
 
 const plus = (n: number | null | undefined) => n ?? 0;
@@ -68,6 +74,8 @@ const VALUE: Record<Exclude<MemberReportSort, 'name'>, (r: MemberReportRow) => n
   average: (r) => r.average,
   earned: (r) => r.earned,
   redeemed: (r) => r.redeemed,
+  away: (r) => r.awayDays ?? 0,
+  monthly: (r) => r.monthlySpend ?? 0,
   lastVisit: (r) => (r.lastVisitAt ? Date.parse(r.lastVisitAt) : 0),
 };
 
@@ -102,7 +110,7 @@ export class MemberReportService {
         total: rows.length,
         counts,
         /** Süzülen listenin tamamı (yalnız bu sayfa değil). */
-        totals: { visits: sum((r) => r.visits), spend: sum((r) => r.spend), manualSpend: sum((r) => r.manualSpend), earned: sum((r) => r.earned), redeemed: sum((r) => r.redeemed), adjusted: sum((r) => r.adjusted), expired: sum((r) => r.expired) },
+        totals: { visits: sum((r) => r.visits), spend: sum((r) => r.spend), manualSpend: sum((r) => r.manualSpend), earned: sum((r) => r.earned), redeemed: sum((r) => r.redeemed), adjusted: sum((r) => r.adjusted), expired: sum((r) => r.expired), ...(q.list === 'lost' ? { monthlySpend: sum((r) => r.monthlySpend ?? 0) } : {}) },
         items: rows.slice(offset, offset + (q.limit ?? 50)),
       };
     }, REPORT);
@@ -133,6 +141,11 @@ export class MemberReportService {
         { header: 'Süre dolumu', value: (r) => r.expired },
         { header: 'Bakiye', value: (r) => r.balance },
         { header: 'Son ziyaret', value: (r) => when(r.lastVisitAt) },
+        ...(q.list === 'lost' ? [
+          { header: 'Kaç günde bir gelirdi', value: (r: MemberReportRow) => r.usualGapDays! },
+          { header: 'Kaç gündür gelmiyor', value: (r: MemberReportRow) => r.awayDays! },
+          { header: money('Aylık harcaması (TL)'), value: (r: MemberReportRow) => tl(r.monthlySpend!) },
+        ] : []),
       ], rows, format, lang);
       await audit(tx, access, { action: 'report.exported', entityType: 'REPORT', entityId: 'loyalty-members', meta: { businessId: q.businessId, branchId: q.branchId ?? null, from: q.from ?? null, to: q.to ?? null, rows: rows.length, format } });
       return { body, rows: rows.length, format };
@@ -198,10 +211,25 @@ export class MemberReportService {
     return { branchIds, where, currency: one(found, [setting]).currency };
   }
 
+  /** Üyenin geldiği ayrı günler, sıralı: fişler ve elle işlenen ziyaretler. */
+  private async visitDays(tx: Tx, access: Access, branchIds: string[], r: Range, where: Prisma.LoyaltyTransactionWhereInput, timezone: string) {
+    const sold = await tx.$queryRaw<{ id: string; days: string[] }[]>(Prisma.sql`
+      SELECT ${SALE_MEMBER_ID} AS id, array_agg(DISTINCT to_char(s.business_date, 'YYYY-MM-DD')) AS days
+      FROM sales s ${SALE_MEMBER_JOIN}
+      WHERE ${this.sales(access, branchIds, r)} AND s.type = 'SALE' AND ${SALE_MEMBER_ID} IS NOT NULL
+      GROUP BY 1`);
+    const manual = await tx.loyaltyTransaction.findMany({ where: { ...where, kind: 'EARN', saleId: null }, select: { memberId: true, createdAt: true } });
+    const days = new Map(sold.map((s) => [s.id, new Set(s.days)]));
+    for (const m of manual) days.set(m.memberId, (days.get(m.memberId) ?? new Set()).add(dayIn(m.createdAt, timezone)));
+    return new Map([...days].map(([id, set]) => [id, [...set].sort()]));
+  }
+
   private async load(tx: Tx, access: Access, q: MemberReportQueryDto) {
     const { timezone } = await this.loyalty.assertBusiness(tx, access, q.businessId, MANAGE);
     const { currency: setting } = await tx.business.findUniqueOrThrow({ where: { id: q.businessId }, select: { currency: true } });
-    const r = this.loyalty.rangeOf(timezone, q.from, q.to);
+    const today = dayIn(new Date(), timezone);
+    const wide = q.list === 'lost' && !q.from ? addDays(q.to ?? today, 1 - LOST_RANGE_DAYS) : q.from;
+    const r = this.loyalty.rangeOf(timezone, wide, q.to);
     const { branchIds, where, currency } = await this.scope(tx, access, q.businessId, r, setting, q.branchId);
     const sold = await tx.$queryRaw<{ id: string | null; net: number; receipts: number; refunds: number; last: Date | null }[]>(Prisma.sql`
       SELECT m.id, ${NET} AS net, ${RECEIPTS} AS receipts,
@@ -217,7 +245,7 @@ export class MemberReportService {
     const manualOf = new Map(manual.map((m) => [m.memberId, m]));
     const pointsOf = new Map(moves.map((m) => [`${m.memberId}|${m.kind}`, plus(m._sum.points)]));
     const active = new Set([...soldOf.keys(), ...moves.map((m) => m.memberId)]);
-    const members = active.size ? await tx.loyaltyMember.findMany({ where: { businessId: q.businessId, deletedAt: null }, select: { id: true, name: true, code: true, phone: true, balance: true, visitCount: true } }) : [];
+    const members = active.size ? await tx.loyaltyMember.findMany({ where: { businessId: q.businessId, deletedAt: null }, select: { id: true, name: true, code: true, phone: true, balance: true, visitCount: true, lastVisitAt: true, archivedAt: true } }) : [];
     // Kendi programı olan şubelerdeki bakiye toplama girer.
     const wallets = await walletTotals(tx, q.businessId);
     const term = foldTr(q.q ?? '');
@@ -242,15 +270,26 @@ export class MemberReportService {
       }];
     });
     const once = all.filter((m) => m.visits === 1);
+    let lost: MemberReportRow[] | undefined;
+    if (q.list === 'lost') {
+      const days = await this.visitDays(tx, access, branchIds, r, where, timezone);
+      const until = r.toDay < today ? r.toDay : today;
+      const cards = new Map(members.map((m) => [m.id, m]));
+      lost = all.flatMap((m) => {
+        const { lastVisitAt, archivedAt } = cards.get(m.id)!;
+        const gone = archivedAt ? null : lostVisit(days.get(m.id) ?? [], lastVisitAt && dayIn(lastVisitAt, timezone), until);
+        return gone ? [{ ...m, usualGapDays: gone.usual, awayDays: gone.away, monthlySpend: Math.round((m.spend * 30) / gone.span) }] : [];
+      });
+    }
     const part = (rows: typeof sold) => ({ net: rows.reduce((n, s) => n + s.net, 0), receipts: rows.reduce((n, s) => n + s.receipts, 0) });
     // İşletmenin bütün cirosu satış yetkisi ister; yalnız sadakat yöneten üyelerin payını görür.
     const seesSales = branchIds.length > 0 && branchIds.every((id) => access.coversBranch('SALES_VIEW', { id, businessId: q.businessId }));
     const mine = part(sold.filter((s) => s.id));
     return {
       from: r.fromDay, to: r.toDay, timezone, currency,
-      counts: { all: all.length, once: once.length },
+      counts: { all: all.length, once: once.length, ...(lost ? { lost: lost.length } : {}) },
       sales: { members: mine, ...(seesSales ? { others: part(sold.filter((s) => !s.id)), ...part(sold) } : {}) },
-      rows: sortMembers(q.list === 'once' ? once : all, q.sort, q.dir),
+      rows: sortMembers(lost ?? (q.list === 'once' ? once : all), q.sort, q.dir),
     };
   }
 }

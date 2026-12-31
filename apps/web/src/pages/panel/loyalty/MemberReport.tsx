@@ -37,7 +37,7 @@ import { StatTile } from '../../../components/ui';
 import { dateFormat, t, tx } from '../../../i18n';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtDay, fmtMoney, fmtMoneyCompact, fmtNumber, fmtPct } from '../../../lib/format';
-import { LOYALTY_PATHS, type MemberReportRow, type MemberReportSort, type MemberSeriesSize, pointsText, type ProgramType, useMemberReport, useMemberSeries } from '../../../lib/loyalty';
+import { LOYALTY_PATHS, type MemberReportList, type MemberReportRow, type MemberReportSort, type MemberSeriesSize, pointsText, type ProgramType, useMemberReport, useMemberSeries } from '../../../lib/loyalty';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
 import { NUM } from '../finance/ledgerCommon';
@@ -169,8 +169,8 @@ function MemberDetailDialog({ row, type, currency, period, onClose }: { row: Mem
   );
 }
 
-export function MemberReportSection({ period, type, enabled }: { period: MemberPeriod; type: ProgramType | null | undefined; enabled: boolean }) {
-  const [list, setList] = useState<'all' | 'once'>('all');
+export function MemberReportSection({ period, type, enabled, canFindLost = false }: { period: MemberPeriod; type: ProgramType | null | undefined; enabled: boolean; canFindLost?: boolean }) {
+  const [list, setList] = useState<MemberReportList>('all');
   const [order, setOrder] = useState<{ sort: MemberReportSort; dir: 'asc' | 'desc' }>({ sort: 'spend', dir: 'desc' });
   const [q, setQ] = useState('');
   const [offset, setOffset] = useState(0);
@@ -188,16 +188,26 @@ export function MemberReportSection({ period, type, enabled }: { period: MemberP
   const d = enabled ? report.data : undefined;
   const points = type !== 'DISCOUNT';
   const sortBy = (sort: MemberReportSort) => setOrder((o) => (o.sort === sort ? { sort, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { sort, dir: sort === 'name' ? 'asc' : 'desc' }));
+  const lost = d?.list === 'lost';
+  /** Gelmeyi bırakanlar altı aya bakar: öteki listelerin sayısı başka aralığındır, yazılmaz. */
+  const pick = (v: MemberReportList | null) => {
+    if (!v) return;
+    if ((v === 'lost') !== (list === 'lost')) setOrder({ sort: v === 'lost' ? 'monthly' : 'spend', dir: 'desc' });
+    setList(v);
+  };
   const columns: { key: MemberReportSort; label: string }[] = [
     { key: 'name', label: t('Üye') },
+    ...(lost ? [{ key: 'away' as const, label: t('Kaç gündür yok') }, { key: 'monthly' as const, label: t('Ayda harcadığı') }] : []),
     { key: 'visits', label: t('Ziyaret') },
     { key: 'spend', label: t('Net harcama') },
-    { key: 'average', label: t('Fiş ortalaması') },
-    ...(points ? [{ key: 'earned' as const, label: t('Kazanılan') }, { key: 'redeemed' as const, label: t('Kullanılan') }] : []),
+    ...(lost ? [] : [{ key: 'average' as const, label: t('Fiş ortalaması') }]),
+    ...(points && !lost ? [{ key: 'earned' as const, label: t('Kazanılan') }, { key: 'redeemed' as const, label: t('Kullanılan') }] : []),
     { key: 'lastVisit', label: t('Son ziyaret') },
   ];
   const money = (v: number) => fmtMoney(v, d?.currency);
   const unit = (v: number) => pointsText(type, v, d?.currency);
+  const away = (r: MemberReportRow) => t('{n} gün', { n: fmtNumber(r.awayDays ?? 0) });
+  const usual = (r: MemberReportRow) => t('{n} günde bir', { n: fmtNumber(r.usualGapDays ?? 0) });
   const last = (r: MemberReportRow) => (r.lastVisitAt ? fmtDay(r.lastVisitAt) : '–');
   const share = d?.sales.net && d.sales.net > 0 ? fmtPct((d.sales.members.net / d.sales.net) * 100) : null;
   const receipts = (n: number) => t('{n} fiş', { n: fmtNumber(n) });
@@ -205,9 +215,10 @@ export function MemberReportSection({ period, type, enabled }: { period: MemberP
   return (
     <Stack spacing={2}>
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" data-tour="c-sadakat-uye-raporu">
-        <ToggleButtonGroup exclusive size="small" value={list} onChange={(_, v: 'all' | 'once' | null) => v && setList(v)} aria-label={t('Üye listesi')}>
-          <ToggleButton value="all">{d ? t('Bütün üyeler ({n})', { n: fmtNumber(d.counts.all) }) : t('Bütün üyeler')}</ToggleButton>
-          <ToggleButton value="once">{d ? t('Bir kez gelenler ({n})', { n: fmtNumber(d.counts.once) }) : t('Bir kez gelenler')}</ToggleButton>
+        <ToggleButtonGroup exclusive size="small" value={list} onChange={(_, v: MemberReportList | null) => pick(v)} aria-label={t('Üye listesi')}>
+          <ToggleButton value="all">{d && !lost ? t('Bütün üyeler ({n})', { n: fmtNumber(d.counts.all) }) : t('Bütün üyeler')}</ToggleButton>
+          <ToggleButton value="once">{d && !lost ? t('Bir kez gelenler ({n})', { n: fmtNumber(d.counts.once) }) : t('Bir kez gelenler')}</ToggleButton>
+          {canFindLost && <ToggleButton value="lost">{lost ? t('Gelmeyi bırakanlar ({n})', { n: fmtNumber(d.counts.lost ?? d.total) }) : t('Gelmeyi bırakanlar')}</ToggleButton>}
         </ToggleButtonGroup>
         <TextField size="small" label={t('Ara')} placeholder={t('Ad, telefon ya da kart kodu')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ flex: { xs: '1 1 100%', sm: '1 1 220px' }, maxWidth: { sm: 360 } }} slotProps={{ htmlInput: { maxLength: 60 } }} />
         <ExportButtons path={`/loyalty/member-report/export${financeQs(filter)}`} name="uye-raporu" disabled={!d || report.isPlaceholderData || d.total === 0} />
@@ -217,7 +228,12 @@ export function MemberReportSection({ period, type, enabled }: { period: MemberP
       {d && (
         <>
           <Typography variant="body2" color="text.secondary">{fmtDate(d.from)} – {fmtDate(d.to)}</Typography>
+          {lost && <Typography variant="body2">{t('En az dört ayrı gün gelmiş, sonra kendi sıklığının üç katı kadar gelmemiş üyeler. Her hafta gelen üç hafta, ayda bir gelen üç ay gelmeyince listeye girer.')}</Typography>}
           <Grid container spacing={2}>
+            {lost && <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+              <StatTile label={t('Düzenli gelirken ayda harcadıkları')} value={money(d.totals.monthlySpend ?? 0)} note={t('{n} üye', { n: fmtNumber(d.total) })} />
+            </Grid>}
+            {!lost && <>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <StatTile label={t('Üyelerin harcaması')} value={money(d.sales.members.net)} note={receipts(d.sales.members.receipts)} />
             </Grid>
@@ -238,6 +254,7 @@ export function MemberReportSection({ period, type, enabled }: { period: MemberP
                 note={points ? t('Kazanılan {kazanilan} · kullanılan {kullanilan}', { kazanilan: unit(d.totals.earned), kullanilan: unit(d.totals.redeemed) }) : undefined}
               />
             </Grid>
+            </>}
           </Grid>
           {d.totals.manualSpend > 0 && (
             <Alert severity="info">{t('Elle puan verilen {tutar} kasa cirosunda olmadığı için net harcamaya eklenmez.', { tutar: money(d.totals.manualSpend) })}</Alert>
@@ -246,18 +263,21 @@ export function MemberReportSection({ period, type, enabled }: { period: MemberP
             label={t('Üye raporu')}
             rows={d.items}
             rowKey={(r) => r.id}
-            empty={<EmptyState title={term ? t('Aramaya uyan üye yok') : list === 'once' ? t('Bu aralıkta bir kez gelen üye yok') : t('Bu aralıkta alışveriş yapan üye yok')} />}
+            empty={<EmptyState title={term ? t('Aramaya uyan üye yok') : lost ? t('Bu aralıkta gelmeyi bırakan düzenli üye yok') : list === 'once' ? t('Bu aralıkta bir kez gelen üye yok') : t('Bu aralıkta alışveriş yapan üye yok')} />}
             toolbar={<CardSortControl options={columns} value={order.sort} dir={order.dir} onSort={sortBy} />}
             card={(r) => ({
               title: r.name,
-              subtitle: <bdi>{r.code}</bdi>,
-              amount: money(r.spend),
+              subtitle: <bdi>{lost && r.phone ? r.phone : r.code}</bdi>,
+              amount: money(lost ? r.monthlySpend ?? 0 : r.spend),
               fields: [
+                lost && { label: t('Kaç gündür yok'), value: away(r) },
+                lost && { label: t('Eskiden'), value: usual(r) },
+                lost && { label: t('Net harcama'), value: money(r.spend) },
                 { label: t('Ziyaret'), value: fmtNumber(r.visits) },
-                { label: t('Fiş ortalaması'), value: money(r.average) },
+                !lost && { label: t('Fiş ortalaması'), value: money(r.average) },
                 !!r.manualSpend && { label: t('Elle işlenen tutar'), value: money(r.manualSpend) },
-                points && { label: t('Kazanılan'), value: unit(r.earned) },
-                points && { label: t('Kullanılan'), value: unit(r.redeemed) },
+                points && !lost && { label: t('Kazanılan'), value: unit(r.earned) },
+                points && !lost && { label: t('Kullanılan'), value: unit(r.redeemed) },
                 { label: t('Son ziyaret'), value: last(r) },
               ],
               onOpen: () => setOpen(r),
@@ -280,16 +300,18 @@ export function MemberReportSection({ period, type, enabled }: { period: MemberP
                     <TableRow key={r.id} hover>
                       <TableCell sx={{ overflowWrap: 'anywhere' }}>
                         {r.name}
-                        <Typography variant="caption" color="text.secondary" component="div"><bdi>{r.code}</bdi></Typography>
+                        <Typography variant="caption" color="text.secondary" component="div"><bdi>{lost && r.phone ? r.phone : r.code}</bdi></Typography>
                       </TableCell>
+                      {lost && <TableCell align="right" sx={NUM}>{away(r)}<Typography variant="caption" color="text.secondary" component="div">{usual(r)}</Typography></TableCell>}
+                      {lost && <TableCell align="right" sx={NUM}>{money(r.monthlySpend ?? 0)}</TableCell>}
                       <TableCell align="right" sx={NUM}>{fmtNumber(r.visits)}</TableCell>
                       <TableCell align="right" sx={NUM}>
                         {money(r.spend)}
                         {!!r.manualSpend && <Typography variant="caption" color="text.secondary" component="div">{t('Elle işlenen {tutar}', { tutar: money(r.manualSpend) })}</Typography>}
                       </TableCell>
-                      <TableCell align="right" sx={NUM}>{money(r.average)}</TableCell>
-                      {points && <TableCell align="right" sx={NUM}>{unit(r.earned)}</TableCell>}
-                      {points && <TableCell align="right" sx={NUM}>{unit(r.redeemed)}</TableCell>}
+                      {!lost && <TableCell align="right" sx={NUM}>{money(r.average)}</TableCell>}
+                      {points && !lost && <TableCell align="right" sx={NUM}>{unit(r.earned)}</TableCell>}
+                      {points && !lost && <TableCell align="right" sx={NUM}>{unit(r.redeemed)}</TableCell>}
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{last(r)}</TableCell>
                       <TableCell align="right"><Button size="small" onClick={() => setOpen(r)} aria-label={t('{ad} dönem dökümü', { ad: r.name })}>{t('Ayrıntı')}</Button></TableCell>
                     </TableRow>

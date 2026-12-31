@@ -170,6 +170,8 @@ export interface LoyaltyScope {
   smsEnabled: boolean;
   /** Üye raporu, üye serisi ve hareket kaynağı süzgeci; eski sunucuda yok. */
   memberReport?: boolean;
+  /** Gelmeyi bırakan üyeler listesi; eski sunucuda yok. */
+  lostMembers?: boolean;
   /** Paket ve hediye kartı hareketleri; eski sunucuda yok. */
   memberActivity?: boolean;
   /** Hareketlerde üye adıyla arama; eski sunucuda yok. */
@@ -180,7 +182,8 @@ export interface LoyaltyScope {
   branchPrograms?: boolean;
 }
 
-export type MemberReportSort = 'spend' | 'visits' | 'average' | 'earned' | 'redeemed' | 'lastVisit' | 'name';
+export type MemberReportSort = 'spend' | 'visits' | 'average' | 'earned' | 'redeemed' | 'lastVisit' | 'away' | 'monthly' | 'name';
+export type MemberReportList = 'all' | 'once' | 'lost';
 export type MemberSeriesSize = 'day' | 'week' | 'month';
 
 export interface MemberReportRow {
@@ -202,6 +205,10 @@ export interface MemberReportRow {
   balance: number;
   lifetimeVisits: number;
   lastVisitAt: string | null;
+  /** Yalnız gelmeyi bırakanlarda. */
+  usualGapDays?: number;
+  awayDays?: number;
+  monthlySpend?: number;
 }
 
 interface SalesPart { net: number; receipts: number }
@@ -210,12 +217,12 @@ export interface MemberReport {
   from: string;
   to: string;
   currency: string;
-  list: 'all' | 'once';
+  list: MemberReportList;
   total: number;
-  counts: { all: number; once: number };
+  counts: { all: number; once: number; lost?: number };
   /** `net`, `receipts` ve `others` yalnız satışları görebilene gelir. */
   sales: { members: SalesPart; others?: SalesPart; net?: number; receipts?: number };
-  totals: { visits: number; spend: number; manualSpend: number; earned: number; redeemed: number; adjusted: number; expired: number };
+  totals: { visits: number; spend: number; manualSpend: number; earned: number; redeemed: number; adjusted: number; expired: number; monthlySpend?: number };
   items: MemberReportRow[];
 }
 
