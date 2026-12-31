@@ -956,6 +956,7 @@ const dict: Dictionary = {
   'Bundan sonra onaylanan siparişlerde geçer.': 'S\'applique aux commandes validées à partir de maintenant.',
   'Bunları da dikkate alın': 'À prendre aussi en compte',
   'Bunu taşımak için satış ekranını yönetme yetkisi gerekir.': 'Pour copier ceci, il faut l’autorisation de gérer l’écran de vente.',
+  'Bunun {miktar} {birim} kadarının son günü, kullanılmadan gelecek.': 'Dont {miktar} {birim} qui expireront avant d\'être utilisés.',
   'Bunun {tutar} kadarı nakit dışı alındı; ekibe kasadan nakit verilir.': 'Dont {tutar} encaissés hors espèces ; l’équipe est payée en espèces depuis la caisse.',
   'Buradaki sınır, kendi sınırı olmayan bütün şubelerde geçer. Uyarabilir ya da nakit almayı engelleyebilir.': 'Cette limite s’applique à toutes les succursales sans limite propre. Elle peut avertir ou bloquer l’encaissement d’espèces.',
   'Buzdolabı gibi bir kerelik alımları hesaptan çıkarın. Seçim işletmenin bütün şubelerinde geçerlidir; kâr raporunu değiştirmez.': 'Excluez les achats ponctuels, comme un réfrigérateur. Le choix vaut pour toutes les succursales de l\'établissement et ne modifie pas le rapport de bénéfice.',

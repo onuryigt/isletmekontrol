@@ -1,5 +1,5 @@
 import { addDays } from '../common/clock';
-import { expectedUse, productionNeed } from './production-suggest';
+import { expectedUse, expiringUnused, productionNeed } from './production-suggest';
 
 const TODAY = '2026-12-31'; // perşembe
 const back = (n: number) => addDays(TODAY, -n);
@@ -35,6 +35,16 @@ describe('üretim önerisi', () => {
     // Beklenenden çok gittiyse bugün eksiye düşmez.
     expect(need({ usedToday: 30 })).toMatchObject({ need: 8, missing: 5, batches: 1 });
     expect(need({ stock: -4 })).toMatchObject({ missing: 14 });
+  });
+
+  it('bugün bitecek mal yarının ihtiyacına sayılmaz; önce o kullanılır', () => {
+    const use = [{ day: TODAY, quantity: 6 }, { day: '2027-01-01', quantity: 8 }];
+    expect(expiringUnused([{ quantity: 10, last: TODAY }], use)).toBe(4);
+    // Bugünün kullanımı önce son günü gelen partiden; kalan parti yarını bekler.
+    expect(expiringUnused([{ quantity: 5, last: '2027-01-01' }, { quantity: 6, last: TODAY }], use)).toBe(0);
+    // Aralığın son günü biten mal o gün kullanılabilir.
+    expect(expiringUnused([{ quantity: 30, last: '2027-01-01' }], use)).toBe(0);
+    expect(need({ stock: 14, expiring: 4 })).toMatchObject({ missing: 4, today: false });
   });
 
   it('yetiyorsa ya da fark gürültü kadarsa öneri yok', () => {

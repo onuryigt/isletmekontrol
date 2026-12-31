@@ -16,7 +16,7 @@
 ```
 
 - Önerisi olmayan depo listeye girmez.
-- `used`: son **onaylı** sayımdan beri çıkan miktar (satış, zayi, üretimde kullanım, transfer; satış ve zayi iptali düşülür). Malzeme hiç sayılmadıysa (`days: null`) son 90 gün.
+- `used`: son **onaylı** sayımdan beri çıkan miktar (satış, zayi, üretimde kullanım, transfer; satış ve zayi iptali, geri alınan üretim ve iptal edilen gönderim düşülür). Malzeme hiç sayılmadıysa (`days: null`) son 90 gün.
 - `past`: son en çok 3 onaylı sayım; `short` eksik, `over` fazla çıkan sayım sayısı, `net` farkların toplamı. `value` bugünkü son alış fiyatıyladır.
 - **Sıra**: önce stoğu eksiye düşenler. Sonra "çıkan tutar × fark oranı" büyük olan. Fark oranı, önceki sayımlar arasında çıkan malın ne kadarının fark olarak görüldüğüdür; malzemede en az iki sayım aralığı yoksa deponun oranı kullanılır, deponun da geçmişi yoksa sıra yalnız çıkan tutara göredir.
 - **Listeye girmeyen**: son 7 günde sayılan (stoğu eksi değilse), son sayımdan beri çıkışı olmayan, açık ya da onay bekleyen sayımda bulunan ve alış fiyatı bilinmeyen malzeme. Sonuncuların sayısı `unpriced` ile gelir.

@@ -37,6 +37,7 @@ import {
 } from './finance-common';
 import { documentsOf } from './expenses.service';
 import { copyTags, expenseTagFits, resolveSupplier, setTags, tagFilter, tagsOf, TagView } from './ledger-common';
+import { lockRow } from '../db/row-lock';
 import { attentionOf } from './recurring-attention';
 import { LINKED_INVOICE, liveInvoice, openInvoices } from './recurring-invoice';
 import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringAttentionQueryDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
@@ -382,10 +383,12 @@ export class RecurringCostsService {
 
   update(access: Access, id: string, dto: UpdateRecurringCostDto) {
     return this.db.run(access, async (tx) => {
+      if (dto.expectedAmount !== undefined) await lockRow(tx, 'recurring_costs', id);
       const c = await tx.recurringCost.findUnique({ where: { id }, include: COST_INCLUDE });
       if (!c) throw new NotFoundException('Sabit maliyet bulunamadı.');
       const branch = await coveredBranch(tx, access, c.branchId, ['FINANCE_MANAGE']);
       if (c.archivedAt) throw new BadRequestException('Arşivlenmiş sabit maliyet düzenlenemez. Önce geri alın.');
+      if (dto.expectedAmount !== undefined && dto.expectedAmount !== c.amount) throw new ConflictException({ statusCode: 409, code: 'COST_AMOUNT_CHANGED', message: 'Bu sabit maliyetin tutarı bu arada değişti. Yeni tutarı kontrol edip yeniden deneyin.' });
       const today = businessToday(branch, this.now());
       const cur = scheduleOf(c);
       const schedule = dto.schedule ?? cur.schedule;

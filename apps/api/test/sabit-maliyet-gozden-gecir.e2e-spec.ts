@@ -49,7 +49,10 @@ describe('gözden geçirilecek sabit maliyetler', () => {
     ]);
     expect(a.monthlyEffect).toBe(10_500);
 
-    await api(A).patch(`/finance/recurring-costs/${kira.id}`).send({ amount: 1_250 }).expect(200);
+    // Bu arada tutarı başkası değiştirdiyse üstüne yazılmaz.
+    const stale = await api(A).patch(`/finance/recurring-costs/${kira.id}`).send({ amount: 1_250, expectedAmount: 900 }).expect(409);
+    expect(stale.body.code).toBe('COST_AMOUNT_CHANGED');
+    await api(A).patch(`/finance/recurring-costs/${kira.id}`).send({ amount: 1_250, expectedAmount: 1_000 }).expect(200);
     expect((await attention()).items.map((i: any) => i.name)).toEqual(['Elektrik', 'İnternet']);
     // Geri alınan ödemenin gideri silinir; o ödeme artık sayılmaz.
     await api(A).post(`/finance/recurring-costs/occurrences/${occ[1].id}/reset`).send({}).expect(200);

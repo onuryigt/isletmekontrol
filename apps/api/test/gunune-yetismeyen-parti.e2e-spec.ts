@@ -73,6 +73,16 @@ describe('son gününe kadar bitmeyecek partiler', () => {
     await buy(peynir, 7, 'ESKI', null, kadikoyDepo, 40);
     await moved(peynir, 'SALE', 84, kadikoyDepo);
     expect((await leftover({ branchId: A.branchId })).items[0].moveTo).toEqual({ branch: { id: kadikoyId, name: 'Kadıköy' }, quantity: 5, perDay: 3 });
+    // Hazırlanan sevkiyat Kadıköy'ün boş yerini doldurur.
+    const sent = (await api().post('/stock/transfers').send({ sourceWarehouseId: depot, targetWarehouseId: kadikoyDepo, transferDate: istDay(0), prepare: true, lines: [{ productId: peynir, quantity: 3, unitId: kg }] }).expect(201)).body;
+    expect((await leftover({ branchId: A.branchId })).items[0].moveTo).toMatchObject({ quantity: 2 });
+    await api().post(`/stock/transfers/${sent.id}/cancel`).send({ reason: 'Vazgeçildi' }).expect((x) => expect(x.status).toBeLessThan(300));
+    // Aynı günde biten ikinci partiye, birincinin doldurduğu yer yeniden önerilmez.
+    await buy(peynir, 10, 'P-3', 4);
+    const two = (await leftover({ branchId: A.branchId })).items.filter((i: any) => i.daysLeft === 4);
+    expect(two).toHaveLength(2);
+    expect(two.map((i: any) => i.moveTo?.quantity ?? null).sort()).toEqual([5, null]);
+    await db.query("UPDATE stock_lots SET remaining = 0 WHERE product_id = $1 AND lot_no = 'P-3'", [peynir]);
     // Şube müdürü öteki şubenin partisini görmez; başka hesap erişemez.
     expect((await leftover({}, mudur)).items).toEqual([]);
     expect((await as(app, B.token, B.accountId).get('/stock/lots/leftover').expect(200)).body.items).toEqual([]);

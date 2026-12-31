@@ -494,7 +494,7 @@ describe('gider ekranları', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Elektrik tutarı değişsin mi?' });
     expect(api.find('PATCH', '/finance/recurring-costs/rc1')).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'Tutarı değiştir' }));
-    await waitFor(() => expect(api.find('PATCH', '/finance/recurring-costs/rc1')[0]?.body).toEqual({ amount: 530000 }));
+    await waitFor(() => expect(api.find('PATCH', '/finance/recurring-costs/rc1')[0]?.body).toEqual({ amount: 530000, expectedAmount: 400000 }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 

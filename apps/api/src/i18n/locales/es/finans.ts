@@ -34,6 +34,7 @@ const sozluk: Record<string, string> = {
   "Arşivlenmiş kategori seçilemez.": "No se puede seleccionar una categoría archivada.",
   "Arşivlenmiş kategoriye gider yazılamaz.": "No se puede registrar un gasto en una categoría archivada.",
   "Arşivlenmiş sabit maliyet düzenlenemez. Önce geri alın.": "No se puede editar un coste fijo archivado. Restáurelo primero.",
+  "Bu sabit maliyetin tutarı bu arada değişti. Yeni tutarı kontrol edip yeniden deneyin.": "El importe de este gasto fijo ha cambiado mientras tanto. Revise el nuevo importe y vuelva a intentarlo.",
   "Arşivlenmiş stok kartına eşlenemez.": "No se puede asociar a una ficha de stock archivada.",
   "Arşivlenmiş şubeye kayıt girilemez.": "No se pueden introducir registros en una sucursal archivada.",
   "Asıl faturadan açılan iadenin bağı kaldırılamaz; iadeyi iptal edin ya da silin.": "No se puede quitar el vínculo de una devolución abierta desde la factura original; anule o elimine la devolución.",

@@ -170,8 +170,10 @@ describe('iş emirleri', () => {
     await screen.findByRole('table', { name: 'İş emirleri' });
     expect(screen.queryByRole('region', { name: 'Üretim önerisi' })).not.toBeInTheDocument();
     view.unmount();
-    renderApp(PATH, { ...signedIn, routes: routes(producer(), { 'GET /production/work-orders': orderList({ canCreate: false }), 'GET /production/suggestions': suggested }) });
+    renderApp(PATH, { ...signedIn, routes: routes(producer(), { 'GET /production/work-orders': orderList({ canCreate: false }), 'GET /production/suggestions': { ...suggested, items: [{ ...suggestion, expiring: 2, late: 6 }] } }) });
     const card = await screen.findByRole('region', { name: 'Üretim önerisi' });
+    expect(card).toHaveTextContent('elde 3 kg var. Bunun 2 kg kadarının son günü, kullanılmadan gelecek.');
+    expect(card).toHaveTextContent('Günü geçmiş ve başlatılmamış 6 kg iş emri var; hesaba katılmadı.');
     await screen.findByRole('table', { name: 'İş emirleri' });
     expect(within(card).queryByRole('button', { name: /iş emrini hazırla/ })).not.toBeInTheDocument();
   });

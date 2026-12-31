@@ -5,6 +5,7 @@
  * yoksa ya da sunucu eskiyse görünmez.
  */
 import { Box, Button, Card, Link, Stack, Typography } from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -39,10 +40,11 @@ function lines(i: RecurringAttentionItem): string[] {
 }
 
 export function RecurringAttention({ branchId, manyBranches }: { branchId: string; manyBranches: boolean }) {
+  const qc = useQueryClient();
   const d = useRecurringAttention({ branchId }).data;
   const [all, setAll] = useState(false);
   const [fixing, setFixing] = useState<RecurringAttentionItem | null>(null);
-  const save = useAccountMutation((api, i: RecurringAttentionItem) => api.patch(`/finance/recurring-costs/${i.id}`, { amount: i.drift!.actual }), FINANCE_INVALIDATE);
+  const save = useAccountMutation((api, i: RecurringAttentionItem) => api.patch(`/finance/recurring-costs/${i.id}`, { amount: i.drift!.actual, expectedAmount: i.drift!.planned }), FINANCE_INVALIDATE);
   if (!d?.items?.length) return null;
   const rows = all ? d.items : d.items.slice(0, FIRST);
   return (
@@ -89,7 +91,7 @@ export function RecurringAttention({ branchId, manyBranches }: { branchId: strin
           confirmLabel={t('Tutarı değiştir')}
           busy={save.isPending}
           error={save.error}
-          onConfirm={() => save.mutate(fixing, { onSuccess: () => setFixing(null) })}
+          onConfirm={() => save.mutate(fixing, { onSuccess: () => setFixing(null), onError: () => FINANCE_INVALIDATE.forEach((k) => void qc.invalidateQueries({ queryKey: [k] })) })}
           onClose={() => {
             save.reset();
             setFixing(null);
