@@ -507,7 +507,7 @@ describe('envanter sayımı', () => {
   const why = (over: Record<string, unknown> = {}, hints: Record<string, unknown> = {}) => ({
     countId: 'c-1', productId: 'p-sut', productName: 'Süt', unit: 'lt', status: 'SUBMITTED', warehouseId: WH_MAIN, branchId: BRANCH_ID, at: '2026-12-13T12:00:00Z', counted: 11, expected: 12, diff: -1, diffAmount: -4000,
     since: { countId: 'c-0', countDate: '2026-12-06', at: '2026-12-06T12:00:00Z' }, start: 9,
-    groups: [{ key: 'PURCHASE', quantity: 25, records: 2, types: ['PURCHASE', 'PURCHASE_REVERSAL'] }, { key: 'SALE', quantity: -20, records: 40, types: ['SALE', 'SALE_REVERSAL'] }, { key: 'WASTE', quantity: -2, records: 1, types: ['WASTE'] }],
+    groups: [{ key: 'PURCHASE', quantity: 25, records: 2, from: '2026-12-08', to: '2026-12-12', types: ['PURCHASE', 'PURCHASE_REVERSAL'] }, { key: 'SALE', quantity: -20, records: 40, from: '2026-12-01', to: '2026-12-12', types: ['SALE', 'SALE_REVERSAL'] }, { key: 'WASTE', quantity: -2, records: 1, from: '2026-12-10', to: '2026-12-10', types: ['WASTE'] }],
     late: { quantity: 0, items: [] }, unexplained: -1, history: [],
     ...over, hints: { sameDay: [], equal: [], inTransit: [], otherWarehouses: [], unit: null, ...hints },
   });
@@ -532,7 +532,7 @@ describe('envanter sayımı', () => {
     expect(how.getByRole('link', { name: /^Önceki sayım/ })).toHaveAttribute('href', '/panel/stok/sayim/c-0');
     const href = new URL(how.getByRole('link', { name: 'Satış' }).getAttribute('href')!, 'http://x');
     expect(href.pathname).toBe('/panel/stok/hareketler');
-    expect(Object.fromEntries(href.searchParams)).toEqual({ sube: BRANCH_ID, depo: WH_MAIN, urun: 'p-sut', tur: 'SALE,SALE_REVERSAL', bas: '2026-12-06', bit: '2026-12-13' });
+    expect(Object.fromEntries(href.searchParams)).toEqual({ sube: BRANCH_ID, depo: WH_MAIN, urun: 'p-sut', tur: 'SALE,SALE_REVERSAL', bas: '2026-12-01', bit: '2026-12-12', yazbas: '2026-12-06T12:00:00Z', yazbit: '2026-12-13T12:00:00Z' });
     expect(how.getByText('-20 lt')).toBeVisible();
     expect(how.getByText('12 lt')).toBeVisible();
     // 1 lt fark, satıştan düşen 20 lt'nin yüzde 5'i.
@@ -541,6 +541,19 @@ describe('envanter sayımı', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(screen.getByRole('checkbox', { name: 'Yalnızca farklı olanlar' }));
     expect(within(table).getAllByRole('button', { name: /fark nereden geldi/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Kıyma: fark nereden geldi?', 'Süt: fark nereden geldi?']);
+  });
+
+  it('sayımdan açılan hareket listesi yalnız o arada yazılanları ister; süzgeç tek dokunuşla kalkar', async () => {
+    const { api } = renderApp(`/panel/stok/hareketler?depo=${WH_MAIN}&urun=p-sut&bas=2026-12-01&bit=2026-12-12&yazbas=2026-12-06T12:00:00Z&yazbit=2026-12-13T12:00:00Z`, { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()), 'GET /stock/movements': { from: '2026-12-01', to: '2026-12-12', page: 1, pageSize: 50, count: 0, items: [], byType: [], types: [] },
+    } });
+    const chip = (await screen.findByText(/^Yazılma:/)).closest('.MuiChip-root')!;
+    const last = () => Object.fromEntries(api.find('GET', '/stock/movements').at(-1)!.query);
+    await waitFor(() => expect(last()).toMatchObject({ productId: 'p-sut', from: '2026-12-01', writtenFrom: '2026-12-06T12:00:00Z', writtenTo: '2026-12-13T12:00:00Z' }));
+    fireEvent.click(chip.querySelector('svg')!);
+    await waitFor(() => expect(screen.queryByText(/^Yazılma:/)).toBeNull());
+    await waitFor(() => { expect(last()).not.toHaveProperty('writtenFrom'); expect(last()).not.toHaveProperty('writtenTo'); });
+    expect(last()).toMatchObject({ productId: 'p-sut', from: '2026-12-01' });
   });
 
   it('adresten açılan farkta sonradan yazılan kayıt ve olası nedenler görünür', async () => {

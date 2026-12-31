@@ -57,27 +57,46 @@ describe('kasa farkının nedeni', () => {
     await close(second, 35_000, 0, 35_000, 'Manav ödenmedi');
     const w = await why(second);
     expect(w).toMatchObject({ expected: 32_500, diff: { cash: 2_500 }, history: [{ sessionId: first, diff: -10_000 }] });
-    expect(w.hints).toMatchObject({ swap: null, payments: [], window: null, opening: { left: 40_000, opening: 35_000, diff: -5_000 }, kept: { amount: 0 } });
+    expect(w.hints).toMatchObject({ swap: null, payments: [], window: null, opening: { left: 40_000, opening: 35_000, diff: -5_000, explains: 2_500 }, kept: { amount: 0 } });
     expect(w.hints.moves).toEqual([expect.objectContaining({ kind: 'OUT', amount: 2_500, reason: 'Manav' })]);
   });
 
-  it('kapanıştan sonra yazılan kasa gideri farkı kapatır', async () => {
+  it('açılışın yönü farkı açıklamıyorsa açılış neden diye gösterilmez', async () => {
+    const id = await start(30_000); // 350 bırakılmıştı, 300 yazıldı: ancak fazla çıkarırdı
+    await close(id, 29_000, 0, 35_000 - 6_000, 'Eksik');
+    expect(await why(id)).toMatchObject({ diff: { cash: -1_000 }, hints: { opening: null } });
+    await k.db.query('UPDATE pos_drawer_sessions SET carry_over = 35000 WHERE id = $1', [id]);
+  });
+
+  it('kasası yazılmamış gider yalnız günün tek kasasında farkı kapatır, başka kasa varsa ayrı gösterilir', async () => {
     const id = await start(35_000);
     await close(id, 30_000, 0, 30_000, 'Eksik');
     expect(await why(id)).toMatchObject({ diff: { cash: -5_000 }, unexplained: -5_000 });
     const categoryId = (await owner().get('/finance/categories').query({ businessId: k.A.businessId }).expect(200)).body.items[0].id;
     const businessDate = (await k.db.query('SELECT business_date::text d FROM pos_drawer_sessions WHERE id = $1', [id])).rows[0].d;
     await owner().post('/finance/expenses').send({ branchId: k.A.branchId, categoryId, businessDate, amount: 5_000, paymentMethod: 'CASH_REGISTER', description: 'Su' }).expect(201);
+    // O gün başka kasalar da kapandı: gider hiçbirinin farkından düşülmez.
+    const su = { amount: 5_000, items: [{ amount: 5_000, description: 'Su' }] };
+    for (const [s, cash] of [[id, -5_000], [first, -10_000]] as const)
+      expect(await why(s)).toMatchObject({ diff: { cash }, unexplained: cash, late: { amount: 0, items: [] }, unassigned: su });
+    // Günün tek kasasında başka ihtimal yoktur.
+    const kaydir = (n: number) => k.db.query(`UPDATE pos_drawer_sessions SET business_date = business_date + (${n}) WHERE branch_id = $1 AND id <> $2`, [k.A.branchId, id]);
+    await kaydir(-1);
     const w = await why(id);
-    expect(w).toMatchObject({ expected: 35_000, diff: { cash: -5_000 }, unexplained: 0, late: { amount: 5_000, items: [{ amount: 5_000, description: 'Su' }] } });
+    expect(w).toMatchObject({ expected: 35_000, diff: { cash: -5_000 }, unexplained: 0, late: su, unassigned: { amount: 0, items: [] } });
     expect(sum(w)).toBe(w.expected);
+    await kaydir(1);
+    // Kasası yazılınca yalnız o kasadan düşer.
+    await k.db.query("UPDATE expenses SET drawer_session_id = $1 WHERE description = 'Su'", [id]);
+    expect(await why(id)).toMatchObject({ unexplained: 0, late: su, unassigned: { amount: 0, items: [] } });
+    expect(await why(first)).toMatchObject({ unexplained: -10_000, late: { amount: 0 }, unassigned: { amount: 0 } });
   });
 
   it('ana sayfa en büyük farkı kasiyeriyle yazar; önceki iş gününün farkı durur, daha eskisi düşer', async () => {
     const row = async () => (await owner().get('/overview/today').expect(200)).body.attention.items.find((i: { kind: string }) => i.kind === 'POS_CASH_DIFF');
     const sessions = (await k.db.query(`SELECT id, cashier, (snapshot->'diff'->>'cash')::int cash FROM pos_drawer_sessions WHERE branch_id = $1`, [k.A.branchId])).rows as { id: string; cashier: string; cash: number }[];
     const top = sessions.reduce((a, b) => (Math.abs(b.cash) > Math.abs(a.cash) ? b : a));
-    const expected = { severity: 'critical', link: `/panel/satis-ekrani/kasa?sube=${k.A.branchId}&fark=${top.id}`, data: { count: 3, cashier: top.cashier, cash: top.cash } };
+    const expected = { severity: 'critical', link: `/panel/satis-ekrani/kasa?sube=${k.A.branchId}&fark=${top.id}`, data: { count: 4, cashier: top.cashier, cash: top.cash } };
     expect(await row()).toMatchObject(expected);
     const shift = (n: number) => k.db.query('UPDATE pos_drawer_sessions SET business_date = business_date - $2::int WHERE branch_id = $1', [k.A.branchId, n]);
     await shift(1);

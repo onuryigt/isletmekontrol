@@ -37,15 +37,16 @@ describe('vardiya devri', () => {
     const devir = (await yaz(aksam, { items: [{ text: 'Köfte sipariş edilecek' }, { text: 'Buzdolabı su akıtıyor', urgent: true }, { text: 'Masa 4 sallanıyor' }] }).expect(201)).body;
     expect(devir).toMatchObject({ createdByName: 'Akşam Aylin', mine: true, canReceive: false, canWithdraw: true });
     expect(await k.bildirimler(sabah, 'SHIFT_HANDOVER')).toEqual(['Vardiya devir notu var']);
+    expect((await k.db.query("SELECT link FROM notifications WHERE kind = 'SHIFT_HANDOVER' AND membership_id = $1", [sabah.membershipId])).rows).toEqual([{ link: `/m/devir?sube=${k.A.branchId}` }]);
     for (const p of [aksam, oglen, kadikoy]) expect(await k.bildirimler(p, 'SHIFT_HANDOVER')).toEqual([]);
-    expect((await k.api(sabah).get('/shift-handovers/summary').expect(200)).body).toEqual({ open: 3, fresh: 1 });
+    expect((await k.api(sabah).get('/shift-handovers/summary').expect(200)).body).toEqual({ open: 3, fresh: 1, branchId: k.A.branchId });
 
     const alinan = (await k.api(sabah).post(`/shift-handovers/${devir.id}/receive`).expect(200)).body;
     expect(alinan.receipts).toEqual([{ name: 'Sabah Selim', at: expect.any(String) }]);
     // İkinci dokunuş ikinci kayıt açmaz.
     expect((await k.api(sabah).post(`/shift-handovers/${devir.id}/receive`).expect(200)).body.receipts).toEqual(alinan.receipts);
     await k.api(sabah).post(`/shift-handovers/items/${devir.items[0].id}/done`).send({ done: true }).expect(200);
-    expect((await k.api(sabah).get('/shift-handovers/summary').expect(200)).body).toEqual({ open: 2, fresh: 0 });
+    expect((await k.api(sabah).get('/shift-handovers/summary').expect(200)).body).toEqual({ open: 2, fresh: 0, branchId: k.A.branchId });
 
     const r = await oku(oglen);
     expect(metinler(r)).toEqual(['Buzdolabı su akıtıyor', 'Masa 4 sallanıyor']);

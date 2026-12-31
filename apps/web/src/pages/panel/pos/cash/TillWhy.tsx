@@ -25,13 +25,15 @@ export interface TillWhy {
   diff: { cash: number; card: number; mobile: number };
   parts: { key: keyof typeof PART; amount: number; records: number }[];
   late: { amount: number; items: { id: string; amount: number; description: string | null; createdByName: string; createdAt: string }[] };
+  /** Kasası yazılmamış giderler: o gün başka kasa da vardı, farktan düşülmez. */
+  unassigned: TillWhy['late'];
   unexplained: number;
   hints: {
     swap: { recorded: Kind; actual: Kind; amount: number } | null;
     payments: { id: string; kind: Kind; name: string; amount: number; takenByName: string; createdAt: string; ticketNumber: number }[];
     moves: { id: string; kind: 'IN' | 'OUT' | 'DROP'; amount: number; reason: string | null; actor: string; createdAt: string }[];
     window: { from: string | null; to: string; diff: number } | null;
-    opening: { left: number; opening: number; diff: number } | null;
+    opening: { left: number; opening: number; diff: number; explains: number } | null;
     kept: { amount: number; items: { id: string }[] };
   };
   history: { sessionId: string; closedAt: string; cashier: string; diff: number }[];
@@ -50,6 +52,7 @@ function Body({ w, currency, tz }: { w: TillWhy; currency: string; tz: string })
   const signed = (n: number) => (n > 0 ? '+' : '') + money(n);
   const short = (n: number) => gap(n, currency);
   const at = (d: string) => localInput(d, tz).replace('T', ' ');
+  const expense = (e: TillWhy['late']['items'][number]) => <Row key={e.id} label={e.description || translate('Kasadan gider')} note={translate('{kisi}, {zaman} yazdı', { kisi: e.createdByName, zaman: at(e.createdAt) })} value={money(-e.amount)} />;
   const { diff, hints } = w;
   const others = (['card', 'mobile'] as const).filter((k) => diff[k]);
 
@@ -62,7 +65,7 @@ function Body({ w, currency, tz }: { w: TillWhy; currency: string; tz: string })
   for (const m of hints.moves)
     reasons.push(<Reason key={m.id} text={translate('Farka eşit kayıt var: {tur}, {zaman} ({kisi}){sebep}. Para gerçekte kasaya girmemiş ya da kasadan çıkmamış olabilir.', { tur: translate(PART[m.kind]), zaman: at(m.createdAt), kisi: m.actor, sebep: m.reason ? `, ${m.reason}` : '' })} />);
   if (hints.kept.amount) reasons.push(<Reason key="kept" text={translate('İnternet kesikken alınan ama adisyona yazılamayan {tutar} kasada bırakılmış.', { tutar: money(hints.kept.amount) })} />);
-  if (hints.opening) reasons.push(<Reason key="opening" text={translate('Önceki kapanışta {kalan} bırakılmış, kasa {acilis} ile açılmış. Açılış yanlış yazıldıysa farkın {fark} tutarı buradan gelir.', { kalan: money(hints.opening.left), acilis: money(hints.opening.opening), fark: money(Math.abs(hints.opening.diff)) })} />);
+  if (hints.opening) reasons.push(<Reason key="opening" text={translate('Önceki kapanışta {kalan} bırakılmış, kasa {acilis} ile açılmış. Açılış yanlış yazıldıysa farkın {fark} tutarı buradan gelir.', { kalan: money(hints.opening.left), acilis: money(hints.opening.opening), fark: money(hints.opening.explains) })} />);
 
   return (
     <Stack spacing={2.5}>
@@ -87,11 +90,17 @@ function Body({ w, currency, tz }: { w: TillWhy; currency: string; tz: string })
       )}
       {w.late.items.length > 0 && (
         <WhySection title={translate('Kapanıştan sonra yazılan gider')}>
-          {w.late.items.map((e) => <Row key={e.id} label={e.description || translate('Kasadan gider')} note={translate('{kisi}, {zaman} yazdı', { kisi: e.createdByName, zaman: at(e.createdAt) })} value={money(-e.amount)} />)}
+          {w.late.items.map(expense)}
           <Row strong label={translate('Açıklanamayan')} value={signed(w.unexplained)} tone={w.unexplained < 0 ? 'error.main' : undefined} />
         </WhySection>
       )}
-      {(!!w.unexplained || !!others.length) && (
+      {w.unassigned.items.length > 0 && (
+        <WhySection title={translate('Hangi kasadan ödendiği yazılmamış gider')}>
+          <Typography variant="body2" color="text.secondary">{translate('O gün başka kasa da açıldı. Bu kasadan ödendiyse fark buradan gelebilir; hesaba katılmadı.')}</Typography>
+          {w.unassigned.items.map(expense)}
+        </WhySection>
+      )}
+      {(!!w.unexplained || !!others.length) && (reasons.length > 0 || !w.unassigned.items.length) && (
         <WhySection title={translate('Olası nedenler')}>
           <WhyReasons items={reasons} none={translate('Kayıtlarda bu farkı açıklayan bir şey bulunamadı. Yazılmamış para çıkışı ya da yanlış para üstü olabilir.')} />
         </WhySection>

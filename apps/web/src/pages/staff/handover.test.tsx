@@ -27,12 +27,22 @@ const open = (routes: object, url = '/m/devir') => renderApp(url, { token: 'tok'
 
 describe('vardiya devri', () => {
   it('ana ekrandaki kart kalan işi ve okunmamış devri gösterir, sayfayı açar', async () => {
-    open({ 'GET /shift-handovers/summary': { open: 3, fresh: 1 } }, '/m');
+    open({ 'GET /shift-handovers/summary': { open: 3, fresh: 1, branchId: B1 } }, '/m');
     const card = await screen.findByRole('region', { name: 'Devir notları' });
     expect(await within(card).findByText('3 bitmeyen iş var.')).toBeInTheDocument();
     expect(within(card).getByText('Yeni')).toBeInTheDocument();
     await userEvent.click(within(card).getByRole('button'));
     expect(await screen.findByRole('heading', { name: 'Bitmeyen işler (1)' })).toBeInTheDocument();
+  });
+
+  it('iki şubede çalışan karttan notun şubesine gider', async () => {
+    const B2 = '22222222-2222-4222-8222-222222222222';
+    const { api } = open({ 'GET /shift-handovers/summary': { open: 1, fresh: 1, branchId: B2 }, 'GET /shift-handovers': page({ branches: [{ id: B1, name: 'Bornova', businessName: 'Kafe' }, { id: B2, name: 'Moda', businessName: 'Kafe' }] }) }, '/m');
+    const card = await screen.findByRole('region', { name: 'Devir notları' });
+    await within(card).findByText('1 bitmeyen iş var.');
+    await userEvent.click(within(card).getByRole('button'));
+    expect(await screen.findByRole('combobox', { name: 'Şube' })).toHaveTextContent('Moda');
+    await waitFor(() => expect(api.find('GET', '/shift-handovers').some((c) => c.query.get('branchId') === B2)).toBe(true));
   });
 
   it('iş bitti diye işaretlenir, bitmiş iş yeniden açılır, devir devralınır', async () => {
@@ -96,6 +106,8 @@ describe('vardiya devri', () => {
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Notu geri al' }));
     await waitFor(() => expect(api.find('POST', '/shift-handovers/h1/withdraw')).toHaveLength(1));
     expect(notificationTarget({ kind: 'SHIFT_HANDOVER', entityType: 'SHIFT_HANDOVER' as never }, 'panel')).toBe('/m/devir');
+    expect(notificationTarget({ kind: 'SHIFT_HANDOVER', entityType: 'SHIFT_HANDOVER' as never, link: `/m/devir?sube=${B1}` }, 'staff')).toBe(`/m/devir?sube=${B1}`);
+    expect(notificationTarget({ kind: 'SHIFT_HANDOVER', entityType: 'SHIFT_HANDOVER' as never, link: 'https://kotu.example' }, 'staff')).toBe('/m/devir');
   });
 
   it('uzun süredir bitmeyen iş yöneticinin ana sayfasında cümle olur', () => {

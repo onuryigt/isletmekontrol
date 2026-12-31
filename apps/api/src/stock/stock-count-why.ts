@@ -10,6 +10,7 @@ import type { StockMovementType } from '@prisma/client';
 
 import type { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { businessToday, finBranch } from '../finance/finance-common';
 import { labelText } from '../i18n/label-text';
 import { type Dec, dec, MOVEMENT_TYPES, type MovementType, num, roundQty, ZERO } from './stock';
 import { countDiff } from './stock-calc';
@@ -75,20 +76,28 @@ export async function countLineWhy(tx: Tx, access: Access, countId: string, prod
     // Önceki sayımın kendi düzeltmesi başlangıç miktarının içindedir.
     ...(before ? { NOT: { sourceType: 'STOCK_COUNT', sourceId: before.count.id } } : {}),
   };
-  const sums = await tx.stockMovement.groupBy({ by: ['type'], where: inWindow, _sum: { quantity: true }, _count: { _all: true } });
-  const groups = new Map<WhyGroup, { quantity: Dec; records: number }>();
+  const sums = await tx.stockMovement.groupBy({ by: ['type'], where: inWindow, _sum: { quantity: true }, _count: { _all: true }, _min: { businessDate: true }, _max: { businessDate: true } });
+  const groups = new Map<WhyGroup, { quantity: Dec; records: number; from?: string; to?: string }>();
   for (const s of sums) {
     const g = groups.get(GROUP_OF[s.type]) ?? { quantity: ZERO, records: 0 };
-    groups.set(GROUP_OF[s.type], { quantity: g.quantity.add(s._sum.quantity ?? ZERO), records: g.records + s._count._all });
+    // Belge günleri: geriye tarihli kayıt da grubun listesinde görünsün.
+    const from = iso(s._min.businessDate!);
+    const to = iso(s._max.businessDate!);
+    groups.set(GROUP_OF[s.type], {
+      quantity: g.quantity.add(s._sum.quantity ?? ZERO), records: g.records + s._count._all,
+      from: g.from && g.from < from ? g.from : from, to: g.to && g.to > to ? g.to : to,
+    });
   }
   const rest = roundQty(expected.sub(start).sub([...groups.values()].reduce((a, g) => a.add(g.quantity), ZERO)));
   if (!rest.isZero()) groups.set('OTHER', { quantity: rest, records: 0 });
 
   // Sayım anından sonra yazılmış, belge günü sayımdan önceki kayıtlar: mal raftaydı ya da çıkmıştı, defterde yoktu.
-  const atDay = dbDay(todayIn(branch.tz, at));
+  // Gün, şubenin iş günüdür: gece yarısından sonra gönderilen sayım hâlâ önceki güne aittir.
+  const site = await finBranch(tx, count.branchId);
+  const atDay = dbDay(businessToday(site, at));
   const after = { warehouseId, productId, createdAt: { gt: at }, type: { not: 'COUNT_CORRECTION' as const } };
   // Önceki sayımdan da eskiyse o sayımda zaten sayılmıştır, bu farkı açıklamaz.
-  const lateWhere = { ...after, businessDate: { lt: atDay, ...(since ? { gte: dbDay(todayIn(branch.tz, since)) } : {}) } };
+  const lateWhere = { ...after, businessDate: { lt: atDay, ...(since ? { gte: dbDay(businessToday(site, since)) } : {}) } };
   const lateSum = count.snapshotAt ? ((await tx.stockMovement.aggregate({ where: lateWhere, _sum: { quantity: true } }))._sum.quantity ?? ZERO) : ZERO;
   const lateRows = count.snapshotAt ? await tx.stockMovement.findMany({ where: lateWhere, orderBy: { createdAt: 'asc' }, take: LIST }) : [];
   const left = diff ? roundQty(diff.sub(lateSum)) : null;
@@ -100,7 +109,7 @@ export async function countLineWhy(tx: Tx, access: Access, countId: string, prod
 
   // Aynı gün, sayımdan sonra girilen kayıt: malın sayımdan önce mi sonra mı geldiği bilinmez, toplama katılmaz.
   const sameDay = open && count.snapshotAt
-    ? await tx.stockMovement.findMany({ where: { ...after, businessDate: atDay, type: { in: ['PURCHASE', 'WASTE', 'TRANSFER_IN', 'TRANSFER_OUT'] }, quantity: open.gt(0) ? { gt: 0 } : { lt: 0 } }, orderBy: { createdAt: 'asc' }, take: LIST })
+    ? await tx.stockMovement.findMany({ where: { ...after, businessDate: { gte: atDay, lte: dbDay(todayIn(branch.tz, at)) }, type: { in: ['PURCHASE', 'WASTE', 'TRANSFER_IN', 'TRANSFER_OUT'] }, quantity: open.gt(0) ? { gt: 0 } : { lt: 0 } }, orderBy: { createdAt: 'asc' }, take: LIST })
     : [];
 
   const equal = open ? await tx.stockMovement.findMany({ where: { ...inWindow, type: { in: SINGLE_TYPES }, quantity: open.neg() }, orderBy: { createdAt: 'desc' }, take: 20 }) : [];
@@ -144,7 +153,7 @@ export async function countLineWhy(tx: Tx, access: Access, countId: string, prod
     start: Number(start),
     groups: GROUP_ORDER.flatMap((key) => {
       const g = groups.get(key);
-      return g && (!g.quantity.isZero() || (g.records && key !== 'COUNT')) ? [{ key, quantity: Number(g.quantity), records: g.records, types: (Object.keys(GROUP_OF) as StockMovementType[]).filter((t) => GROUP_OF[t] === key) }] : [];
+      return g && (!g.quantity.isZero() || (g.records && key !== 'COUNT')) ? [{ key, quantity: Number(g.quantity), records: g.records, from: g.from ?? null, to: g.to ?? null, types: (Object.keys(GROUP_OF) as StockMovementType[]).filter((t) => GROUP_OF[t] === key) }] : [];
     }),
     late: { quantity: Number(lateSum), items: lateRows.map(row) },
     /** Geç yazılan kayıtlar da sayılınca kalan fark. */

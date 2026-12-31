@@ -42,6 +42,15 @@ export function gapWindow(counts: { at: Date; diff: number }[], close: { at: Dat
   return { from: clean < 0 ? null : all[clean].at, to: all[clean + 1].at, diff: all[clean + 1].diff };
 }
 
+/**
+ * Açılış yanlış yazıldıysa beklenen tutar da o kadar kayar: fazla yazılan açılış eksik, az yazılan fazla
+ * çıkarır. Yönü tutmayan fark açılışla açıklanamaz. `explains`: farkın buradan gelebilecek kısmı.
+ */
+export function openingHint(left: number | null, opening: number, gap: number) {
+  const diff = left === null ? 0 : opening - left;
+  return left !== null && diff * gap < 0 ? { left, opening, diff, explains: Math.min(Math.abs(diff), Math.abs(gap)) } : null;
+}
+
 export async function sessionWhy(tx: Tx, access: Access, branchId: string, sessionId: string) {
   await coveredBranch(tx, access, branchId, ['POS_REPORTS_VIEW']);
   const session = await tx.posDrawerSession.findFirst({ where: { id: sessionId, accountId: access.accountId, branchId } });
@@ -70,10 +79,16 @@ export async function sessionWhy(tx: Tx, access: Access, branchId: string, sessi
   parts.push({ key: 'OTHER', amount: system.cash - sum(parts, (p) => p.amount), records: 0 });
 
   // Sayımdan sonra bu günün kasasına yazılan gider: para sayımdan önce çıkmış olabilir.
-  const lateExpenses = await tx.expense.findMany({
+  const lateAll = await tx.expense.findMany({
     where: { branchId, businessDate: session.businessDate, paymentMethod: 'CASH_REGISTER', deletedAt: null, createdAt: { gt: closedAt }, OR: [{ drawerSessionId: null }, { drawerSessionId: session.id }] },
-    orderBy: { createdAt: 'asc' }, select: { id: true, amount: true, description: true, createdByName: true, createdAt: true },
+    orderBy: { createdAt: 'asc' }, select: { id: true, amount: true, description: true, createdByName: true, createdAt: true, drawerSessionId: true },
   });
+  // Kasası yazılmamış gider yalnız günün tek kasasında kesindir; başka kasa da varsa hangisinden çıktığı bilinmez, farktan düşülmez.
+  const alone = !lateAll.some((e) => !e.drawerSessionId) || !await tx.posDrawerSession.count({ where: { accountId: access.accountId, branchId, businessDate: session.businessDate, id: { not: session.id } } });
+  const lateOf = (mine: boolean) => lateAll.filter((e) => (alone || !!e.drawerSessionId) === mine).map(({ drawerSessionId: _s, ...e }) => e);
+  const lateExpenses = lateOf(true);
+  const unassigned = lateOf(false);
+  const unexplained = diff.cash + sum(lateExpenses, (e) => e.amount);
 
   const spots = flow('COUNT').map((m) => ({ at: m.createdAt, diff: (m.detail as unknown as CountDetail).diff }));
   const window = gapWindow(spots, { at: closedAt, diff: diff.cash });
@@ -114,14 +129,16 @@ export async function sessionWhy(tx: Tx, access: Access, branchId: string, sessi
     /** Toplamı `expected`'dır. */
     parts: parts.filter((p) => p.key === 'OPENING' || p.amount || p.records),
     late: { amount: sum(lateExpenses, (e) => e.amount), items: lateExpenses.slice(0, LIST) },
-    /** Sonradan yazılan giderler de düşülünce kalan nakit farkı. */
-    unexplained: diff.cash + sum(lateExpenses, (e) => e.amount),
+    /** O gün başka kasa da vardı ve giderin kasası yazılmamış: gösterilir, farktan düşülmez. */
+    unassigned: { amount: sum(unassigned, (e) => e.amount), items: unassigned.slice(0, LIST) },
+    /** Bu kasaya ait olduğu kesin giderler de düşülünce kalan nakit farkı. */
+    unexplained,
     hints: {
       swap,
       payments: payments.map(({ ticket, tip: _t, tendered: _d, change: _c, ...p }) => ({ ...p, amount: target!.amount, ticketNumber: ticket.number })),
       moves: equalMoves.slice(0, LIST).map(({ id, kind, amount, reason, actor, createdAt }) => ({ id, kind, amount, reason, actor, createdAt })),
       window,
-      opening: left === null || left === session.opening ? null : { left, opening: session.opening, diff: session.opening - left },
+      opening: openingHint(left, session.opening, unexplained),
       kept: { amount: sum(kept, (k) => k.amount), items: kept.slice(0, LIST) },
     },
     history: before.flatMap((b) => { const d = (b.snapshot as Snapshot | null)?.diff; return d ? [{ sessionId: b.id, closedAt: b.closedAt!, cashier: b.cashier, diff: d.cash }] : []; }),

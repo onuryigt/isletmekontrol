@@ -28,16 +28,15 @@ const signed = (q: number, unit: string) => `${q > 0 ? '+' : ''}${fmtQty(q)} ${u
 /** Fark cümlesi: "1 kg eksik", "2 kg fazla". */
 const short = (q: number, unit: string) => translate(q < 0 ? tx('{miktar} eksik') : tx('{miktar} fazla'), { miktar: `${fmtQty(Math.abs(q))} ${unit}` });
 
-/** Hareketler sayfası: yalnız bu malzeme, depo, tür ve dönem. */
-export function whyMovementsPath(w: CountWhy, types: string[], from?: string, to?: string) {
-  return `${STOCK_PATHS.movements}${stockQs({ sube: w.branchId, depo: w.warehouseId, urun: w.productId, tur: types.join(','), bas: from, bit: to })}`;
+/** Hareketler sayfası: yalnız bu malzeme, depo, tür ve belge günleri. `counted`: ayrıca yalnız iki sayım arasında yazılanlar. */
+export function whyMovementsPath(w: CountWhy, types: string[], from?: string | null, to?: string | null, counted = false) {
+  return `${STOCK_PATHS.movements}${stockQs({ sube: w.branchId, depo: w.warehouseId, urun: w.productId, tur: types.join(','), bas: from ?? undefined, bit: to ?? undefined, ...(counted ? { yazbas: w.since?.at, yazbit: w.at } : {}) })}`;
 }
 
 function Body({ w }: { w: CountWhy }) {
   const { unit, diff, hints } = w;
   const q = (n: number) => `${fmtQty(n)} ${unit}`;
-  const day = w.at.slice(0, 10);
-  const from = w.since?.countDate;
+  const equalDays = hints.equal.map((m) => m.businessDate).sort();
   const movement = (m: CountWhyMovement) => ({ tarih: fmtDate(m.businessDate), miktar: q(Math.abs(m.quantity)), tur: m.typeLabel, kisi: m.createdByName });
   const see = (m: CountWhyMovement) => whyMovementsPath(w, [m.type], m.businessDate, m.businessDate);
   const sold = w.groups.find((g) => g.key === 'SALE')?.quantity ?? 0;
@@ -51,7 +50,7 @@ function Body({ w }: { w: CountWhy }) {
   for (const t of hints.inTransit)
     reasons.push(<Reason key={t.transferId} text={translate('{no} numaralı transferde {miktar} hâlâ yolda görünüyor. Mal geldiyse teslim alın.', { no: t.documentNo, miktar: q(t.quantity) })} to={`${STOCK2_PATHS.transfers}${stockQs({ ara: t.documentNo })}`} action={translate('Transfere git')} />);
   if (hints.equal.length > 1)
-    reasons.push(<Reason key="twice" text={translate('Farkla aynı miktarda {n} kayıt var. Biri iki kez yazılmış olabilir.', { n: hints.equal.length })} to={whyMovementsPath(w, [...new Set(hints.equal.map((m) => m.type))], from, day)} action={translate('Kayıtlara bak')} />);
+    reasons.push(<Reason key="twice" text={translate('Farkla aynı miktarda {n} kayıt var. Biri iki kez yazılmış olabilir.', { n: hints.equal.length })} to={whyMovementsPath(w, [...new Set(hints.equal.map((m) => m.type))], equalDays[0], equalDays.at(-1), true)} action={translate('Kayıtlara bak')} />);
   else if (hints.equal[0])
     reasons.push(<Reason key="equal" text={translate('{tarih} tarihli kayıt farka eşit: {tur}, {miktar} ({kisi}). Yanlış yazılmış ya da mal gerçekte gelip gitmemiş olabilir.', movement(hints.equal[0]))} to={see(hints.equal[0])} action={translate('Kayda bak')} />);
   for (const m of hints.sameDay)
@@ -78,7 +77,7 @@ function Body({ w }: { w: CountWhy }) {
           <Typography variant="body2" color="text.secondary">{translate('Bu depoda ilk kez sayılıyor. Hareketler ilk kayıttan başlar.')}</Typography>
         )}
         {w.groups.map((g) => (
-          <Row key={g.key} label={translate(GROUP_LABEL[g.key])} note={g.records ? translate('{n} kayıt', { n: g.records }) : undefined} value={signed(g.quantity, unit)} to={g.records ? whyMovementsPath(w, g.types, from, day) : undefined} />
+          <Row key={g.key} label={translate(GROUP_LABEL[g.key])} note={g.records ? translate('{n} kayıt', { n: g.records }) : undefined} value={signed(g.quantity, unit)} to={g.records ? whyMovementsPath(w, g.types, g.from, g.to, true) : undefined} />
         ))}
         <Row strong label={translate('Olması gereken')} value={q(w.expected)} />
         {w.counted !== null && <Row label={translate('Sayılan')} value={q(w.counted)} />}
