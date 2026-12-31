@@ -801,6 +801,8 @@ export interface TicketLine {
   createdAt?: string;
   /** Kayda geçti: çıkarmak iptal ya da zayi ister. */
   sent?: boolean;
+  /** Mutfağa gönderilme anı; birlikte giden kalemlerde aynıdır (eski sunucuda yok). */
+  sentAt?: string | null;
   treat?: { reason: string | null; note: string | null; byName: string | null } | null;
   discount?: LineDiscount | null;
   /** Fiyat değiştirildiyse liste fiyatı ve sebebi. */

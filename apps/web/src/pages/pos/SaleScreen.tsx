@@ -85,6 +85,7 @@ import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './Quantity
 import { SetMenuDialog } from './SetMenuDialog';
 import { branchClock } from './saleHours';
 import { saleSuggestions } from './saleSuggestions';
+import { lastRound } from './repeatRound';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
 import { OpsRetry } from './OpsRetry';
@@ -1051,6 +1052,22 @@ export function SaleScreen({
     },
     [send, failOrPrice, openChoice, takeMultiplier, selectAdded, readOnly, priceScope],
   );
+
+  // Bir tur daha: masaya en son gönderilen ürünler sırayla sepete eklenir.
+  const round = ticket.server?.tableId ? lastRound(lines, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden) : null;
+  const repeating = useRef(false);
+  const repeatRound = async () => {
+    if (!round || readOnly || repeating.current) return;
+    repeating.current = true;
+    try {
+      for (const cmd of round.commands) await send(cmd);
+      if (round.skipped.length) setNotice({ severity: 'warning', text: tr('Eklenemedi: {items}. Gerekirse menüden ekleyin.', 'Not added: {items}. Add them from the menu if needed.', { items: round.skipped.join(', ') }) });
+    } catch (err) {
+      fail(err);
+    } finally {
+      repeating.current = false;
+    }
+  };
 
   const submitKg = useCallback(
     async (q: number, measuredKg?: number) => {
@@ -2392,6 +2409,8 @@ export function SaleScreen({
           onPay={quickPay}
           suggestions={suggestions}
           onSuggest={addItem}
+          round={round?.text}
+          onRepeatRound={() => void repeatRound()}
           payButtons={payments.ticketButtons}
           onPayButton={button => { if (!payGate()) return; if (held) setWaiting(true); else payments.startButton(button); }}
           packageAction={ticket.server && (ticket.server.customerLabel || ticket.server.lines.some(l => l.packageGrantId)) &&

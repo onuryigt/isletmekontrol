@@ -382,6 +382,8 @@ export function ticketView(t: TicketRow) {
         orderedAt: l.orderedAt ?? l.createdAt,
         /** Kayda geçti (düzenleme oturumu kapandı): çıkarmak iptal/zayi ister. */
         sent: !!l.sentAt,
+        /** Birlikte giden kalemlerde aynıdır: kasa son turu bununla bulur. */
+        sentAt: l.sentAt,
         treat: l.treat ? { reason: l.treatReason, note: l.treatNote, byName: l.treatedByName } : null,
         discount: l.discountType ? { type: l.discountType, value: l.discountValue, maxAmount: l.discountMaxAmount, discountId: l.discountId, name: l.discountName, reason: l.discountReason, byName: l.discountByName, amount: p?.lineDiscount ?? 0 } : null,
         packageGrantId: l.packageGrantId,

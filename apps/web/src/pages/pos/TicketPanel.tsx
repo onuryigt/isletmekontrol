@@ -2,6 +2,7 @@ import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import { PaidOpenWarning } from './PaidOpenWarning';
 import { terminalDuration, useLanguage } from './terminalLanguage';
+import ReplayIcon from '@mui/icons-material/Replay';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -34,6 +35,23 @@ export function shortcutMethods(methods: Method[]): { cash?: Method; card?: Meth
 
 
 const NO_LINES: ViewLine[] = [];
+
+/** Son gönderilen siparişi tek dokunuşla yeniden sepete koyar; göndermek ayrı adımdır. */
+export function RepeatRound({ text, disabled, onRepeat }: { text: string; disabled?: boolean; onRepeat(): void }) {
+  const { t } = useLanguage();
+  const ds = useDs();
+  const ring = useFocusRing();
+  return (
+    <Box sx={{ px: 'var(--pad)', py: 1 }}>
+      <Button fullWidth variant="outlined" color="inherit" startIcon={<ReplayIcon />} disabled={disabled} onClick={onRepeat}
+        aria-label={t('Bir tur daha: {items}', 'Same again: {items}', { items: text })}
+        sx={{ minHeight: 48, justifyContent: 'flex-start', borderColor: ds.line2, textAlign: 'start', ...ring }}>
+        <Box component="span" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{t('Bir tur daha', 'Same again')}</Box>
+        <Box component="span" sx={{ ml: 1, color: ds.ink2, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</Box>
+      </Button>
+    </Box>
+  );
+}
 
 export function TicketPanel({
   awaitingPrices,
@@ -77,7 +95,7 @@ export function TicketPanel({
   onCloseTicket,
   timeZone, currency, orderType, onSplit,
   onPromotions,
-  pendingLines, payButtons, onPayButton, suggestions, onSuggest,
+  pendingLines, payButtons, onPayButton, suggestions, onSuggest, round, onRepeatRound,
 }: {
   awaitingPrices?: boolean;
   ticket: TicketView | null;
@@ -101,6 +119,9 @@ export function TicketPanel({
   onPay(method: Method): void;
   /** Seçili kalemin yanında önerilen ürünler. */
   suggestions?: SaleItem[];
+  /** Son gönderilen siparişin özeti; doluysa "Bir tur daha" çıkar. */
+  round?: string | null;
+  onRepeatRound?(): void;
   onSuggest?(item: SaleItem): void;
   /** Satış ekranında da gösterilen özel ödeme düğmeleri; `disabled` kapalıysa nedeni. */
   payButtons?: { button: PayButton; disabled: string | null }[];
@@ -380,6 +401,7 @@ export function TicketPanel({
             </Box>
           </Box>
         )}
+        {!!round && onRepeatRound && !locked && !settled && selectedTab !== 'basket' && <RepeatRound text={round} disabled={busy} onRepeat={onRepeatRound} />}
         {!!ticket?.removed?.length && <RemovedList currency={currency} removed={ticket.removed} />}
         {ticket?.ticketNote && (
           <Box role="note" aria-label={t('Adisyon notu', 'Ticket note')} sx={{ px: 'var(--pad)', py: 1.5, borderTop: `1px solid ${ds.line}`, color: ds.ink2, fontSize: 15, whiteSpace: 'pre-wrap' }}>
