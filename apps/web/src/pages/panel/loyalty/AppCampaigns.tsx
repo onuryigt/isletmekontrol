@@ -8,7 +8,7 @@ import { ResponsiveTable, useNarrowScreen } from '../../../components/Responsive
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { t, tx } from '../../../i18n';
 import { kurusOf } from '../../../lib/finance';
-import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, timeOf } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct, timeOf } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
@@ -27,13 +27,41 @@ const DELIVERY_LABEL: Record<Outcome, string> = { SENT: tx('Gönderildi'), FAILE
 const STATE_LABEL: Record<CampaignState, string> = { DRAFT: tx('Taslak'), SCHEDULED: tx('Zamanlandı'), QUEUED: tx('Sırada'), SENDING: tx('Gönderiliyor'), SENT: tx('Gönderildi') };
 const day = (iso: string) => `${fmtDate(iso)} ${timeOf(iso)}`;
 
-function DeliveriesDialog({ businessId, campaign, onClose }: { businessId: string; campaign: Campaign; onClose(): void }) {
+interface Result { days: number; running: boolean; currency: string | null; reached: { members: number; came: number; cameBefore: number; spend: number | null; spendBefore: number | null; opened: number; openedCame: number }; missed: { members: number; came: number; cameBefore: number } }
+
+/** Bildirimden sonra gelen üyeler: önceki eşit süre ve bildirim ulaşmayanlarla yan yana. Nedeni bildirimdir denmez. */
+function CampaignResult({ businessId, campaign }: { businessId: string; campaign: Campaign }) {
+  const q = useAdmin<Result>('mobile-deliveries', `/mobile-admin/campaigns/${campaign.id}/result`, businessId);
+  if (!q.data) return q.isPending ? <Loading /> : <ErrorAlert error={q.error} />;
+  const { days, running, currency, reached, missed } = q.data;
+  const rate = (n: number, of: number) => fmtPct((n / of) * 100, 0);
+  const lines = !reached.members ? [t('Bildirim hiçbir üyeye ulaşmadı.')] : [
+    t('Bildirim ulaşan {n} üyeden {gelen} üye geldi ({oran}). Bildirimden önceki eşit sürede {once} üye gelmişti ({onceki}).', { n: fmtNumber(reached.members), gelen: fmtNumber(reached.came), oran: rate(reached.came, reached.members), once: fmtNumber(reached.cameBefore), onceki: rate(reached.cameBefore, reached.members) }),
+    reached.spend === null || reached.spendBefore === null
+      ? t('Satışlar birden çok para biriminde olduğu için harcama toplanmadı.')
+      : t('Harcadıkları: {tutar} · bildirimden önce: {once}', { tutar: fmtMoney(reached.spend, currency), once: fmtMoney(reached.spendBefore, currency) }),
+    ...(reached.opened ? [t('Bildirimi açan {n} üyeden {gelen} üye geldi.', { n: fmtNumber(reached.opened), gelen: fmtNumber(reached.openedCame) })] : []),
+    ...(missed.members ? [t('Bildirim ulaşmayan {n} üyeden {gelen} üye geldi ({oran}).', { n: fmtNumber(missed.members), gelen: fmtNumber(missed.came), oran: rate(missed.came, missed.members) })] : []),
+  ];
+  return (
+    <Box component="section" aria-label={t('Bildirimden sonra gelenler')} sx={{ mb: 2 }}>
+      <Typography variant="subtitle1" component="h3" fontWeight={600}>{t('Bildirimden sonraki {n} gün', { n: days })}</Typography>
+      {lines.map((x, i) => <Typography key={i} variant="body2" sx={{ mt: 0.5 }}>{x}</Typography>)}
+      <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+        {running && t('Bildirimin üstünden {n} gün dolmadı; sayılar değişebilir.', { n: days })} {t('Kasada üyeye bağlanan ziyaretler sayılır. Bu üyelerin bir kısmı bildirim olmasa da gelebilirdi.')}
+      </Typography>
+    </Box>
+  );
+}
+
+function DeliveriesDialog({ businessId, campaign, result, onClose }: { businessId: string; campaign: Campaign; result: boolean; onClose(): void }) {
   const q = useAdmin<{ items: Delivery[] }>('mobile-deliveries', '/mobile-admin/deliveries', businessId, { campaignId: campaign.id });
   const badge = (r: Delivery) => { const o = r.outcome ?? r.status; return <StatusBadge status={o === 'SENT' ? 'ontrack' : o === 'SENDING' ? 'info' : 'behind'} label={t(DELIVERY_LABEL[o] ?? o)} />; };
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>{t('Gönderim kaydı · {baslik}', { baslik: campaign.title })}</DialogTitle>
       <DialogContent>
+        {result && <CampaignResult businessId={businessId} campaign={campaign} />}
         {q.isPending ? <Loading /> : <ErrorAlert error={q.error} />}
         {q.data && (q.data.items.length === 0 ? <Typography color="text.secondary">{t('Kayıt yok.')}</Typography> : (
           <ResponsiveTable label={t('Gönderim kaydı')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), badge: badge(r), fields: [{ label: t('Cihaz'), value: r.devices }, { label: t('Açıldı'), value: r.openedAt ? fmtDateTime(r.openedAt) : '–' }, !!r.error && { label: t('Hata'), value: r.error }] })}>
@@ -229,7 +257,7 @@ export function CampaignsTab({ businessId, data }: { businessId: string; data: O
           </ResponsiveTable>
         </Box>
       )}
-      {log && <DeliveriesDialog businessId={businessId} campaign={log} onClose={() => setLog(null)} />}
+      {log && <DeliveriesDialog businessId={businessId} campaign={log} result={!!data.features?.campaignResult && data.permissions?.loyalty !== false && stateOf(log) === 'SENT'} onClose={() => setLog(null)} />}
       {editing && <EditCampaign businessId={businessId} data={data} id={editing} onClose={() => setEditing(null)} />}
       {sending && <SendDialog business={data.business} campaign={sending} audience={audience(sending)} busy={send.isPending} error={send.error} onClose={() => setSending(null)} onSend={(at) => send.mutate({ id: sending.id, at }, { onSuccess: () => setSending(null) })} />}
       <ConfirmDialog

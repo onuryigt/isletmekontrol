@@ -1,5 +1,5 @@
 /** Üye raporu, dönem dökümü, kişisel alanlar ve sadakat kayıtlarının yeni süzgeçleri (docs/sozlesme/uye-raporlari.md). */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -97,6 +97,29 @@ describe('üye raporu', () => {
     },
     'GET /loyalty/members': { items: [], total: 0 },
   });
+
+  it('yetkisi tek şubede olana düğmeler çıkmaz; liste okunurken başka sayfaya geçen oradan alınmaz', async () => {
+    const user = userEvent.setup();
+    const limited = { ...access, role: 'MANAGER', permissions: { ...access.permissions, POS_MANAGE: 'BRANCH', MOBILE_NOTIFY: 'BRANCH' } } as unknown as MyAccess;
+    open('/panel/sadakat/rapor?gorunum=uyeler', { ...signedInRoutes(limited), ...lostRoutes(3) });
+    await user.click(await screen.findByRole('button', { name: 'Gelmeyi bırakanlar' }));
+    await screen.findByText('Üye 1');
+    expect(screen.queryByRole('button', { name: 'İndirim tanımla' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bildirim hazırla' })).toBeNull();
+    cleanup();
+
+    let release!: () => void;
+    const wait = new Promise<void>((r) => { release = r; });
+    const routes = lostRoutes(3);
+    const answer = routes['GET /loyalty/member-report'];
+    const { api } = open('/panel/sadakat/rapor?gorunum=uyeler', { ...routes, 'GET /loyalty/member-report': async (r: FakeRequest) => { if (r.query.get('limit') === '200') await wait; return answer(r); } });
+    await user.click(await screen.findByRole('button', { name: 'Gelmeyi bırakanlar' }));
+    await user.click(await screen.findByRole('button', { name: 'Bildirim hazırla' }));
+    await waitFor(() => expect(api.find('GET', '/loyalty/member-report').at(-1)!.query.get('limit')).toBe('200'));
+    await user.click(screen.getByRole('tab', { name: 'Özet' }));
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 50)); });
+    expect(api.find('GET', '/mobile-admin')).toHaveLength(0);
+  }, 20000);
 
   it('gelmeyi bırakanlara indirim: üyeler seçili, müşteri başına bir kez, bir ay geçerli taslak açılır', async () => {
     const user = userEvent.setup();

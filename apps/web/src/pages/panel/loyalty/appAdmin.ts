@@ -50,7 +50,7 @@ export interface Campaign {
   createdByName: string;
   createdAt: string;
 }
-export interface Features { files?: boolean; video?: boolean; storyCover?: boolean; intro?: boolean; articles?: boolean; schedule?: boolean; selectedMembers?: boolean; branchInfo?: boolean; welcome?: boolean }
+export interface Features { files?: boolean; video?: boolean; storyCover?: boolean; intro?: boolean; articles?: boolean; schedule?: boolean; selectedMembers?: boolean; branchInfo?: boolean; welcome?: boolean; campaignResult?: boolean }
 export interface Overview {
   business: string;
   program: { active: boolean; name: string; type: string } | null;

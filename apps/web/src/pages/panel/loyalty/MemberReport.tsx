@@ -26,7 +26,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { BarChart } from '../../../components/charts/BarChart';
@@ -39,7 +39,7 @@ import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtDay, fmtMoney, fmtMoneyCompact, fmtNumber, fmtPct } from '../../../lib/format';
 import { LOYALTY_PATHS, type MemberReport, type MemberReportList, type MemberReportRow, type MemberReportSort, type MemberSeriesSize, pointsText, type ProgramType, useMemberReport, useMemberSeries } from '../../../lib/loyalty';
 import { moduleOn } from '../../../lib/modules';
-import { can } from '../../../lib/permissions';
+import { can, type PermissionKey, scopeOf } from '../../../lib/permissions';
 import { useAccess, useSession } from '../../../lib/session';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
@@ -185,8 +185,13 @@ function ReachMembers({ businessId, reason, total, filter }: { businessId: strin
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const discount = can(access, 'POS_MANAGE') && moduleOn(access, 'POS');
-  const notify = can(access, 'MOBILE_NOTIFY') && moduleOn(access, 'LOYALTY');
+  // İki sayfa da işletmenin bütününde yetki ister; yetkisi tek şubede olana açılmaz.
+  const whole = (key: PermissionKey) => can(access, key) && scopeOf(access, key) !== 'BRANCH';
+  const discount = whole('POS_MANAGE') && moduleOn(access, 'POS');
+  const notify = whole('MOBILE_NOTIFY') && moduleOn(access, 'LOYALTY');
+  // Liste okunurken başka sayfaya geçen kişi oradan alınmaz.
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   if (!total || (!discount && !notify)) return null;
   const go = async (to: string, max: number) => {
     setBusy(true);
@@ -195,6 +200,7 @@ function ReachMembers({ businessId, reason, total, filter }: { businessId: strin
       const found = new Map<string, { id: string; name: string; code: string }>();
       for (let offset = 0; offset < Math.min(total, max); offset += STEP) {
         const page = await api.get<MemberReport>(`/loyalty/member-report${financeQs({ ...filter, limit: STEP, offset })}`);
+        if (!here.current) return;
         for (const m of page.items) found.set(m.id, { id: m.id, name: m.name, code: m.code });
         if (page.items.length < STEP) break;
       }
@@ -277,7 +283,7 @@ export function MemberReportSection({ period, type, enabled, canFindLost = false
       {d && (
         <>
           <Typography variant="body2" color="text.secondary">{fmtDate(d.from)} – {fmtDate(d.to)}</Typography>
-          {lost && <Typography variant="body2">{t('En az dört ayrı gün gelmiş, sonra kendi sıklığının üç katı kadar gelmemiş üyeler. Her hafta gelen üç hafta, ayda bir gelen üç ay gelmeyince listeye girer.')}</Typography>}
+          {lost && <Typography variant="body2">{t('En az üç haftaya yayılan dört ayrı gün gelmiş, sonra kendi sıklığının üç katı kadar gelmemiş üyeler. Her hafta gelen üç hafta, ayda bir gelen üç ay gelmeyince listeye girer.')}</Typography>}
           {d.list !== 'all' && period.businessId && !report.isPlaceholderData && <ReachMembers businessId={period.businessId} reason={d.list} total={d.total} filter={filter} />}
           <Grid container spacing={2}>
             {lost && <Grid size={{ xs: 12, sm: 6, md: 3 }}>

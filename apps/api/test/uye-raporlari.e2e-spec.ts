@@ -176,21 +176,27 @@ describe('Üye raporları ve sadakat kayıtları', () => {
 
     it('gelmeyi bırakanlar: kendi sıklığına göre kesilen düzenli üye, aylık harcamasıyla listelenir', async () => {
       const [lost, regular, elsewhere] = [await customer('Kesilen Üye'), await customer('Süren Üye'), await customer('Öteki Şubede Üye')];
+      const quiet = await customer('Puansız Dönen');
       // Haftada bir beş geliş; son gelişten bugüne geçen gün.
-      for (const [m, away] of [[lost, 40], [regular, 5], [elsewhere, 40]] as const) {
+      for (const [m, away] of [[lost, 40], [regular, 5], [elsewhere, 40], [quiet, 40]] as const) {
         for (let i = 0; i < 5; i++) {
           const t = await sell(one, [[tea, 5]], m.code);
           await db.query("UPDATE sales SET business_date = $2::date, sold_at = $2::date + interval '12 hours' WHERE external_id LIKE '%' || $1::text || '%'", [t.id, day(-away - 7 * i)]);
         }
         await db.query('UPDATE loyalty_members SET last_visit_at = $2::date WHERE id = $1', [m.id, day(m === elsewhere ? -2 : -away)]);
       }
+      // Öteki şubede dün puan yazılmadan alışveriş etti: kartın son ziyareti eski kalır.
+      const late = await sell(two, [[tea, 1]], quiet.code);
+      await db.query("UPDATE sales SET business_date = $2::date, sold_at = $2::date + interval '12 hours' WHERE external_id LIKE '%' || $1::text || '%'", [late.id, day(-1)]);
+      await db.query('UPDATE loyalty_members SET last_visit_at = $2::date WHERE id = $1', [quiet.id, day(-40)]);
       const ask = (query: Record<string, string> = {}, who: { token: string } = a) => api(who).get('/loyalty/member-report').query({ businessId: a.businessId, list: 'lost', ...query });
       const body = (await ask().expect(200)).body;
       expect(body.items.map((r: any) => r.name)).toEqual(['Kesilen Üye']);
       expect(body.items[0]).toMatchObject({ visits: 5, spend: 50_000, usualGapDays: 7, awayDays: 40, monthlySpend: Math.round((50_000 * 30) / 35) });
-      expect(body).toMatchObject({ list: 'lost', total: 1, from: day(-179), to: day(), counts: { lost: 1 }, totals: { monthlySpend: body.items[0].monthlySpend } });
+      expect(body).toMatchObject({ list: 'lost', total: 1, from: day(-364), to: day(), counts: { lost: 1 }, totals: { monthlySpend: body.items[0].monthlySpend } });
       for (const sort of ['away', 'monthly']) expect((await ask({ sort }).expect(200)).body.items).toHaveLength(1);
       expect((await ask({}, boss).expect(200)).body.items.map((r: any) => r.id)).toEqual([lost.id]);
+      expect((await ask({ branchId: a.branchId }).expect(200)).body.items.map((r: any) => r.id)).toEqual([lost.id]);
       expect((await ask({ branchId: second }).expect(200)).body.items).toEqual([]);
       // Bitmiş bir dönem o günün gözüyle bakılır, sonradan dönen yine listeye girmez.
       expect((await ask({ from: day(-100), to: day(-45) }).expect(200)).body.items).toEqual([]);
@@ -387,5 +393,40 @@ describe('Üye raporları ve sadakat kayıtları', () => {
   it('ekran yeni alanları yetenek bayrağından tanır', async () => {
     expect((await api(a).get('/loyalty/scope').expect(200)).body).toMatchObject({ memberReport: true });
     expect((await api(a).get(root).query({ businessId: a.businessId }).expect(200)).body).toMatchObject({ recordFilters: ['branchId', 'source'] });
+  });
+
+  it('gönderilen bildirimin getirdiği: ulaşan ve ulaşmayan üyelerden kaçı geldi, ne harcadı; önceki eşit süreyle yan yana', async () => {
+    const [came, regular, silent, missed, waiting] = [await customer('Dönen'), await customer('Zaten gelen'), await customer('Gelmeyen'), await customer('Telefonsuz'), await customer('Sonucu yok')];
+    const daysAgo = async (t: { id: string }, days: number) => { await db.query(`UPDATE pos_tickets SET opened_at = opened_at - $2 * interval '1 day' WHERE id = $1`, [t.id, days]); };
+    const id = (await db.query(`INSERT INTO mobile_push_campaigns (id, account_id, business_id, title, body, audience, status, sent_at, targeted, created_by_name) VALUES (gen_random_uuid(), $1, $2, 'Seni özledik', 'Bekliyoruz', 'ALL', 'SENT', (now() AT TIME ZONE 'UTC') - interval '4 days', 5, 'Deneme') RETURNING id`, [a.accountId, a.businessId])).rows[0].id;
+    for (const [m, status, pending, opened] of [[came, 'SENT', false, true], [regular, 'SENT', false, false], [silent, 'SENT', false, false], [missed, 'NO_DEVICE', false, false], [waiting, 'FAILED', true, false]] as const) {
+      await db.query(`INSERT INTO mobile_push_deliveries (id, account_id, business_id, campaign_id, member_id, kind, status, pending, created_at, opened_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'CAMPAIGN', $5, $6, (now() AT TIME ZONE 'UTC') - interval '4 days', CASE WHEN $7 THEN now() AT TIME ZONE 'UTC' END)`, [a.accountId, a.businessId, id, m.id, status, pending, opened]);
+    }
+    await sell(one, [[kebab, 1]], came.code);
+    await sell(two, [[tea, 1]], came.code);
+    await refund(one, await sell(one, [[tea, 1]], came.code));
+    await daysAgo(await sell(one, [[kebab, 1]], regular.code), 5);
+    await sell(one, [[tea, 2]], regular.code);
+    // Dört gün önce gönderildi: ondan önceki dört güne bakılır, dokuz gün önceki sayılmaz.
+    await daysAgo(await sell(one, [[kebab, 1]], silent.code), 9);
+    await sell(one, [[tea, 1]], missed.code);
+    await sell(one, [[tea, 1]], waiting.code);
+    const path = `/mobile-admin/campaigns/${id}/result`;
+    const get = (who: { token: string } = a, account: SignedUp = a, status = 200) => api(who, account).get(path).query({ businessId: account.businessId }).expect(status);
+    const r = (await get()).body;
+    expect(r).toMatchObject({
+      days: 7, running: true, currency: 'TRY',
+      reached: { members: 3, came: 2, cameBefore: 1, spend: 36_000, spendBefore: 30_000, opened: 1, openedCame: 1 },
+      missed: { members: 1, came: 1, cameBefore: 0 },
+    });
+    // Süre dolunca sonraki satış sayılmaz.
+    await db.query(`UPDATE mobile_push_deliveries SET created_at = created_at - interval '6 days' WHERE campaign_id = $1`, [id]);
+    await db.query(`UPDATE mobile_push_campaigns SET sent_at = sent_at - interval '6 days' WHERE id = $1`, [id]);
+    expect((await get()).body).toMatchObject({ running: false, reached: { members: 3, came: 2, cameBefore: 0, spend: 60_000 }, missed: { came: 0 } });
+    // Taslağın sonucu yoktur; başka işletme ve şube müdürü göremez.
+    await db.query(`UPDATE mobile_push_campaigns SET status = 'DRAFT', sent_at = NULL WHERE id = $1`, [id]);
+    await get(a, a, 404);
+    await get(b, b, 404);
+    await get(boss, a, 403);
   });
 });

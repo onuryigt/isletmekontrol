@@ -224,6 +224,23 @@ export class MemberReportService {
     return new Map([...days].map(([id, set]) => [id, [...set].sort()]));
   }
 
+  /** Üyenin bütün şubelerdeki son gelişi, dönemden sonrası da içinde. Kartın son ziyareti yetmez: onu yalnız puan kazandıran satış yazar. */
+  private async lastDays(tx: Tx, access: Access, businessId: string, r: Range, timezone: string) {
+    const sold = await tx.$queryRaw<{ id: string; day: string }[]>(Prisma.sql`
+      SELECT ${SALE_MEMBER_ID} AS id, to_char(MAX(s.business_date), 'YYYY-MM-DD') AS day
+      FROM sales s ${SALE_MEMBER_JOIN}
+      WHERE s.account_id = ${access.accountId}::uuid AND s.business_id = ${businessId}::uuid AND s.business_date >= ${r.fromDay}::date
+        AND s.status = 'COMPLETED' AND s.type = 'SALE' AND ${SALE_MEMBER_ID} IS NOT NULL
+      GROUP BY 1`);
+    const manual = await tx.loyaltyTransaction.groupBy({ by: ['memberId'], where: { businessId, kind: 'EARN', saleId: null, reversedAt: null, createdAt: { gte: r.gte } }, _max: { createdAt: true } });
+    const last = new Map(sold.map((s) => [s.id, s.day]));
+    for (const m of manual) {
+      const day = dayIn(m._max.createdAt!, timezone);
+      if (day > (last.get(m.memberId) ?? '')) last.set(m.memberId, day);
+    }
+    return last;
+  }
+
   private async load(tx: Tx, access: Access, q: MemberReportQueryDto) {
     const { timezone } = await this.loyalty.assertBusiness(tx, access, q.businessId, MANAGE);
     const { currency: setting } = await tx.business.findUniqueOrThrow({ where: { id: q.businessId }, select: { currency: true } });
@@ -275,9 +292,11 @@ export class MemberReportService {
       const days = await this.visitDays(tx, access, branchIds, r, where, timezone);
       const until = r.toDay < today ? r.toDay : today;
       const cards = new Map(members.map((m) => [m.id, m]));
+      const elsewhere = await this.lastDays(tx, access, q.businessId, r, timezone);
       lost = all.flatMap((m) => {
         const { lastVisitAt, archivedAt } = cards.get(m.id)!;
-        const gone = archivedAt ? null : lostVisit(days.get(m.id) ?? [], lastVisitAt && dayIn(lastVisitAt, timezone), until);
+        const last = [elsewhere.get(m.id) ?? '', lastVisitAt ? dayIn(lastVisitAt, timezone) : ''].sort()[1];
+        const gone = archivedAt ? null : lostVisit(days.get(m.id) ?? [], last || null, until);
         return gone ? [{ ...m, usualGapDays: gone.usual, awayDays: gone.away, monthlySpend: Math.round((m.spend * 30) / gone.span) }] : [];
       });
     }

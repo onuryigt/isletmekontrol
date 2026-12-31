@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
@@ -217,4 +217,29 @@ it('yetkinin olmadığı bölümün bağlantısı izinli ilk bölümü açar', a
   open(overview({ permissions: { content: true, notify: false, payment: false, loyalty: false } }), {}, { MOBILE_CONTENT: 'ACCOUNT' }, '?sekme=odemeler');
   expect((await screen.findAllByRole('tab', { selected: true }))[0]).toHaveTextContent('İçerik');
   expect(screen.queryByRole('tab', { name: 'Ödemeler' })).toBeNull();
+});
+
+it('gönderilen bildirimin getirdiği kayıtta okunur; süre dolmadıysa söylenir, eski sunucuda ve yalnız bildirim yetkisinde istenmez', async () => {
+  const sent = campaign('k', 'Seni özledik', { status: 'SENT', state: 'SENT', sentAt: '2026-12-20T10:00:00.000Z', targeted: 24, delivered: 20, failed: 0 });
+  const result = { days: 7, running: true, currency: 'TRY', reached: { members: 20, came: 5, cameBefore: 2, spend: 125_000, spendBefore: 40_000, opened: 8, openedCame: 4 }, missed: { members: 4, came: 1, cameBefore: 1 } };
+  const routes = { 'GET /mobile-admin/deliveries': { items: [] }, 'GET /mobile-admin/campaigns/k/result': result };
+  const show = async () => { const tab = await waitFor(() => screen.queryByRole('tab', { name: 'Bildirimler' }) ?? screen.getByRole('button', { name: 'Gönderim kaydı' })); if (tab.getAttribute('role') === 'tab') fireEvent.click(tab); fireEvent.click(await screen.findByRole('button', { name: 'Gönderim kaydı' })); return screen.findByRole('dialog'); };
+  const next = { ...FEATURES, campaignResult: true };
+  const first = open(overview({ features: next, campaigns: [sent] }), routes);
+  const d = await show();
+  const box = await within(d).findByRole('region', { name: 'Bildirimden sonra gelenler' });
+  expect(box).toHaveTextContent('Bildirim ulaşan 20 üyeden 5 üye geldi (%25). Bildirimden önceki eşit sürede 2 üye gelmişti (%10).');
+  expect(box).toHaveTextContent('Harcadıkları: ₺1.250,00 · bildirimden önce: ₺400,00');
+  expect(box).toHaveTextContent('Bildirimi açan 8 üyeden 4 üye geldi.');
+  expect(box).toHaveTextContent('Bildirim ulaşmayan 4 üyeden 1 üye geldi (%25).');
+  expect(box).toHaveTextContent('7 gün dolmadı');
+  expect(first.find('GET', '/mobile-admin/campaigns/k/result')).toHaveLength(1);
+  cleanup();
+  const old = open(overview({ campaigns: [sent] }), routes);
+  await show();
+  expect(old.find('GET', '/mobile-admin/campaigns/k/result')).toHaveLength(0);
+  cleanup();
+  const notifier = open(overview({ features: next, campaigns: [sent], permissions: { loyalty: false, content: false, notify: true } }), routes, { MOBILE_NOTIFY: 'ACCOUNT' });
+  await show();
+  expect(notifier.find('GET', '/mobile-admin/campaigns/k/result')).toHaveLength(0);
 });
