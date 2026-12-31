@@ -55,6 +55,8 @@ export interface FixedShiftUpdated {
   created: { shifts: number; tasks: number };
   removed: number;
   kept: number;
+  /** Kaldırılan ama yeni saatle yazılamayan vardiyalar (yeni sunucu). */
+  lost?: { startsAt: string; reasons: string[] }[];
 }
 export interface FixedShiftRemoved {
   deleted: boolean;
@@ -63,7 +65,7 @@ export interface FixedShiftRemoved {
 }
 
 /** Sabit mesai değişince vardiya ve görev listeleri de değişir. */
-export const FIXED_SHIFT_INVALIDATE = ['fixed-shifts', 'shifts', 'tasks', 'person-overview', 'attendance-me'];
+export const FIXED_SHIFT_INVALIDATE = ['fixed-shifts', 'shifts', 'tasks', 'person-overview', 'attendance-me', 'fixed-shift-drift'];
 
 /** Eski sunucuda uç yoktur (404); `data: null` "özellik yok" demektir, hata gösterilmez. */
 export function useFixedShifts(membershipId: string, enabled = true) {
@@ -97,7 +99,7 @@ const REASON_LABEL: Record<string, string> = {
 };
 
 /** Bilinmeyen neden ham kod olarak yazılmaz. */
-export const fixedReasons = (w: FixedWeek) => w.reasons.map((r) => (REASON_LABEL[r] ? t(REASON_LABEL[r]) : '')).filter(Boolean).join(', ');
+export const fixedReasons = (w: Pick<FixedWeek, 'reasons'>) => w.reasons.map((r) => (REASON_LABEL[r] ? t(REASON_LABEL[r]) : '')).filter(Boolean).join(', ');
 
 export function sortFixed(rows: readonly FixedShift[]): FixedShift[] {
   return [...rows].sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start) || a.branchName.localeCompare(b.branchName, 'tr'));
@@ -109,3 +111,11 @@ export function weeklyFixedMinutes(rows: readonly FixedShift[], today: string): 
 }
 
 export const isCurrent = (r: FixedShift, today: string) => !r.paused && r.startsOn <= today && (!r.endsOn || r.endsOn >= today);
+
+/** Kaldırılıp yeni saatle yazılamayan vardiyalar: kaç tane ve neden. `will`: değişiklik henüz yapılmadı. */
+export function lostText(lost: FixedShiftUpdated['lost'], will = false): string {
+  if (!lost?.length) return '';
+  const why = fixedReasons({ reasons: [...new Set(lost.flatMap((l) => l.reasons))] });
+  const p = { n: lost.length, neden: why || t('o saatler artık uygun değil') };
+  return will ? t('Dikkat: önümüzdeki {n} vardiya kaldırılacak ama yeni saatle yazılamayacak ({neden}).', p) : t('Önümüzdeki {n} vardiya kaldırıldı ama yeni saatle yazılamadı ({neden}). Vardiya planından elle yazın.', p);
+}

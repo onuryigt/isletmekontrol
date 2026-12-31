@@ -303,6 +303,30 @@ describe('mal gelmeden bitecek ürün', () => {
     await screen.findByRole('group', { name: 'Süt' });
     expect(screen.queryByText(/günü bitebilir/)).toBeNull();
   });
+
+  it('risk kalkınca satır da sipariş de kendi tedarikçisine döner; çevrilen ürün grubun tutarından çıkar', async () => {
+    const user = userEvent.setup({ delay: null });
+    const milk = { ...base, habit: null, expectedArrival: '2026-12-25', risk: { ...risk, uncounted: [], warehouse: null } };
+    const bread = { ...base, product: { id: 'p-un', name: 'Un', code: 'STK-0001' }, estimatedAmount: 50_000, habit: null, expectedArrival: null, risk: null };
+    let items: object[] = [milk, bread];
+    const { api, queryClient } = renderApp(`${PATH}?sekme=oneri&depo=${WH_MAIN}`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/suggestions': () => ({ warehouse: { id: WH_MAIN, name: 'Ana depo' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, today: '2026-12-21', historyDays: 28, coverDays: 7, canOrder: true, items, suppliers: [{ supplier: base.supplier, count: 2, amount: 162_500, minOrderAmount: 100_000, deliveryDate: '2026-12-22', belowMinimum: false }] }),
+        'POST /purchasing/suggestions/order': { orders: [] },
+      }),
+    });
+    const group = await screen.findByRole('region', { name: 'Anadolu Gıda' });
+    expect(group).toHaveTextContent('₺1.625,00');
+    await user.click(within(group).getByRole('button', { name: 'Ege Süt firmasından al' }));
+    expect(group).toHaveTextContent('tahmini ₺500,00');
+    expect(group).toHaveTextContent('en az sipariş tutarının altında');
+    items = [{ ...milk, risk: null }, bread];
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(group).toHaveTextContent('₺1.625,00'));
+    await user.click(within(group).getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toMatchObject({ lines: [{ productId: 'p-sut', supplierId: SUP_A }, { productId: 'p-un', supplierId: SUP_A }] }));
+  });
 });
 
 describe('sipariş ayrıntısı', () => {

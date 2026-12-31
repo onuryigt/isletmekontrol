@@ -12,14 +12,21 @@ export interface Punch {
   /** Çıkış yoksa (açık ya da unutulmuş kayıt) boş. */
   out: Date | null;
 }
+/** Vardiyaya düşen giriş çıkış; `raw` kişinin asıl kaydıdır. */
+export interface ShiftPunch extends Punch {
+  raw: Punch;
+}
 
 export interface WeekFact {
   day: string;
   /** Programdan sapma, dakika; bilinmiyorsa boş. */
   start: number | null;
   end: number | null;
-  /** WORKED: giriş çıkıştan, MOVED: elle değiştirilen vardiyadan, ABSENT: gelinmedi ya da vardiya silindi. */
-  kind: 'WORKED' | 'MOVED' | 'ABSENT';
+  /**
+   * WORKED: giriş çıkıştan, MOVED: elle değiştirilen vardiyadan, ABSENT: gelinmedi ya da vardiya silindi,
+   * KEPT: giriş çıkış yapmayan kişinin değişmemiş vardiyası.
+   */
+  kind: 'WORKED' | 'MOVED' | 'ABSENT' | 'KEPT';
 }
 
 /** Daha azı alışkanlık sayılmaz. */
@@ -33,30 +40,42 @@ const NEAR_MS = 6 * 3_600_000;
 const minutes = (a: Date, b: Date) => Math.round((a.getTime() - b.getTime()) / 60_000);
 const overlap = (a: Span, b: Span) => Math.max(0, Math.min(a.endsAt.getTime(), b.endsAt.getTime()) - Math.max(a.startsAt.getTime(), b.startsAt.getTime()));
 
-/** Vardiyanın giriş çıkışı: kişinin başka vardiyasına daha çok düşen kayıt sayılmaz; parçalı kayıtta ilk giriş, son çıkış. */
-export function punchesOf(shift: Span, others: Span[], punches: Punch[]): Punch | null {
-  const mine = punches.filter((p) => {
+/**
+ * Vardiyanın giriş çıkışı: kişinin başka vardiyasına daha çok düşen kayıt sayılmaz; parçalı kayıtta ilk giriş, son çıkış.
+ * Bölünmüş günde arada çıkmayan kişinin tek kaydı iki vardiyayı da kapatır; o zaman ortak sınırda programa uymuş sayılır.
+ */
+export function punchesOf(shift: Span, others: Span[], punches: Punch[]): ShiftPunch | null {
+  const half = (span: Span, s: Span) => overlap(span, s) * 2 >= s.endsAt.getTime() - s.startsAt.getTime();
+  const mine = punches.flatMap((p) => {
     const span = { startsAt: p.in, endsAt: p.out ?? new Date(p.in.getTime() + 60_000) };
     const own = overlap(span, shift);
     const best = Math.max(0, ...others.map((o) => overlap(span, o)));
-    return own > 0 ? own >= best : best === 0 && Math.abs(p.in.getTime() - shift.startsAt.getTime()) <= NEAR_MS;
+    const covers = !!p.out && half(span, shift);
+    if (!(covers || (own > 0 ? own >= best : best === 0 && Math.abs(p.in.getTime() - shift.startsAt.getTime()) <= NEAR_MS))) return [];
+    const shared = covers ? others.filter((o) => half(span, o)) : [];
+    const before = shared.some((o) => o.startsAt < shift.startsAt);
+    const after = shared.some((o) => o.startsAt > shift.startsAt);
+    return [{ in: before && p.in < shift.startsAt ? shift.startsAt : p.in, out: after && p.out! > shift.endsAt ? shift.endsAt : p.out, raw: p }];
   });
   if (!mine.length) return null;
-  mine.sort((a, b) => a.in.getTime() - b.in.getTime());
-  return { in: mine[0].in, out: mine.some((p) => !p.out) ? null : new Date(Math.max(...mine.map((p) => p.out!.getTime()))) };
+  const join = (list: Punch[]): Punch => ({ in: new Date(Math.min(...list.map((p) => p.in.getTime()))), out: list.some((p) => !p.out) ? null : new Date(Math.max(...list.map((p) => p.out!.getTime()))) });
+  return { ...join(mine), raw: join(mine.map((p) => p.raw)) };
 }
+
+/** Çıkışı unutulan kayıt, kişinin aynı günün sonraki vardiyasında da olup olmadığını söylemez. */
+export const stillOpen = (shift: Span, punches: Punch[]) => punches.some((p) => !p.out && p.in < shift.startsAt && shift.startsAt.getTime() - p.in.getTime() <= 16 * 3_600_000);
 
 /**
  * Bir haftanın gerçeği. `now` hâlâ duran vardiya (silindiyse boş), `tracked`
- * kişinin giriş çıkış yaptığını söyler: yapmıyorsa değişmemiş vardiya hiçbir
- * şey kanıtlamaz.
+ * kişinin o şubede giriş çıkış yaptığını söyler: yapmıyorsa değişmemiş vardiya
+ * "gelmedi" değildir.
  */
-export function weekFact(day: string, planned: Span, now: Span | null, punch: Punch | null, tracked: boolean): WeekFact | null {
+export function weekFact(day: string, planned: Span, now: Span | null, punch: Punch | null, tracked: boolean): WeekFact {
   if (punch) return { day, kind: 'WORKED', start: minutes(punch.in, planned.startsAt), end: punch.out ? minutes(punch.out, planned.endsAt) : null };
   if (!now || tracked) return { day, kind: 'ABSENT', start: null, end: null };
   const start = minutes(now.startsAt, planned.startsAt);
   const end = minutes(now.endsAt, planned.endsAt);
-  return start || end ? { day, kind: 'MOVED', start, end } : null;
+  return { day, kind: start || end ? 'MOVED' : 'KEPT', start, end };
 }
 
 export interface Drift {
@@ -85,7 +104,9 @@ function habit(values: number[]): number {
 export function driftOf(rule: { startMinute: number; endMinute: number }, facts: WeekFact[]): Drift | null {
   const absent = facts.filter((f) => f.kind === 'ABSENT').length;
   if (absent >= DRIFT_MIN_WEEKS && absent / facts.length >= SHARE && facts.at(-1)!.kind === 'ABSENT') return { kind: 'ABSENT', weeks: facts.length, offWeeks: absent, suggest: null };
-  const known = (k: 'start' | 'end') => facts.map((f) => f[k]).filter((v): v is number => v !== null);
+  // Giriş çıkış varsa saati o söyler; kayıtsız ve değişmemiş hafta yalnız sıklığa girer.
+  const timed = facts.some((f) => f.kind === 'WORKED') ? facts.filter((f) => f.kind !== 'KEPT') : facts;
+  const known = (k: 'start' | 'end') => timed.map((f) => f[k]).filter((v): v is number => v !== null);
   const start = habit(known('start'));
   const end = habit(known('end'));
   if (!start && !end) return null;
@@ -95,5 +116,5 @@ export function driftOf(rule: { startMinute: number; endMinute: number }, facts:
   if (length < 60 || length > 16 * 60) return null;
   const clock = (m: number) => ((m % 1440) + 1440) % 1440;
   const off = facts.filter((f) => (start && f.start !== null && Math.sign(f.start) === Math.sign(start) && Math.abs(f.start) >= NOTICE) || (end && f.end !== null && Math.sign(f.end) === Math.sign(end) && Math.abs(f.end) >= NOTICE)).length;
-  return { kind: 'HOURS', weeks: facts.filter((f) => f.kind !== 'ABSENT').length, offWeeks: off, suggest: { startMinute: clock(rule.startMinute + start), endMinute: clock(rule.endMinute + end) } };
+  return { kind: 'HOURS', weeks: timed.filter((f) => f.kind !== 'ABSENT').length, offWeeks: off, suggest: { startMinute: clock(rule.startMinute + start), endMinute: clock(rule.endMinute + end) } };
 }

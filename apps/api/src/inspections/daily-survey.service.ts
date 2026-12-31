@@ -218,7 +218,6 @@ export class DailySurveyService {
         tx.inspectionSurveyTask.findMany({
           where: { formId: { in: forms.map((f) => f.id) }, branchId: { in: branchIds } },
           orderBy: { createdAt: 'desc' },
-          distinct: ['formId', 'questionId', 'branchId'],
           select: { formId: true, questionId: true, branchId: true, task: { select: { id: true, title: true, status: true, assigneeId: true, dueAt: true, completedAt: true, createdAt: true } } },
         }),
       ]);
@@ -229,7 +228,13 @@ export class DailySurveyService {
           (answers.get(key) ?? answers.set(key, []).get(key)!).push({ day: r.day.toISOString().slice(0, 10), at: r.createdAt, membershipId: r.membershipId, personName: r.personName, yes: a.yes, reason: a.reason });
         }
       }
-      const taskOf = new Map(links.map((l) => [`${l.formId}|${l.branchId}|${l.questionId}`, l.task]));
+      // Yeniden açılan eski görev, sonra açılıp bitenden önce gelir: ikinci görev zaten açılamaz.
+      const taskOf = new Map<string, (typeof links)[number]['task']>();
+      for (const l of links) {
+        const key = `${l.formId}|${l.branchId}|${l.questionId}`;
+        const have = taskOf.get(key);
+        if (!have || (have.status === 'DONE' && l.task.status !== 'DONE')) taskOf.set(key, l.task);
+      }
       const names = await memberNames(tx, links.map((l) => l.task.assigneeId));
       const items = forms.flatMap((f) =>
         branches.filter((b) => DailySurveyService.applies(f, b)).flatMap((b) =>

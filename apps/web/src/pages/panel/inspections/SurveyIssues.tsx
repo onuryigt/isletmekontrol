@@ -68,7 +68,8 @@ const taskOf = (i: SurveyIssue): QuickTaskProps => ({
   branchId: i.branchId,
   title: i.text,
   about: `${i.text} (${i.branchName})`,
-  description: [`${i.formName}: ${since(i)}`, ...reasonLines(i)].join('\n'),
+  // Görevi bütün şube görebilir: şikâyeti kimin yazdığı görevde yer almaz.
+  description: [`${i.formName}: ${since(i)}`, ...i.reasons.map((r) => `${fmtDate(r.day)}: ${r.reason}`)].join('\n'),
   send: { path: '/inspection-surveys/tasks', wrap: (task) => ({ formId: i.formId, questionId: i.questionId, task }), refresh: ['survey-issues'] },
 });
 

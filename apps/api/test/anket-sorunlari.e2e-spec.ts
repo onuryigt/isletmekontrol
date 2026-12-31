@@ -76,6 +76,11 @@ describe('ankette tekrar eden sorunlar', () => {
     // Biten görevden sonra yenisi açılabilir; satır yeni görevi gösterir.
     const yeni = (await gorev(k.A, {}, { title: 'Dolap servise' }).expect(201)).body.id;
     expect((await sorunlar(k.A)).items[0]).toMatchObject({ state: 'TASKED', task: { id: yeni } });
+    // Yeni görev bitip eskisi yeniden açılırsa satır açık olanı gösterir.
+    await sql(`UPDATE tasks SET status = 'DONE', completed_at = now() - interval '12 hours' WHERE id = $1::uuid`, [yeni]);
+    await sql(`UPDATE tasks SET status = 'OPEN', completed_at = NULL WHERE id = $1::uuid`, [id]);
+    expect((await sorunlar(k.A)).items[0]).toMatchObject({ state: 'TASKED', task: { id } });
+    await sql(`UPDATE tasks SET status = 'DONE', completed_at = now() - interval '12 hours' WHERE id = $1::uuid`, [id]);
     // Görev silinince bağ da kalkar.
     await sql('DELETE FROM tasks WHERE id = $1::uuid', [yeni]);
     expect((await sorunlar(k.A)).items[0].state).toBe('RETURNED');

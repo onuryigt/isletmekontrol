@@ -44,4 +44,10 @@ describe('yetmeyen malın paylaşımı', () => {
     expect(shareStep(5000, null, false)).toBeCloseTo(10);
     expect(shareStep(0.5, null, false)).toBeCloseTo(0.001);
   });
+
+  it('hızı bilinmeyende önceden onaylanan da paydan sayılır', () => {
+    // 20 birimden a'ya 10 verildi, kalan 10'u bekliyor; b 20 istedi ve hiç almadı.
+    expect(share(10, [c('a', 10, 10), c('b', 20)], 1)).toEqual({ a: 0, b: 10 });
+    expect(share(15, [c('a', 10, 10), c('b', 20)], 1)).toEqual({ a: 3, b: 12 });
+  });
 });

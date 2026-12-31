@@ -36,6 +36,8 @@ describe('ankette tekrar eden sorun', () => {
 
   it('görev bitince sonraki yanıtlara bakar; aynı günün önceki yanıtı sayılmaz', () => {
     expect(surveyIssue([a(18, false), a(17, false)], task(18), TODAY)).toMatchObject({ state: 'CHECKING', after: { days: 0, noDays: 0 } });
+    // Anket haftalarca doldurulmadıysa sorun "görevi yok"a dönmez.
+    expect(surveyIssue([a(18, false), a(17, false)], task(18), '2027-02-15')?.state).toBe('CHECKING');
     expect(surveyIssue([a(20, true), a(19, true), a(18, false)], task(18), TODAY)).toMatchObject({ state: 'FIXED', after: { days: 2, noDays: 0 } });
     expect(surveyIssue([a(20, false), a(19, true), a(18, false)], task(18), TODAY)).toMatchObject({ state: 'RETURNED', after: { days: 2, noDays: 1 } });
     // Biten görev iki haftadan sonra listeden düşer.

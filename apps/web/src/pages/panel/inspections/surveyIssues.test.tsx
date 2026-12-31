@@ -47,7 +47,10 @@ describe('ankette tekrar eden sorunlar', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Görev ver: Dolap sıcaklığı uygun mu? (Kadıköy)' }));
     const t = await screen.findByRole('dialog', { name: 'Görev ver' });
     expect(within(t).getByLabelText(/Başlık/)).toHaveValue('Dolap sıcaklığı uygun mu?');
-    expect((within(t).getByLabelText(/Açıklama/) as HTMLTextAreaElement).value).toContain('Ali: Conta yırtık');
+    const text = (within(t).getByLabelText(/Açıklama/) as HTMLTextAreaElement).value;
+    expect(text).toContain('Conta yırtık');
+    // Görevi bütün şube görebilir: yazan kişinin adı gitmez.
+    expect(text).not.toContain('Ali');
     await userEvent.click(within(t).getByRole('combobox', { name: /Kime/ }));
     await userEvent.click(await screen.findByRole('option', { name: /Veli/ }));
     await userEvent.click(within(t).getByRole('button', { name: 'Görevi ver' }));

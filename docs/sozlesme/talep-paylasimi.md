@@ -7,16 +7,17 @@
 | Alan | Anlamı (stok birimiyle) |
 |---|---|
 | `free` | Depodaki mal eksi karantina, geri çağırma, onaylanmış talepler ve hazırlanan sevkiyat |
-| `reserved` | Onaylanmış, gitmemiş talepler ve hazırlanan sevkiyat |
-| `asked` | Onay bekleyen taleplerin toplamı |
+| `reserved` | Onaylanmış, gitmemiş talepler ve hazırlanan sevkiyat. "Sonraki sevkiyata bırak" ile kalan miktar ayrılmış sayılmaz |
+| `asked` | Onay bekleyen talepler ile sonraki sevkiyata bırakılmış miktarın toplamı |
 | `branches[]` | Şubenin payı (`quantity`), istediği (`asked`), günlük kullanımı (`perDay`), elindekinin (`daysNow`) ve payla birlikte (`daysAfter`) kaç gün yettiği |
+| `branches[].carried` | `asked`'in önceki onaydan sonraki sevkiyata bırakılmış kısmı; şubenin payından önce bu düşülür |
 | `branches[].requests[].lines[]` | Payın taleplere eskiden yeniye dağılımı; `quantity` **satırın kendi birimiyle**, onaya olduğu gibi yazılır |
-| `keep` | Tedarik eden şube malı kendisi de kullanıyorsa kalan; en çok 7 günlük |
-| `packQuantity` | Koli katı; paylar katına yuvarlanır |
+| `keep` | Tedarik eden şube malı kendisi de kullanıyorsa kalan; en çok 7 günlük. Kendi deposundan gelen talep bunun içindedir |
+| `packQuantity` | Paylar bu katın katıdır: ürünün koli katı, yoksa adetli üründe talebin yazıldığı koli. Mal bir koliden azsa `null` |
 
 **Hesap**
-- Hızı bilinen şubelerin stoğu aynı gün bitecek biçimde bölünür: önce bitecek olan önce alır. Elde olana şubenin bütün depoları ve yoldaki sevkiyat girer. Hız, son haftaların günlük satışıdır; zayi ve başka şubeye gönderilen sayılmaz.
-- Hızı bilinmeyen ya da ürünü kullanmayan şube, istediği miktarın payını alır (`perDay: null`).
+- Hızı bilinen şubelerin stoğu aynı gün bitecek biçimde bölünür: önce bitecek olan önce alır. Elde olana şubenin bütün depoları, yoldaki sevkiyat ve onaylanıp daha gitmemiş talepleri girer. Hız, son haftaların günlük satışıdır; zayi ve başka şubeye gönderilen sayılmaz.
+- Hızı bilinmeyen ya da ürünü kullanmayan şube, istediği miktarın payını alır (`perDay: null`); bu depodan önceden onaylanmış miktar payından sayılır.
 - `hidden: true`: kişi o şubenin stoğunu görmüyor. Stok ve hız yazılmaz, hesaba da katılmaz; pay istediğine göredir. İki kişi bu yüzden farklı öneri görebilir.
 - Kimse istediğinden çok almaz. Adet bölünmez. Ötekinde pay, dağıtılan miktarın üç hanesine yuvarlanır (12 kg için 0,1 kg).
 

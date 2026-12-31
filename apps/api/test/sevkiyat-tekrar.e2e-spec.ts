@@ -48,11 +48,11 @@ describe('sevkiyatta tekrar eden eksik ve hasar', () => {
 
   it('ikinci eksikte yol listelenir; öteki şubelere tam gidiyorsa sorun bu yoldadır', async () => {
     const last = await ship(k.sube2, un, 9, 1);
-    expect(await items(k.A)).toEqual([expect.objectContaining({ productName: 'Un', unit: 'kg', shipments: 3, badShipments: 2, shortShipments: 2, damagedShipments: 1, sent: 30, short: 3, damaged: 1, lossAmount: 4_000, lastTransferId: last, origin: null, others: { shipments: 0, badShipments: 0 }, target: { branchId: k.sube2, branchName: 'Kadıköy' } })]);
+    expect(await items(k.A)).toEqual([expect.objectContaining({ productName: 'Un', unit: 'kg', shipments: 3, badShipments: 2, shortShipments: 2, damagedShipments: 1, sent: 30, short: 3, damaged: 1, lossAmount: 4_000, lastTransferId: last, origin: null, others: { shipments: 0, badShipments: 0, hidden: false }, target: { branchId: k.sube2, branchName: 'Kadıköy' } })]);
     await ship(moda, un);
     await ship(moda, un);
     const [r] = await items(k.A);
-    expect(r).toMatchObject({ origin: 'ROUTE', others: { shipments: 2, badShipments: 0 }, task: { branchId: k.sube2, allowed: true } });
+    expect(r).toMatchObject({ origin: 'ROUTE', others: { shipments: 2, badShipments: 0, hidden: false }, task: { branchId: k.sube2, allowed: true } });
   });
 
   it('öteki şubelere de eksik gidiyorsa sorun gönderendedir ve görev oraya açılır', async () => {
@@ -62,14 +62,14 @@ describe('sevkiyatta tekrar eden eksik ve hasar', () => {
     for (const r of rows) expect(r).toMatchObject({ origin: 'SOURCE', source: { branchId: k.A.branchId }, task: { branchId: k.A.branchId, allowed: true } });
     // Şube süzgeci listeyi daraltır, kıyası daraltmaz.
     const own = (await items(k.A, { branchId: moda })).filter((r) => r.productId === sut);
-    expect(own).toEqual([expect.objectContaining({ targetBranchId: moda, origin: 'SOURCE', others: { shipments: 2, badShipments: 2 } })]);
+    expect(own).toEqual([expect.objectContaining({ targetBranchId: moda, origin: 'SOURCE', others: { shipments: 2, badShipments: 2, hidden: false } })]);
     expect(await items(k.A, { warehouseId: depo[moda] })).toHaveLength(1);
   });
 
   it('şube müdürü yalnız kendi şubesinin sevkiyatını görür, ötekinin sayısını öğrenmez', async () => {
     const rows = await items(kadikoyMudur);
     expect(rows.map((r) => r.targetBranchId)).toEqual([k.sube2, k.sube2]);
-    for (const r of rows) expect(r).toMatchObject({ origin: null, others: { shipments: 0, badShipments: 0 }, task: { allowed: false } });
+    for (const r of rows) expect(r).toMatchObject({ origin: null, others: { shipments: 0, badShipments: 0, hidden: true }, task: { allowed: false } });
     await k.api(personel).get(URL).expect(403);
     expect((await k.api(k.B, k.B).get(URL)).body.items ?? []).toEqual([]);
   });

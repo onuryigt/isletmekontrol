@@ -12,7 +12,7 @@ Yeni uç yok. `GET /production/recipes/:id/requirement` ve `GET /production/work
 | `sources[].order` | Bu şubenin onaylı ve bekleyen siparişlerinden günü en yakın olan (günü geçmiş sipariş ancak başkası yoksa), kalan miktarıyla (stok birimi) |
 | `sources[].recipeId` | Malzeme yarı mamulse kendi üretim reçetesi |
 
-**Başka şube** kritik seviyesine (şubeye özel ya da kart) inmeden verir; hazırlanan sevkiyata ayrılmış ve kullanılamayan parti düşülür. Aynı şubedeki depoda kritik seviye aranmaz, mal şubede kalır.
+**Başka şube** kritik seviyesine (şubeye özel ya da kart) inmeden verir; hazırlanan sevkiyata ayrılmış, onaylanıp gitmemiş taleplere söz verilmiş ve kullanılamayan parti düşülür. Aynı şubedeki depoda kritik seviye aranmaz, mal şubede kalır.
 
 **Yetki:** başka depo, sevkiyat ve sipariş yalnız kişinin stok yetkisi olan şubelerden gelir. Tutar dönmez.
 

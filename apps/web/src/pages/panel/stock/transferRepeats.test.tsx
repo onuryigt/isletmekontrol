@@ -79,4 +79,25 @@ describe('tekrar eden eksik ve hasar', () => {
     expect(screen.queryByText('Tekrar eden eksik ve hasar')).toBeNull();
     expect(screen.queryByText('Cannot GET')).toBeNull();
   });
+
+  it('süzgeç değişince eski satırlar kalmaz; ilk süzgeçte tekrar yoksa sonraki yine gelir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = open(({ query }: { query: URLSearchParams }) => (query.get('branchId') ? list(base) : list({ ...base, productId: 'p-9', productName: 'Biber' })));
+    expect(await screen.findByRole('region', { name: 'Tekrar eden eksik ve hasar' })).toHaveTextContent('Domates');
+    await user.click(screen.getByRole('combobox', { name: 'Şube' }));
+    await user.click(await screen.findByRole('option', { name: 'Bütün şubeler' }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Tekrar eden eksik ve hasar' })).toHaveTextContent('Biber'));
+    expect(screen.getByRole('region', { name: 'Tekrar eden eksik ve hasar' })).not.toHaveTextContent('Domates');
+    expect(api.find('GET', '/stock/transfer-differences/repeats').at(-1)!.query.get('branchId')).toBeNull();
+  });
+
+  it('öteki şubeleri göremeyene "gitmemiş" denmez; sınıra takılan boş liste söylenir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const first = open(list({ ...base, origin: null, others: { shipments: 0, badShipments: 0, hidden: true } }));
+    await user.click(await screen.findByRole('button', { name: /^Ayrıntı: Domates/ }));
+    expect(screen.getByText('Öteki şubelere gidenleri görme yetkiniz yok; sorunun yeri söylenemiyor.')).toBeInTheDocument();
+    first.unmount();
+    open({ ...list(), limited: true });
+    expect(await screen.findByText(/Tekrar eden eksik ya da hasar bulunmadı/)).toBeInTheDocument();
+  });
 });

@@ -29,7 +29,7 @@ import { StackedTable } from '../../../components/table/StackedTable';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
-import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { EmptyState, ErrorAlert, Loading, PageHeader, useSteadyClose } from '../../../components/common';
 import { StatTile } from '../../../components/ui';
 import { BarChart } from '../../../components/charts/BarChart';
 import { parseDay, rangeText } from '../../../lib/dateRange';
@@ -154,8 +154,9 @@ function Breakdown({ id, filter, close }: { id: string; filter: Record<string, s
   const { from, to, branchId, warehouseId } = filter;
   const query = useConsumptionBreakdown(id, { from, to, branchId, warehouseId });
   const data = query.data;
+  const steady = useSteadyClose(true, close);
   return (
-    <Dialog open onClose={close} fullWidth maxWidth="md" aria-labelledby="usage-title">
+    <Dialog open onClose={steady} fullWidth maxWidth="md" aria-labelledby="usage-title">
       <DialogTitle id="usage-title">{translate('Reçetelerde kullanım')} · {data?.product.name}</DialogTitle>
       <DialogContent>
         {query.isPending && <Loading />}

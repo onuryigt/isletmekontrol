@@ -5,7 +5,7 @@ import { PrismaService } from '../db/prisma.service';
 import { addDays, formatClock, localParts } from './availability';
 import { dayIn, parseDay } from './dates';
 import { occurrenceIn } from './fixed-shift';
-import { driftOf, punchesOf, weekFact, type WeekFact } from './fixed-shift-drift';
+import { driftOf, punchesOf, stillOpen, weekFact, type WeekFact } from './fixed-shift-drift';
 import type { FixedShiftQueryDto } from './fixed-shifts.dto';
 import { slotMinutes } from './shift-template';
 import { branchTimeZone } from './workplace';
@@ -59,12 +59,16 @@ export class FixedShiftDriftService {
       const weeksOf = new Map<string, typeof weeks>();
       for (const w of weeks) (weeksOf.get(w.fixedShiftId) ?? weeksOf.set(w.fixedShiftId, []).get(w.fixedShiftId)!).push(w);
 
-      // Giriş çıkışa sonradan başlayan ya da bırakan kişinin kayıtsız haftası "gelmedi" sayılmaz.
-      const clocks = (id: string, w: { startsAt: Date; endsAt: Date }) => recordsOf(id).some((x) => x.clockInAt <= w.endsAt) && recordsOf(id).some((x) => x.clockInAt >= w.startsAt);
+      // Giriş çıkışa sonradan başlayan ya da bırakan kişinin kayıtsız haftası "gelmedi" sayılmaz. Kayıt tutulmayan
+      // şubede de: karşılaştırma programın şubesine bakar, bu da oraya bakar.
+      const clocks = (list: typeof records, w: { startsAt: Date; endsAt: Date }) => list.some((x) => x.clockInAt <= w.endsAt) && list.some((x) => x.clockInAt >= w.startsAt);
+      const punchView = (x: (typeof records)[number]) => ({ in: x.clockInAt, out: x.clockOutMissing ? null : x.clockOutAt });
 
       const items = rules.flatMap((r) => {
         const tz = branchTimeZone(r.branch);
         const clock = (at: Date) => formatClock(localParts(at, tz).minute);
+        const here = recordsOf(r.membershipId).filter((x) => x.branchId === r.branchId);
+        const elsewhere = recordsOf(r.membershipId).filter((x) => x.branchId !== r.branchId).map(punchView);
         const facts: (WeekFact & { from: Date | null; to: Date | null })[] = [];
         for (const w of weeksOf.get(r.id) ?? []) {
           // Program sonradan değiştiyse eski haftalar yeni saatleri yargılamaz.
@@ -75,10 +79,14 @@ export class FixedShiftDriftService {
           const own = shiftsOf(r.membershipId).find((s) => s.id === w.shiftId);
           // Silinip aynı güne elle yeniden yazılan vardiya, taşınmış sayılır.
           const current = own ?? shiftsOf(r.membershipId).find((s) => s.source !== 'FIXED' && s.branchId === r.branchId && dayIn(s.startsAt, tz) === same.day) ?? null;
+          // Başka güne taşınan vardiya bu günün saatini anlatmaz.
+          if (current && dayIn(current.startsAt, tz) !== same.day) continue;
           const others = shiftsOf(r.membershipId).filter((s) => s !== current);
-          const punch = punchesOf(current ?? w, others, recordsOf(r.membershipId).filter((x) => x.branchId === r.branchId).map((x) => ({ in: x.clockInAt, out: x.clockOutMissing ? null : x.clockOutAt })));
-          const fact = weekFact(same.day, w, current, punch, clocks(r.membershipId, w));
-          if (fact) facts.push({ ...fact, from: fact.kind === 'WORKED' ? punch!.in : fact.kind === 'MOVED' ? current!.startsAt : null, to: fact.kind === 'WORKED' ? punch!.out : fact.kind === 'MOVED' ? current!.endsAt : null });
+          const punch = punchesOf(current ?? w, others, here.map(punchView));
+          // O saatlerde öteki şubede çalışmış ya da çıkışı unutulmuş: gelmedi denemez.
+          if (!punch && (punchesOf(w, others, elsewhere) || stillOpen(w, here.map(punchView)))) continue;
+          const fact = weekFact(same.day, w, current, punch, clocks(here, w));
+          facts.push({ ...fact, from: fact.kind === 'WORKED' ? punch!.raw.in : fact.kind === 'MOVED' ? current!.startsAt : null, to: fact.kind === 'WORKED' ? punch!.raw.out : fact.kind === 'MOVED' ? current!.endsAt : null });
         }
         const drift = driftOf(r, facts);
         if (!drift) return [];
