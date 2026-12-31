@@ -163,6 +163,10 @@ export class PriceRiseQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @IsIn([1, 10, 25, 50, 100, 250, 500, 1000]) roundTo?: number;
 }
 
+export class CostWhyQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @IsIn([30, 90, 180, 365]) days?: number;
+}
+
 export class RecalculateDto {
   @IsUUID() businessId!: string;
   @IsOptional() @IsUUID() recipeId?: string;

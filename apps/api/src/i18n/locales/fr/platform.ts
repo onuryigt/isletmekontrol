@@ -814,6 +814,7 @@ const sozluk: Record<string, string> = {
   "Hesap fişinde yaz": "Imprimer sur l’addition",
   "Mutfak fişinde yaz": "Imprimer sur le bon de cuisine",
   'Yeni işletme şimdilik yalnız Türk lirasıyla açılır, açılmış işletmenin para birimi değişmez. Döviz tahsilatı ödeme ekranında açıktır.': 'Pour l’instant, une nouvelle entreprise ne peut fonctionner qu’en livre turque et la devise d’une entreprise existante ne change pas. Les devises restent acceptées sur l’écran de paiement.',
+  "Bu görünüm zaten \"{ad}\" adıyla kayıtlı.": "Cette vue est déjà enregistrée sous « {ad} ».",
 };
 
 export default sozluk;

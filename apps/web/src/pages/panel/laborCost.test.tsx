@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import type { LaborCell, LaborCostReport } from '../../api/types';
+import type { LaborCell, LaborCostReport, LaborWhy } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { periodAxisLabel } from './LaborCostPage';
@@ -120,5 +120,33 @@ describe('personel maliyeti ekranı derinlik', () => {
     const people = await screen.findByRole('table', { name: 'Kişilere göre' });
     await userEvent.click(within(people).getByRole('button', { name: 'Zeynep Ak' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/kisiler/m2'));
+  });
+
+  it('"Neden değişti?" farkı süre, ücret ve kişiye ayırır; oranın nedenini söyler', async () => {
+    const side = (from: string, to: string, c: Partial<LaborCostReport['total']>) => ({ from, to, label: '', ...cell(c) });
+    const why: LaborWhy = {
+      before: side('2026-11-23', '2026-11-29', { cost: 100_000, minutes: 1000, net: 400_000, ratio: 25 }),
+      after: side('2026-11-30', '2026-12-06', { cost: 120_000, minutes: 1200, net: 300_000, ratio: 40 }),
+      diff: 20_000,
+      effects: [{ key: 'hours', effect: 5_000, people: 1 }, { key: 'rate', effect: 25_000, people: 1 }, { key: 'absent', effect: -20_000, people: 1 }, { key: 'hidden', effect: 10_000, people: 0 }],
+      people: {
+        items: [
+          { membershipId: 'm1', personName: 'Ali Kaya', before: { cost: 60_000, minutes: 600 }, after: { cost: 90_000, minutes: 660 }, diff: 30_000, cause: 'rate', hours: 5_000, rate: 25_000 },
+          { membershipId: 'm2', personName: 'Zeynep Ak', before: { cost: 20_000, minutes: 120 }, after: { cost: 0, minutes: 0 }, diff: -20_000, cause: 'absent', hours: 0, rate: 0 },
+        ],
+        rest: { count: 0, diff: 0 },
+      },
+      ratio: { before: 25, after: 40, costOnly: 30 },
+    };
+    renderApp('/panel/personel-maliyeti', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /businesses': [], 'GET /branches': [], 'GET /reports/labor-cost': { ...report, why, missingRates: [{ membershipId: 'm9', personName: 'X' }] } } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Neden değişti?' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Personel maliyeti neden değişti?' });
+    expect(within(dialog).getByText('₺200,00 fazla')).toBeInTheDocument();
+    const account = within(dialog).getByRole('region', { name: 'Fark nereden geldi' });
+    expect(account).toHaveTextContent(/Çalışma süresi1 kişi\+₺50,00Saat ücreti1 kişi\+₺250,00Bu dönemde hiç çalışmayanlar1 kişi-₺200,00Ücretini göremediğiniz kişiler\+₺100,00Toplam fark\+₺200,00/);
+    expect(within(dialog).getByRole('region', { name: 'Ciroya oranı' })).toHaveTextContent(/değiştiği için\+5 puanCiro değiştiği için.*\+10 puan/);
+    expect(within(dialog).getByRole('region', { name: 'En çok değişen kişiler' })).toHaveTextContent('saat ücreti ₺60,00 idi, ₺81,82 oldu');
+    expect(within(dialog).getByRole('link', { name: 'Ali Kaya' })).toHaveAttribute('href', '/panel/kisiler/m1');
+    expect(dialog).toHaveTextContent('1 kişinin ücreti girilmemiş');
   });
 });

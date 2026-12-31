@@ -10,7 +10,7 @@ import {
   permilleText,
   type PurchaseOrder,
   type PurchaseRequest,
-  type PurchaseSummary,
+  type PurchaseSavings, type PurchaseSummary,
   type PurchasingMeta,
   rateText,
   scheduleText,
@@ -96,6 +96,7 @@ const routes = (extra: Record<string, unknown> = {}, m: PurchasingMeta = meta())
   ...baseRoutes(stockAccess()),
   'GET /purchasing/meta': m,
   'GET /purchasing/summary': summary(),
+  'GET /purchasing/savings': savings({ compared: 0, saving: 0, items: [] }),
   'GET /purchasing/orders': orderList([order()], { open: 1 }),
   'GET /purchasing/requests': { items: [], counts: {} },
   ...extra,
@@ -111,6 +112,41 @@ describe('satın alma yardımcıları', () => {
     expect(scheduleText({ weekdays: [1, 4], leadDays: 1, minOrderAmount: null, email: null, note: null })).toBe('Pzt, Per · 1 gün önceden');
     expect(scheduleText(null)).toBe('Takvim yok');
     expect(defaultReceiptLines(order())).toEqual([{ orderLineId: 'ol-1', quantity: 6, unitPrice: 45000 }]);
+  });
+});
+
+const savings = (over: Partial<PurchaseSavings> = {}): PurchaseSavings => ({
+  range: { from: '2026-09-21', to: '2026-12-20' }, lookbackDays: 30, currency: 'TRY', compared: 50_000, saving: 6_000, rest: { count: 0, saving: 0 }, unknownSupplier: 2,
+  items: Array.from({ length: 6 }, (_, i) => ({
+    product: { id: `p-${i}`, name: `Ürün ${i}` }, unit: 'kg', lines: i ? 1 : 3, quantity: 10, paid: 12_000, saving: 1_000, // i18n-ignore: test verisi
+    example: { supplierName: 'Halk', day: '2026-12-15', cost: 1200, alternative: { supplierId: null, supplierName: 'Metro', cost: 1000, source: i ? ('PURCHASE' as const) : ('OFFER' as const), day: '2026-12-02' } },
+  })),
+  ...over,
+});
+
+describe('daha ucuza alabilirdiniz', () => {
+  it('toplam farkı, örnek alışı ve fiyatın nereden geldiğini yazar; beşten sonrası istenince açılır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'GET /purchasing/savings': savings() }) });
+    const card = await screen.findByRole('region', { name: 'Daha ucuza alabilirdiniz' });
+    expect(within(card).getByText('₺60,00')).toBeInTheDocument();
+    expect(within(card).getByText('Halk ₺12,00 / kg (15 Ara 2026) · Metro o gün ₺10,00 / kg veriyordu · 3 alışın toplamı')).toBeInTheDocument();
+    expect(within(card).getAllByText('Halk ₺12,00 / kg (15 Ara 2026) · Metro firmasına 2 Ara 2026 günü ₺10,00 / kg ödenmişti')).toHaveLength(4);
+    expect(within(card).getByRole('link', { name: 'Ürün 0' })).toHaveAttribute('href', '/panel/stok/urunler/p-0');
+    expect(within(card).getByText(/2 alış satırında tedarikçi yazılmadığı/)).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Tümünü göster' }));
+    expect(within(card).getAllByRole('link')).toHaveLength(6);
+    expect(api.find('GET', '/purchasing/savings')[0].query.get('businessId')).toBe(BUSINESS_ID);
+  });
+
+  it('daha ucuzu yoksa bunu söyler; kıyaslanacak fiyat hiç yoksa kart görünmez', async () => {
+    const first = renderApp(PATH, { ...signedIn, routes: routes({ 'GET /purchasing/savings': savings({ saving: 0, items: [] }) }) });
+    expect(await screen.findByText(/daha ucuz bir seçenek yoktu/)).toBeInTheDocument();
+    first.unmount();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'GET /purchasing/savings': savings({ compared: 0, saving: 0, items: [] }) }) });
+    await waitFor(() => expect(api.find('GET', '/purchasing/savings')).toHaveLength(1));
+    await screen.findByRole('region', { name: 'Dikkat isteyen tedarikçiler' });
+    expect(screen.queryByRole('region', { name: 'Daha ucuza alabilirdiniz' })).not.toBeInTheDocument();
   });
 });
 

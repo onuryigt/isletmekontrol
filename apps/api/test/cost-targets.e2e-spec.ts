@@ -190,6 +190,47 @@ describe('personel maliyeti raporu ve ciro hedefi', () => {
     });
   });
 
+  it('"neden değişti": son iki tam hafta süre, ücret ve kişiye ayrılır; ücreti görülmeyen kişi yalnız toplamda', async () => {
+    const plus = (day: string, n: number) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
+    const W1 = plus(mondayOf(istDay(0)), -35);
+    const W2 = plus(W1, 7);
+    await api(A).post(`/payroll/members/${ali.membershipId}/rates`).send({ payType: 'HOURLY', amount: 180, effectiveFrom: W2 }).expect(201);
+    await work(ali, A.branchId, W1, '10:00', '20:00');
+    await work(cem, kadikoyId, W1, '10:00', '15:00');
+    await work(ali, A.branchId, W2, '10:00', '22:00');
+    // Ali'nin Kadıköy'de birimi yok; yardıma gittiği bir saat doğrudan yazılır.
+    await db.query(
+      `INSERT INTO attendance_records (id, account_id, membership_id, branch_id, clock_in_at, clock_out_at, updated_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now())`,
+      [A.accountId, ali.membershipId, kadikoyId, ist(plus(W2, 1), '10:00'), ist(plus(W2, 1), '11:00')],
+    );
+    const why = async (who: Person | SignedUp, from: string, to: string, extra = '') => (await api(who).get(`/reports/labor-cost?from=${from}&to=${to}${extra}`).expect(200)).body.why;
+
+    const w = await why(A, W1, plus(W2, 6));
+    expect(w).toMatchObject({ diff: 234_000 - 200_000, before: { from: W1, cost: 200_000, minutes: 900 }, after: { from: W2, to: plus(W2, 6), cost: 234_000, minutes: 780 }, ratio: null });
+    expect(w.effects).toEqual([{ key: 'hours', effect: 45_000, people: 1 }, { key: 'rate', effect: 39_000, people: 1 }, { key: 'absent', effect: -50_000, people: 1 }]);
+    expect(w.people.items.map((p: any) => [p.personName, p.diff, p.cause])).toEqual([['Ali Merkez', 84_000, 'hours'], ['Cem Kadıköy', -50_000, 'absent']]);
+
+    // Kadıköy'ü gören: Ali'nin adı ve ücreti geçmez, farkı "görülmeyen" satırındadır.
+    const own = await why(kadikoyPay, W1, plus(W2, 6));
+    expect(own.effects).toEqual([{ key: 'absent', effect: -50_000, people: 1 }, { key: 'hidden', effect: 18_000, people: 0 }]);
+    expect(JSON.stringify(own)).not.toContain('Ali');
+    // Kırpılmış hafta ve tek dönem kıyaslanmaz.
+    expect(await why(A, plus(W1, 1), plus(W2, 6))).toBeNull();
+    expect(await why(A, W1, plus(W2, 5))).toBeNull();
+    expect(await why(A, W1, plus(W2, 6), '&groupBy=month')).toBeNull();
+
+    // Cem'in ücreti ilk haftanın ortasında girilmiş olsa: önceki günü maliyetsizdir, zam almamıştır.
+    const extra = [(await work(cem, kadikoyId, plus(W1, 3), '10:00', '15:00')).body.id, (await work(cem, kadikoyId, W2, '10:00', '20:00')).body.id];
+    const start = async (day: string) => db.query('UPDATE member_pay_rates SET effective_from = $2::date WHERE membership_id = $1', [cem.membershipId, day]);
+    await start(plus(W1, 2));
+    const gap = await why(A, W1, plus(W2, 6));
+    expect(gap.effects.find((e: any) => e.key === 'rateGap')).toEqual({ key: 'rateGap', effect: 50_000, people: 1 });
+    expect(gap.people.items.find((p: any) => p.personName === 'Cem Kadıköy')).toMatchObject({ cause: 'rateGap', hours: 0, rate: 0 });
+    await start(istDay(60));
+    await db.query('DELETE FROM attendance_records WHERE id = ANY($1::uuid[])', [extra]);
+  });
+
   describe('ciro hedefi', () => {
     const every = (tl: number) => Array(7).fill(tl);
     const svc = () => app.get(SalesTargetsService);

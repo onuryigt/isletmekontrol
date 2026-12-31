@@ -804,6 +804,7 @@ export class SalesDepthService {
       ]);
       return {
         today: ctx.scope.period.toDay,
+        businessDay: await latestBusinessDay(tx, ctx.scope.branchIds, this.now()),
         staff: staff.map((s) => ({ value: s.ref, label: s.name ?? s.ref })),
         categories: categories.map((x) => x.v),
         devices,

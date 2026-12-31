@@ -47,7 +47,7 @@ describe('rapor soruları', () => {
     for (const q of [
       'Garson nasıl eklerim?', 'Fiş nasıl iptal edilir?', 'Kategori nasıl silinir?', 'Kâr marjımı nasıl artırırım?', 'Personel vardiyaları', 'Garsonun maaşı ne kadar?',
       'Aboneliği iptal etmek istiyorum', 'Mola kuralları neler?', 'Ürün kârlılığı', 'Karşılama metni yaz', 'Kargo takibi', 'Kategori bazında gider', 'Garson primleri', 'Şube adresi nedir?', 'Masa kaç saat dolu?', 'Kar yağıyor',
-      'Personel maliyeti ne kadar?', 'Paket servis iptalleri', 'Net kâr nasıl hesaplanır?', 'Bu ay kaç kişi izin aldı?',
+      'Paket servis iptalleri', 'Net kâr nasıl hesaplanır?', 'Bu ay kaç kişi izin aldı?',
     ]) expect([q, KEYS.includes(matchTool(q) ?? '')]).toEqual([q, false]);
   });
 

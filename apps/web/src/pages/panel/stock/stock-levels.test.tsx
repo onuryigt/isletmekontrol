@@ -22,6 +22,41 @@ describe('stok durumu', () => {
     expect(within(screen.getByRole('region', { name: 'Stok değeri' })).getByText(/75,00/)).toBeInTheDocument();
   });
 
+  it('stok değeri neden değişti: farkı nedenlere ayırır, gün adreste kalır, süzgeç varken yanlış toplam gösterecek bağlantı vermez', async () => {
+    const user = userEvent.setup();
+    const G = { id: 'u-g', name: 'Gram', abbreviation: 'g', family: 'MASS', factor: 1 }; // i18n-ignore: test verisi
+    const why = (days: number) => ({
+      days, from: '2026-11-13', firstDay: '2026-11-14', to: '2026-12-13', before: 10_000, after: 7_500, diff: -2_500, unpriced: 2,
+      effects: [{ key: 'sale', effect: -5_000, products: 3 }, { key: 'price', effect: 2_500, products: 1 }],
+      products: { items: [{ productId: 'p-un', productName: 'Un', unit: G, displayUnit: null, before: { quantity: 5000, cost: 2, value: 10_000 }, after: { quantity: 3000, cost: 2.5, value: 7_500 }, diff: -2_500, cause: 'sale' }], rest: { count: 0, diff: 0 } },
+    });
+    const { api } = renderApp(`/panel/stok/durum?sube=${BRANCH_ID}`, { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels/value-why': (r: { query: URLSearchParams }) => reply(200, why(Number(r.query.get('days')))), 'GET /stock/levels': levels() } });
+    await user.click(await screen.findByRole('button', { name: 'Stok değeri neden değişti?' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stok değeri neden değişti?' });
+    expect(await within(dialog).findByText('₺25,00 az')).toBeInTheDocument();
+    expect(within(dialog).getByText('13 Kas 2026 gün sonu ile bugün kıyaslandı')).toBeInTheDocument();
+    expect(within(dialog).getByText('5.000 g idi, 3.000 g oldu · alış fiyatı %25 arttı')).toBeInTheDocument();
+    expect(within(dialog).getByText(/2 ürünün alış fiyatı yok/)).toBeInTheDocument();
+    const link = within(dialog).getByRole('link', { name: 'Satış' }).getAttribute('href')!;
+    expect(Object.fromEntries(new URL(link, 'http://x').searchParams)).toEqual({ sube: BRANCH_ID, tur: 'SALE,SALE_REVERSAL', bas: '2026-11-14', bit: '2026-12-13' });
+    expect(within(dialog).queryByRole('link', { name: 'Alış fiyatının değişmesi' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '90 gün önce' }));
+    await waitFor(() => expect(api.find('GET', '/stock/levels/value-why').at(-1)!.query.get('days')).toBe('90'));
+    expect(api.find('GET', '/stock/levels/value-why')[0].query.get('days')).toBe('30');
+    await user.click(within(dialog).getByRole('button', { name: 'Kapat' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('stok değeri neden değişti: kategori seçiliyken hareketlere bağlantı yoktur', async () => {
+    renderApp(`/panel/stok/durum?sube=${BRANCH_ID}&kategori=c-kuru&neden=7`, {
+      ...signedIn,
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels/value-why': { days: 7, from: '2026-12-06', firstDay: '2026-12-07', to: '2026-12-13', before: 0, after: 500, diff: 500, unpriced: 0, effects: [{ key: 'purchase', effect: 500, products: 1 }], products: { items: [], rest: { count: 0, diff: 0 } } }, 'GET /stock/levels': levels() },
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Stok değeri neden değişti?' });
+    expect(await within(dialog).findByText('Alış ve giriş')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('satırdan düzeltme gerekçe ister ve hareket olarak kaydedilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/stok/durum', {

@@ -13,7 +13,10 @@ import { useDs } from '../../../design/ds';
 import { can } from '../../../lib/permissions';
 import { localizeEntry } from '../../../lib/reportTexts';
 import { type CatalogEntry, REPORTS_PATH, useSalesReportCatalog } from '../../../lib/salesReports';
+import { useReportShortcuts } from '../../../lib/reportShortcuts';
+import { savedSlug } from '../../../lib/savedReports';
 import { useAccess } from '../../../lib/session';
+import { SavedReports } from './SavedReports';
 import { t } from '../../../i18n';
 
 const fold = (s: string) => s.toLocaleLowerCase('tr');
@@ -40,14 +43,16 @@ export const reportGrid = { display: 'grid', gap: 1.5, gridTemplateColumns: { xs
 export function SalesReportsHub() {
   const catalog = useSalesReportCatalog();
   const access = useAccess();
+  const shortcuts = useReportShortcuts();
   const [q, setQ] = useState('');
+  const entries = useMemo(() => (catalog.data ?? []).map(localizeEntry), [catalog.data]);
+  const term = fold(q.trim());
   const groups = useMemo(() => {
-    const term = fold(q.trim());
-    const visible = (catalog.data ?? []).map(localizeEntry).filter((r) => !r.hidden && (!term || fold(`${r.title} ${r.description} ${r.group}`).includes(term)));
+    const visible = entries.filter((r) => !r.hidden && (!term || fold(`${r.title} ${r.description} ${r.group}`).includes(term)));
     const out = new Map<string, CatalogEntry[]>();
     for (const r of visible) out.set(r.group, [...(out.get(r.group) ?? []), r]);
     return [...out.entries()];
-  }, [catalog.data, q]);
+  }, [entries, term]);
 
   return (
     <Box>
@@ -63,8 +68,9 @@ export function SalesReportsHub() {
       />
       {catalog.isLoading && <Loading />}
       <ErrorAlert error={catalog.error} onRetry={() => void catalog.refetch()} />
-      {catalog.data && groups.length === 0 && <EmptyState title={t('Bu aramaya uyan rapor yok')} text={t('Başka bir sözcük deneyin ya da aramayı temizleyin.')} />}
+      {catalog.data && groups.length === 0 && !shortcuts.data?.some((s) => savedSlug(s.path) && fold(s.title).includes(term)) && <EmptyState title={t('Bu aramaya uyan rapor yok')} text={t('Başka bir sözcük deneyin ya da aramayı temizleyin.')} />}
       <Stack spacing={3.5} data-tour="c-satis-rapor-liste">
+        {catalog.data && <SavedReports catalog={entries} matches={(text) => !term || fold(text).includes(term)} grid={reportGrid} />}
         {groups.map(([group, items]) => (
           <Box key={group} component="section" aria-label={group}>
             <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, color: 'text.secondary', mb: 1.25 }}>

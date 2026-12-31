@@ -201,6 +201,52 @@ describe('planlama ayarları', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Menüyü aç' }));
     expect(within(await screen.findByRole('navigation', { name: 'Ana menü' })).getByRole('link', { name: 'Planlama ayarları' })).toBeInTheDocument();
   });
+
+  it('satışa göre kadro önerir: satır çıkarılır, sayı değişir, seçilenler birlikte eklenir', async () => {
+    const item = { startMinute: 720, endMinute: 840, minPeople: 3, hourlyNet: 850000, plannedPeople: 1.6 };
+    const { api } = renderApp('/panel/planlama-ayarlari?sekme=kadro', {
+      ...signedIn,
+      routes: routes({
+        'GET /planning/staffing-rules/suggestions': {
+          branchId: BRANCH_ID, weeks: 8, currency: 'TRY', status: 'OK', perPersonHour: 280000,
+          items: [{ ...item, weekdays: [1, 2, 3, 4, 5, 6, 7] }, { ...item, weekdays: [5, 6], startMinute: 1080, endMinute: 1260 }, { ...item, weekdays: [7], startMinute: 600, endMinute: 780 }],
+        },
+        'POST /planning/staffing-rules/bulk': reply(201, { created: [], skipped: 0 }),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Satışa göre öner' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Satışa göre kadro önerisi' });
+    expect(await within(dialog).findByText(/bir kişi saatte ortalama ₺2\.800 ciroya yetişmiş/)).toBeInTheDocument();
+    expect(within(dialog).getAllByText('saatte ortalama ₺8.500, planda ortalama 1,6 kişi')).toHaveLength(3);
+    expect(api.find('GET', '/planning/staffing-rules/suggestions')[0].query.get('branchId')).toBe(BRANCH_ID);
+
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Pazar 10:00–13:00' }));
+    const people = within(dialog).getByRole('textbox', { name: 'Cuma, Cumartesi 18:00–21:00 en az kişi' });
+    await userEvent.clear(people);
+    expect(within(dialog).getByRole('button', { name: 'Seçilenleri ekle (2)' })).toBeDisabled();
+    await userEvent.type(people, '4');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Seçilenleri ekle (2)' }));
+    await waitFor(() => expect(api.find('POST', '/planning/staffing-rules/bulk')).toHaveLength(1));
+    expect(api.find('POST', '/planning/staffing-rules/bulk')[0].body).toEqual({
+      branchId: BRANCH_ID,
+      items: [
+        { weekday: null, startMinute: 720, endMinute: 840, minPeople: 3 },
+        { weekday: 5, startMinute: 1080, endMinute: 1260, minPeople: 4 },
+        { weekday: 6, startMinute: 1080, endMinute: 1260, minPeople: 4 },
+      ],
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('öneri çıkmıyorsa nedenini söyler', async () => {
+    renderApp('/panel/planlama-ayarlari?sekme=kadro', {
+      ...signedIn,
+      routes: routes({ 'GET /planning/staffing-rules/suggestions': { branchId: BRANCH_ID, weeks: 8, currency: 'TRY', status: 'NO_SHIFTS', perPersonHour: null, items: [] } }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Satışa göre öner' }));
+    expect(await screen.findByText('Geçmişte vardiya planı yok')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Seçilenleri ekle/ })).not.toBeInTheDocument();
+  });
 });
 
 describe('vardiya planı: hazır vardiya, istasyon ve kadro uyarısı', () => {

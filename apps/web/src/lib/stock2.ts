@@ -908,6 +908,20 @@ export interface PriceRiseList {
 }
 export const usePriceRises = (f: { businessId?: string; days: string; roundTo: number }) => useQ<PriceRiseList>('stock-price-rises', `/stock/costs/price-rises${stockQs(f)}`, !!f.businessId, true);
 export const useCost = (id: string | null, target: PriceTarget & { branchId?: string } = {}) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}${stockQs(target)}`, !!id);
+/** Ürün maliyetinin dönem başından bugüne neden değiştiği; payların toplamı `change`. */
+export interface CostWhy {
+  status: 'OK' | 'NO_HISTORY' | 'INCOMPLETE';
+  from: string;
+  short: boolean;
+  before: number | null;
+  now: number | null;
+  change: number | null;
+  ingredients: { productId: string; name: string; unit: string; before: number; after: number; effect: number }[];
+  recipe: number;
+  recipeChanges: { at: string; text: string }[];
+  missing: string[];
+}
+export const useCostWhy = (id: string, days: number) => useQ<CostWhy>('stock-cost-why', `/stock/costs/${id}/why${stockQs({ days })}`, true, true);
 export const useProductCosts = (id: string | undefined, enabled = true) => useQ<ProductCosts>('stock-product-costs', `/stock/products/${id}/costs`, !!id && enabled);
 export const useProductInsights = (id: string | undefined, enabled = true) => useQ<ProductInsights>('stock-product-insights', `/stock/products/${id}/insights`, !!id && enabled);
 export const useSaleSettings = (businessId: string | undefined) => useQ<SaleSettings>('stock-sale-settings', `/stock/sale-deduction/settings${stockQs({ businessId })}`, !!businessId);

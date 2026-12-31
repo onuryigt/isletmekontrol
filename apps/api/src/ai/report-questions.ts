@@ -70,6 +70,8 @@ const CHANGED = /\b(?:degis(?!tir)|art(?:ti|is|iyor|mis|an)|dus(?:tu|us|uyor|mus
 const CHANGED_BRANCH = /^(?!.*\bdegis)(?=.*\b(?:hangi sube|en (?:\w+ ){1,3}sube))/;
 /** Ciro farkının nedenini soran araç ve sorusu. */
 export const WHY = 'revenue_why';
+/** Stok değeri: gün içinde de okunur, dünün gün sonuyla karşılaştırılır. */
+export const STOCK_VALUE = 'stock_value';
 /** Tahmini kâr farkının nedenini soran araç. */
 export const PROFIT_WHY = 'profit_why';
 const REASON = /\b(?:neden|niye|nicin|sebeb\w*|sebep\w*)\b|\bneden(?:i|ini|leri|lerini)\b/;
@@ -159,6 +161,28 @@ export const REPORT_RULES: ReportRule[] = [
     all: [REASON, new RegExp(PROFIT), new RegExp(`${CHANGED.source}|\\b(?:${WHY_CHANGED})\\b`)],
     not: new RegExp(`${EXPENSE.source}|\\b(?:marj|brut|karlilik|karlilig|urun|menu|recete|kategori|garson|personel|kisi|hangi|saat|iade|iptal|ikram|indirim)\\w*|\\bkar (?:pay|yag|topu|tatil|lasti)\\w*`),
     words: only('neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|net|tahmini|boyle|kadar|ama|halde|ragmen|kazanc\\w*', PROFIT, WHY_CHANGED, SOLD, CHANGED),
+  },
+  {
+    // Tek kişinin ücreti, maaş ödemesi ve şube sıralaması başka sorudur. Bugün giriş-çıkış bitmeden karşılaştırılmaz.
+    key: 'labor_cost', period: MONTH, first: true, compares: true,
+    all: [new RegExp(`\\b(?:personel|calisan|isci|eleman)(?:in|ler|lerin|imiz|imizin)? (?:maliyet|gider|masraf)\\w*|\\biscilik\\b`)],
+    not: new RegExp(`${PROFIT}|\\b(?:urun|menu|recete|kategori|garson|kisi|hangi|gunler|maas|avans|prim|sube(?=l[ae]r))\\w*`),
+    words: only('personel|calisan\\w*|isci\\w*|eleman\\w*|maliyet\\w*|gider\\w*|masraf\\w*|neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|boyle|kadar|ciro(?:ya|ma|muza|nun)?', WHY_CHANGED, CHANGED),
+  },
+  {
+    // Ürün, kategori ve şube şube döküm stok ekranındadır; burada toplam ve nedeni söylenir.
+    key: STOCK_VALUE, period: MONTH, first: true, compares: true,
+    all: [/\b(?:stok|depo)\w* (?:(?:mal|malin|malimiz|malimizin|urunlerin|mallarin) )?(?:toplam )?(?:deger(?!len)|tutar)\w*|\bstog(?:u|un|umuz|umuzun)\w* (?:toplam )?(?:deger(?!len)|tutar)\w*/],
+    not: new RegExp(`${PROFIT}|\\b(?:kritik|recete|menu|kategori|grup|hangi|garson|personel|kisi|nerede|sigorta|sube(?=l[ae]r))\\w*`),
+    words: only('stok\\w*|stog\\w*|depo(?:daki|muzdaki|nun|lardaki)?|mal(?:in|imiz|imizin|larin)?|urunlerin|elimizdeki|toplam|deger\\w*|tutar\\w*|neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|boyle|kadar|su an|suan|simdi\\w*', WHY_CHANGED, CHANGED),
+  },
+  {
+    // Tek ürünün adı yazılırsa tanınmayan sözcük kalır: dökümü satın alma ekranındadır.
+    // "En pahalı aldığımız" sıralama, "daha ucuza aldık" fiyatı düşen üründür; bu araç ikisini de bilmez.
+    key: 'purchase_savings', period: MONTH, first: true,
+    all: [/\b(?:ucuza|pahaliya|pahali) (?:mi )?al(?:d|ab|m|iy|in|s)\w*/],
+    not: new RegExp(`${PROFIT}|\\b(?:musteri|misafir|menu|recete|personel|garson|sube(?=l[ae]r))\\w*|\\ben (?:pahali|ucuz)\\w*|\\bucuza (?:mi )?al(?:di|iyor|iriz|irim|mis)\\w*`),
+    words: only('hangi(?:si|leri|lerini)?|urun\\w*|mal(?:i|lar|lari|zeme\\w*)?|daha|ucuza|pahali(?:ya)?|al(?:d|ab|m|iy|in|s)\\w*|m[iu]y?\\w*|nere(?:de|den)|kimden|baska|tedarikci\\w*|kadar|kac|para'),
   },
   {
     key: 'branch_profit', period: MONTH, first: true, byBranch: true, months: true, compares: true,
@@ -414,7 +438,7 @@ export function reportPeriodOf(key: string, normalized: string): PeriodSpec | nu
   if (spec.kind === 'months' && !rule.months) return null;
   if (rule.refuses?.(spec)) return null;
   // Bitmemiş gün, bitmiş günle karşılaştırılmaz. Ciro yanıtı bugünü yalnız geçen haftanın aynı saatiyle karşılaştırır.
-  if (spec.kind === 'today' && rule.compares && ((key !== REVENUE && key !== WHY) || p.compare)) return null;
+  if (spec.kind === 'today' && rule.compares && (![REVENUE, WHY, STOCK_VALUE].includes(key) || p.compare)) return null;
   if (spec.kind === 'named' && key.startsWith('staff_') && MONTH_AS_NAME.test(normalized)) return null;
   return spec;
 }

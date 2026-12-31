@@ -182,7 +182,7 @@ const RAPORLAR: TourDef[] = [
     steps: [
       { target: TITLE, title: tx('Satış raporları'), text: tx('Adisyon kalemleri, ödemeler, gün defteri, masa ve kişi sayısı, silinen ürünler ve karşılaştırmalar tek listede.') },
       { target: anchor('c-satis-rapor-ara'), title: tx('Rapor arayın'), text: tx('Raporu adıyla, açıklamasıyla ya da grubuyla arayın.') },
-      { target: anchor('c-satis-rapor-liste'), title: tx('Raporu açın'), text: tx('Raporlar gruplar halinde listelenir. Bir karta basınca rapor açılır.') },
+      { target: anchor('c-satis-rapor-liste'), title: tx('Raporu açın'), text: tx('Raporlar gruplar halinde listelenir. Bir karta basınca rapor açılır. Raporun yanındaki yıldızla kaydettiğiniz görünüm en üstte durur.') },
       { target: anchor('c-satis-rapor-ayarlar'), optional: true, title: tx('Rapor ayarları'), text: tx('Ürün rapor gruplarını kurun; gece yarısından sonraki satışın hangi güne yazılacağını iş günü kuralında görün.') },
     ],
   },
@@ -399,6 +399,7 @@ const PERSONEL: TourDef[] = [
       { title: tx('Hesap nasıl yapılır'), text: tx('Maliyet giriş-çıkış kayıtlarından ve girilen ücretlerden hesaplanır. Ücreti girilmemiş kişiler uyarıda listelenir.') },
       { target: TABLE, optional: true, title: tx('Kırılımlar'), text: tx('Dönemlere, şubelere ve kişilere göre tablolar.') },
       { target: anchor('c-maliyet-indir'), title: tx('İndirin'), text: tx('Şubelere ya da kişilere göre CSV indirin.') },
+      { target: anchor('c-maliyet-neden'), optional: true, title: tx('Neden değişti?'), text: tx('Son iki tam hafta ya da ay arasındaki farkın süreden mi, ücretten mi, kimden geldiğini görün.') },
     ],
   },
   {
