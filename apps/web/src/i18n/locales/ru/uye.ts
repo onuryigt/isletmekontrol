@@ -184,6 +184,7 @@ const dict: Dictionary = {
   'Satışlar birden çok para biriminde olduğu için harcama toplanmadı.': 'Расходы не суммированы: продажи в нескольких валютах.',
   'Seçili hediye katalogda olmadığı için verilmiyor. Başka bir hediye seçin.': 'Выбранного подарка нет в каталоге, поэтому он не выдаётся. Выберите другой подарок.',
   'Seçim bütün şubelerde geçerlidir. Açık adisyonlar açıldıkları andaki seçimi kullanır.': 'Выбор действует во всех филиалах. Для открытых счетов действует выбор на момент их открытия.',
+  'Seçtiğiniz aralık kısa: seyrek gelen üyeler görünmez. En az {n} gün seçin.': 'Выбран короткий период: редко приходящие участники не видны. Выберите не менее {n} дней.',
   'Seçtiğiniz ürünler menüden kalkmış, şu an hiçbir ürün sayılmıyor. Yeni ürün seçin ya da bütün ürünlere dönün.': 'Выбранных товаров больше нет в меню, сейчас ничего не учитывается. Выберите новые товары или вернитесь ко всем товарам.',
   'Seni özledik': 'Мы скучаем по вам',
   'Sipariş kartınıza bağlandı; puanınız hesap kapanınca kendiliğinden yazılır.': 'Заказ привязан к карте. Баллы начислятся автоматически после закрытия счёта.',

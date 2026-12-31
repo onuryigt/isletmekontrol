@@ -76,7 +76,9 @@ describe('üye raporu', () => {
     expect(line).toHaveTextContent('0532 123 45 67');
     expect(screen.getByRole('region', { name: 'Düzenli gelirken ayda harcadıkları' })).toHaveTextContent(fmtMoney(42900));
     expect(screen.getByRole('button', { name: 'Gelmeyi bırakanlar (1)' })).toBeVisible();
-    // Öteki listelerin sayısı 30 günlüktür; altı aylık aralıkta yazılmaz.
+    // Aralık kısaysa söylenir (burada 179 gün).
+    expect(screen.getByText(/En az 185 gün seçin/)).toBeVisible();
+    // Öteki listelerin sayısı 30 günlüktür; bir yıllık aralıkta yazılmaz.
     expect(screen.getByRole('button', { name: 'Bir kez gelenler' })).toBeVisible();
     const last = () => api.find('GET', '/loyalty/member-report').at(-1)!.query;
     expect([last().get('sort'), last().get('from')]).toEqual(['monthly', null]);

@@ -184,6 +184,7 @@ const dict: Dictionary = {
   'Satışlar birden çok para biriminde olduğu için harcama toplanmadı.': 'El gasto no se sumó porque hay ventas en más de una moneda.',
   'Seçili hediye katalogda olmadığı için verilmiyor. Başka bir hediye seçin.': 'El regalo elegido ya no está en el catálogo, por lo que no se entrega. Elija otro regalo.',
   'Seçim bütün şubelerde geçerlidir. Açık adisyonlar açıldıkları andaki seçimi kullanır.': 'La selección se aplica a todas las sucursales. Las cuentas abiertas mantienen la selección del momento en que se abrieron.',
+  'Seçtiğiniz aralık kısa: seyrek gelen üyeler görünmez. En az {n} gün seçin.': 'El periodo elegido es corto: los socios que vienen poco no aparecen. Elija al menos {n} días.',
   'Seçtiğiniz ürünler menüden kalkmış, şu an hiçbir ürün sayılmıyor. Yeni ürün seçin ya da bütün ürünlere dönün.': 'Los productos elegidos ya no están en el menú, así que ahora no cuenta ninguno. Elija otros o vuelva a todos los productos.',
   'Seni özledik': 'Te echamos de menos',
   'Sipariş kartınıza bağlandı; puanınız hesap kapanınca kendiliğinden yazılır.': 'Pedido vinculado a tu tarjeta. Los puntos se sumarán automáticamente al cerrar la cuenta.',

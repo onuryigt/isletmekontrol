@@ -42,6 +42,11 @@ it('menü paketinin zorunlu ek ücreti üst sınıra katılır; seçmeli bölüm
   expect(least([{ id: 'a', name: 'İki', minSelect: 2, maxSelect: 2, components: [part('x', 3_000), part('y', 1_000)] }])).toBe(14_000);
   expect(least([{ id: 'a', name: 'İki', minSelect: 2, maxSelect: 2, allowRepeat: true, components: [part('x', 3_000), part('y', 1_000)] }])).toBe(12_000);
   expect(least([{ id: 'a', name: 'A', minSelect: 1, alternativeGroup: 'g', components: [part('x', 3_000)] }, { id: 'b', name: 'B', minSelect: 1, alternativeGroup: 'g', components: [part('y', 1_000)] }])).toBe(11_000);
+  // Tükenen bölümün parçası menüde gelmez: seçenek ötekidir, fiyatı da odur. Zorunlu bölümü dolmayan paket önerilmez.
+  const [gone, left] = [{ id: 'a', name: 'A', minSelect: 1, alternativeGroup: 'g', components: [] }, { id: 'b', name: 'B', minSelect: 1, alternativeGroup: 'g', components: [part('y', 1_000)] }];
+  expect(least([gone, left])).toBe(11_000);
+  expect(suggestFor([pack([gone])])).toEqual([]);
+  expect(suggestFor([pack([{ id: 'a', name: 'İki', minSelect: 2, components: [part('x', 0)] }])])).toEqual([]);
   const size = { id: 'g', name: 'Boy', kind: 'PORTION', minSelect: 1, maxSelect: 1, options: [{ id: 'o', active: true, name: 'Büyük', priceDelta: 500 }] };
   expect(least([{ id: 'a', name: 'İçecek', minSelect: 1, components: [part('x', 2_000, [size])] }])).toBe(12_500);
 });

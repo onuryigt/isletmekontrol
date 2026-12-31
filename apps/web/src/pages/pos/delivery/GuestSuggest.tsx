@@ -10,13 +10,14 @@ const MIN_ITEMS = 5;
 const SHOWN = 3;
 const FAST_MINUTES = 15;
 
-const sellable = (i: Item) => !i.soldOut && !i.availableAt && i.saleUnit !== 'KG';
+const sellable = (i: Item) => !i.soldOut && !i.availableAt && i.saleUnit !== 'KG' && least(i) < Infinity;
 const cheapest = (prices: number[], n: number) => [...prices].sort((a, b) => a - b).slice(0, n).reduce((sum, v) => sum + v, 0);
 const chosenLeast = (groups: Item['groups']) => groups.filter(g => !g.showWhen?.length).reduce((sum, g) =>
   sum + cheapest(g.options.filter(o => o.active).map(o => o.priceDelta), g.kind === 'PORTION' ? 1 : g.minSelect), 0);
-/** Menü paketinde bölümün zorunlu kısmının en ucuzu. */
+/** Menü paketinde bölümün zorunlu kısmının en ucuzu; kalan parçalar yetmiyorsa Infinity (tükenen parça menüde gelmez). */
 function slotLeast(s: Item['slots'][number]): number {
   const need = s.minSelect ?? 0;
+  if (s.components.length < (s.allowRepeat ? Math.min(1, need) : need)) return Infinity;
   const prices = s.components.map(c => c.priceDelta + chosenLeast(c.groups));
   return s.allowRepeat && prices.length ? Math.min(...prices) * need : cheapest(prices, need);
 }

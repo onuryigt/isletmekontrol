@@ -178,6 +178,9 @@ const PROMO_MAX = 200;
 const NOTIFY_MAX = 1000;
 const STEP = 200;
 
+/** Ayda bir gelenin dört gelişi ve üç aylık yokluğu bu kadar güne sığar. */
+const LOST_ENOUGH_DAYS = 185;
+
 /** Listedeki üyeleri seçili olarak indirim ya da bildirim taslağına taşır; burada hiçbir şey kaydedilmez, gönderilmez. */
 function ReachMembers({ businessId, reason, total, filter }: { businessId: string; reason: ChosenReason; total: number; filter: Record<string, string | undefined> }) {
   const { api } = useSession();
@@ -244,7 +247,7 @@ export function MemberReportSection({ period, type, enabled, canFindLost = false
   const points = type !== 'DISCOUNT';
   const sortBy = (sort: MemberReportSort) => setOrder((o) => (o.sort === sort ? { sort, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { sort, dir: sort === 'name' ? 'asc' : 'desc' }));
   const lost = d?.list === 'lost';
-  /** Gelmeyi bırakanlar altı aya bakar: öteki listelerin sayısı başka aralığındır, yazılmaz. */
+  /** Gelmeyi bırakanlar bir yıla bakar: öteki listelerin sayısı başka aralığındır, yazılmaz. */
   const pick = (v: MemberReportList | null) => {
     if (!v) return;
     if ((v === 'lost') !== (list === 'lost')) setOrder({ sort: v === 'lost' ? 'monthly' : 'spend', dir: 'desc' });
@@ -284,6 +287,7 @@ export function MemberReportSection({ period, type, enabled, canFindLost = false
         <>
           <Typography variant="body2" color="text.secondary">{fmtDate(d.from)} – {fmtDate(d.to)}</Typography>
           {lost && <Typography variant="body2">{t('En az üç haftaya yayılan dört ayrı gün gelmiş, sonra kendi sıklığının üç katı kadar gelmemiş üyeler. Her hafta gelen üç hafta, ayda bir gelen üç ay gelmeyince listeye girer.')}</Typography>}
+          {lost && Date.parse(d.to) - Date.parse(d.from) < LOST_ENOUGH_DAYS * 86_400_000 && <Typography variant="body2" color="text.secondary">{t('Seçtiğiniz aralık kısa: seyrek gelen üyeler görünmez. En az {n} gün seçin.', { n: LOST_ENOUGH_DAYS })}</Typography>}
           {d.list !== 'all' && period.businessId && !report.isPlaceholderData && <ReachMembers businessId={period.businessId} reason={d.list} total={d.total} filter={filter} />}
           <Grid container spacing={2}>
             {lost && <Grid size={{ xs: 12, sm: 6, md: 3 }}>
