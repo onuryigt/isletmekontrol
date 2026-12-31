@@ -39,7 +39,7 @@ describe('sabit program ile gerçeğin farkı', () => {
     expect(api.find('PATCH', '/fixed-shifts/fs-1')).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'Programı değiştir' }));
     expect(await screen.findByText('Ali Demir programı güncellendi. 1 hafta elle değiştirildiği ya da başladığı için olduğu gibi kaldı.')).toBeInTheDocument();
-    expect(api.find('PATCH', '/fixed-shifts/fs-1')[0].body).toEqual({ start: '09:45', end: '18:00', expectedStart: '09:00', expectedEnd: '17:00', applyToUpcoming: true });
+    expect(api.find('PATCH', '/fixed-shifts/fs-1')[0].body).toEqual({ start: '09:45', end: '18:00', expectedWeekday: 2, expectedStart: '09:00', expectedEnd: '17:00', applyToUpcoming: true });
     await waitFor(() => expect(screen.queryByRole('button', { name: /programı 09:45–18:00 yap/ })).toBeNull());
   });
 
@@ -64,7 +64,7 @@ describe('sabit program ile gerçeğin farkı', () => {
     expect(dialog).toHaveTextContent('Bu programın açtığı görev de durur.');
     await user.click(within(dialog).getByRole('button', { name: 'Programı durdur' }));
     expect(await within(dialog).findByText('Bu arada değişmiş.')).toBeInTheDocument();
-    expect(api.find('PATCH', '/fixed-shifts/fs-1')[0].body).toEqual({ paused: true, expectedStart: '09:00', expectedEnd: '17:00', applyToUpcoming: true });
+    expect(api.find('PATCH', '/fixed-shifts/fs-1')[0].body).toEqual({ paused: true, expectedWeekday: 2, expectedStart: '09:00', expectedEnd: '17:00', applyToUpcoming: true });
   });
 
   it('düzenleyemeyene düğme çıkmaz; mesai kaydını göremeyene ve eski sunucuda bölüm çıkmaz', async () => {

@@ -30,7 +30,7 @@ En az **3** hafta ve haftaların en az **dörtte üçü** aynı yönde; son haft
 
 `expectedStart` ve `expectedEnd` (isteğe bağlı) kişinin gördüğü saatlerdir. Satır bu arada değiştiyse `409 FIXED_SHIFT_CHANGED` döner, bir şey yazılmaz.
 
-`suggest.weekday`: başlangıç gece yarısını aşarsa önerinin yazılacağı gün (salı 00.00 yerine pazartesi 23.30); düzeltmede `weekday` olarak gönderilir. Pazarla pazartesi arasında hafta da değişeceği için öneri çıkmaz.
+`suggest.weekday`: başlangıç gece yarısını aşarsa önerinin yazılacağı gün (salı 00.00 yerine pazartesi 23.30); düzeltmede `weekday` olarak gönderilir. Pazarla pazartesi arasında hafta da değişeceği için öneri çıkmaz; ertesi güne geçen öneri programın son gününü aşıyorsa da çıkmaz. Ekrandaki gün `expectedWeekday` ile gönderilir; bu arada değiştiyse 409 `FIXED_SHIFT_CHANGED`.
 
 Yanıttaki `lost`, kaldırılan ama yeni saatle yazılamayan önümüzdeki vardiyalardır: `[{ startsAt, reasons }]` (`reasons` sabit mesainin atlama nedenleri, ör. `WEEKLY_HOURS`).
 

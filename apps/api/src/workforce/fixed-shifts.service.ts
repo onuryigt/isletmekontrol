@@ -268,7 +268,7 @@ export class FixedShiftsService {
   async update(access: Access, id: string, dto: UpdateFixedShiftDto, now = new Date(), dry = false) {
     return this.db.run(access, async (tx) => {
       const r = await this.one(tx, access, id);
-      if ((dto.expectedStart && dto.expectedStart !== formatClock(r.startMinute)) || (dto.expectedEnd && dto.expectedEnd !== formatClock(r.endMinute))) {
+      if ((dto.expectedWeekday && dto.expectedWeekday !== r.weekday) || (dto.expectedStart && dto.expectedStart !== formatClock(r.startMinute)) || (dto.expectedEnd && dto.expectedEnd !== formatClock(r.endMinute))) {
         throw new ConflictException({ statusCode: 409, code: 'FIXED_SHIFT_CHANGED', message: tmsg('Bu sabit mesainin saatleri bu arada değişmiş. Güncel saatlere bakıp yeniden deneyin.') });
       }
       const taskTitle = dto.taskTitle === undefined ? r.taskTitle : dto.taskTitle || null;

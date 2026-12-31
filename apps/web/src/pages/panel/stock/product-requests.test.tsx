@@ -571,7 +571,7 @@ describe('sipariş kuralı, tutar, kalan stok ve arşiv', () => {
     expect(within(ask).queryByText(/Elindeki/)).not.toBeInTheDocument();
     await user.click(within(ask).getByRole('button', { name: 'Kime ne kadar, neden?' }));
     expect(within(ask).getByText('Elindeki 1 gün yeter; bununla 3 gün.')).toBeInTheDocument();
-    expect(within(ask).getByText('Stoğunu görme yetkiniz yok; istediği miktara göre pay aldı.')).toBeInTheDocument();
+    expect(within(ask).getByText('Stoğunu görme yetkiniz yok; isteği bir haftalık ihtiyaç sayıldı.')).toBeInTheDocument();
     await user.click(within(ask).getByRole('button', { name: 'Önerilen miktarı yaz' }));
     expect(within(ask).getByRole('textbox', { name: 'Un onaylanan miktar' })).toHaveValue('2');
     await user.click(within(ask).getByRole('button', { name: 'Onayla' }));
