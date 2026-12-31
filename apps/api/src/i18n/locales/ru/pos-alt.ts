@@ -884,7 +884,12 @@ const sozluk: Record<string, string> = {
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "Одну группу вариантов нельзя одновременно выключить и включить.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: условная группа выбора не может оставаться включённой, если группа, от которой она зависит, отключена в этом филиале; отключайте или включайте обе вместе.",
   "Hesap menüde gösterilmiyor.": "Счёт не отображается в меню.",
+  "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "Сейчас не удалось прочитать курсы Центробанка. Повторите чуть позже или введите курс вручную.",
+  "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "Курсы Центробанка доступны только бизнесу, работающему в турецких лирах.",
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "Сумма изменилась, заказ не отправлен. Проверьте новую сумму и отправьте ещё раз.",
+  "Bahşiş hesap tutarını aşamaz.": "Чаевые не могут превышать сумму счёта.",
+  "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "С этим платежом чаевые не принимаются. Уберите чаевые и повторите попытку.",
+  "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Заказ подтвердит официант. Оплатите на кассе.",
 };
 
 export default sozluk;

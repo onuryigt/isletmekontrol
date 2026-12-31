@@ -7888,6 +7888,9 @@ model LoyaltyProgram {
   birthdayBonus         Int            @default(0) @map("birthday_bonus")
   birthdayGiftProductId String?        @map("birthday_gift_product_id") @db.Uuid
   birthdayMessage       String?        @map("birthday_message")
+  /// Karta ilk bakiye yüklemesinde verilen hediye ve en az yükleme (kuruş). Boş: hediye yok.
+  firstLoadGiftProductId String?       @map("first_load_gift_product_id") @db.Uuid
+  firstLoadMinAmount    Int            @default(0) @map("first_load_min_amount")
   updatedById       String?            @map("updated_by_id") @db.Uuid
   updatedByName     String?            @map("updated_by_name")
   createdAt         DateTime           @default(now()) @map("created_at")
@@ -12055,6 +12058,8 @@ model PosCurrencyRate {
   businessId    String   @map("business_id") @db.Uuid
   code          String
   rate          Decimal  @db.Decimal(14, 6)
+  /// Doluysa kur Merkez Bankası listesinden kendiliğinden güncellenir: on binde pay (-200 = %2 altı).
+  marginBp      Int?     @map("margin_bp")
   active        Boolean  @default(true)
   updatedByName String   @map("updated_by_name")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
@@ -15388,7 +15393,10 @@ model MobilePayment {
   accountId      String    @map("account_id") @db.Uuid
   businessId     String    @map("business_id") @db.Uuid
   memberId       String    @map("member_id") @db.Uuid
+  /// Karttan çekilen tutar; bahşişi de içerir.
   amount         Int
+  /// Tutarın içindeki bahşiş (kuruş).
+  tip            Int       @default(0)
   note           String?
   provider       String
   providerRef    String?   @map("provider_ref")
@@ -15498,6 +15506,8 @@ model MobileGiftRedemption {
   branchId     String?   @map("branch_id") @db.Uuid
   ticketId     String?   @map("ticket_id") @db.Uuid
   ticketLineId String?   @map("ticket_line_id") @db.Uuid
+  /// İlk yükleme hediyesiyse, hediyeyi doğuran kart yüklemesi.
+  loadId       String?   @unique @map("load_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at")
 
   @@index([accountId])

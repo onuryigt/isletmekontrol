@@ -31,7 +31,7 @@ import { useApproval } from '../../pos/payment/useApproval';
 import { t, tx } from '../../../i18n';
 
 interface Gift { id: string; fromName: string; toName: string; points: number; note: string | null; createdAt: string }
-interface Payment { id: string; memberName: string; amount: number; note: string | null; status: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED' | 'CANCELLED'; provider: string; closedByName: string | null; closeReason: string | null; createdAt: string; refundedAmount?: number; refundPending?: boolean; refundFailed?: boolean }
+interface Payment { id: string; memberName: string; amount: number; note: string | null; status: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED' | 'CANCELLED'; provider: string; closedByName: string | null; closeReason: string | null; createdAt: string; /** `amount` içindeki bahşiş. */ tip?: number; refundedAmount?: number; refundPending?: boolean; refundFailed?: boolean }
 
 export const MOBILE_APP_PATH = '/panel/sadakat/mobil-uygulama';
 const PAY_LABEL: Record<Payment['status'], string> = { PENDING: tx('Sonucu bekleniyor'), PAID: tx('Alındı'), FAILED: tx('Reddedildi'), REFUNDED: tx('İade edildi'), CANCELLED: tx('İptal edildi') };
@@ -71,6 +71,7 @@ function PaymentsTab({ businessId }: { businessId: string }) {
     {!r.refundPending && !r.refundFailed && <><Button size="small" disabled={close.isPending} onClick={() => closeNow(r.id, 'REFUND')}>{t('İade et')}</Button><Button size="small" color="error" disabled={close.isPending} onClick={() => closeNow(r.id, 'CANCEL')}>{t('İptal|eylem')}</Button></>}
   </> : null);
   const paymentLabel = (r: Payment) => (r.provider === 'FAKE' ? t('Deneme') + ' · ' : '') + t(PAY_LABEL[r.status]);
+  const tipOf = (r: Payment) => (r.tip ? ` · ${t('{tutar} bahşiş dahil', { tutar: fmtMoney(r.tip, currency) })}` : '');
   const refunded = (r: Payment) => (r.refundFailed ? ` · ${t('Para geri dönmedi')}` : r.refundPending ? ` · ${t('İade sürüyor')}` : r.status === 'PAID' && r.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(r.refundedAmount, currency)}` : '');
   return (
     <Stack spacing={2}>
@@ -86,7 +87,7 @@ function PaymentsTab({ businessId }: { businessId: string }) {
         <ResponsiveTable label={t('Uygulama ödemeleri')} rows={rows} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount, currency), badge: <StatusBadge status={r.refundFailed ? 'behind' : r.status === 'PAID' ? 'ontrack' : 'info'} label={paymentLabel(r) + refunded(r)} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
           <Table size="small" aria-label={t('Uygulama ödemeleri')}>
             <TableHead><TableRow><TableCell>{t('Zaman')}</TableCell><TableCell>{t('Üye')}</TableCell><TableCell align="right">{t('Tutar')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell>{t('Not')}</TableCell><TableCell align="right">{t('İşlem')}</TableCell></TableRow></TableHead>
-            <TableBody>{rows.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount, currency)}</TableCell><TableCell>{paymentLabel(r)}{refunded(r)}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
+            <TableBody>{rows.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount, currency)}</TableCell><TableCell>{paymentLabel(r)}{tipOf(r)}{refunded(r)}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
           </Table>
         </ResponsiveTable>
       )}

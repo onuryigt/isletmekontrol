@@ -61,6 +61,15 @@ Ekran gelene kadar "Hediye kartı" yöntemine basılırsa sunucu "Kart numarası
 
 Nakit sınırı kart başına sayılır: kart isimsizdir, iki kartın aynı kişinin olduğu bilinmez.
 
+## İlk yükleme hediyesi
+
+- Ayar Sadakat programı sayfasındadır: `GET/PUT /loyalty/first-load-gift` (`LOYALTY_MANAGE`), `{ businessId, giftProductId | null, minAmount }`. Hediye, müşteri uygulamasının hediye kataloğundan seçilir. Kapalı gelir; yüzde indirim programında verilmez.
+- Kartın üyesi: kart numarası üye kart koduysa o üye, değilse kartın telefonundaki en eski üye. Üyesi olmayan kartta hediye yoktur.
+- Üyenin kartlarındaki ilk yükleme `minAmount` ve üstündeyse aynı işlemde puansız bir hediye kodu açılır (`mobile_gift_redemptions.load_id`). İlk yükleme eşiğin altındaysa sonrakiler hediye vermez. Hediye tükendiyse ya da katalogdan kalktıysa yükleme yine geçer.
+- `POST :id/load` ve `GET loads/:id` yanıtında `gift`: `{ name, code, expiresAt }` ya da `null` (kullanılmış ve iptal edilmiş kod gösterilmez).
+- Yükleme geri alınınca kullanılmamış kod iptal olur, stok geri döner; üye yeniden yüklerse yine hediye alır. Kullanılmış hediye yüklemenin geri alınmasını engellemez, ama ikinci kez verilmez.
+- Ayardan önce yapılmış yüklemeler de sayılır: daha önce yükleyen üye hediye almaz.
+
 ## Üyenin kartı ve bonus bakiye
 
 - Üye kartında (Sadakat, Üyeler) üyenin telefonuna kayıtlı kartlar ve bakiyesi görünür. Ayrı bonus cüzdanı yoktur: bonus, karta nedeni yazılarak verilen bedelsiz bakiyedir; yanlışsa aynı pencereden düşülür.

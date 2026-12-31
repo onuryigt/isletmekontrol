@@ -35,3 +35,7 @@ import { LoyaltyBirthdayScheduler } from './loyalty-birthday.scheduler';
 import { LoyaltyBirthdayService } from './loyalty-birthday.service';
 (LOYALTY_CONTROLLERS as unknown[]).push(LoyaltyBirthdayController);
 (LOYALTY_PROVIDERS as unknown[]).push(LoyaltyBirthdayService, LoyaltyBirthdayScheduler);
+// Karta ilk bakiye yüklemesinde hediye ürün ayarı.
+import { FirstLoadGiftController, FirstLoadGiftService } from './first-load-gift.controller';
+(LOYALTY_CONTROLLERS as unknown[]).push(FirstLoadGiftController);
+(LOYALTY_PROVIDERS as unknown[]).push(FirstLoadGiftService);

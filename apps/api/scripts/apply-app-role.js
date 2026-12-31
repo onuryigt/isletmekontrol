@@ -61,6 +61,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION webhook_due_endpoints(timestamp, integer), webhook_deliveries_prune(timestamp), api_write_requests_prune(timestamp) TO ${r}`,
       // Menü değişikliği bildirimi ve zamanı gelen fiyatların uygulanması.
       `GRANT EXECUTE ON FUNCTION pos_menu_changes_due(timestamp, timestamp, integer), pos_due_price_businesses(timestamp, integer) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION pos_auto_rate_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION kiosk_pairing_resolve(text), kiosk_device_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
       // u-rapor-isletme: aylık ciro bütçesi sapma kontrolü.

@@ -15,6 +15,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { escapeLike, trContains } from '../../db/tr-search';
 import { actorName, requireAny } from '../../finance/finance-common';
 import { LEDGER_READERS, LedgerFile, ledgerScope, nameKey, tableFile, tl } from '../../finance/ledger-common';
+import { firstLoadGiftOf, giveFirstLoadGift, takeBackFirstLoadGift } from '../../loyalty/first-load-gift';
 import { t, type Lang } from '../../i18n/dictionary';
 import { accountLanguage } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
@@ -582,7 +583,7 @@ export class GiftCardsService {
         if (saved.kind !== 'LOAD' || saved.cardId !== card.id || saved.branchId !== ctx.branchId || saved.amount !== dto.amount || saved.method !== dto.method || saved.note !== note) {
           throw conflict('REQUEST_ID_REUSED', tmsg('Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.'));
         }
-        return { ...await this.tillView(tx, ctx, card, day), entryId: saved.id, bonus: await this.bonusOf(tx, saved.id), duplicate: true };
+        return { ...await this.tillView(tx, ctx, card, day), entryId: saved.id, bonus: await this.bonusOf(tx, saved.id), gift: await firstLoadGiftOf(tx, saved.id), duplicate: true };
       }
       assertUsable(card, day, ctx.branchId);
       if (card.group.dailyAmount !== null) throw conflict('GIFT_CARD_DAILY', tmsg('Bu kartın bakiyesi her gün yenilenir; para yüklenemez.'));
@@ -597,8 +598,9 @@ export class GiftCardsService {
       } });
       await post(tx, actorOf(ctx), card.group, day, [{ id: requestId, card, kind: 'LOAD', amount: dto.amount, method: dto.method, note }, { card, kind: 'GRANT', amount: bonus, note: 'Yükleme bonusu', loadId: requestId }]);
       await partyAdjust(tx, actorOf(ctx), card.group, day, bonus, `Yükleme bonusu · ${maskCard(card.number)}`);
-      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.gift_card_loaded', entityType: 'PosGiftCard', entityId: card.id, meta: { card: maskCard(card.number), businessId: ctx.businessId, branchId: ctx.branchId, amount: dto.amount, bonus, method: dto.method, terminalId: ctx.terminalId } });
-      return { ...await this.tillView(tx, ctx, card, day), entryId: requestId, bonus, ...(cashLimit ? { cashLimit } : {}) };
+      const gift = await giveFirstLoadGift(tx, card, requestId, dto.amount);
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.gift_card_loaded', entityType: 'PosGiftCard', entityId: card.id, meta: { card: maskCard(card.number), businessId: ctx.businessId, branchId: ctx.branchId, amount: dto.amount, bonus, ...(gift ? { gift: gift.name } : {}), method: dto.method, terminalId: ctx.terminalId } });
+      return { ...await this.tillView(tx, ctx, card, day), entryId: requestId, bonus, gift, ...(cashLimit ? { cashLimit } : {}) };
     }));
   }
 
@@ -618,7 +620,7 @@ export class GiftCardsService {
       const e = await tx.posGiftCardEntry.findFirst({ where: { id: id.toLowerCase(), kind: 'LOAD', branchId: ctx.branchId } });
       if (!e) return { recorded: false };
       const reversed = (await tx.posGiftCardEntry.count({ where: { reversesId: e.id } })) > 0;
-      return { recorded: true, cardId: e.cardId, amount: e.amount, bonus: await this.bonusOf(tx, e.id), method: e.method, note: e.note, createdAt: e.createdAt, reversed };
+      return { recorded: true, cardId: e.cardId, amount: e.amount, bonus: await this.bonusOf(tx, e.id), gift: await firstLoadGiftOf(tx, e.id), method: e.method, note: e.note, createdAt: e.createdAt, reversed };
     });
   }
 
@@ -641,7 +643,8 @@ export class GiftCardsService {
       await tx.posAccountEntry.update({ where: { id: money.id }, data: { reversal, ...(back ? {} : { reversedAt: now }) } });
       await post(tx, actorOf(ctx), card.group, day, [{ card, kind: 'LOAD_BACK', amount: -e.amount, method: e.method, note: dto.reason, reversesId: e.id }, { card, kind: 'GRANT', amount: -bonus, note: 'Yükleme bonusu geri alındı', loadId: e.id }]);
       await partyAdjust(tx, actorOf(ctx), card.group, day, -bonus, `Yükleme bonusu geri alındı · ${maskCard(card.number)}`);
-      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.gift_card_load_reversed', entityType: 'PosGiftCard', entityId: card.id, meta: { card: maskCard(card.number), businessId: ctx.businessId, branchId: ctx.branchId, amount: e.amount, bonus, method: e.method, reason: dto.reason, terminalId: ctx.terminalId } });
+      const gift = await takeBackFirstLoadGift(tx, e.id, ctx.staffName);
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.gift_card_load_reversed', entityType: 'PosGiftCard', entityId: card.id, meta: { card: maskCard(card.number), businessId: ctx.businessId, branchId: ctx.branchId, amount: e.amount, bonus, ...(gift ? { gift } : {}), method: e.method, reason: dto.reason, terminalId: ctx.terminalId } });
       return this.tillView(tx, ctx, card, day);
     });
   }

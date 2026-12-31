@@ -299,7 +299,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'cashQuickPay', label: tx('Hazır nakit tutarına dokununca ödemeyi al'), hint: tx('Nakit penceresinde ₺100, ₺200 gibi düğmeye dokunmak yeter; para üstü ödeme alınınca yazar. Zorunlu not ve nakit sınırı yine sorulur.'), group: tx('Ödeme') },
   { key: 'defaultPaymentAmount', label: tx('Ödeme tutarının başlangıcı'), hint: tx('Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.'), group: tx('Ödeme') },
   { key: 'breakQr', label: tx('Satış terminalinde mola QR kodu'), hint: tx('PIN ve mesai ekranında mola kodu gösterilir. Personel uygulamasındaki mola hakkı değişmez.'), group: tx('Cihaz') },
-  { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır.'), group: tx('Ödeme') },
+  { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır; üye uygulamasından ödenirse seçilen bahşiş de karttan çekilir.'), group: tx('Ödeme') },
   { key: 'mobileTipKind', label: tx('Misafire bahşiş önerisi'), hint: tx('Yüzde seçiliyse aşağıdaki bahşiş yüzdeleri geçer.'), group: tx('Ödeme') },
   { key: 'mobileTipAmounts', label: tx('Misafire önerilen bahşiş tutarları'), hint: tx('En çok 5 tutar.'), group: tx('Ödeme') },
   { key: 'mobileTipDefault', label: tx('Misafire önceden seçili bahşiş'), hint: tx('Misafirin ekranında işaretli gelir; sepet toplamına eklenmez.'), group: tx('Ödeme') },

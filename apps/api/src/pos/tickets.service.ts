@@ -702,7 +702,7 @@ export class PosTicketsService {
   }
 
   /** Onaydan sonraki iptal POS-4 limitlerinden ve yerinde onaydan geçer. */
-  async finishDelivery(tx: Tx, ctx: StaffCtx, id: string, action: string, reason: string, approver: MemberAccess | null, collection?: { channel: string; amount: number }) {
+  async finishDelivery(tx: Tx, ctx: StaffCtx, id: string, action: string, reason: string, approver: MemberAccess | null, collection?: { channel: string; amount: number; tip?: number }) {
     const t = await this.lockOpen(tx, ctx, id);
     const now = new Date();
     const data: Prisma.PosTicketUncheckedUpdateInput = { closedAt: now, closedByName: ctx.staffName };
@@ -711,7 +711,7 @@ export class PosTicketsService {
       if (!collection || !t.channel || t.channel === 'QR_ORDER') throw bad('POS_DELIVERY_REQUIRED', tmsg('Paket tahsilatı bulunamadı.'));
       ev.payload = await recordDeliveryPayment({
         tx, ctx, t, now, ticketData: data, effects: { menu: false, floor: false, others: [] }, ...await this.settingsFor(tx, ctx),
-      }, collection.channel, collection.amount);
+      }, collection.channel, collection.amount, collection.tip);
     } else if (action === 'reject') {
       Object.assign(data, { status: 'CANCELLED', cancelReason: reason, cancelledByName: ctx.staffName });
       await lockCounters(tx, ctx, t.lines.filter((l) => !l.parentLineId).map((l) => l.menuItemId), false);

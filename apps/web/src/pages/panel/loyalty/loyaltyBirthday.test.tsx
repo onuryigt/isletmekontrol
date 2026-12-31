@@ -214,6 +214,20 @@ describe('programda doğum günü kutlaması', () => {
     expect(within(table).getByText('+250 puan · hediye kodu 123456')).toBeInTheDocument();
   });
 
+  it('kaydedince değerler yeniden okunsa da "kaydedildi" bilgisi ekranda kalır', async () => {
+    let now = settings();
+    const { api } = renderApp('/panel/sadakat/program', { ...signedIn, routes: routes(managerAccess(), {
+      'GET /loyalty/birthday/settings': () => now,
+      'PUT /loyalty/birthday/settings': (r: FakeRequest) => { now = { ...now, ...(r.body as object) }; return {}; },
+    }) });
+    const card = await screen.findByRole('region', { name: 'Doğum günü kutlaması' });
+    await userEvent.click(within(card).getByRole('switch', { name: 'Kutlama kapalı' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Kutlama ayarını kaydet' }));
+    await waitFor(() => expect(api.find('GET', '/loyalty/birthday/settings')).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.getByText('Kutlama ayarı kaydedildi.')).toBeVisible();
+  });
+
   it('yüzde indirim programında puan ve hediye alanı yok', async () => {
     renderApp('/panel/sadakat/program', { ...signedIn, routes: routes(managerAccess(), { 'GET /loyalty/program': program({ type: 'DISCOUNT' }), 'GET /loyalty/birthday/settings': settings({ programType: 'DISCOUNT' }) }) });
     const card = await screen.findByRole('region', { name: 'Doğum günü kutlaması' });

@@ -3,7 +3,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { OrdersService } from './orders.service';
 
 const ctx = { accountId: 'a', branchId: 'b', businessId: 'biz', staffName: 'Test' } as StaffCtx;
-const valid = { status: 'PAID', amount: 4500, refundedAmount: 0, provider: 'FAKE' };
+const valid = { status: 'PAID', amount: 4500, refundedAmount: 0, provider: 'FAKE', tip: 0 };
 
 function setup(mobile = true, status = 'READY', channel = 'TAKEAWAY') {
   const order = { id: 'd', channel, paymentChannel: 'ONLINE', courier: channel === 'DELIVERY' ? 'OWN' : 'PICKUP', status, collected: true, timeline: [], externalOrders: [], ticketId: 't', ticket: { total: 4500, lines: [] } };
@@ -39,7 +39,7 @@ it('eve servis siparişinde de uygulama tahsilatı doğrulanmadan yola çıkmaz'
   expect(tx.posDelivery.update).not.toHaveBeenCalled();
 });
 
-it.each([null, { ...valid, amount: 4300 }, { ...valid, status: 'CANCELLED' }, { ...valid, provider: 'OTHER' }])('ödeme kaydı eksik veya tutarsızsa kapanmaz, durum %j', async row => {
+it.each([null, { ...valid, amount: 4300 }, { ...valid, tip: 500 }, { ...valid, status: 'CANCELLED' }, { ...valid, provider: 'OTHER' }])('ödeme kaydı eksik veya tutarsızsa kapanmaz, durum %j', async row => {
   const { act, collect, tx } = setup();
   tx.mobilePayment.findFirst.mockResolvedValue(row);
   await expect(act('deliver')).rejects.toMatchObject({ status: 409 });

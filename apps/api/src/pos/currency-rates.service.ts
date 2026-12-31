@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -12,14 +12,21 @@ import { tmsg } from '../i18n/msg';
 import { currencyCode } from '../sales/currency';
 import { assertCurrencyOpen, hasMoneyRecords } from '../sales/currency-lock';
 import { actorName } from '../stock/stock-common';
+import { CentralBankRates } from './central-bank-rates';
 import type { PutCurrencyRatesDto } from './currency-rates.controller';
 import { PosEventsService } from './events.service';
 import { FOREIGN_CODES } from './foreign-cash';
 
-const text = (rows: { code: string; rate: unknown }[]) => rows.map((r) => `${r.code} ${Number(r.rate)}`).join(', ') || null;
+type RateLike = { code: string; rate: unknown; marginBp?: number | null };
+const BANK = 'Merkez Bankası';
+const text = (rows: RateLike[]) => rows.map((r) => `${r.code} ${Number(r.rate)}${r.marginBp == null ? '' : ` (${BANK} ${r.marginBp / 100}%)`}`).join(', ') || null;
+const withMargin = (rate: number, marginBp: number) => Number((rate * (1 + marginBp / 10_000)).toFixed(4));
+/** Bundan büyük günlük sıçrama yanlış okunmuş liste olabilir; kendiliğinden yazılmaz. */
+const MAX_JUMP = 0.2;
+const jumped = (was: number, rate: number) => Math.abs(rate - was) > was * MAX_JUMP;
 
 /** Kur listesinin sürümü: aynı ana birim, döviz ve kurlar aynı değeri verir. */
-const revisionOf = (currency: string, rows: { code: string; rate: unknown }[]) => createHash('sha256').update(`${currency}: ${text(rows) ?? ''}`).digest('hex').slice(0, 16);
+const revisionOf = (currency: string, rows: RateLike[]) => createHash('sha256').update(`${currency}: ${text(rows) ?? ''}`).digest('hex').slice(0, 16);
 
 const lockRates = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('pos-kur:' || ${businessId}::text, 0))`;
 
@@ -47,7 +54,7 @@ export async function closeRatesOnCurrencyChange(tx: Tx, businessId: string, nex
 
 @Injectable()
 export class CurrencyRatesService {
-  constructor(private readonly db: PrismaService, private readonly events: PosEventsService) {}
+  constructor(private readonly db: PrismaService, private readonly events: PosEventsService, private readonly bank: CentralBankRates) {}
 
   get(access: Access, businessId: string) {
     return this.db.run(access, (tx) => this.view(tx, access, businessId));
@@ -60,8 +67,62 @@ export class CurrencyRatesService {
     const currency = currencyCode(business.currency);
     const rows = await tx.posCurrencyRate.findMany({ where: { businessId, active: true }, orderBy: { code: 'asc' } });
     const rates = rows.filter((r) => r.code !== currency);
-    return { currency, revision: revisionOf(currency, rates), codes: FOREIGN_CODES.filter((c) => c !== currency), canEdit: access.coversBusiness('POS_MANAGE', businessId),
-      rates: rates.map((r) => ({ code: r.code, rate: Number(r.rate), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
+    const daily = new Map(this.bank.seen()?.rates.map((r) => [r.code, r.rate]));
+    // Çok değiştiği için kendiliğinden yazılmayan kur: yönetici görüp kendisi kaydeder.
+    const held = (r: (typeof rates)[number]) => {
+      const today = r.marginBp === null ? undefined : daily.get(r.code);
+      const rate = today === undefined ? null : withMargin(today, r.marginBp!);
+      return rate !== null && jumped(Number(r.rate), rate) ? rate : null;
+    };
+    return { currency, revision: revisionOf(currency, rates), codes: FOREIGN_CODES.filter((c) => c !== currency), canEdit: access.coversBusiness('POS_MANAGE', businessId), acceptsAuto: true,
+      rates: rates.map((r) => ({ code: r.code, rate: Number(r.rate), marginBp: r.marginBp, heldRate: held(r), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
+  }
+
+  async centralBank(access: Access, businessId: string) {
+    const { currency } = await this.get(access, businessId);
+    if (currency !== 'TRY') throw new BadRequestException(tmsg('Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.'));
+    return this.bank.today();
+  }
+
+  /** Payı girilmiş kurları günün listesine getirir; değişen işletme sayısını döndürür. */
+  async refreshDue(): Promise<number> {
+    const accounts = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT pos_auto_rate_account_ids AS id FROM pos_auto_rate_account_ids()`);
+    if (!accounts.length) return 0;
+    const sheet = await this.bank.today().catch(() => null);
+    if (!sheet) { Logger.warn('Merkez Bankası kurları okunamadı; kasadaki kurlar değişmedi.'); return 0; }
+    const daily = new Map(sheet.rates.map((r) => [r.code, r.rate]));
+    let count = 0;
+    for (const { id: accountId } of accounts) {
+      const businesses = await this.db.run({ accountId }, (tx) => tx.posCurrencyRate.findMany({ where: { active: true, marginBp: { not: null } }, distinct: ['businessId'], select: { businessId: true } }));
+      for (const { businessId } of businesses) {
+        const branches = await this.db.run({ accountId }, (tx) => this.refresh(tx, accountId, businessId, daily)).catch(() => { Logger.error('Kasa döviz kuru yeniden denenecek.'); return null; });
+        if (!branches) continue;
+        count++;
+        if (branches.length) this.events.publish(branches, { type: 'menu' });
+      }
+    }
+    return count;
+  }
+
+  /** Değişen kur yoksa `null`; varsa haber verilecek şubeler. */
+  private async refresh(tx: Tx, accountId: string, businessId: string, daily: Map<string, number>) {
+    await lockRates(tx, businessId);
+    const business = await tx.business.findUnique({ where: { id: businessId }, select: { currency: true, archivedAt: true } });
+    if (!business || business.archivedAt || currencyCode(business.currency) !== 'TRY') return null;
+    const old = await tx.posCurrencyRate.findMany({ where: { businessId, active: true }, orderBy: { code: 'asc' } });
+    const next = old.map((r) => {
+      const today = r.marginBp === null ? undefined : daily.get(r.code);
+      if (today === undefined) return r;
+      const rate = withMargin(today, r.marginBp!), was = Number(r.rate);
+      if (!jumped(was, rate)) return { ...r, rate };
+      Logger.warn(`${r.code} kuru bir günde beşte birden fazla değişmiş görünüyor; kendiliğinden yazılmadı.`);
+      return r;
+    });
+    const moved = next.filter((r, i) => Number(r.rate) !== Number(old[i].rate));
+    if (!moved.length) return null;
+    for (const { id, rate } of moved) await tx.posCurrencyRate.update({ where: { id }, data: { rate, updatedByName: BANK } });
+    await audit(tx, { accountId, userId: null }, { action: 'pos.currency_rates_updated', entityType: 'Business', entityId: businessId, meta: { businessId, ...changed({ rates: text(old) }, { rates: text(next) }) } });
+    return (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
   }
 
   async put(access: Access, { businessId, rates, expectedRevision }: PutCurrencyRatesDto) {
@@ -77,14 +138,20 @@ export class CurrencyRatesService {
       if (rates.some((r) => r.code === currencyCode(business.currency))) throw new BadRequestException(tmsg('İşletmenin kendi para birimi döviz olarak eklenmez.'));
       const old = await tx.posCurrencyRate.findMany({ where: { businessId }, orderBy: { code: 'asc' } });
       const updatedByName = await actorName(tx, access);
-      for (const { code, rate } of rates) {
+      const saved: RateLike[] = [];
+      for (const { code, rate, marginBp: given } of rates) {
         const row = old.find((o) => o.code === code);
-        if (!row) await tx.posCurrencyRate.create({ data: { accountId: access.accountId, businessId, code, rate, updatedByName } });
-        else if (!row.active || Number(row.rate) !== rate) await tx.posCurrencyRate.update({ where: { id: row.id }, data: { rate, active: true, updatedByName } });
+        const same = !!row?.active && Number(row.rate) === rate;
+        // Payı bilmeyen eski ekran kuru değiştirdiyse kur artık elledir.
+        const marginBp = given !== undefined ? given : same ? row.marginBp : null;
+        if (marginBp !== null && currencyCode(business.currency) !== 'TRY') throw new BadRequestException(tmsg('Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.'));
+        saved.push({ code, rate, marginBp });
+        if (!row) await tx.posCurrencyRate.create({ data: { accountId: access.accountId, businessId, code, rate, marginBp, updatedByName } });
+        else if (!same || row.marginBp !== marginBp) await tx.posCurrencyRate.update({ where: { id: row.id }, data: { rate, marginBp, active: true, updatedByName } });
       }
       const closed = old.filter((o) => o.active && !rates.some((r) => r.code === o.code)).map((o) => o.id);
       if (closed.length) await tx.posCurrencyRate.updateMany({ where: { id: { in: closed } }, data: { active: false, updatedByName } });
-      const next = [...rates].sort((a, b) => a.code.localeCompare(b.code));
+      const next = saved.sort((a, b) => a.code.localeCompare(b.code));
       await audit(tx, access, { action: 'pos.currency_rates_updated', entityType: 'Business', entityId: businessId,
         meta: { businessId, ...changed({ rates: text(old.filter((o) => o.active)) }, { rates: text(next) }) } });
       const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);

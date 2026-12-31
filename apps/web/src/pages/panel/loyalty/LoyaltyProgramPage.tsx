@@ -16,6 +16,7 @@ import { LoyaltyCurrency, unitLabel, useLoyaltyCurrency } from '../../../lib/loy
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { t as translate } from '../../../i18n';
 import { BranchProgramsCard } from './BranchPrograms';
+import { FIRST_LOAD_KEY, FirstLoadGiftCard } from './FirstLoadGift';
 import { BirthdaySettingsCard } from './LoyaltyBirthday';
 import { ProductScopeCard, scopeBody, type ScopeForm, scopeForm } from './ProductScope';
 import { TiersCard } from './LoyaltyTiers';
@@ -60,7 +61,7 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => setF(formOf(program)), [program]);
-  const save = useAccountMutation((api, body: object) => api.put<LoyaltyProgram>('/loyalty/program', body), LOYALTY_INVALIDATE);
+  const save = useAccountMutation((api, body: object) => api.put<LoyaltyProgram>('/loyalty/program', body), [...LOYALTY_INVALIDATE, FIRST_LOAD_KEY, 'loyalty-birthday-settings']);
   const set = (patch: Partial<Form>) => {
     setSaved(false);
     setF((x) => ({ ...x, ...patch }));
@@ -228,6 +229,11 @@ export function LoyaltyProgramPage() {
       {program.data && (
         <Box sx={{ mt: 2 }}>
           <BirthdaySettingsCard businessId={program.data.businessId} canEdit={program.data.canEdit} />
+        </Box>
+      )}
+      {program.data && (
+        <Box sx={{ mt: 2 }}>
+          <FirstLoadGiftCard businessId={program.data.businessId} canEdit={program.data.canEdit} />
         </Box>
       )}
     </LoyaltyCurrency.Provider>

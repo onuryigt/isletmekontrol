@@ -131,6 +131,9 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
       <Stack spacing={2} sx={{ '& button': { minHeight: 48 } }}>
         {error && <Alert severity="error">{error}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
+        {view?.gift && <Alert severity="info">
+          {t('İlk yükleme hediyesi: {ad}. Kod: {kod}', 'First load gift: {ad}. Code: {kod}', { ad: view.gift.name, kod: view.gift.code })}
+        </Alert>}
         {view?.cashLimit && <Alert severity="warning">
           {t('Nakit sınırı aşıldı', 'Cash limit exceeded')} · {money(view.cashLimit.cashTotal)} / {money(view.cashLimit.limit)}
         </Alert>}

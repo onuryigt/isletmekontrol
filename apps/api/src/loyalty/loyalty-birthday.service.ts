@@ -192,6 +192,7 @@ export class LoyaltyBirthdayService {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
       await this.assertManager(tx, access, dto.businessId);
+      if (!access.coversBusiness('LOYALTY_MANAGE', dto.businessId)) throw new ForbiddenException('Sadakat programını işletmenin tamamında sadakat yönetme yetkisi olan kişi değiştirir.');
       const p = await tx.loyaltyProgram.findUnique({ where: { businessId: dto.businessId } });
       if (!p) throw new ConflictException('Önce sadakat programını kaydedin.');
       const bonus = dto.bonus ?? p.birthdayBonus;

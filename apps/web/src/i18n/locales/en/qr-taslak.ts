@@ -35,7 +35,7 @@ const dict: Dictionary = {
   'Karşılık, kasadaki döviz kurlarından yaklaşık hesaplanır; kur girilmemişse görünmez. Sipariş ve ödeme işletmenin para biriminde kalır.': 'The amount is estimated from the exchange rates set for the till and is hidden if no rate is entered. Orders and payments stay in the business currency.',
   'Kategori QR menüde gizli': 'Category is hidden in the QR menu',
   'Masa fiyatı': 'Dine-in price',
-  'Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır.': 'Shows tip options in the cart when prices are visible at the table. Payment is made at the till.',
+  'Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır; üye uygulamasından ödenirse seçilen bahşiş de karttan çekilir.': 'Shows tip options in the cart when prices are visible at the table. Payment is made at the till; if the member pays in the app, the chosen tip is charged to the card too.',
   'Menü ayarları': 'Menu settings',
   'Menü bu yayından önceki hâline döner. Sipariş alma gibi ayarlar değişmez.': 'The menu returns to how it was before this publication. Settings such as taking orders do not change.',
   'Menü içeriği': 'Menu content',

@@ -35,7 +35,7 @@ const dict: Dictionary = {
   'Karşılık, kasadaki döviz kurlarından yaklaşık hesaplanır; kur girilmemişse görünmez. Sipariş ve ödeme işletmenin para biriminde kalır.': 'Le montant est estimé à partir des taux de change de la caisse et reste masqué si aucun taux n\'est saisi. Les commandes et paiements restent dans la devise de l\'établissement.',
   'Kategori QR menüde gizli': 'Catégorie masquée dans le menu QR',
   'Masa fiyatı': 'Prix sur place',
-  'Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır.': 'Affiche les options de pourboire dans le panier lorsque les prix sont visibles à table. Le paiement se fait en caisse.',
+  'Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır; üye uygulamasından ödenirse seçilen bahşiş de karttan çekilir.': 'Affiche les options de pourboire dans le panier lorsque les prix sont visibles à table. Le paiement se fait en caisse ; si le membre paie dans l\'application, le pourboire choisi est aussi débité de la carte.',
   'Menü ayarları': 'Réglages du menu',
   'Menü bu yayından önceki hâline döner. Sipariş alma gibi ayarlar değişmez.': 'Le menu revient à son état d\'avant cette publication. Les réglages comme la prise de commande ne changent pas.',
   'Menü içeriği': 'Contenu du menu',
