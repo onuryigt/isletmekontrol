@@ -57,6 +57,7 @@ import { dailyLimits } from './daily-limits.service';
 import { noteUsage, packageNote, rankNotes } from './note-presets';
 import { branchFavorites, inBranchOrder } from './branch-order/branch-order';
 import { loadMenuDefs } from './option-defs';
+import { priceChangeId } from './price-change-id';
 import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
 import { BULK_MAX } from './catalog-bulk.dto';
@@ -776,7 +777,7 @@ export class PosCatalogService {
             .filter((b) => !own.has(b.id))
             .map((b) => ({
               branchId: b.id,
-              externalId: `pos:${item.id}:${b.id}:${now.getTime()}`,
+              externalId: priceChangeId(item.id, b.id, now.getTime()),
               productName: row.name,
               productCode: row.code,
               category: null,
@@ -1050,7 +1051,7 @@ export async function applyBranchPrices(tx: Tx, access: CatalogActor, businessId
       times.set(key, at);
       changes.push({
         branchId,
-        externalId: `pos:${itemId}:${branchId}:${at}`,
+        externalId: priceChangeId(itemId, branchId, at, true),
         productName: item.name,
         productCode: item.code,
         category: null,

@@ -7,14 +7,15 @@ import { CourierSales, ProductSales } from './ReportLists';
 import { ReportPrint, type Printing } from './ReportPrint';
 import type { ReportSection, Selection, Translate } from './ReportLists.types';
 import { CountSummary } from './CountSummary';
+import { OpenList, wrap } from './OpenList';
 import { countMoney } from './countMoney';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
 import { useLanguage, useSharedText } from '../terminalLanguage';
-import { Count, Entry, FiscalZ, localInput, OpenTicket, Stats } from './types';
+import { Count, Entry, FiscalZ, localInput, Stats } from './types';
 
-export const wrap = { display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' } as const;
+export { OpenList, wrap };
 const labels: Record<string, string> = {
   TILL_CLOSE: tx('Kasa sayıldı'), OPEN: tx('Kasa açılışı'), HANDOVER: tx('Vardiya devri'), IN: tx('Giriş'), OUT: tx('Çıkış'), DROP: tx('Ara çekim'), NO_SALE: tx('Satışsız açılış'),
   X: tx('X raporu'), Z: tx('Z raporu'), EXPENSE: tx('Gider'), EXPENSE_DELETE: tx('Gider silindi'), EXPENSE_EDIT: tx('Gider düzeltildi'), RESOLVE: tx('Uzlaştırma'),
@@ -52,15 +53,6 @@ export function Timeline({ rows, tz, currency }: { currency?: string | null; row
         {r.diff != null && <> · {t('Fark', 'Difference')} {countMoney(r.diff, currency)}</>}
       </Box> : !!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount, currency)}</Box>}
     </Box>)}
-  </Stack>;
-}
-
-export function OpenList({ rows, currency, t = tr => tr }: { rows: OpenTicket[]; currency?: string | null; t?: Translate }) {
-  return <Stack spacing={1}>
-    {!rows.length && <Typography>{t('Açık adisyon yok.', 'No open checks.')}</Typography>}
-    {rows.map(r => <Alert key={r.id} severity={r.stale ? 'warning' : 'info'}>
-      {r.name} · {r.hidden ? t('Tutar gizli', 'Amount hidden') : <>{fmtMoney(r.total, currency)} · {t('Kalan', 'Balance due')} {fmtMoney(r.unpaid, currency)}</>} {r.stale && '· ' + t('Uzun süredir açık', 'Open for a long time')}
-    </Alert>)}
   </Stack>;
 }
 

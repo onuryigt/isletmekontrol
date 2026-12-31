@@ -2,7 +2,7 @@ import { useCallback, createContext, useContext, useRef, useSyncExternalStore } 
 import { currentLocale, format, splitContext, t as panelText, useInPanel, type Vars } from '../../i18n';
 import { DEFAULT_SETTINGS, POS_LANGUAGES, type PosLanguage, type TerminalSettings } from '../../lib/posFloor';
 import { SHARED_ENGLISH } from './sharedEnglish';
-import { translate } from './terminalWords';
+import { onWords, word, wordsReady } from './terminalDictionary';
 
 const key = 'ik.pos.language';
 export const LanguageScope = createContext<{ id: string; languages?: PosLanguage[] }>({ id: '' });
@@ -33,7 +33,10 @@ export function useLanguage() {
   const enabled = scope.languages?.length ? scope.languages : DEFAULT_SETTINGS.languages;
   const storage = scope.id ? key + '.' + scope.id : key;
   const language = useSyncExternalStore(subscribe, () => terminalLanguage(scope.id, scope.languages));
-  const t = useCallback((tr: string, english: string, vars?: Vars) => format(translate(language, tr, english), vars), [language]);
+  // Sözlük sonradan inerse yazılar yenilenir.
+  const ready = useSyncExternalStore(onWords, wordsReady);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const t = useCallback((tr: string, english: string, vars?: Vars) => format(word(language, tr, english), vars), [language, ready]);
   return {
     language, enabled, en: language === 'en', t,
     tableState: (state: string, tr: string) => t(tr, ({ EMPTY: 'Free', OPEN: 'Open', WAITING: 'Waiting', DIRTY: 'Needs cleaning', BILL: 'Bill requested', PAYING: 'Paying' } as Record<string, string>)[state] ?? tr),

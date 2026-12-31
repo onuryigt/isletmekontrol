@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { afterEach, expect } from 'vitest';
 
 import { __resetLanguageSync } from '../components/shell/LanguageMenu';
 import { setLanguage } from '../i18n';
@@ -21,6 +21,9 @@ afterEach(async () => {
   __resetLanguageSync();
   await setLanguage('tr', { remember: false });
 });
+
+// Kasa parçaları tek başına denenirken de sözlük yüklüdür: gerçekte kasa sayfasıyla gelir.
+if (/[\\/]pages[\\/]pos[\\/]/.test(expect.getState().testPath ?? '')) await import('../pages/pos/terminalWords');
 
 // jsdom'da olmayan tarayıcı parçaları
 if (!window.matchMedia) {

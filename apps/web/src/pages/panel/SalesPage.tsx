@@ -31,9 +31,11 @@ import { fmtDate, fmtChange, fmtMoney, fmtMoneyCompact, fmtPct } from '../../lib
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
+import type { RevenueWhyScope } from '../../lib/revenueWhy';
 import { useAccess, useSession } from '../../lib/session';
 import { RegionBranchSelect } from './BranchFilter';
 import { Bar, HoursPanel, ProductDrawer, ReceiptsPanel, Row, SimpleTable, StaffPanel, TaxPanel, useBreakdown, useProductDetail } from './SalesInsights';
+import { RevenueWhyButton } from './RevenueWhyButton';
 import { SalesTargets } from './SalesTargets';
 import { SalesBudgets } from './SalesBudgets';
 import { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters } from './salesFilters';
@@ -219,7 +221,7 @@ export function SalesPage() {
       {!invalid && (summary.isPending || (isMixed && split.isPending)) && <Loading />}
       {data && (
         <>
-          <Kpis data={data} />
+          <Kpis data={data} scope={part ? undefined : { from: filters.from, to: filters.to, businessId: filters.businessId || undefined, branchId: filters.branchId || undefined }} />
           {filters.compare && data.compare === null && (
             <Alert severity="info" sx={{ mb: 2 }}>
               {translate('Para birimleri farklı olduğu için dönemler karşılaştırılmadı.')}
@@ -383,17 +385,20 @@ export function discountRate(t: { gross: number; discount: number }): number {
   return before ? Math.round((t.discount / before) * 1000) / 10 : 0;
 }
 
-function Kpis({ data }: { data: SalesSummary }) {
+function Kpis({ data, scope }: { data: SalesSummary; /** Tek para biriminde: farkın nedeni açılabilir. */ scope?: RevenueWhyScope }) {
   const t = data.totals;
   const c = data.compare;
   const cmpLabel = c ? `${c.kind === 'lastYear' ? translate('Geçen yıl') : translate('Önceki dönem')}: ${fmtDate(c.from)} – ${fmtDate(c.to)}` : undefined;
   const cmpNote = c ? (c.kind === 'lastYear' ? translate('geçen yıla göre') : translate('önceki döneme göre')) : '';
   return (
     <>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        {fmtDate(data.period.from)} – {fmtDate(data.period.to)}
-        {cmpLabel ? translate(' · karşılaştırma {cmpLabel}', { cmpLabel }) : ''}
-      </Typography>
+      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" columnGap={1} sx={{ mb: 1 }}>
+        <Typography variant="body2" color="text.secondary">
+          {fmtDate(data.period.from)} – {fmtDate(data.period.to)}
+          {cmpLabel ? translate(' · karşılaştırma {cmpLabel}', { cmpLabel }) : ''}
+        </Typography>
+        {scope && c && !!c.change.net && <RevenueWhyButton scope={scope} compare={c.kind} label={translate('Ciro neden değişti?')} sx={{ marginInlineStart: { xs: -1, sm: 0 } }} />}
+      </Stack>
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
           <StatTile

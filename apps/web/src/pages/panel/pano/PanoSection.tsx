@@ -25,7 +25,7 @@ import { type PanoFreshness, agoText, canCompareLabor, FRESHNESS_LABEL, type Fre
 import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
-import { DrawerPulse, MissingRecipes } from '../../pos/drawer/Panel';
+import { DrawerPulse, MissingRecipes } from '../../pos/drawer/DrawerPulse';
 import { BranchMoversCard } from './BranchMoversCard';
 import { PanoBreakdowns } from './PanoBreakdowns';
 import { BirthdaysCard, LeavesCard, LiveBadge, RecentEntriesCard, StockPulseRows } from './PanoPeopleCards';

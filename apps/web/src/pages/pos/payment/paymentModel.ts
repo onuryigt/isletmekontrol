@@ -13,7 +13,7 @@ import { posPhrase } from '../../../lib/posPhrases';
 import { methodKeys } from '../../../lib/posD1a';
 import { DEFAULT_SETTINGS, type PosSettingsValues } from '../../../lib/posFloor';
 import { errorCode, opsErrorText, type TerminalOps } from '../../../lib/posTicketOps';
-import { fillWords } from '../terminalWords';
+import { fillWords } from '../terminalDictionary';
 import { parseMoneyInput } from '../ticketModel';
 
 export type Method = SalePackage['paymentMethods'][number];

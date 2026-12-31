@@ -5,6 +5,7 @@
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { WhyDialog, WhyReason as Reason, WhyReasons, WhyRow as Row, WhySection } from '../../../../components/WhyDialog';
 import { t as translate, tx } from '../../../../i18n';
@@ -44,10 +45,12 @@ const PART = {
 };
 const KIND: Record<Kind, string> = { CASH: tx('Nakit'), CARD: tx('Kart'), MOBILE: tx('Mobil') };
 
+const gap = (n: number, currency: string) => (n === 0 ? translate('Fark yok') : translate(n < 0 ? tx('{miktar} eksik') : tx('{miktar} fazla'), { miktar: countMoney(Math.abs(n), currency) }));
+
 function Body({ w, currency, tz }: { w: TillWhy; currency: string; tz: string }) {
   const money = (n: number) => countMoney(n, currency);
   const signed = (n: number) => (n > 0 ? '+' : '') + money(n);
-  const short = (n: number) => (n === 0 ? translate('Fark yok') : translate(n < 0 ? tx('{miktar} eksik') : tx('{miktar} fazla'), { miktar: money(Math.abs(n)) }));
+  const short = (n: number) => gap(n, currency);
   const at = (d: string) => localInput(d, tz).replace('T', ' ');
   const expense = (e: TillWhy['late']['items'][number]) => <Row key={e.id} label={e.description || translate('Kasadan gider')} note={translate('{kisi}, {zaman} yazdı', { kisi: e.createdByName, zaman: at(e.createdAt) })} value={money(-e.amount)} />;
   const { diff, hints } = w;
@@ -115,7 +118,8 @@ function TillWhyDialog({ branchId, sessionId, currency, tz, onClose }: { branchI
   const { api, accountId } = useSession();
   const why = useQuery({ queryKey: ['pos-kasa-neden', accountId, branchId, sessionId], queryFn: () => api.get<TillWhy>(`/pos-admin/drawers/${branchId}/sessions/${sessionId}/why`) });
   return (
-    <WhyDialog title={translate('Kasa farkı nereden geldi?')} error={why.error} retry={() => void why.refetch()} onClose={onClose}>
+    <WhyDialog title={translate('Kasa farkı nereden geldi?')} error={why.error} retry={() => void why.refetch()} onClose={onClose}
+      task={why.data && { branchId, title: translate('Kasa farkını araştır'), description: [localInput(why.data.closedAt, tz).replace('T', ' '), why.data.cashier, ...(['cash', 'card', 'mobile'] as const).filter((k) => why.data.diff[k]).map((k) => `${translate(KIND[k === 'cash' ? 'CASH' : k === 'card' ? 'CARD' : 'MOBILE'])}: ${gap(why.data.diff[k], currency)}`)].join(' · ') }}>
       {why.data && <Body w={why.data} currency={currency} tz={tz} />}
     </WhyDialog>
   );
@@ -130,4 +134,12 @@ export function TillWhyButton(props: { branchId: string; sessionId: string; curr
     <Button sx={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => setOpen(true)}>{translate('Fark nereden geldi?')}</Button>
     {open && <TillWhyDialog {...rest} onClose={() => setOpen(false)} />}
   </>;
+}
+
+/** Ana sayfadaki satırdan gelince (`?fark=`) pencere kendiliğinden açılır; o günün listesi beklenmez. */
+export function TillWhyFromLink(props: { branchId: string; currency: string; tz: string }) {
+  const [params, setParams] = useSearchParams();
+  const sessionId = params.get('fark');
+  if (!sessionId) return null;
+  return <TillWhyDialog {...props} sessionId={sessionId} onClose={() => setParams((p) => { p.delete('fark'); return p; }, { replace: true })} />;
 }

@@ -4,7 +4,7 @@
  * hata → yeniden gönder / bekle / PIN iste / çakışma (neden ve seçenekler).
  */
 import { isMoneyCommand } from './moneyOps';
-import { fillWords } from '../terminalWords';
+import { fillWords } from '../terminalDictionary';
 import type { Ticket, TicketCommand, TicketLine } from '../../../lib/pos';
 import type { TicketLock } from '../../../lib/posFloor';
 import type { LineBase, OutboxEntry } from './outbox';

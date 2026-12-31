@@ -37,7 +37,7 @@ import { waitingPiece, WAITING_PIECE_TEXT } from './offline/moneyAccess';
 import type { LocalTicket } from './offline/runtime';
 import { amountsOf } from './payment/paymentModel';
 import { newOpId, type PosApi } from './posApi';
-import { fillWords } from './terminalWords';
+import { fillWords } from './terminalDictionary';
 import { applyOptimistic, type PendingOp, type TicketView } from './ticketModel';
 
 type PayCommand = Extract<TicketCommand, { type: 'PAY' }>;

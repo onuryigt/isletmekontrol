@@ -1,7 +1,8 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 
-import type { MyAccess } from '../../../../api/types';
+import type { AttentionItem, MyAccess } from '../../../../api/types';
+import { attentionText } from '../../../../lib/attention';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../../../test/fakeApi';
 import { renderApp } from '../../../../test/render';
 
@@ -22,10 +23,10 @@ const why = {
   history: [{ sessionId: 's0', closedAt: '2026-01-01T20:00:00Z', cashier: 'Veli', diff: 0 }],
 };
 
-async function open(sessions: object[], body: object = why) {
+async function open(sessions: object[], body: object = why, query = '') {
   const access = { ...ownerAccess(), modules: { POS: true } } as MyAccess;
   access.permissions = { ...access.permissions, POS_MANAGE: 'ACCOUNT', POS_REPORTS_VIEW: 'ACCOUNT' };
-  renderApp('/panel/satis-ekrani/kasa', { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /pos-admin/drawers': () => [pulse],
+  renderApp('/panel/satis-ekrani/kasa' + query, { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /pos-admin/drawers': () => [pulse],
     ['GET /pos-admin/drawers/' + BRANCH_ID]: { stats, issues: [], manage: true, timeline: [], sessions },
     [`GET /pos-admin/drawers/${BRANCH_ID}/sessions/s1/why`]: body } });
   await screen.findByText('Kuralları kaydet', {}, { timeout: 30_000 });
@@ -47,6 +48,10 @@ it('farkı olan kasada tek düğmeyle hesabı, farkın çıktığı aralığı v
   expect(box.getByText('Bakılacak ödeme: adisyon #41, Nakit, ₺120,00, 2026-01-02 18:00 (Ayşe).')).toBeVisible();
   expect(box.getByText(/Önceki kapanışta ₺500,00 bırakılmış, kasa ₺550,00 ile açılmış.*₺40,00/)).toBeVisible();
   expect(box.getByRole('region', { name: 'Bu kasanın önceki kapanışları' })).toHaveTextContent('Fark yok');
+  fireEvent.click(box.getByRole('button', { name: 'Görev ver' }));
+  const task = within(await screen.findByRole('dialog', { name: 'Görev ver' }));
+  expect(task.getByRole('textbox', { name: /Başlık/ })).toHaveValue('Kasa farkını araştır');
+  expect(task.getByRole('textbox', { name: /Açıklama/ })).toHaveValue('2026-01-02 23:00 · Ayşe · Nakit: ₺120,00 eksik · Kart: ₺120,00 fazla');
 });
 
 it('kayıtlarda neden bulunamazsa bunu açıkça söyler', async () => {
@@ -55,6 +60,25 @@ it('kayıtlarda neden bulunamazsa bunu açıkça söyler', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Fark nereden geldi?' }));
   expect(await screen.findByText(/Kayıtlarda bu farkı açıklayan bir şey bulunamadı/)).toBeVisible();
   expect(screen.queryByText('Fark ne zaman çıktı')).toBeNull();
+});
+
+it('ana sayfadan gelince o günün listesinde olmasa da pencere açılır, kapatınca bir daha açılmaz', async () => {
+  await open([], why, `?sube=${BRANCH_ID}&fark=s1`);
+  const box = within(await screen.findByRole('dialog', { name: 'Kasa farkı nereden geldi?' }));
+  expect(await box.findByText('Nakit: ₺120,00 eksik')).toBeVisible();
+  fireEvent.click(box.getByRole('button', { name: 'Kapat' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('ana sayfa satırı kimin ne kadar farkla kapattığını yazar; eski sunucuda genel cümle kalır', () => {
+  const now = new Date(2026, 0, 3, 9);
+  const text = (data: AttentionItem['data']) => attentionText({ kind: 'POS_CASH_DIFF', data } as AttentionItem, now).text;
+  const closedAt = new Date(2026, 0, 3, 1, 30).toISOString();
+  expect(text({ count: 1, cashier: 'Ayşe', cash: -12_050, closedAt })).toBe('Ayşe kasayı ₺120,50 eksikle kapattı (01:30)');
+  expect(text({ count: 3, cashier: 'Ayşe', cash: 500, closedAt })).toBe('Ayşe kasayı ₺5,00 fazlayla kapattı (01:30), farklı kapanan 2 kasa daha var');
+  expect(text({ count: 1, cashier: 'Ayşe', cash: -100, other: -50_000, closedAt })).toBe('Ayşe kasayı farkla kapattı: nakit -₺1,00, diğer ödemeler -₺500,00 (01:30)');
+  expect(text({ count: 1, cashier: 'Ayşe', cash: 0, closedAt })).toBe('Kapanışta ödeme yöntemi veya tutar farkı var');
+  expect(text({ count: 0, minutes: 60, ratio: 0 })).toBe('Kapanışta ödeme yöntemi veya tutar farkı var');
 });
 
 it('kasası yazılmamış gideri ayrı gösterir, açıklanamayandan düşmez', async () => {

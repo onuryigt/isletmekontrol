@@ -556,6 +556,16 @@ describe('envanter sayımı', () => {
     expect(last()).toMatchObject({ productId: 'p-sut', from: '2026-12-01' });
   });
 
+  it('adresteki bozuk yazılma anı yok sayılır, sayfa açılır', async () => {
+    const { api } = renderApp(`/panel/stok/hareketler?bas=2026-12-01&bit=2026-12-12&yazbas=bozuk&yazbit=2026-12-13T12:00:00Z`, { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()), 'GET /stock/movements': { from: '2026-12-01', to: '2026-12-12', page: 1, pageSize: 50, count: 0, items: [], byType: [], types: [] },
+    } });
+    expect(await screen.findByText(/^Yazılma: .* ve öncesi$/)).toBeVisible();
+    const last = Object.fromEntries(api.find('GET', '/stock/movements').at(-1)!.query);
+    expect(last).toMatchObject({ writtenTo: '2026-12-13T12:00:00Z' });
+    expect(last).not.toHaveProperty('writtenFrom');
+  });
+
   it('adresten açılan farkta sonradan yazılan kayıt ve olası nedenler görünür', async () => {
     whyPage(why({ status: 'APPROVED', late: { quantity: -3, items: [move({ quantity: -3 })] }, unexplained: 2 }, {
       equal: [move()], otherWarehouses: [{ countId: 'c-9', warehouseName: 'Soğuk oda', countDate: '2026-12-13', diff: -2 }],

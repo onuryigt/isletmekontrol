@@ -11,6 +11,7 @@ import { type FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../components/common';
+import { QuickTaskButton, QuickTaskDialog, type QuickTaskProps } from '../../components/QuickTask';
 import { t } from '../../i18n';
 import { fmtDateTime } from '../../lib/format';
 import { useAccountMutation, useAccountQuery } from '../../lib/queries';
@@ -74,6 +75,12 @@ function Board({ wide = false }: { wide?: boolean }) {
   });
   const done = useAccountMutation((x, v: { id: string; done: boolean }) => x.post(`${PATH}/items/${v.id}/done`, { done: v.done }), [LIST, SUMMARY]);
   const [writing, setWriting] = useState(false);
+  const [task, setTask] = useState<QuickTaskProps | null>(null);
+  const taskOf = (i: HandoverPage['open'][number]): QuickTaskProps => ({
+    branchId, title: i.text, about: i.text, urgent: i.urgent,
+    description: t('Devir notundan: {bilgi}', { bilgi: [i.fromName, fmtDateTime(i.since)].filter(Boolean).join(' · ') }),
+    after: { label: t('Devir listesinden düşür'), run: () => done.mutateAsync({ id: i.id, done: true }) },
+  });
   const manyBusinesses = new Set(branches?.map((b) => b.businessName)).size > 1;
 
   if (known.error && !known.data) return <ErrorAlert error={known.error} onRetry={() => void known.refetch()} />;
@@ -84,6 +91,7 @@ function Board({ wide = false }: { wide?: boolean }) {
   const rows = list.data?.pages.flatMap((p) => p.handovers) ?? [];
   return (
     <Stack spacing={2}>
+      {task && <QuickTaskDialog {...task} onClose={() => setTask(null)} />}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' } }}>
         {branches.length > 1 && (
           <TextField select label={t('Şube')} value={branchId} onChange={(e) => { setChosen(e.target.value); setWriting(false); }} sx={{ width: { xs: '100%', sm: 320 }, minWidth: 0 }}>
@@ -116,6 +124,7 @@ function Board({ wide = false }: { wide?: boolean }) {
                       <Box sx={{ flex: 1, minWidth: 0, py: 1.25 }}>
                         <Typography sx={wrap}>{i.text}</Typography>
                         <Typography variant="body2" color="text.secondary">{[i.fromName, fmtDateTime(i.since)].filter(Boolean).join(' · ')}</Typography>
+                        <QuickTaskButton {...taskOf(i)} onOpen={() => setTask(taskOf(i))} />
                       </Box>
                       {i.urgent && <Box sx={{ py: 1.25 }}><Urgent /></Box>}
                     </ListItem>
