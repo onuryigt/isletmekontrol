@@ -203,3 +203,13 @@ describe('satış ekranındaki özel ödeme düğmeleri', () => {
     expect(find()).toBeNull();
   });
 });
+
+it.each([
+  [{ kind: 'MISSING', type: 'POINTS', amount: 4000 }, 'Puan için ₺40,00 eksik'],
+  [{ kind: 'LEFT', stamps: 0 }, 'Bu alışverişle hediye kazanıyor'],
+] as const)('sadakat bilgisi düğme değildir (%o)', (nextReward, text) => {
+  render(<TicketPanel ticket={ticket} methods={methods} selectedLineId={null} onSelectLine={vi.fn()} onQuantity={vi.fn()} onRemove={vi.fn()} onPay={vi.fn()} onPayScreen={vi.fn()}
+    onCloseTicket={vi.fn()} onCustomer={vi.fn()} onSend={vi.fn()} onHold={vi.fn()} onClear={vi.fn()} busy={false} nextReward={nextReward} />);
+  expect(screen.getByText(text)).toBeVisible();
+  expect(screen.queryByRole('button', { name: text })).toBeNull();
+});

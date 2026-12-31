@@ -1,7 +1,7 @@
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import { PaidOpenWarning } from './PaidOpenWarning';
-import type { Reward } from './rewardHint';
+import type { NextReward, Reward } from './rewardHint';
 import { terminalDuration, useLanguage } from './terminalLanguage';
 import ReplayIcon from '@mui/icons-material/Replay';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
@@ -116,7 +116,7 @@ export function TicketPanel({
   onCloseTicket,
   timeZone, currency, orderType, onSplit,
   onPromotions,
-  pendingLines, payButtons, onPayButton, suggestions, onSuggest, reward, onReward, round, onRepeatRound, usual, onUsual,
+  pendingLines, payButtons, onPayButton, suggestions, onSuggest, reward, nextReward, onReward, round, onRepeatRound, usual, onUsual,
 }: {
   awaitingPrices?: boolean;
   ticket: TicketView | null;
@@ -142,6 +142,8 @@ export function TicketPanel({
   suggestions?: SaleItem[];
   /** Müşterinin bu adisyonda kullanabileceği sadakat hakkı; dokununca sadakat penceresi açılır. */
   reward?: Reward | null;
+  /** Bu alışverişin kazandıracağı ya da eksik kalan tutar. */
+  nextReward?: NextReward | null;
   onReward?(): void;
   /** Son gönderilen siparişin özeti; doluysa "Bir tur daha" çıkar. */
   round?: string | null;
@@ -266,6 +268,11 @@ export function TicketPanel({
   const settled = !unverified && !!ticket && ticket.status === 'OPEN' && hasLines && remaining === 0 && (partlyPaid || (total === 0 && typeof ticket.remaining === 'number'));
   const offer = reward && onReward ? reward.name ? t('Sadakat: {item} hediye', 'Loyalty: {item} free', { item: reward.name })
     : t('Sadakat: {amount} kullanabilir', 'Loyalty: {amount} available', { amount: fmtMoney(reward.amount, currency) }) : null;
+  const next = !nextReward ? null
+    : nextReward.kind === 'MISSING' ? nextReward.type === 'STAMP' ? t('Damga için {amount} eksik', '{amount} more for a stamp', { amount: fmtMoney(nextReward.amount, currency) })
+      : t('Puan için {amount} eksik', '{amount} more to earn points', { amount: fmtMoney(nextReward.amount, currency) })
+    : nextReward.stamps ? t('Hediyeye {n} damga kalacak', 'After this sale, {n} more to the gift', { n: nextReward.stamps })
+    : t('Bu alışverişle hediye kazanıyor', 'Earns a gift with this sale');
   const suggest = suggestions?.length ? onSuggest : undefined;
   const listRef = useRef<HTMLUListElement>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
@@ -447,12 +454,13 @@ export function TicketPanel({
 
       </Box>
       {/* Adisyonla ödeme arasında durur: ürün ızgarası da ödeme düğmeleri de yerinden oynamaz. */}
-      {(offer || !!suggest) && !locked && !settled && <Stack direction="row" alignItems="center" gap={0.75}
-        sx={{ flexShrink: 0, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 0.75, borderTop: `1px solid ${ds.line}`, overflowX: 'auto' }}>
+      {(offer || next || !!suggest) && !locked && !settled && <Stack direction="row" alignItems="center" gap={0.75}
+        sx={{ flexShrink: 0, minHeight: 57, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 0.75, borderTop: `1px solid ${ds.line}`, overflowX: 'auto' }}>
         {offer && <Button variant="outlined" color="inherit" disabled={busy} onClick={onReward}
           sx={{ minHeight: 44, px: 1.5, flexShrink: 0, maxWidth: '85%', borderColor: ds.line2, fontWeight: 600, fontSize: 14, lineHeight: 1.2, ...ring }}>
           <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{offer}</Box>
         </Button>}
+        {next && <Box component="span" sx={{ flex: '0 1 auto', minWidth: 112, fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}>{next}</Box>}
         {suggest && <Box role="group" aria-label={t('Yanında önerilenler', 'Goes well with')} sx={{ display: 'contents' }}>
           {suggestions!.map(item => <Button key={item.id} color="inherit" disabled={busy} onClick={() => suggest(item)}
             aria-label={t('{item} ekle, {price}', 'Add {item}, {price}', { item: item.name, price: fmtMoney(item.price, currency) })}

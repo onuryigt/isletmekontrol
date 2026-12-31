@@ -1762,4 +1762,21 @@ describe('müşterinin sadakat hakkı', () => {
     expect(await screen.findByRole('dialog', { name: 'Sadakat puanıyla öde' })).toBeVisible();
     expect(api.find('POST', '/pos/tickets/t1/payments')).toHaveLength(0);
   });
+
+  it('hakkı yokken bu alışverişin ne kazandıracağı yazar; ürün eklenince yenilenir', async () => {
+    const s = server();
+    s.routes['GET /pos/menu/terminal'] = pkgOf([...METHODS, { id: 'pm-puan', kind: 'LOYALTY', name: 'Puan' }]);
+    const opened = s.routes['POST /pos/tickets'] as () => object;
+    s.routes['POST /pos/tickets'] = () => { opened(); s.ticket!.customerLabel = 'Örnek Üye'; return { ticket: s.ticket, duplicate: false }; };
+    let earn: object = { type: 'STAMP', points: 0, missing: 1000 };
+    s.routes['GET /pos/tickets/t1/loyalty'] = () => ({ ticketId: 't1', canPay: false, suggestedAmount: 0, remaining: 1500, member: { balance: 8 }, earn });
+    renderPos(s.routes);
+    const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+    await userEvent.click(tea);
+    expect(await screen.findByText('Damga için ₺10,00 eksik', {}, { timeout: 4000 })).toBeVisible();
+    earn = { type: 'STAMP', points: 1, left: 1 };
+    await userEvent.click(tea);
+    expect(await screen.findByText('Hediyeye 1 damga kalacak', {}, { timeout: 4000 })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Sadakat:/ })).toBeNull();
+  });
 });

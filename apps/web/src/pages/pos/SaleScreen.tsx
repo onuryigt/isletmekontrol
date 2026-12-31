@@ -1062,7 +1062,7 @@ export function SaleScreen({
   const usualItems = useUsual(api, online && !readOnly && ticket.server?.status === 'OPEN' && !ticket.server.localOnly && ticket.server.customerLabel && !lines.some((l) => l.sent || l.sentAt) ? ticket.server : null, customerSaved);
   const usual = usualRounds(usualItems, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden);
   // Puanı bu adisyonda kullanıldıysa yeniden hatırlatılmaz.
-  const reward = useReward(api, loyalty && online && !readOnly && !ticket.queued && ticket.server?.customerLabel && !ticket.server.localOnly &&
+  const { reward, next: nextReward } = useReward(api, loyalty && online && !readOnly && !ticket.queued && ticket.server?.customerLabel && !ticket.server.localOnly &&
     !ticket.server.payments.some((p) => p.kind === 'LOYALTY' && p.status === 'SUCCESS') ? ticket.server : null, customerSaved);
   const repeating = useRef(false);
   const repeatRound = async (round: Round | null | undefined) => {
@@ -2421,7 +2421,7 @@ export function SaleScreen({
           onPay={quickPay}
           suggestions={suggestions}
           onSuggest={addItem}
-          reward={reward}
+          reward={reward} nextReward={nextReward}
           onReward={openLoyalty}
           round={round?.text}
           onRepeatRound={() => void repeatRound(round)}
