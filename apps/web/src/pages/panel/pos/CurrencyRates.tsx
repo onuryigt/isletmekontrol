@@ -104,7 +104,9 @@ function Editor({ businessId, name, close }: { businessId: string; name: string;
   const change = (code: string, next: Partial<Draft>) => set(rows.map(r => (r.code === code ? { ...r, ...next } : r)));
   const fromBank = () => bank.mutate(undefined, { onSuccess: sheet => set(now => (now ?? base).map(r => {
     const daily = sheet.rates.find(b => b.code === r.code)?.rate;
-    return daily && r.margin === null ? { ...r, value: shown(daily) } : r;
+    // Kuru beklerken elle yazılan rakam bültenle değiştirilmez.
+    const typed = !!r.value && r.value !== rows.find(x => x.code === r.code)?.value;
+    return daily && r.margin === null && !typed ? { ...r, value: shown(daily) } : r;
   })) });
   const reset = () => { confirm(false); set(undefined); save.reset(); reload(generation + 1); };
 
@@ -144,7 +146,7 @@ function Editor({ businessId, name, close }: { businessId: string; name: string;
                     onChange={e => change(row.code, { value: e.target.value })} />
                   <Button color="error" aria-label={row.code + ' ' + t('kapat')} onClick={() => set(rows.filter(r => r !== row))}>{t('Kapat')}</Button>
                 </Stack> : old && <Typography>1 {row.code} = {fmtNumber(old.rate, 6)} {data.currency}</Typography>}
-                {editable && auto && <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
+                {editable && auto && <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} mt={1}>
                   <FormControlLabel label={t('Kendiliğinden güncellensin')} control={<Switch checked={row.margin !== null}
                     slotProps={{ input: { 'aria-label': t('{kod} kendiliğinden güncellensin', { kod: row.code }) } }}
                     onChange={e => { change(row.code, { margin: e.target.checked ? '0' : null }); if (e.target.checked && !bank.data) bank.mutate(undefined); }} />} />

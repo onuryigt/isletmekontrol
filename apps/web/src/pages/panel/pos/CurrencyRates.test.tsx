@@ -201,3 +201,15 @@ it('kur beklenirken yazılan değişiklik yanıt gelince silinmez', async () => 
   expect(dlg.getByRole('textbox', { name: 'GBP' })).toHaveValue('50');
   expect(dlg.queryByRole('textbox', { name: 'USD' })).toBeNull();
 });
+it('kur beklenirken elle yazılan rakam bültenle değişmez; dokunulmayan ve boş eklenen döviz bülteni alır', async () => {
+  let go: (() => void) | undefined;
+  const { dlg } = await openAuto(auto, () => new Promise((r) => { go = () => r({ ...bank, rates: [...bank.rates.filter((b) => b.code !== 'GBP'), { code: 'GBP', rate: 57 }] }); }));
+  const value = (code: string) => dlg.getByRole('textbox', { name: code });
+  fireEvent.click(dlg.getByRole('button', { name: 'Merkez Bankası kurunu getir' }));
+  fireEvent.change(value('EUR'), { target: { value: '43,5' } });
+  fireEvent.click(dlg.getByRole('button', { name: 'GBP ekle' }));
+  await waitFor(() => expect(go).toBeDefined());
+  go!();
+  await waitFor(() => expect(value('GBP')).toHaveValue('57'));
+  expect(value('EUR')).toHaveValue('43,5');
+});
