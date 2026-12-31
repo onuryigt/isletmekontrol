@@ -151,8 +151,16 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
         action: t('Reçeteleri aç'),
       };
     }
-    case 'POS_CASH_DIFF':
-      return { text: t('Kapanışta ödeme yöntemi veya tutar farkı var'), action: t('Kasa farkına bak') };
+    case 'POS_CASH_DIFF': {
+      const cash = num(d.cash);
+      const who = str(d.cashier);
+      const at = str(d.closedAt);
+      const more = num(d.count) - 1;
+      const what = cash && who && at
+        ? t(cash < 0 ? tx('{kisi} kasayı {tutar} eksikle kapattı ({zaman})') : tx('{kisi} kasayı {tutar} fazlayla kapattı ({zaman})'), { kisi: who, tutar: fmtMoney(Math.abs(cash)), zaman: whenOf(at, now) })
+        : t('Kapanışta ödeme yöntemi veya tutar farkı var');
+      return { text: more > 0 ? t('{ilk}, farklı kapanan {n} kasa daha var', { ilk: what, n: more }) : what, action: t('Kasa farkına bak') };
+    }
     case 'POS_STALE': {
       const name = str(d.sourceName) ?? t('Bir kasa kaynağı');
       const mins = typeof d.minutesSince === 'number' ? d.minutesSince : null;

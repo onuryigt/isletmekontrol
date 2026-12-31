@@ -5,6 +5,7 @@
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { WhyDialog, WhyReason as Reason, WhyReasons, WhyRow as Row, WhySection } from '../../../../components/WhyDialog';
 import { t as translate, tx } from '../../../../i18n';
@@ -124,4 +125,12 @@ export function TillWhyButton(props: { branchId: string; sessionId: string; curr
     <Button sx={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => setOpen(true)}>{translate('Fark nereden geldi?')}</Button>
     {open && <TillWhyDialog {...rest} onClose={() => setOpen(false)} />}
   </>;
+}
+
+/** Ana sayfadaki satırdan gelince (`?fark=`) pencere kendiliğinden açılır; o günün listesi beklenmez. */
+export function TillWhyFromLink(props: { branchId: string; currency: string; tz: string }) {
+  const [params, setParams] = useSearchParams();
+  const sessionId = params.get('fark');
+  if (!sessionId) return null;
+  return <TillWhyDialog {...props} sessionId={sessionId} onClose={() => setParams((p) => { p.delete('fark'); return p; }, { replace: true })} />;
 }

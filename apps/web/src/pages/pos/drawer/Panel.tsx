@@ -17,7 +17,7 @@ import { OpenList, Report, Result, wrap } from './Report';
 import { OpeningDifference } from './CountSummary';
 import { ReopenedDays } from './ReopenedDays';
 import { DrawerHistory } from './DrawerHistory';
-import { TillWhyButton } from '../../panel/pos/cash/TillWhy';
+import { TillWhyButton, TillWhyFromLink } from '../../panel/pos/cash/TillWhy';
 import { TillsSection } from '../../panel/pos/TillsSection';
 import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
 
@@ -187,6 +187,7 @@ export default function DrawerPanel() {
       {panel.error && <ErrorAlert error={panel.error}/>}
       {data && <>
         <Typography variant="h6" data-tour="f-kasa-z-kayitlar">{translate('Kasa açılışları ve Z kayıtları')}</Typography>
+        <TillWhyFromLink branchId={item.branchId} currency={data.stats.currency ?? ''} tz={data.stats.timezone}/>
         <ReopenedDays days={data.days} timezone={data.stats.timezone}/>
         {!data.sessions.length && <Alert severity="info">{translate('Bu aralıkta kasa açılmamış.')}</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>

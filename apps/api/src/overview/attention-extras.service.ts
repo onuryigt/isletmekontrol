@@ -9,7 +9,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { businessToday, visibleBranches } from '../finance/finance-common';
 import { period, warnings } from '../pos/drawer/report';
 import { Access } from '../access/access';
-import { PrismaService } from '../db/prisma.service';
+import { addDays } from '../common/clock';
+import { PrismaService, type Tx } from '../db/prisma.service';
 import { InvoicesService } from '../finance/invoices.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
 import { openCancellations } from '../sales/sale-alerts.service';
@@ -20,6 +21,22 @@ import { longOpenReceipts, treatReceipts } from './attention-receipts';
 import { freshnessOf } from './period-range';
 
 const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'];
+
+/**
+ * Farkla kapanan kasalar. Gece kapanan kasa yeni iş günü başlayınca listeden düşmesin diye
+ * bir önceki iş günü de sayılır. Bağlantı en büyük farkı açar.
+ */
+async function tillGap(tx: Tx, branchId: string, day: string) {
+  const rows = await tx.posDrawerSession.findMany({
+    where: { branchId, businessDate: { gte: new Date(addDays(day, -1)), lte: new Date(day) }, closedAt: { not: null } },
+    orderBy: { closedAt: 'desc' }, select: { id: true, cashier: true, closedAt: true, snapshot: true },
+  });
+  const size = (d: Record<string, number>) => Math.max(...Object.values(d).map(Math.abs));
+  const gaps = rows.flatMap((r) => { const diff = (r.snapshot as { diff?: Record<string, number> } | null)?.diff; return diff && size(diff) ? [{ ...r, diff }] : []; });
+  if (!gaps.length) return null;
+  const top = gaps.reduce((a, b) => (size(b.diff) > size(a.diff) ? b : a));
+  return { sessionId: top.id, at: gaps[0].closedAt!.toISOString(), data: { count: gaps.length, cashier: top.cashier, cash: top.diff.cash ?? 0, closedAt: top.closedAt!.toISOString() } };
+}
 
 @Injectable()
 export class AttentionExtrasService {
@@ -41,8 +58,11 @@ export class AttentionExtrasService {
         const p = await period(tx, b, now);
         const w = await warnings(tx, p, now);
         const canOpen = access.coversBranch('SALES_VIEW', b);
-        for (const kind of w.alerts) out.push({
-          id: kind + ':' + b.id, kind, severity: kind === 'POS_CASH_DIFF' ? 'critical' : 'warning',
+        const gap = await tillGap(tx, b.id, p.day);
+        if (gap) out.push({ id: 'POS_CASH_DIFF:' + b.id, kind: 'POS_CASH_DIFF', severity: 'critical', branchId: b.id, branchName: b.name,
+          at: gap.at, link: `/panel/satis-ekrani/kasa?sube=${b.id}&fark=${gap.sessionId}`, data: gap.data });
+        for (const kind of w.alerts) if (kind !== 'POS_CASH_DIFF') out.push({
+          id: kind + ':' + b.id, kind, severity: 'warning',
           branchId: b.id, branchName: b.name, at: now.toISOString(), link: '/panel/satis-ekrani/kasa?sube=' + b.id,
           data: kind === 'POS_TILL_OPEN' ? { count: w.late.length, names: w.late.map(l => l.name).join(', '), hours: Math.floor(Math.max(...w.late.map(l => l.minutes)) / 60) }
             : kind === 'POS_TILL_CASH' ? { amount: w.tillCash?.cash ?? null, limit: w.tillCash?.limit ?? null }

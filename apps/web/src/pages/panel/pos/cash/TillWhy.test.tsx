@@ -1,7 +1,8 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 
-import type { MyAccess } from '../../../../api/types';
+import type { AttentionItem, MyAccess } from '../../../../api/types';
+import { attentionText } from '../../../../lib/attention';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../../../test/fakeApi';
 import { renderApp } from '../../../../test/render';
 
@@ -22,10 +23,10 @@ const why = {
   history: [{ sessionId: 's0', closedAt: '2026-01-01T20:00:00Z', cashier: 'Veli', diff: 0 }],
 };
 
-async function open(sessions: object[], body: object = why) {
+async function open(sessions: object[], body: object = why, query = '') {
   const access = { ...ownerAccess(), modules: { POS: true } } as MyAccess;
   access.permissions = { ...access.permissions, POS_MANAGE: 'ACCOUNT', POS_REPORTS_VIEW: 'ACCOUNT' };
-  renderApp('/panel/satis-ekrani/kasa', { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /pos-admin/drawers': () => [pulse],
+  renderApp('/panel/satis-ekrani/kasa' + query, { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /pos-admin/drawers': () => [pulse],
     ['GET /pos-admin/drawers/' + BRANCH_ID]: { stats, issues: [], manage: true, timeline: [], sessions },
     [`GET /pos-admin/drawers/${BRANCH_ID}/sessions/s1/why`]: body } });
   await screen.findByText('Kuralları kaydet', {}, { timeout: 30_000 });
@@ -59,4 +60,22 @@ it('kayıtlarda neden bulunamazsa bunu açıkça söyler', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Fark nereden geldi?' }));
   expect(await screen.findByText(/Kayıtlarda bu farkı açıklayan bir şey bulunamadı/)).toBeVisible();
   expect(screen.queryByText('Fark ne zaman çıktı')).toBeNull();
+});
+
+it('ana sayfadan gelince o günün listesinde olmasa da pencere açılır, kapatınca bir daha açılmaz', async () => {
+  await open([], why, `?sube=${BRANCH_ID}&fark=s1`);
+  const box = within(await screen.findByRole('dialog', { name: 'Kasa farkı nereden geldi?' }));
+  expect(await box.findByText('Nakit: ₺120,00 eksik')).toBeVisible();
+  fireEvent.click(box.getByRole('button', { name: 'Kapat' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('ana sayfa satırı kimin ne kadar farkla kapattığını yazar; eski sunucuda genel cümle kalır', () => {
+  const now = new Date(2026, 0, 3, 9);
+  const text = (data: AttentionItem['data']) => attentionText({ kind: 'POS_CASH_DIFF', data } as AttentionItem, now).text;
+  const closedAt = new Date(2026, 0, 3, 1, 30).toISOString();
+  expect(text({ count: 1, cashier: 'Ayşe', cash: -12_050, closedAt })).toBe('Ayşe kasayı ₺120,50 eksikle kapattı (01:30)');
+  expect(text({ count: 3, cashier: 'Ayşe', cash: 500, closedAt })).toBe('Ayşe kasayı ₺5,00 fazlayla kapattı (01:30), farklı kapanan 2 kasa daha var');
+  expect(text({ count: 1, cashier: 'Ayşe', cash: 0, closedAt })).toBe('Kapanışta ödeme yöntemi veya tutar farkı var');
+  expect(text({ count: 0, minutes: 60, ratio: 0 })).toBe('Kapanışta ödeme yöntemi veya tutar farkı var');
 });

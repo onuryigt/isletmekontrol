@@ -73,6 +73,20 @@ describe('kasa farkının nedeni', () => {
     expect(sum(w)).toBe(w.expected);
   });
 
+  it('ana sayfa en büyük farkı kasiyeriyle yazar; önceki iş gününün farkı durur, daha eskisi düşer', async () => {
+    const row = async () => (await owner().get('/overview/today').expect(200)).body.attention.items.find((i: { kind: string }) => i.kind === 'POS_CASH_DIFF');
+    const sessions = (await k.db.query(`SELECT id, cashier, (snapshot->'diff'->>'cash')::int cash FROM pos_drawer_sessions WHERE branch_id = $1`, [k.A.branchId])).rows as { id: string; cashier: string; cash: number }[];
+    const top = sessions.reduce((a, b) => (Math.abs(b.cash) > Math.abs(a.cash) ? b : a));
+    const expected = { severity: 'critical', link: `/panel/satis-ekrani/kasa?sube=${k.A.branchId}&fark=${top.id}`, data: { count: 3, cashier: top.cashier, cash: top.cash } };
+    expect(await row()).toMatchObject(expected);
+    const shift = (n: number) => k.db.query('UPDATE pos_drawer_sessions SET business_date = business_date - $2::int WHERE branch_id = $1', [k.A.branchId, n]);
+    await shift(1);
+    expect(await row()).toMatchObject(expected);
+    await shift(1);
+    expect(await row()).toBeUndefined();
+    await shift(-2);
+  });
+
   it('rapor yetkisi olmayan ve başka hesap göremez', async () => {
     await k.kit.api(k.cashier as never, k.A).get(`${panel}/sessions/${first}/why`).expect(403);
     const B = await signup(k.app, 'Yabancı');
