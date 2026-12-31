@@ -1,6 +1,6 @@
 import { matchTool, reportText, toolMeta } from './catalog';
 import { PeriodSpec } from './period';
-import { reportPeriodOf } from './report-questions';
+import { asksWhy, reportPeriodOf } from './report-questions';
 
 const NAMES = ['Merkez', 'Kadıköy', 'Lezzet Dünyası'];
 /** Aracın sorudan okuduğu dönem; "bugün" yazılmasa da bugündür. */
@@ -90,6 +90,34 @@ describe('ciro soruları', () => {
     none(['Bostancı bu ay ciro', "Bostancı'da bugün ciro", 'Bostancı dün ne kadar sattı', 'Bostancı bu ay en çok satan', 'Kadıköy bu ay ne sattı'], NAMES);
     // Ciro değil, dönemin en çok satan ürünü soruluyor.
     expect(matchTool('Kadıköy bu ay en çok satan', NAMES)).toBe('top_products');
+  });
+
+  it('ciro farkının nedeni kendi aracından yanıtlanır', () => {
+    for (const [q, spec] of [
+      ['Ciro neden düştü?', { kind: 'days', n: 7 }], ['satışlar neden düştü', { kind: 'days', n: 7 }], ['Cirom niye azaldı', { kind: 'days', n: 7 }], ['ciro düşüşünün sebebi ne', { kind: 'days', n: 7 }], ['neden az sattık', { kind: 'days', n: 7 }],
+      ['Bugün ciro neden düşük?', { kind: 'today' }], ['bugün satışlar geçen haftaya göre neden az', { kind: 'today' }], ['Dün ciro neden düştü', { kind: 'yesterday' }], ['bu hafta satışlar neden arttı', { kind: 'week' }],
+      ['Bu ay ciro neden değişti?', { kind: 'month' }], ['Geçen ay satışlarımız neden azaldı', { kind: 'lastMonth' }], ['ciro geçen aya göre neden düştü', { kind: 'month' }], ['mart cirosu niçin düştü', { kind: 'named', month: 3 }], ['Kadıköy bu ay neden az sattı', { kind: 'month' }],
+      ["Kadıköy'ün cirosu neden düştü", { kind: 'days', n: 7 }],
+    ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('revenue_why', reportText(q))]).toEqual([q, 'revenue_why', spec]);
+    // Başka konu, tek ürün, kanal ve okunamayan karşılaştırma bu hesabı almaz.
+    for (const q of [
+      'kahve satışları neden düştü', 'garson satışları neden düştü', 'paket satışlar neden düştü', 'kâr neden düştü', 'giderler neden arttı', 'iptaller neden arttı', 'Bostancı cirosu neden düştü', 'Kadıköy hariç ciro neden düştü', 'bugün ciro düne göre neden düştü', 'geçen yıl ciro neden düştü', 'ciro neden önemli', 'hangi şubenin cirosu neden düştü',
+    ]) expect([q, matchTool(q, NAMES) === 'revenue_why']).toEqual([q, false]);
+  });
+
+  it('kâr farkının nedeni kendi aracından yanıtlanır', () => {
+    for (const [q, spec] of [
+      ['Kâr neden düştü?', { kind: 'month' }], ['Bu ay kâr neden değişti?', { kind: 'month' }], ['karım niye azaldı', { kind: 'month' }], ['net kârımız neden düşük', { kind: 'month' }], ['kâr düşüşünün sebebi ne', { kind: 'month' }], ['cirom arttı ama kârım neden düştü', { kind: 'month' }],
+      ['geçen ay kâr neden arttı', { kind: 'lastMonth' }], ['kâr geçen aya göre neden azaldı', { kind: 'month' }], ['bu hafta kârımız neden düştü', { kind: 'week' }], ['dün kâr neden azaldı', { kind: 'yesterday' }], ["Kadıköy'ün kârı neden düştü", { kind: 'month' }],
+    ] as const) expect([q, matchTool(q, NAMES), matchTool(q, NAMES) && reportPeriodOf('profit_why', reportText(q))]).toEqual([q, 'profit_why', spec]);
+    for (const q of [
+      'kâr marjı neden düştü', 'lahmacunun kârı neden düştü', 'ürün kârı neden düştü', 'giderler artınca kâr neden düştü', 'bugün kâr neden düştü', 'Bostancı kârı neden düştü', 'Kadıköy hariç kâr neden düştü', 'hangi şubenin kârı neden düştü', 'kar yağışı neden arttı', 'bu ay net kâr', 'ciro neden düştü',
+    ]) expect([q, matchTool(q, NAMES) === 'profit_why']).toEqual([q, false]);
+  });
+
+  it('kısa "neden" sorusu tanınır, başka konu soran tanınmaz', () => {
+    for (const q of ['Neden?', 'neden düştü', 'Peki neden?', 'niye bu kadar az', 'bunun sebebi ne', 'neden böyle oldu', 'neden düşmüş']) expect([q, asksWhy(reportText(q))]).toEqual([q, true]);
+    for (const q of ['kahve neden düştü', 'neden personel gelmedi', 'ne', 'neden düştü ne yapmalıyım', 'ciro']) expect([q, asksWhy(reportText(q))]).toEqual([q, false]);
   });
 
   it('değişim sorusu ve komşu raporlar kendi aracında kalır', () => {

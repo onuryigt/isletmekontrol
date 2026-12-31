@@ -84,8 +84,8 @@ export function commentedReport(messages: Stored[]): { tool: string; data: unkno
 /** A follow-up analysis gets fresh aggregates, not a stale transcript, IDs
  * or person-level data. Explicit preset questions continue to cost zero. */
 export function analysisTool(text: string, previous: string | null | undefined): string | null {
-  if (!previous || !['daily_priorities', 'revenue_today', 'revenue_yesterday', 'revenue_week', 'revenue_period', 'top_products_today', 'covers_today', 'payments_today', 'expenses_month', 'overdue_invoices',
-    'sales_by_category', 'busiest_hours', 'cancellations', 'branch_change', 'income_expense', 'net_profit',
+  if (!previous || !['daily_priorities', 'revenue_today', 'revenue_yesterday', 'revenue_week', 'revenue_period', 'revenue_why', 'top_products_today', 'covers_today', 'payments_today', 'expenses_month', 'overdue_invoices',
+    'sales_by_category', 'busiest_hours', 'cancellations', 'branch_change', 'income_expense', 'net_profit', 'profit_why', 'branch_profit',
     'branch_top_products', 'branch_basket', 'branch_no_sales', 'branch_list', 'menu_suggestions', 'option_sales', 'delivery_sales', 'table_history', 'weekly_deviations', 'discounts', 'cash_out', 'daily_sales', 'top_products', 'app_usage', 'app_payments', 'app_products'].includes(previous)) return null;
   return /\b(yorumla\w*|analiz et\w*|oner\w*|neden|ne yap\w*|acikla\w*|degerlendir\w*|nasil iyilestir\w*)\b/.test(normalizeTr(text)) ? previous : null;
 }

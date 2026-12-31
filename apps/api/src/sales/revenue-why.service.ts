@@ -101,7 +101,8 @@ const num = (v: unknown) => Number(v ?? 0);
 export class RevenueWhyService {
   constructor(private readonly db: PrismaService, private readonly reports: SalesReportsService) {}
 
-  why(access: Access, q: RevenueWhyQueryDto, now = new Date()) {
+  /** `against`: kıyas dönemini çağıran belirler (asistan, kendi yanıtındaki önceki dönemi verir). */
+  why(access: Access, q: RevenueWhyQueryDto, now = new Date(), against?: { from: string; to: string }) {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
       if (q.open) {
@@ -109,7 +110,9 @@ export class RevenueWhyService {
         scope.branchIds = scope.branches.map((b) => b.id);
       }
       const compare = q.compare ?? 'week';
-      const { shift, ...range } = whyRange(scope.period, compare);
+      const { shift, ...range } = against
+        ? { fromDay: against.from, toDay: against.to, shift: Math.round((scope.period.lastDay.getTime() - Date.parse(against.to)) / DAY) }
+        : whyRange(scope.period, compare);
       const settings = new Map((await tx.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, dayCutoffHour: true, salesTarget: { select: { openHour: true, closeHour: true } } } })).map((b) => [b.id, recordedDayShift(b.dayCutoffHour, b.salesTarget)]));
       const clocks = scope.branches.map((b) => ({ id: b.id, timezone: b.timezone, dayShift: settings.get(b.id) ?? 0 }));
       // Ana sayfadaki kart her şubenin kendi süren gününü toplar: gece 01.00'de biri 30, öteki 31 Aralık'tadır.

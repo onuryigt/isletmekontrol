@@ -21,6 +21,9 @@ import { DayRange, rangeText, spanDays } from './period';
 import { money } from './business-day';
 import { answerLocale, hoursText, inline, say } from './say';
 import type { TransactionQueryDto } from '../loyalty/loyalty.dto';
+import type { FinanceReportsService } from '../finance/finance-reports.service';
+import { profitWhyRange } from '../finance/profit-why';
+import type { WhyChange, RevenueWhyService } from '../sales/revenue-why.service';
 import type { LoyaltyService } from '../loyalty/loyalty.service';
 import { activeMembers, appProducts, dailyFigures, paymentSummary, sumFigures } from '../mobile-app/mobile-reports';
 import type { WorkingHoursService } from '../workforce/working-hours.service';
@@ -31,6 +34,9 @@ export type ReportPermission = 'LOYALTY_MANAGE' | 'POS_REPORTS_VIEW' | 'REPORT_V
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const PRESET_PERMISSION: Record<string, ReportPermission> = {
+  revenue_why: 'SALES_VIEW',
+  profit_why: 'FINANCE_VIEW',
+  branch_profit: 'FINANCE_VIEW',
   branch_top_products: 'SALES_VIEW',
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
@@ -60,6 +66,14 @@ export interface PresetKit {
   report: (slug: string, q: Partial<DepthQueryDto>, range?: DayRange) => Promise<ReportResult>;
   link: (label: string, slug: string, params?: Record<string, string>, range?: DayRange) => ToolSource;
   read: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
+  /** Ciro farkının nedenleri; panelin "Ciro neden değişti?" penceresiyle aynı hesap. */
+  why: (s: Scope) => ReturnType<RevenueWhyService['why']>;
+  /** Kâr farkının nedenleri; panelin "Kâr neden değişti?" penceresiyle aynı hesap. */
+  profitWhy: (s: Scope, spread: boolean) => ReturnType<FinanceReportsService['profitWhy']>;
+  /** Panelin "Şube" dökümüyle aynı tahmini kâr. */
+  branchProfit: (s: Scope, spread: boolean) => ReturnType<FinanceReportsService['profitBranches']>;
+  /** Finans raporları sayfası. */
+  financeLink: (tab: string) => ToolSource;
   loyalty: (q: TransactionQueryDto) => ReturnType<LoyaltyService['transactions']>;
   hours: (q: DayRange & { branchIds: string[] }) => ReturnType<WorkingHoursService['report']>;
 }
@@ -175,6 +189,154 @@ const branchList: Run = (kit) =>
   });
 
 // ---- Satış ve ürünler ----
+
+const ORDER_TYPE: Record<string, string> = { DINE_IN: 'Masalı', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket', '': 'Kanal bilgisi yok' };
+const hourRange = (key: string) => `${key.padStart(2, '0')}:00–${String((Number(key) + 1) % 24).padStart(2, '0')}:00`;
+/** Neden tablosunda ürün ve saat başına en çok bu kadar satır. */
+const WHY_ROWS = 4;
+/** Farkın bundan küçük payı cümlede söylenmez, tabloda durur. */
+const SMALL_EFFECT = 0.05;
+
+const revenueWhy: Run = (kit, ctx) => {
+  const { previous, running } = ctx.period;
+  const span = rangeText(previous) + (running ? say(', aynı saate kadar') : '');
+  return kit.collect([say('Neden'), say('Önce'), say('Şimdi'), say('Fark')], [kit.link(say('Şube gelir raporu'), 'branches')], { range: { from: previous.from, to: ctx.period.to }, rows: 60 }, async (s, fmt) => {
+    const w = await kit.why(s);
+    const r = w.result;
+    if (!r) return { text: say('iki dönemin para birimi farklı olduğu için karşılaştırılmadı.'), rows: [], data: { comparable: false } };
+    const { before, after, split, hints } = r;
+    const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+    const pct = change(after.net, before.net);
+    const data = { net: after.net, previousNet: before.net, diff: r.diff, changePct: pct, previousFrom: previous.from, previousTo: previous.to, sameTime: running, split, before, after, products: r.products.items, hours: r.hours.items, branches: r.branches.items, channels: r.channels.items, hints };
+    if (!before.receipts && !after.receipts) return { text: say('bu dönemde ve karşılaştırılan dönemde ({span}) satış yok.', { span }), rows: [], data };
+    if (!before.receipts) return { text: say('Net ciro {after}. Karşılaştırılan dönemde ({span}) satış olmadığı için farkın nedeni hesaplanamıyor.', { after: fmt(after.net), span }), rows: [], data };
+    const head = { after: fmt(after.net), before: fmt(before.net), span, diff: fmt(Math.abs(r.diff)), pct: pct === null ? '' : ` (${signedPct(pct)})` };
+    const parts = [
+      { effect: split.receipts, text: 'Fiş sayısı {before} iken {after} oldu; ciroya etkisi {effect}.', name: say('Fiş sayısı'), from: nf(before.receipts), to: nf(after.receipts) },
+      { effect: split.basket, text: 'Fiş ortalaması {before} iken {after} oldu; ciroya etkisi {effect}.', name: say('Fiş ortalaması'), from: fmt(before.avgBasket), to: fmt(after.avgBasket) },
+      { effect: split.returns, text: 'İade {before} iken {after} oldu; ciroya etkisi {effect}.', name: say('İade'), from: fmt(before.returns), to: fmt(after.returns) },
+    ].sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect));
+    // Ciro düştüyse en çok düşen, arttıysa en çok artan söylenir.
+    const most = (items: WhyChange[]) => (r.diff ? items.find((i) => Math.sign(i.diff) === Math.sign(r.diff)) : undefined);
+    const named = (i: WhyChange | undefined, down: string, up: string, name: (i: WhyChange) => string) => (i ? [say(r.diff < 0 ? down : up, { name: name(i), diff: signed(i.diff) })] : []);
+    const channel = (i: WhyChange) => i.name ?? (i.key in ORDER_TYPE ? say(ORDER_TYPE[i.key]) : i.key);
+    const plain = (i: WhyChange) => i.name ?? '–';
+    const [days, gap] = [spanDays(ctx.period), Math.round((Date.parse(ctx.period.from) - Date.parse(previous.from)) / 86_400_000)];
+    const text = [
+      say(r.diff < 0 ? 'Net ciro {after}. Karşılaştırılan dönemde ({span}) {before} idi, {diff} azaldı{pct}.' : r.diff > 0 ? 'Net ciro {after}. Karşılaştırılan dönemde ({span}) {before} idi, {diff} arttı{pct}.' : 'Net ciro {after}. Karşılaştırılan dönemde de ({span}) aynıydı.', head),
+      ...parts.filter((p) => p.effect && Math.abs(p.effect) >= Math.abs(r.diff) * SMALL_EFFECT).map((p) => say(p.text, { before: p.from, after: p.to, effect: signed(p.effect) })),
+      ...named(r.branches.items.length > 1 ? most(r.branches.items) : undefined, 'En çok düşen şube {name} ({diff}).', 'En çok artan şube {name} ({diff}).', plain),
+      ...named(most(r.products.items), 'En çok düşen ürün {name} ({diff}).', 'En çok artan ürün {name} ({diff}).', plain),
+      ...named(most(r.hours.items), 'En çok düşen saat {name} ({diff}).', 'En çok artan saat {name} ({diff}).', (i) => hourRange(i.key)),
+      ...hints.fewerDays.slice(0, 2).map((b) => say('{branch} şubesinde {after} gün satış var, önceki dönemde {before} gün vardı.', { branch: b.name, after: nf(b.after), before: nf(b.before) })),
+      ...(after.discount > before.discount ? [say('İndirim {amount} arttı.', { amount: fmt(after.discount - before.discount) })] : []),
+      ...(after.cancelled > before.cancelled ? [say('İptal edilen fişler {amount} arttı; iptal ciroya girmez.', { amount: fmt(after.cancelled - before.cancelled) })] : []),
+      ...(days % 7 && gap % 7 ? [say('İki dönemde haftanın günleri aynı değil; hafta sonu farkı yanıltabilir.')] : []),
+    ].join(' ');
+    const row = (label: string, i: WhyChange): Cell[] => [label, fmt(i.before), fmt(i.after), signed(i.diff)];
+    return {
+      text,
+      rows: [
+        ...parts.filter((p) => p.effect || p.from !== p.to).map((p): Cell[] => [p.name, p.from, p.to, signed(p.effect)]),
+        ...(r.branches.items.length > 1 ? r.branches.items.map((i) => row(say('Şube: {name}', { name: plain(i) }), i)) : []),
+        ...r.products.items.slice(0, WHY_ROWS).map((i) => row(say('Ürün: {name}', { name: plain(i) }), i)),
+        ...r.hours.items.slice(0, WHY_ROWS).map((i) => row(say('Saat: {name}', { name: hourRange(i.key) }), i)),
+        ...(r.channels.items.length > 1 ? r.channels.items.map((i) => row(say('Kanal: {name}', { name: channel(i) }), i)) : []),
+      ],
+      data,
+    };
+  });
+};
+
+const PROFIT_PART = { revenue: 'Ciro', expenses: 'Giderler', fixedCosts: 'Sabit maliyetler', staffCost: 'Personel maliyeti', otherPayments: 'Diğer ödemeler', otherCollections: 'Diğer tahsilatlar' };
+
+const profitWhy: Run = (kit, ctx) => {
+  const { from, to, running } = ctx.period;
+  const previous = profitWhyRange(from, to, 'previous');
+  const span = rangeText(previous);
+  // Ay ortasından başlayan dönemde kira yalnız bir yana düşmesin.
+  const spread = !from.endsWith('-01');
+  const note = [
+    ...(spread ? [say('Aylık ve yıllık sabit maliyetler günlere yayılarak hesaplandı.')] : []),
+    ...(running ? [say('Bugün henüz bitmedi; bugünün cirosu ve giderleri eksik olabilir.')] : []),
+    say('Bu işletme içi bir tahmindir; vergi, amortisman ve stok hareketi içermez.'),
+  ].join(' ');
+  return kit.collect([say('Neden'), say('Önce'), say('Şimdi'), say('Kâra etkisi')], [kit.financeLink(say('Tahmini kâr'))], { idle: 'finance', range: { from: previous.from, to }, rows: 60, note }, async (s, fmt) => {
+    const w = await kit.profitWhy(s, spread);
+    const r = w.result;
+    if (!r) return { text: say('iki dönemin para birimi farklı olduğu için karşılaştırılmadı.'), rows: [], data: { comparable: false } };
+    const { hints } = r;
+    const [after, before] = [r.after.profit, r.before.profit];
+    const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+    // Zarardan ya da sıfırdan başlayan farkın yüzdesi anlam taşımaz.
+    const pct = before > 0 ? change(after, before) : null;
+    // Sabit maliyetin adı kişi adı olabilir; yalnız tabloda durur.
+    const data = { profit: after, previousProfit: before, diff: r.diff, changePct: pct, previousFrom: previous.from, previousTo: previous.to, spread, effects: r.effects, categories: r.categories.items.map(({ name, before: b, after: a, diff }) => ({ name, before: b, after: a, diff })), hints };
+    if (!r.effects.length) return { text: say('bu dönemde ve karşılaştırılan dönemde ({span}) ciro ya da gider kaydı yok.', { span }), rows: [], data };
+    const head = { after: fmt(after), before: fmt(before), span, diff: fmt(Math.abs(r.diff)), pct: pct === null ? '' : ` (${signedPct(pct)})` };
+    // Kâr düştüyse en çok artan, arttıysa en çok azalan gider türü söylenir.
+    const cost = r.diff ? r.categories.items.find((i) => Math.sign(i.diff) === -Math.sign(r.diff)) : undefined;
+    const text = [
+      say(r.diff < 0 ? 'Tahmini net kâr {after}. Karşılaştırılan dönemde ({span}) {before} idi, {diff} azaldı{pct}.' : r.diff > 0 ? 'Tahmini net kâr {after}. Karşılaştırılan dönemde ({span}) {before} idi, {diff} arttı{pct}.' : 'Tahmini net kâr {after}. Karşılaştırılan dönemde de ({span}) aynıydı.', head),
+      ...r.effects.filter((e) => e.effect && Math.abs(e.effect) >= Math.abs(r.diff) * SMALL_EFFECT).map((e) => say('{name} {before} iken {after} oldu; kâra etkisi {effect}.', { name: say(PROFIT_PART[e.key]), before: fmt(e.before), after: fmt(e.after), effect: signed(e.effect) })),
+      ...(cost?.name ? [say(r.diff < 0 ? 'En çok artan gider türü {name} ({diff}).' : 'En çok azalan gider türü {name} ({diff}).', { name: cost.name, diff: signed(cost.diff) })] : []),
+      ...(hints.noRevenue.after ? [say('Bu dönemde ciro kaydı yok.')] : []),
+      ...(hints.noRevenue.before ? [say('Karşılaştırılan dönemde ciro kaydı yok.')] : []),
+      ...(hints.noExpenses.after ? [say('Bu dönemde hiç gider girilmemiş; giderler girilince kâr düşer.')] : []),
+      ...(hints.noExpenses.before ? [say('Karşılaştırılan dönemde hiç gider girilmemiş; o dönemin kârı olduğundan yüksek görünebilir.')] : []),
+      ...(hints.pendingFixedCosts ? [say('Sabit maliyetlerin {pendingFixedCosts} tutarı henüz ödenmedi.', { pendingFixedCosts: fmt(hints.pendingFixedCosts) })] : []),
+      ...(hints.staff === 'OK' ? [] : [say(hints.staff === 'EXCLUDED' ? 'Personel maliyeti kıyasa girmedi.' : 'Personel maliyeti eksik olduğu için fark kesin değil.')]),
+    ].join(' ');
+    const row = (label: string, i: { before: number; after: number }, effect: number): Cell[] => [label, fmt(i.before), fmt(i.after), signed(effect)];
+    return {
+      text,
+      rows: [
+        ...r.effects.map((e) => row(say(PROFIT_PART[e.key]), e, e.effect)),
+        ...r.categories.items.map((i) => row(say('Gider: {name}', { name: i.name ?? '–' }), i, -i.diff)),
+        ...r.fixedCosts.items.map((i) => row(say('Sabit maliyet: {name}', { name: i.name ?? '–' }), i, -i.diff)),
+      ],
+      data,
+    };
+  });
+};
+
+const branchProfit: Run = (kit, ctx) => {
+  const { from, to, running } = ctx.period;
+  const spread = !from.endsWith('-01');
+  const previous = profitWhyRange(from, to, 'previous');
+  const note = [
+    say('Fark sütunu {span} dönemine göredir.', { span: rangeText(previous) }),
+    ...(spread ? [say('Aylık ve yıllık sabit maliyetler günlere yayılarak hesaplandı.')] : []),
+    ...(running ? [say('Bugün henüz bitmedi; bugünün cirosu ve giderleri eksik olabilir.')] : []),
+    say('Bu işletme içi bir tahmindir; vergi, amortisman ve stok hareketi içermez.'),
+  ].join(' ');
+  const columns = [say('Şube'), say('Ciro'), say('Gider ve maliyet'), say('Tahmini net kâr'), say('Kâr marjı'), say('Fark')];
+  return kit.collect(columns, [kit.financeLink(say('Tahmini kâr'))], { idle: 'finance', rows: BRANCH_ROWS, note }, async (s, fmt) => {
+    const r = await kit.branchProfit(s, spread);
+    const cost = (x: (typeof r.rows)[number]) => x.expenses + x.fixedCosts + (x.staffCost ?? 0) + x.otherPayments - x.otherCollections;
+    const known = r.rows.filter((x) => x.hasRevenue || cost(x));
+    const data = { branches: r.rows.map((x) => ({ branch: x.label, revenue: x.revenue, cost: cost(x), profit: x.profit, marginPct: x.marginPct, previousProfit: x.previousProfit, staffStatus: x.staffStatus })) };
+    if (!known.length) return { text: say('girilmiş ciro ya da gider yok; kâr hesaplanamıyor.'), rows: [], data };
+    const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+    const names = (list: typeof known) => list.slice(0, TOP).map((x) => `${x.label} (${fmt(x.profit)})`).join(', ') + (list.length > TOP ? ' ' + say('ve {n} şube daha', { n: nf(list.length - TOP) }) : '');
+    const only = (list: typeof known) => list.slice(0, TOP).map((x) => x.label).join(', ') + (list.length > TOP ? ' ' + say('ve {n} şube daha', { n: nf(list.length - TOP) }) : '');
+    const [winning, losing] = [known.filter((x) => x.profit > 0), known.filter((x) => x.profit < 0).reverse()];
+    // Gideri ya da personel maliyeti eksik şube olduğundan kârlı görünür.
+    const costless = known.filter((x) => x.hasRevenue && !x.expenses && !x.fixedCosts);
+    const staffless = known.filter((x) => x.staffStatus !== 'OK');
+    const text = [
+      winning.length ? say('En kârlı: {names}.', { names: names(winning) }) : say('Kâr eden şube yok.'),
+      losing.length ? say('Zarar eden: {names}.', { names: names(losing) }) : say('Zarar eden şube yok.'),
+      ...(costless.length ? [say('Gideri girilmemiş: {names}; bu yüzden olduğundan kârlı görünür.', { names: only(costless) })] : []),
+      ...(staffless.length ? [say('Personel maliyeti eksik: {names}; gerçek kâr daha düşük olabilir.', { names: only(staffless) })] : []),
+    ].join(' ');
+    return {
+      text,
+      rows: known.map((x) => [x.label, x.hasRevenue ? fmt(x.revenue) : say('Kayıt yok'), fmt(cost(x)), fmt(x.profit), x.marginPct === null ? '—' : pctText(x.marginPct), x.previousProfit === null ? '—' : signed(x.profit - x.previousProfit)]),
+      data,
+    };
+  });
+};
 
 /** Gün defterinin okuduğu en uzun dönem. */
 const LEDGER_DAYS = 92;
@@ -672,6 +834,9 @@ const menuSuggestions: Run = (kit, ctx) => {
 };
 
 export const PRESET_ANSWERS: Record<string, Run> = {
+  revenue_why: revenueWhy,
+  profit_why: profitWhy,
+  branch_profit: branchProfit,
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,

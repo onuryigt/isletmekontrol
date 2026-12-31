@@ -68,6 +68,12 @@ const EXPENSE = /\bgider(?!ken|me|il|di|se)\w*|\bmasraf\w*|\bharca(?:ma|dik|dim|
 const CHANGED = /\b(?:degis(?!tir)|art(?:ti|is|iyor|mis|an)|dus(?:tu|us|uyor|mus|en)|buyu(?:du|me|yen|yor)|gerile|azal)\w*/;
 /** "Hangi şube büyüdü", "en çok düşen şube": ölçü yazılmasa da ciro sorulur. */
 const CHANGED_BRANCH = /^(?!.*\bdegis)(?=.*\b(?:hangi sube|en (?:\w+ ){1,3}sube))/;
+/** Ciro farkının nedenini soran araç ve sorusu. */
+export const WHY = 'revenue_why';
+/** Tahmini kâr farkının nedenini soran araç. */
+export const PROFIT_WHY = 'profit_why';
+const REASON = /\b(?:neden|niye|nicin|sebeb\w*|sebep\w*)\b|\bneden(?:i|ini|leri|lerini)\b/;
+const WHY_CHANGED = 'dusu[ks]\\w*|artis\\w*|degisim\\w*|azal\\w*|gerile\\w*|yuksel\\w*|kotu\\w*|zayif|az|iyi';
 /** Karşılaştırma yazılmadan da şubelerin değişimini soran yazımlar. */
 const asksChange = (n: string) => (CHANGED.test(n) && (SOLD.test(n) || CHANGED_BRANCH.test(n))) || (SOLD.test(n) && /\bperformans/.test(n));
 
@@ -140,6 +146,26 @@ export const REPORT_RULES: ReportRule[] = [
     words: only('mola\\w*|sure\\w*|dakika\\w*|dk|saat\\w*|kez|kere|defa|uzun\\w*|kullan\\w*|ortalama\\w*|as(?:an|anlar|ti|ildi|ilan|im\\w*)|cikan\\w*|sur(?:du|mus|uyor)|kisi\\w*|kim(?:ler|in|lerin)?|basina', STAFF),
   },
   // ---- Hazır sorular: satış ve ürünler ----
+  {
+    // Bugün aynı saate kadar karşılaştırılır; ürün, kişi ya da kanal adı yazılırsa tanınmayan sözcük kalır ve eşleşmez.
+    key: WHY, period: { kind: 'days', n: 7 }, first: true, months: true, compares: true,
+    all: [REASON, SOLD, new RegExp(`${CHANGED.source}|\\b(?:${WHY_CHANGED})\\b`)],
+    not: new RegExp(`${PROFIT}|${EXPENSE.source}|\\b(?:iade|iptal|ikram|indirim)\\w*`),
+    words: only('neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|net|boyle|kadar', WHY_CHANGED, SOLD, CHANGED),
+  },
+  {
+    // Bugün sorulamaz: giderler gün içinde girilir. Kâr marjı ve ürün kârı başka hesaptır.
+    key: PROFIT_WHY, period: MONTH, first: true, months: true, compares: true,
+    all: [REASON, new RegExp(PROFIT), new RegExp(`${CHANGED.source}|\\b(?:${WHY_CHANGED})\\b`)],
+    not: new RegExp(`${EXPENSE.source}|\\b(?:marj|brut|karlilik|karlilig|urun|menu|recete|kategori|garson|personel|kisi|hangi|saat|iade|iptal|ikram|indirim)\\w*|\\bkar (?:pay|yag|topu|tatil|lasti)\\w*`),
+    words: only('neden(?:i|ini|leri|lerini)?|niye|nicin|sebe[bp]\\w*|net|tahmini|boyle|kadar|ama|halde|ragmen|kazanc\\w*', PROFIT, WHY_CHANGED, SOLD, CHANGED),
+  },
+  {
+    key: 'branch_profit', period: MONTH, first: true, byBranch: true, months: true, compares: true,
+    all: [new RegExp(PROFIT), PER_BRANCH],
+    not: new RegExp(`${REASON.source}|${EXPENSE.source}|\\b(?:marj|brut|karlilik|karlilig|urun|menu|recete|kategori|garson|personel|kisi|saat|gunler|masa|isletmel)\\w*|\\bkar (?:pay|yag|topu|tatil|lasti)\\w*`),
+    words: only('net|tahmini|sube|fark\\w*', PROFIT, WHY_CHANGED, CHANGED),
+  },
   {
     key: 'daily_sales', period: { kind: 'days', n: 7 }, first: true, months: true,
     all: [DAILY_ASKED, new RegExp(`${SOLD.source}|\\btrend\\w*|\\bseyir\\w*|\\bseyri\\w*`)],
@@ -304,14 +330,21 @@ const MONTH_AS_NAME = new RegExp(
 
 /** Gelir-gider raporu zaten ay ay dökülür: "aylık", "ay ay" dönem değil dökümdür. */
 const MONTHLY = /(?<!\b(?:\d+|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|ilk|son|her) )\baylik(?: bazda)?\b|\b(?:aylara gore|ay ay|aydan aya|ay(?:lar)? bazinda)\b/g;
+/** "Bugün geçen haftaya göre": tek gün zaten geçen haftanın aynı günüyle karşılaştırılır. */
+const SAME_WEEKDAY = /(\b(?:bugun|dun)\w*\b.*?)\bgecen hafta(?:ya|nin ayni gunu\w*) (?:gore|nazaran|oranla)\b/;
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
-const forRule = (key: string, normalized: string) => (key === 'daily_sales' ? tidy(normalized.replace(DAILY, ' ')) : key === REVENUE ? revenueText(normalized) : BY_KEY.get(key)!.monthly ? tidy(normalized.replace(MONTHLY, ' ')) : normalized);
+const forRule = (key: string, normalized: string) => (key === 'daily_sales' ? tidy(normalized.replace(DAILY, ' ')) : key === WHY ? tidy(normalized.replace(SAME_WEEKDAY, '$1')) : key === REVENUE ? revenueText(normalized) : BY_KEY.get(key)!.monthly ? tidy(normalized.replace(MONTHLY, ' ')) : normalized);
 
 // ---- Ciro ----
 
 const REVENUE = 'revenue_period';
 /** Eski ciro araçları ve metinde dönem yokken gösterdikleri dönem. Soru hangi araca düşerse düşsün dönem metinden okunur. */
 export const FIXED_REVENUE: Record<string, PeriodSpec> = { revenue_today: { kind: 'today' }, revenue_yesterday: { kind: 'yesterday' }, revenue_week: { kind: 'week' } };
+/** Tek günü geçen haftanın aynı günüyle karşılaştıran araçlar. */
+export const isRevenueLike = (key: string) => key === WHY || isRevenue(key);
+/** "Neden?", "peki niye düştü": önceki ciro yanıtının nedenini soran kısa soru. */
+const SHORT_WHY = /^(?:(?:peki|ama|tamam|ee|bu|o) )*(?:neden|niye|nicin|(?:bunun )?(?:nedeni|sebebi)(?: (?:ne|nedir|neydi))?)(?: (?:boyle|bu kadar|cok|az|dusuk|yuksek|(?:degis|dus|art|azal|gerile|yuksel|kotu|iyi)\w*|ol(?:du|mus)))*$/;
+export const asksWhy = (normalized: string) => SHORT_WHY.test(normalized);
 export const isRevenue = (key: string) => key === REVENUE || key in FIXED_REVENUE;
 const REVENUE_OF: Partial<Record<PeriodKind, string>> = Object.fromEntries(Object.entries(FIXED_REVENUE).map(([key, spec]) => [spec.kind, key]));
 /** "Ciroyu yorumla": rakam ücretsiz verilir, yorum ardından istenir. */
@@ -372,7 +405,7 @@ export function reportPeriodOf(key: string, normalized: string): PeriodSpec | nu
   if (spec.kind === 'months' && !rule.months) return null;
   if (rule.refuses?.(spec)) return null;
   // Bitmemiş gün, bitmiş günle karşılaştırılmaz. Ciro yanıtı bugünü yalnız geçen haftanın aynı saatiyle karşılaştırır.
-  if (spec.kind === 'today' && rule.compares && (key !== REVENUE || p.compare)) return null;
+  if (spec.kind === 'today' && rule.compares && ((key !== REVENUE && key !== WHY) || p.compare)) return null;
   if (spec.kind === 'named' && key.startsWith('staff_') && MONTH_AS_NAME.test(normalized)) return null;
   return spec;
 }

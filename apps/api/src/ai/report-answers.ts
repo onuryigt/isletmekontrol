@@ -16,6 +16,7 @@ import { FinanceReportsService } from '../finance/finance-reports.service';
 import { profitOf } from '../finance/finance';
 import { dbDate } from '../finance/finance-common';
 import type { DepthQueryDto } from '../sales/dto';
+import { RevenueWhyService } from '../sales/revenue-why.service';
 import { ReportResult, SalesDepthService } from '../sales/sales-depth.service';
 import { FEE_KEY } from '../pos/delivery-fee';
 import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
@@ -30,7 +31,7 @@ import { UNITS_CHANGED, unitsOf } from './coverage';
 import { hoursText, say } from './say';
 import { PRESET_ANSWERS, PRESET_PERMISSION, type PresetKit, type ReportPermission, tillOut } from './preset-answers';
 import { DayRange, Period, PeriodSpec, parsePeriod, monthText, periodLabel, rangeText, resolvePeriod, spanDays } from './period';
-import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, personAsked, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
+import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, isRevenueLike, NamedUnit, personAsked, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Takvim gününe bakan raporlar; ötekiler iş gününe bakar. */
@@ -42,6 +43,7 @@ export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   cancellations: 'SALES_VIEW',
   branch_change: 'SALES_VIEW',
   revenue_period: 'SALES_VIEW',
+  revenue_why: 'SALES_VIEW',
   staff_sales: 'SALES_VIEW',
   staff_breaks: 'ATTENDANCE_VIEW',
   income_expense: 'FINANCE_VIEW',
@@ -115,6 +117,7 @@ export class AiReportAnswers {
     private readonly breaks: BreaksService,
     private readonly hours: WorkingHoursService,
     private readonly loyalty: LoyaltyService,
+    private readonly whys: RevenueWhyService,
   ) {}
 
   async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
@@ -128,7 +131,7 @@ export class AiReportAnswers {
     const business = visible.some((b) => b.businessId !== picked.business?.id) ? picked.business : undefined;
     const branches = branch ? [branch] : business ? visible.filter((b) => b.businessId === business.id) : visible;
     // Satışı olmayan arşiv ciro tablosundan düşer: ciroda arşivlenen şube de kapsamı değiştirir.
-    const units = unitsOf(branches.map((b) => (isRevenue(key) && !b.active ? `${b.id}:arşiv` : b.id)));
+    const units = unitsOf(branches.map((b) => (isRevenueLike(key) && !b.active ? `${b.id}:arşiv` : b.id)));
     if (input.answered && input.answered.units !== units) return deny(say(UNITS_CHANGED));
     // Mola ve giriş-çıkış ekranı takvim gününe, satış ve finans raporları iş gününe bakar.
     // Arşivdeki şube günü belirlemez; kapsamda yalnız arşiv varsa belirler.
@@ -137,7 +140,7 @@ export class AiReportAnswers {
     const workday = workdays.at(-1)!;
     // Takipte tarihler aynen kalır; yalnız dönemin sürüp sürmediği bugüne göredir.
     const resolved = input.answered ? { ...input.answered.period, running: input.answered.period.to === workday } : resolvePeriod(spec!, workday);
-    const period = resolved && isRevenue(key) && !input.answered ? weekly(resolved) : resolved;
+    const period = resolved && isRevenueLike(key) && !input.answered ? weekly(resolved) : resolved;
     if (!period) return deny(say('Bu dönem henüz başlamadı; gösterilecek kayıt yok.'));
     // Adı yazılan işletmenin ya da hesabın görülmeyen (veya asistanın kapalı olduğu) şubesi varsa söylenir.
     const partial = branches.length < (business ? counts.get(business.id)! : [...counts.values()].reduce((a, n) => a + n, 0));
@@ -216,6 +219,11 @@ export class AiReportAnswers {
       report: (slug, q, range) => this.report(ctx, slug, q, range),
       link: (label, slug, params, range) => this.link(ctx, label, slug, params, range),
       read: (fn) => this.db.run(ctx.access, fn),
+      why: (s) => this.whys.why(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, sameTime: '1' }, ctx.now, ctx.period.previous),
+      // Personel ayrı bir bağlantı grubudur; izinsiz grubun tutarı farka da girmez.
+      profitWhy: (s, spread) => this.finance.profitWhy(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, spread }, !ctx.categories.length || ctx.categories.includes('STAFF')),
+      branchProfit: (s, spread) => this.finance.profitBranches(ctx.access, { from: ctx.period.from, to: ctx.period.to, ...s.q, spread }, !ctx.categories.length || ctx.categories.includes('STAFF')),
+      financeLink: (tab) => this.financeSource(ctx, tab),
       loyalty: (q) => this.loyalty.transactions(ctx.access, q),
       hours: ({ branchIds, ...range }) => this.hours.report(ctx.access, range, { branchIds }),
     };
