@@ -136,16 +136,20 @@ it('adres değişince sepet durur, hesap yeni adrese göre yeniden gelir; vazge�
   await pick('Mahalle', 'Osmanağa');
   fireEvent.click(go());
   await waitFor(() => expect(quotes().length).toBeGreaterThan(before));
-  expect(quotes().at(-1)!.body).toMatchObject({ lines: [{ menuItemId: 'a' }], delivery: { address: 'Bahariye 1', neighborhood: 'Osmanağa' } });
+  expect(quotes().at(-1)!.body).toMatchObject({ lines: (quotes()[before - 1]!.body as { lines: object[] }).lines, delivery: { address: 'Bahariye 1', neighborhood: 'Osmanağa' } });
 });
 
 it('tutar değiştiyse sipariş gitmez, yeni tutar gelir', async () => {
-  const api = open({ [`GET ${ADDRESS}`]: saved, 'POST /mobile-app/pickup/b2/order': reply(409, { code: 'APP_TOTAL_CHANGED', total: 13000, message: 'Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.' }) });
+  let fee = 2500;
+  const api = open({ [`GET ${ADDRESS}`]: saved, 'POST /mobile-app/pickup/b2/quote': () => ({ subtotal: 10000, discount: 0, service: 0, deliveryFee: fee, total: 10000 + fee, amounts: [10000], acceptsSeenTotal: true }), 'POST /mobile-app/pickup/b2/order': reply(409, { code: 'APP_TOTAL_CHANGED', total: 13000, message: 'Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.' }) });
   await basket();
   const before = api.find('POST', '/mobile-app/pickup/b2/quote').length;
+  fee = 4000;
   fireEvent.click(screen.getByRole('button', { name: /^(Siparişi )?gönder/i }));
   expect(await screen.findByText(/Tutar değişti, siparişiniz gönderilmedi/)).toBeVisible();
   await waitFor(() => expect(api.find('POST', '/mobile-app/pickup/b2/quote').length).toBeGreaterThan(before));
+  // Özet satırındaki ücret hesaptakiyle aynıdır.
+  expect(await screen.findByText(/Caferağa, Moda Cad\. 5 · Teslimat ücreti ₺40,00/)).toBeVisible();
 });
 
 it('sipariş gönderilirken adres ve şube değiştirilemez', async () => {

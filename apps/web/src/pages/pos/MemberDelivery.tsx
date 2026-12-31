@@ -39,6 +39,9 @@ export function DeliveryAddressForm({ session, branchId, last, onReady, onCancel
   const choice = picked === NEW || addresses.some((a) => a.id === picked) ? picked : addresses[0]?.id ?? NEW;
   const saved = addresses.find((a) => a.id === choice);
   const number = phone ?? saved?.phone ?? form.data.phone ?? addresses[0]?.phone ?? '';
+  // Açılan "seçenek yok" kutusu adres alanını örterdi; uyarı alanın altında yazar.
+  const typed = neighborhood.trim().toLocaleLowerCase('tr');
+  const outside = zonesActive && !everywhere && !!typed && !neighborhoods.some((n) => n.toLocaleLowerCase('tr').includes(typed));
   const noteText = (note ?? saved?.note ?? '').trim();
   const ready = number.trim() && (saved ?? (address.trim() && (!zonesActive || neighborhood.trim())));
   const submit = () => {
@@ -55,8 +58,8 @@ export function DeliveryAddressForm({ session, branchId, last, onReady, onCancel
         </RadioGroup>
       )}
       {!saved && <>
-        <Autocomplete freeSolo={!zonesActive || everywhere} clearOnBlur={false} noOptionsText={t('Bu mahalleye teslimat yok')} options={neighborhoods} defaultValue={last?.neighborhood || null} inputValue={neighborhood} onInputChange={(_, v) => setNeighborhood(v)}
-          renderInput={(p) => <TextField {...p} label={t('Mahalle')} required={zonesActive} inputProps={{ ...p.inputProps, maxLength: 80 }} />} />
+        <Autocomplete freeSolo={!zonesActive || everywhere} clearOnBlur={false} slotProps={{ popper: { sx: { display: outside ? 'none' : undefined } } }} options={neighborhoods} defaultValue={last?.neighborhood || null} inputValue={neighborhood} onInputChange={(_, v) => setNeighborhood(v)}
+          renderInput={(p) => <TextField {...p} label={t('Mahalle')} required={zonesActive} error={outside} helperText={outside ? t('Bu mahalleye teslimat yok') : undefined} inputProps={{ ...p.inputProps, maxLength: 80 }} />} />
         <TextField label={t('Açık adres')} required multiline minRows={2} value={address} onChange={(e) => setAddress(e.target.value)} inputProps={{ maxLength: 300, autoComplete: 'street-address' }} helperText={t('Cadde, bina, kat ve daire')} />
       </>}
       <TextField label={t('Cep telefonu')} required type="tel" value={number} onChange={(e) => setPhone(e.target.value)} inputProps={{ maxLength: 24, autoComplete: 'tel' }} helperText={t('Kurye gerekirse bu numarayı arar.')} />
