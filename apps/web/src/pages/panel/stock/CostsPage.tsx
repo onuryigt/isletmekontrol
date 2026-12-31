@@ -15,6 +15,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, stockQs } from '../../../lib/stock';
 import { type CostLine, type CostRow, marginTone, type PriceTarget, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
+import { CostWhyDialog } from './CostWhyDialog';
 import { PriceRises } from './PriceRises';
 import { extraRows, netGross, wasteText } from './recipeCosts';
 import { currentLocale, t, tx } from '../../../i18n';
@@ -135,6 +136,7 @@ export function ProfitChart({ history }: { history: History[] }) {
 function CostDetailDialog({ id, target, branchId, onClose, businessId }: { id: string; target: PriceTarget; branchId?: string; onClose(): void; businessId?: string }) {
   const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId, recipeId: id }), STOCK2_INVALIDATE);
   const detail = useCost(id, { ...target, branchId });
+  const [why, setWhy] = useState(false);
   const d = detail.data;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -201,7 +203,7 @@ function CostDetailDialog({ id, target, branchId, onClose, businessId }: { id: s
               <Typography variant="body2" color="text.secondary">{t('Bu reçetede opsiyon yok.')}</Typography>
             </SectionCard>}
             {d.groups.map((g) => (
-              <SectionCard key={g.id} title={`${g.name}${g.required ? ' (zorunlu)' : ''}`} padding={1.5}>
+              <SectionCard key={g.id} title={`${g.name}${g.required ? ` ${t('(zorunlu)')}` : ''}`} padding={1.5}>
                 <Stack spacing={1.5}>
                   {!g.options.length && <Typography variant="body2" color="text.secondary">{t('Bu grupta seçenek yok.')}</Typography>}
                   {g.options.map((o) => (
@@ -257,10 +259,12 @@ function CostDetailDialog({ id, target, branchId, onClose, businessId }: { id: s
           </Stack>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexWrap: 'wrap' }}>
+        {d?.kind === 'MENU' && <Button onClick={() => setWhy(true)}>{t('Neden değişti?')}</Button>}
         {businessId && <Button disabled={run.isPending} onClick={() => run.mutate()}>{t('Yeniden hesapla')}</Button>}
         <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
+      {why && d && <CostWhyDialog recipeId={id} name={d.name} onClose={() => setWhy(false)} />}
     </Dialog>
   );
 }

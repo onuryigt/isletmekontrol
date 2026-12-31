@@ -396,5 +396,19 @@ export interface RecipeLineState { productId: string; quantity: number; unitId: 
 export const recipeLineOf = (l: { productId: string; quantity: unknown; unitId: string; wastePercent: unknown; wasteQuantity: unknown }): RecipeLineState =>
   ({ productId: l.productId, quantity: Number(l.quantity), unitId: l.unitId, wastePercent: Number(l.wastePercent), wasteQuantity: Number(l.wasteQuantity) });
 const lineText = (l: RecipeLineState) => [l.productId, l.quantity, l.unitId, l.wastePercent, l.wasteQuantity].join('|');
+/** Ana malzemede eklenen, çıkan ve miktarı değişenler: "Kıyma 200 g → 250 g; Tuz eklendi (5 g)". Fire ayrı yazılır. */
+export function lineChanges(before: RecipeLineState[], after: RecipeLineState[], product: (id: string) => string, unit: (id: string) => string): string[] {
+  const byProduct = (list: RecipeLineState[]) => {
+    const out = new Map<string, string[]>();
+    for (const l of list) out.set(l.productId, [...(out.get(l.productId) ?? []), `${l.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 6 })} ${unit(l.unitId)}`]);
+    return new Map([...out].map(([id, q]) => [id, q.sort().join(' + ')]));
+  };
+  const was = byProduct(before);
+  const is = byProduct(after);
+  return [
+    ...[...is].flatMap(([id, q]) => (!was.has(id) ? [`${product(id)} eklendi (${q})`] : was.get(id) !== q ? [`${product(id)} ${was.get(id)} → ${q}`] : [])),
+    ...[...was].flatMap(([id, q]) => (is.has(id) ? [] : [`${product(id)} çıkarıldı (${q})`])),
+  ];
+}
 /** Sıra fark etmez. */
 export const sameLines = (a: RecipeLineState[], b: RecipeLineState[]) => a.map(lineText).sort().join() === b.map(lineText).sort().join();
