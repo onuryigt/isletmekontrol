@@ -342,3 +342,14 @@ it('döviz kullanan işletmede puan tutarı alanı doğru birimi belirtir', asyn
   expect(screen.getByRole('textbox', { name: /Kullanılacak tutar/ })).toHaveAccessibleName('Kullanılacak tutar (EUR)');
   expect(document.body).not.toHaveTextContent('₺');
 });
+
+it('üyeye bu siparişin kazancı söylenir; puanını kullanınca söz kalkar', async () => {
+  const k = kiosk({ '/quote': (b) => ({ subtotal: 10000, total: 10000, discount: 0, amounts: [10000], ...(b.member ? { loyalty: spendable(), earn: { type: 'POINTS', points: 1000 } } : {}) }) });
+  render(<GuestMenu menu={menuOf(BOTH)} api={k.api} reset={vi.fn()} />);
+  click('Burger · Sepete ekle');
+  expect(screen.queryByText(/puan kazanırsınız/)).toBeNull();
+  await bySms();
+  expect(await screen.findByText(/Bu siparişle ₺10,00 puan kazanırsınız/)).toBeVisible();
+  fireEvent.click(await (await box()).findByRole('checkbox', { name: /Puanımı kullan/ }));
+  expect(screen.queryByText(/puan kazanırsınız/)).toBeNull();
+});

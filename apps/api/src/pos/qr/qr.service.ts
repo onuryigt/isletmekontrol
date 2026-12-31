@@ -21,6 +21,7 @@ import { loadModuleState } from '../../modules/module-state';
 import { i18nOf, imageUrlOf } from '../catalog-extras';
 import { categoryClosedText, categoryNames, categoryNameTranslations, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from './visibility';
 import { effectivePrice } from '../catalog.service';
+import { basketEarn } from '../../mobile-app/basket-earn';
 import { busyNow, checkNotStopped } from '../delivery/busy';
 import { applyChannel } from '../delivery/channels';
 import { BillDto, CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
@@ -522,8 +523,10 @@ export class QrService {
         if (login) {
           // Üyenin kampanyası, puanı ve kalanı siparişin kendi motorundan okunur; yazılanlar geri alınır.
           const order = await this.write(tx, ctx, lines, priceSource, undefined, callNumber, login, 'NEVER', orderType, staffType).catch(refused);
+          // Puanla ödenen siparişin kazancı ödemeye göre değişir; o durumda söz verilmez.
+          const earn = dto.loyaltyAmount ? null : await basketEarn(tx, login.member, branchId, lines.map((l, i) => ({ menuItemId: l.menuItemId, quantity: l.quantity, net: price.amounts[i] })), order.total);
           const loyalty = await quoteSpend(tx, ctx, this.tickets, order, login, kiosk, dto);
-          throw new Rehearsal({ ...price, total: order.total, ...extra, loyalty });
+          throw new Rehearsal({ ...price, total: order.total, ...extra, ...(earn ? { earn } : {}), loyalty });
         }
         if (term || !price.total) return { ...price, ...extra };
         return { ...price, ...await mobileTipOptions(tx, ctx, price.total), ...await appTipOptions(tx, ctx, price.total), ...extra };
