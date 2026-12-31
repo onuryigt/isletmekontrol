@@ -145,7 +145,10 @@ export class AiReportAnswers {
     const workdays = CALENDAR_DAY.has(key) ? [dayIn(now, zoneOf(branches))] : [...new Set(live.map((b) => days.get(b.id)!))].sort();
     const workday = workdays.at(-1)!;
     // Takipte tarihler aynen kalır; yalnız dönemin sürüp sürmediği bugüne göredir.
-    const resolved = input.answered ? { ...input.answered.period, running: input.answered.period.to === workday } : resolvePeriod(spec!, workday);
+    // Gece yarısından sonra yılsız yazılan bugünün tarihi: iş günü henüz dünse geçen yılın aynı günü sanılmaz.
+    const calendar = dayIn(now, zoneOf(branches));
+    const ahead = spec?.kind === 'date' && !spec.year && calendar > workday && spec.month === Number(calendar.slice(5, 7)) && spec.day === Number(calendar.slice(8));
+    const resolved = input.answered ? { ...input.answered.period, running: input.answered.period.to === workday } : ahead ? null : resolvePeriod(spec!, workday);
     // Bugünün tarihi yazıldıysa "bugün" yazılmış gibidir: bitmemiş günü kıyaslayan rapor onu okumaz.
     if (spec?.kind === 'date' && resolved?.running && !reportPeriodOf(FIXED_REVENUE[key] ? 'revenue_period' : key, 'bugun')) return deny(say(UNREAD_PERIOD));
     const period = resolved && isRevenueLike(key) && !input.answered ? weekly(resolved) : resolved;

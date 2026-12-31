@@ -85,7 +85,8 @@ import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './Quantity
 import { SetMenuDialog } from './SetMenuDialog';
 import { branchClock } from './saleHours';
 import { saleSuggestions } from './saleSuggestions';
-import { addRound, lastRound } from './repeatRound';
+import { addRound, lastRound, type Round } from './repeatRound';
+import { usualRounds, useUsual } from './usualItems';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
 import { OpsRetry } from './OpsRetry';
@@ -1055,8 +1056,12 @@ export function SaleScreen({
 
   // Bir tur daha: masaya en son gönderilen ürünler sırayla sepete eklenir.
   const round = ticket.server?.tableId ? lastRound(lines, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden) : null;
+  const [customerSaved, setCustomerSaved] = useState(0);
+  // Müşteri bağlanan ve henüz sipariş gönderilmeyen adisyonda her zamankileri.
+  const usualItems = useUsual(api, online && !readOnly && ticket.server?.status === 'OPEN' && !ticket.server.localOnly && ticket.server.customerLabel && !lines.some((l) => l.sent || l.sentAt) ? ticket.server : null, customerSaved);
+  const usual = usualRounds(usualItems, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden);
   const repeating = useRef(false);
-  const repeatRound = async () => {
+  const repeatRound = async (round: Round | null | undefined) => {
     if (!round || readOnly || repeating.current) return;
     repeating.current = true;
     try {
@@ -1881,6 +1886,7 @@ export function SaleScreen({
       if (onFatal(err)) return;
       throw err;
     });
+    setCustomerSaved((n) => n + 1);
   }, [send, onFatal]);
 
   // ---- Klavye ----
@@ -2412,7 +2418,9 @@ export function SaleScreen({
           suggestions={suggestions}
           onSuggest={addItem}
           round={round?.text}
-          onRepeatRound={() => void repeatRound()}
+          onRepeatRound={() => void repeatRound(round)}
+          usual={usual.map((u) => u.text)}
+          onUsual={(i) => void repeatRound(usual[i])}
           payButtons={payments.ticketButtons}
           onPayButton={button => { if (!payGate()) return; if (held) setWaiting(true); else payments.startButton(button); }}
           packageAction={ticket.server && (ticket.server.customerLabel || ticket.server.lines.some(l => l.packageGrantId)) &&

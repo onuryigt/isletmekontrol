@@ -19,8 +19,8 @@ Bayrak yoksa sunucu eskidir; yeni alan göndermeyin (tanımadığı alana `400` 
 | Alan | Değer |
 |---|---|
 | `from`, `to` | İş günü, iki uç dahil. Verilmezse son 30 gün; en çok bir yıl |
-| `list` | `all` (varsayılan), `once` dönemde bir kez gelenler |
-| `sort` | `spend` (varsayılan) çok harcayan, `visits` çok gelen, `average`, `earned`, `redeemed`, `lastVisit`, `name` |
+| `list` | `all` (varsayılan), `once` dönemde bir kez gelenler, `lost` gelmeyi bırakanlar (aşağıda) |
+| `sort` | `spend` (varsayılan) çok harcayan, `visits` çok gelen, `average`, `earned`, `redeemed`, `lastVisit`, `name`; `lost` listesinde ayrıca `away`, `monthly` |
 | `dir` | Verilmezse `desc`; `name` için `asc` |
 | `q` | Ad, kart kodu ya da telefonun en az üç hanesi |
 | `limit` | 1-200, varsayılan 50 |
@@ -45,6 +45,8 @@ Bayrak yoksa sunucu eskidir; yeni alan göndermeyin (tanımadığı alana `400` 
 - `counts` arama metnine uyar, `list` seçimine uymaz: iki sekmenin sayısı için kullanın. `totals` listenin tamamıdır, sayfanın değil.
 - `earned`, `redeemed`, `adjusted`, `expired` geri alınmamış hareketlerin toplamıdır. Bu sütunlar ve `manualVisits` işletme saatindeki takvim gününe, `spend` ve `receipts` satış raporu gibi iş gününe göre toplanır: gün başlangıcı gece yarısından sonra olan işletmede 01.30'daki fişin tutarı önceki günde, puanı sonraki gündedir. Ayrıca şube seçiliyken şubesiz düzeltmeler girmez. `balance` ve `lifetimeVisits` dönemden ve şubeden bağımsızdır.
 - Silinen üyenin alışverişi `others` içindedir.
+
+**Gelmeyi bırakanlar** (`list=lost`; `GET /loyalty/scope` → `lostMembers: true`): dönemde en az üç haftaya yayılan dört ayrı gün gelmiş, sonra genelde geldiği aranın üç katından ve 14 günden uzun süre gelmemiş üyeler. `from` verilmezse son bir yıla bakılır. Satıra `usualGapDays` (araların ortancası), `awayDays` ve `monthlySpend` (düzenli geldiği sürede ayda net harcaması; süre bir aydan kısa sayılmaz), `counts`'a `lost`, `totals`'a `monthlySpend` eklenir. Başka şubeye gelen üye, orada puan kazanmasa da kaybedilmiş sayılmaz; `awayDays` ise yalnız bakılan şubelerdendir. Arşivlenen üye listeye girmez. Bitiş günü geçmişteyse gelmediği gün o güne göre sayılır, sonradan dönen yine girmez.
 
 **Dosya:** `GET /loyalty/member-report/export` aynı süzgeçler + `format=csv|xlsx` (varsayılan `csv`). En çok 20.000 satır; satır sayısı `X-Export-Rows` başlığındadır. Başlıklar istek dilindedir.
 
@@ -166,3 +168,11 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 `GET /loyalty/members` satırlarına ve `GET /loyalty/members/:id` yanıtına `phoneVerifiedAt` eklendi: üyenin şimdiki telefonuna giden SMS kodunu en son girdiği an (uygulamaya giriş, kiosk girişi ya da ödül kodu). Telefon değişince `null` olur; kod istendikten sonra numara değiştiyse yeni numara doğrulanmış sayılmaz. Bu alandan önce girilmiş kodlar geriye dönük sayılmaz.
 
 Liste `phoneVerified=yes` (doğrulanmış) ya da `no` (telefonu olup doğrulanmamış) ile süzülür. Yanıtta `phoneVerification: true` yoksa sunucu eskidir, süzgeç gösterilmez.
+
+## Listeden indirime ve bildirime geçiş
+
+"Gelmeyi bırakanlar" ve "Bir kez gelenler" listesinde iki düğme çıkar. Yeni sunucu ucu yoktur; ekran raporu sayfa sayfa okuyup üyeleri seçili bir taslak açar.
+
+- **İndirim tanımla** (`POS_MANAGE`, kasa modülü): promosyon ekranında üyeleri seçili, kişi başına bir kez, bugünden başlayıp 30 gün süren taslak. Oranı işletme yazar. Listenin ilk 200 üyesi (kampanya sınırı).
+- **Bildirim hazırla** (`MOBILE_NOTIFY`): müşteri uygulamasının Bildirimler bölümünde "Seçtiğim üyeler" taslağı. Listenin ilk 1.000 üyesi. İleti izni olmayana gitmez; bu sayıyı ekran yazar.
+- Üyeler adrese yazılmaz. Kaydedilmeden hiçbir şey uygulanmaz, gönderilmez.

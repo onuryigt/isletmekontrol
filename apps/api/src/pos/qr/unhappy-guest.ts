@@ -6,6 +6,7 @@ import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { NotificationsService } from '../../notifications/notifications.service';
 import { membersCoveringBranch } from '../../notifications/recipients';
+import { ticketTokenOf } from './menu';
 
 /** `POS_COMPLAINT_` öneki bildirimi "Şikâyetler" tercihine bağlar. */
 const KIND = 'POS_COMPLAINT_GUEST';
@@ -16,19 +17,37 @@ const STALE_MS = 2 * 3600_000;
 type Answer = { stars: number | null; mood: string | null };
 export const unhappy = (f: Answer | null) => !!f && ((f.stars != null && f.stars <= LOW_STARS) || f.mood === 'BAD');
 
+/** Menüyü okutup oturan bu süre içinde sipariş verir; daha geç açılan hesap, hesap açtırmadan kalkanın yerine oturanlarındır. */
+const SEATED_MS = 30 * 60_000;
+
+/**
+ * Menü hesap açılmadan okutulmuşsa sayfada hesabın kodu yoktur. Açık hesap ancak şöyle bu misafirindir: okutmadan
+ * az sonra açılmıştır ve o andan beri masada hesap kapanmamış, masaya hesap taşınmamış ya da masadan taşınmamıştır.
+ */
+async function seatedBefore(tx: Tx, s: { accountId: string; branchId: string }, tableId: string, sessionHash: string, openedAt: Date) {
+  const { accountId, branchId } = s;
+  const visit = await tx.posQrVisit.findFirst({ where: { accountId, branchId, sessionHash, itemId: null }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
+  if (!visit || +openedAt - +visit.createdAt > SEATED_MS) return false;
+  if (await tx.posTicket.count({ where: { accountId, branchId, tableId, closedAt: { gte: visit.createdAt } } })) return false;
+  const table = (side: 'from' | 'to') => ({ payload: { path: [side, 'tableId'], equals: tableId } });
+  return !await tx.posTicketEvent.count({ where: { accountId, ticket: { branchId }, type: { in: ['MOVE_TABLE', 'UNDO_MOVE'] }, createdAt: { gte: visit.createdAt }, OR: [table('from'), table('to')] } });
+}
+
 export async function alertUnhappyGuest(
   tx: Tx, notifications: NotificationsService,
   s: { accountId: string; branchId: string; businessId: string; tableId: string | null },
-  mine: (ticket: { id: string }) => boolean,
+  guest: { ticketToken?: string; sessionHash: string },
   before: Answer | null, now: Answer & { id: string; comment: string | null },
 ) {
   const { accountId, branchId, businessId, tableId } = s;
   if (!tableId || !unhappy(now) || unhappy(before)) return;
   // Aynı anda gönderen iki misafir tek haber doğurur.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-mutsuz-misafir:' + tableId},0))`;
-  const ticket = (await tx.posTicket.findMany({
-    where: { accountId, branchId, tableId, status: 'OPEN' }, select: { id: true, table: { select: { name: true } } },
-  })).find(mine);
+  const open = await tx.posTicket.findMany({
+    where: { accountId, branchId, tableId, status: 'OPEN' }, select: { id: true, openedAt: true, table: { select: { name: true } } },
+  });
+  const ticket = guest.ticketToken ? open.find(x => ticketTokenOf(x.id, guest.ticketToken!))
+    : open.length === 1 && await seatedBefore(tx, s, tableId, guest.sessionHash, open[0].openedAt) ? open[0] : undefined;
   if (!ticket) return;
   const told = await tx.notification.findFirst({
     where: { accountId, kind: KIND, entityType: 'POS_TICKET', entityId: ticket.id }, select: { id: true },

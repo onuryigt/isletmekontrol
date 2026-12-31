@@ -93,6 +93,58 @@ describe('Memnun kalmayan misafir masadayken şubeyi yönetene haber', () => {
     expect((await notes()).map((n) => n.entity_id)).toContain(now.id);
   });
 
+  it('menüyü hesap açılmadan okutan misafirin puanı, arada hesap kapanmadıysa sayılır', async () => {
+    await close();
+    const visit = (session: string) => request(app.getHttpServer()).post('/pos/qr/visit').set('x-menu-token', token).send({ session }).expect(201);
+    const [first, second, unseen] = [randomUUID(), randomUUID(), randomUUID()];
+    await visit(first);
+    await visit(second);
+    const tk = await ticket();
+    // Menüyü açtığı bilinmeyenin puanı kimin hesabı olduğu belli olmadan haber doğurmaz.
+    await send({ stars: 1 }, unseen, token, null);
+    expect(await notes()).toEqual([]);
+    await send({ stars: 1 }, first, token, null);
+    expect((await notes()).map((n) => n.entity_id)).toContain(tk.id);
+    // O hesap kapandı, masaya yenileri oturdu: eski sayfanın puanı onlara yazılmaz.
+    await clear();
+    await close();
+    await ticket();
+    await send({ stars: 1 }, second, token, null);
+    expect(await notes()).toEqual([]);
+  });
+
+  it('okutanın hesabı başka masaya taşındıysa ya da hiç açılmadıysa puanı masaya sonradan oturanlara yazılmaz', async () => {
+    await close();
+    const visit = async () => { const session = randomUUID(); await request(app.getHttpServer()).post('/pos/qr/visit').set('x-menu-token', token).send({ session }).expect(201); return session; };
+    const moved = await visit();
+    const tk = await ticket();
+    const area = (await a.api.post('/pos/areas').send({ branchId: a.branchId, name: 'Bahçe' }).expect(201)).body.id;
+    const other = (await a.api.put(`/pos/areas/${area}/layout`).send({ layoutVersion: 1, tables: [{ name: 'B1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }], fixtures: [] }).expect(200)).body.tables[0].id;
+    await a.kit.cmd(a.t, tk, { type: 'MOVE_TABLE', tableId: other });
+    await ticket();
+    await send({ stars: 1 }, moved, token, null);
+    expect(await notes()).toEqual([]);
+    await close();
+
+    const left = await visit();
+    await db.query("UPDATE pos_qr_visits SET created_at = created_at - interval '40 minutes' WHERE account_id=$1", [a.accountId]);
+    await ticket();
+    await send({ stars: 1 }, left, token, null);
+    expect(await notes()).toEqual([]);
+  });
+
+  it('satış ekranı yetkisi kişiye özel kaldırılan müdüre haber gitmez', async () => {
+    await close();
+    await ticket();
+    const id = (await db.query("SELECT m.id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.account_id=$1 AND u.full_name='Nöbetçi Müdür'", [a.accountId])).rows[0].id;
+    await db.query("INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, updated_at) VALUES (gen_random_uuid(), $1, $2, 'POS_MANAGE', 'REVOKE', now())", [a.accountId, id]);
+    await send({ stars: 1 });
+    const told = (await notes()).map((n) => n.member);
+    expect(told.length).toBeGreaterThan(0);
+    expect(told).not.toContain(id);
+    await db.query('DELETE FROM member_permission_overrides WHERE membership_id=$1', [id]);
+  });
+
   it('bildirim kişinin dilinde yazar', async () => {
     await close();
     await ticket();

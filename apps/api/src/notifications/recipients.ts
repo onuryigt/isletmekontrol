@@ -43,7 +43,7 @@ export async function memberAccesses(tx: Tx, accountId: string, withOverrides = 
   );
 }
 
-/** Bu kişiyi (üyeliği) verilen izinle kapsayan üyelikler. */
+/** Bu kişiyi (üyeliği) verilen izinle kapsayan üyelikler; kişiye özel verilen ve kaldırılan izin de sayılır. */
 export async function membersCoveringPerson(
   tx: Tx,
   accountId: string,
@@ -53,13 +53,13 @@ export async function membersCoveringPerson(
 ): Promise<string[]> {
   const units = await tx.membershipUnit.findMany({ where: { membershipId }, select: { businessId: true, branchId: true } });
   const wp = expandUnits(units, branches ?? (await activeBranches(tx)));
-  const all = await memberAccesses(tx, accountId);
+  const all = await memberAccesses(tx, accountId, true);
   return all.filter((a) => coversPerson(a, permission, wp)).map((a) => a.membershipId);
 }
 
-/** Bu şubeyi verilen izinle kapsayan üyelikler. */
+/** Bu şubeyi verilen izinle kapsayan üyelikler; kişiye özel verilen ve kaldırılan izin de sayılır. */
 export async function membersCoveringBranch(tx: Tx, accountId: string, permission: string, branch: BranchRef): Promise<string[]> {
-  const all = await memberAccesses(tx, accountId);
+  const all = await memberAccesses(tx, accountId, true);
   return all.filter((a) => a.coversBranch(permission, branch)).map((a) => a.membershipId);
 }
 

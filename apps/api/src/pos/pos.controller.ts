@@ -591,6 +591,14 @@ export class PosTerminalController {
     return this.tickets.get(ctx, id);
   }
 
+  /** Adisyondaki müşterinin bu şubede hep aldığı ürünler (yazmaz). */
+  @Get('tickets/:id/usual')
+  async usual(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+    const ctx = await this.auth.staff(authorization, session);
+    await this.tickets.visible(ctx, [id]);
+    return this.tickets.usual(ctx, id);
+  }
+
   /** İadeden önce: tutar, servis payı ve ödeme türlerine dağılım (yazmaz). */
   @Post('tickets/:id/refund-preview')
   @HttpCode(200)

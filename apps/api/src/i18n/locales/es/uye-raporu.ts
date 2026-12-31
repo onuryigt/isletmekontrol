@@ -1,5 +1,8 @@
 // Sunucu sözlüğü: uye-raporu (es). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Kaç günde bir gelirdi": "Días habituales entre visitas",
+  "Kaç gündür gelmiyor": "Días desde la última visita",
+  "Aylık harcaması (TL)": "Gasto mensual (TL)",
   "30 gün içinde üç ya da daha çok iptal veya iade": "Tres o más cancelaciones o devoluciones en 30 días",
   "Adisyon geneli": "Toda la cuenta",
   "Adisyon indirimi (TL)": "Descuento de la cuenta (TL)",

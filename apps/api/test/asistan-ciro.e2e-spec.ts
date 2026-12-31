@@ -287,6 +287,10 @@ describe('asistan ciro soruları', () => {
     const a = await ask('bugün ciro');
     expect(a.content).toContain('22 Aralık 2026');
     expect(a.content).toContain(`Net ciro ${tl(23_000)}`);
+    // Takvim 23'üne döndü ama iş günü 22: yılsız "23 Aralık" geçen yıla gitmez; yıl yazılırsa o yıldır.
+    expect((await ask('23 Aralık ciro')).content).toContain('Bu dönem henüz başlamadı');
+    expect((await ask('23 Aralık 2025 ciro')).content).toContain('23 Aralık 2025');
+    expect((await ask('22 Aralık ciro')).content).toContain('22 Aralık 2026');
     // Bir şubenin günü erken döner: her şube kendi iş gününde, tarihi tabloda.
     await db.query('UPDATE branches SET day_cutoff_hour = 0 WHERE id = $1', [kadikoy]);
     // Geçen hafta 02.00'ye kadar: Merkez'in 15'i 80 + 20, Kadıköy'ün 16'sı 7. Sonraki satışlar karşılaştırmaya girmez.
