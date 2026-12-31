@@ -170,3 +170,29 @@ it('geçersiz bileşen miktarını tek adet gibi göstermez', async () => {
   expect(screen.queryByText('Yazdır / PDF kaydet')).toBeNull();
   expect(screen.getByText('Yenile')).toBeVisible();
 });
+
+const phone = (tag: string) => { const spy = vi.spyOn(navigator, 'languages', 'get').mockReturnValue([tag]); return () => spy.mockRestore(); };
+
+it('dijital fiş ve takip misafirin telefonunun dilinde açılır; ürün adı ve tutar değişmez', async () => {
+  const done = phone('de-DE');
+  try {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(bill)).mockResolvedValueOnce(Response.json({ status: 'PREPARING' })));
+    open();
+    expect(await screen.findByText('Kein Steuerbeleg')).toBeVisible();
+    expect(document.body).toHaveTextContent(/Digitaler Beleg · Bezahlt/);
+    expect(document.body).toHaveTextContent(/Beleg Nr\. 42.*Tatlı.*Aufs Haus.*MwSt\. 10 %.*Bar/);
+    expect(document.body).not.toHaveTextContent(/Dijital|Adisyon|Ödenen|Nakit|Matrah|Kapanış/);
+    fireEvent.click(screen.getByRole('button', { name: 'Bestellstatus' }));
+    expect(await screen.findByText('Ihre Bestellung wird zubereitet')).toBeVisible();
+  } finally { done(); }
+});
+
+it('Arapça telefonda sayfa sağdan sola akar, geçersiz bağlantı kendi dilinde yazar', () => {
+  const done = phone('ar');
+  try {
+    open('bozuk');
+    expect(screen.getByRole('main')).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByRole('main')).toHaveAttribute('lang', 'ar');
+    expect(screen.getByRole('alert')).toHaveTextContent('رابط');
+  } finally { done(); }
+});

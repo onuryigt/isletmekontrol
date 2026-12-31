@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { APP_HEADERS, API_BASE } from '../../config';
 import { DigitalReceipt, parseReceipt } from './DigitalReceipt';
+import { deviceLanguage, say } from './delivery/guestSay';
+import { guestWords } from './delivery/guestWords';
 
 const labels = {
   RECEIVED: 'Siparişiniz alındı',
@@ -11,14 +13,14 @@ const labels = {
   ON_WAY: 'Siparişiniz yolda',
   COMPLETED: 'Siparişiniz tamamlandı',
   CANCELLED: 'Siparişiniz iptal edildi',
-};
+} as const;
 export type TrackingStatus = keyof typeof labels;
 const finished = (status?: TrackingStatus) => status === 'CANCELLED' || status === 'COMPLETED';
 
-export function OrderProgress({ status }: { status: TrackingStatus }) {
+export function OrderProgress({ status, lang = 'tr' }: { status: TrackingStatus; lang?: string }) {
   const steps: TrackingStatus[] = ['RECEIVED', 'PREPARING', 'READY', 'ON_WAY', 'COMPLETED'];
   return <Stack spacing={2} role="status" aria-live="polite">
-    <Typography variant="h4" component="p" fontWeight={700}>{labels[status]}</Typography>
+    <Typography variant="h4" component="p" fontWeight={700}>{say(lang, labels[status])}</Typography>
     {status !== 'CANCELLED' && <Box aria-hidden="true" sx={{ display: 'flex', gap: 0.75 }}>
       {steps.map((step, index) => <Box key={step} sx={{ height: 6, borderRadius: 4, flex: 1,
         bgcolor: index <= steps.indexOf(status) ? 'primary.main' : 'action.disabledBackground' }} />)}
@@ -26,7 +28,7 @@ export function OrderProgress({ status }: { status: TrackingStatus }) {
   </Stack>;
 }
 
-function OrderStatus({ token, trackingOnly = false }: { token: string; trackingOnly?: boolean }) {
+function OrderStatus({ token, lang, trackingOnly = false }: { token: string; lang: string; trackingOnly?: boolean }) {
   const mode = useRef<'unknown' | 'receipt' | 'tracking'>(trackingOnly ? 'tracking' : 'unknown');
   const [receipt, show] = useState<ReturnType<typeof parseReceipt>>();
   const [track, toggle] = useState(false);
@@ -57,7 +59,7 @@ function OrderStatus({ token, trackingOnly = false }: { token: string; trackingO
             } else {
               if (response.status === 404) { invalidate(true); return; }
               if (!response.ok) throw new Error();
-              const bill = parseReceipt(await response.json());
+              const bill = parseReceipt(await response.json(), lang);
               request.signal.throwIfAborted();
               mode.current = 'receipt';
               fail(false); show(bill);
@@ -87,35 +89,36 @@ function OrderStatus({ token, trackingOnly = false }: { token: string; trackingO
     }
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [token, invalid, attempt]);
+  }, [token, invalid, attempt, lang]);
 
-  if (invalid) return <Alert severity="warning">Takip bağlantısı geçersiz veya süresi dolmuş. Fişinizdeki QR kodu kontrol edin.</Alert>;
+  if (invalid) return <Alert severity="warning">{say(lang, 'Takip bağlantısı geçersiz veya süresi dolmuş. Fişinizdeki QR kodu kontrol edin.')}</Alert>;
   if (receipt) return <>
-    <DigitalReceipt bill={receipt} refresh={() => { show(undefined); retry(n => n + 1); }} />
+    <DigitalReceipt lang={lang} bill={receipt} refresh={() => { show(undefined); retry(n => n + 1); }} />
     <Stack sx={{ displayPrint: 'none' }} spacing={1}>
-      <Button aria-expanded={track} onClick={() => toggle(!track)}>{track ? 'Takibi gizle' : 'Sipariş takibi'}</Button>
-      {track && <OrderStatus token={token} trackingOnly />}
+      <Button aria-expanded={track} onClick={() => toggle(!track)}>{say(lang, track ? 'Takibi gizle' : 'Sipariş takibi')}</Button>
+      {track && <OrderStatus token={token} lang={lang} trackingOnly />}
     </Stack>
   </>;
   return <>
-    {status && !trackingOnly && <Typography component="h1" variant="h6">Sipariş takibi</Typography>}
-    {status && <OrderProgress status={status} />}
-    {!status && !failed && <LinearProgress aria-label="Sipariş durumu alınıyor" />}
-    {failed ? <Alert severity="warning" action={<Button onClick={() => { fail(false); retry(n => n + 1); }}>Yenile</Button>}>Durum güncellenemedi. Bağlantınızı kontrol edin.</Alert>
-      : !finished(status) && <Typography color="text.secondary">Bu sayfa 15 saniyede bir güncellenir.</Typography>}
+    {status && !trackingOnly && <Typography component="h1" variant="h6">{say(lang, 'Sipariş takibi')}</Typography>}
+    {status && <OrderProgress status={status} lang={lang} />}
+    {!status && !failed && <LinearProgress aria-label={say(lang, 'Sipariş durumu alınıyor')} />}
+    {failed ? <Alert severity="warning" action={<Button onClick={() => { fail(false); retry(n => n + 1); }}>{guestWords(lang).refresh}</Button>}>{say(lang, 'Durum güncellenemedi. Bağlantınızı kontrol edin.')}</Alert>
+      : !finished(status) && <Typography color="text.secondary">{say(lang, 'Bu sayfa 15 saniyede bir güncellenir.')}</Typography>}
   </>;
 }
 
 export function OrderTrackingPage() {
   const token = useLocation().hash.slice(1);
-  return <Box component="main" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', '@media print': { display: 'block', minHeight: 0, p: 0 }, placeItems: 'center', minHeight: 'var(--rp-screen-height, 100dvh)', p: 2 }}>
+  const [lang] = useState(() => deviceLanguage());
+  return <Box component="main" lang={lang} dir={lang === 'ar' ? 'rtl' : 'ltr'} sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', '@media print': { display: 'block', minHeight: 0, p: 0 }, placeItems: 'center', minHeight: 'var(--rp-screen-height, 100dvh)', p: 2 }}>
     <Paper variant="outlined" sx={{ minWidth: 0, width: '100%', maxWidth: 460, overflowWrap: 'anywhere', '@media print': {
         border: 0, p: 0, maxWidth: 'none', bgcolor: 'common.white', color: 'common.black',
         '& .MuiTypography-root': { color: 'inherit' },
         '& .MuiDivider-root': { borderColor: 'grey.600' },
       }, p: { xs: 3, sm: 4 } }}>
       <Stack spacing={3}>
-        <OrderStatus key={token} token={token} />
+        <OrderStatus key={token} token={token} lang={lang} />
       </Stack>
     </Paper>
   </Box>;
