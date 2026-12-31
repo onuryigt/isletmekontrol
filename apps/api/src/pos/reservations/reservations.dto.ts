@@ -112,6 +112,13 @@ export class OnlineSlotsDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(999) partySize!: number;
 }
 
+/** Misafirin kendi rezervasyonunda değiştirebildikleri. */
+export class ChangeRequestDto {
+  @Matches(DAY, { message: tmsg('Gün YYYY-AA-GG biçiminde olmalı.') }) day!: string;
+  @Matches(TIME, { message: tmsg('Saat SS:DD biçiminde olmalı.') }) time!: string;
+  @IsInt() @Min(1) @Max(999) partySize!: number;
+}
+
 export class ReviewDto {
   @IsInt() @Min(1) @Max(5) stars!: number;
   @IsOptional() @Transform(trimText) @IsString() @MaxLength(500) comment?: string | null;

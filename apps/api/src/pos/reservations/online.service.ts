@@ -26,10 +26,10 @@ import { defaultWeek } from '../../settings/working-hours';
 import { PosEventsService } from '../events.service';
 import { guestByPhone } from './guests';
 import { holdsIn, suggestTables } from './holds';
-import { pageUrl, readPage, readRequest, requestToken, requestUrl } from './online-links';
+import { pageToken, pageUrl, readPage, readRequest, requestToken, requestUrl } from './online-links';
 import { slotMinutes } from './online-slots';
 import { canMail, reservationIcs, sealEmail, stateKey, type Visit } from './reservation-mail';
-import type { OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto } from './reservations.dto';
+import type { ChangeRequestDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto } from './reservations.dto';
 import { type Desk, ReservationsService } from './reservations.service';
 import { canReview, reviewOf } from './review';
 import { OCCUPIED_WARNING, plus, startOf } from './time';
@@ -99,10 +99,14 @@ export class OnlineReservationsService {
   /** Sayfa açık mı: ayar, modül, şube kuralı ve abonelik. */
   private async openShop(tx: Tx, accountId: string, branchId: string): Promise<Shop> {
     const s = await this.shop(tx, accountId, branchId);
+    if (!await this.isOpen(tx, s)) throw closed();
+    return s;
+  }
+  private async isOpen(tx: Tx, { rules, desk: { accountId, branchId } }: Shop): Promise<boolean> {
+    if (!rules.enabled) return false;
     const account = await tx.account.findUnique({ where: { id: accountId } });
     const { active } = await loadModuleState(tx, accountId);
-    if (!s.rules.enabled || !account || !['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, new Date()).status) || !active.includes('RESERVATION') || !await branchModuleEnabled(tx, accountId, branchId, 'RESERVATION')) throw closed();
-    return s;
+    return !!account && ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, new Date()).status) && active.includes('RESERVATION') && branchModuleEnabled(tx, accountId, branchId, 'RESERVATION');
   }
   private onPage<T>(token: string, fn: (tx: Tx, s: Shop) => Promise<T>) {
     const { accountId, branchId } = readPage(token);
@@ -127,8 +131,8 @@ export class OnlineReservationsService {
     });
   }
 
-  /** Günün, bu kişi sayısına masa bulunabilen saatleri. */
-  private async times(tx: Tx, { desk: s, rules }: Shop, day: string, partySize: number): Promise<string[]> {
+  /** Günün, bu kişi sayısına masa bulunabilen saatleri. `except`: değiştirilen rezervasyonun kendi masası boş sayılır. */
+  private async times(tx: Tx, { desk: s, rules }: Shop, day: string, partySize: number, except?: string): Promise<string[]> {
     if (partySize > rules.maxParty) throw new BadRequestException({ statusCode: 400, code: 'RESERVATION_PARTY_TOO_BIG', message: tmsg('İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.', { n: rules.maxParty }) });
     const now = new Date();
     const today = localClock(now, s.timezone).day;
@@ -140,7 +144,7 @@ export class OnlineReservationsService {
       .flatMap((m) => { const at = startOf(day, formatHm(m), s.timezone); return at && at >= earliest ? [{ time: formatHm(m), at }] : []; });
     if (!starts.length) return [];
     const tables = await tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, select: { id: true, areaId: true, seats: true, x: true, y: true } });
-    const holds = await holdsIn(tx, s, starts[0].at, plus(starts[starts.length - 1].at, rules.durationMinutes));
+    const holds = await holdsIn(tx, s, starts[0].at, plus(starts[starts.length - 1].at, rules.durationMinutes), { id: except });
     const occupied = new Set((await tx.posTicket.findMany({ where: { branchId: s.branchId, status: 'OPEN', tableId: { not: null } }, select: { tableId: true } })).map((x) => x.tableId!));
     const soon = plus(now, OCCUPIED_WARNING);
     return starts.filter(({ at }) => {
@@ -160,11 +164,51 @@ export class OnlineReservationsService {
     return this.onPage(token, async (tx, shop) => ({ day: dto.day, times: await this.times(tx, shop, dto.day, dto.partySize) }));
   }
 
+  slotsFor(ref: string, dto: OnlineSlotsDto) {
+    return this.onRequest(ref, async (tx, shop, id) => {
+      if (!(await this.own(tx, shop, id)).canChange) throw this.fixed();
+      return { day: dto.day, times: await this.times(tx, shop, dto.day, dto.partySize, id) };
+    });
+  }
+  private fixed() { return conflict('RESERVATION_STATE', tmsg('Bu rezervasyon artık buradan değiştirilemez. Lütfen işletmeyi arayın.')); }
+
+  /**
+   * Misafir gününü, saatini ya da kişi sayısını değiştirir. Aynı saatte daha az kişi onayı bozmaz; öteki
+   * değişiklik yeniden onay bekler. Aynı istek yeniden gelirse kayıt zaten öyledir, bir şey yazılmaz.
+   */
+  async change(ref: string, dto: ChangeRequestDto) {
+    const { view, branchId } = await this.onRequest(ref, async (tx, shop, id) => {
+      const s = shop.desk;
+      await this.queue(tx, s);
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_reservations WHERE account_id = ${s.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
+      const before = await this.own(tx, shop, id);
+      const sameTime = before.day === dto.day && before.time === dto.time;
+      if (!before.canChange) throw this.fixed();
+      if (sameTime && before.partySize === dto.partySize) return { view: before, branchId: null };
+      const { version, name } = await tx.posReservation.findUniqueOrThrow({ where: { id }, select: { version: true, name: true } });
+      const key = { clientRequestId: randomUUID(), version };
+      if (sameTime && dto.partySize < before.partySize) await this.reservations.update(tx, s, id, { ...key, partySize: dto.partySize });
+      else {
+        if (!(await this.times(tx, shop, dto.day, dto.partySize, id)).includes(dto.time)) throw conflict('RESERVATION_SLOT_TAKEN', tmsg('Bu saat artık uygun değil. Başka bir saat seçin.'));
+        await this.reservations.askAgain(tx, s, id, { ...key, ...dto, durationMinutes: shop.rules.durationMinutes });
+        // Eski onayın haberi geçersiz: eski saatine dönüp yeniden onaylanan misafire de haber gider.
+        await tx.posReservationMail.updateMany({ where: { reservationId: id }, data: { sentKey: null } });
+      }
+      await this.tell(tx, shop, 'RESERVATION_GUEST_CHANGED', { ...dto, name });
+      return { view: await this.own(tx, shop, id), branchId: s.branchId };
+    });
+    if (branchId) this.events.publish(branchId, { type: 'floor' });
+    return view;
+  }
+  /** Şubenin internet istekleri sırayla yazılır: sınırlar aynı anda gelen isteklerde de tutar. */
+  private queue(tx: Tx, s: Desk) {
+    return tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-reservation-online:${s.branchId}`}, 0))`);
+  }
+
   async ask(token: string, { email, ...dto }: OnlineRequestDto) {
     const { view, branchId } = await this.onPage(token, async (tx, shop) => {
       const s = shop.desk;
-      // Şubenin internet istekleri sırayla yazılır: sınırlar aynı anda gelen isteklerde de tutar.
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-reservation-online:${s.branchId}`}, 0))`);
+      await this.queue(tx, s);
       const seen = await tx.posReservation.findFirst({ where: { requestId: dto.clientRequestId, branchId: s.branchId, online: true }, select: { id: true } });
       if (seen) return { view: await this.own(tx, shop, seen.id), branchId: s.branchId };
       const waiting = { branchId: s.branchId, status: 'PENDING', online: true, endsAt: { gt: new Date() } };
@@ -183,23 +227,27 @@ export class OnlineReservationsService {
   }
 
   /** Telefon bildirime yazılmaz: bildirim kilitli ekranda da görünür. */
-  private async tell(tx: Tx, { desk: s, branchName }: Shop, kind: 'RESERVATION_REQUEST' | 'RESERVATION_GUEST_CANCELLED', r: { day: string; time: string; partySize: number; name: string }) {
+  private async tell(tx: Tx, { desk: s, branchName }: Shop, kind: 'RESERVATION_REQUEST' | 'RESERVATION_GUEST_CANCELLED' | 'RESERVATION_GUEST_CHANGED', r: { day: string; time: string; partySize: number; name: string }) {
     const [y, m, d] = r.day.split('-');
     await this.notifications.notifyLocalized(tx, s.accountId, {
       kind, entityType: 'BRANCH', entityId: s.branchId, branchId: s.branchId, link: `/panel/satis-ekrani/rezervasyonlar?sube=${s.branchId}`,
-      title: (lang) => (kind === 'RESERVATION_REQUEST' ? t(lang, 'Yeni rezervasyon isteği: {şube}', { şube: branchName }) : t(lang, 'Misafir rezervasyonunu iptal etti: {şube}', { şube: branchName })),
+      title: (lang) => (kind === 'RESERVATION_REQUEST' ? t(lang, 'Yeni rezervasyon isteği: {şube}', { şube: branchName }) : kind === 'RESERVATION_GUEST_CHANGED' ? t(lang, 'Misafir rezervasyonunu değiştirdi: {şube}', { şube: branchName }) : t(lang, 'Misafir rezervasyonunu iptal etti: {şube}', { şube: branchName })),
       body: (lang) => t(lang, '{ad}, {gün} {saat}, {n} kişi', { ad: r.name, gün: `${d}.${m}.${y}`, saat: r.time, n: r.partySize }),
       recipients: await membersCoveringBranch(tx, s.accountId, 'POS_RESERVATION', { id: s.branchId, businessId: s.businessId }),
     });
   }
 
   /** Misafirin kendi isteği. Gelmedi işareti ve kapanış nedeni söylenmez. */
-  private async own(tx: Tx, { desk: s, rules, businessName, branchName }: Shop, id: string) {
+  private async own(tx: Tx, shop: Shop, id: string) {
+    const { desk: s, rules, businessName, branchName } = shop;
     const r = await tx.posReservation.findUniqueOrThrow({ where: { id }, include: { mail: { select: { reservationId: true } } } });
     const at = localClock(r.startsAt, s.timezone);
     const status = r.status === 'NO_SHOW' ? 'CLOSED' : r.status === 'WAITING' ? 'PENDING' : r.status;
+    const ahead = r.startsAt > new Date();
     return { ref: requestToken(s.accountId, id), status, day: at.day, time: formatHm(at.minute), partySize: r.partySize, businessName, branchName, phone: rules.phone,
-      canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && r.startsAt > new Date(),
+      canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && ahead,
+      /** Gün, saat ya da kişi sayısı buradan değişir; `page` boş günleri veren sayfadır. */
+      ...(r.online && ['PENDING', 'CONFIRMED'].includes(r.status) && ahead && await this.isOpen(tx, shop) ? { canChange: true, page: pageToken(s.accountId, s.branchId) } : { canChange: false }),
       emailUpdates: !!r.mail && canMail(this.mail),
       canReview: canReview(r), review: r.reviewStars ? { stars: r.reviewStars, comment: r.reviewComment } : null };
   }

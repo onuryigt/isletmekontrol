@@ -65,7 +65,9 @@ describe('adresteki gizli değerler', () => {
       '/public/mutabakat/:token/pdf',
       '/public/rezervasyon/istek/:ref',
       '/public/rezervasyon/istek/:ref/cancel',
+      '/public/rezervasyon/istek/:ref/change',
       '/public/rezervasyon/istek/:ref/review',
+      '/public/rezervasyon/istek/:ref/slots',
       '/public/rezervasyon/istek/:ref/takvim.ics',
     ]);
   });

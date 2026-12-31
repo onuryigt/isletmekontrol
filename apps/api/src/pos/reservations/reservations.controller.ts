@@ -4,7 +4,7 @@ import type { Access } from '../../access/access';
 import { RateLimit } from '../../common/rate-limit';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
-import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
+import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, ChangeRequestDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { OnlineReservationsService } from './online.service';
 import { ReservationsService } from './reservations.service';
 
@@ -99,6 +99,11 @@ export class OnlineReservationsController {
   calendar(@Param('ref') ref: string) { return this.online.calendarFile(ref); }
   @Post('istek/:ref/cancel') @HttpCode(200)
   cancel(@Param('ref') ref: string) { return this.online.cancel(ref); }
+  @Get('istek/:ref/slots')
+  freeFor(@Param('ref') ref: string, @Query() q: OnlineSlotsDto) { return this.online.slotsFor(ref, q); }
+  @Post('istek/:ref/change') @HttpCode(200)
+  @RateLimit({ name: 'rezervasyon-degisiklik', limit: 20, windowSec: 600, by: ['ip'] })
+  change(@Param('ref') ref: string, @Body() dto: ChangeRequestDto) { return this.online.change(ref, dto); }
   @Post('istek/:ref/review') @HttpCode(200)
   @RateLimit({ name: 'rezervasyon-yorum', limit: 20, windowSec: 600, by: ['ip'] })
   review(@Param('ref') ref: string, @Body() dto: ReviewDto) { return this.online.review(ref, dto); }

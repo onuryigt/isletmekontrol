@@ -2,6 +2,7 @@
 import type { PrismaService, Tx } from '../../db/prisma.service';
 import { branchModuleEnabled } from '../../modules/branch-policy';
 import { PosReceiptsService } from '../printing/receipts.service';
+import { allocate } from '../money';
 import { readReceiptToken, unavailable } from './receipt-tracking';
 
 const receipts = new PosReceiptsService();
@@ -38,9 +39,12 @@ export function digitalReceipt(db: PrismaService, token: unknown) {
 /** Masadaki misafirin telefonunda gördüğü hesap: hesap fişindeki tutarlar. Ad ve not yazılmaz. */
 export async function guestBill(tx: Tx, s: { accountId: string; businessId: string; branchId: string }, ticketId: string) {
   const d = await receipts.billData(tx, s, ticketId, 'BILL');
+  // Satırların ödenecek tutarları hesabın toplamını tutar: servis ücreti kalemlere tutarıyla orantılı dağılır.
+  const net = d.lines.map((l) => l.due ?? l.total);
+  const service = d.serviceCharge > 0 ? allocate(d.serviceCharge, net) : net.map(() => 0);
   return {
     ticketNumber: d.ticketNumber, currency: d.currency,
-    lines: d.lines.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit ?? (l.weighed ? 'kg' : null), total: l.total })),
+    lines: d.lines.map((l, i) => ({ name: l.name, quantity: l.quantity, unit: l.unit ?? (l.weighed ? 'kg' : null), total: l.total, due: net[i] + service[i] })),
     discountTotal: d.discountTotal, treatTotal: d.treatTotal, serviceCharge: d.serviceCharge, total: d.total,
     paidTotal: d.paidTotal, remaining: Math.max(0, d.total - d.paidTotal),
   };

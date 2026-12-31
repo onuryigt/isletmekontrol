@@ -106,6 +106,20 @@ describe('Üye uygulamasından bahşiş', () => {
     expect(await tips(p.ticketId)).toMatchObject({ paid: 0, tip: 0 });
   });
 
+  it('değerlendirme satırında o fişin bahşişi yazar; bahşiş yoksa boştur', async () => {
+    const rate = async (tip?: number) => {
+      const o = await table(tip);
+      const { id } = (await o.pay().expect(201)).body;
+      await m.post('/ratings', { kind: 'ORDER', refId: id, stars: 5 }).expect(201);
+      return id as string;
+    };
+    const [tipped, plain] = [await rate(700), await rate()];
+    const items = (await k.a.api.get('/mobile-admin/ratings').query(k.q).expect(200)).body.items as { refId: string; tip: unknown }[];
+    const tipOf = (id: string) => items.find((i) => i.refId === id)?.tip;
+    expect(tipOf(tipped)).toEqual({ amount: 700, currency: 'TRY' });
+    expect(tipOf(plain)).toBeNull();
+  });
+
   it('kapanmış adisyonun iadesinde personele yazılmış bahşiş kalır', async () => {
     const p = await paid(1_000);
     expect((await k.cmd(p.ticketId, { type: 'REFUND', reason: 'Müşteri iade etti' })).status).toBe(200);
