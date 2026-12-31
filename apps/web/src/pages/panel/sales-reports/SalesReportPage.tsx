@@ -104,6 +104,7 @@ import { ExportButtons } from '../finance/common';
 import { BranchSignal, indexSignals, SignalTime, type Signals } from '../pano/BranchSignal';
 import { useBranchFreshness } from '../../../lib/pano';
 import { freshnessLabel } from '../../../lib/reportShortcuts';
+import { resolvePeriod } from '../../../lib/savedReports';
 import { can } from '../../../lib/permissions';
 import { ReportShortcutStar } from './ReportShortcutStar';
 import { localizeEntry, localizeReport } from '../../../lib/reportTexts';
@@ -664,11 +665,18 @@ export function SalesReportPage() {
   useEffect(() => setConflict(undefined), [scope]);
   const onMixedCurrency = (error: unknown) => setConflict({ scope, error });
   const emptyDays = slug === 'days-side' && params.has('bos');
-  const report = useSalesReport(slug, qs, !!entry && !emptyDays);
+  // Kayıtlı rapor dönemi adıyla açar ("Bu hafta"); gün belli olmadan rapor istenmez.
+  const rolling = params.has('period');
+  const report = useSalesReport(slug, qs, !!entry && !emptyDays && !rolling);
   const optionQs = reportQs({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, businessId: params.get('businessId') ?? undefined, branchId: params.get('branchId') ?? undefined });
   const needsOptions = !!entry && (!!entry.exportFormats || entry.filters.some((f) => ['staff', 'staffs', 'category', 'group', 'channel', 'device', 'devices', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f)));
   const [thresholdsOpen, setThresholdsOpen] = useState(false);
-  const options = useSalesReportOptions(optionQs, needsOptions || thresholdsOpen);
+  const options = useSalesReportOptions(optionQs, needsOptions || thresholdsOpen || rolling);
+  const optionsSettled = !!options.data || !!options.error;
+  const businessDay = options.data?.businessDay ?? options.data?.today;
+  useEffect(() => {
+    if (rolling && optionsSettled) setParams(resolvePeriod(params, businessDay), { replace: true });
+  }, [rolling, optionsSettled, businessDay, params, setParams]);
   const [saleId, setSaleId] = useState<string | null>(null);
   const [royaltyOpen, setRoyaltyOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
@@ -764,7 +772,7 @@ export function SalesReportPage() {
             <Typography variant="h5" component="h1">
               {entry.title}
             </Typography>
-            <ReportShortcutStar title={entry.title} />
+            <ReportShortcutStar entry={entry} businessDay={data?.businessDay ?? businessDay} />
             {data && freshnessLabel(data.generatedAt) && (
               <Tooltip title={translate('Rapor bu saatte hesaplandı. Yenilemek için tıklayın.')}>
                 <Chip
@@ -846,7 +854,7 @@ export function SalesReportPage() {
         sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2,1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2 }}>
         {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} variant="rounded" height={96}/>)}
       </Box>}
-      {report.isLoading && <Loading rows={5} />}
+      {(report.isLoading || rolling) && <Loading rows={5} />}
       <ErrorAlert error={error} onRetry={() => void report.refetch()} />
 
       <ValueLabels.Provider value={data?.valueLabels}>

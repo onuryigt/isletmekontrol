@@ -194,16 +194,17 @@ describe('rapor sayfası: yıldız, güncellik, royalty, eşik', () => {
         },
       }),
     });
-    const star = await screen.findByRole('button', { name: 'Kısayola ekle: Şube gelir raporu (ciro)' });
+    const star = await screen.findByRole('button', { name: 'Raporu kaydet: Şube gelir raporu (ciro)' });
     expect(star).toHaveAttribute('aria-pressed', 'false');
     await waitFor(() => expect(star).toBeEnabled());
     await userEvent.click(star);
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Raporu kaydet' })).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/report-shortcuts')).toHaveLength(1));
     expect(api.find('POST', '/report-shortcuts')[0].body).toEqual({ path: '/panel/satis-raporlari/branches', title: 'Şube gelir raporu (ciro)' });
-    const on = await screen.findByRole('button', { name: 'Kısayollardan çıkar: Şube gelir raporu (ciro)' });
+    const on = await screen.findByRole('button', { name: 'Kayıtlı raporu düzenle: Şube gelir raporu (ciro)' });
     expect(on).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(on).toBeEnabled());
     await userEvent.click(on);
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Kayıtlı raporu düzenle' })).getByRole('button', { name: 'Kaldır' }));
     await waitFor(() => expect(api.find('DELETE', '/report-shortcuts/s1')).toHaveLength(1));
   });
 

@@ -814,6 +814,7 @@ const sozluk: Record<string, string> = {
   "Hesap fişinde yaz": "Печатать в счёте",
   "Mutfak fişinde yaz": "Печатать в кухонном чеке",
   'Yeni işletme şimdilik yalnız Türk lirasıyla açılır, açılmış işletmenin para birimi değişmez. Döviz tahsilatı ödeme ekranında açıktır.': 'Пока новый бизнес может вести учёт только в турецких лирах, а валюту существующего бизнеса изменить нельзя. Оплату в иностранной валюте по-прежнему можно принять на экране оплаты.',
+  "Bu görünüm zaten \"{ad}\" adıyla kayıtlı.": "Этот вид уже сохранён под именем «{ad}».",
 };
 
 export default sozluk;

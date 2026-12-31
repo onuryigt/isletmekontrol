@@ -255,6 +255,22 @@ describe('personel ve şube ağı raporları', () => {
     expect((await api(A).get('/report-shortcuts').expect(200)).body).toEqual([]);
   });
 
+  it('kayıtlı raporun adı ve dönemi değişir, sırası kalır; aynı görünüm iki kez kaydedilmez', async () => {
+    const base = '/panel/satis-raporlari/branches';
+    const first = (await api(A).post('/report-shortcuts').send({ path: `${base}?from=${D}&to=${D}`, title: 'Ciro' }).expect(201)).body;
+    const second = (await api(A).post('/report-shortcuts').send({ path: `${base}?period=month`, title: 'Bu ay ciro' }).expect(201)).body;
+    const edit = (id: string, body: object, who: Parameters<typeof api>[0] = A) => api(who).patch(`/report-shortcuts/${id}`).send(body);
+    expect((await edit(first.id, { path: `${base}?period=week`, title: ' Haftalık ciro ' }).expect(200)).body).toMatchObject({ id: first.id, path: `${base}?period=week`, title: 'Haftalık ciro' });
+    expect((await api(A).get('/report-shortcuts').expect(200)).body.map((s: { id: string }) => s.id)).toEqual([first.id, second.id]);
+    const clash = await edit(first.id, { path: `${base}?period=month`, title: 'Haftalık ciro' }).expect(409);
+    expect(clash.body.message).toBe('Bu görünüm zaten "Bu ay ciro" adıyla kayıtlı.');
+    await edit(first.id, { path: 'https://kotu.example/panel', title: 'X' }).expect(400);
+    await edit(first.id, { path: base, title: '  ' }).expect(400);
+    await edit(first.id, { path: base, title: 'X' }, { token: staffToken }).expect(404);
+    await api(B, B).patch(`/report-shortcuts/${first.id}`).send({ path: base, title: 'X' }).expect(404);
+    for (const s of [first, second]) await api(A).delete(`/report-shortcuts/${s.id}`).expect(204);
+  });
+
   describe('u-rapor-satis: eşikler, ortalama tabanı, şube değişimi, abonelik uyarıları', () => {
     const settings = (body: object, who: { token: string } = A) => api(who).put('/sales-report-settings').send({ paymentFees: [], ...body });
 

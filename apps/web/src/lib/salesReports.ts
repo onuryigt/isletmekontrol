@@ -162,6 +162,8 @@ export interface CatalogEntry {
 
 export interface ReportOptions {
   today?: string;
+  /** Gün başlangıcına göre şu anki iş günü; eski sunucuda yoktur. */
+  businessDay?: string | null;
   platforms?: string[];
   paymentLabels?: string[];
   integrations?: string[];

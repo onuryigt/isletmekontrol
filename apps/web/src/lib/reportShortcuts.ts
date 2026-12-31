@@ -43,11 +43,15 @@ export function useShortcutMutations() {
     mutationFn: (v: { path: string; title: string }) => api.post<ReportShortcut>('/report-shortcuts', v),
     onSettled: refresh,
   });
+  const edit = useMutation({
+    mutationFn: ({ id, ...v }: { id: string; path: string; title: string }) => api.patch<ReportShortcut>(`/report-shortcuts/${id}`, v),
+    onSettled: refresh,
+  });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete<void>(`/report-shortcuts/${id}`),
     onSettled: refresh,
   });
-  return { add, remove };
+  return { add, edit, remove };
 }
 
 export interface RoyaltyRate {
