@@ -438,7 +438,7 @@ export class StockCostsService {
       const recipe = [...data.menuByKey.values()].find((x) => x.id === recipeId);
       if (!recipe) throw new NotFoundException('Reçete bulunamadı.');
       const branches = await visibleBranches(tx, access, COST_READERS, { businessId: r.businessId });
-      return { recipeId, name: recipe.name, days, ...(await recipeCostWhy(tx, r.businessId, recipe, data, branches[0]?.tz ?? 'Europe/Istanbul', days)) };
+      return { recipeId, name: recipe.name, days, ...(await recipeCostWhy(tx, recipe, data, branches[0]?.tz ?? 'Europe/Istanbul', days)) };
     });
   }
 

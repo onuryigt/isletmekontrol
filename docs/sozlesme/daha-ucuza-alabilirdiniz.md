@@ -24,6 +24,8 @@ En ucuz seçenek alış fiyatından en az yüzde bir düşükse fark `saving` ol
 - `unknownSupplier`: tedarikçisi yazılmadığı için kıyaslanmayan satır sayısı.
 - Şube seçilse de seçenekler, kişinin görebildiği öbür şubelerin alışlarını kapsar. Göremediği şubenin fiyatı kullanılmaz.
 - İptal edilen giriş, fiyatsız satır ve arşivlenen tedarikçi seçenek olmaz.
+- Geri giden mala ödenmiş sayılmaz: asıl faturaya bağlı onaylı iade ve teslimde geri çevrilen mal alıştan düşülür. Faturaya bağlanmamış iadenin hangi alıştan olduğu bilinmez, düşülmez.
+- İşletme seçilmediyse bütünüyle arşivlenmiş işletme hesaba girmez.
 - Kalite, teslim ve en az sipariş farkı hesaba katılmaz; ekranda yazar.
 
 En çok 20 ürün gelir, kalanlar `rest` içindedir.

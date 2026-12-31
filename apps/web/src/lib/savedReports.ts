@@ -4,7 +4,7 @@
  * o günün tarihlerine çevrilir; "Bu hafta" ertesi hafta eski haftayı açmaz.
  */
 import { fmtDate } from './format';
-import { type CatalogEntry, datePresets, presetNow, REPORTS_PATH } from './salesReports';
+import { type CatalogEntry, datePresets, presetNow, reportCap, REPORTS_PATH } from './salesReports';
 import { t } from '../i18n';
 
 /** Sunucunun kabul ettiği en uzun adres. */
@@ -14,6 +14,9 @@ export const MAX_VIEW_PATH = 500;
 const PERIODS = ['today', 'yesterday', 'week', 'prevWeek', '7', '30', 'month', 'prevMonth'];
 /** 7 günlük ürün tablosu bir haftadan uzun açılmaz. */
 const SHORT = ['today', 'yesterday', 'week', 'prevWeek', '7'];
+
+/** Öteki hazır dönemlerin en uzun hâli (gün); raporun sınırına bununla bakılır, bugünkü uzunluğuyla değil. */
+const LONGEST: Record<string, number> = { m2: 62, m3: 92, m6: 184, m12: 365, m24: 731, year: 365, prevYear: 365 };
 
 export const FIXED = 'fixed';
 export const REPORT_DEFAULT = 'default';
@@ -38,10 +41,11 @@ export function resolvePeriod(params: URLSearchParams, businessDay: string | nul
   return next;
 }
 
-/** Seçili tarihlere bugün denk gelen hazır dönemler; ayın ilk günü birden çok olabilir. */
-function matching(params: URLSearchParams, businessDay: string | null | undefined): string[] {
+/** Seçili tarihlere bugün denk gelen hazır dönemler; haftanın ve ayın ilk günü birden çok olabilir. `chosen` o tarihleri seçtiren dönemdir. */
+function matching(params: URLSearchParams, businessDay: string | null | undefined, chosen?: string): string[] {
   const from = params.get('from');
-  return from ? datePresets(presetNow(businessDay)).filter((p) => p.from === from && p.to === params.get('to')).map((p) => p.key) : [];
+  const all = from ? datePresets(presetNow(businessDay)).filter((p) => p.from === from && p.to === params.get('to')).map((p) => p.key) : [];
+  return chosen && all.includes(chosen) ? [chosen] : all;
 }
 
 /** Görünümü seçilen dönemle saklanacak adrese çevirir. */
@@ -55,10 +59,13 @@ export function withPeriod(path: string, period: string): string {
 }
 
 /** Adresin dönemi: adıyla saklıysa o. Yeni kayıtta tarihler hazır bir döneme denkse o önerilir; kayıtlıysa tarihleri sabittir. */
-export function periodOf(path: string, businessDay: string | null | undefined, saved: boolean): string {
+export function periodOf(path: string, businessDay: string | null | undefined, saved: boolean, chosen?: string): string {
   const params = split(path)[1];
-  return params.get('period') ?? (saved ? undefined : matching(params, businessDay)[0]) ?? (params.get('from') || params.get('to') ? FIXED : REPORT_DEFAULT);
+  return params.get('period') ?? (saved || secondRange(params) ? undefined : matching(params, businessDay, chosen)[0]) ?? (params.get('from') || params.get('to') ? FIXED : REPORT_DEFAULT);
 }
+
+/** İkinci tarih aralığı kaymaz; birincisi kayarsa iki uzunluk ayrılır. */
+const secondRange = (params: URLSearchParams) => !!(params.get('from2') || params.get('to2'));
 
 export interface PeriodChoice {
   value: string;
@@ -66,11 +73,15 @@ export interface PeriodChoice {
 }
 
 /** Kaydederken seçilebilen dönemler; dönemi olmayan raporda boş. */
-export function periodChoices(path: string, entry: Pick<CatalogEntry, 'filters'>, businessDay: string | null | undefined): PeriodChoice[] {
+export function periodChoices(path: string, entry: Pick<CatalogEntry, 'slug' | 'filters'>, businessDay: string | null | undefined): PeriodChoice[] {
   const params = split(path)[1];
   if (!entry.filters.includes('range') || params.get('allTime')) return [];
   const own = params.get('period');
-  const keys = new Set([...(params.get('weekly') ? SHORT : PERIODS), ...matching(params, businessDay), ...(own ? [own] : [])]);
+  const cap = reportCap(entry.slug, params, 'auto');
+  const keys = new Set([
+    ...(secondRange(params) ? [] : [...(params.get('weekly') ? SHORT : PERIODS), ...matching(params, businessDay)].filter((k) => (LONGEST[k] ?? 31) <= cap || SHORT.includes(k))),
+    ...(own ? [own] : []),
+  ]);
   const from = params.get('from');
   const to = params.get('to');
   return [
@@ -87,11 +98,19 @@ const canonical = (path: string) => {
   return join(pathname, params);
 };
 
-/** Açık sayfanın kayıtlı karşılığı: tarihleriyle ya da bugün aynı günlere denk gelen dönem adıyla. */
-export function findSaved<T extends { path: string }>(list: T[] | undefined, path: string, businessDay: string | null | undefined): T | undefined {
-  const params = split(path)[1];
-  const asked = new Set([path, ...matching(params, businessDay).map((key) => withPeriod(path, key))].map(canonical));
-  return list?.find((s) => asked.has(canonical(s.path)));
+/**
+ * Açık sayfanın kayıtlı karşılığı: seçilen dönemle, tarihleriyle ya da bugün
+ * aynı günlere denk gelen dönem adıyla. Dönem seçildiyse öteki dönemin kaydı
+ * bu sayfanınki sayılmaz.
+ */
+export function findSaved<T extends { path: string }>(list: T[] | undefined, path: string, businessDay: string | null | undefined, chosen?: string): T | undefined {
+  const named = matching(split(path)[1], businessDay, chosen).map((key) => withPeriod(path, key));
+  const asked = (chosen ? [...named, path] : [path, ...named]).map(canonical);
+  for (const a of asked) {
+    const hit = list?.find((s) => canonical(s.path) === a);
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 /** Kayıtlı görünümün rapor adı (slug); satış raporu değilse null. */

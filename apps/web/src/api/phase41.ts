@@ -376,7 +376,7 @@ export interface StaffingSuggestions {
   branchId: string;
   weeks: number;
   currency: string;
-  status: 'OK' | 'NO_SALES_ACCESS' | 'NO_SALES' | 'NO_SHIFTS';
+  status: 'OK' | 'NO_SALES_ACCESS' | 'NO_SALES' | 'FEW_DAYS' | 'NO_SHIFTS';
   perPersonHour: number | null;
   items: StaffingSuggestion[];
 }

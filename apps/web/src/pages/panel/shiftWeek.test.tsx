@@ -115,6 +115,15 @@ describe('vardiya planı: haftalık özet', () => {
     });
   };
 
+  it('gece yarısından sonrası, önceki günün planı yazılmadıysa boş sayılmaz', () => {
+    const night = (previousPlanned: boolean) => uneven({
+      days: uneven().days.map((d, i) => (i ? d : { ...d, previousPlanned, expectedHours: d.expectedHours!.map((v, h) => (h < 2 ? 20_000 : v)) })),
+    });
+    const empty = (planned: boolean) => weekBalance(night(planned), monday)!.blocks.filter((b) => b.date === monday && b.kind === 'EMPTY').map((b) => [b.from, b.to]);
+    expect(empty(false)).toEqual([[18, 20]]);
+    expect(empty(true)).toEqual([[0, 2], [18, 20]]);
+  });
+
   it('fazla ve eksik saatler: bloklar, süre ve tutar; geçmiş gün ve yazılmamış gün söylenmez', () => {
     // Kişi saati başına 195.000 / 16 = 12.187,5: sabah iki, öğlen dört, öğleden sonra bir kişi gerekir.
     const b = weekBalance(uneven(), monday)!;
@@ -127,7 +136,7 @@ describe('vardiya planı: haftalık özet', () => {
     const last = uneven().days[6].date;
     expect(new Set(weekBalance(uneven(), last)!.blocks.map((x) => x.date))).toEqual(new Set([last]));
     const unplanned = uneven();
-    unplanned.days[6] = { ...unplanned.days[6], coverage: hours({}) };
+    unplanned.days[6] = { ...unplanned.days[6], people: 0, coverage: hours({ 0: 1, 1: 1 }) };
     expect(weekBalance(unplanned, last)!.blocks).toEqual([]);
     expect(weekBalance(uneven({ missingRates: summary().missingRates }), monday)!.overCost).toBeNull();
     expect(weekBalance({ ...uneven(), days: uneven().days.map((d) => ({ ...d, basisDays: 1 })) }, monday)).toBeNull();

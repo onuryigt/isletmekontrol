@@ -46,7 +46,7 @@ describe('kayıtlı rapor dönemi', () => {
   });
 
   it('dönem seçenekleri: 7 günlük tabloda uzun dönem yok, tarihsiz raporda hiç yok', () => {
-    const labels = (path: string, filters = ['range']) => periodChoices(path, { filters }, DAY).map((c) => c.label);
+    const labels = (path: string, filters = ['range']) => periodChoices(path, { slug: 'branches', filters }, DAY).map((c) => c.label);
     expect(labels(`${BASE}?from=2026-01-01&to=2026-12-31`)).toEqual(expect.arrayContaining(['Bu ay', 'Bu yıl', 'Hep aynı tarihler: 1 Oca 2026 – 31 Ara 2026']));
     expect(labels(`${BASE}?weekly=yes&from=2026-12-02&to=2026-12-08`)).not.toContain('Bu ay');
     expect(labels(BASE)).toContain('Raporun kendi dönemi');
@@ -58,6 +58,30 @@ describe('kayıtlı rapor dönemi', () => {
     expect(findSaved(list, `${BASE}?from=2026-12-01&to=2026-12-31&branchId=b`, DAY)?.id).toBe('s1');
     expect(findSaved(list, `${BASE}?from=2026-12-01&to=2026-12-30&branchId=b`, DAY)).toBeUndefined();
     expect(findSaved(list, `${BASE}?from=2026-12-01&to=2026-12-31`, DAY)).toBeUndefined();
+  });
+
+  it('haftanın ilk günü "Bu hafta" ile "Bugün" karışmaz', () => {
+    const MONDAY = '2026-12-28';
+    const path = `${BASE}?from=${MONDAY}&to=${MONDAY}`;
+    expect(periodOf(path, MONDAY, false)).toBe('today');
+    expect(periodOf(path, MONDAY, false, 'week')).toBe('week');
+    // Tarih elle değiştiyse seçilen dönemin sözü geçmez.
+    expect(periodOf(`${BASE}?from=2026-12-01&to=${MONDAY}`, MONDAY, false, 'week')).toBe('month');
+    const list = [saved(`${BASE}?period=today`, 'Gün'), saved(`${BASE}?period=week`, 'Hafta', 's2')];
+    expect(findSaved(list, path, MONDAY, 'week')?.id).toBe('s2');
+    expect(findSaved(list, path, MONDAY, 'today')?.id).toBe('s1');
+    expect(findSaved(list.slice(0, 1), path, MONDAY, 'week')).toBeUndefined();
+    expect(findSaved([...list, saved(path, 'Sabit', 's3')], path, MONDAY)?.id).toBe('s3');
+  });
+
+  it('raporun sınırına ileride sığmayacak dönem ve ikinci aralıkla kayan dönem önerilmez', () => {
+    const keys = (slug: string, path: string, day: string) => periodChoices(path, { slug, filters: ['range'] }, day).map((c) => c.value);
+    const march = '/x?from=2026-01-01&to=2026-03-01';
+    expect(keys('ledger', march, '2026-03-01')).not.toContain('year');
+    expect(keys('branches', march, '2026-03-01')).toContain('year');
+    const two = '/x?from=2026-12-28&to=2026-12-31&from2=2026-12-21&to2=2026-12-24';
+    expect(keys('category-compare', two, DAY)).toEqual(['fixed']);
+    expect(periodOf(two, DAY, false)).toBe('fixed');
   });
 
   it('kart yazısı dönem, süzgeç ve sütunu söyler', () => {
@@ -96,6 +120,23 @@ describe('kayıtlı rapor ekranları', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/report-shortcuts')[0]?.body).toEqual({ path: `${BASE}?period=prevMonth`, title: 'Şube cirosu · Geçen ay' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('hazır dönem seçilince o ad kaydedilir, aynı günlere denk gelen başka kayıt açılmaz', async () => {
+    const monday = '2026-12-28';
+    const { api } = open(BASE, {
+      'GET /sales-reports/options': { today: monday, businessDay: monday, staff: [], categories: [], devices: [], channels: [], tables: [], groups: [], methods: [] },
+      'GET /sales-reports/branches': { ...report, businessDay: monday },
+      'GET /report-shortcuts': [saved(`${BASE}?period=today`, 'Günlük')],
+      'POST /report-shortcuts': (r: FakeRequest) => reply(201, saved((r.body as { path: string }).path, 'x', 's2')),
+    });
+    await screen.findByText('Merkez');
+    await userEvent.click(screen.getByRole('button', { name: 'Bu hafta' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Raporu kaydet: Şube cirosu' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Raporu kaydet' });
+    expect(within(dialog).queryByRole('button', { name: 'Kaldır' })).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/report-shortcuts')[0]?.body).toEqual({ path: `${BASE}?period=week`, title: 'Şube cirosu · Bu hafta' }));
   });
 
   it('rapor listesinin başında durur, aranır; eski sabit tarihli kayıt dönemli yapılır', async () => {

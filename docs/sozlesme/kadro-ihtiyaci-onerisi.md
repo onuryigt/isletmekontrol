@@ -15,8 +15,9 @@ Planlama ayarları › Kadro kuralları sekmesinde "Satışa göre öner": hangi
 3. Haftanın günündeki her saatin ortalama cirosu bu ölçüye bölünüp en yakın tam sayıya yuvarlanır.
 4. En az iki kişi isteyen ve en az iki saat süren aralık önerilir. İhtiyaç arttıkça iç içe aralıklar çıkar (11:00–20:00 en az 2, içinde 12:00–15:00 en az 4).
 5. Aynı sayıyı isteyen ve saatleri en çok bir saat kayan günler tek satırda toplanır, ortak saatler önerilir; yedi günün hepsiyse "Her gün" kuralı olur.
-6. Yürürlükteki bir kuralın karşıladığı aralık önerilmez.
+6. Yürürlükteki bir kuralın karşıladığı aralık önerilmez. Kural ortak saatlerle yazıldığı için iki uçta en çok bir saat eksik kalan kural da karşılamış sayılır.
+7. `plannedPeople` yalnız planı yazılmış günlerin ortalamasıdır.
 
-`status`: `OK`, `NO_SALES_ACCESS` (kişi şubenin cirosunu göremez; sayı dönmez), `NO_SALES`, `NO_SHIFTS` (satış olan saatte plan yok). Haftanın gününden üçten az satışlı gün varsa o gün için öneri çıkmaz.
+`status`: `OK`, `NO_SALES_ACCESS` (kişi şubenin cirosunu göremez; sayı dönmez), `NO_SALES`, `FEW_DAYS` (haftanın hiçbir gününden üç satışlı gün yok), `NO_SHIFTS` (satış olan saatte plan yok). Haftanın gününden üçten az satışlı gün varsa o gün için öneri çıkmaz.
 
 **Sınır:** ölçü görecelidir; şube hep az ya da hep çok kişiyle çalıştıysa öneri de öyle çıkar. Görev ayrımı, hazırlık ve kapanış işi hesapta yoktur; ekranda yazar. Eklenen kurallar "uyar" kipindedir.

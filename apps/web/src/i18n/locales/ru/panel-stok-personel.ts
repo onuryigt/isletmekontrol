@@ -1468,6 +1468,7 @@ const dict: Dictionary = {
   'Henüz oluşmadı': 'Ещё не создано',
   'Henüz ödenmemiş sipariş: {n} · {tutar}. Net satışa girmez.': 'Ещё не оплаченные заказы: {n} · {tutar}. В чистые продажи не входят.',
   'Henüz satış yok': 'Продаж пока нет',
+  'Henüz yeterli satış günü yok': 'Пока мало дней с продажами',
   'Hep aynı tarihler: {tarih}': 'Всегда одни и те же даты: {tarih}',
   'Hep bu tarihler açılır.': 'Всегда открывается с этими датами.',
   'Hepsini göster ({n})': 'Показать все ({n})',

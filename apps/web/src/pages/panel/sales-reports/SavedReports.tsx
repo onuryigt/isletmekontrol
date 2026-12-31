@@ -52,7 +52,7 @@ export function SavedReports({ catalog, matches, grid }: { catalog: CatalogEntry
           </Card>
         ))}
       </Box>
-      {current && <SavedReportDialog path={current.s.path} entry={current.entry ?? { title: current.s.title, filters: [] }} saved={current.s} onClose={() => setEditing(null)} />}
+      {current && <SavedReportDialog path={current.s.path} entry={current.entry ?? { slug: '', title: current.s.title, filters: [] }} saved={current.s} onClose={() => setEditing(null)} />}
     </Box>
   );
 }

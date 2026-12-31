@@ -3,9 +3,10 @@
  * başka tedarikçiye son 30 günde ödenen fiyatla kıyaslanır; şube yetkisi.
  */
 import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const istDay = (daysAgo = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() - daysAgo * 86_400_000));
 
@@ -86,6 +87,41 @@ describe('daha ucuza alabilirdiniz', () => {
     await buy(null, tuz, 1, 50, 1);
     expect(await only()).toBeUndefined();
     expect((await get()).unknownSupplier).toBe(1);
+  });
+
+  it('geri verilen mala fazla ödenmiş sayılmaz', async () => {
+    const pirinc = await card('Pirinç');
+    const only = async () => (await get()).items.find((r: any) => r.product.id === pirinc);
+    await buy('Metro', pirinc, 1, 1000, 6);
+    const no = (n: number) => `ALS2027${String(n).padStart(9, '0')}`;
+    const inv = (await api().post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: halk, documentNo: no(1), documentDate: istDay(3), stockWarehouseId: depot, lines: [{ productName: 'Pirinç', quantity: 10, unit: 'kg', unitPrice: 1500, vatRate: 1, stockProductId: pirinc, stockUnitId: unit.kg }] }).expect(201)).body;
+    const ok = (id: string) => api().post(`/finance/invoices/${id}/approve`).send({ acknowledgePriceDeviation: true }).expect(200);
+    await ok(inv.id);
+    expect(await only()).toMatchObject({ quantity: 10, saving: 5_000 });
+    const giveBack = async (n: number, quantity: number) => {
+      const ret = (await api().post(`/finance/invoices/${inv.id}/returns`).send({ documentNo: no(n), documentDate: istDay(1), lines: [{ lineId: inv.lines[0].id, quantity }] }).expect(201)).body;
+      await ok(ret.id);
+    };
+    await giveBack(2, 4);
+    expect(await only()).toMatchObject({ quantity: 6, paid: 9_000, saving: 3_000 });
+    await giveBack(3, 6);
+    expect(await only()).toBeUndefined();
+  });
+
+  it('arşivlenmiş işletmenin başka para birimi hesabı durdurmaz', async () => {
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try {
+      const old = (await db.query(`INSERT INTO businesses (id, account_id, name, currency, archived_at, updated_at) VALUES (gen_random_uuid(), $1, 'Eski Berlin', 'EUR', now(), now()) RETURNING id`, [A.accountId])).rows[0].id;
+      await db.query(`INSERT INTO branches (id, account_id, business_id, name, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Mitte', now())`, [A.accountId, old]);
+      const all = (await api().get('/purchasing/savings').expect(200)).body;
+      expect(all).toMatchObject({ currency: 'TRY', saving: (await get()).saving });
+      await db.query('UPDATE businesses SET archived_at = NULL WHERE id = $1', [old]);
+      await api().get('/purchasing/savings').expect(409);
+      await db.query('UPDATE businesses SET archived_at = now() WHERE id = $1', [old]);
+    } finally {
+      await db.end();
+    }
   });
 
   it('asistan aynı hesabı söyler', async () => {

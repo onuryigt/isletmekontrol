@@ -178,9 +178,10 @@ export const REPORT_RULES: ReportRule[] = [
   },
   {
     // Tek ürünün adı yazılırsa tanınmayan sözcük kalır: dökümü satın alma ekranındadır.
+    // "En pahalı aldığımız" sıralama, "daha ucuza aldık" fiyatı düşen üründür; bu araç ikisini de bilmez.
     key: 'purchase_savings', period: MONTH, first: true,
     all: [/\b(?:ucuza|pahaliya|pahali) (?:mi )?al(?:d|ab|m|iy|in|s)\w*/],
-    not: new RegExp(`${PROFIT}|\\b(?:musteri|misafir|menu|recete|personel|garson|sube(?=l[ae]r))\\w*`),
+    not: new RegExp(`${PROFIT}|\\b(?:musteri|misafir|menu|recete|personel|garson|sube(?=l[ae]r))\\w*|\\ben (?:pahali|ucuz)\\w*|\\bucuza (?:mi )?al(?:di|iyor|iriz|irim|mis)\\w*`),
     words: only('hangi(?:si|leri|lerini)?|urun\\w*|mal(?:i|lar|lari|zeme\\w*)?|daha|ucuza|pahali(?:ya)?|al(?:d|ab|m|iy|in|s)\\w*|m[iu]y?\\w*|nere(?:de|den)|kimden|baska|tedarikci\\w*|kadar|kac|para'),
   },
   {

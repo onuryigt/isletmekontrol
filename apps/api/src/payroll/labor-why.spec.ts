@@ -22,6 +22,12 @@ describe('personel maliyeti neden değişti', () => {
     expect(w.people.items.map((p) => [p.personName, p.diff, p.cause])).toEqual([['Ayşe', 140_000, 'rate'], ['Burak', -100_000, 'hours']]);
   });
 
+  it('ücreti dönemin ortasında girilen kişi zam almış görünmez', () => {
+    const w = laborWhy({ before: { ...side(40, 5_000), net: null, ratio: null }, after: { ...side(40, 10_000), net: null, ratio: null }, people: [{ ...person('Ece', side(40, 5_000), side(40, 10_000)), gap: true }] });
+    expect(effects(w)).toEqual({ rateGap: [200_000, 1] });
+    expect(w.people.items[0]).not.toHaveProperty('gap');
+  });
+
   it('yeni başlayan, çalışmayan ve ücreti sonradan girilen kişi zam gibi gösterilmez', () => {
     const w = why([person('Yeni', side(0, 0), side(10, 10_000)), person('Giden', side(20, 10_000), side(0, 0)), person('Ücretsiz', { minutes: 600, cost: 0 }, side(10, 9_000))]);
     expect(effects(w)).toEqual({ started: [100_000, 1], absent: [-200_000, 1], rateGap: [90_000, 1] });
