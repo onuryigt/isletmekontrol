@@ -42,7 +42,7 @@ export function BirthdaySettingsCard({ businessId, canEdit }: { businessId: stri
   const s = q.data;
   if (q.error) return <ErrorAlert error={q.error} />;
   if (!s) return null;
-  return <BirthdaySettingsForm key={`${s.businessId}:${s.enabled}:${s.bonus}:${s.giftProductId}:${s.message}`} s={s} canEdit={canEdit} />;
+  return <BirthdaySettingsForm key={s.businessId} s={s} canEdit={canEdit} />;
 }
 
 function BirthdaySettingsForm({ s, canEdit }: { s: NonNullable<ReturnType<typeof useBirthdaySettings>['data']>; canEdit: boolean }) {
