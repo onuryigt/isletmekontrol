@@ -372,6 +372,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
   const menuRevision = useRef(0);
   useLayoutEffect(() => () => { menuRevision.current++; }, [api, session, m.table]);
   const [quoteError, setQuoteError] = useState('');
+  // Üye teslimat adresini değiştirdi: sepet durur, hesap yeni adrese göre yeniden gelir.
+  useEffect(() => { setPrice(undefined); setQuoteError(''); }, [api]);
   const [revision, retry] = useState(0);
   // qr2: siparişte ad (yalnız ad; telefon istenmez).
   const [guestName, setGuestName] = useState('');
@@ -503,6 +505,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       if (code === 'POS_KIOSK_PLACE_OFF') changePlaceRule(false);
       if (code === 'POS_KIOSK_STAFF_OFF') { setStaffOrder(false); changePlaceRule(true); }
       if (code === 'POS_KIOSK_MEMBER_EXPIRED') signIn(undefined);
+      // Yeni tutar görülmeden yeniden gönderilemez.
+      if (code === 'APP_TOTAL_CHANGED') { setPrice(undefined); retry(n => n + 1); }
       if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
         setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
         setNotice('Kullanabileceğiniz puan değişti, siparişiniz gönderilmedi. Puanınızı yeniden seçip gönderin.');

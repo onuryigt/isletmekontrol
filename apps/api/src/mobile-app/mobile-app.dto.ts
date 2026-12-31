@@ -240,6 +240,8 @@ export class PickupQuoteDto extends RequestDto {
 }
 export class PickupOrderDto extends PickupQuoteDto {
   @IsOptional() @IsIn(['CASHIER', 'APP']) payMode?: 'CASHIER' | 'APP';
+  /** Üyenin ekranında yazan toplam; değiştiyse sipariş 409 alır. */
+  @IsOptional() @IsInt() @Min(0) seenTotal?: number;
 }
 
 export class PosGiftCodeDto {

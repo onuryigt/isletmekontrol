@@ -37,6 +37,7 @@ const dict: Dictionary = {
   'Bu istek daha önce alınmıştı, ikinci kez yapılmadı.': 'This request had already been received; it was not done a second time.',
   'Bu işletmenin üyelik ve puan takibi için adımı ve kart hareketlerimi kaydetmesine izin veriyorum.': 'I allow this business to record my name and card activity to manage my membership and track my points.',
   'Bu kod zaten kuponlarınızda.': 'This code is already in your coupons.',
+  'Bu mahalleye teslimat yok': 'No delivery to this neighborhood',
   'Bu programda hediye edilecek puan yok.': 'This programme has no points to give away.',
   'Bu rezervasyonun haberleri e-postanıza da gelir.': 'Updates about this reservation are also sent to your email.',
   'Bu tarayıcı bildirim desteklemiyor. iPhone\'da önce “Ana ekrana ekle” ile kurun.': 'This browser does not support notifications. On iPhone, first install the app with “Add to Home Screen”.',
