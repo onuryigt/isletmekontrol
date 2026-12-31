@@ -550,6 +550,70 @@ describe('sipariş kuralı, tutar, kalan stok ve arşiv', () => {
     await waitFor(() => expect(api.find('POST', '/stock/product-requests/r-1/approve')[0]?.body).toEqual({ lines: [{ lineId: 'l-un', approvedQuantity: 2 }], deferShortage: true }));
   });
 
+  const shared = (over: object = {}) => ({
+    productId: 'p-un', productName: 'Un', unit: 'g', free: 3000, reserved: 0, asked: 8000, packQuantity: null, keep: null,
+    branches: [
+      { branchId: 'b-1', branchName: 'Kadıköy', quantity: 2000, asked: 5000, perDay: 1000, daysNow: 1, daysAfter: 3, hidden: false, requests: [{ id: 'r-1', documentNo: 'TLP-0001', asked: 5000, lines: [{ lineId: 'l-un', quantity: 2 }] }] },
+      { branchId: 'b-2', branchName: 'Moda', quantity: 1000, asked: 3000, perDay: null, daysNow: null, daysAfter: null, hidden: true, requests: [{ id: 'r-2', documentNo: 'TLP-0002', asked: 3000, lines: [{ lineId: 'x', quantity: 1 }] }] },
+    ],
+    ...over,
+  });
+
+  it('mal yetmiyorsa onayda bu talebin payı önerilir, nedeni açılır ve tek dokunuşla yazılır', async () => {
+    const user = userEvent.setup();
+    const r = detail({ canShare: true, nextShipment: null });
+    const { api } = renderPage('/', { 'GET /stock/product-requests': list([r], NEW), 'GET /stock/product-requests/r-1': r, 'GET /stock/product-requests/share': { items: [shared()] }, 'POST /stock/product-requests/r-1/approve': r });
+    await user.click(await screen.findByText('TLP-0001'));
+    await user.click(await screen.findByRole('button', { name: 'Onayla' }));
+    const ask = (await screen.findAllByRole('dialog')).at(-1)!;
+    expect(await within(ask).findByText(/Un: 8.000 g isteniyor, 3.000 g dağıtılabilir/)).toHaveTextContent('Bu talebe önerilen: 2 kg.');
+    expect(api.find('GET', '/stock/product-requests/share')[0].query.get('requestId')).toBe('r-1');
+    expect(within(ask).queryByText(/Elindeki/)).not.toBeInTheDocument();
+    await user.click(within(ask).getByRole('button', { name: 'Kime ne kadar, neden?' }));
+    expect(within(ask).getByText('Elindeki 1 gün yeter; bununla 3 gün.')).toBeInTheDocument();
+    expect(within(ask).getByText('Stoğunu görme yetkiniz yok; istediği miktara göre pay aldı.')).toBeInTheDocument();
+    await user.click(within(ask).getByRole('button', { name: 'Önerilen miktarı yaz' }));
+    expect(within(ask).getByRole('textbox', { name: 'Un onaylanan miktar' })).toHaveValue('2');
+    await user.click(within(ask).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(api.find('POST', '/stock/product-requests/r-1/approve')[0]?.body).toEqual({ lines: [{ lineId: 'l-un', approvedQuantity: 2 }, { lineId: 'l-sut', approvedQuantity: 12 }] }));
+  });
+
+  it('eski sunucuda pay sorulmaz; mal yetiyorsa uyarı çıkmaz', async () => {
+    const user = userEvent.setup();
+    const r = detail({ canShare: true });
+    const { api } = renderPage('/', { 'GET /stock/product-requests': list([r, req({ id: 'r-2', documentNo: 'TLP-0002' })], NEW), 'GET /stock/product-requests/r-1': r, 'GET /stock/product-requests/r-2': detail({ id: 'r-2', documentNo: 'TLP-0002' }), 'GET /stock/product-requests/share': { items: [] } });
+    await user.click(await screen.findByText('TLP-0002'));
+    await user.click(await screen.findByRole('button', { name: 'Onayla' }));
+    expect(api.find('GET', '/stock/product-requests/share')).toHaveLength(0);
+    await user.click(within((await screen.findAllByRole('dialog')).at(-1)!).getByRole('button', { name: 'Vazgeç' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kapat' }));
+    await user.click(await screen.findByText('TLP-0001'));
+    await user.click(await screen.findByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(api.find('GET', '/stock/product-requests/share')).toHaveLength(1));
+    expect(screen.queryByText(/hepsine yetmiyor/)).not.toBeInTheDocument();
+  });
+
+  it('bekleyen talepler listesinden ürünün bütün payları görünür ve talep açılır', async () => {
+    const user = userEvent.setup();
+    const row = { supplyWarehouseId: WH_CENTER, supplyWarehouseName: 'Merkez depo', productId: 'p-un', productName: 'Un', productCode: 'STK-0001', unit: 'g', quantity: 8000, approved: 0, pending: 8000, available: 3000, shortage: 5000, requestCount: 2, requestIds: ['r-1', 'r-2'], branches: ['Kadıköy', 'Moda'], neededDate: null };
+    const { api } = renderPage('/?sekme=bekleyen', {
+      'GET /stock/product-requests': list(sample),
+      'GET /stock/product-requests/r-1': detail(),
+      'GET /stock/product-requests/pending-demands': { canShare: true, items: [row, { ...row, productId: 'p-sut', productName: 'Süt', available: 9000, shortage: 0 }], total: { products: 2, short: 1, requests: 2 } },
+      'GET /stock/product-requests/share': { items: [shared({ packQuantity: 500, keep: { branchId: 'm', branchName: 'Merkez', quantity: 500, perDay: 100, daysNow: 0, daysAfter: 5 } })] },
+    });
+    const table = await screen.findByRole('table', { name: 'Bekleyen talepler' });
+    expect(within(table).getAllByRole('button', { name: /nasıl paylaştırılır/ })).toHaveLength(1);
+    await user.click(within(table).getByRole('button', { name: 'Un nasıl paylaştırılır?' }));
+    const box = await screen.findByRole('dialog', { name: 'Un nasıl paylaştırılır?' });
+    expect(await within(box).findByText('Kadıköy: 2.000 g (5.000 g istedi)')).toBeInTheDocument();
+    expect(within(box).getByText('Merkez kendi kullanımı için 500 g ayırır; 5 gün yeter.')).toBeInTheDocument();
+    expect(within(box).getByText('Paylar 500 g kolinin katıdır.')).toBeInTheDocument();
+    expect(Object.fromEntries(api.find('GET', '/stock/product-requests/share')[0].query)).toEqual({ supplyWarehouseId: WH_CENTER, productId: 'p-un' });
+    await user.click(within(box).getByRole('button', { name: 'TLP-0001 talebini aç' }));
+    expect(await screen.findByRole('dialog', { name: 'Ürün talebi TLP-0001' })).toBeInTheDocument();
+  });
+
   it('sevk edilen taslak kararı kilitlerse engelleyen talep açılır', async () => {
     const user = userEvent.setup();
     const r = detail({ status: 'APPROVED', can: can({ revert: true }), nextShipment: { id: 'r-9', documentNo: 'TLP-0009', status: 'SHIPPED' } });

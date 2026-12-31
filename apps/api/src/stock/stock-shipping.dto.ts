@@ -182,6 +182,13 @@ export class PendingDemandQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+/** Paylaşım önerisi: bir talebin bütün ürünleri ya da bir depodaki tek ürün. */
+export class RequestShareQueryDto {
+  @ValidateIf((q: RequestShareQueryDto) => q.requestId !== undefined || !q.supplyWarehouseId) @IsUUID() requestId?: string;
+  @ValidateIf((q: RequestShareQueryDto) => q.requestId === undefined) @IsUUID() supplyWarehouseId?: string;
+  @ValidateIf((q: RequestShareQueryDto) => q.requestId === undefined) @IsUUID() productId?: string;
+}
+
 export class RequestCatalogQueryDto {
   @IsUUID() supplyWarehouseId!: string;
   /** Talep eden depo: verilirse şubesine geçerli sipariş kuralı ve teslim günleri de gelir. */

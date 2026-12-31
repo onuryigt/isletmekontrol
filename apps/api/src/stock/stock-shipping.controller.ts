@@ -21,6 +21,7 @@ import {
   RequestNoteDto,
   RequestQueryDto,
   RequestRuleDto,
+  RequestShareQueryDto,
   RequestSourcesQueryDto,
   ShipmentPlanDto,
   ShipRequestsDto,
@@ -152,6 +153,11 @@ export class StockShippingController {
   @Get('product-requests/pending-demands/export')
   async pendingDemandsExport(@CurrentAccess() access: Access, @Query() q: PendingDemandQueryDto, @Res() res: Response) {
     await this.send(access, res, 'stock-pending-demands', await this.requests.exportDemands(access, q, await requestLanguage()));
+  }
+
+  @Get('product-requests/share')
+  shareRequests(@CurrentAccess() access: Access, @Query() q: RequestShareQueryDto) {
+    return this.requests.share(access, q);
   }
 
   @Get('product-requests/sources')

@@ -35,8 +35,9 @@ import { combineLines } from './stock-request-lines';
 import { type Violation, violationView } from './stock-request-rules';
 import { orderCalendar, orderCheck, type OrderSides, refuseOrder, seesOrderCost } from './stock-request-rules.service';
 import { NO_PRICE, requestPrices } from './stock-request-prices';
+import { requestShares } from './stock-request-share';
 import { lineRemaining, shipmentLines } from './stock-request-shipments';
-import type { ApproveRequestDto, CreateRequestDto, DispatchTransferDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
+import type { ApproveRequestDto, CreateRequestDto, DispatchTransferDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestShareQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
 import { StockTransfersService } from './stock-transfers.service';
 import type { ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
@@ -740,6 +741,8 @@ export class StockRequestsService {
     };
     return {
       ...view,
+      /** Sunucu paylaşım önerisi verebilir (yalnız onaylayacak kişiye). */
+      canShare: view.can.approve,
       ruleWarnings: warningsOf(r).map((v) => violationView(lang, v, seesOrderCost(access, r))),
       merged,
       /** Onayda düşürülüp sonraki sevkiyata bırakılan miktarın taslağı. */
@@ -895,11 +898,27 @@ export class StockRequestsService {
       .sort((a, b) => b.shortage - a.shortage || a.productName.localeCompare(b.productName, 'tr'));
   }
 
+  /** Bekleyen talepler eldekinden çoksa kime ne kadar verileceğinin önerisi (yalnız tedarik eden). */
+  share(access: Access, q: RequestShareQueryDto) {
+    requireAny(access, ['STOCK_VIEW', 'STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      if (!q.requestId) {
+        const { branch } = await coveredWarehouse(tx, access, q.supplyWarehouseId!, ['STOCK_VIEW', 'STOCK_TRANSFER']);
+        return { items: await requestShares(tx, access, { supplyWarehouseId: q.supplyWarehouseId!, supplyBranchId: branch.id, productIds: [q.productId!] }) };
+      }
+      const r = await this.load(tx, q.requestId);
+      await coveredBranch(tx, access, r.supplyBranchId, ['STOCK_VIEW', 'STOCK_TRANSFER']);
+      if (r.status !== 'PENDING') return { items: [] };
+      const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: r.id }, select: { productId: true } });
+      return { items: await requestShares(tx, access, { ...r, productIds: [...new Set(lines.map((l) => l.productId))] }) };
+    });
+  }
+
   pendingDemands(access: Access, q: PendingDemandQueryDto) {
     requireAny(access, ['STOCK_VIEW', 'STOCK_TRANSFER']);
     return this.db.run(access, async (tx) => {
       const items = await this.demandRows(tx, access, q);
-      return { items, total: { products: items.length, short: items.filter((i) => i.shortage > 0).length, requests: new Set(items.flatMap((i) => i.requestIds)).size } };
+      return { canShare: true, items, total: { products: items.length, short: items.filter((i) => i.shortage > 0).length, requests: new Set(items.flatMap((i) => i.requestIds)).size } };
     });
   }
 
