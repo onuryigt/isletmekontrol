@@ -11,7 +11,8 @@ import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
 import { CsvColumn } from '../reports/csv';
-import { convertQuantity, dec, ZERO } from '../stock/stock';
+import { MixedCurrencyException } from '../sales/currency';
+import { convertQuantity, convertUnitPrice, dec, nameKey, ZERO } from '../stock/stock';
 import { effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from '../stock/stock-branch-levels';
 import { CONSUMPTION_TYPES, dailyUseOf } from '../stock/stock-consumption';
 import { lineRemaining } from '../stock/stock-request-shipments';
@@ -21,7 +22,8 @@ import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto
 import { addDays, LONG_COVER_DAYS, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest, trackedDays } from './purchasing';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
 import { refusedOnly } from './order-line-links';
-import { PURCHASE_READERS, PurchasingService, linePrice, unpricedLines } from './purchasing.service';
+import { LOOKBACK_DAYS, savings } from './savings';
+import { PRICE_READERS, PURCHASE_READERS, PurchasingService, linePrice, unpricedLines } from './purchasing.service';
 import { loadPriceBook, priceIn, rankOffers } from './supplier-prices';
 import { t, type Lang } from '../i18n/dictionary';
 import { accountLanguage, requestLanguage } from '../i18n/language';
@@ -403,6 +405,71 @@ export class PurchasingInsightsService {
         draftOrders: drafts,
         topSuppliers: rows.slice(0, 5).map((r) => ({ supplier: r.supplier, orderedAmount: r.orderedAmount, orderedUnpricedCount: r.orderedUnpricedCount, score: r.score, grade: r.grade })),
         attention: rows.filter((r) => r.grade === 'C' || r.grade === 'D').map((r) => ({ supplier: r.supplier, score: r.score, grade: r.grade, late: r.late, shortOrders: r.shortOrders })),
+      };
+    });
+  }
+
+  /**
+   * Daha ucuza alabilirdiniz: dönemin mal girişleri, o gün başka tedarikçiden
+   * alınabilecek fiyatla kıyaslanır. Yalnız görülebilen şubelerin alışları okunur.
+   */
+  savings(access: Access, q: PeriodQueryDto) {
+    requireAny(access, PRICE_READERS);
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, PRICE_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+      // Şube seçilse de kıyas, işletmenin görülebilen öbür şubelerinin alışlarını da kullanır.
+      const peers = q.branchId ? await visibleBranches(tx, access, PRICE_READERS, { businessId: branches[0]?.businessId, includeArchived: true }) : branches;
+      const range = resolveRange(q.from, q.to, stockReportDay(branches), 90, 366);
+      const businessIds = [...new Set(branches.map((b) => b.businessId))];
+      const businesses = await tx.business.findMany({ where: { id: { in: businessIds } }, select: { currency: true } });
+      const currencies = [...new Set(businesses.map((b) => b.currency))].sort();
+      if (currencies.length > 1) throw new MixedCurrencyException(currencies);
+      const head = { range: { from: iso(range.from), to: iso(range.to) }, lookbackDays: LOOKBACK_DAYS };
+      type Row = { id: string; branch_id: string; business_id: string; product_id: string; supplier_id: string | null; supplier_name: string | null; day: string; brand: string | null; quantity: number; cost: number };
+      const rows = peers.length
+        ? await tx.$queryRaw<Row[]>(Prisma.sql`
+            SELECT l.id, e.branch_id, e.business_id, l.product_id, e.supplier_id, e.supplier_name, to_char(e.entry_date, 'YYYY-MM-DD') AS day, l.brand, l.base_quantity::float8 AS quantity, l.base_cost::float8 AS cost
+            FROM stock_entry_lines l JOIN stock_entries e ON e.id = l.entry_id
+            WHERE e.status = 'ACTIVE' AND l.base_cost > 0 AND e.branch_id = ANY(${peers.map((b) => b.id)}::uuid[])
+              AND e.entry_date BETWEEN ${new Date(range.from.getTime() - LOOKBACK_DAYS * 86_400_000)} AND ${range.to}`)
+        : [];
+      // Elle girişte tedarikçi yalnız ad olarak yazılır; aynı adlı kart onun yerine geçer.
+      const parties = await tx.ledgerParty.findMany({ where: { businessId: { in: businessIds } }, select: { id: true, name: true, businessId: true, archivedAt: true, isSupplier: true }, orderBy: [{ archivedAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'asc' }] });
+      const byId = new Map(parties.map((p) => [p.id, p]));
+      const byName = new Map<string, string>();
+      for (const p of parties) if (!byName.has(`${p.businessId}|${nameKey(p.name)}`)) byName.set(`${p.businessId}|${nameKey(p.name)}`, p.id);
+      const lines = rows.map((r) => {
+        const written = r.supplier_name?.trim() ?? '';
+        const key = `${r.business_id}|${nameKey(written)}`;
+        const supplier = r.supplier_id ?? (written ? (byName.get(key) ?? key) : null);
+        return { id: r.id, branchId: r.branch_id, line: { productId: r.product_id, supplier, supplierName: (supplier && byId.get(supplier)?.name) || written, day: r.day, brand: r.brand?.trim() ? nameKey(r.brand) : null, quantity: r.quantity, cost: r.cost } };
+      });
+      const own = new Set(branches.map((b) => b.id));
+      const bought = lines.filter((l) => own.has(l.branchId) && l.line.day >= head.range.from).map((l) => l.line);
+      // Arşivlenen tedarikçiden artık alınamaz; seçenek olarak gösterilmez.
+      const history = lines.map((l) => l.line).filter((l) => !l.supplier || !byId.get(l.supplier)?.archivedAt);
+      const productIds = [...new Set(bought.map((l) => l.productId))];
+      const [units, book, products] = [await unitMap(tx), await loadPriceBook(tx, { businessIds, productIds }), await tx.stockProduct.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, unitId: true, displayUnitId: true } })];
+      const productOf = new Map(products.map((p) => [p.id, p]));
+      const result = savings(bought, history, (productId, day) =>
+        book.offers(productId, day).flatMap((o) => {
+          const party = byId.get(o.supplierId);
+          const cost = priceIn(o, units, productOf.get(productId)!.unitId);
+          return party && !party.archivedAt && party.isSupplier && cost ? [{ supplier: o.supplierId, supplierName: party.name, cost: Number(cost) }] : [];
+        }),
+      );
+      return {
+        ...head,
+        currency: currencies[0] ?? null,
+        ...result,
+        items: result.items.map(({ productId, quantity, example, ...r }) => {
+          const p = productOf.get(productId)!;
+          const base = units.get(p.unitId)!;
+          const shown = (p.displayUnitId && units.get(p.displayUnitId)?.family === base.family && units.get(p.displayUnitId)) || base;
+          const price = (cost: number) => Number(convertUnitPrice(dec(cost), base, shown).toDecimalPlaces(4));
+          const { supplier, ...alternative } = example.alternative;
+          return { ...r, product: { id: p.id, name: p.name }, unit: shown.abbreviation, quantity: Number(convertQuantity(dec(quantity), base, shown)), example: { ...example, cost: price(example.cost), alternative: { ...alternative, supplierId: byId.has(supplier) ? supplier : null, cost: price(alternative.cost) } } };
+        }),
       };
     });
   }
