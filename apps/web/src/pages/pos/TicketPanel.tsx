@@ -442,11 +442,14 @@ export function TicketPanel({
             aria-description={offlineSplit ? t('Kalanı eşit böl ve nakit al', 'Split the balance into equal cash payments') : undefined}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2, fontWeight: 700, fontSize: 15 }}>{t('Böl', 'Split')}</Button>}
         </Stack>}
-        {canPay && !settled && !!payButtons?.length && onPayButton && <Stack direction="row" gap={0.75} sx={{ mb: 1, flexWrap: 'wrap' }}>
+        {canPay && !settled && !!payButtons?.length && onPayButton && <Stack direction="row" gap={0.75}
+          /* Çok düğme sepeti örtmesin: iki sıradan fazlası kendi içinde, kısa ekranda tek sıra yana kayar. */
+          sx={{ mb: 1, flexWrap: 'wrap', maxHeight: { md: 132 }, overflowY: { md: 'auto' },
+            '@media (max-height: 700px)': { flexWrap: 'nowrap', overflowX: 'auto', '&& > button': { flex: '0 0 auto', minWidth: 96, minHeight: 48, maxWidth: '70%', fontSize: 15 } } }}>
           {payButtons.map(({ button, disabled }) => <Button key={button.name} variant="outlined" color="inherit" onClick={() => onPayButton(button)}
             disabled={!ticket?.id || !hasLines || historyConflict || busy || locked || !!payBlocked || !!offlineHint || !!disabled || pending > 0 || remaining === 0}
             aria-description={disabled ?? undefined}
-            sx={{ borderColor: ds.line2, borderRadius: '8px', fontWeight: 700, fontSize: 15, ...payButtonSx(button), ...ring, px: 1, minWidth: button.wide ? '100%' : 96, flex: 1, maxWidth: '100%', overflowWrap: 'anywhere' }}>
+            sx={{ borderColor: ds.line2, borderRadius: '8px', fontWeight: 700, fontSize: 15, ...payButtonSx(button), ...ring, px: 1, minWidth: 96, flex: button.wide ? '1 0 100%' : '1 1 0', maxWidth: '100%', overflowWrap: 'anywhere' }}>
             {button.name}
           </Button>)}
         </Stack>}
