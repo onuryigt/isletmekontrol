@@ -283,6 +283,7 @@ export function StaffPanel({ q, canManage }: { q: ReturnType<typeof useBreakdown
 
 export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
   const d = q.isError ? undefined : q.data;
+  const unknown = d ? (d.taxTotals.unknownLines ?? d.taxTotals.unknownGross) : 0;
   return (
     <>
       <ErrorAlert error={q.error} />
@@ -304,9 +305,9 @@ export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
               <StatTile label={translate('İndirim')} value={fmtMoney(d.discount.total, d.currency)} note={d.discount.total ? translate('{receipts} fiş · indirimsiz tutarın {oran}', { receipts: d.discount.receipts, oran: fmtPct(d.discount.rate) }) : translate('indirim yok')} />
             </Grid>
           </Grid>
-          {d.taxTotals.unknownGross > 0 && (
+          {unknown > 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              {translate('{tutar} tutarındaki satırların KDV oranı gelmedi. Oranı kasa bağlantı merkezindeki KDV eşlemesinden tanımlayabilirsiniz.', { tutar: fmtMoney(d.taxTotals.unknownGross, d.currency) })}
+              {translate('{tutar} tutarındaki satırların KDV oranı gelmedi. Oranı kasa bağlantı merkezindeki KDV eşlemesinden tanımlayabilirsiniz.', { tutar: fmtMoney(unknown, d.currency) })}
             </Alert>
           )}
           <SimpleTable
