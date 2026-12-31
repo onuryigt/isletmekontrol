@@ -22,6 +22,7 @@ import type { Rate } from '../payment/foreignCash';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
+import { type CallReply, useCallSeen } from './useCallSeen';
 import { searchKey } from '../../../lib/searchKey';
 
 type Names = Record<string, string>;
@@ -335,7 +336,15 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
 export interface TipOptions { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }
 /** Üye uygulamasında karttan çekilecek bahşiş; `whole`: çekilecek toplam sepetle aynıdır (masada adisyonun kalanı çekilir). */
 export type PayTips = TipOptions & { whole: boolean };
-interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: TipOptions; payTips?: PayTips; subtotal: number; discount: number; service: number; /** Yalnız eve serviste. */ deliveryFee?: number; total: number | null; /** Sepet bir kampanyanın alt sınırına yakınsa eksik tutar ve en az kazanç; masada başka sipariş varken gelmez. */ nextOffer?: { missing: number; gain?: number }; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
+/** Üyenin bu siparişle kazanacağı (docs/sozlesme/uygulama-kazanim.md). */
+interface Earn { type: 'POINTS' | 'STAMP'; points: number; left?: number; missing?: number }
+function earnText({ type, points, left, missing }: Earn, lang: string, currency?: string) {
+  if (missing) return say(lang, type === 'STAMP' ? 'Damga kazanmak için {x} daha ekleyin.' : 'Puan kazanmak için {x} daha ekleyin.', { x: fmtMoney(missing, currency) });
+  if (type === 'POINTS') return say(lang, 'Bu siparişle {x} puan kazanırsınız.', { x: fmtMoney(points, currency) });
+  if (left === undefined) return say(lang, 'Bu siparişle damga kazanırsınız.');
+  return left ? say(lang, 'Bu siparişle damga kazanırsınız, ödüle {n} damga kalır.', { n: left }) : say(lang, 'Bu siparişle ödülünüzü kazanırsınız.');
+}
+interface Quote { earn?: Earn; tips?: { percent: number; amount: number }[]; tipOptions?: TipOptions; payTips?: PayTips; subtotal: number; discount: number; service: number; /** Yalnız eve serviste. */ deliveryFee?: number; total: number | null; /** Sepet bir kampanyanın alt sınırına yakınsa eksik tutar ve en az kazanç; masada başka sipariş varken gelmez. */ nextOffer?: { missing: number; gain?: number }; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
 export const menuLanguages = (menu: Menu) => [...new Set(['tr', ...menu.items.flatMap(i => Object.keys(i.names ?? {}))])];
 export function MenuLanguage({ menu, lang, change }: { menu: Menu; lang: string; change(value: string): void }) {
   // Menü telefonun dilinde açıldıysa o dil, ürün adları çevrilmemiş olsa da listede kalır.
@@ -493,6 +502,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
     const known = [...new Set(missing.filter(Boolean))].join(', ');
     if (missing.length) setNotice(known ? say(lang, 'Şu an verilemeyen ürünler eklenmedi: {adlar}', { adlar: known }) : say(lang, 'Bazı ürünler şu an verilemiyor, sepete eklenmedi.'));
   }
+  const called = useCallSeen(api, session, () => setNotice('Çağrınız görüldü. Garson masanıza geliyor.'));
   async function send(kind: string, line?: Line) {
     if (kind === 'ORDER' && q.validateProductRequest && !confirm(say(lang, q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?'))) return;
     setBusy(true); setNotice(''); setNumberError('');
@@ -510,7 +520,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         const lines = line ? [line] : cart;
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, lines, currency: result.currency ?? m.currency, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
-        await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
+        called(await api.post<CallReply>('/call', { session, ...coords, kind })); setNotice('İsteğiniz iletildi.');
       }
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
@@ -595,7 +605,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         onRepeat={orderable && !busy && cart.length < 40 && r.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang)) ? () => repeat(r.lines) : undefined} />)}
       {m.wifiNetworks?.length ? <WifiCards lang={lang} networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
-      {q.showBill && m.table && !reset && <GuestBill api={api} session={session} ticketToken={m.ticketToken} shared={q.billShared} lang={lang} calls={!!q.calls}
+      {q.showBill && m.table && !reset && <GuestBill api={api} session={session} ticketToken={m.ticketToken} shared={q.billShared} shares={q.billShares} onCalled={r => { setNotice(''); called(r); }} lang={lang} calls={!!q.calls}
         locate={async () => (q.gps ? locationOf(lang) : {})} nameOf={name => m.items.find(i => i.name === name)?.names?.[lang] || name} />}
       {m.table && q.orders && !m.ticketToken && <p>{say(lang, 'Masada açık adisyon yok.')} <button onClick={() => window.location.reload()}>{w.refresh}</button></p>}
       {!m.open && !m.busy?.stop && <p>{w.kitchenClosed}</p>}
@@ -639,6 +649,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
           {price.service > 0 && <span>{say(lang, 'Servis')} {fmtMoney(price.service, m.currency)}</span>}
           {!!price.deliveryFee && <span>{say(lang, 'Teslimat ücreti')} {fmtMoney(price.deliveryFee, m.currency)}</span>}
           <strong>{w.total} · {fmtMoney(price.total, m.currency)} <Approx amount={price.total} rate={foreign} /></strong></div>}
+        {orderable && price?.earn && !spend.on && <p role="status">{earnText(price.earn, lang, m.currency)}</p>}
         {orderable && price?.nextOffer && <p role="status" className="tag">{say(lang, price.nextOffer.gain ? '{x} daha ekleyin, en az {y} indirim kazanın' : '{x} daha ekleyin, indirim başlasın', { x: fmtMoney(price.nextOffer.missing, m.currency), y: fmtMoney(price.nextOffer.gain ?? 0, m.currency) })}</p>}
         {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={allergy.offered} lang={lang} busy={busy}
           onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}

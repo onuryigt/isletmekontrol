@@ -19,6 +19,7 @@ import { callReceivers, receivesCalls } from '../call-receivers';
 import { CONTENT_CHANNELS } from '../qr/channel-content';
 import { PRICE_SOURCES } from '../qr/price-source';
 import { storedCart } from '../qr/cart';
+import { shownShares } from '../qr/call-shares';
 import { seenView } from '../qr/feedback-seen';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
@@ -282,7 +283,12 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   // Hesap çağrısındaki ödeme biçimi ve kişi sayısı, onu söyleyen misafirin adisyonu açıkken yazar.
   const wished = calls.filter((c) => c.tableId && (c.payBy || c.people)).map((c) => c.tableId!);
   const seated = wished.length ? await tx.posTicket.findMany({ where: { branchId, tableId: { in: wished }, status: 'OPEN' }, select: { tableId: true, openedAt: true } }) : [];
-  const wish = (c: (typeof calls)[number]) => seated.some((t) => t.tableId === c.tableId && t.openedAt <= c.createdAt) ? { payBy: c.payBy, people: c.people } : { payBy: null, people: null };
+  const currency = wished.length ? (await tx.business.findUniqueOrThrow({ where: { id: ctx.businessId }, select: { currency: true } })).currency : undefined;
+  const wish = (c: (typeof calls)[number]) => {
+    if (!seated.some((t) => t.tableId === c.tableId && t.openedAt <= c.createdAt)) return { payBy: null, people: null };
+    const shares = shownShares(c.shares);
+    return { payBy: c.payBy, people: c.people, ...(shares.length ? { shares, currency } : {}) };
+  };
   const list = await tables(tx, ctx);
   const name = (id: string | null) => list.find(t => t.id === id)?.name;
   return {

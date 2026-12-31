@@ -2,7 +2,9 @@ import { marketPaused } from '../../modules/market-runtime';
 import { branchWeekNow } from '../../settings/holiday-calendar';
 import { syncFeedbackComplaint } from '../complaints/complaints';
 import { formFeedback, guestForm, sameFeedback, writeAnswers } from './feedback-forms';
+import { sharesOf } from './call-shares';
 import { digitalReceipt, guestBill } from './digital-receipt';
+import { kitchenReady } from './ready-in';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +21,8 @@ import { loadModuleState } from '../../modules/module-state';
 import { i18nOf, imageUrlOf } from '../catalog-extras';
 import { categoryClosedText, categoryNames, categoryNameTranslations, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from './visibility';
 import { effectivePrice } from '../catalog.service';
-import { busyNow, checkNotStopped } from '../delivery/busy';
+import { basketEarn } from '../../mobile-app/basket-earn';
+import { busyAt, busyNow, checkNotStopped } from '../delivery/busy';
 import { applyChannel } from '../delivery/channels';
 import { BillDto, CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
 import { DeliveryDrivers, Scope } from '../delivery/drivers';
@@ -76,24 +79,32 @@ async function callOutlived(tx: Tx, branchId: string, call: { tableId: string | 
   const first = await tx.posTicket.findFirst({ where: { branchId, tableId: call.tableId, status: 'OPEN' }, orderBy: { openedAt: 'asc' }, select: { openedAt: true } });
   return !!first && first.openedAt > call.createdAt;
 }
-export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: string, drivers: DeliveryDrivers, wish: { payBy?: string; people?: number } = {}) {
+/** Bir hesap çağrısında en çok bu kadar misafirin payı durur. */
+const SHARE_LIMIT = 30;
+export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: string, drivers: DeliveryDrivers, wish: { payBy?: string; people?: number; share?: number; /** Misafirin özeti. */ by?: string } = {}) {
   const { accountId, branchId } = s;
   const table = await tx.posTable.findFirst({ where: { branchId, id: tableId, archivedAt: null, area: { archivedAt: null } } });
   if (!table) throw new NotFoundException('Masa bulunamadı.');
   const existing = await tx.posServiceCall.findFirst({ where: { branchId, tableId, kind, answeredAt: null } });
   const detail = kind === 'BILL' && (wish.payBy || wish.people) ? { payBy: wish.payBy ?? null, people: wish.people ?? null } : null;
+  if (wish.share && !(kind === 'BILL' && wish.payBy && wish.by)) throw new BadRequestException('Payınızı nasıl ödeyeceğinizi seçin.');
+  /** Misafirin son isteği yazar; payını söylemeden isteyen tutarsız kalır. */
+  const shares = (old: unknown) => {
+    const rest = sharesOf(old).filter((x) => x.by !== wish.by);
+    return json([...rest, ...(wish.by && wish.payBy ? [{ by: wish.by, payBy: wish.payBy, ...(wish.share ? { amount: wish.share } : {}), ...(wish.people ? { people: wish.people } : {}) }] : [])].slice(-SHARE_LIMIT));
+  };
   if (existing) {
     // Önceki misafirden yanıtlanmadan kalan çağrı yeni misafirin çağrısı olur: süresi baştan başlar, eski seçim silinir.
     if (await callOutlived(tx, branchId, existing)) {
-      await tx.posServiceCall.update({ where: { id: existing.id }, data: { createdAt: new Date(), payBy: null, people: null, ...detail } });
+      await tx.posServiceCall.update({ where: { id: existing.id }, data: { createdAt: new Date(), payBy: null, people: null, shares: shares(null), ...detail } });
       await drivers.notify(tx, s, kind, existing.id, true);
       return { id: existing.id };
     }
     // Fikrini değiştiren misafirin son seçimi yazar; ayrıntısız istek öncekini silmez.
-    if (detail) await tx.posServiceCall.update({ where: { id: existing.id }, data: detail });
+    if (detail) await tx.posServiceCall.update({ where: { id: existing.id }, data: { ...detail, shares: shares(existing.shares) } });
     return { id: existing.id };
   }
-  const call = await tx.posServiceCall.create({ data: { accountId, branchId, tableId, kind, ...detail } });
+  const call = await tx.posServiceCall.create({ data: { accountId, branchId, tableId, kind, ...detail, ...(detail ? { shares: shares(null) } : {}) } });
   await drivers.notify(tx, s, kind, call.id, true);
   return { id: call.id };
 }
@@ -134,7 +145,7 @@ export class QrService {
     const now = new Date();
     const { week } = await branchWeekNow(tx, { id: branchId, businessId: branch.businessId }, timezone, now);
     const open = kitchenOpen(now, timezone, qr.start, qr.end, week);
-    return { qr, kiosk, app, salesCounter, branch, timezone, table, open, minimum, modules, busy: preview ? null : busyNow(cfg, now) };
+    return { qr, kiosk, app, salesCounter, branch, timezone, table, open, minimum, modules, busy: preview ? null : busyNow(cfg, now), busyAt: (at: Date) => busyAt(cfg, at) };
   }
 
   /** Kiosk oturumu: kiosk etkin, menü oturumu geçerli. */
@@ -334,7 +345,7 @@ export class QrService {
       // Yalnız gösterim: sipariş, ödeme ve kayıt işletmenin biriminde kalır.
       const currencies = foreignPrices && !app && qr.showRequestPrice
         ? (await tx.posCurrencyRate.findMany({ where: { businessId, active: true, code: { not: currencyCode(branch.business.currency) } }, orderBy: { code: 'asc' } })).map((r) => ({ code: r.code, rate: Number(r.rate) })) : [];
-      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: billShared ? { ...style, billShared } : style, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
+      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: { ...style, ...(billShared ? { billShared } : {}), ...(table && qr.showBill ? { billShares: true } : {}) }, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 
@@ -349,7 +360,7 @@ export class QrService {
         if (qr.gps) checkLocation(branch, input);
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-table:' + tableId},0))`;
         if (!qr.calls) throw new ForbiddenException('Çağrılar kapalı.');
-        return serviceCall(tx, s, tableId, (input as CallDto).kind, this.drivers, input as CallDto);
+        return { ...await serviceCall(tx, s, tableId, (input as CallDto).kind, this.drivers, { ...(input as CallDto), by: (input as CallDto).guest ? sha256(token + ':' + (input as CallDto).guest) : sessionHash }), watch: true };
       }
       const itemId = (input as VisitDto).itemId;
       if (itemId) {
@@ -377,6 +388,18 @@ export class QrService {
   }
 
   /** Masadaki adisyonun misafire görünen hâli. Belge, sayfa açıkken oturan yeni misafirin hesabını göstermez. */
+  /** Yalnız kendi masasının çağrısı; kimin gördüğü söylenmez. */
+  callState(token: string, id: string) {
+    const s = readToken(token);
+    const { accountId, branchId, tableId } = s;
+    return this.db.run(s, async tx => {
+      await this.context(tx, s);
+      const call = tableId ? await tx.posServiceCall.findFirst({ where: { accountId, branchId, tableId, id }, select: { answeredAt: true } }) : null;
+      if (!call) throw new NotFoundException('Açık çağrı bulunamadı.');
+      return { seen: !!call.answeredAt };
+    });
+  }
+
   bill(token: string, dto: BillDto) {
     const s = readToken(token);
     const { accountId, branchId, tableId } = s;
@@ -500,8 +523,10 @@ export class QrService {
         if (login) {
           // Üyenin kampanyası, puanı ve kalanı siparişin kendi motorundan okunur; yazılanlar geri alınır.
           const order = await this.write(tx, ctx, lines, priceSource, undefined, callNumber, login, 'NEVER', orderType, staffType).catch(refused);
+          // Puanla ödenen siparişin kazancı ödemeye göre değişir; o durumda söz verilmez.
+          const earn = dto.loyaltyAmount ? null : await basketEarn(tx, login.member, branchId, lines.map((l, i) => ({ menuItemId: l.menuItemId, quantity: l.quantity, net: price.amounts[i] })), order.total);
           const loyalty = await quoteSpend(tx, ctx, this.tickets, order, login, kiosk, dto);
-          throw new Rehearsal({ ...price, total: order.total, ...extra, loyalty });
+          throw new Rehearsal({ ...price, total: order.total, ...extra, ...(earn ? { earn } : {}), loyalty });
         }
         if (term || !price.total) return { ...price, ...extra };
         return { ...price, ...await mobileTipOptions(tx, ctx, price.total), ...await appTipOptions(tx, ctx, price.total), ...extra };
@@ -570,7 +595,7 @@ export class QrService {
     const s = scopeOf(token, term);
     const { accountId, branchId } = s;
     return this.db.run(s, async tx => {
-      const { qr } = await this.context(tx, s, term);
+      const { qr, busyAt } = await this.context(tx, s, term);
       const sessionHash = sessionOf(token, dto.session, term);
       const row = await tx.posQrRequest.findFirst({
         where: { accountId, branchId, id: dto.id, sessionHash, kiosk: !!term },
@@ -580,11 +605,12 @@ export class QrService {
       const ids = row.lineIds.length ? row.lineIds : row.lineId ? [row.lineId] : [];
       const items = await tx.posKitchenItem.findMany({ where: {
         accountId, branchId, ticketId: row.ticketId, OR: [{ lineId: { in: ids } }, { parentLineId: { in: ids } }],
-      }, select: { status: true } });
+      }, select: { status: true, sentAt: true, menuItemId: true } });
       const status = ['CANCELLED', 'MERGED'].includes(row.ticket.status) || (row.status === 'PENDING' && row.ticket.status !== 'OPEN')
         ? 'CLOSED' : row.status === 'APPROVED' ? kitchenState(items.map(i => i.status)) : row.status;
       const payment = term && qr.showRequestPrice ? await memberPayment(tx, { term, sessionHash }, row.ticket) : undefined;
-      return { status, number: row.ticket.callNumber || String(row.ticket.number), ...(payment !== undefined ? { payment } : {}) };
+      const ready = status === 'QUEUED' || status === 'PREPARING' ? await kitchenReady(tx, items, qr.products, busyAt) : {};
+      return { status, ...ready, number: row.ticket.callNumber || String(row.ticket.number), ...(payment !== undefined ? { payment } : {}) };
     });
   }
 }

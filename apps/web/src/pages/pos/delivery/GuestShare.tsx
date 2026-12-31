@@ -21,12 +21,11 @@ function keyed(lines: BillLine[]): [string, BillLine][] {
 }
 
 /** Misafir yediklerini seçer, payına düşeni görür. Yalnız ekranda hesaplanır: adisyonu bölmez, ödeme almaz. */
-export function GuestShare({ lines, people, remaining, lang, money, nameOf }: {
+export function GuestShare({ own, setOwn, shared, setShared, lines, people, remaining, lang, money, nameOf }: {
+  own: Record<string, number>; setOwn(v: Record<string, number>): void; shared: Record<string, number>; setShared(v: Record<string, number>): void;
   lines: BillLine[]; /** Masada seçilen kişi sayısı: ortak ürünün ilk böleni. */ people: number; remaining: number; lang: string; money(amount: number): string; nameOf(name: string): string;
 }) {
   const [opened, setOpened] = useState(false);
-  const [own, setOwn] = useState<Record<string, number>>({});
-  const [shared, setShared] = useState<Record<string, number>>({});
   const rows = keyed(lines).filter(([, l]) => (l.due ?? 0) > 0);
   if (!rows.length || lines.some((l) => l.due === undefined)) return null;
   const share = (key: string) => {

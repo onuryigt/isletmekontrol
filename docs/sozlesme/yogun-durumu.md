@@ -10,7 +10,7 @@ Süre (`minutes`: 30, 60, 120) dolunca kendiliğinden biter. Göç ve yeni ayar 
 
 ## Kasa
 
-- `GET /pos/terminal/delivery` yanıtında `acceptsBusy: true` ve `busy: { until, extra, stop } | null`. Alan yoksa sunucu eskidir, düğme gösterilmez.
+- `GET /pos/terminal/delivery` yanıtında `acceptsBusy: true` ve `busy: { since?, until, extra, stop } | null`. Alan yoksa sunucu eskidir, düğme gösterilmez.
 - `POST /pos/terminal/delivery/busy` gövdesi `{ minutes, extra?, stop? }`; `minutes: 0` bitirir. Yönetici olmayan 403, ikisi de seçilmemişse 400 alır.
 - Kişi onayda süreyi kendisi seçmediyse ek süre onaylanan siparişin sözüne eklenir. Platform yalnız 10, 15, 20, 30 dakikayı tanır: toplam bir üst süreye çıkar, 30'u aşmaz. MaxiJett'te sınır 60'tır.
 - Onaylanmış sipariş değişmez. Açma ve bitirme `pos.busy_changed` olarak denetim kaydına yazılır.

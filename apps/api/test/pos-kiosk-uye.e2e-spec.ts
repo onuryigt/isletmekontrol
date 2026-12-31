@@ -102,6 +102,7 @@ describe('Kioskta üye girişi', () => {
       expect((await card(s, m.code, 403)).body.code).toBe('POS_KIOSK_MEMBER_OFF');
       expect((await send(s, m.phone, 403)).body.code).toBe('POS_KIOSK_MEMBER_OFF');
       expect(await quote(s)).not.toHaveProperty('loyalty');
+      expect(await quote(s)).not.toHaveProperty('earn');
       const placed = await order(s);
       expect(Object.keys(placed).sort()).toEqual(['id', 'number', 'status']);
       expect((await ticketOf(placed.id)).customer_ref).toBeNull();
@@ -136,7 +137,7 @@ describe('Kioskta üye girişi', () => {
       expect(view).toMatchObject({ name: 'Ayşe Y.', method: 'CARD', balance: 700, canSpend: false, program: { type: 'POINTS', name: 'Kart' } });
       expect(JSON.stringify(view)).not.toContain(m.code);
       const q = await quote(s, { member: true });
-      expect(q).toMatchObject({ subtotal: 10_000, total: 10_000, loyalty: { canSpend: false, reason: 'SMS_REQUIRED' } });
+      expect(q).toMatchObject({ subtotal: 10_000, total: 10_000, earn: { type: 'POINTS', points: 1_000 }, loyalty: { canSpend: false, reason: 'SMS_REQUIRED' } });
       const dto = cart(s, { member: true });
       const placed = (await kiosk.post(path + '/order').send(dto).expect(201)).body;
       expect(placed.loyalty).toEqual({ amount: 0, points: 0, remaining: 10_000, paid: false });
