@@ -386,6 +386,12 @@ export class StockController {
     return this.wastes.list(access, q);
   }
 
+  /** Aynı süzgeçlerle dönemin zayi tutarı önceki dönemden neden farklı. */
+  @Get('wastes/why')
+  wasteWhy(@CurrentAccess() access: Access, @Query() q: WasteQueryDto) {
+    return this.wastes.why(access, q);
+  }
+
   /** Aynı süzgeçlerle dosya (`format=csv|xlsx`). */
   @Get('wastes/export')
   async listWastesExport(@CurrentAccess() access: Access, @Query() q: WasteQueryDto, @Res() res: Response) {

@@ -350,6 +350,7 @@ export function reportCap(slug: string, params: URLSearchParams, bucket?: string
   const v = (k: string) => params.get(k) ?? '';
   const auto = !v('bucket') && !!bucket;
   if (slug === 'removed') return 90;
+  if (slug === 'staff-hours') return 93;
   if (['price-changes', 'discounts'].includes(slug)) return 365;
   if (slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day') return 7;
   if (['matrix', 'covers'].includes(slug) && (auto || ['week', 'month', 'year'].includes(v('bucket')))) return 1830;

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BRANCH_ID, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { WH_MAIN, WH_BAR, baseRoutes, branchManagerAccess, levels, lookup, signedIn, stockAccess, wasteList, wasteOnlyAccess } from './fixtures';
+import { ADET, G, KG, WH_MAIN, WH_BAR, baseRoutes, branchManagerAccess, levels, lookup, signedIn, stockAccess, wasteList, wasteOnlyAccess } from './fixtures';
 
 describe('stok durumu', () => {
   it('bildirimden gelen adres kritik süzgeciyle açılır; depo sütunları ve değer görünür', async () => {
@@ -134,6 +134,37 @@ describe('zayi', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Zayi ayrıntısı' });
     expect(within(dialog).getByText(/Satış ekranından kaydedildi \(adisyon #42\)/)).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Zayi kaydını iptal et' })).not.toBeInTheDocument();
+  });
+
+  it('zayi neden değişti: farkı miktara, fiyata, ürüne ve nedene ayırır; süzgeci taşır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const s = (quantity: number, cost: number) => ({ quantity, cost, count: 1 });
+    const { api } = renderApp('/panel/stok/zayi?neden=r-skt', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/wastes': wasteList(),
+        'GET /stock/wastes/why': {
+          from: '2026-12-01', to: '2026-12-13', previous: { from: '2026-11-18', to: '2026-11-30' },
+          before: { cost: 20000, count: 1 }, after: { cost: 60000, count: 3 }, diff: 40000, quantityEffect: 25000, priceEffect: 15000, unpriced: { before: 0, after: 1 },
+          products: { items: [{ key: 'p-sut', label: 'Süt', unit: ADET, displayUnit: null, before: s(2, 20000), after: s(4, 55000), diff: 35000 }, { key: 'p-un', label: 'Un', unit: G, displayUnit: KG, before: s(0, 0), after: s(1500, 5000), diff: 5000 }], rest: { count: 0, diff: 0 } },
+          reasons: { items: [{ key: 'r-skt', label: 'Son kullanma tarihi geçti', before: s(2, 20000), after: s(4, 60000), diff: 40000 }], rest: { count: 0, diff: 0 } },
+          branches: { items: [], rest: { count: 0, diff: 0 } },
+          bigDay: { day: '2026-12-12', cost: 45000 },
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Zayi neden değişti?' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Zayi neden değişti?' });
+    expect(await within(dialog).findByText('₺400,00 fazla')).toBeInTheDocument();
+    expect(within(dialog).getByText('Zayi maliyeti ₺200,00 idi, ₺600,00 oldu.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Fark nereden geldi' })).toHaveTextContent('Atılan miktar+₺250,00Alış fiyatının değişmesi+₺150,00Toplam fark+₺400,00');
+    expect(within(dialog).getByRole('region', { name: 'Ürüne göre' })).toHaveTextContent('2 adet idi, 4 adet oldu');
+    expect(within(dialog).getByText('1,5 kg, önceki dönemde yoktu')).toBeInTheDocument();
+    expect(within(dialog).getByText('12 Ara 2026 günü tek başına ₺450,00 zayi yazıldı.')).toBeInTheDocument();
+    expect(within(dialog).getByText('1 kaydın alış fiyatı yok; tutara katılmadı.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('region', { name: 'Şubeye göre' })).toBeNull();
+    expect(api.find('GET', '/stock/wastes/why')[0].query.get('reasonId')).toBe('r-skt');
   });
 
   it('liste, nedene göre grup ve toplam maliyet görünür; gruplama sorguyu değiştirir', async () => {

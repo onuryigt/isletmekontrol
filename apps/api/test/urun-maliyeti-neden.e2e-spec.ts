@@ -81,6 +81,30 @@ describe('ürün maliyeti neden değişti', () => {
     expect(await why(tandir)).toMatchObject({ before: 2_000, now: 2_800, change: 800, recipe: 0, ingredients: [{ name: 'Kuzu but', before: 10_000, after: 14_000, effect: 800 }] });
   });
 
+  it('kıyas gününden önceki parçalama fiyatı "öteki" sayılmaz; yeni parçalama maliyet geçmişine de yazılır', async () => {
+    const but = await card('Dana but');
+    await k.db.query('UPDATE stock_products SET last_cost = 10000, last_cost_at = $2::date WHERE id = $1', [but, istDay(60)]);
+    const kavurma = await make('/stock/recipes', { kind: 'MENU', name: 'Kavurma', productKey: 'kavurma', lines: [line(but, 200)] });
+    await age(kavurma, 50);
+    const made = (unitCost: number, back: number) =>
+      k.db.query(
+        `INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, unit_cost, business_date, source_type, created_by_name)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'PRODUCTION_OUTPUT', 10, 10, 10, $6, $7, $8::date, 'PRODUCTION', 'Deneme')`,
+        [k.A.accountId, k.A.businessId, k.A.branchId, depot, but, kg, unitCost, istDay(back)],
+      );
+    await made(10_000, 60);
+    await made(12_000, 40);
+    await made(14_000, 10);
+    await k.db.query('UPDATE stock_products SET last_cost = 14000, last_cost_at = $2::date WHERE id = $1', [but, istDay(10)]);
+    expect(await why(kavurma)).toMatchObject({ before: 2_400, now: 2_800, change: 400, recipe: 0, ingredients: [{ name: 'Dana but', before: 12_000, after: 14_000, effect: 400 }] });
+
+    const govde = await card('Dana gövde');
+    await buy(govde, 16_000, 2);
+    await api().post('/production/cuttings').send({ sourceWarehouseId: depot, productId: govde, quantity: 10, unitId: kg, lines: [{ productId: but, quantity: 10, unitId: kg }] }).expect(201);
+    const last = (await k.db.query('SELECT cost, reason FROM stock_recipe_costs WHERE recipe_id = $1 ORDER BY created_at DESC LIMIT 1', [kavurma])).rows[0];
+    expect(last).toMatchObject({ cost: 3_200, reason: expect.stringContaining('Dana but maliyeti') });
+  });
+
   it('yetki ve kapsam: başka hesap göremez, dönem listeden seçilir', async () => {
     await api().get(`/stock/costs/${recipe}/why`).query({ days: 12 }).expect(400);
     const B = await signup(k.app, 'Başka Mutfak');

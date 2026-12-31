@@ -102,6 +102,20 @@ describe('daha ucuza alabilirdiniz', () => {
       const ret = (await api().post(`/finance/invoices/${inv.id}/returns`).send({ documentNo: no(n), documentDate: istDay(1), lines: [{ lineId: inv.lines[0].id, quantity }] }).expect(201)).body;
       await ok(ret.id);
     };
+    // Onayı kaldırılıp fiyatı değişen iade: çıkışı eski, geri girişi yeni fiyatlıdır; mal gitmemiştir.
+    const draft = (await api().post(`/finance/invoices/${inv.id}/returns`).send({ documentNo: no(9), documentDate: istDay(1), lines: [{ lineId: inv.lines[0].id, quantity: 3 }] }).expect(201)).body.id;
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    for (const [quantity, cost] of [[-3, 1500], [3, 1400]]) {
+      await db.query(
+        `INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, unit_cost, business_date, source_type, source_id, created_by_name)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'PURCHASE_REVERSAL', $6, 0, abs($6::numeric), $7, $8, $9::date, 'INVOICE', $10, 'Deneme')`,
+        [A.accountId, A.businessId, A.branchId, depot, pirinc, quantity, unit.kg, cost, istDay(1), draft],
+      );
+    }
+    await db.end();
+    expect(await only()).toMatchObject({ quantity: 10, saving: 5_000 });
+    await api().delete(`/finance/invoices/${draft}`);
     await giveBack(2, 4);
     expect(await only()).toMatchObject({ quantity: 6, paid: 9_000, saving: 3_000 });
     await giveBack(3, 6);

@@ -25,6 +25,7 @@ import {
   CountCheckQueryDto,
   CountEntriesDto,
   CountQueryDto,
+  CountSuggestQueryDto,
   CreateCountsDto,
   CreateRecipeDto,
   CreateTransferDto,
@@ -254,6 +255,11 @@ export class Stock2Controller {
   @Get('counts/check/export')
   async countCheckExport(@CurrentAccess() access: Access, @Query() q: CountCheckQueryDto, @Res() res: Response) {
     await this.send(access, res, 'stock-count-check', await this.counts.exportCheck(access, q, await requestLanguage()));
+  }
+
+  @Get('counts/suggestions')
+  countSuggestions(@CurrentAccess() access: Access, @Query() q: CountSuggestQueryDto) {
+    return this.counts.suggestions(access, q);
   }
 
   @Post('counts')

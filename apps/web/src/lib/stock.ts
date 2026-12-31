@@ -705,6 +705,44 @@ export const useEntry = (id: string | null) => useStockQuery<EntryDetail>('stock
 export const useWastes = (f: { branchId?: string; warehouseId?: string; productId?: string; reasonId?: string; q?: string; status?: string; groupBy?: string; from?: string; to?: string; page?: number }) =>
   useStockQuery<WasteList>('stock-wastes', `/stock/wastes${stockQs(f)}`, true, true);
 
+export interface WasteWhySide {
+  quantity: number;
+  cost: number;
+  count: number;
+}
+export interface WasteWhyGroup {
+  key: string;
+  label: string;
+  before: WasteWhySide;
+  after: WasteWhySide;
+  diff: number;
+}
+export interface WasteWhyProduct extends WasteWhyGroup {
+  unit: UnitRef;
+  displayUnit: UnitRef | null;
+}
+interface WasteWhyTop<T> {
+  items: T[];
+  rest: { count: number; diff: number };
+}
+export interface WasteWhy {
+  from: string;
+  to: string;
+  previous: { from: string; to: string };
+  before: { cost: number; count: number };
+  after: { cost: number; count: number };
+  diff: number;
+  quantityEffect: number;
+  priceEffect: number;
+  unpriced: { before: number; after: number };
+  products: WasteWhyTop<WasteWhyProduct>;
+  reasons: WasteWhyTop<WasteWhyGroup>;
+  branches: WasteWhyTop<WasteWhyGroup>;
+  bigDay: { day: string; cost: number } | null;
+}
+export type WasteWhyFilter = { branchId?: string; warehouseId?: string; reasonId?: string; q?: string; from?: string; to?: string };
+export const useWasteWhy = (f: WasteWhyFilter) => useStockQuery<WasteWhy>('stock-wastes', `/stock/wastes/why${stockQs({ ...f })}`);
+
 // Gizli, eksik fiyatlı ve gerçekten sıfır olan tutarlar birbirinden farklıdır.
 export function pricedTotal(value: number | null | undefined, missing?: number | null): string {
   if (value == null) return '–';

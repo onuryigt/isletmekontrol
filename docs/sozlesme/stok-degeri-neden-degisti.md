@@ -24,7 +24,7 @@
 | `price` | Başta eldeki malın bugünkü ve o günkü alış fiyatı arasındaki farkı |
 | `costGap` | Başta elde olup o günkü fiyatı bilinmeyen ya da bugün fiyatı olmayan ürünün farkı; zam ya da alış gibi gösterilmez |
 
-O günkü fiyat: fiyat geçmişindeki son geçerli kayıt; üretilen malda daha yeni üretim; kaydı olmayan kartta kayıtlardan önceki fiyat, o da yoksa son fiyatlı hareket. İptal edilen alışın fiyatı ve parçalamada pay verilmeyen parçanın 0 lirası sayılmaz. Belge tarihi geçmişe yazılan giriş, yazıldığı günden değil belge gününden sayılır.
+O günkü fiyat: fiyat geçmişindeki son geçerli kayıt; üretilen malda daha yeni üretim; kaydı olmayan kartta o gün bitmeden yazılmış son fiyatlı hareket, o da yoksa kayıtlardan önceki fiyat. İptal edilen alışın fiyatı ve parçalamada pay verilmeyen parçanın 0 lirası sayılmaz. Belge tarihi geçmişe yazılan giriş, yazıldığı günden değil belge gününden sayılır.
 
 `unpriced`: elde olan ama alış fiyatı bulunmayan ürün sayısı. En çok altı ürün tek tek, kalanlar `rest` ile gelir. Bugün arşivde olan ürün, sayfadaki gibi, iki uçta da sayılmaz.
 

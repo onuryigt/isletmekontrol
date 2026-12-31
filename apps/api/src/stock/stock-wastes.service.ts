@@ -9,7 +9,7 @@ import { CsvColumn } from '../reports/csv';
 import { detectImage, maxPhotoBytes } from '../workforce/task-photo-storage';
 import { seesCost } from './cost-access';
 import { convertQuantity, dec, valueOf } from './stock';
-import { actorName, coveredBranch, coveredWarehouse, documentDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, coveredWarehouse, documentDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitView, visibleBranches } from './stock-common';
 import { unitsFor } from './stock-entries.service';
 import { StockLedger } from './stock-ledger';
 import { lockRows } from './stock-locks';
@@ -21,6 +21,8 @@ import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
+import { previousRange } from '../network/network.logic';
+import { type WasteWhyRow, wasteWhy } from './waste-why';
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -244,6 +246,56 @@ export class StockWastesService {
         reasons: reasons.map((r) => ({ id: r.id, name: labelText(r.name), businessId: r.businessId, archived: !!r.archivedAt })),
         canCreate: access.has('STOCK_WASTE'),
         seesCost: seesAllCost,
+      };
+    });
+  }
+
+  /** Dönemin zayi tutarı, hemen önceki eşit uzunluktaki döneme göre neden değişti. İptal edilen kayıt girmez. */
+  why(access: Access, q: WasteQueryDto) {
+    requireAny(access, WASTE_READERS);
+    return this.db.run(access, async (tx) => {
+      const { where, branches, range } = await this.where(tx, access, q);
+      if (!seesCost(access, branches)) throw new ForbiddenException('Zayi maliyetini görme yetkiniz yok.');
+      const prev = previousRange(range.fromDay, range.toDay);
+      const read = async (from: Date, to: Date): Promise<WasteWhyRow[]> => {
+        const g = await tx.stockWaste.groupBy({ by: ['productId', 'reasonId', 'branchId', 'wasteDate'], where: { ...where, status: 'ACTIVE', wasteDate: { gte: from, lte: to } }, _sum: { costAmount: true, baseQuantity: true }, _count: { _all: true, costAmount: true } });
+        const keys = g.map((x) => ({ productId: x.productId, reasonId: x.reasonId, branchId: x.branchId, day: iso(x.wasteDate) }));
+        // Aynı gün hem fiyatlı hem fiyatsız kaydı olan ürün: miktar birim fiyatı bozmasın diye fiyatsızın miktarı ayrılır.
+        const mixed = g.some((x) => x._count.costAmount && x._count.costAmount < x._count._all);
+        const free = mixed ? await tx.stockWaste.groupBy({ by: ['productId', 'reasonId', 'branchId', 'wasteDate'], where: { ...where, status: 'ACTIVE', wasteDate: { gte: from, lte: to }, costAmount: null }, _sum: { baseQuantity: true } }) : [];
+        const freeOf = new Map(free.map((x) => [`${x.productId}|${x.reasonId}|${x.branchId}|${iso(x.wasteDate)}`, Number(x._sum.baseQuantity ?? 0)]));
+        return g.flatMap((x, i): WasteWhyRow[] => {
+          const k = keys[i];
+          const priced = x._count.costAmount;
+          const unpriced = x._count._all - priced;
+          const freeQty = priced && unpriced ? (freeOf.get(`${k.productId}|${k.reasonId}|${k.branchId}|${k.day}`) ?? 0) : 0;
+          return [
+            ...(priced ? [{ ...k, quantity: Number(x._sum.baseQuantity ?? 0) - freeQty, cost: x._sum.costAmount ?? 0, count: priced }] : []),
+            ...(unpriced ? [{ ...k, quantity: priced ? freeQty : Number(x._sum.baseQuantity ?? 0), cost: null, count: unpriced }] : []),
+          ];
+        });
+      };
+      const before = await read(new Date(`${prev.from}T00:00:00Z`), new Date(`${prev.to}T00:00:00Z`));
+      const w = wasteWhy(before, await read(range.from, range.to));
+      const products = await tx.stockProduct.findMany({ where: { id: { in: w.products.items.map((p) => p.key) } }, select: { id: true, name: true, unit: true, displayUnit: true } });
+      const reasons = await tx.stockWasteReason.findMany({ where: { id: { in: w.reasons.items.map((r) => r.key) } }, select: { id: true, name: true } });
+      const productOf = new Map(products.map((p) => [p.id, p]));
+      const reasonOf = new Map(reasons.map((r) => [r.id, r.name]));
+      const branchOf = new Map(branches.map((b) => [b.id, b.name]));
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        previous: prev,
+        ...w,
+        products: {
+          ...w.products,
+          items: w.products.items.map((p) => {
+            const x = productOf.get(p.key)!;
+            return { ...p, label: x.name, unit: unitView(x.unit), displayUnit: x.displayUnit ? unitView(x.displayUnit) : null };
+          }),
+        },
+        reasons: { ...w.reasons, items: w.reasons.items.map((r) => ({ ...r, label: labelText(reasonOf.get(r.key)) ?? '' })) },
+        branches: { ...w.branches, items: w.branches.items.map((b) => ({ ...b, label: branchOf.get(b.key) ?? '' })) },
       };
     });
   }

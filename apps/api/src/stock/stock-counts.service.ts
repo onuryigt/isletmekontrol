@@ -24,6 +24,7 @@ import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, num, roundQty, UnitMismatchError, ZERO } from './stock';
 import { seesCost } from './cost-access';
 import { countDiff } from './stock-calc';
+import { countSuggestions } from './stock-count-suggest';
 import { countLineWhy } from './stock-count-why';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { loadGroups, withDescendants } from './stock-category-tree';
@@ -31,7 +32,7 @@ import { StockLedger } from './stock-ledger';
 import { productListIds } from './stock-product-lists.service';
 import { lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
-import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CreateCountsDto, ReasonDto } from './stock2.dto';
+import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CountSuggestQueryDto, CreateCountsDto, ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, foldTr } from '../db/tr-search';
@@ -298,6 +299,15 @@ export class StockCountsService {
         },
         canCreate: access.has('STOCK_COUNT'),
       };
+    });
+  }
+
+  /** Hangi malzemeyi saymalı. Beklenen miktarı ve farkı söylediği için stok görme yetkisi ister (kör sayan görmez). */
+  suggestions(access: Access, q: CountSuggestQueryDto) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, ['STOCK_VIEW'], { businessId: q.businessId, branchId: q.branchId });
+      return countSuggestions(tx, branches.map((b) => ({ ...b, seesCost: seesCost(access, [b]) })), q.warehouseId);
     });
   }
 

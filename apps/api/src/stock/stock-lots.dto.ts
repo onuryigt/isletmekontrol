@@ -20,6 +20,11 @@ export class LotQueryDto {
   @IsOptional() @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value))) @IsInt() @Min(1) @Max(365) soonDays?: number;
 }
 
+export class LotLeftoverQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
 export class RecallQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsIn(['OPEN', 'CLOSED', 'ALL']) status?: 'OPEN' | 'CLOSED' | 'ALL';

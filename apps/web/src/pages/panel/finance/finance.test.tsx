@@ -461,6 +461,43 @@ describe('gider ekranları', () => {
     expect(api.find('POST', '/finance/recurring-costs/occurrences/o1/pay')[0].body).toEqual({ amount: 1500000, paidDate: '2026-12-10', paymentMethod: 'BANK_TRANSFER', note: null });
   });
 
+  it('gözden geçirilecek sabit maliyetler: nedeni yazar, tutarı onayla düzeltir', async () => {
+    const user = userEvent.setup();
+    const item = (over: object) => ({ id: 'rc1', name: 'Elektrik', branch: { id: BRANCH_ID, name: 'Kadıköy' }, amountType: 'VARIABLE', drift: null, rise: null, ending: null, monthlyEffect: 0, canManage: true, ...over });
+    const { api } = renderApp('/panel/finans/sabit-maliyetler', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(financeAccess()),
+        'GET /finance/recurring-costs/occurrences': { from: '2026-11-13', to: '2027-01-27', today: '2026-12-13', items: [], totals: { pending: 0, overdue: 0, overdueCount: 0, next7Days: 0, paid: 0 }, overdueBefore: 0 },
+        'GET /finance/recurring-costs/attention': {
+          monthlyEffect: 130000,
+          items: [
+            item({ drift: { planned: 400000, actual: 530000, payments: 3 }, rise: { day: '2026-12-05', amount: 600000, average: 450000, pct: 33.3, yearAgo: 580000 }, monthlyEffect: 130000 }),
+            item({ id: 'rc2', name: 'Kira', ending: { day: '2027-01-15', daysLeft: 33 } }),
+            item({ id: 'rc3', name: 'İnternet', ending: { day: '2026-12-01', daysLeft: -12 }, canManage: false, drift: { planned: 1000, actual: 1200, payments: 1 } }),
+          ],
+        },
+        'PATCH /finance/recurring-costs/rc1': { id: 'rc1' },
+      },
+    });
+    const box = await screen.findByRole('region', { name: 'Gözden geçirilecek sabit maliyetler' });
+    expect(box).toHaveTextContent('aylık gider tahmini ₺1.300,00 az, tahmini kâr o kadar yüksek görünüyor');
+    expect(box).toHaveTextContent('Tanımda ₺4.000,00 yazıyor, son 3 ödemenin ortalaması ₺5.300,00.');
+    expect(box).toHaveTextContent('5 Ara 2026 ödemesi ₺6.000,00: önceki 3 ödemenin ortalamasından %33,3 fazla.');
+    expect(box).toHaveTextContent('Geçen yıl aynı dönemde ₺5.800,00 ödenmişti.');
+    expect(box).toHaveTextContent('15 Oca 2027 günü bitiyor (33 gün kaldı)');
+    expect(box).toHaveTextContent('1 Ara 2026 günü bitti');
+    expect(within(box).getByRole('link', { name: 'Kira' })).toHaveAttribute('href', '/panel/finans/sabit-maliyetler/rc2');
+    // Yönetemeyen kişi tutarı değiştiremez.
+    expect(within(box).getAllByRole('button')).toHaveLength(1);
+    await user.click(within(box).getByRole('button', { name: 'Elektrik: tutarı ₺5.300,00 yap' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Elektrik tutarı değişsin mi?' });
+    expect(api.find('PATCH', '/finance/recurring-costs/rc1')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Tutarı değiştir' }));
+    await waitFor(() => expect(api.find('PATCH', '/finance/recurring-costs/rc1')[0]?.body).toEqual({ amount: 530000 }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('elle ciro: kasa verisi olan gün sayılmıyor olarak görünür', async () => {
     renderApp('/panel/finans/elle-ciro', {
       ...signedIn,

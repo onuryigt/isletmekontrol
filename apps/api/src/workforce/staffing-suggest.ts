@@ -119,7 +119,9 @@ export function suggestStaffing(days: PastDay[], rules: StaffingRuleLike[]): Sta
     .filter((s) => !swallowed(s))
     .sort((a, b) => a.weekdays[0] - b.weekdays[0] || b.weekdays.length - a.weekdays.length || a.start - b.start || b.end - a.end)
     .map((s) => {
-      const over = (key: 'net' | 'people') => mean(s.weekdays.map((d) => mean(averages.get(d)![key].slice(s.start, s.end))));
+      // Planı hiç yazılmamış gün ortalamaya da girmez.
+      const planned = s.weekdays.filter((d) => averages.get(d)!.people.some((n) => n > 0));
+      const over = (key: 'net' | 'people') => mean((key === 'people' ? planned : s.weekdays).map((d) => mean(averages.get(d)![key].slice(s.start, s.end))));
       return {
         weekdays: s.weekdays,
         startMinute: s.start * 60,

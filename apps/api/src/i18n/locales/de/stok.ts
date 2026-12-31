@@ -866,6 +866,7 @@ const sozluk: Record<string, string> = {
   "{ad}: parti takibi bu üretimden sonra açılmış. Geri alınırsa başka partinin malı düşerdi; stok düzeltmesi yapın.": "{ad}: Die Chargenverfolgung wurde erst nach dieser Produktion aktiviert. Eine Stornierung würde Ware einer anderen Charge abbuchen; nehmen Sie eine Bestandskorrektur vor.",
   "{ad} deposu arşivde; önce arşivden geri alın.": "Das Lager {ad} ist archiviert. Stellen Sie es zuerst wieder her.",
   "Ürün bu sayımda yok.": "Dieser Artikel gehört nicht zu dieser Zählung.",
+  "Zayi maliyetini görme yetkiniz yok.": "Sie sind nicht berechtigt, die Schwundkosten zu sehen.",
 };
 
 export default sozluk;

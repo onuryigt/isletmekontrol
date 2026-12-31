@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { expiryText, fmtDay, type Lot, type LotList, type RecallDetail } from '../../../lib/stock-lots';
+import { expiryText, fmtDay, type LeftoverLot, type Lot, type LotList, type RecallDetail } from '../../../lib/stock-lots';
 import { BRANCH_ID, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, branchManagerAccess, lookup, signedIn, stockAccess, wasteList, wasteOnlyAccess, WH_MAIN } from './fixtures';
@@ -105,6 +105,60 @@ describe('partiler ve geri çağırma', () => {
 
     await user.click(screen.getByRole('button', { name: 'Göster' }));
     await waitFor(() => expect(api.find('GET', '/stock/lots').some((c) => c.query.get('state') === 'EXPIRED')).toBe(true));
+  });
+
+  const leftover = (over: Partial<LeftoverLot> = {}): LeftoverLot => ({
+    id: 'l-1', lotNo: 'A-1', expiryDate: '2026-12-17', daysLeft: 4,
+    product: { id: 'p-sut', name: 'Süt', code: 'STK-0002', unit: 'adet', unitId: 'u-adet' },
+    warehouse: { id: WH_MAIN, name: 'Ana depo' }, branch: { id: BRANCH_ID, name: 'Merkez' },
+    remaining: 10, leftover: 5, value: 22500, perDay: 1, neededPerDay: 2,
+    moveTo: { branch: { id: 'b-2', name: 'Moda' }, quantity: 3.5, perDay: 3 }, ...over,
+  });
+  const leftoverRoutes = (items: LeftoverLot[], unknown = 0) => ({
+    ...baseRoutes(stockAccess()),
+    'GET /stock/lots': lotList(),
+    'GET /stock/recalls': { openCount: 0, canManage: true, items: [] },
+    'GET /stock/lots/leftover': { today: '2026-12-13', horizonDays: 60, value: 22500, unknown, items },
+  });
+
+  it('son gününe kadar bitmeyecek partiyi nedeniyle söyler; kalanı bitirecek şubeye transferi hazır açar', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`/panel/stok/partiler?sube=${BRANCH_ID}`, {
+      ...signedIn,
+      routes: {
+        ...leftoverRoutes([leftover(), leftover({ id: 'l-3', lotNo: 'C-3', perDay: 0, moveTo: null }), leftover({ id: 'l-4', lotNo: 'D-4' }), leftover({ id: 'l-5', lotNo: 'E-5' })], 2),
+        'GET /stock/transfers': { items: [], total: { count: 0, inTransit: 0, amount: 0, unpricedCount: 0 }, canCreate: true, truncated: false },
+        'GET /stock/transfers/targets': { items: [{ id: 'w-moda', name: 'Moda depo', branchId: 'b-2', branchName: 'Moda', businessId: 'b', businessName: 'Kafe', sameBranch: false, crossBusiness: false, canReceive: true }], financeActive: false, acceptsPriceSuggestions: true },
+        'GET /stock/products/lookup': lookup,
+        'POST /stock/transfers/prices': { priceHidden: false, items: [] },
+        'POST /stock/transfers': { id: 't-1' },
+      },
+    });
+    const box = await screen.findByRole('region', { name: 'Son gününe kadar bitmeyecek partiler' });
+    expect(box).toHaveTextContent('Bugünkü hızla 4 parti son gününe kadar bitmeyecek');
+    expect(box).toHaveTextContent('Elde 10 adet var. Günde 1 adet gidiyor. Yetişmesi için günde 2 adet gitmeli.');
+    expect(box).toHaveTextContent('Son haftalarda hiç kullanılmadı.');
+    expect(box).toHaveTextContent('2 üründe kullanım hızı bilinmediği için hesap yapılmadı');
+    expect(within(box).getAllByRole('listitem')).toHaveLength(3);
+    await user.click(within(box).getByRole('button', { name: 'Hepsini göster (4)' }));
+    expect(within(box).getAllByRole('listitem')).toHaveLength(4);
+
+    await user.click(within(box).getAllByRole('link', { name: 'Transferi hazırla' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/Moda depo/)).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue('3,5')).toBeInTheDocument();
+    expect(await within(dialog).findByDisplayValue(/Süt/)).toBeInTheDocument();
+    // Kartın söylediği parti gider; süresi önce dolan başka parti değil.
+    expect(within(dialog).getByText('Yalnız A-1 partisi gider')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Transferi kaydet' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.find('POST', '/stock/transfers').at(-1)?.body).toMatchObject({ lines: [{ productId: 'p-sut', quantity: 3.5, lotId: 'l-1' }] });
+  });
+
+  it('bitmeyecek parti yoksa ya da sunucu bilmiyorsa bölüm görünmez', async () => {
+    renderApp(`/panel/stok/partiler?sube=${BRANCH_ID}`, { ...signedIn, routes: leftoverRoutes([], 3) });
+    await screen.findByRole('table', { name: 'Partiler' });
+    expect(screen.queryByRole('region', { name: 'Son gününe kadar bitmeyecek partiler' })).toBeNull();
   });
 
   it('açan kişi kapatamaz; ikinci yetkili sonuçlandırır', async () => {

@@ -56,9 +56,8 @@ import type { LedgerTag } from '../../../lib/ledger';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 import { t as translate, tx } from '../../../i18n';
 import { paymentChoice } from './paymentChoice';
-
-/** Sabit gider ayrıntı sayfası (57. aşama). */
-export const recurringCostPath = (id: string) => `/panel/finans/sabit-maliyetler/${id}`;
+import { RecurringAttention } from './RecurringAttention';
+import { recurringCostPath } from './recurringPath';
 
 const SCHEDULES: { value: ScheduleKind; label: string }[] = [
   { value: 'MONTHLY', label: tx('Her ay, belirli günlerde') },
@@ -572,6 +571,7 @@ export function RecurringCostsPage() {
           <Tab value="definitions" label={translate('Tanımlar')} />
         </Tabs>
       </Stack>
+      <RecurringAttention branchId={scope.branchId} manyBranches={scope.branches.length > 1} />
       {tab === 'upcoming' ? <Upcoming branchId={scope.branchId} /> : <Definitions branches={scope.branches} branchId={scope.branchId} />}
     </>
   );

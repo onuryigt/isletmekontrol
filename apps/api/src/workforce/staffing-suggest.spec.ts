@@ -56,6 +56,8 @@ describe('kadro ihtiyacı önerisi', () => {
   it('planı yazılmamış hafta plandaki ortalamayı düşürmez; az günlü şube ayrılır', () => {
     const half = [...month([5], day), ...month([5], day, () => 0)];
     expect(suggestStaffing(half, []).map((s) => s.plannedPeople)).toEqual([2, 2]);
+    // Aynı öneride planı hiç yazılmamış gün, planlı günün ortalamasını düşürmez.
+    expect(suggestStaffing([...month([5], day), ...month([6], day, () => 0)], []).map((s) => [s.weekdays, s.plannedPeople])).toEqual([[[5, 6], 2], [[5, 6], 2]]);
     expect([tooFewDays(month([1, 2, 3], day, undefined, 2)), tooFewDays([...month([1], day, undefined, 2), ...month([2], day, undefined, 3)]), tooFewDays([])]).toEqual([true, false, true]);
   });
 

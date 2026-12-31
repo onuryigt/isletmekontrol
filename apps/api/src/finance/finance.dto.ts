@@ -181,6 +181,11 @@ export class RecurringListQueryDto {
   @IsOptional() @Transform(bool) @IsBoolean() includeArchived?: boolean;
 }
 
+export class RecurringAttentionQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
 export class OccurrenceQueryDto extends RangeQueryDto {
   @IsOptional() @IsIn(['PENDING', 'PAID', 'SKIPPED']) status?: 'PENDING' | 'PAID' | 'SKIPPED';
 }
