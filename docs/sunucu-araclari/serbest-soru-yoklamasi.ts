@@ -27,7 +27,7 @@ describe('zz serbest', () => {
     const sor = async (ad: string, text: string, raporlar: unknown[]) => { provider.calls = []; provider.choices = []; provider.choice = () => JSON.stringify({ raporlar });
       const r = await api.post('/ai/ask').send({ text }); const c = provider.calls.at(-1)?.context as any;
       out.push(`## ${ad} · ${r.status} ${r.body.code ?? ''} ${r.status >= 400 ? r.body.message : ''} · hazır=${r.body.messages?.[1]?.intent} seçim=${provider.choices.length} yanıt=${provider.calls.length} kredi=${r.body.credits}`);
-      for (const x of c?.raporlar ?? []) out.push(`   ${x.tool}: ${x.text.slice(0, 260)} || ${JSON.stringify(x.table?.rows ?? null).slice(0, 260)}`); };
+      if (c?.okunmayanlar) out.push('   OKUNMAYAN ' + JSON.stringify(c.okunmayanlar)); for (const x of c?.raporlar ?? []) out.push(`   ${x.tool}: ${x.text.slice(0, 260)} || ${JSON.stringify(x.table?.rows ?? null).slice(0, 260)}`); };
     await sor('iki şube kıyası, aynı rapor iki kez', 'Kadıköy mü Moda mı daha iyi toparlar sence?', [{ ad: 'sales_by_category', donem: 'geçen ay', sube: 'Kadıköy' }, { ad: 'sales_by_category', donem: 'geçen ay', sube: 'Moda' }]);
     await sor('iki dönem', 'Sence kasımdan aralığa işler nasıl değişti, iyi mi?', [{ ad: 'sales_by_category', donem: 'geçen ay' }, { ad: 'sales_by_category', donem: 'bu ay' }]);
     await sor('model şubeyi yazmadı', 'Kadıköy için ne düşünüyorsun, toparlar mı?', [{ ad: 'sales_by_category', donem: 'geçen ay' }]);
@@ -36,6 +36,9 @@ describe('zz serbest', () => {
     await sor('uzun dönem 2', 'Sence gidişat nasıl?', [{ ad: 'cancellations', donem: '1 Ocak 2020 - 1 Aralık 2026' }]);
     await sor('dönem okunmaz', 'Sence gidişat nasıl?', [{ ad: 'sales_by_category', donem: 'yazın' }]);
     await sor('model dönemi yazmadı', 'Kasım ayında sence işler nasıldı?', [{ ad: 'sales_by_category' }]);
+    const N = [{ ad: 'sales_by_category' }];
+    for (const q of ["Kadıköy'de kasımda sence iyi miydik?", 'Kadıköy diğer şubelerden kötü mü?', 'Moda ve Kadıköy arasındaki fark ne sence?', 'Kasım ile aralık arasında ne değişti sence?', 'Yoklama Kadıköy sence nasıl gidiyor?', 'Şirketin en zayıf halkası Kadıköy mü sence?', 'Bu yılbaşı Moda için ne yapmalıyım?', '12 Kasım günü Kadıköy sence iyi miydi?', 'Kadıköy geçen aya göre toparladı mı sence?', 'Sence Beşiktaş nasıl?']) await sor('EK ' + q, q, N);
+    await sor('dört rapor', 'Sence gidişat nasıl?', [{ ad: 'sales_by_category' }, { ad: 'net_profit' }, { ad: 'discounts' }, { ad: 'cash_out' }]);
     for (const k of ['branch_list', 'discounts', 'cash_out', 'cancellations', 'overdue_invoices', 'expenses_month', 'daily_priorities', 'weekly_deviations', 'net_profit', 'profit_why', 'break_even', 'branch_profit']) await sor(k, 'Sence gidişat nasıl?', [{ ad: k }]);
     // İki para birimi
     const eur = (await api.post('/businesses').send({ name: 'Berlin', currency: 'EUR' })).body; const eb = (await api.post('/branches').send({ businessId: eur.id, name: 'Mitte' })).body.id;
