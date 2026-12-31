@@ -48,5 +48,7 @@ describe('kasada yanında önerilen ürünler', () => {
     await user.click(within(group).getByRole('button', { name: 'Çay ekle, ₺15,00' }));
     await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺75,00'));
     expect(screen.queryByRole('group', { name: 'Yanında önerilenler' })).toBeNull();
+    // Tutar kayıttan önce yazılır: son ekleme sunucuya ulaşmadan test bitmesin.
+    await waitFor(() => expect(srv.applied).toHaveLength(2));
   });
 });
