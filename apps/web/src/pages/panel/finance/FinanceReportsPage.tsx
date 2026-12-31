@@ -30,7 +30,7 @@ import {
 } from '@mui/material';
 import { StackedTable } from '../../../components/table/StackedTable';
 import { Fragment, lazy, Suspense, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ReportComparison } from '../sales-reports/ReportComparison';
 import { BarChart } from '../../../components/charts/BarChart';
@@ -58,6 +58,7 @@ import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
 import { t as translate, tx } from '../../../i18n';
 
+import { BreakEvenCard } from './BreakEvenCard';
 import { ProfitBranches } from './ProfitBranches';
 /** Pencere ancak basınca yüklenir. */
 const ProfitWhyDialog = lazy(() => import('./ProfitWhyDialog').then((m) => ({ default: m.ProfitWhyDialog })));
@@ -832,6 +833,7 @@ function Profit({ params, branchCount }: { params: Record<string, string>; branc
             </Grid>
           </Grid>
           <ProfitBreakdown report={d} />
+          <BreakEvenCard branchId={params.branchId} />
           {why && <Suspense fallback={null}><ProfitWhyDialog params={why.id ? { ...params, branchId: why.id } : params} branchName={why.name} spread={spread} onClose={() => setWhy(null)} /></Suspense>}
           <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 1 }}>
             <Button onClick={() => setWhy({})} sx={{ minHeight: 44, marginInlineStart: -1 }}>{translate('Kâr neden değişti?')}</Button>
@@ -907,7 +909,9 @@ function Profit({ params, branchCount }: { params: Record<string, string>; branc
 export function FinanceReportsPage() {
   const scope = useFinanceScope();
   const { range, setRange, error: rangeError } = useRange();
-  const [tab, setTab] = useState<TabKey>('daily');
+  // Ana sayfadaki "Bu ayın masrafı" kâr sekmesini açar.
+  const [query] = useSearchParams();
+  const [tab, setTab] = useState<TabKey>(query.get('sekme') === 'kar' ? 'profit' : 'daily');
   const days = (Date.parse(range.to) - Date.parse(range.from)) / 86_400_000 + 1;
   const limit = tab === 'expenses' ? 731 : 366;
   const invalid = rangeError || (!Number.isFinite(days) ? translate('Tarih aralığını değiştirin.') :

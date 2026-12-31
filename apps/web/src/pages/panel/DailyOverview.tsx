@@ -23,6 +23,7 @@ import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { AttentionList, useToday } from './AttentionList';
 import { BranchSelect } from './BranchFilter';
+import { MonthCosts } from './MonthCosts';
 import { PeriodSales } from './PeriodSales';
 import { RevenueWhyButton } from './RevenueWhyButton';
 import { TeamSection } from './TeamToday';
@@ -455,6 +456,7 @@ export function DailyOverview() {
               </Grid>
             ))}
           </Grid>
+          {o.isToday && <MonthCosts branchId={branchId} />}
           {o.labor &&
             laborNotes(o.labor).map((n) => (
               <Alert

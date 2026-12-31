@@ -29,7 +29,7 @@ import {
   RejectDto,
   ReopenClosingDto,
   ProfitQueryDto,
-  ProfitWhyQueryDto,
+  BreakEvenQueryDto, ProfitWhyQueryDto,
   ReportQueryDto,
   SaveClosingDto,
   SaveManualRevenueDto,
@@ -459,6 +459,12 @@ export class FinanceController {
   @RequirePermission('FINANCE_VIEW')
   profitWhy(@CurrentAccess() access: Access, @Query() q: ProfitWhyQueryDto) {
     return this.reports.profitWhy(access, q);
+  }
+
+  @Get('reports/break-even')
+  @RequirePermission('FINANCE_VIEW')
+  breakEven(@CurrentAccess() access: Access, @Query() q: BreakEvenQueryDto) {
+    return this.reports.breakEven(access, q);
   }
 
   @Get('reports/profit/export')

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import {
@@ -12,6 +12,7 @@ import {
   type PriceVersion,
   type PriceVersionDetail,
   type PriceVersionLine,
+  REACH_REFRESH_MS,
   scheduleProblem,
   warningText,
 } from '../../../lib/posPriceVersions';
@@ -297,5 +298,35 @@ describe('fiyat versiyonu: kanal fiyatı kalemi', () => {
     await user.click(await screen.findByRole('button', { name: 'Yayınla' }));
     const dialog = await screen.findByRole('dialog', { name: 'Versiyon #3 yayınla' });
     expect(await within(dialog).findByText(/1 kanal fiyatı kaleminin ciro etkisi hesaplanamadı/)).toBeVisible();
+  });
+});
+
+describe('yayının sonucu listede', () => {
+  const published = (reach: PriceVersion['reach']) => ({ enabled: true, draftId: null, versions: [version({ status: 'PUBLISHED', publishedAt: '2026-12-20T10:00:00.000Z', reach }), version({ id: V2, number: 2, status: 'FAILED', failure: '1 kalem uygulanmadı.' })] });
+
+  it('kaç kasanın yeni fiyatı aldığı kendiliğinden yenilenir; bitince durur', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let reach = { reached: 1, waiting: 1, total: 3 };
+      const { api } = renderApp(LIST, { ...signedIn, routes: routes({ 'GET /pos/price-versions': () => published(reach) }) });
+      const bar = await screen.findByRole('progressbar', { name: 'Kasalara ulaşma' });
+      expect(bar).toHaveAttribute('aria-valuetext', '1/3 kasa yeni fiyatları aldı');
+      expect(screen.getByText('1/3 kasa yeni fiyatları aldı · 1 kasa çevrimdışı olabilir')).toBeInTheDocument();
+      expect(screen.getByText('1 kalem uygulanmadı.')).toBeInTheDocument();
+      reach = { reached: 2, waiting: 0, total: 3 };
+      await vi.advanceTimersByTimeAsync(REACH_REFRESH_MS + 100);
+      expect(await screen.findByText('2/3 kasa yeni fiyatları aldı · 1 kasa çevrimdışı olabilir')).toBeInTheDocument();
+      const n = api.find('GET', '/pos/price-versions').length;
+      await vi.advanceTimersByTimeAsync(REACH_REFRESH_MS * 3);
+      expect(api.find('GET', '/pos/price-versions')).toHaveLength(n);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('eski yayında ve ulaşma bilgisi gelmeyen yanıtta çubuk çizilmez', async () => {
+    renderApp(LIST, { ...signedIn, routes: routes({ 'GET /pos/price-versions': published(null) }) });
+    expect(await screen.findByText('1 kalem uygulanmadı.')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: 'Kasalara ulaşma' })).not.toBeInTheDocument();
   });
 });

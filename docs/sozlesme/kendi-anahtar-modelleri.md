@@ -13,6 +13,16 @@ Uçların hepsi `AI_MANAGE` ister. Eski sunucuda sağlayıcı satırında `maxCh
 `GET /ai` içinde `models`: asistanın modeli önce, sonra eklenenler. `autoModel` asistanın modelidir (göreve ayrı model seçildiyse o).
 `POST /ai/ask`, `/ai/runs`, `/ai/runs/file` içindeki `model` listedeyse kullanılır; listede yoksa asistanın modeli yanıtlar. `/ai/ask` ve `/ai/runs` sorusunda seçilen model hata verirse bir kez asistanın modeli denenir; dosyalı soruda denenmez (`asistan-yedek-model.md`).
 
+### Birden çok sağlayıcı
+
+Bir anahtar etkindir (ana anahtar): "Otomatik", fatura okuma ve vardiya açıklaması onunla çalışır. Öteki kayıtlı anahtarların `chatModels` listesindeki modeller de sohbette seçilir.
+
+- `GET /ai` içinde `models` önce ana anahtarın, sonra öteki sağlayıcıların modellerini verir; `provider` ve `providerLabel` modelin kendi sağlayıcısıdır. `ownKey.others`: `[{ provider, label, chatModels, effort }]`.
+- Seçilen model kendi sağlayıcısının anahtarıyla gider; kullanım, tavan ve fiyat o anahtarın satırına yazılır. Yanıt alınamazsa bir kez ana anahtarın asistan modeli denenir.
+- Anahtarı reddedilmiş ya da sınanmamış sağlayıcının modelleri listelenmez; kota ya da bağlantı hatası gizlemez.
+- Seçilen sağlayıcı PDF okumuyorsa PDF'li soruyu ana anahtarın modeli yanıtlar.
+- Etkin anahtar yoksa öteki anahtarlar kullanılmaz; asistan yapay zekâ kredisiyle çalışır.
+
 ## Aylık tavan ve fiyat
 
 `PUT /ai/own-keys/:provider/cap` ile yazılan fiyat ana modelindir. İstek başka modelle yanıtlandıysa harcama o modelin liste fiyatıyla sayılır; uzun istek kademesi ikisinde de uygulanır.

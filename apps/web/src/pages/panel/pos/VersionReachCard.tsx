@@ -4,6 +4,7 @@
  * fiyatla basılmış olanların sayısı (etiket sayfasına bağlantıyla).
  */
 import { Alert, Box, Button, Card, Chip, Stack, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert } from '../../../components/common';
@@ -11,17 +12,25 @@ import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDateTime } from '../../../lib/format';
 import { REACH_LABEL, type ReachState, type VersionReach } from '../../../lib/posMenuUstun';
-import { useAccountQuery } from '../../../lib/queries';
+import { REACH_REFRESH_MS } from '../../../lib/posPriceVersions';
+import { useSession } from '../../../lib/session';
 import { t as translate } from '../../../i18n';
 import { mark, richText } from './richText';
+import { ReachBar } from './ReachBar';
 
 const BADGE: Record<ReachState, 'ahead' | 'behind' | 'critical'> = { REACHED: 'ahead', WAITING: 'behind', OFFLINE: 'critical' };
 export const LABELS_PATH = '/panel/satis-ekrani/etiketler';
 
 export function VersionReachCard({ versionId }: { versionId: string }) {
   const ds = useDs();
-  // Kasalar paketi çektikçe durum değişir; "Yenile" ile güncel durum okunur.
-  const q = useAccountQuery<VersionReach>('pos-price-version-reach', `/pos/price-versions/${versionId}/reach`, true, [versionId]);
+  const { api, accountId } = useSession();
+  // Açık kasalar yeni paketi alana kadar kendiliğinden yenilenir; yalnız çevrimdışı kasa kaldıysa durur.
+  const q = useQuery({
+    queryKey: ['pos-price-version-reach', accountId, versionId],
+    queryFn: () => api.get<VersionReach>(`/pos/price-versions/${versionId}/reach`),
+    enabled: !!accountId,
+    refetchInterval: ({ state }) => (state.data?.published && state.data.branches.some((b) => b.terminals.some((x) => x.state === 'WAITING')) ? REACH_REFRESH_MS : false),
+  });
   if (q.error) return <ErrorAlert error={q.error} />;
   const r = q.data;
   if (!r || !r.published) return null;
@@ -41,6 +50,7 @@ export function VersionReachCard({ versionId }: { versionId: string }) {
           </Button>
         </Stack>
       </Stack>
+      {r.total > 0 && <ReachBar reached={r.reached} total={r.total} label={translate('Kasalara ulaşma')} />}
       {!all && r.total > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {translate('Kasa yeni fiyatları satış paketini yenileyince alır (yayında bütün kasalara bildirim gider). "Bekliyor" kalan kasa açık değilse açıldığında alır; 15 dakikadan uzun sessiz kasa çevrimdışı olabilir.')}

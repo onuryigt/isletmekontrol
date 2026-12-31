@@ -41,7 +41,7 @@ const DEFAULT_RANGE: Record<string, string> = {
 
 const tl = (minor: number) => money(minor, 'TRY');
 const pct = (v: number) => `%${v.toLocaleString('tr-TR')}`;
-const signed = (v: number) => `${v > 0 ? '+' : ''}${v.toLocaleString('tr-TR')}%`;
+const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '-' : ''}%${Math.abs(v).toLocaleString('tr-TR')}`;
 const share = (part: number, total: number) => pct(Math.round((part / total) * 1000) / 10);
 
 type Item = [name: string, category: string, quantity: number, total: number];
@@ -275,7 +275,7 @@ describe('asistan rapor yanıtları', () => {
     expect(a.content).toContain(DEC_TEXT);
     expect(a.content).toContain('1 Kasım 2026 – 21 Kasım 2026');
     expect(a.content).toContain(`Net ciro ${tl(90_000)}`);
-    expect(a.content).toContain('+125%');
+    expect(a.content).toContain('+%125');
   });
 
   it('altı aylık gelir ve gider, gider grafiğiyle aynıdır', async () => {
@@ -346,6 +346,17 @@ describe('asistan rapor yanıtları', () => {
     const s = (await panel('/finance/reports/profit-why', { from: '2026-12-15', to: '2026-12-21', spread: 'true' })).result;
     expect(week.content).toContain(`Tahmini net kâr ${tl(s.after.profit)}`);
     expect(week.content).toContain('günlere yayılarak');
+  });
+
+  it('başabaş ciro paneldeki kartla aynıdır; izinsiz kişiye verilmez', async () => {
+    const a = await ask('Bu ay masrafı çıkarmak için ne kadar ciro gerekiyor?');
+    expect(a.intent).toBe('break_even');
+    const r = await panel('/finance/reports/break-even', {});
+    expect(r).toMatchObject({ status: 'OK', today: DECEMBER.to });
+    expect(a.content).toContain(`${tl(r.result.breakEven)} ciro gerekiyor; şu ana kadar ${tl(r.revenue)} yapıldı.`);
+    expect(a.table.rows.slice(0, 5).map((x: any) => x[1])).toEqual([r.result.breakEven, r.revenue, r.fixed.recurring, r.fixed.expenses, r.fixed.staff].map(tl));
+    expect(a.content.includes('Personel maliyeti') || a.content.includes('Bazı çalışanların maliyeti eksik')).toBe(r.staffStatus !== 'OK');
+    expect((await ask('Bu ay masrafı çıkarmak için ne kadar ciro gerekiyor?', bare)).table ?? null).toBeNull();
   });
 
   it('şubelerin kârı panelin şube dökümüyle aynıdır; gideri girilmemiş şube söylenir', async () => {
@@ -916,9 +927,9 @@ describe('asistan rapor yanıtları', () => {
     await db.query('UPDATE branches SET archived_at=now() WHERE id=$1', [eski]);
     const a = await own(x).ask('Şube ciroları geçen aya göre');
     expect(a.table.rows).toHaveLength(3);
-    expect(a.table.rows).toContainEqual(['Değişen · Eski', 'Satış yok', tl(6_000), '-100%']);
+    expect(a.table.rows).toContainEqual(['Değişen · Eski', 'Satış yok', tl(6_000), '-%100']);
     // -100,00 TL'den 50,00 TL'ye: artış %150.
-    expect(a.table.rows).toContainEqual(['Değişen · İadeli', tl(5_000), tl(-10_000), '+150%']);
+    expect(a.table.rows).toContainEqual(['Değişen · İadeli', tl(5_000), tl(-10_000), '+%150']);
     expect(a.content).toContain(`Net ciro ${tl(8_000)}`);
   });
 
@@ -1008,6 +1019,9 @@ describe('asistan rapor yanıtları', () => {
     // Kâr yalnız ciro eksi giderdir; personel tutarı ne kârda ne maliyette görünür.
     expect(shops.data.results[0].branches.map((b: any) => [b.revenue, b.cost, b.profit])).toEqual([[75_000, 20_000, 55_000], [15_000, 5_000, 10_000]]);
     expect(shops.data.results[0].branches[0]).not.toHaveProperty('staffCost');
+    const need = await call(['FINANCE'], 'break_even');
+    expect(need.data.results[0].staffStatus).toBe('EXCLUDED');
+    expect(secretScan(need)).not.toMatch(/7500|75,00/);
     expect((await call(['FINANCE', 'STAFF'], 'profit_why')).data.results[0]).toMatchObject({ profit: 57_500 });
   });
 
