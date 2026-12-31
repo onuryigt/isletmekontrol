@@ -1,0 +1,48 @@
+import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
+import { AiService } from '../src/ai/ai.service';
+import { AI_PROVIDER, FakeAiProvider } from '../src/ai/provider';
+import { FinanceReportsService } from '../src/finance/finance-reports.service';
+import { SalesDepthService } from '../src/sales/sales-depth.service';
+import { as, createTestApp, signup, testEnv } from './helpers';
+const NOW = new Date('2026-12-20T15:00:00+03:00');
+describe('zz serbest', () => {
+  it('yoklama', async () => {
+    process.env.AI_DRIVER = 'fake';
+    const app = await createTestApp();
+    for (const s of [AiService, SalesDepthService, FinanceReportsService]) (app.get(s) as any).now = () => NOW;
+    const provider = app.get<FakeAiProvider>(AI_PROVIDER);
+    const db = new Client({ connectionString: testEnv().ownerUrl }); await db.connect();
+    const A = await signup(app, 'Yoklama'); const api = as(app, A.token, A.accountId);
+    for (const m of ['AI', 'FINANCE']) await api.put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    const kad = (await api.post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
+    const moda = (await api.post('/branches').send({ businessId: A.businessId, name: 'Moda' }).expect(201)).body.id;
+    const source = randomUUID();
+    await db.query("INSERT INTO sales_sources(id,account_id,business_id,name,kind,updated_at) VALUES ($1,$2,$3,'Kasa','FILE',now())", [source, A.accountId, A.businessId]);
+    const satis = async (branch: string, biz: string, src: string, at: string, name: string, total: number, cur = 'TRY') => { const id = randomUUID();
+      await db.query(`INSERT INTO sales(id,account_id,business_id,branch_id,source_id,external_id,sold_at,type,status,total,currency,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'SALE','COMPLETED',$8,$9,now())`, [id, A.accountId, biz, branch, src, id, new Date(`${at}:00+03:00`).toISOString().slice(0, 19), total, cur]);
+      await db.query('INSERT INTO sale_items(id,account_id,sale_id,name,category,quantity,unit_price,total) VALUES ($1,$2,$3,$4,$4,1,$5,$5)', [randomUUID(), A.accountId, id, name, total]); };
+    await satis(kad, A.businessId, source, '2026-11-12T13:00', 'Kadıköy tostu', 22_200); await satis(moda, A.businessId, source, '2026-11-13T13:00', 'Moda çayı', 11_100); await satis(moda, A.businessId, source, '2026-12-13T13:00', 'Moda aralık', 99_900);
+    const out: string[] = [];
+    const sor = async (ad: string, text: string, raporlar: unknown[]) => { provider.calls = []; provider.choices = []; provider.choice = () => JSON.stringify({ raporlar });
+      const r = await api.post('/ai/ask').send({ text }); const c = provider.calls.at(-1)?.context as any;
+      out.push(`## ${ad} · ${r.status} ${r.body.code ?? ''} ${r.status >= 400 ? r.body.message : ''} · hazır=${r.body.messages?.[1]?.intent} seçim=${provider.choices.length} yanıt=${provider.calls.length} kredi=${r.body.credits}`);
+      for (const x of c?.raporlar ?? []) out.push(`   ${x.tool}: ${x.text.slice(0, 260)} || ${JSON.stringify(x.table?.rows ?? null).slice(0, 260)}`); };
+    await sor('iki şube kıyası, aynı rapor iki kez', 'Kadıköy mü Moda mı daha iyi toparlar sence?', [{ ad: 'sales_by_category', donem: 'geçen ay', sube: 'Kadıköy' }, { ad: 'sales_by_category', donem: 'geçen ay', sube: 'Moda' }]);
+    await sor('iki dönem', 'Sence kasımdan aralığa işler nasıl değişti, iyi mi?', [{ ad: 'sales_by_category', donem: 'geçen ay' }, { ad: 'sales_by_category', donem: 'bu ay' }]);
+    await sor('model şubeyi yazmadı', 'Kadıköy için ne düşünüyorsun, toparlar mı?', [{ ad: 'sales_by_category', donem: 'geçen ay' }]);
+    await sor('ekli şube adı', "Kadıköy'ün gidişatı sence nasıl?", [{ ad: 'sales_by_category', donem: 'geçen ay', sube: "Kadıköy'ün" }]);
+    await sor('çok uzun dönem', 'Sence gidişat nasıl?', [{ ad: 'sales_by_category', donem: 'son 5 yıl' }]);
+    await sor('uzun dönem 2', 'Sence gidişat nasıl?', [{ ad: 'cancellations', donem: '1 Ocak 2020 - 1 Aralık 2026' }]);
+    await sor('dönem okunmaz', 'Sence gidişat nasıl?', [{ ad: 'sales_by_category', donem: 'yazın' }]);
+    await sor('model dönemi yazmadı', 'Kasım ayında sence işler nasıldı?', [{ ad: 'sales_by_category' }]);
+    for (const k of ['branch_list', 'discounts', 'cash_out', 'cancellations', 'overdue_invoices', 'expenses_month', 'daily_priorities', 'weekly_deviations', 'net_profit', 'profit_why', 'break_even', 'branch_profit']) await sor(k, 'Sence gidişat nasıl?', [{ ad: k }]);
+    // İki para birimi
+    const eur = (await api.post('/businesses').send({ name: 'Berlin', currency: 'EUR' })).body; const eb = (await api.post('/branches').send({ businessId: eur.id, name: 'Mitte' })).body.id;
+    await db.query("UPDATE businesses SET currency='EUR' WHERE id=$1", [eur.id]).catch((e) => out.push('eur ' + e.message));
+    const s2 = randomUUID(); await db.query("INSERT INTO sales_sources(id,account_id,business_id,name,kind,updated_at) VALUES ($1,$2,$3,'Kasa','FILE',now())", [s2, A.accountId, eur.id]);
+    await satis(eb, eur.id, s2, '2026-12-13T13:00', 'Brot', 5_000, 'EUR').catch((e) => out.push('satış ' + e.message));
+    for (const k of ['revenue_period', 'sales_by_category', 'net_profit', 'discounts', 'cash_out', 'break_even', 'branch_change', 'income_expense', 'daily_sales', 'cancellations', 'top_products', 'menu_suggestions', 'daily_priorities', 'overdue_invoices', 'expenses_month', 'weekly_deviations', 'delivery_sales', 'option_sales', 'table_history', 'app_usage']) await sor('iki para ' + k, 'Sence gidişat nasıl?', [{ ad: k }]);
+    require('fs').writeFileSync('/tmp/serbest.txt', out.join('\n')); await db.end(); await app.close();
+  }, 200000);
+});
