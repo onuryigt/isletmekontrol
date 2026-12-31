@@ -199,3 +199,5 @@
 20270301286500_secim_grubu_sube 5fd3e5dd126aeeb9b158f875aec955b6b513e71401d48cdac3f0e044aa133037
 # Masa çağrısına iki boş sütun (hesabı nasıl ödeyecek, kaç kişi); eski sürüm okumaz ve yazmaz.
 20270301286600_cagri_odeme_secimi cc9e9bc1c52ed9754120c0f6650a581ae77f39b94e44078b0feb656f77942234
+# Sadakat programına boş gelen hediye ve sıfır gelen en az tutar, hediye koduna boş gelen yükleme bağı; eski sürüm okumaz ve yazmaz.
+20270301287500_ilk_yukleme_hediyesi 908b304c731ae091105bbac6e125a57763aacf9f170b11e679064464cf8c3c34

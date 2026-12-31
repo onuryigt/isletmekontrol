@@ -16,6 +16,7 @@ import { LoyaltyCurrency, unitLabel, useLoyaltyCurrency } from '../../../lib/loy
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { t as translate } from '../../../i18n';
 import { BranchProgramsCard } from './BranchPrograms';
+import { FirstLoadGiftCard } from './FirstLoadGift';
 import { BirthdaySettingsCard } from './LoyaltyBirthday';
 import { ProductScopeCard, scopeBody, type ScopeForm, scopeForm } from './ProductScope';
 import { TiersCard } from './LoyaltyTiers';
@@ -228,6 +229,11 @@ export function LoyaltyProgramPage() {
       {program.data && (
         <Box sx={{ mt: 2 }}>
           <BirthdaySettingsCard businessId={program.data.businessId} canEdit={program.data.canEdit} />
+        </Box>
+      )}
+      {program.data && (
+        <Box sx={{ mt: 2 }}>
+          <FirstLoadGiftCard businessId={program.data.businessId} canEdit={program.data.canEdit} />
         </Box>
       )}
     </LoyaltyCurrency.Provider>

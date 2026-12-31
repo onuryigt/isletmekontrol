@@ -213,3 +213,14 @@ it.each(['ok', 'duplicate', 'otherCard', 'otherAmount', 'otherMethod', 'notRever
     if (mode === 'conflict') expect(api.giftLoadStatus).not.toHaveBeenCalled();
     else expect(api.giftLoadStatus).toHaveBeenCalledWith('load1');
   });
+
+it('ilk yüklemenin hediyesini ve kodunu söyler', async () => {
+  const { api, show } = setup();
+  api.giftLoad.mockImplementationOnce(async (_id: string, body: GiftLoad) => ({
+    ...loaded(body.clientRequestId), gift: { name: 'Cheesecake', code: '012345', expiresAt: '2027-01-14T09:00:00Z' },
+  }));
+  show(); await scan();
+  expect(screen.queryByText(/hediye/)).toBeNull();
+  await submit();
+  expect(screen.getByText('İlk yükleme hediyesi: Cheesecake. Kod: 012345')).toBeVisible();
+});

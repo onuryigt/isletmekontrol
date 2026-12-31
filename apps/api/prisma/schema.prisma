@@ -7888,6 +7888,9 @@ model LoyaltyProgram {
   birthdayBonus         Int            @default(0) @map("birthday_bonus")
   birthdayGiftProductId String?        @map("birthday_gift_product_id") @db.Uuid
   birthdayMessage       String?        @map("birthday_message")
+  /// Karta ilk bakiye yüklemesinde verilen hediye ve en az yükleme (kuruş). Boş: hediye yok.
+  firstLoadGiftProductId String?       @map("first_load_gift_product_id") @db.Uuid
+  firstLoadMinAmount    Int            @default(0) @map("first_load_min_amount")
   updatedById       String?            @map("updated_by_id") @db.Uuid
   updatedByName     String?            @map("updated_by_name")
   createdAt         DateTime           @default(now()) @map("created_at")
@@ -15498,6 +15501,8 @@ model MobileGiftRedemption {
   branchId     String?   @map("branch_id") @db.Uuid
   ticketId     String?   @map("ticket_id") @db.Uuid
   ticketLineId String?   @map("ticket_line_id") @db.Uuid
+  /// İlk yükleme hediyesiyse, hediyeyi doğuran kart yüklemesi.
+  loadId       String?   @unique @map("load_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at")
 
   @@index([accountId])

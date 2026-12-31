@@ -204,7 +204,7 @@ export function CatalogSection({ session, extras, balance, type, accepts }: { se
                 <Typography fontWeight={600}>{r.productName}</Typography>
                 <Typography variant="h4" sx={{ letterSpacing: 6, fontWeight: 700 }} aria-label={t('Teslim kodu {kod}', { kod: r.code ?? '—' })}>{r.code ?? '—'}</Typography>
                 <Typography variant="caption" color="text.secondary">{t('Son gün {tarih}', { tarih: fmtDateTime(r.expiresAt) })}</Typography>
-                <Box><Button size="small" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id)}>{t('İptal et (puan iade)')}</Button></Box>
+                {r.points > 0 && <Box><Button size="small" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id)}>{t('İptal et (puan iade)')}</Button></Box>}
               </Box>
             ))}
           </Stack>
