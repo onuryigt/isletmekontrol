@@ -41,10 +41,15 @@ export function lastRound(lines: readonly (TicketLine & { pending?: boolean; inc
   catalog: ReadonlyMap<string, SaleOptionGroup>, zone: string | null | undefined, now = new Date(), hidden?: ReadonlySet<string>): Round | null {
   if (!lines.length || lines.some(l => !l.sentAt || l.sent === false || l.pending)) return null;
   const last = lines.reduce((at, l) => (l.sentAt! > at ? l.sentAt! : at), '');
+  return roundOf(lines.filter(l => l.sentAt === last), items, catalog, zone, now, hidden);
+}
+
+/** Eski satırların bugünkü menüyle yeniden eklenecek hâli; eklenebilecek ürün yoksa null. */
+export function roundOf(lines: readonly TicketLine[], items: ReadonlyMap<string, SaleItem>, catalog: ReadonlyMap<string, SaleOptionGroup>,
+  zone: string | null | undefined, now = new Date(), hidden?: ReadonlySet<string>): Round | null {
   const round: Round = { commands: [], names: [], text: '', skipped: [] };
   const texts: string[] = [];
   for (const line of lines) {
-    if (line.sentAt !== last) continue;
     const item = line.menuItemId ? items.get(line.menuItemId) : undefined;
     const choices = item && lineChoices(line, item, catalog);
     if (!item || !choices || !keepsAll(line, choices) || item.saleUnit === 'KG' || item.soldOut || item.centerClosed || item.isPackage || (item.categoryId && hidden?.has(item.categoryId))) {

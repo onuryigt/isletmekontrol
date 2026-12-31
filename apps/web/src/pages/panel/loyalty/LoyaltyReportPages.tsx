@@ -224,7 +224,7 @@ export function LoyaltyReportPage() {
       {rangeError && <Typography color="error">{rangeError}</Typography>}
       {(units.scope.isPending || (!members && report.isPending)) && !rangeError && <Loading />}
       <ErrorAlert error={units.scope.error ?? (members ? null : report.error)} />
-      {members && !rangeError && <MemberReportSection key={units.businessId} period={period} type={units.business?.programType} enabled={!!units.businessId} />}
+      {members && !rangeError && <MemberReportSection key={units.businessId} canFindLost={!!units.scope.data?.lostMembers} period={period} type={units.business?.programType} enabled={!!units.businessId} />}
       {r && (
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">

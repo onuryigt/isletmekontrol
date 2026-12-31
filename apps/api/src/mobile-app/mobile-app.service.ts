@@ -40,6 +40,7 @@ import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSe
 import { usageCounts } from '../pos/promo-rights';
 import { embeddedImage, imageAddress, lockMobileContent, storeMobileImage, storeMobileVideo, videoAddress } from './mobile-files';
 import { cleanRichText, plainText } from './rich-text';
+import { campaignResult } from './campaign-result';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import { accountLanguage, currentLanguage } from '../i18n/language';
@@ -738,7 +739,7 @@ export class MobileAppService {
         articles: contents.filter((c) => c.kind === 'ARTICLE').sort((x, y) => +(y.startsAt ?? y.createdAt) - +(x.startsAt ?? x.createdAt)),
         campaigns: campaigns.map((c) => ({ ...campaignView(c), opened: openedBy.get(c.id) ?? 0 })),
         permissions: { content: can('MOBILE_CONTENT'), notify: can('MOBILE_NOTIFY'), payment: can('MOBILE_PAYMENT'), loyalty: can('LOYALTY_MANAGE') },
-        features: { files: true, video: true, storyCover: true, intro: true, articles: true, schedule: true, selectedMembers: true, branchInfo: true, welcome: true },
+        features: { files: true, video: true, storyCover: true, intro: true, articles: true, schedule: true, selectedMembers: true, branchInfo: true, welcome: true, campaignResult: true },
         pushDriver: this.push.driver,
         payDriver: this.pay.driver,
       };
@@ -911,6 +912,17 @@ export class MobileAppService {
       const members = await tx.loyaltyMember.findMany({ where: { businessId, id: { in: row.memberIds }, deletedAt: null }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, code: true, contactConsentAt: true } });
       return { ...campaignView(row), members: members.map(({ contactConsentAt, ...m }) => ({ ...m, consent: !!contactConsentAt })) };
     });
+  }
+
+  /** Gönderilen bildirimin getirdiği ziyaret ve harcama. Üye harcaması gösterdiği için sadakat yönetimi ister. */
+  campaignResult(access: Access, businessId: string, id: string) {
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, access, businessId, ['LOYALTY_MANAGE']);
+      const row = await tx.mobilePushCampaign.findFirst({ where: { id, businessId, hiddenAt: null, status: { in: ['SENDING', 'SENT'] } }, select: { id: true } });
+      if (!row) throw new NotFoundException('Kampanya bulunamadı.');
+      const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
+      return campaignResult(tx, { accountId: access.accountId, businessId, campaignId: id, currency, now: new Date() });
+    }, { timeoutMs: 30_000 });
   }
 
   /** Taslağı ya da gönderilmiş bildirimi listeden siler; üyelere gidenlerin kaydı (`deliveries`) kalır. */

@@ -215,6 +215,11 @@ export class MobileAdminController {
     return this.app.campaign(access, q.businessId, id);
   }
 
+  @Get('campaigns/:id/result')
+  campaignResult(@CurrentAccess() access: Access, @Id() id: string, @Query() q: BusinessQueryDto) {
+    return this.app.campaignResult(access, q.businessId, id);
+  }
+
   @Patch('campaigns/:id')
   updateCampaign(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CampaignDto) {
     return this.app.updateCampaign(access, dto.businessId, id, dto);

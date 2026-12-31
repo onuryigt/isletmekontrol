@@ -22,6 +22,7 @@ import {
   Typography,
 } from '@mui/material';
 import { type ReactNode, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { ErrorAlert } from '../../../components/common';
 import { Meter } from '../../../components/ui';
@@ -52,7 +53,9 @@ export function useLoyaltyUnits(app = false) {
   const branches = useMemo(() => (scope.data?.items ?? []).map((b) => ({ id: b.branchId, name: b.branchName, businessId: b.businessId, businessName: b.businessName, canManage: b.canManage, ownProgram: b.ownProgram ?? null })), [scope.data]);
   const [branchId, setBranchId] = useSharedBranch(scope.data ? branches : undefined);
   const businesses = scope.data?.businesses ?? [];
-  const [picked, setPicked] = useState('');
+  // Bağlantı işletmeyi söyleyebilir (`?isletme=`); listede yoksa sayılmaz.
+  const [params] = useSearchParams();
+  const [picked, setPicked] = useState(() => params.get('isletme') ?? '');
   const ofBranch = branches.find((b) => b.id === branchId)?.businessId;
   const businessId = businesses.some((b) => b.id === picked) ? picked : (ofBranch ?? businesses[0]?.id);
   const business = businesses.find((b) => b.id === businessId);
