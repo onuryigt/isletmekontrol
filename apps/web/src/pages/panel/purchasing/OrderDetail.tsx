@@ -134,6 +134,11 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
   ];
 
   const actionError = approve.error ?? close.error;
+  // Pencere saatlerdir açıksa teslim günü ve kalan miktar eskimiş olabilir.
+  const receive = () => {
+    if (Date.now() - q.dataUpdatedAt < 10 * 60_000) return setPanel('receive');
+    void q.refetch().finally(() => setPanel('receive'));
+  };
   const fourEyes = apiCode(approve.error) === 'FOUR_EYES';
 
   return (
@@ -215,7 +220,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                 </Button>
               )}
               {o.can.receive && (
-                <Button variant="contained" color="success" onClick={() => setPanel('receive')}>
+                <Button variant="contained" color="success" onClick={receive}>
                   {t('Teslim al|stok')}
                 </Button>
               )}

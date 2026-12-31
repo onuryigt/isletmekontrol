@@ -23,11 +23,15 @@ Kasada işlemi olmayan kayıtsız vardiya burada çıkmaz: kişi gerçekten gelm
 
 `swapped: true`: kişi girişi unutmuş, çıkarken okutmuş. Giriş vardiyanın sonuna denk gelir (bitişe 90 dakikadan az ya da sonrası), aynı vardiyada girişten **önce** en az iki kasa işlemi, sonrasında hiç işlem yoktur. `suggest` iki saati birden verir: vardiya başlangıcı (kasada daha erken işlem varsa o) ve okutulan saat.
 
-Girişten önce kasa işlemi varsa ya da giriş vardiyanın sonundaysa ve `swapped` değilse öneri her zaman `sure: false` olur.
+Vardiya planlanmamışsa ya da vardiyanın bir kısmı başka kayıtla kapanmışsa (moladan dönüşü okutmayan) başlangıç kasadaki ilk işlemdir ve `swapped` satırı her zaman `sure: false` olur.
+
+Önceki kaydın çıkışından bu girişe kadar **herhangi bir şubenin** kasasında işlem varsa ya da giriş vardiyanın sonundaysa ve `swapped` değilse öneri her zaman `sure: false` olur. Önceki çıkış bir gece öncesiyse yalnız aradaki boşluğun ikinci yarısına bakılır.
+
+Kaydın saatine uyan vardiya başka şubenin olabilir; `shift` onu gösterir.
 
 ## Yazma
 
-- `NO_CLOCK_OUT`: `PATCH /attendance/:id` `{ clockOutAt, reason, onlyIfMissing: true }`. Çıkış bu arada yazıldıysa `409 ATTENDANCE_COMPLETED`, bir şey değişmez.
+- `NO_CLOCK_OUT`: `PATCH /attendance/:id` `{ clockOutAt, reason, onlyIfMissing: true }`. Çıkış bu arada yazıldıysa `409 ATTENDANCE_COMPLETED`, bir şey değişmez. Aynı anda gelen iki istekten biri yazılır.
 - `swapped`: aynı istek, `clockInAt` ile birlikte.
 - `NO_RECORD`: `POST /attendance`. Bu arada kayıt açıldıysa çakışma denetimi `409` döner.
 

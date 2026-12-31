@@ -103,8 +103,10 @@ import {
   useUrlRange,
   WarehouseSelect,
   useWarehouseDay,
+  scopeDay,
 } from './common';
 import { t as translate } from '../../../i18n';
+import { hasPlace, isRepeat, type Tap, tapOf } from '../../../lib/doubleTap';
 
 const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
 
@@ -448,7 +450,7 @@ function StockLeft({ left, reserved, unit }: { left: number | null | undefined; 
   );
 }
 
-function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; onClose(): void; onDone(): void }) {
+function ApproveDialog({ request, openedBy, onClose, onDone }: { request: RequestDetail; /** Pencereyi açan dokunuş. */ openedBy: Tap | null; onClose(): void; onDone(): void }) {
   const narrow = useNarrow();
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(request.lines.map((l) => [l.id, qtyInput(l.quantity)])));
   const [note, setNote] = useState('');
@@ -529,7 +531,7 @@ function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; o
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={approve.isPending}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={approve.isPending}>
+        <Button variant="contained" onClick={(e) => { if (!hasPlace(e) || !isRepeat(openedBy, e)) submit(); }} disabled={approve.isPending}>
           {translate('Onayla')}
         </Button>
       </DialogActions>
@@ -868,6 +870,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
   const query = useProductRequest(id);
   const r = query.data;
   const [action, setAction] = useState<Action>(null);
+  const [openedBy, setOpenedBy] = useState<Tap | null>(null);
   const act = useAccountMutation((api, v: { kind: 'reject' | 'cancel' | 'revert'; text?: string }) => {
     if (v.kind === 'reject') return requestApi.reject(api, id, v.text ?? '');
     if (v.kind === 'cancel') return requestApi.cancel(api, id, v.text);
@@ -1000,7 +1003,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
           </Button>
         )}
         {r?.can.approve && (
-          <Button variant="contained" onClick={() => setAction('approve')}>
+          <Button variant="contained" onClick={(e) => { setOpenedBy(tapOf(e)); setAction('approve'); }}>
             {translate('Onayla')}
           </Button>
         )}
@@ -1010,7 +1013,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
           </Button>
         )}
       </DialogActions>
-      {r && action === 'approve' && <ApproveDialog request={r} onClose={() => setAction(null)} onDone={() => setAction(null)} />}
+      {r && action === 'approve' && <ApproveDialog request={r} openedBy={openedBy} onClose={() => setAction(null)} onDone={() => setAction(null)} />}
       {r && action === 'ship' && <ShipDialog ids={[r.id]} labels={[r.documentNo]} lines={r.lines} supplyWarehouseId={r.supplyWarehouseId} onClose={() => setAction(null)} onDone={() => undefined} />}
       {r && action === 'reject' && (
         <ReasonDialog
@@ -1059,7 +1062,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
 
 /** Liste süzgeçleri adreste tutulur. */
 function useRequestFilter(scope: StockScope) {
-  const { range, setRange, error: rangeError, today } = useUrlRange('last30');
+  const { range, setRange, error: rangeError, today } = useUrlRange('last30', scopeDay(scope));
   const [direction, setDirection] = useUrlParam('yon');
   const [status, setStatus] = useUrlParam('durum');
   const [q, setQ] = useUrlParam('ara');

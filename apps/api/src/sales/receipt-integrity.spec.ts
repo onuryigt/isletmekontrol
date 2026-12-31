@@ -39,6 +39,16 @@ describe('E14 rapor bütünlüğü', () => {
     expect(r.delta).toBe(1);
     expect(r.difference).toBe(3);
   });
+  it.each([
+    ['kalemsiz fiş', 110, 10, [], true],
+    ['oransız kalem', 220, 20, [{ bp: null, gross: 220, vat: 0 }], true],
+    ['fiş başlığında indirim', 99, 9, [{ bp: 1000, gross: 110, vat: 10 }], true],
+    ['KDV hiç gelmedi', 110, null, [], false],
+    ['kasa oransız kalemi vergiye katmamış', 160, 10, [{ bp: 1000, gross: 110, vat: 10 }, { bp: null, gross: 50, vat: 0 }], false],
+    ['yalnız yuvarlama farkı', 160_00, 10_02, [{ bp: 1000, gross: 110_00, vat: 10_00 }, { bp: null, gross: 50_00, vat: 0 }], false],
+  ])('fişteki KDV oransız tutarın mı: %s', (_, total, tax, rates, own) => {
+    for (const sign of [1, -1]) expect(taxParts({ k: 'x', sign, service: 0, total, tax, rates }).fromReceipt).toBe(own);
+  });
   it('X-R15/23–25 belirsiz gönderimi taslak veya onay saymaz', () => {
     expect(kitchenLabel(true,null)).toBe('Gönderim bilgisi yok');
     expect(kitchenLabel(true,false)).toBe('Mutfağa gönderilmeden silindi');

@@ -58,6 +58,7 @@ import {
   guessImportColumns,
   matchProduct,
   presetRange,
+  type RangeDay,
   RANGE_PRESETS,
   STOCK_INVALIDATE,
   type StockBranch,
@@ -86,6 +87,14 @@ export function workDayKey(branch: Pick<StockBranch, 'timezone' | 'dayShift'> | 
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: branch.timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(now).map((x) => [x.type, x.value]));
   const local = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
   return new Date(local - (branch.dayShift ?? 0) * 60_000).toISOString().slice(0, 10);
+}
+
+/** Listelerin bugünü: seçili şubenin, seçilmemişse görünen şubelerin süren iş günü. Gece yazılan kayıt kendi listesinde kalır. */
+export function scopeDay(scope: Pick<StockScope, 'branches' | 'branchId'>): RangeDay {
+  const shown = scope.branchId ? scope.branches.filter((b) => b.id === scope.branchId) : scope.branches;
+  const days = shown.map((b) => workDayKey(b)).sort();
+  if (!days.length) return todayKey();
+  return days[0] === days.at(-1) ? days[0] : { first: days[0], last: days.at(-1)! };
 }
 
 /** Deponun şubesindeki iş günü. */
@@ -255,7 +264,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Tarih aralığı adreste (?bas=&bit=); varsayılan bu ayın başından bugüne. */
 /** `day`: sunucunun bildirdiği iş günü; yoksa cihazın günü. */
-export function useUrlRange(defaultPreset: 'month' | 'last30' | 'last7' | 'week' = 'month', day?: string | null) {
+export function useUrlRange(defaultPreset: 'month' | 'last30' | 'last7' | 'week' = 'month', day?: RangeDay | null) {
   const today = day ?? todayKey();
   const def = presetRange(defaultPreset, today);
   const [fromRaw, setFrom] = useUrlParam('bas', def.from);
@@ -298,7 +307,7 @@ export function DayField(props: { label: string; value: string; onChange(v: stri
 }
 
 /** Başlangıç ve bitiş günü ile hazır aralıklar. */
-export function RangeFields({ range, onRange, today, presets = RANGE_PRESETS }: { range: { from: string; to: string }; onRange(r: { from: string; to: string }): void; today: string; presets?: typeof RANGE_PRESETS }) {
+export function RangeFields({ range, onRange, today, presets = RANGE_PRESETS }: { range: { from: string; to: string }; onRange(r: { from: string; to: string }): void; today: RangeDay; presets?: typeof RANGE_PRESETS }) {
   return (
     <>
       <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => from && onRange({ ...range, from })} />

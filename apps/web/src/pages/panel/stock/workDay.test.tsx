@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderApp } from '../../../test/render';
-import { workDayKey } from './common';
+import { scopeDay, workDayKey } from './common';
+import { presetRange } from '../../../lib/stock';
 import { baseRoutes, signedIn, stockAccess, warehouses } from './fixtures';
 
 const ist = (dayShift: number) => ({ timezone: 'Europe/Istanbul', dayShift });
@@ -43,5 +44,24 @@ describe('gece yarısından sonra açılan pencere', () => {
     if (!box.checked) await user.click(box);
     await user.click(within(dialog).getByRole('button', { name: 'Sayımı başlat' }));
     await waitFor(() => expect(api.find('POST', '/stock/counts')[0].body).toMatchObject({ countDate: '2026-12-31' }));
+  });
+
+  it('liste süren iş gününün ayıyla açılır, "Bugün" o günü seçer', async () => {
+    const list = { ...warehouses, branches: warehouses.branches.map((b) => ({ ...b, ...ist(240) })) };
+    const { api } = renderApp('/panel/stok/zayi', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/warehouses': list, 'GET /stock/categories': { items: [] } } });
+    expect(await screen.findByLabelText('Başlangıç')).toHaveValue('2026-12-01');
+    expect(screen.getByLabelText('Bitiş')).toHaveValue('2026-12-31');
+    await waitFor(() => expect(api.find('GET', '/stock/wastes').at(-1)?.query.get('to')).toBe('2026-12-31'));
+    await userEvent.setup({ delay: null }).click(screen.getByRole('button', { name: 'Bugün' }));
+    expect(screen.getByLabelText('Başlangıç')).toHaveValue('2026-12-31');
+  });
+
+  it('günü farklı saatte dönen şubeler birlikteyken aralık ikisini de içine alır', () => {
+    const [a, b] = warehouses.branches;
+    const branches = [{ ...a, ...ist(240) }, { ...a, ...b, id: 'öteki', ...ist(0) }];
+    const day = scopeDay({ branches, branchId: '' });
+    expect(presetRange('month', day)).toEqual({ from: '2026-12-01', to: '2027-01-01' });
+    expect(presetRange('today', day)).toEqual({ from: '2026-12-31', to: '2027-01-01' });
+    expect(scopeDay({ branches, branchId: 'öteki' })).toBe('2027-01-01');
   });
 });

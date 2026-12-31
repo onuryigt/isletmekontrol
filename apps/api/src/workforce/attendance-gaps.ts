@@ -57,6 +57,12 @@ export function suggestSwapped(shift: { startsAt: Date; endsAt: Date }, clockIn:
   return { inAt, outAt: clockIn, sure: near(before.first, shift.startsAt) && near(clockIn, shift.endsAt) && near(before.last, clockIn) };
 }
 
+/** Aynısı, vardiyanın başı bilinmiyorken: başlangıç kasadaki ilk işlemdir; saat yöneticiye sordurulur. */
+export function guessSwapped(clockIn: Date, before: Till): Suggestion | null {
+  if (before.count < TILL_MIN || clockIn.getTime() - before.first.getTime() > MAX_SUGGEST_MS || clockIn.getTime() - before.last.getTime() > NEAR_MS) return null;
+  return { inAt: before.first, outAt: clockIn, sure: false };
+}
+
 /** Giriş vardiyanın sonuna mı denk geliyor: bitişe en çok 90 dakika kala ve vardiyanın ikinci yarısında. */
 export const lateIn = (shift: { startsAt: Date; endsAt: Date }, clockIn: Date) =>
   clockIn.getTime() >= Math.max(shift.endsAt.getTime() - NEAR_MS, (shift.startsAt.getTime() + shift.endsAt.getTime()) / 2);

@@ -91,6 +91,53 @@ describe('tamamlanacak giriş çıkış kayıtları', () => {
     expect(await of(noon)).toMatchObject({ swapped: false, suggest: { clockOutAt: at(D, '17:00').toISOString(), sure: false } });
   });
 
+  it('molaya çıkıp dönüşü okutmayanın çıkarken okuttuğu kesin sayılmaz; başlangıç kasadaki ilk işlemdir', async () => {
+    for (const planned of [true, false]) {
+      const p = await kisi();
+      for (const b of [10, 11, 12, 13, 14]) await record(p, '09:00', '17:00', day(b));
+      if (planned) await shift(p, '09:00', '17:00');
+      await record(p, '09:00', '13:00');
+      await till(p, ['13:40', '15:00', '16:55']);
+      await record(p, '17:03');
+      expect(await of(p)).toMatchObject({ swapped: true, till: { count: 3 }, suggest: { clockInAt: at(D, '13:40').toISOString(), clockOutAt: at(D, '17:03').toISOString(), sure: false } });
+    }
+    const quiet = await kisi();
+    await shift(quiet, '09:00', '17:00');
+    await record(quiet, '09:00', '13:00');
+    await record(quiet, '16:55');
+    expect((await of(quiet)).suggest?.sure ?? false).toBe(false);
+  });
+
+  it('vardiya planlanmayan işletmede kasada çalıştıktan sonraki giriş çıkış sayılır; gerçek sabah girişi etkilenmez', async () => {
+    const p = await kisi();
+    for (const b of [10, 11, 12, 13, 14]) await record(p, '09:00', '17:00', day(b));
+    await till(p, ['09:10', '16:50']);
+    await record(p, '17:03');
+    expect(await of(p)).toMatchObject({ swapped: true, suggest: { clockInAt: at(D, '09:10').toISOString(), clockOutAt: at(D, '17:03').toISOString(), sure: false } });
+    const q = await kisi();
+    for (const b of [10, 11, 12, 13, 14]) await record(q, '09:00', '17:00', day(b));
+    await record(q, '09:00');
+    await till(q, ['09:10', '16:50']);
+    expect((await of(q)).suggest).toMatchObject({ clockOutAt: at(D, '17:00').toISOString(), sure: true });
+  });
+
+  it('başka şubede çalışılan vardiya dayanak olarak yazılır, sonunda okutulan kesin sayılmaz', async () => {
+    const add = (p: Kisi, from: string) => k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, now())`, [k.A.accountId, k.sube2, p.membershipId, at(D, from)]);
+    const [p, q] = [await kisi(), await kisi()];
+    for (const x of [p, q]) await shift(x, '09:00', '17:00');
+    await add(p, '09:05');
+    await add(q, '16:55');
+    expect(await of(p)).toMatchObject({ shift: { endsAt: at(D, '17:00').toISOString() }, suggest: { sure: true } });
+    expect((await of(q)).suggest?.sure ?? false).toBe(false);
+  });
+
+  it('iki yönetici aynı eksik çıkışı aynı anda yazarsa biri yazılır', async () => {
+    const p = await kisi();
+    const id = await record(p, '09:00');
+    const r = await Promise.all(['17:00', '18:00', '19:00'].map((h) => k.api(k.A).patch(`/attendance/${id}`).send({ clockOutAt: at(D, h).toISOString(), reason: 'Unutulan çıkış', onlyIfMissing: true })));
+    expect(r.map((x) => x.status).sort()).toEqual([200, 409, 409]);
+  });
+
   it('günde iki vardiyada her işlem kendi vardiyasına sayılır', async () => {
     const p = await kisi();
     await shift(p, '10:00', '14:00');
@@ -133,7 +180,7 @@ describe('tamamlanacak giriş çıkış kayıtları', () => {
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.map((g) => g.membershipId)).not.toContain(mudur.membershipId);
     const obur = await k.davet('Şube Müdürü', 'Kadıköy Müdürü', [{ branchId: k.sube2 }]);
-    expect(await gaps(obur)).toEqual([]);
+    expect((await gaps(obur)).filter((g) => g.branchId !== k.sube2)).toEqual([]);
     await k.api(await kisi()).get('/attendance/gaps').expect(403);
     expect((await k.api(k.B, k.B).get('/attendance/gaps').expect(200)).body.items).toEqual([]);
   });

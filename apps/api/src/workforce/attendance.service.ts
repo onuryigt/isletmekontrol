@@ -766,9 +766,13 @@ export class AttendanceService {
   }
 
   /** Aynı kişinin çakışan kaydı ya da (açık kayıt için) başka açık kaydı varsa 409. */
+  /** Aynı kişinin kayıtları sırayla yazılır: iki yönetici aynı anda yazarsa ikincisi birincinin kaydını görür. */
+  private lockPerson(tx: Tx, membershipId: string) {
+    return tx.$queryRaw`SELECT id FROM memberships WHERE id = ${membershipId}::uuid FOR NO KEY UPDATE`;
+  }
+
   private async assertNoOverlap(tx: Tx, membershipId: string, inAt: Date, outAt: Date | null, exceptId?: string) {
-    // Aynı kişinin kayıtları sırayla yazılır: iki yönetici aynı anda eklerse ikincisi birincinin kaydını görür.
-    await tx.$queryRaw`SELECT id FROM memberships WHERE id = ${membershipId}::uuid FOR NO KEY UPDATE`;
+    await this.lockPerson(tx, membershipId);
     const except = exceptId ? { id: { not: exceptId } } : {};
     if (!outAt) {
       const open = await tx.attendanceRecord.findFirst({ where: { membershipId, clockOutAt: null, ...except } });
@@ -924,7 +928,10 @@ export class AttendanceService {
 
   async update(access: Access, id: string, dto: UpdateAttendanceDto) {
     return this.db.run(access, async (tx) => {
-      const current = await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true, department: { select: { name: true } } } });
+      const owner = await tx.attendanceRecord.findUnique({ where: { id }, select: { membershipId: true } });
+      if (owner) await this.lockPerson(tx, owner.membershipId);
+      // Kilitten sonra okunur: bu arada yazılan çıkış görülür.
+      const current = owner && (await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true, department: { select: { name: true } } } }));
       if (!current) throw new NotFoundException('Kayıt bulunamadı.');
       assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
       this.assertNotOwn(access, current.membershipId);

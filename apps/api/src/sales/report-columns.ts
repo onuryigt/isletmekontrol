@@ -15,8 +15,8 @@ const MAX_COLUMNS = 400;
  */
 const COST = /^(unitCost|cost|treatCost|costBase|grossProfit|margin|coverage|costStatus)$/;
 const SOMETIMES: Record<string, RegExp> = {
-  ledger: /^tax_\d+$/,
-  'ledger-receipts': /^((base|tax)_\d+|pay_[A-Z_]+|treat|service|tip|cancelled|taxDelta|unallocated|taxUnknown)$/,
+  ledger: /^(tax_\d+|receiptTax)$/,
+  'ledger-receipts': /^((base|tax)_\d+|pay_[A-Z_]+|treat|service|tip|cancelled|taxDelta|receiptBase|receiptTax|unallocated|taxUnknown)$/,
   branches: /^(platform_.+|platformOther|avgBasketAll)$/,
   // Uzun günlük ödeme tablosunda günler satıra, ödeme tipleri sütuna geçer; seçim iki yönde de tanınır.
   matrix: /^(label|day|b_.+|m_.+)$/,
