@@ -70,7 +70,10 @@ export const skipped = (rapor: string, kapsam: string, neden: string): SkippedRe
 /** Okunmayanların modele giden en uzun hâli; ayrılan kredi de buna göre hesaplanır. */
 export const SKIPPED_CHARS = MAX_REPORTS * (REASON_MAX + 2 * PART_MAX + 60);
 
-/** Sorudaki döneme ait en kısa söz ("kasim", "gecen ay"); dönem yoksa ya da tek değilse ''. */
+/**
+ * Sorudaki döneme ait en kısa söz ("kasim", "gecen ay"); dönem yoksa ya da tek değilse ''.
+ * "Geçen aya göre" dönem değil kıyastır: her rapor okuyamaz, eklenmez; raporun kendi dönemi okunur.
+ */
 function periodWords(question: string): string {
   const asked = parsePeriod(question)?.spec;
   if (!asked) return '';
@@ -78,7 +81,8 @@ function periodWords(question: string): string {
   for (let size = 1; size <= Math.min(6, words.length); size++) {
     for (let i = 0; i + size <= words.length; i++) {
       const text = words.slice(i, i + size).join(' ');
-      if (JSON.stringify(parsePeriod(text)?.spec) === JSON.stringify(asked)) return text;
+      const read = parsePeriod(text);
+      if (read && !read.compare && JSON.stringify(read.spec) === JSON.stringify(asked)) return text;
     }
   }
   return '';
