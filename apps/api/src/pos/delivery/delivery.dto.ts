@@ -245,6 +245,8 @@ export class MenuDto extends MenuContentDto {
   @IsOptional() @IsBoolean() direct?: boolean;
   /** qr2: siparişte misafir adı zorunlu. */
   @IsOptional() @IsBoolean() requireName?: boolean;
+  /** Misafir masadaki adisyonu menüde görür (ürünler, ödenen, kalan) ve hesabı nasıl ödeyeceğini söyler. */
+  @IsOptional() @IsBoolean() showBill?: boolean;
 }
 export class GuestDto {
   @IsUUID() session!: string;
@@ -288,6 +290,13 @@ export class TrackDto extends GuestDto {
 }
 export class CallDto extends GuestDto {
   @IsIn(['WAITER', 'WATER', 'BILL']) kind!: string;
+  /** Yalnız hesap isterken: nasıl ödenecek ve kaç kişi bölüşecek. */
+  @IsOptional() @IsIn(['CASH', 'CARD']) payBy?: string;
+  @IsOptional() @IsInt() @Min(2) @Max(50) people?: number;
+}
+export class BillDto extends GuestDto {
+  /** Menü yanıtındaki `ticketToken`. */
+  @IsString() @MaxLength(200) ticketToken!: string;
 }
 export class DecisionDto {
   @IsBoolean() approve!: boolean;

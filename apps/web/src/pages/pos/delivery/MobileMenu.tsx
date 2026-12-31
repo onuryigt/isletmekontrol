@@ -15,6 +15,7 @@ import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { type LoyaltyQuote, type Member, MemberBox, MemberEntry, type Spend } from './KioskMember';
 import { KioskPlan, same as sameTable } from './KioskPlan';
 import type { KioskStep } from './KioskVoice';
+import { GuestBill } from './GuestBill';
 import { type Banner, GuestBanners } from './GuestBanners';
 import { Approx, CurrencyPicker, usableRates } from './GuestCurrency';
 import type { Rate } from '../payment/foreignCash';
@@ -572,6 +573,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
         onRepeat={orderable && !busy && cart.length < 40 && r.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang)) ? () => repeat(r.lines) : undefined} />)}
       {m.wifiNetworks?.length ? <WifiCards lang={lang} networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
+      {q.showBill && m.table && !reset && <GuestBill api={api} session={session} ticketToken={m.ticketToken} lang={lang} calls={!!q.calls}
+        locate={async () => (q.gps ? locationOf(lang) : {})} nameOf={name => m.items.find(i => i.name === name)?.names?.[lang] || name} />}
       {m.table && q.orders && !m.ticketToken && <p>{say(lang, 'Masada açık adisyon yok.')} <button onClick={() => window.location.reload()}>{w.refresh}</button></p>}
       {!m.open && !m.busy?.stop && <p>{w.kitchenClosed}</p>}
       {m.busy?.stop && <p role="status">{say(lang, 'Mutfak şu an çok yoğun, yeni sipariş alınmıyor. Kısa süre sonra yeniden deneyin.')} {!reset && <button onClick={() => window.location.reload()}>{w.refresh}</button>}</p>}

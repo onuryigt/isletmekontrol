@@ -23,7 +23,7 @@ import { Detail, useBoard, useRead } from './shared';
 import { actions, carriers, panelPath, type Board, type Inbox, type Order } from './types';
 
 import { timeOf } from '../../../lib/format';
-import { PhoneNotices, TableCalls, kindText, type PhoneNotice } from './CallBadge';
+import { PhoneNotices, TableCalls, callText, type PhoneNotice } from './CallBadge';
 type Props = { api: PosApi; onFatal: (e: unknown) => boolean };
 function ring() {
   if (!window.AudioContext) return;
@@ -173,7 +173,7 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
     {visible && <aside className="p7 stack delivery-notices" aria-label={tr('Servis çağrıları', 'Service calls')} style={onPhone ? { padding: 0 } : { position: 'fixed', bottom: 8, right: 8, zIndex: 1100, maxWidth: '95vw', maxHeight: '35vh', overflow: 'auto' }}>
       {error && <p role="alert">{error}</p>}
       {notices.map(c => <div key={c.id} role="status" className="row card flash">
-        <strong>{c.table ? c.table + ' · ' : ''}{kindText(c.kind, tr)} {c.phone && (onPhone ? c.phone : '••• ' + c.phone.slice(-4))}</strong>
+        <strong>{c.table ? c.table + ' · ' : ''}{callText(c, tr)} {c.phone && (onPhone ? c.phone : '••• ' + c.phone.slice(-4))}</strong>
         {c.phone ? onPhone ? phoneActions(c.id, c.phone) : <a href="/satis/paket">{tr('Paket servise git', 'Go to delivery')}</a>
           : <button onClick={() => answer('/answer/' + c.id)}>{tr('Yanıtla', 'Answer')}</button>}
       </div>)}

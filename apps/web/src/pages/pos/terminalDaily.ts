@@ -2057,6 +2057,8 @@ const all: Record<string, Ten> = {
   "Same again": ["Noch eine Runde", "Même commande", "الطلب نفسه مجددًا", "Otra ronda igual", "Nog een ronde", "Повторить заказ", "Yana bir marta", "Jeszcze raz to samo", "Încă un rând", "Još jedna tura"],
   "Same again: {items}": ["Noch eine Runde: {items}", "Même commande : {items}", "الطلب نفسه مجددًا: {items}", "Otra ronda igual: {items}", "Nog een ronde: {items}", "Повторить заказ: {items}", "Yana bir marta: {items}", "Jeszcze raz to samo: {items}", "Încă un rând: {items}", "Još jedna tura: {items}"],
   "Not added: {items}. Add them from the menu if needed.": ["Nicht hinzugefügt: {items}. Bei Bedarf über die Karte hinzufügen.", "Non ajouté : {items}. Ajoutez-les depuis la carte si besoin.", "لم تُضف: {items}. أضفها من القائمة عند الحاجة.", "No se añadió: {items}. Añádalo desde la carta si hace falta.", "Niet toegevoegd: {items}. Voeg ze zo nodig toe via de kaart.", "Не добавлено: {items}. При необходимости добавьте из меню.", "Qo‘shilmadi: {items}. Kerak bo‘lsa, menyudan qo‘shing.", "Nie dodano: {items}. W razie potrzeby dodaj z menu.", "Nu s-au adăugat: {items}. Adăugați-le din meniu dacă este nevoie.", "Nije dodato: {items}. Po potrebi dodajte iz menija."],
+  "card": ["Karte", "carte", "بطاقة", "tarjeta", "kaart", "карта", "karta", "karta", "card", "kartica"],
+  "cash": ["bar", "espèces", "نقدًا", "efectivo", "contant", "наличные", "naqd", "gotówka", "numerar", "gotovina"],
 };
 /** İlk dördü `terminalAdditional` içinde olanlar. Sıra: nl, ru, uz, pl, ro, sr. */
 const rest: Record<string, readonly [string, string, string, string, string, string]> = {

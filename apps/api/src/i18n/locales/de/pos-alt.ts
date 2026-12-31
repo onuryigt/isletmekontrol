@@ -883,6 +883,7 @@ const sozluk: Record<string, string> = {
   "Yazıcı bulunamadı (arşivde ya da başka şubede).": "Drucker nicht gefunden (archiviert oder in einer anderen Filiale).",
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "Dieselbe Auswahlgruppe kann nicht gleichzeitig aus- und eingeschaltet werden.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: Eine bedingte Auswahlgruppe kann nicht aktiv bleiben, wenn die Gruppe, von der sie abhängt, in dieser Filiale nicht abgefragt wird; schalten Sie beide zusammen aus oder ein.",
+  "Hesap menüde gösterilmiyor.": "Die Rechnung wird in der Karte nicht angezeigt.",
 };
 
 export default sozluk;

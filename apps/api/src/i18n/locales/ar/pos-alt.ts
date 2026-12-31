@@ -883,6 +883,7 @@ const sozluk: Record<string, string> = {
   "Yazıcı bulunamadı (arşivde ya da başka şubede).": "لم يتم العثور على الطابعة (مؤرشفة أو في فرع آخر).",
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "لا يمكن إيقاف مجموعة الخيارات نفسها وتشغيلها في الوقت نفسه.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: لا يمكن أن تبقى مجموعة الخيارات المشروطة مفعّلة بينما المجموعة التي تعتمد عليها متوقفة في هذا الفرع؛ أوقفهما أو فعّلهما معًا.",
+  "Hesap menüde gösterilmiyor.": "لا يُعرض الحساب في القائمة.",
 };
 
 export default sozluk;

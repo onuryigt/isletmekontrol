@@ -1,0 +1,87 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LanguageScope } from '../terminalLanguage';
+import { CallBadge, TableCalls } from './CallBadge';
+import { GuestMenu, type Menu } from './MobileMenu';
+
+const menu = {
+  ticketToken: 'belge', table: 'Masa 1', session: 'oturum', name: 'Örnek', open: true, currency: 'TRY',
+  style: { orders: true, calls: true, showBill: true },
+  items: [{ id: 'cay', name: 'Çay', names: { en: 'Tea' }, groups: [], slots: [], price: 1000, discount: 0, soldOut: false }],
+} as unknown as Menu;
+const bill = { currency: 'TRY', lines: [{ name: 'Çay', quantity: 3, unit: null, total: 3000 }, { name: 'Peynir', quantity: 0.25, unit: 'kg', total: 7000 }], discountTotal: 1000, treatTotal: 0, serviceCharge: 0, total: 9000, paidTotal: 2000, remaining: 7000 };
+let reply: () => unknown = () => bill;
+const post = vi.fn(async (path: string, _body?: unknown): Promise<unknown> => (path === '/bill' ? reply() : { id: 'c' }));
+const api = { get: vi.fn(), post } as never;
+beforeEach(() => { post.mockClear(); reply = () => bill; });
+afterEach(cleanup);
+const open = async (m = menu, lang = 'tr') => {
+  render(<GuestMenu menu={m} api={api} initialLanguage={lang} />);
+  fireEvent.click(screen.getByRole('button', { name: lang === 'tr' ? 'Hesabım' : 'My bill' }));
+  return screen.findByRole('region', { name: lang === 'tr' ? 'Hesabım' : 'My bill' });
+};
+const calls = () => post.mock.calls.filter(([path]) => path === '/call').map(([, body]) => body);
+
+it('misafir hesabını, ödeneni ve kalanı görür; kişi sayısına bölüp kartla ödeyeceğini söyler', async () => {
+  const box = await open();
+  await waitFor(() => expect(box).toHaveTextContent('3 × Çay'));
+  expect(post).toHaveBeenCalledWith('/bill', { session: 'oturum', ticketToken: 'belge' });
+  expect(box).toHaveTextContent(/0,250 kg Peynir/);
+  expect(box).toHaveTextContent(/kg Peynir₺70,00.*[^t] ?Toplam₺90,00/);
+  expect(box).toHaveTextContent(/İndirim.*10,00/);
+  expect(box).toHaveTextContent(/Ödenen.*20,00/);
+  expect(box).toHaveTextContent(/Kalan.*70,00/);
+  const more = within(box).getByRole('button', { name: 'Kişi sayısını artır' });
+  fireEvent.click(more); fireEvent.click(more);
+  // Üç kişi: yukarı yuvarlanır, toplanan para hesabın altında kalmaz.
+  expect(box).toHaveTextContent(/Kişi başı.*23,34/);
+  fireEvent.click(within(box).getByRole('button', { name: 'Kartla ödeyeceğim' }));
+  await waitFor(() => expect(calls()).toEqual([{ session: 'oturum', kind: 'BILL', payBy: 'CARD', people: 3 }]));
+  expect(await within(box).findByText('Hesap istendi. Garson masanıza gelecek.')).toBeVisible();
+});
+
+it('tek kişide kişi sayısı gönderilmez; ürün adları misafirin dilinde yazar', async () => {
+  const box = await open(menu, 'en');
+  await waitFor(() => expect(box).toHaveTextContent('3 × Tea'));
+  fireEvent.click(within(box).getByRole('button', { name: "I'll pay cash" }));
+  await waitFor(() => expect(calls()).toEqual([{ session: 'oturum', kind: 'BILL', payBy: 'CASH' }]));
+});
+
+it('ödenmiş hesapta yeniden hesap istenmez; çağrı kapalıysa yalnız hesap görünür', async () => {
+  reply = () => ({ ...bill, paidTotal: 9000, remaining: 0 });
+  let box = await open();
+  expect(await within(box).findByText('Hesap ödendi. Teşekkür ederiz.')).toBeVisible();
+  expect(within(box).queryByRole('button', { name: /ödeyeceğim/ })).toBeNull();
+  cleanup(); reply = () => bill;
+  box = await open({ ...menu, style: { ...menu.style, calls: false } });
+  await waitFor(() => expect(box).toHaveTextContent('Kalan'));
+  expect(within(box).queryByRole('button', { name: /ödeyeceğim/ })).toBeNull();
+});
+
+it('hesap okunamazsa nedeni yazar ve yeniden denenir; ayar kapalıyken düğme yok', async () => {
+  reply = () => { throw new Error('bağlantı'); };
+  const box = await open();
+  expect(await within(box).findByRole('alert')).toBeVisible();
+  reply = () => bill;
+  fireEvent.click(within(box).getByRole('button', { name: 'Yeniden dene' }));
+  await waitFor(() => expect(box).toHaveTextContent('Kalan'));
+  cleanup();
+  render(<GuestMenu menu={{ ...menu, style: { ...menu.style, showBill: undefined } }} api={api} />);
+  expect(screen.queryByRole('button', { name: 'Hesabım' })).toBeNull();
+});
+
+it('masada adisyon yokken hesap istenmez, misafire söylenir', async () => {
+  const box = await open({ ...menu, ticketToken: null });
+  expect(box).toHaveTextContent('Masada açık adisyon yok.');
+  expect(post.mock.calls.some(([path]) => path === '/bill')).toBe(false);
+});
+
+it('kasadaki masa çağrısında nasıl ödeneceği ve kaç kişi olduğu terminalin dilinde yazar', () => {
+  const list = [{ id: '1', kind: 'BILL', tableId: 'm', payBy: 'CARD', people: 3 }];
+  const { rerender } = render(<TableCalls.Provider value={list}><CallBadge tableId="m" /></TableCalls.Provider>);
+  expect(screen.getByText(/Çağrı/)).toHaveTextContent('Çağrı: Hesap (kart, 3 kişi)');
+  localStorage.setItem('ik.pos.language', 'de');
+  rerender(<LanguageScope.Provider key="de" value={{ id: '', languages: ['tr', 'de'] }}><TableCalls.Provider value={[{ ...list[0], payBy: 'CASH', people: null }]}><CallBadge tableId="m" /></TableCalls.Provider></LanguageScope.Provider>);
+  expect(screen.getByText(/bar/)).toBeVisible();
+  localStorage.clear();
+});

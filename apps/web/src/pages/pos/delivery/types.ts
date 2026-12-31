@@ -30,7 +30,7 @@ export type QrProduct = {
   wideImageUrl?: string | null;
   channels?: Record<string, ChannelContent | null | undefined> | null;
   tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string; from?: string; to?: string; days?: number[] };
-export type Style = { requireName?: boolean; kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; wifiQr?: boolean; social: string; reviews: string; logo: string; cover: string };
+export type Style = { requireName?: boolean; /** Misafir masadaki hesabını menüde görür. */ showBill?: boolean; kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; wifiQr?: boolean; social: string; reviews: string; logo: string; cover: string };
 export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
   /** Varsa teslimat bölgesi ve kurye paket sınırı yazılabilir. */
@@ -39,6 +39,8 @@ export interface Panel {
   acceptsMenuDraft?: boolean;
   /** Varsa QR menüde fiyatın döviz karşılığı açılabilir. */
   acceptsForeignPrices?: boolean;
+  /** Varsa misafirin hesabını menüde görmesi açılabilir. */
+  acceptsGuestBill?: boolean;
   /** Varsa uygulama menüsünün şube ayarı yazılabilir. */
   acceptsAppSettings?: boolean;
   /** Varsa kioskun ayarları ve "bugün satılan" sayacı yazılabilir. */
@@ -92,7 +94,7 @@ export interface Inbox {
   marketplace?: { channels: string[]; pending: number; cancelled: number };
   orderBellIds?: string[];
   bell: boolean; tables: { id: string; name: string }[];
-  calls: { id: string; kind: string; table?: string; tableId: string; phone?: string; createdAt?: string }[];
+  calls: { id: string; kind: string; table?: string; tableId: string; phone?: string; createdAt?: string; /** Hesap isteyen misafirin seçimi. */ payBy?: string | null; people?: number | null }[];
   missedCalls?: { id: string; phone: string; createdAt: string }[];
   requests: { guestName?: string; id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string; saleUnit?: string; componentText?: string })[] }[];
 }

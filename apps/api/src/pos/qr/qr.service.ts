@@ -2,7 +2,7 @@ import { marketPaused } from '../../modules/market-runtime';
 import { branchWeekNow } from '../../settings/holiday-calendar';
 import { syncFeedbackComplaint } from '../complaints/complaints';
 import { formFeedback, guestForm, sameFeedback, writeAnswers } from './feedback-forms';
-import { digitalReceipt } from './digital-receipt';
+import { digitalReceipt, guestBill } from './digital-receipt';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -21,7 +21,7 @@ import { categoryClosedText, categoryNames, categoryNameTranslations, hiddenByCa
 import { effectivePrice } from '../catalog.service';
 import { busyNow, checkNotStopped } from '../delivery/busy';
 import { applyChannel } from '../delivery/channels';
-import { CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
+import { BillDto, CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
 import { DeliveryDrivers, Scope } from '../delivery/drivers';
 import { json, settings } from '../delivery/settings';
 import { inBranchOrder } from '../branch-order/branch-order';
@@ -31,7 +31,7 @@ import { applyPromotions } from '../promotions';
 import { visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
 import { pricedGroups } from '../package-groups';
 import { PosTicketsService } from '../tickets.service';
-import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
+import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, ticketTokenOf, validTicketToken } from './menu';
 import { separatePrice } from '../packages/packages';
 import { categoryParents, checkOrderRules, guestNameOf, tableView, viewWindow, windowOpen, windowText, withGuestName, type MenuView } from './menu-rules';
 import { guestTranslations } from './guest-i18n';
@@ -71,13 +71,18 @@ const refused = (e: unknown): never => {
 const scopeOf = (token: string, term?: TerminalCtx): MenuScope => term
   ? { accountId: term.accountId, branchId: term.branchId, tableId: null } : readToken(token);
 const sessionOf = (token: string, session: string, term?: TerminalCtx) => sha256(term ? kioskKey(term, session) : token + ':' + session);
-export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: string, drivers: DeliveryDrivers) {
+export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: string, drivers: DeliveryDrivers, wish: { payBy?: string; people?: number } = {}) {
   const { accountId, branchId } = s;
   const table = await tx.posTable.findFirst({ where: { branchId, id: tableId, archivedAt: null, area: { archivedAt: null } } });
   if (!table) throw new NotFoundException('Masa bulunamadı.');
   const existing = await tx.posServiceCall.findFirst({ where: { branchId, tableId, kind, answeredAt: null } });
-  if (existing) return { id: existing.id };
-  const call = await tx.posServiceCall.create({ data: { accountId, branchId, tableId, kind } });
+  const detail = kind === 'BILL' && (wish.payBy || wish.people) ? { payBy: wish.payBy ?? null, people: wish.people ?? null } : null;
+  if (existing) {
+    // Fikrini değiştiren misafirin son seçimi yazar; ayrıntısız istek öncekini silmez.
+    if (detail) await tx.posServiceCall.update({ where: { id: existing.id }, data: detail });
+    return { id: existing.id };
+  }
+  const call = await tx.posServiceCall.create({ data: { accountId, branchId, tableId, kind, ...detail } });
   await drivers.notify(tx, s, kind, call.id, true);
   return { id: call.id };
 }
@@ -328,7 +333,7 @@ export class QrService {
         if (qr.gps) checkLocation(branch, input);
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-table:' + tableId},0))`;
         if (!qr.calls) throw new ForbiddenException('Çağrılar kapalı.');
-        return serviceCall(tx, s, tableId, (input as CallDto).kind, this.drivers);
+        return serviceCall(tx, s, tableId, (input as CallDto).kind, this.drivers, input as CallDto);
       }
       const itemId = (input as VisitDto).itemId;
       if (itemId) {
@@ -352,6 +357,22 @@ export class QrService {
         await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp, menuId: menuKnown ? menuId : null, menuKnown } });
         return { ok: true };
       }
+    });
+  }
+
+  /** Masadaki adisyonun misafire görünen hâli. Belge, sayfa açıkken oturan yeni misafirin hesabını göstermez. */
+  bill(token: string, dto: BillDto) {
+    const s = readToken(token);
+    const { accountId, branchId, tableId } = s;
+    return this.db.run(s, async tx => {
+      const { qr, branch } = await this.context(tx, s);
+      if (!tableId) throw closed();
+      if (!qr.showBill) throw new ForbiddenException('Hesap menüde gösterilmiyor.');
+      if (qr.gps) checkLocation(branch, dto);
+      const ticket = await tx.posTicket.findFirst({ where: { accountId, branchId, tableId, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, select: { id: true } });
+      if (!ticket) throw closed();
+      if (!ticketTokenOf(ticket.id, dto.ticketToken)) throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
+      return guestBill(tx, { accountId, branchId, businessId: branch.businessId }, ticket.id);
     });
   }
 
