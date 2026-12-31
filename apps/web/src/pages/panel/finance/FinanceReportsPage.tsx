@@ -58,6 +58,7 @@ import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
 import { t as translate, tx } from '../../../i18n';
 
+import { BreakEvenCard } from './BreakEvenCard';
 import { ProfitBranches } from './ProfitBranches';
 /** Pencere ancak basınca yüklenir. */
 const ProfitWhyDialog = lazy(() => import('./ProfitWhyDialog').then((m) => ({ default: m.ProfitWhyDialog })));
@@ -832,6 +833,7 @@ function Profit({ params, branchCount }: { params: Record<string, string>; branc
             </Grid>
           </Grid>
           <ProfitBreakdown report={d} />
+          <BreakEvenCard branchId={params.branchId} />
           {why && <Suspense fallback={null}><ProfitWhyDialog params={why.id ? { ...params, branchId: why.id } : params} branchName={why.name} spread={spread} onClose={() => setWhy(null)} /></Suspense>}
           <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 1 }}>
             <Button onClick={() => setWhy({})} sx={{ minHeight: 44, marginInlineStart: -1 }}>{translate('Kâr neden değişti?')}</Button>

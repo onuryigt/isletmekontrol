@@ -1,0 +1,25 @@
+# Başabaş ciro
+
+`GET /finance/reports/break-even?businessId=…&branchId=…` · `FINANCE_VIEW` · yalnız okur. Hep içinde bulunulan ayı anlatır; tarih alınmaz. Tutarlar kuruştur. Para birimi ve personel maliyeti yetkisi `GET /finance/reports/profit` ile aynıdır.
+
+**Hesap:** gereken ciro = bu ayın sabit yükü ÷ (1 − ciroyla artan giderin ciroya oranı).
+
+| Alan | Anlamı |
+|---|---|
+| `status` | `OK`; `NO_REVENUE`: örnek alınacak ayda ciro yok; `NO_EXPENSES`: ciro var, ciroyla artan gider girilmemiş; `NO_FIXED`: bu ayın sabit yükü yok; `NO_MARGIN`: o gider cirodan çok, masraf hiçbir ciroda çıkmaz. `OK` dışında `result` boştur, sayı uydurulmaz |
+| `basis` | Oranın alındığı aylar: son üç tam aydan cirosu ve ciroyla artan gideri olanlar. Hiçbiri yoksa ve bu ayın 14 günü dolduysa bu ayın kendisi (`partial`); personel maliyeti o durumda ay sonuna tamamlanır |
+| `fixed.recurring` | Bu ay vadesi gelen ve gelecek sabit maliyetler; ödendiyse ödenen, bekliyorsa beklenen (`pending`) |
+| `fixed.expenses` | "Her ay aynı" sayılan giderlerin aylık ortalaması; bu ay daha çoksa bu ayınki |
+| `fixed.staff` | Örnek ayların sonuncusunun personel maliyeti; bu ay daha çoksa bu ayınki. Okunamıyorsa boş |
+| `staffStatus` | `OK`, `INCOMPLETE` (ücreti ya da şubesi eksik), `EXCLUDED` (hiç yok) |
+| `result.perDay`, `daysLeft` | Bugün dahil kalan günlerde günde gereken ciro; bugünün satışı düşülmez |
+| `result.pace` | Son 28 günün günlük ortalaması (bugün hariç); yeni açılmışsa ilk satıştan beri |
+| `result.day`, `reached` | Masrafın çıktığı gün; `reached` değilse tahmin. Her günün beklentisi son dört haftanın aynı günüdür. Bu ay çıkmıyorsa boş |
+| `result.projected` | Bu gidişle ay sonu cirosu ve kârı |
+| `categories[].behavior` | `VARIABLE` ciroyla artar, `FIXED` her ay aynı, `IGNORE` hesaba girmez |
+
+**Gider türünün davranışı:** kira, elektrik, internet, personel, bakım, reklam ve muhasebe türleri `FIXED`, ötekiler ve işletmenin kendi türleri `VARIABLE` başlar. `PATCH /finance/categories/:id { costBehavior }` ile değişir (`FINANCE_MANAGE`), işlem kaydına yazılır; işletmenin bütün şubelerinde geçerlidir ve kâr raporunu değiştirmez.
+
+**Ekran:** Gider ve kasa raporları, Tahmini kâr sekmesi. "Nasıl hesaplandı?" dökümü ve tür seçimini açar.
+
+**Sınır:** tahmindir. Girilmeyen gider hesapta yoktur; diğer ödeme ve tahsilatlar, vergi ve amortisman girmez.

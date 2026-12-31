@@ -4125,6 +4125,8 @@ model ExpenseCategory {
   name       String
   /// Hazır kategorinin anahtarı (ör. RENT). Kullanıcının eklediğinde boş.
   systemKey  String?   @map("system_key")
+  /// Başabaş hesabında: VARIABLE, FIXED ya da IGNORE. Boşsa varsayılan (finance/break-even.ts).
+  costBehavior String? @map("cost_behavior")
   sortOrder  Int       @default(0) @map("sort_order")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")

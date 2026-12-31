@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 
 import { MAX_AMOUNT } from './finance';
+import { COST_BEHAVIORS, type CostBehavior } from './break-even';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -41,6 +42,8 @@ export class CreateCategoryDto {
 
 export class UpdateCategoryDto {
   @IsOptional() @IsString() @Length(1, 60) name?: string;
+  /** Başabaş hesabında ciroyla artar, her ay aynıdır ya da hesaba girmez. */
+  @IsOptional() @IsIn(COST_BEHAVIORS) costBehavior?: CostBehavior;
   @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
 }
 
@@ -310,6 +313,11 @@ export class ProfitQueryDto extends RangeQueryDto {
   @IsOptional() @IsIn(['day', 'week', 'month', 'year', 'branch']) groupBy?: 'day' | 'week' | 'month' | 'year' | 'branch';
   /** Aylık ve yıllık sabit maliyetleri ayın günlerine yay. */
   @IsOptional() @Transform(bool) @IsBoolean() spread?: boolean;
+}
+
+export class BreakEvenQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
 }
 
 export class ProfitWhyQueryDto extends RangeQueryDto {

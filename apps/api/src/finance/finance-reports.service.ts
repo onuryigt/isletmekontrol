@@ -38,8 +38,9 @@ import { seesCost } from '../stock/cost-access';
 import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, oneMoney, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { tableFile } from './ledger-common';
 import { settingsOf } from './finance-setup.service';
+import { breakEvenOf, type CostBehavior, costBehaviorOf } from './break-even';
 import { profitEffects, profitWhyRange } from './profit-why';
-import { BranchDayQueryDto, ProfitQueryDto, ProfitWhyQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
+import { BranchDayQueryDto, BreakEvenQueryDto, ProfitQueryDto, ProfitWhyQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
 import { MixedCurrencyException, moneyHead } from '../sales/currency';
 import { topChanges } from '../sales/revenue-why.service';
@@ -1031,6 +1032,100 @@ export class FinanceReportsService {
       }
       return { categories: topChanges([...byName.values()]), fixedCosts: topChanges([...fixed.values()]) };
     });
+  }
+
+  /**
+   * Bu ay masrafı çıkarmak için gereken ciro (docs/sozlesme/basabas-ciro.md).
+   * Ciroyla artan gider payı son üç tam aydan, sabit yük bu ayın kayıtlarından gelir.
+   */
+  async breakEven(access: Access, q: BreakEvenQueryDto) {
+    requireAny(access, ['FINANCE_VIEW']);
+    const base = await this.db.run(access, async (tx) => {
+      const { branches, today } = await this.scope(tx, access, q, 1);
+      const month = { from: firstOfMonth(today), to: lastOfMonth(today) };
+      let from = month.from;
+      for (let n = 0; n < 3; n++) from = firstOfMonth(addDays(from, -1));
+      const ids = branches.map((b) => b.id);
+      const revenue = await revenueDays(tx, branches, addDays(today, -28) < month.from ? addDays(today, -28) : month.from, today, access.moduleEnabled('SALES'));
+      const expenses = ids.length ? await tx.expense.groupBy({
+        by: ['categoryId', 'businessDate'],
+        where: { branchId: { in: ids }, deletedAt: null, occurrence: { is: null }, businessDate: { gte: dbDate(from), lte: dbDate(today) } },
+        _sum: { amount: true },
+      }) : [];
+      const categories = await tx.expenseCategory.findMany({
+        where: { id: { in: [...new Set(expenses.map((e) => e.categoryId))] } },
+        select: { id: true, name: true, businessId: true, systemKey: true, costBehavior: true, business: { select: { name: true } } },
+      });
+      const occurrences = ids.length ? await tx.recurringCostOccurrence.findMany({
+        where: { branchId: { in: ids }, dueDate: { gte: dbDate(month.from), lte: dbDate(month.to) }, status: { not: 'SKIPPED' } },
+        select: { amount: true, status: true, expense: { select: { amount: true, deletedAt: true } } },
+      }) : [];
+      return { today, month, from, revenue, expenses, categories, occurrences };
+    });
+    const { today, month } = base;
+    const report = await this.profitData(access, { businessId: q.businessId, branchId: q.branchId, from: base.from, to: today, groupBy: 'month' });
+    const current = report.rows.find((r) => r.key === bucketOf(today, 'month'))!;
+
+    const kind = new Map(base.categories.map((c) => [c.id, costBehaviorOf(c)]));
+    const spent = new Map<string, Map<string, number>>();
+    for (const e of base.expenses) {
+      const m = bucketOf(dayOf(e.businessDate), 'month');
+      const row = spent.get(m) ?? new Map<string, number>();
+      row.set(e.categoryId, (row.get(e.categoryId) ?? 0) + (e._sum.amount ?? 0));
+      spent.set(m, row);
+    }
+    const sumOf = (m: string, b: CostBehavior) => [...(spent.get(m) ?? [])].reduce((a, [id, v]) => a + (kind.get(id) === b ? v : 0), 0);
+    // Gideri girilmemiş ay örnek olamaz: gider payını düşük, gereken ciroyu az gösterirdi.
+    const sold = report.rows.filter((r) => r.key !== current.key && r.revenue > 0);
+    const full = sold.filter((r) => sumOf(r.key, 'VARIABLE') > 0);
+    // Yeni açılan işletmenin tam ayı yoktur: iki haftası dolduysa bu ayın kendisi örnek olur.
+    const elapsed = Number(today.slice(8));
+    const partial = !full.length && elapsed > 14 && current.revenue > 0 && sumOf(current.key, 'VARIABLE') > 0;
+    const basis = partial ? [current] : full;
+    const staffMonth = partial ? Math.round(((current.staffCost ?? 0) * Number(month.to.slice(8))) / elapsed) : (basis[basis.length - 1]?.staffCost ?? 0);
+
+    const perMonth = (sum: number) => (basis.length ? Math.round(sum / basis.length) : 0);
+    const fixed = {
+      recurring: base.occurrences.reduce((a, o) => a + paidOrExpected(o), 0),
+      // Bu ay ortalamayı şimdiden geçtiyse gerçekleşen sayılır.
+      expenses: Math.max(perMonth(basis.reduce((a, r) => a + sumOf(r.key, 'FIXED'), 0)), sumOf(current.key, 'FIXED')),
+      staff: report.total.staffCost === null ? null : Math.max(staffMonth, current.staffCost ?? 0),
+    };
+    const fixedTotal = fixed.recurring + fixed.expenses + (fixed.staff ?? 0);
+    const revenue = new Map<string, number>();
+    for (const k of new Set([...base.revenue.till.keys(), ...base.revenue.manual.keys()])) {
+      const [branchId, day] = k.split('|');
+      revenue.set(day, (revenue.get(day) ?? 0) + (base.revenue.of(branchId, day).net ?? 0));
+    }
+    const ready = !basis.length && !sold.length ? 'NO_REVENUE' : !basis.length ? 'NO_EXPENSES' : fixedTotal <= 0 ? 'NO_FIXED' : 'OK';
+    const basisRevenue = basis.reduce((a, r) => a + r.revenue, 0);
+    const basisVariable = basis.reduce((a, r) => a + sumOf(r.key, 'VARIABLE'), 0);
+    const result = ready === 'OK' ? breakEvenOf({ monthEnd: month.to, today, revenue, basisRevenue, basisVariable, fixed: fixedTotal }) : null;
+    const twice = new Set(base.categories.map((c) => c.businessId)).size > 1;
+    return {
+      currency: report.currency,
+      month,
+      today,
+      /** `NO_REVENUE`, `NO_EXPENSES`: örnek alınacak tam ay yok. `NO_FIXED`: sabit yük yok. `NO_MARGIN`: gider cirodan çok. */
+      status: ready === 'OK' && !result ? ('NO_MARGIN' as const) : ready as 'OK' | 'NO_REVENUE' | 'NO_EXPENSES' | 'NO_FIXED',
+      revenue: current.revenue,
+      result,
+      basis: { partial, months: basis.map((r) => ({ key: r.key, label: r.label })), revenue: basisRevenue, variable: basisVariable },
+      fixed: { ...fixed, total: fixedTotal, pending: base.occurrences.filter((o) => o.status === 'PENDING').reduce((a, o) => a + o.amount, 0) },
+      staffStatus: report.total.staffCost === null ? ('EXCLUDED' as const) : report.staffCostStatus === 'OK' && !report.staffMissingRates ? ('OK' as const) : ('INCOMPLETE' as const),
+      categories: base.categories
+        .map((c) => ({
+          id: c.id,
+          name: labelText(c.name) ?? c.name,
+          businessName: twice ? c.business.name : null,
+          behavior: kind.get(c.id)!,
+          canManage: access.coversBusiness('FINANCE_MANAGE', c.businessId),
+          monthly: perMonth(basis.reduce((a, r) => a + (spent.get(r.key)?.get(c.id) ?? 0), 0)),
+          current: spent.get(current.key)?.get(c.id) ?? 0,
+        }))
+        .filter((c) => c.monthly || c.current)
+        .sort((a, b) => b.monthly - a.monthly || b.current - a.current || a.name.localeCompare(b.name, 'tr')),
+    };
   }
 
   async profitExport(access: Access, q: ProfitQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
