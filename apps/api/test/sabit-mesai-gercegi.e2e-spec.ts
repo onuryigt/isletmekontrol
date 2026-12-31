@@ -1,0 +1,93 @@
+/** Sabit program gerçekle uyuşuyor mu: giriş çıkış, elle değişen ve silinen vardiya; izin, kapsam ve düzeltme. */
+import { addDays, localParts } from '../src/workforce/availability';
+import { mondayOf } from '../src/workforce/shift-template';
+import { merkezKit, type Kisi, type MerkezKit } from './merkez-kit';
+
+const TZ = 'Europe/Istanbul';
+const at = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`);
+const monday = mondayOf(localParts(new Date(), TZ).day);
+
+describe('sabit program ile gerçeğin farkı', () => {
+  let k: MerkezKit;
+  let mudur: Kisi;
+  let n = 0;
+  const kisi = () => k.davet('Personel', `Kişi ${++n}`, [{ branchId: k.A.branchId }]);
+  const drift = async (p: { token: string }, q: object = {}) => (await k.api(p).get('/fixed-shifts/drift').query(q).expect(200)).body.items as any[];
+  const of = async (p: Kisi) => (await drift(k.A, { membershipId: p.membershipId }))[0];
+
+  /** Salı 09:00-17:00 programı ve geçmiş `count` haftada onun yazdığı vardiyalar. */
+  const program = async (p: Kisi, count = 4) => {
+    const id = (await k.api(k.A).post('/fixed-shifts').send({ branchId: k.A.branchId, membershipId: p.membershipId, weekdays: [2], start: '09:00', end: '17:00' }).expect(201)).body.items[0].id as string;
+    const days: { day: string; shiftId: string }[] = [];
+    for (let w = count; w >= 1; w--) {
+      const weekStart = addDays(monday, -7 * w);
+      const day = addDays(weekStart, 1);
+      const shiftId = (await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, starts_at, ends_at, source, created_by_id, updated_at) SELECT gen_random_uuid(), $1, $2, $3, $4, $5, 'FIXED', user_id, now() FROM memberships WHERE id = $3 RETURNING id`, [k.A.accountId, k.A.branchId, p.membershipId, at(day, '09:00'), at(day, '17:00')])).rows[0].id;
+      await k.db.query(`INSERT INTO fixed_shift_weeks (id, account_id, fixed_shift_id, week_start, outcome, starts_at, ends_at, shift_id) VALUES (gen_random_uuid(), $1, $2, $3, 'CREATED', $4, $5, $6)`, [k.A.accountId, id, weekStart, at(day, '09:00'), at(day, '17:00'), shiftId]);
+      days.push({ day, shiftId });
+    }
+    return { id, days };
+  };
+  const punch = (p: Kisi, day: string, from: string, to: string | null) =>
+    k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now())`, [k.A.accountId, k.A.branchId, p.membershipId, at(day, from), to && at(day, to)]);
+
+  beforeAll(async () => {
+    k = await merkezKit('Program Gerçek');
+    mudur = await k.davet('Şube Müdürü', 'Kadıköy Müdürü', [{ branchId: k.sube2 }]);
+  }, 60_000);
+  afterAll(() => k.kapat());
+
+  it('hep başka saatte çalışana alıştığı saati önerir; düzeltince satır kalkar', async () => {
+    const p = await kisi();
+    const { id, days } = await program(p);
+    for (const [i, d] of days.entries()) await punch(p, d.day, ['09:40', '09:50', '09:45', '09:43'][i], ['18:02', '17:58', '18:05', '18:00'][i]);
+    const row = await of(p);
+    expect(row).toMatchObject({ fixedShiftId: id, weekday: 2, start: '09:00', end: '17:00', kind: 'HOURS', weeks: 4, offWeeks: 4, suggest: { start: '09:45', end: '18:00', minutesDelta: 15 }, canManage: true });
+    expect(row.facts[0]).toEqual({ day: days[3].day, kind: 'WORKED', from: '09:43', to: '18:00' });
+
+    await k.api(k.A).patch(`/fixed-shifts/${id}`).send({ start: '09:45', end: '18:00', expectedStart: '08:00', expectedEnd: '17:00', applyToUpcoming: true }).expect(409).expect((r) => expect(r.body.code).toBe('FIXED_SHIFT_CHANGED'));
+    await k.api(k.A).patch(`/fixed-shifts/${id}`).send({ start: '09:45', end: '18:00', expectedStart: '09:00', expectedEnd: '17:00', applyToUpcoming: true }).expect(200);
+    expect(await of(p)).toBeUndefined();
+  });
+
+  it('programa uyan kişi ve az hafta söylenmez', async () => {
+    const p = await kisi();
+    const { days } = await program(p);
+    for (const d of days) await punch(p, d.day, '08:52', '17:06');
+    expect(await of(p)).toBeUndefined();
+    const q = await kisi();
+    for (const d of (await program(q, 2)).days) await punch(q, d.day, '10:00', '18:00');
+    expect(await of(q)).toBeUndefined();
+  });
+
+  it('gelinmeyen gün söylenir, izinli hafta sayılmaz; giriş çıkış yapmayan kişi suçlanmaz', async () => {
+    const p = await kisi();
+    const { id, days } = await program(p);
+    await punch(p, addDays(days[0].day, -1), '09:00', '17:00');
+    await punch(p, addDays(days[3].day, 1), '09:00', '17:00');
+    expect(await of(p)).toMatchObject({ kind: 'ABSENT', weeks: 4, offWeeks: 4, suggest: null });
+    await k.db.query(`INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, status, created_at, updated_at) VALUES (gen_random_uuid(), $1, $2, 'ANNUAL', $3, $4, 'APPROVED', now(), now())`, [k.A.accountId, p.membershipId, days[1].day, days[2].day]);
+    expect(await of(p)).toBeUndefined();
+    await k.db.query(`DELETE FROM leave_requests WHERE membership_id = $1`, [p.membershipId]);
+    await k.api(k.A).patch(`/fixed-shifts/${id}`).send({ paused: true, expectedStart: '09:00', applyToUpcoming: true }).expect(200);
+    expect(await of(p)).toBeUndefined();
+
+    const hic = await kisi();
+    await program(hic);
+    expect(await of(hic)).toBeUndefined();
+  });
+
+  it('yöneticinin her hafta elle değiştirdiği saat de kanıttır', async () => {
+    const p = await kisi();
+    const { days } = await program(p);
+    for (const d of days) await k.db.query(`UPDATE shifts SET starts_at = $2, ends_at = $3 WHERE id = $1`, [d.shiftId, at(d.day, '12:00'), at(d.day, '20:00')]);
+    expect(await of(p)).toMatchObject({ kind: 'HOURS', offWeeks: 4, suggest: { start: '12:00', end: '20:00', minutesDelta: 0 } });
+  });
+
+  it('başka şubenin müdürü ve personel göremez, komşu hesap boş görür', async () => {
+    expect(await drift(mudur)).toEqual([]);
+    expect((await drift(k.A, { branchId: k.A.branchId })).length).toBeGreaterThan(0);
+    await k.api(await kisi()).get('/fixed-shifts/drift').expect(403);
+    expect((await k.api(k.B, k.B).get('/fixed-shifts/drift').expect(200)).body.items).toEqual([]);
+  });
+});

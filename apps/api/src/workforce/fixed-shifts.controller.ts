@@ -2,18 +2,29 @@ import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { FixedShiftDriftService } from './fixed-shift-drift.service';
 import { CreateFixedShiftDto, FixedShiftQueryDto, RemoveFixedShiftDto, UpdateFixedShiftDto } from './fixed-shifts.dto';
 import { FixedShiftsService } from './fixed-shifts.service';
 
 /** Kişinin sabit haftalık mesaisi ve programa bağlı görevleri. */
 @Controller('fixed-shifts')
 export class FixedShiftsController {
-  constructor(private readonly service: FixedShiftsService) {}
+  constructor(
+    private readonly service: FixedShiftsService,
+    private readonly driftService: FixedShiftDriftService,
+  ) {}
 
   @RequirePermission('SHIFT_VIEW')
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: FixedShiftQueryDto) {
     return this.service.list(access, q);
+  }
+
+  /** Son haftalarda gerçekle uyuşmayan program satırları. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Get('drift')
+  drift(@CurrentAccess() access: Access, @Query() q: FixedShiftQueryDto) {
+    return this.driftService.list(access, q);
   }
 
   @RequirePermission('SHIFT_MANAGE')

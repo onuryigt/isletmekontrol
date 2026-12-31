@@ -55,6 +55,7 @@ import { WEEKDAYS } from '../../../lib/purchasing';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { StationField } from '../ShiftPlanExtras';
+import { FixedShiftDrift } from './FixedShiftDrift';
 
 export interface FixedBranch {
   id: string;
@@ -130,6 +131,7 @@ export function FixedShiftsCard({ membershipId, branches, canWrite }: { membersh
           </Alert>
         )}
         <ErrorAlert error={pause.error} />
+        {canWrite && rows.length > 0 && can(access, 'ATTENDANCE_VIEW') && <FixedShiftDrift membershipId={membershipId} />}
         {rows.some((r) => !r.personActive) && <Alert severity="info">{t('Kişinin mesaisi kapalı olduğu için yeni vardiya yazılmıyor. Mesaisi açılınca program kaldığı yerden sürer.')}</Alert>}
         {rows.length > 0 && (
           <ResponsiveTable

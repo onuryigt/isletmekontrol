@@ -906,6 +906,7 @@ const sozluk: Record<string, string> = {
   "Sabit mesai bulunamadı.": "لم يتم العثور على الدوام الثابت.",
   "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "الدوام الثابت الذي ينشئ مهام يتطلب أيضًا صلاحية إسناد المهام في هذا الفرع.",
   "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "لدى {ad} دوام ثابت آخر في هذا اليوم وهذه الساعات.",
+  "Bu sabit mesainin saatleri bu arada değişmiş. Güncel saatlere bakıp yeniden deneyin.": "تغيّرت ساعات هذا الدوام الثابت في هذه الأثناء. راجعوا الساعات الحالية وحاولوا مرة أخرى.",
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "يجب أن ينشئ الدوام الثابت وردية أو مهمة: فعّل الوردية أو اكتب اسم المهمة.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "يمكن إضافة {adet} من صفوف الدوام الثابت كحد أقصى للشخص الواحد.",
   "{adet} yeni görev": "{adet} مهام جديدة",
