@@ -8,7 +8,7 @@ import { addDays } from '../common/clock';
 import { isoWeekday } from '../workforce/availability';
 import { answerLocale, say } from './say';
 
-export type PeriodKind = 'today' | 'yesterday' | 'week' | 'lastWeek' | 'month' | 'lastMonth' | 'year' | 'named' | 'days' | 'months';
+export type PeriodKind = 'today' | 'yesterday' | 'week' | 'lastWeek' | 'month' | 'lastMonth' | 'year' | 'named' | 'days' | 'months' | 'date' | 'weekday';
 
 export interface PeriodSpec {
   kind: PeriodKind;
@@ -17,6 +17,8 @@ export interface PeriodSpec {
   /** Ay adı verilmişse 1-12. */
   month?: number;
   year?: number;
+  /** Tek tarihte ayın günü, haftanın gününde 1 (pazartesi) - 7. */
+  day?: number;
 }
 
 export interface ParsedPeriod {
@@ -40,6 +42,10 @@ export interface Period extends DayRange {
 
 const MONTHS = ['ocak', 'subat', 'mart', 'nisan', 'mayis', 'haziran', 'temmuz', 'agustos', 'eylul', 'ekim', 'kasim', 'aralik'];
 const MONTH_LABEL = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const DAYS = ['pazartesi', 'sali', 'carsamba', 'persembe', 'cuma', 'cumartesi', 'pazar'];
+const DAY_LABEL = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+/** Uzun ad önce: "cumartesi" içinde "cuma" okunmaz. */
+const DAY = `(${[...DAYS].sort((a, b) => b.length - a.length).join('|')})`;
 const NUMBERS: Record<string, number> = {
   bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10, 'on bir': 11, 'on iki': 12, 'on dort': 14, 'on bes': 15, yirmi: 20, otuz: 30, altmis: 60, doksan: 90,
 };
@@ -64,7 +70,18 @@ type Rule = [RegExp, (m: RegExpMatchArray) => PeriodSpec | null];
 const NAMED = new RegExp(
   `\\b(?:(20\\d\\d) )?(${MONTHS.join('|')}|ocag|aralig)(?:${CASE})?(?: ${CASE})?(?: ay(?:i|in|inin|inda|indaki)?)?(?: (20\\d\\d)(?: (?:de|da|te|ta))?)?\\b`,
 );
+/** Yanındaki söz günü kıyasa ya da şube adına çeviriyorsa gün okunmaz ("12 Kasım'a göre", "29 Ekim şubesi"). */
+const NOT_DAY = '(?!(?: [ae]| y[ae])? (?:gore|nazaran|oranla|kiyasla|kadar|dek|oncesi|sube|isletme))';
+const DAY_SUFFIX = '(?: gun(?:u(?:n(?:un|ku|de(?:ki)?)?)?))';
 const RULES: Rule[] = [
+  [new RegExp(`(?<!\\d )\\b(\\d{1,2}) (${MONTHS.join('|')}|ocag|aralig)(?:${CASE})?(?: (20\\d\\d))?(?: ${CASE})?${DAY_SUFFIX}?\\b${NOT_DAY}`), (m) => {
+    const [day, month, year] = [Number(m[1]), monthOf(m[2]), m[3] ? Number(m[3]) : undefined];
+    // Yılsız 29 Şubat en yakın artık yıldadır.
+    return day >= 1 && day <= Number(monthEnd(2024, month).slice(8)) ? { kind: 'date', day, month, ...(year ? { year } : {}) } : null;
+  }],
+  // Yalnız geçmişteki tek gün: "cuma günleri", "her cuma", "bu cuma" okunmaz.
+  [new RegExp(`\\b(?:gecen|gectigimiz) ${DAY}(?:n?in|n?un|ki)?${DAY_SUFFIX}?\\b${NOT_DAY}`), (m) => ({ kind: 'weekday', day: DAYS.indexOf(m[1]) + 1 })],
+  [new RegExp(`(?<!\\b(?:her|bu|gelecek|onumuzdeki|son|ilk|ikinci|hafta) )\\b${DAY}${DAY_SUFFIX}\\b${NOT_DAY}`), (m) => ({ kind: 'weekday', day: DAYS.indexOf(m[1]) + 1 })],
   [new RegExp(`\\b(?:son )?${N} (gun|hafta)l[iu]k\\b`), (m) => days(count(m[1]) * (m[2] === 'gun' ? 1 : 7))],
   [/\bbugun(?:ku\w*|un)?\b/, () => ({ kind: 'today' })],
   [/\bdun(?:ku\w*|un)?\b/, () => ({ kind: 'yesterday' })],
@@ -83,10 +100,11 @@ const RULES: Rule[] = [
   [new RegExp(`${BARE}(?:yillik|senelik)\\b`), () => ({ kind: 'year' })],
   [NAMED, (m) => (m[1] && m[3] ? null : {
     kind: 'named',
-    month: m[2] === 'ocag' ? 1 : m[2] === 'aralig' ? 12 : MONTHS.indexOf(m[2]) + 1,
+    month: monthOf(m[2]),
     ...(m[1] ?? m[3] ? { year: Number(m[1] ?? m[3]) } : {}),
   })],
 ];
+const monthOf = (name: string) => (name === 'ocag' ? 1 : name === 'aralig' ? 12 : MONTHS.indexOf(name) + 1);
 const days = (n: number): PeriodSpec | null => (n >= 1 && n <= 366 ? { kind: 'days', n } : null);
 /** "Son bir ay" takvim ayının başı değil son 30 gündür; ayın ilk günü tek güne düşmez. */
 const months = (n: number): PeriodSpec | null => (n === 1 ? { kind: 'days', n: 30 } : n > 1 && n <= 12 ? { kind: 'months', n } : null);
@@ -117,7 +135,7 @@ const LEFTOVER = new RegExp(
 );
 /** Dönem olmayan sayı ve sözcükler: "ilk 5", "en yoğun 3 saat", "3 garson", "geçen süre", "son giderler". */
 const COUNT = `(?:\\d{1,2}|${NUMBER_WORDS})`;
-const NOT_SPAN = '(?! (?:gun|hafta|ay|yil|sene)\\w*)';
+const NOT_SPAN = `(?! (?:gun|hafta|ay|yil|sene|${MONTH_WORD})\\w*)`;
 const HARMLESS = new RegExp(
   `\\b(?:ilk|en (?:yogun|buyuk|yuksek|fazla|iyi)|en cok \\w+) ${COUNT}\\b${NOT_SPAN}|(?<!\\b${MONTH_WORD}\\w* )\\b${COUNT} (?=(?:garson|kasiyer|personel|kategori|urun|gider|masraf)\\w*)` +
     '|\\b(?:yogun|kalabalik|hareketli) gecen\\b|\\bgecen (?:sure|zaman|vakit)\\w*|\\bson (?=(?:gelir|gider|masraf|harcama)\\w*)',
@@ -131,7 +149,7 @@ const SAME = (text: string) =>
 /** "Geçtiğimiz ay", "önceki ay": geçen ay. Yanında "geçen ay" da varsa ondan öncekidir, okunmaz. */
 const LAST = /\b(?:gectigimiz|onceki) (hafta|ay)(?=(?:nin|ki\w*|da|yi|in|i)?\b)/g;
 
-const UNIT: Partial<Record<PeriodKind, string>> = { week: 'hafta', lastWeek: 'hafta', month: 'ay', lastMonth: 'ay', named: 'ay', year: 'yil', yesterday: 'gun', today: 'gun' };
+const UNIT: Partial<Record<PeriodKind, string>> = { week: 'hafta', lastWeek: 'hafta', month: 'ay', lastMonth: 'ay', named: 'ay', year: 'yil', yesterday: 'gun', today: 'gun', date: 'gun', weekday: 'gun' };
 
 export const parsePeriod = (normalized: string): ParsedPeriod | null => readPeriod(normalized)?.period ?? null;
 
@@ -187,6 +205,8 @@ export function resolvePeriod(spec: PeriodSpec, today: string): Period | null {
   const monday = addDays(today, 1 - isoWeekday(today));
   const runningMonth = (label: string) => make(label, monthStart(y, m), today, monthStart(y, m - 1), sameDay(y, m - 1, d));
   const fullMonth = (label: string, year: number, month: number) => make(label, monthStart(year, month), monthEnd(year, month), monthStart(year, month - 1), monthEnd(year, month - 1));
+  /** Tek gün bir hafta önceki aynı günle karşılaştırılır. */
+  const single = (day: string) => (day === today ? shifted('Bugün', day, day, 1) : shifted(DAY_LABEL[isoWeekday(day) - 1], day, day, 7));
   switch (spec.kind) {
     case 'today':
       return shifted('Bugün', today, today, 1);
@@ -215,6 +235,17 @@ export function resolvePeriod(spec: PeriodSpec, today: string): Period | null {
       const label = `${MONTH_LABEL[month - 1]} ${year}`;
       return year === y && month === m ? runningMonth(label) : fullMonth(label, year, month);
     }
+    case 'date': {
+      let year = spec.year ?? y;
+      const day = () => `${year}-${pad(spec.month!)}-${pad(spec.day!)}`;
+      const real = () => Number(monthEnd(year, spec.month!).slice(8)) >= spec.day!;
+      if (!spec.year) while (day() > today || !real()) year--;
+      return day() > today || !real() ? null : single(day());
+    }
+    case 'weekday': {
+      const back = (isoWeekday(today) - spec.day! + 7) % 7 || 7;
+      return single(addDays(today, -back));
+    }
   }
 }
 
@@ -236,6 +267,7 @@ export function periodLabel(p: Period): string {
   if (locale !== 'tr-TR' && / 20\d\d$/.test(p.label)) {
     return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${p.from}T00:00:00Z`));
   }
+  if (locale !== 'tr-TR' && DAY_LABEL.includes(p.label)) return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'long' }).format(new Date(`${p.from}T00:00:00Z`));
   return say(p.label);
 }
 

@@ -14,6 +14,7 @@ import request from 'supertest';
 import type { Access } from '../src/access/access';
 import { AccessService } from '../src/access/access.service';
 import { AiService } from '../src/ai/ai.service';
+import { rangeText } from '../src/ai/period';
 import { AI_PROVIDER, FakeAiProvider } from '../src/ai/provider';
 import { AiToolsService } from '../src/ai/tools';
 import { SalesDepthService } from '../src/sales/sales-depth.service';
@@ -148,6 +149,21 @@ describe('asistan ciro soruları', () => {
     const out = await run(tool, { text: q });
     expect(out.data).toMatchObject({ from, to, net: total, receipts: r.totals.receipts, currency: 'TRY', unit: 'minor', results: [{ currency: 'TRY', net: total, returns: r.totals.returns, previousNet: previous ?? 0 }] });
     expect(a.sources[0].path).toBe(`/panel/satis-raporlari/branches?from=${from}&to=${to}`);
+  });
+
+  it('tek gün ve haftanın günü kendi gününü okur, bir hafta önceki aynı günle kıyaslanır', async () => {
+    for (const [q, day, week] of [["5 Kasım'da ciro ne kadardı?", '2026-11-05', '2026-10-29'], ['Geçen cuma ciro', '2026-12-18', '2026-12-11'], ['Pazar günü ne kadar sattık', '2026-12-20', '2026-12-13']] as const) {
+      const a = await ask(q);
+      const net = (await panel(day, day)).totals.net;
+      expect([q, a.intent]).toEqual([q, 'revenue_period']);
+      expect(a.content).toContain(rangeText({ from: day, to: day }));
+      if (net) expect(a.content).toContain(tl(net));
+      else expect(a.content).toMatch(/satış yok/);
+      expect(a.content).toContain(rangeText({ from: week, to: week }));
+    }
+    expect((await ask("5 Kasım'da ciro ne kadardı?")).content).toContain('Perşembe (5 Kasım 2026)');
+    const today = await ask('23 Aralık ciro');
+    expect(today.content).toContain('Bugün (23 Aralık 2026)');
   });
 
   it('şube şube sorulunca her şubenin satırı gelir; adı yazılan şube yalnız kendisidir', async () => {

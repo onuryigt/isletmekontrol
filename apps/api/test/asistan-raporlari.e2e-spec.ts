@@ -431,14 +431,19 @@ describe('asistan rapor yanıtları', () => {
   });
 
   it('okunamayan dönem için başka dönemin rakamı verilmez', async () => {
-    for (const text of ['Geçen yıl kategori cirosu', '15 Aralık garson satışları', 'Hafta sonu en yoğun saat']) {
+    for (const text of ['Geçen yıl kategori cirosu', '15-18 Aralık garson satışları', 'Hafta sonu en yoğun saat']) {
       const res = await api().post('/ai/ask').send({ text }).expect(200);
       expect(REPORTS.map((t) => t.key)).not.toContain(res.body.messages[1].intent);
       expect(res.body.messages[1].table ?? null).toBeNull();
     }
-    const a = await ask({ tool: 'sales_by_category', text: '15 Aralık kategori cirosu' });
+    const a = await ask({ tool: 'sales_by_category', text: '15-18 Aralık kategori cirosu' });
     expect(a.content).toContain('dönemi okuyamadım');
     expect(a.table ?? null).toBeNull();
+    // Bugünün tarihi yazılınca da bitmemiş gün kıyaslanmaz.
+    for (const [tool, text] of [['net_profit', 'net kâr'], ['profit_why', 'kâr neden düştü'], ['branch_change', 'şube ciroları nasıl değişti']]) {
+      const [today, same] = [await ask({ tool, text: `21 Aralık ${text}` }), await ask({ tool, text: `Bugün ${text}` })];
+      expect([tool, today.content]).toEqual([tool, same.content]);
+    }
   });
 
   it('dar kapsamlı kişi yalnız asistan izni olan şubeyi görür; ücret izni yoksa marj verilmez', async () => {

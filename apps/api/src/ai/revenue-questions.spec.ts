@@ -35,7 +35,7 @@ describe('ciro soruları', () => {
 
   it('okunamayan ya da birden çok dönem toplam almaz', () => {
     none([
-      'Geçen yıl ciro', 'Pazartesi cirosu', 'hafta sonu ne kadar sattık', '15 Mart cirosu', 'evvelsi gün ciro', 'önceki gün ciro', 'bu ay ve geçen ay ciro', 'mart ve nisan cirosu', 'dün akşamki ciro', 'öğlene kadar ciro', 'yarınki ciro', 'ay ay ciro', 'bu ay günlük ciro',
+      'Geçen yıl ciro', 'Pazartesi cirosu', 'hafta sonu ne kadar sattık', 'evvelsi gün ciro', 'önceki gün ciro', 'bu ay ve geçen ay ciro', 'mart ve nisan cirosu', 'dün akşamki ciro', 'öğlene kadar ciro', 'yarınki ciro', 'ay ay ciro', 'bu ay günlük ciro',
       'şimdiye kadar ne kadar sattık', 'ramazanda ciro', 'son yıllarda ciro', 'marttan bu yana ciro', 'bugün ciro düne göre nasıl', 'bugün ciro geçen aya göre', '2025 cirosu', 'ayın ilk haftası ciro', 'geçen dönem ciro',
     ]);
   });
