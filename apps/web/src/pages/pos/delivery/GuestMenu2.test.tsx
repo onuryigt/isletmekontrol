@@ -56,8 +56,26 @@ it('paketin yanında içindekilerin tek tek alınsa tutarı üstü çizili ve mi
   expect(card).toHaveTextContent('Bought separately');
 });
 
+it('arama açıklamaya da bakar; yazım hatasında benzerini, hiç yoksa bulunamadığını misafirin dilinde söyler', () => {
+  const items = [{ ...menu.items[0], id: 'sote', name: 'Et Sote', names: { en: 'Beef sauté' }, description: 'Mantar ve biber' }, { ...menu.items[0], id: 'kunefe', name: 'Künefe', description: '' }];
+  render(<GuestMenu menu={{ ...menu, items } as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  const type = (value: string) => fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+  const shown = () => ['Et Sote', 'Künefe'].filter((name) => screen.queryByRole('heading', { name }));
+  type('mantar');
+  expect(shown()).toEqual(['Et Sote']);
+  expect(screen.queryByText('Tam eşleşme yok, benzerleri gösteriliyor.')).toBeNull();
+  type('kunfe');
+  expect(shown()).toEqual(['Künefe']);
+  expect(screen.getByText('Tam eşleşme yok, benzerleri gösteriliyor.')).toHaveAttribute('role', 'status');
+  type('hamburger');
+  expect(shown()).toEqual([]);
+  expect(screen.getByText('Aradığınız ürün menüde bulunamadı.')).toHaveAttribute('role', 'status');
+  fireEvent.change(screen.getByLabelText('Menü dili'), { target: { value: 'en' } });
+  expect(screen.getByText('We could not find that on the menu.')).toBeInTheDocument();
+});
+
 it('kategori yolu yoksa eski düz liste', () => {
-  const sections = menuSections([{ category: 'A' }, { category: 'B' }], () => '', '');
+  const sections = menuSections([{ category: 'A' }, { category: 'B' }]);
   expect(sections).toEqual([{ path: '', items: [{ category: 'A' }, { category: 'B' }] }]);
 });
 
