@@ -46,6 +46,9 @@ describe('izin onayında boşalan vardiyalar', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(sent(api)).toEqual([{ decision: 'APPROVED', cover: [{ shiftId: 's1', membershipId: 'm-3' }] }]);
+    // Sonuçlanan talebin etkisi yeniden sorulmaz: sunucu "zaten sonuçlanmış" derdi.
+    const calls = api.calls.map((c) => `${c.method} ${c.path}`);
+    expect(calls.slice(calls.lastIndexOf('POST /leaves/p1/decide')).filter((c) => c.includes('/impact'))).toEqual([]);
   });
 
   it('uyarısı olan kişi seçilince uyarı görünür ve onay olarak gider', async () => {

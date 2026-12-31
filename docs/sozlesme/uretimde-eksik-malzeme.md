@@ -1,6 +1,6 @@
 # Üretimde malzeme yetmezse
 
-Yeni uç yok. `GET /production/recipes/:id/requirement` ve `GET /production/work-orders/:id/preview` yanıtına `shortage`, satırlara `blocked` eklendi. Karantinadaki ve geri çağrılan parti (`blocked`) `available` içinde değildir; eksik buna göre hesaplanır, çünkü üretim kaydı o partiyi kullanamaz. Malzeme yetiyorsa `null`. Yalnız okur, göç yok.
+Yeni uç yok. `GET /production/recipes/:id/requirement` ve `GET /production/work-orders/:id/preview` yanıtına `shortage`, satırlara `blocked` eklendi. Karantinadaki ve geri çağrılan parti (`blocked`) `available` içinde değildir; eksik buna göre hesaplanır, çünkü üretim kaydı o partiyi kullanamaz. Kural kayıttakiyle aynıdır: parti takibi kapalı ürün etkilenmez, temiz partilerin yettiği kadarı her zaman kullanılır. `lotBlocked`: eksikken engelli partisi var; stok düzeltme yetkisi olan da kaydedemez (`409 LOT_BLOCKED`). Malzeme yetiyorsa `null`. Yalnız okur, göç yok.
 
 | Alan | Anlamı |
 |---|---|

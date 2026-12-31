@@ -70,7 +70,7 @@ function Result({ e }: { e: PriceEffectResult }) {
       {e.count > e.items.length && <Typography variant="body2" color="text.secondary">{t('Etkisi en büyük {n} ürün yazıldı.', { n: e.items.length })}</Typography>}
       {older.length > 0 && <Typography variant="body2" color="text.secondary">{t('{urunler}: daha yeni tarihli bir alış var, bu giriş ürünün maliyetini değiştirmez.', { urunler: older.map((m) => m.name).join(', ') })}</Typography>}
       {!!e.first?.length && e.materials.length > 0 && <Typography variant="body2" color="text.secondary">{t('{urunler}: ilk alış, kıyaslanacak fiyat yok.', { urunler: e.first.join(', ') })}</Typography>}
-      {e.unknown > 0 && <Typography variant="body2" color="text.secondary">{t('{n} ürünün maliyeti ya da satış fiyatı eksik, hesaplanamadı.', { n: e.unknown })}</Typography>}
+      {e.unknown > 0 && <Typography variant="body2" color="text.secondary">{t('{n} ürünün maliyeti, satış fiyatı ya da KDV oranı eksik, hesaplanamadı.', { n: e.unknown })}</Typography>}
     </Stack>
   );
 }

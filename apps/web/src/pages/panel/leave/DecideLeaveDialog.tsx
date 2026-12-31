@@ -12,6 +12,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ApiError } from '../../../api/client';
@@ -28,15 +29,19 @@ import { t } from '../../../i18n';
 export type Deciding = { leave: Leave; decision: 'APPROVED' | 'REJECTED' };
 type Decided = { keptShifts?: { id: string }[] };
 
+/** Etki yenilenmez, silinir: sonuçlanmış talep için sunucu "zaten sonuçlanmış" der. */
+const DECIDED_KEYS = LEAVE_KEYS.filter((k) => k !== 'leave-impact');
+
 /** İzin kararı. Onayda boşalan vardiyalar görünür; yerine seçilen kişi onayla birlikte yazılır. */
 export function DecideLeaveDialog({ deciding, onClose, onDone }: { deciding: Deciding; onClose(): void; onDone(kept: number): void }) {
   const { leave, decision } = deciding;
   const approve = decision === 'APPROVED';
   const [note, setNote] = useState('');
   const [picks, setPicks] = useState<Record<string, string>>({});
+  const qc = useQueryClient();
+  const decide = useAccountMutation((api, body: object) => api.post<Decided>(`/leaves/${leave.id}/decide`, body), DECIDED_KEYS);
   // Yetenek bayrağı: eski sunucuda uç yoksa pencere bugünkü gibi çalışır.
   const impact = useLeaveImpact(leave.id, approve && !!leave.shiftConflicts, picks);
-  const decide = useAccountMutation((api, body: object) => api.post<Decided>(`/leaves/${leave.id}/decide`, body), LEAVE_KEYS);
   const needsReason = !approve && !!leave.rejectReasonRequired;
   const warned = shiftWarningConflict(decide.error);
   const chosen = Object.values(picks).some(Boolean);
@@ -51,7 +56,7 @@ export function DecideLeaveDialog({ deciding, onClose, onDone }: { deciding: Dec
     const seen = (warned && decide.error instanceof ApiError && (decide.error.details as { warningKey?: string } | null)?.warningKey) || impact.data?.warningKey;
     decide.mutate(
       { decision, note: note.trim() || undefined, ...(cover.length ? { cover, ...(seen ? { warningKey: seen } : {}) } : {}) },
-      { onSuccess: (r) => { onDone(approve ? (r?.keptShifts?.length ?? 0) : 0); onClose(); } },
+      { onSuccess: (r) => { qc.removeQueries({ queryKey: ['leave-impact'] }); onDone(approve ? (r?.keptShifts?.length ?? 0) : 0); onClose(); } },
     );
   };
 
