@@ -12,6 +12,7 @@ import { useDs } from '../../design/ds';
 import type { BarcodeCandidate } from '../../lib/pos';
 import { fmtMoney } from '../../lib/format';
 import { useItemCurrency } from './itemCurrency';
+import { useLanguage } from './terminalLanguage';
 
 export interface BarcodeChoice {
   code: string;
@@ -28,6 +29,7 @@ export function barcodeCandidatesOf(details: unknown): BarcodeCandidate[] {
 }
 
 export function BarcodeChoiceDialog({ choice, onPick, onClose }: { choice: BarcodeChoice; onPick(c: BarcodeCandidate): void; onClose(): void }) {
+  const { t: tr } = useLanguage();
   const currency = useItemCurrency();
   const ds = useDs();
   const theme = useTheme();
@@ -60,13 +62,15 @@ export function BarcodeChoiceDialog({ choice, onPick, onClose }: { choice: Barco
 
   return (
     <Dialog open onClose={onClose} aria-labelledby={titleId} aria-describedby={hintId} fullScreen={fullScreen} fullWidth maxWidth="xs" onKeyDown={onKey}>
-      <DialogTitle id={titleId}>Hangi ürün?</DialogTitle>
+      <DialogTitle id={titleId}>{tr('Hangi ürün?', 'Which item?')}</DialogTitle>
       <DialogContent>
         <Typography id={hintId} variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {choice.code} barkodu {list.length} üründe tanımlı. Seçtiğiniz ürün {list[0]?.portionName ? `"${list[0].portionName}" boyuyla ` : ''}
-          {choice.quantity ? `${choice.quantity} adet ` : ''}eklenir. Enter ilk ürünü ekler.
+          {tr('{code} barkodu {n} üründe tanımlı.', 'Barcode {code} is set on {n} items.', { code: choice.code, n: list.length })}{' '}
+          {list[0]?.portionName ? `${tr('Seçilen boy: {portion}.', 'Portion: {portion}.', { portion: list[0].portionName })} ` : ''}
+          {choice.quantity ? `${tr('Eklenecek adet: {n}.', 'Quantity to add: {n}.', { n: choice.quantity })} ` : ''}
+          {tr('Enter ilk ürünü ekler.', 'Enter adds the first item.')}
         </Typography>
-        <Box component="ul" aria-label="Barkodun ürünleri" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1 }}>
+        <Box component="ul" aria-label={tr('Barkodun ürünleri', 'Items with this barcode')} sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1 }}>
           {list.map((c, i) => (
             <li key={c.menuItemId}>
               <Box
@@ -120,7 +124,7 @@ export function BarcodeChoiceDialog({ choice, onPick, onClose }: { choice: Barco
       </DialogContent>
       <DialogActions sx={{ pb: 'max(8px, env(safe-area-inset-bottom))' }}>
         <Button onClick={onClose} sx={{ minHeight: 48 }}>
-          Vazgeç
+          {tr('Vazgeç', 'Cancel')}
         </Button>
       </DialogActions>
     </Dialog>

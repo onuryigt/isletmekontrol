@@ -15,6 +15,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import { useItemCurrency } from './itemCurrency';
+import { reasonLabel } from './reasonLabel';
 import { useLanguage } from './terminalLanguage';
 import type { PosSettingsValues } from '../../lib/posFloor';
 import { coveredByTicketNote, errorCode, noteRequired, opsErrorText, type OpsReason, reasonError, type ReasonKind } from '../../lib/posTicketOps';
@@ -130,7 +131,7 @@ export function ReasonDialog({
         setForceNote((s) => new Set(s).add(kind));
         if (!touchKeyboardDevice()) setTimeout(() => noteRef.current?.focus(), 0);
       }
-      setError(opsErrorText(err));
+      setError(opsErrorText(err, tr));
     } finally {
       setBusy(false);
     }
@@ -219,7 +220,7 @@ export function ReasonDialog({
                       }}
                       sx={{ minHeight: 44, px: 2, borderRadius: '22px', fontWeight: 600, fontSize: 15, border: `2px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface, color: on ? ds.accent : ds.ink, ...ring }}
                     >
-                      {o.name}
+                      {reasonLabel(o.name, tr)}
                     </ButtonBase>
                   );
                 })}

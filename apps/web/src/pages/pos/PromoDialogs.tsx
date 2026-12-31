@@ -133,7 +133,7 @@ export function PromoDialog({
       const response = await loadRef.current();
       if (id === request.current) setData(response);
     } catch (err) {
-      if (id === request.current) setLoadError(opsErrorText(err));
+      if (id === request.current) setLoadError(opsErrorText(err, t));
     } finally {
       if (id === request.current) setLoading(false);
     }
@@ -166,7 +166,7 @@ export function PromoDialog({
         await reload();
       }
     } catch (err) {
-      if (started === customerScope.current) onError(opsErrorText(err));
+      if (started === customerScope.current) onError(opsErrorText(err, t));
     } finally {
       sending.current = false;
       setBusyId(null);
@@ -371,7 +371,7 @@ export function CampaignChoiceDialog({
     try {
       await onPick(p);
     } catch (err) {
-      setError(opsErrorText(err));
+      setError(opsErrorText(err, t));
     } finally {
       setBusy(null);
     }

@@ -13,6 +13,7 @@ import { Alert, Box, Button, ButtonBase, Checkbox, Dialog, DialogActions, Dialog
 import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
 
 import { categoryIndex, categoryPreview, type DiscountMenu } from './categoryDiscount';
+import { reasonLabel } from './reasonLabel';
 import { localize, useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -101,7 +102,7 @@ function ReasonChips({ id, label, options, value, onChange, optional }: { id: st
               onClick={() => onChange(on ? null : o.name)}
               sx={{ minHeight: 44, px: 2, borderRadius: '22px', fontWeight: 600, fontSize: 15, border: `2px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface, color: on ? ds.accent : ds.ink, ...ring }}
             >
-              {o.name}
+              {reasonLabel(o.name, t)}
             </ButtonBase>
           );
         })}
@@ -237,7 +238,7 @@ export function DiscountDialog({
         setForceNote(true);
         if (!touchKeyboardDevice()) setTimeout(() => noteRef.current?.focus(), 0);
       }
-      setError(opsErrorText(err));
+      setError(opsErrorText(err, t));
     } finally {
       setBusy(false);
     }
@@ -605,7 +606,7 @@ export function PriceDialog({
         setForceNote(true);
         if (!touchKeyboardDevice()) setTimeout(() => noteRef.current?.focus(), 0);
       }
-      setError(opsErrorText(err));
+      setError(opsErrorText(err, t));
     } finally {
       setBusy(false);
     }

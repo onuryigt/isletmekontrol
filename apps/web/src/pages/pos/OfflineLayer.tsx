@@ -8,7 +8,6 @@ import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useId, useLayoutEffect, useState } from 'react';
 
-import { errorText } from '../../components/common';
 import { FONT_DISPLAY } from '../../design/tokens';
 import type { StaffSession } from '../../lib/pos';
 import { ConflictDialog } from './ConflictDialog';
@@ -17,6 +16,7 @@ import { useOffline } from './offline/OfflineContext';
 import { usePosBarHeight } from './usePosBarHeight';
 import { pinErrorText } from './PinScreen';
 import { useLanguage } from './terminalLanguage';
+import { posPhrase } from '../../lib/posPhrases';
 import { fillWords } from './terminalWords';
 
 type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' | 'panel'; sticky?: true; words?: { tr: string; en: string; vars: Record<string, string> } };
@@ -48,7 +48,7 @@ export function OfflineLayer({ login, staff, locked = false }: { locked?: boolea
           setToasts((t) => [...t.filter((x) => !isConn(x)), next]);
         } else if (e.type === 'conflict')
           // Çakışma öne alınır ve kişi kapatana kadar durur.
-          setToasts((t) => [{ key: ++toastSeq, severity: 'error', text: `Çakışma: ${rt.ticketName(e.entry.ticketId)} için kuyruktaki işlem uygulanamadı.`, action: 'conflicts' }, ...t.filter((x) => x.action !== 'conflicts')]);
+          setToasts((t) => [{ key: ++toastSeq, severity: 'error', text: `Çakışma: ${rt.ticketName(e.entry.ticketId)} için kuyruktaki işlem uygulanamadı.`, words: { tr: 'Çakışma: {ticket} için kuyruktaki işlem uygulanamadı.', en: 'Conflict: a queued operation for {ticket} could not be applied.', vars: { ticket: rt.ticketName(e.entry.ticketId) } }, action: 'conflicts' }, ...t.filter((x) => x.action !== 'conflicts')]);
         else if (e.type === 'auth' && e.membershipId) askAuth(e.membershipId);
       }),
     [rt, askAuth],
@@ -61,6 +61,7 @@ export function OfflineLayer({ login, staff, locked = false }: { locked?: boolea
     const notice: Toast | null = ids.length ? {
       key: ++toastSeq, severity: 'warning', action: 'panel',
       text: `Kesikte eklenen ürünler mutfağa gönderilmedi (${ids.map(id => rt.ticketName(id)).join(', ')}).`,
+      words: { tr: 'Kesikte eklenen ürünler mutfağa gönderilmedi ({tickets}).', en: 'Items added offline were not sent to the kitchen ({tickets}).', vars: { tickets: ids.map(id => rt.ticketName(id)).join(', ') } },
     } : null;
     setToasts(queue => {
       const other = queue.filter(item => item.action !== 'panel');
@@ -87,12 +88,12 @@ export function OfflineLayer({ login, staff, locked = false }: { locked?: boolea
             role="status"
             action={
               <Button color="inherit" variant="outlined" size="small" onClick={() => rt.setTestMode(false)} sx={{ minHeight: 40, fontWeight: 700 }}>
-                Denemeyi bitir
+                {tr('Denemeyi bitir', 'End test')}
               </Button>
             }
             sx={{ alignItems: 'center', fontSize: 15, py: 0.25, boxShadow: 3 }}
           >
-            Çevrimdışı deneme kipi — istekler yapay olarak kesiliyor
+            {tr('Çevrimdışı deneme kipi: istekler yapay olarak kesiliyor.', 'Offline test mode: requests are blocked on purpose.')}
           </Alert>
         </Box>
       )}
@@ -127,7 +128,7 @@ export function OfflineLayer({ login, staff, locked = false }: { locked?: boolea
                   }}
                   sx={{ minHeight: 40, fontWeight: 700 }}
                 >
-                  Mutfağa gönder…
+                  {tr('Mutfağa gönder…', 'Send to kitchen…')}
                 </Button>
               ) : toast.action === 'conflicts' ? (
                 <Button
@@ -140,12 +141,12 @@ export function OfflineLayer({ login, staff, locked = false }: { locked?: boolea
                   }}
                   sx={{ minHeight: 40, fontWeight: 700 }}
                 >
-                  Çakışmayı aç
+                  {tr('Çakışmayı aç', 'Open conflict')}
                 </Button>
               ) : undefined
             }
           >
-            {toast.words ? fillWords(tr(toast.words.tr, toast.words.en), toast.words.vars) : toast.text}
+            {toast.words ? fillWords(tr(toast.words.tr, toast.words.en), Object.fromEntries(Object.entries(toast.words.vars).map(([k, v]) => [k, posPhrase(v, tr)]))) : posPhrase(toast.text, tr)}
           </Alert>
         ) : undefined}
       </Snackbar>
@@ -165,6 +166,7 @@ export function OfflineLayer({ login, staff, locked = false }: { locked?: boolea
 /** Kuyruktaki işlemleri göndermek için o personelin PIN'i (çevrimiçi giriş). */
 function QueueAuthDialog({ staff, login, onClose }: { staff: { membershipId: string; staffName: string; count: number }; login(membershipId: string, pin: string): Promise<StaffSession>; onClose(): void }) {
   const off = useOffline();
+  const { t: tr } = useLanguage();
   const titleId = useId();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -174,7 +176,7 @@ function QueueAuthDialog({ staff, login, onClose }: { staff: { membershipId: str
     e?.preventDefault();
     if (busy || pin.length < 4) return;
     if (off.offline) {
-      setError('İnternet gerekli: kuyruk bağlantı gelince bu PIN ile gönderilir.');
+      setError(tr('İnternet gerekli: kuyruk bağlantı gelince bu PIN ile gönderilir.', 'Internet required: the queue is sent with this PIN when the connection is back.'));
       return;
     }
     setBusy(true);
@@ -185,7 +187,7 @@ function QueueAuthDialog({ staff, login, onClose }: { staff: { membershipId: str
       onClose();
     } catch (err) {
       setPin('');
-      setError(pinErrorText(err) || errorText(err));
+      setError(posPhrase(pinErrorText(err, tr), tr));
     } finally {
       setBusy(false);
     }
@@ -195,16 +197,16 @@ function QueueAuthDialog({ staff, login, onClose }: { staff: { membershipId: str
     <Dialog open onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="xs">
       <Box component="form" onSubmit={submit} noValidate>
         <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-          {staff.staffName}: PIN gerekli
+          {staff.staffName}: {tr('PIN gerekli', 'PIN required')}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 2 }}>
-            Kuyrukta {staff.staffName} adına {staff.count ? `${staff.count} ` : ''}işlem var; oturumu düştüğü için gönderilemiyor. {staff.staffName} PIN'ini girince işlemler sırayla gönderilir. İşlemler bu arada silinmez.
+            {staff.count ? `${tr('{n} işlem', '{n} operations', { n: staff.count })} · ` : ''}{tr('{name} adına bekleyen işlemler, oturumu düştüğü için gönderilemiyor. {name} PIN girince sırayla gönderilir. İşlemler bu arada silinmez.', 'Operations of {name} cannot be sent because the session ended. When {name} enters the PIN, they are sent in order. Nothing is deleted in the meantime.', { name: staff.staffName })}
           </Typography>
           <TextField
             autoFocus={!touchKeyboardDevice()}
             fullWidth
-            label={`${staff.staffName} PIN`}
+            label={`${staff.staffName} ${tr('PIN', 'PIN')}`}
             type="password"
             value={pin}
             onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -218,10 +220,10 @@ function QueueAuthDialog({ staff, login, onClose }: { staff: { membershipId: str
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} sx={{ minHeight: 48 }}>
-            Sonra
+            {tr('Sonra', 'Later')}
           </Button>
           <Button type="submit" variant="contained" disabled={busy || pin.length < 4} sx={{ minHeight: 48 }}>
-            Gönder
+            {tr('Gönder', 'Send')}
           </Button>
         </DialogActions>
       </Box>

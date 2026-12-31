@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { NOTE_MAX } from '../../lib/posOptions';
 import { fmtMoney } from '../../lib/format';
 import { useItemCurrency } from './itemCurrency';
@@ -44,7 +45,7 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
     try {
       await onSubmit({ type: 'ADD_ITEM', customItem: { name: clean, price: amount, taxRateBp: vat }, quantity, note: note.trim() || null });
     } catch (err) {
-      setRejection(errorText(err));
+      setRejection(posPhrase(errorText(err), t));
     } finally {
       sending.current = false;
       setBusy(false);

@@ -2,8 +2,10 @@
 import { Box } from '@mui/material';
 
 import { useDs } from '../../design/ds';
+import { useLanguage } from './terminalLanguage';
 
 export function QueuedBadge() {
   const ds = useDs();
-  return <Box component="span" title="Bağlantı gelince gönderilecek" sx={{ display: 'block', fontSize: 15, fontWeight: 600, color: ds.ink }}>Kuyrukta</Box>;
+  const { t: tr } = useLanguage();
+  return <Box component="span" title={tr('Bağlantı gelince gönderilecek', 'It is sent when the connection is back')} sx={{ display: 'block', fontSize: 15, fontWeight: 600, color: ds.ink }}>{tr('Kuyrukta', 'Queued')}</Box>;
 }

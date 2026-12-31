@@ -2,6 +2,7 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divid
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
+import { posPhrase } from '../../../lib/posPhrases';
 import { RegisterTextField } from '../RegisterTextField';
 import { newOpId, type GiftEntry, type GiftView, type PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
@@ -55,7 +56,7 @@ export function GiftDesk({ api, terminal, cashier, currency, onFatal, close }: P
       if (active.current && !onFatal(e)) {
         reset();
         show(undefined); setSession(''); setPending(null);
-        fail(e instanceof ApiError && e.status >= 400 && e.status < 500 && !pending ? e.message : unknown);
+        fail(e instanceof ApiError && e.status >= 400 && e.status < 500 && !pending ? posPhrase(e.message, t) : unknown);
       }
     } finally {
       locked.current = false;

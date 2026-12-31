@@ -4,10 +4,12 @@
  * eşlemesi. Kurallar sunucudaki pos/split.ts ve tickets.service ile aynıdır;
  * ekran yalnız önizler, karar her zaman sunucunundur. Tutarlar kuruştur.
  */
+import { PAY_ERROR_ENGLISH } from '../../../lib/opsErrorEnglish';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import type { PaymentStatus, PayMode, SalePackage, Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { isExternalCard } from '../../../lib/posPaymentMethod';
+import { posPhrase } from '../../../lib/posPhrases';
 import { methodKeys } from '../../../lib/posD1a';
 import { DEFAULT_SETTINGS, type PosSettingsValues } from '../../../lib/posFloor';
 import { errorCode, opsErrorText, type TerminalOps } from '../../../lib/posTicketOps';
@@ -338,7 +340,8 @@ export interface MethodState {
  * yalnız cari açıkken, Sadakat yalnız müşterili adisyonda. Sadakatli
  * adisyonda loyaltyAllowed=false yöntem pasif ve nedeni yazar.
  */
-export function methodStates(methods: readonly Method[], o: { can: PayCan; hasCustomer: boolean; loyaltyTicket: boolean }): MethodState[] {
+export function methodStates(methods: readonly Method[], o: { can: PayCan; hasCustomer: boolean; loyaltyTicket: boolean; tr?: (text: string, english: string) => string }): MethodState[] {
+  const tr = o.tr ?? ((text: string) => text);
   const out: MethodState[] = [];
   for (const m of methods) {
     if (m.kind === 'UNPAID' && !o.can.unpaid) continue;
@@ -346,8 +349,8 @@ export function methodStates(methods: readonly Method[], o: { can: PayCan; hasCu
     if (m.kind === 'LOYALTY' && !o.hasCustomer) continue;
     let disabled: string | null = null;
     if (isExternalCard(m) && m.allowCloseWithoutIntegration === false)
-      disabled = 'Cihaz onayı zorunlu. Bağlı ödeme cihazı yok.';
-    if (o.loyaltyTicket && m.loyaltyAllowed === false && m.kind !== 'LOYALTY') disabled = 'Sadakat müşterili adisyonda bu yöntem kullanılamaz.';
+      disabled = tr('Cihaz onayı zorunlu. Bağlı ödeme cihazı yok.', 'Device approval is required. No payment device is connected.');
+    if (o.loyaltyTicket && m.loyaltyAllowed === false && m.kind !== 'LOYALTY') disabled = tr('Sadakat müşterili adisyonda bu yöntem kullanılamaz.', 'This method cannot be used on a ticket with a loyalty customer.');
     out.push({ method: m, disabled });
   }
   return out;
@@ -397,14 +400,14 @@ export const statusText = (status: PaymentStatus, t: (tr: string, en: string) =>
 }[status]);
 
 /** Açık adisyonda iade edilen paranın nereden çıkacağı (tek cümle). */
-export function returnHint(p: Pick<TicketPayment, 'kind' | 'source' | 'tip' | 'provider'>): string {
-  const where = p.kind === 'CASH' ? 'Para açık kasadan çıkar.'
-    : p.kind === 'ACCOUNT' && p.provider === 'GIFT_CARD' ? 'Tutar hediye kartına geri yüklenir.'
-    : p.kind === 'ACCOUNT' ? 'Tutar cari hesaptan geri alınır.'
-    : ['UNPAID', 'STAFF_POINTS', 'LOYALTY'].includes(p.kind) ? 'Kasadan para çıkmaz.'
-    : p.source === 'TERMINAL' || p.source === 'QR' ? 'İade ödeme cihazından yapılır.'
-    : 'İadeyi ödeme cihazından da yapın.';
-  return `${where} Sayılmış kasa değişmez.${p.tip ? ' Bahşiş iade edilmez.' : ''}`;
+export function returnHint(p: Pick<TicketPayment, 'kind' | 'source' | 'tip' | 'provider'>, tr: (text: string, english: string) => string): string {
+  const where = p.kind === 'CASH' ? tr('Para açık kasadan çıkar.', 'The money comes out of the open till.')
+    : p.kind === 'ACCOUNT' && p.provider === 'GIFT_CARD' ? tr('Tutar hediye kartına geri yüklenir.', 'The amount goes back to the gift card.')
+    : p.kind === 'ACCOUNT' ? tr('Tutar cari hesaptan geri alınır.', 'The amount is taken off the account.')
+    : ['UNPAID', 'STAFF_POINTS', 'LOYALTY'].includes(p.kind) ? tr('Kasadan para çıkmaz.', 'No money leaves the till.')
+    : p.source === 'TERMINAL' || p.source === 'QR' ? tr('İade ödeme cihazından yapılır.', 'The refund is made on the payment device.')
+    : tr('İadeyi ödeme cihazından da yapın.', 'Make the refund on the payment device too.');
+  return `${where} ${tr('Sayılmış kasa değişmez.', 'A till that was already counted does not change.')}${p.tip ? ` ${tr('Bahşiş iade edilmez.', 'The tip is not refunded.')}` : ''}`;
 }
 
 export const MODE_LABEL: Record<PayMode, string> = { FULL: 'Tam', AMOUNT: 'Kısmi', ITEMS: 'Kalem', SPLIT: 'Bölme' };
@@ -438,21 +441,26 @@ const PAY_ERRORS: Record<string, string> = {
 };
 
 /** Ödeme hatasının Türkçe metni: sunucunun mesajı önceliklidir (ACCOUNT_LIMIT, STAFF_POINTS_SHORT gibi ayrıntı taşır). */
-export function payErrorText(err: unknown, t?: (tr: string, en: string) => string): string {
+export function payErrorText(err: unknown, t?: (tr: string, en: string, vars?: Record<string, string | number>) => string): string {
+  const text = payErrorBase(err, t);
+  return t ? posPhrase(text, t) : text;
+}
+
+function payErrorBase(err: unknown, t?: (tr: string, en: string, vars?: Record<string, string | number>) => string): string {
   // Kasa dilinde karşılığı olan metin (`details.words`: Türkçe ve İngilizce kalıp).
   const words = err instanceof ApiError ? (err.details as { words?: { tr: string; en: string; vars: Record<string, string> } } | undefined)?.words : undefined;
   if (t && words) return fillWords(t(words.tr, words.en), words.vars);
   // Network status 0 normally suggests retry. An uncertain payment must never do that.
   if (err instanceof ApiError && ['POS_PAY_UNKNOWN', 'POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'].includes(err.code ?? '')) return err.message;
   const code = errorCode(err);
-  if (err instanceof ApiError && code === 'POS_DRAFT_LINES') return err.message || 'Kaydedilmemiş kalem var: önce kaydedin.';
-  if (err instanceof ApiError && err.message && err.status >= 400 && err.status < 500 && code && !PAY_ERRORS[code]) return opsErrorText(err);
+  if (err instanceof ApiError && code === 'POS_DRAFT_LINES') return err.message || (t ? t('Kaydedilmemiş kalem var: önce kaydedin.', 'There are unsaved items: save them first.') : 'Kaydedilmemiş kalem var: önce kaydedin.');
+  if (err instanceof ApiError && err.message && err.status >= 400 && err.status < 500 && code && !PAY_ERRORS[code]) return opsErrorText(err, t);
   if (code && PAY_ERRORS[code]) {
     // Sunucu ayrıntılı mesaj verdiyse (kalan limit, eksik puan) onu göster.
     const msg = err instanceof ApiError ? err.message : '';
-    return msg && msg !== 'Bilgileri kontrol edin.' && code !== 'TICKET_CLOSED' ? msg : PAY_ERRORS[code];
+    return msg && msg !== 'Bilgileri kontrol edin.' && code !== 'TICKET_CLOSED' ? msg : t ? t(PAY_ERRORS[code], PAY_ERROR_ENGLISH[code]) : PAY_ERRORS[code];
   }
-  return opsErrorText(err);
+  return opsErrorText(err, t);
 }
 
 /** "₺150,00 · kalan ₺50,00" */

@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import { errorCode } from '../../../lib/posTicketOps';
+import { useSteadyText } from '../terminalLanguage';
 import { amountText, parseAmount, payErrorText } from './paymentModel';
 
 interface Quote {
@@ -64,6 +65,7 @@ export function LoyaltyPay({
   onPay(v: { lineId?: string; amount: number; loyaltyCode?: string }): Promise<void>;
   onClose(): void;
 }) {
+  const tr = useSteadyText();
   const titleId = useId();
   const initial = typeof available === 'number' ? Math.min(amount, available) : amount;
   const [lineId, setLineId] = useState('');
@@ -81,7 +83,7 @@ export function LoyaltyPay({
     const load = loadRef.current;
     let live = true;
     const { amount, ticketId, selectedLineIds } = initialScope.current;
-    const failed = () => { if (live) setError('Sadakat bilgisi alınamadı. Pencereyi kapatıp yeniden deneyin.'); };
+    const failed = () => { if (live) setError(tr('Sadakat bilgisi alınamadı. Pencereyi kapatıp yeniden deneyin.', 'Loyalty details could not be loaded. Close the window and try again.')); };
     load().then(
       (q) => {
         if (!live) return;
@@ -100,13 +102,13 @@ export function LoyaltyPay({
     return () => {
       live = false;
     };
-  }, []);
+  }, [tr]);
   const limit = Math.min(amount, quote?.remaining ?? amount);
   const reward = quote?.rewards?.find(r => r.lineId === lineId && eligible(r, quote, limit, selectedLineIds));
   const value = quote?.rewards ? reward?.amount ?? null : parseAmount(text);
   const points = quote?.program?.type === 'POINTS' && quote.member?.balance !== undefined ? quote.member.balance : null;
   const after = points === null ? null : points - (quote?.rewards ? reward?.cost ?? 0 : value ?? 0);
-  const units = (n: number) => quote?.rewards ? n.toLocaleString('tr-TR') + ' puan' : fmtMoney(n);
+  const units = (n: number) => quote?.rewards ? tr('{n} puan', '{n} points', { n: n.toLocaleString('tr-TR') }) : fmtMoney(n);
   const over = value !== null && value > limit;
   const ok = quote?.canPay === true && (!quote?.rewards || !!reward) && (after === null || after >= 0) && value !== null && value > 0 && !over && (!needCode || code.trim().length >= 4);
 
@@ -119,7 +121,7 @@ export function LoyaltyPay({
     } catch (err) {
       const c = errorCode(err) ?? '';
       if (/CODE/.test(c)) setNeedCode(true);
-      setError(payErrorText(err));
+      setError(payErrorText(err, tr));
     } finally {
       setBusy(false);
     }
@@ -128,21 +130,21 @@ export function LoyaltyPay({
   return (
     <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="xs">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-        Sadakat puanıyla öde
+        {tr('Sadakat puanıyla öde', 'Pay with loyalty points')}
       </DialogTitle>
       <DialogContent>
         <Typography color="text.secondary" sx={{ mb: 1 }}>
-          Müşteri: <b>{quote?.member?.name ?? customer ?? '—'}</b>
-          {!quote && typeof available === 'number' ? ` · kullanılabilir ${fmtMoney(available)}` : ''}
+          {tr('Müşteri', 'Customer')}: <b>{quote?.member?.name ?? customer ?? '—'}</b>
+          {!quote && typeof available === 'number' ? ` · ${tr('kullanılabilir {amount}', '{amount} available', { amount: fmtMoney(available) })}` : ''}
           {quote?.program?.name ? ` · ${quote.program.name}` : ''}
-          {quote?.program?.type === 'POINTS' && typeof quote.member?.balance === 'number' ? ` · kullanılabilir ${units(quote.member.balance)}` : ''}
+          {quote?.program?.type === 'POINTS' && typeof quote.member?.balance === 'number' ? ` · ${tr('kullanılabilir {amount}', '{amount} available', { amount: units(quote.member.balance) })}` : ''}
         </Typography>
-        {!quote && !error && <Typography role="status">Bakiye kontrol ediliyor…</Typography>}
+        {!quote && !error && <Typography role="status">{tr('Bakiye kontrol ediliyor…', 'Checking balance…')}</Typography>}
         {quote?.tier && <Alert severity="info" sx={{ mb: 1.5 }}>
-          <b>{quote.tier.name}</b> · {quote.tier.next ? quote.tier.next + ' için ' + quote.tier.left + (quote.program?.type === 'STAMP' ? ' damga' : ' puan') : 'En üst kademe'}
+          <b>{quote.tier.name}</b> · {quote.tier.next ? quote.program?.type === 'STAMP' ? tr('{tier} için {n} damga', '{n} stamps to {tier}', { tier: quote.tier.next, n: quote.tier.left }) : tr('{tier} için {n} puan', '{n} points to {tier}', { tier: quote.tier.next, n: quote.tier.left }) : tr('En üst kademe', 'Top tier')}
         </Alert>}
         {after !== null && <Typography sx={{ mb: 1.5 }} color={after < 0 ? 'error' : 'text.secondary'}>
-          Ayrılmış {units(quote?.reserved ?? 0)} · {after < 0 ? 'Eksik ' : 'İşlem sonrası '}{units(Math.abs(after))}
+          {tr('Ayrılmış {amount}', '{amount} reserved', { amount: units(quote?.reserved ?? 0) })} · {after < 0 ? tr('Eksik {amount}', '{amount} short', { amount: units(-after) }) : tr('İşlem sonrası {amount}', '{amount} afterwards', { amount: units(after) })}
         </Typography>}
         {quote && quote.canPay === false && quote.reason && (
           <Alert severity="warning" sx={{ mb: 1.5 }}>
@@ -151,27 +153,27 @@ export function LoyaltyPay({
         )}
         {quote?.verification === 'SMS_OR_STAFF' && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Telefonla tanınan müşteri: SMS kodu girin ya da sadakat yetkili personel onaylar.
+            {tr('Telefonla tanınan müşteri: SMS kodu girin ya da sadakat yetkili personel onaylar.', 'Customer identified by phone: enter the SMS code or have authorised staff approve.')}
           </Typography>
         )}
         <Stack spacing={1.5} component="form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           {quote?.rewards ? quote.rewards.map((r) => (
             <Button key={r.lineId} aria-pressed={r.lineId === lineId} variant={r.lineId === lineId ? 'contained' : 'outlined'}
               disabled={busy || !eligible(r, quote, limit, selectedLineIds)} onClick={() => setLineId(r.lineId)} sx={{ minHeight: 48 }}>
-              {r.name} · {r.cost} puan · {fmtMoney(r.amount)}
+              {r.name} · {tr('{n} puan', '{n} points', { n: r.cost })} · {fmtMoney(r.amount)}
             </Button>
           )) : <RegisterTextField
-            label="Puanla ödenecek tutar"
+            label={tr('Puanla ödenecek tutar', 'Amount to pay with points')}
             value={text}
             disabled={busy}
             onValue={v => { edited.current = true; setText(v); }}
             autoFocus
             error={over || (text !== '' && value === null)}
-            helperText={over ? `Kalan tutardan (${fmtMoney(limit)}) fazla olamaz.` : 'Puan sunucuda doğrulanır; programa göre tutar düzeltilebilir.'}
+            helperText={over ? tr('Kalan tutardan ({amount}) fazla olamaz.', 'Cannot exceed the remaining {amount}.', { amount: fmtMoney(limit) }) : tr('Puan sunucuda doğrulanır; programa göre tutar düzeltilebilir.', 'Points are verified on the server; the amount may be adjusted to the program.')}
             mode="decimal"
           />}
           <RegisterTextField
-            label={needCode ? 'SMS doğrulama kodu (zorunlu)' : 'SMS doğrulama kodu (gerekirse)'}
+            label={needCode ? tr('SMS doğrulama kodu (zorunlu)', 'SMS code (required)') : tr('SMS doğrulama kodu (gerekirse)', 'SMS code (if needed)')}
             value={code}
             onValue={v => setCode(v.replace(/\D/g, '').slice(0, 8))}
             mode="numeric" autoComplete="one-time-code"
@@ -179,10 +181,10 @@ export function LoyaltyPay({
           {error && <Alert severity="error">{error}</Alert>}
           <Stack direction="row" spacing={1}>
             <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }}>
-              Vazgeç
+              {tr('Vazgeç', 'Cancel')}
             </Button>
             <Button type="submit" variant="contained" disabled={!ok || busy} sx={{ flex: 2, minHeight: 52, fontWeight: 700 }}>
-              {busy ? 'Gönderiliyor…' : `${value ? fmtMoney(value) : ''} puanla öde`}
+              {busy ? tr('Gönderiliyor…', 'Sending…') : value ? tr('{amount} puanla öde', 'Pay {amount} with points', { amount: fmtMoney(value) }) : tr('puanla öde', 'Pay with points')}
             </Button>
           </Stack>
         </Stack>

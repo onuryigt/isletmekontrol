@@ -19,6 +19,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
 import { cashButtons, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
+import { posPhrase } from '../../lib/posPhrases';
 import type { CashRoom } from './payment/cashRoom';
 import { amountText, cashChange, exceededTipLimit, tipAllowed, lastChange, isExternalCard, isTerminalMethod, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
@@ -525,7 +526,7 @@ export function PaidScreen({ currency, ticket, onNew, onRefund, onReopen, persis
               </Alert>
             )}
             {ticket.localPrintWarning && (
-              <Alert severity="warning" sx={paidWarningSx}>{ticket.localPrintWarning}</Alert>
+              <Alert severity="warning" sx={paidWarningSx}>{posPhrase(ticket.localPrintWarning, t)}</Alert>
             )}
             <Typography color="text.secondary" sx={{ fontSize: 18, [shortScreen]: { fontSize: 16 } }}>
               {t('Fiş', 'Ticket')} {ticketLabel(ticket)} · {fmtMoney(ticket.total, currency)}

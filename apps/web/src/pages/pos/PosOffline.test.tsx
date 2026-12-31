@@ -344,7 +344,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(within(panel).getByRole('list', { name: 'Kesikken kapalı' })).toHaveTextContent(/Eşlemeyi kaldırma/);
     // Panel, işlem ayarlarından deneme yetkisi okunmadan önce açılabilir.
     await userEvent.click(await within(panel).findByLabelText('Çevrimdışını dene'));
-    expect(await screen.findByText('Çevrimdışı deneme kipi — istekler yapay olarak kesiliyor')).toBeInTheDocument();
+    // Aynı cümle açık panelde de yazar; şerit kendi düğmesinden bulunur.
+    expect((await screen.findByRole('button', { name: 'Denemeyi bitir', hidden: true })).closest('[role="status"]')).toHaveTextContent('Çevrimdışı deneme kipi: istekler yapay olarak kesiliyor.');
     await userEvent.click(within(panel).getByRole('button', { name: 'Kapat' }));
     expect(await indicator(/^Bağlantı: Çevrimdışı \(deneme\)/)).toBeInTheDocument();
 
@@ -357,7 +358,7 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await waitFor(() => expect(srv.reports).toHaveLength(1));
     expect(srv.reports[0]).toMatchObject({ test: true, queued: 2, sent: 2 });
     expect(srv.reports[0].detail.map((d: Json) => d.type)).toEqual(expect.arrayContaining(['test_start', 'offline', 'queued', 'test_end', 'sent']));
-    expect(screen.queryByText('Çevrimdışı deneme kipi — istekler yapay olarak kesiliyor')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Denemeyi bitir' })).not.toBeInTheDocument();
   });
 
   it('gönderilmiş olabilecek eklemenin kalemi kesikken silinirse ekleme sessizce düşmez: silme arkasına kuyruğa yazılır, sunucuda kalem kalmaz', async () => {

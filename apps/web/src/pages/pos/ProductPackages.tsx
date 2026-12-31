@@ -2,6 +2,7 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divid
 import { useEffect, useRef, useState } from 'react';
 import type { Ticket } from '../../lib/pos';
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import type { PosApi } from './posApi';
 import { useLanguage } from './terminalLanguage';
 
@@ -38,7 +39,7 @@ export function ProductPackages({ ticket, api, available, onSave, onClose }: {
     setError('');
     if (available) void api.productPackages(ticket.id).then(data => {
       if (active) setList(data);
-    }).catch(err => { if (active) setError(errorText(err)); });
+    }).catch(err => { if (active) setError(posPhrase(errorText(err), t)); });
     return () => { active = false; };
   }, [api, ticket.id, ticket.version, attempt, available]);
 
@@ -52,7 +53,7 @@ export function ProductPackages({ ticket, api, available, onSave, onClose }: {
     } catch (err) {
       setList(undefined);
       select(undefined);
-      setError(errorText(err));
+      setError(posPhrase(errorText(err), t));
     } finally {
       setBusy(false);
       sending.current = false;

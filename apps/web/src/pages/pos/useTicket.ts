@@ -928,7 +928,7 @@ export function useTicket(
       }
       // Eşitlemeden önce sayfa kapanırsa bellek kuyruğu geri getirilemez.
       if (o.queue && !rt.db.persistent && !window.confirm(
-        `${fmtMoney(cmd.amount ?? expectedRemaining ?? 0)} ödeme yalnızca bellekte tutulacak. Bağlantı gelmeden sayfayı yeniler veya kapatırsanız kayıt kaybolur. Devam edilsin mi?`
+        tr('{tutar} ödeme yalnızca bellekte tutulacak. Bağlantı gelmeden sayfayı yeniler veya kapatırsanız kayıt kaybolur. Devam edilsin mi?', 'The {tutar} payment will be kept only in memory. If you refresh or close the page before the connection is back, the record is lost. Continue?', { tutar: fmtMoney(cmd.amount ?? expectedRemaining ?? 0) })
       )) throw new ApiError(409, 'Ödeme kaydedilmedi. Bağlantı gelince tekrar deneyin.', 'POS_MEMORY_CANCELLED');
       const verify = (current: Ticket | null) => {
         if (ticketId !== idRef.current || rt.staff?.membershipId !== staff.membershipId ||
@@ -1101,7 +1101,7 @@ export function useTicket(
         }
       });
     },
-    [rt, runDirect, queuePay, ensureNotPrinting],
+    [rt, runDirect, queuePay, ensureNotPrinting, tr],
   );
 
   const switchTo = useCallback(

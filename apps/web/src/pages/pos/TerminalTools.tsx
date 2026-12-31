@@ -5,6 +5,7 @@ import { NoteKeyboard } from './NoteKeyboard';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { ApprovalCard } from './ApprovalCard';
 import { ApprovalDialog } from './ApprovalDialog';
 import { actions, type RequestRow, states } from './approvals';
@@ -59,10 +60,10 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
     try {
       const result = await api.approvals();
       if (seq.current === n) { setRows(result.rows); setError(''); }
-    } catch (e) { if (!onFatal(e)) setError(errorText(e)); }
+    } catch (e) { if (!onFatal(e)) setError(posPhrase(errorText(e), t)); }
   }, [api, onFatal]);
   const loadWork = useCallback(() => {
-    api.work().then(w => { setWork(w); setWorkError(''); }, e => { if (!onFatal(e)) setWorkError(errorText(e)); });
+    api.work().then(w => { setWork(w); setWorkError(''); }, e => { if (!onFatal(e)) setWorkError(posPhrase(errorText(e), t)); });
   }, [api, onFatal]);
   useEffect(() => {
     loadWork();
@@ -153,7 +154,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
         </Stack>}
         {open === 'shift' && <Stack spacing={1}>
           <Typography>{t('İçeride', 'Present')} {work?.present} · {t('Molada', 'On break')} {work?.onBreak}</Typography>
-          {work?.start && <Button onClick={() => void api.clockIn().then(loadWork, e => setWorkError(errorText(e)))}>{t('Mesaiyi başlat', 'Clock in')}</Button>}
+          {work?.start && <Button onClick={() => void api.clockIn().then(loadWork, e => setWorkError(posPhrase(errorText(e), t)))}>{t('Mesaiyi başlat', 'Clock in')}</Button>}
           <AttendanceCode api={api} />
           {work && <AttendanceList work={work} />}
           <Button href={registerLink('scan')} target="_blank" rel="noopener noreferrer">{t('Mesai kodu okut', 'Scan attendance code')}</Button>
@@ -181,7 +182,7 @@ function Task({ task, api, reload, timezone }: { timezone?: string; task: Termin
       if (photo) { await api.photo(task.id, photo); setPhoto(undefined); }
       await api.complete(task.id, note);
       reload();
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(posPhrase(errorText(e), t)); }
     finally { setBusy(false); }
   }
   return <Stack spacing={1}>

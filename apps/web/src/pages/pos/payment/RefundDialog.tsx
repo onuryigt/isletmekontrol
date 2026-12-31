@@ -8,7 +8,6 @@ import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, ToggleButton, To
 import { useState } from 'react';
 
 import { useDs } from '../../../design/ds';
-import { t as translate } from '../../../i18n';
 import { QTY_SCALE, toMilli } from '../../../lib/posPricing/money';
 import { fmtRecordedMoney, recordedCurrency } from '../../../lib/format';
 import type { Ticket, TicketLine } from '../../../lib/pos';
@@ -104,13 +103,13 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
           {manual && <Alert severity="warning">{t('Harici ödemede para aktarımını ilgili sistemden ayrıca doğrulayın.', 'For external payments, confirm the transfer in that system as well.')}</Alert>}
         </Stack>
       ) : <Alert severity="warning">{t('İade dağılımı kesinleştirilemedi. Ödeme kayıtlarını kontrol edin.', 'The refund breakdown could not be confirmed. Check the payment records.')}</Alert>)}
-      {serviceKept && <Typography variant="body2" role="status" sx={{ mb: 1 }}>{translate('Bu iadede servis ücreti geri verilmez.')}</Typography>}
+      {serviceKept && <Typography variant="body2" role="status" sx={{ mb: 1 }}>{t('Bu iadede servis ücreti geri verilmez.', 'The service charge is not refunded.')}</Typography>}
     </>
   );
   return (
     <ReasonPrompt
-      title={`Adisyon #${ticket.number}: iade`}
-      subtitle={`Toplam ${recorded(ticket.total)}${ticket.refundedTotal ? ` · daha önce iade ${recorded(ticket.refundedTotal)}` : ''}`}
+      title={t('Adisyon #{n}: iade', 'Ticket #{n}: refund', { n: ticket.number })}
+      subtitle={`${t('Toplam', 'Total')} ${recorded(ticket.total)}${ticket.refundedTotal ? ` · ${t('daha önce iade {amount}', '{amount} already refunded', { amount: recorded(ticket.refundedTotal) })}` : ''}`}
       reasons={reasons}
       afterReason={breakdown}
       effect={waiting || !amount ? null : { currency, label: split ? t('İade edilecek tutar (puan dahil)', 'Amount to refund (points included)') : t('İade edilecek tutar', 'Amount to refund'), amount }}
@@ -129,18 +128,18 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
       }}
       onClose={onClose}
     >
-      {pending.map((a) => <Alert key={a.id} severity="warning" sx={{ mb: 1 }}> {recorded(a.amount)} tutarındaki iade işlemi bekliyor. Tekrar göndermeyin; cihazı kontrol edin.</Alert>)}
-      {failed.map((a) => <Alert key={a.id} severity="error" sx={{ mb: 1 }}>{recorded(a.amount)} tutarındaki iade cihaz tarafından reddedildi. Cihazı kontrol edin.</Alert>)}
-      <ToggleButtonGroup exclusive value={mode} onChange={(_, v) => v && setMode(v)} size="small" aria-label="İade türü" sx={{ mb: 1.5 }}>
+      {pending.map((a) => <Alert key={a.id} severity="warning" sx={{ mb: 1 }}>{t('{amount} tutarındaki iade işlemi bekliyor. Tekrar göndermeyin; cihazı kontrol edin.', 'A refund of {amount} is pending. Do not send it again; check the device.', { amount: recorded(a.amount) })}</Alert>)}
+      {failed.map((a) => <Alert key={a.id} severity="error" sx={{ mb: 1 }}>{t('{amount} tutarındaki iade cihaz tarafından reddedildi. Cihazı kontrol edin.', 'The device declined a refund of {amount}. Check the device.', { amount: recorded(a.amount) })}</Alert>)}
+      <ToggleButtonGroup exclusive value={mode} onChange={(_, v) => v && setMode(v)} size="small" aria-label={t('İade türü', 'Refund type')} sx={{ mb: 1.5 }}>
         <ToggleButton value="FULL" sx={{ minHeight: 48, px: 2 }}>
-          Tam iade
+          {t('Tam iade', 'Full refund')}
         </ToggleButton>
         <ToggleButton value="PARTIAL" sx={{ minHeight: 48, px: 2 }} disabled={!lines.length}>
-          Kalem seç
+          {t('Kalem seç', 'Choose items')}
         </ToggleButton>
       </ToggleButtonGroup>
       {mode === 'PARTIAL' && (
-        <Box component="ul" aria-label="İade edilecek kalemler" sx={{ listStyle: 'none', m: 0, p: 0, mb: 1 }}>
+        <Box component="ul" aria-label={t('İade edilecek kalemler', 'Items to refund')} sx={{ listStyle: 'none', m: 0, p: 0, mb: 1 }}>
           {lines.map((l) => {
             const max = refundable(l);
             const q = pickedOf(l);
@@ -151,7 +150,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
                     {l.name}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {qtyText(max)} adet iade edilebilir
+                    {t('{n} adet iade edilebilir', '{n} can be refunded', { n: qtyText(max) })}
                     {q > 0 && (
                       <Box component="span" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
                         {quote || legacy ? recorded(quote?.shares.get(l.id) ?? share(l)) : '—'}
@@ -159,13 +158,13 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
                     )}
                   </Typography>
                 </Box>
-                <QtyStepper value={q} min={0} max={max} onChange={(n) => changeQuantity(l.id, n, max)} label={`${l.name} iade adedi`} size={48} />
+                <QtyStepper value={q} min={0} max={max} onChange={(n) => changeQuantity(l.id, n, max)} label={t('{name} iade adedi', 'Refund quantity: {name}', { name: l.name })} size={48} />
               </Stack>
             );
           })}
         </Box>
       )}
-      <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label="Ürünleri stoğa geri al" sx={{ minHeight: 48 }} />
+      <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label={t('Ürünleri stoğa geri al', 'Return items to stock')} sx={{ minHeight: 48 }} />
     </ReasonPrompt>
   );
 }

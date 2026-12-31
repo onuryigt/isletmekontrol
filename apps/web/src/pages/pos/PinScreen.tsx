@@ -30,6 +30,7 @@ import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { brandColors, FONT_DISPLAY, lightTokens } from '../../design/tokens';
 import { fmtLongDay, timeOf } from '../../lib/format';
+import { posPhrase } from '../../lib/posPhrases';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { useClock } from './hooks';
 import { NO_RECORD_TEXT, type OfflineAvailability } from './offline/offlinePin';
@@ -54,7 +55,7 @@ export interface PinOfflineInfo {
 export function pinErrorText(err: unknown, t = (tr: string, _en: string) => tr): string {
   if (err instanceof ApiError) {
     // POS-10a: cihazdaki çevrimdışı giriş kaydının hataları kendi metnini taşır.
-    if (err.code?.startsWith('POS_OFFLINE_')) return err.message;
+    if (err.code?.startsWith('POS_OFFLINE_')) return posPhrase(err.message, t);
     const d = (err.details ?? {}) as { attemptsLeft?: number; lockedUntil?: string };
     if (err.code === 'POS_PIN_INVALID') {
       if (typeof d.attemptsLeft === 'number') return t(`PIN hatalı. ${d.attemptsLeft} deneme hakkınız kaldı.`, 'Incorrect PIN. Attempts left: {n}').replace('{n}', String(d.attemptsLeft));
@@ -71,7 +72,7 @@ export function pinErrorText(err: unknown, t = (tr: string, _en: string) => tr):
       return t(`Çok fazla hatalı deneme: PIN${until} kilitli. Yöneticiniz panelden PIN'i yenileyerek kilidi açabilir.`, 'PIN locked{time}').replace('{time}', suffix);
     }
   }
-  return errorText(err);
+  return posPhrase(errorText(err), t);
 }
 
 /** D1-11: bütün personelin PIN hane sayısı biliniyor ve aynıysa o sayı (doğrudan girişte son hanede kendiliğinden girer). */
@@ -448,7 +449,7 @@ function PinPad({
       {(error || (offline?.active && !offline.pending && !offline.retryRead && staff && !offline.available[staff.membershipId])) && <Box sx={{ width: '100%' }}>
         {!error && offline?.active && !offline.pending && !offline.retryRead && staff && !offline.available[staff.membershipId] && (
           <Alert severity="info" role="note">
-            {NO_RECORD_TEXT}
+            {posPhrase(NO_RECORD_TEXT, t)}
           </Alert>
         )}
         {error && (
