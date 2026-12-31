@@ -82,7 +82,7 @@ describe('işlem geçmişi', () => {
       ...signedIn,
       routes: {
         ...signedInRoutes(owner()),
-        'GET /audit-trail/facets': { actions: [{ action: 'role.update', label: 'Rol güncellendi', count: 3 }], actionGroups: ['role.'], entityTypes: [{ entityType: 'ROLE', count: 3 }], actors: [{ id: 'u1', fullName: 'Ayşe Yılmaz' }] },
+        'GET /audit-trail/facets': { actions: [{ action: 'role.update', label: 'Rol güncellendi', count: 3 }], actionGroups: ['role.'], entityTypes: [{ entityType: 'ROLE,Role', label: 'Rol', count: 3 }], actors: [{ id: 'u1', fullName: 'Ayşe Yılmaz' }] },
         'GET /audit-trail': (req: { query: URLSearchParams }) =>
           req.query.get('before') ? { items: [auditItem({ id: 'a2', label: 'Şube eklendi', meta: { name: 'Moda' } })], nextBefore: null } : { items: [auditItem()], nextBefore: 'imlec-1' },
         'GET /audit-trail/export': 'csv',
@@ -100,6 +100,10 @@ describe('işlem geçmişi', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Roller (hepsi)' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-search', `?eylem=role.&sube=${BRANCH_ID}`));
     await waitFor(() => expect(api.find('GET', '/audit-trail').some((c) => c.query.get('action') === 'role.')).toBe(true));
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Kayıt türü' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Rol' }));
+    await waitFor(() => expect(api.find('GET', '/audit-trail').some((c) => c.query.get('entityType') === 'ROLE,Role')).toBe(true));
 
     await userEvent.click(screen.getByRole('button', { name: 'CSV' }));
     await waitFor(() => expect(api.find('GET', '/audit-trail/export')).toHaveLength(1));

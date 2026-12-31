@@ -24,7 +24,7 @@ import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { filterRowSx, Meter, SectionCard, StatTile } from '../../../components/ui';
+import { FilterRow, Meter, SectionCard, StatTile } from '../../../components/ui';
 import {
   AI_PATH,
   type AiCreditKind,
@@ -162,7 +162,7 @@ export function AiCreditsTab() {
         }
       >
         <ErrorAlert error={exportError} />
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} useFlexGap flexWrap="wrap">
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
           <TextField select size="small" label={t('Dönem')} value={preset} onChange={(e) => set({ donem: e.target.value === 'bu-ay' ? null : e.target.value })} sx={{ minWidth: 150 }}>
             {PRESETS.map((p) => (
               <MenuItem key={p.key} value={p.key}>
@@ -202,7 +202,7 @@ export function AiCreditsTab() {
               </MenuItem>
             ))}
           </TextField>
-        </Stack>
+        </FilterRow>
         <ErrorAlert error={usage.error} onRetry={() => usage.refetch()} />
         {usage.isPending ? (
           <Loading rows={3} />

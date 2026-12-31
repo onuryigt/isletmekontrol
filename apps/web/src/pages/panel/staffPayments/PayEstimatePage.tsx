@@ -24,18 +24,18 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { filterRowSx, StatTile } from '../../../components/ui';
+import { FilterRow, StatTile } from '../../../components/ui';
 import { fmtDate, fmtDuration, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import {
@@ -166,7 +166,7 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
               {translate('Gün gün')}
             </Typography>
-            <TableContainer component={Card} sx={{ mb: 2 }}>
+            <StackedTable component={Card} sx={{ mb: 2 }}>
               <Table size="small" aria-label={translate('Gün gün döküm')}>
                 <TableHead>
                   <TableRow>
@@ -206,7 +206,7 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
 
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
               {translate('Dönemdeki hak ediş ve ödemeler')}
@@ -269,7 +269,7 @@ export function PayEstimatePage() {
         {translate('Tahmindir, resmi bordro değildir. Vergi, SGK primi ve yasal kesintiler hesaplanmaz; tutar, ücret kaydına girilen tutar üzerinden çıkar.')}
       </Alert>
 
-      <Stack direction="row" spacing={1.5} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label={translate('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label={translate('Süzgeçler')}>
         <Stack direction="row" alignItems="center">
           <IconButton aria-label={translate('Önceki ay')} onClick={() => patch({ ay: shiftMonth(month, -1) })}>
             <ChevronLeftIcon />
@@ -310,7 +310,7 @@ export function PayEstimatePage() {
           <ExportButtons path={path} name={fileBase} disabled={!data || data.rows.length === 0} />
           <PdfButton path={path} name={fileBase} disabled={!data || data.rows.length === 0} />
         </Stack>
-      </Stack>
+      </FilterRow>
 
       <Accordion disableGutters variant="outlined" sx={{ mb: 2 }}>
         <AccordionSummary expandIcon={<ExpandMoreIcon />}>
@@ -374,7 +374,7 @@ export function PayEstimatePage() {
           {data.rows.length === 0 ? (
             <EmptyState title={translate('Bu dönemde kişi yok')} text={translate('Seçilen işletmede ya da şubede bu ay çalışan kişi bulunmuyor.')} />
           ) : (
-            <TableContainer component={Card}>
+            <StackedTable component={Card}>
               <Table size="small" aria-label={translate('Tahmini maaş')}>
                 <TableHead>
                   <TableRow>
@@ -448,7 +448,7 @@ export function PayEstimatePage() {
                   })}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           )}
         </>
       )}

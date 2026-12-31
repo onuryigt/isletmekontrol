@@ -30,7 +30,7 @@ import {
 import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleValues, ruleWindow, staffingLabel } from './planning-rules';
 import { branchTimeZone, loadBranch, visibility } from './workplace';
 import { escapeLike } from '../db/tr-search';
-import { labelText } from '../i18n/label-text';
+import { labelText, replyText } from '../i18n/label-text';
 
 /** Hazır vardiya önerisi: bakılan hafta, sayılacak en az tekrar ve önerilen en çok saat aralığı. */
 const SUGGEST_WEEKS = 8;
@@ -392,10 +392,10 @@ export class PlanningService {
           const count = headcountIn(shifts, w.from, w.to);
           const span = `${clockOf(rule.startMinute)}–${clockOf(rule.endMinute)}`;
           if (rule.minPeople > 0 && count.min < rule.minPeople) {
-            items.push({ ruleId: rule.id, day, kind: 'UNDER', start: clockOf(rule.startMinute), end: clockOf(rule.endMinute), required: rule.minPeople, planned: count.min, mode: rule.mode, message: `${span} arasında en az ${rule.minPeople} kişi gerekli; planlanan en az ${count.min} kişi.` });
+            items.push({ ruleId: rule.id, day, kind: 'UNDER', start: clockOf(rule.startMinute), end: clockOf(rule.endMinute), required: rule.minPeople, planned: count.min, mode: rule.mode, message: replyText(tmsg('{saat} arasında en az {gerekli} kişi gerekli; planlanan en az {planlanan} kişi.', { saat: span, gerekli: rule.minPeople, planlanan: count.min })) });
           }
           if (rule.maxPeople !== null && count.max > rule.maxPeople) {
-            items.push({ ruleId: rule.id, day, kind: 'OVER', start: clockOf(rule.startMinute), end: clockOf(rule.endMinute), required: rule.maxPeople, planned: count.max, mode: rule.mode, message: `${span} arasında en çok ${rule.maxPeople} kişi çalışabilir; planlanan ${count.max} kişi.` });
+            items.push({ ruleId: rule.id, day, kind: 'OVER', start: clockOf(rule.startMinute), end: clockOf(rule.endMinute), required: rule.maxPeople, planned: count.max, mode: rule.mode, message: replyText(tmsg('{saat} arasında en çok {sinir} kişi çalışabilir; planlanan {planlanan} kişi.', { saat: span, sinir: rule.maxPeople, planlanan: count.max })) });
           }
         }
       }

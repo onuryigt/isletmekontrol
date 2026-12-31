@@ -55,7 +55,7 @@ import { useAccess, useSession } from '../../../lib/session';
 import { ReportComparison, ReportSelection } from './ReportComparison';
 import { BarChart } from '../../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { filterRowSx, StatTile } from '../../../components/ui';
+import { FilterRow, StatTile } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDate } from '../../../lib/format';
 import { isMixedCurrency } from '../../../components/MixedCurrencyNotice';
@@ -372,7 +372,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   const kindTabs = optionReport && (GROUP_BY[slug] ?? []).some((o) => o.value === 'required');
   return (
     <Box className="no-print" sx={{ mb: 2.5 }}>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={filterRowSx} role="group" aria-label={translate('Süzgeçler')} data-tour="rapor-donem">
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" role="group" aria-label={translate('Süzgeçler')} data-tour="rapor-donem">
         {((businesses.data?.length ?? 0) > 1 || !!v('businessId')) && (
           <Pick label={translate('İşletme')} value={v('businessId')} onChange={one('businessId')}
             all={translate('Bütün işletmeler')} options={(businesses.data ?? []).map((b) => ({ value: b.id, label: b.name }))} />
@@ -463,7 +463,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
         {has('amount') && <AmountFilter min={v('amountMin')} max={v('amountMax')} set={set} />}
         {has('marks') && SALE_MARKS.map((m) => <Fragment key={m.key}>{choice(m.key, translate(m.label), v(m.key) === 'yes', 'yes')}</Fragment>)}
         {has('q') && <Box data-tour="rapor-ara"><TextFilter label={translate('Ara')} value={v('q')} onCommit={one('q')} /></Box>}
-      </Stack>
+      </FilterRow>
       {kindTabs && (
         <Tabs value={v('groupBy') || GROUP_BY[slug][0].value} onChange={(_, groupBy: string) => set({ groupBy: groupBy === GROUP_BY[slug][0].value ? undefined : groupBy })} aria-label={translate('Seçim türü')} sx={{ mt: 1 }}>
           {GROUP_BY[slug].map((o) => <Tab key={o.value} value={o.value} label={o.label} />)}

@@ -109,7 +109,7 @@ export class RecurringCostsService {
       supplierId: c.supplierId,
       amount: c.amount,
       amountType: c.amountType,
-      amountTypeLabel: c.amountType === 'FIXED' ? 'Sabit' : 'Değişken',
+      amountTypeLabel: labelText(c.amountType === 'FIXED' ? 'Sabit' : 'Değişken'),
       schedule: c.schedule,
       monthDays: s.monthDays,
       yearDates: s.yearDates,
@@ -146,7 +146,7 @@ export class RecurringCostsService {
       dueDate: due,
       amount: o.amount,
       status: o.status,
-      statusLabel: o.status === 'PAID' && inv ? 'Faturalandı' : STATUS_LABEL[o.status],
+      statusLabel: labelText(o.status === 'PAID' && inv ? 'Faturalandı' : STATUS_LABEL[o.status]),
       overdue: o.status === 'PENDING' && due < today,
       paymentMethod: o.recurringCost.paymentMethod,
       expenseId: o.expenseId,
@@ -489,7 +489,7 @@ export class RecurringCostsService {
             expense: e ? { id: e.id, amount: e.amount, businessDate: dayOf(e.businessDate), paymentMethodLabel: labelText(PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey]), deleted: !!e.deletedAt, documents: (expenseDocs.get(e.id) ?? []).length } : null,
           };
         }),
-        history: logs.map((l) => ({ id: l.id, action: l.action, label: (AUDIT_ACTIONS as Record<string, string>)[l.action] ?? l.action, at: l.createdAt, actorName: l.actorUserId ? (actorOf.get(l.actorUserId) ?? null) : null, meta: l.meta })),
+        history: logs.map((l) => ({ id: l.id, action: l.action, label: labelText((AUDIT_ACTIONS as Record<string, string>)[l.action]) ?? l.action, at: l.createdAt, actorName: l.actorUserId ? (actorOf.get(l.actorUserId) ?? null) : null, meta: l.meta })),
       };
     });
   }

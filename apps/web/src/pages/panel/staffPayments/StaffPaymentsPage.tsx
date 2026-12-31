@@ -27,7 +27,7 @@ import {
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { filterRowSx } from '../../../components/ui';
+import { FilterRow, KEEP_VISIBLE } from '../../../components/ui';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useBusinesses } from '../../../lib/queries';
@@ -195,7 +195,7 @@ export function StaffPaymentsPage() {
           <Chip key={p.value} label={t(p.label)} clickable color={active === p.value ? 'primary' : 'default'} variant={active === p.value ? 'filled' : 'outlined'} onClick={() => { setTapped(p.value); patch(presetRange(p.value)); }} />
         ))}
       </Stack>
-      <Stack direction="row" spacing={1.5} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeçler')}>
         {view !== 'bakiyeler' && (
           <TextField size="small" label={t('Başlangıç')} type="date" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
         )}
@@ -256,7 +256,7 @@ export function StaffPaymentsPage() {
                 ))}
               </TextField>
             )}
-            <TextField size="small" label={t('Ara')} placeholder={t('Kişi, açıklama ya da banka')} value={params.get('ara') ?? ''} onChange={(e) => patch({ ara: e.target.value || null })} slotProps={{ htmlInput: { maxLength: 80 } }} />
+            <TextField {...KEEP_VISIBLE} size="small" label={t('Ara')} placeholder={t('Kişi, açıklama ya da banka')} value={params.get('ara') ?? ''} onChange={(e) => patch({ ara: e.target.value || null })} slotProps={{ htmlInput: { maxLength: 80 } }} />
             {activeCount > 0 && (
               <Button size="small" onClick={() => patch({ kisi: null, tur: null, kalem: null, sekil: null, hesap: null, ara: null, from: null, to: null, isletme: null })}>
                 {t('Süzgeçleri temizle ({n})', { n: activeCount })}
@@ -264,7 +264,7 @@ export function StaffPaymentsPage() {
             )}
           </>
         )}
-      </Stack>
+      </FilterRow>
       {from && to && from > to && (
         <Typography color="warning.main" variant="body2" sx={{ mb: 2 }}>
           {t('Başlangıç günü bitişten sonra olamaz.')}

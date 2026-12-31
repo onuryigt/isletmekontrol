@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, HttpException, Injectable } fr
 
 import { Access } from '../access/access';
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
+import { PrismaService } from '../db/prisma.service';
 import { AttendanceCorrectionsService } from './attendance-corrections.service';
 import { DAY } from './dates';
 import { LeavesService } from './leaves.service';
@@ -9,10 +10,11 @@ import { OpenShiftsService } from './open-shifts.service';
 import { OperationalRequestsService } from './operational-requests.service';
 import { t } from '../i18n/dictionary';
 import { currentLanguage } from '../i18n/language';
-import { isoDate, minutesText, OvertimeService } from './overtime.service';
+import { durationText, isoDate, OvertimeService } from './overtime.service';
 import { ApprovalTab, APPROVAL_TABS, BulkApprovalDto, DecideApprovalDto } from './phase41.dto';
 import { ShiftRequestsService } from './shift-requests.service';
-import { labelText } from '../i18n/label-text';
+import { labelText, replyText } from '../i18n/label-text';
+import { tmsg } from '../i18n/msg';
 
 /** Sekmeler: ad ve karar için gereken yetki. */
 export const APPROVAL_TAB: Record<ApprovalTab, { label: string; permission: string; bulkable: boolean }> = {
@@ -69,6 +71,7 @@ const failure = (e: unknown) => (e instanceof HttpException ? (typeof e.getRespo
 @Injectable()
 export class ApprovalsService {
   constructor(
+    private readonly db: PrismaService,
     private readonly leaves: LeavesService,
     private readonly shiftRequests: ShiftRequestsService,
     private readonly openShifts: OpenShiftsService,
@@ -91,18 +94,18 @@ export class ApprovalsService {
           ...base,
           id: r.id,
           kind: r.type,
-          kindLabel: labelText(LEAVE_TYPE_LABEL[r.type]) ?? 'İzin',
+          kindLabel: labelText(LEAVE_TYPE_LABEL[r.type]) ?? labelText('İzin'),
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchNames.join(', '),
-          detail: `${r.days} gün`,
+          detail: replyText(tmsg('{n} gün', { n: r.days })),
           date: r.startDate,
           endDate: r.endDate,
           note: r.note,
           warning:
             [
-              r.shiftConflicts ? `Bu günlerde ${r.shiftConflicts} planlı vardiyası var.` : null,
-              r.overlaps.length ? `Aynı günlerde ${r.overlaps.length} kişi daha izinli ya da izin istiyor.` : null,
+              r.shiftConflicts ? replyText(tmsg('Bu günlerde {n} planlı vardiyası var.', { n: r.shiftConflicts })) : null,
+              r.overlaps.length ? replyText(tmsg('Aynı günlerde {n} kişi daha izinli ya da izin istiyor.', { n: r.overlaps.length })) : null,
             ]
               .filter(Boolean)
               .join(' ') || null,
@@ -120,15 +123,15 @@ export class ApprovalsService {
             ...base,
             id: r.id,
             kind: r.type,
-            kindLabel: labelText(SHIFT_REQUEST_LABEL[r.type]) ?? 'Vardiya talebi',
+            kindLabel: labelText(SHIFT_REQUEST_LABEL[r.type]) ?? labelText('Vardiya talebi'),
             membershipId: r.requesterId,
             personName: r.requesterName,
-            branchName: r.targetBranchName ? `${r.branchName} ve ${r.targetBranchName}` : r.branchName,
-            detail: r.type === 'CHANGE' ? 'Vardiya saatinin değişmesini istiyor' : r.type === 'SWAP' ? `${r.targetName ?? 'İş arkadaşı'} ile takas` : `${r.targetName ?? 'İş arkadaşı'} devralacak`,
+            branchName: r.targetBranchName ? new Intl.ListFormat(currentLanguage(), { type: 'conjunction' }).format([r.branchName, r.targetBranchName]) : r.branchName,
+            detail: replyText(r.type === 'CHANGE' ? 'Vardiya saatinin değişmesini istiyor' : tmsg(r.type === 'SWAP' ? '{ad} ile takas' : '{ad} devralacak', { ad: r.targetName ?? labelText('İş arkadaşı') })),
             startsAt: r.type === 'CHANGE' && r.requestedStartsAt ? r.requestedStartsAt : r.shift.startsAt,
             endsAt: r.type === 'CHANGE' && r.requestedEndsAt ? r.requestedEndsAt : r.shift.endsAt,
             note: r.note,
-            warning: r.problem,
+            warning: replyText(r.problem),
             createdAt: r.createdAt,
             expiresAt: r.expiresAt,
             canDecide: r.canDecide,
@@ -144,15 +147,15 @@ export class ApprovalsService {
               ...base,
               id: a.id,
               kind: 'OPEN_SHIFT',
-              kindLabel: 'Açık vardiya başvurusu',
+              kindLabel: labelText('Açık vardiya başvurusu'),
               membershipId: a.membershipId,
               personName: a.fullName,
               branchName: r.branchName,
-              detail: r.applicantCount > 1 ? `${r.applicantCount} başvurudan biri` : 'Tek başvuru',
+              detail: replyText(r.applicantCount > 1 ? tmsg('{n} başvurudan biri', { n: r.applicantCount }) : 'Tek başvuru'),
               startsAt: r.startsAt,
               endsAt: r.endsAt,
               note: a.note,
-              warning: a.conflict ?? (a.availability?.status === 'UNAVAILABLE' ? a.availability.message : null),
+              warning: replyText(a.conflict ?? (a.availability?.status === 'UNAVAILABLE' ? a.availability.message : null)),
               createdAt: a.createdAt,
               expiresAt: r.startsAt,
               canDecide: !a.conflict,
@@ -164,16 +167,16 @@ export class ApprovalsService {
       }
       case 'overtime': {
         const now = Date.now();
-        const list = await this.overtime.list(access, { from: isoDate(new Date(now - 300 * DAY)), to: isoDate(new Date(now + DAY)), status: 'PENDING' });
-        return list.rows.map((r) => ({
+        const rows = await this.overtime.pending(access, { from: isoDate(new Date(now - 300 * DAY)), to: isoDate(new Date(now + DAY)) });
+        return rows.map((r) => ({
           ...base,
           id: r.id,
           kind: r.source,
-          kindLabel: 'Fazla mesai',
+          kindLabel: labelText('Fazla mesai'),
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchName,
-          detail: `${minutesText(r.declaredMinutes)} (${r.sourceLabel.toLocaleLowerCase(currentLanguage())})`,
+          detail: `${durationText(r.declaredMinutes)} (${r.sourceLabel.toLocaleLowerCase(currentLanguage())})`,
           date: r.workDate,
           minutes: r.declaredMinutes,
           note: r.note,
@@ -188,11 +191,11 @@ export class ApprovalsService {
           ...base,
           id: r.id,
           kind: r.kind,
-          kindLabel: r.kind === 'CREATE' ? 'Eksik kayıt' : 'Saat düzeltme',
+          kindLabel: labelText(r.kind === 'CREATE' ? 'Eksik kayıt' : 'Saat düzeltme'),
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchName,
-          detail: r.kind === 'CREATE' ? 'Eksik giriş-çıkış kaydının eklenmesini istiyor' : 'Giriş-çıkış saatinin düzeltilmesini istiyor',
+          detail: replyText(r.kind === 'CREATE' ? 'Eksik giriş-çıkış kaydının eklenmesini istiyor' : 'Giriş-çıkış saatinin düzeltilmesini istiyor'),
           startsAt: r.newValues?.clockInAt ?? null,
           endsAt: r.newValues?.clockOutAt ?? null,
           note: r.reason,
@@ -211,7 +214,7 @@ export class ApprovalsService {
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchName,
-          detail: r.minutes ? minutesText(r.minutes) : 'Süre belirtilmedi',
+          detail: r.minutes ? durationText(r.minutes) : replyText('Süre belirtilmedi'),
           date: r.workDate,
           minutes: r.minutes,
           note: r.note,
@@ -224,12 +227,29 @@ export class ApprovalsService {
     }
   }
 
+  /**
+   * Hesapta bekleyen kaydı olan sekmeler. Sayaç her panel sayfasında istenir; çoğu gün
+   * sekmelerin çoğu boştur ve boş sekmenin kişi, şube, çakışma sorguları hiç açılmaz.
+   * Kişinin kapsamına bakmaz: dolu görünen sekme kendi servisinden okunur.
+   */
+  private async waiting(access: Access): Promise<Set<ApprovalTab>> {
+    const [row] = await this.db.run(access, (tx) => tx.$queryRaw<Record<ApprovalTab, boolean>[]>`
+      SELECT EXISTS (SELECT 1 FROM leave_requests WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "leaves",
+             EXISTS (SELECT 1 FROM shift_change_requests WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "shift-requests",
+             EXISTS (SELECT 1 FROM open_shift_applications WHERE account_id = ${access.accountId}::uuid AND status = 'APPLIED') AS "open-shifts",
+             EXISTS (SELECT 1 FROM overtime_records WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "overtime",
+             EXISTS (SELECT 1 FROM attendance_corrections WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "corrections",
+             EXISTS (SELECT 1 FROM operational_requests WHERE account_id = ${access.accountId}::uuid AND status = 'PENDING') AS "operational"`);
+    return new Set(APPROVAL_TABS.filter((k) => row![k]));
+  }
+
   /** Sekme sayaçları: yalnızca bu kişinin karar verebileceği bekleyen işler sayılır. */
   async summary(access: Access) {
     const tabs = [];
+    const waiting = APPROVAL_TABS.some((k) => this.available(access, k)) ? await this.waiting(access) : new Set<ApprovalTab>();
     for (const key of APPROVAL_TABS) {
       const available = this.available(access, key);
-      const items = available ? await this.load(access, key) : [];
+      const items = available && waiting.has(key) ? await this.load(access, key) : [];
       tabs.push({ key, label: t(currentLanguage(), APPROVAL_TAB[key].label), available, count: items.filter((i) => i.canDecide).length, bulkable: APPROVAL_TAB[key].bulkable });
     }
     return { total: tabs.reduce((s, t) => s + t.count, 0), tabs };
@@ -284,7 +304,7 @@ export class ApprovalsService {
       } catch (e) {
         const message = failure(e);
         if (message === null) throw e;
-        results.push({ id, ok: false, message: Array.isArray(message) ? message.join(' ') : message });
+        results.push({ id, ok: false, message: Array.isArray(message) ? message.map((m) => replyText(m)).join(' ') : replyText(message) });
       }
     }
     const done = results.filter((r) => r.ok).length;

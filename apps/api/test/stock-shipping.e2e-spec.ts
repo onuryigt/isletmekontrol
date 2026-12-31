@@ -14,6 +14,8 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { pdfText } from './pdf-metin';
+import { REASON_LABEL, SHORTAGE_LABEL } from '../src/stock/stock-shipping';
 
 const TZ = 'Europe/Istanbul';
 const istDay = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - back * 86_400_000));
@@ -459,6 +461,11 @@ describe('sevkiyat: teslim farkı ve ürün talepleri', () => {
         .send({ shortageAction: 'RETURN_TO_SOURCE', lines: [{ lineId: line.id, receivedQuantity: 4, damagedQuantity: 1, reason: 'DAMAGED' }] })
         .expect(200);
       const pdf = await api(kmgr).get(`/stock/transfers/${t.id}/difference-note`).buffer(true).expect(200);
+      // Tutanak Türkçedir: açan kişinin ekran dili etiketlere karışmaz.
+      const en = await api(kmgr).get(`/stock/transfers/${t.id}/difference-note`).set('accept-language', 'en').buffer(true).expect(200);
+      const words = pdfText(en.body).join(' ');
+      expect(words).toContain(REASON_LABEL.DAMAGED);
+      expect(words).toContain(SHORTAGE_LABEL.RETURN_TO_SOURCE);
       expect(pdf.headers['content-type']).toContain('application/pdf');
       expect(pdf.headers['content-disposition']).toContain('iade-tutanagi_');
       await api(B, B).get(`/stock/transfers/${t.id}/difference-note`).expect(404);

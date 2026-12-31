@@ -155,8 +155,8 @@ export class TasksService {
           : t.targetKind === 'ROLE'
             ? roleList.length
               ? roleList.join(', ')
-              : 'Rol (kaldırılmış)'
-            : 'Şubedeki herkes';
+              : labelText('Rol (kaldırılmış)')
+            : labelText('Şubedeki herkes');
       const done = t.status === 'DONE';
       return {
         id: t.id,

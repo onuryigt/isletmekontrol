@@ -23,7 +23,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Tabs,
@@ -31,6 +30,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -135,7 +135,7 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
         (items.length === 0 ? (
           <EmptyState title={translate('Depo yok')} text={translate('Bu şube için ilk depoyu ekleyin.')} action={canAdd && <Button variant="contained" onClick={() => setEditing('new')}>{translate('Depo ekle')}</Button>} />
         ) : (
-          <TableContainer component={Card}>
+          <StackedTable component={Card}>
             <Table size="small" aria-label={translate('Depolar')}>
               <TableHead>
                 <TableRow>
@@ -183,7 +183,7 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
         ))}
       {editing && <WarehouseDialog warehouse={editing === 'new' ? null : editing} scope={scope} onClose={() => setEditing(null)} />}
       {confirm && (
@@ -297,7 +297,7 @@ function UnitsTab() {
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error} />
       {data && (
-        <TableContainer component={Card}>
+        <StackedTable component={Card}>
           <Table size="small" aria-label={translate('Stok birimleri')}>
             <TableHead>
               <TableRow>
@@ -342,7 +342,7 @@ function UnitsTab() {
               ))}
             </TableBody>
           </Table>
-        </TableContainer>
+        </StackedTable>
       )}
       {editing && <UnitDialog unit={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {confirm && (
@@ -442,7 +442,7 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
         (data.items.length === 0 ? (
           <EmptyState title={kind === 'categories' ? translate('Henüz kategori yok') : translate('Henüz zayi nedeni yok')} text={kind === 'categories' ? translate('İlk kategori kaydını ekleyin.') : translate('İlk zayi nedeni kaydını ekleyin.')} />
         ) : (
-          <TableContainer component={Card}>
+          <StackedTable component={Card}>
             <Table size="small" aria-label={kind === 'categories' ? translate('Stok kategorileri') : translate('Zayi nedenleri')}>
               <TableHead>
                 <TableRow>
@@ -504,7 +504,7 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
         ))}
       {editing && scope.businessId && <NamedDialog item={editing === 'new' ? null : editing} kind={kind} businessId={scope.businessId} data={data} onClose={() => setEditing(null)} />}
       {confirm && (

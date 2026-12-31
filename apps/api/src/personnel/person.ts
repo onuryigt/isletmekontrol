@@ -15,6 +15,7 @@ import { dayIn } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
 import { dayDate, isoDay, isRealDay, seniority, seniorityText } from './validators';
 import { foldTr } from '../db/tr-search';
+import { currentLanguage } from '../i18n/language';
 
 export const DEFAULT_TZ = 'Europe/Istanbul';
 
@@ -135,7 +136,7 @@ export function seniorityOf(m: { hiredOn: Date | null; leftOn: Date | null }, to
   if (!m.hiredOn) return null;
   const until = m.leftOn ? isoDay(m.leftOn) : today;
   const s = seniority(isoDay(m.hiredOn), until);
-  return s ? { ...s, text: seniorityText(s)! } : null;
+  return s ? { ...s, text: seniorityText(s, currentLanguage())! } : null;
 }
 
 export function personView(ctx: PersonCtx, today: string) {

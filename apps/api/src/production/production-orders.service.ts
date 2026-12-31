@@ -69,6 +69,7 @@ import { PRODUCTION_READERS } from './production-setup.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const OPEN_STATUSES: WorkOrderStatus[] = ['PLANNED', 'IN_PROGRESS', 'PAUSED'];
 const LIST_LIMIT = 500;
@@ -476,7 +477,7 @@ export class ProductionOrdersService {
       movements: movements.map((m) => ({
         id: m.id,
         type: m.type,
-        typeLabel: MOVEMENT_TYPES[m.type as MovementType]?.label ?? m.type,
+        typeLabel: labelText(MOVEMENT_TYPES[m.type as MovementType]?.label) ?? m.type,
         product: { id: m.productId, name: prodOf.get(m.productId)?.name ?? '', unit: prodOf.get(m.productId)?.unit.abbreviation ?? '' },
         warehouse: names.warehouse.get(m.warehouseId) ?? '',
         quantity: Number(m.quantity),

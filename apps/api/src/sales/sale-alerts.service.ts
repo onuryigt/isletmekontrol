@@ -552,7 +552,7 @@ export class SaleAlertsService {
         discountedShare: num(t.receipts) ? Math.round((num(t.discounted) / num(t.receipts)) * 1000) / 10 : 0,
         highCount: num(t.high),
       },
-      bands: BANDS.map((label, i) => ({ label, receipts: num(bandOf.get(i)?.receipts), discountTotal: num(bandOf.get(i)?.discount), share: share(num(bandOf.get(i)?.discount)) })),
+      bands: BANDS.map((label, i) => ({ label: labelText(label), receipts: num(bandOf.get(i)?.receipts), discountTotal: num(bandOf.get(i)?.discount), share: share(num(bandOf.get(i)?.discount)) })),
       staff: staffRows
         .map((r) => {
           const membershipId = (r.staff_membership_id as string | null) ?? null;

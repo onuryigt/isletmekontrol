@@ -28,13 +28,13 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Tabs,
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import type { Theme } from '@mui/material/styles';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -42,7 +42,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { CountEntryView, CountItemKind, CountSessionView, CountTemplate } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import {
   EXPECTATION_OPTIONS,
@@ -142,13 +142,13 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
             />
           ))}
         </Stack>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <TextField type="date" label={translate('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label={translate('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
           <FormControlLabel control={<Switch checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />} label={translate('Yalnızca farklı olanlar')} />
           <FormControlLabel control={<Switch checked={voided} onChange={(e) => setVoided(e.target.checked)} />} label={translate('Geçersiz sayılanlar')} />
-        </Stack>
+        </FilterRow>
       </Card>
       <ErrorAlert error={report.error} />
       {data && !data.salesModuleOn && (
@@ -251,7 +251,7 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
             <TextField size="small" label={translate('Şube, sayım, kişi ya da kalem ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 280 }} />
           </Stack>
           <Card sx={{ mb: 2 }}>
-            <TableContainer>
+            <StackedTable>
               <Table size="small" aria-label={translate('Sayımlar')}>
                 <TableHead>
                   <TableRow>
@@ -291,7 +291,7 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           </Card>
           {counters.length > 1 && (
             <SectionCard title={translate('Sayan kişiye göre')} subtitle={translate('Farklı çıkan sayım tek kişide toplanıyorsa sayım alışkanlığına ya da kasaya bakın.')}>
@@ -387,7 +387,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                 {translate('Personelin notu: {not}', { not: s.note })}
               </Alert>
             )}
-            <TableContainer>
+            <StackedTable>
               <Table size="small">
                 <TableHead>
                   <TableRow>
@@ -422,7 +422,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
             {voiding && (
               <Box sx={{ mt: 2 }}>
                 <ErrorAlert error={voidIt.error} />

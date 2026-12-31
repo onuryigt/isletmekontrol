@@ -20,13 +20,13 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableFooter,
   TableHead,
   TableRow,
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { alpha } from '@mui/material/styles';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
@@ -475,7 +475,7 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
                 {translate('Kasa bu fişin ürün satırlarını göndermedi.')}
               </Typography>
             ) : (
-              <TableContainer>
+              <StackedTable>
                 <Table size="small" aria-label={translate('Fişteki ürünler')}>
                   <TableHead>
                     <TableRow>
@@ -503,7 +503,7 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
                     ))}
                   </TableBody>
                 </Table>
-              </TableContainer>
+              </StackedTable>
             )}
             <Divider sx={{ my: 2 }} />
             <Typography sx={{ fontWeight: 600, mb: 1 }}>{translate('Ödeme')}</Typography>
@@ -663,7 +663,7 @@ export function SimpleTable({
 }) {
   if (empty) return <EmptyState title={translate('Bu aralıkta kayıt yok')} text={emptyText ?? translate('Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')} />;
   return (
-    <TableContainer component={Card}>
+    <StackedTable component={Card}>
       <Table size="small" aria-label={label}>
         <TableHead>
           <TableRow>
@@ -687,7 +687,7 @@ export function SimpleTable({
           </TableFooter>
         )}
       </Table>
-    </TableContainer>
+    </StackedTable>
   );
 }
 

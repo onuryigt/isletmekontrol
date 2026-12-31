@@ -10,6 +10,7 @@ import { TaxCalendarService } from './tax-calendar.service';
 import { addDay, bucketOf, dayStr, INSTRUMENT_LABEL, Instrument, TREASURY_READERS, weekBuckets } from './treasury';
 import { TreasuryQueryDto } from './treasury.dto';
 import { t, type Lang } from '../i18n/dictionary';
+import { periodText } from '../i18n/label-text';
 
 type Source = 'INVOICE' | 'CHEQUE' | 'RECURRING' | 'TAX';
 interface FlowItem {
@@ -44,7 +45,7 @@ export class TreasuryService {
       const scope = await ledgerScope(tx, access, TREASURY_READERS, q.businessId ? { businessId: q.businessId } : {});
       const active = scope.branches.filter((b) => !b.archived);
       const today = active[0] ? businessToday(active[0], this.now()) : dayStr(this.now());
-      const weeks = weekBuckets(today, q.weeks ?? 12);
+      const weeks = weekBuckets(today, q.weeks ?? 12).map((w) => ({ ...w, label: periodText(w.label) }));
       const end = weeks[weeks.length - 1].end;
       const { businessIds, branchIds } = scope;
 

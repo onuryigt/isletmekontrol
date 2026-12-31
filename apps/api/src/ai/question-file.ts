@@ -7,15 +7,16 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import sharp from 'sharp';
 
 import { tmsg } from '../i18n/msg';
-import { IMAGE_MAX_PIXELS, IMAGE_MIN_SIDE, PDF, PDF_MAX_PAGES } from './file-question';
+import { IMAGE_MAX_PIXELS, IMAGE_MIN_SIDE, PDF, PDF_MAX_PAGES, TEXT } from './file-question';
 
-export type FileLimit = 'PDF_PAGES' | 'PDF_BYTES' | 'PDF_TOKENS' | 'IMAGE_PIXELS' | 'IMAGE_SIDE';
+export type FileLimit = 'PDF_PAGES' | 'PDF_BYTES' | 'PDF_TOKENS' | 'TEXT_BYTES' | 'IMAGE_PIXELS' | 'IMAGE_SIDE';
 
 export function fileLimit(limit: FileLimit, actual: number, o: { max?: number; min?: number }) {
   const messages: Record<FileLimit, string> = {
     PDF_PAGES: tmsg('PDF en çok {max} sayfa olabilir; bu dosya {actual} sayfa.', { max: o.max ?? 0, actual }),
     PDF_BYTES: tmsg('PDF dosyalarının toplamı en çok {max} MB olabilir.', { max: Math.round((o.max ?? 0) / 1024 / 1024) }),
     PDF_TOKENS: tmsg('Bu PDF çok yoğun; onaylanan tutara sığmıyor. Daha az sayfayla yeniden deneyin. Kredi düşülmedi.'),
+    TEXT_BYTES: tmsg('Metin belgelerinin toplamı en çok {max} KB olabilir.', { max: Math.round((o.max ?? 0) / 1000) }),
     IMAGE_PIXELS: tmsg('Fotoğraf çok büyük. Daha düşük çözünürlükle yeniden deneyin.'),
     IMAGE_SIDE: tmsg('Fotoğraf çok küçük; kısa kenarı en az {min} piksel olmalı.', { min: o.min ?? 0 }),
   };
@@ -226,11 +227,26 @@ export function pdfPageCount(bytes: Buffer): number {
   return count;
 }
 
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+
+/** Metin belgesi: geçerli UTF-8, NUL taşımaz, boş değildir. */
+function prepareText(bytes: Buffer): Buffer {
+  let text: string;
+  try {
+    text = UTF8.decode(bytes).replace(/\r\n?/g, '\n').trim();
+  } catch {
+    throw unreadable();
+  }
+  if (!text || text.includes('\0')) throw unreadable();
+  return Buffer.from(text, 'utf8');
+}
+
 /** Sağlayıcıya gidecek dosya; `pages` yalnız PDF'te. */
 export interface ReadyFile { mimeType: string; bytes: Buffer; pages?: number; /** Aynı sorunun öteki dosyaları. */ more?: Omit<ReadyFile, 'more'>[] }
 
 /** Sınırları denetler ve sağlayıcıya gidecek hâlini döner. */
 export async function prepareFile(mimeType: string, bytes: Buffer): Promise<ReadyFile> {
+  if (mimeType === TEXT) return { mimeType, bytes: prepareText(bytes) };
   if (mimeType !== PDF) return { mimeType: 'image/jpeg', bytes: await preparePhoto(bytes) };
   const pages = pdfPageCount(bytes);
   if (pages > PDF_MAX_PAGES) throw fileLimit('PDF_PAGES', pages, { max: PDF_MAX_PAGES });

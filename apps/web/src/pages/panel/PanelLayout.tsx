@@ -155,6 +155,7 @@ import { DocumentNotices } from './DocumentNotices';
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
+import { PageBoundary } from '../../components/PageBoundary';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { SetupNotice } from './FirstSteps';
 import { NotificationBell } from '../../components/NotificationBell';
@@ -193,7 +194,7 @@ const panelTouch = (
       // Telefonda yana kayan tabloda satırın düğmeleri ekranın dışında kalmasın.
       [theme.breakpoints.down('sm')]: {
         // Haftalık çizelge gibi her sütununda düğme olan tabloda son sütun gündür, sabitlenmez.
-        '.MuiTableContainer-root .MuiTableBody-root .MuiTableRow-root:not(:has(> .MuiTableCell-root:not(:first-of-type):not(:last-child) button)) > .MuiTableCell-root:last-child:not(:first-of-type):has(button, a.MuiButton-root)': {
+        '.MuiTableContainer-root:not([data-telefon]) .MuiTableBody-root .MuiTableRow-root:not(:has(> .MuiTableCell-root:not(:first-of-type):not(:last-child) button)) > .MuiTableCell-root:last-child:not(:first-of-type):has(button, a.MuiButton-root)': {
           position: 'sticky', insetInlineEnd: 0, zIndex: 1, maxWidth: '45vw', whiteSpace: 'normal', paddingInline: 4,
           backgroundColor: theme.palette.background.paper, borderInlineStart: `1px solid ${theme.palette.divider}`,
         },
@@ -202,6 +203,11 @@ const panelTouch = (
         '.MuiChip-root.MuiChip-clickable': { minHeight: TOUCH_TARGET, minWidth: TOUCH_TARGET, paddingInline: 4 },
         '.MuiTableCell-head .MuiTableSortLabel-root': { minHeight: TOUCH_TARGET },
         '.MuiTableCell-root button.MuiLink-root': { minHeight: TOUCH_TARGET },
+        '.MuiTableBody-root .MuiTableCell-root:first-of-type > a.MuiLink-root, a.MuiLink-root:has(> .MuiSvgIcon-root)': { display: 'inline-flex', alignItems: 'center', minHeight: TOUCH_TARGET },
+        '.MuiButtonBase-root.MuiTab-root': { minWidth: TOUCH_TARGET },
+        '.MuiOutlinedInput-root': { minHeight: TOUCH_TARGET },
+        // Alan 4 piksel uzayınca içindeki etiket de ortada kalır.
+        '.MuiInputLabel-root.MuiInputLabel-outlined.MuiInputLabel-sizeSmall:not(.MuiInputLabel-shrink)': { transform: 'translate(14px, 11px) scale(1)' },
       },
     })}
   />
@@ -924,9 +930,11 @@ function PanelShell({ pos }: { pos: boolean }) {
           )}
           <TwoFactorRequiredNotice access={access} pathname={location.pathname} />
           <DocumentNotices key={JSON.stringify([accountId, user?.id, menuScope])} />
-          <Suspense fallback={<Loading />}>
-            <Outlet />
-          </Suspense>
+          <PageBoundary>
+            <Suspense fallback={<Loading />}>
+              <Outlet />
+            </Suspense>
+          </PageBoundary>
         </Box>
       </Box>
 

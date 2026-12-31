@@ -203,4 +203,29 @@ describe('Giriş-çıkış ekranı', () => {
     expect(form.getByLabelText('Gün')).toHaveValue(dayKey(y));
     expect(form.getByLabelText('Şube')).toHaveValue('Kadıköy');
   });
+
+  it('telefonda her kayıt karttır: saatler, geç giriş ve düzenleme yana kaydırmadan görünür', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...original(query), matches: query.includes('max-width') })) as typeof window.matchMedia;
+    try {
+      renderApp('/panel/giris-cikis', {
+        ...signedIn,
+        routes: {
+          ...signedInRoutes(ownerAccess()),
+          'GET /attendance': [rec({ clockInAt: day(9), clockOutAt: day(17), breakMinutes: 30, netMinutes: 450, note: 'Kapıda bekledi', plan: { ...plan(12), startsAt: day(9), endsAt: day(17) } })],
+          'GET /attendance/missed': [],
+          'GET /attendance/breaks': { rows: [], people: [] },
+        },
+      });
+      const card = await screen.findByRole('listitem', { name: 'Ayşe Yılmaz' });
+      expect(screen.queryByRole('table', { name: 'Giriş-çıkış kayıtları' })).toBeNull();
+      expect(within(card).getAllByText('09:00–17:00')).toHaveLength(2);
+      expect(within(card).getByText('12 dk geç')).toBeInTheDocument();
+      expect(within(card).getByText('7 sa 30 dk')).toBeInTheDocument();
+      expect(within(card).getByText('Kapıda bekledi')).toBeInTheDocument();
+      expect(within(card).getByRole('button', { name: 'Ayşe Yılmaz kaydını düzenle' })).toBeInTheDocument();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
 });

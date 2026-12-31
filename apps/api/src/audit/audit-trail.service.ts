@@ -19,11 +19,13 @@ import { toCsv } from '../reports/csv';
 import { accountZone, localStamp } from '../reports/local-stamp';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { audit, AUDIT_ACTIONS, publicMeta } from './audit';
+import { entityTypeName, entityTypeOptions } from './entity-names';
 import { auditChanges, omittedRows } from './changes';
-import { requestLanguage } from '../i18n/language';
+import { requestLanguage, currentLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, foldTr, trWhere } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const LABELS = AUDIT_ACTIONS as Record<string, string>;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value);
@@ -32,7 +34,7 @@ export class AuditTrailQueryDto {
   @IsOptional() @IsUUID() actorUserId?: string;
   /** Tam eylem adı ya da nokta ile biten önek (ör. "member."). */
   @IsOptional() @Matches(/^[a-z_.]{2,80}$/) action?: string;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(40) entityType?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) entityType?: string;
   @IsOptional() @IsUUID() entityId?: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsDateString() from?: string;
@@ -69,7 +71,9 @@ export class AuditTrailService {
     const and: Prisma.AuditLogWhereInput[] = [];
     if (q.actorUserId) and.push({ actorUserId: q.actorUserId });
     if (q.action) and.push(q.action.endsWith('.') ? { action: { startsWith: q.action } } : { action: q.action });
-    if (q.entityType) and.push({ entityType: { equals: escapeLike(q.entityType), mode: 'insensitive' } });
+    // Aynı kayıt türünün farklı yazımları virgülle birlikte gelir.
+    const types = (q.entityType ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (types.length) and.push({ OR: types.map((type) => ({ entityType: { equals: escapeLike(type), mode: 'insensitive' as const } })) });
     if (q.entityId) and.push({ entityId: q.entityId });
     if (q.branchId) {
       and.push({ OR: [{ entityType: { equals: 'branch', mode: 'insensitive' }, entityId: q.branchId }, { meta: { path: ['branchId'], equals: q.branchId } }] });
@@ -82,7 +86,7 @@ export class AuditTrailService {
     if (q.q) {
       const needle = foldTr(q.q);
       const actions = Object.entries(LABELS)
-        .filter(([key, label]) => foldTr(label).includes(needle) || key.includes(needle))
+        .filter(([key, label]) => foldTr(label).includes(needle) || foldTr(labelText(label)).includes(needle) || key.includes(needle))
         .map(([key]) => key);
       and.push({
         OR: [
@@ -100,7 +104,6 @@ export class AuditTrailService {
     rows: { id: string; action: string; actorUserId: string | null; entityType: string | null; entityId: string | null; meta: Prisma.JsonValue; ip: string | null; createdAt: Date }[],
     access: Access,
     lang: Lang = 'tr',
-    changesLang: Lang = lang,
   ) {
     const stock = access.isOwner || seesCost(access, await costBranches(tx));
     const sees = {
@@ -112,7 +115,7 @@ export class AuditTrailService {
     const shown = rows.map((r) => {
       // Eski ve yeni değerler süzülmüş ayrıntıdan okunur: gizlenen tutar burada da görünmez.
       const meta = auditMetaFor(r.action, r.meta, sees);
-      return { meta, changes: auditChanges(meta, changesLang) };
+      return { meta, changes: auditChanges(meta, lang) };
     });
     const actorIds = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
     const actors = actorIds.length ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, email: true } }) : [];
@@ -137,8 +140,9 @@ export class AuditTrailService {
       return {
         id: r.id,
         action: r.action,
-        label: LABELS[r.action] ?? r.action,
+        label: LABELS[r.action] ? t(lang, LABELS[r.action]) : r.action,
         entityType: r.entityType,
+        entityTypeLabel: labelText(entityTypeName(r.entityType)) ?? null,
         entityId: r.entityId,
         meta: publicMeta(meta),
         changes: changes.map((c) => ({ ...c, branchName: c.branchId ? (branchName.get(c.branchId) ?? null) : null })),
@@ -156,7 +160,7 @@ export class AuditTrailService {
     const limit = q.limit ?? 50;
     return this.db.run(access, async (tx) => {
       const rows = await tx.auditLog.findMany({ where: this.where(q), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit });
-      const items = await this.decorate(tx, rows, access, 'tr', await requestLanguage());
+      const items = await this.decorate(tx, rows, access, await requestLanguage());
       return { items, nextBefore: rows.length === limit ? rows[rows.length - 1].createdAt : null };
     });
   }
@@ -176,13 +180,13 @@ export class AuditTrailService {
       for (const a of actions) groups.set(a.action.split('.')[0], a.action.split('.')[0]);
       return {
         actions: actions
-          .map((a) => ({ action: a.action, label: LABELS[a.action] ?? a.action, count: a._count._all }))
-          .sort((x, y) => x.label.localeCompare(y.label, 'tr')),
+          .map((a) => ({ action: a.action, label: labelText(LABELS[a.action]) ?? a.action, count: a._count._all }))
+          .sort((x, y) => x.label.localeCompare(y.label, currentLanguage())),
         actionGroups: [...groups.keys()].sort().map((g) => `${g}.`),
-        entityTypes: types
-          .filter((t) => t.entityType)
-          .map((t) => ({ entityType: t.entityType!, count: t._count._all }))
-          .sort((x, y) => x.entityType.localeCompare(y.entityType)),
+        entityTypes: entityTypeOptions(
+          types.filter((x) => x.entityType).map((x) => ({ entityType: x.entityType!, count: x._count._all })),
+          labelText,
+        ).sort((x, y) => x.label.localeCompare(y.label, currentLanguage())),
         actors: users.map((u) => ({ id: u.id, fullName: u.fullName })).sort((x, y) => x.fullName.localeCompare(y.fullName, 'tr')),
       };
     });
@@ -209,7 +213,7 @@ export class AuditTrailService {
         { header: t(lang, 'E-posta'), value: (r) => r.actor?.email ?? null },
         { header: t(lang, 'İşlem'), value: (r) => r.label },
         { header: t(lang, 'İşlem kodu'), value: (r) => r.action },
-        { header: t(lang, 'Kayıt türü'), value: (r) => r.entityType },
+        { header: t(lang, 'Kayıt türü'), value: (r) => r.entityTypeLabel ?? r.entityType },
         { header: t(lang, 'Kayıt'), value: (r) => r.entityId },
         { header: t(lang, 'Şube'), value: (r) => r.branch?.name ?? null },
         { header: t(lang, 'Ayrıntı'), value: (r) => (r.meta && Object.keys(r.meta as object).length ? JSON.stringify(r.meta) : null) },

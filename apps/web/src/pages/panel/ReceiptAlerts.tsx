@@ -39,7 +39,7 @@ import { FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useStat
 import type { SaleAlertBranchSettings, SaleAlertCounts, SaleAlertRow, SaleAlertSummary } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { isMixedCurrency, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
-import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../lib/format';
 import { SALE_RULES_INVALIDATE, useAccountMutation, useBusinesses, useSaleAlerts, useSaleAlertSettings } from '../../lib/queries';
@@ -185,7 +185,7 @@ export function ReceiptAlerts({
       {enabled && summary.isPending && <Loading label={translate('Özet yükleniyor')} rows={1} />}
       {totals && <Tiles t={totals} currency={data?.currency} extras={extras} />}
 
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap>
+      <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
         <TextField select label={translate('İşlem türü')} value={filters.alertKind} onChange={(e) => update({ alertKind: e.target.value as AlertKindFilter })} sx={{ minWidth: 220 }}>
           {kinds.map((o) => (
             <MenuItem key={o.value} value={o.value}>
@@ -207,7 +207,7 @@ export function ReceiptAlerts({
         <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={exportDisabled}>
           {translate('CSV indir')}
         </Button>
-      </Stack>
+      </FilterRow>
 
       {nothing ? (
         <EmptyState

@@ -90,6 +90,14 @@ describe('İşlem geçmişi', () => {
     expect(f.body.actors.map((a: any) => a.id)).toEqual(expect.arrayContaining([A.userId, bizMgr.userId]));
     expect(f.body.actions.map((a: any) => a.action)).toContain('branch.updated');
     expect(f.body.actionGroups).toContain('branch.');
+    // Kayıt türü adıyla gelir; seçenek olduğu gibi geri gönderilince sayısı kadar kayıt bulunur.
+    const type = f.body.entityTypes.find((x: any) => x.label === 'Şube');
+    expect(type).toBeDefined();
+    const rows = await api(A).get(`/audit-trail?limit=200&entityType=${encodeURIComponent(type.entityType)}`).expect(200);
+    expect(rows.body.items).toHaveLength(type.count);
+    expect(rows.body.items.every((i: any) => i.entityTypeLabel === 'Şube')).toBe(true);
+    const both = await api(A).get('/audit-trail?limit=200&entityType=branch,ROLE').expect(200);
+    expect(both.body.items.length).toBeGreaterThanOrEqual(type.count);
   });
 
   it('CSV ve Excel dışa aktarma; dışa aktarma da kaydedilir', async () => {

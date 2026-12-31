@@ -13,6 +13,7 @@ import { applyMultiplier, codeKeyOf, LINE_MATCH_PERMS, LineSupplier, MatchBasis,
 import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchPatchDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
 import { tmsg } from '../i18n/msg';
 import { escapeLike, foldTr, trContains } from '../db/tr-search';
+import { replyText } from '../i18n/label-text';
 
 /** u-muhasebe B4: bu kadar gündür hiç kullanılmamış eşleşme arşive önerilir. */
 export const UNUSED_MATCH_DAYS = 90;
@@ -519,12 +520,12 @@ export class LineMatchesService {
         for (let i = 0; i < group.length; i += 1) {
           const g = group[i];
           const r = res[i];
-          if (r.match) { skipped.push({ name: g.name, reason: 'Zaten eşleşmiş.' }); continue; }
-          if (!r.suggestion) { skipped.push({ name: g.name, reason: 'Öneri yok.' }); continue; }
+          if (r.match) { skipped.push({ name: g.name, reason: replyText('Zaten eşleşmiş.') }); continue; }
+          if (!r.suggestion) { skipped.push({ name: g.name, reason: replyText('Öneri yok.') }); continue; }
           const lineText = clean(g.name)?.slice(0, 160) ?? null;
           {
             const exists = await tx.invoiceLineMatch.findFirst({ where: { businessId: dto.businessId, supplierTaxId: supplier.taxId, supplierPartyId: supplier.partyId, textKey: textKeyOf(lineText) }, select: { id: true } });
-            if (exists) { skipped.push({ name: g.name, reason: 'Bu ad için eşleşme var (arşivde olabilir).' }); continue; }
+            if (exists) { skipped.push({ name: g.name, reason: replyText('Bu ad için eşleşme var (arşivde olabilir).') }); continue; }
             await tx.invoiceLineMatch.create({
               data: {
                 accountId: access.accountId,

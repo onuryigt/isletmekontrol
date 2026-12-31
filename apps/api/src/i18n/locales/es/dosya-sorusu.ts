@@ -34,5 +34,6 @@ const dict: Record<string, string> = {
   "Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.": "Funciona con su propia clave; no consume créditos de IA.",
   "Platform modeli; yapay zekâ kredisi harcar.": "Modelo de la plataforma; consume créditos de IA.",
   "{model} modelinin liste fiyatı bilinmiyor, bu yüzden harcaması tavana sayılamaz. Fiyatı bilinen bir model seçin ya da aylık tavanı kaldırın.": "El precio de lista de {model} es desconocido, por lo que su gasto no puede contarse en el límite. Elija un modelo con precio conocido o quite el límite mensual.",
+  "Metin belgelerinin toplamı en çok {max} KB olabilir.": "Los documentos de texto pueden sumar como máximo {max} KB.",
 };
 export default dict;

@@ -27,7 +27,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { releaseCall, walletLock } from './ai-ledger';
 import type { AskDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto } from './ai.dto';
 import { type Answered, AiService, messageView, type RunHooks } from './ai.service';
-import { AiFileQuestionService } from './file-question.service';
+import { AiFileQuestionService, type Upload } from './file-question.service';
 import { normalizeQuestion, PDF } from './file-question';
 import type { ReadyFile } from './question-file';
 import { runView } from './run-view';
@@ -79,9 +79,9 @@ const failureOf = (e: unknown): Failure | null => {
 };
 
 /** Dosyaların özeti; tek dosyada dosyanın kendi özetidir. `any`: yeniden denemede seçim sırası değişebilir. */
-function digestOf(files: Buffer[], order: 'given' | 'any' = 'given'): string {
-  if (!files.length || files.some((b) => !b?.length)) throw new BadRequestException('Dosya seçilmedi.');
-  const all = files.map(sha256);
+function digestOf(files: Upload[], order: 'given' | 'any' = 'given'): string {
+  if (!files.length || files.some((f) => !f.bytes?.length)) throw new BadRequestException('Dosya seçilmedi.');
+  const all = files.map((f) => sha256(f.bytes));
   if (order === 'any') all.sort();
   return all.length === 1 ? all[0]! : hashOf(all);
 }
@@ -135,7 +135,7 @@ export class AiRunsService implements OnApplicationShutdown {
   }
 
   /** Fotoğraf ya da PDF ile soru: aynı iş düzeni; dosya ve onaylanan tutar iş açılmadan denetlenir. */
-  async startFile(access: Access, dto: StartFileRunDto, files: Buffer[]) {
+  async startFile(access: Access, dto: StartFileRunDto, files: Upload[]) {
     const { requestId, approvedCredits, conversationId } = dto;
     const text = normalizeQuestion(dto.text);
     const digest = digestOf(files);
@@ -154,7 +154,7 @@ export class AiRunsService implements OnApplicationShutdown {
   }
 
   /** Dosyalı sorunun yeni denemesi: aynı dosya ve yeni onay ister. */
-  async retryFile(access: Access, id: string, dto: RetryFileRunDto, files: Buffer[]) {
+  async retryFile(access: Access, id: string, dto: RetryFileRunDto, files: Upload[]) {
     const digest = digestOf(files);
     const requestHash = hashOf(['retry-file', id, dto.model ?? null, dto.effort ?? null, dto.approvedCredits, digest]);
     const again = await this.repeated(access, dto.requestId, requestHash);

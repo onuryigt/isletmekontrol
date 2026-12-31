@@ -20,6 +20,7 @@ import { CancelDto, CreateWastesDto, WasteQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -187,7 +188,7 @@ export class StockWastesService {
       // Maliyeti stok değerini gören ya da stoku yöneten görür.
       costAmount: showCost(w.branchId) ? w.costAmount : null,
       reasonId: w.reasonId,
-      reasonName: w.reason.name,
+      reasonName: labelText(w.reason.name),
       note: w.note,
       warehouseId: w.warehouseId,
       warehouseName: w.warehouse.name,
@@ -240,7 +241,7 @@ export class StockWastesService {
         total: { count: sum._count._all, cost: seesAllCost ? (sum._sum.costAmount ?? 0) : null, unpricedCount: seesAllCost ? unpriced : null },
         groupBy,
         groups,
-        reasons: reasons.map((r) => ({ id: r.id, name: r.name, businessId: r.businessId, archived: !!r.archivedAt })),
+        reasons: reasons.map((r) => ({ id: r.id, name: labelText(r.name), businessId: r.businessId, archived: !!r.archivedAt })),
         canCreate: access.has('STOCK_WASTE'),
         seesCost: seesAllCost,
       };
@@ -268,7 +269,7 @@ export class StockWastesService {
     const reasons = await tx.stockWasteReason.findMany({ where: { id: { in: g.map((x) => x.reasonId) } }, select: { id: true, name: true } });
     const of = new Map(reasons.map((r) => [r.id, r.name]));
     return g
-      .map((x) => ({ key: x.reasonId, label: of.get(x.reasonId) ?? '', count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount), unpricedCount: unpriced(x._count) }))
+      .map((x) => ({ key: x.reasonId, label: labelText(of.get(x.reasonId)) ?? '', count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount), unpricedCount: unpriced(x._count) }))
       .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count || a.label.localeCompare(b.label, 'tr'));
   }
 

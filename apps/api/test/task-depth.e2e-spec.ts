@@ -695,7 +695,7 @@ describe('görev derinliği (43. aşama)', () => {
       const veliRow = r.people.find((p: any) => p.name === 'Veli Demir');
       expect(veliRow.late).toBeGreaterThanOrEqual(1); // süresi geçtikten sonra tamamladı
       const def = r.tasks.find((t: any) => t.title === 'Stok rafını düzenle');
-      expect(def).toMatchObject({ total: 2, done: 1, completionRate: 50, targetKind: 'PERSON', targetLabel: '2 kişi', typeLabel: 'Tek seferlik' });
+      expect(def).toMatchObject({ total: 2, done: 1, completionRate: 50, targetKind: 'PERSON', targetLabel: '2 personel', typeLabel: 'Tek seferlik' });
       expect(def.key).toMatch(/^group:/);
       expect(r.tasks.find((t: any) => t.title === 'Tuvalet kontrolü')).toBeUndefined(); // yarının görevleri aralık dışında
       expect(r.tasks.find((t: any) => t.title === 'Teras düzeni')).toMatchObject({ total: 1, done: 1, averageRating: 2 });

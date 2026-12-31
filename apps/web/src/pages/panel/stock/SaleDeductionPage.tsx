@@ -4,7 +4,8 @@
  * ürünler ve geriye dönük düşüm. Geriye dönük düşüm önce önizlenir; yazmak
  * ayrıca onay ister.
  */
-import { Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Radio, RadioGroup, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Radio, RadioGroup, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -191,7 +192,7 @@ function SyncDialog({ sync, onClose }: { sync: SaleSync; onClose(): void }) {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
           {fmtDate(sync.businessDate)} · {sync.branchName}{' '}{t('· Son işlem {zaman}', { zaman: fmtDateTime(sync.syncedAt) })}
         </Typography>
-        <TableContainer>
+        <StackedTable>
           <Table size="small" aria-label={t('Fiş satırları')}>
             <TableHead>
               <TableRow>
@@ -212,7 +213,7 @@ function SyncDialog({ sync, onClose }: { sync: SaleSync; onClose(): void }) {
               ))}
             </TableBody>
           </Table>
-        </TableContainer>
+        </StackedTable>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Kapat')}</Button>
@@ -329,7 +330,7 @@ export function StockSaleDeductionPage() {
             <EmptyState title={t('Bu aralıkta işlenen fiş yok')} text={t('Düşüm açıkken kasadan gelen fişler burada görünür.')} />
           ) : (
             <>
-              <TableContainer component={Card}>
+              <StackedTable component={Card}>
                 <Table data-tour="stok-dusum-tablo" size="small" aria-label={t('Fiş düşümleri')}>
                   <TableHead>
                     <TableRow>
@@ -360,7 +361,7 @@ export function StockSaleDeductionPage() {
                     ))}
                   </TableBody>
                 </Table>
-              </TableContainer>
+              </StackedTable>
               <Pager page={data.page} pageSize={data.pageSize} count={data.count} onPage={setPage} />
             </>
           )}

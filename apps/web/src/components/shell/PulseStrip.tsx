@@ -56,6 +56,8 @@ export function PulseStrip() {
   const approvals = useQuery({
     queryKey: ['approvals', accountId, 'summary'],
     queryFn: () => api.get<ApprovalSummary>('/approvals/summary'),
+    // Menüdeki sayaç aynı anda sorar; açılışta ikinci istek gitmesin.
+    staleTime: 10_000,
     enabled: !!accountId && allowed && !!pulse.data && canAny(access, ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE']),
   });
   const p = pulse.data;

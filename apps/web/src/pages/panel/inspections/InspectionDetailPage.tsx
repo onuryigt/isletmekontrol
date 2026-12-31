@@ -35,7 +35,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
-import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ConfirmDialog, ErrorAlert, Loading, PageHeader, RecordError } from '../../../components/common';
 import { NeedFromSourceButton } from '../training/NeedFromSourceButton';
 import { InspectionAppeals } from '../../../components/inspections/InspectionAppeals';
 import { BranchResponse, InspectionSignatures } from '../../../components/inspections/InspectionResponses';
@@ -283,7 +283,7 @@ export function InspectionDetailPage() {
   const start = useAccountMutation((api) => api.post(`/inspections/${id}/start`), INSPECTION_INVALIDATE);
 
   if (q.isPending) return <Loading />;
-  if (!d) return <ErrorAlert error={q.error} />;
+  if (!d) return <RecordError error={q.error} to={INSPECTION_PATHS.list} label={t('Denetimler')} />;
   const open = d.status === 'PLANNED' || d.status === 'IN_PROGRESS';
   // Karar bekleyen itiraz varken sunucu yeniden açmayı ve arşivlemeyi kabul etmez.
   const appealPending = d.appealStatus === 'PENDING';

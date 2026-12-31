@@ -10,7 +10,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
+import { FilterRow, KEEP_VISIBLE, StatTile, StatusBadge } from '../../../components/ui';
 import { EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
@@ -174,7 +174,7 @@ export function InvoicesPage() {
         ))}
       </Tabs>
 
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
         <FinanceBranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
         <TextField select size="small" label={translate('Belge türü')} value={kind} onChange={(e) => setKind(e.target.value as InvoiceKind | '')} sx={{ minWidth: 160 }}>
           <MenuItem value="">{translate('Bütün türler')}</MenuItem>
@@ -203,8 +203,8 @@ export function InvoicesPage() {
             <MenuItem value="CHANGED">{translate('Sonradan değişti')}</MenuItem>
           </TextField>
         )}
-        <TextField size="small" label={translate('Ara')} placeholder={translate('Belge no, cari ya da açıklama')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
-      </Stack>
+        <TextField {...KEEP_VISIBLE} size="small" label={translate('Ara')} placeholder={translate('Belge no, cari ya da açıklama')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+      </FilterRow>
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {rangeError}

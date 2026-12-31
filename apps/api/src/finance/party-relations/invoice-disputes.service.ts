@@ -31,7 +31,7 @@ import {
   DISPUTE_RAISED_BY_LABEL, DISPUTE_REASONS, DISPUTE_SETTLEMENT_LABEL, DISPUTE_STATUS_LABEL, disputeAmountError, DisputeLine, DisputeRaisedBy, disputeReason, DisputeSettlement, DisputeStatus,
 } from './party-relations.calc';
 import { CreateDisputeDto, DisputeListQueryDto, DisputeMessageDto, ResolveDisputeDto } from './party-relations.dto';
-import { labelText } from '../../i18n/label-text';
+import { labelText, replyText } from '../../i18n/label-text';
 
 /** İtirazı sonuçlandırabilenler (fatura onaylayan ya da finans yöneticisi). */
 export const DISPUTE_RESOLVERS = ['INVOICE_APPROVE', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -82,14 +82,14 @@ function disputeView(d: LedgerInvoiceDispute, access: Access, x: Extras = {}) {
     resolvedAt: d.resolvedAt,
     resolvedByName: d.resolvedByName,
     settlement: d.settlement as DisputeSettlement | null,
-    settlementLabel: d.settlement ? DISPUTE_SETTLEMENT_LABEL[d.settlement as DisputeSettlement] : null,
+    settlementLabel: d.settlement ? labelText(DISPUTE_SETTLEMENT_LABEL[d.settlement as DisputeSettlement]) : null,
     acceptedAmount: d.acceptedAmount,
     settlementInvoiceId: d.settlementInvoiceId,
     counterSettlementInvoiceId: d.counterSettlementInvoiceId,
     createdByName: d.createdByName,
     createdAt: d.createdAt,
     /** Belge açılmadan kabul edilen itirazda bakiye kendiliğinden değişmez: iade ya da fark belgesi gerekir. */
-    followUp: status === 'ACCEPTED' && !d.settlementInvoiceId ? 'Kabul edilen tutar için iade faturası ya da fark belgesi düzenleyin; itiraz bakiyeyi kendiliğinden değiştirmez.' : null,
+    followUp: status === 'ACCEPTED' && !d.settlementInvoiceId ? replyText('Kabul edilen tutar için iade faturası ya da fark belgesi düzenleyin; itiraz bakiyeyi kendiliğinden değiştirmez.') : null,
     needsFile: internal && !!reason?.needsFile,
     evidenceMissing: internal && !!reason?.needsFile && status === 'OPEN' && !files.length,
     files: files.map(caseFileView),
@@ -106,7 +106,7 @@ function disputeView(d: LedgerInvoiceDispute, access: Access, x: Extras = {}) {
     partyReplyName: d.partyReplyName,
     partyRepliedAt: d.partyRepliedAt,
     invoice: inv
-      ? { documentNo: inv.documentNo, documentDate: dayOf(inv.documentDate), kind: inv.kind, kindLabel: inv.kind === 'PURCHASE' ? 'Alış faturası' : 'Satış faturası', grandTotal: inv.grandTotal, status: inv.status }
+      ? { documentNo: inv.documentNo, documentDate: dayOf(inv.documentDate), kind: inv.kind, kindLabel: labelText(inv.kind === 'PURCHASE' ? 'Alış faturası' : 'Satış faturası'), grandTotal: inv.grandTotal, status: inv.status }
       : null,
   };
 }

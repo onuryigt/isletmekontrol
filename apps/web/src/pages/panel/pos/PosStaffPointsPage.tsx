@@ -9,7 +9,7 @@ import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
-import { filterRowSx, SectionCard, StatusBadge } from '../../../components/ui';
+import { FilterRow, SectionCard, StatusBadge } from '../../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { POS_PATHS, usePosMenu } from '../../../lib/posPanel';
 import { type ApplyPreview, pointsOf, STAFF_POINTS_INVALIDATE, type StaffPointItem, type StaffPointLog, useStaffPointItems, useStaffPointLogs } from '../../../lib/posPayments';
@@ -80,13 +80,13 @@ export function PosStaffPointsPage() {
         <NoUnits />
       ) : (
         <>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} useFlexGap flexWrap="wrap">
+          <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
             {(items.data?.branchStaffPoints || branchId) && tab === 'urunler' && <TextField select size="small" label={t('Puan kapsamı')} value={branchId ?? 'all'} onChange={(e) => select(e.target.value)} sx={{ minWidth: 200 }}>
               <MenuItem value="all">{t('İşletme geneli')}</MenuItem>
               {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
             </TextField>}
-          </Stack>
+          </FilterRow>
           <Tabs value={tab} onChange={(_, v: string) => setParam('sekme', v === 'urunler' ? '' : v)} aria-label={t('Personel puanı bölümleri')} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
             <Tab value="urunler" label={t('Ürünler')} id="sp-tab-urunler" aria-controls="sp-panel" />
             <Tab value="gecmis" label={t('Değişiklik geçmişi')} id="sp-tab-gecmis" aria-controls="sp-panel" />

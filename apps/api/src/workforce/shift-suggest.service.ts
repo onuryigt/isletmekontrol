@@ -30,6 +30,7 @@ import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
 import { writtenBy } from './shift-source';
 import { SuggestPerson, suggestionSummary, suggestWeek, unmetTargets } from './shift-suggest';
 import { activeBranches, branchTimeZone, expandUnits, loadBranch } from './workplace';
+import { replyText } from '../i18n/label-text';
 
 /** Bir uygulamada en çok bu kadar vardiya. */
 const MAX_APPLY = 400;
@@ -311,7 +312,7 @@ export class ShiftSuggestService {
   /** Satırları taslağa yazar; en az biri yazıldıysa geri alınabilir bir uygulama kaydı tutar. */
   private async writeRun(tx: Tx, access: Access, branch: Awaited<ReturnType<typeof loadBranch>>, weekStart: string, rows: DraftWriteRow[], early: SkippedDraft[], reopenedFrom?: string) {
     const written = await writeShiftDrafts(tx, access, branch, rows, 'SUGGESTION');
-    const skipped = [...early, ...written.skipped];
+    const skipped = [...early, ...written.skipped].map((s) => ({ ...s, reason: replyText(s.reason) }));
     const minutes = written.created.reduce((a, d) => a + Math.round((d.endsAt.getTime() - d.startsAt.getTime()) / 60_000), 0);
     let runId: string | null = null;
     if (written.created.length) {

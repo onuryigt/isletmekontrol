@@ -6,8 +6,8 @@
  * durum kodu 400 ve üstü olan JSON yanıtın yalnız `message` alanını (metin ya
  * da metin dizisi) ve onay isteyen yanıtın kişiye gösterilen gerekçelerini
  * (`details`) istek diline çevirir. Hata kodu (`code`), durum kodu ve
- * diğer alanlar değişmez. Türkçe istekte gövdeye hiç dokunulmaz: yanıt bayt
- * bayt aynıdır.
+ * diğer alanlar değişmez. Türkçe istekte gövdeye dokunulmaz; tek istisna,
+ * adresteki kimlik bozukken Nest'in kendi yazdığı İngilizce cümledir.
  */
 import type { NextFunction, Request, Response } from 'express';
 
@@ -15,7 +15,15 @@ import type { PrismaService } from '../db/prisma.service';
 import { translateText } from './dictionary';
 import { requestLanguageSync, resolveRequestLanguage, runWithRequestLanguage, type Lang } from './language';
 
-export function translateErrorBody<T>(body: T, lang: Lang): T {
+const NEST_UUID = 'Validation failed (uuid is expected)';
+
+/** Kimliği bozuk adres: kişi için sonuç, kaydın bulunamamasıdır. */
+function plainMessage<T>(body: T): T {
+  return body && typeof body === 'object' && (body as { message?: unknown }).message === NEST_UUID ? { ...body, message: 'Kayıt bulunamadı.' } : body;
+}
+
+export function translateErrorBody<T>(raw: T, lang: Lang): T {
+  const body = plainMessage(raw);
   if (lang === 'tr' || !body || typeof body !== 'object' || Array.isArray(body)) return body;
   let b = body as Record<string, unknown>;
   if (b.approvalRequired === true && Array.isArray(b.details) && b.details.every((d) => typeof d === 'string')) {

@@ -26,6 +26,7 @@ import { accrualParts, ConditionsFor, defaultConditions, EstimateResult, estimat
 import { MAX_STAFF_AMOUNT } from './staff-payments';
 import { AccruePayEstimateDto, PayEstimateQueryDto } from './staff-payments.dto';
 import { ledgerFigures, PAYROLL_MANAGE, PAYROLL_VIEW, StaffExportFile } from './staff-payments.service';
+import { labelText } from '../i18n/label-text';
 
 const dbDay = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const tl = (kurus: number) => Math.round(kurus) / 100;
@@ -122,7 +123,8 @@ export class PayEstimatesService {
           mode,
         );
         const warnings: string[] = [];
-        const lang = currentLanguage();
+        // PDF Türkçe belgedir; ekran dili karışmaz.
+        const lang = q.format === 'pdf' ? 'tr' : currentLanguage();
         if (!result.rate) warnings.push(t(lang, 'Ücret kaydı yok'));
         else if (result.totals.unpricedDays > 0) warnings.push(t(lang, '{n} gün için ücret kaydı yok', { n: result.totals.unpricedDays }));
         if (result.rateChanged) warnings.push(t(lang, 'Dönem içinde ücret değişti'));
@@ -152,7 +154,7 @@ export class PayEstimatesService {
         timeZone: ts.timeZone,
         settings: ts.settings,
         overtimeMode: mode,
-        overtimeModeLabel: OVERTIME_MODE_LABEL[mode],
+        overtimeModeLabel: labelText(OVERTIME_MODE_LABEL[mode]),
         conditions: { dailyMinutes: cond.dailyMinutes, paidLeaveTypes: [...cond.paidLeaveTypes], paidRestDay: cond.paidRestDay, paidHoliday: cond.paidHoliday },
         rows,
         totals: {

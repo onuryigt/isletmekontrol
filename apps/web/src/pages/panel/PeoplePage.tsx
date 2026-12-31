@@ -47,7 +47,7 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-d
 
 import type { Branch, CurrentPayRate, Member, MemberOverviewRow, PersonListItem, PersonState, ProfileChangeRow } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatusBadge } from '../../components/ui';
+import { FilterRow, KEEP_VISIBLE, NOT_A_FILTER, StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtDay } from '../../lib/format';
@@ -359,8 +359,9 @@ export function PeoplePage() {
           <Loading />
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 218px), 1fr))', gap: 1.5, mb: 1.5 }}>
+            <FilterRow sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 218px), 1fr))', gap: 1.5, mb: 1.5, '& > .MuiFormControl-root': { width: '100%', maxWidth: 'none', minWidth: 0 } }} role="group" aria-label={translate('Süzgeçler')}>
               <TextField
+                {...KEEP_VISIBLE}
                 size="small"
                 label={translate('Ara')}
                 placeholder={translate('İsim, e-posta ya da telefon')}
@@ -409,14 +410,14 @@ export function PeoplePage() {
                   ))}
                 </TextField>
               )}
-              <TextField select size="small" label={translate('Sırala')} value={sortBy} onChange={(e) => setSortBy(e.target.value as PeopleSort)}>
+              <TextField select {...NOT_A_FILTER} size="small" label={translate('Sırala')} value={sortBy} onChange={(e) => setSortBy(e.target.value as PeopleSort)}>
                 {(Object.keys(PEOPLE_SORT_LABEL) as PeopleSort[]).map((k) => (
                   <MenuItem key={k} value={k}>
                     {translate(PEOPLE_SORT_LABEL[k])}
                   </MenuItem>
                 ))}
               </TextField>
-            </Box>
+            </FilterRow>
             {filtering && (
               <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 1.5 }} role="group" aria-label={translate('Etkin süzgeçler')}>
                 {filter.query.trim() && <Chip size="small" label={translate('Arama: {arama}', { arama: filter.query.trim() })} onDelete={() => setFilter((f) => ({ ...f, query: '' }))} />}

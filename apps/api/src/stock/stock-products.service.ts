@@ -45,6 +45,7 @@ import { BulkRequestableDto, CreateProductDto, ImportProductsDto, PRODUCT_BULK_M
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 export interface ExportFile {
   filename: string;
@@ -87,7 +88,7 @@ export function productView(p: ProductRow, units: Map<string, UnitRow>) {
     name: p.name,
     code: p.code,
     type: p.type as ProductType,
-    typeLabel: PRODUCT_TYPES[p.type as ProductType],
+    typeLabel: labelText(PRODUCT_TYPES[p.type as ProductType]),
     category: { id: p.category.id, name: p.category.name },
     unit: unitView(unit),
     displayUnit: display ? unitView(display) : null,
@@ -668,7 +669,7 @@ export class StockProductsService {
       code: (p) => p.code,
       name: (p) => p.name,
       category: (p) => p.category.name,
-      type: (p) => p.typeLabel,
+      type: (p) => PRODUCT_TYPES[p.type],
       unit: (p) => p.unit.abbreviation,
       displayUnit: (p) => p.displayUnit?.abbreviation ?? '',
       criticalLevel: (p) => p.criticalLevel ?? '',

@@ -31,7 +31,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { ResponsiveTable } from '../../components/ResponsiveTable';
-import { StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { fmtDate } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -233,7 +233,7 @@ function ReportTab() {
   const published = (courses.data ?? []).filter((c) => c.status === 'PUBLISHED');
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} role="group" aria-label={translate('Süzgeçler')} data-tour="egitim-rapor-suzgec">
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={1.5} role="group" aria-label={translate('Süzgeçler')} data-tour="egitim-rapor-suzgec">
         <TextField select size="small" label={translate('Kurs')} value={courseId} onChange={(e) => setCourseId(e.target.value)} sx={{ minWidth: 220 }}>
           <MenuItem value="">{translate('Bütün kurslar')}</MenuItem>
           {published.map((c) => (
@@ -257,7 +257,7 @@ function ReportTab() {
         <Button startIcon={<DownloadIcon />} disabled={busy || !q.data?.people.length} onClick={() => download('pdf')}>
           {translate('PDF')}
         </Button>
-      </Stack>
+      </FilterRow>
       <ErrorAlert error={error} />
       {q.isPending ? (
         <Loading label={translate('Rapor hazırlanıyor')} />

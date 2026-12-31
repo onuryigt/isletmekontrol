@@ -27,7 +27,7 @@ import { useMutation } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import { filterRowSx } from '../../components/ui';
+import { FilterRow } from '../../components/ui';
 import type { AuditTrailItem } from '../../api/phase54';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { saveBlob } from '../../lib/download';
@@ -113,6 +113,11 @@ export function AuditTrailPage() {
     setParams(auditFiltersToSearch(next), { replace: true });
   };
   const anyFilter = Object.values(filters).some(Boolean);
+  // Adresteki tür, listedeki seçeneğin yazımlarından yalnız biri olabilir ("Task" ile "TASK,Task").
+  const typeCodes = (v: string) => v.toLowerCase().split(',');
+  const typeValue =
+    (filters.entityType && facets.data?.entityTypes.find((x) => typeCodes(filters.entityType!).every((c) => typeCodes(x.entityType).includes(c)))?.entityType) ||
+    (filters.entityType ?? '');
 
   const exportFile = useMutation({
     mutationFn: async (format: 'xlsx' | 'csv') => {
@@ -144,7 +149,7 @@ export function AuditTrailPage() {
       <ErrorAlert error={exportFile.error} />
       <ErrorAlert error={facets.error} />
       <Card sx={{ p: 2, mb: 2 }} data-tour="c-islem-gecmisi-suzgec">
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
           <TextField select size="small" label={translate('Kişi')} value={filters.actorUserId ?? ''} onChange={(e) => setFilter('actorUserId', e.target.value)} sx={{ minWidth: 180 }}>
             <MenuItem value="">{translate('Herkes')}</MenuItem>
             {(facets.data?.actors ?? []).map((a) => (
@@ -168,11 +173,11 @@ export function AuditTrailPage() {
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label={translate('Kayıt türü')} value={filters.entityType ?? ''} onChange={(e) => setFilter('entityType', e.target.value)} sx={{ minWidth: 160 }}>
+          <TextField select size="small" label={translate('Kayıt türü')} value={typeValue} onChange={(e) => setFilter('entityType', e.target.value)} sx={{ minWidth: 160 }}>
             <MenuItem value="">{translate('Hepsi')}</MenuItem>
             {(facets.data?.entityTypes ?? []).map((t) => (
               <MenuItem key={t.entityType} value={t.entityType}>
-                {t.entityType}
+                {t.label ?? t.entityType}
               </MenuItem>
             ))}
           </TextField>
@@ -192,7 +197,7 @@ export function AuditTrailPage() {
               {translate('Süzgeçleri temizle')}
             </Button>
           )}
-        </Stack>
+        </FilterRow>
       </Card>
       {narrow ? (
         <Stack spacing={1} role="list" aria-label={translate('İşlem geçmişi')}>
@@ -224,7 +229,7 @@ function Chunk({ filters, before, last, narrow, currencyOf, onMore }: { filters:
   const q = useAuditTrail(filters, before);
   const full = (node: ReactNode) =>
     narrow ? (
-      <Box>{node}</Box>
+      <Box role="listitem">{node}</Box>
     ) : (
       <TableRow>
         <TableCell colSpan={5}>{node}</TableCell>
@@ -256,11 +261,11 @@ function Subject({ it }: { it: AuditTrailItem }) {
   const subject = auditSubject(it);
   return link ? (
     <Link component={RouterLink} to={link}>
-      {subject ?? it.entityType}
+      {subject ?? it.entityTypeLabel ?? it.entityType}
     </Link>
   ) : (
     <Typography component="span" variant="body2" color={subject ? 'text.primary' : 'text.secondary'}>
-      {subject ?? it.entityType ?? '-'}
+      {subject ?? it.entityTypeLabel ?? it.entityType ?? '-'}
     </Typography>
   );
 }

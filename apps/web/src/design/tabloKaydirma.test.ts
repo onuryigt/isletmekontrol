@@ -1,6 +1,6 @@
 /**
  * Telefonda geniş tablo kartın kenarında kesilmesin: panel ve personel sayfalarındaki her sütunlu
- * tablo yana kayan bir kabın (`TableContainer`, `ResponsiveTable` ya da kaydıran kutu) içindedir.
+ * tablo yana kayan bir kabın (`TableContainer`, `StackedTable`, `ResponsiveTable` ya da kaydıran kutu) içindedir.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ export function looseTables(source: string): number[] {
   for (const m of source.matchAll(/<Table[\s>]/g)) {
     const before = source.slice(0, m.index);
     const inside = (tag: string) => count(before, `<${tag}`) > count(before, `</${tag}>`);
-    if (inside('TableContainer') || inside('ResponsiveTable') || /overflowX|overflow: 'auto'/.test(before.slice(-600))) continue;
+    if (inside('TableContainer') || inside('StackedTable') || inside('ResponsiveTable') || /overflowX|overflow: 'auto'/.test(before.slice(-600))) continue;
     const head = source.slice(m.index).split(/<\/TableHead>|<\/Table>/)[0]!;
     if (!head.includes('<TableHead')) continue;
     if (count(head, '<TableCell') + count(head, '<SortCell') >= 3) out.push(count(before, '\n') + 1);

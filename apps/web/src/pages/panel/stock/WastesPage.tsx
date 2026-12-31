@@ -213,7 +213,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
                       <TextField select size="small" label={t('Neden')} value={reasonList.some((r) => r.id === l.reasonId) ? l.reasonId : ''} onChange={(e) => setLine(l.key, { reasonId: e.target.value })} disabled={!p}>
                         {reasonList.map((r) => (
                           <MenuItem key={r.id} value={r.id}>
-                            {r.name}
+                            {r.label ?? r.name}
                           </MenuItem>
                         ))}
                       </TextField>

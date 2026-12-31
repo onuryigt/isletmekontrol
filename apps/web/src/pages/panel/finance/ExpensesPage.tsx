@@ -30,7 +30,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { Meter, SectionCard, StatTile } from '../../../components/ui';
+import { KEEP_VISIBLE, Meter, SectionCard, StatTile } from '../../../components/ui';
 import { type Expense, FINANCE_INVALIDATE, financeQs, kurusOf, type PaymentMethodKey, tlInput, useExpenses, useFinanceCategories, useFinanceMeta } from '../../../lib/finance';
 import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -259,7 +259,7 @@ export function ExpensesPage() {
           ))}
         </TextField>
         <TagFilter businessId={businessId} value={tagId} onChange={setTagId} />
-        <TextField size="small" label={translate('Ara')} placeholder={translate('Açıklama ya da tedarikçi')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField {...KEEP_VISIBLE} size="small" label={translate('Ara')} placeholder={translate('Açıklama ya da tedarikçi')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       </FilterBar>
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>

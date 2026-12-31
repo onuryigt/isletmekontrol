@@ -198,4 +198,23 @@ describe('Görevler ekranı', () => {
     expect(screen.getByRole('region', { name: /Eski iş/ })).toBeInTheDocument();
     expect(api.find('GET', '/tasks').some((c) => c.query.get('status') === 'DONE')).toBe(true);
   });
+
+  it('telefonda açık görev kısa durur; adımlar ve tamamlama düğmeyle açılır', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...original(query), matches: query.includes('max-width') })) as typeof window.matchMedia;
+    try {
+      renderApp('/panel/gorevler', {
+        ...signedIn,
+        routes: { ...signedInRoutes(ownerAccess()), 'GET /tasks': [task({ description: 'Kapıyı aç' })] },
+      });
+      const card = await screen.findByRole('region', { name: 'Açılış kontrolü' });
+      expect(within(card).queryByRole('button', { name: 'Tamamladım' })).toBeNull();
+      expect(within(card).queryByText('Kapıyı aç')).toBeNull();
+      await userEvent.click(within(card).getByRole('button', { name: 'Açılış kontrolü: ayrıntıyı aç' }));
+      expect(within(card).getByRole('button', { name: 'Tamamladım' })).toBeInTheDocument();
+      expect(within(card).getByText('Kapıyı aç')).toBeInTheDocument();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
 });

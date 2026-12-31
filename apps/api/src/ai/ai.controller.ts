@@ -23,6 +23,10 @@ const FILE_QUOTES = { name: 'ai-dosya-tutar', limit: 60, windowSec: 900, by: ['u
 const REPORT_COMMENTS = { name: 'ai-rapor-yorum', limit: 30, windowSec: 900, by: ['user' as const] };
 const FILE_RUNS = { name: 'ai-dosya-soru', limit: 20, windowSec: 900, by: ['user' as const] };
 
+/** Metin belgesi yalnız `text/plain` diye gönderilirse öyle denetlenir; fotoğraf ve PDF'in türünü içeriği belirler. */
+const uploads = (files: (UploadedXml & { mimetype?: string })[] | undefined) =>
+  (files ?? []).map((f) => ({ bytes: f.buffer, text: f.mimetype === 'text/plain' }));
+
 const Id = () => Param('id', new ParseUUIDPipe());
 
 /** Yapay zekâ asistanı, ayarlar, kredi ve dış asistan bağlantıları. */
@@ -95,7 +99,7 @@ export class AiController {
   @RateLimit(FILE_RUNS)
   @UseInterceptors(QuestionFilesInterceptor)
   startFileRun(@CurrentAccess() access: Access, @Body() dto: StartFileRunDto, @UploadedFiles() files: UploadedXml[] | undefined) {
-    return this.runs.startFile(access, dto, (files ?? []).map((f) => f.buffer));
+    return this.runs.startFile(access, dto, uploads(files));
   }
 
   @Post('runs/:id/retry-file')
@@ -104,7 +108,7 @@ export class AiController {
   @RateLimit(FILE_RUNS)
   @UseInterceptors(QuestionFilesInterceptor)
   retryFileRun(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RetryFileRunDto, @UploadedFiles() files: UploadedXml[] | undefined) {
-    return this.runs.retryFile(access, id, dto, (files ?? []).map((f) => f.buffer));
+    return this.runs.retryFile(access, id, dto, uploads(files));
   }
 
   @Get('conversations')

@@ -168,6 +168,7 @@ export interface AuditTrailItem {
   action: string;
   label: string;
   entityType: string | null;
+  entityTypeLabel?: string | null;
   entityId: string | null;
   meta: Record<string, unknown> | null;
   actor: { id: string | null; fullName: string; email: string | null } | null;
@@ -188,7 +189,8 @@ export interface AuditTrailPage {
 export interface AuditFacets {
   actions: { action: string; label: string; count: number }[];
   actionGroups: string[];
-  entityTypes: { entityType: string; count: number }[];
+  /** `entityType`: aynı türün yazımları virgülle birlikte. */
+  entityTypes: { entityType: string; label?: string; count: number }[];
   actors: { id: string; fullName: string }[];
 }
 

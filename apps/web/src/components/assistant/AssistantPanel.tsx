@@ -118,7 +118,7 @@ import { MicCheck } from './MicCheck';
 import { SpeechLanguageButton } from './SpeechLanguageButton';
 import { useDictation } from './useDictation';
 import { InvoiceReadingCard } from './InvoiceReadingCard';
-import { FileQuestionCard, questionFileType, useFileQuestion } from './AssistantFile';
+import { documentFile, FileQuestionCard, questionFileType, SentFiles, useFileQuestion } from './AssistantFile';
 import { AssistantActions, AssistantStart } from './AssistantStart';
 import { AnswerInfo, ChatUsage, ReportsRead, RetryAnswer, RunFailed, RunProgress, TurnCost } from './AssistantRun';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
@@ -203,7 +203,7 @@ export function AnswerLine({ data }: { data: ChartData }) {
   );
 }
 
-function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı ya da düzenlenmiş hâli var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
+function MessageBubble({ m, turn, superseded, models = [], files, onPick, onRate, disabled }: { m: AiMessage; /** Bu sekmede duruyorsa sorunun dosyaları. */ files?: File[] | null; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı ya da düzenlenmiş hâli var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
   const locale = currentLocale();
@@ -230,7 +230,7 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
         {superseded && <Typography variant="overline" component="div" color="text.secondary" sx={{ lineHeight: 1.6 }}>{mine ? translate('Önceki soru') : translate('Önceki yanıt')}</Typography>}
         {m.attachmentName && (
           <Typography variant="caption" color="text.secondary" component="div">
-            {translate('Eklenen belge:')}{' '}{m.attachmentName}
+            {translate('Eklenen belge:')}{' '}{files ? <SentFiles files={files} /> : m.attachmentName}
           </Typography>
         )}
         <Typography variant="body2" color={mine && superseded ? 'text.secondary' : undefined} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
@@ -658,6 +658,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const [docs, setDocs] = useState<Attachment[]>([]);
   const attachment = useMemo(() => joinAttachments(docs), [docs]);
   const [attachError, setAttachError] = useState<string | null>(null);
+  // Fotoğraf kaldırılınca geri dönen belgeler birlikte sığmayabilir: biri kaldırılana kadar soru gitmez.
+  const docsTooLong = (attachment?.text.length ?? 0) > ATTACHMENT_MAX_BYTES;
   const [readingFile, setReadingFile] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const invoiceRef = useRef<HTMLInputElement>(null);
@@ -712,7 +714,10 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     mutationFn: (body: AskBody) => api.post<AskResponse>('/ai/ask', body),
     onSuccess: async (res, body) => {
       const asked = res.messages.find((m) => m.role === 'USER');
-      if (body.attachment && asked) sentAttachment.current = { questionId: asked.id, attachment: body.attachment, docs };
+      if (body.attachment && asked) {
+        sentAttachment.current = { questionId: asked.id, attachment: body.attachment, docs };
+        fileQuestion.remember(asked.id, docs);
+      }
       setConversationId(res.conversation.id);
       setPending(res.messages);
       if (!body.tool || editingId) {
@@ -746,7 +751,10 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const askRun = useMutation({
     mutationFn: (body: AskBody) => api.post<AiRun>('/ai/runs', { ...body, requestId: requestId(body) }),
     onSuccess: async (res, body) => {
-      if (body.attachment) sentAttachment.current = { questionId: res.questionId, attachment: body.attachment, docs };
+      if (body.attachment) {
+        sentAttachment.current = { questionId: res.questionId, attachment: body.attachment, docs };
+        fileQuestion.remember(res.questionId, docs);
+      }
       if (!body.tool || editingId) {
         setEditingId(null);
         setText('');
@@ -779,6 +787,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
       await accepted(res);
     },
     onRefused: refused,
+    onDocumentsOnly: setDocs,
   });
   const retryFileRef = useRef<HTMLInputElement>(null);
   const retryFileOf = useRef<{ runId: string; text: string } | null>(null);
@@ -925,7 +934,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     ? o.presets.find((p) => p.key === editing.answer.intent)?.key : undefined;
 
   const send = (body: { text: string; tool?: string }) => {
-    if (disabled || composingInvoice || (!body.tool && attachment && !canDoc)) return;
+    if (disabled || composingInvoice || (!body.tool && attachment && (!canDoc || docsTooLong))) return;
     dictation.cancel();
     // Hazır soruyu daima kredisiz çalıştır. Eki sadece yazılı soruyla gönder.
     if (body.tool && !o.presets.some((p) => p.key === body.tool)) return;
@@ -966,10 +975,29 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
       retryFileRef.current?.click();
     }
   };
+  /** Fotoğraf ve PDF olduğu gibi, öteki belgeler metne çevrilerek gider. */
+  const askable = async (files: File[]) => {
+    const out: File[] = [];
+    for (const f of files) out.push(questionFileType(f, limits) ? f : documentFile(await readAttachment(f)));
+    return out;
+  };
+  const readInto = async (use: () => Promise<string | null>) => {
+    setReadingFile(true);
+    try {
+      setAttachError(await use());
+    } catch (err) {
+      setAttachError(err instanceof AttachmentError ? err.message : translate('Belge okunamadı.'));
+    } finally {
+      setReadingFile(false);
+    }
+  };
   const onRetryFile = (e: ChangeEvent<HTMLInputElement>) => {
     const files = [...(e.target.files ?? [])];
     e.target.value = '';
-    if (files.length && retryFileOf.current && !disabled) setAttachError(fileQuestion.pick(files, retryFileOf.current));
+    const target = retryFileOf.current;
+    if (!files.length || !target || disabled) return;
+    if (!limits?.textTotalBytes || files.every((f) => questionFileType(f, limits))) setAttachError(fileQuestion.pick(files, target));
+    else void readInto(async () => fileQuestion.pick(await askable(files), target));
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -999,7 +1027,16 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     const f = files[0];
     if (!f || disabled) return;
     const asking = files.filter((x) => questionFileType(x, limits)).length;
-    if (asking < files.length ? asking || fileQuestion.picked : docs.length) {
+    const mixed = asking < files.length ? asking || fileQuestion.picked : docs.length;
+    if (mixed && canDoc && limits?.textTotalBytes) {
+      await readInto(async () => {
+        const problem = fileQuestion.add([...docs.map(documentFile), ...(await askable(files))]);
+        if (!problem) setDocs([]);
+        return problem;
+      });
+      return;
+    }
+    if (mixed) {
       setAttachError(translate('Fotoğraf ve PDF, başka tür belgeyle aynı soruya eklenmez. Önce öteki belgeleri kaldırın.'));
       return;
     }
@@ -1026,21 +1063,14 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
       setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP, GIF), PDF, e-Fatura XML, CSV, JSON, HTML ya da metin dosyası seçin.'));
       return;
     }
-    setReadingFile(true);
-    try {
+    await readInto(async () => {
       const next = [...docs];
       for (const x of files) next.push(await readAttachment(x));
-      if (next.length > ATTACHMENT_MAX_FILES) setAttachError(translate('Bir soruya en çok {n} belge eklenir.', { n: ATTACHMENT_MAX_FILES }));
-      else if ((joinAttachments(next)?.text.length ?? 0) > ATTACHMENT_MAX_BYTES) setAttachError(translate('Belgeler birlikte tek soruya sığmıyor. Birini kaldırıp ayrı sorun.'));
-      else {
-        setDocs(next);
-        setAttachError(null);
-      }
-    } catch (err) {
-      setAttachError(err instanceof AttachmentError ? err.message : translate('Belge okunamadı.'));
-    } finally {
-      setReadingFile(false);
-    }
+      if (next.length > ATTACHMENT_MAX_FILES) return translate('Bir soruya en çok {n} belge eklenir.', { n: ATTACHMENT_MAX_FILES });
+      if ((joinAttachments(next)?.text.length ?? 0) > ATTACHMENT_MAX_BYTES) return translate('Belgeler birlikte tek soruya sığmıyor. Birini kaldırıp ayrı sorun.');
+      setDocs(next);
+      return null;
+    });
   };
   const failed = run?.status === 'FAILED' ? run : null;
   const retryAnswer = last?.answer.runId && background ? retryOf(last.answer.runId, last.question) : undefined;
@@ -1166,6 +1196,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   <Fragment key={m.id}>
                   <MessageBubble
                     models={o.models}
+                    files={m.role === 'USER' ? fileQuestion.kept(m.id) : null}
                     turn={m.role === 'USER' ? messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.id).at(-1) : undefined}
                     superseded={m.role === 'USER' ? messages.some((q) => q.editedFrom === m.id) : !!m.questionId && messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.questionId).at(-1) !== m}
                     disabled={disabled || composingInvoice || !!editing}
@@ -1201,7 +1232,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
 
             <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? (olderError?.id === conversationId ? olderError?.error : null) ?? rate.error} />
-            {attachError && <Alert severity="warning">{attachError}</Alert>}
+            {(attachError || docsTooLong) && <Alert severity="warning">{attachError ?? translate('Belgeler birlikte tek soruya sığmıyor. Birini kaldırıp ayrı sorun.')}</Alert>}
             {!canFree && o.features.assistant && (
               <Box>
                 <Typography variant="caption" color="text.secondary">
@@ -1405,7 +1436,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                           </span>
                         </Tooltip>
                       )}
-                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || (!!attachment && !canDoc)}>
+                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || (!!attachment && (!canDoc || docsTooLong))}>
                         <SendIcon fontSize="small" />
                       </IconButton>
                     </InputAdornment>
@@ -1431,7 +1462,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               onChange={onFile}
               data-testid="ai-file"
             />
-            {limits && <input ref={retryFileRef} type="file" hidden multiple={(failedQuestion?.fileCount ?? 1) > 1} accept={limits.types.join(',')} onChange={onRetryFile} data-testid="ai-retry-file" />}
+            {limits && <input ref={retryFileRef} type="file" hidden multiple={(failedQuestion?.fileCount ?? 1) > 1} accept={[...limits.types, ...(limits.textTotalBytes ? [ATTACHMENT_ACCEPT] : [])].join(',')} onChange={onRetryFile} data-testid="ai-retry-file" />}
             <input ref={invoiceRef} type="file" hidden accept={`${INVOICE_FILE_ACCEPT},${INVOICE_TEXT_ACCEPT}`} onChange={onInvoiceFile} data-testid="ai-invoice-file" />
           </Box>
         </>

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { t, type Lang } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -10,7 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { DAY, dayIn, parseDay } from './dates';
 import { BulkOvertimeDto, CreateOvertimeDto, DecideOvertimeDto, DeclareOvertimeDto, OvertimeQueryDto } from './phase41.dto';
 import { branchFilter, branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
-import { labelText } from '../i18n/label-text';
+import { labelText, replyText } from '../i18n/label-text';
 
 export const OVERTIME_STATUS_LABEL: Record<string, string> = {
   PENDING: 'Onay bekliyor',
@@ -45,6 +46,12 @@ type Row = {
 };
 
 export const isoDate = (d: Date) => d.toISOString().slice(0, 10);
+/** `minutesText`in istek dilindeki karşılığı; kaydedilen metinde kullanılmaz. */
+export function durationText(m: number, lang: Lang = currentLanguage()): string {
+  if (m < 60) return t(lang, '{dk} dk', { dk: m });
+  const vars = { sa: Math.floor(m / 60), dk: m % 60 };
+  return t(lang, vars.dk ? '{sa} sa {dk} dk' : '{sa} sa', vars);
+}
 export const minutesText = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''}` : `${m} dk`);
 
 /**
@@ -110,6 +117,22 @@ export class OvertimeService {
     if (to < from) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
     if ((to.getTime() - from.getTime()) / DAY > MAX_RANGE_DAYS) throw new BadRequestException('En fazla bir yıllık dönem seçilebilir.');
     return { from: new Date(isoDate(from)), to: new Date(isoDate(to)) };
+  }
+
+  /** Onay kutusu: bekleyen kayıtlar, dönemin sonuçlanmış kayıtları okunmadan. Kapsam `list` ile aynıdır. */
+  async pending(access: Access, q: { from: string; to: string }) {
+    const range = this.range(q);
+    return this.db.run(access, async (tx) => {
+      const vis = await visibility(tx, access, 'ATTENDANCE_VIEW');
+      if (vis.kind === 'none') throw new ForbiddenException('Fazla mesai kayıtlarını görme yetkiniz yok.');
+      const scope = vis.kind === 'own' ? { membershipId: access.membershipId } : branchFilter(vis)!;
+      const rows = (await tx.overtimeRecord.findMany({
+        where: { AND: [{ workDate: { gte: range.from, lte: range.to }, status: 'PENDING' }, scope] },
+        orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }],
+        take: 3000,
+      })) as Row[];
+      return this.views(tx, access, rows);
+    });
   }
 
   /** Yöneticinin listesi: kapsadığı şubelerin fazla mesaileri, özet ve kişi toplamlarıyla. */
@@ -195,7 +218,7 @@ export class OvertimeService {
     const person = await tx.membership.findUnique({ where: { id: row.membershipId }, select: { user: { select: { fullName: true } } } });
     await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'OVERTIME_DECLARED',
-      title: (lang) => t(lang, '{ad} {sure} fazla mesai bildirdi', { ad: person?.user.fullName ?? t(lang, 'Bir çalışan'), sure: minutesText(minutes) }),
+      title: (lang) => t(lang, '{ad} {sure} fazla mesai bildirdi', { ad: person?.user.fullName ?? t(lang, 'Bir çalışan'), sure: durationText(minutes, lang) }),
       body: (lang) => (p.note ? t(lang, 'Not: {not}', { not: p.note }) : t(lang, 'Onaylayabilir, süreyi düzeltebilir ya da reddedebilirsiniz.')),
       link: '/panel/onaylar?sekme=fazla-mesai',
       branchId: row.branchId,
@@ -308,14 +331,14 @@ export class OvertimeService {
       dto.decision === 'REJECTED'
         ? t(lang, '{tarih} fazla mesai bildiriminiz reddedildi', { tarih: date })
         : approved === current.declaredMinutes
-          ? t(lang, '{tarih} fazla mesainiz onaylandı ({sure})', { tarih: date, sure: minutesText(approved!) })
-          : t(lang, '{tarih} fazla mesainiz {sure} olarak onaylandı', { tarih: date, sure: minutesText(approved!) });
+          ? t(lang, '{tarih} fazla mesainiz onaylandı ({sure})', { tarih: date, sure: durationText(approved!, lang) })
+          : t(lang, '{tarih} fazla mesainiz {sure} olarak onaylandı', { tarih: date, sure: durationText(approved!, lang) });
     await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'OVERTIME_DECIDED',
       title,
       body: (lang) =>
         [
-          approved !== null && approved !== current.declaredMinutes ? t(lang, 'Bildirilen süre {sure}.', { sure: minutesText(current.declaredMinutes) }) : null,
+          approved !== null && approved !== current.declaredMinutes ? t(lang, 'Bildirilen süre {sure}.', { sure: durationText(current.declaredMinutes, lang) }) : null,
           note ? t(lang, 'Not: {not}', { not: note }) : null,
         ]
           .filter(Boolean)
@@ -345,7 +368,7 @@ export class OvertimeService {
         if (!(err instanceof HttpException)) throw err;
         const res = err.getResponse();
         const message = typeof res === 'string' ? res : ((res as { message?: string | string[] }).message ?? err.message);
-        results.push({ id, ok: false, message: Array.isArray(message) ? message.join(' ') : message });
+        results.push({ id, ok: false, message: Array.isArray(message) ? message.map((m) => replyText(m)).join(' ') : replyText(message) });
       }
     }
     return { done: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };

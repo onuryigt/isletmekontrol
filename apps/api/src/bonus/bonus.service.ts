@@ -56,7 +56,7 @@ import {
 import { AdjustPointsDto, BonusPlanBaseDto, BonusPlanQueryDto, BonusResultsQueryDto, CreateBonusPlanDto, MarkPaidDto, UpdateBonusPlanDto } from './bonus.dto';
 import { countedEnd } from '../workforce/open-record';
 import { tmsg } from '../i18n/msg';
-import { labelText } from '../i18n/label-text';
+import { labelText, periodText } from '../i18n/label-text';
 
 type PlanRow = Prisma.BonusPlanGetPayload<{ include: { business: { select: { name: true; timezone: true; currency: true } }; branch: { select: { name: true } } } }>;
 
@@ -564,15 +564,15 @@ export class BonusService {
         periodLabel: labelText(PERIOD_LABEL[p.period]),
         metric: p.kind === 'TARGET' ? p.metric : null,
         currency: currencyCode(p.business.currency),
-        metricLabel: p.kind === 'TARGET' ? moneyHead(METRIC_LABEL[p.metric], p.business.currency) : null,
+        metricLabel: p.kind === 'TARGET' ? moneyHead(labelText(METRIC_LABEL[p.metric]), p.business.currency) : null,
         attribution: p.attribution,
-        attributionLabel: attributionLabel(p.kind, p.metric, p.attribution),
+        attributionLabel: labelText(attributionLabel(p.kind, p.metric, p.attribution)),
         businessName: p.business.name,
         businessToday: this.todayOf(p),
         branchName: p.branch?.name ?? null,
         productMatch: p.productMatch,
         targetScope: p.kind === 'TARGET' ? this.scopeOf(p) : null,
-        targetScopeLabel: p.kind === 'TARGET' ? SCOPE_LABEL[this.scopeOf(p)] : null,
+        targetScopeLabel: p.kind === 'TARGET' ? labelText(SCOPE_LABEL[this.scopeOf(p)]) : null,
         categoryMatch: p.categoryMatch,
         paymentMethods: p.paymentMethods,
         tiers: p.kind === 'TARGET' ? this.tiersOf(p) : [],
@@ -709,7 +709,7 @@ export class BonusService {
     results.sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.name.localeCompare(b.name, 'tr'));
     return {
       period,
-      label: periodLabel(period, p.period),
+      label: periodText(periodLabel(period, p.period)),
       ended,
       salesUnavailable,
       otherCurrencies,
@@ -1056,12 +1056,12 @@ export class BonusService {
       metric: p.metric,
       /** Kademelerin, primlerin ve ciro değerinin birimi. */
       currency: currencyCode(p.business.currency),
-      metricLabel: moneyHead(METRIC_LABEL[p.metric], p.business.currency),
+      metricLabel: moneyHead(labelText(METRIC_LABEL[p.metric]), p.business.currency),
       attribution: p.attribution,
-      attributionLabel: attributionLabel(p.kind, p.metric, p.attribution),
+      attributionLabel: labelText(attributionLabel(p.kind, p.metric, p.attribution)),
       productMatch: p.productMatch,
       targetScope: this.scopeOf(p),
-      targetScopeLabel: p.kind === 'TARGET' ? SCOPE_LABEL[this.scopeOf(p)] : null,
+      targetScopeLabel: p.kind === 'TARGET' ? labelText(SCOPE_LABEL[this.scopeOf(p)]) : null,
       categoryMatch: p.categoryMatch,
       paymentMethods: p.paymentMethods,
       startsOn: p.startsOn ? dateStr(p.startsOn) : null,

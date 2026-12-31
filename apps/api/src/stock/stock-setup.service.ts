@@ -33,6 +33,7 @@ import { dryRun } from './dry-run';
 import { assertGroupParent, groupDepths, loadGroups, lockGroups, MAX_GROUP_DEPTH, rollUp } from './stock-category-tree';
 import { BusinessQueryDto, CreateCategoryDto, CreateNamedDto, CreateUnitDto, CreateWarehouseDto, ReorderDto, UpdateCategoryDto, UpdateNamedDto, UpdateUnitDto, UpdateWarehouseDto, WarehouseQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 const MAX_WAREHOUSES_PER_BRANCH = 20;
 const MAX_CATEGORIES = 200;
@@ -60,9 +61,9 @@ export class StockSetupService {
   meta(access: Access) {
     requireAny(access, STOCK_LOOKUP_READERS);
     return {
-      unitFamilies: Object.entries(UNIT_FAMILIES).map(([key, f]) => ({ key, label: f.label, base: f.base })),
+      unitFamilies: Object.entries(UNIT_FAMILIES).map(([key, f]) => ({ key, label: labelText(f.label), base: f.base })),
       productTypes: Object.entries(PRODUCT_TYPES).map(([key, label]) => ({ key, label })),
-      movementTypes: Object.entries(MOVEMENT_TYPES).map(([key, t]) => ({ key, label: t.label, direction: t.direction, reserved: !!t.reserved })),
+      movementTypes: Object.entries(MOVEMENT_TYPES).map(([key, t]) => ({ key, label: labelText(t.label), direction: t.direction, reserved: !!t.reserved })),
       adjustReasons: Object.entries(ADJUST_REASONS).map(([key, label]) => ({ key, label })),
       resetConfirmWord: RESET_CONFIRM_WORD,
       productColumns: PRODUCT_COLUMNS,
@@ -402,7 +403,7 @@ export class StockSetupService {
         include: { _count: { select: { wastes: true } } },
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       });
-      return { canManage: access.coversBusiness('STOCK_MANAGE', q.businessId), items: rows.map((r) => ({ ...namedView(r), builtin: !!r.systemKey, wasteCount: r._count.wastes })) };
+      return { canManage: access.coversBusiness('STOCK_MANAGE', q.businessId), items: rows.map((r) => ({ ...namedView(r), label: labelText(r.name), builtin: !!r.systemKey, wasteCount: r._count.wastes })) };
     });
   }
 
@@ -465,7 +466,7 @@ function unitRowView(u: UnitWithCount) {
     name: u.name,
     abbreviation: u.abbreviation,
     family: u.family as UnitFamily,
-    familyLabel: UNIT_FAMILIES[u.family as UnitFamily].label,
+    familyLabel: labelText(UNIT_FAMILIES[u.family as UnitFamily].label),
     ratio: Number(u.ratio),
     /** Çevrim örneği: "1 koli = 24 adet". */
     example: ratioExample({ abbreviation: u.abbreviation, family: u.family as UnitFamily, ratio: u.ratio }),
