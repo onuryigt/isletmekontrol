@@ -97,6 +97,20 @@ describe('QR menüde "Hesabım": misafir hesabını görür ve nasıl ödeyeceğ
     expect((await bill()).shares).toHaveLength(4);
   });
 
+  it('misafir çağrısının görüldüğünü öğrenir; başka masanın çağrısı sorulamaz', async () => {
+    const call = (await guest('call', { kind: 'WAITER' })).body;
+    expect(call).toMatchObject({ id: expect.any(String), watch: true });
+    expect((await guest('call-state', { id: call.id }, 200)).body).toEqual({ seen: false });
+    await a.t.post(`/pos/terminal/delivery/answer/${call.id}`).send({}).expect((r) => { if (r.status >= 300) throw new Error(JSON.stringify(r.body)); });
+    expect((await guest('call-state', { id: call.id }, 200)).body).toEqual({ seen: true });
+    await guest('call-state', { id: randomUUID() }, 404);
+    const area = (await a.api.post('/pos/areas').send({ branchId: a.branchId, name: 'Bahçe' }).expect(201)).body;
+    const layout = await a.api.put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: [{ name: 'B1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }], fixtures: [] }).expect(200);
+    const far = layout.body.tables[0].id;
+    const link = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string }) => l.id === far).url.split('#')[1];
+    await request(app.getHttpServer()).post('/pos/qr/call-state').set('x-menu-token', link).send({ session, id: call.id }).expect(404);
+  });
+
   it('masada iki adisyon varken herkes kendi hesabını görür; hangisi olduğu bilinmeyen sayfada hesap gösterilmez', async () => {
     await a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { multiTicket: true } }).expect(200);
     const first = await page();

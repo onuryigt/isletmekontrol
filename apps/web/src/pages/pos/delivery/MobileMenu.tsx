@@ -22,6 +22,7 @@ import type { Rate } from '../payment/foreignCash';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
+import { type CallReply, useCallSeen } from './useCallSeen';
 import { searchKey } from '../../../lib/searchKey';
 
 type Names = Record<string, string>;
@@ -493,6 +494,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
     const known = [...new Set(missing.filter(Boolean))].join(', ');
     if (missing.length) setNotice(known ? say(lang, 'Şu an verilemeyen ürünler eklenmedi: {adlar}', { adlar: known }) : say(lang, 'Bazı ürünler şu an verilemiyor, sepete eklenmedi.'));
   }
+  const called = useCallSeen(api, session, () => setNotice('Çağrınız görüldü. Garson masanıza geliyor.'));
   async function send(kind: string, line?: Line) {
     if (kind === 'ORDER' && q.validateProductRequest && !confirm(say(lang, q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?'))) return;
     setBusy(true); setNotice(''); setNumberError('');
@@ -510,7 +512,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         const lines = line ? [line] : cart;
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, lines, currency: result.currency ?? m.currency, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
-        await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
+        called(await api.post<CallReply>('/call', { session, ...coords, kind })); setNotice('İsteğiniz iletildi.');
       }
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
@@ -595,7 +597,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         onRepeat={orderable && !busy && cart.length < 40 && r.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang)) ? () => repeat(r.lines) : undefined} />)}
       {m.wifiNetworks?.length ? <WifiCards lang={lang} networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
-      {q.showBill && m.table && !reset && <GuestBill api={api} session={session} ticketToken={m.ticketToken} shared={q.billShared} shares={q.billShares} lang={lang} calls={!!q.calls}
+      {q.showBill && m.table && !reset && <GuestBill api={api} session={session} ticketToken={m.ticketToken} shared={q.billShared} shares={q.billShares} onCalled={called} lang={lang} calls={!!q.calls}
         locate={async () => (q.gps ? locationOf(lang) : {})} nameOf={name => m.items.find(i => i.name === name)?.names?.[lang] || name} />}
       {m.table && q.orders && !m.ticketToken && <p>{say(lang, 'Masada açık adisyon yok.')} <button onClick={() => window.location.reload()}>{w.refresh}</button></p>}
       {!m.open && !m.busy?.stop && <p>{w.kitchenClosed}</p>}

@@ -7,6 +7,7 @@ import { say } from './guestSay';
 import { type BillLine, GuestShare, shareOf } from './GuestShare';
 import { guestWords } from './guestWords';
 import type { Client } from './types';
+import type { CallReply } from './useCallSeen';
 
 interface Bill {
   currency?: string; lines: BillLine[];
@@ -15,8 +16,8 @@ interface Bill {
 const MOST = 50;
 
 /** Masadaki misafirin hesabı: ne yedi, ne ödendi, ne kaldı, kişi başı ne düşüyor; hesabı nasıl ödeyeceğini de buradan söyler. */
-export function GuestBill({ api, session, ticketToken, shared = false, shares = false, lang, calls, locate, nameOf }: {
-  api: Client; session: string; ticketToken?: string | null; /** Masada birden çok hesap var; bu sayfanınki belli değil. */ shared?: boolean; /** Kasa çağrıda misafirin payını da görür. */ shares?: boolean; lang: string; /** Garson çağırma açık. */ calls: boolean;
+export function GuestBill({ api, session, ticketToken, shared = false, shares = false, onCalled, lang, calls, locate, nameOf }: {
+  api: Client; session: string; ticketToken?: string | null; /** Masada birden çok hesap var; bu sayfanınki belli değil. */ shared?: boolean; /** Kasa çağrıda misafirin payını da görür. */ shares?: boolean; onCalled?(reply: CallReply): void; lang: string; /** Garson çağırma açık. */ calls: boolean;
   /** Şube konumu doğrulanıyorsa misafirin konumu. */ locate(): Promise<object>; nameOf(name: string): string;
 }) {
   const [opened, setOpened] = useState(false);
@@ -46,7 +47,7 @@ export function GuestBill({ api, session, ticketToken, shared = false, shares = 
     }
   });
   const ask = (payBy: 'CASH' | 'CARD') => run(async where => {
-    await api.post('/call', { session, ...where, kind: 'BILL', payBy, ...(people > 1 ? { people } : {}), ...(share ? { share } : {}) });
+    onCalled?.(await api.post<CallReply>('/call', { session, ...where, kind: 'BILL', payBy, ...(people > 1 ? { people } : {}), ...(share ? { share } : {}) }));
     setAsked(true);
   });
   const toggle = () => {

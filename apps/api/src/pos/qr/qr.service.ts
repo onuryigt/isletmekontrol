@@ -358,7 +358,7 @@ export class QrService {
         if (qr.gps) checkLocation(branch, input);
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-table:' + tableId},0))`;
         if (!qr.calls) throw new ForbiddenException('Çağrılar kapalı.');
-        return serviceCall(tx, s, tableId, (input as CallDto).kind, this.drivers, { ...(input as CallDto), by: sessionHash });
+        return { ...await serviceCall(tx, s, tableId, (input as CallDto).kind, this.drivers, { ...(input as CallDto), by: sessionHash }), watch: true };
       }
       const itemId = (input as VisitDto).itemId;
       if (itemId) {
@@ -386,6 +386,18 @@ export class QrService {
   }
 
   /** Masadaki adisyonun misafire görünen hâli. Belge, sayfa açıkken oturan yeni misafirin hesabını göstermez. */
+  /** Yalnız kendi masasının çağrısı; kimin gördüğü söylenmez. */
+  callState(token: string, id: string) {
+    const s = readToken(token);
+    const { accountId, branchId, tableId } = s;
+    return this.db.run(s, async tx => {
+      await this.context(tx, s);
+      const call = tableId ? await tx.posServiceCall.findFirst({ where: { accountId, branchId, tableId, id }, select: { answeredAt: true } }) : null;
+      if (!call) throw new NotFoundException('Açık çağrı bulunamadı.');
+      return { seen: !!call.answeredAt };
+    });
+  }
+
   bill(token: string, dto: BillDto) {
     const s = readToken(token);
     const { accountId, branchId, tableId } = s;
