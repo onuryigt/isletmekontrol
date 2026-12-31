@@ -342,6 +342,25 @@ describe('Asistana dosyayla soru', () => {
     URL.createObjectURL = before;
   });
 
+  it('fotoğraf kaldırılınca kalan belgeler birlikte sığmıyorsa söyler; biri kaldırılana kadar soru gitmez', async () => {
+    const { panel } = await open({}, { fileQuestions: { ...overview.fileQuestions!, maxFiles: 3, maxBytes: 200_000, textTotalBytes: 120_000 } });
+    const pick = (...files: File[]) => fireEvent.change(panel.getByTestId('ai-file'), { target: { files } });
+    const csv = (name: string) => Object.assign(new File(['a'], name, { type: 'text/plain' }), { text: async () => 'x'.repeat(55_000) });
+    pick(photo);
+    await panel.findByText(/fis\.jpg/);
+    pick(csv('bir.txt'));
+    await panel.findByText('2. bir.txt');
+    pick(csv('iki.txt'));
+    await panel.findByText('3. iki.txt');
+    fireEvent.click(panel.getByRole('button', { name: 'fis.jpg dosyasını kaldır' }));
+    expect(await panel.findByText(/birlikte tek soruya sığmıyor/)).toBeVisible();
+    fireEvent.change(panel.getByLabelText('Sorunuzu yazın'), { target: { value: 'Karşılaştır' } });
+    expect(panel.getByRole('button', { name: 'Gönder' })).toBeDisabled();
+    fireEvent.click(within(panel.getByText('Belge: iki.txt').closest('.MuiChip-root') as HTMLElement).getByTestId('CancelIcon'));
+    expect(panel.queryByText(/birlikte tek soruya sığmıyor/)).toBeNull();
+    expect(panel.getByRole('button', { name: 'Gönder' })).toBeEnabled();
+  });
+
   it('metin belgesi fotoğrafla karışmaz; eski sunucuda tek dosya eklenir', async () => {
     const { panel } = await open();
     const pick = (...files: File[]) => fireEvent.change(panel.getByTestId('ai-file'), { target: { files } });

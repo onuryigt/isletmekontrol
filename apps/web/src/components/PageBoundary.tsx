@@ -35,7 +35,7 @@ function reloadOnce(): boolean {
   return true;
 }
 
-interface Props { children: ReactNode; /** Değişince hata unutulur ve sayfa yeniden çizilir. */ at: string; auto: boolean }
+interface Props { children: ReactNode; /** Değişince hata unutulur ve sayfa yeniden çizilir. */ at: string; auto: boolean; head?: ReactNode }
 interface State { error: unknown; failed: boolean; reloading: boolean }
 const CLEAR: State = { error: null, failed: false, reloading: false };
 
@@ -63,6 +63,8 @@ class Boundary extends Component<Props, State> {
     if (reloading) return null;
     const missing = isMissingFile(error);
     return (
+      <>
+      {this.props.head}
       <div role="alert">
         <EmptyState
           title={missing ? t('Sayfa açılamadı') : t('Bu sayfada bir sorun oluştu')}
@@ -70,12 +72,13 @@ class Boundary extends Component<Props, State> {
           action={<Button variant="contained" sx={{ minHeight: 44 }} onClick={() => page.reload()}>{t('Sayfayı yenile')}</Button>}
         />
       </div>
+      </>
     );
   }
 }
 
-/** `auto`: yeni açılan sayfanın dosyası inmediyse bir kez kendiliğinden yenile. Satış ekranı hiç kendiliğinden yenilenmez. */
-export function PageBoundary({ children, auto = true }: { children: ReactNode; auto?: boolean }) {
+/** `auto`: yeni açılan sayfanın dosyası inmediyse bir kez kendiliğinden yenile. Satış ekranı hiç kendiliğinden yenilenmez. `head`: hatanın üstünde duran satır (pencerede kapat düğmesi). */
+export function PageBoundary({ children, auto = true, head }: { children: ReactNode; auto?: boolean; head?: ReactNode }) {
   const { key, pathname } = useLocation();
-  return <Boundary at={key + pathname} auto={auto && !pathname.startsWith('/satis')}>{children}</Boundary>;
+  return <Boundary at={key + pathname} auto={auto && !pathname.startsWith('/satis')} head={head}>{children}</Boundary>;
 }
