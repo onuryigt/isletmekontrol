@@ -9,7 +9,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { Meter } from '../../components/ui';
 import { useDs } from '../../design/ds';
-import { t as translate } from '../../i18n';
+import { t as translate, tx } from '../../i18n';
 import type { BreakEvenReport } from '../../lib/finance';
 import { fmtDate, fmtMoneyWhole, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -41,7 +41,7 @@ export function MonthCosts({ branchId }: { branchId: string }) {
             {r.reached ? translate('{gun} günü çıktı', { gun: fmtDate(r.day!) }) : r.day ? translate('Bu gidişle {gun} günü çıkar', { gun: fmtDate(r.day) }) : translate('Bu gidişle bu ay çıkmıyor')}
           </Typography>
           {!r.reached && <Typography variant="body2" color="text.secondary">{translate('Günde {gereken} ciro gerekiyor, son dört haftanın ortalaması {ortalama}', { gereken: money(r.perDay), ortalama: money(r.pace) })}</Typography>}
-          {d.staffStatus !== 'OK' && <Typography variant="body2" color="text.secondary">{translate('Personel maliyeti eksik; gerçekte daha çok ciro gerekebilir.')}</Typography>}
+          {d.staffStatus !== 'OK' && <Typography variant="body2" color="text.secondary">{translate(d.staffStatus === 'NONE' ? tx('Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.') : tx('Personel maliyeti eksik; gerçekte daha çok ciro gerekebilir.'))}</Typography>}
         </Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Meter value={d.revenue} max={r.breakEven} label={translate('Masrafın çıkan kısmı')} />

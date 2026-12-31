@@ -141,7 +141,27 @@ describe('kendi anahtarda model seçimi', () => {
     const file = async (mimeType: string) => (await api().post('/ai/runs/file/quote').send({ text: 'Toplam ne?', model: GROK, mimeType, size: 1000 }).expect(200)).body;
     expect(await file('application/pdf')).toMatchObject({ ownKey: true, maxCredits: 0, model: { key: OPUS } });
     expect(await file('image/jpeg')).toMatchObject({ ownKey: true, model: { key: GROK } });
+    // Ana anahtar PDF okumuyorsa dosya yalnız okuyan model seçiliyken eklenir.
+    await api().post('/ai/own-keys/xai/activate').send({}).expect(200);
+    const mixed = (await api().get('/ai').expect(200)).body;
+    expect(mixed.fileQuestions.types).toContain('application/pdf');
+    expect(Object.fromEntries(mixed.models.map((m: any) => [m.provider, m.readsPdf]))).toEqual({ xai: false, claude: true, openai: true });
+    const reader = mixed.models.find((m: any) => m.provider === 'claude').key;
+    expect((await api().post('/ai/runs/file/quote').send({ text: 'Toplam ne?', model: reader, mimeType: 'application/pdf', size: 1000 }).expect(200)).body.model.key).toBe(reader);
+    await api().post('/ai/own-keys/claude/activate').send({}).expect(200);
     await api().delete('/ai/own-keys/xai').expect(200);
+
+    // Öteki sağlayıcının tavanı dolunca yalnız onun modelleri durur; bildirim de bunu yazar.
+    await api().put('/ai/own-keys/openai/cap').send({ monthlyCapUsd: 0.01, inputPricePerMillionUsd: 4, outputPricePerMillionUsd: 20 }).expect(200);
+    await ask({ model: GPT });
+    await db.query(`UPDATE ai_own_keys SET spend_micros = 9999 WHERE account_id = $1 AND provider = 'openai'`, [A.accountId]);
+    await ask({ model: GPT });
+    const [note] = (await db.query(`SELECT body FROM notifications WHERE account_id = $1 AND kind = 'AI_OWN_KEY_CAP_REACHED'`, [A.accountId])).rows;
+    expect(note.body).toContain('ana anahtarınızın modelleri çalışmaya devam eder');
+    expect(note.body).not.toContain('belge okuma durdu');
+    await api().post('/ai/ask').send({ text: 'Havalar nasıl olacak?', model: GPT }).expect(429);
+    expect((await ask({})).model).toBe(OPUS);
+    await api().put('/ai/own-keys/openai/cap').send({ monthlyCapUsd: null }).expect(200);
 
     // Yanıt vermezse ana anahtar yanıtlar; yanıtın sağlayıcısı doğru yazılır ve model listede kalır.
     fail = { [GPT]: 500 };

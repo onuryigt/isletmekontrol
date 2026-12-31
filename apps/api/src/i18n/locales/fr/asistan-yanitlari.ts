@@ -534,5 +534,7 @@ const sozluk: Record<string, string> = {
   "Ciroyla artan giderlerin payı": "Part des dépenses qui augmentent avec le chiffre d'affaires",
   "Bu gidişle ay sonu cirosu": "Chiffre d'affaires de fin de mois à ce rythme",
   "Bu gidişle ay sonu kârı": "Bénéfice de fin de mois à ce rythme",
+  "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "les ventes ont commencé au milieu du mois dernier, il n'y a donc pas encore de mois complet de référence ; le calcul sera possible après les deux premières semaines de ce mois.",
+  "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "Aucun coût de personnel n'a été saisi ; si vous avez des employés, il faut en réalité plus de chiffre d'affaires.",
 };
 export default sozluk;

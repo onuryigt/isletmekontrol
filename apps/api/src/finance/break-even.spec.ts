@@ -1,5 +1,5 @@
 import { addDays } from '../common/clock';
-import { breakEvenOf, costBehaviorOf } from './break-even';
+import { breakEvenOf, movedToFixed, costBehaviorOf } from './break-even';
 
 /** 1 Haziran'dan geriye dört hafta ve haziranın ilk günleri; hafta sonu iki kat. */
 const flat = (today: string, amount = 10_000) => {
@@ -59,5 +59,16 @@ describe('başabaş ciro', () => {
     const b = breakEvenOf(input('2026-06-16', { revenue }))!;
     expect(b.pace).toBe(10_000);
     expect(b.projected.revenue).toBe(110_000 + 15 * 10_000);
+  });
+
+  it('sabit maliyete geçen eski elle gider yalnız önceki aylardan, aynı şube ve türden, en çok o tutar kadar düşülür', () => {
+    const e = (month: string, branchId: string, categoryId: string, amount: number) => ({ month, branchId, categoryId, amount });
+    const { spent, moved } = movedToFixed(
+      [e('2026-10', 'a', 'kira', 60), e('2026-11', 'a', 'kira', 50), e('2026-11', 'a', 'kira', 30), e('2026-11', 'b', 'kira', 40), e('2026-11', 'a', 'su', 5), e('2026-12', 'a', 'kira', 7)],
+      [{ since: '2026-11', branchId: 'a', categoryId: 'su', amount: 5 }, { since: '2026-12', branchId: 'a', categoryId: 'kira', amount: 60 }],
+    );
+    expect([...moved]).toEqual([['2026-10', 60], ['2026-11', 60]]);
+    expect(spent.get('2026-11')).toEqual(new Map([['kira', 60], ['su', 5]]));
+    expect(spent.get('2026-12')!.get('kira')).toBe(7);
   });
 });

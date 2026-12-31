@@ -534,5 +534,7 @@ const sozluk: Record<string, string> = {
   "Ciroyla artan giderlerin payı": "Share of expenses that grow with revenue",
   "Bu gidişle ay sonu cirosu": "Month-end revenue at this pace",
   "Bu gidişle ay sonu kârı": "Month-end profit at this pace",
+  "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "sales started in the middle of last month, so there is no full month to use as an example yet; the calculation will be ready once the first two weeks of this month are complete.",
+  "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "No staff cost has been entered; if you have employees, more revenue is actually needed.",
 };
 export default sozluk;

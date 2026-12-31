@@ -534,5 +534,7 @@ const sozluk: Record<string, string> = {
   "Ciroyla artan giderlerin payı": "حصة المصروفات التي تزيد مع الإيراد",
   "Bu gidişle ay sonu cirosu": "إيراد نهاية الشهر بهذه الوتيرة",
   "Bu gidişle ay sonu kârı": "ربح نهاية الشهر بهذه الوتيرة",
+  "satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok; hesap bu ayın ilk iki haftası dolunca çıkar.": "بدأت المبيعات في منتصف الشهر الماضي، لذلك لا يوجد بعد شهر كامل يُحسب على أساسه؛ سيظهر الحساب بعد اكتمال أول أسبوعين من هذا الشهر.",
+  "Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.": "لم تُدخل تكلفة الموظفين؛ إذا كان لديك موظفون فالإيرادات المطلوبة فعليًا أكبر.",
 };
 export default sozluk;

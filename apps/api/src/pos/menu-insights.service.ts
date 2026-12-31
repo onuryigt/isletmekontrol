@@ -23,7 +23,7 @@ import { tmsg } from '../i18n/msg';
 import { actorName } from '../stock/stock-common';
 import { lockPriceBatches } from './catalog-d1b.service';
 import { byItem } from './catalog-rows';
-import { reachState } from './version-reach';
+import { reachState, SELLING_TERMINAL } from './version-reach';
 import { PosCatalogService, applyBranchPrices, effectivePrice } from './catalog.service';
 import { CHANNELS } from './delivery/delivery.dto';
 import { PosEventsService } from './events.service';
@@ -200,7 +200,7 @@ export class PosMenuInsightsService {
       const affected = branches.filter((b) => touchesAll || touched.has(b.id));
       const published = v.status === 'PUBLISHED' && v.publishedAt ? v.publishedAt : null;
       const terminals = await tx.posTerminal.findMany({
-        where: { branchId: { in: affected.map((b) => b.id) }, revokedAt: null, pairedAt: { not: null } },
+        where: { branchId: { in: affected.map((b) => b.id) }, ...SELLING_TERMINAL },
         select: { id: true, name: true, branchId: true, catalogFetchedAt: true, lastSeenAt: true },
         orderBy: { name: 'asc' },
       });

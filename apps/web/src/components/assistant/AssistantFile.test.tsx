@@ -157,6 +157,16 @@ describe('Asistana dosyayla soru', () => {
     expect(api.find('POST', '/ai/runs/file/quote')[0]!.body).toMatchObject({ model: 'm-1', effort: 'high' });
   });
 
+  it('PDF yalnız okuyabilen model seçiliyken soruya eklenir', async () => {
+    const m = overview.models[0]!;
+    const { panel } = await open({}, { autoModel: 'm-1', models: [{ ...m, readsPdf: false }, { ...m, key: 'm-2', label: 'İkinci', readsPdf: true }] });
+    const accept = () => panel.getByTestId('ai-retry-file').getAttribute('accept');
+    expect(accept()).toBe('image/jpeg,image/png');
+    await userEvent.click(panel.getByRole('combobox', { name: 'Model' }));
+    await userEvent.click(await screen.findByRole('option', { name: /İkinci/ }));
+    expect(accept()).toContain('application/pdf');
+  });
+
   it('soru ya da yanıt ayrıntısı değişince eski tutar düşer', async () => {
     const { api, panel } = await open();
     attach(panel, photo);

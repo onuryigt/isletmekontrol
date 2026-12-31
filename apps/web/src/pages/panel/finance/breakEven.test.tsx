@@ -81,6 +81,19 @@ it('tam ay yoksa hesabın bu aya dayandığını söyler', async () => {
   expect(card.getByText(/yalnız bu ayın geçen günlerine dayanır/)).toBeInTheDocument();
 });
 
+it('satış geçen ayın ortasında başladıysa sayı uydurmaz', async () => {
+  const { card } = await start(report({ status: 'NO_FULL_MONTH', result: null, categories: [] }));
+  expect(card.getByText(/örnek alınacak tam ay henüz yok/)).toBeInTheDocument();
+  expect(card.queryByRole('progressbar')).toBeNull();
+});
+
+it('sabit maliyete geçen eski gideri dökümde, girilmemiş personel maliyetini kartta söyler', async () => {
+  const { user, card } = await start(report({ staffStatus: 'NONE', fixed: { ...report().fixed, moved: 6_000_000 } }));
+  expect(card.getByRole('alert')).toHaveTextContent('Personel maliyeti girilmemiş');
+  await user.click(card.getByRole('button', { name: 'Nasıl hesaplandı?' }));
+  expect(within(await screen.findByRole('dialog')).getByText(/60\.000,00.*iki kez sayılmasın/)).toBeInTheDocument();
+});
+
 it('veri yetmiyorsa sayı yerine neyin eksik olduğunu söyler', async () => {
   const { card } = await start(report({ status: 'NO_EXPENSES', result: null, categories: [] }));
   expect(card.getByText(/ciroyla artan bir gider girilmemiş/)).toBeInTheDocument();

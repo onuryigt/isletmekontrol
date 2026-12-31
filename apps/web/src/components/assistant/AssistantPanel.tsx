@@ -775,7 +775,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const efforts = effortsOf(activeModel);
   // Seçilmediyse yöneticinin asistan için belirlediği derinlik; modelde yoksa en yakını gider.
   const effort = nearestEffort(efforts, chosenEffort ?? activeModel?.defaultEffort ?? 'medium');
-  const limits = background && overview.data?.fileQuestions?.types.length ? overview.data.fileQuestions : null;
+  const files = background && overview.data?.fileQuestions?.types.length ? overview.data.fileQuestions : null;
+  const limits = files && activeModel?.readsPdf === false ? { ...files, types: files.types.filter((x) => x !== 'application/pdf') } : files;
   const fileQuestion = useFileQuestion({
     limits,
     choice: { text, model, effort, conversationId, editedFrom: editingId },

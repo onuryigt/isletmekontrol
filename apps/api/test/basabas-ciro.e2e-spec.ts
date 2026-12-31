@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 
+import { AccessService } from '../src/access/access.service';
 import { FinanceReportsService } from '../src/finance/finance-reports.service';
 import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 
@@ -68,10 +69,10 @@ describe('başabaş ciro', () => {
 
   it('gider payı gideri girilmiş tam aylardan, sabit yük bu aydan gelir', async () => {
     const r = await get();
-    expect(r).toMatchObject({ status: 'OK', currency: 'TRY', today: '2026-06-16', month: { from: '2026-06-01', to: '2026-06-30' }, revenue: 400_000, staffStatus: 'OK' });
+    expect(r).toMatchObject({ status: 'OK', currency: 'TRY', today: '2026-06-16', month: { from: '2026-06-01', to: '2026-06-30' }, revenue: 400_000, staffStatus: 'NONE' });
     expect(r.basis).toMatchObject({ partial: false, revenue: 2_000_000, variable: 1_200_000 });
     expect(r.basis.months.map((m: any) => m.key)).toEqual(['2026-04', '2026-05']);
-    expect(r.fixed).toEqual({ recurring: 250_000, expenses: 50_000, staff: 0, total: 300_000, pending: 40_000 });
+    expect(r.fixed).toEqual({ recurring: 250_000, expenses: 50_000, staff: 0, total: 300_000, pending: 40_000, moved: 0 });
     // %60'ı gidere gidiyor: 300.000 / 0,4.
     expect(r.result).toMatchObject({ variablePct: 60, breakEven: 750_000, reached: false, daysLeft: 15, perDay: 30_000 });
     expect(r.categories.map((c: any) => [c.name, c.behavior, c.monthly, c.canManage])).toEqual([['Et', 'VARIABLE', 400_000, true], ['Yeni dolap', 'VARIABLE', 200_000, true], ['Elektrik', 'FIXED', 50_000, true]]);
@@ -114,7 +115,10 @@ describe('başabaş ciro', () => {
     const own = { branch_id: B.branchId };
     const source = await insert('sales_sources', { name: 'Kasa', kind: 'FILE' }, B);
     const id = randomUUID();
-    await insert('sales', { ...own, id, source_id: source, external_id: id, sold_at: '2026-06-08T09:00:00', type: 'SALE', status: 'COMPLETED', total: 500_000 }, B);
+    await insert('sales', { ...own, id, source_id: source, external_id: id, sold_at: '2026-06-08T09:00:00', type: 'SALE', status: 'COMPLETED', total: 400_000 }, B);
+    // Satışın ilk günü ayın 2'si: 16 Haziran'da on beşinci gündür.
+    const first = randomUUID();
+    await insert('sales', { ...own, id: first, source_id: source, external_id: first, sold_at: '2026-06-02T09:00:00', type: 'SALE', status: 'COMPLETED', total: 100_000 }, B);
     const cat = await insert('expense_categories', { name: 'Et' }, B);
     const rent = await insert('expense_categories', { name: 'Kira', system_key: 'RENT' }, B);
     const spend = (category: string, amount: number) => insert('expenses', { ...own, category_id: category, business_date: '2026-06-08', amount, payment_method: 'CASH', created_by_name: 'Test' }, B);
@@ -128,6 +132,80 @@ describe('başabaş ciro', () => {
     reports.now = () => new Date('2026-06-12T15:00:00Z');
     expect(await get('', B)).toMatchObject({ status: 'NO_REVENUE', basis: { partial: false } });
     reports.now = now;
+  });
+
+  /** Denetimin iki örneği: 25 Kasım'da açılan işletme ve elle yazılan kiranın sabit maliyete geçmesi. */
+  const newShop = async (name: string) => {
+    const p = await signup(app, name);
+    await api(p).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    const source = await insert('sales_sources', { name: 'Kasa', kind: 'FILE' }, p);
+    const cat = async (key: string) => insert('expense_categories', { name: key, system_key: key }, p);
+    return {
+      p,
+      et: await cat('SUPPLIES'), kira: await cat('RENT'),
+      sale: async (day: string, total: number) => {
+        const id = randomUUID();
+        await insert('sales', { id, branch_id: p.branchId, source_id: source, external_id: id, sold_at: `${day}T09:00:00`, type: 'SALE', status: 'COMPLETED', total }, p);
+      },
+      spend: (day: string, category: string, amount: number) => insert('expenses', { branch_id: p.branchId, category_id: category, business_date: day, amount, payment_method: 'CASH', created_by_name: 'Test' }, p),
+      rent: async (category: string, dues: [string, number][]) => {
+        const id = await insert('recurring_costs', { branch_id: p.branchId, category_id: category, name: 'Kira', amount: dues[0][1], schedule: 'MONTHLY', month_days: [1], start_date: dues[0][0], created_by_name: 'Test' }, p);
+        for (const [day, amount] of dues) await insert('recurring_cost_occurrences', { branch_id: p.branchId, recurring_cost_id: id, due_date: day, amount, status: 'PENDING' }, p);
+      },
+    };
+  };
+  const at = async <T>(iso: string, work: () => Promise<T>) => {
+    const reports = app.get(FinanceReportsService);
+    const now = reports.now;
+    reports.now = () => new Date(iso);
+    try { return await work(); } finally { reports.now = now; }
+  };
+
+  it('ay ortasında başlayan işletmede yarım ay örnek alınmaz', async () => {
+    const s = await newShop('Yeni Açılan');
+    await s.sale('2026-11-25', 1_000_000);
+    await s.spend('2026-11-26', s.et, 350_000);
+    await s.rent(s.kira, [['2026-12-01', 3_000_000]]);
+    await s.sale('2026-12-01', 4_000_000);
+    expect(await at('2026-12-05T15:00:00Z', () => get('', s.p))).toMatchObject({ status: 'NO_FULL_MONTH', result: null, basis: { months: [] } });
+    // İki hafta dolunca aralığın kendisi örnek olur; kasım yine sayılmaz.
+    await s.spend('2026-12-02', s.et, 2_000_000);
+    expect(await at('2026-12-16T15:00:00Z', () => get('', s.p))).toMatchObject({ status: 'OK', basis: { partial: true, revenue: 4_000_000, variable: 2_000_000 }, result: { breakEven: 6_000_000 } });
+    // Ayın ilk günlerinde başlayan işletmenin o ayı tamdır.
+    await s.sale('2026-11-03', 1_000_000);
+    expect(await at('2026-12-05T15:00:00Z', () => get('', s.p))).toMatchObject({ status: 'OK', basis: { partial: false, revenue: 2_000_000, variable: 350_000 } });
+  });
+
+  it('elle yazılan kira sabit maliyete geçince iki kez sayılmaz', async () => {
+    const s = await newShop('Kirayı Taşıyan');
+    for (const m of ['10', '11']) {
+      await s.sale(`2026-${m}-02`, 10_000_000);
+      await s.spend(`2026-${m}-03`, s.et, 4_000_000);
+      await s.spend(`2026-${m}-01`, s.kira, 6_000_000);
+    }
+    await s.spend('2026-11-09', s.kira, 1_000_000);
+    const before = await at('2026-12-05T15:00:00Z', () => get('', s.p));
+    expect(before.fixed).toMatchObject({ recurring: 0, expenses: 6_500_000, moved: 0, total: 6_500_000 });
+    await s.rent(s.kira, [['2026-12-01', 6_000_000], ['2027-01-01', 6_000_000]]);
+    const after = await at('2026-12-05T15:00:00Z', () => get('', s.p));
+    // Kasımın ek 10.000 lirası hâlâ elle giderdir: aylık ortalaması 5.000.
+    expect(after.fixed).toMatchObject({ recurring: 6_000_000, expenses: 500_000, moved: 6_000_000, total: 6_500_000 });
+    expect(after.result.breakEven).toBe(before.result.breakEven);
+    expect(after.categories.find((c: any) => c.id === s.kira)).toMatchObject({ monthly: 500_000 });
+  });
+
+  it('eski yanıt yeniden kurulurken o yanıtın günü esas alınır', async () => {
+    const s = await newShop('Yılbaşı');
+    await s.sale('2026-11-02', 1_000_000);
+    await s.spend('2026-11-03', s.et, 400_000);
+    await s.rent(s.kira, [['2026-12-01', 600_000], ['2027-01-01', 900_000]]);
+    const reports = app.get(FinanceReportsService);
+    const { rows } = await db.query('SELECT user_id FROM memberships WHERE account_id = $1 LIMIT 1', [s.p.accountId]);
+    const loaded = await app.get(AccessService).load(rows[0].user_id, s.p.accountId);
+    if (!loaded.ok) throw new Error('yetki okunamadı');
+    const read = (until?: string) => at('2027-01-01T15:00:00Z', () => reports.breakEven(loaded.access, {}, true, until));
+    expect(await read()).toMatchObject({ month: { from: '2027-01-01' }, fixed: { recurring: 900_000 } });
+    expect(await read('2026-12-31')).toMatchObject({ today: '2026-12-31', month: { from: '2026-12-01', to: '2026-12-31' }, fixed: { recurring: 600_000 }, result: { breakEven: 1_000_000 } });
   });
 
   it('başka hesap göremez ve değiştiremez', async () => {

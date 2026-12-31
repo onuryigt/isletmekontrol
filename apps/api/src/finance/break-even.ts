@@ -14,6 +14,35 @@ const FIXED_KEYS = new Set(['RENT', 'UTILITIES', 'TELECOM', 'STAFF', 'MAINTENANC
 export const costBehaviorOf = (c: { costBehavior: string | null; systemKey: string | null }): CostBehavior =>
   COST_BEHAVIORS.find((b) => b === c.costBehavior) ?? (c.systemKey && FIXED_KEYS.has(c.systemKey) ? 'FIXED' : 'VARIABLE');
 
+/** Satışı ayın ilk günlerinde başlayan ay tam sayılır; daha geç başladıysa örnek olmaz. */
+export const opensWithMonth = (opened: string) => Number(opened.slice(8)) <= 5;
+
+interface Spent { month: string; branchId: string; categoryId: string; amount: number }
+
+/**
+ * Elle yazılan kira sabit maliyete geçirilince iki kez sayılmasın: bu ay vadesi
+ * olan sabit maliyetin ilk ayından önceki aylarda, aynı şube ve türün elle
+ * gideri en çok o tutar kadar düşülür. `spent` ay → tür → kalan, `moved` ay → düşülen.
+ */
+export function movedToFixed(expenses: Spent[], due: { since: string; branchId: string; categoryId: string; amount: number }[]) {
+  const spent = new Map<string, Map<string, number>>();
+  const moved = new Map<string, number>();
+  const rows = new Map<string, Spent>();
+  for (const e of expenses) {
+    const k = `${e.month}|${e.branchId}|${e.categoryId}`;
+    rows.set(k, { ...e, amount: (rows.get(k)?.amount ?? 0) + e.amount });
+  }
+  for (const e of rows.values()) {
+    const now = due.reduce((a, d) => a + (d.branchId === e.branchId && d.categoryId === e.categoryId && e.month < d.since ? d.amount : 0), 0);
+    const cut = Math.max(0, Math.min(e.amount, now));
+    if (cut) moved.set(e.month, (moved.get(e.month) ?? 0) + cut);
+    const row = spent.get(e.month) ?? new Map<string, number>();
+    row.set(e.categoryId, (row.get(e.categoryId) ?? 0) + e.amount - cut);
+    spent.set(e.month, row);
+  }
+  return { spent, moved };
+}
+
 export interface BreakEvenInput {
   /** Ayın son günü ve bugün. */
   monthEnd: string;

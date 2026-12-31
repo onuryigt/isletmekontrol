@@ -38,7 +38,7 @@ import { seesCost } from '../stock/cost-access';
 import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, oneMoney, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { tableFile } from './ledger-common';
 import { settingsOf } from './finance-setup.service';
-import { breakEvenOf, type CostBehavior, costBehaviorOf } from './break-even';
+import { breakEvenOf, type CostBehavior, costBehaviorOf, movedToFixed, opensWithMonth } from './break-even';
 import { profitEffects, profitWhyRange } from './profit-why';
 import { BranchDayQueryDto, BreakEvenQueryDto, ProfitQueryDto, ProfitWhyQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
@@ -1039,19 +1039,21 @@ export class FinanceReportsService {
   /**
    * Bu ay masrafı çıkarmak için gereken ciro (docs/sozlesme/basabas-ciro.md).
    * Ciroyla artan gider payı son üç tam aydan, sabit yük bu ayın kayıtlarından gelir.
+   * `until`: eski bir yanıt yeniden kurulurken o yanıtın son günü.
    */
-  async breakEven(access: Access, q: BreakEvenQueryDto, withStaff = true) {
+  async breakEven(access: Access, q: BreakEvenQueryDto, withStaff = true, until?: string) {
     requireAny(access, ['FINANCE_VIEW']);
     const base = await this.db.run(access, async (tx) => {
       // Kapanmış şubenin satışı da masrafı da bu ay beklenmez.
-      const { branches, today } = await this.scope(tx, access, q, 1, undefined, true);
+      const { branches, today: now } = await this.scope(tx, access, q, 1, undefined, true);
+      const today = until && until < now ? until : now;
       const month = { from: firstOfMonth(today), to: lastOfMonth(today) };
       let from = month.from;
       for (let n = 0; n < 3; n++) from = firstOfMonth(addDays(from, -1));
       const ids = branches.map((b) => b.id);
-      const revenue = await revenueDays(tx, branches, addDays(today, -28) < month.from ? addDays(today, -28) : month.from, today, access.moduleEnabled('SALES'));
+      const revenue = await revenueDays(tx, branches, from, today, access.moduleEnabled('SALES'));
       const expenses = ids.length ? await tx.expense.groupBy({
-        by: ['categoryId', 'businessDate'],
+        by: ['categoryId', 'branchId', 'businessDate'],
         where: { branchId: { in: ids }, deletedAt: null, occurrence: { is: null }, businessDate: { gte: dbDate(from), lte: dbDate(today) } },
         _sum: { amount: true },
       }) : [];
@@ -1061,31 +1063,42 @@ export class FinanceReportsService {
       });
       const occurrences = ids.length ? await tx.recurringCostOccurrence.findMany({
         where: { branchId: { in: ids }, dueDate: { gte: dbDate(month.from), lte: dbDate(month.to) }, status: { not: 'SKIPPED' } },
-        select: { amount: true, status: true, expense: { select: { amount: true, deletedAt: true } } },
+        select: { amount: true, status: true, branchId: true, recurringCostId: true, recurringCost: { select: { categoryId: true, category: { select: { systemKey: true } } } }, expense: { select: { amount: true, deletedAt: true } } },
       }) : [];
-      return { today, month, from, revenue, expenses, categories, occurrences };
+      const firstDue = occurrences.length ? await tx.recurringCostOccurrence.groupBy({
+        by: ['recurringCostId'],
+        where: { recurringCostId: { in: [...new Set(occurrences.map((o) => o.recurringCostId))] }, status: { not: 'SKIPPED' } },
+        _min: { dueDate: true },
+      }) : [];
+      return { today, month, from, revenue, expenses, categories, occurrences, staffCosts: occurrences.some((o) => o.recurringCost.category.systemKey === 'STAFF'), since: new Map(firstDue.map((f) => [f.recurringCostId, dayOf(f._min.dueDate!)])) };
     });
     const { today, month } = base;
     const report = await this.profitData(access, { businessId: q.businessId, branchId: q.branchId, from: base.from, to: today, groupBy: 'month' }, withStaff, true);
     const current = report.rows.find((r) => r.key === bucketOf(today, 'month'))!;
 
     const kind = new Map(base.categories.map((c) => [c.id, costBehaviorOf(c)]));
-    const spent = new Map<string, Map<string, number>>();
-    for (const e of base.expenses) {
-      const m = bucketOf(dayOf(e.businessDate), 'month');
-      const row = spent.get(m) ?? new Map<string, number>();
-      row.set(e.categoryId, (row.get(e.categoryId) ?? 0) + (e._sum.amount ?? 0));
-      spent.set(m, row);
+    const { spent, moved } = movedToFixed(
+      base.expenses.map((e) => ({ month: bucketOf(dayOf(e.businessDate), 'month'), branchId: e.branchId, categoryId: e.categoryId, amount: e._sum.amount ?? 0 })),
+      base.occurrences.map((o) => ({ since: bucketOf(base.since.get(o.recurringCostId)!, 'month'), branchId: o.branchId, categoryId: o.recurringCost.categoryId, amount: paidOrExpected(o) })),
+    );
+    const revenue = new Map<string, number>();
+    for (const k of new Set([...base.revenue.till.keys(), ...base.revenue.manual.keys()])) {
+      const [branchId, day] = k.split('|');
+      revenue.set(day, (revenue.get(day) ?? 0) + (base.revenue.of(branchId, day).net ?? 0));
     }
+    const opened = [...revenue].filter(([, v]) => v > 0).map(([d]) => d).sort()[0] ?? today;
     const sumOf = (m: string, b: CostBehavior) => [...(spent.get(m) ?? [])].reduce((a, [id, v]) => a + (kind.get(id) === b ? v : 0), 0);
-    // Gideri girilmemiş ay örnek olamaz: gider payını düşük, gereken ciroyu az gösterirdi.
-    const sold = report.rows.filter((r) => r.key !== current.key && r.revenue > 0);
+    const past = report.rows.filter((r) => r.key !== current.key && r.revenue > 0);
+    // Satışın ay ortasında başladığı ay örnek olamaz: birkaç günlük personel bütün ay sanılırdı.
+    const sold = past.filter((r) => r.key !== bucketOf(opened, 'month') || opensWithMonth(opened));
+    // Gideri girilmemiş ay da olamaz: gider payını düşük, gereken ciroyu az gösterirdi.
     const full = sold.filter((r) => sumOf(r.key, 'VARIABLE') > 0);
     // Yeni açılan işletmenin tam ayı yoktur: iki haftası dolduysa bu ayın kendisi örnek olur.
-    const elapsed = Number(today.slice(8));
-    const partial = !full.length && elapsed > 14 && current.revenue > 0 && sumOf(current.key, 'VARIABLE') > 0;
+    const openDays = Number(today.slice(8)) - (opened > month.from ? Number(opened.slice(8)) - 1 : 0);
+    const enough = !full.length && openDays > 14 && current.revenue > 0;
+    const partial = enough && sumOf(current.key, 'VARIABLE') > 0;
     const basis = partial ? [current] : full;
-    const staffMonth = partial ? Math.round(((current.staffCost ?? 0) * Number(month.to.slice(8))) / elapsed) : (basis[basis.length - 1]?.staffCost ?? 0);
+    const staffMonth = partial ? Math.round(((current.staffCost ?? 0) * Number(month.to.slice(8))) / openDays) : (basis[basis.length - 1]?.staffCost ?? 0);
 
     const perMonth = (sum: number) => (basis.length ? Math.round(sum / basis.length) : 0);
     const fixed = {
@@ -1095,27 +1108,24 @@ export class FinanceReportsService {
       staff: report.total.staffCost === null ? null : Math.max(staffMonth, current.staffCost ?? 0),
     };
     const fixedTotal = fixed.recurring + fixed.expenses + (fixed.staff ?? 0);
-    const revenue = new Map<string, number>();
-    for (const k of new Set([...base.revenue.till.keys(), ...base.revenue.manual.keys()])) {
-      const [branchId, day] = k.split('|');
-      revenue.set(day, (revenue.get(day) ?? 0) + (base.revenue.of(branchId, day).net ?? 0));
-    }
-    const ready = !basis.length && !sold.length ? 'NO_REVENUE' : !basis.length ? 'NO_EXPENSES' : fixedTotal <= 0 ? 'NO_FIXED' : 'OK';
+    const ready = !basis.length ? (sold.length || enough ? 'NO_EXPENSES' : past.length ? 'NO_FULL_MONTH' : 'NO_REVENUE') : fixedTotal <= 0 ? 'NO_FIXED' : 'OK';
     const basisRevenue = basis.reduce((a, r) => a + r.revenue, 0);
     const basisVariable = basis.reduce((a, r) => a + sumOf(r.key, 'VARIABLE'), 0);
-    const result = ready === 'OK' ? breakEvenOf({ monthEnd: month.to, today, revenue, basisRevenue, basisVariable, fixed: fixedTotal }) : null;
+    const result = ready === 'OK' ? breakEvenOf({ monthEnd: month.to, today, revenue: new Map([...revenue].filter(([d]) => d >= month.from || d >= addDays(today, -28))), basisRevenue, basisVariable, fixed: fixedTotal }) : null;
     const twice = new Set(base.categories.map((c) => c.businessId)).size > 1;
+    // Maaşı gider olarak yazan işletmenin personel maliyeti girilmiştir.
+    const paidStaff = base.categories.some((c) => c.systemKey === 'STAFF') || base.staffCosts;
     return {
       currency: report.currency,
       month,
       today,
-      /** `NO_REVENUE`, `NO_EXPENSES`: örnek alınacak tam ay yok. `NO_FIXED`: sabit yük yok. `NO_MARGIN`: gider cirodan çok. */
-      status: ready === 'OK' && !result ? ('NO_MARGIN' as const) : ready as 'OK' | 'NO_REVENUE' | 'NO_EXPENSES' | 'NO_FIXED',
+      /** `NO_REVENUE`, `NO_EXPENSES`: örnek alınacak ay yok. `NO_FULL_MONTH`: satış geçen ayın ortasında başladı. `NO_FIXED`: sabit yük yok. `NO_MARGIN`: gider cirodan çok. */
+      status: ready === 'OK' && !result ? ('NO_MARGIN' as const) : ready as 'OK' | 'NO_REVENUE' | 'NO_EXPENSES' | 'NO_FULL_MONTH' | 'NO_FIXED',
       revenue: current.revenue,
       result,
       basis: { partial, months: basis.map((r) => ({ key: r.key, label: r.label })), revenue: basisRevenue, variable: basisVariable },
-      fixed: { ...fixed, total: fixedTotal, pending: base.occurrences.filter((o) => o.status === 'PENDING').reduce((a, o) => a + o.amount, 0) },
-      staffStatus: report.total.staffCost === null ? ('EXCLUDED' as const) : report.staffCostStatus === 'OK' && !report.staffMissingRates ? ('OK' as const) : ('INCOMPLETE' as const),
+      fixed: { ...fixed, total: fixedTotal, moved: perMonth(basis.reduce((a, r) => a + (moved.get(r.key) ?? 0), 0)), pending: base.occurrences.filter((o) => o.status === 'PENDING').reduce((a, o) => a + o.amount, 0) },
+      staffStatus: report.total.staffCost === null ? ('EXCLUDED' as const) : report.staffCostStatus !== 'OK' || report.staffMissingRates ? ('INCOMPLETE' as const) : fixed.staff || paidStaff ? ('OK' as const) : ('NONE' as const),
       categories: base.categories
         .map((c) => ({
           id: c.id,

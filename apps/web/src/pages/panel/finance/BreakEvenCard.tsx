@@ -20,8 +20,15 @@ const BEHAVIOR: Record<CostBehavior, string> = { VARIABLE: tx('Ciroyla artar'), 
 const NO_RESULT: Record<Exclude<BreakEvenReport['status'], 'OK'>, string> = {
   NO_REVENUE: tx('Hesap için ciro ve gider kaydı olan en az iki hafta gerekir.'),
   NO_EXPENSES: tx('Mal alışı gibi ciroyla artan bir gider girilmemiş. Giderler girilince gereken ciro burada görünür.'),
+  NO_FULL_MONTH: tx('Satış geçen ayın ortasında başladığı için örnek alınacak tam ay henüz yok. Bu ayın ilk iki haftası dolunca gereken ciro burada görünür.'),
   NO_FIXED: tx('Bu ay için kira ya da maaş gibi sabit bir maliyet girilmemiş.'),
   NO_MARGIN: tx('Son aylarda girilen giderler cirodan yüksek; bu oranla masraf hiçbir ciroda çıkmaz. Bir kerelik alımları hesaptan çıkarıp yeniden bakın.'),
+};
+
+const NO_STAFF: Record<Exclude<BreakEvenReport['staffStatus'], 'OK'>, string> = {
+  EXCLUDED: tx('Personel maliyeti bu hesapta yok; gerçekte daha çok ciro gerekir.'),
+  INCOMPLETE: tx('Bazı çalışanların maliyeti eksik; gerçekte daha çok ciro gerekebilir.'),
+  NONE: tx('Personel maliyeti girilmemiş; çalışanınız varsa gerçekte daha çok ciro gerekir.'),
 };
 
 function Outlook({ d }: { d: BreakEvenReport }) {
@@ -52,6 +59,7 @@ function How({ d, branchId, error, retry, onClose }: { d: BreakEvenReport; branc
           <WhyRow label={translate('Her ay aynı giderler')} note={translate('Aylık ortalama; bu ay daha çoksa bu ayınki')} value={money(fixed.expenses)} />
           <WhyRow label={translate('Personel maliyeti')} note={fixed.staff === null ? undefined : basis.partial ? translate('Bu ayın geçen günlerinden ay sonuna tamamlandı') : translate('Son tam ay; bu ay daha çoksa bu ayınki')} value={fixed.staff === null ? translate('Dahil edilmedi') : money(fixed.staff)} />
           <WhyRow strong label={translate('Toplam')} value={money(fixed.total)} />
+          {!!fixed.moved && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Önceki aylarda gider olarak yazılan ayda ortalama {tutar} artık sabit maliyetlerde; iki kez sayılmasın diye ortalamadan düşüldü.', { tutar: money(fixed.moved) })}</Typography>}
         </WhySection>
         {basis.months.length > 0 && (
           <WhySection title={translate('Ciroyla artan giderler')}>
@@ -118,7 +126,7 @@ export function BreakEvenCard({ branchId }: { branchId?: string }) {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{translate('Bu ay şu ana kadar {tutar} yapıldı ({oran})', { tutar: fmtMoney(d.revenue, d.currency), oran: fmtPct(Math.round((d.revenue / r.breakEven) * 1000) / 10) })}</Typography>
           <Outlook d={d} />
           {d.basis.partial && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Önceki aylardan tam kayıt olmadığı için hesap yalnız bu ayın geçen günlerine dayanır; ay tamamlandıkça kesinleşir.')}</Typography>}
-          {d.staffStatus !== 'OK' && <Alert severity="warning" sx={{ mt: 1.5 }}>{translate(d.staffStatus === 'EXCLUDED' ? tx('Personel maliyeti bu hesapta yok; gerçekte daha çok ciro gerekir.') : tx('Bazı çalışanların maliyeti eksik; gerçekte daha çok ciro gerekebilir.'))}</Alert>}
+          {d.staffStatus !== 'OK' && <Alert severity="warning" sx={{ mt: 1.5 }}>{translate(NO_STAFF[d.staffStatus])}</Alert>}
         </>
       ) : (
         <Typography sx={{ mt: 0.5 }}>{translate(NO_RESULT[d.status as keyof typeof NO_RESULT])}</Typography>
