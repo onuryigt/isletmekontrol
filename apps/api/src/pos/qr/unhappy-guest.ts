@@ -1,5 +1,6 @@
 // Masadaki karekoddan düşük puan geldi ve hesap hâlâ açık: şubeyi yönetenlere haber gider,
 // misafir kalkmadan ilgilenilir. Kodu okutan herkes yazabildiği için hesap başına bir kez gider.
+import { shorten } from '../../common/shorten';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { NotificationsService } from '../../notifications/notifications.service';
@@ -9,6 +10,8 @@ import { membersCoveringBranch } from '../../notifications/recipients';
 const KIND = 'POS_COMPLAINT_GUEST';
 const LOW_STARS = 2;
 const COMMENT_CHARS = 200;
+/** Sessiz saatte bekleyen haber, misafir kalktıktan sonra telefona ve e-postaya gitmez. */
+const STALE_MS = 2 * 3600_000;
 type Answer = { stars: number | null; mood: string | null };
 export const unhappy = (f: Answer | null) => !!f && ((f.stars != null && f.stars <= LOW_STARS) || f.mood === 'BAD');
 
@@ -30,19 +33,19 @@ export async function alertUnhappyGuest(
   });
   if (told) return;
   const complaint = await tx.posComplaint.findUnique({ where: { feedbackId: now.id }, select: { id: true } });
-  const comment = now.comment && (now.comment.length > COMMENT_CHARS ? now.comment.slice(0, COMMENT_CHARS).trimEnd() + '…' : now.comment);
   await notifications.notifyLocalized(tx, accountId, {
     kind: KIND,
     title: lang => t(lang, '{masa} memnun değil', { masa: open[0].table?.name ?? '' }),
     body: lang => [
       now.stars != null ? t(lang, 'Misafir {n} yıldız verdi.', { n: now.stars }) : t(lang, 'Misafir "Kötü" dedi.'),
-      comment && `“${comment}”`,
+      now.comment && `“${shorten(now.comment, COMMENT_CHARS)}”`,
       t(lang, 'Hesap henüz kapanmadı, masadayken ilgilenebilirsiniz.'),
     ].filter(Boolean).join(' '),
     entityType: 'POS_TICKET',
     entityId: open[0].id,
     link: complaint ? `/panel/satis-ekrani/sikayetler?sube=${branchId}&id=${complaint.id}` : `/panel/satis-ekrani/paket/rapor?sube=${branchId}`,
     branchId,
+    staleAt: new Date(Date.now() + STALE_MS),
     recipients: await membersCoveringBranch(tx, accountId, 'POS_MANAGE', { id: branchId, businessId }),
   });
 }
