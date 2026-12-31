@@ -15,6 +15,7 @@ import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { type Audience, type Campaign, type CampaignState, KEYS, localTime, type Overview, stateOf, useAdmin } from './appAdmin';
 import { AppImageField } from './AppMedia';
 import { NotificationPreview } from './AppPreview';
+import { CHOSEN_TITLE, useChosenMembers } from './chosenMembers';
 import { MemberPicker, type PickedMember as Member } from './MemberPicker';
 
 type Outcome = 'SENT' | 'FAILED' | 'NO_DEVICE' | 'SENDING' | 'UNKNOWN';
@@ -161,6 +162,8 @@ function SendDialog({ business, campaign, audience, busy, error, onSend, onClose
 
 export function CampaignsTab({ businessId, data }: { businessId: string; data: Overview }) {
   const currency = useLoyaltyCurrency();
+  const chosen = useChosenMembers(businessId);
+  const ready = chosen && data.features?.selectedMembers && data.permissions?.loyalty !== false;
   const [log, setLog] = useState<Campaign | null>(null);
   const [sending, setSending] = useState<Campaign | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -196,7 +199,7 @@ export function CampaignsTab({ businessId, data }: { businessId: string; data: O
   return (
     <Stack spacing={2}>
       <SectionCard title={t('Yeni bildirim kampanyası')} subtitle={t('Uygulamada bildirime izin veren üyelerin telefonuna gider. Önce taslak olarak kaydedilir, sonra gönderilir.')}>
-        <CampaignForm businessId={businessId} data={data} initial={BLANK} onSaved={() => undefined} />
+        <CampaignForm businessId={businessId} data={data} initial={ready ? { ...BLANK, title: t(CHOSEN_TITLE[chosen.reason]), audience: 'MEMBERS', members: chosen.members } : BLANK} onSaved={() => undefined} />
       </SectionCard>
       <ErrorAlert error={(sending ? null : send.error) ?? unschedule.error} />
       {data.campaigns.length === 0 ? (

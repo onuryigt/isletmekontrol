@@ -27,7 +27,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { BarChart } from '../../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
@@ -37,10 +37,14 @@ import { StatTile } from '../../../components/ui';
 import { dateFormat, t, tx } from '../../../i18n';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtDay, fmtMoney, fmtMoneyCompact, fmtNumber, fmtPct } from '../../../lib/format';
-import { LOYALTY_PATHS, type MemberReportList, type MemberReportRow, type MemberReportSort, type MemberSeriesSize, pointsText, type ProgramType, useMemberReport, useMemberSeries } from '../../../lib/loyalty';
+import { LOYALTY_PATHS, type MemberReport, type MemberReportList, type MemberReportRow, type MemberReportSort, type MemberSeriesSize, pointsText, type ProgramType, useMemberReport, useMemberSeries } from '../../../lib/loyalty';
+import { moduleOn } from '../../../lib/modules';
+import { can } from '../../../lib/permissions';
+import { useAccess, useSession } from '../../../lib/session';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
 import { NUM } from '../finance/ledgerCommon';
+import { chosenState, type ChosenReason } from './chosenMembers';
 
 const PAGE = 50;
 const SIZES: Record<MemberSeriesSize, string> = { day: tx('Gün'), week: tx('Hafta'), month: tx('Ay') };
@@ -169,6 +173,51 @@ function MemberDetailDialog({ row, type, currency, period, onClose }: { row: Mem
   );
 }
 
+/** Kampanya en çok 200, bildirim en çok 1000 üye alır (sunucunun sınırı). Rapor bir istekte en çok 200 satır verir. */
+const PROMO_MAX = 200;
+const NOTIFY_MAX = 1000;
+const STEP = 200;
+
+/** Listedeki üyeleri seçili olarak indirim ya da bildirim taslağına taşır; burada hiçbir şey kaydedilmez, gönderilmez. */
+function ReachMembers({ businessId, reason, total, filter }: { businessId: string; reason: ChosenReason; total: number; filter: Record<string, string | undefined> }) {
+  const { api } = useSession();
+  const { data: access } = useAccess();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const discount = can(access, 'POS_MANAGE') && moduleOn(access, 'POS');
+  const notify = can(access, 'MOBILE_NOTIFY') && moduleOn(access, 'LOYALTY');
+  if (!total || (!discount && !notify)) return null;
+  const go = async (to: string, max: number) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const found = new Map<string, { id: string; name: string; code: string }>();
+      for (let offset = 0; offset < Math.min(total, max); offset += STEP) {
+        const page = await api.get<MemberReport>(`/loyalty/member-report${financeQs({ ...filter, limit: STEP, offset })}`);
+        for (const m of page.items) found.set(m.id, { id: m.id, name: m.name, code: m.code });
+        if (page.items.length < STEP) break;
+      }
+      void navigate(to, { state: chosenState({ businessId, reason, members: [...found.values()].slice(0, max) }) });
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  };
+  return (
+    <Stack spacing={1}>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+        {discount && <Button variant="outlined" disabled={busy} onClick={() => void go(`/panel/satis-ekrani/promosyonlar?isletme=${businessId}`, PROMO_MAX)}>{t('İndirim tanımla')}</Button>}
+        {notify && <Button variant="outlined" disabled={busy} onClick={() => void go(`${LOYALTY_PATHS.app}?isletme=${businessId}&sekme=bildirimler`, NOTIFY_MAX)}>{t('Bildirim hazırla')}</Button>}
+        <Typography variant="body2" color="text.secondary">{t('Bu üyeler seçili taslak açılır; siz kaydetmeden uygulanmaz, gönderilmez.')}</Typography>
+      </Stack>
+      {discount && total > PROMO_MAX && <Typography variant="body2" color="text.secondary">{t('İndirim bir seferde listenin ilk {n} üyesine tanımlanır.', { n: fmtNumber(PROMO_MAX) })}</Typography>}
+      {notify && total > NOTIFY_MAX && <Typography variant="body2" color="text.secondary">{t('Bildirim bir seferde listenin ilk {n} üyesine hazırlanır.', { n: fmtNumber(NOTIFY_MAX) })}</Typography>}
+      <ErrorAlert error={error} />
+    </Stack>
+  );
+}
+
 export function MemberReportSection({ period, type, enabled, canFindLost = false }: { period: MemberPeriod; type: ProgramType | null | undefined; enabled: boolean; canFindLost?: boolean }) {
   const [list, setList] = useState<MemberReportList>('all');
   const [order, setOrder] = useState<{ sort: MemberReportSort; dir: 'asc' | 'desc' }>({ sort: 'spend', dir: 'desc' });
@@ -229,6 +278,7 @@ export function MemberReportSection({ period, type, enabled, canFindLost = false
         <>
           <Typography variant="body2" color="text.secondary">{fmtDate(d.from)} – {fmtDate(d.to)}</Typography>
           {lost && <Typography variant="body2">{t('En az dört ayrı gün gelmiş, sonra kendi sıklığının üç katı kadar gelmemiş üyeler. Her hafta gelen üç hafta, ayda bir gelen üç ay gelmeyince listeye girer.')}</Typography>}
+          {d.list !== 'all' && period.businessId && !report.isPlaceholderData && <ReachMembers businessId={period.businessId} reason={d.list} total={d.total} filter={filter} />}
           <Grid container spacing={2}>
             {lost && <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <StatTile label={t('Düzenli gelirken ayda harcadıkları')} value={money(d.totals.monthlySpend ?? 0)} note={t('{n} üye', { n: fmtNumber(d.total) })} />

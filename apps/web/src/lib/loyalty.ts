@@ -244,6 +244,8 @@ export const LOYALTY_PATHS = {
   program: '/panel/sadakat/program',
   transactions: '/panel/sadakat/hareketler',
   report: '/panel/sadakat/rapor',
+  /** Müşteri uygulaması; bölümü `?sekme=` açar. */
+  app: '/panel/sadakat/mobil-uygulama',
   /** Modülü kapalı hesaba tanıtım. */
   intro: '/panel/sadakat/tanitim',
   staff: '/m/sadakat',

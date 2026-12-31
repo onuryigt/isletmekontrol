@@ -168,3 +168,11 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 `GET /loyalty/members` satırlarına ve `GET /loyalty/members/:id` yanıtına `phoneVerifiedAt` eklendi: üyenin şimdiki telefonuna giden SMS kodunu en son girdiği an (uygulamaya giriş, kiosk girişi ya da ödül kodu). Telefon değişince `null` olur; kod istendikten sonra numara değiştiyse yeni numara doğrulanmış sayılmaz. Bu alandan önce girilmiş kodlar geriye dönük sayılmaz.
 
 Liste `phoneVerified=yes` (doğrulanmış) ya da `no` (telefonu olup doğrulanmamış) ile süzülür. Yanıtta `phoneVerification: true` yoksa sunucu eskidir, süzgeç gösterilmez.
+
+## Listeden indirime ve bildirime geçiş
+
+"Gelmeyi bırakanlar" ve "Bir kez gelenler" listesinde iki düğme çıkar. Yeni sunucu ucu yoktur; ekran raporu sayfa sayfa okuyup üyeleri seçili bir taslak açar.
+
+- **İndirim tanımla** (`POS_MANAGE`, kasa modülü): promosyon ekranında üyeleri seçili, kişi başına bir kez, bugünden başlayıp 30 gün süren taslak. Oranı işletme yazar. Listenin ilk 200 üyesi (kampanya sınırı).
+- **Bildirim hazırla** (`MOBILE_NOTIFY`): müşteri uygulamasının Bildirimler bölümünde "Seçtiğim üyeler" taslağı. Listenin ilk 1.000 üyesi. İleti izni olmayana gitmez; bu sayıyı ekran yazar.
+- Üyeler adrese yazılmaz. Kaydedilmeden hiçbir şey uygulanmaz, gönderilmez.

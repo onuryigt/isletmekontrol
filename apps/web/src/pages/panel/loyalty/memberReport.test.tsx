@@ -1,5 +1,5 @@
 /** Üye raporu, dönem dökümü, kişisel alanlar ve sadakat kayıtlarının yeni süzgeçleri (docs/sozlesme/uye-raporlari.md). */
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -11,7 +11,7 @@ import { renderApp } from '../../../test/render';
 const signedIn = { token: 'oturum', accountId: ACCOUNT_ID };
 const ID = '77777777-7777-4777-8777-777777777777';
 const owner = ownerAccess();
-const access = { ...owner, modules: { POS: true, LOYALTY: true }, permissions: { ...owner.permissions, POS_MANAGE: 'ACCOUNT', LOYALTY_MANAGE: 'ACCOUNT' } } as MyAccess;
+const access = { ...owner, modules: { POS: true, LOYALTY: true }, permissions: { ...owner.permissions, POS_MANAGE: 'ACCOUNT', LOYALTY_MANAGE: 'ACCOUNT', MOBILE_NOTIFY: 'ACCOUNT' } } as MyAccess;
 const SECOND = '22222222-2222-4222-8222-222222222222';
 
 const scope = (over: object = {}) => ({
@@ -85,6 +85,62 @@ describe('üye raporu', () => {
     await user.click(screen.getByRole('button', { name: 'Bir kez gelenler' }));
     await waitFor(() => expect([last().get('list'), last().get('sort')]).toEqual(['once', 'spend']));
   }, 20000);
+
+  const lostRoutes = (total = 1) => ({
+    'GET /loyalty/scope': scope({ lostMembers: true }),
+    'GET /loyalty/member-report': (r: FakeRequest) => {
+      if (r.query.get('list') !== 'lost') return reply(200, report());
+      const from = Number(r.query.get('offset') ?? 0);
+      const n = Math.max(0, Math.min(Number(r.query.get('limit')), total - from));
+      const items = Array.from({ length: n }, (_, i) => row({ id: `uye-${from + i}`, name: `Üye ${from + i + 1}`, usualGapDays: 7, awayDays: 40, monthlySpend: 42900 }));
+      return reply(200, report({ list: 'lost', total, counts: { all: 120, once: 7, lost: total }, totals: { visits: 5, spend: 50000, manualSpend: 0, earned: 0, redeemed: 0, adjusted: 0, expired: 0, monthlySpend: 42900 }, items }));
+    },
+    'GET /loyalty/members': { items: [], total: 0 },
+  });
+
+  it('gelmeyi bırakanlara indirim: üyeler seçili, müşteri başına bir kez, bir ay geçerli taslak açılır', async () => {
+    const user = userEvent.setup();
+    const { api } = open('/panel/sadakat/rapor?gorunum=uyeler', {
+      ...lostRoutes(250),
+      'GET /pos/ops/promotions': { business: { id: BUSINESS_ID, name: 'Kafe', timezone: 'Europe/Istanbul' }, promotions: [] },
+      'GET /me/branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Kafe' }],
+      'GET /pos/menu': { business: { id: BUSINESS_ID, name: 'Kafe', currency: 'TRY' }, canEditCatalog: true, branches: [{ id: BRANCH_ID, name: 'Kadıköy', editable: true }], productCategories: [], categories: [], items: [] },
+      'POST /pos/ops/promotions': { id: 'yeni' },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Gelmeyi bırakanlar' }));
+    expect(await screen.findByText(/listenin ilk 200 üyesi/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'İndirim tanımla' }));
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 8000 });
+    expect(within(dialog).getByDisplayValue('Seni özledik')).toBeVisible();
+    expect(within(dialog).getByText(/Seçilen: 200/)).toBeVisible();
+    // Oran boş gelir: indirimi işletme yazar, kendiliğinden kaydedilmez.
+    expect(api.find('POST', '/pos/ops/promotions')).toHaveLength(0);
+    const asked = api.find('GET', '/loyalty/member-report').at(-1)!.query;
+    expect([asked.get('limit'), asked.get('offset')]).toEqual(['200', '0']);
+    fireEvent.change(within(dialog).getByLabelText(/^Oran/), { target: { value: '15' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Promosyonu ekle' }));
+    await waitFor(() => expect(api.find('POST', '/pos/ops/promotions')).toHaveLength(1));
+    const body = api.find('POST', '/pos/ops/promotions')[0].body as { memberIds: string[]; customerLimit: number; effectValue: number; startsAt: string; endsAt: string };
+    expect(body).toMatchObject({ customerLimit: 1, effectValue: 1500 });
+    expect(body.memberIds).toHaveLength(200);
+    expect(Math.round((Date.parse(body.endsAt) - Date.parse(body.startsAt)) / 86_400_000)).toBe(29); // iki uç da dahil: 30 gün
+  }, 30000);
+
+  it('gelmeyi bırakanlara bildirim: müşteri uygulamasında üyeler seçili taslak açılır, gönderilmez', async () => {
+    const user = userEvent.setup();
+    const { api } = open('/panel/sadakat/rapor?gorunum=uyeler', {
+      ...lostRoutes(250),
+      'GET /mobile-admin': { business: 'Kafe', program: { active: true, name: 'Kart', type: 'POINTS' }, appToken: 'imza', stats: { members: 5, appUsers: 2, withDevice: 1 }, contents: [], intro: [], articles: [], campaigns: [], permissions: { content: true, notify: true, payment: true, loyalty: true }, features: { selectedMembers: true } },
+      'GET /mobile-admin/audience': { members: 5, withDevice: 1 },
+      'POST /mobile-admin/audience': { members: 240, withDevice: 90, selected: 250, noConsent: 10 },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Gelmeyi bırakanlar' }));
+    await user.click(await screen.findByRole('button', { name: 'Bildirim hazırla' }));
+    await waitFor(() => expect(api.find('POST', '/mobile-admin/audience').at(-1)?.body).toMatchObject({ businessId: BUSINESS_ID }), { timeout: 8000 });
+    expect((api.find('POST', '/mobile-admin/audience').at(-1)!.body as { memberIds: string[] }).memberIds).toHaveLength(250);
+    expect(screen.getByLabelText(/^Başlık/)).toHaveValue('Seni özledik');
+    expect(api.find('POST', '/mobile-admin/campaigns')).toHaveLength(0);
+  }, 30000);
 
   it('eski sunucuda gelmeyi bırakanlar çıkmaz', async () => {
     open('/panel/sadakat/rapor?gorunum=uyeler');

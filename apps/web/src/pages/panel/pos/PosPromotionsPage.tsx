@@ -26,7 +26,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -52,12 +52,15 @@ import {
   type Promotion,
   POS_PROMOS_INVALIDATE,
   startsInText,
+  trDate,
   type UsageStats,
+  zonedOf,
   usePosPromotions,
   usePromoSummary,
 } from '../../../lib/posPromos';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
+import { CHOSEN_TITLE, useChosenMembers } from '../loyalty/chosenMembers';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { CouponsDialog } from './PromotionCoupons';
 import { PromotionDialog } from './PromotionEditor';
@@ -158,6 +161,17 @@ export function PosPromotionsPage() {
   const archived = visible(all.filter(p => p.archived));
   const sort = useSortable({ items: live, getId: (p) => p.id, getLabel: (p) => p.name, onReorder: (ids) => order.mutateAsync(ids), disabled: patch.isPending || !canReorder });
   const shown = visible(sort.ordered);
+
+  // Üye raporundan gelindi: üyeleri seçili, bir ay geçerli, kişi başına bir kez taslak. Oranı işletme yazar.
+  const chosen = useChosenMembers(businessId);
+  const [taken, setTaken] = useState(false);
+  const canTake = !!chosen && !taken && !!data && personal && menu.data?.business.id === businessId;
+  useEffect(() => {
+    if (!canTake || !chosen) return;
+    setTaken(true);
+    const day = (after: number) => trDate(zonedOf(new Date(Date.now() + after * 86_400_000).toISOString(), data?.business.timezone).date);
+    setEditing({ id: null, title: translate('Promosyon ekle'), draft: { ...EMPTY_DRAFT, name: translate(CHOSEN_TITLE[chosen.reason]), members: chosen.members, customerLimitMode: 'ONCE', startDate: day(0), endDate: day(29) } });
+  }, [canTake, chosen, data]);
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
