@@ -17,6 +17,7 @@ import type { KioskStep } from './KioskVoice';
 import { AllergyPicker, guestAllergen, useAllergy } from './GuestAllergens';
 import { GuestBill } from './GuestBill';
 import { type Banner, GuestBanners } from './GuestBanners';
+import { GuestSuggest } from './GuestSuggest';
 import { Approx, CurrencyPicker, usableRates } from './GuestCurrency';
 import type { Rate } from '../payment/foreignCash';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
@@ -625,6 +626,11 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
       <input type="search" aria-label={w.search} placeholder={w.hint} value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       <AllergyPicker allergy={allergy} lang={lang} />
+      {!reset && !search.trim() && <GuestSuggest menu={m.items} items={allergy.offered.filter(i => filter.every(id => i.tagIds?.includes(id)))} lang={lang} currency={m.currency} canAdd={!!orderable && cart.length < 39} busy={busy} onOpen={openItem}
+        onAdd={list => {
+          change([...cart, ...list.map(i => ({ menuItemId: i.id, quantity: 1 }))]);
+          for (const i of list) void api.post('/visit', { session, itemId: i.id, ...seenMenu }).catch(() => undefined);
+        }} />}
       {!!(filter.length || allergy.avoid.length) && !visible.length && <p role="status">{say(lang, 'Bu seçime uyan ürün yok.')}</p>}
       {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '') + (payTips ? ' paying' : '')}
         onClickCapture={e => { if (e.detail > 0 && performance.now() < settling.current) { e.preventDefault(); e.stopPropagation(); } }}>

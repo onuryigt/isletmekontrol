@@ -209,6 +209,14 @@ const SAY = {
   'Kükürt dioksit ve sülfitler': ['Sulphur dioxide and sulphites', 'Schwefeldioxid und Sulfite', 'Anhydride sulfureux et sulfites', 'Dióxido de azufre y sulfitos', 'Диоксид серы и сульфиты', 'ثاني أكسيد الكبريت والكبريتيت'],
   'Acı bakla (lupin)': ['Lupin', 'Lupine', 'Lupin', 'Altramuz', 'Люпин', 'الترمس (لوبين)'],
   'Yumuşakçalar': ['Molluscs', 'Weichtiere', 'Mollusques', 'Moluscos', 'Моллюски', 'الرخويات'],
+  'Karar veremedim, bana öner': ["I can't decide, suggest something", 'Ich kann mich nicht entscheiden, schlagen Sie etwas vor', "Je n'arrive pas à choisir, proposez-moi", 'No me decido, recomiéndeme algo', 'Не могу выбрать, посоветуйте', 'لا أستطيع الاختيار، اقترح عليّ'],
+  'Bir kişi için ne kadar ayırıyorsunuz?': ['How much would you like to spend per person?', 'Wie viel möchten Sie pro Person ausgeben?', 'Quel budget par personne ?', '¿Cuánto quiere gastar por persona?', 'Сколько вы готовы потратить на человека?', 'كم تود أن تنفق للشخص الواحد؟'],
+  'Fark etmez': ['Any price', 'Egal', 'Peu importe', 'Cualquier precio', 'Любая цена', 'لا يهم'],
+  'En çok {x}': ['Up to {x}', 'Bis {x}', "Jusqu'à {x}", 'Hasta {x}', 'До {x}', 'حتى {x}'],
+  'Acelem var ({n} dakikaya kadar)': ["I'm in a hurry (up to {n} minutes)", 'Ich habe es eilig (bis {n} Minuten)', 'Je suis pressé(e) ({n} minutes max.)', 'Tengo prisa (hasta {n} minutos)', 'Я спешу (до {n} минут)', 'أنا في عجلة (حتى {n} دقيقة)'],
+  'Yanında {ad}': ['with {ad}', 'dazu {ad}', 'avec {ad}', 'con {ad}', 'с этим: {ad}', 'مع {ad}'],
+  '{x} tutarından başlar': ['From {x}', 'Ab {x}', 'À partir de {x}', 'Desde {x}', 'От {x}', 'ابتداءً من {x}'],
+  'Başka öner': ['Suggest others', 'Andere vorschlagen', 'Autres suggestions', 'Otras sugerencias', 'Другие варианты', 'اقتراحات أخرى'],
 } satisfies Record<string, Row>;
 
 export type GuestPhrase = keyof typeof SAY;
