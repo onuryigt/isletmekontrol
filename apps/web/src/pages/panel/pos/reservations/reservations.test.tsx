@@ -93,7 +93,8 @@ describe('rezervasyonlar', () => {
       [`GET ${K}`]: list([
         row({ id: 'r1', guest, guestUrl: own }),
         row({ id: 'r2', name: 'Telefonsuz' }),
-        row({ id: 'r3', name: 'Sırada Bekleyen', status: 'WAITING', guest }),
+        row({ id: 'r3', name: 'Sırada Bekleyen', status: 'WAITING', guest, queued: true, guestUrl: own + '3' }),
+        row({ id: 'r8', name: 'Masası Hazır', status: 'CONFIRMED', guest, queued: true, guestUrl: own, startsAt: '2027-03-10T05:00:00.000Z' }),
         row({ id: 'r4', name: 'Gelen', status: 'COMPLETED', guest, reviewUrl: own + '2' }),
         row({ id: 'r5', name: 'Yorumlayan', status: 'COMPLETED', guest, review: { stars: 5, comment: null, at: '2027-03-10T20:00:00.000Z' }, reviewUrl: null }),
         row({ id: 'r6', name: 'Reddedilen', status: 'REJECTED', guest, guestUrl: own }),
@@ -112,7 +113,10 @@ describe('rezervasyonlar', () => {
     expect(link(main, 'Yorumlayan')).toBeNull();
     expect(sent(link(main, 'Reddedilen')).searchParams.get('text')).toMatch(/yer ayıramadık/);
     const waiting = await region('Bekleme listesi');
-    expect(sent(within(waiting.getByRole('group', { name: /Sırada Bekleyen/ })).getByRole('link', { name: /WhatsApp/ })).searchParams.get('text')).toMatch(/masanız hazır/i);
+    const inLine = within(waiting.getByRole('group', { name: /Sırada Bekleyen/ }));
+    expect(sent(inLine.getByRole('link', { name: 'Masa hazır, WhatsApp’tan yaz' })).searchParams.get('text')).toMatch(/masanız hazır/i);
+    expect(sent(inLine.getByRole('link', { name: 'Sıra sayfasını WhatsApp’tan yaz' })).searchParams.get('text')).toContain(own + '3');
+    expect(sent(link(main, 'Masası Hazır')).searchParams.get('text')).toMatch(/masanız hazır/i);
     // Karar verilmemiş isteğe ileti yoktur: önce onaylanır ya da reddedilir.
     expect(link(await region('Onay bekleyen istekler'), 'İsteyen')).toBeNull();
   });

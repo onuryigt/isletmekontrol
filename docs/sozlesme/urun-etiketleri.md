@@ -56,4 +56,5 @@ Yanıtın kökünde yalnız o menüdeki ürünlerde kullanılan etiketler sıras
 
 - `quick: true` etiketleri menünün üstünde düğme olarak gösterin; seçilince ürünleri `tagIds` ile süzün. Öbürleri süzgeç penceresinde `group` başlığı altında durur.
 - Aramada ürün adıyla birlikte etiketin adını ve misafirin dilindeki karşılığını da eşleyin.
+- Misafir araması (`guestSearch.ts`): sözcükler her sırada aranır ve hepsi üründe geçmelidir; ad, kategori ve etikette herhangi bir yerde, açıklamada sözcük başında. Adında geçen önce gelir. Hiçbiri tutmazsa dört harf ve üstü sözcükte bir, sekiz harf ve üstünde iki yazım hatası hoş görülür, ekranda "Tam eşleşme yok, benzerleri gösteriliyor." yazar. Alerji ve etiket süzgeci aramadan önce uygulanır.
 - Misafirin dilinde çeviri yoksa `name` gösterin.

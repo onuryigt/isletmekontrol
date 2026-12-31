@@ -43,6 +43,7 @@ import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { signalFeedback } from './feedback-seen';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { alertUnhappyGuest } from './unhappy-guest';
 import { checkInService, kioskCallNumber, kioskPlan, kioskMenu, kioskOrder, kioskOrderType, kioskView, memberLoginOf, orderTypesOf, staffTypeIn } from './kiosk-settings';
 import { soldToday } from './sales-counter';
 import { currentLogin, type KioskLogin, memberPayment, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
@@ -345,7 +346,7 @@ export class QrService {
       // Yalnız gösterim: sipariş, ödeme ve kayıt işletmenin biriminde kalır.
       const currencies = foreignPrices && !app && qr.showRequestPrice
         ? (await tx.posCurrencyRate.findMany({ where: { businessId, active: true, code: { not: currencyCode(branch.business.currency) } }, orderBy: { code: 'asc' } })).map((r) => ({ code: r.code, rate: Number(r.rate) })) : [];
-      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: { ...style, ...(billShared ? { billShared } : {}), ...(table && qr.showBill ? { billShares: true } : {}) }, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
+      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, feedbackTicket: true, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: { ...style, ...(billShared ? { billShared } : {}), ...(table && qr.showBill ? { billShares: true } : {}), ...(!term && qr.suggestions !== false ? { suggest: true } : {}) }, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 
@@ -442,6 +443,7 @@ export class QrService {
       // Yorumlu olumsuz görüş beklemeden şikâyet kaydına dönüşür.
       await syncFeedbackComplaint(tx, { accountId, branchId }, row.id);
       if (!same) await signalFeedback(tx, this.notifications, { accountId, branchId, businessId: branch.businessId });
+      if (!same) await alertUnhappyGuest(tx, this.notifications, { accountId, branchId, businessId: branch.businessId, tableId: s.tableId ?? null }, t => !!dto.ticketToken && ticketTokenOf(t.id, dto.ticketToken), old, row);
       return { ok: true };
     });
   }

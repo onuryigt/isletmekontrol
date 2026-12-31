@@ -146,6 +146,8 @@ export class AiReportAnswers {
     const workday = workdays.at(-1)!;
     // Takipte tarihler aynen kalır; yalnız dönemin sürüp sürmediği bugüne göredir.
     const resolved = input.answered ? { ...input.answered.period, running: input.answered.period.to === workday } : resolvePeriod(spec!, workday);
+    // Bugünün tarihi yazıldıysa "bugün" yazılmış gibidir: bitmemiş günü kıyaslayan rapor onu okumaz.
+    if (spec?.kind === 'date' && resolved?.running && !reportPeriodOf(FIXED_REVENUE[key] ? 'revenue_period' : key, 'bugun')) return deny(say(UNREAD_PERIOD));
     const period = resolved && isRevenueLike(key) && !input.answered ? weekly(resolved) : resolved;
     if (!period) return deny(say('Bu dönem henüz başlamadı; gösterilecek kayıt yok.'));
     // Adı yazılan işletmenin ya da hesabın görülmeyen (veya asistanın kapalı olduğu) şubesi varsa söylenir.
@@ -179,7 +181,7 @@ export class AiReportAnswers {
     const read = reportPeriodOf(rule, rest);
     const spec = read && fixed && !parsePeriod(rest)?.spec ? fixed : read;
     if (!spec || (input.period !== undefined && !parsePeriod(rest)?.spec)) {
-      return say('Bu dönemi okuyamadım, başka bir dönemin rakamını da vermeyeyim. Örneğin "geçen ay", "son 7 gün" ya da "Mart 2026" yazabilirsiniz.');
+      return say(UNREAD_PERIOD);
     }
     const unit = unitOf(found, visible);
     if (typeof unit === 'string') return unit;
@@ -629,6 +631,7 @@ const TODAY = 'Bugün';
 const YESTERDAY = 'Dün';
 /** Tek gün, bir önceki günle değil geçen haftanın aynı günüyle karşılaştırılır. */
 const weekly = (p: Period): Period => (p.label === TODAY || p.label === YESTERDAY ? { ...p, previous: { from: addDays(p.from, -7), to: addDays(p.to, -7) } } : p);
+const UNREAD_PERIOD = 'Bu dönemi okuyamadım, başka bir dönemin rakamını da vermeyeyim. Örneğin "geçen ay", "son 7 gün" ya da "Mart 2026" yazabilirsiniz.';
 const unitOrAll = (unit: Unit | string): Unit => (typeof unit === 'string' ? {} : unit);
 
 /** Satışı olmayan işletmelerin de sayıldığı raporlar ve baktıkları kayıtlar. */

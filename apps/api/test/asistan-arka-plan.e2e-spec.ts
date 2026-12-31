@@ -19,6 +19,7 @@ import { AiRunsService } from '../src/ai/runs.service';
 import { AiToolsService } from '../src/ai/tools';
 import { PrismaService } from '../src/db/prisma.service';
 import { NotificationsService } from '../src/notifications/notifications.service';
+import { withChoice } from './asistan-secim-kit';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -102,7 +103,7 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
         else process.env[k] = v;
       }
     }
-    app.get<PlatformAiProvider>(AI_PROVIDER).transport = async (r) => (calls.push(r), answer(r));
+    app.get<PlatformAiProvider>(AI_PROVIDER).transport = withChoice(async (r) => (calls.push(r), answer(r)));
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
     A = await signup(app, 'Arka Plan Kafe');
@@ -398,12 +399,14 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
   });
 
   it('aynı anda gelen farklı sorularda da kişi başına üç yanıt aşılmaz', async () => {
+    // Üç yanıtın ayırdığı kredi önceki testlerin harcamasına takılmasın; burada yalnız sayı sınırı denenir.
+    await db.query(`INSERT INTO ai_credit_entries (id, account_id, kind, amount, period, note) SELECT gen_random_uuid(), account_id, 'ADJUSTMENT', 500, period, 'test' FROM ai_credit_entries WHERE account_id=$1 AND kind='MONTHLY_GRANT' ORDER BY period DESC LIMIT 1`, [A.accountId]);
     const who = await invite('Şube Müdürü');
     const g = gate();
     const sent = await Promise.all(Array.from({ length: 8 }, (_, i) => post({ text: `Soru ${i}` }, who)));
     expect(sent.map((r) => r.status).sort()).toEqual([202, 202, 202, 409, 409, 409, 409, 409]);
     g.go();
-    for (const r of sent.filter((x) => x.status === 202)) expect((await settled(r.body.id)).status).toBe('READY');
+    for (const r of sent.filter((x) => x.status === 202)) expect(await settled(r.body.id)).toMatchObject({ status: 'READY' });
     // Reddedilen soru geride boş sohbet bırakmaz.
     expect((await api(who).get('/ai/conversations').expect(200)).body.items).toHaveLength(3);
   });

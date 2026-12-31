@@ -57,6 +57,11 @@ export function notificationTarget(
     const id = n.entityId;
     return id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? '/panel/satis-ekrani/onaylar?id=' + id : null;
   }
+  // Devredilen şikâyet ve masadayken memnun kalmayan misafir: kaydın kendisi, yorumsuz puanda QR görüşleri.
+  if (n.kind.startsWith('POS_COMPLAINT_')) {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/satis-ekrani\/(sikayetler|paket\/rapor)(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/satis-ekrani/sikayetler';
+  }
   // Şüpheli işlem (37. aşama): Fişler sayfasının "Şüpheli işlemler" sekmesi,
   // şube seçili; tek fişse ayrıntısı açık. Sunucunun bağlantısı yalnızca bu
   // sayfayı gösteriyorsa kullanılır, değilse kayıttan kurulur.

@@ -11189,6 +11189,8 @@ model PosReservationPage {
   phone           String?
   /// Misafirin sayfada okuduğu not.
   note            String?
+  /// Kapıdaki misafir bekleme listesine karekodla kendisi girer.
+  queue           Boolean  @default(false)
   version         Int      @default(1)
   updatedByName   String?  @map("updated_by_name")
   createdAt       DateTime @default(now()) @map("created_at")
@@ -11231,6 +11233,8 @@ model PosReservation {
   version       Int       @default(1)
   /// Misafir internet sayfasından kendisi istedi.
   online        Boolean   @default(false)
+  /// Bekleme listesinden geldi: misafir sırasını ve masasının hazır olduğunu kendi sayfasında görür.
+  queued        Boolean   @default(false)
   /// Misafirin ziyaret sonrası puanı (1-5) ve yorumu; bir kez yazılır. Misafir silinince yorum gider, puan kalır.
   reviewStars   Int?      @map("review_stars") @db.SmallInt
   reviewComment String?   @map("review_comment")

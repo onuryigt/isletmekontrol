@@ -82,7 +82,8 @@ describe('kendi anahtarda model seçimi', () => {
     expect((await ask({})).model).toBe(OPUS);
     // Listede olmayan model sayılmaz: asistanın modeli yanıtlar.
     expect((await ask({ model: SONNET })).model).toBe(OPUS);
-    expect(asked()).toEqual([HAIKU, OPUS, OPUS]);
+    // Serbest soru iki istektir: önce okunacak rapor seçilir, sonra yanıt yazılır; ikisi de aynı modele gider.
+    expect(asked()).toEqual([HAIKU, HAIKU, OPUS, OPUS, OPUS, OPUS]);
   });
 
   it('seçilen model o an yanıt vermezse asistanın modeli yanıtlar', async () => {
@@ -130,7 +131,7 @@ describe('kendi anahtarda model seçimi', () => {
     const reply = await ask({ model: GPT });
     expect(reply.model).toBe(GPT);
     expect(new URL(calls.find((c) => c.method === 'POST')!.url).host).toBe('api.openai.com');
-    expect((await openai()).requestCount).toBe(o0 + 1);
+    expect((await openai()).requestCount).toBe(o0 + 2);
     expect(claude((await api().get('/ai/own-keys')).body).requestCount).toBe(c0);
     expect((await db.query(`SELECT provider FROM ai_messages WHERE account_id = $1 AND model = $2`, [A.accountId, GPT])).rows).toEqual([{ provider: 'openai' }]);
 
@@ -232,11 +233,11 @@ describe('kendi anahtarda model seçimi', () => {
     await cap({ monthlyCapUsd: 20, inputPricePerMillionUsd: 0.1, outputPricePerMillionUsd: 0.5 }).expect(200);
     await put([FABLE], [HAIKU]).expect(200);
     const start = await spent();
-    // 100 girdi, 50 çıktı birimi: Haiku 35, Fable 2.800 mikro dolar.
+    // Soru başına iki istek (rapor seçimi ve yanıt), her biri 100 girdi, 50 çıktı birimi: Haiku 2 x 35, Fable 2 x 2.800 mikro dolar.
     await ask({ model: HAIKU });
-    expect((await spent()) - start).toBe(35);
+    expect((await spent()) - start).toBe(2 * 35);
     await ask({ model: FABLE });
-    expect((await spent()) - start).toBe(35 + 2800);
+    expect((await spent()) - start).toBe(2 * (35 + 2800));
 
     expect((await put(['claude-yeni-model']).expect(400)).body.message).toContain('claude-yeni-model modelinin liste fiyatı bilinmiyor');
     await api().put('/ai/own-keys/claude').send({ model: HAIKU, taskModels: { INVOICE_READ: 'claude-yeni-model' } }).expect(400);

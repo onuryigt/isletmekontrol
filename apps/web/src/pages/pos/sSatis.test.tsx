@@ -18,6 +18,7 @@ import { labelDefaults } from '../panel/pos/catalogBarcodes';
 import { categoryPaths, parseRemaining, type StockOutBoard } from '../panel/pos/PosStockOutsPage';
 import { mapProductHeaders, productImportRows } from '../panel/pos/productImport';
 import { chainOf } from '../panel/sales-reports/ReportComparison';
+import { guestFind } from './delivery/guestSearch';
 import { menuSections, searchText } from './delivery/MobileMenu';
 import { KitchenTools } from './kds/TerminalKitchen';
 import { TicketMenuDialog } from './OpsMenus';
@@ -185,7 +186,7 @@ describe('(4) misafir menüsü araması çeviriyle', () => {
     { id: 'a', name: 'Mercimek çorbası', names: { en: 'Lentil soup' }, category: 'Çorbalar', categoryNames: { en: 'Soups' }, categoryPath: ['Yemekler', 'Çorbalar'], categoryPathNames: [{ en: 'Dishes' }, { en: 'Soups' }] },
     { id: 'b', name: 'Künefe', category: 'Tatlılar', categoryPath: ['Tatlılar'] },
   ];
-  const find = (q: string, lang: string) => menuSections(items, (i) => searchText(i, lang), q).flatMap((s) => s.items.map((i) => i.id));
+  const find = (q: string, lang: string) => menuSections(guestFind(items, (i) => searchText(i, lang), () => '', q).items).flatMap((s) => s.items.map((i) => i.id));
 
   it('seçilen dilde ürün, kategori ve üst kategori adıyla; Türkçe adla da bulunur', () => {
     expect(find('lentil', 'en')).toEqual(['a']);

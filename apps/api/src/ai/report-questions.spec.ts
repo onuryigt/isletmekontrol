@@ -21,7 +21,7 @@ describe('rapor soruları', () => {
 
   it('okunamayan dönem ve iki konulu soru başka rakam almaz', () => {
     for (const q of [
-      '15 Mart garson satışları', 'Hafta sonu en yoğun saat', 'Geçen yıl kategori cirosu', 'Bu ay ve geçen ay iptaller', 'Son 3 ay iptaller', 'Son 3 ay kategori cirosu', 'Pazartesi mola süreleri',
+      'Hafta sonu en yoğun saat', 'Geçen yıl kategori cirosu', 'Bu ay ve geçen ay iptaller', 'Son 3 ay iptaller', 'Son 3 ay kategori cirosu', 'Pazartesi mola süreleri',
       'Kategori cirosu geçen aya göre nasıl', 'Bugün şube ciroları geçen haftaya göre', 'Şube ciroları düne göre', 'Evvelsi gün iptaller', 'Geçen yılın giderleri', 'Son 24 ayın gelir gideri',
       'Bu ay kategori cirosu ve net kâr', 'İptaller ve net kâr', 'Kategori cirosu nasıl değişti?',
     ]) expect([q, matchTool(q)]).toEqual([q, null]);

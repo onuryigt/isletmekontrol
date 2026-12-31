@@ -78,7 +78,7 @@ export function Tracking({ receipt, api, session, reset, items, onRepeat, lang =
   </section>;
 }
 
-export function Feedback({ api, session, lang = 'tr' }: { api: Client; session: string; lang?: string }) {
+export function Feedback({ api, session, lang = 'tr', ticketToken }: { api: Client; session: string; lang?: string; /** Menünün açıldığı hesap; puan başka hesaba yazılmaz. */ ticketToken?: string | null }) {
   const form = useGuestForm(api); // qr2: etkin özel form varsa onu göster
   const [sent, done] = useState(false);
   const [stars, rate] = useState(0);
@@ -87,7 +87,7 @@ export function Feedback({ api, session, lang = 'tr' }: { api: Client; session: 
   const [comment, write] = useState('');
   const [error, fail] = useState('');
   const [busy, wait] = useState(false);
-  if (form) return <CustomFeedback form={form} api={api} session={session} lang={lang} />;
+  if (form) return <CustomFeedback form={form} api={api} session={session} lang={lang} ticketToken={ticketToken} />;
   const f = feedbackWords(lang);
   if (sent) return <p role="status" lang={lang}>{f.thanks}</p>;
   return <details className="card" lang={lang}><summary>{f.open}</summary>
@@ -100,7 +100,7 @@ export function Feedback({ api, session, lang = 'tr' }: { api: Client; session: 
       {error && <p role="alert">{error}</p>}
       <button disabled={busy || !(stars || mood || recommend != null || comment.trim())} onClick={async () => {
         wait(true);
-        try { await api.post('/feedback', { session, stars: stars || undefined, mood: mood || undefined, recommend, comment }); done(true); }
+        try { await api.post('/feedback', { session, stars: stars || undefined, mood: mood || undefined, recommend, comment, ...(ticketToken ? { ticketToken } : {}) }); done(true); }
         catch (e) { fail(errorText(e)); } finally { wait(false); }
       }}>{f.send}</button>
     </div>

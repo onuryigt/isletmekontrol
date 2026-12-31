@@ -49,6 +49,30 @@ describe('internetten rezervasyon', () => {
     expect(api.find('POST', P)[0].body).toMatchObject({ email: 'ece@ornek.test' });
   });
 
+  it('sıradaki misafir önündekileri ve hazır olan masasını görür; sıradan çıkar', async () => {
+    const I = '/public/rezervasyon/istek/r.s';
+    let now: object = { ...mine, queue: { ahead: 2 } };
+    const { api } = guest('/rezervasyon/istek/r.s', { [`GET ${I}`]: () => now, [`POST ${I}/cancel`]: { ...mine, status: 'CANCELLED', canCancel: false } });
+    expect(await screen.findByText('Önünüzde 2 misafir var. Masanız hazır olunca burada görürsünüz.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sıranız' })).toBeInTheDocument();
+    expect(screen.queryByText(/onay bekliyor/)).toBeNull();
+    now = { ...mine, queue: { ahead: 0 } };
+    fireEvent(window, new Event('visibilitychange'));
+    expect(await screen.findByText(/^Sıradaki misafir sizsiniz/)).toBeInTheDocument();
+    now = { ...mine, status: 'CONFIRMED', tablePending: true };
+    fireEvent(window, new Event('visibilitychange'));
+    expect(await screen.findByText('Masanız hazırlanıyor. Hazır olunca burada görürsünüz.')).toBeInTheDocument();
+    expect(screen.queryByText(/onaylandı/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sıradan çık' })).toBeInTheDocument();
+    now = { ...mine, status: 'CONFIRMED', tableReady: { name: 'M1' } };
+    fireEvent(window, new Event('visibilitychange'));
+    expect(await screen.findByText('Masanız hazır: M1. Sizi bekliyoruz.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sıradan çık' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Evet, sıradan çık' }));
+    expect(await screen.findByText('Rezervasyon iptal edildi.')).toBeInTheDocument();
+    expect(api.find('POST', `${I}/cancel`)).toHaveLength(1);
+  });
+
   it('eski sunucuda e-posta sorulmaz', async () => {
     guest('/rezervasyon/tok1', { [`GET ${P}`]: page });
     expect(await screen.findByLabelText(/^Cep telefonunuz/)).toBeInTheDocument();
@@ -178,6 +202,30 @@ describe('internetten rezervasyon', () => {
   });
 });
 
+describe('kapıdaki misafirin sırası', () => {
+  const Q = '/public/rezervasyon/sira/tok1';
+  const open = (post: Route) => guest('/rezervasyon/sira/tok1', { [`GET ${Q}`]: { businessName: 'Deniz Lokantası', branchName: 'Moda', phone: null, maxParty: 4, waiting: 3 }, [`POST ${Q}`]: post, 'GET /public/rezervasyon/istek/r.s': { ...mine, queue: { ahead: 3 } } });
+
+  it('misafir adını, telefonunu ve kişi sayısını yazıp sıraya girer; sıra sayfası açılır', async () => {
+    const { api } = open(reply(201, { ...mine, queue: { ahead: 3 } }));
+    expect(await screen.findByText('Şu an sırada 3 misafir var.')).toBeInTheDocument();
+    const send = screen.getByRole('button', { name: 'Sıraya gir' });
+    expect(send).toBeDisabled();
+    await fill();
+    await userEvent.click(send);
+    expect(await screen.findByText(/^Önünüzde 3 misafir var/)).toBeInTheDocument();
+    expect(api.find('POST', Q)[0].body).toEqual({ partySize: 2, name: 'Ece Misafir', phone: '0532 700 00 01', clientRequestId: expect.any(String) });
+  });
+
+  it('zaten sıradaysa nedeni yazar', async () => {
+    open(reply(409, { code: 'RESERVATION_ALREADY_WAITING', message: 'Bu telefonla zaten sıradasınız.' }));
+    await screen.findByText(/sırada 3 misafir/);
+    await fill();
+    await userEvent.click(screen.getByRole('button', { name: 'Sıraya gir' }));
+    expect(await screen.findByText('Bu telefonla zaten sıradasınız.')).toBeInTheDocument();
+  });
+});
+
 describe('internet sayfasının ayarı', () => {
   const K = `/pos/reservations/${BRANCH_ID}`;
   const saved = { enabled: false, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, phone: null, note: null, version: 0, url: 'https://ornek.test/rezervasyon/tok1', tables: 4, canEdit: true, updatedAt: null, updatedByName: null };
@@ -192,6 +240,15 @@ describe('internet sayfasının ayarı', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'İnternet sayfası' }));
     return { ...r, d: within(await screen.findByRole('dialog', { name: 'İnternetten rezervasyon' })) };
   };
+
+  it('karekodla sıra ayrı açılır, karekodu iner; eski sunucuda sorulmaz ve gönderilmez', async () => {
+    const { api, d } = await open({ queue: false, queueUrl: 'https://ornek.test/rezervasyon/sira/tok1', queueQr: 'data:image/png;base64,AAAA' });
+    await userEvent.click(await d.findByRole('switch', { name: 'Kapıdaki misafir sıraya karekodla girsin' }));
+    expect(d.getByRole('img', { name: 'Sıra karekodu' })).toHaveAttribute('src', 'data:image/png;base64,AAAA');
+    expect(d.getByRole('link', { name: 'Karekodu indir' })).toHaveAttribute('download');
+    await userEvent.click(d.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `${K}/page`)[0]?.body).toMatchObject({ queue: true, enabled: false }));
+  });
 
   it('açılır, sınır dışı sayı kaydedilmez', async () => {
     const { api, d } = await open();
