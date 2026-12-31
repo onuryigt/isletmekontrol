@@ -489,11 +489,12 @@ export class QrService {
       const login = term && dto.member ? await currentLogin(tx, { term, sessionHash }) : null;
       const staffType = term && dto.place === 'STAFF' ? staffTypeIn(await orderTypesOf(tx, branch.businessId), kiosk.staffOrderType) : undefined;
       const orderType = term ? kioskOrderType(kiosk, dto.place, preview, staffType) : 'DINE_IN';
-      const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined, login ? login.ref : undefined, orderType) : null;
+      const suggest = (term ? kiosk.suggestions : qr.suggestions) !== false;
+      const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined, login ? login.ref : undefined, orderType, preview && suggest) : null;
       if (price) checkMinimum(price, minimum, qr.showRequestPrice);
       const callNumber = term ? await kioskCallNumber(tx, branchId, kiosk, dto.callNumber, preview) : null;
       if (preview) {
-        const suggested = (term ? kiosk.suggestions : qr.suggestions) === false ? [] : await cartSuggestions(tx, { accountId, businessId: branch.businessId, branchId, timezone }, qr, term ? 'KIOSK' : 'QR', view, lines);
+        const suggested = !suggest ? [] : await cartSuggestions(tx, { accountId, businessId: branch.businessId, branchId, timezone }, qr, term ? 'KIOSK' : 'QR', view, lines);
         const extra = suggested.length ? { suggestions: suggested } : {};
         if (!qr.showRequestPrice || !price) return { total: null, ...extra };
         if (login) {

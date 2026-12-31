@@ -55,6 +55,45 @@ describe('internetten rezervasyon', () => {
     expect(screen.queryByLabelText(/^E-postanız/)).toBeNull();
   });
 
+  it('misafir saatini değiştirir: onayın kalkacağı söylenir, kendi saati seçili gelir', async () => {
+    const I = `${P.replace('tok1', 'istek/r.s')}`;
+    const { api } = guest('/rezervasyon/istek/r.s', { [`GET ${I}`]: { ...mine, status: 'CONFIRMED', canChange: true, page: 'tok1' }, [`GET ${P}`]: page, [`GET ${I}/slots`]: { day: '2027-03-12', times: ['19:00', '20:00'] }, [`POST ${I}/change`]: reply(200, { ...mine, time: '20:00', canChange: true, page: 'tok1' }) });
+    await userEvent.click(await screen.findByRole('button', { name: /kişi sayısını değiştir/ }));
+    expect(await screen.findByRole('button', { name: '19:00' })).toHaveAttribute('aria-pressed', 'true');
+    const send = screen.getByRole('button', { name: 'Değişikliği gönder' });
+    expect(send).toBeDisabled();
+    expect(screen.queryByText(/onayınız kalkar/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '20:00' }));
+    expect(screen.getByText(/onayınız kalkar/)).toBeInTheDocument();
+    await userEvent.click(send);
+    expect(await screen.findByText(/onay bekliyor/)).toBeInTheDocument();
+    expect(screen.getByText(/20:00/)).toBeInTheDocument();
+    expect(api.find('POST', `${I}/change`)[0].body).toEqual({ day: '2027-03-12', time: '20:00', partySize: 2 });
+  });
+  it('kişi sayısı sayfanın sınırını aşan kayıt buradan değiştirilmez, işletme aranır', async () => {
+    const I = P.replace('tok1', 'istek/r.s');
+    const { api } = guest('/rezervasyon/istek/r.s', { [`GET ${I}`]: { ...mine, status: 'CONFIRMED', partySize: 7, canChange: true, page: 'tok1' }, [`GET ${P}`]: page });
+    await userEvent.click(await screen.findByRole('button', { name: /kişi sayısını değiştir/ }));
+    expect(await screen.findByText('Bu kalabalıktaki rezervasyon buradan değiştirilemez. Lütfen işletmeyi arayın.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Değişikliği gönder' })).toBeNull();
+    expect(api.find('GET', `${I}/slots`)).toHaveLength(0);
+  });
+  it('form açıkken işletme iptal ettiyse sayfa hemen güncel durumu gösterir', async () => {
+    const I = P.replace('tok1', 'istek/r.s');
+    let row: object = { ...mine, status: 'CONFIRMED', canChange: true, page: 'tok1' };
+    guest('/rezervasyon/istek/r.s', { [`GET ${I}`]: () => reply(200, row), [`GET ${P}`]: page, [`GET ${I}/slots`]: { day: '2027-03-12', times: ['19:00', '20:00'] }, [`POST ${I}/change`]: () => { row = { ...mine, status: 'CANCELLED', canCancel: false }; return reply(409, { code: 'RESERVATION_STATE', message: 'Bu rezervasyon artık buradan değiştirilemez.' }); } });
+    await userEvent.click(await screen.findByRole('button', { name: /kişi sayısını değiştir/ }));
+    await userEvent.click(await screen.findByRole('button', { name: '20:00' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği gönder' }));
+    expect(await screen.findByText(/iptal edildi/)).toBeInTheDocument();
+    expect(screen.queryByText(/Sizi bekliyoruz/)).toBeNull();
+  });
+  it('eski sunucuda ve değişmeyecek kayıtta değiştirme düğmesi çıkmaz', async () => {
+    guest('/rezervasyon/istek/r.s', { 'GET /public/rezervasyon/istek/r.s': mine });
+    expect(await screen.findByRole('button', { name: 'Rezervasyonu iptal et' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /değiştir/ })).toBeNull();
+  });
+
   it('onaylanan rezervasyon takvime eklenir; onay beklerken eklenmez', async () => {
     guest('/rezervasyon/istek/r.s', { 'GET /public/rezervasyon/istek/r.s': { ...mine, status: 'CONFIRMED', emailUpdates: false } });
     expect(await screen.findByRole('link', { name: 'Takvime ekle' })).toHaveAttribute('href', expect.stringMatching(/\/public\/rezervasyon\/istek\/r\.s\/takvim\.ics$/));

@@ -138,6 +138,19 @@ describe('rezervasyon e-postaları', () => {
     expect(m.text).toContain('21:00');
   });
 
+  it('misafir saatini değiştirip eskisine dönse de yeni onay haber verilir', async () => {
+    const r = await ask();
+    await act(r, '/confirm');
+    expect(await run()).toHaveLength(1);
+    for (const time of ['20:00', '19:00']) await web().post(`/public/rezervasyon/istek/${r.ref}/change`).send({ day: DAY, time, partySize: 2 }).expect(200);
+    expect(await run()).toHaveLength(0);
+    await act(r, '/confirm');
+    const again = await run();
+    expect(again).toHaveLength(1);
+    expect(again[0].subject).toMatch(/onaylandı/i);
+    expect(await run()).toHaveLength(0);
+  });
+
   it('bir gün kala bir kez hatırlatılır; onay son güne kaldıysa ayrıca hatırlatılmaz', async () => {
     const r = await ask({ time: '22:00', email: 'hatirla@ornek.test' });
     await act(r, '/confirm');

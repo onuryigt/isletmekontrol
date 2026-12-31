@@ -129,7 +129,8 @@ export interface BillReceiptData {
   customerLabel?: string | null;
   guestCount?: number | null;
   ticketNote?: string | null;
-  lines: { name: string; quantity: number; unitPrice: number; total: number; detail: ReceiptDetail[]; note?: string | null; treat?: boolean; discount?: number; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean; /** M26: miktar birimi (konaklamada "gece"); boşsa adet. */ unit?: string; /** Alan yoksa satır toplanmaz. */ taxRateBp?: number; /** Tartılı ürün: tartımlar toplanmaz. */ weighed?: boolean; /** Mutfak fişi ön izlemesi için diğer dillerdeki adlar ve marş. */ names?: Record<string, string>; course?: number | null }[];
+  /** `due`: kalemin ödenecek tutarı (indirim, kampanya ve ikram düşülmüş, servis ücreti hariç); fişe basılmaz. */
+  lines: { name: string; quantity: number; unitPrice: number; total: number; due?: number; detail: ReceiptDetail[]; note?: string | null; treat?: boolean; discount?: number; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean; /** M26: miktar birimi (konaklamada "gece"); boşsa adet. */ unit?: string; /** Alan yoksa satır toplanmaz. */ taxRateBp?: number; /** Tartılı ürün: tartımlar toplanmaz. */ weighed?: boolean; /** Mutfak fişi ön izlemesi için diğer dillerdeki adlar ve marş. */ names?: Record<string, string>; course?: number | null }[];
   subtotal: number;
   discountTotal: number;
   serviceCharge: number;

@@ -4,11 +4,12 @@ import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { kgText } from '../../../lib/posCatalog';
 import { say } from './guestSay';
+import { type BillLine, GuestShare } from './GuestShare';
 import { guestWords } from './guestWords';
 import type { Client } from './types';
 
 interface Bill {
-  currency?: string; lines: { name: string; quantity: number; unit: string | null; total: number }[];
+  currency?: string; lines: BillLine[];
   discountTotal: number; treatTotal: number; serviceCharge: number; total: number; paidTotal: number; remaining: number;
 }
 const MOST = 50;
@@ -86,6 +87,7 @@ export function GuestBill({ api, session, ticketToken, shared = false, lang, cal
             <button type="button" aria-label={say(lang, 'Kişi sayısını artır')} disabled={people >= MOST} onClick={() => turn(1)}>+</button></div></div>
           {/* Yukarı yuvarlanır: toplanan para hesabın altında kalmaz. */}
           {people > 1 && <div className="row spread"><span>{say(lang, 'Kişi başı')}</span><strong>{money(Math.ceil(bill.remaining / people))}</strong></div>}
+          <GuestShare lines={bill.lines} people={people} remaining={bill.remaining} lang={lang} money={money} nameOf={nameOf} />
           {calls && pay}
         </>}
         <small>{say(lang, 'Bilgi içindir, mali belge değildir.')}</small>

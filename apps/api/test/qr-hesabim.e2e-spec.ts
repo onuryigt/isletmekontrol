@@ -41,10 +41,19 @@ describe('QR menüde "Hesabım": misafir hesabını görür ve nasıl ödeyeceğ
     expect(bill).toMatchObject({ total: 20000, paidTotal: 0, remaining: 20000, lines: [{ name: 'Örnek ürün', quantity: 2, total: 20000 }] });
     expect(JSON.stringify(bill)).not.toMatch(/Gizli|Müdür/);
 
+    // Satırın ödenecek tutarı: indirim ve ikram düşülmüş; satırların toplamı hesabın toplamıdır.
+    row = (await a.kit.cmd(a.t, row, { type: 'ADD_ITEM', menuItemId: a.item, quantity: 1 })).ticket;
+    const gift = row.lines.at(-1).id;
+    row = (await a.kit.cmd(a.t, row, { type: 'TREAT', lineId: gift, reason: 'İşletme ikramı' })).ticket;
+    row = (await a.kit.cmd(a.t, row, { type: 'DISCOUNT', discountType: 'PERCENT', discountValue: 1000, reason: 'Sadık müşteri' })).ticket;
+    const cut = (await guest('bill', { ticketToken }, 200)).body;
+    expect(cut.lines.map((l: { total: number; due: number }) => [l.total, l.due])).toEqual([[20000, 18000], [10000, 0]]);
+    expect(cut.total).toBe(18000);
+
     const nakit = (await a.api.get('/pos/payment-methods').query({ businessId: a.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH');
     row = (await a.t.post('/pos/tickets/' + tk.id + '/unlock').expect(200)).body.ticket;
-    await a.kit.cmd(a.t, row, { type: 'PAY', paymentMethodId: nakit.id, mode: 'AMOUNT', amount: 5000, tendered: 5000, expectedRemaining: 20000 });
-    expect((await guest('bill', { ticketToken }, 200)).body).toMatchObject({ total: 20000, paidTotal: 5000, remaining: 15000 });
+    await a.kit.cmd(a.t, row, { type: 'PAY', paymentMethodId: nakit.id, mode: 'AMOUNT', amount: 5000, tendered: 5000, expectedRemaining: 18000 });
+    expect((await guest('bill', { ticketToken }, 200)).body).toMatchObject({ total: 18000, paidTotal: 5000, remaining: 13000 });
 
     // Sayfa uzun süre açık kalsa da aynı adisyonun hesabı görünür; başka adisyonun izniyle görünmez.
     const late = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 40 * 60000);
@@ -76,7 +85,7 @@ describe('QR menüde "Hesabım": misafir hesabını görür ve nasıl ödeyeceğ
     const tk = (await a.t.post('/pos/tickets').send({ tableId, clientOpId: randomUUID() }).expect(200)).body.ticket;
     await a.kit.cmd(a.t, tk, { type: 'ADD_ITEM', menuItemId: a.item, quantity: 1 });
     ids.push(tk.id);
-    expect((await guest('bill', { ticketToken: first.ticketToken }, 200)).body).toMatchObject({ ticketNumber: birinci, remaining: 15000 });
+    expect((await guest('bill', { ticketToken: first.ticketToken }, 200)).body).toMatchObject({ ticketNumber: birinci, remaining: 13000 });
     expect((await page()).style.billShared).toBe(true);
   });
 

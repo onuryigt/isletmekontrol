@@ -14,7 +14,7 @@ import { DateRangeField } from '../../../components/table/DateRangeField';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { t as translate } from '../../../i18n';
 import { type DayRange, presetRange } from '../../../lib/dateRange';
-import { fmtDateTime, fmtNumber } from '../../../lib/format';
+import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 
@@ -22,6 +22,8 @@ interface RatingRow {
   id: string; kind: 'VISIT' | 'ORDER'; stars: number; comment: string | null; reply: string | null; memberName: string; branchName: string | null; createdAt: string;
   /** Ayrı puanlar ve alınan ürünler (eski sunucuda yok). */
   productStars?: number | null; serviceStars?: number | null; products?: string[];
+  /** Fişin bahşişi (bahşişsizde ve fişe yetki yoksa boş; eski sunucuda yok). */
+  tip?: { amount: number; currency: string | null } | null;
   receipt?: { receiptNo: string | null; ticketNumber: number | null; link: string | null } | null;
 }
 export interface RatingList { paged?: boolean; average: number | null; count: number; distribution?: Record<string, number>; parts?: Record<'product' | 'service', { average: number | null; count: number }>; total?: number; items: RatingRow[] }
@@ -106,7 +108,7 @@ export function RatingsTab({ businessId, branches = [] }: { businessId: string; 
               title: r.memberName,
               subtitle: `${fmtDateTime(r.createdAt)} · ${kindOf(r)}${r.branchName ? ` · ${r.branchName}` : ''}`,
               badge: <StatusBadge status={r.stars <= 2 ? 'critical' : r.stars >= 4 ? 'ahead' : 'info'} label={translate('{stars} yıldız', { stars: r.stars })} />,
-              fields: [!!partsOf(r) && { label: translate('Ayrı puanlar'), value: partsOf(r) }, !!r.products?.length && { label: translate('Ürünler'), value: r.products.join(', ') }, !!r.comment && { label: translate('Yorum'), value: r.comment }, !!r.reply && { label: translate('Yanıt'), value: r.reply }, !!r.receipt && { label: translate('Fiş'), value: <Receipt r={r} /> }],
+              fields: [!!partsOf(r) && { label: translate('Ayrı puanlar'), value: partsOf(r) }, !!r.products?.length && { label: translate('Ürünler'), value: r.products.join(', ') }, !!r.comment && { label: translate('Yorum'), value: r.comment }, !!r.reply && { label: translate('Yanıt'), value: r.reply }, !!r.receipt && { label: translate('Fiş'), value: <Receipt r={r} /> }, !!r.tip && { label: translate('Bahşiş'), value: fmtMoney(r.tip.amount, r.tip.currency) }],
               actions: <Button size="small" onClick={() => open(r)}>{r.reply ? translate('Yanıtı değiştir') : translate('Yanıtla')}</Button>,
             })}>
               <Table size="small" aria-label={translate('Değerlendirmeler')}>
@@ -125,7 +127,7 @@ export function RatingsTab({ businessId, branches = [] }: { businessId: string; 
                       {!!r.products?.length && <Typography variant="caption" color="text.secondary" component="div">{r.products.join(', ')}</Typography>}
                       {r.reply && <Typography variant="body2" color="text.secondary" sx={{ mt: r.comment ? 0.5 : 0 }}>{translate('Yanıt: {metin}', { metin: r.reply })}</Typography>}
                     </TableCell>
-                    {paged && <TableCell><Receipt r={r} /></TableCell>}
+                    {paged && <TableCell><Receipt r={r} />{r.tip && <Typography variant="caption" color="text.secondary" component="div">{translate('Bahşiş {tutar}', { tutar: fmtMoney(r.tip.amount, r.tip.currency) })}</Typography>}</TableCell>}
                     <TableCell align="right"><Button size="small" onClick={() => open(r)}>{r.reply ? translate('Yanıtı değiştir') : translate('Yanıtla')}</Button></TableCell>
                   </TableRow>
                 ))}</TableBody>

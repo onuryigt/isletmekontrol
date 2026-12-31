@@ -282,6 +282,17 @@ export class ReservationsService {
     return this.one(tx, s, id);
   }
 
+  /** Misafir gününü, saatini ya da kişi sayısını değiştirdi: yeni hâli yeniden onay bekler, eski masası boşalır. */
+  async askAgain(tx: Tx, s: Desk, id: string, dto: { clientRequestId: string; version: number; day: string; time: string; partySize: number; durationMinutes: number }) {
+    const t = await this.take(tx, s, id, dto);
+    if (!t) return;
+    if (!['PENDING', 'CONFIRMED'].includes(t.status)) throw stateError();
+    const { startsAt, endsAt } = this.slot(s, dto, { startsAt: t.row.startsAt, minutes: dto.durationMinutes });
+    await this.save(tx, s, id, dto, { status: 'PENDING', startsAt, endsAt, partySize: dto.partySize });
+    await this.assign(tx, s, id, []);
+    await this.log(tx, s, 'pos.reservation_updated', id, { fields: ['time', 'partySize'] });
+  }
+
   /** İsteği onaylar, bekleyene masa verir, yanlışlıkla kapatılanı ya da adisyonu iptal edileni geri açar. */
   async confirm(tx: Tx, s: Desk, id: string, dto: ConfirmReservationDto) {
     const t = await this.take(tx, s, id, dto);

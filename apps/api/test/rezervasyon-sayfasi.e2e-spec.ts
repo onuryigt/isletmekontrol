@@ -108,7 +108,7 @@ describe('internetten rezervasyon', () => {
   it('istek onay bekler, masa tutmaz; aynı istek iki kayıt açmaz; yanıt misafir kartını göstermez', async () => {
     const clientRequestId = randomUUID();
     const r = await ask({ clientRequestId, note: 'Pencere kenarı' });
-    expect(r).toEqual({ ref: expect.any(String), status: 'PENDING', day: DAY, time: '19:00', partySize: 2, businessName: 'Sayfalı Lokanta', branchName: expect.any(String), phone: '0212 555 00 00', canCancel: true, emailUpdates: false, canReview: false, review: null });
+    expect(r).toEqual({ ref: expect.any(String), status: 'PENDING', day: DAY, time: '19:00', partySize: 2, businessName: 'Sayfalı Lokanta', branchName: expect.any(String), phone: '0212 555 00 00', canCancel: true, emailUpdates: false, canReview: false, review: null, canChange: true, page: token });
     expect((await ask({ clientRequestId })).status).toBe('PENDING');
     const { requests } = await list();
     expect(requests).toHaveLength(1);
@@ -132,6 +132,49 @@ describe('internetten rezervasyon', () => {
     expect(done).toMatchObject({ status: 'CANCELLED', canCancel: false });
     expect((await web().post(`/public/rezervasyon/istek/${r.ref}/cancel`).expect(200)).body.status).toBe('CANCELLED');
     await web().get('/public/rezervasyon/istek/' + r.ref.slice(0, -1) + (r.ref.endsWith('A') ? 'B' : 'A')).expect(403);
+  });
+
+  it('misafir gününü, saatini ve kişi sayısını değiştirir: yeni saat yeniden onay bekler, eski masa boşalır', async () => {
+    const day = later(9), other = later(10);
+    const at = async (d: string) => (await api(manager, A).get(panel()).query({ day: d }).expect(200)).body;
+    const row = async (d: string) => { const b = await at(d); return [...b.requests, ...b.items].find((x: any) => x.guest?.phone === '905327000009'); };
+    const change = async (ref: string, body: object, status = 200) => (await web().post(`/public/rezervasyon/istek/${ref}/change`).send({ day, time: '20:00', partySize: 6, ...body }).expect(status)).body;
+    const free = async (ref: string, d = day, partySize = 6, status = 200) => (await web().get(`/public/rezervasyon/istek/${ref}/slots`).query({ day: d, partySize }).expect(status)).body;
+    const r = await ask({ day, time: '20:00', partySize: 6, phone: '0532 700 00 09' });
+    const confirm = async (d: string) => { const x = await row(d); await api(manager, A).post(`${panel()}/${x.id}/confirm`).send({ clientRequestId: randomUUID(), version: x.version, tableIds: [T.M1, T.M2] }).expect(200); };
+    await confirm(day);
+    // Kendi masası kendisine boş, başkasına doludur.
+    expect((await slots(day, 6)).times).not.toContain('21:00');
+    expect((await free(r.ref)).times).toEqual(expect.arrayContaining(['20:00', '21:00']));
+
+    // Aynısı yeniden gelirse ve aynı saatte kişi azalırsa onay durur.
+    const before = await row(day);
+    expect(await change(r.ref, {})).toMatchObject({ status: 'CONFIRMED' });
+    expect((await row(day)).version).toBe(before.version);
+    expect(await change(r.ref, { partySize: 5 })).toMatchObject({ status: 'CONFIRMED', partySize: 5 });
+    expect((await row(day)).tables).toHaveLength(2);
+
+    expect(await change(r.ref, { day: other, time: '19:00', partySize: 5 })).toMatchObject({ status: 'PENDING', day: other, time: '19:00', partySize: 5, canChange: true });
+    expect(await row(other)).toMatchObject({ status: 'PENDING', tables: [], durationMinutes: 120 });
+    expect((await slots(day, 6)).times).toContain('20:00');
+    const { rows } = await db.query(`SELECT DISTINCT title, body FROM notifications WHERE account_id = $1 AND kind = 'RESERVATION_GUEST_CHANGED' ORDER BY body`, [A.accountId]);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((x) => /değiştirdi/.test(x.title) && !x.body.includes('532'))).toBe(true);
+
+    // Boş olmayan saat, kalabalık ve bozuk değer kaydı değiştirmez.
+    expect((await change(r.ref, { day: other, time: '19:30' }, 409)).code).toBe('RESERVATION_SLOT_TAKEN');
+    expect((await change(r.ref, { partySize: 7 }, 400)).code).toBe('RESERVATION_PARTY_TOO_BIG');
+    await change(r.ref, { time: '25:00' }, 400);
+    expect(await row(other)).toMatchObject({ time: '19:00', partySize: 5 });
+
+    // Sayfa kapalıysa ya da kayıt kapandıysa değişmez; durum yine görünür.
+    await save({ enabled: false });
+    expect((await web().get('/public/rezervasyon/istek/' + r.ref).expect(200)).body).toMatchObject({ canChange: false, canCancel: true });
+    expect((await change(r.ref, { day: other }, 409)).code).toBe('RESERVATION_STATE');
+    await save();
+    await web().post(`/public/rezervasyon/istek/${r.ref}/cancel`).expect(200);
+    await change(r.ref, { day: other }, 409);
+    await free(r.ref, other, 5, 409);
   });
 
   it('kasanın aldığı kayıt misafir bağlantısıyla açılmaz; gelmedi işareti misafire söylenmez', async () => {

@@ -215,8 +215,10 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 | `GET P/:token` | `{ businessName, branchName, phone, address, timezone, today, lastDay, closedDays, maxParty, note, acceptsEmail? }` |
 | `GET P/:token/slots?day=&partySize=` | `{ day, times: ["19:00", …] }` |
 | `POST P/:token` `{ clientRequestId, day, time, partySize, name, phone, note?, email? }` | istek |
-| `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel, emailUpdates, canReview, review }` |
+| `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel, canChange, page?, emailUpdates, canReview, review }` |
 | `GET P/istek/:ref/takvim.ics` | onaylanan rezervasyonun takvim dosyası; öteki durumlarda `409 RESERVATION_STATE` |
+| `GET P/istek/:ref/slots?day=&partySize=` | `{ day, times }`; değiştirilen rezervasyonun kendi masası boş sayılır |
+| `POST P/istek/:ref/change` `{ day, time, partySize }` | istek. Aynı saatte daha az kişi onayı bozmaz. Öteki değişiklik kaydı `PENDING` yapar, masasını boşaltır ve personele haber verir. Aynı değerler yeniden gelirse bir şey yazılmaz. `canChange` yoksa ya da `false` ise `409 RESERVATION_STATE`; `page` boş günlerin okunduğu sayfanın anahtarıdır |
 | `POST P/istek/:ref/review` `{ stars: 1-5, comment? (en çok 500 harf) }` | istek |
 
 - **Boş saat:** çalışma saati, özel gün ve tatil kuralı içinde, kişi sayısına masa (gerekirse birleşik masa) bulunan saat. Onay bekleyen istekler masayı dolu saymaz. Çalışma saati girilmemişse ciro hedefinin saatleri, o da yoksa 09:00-23:00.

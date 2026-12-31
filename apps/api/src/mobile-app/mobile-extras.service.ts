@@ -26,6 +26,7 @@ import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
 import { billLeft } from './mobile-refund';
+import { pastBaskets } from './past-baskets';
 import { checkAppTip } from '../pos/qr/mobile-tips';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { memberGone, MobileAppService } from './mobile-app.service';
@@ -37,7 +38,7 @@ import type { CsvColumn } from '../reports/csv';
 import { reportPeriod } from '../reports/period';
 import { exportFile, type ExportFile } from '../stock/stock-products.service';
 import type { RatingQueryDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
-import { activeMembers, cardLoads, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, prepaidSummary, tipSummary, ratingProducts, ratingReceipts, sumFigures } from './mobile-reports';
+import { activeMembers, cardLoads, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, prepaidSummary, tipSummary, ratingProducts, ratingReceipts, ratingTips, sumFigures } from './mobile-reports';
 import { accountLanguage } from '../i18n/language';
 
 const DAY = 86_400_000;
@@ -208,6 +209,10 @@ export class MobileExtrasService {
   }
 
   /** Uygulamanın ikinci tur verisi: katalog, kodlarım, rozetler, öneriler, şubeler, profil, siparişler. */
+  pastOrders(raw: string | undefined) {
+    return this.app.member(raw, async (tx, { member }) => ({ items: await pastBaskets(tx, member.id) }));
+  }
+
   extras(raw: string | undefined) {
     return this.app.member(raw, async (tx, { member, program }) => {
       const now = new Date();
@@ -248,7 +253,7 @@ export class MobileExtrasService {
         ratings: ratings.map((r) => ({ id: r.id, kind: r.kind, refId: r.refId, stars: r.stars, productStars: r.productStars, serviceStars: r.serviceStars, comment: r.comment, reply: r.reply, repliedAt: r.repliedAt, createdAt: r.createdAt })),
         orders: orders.map((o) => {
           const t = tickets.get(o.ticketId);
-          return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, delivery: toAddress(o.deliveryId ? deliveries.get(o.deliveryId) : null), total: t?.total ?? null, payMode: o.payMode, provider: o.paymentId ? providers.get(o.paymentId) ?? null : null, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
+          return { id: o.id, branchId: o.branchId, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, delivery: toAddress(o.deliveryId ? deliveries.get(o.deliveryId) : null), total: t?.total ?? null, payMode: o.payMode, provider: o.paymentId ? providers.get(o.paymentId) ?? null : null, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
         }),
         rateWindowDays: RATE_WINDOW_DAYS,
         /** Sunucu ürün ve servis puanını ayrı alıyor. */
@@ -587,7 +592,9 @@ export class MobileExtrasService {
       if (q.branchId && !branches.has(q.branchId)) throw new NotFoundException('Şube bulunamadı.');
       const receipts = rows.length ? await ratingReceipts(tx, businessId, tz, rows) : new Map<string, never>();
       const canOpen = (r: { branchId: string | null }) => !!r.branchId && access.coversBranch('SALES_VIEW', { id: r.branchId, businessId });
-      const products = await ratingProducts(tx, rows.flatMap((r) => (canOpen(r) && receipts.get(r.refId)?.saleId) || []));
+      const sales = rows.flatMap((r) => (canOpen(r) && receipts.get(r.refId)?.saleId) || []);
+      const products = await ratingProducts(tx, sales);
+      const tips = await ratingTips(tx, sales);
       const receiptOf = (r: { refId: string; branchId: string | null }) => {
         const found = receipts.get(r.refId);
         if (!found) return null;
@@ -601,7 +608,7 @@ export class MobileExtrasService {
         from: p?.fromDay ?? null, to: p?.toDay ?? null, distribution, paged: true, page, pageSize,
         /** Listenin (yıldız süzgeci dahil) toplam satırı. */
         total: byStars.filter(inPage).reduce((a, r) => a + r._count._all, 0),
-        items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: r.branchId ? (branches.get(r.branchId) ?? null) : null, receipt: receiptOf(r), products: products.get(receipts.get(r.refId)?.saleId ?? '') ?? [] })),
+        items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: r.branchId ? (branches.get(r.branchId) ?? null) : null, receipt: receiptOf(r), products: products.get(receipts.get(r.refId)?.saleId ?? '') ?? [], tip: tips.get(receipts.get(r.refId)?.saleId ?? '') ?? null })),
       };
     });
   }

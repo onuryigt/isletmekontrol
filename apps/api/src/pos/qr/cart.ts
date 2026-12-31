@@ -14,6 +14,7 @@ import { erasedNotes, ticketPromoLines, ticketPromotions } from '../promo-ops';
 import { applyPromotions } from '../promotions';
 import { resolveSelection, SelectionError } from '../selection';
 import { livePayments, opsPolicy } from '../ticket-ops';
+import { nextOffer } from './next-offer';
 import { categoryClosedText, hiddenByCategory, hiddenCategoryIds, itemHidden, loadVisibilityCategories, type MenuChannel } from './visibility';
 import { priceSourceOf } from './price-source';
 import { autoServiceCharge } from '../tickets.service';
@@ -97,20 +98,26 @@ export function checkMinimum(price: { total: number }, minimum: number, show: bo
     ...(show ? { ...price, minimum, missing: minimum - price.total } : {}) });
 }
 
-/** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */
-export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, guestRef?: string | null, orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' = 'TAKEAWAY') {
+/**
+ * Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz.
+ * `hint`: sepet bir kampanyanın alt sınırına yakınsa `nextOffer` da gelir. Eksik tutar masanın
+ * toplamını ele vereceği için adisyonda başka kalem varken yazılmaz.
+ */
+export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, guestRef?: string | null, orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' = 'TAKEAWAY', hint = false) {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
   // Kartıyla giren misafirin siparişi adisyona onun adıyla yazılır; giriş yoksa adisyonun müşterisi geçerlidir.
   const customerRef = guestRef === undefined ? ticket?.customerRef : guestRef;
-  const { promos, usage, customerUsage, hasCustomer, customerTypeId, memberId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef, ticketId: ticket?.id, frozen: guestRef === undefined ? erasedNotes(ticket?.customerErasedAt, ticket?.promoNotes) : null });
+  const { rows: campaigns, promos, usage, customerUsage, hasCustomer, customerTypeId, memberId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef, ticketId: ticket?.id, frozen: guestRef === undefined ? erasedNotes(ticket?.customerErasedAt, ticket?.promoNotes) : null });
   const existing = ticket ? (await ticketPromoLines(tx, ticket.id)).promoLines : [];
   const frozen = ticket && livePayments({ payments: await tx.posTicketPayment.findMany({
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
-  const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], {
-    now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer, customerTypeId, memberId, selectedIds, usage, customerUsage, lostCoupons,
-  });
+  const promoCtx = { now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer, customerTypeId, memberId, selectedIds, usage, customerUsage, lostCoupons };
+  const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], promoCtx);
+  // Müşteriye gizlenen kampanya kasada geçerlidir ama duyurulmaz.
+  const secret = new Set(campaigns.filter(c => c.appHidden).map(c => c.id));
+  const near = hint && !frozen && !existing.length ? nextOffer(promos, cart, promoCtx, secret) : null;
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([
     ...rows.map(r => ({ ...r, quantity: Number(r.quantity), promoAmount: frozen ? r.promoDiscount : promo.lines.get(r.id)?.amount })),
@@ -119,5 +126,5 @@ export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<t
   const lines = cart.map(c => pricing.tops.get(c.id)!);
   const sum = (key: 'gross' | 'promo' | 'net') => lines.reduce((n, l) => n + l[key], 0);
   const service = ticket ? 0 : pricing.serviceCharge;
-  return { subtotal: sum('gross'), discount: sum('promo'), service, total: sum('net') + service, amounts: lines.map(l => l.net) };
+  return { subtotal: sum('gross'), discount: sum('promo'), service, total: sum('net') + service, amounts: lines.map(l => l.net), ...(near ? { nextOffer: near } : {}) };
 }
