@@ -3,6 +3,9 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import type { PrismaService } from '../../db/prisma.service';
 import { branchModuleEnabled } from '../../modules/branch-policy';
 import { appUrl } from '../../mail/mail';
+import { busyNow } from '../delivery/busy';
+import { settings } from '../delivery/settings';
+import { deliveryReady, kitchenReady } from './ready-in';
 
 type ReceiptScope = { accountId: string; branchId: string; ticketId: string };
 /** Sipariş takibi 6 saat, dijital fiş 30 gün açılır. Anahtarları ayrıdır: takip belirteci fişi açmaz. */
@@ -78,13 +81,17 @@ export function receiptStatus(db: PrismaService, token: unknown) {
     if (!await branchModuleEnabled(tx, accountId, branchId, 'POS')) throw unavailable();
     const ticket = await tx.posTicket.findFirst({
       where: { accountId, branchId, id: ticketId, branch: { archivedAt: null, business: { archivedAt: null } } },
-      select: { status: true, deliveries: { where: { accountId, branchId }, select: { status: true, kitchenAt: true } } },
+      select: { status: true, deliveries: { where: { accountId, branchId }, select: { status: true, kitchenAt: true, promisedAt: true, acceptedAt: true, timeline: true } } },
     });
     if (!ticket || ticket.status === 'MERGED') throw unavailable();
     const delivery = ticket.deliveries[0];
     const items = delivery || ticket.status === 'CANCELLED' ? [] : await tx.posKitchenItem.findMany({
-      where: { accountId, branchId, ticketId }, select: { status: true },
+      where: { accountId, branchId, ticketId }, select: { status: true, sentAt: true, menuItemId: true },
     });
-    return { status: progress(ticket.status, delivery, items.map(i => i.status)) };
+    const status = progress(ticket.status, delivery, items.map(i => i.status));
+    if (delivery) return { status, ...deliveryReady(delivery) };
+    if (status !== 'PREPARING' || !items.some(i => i.menuItemId)) return { status };
+    const cfg = await settings(tx, { accountId, branchId });
+    return { status, ...await kitchenReady(tx, items, cfg.qr.products, busyNow(cfg)?.extra ?? 0) };
   });
 }

@@ -37,6 +37,7 @@ import { QrService } from '../pos/qr/qr.service';
 import { returnablePayments } from '../pos/payments';
 import { openLines, quoteRefund, refundablePayments } from '../pos/refund-quote';
 import { gateAppRefund, reasonOptions } from '../pos/ticket-ops';
+import { deliveryReady } from '../pos/qr/ready-in';
 import { assertTicketsVisible } from '../pos/ticket-visibility';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { billLeft, CloseAction, leftOf, lockFree, onTicketRefund, opId, postingOp, PreparedRefund, RefundIntent, RefundLine, reserveRefund, settleRefund, tipKept, tipLeft, withRefundIntent } from './mobile-refund';
@@ -70,6 +71,7 @@ export function pickupStage(d: { status: string; channel: string } | null | unde
 /** Sipariş adrese mi gidiyor (gel-al değil). */
 export const toAddress = (d: { channel: string } | null | undefined) => d?.channel === 'DELIVERY';
 const STAGE = { status: true, channel: true } as const;
+const READY = { promisedAt: true, acceptedAt: true, timeline: true } as const;
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
@@ -287,9 +289,9 @@ export class MobilePosService {
   private async pickupView(accountId: string, id: string) {
     return this.db.run({ accountId }, async (tx) => {
       const o = await tx.mobileOrder.findUniqueOrThrow({ where: { id } });
-      const d = o.deliveryId ? await tx.posDelivery.findFirst({ where: { id: o.deliveryId }, select: STAGE }) : null;
+      const d = o.deliveryId ? await tx.posDelivery.findFirst({ where: { id: o.deliveryId }, select: { ...STAGE, ...READY } }) : null;
       const t = await tx.posTicket.findFirst({ where: { id: o.ticketId }, select: { number: true, callNumber: true } });
-      return { id: o.id, status: pickupStage(d), ...(toAddress(d) ? { delivery: true } : {}), number: t ? t.callNumber || String(t.number) : '' };
+      return { id: o.id, status: pickupStage(d), ...(d ? deliveryReady(d) : {}), ...(toAddress(d) ? { delivery: true } : {}), number: t ? t.callNumber || String(t.number) : '' };
     });
   }
 

@@ -8,7 +8,7 @@ import { CustomFeedback, feedbackWords, useGuestForm } from './GuestFeedbackForm
 
 type Payment = { amount: number; points: number; remaining: number; paid: boolean };
 type OrderState = { number: string; status: string };
-type TrackingResult = OrderState & { /** Adrese giden sipariş. */ delivery?: boolean; payment?: (Payment & { refunded: number }) | null };
+type TrackingResult = OrderState & { /** Hazır olmaya kalan dakika; bilinmiyorsa gelmez. */ readyIn?: number; /** Adrese giden sipariş. */ delivery?: boolean; payment?: (Payment & { refunded: number }) | null };
 export type Receipt = OrderState & { currency?: string; id: string; orderNumber?: string; loyalty?: Payment; delivery?: boolean };
 export function Tracking({ receipt, api, session, reset, items, onRepeat, lang = 'tr' }: { lang?: string; receipt: Receipt; api: Client; session: string; reset?: () => void; /** Siparişte istenenler, misafirin dilinde. */ items?: string[]; onRepeat?: () => void }) {
   const { currency } = receipt;
@@ -63,6 +63,7 @@ export function Tracking({ receipt, api, session, reset, items, onRepeat, lang =
     {current.number && <h2>{w.orderNo} · {current.number}</h2>}
     {orderNumber && orderNumber !== current.number && <p>{w.billNo} · {orderNumber}</p>}
     <strong>{stages[current.status]}</strong>
+    {!!tracked?.readyIn && !offline && <span>{say(lang, 'Yaklaşık {n} dakikaya hazır olur.', { n: tracked.readyIn })}</span>}
     {!!items?.length && <ul className="ordered">{items.map((text, i) => <li key={i}>{text}</li>)}</ul>}
     {offline && w.retryStatus}
     {reset && refunded > 0 && <p>{w.refund} · {fmtMoney(refunded, currency)}</p>}

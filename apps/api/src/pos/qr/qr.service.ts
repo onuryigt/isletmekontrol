@@ -4,6 +4,7 @@ import { syncFeedbackComplaint } from '../complaints/complaints';
 import { formFeedback, guestForm, sameFeedback, writeAnswers } from './feedback-forms';
 import { sharesOf } from './call-shares';
 import { digitalReceipt, guestBill } from './digital-receipt';
+import { kitchenReady } from './ready-in';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -591,7 +592,7 @@ export class QrService {
     const s = scopeOf(token, term);
     const { accountId, branchId } = s;
     return this.db.run(s, async tx => {
-      const { qr } = await this.context(tx, s, term);
+      const { qr, busy } = await this.context(tx, s, term);
       const sessionHash = sessionOf(token, dto.session, term);
       const row = await tx.posQrRequest.findFirst({
         where: { accountId, branchId, id: dto.id, sessionHash, kiosk: !!term },
@@ -601,11 +602,12 @@ export class QrService {
       const ids = row.lineIds.length ? row.lineIds : row.lineId ? [row.lineId] : [];
       const items = await tx.posKitchenItem.findMany({ where: {
         accountId, branchId, ticketId: row.ticketId, OR: [{ lineId: { in: ids } }, { parentLineId: { in: ids } }],
-      }, select: { status: true } });
+      }, select: { status: true, sentAt: true, menuItemId: true } });
       const status = ['CANCELLED', 'MERGED'].includes(row.ticket.status) || (row.status === 'PENDING' && row.ticket.status !== 'OPEN')
         ? 'CLOSED' : row.status === 'APPROVED' ? kitchenState(items.map(i => i.status)) : row.status;
       const payment = term && qr.showRequestPrice ? await memberPayment(tx, { term, sessionHash }, row.ticket) : undefined;
-      return { status, number: row.ticket.callNumber || String(row.ticket.number), ...(payment !== undefined ? { payment } : {}) };
+      const ready = status === 'QUEUED' || status === 'PREPARING' ? await kitchenReady(tx, items, qr.products, busy?.extra ?? 0) : {};
+      return { status, ...ready, number: row.ticket.callNumber || String(row.ticket.number), ...(payment !== undefined ? { payment } : {}) };
     });
   }
 }
