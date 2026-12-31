@@ -294,6 +294,24 @@ describe('satış derinliği', () => {
       expect(page.count).toBe(7);
     });
 
+    it('kalem dökümünde iade satırı eksidir; satırların ve dosyanın toplamı alttaki toplamı tutar', async () => {
+      const C = await signup(app, 'İade Kafe');
+      const src = (await api(C, C).post('/sales-sources').send({ businessId: C.businessId, name: 'Kasa', kind: 'API' }).expect(201)).body.id;
+      const key = (await api(C, C).post(`/sales-sources/${src}/keys`).send({ branchId: C.branchId, name: 'Kasa' }).expect(201)).body.key;
+      const tost = (quantity: number) => ({ name: 'Tost', quantity, unitPrice: 100, discount: 10 * quantity, total: 90 * quantity, category: 'Yemek' });
+      await push(key).send({ sales: [
+        { externalId: 'R1', receiptNo: '1', soldAt: ist(D, '12:00'), total: 180, items: [tost(2)] },
+        { externalId: 'R2', receiptNo: '2', soldAt: ist(D, '13:00'), type: 'RETURN', total: 90, items: [tost(1)] },
+      ] }).expect(200);
+      const r = await report('items', {}, C, C);
+      expect(r.rows.find((x: any) => x.receipt === '2')).toMatchObject({ quantity: -1, unitPrice: 10000, total: -9000, discount: -1000, gross: -10000 });
+      const sum = (k: string) => r.rows.reduce((t: number, x: any) => t + x[k], 0);
+      expect(r.totals).toMatchObject({ quantity: 1, total: 9000, discount: 1000 });
+      expect([sum('quantity'), sum('total'), sum('discount')]).toEqual([1, 9000, 1000]);
+      const file = await api(C, C).get('/sales-reports/items/export').query({ ...range, format: 'csv' }).buffer(true).parse(binary).expect(200);
+      expect(file.body.toString('utf8')).toContain(';-1;100;-90;-10;-100;');
+    });
+
     it('ödemeler: banka künyesi, başarısız ödeme, arama', async () => {
       const r = await report('payments', merkez);
       expect(card(r, 'ok')).toBe(59000);

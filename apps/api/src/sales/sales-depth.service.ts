@@ -857,11 +857,12 @@ export class SalesDepthService {
     if (ctx.q.line === 'bundle') parts.push(sql`i.in_bundle`);
     const W = and(parts);
     const J = drafts ? withDraftTickets(ctx.accountId, ctx.scope.branchIds, labelKeyOf('Satış ekranı')) : sql`${FROM} ${receiptLines}`;
+    // İade satırı da toplam gibi eksidir: indirilen dosyada sütunu toplayan aynı tutara ulaşır.
     const [rows, [t]] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${stamp(LOCAL)} AS at, to_char(s.business_date, 'YYYY-MM-DD') AS day, br.name AS branch, s.id::text AS sale_id, ${RECEIPT} AS receipt,
-          s.table_name, i.deleted, i.sent, i.removed_by, i.waste, ${TREAT_VALUE} AS gross,
-          COALESCE(i.discount_reason, s.discount_reason) AS reason, i.name, i.product_code, i.category, i.quantity::float8 AS quantity, i.unit_price, i.total, i.discount_total,
+          s.table_name, i.deleted, i.sent, i.removed_by, i.waste, ${signed(TREAT_VALUE)} AS gross,
+          COALESCE(i.discount_reason, s.discount_reason) AS reason, i.name, i.product_code, i.category, ${signed(sql`i.quantity`)}::float8 AS quantity, i.unit_price, ${signed(sql`i.total`)} AS total, ${signed(sql`i.discount_total`)} AS discount_total,
           COALESCE(i.discount_name, CASE WHEN i.discount_total > 0 THEN s.discount_name END) AS discount_name,
           i.treat, CASE WHEN i.treat OR i.treat_part > 0 THEN ${LINE_TREAT_VALUE} END AS treat_value, i.in_bundle, COALESCE(i.staff_name, s.staff_name) AS staff, s.channel, s.status::text AS status, s.type::text AS type, i.note
         ${J} WHERE ${W} ORDER BY s.sold_at DESC, s.id, i.id ${this.page(ctx)}`),
