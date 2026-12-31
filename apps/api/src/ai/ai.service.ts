@@ -44,7 +44,7 @@ import { cleanAnswer, fileLimits, fileTypes } from './file-question';
 import { cap, isOwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 import { type OwnKeyRoute, OwnKeysService } from './own-key/own-keys.service';
 import { readToolViews } from './connection-scope';
-import { choiceRequest, choosable, chosenReports, MAX_REPORTS, NO_REPORT_HINT, REPORT_CHARS, reportContext, type ReportChoice, REPORTS_HINT } from './report-choice';
+import { choiceRequest, choosable, chosenReports, MAX_REPORTS, NO_REPORT_HINT, REPORT_CHARS, reportContext, type ReportChoice, REPORTS_HINT, skipped, SKIPPED_CHARS, SKIPPED_HINT, type SkippedReport } from './report-choice';
 import { AI_PROVIDER, type AiCompletion, type AiCompletionInput, AiModel, AiProvider } from './provider';
 import { AiToolsService, type ReportRead, ToolResult } from './tools';
 import { usableWriteTools, writeToolView } from './write-tools';
@@ -893,12 +893,13 @@ export class AiService {
     const offered = !toolKey && !attachment && !previous ? choosable((await this.tools.shownPresets(access)).presets) : [];
     const picking = offered.length ? choiceRequest(offered, dto.text, history.filter((m) => m.role === 'USER').slice(-2).map((m) => m.content)) : null;
     let reports: ToolResult[] | null = null;
+    let unread: SkippedReport[] = [];
     const sourced = () => numberSources([...(usable ? usable.sources : []), ...uniqueSources(reports ?? []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
     let numbered = sourced();
-    const system = (effort: Effort) => systemPrompt(currentLanguage()) + EFFORT[effort].hint + (picking ? (reports?.length ? REPORTS_HINT : NO_REPORT_HINT) : '') + (numbered.list.length ? CITATION_HINT : '');
+    const system = (effort: Effort) => systemPrompt(currentLanguage()) + EFFORT[effort].hint + (picking ? (reports?.length ? REPORTS_HINT : NO_REPORT_HINT) + (unread.length ? SKIPPED_HINT : '') : '') + (numbered.list.length ? CITATION_HINT : '');
     const contextOf = () => {
       const read = reports?.length ? { raporlar: reports.map(reportContext) } : usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: basis ? null : usable.data ?? null, ...(basis ? { tarih: datedNote(basis.at) } : {}) } : {};
-      return usable || numbered.list.length || reports?.length ? { ...read, kaynaklar: numbered.list } : null;
+      return usable || numbered.list.length || reports?.length || unread.length ? { ...read, ...(unread.length ? { okunmayanlar: unread } : {}), kaynaklar: numbered.list } : null;
     };
     const input = {
       messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
@@ -908,7 +909,7 @@ export class AiService {
     // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
     const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
     const chars = system('high').length + input.messages.reduce((a, m) => a + m.content.length, 0) + (attachment?.text.length ?? 0) + (input.context ? Math.min(60_000, JSON.stringify(input.context).length) : 0)
-      + (picking ? JSON.stringify(picking).length + REPORTS_HINT.length + MAX_REPORTS * REPORT_CHARS : 0);
+      + (picking ? JSON.stringify(picking).length + REPORTS_HINT.length + SKIPPED_HINT.length + MAX_REPORTS * REPORT_CHARS + SKIPPED_CHARS : 0);
     const { model, hold, out, effort } = await tryInOrder(tries, async ({ route, model }) => {
       // Seçilen derinlik modelde yoksa en yakını kullanılır; yanıtta kullanılan yazar.
       const effort = chosenEffort(model, !!route, dto.effort ?? (route ? route.effort : rowFor(settings, 'ASSISTANT', model.key).effort) ?? 'medium');
@@ -918,14 +919,23 @@ export class AiService {
       const complete = async (call: (i: AiCompletionInput) => Promise<AiCompletion>): Promise<AiCompletion> => {
         if (!pick || reports) return call({ ...ask, system: system(effort), context: contextOf() });
         const picked = await call(pick);
-        reports = await this.readReports(access, chosenReports(picked.text, offered, [dto.text, ...(picking.context.oncekiSorular ?? [])].join(' \n ')), now, reads);
+        const chosen = chosenReports(picked.text, offered, { question: dto.text, earlier: picking.context.oncekiSorular ?? [], names: await this.tools.unitNames(access) });
+        const read = await this.readReports(access, chosen.read, now, reads);
+        reports = read.reports;
+        unread = [...read.unread, ...chosen.skipped].slice(0, MAX_REPORTS);
         numbered = sourced();
         const out = await call({ ...ask, system: system(effort), context: contextOf() });
         return { ...out, inputUnits: out.inputUnits + picked.inputUnits, outputUnits: out.outputUnits + picked.outputUnits };
       };
       if (route) {
         await run?.thinking(null);
-        return { model, effort, hold: null, out: await complete((i) => this.ownKeys.run(access, route, () => route.client.complete(i))) };
+        let started = false;
+        const out = await complete(async (i) => {
+          const done = await this.ownKeys.run(access, route, () => route.client.complete(i), started);
+          started = true;
+          return done;
+        });
+        return { model, effort, hold: null, out };
       }
       // Sağlayıcıya giden sınır düşünme payını da içerir; ayrılan kredi aynı sınırla hesaplanır.
       const most = (i: { model: string; maxOutputTokens: number; effort: Effort }) => (isOwnKeyProvider(model.provider) ? cap(model.provider, i) : i.maxOutputTokens);
@@ -958,14 +968,16 @@ export class AiService {
     });
   }
 
-  /** Seçilen raporlar soranın kendi yetkisiyle okunur; okunamayan rapor yanıta girmez. */
-  private async readReports(access: Access, chosen: ReportChoice[], now: Date, reads: ReportRead[]): Promise<ToolResult[]> {
-    const out: ToolResult[] = [];
+  /** Seçilen raporlar soranın kendi yetkisiyle okunur; okunamayan raporun yalnız gerekçesi kalır. */
+  private async readReports(access: Access, chosen: ReportChoice[], now: Date, reads: ReportRead[]) {
+    const reports: ToolResult[] = [];
+    const unread: SkippedReport[] = [];
     for (const { key, text } of chosen) {
       const r = await this.tools.run(key, access, now, { text, reads });
-      if (!r.denied) out.push(r);
+      if (r.denied) unread.push(skipped(key, text, r.text));
+      else reports.push(r);
     }
-    return out;
+    return { reports, unread };
   }
 
   /** "Neden düştü?" gibi kısa soru son ciro ya da kâr yanıtını soruyorsa aracı, dönemi ve şubesi; değilse boş. */

@@ -3,7 +3,8 @@ import { commentedReport } from './conversation-scope';
 import { choiceRequest, choosable, chosenReports, REPORT_CHARS, reportContext } from './report-choice';
 
 const all = choosable(TOOL_CATALOG);
-const pick = (text: string, asked = '', from = all) => chosenReports(text, from, asked);
+const chosen = (text: string, question = '', names: string[] = [], earlier: string[] = []) => chosenReports(text, all, { question, earlier, names });
+const pick = (text: string, question = '', from = all) => chosenReports(text, from, { question, earlier: [], names: [] }).read;
 const keys = (text: string, from = all) => pick(text, '', from).map((c) => c.key);
 
 describe('serbest soruda okunacak raporun seçimi', () => {
@@ -28,6 +29,42 @@ describe('serbest soruda okunacak raporun seçimi', () => {
     expect(keys('{"raporlar":[{"ad":"revenue_period"},{"ad":"net_profit"}]}', few)).toEqual(['net_profit']);
     const personal = TOOL_CATALOG.find((t) => t.personal)!.key;
     expect(keys(`{"raporlar":[{"ad":"${personal}"}]}`)).toEqual([]);
+  });
+
+  it('aynı rapor iki şube ya da iki dönem için ayrı ayrı okunur', () => {
+    const two = (a: object, b: object) => JSON.stringify({ raporlar: [{ ad: 'net_profit', ...a }, { ad: 'net_profit', ...b }] });
+    expect(pick(two({ sube: 'Kadıköy' }, { sube: 'Moda' }), 'Kadıköy mü Moda mı daha iyi toparlar?').map((c) => c.text)).toEqual(['Kadıköy', 'Moda']);
+    expect(pick(two({ donem: 'kasım' }, { donem: 'aralık' })).map((c) => c.text)).toEqual(['kasım', 'aralık']);
+    expect(pick(two({ donem: 'Geçen ay' }, { donem: 'geçen ay' }))).toHaveLength(1);
+  });
+
+  it('dönem ve şube almayan rapor iki şube için iki kez okunmaz', () => {
+    const plain = all.find((t) => !t.period)!.key;
+    expect(pick(JSON.stringify({ raporlar: [{ ad: plain, sube: 'Kadıköy' }, { ad: plain, sube: 'Moda' }] }), 'Kadıköy mü Moda mı?')).toEqual([{ key: plain, text: '' }]);
+  });
+
+  it('okunmayan seçim gerekçesiyle döner; sunulmayan raporun adı dönmez', () => {
+    const sube = (s: string) => ({ ad: 'net_profit', sube: s });
+    const r = chosen(JSON.stringify({ raporlar: [sube('Kadıköy'), sube('Moda'), sube('Şişli'), sube('Bebek'), { ad: 'silinen' }, sube('Taksim')] }), 'Kadıköy, Moda, Şişli ve Bebek içinde hangisi toparlar?');
+    expect(r.read).toHaveLength(3);
+    expect(r.skipped).toEqual([
+      { rapor: 'net_profit', kapsam: 'Bebek', neden: expect.stringContaining('en çok 3 rapor') },
+      { rapor: 'net_profit', neden: expect.stringContaining('soruda geçmiyor') },
+    ]);
+  });
+
+  it('soruda adı geçen tek şubeyi ve dönemi model yazmazsa sunucu ekler', () => {
+    const names = ['Kadıköy', 'Moda', 'Deneme Kafe'];
+    const plain = '{"raporlar":[{"ad":"net_profit"}]}';
+    const text = (q: string, reply = plain, earlier: string[] = []) => chosen(reply, q, names, earlier).read.map((c) => c.text);
+    expect(text('Kadıköy için ne düşünüyorsun?')).toEqual(['kadikoy']);
+    expect(text('Kasım ayında sence nasıldı?')).toEqual(['kasim']);
+    expect(text('Moda geçen ay sence nasıldı?')).toEqual(['gecen ay moda']);
+    // Model aynı raporu şubeli de seçtiyse ya da soru bütün şubeleri de istiyorsa boş bırakılan bilerek boştur.
+    expect(text('Kadıköy genel duruma göre nasıl?', '{"raporlar":[{"ad":"net_profit","sube":"Kadıköy"},{"ad":"net_profit"}]}')).toEqual(['Kadıköy', '']);
+    expect(text('Kadıköy neden diğer şubelerin gerisinde?')).toEqual(['']);
+    expect(text('Kadıköy mü Moda mı?')).toEqual(['']);
+    expect(text('Peki sence neden?', plain, ['Kadıköy nasıl?'])).toEqual(['']);
   });
 
   it('dönem yalnız kısa düz metin olarak alınır', () => {

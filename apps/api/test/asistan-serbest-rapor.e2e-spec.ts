@@ -28,7 +28,7 @@ describe('asistan serbest soruda rapor okur', () => {
 
   const ask = async (body: Record<string, unknown>, token = A.token) => (await as(app, token, A.accountId).post('/ai/ask').send(body).expect(200)).body;
   const choose = (...raporlar: unknown[]) => (provider.choice = () => JSON.stringify({ raporlar }));
-  type Sent = { raporlar?: { tool: string; text: string; table: { rows: unknown[][] } | null }[] } | null;
+  type Sent = { okunmayanlar?: { rapor: string; kapsam?: string; neden: string }[]; raporlar?: { tool: string; text: string; table: { rows: unknown[][] } | null }[] } | null;
   const sent = () => provider.calls.at(-1)!.context as Sent;
   const usage = async () => (await db.query("SELECT count(*)::int AS n, coalesce(sum(amount),0)::float AS total FROM ai_credit_entries WHERE account_id=$1 AND kind='USAGE'", [A.accountId])).rows[0];
   const holds = async () => (await db.query('SELECT count(*)::int AS n FROM ai_call_holds WHERE account_id=$1 AND state=\'reserved\'', [A.accountId])).rows[0].n;
@@ -115,6 +115,31 @@ describe('asistan serbest soruda rapor okur', () => {
     await ask({ text: 'Kadıköy için ne düşünüyorsun, toparlar mı?' });
     expect(JSON.stringify(sent())).toContain('Kadıköy tostu');
     expect(JSON.stringify(sent())).not.toContain('Merkez çorbası');
+  });
+
+  it('iki şube ya da iki dönem kıyaslanınca ikisi de okunur', async () => {
+    choose({ ad: 'sales_by_category', donem: 'geçen ay', sube: 'Kadıköy' }, { ad: 'sales_by_category', donem: 'aralık', sube: 'Kadıköy' });
+    await ask({ text: 'Kadıköy kasımdan aralığa sence toparladı mı?' });
+    expect(sent()!.raporlar).toHaveLength(2);
+    expect(JSON.stringify(sent())).toContain('Kadıköy tostu');
+    expect(JSON.stringify(sent())).toContain('Kadıköy ayranı');
+    expect(JSON.stringify(sent())).not.toMatch(/Merkez çorbası|Merkez pilavı/);
+  });
+
+  it('model şubeyi ve dönemi yazmasa da soruda geçenler okunur', async () => {
+    choose({ ad: 'sales_by_category' });
+    await ask({ text: 'Kadıköy kasım ayında sence neden zorlandı?' });
+    expect(JSON.stringify(sent())).toContain('Kadıköy tostu');
+    expect(JSON.stringify(sent())).not.toMatch(/Kadıköy ayranı|Merkez çorbası/);
+  });
+
+  it('okunamayan raporun gerekçesi modele gider, rakam gitmez', async () => {
+    choose({ ad: 'sales_by_category', donem: 'son 5 yıl' });
+    const r = await ask({ text: 'Son 5 yılda sence nereye geldik?' });
+    expect(sent()!.raporlar).toBeUndefined();
+    expect(sent()!.okunmayanlar).toEqual([{ rapor: 'sales_by_category', kapsam: 'son 5 yıl', neden: expect.stringMatching(/okuyamadım|en fazla/) }]);
+    expect(provider.calls[0].system).toContain('okunmayanlar');
+    expect(r.messages[1]).toMatchObject({ grounding: 'none', sources: [] });
   });
 
   it('listede olmayan ya da kişi adı taşıyan rapor seçilse de okunmaz', async () => {

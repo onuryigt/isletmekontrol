@@ -619,9 +619,9 @@ export class OwnKeysService {
     return { ...at(row, model), ...(model !== usual ? { spare: at(row, usual) } : model !== row.model ? { spare: at(row, row.model) } : {}) };
   }
 
-  /** İsteği çalıştırır, kullanımı ya da hatayı anahtarın satırına yazar. */
-  async run<T>(access: Access, route: OwnKeyRoute, work: () => Promise<T & { inputUnits?: number; outputUnits?: number }>): Promise<T> {
-    await this.assertUnderCap(access, route);
+  /** İsteği çalıştırır, kullanımı ya da hatayı anahtarın satırına yazar. `started`: başlamış sorunun sonraki isteği, tavan dolsa da tamamlanır. */
+  async run<T>(access: Access, route: OwnKeyRoute, work: () => Promise<T & { inputUnits?: number; outputUnits?: number }>, started = false): Promise<T> {
+    if (!started) await this.assertUnderCap(access, route);
     try {
       const out = await work();
       await this.record(access, route, { input: out.inputUnits ?? 0, output: out.outputUnits ?? 0 });
