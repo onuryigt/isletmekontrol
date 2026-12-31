@@ -27,6 +27,7 @@ import type { CsvResult } from '../reports/reports.service';
 import { dayIn, parseDay } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
 import { BranchDayWindow, costRatio, laborByPersonDay, RateBook } from './cost';
+import { laborWhy, type LaborWhy } from './labor-why';
 import { BREAK_SELECT } from '../workforce/breaks';
 
 const VIEW = 'PAYROLL_VIEW';
@@ -70,6 +71,9 @@ export interface LaborCell {
   ratio: number | null;
 }
 
+/** "Neden değişti?" kıyasının bir yanı. */
+export type LaborWhySide = LaborCell & Pick<Bucket, 'from' | 'to' | 'label'>;
+
 const zero = (): Acc => ({ cost: 0, minutes: 0, plannedCost: 0, plannedMinutes: 0 });
 const add = (a: Acc, b: Acc) => {
   a.cost += b.cost;
@@ -89,6 +93,16 @@ function cell(a: Acc, net: number | null): LaborCell {
     net,
     ratio: net === null ? null : costRatio(cost, net),
   };
+}
+
+/** Aralık kenarındaki dönem kırpılır; kıyasa yalnız bütün günleri raporda olan ve bitmiş dönem girer. */
+function fullPeriods(periods: Bucket[], size: BucketSize, today: string): Bucket[] {
+  return periods.filter((p) => {
+    if (p.to >= today) return false;
+    if (size === 'week') return p.from === p.key && Date.parse(p.to) - Date.parse(p.from) === 6 * DAY;
+    const next = new Date(Date.parse(p.to) + DAY);
+    return size === 'month' && p.from.endsWith('-01') && next.getUTCDate() === 1;
+  });
 }
 
 @Injectable()
@@ -309,6 +323,21 @@ export class LaborReportService {
       const missing = labor.missingRate.filter((id) => visibleIds.has(id));
       const activePeople = new Set(labor.rows.filter((r) => inRange(r.day)).map((r) => r.membershipId));
 
+      // "Neden değişti?": son iki tam dönem. Arada kayıt olmayan dönem varsa da takvimde art ardadır.
+      const [before, after] = fullPeriods(periods, size, iso(today)).slice(-2);
+      let why: (LaborWhy & { before: LaborWhySide; after: LaborWhySide }) | null = null;
+      if (after) {
+        const side = (b: Bucket) => ({ from: b.from, to: b.to, label: b.label, ...periodRows.find((p) => p.key === b.key)!.total });
+        const [from, to] = [side(before), side(after)];
+        const at = (p: (typeof people)[number], key: string) => {
+          const c = p.periods.find((x) => x.key === key)!;
+          return { cost: c.cost, minutes: c.minutes };
+        };
+        if (from.minutes || to.minutes) {
+          why = { ...laborWhy({ before: from, after: to, people: people.map((p) => ({ membershipId: p.membershipId, personName: p.personName, before: at(p, before.key), after: at(p, after.key) })) }), before: from, after: to };
+        }
+      }
+
       return {
         currency: units.length === 1 ? units[0] : null,
         /** Ciroya katılmayan satışların birimleri. */
@@ -329,6 +358,7 @@ export class LaborReportService {
         })),
         total: sum(ids, keys),
         periods: periodRows,
+        why,
         people,
         hiddenPeople: [...activePeople].filter((id) => !visibleIds.has(id)).length,
         missingRates: members

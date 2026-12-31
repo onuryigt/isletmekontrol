@@ -399,6 +399,7 @@ const PERSONEL: TourDef[] = [
       { title: tx('Hesap nasıl yapılır'), text: tx('Maliyet giriş-çıkış kayıtlarından ve girilen ücretlerden hesaplanır. Ücreti girilmemiş kişiler uyarıda listelenir.') },
       { target: TABLE, optional: true, title: tx('Kırılımlar'), text: tx('Dönemlere, şubelere ve kişilere göre tablolar.') },
       { target: anchor('c-maliyet-indir'), title: tx('İndirin'), text: tx('Şubelere ya da kişilere göre CSV indirin.') },
+      { target: anchor('c-maliyet-neden'), optional: true, title: tx('Neden değişti?'), text: tx('Son iki tam hafta ya da ay arasındaki farkın süreden mi, ücretten mi, kimden geldiğini görün.') },
     ],
   },
   {
