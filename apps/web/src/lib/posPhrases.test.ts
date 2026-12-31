@@ -1,3 +1,5 @@
+import { relayedError } from '../pages/pos/offline/sync';
+import { describeHubPrint } from '../pages/pos/offline/hub/link';
 import { expect, it } from 'vitest';
 
 import { POS_PHRASES, posPhrase } from './posPhrases';
@@ -75,4 +77,16 @@ it('başka kasanın adı uyarının içinde kalır', () => {
   expect(posPhrase('Ödeme belirsiz. Tekrar para almayın.', english)).toBe('Payment uncertain. Do not collect again.');
   expect(posPhrase('PIN hatalı. 3 deneme hakkınız kaldı.', english)).toBe('Wrong PIN. 3 attempts left.');
   expect(posPhrase('En az 2 kişiye bölünür.', english)).toBe('Split between at least 2 people.');
+});
+
+it('başka kasadan aktarılan işlemin ve ana kasadaki fişin uyarıları nedeniyle birlikte çevrilir', () => {
+  const t = (_: string, en: string, v: Record<string, unknown> = {}) => en.replace(/\{(\w+)\}/g, (_m, k) => String(v[k]));
+  const hata = relayedError({ status: 403, code: 'HUB_ONLINE_ONLY', message: '' }, { staffName: 'Ayşe' }).message;
+  expect(posPhrase(hata, t)).toBe('An operation from another till (Ayşe) could not be sent to the cloud: this operation cannot be passed through the main till.');
+  const text = (r: object) => posPhrase(describeHubPrint({ by: 'hub', done: true, marks: [], missed: [], ...r })!.text, t);
+  expect(text({ missed: [{ station: 'Izgara', reason: 'FAILED' }] })).toBe('Kitchen slip (main till): Izgara could not print; this slip prints once online.');
+  expect(text({ missed: [{ station: 'Izgara', reason: 'NO_KIT' }] })).not.toMatch(/[ğışç]/);
+  expect(text({ kitchenCheck: true, missed: [{ station: 'Bar', reason: 'FAILED' }] })).toBe('Kitchen slip (main till): The kitchen slip status is uncertain. Check in the kitchen before sending again. Bar could not print; this slip prints once online.');
+  expect(posPhrase('Mutfak fişi · Masa 4 (Ayşe): Izgara basılamadı; bu fiş internet gelince basılacak.', t)).toBe('Kitchen slip · Masa 4 (Ayşe): Izgara could not print; this slip prints once online.');
+  expect(text({ unsure: true })).toBe('Kitchen slip unclear: the main till closed while printing. Check in the kitchen.');
 });

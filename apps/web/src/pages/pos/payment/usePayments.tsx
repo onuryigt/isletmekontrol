@@ -158,7 +158,7 @@ interface Wait {
 const APPROVAL = (action: string, actionLabel: string, amount: number): ApprovalRequest => ({ action: action as ApprovalAction, actionLabel, amount, reasons: ['PERMISSION'], details: [], approvers: null });
 
 const CHECK_CARD = 'Kartı yeniden çekmeyin. Cihazda onaylandıysa önce ödeme geçmişine ve bekleyen ödemelere bakın. Kayıt yoksa Kontrol et’e dokunun. İki dakika sonra kartı çekmeden cihazdaki tutarı kaydedin.';
-const CHECK_CARD_EN = 'Do not charge the card again. If the device approved it, first check the payment history and pending payments. If there is no record, tap Check. After two minutes, record the amount without charging again.';
+const CHECK_CARD_EN = 'Do not charge the card again. If the device approved it, first check the payment history and pending payments. If there is no record, tap Check status. After two minutes, record the amount without charging again.';
 /** Bağlı cihazda aynı yöntemi seçmek kartı yeniden çeker; oraya yönlendirme. */
 const CHECK_TERMINAL_CARD = 'Kartı yeniden çekmeyin. Cihazda onaylandıysa önce ödeme geçmişine ve bekleyen ödemelere bakın. Kayıt yoksa bu kart yöntemini yeniden seçmeyin, cihaz ikinci kez çeker. Yöneticinize haber verin.';
 const CHECK_TERMINAL_CARD_EN = 'Do not charge the card again. If the device approved it, first check the payment history and pending payments. If there is no record, do not select this card method again, because the device would charge twice. Tell your manager.';
