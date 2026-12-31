@@ -9,6 +9,7 @@
 | `rows[].marginPct` | Yalnız `staffStatus: OK` ise; eksik maliyetle marj yazılmaz |
 | `rows[].hasRevenue` | Dönemde ciro kaydı var |
 | `previous`, `rows[].previousProfit` | Kıyas dönemi ([kural](kar-neden-degisti.md)) ve o dönemin kârı. O dönemde cirosu olmayan ya da personel maliyeti bir yanda bilinmeyen veya eksik olan şubede boş |
+| `rows[].unevenFixedCosts` | Dönem ayın 1'inde başlamıyor, `spread` kapalı ve sabit maliyet iki dönemde farklı: aylık kira yalnız bir yana düşmüş olabilir. Ekran ve dosya bunu söyler |
 
 **Ekran:** Gider ve kasa raporları, Tahmini kâr, "Şube". Birden çok şube görülüyor ve şube süzülmemişse çıkar. Zarar eden şubeler üstte yazılır; gideri girilmemiş şubenin satırında bu söylenir. Farka dokununca o şubenin "Kâr neden değişti?" penceresi açılır.
 

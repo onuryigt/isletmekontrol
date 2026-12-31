@@ -19,6 +19,7 @@ function notesOf(r: ProfitBranchRow): string[] {
     ...(r.hasRevenue ? [] : [translate('Ciro kaydı yok')]),
     ...(r.expenses || r.fixedCosts ? [] : [translate('Gider girilmemiş')]),
     ...(r.staffStatus === 'OK' ? [] : [translate('Personel maliyeti eksik')]),
+    ...(r.unevenFixedCosts ? [translate('Fark sabit maliyetten olabilir')] : []),
     ...(r.hasManualRevenue ? [translate('elle ciro')] : []),
   ];
 }
@@ -35,6 +36,9 @@ export function ProfitBranches({ report, onWhy }: { report: ProfitReport; onWhy(
             ? translate('Zarar eden şubeler: {adlar} ve {n} şube daha', { adlar: losing.slice(-NAMES).reverse().map((r) => r.label).join(', '), n: losing.length - NAMES })
             : translate('Zarar eden şubeler: {adlar}', { adlar: [...losing].reverse().map((r) => r.label).join(', ') })}
         </Alert>
+      )}
+      {rows.some((r) => r.unevenFixedCosts) && (
+        <Alert severity="info" sx={{ mb: 2 }}>{translate('Kira gibi aylık maliyetler dönemlerden yalnız birine düşmüş olabilir. Raporda günlere yayma seçeneğini açıp yeniden bakın.')}</Alert>
       )}
       <StackedTable component={Card}>
         <Table size="small" aria-label={translate('Şube şube tahmini kâr')}>

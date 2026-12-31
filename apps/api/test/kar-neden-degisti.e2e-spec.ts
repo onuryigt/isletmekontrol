@@ -117,6 +117,20 @@ describe('kâr neden değişti', () => {
     await api().get(`/finance/reports/profit?${MART}&groupBy=kisi`).expect(400);
   });
 
+  it('kira dönemlerden yalnız birine düşünce fark uyarısı gelir; yayınca ve ay başında gelmez', async () => {
+    const mid = 'from=2026-03-02&to=2026-03-29&groupBy=branch';
+    const flags = (r: any) => r.rows.map((x: any) => [x.key, x.fixedCosts, x.unevenFixedCosts]);
+    const r = await get(`profit?${mid}`);
+    expect(r.previous).toEqual({ from: '2026-02-02', to: '2026-03-01' });
+    expect(flags(r)).toEqual([[A.branchId, 0, true], [ikinci, 0, false]]);
+    expect(flags(await get(`profit?${mid}&spread=true`)).map((x: any) => x[2])).toEqual([false, false]);
+    expect(flags(await get(`profit?${MART}&groupBy=branch`)).map((x: any) => x[2])).toEqual([false, false]);
+    const file = async (q: string) => (await api().get(`/finance/reports/profit/export?${q}&format=csv`).expect(200)).text;
+    expect((await file(mid)).match(/günlere yayarak yeniden bakın/g)).toHaveLength(1);
+    expect(await file(`${mid}&spread=true`)).not.toContain('günlere yayarak yeniden bakın');
+    expect(await file(MART)).not.toContain('Önceki dönem notu');
+  });
+
   it('başka hesap görmez', async () => {
     const other = (await api(B).get(`/finance/reports/profit-why?${MART}`).expect(200)).body;
     expect(other.result.effects).toEqual([]);

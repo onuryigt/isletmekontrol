@@ -1116,6 +1116,7 @@ const dict: Dictionary = {
   'Fark ne zaman çıktı': 'When the difference appeared',
   'Fark nereden geldi': 'Where the difference comes from',
   'Fark nereden geldi?': 'Where did the difference come from?',
+  'Fark sabit maliyetten olabilir': 'The difference may come from fixed costs',
   'Fark tek başına bir hata ya da suç göstermez; görev, vardiya ya da kampanya değişmiş olabilir.': 'A difference alone doesn\'t indicate a mistake or wrongdoing; duties, shifts or campaigns may have changed.',
   'Fark yok': 'No difference',
   'Fark: {fark} / {birim}': 'Difference: {fark} / {birim}',

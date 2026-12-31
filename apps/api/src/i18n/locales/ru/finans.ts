@@ -782,6 +782,8 @@ const sozluk: Record<string, string> = {
   "Açıklama yok": "Без описания",
   "Açıklamalar": "Описания",
   "Önceki dönem kârı (TL)": "Прибыль за предыдущий период (TL)",
+  "Önceki dönem notu": "Примечание к прошлому периоду",
+  "Kira gibi aylık maliyetler dönemlerden yalnız birine düşmüş olabilir; günlere yayarak yeniden bakın": "Ежемесячные затраты, например аренда, могли попасть только в один из периодов; распределите их по дням и проверьте снова",
 };
 
 export default sozluk;
