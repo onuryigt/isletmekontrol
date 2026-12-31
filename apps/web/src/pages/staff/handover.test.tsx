@@ -93,6 +93,16 @@ describe('vardiya devri', () => {
     expect(box.getByText('Görev açıldı.')).toBeInTheDocument();
   });
 
+  it('başlığa sığmayan işin tamamı görevin açıklamasındadır', async () => {
+    const text = `${'Buzdolabını boşaltıp temizleyin, '.repeat(6)}sonra servisi arayın`;
+    const first = page({}) as { open: object[] };
+    open({ ...signedInRoutes(ownerAccess()), 'GET /shift-handovers': { ...first, open: first.open.map((i) => ({ ...i, text })) }, [`GET /branches/${B1}/staff`]: [] }, '/panel/vardiya-devri');
+    await userEvent.click((await screen.findAllByRole('button', { name: /^Görev ver/ }))[0]);
+    const box = within(await screen.findByRole('dialog', { name: 'Görev ver' }));
+    expect((box.getByRole('textbox', { name: /Başlık/ }) as HTMLInputElement).value).toHaveLength(160);
+    expect((box.getByRole('textbox', { name: /Açıklama/ }) as HTMLTextAreaElement).value).toContain('sonra servisi arayın');
+  });
+
   it('görev verme yetkisi olmayan düğmeyi görmez', async () => {
     open({});
     await screen.findByRole('checkbox', { name: 'Bitti: Köfte sipariş edilecek' });

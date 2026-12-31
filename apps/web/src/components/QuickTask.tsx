@@ -48,7 +48,8 @@ export function QuickTaskDialog({ branchId, after, onClose, ...start }: QuickTas
   const id = useId();
   const fullScreen = useMediaQuery((x: Theme) => x.breakpoints.down('sm'));
   const [title, setTitle] = useState(fit(start.title, TITLE_MAX));
-  const [description, setDescription] = useState(fit(start.description ?? '', TEXT_MAX));
+  // Başlığa sığmayan işin tamamı açıklamadadır.
+  const [description, setDescription] = useState(fit([start.title.length > TITLE_MAX ? start.title : '', start.description].filter(Boolean).join('\n\n'), TEXT_MAX));
   // Kendiliğinden herkese gitmesin: kasa farkı gibi bir iş yanlışlıkla bütün ekibe duyurulmaz.
   const [who, setWho] = useState('');
   const [due, setDue] = useState('');

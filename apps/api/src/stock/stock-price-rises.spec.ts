@@ -1,3 +1,4 @@
+import { priceChangeId } from '../pos/price-change-id';
 import { priceAtStart, priceForOldMargin, priceForOldProfit } from './stock-price-rises';
 
 describe('priceForOldProfit', () => {
@@ -19,12 +20,14 @@ describe('priceForOldMargin', () => {
 });
 
 describe('priceAtStart', () => {
-  const c = (branchId: string, oldPrice: number, newPrice: number) => ({ branchId, oldPrice, newPrice });
+  const c = (branchId: string, oldPrice: number, newPrice: number) => ({ branchId, externalId: `pos:u:${branchId}:1`, oldPrice, newPrice });
   it('dönem başındaki fiyatı ilk değişiklikten okur, şubenin ayrı fiyatını karıştırmaz', () => {
     expect(priceAtStart([], 100)).toBe(100);
     expect(priceAtStart([c('a', 80, 90), c('a', 90, 100)], 100)).toBe(80);
     expect(priceAtStart([c('b', 50, 70), c('a', 90, 100)], 100)).toBe(90);
     // Yalnız ayrı fiyatlı şube değişmiş: merkez fiyatı aynıdır.
     expect(priceAtStart([c('b', 50, 70)], 100)).toBe(100);
+    // Şubenin 150 liralık kendi fiyatı kaldırıldı ya da adisyonda fiyat elle değişti: merkez hep 100'dü.
+    expect(priceAtStart([{ ...c('b', 150, 100), externalId: priceChangeId('u', 'b', 1, true) }, { ...c('a', 220, 100), externalId: 'pos-line:x:1' }], 100)).toBe(100);
   });
 });

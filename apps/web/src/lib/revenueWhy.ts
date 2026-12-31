@@ -22,7 +22,7 @@ export interface RevenueWhy {
     hints: { laterSales: number; fewerDays: { branchId: string; name: string; before: number; after: number }[] };
   };
 }
-export interface RevenueWhyScope { from: string; to: string; businessId?: string; branchId?: string; /** Süren günde kıyas dönemi de bu saatte kesilir. */ sameTime?: boolean }
+export interface RevenueWhyScope { from: string; to: string; businessId?: string; branchId?: string; /** Süren günde kıyas dönemi de bu saatte kesilir. */ sameTime?: boolean; /** Arşivlenen şubeler sayılmaz. */ open?: boolean }
 
 export function useRevenueWhy(s: RevenueWhyScope, compare: WhyCompare) {
   const { api, accountId } = useSession();
@@ -30,6 +30,7 @@ export function useRevenueWhy(s: RevenueWhyScope, compare: WhyCompare) {
   if (s.branchId) p.set('branchId', s.branchId);
   else if (s.businessId) p.set('businessId', s.businessId);
   if (s.sameTime) p.set('sameTime', '1');
+  if (s.open) p.set('open', '1');
   const path = `/sales/why?${p}`;
   return useQuery({ queryKey: ['sales-why', accountId, path], queryFn: () => api.get<RevenueWhy>(path), enabled: !!accountId });
 }

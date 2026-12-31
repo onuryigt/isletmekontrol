@@ -13,21 +13,23 @@ import { currentLocale, t } from '../../../i18n';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { PRICE_VERSIONS_INVALIDATE, priceVersionPath } from '../../../lib/posPriceVersions';
 import { useAccountMutation } from '../../../lib/queries';
-import { fmtQty, productPath } from '../../../lib/stock';
+import { fmtQty, fmtUnitCost, productPath } from '../../../lib/stock';
 import { type PriceRiseRow, STOCK2_INVALIDATE, usePriceRises } from '../../../lib/stock2';
 import { useUrlParam } from './common';
 
 const PICK = { width: { xs: '100%', sm: 220 }, '& .MuiSelect-select.MuiSelect-select': { minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center' } };
 const DAYS = ['7', '30', '90', '180'];
 const pct = (v: number) => `%${v.toLocaleString(currentLocale())}`;
-const perUnit = (kurus: number, unit: string) => `${fmtMoney(Math.round(kurus))}/${unit}`;
+const perUnit = (kurus: number, unit: string) => `${fmtUnitCost(kurus)}/${unit}`;
 /** Taslağa yazılabilen satır: kasada karşılığı var ve önerilen fiyat bugünkünden yüksek. */
 const ready = (r: PriceRiseRow) => !!r.itemId && r.suggestedPrice > r.priceNow;
+/** Taslakta zaten fiyat yazıyorsa seçili gelmez: başkasının yazdığı bilmeden ezilmesin. */
+const wanted = (r: PriceRiseRow, flipped: ReadonlySet<string>) => ready(r) && (r.draftPrice == null) !== flipped.has(r.recipeId);
 
-function RiseCard({ r, checked, onCheck }: { r: PriceRiseRow; checked?: boolean; onCheck?(on: boolean): void }) {
+function RiseCard({ r, checked, onCheck }: { r: PriceRiseRow; checked?: boolean; onCheck?(): void }) {
   return (
     <Card component="li" sx={{ display: 'flex', gap: 1, p: { xs: 1.5, sm: 2 }, pl: onCheck ? { xs: 0.5, sm: 1 } : undefined, alignItems: 'flex-start' }}>
-      {onCheck && <Checkbox checked={!!checked} disabled={!ready(r)} onChange={(e) => onCheck(e.target.checked)} slotProps={{ input: { 'aria-label': t('{urun}: taslağa ekle', { urun: r.name }) } }} sx={{ minWidth: 44, minHeight: 44 }} />}
+      {onCheck && <Checkbox checked={!!checked} disabled={!ready(r)} onChange={onCheck} slotProps={{ input: { 'aria-label': t('{urun}: taslağa ekle', { urun: r.name }) } }} sx={{ minWidth: 44, minHeight: 44 }} />}
       <Box sx={{ flex: 1, minWidth: 0, display: 'grid', columnGap: 3, rowGap: 1, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)' }, pt: onCheck ? { xs: 1, sm: 1.25 } : 0 }}>
         <Box sx={{ minWidth: 0 }}>
           <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{r.name}</Typography>
@@ -46,6 +48,7 @@ function RiseCard({ r, checked, onCheck }: { r: PriceRiseRow; checked?: boolean;
           <Typography variant="body2" color="text.secondary">{t('Bugünkü fiyat {tutar}', { tutar: fmtMoney(r.priceNow) })}</Typography>
           <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>{t('Kaybı kapatan fiyat {tutar}', { tutar: fmtMoney(r.suggestedPrice) })}</Typography>
           {r.marginPrice !== null && r.marginPrice > r.suggestedPrice && <Typography variant="body2" color="text.secondary">{t('Eski marj için {tutar}', { tutar: fmtMoney(r.marginPrice) })}</Typography>}
+          {r.draftPrice != null && <Typography variant="body2" color="warning.main">{t('Taslakta {tutar} yazıyor. Seçerseniz üzerine yazılır.', { tutar: fmtMoney(r.draftPrice) })}</Typography>}
           {!r.itemId && <Typography variant="body2" color="text.secondary">{t('Kasa menüsünde yok, fiyatı buradan değişmez.')}</Typography>}
           {r.branchPrices > 0 && <Typography variant="body2" color="text.secondary">{t('{n} şubede ayrı fiyat var, o değişmez.', { n: r.branchPrices })}</Typography>}
         </Box>
@@ -58,7 +61,7 @@ export function PriceRises({ businessId, roundTo, roundOptions, onRound }: { bus
   const navigate = useNavigate();
   const [daysText, setDays] = useUrlParam('gun', '30');
   const days = DAYS.includes(daysText) ? daysText : '30';
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const query = usePriceRises({ businessId, days, roundTo });
   const data = query.data;
   const draft = useAccountMutation(async (api, rows: PriceRiseRow[]) => {
@@ -67,7 +70,7 @@ export function PriceRises({ businessId, roundTo, roundOptions, onRound }: { bus
     for (const r of rows) await api.put(`/pos/price-versions/${v.id}/items`, { itemId: r.itemId, price: r.suggestedPrice });
     return v;
   }, [...PRICE_VERSIONS_INVALIDATE, ...STOCK2_INVALIDATE]);
-  const picked = data?.items.filter((r) => ready(r) && !off.has(r.recipeId)) ?? [];
+  const picked = data?.items.filter((r) => wanted(r, flipped)) ?? [];
   const busy = draft.isPending || query.isPlaceholderData;
 
   return (
@@ -101,7 +104,7 @@ export function PriceRises({ businessId, roundTo, roundOptions, onRound }: { bus
           </Stack>
           <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={t('Kârı düşen ürünler')}>
             {data.items.map((r) => (
-              <RiseCard key={r.recipeId} r={r} checked={ready(r) && !off.has(r.recipeId)} onCheck={data.canDraft ? (on) => setOff((s) => { const next = new Set(s); if (on) next.delete(r.recipeId); else next.add(r.recipeId); return next; }) : undefined} />
+              <RiseCard key={r.recipeId} r={r} checked={wanted(r, flipped)} onCheck={data.canDraft ? () => setFlipped((s) => { const next = new Set(s); if (!next.delete(r.recipeId)) next.add(r.recipeId); return next; }) : undefined} />
             ))}
           </Stack>
           {(data.covered > 0 || data.unknown > 0) && (

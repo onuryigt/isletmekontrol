@@ -58,7 +58,7 @@ function Body({ w }: { w: RevenueWhy }) {
       </WhySection>
       {reasons.length > 0 && <WhySection title={translate('Bunları da dikkate alın')}><WhyReasons items={reasons} none="" /></WhySection>}
       {list(translate('Şubeler'), r.branches, (i) => i.name ?? '–', undefined, 2)}
-      {list(translate('Ürünler'), r.products, (i) => i.name ?? '–', (i) => translate('{eski} adetten {yeni} adede', { eski: fmtNumber(i.beforeQty, 1), yeni: fmtNumber(i.afterQty, 1) }))}
+      {list(translate('Ürünler'), r.products, (i) => i.name ?? '–', (i) => i.beforeQty === 0 && i.afterQty === 0 ? moved(money(i.before), money(i.after)) : translate('{eski} adetten {yeni} adede', { eski: fmtNumber(i.beforeQty, 1), yeni: fmtNumber(i.afterQty, 1) }))}
       {list(translate('Saatler'), r.hours, (i) => hour(i.key))}
       {list(translate('Satış kanalı'), r.channels, (i) => i.name ?? (i.key in ORDER_TYPE ? translate(ORDER_TYPE[i.key]) : i.key), undefined, 2)}
     </Stack>

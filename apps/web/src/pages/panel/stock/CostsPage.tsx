@@ -303,7 +303,10 @@ function CostViews() {
 }
 
 function PriceRisesView() {
-  const scope = useStockScope();
+  const shared = useStockScope();
+  // Ana sayfadaki uyarı hangi işletmeninse o açılır; seçili şube başka işletmede olsa da.
+  const [linked, setLinked] = useUrlParam('isletme');
+  const scope = { ...shared, businessId: shared.businesses.some((b) => b.id === linked) ? linked : shared.businessId, setBusinessId: setLinked };
   const [roundText, setRound] = useUrlParam('yuvarla', '100');
   return (
     <>

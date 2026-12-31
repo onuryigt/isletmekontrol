@@ -38,7 +38,9 @@ async function tillGap(tx: Tx, branchId: string, day: string) {
   const gaps = rows.flatMap((r) => { const diff = (r.snapshot as { diff?: Record<string, number> } | null)?.diff; return diff && size(diff) ? [{ ...r, diff }] : []; });
   if (!gaps.length) return null;
   const top = gaps.reduce((a, b) => (size(b.diff) > size(a.diff) ? b : a));
-  return { sessionId: top.id, at: gaps[0].closedAt!.toISOString(), data: { count: gaps.length, cashier: top.cashier, cash: top.diff.cash ?? 0, closedAt: top.closedAt!.toISOString() } };
+  // Kart ve diğer ödemelerdeki fark ayrı gelir: nakit 1 lira, kart 500 lira eksikken yalnız 1 lira yazmasın.
+  const other = Object.entries(top.diff).reduce((s, [k, v]) => (k === 'cash' ? s : s + v), 0);
+  return { sessionId: top.id, at: gaps[0].closedAt!.toISOString(), data: { count: gaps.length, cashier: top.cashier, cash: top.diff.cash ?? 0, other, closedAt: top.closedAt!.toISOString() } };
 }
 
 @Injectable()
@@ -147,7 +149,7 @@ export class AttentionExtrasService {
         if (!sold.length) continue;
         out.push({
           id: `cost-rise:${businessId}`, kind: 'COST_RISE', severity: 'warning', branchId: null, branchName: null, at: now.toISOString(),
-          link: `/panel/stok/maliyet?gorunum=zam&gun=${RISE_DAYS}`,
+          link: `/panel/stok/maliyet?gorunum=zam&gun=${RISE_DAYS}&isletme=${businessId}`,
           data: { count: sold.length, loss, material: sold[0].causes[0]?.name ?? '', productName: sold[0].name, businessId, businessName: own[0].businessName },
         });
       }

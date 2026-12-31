@@ -84,6 +84,22 @@ describe('ciro neden değişti', () => {
     expect([cut.before.net, cut.hints.laterSales]).toEqual([0, 0]);
   });
 
+  it('ana sayfa gibi yalnız açık şubeleri sayar; iki işletmede aynı ürün ayrı satırdır', async () => {
+    const biz = (await api(A).post('/businesses').send({ name: 'İkinci İşletme' }).expect(201)).body.id;
+    const sube = (await api(A).post('/branches').send({ businessId: biz, name: 'Kapanan' }).expect(201)).body.id;
+    const src = await api(A).post('/sales-sources').send({ businessId: biz, name: 'Kasa 2', kind: 'API' }).expect(201);
+    const key = (await api(A).post(`/sales-sources/${src.body.id}/keys`).send({ branchId: sube, name: 'Kasa' }).expect(201)).body.key;
+    await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales: [sale('K1', noon(2), [['Latte', 1, 90]])] }).expect(200);
+    const day = `from=${dayOf(2)}&to=${dayOf(2)}`;
+    const names = (r: { result: { products: { items: { name: string; diff: number }[] } } }) => r.result.products.items.filter((i) => i.name.startsWith('Latte')).map((i) => [i.name, i.diff]);
+    const both = await why(day);
+    expect(both.result.after.net).toBe(51_000);
+    expect(names(both).sort()).toEqual([['Latte · Neden Kafe', -34_000], ['Latte · İkinci İşletme', 9_000]].sort());
+    await api(A).post(`/branches/${sube}/archive`).send({}).expect((r) => expect([200, 201]).toContain(r.status));
+    expect((await why(day)).result.after.net).toBe(51_000);
+    expect((await why(`${day}&open=1`)).result.after.net).toBe(42_000);
+  });
+
   it('şube yetkilisi yalnız kendi şubesini görür; başka hesap ve bozuk istek kapalı', async () => {
     const m = await why(`from=${dayOf(2)}&to=${dayOf(2)}`, { token: mudur });
     expect(m.result.diff).toBe(-10_000);
