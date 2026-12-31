@@ -5,6 +5,7 @@
  */
 import { Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -293,7 +294,10 @@ export function StockCostsPage() {
 }
 
 function CostViews() {
-  const [view, setView] = useUrlParam('gorunum');
+  const [params, setParams] = useSearchParams();
+  const view = params.get('gorunum');
+  // Uyarıdan gelen işletme yalnız bu görünümündür; öteki sekmede başka işletme seçilebilir.
+  const setView = (v: string) => setParams((p) => { const next = new URLSearchParams(p); next.delete('isletme'); if (v) next.set('gorunum', v); else next.delete('gorunum'); return next; }, { replace: true });
   return (
     <Tabs value={view === 'zam' ? 'zam' : ''} onChange={(_, v: string) => setView(v)} sx={{ mb: 2 }} aria-label={t('Birim maliyetler')}>
       <Tab value="" label={t('Bütün ürünler')} />

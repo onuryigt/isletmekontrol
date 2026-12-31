@@ -1,8 +1,12 @@
 /** Ciro neden değişti (docs/sozlesme/ciro-neden-degisti.md). */
 import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { AccessService } from '../src/access/access.service';
+import { OverviewService } from '../src/overview/overview.service';
+import { RevenueWhyService } from '../src/sales/revenue-why.service';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -98,6 +102,39 @@ describe('ciro neden değişti', () => {
     await api(A).post(`/branches/${sube}/archive`).send({}).expect((r) => expect([200, 201]).toContain(r.status));
     expect((await why(day)).result.after.net).toBe(51_000);
     expect((await why(`${day}&open=1`)).result.after.net).toBe(42_000);
+  });
+
+  it('kapanış saati farklı şubelerde gece 01.00 kıyası ana sayfadaki kartla aynıdır', async () => {
+    const C = await signup(app, 'Gece Kafe');
+    const c = api(C, C);
+    const erken = (await c.post('/branches').send({ businessId: C.businessId, name: 'Erken' }).expect(201)).body.id;
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    await db.query('UPDATE branches SET day_cutoff_hour = 4 WHERE id = $1', [C.branchId]).finally(() => db.end());
+    const src = (await c.post('/sales-sources').send({ businessId: C.businessId, name: 'Kasa', kind: 'API' }).expect(201)).body.id;
+    // `gece`: iki gün önce İstanbul 01.00. Merkezin günü bir önceki takvim günüdür.
+    const gece = new Date(Date.parse(`${dayOf(2)}T00:00:00Z`) - 2 * 3_600_000);
+    const at = (days: number, hours: number) => new Date(gece.getTime() - days * DAY + hours * 3_600_000).toISOString();
+    for (const [branchId, sales] of [
+      [C.branchId, [sale('m1', at(0, -5), [['Çay', 1, 500]]), sale('m2', at(7, -5), [['Çay', 1, 450]]), sale('m3', at(7, 1), [['Çay', 1, 70]]), sale('m4', at(7, 12), [['Çay', 1, 4000]])]],
+      [erken, [sale('e1', at(0, -0.5), [['Çay', 1, 40]]), sale('e2', at(7, -0.5), [['Çay', 1, 30]]), sale('e3', at(7, 10), [['Çay', 1, 900]])]],
+    ] as [string, object[]][]) {
+      const key = (await c.post(`/sales-sources/${src}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key;
+      await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales }).expect(200);
+    }
+    const loaded = await app.get(AccessService).load(C.userId, C.accountId);
+    if (!loaded.ok) throw new Error('Yetki okunamadı.');
+    const { access } = loaded;
+    for (const q of [{}, { day: dayOf(2) }, { branchId: C.branchId }, { branchId: erken }]) {
+      const card = await app.get(OverviewService).daily(access, q, gece);
+      const total = card.sales!.total;
+      const w = await app.get(RevenueWhyService).why(access, { from: card.day, to: card.day, sameTime: '1', open: '1', ...('branchId' in q ? { branchId: q.branchId } : {}), ...('day' in q ? {} : { ownDay: '1' }) }, gece);
+      expect([q, w.result!.after.net, w.result!.before.net]).toEqual([q, total.day.net, total.lastWeekSameTime!.net]);
+    }
+    const all = await app.get(RevenueWhyService).why(access, { from: dayOf(2), to: dayOf(2), sameTime: '1', ownDay: '1' }, gece);
+    expect([all.result!.before.net, all.result!.after.net]).toEqual([48_000, 54_000]);
+    const later = await app.get(RevenueWhyService).why(access, { from: dayOf(2), to: dayOf(2), ownDay: '1' }, gece);
+    expect([later.result!.before.net, later.result!.hints.laterSales]).toEqual([145_000, 97_000]);
   });
 
   it('şube yetkilisi yalnız kendi şubesini görür; başka hesap ve bozuk istek kapalı', async () => {

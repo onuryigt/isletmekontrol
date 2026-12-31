@@ -102,7 +102,7 @@ describe('zamdan etkilenen ürünler', () => {
     const sube = await product('Zam şubeli', 10_000, [[tuz, 100]]);
     await api().patch(`/pos/menu/items/${indirim}`).send({ price: 16_500 }).expect(200);
     for (const price of [15_000, null]) await api().put(`/pos/menu/items/${sube}/branches/${k.A.branchId}`).send({ price }).expect(200);
-    const log = (await k.db.query("SELECT old_price, new_price FROM sale_price_changes WHERE external_id LIKE $1 ORDER BY changed_at", [`pos:${sube}:%:sube`])).rows;
+    const log = (await k.db.query("SELECT old_price, new_price FROM sale_price_changes WHERE external_id LIKE $1 ORDER BY changed_at", [`pos:${sube}:%:sube:%`])).rows;
     expect(log).toEqual([{ old_price: 10_000, new_price: 15_000 }, { old_price: 15_000, new_price: 10_000 }]);
     await buy(tuz, 1_100, 1);
     const { items } = await rises();

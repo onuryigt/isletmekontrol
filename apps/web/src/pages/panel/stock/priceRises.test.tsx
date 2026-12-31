@@ -53,6 +53,7 @@ it('taslakta başka fiyat yazıyorsa seçili gelmez, yazan fiyatı söyler; ucuz
   expect(screen.getByText('Süt: ₺0,029/ml idi, ₺0,032/ml oldu')).toBeVisible();
   expect(screen.getByRole('button', { name: '0 fiyatı taslağa yaz' })).toBeDisabled();
   await user.click(box);
+  expect(box).toBeChecked();
   expect(screen.getByRole('button', { name: '1 fiyatı taslağa yaz' })).toBeEnabled();
 });
 

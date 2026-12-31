@@ -354,10 +354,14 @@ export class StockCostsService {
     return this.db.run(access, async (tx) => {
       await assertSeesBusiness(tx, access, q.businessId, COST_READERS);
       const today = stockReportDay(await visibleBranches(tx, access, COST_READERS, { businessId: q.businessId }));
+      const canDraft = access.coversBusiness('POS_MANAGE', q.businessId);
+      const r = await priceRises(tx, q.businessId, today, q.days ?? 30, q.roundTo);
       return {
-        ...(await priceRises(tx, q.businessId, today, q.days ?? 30, q.roundTo)),
+        ...r,
+        // Taslağı göremeyen, içindeki fiyatı da görmez.
+        items: canDraft ? r.items : r.items.map((i) => ({ ...i, draftPrice: null })),
         /** Önerilen fiyatı fiyat versiyonu taslağına yazabilir mi. */
-        canDraft: access.coversBusiness('POS_MANAGE', q.businessId),
+        canDraft,
       };
     });
   }

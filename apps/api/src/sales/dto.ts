@@ -78,6 +78,8 @@ export class RevenueWhyQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['1']) sameTime?: '1';
   /** `1`: arşivlenen şubeler sayılmaz (ana sayfadaki kart gibi). */
   @IsOptional() @IsIn(['1']) open?: '1';
+  /** `1`: günü henüz başlamamış şube kendi süren iş günüyle sayılır (ana sayfadaki kart gibi). */
+  @IsOptional() @IsIn(['1']) ownDay?: '1';
 }
 
 export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories', 'staff', 'tax'] as const;

@@ -6,7 +6,8 @@ describe('runningCuts', () => {
   it("04.00'te kapanan şubede gece 01.00 dünün devamıdır", () => {
     const night = new Date('2026-12-30T22:00:00Z'); // 31 Aralık 01.00
     expect(runningCuts([b(240)], day('2026-12-30'), 7, night)).toEqual([{ id: 'a', at: new Date('2026-12-23T22:00:00Z') }]);
-    expect(runningCuts([b(240)], day('2026-12-31'), 7, night)).toEqual([]);
+    // Yeni günü başlamamış şubede kıyas gününün tamamı değil, bu saate kadarı sayılır.
+    expect(runningCuts([b(240)], day('2026-12-31'), 7, night)).toHaveLength(1);
     expect(runningCuts([b(0)], day('2026-12-30'), 7, night)).toEqual([]);
     expect(runningCuts([b(0)], day('2026-12-31'), 7, night)).toHaveLength(1);
   });
