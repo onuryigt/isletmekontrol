@@ -952,6 +952,7 @@ const sozluk: Record<string, string> = {
   "Yüksek gelen gidere \"baktım, doğru\" denildi": "Un gasto más alto de lo habitual se marcó como correcto",
   "Uzun süredir girmeyen kişi için \"erişimi kalsın\" denildi": "Se mantuvo el acceso de una persona que llevaba mucho tiempo sin entrar",
   "Ülke geçersiz.": "País no válido.",
+  "Video yalnız yazıya ve rehbere eklenir.": "Solo se puede añadir un vídeo a un artículo o a una guía.",
 };
 
 export default sozluk;

@@ -244,6 +244,27 @@ describe('Uygulama içeriği ve üye bildirimleri', () => {
       await http().get('/mobile-app/articles/' + fresh.id).set(appH(b)).expect(404);
     });
 
+    it('rehberler verilen sırayla ana yanıtta döner, yazılara karışmaz; kapalı ve gelecek rehber görünmez', async () => {
+      const add = async (title: string, sortOrder: number, over: object = {}) => (await content({ kind: 'GUIDE', title, body: '<ol><li>Aç</li><li onclick="x()">Göster</li></ol>', sortOrder, ...over })).body;
+      const [one, two] = [await add('Bir', 1, { summary: 'Kısa' }), await add('İki', 0)];
+      await add('Kapalı', 2, { active: false });
+      await add('Gelecek', 3, { startsAt: new Date(Date.now() + 86_400_000).toISOString() });
+      expect(two.startsAt).toBeNull();
+      const shown = async () => (await home()).guides.map((g: { id: string }) => g.id);
+      expect(await shown()).toEqual([two.id, one.id]);
+      expect((await home()).guides[1]).toEqual({ id: one.id, title: 'Bir', summary: 'Kısa', imageUrl: null, video: false, updatedAt: one.updatedAt });
+      expect((await http().get('/mobile-app/articles/' + one.id).set(appH()).expect(200)).body.html).toBe('<ol><li>Aç</li><li>Göster</li></ol>');
+      await http().get('/mobile-app/articles/' + one.id).set(appH(b)).expect(404);
+      expect((await http().get('/mobile-app/articles').set(appH()).expect(200)).body.items.some((i: { id: string }) => i.id === one.id)).toBe(false);
+      const panel = await overview();
+      expect(panel.guides.map((g: { title: string }) => g.title)).toEqual(['İki', 'Bir', 'Kapalı', 'Gelecek']);
+      expect(panel.contents.some((c: { kind: string }) => c.kind === 'GUIDE')).toBe(false);
+      await a.api.put('/mobile-admin/contents/order').send({ ...q(), kind: 'GUIDE', ids: [one.id, two.id, panel.guides[2].id, panel.guides[3].id] }).expect(200);
+      expect(await shown()).toEqual([one.id, two.id]);
+      await content({ kind: 'GUIDE', body: '<p> </p>' }, 400);
+      await content({ kind: 'SLIDER', imageUrl: await uploaded(), videoUrl: '/api/mobile-app/files/x/y.mp4' }, 400);
+    });
+
     it('okunamayan tarih 400 döner; temizlenince uzayan yazı yeniden kaydedilir, uzun metin reddedilir', async () => {
       for (const startsAt of ['2026-W01', '2026-W01-1', '0000-01-01']) {
         await content({ kind: 'ARTICLE', body: '<p>x</p>', startsAt }, 400);

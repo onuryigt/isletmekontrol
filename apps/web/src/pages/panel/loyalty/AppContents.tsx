@@ -1,7 +1,7 @@
-/** Müşteri uygulamasının içeriği: hikâye, kayan görsel, açılış duyurusu, girişten önceki tanıtım ve yazılar. */
+/** Müşteri uygulamasının içeriği: hikâye, kayan görsel, açılış duyurusu, girişten önceki tanıtım, yazılar ve "Nasıl kullanılır" rehberleri. */
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert } from '../../../components/common';
@@ -15,19 +15,21 @@ import { draggingSx, useSortable } from '../pos/Sortable';
 import { type Content, type ContentKind, type Features, isoTime, KEYS, localTime, type Overview } from './appAdmin';
 import { AppImageField, AppVideoField } from './AppMedia';
 import { ContentPreview } from './AppPreview';
+import { GUIDE_DRAFTS, guideDraft } from './guideDrafts';
 
 const INTRO_LIMIT = 5;
 const touch = { minHeight: 44 };
-const KIND_LABEL: Record<ContentKind, string> = { STORY: tx('Hikâye'), SLIDER: tx('Slider'), POPUP: tx('Açılış duyurusu'), INTRO: tx('Tanıtım görseli'), ARTICLE: tx('Yazı') };
+const KIND_LABEL: Record<ContentKind, string> = { STORY: tx('Hikâye'), SLIDER: tx('Slider'), POPUP: tx('Açılış duyurusu'), INTRO: tx('Tanıtım görseli'), ARTICLE: tx('Yazı'), GUIDE: tx('Rehber') };
 const SECTIONS: Record<ContentKind, [string, string]> = {
   INTRO: [tx('Tanıtım'), tx('Uygulamayı ilk açan müşteri girişten önce bir kez görür. En çok 5 görsel yayında olur.')],
   STORY: [tx('Hikâyeler'), tx('Üst şeritte daireler; her hikâyede birden çok kare.')],
   SLIDER: [tx('Slider'), tx('Ana sayfada kayan görseller.')],
   POPUP: [tx('Açılış duyurusu'), tx('Uygulama açılınca bir kez gösterilir; aynı anda tek duyuru yayında olur.')],
   ARTICLE: [tx('Yazılar'), tx('Haber, tarif ya da duyuru yazıları. Yenisi üstte görünür.')],
+  GUIDE: [tx('Nasıl kullanılır'), tx('Müşteriye uygulamayı adım adım anlatan rehberler. Verdiğiniz sırayla görünür; hazır taslakla başlayabilirsiniz.')],
 };
 /** Sırası elle verilen türler; duyuru tektir, yazılar yayın tarihine göre dizilir. */
-const ORDERED: ContentKind[] = ['INTRO', 'STORY', 'SLIDER'];
+const ORDERED: ContentKind[] = ['INTRO', 'STORY', 'SLIDER', 'GUIDE'];
 const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() ?? '';
 
 function ContentDialog({ businessId, business, kind, initial, features, nextOrder, onClose }: { businessId: string; business: string; kind: ContentKind; initial: Content | null; features?: Features; nextOrder: number; onClose(): void }) {
@@ -47,7 +49,13 @@ function ContentDialog({ businessId, business, kind, initial, features, nextOrde
     active: initial?.active ?? true,
   });
   const [uploading, setUploading] = useState(0);
-  const article = kind === 'ARTICLE';
+  const article = kind === 'ARTICLE' || kind === 'GUIDE';
+  const [draft, setDraft] = useState('');
+  const pick = (id: string) => {
+    const d = guideDraft(id);
+    setDraft(id);
+    if (d) setF((x) => ({ ...x, title: d.title, body: d.body }));
+  };
   const save = useAccountMutation((api, body: unknown) => (initial ? api.patch(`/mobile-admin/contents/${initial.id}`, body) : api.post('/mobile-admin/contents', body)), KEYS);
   // Yeni sunucuda sıra listeden verilir: düzenleme sıraya dokunmaz, yeni içerik sona eklenir.
   const order = features ? (initial || !ORDERED.includes(kind) ? {} : { sortOrder: Math.min(nextOrder, 999) }) : { sortOrder: Number(f.sortOrder) || 0 };
@@ -80,10 +88,15 @@ function ContentDialog({ businessId, business, kind, initial, features, nextOrde
       <DialogContent>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ pt: 1 }}>
         <Stack spacing={2} sx={{ flex: 1, minWidth: 0 }}>
+          {kind === 'GUIDE' && !initial && (
+            <TextField select label={t('Hazır taslak (isteğe bağlı)')} value={draft} onChange={(e) => pick(e.target.value)} helperText={draft ? t('Metin dolduruldu. İşletmenizde olmayan bir şey anlatıyorsa düzeltin.') : t('Seçince başlık ve metin dolar; yazdıklarınızın yerine geçer.')}>
+              {GUIDE_DRAFTS.map((d) => <MenuItem key={d.id} value={d.id} sx={touch}>{t(d.title)}</MenuItem>)}
+            </TextField>
+          )}
           <TextField required label={t('Başlık')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} slotProps={{ htmlInput: { maxLength: 80 } }} />
-          {article && <TextField label={t('Kısa özet (isteğe bağlı)')} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} helperText={t('Listede başlığın altında görünür. Boşsa yazının başı gösterilir.')} slotProps={{ htmlInput: { maxLength: 300 } }} />}
+          {article && <TextField label={t('Kısa özet (isteğe bağlı)')} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} helperText={kind === 'GUIDE' ? t('Listede başlığın altında görünür.') : t('Listede başlığın altında görünür. Boşsa yazının başı gösterilir.')} slotProps={{ htmlInput: { maxLength: 300 } }} />}
           {article ? (
-            <RichTextField label={t('Yazı')} initial={initial?.body ?? ''} onChange={(body) => setF((x) => ({ ...x, body }))} error={length > 30_000} helperText={length > 30_000 ? t('Yazı çok uzun: {n} karakter. En çok 30.000 karakter yazın.', { n: fmtNumber(length) }) : undefined} />
+            <RichTextField key={draft} label={kind === 'GUIDE' ? t('Anlatım') : t('Yazı')} initial={draft ? f.body : initial?.body ?? ''} onChange={(body) => setF((x) => ({ ...x, body }))} error={length > 30_000} helperText={length > 30_000 ? t('Yazı çok uzun: {n} karakter. En çok 30.000 karakter yazın.', { n: fmtNumber(length) }) : undefined} />
           ) : kind !== 'SLIDER' && (
             <TextField label={t('Metin')} multiline minRows={2} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} slotProps={{ htmlInput: { maxLength: 600 } }} />
           )}
@@ -107,7 +120,7 @@ function ContentDialog({ businessId, business, kind, initial, features, nextOrde
           {article && features?.video && <AppVideoField businessId={businessId} onBusy={media.onBusy} value={f.videoUrl} onChange={(v) => setF((x) => ({ ...x, videoUrl: v }))} />}
           {!article && <TextField label={t('Bağlantı (isteğe bağlı)')} placeholder={t('https://… ya da /menu')} value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} />}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField type="datetime-local" label={article ? t('Yayın tarihi') : t('Yayın başlangıcı')} value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} helperText={article ? t('Boşsa hemen yayınlanır.') : undefined} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+            <TextField type="datetime-local" label={kind === 'ARTICLE' ? t('Yayın tarihi') : t('Yayın başlangıcı')} value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} helperText={kind === 'ARTICLE' ? t('Boşsa hemen yayınlanır.') : undefined} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
             <TextField type="datetime-local" label={t('Yayın bitişi')} value={f.endsAt} onChange={(e) => setF({ ...f, endsAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
           </Stack>
           {!features && kind !== 'POPUP' && <TextField type="number" label={t('Sıra')} value={f.sortOrder} onChange={(e) => setF({ ...f, sortOrder: e.target.value })} />}
@@ -195,8 +208,8 @@ export function ContentsTab({ businessId, data }: { businessId: string; data: Ov
   const del = useAccountMutation((api, id: string) => api.delete(`/mobile-admin/contents/${id}?businessId=${businessId}`), KEYS);
   const sort = useAccountMutation(async (api, v: { kind: ContentKind; ids: string[] }) => api.put('/mobile-admin/contents/order', { businessId, ...v }), KEYS);
   const f = data.features;
-  const kinds: ContentKind[] = [...(f?.intro ? ['INTRO' as const] : []), 'STORY', 'SLIDER', 'POPUP', ...(f?.articles ? ['ARTICLE' as const] : [])];
-  const listOf = (kind: ContentKind) => (kind === 'INTRO' ? data.intro ?? [] : kind === 'ARTICLE' ? data.articles ?? [] : data.contents.filter((c) => c.kind === kind));
+  const kinds: ContentKind[] = [...(f?.intro ? ['INTRO' as const] : []), 'STORY', 'SLIDER', 'POPUP', ...(f?.articles ? ['ARTICLE' as const] : []), ...(f?.guides ? ['GUIDE' as const] : [])];
+  const listOf = (kind: ContentKind) => (kind === 'INTRO' ? data.intro ?? [] : kind === 'ARTICLE' ? data.articles ?? [] : kind === 'GUIDE' ? data.guides ?? [] : data.contents.filter((c) => c.kind === kind));
   return (
     <Stack spacing={2} data-tour="k-mobil-icerik">
       <ErrorAlert error={sort.error} />

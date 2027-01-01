@@ -35,7 +35,7 @@ Panel uçları `businessId` ister (GET, DELETE, dosya yükleme, şube ve otomati
 
 `GET /mobile-admin` yanıtında `features.video` varsa gösterin. `POST /mobile-admin/videos?businessId=…` (multipart, alan `file`; MP4 ya da WebM, en çok 25 MB; izin `MOBILE_CONTENT`). Yanıt `{ id, url, size }`; `url` yazının `videoUrl` alanına yazılır. Alan gönderilmezse kayıtlı video kalır, `null` kaldırır.
 
-- Yalnız `ARTICLE` türünde ve yalnız bu işletmeye yüklenmiş dosya kabul edilir. Video dönüştürülmez: telefonların hepsinde açılması için MP4 (H.264) önerilir; panel açılmayan dosyayı ön izlemede söyler.
+- Yalnız `ARTICLE` ve `GUIDE` türünde ve yalnız bu işletmeye yüklenmiş dosya kabul edilir. Video dönüştürülmez: telefonların hepsinde açılması için MP4 (H.264) önerilir; panel açılmayan dosyayı ön izlemede söyler.
 - Uygulamada `GET /mobile-app/articles` satırında `video: true`, `GET /mobile-app/articles/:id` yanıtında `videoUrl` gelir. Video kendiliğinden başlamaz; yazının görseli kapağıdır.
 - İşletmenin videoları toplam 500 MB'ı geçemez (400 `VIDEO_SPACE`). Bir günden eski, hiçbir yazıda kullanılmayan video sonraki yüklemede silinir.
 
@@ -49,15 +49,18 @@ Panel uçları `businessId` ister (GET, DELETE, dosya yükleme, şube ve otomati
 | `SLIDER`, `POPUP` | Eskisi gibi |
 | `INTRO` | Girişten önceki tanıtım. `imageUrl` zorunlu, `title`, `body`, `linkUrl`. En çok 5 etkin; altıncısı 409 `INTRO_LIMIT` |
 | `ARTICLE` | Yazı. `body` HTML (düz metni en çok 30.000, etiketleriyle 100.000 karakter), `summary` (en çok 300), `imageUrl`. `startsAt` yayın tarihidir; boşsa şimdi. Okunamayan tarih 400 döner |
+| `GUIDE` | "Nasıl kullanılır" rehberi. `ARTICLE` ile aynı metin, özet, görsel ve video kuralları; sırası elle verilir, `startsAt` boş kalabilir |
 
 - PATCH bütün içeriği yazar. Yalnız `coverUrl`, `summary` ve `sortOrder` gönderilmezse eski değerinde kalır; `coverUrl` ve `summary` `null` ile silinir.
 - Yazıda şu etiketler kalır: p, br, strong, em, u, ul, ol, li, h2, h3, blockquote, a (yalnız https ya da `/` ile başlayan adres). Başka etiket, nitelik, betik ve metin içi görsel atılır. Kaydın döndürdüğü `body` temizlenmiş hâlidir; düzenleyici onu göstersin.
-- `GET /mobile-admin`: `contents` yalnız eski üç türü taşır. Yeni türler `intro` (sıralı) ve `articles` (yenisi üstte) alanındadır.
-- Sıralama: `PUT /mobile-admin/contents/order` `{ businessId, kind, ids }`. `kind`: STORY, SLIDER, INTRO. `ids` o türdeki **bütün** içerikleri taşır (kapalı olanlar dahil); eksik ya da fazlaysa 409 `CONTENT_LIST_CHANGED`, liste yenilenir.
+- `GET /mobile-admin`: `contents` yalnız eski üç türü taşır. Yeni türler `intro` (sıralı), `articles` (yenisi üstte) ve `guides` (sıralı; `features.guides`) alanındadır.
+- Sıralama: `PUT /mobile-admin/contents/order` `{ businessId, kind, ids }`. `kind`: STORY, SLIDER, INTRO, GUIDE. `ids` o türdeki **bütün** içerikleri taşır (kapalı olanlar dahil); eksik ya da fazlaysa 409 `CONTENT_LIST_CHANGED`, liste yenilenir.
 
 Uygulama:
 
 - `home.intro`: `[{ id, title, body, imageUrl, linkUrl, updatedAt }]`. Boşsa doğrudan giriş açılır. Bir kez gösterildiğini telefon tutar.
+- `home.guides`: `[{ id, title, summary, imageUrl, video, updatedAt }]`, en çok 50, işletmenin sırasıyla. Metni ve videosu `GET /mobile-app/articles/:id` ile okunur. Girişten önce de gösterilir.
+- Panelde altı hazır taslak vardır (`loyalty/guideDrafts.ts`): kart, hediye, kupon, masadan sipariş, ana ekrana ekleme, bildirim. Panelin diliyle dolar; kaydedilen metin çevrilmez.
 - `GET /mobile-app/articles?page=1&pageSize=20` (en çok 50): `{ items: [{ id, title, summary, imageUrl, publishedAt, updatedAt }], total, page, pageSize }`.
 - `GET /mobile-app/articles/:id`: aynı alanlar ve `html`. Yayında değilse 404.
 

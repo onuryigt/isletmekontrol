@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useSession } from '../../../lib/session';
 
-export type ContentKind = 'STORY' | 'SLIDER' | 'POPUP' | 'INTRO' | 'ARTICLE';
+export type ContentKind = 'STORY' | 'SLIDER' | 'POPUP' | 'INTRO' | 'ARTICLE' | 'GUIDE';
 export interface Content {
   id: string;
   kind: ContentKind;
@@ -50,7 +50,7 @@ export interface Campaign {
   createdByName: string;
   createdAt: string;
 }
-export interface Features { files?: boolean; video?: boolean; storyCover?: boolean; intro?: boolean; articles?: boolean; schedule?: boolean; selectedMembers?: boolean; branchInfo?: boolean; welcome?: boolean; campaignResult?: boolean }
+export interface Features { files?: boolean; video?: boolean; storyCover?: boolean; intro?: boolean; articles?: boolean; guides?: boolean; schedule?: boolean; selectedMembers?: boolean; branchInfo?: boolean; welcome?: boolean; campaignResult?: boolean }
 export interface Overview {
   business: string;
   program: { active: boolean; name: string; type: string } | null;
@@ -59,6 +59,8 @@ export interface Overview {
   contents: Content[];
   intro?: Content[];
   articles?: Content[];
+  /** "Nasıl kullanılır" rehberleri, uygulamadaki sırasıyla. */
+  guides?: Content[];
   campaigns: Campaign[];
   permissions?: { content: boolean; notify: boolean; payment: boolean; loyalty: boolean };
   features?: Features;

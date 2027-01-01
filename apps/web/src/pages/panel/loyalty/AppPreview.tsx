@@ -104,7 +104,7 @@ function StoryPreview({ f }: { f: PreviewContent }) {
   );
 }
 
-function ArticlePreview({ f }: { f: PreviewContent }) {
+function ArticlePreview({ f, dated }: { f: PreviewContent; dated: boolean }) {
   const html = useMemo(() => cleanHtml(f.body), [f.body]);
   return (
     <Frame note={t('Üstte listedeki, altta açılmış hâli.')}>
@@ -113,7 +113,7 @@ function ArticlePreview({ f }: { f: PreviewContent }) {
         <Box sx={{ minWidth: 0 }}>
           <Typography fontWeight={600} sx={wrap}>{f.title.trim() || t('Başlık')}</Typography>
           {f.summary.trim() && <Typography variant="body2" color="text.secondary" sx={lines(2)}>{f.summary}</Typography>}
-          <Typography variant="caption" color="text.secondary">{fmtDate(f.startsAt || new Date().toISOString())}</Typography>
+          {dated && <Typography variant="caption" color="text.secondary">{fmtDate(f.startsAt || new Date().toISOString())}</Typography>}
         </Box>
       </Stack>
       <Stack spacing={1.5} tabIndex={0} sx={{ p: 1.5, maxHeight: 360, overflowY: 'auto' }}>
@@ -128,7 +128,7 @@ function ArticlePreview({ f }: { f: PreviewContent }) {
 export function ContentPreview({ kind, business, f }: { kind: ContentKind; business: string; f: PreviewContent }) {
   const title = f.title.trim() || t('Başlık');
   if (kind === 'STORY') return <StoryPreview f={f} />;
-  if (kind === 'ARTICLE') return <ArticlePreview f={f} />;
+  if (kind === 'ARTICLE' || kind === 'GUIDE') return <ArticlePreview f={f} dated={kind === 'ARTICLE'} />;
   if (kind === 'SLIDER') return (
     <Frame note={t('Görsel yatay kırpılır. Başlık uygulamada yazmaz, yalnız ekran okuyucuya söylenir.')}>
       <Box sx={{ p: 1.5 }}>

@@ -47,13 +47,13 @@ export class FrameDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) caption?: string | null;
 }
 export class ContentDto extends BusinessQueryDto {
-  @IsIn(['STORY', 'SLIDER', 'POPUP', 'ARTICLE', 'INTRO']) kind!: 'STORY' | 'SLIDER' | 'POPUP' | 'ARTICLE' | 'INTRO';
+  @IsIn(['STORY', 'SLIDER', 'POPUP', 'ARTICLE', 'INTRO', 'GUIDE']) kind!: 'STORY' | 'SLIDER' | 'POPUP' | 'ARTICLE' | 'INTRO' | 'GUIDE';
   @IsString() @Length(1, 80) title!: string;
-  /** Yazıda (ARTICLE) zengin metin; ötekilerde en çok 600 karakter düz metin. Yazının asıl sınırı düz metninde ölçülür. */
+  /** Yazıda ve rehberde (ARTICLE, GUIDE) zengin metin; ötekilerde en çok 600 karakter düz metin. Yazının asıl sınırı düz metninde ölçülür. */
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 100_000) body?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) summary?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) coverUrl?: string | null;
-  /** Yalnız yazıda: `POST /mobile-admin/videos` ile yüklenen dosyanın adresi. */
+  /** Yalnız yazıda ve rehberde: `POST /mobile-admin/videos` ile yüklenen dosyanın adresi. */
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) videoUrl?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 560_000) imageUrl?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => FrameDto) frames?: FrameDto[] | null;
@@ -72,7 +72,7 @@ export class SelectedMembersDto extends BusinessQueryDto {
   @IsArray() @ArrayMaxSize(1000) @IsUUID(undefined, { each: true }) memberIds!: string[];
 }
 export class ContentOrderDto extends BusinessQueryDto {
-  @IsIn(['STORY', 'SLIDER', 'INTRO']) kind!: 'STORY' | 'SLIDER' | 'INTRO';
+  @IsIn(['STORY', 'SLIDER', 'INTRO', 'GUIDE']) kind!: 'STORY' | 'SLIDER' | 'INTRO' | 'GUIDE';
   @IsArray() @ArrayMaxSize(500) @IsUUID(undefined, { each: true }) ids!: string[];
 }
 export class ArticlesQueryDto {
