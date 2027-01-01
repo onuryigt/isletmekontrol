@@ -23,8 +23,8 @@ import { t as translate } from '../../i18n';
 /** Sade sayaç kartı: sayı, ne olduğu ve yönetim sayfasına bağlantı. */
 function Stat({ label, value, to }: { label: string; value: number | string; to?: string }) {
   return (
-    <Card sx={{ p: 2.25, height: '100%' }}>
-      <Stack direction="row" alignItems="center" spacing={2}>
+    <Card sx={{ p: { xs: 1.5, sm: 2.25 }, height: '100%' }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} spacing={{ xs: 1, sm: 2 }}>
         <Box sx={{ flex: 1 }}>
           <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary' }}>{label}</Typography>
           <Typography component="div" sx={(t) => ({ fontFamily: t.typography.h1.fontFamily, fontSize: 24, fontWeight: 600, letterSpacing: '-0.02em', mt: 0.5 })}>
@@ -150,17 +150,17 @@ export function OverviewPage() {
       <MoodQuestion />
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (
-          <Grid size={{ xs: 12, sm: 4 }}>
+          <Grid size={4}>
             <Stat label={translate('İşletme')} value={businesses.data?.length ?? '–'} to="/panel/isletmeler" />
           </Grid>
         )}
         {can(access, 'BRANCH_VIEW') && (
-          <Grid size={{ xs: 12, sm: 4 }}>
+          <Grid size={4}>
             <Stat label={translate('Şube')} value={branches.data?.length ?? '–'} to="/panel/subeler" />
           </Grid>
         )}
         {can(access, 'MEMBER_VIEW') && (
-          <Grid size={{ xs: 12, sm: 4 }}>
+          <Grid size={4}>
             <Stat label={translate('Kişi')} value={members.data?.length ?? '–'} to="/panel/kisiler" />
           </Grid>
         )}

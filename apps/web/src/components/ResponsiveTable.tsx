@@ -3,7 +3,7 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import { useState, type ReactNode } from 'react';
 import { Box, Button, Card, CardActionArea, Checkbox, MenuItem, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { EmptyState, ErrorAlert, Loading } from './common';
-import { t } from '../i18n';
+import { currentLocale, t } from '../i18n';
 
 /**
  * Dar ekran (MUI `sm` altı) tablosu: geniş ekranda sayfanın kendi tablosu aynen
@@ -136,7 +136,7 @@ export function CardSortControl<K extends string>(props: { options: { key: K; la
         variant="outlined"
         disabled={!props.value}
         onClick={() => props.value && props.onSort(props.value)}
-        aria-label={t('Sıralama yönü: {v}. Değiştir', { v: props.dir === 'asc' ? 'artan' : 'azalan' })}
+        aria-label={t('Sıralama yönü: {v}. Değiştir', { v: (props.dir === 'asc' ? t('Artan') : t('Azalan')).toLocaleLowerCase(currentLocale()) })}
         startIcon={props.dir === 'asc' ? <ArrowUpwardIcon fontSize="small" /> : <ArrowDownwardIcon fontSize="small" />}
       >
         {props.dir === 'asc' ? t('Artan') : t('Azalan')}

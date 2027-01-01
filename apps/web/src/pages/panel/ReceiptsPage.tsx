@@ -29,6 +29,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { CardSortControl, ResponsiveTable, useNarrowScreen } from '../../components/ResponsiveTable';
 import { StackedTable } from '../../components/table/StackedTable';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -189,13 +190,15 @@ export function ReceiptsPage() {
           <Tab key={t.value} value={t.value} label={t.value === 'supheli' && pending > 0 ? `${translate(t.label)} (${count(pending)})` : translate(t.label)} />
         ))}
       </Tabs>
-      {filters.tab === 'fisler' && <ReceiptTour />}
       {filters.tab === 'fisler' && (
-        <Stack direction="row" spacing={1} sx={{ mb: 2 }} aria-label={translate('Adisyon durumu')}>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
+          <Stack direction="row" spacing={1} aria-label={translate('Adisyon durumu')}>
           {(['ALL', 'OPEN', 'SALE'] as const).map((kind, i) => (
             <Button key={kind} size="small" aria-pressed={filters.kind === kind} variant={filters.kind === kind ? 'contained' : 'outlined'}
               onClick={() => update({ kind })}>{[translate('Tümü'), translate('Açık'), translate('Kapalı')][i]}</Button>
           ))}
+          </Stack>
+          <ReceiptTour />
         </Stack>
       )}
       {filters.tab === 'fisler' && <ReceiptList key={accountId} filters={filters} update={update} enabled={enabled} canManage={can(access.data, 'SALES_MANAGE')} />}
@@ -408,20 +411,59 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
     });
   const allPicked = selectable.length > 0 && selected.length === selectable.length;
   const togglePage = () => setPicked(allPicked ? new Set() : new Set(selectable));
+  // Telefonda dosya düğmeleri listenin önünü kapatmaz; açılınca fişler seçilebilir olur.
+  const phone = useNarrowScreen();
+  const [files, setFiles] = useState(false);
+  const canPick = (r: SaleListRow) => !exportDisabled && selectable.includes(r.id);
+  const closeFiles = () => {
+    setFiles(false);
+    setPicked(new Set());
+  };
   return (
     <Card sx={{ opacity: stale ? 0.6 : 1 }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} useFlexGap flexWrap="wrap" sx={{ px: 2, pt: 1.5 }}>
         <Typography variant="body2" color="text.secondary">
           {translate('{n} fiş · {bas} – {bit}, {sira}', { n: count(data.total), bas: fmtDate(data.period.from), bit: fmtDate(data.period.to), sira: order })}
         </Typography>
-        <Button sx={{ display: { lg: 'none' } }} onClick={() => onSort('closedAt')}>
+        {phone && (
+          <Button size="small" variant="outlined" aria-expanded={files} onClick={() => (files ? closeFiles() : setFiles(true))} sx={{ minHeight: 44 }}>
+            {files ? translate('Dosya seçeneklerini kapat') : translate('Dosya olarak indir')}
+          </Button>
+        )}
+        <Button sx={{ display: { xs: 'none', sm: 'inline-flex', lg: 'none' } }} onClick={() => onSort('closedAt')}>
           {translate('Kapanışa göre sırala')}{' '}{filters.sort === 'closedAt' && (filters.dir === 'asc' ? '↑' : '↓')}
         </Button>
-        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        {(!phone || files) && <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <EAdisyonButton key={exportPath} onMixedCurrency={markMixed} disabled={exportDisabled} rows={data.rows} selected={selected} onDone={() => setPicked(new Set())} />
           <ExportButtons onMixedCurrency={markMixed} path={exportPath} name="fisler" disabled={exportDisabled} />
-        </Stack>
+        </Stack>}
       </Stack>
+      <Box sx={{ px: { xs: 1, sm: 0 }, pt: { xs: 1.5, sm: 0 } }}>
+      <ResponsiveTable
+        label={translate('Fişler')}
+        rows={data.rows}
+        rowKey={(r) => r.id}
+        toolbar={<CardSortControl options={RECEIPT_SORTS.map((o) => ({ key: o.value, label: translate(o.label) }))} value={filters.sort} dir={filters.dir} onSort={onSort} />}
+        card={(r) => ({
+          label: translate('Fiş {no}', { no: receiptTitle(r) }),
+          title: [translate('Fiş {no}', { no: receiptTitle(r) }), receiptTableText(r)].filter(Boolean).join(' · '),
+          subtitle: [fmtDateTime(r.soldAt), r.branchName, r.staffName].filter(Boolean).join(' · '),
+          amount: fmtMoney(r.total, r.currency),
+          badge: receiptBadges(r).length > 0 ? <ReceiptBadges row={r} /> : undefined,
+          fields: [
+            r.discountTotal > 0 && { label: translate('İndirim'), value: discountText(r) },
+            paidDiffers(r) && { label: translate('Ödenen'), value: `${fmtMoney(r.paidTotal!, r.currency)} · ${translate('toplamdan farklı')}` },
+          ],
+          onOpen: () => onOpen(r.id),
+          select: files && canPick(r) ? { checked: picked.has(r.id), onChange: () => toggle(r.id), label: translate('Fiş {no} seç', { no: receiptTitle(r) }) } : undefined,
+        })}
+        footer={
+          <Stack direction="row" justifyContent="space-between" sx={{ px: 1.5, pt: 1.5, fontWeight: 600 }}>
+            <span>{translate('Toplam ({n} fiş)', { n: count(data.total) })}</span>
+            <span>{stale || mixed || data.sums.total === null ? '–' : fmtMoney(data.sums.total, data.currency)}</span>
+          </Stack>
+        }
+      >
       <StackedTable>
         <Table size="small" aria-label={translate('Fişler')}>
           <TableHead>
@@ -472,7 +514,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           </TableHead>
           <TableBody>
             {data.rows.map((r) => (
-              <ReceiptRow key={r.id} row={r} onOpen={onOpen} selectable={!exportDisabled && selectable.includes(r.id)} checked={picked.has(r.id)} onToggle={() => toggle(r.id)} />
+              <ReceiptRow key={r.id} row={r} onOpen={onOpen} selectable={canPick(r)} checked={picked.has(r.id)} onToggle={() => toggle(r.id)} />
             ))}
           </TableBody>
           <TableFooter>
@@ -500,6 +542,8 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           </TableFooter>
         </Table>
       </StackedTable>
+      </ResponsiveTable>
+      </Box>
       {mixed && <MixedCurrencyNotice currencies={data.currencies} />}
       {!stale && !mixed && hasOther && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
@@ -650,11 +694,26 @@ function openCloseText(r: SaleListRow): string | null {
   return r.openMinutes !== null && r.openMinutes !== undefined ? `${span} (${fmtDuration(r.openMinutes)})` : span;
 }
 
+// Açık adisyonda kısmi ödeme olağandır (POS-5); "toplamdan farklı" yalnız kapanmış fişte.
+const paidDiffers = (r: SaleListRow) => r.paidTotal !== null && r.status !== 'CANCELLED' && r.status !== 'OPEN' && r.paidTotal !== r.total;
+
+function discountText(r: SaleListRow): string {
+  const list = r.total + r.discountTotal;
+  return `${fmtMoney(r.discountTotal, r.currency)}${list > 0 ? ` (${fmtPct((r.discountTotal / list) * 100)})` : ''}`;
+}
+
+function ReceiptBadges({ row }: { row: SaleListRow }) {
+  return (
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+      {receiptBadges(row).map((b) => (
+        <StatusBadge key={b.key} status={b.status} label={translate(b.label)} />
+      ))}
+    </Stack>
+  );
+}
+
 function ReceiptRow({ row, onOpen, selectable, checked, onToggle }: { row: SaleListRow; onOpen(id: string): void; selectable: boolean; checked: boolean; onToggle(): void }) {
   const badges = receiptBadges(row);
-  // Açık adisyonda kısmi ödeme olağandır (POS-5); "toplamdan farklı" yalnız kapanmış fişte.
-  const paidDiffers = row.paidTotal !== null && row.status !== 'CANCELLED' && row.status !== 'OPEN' && row.paidTotal !== row.total;
-  const list = row.total + row.discountTotal;
   return (
     <TableRow hover selected={checked} onClick={() => onOpen(row.id)} sx={{ cursor: 'pointer' }}>
       <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
@@ -691,11 +750,11 @@ function ReceiptRow({ row, onOpen, selectable, checked, onToggle }: { row: SaleL
         {fmtMoney(row.total, row.currency)}
       </TableCell>
       <TableCell align="right" sx={{ ...SM, whiteSpace: 'nowrap', ...numeric }}>
-        {row.discountTotal > 0 ? `${fmtMoney(row.discountTotal, row.currency)}${list > 0 ? ` (${fmtPct((row.discountTotal / list) * 100)})` : ''}` : '–'}
+        {row.discountTotal > 0 ? discountText(row) : '–'}
       </TableCell>
       <TableCell align="right" sx={{ ...MD, whiteSpace: 'nowrap', ...numeric }}>
         {row.paidTotal === null ? '–' : fmtMoney(row.paidTotal, row.currency)}
-        {paidDiffers && (
+        {paidDiffers(row) && (
           <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
             {translate('toplamdan farklı')}
           </Box>
@@ -707,11 +766,7 @@ function ReceiptRow({ row, onOpen, selectable, checked, onToggle }: { row: SaleL
             {translate('Satış')}
           </Typography>
         ) : (
-          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-            {badges.map((b) => (
-              <StatusBadge key={b.key} status={b.status} label={translate(b.label)} />
-            ))}
-          </Stack>
+          <ReceiptBadges row={row} />
         )}
       </TableCell>
     </TableRow>

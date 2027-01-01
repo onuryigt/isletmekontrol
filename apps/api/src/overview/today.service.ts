@@ -35,6 +35,7 @@ import {
   breakOverMinutes,
   countSeverity,
   isMissingClockOut,
+  ATTENTION_DETAIL_LIMIT,
   limitAttention,
   MISSING_CLOCK_OUT_HOURS,
   MISSING_CLOCK_OUT_MAX_DAYS,
@@ -85,7 +86,7 @@ export class TodayService {
       ],
     }));
     const items = [...direct.items, ...(await this.countDiffs(access, q, now)), ...(await this.requests(access, q)), ...(await this.leaveRequests(access, q)), ...(await this.extras.items(access, q, now))];
-    return { asOf: now.toISOString(), presence: direct.presence, attentionDetail: !!q.detail, attention: limitAttention(items) };
+    return { asOf: now.toISOString(), presence: direct.presence, attentionDetail: !!q.detail, attention: limitAttention(items, q.detail ? ATTENTION_DETAIL_LIMIT : undefined) };
   }
 
   /** Şu an içeride (çıkışı unutulmuş eski kayıtlar sayılmaz) ve bunların kaçı molada. */

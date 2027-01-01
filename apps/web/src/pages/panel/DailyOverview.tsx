@@ -107,7 +107,7 @@ function SalesHero({ o, dayLabel, branchId, picked }: { o: Overview; dayLabel: s
           </Typography>
           <Stack direction="row" spacing={0.75} alignItems="baseline" sx={{ mt: 0.75, fontSize: 13 }}>
             {weekPct !== null && (
-              <Box component="span" sx={{ color: weekPct >= 0 ? ds.good : ds.crit, fontWeight: 600 }}>
+              <Box component="span" sx={{ color: weekPct >= 0 ? ds.good : ds.crit, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
                 {fmtChange(weekPct)}
               </Box>
             )}
@@ -451,7 +451,7 @@ export function DailyOverview() {
               </Grid>
             )}
             {tiles.map((t) => (
-              <Grid key={t.key} size={{ xs: 12, sm: 6, md: 12 / Math.min(4, tiles.length) }}>
+              <Grid key={t.key} size={{ xs: tiles.length > 1 ? 6 : 12, md: 12 / Math.min(4, tiles.length) }}>
                 {t.node}
               </Grid>
             ))}

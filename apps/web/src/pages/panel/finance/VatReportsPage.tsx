@@ -83,7 +83,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                   title: row.partyName,
                   subtitle: [row.taxId ? translate('VKN {no}', { no: row.taxId }) : null, `${translate('{n} fatura', { n: row.invoiceCount })}${row.returnCount ? ` (+${translate('{n} iade', { n: row.returnCount })})` : ''}`].filter(Boolean).join(' · '),
                   amount: fmtMoney(row.vat),
-                  amountLabel: 'KDV',
+                  amountLabel: translate('KDV'),
                   fields: [
                     { label: translate('Matrah'), value: fmtMoney(row.base) },
                     !!row.withheld && { label: translate('Tevkif edilen KDV'), value: fmtMoney(row.withheld) },

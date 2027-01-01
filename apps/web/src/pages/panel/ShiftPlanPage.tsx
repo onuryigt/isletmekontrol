@@ -40,6 +40,7 @@ import type { BranchAvailability, Shift, StaffPerson } from '../../api/types';
 import { AvailabilityConfirmDialog } from '../../components/AvailabilityConfirm';
 import { ShiftAlternatives, ShiftIssueBox, ShiftWarningDialog } from '../../components/ShiftIssues';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { useNarrowScreen } from '../../components/ResponsiveTable';
 import { dsOf } from '../../design/ds';
 import { availabilityConflict, availabilityWarning, isWholeDay, slotText } from '../../lib/availability';
 import { addDays, dayKey, fmtDay, fmtMoney, fmtPct, shiftTimes, startOfWeek, timeOf, fmtNumber } from '../../lib/format';
@@ -71,6 +72,7 @@ import { OffDayBadge, ShiftCellLeaveMenu } from './leave/ShiftCellLeaveMenu';
 import { DraftBar, DraftBlock, DraftDialog, type DraftEditing, useShiftDrafts } from './ShiftDrafts';
 import { FixedShiftDrift } from './person/FixedShiftDrift';
 import { PlanViewSwitch, type PlanViewState, ShiftCalendarPage, usePlanView } from './ShiftCalendarViews';
+import { PhoneDayPlan } from './PhoneDayPlan';
 import { LaborTarget } from './LaborTarget';
 import { ShiftDocumentGaps } from './ShiftDocumentGaps';
 import { SolePeople } from './SolePeople';
@@ -180,6 +182,8 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
   const [savingWeek, setSavingWeek] = useState(false);
   // Hazır vardiya şeridi (56. aşama): seçiliyken hücredeki + doğrudan ekler.
   const [armed, setArmed] = useState<QuickShift | null>(null);
+  const phone = useNarrowScreen();
+  const [tools, setTools] = useState(false);
   // Taslak plan: açıkken hücredeki + taslak ekler; "Tümünü onayla" yayınlar.
   const [draftMode, setDraftMode] = useState(false);
   const [draftEditing, setDraftEditing] = useState<DraftEditing | null>(null);
@@ -244,6 +248,161 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
       .filter((s) => s.membershipId === membershipId)
       .reduce((sum, s) => sum + (new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 3_600_000, 0);
 
+  // Geniş ekranda plan üstünde, telefonda plan altında duran parçalar; telefonda araçlar tek düğmenin arkasındadır.
+  const planTools = (
+    <>
+      {canManage && (
+        <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label={translate('Müsaitliği göster')} />
+      )}
+      {canManage && branchId && (
+        <FormControlLabel
+          sx={{ '@media print': { display: 'none' } }}
+          control={<Switch checked={quickEntry} onChange={(e) => setQuickEntry(e.target.checked)} />}
+          label={translate('Klavyeyle saat yaz')}
+        />
+      )}
+      {canManage && branchId && (
+        <Stack direction="row" spacing={1} sx={{ ml: { sm: 'auto' }, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
+          <SuggestPlanButton branchId={branchId} weekStart={weekStart} onApplied={setLeaveNotice} />
+          <Button variant="outlined" startIcon={<ViewWeekIcon />} onClick={() => setApplying({})}>
+            {translate('Şablondan oluştur')}
+          </Button>
+          <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => setApplying({ copyFrom: dayKey(addDays(week, -7)) })}>
+            {translate('Geçen haftayı kopyala')}
+          </Button>
+          <Button onClick={() => setSavingWeek(true)} disabled={!shifts.data?.length}>
+            {translate('Haftayı şablon yap')}
+          </Button>
+        </Stack>
+      )}
+    </>
+  );
+  const fileTools = (
+    <>
+      {branchId && (
+        <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
+          {(shifts.data?.length ?? 0) > 0 && (
+            <>
+              <Button size="small" startIcon={<DownloadIcon />} onClick={() => downloadShiftsCsv(shifts.data!, people, weekStart, branchName, sum)}>
+                {translate('Listeyi indir')}
+              </Button>
+              <Button size="small" startIcon={<PrintIcon />} onClick={() => window.print()}>
+                {translate('Yazdır')}
+              </Button>
+            </>
+          )}
+          <ShiftListMenu week={week} branchId={branchId} />
+        </Stack>
+      )}
+    </>
+  );
+  const draftTools = (
+    <>
+      {canManage && branchId && (
+        <DraftBar branchId={branchId} week={week} drafts={draftList} error={drafts.error} draftMode={draftMode} onDraftMode={setDraftMode} />
+      )}
+      {canManage && branchId && <QuickShiftStrip businessId={businessId} armed={armed} onArm={setArmed} />}
+    </>
+  );
+  const notes = (
+    <>
+      {canManage && staff.data && shifts.data && (
+        <NoPlanNotice names={(staff.data ?? []).filter((p) => !shifts.data!.some((s) => s.membershipId === p.membershipId)).map((p) => p.fullName)} />
+      )}
+      {sum && <WeekTiles summary={sum} />}
+      {sum && canManage && <LaborTarget summary={sum} />}
+      {sum && <WeekAlerts summary={sum} />}
+      {branchId && <StaffingGapsAlert branchId={branchId} weekStart={weekStart} enabled={canManage} />}
+      {branchId && can(access, 'PERSONNEL_VIEW') && <ShiftDocumentGaps key={`${branchId}-${weekStart}`} branchId={branchId} weekStart={weekStart} />}
+      {canManage && branchId && <SolePeople key={`yedek-${branchId}`} branchId={branchId} />}
+      {canManage && branchId && can(access, 'ATTENDANCE_VIEW') && <FixedShiftDrift key={branchId} branchId={branchId} />}
+    </>
+  );
+  const availabilityNote = (
+    <>
+      {canManage && (availability.data?.people.length ?? 0) > 0 && !availability.data!.people.some((p) => p.hasWeekly) && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {translate('Bu şubede henüz kimse haftalık müsaitliğini girmedi. Personel telefonundaki "Müsaitliğim" ekranından girebilir.')}
+        </Typography>
+      )}
+    </>
+  );
+
+  const dayCell = (p: (typeof people)[number], d: Date, rowIndex: number, colIndex: number, inRow = false) => (
+    <Stack spacing={0.5} alignItems="center" {...(inRow && { direction: 'row', flexWrap: 'wrap', useFlexGap: true })}>
+      {(() => {
+        const leave = leaveOn(sum, p.membershipId, dayKey(d));
+        const off = offDayOn(sum, p.membershipId, dayKey(d));
+        return (
+          <>
+            {leave ? <LeaveBadge leave={leave} /> : off ? <OffDayBadge off={off} /> : null}
+            {canManage && sum && (
+              <ShiftCellLeaveMenu
+                membershipId={p.membershipId}
+                personName={p.fullName}
+                day={dayKey(d)}
+                leave={leave}
+                off={off}
+                canAssign={canAssignLeave}
+                canMark
+                onDone={setLeaveNotice}
+              />
+            )}
+          </>
+        );
+      })()}
+      {canManage && showAvailability && availability.data && (!inRow || !!availabilityOf(p.membershipId, dayKey(d))?.slots.length) && <AvailabilityCell day={availabilityOf(p.membershipId, dayKey(d))} />}
+      {cell(p.membershipId, d).map((s) => {
+        const warn = availabilityWarning(s.availability);
+        return (
+          <Tooltip key={s.id} title={[warn, s.note, openShiftIds.has(s.id) ? translate('Bu vardiya için açık talep var') : null].filter(Boolean).join(' · ')}>
+            <span>
+              <ShiftBlock
+                tone={warn ? 'crit' : openShiftIds.has(s.id) ? 'warn' : 'plain'}
+                shift={s}
+                onClick={canManage ? () => setEditing({ shift: s, day: dayKey(new Date(s.startsAt)), membershipId: s.membershipId }) : undefined}
+              />
+            </span>
+          </Tooltip>
+        );
+      })}
+      {canManage &&
+        draftList
+          .filter((x) => x.membershipId === p.membershipId && dayKey(new Date(x.startsAt)) === dayKey(d))
+          .map((x) => <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: x.membershipId ?? '' })} />)}
+      {canManage && quickEntry && (
+        <QuickHoursInput
+          label={translate('{fullName} {fmtDay} saat yaz', { fullName: p.fullName, fmtDay: fmtDay(d) })}
+          branchId={branchId}
+          membershipId={p.membershipId}
+          day={dayKey(d)}
+          row={rowIndex}
+          col={colIndex}
+          onNeedsDialog={(start, end) => setEditing({ day: dayKey(d), membershipId: p.membershipId, start, end })}
+        />
+      )}
+      {canManage && (
+        <IconButton
+          size="small"
+          aria-label={
+            draftMode ? translate('{fullName} {fmtDay} taslak ekle', { fullName: p.fullName, fmtDay: fmtDay(d) }) : armed ? translate('{fullName} {fmtDay} {name} ekle', { fullName: p.fullName, fmtDay: fmtDay(d), name: armed.name }) : translate('{fullName} {fmtDay} vardiya ekle', { fullName: p.fullName, fmtDay: fmtDay(d) })
+          }
+          disabled={quick.busy}
+          onClick={() =>
+            draftMode
+              ? setDraftEditing({ day: dayKey(d), membershipId: p.membershipId })
+              : armed
+                ? quick.assign(armed, dayKey(d), p.membershipId)
+                : setEditing({ day: dayKey(d), membershipId: p.membershipId })
+          }
+          sx={{ opacity: 0.5, '&:hover': { opacity: 1 } }}
+        >
+          <AddIcon fontSize="small" />
+        </IconButton>
+      )}
+    </Stack>
+  );
+
   return (
     <>
       <PageHeader title={translate('Vardiya planı')} subtitle={translate('Haftalık çalışma saatleri. Personel kendi vardiyasını telefonundan görür.')} />
@@ -263,75 +422,31 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
           <IconButton aria-label={translate('Sonraki hafta')} onClick={() => setWeek(addDays(week, 7))}>
             <ChevronRightIcon />
           </IconButton>
-          <Button size="small" onClick={() => setWeek(startOfWeek(new Date()))}>
+          <Button size="small" sx={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => setWeek(startOfWeek(new Date()))}>
             {translate('Bu hafta')}
           </Button>
         </Stack>
         <PlanViewSwitch value="hafta" onChange={(v) => plan.go(v, days.some((d) => dayKey(d) === todayKey) ? new Date() : week)} />
-        {canManage && (
-          <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label={translate('Müsaitliği göster')} />
+        {phone && branchId && (
+          <Button variant="outlined" aria-expanded={tools} onClick={() => setTools((v) => !v)} sx={{ minHeight: 44 }}>
+            {tools ? translate('Plan araçlarını kapat') : translate('Plan araçları')}
+          </Button>
         )}
-        {canManage && branchId && (
-          <FormControlLabel
-            sx={{ '@media print': { display: 'none' } }}
-            control={<Switch checked={quickEntry} onChange={(e) => setQuickEntry(e.target.checked)} />}
-            label={translate('Klavyeyle saat yaz')}
-          />
-        )}
-        {canManage && branchId && (
-          <Stack direction="row" spacing={1} sx={{ ml: { sm: 'auto' }, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
-            <SuggestPlanButton branchId={branchId} weekStart={weekStart} onApplied={setLeaveNotice} />
-            <Button variant="outlined" startIcon={<ViewWeekIcon />} onClick={() => setApplying({})}>
-              {translate('Şablondan oluştur')}
-            </Button>
-            <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => setApplying({ copyFrom: dayKey(addDays(week, -7)) })}>
-              {translate('Geçen haftayı kopyala')}
-            </Button>
-            <Button onClick={() => setSavingWeek(true)} disabled={!shifts.data?.length}>
-              {translate('Haftayı şablon yap')}
-            </Button>
-          </Stack>
-        )}
+        {(!phone || tools) && planTools}
       </Stack>
-      {branchId && (
-        <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
-          {(shifts.data?.length ?? 0) > 0 && (
-            <>
-              <Button size="small" startIcon={<DownloadIcon />} onClick={() => downloadShiftsCsv(shifts.data!, people, weekStart, branchName, sum)}>
-                {translate('Listeyi indir')}
-              </Button>
-              <Button size="small" startIcon={<PrintIcon />} onClick={() => window.print()}>
-                {translate('Yazdır')}
-              </Button>
-            </>
-          )}
-          <ShiftListMenu week={week} branchId={branchId} />
-        </Stack>
-      )}
+      {(!phone || tools) && fileTools}
       {quickEntry && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2, '@media print': { display: 'none' } }}>
           {translate('Hücredeki kutuya saat aralığını yazıp Enter\'a basın (örnek: 09-17 ya da 09:30-18:00). Yukarı ve aşağı oklar satır değiştirir, Esc kutuyu temizler.')}
         </Typography>
       )}
-      {canManage && branchId && (
-        <DraftBar branchId={branchId} week={week} drafts={draftList} error={drafts.error} draftMode={draftMode} onDraftMode={setDraftMode} />
-      )}
-      {canManage && branchId && <QuickShiftStrip businessId={businessId} armed={armed} onArm={setArmed} />}
+      {(!phone || tools || draftMode || armed || draftList.length > 0) && draftTools}
       {quick.problem && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={quick.clear}>
           {quick.problem}
         </Alert>
       )}
-      {canManage && staff.data && shifts.data && (
-        <NoPlanNotice names={(staff.data ?? []).filter((p) => !shifts.data!.some((s) => s.membershipId === p.membershipId)).map((p) => p.fullName)} />
-      )}
-      {sum && <WeekTiles summary={sum} />}
-      {sum && canManage && <LaborTarget summary={sum} />}
-      {sum && <WeekAlerts summary={sum} />}
-      {branchId && <StaffingGapsAlert branchId={branchId} weekStart={weekStart} enabled={canManage} />}
-      {branchId && can(access, 'PERSONNEL_VIEW') && <ShiftDocumentGaps key={`${branchId}-${weekStart}`} branchId={branchId} weekStart={weekStart} />}
-      {canManage && branchId && <SolePeople key={`yedek-${branchId}`} branchId={branchId} />}
-      {canManage && branchId && can(access, 'ATTENDANCE_VIEW') && <FixedShiftDrift key={branchId} branchId={branchId} />}
+      {!phone && notes}
       {leaveNotice && (
         <Alert severity="info" sx={{ mb: 2 }} onClose={() => setLeaveNotice(null)}>
           {leaveNotice}
@@ -351,17 +466,38 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
         </Alert>
       )}
       <ErrorAlert error={branches.error ?? shifts.error ?? staff.error} />
-      {canManage && (availability.data?.people.length ?? 0) > 0 && !availability.data!.people.some((p) => p.hasWeekly) && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {translate('Bu şubede henüz kimse haftalık müsaitliğini girmedi. Personel telefonundaki "Müsaitliğim" ekranından girebilir.')}
-        </Typography>
-      )}
+      {!phone && availabilityNote}
       {branches.isPending || (branchId && shifts.isPending) ? (
         <Loading />
       ) : !branchId ? (
         <EmptyState title={translate('Şube yok')} text={translate('Vardiya planlamak için önce bir şube ekleyin.')} />
       ) : people.length === 0 ? (
         <EmptyState title={translate('Bu şubede kimse yok')} text={translate('Kişiler sayfasından şubeye personel davet edin.')} />
+      ) : phone ? (
+        <PhoneDayPlan
+          days={days}
+          people={people}
+          shiftsOn={(p, d) => cell(p.membershipId, d)}
+          sub={(p) => (
+            <>
+              {p.roleName ? `${p.roleName} · ` : ''}
+              <PersonHours hours={totalHours(p.membershipId)} person={personSummary(p.membershipId)} limitMinutes={personSummary(p.membershipId)?.limitMinutes ?? sum?.weeklyLimitMinutes ?? null} />
+            </>
+          )}
+          actions={(p, d, row) => dayCell(p, d, row, 0, true)}
+          total={(d) => {
+            const t = dayTotals(d);
+            const x = daySummary(d);
+            return [
+              t.count ? translate('{people} kişi · {fmtHours}', { people: t.people, fmtHours: fmtHours(t.hours) }) : translate('Bu gün vardiya yok'),
+              sum?.costVisible && x?.plannedCost ? translate('maliyet {tutar}', { tutar: fmtMoney(x.plannedCost) }) : null,
+              sum?.salesVisible && x?.expectedNet != null ? translate('beklenen ciro {tutar}', { tutar: fmtMoney(x.expectedNet) }) : null,
+            ].filter(Boolean).join(' · ');
+          }}
+          unassigned={(d) => canManage ? unassignedDrafts.filter((x) => dayKey(new Date(x.startsAt)) === dayKey(d)).map((x) => (
+            <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: '' })} />
+          )) : []}
+        />
       ) : (
         <TableContainer component={Card}>
           <Table size="small" aria-label={translate('Haftalık vardiya planı')}>
@@ -399,78 +535,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
                   </TableCell>
                   {days.map((d, colIndex) => (
                     <TableCell key={d.toISOString()} align="center" sx={(t) => ({ verticalAlign: 'top', bgcolor: dayKey(d) === todayKey ? dsOf(t).surface2 : undefined })}>
-                      <Stack spacing={0.5} alignItems="center">
-                        {(() => {
-                          const leave = leaveOn(sum, p.membershipId, dayKey(d));
-                          const off = offDayOn(sum, p.membershipId, dayKey(d));
-                          return (
-                            <>
-                              {leave ? <LeaveBadge leave={leave} /> : off ? <OffDayBadge off={off} /> : null}
-                              {canManage && sum && (
-                                <ShiftCellLeaveMenu
-                                  membershipId={p.membershipId}
-                                  personName={p.fullName}
-                                  day={dayKey(d)}
-                                  leave={leave}
-                                  off={off}
-                                  canAssign={canAssignLeave}
-                                  canMark
-                                  onDone={setLeaveNotice}
-                                />
-                              )}
-                            </>
-                          );
-                        })()}
-                        {canManage && showAvailability && availability.data && <AvailabilityCell day={availabilityOf(p.membershipId, dayKey(d))} />}
-                        {cell(p.membershipId, d).map((s) => {
-                          const warn = availabilityWarning(s.availability);
-                          return (
-                            <Tooltip key={s.id} title={[warn, s.note, openShiftIds.has(s.id) ? translate('Bu vardiya için açık talep var') : null].filter(Boolean).join(' · ')}>
-                              <span>
-                                <ShiftBlock
-                                  tone={warn ? 'crit' : openShiftIds.has(s.id) ? 'warn' : 'plain'}
-                                  shift={s}
-                                  onClick={canManage ? () => setEditing({ shift: s, day: dayKey(new Date(s.startsAt)), membershipId: s.membershipId }) : undefined}
-                                />
-                              </span>
-                            </Tooltip>
-                          );
-                        })}
-                        {canManage &&
-                          draftList
-                            .filter((x) => x.membershipId === p.membershipId && dayKey(new Date(x.startsAt)) === dayKey(d))
-                            .map((x) => <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: x.membershipId ?? '' })} />)}
-                        {canManage && quickEntry && (
-                          <QuickHoursInput
-                            label={translate('{fullName} {fmtDay} saat yaz', { fullName: p.fullName, fmtDay: fmtDay(d) })}
-                            branchId={branchId}
-                            membershipId={p.membershipId}
-                            day={dayKey(d)}
-                            row={rowIndex}
-                            col={colIndex}
-                            onNeedsDialog={(start, end) => setEditing({ day: dayKey(d), membershipId: p.membershipId, start, end })}
-                          />
-                        )}
-                        {canManage && (
-                          <IconButton
-                            size="small"
-                            aria-label={
-                              draftMode ? translate('{fullName} {fmtDay} taslak ekle', { fullName: p.fullName, fmtDay: fmtDay(d) }) : armed ? translate('{fullName} {fmtDay} {name} ekle', { fullName: p.fullName, fmtDay: fmtDay(d), name: armed.name }) : translate('{fullName} {fmtDay} vardiya ekle', { fullName: p.fullName, fmtDay: fmtDay(d) })
-                            }
-                            disabled={quick.busy}
-                            onClick={() =>
-                              draftMode
-                                ? setDraftEditing({ day: dayKey(d), membershipId: p.membershipId })
-                                : armed
-                                  ? quick.assign(armed, dayKey(d), p.membershipId)
-                                  : setEditing({ day: dayKey(d), membershipId: p.membershipId })
-                            }
-                            sx={{ opacity: 0.5, '&:hover': { opacity: 1 } }}
-                          >
-                            <AddIcon fontSize="small" />
-                          </IconButton>
-                        )}
-                      </Stack>
+                      {dayCell(p, d, rowIndex, colIndex)}
                     </TableCell>
                   ))}
                 </TableRow>
@@ -546,6 +611,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
           </Table>
         </TableContainer>
       )}
+      {phone && <Box sx={{ mt: 2 }}>{notes}{availabilityNote}</Box>}
       {sum && people.length > 0 && (
         <Box sx={{ mt: 3, '@media print': { display: 'none' } }}>
           <CoveragePanel summary={sum} initialDay={todayKey} today={todayKey} />

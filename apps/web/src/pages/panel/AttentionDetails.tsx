@@ -49,7 +49,7 @@ export function AttentionDetails({ item }: { item: AttentionItem }) {
   if (!shown) return null;
   return (
     <>
-      <Button size="small" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)} sx={{ display: 'block', ml: -1 }}>
+      <Button size="small" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)} sx={{ px: 0, minWidth: 0, minHeight: { xs: 44, md: 32 } }}>
         {open ? t('Ayrıntıyı gizle') : receipts.length ? t('Fişleri göster ({n})', { n: total }) : t('Satırları göster ({n})', { n: total })}
       </Button>
       <Box id={id} hidden={!open}>

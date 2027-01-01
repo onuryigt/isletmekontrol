@@ -89,7 +89,7 @@ export function BillsTab() {
           title: b.branchName,
           subtitle: `${fmtDate(b.periodStart)} – ${fmtDate(b.periodEnd)}${b.number ? ` · ${b.number}` : ''}`,
           amount: fmtMoney(b.grandTotal),
-          amountLabel: 'KDV dahil',
+          amountLabel: t('KDV dahil'),
           badge: <StatusChip b={b} />,
           fields: [
             { label: t('Net ciro'), value: fmtMoney(b.netRevenue) },

@@ -21,6 +21,7 @@ import { saveBlob } from '../../lib/download';
 import { ACCOUNT_ID, branch, BRANCH_ID, business, BUSINESS_ID, type FakeRequest, gate, mixedCurrency, ownerAccess, reply, type Route, signedInRoutes } from '../../test/fakeApi';
 import { fmtDateTime } from '../../lib/format';
 import { renderApp } from '../../test/render';
+import { telefonGenisligi } from '../../test/telefon';
 import { navFor } from './PanelLayout';
 
 vi.mock('../../lib/download', () => ({ saveBlob: vi.fn() }));
@@ -335,6 +336,31 @@ describe('fişler sekmesi', () => {
     await waitFor(() => expect(api.find('GET', '/sales/receipts/export')).toHaveLength(1));
     const q = api.find('GET', '/sales/receipts/export')[0].query;
     expect([q.get('sort'), q.get('dir'), q.get('format'), q.get('limit')]).toEqual(['table', 'asc', 'xlsx', null]);
+  });
+
+  describe('telefonda', () => {
+    telefonGenisligi();
+
+    it('fişler kart olur; dosya düğmeleri istenince çıkar ve seçim kutularını açar', async () => {
+      renderApp('/panel/fisler', { ...signedIn, routes: routes() });
+      const list = await screen.findByRole('list', { name: 'Fişler' });
+      const card = within(list).getByRole('listitem', { name: 'Fiş K-1044' });
+      expect(card).toHaveTextContent('₺100,00 (%25)');
+      expect(within(card).getByText('Yüksek indirim')).toBeInTheDocument();
+      expect(screen.getByText('Toplam (3 fiş)').parentElement).toHaveTextContent('₺870,00');
+      expect(screen.queryByRole('button', { name: /e-Adisyon XML/ })).toBeNull();
+      expect(within(list).queryByRole('checkbox')).toBeNull();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Dosya olarak indir' }));
+      await userEvent.click(within(list).getByRole('checkbox', { name: 'Fiş 1042 seç' }));
+      expect(within(list).queryByRole('checkbox', { name: 'Fiş 1043 seç' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Seçilenleri e-Adisyon XML olarak indir (1)' })).toBeEnabled();
+      await userEvent.click(screen.getByRole('button', { name: 'Dosya seçeneklerini kapat' }));
+      expect(within(list).queryByRole('checkbox')).toBeNull();
+
+      await userEvent.click(within(list).getByRole('button', { name: 'Fiş 1042: ayrıntıyı aç' }));
+      await waitFor(() => expect(searchOf().get('fis')).not.toBeNull());
+    });
   });
 
   it('k4-muhasebe A1: kapalı adisyon satırı seçilir, seçilenler e-Adisyon olarak istenir; sayfadakilerin hepsi seçeneği durur', async () => {
