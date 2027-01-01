@@ -9,7 +9,7 @@ import { Access } from '../access/access';
 import { addDays, recordedClock, recordedDayShift, roundTheClock, zonedInstant } from '../common/clock';
 import { PrismaService } from '../db/prisma.service';
 import { isoWeekday } from './availability';
-import { edgePeople, type JobDays, MIN_DAYS, solePerson } from './sole-person';
+import { edgePeople, type JobDays, MIN_DAYS, solePerson, TOGETHER_MINUTES } from './sole-person';
 
 const WEEKS = 8;
 /** Yaklaşan izin için bakılan gün. */
@@ -18,8 +18,8 @@ const AHEAD = 30;
 const MIN_PEOPLE = 3;
 /** Vardiyası olanların en az bu kadarı giriş çıkış yapıyorsa açan ve kapatan oradan okunur; yoksa plandan. */
 const RECORDED = 0.7;
-/** İzinde yerine yazılan kişi, olağan açılış ya da kapanıştan en çok bu kadar dakika ayrı olabilir. */
-const STAND_IN = 60;
+/** Girişi olmayan kişi plandaki günlerin bu kadarından fazlasında açıyor ya da kapatıyorsa girişler onu göstermez. */
+const HIDDEN = 0.1;
 
 type Mark = { membershipId: string; at: number };
 
@@ -79,8 +79,13 @@ export class SolePersonService {
         // Giriş çıkış tutmayan ya da yalnız birkaç kişinin tuttuğu şubede plan sayılır.
         const signing = new Set(records.map((r) => r.membershipId));
         const planned = [...new Set(shifts.map((s) => s.membershipId))];
-        const plan = real.open.size >= MIN_DAYS && planned.filter((p) => signing.has(p)).length >= planned.length * RECORDED ? real : marks(shifts.map((s) => ({ membershipId: s.membershipId, at: s.startsAt, end: s.endsAt })));
-        jobs.push({ kind: 'OPEN', stationId: null, days: plan.open }, { kind: 'CLOSE', stationId: null, days: plan.close });
+        const plan = marks(shifts.map((s) => ({ membershipId: s.membershipId, at: s.startsAt, end: s.endsAt })));
+        const signed = real.open.size >= MIN_DAYS && planned.filter((p) => signing.has(p)).length >= planned.length * RECORDED;
+        const pick = (edge: 'open' | 'close') => {
+          const hidden = [...plan[edge].values()].filter((who) => [...who].some((p) => !signing.has(p))).length;
+          return signed && hidden <= plan[edge].size * HIDDEN ? real[edge] : plan[edge];
+        };
+        jobs.push({ kind: 'OPEN', stationId: null, days: pick('open') }, { kind: 'CLOSE', stationId: null, days: pick('close') });
       }
 
       const found = jobs.flatMap((j) => {
@@ -101,26 +106,30 @@ export class SolePersonService {
       /** İş gününün başından dakika. */
       const minute = (at: Date, day: string) => (at.getTime() - zonedInstant(day, shift, tz).getTime()) / 60_000;
       const edge = (kind: 'OPEN' | 'CLOSE', list: { startsAt: Date; endsAt: Date }[], day: string) => (kind === 'OPEN' ? Math.min(...list.map((s) => minute(s.startsAt, day))) : Math.max(...list.map((s) => minute(s.endsAt, day))));
+      /** Kişinin olağan açma ya da kapatma dakikası: bölünmüş vardiyada günün ilk başı ve son sonu; haftanın aynı günü biliniyorsa o günkü. */
       const usual = (kind: 'OPEN' | 'CLOSE', membershipId: string) => {
-        const own = shifts.filter((s) => s.membershipId === membershipId).map((s) => edge(kind, [s], dayOf(s.startsAt))).sort((a, b) => a - b);
-        const signed = records.flatMap((r) => {
-          const at = kind === 'OPEN' ? r.clockInAt : r.clockOutMissing ? null : r.clockOutAt;
-          return r.membershipId === membershipId && at ? [minute(at, dayOf(r.clockInAt))] : [];
-        }).sort((a, b) => a - b);
-        const list = own.length ? own : signed;
-        return list[list.length >> 1];
+        const spans = shifts.filter((s) => s.membershipId === membershipId);
+        const own = spans.length ? spans : records.flatMap((r) => (r.membershipId !== membershipId || (kind === 'CLOSE' && (r.clockOutMissing || !r.clockOutAt)) ? [] : [{ startsAt: r.clockInAt, endsAt: r.clockOutAt ?? r.clockInAt }]));
+        const days = new Map<string, typeof own>();
+        for (const s of own) (days.get(dayOf(s.startsAt)) ?? days.set(dayOf(s.startsAt), []).get(dayOf(s.startsAt))!).push(s);
+        const at = [...days].map(([day, list]) => ({ weekday: isoWeekday(day), minute: edge(kind, list, day) })).sort((a, b) => a.minute - b.minute);
+        return (day: string) => {
+          const same = at.filter((x) => x.weekday === isoWeekday(day));
+          const list = same.length ? same : at;
+          return list[list.length >> 1]?.minute ?? 0;
+        };
       };
       const covered = (f: (typeof found)[number], membershipId: string, leave: { from: string; to: string }) => {
         const weekdays = new Set([...f.days.keys()].map(isoWeekday));
-        const usualAt = f.kind === 'STATION' ? 0 : usual(f.kind, membershipId);
+        const usualAt = f.kind === 'STATION' ? null : usual(f.kind, membershipId);
         let asked = 0;
         for (let day = leave.from > today ? leave.from : today; day <= leave.to && day <= until; day = addDays(day, 1)) {
           if (!weekdays.has(isoWeekday(day))) continue;
           asked += 1;
           const others = ahead.filter((s) => s.membershipId !== membershipId && dayOf(s.startsAt) === day && (f.kind !== 'STATION' || s.stationId === f.stationId));
           if (!others.length) return false;
-          if (f.kind === 'OPEN' && edge('OPEN', others, day) > usualAt + STAND_IN) return false;
-          if (f.kind === 'CLOSE' && edge('CLOSE', others, day) < usualAt - STAND_IN) return false;
+          if (f.kind === 'OPEN' && edge('OPEN', others, day) > usualAt!(day) + TOGETHER_MINUTES) return false;
+          if (f.kind === 'CLOSE' && edge('CLOSE', others, day) < usualAt!(day) - TOGETHER_MINUTES) return false;
         }
         return asked > 0;
       };

@@ -47,6 +47,10 @@ describe('masalar misafire uyuyor mu', () => {
     for (const also of [true, false]) expect(tableFit(ten, [...big(also), ...seen])).toMatchObject({ status: 'OK', fullDays: 11 });
     // Rezervasyonla ayrılan masa planda hiç adisyon görmese de salondadır; boşaldığında dolu sayılmaz.
     expect(tableFit(ten, big(true))).toMatchObject({ status: 'OK', fullDays: 10, sizes: [{ tables: 10 }] });
+    // İki kişilik masadaki üç kişi de sandalye ekler.
+    const twos = tables([20, 2]);
+    const three = [...evenings(twos, 10, (i) => (i < 10 ? 3 : 2)).filter((t) => Number(t.table.slice(2)) < 14), ...evenings(twos, 1, () => 2).map((t) => ({ ...t, day: day(30) }))];
+    expect(tableFit(twos, three)).toMatchObject({ status: 'NOT_FULL', fullDays: 1 });
     // Beş kişi dörtlük masaya sandalye ekler, masa çekmez.
     const five = evenings(ten, 10, (i) => (i < 2 ? 5 : 2 + (i % 2))).filter((t) => !['0-8', '0-9'].includes(t.table));
     expect(tableFit(ten, [...five, ...seen])).toMatchObject({ status: 'NOT_FULL', fullDays: 1 });

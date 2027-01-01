@@ -129,14 +129,15 @@ function jumpAt(s: BillFact[], days: number[], i: number): BillJump | null {
   const near = days.flatMap((d, k) => (k < i && Math.abs(days[i] - 365 - d) <= SEASON_SHIFT ? [k] : []));
   const season = Math.max(0, ...near.map((k) => ratioAt(s, k, MIN_PRIOR_LAST_YEAR) ?? 0));
   // Mevsimle değişen giderde bir önceki kayıt, olağandan daha iyi ölçüdür.
+  const closest = [...near].sort((a, b) => Math.abs(days[i] - 365 - days[a]) - Math.abs(days[i] - 365 - days[b]))[0];
   const lastYearTop = Math.max(0, ...near.map((k) => s[k].amount));
   const zero = bill.amount > lastYearTop * ZERO_OVER_YEAR && [ratio, bill.amount / s[i - 1].amount].some((r) => [10, 100].some((z) => r >= z * 0.75 && r <= z * 1.35));
-  if (bill.amount <= lastYearTop * (season ? SEASON_SLACK : YEAR_RISE)) return null;
+  // Geçen yılın olağanı yalnız bir mevsimin kayıtlarından çıkmışsa oranı küçük kalır: yeni işletmede de bir yılın zammı düşülür.
+  if (bill.amount <= lastYearTop * (closest >= PRIOR ? SEASON_SLACK : YEAR_RISE)) return null;
   if (!zero && ratio <= season * SEASON_SLACK) return null;
   // Geçen yıl bilinmiyorsa adım adım yükselen gider (kışa girerken doğal gaz) mevsimden sayılır.
   const last = s[i - 1].amount;
   if (!zero && !season && bill.amount <= last * Math.max(OVER_USUAL, (last / s[i - 2].amount) * OVER_MAX) && last > usual * OVER_MAX && last <= usual * 5) return null;
-  const closest = near.sort((a, b) => Math.abs(days[i] - 365 - days[a]) - Math.abs(days[i] - 365 - days[b]))[0];
   const reason: JumpReason = zero ? 'ZERO' : gapDays >= cycle * 1.6 && ratio <= (gapDays / cycle) * 1.3 ? 'LONG' : 'HIGH';
   return { bill, usual, reason, gapDays, previous: [...prior].reverse(), lastYear: closest === undefined ? null : s[closest] };
 }

@@ -55,7 +55,8 @@ describe('yedeği olmayan işler', () => {
     const user = (await k.db.query('SELECT user_id FROM memberships WHERE id = $1', [can.membershipId])).rows[0].user_id;
     const write = (n: number, hour: number) => insert('shifts', { branch_id: k.A.branchId, membership_id: can.membershipId, starts_at: at(addDays(today, n), hour), ends_at: at(addDays(today, n), hour + 6), created_by_id: user });
     for (const n of [10, 11]) await write(n, 8);
-    await write(12, 15);
+    // Her gün bir saat sonra gelen kişi yedek değildir: açılışta yine kimse yok.
+    await write(12, 9);
     const covered = async () => Object.fromEntries((await get().expect(200)).body.items.map((i: any) => [i.kind, i.leave.covered]));
     expect(await covered()).toEqual({ OPEN: false, STATION: false });
     await write(12, 8);
@@ -73,6 +74,20 @@ describe('yedeği olmayan işler', () => {
     await k.db.query(`DELETE FROM attendance_records WHERE branch_id = $1`, [k.A.branchId]);
     for (let n = 1; n <= 20; n++) await insert('attendance_records', { branch_id: k.A.branchId, membership_id: can.membershipId, clock_in_at: at(addDays(today, -n), 12), clock_out_at: at(addDays(today, -n), 15) });
     expect((await get().expect(200)).body.items.map((i: any) => [i.kind, i.person.name])).not.toContainEqual(['OPEN', 'Can Üç']);
+    // Açan Ali dışında herkes giriş yapıyor: ikinci gelen "tek açan" sanılmaz, plan okunur.
+    const ece = await k.davet('Personel', 'Ece Dört', [{ branchId: k.A.branchId }]);
+    for (let n = 1; n <= 20; n++) {
+      const day = addDays(today, -n);
+      await insert('shifts', { branch_id: k.A.branchId, membership_id: ece.membershipId, starts_at: at(day, 10), ends_at: at(day, 15), created_by_id: user });
+      await insert('attendance_records', { branch_id: k.A.branchId, membership_id: ece.membershipId, clock_in_at: at(day, 10), clock_out_at: at(day, 15) });
+      await insert('attendance_records', { branch_id: k.A.branchId, membership_id: veli.membershipId, clock_in_at: at(day, 11), clock_out_at: at(day, 15) });
+    }
+    const opener = async () => (await get().expect(200)).body.items.find((i: any) => i.kind === 'OPEN');
+    expect(await opener()).toMatchObject({ person: { name: 'Ali Bir' }, leave: { covered: true } });
+    // Ali bölünmüş vardiya çalışır (08-16 ve 18-23): olağan açılışı yine 08.00'dir, öğlen gelen yedek sayılmaz.
+    for (let n = 3; n <= 20; n++) await insert('shifts', { branch_id: k.A.branchId, membership_id: ali.membershipId, starts_at: at(addDays(today, -n), 18), ends_at: at(addDays(today, -n), 23), created_by_id: user });
+    await k.db.query(`UPDATE shifts SET starts_at = starts_at + interval '4 hours', ends_at = ends_at + interval '4 hours' WHERE membership_id = $1 AND starts_at > now()`, [can.membershipId]);
+    expect((await opener()).leave.covered).toBe(false);
   });
 
   it('ayrılan kişinin işi söylenmez; planlayamayan ve başka hesap okuyamaz; az kişili şubede boştur', async () => {

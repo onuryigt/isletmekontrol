@@ -34,10 +34,10 @@ export function solePerson(job: JobDays): SolePerson | null {
 }
 
 /** İlk gelenle ya da son çıkanla arada bu kadar dakika varsa iş birlikte yapılmıştır. */
-const TOGETHER = 15 * 60_000;
+export const TOGETHER_MINUTES = 15;
 
 /** Günün açanları ya da kapatanları. */
 export function edgePeople(marks: { membershipId: string; at: number }[], edge: 'first' | 'last'): Set<string> {
   const at = edge === 'first' ? Math.min(...marks.map((m) => m.at)) : Math.max(...marks.map((m) => m.at));
-  return new Set(marks.filter((m) => Math.abs(m.at - at) <= TOGETHER).map((m) => m.membershipId));
+  return new Set(marks.filter((m) => Math.abs(m.at - at) <= TOGETHER_MINUTES * 60_000).map((m) => m.membershipId));
 }
