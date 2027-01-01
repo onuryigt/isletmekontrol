@@ -8,7 +8,7 @@ import { dayOf, plusDays } from './finance';
 import { actorName, businessToday, coveredBranch, dbDate, FinBranch, requireAny, visibleBranches } from './finance-common';
 import { LEDGER_READERS, PARTY_WRITERS } from './ledger-common';
 import { ExpectedInvoiceDto, SummaryQueryDto } from './ledger.dto';
-import { EnteredInvoice, missingInvoice, MissingInvoice } from './missing-invoices';
+import { EnteredInvoice, graceOf, median, missingInvoice, MissingInvoice } from './missing-invoices';
 
 /** Üç ayda bir gelen faturada da dört örnek görülsün. */
 const LOOKBACK_DAYS = 400;
@@ -150,7 +150,9 @@ export class MissingInvoicesService {
       }
       // Fatura yerine doğrudan gider yazılan dönemin parası kayda girmiştir: o dönem eksik sayılmaz.
       const today = businessToday(branch, now);
-      const direct = (spent.get(key) ?? []).filter((e) => e.day > last && e.day <= today);
+      // Aynı firmadan küçük bir alış (fiş) o dönemin faturası değildir.
+      const usual = median([...list].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 6).map((i) => i.amount));
+      const direct = (spent.get(key) ?? []).filter((e) => e.day > last && e.day <= today && e.amount >= usual / 2);
       const miss = missingInvoice([...list, ...direct], today, d?.skippedTo ? dayOf(d.skippedTo) : null);
       if (!miss) continue;
       out.found.push({ ...miss, expenseDay: miss.lastDay > last ? miss.lastDay : null, lastInvoice: last, branch, partyId: id, name: party.name, phone: party.phone, taxId: party.taxId });
@@ -180,7 +182,9 @@ export class MissingInvoicesService {
       select: { id: true, businessId: true, partyId: true, senderTaxId: true, documentNo: true, issueDate: true, payableAmount: true, currency: true },
     });
     for (const f of mine) {
-      const r = rows.find((x) => x.businessId === f.branch.businessId && (x.partyId === f.partyId || (!!f.taxId && x.senderTaxId === f.taxId)) && dayOf(x.issueDate) > f.lastDay);
+      // Gider faturadan birkaç gün önce yazılmış olabilir: o dönemin e-faturası önerilirse para iki kez yazılır.
+      const after = f.expenseDay ? plusDays(f.lastDay, graceOf(f.everyDays)) : f.lastDay;
+      const r = rows.find((x) => x.businessId === f.branch.businessId && (x.partyId === f.partyId || (!!f.taxId && x.senderTaxId === f.taxId)) && dayOf(x.issueDate) > after);
       if (r) out.set(keyOf({ branchId: f.branch.id, partyId: f.partyId }), { id: r.id, documentNo: r.documentNo, day: dayOf(r.issueDate), amount: r.payableAmount, currency: r.currency, shared: buyers.some((b) => b.partyId === f.partyId && b.branchId !== f.branch.id) });
     }
     return out;

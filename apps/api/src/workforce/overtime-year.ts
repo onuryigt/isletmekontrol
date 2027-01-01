@@ -69,9 +69,13 @@ export function restMarks(p: Pick<YearInput, 'clocked' | 'extra' | 'restDay' | '
   for (let monday = mondayOf(from); monday <= to; monday = plus(monday, 7)) {
     const week = [0, 1, 2, 3, 4, 5, 6].map((i) => plus(monday, i));
     const worked = (d: string) => p.clocked.has(d) || (p.extra.get(d) ?? 0) > 0;
-    if (week.some((d) => marks.has(d)) || !worked(week[p.restDay - 1])) continue;
+    // Planda işaretli tatil sabit günün yerine geçer; o gün de çalıştıysa yine dinlendiği güne bakılır.
+    const planned = week.filter((d) => marks.has(d));
+    if (!(planned.length ? planned : [week[p.restDay - 1]]).every(worked)) continue;
     const rested = week.find((d) => d >= from && d <= to && !worked(d) && !p.holidays.has(d) && !p.leave?.has(d));
-    if (rested) marks.add(rested);
+    if (!rested) continue;
+    for (const d of planned) marks.delete(d);
+    marks.add(rested);
   }
   return marks;
 }

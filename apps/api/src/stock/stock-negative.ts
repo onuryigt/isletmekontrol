@@ -128,8 +128,8 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     tx.stockMovement.findMany({ where: { productId: { in: productIds }, branchId: { in: branchIds }, type: 'PURCHASE', quantity: { gt: 0 }, createdAt: { gte: new Date(now.getTime() - ENTRY_DAYS * DAY_MS) } }, select: { productId: true, branchId: true, quantity: true }, orderBy: { createdAt: 'desc' }, take: 5000 }),
     tx.stockCountLine.findMany({ where: { productId: { in: productIds }, count: { warehouseId: { in: warehouseIds }, archivedAt: null, status: { in: ['OPEN', 'SUBMITTED'] } } }, select: { productId: true, countId: true, count: { select: { warehouseId: true } } } }),
     // Teslim alma ekranından geçmeden, doğrudan giriş ya da faturayla stoğa giren mal (tedarikçisi belli olan).
-    tx.$queryRaw<{ warehouse_id: string; product_id: string; supplier_id: string; quantity: number; created_at: Date }[]>(Prisma.sql`
-      SELECT m.warehouse_id::text, m.product_id::text, COALESCE(e.supplier_id, v.party_id)::text AS supplier_id, SUM(m.quantity)::float8 AS quantity, MIN(m.created_at) AS created_at
+    tx.$queryRaw<{ warehouse_id: string; product_id: string; supplier_id: string; invoice_id: string | null; quantity: number; created_at: Date }[]>(Prisma.sql`
+      SELECT m.warehouse_id::text, m.product_id::text, COALESCE(e.supplier_id, v.party_id)::text AS supplier_id, COALESCE(e.invoice_id, v.id)::text AS invoice_id, SUM(m.quantity)::float8 AS quantity, MIN(m.created_at) AS created_at
       FROM stock_movements m
       LEFT JOIN stock_entries e ON m.source_type = 'STOCK_ENTRY' AND e.id = m.source_id
       LEFT JOIN ledger_invoices v ON m.source_type = 'INVOICE' AND v.id = m.source_id
@@ -138,7 +138,7 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
         AND NOT EXISTS (SELECT 1 FROM purchase_receipts r WHERE r.stock_entry_id = m.source_id OR m.source_id = ANY(r.late_entry_ids))
         AND m.created_at >= (SELECT MIN(o.created_at) FROM purchase_orders o JOIN purchase_order_lines l ON l.order_id = o.id WHERE o.warehouse_id = m.warehouse_id AND l.product_id = m.product_id AND o.status IN (${Prisma.join([...OPEN_ORDER])}))
       -- Her giriş iptaliyle birlikte tek kayıttır; iade gelen malı geri almaz.
-      GROUP BY m.warehouse_id, m.product_id, 3, m.source_type, m.source_id
+      GROUP BY m.warehouse_id, m.product_id, 3, 4, m.source_type, m.source_id
       HAVING SUM(m.quantity) > 0
       ORDER BY MIN(m.created_at), m.source_id`),
     // Faturayla giren malı sonradan teslim alan sipariş satırları: o miktar siparişte zaten alınmış görünür.
@@ -148,6 +148,7 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     }),
   ]);
   const usedBase = await skippedBase(tx, received);
+  const linked = received.length ? await tx.purchaseInvoiceLineLink.findMany({ where: { orderLineId: { in: received.map((l) => l.orderLineId) } }, select: { orderLineId: true, invoiceId: true } }) : [];
   const suppliers = new Map((orderLines.length ? await tx.ledgerParty.findMany({ where: { id: { in: orderLines.map((l) => l.order.supplierId) } }, select: { id: true, name: true } }) : []).map((s) => [s.id, s.name]));
   const pastOf = new Map(history.map((h) => [`${h.warehouse_id}|${h.product_id}`, h]));
   const made = new Set(recipes.map((r) => r.stockProductId));
@@ -179,10 +180,12 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     const byDate = (x: { order: (typeof orderLines)[number]['order'] }, y: { order: (typeof orderLines)[number]['order'] }) =>
       (x.order.expectedDate ?? x.order.orderDate).getTime() - (y.order.expectedDate ?? y.order.orderDate).getTime() || x.order.number - y.order.number;
     const pool = direct.filter((d) => d.warehouse_id === r.warehouse.id && d.product_id === r.product.id).map((d) => ({ ...d }));
-    const use = (order: { supplierId: string; createdAt: Date }, want: number, until?: Date) => {
+    const use = (order: { supplierId: string; createdAt: Date }, want: number, by?: { until: Date; lineId: string }) => {
       let left = want;
-      for (const d of pool) {
-        if (d.supplier_id !== order.supplierId || d.created_at < order.createdAt || (until && d.created_at > until)) continue;
+      // Faturası bağlı teslim yalnız o faturayı kullanır: geç yazılan eski teslim yeni siparişin faturasını tüketmesin.
+      const own = new Set(by && linked.filter((x) => x.orderLineId === by.lineId).map((x) => x.invoiceId));
+      for (const d of own.size ? pool.filter((x) => !!x.invoice_id && own.has(x.invoice_id)) : pool) {
+        if (d.supplier_id !== order.supplierId || d.created_at < order.createdAt || (by && d.created_at > by.until)) continue;
         const cut = Math.min(left, d.quantity);
         d.quantity -= cut;
         left -= cut;
@@ -191,7 +194,7 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     };
     // Teslimde kullanılmış giriş, siparişin kalanından bir daha düşülmez. Teslim yalnız kendinden önceki girişi kullanmıştır.
     const taken = new Map(received.filter((l) => l.productId === r.product.id && l.receipt.order.warehouseId === r.warehouse.id).sort((a, b) => a.receipt.createdAt.getTime() - b.receipt.createdAt.getTime()).map((l) => [l.orderLineId, l.receipt]));
-    for (const [lineId, { order, createdAt }] of taken) use(order, Number(usedBase.get(lineId) ?? 0), createdAt);
+    for (const [lineId, { order, createdAt }] of taken) use(order, Number(usedBase.get(lineId) ?? 0), { until: createdAt, lineId });
     const waiting = [...orders.values()].sort(byDate).flatMap(({ order, quantity }) => {
       const left = use(order, Number(quantity));
       return left > 0.00005 ? [{ order, quantity: Math.round(left * 10_000) / 10_000 }] : [];

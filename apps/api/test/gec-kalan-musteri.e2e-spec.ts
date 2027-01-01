@@ -83,6 +83,10 @@ describe('bu kez geç kalan müşteri', () => {
     expect(await mine()).toMatchObject({ count: 2, amount: 2 * TOTAL });
     await k.api(k.A).post(`/finance/parties/${id}/payment-plans`).send({ side: 'RECEIVABLE', totalAmount: TOTAL, count: 2, firstDueDate: istDayAgo(-10), interval: 'MONTH' }).expect(201);
     expect(await mine()).toMatchObject({ count: 1, amount: TOTAL });
+    // Plandan sonraki faturasını ödeyince plan azalmaz: eski fatura listeye dönmez.
+    await k.db.query(`UPDATE ledger_payment_plans SET count_from = $2::date WHERE party_id = $1`, [id, istDayAgo(5)]);
+    await tahsilat(id, 0, await satis(id, 2));
+    expect(await mine()).toMatchObject({ count: 1, amount: TOTAL });
   });
 
   it('başka şubenin müdürü bu şubenin alacağını görmez; personel ve komşu hesap giremez', async () => {
