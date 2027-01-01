@@ -4,7 +4,7 @@ export default { name: 'zyx240', title: '#698 beş öneri', timeoutMs: 290_000, 
   const EN = +(process.env.EN ?? 1366); const s = await seed(); const { owner } = s; const { branchId: B, businessId, accountId: H, userId: U } = owner; const api = ownerApi(owner);
   const [ALI, SELIN, VELI] = [s.staff.waiter.membershipId, s.staff.lead.membershipId, s.staff.never.membershipId]; const g = (n) => new Date(Date.now() + 3 * 36e5 + n * 864e5).toISOString().slice(0, 10);
   for (const m of ['FINANCE', 'STOCK']) await api.put(`/modules/${m}`, { enabled: true }).catch(() => {});
-  const saat = (acilis) => sql(`INSERT INTO branch_working_hours (id, account_id, branch_id, weekday, closed, open_minute, close_minute, updated_at) SELECT gen_random_uuid(), $1, $2, w, false, $3::int, 1380, now() FROM generate_series(0,6) w ON CONFLICT (branch_id, weekday) DO UPDATE SET open_minute = excluded.open_minute`, [H, B, acilis]);
+  const saat = (acilis, once = 90) => sql(`INSERT INTO branch_working_hours (id, account_id, branch_id, weekday, closed, open_minute, close_minute, updated_at) SELECT gen_random_uuid(), $1, $2, w, false, $3::int, 1380, now() - $4::int * interval '1 day' FROM generate_series(0,6) w ON CONFLICT (branch_id, weekday) DO UPDATE SET open_minute = excluded.open_minute, updated_at = excluded.updated_at`, [H, B, acilis, once]);
   await saat(600);
   // Selin her gün 09:55-23:05; son dört haftada pazarları 10:40. Yerel saat = UTC+3.
   const giris = (m, a, b, kosul = 'true') => sql(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) SELECT gen_random_uuid(), $1, $2, $3, d::date + $4::interval - interval '3 hours', d::date + $5::interval - interval '3 hours', now() FROM generate_series($6::date - 56, $6::date - 1, '1 day') d WHERE ${kosul}`, [H, B, m, a, b, g(0)]);
@@ -14,7 +14,7 @@ export default { name: 'zyx240', title: '#698 beş öneri', timeoutMs: 290_000, 
   await sql(`INSERT INTO leave_requests (id, account_id, membership_id, type, status, start_date, end_date, updated_at) VALUES (gen_random_uuid(), $1, $2, (SELECT (enum_range(null::"LeaveType"))[1]), 'APPROVED', $3, $4, now())`, [H, ALI, g(9), g(14)]);
   await sql(`UPDATE memberships SET created_at = now() - interval '200 days' WHERE id = ANY($1::uuid[])`, [[ALI, SELIN, VELI]]);
   // Gaz faturası: geçen yılın aynı ayıyla aynı tutar (TL).
-  const kat = (await api.get(`/finance/categories?businessId=${businessId}`)); const cat = (kat.items ?? kat).find((c) => /gaz|elektrik|fatura/i.test(c.name)).id; const ay = [17000, 21000, 23000, 22000, 18000, 13000, 10000, 9000, 8500, 8500, 9000, 10000, 17000];
+  const kat = (await api.get(`/finance/categories?businessId=${businessId}`)); const cat = (kat.items ?? kat).find((c) => /gaz|elektrik|fatura/i.test(c.name)).id; const ay = [17000, 21000, 23000, 22000, 18000, 13000, 10000, 9000, 8500, 8500, 9000, 10000, +(process.env.FATURA ?? 30000)];
   for (let i = 0; i < ay.length; i++) { const d = new Date(Date.now() - 5 * 864e5); d.setUTCMonth(d.getUTCMonth() - (ay.length - 1 - i)); await sql(`INSERT INTO expenses (id, account_id, business_id, branch_id, category_id, business_date, description, amount, payment_method, supplier_name, created_by_name, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'Doğal gaz', $6, 'BANK_TRANSFER', 'Gaz A.Ş.', 'Deneme', now())`, [H, businessId, B, cat, d.toISOString().slice(0, 10), ay[i] * 100]); }
   // Masalar: cuma ve cumartesi 19-22 dolu, hep iki kişi.
   await sql(`UPDATE pos_tables SET created_at = now() - interval '200 days' WHERE branch_id = $1`, [B]);
@@ -30,5 +30,5 @@ export default { name: 'zyx240', title: '#698 beş öneri', timeoutMs: 290_000, 
   await bak('acilis', `/panel/giris-cikis?sube=${B}`, /Yazılı saatine uymayan/); await bak('yedek', `/panel/vardiya?sube=${B}`, /yakında izinli olabilir|Hep aynı kişinin/); await bak('masa', `/panel/satis-raporlari/tables?sube=${B}`, /Masalar misafire uyuyor mu/);
   const f = await bak('fatura', `/panel/finans/giderler?sube=${B}`, /yüksek gelen fatura/); if (f) { await f.getByRole('button', { name: /^Düzelt/ }).first().click(); await sleep(1500); t.log('pencere ' + (await p.getByRole('dialog').innerText().catch(() => 'YOK')).replace(/\s+/g, ' ').slice(0, 200)); await p.keyboard.press('Escape'); await sleep(600); await f.getByRole('button', { name: /^Baktım/ }).first().dblclick().catch((x) => t.log('çift ' + x.message.slice(0, 80))); await sleep(2000); t.log('doğru sonrası ' + (await api.get(`/finance/expenses/jumps?branchId=${B}`)).items.length); }
   // Saat bugün 10:00'dan 09:00'a alınınca geçmiş günler.
-  await saat(540); await ver('saat değişince', `/attendance/opening-times?branchId=${B}`);
+  await saat(540, 0); await ver('saat değişince', `/attendance/opening-times?branchId=${B}`);
 } };
