@@ -211,7 +211,8 @@ export class PosPaymentReportsService {
         case 'daily-methods':
           return this.dailyMethods(tx, access, q);
       }
-    });
+      // Kalabalık dönemin dosyası beş saniyeyi aşabilir.
+    }, { timeoutMs: 30_000 });
   }
 
   /** CSV dosyası (Türkçe Excel uyumlu). */
