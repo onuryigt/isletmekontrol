@@ -1,6 +1,8 @@
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsEmail, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
+import { COUNTRY_CODES } from './countries';
+
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** Para birimi kodu: boşluk atılır, büyük harfe çevrilir; ISO 4217 gibi üç harf olmalıdır. */
 export const CURRENCY_RE = /^[A-Z]{3}$/;
@@ -13,6 +15,7 @@ export const COMPANY_TYPES = ['SOLE', 'LIMITED', 'JOINT_STOCK', 'ORDINARY_PARTNE
 
 /** İşletme iletişim ve adres bilgileri (54. aşama). Boş gönderilen alan temizlenir. */
 export class BusinessContactFields {
+  @IsOptional() @IsIn(COUNTRY_CODES, { message: 'Ülke geçersiz.' }) country?: string;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(COMPANY_TYPES, { message: 'Şirket türü geçersiz.' }) companyType?: string | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(300) address?: string | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) city?: string | null;

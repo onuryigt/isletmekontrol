@@ -7,6 +7,7 @@ import type { PricingConfig } from '../billing/pricing';
 import { followBusinessName } from '../accounts/account-name';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
+import { countryRules, countryTimezone } from './countries';
 import { closeRatesOnCurrencyChange } from '../pos/currency-rates.service';
 import { assertCurrencyOpen } from '../sales/currency-lock';
 import { PosEventsService } from '../pos/events.service';
@@ -53,7 +54,7 @@ export class BusinessesService {
     if (access.scopeOf('BUSINESS_CREATE') !== 'ACCOUNT') throw new ForbiddenException();
     assertCurrencyOpen(dto.currency);
     return this.db.run(access, async (tx) => {
-      const b = await tx.business.create({ data: { ...dto, accountId: access.accountId } });
+      const b = await tx.business.create({ data: { ...dto, timezone: dto.timezone ?? countryRules(dto.country).timezone, accountId: access.accountId } });
       await audit(tx, access, { action: 'business.created', entityType: 'Business', entityId: b.id, meta: { name: b.name } });
       return b;
     });
@@ -65,11 +66,11 @@ export class BusinessesService {
       throw new ForbiddenException('Bu işletmeyi düzenleme yetkiniz yok.');
     }
     return this.db.run(access, async (tx) => {
-      const { name } = await tx.business.findUniqueOrThrow({ where: { id }, select: { name: true } });
+      const before = await tx.business.findUniqueOrThrow({ where: { id }, select: { name: true, country: true, timezone: true } });
       await closeRatesOnCurrencyChange(tx, id, dto.currency, this.events);
-      const b = await tx.business.update({ where: { id }, data: { ...dto } });
+      const b = await tx.business.update({ where: { id }, data: { ...dto, ...countryTimezone(before, dto) } });
       await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: id, meta: { fields: Object.keys(dto) } });
-      await followBusinessName(tx, access, name, b.name);
+      await followBusinessName(tx, access, before.name, b.name);
       return b;
     });
   }

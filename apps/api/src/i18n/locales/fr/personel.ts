@@ -951,6 +951,7 @@ const sozluk: Record<string, string> = {
   "Bu giderin tutarı değişmiş. Liste yenilendi, yeniden bakın.": "Le montant de cette dépense a changé. La liste a été actualisée, vérifiez à nouveau.",
   "Yüksek gelen gidere \"baktım, doğru\" denildi": "Une dépense plus élevée que d’habitude a été marquée comme correcte",
   "Uzun süredir girmeyen kişi için \"erişimi kalsın\" denildi": "L’accès d’une personne absente depuis longtemps a été conservé",
+  "Ülke geçersiz.": "Pays non valide.",
 };
 
 export default sozluk;

@@ -43,6 +43,8 @@ import { createContext, FormEvent, ReactElement, useContext, useEffect, useLayou
 import type { CreatedInvitation, OnboardingSavedStep, OnboardingState } from '../../api/types';
 import { EmailVerifyDialog, EmailVerifyForm } from '../../components/EmailVerification';
 import { errorText } from '../../components/common';
+import { CountrySelect } from '../../components/CountrySelect';
+import { foreignTaxProblem, useCountries } from '../../lib/countries';
 import { COMPANY_TYPE_LABEL } from '../../lib/companyTypes';
 import { useOnboarding, useRoles } from '../../lib/queries';
 import { useSearchParams } from 'react-router-dom';
@@ -118,11 +120,15 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
   const contact = b?.phone !== undefined;
   const [f, setF] = useState({
     name: b?.name ?? '', sector: b?.sector ?? '', legalName: b?.legalName ?? '', taxNumber: b?.taxNumber ?? '', taxOffice: b?.taxOffice ?? '',
-    companyType: b?.companyType ?? '', address: b?.address ?? '', city: b?.city ?? '', district: b?.district ?? '', phone: b?.phone ?? '', contactEmail: b?.contactEmail ?? '',
+    companyType: b?.companyType ?? '', address: b?.address ?? '', city: b?.city ?? '', district: b?.district ?? '', phone: b?.phone ?? '', contactEmail: b?.contactEmail ?? '', country: b?.country ?? 'TR',
   });
+  const countries = useCountries(b?.country !== undefined).data;
+  const rules = countries?.find((c) => c.code === f.country);
+  const abroad = !!rules && !rules.local;
   const save = useOnboardingSave((api) => {
-    const { companyType, address, city, district, phone, contactEmail, ...main } = f;
-    return api.put<OnboardingState>('/onboarding/business', contact ? { ...main, companyType: companyType || null, address, city, district, phone, contactEmail } : main);
+    const { companyType, address, city, district, phone, contactEmail, country, ...fields } = f;
+    const main = { ...fields, ...(abroad ? { taxOffice: '' } : {}), ...(countries ? { country } : {}) };
+    return api.put<OnboardingState>('/onboarding/business', contact ? { ...main, companyType: abroad ? null : companyType || null, address, city, district, phone, contactEmail } : main);
   });
   const [original] = useState(f);
   const locked = useStepActivity(save.isPending, (Object.keys(f) as (keyof typeof f)[]).some(k => f[k] !== original[k]));
@@ -180,17 +186,25 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
           )}
           <TextField label={t('Sektör')} value={f.sector} onChange={set('sector')} placeholder={t('Kafe, restoran, mağaza…')} />
           {b && state.branch && access?.modules?.POS && can(access, 'POS_MANAGE') && <ServicePicker plan={plan} />}
+          {countries && <CountrySelect value={f.country} saved={b?.country} countries={countries} onChange={(country) => setF((cur) => ({ ...cur, country }))} />}
           <TextField label={t('Ticari unvan')} value={f.legalName} onChange={set('legalName')} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label={t('Vergi numarası')} value={f.taxNumber} onChange={set('taxNumber')} inputProps={{ inputMode: 'numeric' }} />
-            <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} />
+            {abroad ? (
+              <TextField label={t('Vergi numarası ({ad})', { ad: rules.taxId })} value={f.taxNumber} onChange={set('taxNumber')} error={!!foreignTaxProblem(f.taxNumber, rules)}
+                helperText={foreignTaxProblem(f.taxNumber, rules) ?? t('Örnek: {ornek}', { ornek: rules.taxExample })} inputProps={{ maxLength: 20 }} />
+            ) : (
+              <>
+                <TextField label={t('Vergi numarası')} value={f.taxNumber} onChange={set('taxNumber')} inputProps={{ inputMode: 'numeric' }} />
+                <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} />
+              </>
+            )}
           </Stack>
           {contact && (
             <>
-              <TextField select label={t('Şirket türü')} value={f.companyType} onChange={set('companyType')}>
+              {!abroad && <TextField select label={t('Şirket türü')} value={f.companyType} onChange={set('companyType')}>
                 <MenuItem value="">{t('Seçilmedi')}</MenuItem>
                 {Object.entries(COMPANY_TYPE_LABEL).map(([k, v]) => <MenuItem key={k} value={k}>{t(v)}</MenuItem>)}
-              </TextField>
+              </TextField>}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <TextField label={t('Telefon')} type="tel" value={f.phone} onChange={set('phone')} fullWidth error={tried && phoneError}
                   helperText={tried && phoneError ? t('Telefonu alan koduyla yazın (en az 10 rakam).') : undefined} inputProps={{ maxLength: 20 }} />

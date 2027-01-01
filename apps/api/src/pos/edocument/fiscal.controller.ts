@@ -1,3 +1,4 @@
+import { businessCountry } from '../../businesses/countries';
 import { ticketBuyer, ticketBuyers } from '../delivery/customer-card';
 import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -83,7 +84,8 @@ export class FiscalPanel {
       const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
       const cloudKeys = await this.service.cloud.keys(tx,c);
       const cloudOrders = await this.service.cloud.orders(tx,c);
-      return {config,devices,terminals,profiles,groups,items,methods,tickets,states,documents,offices,commands,cloudKeys,cloudOrders,
+      const taxRates = (await businessCountry(tx,businessId)).rates;
+      return {config,devices,terminals,profiles,groups,taxRates,items,methods,tickets,states,documents,offices,commands,cloudKeys,cloudOrders,
         failures:failures.map(({payload,...d}) => ({...d,reason:(payload as {reason?:string}).reason}))};
     });
   }

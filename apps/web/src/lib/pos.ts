@@ -544,6 +544,9 @@ export interface MenuAdmin {
   branchTaxReset?: boolean;
   printers?: { id: string; name: string; branchId: string; kind: string }[];
   taxGroups?: { id: string; name: string; rateBp: number }[];
+  /** İşletmenin ülkesindeki KDV oranları ve yeni ürünün oranı (eski sunucu göndermez). */
+  taxRates?: number[];
+  defaultTaxBp?: number;
   portions?: { id: string; groupId: string; name: string; barcode: string }[];
   business: { id: string; name: string; currency: string };
   canEditCatalog: boolean;

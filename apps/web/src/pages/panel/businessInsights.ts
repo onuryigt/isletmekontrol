@@ -42,8 +42,16 @@ export interface InvoiceCheck {
   done: boolean;
 }
 
-/** e-Arşiv faturası kesebilmek için gereken işletme bilgileri. */
-export function invoiceReadiness(b: Pick<Business, 'legalName' | 'taxOffice' | 'taxNumber'>): InvoiceCheck[] {
+type InvoiceFields = Pick<Business, 'legalName' | 'taxOffice' | 'taxNumber' | 'country'>;
+
+/** Faturada gereken işletme bilgileri. Vergi dairesi ve numara denetimi Türkiye'ye göredir. */
+export function invoiceReadiness(b: InvoiceFields): InvoiceCheck[] {
+  if (b.country && b.country !== 'TR') {
+    return [
+      { label: translate('Ticari unvan'), done: !!b.legalName?.trim() },
+      { label: translate('Vergi numarası'), done: !!b.taxNumber?.trim() },
+    ];
+  }
   return [
     { label: translate('Ticari unvan'), done: !!b.legalName?.trim() },
     { label: translate('Vergi dairesi'), done: !!b.taxOffice?.trim() },
@@ -51,7 +59,7 @@ export function invoiceReadiness(b: Pick<Business, 'legalName' | 'taxOffice' | '
   ];
 }
 
-export const invoiceReady = (b: Pick<Business, 'legalName' | 'taxOffice' | 'taxNumber'>) => invoiceReadiness(b).every((c) => c.done);
+export const invoiceReady = (b: InvoiceFields) => invoiceReadiness(b).every((c) => c.done);
 
 /** İşletmede çalışan (sahip dışındaki, etkin) kişi sayısı: işletmeye ya da şubelerinden birine bağlı olanlar. */
 export function businessStaff(businessId: string, branches: Pick<Branch, 'id' | 'businessId'>[], members: Member[]): number {

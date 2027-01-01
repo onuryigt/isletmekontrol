@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { businessCountry } from '../businesses/countries';
 import type { Tx } from '../db/prisma.service';
 import { assertWholePackage } from './packages/packages';
 
@@ -6,7 +7,7 @@ type Scope = { accountId: string; businessId: string };
 
 /** `branchIds`: katalog yetkisi olmayan şube yöneticisi yalnız kendi şubelerinin yazıcılarını görür. */
 export async function catalogSettings(tx: Tx, scope: Scope, editable: boolean, branchIds: string[] = []) {
-  const [printers, routes, taxGroups, portions] = await Promise.all([
+  const [printers, routes, taxGroups, portions, country] = await Promise.all([
     editable || branchIds.length ? tx.posPrinter.findMany({
       where: { ...scope, archivedAt: null, deviceType: { not: 'LABEL' }, branch: { ...scope, archivedAt: null }, ...(editable ? {} : { branchId: { in: branchIds } }) },
       select: { id: true, branchId: true, name: true, kind: true }, orderBy: { name: 'asc' },
@@ -20,6 +21,7 @@ export async function catalogSettings(tx: Tx, scope: Scope, editable: boolean, b
       where: { accountId: scope.accountId, group: { ...scope, archivedAt: null, kind: 'PORTION' }, archivedAt: null, barcode: { not: null } },
       select: { id: true, name: true, groupId: true, barcode: true },
     }),
+    businessCountry(tx, scope.businessId),
   ]);
   const active = new Set(printers.map(p => p.id));
   const bySource = new Map<string, string[]>();
@@ -35,7 +37,7 @@ export async function catalogSettings(tx: Tx, scope: Scope, editable: boolean, b
       bySource.set(key, ids);
     }
   }
-  return { printers, taxGroups, portions, bySource, stations };
+  return { taxRates: country.rates, defaultTaxBp: country.defaultRate, printers, taxGroups, portions, bySource, stations };
 }
 
 /** Kaynak kimliği aynı işlemde açılan ya da yetkisi denetlenen satırdan gelir. İstasyonlara dokunulmaz. */

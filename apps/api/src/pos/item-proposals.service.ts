@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { businessCountry } from '../businesses/countries';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
@@ -79,7 +80,7 @@ export class PosItemProposalsService {
       const name = await actorName(tx, access);
       const row = await tx.posItemProposal.create({
         data: {
-          id: randomUUID(), accountId: access.accountId, businessId, branchId: branch.id, name: dto.name, productKey, price: dto.price, taxRateBp: dto.taxRateBp ?? 1000,
+          id: randomUUID(), accountId: access.accountId, businessId, branchId: branch.id, name: dto.name, productKey, price: dto.price, taxRateBp: dto.taxRateBp ?? (await businessCountry(tx, businessId)).defaultRate,
           menuCategoryId: dto.menuCategoryId ?? null, code: dto.code || null, barcode: dto.barcode || null, description: dto.description || null, note: dto.note || null,
           proposedById: access.membershipId, proposedByName: name,
         },
