@@ -60,3 +60,12 @@ Paylaşımın ayrıntısında `tipPool` ve `tips` gelir (elle yazılan havuzda `
 Aynı anda iki kayıt birbirini beklerse `503` (`BUSY`) dönebilir; hiçbir şey yazılmamıştır, istek yeniden gönderilir.
 
 Dış kasa programından gelen satışların bahşişi havuza girmez; yalnız bu sistemin satış ekranında alınan bahşiş sayılır.
+
+## Önerilen oranların sonucu
+
+`GET /pos-admin/reports/tips` yanıtındaki `rates`, seçilen aralıkta kasada önerilen bahşiş oranlarının sonucudur. Birkaç işletme birlikte bakılırken, dosya çıktısında ve bahşiş alınabilen ödeme yokken `null`.
+
+- `offered`: bahşiş alınabilen yöntemle kasada alınan ödeme; `tipped` bunlardan bahşişli olanlar, `base` onların tutarı. Üyenin uygulamadan ödediği girmez.
+- `presets`: önerilen her oranın kaç kez seçildiği. Oran, ödeme ekranıyla aynı yuvarlamayla kuruş kuruş tanınır; profile ya da kasaya özel oranlar da önerilmiş sayılır. `typed`: elle yazılanlar.
+- `add`: elle en çok yazılan oran; en az 10 kez ve bahşişlilerin %15'inde yazılmış, önerilen bir orana 1 puandan yakın olmamalı.
+- `unused`: en az 30 bahşiş alındıysa hiç seçilmeyen oranlar.
