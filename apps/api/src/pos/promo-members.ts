@@ -118,7 +118,7 @@ export async function memberEffect(tx: Tx, at: { accountId: string; businessId: 
         count(DISTINCT day) FILTER (WHERE visit AND day < ${w.from}::date) AS visits_before,
         COALESCE(sum(amount) FILTER (WHERE day >= ${w.from}::date), 0) AS spend, COALESCE(sum(amount) FILTER (WHERE day < ${w.from}::date), 0) AS spend_before,
         array_agg(DISTINCT currency) FILTER (WHERE currency IS NOT NULL) AS currencies
-      FROM visits WHERE member_id IS NOT NULL GROUP BY 1
+      FROM visits WHERE member_id IS NOT NULL AND (day <= ${w.prevTo}::date OR day >= ${w.from}::date) GROUP BY 1
     ), people AS (
       SELECT m.id, m.id = ANY(${p.memberIds}::uuid[]) AS own, ${local(Prisma.sql`m.created_at`)} < ${w.prevFrom}::date AS known
       FROM loyalty_members m WHERE m.account_id = ${at.accountId}::uuid AND m.business_id = ${at.businessId}::uuid AND m.deleted_at IS NULL
