@@ -631,6 +631,8 @@ export interface SaleItem {
   foreign?: { code: string; amount: number };
   /** Yanında önerilen ürünler, sırasıyla; yoksa öneri yok. */
   suggestedItemIds?: string[];
+  /** Fiyatı satışta yazılan üründe sık yazılan fiyatlar, küçükten büyüğe. */
+  frequentPrices?: number[];
   /** Yalnız kasa görünümünde. Stok durumunu ve menü içeriğini değiştirmez. */
   centerClosed?: boolean;
   saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;

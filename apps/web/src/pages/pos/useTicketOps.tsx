@@ -915,6 +915,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         mode="add"
         name={f.item.name}
         current={f.suggested}
+        frequent={f.item.frequentPrices}
         onClose={() => {
           setFlow(null);
           f.resolve(null);

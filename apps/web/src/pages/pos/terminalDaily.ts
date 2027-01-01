@@ -3,6 +3,7 @@
 export const dailyLocales = ['de', 'fr', 'ar', 'es', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
 type Ten = readonly [string, string, string, string, string, string, string, string, string, string];
 const all: Record<string, Ten> = {
+  "Frequent prices": ["Häufige Preise", "Prix fréquents", "الأسعار المتكررة", "Precios frecuentes", "Veelgebruikte prijzen", "Частые цены", "Ko‘p ishlatiladigan narxlar", "Częste ceny", "Prețuri frecvente", "Česte cene"],
   "Start now": ["Starten", "Lancer", "ابدأ", "Iniciar", "Starten", "Начать", "Boshlash", "Rozpocznij", "Pornește", "Pokreni"],
   "End now": ["Beenden", "Arrêter", "أنهِ", "Finalizar", "Stoppen", "Завершить", "Tugatish", "Zakończ", "Oprește", "Završi"],
   "Busy status": ["Auslastung", "État de charge", "حالة الازدحام", "Estado de demanda", "Drukte", "Загруженность", "Bandlik holati", "Stan obciążenia", "Stare de aglomerare", "Status gužve"],

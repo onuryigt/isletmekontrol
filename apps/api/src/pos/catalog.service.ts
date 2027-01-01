@@ -63,6 +63,7 @@ import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
 import { BULK_MAX } from './catalog-bulk.dto';
 import { sellableTop, topSellers } from './top-sellers';
+import { frequentPrices } from './frequent-prices';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -898,7 +899,7 @@ export class PosCatalogService {
         tx.posMenuItem.findMany({
           where: { businessId: ctx.businessId, archivedAt: null, active: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true, saleWindow: true, allergens: true, calories: true },
+          select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true, productKey: true, saleWindow: true, allergens: true, calories: true },
         }),
         tx.posMenuItemBarcode.findMany({ where: { businessId: ctx.businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
         activePaymentMethods(tx, ctx.accountId, ctx.businessId),
@@ -925,6 +926,8 @@ export class PosCatalogService {
       const barcodesOf = byItem(barcodes);
       const foreignOf = await branchForeign(tx, ctx.branchId);
       const written = (id: string, price: number) => { const foreign = foreignOf(id, price); return foreign ? { foreign } : {}; };
+      // Seçenekli üründe satışın birim fiyatı seçenek farkını da taşır; düğme olmaz.
+      const typed = await frequentPrices(tx, ctx, items.filter((i) => i.openPrice && !defs.items.get(i.id)?.groups.length).map((i) => i.productKey));
       const sellable = items
         .map((i) => ({ i, e: effectivePrice(i, defs.rows.get(i.id)?.prices[0]) }))
         .filter(({ e }) => e.available)
@@ -956,7 +959,7 @@ export class PosCatalogService {
           splitOptionsPerUnit: i.splitOptionsPerUnit,
           printAsSingleLine: i.printAsSingleLine,
           // POS-4: açık fiyatlı ürün (satışta fiyat sorulur).
-          ...(i.openPrice ? { openPrice: true } : {}),
+          ...(i.openPrice ? { openPrice: true, ...(typed.get(i.productKey) ? { frequentPrices: typed.get(i.productKey) } : {}) } : {}),
           // Önceden ödenen paket: yalnız tam adetle ve üyeye satılır.
           ...(packageItems.has(i.id) ? { isPackage: true } : {}),
           // Satış saati: kasa bu saatlerin dışında ürünü kapalı gösterir.

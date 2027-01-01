@@ -36,7 +36,7 @@ const pkg: SalePackage = {
   items: [
     { id: ITEM_CAY, categoryId: 'c1', name: 'Çay', code: null, barcode: null, price: 1500, taxRateBp: 1000, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] },
     { id: ITEM_TOST, categoryId: 'c1', name: 'Tost', code: null, barcode: null, price: 6000, taxRateBp: 1000, color: null, sortOrder: 1, kind: 'ITEM', groupIds: [], slots: [] },
-    { id: ITEM_CORBA, categoryId: 'c1', name: 'Günün çorbası', code: null, barcode: null, price: 4500, taxRateBp: 1000, color: null, sortOrder: 2, kind: 'ITEM', groupIds: [], slots: [], openPrice: true },
+    { id: ITEM_CORBA, categoryId: 'c1', name: 'Günün çorbası', code: null, barcode: null, price: 4500, taxRateBp: 1000, color: null, sortOrder: 2, kind: 'ITEM', groupIds: [], slots: [], openPrice: true, frequentPrices: [4000, 5500] },
   ],
   optionGroups: [],
   notePresets: [],
@@ -839,6 +839,19 @@ describe('adisyon işlemleri (POS-4)', () => {
     await waitFor(() => expect(srv.cmds.some((c) => c.body.type === 'ADD_ITEM')).toBe(true));
     expect(srv.cmds.find((c) => c.body.type === 'ADD_ITEM')!.body).toMatchObject({ menuItemId: ITEM_CORBA, unitPrice: 5250 });
     expect(await screen.findByText('Liste ₺45,00')).toBeInTheDocument();
+  });
+
+  it('açık fiyatlı üründe sık yazılan fiyat tek dokunuşla eklenir', async () => {
+    const srv = opsServer();
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: /^Günün çorbası, ₺45,00/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Günün çorbası: fiyat' });
+    const group = within(dlg).getByRole('group', { name: 'Sık yazılan fiyatlar' });
+    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['₺40,00', '₺55,00']);
+    await userEvent.click(within(group).getByRole('button', { name: '₺55,00' }));
+    await waitFor(() => expect(srv.cmds.find((c) => c.body.type === 'ADD_ITEM')?.body).toMatchObject({ menuItemId: ITEM_CORBA, unitPrice: 5500 }));
+    expect(screen.queryByRole('dialog', { name: 'Günün çorbası: fiyat' })).toBeNull();
   });
 
   it('açık adisyon kesintide e-Arşiv satışına dönüşmez, bağlantı gelince fiş durumunu yeniden okur', async () => {

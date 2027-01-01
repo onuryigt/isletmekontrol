@@ -529,6 +529,7 @@ export function PriceDialog({
   mode,
   name,
   current,
+  frequent = [],
   listPrice,
   quantity = 1,
   ops,
@@ -543,6 +544,8 @@ export function PriceDialog({
   name: string;
   /** Şimdiki birim fiyat (eklemede önerilen fiyat). */
   current: number;
+  /** Eklemede sık yazılan fiyatlar: dokununca ürün o fiyatla eklenir. */
+  frequent?: number[];
   /** Liste (katalog) fiyatı; değiştirilmişse gösterilir. */
   listPrice?: number | null;
   quantity?: number;
@@ -592,16 +595,17 @@ export function PriceDialog({
   const hint = dropHint ?? upHint;
   const askApproval = !!hint;
 
-  const submit = async () => {
-    setTried(true);
-    if (busy || blocked || invalid || missingReason || missingNote) {
+  /** `ready`: hazır fiyat düğmesi; yazı alanına bakılmaz. */
+  const submit = async (ready?: number) => {
+    if (ready === undefined) setTried(true);
+    if (busy || blocked || (ready === undefined && (invalid || missingReason || missingNote))) {
       if (!invalid && !missingReason && missingNote && !touchKeyboardDevice()) noteRef.current?.focus();
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(price!, reason, note.trim() || null, multi ? ids : undefined);
+      await onSubmit(ready ?? price!, reason, note.trim() || null, multi ? ids : undefined);
     } catch (err) {
       const re = reasonError(err);
       if (re?.options.length) setOptions(priceReasons(re.options));
@@ -676,6 +680,11 @@ export function PriceDialog({
         )}
         <Box sx={override ? twoCol : { display: 'grid', gap: 2 }}>
           <Box sx={{ minWidth: 0 }}>
+            {!override && frequent.length > 0 && (
+              <Box role="group" aria-label={t('Sık yazılan fiyatlar', 'Frequent prices')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+                {frequent.map((p) => <Button key={p} variant="outlined" disabled={busy || !!blocked} onClick={() => void submit(p)} sx={{ minHeight: 52, flex: '1 1 96px', fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(p, currency)}</Button>)}
+              </Box>
+            )}
             <TextField data-pos-decimal=""
               label={override ? t('Yeni birim fiyat', 'New unit price') : t('Birim fiyat', 'Unit price')}
               value={text}
