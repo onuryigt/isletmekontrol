@@ -23,7 +23,9 @@ malın tutarı), `unknownBranches` (adlar), `items` (tutara göre ilk 30).
   temizlik malzemesi sayımda eksiliyorsa kullanılıyordur. Aynı şubenin depoları arasındaki aktarım kullanım değildir.
 - Şubede 60 günden kısa süredir bulunan mal, maliyeti bilinmeyen mal ve tutarı 50 liranın altında kalan fazla söylenmez.
 - Günlük çıkış 60'a değil, malın rafta bulunduğu gün sayısına bölünür: biten ya da yeni açılan şubeye gelen mal yavaş
-  görünmesin. Mal 14 günden az bulunduysa hızı bilinmez, söylenmez.
+  görünmesin. Dipte kalanın üstüne en az üç katı mal geldiyse sayım o günden başlar: mevsimlik malın boş ayları hızı
+  düşürmez. Mal 14 günden az bulunduysa hızı bilinmez, söylenmez.
+- Öteki şubenin eksi kaydı boş yer değildir; miktarı en az sıfır sayılır.
 - Sevk en yakın tarihli partiden düştüğü için öneri, öteki şubenin o partinin son gününe kadar (en çok 30 gün)
   bitirebileceği kadardır; ürünün en az sevk ömrü kalmadıysa önerilmez. Karantinadaki ve geri çağrılan parti sayılmaz.
   Taneyle sayılan mal tam sayıya indirilir.

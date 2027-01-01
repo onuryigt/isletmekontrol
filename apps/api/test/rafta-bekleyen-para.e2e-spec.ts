@@ -118,6 +118,14 @@ describe('rafta bekleyen para', () => {
     await enter(depo, salep, 20, 1);
     expect(await of(salep)).toBeUndefined();
 
+    // Dipte az kalmışken yeni geldi ve satılmaya başladı.
+    const tarcin = await card('Tarçın');
+    await enter(depo, tarcin, 10, 200);
+    await use(depo, tarcin, 9, 150);
+    await enter(depo, tarcin, 200, 6);
+    await use(depo, tarcin, 5, 2);
+    expect(await of(tarcin)).toBeUndefined();
+
     // 20 gün önce yeniden geldi: günde 5 kg, 200 kg 40 gün yeter.
     const bulgur = await card('Bulgur');
     await enter(depo, bulgur, 5, 120);
@@ -125,6 +133,14 @@ describe('rafta bekleyen para', () => {
     await enter(depo, bulgur, 300, 19);
     await use(depo, bulgur, 100, 5);
     expect(await of(bulgur)).toBeUndefined();
+  });
+
+  it('girişi yazılmadığı için eksi görünen şubeye bitirebileceğinden çok önerilmez', async () => {
+    const nohut = await card('Nohut');
+    await enter(depo, nohut, 260, 100);
+    await use(depo, nohut, 60, 10);
+    await use(uzak, nohut, 120, 10);
+    expect((await of(nohut)).moveTo).toMatchObject({ perDay: 2, quantity: 60 });
   });
 
   it('tarihi geçmiş partisi olan mal öteki şubeye önerilmez; faturayla stoğa giren sipariş yolda sayılmaz', async () => {

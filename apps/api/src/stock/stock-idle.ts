@@ -25,6 +25,8 @@ const TELL_DAYS = 90;
 const MOVE_DAYS = 30;
 /** Mal dönemde bundan az gün durduysa hızı bilinmez: bir iki günlük çıkış aylara yayılmaz. */
 const MIN_HELD_DAYS = 14;
+/** Gelen mal, elde kalanı en az dört katına çıkardıysa yeni bir başlangıçtır: önceki günler bu malın hızını göstermez. */
+const RESTART_SHARE = 0.25;
 /** Bundan küçük tutar (kuruş) uğraşmaya değmez. */
 const MIN_VALUE = 5_000;
 /** Satış günlerinin bu kadarından çoğu stoktan hiç düşülmediyse şubenin çıkışı bilinmiyordur. */
@@ -41,8 +43,10 @@ export interface IdleFacts {
   tracked: boolean;
   /** Bugüne dek satış, üretim ya da başka şubeye çıkışı oldu mu. */
   everUsed: boolean;
-  /** Dönemde malın rafta bulunduğu gün: biten ya da henüz gelmemiş malın günleri hızı düşürmesin. */
+  /** Malın rafta bulunduğu gün: biten, henüz gelmemiş ya da yalnız dibi kalmış malın günleri hızı düşürmesin. */
   heldDays: number;
+  /** O günlerdeki çıkış. */
+  heldUsed: number;
   /** Dönemde gelen miktar: dün gelen mal 60 gündür beklemiyordur. */
   arrived: number;
 }
@@ -61,27 +65,42 @@ export function idleOf(f: IdleFacts): Idle | null {
     const old = r3(f.quantity - Math.max(0, f.arrived));
     return old > 0 ? { kind: f.everUsed ? 'STOPPED' : 'NEVER', perDay: 0, lasts: null, excess: old } : null;
   }
-  if (f.heldDays < MIN_HELD_DAYS) return null;
-  const perDay = f.used / f.heldDays;
+  if (f.heldDays < MIN_HELD_DAYS || f.heldUsed <= 0) return null;
+  const perDay = f.heldUsed / f.heldDays;
   const lasts = Math.floor(f.quantity / perDay);
   return lasts > TELL_DAYS ? { kind: 'SLOW', perDay: r3(perDay), lasts, excess: r3(f.quantity - perDay * KEEP_DAYS) } : null;
 }
 
 const keyOf = (branchId: string, productId: string) => `${branchId}|${productId}`;
 
-/** Bugünkü miktardan geriye gidilerek dönemde malın bulunduğu gün sayısı ve dönemde gelen miktar. `back`: kaç gün önce. */
-export function held(quantity: number, days: ReadonlyMap<number, { net: number; arrived: number }> | undefined): { heldDays: number; arrived: number } {
+export interface StockDay {
+  net: number;
+  arrived: number;
+  used: number;
+}
+
+/**
+ * Bugünkü miktardan geriye gidilerek malın bulunduğu gün sayısı, o günlerdeki çıkış ve dönemde gelen miktar.
+ * Dipte kalanın üstüne yeni mal geldiyse sayım o günde biter. `back`: kaç gün önce.
+ */
+export function held(quantity: number, days: ReadonlyMap<number, StockDay> | undefined): { heldDays: number; heldUsed: number; arrived: number } {
   let balance = quantity;
   let heldDays = 0;
+  let heldUsed = 0;
   let arrived = 0;
+  let counting = true;
   for (let back = 0; back < WINDOW_DAYS; back += 1) {
     const d = days?.get(back);
     const before = balance - (d?.net ?? 0);
-    if (balance > 0.0005 || before > 0.0005 || (d && d.net < 0)) heldDays += 1;
+    if (counting) {
+      if (balance > 0.0005 || before > 0.0005 || (d && d.net < 0)) heldDays += 1;
+      heldUsed += d?.used ?? 0;
+    }
+    if (d && d.arrived > 0 && before <= (before + d.arrived) * RESTART_SHARE) counting = false;
     arrived += d?.arrived ?? 0;
     balance = before;
   }
-  return { heldDays, arrived: r3(arrived) };
+  return { heldDays, heldUsed: r3(heldUsed), arrived: r3(arrived) };
 }
 
 /** `shown`: listelenecek şubeler; `reachable`: aynı işletmede kişinin gördüğü, mal gönderilebilecek şubeler. `db.run` içinde çağrılır. */
@@ -139,7 +158,7 @@ export async function idleStock(tx: Tx, shown: readonly StockBranch[], reachable
 
   const usable = mine.filter((s) => !gaps.has(s.branchId) && worth(s, s.quantity) >= MIN_VALUE);
   // Önce yalnız olası satırlar: geçmiş her ürün için okunmaz.
-  const likely = usable.filter((s) => idleOf({ quantity: s.quantity, used: useOf.get(keyOf(s.branchId, s.product.id))?.used ?? 0, tracked: true, everUsed: true, heldDays: WINDOW_DAYS, arrived: 0 }));
+  const likely = usable.filter((s) => idleOf({ quantity: s.quantity, used: useOf.get(keyOf(s.branchId, s.product.id))?.used ?? 0, tracked: true, everUsed: true, heldDays: WINDOW_DAYS, heldUsed: useOf.get(keyOf(s.branchId, s.product.id))?.used ?? 0, arrived: 0 }));
   const unknownBranches = shown.filter((b) => gaps.has(b.id)).map((b) => b.name);
   if (!likely.length) return { ...empty, stockValue, unknownBranches };
   const productIds = [...new Set(likely.map((s) => s.product.id))];
@@ -156,11 +175,14 @@ export async function idleStock(tx: Tx, shown: readonly StockBranch[], reachable
       JOIN stock_movements m ON m.product_id = p.product_id AND m.warehouse_id = w.id
       LEFT JOIN stock_transfers t ON m.source_type = 'STOCK_TRANSFER' AND t.id = m.source_id
       GROUP BY 1, 2`),
-    tx.$queryRaw<{ branch_id: string; product_id: string; back: number; net: number; arrived: number }[]>(Prisma.sql`
+    tx.$queryRaw<{ branch_id: string; product_id: string; back: number; net: number; arrived: number; used: number }[]>(Prisma.sql`
       WITH p(branch_id, product_id, since) AS (VALUES ${pairs})
       SELECT p.branch_id::text, p.product_id::text, (p.since + ${WINDOW_DAYS - 1}::int - m.business_date)::int AS back, SUM(m.quantity)::float8 AS net,
         COALESCE(SUM(m.quantity) FILTER (WHERE m.type IN ('PURCHASE', 'PURCHASE_REVERSAL', 'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL', 'OPENING')
-          OR ((m.type = 'TRANSFER_IN' OR (m.type = 'TRANSFER_REVERSAL' AND m.quantity < 0)) AND t.source_branch_id IS DISTINCT FROM t.target_branch_id)), 0)::float8 AS arrived
+          OR ((m.type = 'TRANSFER_IN' OR (m.type = 'TRANSFER_REVERSAL' AND m.quantity < 0)) AND t.source_branch_id IS DISTINCT FROM t.target_branch_id)), 0)::float8 AS arrived,
+        COALESCE(-SUM(m.quantity) FILTER (WHERE m.type IN ('SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'PRODUCTION_CONSUME')
+          OR (m.type IN ('COUNT_CORRECTION', 'ADJUSTMENT') AND m.quantity < 0)
+          OR (m.type = 'TRANSFER_OUT' AND t.source_branch_id IS DISTINCT FROM t.target_branch_id)), 0)::float8 AS used
       FROM p JOIN stock_warehouses w ON w.branch_id = p.branch_id AND w.archived_at IS NULL
       JOIN stock_movements m ON m.product_id = p.product_id AND m.warehouse_id = w.id AND m.created_at >= p.since - interval '1 day' AND m.business_date >= p.since
       LEFT JOIN stock_transfers t ON m.source_type = 'STOCK_TRANSFER' AND t.id = m.source_id
@@ -191,7 +213,7 @@ export async function idleStock(tx: Tx, shown: readonly StockBranch[], reachable
     : [[], []];
   const skipped = await skippedBase(tx, skippedRows);
   const invoiced = new Map(links.map((l) => [l.orderLineId, Number(l._sum.stockedQuantity ?? 0) - Number(skipped.get(l.orderLineId) ?? 0)]));
-  const daysOf = new Map<string, Map<number, { net: number; arrived: number }>>();
+  const daysOf = new Map<string, Map<number, StockDay>>();
   for (const d of daily) {
     const key = keyOf(d.branch_id, d.product_id);
     if (!daysOf.has(key)) daysOf.set(key, new Map());
@@ -242,14 +264,15 @@ export async function idleStock(tx: Tx, shown: readonly StockBranch[], reachable
       .filter((b) => b.id !== s.branchId && b.businessId === branch.businessId && !gaps.has(b.id))
       .map((b) => {
         const k = keyOf(b.id, s.product.id);
-        return { branchId: b.id, perDay: r3(Math.max(0, useOf.get(k)?.own ?? 0) / WINDOW_DAYS), stock: (stock.get(k)?.quantity ?? 0) + (coming.get(k) ?? 0) };
+        // Girişi yazılmamış şubenin eksisi boş yer değildir: en az sıfır sayılır.
+        return { branchId: b.id, perDay: r3(Math.max(0, useOf.get(k)?.own ?? 0) / WINDOW_DAYS), stock: Math.max(0, stock.get(k)?.quantity ?? 0) + (coming.get(k) ?? 0) };
       });
     // Sevk en yakın tarihli partiden düşer: o partinin ömrü yetmiyorsa önerilmez, tarihi geçen önce raftan kalkar.
     const own = lots.filter((l) => l.productId === s.product.id && l.warehouseId === s.warehouse.id);
     const blocked = own.filter((l) => l.recallId || l.quarantinedAt).reduce((a, l) => a + Number(l.remaining), 0);
     const today = todayIn(branch.tz, now);
     const dated = own.filter((l) => !l.recallId && !l.quarantinedAt && l.expiryDate);
-    const expired = r3(dated.filter((l) => iso(l.expiryDate!) < today).reduce((a, l) => a + Number(l.remaining), 0));
+    const expired = r3(Math.min(s.quantity, dated.filter((l) => iso(l.expiryDate!) < today).reduce((a, l) => a + Number(l.remaining), 0)));
     const life = dated.length ? Math.min(...dated.map((l) => daysUntil(l.expiryDate!, dbDay(today)))) : null;
     const sendable = expired > 0 || (life !== null && life < (s.product.minShipDays ?? 0)) ? 0 : Math.min(idle.excess, s.warehouse.quantity - blocked, s.quantity);
     let move = sendable > 0 ? moveTo(sendable, Math.min(MOVE_DAYS, life ?? MOVE_DAYS), null, others) : null;

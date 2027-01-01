@@ -4,7 +4,7 @@
 
 Yanıt `{ items, total }`; satırda:
 
-- `usualDays`, `settled`: en yeni en çok 12 ödeme gününde, o gün kapanan en eski faturanın kaç gün beklediğinin ortancası ve kapanan fatura sayısı. Faturaları biriktirip ayda bir ödeyen firmanın alışkanlığı fatura başına gün değil, bu en uzun bekleyiştir. Dörtten az ödenmiş fatura ya da üçten az ödeme günüyle yorum yapılmaz.
+- `usualDays`, `settled`: en yeni en çok 12 ödeme gününde, o gün kapanan en eski faturanın kaç gün beklediğinin ortancası ve kapanan fatura sayısı. Faturaları biriktirip ayda bir ödeyen firmanın alışkanlığı fatura başına gün değil, bu en uzun bekleyiştir. Fatura günü ya da ertesi gün ödenen peşin alış, en az üç veresiye ödeme günü varsa örneğe girmez; yoksa sınır en uzun bekleyiştir. Dörtten az ödenmiş fatura ya da üçten az ödeme günüyle yorum yapılmaz.
 - `oldest: { id, documentNo, day, dueDate, daysOpen }`, `count`, `amount`: alışkanlığı aşan açık faturaların en eskisi, sayısı ve kalan toplamı (kuruş).
 - `name`, `contactName`, `phone`; `promise: { day, amount } | null`: bugün ya da sonrası için verilmiş ilk ödeme sözü. Söz verenler sonda sıralanır.
 - `canManage`: söz yazabilir.
@@ -15,7 +15,7 @@ Yanıt `{ items, total }`; satırda:
 - Yalnız onaylı satış faturaları ve onaylı tahsilatlar sayılır. Bağlı onaylı iade faturadan düşülür; tamamı iade edilen fatura alışkanlık göstermez.
 - Faturaya eşlenmeden yazılan tahsilat en eski açık faturadan düşülür, parası gelmiş müşteri aranmaz. İtirazdaki fatura en sona kalır.
 - En çok 1 liralık kalan kuruş farkıdır: fatura ödenmiş sayılır, müşteri bunun için listeye girmez.
-- Fatura seçilmeden yapılmış etkin ödeme planının ödenmemiş tutarı en eski açık faturalardan düşülür.
+- Fatura seçilmeden yapılmış etkin ödeme planının ödenmemiş tutarı en eski açık faturalardan düşülür; plandan sonraki faturaya eşlenen tahsilat planı azaltmaz.
 - Açık itirazdaki ya da etkin ödeme planındaki fatura söylenmez. Arşivdeki müşteri gelmez.
 - Kullanıcı yalnız gördüğü şubelerin faturalarını görür.
 

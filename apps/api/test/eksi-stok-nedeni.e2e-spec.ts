@@ -132,7 +132,7 @@ describe('stok neden eksiye düştü', () => {
   it('kapanmış eski siparişin teslimi, yeni siparişin faturasını kullanmış sayılmaz', async () => {
     const seker = await card('Pudra şekeri');
     await enter(depo, seker, 1);
-    await waste(depo, seker, 90);
+    await waste(depo, seker, 120);
     const order = async (no: string) => {
       const o = (await a().post('/purchasing/orders').send({ warehouseId: depo, supplierId: party, lines: [{ productId: seker, quantity: 20, unitId: kg, unitPrice: 1000 }] }).expect(201)).body;
       await a().post(`/purchasing/orders/${o.id}/approve`).expect(201);
@@ -144,7 +144,11 @@ describe('stok neden eksiye düştü', () => {
     };
     const first = await order('PUD2027000000001');
     await a().post(`/purchasing/orders/${first.id}/receipts`).send({ lines: [{ orderLineId: first.lines[0].id, quantity: 20 }] }).expect(201);
-    await order('PUD2027000000002');
+    const second = await order('PUD2027000000002');
+    expect((await of(seker)).reasons.filter((r: { kind: string }) => r.kind === 'order')).toEqual([]);
+    // İkinci siparişin teslimi, üçüncünün faturasından sonra yazıldı.
+    await order('PUD2027000000003');
+    await a().post(`/purchasing/orders/${second.id}/receipts`).send({ lines: [{ orderLineId: second.lines[0].id, quantity: 20 }] }).expect(201);
     expect((await of(seker)).reasons.filter((r: { kind: string }) => r.kind === 'order')).toEqual([]);
   });
 

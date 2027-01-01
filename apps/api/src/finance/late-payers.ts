@@ -10,6 +10,8 @@
 export const MIN_SETTLED = 4;
 const MIN_PAYMENTS = 3;
 const RECENT = 12;
+/** Fatura günü ya da ertesi gün ödenen peşin alıştır: veresiye ödediği günler varken alışkanlığı göstermez. */
+const CASH_DAYS = 1;
 /** Alışılmış günün üstüne tanınan süre: hafta sonu ve banka günü gecikme sayılmasın. */
 const GRACE_DAYS = 7;
 /** Ödemelerin beşte dördünün bittiği gün: arada bir geç ödeyene de haksızlık edilmez. */
@@ -71,15 +73,18 @@ export function latePayer(invoices: SaleInvoice[], receivable: number, today: st
       closed.set(end, { days: Math.max(c.days, daysBetween(inv.day, end)), count: c.count + 1 });
     } else open.push({ inv, left: inv.total - inv.payments.reduce((a, p) => a + p.amount, 0) });
   }
-  const payments = [...closed].sort(([a], [b]) => a.localeCompare(b)).slice(-RECENT).map(([, c]) => c);
+  const all = [...closed].sort(([a], [b]) => a.localeCompare(b)).map(([, c]) => c);
+  const credit = all.filter((c) => c.days > CASH_DAYS);
+  const onCredit = credit.length >= MIN_PAYMENTS;
+  const payments = (onCredit ? credit : all).slice(-RECENT);
   const settled = payments.reduce((a, c) => a + c.count, 0);
   if (settled < MIN_SETTLED || payments.length < MIN_PAYMENTS || !open.length) return null;
   const days = payments.map((c) => c.days).sort((a, b) => a - b);
   const mid = days.length >> 1;
   const usualDays = days.length % 2 ? days[mid] : Math.round((days[mid - 1] + days[mid]) / 2);
-  const limit = Math.max(usualDays + GRACE_DAYS, days[Math.ceil(days.length * MOST) - 1]);
+  const limit = Math.max(usualDays + GRACE_DAYS, onCredit ? days[Math.ceil(days.length * MOST) - 1] : Math.max(0, ...credit.map((c) => c.days)));
 
-  const credit = Math.max(0, open.reduce((a, o) => a + o.left, 0) - receivable);
+  const loose = Math.max(0, open.reduce((a, o) => a + o.left, 0) - receivable);
   const late: { inv: SaleInvoice; left: number; daysOpen: number }[] = [];
   const spread = (from: typeof open, amount: number) => {
     for (const o of from) {
@@ -88,7 +93,7 @@ export function latePayer(invoices: SaleInvoice[], receivable: number, today: st
       o.left -= used;
     }
   };
-  spread([...open].sort((a, b) => Number(a.inv.excused === 'DISPUTE') - Number(b.inv.excused === 'DISPUTE')), credit);
+  spread([...open].sort((a, b) => Number(a.inv.excused === 'DISPUTE') - Number(b.inv.excused === 'DISPUTE')), loose);
   spread(open.filter((o) => !o.inv.excused), planned);
   for (const { inv, left } of open) {
     const daysOpen = daysBetween(inv.day, today);

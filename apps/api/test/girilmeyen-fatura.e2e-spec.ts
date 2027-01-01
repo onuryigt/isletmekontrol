@@ -95,6 +95,9 @@ describe('girilmesi unutulan düzenli alış faturası', () => {
     await aylik(gaz, {}, [160, 130, 100, 70]);
     const satir = async () => (await liste()).items.find((i: { partyId: string }) => i.partyId === gaz);
     expect(await satir()).toMatchObject({ missed: 2, amount: 2 * TOTAL, expectedDay: istDayAgo(40), expenseDay: null });
+    // Aynı firmadan küçük bir fiş o dönemin faturası değildir.
+    await k.api(k.A).post('/finance/expenses').send({ branchId: k.A.branchId, categoryId, supplierId: gaz, amount: Math.floor(TOTAL / 3), businessDate: istDayAgo(42), paymentMethod: 'CASH' }).expect(201);
+    expect(await satir()).toMatchObject({ missed: 2, expenseDay: null });
     await k.api(k.A).post('/finance/expenses').send({ branchId: k.A.branchId, categoryId, supplierId: gaz, amount: TOTAL, businessDate: istDayAgo(41), paymentMethod: 'BANK_TRANSFER' }).expect(201);
     expect(await satir()).toMatchObject({ missed: 1, amount: TOTAL, expectedDay: istDayAgo(11), expenseDay: istDayAgo(41) });
     await k.api(k.A).post(`/finance/parties/${gaz}/archive`).expect(200);
