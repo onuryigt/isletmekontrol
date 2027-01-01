@@ -23,6 +23,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEff
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
+import { dropRepeat } from '../../lib/doubleTap';
 import { fmtMoney } from '../../lib/format';
 import { lineTotal, type OptionPick, type SaleItem, type SaleOptionGroup, type UnitSelection } from '../../lib/pos';
 import {
@@ -419,7 +420,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
             <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600, mb: 0.75 }}>{tr('En çok seçilenler', 'Most chosen')}</Typography>
             <Stack direction="row" flexWrap="wrap" gap={1}>
               {often.map((c) => (
-                <Button key={c.text} variant="outlined" color="inherit" disabled={busy || stale} onClick={() => addOften(c.options)}
+                <Button key={c.text} variant="outlined" color="inherit" disabled={busy || stale} onClick={(e) => { if (!keepOpen) dropRepeat(e); addOften(c.options); }}
                   sx={{ minHeight: 48, maxWidth: '100%', gap: 1.5, textAlign: 'left', lineHeight: 1.2, borderColor: ds.line2, bgcolor: ds.surface, ...ring }}>
                   <span>{c.text}</span><Box component="span" sx={{ color: ds.ink2, whiteSpace: 'nowrap' }}>{fmtMoney(c.price, currency)}</Box>
                 </Button>
@@ -571,7 +572,7 @@ export function SelectionFooter({
         <Button
           ref={primaryRef}
           variant="contained"
-          onClick={onSubmit}
+          onClick={(e) => { if (!keepOpen?.checked) dropRepeat(e); onSubmit(); }}
           aria-disabled={!canSubmit || busy || undefined}
           aria-describedby={helper ? helperId : undefined}
           aria-keyshortcuts="Enter"
