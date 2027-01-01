@@ -742,7 +742,7 @@ export function CatalogSearch({
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={onKey}
-          placeholder={t('Ürün ara', 'Search products')}
+          placeholder={t('Ürün ara ya da yaz: 2 çay, 1 tost', 'Search or type: 2 tea, 1 toast')}
           autoComplete="off"
           slotProps={{
             htmlInput: { 'aria-label': t('Ürün ara', 'Search products'), 'aria-keyshortcuts': 'F2', enterKeyHint: 'search', ...osk },
@@ -815,8 +815,11 @@ export function CatalogPane({
   onSub,
   readOnly,
   onDetail,
+  typed,
   ...searchProps
 }: {
+  /** Arama kutusuna yazılan sipariş; aramaya uyan ürün yokken ürünlerin yerinde durur. */
+  typed?: React.ReactNode;
   tabs?: React.ReactNode;
   timezone?: string;
   currency?: string;
@@ -912,7 +915,7 @@ export function CatalogPane({
           )}
         </Box>
       )}
-      <Box ref={products} sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: { xs: 1.5, lg: 3 }, pb: 2 }}>{body}</Box>
+      <Box ref={products} sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: { xs: 1.5, lg: 3 }, pb: 2 }}>{(!shownItems.length && typed) || body}</Box>
     </Box>
   );
 }

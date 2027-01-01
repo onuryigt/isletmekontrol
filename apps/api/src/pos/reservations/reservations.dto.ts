@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsEmail, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsEmail, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { tmsg } from '../../i18n/msg';
+import { CartLineDto } from '../delivery/delivery.dto';
 import { MAX_DURATION } from './time';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value);
@@ -105,6 +106,8 @@ export class ReservationPageDto {
   @Sent() @Transform(trimText) @IsString() @MaxLength(300) note?: string | null;
   /** Kapıdaki misafir sıraya kendisi girer. Eski ekran göndermez, değer korunur. */
   @IsOptional() @IsBoolean() queue?: boolean;
+  /** Misafir yemeğini önceden seçer. Eski ekran göndermez, değer korunur. */
+  @IsOptional() @IsBoolean() preorder?: boolean;
   /** Ekranda görülen sürüm; hiç kaydedilmemişse 0. */
   @IsInt() @Min(0) version!: number;
 }
@@ -127,6 +130,14 @@ export class ChangeRequestDto {
   @Matches(DAY, { message: tmsg('Gün YYYY-AA-GG biçiminde olmalı.') }) day!: string;
   @Matches(TIME, { message: tmsg('Saat SS:DD biçiminde olmalı.') }) time!: string;
   @IsInt() @Min(1) @Max(999) partySize!: number;
+}
+
+/** Misafirin önceden seçtikleri; boş liste seçimi siler. */
+export class PreorderDto {
+  @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CartLineDto) lines!: CartLineDto[];
+}
+export class PreorderQuoteDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CartLineDto) lines!: CartLineDto[];
 }
 
 export class ReviewDto {

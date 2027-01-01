@@ -610,7 +610,7 @@ export class PosTicketsService {
    * ödemesiyle birlikte yazılır. `'NEVER'`: deneme siparişi; satış kaydı yazılmaz,
    * adisyon numarası sıradan alınmaz (şubedeki kasaları bekletmez), işlem mutlaka geri alınır.
    */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date; /** Personelin seçtiği kendi sipariş türü. */ typeName?: string | null; /** false: türün fiyat listesi uygulanmaz (türü kioskta kimliği bilinmeyen kişi seçti). */ typePrice?: boolean } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Kalemler mutfağa gönderilmemiş kalır; personel bakıp gönderir. */ draft?: boolean; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date; /** Personelin seçtiği kendi sipariş türü. */ typeName?: string | null; /** false: türün fiyat listesi uygulanmaz (türü kioskta kimliği bilinmeyen kişi seçti). */ typePrice?: boolean } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     const typeName = opts.typeName ? orderTypeName(opts, (await this.settingsFor(tx, ctx)).settings.orderTypes) : null;
     let id = tableTicketId;
@@ -650,7 +650,7 @@ export class PosTicketsService {
     const now = new Date();
     const lineIds = lines.map(l => String(l.lineId));
     // Paket kalemi ancak gönderim saati gelince işaretlenir. QR'da bu çağrı garson onayıdır.
-    if (tableTicketId) {
+    if (tableTicketId && !opts.draft) {
       const oldIds = t.lines.map(l => l.id);
       await tx.posTicketLine.updateMany({ where: { ticketId: id, id: { notIn: oldIds } }, data: { sentAt: now } });
     }

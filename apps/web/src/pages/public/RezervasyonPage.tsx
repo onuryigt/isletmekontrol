@@ -5,13 +5,14 @@
 import { Alert, Box, Button, MenuItem, Rating, Stack, TextField, Typography } from '@mui/material';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { ApiError } from '../../api/client';
 import { API_BASE } from '../../config';
 import { errorText, Loading } from '../../components/common';
 import { t } from '../../i18n';
 import { fmtLongDay } from '../../lib/format';
+import { type PreorderItem, preorderLine } from '../../lib/reservations';
 import { useSafePost } from '../../lib/safePost';
 import { useSession } from '../../lib/session';
 import { AuthShell } from '../auth/AuthShell';
@@ -52,6 +53,8 @@ interface Request {
   queue?: { ahead: number };
   tableReady?: { name: string };
   tablePending?: boolean;
+  /** Yemek önceden seçilebiliyorsa gelir; boşsa henüz seçilmemiştir. */
+  preorder?: PreorderItem[];
 }
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -216,6 +219,24 @@ function ReviewForm({ path, onDone }: { path: string; onDone(r: Request): void }
   );
 }
 
+/** Misafir yemeğini önceden seçer; seçtikleri oturunca sipariş edilir. */
+function PreorderBox({ path, reference, items, onDone }: { path: string; reference: string; items: PreorderItem[]; onDone(r: Request): void }) {
+  const { api } = useSession();
+  const clear = useMutation({ mutationFn: () => api.post<Request>(`${path}/on-siparis`, { lines: [] }, PUBLIC), onSuccess: onDone });
+  return (
+    <Stack spacing={1} component="section" aria-labelledby="rez-yemek">
+      <Typography id="rez-yemek" variant="subtitle1" component="h2">{items.length ? t('Önceden seçtikleriniz') : t('Yemeğinizi önceden seçin')}</Typography>
+      {items.length ? items.map((x, i) => <Typography key={i} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{preorderLine(x)}</Typography>) : null}
+      <Typography variant="body2" color="text.secondary">{items.length ? t('Masaya oturunca sipariş edilir. O zamana kadar değiştirebilirsiniz.') : t('İsterseniz menüden şimdi seçin, masaya oturunca sipariş edilsin.')}</Typography>
+      {clear.error && <Alert severity="error">{errorText(clear.error)}</Alert>}
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        <Button component={Link} to={`/rezervasyon/istek/${encodeURIComponent(reference)}/yemek`} variant="outlined">{items.length ? t('Yemekleri değiştir') : t('Menüden seç')}</Button>
+        {items.length > 0 && <Button disabled={clear.isPending} onClick={() => clear.mutate()}>{t('Seçimi sil')}</Button>}
+      </Stack>
+    </Stack>
+  );
+}
+
 export function RezervasyonIstekPage() {
   const { reference = '' } = useParams();
   const { api } = useSession();
@@ -252,6 +273,7 @@ export function RezervasyonIstekPage() {
           {r.emailUpdates && r.canCancel && <Typography variant="body2" color="text.secondary">{t('Bu rezervasyonun haberleri e-postanıza da gelir.')}</Typography>}
           {r.status === 'CONFIRMED' && r.canCancel && !line && r.emailUpdates !== undefined && <Button href={`${API_BASE}${path}/takvim.ics`} variant="outlined" sx={{ alignSelf: 'flex-start' }}>{t('Takvime ekle')}</Button>}
           {r.phone && <Call phone={r.phone} />}
+          {r.preorder && !changing && <PreorderBox path={path} reference={reference} items={r.preorder} onDone={(x) => cache.setQueryData(key, x)} />}
           {r.canChange && r.page && (changing
             ? <ChangeForm path={path} request={r} onDone={(x) => { cache.setQueryData(key, x); setChanging(false); }} onCancel={() => setChanging(false)}
               onFixed={(e) => { setFixed(e); setChanging(false); void q.refetch(); }} />

@@ -24,6 +24,7 @@ import { eraseGuest, guestBlock, guestByPhone, guestPhone, guestViews, resolveGu
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from '../ticket-visibility';
 import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, satTables, seatedTables, suggestTables } from './holds';
 import { requestUrl } from './online-links';
+import { PreorderService, preorderView } from './preorder';
 import { canReview, reviewOf } from './review';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { reservationResults } from './results';
@@ -65,7 +66,7 @@ const durationOf = (r: Row) => minutesBetween(r.seatedAt ?? r.startsAt, r.endsAt
 
 @Injectable()
 export class ReservationsService {
-  constructor(private readonly db: PrismaService, private readonly tickets: PosTicketsService, private readonly events: PosEventsService) {}
+  constructor(private readonly db: PrismaService, private readonly tickets: PosTicketsService, private readonly events: PosEventsService, private readonly preorders: PreorderService) {}
 
   // --- kim, hangi şube ---
   private async panelDesk(tx: Tx, access: Access, branchId: string, permission: 'POS_RESERVATION' | 'POS_MANAGE' = 'POS_RESERVATION'): Promise<Desk> {
@@ -124,6 +125,8 @@ export class ReservationsService {
         /** Misafir internet sayfasından kendisi istedi. */
         online: r.online,
         review: reviewOf(r),
+        /** Misafirin önceden seçtikleri; oturduktan sonra `missing` eklenemeyenlerin adlarıdır. */
+        preorder: veiled ? null : preorderView(r),
         /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boş. */
         reviewUrl: (status === 'SEATED' || status === 'COMPLETED') && canReview(r, now) ? requestUrl(s.accountId, r.id) : null,
         queued: waited(r),
@@ -430,6 +433,8 @@ export class ReservationsService {
     await this.save(tx, s, id, dto, { status: 'SEATED', ticketId: opened.id, seatedAt: now, endsAt });
     await tx.posReservationTicket.createMany({ skipDuplicates: true, data: [{ accountId: s.accountId, reservationId: id, ticketId: opened.id }] });
     await this.assign(tx, s, id, wanted);
+    const version = await this.preorders.place(tx, ctx, row, opened);
+    if (version !== null) opened = { ...opened, version };
     await this.log(tx, s, 'pos.reservation_seated', id, { ticketId: opened.id });
     return { view: await this.one(tx, s, id), opened };
   }

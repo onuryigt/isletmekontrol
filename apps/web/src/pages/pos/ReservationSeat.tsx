@@ -3,6 +3,7 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Linea
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { posPhrase } from '../../lib/posPhrases';
+import { type Preorder, preorderLine } from '../../lib/reservations';
 import type { FloorTable } from '../../lib/posFloor';
 import { newOpId, type PosApi } from './posApi';
 import { useLanguage } from './terminalLanguage';
@@ -17,6 +18,8 @@ export interface Booking {
   tables: { id: string; name: string }[];
   tableRemoved?: boolean;
   ticket?: { id: string; status: string } | null;
+  /** Misafirin önceden seçtikleri; oturunca adisyona gönderilmemiş eklenir, eklenemeyenler `missing`. */
+  preorder?: Preorder | null;
 }
 export interface SeatRequest {
   clientRequestId: string;
@@ -44,6 +47,8 @@ export function ReservationSeat({ api, tableId, summary, current, hasVisibleTick
   const [choices, setChoices] = useState<Choice[]>();
   const [retry, setRetry] = useState<SeatRequest>();
   const [busy, setBusy] = useState(false);
+  /** Misafir oturdu ama seçtiklerinin bir kısmı eklenemedi: görülmeden adisyona geçilmez. */
+  const [seated, setSeated] = useState<{ ticketId: string; missing: string[] }>();
   // Salon olayı kendi isteğimizin yanıtından önce gelebilir. Gönderimi kesme,
   // ancak değişmiş bir kaydı eski bilgilerle yeniden oturtma.
   const stale = !current || current.id !== summary.id || current.partySize !== summary.partySize ||
@@ -84,7 +89,9 @@ export function ReservationSeat({ api, tableId, summary, current, hasVisibleTick
       if (!active.current) return;
       if (result.id === row.id && result.status === 'SEATED' && result.ticket?.status === 'OPEN' && result.ticket.id &&
           (!request.ticketId || request.ticketId === result.ticket.id)) {
-        onOpen(result.ticket.id);
+        const missing = result.preorder?.missing ?? [];
+        if (missing.length) setSeated({ ticketId: result.ticket.id, missing });
+        else onOpen(result.ticket.id);
         return;
       }
       setRow(undefined);
@@ -118,11 +125,19 @@ export function ReservationSeat({ api, tableId, summary, current, hasVisibleTick
     <DialogTitle>{title}</DialogTitle>
     <DialogContent dividers>
       <Stack spacing={2}>
-        {stale || invalidated ? busy ? <LinearProgress /> : <Alert severity="warning">{warning}</Alert> : <>
+        {seated ? <>
+          <Alert severity="warning">{t('Misafir oturdu. Önceden seçtiklerinden şunlar şu an verilemiyor, adisyona eklenmedi:', 'Guests are seated. These pre-selected items are not available now and were not added:')} {seated.missing.join(', ')}</Alert>
+          <Button variant="contained" sx={{ minHeight: 48 }} onClick={() => onOpen(seated.ticketId)}>{t('Adisyonu aç', 'Open ticket')}</Button>
+        </> : stale || invalidated ? busy ? <LinearProgress /> : <Alert severity="warning">{warning}</Alert> : <>
           {(busy || (!row && !problem)) && <LinearProgress />}
           {row && <>
             <Typography variant="h6">{row.name} · {row.partySize} {t('kişi', 'guests')}</Typography>
             <Typography>{row.time} · {row.tables.map(x => x.name).join(', ')}</Typography>
+            {!!row.preorder?.items.length && <Stack component="section" aria-label={t('Önceden seçtikleri', 'Chosen in advance')}>
+              <Typography sx={{ fontWeight: 600 }}>{t('Önceden seçtikleri', 'Chosen in advance')}</Typography>
+              {row.preorder.items.map((x, i) => <Typography key={i} sx={{ overflowWrap: 'anywhere' }}>{preorderLine(x)}</Typography>)}
+              <Typography variant="body2" color="text.secondary">{t('Oturtunca adisyona eklenir; mutfağa siz gönderirsiniz.', 'Added to the ticket when seated; you send it to the kitchen.')}</Typography>
+            </Stack>}
           </>}
           {problem && <Alert severity="warning">{problem}</Alert>}
           {row && (retry ? <Button variant="contained" disabled={busy} onClick={() => void seat()}>{t('Tekrar dene', 'Retry')}</Button>
