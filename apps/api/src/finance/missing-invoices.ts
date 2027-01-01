@@ -92,8 +92,10 @@ function missingMonth(days: string[], byDay: Map<string, number>, today: string,
   // En geç başladığı gün: o güne kadar gelmemesi olağandır.
   const latest = Math.max(...run.map((r) => r.first));
   const late = (m: number) => {
-    const first = `${String(Math.floor(m / 12)).padStart(4, '0')}-${String((m % 12) + 1).padStart(2, '0')}-01`;
-    return plusDays(first, latest - 1);
+    const first = (x: number) => `${String(Math.floor(x / 12)).padStart(4, '0')}-${String((x % 12) + 1).padStart(2, '0')}-01`;
+    const day = plusDays(first(m), latest - 1);
+    // Kısa ayda ayın 31'i sonraki aya taşmasın.
+    return day < first(m + 1) ? day : plusDays(first(m + 1), -1);
   };
   const from = skippedTo && skippedTo > last ? monthIndex(skippedTo) : end;
   let missed = 0;

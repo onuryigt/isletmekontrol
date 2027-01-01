@@ -49,6 +49,14 @@ describe('girilmesi unutulan düzenli fatura', () => {
       expect(missingInvoice(list, '2026-12-13')).toBeNull();
     });
 
+    it('ayın son günlerinde gelen fatura kısa ayda ay sonunda beklenir; bir ay atlanınca yalnız o ay susar', () => {
+      const end = [...month('09', '30'), ...month('10', '12', '31'), ...month('11', '04', '30'), ...month('12', '31'), { day: '2027-01-31', amount: 1_000 }];
+      const m = missingInvoice(end, '2027-03-12')!;
+      expect(m).toMatchObject({ monthly: true, expectedDay: '2027-02-28', throughDay: '2027-02-28', missed: 1 });
+      expect(missingInvoice(end, '2027-03-12', m.throughDay)).toBeNull();
+      expect(missingInvoice(end, '2027-04-10', m.throughDay)).toMatchObject({ missed: 1, expectedDay: '2027-03-31' });
+    });
+
     it('arada boş ay varsa düzen sayılmaz', () => {
       expect(missingInvoice(list.filter((i) => !i.day.startsWith('2026-09')), '2026-12-20')).toBeNull();
     });
