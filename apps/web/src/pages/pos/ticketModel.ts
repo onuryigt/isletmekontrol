@@ -260,7 +260,8 @@ export function applyOptimistic(
 export function movedTicket(base: Ticket, cmd: Extract<TicketCommand, { type: 'MOVE_TABLE' }>, locate?: LocateTable): Ticket {
   if (cmd.fromTableId === undefined || cmd.fromTableId !== (base.tableId ?? null)) return base;
   const target = locate?.(cmd.tableId);
-  return { ...base, tableId: cmd.tableId, tableName: target?.tableName ?? null,
+  // Yeni masa başka merkezde olabilir: kural sunucu söyleyene kadar menü paketinden okunur.
+  return { ...base, centerRules: undefined, tableId: cmd.tableId, tableName: target?.tableName ?? null,
     areaName: target?.areaName ?? null, orderType: 'DINE_IN' };
 }
 

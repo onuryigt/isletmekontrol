@@ -160,7 +160,7 @@ export function BranchPriceMatrix({ businessId, onDirty }: { businessId: string;
     const c = cellAt(r, branchId);
     const label = `${r.name}, ${nameAt(branchId, area)}`;
     if (area) {
-      if (!editing || !canLists) return <AreaCell price={areaPrice(r, area)} c={c} />;
+      if (!editing || !canLists || area.currency) return <AreaCell price={areaPrice(r, area)} c={c} />;
       const key = listKey(area.listId, r.id);
       return <ListPriceCell id={key} own={areaPrice(r, area) ?? null} base={c ? (c.listPrice ?? c.price) : r.price} label={label} text={drafts[key]?.price} disabled={save.isPending} onChange={change} />;
     }

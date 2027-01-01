@@ -184,3 +184,13 @@ it('işletmenin tamamında yetkisi olmayan bölüm fiyatını görür, değişti
   await screen.findByRole('textbox', { name: 'Çay, Merkez fiyatı' });
   expect(screen.queryByRole('textbox', { name: 'Çay, Merkez · Bahçe fiyatı' })).not.toBeInTheDocument();
 });
+
+it('dövizle yazılan listenin bölüm fiyatı tabloda değiştirilmez', async () => {
+  const user = userEvent.setup();
+  const m = twoAreas(2700);
+  open({ 'GET /pos/menu/branch-matrix': { ...m, areas: m.areas!.map((a: object) => ({ ...a, currency: 'EUR' })) }, ...listRoutes(() => 2700) });
+  await tab(user);
+  await user.click(screen.getByRole('button', { name: 'Fiyatları düzenle' }));
+  expect(await screen.findByRole('textbox', { name: 'Çay, Sahil fiyatı' })).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Çay, Merkez · Bahçe fiyatı' })).not.toBeInTheDocument();
+});

@@ -6,6 +6,10 @@ import { tmsg } from '../../i18n/msg';
 import { canSell, isRole } from '../settings';
 
 type Price = { target: string; price: number };
+type Priced = { currency: string | null; prices: (Price & { foreignPrice: number | null })[] };
+const PRICES = { select: { target: true, price: true, foreignPrice: true }, orderBy: { target: 'asc' } } as const;
+/** Dövizli listede kasa yazılan döviz fiyatını da gösterir (`foreign`). */
+const pack = ({ currency, prices }: Priced) => ({ ...(currency ? { currency } : {}), prices: prices.map(({ foreignPrice, ...p }) => (currency && foreignPrice !== null ? { ...p, foreign: foreignPrice } : p)) });
 
 /** Kasa ekranının ayrıca göstermesi gereken fiyatlar: bölümün ve sipariş türünün listesi. */
 export type PriceScope = 'AREA' | 'TYPE';
@@ -57,12 +61,19 @@ export async function branchListPrices(tx: Tx, branchId: string | null): Promise
 export async function areaPrices(tx: Tx, branchId: string) {
   const links = await tx.posPriceListLink.findMany({ where: { branchId, areaId: { not: null } }, select: { listId: true, areaId: true }, orderBy: { areaId: 'asc' } });
   if (!links.length) return [];
-  const lists = await tx.posPriceList.findMany({ where: { id: { in: links.map((l) => l.listId) } }, select: { id: true, name: true, prices: { select: { target: true, price: true }, orderBy: { target: 'asc' } } }, orderBy: { id: 'asc' } });
-  return lists.map((l) => ({ name: l.name, areaIds: links.filter((k) => k.listId === l.id).map((k) => k.areaId!), prices: l.prices }));
+  const lists = await tx.posPriceList.findMany({ where: { id: { in: links.map((l) => l.listId) } }, select: { id: true, name: true, currency: true, prices: PRICES }, orderBy: { id: 'asc' } });
+  return lists.map((l) => ({ name: l.name, areaIds: links.filter((k) => k.listId === l.id).map((k) => k.areaId!), ...pack(l) }));
 }
 
 /** Satış paketi: sipariş türlerine bağlı listeler. */
 export async function typePrices(tx: Tx, businessId: string) {
-  const lists = await tx.posPriceList.findMany({ where: { businessId, orderTypes: { isEmpty: false } }, select: { name: true, orderTypes: true, prices: { select: { target: true, price: true }, orderBy: { target: 'asc' } } }, orderBy: { id: 'asc' } });
-  return lists.filter((l) => l.prices.length);
+  const lists = await tx.posPriceList.findMany({ where: { businessId, orderTypes: { isEmpty: false } }, select: { name: true, orderTypes: true, currency: true, prices: PRICES }, orderBy: { id: 'asc' } });
+  return lists.filter((l) => l.prices.length).map((l) => ({ name: l.name, orderTypes: l.orderTypes, ...pack(l) }));
+}
+
+/** Şubeye bağlı dövizli listede yazılan fiyat; ürün başka fiyatla satılıyorsa (kanal fiyatı) verilmez. */
+export async function branchForeign(tx: Tx, branchId: string): Promise<(itemId: string, price: number) => { code: string; amount: number } | undefined> {
+  const list = await tx.posPriceList.findFirst({ where: { currency: { not: null }, links: { some: { branchId, areaId: null } } }, select: { currency: true, prices: PRICES } });
+  const rows = new Map(list?.prices.map((p) => [p.target, p]));
+  return (itemId, price) => { const row = rows.get(`item:${itemId}`); return row?.foreignPrice != null && row.price === price ? { code: list!.currency!, amount: row.foreignPrice } : undefined; };
 }

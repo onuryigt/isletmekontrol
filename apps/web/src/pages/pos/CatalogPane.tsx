@@ -590,7 +590,7 @@ const ProductGrid = memo(function ProductGrid({
                   : undefined
               }
               disabled={readOnly || soldOut}
-              aria-label={`${item.name}, ${fmtMoney(item.price, currency)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${closed ? ', ' + closedLabel : soldOut ? ', ' + t('tükendi', 'sold out') : item.remaining ? ', ' + t('{n} kaldı', '{n} left', { n: `${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : t('adet', 'pcs')}` }) : ''}${count ? `, ${t('adisyonda', 'on ticket')} ${qtyText(count)}${night ? ' ' + t('gece', 'nights') : ''}` : ''}`}
+              aria-label={`${item.name}, ${fmtMoney(item.price, currency)}${item.foreign ? `, ${fmtMoney(item.foreign.amount, item.foreign.code)}` : ''}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${closed ? ', ' + closedLabel : soldOut ? ', ' + t('tükendi', 'sold out') : item.remaining ? ', ' + t('{n} kaldı', '{n} left', { n: `${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : t('adet', 'pcs')}` }) : ''}${count ? `, ${t('adisyonda', 'on ticket')} ${qtyText(count)}${night ? ' ' + t('gece', 'nights') : ''}` : ''}`}
               aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
               sx={{
                 flex: 1, width: '100%', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', justifyContent: 'flex-start',
@@ -655,6 +655,9 @@ const ProductGrid = memo(function ProductGrid({
                     <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
                       {kg ? '/kg' : '/gece'}
                     </Box>
+                  )}
+                  {item.foreign && (
+                    <Box component="span" sx={{ display: 'block', fontSize: 13, fontWeight: 600, color: ds.ink2 }}>{fmtMoney(item.foreign.amount, item.foreign.code)}</Box>
                   )}
                 </Typography>
               {minus ? (
