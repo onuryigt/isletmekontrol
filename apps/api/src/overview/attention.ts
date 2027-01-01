@@ -113,10 +113,18 @@ export function sortAttention(items: AttentionItem[]): AttentionItem[] {
   return [...items].sort((a, b) => RANK[a.severity] - RANK[b.severity] || b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
-/** Sıralar ve keser: { items, total }. */
-export function limitAttention(items: AttentionItem[], limit = ATTENTION_LIMIT): { items: AttentionItem[]; total: number } {
+/** Sıralar ve keser. `byBranch` kesilmeden önceki sayıdır: birkaç şubeye bakan kişi önce hangisine gideceğini görür. */
+export function limitAttention(items: AttentionItem[], limit = ATTENTION_LIMIT): { items: AttentionItem[]; total: number; byBranch: { branchId: string; count: number; critical: number }[] } {
   const sorted = sortAttention(items);
-  return { items: sorted.slice(0, limit), total: sorted.length };
+  const byBranch = new Map<string, { branchId: string; count: number; critical: number }>();
+  for (const i of sorted) {
+    if (!i.branchId) continue;
+    const b = byBranch.get(i.branchId) ?? { branchId: i.branchId, count: 0, critical: 0 };
+    b.count += 1;
+    if (i.severity === 'critical') b.critical += 1;
+    byBranch.set(i.branchId, b);
+  }
+  return { items: sorted.slice(0, limit), total: sorted.length, byBranch: [...byBranch.values()] };
 }
 
 /** Sayım farkının önemi: nakit açığı kritik, diğer farklar dikkat. */

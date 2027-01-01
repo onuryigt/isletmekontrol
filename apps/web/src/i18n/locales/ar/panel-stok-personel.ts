@@ -404,6 +404,7 @@ const dict: Dictionary = {
   '{n} tanesi sürüyor': '{n} قيد التنفيذ',
   '{n} tanesi tamamlandı': '{n} مكتملة',
   '{n} teşekkürü var.': 'رسائل الشكر: {n}.',
+  '{n} uyarı, {kritik} kritik': '{n} تحذير، منها {kritik} حرجة',
   '{n} uyarısı var.': 'الإنذارات: {n}.',
   '{n} uygulama bildirimi': '{n} إشعار في التطبيق',
   '{n} ürün bu depodan istenemiyor.': 'لا يمكن طلبها من هذا المستودع: {n}.',

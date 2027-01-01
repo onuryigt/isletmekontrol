@@ -2285,11 +2285,17 @@ export interface AttentionItem {
   recipes?: { total: number; items: AttentionRecipe[] };
 }
 
+export interface BranchAttention {
+  branchId: string;
+  count: number;
+  critical: number;
+}
+
 /** GET /overview/today */
 export interface TodayOverview {
   asOf: string;
   presence: { inside: number; onBreak: number } | null;
-  attention: { items: AttentionItem[]; total: number };
+  attention: { items: AttentionItem[]; total: number; /** Listeden kesilenler de sayılır; eski sunucuda yok. */ byBranch?: BranchAttention[] };
   /** Alan varsa sunucu `detail=true` isteğini tanır. */
   attentionDetail?: boolean;
 }

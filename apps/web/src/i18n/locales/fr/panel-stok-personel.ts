@@ -404,6 +404,7 @@ const dict: Dictionary = {
   '{n} tanesi sürüyor': '{n} en cours',
   '{n} tanesi tamamlandı': '{n} terminées',
   '{n} teşekkürü var.': 'Félicitations : {n}.',
+  '{n} uyarı, {kritik} kritik': '{n} alertes, dont {kritik} critiques',
   '{n} uyarısı var.': 'Avertissements : {n}.',
   '{n} uygulama bildirimi': '{n} notifications dans l’application',
   '{n} ürün bu depodan istenemiyor.': 'Non disponibles à la demande dans ce dépôt : {n}.',

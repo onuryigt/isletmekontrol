@@ -481,7 +481,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: LOYALTY_PATHS.members, label: 'Sadakat üyeleri', icon: <LoyaltyIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.program, label: 'Sadakat programı', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.transactions, label: 'Sadakat hareketleri', icon: <ReceiptLongIcon />, permission: 'LOYALTY_MANAGE' },
-      { to: '/panel/sadakat/mobil-uygulama', label: 'Müşteri uygulaması', icon: <PhoneIphoneIcon />, anyOf: MOBILE_APP_PERMS },
+      { to: '/panel/sadakat/mobil-uygulama', label: 'Müşteri uygulaması', icon: <PhoneIphoneIcon />, anyOf: MOBILE_APP_PERMS, wide: true },
     ],
   },
   {
@@ -581,9 +581,9 @@ export interface NavView {
  */
 export function navFor(access: MyAccess | undefined): { groups: NavView[]; locked: (NavItem & { module: ModuleKey })[] } {
   const owner = isOwner(access);
-  const wide = (key: PermissionKey) => ['ACCOUNT', 'BUSINESS'].includes(scopeOf(access, key) ?? '');
+  const wide = (n: NavItem) => (n.anyOf ?? (n.permission ? [n.permission] : [])).some((key) => ['ACCOUNT', 'BUSINESS'].includes(scopeOf(access, key) ?? ''));
   const visible = (n: NavItem) =>
-    (!n.wide || !n.permission || wide(n.permission)) && modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission) || (!!n.orTeam && !['OWN', ''].includes(scopeOf(access, n.orTeam) ?? '')));
+    (!n.wide || wide(n)) && modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission) || (!!n.orTeam && !['OWN', ''].includes(scopeOf(access, n.orTeam) ?? '')));
   const groups: NavView[] = [];
   for (const g of NAV_GROUPS) {
     const items = g.items.filter(visible);

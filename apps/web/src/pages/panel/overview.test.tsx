@@ -295,6 +295,19 @@ describe('genel bakış ekranı', () => {
     expect(await screen.findByText('Şu an bakmanız gereken bir şey yok.')).toBeInTheDocument();
   });
 
+  it('birkaç şubeye bakan kişi şubeleri ekipten önce, uyarı sayılarıyla görür; şubeye dokununca sayfa onunla açılır', async () => {
+    const data = todayData();
+    data.attention = { ...data.attention, byBranch: [{ branchId: BRANCH2, count: 3, critical: 1 }] };
+    const { api } = renderApp('/panel', { ...signedIn, routes: { ...routes(overview()), 'GET /overview/today': data } });
+    const board = await screen.findByRole('region', { name: 'Şubelere göre' });
+    const moda = within(board).getByRole('article', { name: 'Moda' });
+    expect(await within(moda).findByText('3 uyarı, 1 kritik')).toBeInTheDocument();
+    expect(within(within(board).getByRole('article', { name: 'Kadıköy' })).queryByText(/uyarı/)).toBeNull();
+    await userEvent.click(within(moda).getByRole('button', { name: 'Moda' }));
+    await waitFor(() => expect(api.find('GET', '/overview/daily').at(-1)!.query.get('branchId')).toBe(BRANCH2));
+    expect(api.find('GET', '/overview/today').at(-1)!.query.get('branchId')).toBe(BRANCH2);
+  });
+
   it('dokuzdan fazla şubede kartlar yerine tablo', async () => {
     const o = overview();
     const many = Array.from({ length: 9 }, (_, i) => ({ ...ref(`b-${i}`, `Şube ${i + 1}`), ...o.sales!.total, day: fig(10_000 * (i + 1), 2) }));
