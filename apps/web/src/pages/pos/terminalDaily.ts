@@ -3,6 +3,7 @@
 export const dailyLocales = ['de', 'fr', 'ar', 'es', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
 type Ten = readonly [string, string, string, string, string, string, string, string, string, string];
 const all: Record<string, Ten> = {
+  "Frequent prices": ["Häufige Preise", "Prix fréquents", "الأسعار المتكررة", "Precios frecuentes", "Veelgebruikte prijzen", "Частые цены", "Ko‘p ishlatiladigan narxlar", "Częste ceny", "Prețuri frecvente", "Česte cene"],
   "Start now": ["Starten", "Lancer", "ابدأ", "Iniciar", "Starten", "Начать", "Boshlash", "Rozpocznij", "Pornește", "Pokreni"],
   "End now": ["Beenden", "Arrêter", "أنهِ", "Finalizar", "Stoppen", "Завершить", "Tugatish", "Zakończ", "Oprește", "Završi"],
   "Busy status": ["Auslastung", "État de charge", "حالة الازدحام", "Estado de demanda", "Drukte", "Загруженность", "Bandlik holati", "Stan obciążenia", "Stare de aglomerare", "Status gužve"],
@@ -598,6 +599,7 @@ const all: Record<string, Ten> = {
   "Unit {n}": ["{n}. Stück", "Unité {n}", "القطعة {n}", "Unidad {n}", "Stuk {n}", "{n}-я шт.", "{n}-dona", "Sztuka {n}", "Bucata {n}", "Komad {n}"],
   "Enter a quantity between 0.001 and 100 kg.": ["Menge zwischen 0,001 und 100 kg eingeben.", "Saisissez une quantité entre 0,001 et 100 kg.", "أدخل كمية بين 0.001 و100 كغ.", "Introduzca una cantidad entre 0,001 y 100 kg.", "Voer een hoeveelheid tussen 0,001 en 100 kg in.", "Введите количество от 0,001 до 100 кг.", "0,001 dan 100 kg gacha miqdor kiriting.", "Wpisz ilość od 0,001 do 100 kg.", "Introduceți o cantitate între 0,001 și 100 kg.", "Unesite količinu od 0,001 do 100 kg."],
   "When choosing per unit, you can add at most 50 at a time.": ["Bei Auswahl pro Stück höchstens 50 auf einmal.", "Avec un choix par unité, 50 au maximum à la fois.", "عند الاختيار لكل قطعة يمكنك إضافة 50 كحد أقصى في المرة.", "Al elegir por unidad, máximo 50 a la vez.", "Bij keuze per stuk maximaal 50 tegelijk.", "При выборе для каждой штуки можно добавить не более 50 за раз.", "Har dona uchun tanlaganda bir safarda ko‘pi bilan 50 ta qo‘shiladi.", "Przy wyborze dla każdej sztuki najwyżej 50 naraz.", "La alegerea pe bucată, cel mult 50 o dată.", "Pri izboru po komadu najviše 50 odjednom."],
+  "Most chosen": ["Am häufigsten gewählt", "Les plus choisis", "الأكثر اختيارًا", "Los más elegidos", "Meest gekozen", "Чаще всего выбирают", "Eng ko‘p tanlanganlar", "Najczęściej wybierane", "Cele mai alese", "Najčešće birano"],
   "Last choice": ["Letzte Auswahl", "Dernier choix", "آخر اختيار", "Última elección", "Laatste keuze", "Последний выбор", "Oxirgi tanlov", "Ostatni wybór", "Ultima alegere", "Poslednji izbor"],
   "complete": ["vollständig", "complet", "مكتمل", "completo", "compleet", "готово", "to‘liq", "gotowe", "complet", "potpuno"],
   "incomplete": ["unvollständig", "incomplet", "ناقص", "incompleto", "onvolledig", "не завершено", "to‘liq emas", "niepełne", "incomplet", "nepotpuno"],

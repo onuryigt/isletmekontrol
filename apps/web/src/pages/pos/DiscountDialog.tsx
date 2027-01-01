@@ -17,6 +17,7 @@ import { reasonLabel } from './reasonLabel';
 import { localize, useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
+import { dropRepeat } from '../../lib/doubleTap';
 import { fmtMoney } from '../../lib/format';
 import { useItemCurrency } from './itemCurrency';
 import { type DiscountType, type LineDiscount, lineTotal } from '../../lib/pos';
@@ -529,6 +530,7 @@ export function PriceDialog({
   mode,
   name,
   current,
+  frequent = [],
   listPrice,
   quantity = 1,
   ops,
@@ -543,6 +545,8 @@ export function PriceDialog({
   name: string;
   /** Şimdiki birim fiyat (eklemede önerilen fiyat). */
   current: number;
+  /** Eklemede sık yazılan fiyatlar: dokununca ürün o fiyatla eklenir. */
+  frequent?: number[];
   /** Liste (katalog) fiyatı; değiştirilmişse gösterilir. */
   listPrice?: number | null;
   quantity?: number;
@@ -592,16 +596,19 @@ export function PriceDialog({
   const hint = dropHint ?? upHint;
   const askApproval = !!hint;
 
-  const submit = async () => {
-    setTried(true);
-    if (busy || blocked || invalid || missingReason || missingNote) {
+  const openedAt = useRef(Date.now());
+  /** `ready`: hazır fiyat düğmesi; yazı alanına bakılmaz. Ürüne çift dokunuşun ikincisi yeni açılan pencereye düşer, sayılmaz. */
+  const submit = async (ready?: number) => {
+    if (ready !== undefined && Date.now() - openedAt.current < 400) return;
+    if (ready === undefined) setTried(true);
+    if (busy || blocked || (ready === undefined && (invalid || missingReason || missingNote))) {
       if (!invalid && !missingReason && missingNote && !touchKeyboardDevice()) noteRef.current?.focus();
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(price!, reason, note.trim() || null, multi ? ids : undefined);
+      await onSubmit(ready ?? price!, reason, note.trim() || null, multi ? ids : undefined);
     } catch (err) {
       const re = reasonError(err);
       if (re?.options.length) setOptions(priceReasons(re.options));
@@ -676,6 +683,11 @@ export function PriceDialog({
         )}
         <Box sx={override ? twoCol : { display: 'grid', gap: 2 }}>
           <Box sx={{ minWidth: 0 }}>
+            {!override && frequent.length > 0 && (
+              <Box role="group" aria-label={t('Sık yazılan fiyatlar', 'Frequent prices')} sx={{ display: 'grid', gridTemplateColumns: `repeat(${frequent.length === 4 ? 2 : frequent.length}, minmax(0, 1fr))`, gap: 1, mb: 2 }}>
+                {frequent.map((p) => <Button key={p} variant="outlined" disabled={busy || !!blocked} onClick={(e) => { dropRepeat(e); void submit(p); }} sx={{ minHeight: 52, fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(p, currency)}</Button>)}
+              </Box>
+            )}
             <TextField data-pos-decimal=""
               label={override ? t('Yeni birim fiyat', 'New unit price') : t('Birim fiyat', 'Unit price')}
               value={text}
@@ -737,7 +749,7 @@ export function PriceDialog({
         <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
           {t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
         </Button>
-        <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
+        <Button variant="contained" onClick={(e) => { dropRepeat(e); void submit(); }} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
           {override ? (askApproval ? t('Onay iste · Fiyatı değiştir', 'Request approval · Change price') : multi && ids.length ? t('Fiyatı değiştir ({n} kalem)', 'Change price ({n} items)', { n: ids.length }) : t('Fiyatı değiştir', 'Change price')) : t('Adisyona ekle', 'Add to ticket')}
         </Button>
       </DialogActions>

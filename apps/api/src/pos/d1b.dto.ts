@@ -1,6 +1,6 @@
 /** D1b: katalog kopyalama, ürün satış özeti ve toplu fiyatın geri alınması. */
 import { Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 
 export class CopyCategoryDto {
   /** Kategorinin satıştaki (arşivde olmayan) ürünleri de kopyalansın (varsayılan: evet). */
@@ -18,4 +18,10 @@ export class MenuSalesQueryDto extends ItemSalesQueryDto {
 
 export class PriceBatchQueryDto {
   @IsUUID() businessId!: string;
+}
+
+export class HideBarcodeDto extends PriceBatchQueryDto {
+  @IsString() @Length(1, 40) barcode!: string;
+  /** false: gizlenen yeniden gösterilir. */
+  @IsOptional() @IsBoolean() hidden?: boolean;
 }

@@ -26,6 +26,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { canApproveHere } from './pin-check';
 import { approverPool, approversFor, canApprove, dailyUse, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
+import { readableBranches } from './readable-branches';
 import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './refund-rule';
 import { I18nError, mergeI18n } from './catalog-extras';
 import { branchStaff } from './discount-staff';
@@ -126,6 +127,8 @@ async function promoAudit(tx: Tx, { effectValue, ...p }: Omit<PosPromotion, 'id'
   };
 }
 
+const DENIED = 'Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.';
+
 @Injectable()
 export class PosOpsService {
   constructor(
@@ -134,7 +137,7 @@ export class PosOpsService {
   ) {}
 
   private assert(access: Access, businessId: string) {
-    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.');
+    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException(DENIED);
   }
 
   private async business(tx: Tx, businessId: string) {
@@ -600,14 +603,13 @@ export class PosOpsService {
    */
   log(access: Access, q: OpsLogQueryDto) {
     return this.db.run(access, async (tx) => {
-      this.assert(access, q.businessId);
+      const branches = await tx.branch.findMany({ where: { businessId: q.businessId, ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true, name: true, businessId: true } });
+      const visible = readableBranches(access, PERM, q.businessId, branches, q.branchId, DENIED);
       await this.business(tx, q.businessId);
       const to = q.to ? new Date(q.to) : new Date();
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 86_400_000);
       if (to.getTime() - from.getTime() > 93 * 86_400_000) throw bad('POS_RANGE_TOO_LONG', tmsg('En çok 93 günlük aralık seçin.'));
-      const branches = await tx.branch.findMany({ where: { businessId: q.businessId, ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true, name: true, businessId: true } });
       if (q.branchId && !branches.length) throw new NotFoundException('Şube bulunamadı.');
-      const visible = branches.filter((b) => access.coversBranch(PERM, b));
       const ids = visible.map((b) => b.id);
       const branchName = new Map(visible.map((b) => [b.id, b.name]));
       const costBranches = new Set(visible.filter((b) => seesCost(access, [b])).map((b) => b.id));

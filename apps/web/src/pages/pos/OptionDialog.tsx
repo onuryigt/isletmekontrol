@@ -23,6 +23,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEff
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
+import { dropRepeat } from '../../lib/doubleTap';
 import { fmtMoney } from '../../lib/format';
 import { lineTotal, type OptionPick, type SaleItem, type SaleOptionGroup, type UnitSelection } from '../../lib/pos';
 import {
@@ -262,6 +263,19 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
     setUnits((u) => u.map(() => ({ sel: src.sel, note: src.note })));
   };
 
+  // En çok seçilen hâller: eksiği olan, seçeneği kalkan ya da tükenen gösterilmez.
+  const often = useMemo(() => (mode !== 'add' || deliveryWeight ? [] : item.frequentChoices ?? []).flatMap((options) => {
+    const s = optionSelectionFromPicks(gs, options), all = gs.flatMap((g) => g.options);
+    const names = options.map((p) => { const o = all.find((x) => x.id === p.optionId); return o && !o.soldOut ? `${(p.quantity ?? 1) > 1 ? `${p.quantity}× ` : ''}${o.name}` : null; });
+    return names.includes(null) || !validateOptions(gs, s).valid || selectionKey({ options: optionPicks(gs, s) }) !== selectionKey({ options }) ? [] : [{ options: optionPicks(gs, s), text: names.join(', '), price: itemUnitPrice(item, gs, s) }];
+  }), [mode, deliveryWeight, item, gs]);
+  const openedAt = useRef(Date.now());
+  const addOften = (options: OptionPick[]) => {
+    // Ürüne çift dokunuşun ikincisi yeni açılan pencereye düşer.
+    if (stale || busy || Date.now() - openedAt.current < 400) return;
+    onSubmit({ options, note: note.trim() || null, quantity: qty });
+  };
+
   const submit = () => {
     if (stale || busy || overLimit || weightInvalid) return;
     if (!valid) {
@@ -400,6 +414,19 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
           <Typography variant="body2" sx={{ color: ds.ink2 }}>
             {tr('{unit} için seçin. Her adet ayrı seçilir; aynı seçimli adetler adisyonda tek kalem olur.', 'Choose for {unit}. Each unit is chosen separately; units with the same choices become one item on the ticket.', { unit: unitLabel(idx) })}
           </Typography>
+        )}
+        {!split && often.length > 0 && (
+          <Box role="group" aria-label={tr('En çok seçilenler', 'Most chosen')}>
+            <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600, mb: 0.75 }}>{tr('En çok seçilenler', 'Most chosen')}</Typography>
+            <Stack direction="row" flexWrap="wrap" gap={1}>
+              {often.map((c) => (
+                <Button key={c.text} variant="outlined" color="inherit" disabled={busy || stale} onClick={(e) => { if (!keepOpen) dropRepeat(e); addOften(c.options); }}
+                  sx={{ minHeight: 48, maxWidth: '100%', gap: 1.5, textAlign: 'left', lineHeight: 1.2, borderColor: ds.line2, bgcolor: ds.surface, ...ring }}>
+                  <span>{c.text}</span><Box component="span" sx={{ color: ds.ink2, whiteSpace: 'nowrap' }}>{fmtMoney(c.price, currency)}</Box>
+                </Button>
+              ))}
+            </Stack>
+          </Box>
         )}
         {visibleGroups.map((g) => (
           <OptionGroupSection
@@ -545,7 +572,7 @@ export function SelectionFooter({
         <Button
           ref={primaryRef}
           variant="contained"
-          onClick={onSubmit}
+          onClick={(e) => { if (!keepOpen?.checked) dropRepeat(e); onSubmit(); }}
           aria-disabled={!canSubmit || busy || undefined}
           aria-describedby={helper ? helperId : undefined}
           aria-keyshortcuts="Enter"

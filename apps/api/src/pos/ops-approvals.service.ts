@@ -16,6 +16,7 @@ import { ApprovalsQueryDto, PreviewRulesDto } from './ops.dto';
 import { tmsg } from '../i18n/msg';
 import { undoneEvents } from './undone-events';
 import { labelText } from '../i18n/label-text';
+import { readableBranches } from './readable-branches';
 
 const PERM = 'POS_MANAGE';
 const DAY = 86_400_000;
@@ -24,18 +25,21 @@ const bad = (code: string, message: string) => new BadRequestException({ statusC
 /** Bağlam kartında sayılan işlemler: iptal (kalem iptali + adisyon iptali), zayi, ikram. */
 const DAY_KIND: Record<string, 'VOID' | 'WASTE' | 'TREAT'> = { VOID_LINE: 'VOID', CANCEL_TICKET: 'VOID', WASTE_LINE: 'WASTE', TREAT: 'TREAT' };
 
+const DENIED = 'Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.';
+
 @Injectable()
 export class PosApprovalsService {
   constructor(private readonly db: PrismaService) {}
 
-  private async scope(tx: Tx, access: Access, businessId: string, branchId?: string) {
-    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.');
+  /** `read`: şube müdürü kendi şubesini okuyabilir; kural önizlemesi işletme yetkisi ister. */
+  private async scope(tx: Tx, access: Access, businessId: string, branchId?: string, read = false) {
+    if (!read && !access.coversBusiness(PERM, businessId)) throw new ForbiddenException(DENIED);
     const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, timezone: true, archivedAt: true } });
     if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
     const all = await tx.branch.findMany({ where: { businessId }, select: { id: true, name: true, businessId: true, timezone: true } });
+    const own = readableBranches(access, PERM, businessId, all, branchId, DENIED);
     if (branchId && !all.some((x) => x.id === branchId)) throw new NotFoundException('Şube bulunamadı.');
-    const visible = all.filter((x) => (!branchId || x.id === branchId) && access.coversBranch(PERM, x));
-    return { tz: b.timezone ?? 'Europe/Istanbul', all, visible };
+    return { tz: b.timezone ?? 'Europe/Istanbul', own, visible: own.filter((x) => !branchId || x.id === branchId) };
   }
 
   /**
@@ -110,7 +114,7 @@ export class PosApprovalsService {
    */
   list(access: Access, q: ApprovalsQueryDto) {
     return this.db.run(access, async (tx) => {
-      const { tz, all, visible } = await this.scope(tx, access, q.businessId, q.branchId);
+      const { tz, own, visible } = await this.scope(tx, access, q.businessId, q.branchId, true);
       const to = q.to ? new Date(q.to) : new Date();
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 30 * DAY);
       if (to.getTime() - from.getTime() > 93 * DAY) throw bad('POS_RANGE_TOO_LONG', tmsg('En çok 93 günlük aralık seçin.'));
@@ -160,7 +164,7 @@ export class PosApprovalsService {
             type: { in: Object.keys(DAY_KIND) },
             amount: { gt: 0 },
             createdAt: { gte: new Date(Math.min(...times) - 2 * DAY), lte: new Date(Math.max(...times) + 2 * DAY) },
-            ticket: { branchId: { in: all.map((b) => b.id) } },
+            ticket: { branchId: { in: own.map((b) => b.id) } },
           },
           select: { id: true, membershipId: true, type: true, amount: true, payload: true, createdAt: true },
         });
@@ -177,7 +181,7 @@ export class PosApprovalsService {
           dayStats.set(k, s);
         }
       }
-      const branchName = new Map(all.map((b) => [b.id, b.name]));
+      const branchName = new Map(own.map((b) => [b.id, b.name]));
 
       const rows = items.map((a) => {
         const t = a.ticketId ? ticketOf.get(a.ticketId) : undefined;
