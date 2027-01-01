@@ -155,6 +155,30 @@ describe('Sadakat kademeleri', () => {
     expect(await tier()).toBeNull();
   });
 
+  it('kademesi düşecek üye gününü ve kalması için gereken tutarı, yükselmek üzere olan kalanını söyler', async () => {
+    const moves = async (who = api(A), status = 200) => (await who.get('/loyalty/tiers/moves').query({ businessId: A.businessId }).expect(status)).body;
+    await tiers({ enabled: false });
+    expect(await moves()).toEqual({ days: 30, fallingTotal: 0, nearTotal: 0, falling: [], near: [] });
+    await db.query('DELETE FROM loyalty_transactions WHERE business_id = $1', [A.businessId]);
+    expect((await tiers({ resetMonths: 6 })).body.moves).toBe(true);
+    const [fall, near, frozen] = [await newMember('Gül Üye'), await newMember('Hakan Üye'), await newMember('Işık Üye')];
+    const buy = async (id: string, amount: number, when: string) => db.query(`INSERT INTO loyalty_transactions (id, account_id, business_id, member_id, kind, points, amount, created_by_name, created_at) VALUES (gen_random_uuid(), $1, $2, $3, 'EARN', 1, $4, 'Deneme', (now() AT TIME ZONE 'UTC') + $5::interval)`, [A.accountId, A.businessId, id, amount, when]);
+    // 1.200 TL'nin 700'ü on gün içinde süresi dolup toplamdan çıkar.
+    for (const m of [fall, frozen]) { await buy(m.id, 70_000, '-6 months 9 days 12 hours'); await buy(m.id, 50_000, '-1 day'); }
+    for (const n of [1, 2, 3]) await buy(near.id, 30_000, `-${n} days`);
+    await api(A).post(`/pos-admin/loyalty/control/members/${frozen.id}/freeze`).send({ businessId: A.businessId, reason: 'Şüpheli kullanım' }).expect(201);
+    const on = (await db.query(`SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date + 10)::text AS d`)).rows[0].d;
+    expect(await moves()).toEqual({ days: 30, fallingTotal: 1, nearTotal: 1,
+      falling: [{ id: fall.id, name: 'Gül Üye', code: fall.code, tier: 'Müdavim', to: 'Dost', amount: 50_000, on }],
+      near: [{ id: near.id, name: 'Hakan Üye', code: near.code, tier: 'Dost', to: 'Müdavim', amount: 10_000 }] });
+    // Harcamanın süresi dolmayan programda kimse düşmez.
+    await tiers({ resetMonths: null });
+    expect(await moves()).toMatchObject({ falling: [], nearTotal: 1 });
+    await moves(api(manager), 403);
+    await moves(api(B, B), 404);
+    await db.query('DELETE FROM loyalty_transactions WHERE business_id = $1', [A.businessId]);
+  });
+
   it('kasada: adisyon kademeyle puan yazar, iade harcamadan düşer', async () => {
     member = await newMember('Ece Üye');
     await program({ type: 'POINTS', earnRateBp: 300 });
