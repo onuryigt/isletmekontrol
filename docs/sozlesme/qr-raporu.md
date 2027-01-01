@@ -39,8 +39,8 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
 
 - `sold` ürünün aynı günlerde bu şubede ödenmiş bütün satışıdır (garsona söylenen, kasa ve menü içinde satılan dahil; iade düşülür). `bought` ise yalnız telefondan sipariş verendir.
 - `views` ziyarettir: karekodu yeniden okutan misafir yeniden sayılır. Satış, aralıktaki ilk bakıştan başlayarak sayılır; menü aralığın ortasında açıldıysa önceki satışlar girmez.
-- `usual`: bu kadar bakışta ürünün kendi kategorisinin olağan satışı (ortanca satış/bakış oranıyla; oran biri aşmaz). Yarısından az satılan yazılır; menünün ortancası kadar satan ürün yazılmaz. Kategoride en az 10 kez bakılan 4 ürün ve ürün için en az 8 beklenen satış gerekir. Kategorisiz ürün değerlendirilmez.
-- `reasons`: `PHOTO` görseli yok, `DESCRIPTION` açıklaması yok, `PRICE` fiyatı kategorisindeki ortancanın en az 1,5 katı (`price` ve `categoryPrice` kuruş, misafirin menüde gördüğü fiyat). Tartılı ürün fiyat karşılaştırmasına girmez; menüde fiyat gösterilmiyorsa bu neden hiç gelmez. Bunlar görünen eksiklerdir, kesin neden değildir; boş gelebilir. Tanınmayan değeri atlayın.
+- `usual`: bu kadar bakışta ürünün kendi kategorisinin olağan satışı (ortanca satış/bakış oranıyla; oran biri aşmaz). Yarısından az satılan yazılır; kategorisinin ortancası kadar satan ürün yazılmaz. Kategoride en az 10 kez bakılan 4 ürün ve ürün için en az 8 beklenen satış gerekir. Kategorisiz ürün değerlendirilmez.
+- `reasons`: `PHOTO` görseli yok, `DESCRIPTION` açıklaması yok, `PRICE` fiyatı kategorisindeki ortancanın en az 1,5 katı (`price` ve `categoryPrice` kuruş, QR menüdeki fiyat; otomatik kampanya düşülmez). Tartılı ürün fiyat karşılaştırmasına girmez; menüde fiyat gösterilmiyorsa bu neden hiç gelmez. Bunlar görünen eksiklerdir, kesin neden değildir; boş gelebilir. Tanınmayan değeri atlayın.
 - QR menüde kendisi ya da kategorisi gizlenen, fiyatı satışta sorulan ve şubede satışta olmayan ürün gelmez.
 
 ```json

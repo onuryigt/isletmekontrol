@@ -70,12 +70,13 @@ export function waitingPlan(tables: SeatedTable[], stays: number[], stay: number
     // Şimdi oturanın masası olağan oturma süresi sonunda yeniden boşalır.
     left = left.flatMap((x) => (ids.includes(x.t.id) ? at(x.t, usual) : [x])).sort((a, b) => a.after - b.after);
   }
+  // Kapıdan gelen, bekleyenlerin hesabına giren boş masaya şimdi oturabilir; bekleyecekse o masa bir daha sayılmaz.
+  const free = left.filter((x) => !x.after).map((x) => x.t);
   for (const w of waiting) {
     if (fits.has(w.id)) continue;
     const { fit, used } = place(w.partySize);
     fits.set(w.id, fit);
-    // Şimdi boş duran masa bekleyene ayrılmaz; kapıdan gelen oturabilir.
-    left = left.filter((x) => !x.after || !used.includes(x.t.id));
+    left = left.filter((x) => !used.includes(x.t.id));
   }
-  return { fits, walkIns: WALK_INS.map((partySize) => ({ partySize, minutes: place(partySize).fit.minutes })) };
+  return { fits, walkIns: WALK_INS.map((partySize) => ({ partySize, minutes: suggestTables(free, partySize).length ? 0 : place(partySize).fit.minutes })) };
 }

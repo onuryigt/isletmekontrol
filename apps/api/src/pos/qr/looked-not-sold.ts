@@ -38,17 +38,16 @@ const MIN_PEERS = 3;
 /** `prices`: satıştaki ürünlerin karşılaştırılabilir fiyatı. Hiçbir kategoride karşılaştırmaya yetecek kayıt yoksa `null`. */
 export function lookedNotSold(products: LookedProduct[], prices: { itemId: string; categoryId: string | null; price: number }[]): LookedNotSold[] | null {
   const looked = products.filter((p) => p.views >= MIN_VIEWS);
-  const rates = new Map<string, number>();
+  const rates = new Map<string, { rate: number; sold: number }>();
   for (const id of new Set(looked.map((p) => p.categoryId))) {
     const peers = looked.filter((p) => p.categoryId === id);
     // Bakılmadan söylenen ürünlerde oran biri aşar; ilgi bakıştan çok satış beklemek için dayanak değildir.
     const rate = id !== null && peers.length >= MIN_PRODUCTS ? Math.min(1, median(peers.map((p) => p.sold / p.views))!) : 0;
-    if (rate) rates.set(id!, rate);
+    if (rate) rates.set(id!, { rate, sold: median(peers.map((p) => p.sold))! });
   }
   if (!rates.size) return null;
-  const common = median(looked.map((p) => p.sold))!;
-  return looked.map((p) => ({ p, usual: p.views * (rates.get(p.categoryId ?? '') ?? 0) }))
-    .filter(({ p, usual }) => usual >= MIN_USUAL && p.sold < usual / 2 && p.sold < common)
+  return looked.flatMap((p) => { const own = rates.get(p.categoryId ?? ''); return own ? [{ p, usual: p.views * own.rate, common: own.sold }] : []; })
+    .filter(({ p, usual, common }) => usual >= MIN_USUAL && p.sold < usual / 2 && p.sold < common)
     .sort((a, b) => (b.usual - b.p.sold) - (a.usual - a.p.sold) || a.p.name.localeCompare(b.p.name, 'tr'))
     .slice(0, MAX_ROWS)
     .map(({ p, usual }) => {
