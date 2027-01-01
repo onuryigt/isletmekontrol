@@ -108,7 +108,8 @@ export class MembersService {
       });
       const seen = members.filter((m) => seesMember(access, m));
       const regions = await managedRegions(tx, seen.map((m) => m.id));
-      return seen.map((m) => ({ ...memberRow(access, m), regions: regions.get(m.id) ?? [] }));
+      // Yönettiği bölge yoksa alan hiç yazılmaz: satır, kişi ekleme yanıtıyla aynı kalır.
+      return seen.map((m) => ({ ...memberRow(access, m), ...(regions.get(m.id)?.length ? { regions: regions.get(m.id) } : {}) }));
     });
   }
 
