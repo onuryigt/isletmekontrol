@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LoyaltyPay } from './LoyaltyPay';
@@ -13,6 +13,13 @@ function mount(loadQuote: () => Promise<unknown>, selectedLineIds?: string[]) {
 const submit = () => screen.getByRole('button', { name: /puanla öde$/ });
 
 describe('Puan tahsilatı', () => {
+  it('işletmenin kendi kademesi ve üst kademeye kalan harcama yazılır', async () => {
+    mount(async () => ({ ...quote, tier: null, memberTier: { name: 'Müdavim', rateBp: 500, spend: 80000, resetMonths: 12, next: { name: 'Yıldız', threshold: 100000, left: 20000 } } }));
+    expect(await screen.findByText(/Yıldız için ₺200,00 harcama kaldı/)).toHaveTextContent('Müdavim');
+    cleanup();
+    mount(async () => ({ ...quote, tier: null, memberTier: { name: 'Yıldız', rateBp: 700, spend: 180000, resetMonths: null, next: null } }));
+    expect(await screen.findByText(/En üst kademe/)).toHaveTextContent('Yıldız');
+  });
   it('geç gelen bakiye elle yazılan tutarı değiştirmez', async () => {
     let resolve!: (value: unknown) => void;
     const pay = mount(() => new Promise(done => { resolve = done; }));

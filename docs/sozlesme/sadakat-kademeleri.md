@@ -28,6 +28,20 @@ Yetki: `LOYALTY_MANAGE` ya da `LOYALTY_OPERATE`. Kasa personelinde `members` ala
 
 `supported: false` ise program damgadır ya da yoktur. Hiç yazılmamışsa `items` boştur.
 
+## Kademesi değişmek üzere olanlar: `GET /loyalty/tiers/moves?businessId=&branchId=`
+
+Yetenek bayrağı: `GET /loyalty/tiers` yanıtında `moves: true` (kademeler etkin ve kişi programı yönetiyor). Yetki programı yazmakla aynıdır.
+
+```json
+{ "days": 30, "fallingTotal": 1, "nearTotal": 1,
+  "falling": [{ "id": "…", "name": "Gül", "code": "SDK-…", "tier": "Yıldız", "to": "Dost", "amount": 30000, "on": "2027-01-12" }],
+  "near": [{ "id": "…", "name": "Hakan", "code": "SDK-…", "tier": "Dost", "to": "Yıldız", "amount": 5000 }] }
+```
+
+- `falling`: yeni alışveriş gelmezse `days` gün içinde alt kademeye düşecekler; yalnız `resetMonths` varsa olur. `on` ilk düşeceği gün (alışverişin süresinin dolduğu gün), `to` o gün geçeceği kademe, `amount` o süre sonunda da kademede kalmak için gereken harcama.
+- `near`: üst kademeye kalan tutar, üyenin sayılan alışverişlerinin ortalamasını aşmıyorsa. En az üç alışveriş gerekir. Düşecek üye burada yinelenmez.
+- Dondurulmuş, arşivlenmiş ve silinmiş üye girmez. Her liste en çok 200 üye verir; toplamlar bütününü sayar.
+
 ## Kayıt: `PUT /loyalty/tiers`
 
 ```json

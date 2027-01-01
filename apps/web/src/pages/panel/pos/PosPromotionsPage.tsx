@@ -50,6 +50,7 @@ import {
   promoSummary,
   PROMO_TEMPLATES,
   type Promotion,
+  type PromoDaySummary,
   POS_PROMOS_INVALIDATE,
   startsInText,
   trDate,
@@ -460,6 +461,52 @@ function UsageLine({ p, period }: { p: Promotion; period: Period }) {
   );
 }
 
+/** Kişiye özel kampanyanın sonucu: seçilen üyeler öncesine göre ne kadar geldi, ne harcadı. */
+function MemberEffectView({ effect }: { effect: NonNullable<PromoDaySummary['memberEffect']> }) {
+  const ds = useDs();
+  const title = translate('Seçilen üyeler kampanyadan sonra');
+  if ('readyOn' in effect) {
+    return <Typography variant="body2" sx={{ color: ds.ink2 }}>{translate('Üyelerin önceki ve sonraki gelişi, ilk hafta dolunca {gun} günü burada karşılaştırılır.', { gun: fmtDate(effect.readyOn) })}</Typography>;
+  }
+  const n = (v: number) => v.toLocaleString(currentLocale());
+  const money = (v: number | null) => (v === null ? '' : fmtMoney(v));
+  const rows: [string, string, string][] = [
+    [translate('Gelen üye'), n(effect.cameBefore), n(effect.came)],
+    [translate('Geliş'), n(effect.visitsBefore), n(effect.visits)],
+    ...(effect.spend === null ? [] : [[translate('Harcanan tutar'), money(effect.spendBefore), money(effect.spend)] as [string, string, string]]),
+  ];
+  const o = effect.others;
+  const change = o && Math.round(((o.visits - o.visitsBefore) / o.visitsBefore) * 100);
+  return (
+    <Box component="section" aria-label={title}>
+      <Typography variant="subtitle2" component="h3">{title}</Typography>
+      {effect.members === 0 ? (
+        <Typography variant="body2" sx={{ color: ds.ink2 }}>{translate('Seçilen üyelerin hepsi yeni; karşılaştıracak önceki dönem yok.')}</Typography>
+      ) : (
+        <>
+          <Typography variant="body2" sx={{ color: ds.ink2 }}>{translate('{uye} üye; kampanyanın ilk {gun} günü, öncesindeki {gun} günle.', { uye: n(effect.members), gun: effect.days })}</Typography>
+          <Box component="table" aria-label={title} sx={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5, my: 1, '& td, & th': { py: 0.5, px: 0.75, borderBottom: `1px solid ${ds.line}`, textAlign: 'right' }, '& th:first-of-type': { textAlign: 'left', fontWeight: 400 } }}>
+            <thead>
+              <tr><th aria-hidden /><th scope="col">{translate('Kampanyadan önce')}</th><th scope="col">{translate('Kampanyadan sonra')}</th></tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, before, after]) => <tr key={label}><th scope="row">{label}</th><td>{before}</td><td>{after}</td></tr>)}
+            </tbody>
+          </Box>
+          <Typography variant="body2">
+            {[
+              translate('Bu sürede verilen indirim {tutar}.', { tutar: fmtMoney(effect.discount) }),
+              change === null ? null : change > 0 ? translate('Öteki üyelerin gelişi aynı sürede %{n} arttı.', { n: change }) : change < 0 ? translate('Öteki üyelerin gelişi aynı sürede %{n} azaldı.', { n: -change }) : translate('Öteki üyelerin gelişi aynı sürede değişmedi.'),
+              effect.fresh ? translate('{n} üye yeni olduğu için karşılaştırılmadı.', { n: effect.fresh }) : null,
+            ].filter(Boolean).join(' ')}
+          </Typography>
+          <Typography variant="caption" sx={{ color: ds.ink2 }}>{translate('Üye listesinin bugünkü hâliyle hesaplanır; artışın tek nedeni kampanya olmayabilir.')}</Typography>
+        </>
+      )}
+    </Box>
+  );
+}
+
 /** Günlük kullanım (son 30 gün): GET :id/summary. */
 function SummaryDialog({ promotion, onClose }: { promotion: Promotion; onClose(): void }) {
   const ds = useDs();
@@ -482,6 +529,7 @@ function SummaryDialog({ promotion, onClose }: { promotion: Promotion; onClose()
                 {translate('Dönem: {donem}', { donem: q.data.promotion.display.period })} · {q.data.promotion.display.days} · {q.data.promotion.display.hours}
               </Typography>
             )}
+            {q.data.memberEffect && <MemberEffectView effect={q.data.memberEffect} />}
             {days.length === 0 ? (
               <EmptyState title={translate('Son {windowDays} günde kullanılmadı', { windowDays: q.data.windowDays })} text={translate('Promosyonun uygulandığı ödenmiş adisyon yok.')} />
             ) : (

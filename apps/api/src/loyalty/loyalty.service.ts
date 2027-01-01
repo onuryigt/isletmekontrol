@@ -35,7 +35,8 @@ import {
 } from './loyalty.dto';
 import { loyaltyProducts, saveScope } from './loyalty-scope';
 import { txDetails } from './tx-details';
-import { type EarnRule, earnRuleOf, pauseTiers, type Tier, tierChanges, tierIndex, tierRow, tiersApply, tierSpends, withTier, writeTiers } from './loyalty-tiers';
+import { AHEAD_DAYS, loadTierMoves } from './tier-moves';
+import { type EarnRule, earnRuleOf, pauseTiers, type Tier, tierChanges, tierIndex, tierRow, tiersApply, tierSetAt, tierSpends, withTier, writeTiers } from './loyalty-tiers';
 import { memberWhere } from './member-search';
 import { keepOldPhone } from './member-traces';
 import { type BranchedProgram, branchBalances, bump, lockedForErase, lockedMember, lockRules, type PooledMember, pooled, programAt, unitLocked, walletTotals } from './loyalty-pool';
@@ -333,6 +334,8 @@ export class LoyaltyService {
       updatedByName: row?.createdByName ?? null,
       updatedAt: row?.validFrom.toISOString() ?? null,
       canEdit: manager,
+      /** Kademesi değişmek üzere olan üyeler `tiers/moves` ucundan okunur. */
+      moves: manager && !!row?.enabled && !!program && tiersApply(program.type),
     };
   }
 
@@ -350,6 +353,21 @@ export class LoyaltyService {
       await this.assertBusiness(tx, access, businessId);
       return this.tiersView(tx, access, businessId, await this.tierProgram(tx, businessId, branchId));
     });
+  }
+
+  /** Bir ay içinde kademesi düşecek ve bir alışverişte yükselecek üyeler. */
+  tierMoves(access: Access, { businessId, branchId }: TiersQueryDto) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, businessId, MANAGE);
+      const program = await this.tierProgram(tx, businessId, branchId);
+      const programBranchId = program?.programBranchId ?? null;
+      if (!this.canManageProgram(access, businessId, programBranchId)) throw new ForbiddenException('İşletmenin sadakat yetkisi gerekli.');
+      const set = program && tiersApply(program.type) ? await tierSetAt(tx, program) : null;
+      if (!set) return { days: AHEAD_DAYS, fallingTotal: 0, nearTotal: 0, falling: [], near: [] };
+      const { timezone } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { timezone: true } });
+      return loadTierMoves(tx, { accountId: access.accountId, businessId, programBranchId }, set, timezone);
+    }, { timeoutMs: 20_000 });
   }
 
   saveTiers(access: Access, dto: SaveTiersDto) {
