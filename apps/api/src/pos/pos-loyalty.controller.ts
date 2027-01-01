@@ -105,8 +105,8 @@ export class PosLoyaltyController {
   private readonly logger = new Logger('PosLoyalty');
   constructor(private readonly db: PrismaService, @Inject(MAIL_SENDER) private readonly mail: MailSender) {}
 
-  private run<T>(access: Access, businessId: string, work: (tx: Tx) => Promise<T>) {
-    return runLoyalty(this.db, access, businessId, work);
+  private run<T>(access: Access, businessId: string, work: (tx: Tx) => Promise<T>, timeoutMs?: number) {
+    return runLoyalty(this.db, access, businessId, work, timeoutMs);
   }
 
   @Get()
@@ -273,7 +273,7 @@ export class PosLoyaltyController {
       }
       await audit(tx, access, { action: 'report.exported', entityType: 'REPORT', entityId: 'loyalty-' + dto.view, meta: { businessId: dto.businessId, branchId: dto.branchId ?? null, rows: out.rows, format } });
       return out;
-    });
+    }, 30_000);
     const name = { cards: 'sadakat-kartlari', tickets: 'sadakat-adisyonlari', history: 'sadakat-hareketleri', products: 'sadakat-urunleri' }[dto.view as 'cards'] + '.' + format;
     res.setHeader('Content-Type', format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${name}"`);

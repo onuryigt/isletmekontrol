@@ -80,6 +80,10 @@ describe('anomali, sıralama ve süzgeç (posFloor)', () => {
     expect(ticketWarnings(tk({ openedAt: '2026-12-12T17:00:00Z', total: -500 }), N)).toEqual(['STALE', 'NEGATIVE']);
     expect(ticketWarnings(tk({ total: 0, itemCount: 2 }), N)).toEqual(['ZERO']);
     expect(ticketWarnings(tk({ total: 0, itemCount: 0 }), N)).toEqual([]);
+    const due = (ms: number) => ({ courseDueAt: new Date(N + ms).toISOString() });
+    expect(ticketWarnings(tk(due(60_000)), N)).toEqual([]);
+    expect(ticketWarnings(tk(due(0)), N)).toEqual(['COURSE']);
+    expect(ticketWarnings(tk({ ...due(0), hidden: true }), N)).toEqual([]);
   });
   it('sıralama kararlı; süzgeç dolu/boş/hesap/uyarılı', () => {
     const rows = [

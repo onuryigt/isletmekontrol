@@ -17,6 +17,7 @@ import { period } from './drawer/report';
 import { PosEventsService } from './events.service';
 import { discardEmptyTickets } from './empty-ticket';
 import { readColorBase, readFixtures, readRules } from './floor-admin.service';
+import { dueCourses } from './kitchen/course-due';
 import { minutesOpen, tableState, visibleAreas } from './floor';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { counterFields, counterState } from './stock-counter';
@@ -73,6 +74,7 @@ export class PosFloorTerminalService {
         }),
       ]);
       const reservations = await upcomingByTable(tx, ctx.branchId, new Date(now));
+      const due = await dueCourses(tx, ctx.branchId, tickets.map((t) => t.id), new Date(now));
       const { day } = await period(tx, await finBranch(tx, ctx.branchId), new Date(now));
       const dayClosed = await isDayClosed(tx, ctx.accountId, ctx.branchId, day);
       const summary = (t: (typeof tickets)[number]) => ({
@@ -95,9 +97,11 @@ export class PosFloorTerminalService {
         billPrintedAt: t.billPrintedAt,
         billRequestedAt: t.billRequestedAt,
         payingAt: t.payingAt,
+        /** Önceki marş bitti: sıradaki marşın gönderilmesi gereken an. */
+        courseDueAt: due.get(t.id)?.toISOString() ?? null,
         lock: lockView(t, now),
         // Kişiye kapalı adisyon: masanın dolu olduğu, kimin baktığı ve süresi görünür; tutar, ürün sayısı ve müşteri görünmez.
-        ...(seesTicket(ctx, t) ? {} : { hidden: true, total: 0, itemCount: 0, customerName: null, customerLabel: null }),
+        ...(seesTicket(ctx, t) ? {} : { hidden: true, total: 0, itemCount: 0, courseDueAt: null, customerName: null, customerLabel: null }),
       });
       const byTable = new Map<string, ReturnType<typeof summary>[]>();
       const quick: ReturnType<typeof summary>[] = [];

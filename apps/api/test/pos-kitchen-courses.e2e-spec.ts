@@ -17,6 +17,7 @@ describe('POS-6 marş sistemi', () => {
   let db: Client;
   let S: Awaited<ReturnType<typeof kitchenSetup>>;
   const id: Record<string, string> = {};
+  let m1: any;
 
   beforeAll(async () => {
     const k = await kitchenApp();
@@ -54,6 +55,7 @@ describe('POS-6 marş sistemi', () => {
 
   it('ilk marş ve marşsız kalem hemen gider; sonraki marşlar bekler (fişte ve KDS\'te yok)', async () => {
     const { t } = await coursed('M1');
+    m1 = t;
     expect(await statusOf(t.id)).toEqual({ Çorba: 'SENT', Kebap: 'HELD', Künefe: 'HELD', Çay: 'SENT' });
     const jobs = await printJobs(db, t.id);
     expect(jobs).toHaveLength(1);
@@ -75,6 +77,20 @@ describe('POS-6 marş sistemi', () => {
       [2, 'HELD', 1],
       [3, 'HELD', 1],
     ]);
+  });
+
+  it('önceki marş bitince salon sıradaki marşın vaktini verir; gönderilince kalkar', async () => {
+    const t = m1;
+    const due = async () => {
+      const view = (await S.W().get('/pos/floor').expect(200)).body;
+      return [...view.areas.flatMap((a: any) => a.tables).flatMap((x: any) => x.tickets), ...view.quickTickets].find((x: any) => x.id === t.id).courseDueAt;
+    };
+    expect(await due()).toBeNull();
+    const ready = new Date(Date.now() - 5 * 60_000);
+    await db.query("UPDATE pos_kitchen_items SET status = 'READY', ready_at = $2 WHERE ticket_id = $1 AND name = 'Çorba'", [t.id, ready.toISOString().replace('Z', '')]);
+    expect(await due()).toBe(new Date(ready.getTime() + 20 * 60_000).toISOString());
+    await S.cmd(S.W(), await S.relock(S.W(), t.id), { type: 'FIRE_COURSE', course: 2 });
+    expect(await due()).toBeNull();
   });
 
   it('ateşleme: numara zorunlu, boş marş 400, gönderilen marş 409; ateşlenen marş fişe ve KDS\'e düşer', async () => {

@@ -24,6 +24,7 @@ import { coversAnyBranch, ledgerScope } from '../finance/ledger-common';
 import { localParts } from '../mobile-app/mobile-extras.service';
 import { asciiOnly, unicodeSms } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender, SmsSendError } from '../phone/sms';
+import { isBirthdayToday, leap } from './birthday-today';
 import { applyTx, requireLoyalty } from './loyalty.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -41,15 +42,6 @@ export const DEFAULT_BIRTHDAY_MESSAGE = tmsg('Iyi ki dogdun {ad}! {isletme} olar
 
 /** Üyenin bugün kutlanmamasının nedeni (ekranda gösterilir). */
 export type BirthdayBlock = 'NO_CONSENT' | 'NO_PHONE' | 'OPTED_OUT' | 'ARCHIVED' | 'FROZEN';
-
-const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
-
-/** Doğum günü bugün mü? 29 Şubat doğumlular artık yıl olmayan yılda 28 Şubat'ta kutlanır. */
-export function isBirthdayToday(month: number | null | undefined, day: number | null | undefined, today: { year: number; month: number; day: number }) {
-  if (!month || !day) return false;
-  if (month === today.month && day === today.day) return true;
-  return month === 2 && day === 29 && today.month === 2 && today.day === 28 && !leap(today.year);
-}
 
 /** Bugün doğanlar için ay/gün koşulu (28 Şubat'ta, artık yıl değilse 29 Şubat doğumlular da). */
 function birthdayWhere(t: { year: number; month: number; day: number }): Prisma.MobileMemberProfileWhereInput {
