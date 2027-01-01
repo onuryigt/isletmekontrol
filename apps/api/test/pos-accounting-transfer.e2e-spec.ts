@@ -131,8 +131,19 @@ describe('Muhasebe programına aktarım · ayar, eşleme, tekil ve saatlik aktar
     // Sonradan iptal edilen adisyon artık aktarılmaz: listede de kalmaz, yeniden gönderilemez.
     await k.db.query("UPDATE pos_tickets SET status='CANCELLED' WHERE id=$1", [f]);
     expect((await api().get(url + '/failed').expect(200)).body.count).toBe(1);
+    expect((await api().get(url).expect(200)).body.counts.FAILED).toBe(1);
     await api().post(url + '/resend').send({ items: [{ ticketId: f, seq: 0 }] }).expect(409);
     await k.db.query("UPDATE pos_tickets SET status='PAID' WHERE id=$1", [f]);
+    // Gece kapanan şubede 02.00'deki adisyon önceki iş günündedir.
+    const night = old.rows[0].day as string;
+    const closed = (await k.db.query('SELECT closed_at::text AS at FROM pos_tickets WHERE id=$1', [f])).rows[0].at;
+    await k.db.query("UPDATE pos_tickets SET closed_at = ($2 || ' 23:00')::timestamp WHERE id=$1", [f, night]);
+    const dayOf = async () => (await api().get(url + '/failed').expect(200)).body.rows.find((r: { ticketId: string }) => r.ticketId === f).day;
+    const calendar = await dayOf();
+    await k.db.query('UPDATE branches SET day_cutoff_hour = 5 WHERE id=$1', [k.A.branchId]);
+    expect([calendar, await dayOf()]).toEqual([new Date(Date.parse(night) + 86_400_000).toISOString().slice(0, 10), night]);
+    await k.db.query('UPDATE branches SET day_cutoff_hour = NULL WHERE id=$1', [k.A.branchId]);
+    await k.db.query('UPDATE pos_tickets SET closed_at = $2::timestamp WHERE id=$1', [f, closed]);
     // Aktarımın başladığı günden eskisi de öyle.
     await settings({ provider: 'WEGS', transferFrom: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) });
     expect((await api().get(url + '/failed').expect(200)).body).toMatchObject({ count: 0, rows: [], days: [] });
