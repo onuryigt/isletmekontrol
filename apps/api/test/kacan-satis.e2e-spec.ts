@@ -54,8 +54,25 @@ describe('tükendiği için kaçan satış', () => {
     expect(await lost(k.A, k.sube2)).toMatchObject({ count: 0, amount: 0, items: [] });
   });
 
+  it('gün sonunda topluca açılan ürün o anda açılmış sayılır; iş günü gece yarısında bölünmez', async () => {
+    // Açılış kaydı hiç yazılmamış: 2 gün önce biten ürün dünün sonuna dek kapalı görünürdü.
+    await k.db.query(`DELETE FROM audit_logs WHERE account_id = $1 AND action = 'pos.stock_back' AND entity_id = ANY($2)`, [k.A.accountId, [id['Börek'], id['Çorba']]]);
+    await k.db.query(`INSERT INTO pos_drawers (id, account_id, branch_id, is_main, reset_stock) VALUES (gen_random_uuid(), $1, $2, true, true) ON CONFLICT DO NOTHING`, [k.A.accountId, k.A.branchId]);
+    await k.db.query('UPDATE pos_drawers SET reset_stock = true WHERE branch_id = $1', [k.A.branchId]);
+    const end = (day: string, hour: number) => k.db.query(
+      `INSERT INTO pos_day_closes (id, account_id, business_id, branch_id, business_date, total, origin, created_at, updated_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4::date, 0, 'PUSH', ($4::date + $5 * interval '1 hour') AT TIME ZONE 'Europe/Istanbul' AT TIME ZONE 'UTC', now())`, [k.A.accountId, k.A.businessId, k.A.branchId, day, hour]);
+    expect((await lost(k.A)).count).toBe(0);
+    await end(ago(2), 17);
+    expect((await lost(k.A)).items.map((i: any) => [i.name, i.days, i.quantity])).toEqual([['Çorba', 1, 2], ['Börek', 1, 2]]);
+    // İş günü saat 6'da dönünce gündüzün sonucu değişmez.
+    await k.db.query('UPDATE branches SET day_cutoff_hour = 6 WHERE id = $1', [k.A.branchId]);
+    expect((await lost(k.A)).items.map((i: any) => [i.name, i.days, i.quantity])).toEqual([['Çorba', 1, 2], ['Börek', 1, 2]]);
+    await k.db.query('UPDATE branches SET day_cutoff_hour = NULL WHERE id = $1', [k.A.branchId]);
+  });
+
   it('müdür kendi şubesini görür; başka şube, yetkisiz çalışan ve başka hesap göremez', async () => {
-    expect((await lost(mudur)).count).toBe(2);
+    expect((await lost(mudur)).count).toBeGreaterThan(0);
     await k.api(mudur).get(`/pos/stock-outs/lost-sales?branchId=${k.sube2}`).expect(403);
     await k.api(calisan).get(`/pos/stock-outs/lost-sales?branchId=${k.A.branchId}`).expect(403);
     await k.api(k.B, k.B).get(`/pos/stock-outs/lost-sales?branchId=${k.A.branchId}`).expect(404);

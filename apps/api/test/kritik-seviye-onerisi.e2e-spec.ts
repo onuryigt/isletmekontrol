@@ -20,6 +20,13 @@ describe('kullanıma göre kritik seviye', () => {
   const put = (who: { token: string }, items: unknown[], account = k.A) => k.api(who, account).put('/stock/levels/advice').send({ items });
   const product = async (name: string, body: object = {}) => (p[name] = (await k.api(k.A).post('/stock/products').send({ businessId: k.A.businessId, categoryId: cat, name, type: 'RAW', unitId: kg, ...body }).expect(201)).body.id);
   const waste = (n: number, lines: [string, number][]) => k.api(k.A).post('/stock/wastes').send({ warehouseId: depo, wasteDate: ago(n), force: true, lines: lines.map(([name, quantity]) => ({ productId: p[name], quantity, unitId: kg, reasonId: skt })) }).expect(201);
+  /** Her gün stoktan düşülmüş bir satış. */
+  const sales = (branchId: string, from: number, to: number) => k.db.query(
+    `WITH src AS (INSERT INTO sales_sources (id, account_id, business_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Kasa ' || $3, 'POS', now()) RETURNING id),
+       s AS (INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, total, updated_at)
+         SELECT gen_random_uuid(), $1, $2, $3::uuid, src.id, 'g' || n, $4::date - n, $4::date - n, 1000, now() FROM src, generate_series($5::int, $6::int) n RETURNING id, business_date)
+     INSERT INTO stock_sale_syncs (id, account_id, business_id, branch_id, sale_id, business_date, status, content_hash) SELECT gen_random_uuid(), $1, $2, $3::uuid, id, business_date, 'DEDUCTED', 'x' FROM s`,
+    [k.A.accountId, k.A.businessId, branchId, today, from, to]);
   const names = (d: any) => d.items.map((i: any) => [i.kind, i.name]);
 
   beforeAll(async () => {
@@ -38,11 +45,17 @@ describe('kullanıma göre kritik seviye', () => {
     await product('Yerinde', { criticalLevel: 8 });
     await product('Seyrek', { criticalLevel: 1 });
     await product('Yeni');
-    await k.api(k.A).post('/stock/entries').send({ warehouseId: depo, entryDate: ago(40), lines: ['Az', 'Yok', 'Çok', 'Yerinde', 'Seyrek'].map((n) => ({ productId: p[n], quantity: 500, unitId: kg, unitPrice: 1000 })) }).expect(201);
+    await product('Domates', { criticalLevel: 10 });
+    await product('Peynir', { criticalLevel: 1, maxLevel: 6 });
+    await k.api(k.A).post('/stock/entries').send({ warehouseId: depo, entryDate: ago(40), lines: ['Az', 'Yok', 'Çok', 'Yerinde', 'Seyrek', 'Domates', 'Peynir'].map((n) => ({ productId: p[n], quantity: 500, unitId: kg, unitPrice: 1000 })) }).expect(201);
     await k.db.query('UPDATE stock_entries SET supplier_id = $1 WHERE business_id = $2', [hal, k.A.businessId]);
     await k.api(k.A).post('/stock/entries').send({ warehouseId: depo, entryDate: ago(6), lines: [{ productId: p.Yeni, quantity: 500, unitId: kg, unitPrice: 1000 }] }).expect(201);
     for (let n = 1; n <= 28; n += 1) await waste(n, [['Az', 2], ['Yok', 2], ['Çok', 2], ['Yerinde', 2], ...(n <= 3 ? [['Seyrek', 50] as [string, number]] : []), ...(n <= 6 ? [['Yeni', 9] as [string, number]] : [])]);
     await waste(0, [['Az', 99]]); // bugün sayılmaz
+    // Zayi olarak yazılanlar satıştan düşülmüş gibi işaretlenir; Domates'in yalnız zayisi vardır.
+    await k.db.query(`UPDATE stock_movements SET type = 'SALE' WHERE business_id = $1 AND type = 'WASTE'`, [k.A.businessId]);
+    for (const n of [2, 5, 9, 12, 16]) await waste(n, [['Domates', 1], ...(n === 5 ? [['Az', 90] as [string, number]] : [])]); // tek büyük fire Az'ı şişirmez
+    await sales(k.A.branchId, 1, 28);
     mudur = await k.davet('Şube Müdürü', 'Müdür Merkez', [{ branchId: k.A.branchId }]);
     calisan = await k.davet('Personel', 'Çalışan Bir', [{ branchId: k.A.branchId }]);
   }, 120_000);
@@ -52,7 +65,7 @@ describe('kullanıma göre kritik seviye', () => {
     const d = await advice();
     expect(names(d)).toEqual([['LOW', 'Az'], ['MISSING', 'Yok'], ['HIGH', 'Çok']]);
     expect(d).toMatchObject({ windowDays: 28, counts: { LOW: 1, MISSING: 1, HIGH: 1 }, unknownBranches: [] });
-    expect(d.items[0]).toMatchObject({ branchId: k.A.branchId, perDay: 2, waitDays: 3, waitKnown: true, supplierName: 'Hal', need: 6, suggested: 8, suggestedMax: 22, canEdit: true });
+    expect(d.items[0]).toMatchObject({ branchId: k.A.branchId, perDay: 2, waitDays: 3, waitKnown: true, supplierName: 'Hal', need: 6, suggested: 8, suggestedMax: 10, source: 'SUPPLIER', canEdit: true });
     expect((await advice(k.A, `&branchId=${k.sube2}`)).items).toEqual([]);
   });
 
@@ -67,11 +80,34 @@ describe('kullanıma göre kritik seviye', () => {
     await put(k.B, [line('Yok', 8)], k.B).expect(404);
     expect((await put(k.A, [line('Yok', 8), line('Az', 8, { maxLevel: 22 })]).expect(200)).body).toEqual({ changed: 2 });
     expect(names(await advice())).toEqual([['HIGH', 'Çok']]);
+    // Başkası bu sırada değiştirdiyse ezilmez.
+    await put(k.A, [line('Az', 9, { seenCritical: 3 })]).expect(409);
+    await put(k.A, [line('Az', 8, { seenCritical: 8 })]).expect(200);
     const levels = async () => (await k.api(k.A).get(`/stock/products/${p.Az}/branch-levels`).expect(200)).body.branches.find((b: any) => b.branchId === k.A.branchId);
     expect(await levels()).toMatchObject({ criticalLevel: 8, maxLevel: 22 });
     await put(k.A, [line('Az', 9)]).expect(200);
     expect(await levels()).toMatchObject({ criticalLevel: 9, maxLevel: 22 });
     expect(await k.izler('stock.branch_levels_set')).toHaveLength(3);
+  });
+
+  it('merkezden gelen mal tedarikçinin süresiyle ölçülmez: talepten teslime geçen gün, talep yoksa sevk aralığı', async () => {
+    const depo2 = (await k.api(k.A).get('/stock/warehouses').expect(200)).body.items.find((w: any) => w.branchId === k.sube2).id;
+    const peynir = async () => { const d = await advice(k.A, `&branchId=${k.sube2}`); return d.items.find((i: any) => i.name === 'Peynir'); };
+    const send = async (n: number) => (await k.api(k.A).post('/stock/transfers').send({ sourceWarehouseId: depo, targetWarehouseId: depo2, transferDate: ago(n), receiveNow: true, lines: [{ productId: p.Peynir, unitId: kg, quantity: 20 }] }).expect(201)).body.id as string;
+    const sent = [await send(28), await send(21)];
+    for (let n = 1; n <= 27; n += 1) await k.api(k.A).post('/stock/wastes').send({ warehouseId: depo2, wasteDate: ago(n), force: true, lines: [{ productId: p.Peynir, quantity: 2, unitId: kg, reasonId: skt }] }).expect(201);
+    await k.db.query(`UPDATE stock_movements SET type = 'SALE' WHERE branch_id = $1 AND type = 'WASTE'`, [k.sube2]);
+    expect((await advice(k.A, `&branchId=${k.sube2}`)).unknownBranches).toHaveLength(1); // satışı hiç gelmemiş
+    await sales(k.sube2, 1, 28);
+    expect(await peynir()).toBeUndefined(); // iki sevkten süre çıkmaz
+    sent.push(await send(14), await send(7));
+    expect(await peynir()).toMatchObject({ kind: 'LOW', source: 'TRANSFER', supplierName: null, waitKnown: true, waitDays: 7, suggested: 16, suggestedMax: 30 });
+    await k.db.query('UPDATE stock_transfers SET received_at = transfer_date + interval \'10 hours\' WHERE id = ANY($1::uuid[])', [sent]);
+    await k.db.query(
+      `INSERT INTO stock_product_requests (id, account_id, document_no, business_id, branch_id, warehouse_id, supply_business_id, supply_branch_id, supply_warehouse_id, status, requested_by_name, transfer_id, created_at, updated_at)
+       SELECT gen_random_uuid(), account_id, 'T-' || document_no, target_business_id, target_branch_id, target_warehouse_id, source_business_id, source_branch_id, source_warehouse_id, 'SHIPPED', 'Deneme', id, transfer_date - interval '14 hours', now() FROM stock_transfers WHERE id = ANY($1::uuid[])`, [sent]);
+    expect(await peynir()).toMatchObject({ kind: 'LOW', waitDays: 1, need: 2, suggested: 4, suggestedMax: null });
+    await k.db.query('UPDATE stock_products SET archived_at = now() WHERE id = $1', [p.Peynir]);
   });
 
   it('satışları stoktan düşmeyen şubeye karışmaz; tek şubeli işletmede ürün kartına yazar', async () => {
@@ -84,11 +120,11 @@ describe('kullanıma göre kritik seviye', () => {
     await put(k.A, [{ productId: p['Çok'], branchId: k.A.branchId, criticalLevel: 100 }]).expect(200);
     expect((await advice()).items).toHaveLength(1);
     // Satışı var, stoktan düşülmemiş: kullanım eksik görünür.
-    await k.db.query(
-      `WITH src AS (INSERT INTO sales_sources (id, account_id, business_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Kasa', 'POS', now()) RETURNING id)
-       INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, total, updated_at) SELECT gen_random_uuid(), $1, $2, $3, src.id, 'x', $4::date, $4::date, 1000, now() FROM src`,
-      [k.A.accountId, k.A.businessId, k.A.branchId, ago(3)],
-    );
+    await k.db.query('DELETE FROM stock_sale_syncs WHERE branch_id = $1 AND business_date > $2::date', [k.A.branchId, ago(6)]);
+    expect(await advice()).toMatchObject({ items: [], unknownBranches: [expect.any(String)] });
+    // Satışı hiç gelmeyen şube de bilinmiyordur.
+    await k.db.query('DELETE FROM sales WHERE branch_id = $1', [k.A.branchId]);
+    await k.db.query(`UPDATE stock_transfers SET status = 'CANCELLED' WHERE source_branch_id = $1`, [k.A.branchId]);
     expect(await advice()).toMatchObject({ items: [], unknownBranches: [expect.any(String)] });
   });
 });

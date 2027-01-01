@@ -44,7 +44,7 @@ export function DoubleExpenses({ branchId }: { branchId: string }) {
   const list = useDoubleExpenses(branchId);
   const [all, setAll] = useState(false);
   const [removing, setRemoving] = useState<{ d: DoubleExpense; e: Entry } | null>(null);
-  const remove = useAccountMutation((api, expenseId: string) => api.delete(`/finance/expenses/${expenseId}`), FINANCE_INVALIDATE);
+  const remove = useAccountMutation((api, v: { id: string; keeps: string }) => api.delete(`/finance/expenses/${v.id}?keeps=${v.keeps}`), FINANCE_INVALIDATE);
   const keep = useAccountMutation((api, ids: string[]) => api.post('/finance/expenses/doubles/keep', { ids }), ['finance-double-expenses']);
   if (list.error) return isOldServer(list.error) ? null : <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />;
   const items = list.data?.items ?? [];
@@ -86,7 +86,7 @@ export function DoubleExpenses({ branchId }: { branchId: string }) {
         busy={remove.isPending}
         error={remove.error}
         onClose={() => setRemoving(null)}
-        onConfirm={() => removing && remove.mutate(removing.e.id, { onSuccess: () => setRemoving(null) })}
+        onConfirm={() => removing && remove.mutate({ id: removing.e.id, keeps: removing.d.expenses.find((x) => x.id !== removing.e.id)!.id }, { onSuccess: () => setRemoving(null), onError: () => void list.refetch() })}
       />
     </Card>
   );

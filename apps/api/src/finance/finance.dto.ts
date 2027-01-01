@@ -137,6 +137,11 @@ export class SaveExpenseBudgetsDto {
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ExpenseBudgetItemDto) items!: ExpenseBudgetItemDto[];
 }
 
+/** Çift giderde fazlası silinirken: duracak olan kayıt. */
+export class RemoveExpenseQueryDto {
+  @IsOptional() @IsUUID() keeps?: string;
+}
+
 export class NotDoubleDto {
   @IsArray() @ArrayMinSize(2) @ArrayMaxSize(2) @IsUUID(undefined, { each: true }) ids!: string[];
 }

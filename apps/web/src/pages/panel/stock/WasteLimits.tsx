@@ -26,6 +26,8 @@ export interface WasteLimitItem {
   days: number;
   cost: number;
   unpriced: number;
+  /** Cirosu olmayan güne yazılmış, sayılmayan kayıt. */
+  noRevenue?: number;
   revenue: number;
   ratio: number | null;
   allowed: number | null;
@@ -86,6 +88,13 @@ function LimitsDialog({ items, onClose }: { items: WasteLimitItem[]; onClose(): 
   );
 }
 
+/** Orana girmeyen kayıtlar: sınır aşılmasa da söylenir, yoksa oran olduğundan küçük görünür. */
+function uncounted(items: WasteLimitItem[]): string {
+  const unpriced = items.reduce((a, i) => a + i.unpriced, 0);
+  const noRevenue = items.reduce((a, i) => a + (i.noRevenue ?? 0), 0);
+  return [unpriced > 0 && t('Alış fiyatı bilinmeyen {n} kayıt sayılmadı.', { n: unpriced }), noRevenue > 0 && t('Cirosu olmayan günlere yazılan {n} kayıt sayılmadı.', { n: noRevenue })].filter(Boolean).join(' ');
+}
+
 function OverLine({ i }: { i: WasteLimitItem }) {
   const money = (k: number) => fmtMoney(k, i.currency);
   return (
@@ -96,7 +105,7 @@ function OverLine({ i }: { i: WasteLimitItem }) {
       <Typography variant="body2">
         {t('{zayi} zayi, sınırın {fazla} üstünde.', { zayi: money(i.cost), fazla: money(i.cost - i.allowed!) })}{' '}
         {i.products.length > 0 && t('En çok: {urunler}.', { urunler: i.products.map((p) => `${p.name} ${money(p.cost)}`).join(', ') })}{' '}
-        {i.unpriced > 0 && t('Alış fiyatı bilinmeyen {n} kayıt sayılmadı.', { n: i.unpriced })}
+        {uncounted([i])}
       </Typography>
     </Box>
   );
@@ -132,7 +141,8 @@ export function WasteLimits({ branchId }: { branchId?: string }) {
                 ? t('Zayi sınırı için en az 14 günlük ciro bekleniyor.')
                 : limited.length === 1
                   ? t('Zayi sınırın içinde: son 30 günde cironun {oran} kadarı, sınır {sinir}.', { oran: fmtPct(limited[0].ratio!, 2), sinir: fmtPct(limited[0].limitPct!) })
-                  : t('Sınırı olan {n} şubede zayi sınırın içinde.', { n: limited.length - waiting })}
+                  : t('Sınırı olan {n} şubede zayi sınırın içinde.', { n: limited.length - waiting })}{' '}
+            {uncounted(limited.filter((i) => i.ratio !== null))}
           </Typography>
           {edit}
         </Stack>

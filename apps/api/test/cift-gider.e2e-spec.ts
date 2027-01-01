@@ -19,7 +19,7 @@ describe('iki kez yazılmış olabilecek gider', () => {
   beforeAll(async () => {
     k = await merkezKit('Çift Gider');
     for (const a of [k.A, k.B]) await k.api(a, a).put('/modules/FINANCE').send({ enabled: true }).expect(200);
-    for (const name of ['Elektrik', 'Ekmek', 'Temizlik']) kalem[name] = (await k.api(k.A).post('/finance/categories').send({ businessId: k.A.businessId, name }).expect(201)).body.id;
+    for (const name of ['Elektrik', 'Ekmek', 'Temizlik', 'Sebze']) kalem[name] = (await k.api(k.A).post('/finance/categories').send({ businessId: k.A.businessId, name }).expect(201)).body.id;
     mudur = await k.davet('Şube Müdürü', 'Kadıköy Müdürü', [{ branchId: k.sube2 }]);
     personel = await k.davet('Personel', 'Ali', [{ branchId: k.A.branchId }]);
     for (let n = 1; n <= 8; n += 1) await gider('Ekmek', 50_000, ago(n));
@@ -36,7 +36,11 @@ describe('iki kez yazılmış olabilecek gider', () => {
     expect(d).toMatchObject({ branchId: k.A.branchId, amount: 482_350, currency: 'TRY', canManage: true });
     expect(d.expenses.map((e: any) => [e.id, e.day, e.source, e.canRemove])).toEqual([[fatura, ago(9), 'INVOICE', false], [elle, ago(3), 'MANUAL', true]]);
     expect(await liste(k.A, `?branchId=${k.sube2}`)).toEqual([]);
-    await k.api(k.A).delete(`/finance/expenses/${elle}`).expect(204);
+    // Öteki kaydı başkası silmişse bu da silinmez, yoksa gider kaybolur.
+    await k.db.query('UPDATE expenses SET deleted_at = now() WHERE id = $1', [fatura]);
+    await k.api(k.A).delete(`/finance/expenses/${elle}?keeps=${fatura}`).expect(409);
+    await k.db.query('UPDATE expenses SET deleted_at = NULL WHERE id = $1', [fatura]);
+    await k.api(k.A).delete(`/finance/expenses/${elle}?keeps=${fatura}`).expect(204);
     expect(await liste()).toEqual([]);
   });
 
@@ -52,6 +56,11 @@ describe('iki kez yazılmış olabilecek gider', () => {
     expect((await k.izler('finance.expenses_not_double')).map((i) => i.meta.amount)).toEqual([20_000]);
     await gider('Temizlik', 20_000, ago(1));
     expect(await liste()).toHaveLength(1);
+  });
+
+  it('tutarı değişen her günkü alış, aynı tutar art arda gelse de sorulmaz', async () => {
+    for (let n = 1; n <= 12; n += 1) await gider('Sebze', n === 4 || n === 5 ? 61_000 : 60_000 + n * 7_000, ago(n));
+    expect((await liste()).filter((d: any) => d.amount === 61_000)).toEqual([]);
   });
 
   it('müdür yalnız kendi şubesinin giderlerini görür, çalışan göremez', async () => {

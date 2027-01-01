@@ -41,6 +41,8 @@ describe('zayi sınırı', () => {
     for (const [data, text, button] of [
       [of(fine({ limitPct: null, allowed: null })), /aşan şubeyi burada görün/, 'Zayi sınırı yaz'],
       [of(fine()), /sınırın içinde: son 30 günde cironun %2,5 kadarı, sınır %3\./, 'Zayi sınırını değiştir'],
+      [of(fine({ unpriced: 2, noRevenue: 3 })), /sınır %3\. Alış fiyatı bilinmeyen 2 kayıt sayılmadı\. Cirosu olmayan günlere yazılan 3 kayıt sayılmadı\./, 'Zayi sınırını değiştir'],
+      [of(fine({ unpriced: 2 }), fine({ branchId: 'b3' })), /2 şubede zayi sınırın içinde\. Alış fiyatı bilinmeyen 2 kayıt/, 'Zayi sınırını değiştir'],
       [of(fine({ ratio: null, allowed: null, days: 5 })), /en az 14 günlük ciro bekleniyor/, 'Zayi sınırını değiştir'],
     ] as const) {
       const { unmount } = open(data);

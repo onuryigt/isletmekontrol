@@ -24,6 +24,7 @@ import {
   CreateRecurringCostDto,
   ExpenseBudgetQueryDto,
   NotDoubleDto,
+  RemoveExpenseQueryDto,
   ExpenseListQueryDto,
   OccurrenceQueryDto,
   OtherPaymentQueryDto,
@@ -210,8 +211,8 @@ export class FinanceController {
 
   @Delete('expenses/:id')
   @HttpCode(204)
-  async removeExpense(@CurrentAccess() access: Access, @Id() id: string) {
-    await this.expenses.remove(access, id);
+  async removeExpense(@CurrentAccess() access: Access, @Id() id: string, @Query() q: RemoveExpenseQueryDto) {
+    await this.expenses.remove(access, id, q.keeps);
   }
 
   // --- Belgeler (fiş, fatura görseli ya da PDF; multipart, alan adı `file`) ---

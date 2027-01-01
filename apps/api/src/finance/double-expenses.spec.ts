@@ -21,10 +21,14 @@ describe('iki kez yazılmış olabilecek gider', () => {
     expect(ask([invoice({}), e('06', { supplierId: 's2', supplierName: 'Metro' })])).toEqual([]);
     expect(ask([invoice({}), e('06', { categoryId: 'x' })])).toEqual([]);
     expect(ask([invoice({ amount: 31_247 }), e('06', { categoryId: 'x', amount: 31_247 })])).toHaveLength(1);
+    // Kategorisi de açıklaması da ayrı iki küçük gider.
+    expect(ask([e('05', { amount: 58_000, note: 'Temizlik' }), e('06', { categoryId: 'x', amount: 58_000, note: 'Kırtasiye' })])).toEqual([]);
+    expect(ask([e('05', { amount: 58_050, note: 'Temizlik' }), e('06', { categoryId: 'x', amount: 58_050, note: 'Kırtasiye' })])).toEqual([]);
   });
 
   it('elle yazılan ikisinin açıklaması ayrıysa yuvarlak tutar sorulmaz; faturanın açıklamasına bakılmaz', () => {
-    expect(ask([e('05', { note: 'Fırın ödemesi' }), e('06', { note: 'Manav ödemesi' })])).toEqual([]);
+    expect(ask([e('05', { note: 'Fırın' }), e('06', { note: 'Manav' })])).toEqual([]);
+    expect(ask([e('05', { note: 'Aralık elektrik' }), e('06', { note: 'Elektrik faturası' })])).toHaveLength(1);
     expect(ask([e('05', { note: 'Fırın ödemesi' }), e('06', { note: 'fırın' })])).toHaveLength(1);
     expect(ask([e('05', { note: 'Fırın ödemesi' }), e('06')])).toHaveLength(1);
     expect(ask([e('05', { note: 'Fırın', amount: 31_247 }), e('05', { note: 'Ekmek', amount: 31_247 })])).toHaveLength(1);
@@ -38,6 +42,21 @@ describe('iki kez yazılmış olabilecek gider', () => {
     expect(ask([...daily, e('04'), e('02')])).toEqual([]);
     const weekly = ['01', '08', '15', '22'].map((d) => e(d));
     expect(ask([...weekly, e('16')])).toEqual([['12-15', '12-16']]);
+  });
+
+  it('tutarı günden güne değişen iş sorulmaz; aynı gün iki kez yazılırsa ve faturası da varsa sorulur', () => {
+    const bread = Array.from({ length: 28 }, (_, i) => e(String(i + 1).padStart(2, '0'), { amount: 50_000 + (i % 3) * 1_250, note: 'Ekmek' }));
+    const near = [...bread, e('29', { amount: 50_000, note: 'Ekmek' })];
+    const same = near.filter((x) => x.amount === 50_000);
+    expect(doubleExpenses([...same, e('30', { amount: 50_000 })], '2026-11-01', [...near]).length).toBe(0);
+    expect(ask([...bread, e('10', { amount: 50_000, note: 'Ekmek' })])).toEqual([['12-10', '12-10']]);
+    expect(ask([...bread, e('27', { amount: 91_340 }), e('20', { amount: 91_340, source: 'INVOICE' })])).toEqual([['12-20', '12-27']]);
+  });
+
+  it('bir kez ikisi de doğru denen aylık çift sonraki ay sorulmaz', () => {
+    const pay = (m: string, confirmed: boolean) => [e('01', { day: `2026-${m}-01`, source: 'RECURRING', amount: 3_000_000, confirmed }), e('02', { day: `2026-${m}-02`, amount: 3_000_000, confirmed })];
+    expect(ask([...pay('11', false), ...pay('12', false)])).toHaveLength(2);
+    expect(ask([...pay('11', true), ...pay('12', false)])).toEqual([]);
   });
 
   it('kira her ay hem sabit maliyetten hem elle yazılıyorsa her ay sorulur', () => {

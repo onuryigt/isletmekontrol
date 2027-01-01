@@ -43,7 +43,7 @@ describe('zayi sınırı', () => {
   afterAll(() => k.kapat());
 
   it('oran, aşan tutar ve ürün; sınır değişince ve kalkınca', async () => {
-    expect(of(await list())).toMatchObject({ limitPct: null, days: 20, cost: 50_000, revenue: 2_000_000, ratio: 2.5, over: false, products: [], canEdit: true });
+    expect(of(await list())).toMatchObject({ limitPct: null, days: 20, cost: 50_000, unpriced: 0, noRevenue: 1, revenue: 2_000_000, ratio: 2.5, over: false, products: [], canEdit: true });
     await put(k.A, 1.5).expect(200);
     const d = await list();
     expect(d).toMatchObject({ from: ago(30), to: ago(1) });

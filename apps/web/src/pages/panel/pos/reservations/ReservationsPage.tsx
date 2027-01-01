@@ -16,6 +16,7 @@ import { GuestDialog } from './GuestDialog';
 import { guestMessage, queueMessage, shopName } from './guestMessage';
 import { OnlinePageDialog } from './OnlinePageDialog';
 import { type FormMode, ReservationForm } from './ReservationForm';
+import { ResultsDialog } from './ResultsDialog';
 
 const CLOSED: ReservationStatus[] = ['CANCELLED', 'REJECTED', 'NO_SHOW', 'CLOSED'];
 const TONE: Record<ReservationStatus, Status> = {
@@ -162,6 +163,7 @@ function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme
   const [ending, setEnding] = useState<{ kind: CloseKind; r: Reservation } | null>(null);
   const [guestId, setGuestId] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  const [results, setResults] = useState(false);
   const q = useReservationDay(branchId, day);
   const d = q.data;
   if (!d) {
@@ -190,6 +192,7 @@ function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme
         <IconButton aria-label={t('Sonraki gün')} onClick={() => setDay(shiftDay(shown, 1))}><ChevronRightIcon /></IconButton>
         {shown !== d.today && <Button onClick={() => setDay('')}>{t('Bugün')}</Button>}
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{fmtLongDay(noon(shown))}</Typography>
+        {d.results && <Button onClick={() => setResults(true)}>{t('Sonuçlar')}</Button>}
         <Button onClick={() => setSettings(true)}>{t('İnternet sayfası')}</Button>
         <Button data-tour="c-rez-al" variant="contained" onClick={() => setForm({ mode: 'create' })}>{t('Rezervasyon al')}</Button>
       </Stack>
@@ -224,6 +227,7 @@ function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme
       {form && <ReservationForm branchId={branchId} d={d} shown={shown} mode={form.mode} r={form.r} offer={form.mode === 'confirm' ? d.waiting?.parties.find((x) => x.id === form.r?.id)?.tables.map((x) => x.id) : undefined} onClose={() => setForm(null)} />}
       {ending && <CloseDialog branchId={branchId} r={ending.r} kind={ending.kind} onClose={() => setEnding(null)} />}
       {settings && <OnlinePageDialog branchId={branchId} onClose={() => setSettings(false)} />}
+      {results && <ResultsDialog branchId={branchId} timezone={d.timezone} onGuest={setGuestId} onClose={() => setResults(false)} />}
       {guestId && <GuestDialog branchId={branchId} id={guestId} onClose={() => setGuestId(null)} />}
     </>
   );

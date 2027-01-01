@@ -416,9 +416,14 @@ export class ExpensesService {
   }
 
   /** Gideri siler: satır kalır (kim, ne zaman sildi), raporlara girmez. */
-  remove(access: Access, id: string) {
+  /** `keeps`: aynı paranın duracak olan kaydı. O da silindiyse silinmez: iki kişi birer kaydını silince gider kaybolmasın. */
+  remove(access: Access, id: string, keeps?: string) {
     requireAny(access, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
     return this.db.run(access, async (tx) => {
+      if (keeps) {
+        const live = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id::text FROM expenses WHERE id IN (${id}::uuid, ${keeps}::uuid) AND deleted_at IS NULL ORDER BY id FOR UPDATE`);
+        if (live.length !== 2) throw new ConflictException('Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.');
+      }
       const e = await tx.expense.findUnique({ where: { id }, include: EXPENSE_INCLUDE });
       if (!e || e.deletedAt) throw new NotFoundException('Gider bulunamadı.');
       if (e.source === 'POS') throw new ConflictException('Bu gider satış ekranında yönetici onayıyla değiştirilebilir.');

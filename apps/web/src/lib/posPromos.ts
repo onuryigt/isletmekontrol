@@ -197,7 +197,12 @@ export interface CouponList {
   page: number;
   pageSize: number;
   batches: { id: string; count: number; createdAt: string; createdByName: string | null }[];
+  /** Sunucu `…/coupons/result` ucunu tanıyor. */
+  results?: boolean;
 }
+
+/** Kodların sonucu (kuruş, iade payı düşülmüş). `first`: daha önce hiç gelmemiş üye; `back`: sonraki bir gün yeniden gelen. */
+export interface CouponResult { made: number; claimed: number; used: number; sales: number; discount: number; currency?: string; members: number; first: number; back: number }
 
 export interface CouponFilter {
   status?: CouponStatus;
@@ -239,6 +244,12 @@ export function useCoupons(promotionId: string, filter: CouponFilter, page: numb
     enabled: !!accountId,
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId ? prev : undefined),
   });
+}
+
+export function useCouponResult(promotionId: string, batchId: string, enabled: boolean) {
+  const { api, accountId } = useSession();
+  const path = couponPath(promotionId, '/result', { batchId: batchId || undefined });
+  return useQuery({ queryKey: ['pos-promotions', accountId, path], queryFn: () => api.get<CouponResult>(path), enabled: enabled && !!accountId });
 }
 
 // ---- Simülatör ----

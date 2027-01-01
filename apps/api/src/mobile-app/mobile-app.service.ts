@@ -921,7 +921,7 @@ export class MobileAppService {
       const row = await tx.mobilePushCampaign.findFirst({ where: { id, businessId, hiddenAt: null, status: { in: ['SENDING', 'SENT'] } }, select: { id: true } });
       if (!row) throw new NotFoundException('Kampanya bulunamadı.');
       const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
-      return campaignResult(tx, { accountId: access.accountId, businessId, campaignId: id, currency, now: new Date() });
+      return campaignResult(tx, { accountId: access.accountId, businessId, sends: { campaignId: id }, currency, now: new Date() });
     }, { timeoutMs: 30_000 });
   }
 
