@@ -10,8 +10,8 @@ import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { currentLocale, t as translate } from '../../../i18n';
 import { saveBlob } from '../../../lib/download';
-import { fmtDateTime } from '../../../lib/format';
-import { COUPON_PREFIX, COUPON_SORTS, COUPON_STATUS, type CouponFilter, couponPath, couponPrefix, type CouponRow, type CouponStatus, POS_PROMOS_INVALIDATE, type Promotion, useCoupons, ymdOf } from '../../../lib/posPromos';
+import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { COUPON_PREFIX, COUPON_SORTS, COUPON_STATUS, type CouponFilter, couponPath, couponPrefix, type CouponRow, type CouponStatus, POS_PROMOS_INVALIDATE, type Promotion, useCouponResult, useCoupons, ymdOf } from '../../../lib/posPromos';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { newOpId } from '../../pos/posApi';
@@ -29,6 +29,22 @@ const datesOf = (r: CouponRow) => [
         : !r.createdAt && fmtDateTime(r.at),
 ];
 const num = (n: number) => n.toLocaleString(currentLocale());
+
+/** Kodların sonucu; seçilen partinin ya da hepsinin. Hiç kod kullanılmadıysa satır yoktur. */
+function CouponOutcome({ promotionId, batchId, enabled }: { promotionId: string; batchId: string; enabled: boolean }) {
+  const ds = useDs();
+  const r = useCouponResult(promotionId, batchId, enabled).data;
+  if (!r?.used) return null;
+  const share = (r.used * 100) / r.made;
+  return (
+    <Box role="region" aria-label={translate('Kodların sonucu')} sx={{ border: `1px solid ${ds.line}`, borderRadius: 2, p: 1.5, display: 'grid', gap: 0.5 }}>
+      <Typography fontWeight={700}>{translate('{made} kodun {used} tanesi kullanıldı (%{pct}).', { made: num(r.made), used: num(r.used), pct: share.toLocaleString(currentLocale(), { maximumFractionDigits: share < 1 ? 2 : 0 }) })}</Typography>
+      <Typography variant="body2">{translate('Bu hesapların tutarı {tutar}, verilen indirim {indirim}.', { tutar: fmtMoney(r.sales, r.currency), indirim: fmtMoney(r.discount, r.currency) })}</Typography>
+      {r.members > 0 && <Typography variant="body2">{translate('Kodu kullanan {n} üyenin {first} tanesi üye olarak ilk kez geldi; {back} tanesi sonraki bir gün yeniden geldi. Üye olmadan önceki gelişler bilinmez.', { n: num(r.members), first: num(r.first), back: num(r.back) })}</Typography>}
+      {r.members < r.used && <Typography sx={{ fontSize: 12.5, color: ds.ink2 }}>{translate('Üyesi bilinmeyen hesaplarda kimin geldiği sayılamaz.')}</Typography>}
+    </Box>
+  );
+}
 
 export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Promotion; timezone: string; onClose(): void }) {
   const ds = useDs();
@@ -144,6 +160,7 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
             {picked.length > 0 && <Button color="error" onClick={() => setCancelling({ ids: picked })} sx={{ minHeight: 44 }}>{translate('Seçilen {n} kodu iptal et', { n: picked.length })}</Button>}
             {!picked.length && batch && free > 0 && <Button color="error" onClick={() => setCancelling({ batchId: batch.id })} sx={{ minHeight: 44 }}>{translate('Partinin kullanılmamış kodlarını iptal et')}</Button>}
           </Stack>
+          <CouponOutcome promotionId={promotion.id} batchId={batchId} enabled={!!data?.results && data.batches.length > 0} />
           {q.isError ? <ErrorAlert error={q.error} onRetry={() => void q.refetch()} /> : !data ? <Loading label={translate('Kodlar yükleniyor')} /> : !data.rows.length ? (
             <EmptyState title={data.batches.length ? translate('Bu süzgeçte kod yok') : translate('Henüz kod üretilmedi')} />
           ) : (

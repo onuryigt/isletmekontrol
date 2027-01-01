@@ -10,7 +10,7 @@ import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { requestLanguage } from '../i18n/language';
 import { PosCouponCodesService } from './coupon-codes.service';
-import { CancelCouponsDto, CouponExportQueryDto, CouponListQueryDto, GenerateCouponsDto, PatchPromotionDto, PromotionOrderDto, PromotionSummaryQueryDto, SimulatePromotionDto, TerminalPromotionsQueryDto } from './ops.dto';
+import { CancelCouponsDto, CouponExportQueryDto, CouponListQueryDto, CouponResultQueryDto, GenerateCouponsDto, PatchPromotionDto, PromotionOrderDto, PromotionSummaryQueryDto, SimulatePromotionDto, TerminalPromotionsQueryDto } from './ops.dto';
 import { PosPromoService } from './promo-admin';
 import { PosAuthService } from './pos-auth.service';
 
@@ -63,6 +63,12 @@ export class PosPromoAdminController {
   @RequirePermission('POS_MANAGE')
   couponList(@CurrentAccess() access: Access, @Id() id: string, @Query() q: CouponListQueryDto) {
     return this.coupons.list(access, id, q);
+  }
+
+  @Get(':id/coupons/result')
+  @RequirePermission('POS_MANAGE')
+  couponResult(@CurrentAccess() access: Access, @Id() id: string, @Query() q: CouponResultQueryDto) {
+    return this.coupons.result(access, id, q.batchId);
   }
 
   @Get(':id/coupons/export')

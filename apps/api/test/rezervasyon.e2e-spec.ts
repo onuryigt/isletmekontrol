@@ -555,6 +555,38 @@ describe('rezervasyon', () => {
       expect((await own.post(desk + '/suggest').send({ partySize: 2, exceptId: two }).expect(200)).body).toMatchObject({ suggested: [], tables: [{ name: 'B1', occupied: true }, { name: 'B2', occupied: true }] });
     });
 
+    it('sonuçlar: gelen ve gelmeyen, kişi başı tutar, aranacak misafir; geçmiş izni ister, tutar satış izniyle gelir', async () => {
+      const own = await signup(app, 'Sonuç Lokantası');
+      await api(own, own).put('/modules/POS').send({ enabled: true }).expect(200);
+      const desk = `/pos/reservations/${own.branchId}`;
+      const add = async (phone: string, extra: object = {}) => (await api(own, own).post(desk).send(body({ phone, ...extra })).expect(201)).body;
+      const gone = await add('05321230001', later(-5));
+      await api(own, own).post(`${desk}/${gone.id}/no-show`).send({ clientRequestId: randomUUID(), version: gone.version }).expect(200);
+      const [came, undone, extra] = [await add('05321230002', later(-5)), await add('05321230003', later(-5)), await add('05321230004', later(-5))];
+      // Masaya oturmuş ve kapanmış adisyonlar satırla yazılır: 4 kişi ₺800, ₺200'ü iade; biri iptal; biri kişi sayısı yazılmamış.
+      const area = (await api(own, own).post('/pos/areas').send({ branchId: own.branchId, name: 'Salon' }).expect(201)).body;
+      const table = (await api(own, own).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, fixtures: [], tables: [{ name: 'S1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }] }).expect(200)).body.tables[0].id;
+      const put = async (no: number, status: string, total: number, refunded: number, guests: number | null) => (await db.query(`INSERT INTO pos_tickets (id, account_id, business_id, branch_id, number, business_date, status, total, refunded_total, guest_count, table_id, opened_at, updated_at, opened_by_name)
+        VALUES (gen_random_uuid(), $1, $2, $3, $4, now()::date, $5::"PosTicketStatus", $6, $7, $8, $9, (now() AT TIME ZONE 'UTC') - interval '1 minute', now(), 'Deneme') RETURNING id`, [own.accountId, own.businessId, own.branchId, no, status, total, refunded, guests, table])).rows[0].id;
+      const sit = (id: string, ticket: string) => db.query(`UPDATE pos_reservations SET status = 'SEATED', seated_at = starts_at, ticket_id = $2 WHERE id = $1`, [id, ticket]);
+      await sit(came.id, await put(901, 'PAID', 80_000, 20_000, 4));
+      await sit(undone.id, await put(902, 'CANCELLED', 0, 0, 4));
+      await sit(extra.id, await put(903, 'PAID', 50_000, 0, null));
+      await put(904, 'PAID', 30_000, 0, 3);
+      const next = await add('05321230001', { day: farDay(2) });
+      await add('05321230002', { day: farDay(2) });
+      await add('05321230001', { day: farDay(20) });
+
+      expect((await api(own, own).get(desk).expect(200)).body.results).toBe(true);
+      const r = (await api(own, own).get(desk + '/results').expect(200)).body;
+      expect(r).toMatchObject({ days: 90, came: 2, guests: 8, noShow: 1, lostGuests: 4, cancelled: 0, unmarked: 0, worst: [], queue: null, callCount: 1, spend: { amount: 60_000, guests: 4, otherAmount: 30_000, otherGuests: 3 } });
+      expect(r.calls).toEqual([expect.objectContaining({ id: next.id, guestId: gone.guest.id, phone: '905321230001', noShows: 1, visits: 0 })]);
+
+      expect((await api(lead).get(panel() + '/results').expect(403)).body.code).toBe('GUEST_HISTORY_NOT_ALLOWED');
+      expect((await api(lead).get(panel()).expect(200)).body).not.toHaveProperty('results');
+      await api(B, B).get(desk + '/results').expect(404);
+    });
+
     it('panelden de aynı uçlar çalışır; oturtma panelde yoktur', async () => {
       const r = (await api(manager).post(panel()).send(body({ day: farDay(81) })).expect(201)).body;
       expect(r.createdByName).toBe('Mine Müdür');

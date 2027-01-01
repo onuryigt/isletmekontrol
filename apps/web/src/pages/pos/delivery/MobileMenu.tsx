@@ -48,7 +48,7 @@ export type GuestWifi = { ssid: string; label: string | null; password: string |
 /** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
 export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
 /** `menuId`: gösterilen menü görünümü (ana menüde null); eski sunucu göndermez. */
-export type Menu = { menuId?: string | null; /** Sunucu görüşte `ticketToken` kabul ediyor. */ feedbackTicket?: boolean; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; /** Mutfak yoğun: eklenen dakika ya da duran sipariş. */ busy?: { extra: number; stop: boolean }; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
+export type Menu = { menuId?: string | null; /** Sunucu görüşte `ticketToken` kabul ediyor. */ feedbackTicket?: boolean; /** Sunucu siparişte `offers` kabul ediyor. */ offerStats?: boolean; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; /** Mutfak yoğun: eklenen dakika ya da duran sipariş. */ busy?: { extra: number; stop: boolean }; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks, lang = 'tr' }: { networks: GuestWifi[]; lang?: string }) {
@@ -388,6 +388,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
   const tip = payTips?.options.find(o => o.value === tipChoice)?.amount ?? 0;
   const [receipts, setReceipts] = useState<(Receipt & { lines: Line[] })[]>([]);
   const requestId = useRef('');
+  /** Bu siparişe kadar gösterilen öneriler; hesap gelmeden bir an görünen liste, dokunulmadıysa sayılmaz. */
+  const offers = useRef(new Set<string>());
   // Konum izni eski masa kapandıktan sonra da sonuçlanabilir. Aynı masada yenilenen ticketToken bağlamı değiştirmez.
   const menuRevision = useRef(0);
   useLayoutEffect(() => () => { menuRevision.current++; }, [api, session, m.table]);
@@ -517,7 +519,9 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         const points = member && spend.on && price?.loyalty?.canSpend ? price.loyalty : undefined;
         const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
           ...(guestName.trim() ? { guestName: guestName.trim() } : {}), ...(askPlace && place ? { place } : {}), ...(callNumber && number ? { callNumber: number } : {}),
-          ...(member ? { member: true } : {}), ...(points ? { loyaltyAmount: points.amount } : {}), ...(points?.rewards ? { loyaltyLine: spend.line ?? points.rewards[0].line } : {}), ...(!line && tip ? { tip } : {}) });
+          ...(member ? { member: true } : {}), ...(points ? { loyaltyAmount: points.amount } : {}), ...(points?.rewards ? { loyaltyLine: spend.line ?? points.rewards[0].line } : {}), ...(!line && tip ? { tip } : {}),
+          ...(m.offerStats && !line && offers.current.size ? { offers: { shown: [...offers.current].slice(0, 100), taken: [...offers.current].slice(0, 100).filter(id => cart.some(l => l.menuItemId === id)) } } : {}) });
+        offers.current = new Set();
         setTipChoice(undefined);
         const lines = line ? [line] : cart;
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, lines, currency: result.currency ?? m.currency, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
@@ -660,7 +664,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         {orderable && price?.earn && !spend.on && <p role="status">{earnText(price.earn, lang, m.currency)}</p>}
         {orderable && price?.nextOffer && <p role="status" className="tag">{say(lang, price.nextOffer.gain ? '{x} daha ekleyin, en az {y} indirim kazanın' : '{x} daha ekleyin, indirim başlasın', { x: fmtMoney(price.nextOffer.missing, m.currency), y: fmtMoney(price.nextOffer.gain ?? 0, m.currency) })}</p>}
         {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={allergy.offered} lang={lang} busy={busy}
-          onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}
+          onShown={ids => { if (price || quoteError) ids.forEach(id => offers.current.add(id)); }}
+          onPick={i => { offers.current.add(i.id); if (oneTouch(i)) change([...cart, { menuItemId: i.id, quantity: 1 }]); else openItem(i); }} />}
         {!!payTips?.options.length && price?.total != null && <fieldset className="tips">
           <legend>{say(lang, 'Bahşiş eklemek ister misiniz?')}</legend>
           <div className="row">

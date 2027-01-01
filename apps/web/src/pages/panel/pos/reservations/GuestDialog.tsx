@@ -31,7 +31,7 @@ function Card({ branchId, guest, reservations, onClose }: { branchId: string; gu
             <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{guest.name}</Typography>
             <Typography variant="body2">{phoneText(guest.phone)}{guest.member ? ` · ${t('Üye {kod}', { kod: guest.member.code })}` : ''}</Typography>
             <Typography variant="body2" color="text.secondary">
-              {[t('{n} ziyaret', { n: guest.visits }), guest.lastVisitAt && t('son {tarih}', { tarih: fmtDateTime(guest.lastVisitAt) }), guest.noShows ? t('{n} kez gelmedi', { n: guest.noShows }) : null, guest.cancelled ? t('{n} iptal', { n: guest.cancelled }) : null].filter(Boolean).join(' · ')}
+              {[t('{n} ziyaret', { n: guest.visits }), guest.lastVisitAt && t('son {tarih}', { tarih: fmtDateTime(guest.lastVisitAt) }), guest.noShows ? t('{n} kez gelmedi', { n: guest.noShows }) : null, guest.cancelled ? t('{n} iptal edilen rezervasyon', { n: guest.cancelled }) : null].filter(Boolean).join(' · ')}
             </Typography>
           </Box>
           <TextField size="small" label={t('Misafir notu')} value={note} onChange={(e) => setNote(e.target.value)} multiline fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />

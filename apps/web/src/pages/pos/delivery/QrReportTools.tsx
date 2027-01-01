@@ -2,7 +2,7 @@ import { Autocomplete, TextField } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { t as translate } from '../../../i18n';
 import { fmtMoney } from '../../../lib/format';
-import type { QrReport } from './types';
+import { panelPath, panelWhen, type QrReport } from './types';
 
 const MAX_ITEMS = 100;
 const TOP = 20;
@@ -54,5 +54,63 @@ export function LookedNotSold({ rows, search }: { rows: NonNullable<QrReport['lo
         r.reasons.includes('PRICE') && r.price != null && r.categoryPrice != null && translate('Fiyatı {price}; kategorisinde olağan fiyat {usual}.', { price: fmtMoney(r.price), usual: fmtMoney(r.categoryPrice) }),
       ].filter(Boolean).join(' ')}</p>}
     </div>)}
+  </section>;
+}
+
+/** Düşük puan veren masaların hesabında ötekilerden çok geçenler. */
+export function LowScores({ data, search }: { data: NonNullable<QrReport['lowScores']>; search: string }) {
+  const title = translate('Düşük puanlarda öne çıkanlar');
+  const found = !!data.products.length || !!data.hours.length || !!data.wait;
+  const of = (x: { bills: number; low: number }) => translate('{n} hesabın {low} tanesi düşük puan verdi.', { n: x.bills, low: x.low });
+  const hour = (n: number) => String(n % 24).padStart(2, '0') + '.00';
+  return <section className="stack" aria-label={title}><h3>{title}</h3>
+    <small>{translate('Puan veren {n} hesabın {low} tanesi düşük.', { n: data.bills, low: data.low })}</small>
+    {!found && <p>{translate('Belirgin bir ürün, saat ya da bekleme farkı yok.')}</p>}
+    {data.products.map(p => <div key={p.itemId} className="rule">
+      <div className="row"><Link className="link" to={'/panel/satis-ekrani/katalog/urun/' + p.itemId + search}><bdi>{p.name}</bdi></Link></div>
+      <p>{of(p)}</p>
+    </div>)}
+    {data.hours.map(h => <p key={h.from} className="rule"><strong>{hour(h.from)}–{hour(h.to)}</strong> · {of(h)}</p>)}
+    {data.wait && <p className="rule">{translate('Mutfakta en uzun bekleme: düşük puan verenlerde {a} dk, ötekilerde {b} dk.', { a: data.wait.low, b: data.wait.others })}</p>}
+    {found && <small>{translate('Birlikte görülmesi nedeni kanıtlamaz; önce buralara bakın.')}</small>}
+  </section>;
+}
+
+const OFFER_ROWS = 20;
+
+/** "Yanına ister misiniz?" önerisinin sonucu; hiç alınmayan öneride hangi ürünün yanından kaldırılacağı yazar. */
+export function OfferResults({ data, search }: { data: NonNullable<QrReport['offers']>; search: string }) {
+  const title = translate('Önerilerin sonucu');
+  const pct = (n: number, all: number) => Math.round(n * 100 / all);
+  const link = (x: { itemId: string; name: string }) => <Link key={x.itemId} className="link" to={'/panel/satis-ekrani/katalog/urun/' + x.itemId + search}><bdi>{x.name}</bdi></Link>;
+  const [ignored, rows] = [data.products.filter(p => p.ignored), data.products.filter(p => !p.ignored).slice(0, OFFER_ROWS)];
+  return <section className="card stack" aria-label={title}><h2>{title}</h2>
+    <small>{translate('Misafire "Yanına ister misiniz?" diye gösterilen ürünler. Sipariş vermeden ayrılanlar sayılmaz.')} {translate('Kampanya indirimi ve ücretli seçenekler tutara girmez.')}</small>
+    {data.channels.map(c => <p key={String(c.kiosk)}>{translate(c.kiosk ? 'Kiosk: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).' : 'QR menü: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).', { n: c.orders, taken: c.taken, pct: pct(c.taken, c.orders) })}</p>)}
+    {data.revenue > 0 && <p><strong>{translate('Öneri gösterildikten sonra eklenip ödenen: {tutar}', { tutar: fmtMoney(data.revenue) })}</strong></p>}
+    {rows.map(p => <div key={p.itemId} className="rule">
+      <div className="row">{link(p)}</div>
+      <p>{translate('{n} siparişte gösterildi, {taken} siparişte alındı (%{pct}).', { n: p.shown, taken: p.taken, pct: pct(p.taken, p.shown) })}{p.revenue > 0 && ' ' + fmtMoney(p.revenue)}</p>
+    </div>)}
+    {!!ignored.length && <h3>{translate('Gösterilip hiç alınmayanlar')}</h3>}
+    {ignored.slice(0, OFFER_ROWS).map(p => <div key={p.itemId} className="rule">
+      <p><bdi>{p.name}</bdi> · {translate('{n} siparişte gösterildi.', { n: p.shown })}</p>
+      {!!p.beside.length && <><small>{translate('Yanında önerildiği ürünlerden değiştirebilirsiniz:')}</small><div className="row">{p.beside.map(link)}</div></>}
+    </div>)}
+  </section>;
+}
+
+/** Öteki masaların misafiri menüyü açarken kodu açılmayan masalar: kod düşmüş ya da yıpranmış olabilir. */
+export function RareTableCodes({ data, timezone, search }: { data: NonNullable<QrReport['tableCodes']>; timezone: string; search: string }) {
+  if (!data.rare.length) return null;
+  const title = translate('Karekodu az okutulan masalar');
+  return <section className="card stack" aria-label={title}><h2>{title}</h2>
+    <small>{translate('Öteki masaların olağan açılışıyla karşılaştırılır. Sayım başlangıcı: {tarih}.', { tarih: panelWhen(data.since, timezone) })}</small>
+    {data.rare.map(t => <div key={t.id} className="rule">
+      <strong><bdi>{t.name}</bdi></strong> <small><bdi>{t.area}</bdi></small>
+      <p>{translate('{seated} hesapta menü {scans} kez açıldı; olağanı {usual}.', { seated: t.seated, scans: t.scans, usual: t.usual })}</p>
+    </div>)}
+    <p>{translate('Kodun yerinde ve okunur olduğuna bakın; gerekiyorsa yeniden basın.')}</p>
+    <div className="row"><Link className="link" to={panelPath + 'menu' + search}>{translate('Masa kodlarını indir')}</Link></div>
   </section>;
 }

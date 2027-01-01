@@ -262,7 +262,13 @@ export class VisitDto extends GuestDto {
   /** Menü yanıtındaki `menuId` (ana menüde null). Eski sayfa göndermez. */
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() menuId?: string | null;
 }
+/** Siparişe kadar gösterilen ve dokunularak eklenen öneriler; menü yanıtında `offerStats` varsa gönderilir. */
+export class OffersDto {
+  @IsArray() @ArrayMaxSize(100) @IsUUID(undefined, { each: true }) shown!: string[];
+  @IsArray() @ArrayMaxSize(40) @IsUUID(undefined, { each: true }) taken!: string[];
+}
 export class RequestDto extends GuestDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => OffersDto) offers?: OffersDto;
   @IsUUID() requestId!: string;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => CartLineDto) line?: CartLineDto;
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(40) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => CartLineDto) lines?: CartLineDto[];

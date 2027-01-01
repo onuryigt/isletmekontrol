@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { guestWords } from './guestWords';
 /** Misafir menüsünün öneri şeridi ile kioskun ana sayfası ve "burada mı, paket mi" sorusu (docs/sozlesme/oneri-ve-kiosk.md). */
 import { API_BASE } from '../../../config';
@@ -27,9 +28,11 @@ export function cartOffers(items: Item[], cart: Line[]): string[] {
   return [...new Set(cart.flatMap(l => items.find(i => i.id === l.menuItemId)?.suggestions ?? []))].filter(id => !inCart.has(id)).slice(0, 5);
 }
 
-export function Offers({ currency, ids, items, lang, busy, onPick }: { currency?: string; ids: string[]; items: Item[]; lang: string; busy: boolean; onPick(i: Item): void }) {
+/** `onShown`: ekrana gelen öneriler; panel önerinin sonucunu bununla sayar. */
+export function Offers({ currency, ids, items, lang, busy, onPick, onShown }: { currency?: string; ids: string[]; items: Item[]; lang: string; busy: boolean; onPick(i: Item): void; onShown(ids: string[]): void }) {
   const w = guestWords(lang);
   const list = ids.flatMap(id => items.filter(i => i.id === id && open(i)));
+  useEffect(() => onShown(list.map(i => i.id)));
   if (!list.length) return null;
   return <section aria-label={w.offers} className="stack offers">
     <strong>{w.offers}</strong>

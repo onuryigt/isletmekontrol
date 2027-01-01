@@ -144,6 +144,11 @@ export class MobileExtrasAdminController {
     return this.x.autoRules(access, q.businessId);
   }
 
+  @Get('auto-rules/:kind/result')
+  autoRuleResult(@CurrentAccess() access: Access, @Param('kind') kind: string, @Query() q: BusinessQueryDto) {
+    return this.x.autoRuleResult(access, q.businessId, kind as AutoKind);
+  }
+
   @Put('auto-rules/:kind')
   saveAutoRule(@CurrentAccess() access: Access, @Param('kind') kind: string, @Query() q: BusinessQueryDto, @Body() dto: AutoRuleDto) {
     return this.x.saveAutoRule(access, q.businessId, kind as AutoKind, dto);

@@ -579,6 +579,28 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     expect(Object.fromEntries(api.find('GET', '/pos/ops/promotions/p1/coupons/export')[0].query)).toEqual({ status: 'USED', ticket: '12', from: '2026-12-01', format: 'xlsx' });
   });
 
+  it('kodların sonucu: kullanılan, tutar, ilk kez gelen ve dönen üye; eski sunucuda sorulmaz', async () => {
+    const user = userEvent.setup();
+    for (const [results, made, currency, text, total] of [[true, 300, undefined, '300 kodun 42 tanesi kullanıldı (%14).', '₺12.500,00'], [true, 10_000, 'EUR', '10.000 kodun 42 tanesi kullanıldı (%0,42).', '€12.500,00'], [undefined, 300]] as const) {
+      const { api, unmount } = renderApp(PAGE, { ...signedIn, routes: routes({
+        'GET /pos/ops/promotions': { ...promos(), promotions: [promo({ name: 'Broşür', applyMode: 'COUPON', couponKind: 'SINGLE' })] },
+        'GET /pos/ops/promotions/p1/coupons': { rows: [], counts: { AVAILABLE: 258, RESERVED: 0, USED: 42, CANCELLED: 0 }, total: 300, page: 1, pageSize: 50, batches: [{ id: 'b1', count: 300, createdAt: '2026-12-10T09:00:00.000Z', createdByName: 'Ayşe' }], results },
+        'GET /pos/ops/promotions/p1/coupons/result': { made, currency, claimed: 60, used: 42, sales: 1_250_000, discount: 84_000, members: 30, first: 18, back: 9 },
+      }) });
+      await user.click(await screen.findByRole('button', { name: 'Broşür kodları' }));
+      const dlg = within(await screen.findByRole('dialog', { name: 'Broşür: kodlar' }));
+      await dlg.findByText('Bu süzgeçte kod yok');
+      if (results) {
+        const box = await dlg.findByRole('region', { name: 'Kodların sonucu' });
+        expect(box).toHaveTextContent(text);
+        expect(box).toHaveTextContent(`Bu hesapların tutarı ${total}, verilen indirim ${total[0]}840,00.`);
+        expect(box).toHaveTextContent('Kodu kullanan 30 üyenin 18 tanesi üye olarak ilk kez geldi; 9 tanesi sonraki bir gün yeniden geldi.');
+        expect(box).toHaveTextContent('Üyesi bilinmeyen hesaplarda');
+      } else expect(api.find('GET', '/pos/ops/promotions/p1/coupons/result')).toHaveLength(0);
+      unmount();
+    }
+  });
+
   it('kodlar: ön ekle üretir, kodla arar, sıralar; oluşturma ve kullanılma tarihini ayrı gösterir', async () => {
     const user = userEvent.setup();
     const list = '/pos/ops/promotions/p1/coupons';
