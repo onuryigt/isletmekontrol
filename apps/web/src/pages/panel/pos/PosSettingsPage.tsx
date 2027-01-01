@@ -164,7 +164,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
         <SettingsEditor numberDraft={{ invalid: invalidNumber, setInvalid: setInvalidNumber }} tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
         {data.keys.includes('payButtons') && <PayButtonsEditor businessId={data.business.id} buttons={layer.payButtons ?? []} choices={data.payButtonFor}
           disabled={save.isPending} onChange={payButtons => setLayer(prev => ({ ...prev, payButtons }))} />}
-        {data.keys.includes('tillLinks') && <TillLinksEditor links={layer.tillLinks ?? []} disabled={save.isPending} onChange={tillLinks => setLayer(prev => ({ ...prev, tillLinks }))} />}
+        {data.keys.includes('tillLinks') && <TillLinksEditor links={layer.tillLinks ?? []} screens={data.tillLinkFor?.screens} disabled={save.isPending} onChange={tillLinks => setLayer(prev => ({ ...prev, tillLinks }))} />}
       </div>
       <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2, position: 'sticky', bottom: 0, py: 1.5, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
         {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}

@@ -61,6 +61,7 @@ import {
   toggleLine,
 } from './paymentModel';
 import { SplitPanel } from './SplitPanel';
+import { TillLinkRow } from '../TillLinkRow';
 
 const displayColors = registerTokens('dark');
 
@@ -603,6 +604,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 disabled={t.status !== 'OPEN' || p.busy || splitBusy}
               />
               <TicketAdjustments currency={p.currency} t={t} />
+              <TillLinkRow screen="PAYMENT" ticket={t} />
             </Box>
             {t.payments.length > 0 && (
               <Box component="section" aria-labelledby={`${titleId}-h`} sx={{ minHeight: 0, overflow: 'auto', borderTop: `1px solid ${ds.line2}` }}>

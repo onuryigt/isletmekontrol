@@ -862,6 +862,7 @@ const sozluk: Record<string, string> = {
   "Adisyon uzun süredir açık": "Addition ouverte depuis longtemps",
   "{n} adisyon {saat} saatten uzun süredir açık: {şube}": "Ouvertes depuis plus de {saat} h : {n} addition(s), {şube}",
   "{n} adisyon {dakika} dakikadan uzun süredir açık: {şube}": "Ouvertes depuis plus de {dakika} min : {n} addition(s), {şube}",
+  "Bağlantı düğmesinin görüneceği ekranlar geçersiz.": "Les écrans choisis pour le bouton de lien ne sont pas valides.",
   "En çok 6 bağlantı düğmesi tanımlanabilir.": "Vous pouvez définir 6 boutons de lien au maximum.",
   "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "Le nom du bouton de lien doit comporter de 1 à 30 caractères.",
   "Aynı bağlantı düğmesi adı iki kez yazılmış.": "Le même nom de bouton de lien est utilisé deux fois.",

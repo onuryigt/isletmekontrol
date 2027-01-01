@@ -38,6 +38,7 @@ import { RoleScreen } from './StatusScreens';
 import { ReservationSeat } from './ReservationSeat';
 import { guestMode, type TableInfo } from './guestMix';
 import { ticketRules } from './ticketPrices';
+import { TillLinksContext } from './TillLinkRow';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { printRequest } from './printRequest';
@@ -602,6 +603,7 @@ export function TerminalApp({
   return (
     <LanguageScope.Provider value={scope}>
     <PosShellContext.Provider value={shell}>
+    <TillLinksContext.Provider value={settings.tillLinks}>
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings} currency={currency}>
@@ -792,6 +794,7 @@ export function TerminalApp({
     </KitchenEvents>
     </OskProvider>
     </FiscalBoundary>
+    </TillLinksContext.Provider>
     </PosShellContext.Provider>
     </LanguageScope.Provider>
   );

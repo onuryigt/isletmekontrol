@@ -1,7 +1,9 @@
 /** Kasada dış uygulama ya da site açan düğmeler. Kurallar sunucudakiyle aynıdır (`pos/settings.ts`). */
 import { t } from '../i18n';
 
-export interface TillLink { name: string; url: string }
+/** Adisyonun işlemler menüsü dışında düğmenin konabildiği ekranlar. Hesap bölme ödeme ekranındadır. */
+export type LinkScreen = 'PAYMENT' | 'DISCOUNT' | 'REFUND' | 'CLOSED';
+export interface TillLink { name: string; url: string; screens?: LinkScreen[]; color?: string; wide?: boolean }
 export const TILL_LINK_MAX = 6;
 
 const CLOSED_SCHEME = /^(javascript|vbscript|data|file|filesystem|blob|about|view-source|intent|content|resource|chrome.*|edge.*|ms-.*):/i;

@@ -862,6 +862,7 @@ const sozluk: Record<string, string> = {
   "Adisyon uzun süredir açık": "طلب مفتوح منذ وقت طويل",
   "{n} adisyon {saat} saatten uzun süredir açık: {şube}": "مفتوحة منذ أكثر من {saat} ساعة: عدد الطلبات {n}، {şube}",
   "{n} adisyon {dakika} dakikadan uzun süredir açık: {şube}": "مفتوحة منذ أكثر من {dakika} دقيقة: عدد الطلبات {n}، {şube}",
+  "Bağlantı düğmesinin görüneceği ekranlar geçersiz.": "الشاشات المختارة لزر الرابط غير صالحة.",
   "En çok 6 bağlantı düğmesi tanımlanabilir.": "يمكن تعريف 6 أزرار روابط كحد أقصى.",
   "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "يجب أن يتراوح اسم زر الرابط بين 1 و30 حرفًا.",
   "Aynı bağlantı düğmesi adı iki kez yazılmış.": "اسم زر الرابط مكرر.",

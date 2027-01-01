@@ -16,6 +16,13 @@ describe('kasa bağlantı düğmeleri', () => {
     expect(() => read([{ name: 'A', url }])).toThrow();
   });
 
+  it('görüneceği ekranlar, renk ve boy saklanır; bilinmeyen ekran ve bozuk renk reddedilir', () => {
+    const url = 'https://a.example';
+    expect(read([{ name: 'A', url, screens: ['REFUND', 'PAYMENT', 'REFUND'], color: '#1e7d4f', wide: true }])).toEqual([{ name: 'A', url, screens: ['PAYMENT', 'REFUND'], color: '#1E7D4F', wide: true }]);
+    expect(read([{ name: 'A', url, screens: [], wide: false, color: null }])).toEqual([{ name: 'A', url }]);
+    for (const bad of [{ screens: ['LOGIN'] }, { screens: 'PAYMENT' }, { color: 'red' }, { wide: 1 }]) expect(() => read([{ name: 'A', url, ...bad }])).toThrow();
+  });
+
   it('en çok 6 düğme, ad 1-30 karakter ve tekil', () => {
     const one = (name: string) => ({ name, url: 'https://a.example' });
     expect(() => read(Array.from({ length: 7 }, (_, i) => one(`D${i}`)))).toThrow();

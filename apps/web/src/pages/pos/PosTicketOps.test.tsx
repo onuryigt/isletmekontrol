@@ -464,6 +464,22 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(await screen.findByRole('dialog', { name: asks ? 'Sipariş türü' : 'Nakit ile ödeme' })).toBeVisible();
   });
 
+  it('bağlantı düğmesi seçildiği indirim ve ödeme ekranında çıkar', async () => {
+    const link = { name: 'Kampanya sitesi', url: 'https://kampanya.example/{adisyon}' };
+    const srv = opsServer({ cfg: cfgOf({ tillLinks: [{ ...link, screens: ['DISCOUNT'] }, { ...link, name: 'Hesap ayırıcı', screens: ['PAYMENT'] }] }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Çay: indirim' }));
+    expect(dlg.getByRole('link', { name: 'Kampanya sitesi' })).toHaveAttribute('href', 'https://kampanya.example/41');
+    expect(dlg.queryByRole('link', { name: 'Hesap ayırıcı' })).toBeNull();
+    await userEvent.click(dlg.getByRole('button', { name: /Vazgeç/ }));
+    await userEvent.keyboard('{F7}');
+    expect(await screen.findByRole('link', { name: 'Hesap ayırıcı' })).toHaveAttribute('href', 'https://kampanya.example/41');
+  });
+
   it('açık masalar şeridinden diğer adisyona geçerken güncel fişi yükler', async () => {
     const srv = opsServer({});
     const api = renderPos({ ...srv.routes, 'GET /pos/tickets': () => Object.values(srv.tickets) });

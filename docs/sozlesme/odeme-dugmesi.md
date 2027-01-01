@@ -56,8 +56,9 @@ Karşılanan eksik: simpra-satis-37. Sunucu hazır, ekran yapılmadı.
 
 ## 5. Bağlantı düğmesi (`tillLinks`)
 
-Kasada adisyonun işlemler menüsünden dış uygulama ya da site açar. Ödeme adımı değildir, hiçbir şey kaydetmez.
+Kasada adisyonun işlemler menüsünden ve seçilen ekranlardan dış uygulama ya da site açar. Ödeme adımı değildir, hiçbir şey kaydetmez.
 
 - `PUT /pos/settings` → `settings.tillLinks: [{ "name", "url" }]`, yalnız işletme katmanı, en çok 6. Yanıttaki `keys` içinde `tillLinks` yoksa sunucu eskidir, alan gösterilmez. Alan gönderilmezse kayıtlı liste kalır; `null` kaldırır.
 - Adres `https://`, `http://` ya da uygulamanın kendi şemasıyla başlar; kod çalıştıran, dosya ve cihaz ayarı açan şemalar 400 `POS_SETTINGS_INVALID` döner. `{adisyon}`, `{masa}`, `{tutar}` (kalan, `125.50`) ve `{kimlik}` sunucu adından sonra kullanılabilir; kasa değerleri kodlayarak yazar.
+- Düğme işlemler menüsünden başka ekranlara da konabilir: `screens: ["PAYMENT", "DISCOUNT", "REFUND", "CLOSED"]` (ödeme ve hesap bölme, indirim, iade, kapanmış adisyon). Boş ya da yoksa yalnız menüdedir. `color` (`#RRGGBB`) ve `wide: true` ödeme düğmesindeki gibidir. Bilinmeyen ekran 400 `POS_SETTINGS_INVALID`. Seçenekler `GET /pos/settings` → `tillLinkFor: { screens }` ile gelir; alan yoksa sunucu bilmiyor, seçenekler gösterilmez. Kapanmış adisyonda ve iadede `{tutar}` kalan tutardır, yani `0.00`. Kalem indiriminde de adisyonun bilgisi gider; birden çok kaleme toplu indirim penceresinde düğme yoktur.
 - Windows kasa uygulaması dış adres açmaz. Gerçek bir dış uygulamayla denenmedi.

@@ -862,6 +862,7 @@ const sozluk: Record<string, string> = {
   "Adisyon uzun süredir açık": "Счёт давно открыт",
   "{n} adisyon {saat} saatten uzun süredir açık: {şube}": "Открыты более {saat} ч: счетов {n}, {şube}",
   "{n} adisyon {dakika} dakikadan uzun süredir açık: {şube}": "Открыты более {dakika} мин: счетов {n}, {şube}",
+  "Bağlantı düğmesinin görüneceği ekranlar geçersiz.": "Экраны, выбранные для кнопки-ссылки, недопустимы.",
   "En çok 6 bağlantı düğmesi tanımlanabilir.": "Можно создать не более 6 кнопок-ссылок.",
   "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "Название кнопки-ссылки должно содержать от 1 до 30 символов.",
   "Aynı bağlantı düğmesi adı iki kez yazılmış.": "Название кнопки-ссылки повторяется.",

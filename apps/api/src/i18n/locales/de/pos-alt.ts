@@ -862,6 +862,7 @@ const sozluk: Record<string, string> = {
   "Adisyon uzun süredir açık": "Bon seit Langem offen",
   "{n} adisyon {saat} saatten uzun süredir açık: {şube}": "Seit über {saat} Std. offen: {n} Bon(s), {şube}",
   "{n} adisyon {dakika} dakikadan uzun süredir açık: {şube}": "Seit über {dakika} Min. offen: {n} Bon(s), {şube}",
+  "Bağlantı düğmesinin görüneceği ekranlar geçersiz.": "Die für die Link-Schaltfläche gewählten Ansichten sind ungültig.",
   "En çok 6 bağlantı düğmesi tanımlanabilir.": "Es können höchstens 6 Link-Tasten definiert werden.",
   "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "Der Name der Link-Taste muss 1 bis 30 Zeichen lang sein.",
   "Aynı bağlantı düğmesi adı iki kez yazılmış.": "Derselbe Name für eine Link-Taste wurde zweimal verwendet.",

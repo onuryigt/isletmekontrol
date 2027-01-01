@@ -124,6 +124,7 @@ export function DiscountDialog({
   promo,
   blocked,
   waitReason,
+  extra,
   onSubmit,
   onClose,
 }: {
@@ -148,6 +149,8 @@ export function DiscountDialog({
   blocked?: string | null;
   /** Kayıt sürerken alanlar korunur, güncel tutar doğrulanmadan gönderilmez. */
   waitReason?: string | null;
+  /** Alanların altında, ör. işletmenin bağlantı düğmeleri. */
+  extra?: ReactNode;
   onSubmit(choice: DiscountChoice, reason: string | null, note: string | null): Promise<void>;
   onClose(): void;
 }) {
@@ -462,6 +465,7 @@ export function DiscountDialog({
           )}
           </Stack>
         </Box>
+        {extra}
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 1.5, gap: 1, borderTop: `1px solid ${ds.line}` }}>
         <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
