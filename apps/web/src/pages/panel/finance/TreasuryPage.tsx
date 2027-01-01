@@ -101,7 +101,7 @@ function WeekCard({ w }: { w: TreasuryWeek }) {
             {fmtMoney(w.closing)}
           </Typography>
         </Stack>
-        <Typography variant="caption" color="text.secondary" component="div" sx={NUM}>
+        <Typography variant="caption" color="text.secondary" component="div" sx={{ fontVariantNumeric: 'tabular-nums' }}>
           {t('Giriş {giris} · Çıkış {cikis} · Net {net}', { giris: fmtMoney(w.inflow.total), cikis: fmtMoney(w.outflow.total), net: fmtMoney(w.net) })}
         </Typography>
       </CardContent>

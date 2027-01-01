@@ -139,9 +139,10 @@ const stackedSx = {
   '& tr[data-sik] > [data-kisa]': {
     gridColumn: 'auto',
     paddingInlineStart: '0 !important',
-    // Sayı, yanındaki çubuk yüzünden ortasından bölünmez.
-    overflowWrap: 'break-word',
-    '&::before': { float: 'none', display: 'block', width: 'auto', marginInlineStart: 0, fontSize: 12, lineHeight: 1.35 },
+    // Değer bölünmez; sığmıyorsa `widenCells` görür ve iki sütuna yayar. Başlık bölünebilir.
+    overflowWrap: 'normal',
+    whiteSpace: 'nowrap',
+    '&::before': { whiteSpace: 'normal', float: 'none', display: 'block', width: 'auto', marginInlineStart: 0, fontSize: 12, lineHeight: 1.35 },
   },
   '& tr[data-sik] > [data-kisa=genis]': { gridColumn: 'span 2' },
   '& tr[data-sakli]': { display: 'none' },

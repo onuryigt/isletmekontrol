@@ -112,7 +112,7 @@ function BranchesTab({ data }: { data: NetworkOverview }) {
           badge: <StatusBadge status={STATUS_TONE[b.status]} label={b.statusLabel} />,
           fields: [
             { label: translate('Belge uyumu'), value: fmtPct(b.compliance.percent, 2) },
-            b.opening && { label: translate('Açılış'), value: `%${b.opening.percent}${b.opening.atRisk ? ` · ${translate('riskte')}` : ''}` },
+            b.opening && { label: translate('Açılış'), value: `${fmtPct(b.opening.percent)}${b.opening.atRisk ? ` · ${translate('riskte')}` : ''}` },
             !!b.managerName && { label: translate('Sorumlu'), value: b.managerName },
           ],
           actions: <RowActions b={b} onEdit={setEdit} onStatus={setStatus} onHistory={setHistory} />,

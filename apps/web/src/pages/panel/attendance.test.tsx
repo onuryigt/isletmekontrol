@@ -207,6 +207,48 @@ describe('Giriş-çıkış ekranı', () => {
     await waitFor(() => expect(api.find('POST', '/attendance')[0]?.body).toMatchObject({ membershipId: missed({}).membershipId, clockInAt: day(5, 20), clockOutAt: day(13) }));
   });
 
+  it('aynı gün iki vardiyası olanda dokunulan vardiyanın saatleri gelir', async () => {
+    renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [], 'GET /attendance/breaks': { rows: [], people: [] },
+        'GET /attendance/missed': [missed({ shiftId: 'aksam', startsAt: day(18), endsAt: day(22, 30) }), missed({ shiftId: 'ogle', startsAt: day(10), endsAt: day(14) })],
+        [`GET /branches/${BRANCH_ID}/staff`]: [{ membershipId: missed({}).membershipId, fullName: 'Berk Su' }],
+      },
+    });
+    const buttons = await screen.findAllByRole('button', { name: /^Berk Su, .*: kayıt ekle$/ });
+    const noon = buttons.find((b) => b.closest('li, tr, [role=listitem]')!.textContent!.includes('10:00'))!;
+    await userEvent.click(noon);
+    const form = within(await screen.findByRole('dialog'));
+    expect(form.getByLabelText('Giriş')).toHaveValue('10:00');
+    expect(form.getByLabelText('Çıkış')).toHaveValue('14:00');
+  });
+
+  it('elle açılan pencerede vardiya gelmeden varsayılan saat kaydedilmez', async () => {
+    let answer = (_: unknown) => {};
+    let asked = 0;
+    const slow = new Promise((ok) => { answer = ok; });
+    renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [], 'GET /attendance/breaks': { rows: [], people: [] },
+        'GET /attendance/missed': () => (asked++ === 0 ? [] : slow),
+        [`GET /branches/${BRANCH_ID}/staff`]: [{ membershipId: missed({}).membershipId, fullName: 'Berk Su' }],
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kayıt ekle' }));
+    const form = within(await screen.findByRole('dialog'));
+    fireEvent.change(form.getByLabelText('Gün'), { target: { value: dayKey(new Date(day(10))) } });
+    await userEvent.click(form.getByRole('combobox', { name: /Kişi/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Berk Su' }));
+    expect(form.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    answer([missed({ startsAt: day(10), endsAt: day(14) })]);
+    await waitFor(() => expect(form.getByLabelText('Giriş')).toHaveValue('10:00'));
+    expect(form.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+  });
+
   it('müdür kendi gelmeyen vardiyasında kayıt ekleyemez, kişi listesinde kendini görmez', async () => {
     const access = { ...ownerAccess(), role: { ...ownerAccess().role, isOwner: false } };
     renderApp('/panel/giris-cikis', {

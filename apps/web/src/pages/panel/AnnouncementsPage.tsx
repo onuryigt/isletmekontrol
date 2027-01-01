@@ -310,7 +310,7 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
                         <Box>
                           <Meter value={a.readCount} max={Math.max(a.recipientCount, 1)} label={translate('{title}: okunma oranı', { title: a.title })} />
                           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                            {a.readCount} / {a.recipientCount} · %{a.readPercent}
+                            {a.readCount} / {a.recipientCount} · {fmtPct(a.readPercent)}
                           </Typography>
                         </Box>
                       ) : (

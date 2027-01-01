@@ -452,16 +452,32 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           badge: receiptBadges(r).length > 0 ? <ReceiptBadges row={r} /> : undefined,
           fields: [
             r.discountTotal > 0 && { label: translate('İndirim'), value: discountText(r) },
-            paidDiffers(r) && { label: translate('Ödenen'), value: `${fmtMoney(r.paidTotal!, r.currency)} · ${translate('toplamdan farklı')}` },
+            paidDiffers(r)
+              ? { label: translate('Ödenen'), value: `${fmtMoney(r.paidTotal!, r.currency)} · ${translate('toplamdan farklı')}` }
+              : r.status === 'OPEN' && !!r.paidTotal && { label: translate('Ödenen'), value: fmtMoney(r.paidTotal, r.currency) },
           ],
           onOpen: () => onOpen(r.id),
           select: files && canPick(r) ? { checked: picked.has(r.id), onChange: () => toggle(r.id), label: translate('Fiş {no} seç', { no: receiptTitle(r) }) } : undefined,
         })}
         footer={
-          <Stack direction="row" justifyContent="space-between" sx={{ px: 1.5, pt: 1.5, fontWeight: 600 }}>
-            <span>{translate('Toplam ({n} fiş)', { n: count(data.total) })}</span>
-            <span>{stale || mixed || data.sums.total === null ? '–' : fmtMoney(data.sums.total, data.currency)}</span>
-          </Stack>
+          <Box sx={{ px: 1.5, pt: 1.5 }}>
+            <Stack direction="row" justifyContent="space-between" sx={{ fontWeight: 600 }}>
+              <span>{translate('Toplam ({n} fiş)', { n: count(data.total) })}</span>
+              <span>{stale || mixed || data.sums.total === null ? '–' : fmtMoney(data.sums.total, data.currency)}</span>
+            </Stack>
+            {!stale && !mixed && !!data.sums.discountTotal && (
+              <Stack direction="row" justifyContent="space-between">
+                <span>{translate('İndirim')}</span>
+                <span>{fmtMoney(data.sums.discountTotal, data.currency)}</span>
+              </Stack>
+            )}
+            {!stale && !!data.sums.guests && (
+              <Stack direction="row" justifyContent="space-between">
+                <span>{translate('Kişi')}</span>
+                <span>{count(data.sums.guests)}</span>
+              </Stack>
+            )}
+          </Box>
         }
       >
       <StackedTable>

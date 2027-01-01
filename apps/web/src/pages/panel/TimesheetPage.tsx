@@ -371,7 +371,7 @@ export function TimesheetPage() {
       {data && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {data.business.name} · {fmtDate(data.from)} – {fmtDate(data.to)} · {settingsSummary(data.settings)}
+            <bdi>{data.business.name}</bdi> · {fmtDate(data.from)} – {fmtDate(data.to)} · {settingsSummary(data.settings)}
           </Typography>
           {data.rows.length === 0 ? (
             <EmptyState title={translate('Bu dönemde kimse yok')} text={translate('Seçili şubelerde çalışan ya da vardiyası olan kişi bulunamadı.')} />

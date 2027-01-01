@@ -179,6 +179,7 @@ export function CashClosingPage() {
                 title: r.branchName,
                 subtitle: [fmtDate(r.businessDate), r.enteredByName].filter(Boolean).join(' · '),
                 amount: r.declaredTotal !== null ? fmtMoney(r.declaredTotal) : undefined,
+                amountLabel: t('Beyan toplamı'),
                 badge: (
                   <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap">
                     <StatusBadge status={r.missing ? 'critical' : CLOSING_STATUS_BADGE[r.status]} label={statusLabel(r)} />
@@ -186,6 +187,7 @@ export function CashClosingPage() {
                   </Stack>
                 ),
                 fields: [
+                  r.countedCash !== null && { label: t('Sayılan nakit'), value: fmtMoney(r.countedCash) },
                   seesSystem && r.systemTotal !== null && { label: t('Sistem'), value: fmtMoney(r.systemTotal) },
                   !!r.undeclaredTotal && { label: t('Beyanın sayılmayan kısmı'), value: fmtMoney(r.undeclaredTotal) },
                   seesSystem && !!r.carriedCollections?.total && { label: t('Günler arası adisyon tahsilatı'), value: fmtMoney(r.carriedCollections.total) },

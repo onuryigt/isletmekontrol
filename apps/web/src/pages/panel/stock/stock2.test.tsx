@@ -566,6 +566,24 @@ describe('envanter sayımı', () => {
     await waitFor(() => expect(api.find('POST', '/stock/counts/c-1/submit')).toHaveLength(1));
   });
 
+  it('son miktar kaydedilemezse onay penceresi nedeni söyler', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp('/panel/stok/sayim/c-1', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(countOnlyAccess()),
+        'GET /stock/counts/c-1': detail(),
+        'POST /stock/counts/c-1/entries': () => reply(409, { statusCode: 409, message: 'Sayım başka biri tarafından kapatıldı.' }),
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Sayım satırları' });
+    await user.type(within(table).getByLabelText('Süt: sayılan miktar (adet)'), '12');
+    await user.click(screen.getByRole('button', { name: 'Onaya gönder' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Onaya gönder' });
+    expect(await within(confirm).findByText('Sayım başka biri tarafından kapatıldı.')).toBeInTheDocument();
+    expect(api.find('POST', '/stock/counts/c-1/submit')).toHaveLength(0);
+  });
+
   const move = (over: Record<string, unknown> = {}) => ({ id: 'm1', type: 'PURCHASE', typeLabel: 'Alış girişi', quantity: 3, businessDate: '2026-12-10', createdAt: '2026-12-14T09:00:00Z', createdByName: 'Ece', ...over });
   const why = (over: Record<string, unknown> = {}, hints: Record<string, unknown> = {}) => ({
     countId: 'c-1', productId: 'p-sut', productName: 'Süt', unit: 'lt', status: 'SUBMITTED', warehouseId: WH_MAIN, branchId: BRANCH_ID, at: '2026-12-13T12:00:00Z', counted: 11, expected: 12, diff: -1, diffAmount: -4000,

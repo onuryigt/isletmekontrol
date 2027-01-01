@@ -341,6 +341,12 @@ describe('fişler sekmesi', () => {
   describe('telefonda', () => {
     telefonGenisligi();
 
+    it('bir kısmı ödenmiş açık adisyonda ödenen tutar görünür', async () => {
+      renderApp('/panel/fisler', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': salesList([row({ status: 'OPEN', total: 45_000, paidTotal: 20_000 })]) }) });
+      const list = await screen.findByRole('list', { name: 'Fişler' });
+      expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Ödenen₺200,00');
+    });
+
     it('fişler kart olur; dosya düğmeleri istenince çıkar ve seçim kutularını açar', async () => {
       renderApp('/panel/fisler', { ...signedIn, routes: routes() });
       const list = await screen.findByRole('list', { name: 'Fişler' });
@@ -348,6 +354,7 @@ describe('fişler sekmesi', () => {
       expect(card).toHaveTextContent('₺100,00 (%25)');
       expect(within(card).getByText('Yüksek indirim')).toBeInTheDocument();
       expect(screen.getByText('Toplam (3 fiş)').parentElement).toHaveTextContent('₺870,00');
+      expect(screen.getByText('Toplam (3 fiş)').parentElement!.parentElement).toHaveTextContent('İndirim₺100,00');
       expect(screen.queryByRole('button', { name: /e-Adisyon XML/ })).toBeNull();
       expect(within(list).queryByRole('checkbox')).toBeNull();
 
