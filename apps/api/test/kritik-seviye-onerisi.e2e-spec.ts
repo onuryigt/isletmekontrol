@@ -56,6 +56,13 @@ describe('kullanıma göre kritik seviye', () => {
     await k.db.query(`UPDATE stock_movements SET type = 'SALE' WHERE business_id = $1 AND type = 'WASTE'`, [k.A.businessId]);
     for (const n of [2, 5, 9, 12, 16]) await waste(n, [['Domates', 1], ...(n === 5 ? [['Az', 90] as [string, number]] : [])]); // tek büyük fire Az'ı şişirmez
     await sales(k.A.branchId, 1, 28);
+    // Geri alınan üretim kullanım sayılmaz, alınmayan sayılır: Az'ın bir günü üretimde harcanmış, ayrıca 50 kg geri alınmış.
+    await k.db.query(`UPDATE stock_movements SET type = 'PRODUCTION_CONSUME', source_type = 'PRODUCTION', source_id = gen_random_uuid() WHERE product_id = $1 AND type = 'SALE' AND business_date = $2::date`, [p.Az, ago(3)]);
+    await k.db.query(
+      `WITH s AS (SELECT gen_random_uuid() AS id)
+       INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, business_date, source_type, source_id, created_by_name)
+       SELECT gen_random_uuid(), m.account_id, m.business_id, m.branch_id, m.warehouse_id, m.product_id, x.type::"StockMovementType", x.q, m.balance_after, 50, m.entered_unit_id, x.day::date, 'PRODUCTION', s.id, 'Deneme'
+       FROM s, (VALUES ('PRODUCTION_CONSUME', -50, $2), ('PRODUCTION_REVERSAL', 50, $3)) x(type, q, day), (SELECT * FROM stock_movements WHERE product_id = $1 AND type = 'SALE' LIMIT 1) m`, [p.Az, ago(6), ago(1)]);
     mudur = await k.davet('Şube Müdürü', 'Müdür Merkez', [{ branchId: k.A.branchId }]);
     calisan = await k.davet('Personel', 'Çalışan Bir', [{ branchId: k.A.branchId }]);
   }, 120_000);
