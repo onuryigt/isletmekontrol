@@ -49,6 +49,9 @@ function Row({ m, branch, busy, onEnter, onDecide }: RowProps) {
         {m.missed > 1 ? t('{gun} gününden beri {n} fatura eksik.', { gun: fmtDate(m.expectedDay), n: m.missed }) : t('{gun} civarında bekleniyordu.', { gun: fmtDate(m.expectedDay) })}
         {m.deliveries > 0 && ` ${t('Son faturadan sonra {n} gün mal geldi.', { n: m.deliveries })}`}
       </Typography>
+      {m.smallExpense && (
+        <Typography variant="body2">{t('{gun} gününde {tutar} gider yazılmış. Bu dönemin faturası oysa yeniden girmeyin.', { gun: fmtDate(m.smallExpense.day), tutar: fmtMoney(m.smallExpense.amount) })}</Typography>
+      )}
       {m.inbox && (
         <Typography variant="body2">{t('{gun} tarihli, {tutar} tutarındaki e-faturası gelen kutusunda aktarılmayı bekliyor.', { gun: fmtDate(m.inbox.day), tutar: fmtMoney(m.inbox.amount, m.inbox.currency) })}{m.inbox.shared && ` ${t('Bu tedarikçi başka şubenize de fatura kesiyor; hangi şubenin olduğuna bakın.')}`}</Typography>
       )}

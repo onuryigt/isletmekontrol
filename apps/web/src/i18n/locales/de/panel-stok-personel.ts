@@ -180,6 +180,7 @@ const dict: Dictionary = {
   '{gun} günü gelecekti, {n} gün gecikti.': 'Fällig am {gun}, {n} Tage verspätet.',
   '{gun} günü tek başına {tutar} zayi yazıldı.': 'Allein am {gun} wurden {tutar} Schwund erfasst.',
   '{gun} günü verildi, teslim günü yazılmamış.': 'Bestellt am {gun}, kein Liefertag eingetragen.',
+  '{gun} gününde {tutar} gider yazılmış. Bu dönemin faturası oysa yeniden girmeyin.': 'Am {gun} wurde eine Ausgabe von {tutar} erfasst. Wenn das die Rechnung dieses Zeitraums ist, erfassen Sie sie nicht noch einmal.',
   '{gun} gününde gider olarak yazılmış, o dönem eksik sayılmadı.': 'Am {gun} als Ausgabe erfasst; dieser Zeitraum gilt nicht als fehlend.',
   '{gun} günündeki maliyet': 'Kosten am {gun}',
   '{gun} gününden beri {n} fatura eksik.': 'Seit {gun} fehlen {n} Rechnungen.',

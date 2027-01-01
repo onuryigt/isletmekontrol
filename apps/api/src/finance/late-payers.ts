@@ -10,8 +10,12 @@
 export const MIN_SETTLED = 4;
 const MIN_PAYMENTS = 3;
 const RECENT = 12;
-/** Fatura günü ya da ertesi gün ödenen peşin alıştır: veresiye ödediği günler varken alışkanlığı göstermez. */
+/**
+ * Fatura günü ya da ertesi gün ödenen peşin alıştır; olağan uzun beklemesinin dörtte biri içinde ödenen küçük alış da
+ * öyledir. Veresiye ödediği günler varken bunlar alışkanlığı göstermez.
+ */
 const CASH_DAYS = 1;
+const CASH_SHARE = 0.25;
 /** Alışılmış günün üstüne tanınan süre: hafta sonu ve banka günü gecikme sayılmasın. */
 const GRACE_DAYS = 7;
 /** Ödemelerin beşte dördünün bittiği gün: arada bir geç ödeyene de haksızlık edilmez. */
@@ -74,8 +78,10 @@ export function latePayer(invoices: SaleInvoice[], receivable: number, today: st
     } else open.push({ inv, left: inv.total - inv.payments.reduce((a, p) => a + p.amount, 0) });
   }
   const all = [...closed].sort(([a], [b]) => a.localeCompare(b)).map(([, c]) => c);
-  const credit = all.filter((c) => c.days > CASH_DAYS);
-  const onCredit = credit.length >= MIN_PAYMENTS;
+  // En uzun üçüncü bekleyiş: bir iki kez çok geç ödeme ölçüyü değiştirmesin.
+  const long = [...all].sort((a, b) => b.days - a.days)[MIN_PAYMENTS - 1]?.days ?? 0;
+  const credit = all.filter((c) => c.days > Math.max(CASH_DAYS, long * CASH_SHARE));
+  const onCredit = credit.length >= MIN_PAYMENTS && credit.slice(-RECENT).reduce((a, c) => a + c.count, 0) >= MIN_SETTLED;
   const payments = (onCredit ? credit : all).slice(-RECENT);
   const settled = payments.reduce((a, c) => a + c.count, 0);
   if (settled < MIN_SETTLED || payments.length < MIN_PAYMENTS || !open.length) return null;

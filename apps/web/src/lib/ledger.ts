@@ -820,6 +820,8 @@ export interface MissingInvoice {
   inbox: { id: string; documentNo: string; day: string; amount: number; currency?: string; shared?: boolean } | null;
   /** Son faturadan sonra doğrudan gider yazılan dönem. */
   expenseDay?: string | null;
+  /** Dönemi kapatmayan, olağan faturanın yarısından küçük en yeni gider. */
+  smallExpense?: { day: string; amount: number } | null;
   canCreate: boolean;
   canDecide: boolean;
 }

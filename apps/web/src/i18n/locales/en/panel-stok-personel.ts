@@ -180,6 +180,7 @@ const dict: Dictionary = {
   '{gun} günü gelecekti, {n} gün gecikti.': 'Was due on {gun}, {n} days late.',
   '{gun} günü tek başına {tutar} zayi yazıldı.': '{tutar} of waste was recorded on {gun} alone.',
   '{gun} günü verildi, teslim günü yazılmamış.': 'Placed on {gun}, no delivery date entered.',
+  '{gun} gününde {tutar} gider yazılmış. Bu dönemin faturası oysa yeniden girmeyin.': 'An expense of {tutar} was recorded on {gun}. If that is this period\'s invoice, do not enter it again.',
   '{gun} gününde gider olarak yazılmış, o dönem eksik sayılmadı.': 'Recorded as an expense on {gun}, so that period is not counted as missing.',
   '{gun} günündeki maliyet': 'Cost on {gun}',
   '{gun} gününden beri {n} fatura eksik.': '{n} invoices missing since {gun}.',
