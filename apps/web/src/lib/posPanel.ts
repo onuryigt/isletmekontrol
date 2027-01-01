@@ -155,9 +155,9 @@ export interface PosUnitBranch {
   businessName: string;
 }
 
-/** Kişinin satış ekranını yönettiği şubeler ve işletmeleri. */
-export function usePosUnits() {
-  const q = usePosQuery<PosUnitBranch[]>('pos-units', '/me/branches?permission=POS_MANAGE');
+/** Kişinin satış ekranını yönettiği (ya da verilen izinle iş yaptığı) şubeler ve işletmeleri. */
+export function usePosUnits(permission: PermissionKey = 'POS_MANAGE') {
+  const q = usePosQuery<PosUnitBranch[]>('pos-units', `/me/branches?permission=${permission}`);
   const businesses = useMemo(() => {
     const seen = new Map<string, { id: string; name: string }>();
     for (const b of q.data ?? []) if (!seen.has(b.businessId)) seen.set(b.businessId, { id: b.businessId, name: b.businessName });

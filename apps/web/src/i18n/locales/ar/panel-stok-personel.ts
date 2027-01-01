@@ -876,6 +876,7 @@ const dict: Dictionary = {
   'Bağlantı listesi yenilenemedi; yeniden deneniyor.': 'تعذر تحديث قائمة الاتصالات؛ تجري إعادة المحاولة.',
   'Bağlantı noktası açılamadı. Kablo çıkmış ya da başka bir program kullanıyor olabilir.': 'تعذّر فتح المنفذ. ربما الكابل مفصول أو يستخدمه برنامج آخر.',
   'Bağlantı sınırı doldu ({n} / {enCok}). Kullanmadığınız bir bağlantıyı iptal edin.': 'بلغت حد الاتصالات ({n} / {enCok}). ألغِ اتصالًا لا تستخدمه.',
+  'Bağlantı ya da hesap eşleme eksik. Bunları satış ekranını yöneten kişi tamamlar.': 'الاتصال أو ربط الحسابات غير مكتمل. يُكمل ذلك من يدير شاشة المبيعات.',
   'Bağlantı yalnız tarayıcıdaki ChatGPT’de kurulur; telefon uygulamasında kurulamaz.': 'يُعدّ الاتصال في ChatGPT عبر المتصفح فقط، ولا يمكن إعداده في تطبيق الهاتف.',
   'Bağlantı yokken': 'بدون اتصال',
   'Bağlantılar ve yapay zekâ': 'الاتصالات والذكاء الاصطناعي',

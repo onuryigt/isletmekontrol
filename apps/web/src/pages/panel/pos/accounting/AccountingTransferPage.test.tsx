@@ -12,6 +12,7 @@ vi.mock('../KitchenPanel', async (orig) => ({
     try { return await action({ put, post }); } catch { return undefined; }
   } }),
 }));
+vi.mock('../../../../lib/session', async (orig) => ({ ...(await orig<object>()), useAccess: () => ({ data: undefined }) }));
 vi.mock('../common', () => ({ useNarrow: () => narrow.value }));
 
 const settings = { provider: 'FAKE', apiKeySaved: true, autoHourly: false, transferFrom: '2026-12-01', lastTestAt: null, lastTestOk: null, lastTestMessage: null, lastRunAt: null };
@@ -117,4 +118,13 @@ it('gitmeyenler nedene göre durur; seçilenler ya da tek adisyon yeniden gönde
   fireEvent.mouseDown(section.getByRole('combobox', { name: 'Gün' }));
   fireEvent.click(await screen.findByRole('option', { name: '29 Ara 2026 (1)' }));
   expect(read).toHaveBeenLastCalledWith(expect.stringContaining('failed?day=2026-12-29'));
+});
+
+it('muhasebeci bağlantı ve eşlemeyi görmez; eksikse kimin tamamlayacağını okur, aktarımı görür', () => {
+  serve({ canManage: false });
+  render(<AccountingTransferPage />);
+  expect(screen.queryByLabelText('API anahtarı')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Eşlemeyi kaydet' })).toBeNull();
+  expect(screen.getByText(/satış ekranını yöneten kişi tamamlar/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Şimdi aktar' })).toBeEnabled();
 });

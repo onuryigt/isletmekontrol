@@ -876,6 +876,7 @@ const dict: Dictionary = {
   'Bağlantı listesi yenilenemedi; yeniden deneniyor.': 'Die Verbindungsliste konnte nicht aktualisiert werden; neuer Versuch läuft.',
   'Bağlantı noktası açılamadı. Kablo çıkmış ya da başka bir program kullanıyor olabilir.': 'Der Anschluss konnte nicht geöffnet werden. Vielleicht ist das Kabel gelöst oder ein anderes Programm nutzt ihn.',
   'Bağlantı sınırı doldu ({n} / {enCok}). Kullanmadığınız bir bağlantıyı iptal edin.': 'Das Verbindungslimit ist erreicht ({n} / {enCok}). Heben Sie eine ungenutzte Verbindung auf.',
+  'Bağlantı ya da hesap eşleme eksik. Bunları satış ekranını yöneten kişi tamamlar.': 'Verbindung oder Kontenzuordnung ist unvollständig. Das ergänzt die Person, die den Verkaufsbildschirm verwaltet.',
   'Bağlantı yalnız tarayıcıdaki ChatGPT’de kurulur; telefon uygulamasında kurulamaz.': 'Die Verbindung lässt sich nur in ChatGPT im Browser einrichten, nicht in der Handy-App.',
   'Bağlantı yokken': 'Ohne Verbindung',
   'Bağlantılar ve yapay zekâ': 'Verbindungen und KI',

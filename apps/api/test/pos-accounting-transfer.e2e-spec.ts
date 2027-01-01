@@ -136,4 +136,25 @@ describe('Muhasebe programına aktarım · ayar, eşleme, tekil ve saatlik aktar
     await api().post(url + '/resend').send({ items: [] }).expect(400);
     expect((await rows(f))).toHaveLength(1);
   });
+
+  it('muhasebeci yalnız kendi şubesinde görür ve gönderir; bağlantı ile eşlemeye dokunamaz', async () => {
+    const { kit, A } = k;
+    await api().put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    await api().post('/roles').send({ name: 'Muhasebeci', permissions: [{ permission: 'FINANCE_MANAGE', scope: 'BRANCH' }] }).expect(201);
+    const other = (await api().post('/branches').send({ businessId: A.businessId, name: 'Öteki şube' }).expect(201)).body.id;
+    const p = await kit.invite('Muhasebeci', [{ branchId: A.branchId }], 'Meral Muhasebe');
+    const q = await kit.invite('Muhasebeci', [{ branchId: other }], 'Öteki Muhasebe');
+    const me = kit.api({ ...A, token: p.token });
+    expect((await me.get(url).expect(200)).body.canManage).toBe(false);
+    expect((await api().get(url).expect(200)).body.canManage).toBe(true);
+    const row = (await me.get(url + '/failed').expect(200)).body.rows[0];
+    expect((await me.post(url + '/resend').send({ items: [{ ticketId: row.ticketId, seq: row.seq }] }).expect(201)).body).toMatchObject({ sent: 1, failed: 0 });
+    await me.put(url + '/settings').send({ provider: 'FAKE', autoHourly: false }).expect(403);
+    await me.put(url + '/mappings').send({ mappings: [] }).expect(403);
+    await me.post(url + '/test').expect(403);
+    const far = kit.api({ ...A, token: q.token });
+    await far.get(url).expect(403);
+    await far.post(url + '/run').expect(403);
+    await kit.api({ ...A, token: k.cashier.token }).get(url + '/failed').expect(403);
+  });
 });

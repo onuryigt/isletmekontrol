@@ -524,7 +524,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: AI_PATH, label: 'Yapay zekâ', icon: <AssistantIcon />, permission: 'AI_USE' },
       { to: '/panel/ayarlar/api', label: 'API ve dış bağlantılar', icon: <ApiIcon />, permission: 'API_MANAGE' },
-      { to: '/panel/satis-ekrani/muhasebe-aktarimi', label: 'Muhasebe aktarımı', icon: <SyncAltIcon />, permission: 'POS_MANAGE', needsModule: 'POS', keywords: 'WEGS Paraşüt WeFact muhasebe programı aktarım kasa banka hesap eşleme ödeme yöntemi saatlik' },
+      { to: '/panel/satis-ekrani/muhasebe-aktarimi', label: 'Muhasebe aktarımı', icon: <SyncAltIcon />, anyOf: ['POS_MANAGE', 'FINANCE_MANAGE'], needsModule: 'POS', keywords: 'WEGS Paraşüt WeFact muhasebe programı aktarım kasa banka hesap eşleme ödeme yöntemi saatlik' },
       { to: '/panel/market', label: 'Market', icon: <MarketIcon />, end: true, permission: 'ACCOUNT_MANAGE', keywords: 'modül entegrasyon uygulama mağaza bağlantı kurulum güncelleme açık API' },
       { to: '/panel/market/talepler', label: 'Modül talepleri', icon: <ListAltIcon />, anyOf: ['ACCOUNT_MANAGE', 'POS_MANAGE'], models: FRANCHISE_ONLY, keywords: 'market şube franchise onay' },
     ],

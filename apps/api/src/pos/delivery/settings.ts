@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import type { Access } from '../../access/access';
+import type { PermissionKey } from '../../access/permissions';
 import type { Tx } from '../../db/prisma.service';
 import { audit, type AuditActor } from '../../audit/audit';
 import { changeRows, rowsOf } from '../../audit/changes';
@@ -65,10 +66,13 @@ export async function saveSettings(tx: Tx, s: Scope, value: Settings) {
   await tx.posDeliverySettings.upsert({ where: { accountId_branchId: { accountId, branchId } }, create: { accountId, branchId, settings }, update: { settings } });
   return { ok: true };
 }
-export async function adminScope(tx: Tx, access: Access, branchId: string) {
+/** `anyOf`: izinlerden biri şubeyi kapsıyorsa yeter. Satış ekranı modülü her durumda açık olmalıdır. */
+export async function adminScope(tx: Tx, access: Access, branchId: string, anyOf: readonly PermissionKey[] = ['POS_MANAGE']) {
   const branch = await tx.branch.findFirst({ where: { id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } } });
   if (!branch) throw new NotFoundException('Şube bulunamadı.');
-  if (!access.coversBranch('POS_MANAGE', branch)) throw new ForbiddenException('Şubeyi yönetme yetkiniz yok.');
+  // Satış ekranı izinleri modülü kendisi denetler; gider izni gibi başka modülün izni için ayrıca bakılır.
+  const posOn = () => access.moduleEnabled('POS') && !access.moduleBlockedAt('POS', branch.id);
+  if (!anyOf.some((p) => access.coversBranch(p, branch) && (p.startsWith('POS_') || posOn()))) throw new ForbiddenException('Şubeyi yönetme yetkiniz yok.');
   return { branchId: branch.id, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul',
     dayShift: recordedDayShift(branch.dayCutoffHour, branch.salesTarget) };
 }

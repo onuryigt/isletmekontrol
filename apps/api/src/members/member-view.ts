@@ -83,6 +83,7 @@ const SELF_CHECKED_PATHS = [
   /^\/(accounting|finance|production|purchasing|stock|loyalty|mobile-admin)(\/|$)/,
   /^\/personnel\/people\/:id(\/overview)?$/,
   /^\/pos\/(kitchen|waiter-calls)\/report$/,
+  /^\/pos\/accounting\/:branchId(\/|$)/,
   /^\/(ack-documents|training|training-needs|training-sessions)(\/|$)/,
   /^\/inspection-surveys\/summary$/,
   /^\/attendance\/late$/,
