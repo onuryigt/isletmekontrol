@@ -11,7 +11,7 @@ import { can } from './permissions';
 import { fmtMoney } from './format';
 import { SALE_SEARCH_PARAMS } from './saleSearch';
 import { useSession } from './session';
-import { currentLocale, numberFormat, t, tx, useLanguage } from '../i18n';
+import { currentLocale, numberFormat, t, tx, useLanguage, signMark } from '../i18n';
 
 // Raporlar arasında ve tarih, şube ya da işletme değişince önceki tutarları göstermeyiz.
 function sameReportScope(previous: unknown, path: string) {
@@ -582,7 +582,7 @@ export function qtyImpactText(row: ReportRow): string | null {
   if (typeof before !== 'number' || typeof after !== 'number') return null;
   const n = (v: number) => v.toLocaleString(currentLocale(), { maximumFractionDigits: 3 });
   const pct = row.qtyChangePercent;
-  const pctText = typeof pct === 'number' ? ` (${pct >= 0 ? '+' : '−'}%${Math.abs(pct).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })})` : '';
+  const pctText = typeof pct === 'number' ? ` (${signMark(pct >= 0 ? '+' : '−')}%${Math.abs(pct).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })})` : '';
   return `${t('{once} → {sonra} adet', { once: n(before), sonra: n(after) })}${pctText}${row.partial ? t(' · sürüyor') : ''}`;
 }
 

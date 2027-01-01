@@ -112,4 +112,61 @@ describe('Muhasebe programına aktarım · ayar, eşleme, tekil ve saatlik aktar
     expect((await api().post(url + '/run').expect(201)).body).toMatchObject({ sent: 0, failed: 1 });
     expect((await rows(e))[0]).toMatchObject({ status: 'FAILED', provider: 'WEGS', error: NO_LIVE_DRIVER });
   });
+
+  it('gitmeyenler gün ve nedenle listelenir; yalnız seçilen yeniden gider, giden ikinci kez gitmez', async () => {
+    const f = await sale(k.methods.cash.id);
+    await api().post(url + '/run').expect(201);
+    // Dün kapanmış gibi: gün süzgeci adisyonun kapanışına bakar.
+    await k.db.query("UPDATE pos_tickets SET closed_at = closed_at - interval '1 day' WHERE id=$1", [f]);
+    const from = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    await settings({ provider: 'WEGS', transferFrom: from });
+    const all = (await api().get(url + '/failed').expect(200)).body;
+    expect(all.count).toBe(2);
+    expect(all.days).toHaveLength(2);
+    expect(all.rows.map((r: { ticketId: string }) => r.ticketId)).toContain(f);
+    const old = (await api().get(url + '/failed?day=' + all.days[1].day).expect(200)).body;
+    expect(old).toMatchObject({ count: 1, rows: [{ ticketId: f, seq: 0, kind: 'SALE', amount: 2000, error: NO_LIVE_DRIVER }] });
+    await api().get(url + '/failed?day=dun').expect(400);
+
+    // Sonradan iptal edilen adisyon artık aktarılmaz: listede de kalmaz, yeniden gönderilemez.
+    await k.db.query("UPDATE pos_tickets SET status='CANCELLED' WHERE id=$1", [f]);
+    expect((await api().get(url + '/failed').expect(200)).body.count).toBe(1);
+    await api().post(url + '/resend').send({ items: [{ ticketId: f, seq: 0 }] }).expect(409);
+    await k.db.query("UPDATE pos_tickets SET status='PAID' WHERE id=$1", [f]);
+    // Aktarımın başladığı günden eskisi de öyle.
+    await settings({ provider: 'WEGS', transferFrom: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) });
+    expect((await api().get(url + '/failed').expect(200)).body).toMatchObject({ count: 0, rows: [], days: [] });
+    await settings({ provider: 'WEGS', transferFrom: from });
+
+    await settings({ provider: 'FAKE' });
+    const other = all.rows.find((r: { ticketId: string }) => r.ticketId !== f);
+    const sent = (await api().post(url + '/resend').send({ items: [{ ticketId: f, seq: 0 }] }).expect(201)).body;
+    expect(sent).toMatchObject({ trigger: 'MANUAL', total: 1, sent: 1, failed: 0 });
+    expect((await rows(f))[0]).toMatchObject({ status: 'OK', attempts: (old.rows[0].attempts as number) + 1 });
+    expect((await rows(other.ticketId))[0].status).toBe('FAILED');
+    await api().post(url + '/resend').send({ items: [{ ticketId: f, seq: 0 }] }).expect(409);
+    await api().post(url + '/resend').send({ items: [] }).expect(400);
+    expect((await rows(f))).toHaveLength(1);
+  });
+
+  it('muhasebeci yalnız kendi şubesinde görür ve gönderir; bağlantı ile eşlemeye dokunamaz', async () => {
+    const { kit, A } = k;
+    await api().put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    await api().post('/roles').send({ name: 'Muhasebeci', permissions: [{ permission: 'FINANCE_MANAGE', scope: 'BRANCH' }] }).expect(201);
+    const other = (await api().post('/branches').send({ businessId: A.businessId, name: 'Öteki şube' }).expect(201)).body.id;
+    const p = await kit.invite('Muhasebeci', [{ branchId: A.branchId }], 'Meral Muhasebe');
+    const q = await kit.invite('Muhasebeci', [{ branchId: other }], 'Öteki Muhasebe');
+    const me = kit.api({ ...A, token: p.token });
+    expect((await me.get(url).expect(200)).body.canManage).toBe(false);
+    expect((await api().get(url).expect(200)).body.canManage).toBe(true);
+    const row = (await me.get(url + '/failed').expect(200)).body.rows[0];
+    expect((await me.post(url + '/resend').send({ items: [{ ticketId: row.ticketId, seq: row.seq }] }).expect(201)).body).toMatchObject({ sent: 1, failed: 0 });
+    await me.put(url + '/settings').send({ provider: 'FAKE', autoHourly: false }).expect(403);
+    await me.put(url + '/mappings').send({ mappings: [] }).expect(403);
+    await me.post(url + '/test').expect(403);
+    const far = kit.api({ ...A, token: q.token });
+    await far.get(url).expect(403);
+    await far.post(url + '/run').expect(403);
+    await kit.api({ ...A, token: k.cashier.token }).get(url + '/failed').expect(403);
+  });
 });

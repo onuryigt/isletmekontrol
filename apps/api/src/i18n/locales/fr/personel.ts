@@ -954,6 +954,8 @@ const sozluk: Record<string, string> = {
   "Ülke geçersiz.": "Pays non valide.",
   "Video yalnız yazıya ve rehbere eklenir.": "Une vidéo ne peut être ajoutée qu'à un article ou à un guide.",
   "Kesirli KDV oranı en yakın tam orana yuvarlandı; işaretli satırların KDV oranını ve tutarını kontrol edin.": "Un taux de TVA décimal a été arrondi au taux entier le plus proche ; vérifiez le taux et le montant des lignes signalées.",
+  "Fatura {no}": "Facture {no}",
+  "Seçilen adisyonlar zaten aktarılmış ya da artık aktarılmıyor.": "Les additions sélectionnées ont déjà été transférées ou ne sont plus transférées.",
 };
 
 export default sozluk;

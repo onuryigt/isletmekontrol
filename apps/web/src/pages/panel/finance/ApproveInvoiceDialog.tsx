@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
 import { usePriceDeviations } from '../../../lib/controls';
-import { fmtDate, fmtMoney, fmtNumber } from '../../../lib/format';
+import { fmtDate, fmtMoney, fmtNumber, fmtSignedPct } from '../../../lib/format';
 import { type AgreementWarning, type OpenOrderWarning, qtyInput } from '../../../lib/ledger';
 import { purchasePriceText } from '../purchasing/purchasePrice';
 import { t } from '../../../i18n';
@@ -83,8 +83,7 @@ export function ApproveInvoiceDialog(props: {
               {items.map((d) => (
                 <li key={d.lineId}>
                   <Typography variant="body2">
-                    {d.productName}: {fmtMoney(d.previousUnitNet)} → {fmtMoney(d.unitNet)} (%{d.changePct > 0 ? '+' : ''}
-                    {d.changePct}) · {t('son alış {tarih}', { tarih: fmtDate(d.previousDate) })} {d.previousDocumentNo}
+                    {d.productName}: {fmtMoney(d.previousUnitNet)} → {fmtMoney(d.unitNet)} ({fmtSignedPct(d.changePct, 2)}) · {t('son alış {tarih}', { tarih: fmtDate(d.previousDate) })} {d.previousDocumentNo}
                     {d.basis === 'STOCK' && d.previousPartyName ? ` · ${d.previousPartyName}` : ''}
                   </Typography>
                 </li>

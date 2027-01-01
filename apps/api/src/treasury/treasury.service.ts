@@ -10,7 +10,8 @@ import { TaxCalendarService } from './tax-calendar.service';
 import { addDay, bucketOf, dayStr, INSTRUMENT_LABEL, Instrument, TREASURY_READERS, weekBuckets } from './treasury';
 import { TreasuryQueryDto } from './treasury.dto';
 import { t, type Lang } from '../i18n/dictionary';
-import { periodText } from '../i18n/label-text';
+import { labelText, periodText, replyText } from '../i18n/label-text';
+import { tmsg } from '../i18n/msg';
 
 type Source = 'INVOICE' | 'CHEQUE' | 'RECURRING' | 'TAX';
 interface FlowItem {
@@ -114,7 +115,7 @@ export class TreasuryService {
         const side = incoming ? receivables : payables;
         side.open += open;
         if (due < today) side.overdue += open;
-        place({ date: due, direction: incoming ? 'IN' : 'OUT', source: 'INVOICE', label: `Fatura ${inv.documentNo}`, partyName: inv.party?.name ?? null, amount: open, link: `/panel/finans/faturalar?belge=${inv.id}` }, 'invoices');
+        place({ date: due, direction: incoming ? 'IN' : 'OUT', source: 'INVOICE', label: replyText(tmsg('Fatura {no}', { no: inv.documentNo })), partyName: inv.party?.name ?? null, amount: open, link: `/panel/finans/faturalar?belge=${inv.id}` }, 'invoices');
       }
 
       for (const c of cheques) {
@@ -127,7 +128,7 @@ export class TreasuryService {
           chq.issuedCount += 1;
         }
         place(
-          { date: dayOf(c.dueDate), direction: received ? 'IN' : 'OUT', source: 'CHEQUE', label: `${INSTRUMENT_LABEL[c.instrument as Instrument]} ${c.serialNo}`, partyName: pn.get(c.partyId) ?? null, amount: c.amount, link: `/panel/finans/cekler?id=${c.id}` },
+          { date: dayOf(c.dueDate), direction: received ? 'IN' : 'OUT', source: 'CHEQUE', label: `${labelText(INSTRUMENT_LABEL[c.instrument as Instrument])} ${c.serialNo}`, partyName: pn.get(c.partyId) ?? null, amount: c.amount, link: `/panel/finans/cekler?id=${c.id}` },
           'cheques',
         );
       }

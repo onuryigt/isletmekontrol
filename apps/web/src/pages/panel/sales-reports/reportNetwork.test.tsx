@@ -250,7 +250,7 @@ describe('rapor sayfası: yıldız, güncellik, royalty, eşik', () => {
     await waitFor(() => expect(label()).toMatch(/^(?!.*(ikram|TL|EUR|₺|€)).+/));
     const before = label();
     rapor.open();
-    await waitFor(() => expect(label()).toBe(`${before} (EUR)`));
+    await waitFor(() => expect(label()).toBe(`${before} (${language === 'ar' ? '\u2068EUR\u2069' : 'EUR'})`));
   });
 
   it('royalty oranları düzenlenir; geçersiz oran kaydedilmez', async () => {

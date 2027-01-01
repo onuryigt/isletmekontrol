@@ -29,6 +29,8 @@ import { Stock2Controller } from './stock2.controller';
 import { StockBranchLevelsController } from './stock-branch-levels.controller';
 import { StockBranchLevelsService } from './stock-branch-levels.service';
 import { StockTimelineController } from './stock-timeline.controller';
+import { StockTodayController } from './stock-today.controller';
+import { StockTodayService } from './stock-today.service';
 import { StockTimelineService } from './stock-timeline.service';
 import { StockRecallDocsStorage } from './stock-recall-docs-storage';
 
@@ -42,7 +44,7 @@ import { SupplierPricesService } from '../purchasing/supplier-prices.service';
 import { YearlyPurchasesService } from '../purchasing/yearly-purchases.service';
 
 /** Stok (49. aşama; 50. aşamada reçete, maliyet, satıştan düşüm, sayım, transfer): app.module.ts bunları tek satırla ekler. */
-export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController, StockShippingController, StockBranchLevelsController, StockTimelineController, StockProductListsController, PurchasingController];
+export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController, StockShippingController, StockBranchLevelsController, StockTimelineController, StockTodayController, StockProductListsController, PurchasingController];
 
 export const STOCK_PROVIDERS = [
   StockLedger,
@@ -70,6 +72,7 @@ export const STOCK_PROVIDERS = [
   StockRequestRulesService,
   StockBranchLevelsService,
   StockTimelineService,
+  StockTodayService,
   StockRecallDocsStorage,
   PurchasingService,
   PurchasingInsightsService,

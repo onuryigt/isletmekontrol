@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { financeQs } from './finance';
 import { useSession } from './session';
 import type { Status } from '../components/ui';
-import { currentLocale, t as translate, tx } from '../i18n';
+import { currentLocale, t as translate, tx, signMark } from '../i18n';
 
 export type VersionStatus = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'FAILED' | 'DISCARDED';
 
@@ -138,7 +138,7 @@ export function pctText(pct: number | null): string {
   if (pct === null) return translate('yeni');
   if (pct === 0) return '%0';
   const abs = Math.abs(pct).toLocaleString(currentLocale(), { maximumFractionDigits: 1 });
-  return `${pct > 0 ? '+' : '−'}%${abs}`;
+  return `${signMark(pct > 0 ? '+' : '−')}%${abs}`;
 }
 
 export function changePct(before: number, after: number): number | null {

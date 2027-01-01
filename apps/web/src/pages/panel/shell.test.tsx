@@ -27,6 +27,14 @@ describe('panel menüsü', () => {
     expect(locked).toEqual([]);
   });
 
+  it('insan kaynakları çalışanı izinleri ve ekibin vardiyasını menüde bulur; yalnız kendi vardiyasını gören bulmaz', () => {
+    const menu = (permissions: object) => navFor({ ...staffAccess(), permissions } as MyAccess).groups.flatMap((g) => g.items.map((i) => i.to));
+    expect(menu({ SHIFT_VIEW: 'BRANCH', LEAVE_MANAGE: 'BRANCH' })).toEqual(expect.arrayContaining(['/panel/vardiya', '/panel/izinler']));
+    const own = menu({ SHIFT_VIEW: 'OWN', LEAVE_REQUEST: 'OWN' });
+    expect(own).not.toContain('/panel/vardiya');
+    expect(own).not.toContain('/panel/izinler');
+  });
+
   it('kapalı modül, modülleri açabilen kişiye kilitli görünür; bir kez', () => {
     const { groups, locked } = navFor(salesOff());
     expect(groups.flatMap((g) => g.items).some((i) => i.to === '/panel/satislar')).toBe(false);

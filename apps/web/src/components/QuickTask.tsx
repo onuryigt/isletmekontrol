@@ -7,7 +7,7 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormC
 import { type FormEvent, useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { t } from '../i18n';
+import { t, plainText } from '../i18n';
 import { can } from '../lib/permissions';
 import { useAccountMutation, useBranchStaff, useOnce } from '../lib/queries';
 import { useAccess } from '../lib/session';
@@ -46,7 +46,8 @@ export function QuickTaskButton({ onOpen, ...props }: QuickTaskProps & { onOpen?
   </>;
 }
 
-export function QuickTaskDialog({ branchId, after, send, onClose, ...start }: QuickTaskProps & { onClose(): void }) {
+export function QuickTaskDialog({ branchId, after, send, onClose, ...props }: QuickTaskProps & { onClose(): void }) {
+  const start = { ...props, title: plainText(props.title), description: props.description && plainText(props.description) };
   const id = useId();
   const fullScreen = useMediaQuery((x: Theme) => x.breakpoints.down('sm'));
   const [title, setTitle] = useState(fit(start.title, TITLE_MAX));

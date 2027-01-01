@@ -1502,12 +1502,12 @@ export class SalesDepthService {
       title: 'Fişle karşılaştırma',
       columns: [c('name', 'Kalem'), c('value', 'Tutar', 'money')],
       rows: [
-        { name: 'Gösterilen', value: displayed },
-        { name: 'Süzgeç ve grup farkı', value: lines - displayed },
-        { name: 'Ciro dışı', value: excluded },
-        { name: 'Servis', value: service },
-        { name: 'Fiş ile kalemler arasındaki fark', value: total - lines - excluded - service },
-        { name: 'Dönemin fiş toplamı', value: total },
+        { name: labelText('Gösterilen'), value: displayed },
+        { name: labelText('Süzgeç ve grup farkı'), value: lines - displayed },
+        { name: labelText('Ciro dışı'), value: excluded },
+        { name: labelText('Servis'), value: service },
+        { name: labelText('Fiş ile kalemler arasındaki fark'), value: total - lines - excluded - service },
+        { name: labelText('Dönemin fiş toplamı'), value: total },
       ],
     };
   }

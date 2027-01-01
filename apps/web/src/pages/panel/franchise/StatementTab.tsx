@@ -33,7 +33,7 @@ import { parseKurus } from '../../../lib/partyRelations';
 import { useAccountMutation } from '../../../lib/queries';
 import { CaseFiles } from '../finance/CaseFiles';
 import { ReasonDialog } from '../finance/ledgerCommon';
-import { t } from '../../../i18n';
+import { t, withSign } from '../../../i18n';
 
 export function StatementTab() {
   const [params, setParams] = useSearchParams();
@@ -119,7 +119,7 @@ export function StatementTab() {
         card={(l) => ({
           title: l.description,
           subtitle: `${fmtDate(l.date)} · ${l.kindLabel}`,
-          amount: l.debit ? fmtMoney(l.debit) : `−${fmtMoney(l.credit)}`,
+          amount: l.debit ? fmtMoney(l.debit) : withSign('−', fmtMoney(l.credit)),
           tone: l.voided ? 'error' : undefined,
           badge: l.voided ? <Chip size="small" color="error" label={t('İptal|durum')} /> : l.disputed ? <Chip size="small" color="warning" label={t('Şube itiraz etti')} /> : undefined,
           fields: [l.reference ? { label: t('Belge'), value: l.reference } : null, { label: t('Bakiye'), value: l.balance === null ? '—' : fmtMoney(l.balance) }, { label: t('Yazan'), value: l.createdByName }, l.voidReason ? { label: t('İptal nedeni'), value: l.voidReason } : null],

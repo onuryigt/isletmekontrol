@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Length, Matches, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { ACCOUNTING_PROVIDERS, TARGET_KINDS, TRANSFER_TYPES } from './transfer-logic';
 
@@ -23,4 +23,18 @@ export class AccountingRuleDto {
 
 export class AccountingMappingsDto {
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => AccountingRuleDto) mappings!: AccountingRuleDto[];
+}
+
+export class AccountingFailedQuery {
+  /** Adisyonun kapandığı (iadede iadenin yapıldığı) gün; boşsa bütün günler. */
+  @IsOptional() @IsISO8601({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) day?: string;
+}
+
+export class AccountingResendItemDto {
+  @IsUUID() ticketId!: string;
+  @IsInt() @Min(0) @Max(10_000) seq!: number;
+}
+
+export class AccountingResendDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => AccountingResendItemDto) items!: AccountingResendItemDto[];
 }

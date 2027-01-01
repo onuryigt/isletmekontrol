@@ -124,7 +124,7 @@ export const PART_G_TOURS: TourDef[] = [
   },
   {
     key: 'g-muhasebe-aktarimi', path: '/panel/satis-ekrani/muhasebe-aktarimi', title: tx('Muhasebe aktarımı'), section: tx('Entegrasyonlar'),
-    permission: 'POS_MANAGE', needsModule: 'POS',
+    anyOf: ['POS_MANAGE', 'FINANCE_MANAGE'], needsModule: 'POS',
     summary: tx('Kapalı adisyonların tahsilatlarını muhasebe programına kasa ve banka eşlemesiyle aktarın.'),
     steps: [
       { target: TITLE, title: tx('Muhasebe aktarımı'), text: tx('Kapalı adisyonların tahsilatları seçili şube için muhasebe programınıza aktarılır. Şimdilik yalnız deneme sağlayıcısıyla aktarım çalışır.') },

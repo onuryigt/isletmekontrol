@@ -62,7 +62,7 @@ import { useDebounced } from '../../../lib/useDebounced';
 import { DayField, ExportButtons, Filters, numCell, QtyField, ReasonDialog, SearchField, type StockScope, todayKey, useUrlParam, useWarehouseDay, WarehouseSelect } from '../stock/common';
 import { Progress, RequirementTable, StatusChip } from './parts';
 import { ProductionSuggest } from './ProductionSuggest';
-import { t as translate, tx } from '../../../i18n';
+import { t as translate, tx, signMark } from '../../../i18n';
 
 const ACTION_LABEL: Record<WorkOrderAction, string> = {
   start: tx('Başlat'),
@@ -627,7 +627,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
                     <Box component="li" key={e.id}>
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
                         {translate(EVENT_LABEL[e.type]) ?? e.type}
-                        {e.quantity !== null && e.quantity !== 0 ? ` · ${e.quantity > 0 ? '+' : ''}${fmtQty(e.quantity)} ${o.product.unit}` : ''}
+                        {e.quantity !== null && e.quantity !== 0 ? ` · ${e.quantity > 0 ? signMark('+') : ''}${fmtQty(e.quantity)} ${o.product.unit}` : ''}
                         {e.cost !== null && e.cost !== 0 ? ` · ${fmtMoney(e.cost)}` : ''}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
@@ -673,7 +673,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
                           </TableCell>
                           <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{m.typeLabel}</TableCell>
                           <TableCell align="right" sx={{ ...numCell, color: m.quantity < 0 ? 'error.main' : 'success.main' }}>
-                            {m.quantity > 0 ? '+' : ''}
+                            {m.quantity > 0 ? signMark('+') : ''}
                             {fmtQty(m.quantity)} {m.product.unit}
                           </TableCell>
                           <TableCell>

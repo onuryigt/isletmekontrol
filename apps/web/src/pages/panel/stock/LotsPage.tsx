@@ -80,7 +80,7 @@ import {
   unconfirmedCountText,
 } from './LotsExtras';
 import { buildSplit, RecallChain, RecallNotices, RecallTasks, type SplitDraft, splitDraft, SplitEditor, splitLots } from './RecallFollowUp';
-import { t as translate } from '../../../i18n';
+import { t as translate, signMark } from '../../../i18n';
 
 const STATE_OPTIONS = [...LOT_STATE_OPTIONS.slice(0, 4), QUARANTINE_OPTION, ...LOT_STATE_OPTIONS.slice(4)];
 
@@ -159,7 +159,7 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
                   label: `${fmtDateTime(h.at)} ${h.typeLabel}`,
                   title: h.typeLabel,
                   subtitle: [fmtDateTime(h.at), h.by, h.note].filter(Boolean).join(' · '),
-                  amount: `${h.quantity > 0 ? '+' : ''}${fmtQty(h.quantity)}`,
+                  amount: `${h.quantity > 0 ? signMark('+') : ''}${fmtQty(h.quantity)}`,
                   tone: h.quantity < 0 ? 'error' : 'success',
                   fields: [{ label: translate('Parti bakiyesi'), value: fmtQty(h.balanceAfter) }],
                 })}
@@ -188,7 +188,7 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
                           )}
                         </TableCell>
                         <TableCell align="right" sx={{ ...numCell, color: h.quantity < 0 ? 'error.main' : 'success.main' }}>
-                          {h.quantity > 0 ? '+' : ''}
+                          {h.quantity > 0 ? signMark('+') : ''}
                           {fmtQty(h.quantity)}
                         </TableCell>
                         <TableCell align="right" sx={numCell}>

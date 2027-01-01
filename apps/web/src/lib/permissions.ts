@@ -227,6 +227,12 @@ export function readOnlyText(reason: MyAccess['account']['statusReason'], owner:
   return t('Hesap salt okunur durumda. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.');
 }
 
+/** Deneme ve abonelik bilgisi hesabı yönetene söylenir; işi durduran durum herkese. */
+export function statusTextFor(access: MyAccess): string {
+  const { status, trialEndsAt } = access.account;
+  return can(access, 'ACCOUNT_MANAGE') || (status !== 'TRIAL' && status !== 'ACTIVE') ? accountStatusText(status, trialEndsAt) : '';
+}
+
 /** Hesap durumu için kısa açıklama. */
 export function accountStatusText(status: MyAccess['account']['status'], trialEndsAt: string | null, now = new Date()) {
   switch (status) {

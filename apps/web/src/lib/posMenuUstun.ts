@@ -4,7 +4,7 @@
  * durumu, seçenek satışları, tükendi açılış saati, Excel şube sütunları).
  */
 import type { SaleCategory, SaleItem } from './pos';
-import { currentLocale, t, tx } from '../i18n';
+import { currentLocale, t, tx, signMark } from '../i18n';
 import { searchKey } from './searchKey';
 
 export type PreviewChannel = 'TAKEAWAY' | 'DINE_IN' | 'DELIVERY' | 'QR_ORDER';
@@ -98,7 +98,7 @@ export function filterMatrix(items: MatrixItem[], filter: MatrixFilter, query = 
 export function deviationText(bp: number | null): string {
   if (!bp) return '';
   const pct = (Math.abs(bp) / 100).toLocaleString(currentLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return `${bp > 0 ? '+' : '−'}%${pct}`;
+  return `${signMark(bp > 0 ? '+' : '−')}%${pct}`;
 }
 
 /** Hücrenin kısa durumu (ekran okuyucu ve kart görünümü için). */

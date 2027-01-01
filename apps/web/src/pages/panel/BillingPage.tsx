@@ -36,7 +36,7 @@ import { useAccountMutation, useModules } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { branchUsageText, paymentsSummary, periodProgress, periodText } from './billingInsights';
 import { NextInvoiceCard } from './NextInvoiceCard';
-import { currentLocale, numberFormat, t, t as translate, tx } from '../../i18n';
+import { currentLocale, numberFormat, t, t as translate, tx, withSign } from '../../i18n';
 import { fmtNumber } from '../../lib/format';
 
 const money = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY' }).format(n) };
@@ -385,7 +385,7 @@ export function QuoteBox({ q }: { q: Quote | undefined }) {
         {!!q.discountKurus && (
           <>
             <Row label={t('İndirim öncesi tutar')} value={tl(q.netKurus + q.discountKurus)} />
-            <Row label={t('İlk ödeme indirimi')} value={`−${tl(q.discountKurus)}`} />
+            <Row label={t('İlk ödeme indirimi')} value={withSign('−', tl(q.discountKurus))} />
             <Typography variant="caption">{t('Kupon yalnızca ilk ödemede geçerlidir. Yenilemede uygulanmaz. Şubeye özel kuponlarda indirim, ilgili modülün tek şubelik tutarı üzerinden hesaplanır.')}</Typography>
           </>
         )}

@@ -721,7 +721,7 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
     }
     for (const [k, v] of Object.entries(t)) {
       const x = v as { count?: number; amount?: number; tip?: number };
-      if (x && typeof x === 'object') items.push([PAYMENT_STATUS_TEXT[k as keyof typeof PAYMENT_STATUS_TEXT]?.label ?? k, translate('{n} ödeme · {tutar}{bahsis}', { n: x.count ?? 0, tutar: fmtMoney(x.amount ?? 0), bahsis: x.tip ? translate(' + {tutar} bahşiş', { tutar: fmtMoney(x.tip) }) : '' })]);
+      if (x && typeof x === 'object') items.push([translate(PAYMENT_STATUS_TEXT[k as keyof typeof PAYMENT_STATUS_TEXT]?.label ?? k), translate('{n} ödeme · {tutar}{bahsis}', { n: x.count ?? 0, tutar: fmtMoney(x.amount ?? 0), bahsis: x.tip ? translate(' + {tutar} bahşiş', { tutar: fmtMoney(x.tip) }) : '' })]);
     }
   } else if (tab === 'sold-lines') {
     const part = (k: string, label: string) => {

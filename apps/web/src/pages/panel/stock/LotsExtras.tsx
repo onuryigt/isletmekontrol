@@ -16,7 +16,7 @@ import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, qtyInput, STOCK_INVALIDATE, stockQs } from '../../../lib/stock';
 import { fmtDay, type Lot, type LotDetail, type LotList, type LotState, type RecallDetail } from '../../../lib/stock-lots';
-import { currentLocale, t, tx } from '../../../i18n';
+import { currentLocale, t, tx, signMark } from '../../../i18n';
 import { BOLD_MARK, QtyField, withBold } from './common';
 import type { ProductionChain, RecallTask } from './RecallFollowUp';
 
@@ -400,7 +400,7 @@ export function RecallCounts({ recallId, detail }: { recallId: string; detail: R
               </Stack>
               {c && (
                 <Typography variant="body2" sx={{ mt: 0.5 }}>
-                  {t('Sayılan {sayilan} (sayım anında sistem {sistem}, fark {fark})', { sayilan: `${fmtQty(c.countedQuantity)} ${unit}`, sistem: fmtQty(c.systemQuantity), fark: `${c.difference > 0 ? '+' : ''}${fmtQty(c.difference)}` })} · {c.countedByName}, {fmtDateTime(c.countedAt)}
+                  {t('Sayılan {sayilan} (sayım anında sistem {sistem}, fark {fark})', { sayilan: `${fmtQty(c.countedQuantity)} ${unit}`, sistem: fmtQty(c.systemQuantity), fark: `${c.difference > 0 ? signMark('+') : ''}${fmtQty(c.difference)}` })} · {c.countedByName}, {fmtDateTime(c.countedAt)}
                   {c.confirmedAt && t(' · Onaylayan: {kisi}, {zaman}', { kisi: c.confirmedByName ?? '', zaman: fmtDateTime(c.confirmedAt) })}
                   {c.note && (
                     <Typography component="span" variant="caption" color="text.secondary" display="block">

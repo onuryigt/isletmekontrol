@@ -7,7 +7,7 @@ import { SectionCard } from '../../../components/ui';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
-import { t as translate, tx } from '../../../i18n';
+import { t as translate, tx, withSign } from '../../../i18n';
 
 export interface Insights {
   totals: { members: number; archived: number; frozen: number; withBalance: number; balance: number; newMembers30: number; withEmail: number; verified: number; campaignReady: number; pendingAdjust: number };
@@ -107,7 +107,7 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
         <TableBody>{rows.map((r) => <TableRow key={r.id}>
           <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
           <TableCell>{r.memberName} · {r.memberCode}<Typography variant="caption" display="block">{translate('Bakiye {bakiye}', { bakiye: unitText(r.balance, type) })}{r.programBranchName ? ` · ${translate('{sube} programı', { sube: r.programBranchName })}` : ''}</Typography></TableCell>
-          <TableCell align="right">{r.points > 0 ? '+' : ''}{unitText(r.points, type)}</TableCell>
+          <TableCell align="right">{withSign(r.points > 0 ? '+' : '', unitText(r.points, type))}</TableCell>
           <TableCell>{r.note}</TableCell>
           <TableCell>{r.requestedByName}</TableCell>
           <TableCell>{STATUS[r.status] ? translate(STATUS[r.status]) : r.status}{r.decidedByName && <Typography variant="caption" display="block">{r.decidedByName}{r.decisionNote ? ' · ' + r.decisionNote : ''}</Typography>}</TableCell>
@@ -121,7 +121,7 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
     {decide && <Dialog open onClose={() => setDecide(null)} fullWidth maxWidth="xs">
       <DialogTitle>{decide.approve ? translate('Düzeltmeyi onayla') : decide.row.mine ? translate('Talebi geri çek') : translate('Düzeltmeyi reddet')}</DialogTitle>
       <DialogContent>
-        <Typography sx={{ mb: 2 }}>{decide.row.memberName}: {decide.row.points > 0 ? '+' : ''}{unitText(decide.row.points, type)} · {decide.row.note}</Typography>
+        <Typography sx={{ mb: 2 }}>{decide.row.memberName}: {withSign(decide.row.points > 0 ? '+' : '', unitText(decide.row.points, type))} · {decide.row.note}</Typography>
         <TextField fullWidth label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
       </DialogContent>
       <DialogActions>

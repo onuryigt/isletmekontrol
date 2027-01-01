@@ -43,7 +43,7 @@ import { PRICE_VERSIONS_PATH, usePriceVersioning } from '../../../lib/posPriceVe
 import { srOnly } from '../srOnly';
 import { barcodeTaken } from './CatalogExtras';
 import { RecentIncreaseCheck } from './RecentIncreases';
-import { t as translate } from '../../../i18n';
+import { t as translate, signMark } from '../../../i18n';
 
 interface RowDraft {
   name: string;
@@ -203,7 +203,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     }
     setDrafts(next);
     setPercent('');
-    if (done) setApplied(translate('{adet} ürüne uygulandı: {degisim}. Kaydetmeden geçerli olmaz.', { adet: done, degisim: mode === 'PERCENT' ? `${value > 0 ? '+' : '-'}%${String(Math.abs(value)).replace('.', ',')}` : `${value > 0 ? '+' : ''}${tlInput(value)} TL` }));
+    if (done) setApplied(translate('{adet} ürüne uygulandı: {degisim}. Kaydetmeden geçerli olmaz.', { adet: done, degisim: mode === 'PERCENT' ? `${value > 0 ? signMark('+') : signMark('-')}%${String(Math.abs(value)).replace('.', ',')}` : `${value > 0 ? signMark('+') : ''}${tlInput(value)} TL` }));
     setPercentProblem(skipped.length ? translate('{adet} ürünün fiyatı sıfıra ya da altına ineceği için değişmedi: {urunler}', { adet: skipped.length, urunler: skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? '…' : '') }) : null);
   };
 

@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, STOCK_INVALIDATE, useStockMeta } from '../../../lib/stock';
-import { t } from '../../../i18n';
+import { t, signMark } from '../../../i18n';
 import { BOLD_MARK, withBold } from './common';
 
 export const BULK_MAX_LINES = 500;
@@ -88,7 +88,7 @@ export function BulkReasonDialog({ warehouseId, warehouseLabel, lines, onClose, 
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Typography variant="body2">
             {withBold(t('{depo} deposunda {n} ürünün miktarı yeni sayılan değerle değişecek.', { depo: BOLD_MARK, n: lines.length }), warehouseLabel)}
-            {units.size === 1 && t(' Toplam fark: {fark}.', { fark: `${diff > 0 ? '+' : ''}${fmtQty(diff)} ${[...units][0]}` })}
+            {units.size === 1 && t(' Toplam fark: {fark}.', { fark: `${diff > 0 ? signMark('+') : ''}${fmtQty(diff)} ${[...units][0]}` })}
           </Typography>
           {lines.some((l) => l.enteredUnitId) && (
             <Typography variant="caption" color="text.secondary">

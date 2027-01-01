@@ -132,10 +132,26 @@ export function dateFormat(opts: Intl.DateTimeFormatOptions = {}, locale = curre
   return f;
 }
 
+/** Sağdan sola dilde Latin harfli ad, yanındaki sayıyı ve noktalamayı yerinden oynatmasın diye yalıtılır. */
+const isolated = (v: unknown): string => {
+  const s = String(v);
+  return directionOf(state.language) === 'rtl' && typeof v === 'string' && /\p{Script=Latin}/u.test(s) ? `\u2068${s}\u2069` : s;
+};
+
+/** Ekran için konan yalıtma işaretlerini siler: düzenlenecek alana ve kayda yalnız yazının kendisi girer. */
+export const plainText = (s: string): string => s.replace(/[\u2068\u2069]/g, '');
+
+/** "+" ve "−" sağdan sola dilde sayının öteki yanına geçmesin diye yön işaretiyle yazılır. */
+export const signMark = <S extends '+' | '-' | '−'>(s: S): string => (directionOf(state.language) === 'rtl' ? `\u200e${s}` : s);
+
+/** İşaretli tutar. Arapça tutar kendi yön işaretiyle başlar; artı ya da eksi ondan sonra gelmezse sayının öteki yanına düşer. */
+export const withSign = (sign: '' | '+' | '-' | '−', text: string): string =>
+  !sign ? text : text.startsWith('\u200f') ? `\u200f${signMark(sign)}${text.slice(1)}` : `${signMark(sign)}${text}`;
+
 export function format(text: string, vars?: Vars): string {
   if (!vars) return text;
   // Değişken adı Türkçe olabilir ({ödül}, {şube}); `\w` bu harfleri tanımaz.
-  return text.replace(/\{([\p{L}\p{N}_]+)\}/gu, (m, k: string) => (k in vars ? String(vars[k]) : m));
+  return text.replace(/\{([\p{L}\p{N}_]+)\}/gu, (m, k: string) => (k in vars ? isolated(vars[k]) : m));
 }
 
 /**

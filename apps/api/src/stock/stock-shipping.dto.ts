@@ -164,7 +164,9 @@ export class ShipRequestsDto extends ShipmentPlanDto {
   @IsOptional() @IsBoolean() confirmShortLife?: boolean;
 }
 
-export const REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'PARTIAL', 'SHIPPED', 'RECEIVED'] as const;
+export const REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'PARTIAL', 'SHIPPED', 'RECEIVED', 'WAITING'] as const;
+/** WAITING: karşılanması bitmemiş olanlar. */
+export const WAITING_REQUESTS = ['PENDING', 'APPROVED', 'PARTIAL'] as const;
 export type RequestStatusFilter = (typeof REQUEST_STATUSES)[number];
 
 export class RequestQueryDto extends RangeQueryDto {

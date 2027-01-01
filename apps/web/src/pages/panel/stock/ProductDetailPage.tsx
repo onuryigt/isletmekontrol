@@ -9,7 +9,7 @@ import { Link as RouterLink, useParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtMoney, fmtSignedPct } from '../../../lib/format';
 import { costChangePct, fmtQty, fmtUnitCost, type ProductDetail, showQty, STOCK_PATHS, stockQs, useEntries, useMovements, useProduct } from '../../../lib/stock';
 import { basisText, type ProductNutrition } from '../../../lib/nutrition';
 import { stockAmount, ExportButtons, Filters, Money, numCell, Pager, RangeFields, shiftDayKey, todayKey, useUrlParam } from './common';
@@ -327,7 +327,7 @@ function EntriesTab({ productId }: { productId: string }) {
                             <Money v={e.unitPrice} />
                           </TableCell>
                           <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' }, color: change !== null && change > 0 ? 'error.main' : undefined }}>
-                            {change === null ? '–' : `${change > 0 ? '+' : ''}%${fmtQty(change)}`}
+                            {change === null ? '–' : fmtSignedPct(change, 2)}
                           </TableCell>
                           <TableCell align="right" sx={numCell}>
                             <Money v={e.lineTotal} />

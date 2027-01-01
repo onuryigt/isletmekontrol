@@ -15,6 +15,13 @@ describe('API istemcisi', () => {
     expect(api.calls[1].headers['X-App-Version']).toEqual(api.calls[0].headers['X-App-Version']);
   });
 
+  it('ekran için konan yalıtma işaretleri kayda girmez', async () => {
+    const api = fakeApi({ 'POST /tasks': {} });
+    const client = createApi({ getToken: () => 't', getAccountId: () => 'a', fetchImpl: api.fetchImpl });
+    await client.post('/tasks', { title: 'نسخة \u2068Ayşe\u2069', lines: [{ note: '\u2068x\u2069' }] });
+    expect(api.calls[0].body).toEqual({ title: 'نسخة Ayşe', lines: [{ note: 'x' }] });
+  });
+
   it('doğrulama hatasını Türkçe ve alan adıyla gösterir', async () => {
     const api = fakeApi({ 'POST /auth/signup': reply(400, { message: ['password must be longer than or equal to 8 characters'] }) });
     const client = createApi({ getToken: () => null, getAccountId: () => null, fetchImpl: api.fetchImpl });

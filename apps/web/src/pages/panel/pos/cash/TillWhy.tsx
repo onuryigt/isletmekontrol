@@ -8,7 +8,7 @@ import { type ReactNode, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { WhyDialog, WhyReason as Reason, WhyReasons, WhyRow as Row, WhySection } from '../../../../components/WhyDialog';
-import { t as translate, tx } from '../../../../i18n';
+import { t as translate, tx, withSign } from '../../../../i18n';
 import { useSession } from '../../../../lib/session';
 import { countMoney } from '../../../pos/drawer/countMoney';
 import { localTime } from '../../../pos/drawer/types';
@@ -49,7 +49,7 @@ const gap = (n: number, currency: string) => (n === 0 ? translate('Fark yok') : 
 
 function Body({ w, currency, tz }: { w: TillWhy; currency: string; tz: string }) {
   const money = (n: number) => countMoney(n, currency);
-  const signed = (n: number) => (n > 0 ? '+' : '') + money(n);
+  const signed = (n: number) => withSign(n > 0 ? '+' : '', money(n));
   const short = (n: number) => gap(n, currency);
   const at = (d: string) => localTime(d, tz);
   const expense = (e: TillWhy['late']['items'][number]) => <Row key={e.id} label={e.description || translate('Kasadan gider')} note={translate('{kisi}, {zaman} yazdı', { kisi: e.createdByName, zaman: at(e.createdAt) })} value={money(-e.amount)} />;

@@ -46,7 +46,7 @@ import { posRolePresets } from '../pos/rolePresets';
 import { copyPermissions, groupKeyOf, groupState, matchesPermission, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf, subgroupsOf, toggleGroup } from './roleInsights';
 import { retryIfBusy } from '../../lib/pinBusy';
 import { RoleTwoFactorSection } from './RoleTwoFactorSection';
-import { t, currentLocale } from '../../i18n';
+import { t, currentLocale, plainText } from '../../i18n';
 
 /** Bir izin için seçilebilecek kapsamlar: katalogun izin verdikleri ve (sahip değilse) kişinin kendi kapsamından geniş olmayanlar. */
 export function scopeOptions(def: PermissionDef, access: Pick<MyAccess, 'permissions' | 'role'> | undefined): Scope[] {
@@ -308,7 +308,7 @@ export function RoleDialog({
 }) {
   const { data: access } = useAccess();
   const copyOf = (source: Role) => copyPermissions(source, catalog, (def) => scopeOptions(def, access));
-  const [name, setName] = useState(role?.name ?? (startFrom ? t('{ad} (kopya)', { ad: startFrom.name }) : ''));
+  const [name, setName] = useState(role?.name ?? (startFrom ? plainText(t('{ad} (kopya)', { ad: startFrom.name })) : ''));
   const [description, setDescription] = useState(role?.description ?? startFrom?.description ?? '');
   const [perms, setPerms] = useState<Record<string, Scope | ''>>(() =>
     startFrom ? copyOf(startFrom).perms : !role ? initialMoves(catalog, access) : Object.fromEntries((role?.permissions ?? []).map((p) => [p.permission, p.scope])),
