@@ -63,7 +63,8 @@ export function CuttingShortfalls({ filter, onOpen }: { filter: Parameters<typeo
           {d.branches.map((b) => (
             <Box component="li" key={`${b.branch.id}|${b.product.id}`} sx={{ py: 0.5, overflowWrap: 'anywhere' }}>
               <Typography variant="body2" sx={{ fontWeight: 600 }}><bdi>{b.branch.name}</bdi> · <bdi>{b.product.name}</bdi></Typography>
-              <Typography variant="body2">{t('Genelde {oran} fire veriyor, öteki şubelerde {genelde}.', { oran: fmtPct(b.wastePercent), genelde: fmtPct(b.othersPercent) })} {t('Bu aralıkta {n} kayıt:', { n: b.cuttings })} {extraText(b)}</Typography>
+              <Typography variant="body2">{t('Genelde {oran} fire veriyor, öteki şubelerde {genelde}.', { oran: fmtPct(b.wastePercent), genelde: fmtPct(b.othersPercent) })}</Typography>
+              <Typography variant="body2">{t('Bu aralıkta {n} kayıt:', { n: b.cuttings })} {extraText(b)}</Typography>
             </Box>
           ))}
         </Box>

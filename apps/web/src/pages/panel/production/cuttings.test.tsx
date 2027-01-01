@@ -132,7 +132,7 @@ describe('parçalama ekranı', () => {
     expect(lines).toHaveLength(4);
     expect(lines[0]).toMatch(/#1 · Kuzu karkas · .*Fire %18, genelde %8\. 1 kg fazla fire, .*400,00.*En çok eksik çıkan: But 0,8 kg\. Kaydeden: Ayşe Yılmaz\./);
     expect(lines[1]).toMatch(/1 kg fazla fire\. {2}Kaydeden/);
-    expect(lines[3]).toMatch(/Moda · Kuzu karkasGenelde %15 fire veriyor, öteki şubelerde %8\. Bu aralıkta 3 kayıt: 2,1 kg fazla fire, .*840,00/);
+    expect(lines[3]).toMatch(/Moda · Kuzu karkasGenelde %15 fire veriyor, öteki şubelerde %8\.Bu aralıkta 3 kayıt: 2,1 kg fazla fire, .*840,00/);
     await user.click(within(s).getByRole('button', { name: 'Hepsini göster (4)' }));
     await user.click(within(s).getByRole('button', { name: 'Parçalama #1 ayrıntısı' }));
     expect(await screen.findByRole('dialog', { name: 'Parçalama #7' })).toBeInTheDocument();
