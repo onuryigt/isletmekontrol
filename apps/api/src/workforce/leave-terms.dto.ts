@@ -95,6 +95,10 @@ export class LeaveBalancesQueryDto {
   @IsOptional() @Matches(DAY, DAY_MSG) asOf?: string;
 }
 
+export class LeaveBacklogQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
 export class LeaveAdjustmentDto {
   @Matches(DAY, DAY_MSG) effectiveOn: string;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(-365) @Max(365) days: number;

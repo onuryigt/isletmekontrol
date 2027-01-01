@@ -524,7 +524,8 @@ export class LeaveTermsService {
   }
 
   async addAdjustment(access: Access, membershipId: string, dto: LeaveAdjustmentDto) {
-    if (dto.days === 0) throw new BadRequestException('Gün sıfır olamaz.');
+    // Açılışta 0 "önceki izinlere bakıldı, düşülecek gün yok" demektir.
+    if (dto.days === 0 && dto.kind !== 'OPENING') throw new BadRequestException('Gün sıfır olamaz.');
     if (!parseDay(dto.effectiveOn)) throw new BadRequestException('Tarih geçersiz.');
     await this.db.run(access, async (tx) => {
       const { m } = await this.person(tx, access, membershipId, ['LEAVE_MANAGE']);
