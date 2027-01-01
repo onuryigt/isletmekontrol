@@ -12,7 +12,7 @@ import { runKitchenHook } from '../kitchen/kitchen-hook';
 import { appTipOptions, mobileTipOptions } from './mobile-tips';
 import { terminalSettings } from '../profiles.service';
 import { ticketPromotions } from '../promo-ops';
-import { cartOf, checkMinimum, guestActor, quote, storedCart, unavailable, validateCart } from './cart';
+import { cartOf, checkMinimum, guestActor, quote, storedCart, unavailable, validateCart, type OrderMoment } from './cart';
 import { BadRequestException, ConflictException, HttpException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { effectiveAccountState } from '../../billing/account-state';
 import { PrismaService, Tx } from '../../db/prisma.service';
@@ -187,7 +187,7 @@ export class QrService {
     return { ...await this.menu(token, undefined, target.viewId), token, slug };
   }
 
-  menu(token: string, term?: TerminalCtx, forcedView?: string | null, app: false | 'PICKUP' | 'DELIVERY' = false, preview?: MenuContentDto) {
+  menu(token: string, term?: TerminalCtx, forcedView?: string | null, app: false | 'PICKUP' | 'DELIVERY' = false, preview?: MenuContentDto, moment?: OrderMoment) {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
@@ -203,7 +203,7 @@ export class QrService {
         where: { businessId, active: true, archivedAt: null, openPrice: false },
         include: { menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       }));
-      const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
+      const defs = await loadMenuDefs(tx, businessId, s.branchId, null, { returned: moment?.stock === false });
       await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs, { tableId: s.tableId });
       // Uygulama indirimi gel-al içindir; eve servis menüsünde uygulanmaz.
       const appOff = app === 'PICKUP' ? await applyAppDiscounts(tx, s.branchId, defs) : null;
@@ -212,7 +212,7 @@ export class QrService {
       const hiddenCats = hiddenCategoryIds(cats, surface);
       const live = new Set(cats.filter((c) => !c.archivedAt).map((c) => c.id));
       const { promos, usage } = await ticketPromotions(tx, { accountId: s.accountId, businessId, branchId: s.branchId }, []);
-      const now = new Date();
+      const now = moment?.at ?? new Date();
       // qr2: görünüm (masa/bölüm bağlı ya da özel adresten gelen) ve ürün saatleri.
       let view: MenuView | null = null, viewClosed = false;
       if (forcedView) {

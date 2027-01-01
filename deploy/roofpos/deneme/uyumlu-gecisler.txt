@@ -251,3 +251,5 @@
 20270301290500_kurun_gecmisi 868977f19548c1e2d037092334adf540478f970908b6fcec2eb6ff7839e5ef5e
 # Kasada okutulup bulunamayan barkodların yeni tablosu; eski sürüm okumaz ve yazmaz.
 20270301290600_bulunamayan_barkod 32f49e912cde14c9f81bc1bc1f475ca9a2b233844e43be8f91009e2ad9cbfea9
+# Rezervasyonda önceden seçilen ürünler: iki yeni sütun, biri varsayılanlı, biri boş; eski sürüm okumaz ve yazmaz.
+20270301290700_rezervasyon_on_siparis 35add773c50384fe9b1082336db87e36e96b316159419a2c4376ba41f7286d42

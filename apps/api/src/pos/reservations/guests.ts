@@ -193,7 +193,7 @@ async function anonymize(tx: Tx, p: Person, { reservations, named }: Trail) {
   // numarasıysa kime ait olduğuna yukarıda karar verildi: numaranın yeni sahibinin etiketi kalır.
   if (p.masks.length) await tx.$executeRaw(Prisma.sql`UPDATE pos_tickets t SET customer_label = NULL ${linked} AND (t.customer_ref IS NULL OR t.customer_ref <> ALL(${p.traces.map((x) => x.ref)}::text[])) AND EXISTS (SELECT 1 FROM unnest(${p.masks}::text[]) k WHERE right(t.customer_label, length(k)) = k)`);
   await tx.$executeRaw(Prisma.sql`
-    UPDATE pos_reservations r SET name = ${ERASED}, note = NULL, review_comment = NULL, close_reason = NULL, customer_id = NULL, version = r.version + 1, updated_at = now() FROM ${idList(reservations)}
+    UPDATE pos_reservations r SET name = ${ERASED}, note = NULL, review_comment = NULL, preorder = NULL, close_reason = NULL, customer_id = NULL, version = r.version + 1, updated_at = now() FROM ${idList(reservations)}
     WHERE r.id = w.id AND r.account_id = ${p.accountId}::uuid`);
   await tx.posReservationMail.deleteMany({ where: { accountId: p.accountId, reservationId: { in: reservations } } });
 }

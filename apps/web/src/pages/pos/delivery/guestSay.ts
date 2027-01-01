@@ -6,6 +6,8 @@
 const LANGS = ['en', 'de', 'fr', 'es', 'ru', 'ar'] as const;
 type Row = readonly [en: string, de: string, fr: string, es: string, ru: string, ar: string];
 const SAY = {
+  'Seçimi kaydet': ['Save my choice', 'Auswahl speichern', 'Enregistrer mon choix', 'Guardar mi elección', 'Сохранить выбор', 'حفظ اختياري'],
+  'Seçiminiz masaya oturunca sipariş edilir. Fiyatlar ve ürünler o günkü menüye göre kesinleşir.': ['Your choice is ordered when you are seated. Prices and dishes follow the menu on that day.', 'Ihre Auswahl wird bestellt, sobald Sie Platz nehmen. Preise und Gerichte richten sich nach der Karte an diesem Tag.', 'Votre choix est commandé une fois à table. Les prix et les plats suivent la carte du jour de votre venue.', 'Su elección se pide cuando se siente a la mesa. Los precios y platos dependen de la carta de ese día.', 'Выбор станет заказом, когда вы сядете за стол. Цены и блюда — по меню на этот день.', 'يُطلب اختيارك عند جلوسك إلى الطاولة. تُعتمد الأسعار والأطباق حسب قائمة ذلك اليوم.'],
   'Masanıza dokunun': ['Tap your table', 'Tippen Sie auf Ihren Tisch', 'Touchez votre table', 'Toque su mesa', 'Нажмите на свой стол', 'اضغط على طاولتك'],
   'Döviz karşılığı': ['Show prices also in', 'Preise zusätzlich in', 'Afficher aussi les prix en', 'Mostrar precios también en', 'Показывать цены также в', 'عرض الأسعار أيضًا بعملة'],
   'Gösterme': ["Don't show", 'Nicht anzeigen', 'Ne pas afficher', 'No mostrar', 'Не показывать', 'عدم العرض'],

@@ -42,7 +42,10 @@ export function guestActor(term: TerminalCtx, kiosk: boolean): StaffCtx {
   };
 }
 
-export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[], channel: MenuChannel = 'QR', priceSource: string = priceSourceOf({ qr }, 'QR'), tableId: string | null = null) {
+/** Sipariş şimdi değil bu anda verilecekmiş gibi bakılır. `stock: false`: o an başka gündür, bugünün tükendi işareti sayılmaz. */
+export type OrderMoment = { at: Date; stock: boolean };
+
+export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[], channel: MenuChannel = 'QR', priceSource: string = priceSourceOf({ qr }, 'QR'), tableId: string | null = null, moment?: OrderMoment) {
   const { accountId, businessId, branchId } = ctx;
   const ids = [...new Set(lines.map(l => l.menuItemId))];
   const rows = await tx.posMenuItem.findMany({ where: { accountId, businessId, id: { in: ids }, active: true, archivedAt: null, openPrice: false }, select: { menuCategoryId: true } });
@@ -53,15 +56,15 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
     const hidden = hiddenCategoryIds(cats, channel);
     if (rows.some(r => hiddenByCategory(hidden, r.menuCategoryId))) throw unavailable();
     // M10: kategorisi saat aralığı dışında olan ürün sepete girmez.
-    const now = new Date();
+    const now = moment?.at ?? new Date();
     for (const r of rows) {
       const closed = categoryClosedText(cats, r.menuCategoryId, now, ctx.timezone);
       if (closed) throw new BadRequestException(tmsg('Bu kategorideki ürünler yalnız şu saatlerde sipariş edilebilir: {saatler}.', { saatler: closed }));
     }
   }
-  const defs = await loadMenuDefs(tx, businessId, branchId, ids);
+  const defs = await loadMenuDefs(tx, businessId, branchId, ids, { returned: moment?.stock === false });
   await applyChannel(tx, branchId, priceSource, defs, { tableId });
-  const at = new Date();
+  const at = moment?.at ?? new Date();
   const used = new Map<string, number>();
   return lines.map((line, i) => {
     const { menuItemId, quantity } = line;
@@ -80,7 +83,7 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
       const gross = row.saleUnit === 'KG'
         ? resolved.children.reduce((sum, c) => sum + lineTotal(c.unitPrice, c.unitQuantity * quantity), lineTotal(resolved.unitPrice, quantity))
         : resolved.unitTotal * quantity;
-      return { id: 'sepet-' + i, menuItemId, categoryId: row.menuCategoryId, unitGross: Math.round(gross / quantity), quantity, gross, at, excluded: false };
+      return { id: 'sepet-' + i, menuItemId, categoryId: row.menuCategoryId, unitGross: Math.round(gross / quantity), quantity, gross, at, excluded: false, resolved };
     } catch (e) {
       if (e instanceof SelectionError) throw new BadRequestException(e.message);
       throw e;
@@ -103,7 +106,7 @@ export function checkMinimum(price: { total: number }, minimum: number, show: bo
  * `hint`: sepet bir kampanyanın alt sınırına yakınsa `nextOffer` da gelir. Eksik tutar masanın
  * toplamını ele vereceği için adisyonda başka kalem varken yazılmaz.
  */
-export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, guestRef?: string | null, orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' = 'TAKEAWAY', hint = false) {
+export async function quote(tx: Tx, ctx: TerminalCtx, cart: Omit<Awaited<ReturnType<typeof validateCart>>[number], 'resolved'>[], ticket?: PosTicket, guestRef?: string | null, orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' = 'TAKEAWAY', hint = false, now = new Date()) {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
   // Kartıyla giren misafirin siparişi adisyona onun adıyla yazılır; giriş yoksa adisyonun müşterisi geçerlidir.
@@ -113,7 +116,7 @@ export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<t
   const frozen = ticket && livePayments({ payments: await tx.posTicketPayment.findMany({
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
-  const promoCtx = { now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer, customerTypeId, memberId, selectedIds, usage, customerUsage, lostCoupons };
+  const promoCtx = { now, timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer, customerTypeId, memberId, selectedIds, usage, customerUsage, lostCoupons };
   const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], promoCtx);
   // Müşteriye gizlenen kampanya kasada geçerlidir ama duyurulmaz.
   const secret = new Set(campaigns.filter(c => c.appHidden).map(c => c.id));

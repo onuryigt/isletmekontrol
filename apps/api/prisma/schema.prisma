@@ -11273,6 +11273,8 @@ model PosReservationPage {
   note            String?
   /// Kapıdaki misafir bekleme listesine karekodla kendisi girer.
   queue           Boolean  @default(false)
+  /// Misafir yemeğini rezervasyon sayfasından önceden seçer (QR menü yayında olmalı).
+  preorder        Boolean  @default(false)
   version         Int      @default(1)
   updatedByName   String?  @map("updated_by_name")
   createdAt       DateTime @default(now()) @map("created_at")
@@ -11321,6 +11323,8 @@ model PosReservation {
   reviewStars   Int?      @map("review_stars") @db.SmallInt
   reviewComment String?   @map("review_comment")
   reviewedAt    DateTime? @map("reviewed_at")
+  /// Misafirin önceden seçtikleri (reservations/preorder.ts): satırlar, okunur adları ve oturunca eklenemeyenler.
+  preorder      Json?
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 

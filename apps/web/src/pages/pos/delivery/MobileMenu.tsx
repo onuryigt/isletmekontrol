@@ -360,7 +360,10 @@ export type PastBasket = { at: string; times: number; names?: Record<string, str
 /** Sepete ekleyince liste kapanır ve yerine sepet gelir: çift dokunuşun ikincisi "Temizle"ye ya da göndermeye gitmez. */
 const SETTLE_MS = 600;
 
-export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initialLanguage = 'tr' }: { past?: PastBasket[]; initialLanguage?: string; onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
+/** Rezervasyonda önceden seçim: masa ve açık adisyon aranmaz, eski seçim sepette gelir, mutfağa gitmez. */
+export type Preselect = { lines: Line[] };
+
+export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, preselect, initialLanguage = 'tr' }: { preselect?: Preselect; past?: PastBasket[]; initialLanguage?: string; onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
   const settling = useRef(0);
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState(initialLanguage);
@@ -378,7 +381,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
   const [picked, setPicked] = useState<string[]>([]);
   const opened = useRef(false);
   const basketTitle = useRef<HTMLHeadingElement>(null);
-  const [cart, setCart] = useState<Line[]>([]);
+  const [cart, setCart] = useState<Line[]>(preselect?.lines ?? []);
   const [price, setPrice] = useState<Quote>();
   // Eski sunucu yalnız yüzde listesini yollar.
   const tips = price?.tipOptions ?? (price?.tips && { kind: 'PERCENT', options: price.tips.map(t => ({ value: t.percent, amount: t.amount })), default: null });
@@ -555,7 +558,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
     finally { setBusy(false); }
   }
   const step: KioskStep = receipts[0] ? 'track' : askPlace && !place ? 'place' : login && entry ? 'member'
-    : !m.open || !m.ticketToken || !q.orders ? 'closed' : numberError || quoteError || notice ? 'check'
+    : !m.open || (!m.ticketToken && !preselect) || !q.orders ? 'closed' : numberError || quoteError || notice ? 'check'
     : current ? 'option' : !cart.length ? (area === null && !narrowed ? 'home' : 'menu')
     : nameMissing ? 'name' : callNumber?.required && !number ? 'number'
     : spend.on && spend.draft ? 'points' : 'basket';
@@ -579,7 +582,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
   if (reset && login && entry) return <MemberEntry lang={lang} login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
     onDone={who => { setNotice(''); signIn(who); }} onClose={() => setEntry(undefined)}
     onOff={() => { setLogin(undefined); setEntry(undefined); setNotice('Üye girişi şu an kapalı. Siparişinize üyeliksiz devam edebilirsiniz.'); }} />;
-  const orderable = m.open && (m.table || reset) && m.ticketToken && q.orders;
+  const orderable = m.open && (preselect || ((m.table || reset) && m.ticketToken)) && q.orders;
   const canOrder = orderable;
   const weighted = (id: string) => m.items.some(i => i.id === id && i.saleUnit === 'KG');
   const itemCount = cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0);
@@ -619,6 +622,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
       {m.open && !!m.busy?.extra && <p role="status">{say(lang, 'Mutfak şu an yoğun. Siparişiniz her zamankinden yaklaşık {n} dakika geç hazır olabilir.', { n: m.busy.extra })}</p>}
       <CurrencyPicker rates={rates} value={foreign} lang={lang} own={m.currency ?? 'TRY'} onChange={showIn} />
       {canOrder && !!m.minimum && q.showRequestPrice && <p>{say(lang, 'En az sepet tutarı')} · {fmtMoney(m.minimum, m.currency)}</p>}
+      {preselect && <p>{say(lang, 'Seçiminiz masaya oturunca sipariş edilir. Fiyatlar ve ürünler o günkü menüye göre kesinleşir.')}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{tell(notice)}</p>}
       {!narrowed && !cart.length && !!m.banners?.length && <GuestBanners banners={m.banners} items={allergy.offered} lang={lang} currency={m.currency} onPick={openItem} />}
       {!narrowed && !cart.length && !current && !receipts.length && !!again.length && <section className="card stack past" aria-label={say(lang, 'Geçen siparişleriniz')}>
@@ -696,7 +700,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         </div>}
         {/* Plan uzundur: uyarı alanın altında kalsa düğmeye basan görmez. */}
         {planned && numberError && <p role="alert">{numberError}</p>}
-        <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? w.calc : q.direct ? w.send : w.approve}</button>
+        <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? w.calc : preselect ? say(lang, 'Seçimi kaydet') : q.direct ? w.send : w.approve}</button>
       </section>}
       {area === null && !narrowed ? <KioskHome currency={m.currency} home={home ?? []} items={allergy.items} lang={lang} onCategory={setArea} onItem={openItem} onAll={() => setArea([])} />
       : menuSections(found.items).map(({ path, items }, _n, all) => {
@@ -745,7 +749,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
           ? <section className="stack" key={path || '-'} aria-label={pathIn(items[0], lang) || say(lang, 'Diğer')}><h2>{pathIn(items[0], lang) || say(lang, 'Diğer')}</h2>{list}</section>
           : <div className="stack" key="-">{list}</div>;
       })}
-      {!reset && <Feedback api={api} session={session} lang={lang} ticketToken={m.feedbackTicket ? m.ticketToken : null} />}
+      {!reset && !preselect && <Feedback api={api} session={session} lang={lang} ticketToken={m.feedbackTicket ? m.ticketToken : null} />}
       {!reset && <footer className="row">
         {q.instagram && <a href={q.instagram} rel="noreferrer">Instagram</a>}
         {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}

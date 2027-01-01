@@ -4,7 +4,7 @@ import type { Access } from '../../access/access';
 import { RateLimit } from '../../common/rate-limit';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
-import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, ChangeRequestDto, OnlineRequestDto, QueueRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
+import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, ChangeRequestDto, OnlineRequestDto, QueueRequestDto, OnlineSlotsDto, PreorderDto, PreorderQuoteDto, ReservationPageDto, ReviewDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { OnlineReservationsService } from './online.service';
 import { ReservationsService } from './reservations.service';
 
@@ -113,6 +113,13 @@ export class OnlineReservationsController {
   @Post('istek/:ref/review') @HttpCode(200)
   @RateLimit({ name: 'rezervasyon-yorum', limit: 20, windowSec: 600, by: ['ip'] })
   review(@Param('ref') ref: string, @Body() dto: ReviewDto) { return this.online.review(ref, dto); }
+  @Get('istek/:ref/menu')
+  preorderMenu(@Param('ref') ref: string) { return this.online.preorderMenu(ref); }
+  @Post('istek/:ref/on-siparis/hesap') @HttpCode(200)
+  preorderQuote(@Param('ref') ref: string, @Body() dto: PreorderQuoteDto) { return this.online.preorderQuote(ref, dto.lines); }
+  @Post('istek/:ref/on-siparis') @HttpCode(200)
+  @RateLimit({ name: 'rezervasyon-on-siparis', limit: 60, windowSec: 600, by: ['ip'] })
+  preorder(@Param('ref') ref: string, @Body() dto: PreorderDto) { return this.online.preorderSave(ref, dto.lines); }
   @Get('sira/:token')
   queue(@Param('token') token: string) { return this.online.queuePage(token); }
   @Post('sira/:token')

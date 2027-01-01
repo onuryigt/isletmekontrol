@@ -2,6 +2,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { tx } from '../i18n';
+import { fmtNumber } from './format';
 import type { PosUnitBranch } from './posPanel';
 import { useAccountQuery } from './queries';
 import { useSafePost } from './safePost';
@@ -60,6 +61,8 @@ export interface Reservation {
   online?: boolean;
   /** Misafirin ziyaret sonrası puanı (1-5) ve yorumu; eski sunucuda yoktur. */
   review?: { stars: number; comment: string | null; at: string } | null;
+  /** Misafirin önceden seçtikleri; oturunca eklenemeyenler `missing`. Eski sunucuda yoktur. */
+  preorder?: Preorder | null;
   /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boştur. */
   reviewUrl?: string | null;
   /** İnternetten isteyen misafirin durumunu görüp iptal edebildiği kendi sayfası; bekleme listesindekinin sıra sayfasıdır; telefonla alınan kayıtta boş, eski sunucuda yoktur. */
@@ -76,6 +79,10 @@ export interface Reservation {
   closedByName: string | null;
   closeReason: string | null;
 }
+
+export interface PreorderItem { name: string; quantity: number; detail?: string; note?: string }
+export interface Preorder { items: PreorderItem[]; missing?: string[] }
+export const preorderLine = (x: PreorderItem) => [`${fmtNumber(x.quantity, 3)} × ${x.name}`, x.detail, x.note].filter(Boolean).join(' · ');
 
 export interface ReservationDay {
   /** İş günü; gece yarısından sonraki kayıt bir önceki iş gününde görünebilir. */
@@ -218,6 +225,9 @@ export interface ReservationPageSettings {
   queue?: boolean;
   queueUrl?: string;
   queueQr?: string;
+  /** Misafir yemeğini önceden seçer; menü yayında değilse `preorderReady` false. Eski sunucuda ikisi de yoktur. */
+  preorder?: boolean;
+  preorderReady?: boolean;
   /** Hiç kaydedilmemişse 0. */
   version: number;
   url: string;

@@ -27,16 +27,18 @@ import { defaultWeek } from '../../settings/working-hours';
 import { PosEventsService } from '../events.service';
 import { guestByPhone } from './guests';
 import { holdsIn, suggestTables } from './holds';
+import type { CartLineDto } from '../delivery/delivery.dto';
 import { pageToken, pageUrl, queueUrl, readPage, readRequest, requestToken, requestUrl } from './online-links';
 import { slotMinutes } from './online-slots';
 import { canMail, reservationIcs, sealEmail, stateKey, type Visit } from './reservation-mail';
 import type { ChangeRequestDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, QueueRequestDto } from './reservations.dto';
 import { type Desk, ReservationsService, waited } from './reservations.service';
+import { PreorderService, preorderItems } from './preorder';
 import { canReview, reviewOf } from './review';
 import { businessDayOf, dayRange, OCCUPIED_WARNING, plus, startOf } from './time';
 
-type Rules = Pick<PosReservationPage, 'enabled' | 'stepMinutes' | 'noticeMinutes' | 'daysAhead' | 'maxParty' | 'durationMinutes' | 'lastMinutes' | 'phone' | 'note' | 'queue' | 'version'>;
-const DEFAULTS: Rules = { enabled: false, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, phone: null, note: null, queue: false, version: 0 };
+type Rules = Pick<PosReservationPage, 'enabled' | 'stepMinutes' | 'noticeMinutes' | 'daysAhead' | 'maxParty' | 'durationMinutes' | 'lastMinutes' | 'phone' | 'note' | 'queue' | 'preorder' | 'version'>;
+const DEFAULTS: Rules = { enabled: false, stepMinutes: 30, noticeMinutes: 60, daysAhead: 30, maxParty: 8, durationMinutes: 120, lastMinutes: 60, phone: null, note: null, queue: false, preorder: false, version: 0 };
 /** Aynı telefonun onay bekleyen isteği ve şubenin bekleyen bütün internet istekleri: liste kötüye kullanımla dolmasın. */
 const PER_PHONE = 3;
 const PER_BRANCH = 100;
@@ -49,8 +51,8 @@ const GUEST = 'Misafir (internet)';
 const queueClosed = () => new ForbiddenException({ statusCode: 403, code: 'RESERVATION_QUEUE_CLOSED', message: tmsg('Karekodla sıraya girme şu an kapalı. Lütfen görevliye söyleyin.') });
 const conflict = (code: string, message: string) => new ConflictException({ statusCode: 409, code, message });
 const closed = () => new ForbiddenException({ statusCode: 403, code: 'RESERVATION_PAGE_CLOSED', message: tmsg('İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.') });
-const rulesOf = ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, queue, version }: Rules): Rules =>
-  ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, queue, version });
+const rulesOf = ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, queue, preorder, version }: Rules): Rules =>
+  ({ enabled, stepMinutes, noticeMinutes, daysAhead, maxParty, durationMinutes, lastMinutes, phone, note, queue, preorder, version });
 
 const placeOf = (x: Pick<Shop, 'businessName' | 'branchName'>) => (x.branchName !== x.businessName ? `${x.businessName} · ${x.branchName}` : x.businessName);
 
@@ -64,7 +66,7 @@ interface Shop {
 
 @Injectable()
 export class OnlineReservationsService {
-  constructor(private readonly db: PrismaService, private readonly reservations: ReservationsService, private readonly notifications: NotificationsService, private readonly events: PosEventsService, @Inject(MAIL_SENDER) private readonly mail: MailSender) {}
+  constructor(private readonly db: PrismaService, private readonly reservations: ReservationsService, private readonly notifications: NotificationsService, private readonly events: PosEventsService, @Inject(MAIL_SENDER) private readonly mail: MailSender, private readonly preorders: PreorderService) {}
 
   // --- panel ---
   private async view(tx: Tx, access: Access, s: Desk) {
@@ -73,6 +75,8 @@ export class OnlineReservationsService {
       ...rulesOf(row ?? DEFAULTS), url: pageUrl(s.accountId, s.branchId), queueUrl: queueUrl(s.accountId, s.branchId), queueQr: await QRCode.toDataURL(queueUrl(s.accountId, s.branchId), { margin: 2, width: 640 }), updatedAt: row?.updatedAt ?? null, updatedByName: row?.updatedByName ?? null,
       /** Masa yoksa misafire saat önerilemez. */
       tables: await tx.posTable.count({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } } }),
+      /** Ön sipariş QR menüden seçilir: menü yayında değilse misafire sorulmaz. */
+      preorderReady: await this.preorders.ready(tx, s),
       canEdit: access.coversBranch('POS_MANAGE', { id: s.branchId, businessId: s.businessId }),
     };
   }
@@ -321,8 +325,41 @@ export class OnlineReservationsService {
       ...line.shown,
       /** Gün, saat ya da kişi sayısı buradan değişir; `page` boş günleri veren sayfadır. */
       ...(r.online && ['PENDING', 'CONFIRMED'].includes(r.status) && ahead && await this.isOpen(tx, shop) ? { canChange: true, page: pageToken(s.accountId, s.branchId) } : { canChange: false }),
+      ...(await this.canPreorder(tx, shop, r, line.live) ? { preorder: preorderItems(r) } : {}),
       emailUpdates: !!r.mail && canMail(this.mail),
       canReview: canReview(r), review: r.reviewStars ? { stars: r.reviewStars, comment: r.reviewComment } : null };
+  }
+  /** Oturana kadar değiştirilir; saati geçen rezervasyonda masada verilir. */
+  private async canPreorder(tx: Tx, { rules, desk }: Shop, r: PosReservation, waiting: boolean): Promise<boolean> {
+    return rules.preorder && ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && (r.startsAt > new Date() || waiting)
+      && await this.active(tx, desk.accountId, desk.branchId) && this.preorders.ready(tx, desk);
+  }
+  private onPreorder<T>(ref: string, fn: (tx: Tx, shop: Shop, r: PosReservation) => Promise<T>, lock = false) {
+    return this.onRequest(ref, async (tx, shop, id) => {
+      if (lock) await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_reservations WHERE account_id = ${shop.desk.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
+      const r = await tx.posReservation.findUniqueOrThrow({ where: { id }, include: { tables: { select: { tableId: true, table: { select: { name: true, archivedAt: true } } } } } });
+      const { live } = await this.line(tx, shop.desk, r);
+      if (!await this.canPreorder(tx, shop, r, live)) {
+        if (['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && (r.startsAt > new Date() || live)) throw new ForbiddenException({ statusCode: 403, code: 'RESERVATION_PREORDER_CLOSED', message: tmsg('Yemek önceden seçilemiyor. Siparişinizi masada verirsiniz.') });
+        throw this.fixed();
+      }
+      return fn(tx, shop, r);
+    });
+  }
+  async preorderMenu(ref: string) {
+    const { s, r } = await this.onPreorder(ref, async (_tx, shop, row) => ({ s: shop.desk, r: row }));
+    return this.preorders.menu(s, r);
+  }
+  preorderQuote(ref: string, lines: CartLineDto[]) {
+    return this.onPreorder(ref, (tx, { desk }, r) => this.preorders.quote(tx, desk, r, lines));
+  }
+  async preorderSave(ref: string, lines: CartLineDto[]) {
+    const { view, branchId } = await this.onPreorder(ref, async (tx, shop, r) => {
+      await this.preorders.save(tx, shop.desk, r, lines);
+      return { view: await this.own(tx, shop, r.id), branchId: shop.desk.branchId };
+    }, true);
+    this.events.publish(branchId, { type: 'floor' });
+    return view;
   }
   private onRequest<T>(ref: string, fn: (tx: Tx, shop: Shop, id: string) => Promise<T>) {
     const { accountId, reservationId } = readRequest(ref);
