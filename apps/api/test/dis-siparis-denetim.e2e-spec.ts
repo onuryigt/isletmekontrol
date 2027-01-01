@@ -203,7 +203,7 @@ describe('dış programdan sipariş ve adisyon: sınır durumları', () => {
     const db = k.app.get(PrismaService);
     try {
       const clean = {
-        toplu: (tx: Tx) => removeStockOuts(tx, { branchId: k.A.branchId, remaining: null }),
+        toplu: (tx: Tx) => removeStockOuts(tx, k.A.accountId, { branchId: k.A.branchId, remaining: null }, 'day_end'),
         zamanli: async (tx: Tx) => ((await expireStockOuts(tx, k.A.accountId, { branchId: k.A.branchId })).length ? 2 : 0),
       };
       for (const [order, run] of [[high, low], [low, high]].flatMap((o) => Object.values(clean).map((r) => [o, r] as const))) {

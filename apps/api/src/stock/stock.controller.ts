@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -10,6 +10,7 @@ import { StockLevelsService } from './stock-levels.service';
 import { ExportFile, StockProductsService } from './stock-products.service';
 import { StockSetupService } from './stock-setup.service';
 import { StockWastesService, UploadedPhoto } from './stock-wastes.service';
+import { WasteLimitsService } from './waste-limits.service';
 import {
   AdjustDto,
   ArchivedQueryDto,
@@ -41,6 +42,8 @@ import {
   UpdateUnitDto,
   UpdateWarehouseDto,
   WarehouseQueryDto,
+  SaveWasteLimitsDto,
+  WasteLimitQueryDto,
   WasteQueryDto,
 } from './stock.dto';
 import { requestLanguage } from '../i18n/language';
@@ -64,6 +67,7 @@ export class StockController {
     private readonly levels: StockLevelsService,
     private readonly entries: StockEntriesService,
     private readonly wastes: StockWastesService,
+    private readonly wasteLimits: WasteLimitsService,
     private readonly audit: AuditService,
   ) {}
 
@@ -410,6 +414,17 @@ export class StockController {
   @Get('wastes/why')
   wasteWhy(@CurrentAccess() access: Access, @Query() q: WasteQueryDto) {
     return this.wastes.why(access, q);
+  }
+
+  /** Son 30 tam günde zayinin ciroya oranı ve şubenin sınırı (docs/sozlesme/zayi-siniri.md). */
+  @Get('wastes/limits')
+  listWasteLimits(@CurrentAccess() access: Access, @Query() q: WasteLimitQueryDto) {
+    return this.wasteLimits.list(access, q);
+  }
+
+  @Put('wastes/limits')
+  saveWasteLimits(@CurrentAccess() access: Access, @Body() dto: SaveWasteLimitsDto) {
+    return this.wasteLimits.save(access, dto);
   }
 
   /** Son dört haftada hep aynı gün atılan ürünler. */

@@ -914,7 +914,7 @@ export class DrawerService {
     await log(tx, ctx, d.sessions.at(-1)!, 'Z', saved.z.total, count.note ?? undefined, saved.z.id, { diff: count.diff, manual: control.manual, job: job?.id, ...(offline.queues.length ? { offlineQueue: offline.queues } : {}), offline: offline.payments,
       ...(control.open.length ? { carriedTickets: control.open.map(t => t.id) } : {}) });
     if ((await mainTill(tx, scope(ctx))).resetStock) {
-      await removeStockOuts(tx, { branchId, OR: [{ remaining: null }, { remaining: 0, remainingMilli: 0 }] });
+      await removeStockOuts(tx, ctx.accountId, { branchId, OR: [{ remaining: null }, { remaining: 0, remainingMilli: 0 }] }, 'day_end', ctx.staffName);
     }
     return { ...saved, system, ...count, job, dayEnded: true as const, part: d.earlier.part, ...lines, carriedTickets: control.open.length, paymentBreakdown: stats.paymentBreakdown };
   }

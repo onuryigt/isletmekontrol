@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
+import { ApplyLevelAdviceDto, BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
 import { StockBranchLevelsService } from './stock-branch-levels.service';
 import { ExportFile } from './stock-products.service';
 import { requestLanguage } from '../i18n/language';
@@ -63,6 +63,19 @@ export class StockBranchLevelsController {
   @Get('levels/critical')
   critical(@CurrentAccess() access: Access, @Query() q: CriticalQueryDto) {
     return this.levels.critical(access, q);
+  }
+
+  /** Kullanıma ve malın geliş süresine göre az, çok ya da hiç yazılmamış kritik seviyeler. */
+  @Get('levels/advice')
+  advice(@CurrentAccess() access: Access, @Query() q: CriticalQueryDto) {
+    return this.levels.advice(access, q);
+  }
+
+  /** Seçilen önerileri şubeye (tek şubeli işletmede ürün kartına) yazar. */
+  @Put('levels/advice')
+  @RequirePermission('STOCK_MANAGE')
+  applyAdvice(@CurrentAccess() access: Access, @Body() dto: ApplyLevelAdviceDto) {
+    return this.levels.applyAdvice(access, dto);
   }
 
   @Get('levels/critical/export')

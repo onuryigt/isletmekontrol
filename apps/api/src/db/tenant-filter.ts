@@ -561,6 +561,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   LedgerExpectedInvoice: 'accountId',
   ExpenseBudget: 'accountId',
   BranchLaborTarget: 'accountId',
+  BranchWasteLimit: 'accountId',
   // Üstünlük turu (stok)
   SupplierScoreAlert: 'accountId',
   // u-merkez

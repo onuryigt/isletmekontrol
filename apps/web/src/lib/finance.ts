@@ -873,6 +873,7 @@ export const CLOSING_READERS = ['CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'FINANCE
 export const FINANCE_INVALIDATE = [
   'finance-expenses',
   'finance-expense-budgets',
+  'finance-double-expenses',
   'finance-closings',
   'finance-closing-form',
   'finance-recurring',
@@ -917,6 +918,17 @@ export interface BranchBudgets {
   items: ExpenseBudget[];
 }
 export const useExpenseBudgets = (branchId: string) => useFinanceQuery<{ branches: BranchBudgets[] }>('finance-expense-budgets', `/finance/expense-budgets${financeQs({ branchId })}`);
+
+/** İki kez yazılmış olabilecek gider: docs/sozlesme/cift-gider.md */
+export interface DoubleExpense {
+  branchId: string;
+  branchName: string;
+  currency: string;
+  amount: number;
+  canManage: boolean;
+  expenses: { id: string; day: string; categoryName: string; supplierName: string | null; description: string | null; source: string; sourceLabel: string; invoiceId: string | null; createdByName: string; createdAt: string; canRemove: boolean }[];
+}
+export const useDoubleExpenses = (branchId: string) => useFinanceQuery<{ items: DoubleExpense[] }>('finance-double-expenses', `/finance/expenses/doubles${financeQs({ branchId })}`);
 
 export const useFinanceMeta = () => useFinanceQuery<FinanceMeta>('finance-meta', '/finance/meta');
 export const useFinanceBranches = (enabled = true) =>

@@ -942,6 +942,12 @@ const sozluk: Record<string, string> = {
   "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "Das Kostenziel legt fest, wer Löhne und Umsatz sehen darf.",
   "Hedef 1 ile 99 arasında tam sayı olmalı.": "Das Ziel muss eine ganze Zahl von 1 bis 99 sein.",
   "Şubenin personel maliyeti hedefi değişti": "Personalkostenziel der Filiale geändert",
+  "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "Die Schwundgrenze legt fest, wer den Bestand verwaltet und den Umsatz sehen darf.",
+  "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "Die Schwundgrenze muss zwischen 0,1 und 50 liegen, mit höchstens einer Nachkommastelle.",
+  "Şubenin zayi sınırı değişti": "Schwundgrenze der Filiale geändert",
+  "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "Eine dieser Ausgaben wurde geändert oder bereits entschieden. Die Liste wurde aktualisiert, bitte erneut prüfen.",
+  "Benzer iki gider için \"ikisi de doğru\" denildi": "Zwei ähnliche Ausgaben wurden als beide richtig markiert",
+  "{ad}: kritik seviye siz bakarken değişti. Liste yenilendi, yeniden bakın.": "{ad}: Der Mindestbestand wurde geändert, während Sie ihn angesehen haben. Die Liste wurde aktualisiert, bitte prüfen Sie erneut.",
 };
 
 export default sozluk;

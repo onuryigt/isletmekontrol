@@ -12,6 +12,7 @@ import { fmtMoney } from '../../../lib/format';
 import { productPath, showQty, stockQs } from '../../../lib/stock';
 import { ExportButtons, Money, numCell } from './common';
 import { type CriticalFilter, useCrossBranchCritical } from './levels2';
+import { LevelAdvice } from './LevelAdvice';
 import { EmptyCritical, missingNote } from './criticalCoverage';
 import { t } from '../../../i18n';
 
@@ -30,6 +31,7 @@ export function CrossBranchCriticalView({ filter, filtered }: { filter: Critical
         <StatTile label={t('Şube')} value={data.total.branchCount} />
         <StatTile label={t('Tahmini sipariş tutarı')} value={fmtMoney(data.total.suggestionValue)} note={data.total.unpricedCount > 0 ? t('{unpricedCount} satırın alış fiyatı yok', { unpricedCount: data.total.unpricedCount }) : t('Son alış fiyatıyla')} />
       </Box>
+      <LevelAdvice filter={filter} />
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
         <Typography variant="body2" color="text.secondary">
           {t('En çok açığı olan üstte. Öneri azami seviyeye (azami yoksa kritik seviyeye) tamamlar.')}
