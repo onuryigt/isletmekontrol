@@ -24,6 +24,7 @@ import { tmsg } from '../../i18n/msg';
 import { actorName } from '../../stock/stock-common';
 import { lockItems } from '../price-writer';
 import { lockVersions } from '../price-versions.service';
+import { removeStockOuts } from '../stock-out-locks';
 
 export type BatchSource = 'AI' | 'SAMPLE' | 'EXCEL' | 'TABLES';
 export type KeptReason = 'OPEN_TICKET' | 'USED' | 'RECIPE' | 'IN_SET' | 'LINKED' | 'EDITED';
@@ -244,7 +245,7 @@ export async function reviveItems(tx: Tx, access: Access, businessId: string, it
   await tx.posItemSuggestion.deleteMany({ where: { OR: [{ itemId }, { suggestedItemId: itemId }] } });
   await tx.posDailyLimit.deleteMany({ where: { itemId } });
   await tx.posStationRoute.deleteMany({ where: { menuItemId: itemId } });
-  await tx.posStockOut.deleteMany({ where: { menuItemId: itemId } });
+  await removeStockOuts(tx, accountId, { menuItemId: itemId }, 'catalog');
   await tx.posChannelPrice.deleteMany({ where: { accountId, target: { in: ids.map((id) => `item:${id}`) } } });
   await tx.posPriceListPrice.deleteMany({ where: { accountId, target: { in: ids.map((id) => `item:${id}`) } } });
   const json = (v: unknown) => (v === Prisma.DbNull ? null : (v ?? null));

@@ -50,6 +50,7 @@ import { searchKey } from '../../pos/ui';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
 import { categoryPath } from '../../../lib/menuTree';
 import { t as translate, tx } from '../../../i18n';
+import { LostSales } from './LostSales';
 import { mark, richText } from './richText';
 
 export interface BranchStockOut {
@@ -198,6 +199,7 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
 
   return (
     <>
+      <LostSales branchId={branchId} />
       <Tabs data-tour="menu-tukenen-tur" value={tab} onChange={(_, v) => setTab(v)} aria-label={translate('Tür')} sx={{ mb: 1.5 }}>
         <Tab value="ITEM" label={(itemOut ? translate('Ürünler ({n} kapalı)', { n: itemOut }) : translate('Ürünler'))} />
         <Tab value="OPTION" label={(optionOut ? translate('Seçenekler ({n} kapalı)', { n: optionOut }) : translate('Seçenekler'))} />

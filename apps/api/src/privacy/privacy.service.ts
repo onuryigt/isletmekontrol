@@ -463,6 +463,7 @@ export class PrivacyService {
       const quickShifts = await tx.quickShift.findMany({ orderBy: { createdAt: 'asc' } });
       const staffingRules = await tx.staffingRule.findMany({ orderBy: { createdAt: 'asc' } });
       const laborTargets = await tx.branchLaborTarget.findMany({ orderBy: { branchId: 'asc' } });
+      const wasteLimits = await tx.branchWasteLimit.findMany({ orderBy: { branchId: 'asc' } });
       const planningRules = await tx.planningRule.findMany({ orderBy: { createdAt: 'asc' } });
       const breakAllowances = await tx.breakAllowance.findMany({ orderBy: { createdAt: 'asc' } });
       const attendancePolicies = await tx.attendancePolicy.findMany({ orderBy: { createdAt: 'asc' } });
@@ -574,6 +575,7 @@ export class PrivacyService {
         quickShifts,
         staffingRules,
         laborTargets,
+        wasteLimits,
         planningRules,
         breakAllowances,
         attendancePolicies,
