@@ -12,7 +12,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorAlert, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile } from '../../../components/ui';
-import { fmtDate, fmtMoney, fmtSignedPct } from '../../../lib/format';
+import { fmtDate, fmtMoney, fmtSignedPct, fmtPct } from '../../../lib/format';
 import { saveBlob } from '../../../lib/download';
 import { type DailyCurrencyTotal, type DailyPeriod, type DailyRow, franchiseDailyPath, useFranchiseDaily } from '../../../lib/franchiseOffice';
 import { useSession } from '../../../lib/session';
@@ -105,7 +105,7 @@ export function FranchiseDailyPage() {
   const rows = (r?.rows ?? []).flatMap((row) =>
     row.currencyTotals?.length ? row.currencyTotals.map((part, index) => ({ ...row, ...part, alerts: index === 0 ? row.alerts : [] })) : [row],
   );
-  const share = (x: DailyRow) => x.currencyTotals?.length || x.currency === null ? '—' : `%${x.share.toLocaleString(currentLocale())}`;
+  const share = (x: DailyRow) => x.currencyTotals?.length || x.currency === null ? '—' : fmtPct(x.share, 2);
   const branch = (x: DailyRow) => mixed || x.currencyTotals?.length ? `${x.branch} · ${x.currency ?? '—'}` : `${x.rank}. ${x.branch}`;
   return (
     <>

@@ -47,7 +47,7 @@ it('mal kabulde düğmeye basınca etkisini yazar; fiyat değişince yeniden sor
   expect(box.getByText('1 ürün bu fiyatla zararına satılır.')).toBeInTheDocument();
   expect(box.getByText('Un: bu tedarikçinin fiyat listesinde ₺55,00/kg yazıyor.')).toBeInTheDocument();
   expect(box.getByText('Un: Metro listesinde ₺45,00/kg yazıyor.')).toBeInTheDocument();
-  expect(box.getByText(/Simit: maliyeti ₺8,00 yerine ₺12,00\. Adette ₺4,00 az kâr, marj %20 yerine %-20\. 30 günde 30 adet satıldı\./)).toBeInTheDocument();
+  expect(box.getByText(/Simit: maliyeti ₺8,00 yerine ₺12,00\. Adette ₺4,00 az kâr, marj %20 yerine -%20\. 30 günde 30 adet satıldı\./)).toBeInTheDocument();
   expect(box.getByText(/Poğaça: .*fazla kâr.* Son 30 günde satılmadı\./)).toBeInTheDocument();
   expect(box.getByText('1 ürünün maliyeti, satış fiyatı ya da KDV oranı eksik, hesaplanamadı.')).toBeInTheDocument();
   expect(asked(api).at(-1)!.body).toMatchObject({ businessId: BUSINESS_ID, supplierName: 'Bereket', lines: [{ productId: 'p-un', unitId: 'u-kg', unitPrice: 6000 }] });

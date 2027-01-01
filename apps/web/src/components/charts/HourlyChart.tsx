@@ -111,11 +111,11 @@ export function HourlyChart({
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2} sx={{ mb: 1 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" columnGap={2} rowGap={0.5} sx={{ mb: 1 }}>
         <Typography id={titleId} component="h3" sx={{ fontSize: 13, fontWeight: 600 }}>
           {t('Saatlere göre ciro')}
         </Typography>
-        <Stack direction="row" spacing={2} alignItems="center" sx={{ fontSize: 12, color: 'text.secondary' }} aria-label={t('Gösterim')}>
+        <Stack direction="row" useFlexGap flexWrap="wrap" columnGap={2} alignItems="center" sx={{ fontSize: 12, color: 'text.secondary' }} aria-label={t('Gösterim')}>
           <Stack direction="row" spacing={0.75} alignItems="center">
             <Box component="span" sx={{ width: 10, height: 10, borderRadius: '3px', bgcolor: ds.series1 }} />
             <span>{dayLabel}</span>

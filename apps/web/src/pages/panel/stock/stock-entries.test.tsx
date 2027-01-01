@@ -230,6 +230,10 @@ describe('stok girişi', () => {
     expect(initialWarehouse(scope, '')).toBe(WH_MAIN);
     expect(initialWarehouse({ ...scope, branchId: '' }, '')).toBe('');
     expect(initialWarehouse({ ...scope, branchId: '' }, 'outside')).toBe('outside');
+    // Tek şubesi olan kişide şube seçilmemiş olsa da satış deposu hazır gelir.
+    const own = scope.warehouses.filter((w) => w.branchId === scope.branchId);
+    expect(own.length).toBeGreaterThan(1);
+    expect(initialWarehouse({ warehouses: own, branchId: '' }, '')).toBe(WH_MAIN);
   });
 
   it('barkod okuyucu ürünü seçer ve yeni satır açar; bilinmeyen barkod uyarır', async () => {

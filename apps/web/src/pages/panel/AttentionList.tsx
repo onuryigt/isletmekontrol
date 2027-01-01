@@ -3,12 +3,14 @@
  * önce kritikler. Ne görüneceğini sunucu yetkiye göre süzer; liste boşsa
  * sakin bir "her şey yolunda" satırı görünür.
  */
-import { Box, Divider, Link, Stack, Typography } from '@mui/material';
+import { Box, Button, Divider, Link, Stack, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ApiError } from '../../api/client';
 import type { TodayOverview } from '../../api/types';
+import { useNarrowScreen } from '../../components/ResponsiveTable';
 import { SectionCard, StatusBadge } from '../../components/ui';
 import { AttentionDetails } from './AttentionDetails';
 import { SEVERITY_LABEL, SEVERITY_STATUS, attentionText } from '../../lib/attention';
@@ -49,9 +51,16 @@ export function useToday(branchId = '') {
   });
 }
 
+/** Katlı listede görünen satır; kalanı "Hepsini göster" ile açılır. */
+const ROWS = 8;
+const PHONE_ROWS = 5;
+
 export function AttentionList({ today, failed, showBranch }: { today: TodayOverview | undefined; failed: boolean; showBranch: boolean }) {
-  const items = today?.attention.items ?? [];
-  const more = (today?.attention.total ?? 0) - items.length;
+  const [all, setAll] = useState(false);
+  const limit = useNarrowScreen() ? PHONE_ROWS : ROWS;
+  const sent = today?.attention.items ?? [];
+  const items = all ? sent : sent.slice(0, limit);
+  const more = (today?.attention.total ?? 0) - sent.length;
   return (
     <SectionCard title={translate('Dikkat isteyenler')} subtitle={items.length ? translate('Önce kritik olanlar') : undefined}>
       {failed ? (
@@ -76,8 +85,9 @@ export function AttentionList({ today, failed, showBranch }: { today: TodayOverv
             return (
               <Box component="li" key={item.id} data-kind={item.kind}>
                 {i > 0 && <Divider sx={{ my: 1.25 }} />}
-                <Stack direction="row" spacing={1.25} alignItems="flex-start">
-                  <Box sx={{ pt: 0.25, flexShrink: 0 }}>
+                {/* Telefonda önem rozeti sağ üstte durur; metin bütün genişliği kullanır. */}
+                <Box sx={{ display: { xs: 'flow-root', sm: 'flex' }, gap: 1.25, alignItems: 'flex-start' }}>
+                  <Box sx={{ pt: 0.25, flexShrink: 0, float: { xs: 'inline-end', sm: 'none' }, marginInlineStart: { xs: 1, sm: 0 } }}>
                     <StatusBadge status={SEVERITY_STATUS[item.severity]} label={translate(SEVERITY_LABEL[item.severity])} />
                   </Box>
                   <Box sx={{ minWidth: 0 }}>
@@ -87,18 +97,23 @@ export function AttentionList({ today, failed, showBranch }: { today: TodayOverv
                     <Typography variant="body2" sx={{ lineHeight: 1.45 }}>
                       {t.text}
                     </Typography>
-                    <Link component={RouterLink} to={item.link} variant="body2" sx={{ fontWeight: 500 }}>
+                    <Link component={RouterLink} to={item.link} variant="body2" sx={{ fontWeight: 500, marginInlineEnd: 2, display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, md: 0 } }}>
                       {t.action}
                     </Link>
                     <AttentionDetails item={item} />
                   </Box>
-                </Stack>
+                </Box>
               </Box>
             );
           })}
         </Box>
       )}
-      {more > 0 && (
+      {sent.length > limit && (
+        <Button size="small" aria-expanded={all} onClick={() => setAll((v) => !v)} sx={{ mt: 1, ml: -1, minHeight: { xs: 44, md: 32 } }}>
+          {all ? translate('Daha az göster') : translate('Hepsini göster ({n})', { n: sent.length })}
+        </Button>
+      )}
+      {more > 0 && (all || sent.length <= limit) && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5, mb: 0 }}>
           {translate('{n} kayıt daha var; en önemlileri gösteriliyor.', { n: more })}
         </Typography>

@@ -15,6 +15,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { TeamBreak, TeamDay, TeamShift, TeamShiftState, TeamTasks, TeamUnplanned } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
+import { useNarrowScreen } from '../../components/ResponsiveTable';
 import { Meter, SectionCard, type Status, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { fmtDuration, minutesBetween, timeOf } from '../../lib/format';
@@ -104,7 +105,7 @@ function PersonRow({ name, sub, right, badge }: { name: string; sub: string; rig
         <Typography sx={{ fontSize: 14, fontWeight: 500 }} noWrap>
           {name}
         </Typography>
-        <Typography sx={{ fontSize: 12, color: 'text.secondary' }} noWrap>
+        <Typography sx={{ fontSize: 12, color: 'text.secondary', whiteSpace: { sm: 'nowrap' }, overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {sub}
         </Typography>
       </Box>
@@ -166,6 +167,7 @@ export function teamSummary(t: TeamDay): string {
 }
 
 const ROW_LIMIT = 8;
+const PHONE_ROW_LIMIT = 5;
 
 export function TeamCard({ team, multiBranch }: { team: TeamDay; multiBranch: boolean }) {
   const { data: access } = useAccess();
@@ -175,7 +177,8 @@ export function TeamCard({ team, multiBranch }: { team: TeamDay; multiBranch: bo
   const sorted = useMemo(() => sortShifts(shifts), [shifts]);
   const f = FILTERS.find((x) => x.key === filter)!;
   const visible = sorted.filter(f.match);
-  const rows = all ? visible : visible.slice(0, ROW_LIMIT);
+  const limit = useNarrowScreen() ? PHONE_ROW_LIMIT : ROW_LIMIT;
+  const rows = all ? visible : visible.slice(0, limit);
   const unplanned = team.unplanned ?? [];
   const counts = FILTERS.map((x) => ({ ...x, n: shifts.filter(x.match).length }));
   return (
@@ -228,9 +231,9 @@ export function TeamCard({ team, multiBranch }: { team: TeamDay; multiBranch: bo
               <ShiftRow key={s.id} s={s} showBranch={multiBranch} statusKnown={team.statusKnown} />
             ))}
           </Box>
-          {visible.length > ROW_LIMIT && (
+          {visible.length > limit && (
             <Button size="small" onClick={() => setAll((v) => !v)} sx={{ mt: 0.5 }}>
-              {all ? translate('Daha az göster') : translate('{n} kişi daha', { n: visible.length - ROW_LIMIT })}
+              {all ? translate('Daha az göster') : translate('{n} kişi daha', { n: visible.length - limit })}
             </Button>
           )}
           {unplanned.length > 0 && filter === 'all' && (

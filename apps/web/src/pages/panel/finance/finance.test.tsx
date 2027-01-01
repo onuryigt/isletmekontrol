@@ -25,6 +25,7 @@ import { fmtMoney } from '../../../lib/format';
 import { isManager } from '../../../lib/permissions';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
+import { telefonGenisligi } from '../../../test/telefon';
 import { visibleCards } from '../../staff/StaffHome';
 import { navFor } from '../PanelLayout';
 import { businessOf } from './ExpensesPage';
@@ -274,6 +275,17 @@ describe('kasa kapanışı ekranı', () => {
     expect(dialog.getByRole('button',{name:'Formu aç'})).toBeEnabled();
   });
 
+  describe('telefonda', () => {
+    telefonGenisligi();
+
+    it('kartta sayılan nakit ve beyan toplamı adıyla görünür', async () => {
+      renderApp('/panel/finans/kasa-kapanisi', { ...signedIn, routes: { ...baseRoutes(submitterAccess()), 'GET /finance/closings': closingList(submitterPerms, false) } });
+      const list = await screen.findByRole('list', { name: 'Kasa kapanışları' });
+      expect(within(list).getAllByText('Sayılan nakit').length).toBeGreaterThan(0);
+      expect(within(list).getAllByText('Beyan toplamı').length).toBeGreaterThan(0);
+    });
+  });
+
   it('kapanışı giren kişi sistem tutarını görmeden sayar; uyarıyı onaylayıp gönderir', async () => {
     const user = userEvent.setup();
     let puts = 0;
@@ -306,7 +318,8 @@ describe('kasa kapanışı ekranı', () => {
     expect(within(dialog).getByText('Ekmek')).toBeInTheDocument();
 
     expect(within(dialog).queryByLabelText('500 TL adedi')).toBeNull();
-    await user.type(within(dialog).getByLabelText('200 TL adedi'), '5');
+    await user.type(within(dialog).getByLabelText('200 TL adedi'), '5{Enter}');
+    expect(within(dialog).getByLabelText('100 TL adedi')).toHaveFocus();
     await user.click(within(dialog).getByRole('button', { name: 'Toplam tutar' }));
     expect(within(dialog).getByLabelText('Sayılan nakit')).toHaveValue('1000');
     await user.click(within(dialog).getByRole('button', { name: 'Banknot dökümü' }));

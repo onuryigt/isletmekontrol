@@ -9,8 +9,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { currentLocale, t } from '../../../i18n';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { t } from '../../../i18n';
+import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { PRICE_VERSIONS_INVALIDATE, priceVersionPath } from '../../../lib/posPriceVersions';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, fmtUnitCost, productPath } from '../../../lib/stock';
@@ -19,7 +19,7 @@ import { useUrlParam } from './common';
 
 const PICK = { width: { xs: '100%', sm: 220 }, '& .MuiSelect-select.MuiSelect-select': { minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center' } };
 const DAYS = ['7', '30', '90', '180'];
-const pct = (v: number) => `%${v.toLocaleString(currentLocale())}`;
+const pct = (v: number) => fmtPct(v, 2);
 const perUnit = (kurus: number, unit: string) => `${fmtUnitCost(kurus)}/${unit}`;
 /** Taslağa yazılabilen satır: kasada karşılığı var ve önerilen fiyat bugünkünden yüksek. */
 const ready = (r: PriceRiseRow) => !!r.itemId && r.suggestedPrice > r.priceNow;

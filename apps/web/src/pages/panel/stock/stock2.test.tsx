@@ -449,6 +449,41 @@ describe('envanter sayımı', () => {
     expect(api.find('POST', entriesPath).map(r => r.body.entries[0].quantity)).toEqual([1.5]);
   });
 
+  it('Enter sıradaki ürüne geçer; son kutu yazılırken gönder basılabilir ve önce kaydeder', async () => {
+    const first = gate({ saved: 1 });
+    first.open();
+    const api = rapidCount(first);
+    const user = userEvent.setup({ delay: null });
+    await screen.findByRole('table', { name: 'Sayım satırları' });
+    await user.click(qtyField(4));
+    await user.keyboard('3{Enter}');
+    expect(qtyField(5)).toHaveFocus();
+    await waitFor(() => expect(api.find('POST', entriesPath)).toHaveLength(1));
+    await waitFor(() => expect(submitCount()).toBeEnabled());
+    await user.keyboard('7');
+    expect(submitCount()).toBeEnabled();
+    await user.click(submitCount());
+    expect(await screen.findByRole('dialog', { name: 'Onaya gönder' })).toBeInTheDocument();
+    await waitFor(() => expect(api.find('POST', entriesPath).at(-1)!.body.entries[0]).toMatchObject({ productId: 'p5', quantity: 7 }));
+  });
+
+  it('sayılmayanlar tek kutuyla süzülür; telefonda sayı ve gönder düğmesi altta durur', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...original(query), matches: query.includes('max-width') })) as typeof window.matchMedia;
+    try {
+      const lines = [line({ productId: 'a', productName: 'Süt', countedQuantity: 2 }), line({ id: 'x', productId: 'b', productName: 'Un' })];
+      renderApp('/panel/stok/sayim/c-1', { ...signedIn, routes: { ...baseRoutes(countOnlyAccess()), 'GET /stock/counts/c-1': detail({ lines, total: { ...detail().total, lineCount: 2, countedCount: 1 } }) } });
+      fireEvent.click(await screen.findByLabelText('Yalnızca sayılmayanlar (1)'));
+      expect(screen.queryByRole('listitem', { name: 'Süt' })).toBeNull();
+      expect(screen.getByRole('listitem', { name: 'Un' })).toBeInTheDocument();
+      const bar = within(screen.getByRole('group', { name: 'Sayımı bitir' }));
+      expect(bar.getByText('1 / 2 sayıldı')).toBeInTheDocument();
+      expect(bar.getByRole('button', { name: 'Onaya gönder' })).toBeEnabled();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it('açılamayan sayımda neden yazar ve sayım listesine döner', async () => {
     renderApp('/panel/stok/sayim/c-1', { ...signedIn, routes: { ...baseRoutes(countOnlyAccess()), 'GET /stock/counts/c-1': () => reply(404, { message: 'Sayım bulunamadı.' }) } });
     expect(await screen.findByText('Sayım bulunamadı.')).toBeInTheDocument();
@@ -529,6 +564,24 @@ describe('envanter sayımı', () => {
     const confirm = await screen.findByRole('dialog', { name: 'Onaya gönder' });
     await user.click(within(confirm).getByRole('button', { name: 'Onaya gönder' }));
     await waitFor(() => expect(api.find('POST', '/stock/counts/c-1/submit')).toHaveLength(1));
+  });
+
+  it('son miktar kaydedilemezse onay penceresi nedeni söyler', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp('/panel/stok/sayim/c-1', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(countOnlyAccess()),
+        'GET /stock/counts/c-1': detail(),
+        'POST /stock/counts/c-1/entries': () => reply(409, { statusCode: 409, message: 'Sayım başka biri tarafından kapatıldı.' }),
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Sayım satırları' });
+    await user.type(within(table).getByLabelText('Süt: sayılan miktar (adet)'), '12');
+    await user.click(screen.getByRole('button', { name: 'Onaya gönder' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Onaya gönder' });
+    expect(await within(confirm).findByText('Sayım başka biri tarafından kapatıldı.')).toBeInTheDocument();
+    expect(api.find('POST', '/stock/counts/c-1/submit')).toHaveLength(0);
   });
 
   const move = (over: Record<string, unknown> = {}) => ({ id: 'm1', type: 'PURCHASE', typeLabel: 'Alış girişi', quantity: 3, businessDate: '2026-12-10', createdAt: '2026-12-14T09:00:00Z', createdByName: 'Ece', ...over });

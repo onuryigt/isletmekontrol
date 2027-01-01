@@ -1,6 +1,7 @@
 import { Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, ThemeProvider } from '@mui/material';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { makeTheme } from '../../theme';
@@ -46,6 +47,27 @@ const page = (n = 2) => (
 const box = () => screen.getByRole('table').parentElement!;
 
 describe('telefonda karta dönen tablo', () => {
+  it('dört ve daha çok kısa değerli satır sıkışır; düğmeli, uzun ve boş hücre tek başına kalır', () => {
+    const row = (name: string, cells: ReactNode[]) => <TableRow><TableCell>{name}</TableCell>{cells.map((c, i) => <TableCell key={i}>{c}</TableCell>)}</TableRow>;
+    render(
+      <ThemeProvider theme={makeTheme('light')}>
+        <StackedTable>
+          <Table>
+            <TableHead>{row('Kişi', ['Gün', 'Net', 'Plan', 'Fark', 'Not', 'İşlem', 'Mola'])}</TableHead>
+            <TableBody>
+              {row('Ayşe', ['19', '138 sa', '176 sa', '-37 sa', 'Hafta sonu çalışmadı, izinliydi', <button key="b">Aç</button>, '–'])}
+              {row('Berk', ['20', '155 sa', '177 sa', '–', '–', '–', '–'])}
+            </TableBody>
+          </Table>
+        </StackedTable>
+      </ThemeProvider>,
+    );
+    const ayse = screen.getByText('Ayşe').closest('tr')!;
+    expect(ayse).toHaveAttribute('data-sik');
+    expect([...ayse.cells].filter((c) => c.hasAttribute('data-kisa')).map((c) => c.textContent)).toEqual(['19', '138 sa', '176 sa', '-37 sa']);
+    expect(screen.getByText('Berk').closest('tr')).not.toHaveAttribute('data-sik');
+  });
+
   it('sığmayan tabloda her hücre kendi başlığını taşır; ad, grup satırı ve düğme başlıksızdır', () => {
     render(page());
     expect(box()).toHaveAttribute('data-telefon', 'kart');

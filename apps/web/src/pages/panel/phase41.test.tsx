@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { ApprovalItem, ApprovalSummary, AttendancePolicy, BreakAllowanceList, BreakRule, OvertimeList, OvertimeRow } from '../../api/phase41';
 import { ACCOUNT_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
+import { telefonGenisligi } from '../../test/telefon';
 import { approvalWhen, spanText } from './ApprovalsPage';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -173,6 +174,23 @@ describe('onay kutusu', () => {
     const nav = await screen.findByRole('navigation', { name: 'Ana menü' });
     expect(within(nav).getByText('Onay kutusu')).toBeInTheDocument();
     expect(within(nav).getByLabelText('4 onay bekliyor')).toBeInTheDocument();
+  });
+
+  describe('telefonda', () => {
+    telefonGenisligi();
+
+    it('talepler kart olur; toplu düğmeler ancak seçim yapılınca görünür', async () => {
+      renderApp('/panel/onaylar?sekme=izin', { ...signedIn, routes: routes() });
+      const list = await screen.findByRole('list', { name: 'Onay bekleyen talepler' });
+      const card = within(list).getAllByRole('listitem').find((x) => x.textContent!.includes('Ali Demir'))!;
+      expect(card).toHaveTextContent('20 Ara 2026 – 22 Ara 2026 · 3 gün');
+      expect(card).toHaveTextContent('Bu günlerde 2 planlı vardiyası var.');
+      expect(screen.queryByRole('button', { name: 'Seçilenleri onayla' })).toBeNull();
+      await userEvent.click(within(card).getByRole('checkbox', { name: 'Ali Demir talebini seç' }));
+      expect(screen.getByRole('button', { name: 'Seçilenleri onayla' })).toBeEnabled();
+      await userEvent.click(within(card).getByRole('button', { name: 'Ali Demir: onayla' }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
   });
 
   it('fazla mesaiyi düzelterek onaylarken not ister; karar onay kutusu ucuna gider', async () => {

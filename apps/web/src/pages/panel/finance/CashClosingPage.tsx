@@ -24,6 +24,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StackedTable } from '../../../components/table/StackedTable';
 import { BranchTextField } from '../../../components/BranchTextField';
 import { useState } from 'react';
@@ -169,6 +170,32 @@ export function CashClosingPage() {
           {data.items.length === 0 ? (
             <EmptyState title={t('Bu aralıkta gösterilecek gün yok')} text={t('Tarih aralığını ya da durum süzgecini değiştirin.')} />
           ) : (
+            <ResponsiveTable
+              label={t('Kasa kapanışları')}
+              rows={data.items}
+              rowKey={(r) => `${r.branchId}|${r.businessDate}`}
+              card={(r) => ({
+                label: t('{branchName} {tarih} kapanışı', { branchName: r.branchName, tarih: fmtDate(r.businessDate) }),
+                title: r.branchName,
+                subtitle: [fmtDate(r.businessDate), r.enteredByName].filter(Boolean).join(' · '),
+                amount: r.declaredTotal !== null ? fmtMoney(r.declaredTotal) : undefined,
+                amountLabel: t('Beyan toplamı'),
+                badge: (
+                  <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap">
+                    <StatusBadge status={r.missing ? 'critical' : CLOSING_STATUS_BADGE[r.status]} label={statusLabel(r)} />
+                    {seesSystem && r.verdict && r.verdict !== 'NO_SYSTEM' && <StatusBadge status={VERDICT_BADGE[r.verdict]} label={r.verdict === 'OK' ? t('Fark yok') : diffLabel(r.totalDiff, fmtMoney)} />}
+                  </Stack>
+                ),
+                fields: [
+                  r.countedCash !== null && { label: t('Sayılan nakit'), value: fmtMoney(r.countedCash) },
+                  seesSystem && r.systemTotal !== null && { label: t('Sistem'), value: fmtMoney(r.systemTotal) },
+                  !!r.undeclaredTotal && { label: t('Beyanın sayılmayan kısmı'), value: fmtMoney(r.undeclaredTotal) },
+                  seesSystem && !!r.carriedCollections?.total && { label: t('Günler arası adisyon tahsilatı'), value: fmtMoney(r.carriedCollections.total) },
+                  seesSystem && !!r.openingDifferences?.length && { label: t('Açılış farkı'), value: r.openingDifferences.map((x) => fmtMoney(x.openingDifference)).join(' · ') },
+                ],
+                onOpen: r.closingId || canSubmitIn.has(r.branchId) ? () => setOpen({ branchId: r.branchId, day: r.businessDate }) : undefined,
+              })}
+            >
             <StackedTable component={Card}>
               <Table data-tour="muh-kasa-tablo" size="small" aria-label={t('Kasa kapanışları')}>
                 <TableHead>
@@ -246,6 +273,7 @@ export function CashClosingPage() {
                 </TableBody>
               </Table>
             </StackedTable>
+            </ResponsiveTable>
           )}
         </>
       )}

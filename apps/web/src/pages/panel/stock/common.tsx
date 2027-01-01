@@ -160,7 +160,8 @@ export function initialWarehouse(scope: Pick<StockScope, 'warehouses' | 'branchI
   const candidates = scope.warehouses.filter(w => !w.archived && (!scope.branchId || w.branchId === scope.branchId));
   if (selected) return candidates.find(w => w.id === selected)?.id ?? '';
   if (candidates.length === 1) return candidates[0].id;
-  if (!scope.branchId) return '';
+  // Depoların hepsi tek şubedeyse şube seçilmiş sayılır.
+  if (!scope.branchId && new Set(candidates.map(w => w.branchId)).size !== 1) return '';
   const sales = candidates.filter(w => w.isSales);
   return sales.length === 1 ? sales[0].id : '';
 }

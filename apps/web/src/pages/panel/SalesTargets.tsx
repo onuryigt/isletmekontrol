@@ -34,7 +34,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 
 import type { BranchSalesTarget, SalesAlertKind, SalesTargetStatus } from '../../api/types';
-import { fmtDateTime, fmtNumber } from '../../lib/format';
+import { fmtDateTime, fmtNumber, fmtPct } from '../../lib/format';
 import { ErrorAlert, Loading } from '../../components/common';
 import { fmtDate, fmtMoney } from '../../lib/format';
 import { useAccountMutation } from '../../lib/queries';
@@ -345,7 +345,7 @@ export function SalesTargets() {
                   <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                     {r.recent.map((x) => (
                       <Tooltip key={x.day} title={`${fmtDate(x.day)}: ${fmtMoney(x.net, r.currency)} / ${fmtMoney(x.target, r.currency)}`}>
-                        <Chip size="small" variant="outlined" color={STATUS[x.status].color} label={x.status === 'NO_DATA' ? translate(STATUS.NO_DATA.label) : `%${fmtNumber(x.achievement)}`} />
+                        <Chip size="small" variant="outlined" color={STATUS[x.status].color} label={x.status === 'NO_DATA' ? translate(STATUS.NO_DATA.label) : fmtPct(x.achievement, 2)} />
                       </Tooltip>
                     ))}
                     {!r.recent.length && '–'}

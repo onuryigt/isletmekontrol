@@ -22,7 +22,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import type { KioskDevice, KioskPairing, KioskStatus } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
-import { addDays, fmtDateTime, timeOf } from '../../lib/format';
+import { addDays, fmtDateTime, timeOf, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBusinesses, useKiosks } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -117,7 +117,7 @@ export function KiosksPage() {
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
               label={t('QR ile giriş')}
-              value={entries ? (total ? `%${Math.round((qr / total) * 100)}` : '—') : '—'}
+              value={entries ? (total ? fmtPct(Math.round((qr / total) * 100), 2) : '—') : '—'}
               note={entries ? (total ? t('son 7 günde {total} girişin {qr} tanesi', { total, qr }) : t('son 7 günde giriş yok')) : t('giriş kayıtları okunamadı')}
             />
           </Grid>
@@ -187,7 +187,7 @@ export function KiosksPage() {
           <SectionCard title={t('Girişler nasıl yapılıyor')} subtitle={t('Son 7 gün, şube şube')}>
             <SimpleTable head={[t('Şube'), 'QR', t('Uygulama'), t('Yönetici girdi'), t('QR payı')]} label={t('Giriş yolları')}>
               {entries.map((r) => (
-                <Row key={r.branchId} cells={[r.branchName, r.qr, r.app, r.manager, `%${r.qrPct}`]} />
+                <Row key={r.branchId} cells={[r.branchName, r.qr, r.app, r.manager, fmtPct(r.qrPct, 2)]} />
               ))}
             </SimpleTable>
           </SectionCard>

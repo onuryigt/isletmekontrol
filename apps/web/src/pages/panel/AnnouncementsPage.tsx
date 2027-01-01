@@ -42,7 +42,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { FilterRow, Meter, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
-import { addDays, dayKey, fmtDate, fmtDateTime } from '../../lib/format';
+import { addDays, dayKey, fmtDate, fmtDateTime, fmtPct } from '../../lib/format';
 import {
   type AnnouncementBucket,
   type AnnouncementDetail,
@@ -221,7 +221,7 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
             <StatTile label={translate('Ulaşılan kişi')} value={String(s.recipients)} note={translate('duyuru başına alıcıların toplamı')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('Okunma oranı')} value={`%${s.readPercent}`} note={<StatusBadge status={readStatus({ recipientCount: s.recipients, readPercent: s.readPercent })} label={s.readPercent >= 80 ? translate('İyi') : translate('Hatırlatma gerekebilir')} />} />
+            <StatTile label={translate('Okunma oranı')} value={fmtPct(s.readPercent, 2)} note={<StatusBadge status={readStatus({ recipientCount: s.recipients, readPercent: s.readPercent })} label={s.readPercent >= 80 ? translate('İyi') : translate('Hatırlatma gerekebilir')} />} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label={translate('Okunmamış')} value={String(s.unread)} note={translate('{SCHEDULED} zamanlanmış, {DRAFT} taslak', { SCHEDULED: data!.counts.SCHEDULED, DRAFT: data!.counts.DRAFT })} />
@@ -310,7 +310,7 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
                         <Box>
                           <Meter value={a.readCount} max={Math.max(a.recipientCount, 1)} label={translate('{title}: okunma oranı', { title: a.title })} />
                           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                            {a.readCount} / {a.recipientCount} · %{a.readPercent}
+                            {a.readCount} / {a.recipientCount} · {fmtPct(a.readPercent)}
                           </Typography>
                         </Box>
                       ) : (

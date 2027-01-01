@@ -10,7 +10,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatTile } from '../../../components/ui';
-import { fmtChange, fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtChange, fmtDate, fmtDateTime, fmtMoney, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, fmtUnitCost, type Product, useProductLookup } from '../../../lib/stock';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, type ProductCosts, useProductCosts, useProductInsights } from '../../../lib/stock2';
@@ -162,7 +162,7 @@ export function ProductCostTab({ product }: { product: Product }) {
                       {fmtQty(u.consumed)} {i.unit}
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
-                      {u.share === null ? '–' : `%${u.share}`}
+                      {u.share === null ? '–' : fmtPct(u.share, 2)}
                     </TableCell>
                   </TableRow>
                 ))}

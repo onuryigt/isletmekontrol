@@ -8,7 +8,7 @@ Sunucu hazır, ekran yapılmadı. Yazan uç yoktur, üçü de okur. Tutarlar kur
 
 **Yetenek bayrağı:** yanıtın kökündeki `attentionDetail`. Alan yoksa sunucu eskidir ve `detail` gönderilirse `400` döner; bu yüzden önce `detail` olmadan gelen yanıtta alanın var olduğuna bakılır. `detail` verilmezse `false` gelir, satırlar ve türler eskisi gibidir.
 
-`detail=true` iken:
+`detail=true` iken en çok 50 satır gelir (`detail` olmadan 8); panel kalanını "Hepsini göster" ile açar. Ayrıca:
 
 | Tür | Ek alan | İzin (yönetici kapsamı) | Satır |
 |---|---|---|---|

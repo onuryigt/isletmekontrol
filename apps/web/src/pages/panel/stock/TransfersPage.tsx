@@ -47,7 +47,7 @@ import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDateTime } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtPct } from '../../../lib/format';
 import { saveBlob } from '../../../lib/download';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -531,7 +531,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                         {fmtEntryPrice(l)}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
-                        {l.discountBp ? `%${fmtQty(l.discountBp / 100)}` : '–'}
+                        {l.discountBp ? fmtPct(l.discountBp / 100, 2) : '–'}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         <Money v={l.lineTotal} />

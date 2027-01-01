@@ -49,7 +49,7 @@ import {
   useBonusShares,
   useTipPool,
 } from '../../lib/bonusShare';
-import { fmtDate, fmtNumber } from '../../lib/format';
+import { fmtDate, fmtNumber, fmtPct } from '../../lib/format';
 import { useBonusPlanList, useBranches, useBusinesses, useRoles } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { useUrlParam } from './stock/common';
@@ -444,7 +444,7 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
             title: l.personName,
             subtitle: l.roleName,
             amount: tl(l.amount),
-            amountLabel: `%${fmtNumber(l.share)}`,
+            amountLabel: fmtPct(l.share, 2),
             fields: [{ label: translate('Süre'), value: hoursOf(l.minutes) }, !!l.skippedReason && { label: translate('Not'), value: l.skippedReason }],
             select: draft ? { checked: !l.excluded, onChange: (v) => lines.mutate([{ membershipId: l.membershipId, excluded: !v }]), label: translate('{personName} paya girsin', { personName: l.personName }) } : undefined,
             actions:
@@ -478,10 +478,10 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
                     <TableCell align="right">{hoursOf(l.minutes)}</TableCell>
                     {s.method === 'MANUAL' && (
                       <TableCell align="right">
-                        {draft ? <PercentField line={l} disabled={lines.isPending} onSave={(p) => lines.mutate([{ membershipId: l.membershipId, manualPercent: p }])} /> : l.manualPercent !== null ? `%${l.manualPercent}` : '–'}
+                        {draft ? <PercentField line={l} disabled={lines.isPending} onSave={(p) => lines.mutate([{ membershipId: l.membershipId, manualPercent: p }])} /> : l.manualPercent !== null ? fmtPct(l.manualPercent, 3) : '–'}
                       </TableCell>
                     )}
-                    <TableCell align="right">%{fmtNumber(l.share)}</TableCell>
+                    <TableCell align="right">{fmtPct(l.share, 2)}</TableCell>
                     <TableCell align="right">{tl(l.amount)}</TableCell>
                     <TableCell>
                       <Typography variant="caption" color="text.secondary">

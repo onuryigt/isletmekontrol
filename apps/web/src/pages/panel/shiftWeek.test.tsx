@@ -7,6 +7,7 @@ import { addDays, dayKey, startOfWeek } from '../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
+import { telefonGenisligi } from '../../test/telefon';
 import { weekBalance } from '../../lib/shiftBalance';
 import { coverageRows, shiftsCsv } from './ShiftWeekInsights';
 
@@ -91,6 +92,31 @@ describe('vardiya planı: haftalık özet', () => {
     expect(within(plan).getByText('maliyet %133,3')).toBeInTheDocument();
     expect(api.find('GET', '/shifts/week-summary')[0].query.get('weekStart')).toBe(monday);
     expect(api.find('GET', '/shifts/week-summary')[0].query.get('branchId')).toBe(BRANCH_ID);
+  });
+
+  describe('telefonda', () => {
+    telefonGenisligi();
+
+    it('plan gün gün listelenir: çalışan önce gelir, gün değişir, vardiya eklenir; araçlar katlıdır', async () => {
+      renderApp('/panel/vardiya', { ...signedIn, routes: routes(summary()) });
+      const plan = within(await screen.findByRole('region', { name: 'Haftalık vardiya planı' }));
+      const days = plan.getByRole('group', { name: 'Gün' });
+      await userEvent.click(within(days).getAllByRole('button')[0]);
+      let people = within(plan.getByRole('list')).getAllByRole('listitem');
+      expect(people.map((x) => x.getAttribute('aria-label'))).toEqual(['Ayşe Yılmaz', 'Can Demir']);
+      expect(people[0]).toHaveTextContent('09:00–17:00');
+      expect(plan.getByText(/^1 kişi · 8 sa · maliyet ₺800,00 · beklenen ciro ₺600,00 · maliyet %133,3$/)).toBeInTheDocument();
+
+      expect(screen.queryByRole('button', { name: 'Geçen haftayı kopyala' })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Plan araçları' }));
+      expect(screen.getByRole('button', { name: 'Geçen haftayı kopyala' })).toBeInTheDocument();
+
+      await userEvent.click(within(days).getAllByRole('button')[2]);
+      expect(plan.getByText(/^Bu gün vardiya yok/)).toBeInTheDocument();
+      people = within(plan.getByRole('list')).getAllByRole('listitem');
+      await userEvent.click(within(people[1]).getByRole('button', { name: /^Can Demir .* vardiya ekle$/ }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
   });
 
   it('saat saat kapsama: kimsenin olmadığı ve yoğun saatler işaretli', async () => {

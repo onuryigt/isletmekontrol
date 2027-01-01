@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, stockQs } from '../../../lib/stock';
 import { type CostLine, type CostRow, marginTone, type PriceTarget, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
@@ -20,7 +20,7 @@ import { PriceRises } from './PriceRises';
 import { extraRows, netGross, wasteText } from './recipeCosts';
 import { currentLocale, t, tx } from '../../../i18n';
 
-const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `%${v.toLocaleString(currentLocale())}`);
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : fmtPct(v, 2));
 
 /** Hedef marj: 1 ile 95 arası, en çok bir ondalık. Okunamayan yazı `null`. */
 function marginOf(text: string): number | null {
@@ -469,7 +469,7 @@ function CostList() {
                 subtitle: `${r.kind === 'SEMI' ? t('Yarı mamul · {miktar} {deger} verim', { miktar: fmtQty(r.yieldQuantity), deger: r.yieldUnit ?? '' }) : (r.category ?? t('Menü ürünü'))}${r.incomplete ? t(' · eksik fiyat') : ''}`,
                 amount: `${fmtMoney(r.kind === 'SEMI' ? r.unitCost : r.cost)}${r.kind === 'SEMI' ? ` / ${r.yieldUnit ?? ''}` : ''}`,
                 amountLabel: t('Maliyet'),
-                badge: r.costJump ? <StatusBadge status="critical" label={t('Maliyet %{oran} arttı', { oran: r.costChangePct ?? '' })} /> : undefined,
+                badge: r.costJump ? <StatusBadge status="critical" label={t('Maliyet %{oran} arttı', { oran: r.costChangePct == null ? '' : fmtNumber(r.costChangePct, 1) })} /> : undefined,
                 fields: [
                   !!scope.branchId && { label: t('Şube maliyeti'), value: <BranchCost row={r} /> },
                   r.kind === 'MENU' && { label: t('Satış fiyatı'), value: <Money v={r.salePrice} /> },
@@ -518,7 +518,7 @@ function CostList() {
                           {r.kind === 'SEMI' ? t('Yarı mamul · {miktar} {deger} verim', { miktar: fmtQty(r.yieldQuantity), deger: r.yieldUnit ?? '' }) : (r.category ?? t('Menü ürünü'))}
                           {r.incomplete ? t(' · eksik fiyat') : ''}
                         </Typography>
-                        {r.costJump && <StatusBadge status="critical" label={t('Maliyet %{oran} arttı', { oran: r.costChangePct ?? '' })} />}
+                        {r.costJump && <StatusBadge status="critical" label={t('Maliyet %{oran} arttı', { oran: r.costChangePct == null ? '' : fmtNumber(r.costChangePct, 1) })} />}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         {fmtMoney(r.kind === 'SEMI' ? r.unitCost : r.cost)}

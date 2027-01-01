@@ -33,7 +33,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader, useSteadyClose } from '../
 import { StatTile } from '../../../components/ui';
 import { BarChart } from '../../../components/charts/BarChart';
 import { parseDay, rangeText } from '../../../lib/dateRange';
-import { addDays, dayKey, fmtDate, fmtMoney, fmtMoneyCompact } from '../../../lib/format';
+import { addDays, dayKey, fmtDate, fmtMoney, fmtMoneyCompact, fmtPct } from '../../../lib/format';
 import { fmtQty, stockQs, useCategories } from '../../../lib/stock';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
@@ -290,7 +290,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
                 <StatTile label={translate('Sayım farkı')} value={fmtMoney(d.total.countValue)} note={translate('Eksik pozitif, fazla negatif')} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label={translate('Sapma')} value={d.total.deviation === null ? '–' : `%${d.total.deviation}`} note={translate('Sayım farkı / reçeteden')} />
+                <StatTile label={translate('Sapma')} value={d.total.deviation === null ? '–' : fmtPct(d.total.deviation, 2)} note={translate('Sayım farkı / reçeteden')} />
               </Grid>
             </Grid>
             <UsageChart data={d} measure={measure} />
@@ -323,7 +323,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
                         <Money v={p.actualValue} />
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
-                        {p.deviation === null ? '–' : `%${p.deviation}`}
+                        {p.deviation === null ? '–' : fmtPct(p.deviation, 2)}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -364,7 +364,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
                         <Money v={r.actualValue} />
                       </TableCell>
                       <TableCell align="right" sx={{ ...numCell, ...(r.overThreshold ? { color: 'error.main', fontWeight: 600 } : {}) }}>
-                        {r.deviation === null ? '–' : `%${r.deviation}`}
+                        {r.deviation === null ? '–' : fmtPct(r.deviation, 2)}
                       </TableCell>
                       <TableCell>
                         {canWhy && <Button size="small" onClick={() => setWhy(r.productId)} aria-label={translate('{urun} kullanımı neden değişti?', { urun: r.productName })}>{translate('Neden değişti?')}</Button>}

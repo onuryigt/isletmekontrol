@@ -8,6 +8,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
   Link,
   Stack,
@@ -21,6 +22,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { ResponsiveTable, useNarrowScreen } from '../../components/ResponsiveTable';
 import { StackedTable } from '../../components/table/StackedTable';
 import { FormEvent, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
@@ -57,6 +59,8 @@ export function spanText(ms: number): string {
 
 const key = (i: Pick<ApprovalItem, 'tab' | 'id'>) => `${i.tab}:${i.id}`;
 
+const HIDE_XS = { xs: 'none', sm: 'block' } as const;
+
 export function ApprovalsPage() {
   const [params, setParams] = useSearchParams();
   const tab = approvalTabOf(params.get('sekme'));
@@ -83,6 +87,7 @@ export function ApprovalsPage() {
     const all = list.data?.items ?? [];
     return q ? all.filter((i) => `${i.personName} ${i.branchName} ${i.kindLabel}`.toLocaleLowerCase('tr').includes(q)) : all;
   }, [list.data, search]);
+  const phone = useNarrowScreen();
   const decidable = items.filter((i) => i.canDecide && i.bulkable);
   const chosen = decidable.filter((i) => selected.has(key(i)));
   const closing = (list.data?.items ?? []).filter((i) => i.canDecide && i.expiresAt && new Date(i.expiresAt).getTime() - now < 60 * 60_000).length;
@@ -91,6 +96,34 @@ export function ApprovalsPage() {
   if (summary.isLoading) return <Loading label={translate('Onay kutusu yükleniyor')} />;
   if (summary.error) return <ErrorAlert error={summary.error} onRetry={() => summary.refetch()} />;
 
+  const timeLeft = (i: (typeof items)[number]) => {
+    const left = i.expiresAt ? new Date(i.expiresAt).getTime() - now : null;
+    return left === null ? null : <StatusBadge status={left < 60 * 60_000 ? 'critical' : 'info'} label={left <= 0 ? translate('Süresi doldu') : translate('{spanText} kaldı', { spanText: spanText(left) })} />;
+  };
+  const decision = (i: (typeof items)[number]) => i.canDecide ? (
+    <>
+      <Button size="small" onClick={() => setDeciding({ item: i, decision: 'APPROVED' })} aria-label={`${i.personName}: ${i.tab === 'open-shifts' ? translate('seç') : translate('onayla')}`}>
+        {i.tab === 'open-shifts' ? translate('Seç') : translate('Onayla')}
+      </Button>
+      {i.tab !== 'open-shifts' && (
+        <Button size="small" color="error" onClick={() => setDeciding({ item: i, decision: 'REJECTED' })} aria-label={translate('{personName}: reddet', { personName: i.personName })}>
+          {translate('Reddet')}
+        </Button>
+      )}
+    </>
+  ) : (
+    <Typography variant="caption" color="text.secondary">
+      {i.tab === 'open-shifts' ? translate('Çakışma var') : translate('Karar veremezsiniz')}
+    </Typography>
+  );
+
+  const pick = (i: (typeof items)[number], on: boolean) => {
+    const next = new Set(selected);
+    if (on) next.add(key(i));
+    else next.delete(key(i));
+    setSelected(next);
+  };
+
   return (
     <Box>
       <PageHeader title={translate('Onay kutusu')} subtitle={translate('İzin, vardiya, fazla mesai, düzeltme ve gün içi talepler tek yerde. Sayaçlar yalnızca sizin karar verebileceğiniz işleri gösterir.')} />
@@ -98,17 +131,18 @@ export function ApprovalsPage() {
         <EmptyState title={translate('Onay yetkiniz yok')} text={translate('Rolünüzde izin onayı, vardiya yönetimi ya da mesai yönetimi yetkisi bulunmuyor.')} />
       ) : (
         <>
-          <Grid container spacing={2} sx={{ mb: 2 }}>
-            <Grid size={{ xs: 6, md: 3 }}>
+          {/* Telefonda sayılar sekmelerde zaten yazar; istekler hemen görünsün, yalnız süresi dolacaklar uyarılır. */}
+          <Grid container spacing={2} sx={{ mb: { xs: closing > 0 ? 2 : 0, sm: 2 } }}>
+            <Grid size={{ xs: 6, md: 3 }} sx={{ display: HIDE_XS }}>
               <StatTile label={translate('Yanıt bekleyen')} value={String(summary.data?.total ?? 0)} note={tabs.filter((t) => t.count > 0).map((t) => `${t.label}: ${t.count}`).join(', ') || translate('Bekleyen iş yok')} />
             </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }} sx={closing > 0 ? undefined : { display: HIDE_XS }}>
               <StatTile label={translate('Bir saat içinde süresi dolacak')} value={String(closing)} note={translate('Gün içi talepler ve yaklaşan vardiyalar')} />
             </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
+            <Grid size={{ xs: 6, md: 3 }} sx={{ display: HIDE_XS }}>
               <StatTile label={translate('En eski bekleyen')} value={oldest < now ? spanText(now - oldest) : translate('Yok')} note={oldest < now ? translate('önce açıldı') : translate('Tüm talepler yanıtlandı')} />
             </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
+            <Grid size={{ xs: 6, md: 3 }} sx={{ display: HIDE_XS }}>
               <StatTile label={translate('Seçili')} value={String(chosen.length)} note={info?.bulkable ? translate('Toplu yanıt için satır seçin') : translate('Toplu yanıt için bir sekme seçin')} />
             </Grid>
           </Grid>
@@ -123,15 +157,16 @@ export function ApprovalsPage() {
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
             <TextField size="small" label={translate('Kişi ya da şube ara')} value={search} onChange={(e) => set('ara', e.target.value)} sx={{ minWidth: 240 }} />
             <Box sx={{ flex: 1 }} />
-            {info?.bulkable && (
-              <>
+            {/* Telefonda toplu düğmeler ancak bir talep seçilince çıkar. */}
+            {info?.bulkable && (!phone || chosen.length > 0) && (
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
                 <Button variant="contained" disabled={chosen.length === 0} onClick={() => setBulk('APPROVED')}>
                   {translate('Seçilenleri onayla')}
                 </Button>
                 <Button color="error" variant="outlined" disabled={chosen.length === 0} onClick={() => setBulk('REJECTED')}>
                   {translate('Seçilenleri reddet')}
                 </Button>
-              </>
+              </Stack>
             )}
           </Stack>
           {tab === 'open-shifts' && (
@@ -147,6 +182,38 @@ export function ApprovalsPage() {
           ) : items.length === 0 ? (
             <EmptyState title={search ? translate('Aramaya uyan talep yok') : translate('Onay bekleyen iş yok')} text={search ? translate('Aramayı temizleyip tekrar deneyin.') : translate('Yeni talep geldiğinde burada ve menüdeki sayaçta görünür.')} />
           ) : (
+            <ResponsiveTable
+              label={translate('Onay bekleyen talepler')}
+              rows={items}
+              rowKey={(i) => key(i)}
+              toolbar={info?.bulkable && (
+                <FormControlLabel
+                  sx={{ mb: 1, ml: 0 }}
+                  control={<Checkbox checked={decidable.length > 0 && chosen.length === decidable.length} indeterminate={chosen.length > 0 && chosen.length < decidable.length} onChange={(e) => setSelected(e.target.checked ? new Set(decidable.map(key)) : new Set())} />}
+                  label={translate('Tümünü seç')}
+                />
+              )}
+              card={(i) => ({
+                label: `${i.personName}, ${i.kindLabel}`,
+                title: i.personName,
+                subtitle: [i.branchName, i.kindLabel, translate('{sure} önce istendi', { sure: spanText(now - new Date(i.createdAt).getTime()) })].join(' · '),
+                badge: (
+                  <Stack spacing={0.5} alignItems="flex-start">
+                    <Typography variant="body2">{[approvalWhen(i), i.detail].filter(Boolean).join(' · ')}</Typography>
+                    {i.note && <Typography variant="body2" color="text.secondary">{i.note}</Typography>}
+                    {i.warning && <Typography variant="body2" color="warning.main">{i.warning}</Typography>}
+                    {timeLeft(i)}
+                  </Stack>
+                ),
+                select: info?.bulkable ? { checked: selected.has(key(i)), disabled: !i.canDecide, onChange: (on) => pick(i, on), label: translate('{personName} talebini seç', { personName: i.personName }) } : undefined,
+                actions: (
+                  <>
+                    <Button component={RouterLink} to={i.link} size="small" color="inherit" sx={{ marginInlineEnd: 'auto', minHeight: 44 }}>{translate('Ayrıntı')}</Button>
+                    {decision(i)}
+                  </>
+                ),
+              })}
+            >
             <StackedTable>
               <Table size="small" aria-label={translate('Onay bekleyen talepler')}>
                 <TableHead>
@@ -171,7 +238,6 @@ export function ApprovalsPage() {
                 </TableHead>
                 <TableBody>
                   {items.map((i) => {
-                    const left = i.expiresAt ? new Date(i.expiresAt).getTime() - now : null;
                     return (
                       <TableRow key={key(i)} hover>
                         {info?.bulkable && (
@@ -180,12 +246,7 @@ export function ApprovalsPage() {
                               slotProps={{ input: { 'aria-label': translate('{personName} talebini seç', { personName: i.personName }) } }}
                               disabled={!i.canDecide}
                               checked={selected.has(key(i))}
-                              onChange={(e) => {
-                                const next = new Set(selected);
-                                if (e.target.checked) next.add(key(i));
-                                else next.delete(key(i));
-                                setSelected(next);
-                              }}
+                              onChange={(e) => pick(i, e.target.checked)}
                             />
                           </TableCell>
                         )}
@@ -220,25 +281,10 @@ export function ApprovalsPage() {
                           <Typography variant="body2" title={fmtDateTime(i.createdAt)}>
                             {spanText(now - new Date(i.createdAt).getTime())}
                           </Typography>
-                          {left !== null && <StatusBadge status={left < 60 * 60_000 ? 'critical' : 'info'} label={left <= 0 ? translate('Süresi doldu') : translate('{spanText} kaldı', { spanText: spanText(left) })} />}
+                          {timeLeft(i)}
                         </TableCell>
                         <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                          {i.canDecide ? (
-                            <>
-                              <Button size="small" onClick={() => setDeciding({ item: i, decision: 'APPROVED' })} aria-label={`${i.personName}: ${i.tab === 'open-shifts' ? translate('seç') : translate('onayla')}`}>
-                                {i.tab === 'open-shifts' ? translate('Seç') : translate('Onayla')}
-                              </Button>
-                              {i.tab !== 'open-shifts' && (
-                                <Button size="small" color="error" onClick={() => setDeciding({ item: i, decision: 'REJECTED' })} aria-label={translate('{personName}: reddet', { personName: i.personName })}>
-                                  {translate('Reddet')}
-                                </Button>
-                              )}
-                            </>
-                          ) : (
-                            <Typography variant="caption" color="text.secondary">
-                              {i.tab === 'open-shifts' ? translate('Çakışma var') : translate('Karar veremezsiniz')}
-                            </Typography>
-                          )}
+                          {decision(i)}
                         </TableCell>
                       </TableRow>
                     );
@@ -249,6 +295,7 @@ export function ApprovalsPage() {
                 {translate('{n} talep listeleniyor, {karar} tanesinde karar sizde.', { n: items.length, karar: items.filter((i) => i.canDecide).length })}
               </Typography>
             </StackedTable>
+            </ResponsiveTable>
           )}
         </>
       )}

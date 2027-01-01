@@ -43,14 +43,14 @@ import { ErrorAlert, Loading } from '../../components/common';
 import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { StatTile } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
-import { fmtMoney } from '../../lib/format';
+import { fmtMoney, fmtPct } from '../../lib/format';
 import { writeMoney } from '../../lib/numberInput';
 import { moneyUnit } from '../../lib/printRender/money-unit';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { readSheetFile, type Table as SheetTable } from '../../lib/sheet';
 import { parseTl } from './WageDialog';
-import { t as translate, tx, currentLocale, dateFormat } from '../../i18n';
+import { t as translate, tx, dateFormat } from '../../i18n';
 
 export const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
 const SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']; // i18n-ignore: yalnız anahtar; görünen ad shortMonth()
@@ -115,7 +115,7 @@ export const STATUS: Record<BudgetStatus, { label: string; color: 'success' | 'e
   MISSED: { label: tx('Tutmadı'), color: 'error' },
 };
 
-const pctText = (v: number | null) => (v === null ? '–' : `%${v.toLocaleString(currentLocale())}`);
+const pctText = (v: number | null) => (v === null ? '–' : fmtPct(v, 2));
 
 /** 12 TL girişini TL sayısına çevirir (boş: 0); geçersiz girişte null. */
 export function parseBudgetInputs(values: string[]): number[] | null {

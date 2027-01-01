@@ -41,7 +41,7 @@ import { useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDateTime, fmtMoney, fmtPct } from '../../../lib/format';
 import { useDebounced } from '../../../lib/useDebounced';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, type LookupProduct, parseQty, stockQs, type UnitRef, useProductLookup } from '../../../lib/stock';
@@ -646,7 +646,7 @@ function BusinessRecipes({ scope }: { scope: ReturnType<typeof useStockScope> })
                             <Money v={r.salePrice} />
                           </TableCell>
                           <TableCell align="right" sx={numCell}>
-                            {r.margin === null ? '–' : <StatusBadge status={marginTone(r.margin)} label={`%${r.margin.toLocaleString(currentLocale())}`} />}
+                            {r.margin === null ? '–' : <StatusBadge status={marginTone(r.margin)} label={fmtPct(r.margin, 2)} />}
                           </TableCell>
                           <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>
                             {fmtQty(r.soldQuantity)}
