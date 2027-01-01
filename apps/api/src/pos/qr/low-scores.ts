@@ -95,6 +95,8 @@ export async function feedbackBills(tx: Tx, s: { accountId: string; branchId: st
   const visits = new Map((await tx.posQrVisit.groupBy({ by: ['sessionHash'], where: { accountId: s.accountId, branchId: s.branchId, sessionHash: { in: rows.map((f) => f.sessionHash) } }, _min: { createdAt: true } })).map((v) => [v.sessionHash, +v._min.createdAt!]));
   const moves = await tx.$queryRaw<{ tableId: string; at: Date }[]>(Prisma.sql`
     SELECT (e.payload #>> '{from,tableId}')::uuid AS "tableId", e.created_at AS at FROM pos_tickets t JOIN pos_ticket_events e ON e.ticket_id = t.id AND e.type IN ('MOVE_TABLE', 'MERGE_IN')
+      -- Aynı masadaki iki hesap birleşince misafirin hesabı değişmez, masasında kalır.
+      AND NOT (e.type = 'MERGE_IN' AND (e.payload #>> '{from,tableId}')::uuid IS NOT DISTINCT FROM t.table_id)
     WHERE t.account_id = ${s.accountId}::uuid AND t.branch_id = ${s.branchId}::uuid AND t.opened_at >= ${opened.gte.toISOString()}::timestamptz AT TIME ZONE 'UTC' AND t.opened_at <= ${opened.lte.toISOString()}::timestamptz AT TIME ZONE 'UTC'`);
   const byTable = new Map<string, typeof tickets>();
   for (const t of tickets) { const list = byTable.get(t.tableId!); if (list) list.push(t); else byTable.set(t.tableId!, [t]); }

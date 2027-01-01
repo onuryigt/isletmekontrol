@@ -168,6 +168,7 @@ const dict: Dictionary = {
   'Masadaki QR kodu okutun; sipariş kartınıza bağlanır, puanınız hesap kapanınca kendiliğinden yazılır.': 'Escanea el código QR de la mesa para vincular el pedido a tu tarjeta. Los puntos se sumarán automáticamente al cerrar la cuenta.',
   'Masadan sipariş': 'Pedir desde la mesa',
   'Masaya oturmadan sipariş verin; hazır olunca bildirim gelir, şubeden alırsınız.': 'Pide sin sentarte a la mesa. Te avisaremos cuando puedas recoger el pedido en la sucursal.',
+  'Mesajın gittiği gün sayılmaz.': 'El día en que se envió el mensaje no se cuenta.',
   'No {n}': 'N.º {n}',
   'Not (ör. Masa 4)': 'Nota (p. ej., mesa 4)',
   'Numara kayıtlıysa kod birkaç saniyede gelir.': 'Si el número está registrado, el código llegará en unos segundos.',

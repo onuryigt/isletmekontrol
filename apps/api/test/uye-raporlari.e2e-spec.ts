@@ -449,7 +449,7 @@ describe('Üye raporları ve sadakat kayıtları', () => {
     const noon = (days: number) => `((date_trunc('day', now() AT TIME ZONE 'Europe/Istanbul') - interval '${days} days' + interval '12 hours') AT TIME ZONE 'Europe/Istanbul') AT TIME ZONE 'UTC'`;
     await db.query(`UPDATE mobile_push_deliveries SET created_at = ${noon(20)} WHERE rule_kind = 'WELCOME' AND member_id = ANY($1::uuid[])`, [[first.id, silent.id]]);
     await db.query(`UPDATE pos_tickets SET opened_at = ${noon(20)} + interval '2 hours' WHERE id = $1`, [(await sell(one, [[tea, 1]], first.code)).id]);
-    expect((await get('WELCOME')).body).toMatchObject({ running: false, reached: { members: 2, came: 1 } });
+    expect((await get('WELCOME')).body).toMatchObject({ nextDay: true, running: false, reached: { members: 2, came: 1 } });
     // Açma bilgisi, sayılan ilk mesajındır.
     await send(came, 'BIRTHDAY', 12);
     await db.query(`UPDATE mobile_push_deliveries SET opened_at = created_at WHERE member_id = $1 AND created_at > now() - interval '15 days'`, [came.id]);
