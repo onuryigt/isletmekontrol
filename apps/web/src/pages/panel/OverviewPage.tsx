@@ -22,7 +22,7 @@ import { hasStockWork, StockToday } from './stock/StockToday';
 import { t as translate } from '../../i18n';
 
 /** Sade sayaç kartı: sayı, ne olduğu ve yönetim sayfasına bağlantı. */
-function Stat({ label, value, to }: { label: string; value: number | string; to?: string | false }) {
+function Stat({ label, value, to }: { label: string; value: number | string; to?: string }) {
   return (
     <Card sx={{ p: { xs: 1.5, sm: 2.25 }, height: '100%' }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} spacing={{ xs: 1, sm: 2 }}>
@@ -70,12 +70,12 @@ export function OverviewPage() {
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const members = useMembers(can(access, 'MEMBER_VIEW'));
-  // Tek işletme ve şubesi olup onları yönetmeyen kişiye sayaç bir şey söylemez.
+  // Sayaç, yönetim sayfasına gider; yönetemeyene bir iş düşürmez, gösterilmez.
   const tiles = ([
     { label: translate('İşletme'), list: businesses.data, to: '/panel/isletmeler', see: 'BUSINESS_VIEW', manage: 'BUSINESS_UPDATE' },
     { label: translate('Şube'), list: branches.data, to: '/panel/subeler', see: 'BRANCH_VIEW', manage: 'BRANCH_UPDATE' },
     { label: translate('Kişi'), list: members.data, to: '/panel/kisiler', see: 'MEMBER_VIEW', manage: 'MEMBER_MANAGE' },
-  ] as const).filter((x) => can(access, x.see) && (can(access, x.manage) || (x.list?.length ?? 0) > 1));
+  ] as const).filter((x) => can(access, x.see) && can(access, x.manage));
   const firstName = user?.fullName.split(' ')[0] ?? '';
   // Hesap sahibi kurulum kartını görür; diğer yöneticilere kısa başlangıç listesi.
   const owner = !!access && isOwner(access);
@@ -159,7 +159,7 @@ export function OverviewPage() {
       {tiles.length > 0 && <Grid container spacing={2} sx={{ mb: 3 }}>
         {tiles.map((x) => (
           <Grid key={x.to} size={4}>
-            <Stat label={x.label} value={x.list?.length ?? '–'} to={can(access, x.manage) && x.to} />
+            <Stat label={x.label} value={x.list?.length ?? '–'} to={x.to} />
           </Grid>
         ))}
       </Grid>}

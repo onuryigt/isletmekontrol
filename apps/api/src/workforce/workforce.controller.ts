@@ -963,7 +963,7 @@ export class LeavesController {
     return this.service.cancel(access, id);
   }
 
-  @RequirePermission('LEAVE_APPROVE')
+  /** LEAVE_APPROVE ya da LEAVE_MANAGE; serviste denetlenir. */
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: LeaveQueryDto) {
     return this.service.list(access, q);

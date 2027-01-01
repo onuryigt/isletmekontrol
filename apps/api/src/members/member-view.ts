@@ -87,6 +87,7 @@ const SELF_CHECKED_PATHS = [
   /^\/(ack-documents|training|training-needs|training-sessions)(\/|$)/,
   /^\/inspection-surveys\/summary$/,
   /^\/attendance\/late$/,
+  /^\/leaves$/,
 ];
 
 /** `path`: sunucudaki yol kalıbı. `guarded`: uç bir izin bildiriyor. */

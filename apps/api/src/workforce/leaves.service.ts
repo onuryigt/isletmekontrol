@@ -87,6 +87,9 @@ export function leaveView(l: LeaveRow, types?: Record<string, { paid: boolean; d
   };
 }
 
+/** Ekibin izin listesini görebilenler. */
+const LEAVE_READERS = ['LEAVE_APPROVE', 'LEAVE_MANAGE'] as const;
+
 /**
  * İzin talepleri. Personel kendi talebini açar ve bekleyen talebini geri
  * çeker; onay yetkisi (LEAVE_APPROVE) olan, kapsadığı kişilerin taleplerini
@@ -183,6 +186,7 @@ export class LeavesService {
 
   /** Onaylayanın kapsadığı kişilerin talepleri. Bekleyenlerde vardiya çakışması sayısı da gelir. */
   async list(access: Access, q: LeaveQueryDto) {
+    if (!LEAVE_READERS.some((p) => access.has(p))) throw new ForbiddenException('Bu işlem için yetkiniz yok.');
     return this.db.run(access, async (tx) => {
       const ranged = !!(q.from || q.to);
       const byStatus = q.status
@@ -215,9 +219,12 @@ export class LeavesService {
         select: { membershipId: true, businessId: true, branchId: true },
       });
       const branches = await activeBranches(tx);
+      // İzni yöneten (atayan, iptal eden) listeyi görür; karar yalnız onay yetkisiyledir.
+      const sees = (wp: ReturnType<typeof expandUnits>) => LEAVE_READERS.some((p) => coversPerson(access, p, wp));
+      const decides = (id: string) => coversPerson(access, 'LEAVE_APPROVE', expandUnits(units.filter((u) => u.membershipId === id), branches));
       const covered = new Set(
         ids.filter((id) =>
-          coversPerson(access, 'LEAVE_APPROVE', expandUnits(units.filter((u) => u.membershipId === id), branches)),
+          sees(expandUnits(units.filter((u) => u.membershipId === id), branches)),
         ),
       );
       const visible = rows.filter((r) => covered.has(r.membershipId));
@@ -253,7 +260,7 @@ export class LeavesService {
           })),
         );
         for (const id of extraIds) {
-          if (coversPerson(access, 'LEAVE_APPROVE', expandUnits(units.filter((u) => u.membershipId === id), branches))) covered.add(id);
+          if (sees(expandUnits(units.filter((u) => u.membershipId === id), branches))) covered.add(id);
         }
       }
       const branchesOf = new Map<string, Set<string>>();
@@ -325,7 +332,7 @@ export class LeavesService {
           shiftConflicts,
           /** Reddederken neden yazmak zorunlu mu (hesabın izin ayarı)? */
           rejectReasonRequired: config.rejectReasonRequired,
-          canDecide: r.status === 'PENDING' && (r.membershipId !== access.membershipId || access.isOwner),
+          canDecide: r.status === 'PENDING' && (r.membershipId !== access.membershipId || access.isOwner) && decides(r.membershipId),
           branchNames: [...mine].map((id) => branchName.get(id) ?? '').filter(Boolean),
           usedDaysThisYear: usedInYear(r.membershipId, r.startDate.getUTCFullYear(), r.id),
           overlaps,
