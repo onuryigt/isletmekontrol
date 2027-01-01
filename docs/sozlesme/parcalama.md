@@ -1,6 +1,6 @@
 # Parçalama: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Bütün et, karkas ya da bütün balık parçalara ayrılır: bir ürün depodan düşer, birçok ürün depoya girer. Reçete gerekmez.
+Bütün et, karkas ya da bütün balık parçalara ayrılır: bir ürün depodan düşer, birçok ürün depoya girer. Reçete gerekmez.
 
 ## `POST /production/cuttings`
 
@@ -26,6 +26,12 @@ Geri çağrılan ya da karantinadaki parti parçalanmaz; temiz miktar yetmiyorsa
 - `GET /production/cuttings?businessId&branchId&productId&status&from&to&page`: varsayılan son 31 gün, sayfada 50 kayıt. `productId` parçalanan üründür. `canCreate` düğmeyi gösterir.
 - `GET /production/cuttings/:id`: tek kayıt. Oluşturma ve geri alma da aynı biçimi döndürür: `no`, `status` (`DONE`, `REVERSED`), `branch`, `outputBranch`, `sourceWarehouse`, `outputWarehouse`, `product`, `quantity`, `unit`, `waste` (`quantity`, `unit`, `percent`; birimler kıyaslanamıyorsa boş), `totalCost` (kuruş; fiyat bilinmiyorsa ya da görülemiyorsa boş), `costHidden`, `lines` (`yieldPercent`, `cost`, `lotNo`), `reversed`, `canReverse`.
 - `GET /production/cuttings/yields?businessId&branchId&productId&from&to`: varsayılan son 90 gün. Ürün başına kayıt sayısı, ortalama fire (`wastePercent`) ve her parçanın girene oranı (`yieldPercent`; yalnız o parçanın çıktığı kayıtlar sayılır). Yeni kayıtta "genelde yüzde 60 but çıkıyor" karşılaştırması için kullanılabilir.
+
+- `GET /production/cuttings/shortfalls?businessId&branchId&productId&from&to`: olağandan çok fire; varsayılan son 30 gün. Göç yok.
+  - `items` (en çok 30; `count` hepsi): firesi alışılmıştan belirgin çok olan kayıt. Alışılmış fire, aynı şubede aynı üründen **aynı parçaları** çıkaran öteki kayıtların ortancasıdır (aralıktan 180 gün öncesine kadar, en az beş kayıt). Fark girenin en az yüzde 3'ü ve ürünün kendi oynaklığının üç katı olmalıdır. `wastePercent`, `usualPercent`, `extra` (fazla giden miktar, `unit` ile), `amount` (kuruş; girenin maliyetiyle), `piece` (genelde çıkandan en çok eksik kalan parça), `createdByName` (kaydeden; kesen olmayabilir).
+  - `branches`: aynı işi öteki şubelerden sürekli çok fireyle yapan şube. İki tarafta en az altı kayıt, yüzde 2 fark ve rastlantıya düşmeyen sıra farkı ister. Kişi kıyaslanmaz.
+  - Maliyeti görmeyene, alış fiyatı bilinmeyen kayıtta ve toplamında tutar `null` gelir. Kıyas kişinin gördüğü şubelerledir; geri alınan kayıt sayılmaz.
+  - **Ekran:** Üretim, Parçalama, "Verim" görünümü. Söylenecek bir şey yoksa bölüm görünmez.
 
 ## `POST /production/cuttings/:id/reverse`
 

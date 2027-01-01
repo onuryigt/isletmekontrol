@@ -126,6 +126,7 @@ import { POS_CONTROLLERS, POS_PROVIDERS } from './pos/pos.parts';
 import { StaffPaymentsService } from './staff-payments/staff-payments.service';
 import { LaborReportController } from './payroll/labor-report.controller';
 import { LaborReportService } from './payroll/labor-report.service';
+import { WeakHoursService } from './payroll/weak-hours.service';
 import { SalesTargetsController } from './sales/targets.controller';
 import { SalesTargetScheduler } from './sales/targets.scheduler';
 import { PosHubController } from './pos-hub/pos-hub.controller';
@@ -234,6 +235,7 @@ import { DownloadStorage } from './downloads/download-storage';
     PayEstimatesService,
     HrReportService,
     LaborReportService,
+    WeakHoursService,
     SalesTargetsService,
     SalesTargetScheduler,
     SalesBudgetsService,

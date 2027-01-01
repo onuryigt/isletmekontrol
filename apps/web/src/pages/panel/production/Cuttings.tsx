@@ -15,6 +15,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, useProductLookup } from '../../../lib/stock';
 import { type Column, ResponsiveTable } from '../purchasing/parts';
 import { Filters, Pager, ProductPicker, RangeFields, ReasonDialog, type StockScope, todayKey, usePage, useUrlParam } from '../stock/common';
+import { CuttingShortfalls } from './CuttingShortfalls';
 import { NewCuttingDialog } from './NewCutting';
 
 const pct = (n: number | null) => (n === null ? '–' : fmtPct(n, 2));
@@ -103,6 +104,7 @@ export function CuttingsTab({ scope }: { scope: StockScope }) {
         <Box sx={{ flex: 1 }} />
         {newButton}
       </Filters>
+      {yields && <CuttingShortfalls filter={filter} onOpen={setOpen} />}
       {q.isPending ? (
         <Loading rows={4} />
       ) : q.isError ? (

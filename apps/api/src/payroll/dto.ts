@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsNumber, IsOptional, Matches, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
 import { ReportQueryDto } from '../reports/reports.dto';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -17,4 +17,8 @@ export class LaborReportQueryDto extends ReportQueryDto {
   @IsOptional() @IsIn(['week', 'month']) groupBy?: 'week' | 'month';
   /** CSV satırları: şube ya da kişi. */
   @IsOptional() @IsIn(['branch', 'person']) by?: 'branch' | 'person';
+}
+
+export class WeakHoursQueryDto {
+  @IsUUID() branchId!: string;
 }
