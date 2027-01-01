@@ -102,6 +102,9 @@ export interface MenuSales {
   items: { itemId: string; quantity: number; revenue: number }[];
 }
 
+/** Kasada adı elle yazılıp sık satılan ürün. `itemId`: menüde bu adla ürün var. */
+export interface CustomSale { name: string; sales: number; days: number; lastDay: string; /** Her seferinde değişiyorsa boş. */ price: number | null; minPrice: number; maxPrice: number; taxRateBp: number | null; itemId: string | null }
+
 export interface PriceBatch {
   id: string;
   source: 'BULK' | 'IMPORT';
@@ -172,6 +175,8 @@ export const POS_PIN_STATUS_INVALIDATE = ['pos-pin-status', 'pos-staff'];
 
 export const useItemSales = (itemId: string | undefined, days = 30) => useD1bQuery<ItemSales>('pos-item-sales', `/pos/menu/items/${itemId}/sales${financeQs({ days })}`, !!itemId);
 export const useMenuSales = (businessId: string | undefined, enabled = true, days = 30) => useD1bQuery<MenuSales>('pos-menu-sales', `/pos/menu/sales${financeQs({ businessId, days })}`, enabled && !!businessId);
+export const useCustomSales = (businessId: string | undefined, enabled = true) =>
+  useD1bQuery<{ days: number; items: CustomSale[] }>('pos-menu-custom-sales', `/pos/menu/custom-sales${financeQs({ businessId })}`, enabled && !!businessId);
 export const useLastPriceBatch = (businessId: string | undefined, enabled = true) =>
   useD1bQuery<{ batch: PriceBatch | null }>('pos-price-batch', `/pos/menu/price-batches/last${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePinStatus = (membershipId: string | undefined, enabled = true) => useD1bQuery<PinStatus>('pos-pin-status', `/pos/staff/${membershipId}/pin-status`, enabled && !!membershipId);

@@ -203,7 +203,20 @@ export interface PreviewSide {
   topStaff: { membershipId: string | null; name: string; count: number; amount: number }[];
 }
 
+/** Onay kuralının son 30 gündeki sonucu; `suggest` eşiği kayıtlı olsaydı `count` istek sorulmazdı, hepsi onaylanmıştı. */
+export interface AskedRule {
+  action: ApprovalActionKey;
+  count: number;
+  approved: number;
+  refused: number;
+  unanswered: number;
+  medianSeconds: number | null;
+  suggest: { threshold: number; count: number; amount: number } | null;
+}
+
 export interface RulesPreview {
+  /** Eski sunucuda yok. */
+  asked?: AskedRule[];
   basis: 'RULE_ONLY';
   businessId: string;
   branchId: string | null;

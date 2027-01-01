@@ -72,6 +72,7 @@ import { useDebounced } from '../../../lib/useDebounced';
 import { BusinessPicker, NoUnits, PART, usePosBusiness, withPart } from './common';
 import { useLeaveGuard } from './leaveGuard';
 import { DiscountsTab, ReasonsTab } from './OpsLists';
+import { AskedRules } from './AskedRules';
 import { t as translate, tx } from '../../../i18n';
 
 const TABS = [
@@ -715,7 +716,7 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
       ) : (
         <ErrorAlert error={save.error} />
       )}
-      <RulesPreview businessId={data.business.id} branchId={branchId || undefined} rules={previewRules} labels={Object.fromEntries(data.rules.map((r) => [r.action, r.label]))} />
+      <RulesPreview businessId={data.business.id} branchId={branchId || undefined} rules={previewRules} labels={Object.fromEntries(data.rules.map((r) => [r.action, r.label]))} busy={save.isPending} onThreshold={(action, threshold) => set(action, { own: true, enabled: true, threshold: kurusInput(threshold) })} />
       <SaveBar dirty={dirty} problem={problem} busy={save.isPending} saved={saved} label={translate('Kuralları kaydet')} onReset={() => { setDraft(base); setSecondOn(second?.enabled); setVoidsOn(voids?.enabled); }} />
     </Box>
   );
@@ -732,7 +733,7 @@ function approverRequired(err: unknown): ApproverRequired | null {
  * "Son 30 günde kaç işlem onaya düşerdi": taslak değiştikçe (bekleyerek)
  * sunucuya sorulur; mevcut kurallarla yan yana.
  */
-function RulesPreview({ businessId, branchId, rules, labels }: { businessId: string; branchId?: string; rules: { action: string; enabled: boolean; threshold: number }[] | null; labels: Record<string, string> }) {
+function RulesPreview({ businessId, branchId, rules, labels, busy, onThreshold }: { busy: boolean; onThreshold(action: string, threshold: number): void; businessId: string; branchId?: string; rules: { action: string; enabled: boolean; threshold: number }[] | null; labels: Record<string, string> }) {
   const ds = useDs();
   const { api, accountId } = useSession();
   const body = rules ? JSON.stringify({ businessId, ...(branchId ? { branchId } : {}), rules }) : null;
@@ -749,6 +750,8 @@ function RulesPreview({ businessId, branchId, rules, labels }: { businessId: str
   const waiting = body !== settled || q.isFetching;
   const signed = (n: number, money = false) => (n === 0 ? (money ? fmtMoney(0) : '0') : `${n > 0 ? '+' : '−'}${money ? fmtMoney(Math.abs(n)) : fmtNumber(Math.abs(n))}`);
   return (
+    <>
+    {!!p?.asked?.length && <AskedRules asked={p.asked} labels={labels} rules={rules} busy={busy} onThreshold={onThreshold} />}
     <SectionCard
       title={translate('Son 30 günde kaç işlem onaya düşerdi')}
       subtitle={translate('Kuralları değiştirdikçe güncellenir: şu anki kurallarla ve bu taslakla son 30 günün işlemlerinden kaçı onay isterdi.')}
@@ -805,6 +808,7 @@ function RulesPreview({ businessId, branchId, rules, labels }: { businessId: str
         )}
       </Box>
     </SectionCard>
+    </>
   );
 }
 

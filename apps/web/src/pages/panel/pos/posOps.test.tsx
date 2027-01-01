@@ -573,6 +573,24 @@ describe('onay kuralları: şube kapsamı ve önizleme (POS-4b)', () => {
     expect(alert.closest('[role="alert"]')).toHaveTextContent('Etkilenen işlemler: İkram.');
   });
 
+  it('sorulan onayların sonucu görünür; hep onaylanan küçük tutar için önerilen eşik tek dokunuşla forma yazılır', async () => {
+    const user = userEvent.setup();
+    const asked = [
+      { action: 'TICKET_CANCEL', count: 34, approved: 34, refused: 0, unanswered: 0, medianSeconds: 40, suggest: { threshold: 10000, count: 25, amount: 125000 } },
+      { action: 'WASTE', count: 12, approved: 9, refused: 2, unanswered: 1, medianSeconds: 180, suggest: null },
+    ];
+    const { api } = renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': branchOps(), 'PUT /pos/ops/rules': { ok: true }, 'POST /pos/ops/rules/preview': preview({ asked }) }) });
+    const list = await screen.findByRole('list', { name: 'Sorulan onaylar' });
+    expect(within(list).getByText(/34 kez soruldu/).closest('p')).toHaveTextContent('Adisyon iptali: 34 kez soruldu, 34 onaylandı, yanıt çoğunlukla 40 sn içinde geldi.');
+    expect(within(list).getByText(/12 kez soruldu/).closest('p')).toHaveTextContent('Zayi: 12 kez soruldu, 9 onaylandı, 2 geri çevrildi, 1 yanıtsız kaldı, yanıt çoğunlukla 3 dk içinde geldi.');
+    expect(within(list).getAllByRole('button')).toHaveLength(1);
+    await user.click(within(list).getByRole('button', { name: /Adisyon iptali: eşiği .*100.* yap/ }));
+    expect(screen.getByLabelText('Adisyon iptali eşiği')).toHaveValue('100');
+    expect(within(list).queryByRole('button')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Kuralları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/ops/rules')[0].body.rules).toContainEqual({ action: 'TICKET_CANCEL', enabled: true, threshold: 10000 }));
+  });
+
   it('önizleme taslak değişince yeniden sorulur; fark ve en çok düşen personel görünür', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': branchOps(), 'POST /pos/ops/rules/preview': preview() }) });

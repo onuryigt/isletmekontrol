@@ -198,6 +198,30 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
     });
   });
 
+  describe('not önerileri', () => {
+    it('üründe sık yazılan not önerilir; hazır nota çevrilince düşer, silinen kalem ve öteki işletme sayılmaz', async () => {
+      const read = async () => (await api(A).get('/pos/note-presets/suggestions').query({ businessId: A.businessId }).expect(200)).body;
+      const add = async (note: string) => {
+        const t = await open();
+        const r = await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.ayran, note });
+        return r.ticket.lines.at(-1).id as string;
+      };
+      const lines = [];
+      for (let i = 0; i < 5; i++) lines.push(await add(i % 2 ? 'limonsuz' : 'Limonsuz · acılı'));
+      for (const [i, id] of lines.entries()) await db.query('UPDATE pos_ticket_lines SET created_at = created_at - make_interval(days => $2) WHERE id = $1', [id, i]);
+      expect(await read()).toEqual({ days: 60, suggestions: [{ text: 'Limonsuz', uses: 5, days: 5, items: ['Ayran'] }], unused: [] });
+      await db.query('UPDATE pos_ticket_lines SET removed_at = now() WHERE id = $1', [lines[0]]);
+      expect((await read()).suggestions).toEqual([]);
+      await db.query('UPDATE pos_ticket_lines SET removed_at = NULL WHERE id = $1', [lines[0]]);
+      const note = (await api(A).post('/pos/note-presets').send({ businessId: A.businessId, text: 'limonsuz' }).expect(201)).body;
+      expect((await read()).suggestions).toEqual([]);
+      await api(A).patch(`/pos/note-presets/${note.id}`).send({ archived: true }).expect(200);
+      expect((await read()).suggestions).toEqual([]);
+      await db.query('DELETE FROM pos_note_presets WHERE id = $1', [note.id]);
+      await api(B).get('/pos/note-presets/suggestions').query({ businessId: A.businessId }).expect(403);
+    });
+  });
+
   describe('satış ekranı', () => {
     it('satış paketi seçim gruplarını, set menü bölümlerini ve hazır notları taşır', async () => {
       const pkg = (await T().get('/pos/menu/terminal').expect(200)).body;

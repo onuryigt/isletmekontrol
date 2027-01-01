@@ -62,6 +62,26 @@ describe('bahşiş havuzu', () => {
     expect((await pool({ periodStart: istDay(10), periodEnd: istDay(8) }).expect(200)).body.amount).toBe(3001);
   });
 
+  it('bahşiş raporu önerilen oranların sonucunu yazar; uygulamadan ödenen ve bahşiş almayan yöntem sayılmaz', async () => {
+    const q = { branchId: k.A.branchId, from: istDay(40), to: istDay(40) };
+    const rates = async (over: object = {}) => (await api().get('/pos-admin/reports/tips').query({ ...q, ...over }).expect(200)).body.rates;
+    for (let i = 0; i < 12; i++) await tip(40, 200);
+    for (let i = 0; i < 4; i++) await tip(40, i < 2 ? 100 : 0);
+    expect(await rates()).toBeNull();
+    await k.db.query('UPDATE pos_payment_methods SET allow_tip = true WHERE id = $1', [k.methods.card.id]);
+    await k.db.query(`UPDATE pos_ticket_payments y SET payment_method_id = $1, taken_by_membership_id = t.opened_by_membership_id FROM pos_tickets t WHERE t.id = y.ticket_id AND t.business_date = $2::date`, [k.methods.card.id, istDay(40)]);
+    await tip(40, 150);
+    await k.putSettings({ tipPresets: [5, 10] });
+    expect(await rates()).toEqual({ offered: 16, tipped: 14, tip: 2600, base: 14000, presets: [{ rate: 5, count: 0 }, { rate: 10, count: 2 }], typed: 12, left: 0, add: { rate: 20, count: 12 }, unused: [] });
+    // Kasaya özel oran önerilmiştir; bahşişi kapalı ya da kaldırılmış kasanınki önerilmemiştir.
+    const till = (settings: object) => k.db.query('UPDATE pos_terminals SET settings = $2 WHERE branch_id = $1', [k.A.branchId, settings]);
+    await till({ tipPresets: [10, 20] });
+    expect(await rates()).toMatchObject({ presets: [{ rate: 10, count: 2 }, { rate: 20, count: 12 }], typed: 0, add: null });
+    await till({ tipsEnabled: false });
+    expect(await rates()).toBeNull();
+    await till({});
+  });
+
   it('havuz tahsil edilen bahşişle açılır; aynı günler ikinci havuza giremez, kaldırılınca açılır', async () => {
     const stale = await create(base(istDay(10), istDay(9), { poolAmount: 5000 }), 409);
     expect(stale.body).toMatchObject({ code: 'TIP_POOL_CHANGED', amount: 2301 });

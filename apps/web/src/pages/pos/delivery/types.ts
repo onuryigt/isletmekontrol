@@ -35,6 +35,8 @@ export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
   /** Varsa kaçan telefonların sonucu okunur. */
   missedCallReport?: boolean;
+  /** Sunucu geçmiş turlardan kurye paket sınırı önerebiliyor. */
+  courierLimitAdvice?: boolean;
   /** Varsa teslimat bölgesi ve kurye paket sınırı yazılabilir. */
   acceptsZones?: boolean;
   /** Varsa menü içeriği taslakta düzenlenip yayımlanır. */

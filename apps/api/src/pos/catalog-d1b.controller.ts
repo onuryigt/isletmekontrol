@@ -38,6 +38,13 @@ export class PosCatalogD1bController {
     return this.d1b.menuSales(access, q.businessId, q.days ?? 30);
   }
 
+  /** Kasada elle yazılıp sık satılan ürünler. */
+  @Get('menu/custom-sales')
+  @RequirePermission('POS_MANAGE')
+  customSales(@CurrentAccess() access: Access, @Query() q: PriceBatchQueryDto) {
+    return this.d1b.customSales(access, q.businessId);
+  }
+
   @Post('menu/categories/:id/image')
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')

@@ -799,3 +799,25 @@ it('B·P90/12 çok satırlı eklemede boş ve tekrarlı notları atlar, başarı
   await waitFor(() => expect(input).toHaveValue('Soğuk'));
   expect(api.find('POST', '/pos/note-presets').map(r => r.body.text)).toEqual(['Sıcak', 'Soğuk']);
 });
+
+it('kasada sık yazılan notu hazır nota çevirir, kullanılmayanları topluca arşivler; eski sunucuya sormaz', async () => {
+  const user = userEvent.setup();
+  const notes = [{ id: 'n1', text: 'Bol buzlu', sortOrder: 0, archived: false }, { id: 'n2', text: 'Ilık', sortOrder: 1, archived: false }];
+  const asks = (suggestions: boolean) => renderApp(PAGE + '?sekme=notlar', { ...signedIn, routes: routes({
+    'GET /pos/note-presets': { notes, suggestions },
+    'GET /pos/note-presets/suggestions': { days: 60, suggestions: [{ text: 'Az pişmiş', uses: 42, days: 18, items: ['Köfte', 'Biftek'] }], unused: [{ id: 'n1', text: 'Bol buzlu' }, { id: 'n2', text: 'Ilık' }] },
+    'POST /pos/note-presets': { id: 'n3', text: 'Az pişmiş', sortOrder: 2, archived: false },
+    'PATCH /pos/note-presets/n1': {}, 'PATCH /pos/note-presets/n2': {},
+  }) });
+  const { api, unmount } = asks(true);
+  await user.click(await screen.findByRole('button', { name: '"Az pişmiş" notunu hazır nota çevir' }));
+  await waitFor(() => expect(api.find('POST', '/pos/note-presets')[0]?.body).toEqual({ businessId: BUSINESS_ID, text: 'Az pişmiş' }));
+  expect(screen.getByText(/18 günde 42 kez/)).toHaveTextContent('en çok: Köfte, Biftek');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Hepsini arşivle' })).toBeEnabled());
+  await user.click(screen.getByRole('button', { name: 'Hepsini arşivle' }));
+  await waitFor(() => expect(['n1', 'n2'].map((id) => api.find('PATCH', `/pos/note-presets/${id}`)[0]?.body)).toEqual([{ archived: true }, { archived: true }]));
+  unmount();
+  const old = asks(false);
+  await screen.findByRole('list', { name: 'Hazır notlar' });
+  expect(old.api.find('GET', '/pos/note-presets/suggestions')).toEqual([]);
+});
