@@ -231,7 +231,7 @@ it('gönderilen bildirimin getirdiği kayıtta okunur; süre dolmadıysa söylen
   expect(box).toHaveTextContent('Bildirim ulaşan 20 üyeden 5 üye geldi (%25). Bir hafta önce aynı günlerde 2 üye gelmişti (%10).');
   expect(box).toHaveTextContent('Harcadıkları: ₺1.250,00 · bir hafta önce: ₺400,00');
   expect(box).toHaveTextContent('Bildirimi açan 8 üyeden 4 üye geldi.');
-  expect(box).toHaveTextContent('Bildirim ulaşmayan 4 üyeden 1 üye geldi (%25).');
+  expect(box).toHaveTextContent('Bildirim ulaşmayan 4 üyeden 1 üye geldi.');
   expect(box).toHaveTextContent('7 gün dolmadı');
   expect(first.find('GET', '/mobile-admin/campaigns/k/result')).toHaveLength(1);
   cleanup();
