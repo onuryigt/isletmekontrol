@@ -8,9 +8,10 @@ import { type FormEvent, useState } from 'react';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../../components/common';
 import { useNarrowScreen } from '../../../../components/ResponsiveTable';
 import { t } from '../../../../i18n';
+import { fmtMoney, fmtNumber } from '../../../../lib/format';
 import { useAccountMutation } from '../../../../lib/queries';
 import { useSession } from '../../../../lib/session';
-import type { CustomerType, CustomerTypes } from './cards';
+import type { CustomerType, CustomerTypes, TypeResults } from './cards';
 
 export const TYPES_KEY = 'pos-customer-types';
 const URL = '/pos/customer-types';
@@ -21,9 +22,29 @@ export function useCustomerTypes(businessId: string | undefined, enabled = true)
   return useQuery({ queryKey: [TYPES_KEY, accountId, businessId], queryFn: () => api.get<CustomerTypes>(`${URL}?businessId=${businessId}`), enabled: enabled && !!accountId && !!businessId, retry: false });
 }
 
+/** Türün müşterileri bu ay ne yaptı; iki dönemde de gelen yoksa tek cümle. */
+function TypeResult({ data, typeId }: { data: TypeResults; typeId: string | null }) {
+  const r = data.types.find((x) => x.typeId === typeId);
+  const line = (text: string) => <Typography variant="body2" color="text.secondary">{text}</Typography>;
+  if (!r) return line(t('Son {n} günde gelen yok.', { n: data.days * 2 }));
+  const money = (n: number) => fmtMoney(n, data.currency);
+  return (
+    <>
+      {line(r.orders ? t('Son {n} gün: {gelen} müşteri, {siparis} sipariş, {tutar}. Sipariş başına {ortalama}.', { n: data.days, gelen: fmtNumber(r.came), siparis: fmtNumber(r.orders), tutar: money(r.spend), ortalama: money(Math.round(r.spend / r.orders)) })
+        : t('Son {n} günde gelen yok.', { n: data.days }))}
+      {line(t('Önceki {n} gün: {gelen} müşteri, {tutar}.', { n: data.days, gelen: fmtNumber(r.cameBefore), tutar: money(r.spendBefore) }))}
+      {r.gone > 0 && line(t('Önceki dönemde gelip bu dönemde gelmeyen: {n}', { n: fmtNumber(r.gone) }))}
+    </>
+  );
+}
+
 export function CustomerTypesDialog({ businessId, onClose }: { businessId: string; onClose(): void }) {
   const narrow = useNarrowScreen();
   const q = useCustomerTypes(businessId);
+  const { api, accountId } = useSession();
+  // Tür eklenip çıkarılınca sonuç da yenilenir: anahtar listeninkiyle başlar.
+  const result = useQuery({ queryKey: [TYPES_KEY, accountId, businessId, 'results'], queryFn: () => api.get<TypeResults>(`${URL}/results?businessId=${businessId}`), enabled: !!q.data?.results, retry: false });
+  const untyped = result.data?.types.some((x) => x.typeId === null);
   const [name, setName] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [removing, setRemoving] = useState<CustomerType | null>(null);
@@ -79,6 +100,7 @@ export function CustomerTypesDialog({ businessId, onClose }: { businessId: strin
                       <Box sx={{ flex: '1 1 160px', minWidth: 0 }}>
                         <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{x.name}</Typography>
                         <Typography variant="body2" color="text.secondary">{people(x.customers)}</Typography>
+                        {result.data && <TypeResult data={result.data} typeId={x.id} />}
                       </Box>
                       <Stack direction="row" spacing={0.5}>
                         {types.length > 1 && (
@@ -95,6 +117,13 @@ export function CustomerTypesDialog({ businessId, onClose }: { businessId: strin
                 </ListItem>
               ))}
             </List>
+          )}
+          {!!types.length && result.isError && <ErrorAlert error={result.error} onRetry={() => void result.refetch()} />}
+          {!!types.length && result.data && (
+            <Box component="section" aria-label={t('Türü olmayan müşteriler')}>
+              {untyped && <><Typography component="h3" variant="subtitle2">{t('Türü olmayan müşteriler')}</Typography><TypeResult data={result.data} typeId={null} /></>}
+              <Typography variant="caption" color="text.secondary">{t('Yalnız müşterisi bilinen ödenmiş adisyonlar sayılır, iade düşülür. Müşteriler şimdiki türlerine göre ayrılır.')}</Typography>
+            </Box>
           )}
           {!!q.data?.freeTexts.length && (
             <Box>

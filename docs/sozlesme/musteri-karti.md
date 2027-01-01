@@ -119,10 +119,13 @@ Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, ka
 | `PUT /pos/customer-types/:id` | `{ name, sortOrder? }`; müşterilerdeki ad da değişir | aynı |
 | `DELETE /pos/customer-types/:id` | Kaldırır; müşterilerde ad serbest metin olarak kalır | aynı |
 | `GET K/customer-types` | Aynı liste, sayılar yalnız o şubenin | şube / kasa |
+| `GET /pos/customer-types/results?businessId=` | Türlerin sonucu. Liste yanıtında `results: true` varsa çağrılır | işletmede `POS_MANAGE` ve `POS_REPORTS_VIEW` |
 
 ```json
 { "types": [{ "id": "…", "name": "Vip", "sortOrder": 0, "customers": 2 }], "freeTexts": [{ "name": "Site sakini", "customers": 1 }] }
 ```
+
+Sonuç: `{ "days": 30, "currency": "TRY", "types": [{ "typeId", "came", "cameBefore", "gone", "orders", "spend", "spendBefore" }] }`. Son 30 gün ve ondan önceki 30 gün; tutarlar kuruştur. `typeId: null` türü olmayan müşterilerdir, iki dönemde de gelmeyen tür yazılmaz. `gone`: önceki dönemde gelip bu dönemde gelmeyen. Yalnız müşterisi bilinen ödenmiş adisyon sayılır, iade düşer, tamamı iade edilen sayılmaz. Aynı telefon iki şubede bir kişidir. Tür, müşterinin şimdiki türüdür.
 
 `freeTexts` türe bağlanmamış eski metinlerdir. Aynı adla tür eklenince o müşteriler kendiliğinden bağlanır (`customers` kaç kişi olduğunu söyler). Önceki kasadan alınan kayıtlarda da tip tanımlı bir türün adıysa o tür seçilir. Seçim listesinde `types` gösterilmeli, eski metni olan müşteride o metin seçili kalmalıdır.
 
