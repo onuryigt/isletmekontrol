@@ -190,7 +190,7 @@ export class TimesheetService {
             // Devamsızlık için kişinin bütün şubelerdeki girişleri (başka şubede çalışmış olabilir).
             tx.attendanceRecord.findMany({
               where: { membershipId: { in: ids }, clockInAt: { gte: recordsFrom(windowStart), lt: windowEnd } },
-              select: { membershipId: true, clockInAt: true, clockOutAt: true },
+              select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true },
             }),
           ])
         : [[], []];

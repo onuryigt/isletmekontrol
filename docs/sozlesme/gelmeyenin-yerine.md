@@ -26,7 +26,7 @@ Yerine yazılan vardiya o güne özeldir: haftayı kopyalama ve haftadan şablon
 
 ## Gelmiş sayılma
 
-Bir kişi vardiyaya, en çok 3 saat önce ya da vardiya sırasında giriş yaptıysa veya daha önce girip vardiya başlarken hâlâ içerideyse gelmiştir. Çıkışı girilmemiş kayıt, girişten en çok 11 saat sonra başlayan vardiyaya taşınır: akşamki çıkışını unutan kişi sabahki vardiyasına gelmiş sayılmaz. Kural `reports/punctuality.ts` içindeki `cameToShift`tir; gelmedi listesi, geç kalanlar, geç kalma raporu, puantaj, personel puanı, haftalık özet, günün ekibi ve bildirimler aynı kuralı kullanır. Çıkış hatırlatması, hemen ardından yerine yazılan vardiyanın bitişini bekler.
+Bir kişi vardiyaya, en çok 3 saat önce ya da vardiya sırasında giriş yaptıysa veya daha önce girip vardiya başladığında hâlâ içerideyse gelmiştir. İkincisi ancak vardiya başlayınca sayılır: bölünmüş günde sabah giren kişi akşam vardiyasına şimdiden gelmiş görünmez. Önceki işinden çıkışı, sonraki vardiyanın başından 15 dakikadan az sonraysa da gelmiş sayılmaz. Çıkışı girilmemiş kayıt, girişten en çok 11 saat sonra başlayan vardiyaya taşınır: akşamki çıkışını unutan kişi sabahki vardiyasına gelmiş sayılmaz. Kural `reports/punctuality.ts` içindeki `cameToShift`tir; gelmedi listesi, geç kalanlar, geç kalma raporu, puantaj, personel puanı, haftalık özet, günün ekibi ve bildirimler aynı kuralı kullanır. Çıkış hatırlatması, kişi içerideyken yerine yazılan ya da hemen ardından başlayan vardiyanın bitişini bekler.
 
 ## Listeler
 

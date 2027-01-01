@@ -98,7 +98,7 @@ export class WeeklySummaryService {
       needAttendance
         ? tx.attendanceRecord.findMany({
             where: { membershipId: member.id, clockInAt: { gte: recordsFrom(from), lt: recordsUntil(to) } },
-            select: { membershipId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
+            select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
             orderBy: { clockInAt: 'asc' },
           })
         : [],
@@ -118,7 +118,7 @@ export class WeeklySummaryService {
       needAttendance
         ? tx.attendanceRecord.findMany({
             where: { membershipId: member.id, clockInAt: { gte: recordsFrom(prevFrom), lt: recordsUntil(from) } },
-            select: { membershipId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
+            select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
           })
         : [],
       needAttendance

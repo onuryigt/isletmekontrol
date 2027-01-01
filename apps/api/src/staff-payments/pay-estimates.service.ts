@@ -210,14 +210,14 @@ export class PayEstimatesService {
     if (!access.has(PAYROLL_VIEW)) throw new ForbiddenException('Tahmini maaşı görme yetkiniz yok.');
     if (q.day && !parseDay(q.day)) throw new BadRequestException('Tarih geçersiz.');
     const where = await this.db.run(access, async (tx) => {
-      const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true, units: { select: { businessId: true, branchId: true } } } });
+      const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true, hiredOn: true, units: { select: { businessId: true, branchId: true } } } });
       if (!m) throw new NotFoundException('Kişi bulunamadı.');
       const wp = expandUnits(m.units, await activeBranches(tx));
       if (!coversPerson(access, PAYROLL_VIEW, wp)) throw new ForbiddenException('Bu kişinin ödemelerini görme yetkiniz yok.');
       const seen = wp.branches.filter((b) => access.coversBranch(PAYROLL_VIEW, b));
       const main = seen[0]?.businessId;
       const business = main ? await tx.business.findUnique({ where: { id: main }, select: { timezone: true } }) : null;
-      return { leftOn: m.leftOn, businessId: main, timeZone: business?.timezone ?? 'Europe/Istanbul', partial: seen.length < wp.branches.length || seen.some((b) => b.businessId !== main) };
+      return { leftOn: m.leftOn, hiredOn: m.hiredOn, businessId: main, timeZone: business?.timezone ?? 'Europe/Istanbul', partial: seen.length < wp.branches.length || seen.some((b) => b.businessId !== main) };
     });
     const today = localClock(now, where.timeZone).day;
     const day = q.day && q.day < today ? q.day : today;
@@ -238,7 +238,12 @@ export class PayEstimatesService {
     const iso = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
     const basis = advanceBasis(
       day,
-      { current: row?.totals.total ?? 0, previous: before?.rate ? before.totals.total : null },
+      {
+        current: row?.totals.total ?? 0,
+        // İşe bu ay başladıysa geçen ayın maaşı olamaz. Ücret kaydının bu ay başlaması bunu göstermez.
+        previous: where.hiredOn && iso(where.hiredOn)! >= monthStart(day) ? 0 : before?.rate ? before.totals.total : null,
+        previousPartial: (before?.totals.unpricedDays ?? 0) > 0,
+      },
       payments.map((p) => ({ category: p.category, amount: p.amount, day: iso(p.entryDate)!, periodEnd: iso(p.periodEnd) })),
     );
     return {

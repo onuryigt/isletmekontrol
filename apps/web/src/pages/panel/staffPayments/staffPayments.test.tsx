@@ -212,6 +212,12 @@ describe('personel ödemeleri ekranı', () => {
     await userEvent.clear(within(dialog).getByLabelText(/Tutar/));
     await userEvent.type(within(dialog).getByLabelText(/Tutar/), '12.500');
     expect(within(dialog).getByText('Bu avans, bugüne kadar hak ettiğinden ₺1.500,00 fazla.')).toBeInTheDocument();
+    // Ayı bilinmeyen maaş hesaba katılmaz ve söylenir; hak ettiğinden fazla aldıysa fazlası görünür.
+    basis = { ...basis, available: 0, overdrawn: 50_000, undated: 3_000_000 };
+    fireEvent.change(within(dialog).getByLabelText(/Ödeme tarihi/), { target: { value: '2026-12-03' } });
+    expect(await within(dialog).findByText(/^₺30\.000,00 maaş ödemesinin dönemi yazılmamış/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Avans için kalan' })).toHaveTextContent('Hak ettiğinden fazla aldığı-₺500,00Avans için kalan₺0,00');
+    expect(within(dialog).getByText('Bu avans, bugüne kadar hak ettiğinden ₺13.000,00 fazla.')).toBeInTheDocument();
     // Gün değişince yeniden sorulur; ücret kaydı yoksa söylenir.
     basis = { ...basis, priced: false };
     fireEvent.change(within(dialog).getByLabelText(/Ödeme tarihi/), { target: { value: '2026-12-02' } });

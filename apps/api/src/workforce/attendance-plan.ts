@@ -86,14 +86,14 @@ export type MissedState = 'ABSENT' | 'NOT_ARRIVED';
  */
 export function missedShifts(
   shifts: PlanShift[],
-  records: Pick<PlanRecord, 'membershipId' | 'clockInAt' | 'clockOutAt'>[],
+  records: (Pick<PlanRecord, 'membershipId' | 'clockInAt' | 'clockOutAt'> & { clockOutMissing?: boolean })[],
   opts: { graceMinutes: number; now: Date; onLeave(s: PlanShift): boolean },
 ): { shift: PlanShift; state: MissedState }[] {
   const now = opts.now.getTime();
   const out: { shift: PlanShift; state: MissedState }[] = [];
   for (const s of shifts) {
     if (s.startsAt.getTime() + opts.graceMinutes * 60_000 > now) continue;
-    if (records.some((r) => cameToShift(s, r))) continue;
+    if (records.some((r) => cameToShift(s, r, opts.now))) continue;
     if (opts.onLeave(s)) continue;
     out.push({ shift: s, state: s.endsAt.getTime() <= now ? 'ABSENT' : 'NOT_ARRIVED' });
   }

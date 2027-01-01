@@ -12,7 +12,7 @@ export type AwayReason =
   | { kind: 'OFF' };
 
 export interface DayShift { membershipId: string; branchId: string; startsAt: Date; endsAt: Date }
-export interface DayRecord { membershipId: string; branchId: string; clockInAt: Date; clockOutAt: Date | null }
+export interface DayRecord { membershipId: string; branchId: string; clockInAt: Date; clockOutAt: Date | null; clockOutMissing?: boolean }
 export interface DayLeave { membershipId: string; until: string }
 
 export interface DayFacts {
@@ -25,14 +25,17 @@ export interface DayFacts {
   /** Kişinin son iki gündeki bütün kayıtları (çıkışı unutulanlar da): vardiyaya gelip gelmediği bunlardan anlaşılır. */
   known: DayRecord[];
   /** Saatlik izni: bu aralıkta gelmemesi beklenir. */
-  hours?: { from: Date; to: Date };
+  hours?: { from: Date; to: Date; until: string };
 }
 
 /** Görevin sahibi son zamana kadar burada olacaksa ya da bilinmiyorsa `null`. */
-export function awayReason(shifts: DayShift[], records: DayRecord[], leave: DayLeave | undefined, dueAt: Date, f: DayFacts): AwayReason | null {
+export function awayReason(all: DayShift[], records: DayRecord[], leave: DayLeave | undefined, dueAt: Date, f: DayFacts): AwayReason | null {
   if (records.some((r) => !r.clockOutAt)) return null;
   if (leave) return { kind: 'LEAVE', until: leave.until };
-  const came = (s: DayShift) => f.known.some((r) => cameToShift(s, r));
+  // Saatlik izin vardiyanın tamamını kaplıyorsa kişi o vardiyaya hiç gelmeyecektir.
+  const shifts = all.filter((s) => !(f.hours && f.hours.from <= s.startsAt && f.hours.to >= s.endsAt));
+  if (f.hours && all.length && !shifts.length) return { kind: 'LEAVE', until: f.hours.until };
+  const came = (s: DayShift) => f.known.some((r) => cameToShift(s, r, f.now));
   // Saatlik izin vardiyanın başını kapsıyorsa kişi izin bitince beklenir.
   const due = (s: DayShift) => (f.hours && f.hours.from <= s.startsAt && f.hours.to > s.startsAt ? f.hours.to : s.startsAt);
   const started = (s: DayShift) => due(s).getTime() + f.graceMs <= f.now.getTime();

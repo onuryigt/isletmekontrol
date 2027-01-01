@@ -80,6 +80,8 @@ describe('vardiya ve giriş eşleştirme', () => {
     expect(evaluateShift(shift, [], { graceMinutes: 5, now, onLeave: false }).outcome).toBe('ABSENT');
     expect(evaluateShift(shift, [], { graceMinutes: 5, now, onLeave: true }).outcome).toBe('ON_LEAVE');
     expect(evaluateShift(shift, [], { graceMinutes: 5, now: d('2026-12-10T10:00:00Z'), onLeave: false }).outcome).toBe('PENDING');
+    // Bölünmüş gün: sabah giren kişi beş saat sonraki vardiyasına henüz gelmemiştir.
+    expect(evaluateShift(shift, [rec('2026-12-10T04:00:00Z', null)], { graceMinutes: 5, now: d('2026-12-10T05:00:00Z'), onLeave: false }).outcome).toBe('PENDING');
   });
 
   it('başka kişinin ya da pencere dışındaki kaydı sayılmaz; ara verip dönen tek giriş sayılır', () => {
@@ -96,6 +98,7 @@ describe('vardiya ve giriş eşleştirme', () => {
   it('açık kayıt erken çıkış sayılmaz; çalışılan süre aralıkla sınırlanır', () => {
     const open = rec('2026-12-10T09:00:00Z', null);
     expect(evaluateShift(shift, [open], { graceMinutes: 5, now, onLeave: false }).earlyLeave).toBe(false);
+    expect(evaluateShift(shift, [{ ...open, clockOutAt: open.clockInAt, clockOutMissing: true }], { graceMinutes: 5, now, onLeave: false })).toMatchObject({ earlyLeave: false, lastClockOut: null });
     expect(workedMinutesWithin(open, d('2026-12-10T00:00:00Z'), d('2026-12-10T12:00:00Z'), d('2026-12-10T20:00:00Z'))).toBe(180);
     // 14 saati geçen açık kayıt "çıkışı unutulmuş" sayılır: yönetici düzeltene kadar süre yazılmaz.
     expect(workedMinutesWithin(open, d('2026-12-10T00:00:00Z'), d('2026-12-10T12:00:00Z'), now)).toBe(0);

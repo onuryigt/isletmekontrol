@@ -35,8 +35,11 @@ export class TaskStrandedService {
       const [tasksOf, comesOf] = [await visibility(tx, access, 'TASK_MANAGE'), await visibility(tx, access, 'ATTENDANCE_VIEW')];
       // Kimin geldiği giriş çıkış bilgisidir: onu göremeyene nedeni de söylenmez.
       if (tasksOf.kind !== 'branches' || comesOf.kind !== 'branches') return { items: [] };
+      // Sınır yarının görevleriyle dolmasın: bütün saat dilimlerinde bu gecenin sonuna kadar okunur.
+      const zones = await tx.branch.findMany({ where: { archivedAt: null }, distinct: ['timezone', 'businessId'], select: { timezone: true, business: { select: { timezone: true } } } });
+      const tonight = Math.max(now.getTime(), ...zones.map((b) => dayStartIn(parseDay(dayIn(now, branchTimeZone(b)))!, branchTimeZone(b)).getTime() + DAY + NIGHT));
       const rows = await tx.task.findMany({
-        where: { AND: [branchFilter(tasksOf)!, branchFilter(comesOf)!, q.branchId ? { branchId: q.branchId } : {}], status: 'OPEN', submittedAt: null, targetKind: 'PERSON', assigneeId: { not: null }, dueAt: { gte: new Date(now.getTime() - OVERDUE_DAYS * DAY), lt: new Date(now.getTime() + DAY) } },
+        where: { AND: [branchFilter(tasksOf)!, branchFilter(comesOf)!, q.branchId ? { branchId: q.branchId } : {}], status: 'OPEN', submittedAt: null, targetKind: 'PERSON', assigneeId: { not: null }, dueAt: { gte: new Date(now.getTime() - OVERDUE_DAYS * DAY), lt: new Date(tonight) } },
         select: { id: true, title: true, urgent: true, dueAt: true, branchId: true, assigneeId: true, groupId: true, branch: { select: { name: true, timezone: true, business: { select: { timezone: true } } } }, assignee: { select: { roleId: true, shiftEnabled: true, user: { select: { fullName: true } } } } },
         // Sınır dolarsa eski gecikmişler değil bugünün işi kalsın.
         orderBy: { dueAt: 'desc' },
@@ -67,20 +70,26 @@ export class TaskStrandedService {
         const dayStart = dayStartIn(parseDay(today)!, tz);
         // Dünden gelen vardiya ancak sürdüğü sürece bugüne aittir; görevin son zamanından önce başlayan da sayılır.
         const dayShifts = shifts.filter((s) => (dayIn(s.startsAt, tz) === today || (s.startsAt < dayStart && s.endsAt > now) || (s.startsAt > now && s.startsAt < r.dueAt!)));
-        // Çıkışı unutulmuş kayıt içeride sayılmaz; dünkü işinden gece çıkan kişi bugünün işinden çıkmış değildir.
-        const dayRecords = records.filter((x) => !x.clockOutMissing && !isForgottenOpen(x, now) && (!x.clockOutAt || x.clockInAt >= dayStart || now.getTime() - x.clockOutAt.getTime() < OUT_HOURS));
+        // Çıkışı unutulmuş kayıt içeride sayılmaz; dünkü işinden gece çıkan kişi bu akşamın işinden çıkmış değildir.
+        const dayRecords = records.filter((x) => !x.clockOutMissing && !isForgottenOpen(x, now) && (!x.clockOutAt || x.clockInAt >= dayStart || (r.dueAt!.getTime() < dayStart.getTime() + NIGHT && now.getTime() - x.clockOutAt.getTime() < OUT_HOURS)));
         const away = new Map<string, DayLeave>();
         for (const l of leaves) if (l.startMinute === null && l.startDate <= parseDay(today)! && l.endDate >= parseDay(today)!) away.set(l.membershipId, { membershipId: l.membershipId, until: l.endDate.toISOString().slice(0, 10) });
         const mine = <T extends { membershipId: string }>(xs: T[]) => xs.filter((x) => x.membershipId === r.assigneeId);
         const hourly = leaves.find((l) => l.membershipId === r.assigneeId && l.startMinute !== null && l.endMinute !== null && l.startDate <= parseDay(today)! && l.endDate >= parseDay(today)!);
-        const reason = awayReason(mine(dayShifts), mine(dayRecords), away.get(r.assigneeId!), r.dueAt!, {
+        // Dün akşam başlayan vardiyanın günü izinliyse kişi gelmemiş değil, izinlidir.
+        const dayOff = (s: { startsAt: Date }) => leaves.find((l) => l.membershipId === r.assigneeId && l.startMinute === null && l.startDate <= parseDay(dayIn(s.startsAt, tz))! && l.endDate >= parseDay(dayIn(s.startsAt, tz))!);
+        const ownShifts = mine(dayShifts);
+        const expected = ownShifts.filter((s) => !(s.startsAt < dayStart && dayOff(s)));
+        const lastNight = !expected.length && ownShifts.length ? dayOff(ownShifts[0]) : undefined;
+        const leave = away.get(r.assigneeId!) ?? (lastNight && { membershipId: r.assigneeId!, until: lastNight.endDate.toISOString().slice(0, 10) });
+        const reason = awayReason(expected, mine(dayRecords), leave, r.dueAt!, {
           now,
           // Vardiyaya yazılmayan kişinin vardiyasız olması bir şey anlatmaz.
           planned: !!r.assignee?.shiftEnabled && dayShifts.some((s) => s.branchId === r.branchId && dayIn(s.startsAt, tz) <= today),
           clocked: dayRecords.some((x) => x.branchId === r.branchId),
           graceMs: PLAN_GRACE_MINUTES * 60_000,
           known: mine(records),
-          hours: hourly && { from: new Date(dayStart.getTime() + hourly.startMinute! * 60_000), to: new Date(dayStart.getTime() + hourly.endMinute! * 60_000) },
+          hours: hourly && { from: new Date(dayStart.getTime() + hourly.startMinute! * 60_000), to: new Date(dayStart.getTime() + hourly.endMinute! * 60_000), until: today },
         });
         if (!reason) return [];
         return [{
