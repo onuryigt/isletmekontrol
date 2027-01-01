@@ -14,6 +14,7 @@ import { requirePosBranch } from '../branch-availability';
 import { sha256 } from '../pos-auth.service';
 import { phoneOf } from './customers';
 import { connectionId, DeliveryDrivers, type Scope } from './drivers';
+import { missedCallReport } from './missed-calls';
 import { adminScope, settings } from './settings';
 
 const invalid = () => new UnauthorizedException('Eşleştirme kodu veya cihaz bağlantısı geçersiz.');
@@ -60,6 +61,13 @@ export class CallerAdminController {
         orderBy: { pairedAt: 'desc' },
       });
     });
+  }
+
+  /** Son 30 günde kaçan telefonlar ve geri aranacaklar. */
+  @Get('missed')
+  @Header('Cache-Control', 'no-store')
+  missed(@CurrentAccess() a: Access, @branchIdParam() branchId: string) {
+    return this.db.run(a, async tx => missedCallReport(tx, await adminScope(tx, a, branchId)), { timeoutMs: 20_000 });
   }
 
   @Post('code')

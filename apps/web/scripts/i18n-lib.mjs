@@ -45,7 +45,7 @@ export const POS_PANEL_FILES = [
   'pages/pos/NoteKeys.tsx',
   'pages/pos/RequesterTable.tsx',
   'pages/pos/approvals.ts',
-  'pages/pos/delivery/CallerDevices.tsx',
+  'pages/pos/delivery/CallerDevices.tsx', 'pages/pos/delivery/MissedCalls.tsx',
   'pages/pos/delivery/CommissionSettings.tsx',
   'pages/pos/delivery/CourierReport.tsx',
   'pages/pos/delivery/DeliveryDelays.tsx',

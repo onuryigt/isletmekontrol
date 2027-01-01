@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { DeliveryClock } from '../src/pos/delivery/dispatch';
 import { PrismaService } from '../src/db/prisma.service';
 import { defaults } from '../src/pos/delivery/settings';
 import { createTestApp } from './helpers';
@@ -107,5 +108,45 @@ describe('Android arayan numara bağlantısı', () => {
     await call('05000000002', 10);
     await a.save('/settings', { ...defaults.branch, phone: false });
     expect(await inbox()).not.toHaveProperty('missedCalls');
+  });
+
+  it('24 saat sonra numara silinir, numarasız sonucu kalır; raporda kaçan ve siparişe dönen ayrılır', async () => {
+    await a.save('/settings', { ...defaults.branch, phone: true });
+    const prisma = app.get(PrismaService), clock = app.get(DeliveryClock);
+    const call = async (phone: string, minutes: number, answered = false) => {
+      const { id } = (await a.post('/incoming', { phone })).body, at = new Date(Date.now() - minutes * 60_000);
+      await prisma.run(a.owner, tx => tx.posServiceCall.update({ where: { id }, data: { createdAt: at, answeredAt: answered ? at : null } }));
+      return id as string;
+    };
+    await prisma.run(a.owner, tx => tx.posServiceCall.deleteMany({ where: { kind: 'PHONE' } }));
+    const day = 24 * 60;
+    const first = await call('05321110001', day + 5), again = await call('05321110001', day - 5);
+    await call('05321110002', day + 5, true);
+    const back = await call('05321110003', day + 5), fresh = await call('05321110004', 60);
+    const customer = (await a.save('/import', { rows: [{ name: 'Dönen', phone: '05321110003', kind: 'Bireysel', address: 'Moda Cad. 1', note: '' }] })).body;
+    expect(customer).toBeTruthy();
+    const orderAt = async (minutes: number) => {
+      const person = await prisma.run(a.owner, tx => tx.posCustomer.findFirstOrThrow({ where: { branchId: a.branchId, name: 'Dönen' } }));
+      const ticketId = randomUUID();
+      const at = new Date(Date.now() - minutes * 60_000);
+      await prisma.run(a.owner, async tx => {
+        await tx.posTicket.create({ data: { id: ticketId, accountId: a.accountId, businessId: a.businessId, branchId: a.branchId, number: 90_000 + minutes, status: 'PAID', openedAt: at, openedByName: 'Kasa' } });
+        await tx.posDelivery.create({ data: { accountId: a.accountId, branchId: a.branchId, ticketId, customerId: person.id, clientOpId: randomUUID(), channel: 'PHONE', courier: 'OWN', status: 'DELIVERED', paymentChannel: 'CASH', items: [], note: '', timeline: [], commissionBp: 0, createdAt: at, completedAt: at } });
+      });
+    };
+    await orderAt(20 * 60); await orderAt(3 * day);
+    await clock.run(a.accountId, new Date());
+    const left = await prisma.run(a.owner, tx => tx.posServiceCall.findMany({ where: { kind: 'PHONE' }, select: { id: true } }));
+    expect(left.map(c => c.id)).toEqual([fresh]);
+    const kept = await prisma.run(a.owner, tx => tx.posPhoneAttempt.findMany({ where: { branchId: a.branchId } }));
+    expect(Object.fromEntries(kept.map(x => [x.id, x.outcome]))).toMatchObject({ [first]: 'LOST', [back]: 'ORDERED' });
+    expect(kept.some(x => x.id === again)).toBe(false);
+    const path = a.panel + '/caller/missed';
+    expect((await a.api.get(path).expect(200)).body).toMatchObject({ days: 30, calls: 3, missed: 2, ordered: 1, lost: 1, lostKnown: 0, worst: [] });
+    expect((await a.api.get(a.panel).expect(200)).body.missedCallReport).toBe(true);
+    await b.api.get(path).expect(404);
+    // Yeniden çalışınca ikinci kez yazılmaz.
+    await clock.run(a.accountId, new Date());
+    expect((await a.api.get(path).expect(200)).body.calls).toBe(3);
   });
 });
