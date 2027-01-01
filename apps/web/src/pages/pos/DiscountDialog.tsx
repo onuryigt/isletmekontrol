@@ -17,6 +17,7 @@ import { reasonLabel } from './reasonLabel';
 import { localize, useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
+import { dropRepeat } from '../../lib/doubleTap';
 import { fmtMoney } from '../../lib/format';
 import { useItemCurrency } from './itemCurrency';
 import { type DiscountType, type LineDiscount, lineTotal } from '../../lib/pos';
@@ -684,7 +685,7 @@ export function PriceDialog({
           <Box sx={{ minWidth: 0 }}>
             {!override && frequent.length > 0 && (
               <Box role="group" aria-label={t('Sık yazılan fiyatlar', 'Frequent prices')} sx={{ display: 'grid', gridTemplateColumns: `repeat(${frequent.length === 4 ? 2 : frequent.length}, minmax(0, 1fr))`, gap: 1, mb: 2 }}>
-                {frequent.map((p) => <Button key={p} variant="outlined" disabled={busy || !!blocked} onClick={() => void submit(p)} sx={{ minHeight: 52, fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(p, currency)}</Button>)}
+                {frequent.map((p) => <Button key={p} variant="outlined" disabled={busy || !!blocked} onClick={(e) => { dropRepeat(e); void submit(p); }} sx={{ minHeight: 52, fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(p, currency)}</Button>)}
               </Box>
             )}
             <TextField data-pos-decimal=""
@@ -748,7 +749,7 @@ export function PriceDialog({
         <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
           {t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
         </Button>
-        <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
+        <Button variant="contained" onClick={(e) => { dropRepeat(e); void submit(); }} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
           {override ? (askApproval ? t('Onay iste · Fiyatı değiştir', 'Request approval · Change price') : multi && ids.length ? t('Fiyatı değiştir ({n} kalem)', 'Change price ({n} items)', { n: ids.length }) : t('Fiyatı değiştir', 'Change price')) : t('Adisyona ekle', 'Add to ticket')}
         </Button>
       </DialogActions>

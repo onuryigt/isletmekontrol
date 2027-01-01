@@ -904,9 +904,15 @@ describe('adisyon işlemleri (POS-4)', () => {
     fireEvent.click(within(group).getByRole('button', { name: '₺55,00' }));
     await act(() => new Promise((r) => setTimeout(r, 450)));
     expect(srv.cmds.some((c) => c.body.type === 'ADD_ITEM')).toBe(false);
-    await userEvent.click(within(group).getByRole('button', { name: '₺55,00' }));
+    const behind = screen.getByRole('button', { name: /^Günün çorbası, ₺45,00/, hidden: true });
+    const hit = vi.fn();
+    behind.addEventListener('click', hit);
+    fireEvent.click(within(group).getByRole('button', { name: '₺55,00' }), { clientX: 300, clientY: 400 });
+    // Çift dokunuşun ikincisi pencerenin arkasındaki ürüne geçmez.
+    fireEvent.click(behind, { clientX: 304, clientY: 398 });
+    expect(hit).not.toHaveBeenCalled();
     await waitFor(() => expect(srv.cmds.find((c) => c.body.type === 'ADD_ITEM')?.body).toMatchObject({ menuItemId: ITEM_CORBA, unitPrice: 5500 }));
-    expect(screen.queryByRole('dialog', { name: 'Günün çorbası: fiyat' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Günün çorbası: fiyat' })).toBeNull());
   });
 
   it('açık adisyon kesintide e-Arşiv satışına dönüşmez, bağlantı gelince fiş durumunu yeniden okur', async () => {
