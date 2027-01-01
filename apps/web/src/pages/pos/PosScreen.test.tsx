@@ -771,6 +771,36 @@ describe('satış ekranı (/satis)', () => {
     if (!member) expect(screen.queryByText(/Cihazda onaylandı, kaydet/)).toBeNull();
   });
 
+  it('yazılan sipariş okunur: hazır olanlar tek dokunuşla eklenir, seçim isteyen kutuda kalıp pencereyle eklenir', async () => {
+    const server = posServer();
+    renderPos(server.routes, { signedIn: true });
+    const search = await screen.findByRole('textbox', { name: 'Ürün ara' });
+    const adds = () => server.commands.filter((c) => c.body.type === 'ADD_ITEM').map((c) => c.body);
+    await userEvent.click(search);
+    await userEvent.paste('iki çay açık, bir latte yulaf sütü, üç hamsi');
+    const order = within(await screen.findByRole('region', { name: 'Yazılan sipariş' }));
+    expect(order.getByText('2 × Çay')).toBeVisible();
+    expect(order.getByText('Not: açık')).toBeVisible();
+    expect(order.getByText('Menüde bulunamadı')).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(adds()[0]).toMatchObject({ menuItemId: ITEM_CAY, quantity: 2, note: 'açık' }));
+    await waitFor(() => expect(adds().length).toBeGreaterThan(1));
+    expect(adds()[1]).toMatchObject({ menuItemId: ITEM_LATTE });
+    expect(search).toHaveValue('3 hamsi');
+
+    await userEvent.clear(search);
+    await userEvent.paste('1 çay 2 latte');
+    await userEvent.click(await screen.findByRole('button', { name: 'Latte: seç ve ekle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Latte' }));
+    expect(search).toHaveValue('1 çay');
+    await userEvent.click(dialog.getByRole('radio', { name: 'İnek sütü' }));
+    await userEvent.click(dialog.getByRole('button', { name: /^Ekle · ₺180,00/ }));
+    await waitFor(() => expect(adds()[2]).toMatchObject({ menuItemId: ITEM_LATTE, quantity: 2 }));
+    await userEvent.click(await screen.findByRole('button', { name: '1 ürünü ekle' }));
+    await waitFor(() => expect(adds()[3]).toMatchObject({ menuItemId: ITEM_CAY }));
+    expect(search).toHaveValue('');
+  });
+
   it('arama kutusunda Enter tek eşleşeni ekler; F9 kartla ödeme penceresini açar', async () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });

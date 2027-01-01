@@ -46,6 +46,7 @@ import { lockedReason, useLease } from './useLease';
 import {
   defaultOptionSelection,
   itemGroups,
+  optionSelectionFromPicks,
   localizeGroups,
   localizeSlots,
   type OptionSelection,
@@ -88,6 +89,9 @@ import { branchClock } from './saleHours';
 import { saleSuggestions } from './saleSuggestions';
 import { useReward } from './rewardHint';
 import { addRound, lastRound, type Round } from './repeatRound';
+import { leftText, parseTypedOrder, pickedRow, type TypedRow } from '../../lib/typedOrder';
+import { closedItem } from './saleHours';
+import { TypedOrderPanel } from './TypedOrderPanel';
 import { useBirthday } from './birthdayHint';
 import { usualRounds, useUsual } from './usualItems';
 import { TicketPanel } from './TicketPanel';
@@ -112,7 +116,7 @@ import { useTicketOps } from './useTicketOps';
 
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean; reviewOpId?: string };
 /** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
-type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; selection?: OptionSelection; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; ticketId: string; item: SaleItem; line: ViewLine; seq: number };
+type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; selection?: OptionSelection; note?: string; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; ticketId: string; item: SaleItem; line: ViewLine; seq: number };
 /** Kg miktar penceresi: yeni kalem ya da kalemin miktarı. */
 type KgState = { mode: 'add'; item: SaleItem; unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine };
 type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; units?: UnitSelection[] };
@@ -999,10 +1003,10 @@ export function SaleScreen({
   const openCount = completeCount ?? openTickets.filter((t) => t.id !== activeId).length;
 
   // ---- Eylemler ----
-  const openChoice = useCallback((item: SaleItem, quantity?: number, unitPrice?: number) => {
+  const openChoice = useCallback((item: SaleItem, quantity?: number, unitPrice?: number, typed?: TypedRow) => {
     setChoiceError(null);
-    setChoice({ mode: 'add', item, seq: ++dialogSeq, ...(quantity && quantity !== 1 ? { quantity } : {}), ...(unitPrice !== undefined ? { unitPrice } : {}) });
-  }, []);
+    setChoice({ mode: 'add', item, seq: ++dialogSeq, ...(typed?.choices?.options ? { selection: optionSelectionFromPicks(itemGroups(item, groupMap), typed.choices.options) } : {}), ...(typed?.note ? { note: typed.note } : {}), ...(quantity && quantity !== 1 ? { quantity } : {}), ...(unitPrice !== undefined ? { unitPrice } : {}) });
+  }, [groupMap]);
 
   // Adet tuşları okuyucu hızından az uzun bekletilir: okuma çıkarsa bırakılır,
   // koddaki rakam, X, + ve - çarpanı ya da seçili ürünün adedini değiştirmez.
@@ -1052,26 +1056,26 @@ export function SaleScreen({
    * kg ile, pencere açılmadan) eklenir.
    */
   const addItem = useCallback(
-    (item: SaleItem) => {
+    (item: SaleItem, typed?: TypedRow) => {
       if (readOnly) return setNotice({ severity: 'warning', text: tr('Adisyon salt okunur; önce devralın.', 'Read only') });
       if (item.centerClosed) return setNotice({ severity: 'warning', text: item.name + ' · ' + tr('Bu bölümde satılmıyor', 'Not sold in this section') });
       if (item.soldOut) return setNotice({ severity: 'warning', text: item.name + ' · ' + tr('tükendi.', 'Sold out') });
-      const m = takeMultiplier();
       const isKg = item.saleUnit === 'KG';
+      const m = typed ? (isKg ? null : typed.quantity) : takeMultiplier();
       if (m !== null && !isKg && !Number.isInteger(m)) {
         setNotice({ severity: 'warning', text: item.name + ' ' + tr('adetle satılır; çarpan tam sayı olmalı.', 'Whole units only') });
         return;
       }
       const proceed = (unitPrice?: number) => {
         const price = unitPrice !== undefined ? { unitPrice } : {};
-        if (needsDialog(item)) return openChoice(item, m ?? undefined, unitPrice);
+        if (needsDialog(item)) return openChoice(item, m ?? undefined, unitPrice, typed);
         if (isKg && m === null) {
           setKgError(null);
           setKg({ mode: 'add', item, ...price });
           return;
         }
         const before = new Set((serverRef.current?.lines ?? []).map((l) => l.id));
-        const cmd: TicketCommand = { type: 'ADD_ITEM', menuItemId: item.id, ...(m !== null && (m !== 1 || isKg) ? { quantity: m } : {}), ...price };
+        const cmd: TicketCommand = { type: 'ADD_ITEM', menuItemId: item.id, ...(m !== null && (m !== 1 || isKg) ? { quantity: m } : {}), ...(typed?.note ? { note: typed.note } : {}), ...price };
         send(cmd).then((t) => selectAdded(t, item.id, before), failOrPrice(cmd));
       };
       // POS-4: açık fiyatlı ürün: önce fiyat (katalog fiyatı önerilir).
@@ -1111,6 +1115,8 @@ export function SaleScreen({
       repeating.current = false;
     }
   };
+
+  useLayoutEffect(() => { addRoundRef.current = repeatRound; });
 
   const submitKg = useCallback(
     async (q: number, measuredKg?: number) => {
@@ -1343,6 +1349,26 @@ export function SaleScreen({
   );
 
   const scanAnyRef = useRef<(code: string) => void>(() => undefined);
+  // Yazarak sipariş: aramaya uyan ürün yoksa metin "2 çay, 1 tost" diye okunur.
+  const typedRows = useMemo(() => {
+    if (!query.trim() || visible.length || readOnly || bestMatch(items, query)) return null;
+    const now = new Date();
+    return parseTypedOrder(query, items.filter((i) => !i.categoryId || !nav.hidden?.has(i.categoryId)), groupMap, (i) => !!closedItem({ type: 'ADD_ITEM', menuItemId: i.id }, itemMap, groupMap, undefined, pkg?.terminal?.timezone, now));
+  }, [query, visible, readOnly, items, nav, groupMap, itemMap, pkg?.terminal?.timezone]);
+  const addRoundRef = useRef<(round: Round) => Promise<void>>(async () => undefined);
+  const addTyped = useCallback(() => {
+    const ready = typedRows?.filter((r) => r.state === 'READY') ?? [];
+    if (!ready.length) return;
+    // Eklenemeyen ürün bildirimde adıyla yazılır; kutuda yalnız sorulacaklar kalır.
+    setQuery(leftText(typedRows!.filter((r) => r.state !== 'READY')));
+    void addRoundRef.current({ text: '', skipped: [], names: ready.map((r) => r.item!.name),
+      commands: ready.map((r) => ({ type: 'ADD_ITEM', menuItemId: r.item!.id, quantity: r.quantity, ...r.choices, ...(r.note ? { note: r.note } : {}) })) });
+  }, [typedRows]);
+  const openTyped = (row: TypedRow) => {
+    setQuery(leftText(typedRows!.filter((r) => r !== row)));
+    addItem(row.item!, row);
+  };
+  const pickTyped = (row: TypedRow, item: SaleItem) => setQuery(typedRows!.map((r) => (r === row ? leftText([pickedRow(row, item)]) : r.source)).join(', '));
   const searchEnter = useCallback(() => {
     const raw = query.trim();
     if (!raw) return;
@@ -1352,6 +1378,11 @@ export function SaleScreen({
     }
     const hit = bestMatch(items, raw);
     if (hit) addItem(hit);
+    else if (typedRows) {
+      if (typedRows.some((r) => r.state === 'READY')) addTyped();
+      else setNotice({ severity: 'info', text: tr('Listeden seçin.', 'Choose from the list.') });
+      return;
+    }
     else if (visible.length > 1) {
       setNotice({ severity: 'info', text: tr('Birden fazla ürün bulundu. Listeden bir ürün seçin.', 'Multiple products found. Choose one from the list.') });
       return;
@@ -1362,7 +1393,7 @@ export function SaleScreen({
       return;
     }
     setQuery('');
-  }, [query, items, visible, addItem, scan, tr]);
+  }, [query, items, visible, typedRows, addTyped, addItem, scan, tr]);
 
   const changeQty = useCallback(
     (line: ViewLine, delta: number) => {
@@ -2461,6 +2492,7 @@ export function SaleScreen({
           sub={sub}
           onSub={setSub}
           onDetail={openDetail}
+          typed={typedRows && <TypedOrderPanel rows={typedRows} onAdd={addTyped} onOpen={openTyped} onPick={pickTyped} />}
         />
         <TicketPanel
           currency={pkg?.terminal?.currency}
@@ -2692,7 +2724,7 @@ export function SaleScreen({
             groups={groupMap}
             notePresets={notesFor(choice.item.id)}
             mode={choice.mode}
-            initial={editInitial ? { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' ? { quantity: choice.quantity, selection: choice.selection } : undefined}
+            initial={editInitial ? { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' ? { quantity: choice.quantity, selection: choice.selection, note: choice.note } : undefined}
             lastChoice={lastChoice}
             busy={choiceBusy}
             stale={choiceStale}
