@@ -91,7 +91,7 @@ const dict: Dictionary = {
   'Rezervasyonu düzelt': 'Reservierung bearbeiten',
   'Rezervasyonu geri aç': 'Reservierung wieder öffnen',
   'Rezervasyonu iptal et': 'Reservierung stornieren',
-  'Rezervasyonu olan ve daha önce gelmemiş misafirler.': 'Gäste mit Reservierung, die schon einmal nicht erschienen sind.',
+  'Önümüzdeki günlerde rezervasyonu olan ve daha önceki bir rezervasyonuna gelmemiş misafirler.': 'Gäste mit Reservierung, die schon einmal nicht erschienen sind.',
   'Saat {bas} ile {son} arası': 'Zwischen {bas} und {son} Uhr',
   'Sandalye yetmiyor': 'Zu wenige Plätze',
   'Seçilen masalar {n} kişilik.': 'Die gewählten Tische haben {n} Plätze.',

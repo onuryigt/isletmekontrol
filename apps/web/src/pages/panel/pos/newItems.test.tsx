@@ -8,7 +8,7 @@ import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes 
 import { renderApp } from '../../../test/render';
 import type { NewItemRow } from './NewItems';
 
-const item = (name: string, over: Partial<NewItemRow> = {}): NewItemRow => ({ menuItemId: name, name, saleUnit: 'PIECE', categoryName: 'Tatlılar', start: '2026-11-20', verdict: 'GOOD', perDay: 12.5, firstPerDay: 10, change: 25, monthly: 450_000, rank: 2, of: 9, taken: false, ...over });
+const item = (name: string, over: Partial<NewItemRow> = {}): NewItemRow => ({ menuItemId: name, name, saleUnit: 'PIECE', categoryName: 'Tatlılar', start: '2026-11-20', verdict: 'GOOD', perDay: 12.5, firstPerDay: 10, sameShopsPerDay: 12.5, change: 25, monthly: 450_000, rank: 2, of: 9, taken: false, ...over });
 
 function open(answer: object, permissions: object = {}) {
   const a = ownerAccess();
@@ -34,10 +34,10 @@ describe('yeni ürünler tuttu mu', () => {
     open({
       currency: 'TRY',
       items: [
-        item('Ekler', { verdict: 'FADING', perDay: 5, firstPerDay: 20 }),
-        item('Kıyma', { verdict: 'SLOW', saleUnit: 'KG', perDay: 1.5, firstPerDay: null }),
+        item('Ekler', { verdict: 'FADING', perDay: 5, firstPerDay: 20, sameShopsPerDay: 5 }),
+        item('Kıyma', { verdict: 'SLOW', saleUnit: 'KG', perDay: 1.5, firstPerDay: null, sameShopsPerDay: null }),
         item('Tiramisu', { taken: true }),
-        item('Su', { verdict: 'OK', rank: null, of: 2 }),
+        item('Su', { verdict: 'OK', rank: null, of: 2, perDay: 30, firstPerDay: 20, sameShopsPerDay: 10 }),
       ],
     });
     expect(await rows()).toHaveLength(1);
@@ -50,6 +50,7 @@ describe('yeni ürünler tuttu mu', () => {
     expect(shown[1]).toHaveTextContent('Kategorisine göre az satıyor. Günde 1,5 kg satılıyor.');
     expect(shown[2]).toHaveTextContent('Tuttu. Günde 12,5 adet satılıyor; ilk iki haftada 10 adet satılıyordu. Satışının çoğu aynı kategorideki öteki ürünlerden gelmiş.');
     const last = shown[3];
+    expect(last).toHaveTextContent('Günde 30 adet satılıyor. En az dört haftadır satıldığı şubelerde günde 10 adet; ilk iki haftada 20 adet satılıyordu.');
     expect(last).not.toHaveTextContent('sırada');
     expect(last).not.toHaveTextContent('Tuttu');
   });

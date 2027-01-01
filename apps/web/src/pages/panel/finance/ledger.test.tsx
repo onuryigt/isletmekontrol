@@ -1002,6 +1002,20 @@ describe('carinin aldığı ürünler', () => {
     expect(api.find('GET', '/finance/parties/p1/pos-products')).toHaveLength(1);
   });
 
+  it('almayı bıraktığı ürünleri listenin üstünde yazar', async () => {
+    renderApp('/panel/finans/cariler/p1?sekme=urunler', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/parties/p1': card(pos),
+        'GET /finance/parties/p1/pos-products': { total: 0, dropped: true, items: [] },
+        'GET /finance/parties/p1/pos-products/dropped': { days: 180, items: [{ menuItemId: 'm', name: 'Kebap', days: 9, of: 10, lastPurchase: '2026-12-10', since: 4, monthly: 45_000 }] },
+      },
+    });
+    const box = await screen.findByRole('region', { name: 'Almayı bıraktığı ürünler' });
+    expect(box).toHaveTextContent('Kebap10 alışveriş gününün 9 gününde alıyordu, ayda yaklaşık ₺450,00. Son alış 10 Ara 2026; sonraki 4 alışveriş gününde almadı.');
+  });
+
   it('satış ekranı hesabı olmayan caride sekme yoktur', async () => {
     renderApp('/panel/finans/cariler/p1', { ...signedIn, routes: { ...baseRoutes(ledgerAccess()), 'GET /finance/parties/p1': card({ ...pos, enabled: false, entryCount: 0 }) } });
     await screen.findByRole('tab', { name: 'Cari ekstre' });

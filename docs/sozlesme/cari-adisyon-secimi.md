@@ -128,3 +128,11 @@ Panel oturumuyla çalışır, terminal kimliği istemez. Yol: `/pos-admin/branch
 - Panelden yalnız `methods` içindekiler alınır: EFT / havale, hesaba ödeme, diğer. Bu para hiçbir kasaya girmez, kasanın beklenen nakdini değiştirmez; o iş gününün cari tahsilat toplamında görünür.
 - Nakit ve kart çekmecede ve cihazın gün sonunda sayılır. Panelden alınmak ya da geri verilmek istenirse `409 COLLECTION_NEEDS_TILL`; kişiye "Nakit ve kart tahsilatını kasadan alın" deyin.
 - Buradaki bakiye satış ekranı carisidir (veresiye). Faturalı cari hesabın tahsilatından ayrıdır; iki tutarı toplamayın.
+
+### Almayı bıraktığı ürünler
+
+Ürün yanıtında `dropped: true` varsa `GET /finance/parties/:id/pos-products/dropped` son 180 günden `{ days, items }` döner (en çok 10, aylık tutarı büyük olan üstte). Satırda ürünün alındığı gün (`days`), ilk ve son alınışı arasındaki alışveriş günü (`of`), sonraki alışveriş günü (`since`) ve alındığı dönemin 30 günlük tutarı (`monthly`) vardır.
+
+- Ürün en az 4 ayrı günde alınmış olmalı; ilk alıştan sonraki alışverişlere rastgele dağılsaydı son `since` alışverişte hiç alınmama olasılığı 0,1 / bakılan ürün sayısından küçük olmalı.
+- Alışveriş başına harcama da en az ürünün payının yarısı kadar düşmüş olmalı: yerine başka ürün alan cari yazılmaz.
+- Cari hiç gelmiyorsa ürün bırakılmış sayılmaz. İade edilen kalem alınmış sayılmaz; satıştan kalkmış ya da carinin aldığı şubelerde satışa kapatılmış ürün yazılmaz. Cari başka şubeden alıyor olabileceği için yalnız bütün şubeleri görene açıktır (`dropped: false`, uç 403).

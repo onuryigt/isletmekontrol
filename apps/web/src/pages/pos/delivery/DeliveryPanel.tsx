@@ -132,7 +132,7 @@ function Config({ api, section, download, upload, branchId, businessId }: { bran
     </> : section === 'bolgeler' ? <DeliveryZones api={api} branchMinimum={p.branch.minimum} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
       <div className="stack">
         <BranchSettings p={p} save={save} />
-        <CallerDevices api={api} enabled={p.branch.phone} />
+        <CallerDevices api={api} enabled={p.branch.phone} missed={p.missedCallReport} />
       </div>
       <section className="card stack p7-admin__connections" aria-labelledby="channel-heading" data-tour="f-teslimat-baglantilar">
         <div className="p7-admin__section-head"><div><p className="p7-admin__eyebrow">{translate('ENTEGRASYONLAR')}</p><h2 id="channel-heading">{translate('Kanal ve kurye bağlantıları')}</h2><p className="hint">{translate('Bağlantı durumunu görüntüleyin, ürün eşleştirmelerini yönetin ve kurulumu sınayın.')}</p></div></div>

@@ -8,7 +8,7 @@ import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes 
 import { renderApp } from '../../../test/render';
 import type { PriceEffectItem } from './PriceEffects';
 
-const item = (name: string, over: Partial<PriceEffectItem> = {}): PriceEffectItem => ({ menuItemId: name, name, saleUnit: 'PIECE', day: '2026-12-01', oldPrice: 10_000, newPrice: 12_000, branchNames: [], verdict: 'WORSE', change: -40, expectedPerDay: 20, perDay: 12, monthly: -150_000, basis: 'PROFIT', ...over });
+const item = (name: string, over: Partial<PriceEffectItem> = {}): PriceEffectItem => ({ menuItemId: name, name, saleUnit: 'PIECE', day: '2026-12-01', oldPrice: 10_000, newPrice: 12_000, branchNames: [], verdict: 'WORSE', change: -40, expectedPerDay: 20, perDay: 12, monthly: -150_000, basis: 'PROFIT', category: 0, tickets: 0, ...over });
 
 function open(answer: object, permissions: object = {}) {
   const a = ownerAccess();
@@ -36,21 +36,31 @@ describe('fiyatı artan ürünlerin satışı', () => {
       costKnown: false,
       items: [
         item('Börek', { branchNames: ['Kadıköy', 'Moda'] }),
-        item('Kıyma', { basis: 'REVENUE', saleUnit: 'KG', expectedPerDay: 4.5, perDay: 3 }),
+        item('Kıyma', { basis: 'REVENUE', saleUnit: 'KG', category: -20, expectedPerDay: 4.5, perDay: 3 }),
         item('Çay', { verdict: 'BETTER', monthly: 90_000 }),
         item('Su', { verdict: 'HELD', change: -3, monthly: 40_000, basis: 'REVENUE' }),
+        item('Kola', { verdict: 'HELD', change: -3, monthly: -40_000, tickets: -25, category: -30 }),
+        item('Künefe', { category: null }),
       ],
     });
     const shown = await rows();
     expect(shown).toHaveLength(3);
-    expect(shown[0]).toHaveTextContent(`BörekAyda ${fmtMoneyWhole(-150_000)} kâr`);
+    expect(shown[0]).toHaveTextContent(`BörekAyda ${fmtMoneyWhole(-150_000)} kâr farkı`);
     expect(shown[0]).toHaveTextContent(`${fmtDate('2026-12-01')} günü ${fmtMoney(10_000)} iken ${fmtMoney(12_000)} oldu. Kadıköy, Moda`);
     expect(shown[0]).toHaveTextContent('Satışı %40 düştü: günde 20 adet beklenirken 12 adet satıldı. Kazancı da azaldı; fiyatı yeniden düşünün.');
-    expect(shown[1]).toHaveTextContent('günde 4,5 kg beklenirken 3 kg satıldı. Cirosu da azaldı. Maliyeti bilinmediği için kâr söylenemiyor.');
-    expect(shown[2]).toHaveTextContent(`Ayda +${fmtMoneyWhole(90_000)} kâr`);
+    expect(shown[1]).toHaveTextContent('günde 4,5 kg beklenirken 3 kg satıldı. Cirosu da azaldı. Maliyeti bilinmediği için kâr söylenemiyor. Aynı kategorideki öteki ürünler de %20 düştü; o kadarı zamdan sayılmadı.');
+    expect(shown[2]).toHaveTextContent(`Ayda +${fmtMoneyWhole(90_000)} kâr farkı`);
     expect(shown[2]).toHaveTextContent('Yine de daha çok kazandırıyor.');
-    await userEvent.click(screen.getByRole('button', { name: 'Tümünü göster (4)' }));
-    expect((await rows())[3]).toHaveTextContent('Satışında belirgin bir düşüş yok.');
+    await userEvent.click(screen.getByRole('button', { name: 'Tümünü göster (6)' }));
+    const rest = (await rows()).slice(3);
+    expect(rest[0]).toHaveTextContent(`SuAyda +${fmtMoneyWhole(40_000)} ciro farkı`);
+    expect(rest[0]).toHaveTextContent('Satışında zamdan dolayı belirgin bir düşüş yok.');
+    // Düşüş yokken eksi para yazılmaz; azalan adisyon söylenir.
+    expect(rest[1]).not.toHaveTextContent('Ayda');
+    expect(rest[1]).toHaveTextContent('Zamdan dolayı belirgin bir düşüş yok; günlük adisyon sayısı %25 azaldı. Aynı kategorideki öteki ürünler de %30 düştü; o kadarı zamdan sayılmadı.');
+    // Kıyaslanacak ürün yoksa fiyatı geri al denmez.
+    expect(rest[2]).toHaveTextContent('Kazancı da azaldı. Kategorisinde kıyaslanacak ürün yok: düşüş mevsimden de olabilir.');
+    expect(rest[2]).not.toHaveTextContent('yeniden düşünün');
   });
 
   it('boşken, eski sunucuda ve satışı göremeyen kişide çıkmaz', async () => {

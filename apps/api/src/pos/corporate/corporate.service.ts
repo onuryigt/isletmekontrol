@@ -17,7 +17,7 @@ import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
 import { actorName, requireAny } from '../../finance/finance-common';
-import { assertTaxId, coversAnyBranch, LEDGER_READERS, LedgerFile, ledgerScope, nameKey, PARTY_WRITERS } from '../../finance/ledger-common';
+import { assertTaxId, coversAnyBranch, LEDGER_READERS, LedgerFile, ledgerScope, nameKey, PARTY_WRITERS, seesAllBranches } from '../../finance/ledger-common';
 import { fileSlug, PDF_MIME, pdfDate, pdfMoney, PdfReport } from '../../pdf/pdf';
 import { csvCell } from '../../reports/csv';
 import { buildXlsx, type XlsxCell } from '../../timesheet/xlsx';
@@ -25,8 +25,9 @@ import { accountBalances, accountsEnabled } from '../accounts';
 import type { StaffCtx } from '../pos-auth.service';
 import { assertTicketsVisible } from '../ticket-visibility';
 import { assertUsable, businessDayOf, resolveEmployee, usageRows, usageState, type UsageRow } from './corporate-db';
+import { corporateTrends } from './corporate-trend';
 import { addMonths, companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, employeeLimitOf, type EmployeeRole, fillPercent, isValidCode, monthBounds, monthIn, monthsBetween, normalizeCode, remainingOf, type SubsidyType } from './corporate';
-import type { CompanyFieldsDto, CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, StatementQueryDto, UsageQueryDto } from './corporate.dto';
+import type { CompanyFieldsDto, CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, StatementQueryDto, TrendQueryDto, UsageQueryDto } from './corporate.dto';
 import { escapeLike, trContains } from '../../db/tr-search';
 
 const tlNum = (k: number) => k / 100;
@@ -197,8 +198,29 @@ export class CorporateService {
         totals: { used: items.reduce((a, i) => a + i.used, 0), companies: items.length, active: items.filter((i) => i.contractState === 'ACTIVE').length },
         canManage: await this.canManage(tx, access, businessId),
         accountsEnabled: await accountsEnabled(tx, businessId),
+        /** Son dört hafta özeti sorulabilir. */
+        trend: await seesAllBranches(tx, businessId, scope.branchIds),
       };
     });
+  }
+
+  /** Son dört haftada yemeği azalan ya da düzenli çalışanı gelmeyen geçerli anlaşmalar. */
+  trend(access: Access, q: TrendQueryDto) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId });
+      if (!(await seesAllBranches(tx, q.businessId, scope.branchIds))) throw new ForbiddenException('Bu özet için bütün şubeleri görme yetkisi gerekir.');
+      const today = dayIn(new Date(), await this.timezoneOf(tx, q.businessId));
+      const companies = (await tx.corporateCompany.findMany({ where: { businessId: q.businessId, active: true }, orderBy: { title: 'asc' }, take: 500 }))
+        .filter((c) => contractState({ active: c.active, contractStart: c.contractStart && dbDay(c.contractStart), contractEnd: c.contractEnd && dbDay(c.contractEnd) }, today) === 'ACTIVE');
+      const trends = await corporateTrends(tx, q.businessId, today, companies.map((c) => c.id));
+      const items = companies.flatMap((c) => {
+        const t = trends.of(c.id);
+        return t ? [{ companyId: c.id, title: c.title, contactName: c.contactName, contactPhone: c.contactPhone, ...t }] : [];
+      });
+      const lost = (x: (typeof items)[number]) => x.before.amount - x.last.amount;
+      return { from: trends.from, to: trends.to, days: trends.days, items: items.sort((a, b) => Number(b.falling) - Number(a.falling) || lost(b) - lost(a)) };
+    }, { timeoutMs: 20_000 });
   }
 
   create(access: Access, dto: CreateCompanyDto) {

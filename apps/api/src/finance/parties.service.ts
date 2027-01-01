@@ -39,10 +39,11 @@ import {
   tagsOf,
   TagView,
   tl,
+  seesAllBranches,
 } from './ledger-common';
 import { latePayer, type SaleInvoice } from './late-payers';
 import { CreatePartyDto, LedgerBusinessQueryDto, PartyListQueryDto, PartyProductsQueryDto, StatementQueryDto, UpdatePartyDto } from './ledger.dto';
-import { accountProducts } from '../pos/account-products';
+import { accountDropped, accountProducts, DROPPED_DAYS } from '../pos/account-products';
 import { posAccountSummary, posStatementRows } from '../pos/accounts';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -720,13 +721,25 @@ export class PartiesService {
     const row = await this.load(tx, access, id, LEDGER_READERS);
     const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: row.businessId });
     const { from, to } = openRange(q.from, q.to);
-    return { party: { id: row.id, name: row.name }, from, to, ...await accountProducts(tx, id, { from, to }, scope.branchIds) };
+    return { party: { id: row.id, name: row.name }, from, to, dropped: await seesAllBranches(tx, row.businessId, scope.branchIds), ...await accountProducts(tx, id, { from, to }, scope.branchIds) };
   }
 
   /** Carinin aldığı ürünler; toplam, dönemin cari hareketlerindeki satışa eşittir. */
   products(access: Access, id: string, q: PartyProductsQueryDto) {
     requireAny(access, LEDGER_READERS);
     return this.db.run(access, (tx) => this.productData(tx, access, id, q), { timeoutMs: 30_000 });
+  }
+
+  /** Düzenli alırken bıraktığı ürünler; başka şubeden alıyor olabileceği için yalnız bütün şubeleri görene. */
+  droppedProducts(access: Access, id: string) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const row = await this.load(tx, access, id, LEDGER_READERS);
+      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: row.businessId });
+      if (!(await seesAllBranches(tx, row.businessId, scope.branchIds))) throw new ForbiddenException('Bu özet için bütün şubeleri görme yetkisi gerekir.');
+      const from = new Date(Date.now() - DROPPED_DAYS * 86_400_000).toISOString().slice(0, 10);
+      return { days: DROPPED_DAYS, items: await accountDropped(tx, id, from, scope.branchIds) };
+    }, { timeoutMs: 30_000 });
   }
 
   async productsExport(access: Access, id: string, q: PartyProductsQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {

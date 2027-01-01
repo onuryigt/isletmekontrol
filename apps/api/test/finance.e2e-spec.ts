@@ -426,8 +426,12 @@ describe('gider ve kasa', () => {
     });
 
     it('üretim kaç kez çalışırsa çalışsın çoğalmaz; gün ilerleyince yalnızca eksik günler eklenir', async () => {
-      expect((await recurring.generateAll()).created).toBe(0);
-      expect((await recurring.generateAll()).created).toBe(0);
+      // Üretim bütün hesapları dolaşır; aynı veritabanındaki başka testlerin maliyeti sayılmasın.
+      const mine = async () => (await db.query('SELECT count(*)::int AS n FROM recurring_cost_occurrences WHERE account_id = (SELECT account_id FROM recurring_costs WHERE id = $1)', [ekmekId])).rows[0].n as number;
+      const before = await mine();
+      await recurring.generateAll();
+      await recurring.generateAll();
+      expect(await mine()).toBe(before);
       expect((await occurrences()).items).toHaveLength(49);
       // Takvimi açmak da üretim yapar ama çoğaltmaz.
       await occurrences();
@@ -436,9 +440,10 @@ describe('gider ve kasa', () => {
       recurring.now = () => new Date(Date.now() + 5 * DAY);
       try {
         const first = await recurring.generateAll();
-        expect(first.created).toBe(5);
+        expect(await mine()).toBe(before + 5);
         expect(first.accounts).toBeGreaterThanOrEqual(1);
-        expect((await recurring.generateAll()).created).toBe(0);
+        await recurring.generateAll();
+        expect(await mine()).toBe(before + 5);
       } finally {
         recurring.now = real;
       }

@@ -157,7 +157,7 @@ function AppAdmin({ businessId, branches, pending, error, select }: { businessId
           {tab === 'notify' && <CampaignsTab key={businessId} businessId={businessId} data={q.data} />}
           {tab === 'auto' && <AutoRulesTab key={businessId} businessId={businessId} type={q.data.program?.type} loyalty={q.data.permissions?.loyalty !== false} />}
           {tab === 'catalog' && <CatalogTab businessId={businessId} type={q.data.program?.type} />}
-          {tab === 'ratings' && <RatingsTab key={businessId} businessId={businessId} branches={branches} />}
+          {tab === 'ratings' && <RatingsTab key={businessId} businessId={businessId} branches={branches} editItems={can(access, 'POS_MANAGE') && moduleOn(access, 'POS')} />}
           {tab === 'branches' && <BranchesTab businessId={businessId} features={q.data.features} />}
           {tab === 'orders' && <OrdersTab businessId={businessId} />}
           {tab === 'reports' && <ReportsTab key={businessId} businessId={businessId} />}

@@ -13,7 +13,7 @@ import { recipeCost } from '../stock/stock-calc';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import { branchTimeZone } from '../workforce/workplace';
 import { branchTickets, closedDays, itemSales } from './item-sales';
-import { latestRise, priceEffect, type PriceStep, priceSteps, type PriceVerdict, type Side, SIDE_DAYS } from './price-effect';
+import { categoryRatio, latestRise, priceEffect, type PriceStep, priceSteps, type PriceVerdict, type Side, SIDE_DAYS } from './price-effect';
 
 /** Zammın üstünden bu kadar gün geçince artık söylenmez. */
 const CHANGE_DAYS = 120;
@@ -49,6 +49,7 @@ export class PriceEffectService {
         const s = { day: localClock(c.at, zoneOf.get(c.branch)!).day, oldPrice: c.oldPrice, newPrice: c.newPrice };
         steps.get(key)?.push(s) ?? steps.set(key, [s]);
       }
+      const changedOn = new Map([...steps].map(([key, list]) => [key, priceSteps(list).map((s) => s.day)]));
       const oldest = addDays(localClock(now, business.timezone).day, -CHANGE_DAYS);
       for (const [key, list] of steps) {
         const net = priceSteps(list);
@@ -58,28 +59,36 @@ export class PriceEffectService {
       if (!steps.size) return empty;
       const items = await tx.posMenuItem.findMany({
         where: { businessId, archivedAt: null, active: true, id: { in: [...new Set([...steps.keys()].map((k) => k.split(':')[0]))] } },
-        select: { id: true, name: true, saleUnit: true, productKey: true },
+        select: { id: true, name: true, saleUnit: true, productKey: true, menuCategoryId: true },
       });
       if (!items.length) return empty;
+      const categories = [...new Set(items.flatMap((i) => i.menuCategoryId ?? []))];
+      // Kategorinin genel gidişi: karşılaştırılan haftalarda fiyatı değişen ürün kıyasa girmez.
+      const peers = categories.length ? await tx.posMenuItem.findMany({ where: { businessId, archivedAt: null, active: true, menuCategoryId: { in: categories } }, select: { id: true, productKey: true, menuCategoryId: true } }) : [];
+      const read = [...new Map([...peers, ...items].map((i) => [i.id, i])).values()];
       const from = addDays(oldest, -SIDE_DAYS);
       const [sold, tickets, skip, costOf] = await Promise.all([
-        itemSales(tx, access.accountId, ids, items.map((i) => i.productKey), from),
+        itemSales(tx, access.accountId, ids, read.map((i) => i.productKey), from),
         branchTickets(tx, access.accountId, ids, from),
-        closedDays(tx, access.accountId, zoneOf, items.map((i) => i.id), from, now),
+        closedDays(tx, access.accountId, zoneOf, read.map((i) => i.id), from, now),
         this.costs(tx, access, businessId, branches),
       ]);
 
       const rows = items.flatMap((i) => {
-        const groups = new Map<string, { step: PriceStep; sides: { before: Side; after: Side }[]; branchNames: string[] }>();
+        const groups = new Map<string, { step: PriceStep; sides: { before: Side; after: Side; category: number | null }[]; branchNames: string[] }>();
         for (const b of branches) {
           const own = steps.get(`${i.id}:${b.id}`);
           if (!own) continue;
           const until = addDays(localClock(now, zoneOf.get(b.id)!).day, -1);
-          const rise = latestRise(own, sold.get(`${i.productKey}:${b.id}`) ?? new Map(), tickets.get(b.id) ?? new Map(), skip.get(`${i.id}:${b.id}`) ?? new Set(), until);
+          const closed = skip.get(`${i.id}:${b.id}`) ?? new Set<string>();
+          const counts = tickets.get(b.id) ?? new Map<string, number>();
+          const rise = latestRise(own, sold.get(`${i.productKey}:${b.id}`) ?? new Map(), counts, closed, until);
           if (!rise || rise.step.day < oldest) continue;
           const key = `${rise.step.day}:${rise.step.oldPrice}:${rise.step.newPrice}`;
           const g = groups.get(key) ?? groups.set(key, { step: rise.step, sides: [], branchNames: [] }).get(key)!;
-          g.sides.push(rise);
+          const steady = (id: string) => !(changedOn.get(`${id}:${b.id}`) ?? []).some((d) => d >= rise.spans.before.from && d <= rise.spans.after.to);
+          const others = i.menuCategoryId ? peers.filter((o) => o.id !== i.id && o.menuCategoryId === i.menuCategoryId && steady(o.id)) : [];
+          g.sides.push({ ...rise, category: categoryRatio(rise.spans, others.map((o) => ({ sold: sold.get(`${o.productKey}:${b.id}`) ?? new Map(), skip: skip.get(`${o.id}:${b.id}`) ?? new Set() })), counts, closed) });
           g.branchNames.push(b.name);
         }
         const cost = costOf(i.productKey);

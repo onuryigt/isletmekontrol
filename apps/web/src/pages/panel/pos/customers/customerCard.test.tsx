@@ -173,6 +173,23 @@ describe('müşteri türleri', () => {
     fireEvent.click(up);
     await waitFor(() => expect(put.mock.calls).toEqual([['/pos/customer-types/site', { name: 'Site sakini', sortOrder: 0 }], ['/pos/customer-types/vip', { name: 'Vip', sortOrder: 1 }]]));
   });
+
+  it('türün son ayını öncekiyle yazar; eski sunucuda ve izinsizde sorulmaz', async () => {
+    const results = { days: 30, currency: 'TRY', types: [{ typeId: 'vip', came: 12, cameBefore: 15, gone: 5, orders: 40, spend: 800_000, spendBefore: 950_000 }, { typeId: null, came: 0, cameBefore: 3, gone: 3, orders: 0, spend: 0, spendBefore: 60_000 }] };
+    get.mockImplementation((path: string) => Promise.resolve(path.startsWith('/pos/customer-types/results') ? results : { ...types, results: true }));
+    const view = wrap(<CustomerTypesDialog businessId="b1" onClose={vi.fn()} />);
+    const rows = within(await screen.findByRole('list', { name: 'Müşteri türleri' })).getAllByRole('listitem');
+    await waitFor(() => expect(rows[0]).toHaveTextContent('Son 30 gün: 12 müşteri, 40 sipariş, ₺8.000,00. Sipariş başına ₺200,00.'));
+    expect(rows[0]).toHaveTextContent('Önceki 30 gün: 15 müşteri, ₺9.500,00.');
+    expect(rows[0]).toHaveTextContent('Önceki dönemde gelip bu dönemde gelmeyen: 5');
+    expect(rows[1]).toHaveTextContent('Son 60 günde gelen yok.');
+    expect(screen.getByRole('region', { name: 'Türü olmayan müşteriler' })).toHaveTextContent('Son 30 günde gelen yok.Önceki 30 gün: 3 müşteri');
+    view.unmount();
+    get.mockReset().mockResolvedValue(types);
+    wrap(<CustomerTypesDialog businessId="b1" onClose={vi.fn()} />);
+    await screen.findByRole('list', { name: 'Müşteri türleri' });
+    expect(get.mock.calls.every(([p]) => !String(p).includes('/results'))).toBe(true);
+  });
 });
 
 describe('adres defteri', () => {

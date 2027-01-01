@@ -69,6 +69,10 @@ export class StatementQueryDto extends MonthQueryDto {
   @IsOptional() @IsIn(['xlsx', 'csv', 'pdf']) format?: 'xlsx' | 'csv' | 'pdf';
 }
 
+export class TrendQueryDto {
+  @IsUUID() businessId!: string;
+}
+
 export class UsageQueryDto {
   @IsUUID() businessId!: string;
   @Matches(MONTH) from!: string;

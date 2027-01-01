@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
+import { MissedCalls } from './MissedCalls';
 import { useRead } from './shared';
 import type { Client } from './types';
 import { dateFormat, t } from '../../../i18n';
@@ -9,7 +10,7 @@ type Device = { id: string; name: string | null; pairedAt: string | null; lastSe
 type Invite = { id: string; code: string; expiresAt: string };
 const date = (value: string) => dateFormat({ dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
 
-export function CallerDevices({ api, enabled }: { api: Client; enabled: boolean }) {
+export function CallerDevices({ api, enabled, missed }: { api: Client; enabled: boolean; /** Sunucu kaçan arama dökümünü biliyor. */ missed?: boolean }) {
   const [invite, setInvite] = useState<Invite>();
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -65,5 +66,6 @@ export function CallerDevices({ api, enabled }: { api: Client; enabled: boolean 
         <button type="button" disabled={busy} onClick={() => setConfirm('')}>{t('Vazgeç')}</button>
       </div> : <button type="button" disabled={busy} onClick={() => setConfirm(d.id)}>{d.pairedAt ? t('Bağlantıyı kaldır') : t('Kodu iptal et')}</button>}
     </div>)}
+    {missed && enabled && data?.some(d => d.pairedAt) && <MissedCalls api={api} />}
   </section>;
 }

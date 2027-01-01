@@ -25,6 +25,8 @@ export interface NewItemRow {
   verdict: 'FADING' | 'SLOW' | 'GOOD' | 'OK';
   perDay: number;
   firstPerDay: number | null;
+  /** İlk iki haftası bilinen şubelerde son iki haftada günde satılan. */
+  sameShopsPerDay: number | null;
   change: number | null;
   monthly: number;
   rank: number | null;
@@ -59,7 +61,9 @@ export function NewItems({ businessId }: { businessId: string }) {
               {i.verdict !== 'OK' && <><Box component="strong" sx={{ color: i.verdict === 'GOOD' ? 'success.main' : 'error.main' }}>{verdictText(i.verdict)}</Box>{' '}</>}
               {i.firstPerDay === null
                 ? t('Günde {adet} satılıyor.', { adet: qty(i, i.perDay) })
-                : t('Günde {adet} satılıyor; ilk iki haftada {ilk} satılıyordu.', { adet: qty(i, i.perDay), ilk: qty(i, i.firstPerDay) })}
+                : i.sameShopsPerDay !== null && i.sameShopsPerDay !== i.perDay
+                  ? `${t('Günde {adet} satılıyor.', { adet: qty(i, i.perDay) })} ${t('En az dört haftadır satıldığı şubelerde günde {simdi}; ilk iki haftada {ilk} satılıyordu.', { simdi: qty(i, i.sameShopsPerDay), ilk: qty(i, i.firstPerDay) })}`
+                  : t('Günde {adet} satılıyor; ilk iki haftada {ilk} satılıyordu.', { adet: qty(i, i.perDay), ilk: qty(i, i.firstPerDay) })}
               {i.taken && ` ${t('Satışının çoğu aynı kategorideki öteki ürünlerden gelmiş.')}`}
             </Typography>
             <Typography variant="body2" color="text.secondary">

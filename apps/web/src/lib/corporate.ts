@@ -55,7 +55,21 @@ export interface CorporateList {
   totals?: { used: number; companies: number; active: number };
   canManage: boolean;
   accountsEnabled: boolean;
+  /** Son dört hafta özeti sorulabilir (eski sunucuda ve bütün şubeleri görmeyende yok). */
+  trend?: boolean;
 }
+
+interface CorporatePeriod { meals: number; amount: number; employees: number }
+export interface CorporateTrendRow {
+  companyId: string; title: string; contactName: string | null; contactPhone: string | null;
+  last: CorporatePeriod; before: CorporatePeriod; falling: boolean;
+  /** Önceki dört haftada düzenli gelip son dört haftada hiç gelmeyenler (en çok 10 ad) ve hepsinin sayısı. */
+  stopped: { name: string; lastDay: string }[]; stoppedCount: number;
+  /** En az dört haftadır duran, hiç kullanılmamış kart. */
+  unused: number;
+}
+/** `days`: dönemlerin tatil düşülmüş hafta içi gün sayısı. */
+export interface CorporateTrendView { from: string; to: string; days: { last: number; before: number }; items: CorporateTrendRow[] }
 
 export interface CorporateEmployee {
   id: string;
@@ -98,7 +112,7 @@ export interface CorporateUsage {
   items: (CorporateMonth & { companyId: string; title: string })[];
 }
 
-export const CORPORATE_INVALIDATE = ['corporate-list', 'corporate-detail', 'corporate-usage', 'ledger-parties', 'ledger-party'];
+export const CORPORATE_INVALIDATE = ['corporate-list', 'corporate-detail', 'corporate-usage', 'corporate-trend', 'ledger-parties', 'ledger-party'];
 
 export const CONTRACT_STATE: Record<ContractState, { label: string; color: 'success' | 'default' | 'warning' | 'error' }> = {
   ACTIVE: { label: tx('Geçerli'), color: 'success' },
@@ -115,6 +129,10 @@ const qs = (p: Record<string, string | undefined>) => {
 export const useCorporateList = (f: { businessId?: string; month?: string; q?: string; status?: string }, enabled = true) => {
   const path = `/finance/corporate/companies${qs(f)}`;
   return useAccountQuery<CorporateList>('corporate-list', path, enabled && !!f.businessId, [path]);
+};
+export const useCorporateTrend = (businessId: string | undefined, enabled: boolean) => {
+  const path = `/finance/corporate/trend${qs({ businessId })}`;
+  return useAccountQuery<CorporateTrendView>('corporate-trend', path, enabled && !!businessId, [path]);
 };
 export const useCorporateDetail = (id: string | null, month?: string) => {
   const path = `/finance/corporate/companies/${id}${qs({ month })}`;

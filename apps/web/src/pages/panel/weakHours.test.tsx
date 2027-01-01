@@ -25,6 +25,7 @@ describe('masrafını çıkarmayan saatler', () => {
     expect(b).toHaveTextContent('Ortalama çalışan kişi: 2. Kalan paranın yettiği kişi: 1. Bakılan 16 günün 15 gününde böyleydi.');
     expect(b).toHaveTextContent('Her gün23:00–00:00 (kapanış saatleri)');
     expect(b).toHaveTextContent(/1 kişinin ücreti girilmemiş.*3 günde vardiya planı.*%50 kadarı aylık ücretlilerin/);
+    expect(b).toHaveTextContent('bir kişi eksik çalışmayı deneyin');
     expect(within(b).getAllByRole('listitem')).toHaveLength(3);
     await userEvent.click(within(b).getByRole('button', { name: 'Hepsini göster (4)' }));
     expect(within(b).getAllByRole('listitem')).toHaveLength(4);
@@ -37,6 +38,11 @@ describe('masrafını çıkarmayan saatler', () => {
     first.unmount();
     open(weak({ status: 'NO_RATES', items: [] }));
     await waitFor(async () => expect(await box()).toHaveTextContent('ücreti girilmemiş'));
+  });
+  it('tek kişi çalışıyorsa bir kişi eksik çalışmayı önermez', async () => {
+    open(weak({ items: [hour({ people: 1, affordable: 0 })] }));
+    await waitFor(async () => expect(await box()).toHaveTextContent('tek kişi çalışıyor: azaltmak kapatmak demektir'));
+    expect(await box()).not.toHaveTextContent('bir kişi eksik');
   });
   it('şube seçilmeden sormaz; eski sunucuda görünmez', async () => {
     const first = open(weak(), [branch(BRANCH_ID, 'Kadıköy'), branch('66666666-6666-4666-8666-666666666666', 'Moda')]);

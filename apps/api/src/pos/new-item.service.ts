@@ -48,14 +48,14 @@ export class NewItemService {
       const read = menu.filter((i) => i.menuCategoryId && categories.has(i.menuCategoryId));
       const [sold, skip] = await Promise.all([
         itemSales(tx, access.accountId, ids, read.map((i) => i.productKey), from),
-        closedDays(tx, access.accountId, zoneOf, found.map((i) => i.id), from, now),
+        closedDays(tx, access.accountId, zoneOf, [...new Set([...found, ...read].map((i) => i.id))], from, now),
       ]);
       const rows = found.flatMap((i) => {
         // Kilogramla satılan, adetle satılanla kıyaslanmaz.
         const others = read.filter((o) => o.id !== i.id && o.menuCategoryId === i.menuCategoryId && o.saleUnit === i.saleUnit);
-        const r = newItem(partsOf(i, (branchId) => ({ skip: skip.get(`${i.id}:${branchId}`) ?? new Set(), others: new Map(others.map((o) => [o.id, sold.get(`${o.productKey}:${branchId}`) ?? none])) })), oldest);
+        const r = newItem(partsOf(i, (branchId) => ({ skip: skip.get(`${i.id}:${branchId}`) ?? new Set(), others: new Map(others.map((o) => [o.id, { sold: sold.get(`${o.productKey}:${branchId}`) ?? none, skip: skip.get(`${o.id}:${branchId}`) ?? new Set<string>() }])) })), oldest);
         const round = (n: number) => Math.round(n * 10) / 10;
-        return r ? [{ menuItemId: i.id, name: i.name, saleUnit: i.saleUnit, categoryName: i.menuCategory?.name ?? null, ...r, perDay: round(r.perDay), firstPerDay: r.firstPerDay === null ? null : round(r.firstPerDay) }] : [];
+        return r ? [{ menuItemId: i.id, name: i.name, saleUnit: i.saleUnit, categoryName: i.menuCategory?.name ?? null, ...r, perDay: round(r.perDay), firstPerDay: r.firstPerDay === null ? null : round(r.firstPerDay), sameShopsPerDay: r.sameShopsPerDay === null ? null : round(r.sameShopsPerDay) }] : [];
       });
       rows.sort((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict) || b.monthly - a.monthly || a.name.localeCompare(b.name, 'tr'));
       return { currency: business.currency, items: rows.slice(0, SHOWN) };

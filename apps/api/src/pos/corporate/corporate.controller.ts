@@ -14,7 +14,7 @@ import { AuditService } from '../../audit/audit.service';
 import { CurrentAccess, Public } from '../../common/decorators';
 import { requestLanguage } from '../../i18n/language';
 import { PosAuthService } from '../pos-auth.service';
-import { CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, MonthQueryDto, StatementQueryDto, UpdateCompanyDto, UsageQueryDto } from './corporate.dto';
+import { CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, MonthQueryDto, StatementQueryDto, TrendQueryDto, UpdateCompanyDto, UsageQueryDto } from './corporate.dto';
 import { CorporateService } from './corporate.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -60,6 +60,11 @@ export class CorporatePanelController {
   @Get('usage')
   usage(@CurrentAccess() access: Access, @Query() q: UsageQueryDto) {
     return this.corporate.usage(access, q);
+  }
+
+  @Get('trend')
+  trend(@CurrentAccess() access: Access, @Query() q: TrendQueryDto) {
+    return this.corporate.trend(access, q);
   }
 
   @Get('companies/:id/statement')

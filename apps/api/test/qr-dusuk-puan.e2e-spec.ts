@@ -87,6 +87,15 @@ describe('düşük puanın hesabı ve nedeni', () => {
     await send({ stars: 1 }, joined);
     expect((await last()).bill).toBeNull();
     await close('40 minutes');
+
+    // Aynı masadaki iki hesap birleşince misafirin hesabı yine masasındadır.
+    const both = await visit(), kept = await ticket();
+    const other2 = (await a.t.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    await db.query('UPDATE pos_tickets SET table_id = $2 WHERE id = $1', [other2.id, tableId]);
+    await a.kit.cmd(a.t, other2, { type: 'MERGE', targetTicketId: kept.id });
+    await send({ stars: 1 }, both);
+    expect((await last()).bill).toMatchObject({ number: kept.number });
+    await close('40 minutes');
   });
 
   it('düşük puanlı hesaplarda öne çıkan ürün bulunur; üçten az düşük puanda neden yazılmaz', async () => {

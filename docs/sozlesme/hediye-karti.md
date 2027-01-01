@@ -24,6 +24,7 @@ Görmek: cari okuma izinleri. Değiştirmek: işletmenin tamamında `FINANCE_MAN
 | `POST groups` | `businessId, name, branchIds?, validDays?, smsRequired?, dailyAmount?, loadBonusBp?`. İlk grupta kasanın "Hediye kartı" ödeme yöntemi kendiliğinden açılır; yanıtta `paymentMethod` |
 | `PATCH groups/:id` | Aynı alanlar ve `archived`. Müşteri parası duran grup kaldırılamaz (409 `GIFT_GROUP_HAS_BALANCE`) |
 | `GET cards?businessId&groupId&batchId&q&state&page` | Kart listesi (50'lik sayfa) |
+| `GET results?businessId` | `groups` yanıtında `results: true` varsa. `{ days: 90, bills, card, extra, extraBills, idle: { days: 60, cards, balance }, expiring: { days: 30, cards, balance } }`. `bills`: kartla ödenip kapanan hesap; `card` karttan, `extra` aynı hesaplarda başka yöntemle ödenen (iade düşülmüş), `extraBills` üstüne ödeme yapılan hesap. `idle`: parası olup 60 gündür hareketi olmayan, `expiring`: parası varken 30 gün içinde süresi dolacak kartlar. Kapalı, kaldırılmış ve günlük kartlar girmez. Aynı kartlar listede `state=IDLE` ve `state=EXPIRING` ile süzülür |
 | `POST cards/generate` | `requestId, groupId, count (1-5000), amount?, expiresOn?`. 16 haneli, tahmin edilemeyen numara |
 | `POST cards/import` | `requestId, groupId, cards: [{number, holderName?, phone?, amount?}]` (en çok 5000). Ya hepsi ya hiçbiri; hatada `rows` dosyadaki satır sıralarıdır |
 | `PATCH cards/:id` | `holderName, phone, expiresOn, blocked, blockedReason, number`. `number`: kayıp kartın yerine yeni numara, bakiye taşınır |
