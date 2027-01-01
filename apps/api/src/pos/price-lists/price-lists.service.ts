@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 
 import { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
@@ -10,8 +9,13 @@ import { tmsg } from '../../i18n/msg';
 import { actorName } from '../../stock/stock-common';
 import { PosEventsService } from '../events.service';
 import { readLayer } from '../settings';
+import { foreignPrice, localPrice, lockLists, openRate, repriceLists } from './foreign-list';
 import { type PriceScope, terminalsWithout } from './price-lists';
-import { type CreatePriceListDto, type FillPriceListDto, type ListPriceDto, MAX_LIST_PRICE, type PriceListLinksDto } from './price-lists.dto';
+import { type CreatePriceListDto, type FillPriceListDto, type ListPricesDto, MAX_LIST_PRICE, type PriceListCurrencyDto, type PriceListLinksDto } from './price-lists.dto';
+
+type ListRow = { id: string; businessId: string; name: string; currency: string | null; roundTo: number };
+/** Satırın listeye yazılacak hâli; `foreignPrice` yalnız dövizli listede doludur. */
+type NewPrice = { target: string; price: number | null; foreignPrice?: number | null };
 
 const idsOf = (rows: { target: string }[], kind: 'item' | 'option') => rows.filter((r) => r.target.startsWith(`${kind}:`)).map((r) => r.target.slice(kind.length + 1));
 
@@ -29,7 +33,7 @@ export class PriceListsService {
       if (!(await visibleBranches(tx, access, ['POS_MANAGE'], { businessId })).length) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
       const rows = await tx.posPriceList.findMany({ where: { businessId }, orderBy: { name: 'asc' }, include: { links: true, _count: { select: { prices: true } } } });
       const open = await openAreas(tx, rows.flatMap((r) => r.links));
-      return { canEdit: access.coversBusiness('POS_MANAGE', businessId), lists: rows.map((r) => ({ id: r.id, name: r.name, priceCount: r._count.prices, ...links(r.links, open), orderTypes: r.orderTypes, updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
+      return { canEdit: access.coversBusiness('POS_MANAGE', businessId), lists: rows.map((r) => ({ id: r.id, name: r.name, currency: r.currency, priceCount: r._count.prices, ...links(r.links, open), orderTypes: r.orderTypes, updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
     });
   }
 
@@ -46,23 +50,27 @@ export class PriceListsService {
 
   private async view(tx: Tx, access: Access, id: string) {
     const row = await this.load(tx, access, id);
-    const [prices, linked] = await Promise.all([tx.posPriceListPrice.findMany({ where: { listId: id } }), tx.posPriceListLink.findMany({ where: { listId: id } })]);
+    const [prices, linked, rates] = await Promise.all([
+      tx.posPriceListPrice.findMany({ where: { listId: id } }), tx.posPriceListLink.findMany({ where: { listId: id } }),
+      tx.posCurrencyRate.findMany({ where: { businessId: row.businessId, active: true }, select: { code: true, rate: true }, orderBy: { code: 'asc' } }),
+    ]);
     const [items, options] = await Promise.all([
       tx.posMenuItem.findMany({ where: { businessId: row.businessId, id: { in: idsOf(prices, 'item') }, archivedAt: null }, select: { id: true, name: true, price: true } }),
       tx.posOption.findMany({ where: { id: { in: idsOf(prices, 'option') }, archivedAt: null, group: { businessId: row.businessId, archivedAt: null } }, select: { id: true, name: true, priceDelta: true, group: { select: { name: true } } } }),
     ]);
     const known = new Map<string, { name: string; centerPrice: number }>([...items.map((i) => [`item:${i.id}`, { name: i.name, centerPrice: i.price }] as const), ...options.map((o) => [`option:${o.id}`, { name: `${o.group.name} · ${o.name}`, centerPrice: o.priceDelta }] as const)]);
     return {
-      id, acceptsWas: true, businessId: row.businessId, name: row.name, ...links(linked, await openAreas(tx, linked)), orderTypes: row.orderTypes, updatedByName: row.updatedByName, updatedAt: row.updatedAt,
+      id, acceptsWas: true, businessId: row.businessId, name: row.name, ...links(linked, await openAreas(tx, linked)), orderTypes: row.orderTypes, currency: row.currency, roundTo: row.roundTo,
+      rate: Number(rates.find((r) => r.code === row.currency)?.rate ?? 0) || null, currencies: rates.map((r) => r.code), updatedByName: row.updatedByName, updatedAt: row.updatedAt,
       // Arşivdeki ürünün fiyatı kayıtta kalır, listede gösterilmez.
-      prices: prices.flatMap((p) => { const k = known.get(p.target); return k ? [{ target: p.target, ...k, price: p.price }] : []; }).sort((a, b) => a.name.localeCompare(b.name, 'tr')),
+      prices: prices.flatMap((p) => { const k = known.get(p.target); return k ? [{ target: p.target, ...k, price: p.price, ...(row.currency ? { foreignPrice: p.foreignPrice } : {}) }] : []; }).sort((a, b) => a.name.localeCompare(b.name, 'tr')),
     };
   }
 
-  private async write<T>(access: Access, id: string, work: (tx: Tx, list: { id: string; businessId: string; name: string }) => Promise<{ meta: Record<string, unknown>; branchIds?: string[]; result?: T }>) {
+  private async write<T>(access: Access, id: string, work: (tx: Tx, list: ListRow) => Promise<{ meta: Record<string, unknown>; branchIds?: string[]; result?: T }>) {
     const { view, branchIds } = await this.db.run(access, async (tx) => {
+      await lockLists(tx, (await this.load(tx, access, id)).businessId);
       const list = await this.load(tx, access, id);
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-fiyat-listesi:${list.businessId}`}, 0))`);
       const before = await tx.posPriceListLink.findMany({ where: { listId: id }, select: { branchId: true } });
       const done = await work(tx, list);
       await tx.posPriceList.update({ where: { id }, data: { updatedByName: await actorName(tx, access) } });
@@ -80,14 +88,14 @@ export class PriceListsService {
   create(access: Access, dto: CreatePriceListDto) {
     return this.db.run(access, async (tx) => {
       await this.guard(tx, access, dto.businessId);
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-fiyat-listesi:${dto.businessId}`}, 0))`);
+      await lockLists(tx, dto.businessId);
       await this.freeName(tx, dto.businessId, dto.name);
       const source = dto.copyFromId ? await this.load(tx, access, dto.copyFromId) : null;
       if (source && source.businessId !== dto.businessId) throw new NotFoundException(tmsg('Fiyat listesi bulunamadı.'));
-      const { id } = await tx.posPriceList.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, updatedByName: await actorName(tx, access) } });
+      const { id } = await tx.posPriceList.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, ...(source ? { currency: source.currency, roundTo: source.roundTo } : {}), updatedByName: await actorName(tx, access) } });
       if (source) {
         const rows = await tx.posPriceListPrice.findMany({ where: { listId: source.id } });
-        await tx.posPriceListPrice.createMany({ data: rows.map((r) => ({ id: randomUUID(), accountId: access.accountId, listId: id, target: r.target, price: r.price })) });
+        await tx.posPriceListPrice.createMany({ data: rows.map((r) => ({ id: randomUUID(), accountId: access.accountId, listId: id, target: r.target, price: r.price, foreignPrice: r.foreignPrice })) });
       }
       await audit(tx, access, { action: 'pos.price_list_saved', entityType: 'PosPriceList', entityId: id, meta: { businessId: dto.businessId, name: dto.name, created: true } });
       return this.view(tx, access, id);
@@ -102,8 +110,36 @@ export class PriceListsService {
     });
   }
 
-  setPrices(access: Access, id: string, prices: ListPriceDto[]) {
-    return this.write(access, id, async (tx, { businessId }) => {
+  /** Dövizi bilmeyen eski ekran dövizli listeye lira yazmasın: istek listenin birimini söyler. */
+  private sameCurrency(list: ListRow, currency?: string) {
+    if (list.currency !== (currency ?? null)) throw new ConflictException({ statusCode: 409, code: 'POS_PRICE_LIST_CURRENCY', message: tmsg('Bu listenin para birimi değişti. Sayfayı yenileyip fiyatları yeniden yazın.') });
+  }
+
+  private async rateOf(tx: Tx, businessId: string, currency: string) {
+    const rate = await openRate(tx, businessId, currency);
+    if (!rate) throw new ConflictException({ statusCode: 409, code: 'POS_PRICE_LIST_RATE_MISSING', message: tmsg('{code} kuru girilmemiş. Önce ödeme yöntemlerindeki döviz kurlarına ekleyin.', { code: currency }) });
+    return rate;
+  }
+
+  /** Listenin yazıldığı para birimi. Yazılı fiyatlar bugünkü kurla çevrilir; lira listesine dönünce son fiyatlar kalır. */
+  setCurrency(access: Access, id: string, dto: PriceListCurrencyDto) {
+    return this.write(access, id, async (tx, list) => {
+      const roundTo = dto.roundTo ?? list.roundTo;
+      if (dto.currency !== list.currency) {
+        const rate = dto.currency && await this.rateOf(tx, list.businessId, dto.currency);
+        const rows = await tx.posPriceListPrice.findMany({ where: { listId: id }, select: { target: true, price: true } });
+        await this.replace(tx, access.accountId, id, rows.map((r) => ({ ...r, foreignPrice: rate ? foreignPrice(r.price, rate) : null })));
+      }
+      await tx.posPriceList.update({ where: { id }, data: { currency: dto.currency, roundTo } });
+      await repriceLists(tx, list.businessId, id);
+      return { meta: { currency: dto.currency ?? 'TRY', fromCurrency: list.currency ?? 'TRY', roundTo } };
+    });
+  }
+
+  setPrices(access: Access, id: string, { prices, currency }: ListPricesDto) {
+    return this.write(access, id, async (tx, list) => {
+      const { businessId } = list;
+      this.sameCurrency(list, currency);
       const [items, options] = [idsOf(prices, 'item'), idsOf(prices, 'option')];
       const [i, o] = await Promise.all([
         tx.posMenuItem.count({ where: { businessId, id: { in: items } } }),
@@ -115,37 +151,44 @@ export class PriceListsService {
       if (minus) throw new BadRequestException(tmsg('{name}: ek fiyat eksi olamaz.', { name: minus.name }));
       const seen = prices.filter((p) => p.was !== undefined);
       if (seen.length) {
-        const now = new Map((await tx.posPriceListPrice.findMany({ where: { listId: id, target: { in: seen.map((p) => p.target) } } })).map((p) => [p.target, p.price]));
+        const now = new Map((await tx.posPriceListPrice.findMany({ where: { listId: id, target: { in: seen.map((p) => p.target) } } })).map((p) => [p.target, list.currency ? p.foreignPrice : p.price]));
         const stale = seen.filter((p) => p.was !== (now.get(p.target) ?? null));
         if (stale.length) throw new ConflictException({ statusCode: 409, code: 'POS_PRICE_LIST_STALE', message: tmsg('Bazı fiyatlar siz düzenlerken değişti; tabloyu yenileyin.'), prices: stale.map((p) => ({ target: p.target, price: now.get(p.target) ?? null })) });
       }
-      await this.replace(tx, access.accountId, id, prices);
+      const rate = list.currency && await this.rateOf(tx, businessId, list.currency);
+      const rows: NewPrice[] = rate ? prices.map((p) => ({ target: p.target, foreignPrice: p.price, price: p.price === null ? null : localPrice(p.price, rate, list.roundTo) })) : prices;
+      if (rows.some((r) => Math.abs(r.price ?? 0) > MAX_LIST_PRICE)) throw new BadRequestException(tmsg('Bu kurla fiyat listesindeki bazı fiyatlar sınırı aşıyor.'));
+      await this.replace(tx, access.accountId, id, rows);
       return { meta: { prices: prices.length } };
     });
   }
 
-  private async replace(tx: Tx, accountId: string, listId: string, prices: ListPriceDto[]) {
+  private async replace(tx: Tx, accountId: string, listId: string, prices: NewPrice[]) {
     await tx.posPriceListPrice.deleteMany({ where: { listId, target: { in: prices.map((p) => p.target) } } });
-    await tx.posPriceListPrice.createMany({ data: prices.flatMap((p) => (p.price === null ? [] : [{ id: randomUUID(), accountId, listId, target: p.target, price: p.price }])) });
+    await tx.posPriceListPrice.createMany({ data: prices.flatMap((p) => (p.price === null ? [] : [{ id: randomUUID(), accountId, listId, target: p.target, price: p.price, foreignPrice: p.foreignPrice ?? null }])) });
   }
 
   /** Listeyi yüzde ya da tutarla doldurur; seçenek ek ücretlerine dokunmaz. */
   fill(access: Access, id: string, dto: FillPriceListDto) {
     if (dto.percentBp === undefined && dto.amount === undefined) throw new BadRequestException(tmsg('Yüzde ya da tutar girin.'));
-    return this.write(access, id, async (tx, { businessId }) => {
+    return this.write(access, id, async (tx, list) => {
+      const { businessId } = list;
+      this.sameCurrency(list, dto.currency);
+      const rate = list.currency && await this.rateOf(tx, businessId, list.currency);
       // Listedeki fiyata yapılan zam yinelenirse katlanır: istek, gördüğü listenin hâlâ aynı olduğunu söyler.
       if (dto.from === 'LIST') {
         const { updatedAt } = await tx.posPriceList.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } });
         if (updatedAt.getTime() !== new Date(dto.expectedUpdatedAt!).getTime()) throw new ConflictException({ statusCode: 409, code: 'POS_PRICE_LIST_CHANGED', message: tmsg('Fiyat listesi bu arada değişti. Listeyi yenileyip yeniden deneyin.') });
       }
       const items = await tx.posMenuItem.findMany({ where: { businessId, archivedAt: null, openPrice: false, ...(dto.categoryIds?.length ? { menuCategoryId: { in: dto.categoryIds } } : {}) }, select: { id: true, name: true, price: true } });
-      const old = new Map(dto.from === 'LIST' ? (await tx.posPriceListPrice.findMany({ where: { listId: id } })).map((p) => [p.target, p.price]) : []);
+      const old = new Map(dto.from === 'LIST' ? (await tx.posPriceListPrice.findMany({ where: { listId: id } })).map((p) => [p.target, rate ? p.foreignPrice ?? foreignPrice(p.price, rate) : p.price]) : []);
       const step = dto.roundTo ?? 1;
       const prices = items.map((i) => {
-        const target = `item:${i.id}`, base = old.get(target) ?? i.price;
-        const price = Math.round(((base * (10_000 + (dto.percentBp ?? 0))) / 10_000 + (dto.amount ?? 0)) / step) * step;
-        if (price < 0 || price > MAX_LIST_PRICE) throw new BadRequestException(tmsg('Fiyat sınırı aşıldı: {name}', { name: i.name }));
-        return { target, price };
+        const target = `item:${i.id}`, base = old.get(target) ?? (rate ? foreignPrice(i.price, rate) : i.price);
+        const written = Math.round(((base * (10_000 + (dto.percentBp ?? 0))) / 10_000 + (dto.amount ?? 0)) / step) * step;
+        const price = rate ? localPrice(written, rate, list.roundTo) : written;
+        if (written < 0 || price > MAX_LIST_PRICE) throw new BadRequestException(tmsg('Fiyat sınırı aşıldı: {name}', { name: i.name }));
+        return { target, price, foreignPrice: rate ? written : null };
       });
       await this.replace(tx, access.accountId, id, prices);
       return { meta: { prices: prices.length, percentBp: dto.percentBp ?? null, amount: dto.amount ?? null } };
