@@ -33,6 +33,18 @@ export function tierMoves(tiers: Tier[], rows: Standing[]): { falling: TierMove[
   return { falling, near: near.sort((a, b) => a.amount - b.amount) };
 }
 
+export interface Expiring { at: Date; amount: number }
+/** Saf hesap: toplamı bugünkü kademenin sınırının altına indiren alışverişin dolduğu an ve o an geçilen kademe. */
+export function firstDrop(tiers: Tier[], spend: number, expiring: Expiring[]): { at: Date; to: string } | null {
+  const now = tierIndex(tiers, spend);
+  let left = spend;
+  for (const e of expiring) {
+    left -= e.amount;
+    if (tierIndex(tiers, left) < now) return { at: e.at, to: tiers[tierIndex(tiers, left)].name };
+  }
+  return null;
+}
+
 interface Pool { accountId: string; businessId: string; programBranchId: string | null }
 
 export async function loadTierMoves(tx: Tx, p: Pool, set: TierSet, timezone: string, now = new Date()) {
@@ -48,15 +60,18 @@ export async function loadTierMoves(tx: Tx, p: Pool, set: TierSet, timezone: str
   })).map((m) => [m.id, m]));
   const { falling, near } = tierMoves(set.tiers, rows.filter((r) => members.has(r.id)));
   const limits = new Map(set.tiers.map((x) => [x.name, x.threshold]));
-  // Düşeceği gün: toplamın bugünkü kademenin sınırının altına indiği ilk gün.
-  const days = new Map((falling.length ? await tx.$queryRaw<{ id: string; n: number }[]>(Prisma.sql`
-    SELECT x.id, min(x.n)::int AS n FROM (
-      SELECT e.member_id AS id, d.n, COALESCE(SUM(${counted}) FILTER (WHERE ${ahead(Prisma.sql`d.n`)}), 0) AS spend
-      ${tierSpendSource(p, falling.map((f) => f.id), set.resetMonths, now, Prisma.sql`CROSS JOIN generate_series(1, ${AHEAD_DAYS}::int) AS d(n)`)} GROUP BY 1, 2
-    ) x JOIN unnest(${falling.map((f) => f.id)}::uuid[], ${falling.map((f) => limits.get(f.tier)!)}::float8[]) AS f(id, threshold) ON f.id = x.id
-    WHERE x.spend < f.threshold GROUP BY 1`) : []).map((r) => [r.id, r.n]));
+  const spends = new Map(rows.map((r) => [r.id, r.spend]));
+  const ids = falling.map((f) => f.id);
+  // Süresi bu dönemde dolacak alışverişler, dolacakları anla.
+  const expiring = ids.length ? await tx.$queryRaw<{ id: string; at: Date; amount: number }[]>(Prisma.sql`
+    SELECT e.member_id AS id, e.created_at + make_interval(months => ${set.resetMonths}::int) AS at, ${counted}::float8 AS amount
+    ${tierSpendSource(p, ids, set.resetMonths, now)} AND NOT (${ahead(Prisma.sql`${AHEAD_DAYS}::int`)}) ORDER BY e.created_at`) : [];
+  const own = new Map<string, Expiring[]>();
+  for (const e of expiring) own.set(e.id, [...own.get(e.id) ?? [], e]);
   const named = (m: TierMove) => ({ ...m, name: members.get(m.id)!.name, code: members.get(m.id)!.code });
-  const dated = falling.map((m) => ({ ...named(m), on: dayIn(new Date(now.getTime() + (days.get(m.id) ?? AHEAD_DAYS) * DAY), timezone) }))
-    .sort((a, b) => a.on.localeCompare(b.on) || limits.get(b.tier)! - limits.get(a.tier)! || a.amount - b.amount);
+  const dated = falling.map((m) => {
+    const drop = firstDrop(set.tiers, spends.get(m.id)!, own.get(m.id) ?? []);
+    return { ...named(m), to: drop?.to ?? m.to, on: dayIn(drop?.at ?? new Date(now.getTime() + AHEAD_DAYS * DAY), timezone) };
+  }).sort((a, b) => a.on.localeCompare(b.on) || limits.get(b.tier)! - limits.get(a.tier)! || a.amount - b.amount);
   return { days: AHEAD_DAYS, fallingTotal: falling.length, nearTotal: near.length, falling: dated.slice(0, MAX_MOVES), near: near.slice(0, MAX_MOVES).map(named) };
 }

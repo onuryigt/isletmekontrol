@@ -23,10 +23,11 @@ Satır: `id`, `name`, `personal` (yalnız seçilen üyelere mi), `applyMode`, `e
 
 ## Kampanyanın sonucu
 
-`GET /pos/ops/promotions/:id/summary` yanıtında `memberEffect`: seçilen üyelerin kampanyadan önceki ve sonraki gelişi ile harcaması. Alan yoksa sunucu eskidir; `null` ise kampanya herkese açıktır ya da bir hafta sürmeden bitmiştir.
+`GET /pos/ops/promotions/:id/summary` yanıtında `memberEffect`: seçilen üyelerin kampanyadan önceki ve sonraki gelişi ile harcaması. Alan yoksa sunucu eskidir; `null` ise kampanya herkese açıktır, hiç açılmamıştır ya da bir hafta aralıksız açık kalmadan kapanmıştır.
 
 - İlk hafta dolana kadar `{ "readyOn": "2027-01-08" }`: karşılaştırmanın çıkacağı gün.
-- Dönem, kampanyanın başladığı günden sayılan tam haftalardır (en çok 12 hafta); önceki dönem hemen öncesindeki aynı sayıda gündür. Bugün girmez.
+- Dönem, kampanyanın en az bir hafta aralıksız açık kaldığı ilk sürenin başından sayılan tam haftalardır (en çok 12 hafta); pasif ve arşivde geçen gün girmez, açma ve kapama işlem kaydından okunur. Önceki dönem hemen öncesindeki aynı sayıda gündür ve üyelerin yarısının üye olmadığı günlere uzatılmaz. Bugün girmez.
+- `discount` yalnız kıyaslanan üyelere verilen indirimdir; iade edilen adisyonda iade payı düşer.
 - `members` kıyaslanan üye, `fresh` önceki dönem başladıktan sonra üye olduğu için kıyaslanmayan. Liste bugünkü hâliyle okunur.
 - `visits` iş günü sayısıdır: aynı gün açılan ikinci hesap ayrı geliş değildir, elle puan verilen ziyaret geliştir. `spend` iade düşülmüş ve indirimden sonraki tutar (kuruş); satışlar birden çok para birimindeyse `null`.
 - `others` kampanyada olmayan üyelerin aynı dönemlerdeki gelişidir; önceki dönemde 20 gelişten azsa `null`. Herkesin gelişi arttıysa neden kampanya olmayabilir; ekranda bu uyarıyı yazın.

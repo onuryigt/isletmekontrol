@@ -35,7 +35,7 @@ function MoveList({ businessId, kind, title, note, items, total }: { businessId:
         ))}
       </Stack>
       {items.length > FIRST && <Button sx={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => setAll(!all)}>{all ? t('Daha az göster') : t('Hepsini göster')}</Button>}
-      {all && total > items.length && <Typography variant="body2" color="text.secondary">{t('İlk {n} üye gösteriliyor.', { n: fmtNumber(items.length) })}</Typography>}
+      {total > items.length && <Typography variant="body2" color="text.secondary">{t('Liste, indirim ve bildirim ilk {n} üyeyi alır.', { n: fmtNumber(items.length) })}</Typography>}
       <ReachMembers businessId={businessId} reason={kind} total={items.length} load={(max) => Promise.resolve(items.slice(0, max))} />
     </Stack>
   );
