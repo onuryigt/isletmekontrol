@@ -38,7 +38,7 @@ export function tipRates(payments: TipPayment[], presets: number[]): TipRates | 
     offered: payments.length, tipped: tipped.length, tip: sum('tip'), base: sum('amount'),
     presets: [...counts].map(([r, n]) => ({ rate: r, count: n })), typed: free, left,
     add: count >= MIN_TYPED && count >= TYPED_SHARE * tipped.length ? { rate, count } : null,
-    unused: tipped.length >= MIN_TIPPED ? [...counts].filter(([, n]) => !n).map(([r]) => r) : [],
+    unused: tipped.length - left >= MIN_TIPPED ? [...counts].filter(([, n]) => !n).map(([r]) => r) : [],
   };
 }
 

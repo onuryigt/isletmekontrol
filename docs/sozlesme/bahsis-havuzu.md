@@ -68,4 +68,4 @@ Dış kasa programından gelen satışların bahşişi havuza girmez; yalnız bu
 - `offered`: bahşiş alınabilen yöntemle kasada alınan ödeme; `tipped` bunlardan bahşişli olanlar, `base` onların tutarı. Üyenin uygulamadan ödediği girmez.
 - `presets`: önerilen her oranın kaç kez seçildiği. Oran, ödeme ekranıyla aynı yuvarlamayla kuruş kuruş tanınır; bakılan şubelerdeki kasaların kendi oranları sayılır, kaldırılmış kasa sayılmaz. `typed`: elle yazılanlar. `left`: nakitte üstü alınmayan ve hazır orana uymayan bahşiş; oran yazılmadığı için `typed` ve `add` içinde yoktur.
 - `add`: elle en çok yazılan oran; en az 10 kez ve bahşişlilerin %15'inde yazılmış, önerilen bir orana 1 puandan yakın olmamalı.
-- `unused`: en az 30 bahşiş alındıysa hiç seçilmeyen oranlar.
+- `unused`: `left` dışında en az 30 bahşiş alındıysa hiç seçilmeyen oranlar.
