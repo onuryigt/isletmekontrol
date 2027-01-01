@@ -124,6 +124,11 @@ export class DocumentTrackingQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) q?: string;
 }
 
+export class DocumentShiftGapsQueryDto {
+  @IsUUID() branchId: string;
+  @Matches(DAY, { message: DAY_MESSAGE }) weekStart: string;
+}
+
 export class SubmitChangeDto extends ProfileInputDto {
   /** Yöneticiye not (ör. "Yeni adresim"). */
   @IsOptional() @Transform(trimOrNull) @IsString() @MaxLength(300) note?: string | null;

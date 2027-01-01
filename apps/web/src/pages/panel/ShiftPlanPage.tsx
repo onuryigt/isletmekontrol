@@ -71,6 +71,7 @@ import { OffDayBadge, ShiftCellLeaveMenu } from './leave/ShiftCellLeaveMenu';
 import { DraftBar, DraftBlock, DraftDialog, type DraftEditing, useShiftDrafts } from './ShiftDrafts';
 import { FixedShiftDrift } from './person/FixedShiftDrift';
 import { PlanViewSwitch, type PlanViewState, ShiftCalendarPage, usePlanView } from './ShiftCalendarViews';
+import { ShiftDocumentGaps } from './ShiftDocumentGaps';
 import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, offDayOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
 import { t as translate } from '../../i18n';
 
@@ -325,6 +326,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
       {sum && <WeekTiles summary={sum} />}
       {sum && <WeekAlerts summary={sum} />}
       {branchId && <StaffingGapsAlert branchId={branchId} weekStart={weekStart} enabled={canManage} />}
+      {branchId && can(access, 'PERSONNEL_VIEW') && <ShiftDocumentGaps key={`${branchId}-${weekStart}`} branchId={branchId} weekStart={weekStart} />}
       {canManage && branchId && can(access, 'ATTENDANCE_VIEW') && <FixedShiftDrift key={branchId} branchId={branchId} />}
       {leaveNotice && (
         <Alert severity="info" sx={{ mb: 2 }} onClose={() => setLeaveNotice(null)}>

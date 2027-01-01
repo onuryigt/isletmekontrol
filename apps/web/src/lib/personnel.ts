@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import type {
   DepartureReason,
   DocumentStatus,
+  DocumentShiftGaps,
   DocumentTracking,
   MemberDocumentList,
   MemberRecordKind,
@@ -291,6 +292,8 @@ export const useDocumentTypes = (includeArchived = false, enabled = true) =>
   usePersonnelQuery<PersonnelDocumentType[]>('personnel-types', `/personnel/document-types${includeArchived ? '?includeArchived=true' : ''}`, enabled, [includeArchived]);
 export const useDocumentTracking = (params: { status?: string; branchId?: string; typeId?: string; q?: string }, enabled = true) =>
   usePersonnelQuery<DocumentTracking>('personnel-tracking', `/personnel/documents/tracking${qs(params)}`, enabled, [params]);
+export const useDocumentShiftGaps = (branchId: string, weekStart: string, enabled = true) =>
+  usePersonnelQuery<DocumentShiftGaps>('personnel-tracking', `/personnel/documents/shift-gaps${qs({ branchId, weekStart })}`, enabled, ['vardiya', branchId, weekStart]);
 export const useProfileChanges = (params: { status?: string; membershipId?: string }, enabled = true) =>
   usePersonnelQuery<{ changes: ProfileChangeRow[] }>('personnel-changes', `/personnel/change-requests${qs(params)}`, enabled, [params], false);
 export const useMyFile = (enabled = true) => usePersonnelQuery<MyPersonnelFile>('personnel-my-file', '/personnel/my-file', enabled);

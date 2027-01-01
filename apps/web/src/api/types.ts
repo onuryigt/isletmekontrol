@@ -461,6 +461,15 @@ export interface DocumentTrackingRow {
   status: DocumentStatus | 'MISSING';
   daysLeft: number | null;
   hasFile: boolean;
+  /** Önümüzdeki 30 günde bu belge geçerli olmadan çalışacağı ilk gün; eski sunucuda yok. */
+  uncoveredShiftOn?: string | null;
+}
+
+/** Vardiya haftasında, çalışacağı gün zorunlu belgesi geçerli olmayan kişiler. */
+export interface DocumentShiftGaps {
+  branchId: string;
+  weekStart: string;
+  rows: { membershipId: string; personName: string; typeId: string; typeName: string; expiresOn: string | null; days: string[] }[];
 }
 
 export interface DocumentTracking {

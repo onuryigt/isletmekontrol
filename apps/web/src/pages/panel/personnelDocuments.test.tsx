@@ -13,7 +13,7 @@ describe('belge takibi', () => {
     summary: { expired: 1, expiring: 1, missing: 1, valid: 4, people: 6 },
     rows: [
       { membershipId: ID, personName: 'Ali Demir', branches: ['Kadıköy'], typeId: 't-hijyen', typeName: 'Hijyen belgesi', documentId: 'd1', number: 'HB-42', issuedOn: null, expiresOn: '2026-12-01', status: 'EXPIRED', daysLeft: -8, hasFile: true },
-      { membershipId: 'm-2', personName: 'Bora Can', branches: ['Kadıköy'], typeId: 't-hijyen', typeName: 'Hijyen belgesi', documentId: null, number: null, issuedOn: null, expiresOn: null, status: 'MISSING', daysLeft: null, hasFile: false },
+      { membershipId: 'm-2', personName: 'Bora Can', branches: ['Kadıköy'], typeId: 't-hijyen', typeName: 'Hijyen belgesi', documentId: null, number: null, issuedOn: null, expiresOn: null, status: 'MISSING', daysLeft: null, hasFile: false, uncoveredShiftOn: '2026-12-11' },
     ],
   };
 
@@ -26,6 +26,7 @@ describe('belge takibi', () => {
     expect(within(table).getByRole('link', { name: 'Ali Demir' })).toHaveAttribute('href', `/panel/kisiler/${ID}?sekme=belgeler`);
     expect(within(table).getByText('8 gün önce doldu')).toBeInTheDocument();
     expect(within(table).getByText('Eksik')).toBeInTheDocument();
+    expect(within(table).getAllByText(/günü belgesiz çalışacak/)).toHaveLength(1);
     expect(api.find('GET', '/personnel/documents/tracking')[0].query.get('status')).toBe('ATTENTION');
 
     await userEvent.click(screen.getByLabelText('Durum'));

@@ -16,7 +16,7 @@ import {
   CreateDocumentTypeDto,
   CreateRecordDto,
   DepartureDto,
-  DocumentTrackingQueryDto,
+  DocumentShiftGapsQueryDto, DocumentTrackingQueryDto,
   DocumentTypeQueryDto,
   EmploymentDto,
   PeopleQueryDto,
@@ -212,6 +212,13 @@ export class PersonnelController {
   @Get('documents/tracking')
   tracking(@CurrentAccess() access: Access, @Query() q: DocumentTrackingQueryDto) {
     return this.documents.tracking(access, q);
+  }
+
+  /** Vardiya planı: bu hafta çalışacağı gün zorunlu belgesi geçerli olmayan kişiler. */
+  @RequirePermission('PERSONNEL_VIEW')
+  @Get('documents/shift-gaps')
+  shiftGaps(@CurrentAccess() access: Access, @Query() q: DocumentShiftGapsQueryDto) {
+    return this.documents.shiftGaps(access, q);
   }
 
   @RequirePermission('PERSONNEL_VIEW')
