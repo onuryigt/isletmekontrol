@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import { CentralBankRates } from '../src/pos/central-bank-rates';
 import { CurrencyRatesService } from '../src/pos/currency-rates.service';
+import { PosEventsService } from '../src/pos/events.service';
 import { pos5Setup, Pos5 } from './pos5-kit';
 
 jest.setTimeout(180_000);
@@ -89,6 +90,27 @@ describe('dövizli fiyat listesi', () => {
     expect(await row(k.items.kebap)).toMatchObject({ foreignPrice: 850, price: 34_000 });
     await api().put(`${url()}/links`).send({ branchIds: [k.A.branchId], areaIds: [] }).expect(200);
     expect((await menu()).items.find((i: any) => i.id === k.items.kebap)).toMatchObject({ price: 34_000, foreign: { code: 'USD', amount: 850 } });
+  });
+
+  it('toplu doldurma ucuz ürünü bedava yapmaz: en az bir kat yazar, sıfıra düşüren indirimi geri çevirir', async () => {
+    const fill = (body: object, status = 200) => api().post(`${url()}/fill`).send({ from: 'CENTER', currency: 'USD', ...body }).expect(status);
+    // Çay yarım doların altındadır; bir dolara yuvarlanınca sıfır değil 1,00 dolar.
+    await fill({ percentBp: 0, roundTo: 100 });
+    expect(await row(k.items.cay)).toMatchObject({ foreignPrice: 100, price: 4_000 });
+    expect((await fill({ percentBp: -10_000 }, 400)).body.message).toContain('sıfıra düşüyor');
+    expect(await row(k.items.cay)).toMatchObject({ foreignPrice: 100 });
+    await fill({ percentBp: 1_000, roundTo: 50 });
+  });
+
+  it('yalnız sipariş türüne bağlı listenin değişikliği de kasalara bildirilir', async () => {
+    await api().put('/pos/settings').send({ businessId: k.A.businessId, settings: { tableSales: true, multiTicket: true, orderTypes: ['Gel-al'] } }).expect(200);
+    await menu();
+    await api().put(`${url()}/links`).send({ branchIds: [], areaIds: [], orderTypes: ['Gel-al'] }).expect(200);
+    const publish = jest.spyOn(k.app.get(PosEventsService), 'publish');
+    await currency({ currency: 'USD', roundTo: 50 });
+    expect(publish.mock.calls.filter(([, e]) => e.type === 'menu').flatMap(([ids]) => ids)).toContain(k.A.branchId);
+    publish.mockRestore();
+    await api().put(`${url()}/links`).send({ branchIds: [k.A.branchId], areaIds: [], orderTypes: [] }).expect(200);
   });
 
   it('şube fiyat tablosu listenin dövizini söyler', async () => {

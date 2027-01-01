@@ -4,6 +4,8 @@ describe('dövizli liste fiyatı', () => {
   it('kurla çarpar, kata yuvarlar', () => {
     expect(localPrice(150, 51.37, 1)).toBe(7_706);
     expect(localPrice(150, 51.37, 500)).toBe(7_500);
+    // Kuruşa yuvarlanıp bir daha yuvarlanmaz: 828,4967 TL, 829 değil 828 olur.
+    expect(localPrice(1_700, 48.7351, 100)).toBe(82_800);
     expect(localPrice(1_000_000_000, 51.37, 1)).toBe(51_370_000_000);
   });
   it('sıfır sıfır kalır, ucuz ürün bedava olmaz, eksi boy farkı eksi kalır', () => {

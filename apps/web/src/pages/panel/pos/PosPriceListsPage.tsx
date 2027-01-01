@@ -149,6 +149,8 @@ function PriceListEditor({ list, menu, reload }: { list: PriceListDetail; menu: 
   const [onlyListed, setOnlyListed] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  /** Taslağın yazıldığı birim: liste arkada başka birime geçerse yazılan sayı o birimle gönderilir, sunucu geri çevirir. */
+  const [draftUnit, setDraftUnit] = useState<string | null>(null);
   const [problems, setProblems] = useState<Record<string, string>>({});
   /** Yazmaya başlarken görülen fiyat; arkada yenilenen liste bunu değiştirmez. */
   const [seen, setSeen] = useState<Record<string, number | null>>({});
@@ -160,7 +162,7 @@ function PriceListEditor({ list, menu, reload }: { list: PriceListDetail; menu: 
   const saved = useMemo(() => new Map(list.prices.flatMap((p) => { const v = list.currency ? p.foreignPrice : p.price; return v == null ? [] : [[p.target, v] as const]; })), [list]);
   /** Kutudaki döviz fiyatının kasadaki karşılığı. */
   const localOf = (r: PriceTarget) => {
-    const read = currency && rate ? readPrice(r, text(r), currency) : null;
+    const read = currency && rate && (!(r.target in draft) || draftUnit === currency) ? readPrice(r, text(r), currency) : null;
     return read && 'price' in read && read.price !== null ? localPrice(read.price, rate!, step) : null;
   };
   const items = useMemo<(PriceTarget & { categoryId: string })[]>(
@@ -173,7 +175,7 @@ function PriceListEditor({ list, menu, reload }: { list: PriceListDetail; menu: 
   );
   const changed = Object.keys(draft);
   const guard = useLeaveGuard(changed.length > 0);
-  const save = useAccountMutation((api, prices: { target: string; price: number | null; was?: number | null }[]) => api.put(`/pos-admin/price-lists/${list.id}/prices`, { prices, ...(currency ? { currency } : {}) }), PRICE_LISTS_INVALIDATE);
+  const save = useAccountMutation((api, prices: { target: string; price: number | null; was?: number | null }[]) => api.put(`/pos-admin/price-lists/${list.id}/prices`, { prices, ...(draftUnit ? { currency: draftUnit } : {}) }), PRICE_LISTS_INVALIDATE);
   const key = searchKey(query);
   const rows = (tab === 'item' ? items.filter((r) => !category || r.categoryId === category) : options).filter((r) => (!key || searchKey(r.name).includes(key)) && (!onlyListed || saved.has(r.target) || r.target in draft));
   const text = (r: PriceTarget) => draft[r.target] ?? tlInput(saved.get(r.target));
@@ -181,6 +183,7 @@ function PriceListEditor({ list, menu, reload }: { list: PriceListDetail; menu: 
     save.reset();
     setProblems(({ [r.target]: _, ...rest }) => rest);
     setSeen((p) => (r.target in draft && r.target in p ? p : { ...p, [r.target]: saved.get(r.target) ?? null }));
+    if (!changed.length) setDraftUnit(currency ?? null);
     setDraft(({ [r.target]: _, ...rest }) => (v === tlInput(saved.get(r.target)) ? rest : { ...rest, [r.target]: v }));
   };
   const clear = () => { setDraft({}); setProblems({}); setSeen({}); setMoved({}); };
@@ -192,7 +195,7 @@ function PriceListEditor({ list, menu, reload }: { list: PriceListDetail; menu: 
   const submit = () => {
     const bad: Record<string, string> = {};
     const prices = [...items, ...options].filter((r) => r.target in draft).flatMap((r) => {
-      const read = readPrice(r, draft[r.target], currency);
+      const read = readPrice(r, draft[r.target], draftUnit);
       if ('problem' in read) { bad[r.target] = read.problem; return []; }
       return [{ target: r.target, price: read.price, ...(list.acceptsWas && { was: seen[r.target] ?? null }) }];
     });
@@ -280,7 +283,7 @@ function PriceListEditor({ list, menu, reload }: { list: PriceListDetail; menu: 
                   error={!!problems[r.target]}
                   helperText={problems[r.target] ?? (r.target in draft && r.target in moved ? (moved[r.target] === null ? t('Bu arada listeden çıkarıldı') : t('Bu arada {fiyat} oldu', { fiyat: fmtMoney(moved[r.target]!, currency) })) : undefined)}
                   sx={{ width: { xs: 128, sm: 180 }, flex: 'none' }}
-                  slotProps={{ htmlInput: { inputMode: r.negative ? 'text' : 'decimal', maxLength: 14, 'aria-label': t('{ad}: liste fiyatı', { ad: r.name }) }, input: { endAdornment: <InputAdornment position="end">{currency ?? t('TL')}</InputAdornment> } }}
+                  slotProps={{ htmlInput: { inputMode: r.negative ? 'text' : 'decimal', maxLength: 14, 'aria-label': t('{ad}: liste fiyatı', { ad: r.name }) }, input: { endAdornment: <InputAdornment position="end">{(r.target in draft ? draftUnit : currency) ?? t('TL')}</InputAdornment> } }}
                 />
               </Stack>
             ))}
@@ -347,7 +350,7 @@ function FillDialog({ list, menu, onClose }: { list: PriceListDetail; menu: Menu
   const [from, setFrom] = useState<'CENTER' | 'LIST'>('CENTER');
   const [percent, setPercent] = useState('');
   const [amount, setAmount] = useState('');
-  const [roundTo, setRoundTo] = useState(50);
+  const [roundTo, setRoundTo] = useState(list.currency ? 10 : 50);
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [problem, setProblem] = useState('');
   const fill = useAccountMutation((api, body: object) => api.post(`/pos-admin/price-lists/${list.id}/fill`, body), PRICE_LISTS_INVALIDATE);

@@ -40,7 +40,7 @@ export function readPrice(row: PriceTarget, text: string, currency?: string | nu
 
 /** Sunucudaki hesabın aynısı (`foreign-list.ts`): sıfır olmayan fiyat en az bir kattır. Yalnız önizleme; kesin fiyatı sunucu yazar. */
 export function localPrice(foreign: number, rate: number, step: number): number {
-  return foreign ? Math.sign(foreign) * Math.max(1, Math.round((Math.abs(foreign) * rate) / step)) * step : 0;
+  return foreign ? Math.sign(foreign) * Math.max(1, Math.round((Math.abs(foreign) * Math.round(rate * 1e6)) / (step * 1e6))) * step : 0;
 }
 export const foreignOf = (local: number, rate: number) => (local ? Math.sign(local) * Math.max(1, Math.round(Math.abs(local) / rate)) : 0);
 
