@@ -36,6 +36,7 @@ import { dayIn } from '../workforce/dates';
 import { activeBranches } from '../workforce/workplace';
 import { documentSummaries, emptySummary } from './document-summary';
 import { maskIban, maskTail, sealField, tryOpenField } from './field-crypto';
+import { managedRegions } from '../network/region-access';
 import { assertHireDay, covers, coversWhole, DEFAULT_TZ, loadPerson, matchesQuery, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights, personState, personView, todayDay } from './person';
 import { DepartureDto, EmploymentDto, PeopleQueryDto, RehireDto } from './personnel.dto';
 import { maxPersonnelFileBytes, PersonnelFileStorage, UploadedFile } from './personnel-file-storage';
@@ -222,6 +223,7 @@ export class PersonnelService {
       return {
         person: {
           ...personView(ctx, today),
+          regions: (await managedRegions(tx, [id])).get(id) ?? [],
           self: ctx.self,
           hasPhoto: !!profile?.photoKey,
           departedAt: ctx.member.departedAt,

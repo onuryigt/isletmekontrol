@@ -221,7 +221,7 @@ export const REPORTS_PATH = '/panel/satis-raporlari';
 export const SALES_REPORT_INVALIDATE = ['sales-report', 'sales-report-options', 'sales-report-groups', 'sales-day-rules'];
 
 const numFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 3 }).format(n) };
-const pctFmt = { format: (n: number) => numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n) };
+const pctFmt = { format: (n: number) => numberFormat({ style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n) };
 
 export function fmtMinutes(minutes: number): string {
   const m = Math.round(minutes);
@@ -241,7 +241,7 @@ export function cellText(kind: ColKind, value: unknown, rowKind?: ColKind, curre
   if (k === 'bool') return value ? t('Evet') : t('Hayır');
   if (typeof value !== 'number') return String(value);
   if (k === 'money') return fmtMoney(value, currency);
-  if (k === 'percent') return `%${pctFmt.format(value)}`;
+  if (k === 'percent') return `${value < 0 ? signMark('-') : ''}${pctFmt.format(Math.abs(value) / 100)}`;
   if (k === 'minutes') return fmtMinutes(value);
   return numFmt.format(value);
 }

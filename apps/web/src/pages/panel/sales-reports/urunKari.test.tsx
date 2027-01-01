@@ -130,7 +130,7 @@ describe('ürün satışlarında maliyet ve kâr', () => {
     const loss = { ...latte, label: 'Zararına', cost: 3_108, costBase: 364, grossProfit: -2_744, margin: -753.8 };
     open(COST, answer(costed({ rows: [zero, loss], costInfo: full })));
     expect((await line('İade ürün')).slice(2, 8)).toEqual(['–', '₺0,00', '₺0,00', '-₺45,45', '-₺45,45', '–']);
-    expect((await line('Zararına')).slice(6, 8)).toEqual(['-₺27,44', '%-753,8']);
+    expect((await line('Zararına')).slice(6, 8)).toEqual(['-₺27,44', '-%753,8']);
     expect(screen.getByText('Maliyeti bilinen kalem 6/6.').closest('[role=status]')).toHaveClass('MuiAlert-colorInfo');
     expect(screen.queryByText(/Kâr hesabına yalnızca/)).toBeNull();
     expect(screen.queryByText(/Eksik ürünleri incele/)).toBeNull();

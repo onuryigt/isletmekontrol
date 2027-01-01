@@ -58,7 +58,7 @@ import { BarChart } from '../../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { FilterRow, StatTile } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { fmtDate } from '../../../lib/format';
+import { fmtDate, fmtSignedPct } from '../../../lib/format';
 import { isMixedCurrency } from '../../../components/MixedCurrencyNotice';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import {
@@ -879,7 +879,7 @@ export function SalesReportPage() {
               },
             }}>
               {data.cards.map((card) => {
-                const value = cellText(card.kind, card.value);
+                const value = card.key === 'change' && card.kind === 'percent' ? fmtSignedPct(card.value as number | null) : cellText(card.kind, card.value);
                 return (
                   <StatTile key={card.key} label={card.label} note={card.hint} value={
                     <Box component="bdi" sx={{
