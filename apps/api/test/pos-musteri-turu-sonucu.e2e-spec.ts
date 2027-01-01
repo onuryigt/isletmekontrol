@@ -76,6 +76,10 @@ describe('Müşteri türlerinin sonucu', () => {
     const r = await results(a);
     expect(r.types.find((t: { typeId: string }) => t.typeId === next)).toMatchObject({ came: 1, orders: 1, spend: 2_200 });
     expect(r.types.find((t: { typeId: string }) => t.typeId === old)).toBeUndefined();
+    // Kartın telefonu değişince eski numarayla yazılmış paketi yine kartındır.
+    await db.query('UPDATE pos_deliveries SET customer_id = $1 WHERE account_id = $2 AND customer_id = $3', [second, a.accountId, first]);
+    await db.query('UPDATE pos_customers SET phone_hash = $2 WHERE id = $1', [second, 'yeni-numara']);
+    expect((await results(a)).types.find((t: { typeId: string }) => t.typeId === next)).toMatchObject({ came: 1, orders: 1, spend: 2_200 });
   });
 
   it('iki şubede türü farklı kişi bir kişidir: şube değiştirince gelmeyen sayılmaz', async () => {

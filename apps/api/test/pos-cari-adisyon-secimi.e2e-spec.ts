@@ -278,6 +278,12 @@ describe('Caride adisyon seçerek kapatma', () => {
     await query('UPDATE pos_menu_items SET active = false WHERE id = $1', [kebap]);
     expect((await finance.get(url).expect(200)).body.items).toEqual([]);
     await query('UPDATE pos_menu_items SET active = true WHERE id = $1', [kebap]);
+    // Ürünü aldığı şubede satıştan kaldırılmışsa bırakan cari değildir.
+    const off = (available: boolean) => query(`INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, available, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, now()) ON CONFLICT (item_id, branch_id) DO UPDATE SET available = $4`, [k.A.accountId, kebap, k.A.branchId, available]);
+    await off(false);
+    expect((await finance.get(url).expect(200)).body.items).toEqual([]);
+    await off(true);
+    expect((await finance.get(url).expect(200)).body.items).toHaveLength(1);
     await finance.get(`/finance/parties/${randomUUID()}/pos-products/dropped`).expect(404);
   });
 

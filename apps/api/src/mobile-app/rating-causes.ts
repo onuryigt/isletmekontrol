@@ -13,7 +13,7 @@ export async function ratingCauses(tx: Tx, s: { accountId: string; businessId: s
   if (ratings.filter((r) => r.stars <= LOW_STARS).length < 3) return null;
   const receipts = await ratingReceipts(tx, s.businessId, s.timezone, ratings);
   const ticketOf = (r: { refId: string }) => receipts.get(r.refId)?.ticketId;
-  const tickets = new Map((await tx.posTicket.findMany({ where: { accountId: s.accountId, id: { in: [...new Set(ratings.flatMap((r) => ticketOf(r) ?? []))] } }, select: { id: true, openedAt: true, closedAt: true } })).map((t) => [t.id, t]));
+  const tickets = new Map((await tx.posTicket.findMany({ where: { accountId: s.accountId, status: { in: ['OPEN', 'PAID'] }, id: { in: [...new Set(ratings.flatMap((r) => ticketOf(r) ?? []))] } }, select: { id: true, openedAt: true, closedAt: true } })).map((t) => [t.id, t]));
   const rated = ratings.flatMap((r) => {
     const t = tickets.get(ticketOf(r) ?? '');
     return t ? [{ id: r.id, low: r.stars <= LOW_STARS, ticketId: t.id, openedAt: t.openedAt, until: t.closedAt && t.closedAt < r.createdAt ? t.closedAt : r.createdAt }] : [];

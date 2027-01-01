@@ -297,13 +297,15 @@ describe('anlaşmalı şirket / kurumsal yemek', () => {
     for (let i = 0; i < 20; i++) { await eat(gelen, 30 + i); await eat(birakan, 30 + i); }
     for (let i = 0; i < 8; i++) await eat(gelen, 2 + i);
     await eat(birakan, 3, 'REVERSED');
-    await eat(birakan, 0);
     const out = await trend();
     expect(out).toMatchObject({ from: day(28), to: day(1) });
     expect(out.items.find((x: any) => x.companyId === c.id)).toEqual({
       companyId: c.id, title: 'Azalan Ltd.', contactName: 'Ece', contactPhone: '0212 111 11 11', falling: true, unused: 0,
       last: { meals: 8, amount: 80_000, employees: 1 }, before: { meals: 40, amount: 400_000, employees: 2 }, stopped: [{ name: 'Bırakan Kişi', lastDay: day(30) }], stoppedCount: 1,
     });
+    // Bugün dönemin sayısına girmez, ama bugün gelen çalışan bırakmamıştır.
+    await eat(birakan, 0);
+    expect((await trend()).items.find((x: any) => x.companyId === c.id)).toMatchObject({ last: { meals: 8 }, stopped: [], stoppedCount: 0 });
     const list = async (who = A) => (await api(who).get('/finance/corporate/companies').query({ businessId: A.businessId }).expect(200)).body;
     expect((await list()).trend).toBe(true);
     await api(A).patch(`/finance/corporate/companies/${c.id}`).send({ active: false }).expect(200);
@@ -311,6 +313,10 @@ describe('anlaşmalı şirket / kurumsal yemek', () => {
     await api(B).get('/finance/corporate/trend').query({ businessId: A.businessId }).expect(403);
     // Başka şubeyi görmeyen kişiye özet verilmez: çalışan orada yiyor olabilir.
     const extra = (await db.query(`INSERT INTO branches (id, account_id, business_id, name, updated_at) VALUES (gen_random_uuid(), $1, $2, 'İkinci', now()) RETURNING id`, [A.accountId, A.businessId])).rows[0].id;
+    const products = `/finance/parties/${c.partyId}/pos-products`;
+    expect((await api(manager as never).get(products).expect(200)).body.dropped).toBe(false);
+    await api(manager as never).get(products + '/dropped').expect(403);
+    expect((await api(A).get(products).expect(200)).body.dropped).toBe(true);
     await api(manager as never).get('/finance/corporate/trend').query({ businessId: A.businessId }).expect(403);
     await db.query('DELETE FROM branches WHERE id = $1', [extra]);
   });

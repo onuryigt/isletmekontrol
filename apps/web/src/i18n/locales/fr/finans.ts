@@ -1619,7 +1619,7 @@ const dict: Dictionary = {
   'Sistemden gönder': 'Envoyer depuis le système',
   'SMS': 'SMS',
   'SMS ile gönder': 'Envoyer par SMS',
-  'Son {n} gündeki alışverişlerinden. Gelmeye devam ediyor ama bunları artık almıyor; başka yerden alıyor olabilir, kendisine sorun.': 'D\'après les achats des {n} derniers jours. Le client vient toujours mais n\'achète plus ces produits ; il les achète peut-être ailleurs, demandez-lui.',
+  'Son {n} gündeki alışverişlerinden. Gelmeye devam ediyor ama bunları artık almıyor; başka ürüne geçmiş ya da başka yerden alıyor olabilir, kendisine sorun.': 'D\'après les achats des {n} derniers jours. Le client vient toujours mais n\'achète plus ces produits ; il a peut-être changé de produit ou les achète ailleurs, demandez-lui.',
   'son {tarih}': 'dernier : {tarih}',
   'son alış {tarih}': 'dernier achat {tarih}',
   'Son alış:': 'Dernier achat :',

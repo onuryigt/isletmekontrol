@@ -17,7 +17,7 @@ import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
 import { actorName, requireAny } from '../../finance/finance-common';
-import { assertTaxId, coversAnyBranch, LEDGER_READERS, LedgerFile, ledgerScope, nameKey, PARTY_WRITERS } from '../../finance/ledger-common';
+import { assertTaxId, coversAnyBranch, LEDGER_READERS, LedgerFile, ledgerScope, nameKey, PARTY_WRITERS, seesAllBranches } from '../../finance/ledger-common';
 import { fileSlug, PDF_MIME, pdfDate, pdfMoney, PdfReport } from '../../pdf/pdf';
 import { csvCell } from '../../reports/csv';
 import { buildXlsx, type XlsxCell } from '../../timesheet/xlsx';
@@ -199,14 +199,9 @@ export class CorporateService {
         canManage: await this.canManage(tx, access, businessId),
         accountsEnabled: await accountsEnabled(tx, businessId),
         /** Son dört hafta özeti sorulabilir. */
-        trend: await this.seesAll(tx, businessId, scope.branchIds),
+        trend: await seesAllBranches(tx, businessId, scope.branchIds),
       };
     });
-  }
-
-  /** Çalışan başka şubede yiyor olabilir: özet yalnız bütün şubeleri görene verilir. */
-  private async seesAll(tx: Tx, businessId: string, branchIds: string[]) {
-    return (await tx.branch.count({ where: { businessId, id: { notIn: branchIds } } })) === 0;
   }
 
   /** Son dört haftada yemeği azalan ya da düzenli çalışanı gelmeyen geçerli anlaşmalar. */
@@ -214,7 +209,7 @@ export class CorporateService {
     requireAny(access, LEDGER_READERS);
     return this.db.run(access, async (tx) => {
       const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId });
-      if (!(await this.seesAll(tx, q.businessId, scope.branchIds))) throw new ForbiddenException('Bu özet için bütün şubeleri görme yetkisi gerekir.');
+      if (!(await seesAllBranches(tx, q.businessId, scope.branchIds))) throw new ForbiddenException('Bu özet için bütün şubeleri görme yetkisi gerekir.');
       const today = dayIn(new Date(), await this.timezoneOf(tx, q.businessId));
       const companies = (await tx.corporateCompany.findMany({ where: { businessId: q.businessId, active: true }, orderBy: { title: 'asc' }, take: 500 }))
         .filter((c) => contractState({ active: c.active, contractStart: c.contractStart && dbDay(c.contractStart), contractEnd: c.contractEnd && dbDay(c.contractEnd) }, today) === 'ACTIVE');

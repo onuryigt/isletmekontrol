@@ -73,7 +73,7 @@ export function summarizeCalls(attempts: Attempt[], timeZone: string, dayShift =
   const groups = new Map<string, { kind: 'HOUR' | 'DAY'; key: string; total: number; lost: number }>();
   for (const a of rows) {
     const day = recordedClock(a.at, timeZone, dayShift).day;
-    for (const [kind, key] of [['HOUR', String(Math.floor(localClock(a.at, timeZone).minute / 60))], ['DAY', String(new Date(day).getUTCDay())]] as const) {
+    for (const [kind, key] of [['HOUR', String(Math.floor(localClock(a.at, timeZone).minute / 60))], ['DAY', String(new Date(day).getUTCDay() || 7)]] as const) {
       const g = groups.get(kind + key) ?? { kind, key, total: 0, lost: 0 };
       groups.set(kind + key, g);
       g.total++;

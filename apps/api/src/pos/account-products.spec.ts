@@ -7,7 +7,7 @@ const every = (from: number, to: number, ...items: string[]) => Array.from({ len
 describe('carinin almayı bıraktığı ürünler', () => {
   it('düzenli alınan ürün sonraki alışverişlerde hiç alınmadıysa yazılır', () => {
     expect(droppedProducts([...every(0, 10, 'kebap', 'cay'), ...every(10, 14, 'cay')])).toEqual([
-      { menuItemId: 'kebap', name: 'KEBAP', days: 10, of: 10, lastPurchase: day(9), since: 4, monthly: 10_000 },
+      { menuItemId: 'kebap', name: 'KEBAP', days: 10, of: 10, lastPurchase: day(9), since: 4, monthly: 10_000, branchIds: [] },
     ]);
   });
 
@@ -19,6 +19,19 @@ describe('carinin almayı bıraktığı ürünler', () => {
     expect(droppedProducts([...every(0, 10, 'kebap', 'cay'), buy(10, 'cay')])).toEqual([]);
     expect(droppedProducts(every(0, 10, 'kebap', 'cay'))).toEqual([]);
     expect(droppedProducts([...every(0, 3, 'kebap', 'cay'), ...every(3, 20, 'cay')])).toEqual([]);
+  });
+
+  it('alışkanlığı değişmeyen carinin ürünü yazılmaz', () => {
+    let seed = 11;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const pick = (i: number) => Array.from({ length: 20 }, (_, n) => 'u' + n).filter((_, n) => random() < 0.1 + (n % 5) * 0.1).concat(i < 0 ? [] : ['ekmek']);
+    const wrong = Array.from({ length: 200 }, () => droppedProducts(Array.from({ length: 78 }, (_, i) => buy(i * 2, ...pick(i))))).filter((r) => r.length);
+    expect(wrong.length).toBeLessThanOrEqual(20);
+  });
+
+  it('yerine başka ürün alıp aynı parayı harcayan carinin ürünü yazılmaz', () => {
+    expect(droppedProducts([...every(0, 10, 'kebap', 'cay'), ...every(10, 16, 'pide', 'cay')])).toEqual([]);
+    expect(droppedProducts([...every(0, 10, 'kebap', 'cay'), ...every(10, 16, 'cay')])).toMatchObject([{ menuItemId: 'kebap' }]);
   });
 
   it('iade edilen kalem alınmış sayılmaz', () => {
