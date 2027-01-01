@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { BarcodeChoiceDialog } from './BarcodeChoiceDialog';
@@ -31,3 +31,8 @@ it.each([['USD', '$'], ['TRY', '₺'], [undefined, '₺']] as const)(
     }));
   },
 );
+
+it('menü dışı üründe ülkenin KDV oranları seçilir; Türkiye’ninkiler araya girmez', () => {
+  render(<CustomItemDialog country={[0, 550, 700, 1900]} rates={[700, 1000]} initialName="Brot" initialQuantity={1} onClose={vi.fn()} onSubmit={vi.fn()} />);
+  expect(within(screen.getByRole('group', { name: 'KDV' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['%0', '%5,5', '%7', '%10', '%19']);
+});

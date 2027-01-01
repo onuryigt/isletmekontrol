@@ -224,8 +224,9 @@ describe('Ürün adı ve kasa dili: de, fr, ar', () => {
     const seen = [tr];
     for (const lang of ['de', 'fr', 'ar']) seen.push(await message(lang));
     expect(new Set(seen).size).toBe(4);
-    // Hata çevirisi olmayan kasa dili Türkçe döner.
-    expect(await message('nl')).toBe(tr);
+    // Kısmi dilde çevirisi olmayan ileti Türkçeye değil İngilizceye düşer.
+    expect(await message('nl')).toBe(await message('en'));
+    expect(await message('nl')).not.toBe(tr);
     await put(['tr']);
   });
 });

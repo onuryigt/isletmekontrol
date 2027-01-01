@@ -638,6 +638,7 @@ export function AppRoutes() {
           <Route path="vardiya-sablonlari" element={<RequirePermission permission="SHIFT_MANAGE"><ShiftTemplatesPage /></RequirePermission>} />
           <Route path="acik-vardiyalar" element={<RequirePermission permission="SHIFT_MANAGE"><OpenShiftsPanelPage /></RequirePermission>} />
           <Route path="giris-cikis" element={<AttendancePanelPage />} />
+          <Route path="mesai" element={<Navigate to="/panel/giris-cikis" replace />} />
           <Route path="onaylar" element={<RequireAnyPermission anyOf={['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE']}><ApprovalsPage /></RequireAnyPermission>} />
           <Route path="fazla-mesai" element={<RequirePermission permission="ATTENDANCE_MANAGE"><OvertimePage /></RequirePermission>} />
           <Route path="mesai-kurallari" element={<RequirePermission permission="ATTENDANCE_MANAGE"><AttendanceRulesPage /></RequirePermission>} />
@@ -710,6 +711,7 @@ export function AppRoutes() {
           {pos6PanelRoutes(RequirePermission)}
           <Route path="finans/tedarikciler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="s" role="SUPPLIER" /></RequireAnyPermission>} />
           <Route path="finans/musteri-isletmeler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="c" role="CUSTOMER" /></RequireAnyPermission>} />
+          <Route path="finans/cariler" element={<Navigate to="/panel/finans/tedarikciler" replace />} />
           <Route path="finans/cariler/:id" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartyDetailPage /></RequireAnyPermission>} />
           <Route path="finans/mutabakat" element={<RequireAnyPermission anyOf={LEDGER_READERS}><MutabakatPage /></RequireAnyPermission>} />
           <Route path="finans/fatura-kalemleri" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoiceLinesPage /></RequireAnyPermission>} />

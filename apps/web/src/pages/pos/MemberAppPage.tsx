@@ -30,7 +30,7 @@ import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { WEEKDAYS } from '../../lib/posPromos';
 import { requestHeld, resultUnknown, wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
-import { ArticlesCard, CouponsCard, Intro, type IntroItem, SuggestionBox } from './MemberAppMore';
+import { ArticlesCard, CouponsCard, type Guide, GuidesCard, Intro, type IntroItem, SuggestionBox } from './MemberAppMore';
 import { BadgesCard, CatalogSection, ContactConsentCard, OrderSection, PackagesCard, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
 import { BranchesSection, CardLocation, useNearby } from './MemberAppLocation';
 
@@ -49,6 +49,7 @@ interface Home {
   payments: string;
   /** Girişten önceki tanıtım; eski sunucuda yok. */
   intro?: IntroItem[];
+  guides?: Guide[];
   features?: { intro?: boolean; articles?: boolean; suggestions?: boolean; coupons?: boolean };
 }
 interface Me {
@@ -222,6 +223,7 @@ function SignIn({ token, home, onSession }: { token: string; home: Home; onSessi
     <Stack spacing={2}>
       <Campaigns home={home} />
       {home.features?.articles && <ArticlesCard token={token} />}
+      <GuidesCard token={token} items={home.guides ?? []} />
       <SectionCard title={t('Üye olun')} subtitle={t('Kartınız hemen açılır; her alışverişte puan kazanırsınız.')}>
         <Stack spacing={2} component="form" onSubmit={(e) => { e.preventDefault(); if (consent && name.trim().length >= 2) join.mutate(); }}>
           <TextField required label={t('Ad veya takma ad')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
@@ -350,6 +352,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           {x && <SuggestionsCard extras={x} />}
           <Campaigns home={home} />
           {home.features?.articles && <ArticlesCard token={token} />}
+          <GuidesCard token={token} items={home.guides ?? []} />
           <SectionCard title={t('Bildirimler')}><PushToggle session={session} publicKey={home.pushPublicKey} devices={d.devices} /></SectionCard>
           {home.payments === 'FAKE' && <PayCard session={session} accepts={d.acceptsRequestId} waiting={d.pendingPayments ?? []} onDone={refresh} />}
           {x && <ProfileCard session={session} extras={x} />}

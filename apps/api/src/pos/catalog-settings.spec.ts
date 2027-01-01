@@ -44,8 +44,8 @@ describe('Katalog doğruluğu', () => {
 
   it('X-14 X-16 şube yetkisiyle yalnız hesaptaki porsiyonları getirir', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
-    const tx = { posOption: { findMany } } as unknown as Tx;
-    expect(await catalogSettings(tx, scope, false)).toMatchObject({ printers: [], taxGroups: [], portions: [] });
+    const tx = { posOption: { findMany }, business: { findUnique: async () => ({ country: 'DE' }) } } as unknown as Tx;
+    expect(await catalogSettings(tx, scope, false)).toMatchObject({ printers: [], taxGroups: [], portions: [], taxRates: [0, 700, 1900], defaultTaxBp: 1900 });
     expect(findMany.mock.calls[0][0].where).toMatchObject({ accountId: scope.accountId, group: { ...scope, kind: 'PORTION', archivedAt: null } });
   });
 });

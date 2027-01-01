@@ -134,7 +134,7 @@ import { TOUCH_TARGET } from '../../design/touch';
 import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
 import { REQUEST_PATH, REQUEST_READERS } from '../../lib/stockRequests';
 import { PanelIdentity } from '../../components/shell/PanelIdentity';
-import { accountStatusText, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText } from '../../lib/permissions';
+import { accountStatusText, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText, scopeOf } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
@@ -266,6 +266,8 @@ interface NavItem {
   permission?: PermissionKey;
   /** İzinlerden biri yeter (ör. kasa kapanışını giren ya da onaylayan). `permission` yerine kullanılır. */
   anyOf?: readonly PermissionKey[];
+  /** Sayfa işletmenin ortak ayarıdır: izni yalnız kendi şubesinde geçen kişi açamaz, menüsünde de görmez. */
+  wide?: boolean;
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
   /** İznin yanında bu modülün de açık olması gerekir (ör. fatura eşleşmeleri için stok). */
@@ -576,8 +578,9 @@ export interface NavView {
  */
 export function navFor(access: MyAccess | undefined): { groups: NavView[]; locked: (NavItem & { module: ModuleKey })[] } {
   const owner = isOwner(access);
+  const wide = (key: PermissionKey) => ['ACCOUNT', 'BUSINESS'].includes(scopeOf(access, key) ?? '');
   const visible = (n: NavItem) =>
-    modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
+    (!n.wide || !n.permission || wide(n.permission)) && modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
   const groups: NavView[] = [];
   for (const g of NAV_GROUPS) {
     const items = g.items.filter(visible);

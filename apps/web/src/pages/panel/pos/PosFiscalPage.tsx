@@ -4,6 +4,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { RowMenu } from './CatalogD1b';
 import { ConfirmDialog, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { taxLabel } from '../../../lib/pos';
 import { useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { BuyerForm, DocumentList, FiscalDoc, FiscalState, Office, Post } from '../../pos/FiscalTools';
@@ -18,7 +19,7 @@ type Group = Row & {rateBp:number;fiscalDepartment?:number;history:{rateBp:numbe
 type TaxPreview = {products:number;sampleProducts:string[];openTickets:number;openLines:number;currentRateBp:number;rateBp:number;ownRateBranches?:{name:string;products:number}[]};
 type Mapping = {id:string;type:string;account:string};
 type Config = {integration:string;tsmCode?:string;lastSyncAt?:string;fiscalOnSend:string;profiles:Record<string,string>;threshold:number;accounting:string;mappings:Mapping[]};
-type Data = {config?:Config;devices:Device[];terminals:Row[];profiles:Row[];groups:Group[];items:(Row & {taxRateBp:number;fiscalTaxGroupId?:string})[];
+type Data = {config?:Config;devices:Device[];terminals:Row[];profiles:Row[];groups:Group[];/** Ülkenin oranları, on binde (eski sunucu göndermez). */taxRates?:number[];items:(Row & {taxRateBp:number;fiscalTaxGroupId?:string})[];
   methods:(Row & {allowCloseWithoutIntegration:boolean})[];tickets:{id:string;number:number;status:string;total:number;channel?:string;lines:(Row & {taxRateBp:number})[]}[];
   offices:Office[];states:(FiscalState & {deviceId:string})[];documents:FiscalDoc[];failures:FiscalDoc[];commands:string[]};
 type Save = (path:string,body?:unknown,method?:'put'|'post'|'delete')=>Promise<boolean>;
@@ -232,15 +233,15 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
     <Section title={translate('KDV ve ÖKC departmanları')}>
       <Stack direction="row" flexWrap="wrap" alignItems="center">
         <Typography>{translate('Hazır gruplar')}</Typography>
-        {[10,20,1,0].map(rate=><Button key={rate} disabled={d.groups.some(g=>g.rateBp===rate*100)}
-          onClick={()=>void save('group',{name:'KDV %'+rate,rateBp:rate*100})}>{translate('%{oran} ekle',{oran:rate})}</Button>)}
+        {(d.taxRates ?? [1000,2000,100,0]).map(rate=><Button key={rate} disabled={d.groups.some(g=>g.rateBp===rate)}
+          onClick={()=>void save('group',{name:'KDV '+taxLabel(rate),rateBp:rate})}>{translate('%{oran} ekle',{oran:taxLabel(rate).slice(1)})}</Button>)}
       </Stack>
       <form key={edit?.id ?? (copied ? 'kopya-'+copied.id : d.groups.length)} onSubmit={submit(async v=>{
         if(await save('group',{id:edit?.id,name:v('name'),rateBp:Math.round(Number(v('rate').replace(',','.'))*100),fiscalDepartment:Number(v('dept')) || null,
           ...(edit && v('from') ? {effectiveFrom:v('from')} : {})})) {setEdit(undefined);setCopied(undefined);setPreview(undefined);}
       })}><Box sx={grid}>
         <TextField required name="name" label={translate('Grup adı')} defaultValue={edit?.name ?? (copied && translate('{ad} (kopya)',{ad:copied.name}))}/>
-        <TextField required name="rate" label={translate('KDV (%)')} placeholder={translate('0, 1, 10, 20 veya özel')} defaultValue={edit ? edit.rateBp/100 : copied && copied.rateBp/100}
+        <TextField required name="rate" label={translate('KDV (%)')} placeholder={d.taxRates ? translate('{oranlar} veya özel',{oranlar:d.taxRates.map(r=>taxLabel(r).slice(1)).join(', ')}) : translate('0, 1, 10, 20 veya özel')} defaultValue={edit ? edit.rateBp/100 : copied && copied.rateBp/100}
           onChange={e=>setRateText(e.target.value)}
           onBlur={()=>{ if (edit && rateText) void showPreview(edit,Math.round(Number(rateText.replace(',','.'))*100)); }}/>
         <TextField name="dept" type="number" label={translate('ÖKC departman sırası')} defaultValue={edit?.fiscalDepartment}/>

@@ -94,6 +94,8 @@ describe('gider bütçesi', () => {
     expect(go({ kind: 'FINANCE_EXPENSE_BUDGET', entityType: 'BRANCH', entityId: BRANCH_ID })).toBe(`/panel/finans/giderler?sube=${BRANCH_ID}`);
     expect(go({ kind: 'FINANCE_DUE_REMINDER', link: `/panel/finans/cariler/${BRANCH_ID}` })).toBe(`/panel/finans/cariler/${BRANCH_ID}`);
     expect(go({ kind: 'FINANCE_TAX_DUE', link: '/panel/finans/vergi-takvimi' })).toBe('/panel/finans/vergi-takvimi');
+    expect(go({ kind: 'FINANCE_DUE_REMINDER' })).toBe('/panel/finans/tedarikciler');
+    expect(go({ kind: 'FINANCE_TAX_DUE' })).toBe('/panel/finans/vergi-takvimi');
     expect(go({ kind: 'FINANCE_CLOSING_MISSING' })).toBe('/panel/finans/kasa-kapanisi');
   });
 });

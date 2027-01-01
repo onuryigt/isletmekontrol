@@ -65,10 +65,14 @@ export type NotifyKind = 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY' | 'REDEMPTION' |
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Girişten önce gösterilen tanıtım görseli en çok bu kadar olur. */
 export const INTRO_LIMIT = 5;
+/** Uygulamada gösterilen "Nasıl kullanılır" rehberi. */
+const MAX_GUIDES = 50;
 /** Bir bildirime elle seçilebilen üye sayısı. */
 export const MAX_SELECTED = 1000;
 
-export type ContentKind = 'STORY' | 'SLIDER' | 'POPUP' | 'ARTICLE' | 'INTRO';
+export type ContentKind = 'STORY' | 'SLIDER' | 'POPUP' | 'ARTICLE' | 'INTRO' | 'GUIDE';
+/** Zengin metinli türler: haber yazısı ve "Nasıl kullanılır" rehberi. */
+const RICH: string[] = ['ARTICLE', 'GUIDE'];
 /** Eski ekranın tanıdığı türler; ötekiler ayrı alanlarda döner. */
 const OLD_KINDS = ['STORY', 'SLIDER', 'POPUP'];
 export interface ContentInput {
@@ -250,6 +254,7 @@ export class MobileAppService {
       const shape = (c: (typeof contents)[number]) => ({ id: c.id, title: c.title, body: c.body, imageUrl: c.imageUrl, frames: (c.frames as { imageUrl: string; caption?: string }[] | null) ?? [], linkUrl: c.linkUrl, updatedAt: c.updatedAt });
       const covers = new Map(contents.map((c) => [c.id, c.coverUrl]));
       const intro = await tx.mobileContent.findMany({ where: { businessId, kind: 'INTRO', ...live(now) }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], take: INTRO_LIMIT });
+      const guides = await tx.mobileContent.findMany({ where: { businessId, kind: 'GUIDE', ...live(now) }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], take: MAX_GUIDES, select: { id: true, title: true, summary: true, imageUrl: true, videoUrl: true, updatedAt: true } });
       // Türe ya da kişiye özel kampanya herkese duyurulmaz: uygulamayı açanın türü burada bilinmez.
       const promos = await tx.posPromotion.findMany({
         where: { businessId, active: true, archivedAt: null, appHidden: false, customerTypeIds: { isEmpty: true }, memberIds: { isEmpty: true }, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] },
@@ -272,7 +277,9 @@ export class MobileAppService {
         payments: this.pay.driver,
         /** Girişten önce sırayla gösterilen tanıtım; boşsa doğrudan giriş açılır. */
         intro: intro.map((c) => ({ id: c.id, title: c.title, body: c.body, imageUrl: c.imageUrl, linkUrl: c.linkUrl, updatedAt: c.updatedAt })),
-        features: { intro: true, articles: true, branchInfo: true, suggestions: active.includes('POS'), coupons: active.includes('POS') },
+        /** "Nasıl kullanılır" rehberleri, işletmenin sırasıyla; yazının kendisi `GET /mobile-app/articles/:id` ile okunur. */
+        guides: guides.map(({ videoUrl, ...g }) => ({ ...g, video: !!videoUrl })),
+        features: { intro: true, articles: true, guides: true, branchInfo: true, suggestions: active.includes('POS'), coupons: active.includes('POS') },
       };
     });
   }
@@ -293,7 +300,7 @@ export class MobileAppService {
     const { accountId, businessId } = joinScope(appToken);
     return this.db.run({ accountId }, async (tx) => {
       await this.open(tx, accountId, businessId);
-      const row = await tx.mobileContent.findFirst({ where: { id, businessId, kind: 'ARTICLE', ...live(new Date()) } });
+      const row = await tx.mobileContent.findFirst({ where: { id, businessId, kind: { in: RICH }, ...live(new Date()) } });
       if (!row) throw new NotFoundException('Yazı bulunamadı.');
       return { ...articleCard(row), html: row.body ?? '', videoUrl: row.videoUrl };
     });
@@ -737,9 +744,10 @@ export class MobileAppService {
         contents: contents.filter((c) => OLD_KINDS.includes(c.kind)).map((c) => ({ ...c, frames: (c.frames as unknown[] | null) ?? [] })),
         intro: contents.filter((c) => c.kind === 'INTRO').reverse().sort((x, y) => x.sortOrder - y.sortOrder),
         articles: contents.filter((c) => c.kind === 'ARTICLE').sort((x, y) => +(y.startsAt ?? y.createdAt) - +(x.startsAt ?? x.createdAt)),
+        guides: contents.filter((c) => c.kind === 'GUIDE').reverse().sort((x, y) => x.sortOrder - y.sortOrder),
         campaigns: campaigns.map((c) => ({ ...campaignView(c), opened: openedBy.get(c.id) ?? 0 })),
         permissions: { content: can('MOBILE_CONTENT'), notify: can('MOBILE_NOTIFY'), payment: can('MOBILE_PAYMENT'), loyalty: can('LOYALTY_MANAGE') },
-        features: { files: true, video: true, storyCover: true, intro: true, articles: true, schedule: true, selectedMembers: true, branchInfo: true, welcome: true, campaignResult: true },
+        features: { files: true, video: true, storyCover: true, intro: true, articles: true, guides: true, schedule: true, selectedMembers: true, branchInfo: true, welcome: true, campaignResult: true },
         pushDriver: this.push.driver,
         payDriver: this.pay.driver,
       };
@@ -781,9 +789,9 @@ export class MobileAppService {
       const prev = id ? await tx.mobileContent.findFirst({ where: { id, businessId } }) : null;
       if (id && !prev) throw new NotFoundException('İçerik bulunamadı.');
       if (prev && prev.kind !== dto.kind) throw new BadRequestException('İçeriğin türü değiştirilemez.');
-      const article = dto.kind === 'ARTICLE';
+      const article = RICH.includes(dto.kind);
       // Yazının yayın tarihi başlangıcıdır; verilmezse hemen yayınlanır.
-      const startsAt = day(dto.startsAt) ?? (article ? (prev?.startsAt ?? new Date()) : null);
+      const startsAt = day(dto.startsAt) ?? (dto.kind === 'ARTICLE' ? (prev?.startsAt ?? new Date()) : null);
       const endsAt = day(dto.endsAt);
       if (startsAt && endsAt && startsAt >= endsAt) throw new BadRequestException('Bitiş başlangıçtan sonra olmalı.');
       const frames = dto.kind === 'STORY' ? [] as { imageUrl: string; caption: string | null }[] : null;
@@ -799,7 +807,7 @@ export class MobileAppService {
       if (article && !plainText(body ?? '')) throw new BadRequestException('Yazının metnini girin.');
       // Temizlenmiş metin yeniden kaydedilebilmeli: saklanan uzunluk istek sınırını aşmaz.
       if (article && (plainText(body!).length > 30_000 || body!.length > 100_000)) throw new BadRequestException('Yazı çok uzun. En çok 30.000 karakter yazın ya da yazıyı ikiye bölün.');
-      if (!article && dto.videoUrl) throw new BadRequestException('Video yalnız yazıya eklenir.');
+      if (!article && dto.videoUrl) throw new BadRequestException('Video yalnız yazıya ve rehbere eklenir.');
       if (!article && body && body.length > 600) throw new BadRequestException('Metin en fazla 600 karakter olabilir.');
       const data = {
         kind: dto.kind,

@@ -6,6 +6,7 @@
  * işletmenin tamamını kapsayan stok yönetimi. Fiyat işletmenindir: işletmenin
  * bir şubesini gören kişi işletmenin fiyatlarını görür.
  */
+import { intlLocale } from '../finance/finance-i18n';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -233,7 +234,7 @@ export class SupplierPricesService {
     const candidates = open.map((p) => ({ id: p.id, name: p.name, code: p.code, barcodes: p.barcodes.map((b) => b.barcode) }));
     const unitByKey = new Map<string, UnitRow>();
     for (const u of units.values()) if (!u.archivedAt) for (const k of [u.abbreviation, u.name]) if (!unitByKey.has(nameKey(k))) unitByKey.set(nameKey(k), u);
-    const money = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+    const money = new Intl.NumberFormat(intlLocale(lang), { minimumFractionDigits: 2, maximumFractionDigits: 6 });
     const priceText = (price: Dec, unitId: string) => `${money.format(Number(price) / 100)} TL / ${units.get(unitId)?.abbreviation ?? ''}`;
     const seen = new Map<string, number>();
     let hints = 0;

@@ -199,7 +199,7 @@ function ackStateText(l: Lang, state: PersonState | 'FORMER'): string {
 }
 
 /** Bildirimdeki tarih biçimi alıcının dilinde. */
-const DATE_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar-u-nu-latn' };
+const DATE_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar-u-nu-latn', nl: 'nl-NL', uz: 'uz-Latn-UZ', pl: 'pl-PL', ro: 'ro-RO', sr: 'sr-Latn-RS' };
 
 /** Zamanı hesabın saat diliminde "13.12.2026 14:05" biçiminde yazar (CSV için). */
 function fmtInstant(d: Date | null | undefined, tz: string): string {

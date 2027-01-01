@@ -75,8 +75,11 @@ export function AttendancePanelPage() {
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const today = dayKey(new Date());
   const [branchId, setBranchId] = useSharedBranch(branches.data);
-  const [from, setFrom] = useState(dayKey(addDays(new Date(), -6)));
-  const [to, setTo] = useState(today);
+  // Onaylar'daki düzeltme isteği kaydın gününü açar (`an`: kaydın başladığı an).
+  const [search, setSearch] = useSearchParams();
+  const asked = new Date(search.get('an') ?? '');
+  const [from, setFrom] = useState(dayKey(isNaN(+asked) ? addDays(new Date(), -6) : asked));
+  const [to, setTo] = useState(isNaN(+asked) ? today : dayKey(asked));
   const [editing, setEditing] = useState<AttendanceRecord | 'new' | null>(null);
   const [prefill, setPrefill] = useState<AttendanceGap | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
@@ -95,7 +98,6 @@ export function AttendancePanelPage() {
   const [deleteReason, setDeleteReason] = useState('');
   const remove = useAccountMutation((api, v: { id: string; reason: string }) => api.delete(`/attendance/${v.id}`, { reason: v.reason }), ['attendance', 'attendance-corrections']);
   // Rol süzgeci (41. aşama): adres çubuğunda durur; özet kutuları ve liste aynı süzgeçle hesaplanır.
-  const [search, setSearch] = useSearchParams();
   const roles = useMemo(() => rolesIn(records.data ?? []), [records.data]);
   const roleId = roles.some((r) => r.id === search.get('rol')) ? search.get('rol')! : '';
   const setRole = (id: string) => {

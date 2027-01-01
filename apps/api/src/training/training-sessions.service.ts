@@ -58,7 +58,7 @@ const VIEW = 'PERSONNEL_VIEW';
 const MAX_SESSION_MS = 24 * 60 * 60_000;
 
 /** Bildirimdeki tarih biçimi alıcının dilinde. */
-const DATE_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar-u-nu-latn' };
+const DATE_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar-u-nu-latn', nl: 'nl-NL', uz: 'uz-Latn-UZ', pl: 'pl-PL', ro: 'ro-RO', sr: 'sr-Latn-RS' };
 
 /** İhtiyaç durumu etiketi alıcının dilinde (Türkçesi NEED_STATUS_LABEL ile aynı). */
 function needStatusLabel(l: Lang, status: string): string {

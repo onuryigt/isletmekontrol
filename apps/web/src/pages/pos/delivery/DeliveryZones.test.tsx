@@ -121,3 +121,10 @@ it('mahalle listesi virgül, noktalı virgül ve satırla ayrılır; büyük kü
   expect(neighborhoodsOf('Cumhuriyet (Şişli), Cumhuriyet Mah. (Kartal), Cumhuriyet Mah. (şişli)')).toEqual(['Cumhuriyet (Şişli)', 'Cumhuriyet Mah. (Kartal)']);
   expect(neighborhoodsOf('Caferağa Mah.; CAFERAĞA,İçerenköy\n  içerenköy  mahallesi ')).toEqual(['Caferağa Mah.', 'İçerenköy']);
 });
+
+it('ücretin KDV oranı ülkenin oranlarından seçilir', async () => {
+  render(<DeliveryZones api={{ get: async () => ({ zonesActive: false, zones: [], taxRates: [0, 700, 1900] }) } as never} branchMinimum={0} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Bölge ekle' }));
+  const select = within(await screen.findByRole('dialog')).getByLabelText(/KDV oranı/);
+  expect([...(select as HTMLSelectElement).options].map((o) => o.value).filter(Boolean)).toEqual(['0', '700', '1900']);
+});

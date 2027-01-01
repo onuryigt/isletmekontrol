@@ -164,6 +164,17 @@ describe('P14 · teslimat bölgesi ve kurye sınırı', () => {
       await k.save('/zones', { name: 'Boş' }, 400);
     });
 
+    it('Almanya işletmesinde ücretin KDV oranları ve kasanın satış paketi ülkeninkini taşır; Türkiye paketinde alan yoktur', async () => {
+      const k = await deliveryKit(app, 'Berlin şubesi');
+      const pkg = async () => (await k.t.get('/pos/menu/terminal').expect(200)).body;
+      expect(await pkg()).not.toHaveProperty('taxRates');
+      expect((await k.api.get(k.panel + '/zones').expect(200)).body.taxRates).toEqual([0, 100, 1000, 2000]);
+      await k.api.patch(`/businesses/${k.businessId}`).send({ country: 'DE' }).expect(200);
+      expect((await pkg()).taxRates).toEqual([0, 700, 1900]);
+      expect((await k.api.get(k.panel + '/zones').expect(200)).body.taxRates).toEqual([0, 700, 1900]);
+      expect((await k.save('/zones', { ...near, taxRateBp: 1900 })).body).toMatchObject({ taxRateBp: 1900 });
+    });
+
     it('eski ekran adresi değiştirince önceki mahalle kalmaz, değiştirmeyince kalır', async () => {
       const saved = await home(a, 'No 7', 'Caferağa');
       const edit = async (address: string) => {
@@ -191,7 +202,7 @@ describe('P14 · teslimat bölgesi ve kurye sınırı', () => {
       // Kendi şubesinin yolundan başka işletmenin bölgesi.
       await b.api.put(`${b.panel}/zones/${zone.id}`).send(near).expect(404);
       await b.api.delete(`${b.panel}/zones/${zone.id}`).expect(404);
-      expect((await b.t.get(b.root + '/zones').expect(200)).body).toEqual({ zonesActive: false, zones: [] });
+      expect((await b.t.get(b.root + '/zones').expect(200)).body).toMatchObject({ zonesActive: false, zones: [] });
       const theirs = await home(a, 'Caferağa Mah. No 5');
       await b.t.post(b.root + '/quote').send({ addressId: theirs.addressId }).expect(404);
       await a.t.get(a.root + '/zones').expect(200);

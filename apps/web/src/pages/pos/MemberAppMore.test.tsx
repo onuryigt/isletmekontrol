@@ -44,6 +44,19 @@ it('yazı listeden açılır; izinsiz içerik gösterilmez', async () => {
   expect(d.querySelector('img')).toBeNull();
 });
 
+it('rehberler girişten önce de görünür, sırasıyla açılır; tarih yazmaz, çoksa gerisi istenince gelir', async () => {
+  const guides = [1, 2, 3, 4, 5].map((n) => ({ id: `g${n}`, title: `Rehber ${n}`, summary: n === 1 ? 'Kısa' : null, imageUrl: null, video: n === 2 }));
+  renderApp('/uye#' + TOKEN, { routes: { 'GET /mobile-app/home': { ...home, guides }, 'GET /mobile-app/articles': noArticles, 'GET /mobile-app/articles/g1': { ...guides[0], publishedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', html: '<ol><li>Kodu gösterin</li></ol>' } } });
+  const list = await screen.findByRole('list', { name: 'Nasıl kullanılır' });
+  expect(within(list).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['Rehber 1Kısa', 'Rehber 2Video', 'Rehber 3', 'Rehber 4']);
+  fireEvent.click(screen.getByRole('button', { name: 'Tümünü göster (5)' }));
+  expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+  fireEvent.click(screen.getByRole('button', { name: /Rehber 1/ }));
+  const d = await screen.findByRole('dialog');
+  expect(await within(d).findByText('Kodu gösterin')).toBeVisible();
+  expect(d).not.toHaveTextContent('2026');
+});
+
 it('videolu yazı listede belli olur; video kapağıyla açılır ve açılamazsa yazar', async () => {
   signIn();
   const a = { id: 'a1', title: 'Mantı', summary: null, imageUrl: '/api/mobile-app/files/h/k.webp', video: true, publishedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };

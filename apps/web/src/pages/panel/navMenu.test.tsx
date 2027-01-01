@@ -103,6 +103,17 @@ describe('menü grupları', () => {
     expect(staff).not.toContain('/panel/kisiler');
     expect(staff).not.toContain('/panel/market');
   });
+
+  it('işletmenin ortak ayarları, izni yalnız kendi şubesinde geçen müdürün menüsünde görünmez', () => {
+    const a = ownerAccess();
+    const links = (scope: 'BUSINESS' | 'BRANCH') =>
+      navFor({ ...a, permissions: { ...a.permissions, POS_MANAGE: scope }, modules: { ...a.modules, POS: true } } as typeof a).groups.flatMap((g) => g.items.map((i) => i.to));
+    const shared = ['ayarlar', 'odeme-yontemleri', 'islem-kurallari', 'islem-gunlugu', 'onaylar/gecmis', 'promosyonlar', 'fis-sablonlari', 'etiketler'].map((x) => '/panel/satis-ekrani/' + x);
+    expect(links('BUSINESS')).toEqual(expect.arrayContaining(shared));
+    const branch = links('BRANCH');
+    expect(branch.filter((x) => shared.includes(x))).toEqual([]);
+    expect(branch).toEqual(expect.arrayContaining(['/panel/satis-ekrani/salon', '/panel/satis-ekrani/terminaller', '/panel/satis-ekrani/tukenenler']));
+  });
 });
 
 describe('açılır menü', () => {

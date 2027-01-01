@@ -289,7 +289,7 @@ describe('gün içi talepler, onay kutusu ve sayısal kod', () => {
       expect(byTab('shift-requests')[0]).toMatchObject({ id: shiftReqId, kindLabel: 'Saat değişikliği', personName: 'Ece Merkez', canDecide: true });
       expect(byTab('open-shifts')[0]).toMatchObject({ id: applicationId, openShiftId, personName: 'Ali Merkez', detail: 'Tek başvuru', bulkable: false });
       expect(byTab('overtime')[0]).toMatchObject({ id: eceOvertimeId, minutes: 40, personName: 'Ece Merkez', note: 'Sayım uzadı' });
-      expect(byTab('corrections')[0]).toMatchObject({ id: correctionId, kindLabel: 'Eksik kayıt', note: 'Telefonum kapalıydı' });
+      expect(byTab('corrections')[0]).toMatchObject({ id: correctionId, kindLabel: 'Eksik kayıt', note: 'Telefonum kapalıydı', link: expect.stringMatching(/^\/panel\/giris-cikis\?an=\d{4}-\d{2}-\d{2}T/) });
       expect(byTab('operational')[0]).toMatchObject({ id: opId, kindLabel: 'Gecikme mazereti', minutes: 10 });
       expect(byTab('operational')[0].expiresAt).toBeTruthy();
       const only = (await api(mgr).get('/approvals?tab=overtime').expect(200)).body;

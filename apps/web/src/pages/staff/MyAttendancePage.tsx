@@ -221,11 +221,11 @@ export function MyAttendancePage() {
             )}
             {open ? (
               <Button size="large" variant="contained" color="error" startIcon={<LogoutIcon />} onClick={() => void doClockOut()} disabled={busy} sx={{ px: 6, py: 1.5 }}>
-                {translate('Çıkış yap')}
+                {translate('Çıkış yap|mesai')}
               </Button>
             ) : (
               <Button size="large" variant="contained" color="success" startIcon={<LoginIcon />} onClick={() => void doClockIn()} disabled={busy || !selected} sx={{ px: 6, py: 1.5 }}>
-                {translate('Giriş yap')}
+                {translate('Giriş yap|mesai')}
               </Button>
             )}
             {locating && (

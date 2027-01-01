@@ -3,7 +3,9 @@
  * tarafında dil başına ayrı sözlük dosyasıdır. Burada yalnız hangi dillerin
  * açık olduğu ve kimin hangisini seçtiği tutulur.
  */
-export const PANEL_LANGUAGES = ['tr', 'en', 'de', 'fr', 'es', 'ru', 'ar'] as const;
+export const PANEL_LANGUAGES = ['tr', 'en', 'de', 'fr', 'es', 'ru', 'ar', 'nl', 'uz', 'pl', 'ro', 'sr'] as const;
+/** Çevirisi eksiksiz diller; yeni hesapta açık gelenler. */
+export const COMPLETE_LANGUAGES = ['tr', 'en', 'de', 'fr', 'es', 'ru', 'ar'] as const;
 export type PanelLanguage = (typeof PANEL_LANGUAGES)[number];
 
 export const isPanelLanguage = (v: unknown): v is PanelLanguage =>
@@ -25,6 +27,6 @@ export function normalizeLanguages(defaultLanguage: PanelLanguage, languages: re
  */
 export function effectiveLanguage(account: { defaultLanguage?: string | null; languages?: readonly string[] | null }, own?: string | null): PanelLanguage {
   const def = isPanelLanguage(account.defaultLanguage) ? account.defaultLanguage : 'tr';
-  const enabled = normalizeLanguages(def, account.languages ?? PANEL_LANGUAGES);
+  const enabled = normalizeLanguages(def, account.languages ?? COMPLETE_LANGUAGES);
   return isPanelLanguage(own) && enabled.includes(own) ? own : def;
 }

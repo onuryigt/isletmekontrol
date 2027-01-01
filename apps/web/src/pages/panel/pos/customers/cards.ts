@@ -43,7 +43,7 @@ export interface CustomerCost { state: string; text: string; cost: number | null
 export const TAX_FIELDS = ['title', 'firstName', 'lastName', 'taxOffice', 'city', 'district', 'address', 'email'] as const;
 export type TaxDraft = Record<'taxId' | (typeof TAX_FIELDS)[number], string>;
 export const TAX_LABEL: Record<keyof TaxDraft, string> = {
-  taxId: tx('Vergi ya da T.C. kimlik numarası'), title: tx('Şirket unvanı'), firstName: tx('Ad'), lastName: tx('Soyad'), taxOffice: tx('Vergi dairesi'),
+  taxId: tx('Vergi ya da T.C. kimlik numarası'), title: tx('Şirket unvanı'), firstName: tx('Ad|kişi'), lastName: tx('Soyad'), taxOffice: tx('Vergi dairesi'),
   city: tx('İl'), district: tx('İlçe'), address: tx('Fatura adresi'), email: tx('E-posta'),
 };
 export const TAX_MAX: Record<keyof TaxDraft, number> = { taxId: 40, title: 140, firstName: 60, lastName: 60, taxOffice: 100, city: 80, district: 80, address: 400, email: 254 };

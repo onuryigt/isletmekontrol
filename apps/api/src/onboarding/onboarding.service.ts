@@ -3,6 +3,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Access } from '../access/access';
 import { followBusinessName } from '../accounts/account-name';
 import { audit } from '../audit/audit';
+import { countryTimezone } from '../businesses/countries';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { OnboardingBusinessDto } from './dto';
 import { CELEBRATE_MS, findFirstSale } from './first-sale';
@@ -117,6 +118,7 @@ export class OnboardingService {
           taxOffice: business.taxOffice,
           timezone: business.timezone,
           currency: business.currency,
+          country: business.country,
           /** Alanın varlığı, kurulumda iletişim bilgisi kabul edildiğini de söyler. */
           companyType: business.companyType,
           address: business.address,
@@ -150,6 +152,8 @@ export class OnboardingService {
         taxNumber: dto.taxNumber ?? null,
         taxOffice: dto.taxOffice ?? null,
         ...(dto.timezone ? { timezone: dto.timezone } : {}),
+        ...(dto.country ? { country: dto.country } : {}),
+        ...countryTimezone(business, dto),
         ...(dto.currency ? { currency: dto.currency } : {}),
         // Gönderilmeyen alan korunur, boş gönderilen silinir.
         ...Object.fromEntries(CONTACT_FIELDS.filter((k) => dto[k] !== undefined).map((k) => [k, dto[k]])),

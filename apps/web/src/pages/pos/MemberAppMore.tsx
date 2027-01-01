@@ -1,7 +1,8 @@
-/** Müşteri uygulamasının tanıtımı, yazıları, kuponları ve öneri kutusu (docs/sozlesme/uygulama-icerigi.md, uygulama-kuponlari.md). */
+/** Müşteri uygulamasının tanıtımı, "Nasıl kullanılır" rehberleri, yazıları, kuponları ve öneri kutusu (docs/sozlesme/uygulama-icerigi.md, uygulama-kuponlari.md). */
 import { Alert, Box, Button, Chip, Container, Dialog, DialogActions, DialogContent, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 
 import { ApiError } from '../../api/client';
 import { ArticleVideo } from '../../components/ArticleVideo';
@@ -46,6 +47,36 @@ export function Intro({ business, items, onDone }: { business: string; items: In
   );
 }
 
+export interface Guide { id: string; title: string; summary: string | null; imageUrl: string | null; video?: boolean }
+/** İlk bakışta gösterilen rehber. */
+const FIRST_GUIDES = 4;
+
+/** İşletmenin yazdığı "Nasıl kullanılır" rehberleri; yoksa görünmez. */
+export function GuidesCard({ token, items }: { token: string; items: Guide[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  if (!items.length) return null;
+  return (
+    <SectionCard title={t('Nasıl kullanılır')}>
+      <Stack role="list" aria-label={t('Nasıl kullanılır')}>
+        {(all ? items : items.slice(0, FIRST_GUIDES)).map((g) => (
+          <Box key={g.id} role="listitem">
+            <Button color="inherit" onClick={() => setOpen(g.id)} sx={{ width: '100%', textAlign: 'start', justifyContent: 'flex-start', gap: 1.5, p: 1, minHeight: 48 }}>
+              {g.imageUrl ? <Box component="img" src={g.imageUrl} alt="" loading="lazy" sx={{ width: 48, height: 48, borderRadius: 1, objectFit: 'cover', flexShrink: 0 }} /> : <HelpOutlineIcon color="primary" />}
+              <Box sx={{ minWidth: 0 }}>
+                <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{g.title}</Typography>
+                {(g.summary || g.video) && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[g.summary, g.video && t('Video')].filter(Boolean).join(' · ')}</Typography>}
+              </Box>
+            </Button>
+          </Box>
+        ))}
+      </Stack>
+      {items.length > FIRST_GUIDES && <Button sx={touch} aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('Daha az göster') : t('Tümünü göster ({n})', { n: items.length })}</Button>}
+      {open && <ArticleDialog token={token} id={open} dated={false} onClose={() => setOpen(null)} />}
+    </SectionCard>
+  );
+}
+
 interface Article { id: string; title: string; summary: string | null; imageUrl: string | null; video?: boolean; publishedAt: string; updatedAt: string }
 
 export function ArticlesCard({ token }: { token: string }) {
@@ -84,7 +115,7 @@ export function ArticlesCard({ token }: { token: string }) {
   );
 }
 
-function ArticleDialog({ token, id, onClose }: { token: string; id: string; onClose(): void }) {
+function ArticleDialog({ token, id, dated = true, onClose }: { token: string; id: string; dated?: boolean; onClose(): void }) {
   const { api } = useSession();
   const q = useQuery({ queryKey: ['uye-yazi', token, id], retry: false, queryFn: () => api.get<Article & { html: string; videoUrl?: string | null }>(`/mobile-app/articles/${id}`, { account: false, headers: { 'x-app-token': token } }) });
   const html = useMemo(() => cleanHtml(q.data?.html ?? ''), [q.data?.html]);
@@ -98,7 +129,7 @@ function ArticleDialog({ token, id, onClose }: { token: string; id: string; onCl
             <Stack spacing={1.5}>
               {q.data.videoUrl ? <ArticleVideo src={q.data.videoUrl} poster={q.data.imageUrl} title={q.data.title} broken={t('Video bu telefonda açılamadı.')} /> : q.data.imageUrl && <Box component="img" src={q.data.imageUrl} alt="" sx={{ width: '100%', maxHeight: '45dvh', objectFit: 'cover', borderRadius: 2 }} />}
               <Typography variant="h5" component="h1" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{q.data.title}</Typography>
-              <Typography variant="caption" color="text.secondary">{fmtDate(q.data.publishedAt)}</Typography>
+              {dated && <Typography variant="caption" color="text.secondary">{fmtDate(q.data.publishedAt)}</Typography>}
               <Box sx={{ overflowWrap: 'anywhere', lineHeight: 1.6, '& a': { color: 'primary.main', textDecoration: 'underline' }, '& h2': { fontSize: 20 }, '& h3': { fontSize: 17 }, '& blockquote': { bgcolor: 'action.hover', borderRadius: 1, px: 1.5, py: 1, mx: 0 } }} dangerouslySetInnerHTML={{ __html: html }} />
             </Stack>
           )}

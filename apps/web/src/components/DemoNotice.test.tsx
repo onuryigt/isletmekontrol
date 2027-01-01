@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PANEL_LANGUAGES, setLanguage, t } from '../i18n';
+import { COMPLETE_LANGUAGES, setLanguage, t } from '../i18n';
 import { flushEmotionCaches, freshEmotionCache } from '../test/emotion';
 import { renderApp } from '../test/render';
 import { openPrint } from './table/ExportMenu';
@@ -199,7 +199,7 @@ it('yazdırma çerçevesine uyarı ve ekran değişkeni girmez', () => {
 
 describe('diller', () => {
   it('Türkçe dışındaki altı dilin hepsinde ayrı bir çeviri vardır ve uyarı o dile geçer', async () => {
-    const others = PANEL_LANGUAGES.filter((l) => l !== 'tr');
+    const others = COMPLETE_LANGUAGES.filter((l) => l !== 'tr');
     expect([...others].sort()).toEqual(['ar', 'de', 'en', 'es', 'fr', 'ru']);
     open('demo');
     const seen = new Set([TEXT]);

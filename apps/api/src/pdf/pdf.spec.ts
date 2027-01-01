@@ -31,6 +31,8 @@ describe('pdf yardımcıları', () => {
     expect(pdfHm(0, '0:00')).toBe('0:00');
     expect(pdfDate('2026-11-05')).toBe('5 Kasım 2026');
     expect(pdfDate('2026-11-05', false)).toBe('5 Kasım');
+    // Sırpça panel Latin yazısıyladır; dil kodu tek başına Kiril verir.
+    expect(pdfDate('2026-11-05', true, 'sr')).toBe('5. novembar 2026.');
     expect(fileSlug('Çiçek Şube İğdır')).toBe('cicek-sube-igdir');
     expect(fileSlug('***')).toBe('rapor');
   });

@@ -3,21 +3,23 @@
  * değer gömülen metinlerde değişkenler `{ad}` yer tutucusudur. Her dilin her
  * parçası ayrı dosyadır: `locales/<dil>/<parça>.ts` (varsayılan dışa aktarım
  * `Record<string, string>`). Türkçenin dosyası yoktur; çevirisi bulunmayan
- * metin Türkçe kalır.
+ * metin Türkçe kalır; çevirisi süren dilde İngilizce görünür.
  *
  * Parçalar dizinden okunur; yeni parça açmak için kayıt gerekmez.
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PANEL_LANGUAGES, type PanelLanguage } from '../accounts/languages';
+import { COMPLETE_LANGUAGES, type PanelLanguage } from '../accounts/languages';
 
 import { PLACEHOLDER, render, type Vars } from './msg';
 export { PLACEHOLDER, render, type Vars } from './msg';
 
 export type Lang = PanelLanguage;
 export type TranslatedLang = Exclude<PanelLanguage, 'tr'>;
-export const TRANSLATED_LANGUAGES = PANEL_LANGUAGES.filter((l): l is TranslatedLang => l !== 'tr');
+/** Bütün metni çevrili diller. Ötekilerde olmayan metin İngilizce görünür. */
+export const TRANSLATED_LANGUAGES = COMPLETE_LANGUAGES.filter((l) => l !== 'tr');
+const isComplete = (l: TranslatedLang) => (TRANSLATED_LANGUAGES as readonly string[]).includes(l);
 
 export const LOCALES_DIR = join(__dirname, 'locales');
 
@@ -104,7 +106,7 @@ function compile(lang: TranslatedLang): Compiled {
   let c = compiled.get(lang);
   if (c) return c;
   const exact = new Map<string, string>();
-  for (const part of loadParts(lang)) for (const [k, v] of Object.entries(part.entries)) if (!exact.has(k)) exact.set(k, v);
+  for (const part of isComplete(lang) ? loadParts(lang) : [...loadParts(lang), ...loadParts('en')]) for (const [k, v] of Object.entries(part.entries)) if (!exact.has(k)) exact.set(k, v);
   const templates: Template[] = [];
   for (const k of exact.keys()) {
     const t = compileTemplate(k);

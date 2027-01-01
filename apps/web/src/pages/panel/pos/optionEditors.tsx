@@ -38,7 +38,7 @@ import { useDs } from '../../../design/ds';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtMoney, fmtNumber } from '../../../lib/format';
 import type { MenuAdmin, OptionGroupAdmin, OptionGroupKind, SetSlotAdmin, StockOptionChoice } from '../../../lib/pos';
-import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INVALIDATE, POS_SLOTS_INVALIDATE, signedKurusOf, signedTlInput, TAX_CHOICES, usePosOptionGroups, usePosStockOptions } from '../../../lib/posPanel';
+import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INVALIDATE, POS_SLOTS_INVALIDATE, signedKurusOf, signedTlInput, countryTaxRates, usePosOptionGroups, usePosStockOptions } from '../../../lib/posPanel';
 import { i18nPayload, type Lang } from '../../../lib/posCatalog';
 import { sourceCategoryChoices, sourceItemsOf } from '../../../lib/posOptionPages';
 import { useAccountMutation } from '../../../lib/queries';
@@ -188,7 +188,7 @@ const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
 function commonTax(menu: MenuAdmin, itemIds: string[]): number {
   const counts = new Map<number, number>();
   for (const i of menu.items) if (itemIds.includes(i.id)) counts.set(i.taxRateBp, (counts.get(i.taxRateBp) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1000;
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? menu.defaultTaxBp ?? 1000;
 }
 
 function OptionCostHint({ cost, delta, taxBp, multiplied }: { cost: number | null; delta: number | null; taxBp: number; /** Çarpanlı boyda gelir ürünün fiyatından da gelir; marj burada hesaplanmaz. */ multiplied: boolean }) {
@@ -282,7 +282,7 @@ export function OptionGroupDialog({
   const taxBp = commonTax(menu, itemIds);
   const canTax = !portion && !!caps?.optionBranchPrices;
   const canMultiply = portion && multiplierMax > 0;
-  const taxChoices = [...new Set([...TAX_CHOICES, ...(menu.taxGroups ?? []).map((g) => g.rateBp), ...rows.flatMap((r) => (r.taxRateBp === null ? [] : [r.taxRateBp]))])].sort((a, b) => a - b);
+  const taxChoices = [...new Set([...countryTaxRates(menu), ...(menu.taxGroups ?? []).map((g) => g.rateBp), ...rows.flatMap((r) => (r.taxRateBp === null ? [] : [r.taxRateBp]))])].sort((a, b) => a - b);
   const taxText = (bp: number) => {
     const names = (menu.taxGroups ?? []).filter((g) => g.rateBp === bp).map((g) => g.name);
     return `%${fmtNumber(bp / 100)}${names.length ? ` (${names.join(', ')})` : ''}`;

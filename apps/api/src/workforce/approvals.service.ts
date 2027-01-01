@@ -206,7 +206,8 @@ export class ApprovalsService {
           note: r.reason,
           createdAt: r.createdAt,
           canDecide: r.canDecide,
-          link: '/panel/mesai',
+          // Kaydın günü açılır; gün, bakan kişinin saat diliminde bulunur.
+          link: '/panel/giris-cikis' + (r.newValues?.clockInAt ? '?an=' + encodeURIComponent(r.newValues.clockInAt) : ''),
         }));
       }
       case 'operational': {

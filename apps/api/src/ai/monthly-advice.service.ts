@@ -1,3 +1,4 @@
+import { intlLocale } from '../finance/finance-i18n';
 import { createHash } from 'node:crypto';
 import { BadRequestException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -25,7 +26,7 @@ import { commentPrompt } from './report-comment.service';
 const LEASE_MS = 30 * 60_000;
 const RECHECK_MS = 24 * 60 * 60_000;
 
-const monthName = (lang: Lang, from: string) => new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from));
+const monthName = (lang: Lang, from: string) => new Intl.DateTimeFormat(intlLocale(lang), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from));
 const titleOf = (lang: Lang, branch: string, from: string) => t(lang, 'Aylık öneri') + ' · ' + branch + ' · ' + monthName(lang, from);
 
 /** Önceki kişinin yanıtı uzun sürdüyse sonrakinin süresi baştan geçmiş olmasın. */

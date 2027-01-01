@@ -830,7 +830,6 @@ const sozluk: Record<string, string> = {
   "Yüklenen video bulunamadı. Videoyu yeniden seçin.": "Das hochgeladene Video wurde nicht gefunden. Wählen Sie es erneut aus.",
   "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "Der Videospeicher ist voll (500 MB). Entfernen Sie Videos aus alten Beiträgen und versuchen Sie es morgen erneut.",
   "Video bulunamadı.": "Video nicht gefunden.",
-  "Video yalnız yazıya eklenir.": "Ein Video kann nur einem Beitrag hinzugefügt werden.",
   "Yöntemi yazılmamış": "Zahlungsart nicht erfasst",
   "Kart yükleme sayısı: {yontem}": "Kartenaufladungen: {yontem}",
   "Kart yükleme tutarı (TL): {yontem}": "Aufladebetrag Karten (TRY): {yontem}",

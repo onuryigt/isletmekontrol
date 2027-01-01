@@ -4,7 +4,7 @@ import { Container, MenuItem, TextField } from '@mui/material';
 import { createTheme, ThemeProvider, useTheme } from '@mui/material/styles';
 import { type ReactNode, useEffect, useMemo } from 'react';
 
-import { currentLanguage, guessLanguage, isPanelLanguage, LANGUAGE_NAMES, MUI_LOCALES, PANEL_LANGUAGES, setLanguage, useLanguage } from '../../i18n';
+import { COMPLETE_LANGUAGES, currentLanguage, guessLanguage, isPanelLanguage, LANGUAGE_NAMES, MUI_LOCALES, setLanguage, useLanguage } from '../../i18n';
 import { rtlPlugin } from '../../i18n/rtl';
 
 const MEMBER_LANGUAGE_KEY = 'uye-dil';
@@ -24,7 +24,7 @@ export function MemberLanguage({ children }: { children: () => ReactNode }) {
     try {
       const saved = localStorage.getItem(MEMBER_LANGUAGE_KEY);
       // Seçim yoksa uygulama telefonun dilinde açılır.
-      void setLanguage(isPanelLanguage(saved) ? saved : guessLanguage(), { remember: false });
+      void setLanguage(isPanelLanguage(saved) && COMPLETE_LANGUAGES.includes(saved) ? saved : guessLanguage(COMPLETE_LANGUAGES), { remember: false });
     } catch { /* Depolama kapalıysa seçim yalnız bu oturumda kalır. */ }
     return () => { void setLanguage(previous, { remember: false }); };
   }, []);
@@ -46,7 +46,7 @@ export function MemberLanguage({ children }: { children: () => ReactNode }) {
               try { localStorage.setItem(MEMBER_LANGUAGE_KEY, next); } catch { /* gizli kip */ }
               void setLanguage(next, { remember: false });
             }}>
-            {PANEL_LANGUAGES.map((l) => <MenuItem key={l} value={l} lang={l} dir="auto">{LANGUAGE_NAMES[l]}</MenuItem>)}
+            {COMPLETE_LANGUAGES.map((l) => <MenuItem key={l} value={l} lang={l} dir="auto">{LANGUAGE_NAMES[l]}</MenuItem>)}
           </TextField>
         </Container>
         {children()}

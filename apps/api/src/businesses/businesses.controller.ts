@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Que
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { COUNTRIES } from './countries';
 import { BusinessesService } from './businesses.service';
 import { BranchCopyService } from './branch-copy.service';
 import { CopyBranchDto, CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
@@ -12,6 +13,13 @@ export class BusinessesController {
     private readonly service: BusinessesService,
     private readonly copies: BranchCopyService,
   ) {}
+
+  /** İşletmenin açılabildiği ülkeler ve vergi kuralları; herkese aynıdır. */
+  @RequirePermission('BUSINESS_VIEW')
+  @Get('countries')
+  countries() {
+    return COUNTRIES;
+  }
 
   @RequirePermission('BUSINESS_VIEW')
   @Get('businesses')

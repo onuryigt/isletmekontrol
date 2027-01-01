@@ -461,14 +461,14 @@ describe('yapay zekâ sayfası', () => {
     expect(screen.getByRole('region', { name: 'Önce okur, yazmayı siz açarsınız' })).toHaveTextContent('Bağlantı yalnız okuyarak başlar.');
     expect(screen.getByRole('region', { name: 'Sizin yetkinizle' })).toHaveTextContent('görebildiğinden fazlasını göremez');
     expect(screen.getByRole('region', { name: 'Anahtarı paylaşmayın' })).toHaveTextContent('en çok 45 gün geçerlidir');
-    const steps = (name: string) => within(screen.getByRole('region', { name })).getAllByRole('listitem').map((li) => li.textContent);
+    const steps = (name: string) => within(within(screen.getByRole('region', { name })).getAllByRole('list')[1]).getAllByRole('listitem').map((li) => li.textContent);
     expect(steps('ChatGPT ile bağlama')).toEqual([
-      expect.stringContaining('özel MCP sunucusu ekleyin'), expect.stringContaining('OAuth seçin'), expect.stringContaining('onay ekranımız'), expect.stringContaining('dünkü ciro ne kadardı?'),
+      expect.stringContaining('"Plugins" sayfasına girin'), expect.stringContaining('"Add custom MCP server" seçin'), expect.stringContaining('OAuth seçin'), expect.stringContaining('"Create as a plugin" düğmesine basın'), expect.stringContaining('onay ekranımız'), expect.stringContaining('dünkü ciro ne kadardı?'),
     ]);
     expect(steps('Claude ile bağlama')).toEqual([
-      expect.stringContaining('özel bağlayıcı ekleyin'), expect.stringContaining('OAuth seçip'), expect.stringContaining('onay ekranımız'), expect.stringContaining('dünkü ciro ne kadardı?'),
+      expect.stringContaining('(Connectors) sayfasını açın'), expect.stringContaining('"Add custom connector" seçin'), expect.stringContaining('"Continue" düğmesine basın'), expect.stringContaining('OAuth seçin'), expect.stringContaining('onay ekranımız'), expect.stringContaining('dünkü ciro ne kadardı?'),
     ]);
-    expect(screen.getByRole('region', { name: 'ChatGPT ile bağlama' })).toHaveTextContent('Business, Enterprise ya da Edu');
+    expect(screen.getByRole('region', { name: 'ChatGPT ile bağlama' })).toHaveTextContent('Enterprise, EduOkur ve yazar.');
   });
 
   it('bağlantı: anahtarı bir kez gösterir, iptali onaylatır, son erişimleri listeler', async () => {

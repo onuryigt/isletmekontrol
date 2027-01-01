@@ -951,6 +951,9 @@ const sozluk: Record<string, string> = {
   "Bu giderin tutarı değişmiş. Liste yenilendi, yeniden bakın.": "تغيّر مبلغ هذا المصروف. تم تحديث القائمة، راجعها من جديد.",
   "Yüksek gelen gidere \"baktım, doğru\" denildi": "وُضعت علامة صحيح على مصروف أعلى من المعتاد",
   "Uzun süredir girmeyen kişi için \"erişimi kalsın\" denildi": "أُبقي على وصول شخص لم يسجّل الدخول منذ مدة طويلة",
+  "Ülke geçersiz.": "البلد غير صالح.",
+  "Video yalnız yazıya ve rehbere eklenir.": "لا يمكن إضافة الفيديو إلا إلى مقال أو دليل.",
+  "Kesirli KDV oranı en yakın tam orana yuvarlandı; işaretli satırların KDV oranını ve tutarını kontrol edin.": "قُرّبت نسبة ضريبة كسرية إلى أقرب نسبة صحيحة؛ تحقق من نسبة البنود المُعلَّمة ومبالغها.",
 };
 
 export default sozluk;

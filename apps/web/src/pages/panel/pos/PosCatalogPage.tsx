@@ -100,7 +100,7 @@ import {
   POS_PATHS,
   sameConditions,
   menuTaxRates,
-  TAX_CHOICES,
+  countryTaxRates,
   taxBpOf,
   usePosLinkOptions,
   usePosMenu,
@@ -1662,9 +1662,10 @@ export function ItemDialog({
   const [stock, setStock] = useState(false);
   const [savedProduct, setSavedProduct] = useState<Pick<PosMenuItem, 'name' | 'productKey'>>();
   const [priceDrafted, setPriceDrafted] = useState(false);
-  const initialTax = item?.taxRateBp ?? prefill?.taxRateBp ?? 1000;
-  const [taxMode, setTaxMode] = useState<string>((TAX_CHOICES as readonly number[]).includes(initialTax) ? String(initialTax) : 'custom');
-  const [customTax, setCustomTax] = useState((TAX_CHOICES as readonly number[]).includes(initialTax) ? '' : String(initialTax / 100).replace('.', ','));
+  const initialTax = item?.taxRateBp ?? prefill?.taxRateBp ?? menu.defaultTaxBp ?? 1000;
+  const taxChoices = countryTaxRates(menu);
+  const [taxMode, setTaxMode] = useState<string>(taxChoices.includes(initialTax) ? String(initialTax) : 'custom');
+  const [customTax, setCustomTax] = useState(taxChoices.includes(initialTax) ? '' : String(initialTax / 100).replace('.', ','));
   const [color, setColor] = useState<string | null>(item?.color ?? null);
   const [active, setActive] = useState(item?.active ?? true);
   const [productCategoryId, setProductCategoryId] = useState(item?.productCategoryId ?? '');
@@ -2023,7 +2024,7 @@ export function ItemDialog({
                   {translate('KDV')}
                 </Typography>
                 <ToggleButtonGroup exclusive size="small" value={taxMode} onChange={(_, v: string | null) => v && setTaxMode(v)} aria-labelledby="pos-tax-label">
-                  {TAX_CHOICES.map((t) => (
+                  {taxChoices.map((t) => (
                     <ToggleButton key={t} value={String(t)}>
                       {taxLabel(t)}
                     </ToggleButton>
