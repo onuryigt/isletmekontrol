@@ -221,6 +221,8 @@ export class PosCatalogService {
         /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
         bulkMax: BULK_MAX,
         customSales: true,
+        /** Varsa bulunamayan barkodların listesi vardır (docs/sozlesme/bulunamayan-barkod.md). */
+        unknownBarcodes: true,
         /** Şubeye özel KDV oranı yazılabilir. */
         branchTax: true,
         /** Yazıcı ve sorulan seçim grupları tek şubede topluca değişir (`branchPrinterIds`, `hideGroupIds`, `showGroupIds`). */

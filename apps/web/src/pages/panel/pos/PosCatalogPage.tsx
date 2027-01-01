@@ -111,6 +111,7 @@ import { STOCK2_PATHS } from '../../../lib/stock2';
 import { srOnly } from '../srOnly';
 import { BulkPriceTab } from './BulkPriceTab';
 import { NewItems } from './NewItems';
+import { UnknownBarcodes } from './UnknownBarcodes';
 import { PriceEffects } from './PriceEffects';
 import { AllergenField, BarcodesField, barcodeTaken, CourseField, courseInheritance, I18nFields, ItemImageField, PriceHistory, ScheduledPrices, VisibilityBadges } from './CatalogExtras';
 import { type CatalogColumn, ColumnMenu, ListFilterRow, matchesListFilter, readColumns, readListFilter } from './catalogList';
@@ -175,7 +176,7 @@ export function PosCatalogPage() {
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<PosMenuItem | 'new' | null>(null);
   const [newIn, setNewIn] = useState<string | null>(null);
-  const [prefill, setPrefill] = useState<CustomSale | null>(null);
+  const [prefill, setPrefill] = useState<ItemPrefill | null>(null);
   const [prices, setPrices] = useState<PosMenuItem | null>(null);
   const [importing, setImporting] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -403,6 +404,7 @@ export function PosCatalogPage() {
                       <StatTile label={translate('Reçetesi olmayan')} value={noRecipe} trend={noRecipe ? 'bad' : 'neutral'} note={noRecipe ? translate('maliyet ve marj görünmez') : translate('her ürünün maliyeti biliniyor')} />
                     </Grid>
                   </Grid>
+                  {canEdit && data.unknownBarcodes && businessId && <UnknownBarcodes businessId={businessId} menu={data} branchCount={data.branches.length} onAdd={(x) => { setPrefill({ name: x.stockName ?? '', price: null, taxRateBp: null, barcode: x.barcode }); addItem(null); }} />}
                   {businessId && !showArchived && <NewItems key={businessId + '-yeni'} businessId={businessId} />}
                   {/* Asistan yanda açıkken ekran değil kalan yer daralır; iki sütun kutunun genişliğine bakar. */}
                   <Box sx={{ containerType: 'inline-size' }}>
@@ -1624,6 +1626,8 @@ function focusField(form: HTMLElement | null, field: string) {
   (named ?? empty ?? inputs.find((x) => x.getAttribute('aria-invalid') === 'true') ?? inputs[0])?.focus();
 }
 
+type ItemPrefill = Pick<CustomSale, 'name' | 'price' | 'taxRateBp'> & { barcode?: string };
+
 export function ItemDialog({
   initialBranch,
   menu,
@@ -1640,8 +1644,8 @@ export function ItemDialog({
   initialBranch?: string;
   item: PosMenuItem | null;
   defaultCategory: string | null;
-  /** Yeni ürünün hazır gelen adı, fiyatı ve KDV'si. */
-  prefill?: Pick<CustomSale, 'name' | 'price' | 'taxRateBp'> | null;
+  /** Yeni ürünün hazır gelen adı, fiyatı, KDV'si ve barkodu. */
+  prefill?: ItemPrefill | null;
   onCreated?(): void;
   onClose(): void;
   /** D1b: kayıtlı üründe "Ayrıntılar" bağlantısı (detay sayfasının kendisinde gizlenir). */
@@ -1650,7 +1654,7 @@ export function ItemDialog({
   const [name, setName] = useState(item?.name ?? prefill?.name ?? '');
   const [categoryId, setCategoryId] = useState(item ? (item.menuCategoryId ?? '') : (defaultCategory ?? ''));
   const [code, setCode] = useState(item?.code ?? '');
-  const [barcode, setBarcode] = useState(item?.barcode ?? '');
+  const [barcode, setBarcode] = useState(item?.barcode ?? prefill?.barcode ?? '');
   const [price, setPrice] = useState(item ? tlInput(item.price) : typeof prefill?.price === 'number' ? tlInput(prefill.price) : '');
   const settings = useCatalogSettings(menu, item);
   const [taxId, setTaxId] = useState(item?.fiscalTaxGroupId ?? '');

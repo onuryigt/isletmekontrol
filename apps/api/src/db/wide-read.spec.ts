@@ -15,7 +15,7 @@ const SMALL = `
   PosMenuCategory PosItemField PosItemTag PosMenuPriceSchedule PosPaymentMethod PosSyncReport PosOptionGroup PosSetMenuSlot PosSetMenuSlotItem PosSetMenuItemSlot
   PosNotePreset PosArea PosTable PosSettings PosTerminalProfile PosStockOut PosReason PosDiscount PosOpsPolicy PosRoleLimit PosApprovalRule PosPromotion PosCouponBatch
   PosStation PosPrinter PosReceiptTemplate PosPrintSettings PosBranchInfo PosOrderBoard PosSlide PosDeliverySettings PosChannelCommission PosChannelRequest
-  PosDeliveryZone PosKioskMember PosCallerDevice PosPhoneAttempt PosPriceListLink StockRecall LoyaltyFraudReview FixedAssetAssignment StockRecallDocument StockRecallCount
+  PosDeliveryZone PosKioskMember PosCallerDevice PosPhoneAttempt PosUnknownBarcode PosPriceListLink StockRecall LoyaltyFraudReview FixedAssetAssignment StockRecallDocument StockRecallCount
   StockRecallLot StockRecallTask PurchaseOrderMail ReportDeliveryClaim BankStatementImport LedgerPaymentPlanInstallment LedgerExpectedInvoice LedgerStatementLetter
   InspectionSurveyTask FixedShift FixedShiftWeek PosGiftCardGroup PosGiftCardBatch PosItemPackage
 `.trim().split(/\s+/);

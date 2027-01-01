@@ -40,6 +40,7 @@ import { pinRight } from './pin-rights';
 import { applyDuePrices } from './price-schedule';
 import { PriceActor, PricedItem, pricedItems, PriceWriter, saveTaxRates } from './price-writer';
 import { tmsg } from '../i18n/msg';
+import { UNKNOWN_DAYS, unknownBarcodes } from './unknown-barcodes';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -336,6 +337,28 @@ export class PosCatalogD1bService {
         items: items.filter((i) => byKey.has(i.productKey)).map((i) => ({ itemId: i.id, quantity: Number(byKey.get(i.productKey)!.quantity), revenue: Number(byKey.get(i.productKey)!.revenue) })),
       };
     });
+  }
+
+  /** Kasada okutulup hiçbir üründe bulunamayan barkodlar, kişinin gördüğü şubelerden. */
+  unknownBarcodes(access: Access, businessId: string) {
+    return this.db.run(access, async (tx) => ({ days: UNKNOWN_DAYS, items: await unknownBarcodes(tx, businessId, await this.managedBranches(tx, access, businessId)) }));
+  }
+
+  /** Listede bir daha gösterilmez (menüye eklenmeyecek ürün). */
+  hideBarcode(access: Access, businessId: string, barcode: string) {
+    return this.db.run(access, async (tx) => {
+      const branches = await this.managedBranches(tx, access, businessId);
+      await tx.posUnknownBarcode.updateMany({ where: { branchId: { in: branches.map((b) => b.id) }, barcode }, data: { hidden: true } });
+      return { ok: true };
+    });
+  }
+
+  private async managedBranches(tx: Tx, access: Access, businessId: string) {
+    await this.business(tx, businessId);
+    const all = await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true, businessId: true, name: true } });
+    const visible = all.filter((b) => access.coversBranch(PERM, b));
+    if (!access.coversBusiness(PERM, businessId) && !visible.length) throw new ForbiddenException('Bu işletmenin satış kataloğunu görme yetkiniz yok.');
+    return visible;
   }
 
   /** Kasada adı elle yazılıp sık satılan ürünler (son 60 gün): menüye eklenmeli ya da menüden seçilmeli. */

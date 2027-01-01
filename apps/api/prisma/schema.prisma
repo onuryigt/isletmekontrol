@@ -605,6 +605,7 @@ model Branch {
   posQrFeedbackRows PosQrFeedback[]
   posServiceCallRows PosServiceCall[]
   posPhoneAttempts PosPhoneAttempt[]
+  posUnknownBarcodes PosUnknownBarcode[]
   posCallerDevices PosCallerDevice[]
   posStockOuts         PosStockOut[]
   posDailyLimits PosDailyLimit[]
@@ -11712,6 +11713,21 @@ model PosCallerDevice {
 
   @@index([accountId, branchId])
   @@map("pos_caller_devices")
+}
+
+/// Kasada okutulup hiçbir üründe bulunamayan barkod (docs/sozlesme/bulunamayan-barkod.md).
+model PosUnknownBarcode {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  branch    Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  barcode   String
+  scans     Int      @default(1)
+  lastAt    DateTime @map("last_at")
+  hidden    Boolean  @default(false)
+
+  @@unique([accountId, branchId, barcode])
+  @@map("pos_unknown_barcodes")
 }
 
 /// Gelen telefonun sonucu. Numara ve müşteri kimliği yazılmaz; arama kaydı 24 saat sonra silinirken buraya sonucu kalır.
