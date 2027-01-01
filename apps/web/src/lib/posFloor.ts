@@ -335,6 +335,7 @@ export const PRINT_LINKS = [
   { key: 'billPrintColor', label: tx('Hesap yazdırılınca masa rengi'), hint: tx('Hesap fişi basılınca masa 5 dakika "Hesap basıldı" yazar.'), group: tx('Masa') },
 ];
 
+export const BOARDING_PASS_LABEL = { OFF: tx('Sorulmaz'), OPTIONAL: tx('İstenirse yazılır'), REQUIRED: tx('Ödemeden önce zorunlu') } as const;
 export const START_PAGE_LABEL = { TABLES: tx('Masa planı'), QUICK: tx('Hızlı satış') } as const;
 export const AFTER_ORDER_LABEL = { PIN: tx('PIN ekranı'), TABLES: tx('Masa planı'), STAY: tx('Adisyonda kal') } as const;
 export const AFTER_PAYMENT_LABEL = { AUTO: tx('Masadan geldiyse masa planı, değilse yeni satış'), TABLES: tx('Masa planı'), PIN: tx('PIN ekranı') } as const;

@@ -18,6 +18,7 @@ import {
   TOP_UP_KEYS,
   type PosSettingsValues,
   type SettingKey,
+  BOARDING_PASS_LABEL,
   START_PAGE_LABEL,
   type TerminalRole,
 } from '../../../lib/posFloor';

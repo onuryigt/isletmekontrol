@@ -119,6 +119,8 @@ export interface BillReceiptData {
   orderType: string;
   /** İşletmenin kendi sipariş türü; varsa hazır tür adının yerine yazılır. */
   typeName?: string | null;
+  /** Biniş kartından okunan uçuş: "TK2134 IST-AYT 12A". */
+  flight?: string | null;
   openedAt: string;
   closedAt?: string | null;
   printedAt: string;

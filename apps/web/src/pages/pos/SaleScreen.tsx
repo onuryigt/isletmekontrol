@@ -2403,7 +2403,7 @@ export function SaleScreen({
         <CatalogPane
           currency={pkg?.terminal?.currency}
           timezone={pkg?.terminal?.timezone}
-          tabs={legacy.notice || typeSelector ? <>{tabs}{typeSelector}{legacy.notice}</> : tabs}
+          tabs={legacy.notice || typeSelector || flightRow ? <>{tabs}{typeSelector}{flightRow}{legacy.notice}</> : tabs}
           subtract={subtract}
           readOnly={readOnly}
           items={visible}

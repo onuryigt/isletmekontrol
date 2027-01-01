@@ -281,6 +281,7 @@ function opsServer(
       case 'SET_INFO':
         if (b.guests) next.guests = b.guests;
         if (b.guestCount !== undefined) next.guestCount = b.guestCount;
+        if (b.boardingPass !== undefined) next.boardingPass = b.boardingPass;
         next.needsGuestCount = false;
         break;
       case 'ADD_ITEM': {
@@ -462,6 +463,25 @@ describe('adisyon işlemleri (POS-4)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
     expect(await screen.findByRole('dialog', { name: asks ? 'Sipariş türü' : 'Nakit ile ödeme' })).toBeVisible();
+  });
+
+  it('biniş kartı zorunluysa ödeme önce kartı ister; okutulan kart yolcu adı olmadan adisyona yazılır', async () => {
+    const srv = opsServer({ cfg: cfgOf({ boardingPass: 'REQUIRED' }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F7}');
+    const dlg = within(await screen.findByRole('dialog', { name: 'Biniş kartı' }));
+    await userEvent.type(dlg.getByRole('textbox'), 'merhaba{Enter}');
+    expect(dlg.getByText(/Uçuş okunamadı/)).toBeVisible();
+    fireEvent.change(dlg.getByRole('textbox'), { target: { value: 'M1DESMARAIS/LUC       EABC123 YULFRAAC 0834 326J001A0025 100' } });
+    await userEvent.click(dlg.getByRole('button', { name: 'Kaydet' }));
+    expect(await screen.findByRole('button', { name: 'AC834 · YUL-FRA · 1A' })).toBeVisible();
+    const sent = srv.cmds.find(c => c.body.type === 'SET_INFO')!.body;
+    expect(sent.boardingPass).toMatchObject({ flight: 'AC834', from: 'YUL', to: 'FRA', seat: '1A' });
+    expect(JSON.stringify(sent)).not.toContain('DESMARAIS');
+    await userEvent.keyboard('{F7}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Biniş kartı' })).toBeNull());
+    expect(await screen.findByRole('dialog', { name: /Ödeme/ })).toBeVisible();
   });
 
   it('bağlantı düğmesi seçildiği indirim ve ödeme ekranında çıkar', async () => {
