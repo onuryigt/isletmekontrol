@@ -157,3 +157,13 @@ Platform siparişinde adım platforma da bildirilir. Birlikte gönderilen paketl
 - 20 paketten azsa `slow` boştur. Fark 10 dakikadan azsa `main`, `hours` ve `zone` boştur.
 - Saat dilimi (en çok iki saat, sipariş saatine göre) ve bölge yalnız uzun sürenlerin en az yarısı oradaysa ve payı genel payın bir buçuk katıysa yazılır.
 - Saati müşterinin seçtiği siparişler sayılmaz; adımı eksik paketler `skipped` içindedir. Yeniden yola çıkan paket ilk çıkışında yola çıkmış sayılır. Anlar düğmelere basılan zamandır.
+
+## Kurye paket sınırı önerisi
+
+`GET /pos/delivery/:branchId/courier-deliveries/limit` (`courier-limit.ts`, panel yetkisi; panel yanıtında `courierLimitAdvice: true` varsa sorun): `{ days: 90, limit, tours, skipped, usual, long, sizes: [{ size, tours, minutes, long }], advice }`. Hiçbir ayarı değiştirmez.
+
+- Tur: aynı kurye vardiyasında, ilk paketten sonra on dakika içinde ve turun ilk tesliminden önce yola çıkan paketler. Yalnız işletmenin kendi kuryesi ve teslim edilen paket sayılır.
+- Ölçü yol süresidir (`handover` → `completed_at`). Söz verilen saat çoğu siparişte yazılmadığı için gecikme oranı kullanılmaz. Yeniden yola çıkan paket turun boyuna girer, süresi sayılmaz. Birden çok teslimi iki dakika içinde basılan tur ölçülmez (`skipped`).
+- `usual`: en az on turu olan en küçük tur boyunun ortanca yolu. `long`: bunun 1,5 katı ya da on dakika fazlası, hangisi büyükse. Paketlerinin en az yarısı bundan uzun kalan tur uzundur.
+- `advice`: `{ limit, tours, long, otherTours, otherLong }`. `limit + 1` ve daha çok paketli turlarda uzun tur payı ötekilerin en az 1,5 katıysa, iki yanda da en az on tur varsa ve fark rastlantıyla açıklanmıyorsa gelir. Şubenin sınırı zaten bu kadar ya da daha sıkıysa `null`.
+- Bilinen sınır: yoğun saatte hem paket çok hem trafik fazladır; öneri bunları ayırmaz. Ekran sınırın kurye beklemeyi uzatabileceğini söyler.

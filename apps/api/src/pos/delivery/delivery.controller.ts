@@ -29,6 +29,7 @@ import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } fro
 import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PrepTimeDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, UpdateCustomerDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
 import { customerCost, customerDetail, pageSizeOf, updateCustomer } from './customer-card';
 import { listTypes } from './customer-types';
+import { courierLimitAdvice } from './courier-limit';
 import { courierReport } from './courier-report';
 import { deliveryDelays } from './delivery-delays';
 import { listZones, quoteZone, removeZone, saveZone } from './zones';
@@ -174,6 +175,9 @@ export class DeliveryAdminController {
   courierDelays(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('courier') courier?: string, @Query('from') from?: string, @Query('to') to?: string) {
     return this.run(a, id, (tx, s) => deliveryDelays(tx, s, a, { courier: courier || undefined, from, to }));
   }
+  /** Kurye başına paket sınırı için son 90 günün turları. */
+  @Get('courier-deliveries/limit')
+  courierLimit(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, (tx, s) => courierLimitAdvice(tx, s)); }
   @Post('settings')
   branch(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: BranchDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
   @Post('platform')
