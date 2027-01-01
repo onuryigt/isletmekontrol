@@ -35,6 +35,7 @@ import {
 import { PersonnelService } from './personnel.service';
 import { ProfileChangesService } from './profile-changes.service';
 import { StartersService } from './starters.service';
+import { TurnoverService } from './turnover.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -63,6 +64,7 @@ export class PersonnelController {
     private readonly documents: PersonnelDocumentsService,
     private readonly changes: ProfileChangesService,
     private readonly startersService: StartersService,
+    private readonly turnoverService: TurnoverService,
   ) {}
 
   // --- Kişi listesi ve kart -------------------------------------------------
@@ -72,6 +74,13 @@ export class PersonnelController {
   @Get('starters')
   starters(@CurrentAccess() access: Access, @Query() q: StartersQueryDto) {
     return this.startersService.list(access, q.branchId);
+  }
+
+  /** Son bir yılda ayrılanlar, oranı ve nedenleri (docs/sozlesme/isten-ayrilma.md). */
+  @RequirePermission('PERSONNEL_VIEW')
+  @Get('turnover')
+  turnover(@CurrentAccess() access: Access, @Query() q: StartersQueryDto) {
+    return this.turnoverService.report(access, q.branchId);
   }
 
   @RequirePermission('MEMBER_VIEW')

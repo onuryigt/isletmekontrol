@@ -8,6 +8,7 @@ import { OwnershipController, PersonnelController } from './personnel.controller
 import { PersonnelService } from './personnel.service';
 import { ProfileChangesService } from './profile-changes.service';
 import { StartersService } from './starters.service';
+import { TurnoverService } from './turnover.service';
 
 export const PERSONNEL_CONTROLLERS = [PersonnelController, OwnershipController];
 
@@ -19,5 +20,6 @@ export const PERSONNEL_PROVIDERS = [
   PersonnelDocumentScheduler,
   ProfileChangesService,
   StartersService,
+  TurnoverService,
   OwnershipService,
 ];
