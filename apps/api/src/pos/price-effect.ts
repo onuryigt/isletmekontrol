@@ -32,7 +32,7 @@ export function priceSteps(changes: PriceStep[]): PriceStep[] {
 }
 
 /** `skip`: ürünün satışa kapalı kaldığı günler. Adisyonu olmayan (kapalı) gün de sayılmaz. */
-function side(from: string, to: string, sold: Map<string, DaySale>, tickets: Map<string, number>, skip: Set<string>): Side {
+export function side(from: string, to: string, sold: Map<string, DaySale>, tickets: Map<string, number>, skip: Set<string>): Side {
   const s: Side = { days: 0, tickets: 0, quantity: 0, lines: 0, amount: 0, net: 0 };
   for (let day = from; day <= to; day = addDays(day, 1)) {
     const n = tickets.get(day) ?? 0;
@@ -68,6 +68,13 @@ export function latestRise(steps: PriceStep[], sold: Map<string, DaySale>, ticke
   return null;
 }
 
+/** Azalış en az `least` oranında ve satır sayısına göre rastlantı payının üstünde mi. */
+export function clearDrop(ratio: number, least: number, linesBefore: number, linesAfter: number): boolean {
+  // Satışlar günden güne rastlantıdan daha çok oynar: sayım hatası iki katına çıkarılır.
+  const noise = Math.sqrt(2 * (1 / linesBefore + 1 / Math.max(linesAfter, 1)));
+  return ratio <= 1 - least && -Math.log(Math.max(ratio, 1e-6)) > 2 * noise;
+}
+
 export type PriceVerdict = 'HELD' | 'BETTER' | 'SAME' | 'WORSE';
 export interface PriceEffect {
   verdict: PriceVerdict;
@@ -96,9 +103,7 @@ export function priceEffect(sides: { before: Side; after: Side }[], cost: number
     linesAfter += after.lines;
   }
   const ratio = actual / expected;
-  // Satışlar günden güne rastlantıdan daha çok oynar: sayım hatası iki katına çıkarılır.
-  const noise = Math.sqrt(2 * (1 / linesBefore + 1 / Math.max(linesAfter, 1)));
-  const dropped = ratio <= 1 - DROP && -Math.log(Math.max(ratio, 1e-6)) > 2 * noise;
+  const dropped = clearDrop(ratio, DROP, linesBefore, linesAfter);
   const gain = is - was;
   const verdict = !dropped ? 'HELD' : Math.abs(gain) < Math.abs(was) * SAME_MONEY ? 'SAME' : gain > 0 ? 'BETTER' : 'WORSE';
   return { verdict, change: Math.round((ratio - 1) * 100), expectedPerDay: expected / days, perDay: actual / days, monthly: Math.round((gain / days) * 30), basis: cost === null ? 'REVENUE' : 'PROFIT' };

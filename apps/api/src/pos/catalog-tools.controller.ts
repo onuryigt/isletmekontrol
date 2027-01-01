@@ -7,6 +7,7 @@ import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { MAX_ITEM_IMAGE_BYTES } from './catalog-extras';
 import { ImageUpload, PosCatalogToolsService } from './catalog-tools.service';
+import { NewItemService } from './new-item.service';
 import { PriceEffectService } from './price-effect.service';
 import { BulkPriceDto, BarcodeQueryDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
 import { StockOutSummaryQueryDto } from './pos3.dto';
@@ -42,6 +43,7 @@ export class PosCatalogToolsController {
   constructor(
     private readonly tools: PosCatalogToolsService,
     private readonly effects: PriceEffectService,
+    private readonly fresh: NewItemService,
   ) {}
 
   /** Fiyatı artan ürünlerin zamdan önceki ve sonraki satışı. */
@@ -49,6 +51,13 @@ export class PosCatalogToolsController {
   @RequirePermission('SALES_VIEW')
   priceEffects(@CurrentAccess() access: Access, @Query() q: StockOutSummaryQueryDto) {
     return this.effects.list(access, q.businessId);
+  }
+
+  /** Son aylarda eklenen ürünler tuttu mu. */
+  @Get('menu/new-items')
+  @RequirePermission('SALES_VIEW')
+  newItems(@CurrentAccess() access: Access, @Query() q: StockOutSummaryQueryDto) {
+    return this.fresh.list(access, q.businessId);
   }
 
   @Put('menu/items/bulk')

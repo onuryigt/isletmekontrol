@@ -110,6 +110,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { STOCK2_PATHS } from '../../../lib/stock2';
 import { srOnly } from '../srOnly';
 import { BulkPriceTab } from './BulkPriceTab';
+import { NewItems } from './NewItems';
 import { PriceEffects } from './PriceEffects';
 import { AllergenField, BarcodesField, barcodeTaken, CourseField, courseInheritance, I18nFields, ItemImageField, PriceHistory, ScheduledPrices, VisibilityBadges } from './CatalogExtras';
 import { type CatalogColumn, ColumnMenu, ListFilterRow, matchesListFilter, readColumns, readListFilter } from './catalogList';
@@ -399,6 +400,7 @@ export function PosCatalogPage() {
                       <StatTile label={translate('Reçetesi olmayan')} value={noRecipe} trend={noRecipe ? 'bad' : 'neutral'} note={noRecipe ? translate('maliyet ve marj görünmez') : translate('her ürünün maliyeti biliniyor')} />
                     </Grid>
                   </Grid>
+                  {businessId && !showArchived && <NewItems key={businessId + '-yeni'} businessId={businessId} />}
                   {/* Asistan yanda açıkken ekran değil kalan yer daralır; iki sütun kutunun genişliğine bakar. */}
                   <Box sx={{ containerType: 'inline-size' }}>
                   <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)', '@container (min-width: 840px)': { gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)' } }}>

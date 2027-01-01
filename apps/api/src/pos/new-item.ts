@@ -1,0 +1,116 @@
+/**
+ * Menüye eklenen ürün tuttu mu (saf mantık; docs/sozlesme/yeni-urun.md): ilk iki hafta ile son iki hafta, kategorisindeki
+ * yeri ve satışının aynı kategorideki ürünlerden gelip gelmediği. Sayılar adisyon başına kıyaslanır.
+ */
+import { addDays } from '../common/clock';
+import { clearDrop, type DaySale, side } from './price-effect';
+
+/** Yorum için gereken gün; ilk ve son dönem de bu kadardır. */
+export const PART = 14;
+/** Ürün çıkmadan önce şubenin en az bu kadar geçmişi olmalı: yeni açılan şubede her ürün yenidir. */
+export const HISTORY = 28;
+/** İlk ilgi bu oranda söndüyse söylenir. */
+const FADE = 0.3;
+/** Kategorideki öteki ürünler bu oranda düştüyse ve düşüş yeni ürünün satışının yarısını buluyorsa satış onlardan gelmiştir. */
+const TAKEN_DROP = 0.1;
+const TAKEN_SHARE = 0.5;
+/** Kategoride kıyas için gereken öteki ürün sayısı. */
+const MIN_OTHERS = 3;
+
+export type Sold = Map<string, DaySale>;
+export interface ItemBranch {
+  sold: Sold;
+  tickets: Map<string, number>;
+  skip: Set<string>;
+  /** Aynı kategorideki öteki ürünler. */
+  others: Map<string, Sold>;
+  /** Biten son gün. */
+  until: string;
+}
+
+export type NewItemVerdict = 'FADING' | 'SLOW' | 'GOOD' | 'OK';
+export interface NewItemResult {
+  /** İlk satış günü; birden çok şubede en eskisi. */
+  start: string;
+  verdict: NewItemVerdict;
+  /** Son iki haftada günde satılan. */
+  perDay: number;
+  /** İlk iki haftada günde satılan; ürün dört haftadan yeniyse null. */
+  firstPerDay: number | null;
+  /** İlk dönemden son döneme adisyon başına değişim, yüzde. */
+  change: number | null;
+  /** Son iki haftanın cirosu, 30 güne çevrilmiş (kuruş). */
+  monthly: number;
+  /** Kategorisinde adede göre kaçıncı; kıyaslanacak ürün azsa null. */
+  rank: number | null;
+  of: number;
+  /** Satışının çoğu aynı kategorideki ürünlerden gelmiş. */
+  taken: boolean;
+}
+
+const firstDay = (m: Map<string, unknown>) => [...m.keys()].reduce<string | null>((a, d) => (a === null || d < a ? d : a), null);
+
+/** Şubelerden ürünün yeni sayıldığı ve en az iki haftadır satıldığı olanlar; yoksa null. `oldest`: ilk satış bundan eski olamaz. */
+export function newItem(branches: ItemBranch[], oldest: string): NewItemResult | null {
+  let start: string | null = null;
+  const sum = { days: 0, late: 0, lateLines: 0, amount: 0, early: 0, earlyDays: 0, earlyLines: 0, expected: 0, trendLate: 0, trendLines: 0, was: 0, wasLines: 0, is: 0, isLines: 0, gained: 0 };
+  const othersLate = new Map<string, number>();
+  const none = new Set<string>();
+  for (const b of branches) {
+    const from = firstDay(b.sold);
+    const opened = firstDay(b.tickets);
+    if (!from || !opened || from < oldest || opened > addDays(from, -HISTORY) || b.until < addDays(from, PART - 1)) continue;
+    const lateFrom = addDays(b.until, 1 - PART);
+    const late = side(lateFrom, b.until, b.sold, b.tickets, b.skip);
+    // İki haftadır kapalı ya da tükenmiş ürün için söylenecek bir şey yoktur.
+    if (!late.days) continue;
+    if (!start || from < start) start = from;
+    sum.days = Math.max(sum.days, late.days);
+    sum.late += late.quantity;
+    sum.lateLines += late.lines;
+    sum.amount += late.amount;
+    if (lateFrom >= addDays(from, PART)) {
+      const early = side(from, addDays(from, PART - 1), b.sold, b.tickets, b.skip);
+      if (early.days && early.tickets) {
+        sum.early += early.quantity;
+        sum.earlyDays = Math.max(sum.earlyDays, early.days);
+        sum.earlyLines += early.lines;
+        sum.expected += (early.quantity * late.tickets) / early.tickets;
+        sum.trendLate += late.quantity;
+        sum.trendLines += late.lines;
+      }
+    }
+    const afterFrom = [from, addDays(b.until, 1 - HISTORY)].sort()[1];
+    sum.gained += side(afterFrom, b.until, b.sold, b.tickets, none).quantity;
+    for (const [key, sold] of b.others) {
+      const before = side(addDays(from, -HISTORY), addDays(from, -1), sold, b.tickets, none);
+      const after = side(afterFrom, b.until, sold, b.tickets, none);
+      if (before.tickets) sum.was += (before.quantity * after.tickets) / before.tickets;
+      sum.wasLines += before.lines;
+      sum.is += after.quantity;
+      sum.isLines += after.lines;
+      // Yeni ürünle aynı günler kıyaslanır.
+      const q = side(lateFrom, b.until, sold, b.tickets, b.skip).quantity;
+      if (q > 0) othersLate.set(key, (othersLate.get(key) ?? 0) + q);
+    }
+  }
+  if (!start) return null;
+  const list = [...othersLate.values()].sort((a, b) => a - b);
+  const enough = list.length >= MIN_OTHERS;
+  const middle = enough ? (list[(list.length - 1) >> 1] + list[list.length >> 1]) / 2 : 0;
+  const ratio = sum.expected > 0 ? sum.trendLate / sum.expected : null;
+  const fading = ratio !== null && clearDrop(ratio, FADE, sum.earlyLines, sum.trendLines);
+  const taken = sum.was > 0 && sum.wasLines > 0 && clearDrop(sum.is / sum.was, TAKEN_DROP, sum.wasLines, sum.isLines) && sum.was - sum.is >= sum.gained * TAKEN_SHARE;
+  const verdict = fading ? 'FADING' : !enough ? 'OK' : sum.late < middle / 2 ? 'SLOW' : sum.late >= middle ? 'GOOD' : 'OK';
+  return {
+    start,
+    verdict,
+    perDay: sum.late / sum.days,
+    firstPerDay: sum.earlyDays ? sum.early / sum.earlyDays : null,
+    change: ratio === null ? null : Math.round((ratio - 1) * 100),
+    monthly: Math.round((sum.amount / sum.days) * 30),
+    rank: enough ? 1 + list.filter((q) => q > sum.late).length : null,
+    of: list.length + 1,
+    taken,
+  };
+}
