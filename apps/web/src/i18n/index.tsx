@@ -132,10 +132,19 @@ export function dateFormat(opts: Intl.DateTimeFormatOptions = {}, locale = curre
   return f;
 }
 
+/** Sağdan sola dilde Latin harfli ad, yanındaki sayıyı ve noktalamayı yerinden oynatmasın diye yalıtılır. */
+const isolated = (v: unknown): string => {
+  const s = String(v);
+  return directionOf(state.language) === 'rtl' && typeof v === 'string' && /\p{Script=Latin}/u.test(s) ? `\u2068${s}\u2069` : s;
+};
+
+/** "+" ve "−" sağdan sola dilde sayının öteki yanına geçmesin diye yön işaretiyle yazılır. */
+export const signMark = <S extends '+' | '-' | '−'>(s: S): string => (directionOf(state.language) === 'rtl' ? `\u200e${s}` : s);
+
 export function format(text: string, vars?: Vars): string {
   if (!vars) return text;
   // Değişken adı Türkçe olabilir ({ödül}, {şube}); `\w` bu harfleri tanımaz.
-  return text.replace(/\{([\p{L}\p{N}_]+)\}/gu, (m, k: string) => (k in vars ? String(vars[k]) : m));
+  return text.replace(/\{([\p{L}\p{N}_]+)\}/gu, (m, k: string) => (k in vars ? isolated(vars[k]) : m));
 }
 
 /**

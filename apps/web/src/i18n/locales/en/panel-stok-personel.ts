@@ -3226,6 +3226,7 @@ const dict: Dictionary = {
   'Son kaç ayın harcaması sayılsın': 'Months of spending to count',
   'Son kullanma tarihi yazılmayan giriş ve üretimde son gün buradan hesaplanır.': 'Used to calculate the expiry date for entries and production without one.',
   'Son not: {not}': 'Last note: {not}',
+  'Son sayfa': 'Last page',
   'Son sayım {gun}.': 'Last count {gun}.',
   'Son sayımda {fark} eksik çıktı.': 'The last count was short by {fark}.',
   'Son sayımda {fark} fazla çıktı.': 'The last count was over by {fark}.',

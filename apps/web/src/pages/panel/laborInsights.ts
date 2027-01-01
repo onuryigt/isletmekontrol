@@ -2,8 +2,9 @@
  * Personel maliyeti ekranının saf hesapları: saat başı maliyet, plandan
  * sapma, dönem kıyası, kişi arama/sıralama. Tutarlar kuruş, süreler dakika.
  */
+import { fmtPct } from '../../lib/format';
 import type { LaborCell, LaborCostReport } from '../../api/types';
-import { numberFormat, t, tx } from '../../i18n';
+import { t, tx, signMark } from '../../i18n';
 
 type Costed = Pick<LaborCell, 'cost' | 'minutes' | 'plannedCost' | 'plannedMinutes'>;
 export type LaborPerson = LaborCostReport['people'][number];
@@ -37,7 +38,7 @@ export function gapText(g: PlanGap | null, fmtDuration: (m: number) => string): 
   if (!g) return '–';
   if (g.unplanned) return t('plansız çalışma');
   if (Math.abs(g.minutes) < 15) return 'plana uygun';
-  return `${g.minutes > 0 ? '+' : '−'}${fmtDuration(Math.abs(g.minutes))}`;
+  return `${g.minutes > 0 ? signMark('+') : signMark('−')}${fmtDuration(Math.abs(g.minutes))}`;
 }
 
 /**
@@ -90,6 +91,5 @@ export function sharePct(part: number, total: number): number {
 
 /** "%12,5" — işaretli: "+%12,5" / "−%4". */
 export function signedPct(pct: number): string {
-  const v = numberFormat({ maximumFractionDigits: 1 }).format(Math.abs(pct));
-  return `${pct > 0 ? '+' : pct < 0 ? '−' : ''}%${v}`;
+  return `${pct > 0 ? signMark('+') : pct < 0 ? signMark('−') : ''}${fmtPct(Math.abs(pct))}`;
 }

@@ -78,7 +78,7 @@ import { CATEGORY_LABEL as STAFF_CATEGORY_LABEL, STAFF_PAYMENT_INVALIDATE, useSt
 import { DayField, ExportButtons, MoneyField, todayKey } from './common';
 import { ImportsPanel, ImportWizard, KnownIbansPanel } from './BankImportWizard';
 import { BusinessSelect, NUM, PartySelect, ReasonDialog, useLedgerBranches } from './ledgerCommon';
-import { currentLocale, t } from '../../../i18n';
+import { currentLocale, t, signMark } from '../../../i18n';
 
 type Panel = 'lines' | 'imports' | 'ibans';
 
@@ -659,7 +659,7 @@ function LineCard(props: {
             </Box>
             <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
               <Typography variant="body2" sx={{ ...NUM, fontWeight: 650, color: line.amount < 0 ? 'error.main' : 'success.main' }}>
-                {line.amount > 0 ? '+' : ''}
+                {line.amount > 0 ? signMark('+') : ''}
                 {account.currency === 'TRY' ? fmtMoney(line.amount) : fmtFx(line.amount, account.currency)}
               </Typography>
               {account.currency !== 'TRY' && line.amountTry != null && (

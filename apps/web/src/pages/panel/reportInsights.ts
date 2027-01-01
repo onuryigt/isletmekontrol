@@ -6,7 +6,7 @@ import type { AttendanceReport, LeaveReport, PunctualityReport, TaskReport, Task
 import { addDays, dayKey, fmtDuration, fmtNumber, fmtPct, fmtSignedPct, LEAVE_TYPE_LABEL, startOfWeek } from '../../lib/format';
 import type { Trend } from '../../components/ui';
 import { hoursText } from './personShared';
-import { t as translate, tx } from '../../i18n';
+import { t as translate, tx, signMark } from '../../i18n';
 
 export type RangePreset = 'this-week' | 'last-week' | 'this-month' | 'last-month' | 'last-30' | 'this-year';
 
@@ -82,7 +82,7 @@ export function pointChange(cur: number | null, prev: number | null | undefined)
   if (cur === null || prev === null || prev === undefined) return undefined;
   const d = Math.round((cur - prev) * 10) / 10;
   if (d === 0) return translate('±{n} puan', { n: 0 });
-  return `${d > 0 ? '+' : '-'}${translate('{n} puan', { n: fmtNumber(Math.abs(d), 1) })}`;
+  return `${d > 0 ? signMark('+') : signMark('-')}${translate('{n} puan', { n: fmtNumber(Math.abs(d), 1) })}`;
 }
 
 /** Zamanında ÷ (zamanında + geç + gelmedi), bir ondalık. */
@@ -132,7 +132,7 @@ export function attendanceTiles(d: AttendanceReport, prev?: AttendanceReport): T
     },
     {
       label: translate('Fark'),
-      value: diff === 0 ? translate('{n} sa', { n: 0 }) : `${diff > 0 ? '+' : '-'}${hoursText(Math.abs(diff))}`,
+      value: diff === 0 ? translate('{n} sa', { n: 0 }) : `${diff > 0 ? signMark('+') : signMark('-')}${hoursText(Math.abs(diff))}`,
       trend: diff < 0 ? 'bad' : 'neutral',
       note: diff > 0 ? translate('planın üstünde') : diff < 0 ? translate('planın altında') : undefined,
     },

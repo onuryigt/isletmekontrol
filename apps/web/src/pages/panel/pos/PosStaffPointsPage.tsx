@@ -150,7 +150,7 @@ export function PosStaffPointsPage() {
                       labelDisplayedRows={({ from, to, count }) => from + '–' + to + ' / ' + count}
                       showFirstButton showLastButton onPageChange={(_, n) => setPage(n)}
                       onRowsPerPageChange={(e) => setSize(Number(e.target.value))}
-                      getItemAriaLabel={(key) => ({ first: t('İlk sayfa'), previous: t('Önceki sayfa'), next: 'Sonraki sayfa', last: 'Son sayfa' })[key]} />
+                      getItemAriaLabel={(key) => ({ first: t('İlk sayfa'), previous: t('Önceki sayfa'), next: t('Sonraki sayfa'), last: t('Son sayfa') })[key]} />
                   </SectionCard>
                 )}
               </>

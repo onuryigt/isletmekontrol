@@ -36,7 +36,7 @@ import { fmtDate, fmtMoney, fmtMoneyWhole } from '../../../lib/format';
 import { TREASURY_PATHS, TREASURY_SOURCE_LABEL, type TreasuryWeek, useTreasury, WEEK_OPTIONS } from '../../../lib/treasury';
 import { ExportButtons } from './common';
 import { BusinessSelect, NUM, useLedgerBranches } from './ledgerCommon';
-import { t } from '../../../i18n';
+import { t, signMark } from '../../../i18n';
 
 /** Kümülatif kapanış grafiği: eksi değerleri sıfır çizgisinin altında, kırmızı çizer. */
 /** Çevrilen cümlede bağlantıların yerini tutan işaretler. */
@@ -62,7 +62,7 @@ function ClosingChart({ weeks }: { weeks: TreasuryWeek[] }) {
         {t('Hafta sonu tahmini bakiye')}
       </Typography>
       <Box sx={{ width: '100%', overflowX: 'auto' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-labelledby={titleId} preserveAspectRatio="none" style={{ display: 'block', minWidth: 300 }}>
+        <svg direction="ltr" viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-labelledby={titleId} preserveAspectRatio="none" style={{ display: 'block', minWidth: 300 }}>
           <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} stroke={ds.line} strokeWidth={1} />
           {weeks.map((w, i) => {
             const top = Math.min(y(w.closing), y(0));
@@ -276,7 +276,7 @@ export function TreasuryPage() {
                       </Typography>
                     </Box>
                     <Typography variant="body2" sx={{ ...NUM, fontWeight: 600, color: it.direction === 'OUT' ? 'error.main' : 'success.main', flexShrink: 0 }}>
-                      {it.direction === 'OUT' ? '−' : '+'}
+                      {it.direction === 'OUT' ? signMark('−') : signMark('+')}
                       {fmtMoney(Math.abs(it.amount))}
                     </Typography>
                   </Stack>

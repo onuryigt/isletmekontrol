@@ -12,7 +12,7 @@ export function ArchiveToggle({
   value,
   onChange,
   counts,
-  activeLabel = 'Etkin',
+  activeLabel = t('Etkin'),
   archivedLabel = t('Arşiv'),
 }: {
   value: ArchiveView;

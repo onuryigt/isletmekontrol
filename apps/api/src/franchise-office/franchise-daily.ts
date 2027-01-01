@@ -16,6 +16,7 @@ import { businessModelOf } from '../accounts/business-model';
 import type { Tx } from '../db/prisma.service';
 import { readLayer } from '../pos/settings';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 import { type CurrencyInfo, resolve } from '../sales/currency';
 import { addDays, spanDays } from './franchise-fees';
 
@@ -154,7 +155,7 @@ export function dailyRisks(now: RiskFig, prevNet: number | null, prevReceipts = 
 export function alertsFor(now: RiskFig, prevNet: number | null, prevReceipts = 0, range = false): string[] {
   const out: string[] = [];
   const risk = dailyRisks(now, prevNet, prevReceipts);
-  if (risk.silent) out.push('Satış yok');
+  if (risk.silent) out.push(labelText('Satış yok'));
   if (risk.drop !== null) out.push(tmsg(range ? 'Ciro önceki dönemin %{oran} altında' : 'Ciro geçen haftanın %{oran} altında', { oran: Math.abs(Math.round(risk.drop)) }));
   if (risk.cancellations) out.push(tmsg('İptal oranı yüksek ({n} fiş)', { n: now.cancelledCount }));
   return out;

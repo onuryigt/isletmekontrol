@@ -58,7 +58,7 @@ import { shrinkPhoto } from '../../staff/TaskPhotos';
 import { amountTotal, ExportButtons, Money, numCell, QtyField } from './common';
 import { TransferRepeatsPanel } from './TransferRepeats';
 import { ShortageChoice, type ShortagePick } from './TransferStages';
-import { t as translate } from '../../../i18n';
+import { t as translate, signMark } from '../../../i18n';
 
 const REASONS = Object.keys(DIFFERENCE_REASON_LABEL) as DifferenceReason[];
 
@@ -439,7 +439,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
                     <Stack direction="row" justifyContent="space-between">
                       <Typography fontWeight={600}>{r.productName}</Typography>
                       <Typography color={r.difference < 0 ? 'error.main' : 'warning.main'} fontWeight={600}>
-                        {r.difference > 0 ? '+' : ''}
+                        {r.difference > 0 ? signMark('+') : ''}
                         {fmtQty(r.difference)} {r.unit}
                       </Typography>
                     </Stack>
@@ -500,7 +500,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
                         {r.damaged ? fmtQty(r.damaged) : '–'}
                       </TableCell>
                       <TableCell align="right" sx={{ ...numCell, color: r.difference < 0 ? 'error.main' : r.difference > 0 ? 'warning.main' : undefined }}>
-                        {r.difference > 0 ? '+' : ''}
+                        {r.difference > 0 ? signMark('+') : ''}
                         {fmtQty(r.difference)}
                       </TableCell>
                       <TableCell>

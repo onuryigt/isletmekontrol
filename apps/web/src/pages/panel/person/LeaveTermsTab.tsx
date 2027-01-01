@@ -44,7 +44,7 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { Row, SimpleTable } from '../SalesInsights';
 import type { PersonTabProps } from './parts';
-import { t, tx } from '../../../i18n';
+import { t, tx, signMark } from '../../../i18n';
 
 /** İzinler sekmesinin üstündeki bakiye bölümü. */
 export function LeaveBalanceSection({ id }: { id: string }) {
@@ -116,7 +116,7 @@ export function LeaveBalanceSection({ id }: { id: string }) {
               cells={[
                 fmtDate(a.effectiveOn),
                 t(ADJUSTMENT_KIND_LABEL[a.kind]),
-                `${a.days > 0 ? '+' : ''}${fmtNum(a.days)}`,
+                `${a.days > 0 ? signMark('+') : ''}${fmtNum(a.days)}`,
                 [a.note, a.createdBy].filter(Boolean).join(' · '),
                 b.canManage ? (
                   <Tooltip key="d" title={t('Düzeltmeyi kaldır')}>

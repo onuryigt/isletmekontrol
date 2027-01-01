@@ -954,6 +954,7 @@ const sozluk: Record<string, string> = {
   "Ülke geçersiz.": "Ungültiges Land.",
   "Video yalnız yazıya ve rehbere eklenir.": "Ein Video kann nur einem Beitrag oder einer Anleitung hinzugefügt werden.",
   "Kesirli KDV oranı en yakın tam orana yuvarlandı; işaretli satırların KDV oranını ve tutarını kontrol edin.": "Ein gebrochener MwSt.-Satz wurde auf den nächsten ganzen Satz gerundet; prüfen Sie Satz und Betrag der markierten Positionen.",
+  "Fatura {no}": "Rechnung {no}",
 };
 
 export default sozluk;

@@ -33,7 +33,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
+import { fmtDateTime, fmtMoney, fmtNumber, fmtSignedPct } from '../../../lib/format';
 import {
   fmtMinutes,
   type PendingVersion,
@@ -55,7 +55,7 @@ import { fmtQty, fmtUnitCost, parseQty, useProductLookup } from '../../../lib/st
 import { Filters, numCell, QtyField, ReasonDialog, SearchField, useUrlParam } from '../stock/common';
 import { type LineDraft, LinesEditor, linesOut, newLine, newStep, sameSteps, type StepDraft, StepsEditor, StepsList, stepsOut, stepsTotal } from './parts';
 import { costChanges, ExtraCostFields, extraDraft, extraRows, extrasOut, knowsWasteQuantity, lineText, RecipeTrial } from '../stock/recipeCosts';
-import { t, tx } from '../../../i18n';
+import { t, tx, signMark } from '../../../i18n';
 
 export const FOUR_EYES_HINT = tx('Öneren kişi onaylayamaz; ikinci bir yetkili karar vermeli.');
 
@@ -435,9 +435,9 @@ function CostPreview({ cost }: { cost: VersionCost }) {
         {t('Birim maliyet (yarı mamul birimi başına):')}{' '}{cost.current === null ? '–' : fmtUnitCost(cost.current)} → <strong>{cost.proposed === null ? '–' : fmtUnitCost(cost.proposed)}</strong>
         {cost.diff !== null && (
           <Box component="span" sx={{ ml: 1, color: up ? 'error.main' : 'success.main', fontWeight: 600 }}>
-            {up ? '+' : ''}
+            {up ? signMark('+') : ''}
             {fmtUnitCost(cost.diff)}
-            {cost.pct !== null ? ` (${up ? '+' : ''}%${fmtQty(cost.pct)})` : ''}
+            {cost.pct !== null ? ` (${fmtSignedPct(cost.pct, 2)})` : ''}
           </Box>
         )}
       </Typography>

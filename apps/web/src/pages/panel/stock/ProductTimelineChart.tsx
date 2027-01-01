@@ -181,7 +181,7 @@ function TimelineSvg({ data, conv, unit }: { data: ProductTimeline; conv(n: numb
         <span id={titleId} style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
           {summary}
         </span>
-        <svg width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
+        <svg direction="ltr" width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
           {ticks.map((v) => (
             <g key={v}>
               <line x1={PAD_LEFT} x2={PAD_LEFT + plotW} y1={y(v)} y2={y(v)} stroke={v === 0 ? ds.line2 : ds.line} strokeWidth={1} />

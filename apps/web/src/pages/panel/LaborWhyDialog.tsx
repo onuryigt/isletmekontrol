@@ -7,7 +7,7 @@ import { Box, Stack, Typography } from '@mui/material';
 
 import type { LaborEffectKey, LaborWhy } from '../../api/types';
 import { WhyDialog, WhyReason, WhyReasons, WhyRow, WhySection } from '../../components/WhyDialog';
-import { t as translate, tx } from '../../i18n';
+import { t as translate, tx, signMark } from '../../i18n';
 import { fmtDuration, fmtMoney, fmtNumber } from '../../lib/format';
 import { signedMoney, whyRange, whyTone } from '../../lib/why';
 import { fmtRatio } from './DailyOverview';
@@ -22,7 +22,7 @@ const EFFECT: Record<LaborEffectKey, string> = {
   hidden: tx('Ücretini göremediğiniz kişiler'),
 };
 
-const points = (n: number) => translate('{n} puan', { n: `${n > 0 ? '+' : ''}${fmtNumber(Math.round(n * 10) / 10, 1)}` });
+const points = (n: number) => translate('{n} puan', { n: `${n > 0 ? signMark('+') : ''}${fmtNumber(Math.round(n * 10) / 10, 1)}` });
 
 type Person = LaborWhy['people']['items'][number];
 

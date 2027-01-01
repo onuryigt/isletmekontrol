@@ -155,7 +155,7 @@ export function HourlyChart({
         </TableContainer>
       ) : (
         <Box ref={boxRef} sx={{ position: 'relative', width: '100%' }} onMouseLeave={() => setHover(null)}>
-          <svg width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
+          <svg direction="ltr" width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
             {ticks.map(({ value, label }) => (
               <g key={value}>
                 <line x1={padLeft} x2={padLeft + plotW} y1={y(value)} y2={y(value)} stroke={ds.line} strokeWidth={1} />

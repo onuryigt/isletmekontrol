@@ -15,7 +15,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, fmtUnitCost, type Product, useProductLookup } from '../../../lib/stock';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, type ProductCosts, useProductCosts, useProductInsights } from '../../../lib/stock2';
 import { DayField, kurusOf, ReasonDialog, MoneyField, numCell, todayKey, unitsOfFamily } from './common';
-import { t } from '../../../i18n';
+import { t, signMark } from '../../../i18n';
 
 function ManualCostDialog({ product, onClose }: { product: Product; onClose(): void }) {
   const lookup = useProductLookup(product.businessId);
@@ -83,7 +83,7 @@ function CostDifference({ picked, unit }: { picked: ProductCosts['items']; unit:
       {fmtDate(from.effectiveDate)}: {fmtUnitCost(from.unitCost)} → {fmtDate(to.effectiveDate)}: {fmtUnitCost(to.unitCost)}
       <br />
       <strong>
-        {t('Fark: {fark} / {birim}', { fark: `${diff > 0 ? '+' : ''}${fmtUnitCost(diff)}`, birim: unit })}
+        {t('Fark: {fark} / {birim}', { fark: `${diff > 0 ? signMark('+') : ''}${fmtUnitCost(diff)}`, birim: unit })}
         {pct}
       </strong>
     </Typography>

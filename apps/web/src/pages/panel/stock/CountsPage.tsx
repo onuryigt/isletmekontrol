@@ -56,7 +56,7 @@ import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus,
 import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, SearchField, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, warehouseDay, WarehouseSelect, workDayKey, scopeDay } from './common';
 import { CountSuggest } from './CountSuggest';
 import { CountWhyDialog } from './CountWhyDialog';
-import { t as translate } from '../../../i18n';
+import { t as translate, signMark } from '../../../i18n';
 
 const TONE: Record<CountStatus, 'info' | 'behind' | 'ahead'> = { OPEN: 'info', SUBMITTED: 'behind', APPROVED: 'ahead' };
 
@@ -682,7 +682,7 @@ function CountEditor({ id }: { id?: string }) {
           fields: [
             { label: translate('Sayılan'), value: quantityCell(l) },
             !c.blind && { label: translate('Beklenen'), value: l.expectedQuantity === null ? '–' : `${fmtQty(l.expectedQuantity)} ${l.unit}` },
-            !c.blind && { label: translate('Fark'), value: l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}` },
+            !c.blind && { label: translate('Fark'), value: l.diff === null ? '–' : `${l.diff > 0 ? signMark('+') : ''}${fmtQty(l.diff)} ${l.unit}` },
             !c.blind && hasErrorRate(l) && { label: translate('Hata oranı'), value: fmtPct(l.errorRate) },
             !!l.countedByName && { label: translate('Sayan'), value: l.countedByName },
             l.firstCountedQuantity !== null && l.firstCountedQuantity !== undefined && { label: translate('İlk sayım'), value: `${fmtQty(l.firstCountedQuantity)} ${l.unit}${l.firstCountedByName ? ` (${l.firstCountedByName})` : ''}` },
@@ -762,7 +762,7 @@ function CountEditor({ id }: { id?: string }) {
                       {l.expectedQuantity === null ? '–' : `${fmtQty(l.expectedQuantity)} ${l.unit}`}
                     </TableCell>
                     <TableCell align="right" sx={{ ...numCell, color: l.diff ? (l.diff < 0 ? 'error.main' : 'success.main') : undefined }}>
-                      {l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}`}
+                      {l.diff === null ? '–' : `${l.diff > 0 ? signMark('+') : ''}${fmtQty(l.diff)} ${l.unit}`}
                       <ErrorRate row={l} />
                       {whyButton(l)}
                     </TableCell>

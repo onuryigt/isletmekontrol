@@ -107,7 +107,7 @@ function Boards({ branchId, businessId }: BranchProps) {
       {!q.data?.boards.length && <Alert severity="info" action={<Button onClick={() => document.getElementById('board-name')?.focus()}>{t('Ekle')}</Button>}>{t('Müşteriler sipariş numaralarını TV’den takip edebilir.')}</Alert>}
       <Row>{(['name', 'theme', 'active'] as const).map(key => <Button key={key}
         onClick={() => setSort({ key, desc: sort.key === key && !sort.desc })}>
-        {{ name: 'Ad', theme: 'Tema', active: 'Aktif' }[key]} {sort.key === key && (sort.desc ? '↓' : '↑')}
+        {{ name: t('Ad'), theme: t('Tema'), active: t('Aktif') }[key]} {sort.key === key && (sort.desc ? '↓' : '↑')}
       </Button>)}</Row>
       {sorted.map(b => <Row key={b.id}>
         <strong>{b.name}</strong>{b.colors ? t('Özel renkler') : t(themes[b.theme])} · {t('{n} dk', { n: b.readyMinutes })}{b.sound ? ' · ' + t(SOUNDS[b.soundKind as keyof typeof SOUNDS] ?? 'Zil') : ' · ' + t('Sessiz')}

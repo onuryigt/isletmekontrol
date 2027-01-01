@@ -36,7 +36,7 @@ import { FINANCE_INVALIDATE, financeQs, kurusOf, OTHER_PAYMENT_BADGE, type Other
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
-import { t } from '../../../i18n';
+import { t, signMark } from '../../../i18n';
 import { paymentChoice } from './paymentChoice';
 
 interface Draft {
@@ -256,7 +256,7 @@ export function OtherPaymentsPage() {
                   label: p.description,
                   title: p.description,
                   subtitle: [fmtDate(p.businessDate), p.branchName].filter(Boolean).join(' · '),
-                  amount: `${p.direction === 'COLLECTION' ? '+' : '−'}${fmtMoney(p.amount)}`,
+                  amount: `${p.direction === 'COLLECTION' ? signMark('+') : signMark('−')}${fmtMoney(p.amount)}`,
                   amountLabel: p.directionLabel,
                   badge: <StatusBadge status={OTHER_PAYMENT_BADGE[p.status]} label={p.statusLabel} />,
                   fields: [
@@ -298,7 +298,7 @@ export function OtherPaymentsPage() {
                             )}
                           </TableCell>
                           <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                            {p.direction === 'COLLECTION' ? '+' : '−'}
+                            {p.direction === 'COLLECTION' ? signMark('+') : signMark('−')}
                             {fmtMoney(p.amount)}
                           </TableCell>
                           <TableCell>
