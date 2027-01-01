@@ -33,6 +33,20 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
   "hours": [{ "hour": 9, "opens": 2, "clicks": 2, "occupancyBp": null, "shareBp": 5000 }] }
 ```
 
+## Çok bakılıp az satılanlar
+
+`looked`: bakışı satışa dönmeyen en çok 10 ürün, en çok kaçan önce. Alan yoksa sunucu eskidir; `null` ise süzgeç vardır ya da kayıt yorum için azdır: bölümü göstermeyin. `[]` böyle ürün yok demektir.
+
+- `sold` ürünün aynı günlerde bu şubede ödenmiş bütün satışıdır (garsona söylenen, kasa ve menü içinde satılan dahil; iade düşülür). `bought` ise yalnız telefondan sipariş verendir.
+- `views` ziyarettir: karekodu yeniden okutan misafir yeniden sayılır. Satış, aralıktaki ilk bakıştan başlayarak sayılır; menü aralığın ortasında açıldıysa önceki satışlar girmez.
+- `usual`: bu kadar bakışta ürünün kendi kategorisinin olağan satışı (ortanca satış/bakış oranıyla; oran biri aşmaz). Yarısından az satılan yazılır; kategorisinin ortancası kadar satan ürün yazılmaz. Kategoride en az 10 kez bakılan 4 ürün ve ürün için en az 8 beklenen satış gerekir. Kategorisiz ürün değerlendirilmez.
+- `reasons`: `PHOTO` görseli yok, `DESCRIPTION` açıklaması yok, `PRICE` fiyatı kategorisindeki ortancanın en az 1,5 katı (`price` ve `categoryPrice` kuruş, QR menüdeki fiyat; otomatik kampanya düşülmez). Tartılı ürün fiyat karşılaştırmasına girmez; menüde fiyat gösterilmiyorsa bu neden hiç gelmez. Bunlar görünen eksiklerdir, kesin neden değildir; boş gelebilir. Tanınmayan değeri atlayın.
+- QR menüde kendisi ya da kategorisi gizlenen, fiyatı satışta sorulan ve şubede satışta olmayan ürün gelmez.
+
+```json
+{ "looked": [{ "itemId": "…", "name": "Levrek", "views": 80, "sold": 6, "usual": 40, "reasons": ["PHOTO", "PRICE"], "price": 45000, "categoryPrice": 20000 }] }
+```
+
 ## Dosya
 
 `GET /pos/delivery/:branchId/report/export?from=&to=&items=&format=xlsx|csv&table=products|categories|hours`
