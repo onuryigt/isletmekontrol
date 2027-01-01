@@ -708,6 +708,10 @@ export class SolePeopleQueryDto {
   @IsUUID() branchId: string;
 }
 
+export class OpeningTimesQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
 export class ShiftWeekSummaryQueryDto {
   @IsUUID() branchId: string;
   @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) weekStart: string;

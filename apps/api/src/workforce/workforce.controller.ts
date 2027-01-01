@@ -16,6 +16,7 @@ import {
   ApplyShiftTemplateDto,
   CopyShiftWeekDto,
   SaveLaborTargetDto,
+  OpeningTimesQueryDto,
   SolePeopleQueryDto,
   ShiftWeekSummaryQueryDto,
   CreateShiftTemplateDto,
@@ -92,6 +93,7 @@ import { ShiftsService } from './shifts.service';
 import { ShiftTemplatesService } from './shift-templates.service';
 import { ShiftCoverService } from './shift-cover.service';
 import { LaborTargetService } from './labor-target.service';
+import { OpeningTimesService } from './opening-times.service';
 import { SolePersonService } from './sole-person.service';
 import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
@@ -403,6 +405,7 @@ export class AttendanceController {
     private readonly service: AttendanceService,
     private readonly breaks: BreaksService,
     private readonly gapsService: AttendanceGapsService,
+    private readonly openings: OpeningTimesService,
   ) {}
 
   @RequirePermission('ATTENDANCE_SELF')
@@ -460,6 +463,13 @@ export class AttendanceController {
   @Get('missed')
   missed(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
     return this.service.missed(access, q);
+  }
+
+  /** Yazılı saatinden geç açılan ya da erken kapanan şubeler. */
+  @RequirePermission('ATTENDANCE_VIEW')
+  @Get('opening-times')
+  openingTimes(@CurrentAccess() access: Access, @Query() q: OpeningTimesQueryDto) {
+    return this.openings.find(access, q.branchId);
   }
 
   /** Unutulan çıkışlar ve kasada çalıştığı görülen kayıtsız vardiyalar, saat önerisiyle. */
@@ -1084,6 +1094,7 @@ export const WORKFORCE_PROVIDERS = [
   ShiftWeekSummaryService,
   LaborTargetService,
   SolePersonService,
+  OpeningTimesService,
   AttendanceService,
   BreaksService,
   TasksService,
