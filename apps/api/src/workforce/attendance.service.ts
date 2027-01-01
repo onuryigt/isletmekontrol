@@ -9,7 +9,7 @@ import { lockRow } from '../db/row-lock';
 import { fitBreaksToRecord, recordDurations } from './breaks';
 import { BreakPolicyService, policyOf, policyView } from './break-policy.service';
 import { BREAK_VIEW_INCLUDE, BreaksService, breakTypeView, breakView, endAfter } from './breaks.service';
-import { EARLY_WINDOW_MS } from '../reports/punctuality';
+import { EARLY_WINDOW_MS, recordsFrom } from '../reports/punctuality';
 import { missedShifts, PLAN_GRACE_MINUTES, planForRecords } from './attendance-plan';
 import { DAY, dayIn, parseDay, parseRange } from './dates';
 import { COVER_SELECT, coverView } from './shift-cover';
@@ -712,13 +712,13 @@ export class AttendanceService {
       });
       if (!shifts.length) return [];
       const memberIds = [...new Set(shifts.map((s) => s.membershipId))];
-      const minStart = new Date(Math.min(...shifts.map((s) => s.startsAt.getTime())) - EARLY_WINDOW_MS);
+      const minStart = recordsFrom(new Date(Math.min(...shifts.map((s) => s.startsAt.getTime()))));
       const maxEnd = new Date(Math.max(...shifts.map((s) => s.endsAt.getTime())));
       const [records, leaves] = await Promise.all([
         // Başka şubede yapılan giriş de sayılır.
         tx.attendanceRecord.findMany({
           where: { membershipId: { in: memberIds }, clockInAt: { gte: minStart, lt: maxEnd } },
-          select: { membershipId: true, clockInAt: true },
+          select: { membershipId: true, clockInAt: true, clockOutAt: true },
         }),
         tx.leaveRequest.findMany({
           where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: new Date(maxEnd.getTime() + DAY) }, endDate: { gte: new Date(minStart.getTime() - DAY) } },

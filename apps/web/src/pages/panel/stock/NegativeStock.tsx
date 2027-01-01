@@ -31,7 +31,7 @@ export type NegativeReason =
 export interface NegativeItem {
   product: { id: string; name: string; unitId: string; unit: string };
   warehouse: { id: string; name: string };
-  branch: { id: string; name: string };
+  branch: { id: string; name: string; businessId: string };
   quantity: number;
   value: number | null;
   since: string | null;
@@ -44,6 +44,7 @@ export interface NegativeList { count: number; items: NegativeItem[] }
 
 interface Fix { label: string; to: string; state?: unknown; anyOf: readonly PermissionKey[] }
 
+const notEnough = (r: { covers: boolean }) => (r.covers ? '' : ` ${t('Yazılsa da eksiği tek başına kapatmaz.')}`);
 const more = (n: number) => (n > 0 ? ` ${t('Böyle {n} kayıt daha var.', { n })}` : '');
 
 function reasonText(r: NegativeReason, i: NegativeItem): string {
@@ -54,13 +55,13 @@ function reasonText(r: NegativeReason, i: NegativeItem): string {
     case 'order':
       return (r.expectedDate
         ? t('{no} siparişi teslim alınmamış görünüyor: {tedarikci}, {miktar}, beklenen gün {gun}.', { no: r.no, tedarikci: r.supplierName, miktar: qty(r.quantity), gun: fmtDate(r.expectedDate) })
-        : t('{no} siparişi teslim alınmamış görünüyor: {tedarikci}, {miktar}.', { no: r.no, tedarikci: r.supplierName, miktar: qty(r.quantity) })) + more(r.more);
+        : t('{no} siparişi teslim alınmamış görünüyor: {tedarikci}, {miktar}.', { no: r.no, tedarikci: r.supplierName, miktar: qty(r.quantity) })) + more(r.more) + notEnough(r);
     case 'transfer':
-      return t('{no} sevkiyatı {gun} günü yola çıkmış, teslim alınmamış: {yer}, {miktar}.', { no: r.no, gun: fmtDate(r.day), yer: r.from, miktar: qty(r.quantity) }) + more(r.more);
+      return t('{no} sevkiyatı {gun} günü yola çıkmış, teslim alınmamış: {yer}, {miktar}.', { no: r.no, gun: fmtDate(r.day), yer: r.from, miktar: qty(r.quantity) }) + more(r.more) + notEnough(r);
     case 'production':
       return t('Bu ürün mutfakta yapılıyor ama eksiye düştüğünden beri üretimi yazılmamış.');
     case 'warehouse':
-      return t('Mal başka depoda duruyor: {depo}, {miktar}. Taşındıysa transferi yazılmamış.', { depo: r.name, miktar: qty(r.quantity) });
+      return t('Mal başka depoda duruyor: {depo}, {miktar}. Taşındıysa transferi yazılmamış.', { depo: r.name, miktar: qty(r.quantity) }) + notEnough(r);
     case 'neverIn':
       return t('Bu depoya hiç giriş yazılmamış.');
   }
@@ -69,7 +70,7 @@ function reasonText(r: NegativeReason, i: NegativeItem): string {
 function fixOf(r: NegativeReason, i: NegativeItem): Fix {
   switch (r.kind) {
     case 'recipe':
-      return { label: t('Reçeteyi kontrol et'), to: `/panel/stok/receteler?${new URLSearchParams({ malzeme: i.product.id })}`, anyOf: ['STOCK_MANAGE'] };
+      return { label: t('Reçeteyi kontrol et'), to: `/panel/stok/receteler?${new URLSearchParams({ isletme: i.branch.businessId, malzeme: i.product.id })}`, anyOf: ['STOCK_MANAGE'] };
     case 'order':
       return { label: t('Siparişten teslim al'), to: `${PURCHASING_PATH}?${new URLSearchParams({ sekme: 'teslim', siparis: r.id })}`, anyOf: ['STOCK_ENTRY', 'STOCK_MANAGE'] };
     case 'transfer':

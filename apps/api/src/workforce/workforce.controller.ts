@@ -44,6 +44,7 @@ import {
   CreateAttendanceDto,
   CreateLeaveDto,
   CheckShiftDto,
+  ShiftCoverQueryDto,
   CreateShiftDto,
   CreateShiftRequestDto,
   CreateTaskDto,
@@ -134,8 +135,8 @@ export class ShiftsController {
   /** Süren vardiyasına gelmeyenin yerine o anda kim yazılabilir; bir şey kaydetmez. */
   @RequirePermission('SHIFT_MANAGE')
   @Get(':id/cover')
-  cover(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.covers.options(access, id);
+  cover(@CurrentAccess() access: Access, @Id() id: string, @Query() q: ShiftCoverQueryDto) {
+    return this.covers.options(access, id, q.start);
   }
 
   @RequirePermission('SHIFT_MANAGE')

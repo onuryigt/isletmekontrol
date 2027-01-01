@@ -30,7 +30,7 @@ describe('avans dayanağı', () => {
     // Günlük pay 1.000 TL.
     await k.api(k.A).post(`/payroll/members/${ali.membershipId}/rates`).send({ payType: 'MONTHLY', amount: days * 1000, effectiveFrom: prevStart }).expect(201);
     expect((await read()).body).toEqual({
-      day: D, priced: true, partial: false,
+      day: D, priced: true, partial: false, leftOn: null, unpricedDays: 0,
       current: { from: iso(month(1, 1)), to: D, earned: 1_000_000, advances: 0, paid: 0 },
       previous: { from: prevStart, to: prevEnd, earned: days * 100_000, advances: 0, paid: 0 },
       available: 1_000_000 + days * 100_000,
@@ -40,6 +40,16 @@ describe('avans dayanağı', () => {
     expect((await read()).body).toMatchObject({ current: { advances: 300_000, paid: 0 }, previous: null, available: 700_000 });
     // Düzeltilen kaydın kendi tutarı sayılmaz.
     expect((await read(k.A, { day: D, exceptId: first })).body).toMatchObject({ current: { advances: 0 }, available: 1_000_000 });
+    // Eski kayıt düzeltilirken sonradan verilen avans sayılmaz.
+    const old = await pay('ADVANCE', 100_000, iso(month(1, 3)));
+    expect((await read(k.A, { day: iso(month(1, 3)), exceptId: old })).body.current).toMatchObject({ earned: 300_000, advances: 0 });
+    await k.api(k.A).delete(`/staff-payments/${old}`).expect((r) => expect(r.status).toBeLessThan(300));
+    // Ücreti ayın 6'sında başlayan kişide ilk beş gün sayılmaz ve söylenir; ayrılan kişide ayrıldığı gün döner.
+    const yeni = await k.davet('Personel', 'Yeni Başlayan', [{ branchId: k.A.branchId }]);
+    await k.api(k.A).post(`/payroll/members/${yeni.membershipId}/rates`).send({ payType: 'MONTHLY', amount: days * 1000, effectiveFrom: iso(month(1, 6)) }).expect(201);
+    expect((await read(k.A, { day: D }, yeni.membershipId)).body).toMatchObject({ priced: true, unpricedDays: 5, current: { earned: 500_000 }, previous: null });
+    await k.db.query(`UPDATE memberships SET hired_on = $2, left_on = $3, status = 'DISABLED', leave_reason = 'DISMISSED' WHERE id = $1`, [yeni.membershipId, iso(month(3, 1)), iso(month(3, 20))]);
+    expect((await read(k.A, { day: D }, yeni.membershipId)).body).toMatchObject({ priced: false, leftOn: iso(month(3, 20)) });
     // İleri tarih bugüne kadar hesaplanır.
     const future = (await read(k.A, { day: iso(new Date(now.getTime() + 20 * 86_400_000)) })).body;
     expect(future.day <= iso(new Date(now.getTime() + 86_400_000))).toBe(true);

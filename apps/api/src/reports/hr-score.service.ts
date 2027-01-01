@@ -19,7 +19,7 @@ import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { DEFAULT_HR_WEIGHTS, HR_METRIC_LABELS, HR_METRICS, HrInputs, HrMetric, normalizeWeights, overallScore, scoreMetrics } from './hr-score';
 import { reportPeriod } from './period';
 import { parseDay } from '../workforce/dates';
-import { evaluateShift, recordsUntil } from './punctuality';
+import { evaluateShift, recordsFrom, recordsUntil } from './punctuality';
 import { t, type Lang } from '../i18n/dictionary';
 import { currentLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
@@ -150,7 +150,7 @@ export class HrScoreService {
       const [shifts, records, leaves, breaks, tasks, inspections, memberRecords] = await Promise.all([
         tx.shift.findMany({ where: { membershipId: { in: memberIds }, branchId: { in: branchIds }, startsAt: { gte: start, lt: end } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } }),
         tx.attendanceRecord.findMany({
-          where: { membershipId: { in: memberIds }, clockInAt: { gte: new Date(start.getTime() - 3 * 3_600_000), lt: recordsUntil(end) } },
+          where: { membershipId: { in: memberIds }, clockInAt: { gte: recordsFrom(start), lt: recordsUntil(end) } },
           select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true },
         }),
         tx.leaveRequest.findMany({

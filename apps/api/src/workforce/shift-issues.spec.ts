@@ -89,6 +89,13 @@ describe('vardiya çakışma ve uyarı denetimi', () => {
     expect(kinds(input({ start: at('2026-12-16', '18:00'), end: at('2026-12-16', '23:00'), others: [lunch] }))).toEqual([]);
   });
 
+  it('gece yarısından sonra yerine yazılan vardiya önceki güne sayılır: aynı sabahki vardiyaya dinlenme uyarır', () => {
+    // Salı 18:00–02:00 vardiyasının yerine 00:15–02:00; kişi aynı Çarşamba 04:00'te başlıyor.
+    const late = input({ start: at('2026-12-16', '00:15'), end: at('2026-12-16', '02:00'), others: [other('2026-12-16', '04:00', '12:00')] });
+    expect(kinds(late)).toEqual([]);
+    expect(evaluateShift({ ...late, workDay: '2026-12-15' })[0]).toMatchObject({ kind: 'REST', restMinutes: 120 });
+  });
+
   it('haftalık sınır aşılırsa uyarır; sınır kapalıysa bakmaz', () => {
     // Pazartesi–Cuma 5 × 9 saat = 45 saat; Cumartesi 8 saat daha.
     const week = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'].map((d) => other(d, '09:00', '18:00'));

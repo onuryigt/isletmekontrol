@@ -45,6 +45,42 @@ describe('gelmeyenin yerine', () => {
     expect((await cover().expect(200)).body.gaps[0]).toMatchObject({ required: 1, before: 1, after: 0 });
   });
 
+  it('başlangıç ileri alınabilir; geçmiş ve çok geç başlangıç sınıra çekilir', async () => {
+    const at = async (start: Date) => (await k.api(mudur).get(`/shifts/${vardiya}/cover`).query({ start: start.toISOString() }).expect(200)).body;
+    const first = (await cover().expect(200)).body.earliestStart;
+    const later = new Date(Date.parse(first) + 45 * 60_000);
+    expect(await at(later)).toMatchObject({ startsAt: later.toISOString(), earliestStart: first });
+    expect((await at(fromNow(-3))).startsAt).toBe(first);
+    expect((await at(fromNow(9))).startsAt).toBe(fromNow(4.5).toISOString());
+  });
+
+  it('çıkışını unutan içeride sayılmaz; en çok kişi kuralı gelmeyeni saymaz', async () => {
+    const kisi = await k.davet('Personel', 'Unutan Kişi', [{ branchId: k.A.branchId }]);
+    await clockIn(kisi, -15);
+    await k.db.query(`INSERT INTO staffing_rules (id, account_id, branch_id, start_minute, end_minute, min_people, max_people, updated_at) VALUES (gen_random_uuid(), $1, $2, 0, 1439, 0, 2, now())`, [k.A.accountId, k.A.branchId]);
+    const o = (await cover().expect(200)).body;
+    expect(o.candidates.filter((c: any) => c.presence === 'HERE').map((c: any) => c.personName)).toEqual(['İçerde Kişi']);
+    // Planda Yok Kişi ve Dolu Kişi var; en çok iki kişi.
+    expect(o.candidates.find((c: any) => c.personName === 'Boş Kişi').warnings).toEqual([]);
+    const w = (await write(o, bos, { allowWarnings: false }).expect(201)).body;
+    await k.api(mudur).delete(`/shifts/${w.id}`).expect(200);
+    await k.db.query('DELETE FROM staffing_rules WHERE max_people = 2');
+  });
+
+  it('içerideki kişi yazılınca gelmiş sayılır: gelmedi listesi, geç kalanlar ve rapor', async () => {
+    const o = (await cover().expect(200)).body;
+    const w = (await write(o, icerde).expect(201)).body;
+    // Saati ilerletmek yerine vardiya biraz önce başlamış gibi yazılır.
+    await k.db.query('UPDATE shifts SET starts_at = $2 WHERE id = $1', [w.id, fromNow(-0.5)]);
+    const missed = (await k.api(mudur).get('/attendance/missed').expect(200)).body.map((m: any) => m.shiftId);
+    expect(missed).toContain(vardiya);
+    expect(missed).not.toContain(w.id);
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(fromNow(-0.5));
+    const late = (await k.api(mudur).get('/attendance/late').query({ day }).expect(200)).body.rows.find((r: any) => r.shiftId === w.id);
+    expect(late.status).toBe('ON_TIME');
+    await k.api(mudur).delete(`/shifts/${w.id}`).expect(200);
+  });
+
   it('planlama yetkisi olmayan, öteki şubenin müdürü ve komşu hesap göremez', async () => {
     await cover(vardiya, bos).expect(403);
     const m = await k.davet('Şube Müdürü', 'Öteki Müdür', [{ branchId: k.sube2 }]);
@@ -58,6 +94,8 @@ describe('gelmeyenin yerine', () => {
     await write(o, bos, { endsAt: fromNow(7).toISOString() }).expect(400);
     const other = await shift(uzak, -2, 5, k.sube2);
     await write(o, bos, { coversShiftId: other }).expect(404);
+    // Pencere açık kalmış: geçmiş saate yazılmaz.
+    expect((await write(o, bos, { startsAt: fromNow(-0.4).toISOString() }).expect(409)).body.code).toBe('COVER_START_PAST');
   });
 
   it('aynı anda iki kişi yazılamaz; yazılan listede görünür, haftayı kopyalayınca geçmez', async () => {

@@ -253,7 +253,7 @@ export function LateTodayPage() {
                     <TableCell align="right">{r.status === 'LATE' || r.status === 'NOT_STARTED' ? durationText(r.lateMinutes) : ''}</TableCell>
                     <TableCell>{r.lastNoticeAt ? `${timeOf(r.lastNoticeAt)} ${r.lastNoticeKind === 'NOT_STARTED_MANUAL' ? '(elle)' : '(otomatik)'}` : ''}</TableCell>
                     <TableCell align="right">
-                      {r.status === 'NOT_STARTED' && live && r.cover === null && can(access, 'SHIFT_MANAGE') && (
+                      {r.status === 'NOT_STARTED' && r.cover === null && can(access, 'SHIFT_MANAGE') && (
                         <Button size="small" variant="outlined" sx={{ minHeight: 44, m: 0.5 }} aria-label={t('{kisi} yerine kim gelebilir', { kisi: r.personName })} onClick={() => setCoverRow(r)}>
                           {t('Yerine kim gelebilir')}
                         </Button>

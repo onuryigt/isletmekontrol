@@ -53,6 +53,11 @@ export class CreateShiftDto {
   @IsOptional() @IsUUID() coversShiftId?: string;
 }
 
+/** Gelmeyenin yerine: başlangıç verilmezse sonraki çeyrek saat. */
+export class ShiftCoverQueryDto {
+  @IsOptional() @IsISO8601() start?: string;
+}
+
 /** Vardiyayı yazmadan önce çakışma ve uyarı önizlemesi (36. aşama). */
 export class CheckShiftDto {
   @IsUUID() branchId: string;

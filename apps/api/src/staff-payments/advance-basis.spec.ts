@@ -1,4 +1,4 @@
-import { advanceBasis, type AdvancePayment, monthEnd, previousMonthEnd, wageMonth } from './advance-basis';
+import { advanceBasis, type AdvancePayment, monthEnd, paidOften, previousMonthEnd, wageMonth } from './advance-basis';
 
 const pay = (category: string, amount: number, day: string, periodEnd: string | null = null): AdvancePayment => ({ category, amount, day, periodEnd });
 
@@ -19,7 +19,24 @@ describe('avans dayanağı', () => {
   it('geçen ayın maaşı yazılmamışsa o aydan kalan eklenir; bu ayın maaşı ödendiyse düşülür', () => {
     const open = advanceBasis('2027-01-02', { current: 200, previous: 3_000 }, [pay('ADVANCE', 500, '2026-12-20')]);
     expect(open).toMatchObject({ previous: { from: '2026-12-01', to: '2026-12-31', earned: 3_000, advances: 500 }, available: 2_700 });
+    const overtime = advanceBasis('2026-12-15', { current: 1_000, previous: 3_000 }, [pay('OVERTIME', 400, '2026-12-05')]);
+    expect(overtime).toMatchObject({ previous: { earned: 3_000, paid: 400 }, available: 3_600 });
     const done = advanceBasis('2026-12-30', { current: 2_900, previous: 3_000 }, [pay('SALARY', 3_000, '2026-12-28'), pay('SALARY', 3_000, '2026-12-05')]);
     expect(done).toMatchObject({ current: { paid: 3_000 }, previous: null, available: 0 });
+  });
+  it('haftalık ödenen ve geçen ay çalışmamış kişinin ay başındaki maaşı bu ayındır', () => {
+    const week = [pay('SALARY', 700, '2026-12-05'), pay('SALARY', 700, '2026-12-12')];
+    expect(paidOften(week)).toBe(true);
+    expect(paidOften([pay('SALARY', 2_000, '2026-12-05'), pay('SALARY', 700, '2026-12-12')])).toBe(false);
+    const often = [pay('SALARY', 700, '2026-11-21'), pay('SALARY', 700, '2026-11-28'), ...week];
+    expect(advanceBasis('2026-12-15', { current: 1_548, previous: 3_000 }, often)).toMatchObject({ current: { paid: 1_400 }, previous: null, available: 148 });
+    expect(advanceBasis('2026-12-15', { current: 1_548, previous: null }, [week[0]])).toMatchObject({ current: { paid: 700 }, previous: null, available: 848 });
+  });
+  it('geçen ay hak edilenden fazla alınan avans bu aydan düşülür; maaş yazılsa da', () => {
+    const over = [pay('ADVANCE', 3_600, '2026-11-20')];
+    expect(advanceBasis('2026-12-10', { current: 967, previous: 3_000 }, over)).toMatchObject({ previous: { earned: 3_000, advances: 3_600 }, available: 367 });
+    expect(advanceBasis('2026-12-10', { current: 967, previous: 3_000 }, [...over, pay('SALARY', 100, '2026-12-05')]).available).toBe(267);
+    // Ücret kaydı olmayan ayın ne kazandırdığı bilinmez; borç çıkarılmaz.
+    expect(advanceBasis('2026-12-10', { current: 967, previous: null }, over)).toMatchObject({ previous: null, available: 967 });
   });
 });

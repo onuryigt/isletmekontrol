@@ -44,7 +44,7 @@ describe('kayıtların vardiyayla eşleşmesi', () => {
 
 describe('gelmeyen vardiyalar', () => {
   const shifts = [shift('done', '09:00', '17:00'), shift('live', '20:00', '23:30', 'm2'), shift('soon', '22:58', '23:59', 'm3'), shift('came', '10:00', '18:00', 'm4'), shift('leave', '09:00', '17:00', 'm5')];
-  const records = [{ membershipId: 'm4', clockInAt: t('07:30') }];
+  const records = [{ membershipId: 'm4', clockInAt: t('07:30'), clockOutAt: null }];
   const res = missedShifts(shifts, records, { graceMinutes: 5, now, onLeave: (s) => s.membershipId === 'm5' });
 
   it('bitmiş: gelmedi, sürüyor: henüz gelmedi; tolerans içi, gelen ve izinli dönmez', () => {

@@ -1,5 +1,4 @@
 import {
-  cameToShift,
   DEFAULT_REMINDER_POLICY,
   digestDay,
   durationText,
@@ -14,6 +13,7 @@ import {
   remindable,
   reminderPolicyProblem,
   reminderPolicyView,
+  lastShiftForRecord,
   shiftForRecord,
   ShiftLite,
   soonDue,
@@ -21,6 +21,7 @@ import {
   summarizeLate,
   taskDueSoon,
 } from './reminders';
+import { cameToShift } from '../reports/punctuality';
 import { categoryOf } from '../notifications/preferences';
 
 const IST = 'Europe/Istanbul';
@@ -108,6 +109,18 @@ describe('çıkış hatırlatması', () => {
     expect(shiftForRecord(shifts, { membershipId: 'm1', clockInAt: ist('2027-03-10T17:30:00') })?.id).toBe('b');
     expect(shiftForRecord(shifts, { membershipId: 'm2', clockInAt: ist('2027-03-10T08:50:00') })).toBeNull();
     expect(shiftForRecord(shifts, { membershipId: 'm1', clockInAt: ist('2027-03-10T05:00:00') })).toBeNull();
+  });
+
+  it('vardiyasının ardından yerine yazılan kişiye ilk vardiyanın bitişinde çıkış hatırlatılmaz', () => {
+    const own = shift({ id: 'a' });
+    const cover = shift({ id: 'c', startsAt: ist('2027-03-10T17:00:00'), endsAt: ist('2027-03-10T22:00:00') });
+    const rec = { membershipId: 'm1', clockInAt: ist('2027-03-10T08:50:00'), clockOutAt: null };
+    expect(lastShiftForRecord([own, cover], rec, ist('2027-03-10T17:30:00'))?.id).toBe('c');
+    expect(lastShiftForRecord([own], rec, ist('2027-03-10T17:30:00'))?.id).toBe('a');
+    // Plansız içerideyken yazıldı.
+    expect(lastShiftForRecord([cover], rec, ist('2027-03-10T17:30:00'))?.id).toBe('c');
+    // Bölünmüş vardiya: arada çıkması gerekir.
+    expect(lastShiftForRecord([own, { ...cover, startsAt: ist('2027-03-10T18:30:00') }], rec, ist('2027-03-10T17:30:00'))?.id).toBe('a');
   });
 });
 
@@ -202,6 +215,9 @@ describe('mesaiye gelmeyen', () => {
     expect(came('2027-03-10T02:00:00', '2027-03-10T10:00:00')).toBe(true);
     expect(came('2027-03-10T02:00:00', '2027-03-10T05:00:00')).toBe(false);
     expect(came('2027-03-10T17:00:00', null)).toBe(false);
+    // Çıkışı girilmemiş kayıt: gündüz içeride olan gelmiştir; bir önceki akşam çıkışını unutan gelmemiştir.
+    expect(came('2027-03-10T01:00:00', null)).toBe(true);
+    expect(came('2027-03-09T20:00:00', null)).toBe(false);
     expect(came('2027-03-10T09:00:00', null, 'b')).toBe(false);
   });
 

@@ -94,21 +94,25 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
   const branchIds = [...new Set(rows.map((r) => r.warehouse.branchId))];
   const pairs = Prisma.join(rows.map((r) => Prisma.sql`(${r.warehouse.id}::uuid, ${r.product.id}::uuid)`));
   const units = await unitMap(tx);
-  const [history, orderLines, transferLines, others, recipes, recipeLines, entries, counting] = await Promise.all([
+  const [history, orderLines, transferLines, others, recipes, recipeLines, entries, counting, direct] = await Promise.all([
     // Son artıdan sonraki ilk hareket: eksi o gün başladı. Giriş, malı depoya sokan harekettir; elle düzeltme ve sayım giriş sayılmaz.
-    tx.$queryRaw<{ warehouse_id: string; product_id: string; since: string | null; in_day: string | null; in_quantity: number | null; produced: boolean; counted: string | null }[]>(Prisma.sql`
-      SELECT p.w::text AS warehouse_id, p.p::text AS product_id, to_char(f.business_date, 'YYYY-MM-DD') AS since,
-        to_char(i.business_date, 'YYYY-MM-DD') AS in_day, i.quantity::float8 AS in_quantity,
+    tx.$queryRaw<{ warehouse_id: string; product_id: string; since: string | null; since_at: Date | null; in_day: string | null; in_quantity: number | null; in_type: string | null; produced: boolean; made_anywhere: boolean; counted: string | null }[]>(Prisma.sql`
+      SELECT p.w::text AS warehouse_id, p.p::text AS product_id, to_char(f.business_date, 'YYYY-MM-DD') AS since, f.created_at AS since_at,
+        to_char(i.business_date, 'YYYY-MM-DD') AS in_day, i.quantity::float8 AS in_quantity, i.type::text AS in_type,
+        EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.p AND m.type = 'PRODUCTION_OUTPUT') AS made_anywhere,
         EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.p AND m.warehouse_id = p.w AND m.type = 'PRODUCTION_OUTPUT' AND m.created_at >= COALESCE(f.created_at, '-infinity')) AS produced,
         (SELECT to_char(MAX(c.count_date), 'YYYY-MM-DD') FROM stock_count_lines l JOIN stock_counts c ON c.id = l.count_id
           WHERE c.warehouse_id = p.w AND l.product_id = p.p AND c.status = 'APPROVED' AND c.archived_at IS NULL AND l.approved AND l.counted_quantity IS NOT NULL) AS counted
       FROM (VALUES ${pairs}) AS p(w, p)
       LEFT JOIN LATERAL (SELECT m.created_at FROM stock_movements m WHERE m.product_id = p.p AND m.warehouse_id = p.w AND m.balance_after >= 0 ORDER BY m.created_at DESC LIMIT 1) z ON true
       LEFT JOIN LATERAL (SELECT m.created_at, m.business_date FROM stock_movements m WHERE m.product_id = p.p AND m.warehouse_id = p.w AND m.created_at > COALESCE(z.created_at, '-infinity') ORDER BY m.created_at LIMIT 1) f ON true
-      LEFT JOIN LATERAL (SELECT m.business_date, m.quantity FROM stock_movements m WHERE m.product_id = p.p AND m.warehouse_id = p.w AND m.quantity > 0 AND m.type IN ('PURCHASE', 'TRANSFER_IN', 'PRODUCTION_OUTPUT', 'OPENING') ORDER BY m.created_at DESC LIMIT 1) i ON true`),
+      LEFT JOIN LATERAL (SELECT m.business_date, m.quantity, m.type FROM stock_movements m WHERE m.product_id = p.p AND m.warehouse_id = p.w AND m.quantity > 0 AND m.type IN ('PURCHASE', 'TRANSFER_IN', 'PRODUCTION_OUTPUT', 'OPENING')
+        -- İptal edilen ya da onayı kaldırılan giriş sayılmaz.
+        AND NOT EXISTS (SELECT 1 FROM stock_movements b WHERE b.source_id = m.source_id AND b.product_id = m.product_id AND b.warehouse_id = m.warehouse_id AND b.type IN ('PURCHASE_REVERSAL', 'TRANSFER_REVERSAL', 'PRODUCTION_REVERSAL') AND b.quantity < 0 AND b.created_at > m.created_at)
+        ORDER BY m.created_at DESC LIMIT 1) i ON true`),
     tx.purchaseOrderLine.findMany({
       where: { productId: { in: productIds }, order: { warehouseId: { in: warehouseIds }, status: { in: [...OPEN_ORDER] } } },
-      select: { productId: true, unitId: true, quantity: true, receivedQuantity: true, order: { select: { id: true, number: true, warehouseId: true, branchId: true, supplierId: true, orderDate: true, expectedDate: true } } },
+      select: { productId: true, unitId: true, quantity: true, receivedQuantity: true, order: { select: { id: true, number: true, warehouseId: true, branchId: true, supplierId: true, orderDate: true, expectedDate: true, createdAt: true } } },
     }),
     tx.stockTransferLine.findMany({
       where: { targetProductId: { in: productIds }, transfer: { status: 'IN_TRANSIT', targetWarehouseId: { in: warehouseIds } } },
@@ -122,6 +126,16 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     }),
     tx.stockMovement.findMany({ where: { productId: { in: productIds }, branchId: { in: branchIds }, type: 'PURCHASE', quantity: { gt: 0 }, createdAt: { gte: new Date(now.getTime() - ENTRY_DAYS * DAY_MS) } }, select: { productId: true, branchId: true, quantity: true }, orderBy: { createdAt: 'desc' }, take: 5000 }),
     tx.stockCountLine.findMany({ where: { productId: { in: productIds }, count: { warehouseId: { in: warehouseIds }, archivedAt: null, status: { in: ['OPEN', 'SUBMITTED'] } } }, select: { productId: true, countId: true, count: { select: { warehouseId: true } } } }),
+    // Teslim alma ekranından geçmeden, doğrudan giriş ya da faturayla stoğa giren mal (tedarikçisi belli olan).
+    tx.$queryRaw<{ warehouse_id: string; product_id: string; supplier_id: string; quantity: number; created_at: Date }[]>(Prisma.sql`
+      SELECT m.warehouse_id::text, m.product_id::text, COALESCE(e.supplier_id, v.party_id)::text AS supplier_id, m.quantity::float8 AS quantity, m.created_at
+      FROM stock_movements m
+      LEFT JOIN stock_entries e ON m.source_type = 'STOCK_ENTRY' AND e.id = m.source_id
+      LEFT JOIN ledger_invoices v ON m.source_type = 'INVOICE' AND v.id = m.source_id
+      WHERE (m.warehouse_id, m.product_id) IN (${pairs}) AND m.type IN ('PURCHASE', 'PURCHASE_REVERSAL')
+        AND COALESCE(e.supplier_id, v.party_id) IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM purchase_receipts r WHERE r.stock_entry_id = m.source_id OR m.source_id = ANY(r.late_entry_ids))
+        AND m.created_at >= (SELECT MIN(o.created_at) FROM purchase_orders o JOIN purchase_order_lines l ON l.order_id = o.id WHERE o.warehouse_id = m.warehouse_id AND l.product_id = m.product_id AND o.status IN (${Prisma.join([...OPEN_ORDER])}))`),
   ]);
   const suppliers = new Map((orderLines.length ? await tx.ledgerParty.findMany({ where: { id: { in: orderLines.map((l) => l.order.supplierId) } }, select: { id: true, name: true } }) : []).map((s) => [s.id, s.name]));
   const pastOf = new Map(history.map((h) => [`${h.warehouse_id}|${h.product_id}`, h]));
@@ -144,9 +158,23 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
       const from = units.get(l.unitId);
       const left = l.quantity.sub(l.receivedQuantity);
       // Günü gelmemiş sipariş bugünkü eksiyi açıklamaz.
-      if (l.productId !== r.product.id || l.order.warehouseId !== r.warehouse.id || !left.gt(0) || from?.family !== unit.family || (l.order.expectedDate ?? l.order.orderDate) > dbDay(today)) continue;
+      if (l.productId !== r.product.id || l.order.warehouseId !== r.warehouse.id || !left.gt(0) || from?.family !== unit.family || (l.order.expectedDate ? l.order.expectedDate > dbDay(today) : l.order.orderDate >= dbDay(today))) continue;
+      // Stok eksiye düştükten sonra verilen sipariş de açıklamaz.
+      if (past?.since && (iso(l.order.orderDate) > past.since || (iso(l.order.orderDate) === past.since && l.order.createdAt > past.since_at!))) continue;
       orders.set(l.order.id, { order: l.order, quantity: (orders.get(l.order.id)?.quantity ?? ZERO).add(convertQuantity(left, from, unit)) });
     }
+    // Malı faturayla ya da doğrudan girişle stoğa girmiş sipariş "teslim alınmamış" sayılmaz; gelen miktar eskisinden başlayarak düşülür.
+    const byDate = (x: { order: (typeof orderLines)[number]['order'] }, y: { order: (typeof orderLines)[number]['order'] }) =>
+      (x.order.expectedDate ?? x.order.orderDate).getTime() - (y.order.expectedDate ?? y.order.orderDate).getTime() || x.order.number - y.order.number;
+    const used = new Map<string, number>();
+    const waiting = [...orders.values()].sort(byDate).flatMap(({ order, quantity }) => {
+      const taken = used.get(order.supplierId) ?? 0;
+      const came = direct.filter((d) => d.warehouse_id === r.warehouse.id && d.product_id === r.product.id && d.supplier_id === order.supplierId && d.created_at >= order.createdAt).reduce((s, d) => s + d.quantity, 0);
+      const cut = Math.min(Number(quantity), Math.max(0, came - taken));
+      used.set(order.supplierId, taken + cut);
+      const left = Number(quantity) - cut;
+      return left > 0.00005 ? [{ order, quantity: Math.round(left * 10_000) / 10_000 }] : [];
+    });
     const transfers = new Map<string, { transfer: (typeof transferLines)[number]['transfer']; quantity: Dec }>();
     for (const l of transferLines) {
       if (l.targetProductId !== r.product.id || l.transfer.targetWarehouseId !== r.warehouse.id) continue;
@@ -157,7 +185,7 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     return {
       product: { id: r.product.id, name: r.product.name, unitId: r.product.unitId, unit: r.product.unit.abbreviation },
       warehouse: { id: r.warehouse.id, name: r.warehouse.name },
-      branch: { id: branch.id, name: branch.name },
+      branch: { id: branch.id, name: branch.name, businessId: branch.businessId },
       quantity: Number(r.quantity),
       value: r.value,
       since: past?.since ?? null,
@@ -167,9 +195,8 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
       countId: counting.find((c) => c.productId === r.product.id && c.count.warehouseId === r.warehouse.id)?.countId ?? null,
       reasons: negativeReasons({
         short: Number(r.short),
-        orders: [...orders.values()]
-          .sort((a, b) => (a.order.expectedDate ?? a.order.orderDate).getTime() - (b.order.expectedDate ?? b.order.orderDate).getTime() || a.order.number - b.order.number)
-          .map(({ order, quantity }) => ({ id: order.id, no: orderNo(order.number), supplierName: suppliers.get(order.supplierId) ?? '', quantity: Number(quantity), expectedDate: order.expectedDate && iso(order.expectedDate) })),
+        orders: waiting
+          .map(({ order, quantity }) => ({ id: order.id, no: orderNo(order.number), supplierName: suppliers.get(order.supplierId) ?? '', quantity, expectedDate: order.expectedDate && iso(order.expectedDate) })),
         transfers: [...transfers.values()]
           .sort((a, b) => a.transfer.transferDate.getTime() - b.transfer.transferDate.getTime() || a.transfer.documentNo.localeCompare(b.transfer.documentNo))
           .map(({ transfer, quantity }) => ({ id: transfer.id, no: transfer.documentNo, from: `${transfer.sourceWarehouse.branch.name} · ${transfer.sourceWarehouse.name}`, quantity: Number(quantity), day: iso(transfer.transferDate) })),
@@ -177,7 +204,8 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
           .filter((o) => o.productId === r.product.id && o.warehouse.branchId === branch.id && o.warehouse.id !== r.warehouse.id)
           .sort((a, b) => b.quantity.cmp(a.quantity) || a.warehouse.id.localeCompare(b.warehouse.id))
           .map((o) => ({ id: o.warehouse.id, name: o.warehouse.name, quantity: Number(o.quantity) })),
-        unproduced: made.has(r.product.id) && !usual && !past?.produced,
+        // Mal bu depoya üretimle geliyorsa (ya da hiçbir yerde üretimi yazılmamışsa) üretim beklenir; merkezde yapılıp gönderilende beklenmez.
+        unproduced: made.has(r.product.id) && !usual && !past?.produced && (past?.in_day ? past.in_type === 'PRODUCTION_OUTPUT' : !past?.made_anywhere && !transfers.size),
         // Tane ile sayılan malda birim karışmaz: tek alınan bütün bir pasta tek porsiyonda bitebilir.
         recipe: top && usual && unit.family !== 'PIECE' ? { ...top, usualEntry: median(usual) } : null,
         neverIn: !past?.in_day,

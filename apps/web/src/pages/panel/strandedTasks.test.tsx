@@ -44,8 +44,8 @@ describe('sahibi bugün olmayan görevler', () => {
     expect(api.find('PATCH', '/tasks/1')).toHaveLength(1);
   });
 
-  it('böyle görev yoksa ya da sunucu eskiyse bölüm çizilmez', async () => {
-    const { api } = open(() => reply(404, { message: 'Cannot GET /tasks/stranded' }));
+  it.each([404, 400])('sunucu eskiyse (%i) bölüm çizilmez', async (status) => {
+    const { api } = open(() => reply(status, { message: 'Cannot GET /tasks/stranded' }));
     await waitFor(() => expect(api.find('GET', '/tasks/stranded')).toHaveLength(1));
     expect(await screen.findByRole('heading', { name: 'Görevler' })).toBeInTheDocument();
     expect(screen.queryByText(/Sahibi/)).not.toBeInTheDocument();

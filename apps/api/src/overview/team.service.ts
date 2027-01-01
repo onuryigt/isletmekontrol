@@ -19,7 +19,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayStartIn } from '../reports/period';
-import { EARLY_WINDOW_MS, evaluateShift, recordsUntil } from '../reports/punctuality';
+import { cameToShift, evaluateShift, recordsFrom, recordsUntil } from '../reports/punctuality';
 import { dayIn, parseDay } from '../workforce/dates';
 import { breakOverMinutes } from './attention';
 
@@ -171,7 +171,7 @@ export class TeamService {
       if (attBranches?.length) {
         const { start, end } = span(attBranches);
         const rows = await tx.attendanceRecord.findMany({
-          where: { branchId: { in: [...attIds] }, clockInAt: { gte: new Date(start.getTime() - EARLY_WINDOW_MS), lt: recordsUntil(end) } },
+          where: { branchId: { in: [...attIds] }, clockInAt: { gte: recordsFrom(start), lt: recordsUntil(end) } },
           select: {
             id: true,
             membershipId: true,
@@ -225,8 +225,7 @@ export class TeamService {
         if (!attBranches || !attIds.has(s.branchId)) {
           return { ...base, state: 'PLANNED' as TeamShiftState, lateMinutes: 0, earlyLeaveMinutes: 0, firstClockIn: null, lastClockOut: null, break: null };
         }
-        const windowStart = s.startsAt.getTime() - EARLY_WINDOW_MS;
-        const mine = records.filter((r) => r.membershipId === s.membershipId && r.clockInAt.getTime() >= windowStart && r.clockInAt.getTime() < s.endsAt.getTime());
+        const mine = records.filter((r) => cameToShift(s, r));
         mine.forEach((r) => usedRecords.add(r.id));
         const res = evaluateShift(s, mine, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: onLeave.has(s.membershipId) });
         const state = shiftState(s, res.outcome, mine, now);
