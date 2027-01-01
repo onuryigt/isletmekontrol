@@ -9,20 +9,20 @@ Kayıtta sıfırın altında görünen malzemelerin olası nedeni ve düzeltilec
 | `count` | Eksi görünen depo ve malzeme çifti sayısı. `items` en çok 30 satırdır; son alış fiyatıyla tutarı büyük olan önce gelir. |
 | `items[].quantity`, `value` | Eksi miktar (stok biriminde) ve son alış fiyatıyla tutarı (kuruş, artı sayı). Fiyatı yoksa `value: null`. |
 | `since` | Eksiye düşüren hareketin iş günü. |
-| `lastIn`, `lastCount` | Depoya son giren (alış, transfer, üretim, açılış) ve son onaylı sayım. Elle düzeltme giriş sayılmaz. |
+| `lastIn`, `lastCount` | Depoya son giren (alış, transfer, üretim, açılış) ve son onaylı sayım. Elle düzeltme ve iptal edilmiş giriş sayılmaz. |
 | `countId` | Malzemeyi içeren süren sayım. |
 | `reasons[]` | Olası nedenler, en olası olanı başta. Boşsa kayıtlarda neden bulunamamıştır. |
 
 **`reasons[].kind`**
 
 - `recipe`: bir menü reçetesinin tek porsiyonu, malzemenin son 180 gündeki ortanca alış miktarının en az yarısı kadar. Birim yanlış yazılmış olabilir (200 g yerine 200 kg). Tane ile sayılan malda bakılmaz. Her zaman başta gelir: reçete düzelmeden yazılan giriş yine erir.
-- `production`: kendi reçetesi olan, satın alınmayan ürünün eksiye düştüğünden beri bu depoya üretimi yazılmamış.
-- `order`: bu depoya verilmiş, beklenen günü gelmiş (gün yazılmadıysa sipariş günü geçmiş), teslim alınmamış sipariş.
+- `production`: kendi reçetesi olan, satın alınmayan ürünün eksiye düştüğünden beri bu depoya üretimi yazılmamış. Yalnız bu depoya son giriş üretimse ya da ürünün hiçbir yerde üretimi yoksa; merkezde yapılıp gönderilen üründe söylenmez.
+- `order`: bu depoya verilmiş, beklenen günü gelmiş (gün yazılmadıysa sipariş günü geçmiş), teslim alınmamış sipariş. Stok eksiye düştükten sonra verilen sipariş sayılmaz. Aynı tedarikçiden siparişten sonra faturayla giren miktar düşülür; kalanı yoksa sipariş söylenmez. Tedarikçisi yazılmamış elle giriş siparişe bağlanamaz.
 - `transfer`: bu depoya yola çıkmış, teslim alınmamış sevkiyat.
 - `warehouse`: aynı şubenin malı duran öteki deposu.
 - `neverIn`: depoya hiç giriş yazılmamış. Yalnız başka neden yoksa.
 
-`order`, `transfer` ve `warehouse` içinde `covers`: eksiği kapatmaya yeter mi; yetenler öne alınır. `more`: aynı türden kaç kayıt daha var.
+`order`, `transfer` ve `warehouse` içinde `covers`: eksiği kapatmaya yeter mi; yetenler öne alınır, yetmeyende ekran bunu söyler. `more`: aynı türden kaç kayıt daha var.
 
 **Panel:** Stok durumu sayfasında, eksi malzeme varsa kutucukların altında "Eksiye düşen {n} malzeme" bölümü. Kategori, arama ya da kritik süzgeci açıkken gizlenir. Her satırda düzeltilecek yere giden düğme ve yalnız o malzemeyle sayım açan "Bunu say" vardır; düğmeler kişinin iznine göre çıkar.
 

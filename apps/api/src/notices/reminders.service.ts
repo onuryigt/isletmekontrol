@@ -28,12 +28,12 @@ import { memberAccesses, membersCoveringPerson } from '../notifications/recipien
 import { REVIEW_LATE_HOURS, reviewableIn } from '../workforce/task-model';
 import { targetMembers } from '../workforce/task-targets';
 import { activeBranches, coversPerson, expandUnits, visibility, WorkBranch } from '../workforce/workplace';
+import { cameToShift, recordsFrom } from '../reports/punctuality';
 import { COVER_SELECT, coverView } from '../workforce/shift-cover';
 import { parseDay } from '../workforce/dates';
 import { addDays, localClock, recordedClock } from '../common/clock';
 import { allBranches, dayEnd, dayStart, FinBranch } from '../finance/finance-common';
 import {
-  cameToShift,
   CLOCKING_LOOKBACK_DAYS,
   digestDay,
   durationText,
@@ -54,7 +54,7 @@ import {
   NoticeKind,
   remindable,
   reminderPolicyView,
-  shiftForRecord,
+  lastShiftForRecord,
   soonDue,
   startedFor,
   summarizeLate,
@@ -231,7 +231,7 @@ export class RemindersService {
     const tzOf = (branchId: string) => ctx.branchById.get(branchId)!.timezone;
     const policyFor = (branchId: string) => ctx.policyOf(ctx.branchById.get(branchId)!.businessId);
     const firstIn = (s: { membershipId: string; startsAt: Date; endsAt: Date }) =>
-      records.find((r) => r.membershipId === s.membershipId && r.clockInAt.getTime() >= s.startsAt.getTime() - 3 * HOUR && r.clockInAt.getTime() < s.endsAt.getTime()) ?? null;
+      records.find((r) => cameToShift(s, r)) ?? null;
 
     // 1) Akşamdan: ertesi günün vardiyaları, kişi başına tek bildirim.
     const evening = new Map<string, { membershipId: string; day: string; shifts: typeof live }>();
@@ -490,7 +490,7 @@ export class RemindersService {
   private async clockOutReminders(tx: Tx, accountId: string, ctx: Awaited<ReturnType<RemindersService['context']>>, now: Date, result: RunResult) {
     const open = await tx.attendanceRecord.findMany({
       where: { clockOutAt: null, clockOutMissing: false, clockInAt: { gte: new Date(now.getTime() - 36 * HOUR) } },
-      select: { id: true, membershipId: true, branchId: true, clockInAt: true },
+      select: { id: true, membershipId: true, branchId: true, clockInAt: true, clockOutAt: true },
     });
     const live = open.filter((r) => ctx.people.has(r.membershipId) && ctx.branchById.has(r.branchId));
     if (!live.length) return;
@@ -502,7 +502,7 @@ export class RemindersService {
     for (const r of live) {
       const p = ctx.policyOf(ctx.branchById.get(r.branchId)!.businessId);
       if (!p.clockOutEnabled) continue;
-      const end = expectedEnd(r.clockInAt, shiftForRecord(shifts, r)?.endsAt ?? null);
+      const end = expectedEnd(r.clockInAt, lastShiftForRecord(shifts, r, now)?.endsAt ?? null);
       const over = minutesSince(end, now);
       if (over < p.clockOutMinutes) continue;
       due.push({ r, end, over, employee: true, team: over >= p.clockOutEscalateMinutes });
@@ -713,7 +713,7 @@ export class RemindersService {
       const [records, leaves, notices] = memberIds.length
         ? await Promise.all([
             tx.attendanceRecord.findMany({
-              where: { membershipId: { in: memberIds }, clockInAt: { gte: new Date(minStart - 3 * HOUR), lt: new Date(maxEnd) } },
+              where: { membershipId: { in: memberIds }, clockInAt: { gte: recordsFrom(new Date(minStart)), lt: new Date(maxEnd) } },
               select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true },
               orderBy: { clockInAt: 'asc' },
             }),
@@ -728,7 +728,7 @@ export class RemindersService {
       const rows = shifts.map((s) => {
         const b = branchById.get(s.branchId)!;
         const tolerance = policyOf(b.businessId).lateToleranceMinutes;
-        const rec = records.find((r) => r.membershipId === s.membershipId && r.clockInAt.getTime() >= s.startsAt.getTime() - 3 * HOUR && r.clockInAt.getTime() < s.endsAt.getTime()) ?? null;
+        const rec = records.find((r) => cameToShift(s, r)) ?? null;
         const leave = leaves.some((l) => l.membershipId === s.membershipId && l.startDate <= dayDate && l.endDate >= dayDate);
         const st = lateStatus({ startsAt: s.startsAt, endsAt: s.endsAt, firstClockIn: rec?.clockInAt ?? null, onLeave: leave }, now, tolerance);
         const mine = notices.filter((n) => n.entityId === s.id);
@@ -795,8 +795,8 @@ export class RemindersService {
       if (!access.coversBranch('ATTENDANCE_MANAGE', { id: s.branchId, businessId: s.branch.businessId })) throw new ForbiddenException('Bu şubede mesai kayıtlarını düzeltme yetkiniz yok.');
       if (s.membership.status !== 'ACTIVE') throw new BadRequestException('Kişi artık hesapta etkin değil.');
       if (now < s.startsAt || now >= s.endsAt) throw new BadRequestException('Hatırlatma yalnızca süren vardiyada giriş yapmamış kişiye gönderilir.');
-      const rec = await tx.attendanceRecord.findFirst({ where: { membershipId: s.membershipId, clockInAt: { gte: new Date(s.startsAt.getTime() - 3 * HOUR), lt: s.endsAt } } });
-      if (rec) throw new BadRequestException('Kişi bu vardiya için giriş yapmış.');
+      const records = await tx.attendanceRecord.findMany({ where: { membershipId: s.membershipId, clockInAt: { gte: recordsFrom(s.startsAt), lt: s.endsAt } }, select: { membershipId: true, clockInAt: true, clockOutAt: true } });
+      if (records.some((r) => cameToShift(s, r))) throw new BadRequestException('Kişi bu vardiya için giriş yapmış.');
       const last = await tx.scheduledNoticeLog.findFirst({ where: { entityId: s.id, kind: 'NOT_STARTED_MANUAL' }, orderBy: { createdAt: 'desc' } });
       if (last && now.getTime() - last.createdAt.getTime() < MANUAL_REMIND_COOLDOWN_MINUTES * MIN) {
         const wait = MANUAL_REMIND_COOLDOWN_MINUTES - minutesSince(last.createdAt, now);

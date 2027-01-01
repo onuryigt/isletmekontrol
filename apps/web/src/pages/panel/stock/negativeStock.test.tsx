@@ -13,7 +13,7 @@ const status = {
   total: { stockValue: 0, unpricedCount: 0, criticalCount: 0, zeroCount: 0, negativeCount: 0, levelMissingCount: 0 },
 };
 const item = (name: string, reasons: NegativeItem['reasons'], extra: Partial<NegativeItem> = {}): NegativeItem => ({
-  product: { id: `p-${name}`, name, unitId: 'u-kg', unit: 'kg' }, warehouse: { id: 'w-1', name: 'Mutfak' }, branch: { id: 'b-1', name: 'Moda' },
+  product: { id: `p-${name}`, name, unitId: 'u-kg', unit: 'kg' }, warehouse: { id: 'w-1', name: 'Mutfak' }, branch: { id: 'b-1', name: 'Moda', businessId: 'biz' },
   quantity: -4, value: 12_000, since: '2026-12-28', lastIn: { day: '2026-12-20', quantity: 10 }, lastCount: null, countId: null, reasons, ...extra,
 });
 const show = (items: unknown, access: object = {}) => renderApp('/panel/stok/durum', { ...signedIn, routes: { ...baseRoutes({ ...stockAccess(), ...access } as never), 'GET /stock/levels': status, 'GET /stock/levels/negative': items, 'POST /stock/counts': { results: [{ countId: 'c-9' }] } } });
@@ -29,9 +29,9 @@ describe('eksiye düşen malzemeler', () => {
     const box = await screen.findByRole('region', { name: 'Eksiye düşen 5 malzeme' });
     expect(within(box).getByText('S-00012 siparişi teslim alınmamış görünüyor: Toptan, 20 kg, beklenen gün 27 Ara 2026. Böyle 1 kayıt daha var.')).toBeInTheDocument();
     expect(within(box).getByRole('link', { name: 'Siparişten teslim al: Süt' })).toHaveAttribute('href', '/panel/stok/satin-alma?sekme=teslim&siparis=o-1');
-    expect(within(box).getByText('Ayrıca: Mal başka depoda duruyor: Ana depo, 2,5 kg. Taşındıysa transferi yazılmamış.')).toBeInTheDocument();
+    expect(within(box).getByText('Ayrıca: Mal başka depoda duruyor: Ana depo, 2,5 kg. Taşındıysa transferi yazılmamış. Yazılsa da eksiği tek başına kapatmaz.')).toBeInTheDocument();
     expect(within(box).getByText(/bir porsiyon 100 kg harcıyor; genelde bir alışta 50 kg geliyor/)).toBeInTheDocument();
-    expect(within(box).getByRole('link', { name: 'Reçeteyi kontrol et: Un' })).toHaveAttribute('href', '/panel/stok/receteler?malzeme=p-Un');
+    expect(within(box).getByRole('link', { name: 'Reçeteyi kontrol et: Un' })).toHaveAttribute('href', '/panel/stok/receteler?isletme=biz&malzeme=p-Un');
     expect(within(box).getByText(/Kayıtlarda nedeni görünmüyor/)).toBeInTheDocument();
     expect(within(box).getByRole('link', { name: 'Süren sayımı aç: Tuz' })).toHaveAttribute('href', '/panel/stok/sayim/c-1');
     expect(within(box).queryByText('Sos')).toBeNull();

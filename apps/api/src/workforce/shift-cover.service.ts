@@ -8,8 +8,9 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
-import { DAY } from './dates';
+import { DAY, dayIn } from './dates';
 import { coverageDrops } from './leave-impact';
+import { isForgottenOpen } from './open-record';
 import { assertUncovered, COVER_MIN_MS, coverStart } from './shift-cover';
 import { shiftAlternatives } from './shifts.service';
 import { activeBranches, assertCoversBranch, branchTimeZone, coversPerson, loadBranch, workplacesOf } from './workplace';
@@ -18,27 +19,27 @@ import { activeBranches, assertCoversBranch, branchTimeZone, coversPerson, loadB
 export class ShiftCoverService {
   constructor(private readonly db: PrismaService) {}
 
-  async options(access: Access, id: string, now = new Date()) {
+  /** `start`: dışarıdan gelecek kişi için daha geç bir başlangıç; geçmişse ya da çok geçse sınıra çekilir. */
+  async options(access: Access, id: string, start?: string, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const s = await tx.shift.findUnique({ where: { id }, include: { membership: { select: { user: { select: { fullName: true } } } } } });
       if (!s) throw new NotFoundException('Vardiya bulunamadı.');
       const branch = await loadBranch(tx, s.branchId, { active: true });
       assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       await assertUncovered(tx, s, now);
-      const from = coverStart(now);
-      const short = s.endsAt.getTime() - from.getTime() < COVER_MIN_MS;
+      const earliest = coverStart(now);
+      const short = s.endsAt.getTime() - earliest.getTime() < COVER_MIN_MS;
+      const wanted = start ? coverStart(new Date(start)) : earliest;
+      const from = new Date(Math.max(earliest.getTime(), Math.min(wanted.getTime(), s.endsAt.getTime() - COVER_MIN_MS)));
       const branches = await activeBranches(tx);
-      const people = short ? [] : await shiftAlternatives(tx, { start: from, end: s.endsAt, branch, exceptMemberId: s.membershipId, stationId: s.stationId, branches });
+      const inside = (await tx.attendanceRecord.findMany({ where: { clockOutAt: null, clockInAt: { gt: new Date(now.getTime() - DAY) } }, select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true } })).filter((r) => !isForgottenOpen(r, now));
+      const first = new Set(inside.filter((r) => r.branchId === branch.id).map((r) => r.membershipId));
+      const people = short ? [] : await shiftAlternatives(tx, { start: from, end: s.endsAt, branch, exceptMemberId: s.membershipId, stationId: s.stationId, exceptIds: [s.id], workDay: dayIn(s.startsAt, branchTimeZone(branch)), first, branches });
       const ids = people.map((p) => p.membershipId);
-      const [records, users] = ids.length
-        ? await Promise.all([
-            tx.attendanceRecord.findMany({ where: { membershipId: { in: ids }, clockInAt: { gte: new Date(now.getTime() - DAY) } }, select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true } }),
-            access.has('MEMBER_VIEW') ? tx.membership.findMany({ where: { id: { in: ids } }, select: { id: true, user: { select: { phone: true } } } }) : [],
-          ])
-        : [[], []];
+      const users = ids.length && access.has('MEMBER_VIEW') ? await tx.membership.findMany({ where: { id: { in: ids } }, select: { id: true, user: { select: { phone: true } } } }) : [];
       const candidates = [];
       for (const { issues: _, ...p } of people) {
-        const open = records.find((r) => r.membershipId === p.membershipId && !r.clockOutAt);
+        const open = inside.find((r) => r.membershipId === p.membershipId);
         const phone = users.find((u) => u.id === p.membershipId)?.user.phone ?? null;
         candidates.push({
           ...p,
@@ -58,6 +59,8 @@ export class ShiftCoverService {
         branchName: branch.name,
         stationId: s.stationId,
         shiftStartsAt: s.startsAt,
+        /** En erken başlangıç: sonraki çeyrek saat. */
+        earliestStart: earliest,
         startsAt: from,
         endsAt: s.endsAt,
         /** Yarım saatten az kaldı: kimse önerilmez. */

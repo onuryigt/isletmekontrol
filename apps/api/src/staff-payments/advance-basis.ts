@@ -1,6 +1,6 @@
 /**
  * Avans dayanağı (saf mantık): kişinin avans gününe kadar tahmini hak
- * ettiğinden, o döneme ait avans ve maaş ödemeleri düşülür. Tahmindir; yalnız
+ * ettiğinden (işverene maliyetiyle; kişinin eline geçecek net bilinmez), o döneme ait avans ve maaş ödemeleri düşülür. Tahmindir; yalnız
  * bilgi verir, kaydı engellemez. Tutarlar kuruş, günler "YYYY-AA-GG".
  */
 export interface AdvancePayment {
@@ -35,28 +35,45 @@ export function previousMonthEnd(day: string): string {
   return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
 }
 
-/** Ödemenin hangi ayın maaşı ya da avansı olduğu ("YYYY-AA"). */
-export function wageMonth(p: AdvancePayment): string {
+/**
+ * Haftalık ya da on beş günlük ödenen kişi: dönemi yazılmamış iki maaş ödemesi 6-8 ya da 13-15 gün arayla
+ * ve birbirine yakın tutarda. Böyle kişide ödeme, yapıldığı ayın maaşıdır.
+ */
+export function paidOften(payments: readonly AdvancePayment[]): boolean {
+  const mine = payments.filter((p) => p.category === 'SALARY' && !p.periodEnd).sort((a, b) => a.day.localeCompare(b.day));
+  return mine.some((a, i) =>
+    mine.slice(i + 1).some((b) => {
+      const gap = Math.round((Date.parse(b.day) - Date.parse(a.day)) / 86_400_000);
+      return ((gap >= 6 && gap <= 8) || (gap >= 13 && gap <= 15)) && Math.min(a.amount, b.amount) >= Math.max(a.amount, b.amount) * 0.75;
+    }),
+  );
+}
+
+/** Ödemenin hangi ayın maaşı ya da avansı olduğu ("YYYY-AA"). `often`: ödeme yapıldığı ayındır. */
+export function wageMonth(p: AdvancePayment, often = false): string {
   if (p.periodEnd) return p.periodEnd.slice(0, 7);
-  if (p.category === 'ADVANCE' || Number(p.day.slice(8)) >= LATE_DAY) return p.day.slice(0, 7);
+  if (often || p.category === 'ADVANCE' || Number(p.day.slice(8)) >= LATE_DAY) return p.day.slice(0, 7);
   return previousMonthEnd(p.day).slice(0, 7);
 }
 
-const month = (from: string, to: string, earned: number, payments: AdvancePayment[]): MonthBasis => {
-  const mine = payments.filter((p) => wageMonth(p) === from.slice(0, 7));
-  const sum = (f: (p: AdvancePayment) => boolean) => mine.filter(f).reduce((a, p) => a + p.amount, 0);
-  return { from, to, earned, advances: sum((p) => p.category === 'ADVANCE'), paid: sum((p) => WAGES.has(p.category)) };
-};
-
 /**
- * `previous`: önceki ayın maaşı yazılmamışsa o aydan kalan; yazılmışsa `null`,
- * çünkü tahmin bordro değildir ve ödenmiş ay kapanmıştır.
+ * `previous`: önceki ayın maaşı yazılmamışsa o aydan kalan (avans hak edilenden fazlaysa eksi). Maaş yazıldıysa
+ * ay kapanmıştır ve `null` döner; yalnız avansı hak ettiğini aşan ay, maaşı yazılsa da eksiyle taşınır.
+ * `earned.previous` o ay hiç ücret kaydı yoksa `null`dır: o zaman önceki aya hiçbir şey yazılmaz.
  */
-export function advanceBasis(day: string, earned: { current: number; previous: number }, payments: AdvancePayment[]) {
-  const current = month(monthStart(day), day, earned.current, payments);
-  const end = previousMonthEnd(day);
-  const last = month(monthStart(end), end, earned.previous, payments);
-  const previous = last.paid === 0 && last.earned - last.advances > 0 ? last : null;
+export function advanceBasis(day: string, earned: { current: number; previous: number | null }, payments: AdvancePayment[]) {
+  // Önceki ay çalışmamış kişinin ay başındaki ödemesi de bu ayındır.
+  const often = !earned.previous || paidOften(payments);
+  const month = (from: string, to: string, sum: number): MonthBasis & { salary: number } => {
+    const mine = payments.filter((p) => wageMonth(p, often) === from.slice(0, 7));
+    const total = (f: (p: AdvancePayment) => boolean) => mine.filter(f).reduce((a, p) => a + p.amount, 0);
+    return { from, to, earned: sum, advances: total((p) => p.category === 'ADVANCE'), paid: total((p) => WAGES.has(p.category)), salary: total((p) => p.category === 'SALARY') };
+  };
+  const view = ({ salary: _, ...m }: MonthBasis & { salary: number }): MonthBasis => m;
   const left = (m: MonthBasis) => m.earned - m.advances - m.paid;
-  return { current, previous, available: Math.max(0, left(current) + (previous ? left(previous) : 0)) };
+  const current = month(monthStart(day), day, earned.current);
+  const end = previousMonthEnd(day);
+  const last = month(monthStart(end), end, earned.previous ?? 0);
+  const open = earned.previous !== null && left(last) !== 0 && (last.salary === 0 || last.advances > last.earned);
+  return { current: view(current), previous: open ? view(last) : null, available: Math.max(0, left(current) + (open ? left(last) : 0)) };
 }

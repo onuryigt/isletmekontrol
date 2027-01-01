@@ -11,7 +11,7 @@ const row = (over: Partial<MissedShift> = {}): MissedShift => ({ shiftId: 's1', 
 const person = (over: object) => ({ membershipId: 'm-1', personName: 'Ece Su', roleName: 'Garson', weekMinutes: 1200, warnings: [], presence: 'HERE', phone: '+90 555 111 22 33', ...over });
 const warn = { kind: 'WEEKLY_HOURS', severity: 'WARN', message: 'Haftalık 45 saati aşar.' };
 const options = (over: object = {}) => ({
-  shiftId: 's1', personName: 'Deniz Ak', branchId: BRANCH_ID, branchName: 'Kadıköy', stationId: null, startsAt: at(10, 15), endsAt: at(18), short: false,
+  shiftId: 's1', personName: 'Deniz Ak', branchId: BRANCH_ID, branchName: 'Kadıköy', stationId: null, earliestStart: at(10, 15), startsAt: at(10, 15), endsAt: at(18), short: false,
   candidates: [person({}), person({ membershipId: 'm-2', personName: 'Can Er', presence: 'OUT', phone: null, weekMinutes: 0, warnings: [warn] })],
   gaps: [{ day: '2026-12-15', start: '10:15', end: '18:00', required: 2, before: 2, after: 1, branchId: BRANCH_ID, branchName: 'Kadıköy' }],
   ...over,
@@ -42,6 +42,22 @@ describe('gelmeyenin yerine', () => {
     const sent = api.find('POST', '/shifts');
     expect(sent).toHaveLength(1);
     expect(sent[0].body).toMatchObject({ membershipId: 'm-1', coversShiftId: 's1', startsAt: at(10, 15), endsAt: at(18), note: 'Deniz Ak yerine', allowWarnings: false });
+  });
+
+  it('dışarıdan gelecek kişi için başlangıç ileri alınır, uygun kişiler o saate göre yeniden sorulur', async () => {
+    const { api } = open([row()], {
+      'GET /shifts/s1/cover': (c: { query: URLSearchParams }) => options({ startsAt: c.query.get('start') ?? at(10, 15) }),
+      'POST /shifts': { id: 'n1' },
+    });
+    await userEvent.click(within(await box()).getByRole('button', { name: /yerine kim gelebilir/ }));
+    const d = await screen.findByRole('dialog');
+    await userEvent.click(await within(d).findByRole('combobox', { name: 'Başlangıç' }));
+    expect(screen.getAllByRole('option')).toHaveLength(9);
+    await userEvent.click(screen.getByRole('option', { name: '11:00' }));
+    expect(await within(d).findByText(/kalan saat 11:00–18:00/)).toBeInTheDocument();
+    await userEvent.click(within(d).getByRole('radio', { name: /Ece Su/ }));
+    await userEvent.click(within(d).getByRole('button', { name: 'Vardiyayı yaz' }));
+    await waitFor(() => expect(api.find('POST', '/shifts')[0]?.body).toMatchObject({ startsAt: at(11), endsAt: at(18) }));
   });
 
   it('uyarısı olan kişi uyarı görülerek yazılır; başkası yazmışsa nedeni görünür', async () => {

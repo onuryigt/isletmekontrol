@@ -39,12 +39,42 @@ describe('sahibi bugün olmayan görevler', () => {
     expect(items[0].takeovers).toEqual([{ membershipId: icerde.membershipId, personName: 'İçeride Olan', presence: 'HERE', startsAt: null, openTasks: 1 }]);
   });
 
+  it('dünkü vardiyası gece bitmiş, gece çıkmış, vardiyaya yazılmayan ve saatlik izinli kişi yanlış nedenle çıkmaz', async () => {
+    const [gece, kapanis, yonetici, saatlik, unutan] = [await kisi('Gece'), await kisi('Kapanış'), await kisi('Yönetici'), await kisi('Saatlik'), await kisi('Unutan')];
+    const d = (await k.db.query(`SELECT (date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1) AS t`, [zone])).rows[0].t as Date;
+    const at = (hour: number) => new Date(d.getTime() + hour * 3_600_000);
+    // Vardiyası 00.30'da bitti, 23.54'te çıktı: bugün gelmemiş değil, vardiyası yok.
+    await shift(gece, at(-7), at(0.5));
+    await record(gece, at(-7), at(-0.1));
+    // Vardiya planına yazılmamış kapanışçı 02.02'de çıktı.
+    await record(kapanis, at(-6), at(2.03));
+    await k.db.query('UPDATE memberships SET shift_enabled = false WHERE id = ANY($1)', [[kapanis.membershipId, yonetici.membershipId]]);
+    await shift(saatlik, h(-1), h(5));
+    await k.db.query(`INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, start_minute, end_minute, status, updated_at) VALUES (gen_random_uuid(), $1, $2, 'ANNUAL', $3, $3, 540, 1020, 'APPROVED', now())`, [k.A.accountId, saatlik.membershipId, today()]);
+    await shift(unutan, h(-3), h(5));
+    await k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, clock_out_missing, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $4, true, now())`, [k.A.accountId, k.A.branchId, unutan.membershipId, h(-3)]);
+    for (const p of [gece, kapanis, yonetici, saatlik, unutan]) await gorev(p, `Yeni ${p.membershipId}`);
+    const mine = (await list()).filter((i) => i.title.startsWith('Yeni'));
+    expect(mine.map((i) => [i.owner.personName, i.reason.kind])).toEqual([['Gece', 'OFF']]);
+  });
+
+  it('gece yarısını geçen kapanış görevi akşamdan görünür; aynı görevi almış kişiye devret denmez', async () => {
+    const p = await kisi('Kapatan');
+    const gece = new Date((await k.db.query(`SELECT ((date_trunc('day', now() AT TIME ZONE $1) + interval '1 day') AT TIME ZONE $1) AS t`, [zone])).rows[0].t.getTime() + 30 * 60_000);
+    const id = await gorev(p, 'Kasayı kapat', gece);
+    const find = async () => (await list()).find((i) => i.id === id);
+    expect((await find()).takeovers.map((t: any) => t.membershipId)).toEqual([icerde.membershipId]);
+    const same = await gorev(icerde, 'Kasayı kapat', gece);
+    await k.db.query('UPDATE tasks SET group_id = $2 WHERE id = ANY($1)', [[id, same], id]);
+    expect((await find()).takeovers).toEqual([]);
+  });
+
   it('devredilince satır kalkar, yeni kişiye bildirim gider; eski bilgiyle gelen istek 409 alır', async () => {
     const [item] = await list();
     const body = { assigneeId: icerde.membershipId, fromAssigneeId: item.owner.membershipId };
     const r = (await k.api(mudur).patch(`/tasks/${item.id}`).send(body).expect(200)).body;
     expect(r).toMatchObject({ assigneeId: icerde.membershipId, status: 'OPEN' });
-    expect(await k.bildirimler(icerde, 'TASK_ASSIGNED')).toHaveLength(2);
+    expect(await k.bildirimler(icerde, 'TASK_ASSIGNED')).toHaveLength(3);
     expect((await list()).some((i) => i.id === item.id)).toBe(false);
     expect((await k.api(mudur).patch(`/tasks/${item.id}`).send(body).expect(409)).body.code).toBe('TASK_MOVED');
   });

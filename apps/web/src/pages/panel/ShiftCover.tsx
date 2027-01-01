@@ -3,7 +3,8 @@
  * saatlerine o anda uygun olanlar; seçilen kişiye vardiya yazılır
  * (docs/sozlesme/gelmeyenin-yerine.md).
  */
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import type { MissedShift, ShiftAlternative, ShiftCover } from '../../api/types';
@@ -12,7 +13,8 @@ import { ShiftIssueBox, StaffingGaps } from '../../components/ShiftIssues';
 import { t } from '../../i18n';
 import { timeOf } from '../../lib/format';
 import type { LeaveGap } from '../../lib/leaveTerms';
-import { useAccountMutation, useAccountQuery, useOnce } from '../../lib/queries';
+import { useAccountMutation, useOnce } from '../../lib/queries';
+import { useSession } from '../../lib/session';
 import { hoursText, shiftBlockConflict, shiftWarningConflict } from '../../lib/shiftIssues';
 
 type Candidate = ShiftAlternative & { presence: 'HERE' | 'ELSEWHERE' | 'OUT'; phone: string | null };
@@ -22,6 +24,7 @@ interface CoverOptions {
   branchId: string;
   branchName: string;
   stationId: string | null;
+  earliestStart: string;
   startsAt: string;
   endsAt: string;
   short: boolean;
@@ -80,16 +83,38 @@ export function WaitingShifts({ rows, canPlan, onDone }: { rows: MissedShift[]; 
   );
 }
 
+/** Dışarıdan gelecek kişi için seçilebilen başlangıçlar: çeyrek saat arayla en çok iki saat sonrası, bitişe yarım saat kalana dek. */
+const STEP = 15 * 60_000;
+const startChoices = (o: CoverOptions) => {
+  const first = Date.parse(o.earliestStart);
+  const last = Math.min(first + 8 * STEP, Date.parse(o.endsAt) - 2 * STEP);
+  const out = [];
+  for (let at = first; at <= last; at += STEP) out.push(new Date(at).toISOString());
+  return out;
+};
+
 const PRESENCE = { HERE: () => t('Şu an bu şubede'), ELSEWHERE: () => t('Şu an başka şubede'), OUT: () => null };
 
 export function CoverDialog({ target, onClose, onDone }: { target: CoverTarget; onClose(): void; onDone(text: string): void }) {
   // Pencere her açılışta yeniden hesaplanır: kimin içeride olduğu ve kalan saat değişir.
   const [openedAt] = useState(() => Date.now());
-  const q = useAccountQuery<CoverOptions>('shift-cover', `/shifts/${target.shiftId}/cover`, true, [target.shiftId, openedAt]);
+  const { api, accountId } = useSession();
+  // Seçilmediyse her yenilemede sonraki çeyrek saat; seçilen saat geçince sunucu ileri çeker.
+  const [start, setStart] = useState('');
+  const q = useQuery({
+    queryKey: ['shift-cover', accountId, target.shiftId, openedAt, start],
+    queryFn: () => api.get<CoverOptions>(`/shifts/${target.shiftId}/cover${start ? `?start=${encodeURIComponent(start)}` : ''}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
   const [picked, setPicked] = useState('');
   const save = useAccountMutation(
     (api, v: { o: CoverOptions; membershipId: string; allowWarnings: boolean }) =>
-      api.post('/shifts', { branchId: v.o.branchId, membershipId: v.membershipId, startsAt: v.o.startsAt, endsAt: v.o.endsAt, stationId: v.o.stationId ?? undefined, note: t('{kisi} yerine', { kisi: v.o.personName }).slice(0, 200), coversShiftId: v.o.shiftId, allowWarnings: v.allowWarnings }),
+      api.post('/shifts', { branchId: v.o.branchId, membershipId: v.membershipId, startsAt: v.o.startsAt, endsAt: v.o.endsAt, stationId: v.o.stationId ?? undefined, note: t('{kisi} yerine', { kisi: v.o.personName }).slice(0, 200), coversShiftId: v.o.shiftId, allowWarnings: v.allowWarnings }).catch((e: unknown) => {
+        // Başlangıç saati geçmiş ya da kişi bu arada dolmuş olabilir.
+        void q.refetch();
+        throw e;
+      }),
     ['shifts', 'attendance', 'attendance-me', 'late-list'],
   );
   const once = useOnce(save);
@@ -100,7 +125,7 @@ export function CoverDialog({ target, onClose, onDone }: { target: CoverTarget; 
   const late = shiftWarningConflict(save.error);
   const warnings = late ?? chosen?.warnings ?? [];
   const write = () => {
-    if (!o || !chosen) return;
+    if (!o || !chosen || q.isPlaceholderData) return;
     once({ o, membershipId: chosen.membershipId, allowWarnings: warnings.length > 0 }, () => {
       onDone(t('{kisi} için {saat} vardiyası yazıldı ve bildirim gönderildi.', { kisi: chosen.personName, saat: span(o) }));
       onClose();
@@ -119,6 +144,22 @@ export function CoverDialog({ target, onClose, onDone }: { target: CoverTarget; 
               <bdi>{o.branchName}</bdi> · {t('kalan saat {saat}', { saat: span(o) })}
             </Typography>
             <StaffingGaps gaps={o.gaps} />
+            {!o.short && (
+              <TextField
+                select
+                size="small"
+                label={t('Başlangıç')}
+                value={o.startsAt}
+                onChange={(e) => {
+                  save.reset();
+                  setStart(e.target.value === o.earliestStart ? '' : e.target.value);
+                }}
+                helperText={t('Dışarıdan gelecekse yol süresini ekleyin.')}
+                sx={{ maxWidth: 280 }}
+              >
+                {startChoices(o).map((at) => <MenuItem key={at} value={at} sx={{ minHeight: 44 }}>{timeOf(at)}</MenuItem>)}
+              </TextField>
+            )}
             {o.short ? (
               <Typography>{t('Vardiyanın bitmesine yarım saatten az kaldı; yerine kişi yazılmaz.')}</Typography>
             ) : !o.candidates.length ? (
@@ -162,7 +203,7 @@ export function CoverDialog({ target, onClose, onDone }: { target: CoverTarget; 
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={!chosen || !!blocks || save.isPending} onClick={write}>
+        <Button variant="contained" disabled={!chosen || !!blocks || save.isPending || q.isPlaceholderData} onClick={write}>
           {warnings.length ? t('Yine de kaydet') : t('Vardiyayı yaz')}
         </Button>
       </DialogActions>
