@@ -1,0 +1,31 @@
+/** Kapanan günde iade: ekran ne diyor, günü açıp iade edince rapor ve kasa tutuyor mu. EN=1366|390 */
+import { randomUUID as id } from 'node:crypto'; import { pair, deviceToken, sleep, enterPin } from '../lib/pos.mjs'; import { ownerApi, terminalApi } from '../lib/http.mjs'; import { seed } from '../lib/seed.mjs'; import { addMudur } from '../lib/mudur.mjs'; import { sql } from '../lib/db.mjs';
+export default { name: 'zyx247', title: 'kapanan günde iade', timeoutMs: 280_000, async run(t) {
+  const EN = +(process.env.EN || 1366), J = JSON.stringify; const s = await seed(), { owner } = s, api = ownerApi(owner), B = owner.branchId, biz = owner.businessId; await api.put('/modules/FINANCE', { enabled: true }); await api.put('/pos/settings', { businessId: biz, settings: { askGuestCount: false, tableSales: true, multiTicket: true } });
+  const mud = await addMudur(api, B); const { page: k } = await t.newDevice('Kasa', { contextOptions: { viewport: { width: EN, height: EN > 800 ? 768 : 844 } } }); k.setDefaultTimeout(6000); k.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); k.on('response', (r) => { if (r.status() >= 400 && r.status() !== 401) t.log(`İSTEK ${r.status()} ${new URL(r.url()).pathname}`); });
+  await pair(k, s.terminals[0].code); const dev = await deviceToken(k); let ta = terminalApi(dev, await terminalApi(dev).login(mud, '8642')); await ta.ensureDrawer();
+  const yol = (await api.get(`/pos/payment-methods?businessId=${biz}`)).methods, nakit = yol.find((m) => m.kind === 'CASH').id, kart = yol.find((m) => m.kind === 'CARD').id, it = (n) => s.items[n].id ?? s.items[n];
+  const sat = async (n, q, y) => { let x = (await ta.post('/pos/tickets', { clientOpId: id() })).ticket; await ta.cmd(x.id, { type: 'ADD_ITEM', menuItemId: it(n), quantity: q }); await ta.cmd(x.id, { type: 'PAY', paymentMethodId: y, mode: 'FULL' }); return x.id; };
+  const T1 = await sat('Tost', 2, nakit), T2 = await sat('Kahve', 3, kart); await sat('Çay', 1, nakit);
+  const kapat = async (ad) => { const g = await ta.get('/pos/day-end'); t.log(`${ad}: beklenen nakit ${g.expectedCash}`); await ta.post('/pos/day-end', { sessionId: g.session.id, cash: Math.max(0, g.expectedCash) + (ad.startsWith('ikinci') ? 0 : 0), banks: [], mobile: 0, carryOver: 0, reason: 'Kart cihazı ayrı' }).catch((e) => t.log('KAPANIŞ HATA ' + e.message.slice(0, 300))); };
+  const gun = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+  const rapor = async (ad) => { const r = {}; for (const [n, y] of [['gunluk', `/finance/reports/daily?businessId=${biz}&branchId=${B}&from=${gun}&to=${gun}`], ['kapanis', `/finance/closings?businessId=${biz}&branchId=${B}&from=${gun}&to=${gun}`], ['bakis', `/overview/daily?businessId=${biz}&branchId=${B}&day=${gun}`]]) r[n] = await api.get(y).then((x) => J(x).slice(0, 900), (e) => 'HATA ' + e.message.slice(0, 160)); t.log(`RAPOR ${ad} ` + Object.entries(r).map(([a, b]) => a + '=' + b).join('\n      ')); };
+  await kapat('ilk gün sonu'); await rapor('kapanınca');
+  ta = terminalApi(dev, await terminalApi(dev).login(mud, '8642'));
+  for (const [ad, x, c] of [['nakit iade', T1, { type: 'REFUND', reason: 'Hatalı tahsilat' }], ['kart iade', T2, { type: 'REFUND', reason: 'Hatalı tahsilat' }]]) await ta.cmd(x, c).then((r) => t.log(`API ${ad} GEÇTİ ` + J(r).slice(0, 200))).catch((e) => t.log(`API ${ad} RED ` + e.message.slice(0, 260)));
+  const duz = (x) => x.replace(/\s+/g, ' '), foto = (a) => k.screenshot({ path: `/tmp/p247-${a}-${EN}.png` }), D = k.getByRole('dialog').last();
+  await k.reload(); await sleep(3000); await enterPin(k, 'Mine Müdür', '8642').catch((e) => t.log('PIN ' + e.message.slice(0, 150))); await sleep(2500); t.log('KASA ' + duz(await k.locator('body').innerText()).slice(0, 500)); await foto('kasa');
+  const dene = async (ad, f) => { try { await f(); } catch (e) { t.log(`${ad} YAPILAMADI ` + e.message.slice(0, 160)); } await sleep(1500); t.log(`${ad}: ` + duz(await ((await k.getByRole('dialog').count()) ? D : k.locator('body')).innerText()).slice(0, 600)); await foto(ad); };
+  await dene('son-satislar', () => k.getByRole('button', { name: /Son satışlar/ }).first().click());
+  await dene('ayrinti', () => D.getByRole('button', { name: /ayrıntı|Ayrıntı/ }).nth(2).click()); t.log('düğmeler ' + J(await D.getByRole('button').allInnerTexts().catch(() => [])));
+  await dene('iade-ac', () => D.getByRole('button', { name: 'İade al' }).click());
+  await dene('iade-bas', async () => { await D.getByText('Hatalı tahsilat').click(); await D.getByRole('button', { name: /^İade et/ }).click(); });
+  t.log('uyarılar ' + J(await k.getByRole('alert').allInnerTexts()));
+  const st = await ta.get('/pos/day-end').catch((e) => ({ hata: e.message.slice(0, 200) })); t.log('durum ' + J(st).slice(0, 500));
+  await ta.post('/pos/day-end/reopen', { reason: 'İade yapılacak' }).then((r) => t.log('açıldı ' + J(r).slice(0, 200))).catch((e) => t.log('AÇILAMADI ' + e.message.slice(0, 300)));
+  for (const [ad, x] of [['nakit', T1], ['kart', T2]]) await ta.cmd(x, { type: 'REFUND', reason: 'Hatalı tahsilat' }).then(() => t.log(`açılmış gün ${ad} iade geçti`)).catch((e) => t.log(`açılmış gün ${ad} RED ` + e.message.slice(0, 260)));
+  await ta.ensureDrawer().catch((e) => t.log('kasa açma ' + e.message.slice(0, 200))); for (const [ad, x] of [['nakit', T1], ['kart', T2]]) await ta.cmd(x, { type: 'REFUND', reason: 'Hatalı tahsilat' }).then(() => t.log(`kasa açıkken ${ad} iade geçti`)).catch((e) => t.log(`kasa açıkken ${ad} RED ` + e.message.slice(0, 200)));
+  await kapat('ikinci gün sonu'); await rapor('iadeden sonra');
+  t.log('ödemeler ' + J(await sql('SELECT p.amount::int a, p.refunded_amount::int i, p.status FROM pos_ticket_payments p JOIN pos_tickets t ON t.id=p.ticket_id WHERE t.branch_id=$1 ORDER BY p.created_at', [B])));
+  t.log('günler ' + J(await sql('SELECT part, reopened_at IS NOT NULL acildi FROM pos_drawer_days WHERE branch_id=$1 ORDER BY part', [B])));
+} };
