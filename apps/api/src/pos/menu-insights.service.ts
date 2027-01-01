@@ -140,16 +140,18 @@ export class PosMenuInsightsService {
     const listIds = [...new Set(links.map((l) => l.listId))];
     const listOf = new Map(links.flatMap((l) => (l.areaId ? [[l.areaId, l.listId] as const] : [])));
     const [lists, prices, areas] = await Promise.all([
-      tx.posPriceList.findMany({ where: { id: { in: listIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      tx.posPriceList.findMany({ where: { id: { in: listIds } }, select: { id: true, name: true, currency: true }, orderBy: { name: 'asc' } }),
       tx.posPriceListPrice.findMany({ where: { listId: { in: listIds }, target: { startsWith: 'item:' } }, select: { listId: true, target: true, price: true } }),
       tx.posArea.findMany({ where: { id: { in: [...listOf.keys()] }, archivedAt: null }, select: { id: true, name: true, branchId: true, revenueCenterId: true }, orderBy: { name: 'asc' } }),
     ]);
     const centers = await tx.posRevenueCenter.findMany({ where: { id: { in: areas.flatMap((a) => a.revenueCenterId ?? []) } }, select: { id: true, name: true } });
     const priceOf = new Map(prices.map((p) => [`${p.listId}|${p.target.slice(5)}`, p.price]));
     const branchList = new Map(links.flatMap((l) => (l.areaId ? [] : [[l.branchId, l.listId] as const])));
+    // Dövizle yazılan listenin fiyatı bu tabloda değişmez; fiyat listesi ekranında dövizle yazılır.
+    const currencyOf = (id: string) => { const currency = lists.find((l) => l.id === id)?.currency; return currency ? { currency } : {}; };
     return {
-      areas: areas.map(({ revenueCenterId, ...a }) => ({ ...a, listId: listOf.get(a.id)!, revenueCenter: centers.find((c) => c.id === revenueCenterId) ?? null })),
-      lists: lists.map((l) => ({ ...l, branchIds: [...branchList].flatMap(([branchId, id]) => (id === l.id ? [branchId] : [])) })),
+      areas: areas.map(({ revenueCenterId, ...a }) => ({ ...a, listId: listOf.get(a.id)!, ...currencyOf(listOf.get(a.id)!), revenueCenter: centers.find((c) => c.id === revenueCenterId) ?? null })),
+      lists: lists.map(({ currency: _, ...l }) => ({ ...l, ...currencyOf(l.id), branchIds: [...branchList].flatMap(([branchId, id]) => (id === l.id ? [branchId] : [])) })),
       branchPrice: (branchId: string, itemId: string) => priceOf.get(`${branchList.get(branchId)}|${itemId}`) ?? null,
       areaPrices: (itemId: string) => areas.flatMap((a) => { const price = priceOf.get(`${listOf.get(a.id)}|${itemId}`); return price === undefined ? [] : [{ areaId: a.id, price }]; }),
     };

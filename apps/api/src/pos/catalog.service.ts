@@ -54,7 +54,7 @@ import { businessCountry } from '../businesses/countries';
 import { knownTaxRate } from './custom-item';
 import { editor, MenuChanges, noteNewItems, trackChannel, trackMenu } from './menu-changes';
 import { applyChannel } from './delivery/channels';
-import { areaPrices, typePrices, type PriceScope } from './price-lists/price-lists';
+import { areaPrices, branchForeign, typePrices, type PriceScope } from './price-lists/price-lists';
 import { dailyLimits } from './daily-limits.service';
 import { noteUsage, packageNote, rankNotes } from './note-presets';
 import { branchFavorites, inBranchOrder } from './branch-order/branch-order';
@@ -922,6 +922,8 @@ export class PosCatalogService {
         });
       const live = new Set(categories.map((c) => c.id));
       const barcodesOf = byItem(barcodes);
+      const foreignOf = await branchForeign(tx, ctx.branchId);
+      const written = (id: string, price: number) => { const foreign = foreignOf(id, price); return foreign ? { foreign } : {}; };
       const sellable = items
         .map((i) => ({ i, e: effectivePrice(i, defs.rows.get(i.id)?.prices[0]) }))
         .filter(({ e }) => e.available)
@@ -940,6 +942,7 @@ export class PosCatalogService {
           soldOut: defs.soldOutItems.has(i.id) || limits.get(i.id)?.remaining === 0,
           ...(limits.has(i.id) ? { dailyLimits: limits.get(i.id)!.limits, dailyRemaining: limits.get(i.id)!.remaining, manualSoldOut: defs.soldOutItems.has(i.id) } : {}),
           ...(defs.remaining.has(i.id) ? { remaining: defs.remaining.get(i.id) } : {}),
+          ...written(i.id, defs.items.get(i.id)?.price ?? e.price),
           saleUnit: i.saleUnit,
           // menu2: favori (satış ekranı sekmesi) ve servis sırası.
           ...((ownFavorites.get(i.id) ?? i.favorite) ? { favorite: true } : {}),

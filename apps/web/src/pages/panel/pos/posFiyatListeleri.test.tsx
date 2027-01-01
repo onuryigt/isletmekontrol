@@ -184,6 +184,56 @@ describe('liste fiyatları', () => {
     expect(await d.findByText(/bu arada değişti/)).toBeInTheDocument();
   });
 
+  const euro = (over: object = {}) => view({ acceptsWas: true, currency: 'EUR', roundTo: 500, rate: 54, currencies: ['EUR', 'USD'], prices: [{ target: `item:${LATTE}`, name: 'Latte', centerPrice: 8500, price: 8000, foreignPrice: 150 }], ...over });
+
+  it('yazarken liste başka birime geçerse yazılan sayı eski birimiyle gönderilir', async () => {
+    const user = userEvent.setup();
+    let unit: string | null = null;
+    const { api } = open(detail, {
+      [`GET /pos-admin/price-lists/${LIST}`]: () => (unit ? euro() : view({ acceptsWas: true })),
+      [`PUT /pos-admin/price-lists/${LIST}/prices`]: () => { unit = 'EUR'; return reply(409, { statusCode: 409, code: 'POS_PRICE_LIST_STALE', message: 'x', prices: [{ target: `item:${LATTE}`, price: 150 }] }); },
+    });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Latte: liste fiyatı' }), { target: { value: '250' } });
+    await user.click(screen.getByRole('button', { name: '1 fiyatı kaydet' }));
+    expect(await screen.findByText(/Kur: 1 EUR = 54 TL/)).toBeInTheDocument();
+    expect(screen.queryByText(/Kasada/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: '1 fiyatı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)).toHaveLength(2));
+    expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)[1].body).not.toHaveProperty('currency');
+  });
+
+  it('dövizli listede fiyat dövizle yazılır, kasadaki TL karşılığı satırda görünür', async () => {
+    const user = userEvent.setup();
+    const { api } = open(detail, { [`GET /pos-admin/price-lists/${LIST}`]: euro(), [`PUT /pos-admin/price-lists/${LIST}/prices`]: euro(), [`POST /pos-admin/price-lists/${LIST}/fill`]: euro() });
+    const latte = await screen.findByRole('textbox', { name: 'Latte: liste fiyatı' });
+    expect(latte).toHaveValue('1,50');
+    expect(screen.getByText(/Kur: 1 EUR = 54 TL/)).toBeInTheDocument();
+    expect(screen.getByText(/Kasada ₺80/)).toBeInTheDocument();
+    fireEvent.change(latte, { target: { value: '2' } });
+    expect(screen.getByText(/Kasada ₺110/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '1 fiyatı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)[0]?.body).toEqual({ currency: 'EUR', prices: [{ target: `item:${LATTE}`, price: 200, was: 150 }] }));
+    await user.click(await screen.findByRole('button', { name: 'Toplu doldur' }));
+    const d = within(await screen.findByRole('dialog', { name: 'Toplu doldur' }));
+    fireEvent.change(d.getByRole('textbox', { name: 'Tutar (EUR)' }), { target: { value: '0,5' } });
+    await user.click(d.getByRole('button', { name: 'Uygula' }));
+    await waitFor(() => expect(api.find('POST', `/pos-admin/price-lists/${LIST}/fill`)[0]?.body).toEqual({ from: 'CENTER', amount: 50, roundTo: 10, currency: 'EUR' }));
+  });
+
+  it('listenin para birimi yuvarlamasıyla seçilir; yazılı fiyatların çevrileceği söylenir', async () => {
+    const user = userEvent.setup();
+    const { api } = open(detail, { [`GET /pos-admin/price-lists/${LIST}`]: view({ currency: null, roundTo: 1, rate: null, currencies: ['EUR'] }), [`PUT /pos-admin/price-lists/${LIST}/currency`]: euro() });
+    await user.click(await screen.findByRole('button', { name: 'Para birimi: TRY' }));
+    const d = within(await screen.findByRole('dialog', { name: 'Listenin para birimi' }));
+    await user.click(d.getByRole('combobox', { name: 'Fiyatlar hangi parayla yazılsın?' }));
+    await user.click(await screen.findByRole('option', { name: 'EUR' }));
+    expect(d.getByText(/Yazılı 1 fiyat bugünkü kurla EUR olur/)).toBeInTheDocument();
+    await user.click(d.getByRole('combobox', { name: 'TL fiyatı yuvarlansın' }));
+    await user.click(await screen.findByRole('option', { name: '5 TL' }));
+    await user.click(d.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/currency`)[0]?.body).toEqual({ currency: 'EUR', roundTo: 500 }));
+  });
+
   it('kaydedilmemiş fiyat varken toplu doldurma kapalıdır', async () => {
     open(detail);
     fireEvent.change(await screen.findByRole('textbox', { name: 'Mocha: liste fiyatı' }), { target: { value: '120' } });

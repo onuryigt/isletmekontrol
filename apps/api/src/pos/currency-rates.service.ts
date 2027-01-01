@@ -16,6 +16,7 @@ import { CentralBankRates } from './central-bank-rates';
 import type { PutCurrencyRatesDto } from './currency-rates.controller';
 import { PosEventsService } from './events.service';
 import { FOREIGN_CODES } from './foreign-cash';
+import { lockLists, repriceLists } from './price-lists/foreign-list';
 
 type RateLike = { code: string; rate: unknown; marginBp?: number | null };
 const BANK = 'Merkez Bankası';
@@ -48,6 +49,9 @@ export async function closeRatesOnCurrencyChange(tx: Tx, businessId: string, nex
       message: tmsg('Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.') });
   }
   await tx.posCurrencyRate.updateMany({ where: { businessId, active: true }, data: { active: false } });
+  await lockLists(tx, businessId);
+  await tx.posPriceListPrice.updateMany({ where: { list: { businessId }, foreignPrice: { not: null } }, data: { foreignPrice: null } });
+  await tx.posPriceList.updateMany({ where: { businessId, currency: { not: null } }, data: { currency: null } });
   const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
   if (ids.length) onCommit(() => events.publish(ids, { type: 'menu' }));
 }
@@ -121,6 +125,8 @@ export class CurrencyRatesService {
     const moved = next.filter((r, i) => Number(r.rate) !== Number(old[i].rate));
     if (!moved.length) return null;
     for (const { id, rate } of moved) await tx.posCurrencyRate.update({ where: { id }, data: { rate, updatedByName: BANK } });
+    await lockLists(tx, businessId);
+    await repriceLists(tx, businessId);
     await audit(tx, { accountId, userId: null }, { action: 'pos.currency_rates_updated', entityType: 'Business', entityId: businessId, meta: { businessId, ...changed({ rates: text(old) }, { rates: text(next) }) } });
     return (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
   }
@@ -138,6 +144,13 @@ export class CurrencyRatesService {
       if (rates.some((r) => r.code === currencyCode(business.currency))) throw new BadRequestException(tmsg('İşletmenin kendi para birimi döviz olarak eklenmez.'));
       const old = await tx.posCurrencyRate.findMany({ where: { businessId }, orderBy: { code: 'asc' } });
       const updatedByName = await actorName(tx, access);
+      await lockLists(tx, businessId);
+      // Kuru kalkan listenin fiyatı eski kurda donardı.
+      const stuck = await tx.posPriceList.findMany({ where: { businessId, AND: [{ currency: { not: null } }, { currency: { notIn: rates.map((r) => r.code) } }] }, select: { name: true }, orderBy: { name: 'asc' } });
+      if (stuck.length) {
+        const lists = stuck.map((l) => l.name);
+        throw new ConflictException({ statusCode: 409, code: 'POS_CURRENCY_IN_PRICE_LIST', lists, message: tmsg('Kapatmak istediğiniz dövizle yazılan fiyat listesi var: {listeler}. Önce listenin para birimini değiştirin.', { listeler: lists.join(', ') }) });
+      }
       const saved: RateLike[] = [];
       for (const { code, rate, marginBp: given } of rates) {
         const row = old.find((o) => o.code === code);
@@ -151,6 +164,7 @@ export class CurrencyRatesService {
       }
       const closed = old.filter((o) => o.active && !rates.some((r) => r.code === o.code)).map((o) => o.id);
       if (closed.length) await tx.posCurrencyRate.updateMany({ where: { id: { in: closed } }, data: { active: false, updatedByName } });
+      await repriceLists(tx, businessId);
       const next = saved.sort((a, b) => a.code.localeCompare(b.code));
       await audit(tx, access, { action: 'pos.currency_rates_updated', entityType: 'Business', entityId: businessId,
         meta: { businessId, ...changed({ rates: text(old.filter((o) => o.active)) }, { rates: text(next) }) } });

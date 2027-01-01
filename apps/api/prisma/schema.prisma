@@ -12189,6 +12189,10 @@ model PosPriceList {
   name          String
   /// Listenin geçtiği sipariş türleri (`settings.orderTypes` adları); işletmenin bütün şubelerinde.
   orderTypes    String[] @default([]) @map("order_types")
+  /// Doluysa fiyatlar bu dövizle yazılır; lira karşılığı kasa kurundan hesaplanır.
+  currency      String?
+  /// Hesaplanan karşılığın yuvarlandığı kat (kuruş).
+  roundTo       Int      @default(1) @map("round_to")
   updatedByName String   @map("updated_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
@@ -12209,6 +12213,8 @@ model PosPriceListPrice {
   /// `item:<ürün>` ya da `option:<seçenek>`.
   target    String
   price     Int
+  /// Dövizli listede yazılan fiyat (dövizin yüzde biri); `price` bundan hesaplanır.
+  foreignPrice Int? @map("foreign_price")
 
   list PosPriceList @relation(fields: [accountId, listId], references: [accountId, id], onDelete: Cascade)
 

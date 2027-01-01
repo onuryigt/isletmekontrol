@@ -243,6 +243,8 @@
 20270301289900_kullanilmayan_erisim 5bab6f9f16b3ecdf22851220cde3f12afcb4626523a6162f4e73bcf6b96f2832
 # Gelir merkezine boş nesneyle gelen bir sütun (merkezin kendi adisyon kuralları); eski sürüm okumaz ve yazmaz.
 20270301290000_gelir_merkezi_kurali 884b6d5668bb8db40e0538651380b6996e6e01a2480b66decdc82a7485b3a473
+# Dövizle yazılan fiyat listesi (boş bırakılabilen iki sütun ve varsayılanı 1 olan yuvarlama katı); eski sürüm okumaz ve yazmaz.
+20270301290100_dovizli_fiyat_listesi a68c02527ce97dc5b72a1630cede769bb20e8ef982ae7df38b0db539566642e8
 # İşletmenin ülkesi (sabit varsayılanlı yeni sütun, hepsi TR başlar); eski sürüm okumaz ve yazmaz.
 20270301290200_ulke 5d7c757235e5025da10167022390bdb2da9374a3a879e9987c69f8c12e159dcf
 # Yalnız izin verilen içerik türlerine bir tür ekler; eski sürüm onu okumaz.
