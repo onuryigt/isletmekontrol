@@ -24,6 +24,9 @@ export class ReservationsPanelController {
   page(@CurrentAccess() a: Access, @Id('branchId') b: string) { return this.online.settings(a, b); }
   @Put('page') @RequirePermission('POS_MANAGE')
   savePage(@CurrentAccess() a: Access, @Id('branchId') b: string, @Body() dto: ReservationPageDto) { return this.online.save(a, b, dto); }
+  /** Son 90 günün sonucu: gelmeme sayılarını taşıdığı için geçmiş izni de ister. */
+  @Get('results')
+  results(@CurrentAccess() a: Access, @Id('branchId') b: string) { return this.r.panel(a, b, (tx, s) => this.r.results(tx, s, a)); }
   @Get()
   list(@CurrentAccess() a: Access, @Id('branchId') b: string, @Query() q: DayQueryDto) { return this.r.panel(a, b, (tx, s) => this.r.list(tx, s, q.day)); }
   @Post('suggest') @HttpCode(200)

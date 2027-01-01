@@ -471,4 +471,46 @@ describe('rezervasyonlar', () => {
     expect(s.queryByLabelText(/^Engel nedeni/)).toBeNull();
     expect(s.queryByRole('button', { name: 'Misafiri sil (KVKK)' })).toBeNull();
   });
+
+  it('sonuçlar: gelmeme oranı, çok gelinmeyen grup ve aranacaklar; misafir kartı açılır', async () => {
+    const results = {
+      days: 90, from: '2026-12-11', to: '2027-03-10', came: 34, guests: 102, noShow: 6, lostGuests: 24, cancelled: 3, unmarked: 2, measured: true,
+      worst: [{ kind: 'LEAD', key: 'LONG', total: 12, noShow: 5 }, { kind: 'DAY', key: '5', total: 10, noShow: 3 }, { kind: 'HOUR', key: '23', total: 10, noShow: 3 }], queue: { seated: 20, left: 4, unmarked: 3, minutes: 12 },
+      spend: { amount: 5_000_000, guests: 100, otherAmount: 4_000_000, otherGuests: 100 },
+      calls: [{ id: 'r9', name: 'Gelmeyen Kişi', partySize: 4, startsAt: '2027-03-12T16:30:00.000Z', guestId: GUEST, phone: '905321112233', noShows: 2, visits: 1 }], callCount: 1,
+    };
+    open({ [`GET ${K}`]: { ...list([]), results: true }, [`GET ${K}/results`]: results, [`GET ${K}/guests/${GUEST}`]: { guest, reservations: [] } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sonuçlar' }));
+    const box = within(await screen.findByRole('dialog', { name: 'Rezervasyonların sonucu' }));
+    expect(await box.findByText('34 geldi, 6 gelmedi (%15)')).toBeInTheDocument();
+    expect(box.getByText(/kişi başı ₺500, ötekilerde ₺400\. Gelmeyen 24 kişi aynı harcasaydı yaklaşık ₺12\.000 olurdu\./)).toBeInTheDocument();
+    expect(box.getByText(/^2 rezervasyonun sonucu işaretlenmemiş/)).toBeInTheDocument();
+    const worst = within(box.getByRole('region', { name: 'En çok gelinmeyenler' })).getAllByRole('listitem').map((x) => x.textContent);
+    expect(worst).toEqual(['Bir hafta ve daha önce alınanlar12 rezervasyon, 5 gelmedi (%42)', 'Cuma10 rezervasyon, 3 gelmedi (%30)', 'Saat 23:00 ile 00:00 arası10 rezervasyon, 3 gelmedi (%30)']);
+    expect(box.getByText('20 misafir oturdu, 4 oturmadan çıktı · sonucu işaretlenmemiş: 3 · çoğunlukla 12 dk beklendi')).toBeInTheDocument();
+    const calls = within(box.getByRole('region', { name: 'Önümüzdeki hafta aranacaklar' }));
+    expect(calls.getByRole('listitem')).toHaveTextContent(/19:30 · 4 kişi · 2 kez gelmedi · 1 ziyaret/);
+    expect(calls.getByRole('link', { name: '0532 111 22 33' })).toHaveAttribute('href', 'tel:+905321112233');
+    await userEvent.click(calls.getByRole('button', { name: 'Gelmeyen Kişi kartını aç' }));
+    expect(await screen.findByLabelText('Misafir notu')).toBeInTheDocument();
+  });
+
+  it('sonuçlar: işaretsiz çoksa oran yazmaz ve neden yazmadığını söyler', async () => {
+    open({ [`GET ${K}`]: { ...list([]), results: true }, [`GET ${K}/results`]: { days: 90, from: '2026-12-11', to: '2027-03-10', came: 5, guests: 12, noShow: 4, lostGuests: 9, cancelled: 0, unmarked: 30, measured: false, worst: [], queue: null, spend: null, calls: [], callCount: 0 } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sonuçlar' }));
+    const box = within(await screen.findByRole('dialog', { name: 'Rezervasyonların sonucu' }));
+    expect(await box.findByText('5 geldi, 4 gelmedi')).toBeInTheDocument();
+    expect(box.getByText(/^30 rezervasyonun sonucu işaretlenmemiş.*gelmeme oranı yazılmıyor\.$/)).toBeInTheDocument();
+    expect(box.queryByText(/%/)).toBeNull();
+  });
+
+  it('sonuçlar: geçmiş izni yoksa düğme yok; satış izni yoksa tutar yazmaz, kayıt yoksa söylenir', async () => {
+    const { unmount } = open({ [`GET ${K}`]: list([]) });
+    await screen.findByRole('button', { name: 'Rezervasyon al' });
+    expect(screen.queryByRole('button', { name: 'Sonuçlar' })).toBeNull();
+    unmount();
+    open({ [`GET ${K}`]: { ...list([]), results: true }, [`GET ${K}/results`]: { days: 90, from: '2026-12-11', to: '2027-03-10', came: 0, guests: 0, noShow: 0, lostGuests: 0, cancelled: 0, unmarked: 0, measured: true, worst: [], queue: null, spend: null, calls: [], callCount: 0 } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sonuçlar' }));
+    expect(await screen.findByText('Son 90 günde sonuçlanan rezervasyon yok')).toBeInTheDocument();
+  });
 });

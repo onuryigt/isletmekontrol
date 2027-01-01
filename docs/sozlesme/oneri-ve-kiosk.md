@@ -30,6 +30,8 @@ Bayrak yoksa sunucu eskidir: bilinmeyen alan `400` verir, göndermeyin.
 
 **Her zamanki:** `GET /pos/tickets/:id/usual` adisyondaki müşterinin bu şubede hep aldığı ürünleri verir: `{ visits, items: [{ menuItemId, name, kind, unitPrice, configKey, quantity, times, children }] }`. Son 180 günün en çok 30 ödenmiş adisyonuna bakılır; aynı ürün aynı seçimlerle en az iki gelişte ve gelişlerin en az dörtte birinde alınmışsa sayılır, en çok dört ürün döner. `quantity` en sık alınan adettir. Kart koduyla ve telefonla açılan adisyonlar birliktedir; numara yalnız üyede durduğu süre için onundur: önceki sahibinin alışverişi gösterilmez, numarasını değiştiren üyeninki kalır. Tamamı iade edilen adisyon ve kalem sayılmaz. Eski not taşınmaz. Kasa bunları henüz sipariş gönderilmemiş adisyonda düğme olarak gösterir; ekleme "Bir tur daha" ile aynı kurallarla ve bugünkü fiyatladır. Eklenen ürünün düğmesi yerinde kalır, yeniden dokunmak aynısından ekler. Satılamayan ve fiyatı elle yazılan ürün çıkmaz. Uç yoksa ya da bağlantı kopuksa düğme çıkmaz.
 
+**Önerinin sonucu:** menü yanıtında `offerStats: true` varsa `POST …/order` gövdesine `offers: { shown, taken }` eklenir: siparişe kadar "Yanına ister misiniz?" diye görünen ürünler ve dokunulup sepette kalanlar. Yanlış ya da uydurma kimlik yazılmaz, siparişi durdurmaz. Sonuç `GET /pos/delivery/:branchId/report` içindeki `offers` alanındadır (`docs/sozlesme/qr-raporu.md`).
+
 ## 2. Kiosk ayarları (panel)
 
 | Uç | İş |

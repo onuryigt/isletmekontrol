@@ -21,6 +21,7 @@ import { toCsv } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
 import { buildXlsx } from '../timesheet/xlsx';
 import type { CancelCouponsDto, CouponExportQueryDto, CouponListQueryDto, CouponSort, CouponStatus, GenerateCouponsDto } from './ops.dto';
+import { couponResult } from './coupon-result';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { codeLocked, countWrongCode, tooManyCodes } from './code-misses';
@@ -189,8 +190,16 @@ export class PosCouponCodesService {
       const { counts, total, page } = await this.rows(tx, p, q, await this.timezone(tx, p.businessId));
       const rows = await page(Prisma.sql`LIMIT ${PAGE} OFFSET ${((q.page ?? 1) - 1) * PAGE}`);
       const batches = await tx.posCouponBatch.findMany({ where: { accountId: access.accountId, promotionId: p.id }, orderBy: { createdAt: 'desc' }, select: { id: true, count: true, createdAt: true, createdByName: true } });
-      return { rows: rows.map((r) => ({ ...r, code: couponText(r.code) })), counts, total, page: q.page ?? 1, pageSize: PAGE, batches };
+      return { rows: rows.map((r) => ({ ...r, code: couponText(r.code) })), counts, total, page: q.page ?? 1, pageSize: PAGE, batches, results: true };
     });
+  }
+
+  /** Kodların sonucu; `batchId` tek partiye daraltır. */
+  result(access: Access, promotionId: string, batchId?: string) {
+    return this.db.run(access, async (tx) => {
+      const p = await this.promo(tx, access, promotionId);
+      return couponResult(tx, { ...p, timezone: await this.timezone(tx, p.businessId) }, batchId);
+    }, { timeoutMs: 20_000 });
   }
 
   export(access: Access, promotionId: string, q: CouponExportQueryDto, lang: Lang) {

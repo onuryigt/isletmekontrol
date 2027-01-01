@@ -107,7 +107,10 @@ export interface Inbox {
 }
 export interface QrReport {
   timezone: string;
-  feedback: { id?: string; stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string; table?: string | null; complaint?: { id: string; number: number } | null; seenAt?: string | null; seenBy?: string | null }[];
+  feedback: { id?: string; stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string; table?: string | null; complaint?: { id: string; number: number } | null; seenAt?: string | null; seenBy?: string | null;
+    /** Puanı veren masanın hesabı; belli değilse `null`. `wait`: mutfakta en uzun bekleyen ürün (dakika). */ bill?: { number: number; products: string[]; wait: number | null } | null }[];
+  /** Düşük puanlı hesaplarda öne çıkanlar; düşük puan azsa `null`. */
+  lowScores?: { bills: number; low: number; products: { itemId: string; name: string; bills: number; low: number }[]; hours: { from: number; to: number; bills: number; low: number }[]; wait: { low: number; others: number } | null } | null;
   /** Listenin okunduğu an; görüldü işaretiyle geri gönderilir. */
   asOf?: string;
   hours: { hour: number; opens: number; clicks: number; occupancyBp: number | null; shareBp?: number }[]; answerSeconds: number | null;
@@ -121,6 +124,11 @@ export interface QrReport {
   products: { itemId?: string; name: string; category?: string | null; clicks?: number; views: number; bought: number; missedBp: number }[];
   /** Çok bakılıp az satılanlar. null: süzgeç var ya da kayıt az; alan yoksa sunucu eskidir. */
   looked?: { itemId: string; name: string; views: number; sold: number; usual: number; reasons: string[]; price?: number; categoryPrice?: number }[] | null;
+  /** "Yanına ister misiniz?" sonucu. null: süzgeç var ya da öneri gösterilmedi; alan yoksa sunucu eskidir. */
+  offers?: { channels: { kiosk: boolean; orders: number; taken: number }[]; revenue: number;
+    products: { itemId: string; name: string; shown: number; taken: number; revenue: number; ignored: boolean; beside: { itemId: string; name: string }[] }[] } | null;
+  /** Karekodu az okutulan masalar; `usual` olağan oranla beklenen açılış. null: süzgeç var ya da masa kaydı yok; alan yoksa sunucu eskidir. */
+  tableCodes?: { since: string; scans: number; seated: number; rare: { id: string; name: string; area: string; seated: number; scans: number; usual: number }[] } | null;
   range?: { from: string; to: string };
   totals?: { opens: number; clicks: number; sessions: number; feedback: number; unseen?: number; avgStars: number | null; recommendBp: number | null; moods: Record<'GOOD' | 'OK' | 'BAD', number>; complaints: number };
   categories?: { name: string | null; clicks: number; shareBp: number }[];
