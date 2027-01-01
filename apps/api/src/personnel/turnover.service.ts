@@ -23,9 +23,11 @@ export class TurnoverService {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const zone = branches[0]?.timezone ?? DEFAULT_TZ;
-      const [members, first] = await Promise.all([
+      const [members, first, staff] = await Promise.all([
         tx.membership.findMany({ where: { role: { isOwner: false }, OR: [{ status: 'ACTIVE' }, { leftOn: { not: null } }] }, include: PERSON_INCLUDE }),
         tx.membership.aggregate({ _min: { createdAt: true } }),
+        // Personeli sonradan girilen hesapta önceki yıl "0 kişi" görünmesin.
+        tx.membership.aggregate({ where: { role: { isOwner: false } }, _min: { createdAt: true } }),
       ]);
       const people: TurnoverPerson[] = (members as PersonRow[])
         .map((m) => personCtx(access, m, branches))
@@ -39,16 +41,17 @@ export class TurnoverService {
           branchIds: c.wp.all ? [] : c.wp.branches.map((b) => b.id),
         }));
       const today = dayIn(now, zone);
-      const firstDay = first._min.createdAt ? dayIn(first._min.createdAt, zone) : null;
+      const dayOf = (d: Date | null) => (d ? dayIn(d, zone) : null);
+      const [firstDay, staffSince] = [dayOf(first._min.createdAt), dayOf(staff._min.createdAt)];
       const rows = branches
         .filter((b) => (!branchId || b.id === branchId) && access.coversBranch('PERSONNEL_VIEW', b))
         .map((b) => {
-          const r = turnoverReport(people.filter((p) => p.branchIds.includes(b.id)), firstDay, today);
+          const r = turnoverReport(people.filter((p) => p.branchIds.includes(b.id)), firstDay, today, staffSince);
           return { branchId: b.id, branchName: b.name, left: r.left, average: r.average, rate: r.rate, early: r.stay.early };
         })
         .filter((r) => r.left > 0 || r.average > 0)
         .sort((a, b) => b.left - a.left || a.branchName.localeCompare(b.branchName, 'tr'));
-      return { ...turnoverReport(people, firstDay, today), branches: rows };
+      return { ...turnoverReport(people, firstDay, today, staffSince), branches: rows };
     });
   }
 }

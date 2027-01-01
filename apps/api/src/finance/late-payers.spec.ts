@@ -28,6 +28,12 @@ describe('bu kez geç kalan müşteri', () => {
     expect(latePayer([...mixed, inv(31, null)], 1000, TODAY)).not.toBeNull();
   });
 
+  it('yıllar önceki geç ödemeler bugün 10 günde ödeyeni peşinci saydırmaz', () => {
+    const weekly = Array.from({ length: 50 }, (_, i) => inv(25 + i * 7, 10));
+    const old = [inv(800, 45), inv(770, 45), inv(740, 45)];
+    expect(latePayer([...old, ...weekly, inv(18, null)], 1000, TODAY)).toMatchObject({ usualDays: 10, oldest: { daysOpen: 18 } });
+  });
+
   it('kuruş farkı kalan fatura ödenmiş sayılır', () => {
     const cents = inv(90, null, { total: 100_000, payments: [{ day: plusDays(TODAY, -80), amount: 99_950 }] });
     expect(latePayer([...habit(), cents], 50, TODAY)).toBeNull();

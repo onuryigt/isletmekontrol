@@ -22,8 +22,9 @@ aydan başlar ve değişene kadar her ay geçerlidir; `null` bütçeyi kaldırı
 
 ## Kurallar
 
-- Alışılan kalan, önceki aylarda ayın bu gününden sonra yazılan giderin ortancasıdır. Ayda en çok iki kaydı olan kalemde
-  (elektrik, kira) ay toplamına bakılır: bu ay erken ödenen fatura ya da sabit maliyete taşınan kira ikinci kez beklenmez.
+- Alışılan kalan, önceki aylarda ayın bu gününden sonra yazılan giderin ortancasıdır. Ayda sekizden az
+  ayrı güne yazılan kalemde (faturalar, kira, maaşlar) ay toplamının eksiği beklenir: erken ödenen fatura ya da sabit maliyete
+  taşınan kira ikinci kez beklenmez, günü geçip yazılmamış maaş unutulmaz. İlk gideri ayın 7'sinden sonra olan ay sayılmaz.
 - Sabit maliyetten gelen gider alışılana katılmaz; o zaten `planned` içindedir.
 - Tahmin bütçeyi yüzde 5'ten az geçiyorsa söylenmez.
 - Bildirim `FINANCE_EXPENSE_BUDGET`: aşılacak ve aşıldı basamakları kalem başına ayda birer kez, şubenin kalemleri tek

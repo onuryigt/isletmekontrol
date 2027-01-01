@@ -16,7 +16,7 @@ export interface LaborTargetWeek {
   /** Beklenen ciroya göre hedefin izin verdiği en yüksek maliyet. */
   allowed: number;
   over: boolean;
-  /** Hedefe inmek için azaltılacak saat, planın ortalama saat maliyetiyle; ücreti eksik kişi varsa ya da kalan günlerin saati yetmiyorsa null. */
+  /** Hedefe inmek için azaltılacak saat, haftanın ortalama saat maliyetiyle; ücreti eksik kişi varsa ya da kalan günlerin saati yetmiyorsa null. */
   overHours: number | null;
   /** Hedefi aşan günler, taşan tutarı çok olandan; hafta sürüyorsa yalnız bugün ve sonrası, çünkü geçen gün değiştirilemez. */
   overDays: { date: string; ratio: number }[];
@@ -34,7 +34,9 @@ export function laborTargetWeek(s: ShiftWeekSummary, today: string): LaborTarget
   const allowed = limit(net);
   const over = cost > allowed;
   const left = days.filter((d) => d.date >= today);
-  const hours = over ? Math.ceil(((cost - allowed) / cost) * (sum((d) => d.plannedMinutes) / 60)) : 0;
+  // Gece vardiyasının saati başladığı güne, maliyeti bölünerek iki güne yazılır: saat maliyeti haftanın tamamından bulunur.
+  const perHour = s.days.reduce((a, d) => a + (d.plannedCost ?? 0), 0) / (s.days.reduce((a, d) => a + d.plannedMinutes, 0) / 60);
+  const hours = over ? Math.ceil((cost - allowed) / perHour) : 0;
   const leftHours = left.reduce((a, d) => a + d.plannedMinutes, 0) / 60;
   return {
     target,

@@ -11,10 +11,10 @@ ne kadar taştığı, kaç saat azaltılacağı ve hangi günlerin taştığı s
 ## Hesap (`apps/web/src/lib/laborTarget.ts`)
 
 - Yalnız planı yazılmış ve son dört haftada en az iki geçmiş günü olan günler kıyaslanır. Planı boş gün oranı olduğundan iyi,
-  geçmişi olmayan gün olduğundan kötü gösterirdi. Yedi günden azı sayıldıysa ekranda yazar. Bu yüzden oran, üstteki
+  geçmişi olmayan gün olduğundan kötü gösterirdi. Yedi günden azı sayıldıysa uyarı bununla başlar. Bu yüzden oran, üstteki
   "Maliyet / ciro" kutusundan farklı olabilir: o kutu bütün günlerin toplamıdır.
-- Azaltılacak saat, sayılan günlerin ortalama saat maliyetiyle bulunur ve yukarı yuvarlanır. Ücreti girilmemiş kişi varsa
-  yazılmaz; maliyet zaten eksiktir. Geçen günün saati azaltılamaz: kalan günlerin planlı saati yetmiyorsa da yazılmaz.
+- Azaltılacak saat, haftanın ortalama saat maliyetiyle bulunur ve yukarı yuvarlanır (gece vardiyasının saati başladığı güne,
+  maliyeti iki güne yazılır). Ücreti girilmemiş kişi varsa yazılmaz ve plan için "hedefin içinde" denmez; maliyet eksiktir. Geçen günün saati azaltılamaz: kalan günlerin planlı saati yetmiyorsa da yazılmaz.
 - En çok taşan üç gün, taşan tutara göre sıralanır; hafta sürüyorsa yalnız bugün ve sonrası.
 
 Bilinen sınır: beklenen ciro geçmiş dört haftanın ortalamasıdır, tatil ve etkinlik bilmez. Kanunun izin verdiği en az kadro ve

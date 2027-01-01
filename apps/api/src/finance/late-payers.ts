@@ -16,6 +16,8 @@ const RECENT = 12;
  */
 const CASH_DAYS = 1;
 const CASH_SHARE = 0.25;
+/** Olağan uzun bekleyiş son bir yılın ödemelerinden bulunur: yıllar önceki geç ödemeler bugünkü alışkanlığı peşin göstermesin. */
+const LONG_WITHIN_DAYS = 365;
 /** Alışılmış günün üstüne tanınan süre: hafta sonu ve banka günü gecikme sayılmasın. */
 const GRACE_DAYS = 7;
 /** Ödemelerin beşte dördünün bittiği gün: arada bir geç ödeyene de haksızlık edilmez. */
@@ -77,9 +79,10 @@ export function latePayer(invoices: SaleInvoice[], receivable: number, today: st
       closed.set(end, { days: Math.max(c.days, daysBetween(inv.day, end)), count: c.count + 1 });
     } else open.push({ inv, left: inv.total - inv.payments.reduce((a, p) => a + p.amount, 0) });
   }
-  const all = [...closed].sort(([a], [b]) => a.localeCompare(b)).map(([, c]) => c);
+  const all = [...closed].sort(([a], [b]) => a.localeCompare(b)).map(([on, c]) => ({ ...c, on }));
+  const newest = all.at(-1)?.on ?? today;
   // En uzun üçüncü bekleyiş: bir iki kez çok geç ödeme ölçüyü değiştirmesin.
-  const long = [...all].sort((a, b) => b.days - a.days)[MIN_PAYMENTS - 1]?.days ?? 0;
+  const long = all.filter((c) => daysBetween(c.on, newest) < LONG_WITHIN_DAYS).sort((a, b) => b.days - a.days)[MIN_PAYMENTS - 1]?.days ?? 0;
   const credit = all.filter((c) => c.days > Math.max(CASH_DAYS, long * CASH_SHARE));
   const onCredit = credit.length >= MIN_PAYMENTS && credit.slice(-RECENT).reduce((a, c) => a + c.count, 0) >= MIN_SETTLED;
   const payments = (onCredit ? credit : all).slice(-RECENT);

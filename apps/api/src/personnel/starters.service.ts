@@ -23,6 +23,9 @@ import { PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights } from '.
 import { NO_DATE_DAYS, PROBATION_NOTICE_DAYS, starterDate } from './starters';
 import { dayDate, isoDay } from './validators';
 
+/** Vardiyanın bu kadar gün öncesi ve sonrasında şubede giriş yapan olduysa giriş çıkış kullanılıyordur. */
+const CLOCK_NEAR_DAYS = 7;
+
 @Injectable()
 export class StartersService {
   private readonly logger = new Logger('Starters');
@@ -81,7 +84,7 @@ export class StartersService {
     const shiftBranches = seen('ATTENDANCE_VIEW');
     const taskBranches = seen('TASK_VIEW');
     const member = { membershipId: { in: ids } };
-    const [shifts, records, leaves, tasks, notes, rehired] = await Promise.all([
+    const [shifts, records, leaves, tasks, notes, rehired, clocked] = await Promise.all([
       tx.shift.findMany({ where: { ...member, branchId: { in: shiftBranches }, startsAt: { gte: first, lte: now } }, select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true } }),
       tx.attendanceRecord.findMany({ where: { ...member, clockInAt: { gte: first } }, select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true } }),
       tx.leaveRequest.findMany({ where: { ...member, status: 'APPROVED', endDate: { gte: first } }, select: { membershipId: true, startDate: true, endDate: true } }),
@@ -89,37 +92,58 @@ export class StartersService {
         where: { assigneeId: { in: ids }, branchId: { in: taskBranches }, dueAt: { gte: first, lte: now }, NOT: { status: 'OPEN', submittedAt: { not: null } } },
         select: { assigneeId: true, dueAt: true, status: true, completedAt: true },
       }),
-      tx.memberRecord.groupBy({ by: ['membershipId', 'kind'], where: { ...member, occurredOn: { gte: first }, kind: { in: ['WARNING', 'REPRIMAND', 'COMMENDATION'] } }, _count: true }),
+      tx.memberRecord.findMany({ where: { ...member, occurredOn: { gte: first }, kind: { in: ['WARNING', 'REPRIMAND', 'COMMENDATION'] } }, select: { membershipId: true, kind: true, occurredOn: true } }),
       tx.auditLog.findMany({ where: { action: 'member.rehired', entityId: { in: ids } }, select: { entityId: true }, distinct: ['entityId'] }),
+      // Şubede o günlerde kimse giriş yapmadıysa giriş çıkış kullanılmıyordur: vardiyaya "gelmedi" denmez.
+      tx.$queryRaw<{ branch: string; day: string }[]>(Prisma.sql`
+        SELECT DISTINCT r.branch_id::text AS branch, to_char((r.clock_in_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(NULLIF(b.timezone, ''), z.timezone), 'YYYY-MM-DD') AS day
+        FROM attendance_records r JOIN branches b ON b.id = r.branch_id JOIN businesses z ON z.id = b.business_id
+        WHERE r.branch_id = ANY(${shiftBranches}::uuid[]) AND r.clock_in_at >= ${first}`),
     ]);
+    const clockedOn = new Set(clocked.map((c) => `${c.branch}|${c.day}`));
+    const usesClock = (branchId: string, day: string) => Array.from({ length: 2 * CLOCK_NEAR_DAYS + 1 }, (_, i) => addDays(day, i - CLOCK_NEAR_DAYS)).some((d) => clockedOn.has(`${branchId}|${d}`));
+    const byPerson = <T extends { membershipId: string }>(list: T[]) => {
+      const out = new Map<string, T[]>();
+      for (const x of list) out.get(x.membershipId)?.push(x) ?? out.set(x.membershipId, [x]);
+      return out;
+    };
+    const shiftsOf = byPerson(shifts);
+    const recordsOf = byPerson(records);
+    const leavesOf = byPerson(leaves);
     const zone = new Map(branches.map((b) => [b.id, b.timezone]));
     return new Map(
       people.map((c) => {
         const id = c.member.id;
         const hired = isoDay(c.member.hiredOn!);
-        const own = records.filter((r) => r.membershipId === id);
+        const own = recordsOf.get(id) ?? [];
+        const away = (leavesOf.get(id) ?? []).map((l) => ({ from: isoDay(l.startDate), to: isoDay(l.endDate) }));
+        let unclocked = 0;
         const shown = (permission: string) => coversPerson(access, permission, c.wp);
         const came = { shifts: 0, late: 0, absent: 0 };
-        for (const s of shifts) {
+        for (const s of shiftsOf.get(id) ?? []) {
           const day = dayIn(s.startsAt, zone.get(s.branchId)!);
-          if (s.membershipId !== id || day < hired) continue;
-          const onLeave = leaves.some((l) => l.membershipId === id && isoDay(l.startDate) <= day && isoDay(l.endDate) >= day);
+          if (day < hired) continue;
+          const onLeave = away.some((l) => l.from <= day && l.to >= day);
           const { outcome } = evaluateShift(s, own, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave });
           if (outcome === 'ON_LEAVE' || outcome === 'PENDING') continue;
+          if (outcome === 'ABSENT' && !usesClock(s.branchId, day)) {
+            unclocked += 1;
+            continue;
+          }
           came.shifts += 1;
           if (outcome === 'LATE') came.late += 1;
           if (outcome === 'ABSENT') came.absent += 1;
         }
         const due = tasks.filter((x) => x.assigneeId === id && isoDay(x.dueAt!) >= hired);
-        const count = (...kinds: string[]) => notes.filter((n) => n.membershipId === id && kinds.includes(n.kind)).reduce((a, n) => a + n._count, 0);
+        const count = (...kinds: string[]) => notes.filter((n) => n.membershipId === id && kinds.includes(n.kind) && isoDay(n.occurredOn) >= hired).length;
         return [
           id,
           {
-            attendance: shown('ATTENDANCE_VIEW') ? came : null,
+            attendance: shown('ATTENDANCE_VIEW') && (came.shifts > 0 || !unclocked) ? came : null,
             tasks: shown('TASK_VIEW') ? { due: due.length, onTime: due.filter((x) => x.status === 'DONE' && x.completedAt && x.completedAt <= x.dueAt!).length } : null,
             warnings: count('WARNING', 'REPRIMAND'),
             commendations: count('COMMENDATION'),
-            /** Ayrılıp yeniden alınmış: deneme süresi yeniden başlamayabilir. */
+            /** Ayrılıp yeniden alınmış: deneme süresi yeniden başlamayabilir, eski çalışması yıl hesabına eklenebilir. */
             rehired: rehired.some((r) => r.entityId === id),
           },
         ] as const;

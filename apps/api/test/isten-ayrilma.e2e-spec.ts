@@ -31,6 +31,11 @@ describe('işten ayrılma', () => {
   });
   afterAll(() => k.kapat());
 
+  it('personeli yeni girilmiş hesapta önceki yıl yazılmaz', async () => {
+    expect(await report(k.A)).toMatchObject({ months: 12, left: 3, previous: null });
+    await k.db.query('UPDATE memberships SET created_at = $2::date WHERE account_id = $1', [k.A.accountId, addDays(today, -800)]);
+  });
+
   it('ayrılan, oran, neden ve kalış süresi; şube satırları; kişi adı dönmez', async () => {
     const d = await report(k.A);
     expect(d).toMatchObject({ to: today, months: 12, left: 3, reasons: [{ reason: 'RESIGNED', count: 2 }, { reason: 'DISMISSED', count: 1 }], stay: { early: 1, firstYear: 1, longer: 1, unknown: 0 }, previous: { left: 0 } });

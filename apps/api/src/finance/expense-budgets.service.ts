@@ -14,6 +14,8 @@ import { dayOf, plusDays } from './finance';
 import { allBranches, businessToday, coveredBranch, dbDate, ensureCategories, financeRuns, FinBranch, requireAny, visibleBranches } from './finance-common';
 import type { ExpenseBudgetQueryDto, SaveExpenseBudgetsDto } from './finance.dto';
 
+/** İlk gideri ayın bu gününden sonra olan ay tam sayılmaz. */
+const FULL_MONTH_BY = 7;
 const VIEW = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const;
 
 interface Line {
@@ -55,13 +57,13 @@ export class ExpenseBudgetsService {
       const monthEnd = plusDays(monthStart(today, -1), -1);
       // Ayın son gününde önceki ayların kalan günü aranmaz (30 çeken ayda 31'i sayılmasın).
       const day = today === monthEnd ? 31 : Number(today.slice(8, 10));
-      const [budgets, sums, due] = await Promise.all([
+      const [budgets, sums, due, firsts] = await Promise.all([
         tx.expenseBudget.findMany({ where: { branchId: { in: ids }, fromMonth: { lte: dbDate(month) } }, orderBy: { fromMonth: 'desc' } }),
-        tx.$queryRaw<{ branch: string; category: string; month: string; total: number; free: number; freeCount: number; freeAfter: number }[]>(Prisma.sql`
+        tx.$queryRaw<{ branch: string; category: string; month: string; total: number; free: number; freeDays: number; freeAfter: number }[]>(Prisma.sql`
           SELECT x.branch_id AS branch, x.category_id AS category, x.month,
                  SUM(x.amount)::float8 AS total,
                  COALESCE(SUM(x.amount) FILTER (WHERE NOT x.fixed), 0)::float8 AS free,
-                 (COUNT(*) FILTER (WHERE NOT x.fixed))::int AS "freeCount",
+                 (COUNT(DISTINCT x.day) FILTER (WHERE NOT x.fixed))::int AS "freeDays",
                  COALESCE(SUM(x.amount) FILTER (WHERE NOT x.fixed AND x.day > ${day}::int), 0)::float8 AS "freeAfter"
           FROM (
             SELECT e.branch_id, e.category_id, e.amount, to_char(e.business_date, 'YYYY-MM-01') AS month, EXTRACT(DAY FROM e.business_date)::int AS day,
@@ -75,10 +77,14 @@ export class ExpenseBudgetsService {
           where: { branchId: { in: ids }, status: 'PENDING', dueDate: { gte: dbDate(month), lte: dbDate(monthEnd) }, recurringCost: { archivedAt: null } },
           select: { branchId: true, amount: true, recurringCost: { select: { categoryId: true, amountType: true } } },
         }),
+        tx.expense.groupBy({ by: ['branchId'], where: { branchId: { in: ids }, deletedAt: null }, _min: { businessDate: true } }),
       ]);
       for (const b of group) {
         const mine = sums.filter((s) => s.branch === b.id);
-        const months = [...new Set(mine.map((s) => s.month))].filter((m) => m !== month);
+        // Gider yazmaya ay ortasında başlayan şubenin o ayı eksiktir, alışılanı düşürmesin.
+        const first = firsts.find((f) => f.branchId === b.id)?._min.businessDate;
+        const partial = first && first.getUTCDate() > FULL_MONTH_BY ? monthStart(dayOf(first)) : null;
+        const months = [...new Set(mine.map((s) => s.month))].filter((m) => m !== month && m !== partial);
         const lines: Line[] = [];
         for (const c of categories) {
           if (c.businessId !== b.businessId) continue;
@@ -93,7 +99,7 @@ export class ExpenseBudgetsService {
             free: at(month)?.free ?? 0,
             planned: waiting.reduce((a, d) => a + d.amount, 0),
             plannedFixed: waiting.reduce((a, d) => a + (d.recurringCost.amountType === 'FIXED' ? d.amount : 0), 0),
-            past: months.map((m) => at(m) ?? { total: 0, free: 0, freeCount: 0, freeAfter: 0 }),
+            past: months.map((m) => at(m) ?? { total: 0, free: 0, freeDays: 0, freeAfter: 0 }),
           };
           lines.push({
             rowId: row?.id ?? null,

@@ -10,8 +10,8 @@ yetkilinin özlük dosyasını gördüğü kişileri sayar. Kişi adı dönmez, 
 | `average` | Döneme eşit aralıkla yayılmış 13 günde çalışan kişi sayısının ortalaması |
 | `rate` | `left` / `average`, yüzde. Ortalama 5 kişiden ya da dönem 180 günden azsa null: bir kişi bile oranı çok oynatır |
 | `reasons` | Ayrılış nedeni başına kişi, çoktan aza |
-| `stay` | `early`: 90 günden az çalışıp ayrılan; `firstYear`: bir yıldan az; `longer`; `unknown`: işe giriş tarihi boş |
-| `previous` | Ondan önceki 365 gün: `left`, `rate`. O yılın tamamı kayıtlı değilse null |
+| `stay` | `early`: 90 günden az çalışıp ayrılan; `firstYear`: bir yıldan az; `longer`; `unknown`: işe giriş tarihi boş. "En az yarısı ilk üç ayında" cümlesi bütün ayrılanlara göredir |
+| `previous` | Ondan önceki 365 gün: `left`, `rate`. Hesap sahibi dışındaki ilk kişi o yıl başlamadan eklenmemişse null |
 | `branches` | Yetkilinin gördüğü şubeler: `left`, `average`, `rate`, `early` |
 
 Kim sayılır:
