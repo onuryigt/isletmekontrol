@@ -15,7 +15,7 @@ kişi yalnız gördüğü şubeleri alır. Uç yoksa bölüm görünmez. Yanıt 
 | `usual` | Son üç tam ayın ortancası; şubede iki aydan az gider varsa null |
 | `expected` | Ay sonunda beklenen: harcanan, günü gelecek ve alışılan kalan |
 | `left`, `state` | Kalan; `OVER` aşıldı, `WILL` aşılacak, `OK`. Bütçesi yoksa null |
-| `sure` | `WILL` yalnız günü belli ödemelerle aşılıyorsa true, tahminse false |
+| `sure` | `WILL` yalnız günü ve tutarı belli ödemelerle aşılıyorsa true, tahminse false |
 
 `PUT /finance/expense-budgets` `{ branchId, items: [{ categoryId, amount }] }`, yetki `FINANCE_MANAGE`. Tutar içinde bulunulan
 aydan başlar ve değişene kadar her ay geçerlidir; `null` bütçeyi kaldırır. Geçmiş ayların bütçesi değişmez.
@@ -23,7 +23,7 @@ aydan başlar ve değişene kadar her ay geçerlidir; `null` bütçeyi kaldırı
 ## Kurallar
 
 - Alışılan kalan, önceki aylarda ayın bu gününden sonra yazılan giderin ortancasıdır. Ayda en çok iki kaydı olan kalemde
-  (elektrik, kira) ay toplamına bakılır: bu ay erken ödenen fatura ikinci kez beklenmez.
+  (elektrik, kira) ay toplamına bakılır: bu ay erken ödenen fatura ya da sabit maliyete taşınan kira ikinci kez beklenmez.
 - Sabit maliyetten gelen gider alışılana katılmaz; o zaten `planned` içindedir.
 - Tahmin bütçeyi yüzde 5'ten az geçiyorsa söylenmez.
 - Bildirim `FINANCE_EXPENSE_BUDGET`: aşılacak ve aşıldı basamakları kalem başına ayda birer kez, şubenin kalemleri tek

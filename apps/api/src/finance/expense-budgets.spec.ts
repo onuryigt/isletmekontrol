@@ -1,7 +1,7 @@
 import { budgetResult, type BudgetFacts, median, monthStart, noticeLevel, type PastMonth } from './expense-budgets';
 
 const month = (over: Partial<PastMonth> = {}): PastMonth => ({ total: 1000, free: 1000, freeCount: 10, freeAfter: 500, ...over });
-const facts = (over: Partial<BudgetFacts> = {}): BudgetFacts => ({ amount: 1000, spent: 400, free: 400, planned: 0, past: [month(), month(), month()], ...over });
+const facts = (over: Partial<BudgetFacts> = {}): BudgetFacts => ({ amount: 1000, spent: 400, free: 400, planned: 0, plannedFixed: 0, past: [month(), month(), month()], ...over });
 const both = (f: BudgetFacts) => [budgetResult(f).state, budgetResult(f).expected, noticeLevel(f, budgetResult(f))];
 
 describe('gider bütçesi', () => {
@@ -18,15 +18,18 @@ describe('gider bütçesi', () => {
   });
 
   it('günü belli sabit ödeme tahmin değildir', () => {
-    const f = facts({ spent: 0, free: 0, planned: 1200, past: [] });
+    const f = facts({ spent: 0, free: 0, planned: 1200, plannedFixed: 1200, past: [] });
     expect(budgetResult(f)).toEqual({ usual: null, expected: 1200, left: 1000, state: 'WILL', sure: true });
     expect(noticeLevel(f, budgetResult(f))).toBe(1);
+    expect(budgetResult({ ...f, plannedFixed: 0 })).toMatchObject({ state: 'WILL', sure: false });
   });
 
   it('ayda bir ödenen kalem erken ödendiyse ikinci kez beklenmez, ödenmediyse beklenir', () => {
     const past = [1, 2, 3].map(() => month({ freeCount: 1, freeAfter: 1000 }));
     expect(budgetResult(facts({ spent: 1000, free: 1000, past })).expected).toBe(1000);
     expect(budgetResult(facts({ spent: 0, free: 0, past })).expected).toBe(1000);
+    // Elle yazılırken sabit maliyete taşındı: yalnız bir kez beklenir.
+    expect(budgetResult(facts({ spent: 0, free: 0, planned: 1000, past })).expected).toBe(1000);
   });
 
   it('sabit maliyetten ödenen tutar alışılan gidere bir daha eklenmez', () => {

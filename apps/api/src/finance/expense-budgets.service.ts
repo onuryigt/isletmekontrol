@@ -73,7 +73,7 @@ export class ExpenseBudgetsService {
           GROUP BY 1, 2, 3`),
         tx.recurringCostOccurrence.findMany({
           where: { branchId: { in: ids }, status: 'PENDING', dueDate: { gte: dbDate(month), lte: dbDate(monthEnd) }, recurringCost: { archivedAt: null } },
-          select: { branchId: true, amount: true, recurringCost: { select: { categoryId: true } } },
+          select: { branchId: true, amount: true, recurringCost: { select: { categoryId: true, amountType: true } } },
         }),
       ]);
       for (const b of group) {
@@ -86,11 +86,13 @@ export class ExpenseBudgetsService {
           const amount = row?.amount ?? null;
           if (c.archivedAt && amount === null) continue;
           const at = (m: string) => mine.find((s) => s.category === c.id && s.month === m);
+          const waiting = due.filter((d) => d.branchId === b.id && d.recurringCost.categoryId === c.id);
           const facts: BudgetFacts = {
             amount,
             spent: at(month)?.total ?? 0,
             free: at(month)?.free ?? 0,
-            planned: due.filter((d) => d.branchId === b.id && d.recurringCost.categoryId === c.id).reduce((a, d) => a + d.amount, 0),
+            planned: waiting.reduce((a, d) => a + d.amount, 0),
+            plannedFixed: waiting.reduce((a, d) => a + (d.recurringCost.amountType === 'FIXED' ? d.amount : 0), 0),
             past: months.map((m) => at(m) ?? { total: 0, free: 0, freeCount: 0, freeAfter: 0 }),
           };
           lines.push({

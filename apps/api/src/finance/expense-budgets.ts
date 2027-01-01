@@ -29,6 +29,8 @@ export interface BudgetFacts {
   free: number;
   /** Bu ay günü gelen, ödenmemiş sabit ödemeler. */
   planned: number;
+  /** Bunların tutarı değişmeyen kısmı; faturası değişen (elektrik) sabit ödemenin tutarı tahmindir. */
+  plannedFixed: number;
   /** Şubede gideri olan geçmiş aylar; kalemde gider yoksa sıfırlarla gelir. */
   past: PastMonth[];
 }
@@ -42,7 +44,7 @@ export interface BudgetResult {
   expected: number;
   left: number | null;
   state: BudgetState | null;
-  /** `WILL` için: yalnız günü belli ödemelerle aşılıyor, tahmin değil. */
+  /** `WILL` için: yalnız günü ve tutarı belli ödemelerle aşılıyor, tahmin değil. */
   sure: boolean;
 }
 
@@ -58,14 +60,15 @@ export function budgetResult(f: BudgetFacts): BudgetResult {
   const rest = !enough
     ? 0
     : median(f.past.map((m) => m.freeCount)) <= LUMPY_RECORDS
-      ? Math.max(0, median(f.past.map((m) => m.free)) - f.free)
+      ? // Geçen aya kadar elle yazılan kira sabit maliyete taşındıysa iki kez beklenmesin: ay toplamı da sınırdır.
+        Math.max(0, Math.min(median(f.past.map((m) => m.free)) - f.free, median(f.past.map((m) => m.total)) - known))
       : median(f.past.map((m) => m.freeAfter));
   const expected = known + rest;
   const out = { usual: enough ? median(f.past.map((m) => m.total)) : null, expected };
   if (f.amount === null) return { ...out, left: null, state: null, sure: false };
   const left = f.amount - f.spent;
   if (left < 0) return { ...out, left, state: 'OVER', sure: true };
-  if (known > f.amount) return { ...out, left, state: 'WILL', sure: true };
+  if (f.spent + f.plannedFixed > f.amount) return { ...out, left, state: 'WILL', sure: true };
   return { ...out, left, state: expected > f.amount * GUESS_MARGIN ? 'WILL' : 'OK', sure: false };
 }
 
