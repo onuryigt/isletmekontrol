@@ -53,7 +53,7 @@ describe('yazarak sipariş', () => {
   });
 
   it('sorulan ürün seçilince satır o ürünle, notu korunarak yeniden okunur', () => {
-    const pick = (text: string, id: string) => { const [row] = parseTypedOrder(text, menu, groups)!; expect(row.state, text).toBe('PICK'); return parseTypedOrder(text, menu, groups, undefined, new Map([[row.source, id]]))![0]; };
+    const pick = (text: string, id: string) => { const [row] = parseTypedOrder(text, menu, groups)!; expect(row.state, text).toBe('PICK'); return parseTypedOrder(text, menu, groups, undefined, new Map([[row.key, id]]))![0]; };
     expect(pick('2 soğuk ayran', 'ayran2')).toMatchObject({ state: 'READY', quantity: 2, item: { id: 'ayran2' }, note: 'soğuk' });
     expect(pick('3 efes', 'efes50')).toMatchObject({ state: 'READY', quantity: 3, item: { id: 'efes50' } });
     expect(pick('1 rakı', 'raki')).toMatchObject({ state: 'READY', quantity: 1, item: { id: 'raki' } });
@@ -124,6 +124,35 @@ describe('yazarak sipariş', () => {
     const list = [item('mercimek', 'Mercimek Çorbası'), item('su', 'Su 0,5 L'), item('viski', 'Viski Kola'), item('kola', 'Kola')];
     expect(ready('1 mercimek 2 su', list)).toEqual([[1, 'mercimek'], [2, 'su']]);
     expect(ready('1 viski, 1 mercimek döner', list)).toEqual([]);
+  });
+
+  it('addaki sayı rakamla da sözle de yazılır', () => {
+    const list = [item('dp', 'Dört Peynirli Pizza'), item('nb', '10 Numara Burger'), item('up', '7 Up'), item('cay', 'Çay'), item('tost', 'Tost'), item('egg', 'Poached Eggs on Toast')];
+    for (const [text, id] of [['4 peynirli pizza', 'dp'], ['on numara burger', 'nb'], ['10 numara burger', 'nb'], ['yedi up', 'up']]) expect(ready(text, list), text).toEqual([[1, id]]);
+    expect(ready('2 4 peynirli pizza, üç yedi up', list)).toEqual([[2, 'dp'], [3, 'up']]);
+    expect(ready('2 poached eggs on toast', list)).toEqual([[2, 'egg']]);
+    expect(ready('2 peynirli pizza', list)).toEqual([]);
+    expect(ready('4 peynirli pizza', [...list, item('pp', 'Peynirli Pizza')])).toEqual([]);
+  });
+
+  it('virgülsüz gelen sayılı söz bir ürün değilse öncekiyle birlikte sorulur', () => {
+    const list = [item('lah', 'Lahmacun', { groupIds: ['aci'] }), item('ezme', 'Acılı Ezme'), item('kola', 'Kola'), item('adana', 'Adana Kebap', { groupIds: ['porsiyon'] })], g = new Map([...groups, ['aci', group('aci', 'OPTION', ['Acılı', 'Acısız'])]]);
+    for (const [text, id, n] of [['4 lahmacun 2 acılı', 'lah', 4], ['1 adana kebap bir buçuk porsiyon', 'adana', 1], ['2 kola 1 litre', 'kola', 2], ['4 lahmacun 2 acılı 2 acısız', 'lah', 4]] as const) {
+      const rows = parseTypedOrder(text, list, g)!;
+      expect(rows.map((r) => [r.state, r.quantity, r.item?.id]), text).toEqual([['CHOICE', n, id]]);
+      expect(leftText(rows), text).toBe(text.replace(' porsiyon', ''));
+    }
+    expect(parseTypedOrder('4 lahmacun, 2 acılı ezme', list, g)!.map((r) => r.state)).toEqual(['READY', 'READY']);
+  });
+
+  it('tek başına kalan sayı atılmaz; aynı yazı iki kez geçerse yanıt ayrıdır', () => {
+    expect(ready('2, çay')).toEqual([[2, 'cay']]);
+    expect(ready('çay + 2')).toEqual([[2, 'cay']]);
+    expect(ready('2 çay, 3, lahmacun')).toEqual([[2, 'cay'], [3, 'lahmacun']]);
+    expect(ready('2 çay, 3')).toEqual([]);
+    const rows = parseTypedOrder('1 rakı, 2 çay, 1 rakı', menu, groups)!;
+    expect(parseTypedOrder('1 rakı, 2 çay, 1 rakı', menu, groups, undefined, new Map([[rows[0].key, 'raki']]))!.map((r) => r.state)).toEqual(['READY', 'READY', 'PICK']);
+    expect(parseTypedOrder(Array(61).fill('1 çay').join(', '), menu, groups)).toBeNull();
   });
 
   it('ikili siparişlerin hepsi doğru okunur, sayısı eksik olanların hiçbiri sormadan eklenmez', () => {
