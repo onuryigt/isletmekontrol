@@ -43,6 +43,19 @@ describe('masalar misafire uyuyor mu', () => {
     expect(r.weekdays).toHaveLength(3);
   });
 
+  it('rezervasyonla ayrılan ikinci masa, adisyonu olmasa da doludur', async () => {
+    const t = (await k.db.query(`SELECT id FROM pos_tables WHERE branch_id = $1 ORDER BY sort_order`, [k.A.branchId])).rows.map((r) => r.id);
+    await k.db.query(`UPDATE pos_tickets SET status = 'CANCELLED' WHERE table_id = $1 AND status = 'PAID' AND business_date < $2::date - 1`, [t[7], today]);
+    expect((await get().expect(200)).body).toMatchObject({ status: 'NOT_FULL', fullDays: 1 });
+    await k.db.query(
+      `WITH r AS (INSERT INTO pos_reservations (id, account_id, branch_id, request_id, status, name, party_size, starts_at, ends_at, ticket_id, seated_at, created_by_name, updated_at)
+         SELECT gen_random_uuid(), $1, $2, gen_random_uuid(), 'SEATED', 'Grup', 4, opened_at, closed_at, id, opened_at, 'Deneme', now() FROM pos_tickets WHERE table_id = $3 AND status = 'PAID' AND order_type = 'DINE_IN' RETURNING id)
+       INSERT INTO pos_reservation_tables (reservation_id, table_id, account_id, sort_order) SELECT r.id, x.id, $1, x.o FROM r, (VALUES ($3::uuid, 0), ($4::uuid, 1)) x(id, o)`,
+      [k.A.accountId, k.A.branchId, t[6], t[7]],
+    );
+    expect((await get().expect(200)).body).toMatchObject({ status: 'OK', fullDays: 10, fullMinutes: 120 });
+  });
+
   it('müdür yalnız kendi şubesine bakar; yetkisiz çalışan ve başka hesap göremez', async () => {
     expect((await get(mudur, k.sube2).expect(200)).body).toMatchObject({ status: 'FEW_TABLES', sizes: [] });
     await get(mudur).expect(403);

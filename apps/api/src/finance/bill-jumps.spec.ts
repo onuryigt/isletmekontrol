@@ -38,6 +38,20 @@ describe('bu kez yüksek gelen fatura', () => {
     expect(billJumps(year(2_400_000), from)[0]).toMatchObject({ reason: 'HIGH', lastYear: { amount: 950_000 } });
   });
 
+  it('geçen yılın olağanı bilinmese de geçen yılın tutarıyla kıyaslanır', () => {
+    // İkinci yılına giren işletme: gaz yazın düşük, geçen kışın ilk kaydı 17.000.
+    const gas = (last: number) => monthly(last, [600_000, 500_000, 480_000, 470_000, 490_000, 500_000, 510_000, 520_000, 900_000, 1_400_000, 1_650_000, 1_700_000]);
+    expect(short(gas(1_700_000))).toEqual([]);
+    expect(short(gas(2_200_000))).toEqual([]);
+    expect(billJumps(gas(2_900_000), from)[0]).toMatchObject({ reason: 'HIGH', lastYear: { amount: 1_700_000 } });
+  });
+
+  it('her yaz on katına çıkan gider fazladan sıfır sayılmaz; gerçek fazladan sıfır yine söylenir', () => {
+    const sea = (last: number) => monthly(last, [...Array(10).fill(100_000), 950_000, 1_000_000, ...Array(6).fill(100_000)]);
+    expect(short(sea(1_000_000))).toEqual([]);
+    expect(short(sea(10_500_000))).toEqual([[10_500_000, 100_000, 'ZERO']]);
+  });
+
   it('fazladan sıfırı ve iki dönemi birden kapsayabilecek olanı ayırır', () => {
     expect(short(monthly(8_050_000, flat))).toEqual([[8_050_000, 800_000, 'ZERO']]);
     const skipped = [bill(5, 1_610_000), ...flat.slice(0, 5).map((a, i) => bill(66 + i * 30, a))];

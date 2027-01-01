@@ -12,7 +12,7 @@ const open = (report: unknown) =>
   renderApp('/panel/giris-cikis', { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance': [], 'GET /attendance/missed': [], 'GET /attendance/gaps': { items: [] }, 'GET /attendance/opening-times': report, [`GET /branches/${BRANCH_ID}/working-hours`]: hours } });
 
 it('geç açılan şubenin gününü, vardiyasını ve kaçan satışını söyler; saat penceresini açar', async () => {
-  const { api } = open({ days: 28, items: [branch(0), branch(1, { canEditHours: false, currency: null, issues: [issue({ side: 'CLOSE', minutes: 30, weekdays: [], always: true, uncovered: 0, lost: null })] }), branch(2)] });
+  const { api } = open({ days: 28, items: [branch(0), branch(1, { canEditHours: false, currency: null, issues: [issue({ side: 'CLOSE', minutes: 30, weekdays: [], always: true, uncovered: 0, lost: null })] }), branch(2, { targetHours: { open: 540, close: 1380 } })] });
   const row = (await screen.findByRole('heading', { name: 'Şube 0' })).closest('li')!;
   expect(row).toHaveTextContent('Bakılan 24 günün 4 gününde geç açıldı, genelde 40 dakika. En çok: Pazar.');
   expect(row).toHaveTextContent('3 günde açılış saatine vardiya yazılmamıştı. 1 günde açılışa vardiya yazılmıştı ama ilk giriş geç oldu.');
@@ -22,7 +22,8 @@ it('geç açılan şubenin gününü, vardiyasını ve kaçan satışını söyl
   expect(within(second).queryByRole('button')).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Şube 2' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Hepsini göster (3)' }));
-  expect(screen.getByRole('heading', { name: 'Şube 2' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Şube 2' }).closest('li')!).toHaveTextContent('ciro hedefindeki saate bakıldı (09:00 ile 23:00 arası)');
+  expect(row).not.toHaveTextContent('ciro hedefindeki');
   await userEvent.click(screen.getByRole('button', { name: 'Şube 0: çalışma saatlerini aç' }));
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
   expect(api.find('GET', `/branches/${BRANCH_ID}/working-hours`)).toHaveLength(1);

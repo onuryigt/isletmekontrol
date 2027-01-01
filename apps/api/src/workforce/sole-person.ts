@@ -17,8 +17,8 @@ export interface SolePerson {
   days: number;
   /** Kişinin bulunduğu gün. */
   own: number;
-  /** İşi bu aralıkta en çok yapan başka kişi. */
-  backup: { membershipId: string; days: number } | null;
+  /** İşi bu aralıkta yapmış başka kişiler, en çok yapan önce. */
+  others: { membershipId: string; days: number }[];
 }
 
 export function solePerson(job: JobDays): SolePerson | null {
@@ -26,11 +26,11 @@ export function solePerson(job: JobDays): SolePerson | null {
   if (days < MIN_DAYS) return null;
   const count = new Map<string, number>();
   for (const people of job.values()) for (const p of people) count.set(p, (count.get(p) ?? 0) + 1);
-  const [main, second] = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const [main, ...rest] = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   // Yanında çalışan da işi öğreniyordur: birlikte oldukları gün de başkasının günüdür.
-  const others = [...job.values()].filter((people) => [...people].some((p) => p !== main[0])).length;
-  if (main[1] < days * SHARE || others > days * (1 - SHARE) + 1e-9) return null;
-  return { membershipId: main[0], days, own: main[1], backup: second ? { membershipId: second[0], days: second[1] } : null };
+  const withOthers = [...job.values()].filter((people) => [...people].some((p) => p !== main[0])).length;
+  if (main[1] < days * SHARE || withOthers > days * (1 - SHARE) + 1e-9) return null;
+  return { membershipId: main[0], days, own: main[1], others: rest.map(([membershipId, n]) => ({ membershipId, days: n })) };
 }
 
 /** İlk gelenle ya da son çıkanla arada bu kadar dakika varsa iş birlikte yapılmıştır. */

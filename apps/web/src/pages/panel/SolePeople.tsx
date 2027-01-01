@@ -18,6 +18,7 @@ function Job({ j }: { j: SoleJob }) {
       <Typography variant="body2" sx={{ fontWeight: 600 }}>{jobName(j)} · <bdi>{j.person.name}</bdi></Typography>
       <Typography variant="body2">
         {range && <b>{range.bas === range.bit ? (j.leave!.pending ? t('{gun} için izin istedi.', { gun: range.bas }) : t('{gun} günü izinli.', { gun: range.bas })) : j.leave!.pending ? t('{bas} ile {bit} arası için izin istedi.', range) : t('{bas} ile {bit} arasında izinli.', range)} </b>}
+        {j.leave?.covered && <>{t('O günlere başka biri yazılmış.')} </>}
         {t('Son sekiz haftada bakılan {n} günün {k} gününde bu işteydi.', { n: j.days, k: j.personDays })}{' '}
         {j.backup ? t('Bu işi yapmış öteki kişi: {kisi} ({n} gün).', { kisi: j.backup.name, n: j.backup.days }) : t('Bu işi başka yapan olmadı.')}
       </Typography>
@@ -29,7 +30,7 @@ export function SolePeople({ branchId }: { branchId: string }) {
   const [all, setAll] = useState(false);
   const items = useSolePeople(branchId).data?.items ?? [];
   if (!items.length) return null;
-  const urgent = items.filter((j) => j.leave);
+  const urgent = items.filter((j) => j.leave && !j.leave.covered);
   const shown = all ? items : urgent;
   return (
     <Alert severity={urgent.length ? 'warning' : 'info'} sx={{ mb: 2, '@media print': { display: 'none' }, '& .MuiAlert-message': { minWidth: 0, flex: 1 } }}>

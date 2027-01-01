@@ -39,6 +39,17 @@ describe('şube zamanında açılıyor mu', () => {
     expect(edgeIssues(month(() => late), FROM)[0].gaps[0].peers).toEqual([]);
   });
 
+  it('şubeyi giriş yapmayan biri açıyorsa geç açıldı denmez; bir iki unutulan giriş engel değildir', () => {
+    // Patron 09.00'da açar ama giriş yapmaz; ilk çalışan 09.55'te gelir. Dört günün üçünde ilk saatte fiş var.
+    const owner = (quiet: (n: number) => boolean) => month((n) => ({ stays: [{ in: 595, out: 1385 }], marks: quiet(n) ? [620, 1370] : [552, 1370] }));
+    expect(edgeIssues(owner((n) => n % 4 === 0), FROM)).toEqual([]);
+    expect(edgeIssues(owner((n) => n % 9 !== 0), FROM)).toEqual([]);
+    expect(edgeIssues(owner((n) => n !== 30 && n !== 40), FROM)).toMatchObject([{ side: 'OPEN', times: 26 }]);
+    // Kapanışta da: son çalışan 21.30'da çıkar, kasayı patron 23.00'te kapatır.
+    const night = month((n) => ({ stays: [{ in: 540, out: 1290 }], marks: n % 3 ? [1375] : [1280] }));
+    expect(edgeIssues(night, FROM)).toEqual([]);
+  });
+
   it('o saate vardiya yazılmamış gün ayrıca sayılır', () => {
     const issues = edgeIssues(month((n) => (n < 28 || n > 32 ? {} : { stays: [{ in: 540, out: 1320 }], shifts: n === 32 ? [] : [{ from: 540, to: n < 30 ? 1320 : 1380 }] })), FROM);
     expect(issues).toMatchObject([{ side: 'CLOSE', times: 5, minutes: 60, planned: 4, uncovered: 2 }]);

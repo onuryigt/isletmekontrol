@@ -14,6 +14,8 @@ const ALWAYS_DAYS = 8;
 const ALWAYS_SHARE = 0.8;
 /** Kaçan satış için aynı saatte açılmış, haftanın aynı gününden en az bu kadar gün gerekir. */
 const MIN_PEERS = 2;
+/** Bu kadar günde (ve günlerin bu kadarında) içeride giriş kaydı olmayan biri görüldüyse şubeyi o açıyor (ya da kapatıyor) olabilir: o yön söylenmez. */
+const UNSEEN = { days: 3, share: 0.07 };
 
 export interface EdgeDay {
   day: string;
@@ -32,14 +34,32 @@ export type Side = 'OPEN' | 'CLOSE';
 /** Fark dakikası; 0 zamanında, null bilinmiyor. */
 export interface Gap { late: number | null; early: number | null }
 
-export function dayGap(d: EdgeDay): Gap {
+/** İlk girişten önce ya da son çıkıştan sonra kasada hareket var: içeride giriş kaydı olmayan biri vardı. */
+function unseen(d: EdgeDay): { OPEN: boolean; CLOSE: boolean } {
+  const at = inside(d);
+  if (!at?.stays.length) return { OPEN: false, CLOSE: false };
+  return {
+    OPEN: Math.min(...at.marks) < Math.min(...at.stays.map((s) => s.in)) - GRACE,
+    CLOSE: at.stays.every((s) => s.out !== null) && Math.max(...at.marks) > Math.max(...at.stays.map((s) => s.out!)) + GRACE,
+  };
+}
+
+/** O günün kayıtları; hiç kapanmayan şubede null. */
+function inside(d: EdgeDay) {
   const shut = (1440 - (d.close - d.open)) / 2;
   // Hiç kapanmayan ya da bir saatten az kapanan şubenin açılışı ve kapanışı yoktur.
-  if (shut < 30) return { late: null, early: null };
+  if (shut < 30) return null;
   const [lo, hi] = [d.open - shut, d.close + shut];
-  const stays = d.stays.filter((s) => s.in < hi && (s.out === null ? s.in >= lo : s.out > lo));
-  if (!stays.length) return { late: null, early: null };
-  const marks = d.marks.filter((m) => m >= lo && m < hi);
+  return {
+    stays: d.stays.filter((s) => s.in < hi && (s.out === null ? s.in >= lo : s.out > lo)),
+    marks: d.marks.filter((m) => m >= lo && m < hi),
+  };
+}
+
+export function dayGap(d: EdgeDay): Gap {
+  const at = inside(d);
+  if (!at?.stays.length) return { late: null, early: null };
+  const { stays, marks } = at;
   const gap = (v: number) => (v <= GRACE ? 0 : v > MAX_GAP ? null : Math.round(v));
 
   const firstIn = Math.min(...stays.map((s) => s.in)) - d.open;
@@ -83,6 +103,7 @@ const median = (v: number[]) => {
 export function edgeIssues(days: EdgeDay[], from: string): EdgeIssue[] {
   const known = days.map((d) => ({ d, gap: dayGap(d) }));
   return (['OPEN', 'CLOSE'] as const).flatMap((side) => {
+    if (days.filter((d) => unseen(d)[side]).length >= Math.max(UNSEEN.days, days.length * UNSEEN.share)) return [];
     const of = (g: Gap) => (side === 'OPEN' ? g.late : g.early);
     const judged = known.filter((x) => x.d.day >= from && of(x.gap) !== null);
     const bad = judged.filter((x) => of(x.gap)! > 0);

@@ -979,7 +979,7 @@ export class SalesReportsService {
         return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: t(lang, 'Fişler'), rows: cells }]) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
       }
       return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, list) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
-    }, SNAPSHOT);
+    }, { ...SNAPSHOT, timeoutMs: 30_000 });
   }
 
   /** Bir fişin ayrıntısı: kalemler, ödemeler, personel, kaynak, şüpheli işlem türü ve inceleme. */

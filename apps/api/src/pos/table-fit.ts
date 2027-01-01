@@ -21,10 +21,17 @@ const KNOWN = 0.7;
 const SAME = 0.9;
 const MIN_TICKETS = 50;
 const MIN_TABLES = 5;
+/** Kişi sayısı masanın bu katına çıkan grup tek masaya sığmaz: yanına masa çekilmiştir. Bir fazla kişi sandalye ekler. */
+const JOINED = 1.5;
+/** Bölümde bu kadar süre önce ve sonra kimse oturmuyorsa bölüm o saatte kapalıdır: öğlen açılan teras akşam boş masa değildir. */
+const AREA_QUIET = 90 / SLOT;
+/** O saatte açık sayılan masalar günün masalarının en az bu kadarı olmalı: herkes terastayken boş salon kapalı değildir. */
+const OPEN_SHARE = 0.5;
 
 export interface FitTable { id: string; area: string; seats: number }
 /** `from`, `to`: iş gününün başından dakika. */
-export interface FitTicket { day: string; table: string; from: number; to: number; guests: number | null }
+/** `also`: rezervasyonla aynı gruba ayrılan öteki masalar. */
+export interface FitTicket { day: string; table: string; from: number; to: number; guests: number | null; also?: string[] | null }
 
 export type FitStatus = 'OK' | 'FEW_TABLES' | 'FEW_TICKETS' | 'NO_GUESTS' | 'SAME_GUESTS' | 'NOT_FULL';
 export interface FitSize {
@@ -53,7 +60,7 @@ export interface TableFit {
 const median = (list: number[]) => [...list].sort((a, b) => a - b)[(list.length - 1) >> 1];
 
 export function tableFit(all: FitTable[], tickets: FitTicket[]): TableFit {
-  const used = new Set(tickets.map((t) => t.table));
+  const used = new Set(tickets.flatMap((t) => [t.table, ...(t.also ?? [])]));
   // Hiç kullanılmayan masa planda duruyordur, salonda değil.
   const tables = all.filter((t) => t.seats > 0 && used.has(t.id));
   const known = tickets.filter((t) => t.guests);
@@ -77,28 +84,47 @@ export function tableFit(all: FitTable[], tickets: FitTicket[]): TableFit {
   for (const [day, list] of [...days].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     // Masa x dilim: -1 boş, 0 kişi sayısı bilinmiyor, üstü oturan kişi. Aynı masadaki adisyonlar toplanır.
     const grid = tables.map(() => new Int16Array(SLOTS).fill(-1));
+    const joined = tables.map(() => new Uint8Array(SLOTS));
     for (const t of list) {
       const [a, b] = [Math.max(0, Math.round(t.from / SLOT)), Math.min(SLOTS, Math.round(t.to / SLOT))];
       if (b - a > LONGEST) continue;
       const row = grid[index.get(t.table)!];
       for (let s = a; s < b; s++) row[s] = row[s] === 0 || !t.guests ? 0 : Math.max(row[s], 0) + t.guests;
+      for (const other of t.also ?? []) {
+        const i = index.get(other);
+        if (i === undefined) continue;
+        // Grubun kişisi ilk masada sayılır; yanındaki yalnız doludur.
+        for (let s = a; s < b; s++) {
+          grid[i][s] = Math.max(grid[i][s], 0);
+          joined[index.get(t.table)!][s] = 1;
+        }
+      }
     }
     const areas = new Map<string, number[]>();
     tables.forEach((t, i) => (areas.get(t.area) ?? areas.set(t.area, []).get(t.area)!).push(i));
-    const sat = new Set(list.map((t) => index.get(t.table)!));
-    const open = [...areas.values()].filter((ids) => ids.filter((i) => sat.has(i)).length >= ids.length * AREA_OPEN).flat();
-    if (open.length < MIN_TABLES) continue;
-    const full: number[] = [];
-    for (let s = 0; s < SLOTS; s++) if (open.filter((i) => grid[i][s] >= 0).length >= open.length * FULL) full.push(s);
+    const sat = new Set(list.flatMap((t) => [t.table, ...(t.also ?? [])]).map((id) => index.get(id)));
+    const open = [...areas.values()].filter((ids) => ids.filter((i) => sat.has(i)).length >= ids.length * AREA_OPEN).map((ids) => {
+      const busy = Array.from({ length: SLOTS }, (_, s) => ids.filter((i) => grid[i][s] >= 0).length);
+      // Kapıdan gelen kalabalık grubun hangi masaları çektiği yazılmaz: aynı bölümdeki boş masalardan o kadarı doludur.
+      const pulled = busy.map((n, s) => Math.min(ids.length - n, ids.reduce((sum, i) => sum + (!joined[i][s] && grid[i][s] >= tables[i].seats * JOINED ? Math.ceil(grid[i][s] / tables[i].seats) - 1 : 0), 0)));
+      return { ids, taken: busy.map((n, s) => n + pulled[s]), openAt: (s: number) => busy.slice(Math.max(0, s - AREA_QUIET), s + AREA_QUIET + 1).some((n) => n > 0) };
+    });
+    const dayTables = open.reduce((n, a) => n + a.ids.length, 0);
+    const full: { s: number; open: number[] }[] = [];
+    for (let s = 0; s < SLOTS; s++) {
+      const now = open.filter((a) => a.openAt(s));
+      const ids = now.flatMap((a) => a.ids);
+      if (ids.length >= Math.max(MIN_TABLES, dayTables * OPEN_SHARE) && now.reduce((n, a) => n + a.taken[s], 0) >= ids.length * FULL) full.push({ s, open: ids });
+    }
     if (full.length * SLOT < FULL_MINUTES) continue;
 
     out.fullDates.push(day);
     out.fullMinutes += full.length * SLOT;
     const halves = new Map(sizes.map((s) => [s, [] as number[]]));
-    for (const s of full) {
+    for (const { s, open: ids } of full) {
       hours[Math.floor((s * SLOT) / 60)] += 1;
       const small = new Map<number, number>();
-      for (const i of open) {
+      for (const i of ids) {
         const guests = grid[i][s];
         if (guests <= 0) continue;
         const size = tables[i].seats;
@@ -112,7 +138,7 @@ export function tableFit(all: FitTable[], tickets: FitTicket[]): TableFit {
         small.set(size, (small.get(size) ?? 0) + 1);
       }
       // Boş küçük masa varken büyüğüne oturan grup masayı bölmeden de yerleşirdi.
-      const free = open.filter((i) => grid[i][s] < 0).map((i) => tables[i].seats);
+      const free = ids.filter((i) => grid[i][s] < 0).map((i) => tables[i].seats);
       for (const size of sizes) halves.get(size)!.push(Math.max(0, (small.get(size) ?? 0) - free.filter((f) => f <= size / 2).length));
     }
     // Yarısına sığan iki grup tek masanın iki parçasına oturur: bir masa yer açılır.

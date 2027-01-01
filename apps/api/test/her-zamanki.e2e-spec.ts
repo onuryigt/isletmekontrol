@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 
+import { localClock } from '../src/common/clock';
 import { deliveryKit, DeliveryKit } from './pos-delivery-kit';
 import { kitchenApp } from './pos6-kit';
 
@@ -60,6 +61,21 @@ describe('müşterinin her zamankileri', () => {
     expect(await usual((await open()).id)).toEqual({ visits: 0, items: [] });
     expect(await usual((await open('05329998877')).id)).toEqual({ visits: 0, items: [] });
     await usual(t.id, b, 404);
+  });
+
+  it('üyenin doğum günü bugünse kasaya söylenir; tarih, üye olmayan ve öteki işletme verilmez', async () => {
+    const birthday = async (id: string, k = a, status = 200) => (await k.t.get(`/pos/tickets/${id}/occasion`).expect(status)).body;
+    const t = await open(code), today = localClock(new Date(), 'Europe/Istanbul').day, [, month, day] = today.split('-').map(Number);
+    expect(await birthday(t.id)).toEqual({ birthday: false });
+    const { id } = (await db.query('SELECT id FROM loyalty_members WHERE code = $1 AND business_id = $2', [code, a.businessId])).rows[0];
+    await a.api.put(`/loyalty/members/${id}/birthday`).send({ birthMonth: month, birthDay: day }).expect(200);
+    expect(await birthday(t.id)).toEqual({ birthday: true });
+    expect(await birthday((await open(PHONE)).id)).toEqual({ birthday: true });
+    expect(await birthday((await open()).id)).toEqual({ birthday: false });
+    expect(await birthday((await open('05329998877')).id)).toEqual({ birthday: false });
+    await birthday(t.id, b, 404);
+    await a.api.put(`/loyalty/members/${id}/birthday`).send({ birthMonth: month === 1 ? 7 : 1, birthDay: 15 }).expect(200);
+    expect(await birthday(t.id)).toEqual({ birthday: false });
   });
 
   it('telefonu sonradan alan üyeye önceki sahibinin alışverişi gösterilmez', async () => {

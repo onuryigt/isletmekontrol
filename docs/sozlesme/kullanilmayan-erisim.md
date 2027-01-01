@@ -13,9 +13,10 @@ yetkisi var). Önce yetkisi geniş olanlar, sonra en eskiler. Uç yoksa bölüm 
 
 ## Kural
 
-- Üyeliği en az 60 günlük, açık ve ayrılmamış kişiler. Hesap sahibi ve bakan kişinin kendisi yazılmaz.
+- Üyeliği en az 60 günlük, açık ve ayrılmamış kişiler. Hesap sahibi ve bakan kişinin kendisi yazılmaz. PIN'i olmayan
+  kasa personeli de yazılmaz: giremez.
 - Hareket sayılanlar: bu hesaba panel ya da telefondan giriş, kasada giriş ve PIN, mesai kaydı, yazılmış vardiya (ileri tarihli de),
-  onaylı izin. Sonuncusu 60 günden eskiyse ya da hiç yoksa kişi yazılır.
+  onaylı izin, yeniden işe alınma ve erişimin yeniden açılması. Sonuncusu 60 günden eskiyse ya da hiç yoksa kişi yazılır.
 - Yönetici yalnız yönetebildiği kişileri görür; yetkisi kendisininkinden geniş olan yazılmaz.
 - Kişinin başka hesaptaki üyeliği ya da girişi hiçbir yerde belli olmaz: yalnız bu hesabın kayıtları okunur.
 

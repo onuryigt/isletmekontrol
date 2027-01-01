@@ -4,8 +4,8 @@ const job = (n: number, who: (i: number) => string[]): JobDays => new Map(Array.
 
 describe('yedeği olmayan iş', () => {
   it('hep aynı kişi yapıyorsa kişiyi ve en çok yardım edeni söyler', () => {
-    expect(solePerson(job(20, (i) => (i < 2 ? ['b'] : ['a'])))).toEqual({ membershipId: 'a', days: 20, own: 18, backup: { membershipId: 'b', days: 2 } });
-    expect(solePerson(job(12, () => ['a']))).toEqual({ membershipId: 'a', days: 12, own: 12, backup: null });
+    expect(solePerson(job(20, (i) => (i < 2 ? ['b'] : ['a'])))).toEqual({ membershipId: 'a', days: 20, own: 18, others: [{ membershipId: 'b', days: 2 }] });
+    expect(solePerson(job(12, () => ['a']))).toEqual({ membershipId: 'a', days: 12, own: 12, others: [] });
   });
   it('az gün varsa, iş paylaşılıyorsa ya da yanında biri öğreniyorsa söylemez', () => {
     expect(solePerson(job(11, () => ['a']))).toBeNull();

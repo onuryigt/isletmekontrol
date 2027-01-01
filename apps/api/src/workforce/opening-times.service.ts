@@ -29,7 +29,7 @@ export class OpeningTimesService {
         where: { archivedAt: null, ...(branchId ? { id: branchId } : {}) },
         select: {
           id: true, name: true, businessId: true, timezone: true, business: { select: { timezone: true, currency: true } },
-          salesTarget: { select: { openHour: true, closeHour: true } },
+          salesTarget: { select: { openHour: true, closeHour: true, updatedAt: true } },
         },
         orderBy: { name: 'asc' },
       });
@@ -51,21 +51,26 @@ export class OpeningTimesService {
             AND s.business_date >= ${since.toISOString().slice(0, 10)}::date
           GROUP BY s.branch_id, s.business_date`),
       ];
+      const hours = await tx.branchWorkingHours.findMany({ where: { branchId: { in: ids } }, select: { branchId: true, weekday: true, updatedAt: true } });
       const group = <T extends { branchId: string }>(rows: T[]) => {
         const m = new Map<string, T[]>();
         for (const r of rows) (m.get(r.branchId) ?? m.set(r.branchId, []).get(r.branchId)!).push(r);
         return (id: string) => m.get(id) ?? [];
       };
-      const [recordsOf, shiftsOf, drawersOf, salesOf] = [group(records), group(shifts), group(drawers), group(sales)];
+      const [recordsOf, shiftsOf, drawersOf, salesOf, hoursOf] = [group(records), group(shifts), group(drawers), group(sales), group(hours)];
 
-      const items: { branchId: string; branchName: string; currency: string | null; canEditHours: boolean; issues: (Omit<EdgeIssue, 'gaps'> & { lost: { amount: number; days: number } | null })[] }[] = [];
+      const items: { branchId: string; branchName: string; currency: string | null; canEditHours: boolean; targetHours: { open: number; close: number } | null; issues: (Omit<EdgeIssue, 'gaps'> & { lost: { amount: number; days: number } | null })[] }[] = [];
       for (const b of branches) {
         const today = localClock(now, b.tz).day;
         const [start, from, to] = [addDays(today, -2 * DAYS), addDays(today, -DAYS), addDays(today, -1)];
         const cal = await loadHolidayCalendar(tx, b, start, to);
         // Haftalık saat girilmemişse ciro hedefindeki saat; o da yoksa kıyas yapılamaz.
-        if (cal.week.length !== 7) {
+        const fromTarget = cal.week.length !== 7;
+        // Saat değiştiyse önceki günler yeni saate göre yargılanmaz; eski saat bilinmez.
+        const changedOn = new Map(hoursOf(b.id).map((h) => [h.weekday, localClock(h.updatedAt, b.tz).day]));
+        if (fromTarget) {
           if (!b.salesTarget) continue;
+          for (let w = 0; w < 7; w++) changedOn.set(w, localClock(b.salesTarget.updatedAt, b.tz).day);
           const span = openSpan(b.salesTarget);
           cal.week = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, closed: false, openMinute: span.open, closeMinute: span.close % 1440 }));
         }
@@ -84,7 +89,7 @@ export class OpeningTimesService {
         const days: EdgeDay[] = [];
         for (let day = start; day <= to; day = addDays(day, 1)) {
           const r = resolveDay(day, cal);
-          if (r.closed) continue;
+          if (r.closed || day <= (changedOn.get(r.weekday) ?? '')) continue;
           const close = r.closeMinute + (crossesMidnightDay(r) ? 1440 : 0);
           // Kapanışı henüz geçmemiş gün bitince değerlendirilir.
           if (zonedInstant(day, 0, b.tz).getTime() + (close + 60) * MINUTE > now.getTime()) continue;
@@ -109,6 +114,7 @@ export class OpeningTimesService {
           branchName: b.name,
           currency: seesSales ? currency : null,
           canEditHours: access.coversBranch('BRANCH_UPDATE', b),
+          targetHours: fromTarget ? { open: cal.week[0].openMinute, close: cal.week[0].closeMinute } : null,
           issues: await Promise.all(issues.map(async ({ gaps, ...i }) => ({ ...i, lost: seesSales ? await this.lost(tx, b.id, b.tz, currency, gaps) : null }))),
         });
       }

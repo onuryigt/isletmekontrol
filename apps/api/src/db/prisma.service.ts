@@ -6,6 +6,7 @@ import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage, rela
 import { noteWrite } from './write-mark';
 import { applyTenantFilter } from './tenant-filter';
 import { readLetterCase } from './tr-search';
+import { isWide, wideRead } from './wide-read';
 
 function buildClient(url?: string) {
   const base = new PrismaClient(url ? { datasourceUrl: withPoolSize(url) } : undefined);
@@ -14,7 +15,10 @@ function buildClient(url?: string) {
     query: {
       $allModels: {
         async $allOperations({ model, operation, args, query }) {
-          return query(applyTenantFilter(model, operation, args as any, currentDbContext()) as any);
+          const scope = (a: unknown) => applyTenantFilter(model, operation, a as any, currentDbContext()) as any;
+          const scoped = scope(args);
+          if (operation === 'findMany' && isWide(model, scoped)) return wideRead(scoped, (a) => query(a as any) as Promise<any>, scope) as any;
+          return query(scoped);
         },
       },
     },

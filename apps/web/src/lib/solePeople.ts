@@ -8,7 +8,7 @@ export interface SoleJob {
   days: number;
   personDays: number;
   /** Önümüzdeki 30 gündeki ilk tam gün izin. */
-  leave: { from: string; to: string; pending: boolean } | null;
+  leave: { from: string; to: string; pending: boolean; /** O günlere işi yapacak başka biri yazılmış. */ covered?: boolean } | null;
   backup: { membershipId: string; name: string; days: number } | null;
 }
 
