@@ -63,7 +63,7 @@ export class CallerAdminController {
     });
   }
 
-  /** Son 30 günde kaçan telefonlar ve geri aranacaklar. */
+  /** Son 30 günde siparişe dönmeyen aramalar. */
   @Get('missed')
   @Header('Cache-Control', 'no-store')
   missed(@CurrentAccess() a: Access, @branchIdParam() branchId: string) {

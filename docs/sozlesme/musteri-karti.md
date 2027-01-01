@@ -125,7 +125,7 @@ Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, ka
 { "types": [{ "id": "…", "name": "Vip", "sortOrder": 0, "customers": 2 }], "freeTexts": [{ "name": "Site sakini", "customers": 1 }] }
 ```
 
-Sonuç: `{ "days": 30, "currency": "TRY", "types": [{ "typeId", "came", "cameBefore", "gone", "orders", "spend", "spendBefore" }] }`. Son 30 gün ve ondan önceki 30 gün; tutarlar kuruştur. `typeId: null` türü olmayan müşterilerdir, iki dönemde de gelmeyen tür yazılmaz. `gone`: önceki dönemde gelip bu dönemde gelmeyen. Yalnız müşterisi bilinen ödenmiş adisyon sayılır, iade düşer, tamamı iade edilen sayılmaz. Aynı telefon iki şubede bir kişidir. Tür, müşterinin şimdiki türüdür.
+Sonuç: `{ "days": 30, "currency": "TRY", "types": [{ "typeId", "came", "cameBefore", "gone", "orders", "spend", "spendBefore" }] }`. Son 30 gün ve ondan önceki 30 gün; tutarlar kuruştur. `typeId: null` türü olmayan müşterilerdir, iki dönemde de gelmeyen tür yazılmaz. `gone`: önceki dönemde gelip bu dönemde gelmeyen. Yalnız müşterisi bilinen ödenmiş adisyon sayılır, iade düşer, tamamı iade edilen sayılmaz. Aynı telefon iki şubede bir kişidir; kartlarının türü farklıysa en çok sipariş verdiği kartın türündedir (türü olmayan kart, türü olanın önüne geçmez). Satış, müşteri kartında kime görünüyorsa ona yazılır; silinmiş müşterinin satışı sayılmaz. Tür, müşterinin şimdiki türüdür.
 
 `freeTexts` türe bağlanmamış eski metinlerdir. Aynı adla tür eklenince o müşteriler kendiliğinden bağlanır (`customers` kaç kişi olduğunu söyler). Önceki kasadan alınan kayıtlarda da tip tanımlı bir türün adıysa o tür seçilir. Seçim listesinde `types` gösterilmeli, eski metni olan müşteride o metin seçili kalmalıdır.
 

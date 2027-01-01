@@ -232,4 +232,4 @@
 # QR menü açılışının masası (boş olabilir); eski sürüm okumaz ve yazmaz.
 20270301289500_ziyaret_masasi 7716597fdd329b51bc8dc44adc5d6c0ec1e8f6d707e8750a034f069a6e9a6171
 # Gelen aramanın numarasız sonucu (yeni tablo); eski sürüm okumaz ve yazmaz.
-20270301289700_arama_sonucu 25443e3e5ad95576f80943fb0a44a40cd441c8f628a84119f461068d3c4940e2
+20270301289700_arama_sonucu ad64485018e2fdebf32b44f1f5303a5977950ac574e07fadcea16085216fc7a6
