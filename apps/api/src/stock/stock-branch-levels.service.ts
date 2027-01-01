@@ -8,7 +8,8 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { ADJUST_REASONS, convertQuantity, Dec, dec, isCritical, num, UnitMismatchError, valueOf, ZERO } from './stock';
 import { effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
-import { BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
+import { ADVICE_WINDOW_DAYS, adviceOf, loadUsage } from './level-advice';
+import { ADVICE_MAX_LINES, ApplyLevelAdviceDto, BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
 import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitView, visibleBranches, workDay } from './stock-common';
 import { groupScope } from './stock-category-tree';
 import { StockLedger } from './stock-ledger';
@@ -186,47 +187,122 @@ export class StockBranchLevelsService {
    */
   setBranchLevels(access: Access, productId: string, dto: SetBranchLevelsDto) {
     requireAny(access, ['STOCK_MANAGE']);
+    return this.db.run(access, async (tx) => ({ changed: await this.writeLevels(tx, access, productId, dto.levels), ...(await this.levelsView(tx, access, productId)) }));
+  }
+
+  /** `maxLevel` verilmemiş (undefined) satırda şubenin azamisi korunur mu: `keepMax`. Değişen şube sayısını döner. */
+  private async writeLevels(tx: Tx, access: Access, productId: string, levels: SetBranchLevelsDto['levels'], keepMax = false) {
+    const p = await tx.stockProduct.findUnique({ where: { id: productId }, select: { id: true, name: true, businessId: true, criticalLevel: true, maxLevel: true, archivedAt: true } });
+    if (!p) throw new NotFoundException('Ürün bulunamadı.');
+    await assertSeesBusiness(tx, access, p.businessId, ['STOCK_VIEW', 'STOCK_MANAGE']);
+    if (p.archivedAt) throw new BadRequestException('Arşivlenmiş ürünün seviyeleri değiştirilemez.');
+    const ids = levels.map((l) => l.branchId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Aynı şube birden çok kez gönderildi.');
+    const branches: StockBranch[] = [];
+    for (const l of levels) {
+      const b = await coveredBranch(tx, access, l.branchId, ['STOCK_MANAGE'], { active: true });
+      if (b.businessId !== p.businessId) throw new BadRequestException(tmsg('{ad} şubesi bu ürünün işletmesine ait değil.', { ad: b.name }));
+      branches.push(b);
+    }
+    const before = await loadBranchLevels(tx, { productIds: [p.id], branchIds: ids });
+    const name = await actorName(tx, access);
+    const changes: { branchId: string; branch: string; before: { critical: number | null; max: number | null }; after: { critical: number | null; max: number | null } }[] = [];
+    for (const [i, l] of levels.entries()) {
+      const b = branches[i];
+      const old = before.get(levelKey(b.id, p.id));
+      const critical = l.criticalLevel === undefined || l.criticalLevel === null ? null : dec(l.criticalLevel);
+      const max = l.maxLevel === undefined || l.maxLevel === null ? (keepMax ? (old?.maxLevel ?? null) : null) : dec(l.maxLevel);
+      const eff = effectiveLevels(p, { criticalLevel: critical, maxLevel: max });
+      if (eff.critical && eff.max && eff.max.lt(eff.critical)) throw new BadRequestException(tmsg('{ad}: azami seviye kritik seviyeden küçük olamaz.', { ad: b.name }));
+      const was = { critical: num(old?.criticalLevel), max: num(old?.maxLevel) };
+      const now = { critical: num(critical), max: num(max) };
+      if (was.critical === now.critical && was.max === now.max) continue;
+      if (critical === null && max === null) {
+        await tx.stockBranchLevel.deleteMany({ where: { branchId: b.id, productId: p.id } });
+      } else {
+        await tx.stockBranchLevel.upsert({
+          where: { branchId_productId: { branchId: b.id, productId: p.id } },
+          create: { accountId: access.accountId, businessId: p.businessId, branchId: b.id, productId: p.id, criticalLevel: critical, maxLevel: max, updatedByName: name },
+          update: { criticalLevel: critical, maxLevel: max, updatedByName: name },
+        });
+      }
+      changes.push({ branchId: b.id, branch: b.name, before: was, after: now });
+    }
+    if (changes.length) {
+      await audit(tx, access, { action: 'stock.branch_levels_set', entityType: 'STOCK_PRODUCT', entityId: p.id, meta: { product: p.name, changes } });
+    }
+    return changes.length;
+  }
+
+  // --- Kullanıma göre kritik seviye (docs/sozlesme/kritik-seviye-onerisi.md) ---
+
+  advice(access: Access, q: CriticalQueryDto, now = new Date()) {
+    requireAny(access, ['STOCK_VIEW']);
     return this.db.run(access, async (tx) => {
-      const p = await tx.stockProduct.findUnique({ where: { id: productId }, select: { id: true, name: true, businessId: true, criticalLevel: true, maxLevel: true, archivedAt: true } });
-      if (!p) throw new NotFoundException('Ürün bulunamadı.');
-      await assertSeesBusiness(tx, access, p.businessId, ['STOCK_VIEW', 'STOCK_MANAGE']);
-      if (p.archivedAt) throw new BadRequestException('Arşivlenmiş ürünün seviyeleri değiştirilemez.');
-      const ids = dto.levels.map((l) => l.branchId);
-      if (new Set(ids).size !== ids.length) throw new BadRequestException('Aynı şube birden çok kez gönderildi.');
-      const branches: StockBranch[] = [];
-      for (const l of dto.levels) {
-        const b = await coveredBranch(tx, access, l.branchId, ['STOCK_MANAGE'], { active: true });
-        if (b.businessId !== p.businessId) throw new BadRequestException(tmsg('{ad} şubesi bu ürünün işletmesine ait değil.', { ad: b.name }));
-        branches.push(b);
-      }
-      const before = await loadBranchLevels(tx, { productIds: [p.id], branchIds: ids });
-      const name = await actorName(tx, access);
-      const changes: { branchId: string; branch: string; before: { critical: number | null; max: number | null }; after: { critical: number | null; max: number | null } }[] = [];
-      for (const [i, l] of dto.levels.entries()) {
-        const b = branches[i];
-        const critical = l.criticalLevel === undefined || l.criticalLevel === null ? null : dec(l.criticalLevel);
-        const max = l.maxLevel === undefined || l.maxLevel === null ? null : dec(l.maxLevel);
-        const eff = effectiveLevels(p, { criticalLevel: critical, maxLevel: max });
-        if (eff.critical && eff.max && eff.max.lt(eff.critical)) throw new BadRequestException(tmsg('{ad}: azami seviye kritik seviyeden küçük olamaz.', { ad: b.name }));
-        const old = before.get(levelKey(b.id, p.id));
-        const was = { critical: num(old?.criticalLevel), max: num(old?.maxLevel) };
-        const now = { critical: num(critical), max: num(max) };
-        if (was.critical === now.critical && was.max === now.max) continue;
-        if (critical === null && max === null) {
-          await tx.stockBranchLevel.deleteMany({ where: { branchId: b.id, productId: p.id } });
-        } else {
-          await tx.stockBranchLevel.upsert({
-            where: { branchId_productId: { branchId: b.id, productId: p.id } },
-            create: { accountId: access.accountId, businessId: p.businessId, branchId: b.id, productId: p.id, criticalLevel: critical, maxLevel: max, updatedByName: name },
-            update: { criticalLevel: critical, maxLevel: max, updatedByName: name },
-          });
+      const { businessId, branches: scoped } = await this.scope(tx, access, q.businessId, q.branchId);
+      const branches = scoped.filter((b) => !b.archived);
+      const counts = { LOW: 0, MISSING: 0, HIGH: 0 };
+      if (!businessId || !branches.length) return { windowDays: ADVICE_WINDOW_DAYS, counts, unknownBranches: [], items: [] };
+      const list = (await this.products(tx, businessId, q)).slice(0, PRODUCT_LIMIT);
+      const branchIds = branches.map((b) => b.id);
+      const habitBranches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_MANAGE'], { businessId, includeArchived: true });
+      const usage = await loadUsage(tx, { businessId, branches, habitBranchIds: habitBranches.map((b) => b.id), products: new Set(list.map((p) => p.id)), now });
+      const [units, totals, overrides] = await Promise.all([unitMap(tx), this.branchTotals(tx, branchIds, [...new Set(usage.rows.map((r) => r.productId))]), loadBranchLevels(tx, { businessIds: [businessId], branchIds })]);
+      const cards = new Map(list.map((p) => [p.id, p]));
+      const branchOf = new Map(branches.map((b) => [b.id, b]));
+      const found = usage.rows.flatMap((u) => {
+        const p = cards.get(u.productId)!;
+        const b = branchOf.get(u.branchId)!;
+        const unit = units.get(p.unitId)!;
+        const { eff, quantity } = this.cell(p, b.id, totals.get(p.id) ?? new Map<string, Dec>(), overrides);
+        if (eff.monitoringOff) return [];
+        const a = adviceOf({ byWeekday: u.byWeekday, waitDays: u.waitDays, critical: num(eff.critical), max: num(eff.max), whole: unit.family === 'PIECE' });
+        return a ? [{ productId: p.id, name: p.name, code: p.code, unit: unitView(unit), branchId: b.id, branchName: b.name, quantity: Number(quantity), criticalLevel: num(eff.critical), maxLevel: num(eff.max), waitDays: u.waitDays, supplierName: u.supplierName, waitKnown: u.waitKnown, canEdit: access.coversBranch('STOCK_MANAGE', b), ...a }] : [];
+      });
+      for (const f of found) counts[f.kind] += 1;
+      const rank = { LOW: 0, MISSING: 1, HIGH: 2 };
+      // Önce malı önce bitecek olan; gereğinden çok yazılanlarda en uzun yeten.
+      const order = (f: (typeof found)[number]) => (f.kind === 'HIGH' ? -(f.criticalLevel! / f.perDay) : f.quantity / f.perDay);
+      found.sort((a, b) => rank[a.kind] - rank[b.kind] || order(a) - order(b) || a.name.localeCompare(b.name, 'tr') || a.branchName.localeCompare(b.branchName, 'tr'));
+      return { windowDays: ADVICE_WINDOW_DAYS, counts, unknownBranches: usage.unknownBranches, items: found.slice(0, ADVICE_MAX_LINES) };
+    });
+  }
+
+  /** Tek şubeli işletmede ürün kartına yazılır: şubeye özel seviye orada hiçbir ekranda görünmez. */
+  applyAdvice(access: Access, dto: ApplyLevelAdviceDto) {
+    requireAny(access, ['STOCK_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const byProduct = new Map<string, Map<string, SetBranchLevelsDto['levels'][number]>>();
+      // Aynı satır iki kez gelirse son değer geçerlidir.
+      for (const { productId, ...l } of dto.items) byProduct.set(productId, (byProduct.get(productId) ?? new Map()).set(l.branchId, l));
+      const cards = new Map((await tx.stockProduct.findMany({ where: { id: { in: [...byProduct.keys()] } }, select: { id: true, name: true, businessId: true, criticalLevel: true, maxLevel: true, archivedAt: true } })).map((p) => [p.id, p]));
+      const businessIds = [...new Set([...cards.values()].map((p) => p.businessId))];
+      const sizes = new Map((await tx.branch.groupBy({ by: ['businessId'], where: { businessId: { in: businessIds }, archivedAt: null }, _count: true })).map((g) => [g.businessId, g._count]));
+      const own = await loadBranchLevels(tx, { productIds: [...cards.keys()] });
+      let changed = 0;
+      for (const [productId, lines] of byProduct) {
+        const p = cards.get(productId);
+        const [only] = lines.values();
+        const toCard = !!p && !p.archivedAt && lines.size === 1 && sizes.get(p.businessId) === 1 && access.coversBusiness('STOCK_MANAGE', p.businessId) && !own.has(levelKey(only.branchId, productId));
+        if (!toCard) {
+          changed += await this.writeLevels(tx, access, productId, [...lines.values()], true);
+          continue;
         }
-        changes.push({ branchId: b.id, branch: b.name, before: was, after: now });
+        const b = await coveredBranch(tx, access, only.branchId, ['STOCK_MANAGE'], { active: true });
+        if (b.businessId !== p.businessId) throw new BadRequestException(tmsg('{ad} şubesi bu ürünün işletmesine ait değil.', { ad: b.name }));
+        const critical = dec(only.criticalLevel!);
+        const max = only.maxLevel ? dec(only.maxLevel) : p.maxLevel;
+        if (max?.gt(0) && max.lt(critical)) throw new BadRequestException(tmsg('{ad}: azami seviye kritik seviyeden küçük olamaz.', { ad: p.name }));
+        const change = {
+          ...(num(p.criticalLevel) === Number(critical) ? {} : { criticalLevel: [num(p.criticalLevel), Number(critical)] }),
+          ...(num(p.maxLevel) === num(max) ? {} : { maxLevel: [num(p.maxLevel), num(max)] }),
+        };
+        if (!Object.keys(change).length) continue;
+        await tx.stockProduct.update({ where: { id: productId }, data: { criticalLevel: critical, maxLevel: max } });
+        await audit(tx, access, { action: 'stock.product_updated', entityType: 'STOCK_PRODUCT', entityId: productId, meta: { name: p.name, changed: change } });
+        changed += 1;
       }
-      if (changes.length) {
-        await audit(tx, access, { action: 'stock.branch_levels_set', entityType: 'STOCK_PRODUCT', entityId: p.id, meta: { product: p.name, changes } });
-      }
-      return { changed: changes.length, ...(await this.levelsView(tx, access, p.id)) };
+      return { changed };
     });
   }
 

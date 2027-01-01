@@ -77,3 +77,18 @@ export class CriticalTransferDto extends CriticalTransferQueryDto {
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
   @IsOptional() @IsString() @Length(0, 500) note?: string;
 }
+
+/** Kullanıma göre önerilen seviyelerden tek seferde en çok bu kadarı yazılır. */
+export const ADVICE_MAX_LINES = 200;
+
+export class LevelAdviceLineDto {
+  @IsUUID() productId!: string;
+  @IsUUID() branchId!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) criticalLevel!: number;
+  /** Yalnız kritik seviye azamiyi geçince gönderilir; verilmezse azami değişmez. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) maxLevel?: number | null;
+}
+
+export class ApplyLevelAdviceDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(ADVICE_MAX_LINES) @ValidateNested({ each: true }) @Type(() => LevelAdviceLineDto) items!: LevelAdviceLineDto[];
+}
