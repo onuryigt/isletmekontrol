@@ -1,0 +1,38 @@
+/** #687: bekleme planı ve QR raporunda çok bakılıp az satılanlar. EN=1366|390 */
+import { sql } from '../lib/db.mjs'; import { ownerApi, terminalApi } from '../lib/http.mjs'; import { deviceToken, pair, sleep } from '../lib/pos.mjs'; import { PASSWORD, seed } from '../lib/seed.mjs'; import { randomUUID as id } from 'node:crypto';
+export default { name: 'zyx217', title: '#687 bekleme ve bakılan', timeoutMs: 285_000, async run(t) {
+  const EN = Number(process.env.EN || 1366), W = `http://127.0.0.1:${process.env.E2E_WEB_PORT}`, J = JSON.stringify; const s = await seed(); const { owner } = s; const api = ownerApi(owner), B = owner.branchId, A = owner.accountId; for (const m of ['RESERVATION', 'QR', 'CHANNELS']) await api.put('/modules/' + m, { enabled: true });
+  const de = async (ad, p) => { try { return await p; } catch (e) { t.log(ad + ' HATA ' + e.message.slice(-300)); return null; } };
+  const { page: k } = await t.newDevice('Kasa'); await pair(k, s.terminals[0].code).catch(() => {}); const dev = await deviceToken(k); const kasa = terminalApi(dev, await terminalApi(dev).login(s.staff.lead.membershipId, s.staff.lead.pin)); await k.close();
+  const M = await sql('SELECT id,name,seats FROM pos_tables WHERE branch_id=$1 AND archived_at IS NULL ORDER BY sort_order, name', [B]); t.log('masalar ' + M.map((m) => m.name + ':' + m.seats).join(' ')); const kok = '/pos/reservations/' + B;
+  // 5 masa kalsın: 4,4,2,4,2
+  const seats = [4, 4, 2, 4, 2]; for (const [i, m] of M.entries()) await sql(i < 5 ? 'UPDATE pos_tables SET seats=' + seats[i] + ' WHERE id=$1' : 'UPDATE pos_tables SET archived_at=now() WHERE id=$1', [m.id]);
+  const T = await kasa.post('/pos/tickets', { clientOpId: id(), tableId: M[3].id }); const tk = T.ticket?.id ?? T.id;
+  const kopya = (n, ek) => sql(`INSERT INTO pos_tickets SELECT (jsonb_populate_record(t, jsonb_build_object('id', gen_random_uuid(), 'client_op_id', gen_random_uuid()) || ${ek})).* FROM pos_tickets t, generate_series(1, ${n}) n WHERE t.id = $1`, [tk]);
+  await kopya(40, `jsonb_build_object('number', 1000 + n, 'status', 'PAID', 'opened_at', now() - interval '3 days' - (40 + n) * interval '1 minute', 'closed_at', now() - interval '3 days')`);
+  await sql("UPDATE pos_tickets SET opened_at = now() - interval '50 minutes' WHERE id=$1", [tk]);
+  const plan = async (ad) => { const w = (await api.get(kok)).waiting; t.log(ad + ' ' + J(w && { olagan: w.usualMinutes, kapi: w.walkIns.map((x) => x.partySize + ':' + x.minutes), sira: w.parties.map((x) => [x.minutes, x.tables.map((y) => y.name)]) })); return w; };
+  // Birleşik masa: 8 kişi M1+M2'de oturuyor, adisyon yalnız M1'de
+  const sa = new Date(Date.now() + 3 * 36e5), gun = sa.toISOString().slice(0, 10), saat = (d) => new Date(Date.now() + 3 * 36e5 + d * 6e4).toISOString().slice(11, 16);
+  const rz = await de('rezervasyon', api.post(kok, { clientRequestId: id(), name: 'Kalabalık', partySize: 8, day: gun, time: saat(5), durationMinutes: 120, tableIds: [M[0].id, M[1].id] }));
+  if (rz) await de('oturt', kasa.post('/pos/terminal/reservations/' + rz.id + '/seat', { clientRequestId: id(), version: rz.version }));
+  const bekle = (name, partySize) => de('bekle', api.post(kok, { clientRequestId: id(), name, partySize, status: 'WAITING' })); await bekle('Dörtlü', 4); await plan('M1+M2 birleşik dolu, M4 50 dk dolu, 4 kişi bekliyor'); await bekle('İkili', 2); await bekle('İkili iki', 2); await bekle('Üçüncü ikili', 2); await plan('üç ikili daha');
+  // Geciken rezervasyon M3'te
+  const g = await de('geciken', api.post(kok, { clientRequestId: id(), name: 'Erken saat', partySize: 2, day: gun, time: saat(10), durationMinutes: 120, tableIds: [M[2].id] })); await plan("M3'e 10 dk sonra rezervasyon"); if (g) await api.post(`${kok}/${g.id}/cancel`, { clientRequestId: id(), version: g.version });
+  await kasa.post('/pos/tickets', { clientOpId: id(), tableId: M[4].id }); await plan('M5 az önce doldu'); await sql("UPDATE pos_tickets SET opened_at = now() - interval '20 hours' WHERE table_id=$1 AND status='OPEN'", [M[4].id]); await plan('M5 dünden unutulmuş');
+  // QR
+  await api.get(`/pos/delivery/${B}`).catch(() => {}); const cat = (await api.post('/pos/menu/categories', { businessId: owner.businessId, name: 'Ana yemek' })).id, I = []; for (const [n, f] of [['Köfte', 20000], ['Tavuk', 19000], ['Makarna', 18000], ['Pizza', 21000], ['Izgara levrek balığı, mevsim salatası ve patates ile', 48000], ['Burger', 20000], ['Menü burger', 26000]]) I.push((await api.post('/pos/menu/items', { businessId: owner.businessId, name: n, price: f, taxRateBp: 1000, menuCategoryId: cat })).id);
+  for (const [i, x] of I.entries()) await sql(`INSERT INTO pos_qr_visits (id, account_id, branch_id, item_id, session_hash) SELECT gen_random_uuid(), $1, $2, $3, 'm-' || n FROM generate_series(1, 40) n`, [A, B, x]);
+  const q = await kasa.post('/pos/tickets', { clientOpId: id() }); const qt = q.ticket?.id ?? q.id; for (const [i, n] of [20, 18, 22, 19, 2, 20, 21].entries()) await kasa.cmd(qt, { type: 'ADD_ITEM', menuItemId: I[i], quantity: n }); await sql("UPDATE pos_tickets SET status='PAID', closed_at=now() WHERE id=$1", [qt]);
+  t.log('bakılan ' + J((await api.get(`/pos/delivery/${B}/report`)).looked));
+  // Ekran
+  const { page: p } = await t.newDevice('Panel', { contextOptions: { viewport: { width: EN, height: EN > 800 ? 768 : 844 }, locale: 'tr-TR' } }); p.setDefaultTimeout(7000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message));
+  const foto = (n) => p.screenshot({ path: `${process.env.OUT}-zyx217-${n}-${EN}.png`, fullPage: true }); const oku = async (x = p.locator('main').last()) => (await x.innerText()).replace(/\s+/g, ' '); const tasma = async (ad) => t.log(ad + ' taşma ' + await p.evaluate(() => document.documentElement.scrollWidth - innerWidth));
+  const git = async (y) => { await p.goto(W + y); await sleep(2500); for (let i = 0; i < 3; i++) { await p.getByRole('button', { name: /^(Sonra|Atla)$/ }).first().click({ timeout: 700 }).catch(() => {}); } await sleep(300); };
+  await p.goto(W + '/giris'); await p.getByLabel(/E-posta/).fill(owner.email); await p.getByLabel(/^Parola/).first().fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await sleep(3500);
+  await git('/panel/satis-ekrani/rezervasyonlar?sube=' + B); const y = await oku(); t.log('sayfa ' + y.slice(0, 1500)); await tasma('liste'); await foto('liste');
+  const satir = p.getByRole('group', { name: /İkili$/ }).first(); await satir.getByRole('button', { name: /Masa ver/ }).click(); await sleep(1200); const d = p.getByRole('dialog').last(); t.log('masa ver ' + (await oku(d)).slice(0, 700)); t.log('seçili ' + J(await d.locator('[aria-pressed=true], input:checked, .MuiChip-root').evaluateAll((l) => l.map((e) => (e.closest('label') ?? e).innerText || e.value)))); await foto('masa-ver');
+  await d.getByRole('button', { name: /Masayı ver/ }).last().click().catch((e) => t.log('kaydet yok ' + e.message.slice(0, 80))); await sleep(1800); t.log('sonra ' + (await oku()).slice(0, 900)); await plan('masa verildikten sonra');
+  await git('/panel/satis-ekrani/paket/rapor?sube=' + B); const r = await oku(); const a = r.indexOf('Çok bakılıp'); t.log('rapor ' + r.slice(a, a + 700)); await tasma('rapor'); await p.getByRole('region', { name: /Çok bakılıp/ }).scrollIntoViewIfNeeded().catch(() => {}); await p.screenshot({ path: `${process.env.OUT}-zyx217-rapor-${EN}.png` });
+  await p.getByRole('link', { name: /levrek/ }).first().click(); await sleep(2500); t.log('ürün sayfası ' + p.url().split('/panel')[1]?.slice(0, 100) + ' ' + (await oku()).slice(0, 160));
+} };
