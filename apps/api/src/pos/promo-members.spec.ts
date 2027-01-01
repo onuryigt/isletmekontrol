@@ -38,6 +38,8 @@ describe('kişiye özel kampanyanın karşılaştırma dönemi', () => {
     const twice = openSpans({ ...made, active: true }, [flip('2027-03-04T09:00:00Z', true), flip('2027-03-20T09:00:00Z', false)]);
     expect(twice).toEqual([span('2027-03-01T09:00:00Z', '2027-03-04T09:00:00Z'), span('2027-03-20T09:00:00Z')]);
     expect(effectWindow(promo({ spans: twice }), at('2027-03-22T12:00:00Z'), TZ)).toEqual({ readyOn: '2027-03-27' });
+    // Önceki dönem ilk açılıştan önce biter; 1-4 Mart kampanyalı günleri kıyasa girmez.
+    expect(effectWindow(promo({ spans: twice }), at('2027-03-28T12:00:00Z'), TZ)).toMatchObject({ from: '2027-03-20', to: '2027-03-26', prevFrom: '2027-02-22', prevTo: '2027-02-28' });
   });
 
   it('arşivde geçen süre de kapalıdır', () => {

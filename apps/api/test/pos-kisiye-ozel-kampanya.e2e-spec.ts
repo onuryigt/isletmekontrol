@@ -179,6 +179,9 @@ describe('Kişiye özel kampanya', () => {
     expect((await effect()).discount).toBe(2000);
     await db.query('UPDATE pos_tickets SET refunded_total = total / 2 WHERE id = $1', [t.id]);
     expect((await effect()).discount).toBe(1000);
+    // Ürünü tamamen bedava yapan kampanyada adisyon ₺0'a kapanır; indirim yine sayılır.
+    await db.query('UPDATE pos_tickets SET total = 0, refunded_total = 0 WHERE id = $1', [t.id]);
+    expect((await effect()).discount).toBe(2000);
     // Kapalı geçen günler sayılmaz: 14 gün önce kuruldu, bugün açıldı.
     const idle = (await a.api.post(PROMOS).send({ ...body(), name: 'Bekleyen', active: false, memberIds: [old] }).expect(201)).body.id;
     await db.query("UPDATE pos_promotions SET created_at = now() - interval '14 days' WHERE id = $1", [idle]);

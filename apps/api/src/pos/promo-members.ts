@@ -52,8 +52,11 @@ export function openSpans(p: { createdAt: Date; active: boolean; archivedAt: Dat
  */
 export function effectWindow(p: { spans: Span[]; startsAt: Date | null; endsAt: Date | null }, now: Date, timezone: string, since: Date[] = []): EffectWindow | { readyOn: string } | null {
   let ready: { readyOn: string } | null = null;
+  const begin = (span: Span) => dayIn(p.startsAt && p.startsAt > span.from ? p.startsAt : span.from, timezone);
   for (const span of p.spans) {
-    const from = dayIn(p.startsAt && p.startsAt > span.from ? p.startsAt : span.from, timezone);
+    const from = begin(span);
+    // Daha önce kısa süre açık kaldıysa önceki dönem ilk açılıştan önce biter; "öncesi"ne kampanyalı gün girmez.
+    const first = begin(p.spans[0]);
     // Gece yarısı biten kampanya ertesi günü kapsamaz.
     const ends = [p.endsAt, span.to].flatMap((d) => (d ? [dayIn(new Date(d.getTime() - 1), timezone)] : []));
     const weeks = (to: string) => Math.floor((Math.round((Date.parse(to) - Date.parse(from)) / DAY) + 1) / 7);
@@ -65,9 +68,9 @@ export function effectWindow(p: { spans: Span[]; startsAt: Date | null; endsAt: 
     }
     const joined = [...since].sort((a, b) => +a - +b)[Math.ceil(since.length / 2) - 1];
     // Üye, önceki dönem başlamadan en az bir gün önce üye olmuş olmalı.
-    const known = joined ? Math.floor((Math.round((Date.parse(from) - Date.parse(dayIn(joined, timezone))) / DAY) - 1) / 7) : full;
+    const known = joined ? Math.floor((Math.round((Date.parse(first) - Date.parse(dayIn(joined, timezone))) / DAY) - 1) / 7) : full;
     const days = Math.max(1, Math.min(full, known)) * 7;
-    return { from, to: addDays(from, days - 1), prevFrom: addDays(from, -days), prevTo: addDays(from, -1), days };
+    return { from, to: addDays(from, days - 1), prevFrom: addDays(first, -days), prevTo: addDays(first, -1), days };
   }
   return ready;
 }
@@ -127,8 +130,9 @@ export async function memberEffect(tx: Tx, at: { accountId: string; businessId: 
       (SELECT array_agg(DISTINCT c) FROM per x JOIN people y ON y.id = x.member_id CROSS JOIN LATERAL unnest(x.currencies) c WHERE y.own AND people.own) AS currencies
     FROM people LEFT JOIN per ON per.member_id = people.id GROUP BY own`);
   // İndirim de yalnız kıyaslanan üyelerindir; iade edilen adisyonun indirimi iade payı kadar düşer.
+  // Tamamen bedavaya kapanan adisyonun toplamı 0'dır; iade payı da 0 sayılır.
   const [given] = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
-    SELECT COALESCE(sum(round((n->>'amount')::int * GREATEST(0, 1 - COALESCE(t.refunded_total, 0)::numeric / NULLIF(t.total, 0)))), 0)::float8 AS n
+    SELECT COALESCE(sum(round((n->>'amount')::int * GREATEST(0, 1 - COALESCE(t.refunded_total::numeric / NULLIF(t.total, 0), 0)))), 0)::float8 AS n
     FROM sales s ${SALE_MEMBER_JOIN}
     JOIN loyalty_members m ON m.id = ${SALE_MEMBER_ID} AND m.deleted_at IS NULL AND m.id = ANY(${p.memberIds}::uuid[]) AND ${local(Prisma.sql`m.created_at`)} < ${w.prevFrom}::date
     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(t.promo_notes) = 'array' THEN t.promo_notes ELSE '[]'::jsonb END) n
