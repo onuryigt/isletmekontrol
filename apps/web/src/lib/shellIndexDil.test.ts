@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../api/types';
-import { PANEL_LANGUAGES, setLanguage, t } from '../i18n';
+import { COMPLETE_LANGUAGES, setLanguage, t } from '../i18n';
 import { navFor } from '../pages/panel/PanelLayout';
 import { ownerAccess } from '../test/fakeApi';
 import { fold, matchScore, pageIndex, searchPages } from './shellIndex';
@@ -58,7 +58,7 @@ describe('⌘K: metin sadeleştirme', () => {
 describe('⌘K: altı dilde sayfa araması', () => {
   afterAll(() => setLanguage('tr', { remember: false }));
 
-  for (const lang of PANEL_LANGUAGES) {
+  for (const lang of COMPLETE_LANGUAGES) {
     it(`${lang}: sayfa adı yazınca doğru sayfa ilk sırada; anlamsız sorguda sonuç yok`, async () => {
       await setLanguage(lang, { remember: false });
       const idx = translatedIndex();

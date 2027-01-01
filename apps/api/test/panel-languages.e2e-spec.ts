@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
 import { effectiveLanguage, normalizeLanguages } from '../src/accounts/languages';
+import { t } from '../src/i18n/dictionary';
 import { as, createTestApp, signup, uniqueEmail, type SignedUp } from './helpers';
 
 const PASSWORD = 'parola-12345';
@@ -34,6 +35,17 @@ describe('Panel dili: hesabın dilleri ve kişinin seçimi', () => {
     expect(effectiveLanguage({ defaultLanguage: 'en', languages: ['tr', 'en'] }, 'ar')).toBe('en');
     expect(effectiveLanguage({ defaultLanguage: 'en', languages: ['tr', 'en'] }, 'tr')).toBe('tr');
     expect(effectiveLanguage({ defaultLanguage: 'zz', languages: null }, null)).toBe('tr');
+  });
+
+  it('çevirisi süren dil baştan kapalıdır; sahip açınca seçilir, sunucunun çevrilmeyen metni İngilizce gelir', async () => {
+    expect(effectiveLanguage({ defaultLanguage: 'tr', languages: null }, 'nl')).toBe('tr');
+    expect(t('nl', 'Toplam')).toBe('Totaal');
+    expect(t('nl', 'Ülke geçersiz.')).toBe(t('en', 'Ülke geçersiz.'));
+    expect((await api(B, B).get('/account/languages').expect(200)).body.available).toContain('nl');
+    await api(B, B).put('/account/languages/me').send({ language: 'nl' }).expect(400);
+    await api(B, B).put('/account/languages').send({ defaultLanguage: 'tr', languages: ['tr', 'en', 'de', 'fr', 'es', 'ru', 'ar', 'nl'] }).expect(200);
+    await api(B, B).put('/account/languages/me').send({ language: 'nl' }).expect(200, { myLanguage: 'nl', language: 'nl' });
+    await api(B, B).put('/account/languages').send({ defaultLanguage: 'tr', languages: ['tr', 'en', 'de', 'fr', 'es', 'ru', 'ar'] }).expect(200);
   });
 
   it('yeni hesap Türkçe açılır, yedi dil etkindir; erişim yanıtında dil gelir', async () => {

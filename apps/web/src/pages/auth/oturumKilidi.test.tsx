@@ -5,7 +5,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LANGUAGE_NAMES, PANEL_LANGUAGES, setLanguage, t } from '../../i18n';
+import { LANGUAGE_NAMES, COMPLETE_LANGUAGES, setLanguage, t } from '../../i18n';
 import type { Ticket } from '../../lib/pos';
 import { ACCOUNT_ID, accountSummary, type FakeRequest, ownerAccess, reply, type Route, user } from '../../test/fakeApi';
 import { agDondu, baskaSekmeYazar, baskiyiUygula, DK, dokun, ilerlet, jetonIcerigi, oturumSunucusu, SAAT, saatiKur, sekmeleriBagla, SN, SURESI_DOLDU } from '../../test/oturumSunucusu';
@@ -309,7 +309,7 @@ describe('kilit dururken', () => {
     expect(pencere.getByLabelText(/Parola/)).toHaveFocus();
   });
 
-  it.each(PANEL_LANGUAGES.filter((dil) => dil !== 'tr').map((dil) => [LANGUAGE_NAMES[dil], dil] as const))('%s: ekranda ve hatada Türkçe metin kalmaz', async (_ad, dil) => {
+  it.each(COMPLETE_LANGUAGES.filter((dil) => dil !== 'tr').map((dil) => [LANGUAGE_NAMES[dil], dil] as const))('%s: ekranda ve hatada Türkçe metin kalmaz', async (_ad, dil) => {
     const metinler = ['Oturumunuz sona erdi. Lütfen yeniden giriş yapın.', 'Parola', 'Giriş yap', 'Çıkış yap', 'Bir sorun oluştu. Lütfen tekrar deneyin.'];
     await act(() => setLanguage(dil, { remember: false }));
     render(<SessionLock email={user.email} authenticate={() => Promise.reject(new Error('beklenmeyen'))} logout={() => undefined} />);

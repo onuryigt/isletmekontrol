@@ -11,7 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { MyAccess, Role } from '../../api/types';
 import { setLanguage, t } from '../../i18n';
-import { PANEL_LANGUAGES } from '../../i18n/languages';
+import { COMPLETE_LANGUAGES } from '../../i18n/languages';
 import { useInvitations } from '../../lib/queries';
 import { SessionProvider, useSession, VIEW_KEY } from '../../lib/session';
 import { ACCOUNT_ID, BRANCH_ID, fakeApi, ownerAccess, reply, signedInRoutes, staffAccess, STAFF_ROLE, user, type FakeRequest } from '../../test/fakeApi';
@@ -208,7 +208,7 @@ describe('bekleyen daveti yönetme yetkisi', () => {
     }
   });
 
-  it.each(PANEL_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde yönetim düğmesinin adı çevrilidir', async (code) => {
+  it.each(COMPLETE_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde yönetim düğmesinin adı çevrilidir', async (code) => {
     await setLanguage(code, { remember: false });
     const name = t(MANAGE);
     expect(name).not.toBe(MANAGE);
@@ -574,7 +574,7 @@ describe('bekleyen davet listesi güncel değilse', () => {
     expect(await screen.findByText('açık liste: 4')).toBeInTheDocument();
   });
 
-  it.each(PANEL_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde davetin listede olmadığını anlatan metin çevrilidir', async (code) => {
+  it.each(COMPLETE_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde davetin listede olmadığını anlatan metin çevrilidir', async (code) => {
     await setLanguage(code, { remember: false });
     expect(t(GONE)).not.toBe(GONE);
   });
@@ -742,7 +742,7 @@ describe('şube yöneticisinin göremediği davet', () => {
     expect(screen.queryByText(HINT)).not.toBeInTheDocument();
   });
 
-  it.each(PANEL_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde yetki metni çevrilidir', async (code) => {
+  it.each(COMPLETE_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde yetki metni çevrilidir', async (code) => {
     await setLanguage(code, { remember: false });
     expect(t(HINT)).not.toBe(HINT);
   });

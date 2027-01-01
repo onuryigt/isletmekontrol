@@ -5,9 +5,9 @@ import type { SetupStep } from './steps';
 
 /** Bölüm adları kasada görünür; kişinin dilinde önerilir. */
 const AREA_NAMES = {
-  HALL: { tr: 'Salon', en: 'Dining room', de: 'Gastraum', es: 'Salón', fr: 'Salle', ru: 'Зал', ar: 'الصالة' },
-  GARDEN: { tr: 'Bahçe', en: 'Garden', de: 'Garten', es: 'Jardín', fr: 'Jardin', ru: 'Сад', ar: 'الحديقة' },
-  TERRACE: { tr: 'Teras', en: 'Terrace', de: 'Terrasse', es: 'Terraza', fr: 'Terrasse', ru: 'Терраса', ar: 'الشرفة' },
+  HALL: { tr: 'Salon', en: 'Dining room', de: 'Gastraum', es: 'Salón', fr: 'Salle', ru: 'Зал', ar: 'الصالة', nl: 'Zaal', uz: 'Zal', pl: 'Sala', ro: 'Sală', sr: 'Sala' },
+  GARDEN: { tr: 'Bahçe', en: 'Garden', de: 'Garten', es: 'Jardín', fr: 'Jardin', ru: 'Сад', ar: 'الحديقة', nl: 'Tuin', uz: 'Bog‘', pl: 'Ogród', ro: 'Grădină', sr: 'Bašta' },
+  TERRACE: { tr: 'Teras', en: 'Terrace', de: 'Terrasse', es: 'Terraza', fr: 'Terrasse', ru: 'Терраса', ar: 'الشرفة', nl: 'Terras', uz: 'Terrasa', pl: 'Taras', ro: 'Terasă', sr: 'Terasa' },
 } satisfies Record<string, Record<Lang, string>>;
 
 type Area = [kind: keyof typeof AREA_NAMES, count: number, seats: number];

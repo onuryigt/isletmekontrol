@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api/client';
-import { currentDictionary, PANEL_LANGUAGES, setLanguage, t } from '../i18n';
+import { currentDictionary, COMPLETE_LANGUAGES, setLanguage, t } from '../i18n';
 import { fmtMoney, fmtMoneyCompact, fmtMoneyWhole } from '../lib/format';
 import { canCompareLabor } from '../lib/pano';
 import { cellsForCurrency } from '../lib/salesReports';
@@ -46,7 +46,7 @@ describe('tutar biçimi', () => {
     }
   });
 
-  it.each(PANEL_LANGUAGES)('%s dilinde dolar birimleri, lira ve avro birbirine benzemez; tam ve kısa yazımda da ayrılır', async (language) => {
+  it.each(COMPLETE_LANGUAGES)('%s dilinde dolar birimleri, lira ve avro birbirine benzemez; tam ve kısa yazımda da ayrılır', async (language) => {
     await setLanguage(language, { remember: false });
     const codes = ['USD', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD', 'MXN', 'TRY', 'EUR', 'GBP', 'JPY', 'CNY'];
     for (const write of [fmtMoney, fmtMoneyWhole, fmtMoneyCompact]) {
@@ -145,7 +145,7 @@ describe('karma para birimi uyarısı', () => {
     expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
   });
 
-  it.each(PANEL_LANGUAGES)('%s dilinde uyarı ve birim toplamları çevrilir, ekran okuyucuya duyurulur', async (language) => {
+  it.each(COMPLETE_LANGUAGES)('%s dilinde uyarı ve birim toplamları çevrilir, ekran okuyucuya duyurulur', async (language) => {
     await setLanguage(language, { remember: false });
     const texts = ['Birden çok para birimi. Toplam hesaplanmadı.', 'Tek para birimi içeren bir işletme, şube veya tarih aralığı seçin.', 'Birden çok para birimi', 'Tek toplam için şube seçin.'];
     if (language !== 'tr') for (const text of texts) {

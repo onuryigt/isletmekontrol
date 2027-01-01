@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { setLanguage, t } from '../../../i18n';
-import { PANEL_LANGUAGES } from '../../../i18n/languages';
+import { COMPLETE_LANGUAGES } from '../../../i18n/languages';
 import { buttonProblem } from './PayButtonsEditor';
 import { businessBody, orderTypesProblem } from './settingsLayers';
 import type { MyAccess } from '../../../api/types';
@@ -267,7 +267,7 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ noteOnTreat: true, openingPresets: [0, 50025] });
   });
 
-  it.each(PANEL_LANGUAGES.filter(l => l !== 'tr'))('sipariş türü uyarıları %s dilinde adları ve sıra numarasını korur', async language => {
+  it.each(COMPLETE_LANGUAGES.filter(l => l !== 'tr'))('sipariş türü uyarıları %s dilinde adları ve sıra numarasını korur', async language => {
     await setLanguage(language, { remember: false });
     expect(orderTypesProblem(['İçecek', 'içecek'])).not.toBe('Aynı sipariş türü iki kez yazılmış.');
     expect(orderTypesProblem([''])).toMatch(/1.*30/);

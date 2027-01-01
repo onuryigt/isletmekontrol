@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, MyAccess } from '../../../api/types';
 import { setLanguage, t } from '../../../i18n';
-import { PANEL_LANGUAGES } from '../../../i18n/languages';
+import { COMPLETE_LANGUAGES } from '../../../i18n/languages';
 import { attentionText } from '../../../lib/attention';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes, type FakeRequest } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -128,7 +128,7 @@ describe('Ana sayfadaki açık kasa satırı', () => {
     expect(line({ count: 1, hours: 0, names: null }).text).toBe('Kasa önceki iş gününden açık kaldı.');
   });
 
-  it.each(PANEL_LANGUAGES.filter(l => l !== 'tr'))('%s dilinde yeni metinler Türkçe kalmaz', async language => {
+  it.each(COMPLETE_LANGUAGES.filter(l => l !== 'tr'))('%s dilinde yeni metinler Türkçe kalmaz', async language => {
     await setLanguage(language, { remember: false });
     for (const text of ['İş günü', 'Kapatıldı', 'Yeniden açıldı', 'Yeniden açma nedeni', 'Z raporu', 'Çevrim içi ödeme', 'Sayımı onayla', 'Sayımı reddet', 'Sayılan türlerin farkı',
       'Her türün toplamını girin. Saymadığınızı boş bırakın. İade fazlaysa eksi tutar girin.',

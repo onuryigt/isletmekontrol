@@ -9,16 +9,16 @@ import { useEffect, useState } from 'react';
 
 import type { MyAccess } from '../../api/types';
 import {
-  currentLanguage, isPanelLanguage, LANGUAGE_NAMES, PANEL_LANGUAGES, type PanelLanguage, rememberedLanguage, setLanguage, useLanguage,
+  COMPLETE_LANGUAGES, currentLanguage, isPanelLanguage, isPartialLanguage, LANGUAGE_NAMES, PANEL_LANGUAGES, type PanelLanguage, rememberedLanguage, setLanguage, useLanguage,
 } from '../../i18n';
 import { isOwner } from '../../lib/permissions';
 import { useSession } from '../../lib/session';
 
-/** Hesapta açık diller; eski sunucu göndermezse hepsi. Varsayılan her zaman içindedir. */
+/** Hesapta açık diller; eski sunucu göndermezse eksiksiz diller. Varsayılan her zaman içindedir. */
 export function enabledLanguages(access: MyAccess | undefined | null): PanelLanguage[] {
   const list = access?.account.languages?.filter(isPanelLanguage);
   const def = access?.account.defaultLanguage;
-  if (!list?.length) return [...PANEL_LANGUAGES];
+  if (!list?.length) return [...COMPLETE_LANGUAGES];
   return PANEL_LANGUAGES.filter((l) => list.includes(l) || l === def);
 }
 
@@ -165,9 +165,12 @@ export function LanguageSettingsDialog({ access, onClose }: { access: MyAccess; 
           {PANEL_LANGUAGES.map((l) => (
             <FormControlLabel key={l} lang={l}
               control={<Checkbox checked={on.includes(l) || l === def} disabled={l === def} onChange={() => toggle(l)} />}
-              label={LANGUAGE_NAMES[l]} />
+              label={isPartialLanguage(l) ? `${LANGUAGE_NAMES[l]} *` : LANGUAGE_NAMES[l]} />
           ))}
         </FormGroup>
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1 }}>
+          * {t('Çevirisi sürüyor: menü ve sık kullanılan metinler bu dilde, kalanı İngilizce görünür.')}
+        </Typography>
         <Typography variant="caption" color="text.secondary">
           {t('Kapattığınız dili seçmiş kişiler varsayılan dile döner.')}
         </Typography>

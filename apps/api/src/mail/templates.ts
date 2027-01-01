@@ -9,7 +9,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { appName, appUrl } from './mail';
 
 /** Tarih/sayı biçimi için dilin yerel ayarı (web'deki eşlemeyle aynı). */
-export const MAIL_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar' };
+export const MAIL_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar', nl: 'nl-NL', uz: 'uz-Latn-UZ', pl: 'pl-PL', ro: 'ro-RO', sr: 'sr-Latn-RS' };
 
 export interface RenderedMail {
   subject: string;

@@ -1325,6 +1325,7 @@ const dict: Dictionary = {
   'Çalışma saatlerini aç': 'فتح ساعات العمل',
   'Çalışma süresi': 'وقت العمل',
   'Çalıştığınız bir şube yok': 'لست معيناً في أي فرع',
+  'Çevirisi sürüyor: menü ve sık kullanılan metinler bu dilde, kalanı İngilizce görünür.': 'الترجمة جارية: القوائم والنصوص الشائعة بهذه اللغة، ويظهر الباقي بالإنجليزية.',
   'Çıkan depo': 'مستودع الإخراج',
   'Çıkan depo: {depo}': 'مستودع الإخراج: {depo}',
   'Çıkan depoyla aynı': 'نفس مستودع الإخراج',

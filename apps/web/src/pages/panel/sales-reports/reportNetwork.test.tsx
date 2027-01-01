@@ -7,7 +7,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { PANEL_LANGUAGES } from '../../../i18n';
+import { COMPLETE_LANGUAGES } from '../../../i18n';
 import { freshnessLabel, shortcutPath } from '../../../lib/reportShortcuts';
 import { branchSignalIds, type CatalogEntry, reportQs, type SalesReport } from '../../../lib/salesReports';
 import { ACCOUNT_ID, BRANCH_ID, gate, mixedCurrency, ownerAccess, reply, type FakeRequest, type Route, signedInRoutes } from '../../../test/fakeApi';
@@ -242,7 +242,7 @@ describe('rapor sayfası: yıldız, güncellik, royalty, eşik', () => {
     }
   });
 
-  it.each(PANEL_LANGUAGES.filter((l) => l !== 'tr'))('%s dilinde eşik etiketi yanıttan önce birimsiz, sonra avro; Türkçe kalmaz', async (language) => {
+  it.each(COMPLETE_LANGUAGES.filter((l) => l !== 'tr'))('%s dilinde eşik etiketi yanıttan önce birimsiz, sonra avro; Türkçe kalmaz', async (language) => {
     const rapor = gate(report('unusual-treats', { currency: 'EUR', currencies: ['EUR'] }));
     const { container } = renderApp('/panel/satis-raporlari/unusual-treats?minTreat=137', { ...signedIn, routes: routes({ 'GET /sales-reports/unusual-treats': rapor.route }, { ...ownerAccess(), language }) });
     const label = () => [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((x) => x.value === '137')?.labels?.[0]?.textContent ?? '';

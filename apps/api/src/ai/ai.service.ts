@@ -103,7 +103,7 @@ export const SYSTEM_PROMPT =
   'Bilmediğin bir şeyi uydurma; veri yoksa bunu söyle. Kişiler hakkında tahminde bulunma, cinsiyet varsayma. Hiçbir işlem yapamazsın, yalnızca okursun.';
 
 /** Yönergede geçen dil adları. */
-export const LANGUAGE_NAME: Record<Lang, string> = { tr: 'Türkçe', en: 'İngilizce', de: 'Almanca', es: 'İspanyolca', fr: 'Fransızca', ru: 'Rusça', ar: 'Arapça' };
+export const LANGUAGE_NAME: Record<Lang, string> = { tr: 'Türkçe', en: 'İngilizce', de: 'Almanca', es: 'İspanyolca', fr: 'Fransızca', ru: 'Rusça', ar: 'Arapça', nl: 'Felemenkçe', uz: 'Özbekçe', pl: 'Lehçe', ro: 'Romence', sr: 'Sırpça' };
 /** Serbest sorunun yönergesi: veri Türkçe olsa da yanıt sorunun dilinde yazılır. */
 export const systemPrompt = (lang: Lang) =>
   lang === 'tr' ? SYSTEM_PROMPT : `${SYSTEM_PROMPT.replace('Türkçe asistanısın', 'asistanısın')} Yanıtı sorunun dilinde yaz; dil belli değilse ${LANGUAGE_NAME[lang]} yaz. Ürün, kişi ve şube adlarını çevirme.`;

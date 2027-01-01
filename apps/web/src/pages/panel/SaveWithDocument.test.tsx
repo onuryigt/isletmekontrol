@@ -6,7 +6,7 @@ import { StrictMode, useState } from 'react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { makeQueryClient } from '../../App';
-import { PANEL_LANGUAGES, type PanelLanguage, setLanguage } from '../../i18n';
+import { COMPLETE_LANGUAGES, type PanelLanguage, setLanguage } from '../../i18n';
 import { SessionProvider, useSession } from '../../lib/session';
 import { fakeApi, type FakeRequest, reply, type Route } from '../../test/fakeApi';
 import { useSaveWithDocument } from './SaveWithDocument';
@@ -246,7 +246,7 @@ describe('kayıt ve ek dosya kancası (geliştirme kipinde çift çalıştırma 
     expect(api.find('POST', '/kayit')).toHaveLength(1);
   });
 
-  const TEXT: Record<PanelLanguage, [title: string, failed: string, changed: string]> = {
+  const TEXT: Partial<Record<PanelLanguage, [title: string, failed: string, changed: string]>> = {
     tr: ['Kayıt tamamlandı', FAILED, CHANGED],
     en: ['Record saved', 'The upload failed. Trying again will only upload the file.', 'Your session changed. Add the file from the account where the record was saved.'],
     de: ['Eintrag gespeichert', 'Der Upload ist fehlgeschlagen. Beim nächsten Versuch wird nur die Datei hochgeladen.', 'Ihre Sitzung hat sich geändert. Fügen Sie die Datei in dem Konto hinzu, in dem der Eintrag gespeichert wurde.'],
@@ -255,9 +255,9 @@ describe('kayıt ve ek dosya kancası (geliştirme kipinde çift çalıştırma 
     ru: ['Запись сохранена', 'Не удалось загрузить файл. При повторной попытке будет отправлен только файл.', 'Сеанс изменился. Добавьте файл из учётной записи, в которой сохранили данные.'],
     ar: ['تم حفظ السجل', 'تعذّر رفع الملف. عند إعادة المحاولة سيتم إرسال الملف فقط.', 'تغيّرت جلستك. أضف الملف من الحساب الذي حُفظ السجل فيه.'],
   };
-  it.each(PANEL_LANGUAGES)('pencere metinleri: %s', async (language) => {
+  it.each(COMPLETE_LANGUAGES)('pencere metinleri: %s', async (language) => {
     await setLanguage(language, { remember: false });
-    const [title, failed, changed] = TEXT[language];
+    const [title, failed, changed] = TEXT[language]!;
     await open({ 'POST /kayit': reply(201, { id: 'k1' }), 'POST /kayit/k1/belge': reply(503) });
     await press('kaydet');
     const dialog = await screen.findByRole('dialog', { name: title });
