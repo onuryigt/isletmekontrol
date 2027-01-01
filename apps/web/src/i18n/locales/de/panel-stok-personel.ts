@@ -1764,7 +1764,7 @@ const dict: Dictionary = {
   'Görevin dosyaları': 'Dateien der Aufgabe',
   'Görevler onaylanınca toplama eklenir.': 'Sie werden nach Genehmigung der Aufgaben zur Summe addiert.',
   'Görme izniniz olmadığı için size gösterilmeyen bölümler: {liste}. Her alıcı kendi izniyle görebildiğini alır.': 'Für Sie mangels Berechtigung ausgeblendete Abschnitte: {liste}. Jeder Empfänger erhält, was die eigene Berechtigung erlaubt.',
-  'Görmek için yukarıdan bir şube seçin.': 'Wählen Sie oben eine Filiale aus.',
+  'Görmek için bir şube seçin.': 'Wählen Sie eine Filiale aus.',
   'Görsel (isteğe bağlı)': 'Bild (optional)',
   'Görsel açılmıyor': 'Bild lässt sich nicht öffnen',
   'Görsel çok büyük. En çok 10 MB seçin.': 'Das Bild ist zu groß. Wählen Sie höchstens 10 MB.',

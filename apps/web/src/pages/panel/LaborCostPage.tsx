@@ -437,7 +437,7 @@ export function LaborCostPage() {
                 </Card>
               )}
               <DeviantsCard r={r} openPerson={openPerson} />
-              {r.salesVisible && <WeakHours branchId={filters.branchId || (r.branches.length === 1 ? r.branches[0].id : '')} canPlan={can(access, 'SHIFT_MANAGE')} />}
+              {r.salesVisible && <WeakHours branchId={filters.branchId} branches={r.branches.filter((b) => b.salesVisible).map((b) => ({ id: b.id, name: branchName.get(b.id) ?? b.name }))} canPlan={can(access, 'SHIFT_MANAGE')} />}
               <Typography variant="h6" sx={{ mb: 1 }}>
                 {r.groupBy === 'week' ? translate('Haftalara göre') : translate('Aylara göre')}
               </Typography>

@@ -29,4 +29,4 @@ vardiyaya dokunmaz. Ciroyu göremeyene (`SALES_VIEW`) `NO_SALES_ACCESS` döner, 
 büyüktür. Kira, elektrik hesapta yoktur. Aylık ücretlinin maaşı saat azalınca düşmez. Müşterinin başka saate kayıp kaymayacağı bilinmez;
 ekran bunu söyler.
 
-**Ekran:** Personel maliyeti sayfasında, bir şube seçiliyken (tek şubede kendiliğinden) "Masrafını çıkarmayan saatler" bölümü.
+**Ekran:** Personel maliyeti sayfasında "Masrafını çıkarmayan saatler" bölümü: sayfada seçilen şube, seçilmediyse bölümün kendi şube seçimi.

@@ -42,6 +42,10 @@ describe('masrafını çıkarmayan saatler', () => {
     const first = open(weak(), [branch(BRANCH_ID, 'Kadıköy'), branch('66666666-6666-4666-8666-666666666666', 'Moda')]);
     expect(await box()).toHaveTextContent('bir şube seçin');
     expect(first.api.find('GET', '/reports/labor-cost/weak-hours')).toHaveLength(0);
+    await userEvent.click(within(await box()).getByRole('combobox', { name: 'Şube' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Moda' }));
+    await waitFor(() => expect(first.api.find('GET', '/reports/labor-cost/weak-hours')[0]?.query.get('branchId')).toBe('66666666-6666-4666-8666-666666666666'));
+    await waitFor(async () => expect(await box()).toHaveTextContent('Haftada'));
     first.unmount();
     open(() => reply(404, { message: 'Cannot GET' }));
     await screen.findByText('Haftalara göre');

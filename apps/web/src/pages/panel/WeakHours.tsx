@@ -3,7 +3,7 @@
  * maliyetini karşılamadığı gün ve saatler. Vardiyaya ve çalışma saatine
  * dokunmaz; eski sunucuda görünmez.
  */
-import { Box, Button, Typography } from '@mui/material';
+import { Box, Button, MenuItem, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -48,7 +48,11 @@ function Hour({ i, r }: { i: WeakHour; r: WeakHoursReport }) {
   );
 }
 
-export function WeakHours({ branchId, canPlan }: { branchId: string; canPlan: boolean }) {
+/** `branchId`: sayfada seçilen şube. Boşsa ve birden çok şube varsa bölüm kendi seçimini sorar. */
+export function WeakHours({ branchId: chosen, branches, canPlan }: { branchId: string; branches: { id: string; name: string }[]; canPlan: boolean }) {
+  const [picked, setPicked] = useState('');
+  const own = !chosen && branches.length > 1;
+  const branchId = chosen || (own ? (branches.some((b) => b.id === picked) ? picked : '') : (branches[0]?.id ?? ''));
   const [all, setAll] = useState(false);
   const q = useWeakHours(branchId);
   const r = q.data;
@@ -56,9 +60,12 @@ export function WeakHours({ branchId, canPlan }: { branchId: string; canPlan: bo
   return (
     <Box sx={{ mb: 2 }}>
       <SectionCard title={t('Masrafını çıkarmayan saatler')} subtitle={t('Son sekiz haftada satıştan kalan paranın o saatte çalışanların maliyetine yetmediği saatler.')}>
-        {!branchId ? (
-          <Typography variant="body2" color="text.secondary">{t('Görmek için yukarıdan bir şube seçin.')}</Typography>
-        ) : q.error ? (
+        {own && (
+          <TextField select fullWidth label={t('Şube')} value={branchId} onChange={(e) => { setPicked(e.target.value); setAll(false); }} helperText={branchId ? undefined : t('Görmek için bir şube seçin.')} sx={{ maxWidth: 360, mb: branchId ? 1.5 : 0 }}>
+            {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
+          </TextField>
+        )}
+        {!branchId ? null : q.error ? (
           <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
         ) : !r ? (
           <Loading />
