@@ -179,8 +179,10 @@ interface AddEffects {
   typeName?: string | null;
 }
 
-/** Kasada girilen kalemin fiyat yeri. Kesintide girilen kalem, ekran eski olsa da yazılır. */
-const pricePlace = (ctx: StaffCtx, t: { tableId: string | null; typeName: string | null }, dto: TicketCommandDto): PricePlace => ({ tableId: t.tableId, typeName: t.typeName, terminalId: dto.offline ? null : ctx.terminalId });
+/** Kasada girilen kalemin fiyat yeri. Kesintide girilen kalem (`at` dolu), ekran eski olsa da kasanın gösterdiği fiyatla yazılır. */
+const pricePlace = (ctx: StaffCtx, t: { tableId: string | null; typeName: string | null }, dto: TicketCommandDto, at: Date | null): PricePlace => ({
+  tableId: t.tableId, typeName: t.typeName, terminalId: dto.offline ? null : ctx.terminalId, pricedAt: at && (clientTime(dto.pricedAt) ?? at),
+});
 
 function childView(l: LineRow, kids: Map<string, LineRow[]>): ChildView {
   return {
@@ -1858,7 +1860,7 @@ export class PosTicketsService {
 
   private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: AddEffects, channel = t.orderType, fromCart = false, scopeNotes = !fromCart, orderedAt: Date | null = null, own: Record<string, unknown>[] = []): Promise<Record<string, unknown>> {
     // Müşterinin siparişinde ve kesintide ekran denetimi yoktur; müşterinin gördüğü fiyatta adisyonun türü aranmaz.
-    const place: PricePlace = fromCart ? { tableId: t.tableId, typeName: effects.typeName } : pricePlace(ctx, t, dto);
+    const place: PricePlace = fromCart ? { tableId: t.tableId, typeName: effects.typeName } : pricePlace(ctx, t, dto, orderedAt);
     // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
     if (dto.barcode && !dto.menuItemId) {
       const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode, channel, place);
@@ -2246,7 +2248,7 @@ export class PosTicketsService {
           break;
         }
         // Seçim gönderilmediyse ya da aynıysa fiyat da kalemdeki gibi kalır: not yazmak ya da adet değiştirmek fiyatı değiştirmez.
-        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, pricePlace(ctx, t, dto), false, t.revenueCenterId) : null;
+        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, pricePlace(ctx, t, dto, at), false, t.revenueCenterId) : null;
         if (!picked || (picked.configKey ?? null) === (line.configKey ?? null)) {
           if (qty > Number(line.quantity)) await assertSaleWindowOf(tx, ctx, parts, at ?? now);
           await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);

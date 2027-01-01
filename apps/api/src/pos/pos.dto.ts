@@ -872,6 +872,8 @@ export class TicketCommandDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @Matches(LOCAL_PRINTED, { each: true }) localPrinted?: string[];
   /** Cihaz saatiyle işlem anı (ISO 8601). 5 dk'dan çok ilerideyse sunucu saati yazılır. */
   @IsOptional() @IsDateString({ strict: true }, { message: 'clientAt ISO 8601 tarih-saat olmalı.' }) clientAt?: string;
+  /** `offline: true` ile: gösterilen fiyatın geldiği satış paketinin `pricedAt` değeri (sunucu saati). Dövizli liste o anki kurla yazılır. */
+  @IsOptional() @IsDateString({ strict: true }, { message: 'pricedAt ISO 8601 tarih-saat olmalı.' }) pricedAt?: string;
   // ---- POS-5: ödeme, bölme, iade ----
   /** PAY: ödeme biçimi (verilmezse `amount` varsa AMOUNT, yoksa FULL). ITEMS'ta kalemler `lines` ile gelir. */
   @IsOptional() @IsIn(PAY_MODES) mode?: PayMode;

@@ -12189,6 +12189,8 @@ model PosPriceList {
   currency      String?
   /// Hesaplanan karşılığın yuvarlandığı kat (kuruş).
   roundTo       Int      @default(1) @map("round_to")
+  /// `[{ rate, from }]`, eskiden yeniye: son bir günde geçen kurlar. Kesintide eklenen ürün gösterilen fiyatla girer.
+  recentRates   Json     @default("[]") @map("recent_rates")
   updatedByName String   @map("updated_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")

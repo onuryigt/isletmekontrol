@@ -112,6 +112,24 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
   });
 
+  it('kesikken eklenen ürün, gösterilen fiyatın alındığı anı da gönderir; internet varken göndermez', async () => {
+    const srv = offlineServer({ replay: true });
+    const pricedAt = '2026-06-10T09:00:00.000Z';
+    srv.menu = { ...pkg, pricedAt };
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    expect(srv.applied[0]).not.toHaveProperty('pricedAt');
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    await within(lineList()).findByRole('button', { name: /^Tost, 1 adet, ₺60,00, kuyrukta/ });
+    // Kesinti sürerken kur değişti, yeni paket yeni fiyatla geldi: kuyruktaki ürünün anı değişmez.
+    srv.menu = { ...pkg, version: 'v2', pricedAt: '2026-06-10T10:00:00.000Z' };
+    srv.net.down = false;
+    await waitFor(() => expect(srv.applied).toHaveLength(2));
+    expect(srv.applied[1]).toMatchObject({ offline: true, pricedAt });
+  });
+
   it('güncelleme sonrası kesintide eski fiyat yalnız onaylanan türde açılır ve tekrar bağlanınca doğrulanır', async () => {
     const srv = offlineServer({ replay: true });
     const factory = new IDBFactory();

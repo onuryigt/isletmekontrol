@@ -4,6 +4,7 @@ import { ConflictException } from '@nestjs/common';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { canSell, isRole } from '../settings';
+import { localPrice, rateAt } from './foreign-list';
 
 type Price = { target: string; price: number };
 type Priced = { currency: string | null; prices: (Price & { foreignPrice: number | null })[] };
@@ -20,11 +21,13 @@ export type PricePlace = {
   typeName?: string | null;
   /** Kalemi giren kasa: gösteremediği fiyatla satamaz. Kesintideki satışta ve müşterinin siparişinde verilmez. */
   terminalId?: string | null;
+  /** Kesintide girilen kalemin fiyatının gösterildiği an: dövizli liste o anki kurla hesaplanır. */
+  pricedAt?: Date | null;
 };
 
 /** Şubeye, (masadaki adisyonda) masanın bölümüne ve adisyonun türüne bağlı listelerin fiyatları. */
 export async function listPrices(tx: Tx, branchId: string, place: PricePlace = {}): Promise<{ branch: Price[]; area: Price[]; type: Price[] }> {
-  const { tableId, typeName, terminalId } = place;
+  const { tableId, typeName, terminalId, pricedAt } = place;
   const [links, typed] = await Promise.all([
     tx.posPriceListLink.findMany({ where: { branchId }, select: { listId: true, areaId: true } }),
     typeName ? tx.branch.findUniqueOrThrow({ where: { id: branchId }, select: { businessId: true } }).then(({ businessId }) => tx.posPriceList.findFirst({ where: { businessId, orderTypes: { has: typeName } }, select: { id: true } })) : null,
@@ -32,7 +35,14 @@ export async function listPrices(tx: Tx, branchId: string, place: PricePlace = {
   const areaId = tableId && links.some((l) => l.areaId) ? (await tx.posTable.findFirst({ where: { id: tableId, branchId }, select: { areaId: true } }))?.areaId : null;
   const branch = links.find((l) => !l.areaId)?.listId, area = areaId ? links.find((l) => l.areaId === areaId)?.listId : undefined;
   const ids = [branch, area, typed?.id].filter((x): x is string => !!x);
-  const rows = ids.length ? await tx.posPriceListPrice.findMany({ where: { listId: { in: ids } }, select: { listId: true, target: true, price: true } }) : [];
+  const rows = ids.length ? await tx.posPriceListPrice.findMany({ where: { listId: { in: ids } }, select: { listId: true, target: true, price: true, foreignPrice: true } }) : [];
+  if (pricedAt && rows.some((r) => r.foreignPrice !== null)) {
+    const lists = new Map((await tx.posPriceList.findMany({ where: { id: { in: ids } }, select: { id: true, roundTo: true, recentRates: true } })).map((l) => [l.id, { step: l.roundTo, rate: rateAt(l.recentRates, pricedAt) }]));
+    for (const r of rows) {
+      const { rate, step } = lists.get(r.listId)!;
+      if (rate && r.foreignPrice !== null) r.price = localPrice(r.foreignPrice, rate, step);
+    }
+  }
   const of = (id?: string) => (id ? rows.filter((r) => r.listId === id) : []);
   const out = { branch: of(branch), area: of(area), type: of(typed?.id) };
   if (terminalId && (out.area.length || out.type.length)) {

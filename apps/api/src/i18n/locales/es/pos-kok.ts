@@ -841,6 +841,7 @@ const sozluk: Record<string, string> = {
   "Zayi nedenleri stok listesinde zaten tanımlı (arşivdekiler geri alınabilir).": "Los motivos de merma ya están definidos en la lista de stock (los archivados se pueden restaurar).",
   "Ziyaret": "Visita",
   "clientAt ISO 8601 tarih-saat olmalı.": "clientAt debe ser una fecha y hora ISO 8601.",
+  "pricedAt ISO 8601 tarih-saat olmalı.": "pricedAt debe ser una fecha y hora ISO 8601.",
   "endedAt ISO 8601 tarih-saat olmalı.": "endedAt debe ser una fecha y hora ISO 8601.",
   "ids adisyon kimlikleri olmalı.": "ids deben ser ID de comandas.",
   "startedAt ISO 8601 tarih-saat olmalı.": "startedAt debe ser una fecha y hora ISO 8601.",

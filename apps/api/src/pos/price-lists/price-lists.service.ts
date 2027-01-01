@@ -132,7 +132,7 @@ export class PriceListsService {
         const rows = await tx.posPriceListPrice.findMany({ where: { listId: id }, select: { target: true, price: true } });
         await this.replace(tx, access.accountId, id, rows.map((r) => ({ ...r, foreignPrice: rate ? foreignPrice(r.price, rate) : null })));
       }
-      await tx.posPriceList.update({ where: { id }, data: { currency: dto.currency, roundTo } });
+      await tx.posPriceList.update({ where: { id }, data: { currency: dto.currency, roundTo, ...(dto.currency !== list.currency ? { recentRates: [] } : {}) } });
       await repriceLists(tx, list.businessId, id);
       return { meta: { currency: dto.currency ?? 'TRY', fromCurrency: list.currency ?? 'TRY', roundTo } };
     });

@@ -45,7 +45,7 @@ export interface OpenBody {
   tempNumber?: number;
 }
 
-export type ReplayCommandBody = TicketCommand & { clientOpId: string; version: number; offline?: true; clientAt?: string };
+export type ReplayCommandBody = TicketCommand & { clientOpId: string; version: number; offline?: true; clientAt?: string; pricedAt?: string };
 
 /** Yerel merkez: aktarılan işlemin asıl cihazı ve personeli (`POST /pos/hub/replay`). */
 export interface ReplayOrigin {
@@ -967,7 +967,7 @@ export class SyncEngine {
   }
 
   private commandBody(e: OutboxEntry, version: number): ReplayCommandBody {
-    return { ...(e.cmd as TicketCommand), clientOpId: e.opId, version, ...(e.offline ? { offline: true as const, clientAt: e.createdAt } : {}) } as ReplayCommandBody;
+    return { ...(e.cmd as TicketCommand), clientOpId: e.opId, version, ...(e.offline ? { offline: true as const, clientAt: e.createdAt, ...(e.pricedAt ? { pricedAt: e.pricedAt } : {}) } : {}) } as ReplayCommandBody;
   }
 
   private replayOps(batch: OutboxEntry[]): ReplayOp[] {

@@ -123,4 +123,34 @@ describe('dövizli fiyat listesi', () => {
     const { rows } = await k.db.query('SELECT price, foreign_price FROM pos_price_list_prices WHERE list_id = $1 AND target = $2', [list.id, item(copy.id)]);
     expect(rows).toEqual([{ price: 34_000, foreign_price: 850 }]);
   });
+
+  it('kesintide eklenen ürün, kasanın gösterdiği fiyatla girer: kur arada değişse de, bir gün içindeyse', async () => {
+    await api().put('/pos/settings').send({ businessId: k.A.businessId, offline: { enabled: true } }).expect(200);
+    await currency({ currency: 'USD', roundTo: 1 });
+    await prices([{ target: item(k.items.cay), price: 100 }], 'USD');
+    const shown = await menu();
+    expect(shown.items.find((i: any) => i.id === k.items.cay).price).toBe(4_000);
+    await rates([{ code: 'USD', rate: 48 }]);
+    const clientAt = new Date().toISOString();
+    const add = async (extra: object) => {
+      const { ticket } = (await k.M().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: terrace.table }).expect(200)).body;
+      return (await k.kit.cmd(k.M(), ticket, { type: 'ADD_ITEM', menuItemId: k.items.cay, ...extra } as any)).ticket.lines[0].unitPrice;
+    };
+    expect(await add({ offline: true, clientAt, pricedAt: shown.pricedAt })).toBe(4_000);
+    // Gösterilen anı bildirmeyen ekranda sipariş anının kuru geçer.
+    expect(await add({ offline: true, clientAt })).toBe(4_800);
+    // İnternet varken beyan okunmaz.
+    expect(await add({ pricedAt: shown.pricedAt })).toBe(4_800);
+    // Bir günden önce bitmiş kur geri getirilemez.
+    await k.db.query(`UPDATE pos_price_lists SET recent_rates = (SELECT jsonb_agg(jsonb_set(r, '{from}', to_jsonb((r->>'from')::timestamptz - interval '3 days'))) FROM jsonb_array_elements(recent_rates) r) WHERE id = $1`, [list.id]);
+    const old = new Date(Date.parse(shown.pricedAt) - 3 * 86_400_000).toISOString();
+    expect(await add({ offline: true, clientAt, pricedAt: old })).toBe(4_800);
+  });
+
+  it('satış paketinin anı değişince paket yeniden indirilmez', async () => {
+    const read = (tag = '') => k.M().get('/pos/menu/terminal').query({ areaPrices: '1', typePrices: '1' }).set('If-None-Match', tag);
+    await read(); // Kategori sırası ve çok satılanlar ilk okumada oturur.
+    const first = await read().expect(200);
+    await read(first.headers.etag).expect(304);
+  });
 });

@@ -886,6 +886,7 @@ export class PosCatalogService {
   /** Terminalin satış paketi: kategoriler, şubede satıştaki ürünler (geçerli fiyatla) ve ödeme yöntemleri. */
   terminalPackage(ctx: TerminalCtx, channel = 'TAKEAWAY', opts: { preview?: boolean; /** Ekranın gösterebildiği ayrı fiyatlar. */ priceScopes?: PriceScope[] } = {}) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const pricedAt = new Date().toISOString();
       // POS-1b: zamanı gelen ileri tarihli fiyat pakete girmeden uygulanır.
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
       // M20: açılma zamanı gelen tükendi işareti pakete girmeden kalkar (zamanlayıcı kapalı olsa da).
@@ -1010,7 +1011,8 @@ export class PosCatalogService {
         const priceScopes = opts.priceScopes ?? [];
         await tx.posTerminal.updateMany({ where: { id: ctx.terminalId, NOT: { priceScopes: { equals: priceScopes } } }, data: { priceScopes } });
       }
-      return { etag, body: { ...body, version } };
+      // Okunduğu an etikete girmez: içerik aynıysa paket yeniden indirilmez, eldeki an da geçerli kalır.
+      return { etag, body: { ...body, version, pricedAt } };
     }, { timeoutMs: 15_000 });
   }
 }

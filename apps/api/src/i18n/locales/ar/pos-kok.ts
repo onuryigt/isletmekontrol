@@ -845,6 +845,7 @@ const sozluk: Record<string, string> = {
   "Zayi nedenleri stok listesinde zaten tanımlı (arşivdekiler geri alınabilir).": "أسباب الهدر معرّفة بالفعل في قائمة المخزون (يمكن استعادة المؤرشف منها).",
   "Ziyaret": "الزيارة",
   "clientAt ISO 8601 tarih-saat olmalı.": "يجب أن يكون clientAt تاريخًا ووقتًا بصيغة ISO 8601.",
+  "pricedAt ISO 8601 tarih-saat olmalı.": "يجب أن يكون pricedAt تاريخًا ووقتًا بصيغة ISO 8601.",
   "endedAt ISO 8601 tarih-saat olmalı.": "يجب أن يكون endedAt تاريخًا ووقتًا بصيغة ISO 8601.",
   "ids adisyon kimlikleri olmalı.": "يجب أن تكون ids معرّفات طلبات.",
   "startedAt ISO 8601 tarih-saat olmalı.": "يجب أن يكون startedAt تاريخًا ووقتًا بصيغة ISO 8601.",

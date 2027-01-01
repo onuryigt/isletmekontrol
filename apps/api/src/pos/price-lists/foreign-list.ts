@@ -21,11 +21,37 @@ export async function openRate(tx: Tx, businessId: string, code: string): Promis
   return row ? Number(row.rate) : null;
 }
 
+/** Listenin geçmiş kuru: `from` anından sonraki kayda kadar geçerlidir. */
+type PastRate = { rate: number; from: string };
+const KEEP_MS = 86_400_000;
+const pastRates = (json: unknown) => (Array.isArray(json) ? json : []) as PastRate[];
+
+/** Kurun eklendiği geçmiş; bir günden önce bitmiş kurlar düşer. Kur aynıysa `null`. */
+export function withRate(json: unknown, rate: number, now: Date): PastRate[] | null {
+  const past = pastRates(json);
+  if (past.at(-1)?.rate === rate) return null;
+  return [...past.filter((_, i) => Date.parse(past[i + 1]?.from ?? now.toISOString()) > now.getTime() - KEEP_MS), { rate, from: now.toISOString() }];
+}
+
+/** Verilen anda geçen kur; bilinmiyorsa ya da bir günden önce bittiyse `null`. */
+export function rateAt(json: unknown, at: Date, now = new Date()): number | null {
+  const past = pastRates(json);
+  const i = past.filter((r) => Date.parse(r.from) <= at.getTime()).length - 1;
+  if (i < 0) return null;
+  const end = past[i + 1]?.from;
+  return end && Date.parse(end) <= now.getTime() - KEEP_MS ? null : past[i].rate;
+}
+
 /** Listelerin fiyatını bugünkü kurla yeniden hesaplar; değişen satır sayısını döndürür. Liste kilidi alınmış olmalı. */
 export async function repriceLists(tx: Tx, businessId: string, listId?: string): Promise<number> {
-  const lists = await tx.posPriceList.findMany({ where: { businessId, currency: { not: null }, ...(listId ? { id: listId } : {}) }, select: { id: true, currency: true, roundTo: true } });
+  const lists = await tx.posPriceList.findMany({ where: { businessId, currency: { not: null }, ...(listId ? { id: listId } : {}) }, select: { id: true, currency: true, roundTo: true, recentRates: true, updatedAt: true } });
   if (!lists.length) return 0;
   const rates = new Map((await tx.posCurrencyRate.findMany({ where: { businessId, active: true }, select: { code: true, rate: true } })).map((r) => [r.code, Number(r.rate)]));
+  const now = new Date();
+  for (const l of lists) {
+    const rate = rates.get(l.currency!), recentRates = rate ? withRate(l.recentRates, rate, now) : null;
+    if (recentRates) await tx.posPriceList.update({ where: { id: l.id }, data: { recentRates, updatedAt: l.updatedAt } });
+  }
   const rows = await tx.posPriceListPrice.findMany({ where: { listId: { in: lists.map((l) => l.id) }, foreignPrice: { not: null } }, select: { id: true, listId: true, price: true, foreignPrice: true } });
   const moved = lists.flatMap((l) => {
     const rate = rates.get(l.currency!);

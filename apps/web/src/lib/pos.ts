@@ -762,6 +762,8 @@ export interface SalePackage {
   centerCurrencies?: { terminal: string[]; areas: { areaId: string; codes: string[] }[] };
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];
+  /** Paketin okunduğu an (sunucu saati). Kesintide eklenen ürün bu anın fiyatıyla yazılır. Eski sunucuda yoktur. */
+  pricedAt?: string;
   version: string;
   terminal: TerminalInfo;
   categories: SaleCategory[];
