@@ -595,8 +595,10 @@ export function PriceDialog({
   const hint = dropHint ?? upHint;
   const askApproval = !!hint;
 
-  /** `ready`: hazır fiyat düğmesi; yazı alanına bakılmaz. */
+  const openedAt = useRef(Date.now());
+  /** `ready`: hazır fiyat düğmesi; yazı alanına bakılmaz. Ürüne çift dokunuşun ikincisi yeni açılan pencereye düşer, sayılmaz. */
   const submit = async (ready?: number) => {
+    if (ready !== undefined && Date.now() - openedAt.current < 400) return;
     if (ready === undefined) setTried(true);
     if (busy || blocked || (ready === undefined && (invalid || missingReason || missingNote))) {
       if (!invalid && !missingReason && missingNote && !touchKeyboardDevice()) noteRef.current?.focus();
@@ -681,8 +683,8 @@ export function PriceDialog({
         <Box sx={override ? twoCol : { display: 'grid', gap: 2 }}>
           <Box sx={{ minWidth: 0 }}>
             {!override && frequent.length > 0 && (
-              <Box role="group" aria-label={t('Sık yazılan fiyatlar', 'Frequent prices')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-                {frequent.map((p) => <Button key={p} variant="outlined" disabled={busy || !!blocked} onClick={() => void submit(p)} sx={{ minHeight: 52, flex: '1 1 96px', fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(p, currency)}</Button>)}
+              <Box role="group" aria-label={t('Sık yazılan fiyatlar', 'Frequent prices')} sx={{ display: 'grid', gridTemplateColumns: `repeat(${frequent.length === 4 ? 2 : frequent.length}, minmax(0, 1fr))`, gap: 1, mb: 2 }}>
+                {frequent.map((p) => <Button key={p} variant="outlined" disabled={busy || !!blocked} onClick={() => void submit(p)} sx={{ minHeight: 52, fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(p, currency)}</Button>)}
               </Box>
             )}
             <TextField data-pos-decimal=""

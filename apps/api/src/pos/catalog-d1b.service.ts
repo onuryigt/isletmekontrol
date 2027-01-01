@@ -344,11 +344,11 @@ export class PosCatalogD1bService {
     return this.db.run(access, async (tx) => ({ days: UNKNOWN_DAYS, items: await unknownBarcodes(tx, businessId, await this.managedBranches(tx, access, businessId)) }));
   }
 
-  /** Listede bir daha gösterilmez (menüye eklenmeyecek ürün). */
-  hideBarcode(access: Access, businessId: string, barcode: string) {
+  /** Listede bir daha gösterilmez (menüye eklenmeyecek ürün); `hidden: false` geri alır. */
+  hideBarcode(access: Access, businessId: string, barcode: string, hidden: boolean) {
     return this.db.run(access, async (tx) => {
       const branches = await this.managedBranches(tx, access, businessId);
-      await tx.posUnknownBarcode.updateMany({ where: { branchId: { in: branches.map((b) => b.id) }, barcode }, data: { hidden: true } });
+      await tx.posUnknownBarcode.updateMany({ where: { branchId: { in: branches.map((b) => b.id) }, barcode }, data: { hidden } });
       return { ok: true };
     });
   }

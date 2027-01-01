@@ -900,6 +900,10 @@ describe('adisyon işlemleri (POS-4)', () => {
     const dlg = await screen.findByRole('dialog', { name: 'Günün çorbası: fiyat' });
     const group = within(dlg).getByRole('group', { name: 'Sık yazılan fiyatlar' });
     expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['₺40,00', '₺55,00']);
+    // Ürüne çift dokunuşun ikincisi yeni açılan pencereye düşer: hiçbir şey eklemez.
+    fireEvent.click(within(group).getByRole('button', { name: '₺55,00' }));
+    await act(() => new Promise((r) => setTimeout(r, 450)));
+    expect(srv.cmds.some((c) => c.body.type === 'ADD_ITEM')).toBe(false);
     await userEvent.click(within(group).getByRole('button', { name: '₺55,00' }));
     await waitFor(() => expect(srv.cmds.find((c) => c.body.type === 'ADD_ITEM')?.body).toMatchObject({ menuItemId: ITEM_CORBA, unitPrice: 5500 }));
     expect(screen.queryByRole('dialog', { name: 'Günün çorbası: fiyat' })).toBeNull();
