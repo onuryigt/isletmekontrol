@@ -213,6 +213,11 @@ export class CorrectiveTaskDto {
 
 // --- Rapor ---
 
+export class RepeatQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() formId?: string;
+}
+
 export class ReportQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsUUID() businessId?: string;

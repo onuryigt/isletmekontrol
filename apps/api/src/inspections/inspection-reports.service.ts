@@ -8,12 +8,16 @@ import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { avg1, bucketOf, grainFor, NO_SECTION, pct1, previousRange } from './inspection';
 import { dayOf, MANAGE, seesResults, VIEW } from './inspection-common';
-import { ReportQueryDto } from './inspections.dto';
+import { RepeatQueryDto, ReportQueryDto } from './inspections.dto';
+import { repeatFail } from './repeat-fails';
 import { t, type Lang } from '../i18n/dictionary';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_RANGE_DAYS = 731;
 const TREND_SERIES = 8;
+/** Düzelmeyen maddede geriye bakılan gün ve en çok denetim. */
+const REPEAT_DAYS = 365;
+const REPEAT_LIMIT = 5000;
 const MONTHS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
 interface Done {
@@ -70,7 +74,7 @@ export class InspectionReportsService {
     if (!access.has(VIEW) && !access.has(MANAGE)) throw new ForbiddenException('Denetim raporlarını görme yetkiniz yok.');
   }
 
-  private async branches(tx: Tx, access: Access, q: ReportQueryDto) {
+  private async branches(tx: Tx, access: Access, q: { branchId?: string; businessId?: string }) {
     const rows = await tx.branch.findMany({ select: { id: true, name: true, businessId: true, archivedAt: true, business: { select: { name: true } } }, orderBy: { createdAt: 'asc' } });
     return rows
       .filter((b) => seesResults(access, b))
@@ -104,6 +108,64 @@ export class InspectionReportsService {
       criticalFails: rows.filter((r) => r.criticalFailed > 0).length,
       failedItems: rows.reduce((a, r) => a + r.failedCount, 0),
     };
+  }
+
+  /**
+   * Bir şubede üst üste kalan maddeler: kaç denetimdir, görevi ne durumda, sıradaki denetim ne zaman.
+   * Sözleşme: docs/sozlesme/denetimde-duzelmeyen-madde.md
+   */
+  async repeats(access: Access, q: RepeatQueryDto, now = new Date()) {
+    this.requireView(access);
+    return this.db.run(access, async (tx) => {
+      const branches = (await this.branches(tx, access, q)).filter((b) => !b.archivedAt);
+      const done = await tx.inspection.findMany({
+        where: {
+          status: 'COMPLETED',
+          archivedAt: null,
+          completedAt: { not: null },
+          branchId: { in: branches.map((b) => b.id) },
+          ...(q.formId ? { formId: q.formId } : {}),
+          plannedDay: { gte: new Date(now.getTime() - REPEAT_DAYS * 86_400_000) },
+        },
+        select: { id: true, branchId: true, formId: true, formName: true, plannedDay: true, completedAt: true },
+        orderBy: [{ completedAt: 'desc' }, { id: 'asc' }],
+        take: REPEAT_LIMIT,
+      });
+      // Son denetiminde geçen madde düzelmiştir: geçmişi yalnız son denetimlerde kalan sorular için okunur.
+      const latest = new Map<string, string>();
+      for (const d of done) if (!latest.has(`${d.branchId}:${d.formId}`)) latest.set(`${d.branchId}:${d.formId}`, d.id);
+      const failing = await tx.inspectionAnswer.findMany({ where: { inspectionId: { in: [...latest.values()] }, passed: false, na: false, questionId: { not: null } }, select: { questionId: true }, distinct: ['questionId'] });
+      if (!failing.length) return { days: REPEAT_DAYS, items: [] };
+      const byId = new Map(done.map((d) => [d.id, d]));
+      const answers = await tx.inspectionAnswer.findMany({
+        where: { inspectionId: { in: [...byId.keys()] }, questionId: { in: failing.map((f) => f.questionId!) }, na: false, passed: { not: null } },
+        select: { inspectionId: true, questionId: true, text: true, sectionName: true, critical: true, passed: true, note: true, correctiveTask: { select: { id: true, completedAt: true } } },
+      });
+      const groups = new Map<string, typeof answers>();
+      for (const a of answers) {
+        const key = `${byId.get(a.inspectionId)!.branchId}:${a.questionId}`;
+        const list = groups.get(key);
+        if (list) list.push(a);
+        else groups.set(key, [a]);
+      }
+      const planned = await tx.inspection.findMany({
+        where: { status: 'PLANNED', archivedAt: null, branchId: { in: branches.map((b) => b.id) }, plannedDay: { gte: new Date(`${dayOf(now)}T00:00:00Z`) } },
+        select: { branchId: true, formId: true, plannedDay: true },
+        orderBy: { plannedDay: 'asc' },
+      });
+      const names = new Map(branches.map((b) => [b.id, b.name]));
+      const items = [...groups.values()].flatMap((list) => {
+        const r = repeatFail(list.map((a) => ({ inspectionId: a.inspectionId, at: byId.get(a.inspectionId)!.completedAt!, day: dayOf(byId.get(a.inspectionId)!.plannedDay), passed: a.passed!, note: a.note, task: a.correctiveTask })));
+        if (!r) return [];
+        const insp = byId.get(r.last.inspectionId)!;
+        const last = list.find((a) => a.inspectionId === r.last.inspectionId)!;
+        const next = planned.find((p) => p.branchId === insp.branchId && p.formId === insp.formId);
+        return [{ questionId: last.questionId!, text: last.text, sectionName: last.sectionName, critical: last.critical, branchId: insp.branchId, branchName: names.get(insp.branchId)!, formName: insp.formName, nextDay: next ? dayOf(next.plannedDay) : null, ...r }];
+      });
+      // Önce kritik olan, sonra düzeltildi denip düzelmeyen, sonra en uzun süren.
+      items.sort((a, b) => Number(b.critical) - Number(a.critical) || b.failedFixes - a.failedFixes || b.streak - a.streak || a.text.localeCompare(b.text, 'tr'));
+      return { days: REPEAT_DAYS, items };
+    });
   }
 
   async report(access: Access, q: ReportQueryDto, now = new Date()) {

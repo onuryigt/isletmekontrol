@@ -21,6 +21,7 @@ import {
   QuestionQueryDto,
   ReasonDto,
   ReorderDto,
+  RepeatQueryDto,
   ReportQueryDto,
   ResponseNoteDto,
   SaveFormDto,
@@ -224,6 +225,12 @@ export class InspectionsController {
   @Get('report')
   report(@CurrentAccess() access: Access, @Query() q: ReportQueryDto) {
     return this.reports.report(access, q);
+  }
+
+  /** Bir şubede üst üste kalan maddeler. */
+  @Get('repeat-fails')
+  repeatFails(@CurrentAccess() access: Access, @Query() q: RepeatQueryDto) {
+    return this.reports.repeats(access, q);
   }
 
   @Get('report/export')
