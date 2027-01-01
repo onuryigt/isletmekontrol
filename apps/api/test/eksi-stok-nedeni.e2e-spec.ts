@@ -112,6 +112,23 @@ describe('stok neden eksiye düştü', () => {
     expect((await of(yag)).reasons).toEqual([expect.objectContaining({ id: second, quantity: 20 })]);
   });
 
+  it('siparişe bağlı faturayla girip teslim alınan mal bir kez düşülür: kalan sipariş yine neden olarak yazılır', async () => {
+    const tuz = await card('Kaya tuzu');
+    await enter(depo, tuz, 1);
+    await waste(depo, tuz, 90);
+    const o = (await a().post('/purchasing/orders').send({ warehouseId: depo, supplierId: party, lines: [{ productId: tuz, quantity: 40, unitId: kg, unitPrice: 1000 }] }).expect(201)).body;
+    await a().post(`/purchasing/orders/${o.id}/approve`).expect(201);
+    await k.db.query('UPDATE purchase_orders SET order_date = $2::date, expected_date = $2::date WHERE id = $1', [o.id, istDay(3)]);
+    const inv = (await a().post('/finance/invoices').send({ branchId: k.A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: party, documentNo: 'TUZ2027000000001', documentDate: istDay(0), stockWarehouseId: depo, lines: [{ productName: 'Tuz', quantity: 20, unit: 'Kg', unitPrice: 1000, vatRate: 1, stockProductId: tuz, stockUnitId: kg }] }).expect(201)).body;
+    await a().put(`/purchasing/invoices/${inv.id}/links`).send({ links: [{ invoiceLineId: inv.lines[0].id, orderLineId: o.lines[0].id, quantity: 20 }] }).expect(200);
+    await a().post(`/finance/invoices/${inv.id}/approve`).send({ acknowledgePriceDeviation: true }).expect(200);
+    const waiting = [expect.objectContaining({ kind: 'order', id: o.id, quantity: 20 })];
+    expect((await of(tuz)).reasons).toEqual(waiting);
+    await a().post(`/purchasing/orders/${o.id}/receipts`).send({ lines: [{ orderLineId: o.lines[0].id, quantity: 20 }] }).expect(201);
+    expect((await k.db.query('SELECT stock_skipped::float8 AS n FROM purchase_receipt_lines WHERE order_line_id = $1', [o.lines[0].id])).rows).toEqual([{ n: 20 }]);
+    expect((await of(tuz)).reasons).toEqual(waiting);
+  });
+
   it('merkezde yapılıp gönderilen üründe yoldaki sevkiyat söylenir, üretim beklenmez; iptal edilen giriş son giriş sayılmaz', async () => {
     const un = await card('Merkez unu');
     const sos = await card('Merkez sosu', { type: 'SEMI' });

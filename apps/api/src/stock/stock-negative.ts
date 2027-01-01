@@ -8,6 +8,7 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { skippedBase } from '../purchasing/order-line-links';
 import { OPEN_ORDER, orderNo } from '../purchasing/purchasing';
 import { convertQuantity, type Dec, ZERO } from './stock';
 import { dbDay, iso, type StockBranch, todayIn, unitMap } from './stock-common';
@@ -94,7 +95,7 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
   const branchIds = [...new Set(rows.map((r) => r.warehouse.branchId))];
   const pairs = Prisma.join(rows.map((r) => Prisma.sql`(${r.warehouse.id}::uuid, ${r.product.id}::uuid)`));
   const units = await unitMap(tx);
-  const [history, orderLines, transferLines, others, recipes, recipeLines, entries, counting, direct] = await Promise.all([
+  const [history, orderLines, transferLines, others, recipes, recipeLines, entries, counting, direct, received] = await Promise.all([
     // Son artıdan sonraki ilk hareket: eksi o gün başladı. Giriş, malı depoya sokan harekettir; elle düzeltme ve sayım giriş sayılmaz.
     tx.$queryRaw<{ warehouse_id: string; product_id: string; since: string | null; since_at: Date | null; in_day: string | null; in_quantity: number | null; in_type: string | null; produced: boolean; made_anywhere: boolean; counted: string | null }[]>(Prisma.sql`
       SELECT p.w::text AS warehouse_id, p.p::text AS product_id, to_char(f.business_date, 'YYYY-MM-DD') AS since, f.created_at AS since_at,
@@ -140,7 +141,13 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
       GROUP BY m.warehouse_id, m.product_id, 3, m.source_type, m.source_id
       HAVING SUM(m.quantity) > 0
       ORDER BY MIN(m.created_at), m.source_id`),
+    // Faturayla giren malı sonradan teslim alan sipariş satırları: o miktar siparişte zaten alınmış görünür.
+    tx.purchaseReceiptLine.findMany({
+      where: { productId: { in: productIds }, receipt: { status: 'ACTIVE', order: { warehouseId: { in: warehouseIds } } }, OR: [{ stockSkipped: { gt: 0 } }, { rejectedStocked: { gt: 0 } }] },
+      select: { orderLineId: true, productId: true, stockSkipped: true, rejectedStocked: true, receipt: { select: { order: { select: { warehouseId: true, supplierId: true, createdAt: true } } } } },
+    }),
   ]);
+  const usedBase = await skippedBase(tx, received);
   const suppliers = new Map((orderLines.length ? await tx.ledgerParty.findMany({ where: { id: { in: orderLines.map((l) => l.order.supplierId) } }, select: { id: true, name: true } }) : []).map((s) => [s.id, s.name]));
   const pastOf = new Map(history.map((h) => [`${h.warehouse_id}|${h.product_id}`, h]));
   const made = new Set(recipes.map((r) => r.stockProductId));
@@ -172,14 +179,21 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     const byDate = (x: { order: (typeof orderLines)[number]['order'] }, y: { order: (typeof orderLines)[number]['order'] }) =>
       (x.order.expectedDate ?? x.order.orderDate).getTime() - (y.order.expectedDate ?? y.order.orderDate).getTime() || x.order.number - y.order.number;
     const pool = direct.filter((d) => d.warehouse_id === r.warehouse.id && d.product_id === r.product.id).map((d) => ({ ...d }));
-    const waiting = [...orders.values()].sort(byDate).flatMap(({ order, quantity }) => {
-      let left = Number(quantity);
+    const use = (order: { supplierId: string; createdAt: Date }, want: number) => {
+      let left = want;
       for (const d of pool) {
         if (d.supplier_id !== order.supplierId || d.created_at < order.createdAt) continue;
         const cut = Math.min(left, d.quantity);
         d.quantity -= cut;
         left -= cut;
       }
+      return left;
+    };
+    // Teslimde kullanılmış giriş, siparişin kalanından bir daha düşülmez.
+    const taken = new Map(received.filter((l) => l.productId === r.product.id && l.receipt.order.warehouseId === r.warehouse.id).map((l) => [l.orderLineId, l.receipt.order]));
+    for (const [lineId, order] of taken) use(order, Number(usedBase.get(lineId) ?? 0));
+    const waiting = [...orders.values()].sort(byDate).flatMap(({ order, quantity }) => {
+      const left = use(order, Number(quantity));
       return left > 0.00005 ? [{ order, quantity: Math.round(left * 10_000) / 10_000 }] : [];
     });
     const transfers = new Map<string, { transfer: (typeof transferLines)[number]['transfer']; quantity: Dec }>();
