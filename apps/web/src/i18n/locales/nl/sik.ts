@@ -911,6 +911,7 @@ const dict: Dictionary = {
   "Girişe dön": "Terug naar inloggen",
   "Girişte \"Bu cihazı hatırla\" seçilen cihazlarda 30 gün kod sorulmaz.": "Op apparaten waar bij het inloggen \"Dit apparaat onthouden\" is gekozen, wordt 30 dagen geen code gevraagd.",
   "Girişten sonraki 10 dakika içinde seçebilirsiniz.": "U kunt kiezen binnen 10 minuten na het inklokken.",
+  "Giriş yap|mesai": "Inklokken",
   "Giriş|mesai": "Inklokken",
   "Git": "Ga",
   "Gitmedi": "Niet verzonden",
@@ -2791,6 +2792,7 @@ const dict: Dictionary = {
   "Çıkış yap": "Uitloggen",
   "Çıkış yap ve devam et": "Uitloggen en doorgaan",
   "Çıkış yapıldı": "Uitgeklokt",
+  "Çıkış yap|mesai": "Uitklokken",
   "Çıkış|mesai": "Uitklokken",
   "ÖKC ve satış belgeleri": "Fiscale apparaten en documenten",
   "Ödeme": "Betaling",
@@ -3117,5 +3119,6 @@ const dict: Dictionary = {
   "Şüpheli işlem": "Verdachte transactie",
   "şubedeki herkes": "iedereen in de vestiging",
   "↑↓ gezin": "↑↓ navigeren",
+  "İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.": "Het saldo jaarlijks verlof kan niet worden berekend omdat de datum van indiensttreding niet is ingevuld.",
 };
 export default dict;

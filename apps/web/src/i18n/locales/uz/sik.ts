@@ -911,6 +911,7 @@ const dict: Dictionary = {
   "Girişe dön": "Kirishga qaytish",
   "Girişte \"Bu cihazı hatırla\" seçilen cihazlarda 30 gün kod sorulmaz.": "Kirishda \"Bu qurilmani eslab qol\" tanlangan qurilmalarda 30 kun kod so‘ralmaydi.",
   "Girişten sonraki 10 dakika içinde seçebilirsiniz.": "Kelishni qayd etgach, 10 daqiqa ichida tanlashingiz mumkin.",
+  "Giriş yap|mesai": "Kelishni qayd etish",
   "Giriş|mesai": "Kirish",
   "Git": "O‘tish",
   "Gitmedi": "Yuborilmagan",
@@ -2791,6 +2792,7 @@ const dict: Dictionary = {
   "Çıkış yap": "Chiqish",
   "Çıkış yap ve devam et": "Chiqish va davom etish",
   "Çıkış yapıldı": "Ketish qayd etildi",
+  "Çıkış yap|mesai": "Ketishni qayd etish",
   "Çıkış|mesai": "Chiqish",
   "ÖKC ve satış belgeleri": "Fiskal qurilmalar va hujjatlar",
   "Ödeme": "To‘lov",
@@ -3117,5 +3119,6 @@ const dict: Dictionary = {
   "Şüpheli işlem": "Shubhali amal",
   "şubedeki herkes": "filialdagi hamma",
   "↑↓ gezin": "↑↓ harakatlanish",
+  "İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.": "Ishga kirgan sana kiritilmagani uchun yillik ta’til qoldig‘ini hisoblab bo‘lmaydi.",
 };
 export default dict;

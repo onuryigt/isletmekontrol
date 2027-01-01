@@ -911,6 +911,7 @@ const dict: Dictionary = {
   "Girişe dön": "Înapoi la autentificare",
   "Girişte \"Bu cihazı hatırla\" seçilen cihazlarda 30 gün kod sorulmaz.": "Pe dispozitivele unde ai ales „Ține minte acest dispozitiv”, nu se cere cod timp de 30 de zile.",
   "Girişten sonraki 10 dakika içinde seçebilirsiniz.": "Poți alege în 10 minute de la intrare.",
+  "Giriş yap|mesai": "Înregistrează intrarea",
   "Giriş|mesai": "Intrare",
   "Git": "Mergi",
   "Gitmedi": "Netrimis",
@@ -1249,7 +1250,7 @@ const dict: Dictionary = {
   "Kimlik numarası": "Număr de identificare",
   "Kimlik numarası ve banka bilgileriniz şifreli saklanır; burada yalnızca son haneleri görünür.": "Numărul de identificare și datele bancare se păstrează criptat; aici se văd doar ultimele cifre.",
   "Kiosk": "Chioșc",
-  "Kiosk QR'ı ile": "Cu codul QR al chioșcului",
+  "Kiosk QR'ı ile": "Cod QR chioșc:",
   "Kiosk cihazları": "Dispozitive chioșc",
   "Kiosk kodu": "Codul chioșcului",
   "Kişi": "Persoană",
@@ -2791,6 +2792,7 @@ const dict: Dictionary = {
   "Çıkış yap": "Deconectare",
   "Çıkış yap ve devam et": "Deconectează-te și continuă",
   "Çıkış yapıldı": "Ieșire înregistrată",
+  "Çıkış yap|mesai": "Înregistrează ieșirea",
   "Çıkış|mesai": "Ieșire",
   "ÖKC ve satış belgeleri": "Dispozitive și documente fiscale",
   "Ödeme": "Plată",
@@ -3117,5 +3119,6 @@ const dict: Dictionary = {
   "Şüpheli işlem": "Tranzacție suspectă",
   "şubedeki herkes": "toți din sucursală",
   "↑↓ gezin": "↑↓ navigare",
+  "İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.": "Soldul concediului anual nu poate fi calculat deoarece data angajării nu a fost introdusă.",
 };
 export default dict;

@@ -911,6 +911,7 @@ const dict: Dictionary = {
   "Girişe dön": "Nazad na prijavu",
   "Girişte \"Bu cihazı hatırla\" seçilen cihazlarda 30 gün kod sorulmaz.": "Na uređajima gde je izabrano „Zapamti ovaj uređaj“ kod se ne traži 30 dana.",
   "Girişten sonraki 10 dakika içinde seçebilirsiniz.": "Možete izabrati u roku od 10 minuta od dolaska.",
+  "Giriş yap|mesai": "Prijavi dolazak",
   "Giriş|mesai": "Dolazak",
   "Git": "Idi",
   "Gitmedi": "Nije poslato",
@@ -1249,7 +1250,7 @@ const dict: Dictionary = {
   "Kimlik numarası": "Matični broj",
   "Kimlik numarası ve banka bilgileriniz şifreli saklanır; burada yalnızca son haneleri görünür.": "Matični broj i bankovni podaci čuvaju se šifrovano; ovde se vide samo poslednje cifre.",
   "Kiosk": "Kiosk",
-  "Kiosk QR'ı ile": "QR kodom sa kioska",
+  "Kiosk QR'ı ile": "QR kod sa kioska:",
   "Kiosk cihazları": "Kiosk uređaji",
   "Kiosk kodu": "Kod sa kioska",
   "Kişi": "Osoba",
@@ -2791,6 +2792,7 @@ const dict: Dictionary = {
   "Çıkış yap": "Odjavi se",
   "Çıkış yap ve devam et": "Odjavi se i nastavi",
   "Çıkış yapıldı": "Odlazak prijavljen",
+  "Çıkış yap|mesai": "Prijavi odlazak",
   "Çıkış|mesai": "Odlazak",
   "ÖKC ve satış belgeleri": "Fiskalni uređaji i dokumenti",
   "Ödeme": "Plaćanje",
@@ -3117,5 +3119,6 @@ const dict: Dictionary = {
   "Şüpheli işlem": "Sumnjiva transakcija",
   "şubedeki herkes": "svi u poslovnici",
   "↑↓ gezin": "↑↓ kretanje",
+  "İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.": "Stanje godišnjeg odmora se ne može izračunati jer datum zaposlenja nije unet.",
 };
 export default dict;

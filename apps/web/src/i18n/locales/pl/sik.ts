@@ -911,6 +911,7 @@ const dict: Dictionary = {
   "Girişe dön": "Wróć do logowania",
   "Girişte \"Bu cihazı hatırla\" seçilen cihazlarda 30 gün kod sorulmaz.": "Na urządzeniach, gdzie wybrano „Zapamiętaj to urządzenie”, kod nie jest wymagany przez 30 dni.",
   "Girişten sonraki 10 dakika içinde seçebilirsiniz.": "Możesz wybrać w ciągu 10 minut od wejścia.",
+  "Giriş yap|mesai": "Zarejestruj wejście",
   "Giriş|mesai": "Wejście",
   "Git": "Przejdź",
   "Gitmedi": "Niewysłane",
@@ -1249,7 +1250,7 @@ const dict: Dictionary = {
   "Kimlik numarası": "Numer identyfikacyjny",
   "Kimlik numarası ve banka bilgileriniz şifreli saklanır; burada yalnızca son haneleri görünür.": "Numer identyfikacyjny i dane bankowe są zaszyfrowane; tu widać tylko ostatnie cyfry.",
   "Kiosk": "Kiosk",
-  "Kiosk QR'ı ile": "Kodem QR z kiosku",
+  "Kiosk QR'ı ile": "Kod QR z kiosku:",
   "Kiosk cihazları": "Urządzenia kiosku",
   "Kiosk kodu": "Kod z kiosku",
   "Kişi": "Osoba",
@@ -2791,6 +2792,7 @@ const dict: Dictionary = {
   "Çıkış yap": "Wyloguj się",
   "Çıkış yap ve devam et": "Wyloguj się i kontynuuj",
   "Çıkış yapıldı": "Zarejestrowano wyjście",
+  "Çıkış yap|mesai": "Zarejestruj wyjście",
   "Çıkış|mesai": "Wyjście",
   "ÖKC ve satış belgeleri": "Urządzenia i dokumenty fiskalne",
   "Ödeme": "Płatność",
@@ -3117,5 +3119,6 @@ const dict: Dictionary = {
   "Şüpheli işlem": "Podejrzana transakcja",
   "şubedeki herkes": "wszyscy w lokalu",
   "↑↓ gezin": "↑↓ nawigacja",
+  "İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.": "Nie można obliczyć salda urlopu, ponieważ nie wpisano daty zatrudnienia.",
 };
 export default dict;
