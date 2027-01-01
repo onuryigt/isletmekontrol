@@ -46,7 +46,7 @@ describe('girilmesi unutulan düzenli alış faturası', () => {
       items: [{
         partyId: elektrik, name: 'Ada Elektrik', phone: '0212 000 00 01', branchId: k.A.branchId, branchName: expect.any(String),
         everyDays: 30, monthly: false, lastDay: istDayAgo(40), expectedDay: istDayAgo(10), missed: 1, usualAmount: TOTAL, amount: TOTAL,
-        deliveries: 0, inbox: null, expenseDay: null, canCreate: true, canDecide: true,
+        deliveries: 0, inbox: null, expenseDay: null, smallExpense: null, canCreate: true, canDecide: true,
       }],
     });
 
@@ -97,7 +97,7 @@ describe('girilmesi unutulan düzenli alış faturası', () => {
     expect(await satir()).toMatchObject({ missed: 2, amount: 2 * TOTAL, expectedDay: istDayAgo(40), expenseDay: null });
     // Aynı firmadan küçük bir fiş o dönemin faturası değildir.
     await k.api(k.A).post('/finance/expenses').send({ branchId: k.A.branchId, categoryId, supplierId: gaz, amount: Math.floor(TOTAL / 3), businessDate: istDayAgo(42), paymentMethod: 'CASH' }).expect(201);
-    expect(await satir()).toMatchObject({ missed: 2, expenseDay: null });
+    expect(await satir()).toMatchObject({ missed: 2, expenseDay: null, smallExpense: { day: istDayAgo(42), amount: Math.floor(TOTAL / 3) } });
     await k.api(k.A).post('/finance/expenses').send({ branchId: k.A.branchId, categoryId, supplierId: gaz, amount: TOTAL, businessDate: istDayAgo(41), paymentMethod: 'BANK_TRANSFER' }).expect(201);
     expect(await satir()).toMatchObject({ missed: 1, amount: TOTAL, expectedDay: istDayAgo(11), expenseDay: istDayAgo(41) });
     await k.api(k.A).post(`/finance/parties/${gaz}/archive`).expect(200);

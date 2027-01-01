@@ -180,6 +180,7 @@ const dict: Dictionary = {
   '{gun} günü gelecekti, {n} gün gecikti.': 'Ожидался {gun}, опоздание дней: {n}.',
   '{gun} günü tek başına {tutar} zayi yazıldı.': 'Только за {gun} списано на {tutar}.',
   '{gun} günü verildi, teslim günü yazılmamış.': 'Оформлен {gun}, дата доставки не указана.',
+  '{gun} gününde {tutar} gider yazılmış. Bu dönemin faturası oysa yeniden girmeyin.': '{gun} записан расход {tutar}. Если это счёт за этот период, не вводите его повторно.',
   '{gun} gününde gider olarak yazılmış, o dönem eksik sayılmadı.': 'Записано как расход {gun}; этот период не считается пропущенным.',
   '{gun} günündeki maliyet': 'Себестоимость на {gun}',
   '{gun} gününden beri {n} fatura eksik.': 'С {gun} не хватает счетов: {n}.',

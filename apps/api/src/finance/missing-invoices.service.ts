@@ -23,6 +23,8 @@ interface Found extends MissingInvoice {
   /** Son faturadan sonra doğrudan gider yazılmış en yeni gün. */
   expenseDay: string | null;
   lastInvoice: string;
+  /** Dönemi kapatmayacak kadar küçük, son faturadan sonra yazılmış en yeni gider: mevsimlik düşen fatura bu olabilir. */
+  smallExpense: { day: string; amount: number } | null;
 }
 
 /** Girilmesi unutulan düzenli alış faturası: docs/sozlesme/girilmeyen-fatura.md. */
@@ -152,10 +154,12 @@ export class MissingInvoicesService {
       const today = businessToday(branch, now);
       // Aynı firmadan küçük bir alış (fiş) o dönemin faturası değildir.
       const usual = median([...list].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 6).map((i) => i.amount));
-      const direct = (spent.get(key) ?? []).filter((e) => e.day > last && e.day <= today && e.amount >= usual / 2);
+      const after = (spent.get(key) ?? []).filter((e) => e.day > last && e.day <= today);
+      const direct = after.filter((e) => e.amount >= usual / 2);
       const miss = missingInvoice([...list, ...direct], today, d?.skippedTo ? dayOf(d.skippedTo) : null);
       if (!miss) continue;
-      out.found.push({ ...miss, expenseDay: miss.lastDay > last ? miss.lastDay : null, lastInvoice: last, branch, partyId: id, name: party.name, phone: party.phone, taxId: party.taxId });
+      const small = after.filter((e) => e.amount < usual / 2 && e.day > miss.lastDay).sort((a, b) => b.day.localeCompare(a.day))[0];
+      out.found.push({ ...miss, smallExpense: small ?? null, expenseDay: miss.lastDay > last ? miss.lastDay : null, lastInvoice: last, branch, partyId: id, name: party.name, phone: party.phone, taxId: party.taxId });
     }
     return out;
   }

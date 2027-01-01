@@ -4,7 +4,7 @@
 
 Yanıt `{ items, total }`; satırda:
 
-- `usualDays`, `settled`: en yeni en çok 12 ödeme gününde, o gün kapanan en eski faturanın kaç gün beklediğinin ortancası ve kapanan fatura sayısı. Faturaları biriktirip ayda bir ödeyen firmanın alışkanlığı fatura başına gün değil, bu en uzun bekleyiştir. Fatura günü ya da ertesi gün ödenen peşin alış, en az üç veresiye ödeme günü varsa örneğe girmez; yoksa sınır en uzun bekleyiştir. Dörtten az ödenmiş fatura ya da üçten az ödeme günüyle yorum yapılmaz.
+- `usualDays`, `settled`: en yeni en çok 12 ödeme gününde, o gün kapanan en eski faturanın kaç gün beklediğinin ortancası ve kapanan fatura sayısı. Faturaları biriktirip ayda bir ödeyen firmanın alışkanlığı fatura başına gün değil, bu en uzun bekleyiştir. Fatura günü, ertesi gün ya da olağan uzun beklemenin dörtte biri içinde ödenen alış peşindir; veresiye ödemeler en az üç gün ve dört fatura ise peşinler örneğe girmez; değilse sınır en uzun bekleyiştir. Dörtten az ödenmiş fatura ya da üçten az ödeme günüyle yorum yapılmaz.
 - `oldest: { id, documentNo, day, dueDate, daysOpen }`, `count`, `amount`: alışkanlığı aşan açık faturaların en eskisi, sayısı ve kalan toplamı (kuruş).
 - `name`, `contactName`, `phone`; `promise: { day, amount } | null`: bugün ya da sonrası için verilmiş ilk ödeme sözü. Söz verenler sonda sıralanır.
 - `canManage`: söz yazabilir.
