@@ -596,6 +596,8 @@ export interface FloorTicket {
   billPrintedAt?: string | null;
   billRequestedAt: string | null;
   payingAt: string | null;
+  /** Sıradaki marşın gönderilmesi gereken an; eski sunucuda yok. */
+  courseDueAt?: string | null;
   lock: TicketLock | null;
   /** POS-10a: çevrimdışı açılmış (sunucuya henüz ulaşmamış) adisyonun geçici numarası (`number` 0). */
   tempNumber?: number;
@@ -728,12 +730,13 @@ export function matchTable(t: { name: string }, area: { name: string }, q: strin
 /** Uzun süre açık adisyon eşiği (dk): Kardo'da 19 saatlik adisyon uyarısız kalıyordu. */
 export const STALE_MINUTES = 12 * 60;
 
-export type TicketWarning = 'PAYMENT_CONFLICT' | 'STALE' | 'NEGATIVE' | 'ZERO';
+export type TicketWarning = 'PAYMENT_CONFLICT' | 'STALE' | 'NEGATIVE' | 'ZERO' | 'COURSE';
 export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
   PAYMENT_CONFLICT: tx('Çakışma'),
   STALE: tx('12 saatten uzun açık'),
   NEGATIVE: tx('Toplam eksi'),
   ZERO: tx('Kalemli ama toplam sıfır'),
+  COURSE: tx('Sıradaki marş bekliyor'),
 };
 
 /** C·P3-17: eşik seçenekleri (dk) ve etiket. */
@@ -742,13 +745,14 @@ export const staleText = (min: number) => (min % 60 ? durationText(min) : transl
 /** Uyarı metni; uzun açık eşiği ayardan. */
 export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w === 'PAYMENT_CONFLICT' ? translate('Ödeme') + ' · ' + translate(TICKET_WARNING_LABEL[w]) : w !== 'STALE' ? translate(TICKET_WARNING_LABEL[w]) : staleMin % 60 ? translate('{durationText} üstü açık', { durationText: durationText(staleMin) }) : translate('{deger} saatten uzun açık', { deger: staleMin / 60 }));
 
-/** Adisyon anomalisi: çok uzun açık (eşik ayardan), eksi toplam, kalemli ama sıfır toplam. */
-export function ticketWarnings(t: { paymentConflict?: boolean; hidden?: boolean; openedAt: string; total: number; itemCount: number }, now: number, staleMin: number = STALE_MINUTES): TicketWarning[] {
+/** Adisyon anomalisi: çok uzun açık (eşik ayardan), eksi toplam, kalemli ama sıfır toplam, gönderilmesi unutulan marş. */
+export function ticketWarnings(t: { paymentConflict?: boolean; hidden?: boolean; openedAt: string; total: number; itemCount: number; courseDueAt?: string | null }, now: number, staleMin: number = STALE_MINUTES): TicketWarning[] {
   const out: TicketWarning[] = [];
   if (t.paymentConflict && !t.hidden) out.push('PAYMENT_CONFLICT');
   if ((minutesSince(t.openedAt, now) ?? 0) >= staleMin) out.push('STALE');
   if (t.total < 0) out.push('NEGATIVE');
   else if (t.total === 0 && t.itemCount > 0) out.push('ZERO');
+  if (t.courseDueAt && !t.hidden && now >= Date.parse(t.courseDueAt)) out.push('COURSE');
   return out;
 }
 
