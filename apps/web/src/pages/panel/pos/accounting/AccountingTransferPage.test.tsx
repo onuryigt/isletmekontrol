@@ -95,3 +95,26 @@ it('önizleme kalemleri ve aktarım günlüğünü gösterir; şimdi aktar ucu �
   fireEvent.click(screen.getByRole('button', { name: 'Şimdi aktar' }));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/pos/accounting/sube/run', {}));
 });
+
+it('gitmeyenler nedene göre durur; seçilenler ya da tek adisyon yeniden gönderilir', async () => {
+  serve({ counts: { FAILED: 3 } });
+  const row = (n: number, over: object = {}) => ({ id: 'x' + n, ticketId: 't' + n, seq: 0, kind: 'SALE', ticketNumber: n, amount: 2000, error: 'Eşlemesi eksik ödeme yöntemi: Kredi kartı.', attempts: 2, at: '2026-12-30T10:00:00Z', day: '2026-12-30', triedAt: '2026-12-30T11:00:00Z', ...over });
+  const failed = { days: [{ day: '2026-12-30', count: 2, amount: 4000 }, { day: '2026-12-29', count: 1, amount: -2000 }], rows: [row(3, { seq: 1, kind: 'REFUND', amount: -2000, error: 'Kayıtlı anahtar açılamadı; anahtarı yeniden girin.' }), row(2), row(1)], count: 3, limit: 200 };
+  const serveAll = read.getMockImplementation()!;
+  read.mockImplementation((path: string) => (path.startsWith('accounting/sube/failed') ? { data: failed, isPending: false, isError: false } : serveAll(path)));
+  post.mockResolvedValue({ sent: 1, failed: 1 });
+  render(<AccountingTransferPage />);
+  const section = within(screen.getByRole('region', { name: 'Muhasebeye gitmeyenler' }));
+  const groups = section.getAllByRole('group');
+  expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Eşlemesi eksik ödeme yöntemi: Kredi kartı.', 'Kayıtlı anahtar açılamadı; anahtarı yeniden girin.']);
+  expect(section.getByRole('button', { name: 'Seçilenleri yeniden gönder (0)' })).toBeDisabled();
+  fireEvent.click(within(groups[0]).getByRole('checkbox', { name: /^Eşlemesi eksik/ }));
+  fireEvent.click(section.getByRole('button', { name: 'Seçilenleri yeniden gönder (2)' }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/pos/accounting/sube/resend', { items: [{ ticketId: 't2', seq: 0 }, { ticketId: 't1', seq: 0 }] }));
+  expect(await section.findByText('1 adisyon gönderildi, 1 adisyon yine gitmedi.')).toBeVisible();
+  fireEvent.click(section.getByRole('button', { name: 'Adisyon #3 · iade 1: yeniden gönder' }));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith('/pos/accounting/sube/resend', { items: [{ ticketId: 't3', seq: 1 }] }));
+  fireEvent.mouseDown(section.getByRole('combobox', { name: 'Gün' }));
+  fireEvent.click(await screen.findByRole('option', { name: '29 Ara 2026 (1)' }));
+  expect(read).toHaveBeenLastCalledWith(expect.stringContaining('failed?day=2026-12-29'));
+});

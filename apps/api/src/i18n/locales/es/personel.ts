@@ -955,6 +955,7 @@ const sozluk: Record<string, string> = {
   "Video yalnız yazıya ve rehbere eklenir.": "Solo se puede añadir un vídeo a un artículo o a una guía.",
   "Kesirli KDV oranı en yakın tam orana yuvarlandı; işaretli satırların KDV oranını ve tutarını kontrol edin.": "Un tipo de IVA fraccionario se redondeó al entero más cercano; revise el tipo y el importe de las líneas marcadas.",
   "Fatura {no}": "Factura {no}",
+  "Seçilen adisyonlar zaten aktarılmış. Listeyi yenileyin.": "Las cuentas seleccionadas ya se han transferido. Actualice la lista.",
 };
 
 export default sozluk;

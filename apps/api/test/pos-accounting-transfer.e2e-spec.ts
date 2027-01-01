@@ -112,4 +112,28 @@ describe('Muhasebe programına aktarım · ayar, eşleme, tekil ve saatlik aktar
     expect((await api().post(url + '/run').expect(201)).body).toMatchObject({ sent: 0, failed: 1 });
     expect((await rows(e))[0]).toMatchObject({ status: 'FAILED', provider: 'WEGS', error: NO_LIVE_DRIVER });
   });
+
+  it('gitmeyenler gün ve nedenle listelenir; yalnız seçilen yeniden gider, giden ikinci kez gitmez', async () => {
+    const f = await sale(k.methods.cash.id);
+    await api().post(url + '/run').expect(201);
+    // Dün kapanmış gibi: gün süzgeci adisyonun kapanışına bakar.
+    await k.db.query("UPDATE pos_tickets SET closed_at = closed_at - interval '1 day' WHERE id=$1", [f]);
+    const all = (await api().get(url + '/failed').expect(200)).body;
+    expect(all.count).toBe(2);
+    expect(all.days).toHaveLength(2);
+    expect(all.rows.map((r: { ticketId: string }) => r.ticketId)).toContain(f);
+    const old = (await api().get(url + '/failed?day=' + all.days[1].day).expect(200)).body;
+    expect(old).toMatchObject({ count: 1, rows: [{ ticketId: f, seq: 0, kind: 'SALE', amount: 2000, error: NO_LIVE_DRIVER }] });
+    await api().get(url + '/failed?day=dun').expect(400);
+
+    await settings({ provider: 'FAKE' });
+    const other = all.rows.find((r: { ticketId: string }) => r.ticketId !== f);
+    const sent = (await api().post(url + '/resend').send({ items: [{ ticketId: f, seq: 0 }] }).expect(201)).body;
+    expect(sent).toMatchObject({ trigger: 'MANUAL', total: 1, sent: 1, failed: 0 });
+    expect((await rows(f))[0]).toMatchObject({ status: 'OK', attempts: (old.rows[0].attempts as number) + 1 });
+    expect((await rows(other.ticketId))[0].status).toBe('FAILED');
+    await api().post(url + '/resend').send({ items: [{ ticketId: f, seq: 0 }] }).expect(409);
+    await api().post(url + '/resend').send({ items: [] }).expect(400);
+    expect((await rows(f))).toHaveLength(1);
+  });
 });

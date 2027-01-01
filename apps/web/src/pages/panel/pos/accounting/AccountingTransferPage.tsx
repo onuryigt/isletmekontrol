@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fmtDateTime, fmtMoney } from '../../../../lib/format';
 import { useNarrow } from '../common';
 import { KitchenPanel, Section, useRead, useSave } from '../KitchenPanel';
+import { FailedTransfers } from './FailedTransfers';
 import { t as translate, tx } from '../../../../i18n';
 
 export const PROVIDERS: Record<string, string> = { NONE: tx('Kapalı|anahtar'), FAKE: tx('Deneme sağlayıcısı'), WEGS: 'WEGS', PARASUT: tx('Paraşüt'), WEFACT: tx('WeFact') };
@@ -200,6 +201,7 @@ function Transfers({ base, d }: { base: string; d: View }) {
               </CardContent>
             </Card>)}</Stack>}
     </Box>}
+    {!off && <FailedTransfers base={base} />}
     <Typography variant="subtitle1" component="h3">{translate('Aktarım günlüğü')}</Typography>
     {d.runs.length === 0 ? <Typography color="text.secondary">{translate('Henüz aktarım çalışmadı.')}</Typography>
       : narrow ? <Stack spacing={1} role="list" aria-label={translate('Aktarım günlüğü')}>{d.runs.map(r => <Card key={r.id} variant="outlined" role="listitem"><CardContent>

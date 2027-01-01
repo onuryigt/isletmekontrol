@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 
 import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { adminScope, BranchScope } from '../delivery/settings';
-import { AccountingMappingsDto, AccountingSettingsDto } from './accounting.dto';
+import { AccountingFailedQuery, AccountingMappingsDto, AccountingResendDto, AccountingSettingsDto } from './accounting.dto';
 import { PosAccountingService } from './accounting.service';
 
 const Branch = () => Param('branchId', new ParseUUIDPipe());
@@ -42,6 +42,19 @@ export class PosAccountingController {
   @Get('preview')
   preview(@CurrentAccess() a: Access, @Branch() b: string) {
     return this.run(a, b, (tx, s) => this.service.preview(tx, s));
+  }
+
+  /** Muhasebeye gitmeyen adisyonlar: gün gün sayı, istenen günün satırları ve nedenleri. */
+  @Get('failed')
+  failed(@CurrentAccess() a: Access, @Branch() b: string, @Query() q: AccountingFailedQuery) {
+    return this.run(a, b, (tx, s) => this.service.failed(tx, s, q.day));
+  }
+
+  /** Yalnız seçilen başarısız kayıtları yeniden gönderir. */
+  @Post('resend')
+  async resend(@CurrentAccess() a: Access, @Branch() b: string, @Body() dto: AccountingResendDto) {
+    const scope = await this.run(a, b, async (_tx, s) => s);
+    return this.service.resend(scope, a, dto.items);
   }
 
   /** Şimdi aktar: bekleyen ve başarısız kayıtlar (deneme sınırı olmadan). */
