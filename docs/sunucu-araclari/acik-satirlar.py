@@ -29,12 +29,12 @@ N=[('Kanun engelliyor','30 Ocak 2026 yönetmeliğiyle lokantada servis ve kuver 
 ('Rakibe özgü yapı','Eski ana sayfa, ayrı merkez paneli, iki ayrı üründen biri, kontör düzeni. İşletmeye bir şey kazandırmıyor.','kurulum-rapor-28 kurulum-rapor-89 simpra-urun-stok-48 asistan-62'),
 ('Oturum süresi','Boşta 1 saat, en çok 12 saat; 12 saati Onur seçti. Süre dolunca parola istenir, yazılan form kaybolmaz.','bildirim-mobil-51'),
 ('Çok dar kullanım','Hazır basılı fatura kâğıdı. İsteyen müşteri çıkarsa yapılır.','simpra-satis-92')]
-Y=[('Test edildi, yayın sırasında','','bildirim-mobil-45 bildirim-mobil-95 '),
+Y=[('Test edildi, yayın sırasında','','bildirim-mobil-95 '),
 ('Yazılıyor','','simpra-satis-100 '),
 ('Satış ekranı ve menü','',' simpra-satis-77 simpra-urun-stok-3 simpra-urun-stok-27'),
-('Asistan','','asistan-22 asistan-51 asistan-56 asistan-60 '),
-('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-83 kurulum-rapor-90 simpra-musteri-baglanti-71'),
-('Kurulum, dil, hesap','','kurulum-rapor-8 simpra-musteri-baglanti-62 simpra-musteri-baglanti-64 bildirim-mobil-55 simpra-ek-4 '),
+('Asistan','','asistan-22 asistan-56 '),
+('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-83 simpra-musteri-baglanti-71'),
+('Kurulum, dil, hesap','','simpra-musteri-baglanti-64 bildirim-mobil-55 simpra-ek-4 '),
 ('Dış geliştirici','','simpra-musteri-baglanti-42 simpra-musteri-baglanti-58')]
 hep=[i for L in(O,N,Y) for g in L for i in g[2].split()]
 iki={i for i in hep if hep.count(i)>1}; print('açık',len(ac),'listesiz',sorted(set(ac)-set(hep)),'fazla',sorted(set(hep)-set(ac)),'iki kez',iki)
