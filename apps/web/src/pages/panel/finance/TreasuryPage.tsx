@@ -36,7 +36,7 @@ import { fmtDate, fmtMoney, fmtMoneyWhole } from '../../../lib/format';
 import { TREASURY_PATHS, TREASURY_SOURCE_LABEL, type TreasuryWeek, useTreasury, WEEK_OPTIONS } from '../../../lib/treasury';
 import { ExportButtons } from './common';
 import { BusinessSelect, NUM, useLedgerBranches } from './ledgerCommon';
-import { t, signMark } from '../../../i18n';
+import { t, withSign } from '../../../i18n';
 
 /** Kümülatif kapanış grafiği: eksi değerleri sıfır çizgisinin altında, kırmızı çizer. */
 /** Çevrilen cümlede bağlantıların yerini tutan işaretler. */
@@ -276,8 +276,7 @@ export function TreasuryPage() {
                       </Typography>
                     </Box>
                     <Typography variant="body2" sx={{ ...NUM, fontWeight: 600, color: it.direction === 'OUT' ? 'error.main' : 'success.main', flexShrink: 0 }}>
-                      {it.direction === 'OUT' ? signMark('−') : signMark('+')}
-                      {fmtMoney(Math.abs(it.amount))}
+                      {withSign(it.direction === 'OUT' ? '−' : '+', fmtMoney(Math.abs(it.amount)))}
                     </Typography>
                   </Stack>
                 </Box>

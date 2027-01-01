@@ -55,7 +55,7 @@ import { fmtQty, fmtUnitCost, parseQty, useProductLookup } from '../../../lib/st
 import { Filters, numCell, QtyField, ReasonDialog, SearchField, useUrlParam } from '../stock/common';
 import { type LineDraft, LinesEditor, linesOut, newLine, newStep, sameSteps, type StepDraft, StepsEditor, StepsList, stepsOut, stepsTotal } from './parts';
 import { costChanges, ExtraCostFields, extraDraft, extraRows, extrasOut, knowsWasteQuantity, lineText, RecipeTrial } from '../stock/recipeCosts';
-import { t, tx, signMark } from '../../../i18n';
+import { t, tx, withSign } from '../../../i18n';
 
 export const FOUR_EYES_HINT = tx('Öneren kişi onaylayamaz; ikinci bir yetkili karar vermeli.');
 
@@ -435,8 +435,7 @@ function CostPreview({ cost }: { cost: VersionCost }) {
         {t('Birim maliyet (yarı mamul birimi başına):')}{' '}{cost.current === null ? '–' : fmtUnitCost(cost.current)} → <strong>{cost.proposed === null ? '–' : fmtUnitCost(cost.proposed)}</strong>
         {cost.diff !== null && (
           <Box component="span" sx={{ ml: 1, color: up ? 'error.main' : 'success.main', fontWeight: 600 }}>
-            {up ? signMark('+') : ''}
-            {fmtUnitCost(cost.diff)}
+            {withSign(up ? '+' : '', fmtUnitCost(cost.diff))}
             {cost.pct !== null ? ` (${fmtSignedPct(cost.pct, 2)})` : ''}
           </Box>
         )}

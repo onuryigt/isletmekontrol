@@ -56,7 +56,7 @@ import { canAny } from '../../../lib/permissions';
 import { fmtQty, STOCK_WASTE_READERS } from '../../../lib/stock';
 import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
-import { t as translate, tx, signMark } from '../../../i18n';
+import { t as translate, tx, signMark, withSign } from '../../../i18n';
 
 import { BreakEvenCard } from './BreakEvenCard';
 import { ProfitBranches } from './ProfitBranches';
@@ -952,7 +952,7 @@ function RevenueSourceChangeTable({ d }: { d: ExpenseChartReport }) {
     { key: 'collection', label: labels.collection, c: ch.collection },
     { key: 'total', label: translate('Toplam'), c: ch.total, bold: true },
   ];
-  const signed = (n: number) => `${n > 0 ? signMark('+') : ''}${fmtMoney(n)}`;
+  const signed = (n: number) => withSign(n > 0 ? '+' : '', fmtMoney(n));
   const pctText = (c: SourceChange) => (c.pct === null ? (c.current > 0 ? translate('yeni') : '–') : `${c.pct > 0 ? signMark('+') : ''}${fmtPct(c.pct)}`);
   return (
     <StackedTable component={Card} sx={{ mb: 1 }}>

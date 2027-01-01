@@ -44,7 +44,7 @@ import { arrangePeople, gapText, hourlyCost, LABOR_PEOPLE_SORTS, type LaborPeopl
 import { LaborWhyDialog } from './LaborWhyDialog';
 import { WeakHours } from './WeakHours';
 import { Row, SimpleTable } from './SalesInsights';
-import { dateFormat, t as translate, signMark } from '../../i18n';
+import { dateFormat, t as translate, withSign } from '../../i18n';
 
 export interface LaborFilters {
   groupBy: 'week' | 'month';
@@ -185,7 +185,7 @@ function LaborTiles({ r }: { r: LaborCostReport }) {
       <Grid size={size}>
         <StatTile
           label={translate('Plana göre')}
-          value={!gap || gap.unplanned ? '–' : `${gap.cost > 0 ? signMark('+') : gap.cost < 0 ? signMark('−') : ''}${fmtMoney(Math.abs(gap.cost))}`}
+          value={!gap || gap.unplanned ? '–' : withSign(gap.cost > 0 ? '+' : gap.cost < 0 ? '−' : '', fmtMoney(Math.abs(gap.cost)))}
           trend={gap && !gap.unplanned && gap.pct !== null ? (gap.pct >= 5 ? 'bad' : gap.pct <= -5 ? 'good' : 'neutral') : 'neutral'}
           note={
             t.plannedMinutes
@@ -221,7 +221,7 @@ function DeviantsCard({ r, openPerson }: { r: LaborCostReport; openPerson?: (id:
                 p.plannedMinutes ? fmtDuration(p.plannedMinutes) : '–',
                 fmtDuration(p.minutes),
                 <GapCell key="g" c={p} />,
-                p.gap.unplanned ? fmtMoney(p.cost) : `${p.gap.cost > 0 ? signMark('+') : p.gap.cost < 0 ? signMark('−') : ''}${fmtMoney(Math.abs(p.gap.cost))}`,
+                p.gap.unplanned ? fmtMoney(p.cost) : withSign(p.gap.cost > 0 ? '+' : p.gap.cost < 0 ? '−' : '', fmtMoney(Math.abs(p.gap.cost))),
               ]}
             />
           ))}

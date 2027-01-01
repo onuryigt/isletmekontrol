@@ -20,7 +20,7 @@ import { fmtDate, fmtMoneyWhole } from '../../../lib/format';
 import { isMissing, type PanoFilter } from '../../../lib/pano';
 import { useAccountMutation } from '../../../lib/queries';
 import { birthdayText, clockOf, coverageText, type HomeLeave, PANO_QUERY_NAMES, pulseHref, type RecentEntry, useHomePeople, useRecentEntries, useStockPulse } from '../../../lib/panoHome';
-import { currentLocale, t as translate, tx, signMark } from '../../../i18n';
+import { currentLocale, t as translate, tx, withSign } from '../../../i18n';
 
 const num = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
 const REFRESH_MS = 5 * 60_000;
@@ -484,8 +484,7 @@ export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId
                 </Typography>
               </Box>
               <Box component="span" sx={{ ...num, ml: 1, color: e.direction === 'in' ? ds.good : 'text.primary' }} aria-label={`${e.direction === 'in' ? translate('Giriş|mesai') : e.direction === 'out' ? translate('Çıkış|mesai') : translate('Tutar')} ${fmtMoneyWhole(e.amount)}`}>
-                {e.direction === 'in' ? signMark('+') : e.direction === 'out' ? signMark('−') : ''}
-                {fmtMoneyWhole(e.amount)}
+                {withSign(e.direction === 'in' ? '+' : e.direction === 'out' ? '−' : '', fmtMoneyWhole(e.amount))}
               </Box>
             </Stack>
           ))}

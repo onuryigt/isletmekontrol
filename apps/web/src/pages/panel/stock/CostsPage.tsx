@@ -18,7 +18,7 @@ import { BranchSelect, BusinessSelect, ExportButtons, Filters, Money, numCell, S
 import { CostWhyDialog } from './CostWhyDialog';
 import { PriceRises } from './PriceRises';
 import { extraRows, netGross, wasteText } from './recipeCosts';
-import { currentLocale, t, tx, signMark } from '../../../i18n';
+import { currentLocale, t, tx, withSign } from '../../../i18n';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : fmtPct(v, 2));
 
@@ -279,7 +279,7 @@ function BranchCost({ row }: { row: CostRow }) {
       {fmtMoney(Math.round(row.branchCost * share))}
       {row.kind === 'SEMI' && ` / ${row.yieldUnit ?? ''}`}
       <Typography variant="caption" color="text.secondary" display="block">
-        {difference ? t('Fark {tutar}', { tutar: `${difference > 0 ? signMark('+') : ''}${fmtMoney(difference)}` }) : t('Fark yok')}
+        {difference ? t('Fark {tutar}', { tutar: withSign(difference > 0 ? '+' : '', fmtMoney(difference)) }) : t('Fark yok')}
       </Typography>
       <Typography variant="caption" color="text.secondary" display="block">
         {t('Şube fiyatı {bilinen} malzeme', { bilinen: row.branchPricedIngredients ?? '' })}
