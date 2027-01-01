@@ -916,6 +916,14 @@ const sozluk: Record<string, string> = {
   "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "Не удалось составить предложение: нет готовых смен. Сначала добавьте готовую смену.",
   "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "На эту неделю не удалось предложить смены. Сотрудников, не достигших недельной цели: {n}.",
   "Geri alınacak vardiya kalmadı.": "Не осталось смен для отмены.",
+  "Vardiya daha başlamadı. Kişiyi vardiya planından değiştirin.": "Смена ещё не началась. Замените сотрудника в графике смен.",
+  "Vardiya bitti; yerine kişi yazılamaz.": "Смена закончилась; назначить замену нельзя.",
+  "Bu vardiyanın yerine {kisi} yazılmış.": "На эту смену уже назначена замена: {kisi}.",
+  "Kişi bu arada giriş yaptı.": "Сотрудник за это время отметил приход.",
+  "Yerine başka bir kişi seçin.": "Выберите на замену другого сотрудника.",
+  "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "Смена замены не может закончиться позже исходной смены.",
+  "Görev bu arada bitmiş ya da başkasına verilmiş.": "Задача уже выполнена или передана другому.",
+  "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "Выбранное время начала прошло. Время обновлено, сохраните ещё раз.",
 };
 
 export default sozluk;

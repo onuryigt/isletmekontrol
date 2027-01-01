@@ -64,6 +64,7 @@ import {
 import { AttendanceGaps, type AttendanceGap } from './AttendanceGaps';
 import { BreaksSection, RecordBreaksDialog } from './BreaksPanel';
 import { Row, SimpleTable } from './SalesInsights';
+import { CoverNote, WaitingShifts } from './ShiftCover';
 import { t as translate } from '../../i18n';
 
 export function AttendancePanelPage() {
@@ -79,6 +80,7 @@ export function AttendancePanelPage() {
   const [prefill, setPrefill] = useState<AttendanceGap | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
   const [breaksOf, setBreaksOf] = useState<string | null>(null);
+  const [covered, setCovered] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<RecordKind>('ALL');
   const canManage = can(access, 'ATTENDANCE_MANAGE');
@@ -253,12 +255,8 @@ export function AttendancePanelPage() {
           </TextField>
         )}
       </FilterRow>
-      {waiting.length > 0 && (
-        <Alert severity="warning" sx={{ mb: 2 }} role="status" aria-label={translate('Vardiyası başladı, giriş yok')}>
-          <strong>{translate('Vardiyası başladı, giriş yapmadı:')}</strong>{' '}
-          {waiting.map((w) => `${w.personName} (${timeOf(w.startsAt)}, ${w.branchName})`).join(', ')}
-        </Alert>
-      )}
+      {covered && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setCovered(null)}>{covered}</Alert>}
+      <WaitingShifts rows={waiting} canPlan={can(access, 'SHIFT_MANAGE')} onDone={setCovered} />
       {(list.length > 0 || missed.length > 0) && (
         <Grid container spacing={1.5} sx={{ mb: 2.5 }}>
           <Grid size={{ xs: 6, md: 4, lg: 2 }}>
@@ -466,7 +464,7 @@ export function AttendancePanelPage() {
                     <Row
                       key={m.shiftId}
                       onClick={openPerson ? () => openPerson(m.membershipId) : undefined}
-                      cells={[m.personName, m.branchName, fmtDay(m.startsAt), `${timeOf(m.startsAt)}–${timeOf(m.endsAt)}`]}
+                      cells={[m.cover ? <>{m.personName}<Typography variant="body2" color="text.secondary"><CoverNote cover={m.cover} /></Typography></> : m.personName, m.branchName, fmtDay(m.startsAt), `${timeOf(m.startsAt)}–${timeOf(m.endsAt)}`]}
                     />
                   ))}
                 </SimpleTable>

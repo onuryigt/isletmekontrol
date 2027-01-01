@@ -491,6 +491,18 @@ describe('Bugün geç kalanlar', () => {
     expect(await screen.findByText('Deniz Kaya kişisine hatırlatma gönderildi.')).toBeInTheDocument();
   });
 
+  it('gelmeyenin yerine kim gelebileceği buradan da açılır; yazılmışsa adı görünür', async () => {
+    const rows = late.rows.map((r) => (r.shiftId === SHIFT_1 ? { ...r, cover: null } : { ...r, cover: { personName: 'Ali Er', startsAt: r.startsAt, endsAt: r.endsAt } }));
+    renderApp('/panel/gec-kalanlar', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance/late': { ...late, rows }, [`GET /shifts/${SHIFT_1}/cover`]: { shiftId: SHIFT_1, personName: 'Deniz Kaya', branchId: 'b', branchName: 'Merkez', stationId: null, startsAt: late.rows[0].startsAt, endsAt: late.rows[0].endsAt, short: false, candidates: [], gaps: [] } },
+    });
+    const table = await screen.findByRole('table', { name: 'Geç kalanlar' });
+    expect(within(table).getAllByText(/Yerine Ali Er yazıldı/).length).toBeGreaterThan(0);
+    await userEvent.click(within(table).getByRole('button', { name: 'Deniz Kaya yerine kim gelebilir' }));
+    expect(await within(await screen.findByRole('dialog')).findByText(/Bu saatte uygun kişi yok/)).toBeInTheDocument();
+  });
+
   it('başka gün seçilince geçmiş gösterilir ve hatırlatma düğmesi çıkmaz', async () => {
     const { api } = renderApp('/panel/gec-kalanlar?gun=2026-12-12', {
       ...signedIn,

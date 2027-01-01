@@ -256,6 +256,10 @@ export class LevelQueryDto extends ScopeQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+export class NegativeQueryDto extends ScopeQueryDto {
+  @IsOptional() @IsUUID() warehouseId?: string;
+}
+
 /** Stok değeri neden değişti: stok durumunun süzgeçleri ve kaç gün öncesiyle kıyaslanacağı. */
 export class ValueWhyQueryDto extends LevelQueryDto {
   @IsOptional() @Type(() => Number) @IsIn([7, 30, 90]) days?: number;

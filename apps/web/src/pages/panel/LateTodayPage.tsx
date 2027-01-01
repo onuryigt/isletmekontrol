@@ -38,6 +38,7 @@ import { can } from '../../lib/permissions';
 import { useAccountMutation } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { t, tx } from '../../i18n';
+import { CoverDialog, CoverNote } from './ShiftCover';
 
 type Filter = 'ALL' | 'ATTENTION' | LateStatus;
 type SortKey = 'status' | 'name' | 'start' | 'late';
@@ -59,6 +60,7 @@ export function LateTodayPage() {
   const filter = (params.get('durum') as Filter | null) ?? 'ATTENTION';
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'status', dir: 'asc' });
   const [remindRow, setRemindRow] = useState<LateRow | null>(null);
+  const [coverRow, setCoverRow] = useState<LateRow | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const live = !day;
   const list = useLateList({ day: day || undefined, branchId: branchId || undefined }, live);
@@ -246,10 +248,16 @@ export function LateTodayPage() {
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                         {lateRowNote(r)}
                       </Typography>
+                      {r.cover && <Typography variant="body2" sx={{ mt: 0.5 }}><CoverNote cover={r.cover} /></Typography>}
                     </TableCell>
                     <TableCell align="right">{r.status === 'LATE' || r.status === 'NOT_STARTED' ? durationText(r.lateMinutes) : ''}</TableCell>
                     <TableCell>{r.lastNoticeAt ? `${timeOf(r.lastNoticeAt)} ${r.lastNoticeKind === 'NOT_STARTED_MANUAL' ? '(elle)' : '(otomatik)'}` : ''}</TableCell>
                     <TableCell align="right">
+                      {r.status === 'NOT_STARTED' && r.cover === null && can(access, 'SHIFT_MANAGE') && (
+                        <Button size="small" variant="outlined" sx={{ minHeight: 44, m: 0.5 }} aria-label={t('{kisi} yerine kim gelebilir', { kisi: r.personName })} onClick={() => setCoverRow(r)}>
+                          {t('Yerine kim gelebilir')}
+                        </Button>
+                      )}
                       {r.status === 'NOT_STARTED' && live && (r.canRemind || r.remindWaitMinutes > 0) && (
                         <Button size="small" variant="outlined" disabled={!r.canRemind} onClick={() => setRemindRow(r)}>
                           {r.canRemind ? t('Hatırlat') : t('{n} dk sonra', { n: r.remindWaitMinutes })}
@@ -295,6 +303,7 @@ export function LateTodayPage() {
         </Card>
       )}
 
+      {coverRow && <CoverDialog target={coverRow} onClose={() => setCoverRow(null)} onDone={setDone} />}
       <ConfirmDialog
         open={!!remindRow}
         title={t('Hatırlatma gönderilsin mi?')}

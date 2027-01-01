@@ -445,7 +445,7 @@ export class ShiftDraftsService {
       const branch = await this.branch(tx, access, dto.branchId);
       const tz = branchTimeZone(branch);
       const shifts = await tx.shift.findMany({
-        where: { branchId: branch.id, startsAt: { gte: zonedInstant(dto.fromWeek, 0, tz), lt: zonedInstant(addDays(dto.fromWeek, 7), 0, tz) } },
+        where: { branchId: branch.id, startsAt: { gte: zonedInstant(dto.fromWeek, 0, tz), lt: zonedInstant(addDays(dto.fromWeek, 7), 0, tz) }, coversShiftId: null },
         include: { membership: { select: { user: { select: { fullName: true } } } } },
         orderBy: { startsAt: 'asc' },
         take: MAX_DRAFTS,

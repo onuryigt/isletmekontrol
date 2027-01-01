@@ -7,7 +7,10 @@
  * girişe en yakın olana yazılır. Vardiyanın ilk kaydı geç girişi, son kaydı
  * erken çıkışı taşır; ara kayıtlar yalnızca vardiyayı gösterir.
  */
-import { EARLY_WINDOW_MS } from '../reports/punctuality';
+import { cameToShift, EARLY_WINDOW_MS } from '../reports/punctuality';
+
+/** Geç giriş / erken çıkış toleransı (dakika): geç kalma raporunun varsayılanıyla aynı. */
+export const PLAN_GRACE_MINUTES = 5;
 
 export interface PlanShift {
   id: string;
@@ -77,20 +80,20 @@ export function planForRecords(
 export type MissedState = 'ABSENT' | 'NOT_ARRIVED';
 
 /**
- * Başlamış ama hiç giriş yapılmamış vardiyalar. Bitmişse ABSENT (gelmedi),
+ * Başlamış ama kişinin gelmediği vardiyalar (önceki kaydı sürüyorsa gelmiştir). Bitmişse ABSENT (gelmedi),
  * sürüyorsa ve tolerans geçtiyse NOT_ARRIVED (henüz gelmedi). Henüz
  * başlamamış ya da kişi o gün izinliyse dönmez.
  */
 export function missedShifts(
   shifts: PlanShift[],
-  records: Pick<PlanRecord, 'membershipId' | 'clockInAt'>[],
+  records: (Pick<PlanRecord, 'membershipId' | 'clockInAt' | 'clockOutAt'> & { clockOutMissing?: boolean })[],
   opts: { graceMinutes: number; now: Date; onLeave(s: PlanShift): boolean },
 ): { shift: PlanShift; state: MissedState }[] {
   const now = opts.now.getTime();
   const out: { shift: PlanShift; state: MissedState }[] = [];
   for (const s of shifts) {
     if (s.startsAt.getTime() + opts.graceMinutes * 60_000 > now) continue;
-    if (records.some((r) => r.membershipId === s.membershipId && inWindow(s, r.clockInAt))) continue;
+    if (records.some((r) => cameToShift(s, r, opts.now))) continue;
     if (opts.onLeave(s)) continue;
     out.push({ shift: s, state: s.endsAt.getTime() <= now ? 'ABSENT' : 'NOT_ARRIVED' });
   }

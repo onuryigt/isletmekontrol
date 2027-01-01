@@ -1,5 +1,4 @@
 import {
-  cameToShift,
   DEFAULT_REMINDER_POLICY,
   digestDay,
   durationText,
@@ -14,6 +13,7 @@ import {
   remindable,
   reminderPolicyProblem,
   reminderPolicyView,
+  lastShiftForRecord,
   shiftForRecord,
   ShiftLite,
   soonDue,
@@ -21,6 +21,7 @@ import {
   summarizeLate,
   taskDueSoon,
 } from './reminders';
+import { cameToShift } from '../reports/punctuality';
 import { categoryOf } from '../notifications/preferences';
 
 const IST = 'Europe/Istanbul';
@@ -109,6 +110,24 @@ describe('çıkış hatırlatması', () => {
     expect(shiftForRecord(shifts, { membershipId: 'm2', clockInAt: ist('2027-03-10T08:50:00') })).toBeNull();
     expect(shiftForRecord(shifts, { membershipId: 'm1', clockInAt: ist('2027-03-10T05:00:00') })).toBeNull();
   });
+
+  it('vardiyasının ardından yerine yazılan kişiye ilk vardiyanın bitişinde çıkış hatırlatılmaz', () => {
+    const own = shift({ id: 'a' });
+    const cover = shift({ id: 'c', startsAt: ist('2027-03-10T17:00:00'), endsAt: ist('2027-03-10T22:00:00') });
+    const rec = { membershipId: 'm1', clockInAt: ist('2027-03-10T08:50:00'), clockOutAt: null };
+    expect(lastShiftForRecord([own, cover], rec, ist('2027-03-10T17:30:00'))?.id).toBe('c');
+    expect(lastShiftForRecord([own], rec, ist('2027-03-10T17:30:00'))?.id).toBe('a');
+    // Plansız içerideyken yazıldı.
+    expect(lastShiftForRecord([cover], rec, ist('2027-03-10T17:30:00'))?.id).toBe('c');
+    // Plansız kişinin yerine yazılan vardiyası biteli çok olmadı: bitiş hâlâ odur.
+    expect(lastShiftForRecord([cover], rec, new Date(cover.endsAt.getTime() + 30 * 60_000))?.id).toBe('c');
+    // Kendi bitişinden 30 dakikadan geç başlayan, yerine yazılan vardiya.
+    const late = { ...cover, startsAt: ist('2027-03-10T18:30:00'), coversShiftId: 'x' };
+    expect(lastShiftForRecord([late, own], rec, ist('2027-03-10T18:40:00'))?.id).toBe('c');
+    expect(lastShiftForRecord([{ ...late, coversShiftId: null }, own], rec, ist('2027-03-10T18:40:00'))?.id).toBe('a');
+    // Bölünmüş vardiya: arada çıkması gerekir.
+    expect(lastShiftForRecord([own, { ...cover, startsAt: ist('2027-03-10T18:30:00') }], rec, ist('2027-03-10T17:30:00'))?.id).toBe('a');
+  });
 });
 
 describe('görev hatırlatmaları', () => {
@@ -189,7 +208,7 @@ describe('bildirim kategorileri', () => {
 describe('mesaiye gelmeyen', () => {
   const dayEnd = ist('2027-03-11T00:00:00');
   const shift = { membershipId: 'a', startsAt: ist('2027-03-10T09:00:00'), endsAt: ist('2027-03-10T17:00:00') };
-  const came = (from: string, to: string | null, membershipId = 'a') => cameToShift(shift, { membershipId, clockInAt: ist(from), clockOutAt: to ? ist(to) : null });
+  const came = (from: string, to: string | null, membershipId = 'a', now = '2027-03-10T12:00:00') => cameToShift(shift, { membershipId, clockInAt: ist(from), clockOutAt: to ? ist(to) : null }, ist(now));
 
   it('iş gününün bitişinden 60 dakika sonra, geceyi aşan vardiyada vardiya bitince', () => {
     expect(noShowAt(shift.endsAt, dayEnd)).toEqual(ist('2027-03-11T01:00:00'));
@@ -202,7 +221,25 @@ describe('mesaiye gelmeyen', () => {
     expect(came('2027-03-10T02:00:00', '2027-03-10T10:00:00')).toBe(true);
     expect(came('2027-03-10T02:00:00', '2027-03-10T05:00:00')).toBe(false);
     expect(came('2027-03-10T17:00:00', null)).toBe(false);
+    // Çıkışı girilmemiş kayıt: gündüz içeride olan gelmiştir; bir önceki akşam çıkışını unutan gelmemiştir.
+    expect(came('2027-03-10T01:00:00', null)).toBe(true);
+    expect(came('2027-03-09T20:00:00', null)).toBe(false);
     expect(came('2027-03-10T09:00:00', null, 'b')).toBe(false);
+  });
+
+  it('bölünmüş vardiya: sabah giren kişi akşam vardiyasına ancak o başlayınca ve hâlâ içerideyse gelmiş sayılır', () => {
+    const evening = { membershipId: 'a', startsAt: ist('2027-03-10T18:00:00'), endsAt: ist('2027-03-10T23:00:00') };
+    const rec = (to: string | null, clockOutMissing = false) => ({ membershipId: 'a', clockInAt: ist('2027-03-10T09:55:00'), clockOutAt: to ? ist(to) : null, clockOutMissing });
+    expect(cameToShift(evening, rec(null), ist('2027-03-10T11:00:00'))).toBe(false);
+    expect(cameToShift(evening, rec(null), ist('2027-03-10T18:10:00'))).toBe(true);
+    expect(cameToShift(evening, rec('2027-03-10T14:03:00'), ist('2027-03-10T18:10:00'))).toBe(false);
+    // Sistem kaydı ertesi gün giriş anıyla kapatır: akşam "gelmedi"ye dönmez.
+    expect(cameToShift(evening, rec('2027-03-10T09:55:00', true), ist('2027-03-11T10:00:00'))).toBe(true);
+  });
+
+  it('önceki vardiyasından birkaç dakika geç çıkan, ardından başlayana gelmiş sayılmaz', () => {
+    expect(came('2027-03-10T01:00:00', '2027-03-10T09:04:00')).toBe(false);
+    expect(came('2027-03-10T01:00:00', '2027-03-10T09:20:00')).toBe(true);
   });
 
   it('saatlik izin yalnız vardiyanın tamamını kapsıyorsa sayılır', () => {

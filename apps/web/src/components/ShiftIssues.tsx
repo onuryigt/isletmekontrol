@@ -1,10 +1,12 @@
 import BlockIcon from '@mui/icons-material/Block';
 import WarningIcon from '@mui/icons-material/WarningAmber';
-import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useId } from 'react';
 
 import type { ShiftAlternative } from '../api/types';
 import { useDs } from '../design/ds';
+import { fmtDay } from '../lib/format';
+import type { LeaveGap } from '../lib/leaveTerms';
 import { hoursText, issueLabel, type ShownIssue } from '../lib/shiftIssues';
 import { ErrorAlert } from './common';
 import { t } from '../i18n';
@@ -49,6 +51,23 @@ export function ShiftIssueBox({ tone, title, issues }: { tone: 'block' | 'warn';
         })}
       </Stack>
     </Box>
+  );
+}
+
+/** Yerine kimse yazılmazsa en az kişi kuralının altında kalan saatler. */
+export function StaffingGaps({ gaps }: { gaps: Pick<LeaveGap, 'day' | 'start' | 'end' | 'required' | 'after'>[] }) {
+  if (!gaps.length) return null;
+  return (
+    <Alert severity="warning">
+      {t('Yerine kimse yazılmazsa eksik kalan saatler:')}
+      <Box component="ul" sx={{ m: 0, mt: 0.5, paddingInlineStart: 2.5 }}>
+        {gaps.map((g, i) => (
+          <li key={i}>
+            {t('{gun} {saat}: en az {gerekli} kişi gerekli, {kalan} kişi kalır', { gun: fmtDay(`${g.day}T12:00:00`), saat: `${g.start}–${g.end}`, gerekli: g.required, kalan: g.after })}
+          </li>
+        ))}
+      </Box>
+    </Alert>
   );
 }
 

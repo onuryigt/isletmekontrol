@@ -71,6 +71,7 @@ import {
 } from './taskForm';
 import { TaskRecurrencesSection } from './TaskRecurrences';
 import { ReviewDialog } from './TaskReview';
+import { StrandedTasks } from './StrandedTasks';
 import { t as translate, currentLocale, dateFormat } from '../../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -206,6 +207,16 @@ export function TasksPanelPage() {
             />
           </Grid>
         </Grid>
+      )}
+      {canCreate && status === 'OPEN' && (
+        <StrandedTasks
+          branchId={branch}
+          showBranch={!branch && (branches.data?.length ?? 0) > 1}
+          onEdit={(id) => {
+            const found = liveList.find((x) => x.id === id);
+            if (found) setEditing(found);
+          }}
+        />
       )}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2, '& > .MuiFormControl-root': { width: { xs: '100%', md: 'auto' }, minWidth: { md: 180 } } }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
         <ToggleButtonGroup exclusive size="small" value={status} onChange={(_, v) => v && setStatus(v)} aria-label={translate('Durum')}>

@@ -215,3 +215,5 @@
 20270301288000_bekleme_sirasi d181a54ad769d052aa341fe167a2e7a9d156e55d41fa2cef7b05e94bb2a30b8f
 # Günlük anketten açılan görevin hangi soruya ait olduğu (yeni tablo); eski sürüm okumaz ve yazmaz.
 20270301288400_anket_gorevi 25df8ff4d852c9c6e6d8267d4a1437f30f566a7980c26106937e74300b62a30b
+# Gelmeyen kişinin yerine yazılan vardiyanın işareti (varsayılan boş); eski sürüm okumaz ve yazmaz.
+20270301288700_yerine_vardiya cd5d1fcdaec5899ab2d02f5978abe120bdcc451eba84985623916b9f8c535e6b

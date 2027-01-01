@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -183,6 +183,48 @@ describe('personel ödemeleri ekranı', () => {
       periodEnd: null,
       description: null,
     });
+  });
+
+  it('avans yazarken kişinin hak ettiği ve kalanı görünür; aşınca uyarır ama kaydeder', async () => {
+    const month = { from: '2026-12-01', to: '2026-12-15', earned: 1_500_000, advances: 400_000, paid: 0 };
+    let basis: object = { day: '2026-12-15', priced: true, partial: false, leftOn: null, unpricedDays: 14, current: month, previous: null, available: 1_100_000 };
+    const { api } = renderApp('/panel/personel-odemeleri', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /staff-payments': () => list(), [`GET /pay-estimates/${ALI}/advance`]: () => basis, 'POST /staff-payments': (req: any) => entry({ id: 'e-9', ...req.body }) },
+    });
+    await screen.findByRole('table', { name: 'Personel ödemeleri' });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Ödeme ekle' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Kişi/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Ali Kaya' }));
+    // Maaşta görünmez.
+    expect(api.find('GET', `/pay-estimates/${ALI}/advance`)).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Kalem/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Avans' }));
+    const box = await within(dialog).findByRole('region', { name: 'Avans için kalan' });
+    expect(box).toHaveTextContent('₺15.000,00');
+    expect(box).toHaveTextContent('₺11.000,00');
+    expect(within(dialog).queryByText(/fazla\./)).not.toBeInTheDocument();
+    // Tutar işverene maliyettir: forma kendiliğinden yazılmaz.
+    expect(box).toHaveTextContent('net ücret daha azdır');
+    expect(box).toHaveTextContent('14 gün için ücret kaydı yok');
+    expect(within(box).queryByRole('button')).not.toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText(/Tutar/));
+    await userEvent.type(within(dialog).getByLabelText(/Tutar/), '12.500');
+    expect(within(dialog).getByText('Bu avans, bugüne kadar hak ettiğinden ₺1.500,00 fazla.')).toBeInTheDocument();
+    // Ayı bilinmeyen maaş hesaba katılmaz ve söylenir; hak ettiğinden fazla aldıysa fazlası görünür.
+    basis = { ...basis, available: 0, overdrawn: 50_000, undated: 3_000_000 };
+    fireEvent.change(within(dialog).getByLabelText(/Ödeme tarihi/), { target: { value: '2026-12-03' } });
+    expect(await within(dialog).findByText(/^₺30\.000,00 maaş ödemesinin dönemi yazılmamış/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Avans için kalan' })).toHaveTextContent('Hak ettiğinden fazla aldığı-₺500,00Avans için kalan₺0,00');
+    expect(within(dialog).getByText('Bu avans, bugüne kadar hak ettiğinden ₺13.000,00 fazla.')).toBeInTheDocument();
+    // Gün değişince yeniden sorulur; ücret kaydı yoksa söylenir.
+    basis = { ...basis, priced: false };
+    fireEvent.change(within(dialog).getByLabelText(/Ödeme tarihi/), { target: { value: '2026-12-02' } });
+    expect(await within(dialog).findByText(/hak ettiği hesaplanamadı/)).toBeInTheDocument();
+    expect(api.find('GET', `/pay-estimates/${ALI}/advance`).at(-1)?.query.get('day')).toBe('2026-12-02');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/staff-payments')[0].body).toMatchObject({ category: 'ADVANCE', amount: 1_250_000 }));
   });
 
   it('dönemin yalnızca bir ucu girilirse kaydetmez', async () => {

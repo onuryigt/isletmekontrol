@@ -44,6 +44,7 @@ import {
   CreateAttendanceDto,
   CreateLeaveDto,
   CheckShiftDto,
+  ShiftCoverQueryDto,
   CreateShiftDto,
   CreateShiftRequestDto,
   CreateTaskDto,
@@ -87,6 +88,7 @@ import { OpenShiftsService } from './open-shifts.service';
 import { ShiftRequestsService } from './shift-requests.service';
 import { ShiftsService } from './shifts.service';
 import { ShiftTemplatesService } from './shift-templates.service';
+import { ShiftCoverService } from './shift-cover.service';
 import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
@@ -96,6 +98,7 @@ import { TaskRecurrenceScheduler } from './task-recurrence.scheduler';
 import { TaskLibraryService } from './task-library.service';
 import { TaskRecurrencesService } from './task-recurrences.service';
 import { TaskExportFile, TaskReportsService } from './task-reports.service';
+import { TaskStrandedService } from './task-stranded.service';
 import { TasksService, UploadedPhoto } from './tasks.service';
 
 const Id = () => Param('id', ParseUUIDPipe);
@@ -105,6 +108,7 @@ export class ShiftsController {
   constructor(
     private readonly service: ShiftsService,
     private readonly weekSummary: ShiftWeekSummaryService,
+    private readonly covers: ShiftCoverService,
   ) {}
 
   @RequirePermission('SHIFT_VIEW')
@@ -126,6 +130,13 @@ export class ShiftsController {
   @HttpCode(200)
   check(@CurrentAccess() access: Access, @Body() dto: CheckShiftDto) {
     return this.service.check(access, dto);
+  }
+
+  /** Süren vardiyasına gelmeyenin yerine o anda kim yazılabilir; bir şey kaydetmez. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Get(':id/cover')
+  cover(@CurrentAccess() access: Access, @Id() id: string, @Query() q: ShiftCoverQueryDto) {
+    return this.covers.options(access, id, q.start);
   }
 
   @RequirePermission('SHIFT_MANAGE')
@@ -519,7 +530,10 @@ export class BreakTypesController {
 
 @Controller('tasks')
 export class TasksController {
-  constructor(private readonly service: TasksService) {}
+  constructor(
+    private readonly service: TasksService,
+    private readonly stranded: TaskStrandedService,
+  ) {}
 
   @RequirePermission('TASK_VIEW')
   @Get()
@@ -567,6 +581,13 @@ export class TasksController {
   @Get('overdue')
   overdue(@CurrentAccess() access: Access, @Query() q: TaskQueueQueryDto) {
     return this.service.overdue(access, q);
+  }
+
+  /** Sahibi bugün burada olmayan kişiye özel açık görevler ve o an kime verilebileceği. */
+  @RequirePermission('TASK_MANAGE')
+  @Get('stranded')
+  strandedTasks(@CurrentAccess() access: Access, @Query() q: TaskQueueQueryDto) {
+    return this.stranded.list(access, q);
   }
 
   @RequirePermission('TASK_MANAGE')

@@ -13,6 +13,7 @@ import { estimatePersonFilename, estimatePersonPdf, estimateSummaryFilename, est
 import { PayEstimatesService } from './pay-estimates.service';
 import {
   AccruePayEstimateDto,
+  AdvanceBasisQueryDto,
   CreateStaffPaymentDto,
   HrReportQueryDto,
   PayEstimateQueryDto,
@@ -173,6 +174,13 @@ export class PayEstimatesController {
     const body = await estimatePersonPdf(r, now);
     await recordExport(this.auditLog, access, 'pay-estimate-person:pdf', meta);
     return sendFile(res, { filename: estimatePersonFilename(r), mime: PDF_MIME, body, meta });
+  }
+
+  /** Avans yazılırken: kişinin o güne kadar tahmini hak ettiği, aldığı ve kalanı. */
+  @Get(':membershipId/advance')
+  @RequirePermission('PAYROLL_VIEW')
+  advance(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string, @Query() q: AdvanceBasisQueryDto) {
+    return this.estimates.advance(access, membershipId, q);
   }
 
   /** Tahmini maaşı seçilen kişilere hak ediş olarak yazar (aynı dönem ikinci kez yazılmaz). */

@@ -27,6 +27,7 @@ import {
   ImportOpeningDto,
   ImportProductsDto,
   LevelQueryDto,
+  NegativeQueryDto,
   ValueWhyQueryDto,
   MovementQueryDto,
   OpeningTemplateQueryDto,
@@ -293,6 +294,12 @@ export class StockController {
   @Get('levels')
   status(@CurrentAccess() access: Access, @Query() q: LevelQueryDto) {
     return this.levels.status(access, q);
+  }
+
+  /** Eksiye düşen malzemeler ve olası nedenleri (docs/sozlesme/eksi-stok-nedeni.md). */
+  @Get('levels/negative')
+  negative(@CurrentAccess() access: Access, @Query() q: NegativeQueryDto) {
+    return this.levels.negative(access, q);
   }
 
   @Get('levels/value-why')

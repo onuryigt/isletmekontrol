@@ -121,6 +121,8 @@ export interface ShiftIssueInput {
   limits?: { dailyMaxMinutes: number | null; workDays: number[]; weeklySource: LimitSource };
   /** Vardiyanın istasyonu kişinin çalıştığı istasyonlardan değilse o istasyonların adları. */
   otherStations?: string[];
+  /** Vardiyanın ait olduğu iş günü; gece yarısından sonra yerine yazılan vardiya asıl vardiyanın gününe sayılır. */
+  workDay?: string;
 }
 
 const minutesBetween = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / 60_000);
@@ -230,7 +232,7 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
   const rules = input.rules ?? DEFAULT_PLANNING_RULES;
   const required = rules.minRestHours * 60;
   const restBlocks = rules.restMode === 'BLOCK';
-  const startDay = localParts(start, timeZone).day;
+  const startDay = input.workDay ?? localParts(start, timeZone).day;
   const rest = (other: OtherShift, gap: number, before: boolean) => {
     if (gap < 0 || gap >= required) return;
     if (localParts(other.startsAt, timeZone).day === startDay) return;
@@ -487,6 +489,7 @@ export async function loadShiftIssues(
   exceptIds: string[] = [],
   stationId: string | null = null,
   moved: ReadonlyMap<string, string> = new Map(),
+  workDay?: string,
 ): Promise<Map<string, PersonIssues>> {
   const out = new Map<string, PersonIssues>();
   const settle = <S extends { id: string; membershipId: string }>(rows: S[]) => (moved.size ? rows.map((s) => ({ ...s, membershipId: moved.get(s.id) ?? s.membershipId })) : rows);
@@ -499,7 +502,8 @@ export async function loadShiftIssues(
   ]);
   const branchShifts = staffingRules.length
     ? await tx.shift.findMany({
-        where: { branchId: branch.id, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}) },
+        // Yerine biri yazılan kişi gelmemiştir; kalabalık sayılmaz.
+        where: { branchId: branch.id, startsAt: { lt: end }, endsAt: { gt: start }, coveredBy: null, ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}) },
         select: { id: true, membershipId: true, startsAt: true, endsAt: true },
       })
     : [];
@@ -561,6 +565,7 @@ export async function loadShiftIssues(
         weeklyLimitMinutes: weekly,
         availability,
         rules: lim?.rules ?? rules,
+        workDay,
         otherStations: stationId && !lim?.stationIds.value.includes(stationId) ? (lim?.stationIds.value ?? []).flatMap((id) => stationNames.get(id) ?? []) : undefined,
         limits: lim
           ? {

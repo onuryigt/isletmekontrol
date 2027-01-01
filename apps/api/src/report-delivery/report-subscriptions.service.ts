@@ -77,6 +77,7 @@ import { accountLanguage, recipientLanguage, requestLanguage } from '../i18n/lan
 import { t, translateText, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { emailText, PANEL_USERS } from '../members/login-type';
+import { memberAccesses } from '../notifications/recipients';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const MAX_RECIPIENTS = 30;
@@ -142,7 +143,7 @@ const SELECTABLE_SELECT = {
   id: true,
   userId: true,
   user: { select: { fullName: true, email: true } },
-  role: { select: { name: true, isOwner: true, permissions: { where: { permission: { in: ['SALES_VIEW', 'STOCK_VIEW'] } }, select: { permission: true, scope: true } } } },
+  role: { select: { name: true } },
   units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true } } } },
 } satisfies Prisma.MembershipSelect;
 type SelectableMember = Prisma.MembershipGetPayload<{ select: typeof SELECTABLE_SELECT }>;
@@ -264,13 +265,14 @@ export class ReportSubscriptionsService {
   async recipientOptions(access: Access) {
     return this.db.run(access, async (tx) => {
       const { visible, saved } = await this.selectable(tx, access);
+      const accesses = new Map((await memberAccesses(tx, access.accountId)).map((a) => [a.membershipId, a]));
       const option = (m: SelectableMember, savedOnly: boolean) => ({
         id: m.id,
         name: m.user.fullName,
         email: emailText(m.user.email),
         role: savedOnly ? '' : m.role.name,
-        canSeeSales: m.role.isOwner || m.role.permissions.some((p) => p.permission === 'SALES_VIEW'),
-        canSeeStock: m.role.isOwner || m.role.permissions.some((p) => p.permission === 'STOCK_VIEW'),
+        canSeeSales: !!accesses.get(m.id)?.has('SALES_VIEW'),
+        canSeeStock: !!accesses.get(m.id)?.has('STOCK_VIEW'),
         savedOnly,
       });
       return [...visible.map((m) => option(m, false)), ...saved.map((m) => option(m, true))];
