@@ -1166,6 +1166,8 @@ describe('ana kasa: kilit ekranı, anahtar dönemi, sözleşme', () => {
       { type: 'SET_INFO', guestCount: 4 },
       { type: 'SET_INFO', typeName: 'Üye' },
       { type: 'SET_INFO', typeName: null },
+      { type: 'SET_INFO', boardingPass: { flight: 'AC834', from: 'YUL', to: 'FRA', date: '2026-11-22', seat: '1A' } },
+      { type: 'SET_INFO', boardingPass: null },
       { type: 'SET_STAGE', stage: 'BILL' },
       { type: 'DISCARD' },
       { type: 'SEND', lineIds: [L], holdCourses: false },
@@ -1180,6 +1182,9 @@ describe('ana kasa: kilit ekranı, anahtar dönemi, sözleşme', () => {
       const r = parseCommandRequest(req);
       expect(r.ok, `${cmd.type}: ${JSON.stringify(r)}`).toBe(true);
     }
+    // Uçuş kaydında başka alan (ör. yolcu adı) geçmez.
+    const named = { v: 1, app: 'test', requestId: uuid(), entry: hubEntryOf(entry({ ticketId: '11111111-1111-4111-8111-111111111111', cmd: { type: 'SET_INFO', boardingPass: { flight: 'AC834', name: 'X' } } as never })) };
+    expect(parseCommandRequest(named).ok).toBe(false);
     // SEND.localPrinted: yalnız mutfak işareti biçimi geçer.
     const okMarks = { v: 1, app: 'test', requestId: uuid(), entry: hubEntryOf(entry({ ticketId: '11111111-1111-4111-8111-111111111111', cmd: { type: 'SEND', holdCourses: false, localPrinted: ['11111111-1111-4111-8111-111111111111:KITCHEN:1000'] } })) };
     expect(parseCommandRequest(okMarks).ok).toBe(true);

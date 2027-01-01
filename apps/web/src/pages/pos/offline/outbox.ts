@@ -65,6 +65,8 @@ export interface OutboxEntry {
   discountRule?: import('./moneyOps').DiscountRule;
   /** Kesintide seçilen garsonun adı. Yalnız gösterim için; sunucuya gitmez. */
   waiterName?: string;
+  /** Fiyatın gösterildiği satış paketinin anı (sunucu saati). Yalnız kesintideki eklemede sunucuya gider; ana kasaya gitmez. */
+  pricedAt?: string;
   membershipId: string;
   staffName: string;
   /** Cihaz saati (ISO). */

@@ -762,6 +762,8 @@ export interface SalePackage {
   centerCurrencies?: { terminal: string[]; areas: { areaId: string; codes: string[] }[] };
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];
+  /** Paketin okunduğu an (sunucu saati). Kesintide eklenen ürün bu anın fiyatıyla yazılır. Eski sunucuda yoktur. */
+  pricedAt?: string;
   version: string;
   terminal: TerminalInfo;
   categories: SaleCategory[];
@@ -1034,6 +1036,7 @@ export interface Ticket {
   centerRules?: CenterRules;
   hubTypeUnknown?: true;
   typeName?: string | null;
+  boardingPass?: import('./boardingPass').BoardingPass | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
@@ -1194,7 +1197,7 @@ export type TicketCommand =
   | ({ type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number } & PayFields & ReasonFields & Approval)
   | { type: 'DISCARD' }
   // ---- POS-3 ----
-  | { type: 'SET_INFO'; guests?: GuestMix; typeName?: string | null; guestCount?: number | null; customerName?: string | null }
+  | { type: 'SET_INFO'; boardingPass?: import('./boardingPass').BoardingPass | null; guests?: GuestMix; typeName?: string | null; guestCount?: number | null; customerName?: string | null }
   | { type: 'SET_WAITER' | 'SET_WAITER_HANDOVER'; membershipId: string }
   | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' }
   // ---- POS-4 (bkz. lib/posTicketOps.ts) ----

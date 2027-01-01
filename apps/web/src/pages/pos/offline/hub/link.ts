@@ -939,7 +939,7 @@ export class HubLink {
       payments: [...(t.payments ?? []), ...prior],
       id: t.id, number: t.number ?? 0, tempNumber: t.tempNumber ?? null, orderType: t.orderType ?? (t.tableId ? 'DINE_IN' : 'QUICK'),
       tableId: t.tableId ?? null, tableName: t.tableName ?? null, areaName: t.areaName ?? null, guestCount: t.guestCount ?? null,
-      waiterName: t.waiterName ?? null, customerName: t.customerName ?? null, ticketNote: t.ticketNote ?? null,
+      waiterName: t.waiterName ?? null, customerName: t.customerName ?? null, ticketNote: t.ticketNote ?? null, boardingPass: t.boardingPass ?? null,
       openedAt: t.openedAt ?? new Date(this.now()).toISOString(), total: view.ticket.total,
       subtotal: view.ticket.subtotal, treatTotal: view.ticket.treatTotal, serviceChargeTotal: view.ticket.serviceCharge?.amount,
       discount: view.ticket.discount, discountTotal: view.ticket.discountTotal, promoTotal: view.ticket.promoTotal,

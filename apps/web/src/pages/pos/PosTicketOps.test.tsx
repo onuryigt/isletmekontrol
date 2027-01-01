@@ -16,6 +16,7 @@ import type { TerminalOps } from '../../lib/posTicketOps';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
+import { scanBarcode } from '../../test/scanBarcode';
 import { makeTheme } from '../../theme';
 import { PosScreen } from './PosScreenPage';
 
@@ -281,6 +282,7 @@ function opsServer(
       case 'SET_INFO':
         if (b.guests) next.guests = b.guests;
         if (b.guestCount !== undefined) next.guestCount = b.guestCount;
+        if (b.boardingPass !== undefined) next.boardingPass = b.boardingPass;
         next.needsGuestCount = false;
         break;
       case 'ADD_ITEM': {
@@ -462,6 +464,75 @@ describe('adisyon işlemleri (POS-4)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
     expect(await screen.findByRole('dialog', { name: asks ? 'Sipariş türü' : 'Nakit ile ödeme' })).toBeVisible();
+  });
+
+  it('biniş kartı zorunluysa ödeme önce kartı ister; okutulan kart yolcu adı olmadan adisyona yazılır', async () => {
+    const srv = opsServer({ cfg: cfgOf({ boardingPass: 'REQUIRED' }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F7}');
+    const dlg = within(await screen.findByRole('dialog', { name: 'Biniş kartı' }));
+    await userEvent.type(dlg.getByRole('textbox'), 'merhaba{Enter}');
+    expect(dlg.getByText(/Uçuş okunamadı/)).toBeVisible();
+    fireEvent.change(dlg.getByRole('textbox'), { target: { value: 'M1DESMARAIS/LUC       EABC123 YULFRAAC 0834 326J001A0025 100' } });
+    await userEvent.click(dlg.getByRole('button', { name: 'Kaydet' }));
+    expect(await screen.findByRole('button', { name: 'AC834 · YUL-FRA · 1A' })).toBeVisible();
+    const sent = srv.cmds.find(c => c.body.type === 'SET_INFO')!.body;
+    expect(sent.boardingPass).toMatchObject({ flight: 'AC834', from: 'YUL', to: 'FRA', seat: '1A' });
+    expect(JSON.stringify(sent)).not.toContain('DESMARAIS');
+    await userEvent.keyboard('{F7}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Biniş kartı' })).toBeNull());
+    expect(await screen.findByRole('dialog', { name: /Ödeme/ })).toBeVisible();
+  });
+
+  const CARD = 'M1DESMARAIS/LUC-MAX   EABC123 YULFRAAC 0834 326J12XA0025 100';
+  const lineQty = (srv: ReturnType<typeof opsServer>) => srv.cmds.filter(c => c.body.type !== 'SET_INFO' && c.body.type !== 'SET_STAGE').map(c => c.body);
+
+  it('okutulan biniş kartı uçuşu yazar; karttaki rakam, X ve - adedi değiştirmez, çarpan bırakmaz', async () => {
+    const srv = opsServer({ cfg: cfgOf({ boardingPass: 'OPTIONAL' }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await openLineTools('Çay');
+    await act(async () => scanBarcode(CARD));
+    expect(await screen.findByRole('button', { name: /^AC834 · YUL-FRA/ })).toBeVisible();
+    expect(lineQty(srv)).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(lineQty(srv)).toHaveLength(1));
+    expect(lineQty(srv)[0]).toMatchObject({ type: 'ADD_ITEM' });
+    expect(lineQty(srv)[0]).not.toHaveProperty('quantity');
+  });
+
+  it('kart penceresi açıkken okutulan kart, odak alanda değilken de alınır', async () => {
+    const srv = opsServer({ cfg: cfgOf({ boardingPass: 'REQUIRED' }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F7}');
+    const dlg = await screen.findByRole('dialog', { name: 'Biniş kartı' });
+    within(dlg).getByRole('button', { name: 'Vazgeç' }).focus();
+    await act(async () => scanBarcode(CARD));
+    expect(await screen.findByRole('button', { name: /^AC834 · YUL-FRA/ })).toBeVisible();
+  });
+
+  it.each([['ayar kapalıyken', 'OFF', CARD, /ürün olarak eklenmez/], ['uçuşu boş kartta', 'OPTIONAL', CARD.replace('YULFRAAC 0834', '             '), /Uçuş okunamadı/]] as const)(
+    '%s okutulan biniş kartı hiçbir yere gönderilmez', async (_ad, boardingPass, code, text) => {
+      const srv = opsServer({ cfg: cfgOf({ boardingPass }) });
+      const api = renderPos(srv.routes);
+      await openTable1(api);
+      await act(async () => scanBarcode(code));
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(srv.cmds.map(c => c.body.type)).not.toContain('ADD_ITEM');
+    });
+
+  it('arama kutusuna okutulan biniş kartı aranmaz; uçuş yazılır, yolcunun adı ekranda kalmaz', async () => {
+    const srv = opsServer({ cfg: cfgOf({ boardingPass: 'OPTIONAL' }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    const box = screen.getByLabelText('Ürün ara');
+    fireEvent.change(box, { target: { value: CARD } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(await screen.findByRole('button', { name: /^AC834 · YUL-FRA/ })).toBeVisible();
+    expect(box).toHaveValue('');
+    expect(screen.queryByText(/DESMARAIS/)).toBeNull();
   });
 
   it('bağlantı düğmesi seçildiği indirim ve ödeme ekranında çıkar', async () => {

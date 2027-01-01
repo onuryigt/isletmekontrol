@@ -311,6 +311,7 @@ export function useTicket(
   const run = useCallback(
     async (input: TicketCommand): Promise<Ticket> => {
       ensureNotPrinting();
+      const shownAt = catalogRef.current?.menu.pricedAt;
       // Seçim penceresi açıldıktan sonra da satış bölümü değişebilir.
       if (input.type === 'ADD_ITEM' && input.menuItemId) {
         const item = itemsRef.current.get(input.menuItemId);
@@ -455,6 +456,7 @@ export function useTicket(
       tid = rt.engine.ticketAlias(tid);
       const line = lineId ? optimisticNow().lines.find((l) => l.id === lineId) : undefined;
       const { outcome } = await submit({
+        ...(shownAt && (cmd.type === 'ADD_ITEM' || cmd.type === 'UPDATE_LINE') ? { pricedAt: shownAt } : {}),
         opId: newOpId(),
         terminalId: rt.terminalId,
         ticketId: tid,

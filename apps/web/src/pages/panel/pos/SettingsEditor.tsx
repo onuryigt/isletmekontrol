@@ -14,7 +14,7 @@ import { Fragment, useId, useState } from 'react';
 import { StatusBadge } from '../../../components/ui';
 import type { usePosFloorPlan } from '../../../lib/posPanel';
 import { useDs } from '../../../design/ds';
-import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, isBusinessChoiceKey, LAYOUT_LABEL, MOBILE_TIP_KEYS, MOBILE_TIP_KIND_LABEL, TOP_UP_KEYS, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
+import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, BOARDING_PASS_LABEL, DEFAULT_PAYMENT_AMOUNT_LABEL, isBusinessChoiceKey, LAYOUT_LABEL, MOBILE_TIP_KEYS, MOBILE_TIP_KIND_LABEL, TOP_UP_KEYS, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
 import { COLOR_BASE_LABEL, PRINT_LINKS, STALE_CHOICES, staleText } from '../../../lib/posFloor';
 import { canSell, POS_LANGUAGES, type TerminalRole } from '../../../lib/posFloor';
 import { languageNames } from '../../pos/terminalLanguage';
@@ -104,7 +104,7 @@ export function SettingsEditor({
     if (key === 'kdsShowWaiter' || key === 'kdsShowChannel' || key === 'kdsShowStation') {
       return known?.has(key) && (parent === 'default' || (terminalRole ?? profileRole) === 'KDS');
     }
-    if (key === 'guestMix') return known?.has(key);
+    if (key === 'guestMix' || key === 'boardingPass') return known?.has(key);
     if (key === 'startAreaId') return !!plan && known?.has(key);
     if (key === 'ticketNumberStart') return parent === 'default' && !!numberDraft && known?.has(key);
     if (key === 'orderTypes' || key === 'orderTypeRequired') {
@@ -207,6 +207,8 @@ export function SettingsEditor({
           {(['OFF', 'ADULTS', 'CHILD'] as const).map(mode =>
             <MenuItem key={mode} value={mode}>{valueText(k, mode)}</MenuItem>)}
         </TextField>;
+      case 'boardingPass':
+        return <EnumField label={label} value={value(k) as PosSettingsValues['boardingPass']} options={BOARDING_PASS_LABEL} disabled={disabled} onChange={(v) => set(k, v)} />;
       case 'startPage':
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':

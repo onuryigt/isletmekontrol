@@ -638,6 +638,15 @@ export class GuestMixDto {
   @IsOptional() @IsInt() @Min(0) @Max(333) children?: number;
 }
 
+/** Biniş kartından okunan ya da elle yazılan uçuş. Yolcunun adı ve rezervasyon kodu alınmaz. */
+export class BoardingPassDto {
+  @Matches(/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/) flight!: string;
+  @IsOptional() @Matches(/^[A-Z]{3}$/) from?: string;
+  @IsOptional() @Matches(/^[A-Z]{3}$/) to?: string;
+  @IsOptional() @Matches(/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/) date?: string;
+  @IsOptional() @Matches(/^\d{1,3}[A-Z]$/) seat?: string;
+}
+
 export class OpenTicketDto {
   // ---- POS-3: masa ----
   @IsOptional() @IsUUID() tableId?: string;
@@ -808,6 +817,8 @@ export class TicketCommandDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
   /** SET_INFO: işletmenin kendi sipariş türü; boş değer kaldırır. */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 30) typeName?: string | null;
+  /** SET_INFO: uçuş bilgisi; boş değer kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => BoardingPassDto) boardingPass?: BoardingPassDto | null;
   /** SET_INFO: müşteri adı (masada, çoklu adisyonda ayırt edici). */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
   /** SET_WAITER: masanın garsonu. */
@@ -861,6 +872,8 @@ export class TicketCommandDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @Matches(LOCAL_PRINTED, { each: true }) localPrinted?: string[];
   /** Cihaz saatiyle işlem anı (ISO 8601). 5 dk'dan çok ilerideyse sunucu saati yazılır. */
   @IsOptional() @IsDateString({ strict: true }, { message: 'clientAt ISO 8601 tarih-saat olmalı.' }) clientAt?: string;
+  /** `offline: true` ile: gösterilen fiyatın geldiği satış paketinin `pricedAt` değeri (sunucu saati). Dövizli liste o anki kurla yazılır. */
+  @IsOptional() @IsDateString({ strict: true }, { message: 'pricedAt ISO 8601 tarih-saat olmalı.' }) pricedAt?: string;
   // ---- POS-5: ödeme, bölme, iade ----
   /** PAY: ödeme biçimi (verilmezse `amount` varsa AMOUNT, yoksa FULL). ITEMS'ta kalemler `lines` ile gelir. */
   @IsOptional() @IsIn(PAY_MODES) mode?: PayMode;
