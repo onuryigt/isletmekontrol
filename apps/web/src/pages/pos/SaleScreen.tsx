@@ -193,7 +193,6 @@ export function SaleScreen({
     !verifiedMenu && rt.policy.enabled && canReviewPrices(pkgError, off.offline));
   const baseMenu = verifiedMenu ?? legacy.pkg;
   const areaId = useMemo(() => tableArea(floor, place.tableId), [floor, place.tableId]);
-  const rules = ticketRules(baseMenu, settings, areaId);
   const unknownArea = tablePrices && !!baseMenu?.areaPrices?.length && !areaId;
   const unknownTypePrice = unknownHubType && !!baseMenu?.typePrices?.length;
   const pkg = useMemo(() => {
@@ -276,6 +275,7 @@ export function SaleScreen({
     return allMethods.filter(m => !closed.has(m.id));
   }, [allMethods, restricted, waitingForAccess]);
   const view = ticket.view;
+  const rules = ticketRules(baseMenu, settings, areaId, view?.centerRules);
   const lines = view?.lines ?? NO_LINES;
 
   // POS-10a: sayfa yenilenince (ya da kesikken yeniden açılınca) yarım kalan hızlı satış adisyonu geri gelir.

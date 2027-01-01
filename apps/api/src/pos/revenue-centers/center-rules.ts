@@ -22,11 +22,15 @@ export function rulesOf(value: Prisma.JsonValue | object | undefined): CenterRul
   return Object.fromEntries(CENTER_RULE_KEYS.flatMap((k) => (typeof row[k] === 'boolean' ? [[k, row[k]]] : [])));
 }
 
+/** Merkezin kuralları; merkez yoksa ya da arşivdeyse boş. */
+export async function rulesOfCenter(tx: Tx, centerId: string | null | undefined): Promise<CenterRules> {
+  if (!centerId) return {};
+  return rulesOf((await tx.posRevenueCenter.findFirst({ where: { id: centerId, archivedAt: null }, select: { ticketRules: true } }))?.ticketRules);
+}
+
 /** Kasanın ayarı, adisyonun merkezindeki kurallarla. */
 export async function withCenterRules<T extends Record<CenterRule, boolean>>(tx: Tx, centerId: string | null | undefined, settings: T): Promise<T> {
-  if (!centerId) return settings;
-  const center = await tx.posRevenueCenter.findFirst({ where: { id: centerId, archivedAt: null }, select: { ticketRules: true } });
-  return { ...settings, ...rulesOf(center?.ticketRules) };
+  return centerId ? { ...settings, ...(await rulesOfCenter(tx, centerId)) } : settings;
 }
 
 /** Açılacak adisyonun merkezi: masanın bölümününki, yoksa cihazınki (veritabanı da böyle yazar). */

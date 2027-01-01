@@ -61,7 +61,7 @@ import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
 import { assertCenterSells } from './revenue-centers/center-menu';
-import { openingCenter, withCenterRules } from './revenue-centers/center-rules';
+import { type CenterRules, openingCenter, rulesOfCenter, withCenterRules } from './revenue-centers/center-rules';
 import { applyCenterTaxes } from './revenue-centers/center-taxes';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, LooseRefundDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
@@ -124,7 +124,7 @@ export const TICKET_INCLUDE = {
   events: { where: { clientOpId: { not: null }, type: { not: PAYMENT_ABANDONED } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string; requiresPackageMember?: boolean };
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string; requiresPackageMember?: boolean; centerRules?: CenterRules };
 
 /**
  * Kapanmış adisyonlara satış kaydındaki para birimini ekler: işletmenin birimi
@@ -258,6 +258,8 @@ export function ticketView(t: TicketRow) {
     version: t.version,
     orderType: t.orderType,
     orderTypeExempt: orderTypeExempt(t),
+    /** Açık adisyonun kendi merkezindeki kurallar; adisyon başka kasada açılmış olabilir. */
+    ...(t.centerRules ? { centerRules: t.centerRules } : {}),
     openedAt: t.openedAt,
     openedByName: t.openedByName,
     closedAt: t.closedAt,
@@ -594,6 +596,7 @@ export class PosTicketsService {
     if (t.status === 'OPEN' && await needsPackageMember(tx, t, t.lines.filter((l) => !l.removedAt && !l.parentLineId))) t.requiresPackageMember = true;
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
     await withSaleCurrency(tx, [t]);
+    if (t.status === 'OPEN') t.centerRules = await rulesOfCenter(tx, t.revenueCenterId);
     return t;
   }
 
@@ -780,7 +783,7 @@ export class PosTicketsService {
         throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: publicTickets(ctx, open) });
       }
       const rules = await withCenterRules(tx, await openingCenter(tx, row.area.revenueCenterId, ctx.terminalId), cfg.settings);
-      if (rules.guestCountRequired && !dto.guestCount && !dto.guests) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısını girin.'));
+      if (!(dto.offline && cfg.offline?.enabled) && rules.guestCountRequired && !dto.guestCount && !dto.guests) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısını girin.'));
       table = row;
     } else if (!cfg.settings.quickSales) {
       throw bad('POS_QUICK_SALES_OFF', tmsg('Bu terminalde hızlı satış kapalı; masa seçin.'));

@@ -475,9 +475,14 @@ describe('adisyon işlemleri (POS-4)', () => {
     const dlg = within(await screen.findByRole('dialog', { name: 'Çay: indirim' }));
     expect(dlg.getByRole('link', { name: 'Kampanya sitesi' })).toHaveAttribute('href', 'https://kampanya.example/41');
     expect(dlg.queryByRole('link', { name: 'Hesap ayırıcı' })).toBeNull();
+    // Düğmedeyken Enter bağlantıyı açar; indirim ya da ödeme başlatmaz.
+    expect(fireEvent.keyDown(dlg.getByRole('link', { name: 'Kampanya sitesi' }), { key: 'Enter' })).toBe(true);
     await userEvent.click(dlg.getByRole('button', { name: /Vazgeç/ }));
     await userEvent.keyboard('{F7}');
-    expect(await screen.findByRole('link', { name: 'Hesap ayırıcı' })).toHaveAttribute('href', 'https://kampanya.example/41');
+    const pay = await screen.findByRole('link', { name: 'Hesap ayırıcı' });
+    expect(pay).toHaveAttribute('href', 'https://kampanya.example/41');
+    expect(fireEvent.keyDown(pay, { key: 'Enter' })).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull();
   });
 
   it('açık masalar şeridinden diğer adisyona geçerken güncel fişi yükler', async () => {

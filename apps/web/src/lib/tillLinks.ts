@@ -24,14 +24,14 @@ export function tillLinksProblem(links: TillLink[] = []): string | null {
   return null;
 }
 
-type LinkTicket = { id: string; number: number | string; tableName?: string | null; total: number; paidTotal: number; pendingTotal?: number };
+type LinkTicket = { id: string; number: number | string; tableName?: string | null; total: number; paidTotal: number; pendingTotal?: number; status?: string };
 
-/** Yer tutucuları adisyonun bilgisiyle doldurur; `{tutar}` kalan tutardır (125.50). */
+/** Yer tutucuları adisyonun bilgisiyle doldurur; `{tutar}` kalan tutardır (125.50); kapanmış ve iptal edilmiş adisyonda 0.00. */
 export function fillLink(url: string, ticket: LinkTicket): string {
   const value: Record<string, string> = {
     adisyon: String(ticket.number),
     masa: ticket.tableName ?? '',
-    tutar: (Math.max(0, ticket.total - ticket.paidTotal - (ticket.pendingTotal ?? 0)) / 100).toFixed(2),
+    tutar: ((ticket.status === 'CANCELLED' ? 0 : Math.max(0, ticket.total - ticket.paidTotal - (ticket.pendingTotal ?? 0))) / 100).toFixed(2),
     kimlik: ticket.id,
   };
   return url.replace(TAGS, (_all, tag: string) => encodeURIComponent(value[tag]));

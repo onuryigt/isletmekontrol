@@ -52,3 +52,8 @@ it('düğme yalnız seçildiği ekranda, seçilen renk ve boyla görünür', () 
     expect(screen.queryByRole('group')).toBeNull();
   }
 });
+
+it('iptal edilmiş adisyonda kalan tutar sıfırdır', () => {
+  render(<TillLinksContext.Provider value={[{ name: 'Site', url: 'https://x.example/{tutar}', screens: ['CLOSED'] }]}><TillLinkRow screen="CLOSED" ticket={{ ...ticket, status: 'CANCELLED' }} /></TillLinksContext.Provider>);
+  expect(screen.getByRole('link', { name: 'Site' })).toHaveAttribute('href', 'https://x.example/0.00');
+});

@@ -76,6 +76,17 @@ describe('Gelir merkezinin adisyon kuralları', () => {
     await settings({});
   });
 
+  it('merkezin kasasında açılan satış başka kasada da kendi kuralıyla gelir', async () => {
+    const at = async (id: string | null) => env.db.query('UPDATE pos_terminals SET revenue_center_id = $1 WHERE branch_id = $2', [id, s.A.branchId]);
+    await at(garden);
+    const { ticket } = (await s.M().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body;
+    await at(null);
+    expect((await pack()).centerRules.terminal).toEqual({});
+    expect((await s.M().get(`/pos/tickets/${ticket.id}`).expect(200)).body.centerRules).toEqual({ closeTableOnPay: false, orderTypeRequired: true });
+    const own = (await s.M().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    expect(own.centerRules).toEqual({});
+  });
+
   it('kasa paketi bölümün kurallarını verir; bilinmeyen kural ve yanlış değer reddedilir', async () => {
     expect((await pack()).centerRules).toEqual({ terminal: {}, areas: [{ areaId: area, rules: { closeTableOnPay: false, orderTypeRequired: true } }] });
     await rules({ multiTicket: true }, 400);
