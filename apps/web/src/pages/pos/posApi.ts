@@ -327,6 +327,8 @@ export type PosApi = ReturnType<typeof createPosApi>;
 
 export interface OpenOptions {
   tableId?: string;
+  /** Masa planda boştu; o arada dolduysa ikinci adisyon açılmaz. */
+  expectEmpty?: true;
   guestCount?: number; guests?: import('../../lib/pos').GuestMix;
   customerName?: string;
 }

@@ -155,6 +155,10 @@ describe('POS-3 salon ve masalar', () => {
     expect(occ.body).toMatchObject({ code: 'TABLE_OCCUPIED', tickets: [{ id: t.id, number: t.number }] });
 
     await putSettings({ multiTicket: true });
+    // Planda boş görünen masa o arada dolduysa ikinci adisyon yanlışlıkla açılmaz; bilerek açılan açılır.
+    const stale = await openAt(L(), m1, { expectEmpty: true }).expect(409);
+    expect(stale.body).toMatchObject({ code: 'TABLE_OCCUPIED', tickets: [{ id: t.id, number: t.number }] });
+    expect((await floorTable(m1)).tickets).toHaveLength(1);
     const second = (await openAt(L(), m1).expect(200)).body.ticket;
     expect(second).toMatchObject({ tableId: m1, waiterName: 'Selin Sorumlu' });
     expect((await floorTable(m1)).tickets.map((x: any) => x.id)).toEqual([t.id, second.id]);
