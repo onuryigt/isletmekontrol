@@ -625,6 +625,7 @@ const sozluk: Record<string, string> = {
   "En çok 12 sipariş türü tanımlanabilir.": "يمكن تعريف 12 نوع طلب كحد أقصى.",
   "Sipariş türünün adı 1 ile 30 karakter arasında olmalı.": "يجب أن يتكون اسم نوع الطلب من 1 إلى 30 حرفًا.",
   "Aynı sipariş türü iki kez yazılmış.": "تم إدخال نوع الطلب نفسه مرتين.",
+  "Ödemeden önce biniş kartını okutun ya da uçuş numarasını yazın.": "امسح بطاقة الصعود أو أدخل رقم الرحلة قبل الدفع.",
   "Ödemeden önce sipariş türünü seçin.": "اختر نوع الطلب قبل استلام الدفع.",
   "Bu sipariş türü listede yok; ekranı yenileyip yeniden seçin.": "نوع الطلب هذا غير موجود في القائمة؛ حدّث الشاشة واختر مرة أخرى.",
   "Mod": "الوضع",

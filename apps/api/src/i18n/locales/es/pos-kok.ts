@@ -622,6 +622,7 @@ const sozluk: Record<string, string> = {
   "En çok 12 sipariş türü tanımlanabilir.": "Puede definir como máximo 12 tipos de pedido.",
   "Sipariş türünün adı 1 ile 30 karakter arasında olmalı.": "El nombre del tipo de pedido debe tener entre 1 y 30 caracteres.",
   "Aynı sipariş türü iki kez yazılmış.": "El mismo tipo de pedido se ha escrito dos veces.",
+  "Ödemeden önce biniş kartını okutun ya da uçuş numarasını yazın.": "Escanee la tarjeta de embarque o escriba el número de vuelo antes de cobrar.",
   "Ödemeden önce sipariş türünü seçin.": "Elija el tipo de pedido antes de cobrar.",
   "Bu sipariş türü listede yok; ekranı yenileyip yeniden seçin.": "Este tipo de pedido no está en la lista; actualice la pantalla y elija de nuevo.",
   "Mod": "Modo",

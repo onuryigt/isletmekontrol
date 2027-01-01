@@ -104,7 +104,7 @@ export function SettingsEditor({
     if (key === 'kdsShowWaiter' || key === 'kdsShowChannel' || key === 'kdsShowStation') {
       return known?.has(key) && (parent === 'default' || (terminalRole ?? profileRole) === 'KDS');
     }
-    if (key === 'guestMix') return known?.has(key);
+    if (key === 'guestMix' || key === 'boardingPass') return known?.has(key);
     if (key === 'startAreaId') return !!plan && known?.has(key);
     if (key === 'ticketNumberStart') return parent === 'default' && !!numberDraft && known?.has(key);
     if (key === 'orderTypes' || key === 'orderTypeRequired') {
@@ -207,6 +207,8 @@ export function SettingsEditor({
           {(['OFF', 'ADULTS', 'CHILD'] as const).map(mode =>
             <MenuItem key={mode} value={mode}>{valueText(k, mode)}</MenuItem>)}
         </TextField>;
+      case 'boardingPass':
+        return <EnumField label={label} value={value(k) as PosSettingsValues['boardingPass']} options={BOARDING_PASS_LABEL} disabled={disabled} onChange={(v) => set(k, v)} />;
       case 'startPage':
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':

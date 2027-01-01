@@ -34,7 +34,7 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 // Yalnızca isim verilmişse ayrıca SET_INFO göndermek, kesintide isimsiz adisyon bırakabilir.
 export function openingName(cmd: TicketCommand) {
   return cmd.type === 'SET_INFO' && cmd.guestCount === undefined && cmd.guests === undefined &&
-    cmd.typeName === undefined ? cmd.customerName?.trim() || undefined : undefined;
+    cmd.typeName === undefined && cmd.boardingPass === undefined ? cmd.customerName?.trim() || undefined : undefined;
 }
 
 const recoveredNameWarning = 'Önceki isimli adisyon geri yüklendi. İşlem eklenmedi. Adisyonu kontrol edin.';

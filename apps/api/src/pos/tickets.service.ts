@@ -284,6 +284,7 @@ export function ticketView(t: TicketRow) {
     guests: guestMixOf(t.guestMix),
     customerName: t.customerName,
     typeName: t.typeName,
+    boardingPass: t.boardingPass,
     waiterMembershipId: t.waiterMembershipId,
     waiterName: t.waiterName,
     ownerMembershipId: ticketOwner(t),
@@ -2164,6 +2165,9 @@ export class PosTicketsService {
     if (dto.type === 'PAY' && ctx.terminalId && !dto.offline && !t.typeName && !orderTypeExempt(t) && cfg.settings.orderTypeRequired && cfg.settings.orderTypes.length) {
       throw bad('POS_ORDER_TYPE_REQUIRED', tmsg('Ödemeden önce sipariş türünü seçin.'));
     }
+    if (dto.type === 'PAY' && ctx.terminalId && !dto.offline && !t.boardingPass && !orderTypeExempt(t) && cfg.settings.boardingPass === 'REQUIRED') {
+      throw bad('POS_BOARDING_PASS_REQUIRED', tmsg('Ödemeden önce biniş kartını okutun ya da uçuş numarasını yazın.'));
+    }
     if (POS5_COMMANDS.has(dto.type)) {
       // Hak, sadakat ve kasa kayıtlarından önce kilitlenir; ters sıra iki ödemeyi birbirine kilitlerdi.
       if (settles && !holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
@@ -2347,7 +2351,7 @@ export class PosTicketsService {
       }
       // ---- POS-3 ----
       case 'SET_INFO': {
-        const from = { guestCount: t.guestCount, customerName: t.customerName, ...(dto.typeName !== undefined ? { typeName: t.typeName } : {}) };
+        const from = { guestCount: t.guestCount, customerName: t.customerName, ...(dto.typeName !== undefined ? { typeName: t.typeName } : {}), ...(dto.boardingPass !== undefined ? { boardingPass: t.boardingPass } : {}) };
         if (dto.guests) {
           const guests = readGuests(dto.guests, dto.guestCount);
           Object.assign(ticketData, { guestCount: guests.count, guestMix: { ...guests.mix } });
@@ -2363,8 +2367,9 @@ export class PosTicketsService {
           ticketData.customerName = name;
         }
         if (dto.typeName !== undefined) ticketData.typeName = orderTypeName(dto, cfg.settings.orderTypes);
-        if (dto.guestCount === undefined && !dto.guests && dto.customerName === undefined && dto.typeName === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
-        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName, ...(dto.guests ? { guests: { ...dto.guests } } : {}), ...(dto.typeName !== undefined ? { typeName: ticketData.typeName } : {}) } };
+        if (dto.boardingPass !== undefined) ticketData.boardingPass = dto.boardingPass ? { ...dto.boardingPass } : Prisma.DbNull;
+        if (dto.guestCount === undefined && !dto.guests && dto.customerName === undefined && dto.typeName === undefined && dto.boardingPass === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
+        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName, ...(dto.guests ? { guests: { ...dto.guests } } : {}), ...(dto.typeName !== undefined ? { typeName: ticketData.typeName } : {}), ...(dto.boardingPass !== undefined ? { boardingPass: dto.boardingPass && { ...dto.boardingPass } } : {}) } };
         break;
       }
       case 'SET_WAITER_HANDOVER':

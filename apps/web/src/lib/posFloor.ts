@@ -68,6 +68,7 @@ export interface PosSettingsValues {
   afterOrder: 'PIN' | 'TABLES' | 'STAY';
   autoLockSec: number;
   guestMix: 'OFF' | 'ADULTS' | 'CHILD';
+  boardingPass: 'OFF' | 'OPTIONAL' | 'REQUIRED';
   askGuestCount: boolean;
   guestCountRequired: boolean;
   askCustomerName: boolean;
@@ -181,6 +182,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   afterOrder: 'TABLES',
   autoLockSec: 300,
   guestMix: 'OFF',
+  boardingPass: 'OFF',
   askGuestCount: true,
   guestCountRequired: false,
   askCustomerName: false,
@@ -257,6 +259,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'startAreaId', label: tx('Açılış bölümü'), group: tx('Masa') },
   { key: 'afterOrder', label: tx('Masada "Kaydet" sonrası'), group: tx('Akış') },
   { key: 'autoLockSec', label: tx('Hareketsizlikte PIN ekranına dön'), group: tx('Akış') },
+  { key: 'boardingPass', label: tx('Biniş kartı'), hint: tx('Havalimanındaki satışta biniş kartı okutulur ya da uçuş numarası yazılır. Yolcunun adı kaydedilmez.'), group: tx('Akış') },
   { key: 'askGuestCount', label: tx('Masa açılışında kişi sayısı sor'), group: tx('Masa') },
   { key: 'guestMix', label: tx('Kişi sayısı'), group: tx('Masa') },
   { key: 'guestCountRequired', label: tx('Kişi sayısı zorunlu'), group: tx('Masa') },

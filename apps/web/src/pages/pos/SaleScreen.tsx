@@ -98,6 +98,9 @@ import { applyOptimistic, isOpenQuickSale, sameChoices, type ViewLine } from './
 import { usePosBarHeight } from './usePosBarHeight';
 import { ambiguousMultiplier, quantityText } from '../../lib/posCatalog';
 import { isEditableTarget, useBarcode } from './useBarcode';
+import { type BoardingPass, flightText, readBoardingPass } from '../../lib/boardingPass';
+import { BoardingPassDialog } from './BoardingPassDialog';
+import FlightTakeoffOutlinedIcon from '@mui/icons-material/FlightTakeoffOutlined';
 import { SaleCamera } from './SaleCamera';
 import { useTicket } from './useTicket';
 import { type BarcodeChoice, BarcodeChoiceDialog, barcodeCandidatesOf } from './BarcodeChoiceDialog';
@@ -1414,6 +1417,12 @@ export function SaleScreen({
     if (orderTypes.length && !typeName) setTypePromptId(activeId);
     else setNotice({ severity: 'warning', text: tr('Sipariş türü ayarlarını kontrol edin.', 'Check the order type settings.') });
   };
+  // Havalimanı satışı: uçuş yalnız bağlıyken yazılır; kesintide alınan nakit bunu beklemez.
+  const flightOn = (settings.boardingPass ?? 'OFF') !== 'OFF' && !view?.orderTypeExempt;
+  const [flightAsk, setFlightAsk] = useState<{ id: string; legs?: BoardingPass[] } | null>(null);
+  const flightOpen = flightOn && !!flightAsk && flightAsk.id === activeId;
+  const saveFlight = (boardingPass: BoardingPass | null) => send({ type: 'SET_INFO', boardingPass })
+    .then(() => setFlightAsk(null), err => { setFlightAsk(null); fail(err); });
   const directCard = online && !ticket.queued && ticket.server && !ticket.server.localOnly &&
     rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
@@ -1911,7 +1920,7 @@ export function SaleScreen({
     else if (firstCustom) setCustomScope({ context: saleContext, id: activeId });
   }, [customOpen, firstCustom, saleContext, activeId]);
   const [infoOpen, setInfoOpen] = useState(false);
-  const dialogOpen = infoOpen || customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || packageOpen || !!packageCustomer || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = flightOpen || infoOpen || customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || packageOpen || !!packageCustomer || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -1949,9 +1958,17 @@ export function SaleScreen({
     if (opsOn) opsRef.current?.openTicketMenu();
   }, [opsOn]);
   const scanEnabled = !dialogOpen && !!pkg && !readOnly;
-  const scanner = useMarketScan(scan, scanEnabled);
+  // Satış ekranında okutulan biniş kartı ürün aramaya gitmez.
+  const scanAny = useCallback((code: string) => {
+    const legs = flightOn && online && !queueActive && code.length > 50 ? readBoardingPass(code) : [];
+    if (!legs.length) return scan(code);
+    if (!activeId || !lines.length) return setNotice({ severity: 'warning', text: tr('Önce ürün ekleyin, sonra biniş kartını okutun.', 'Add an item before scanning the boarding pass.') });
+    if (legs.length > 1) return setFlightAsk({ id: activeId, legs });
+    void send({ type: 'SET_INFO', boardingPass: legs[0] }).catch(fail);
+  }, [flightOn, online, queueActive, scan, activeId, lines.length, tr, send, fail]);
+  const scanner = useMarketScan(scanAny, scanEnabled);
   // Klavye okuyucusu satırları kendi tamponunda birleştirir.
-  useBarcode(scan, scanEnabled, scanner.market);
+  useBarcode(scanAny, scanEnabled, scanner.market);
   useEffect(() => {
     if (!scanEnabled) return;
     const read = (e: Event) => {
@@ -2064,6 +2081,10 @@ export function SaleScreen({
       requestOrderType();
       return false;
     }
+    if (flightOn && settings.boardingPass === 'REQUIRED' && online && !queueActive && activeId && !view?.boardingPass && lines.length && !readOnly) {
+      setFlightAsk({ id: activeId });
+      return false;
+    }
     if (offlineSplit) return true;
     if (!payHintRef.current) return true;
     if (m && payments.offlineOk(m)) return true;
@@ -2117,6 +2138,12 @@ export function SaleScreen({
   }, [view, readOnly, orderBlocked, multiplier, multDraft, lines, inTicket, opsCtl.isDraft, pendingLines, itemMap, changeQty]);
 
   const typeLabel = tr('Sipariş türü', 'Order type');
+  const flightRow = flightOn && !!view && (
+    <Button variant="outlined" startIcon={<FlightTakeoffOutlinedIcon />} disabled={!online || queueActive || !activeId || !lines.length || readOnly || ticket.busy || sending}
+      onClick={() => activeId && setFlightAsk({ id: activeId })} sx={{ minHeight: 48, mx: { xs: 1.5, lg: 3 }, mb: 1, justifyContent: 'flex-start' }}>
+      {view.boardingPass ? <bdi dir="ltr">{flightText(view.boardingPass)}</bdi> : tr('Biniş kartı', 'Boarding pass')}
+    </Button>
+  );
   const typeSelector = orderTypes.length > 0 && !view?.orderTypeExempt && (<>
     <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mx: { xs: 1.5, lg: 3 }, mb: 1,
       color: ds.ink2, fontSize: 14, '& select': { flex: 1, minWidth: 0, maxWidth: 320, minHeight: 48, px: 1.5,
@@ -2310,7 +2337,7 @@ export function SaleScreen({
         search={
           <CatalogSearch
             onInfo={pkg ? () => setInfoOpen(true) : undefined}
-            camera={<SaleCamera disabled={dialogOpen || !pkg || readOnly} market={scanner.market} onScan={scan} />}
+            camera={<SaleCamera disabled={dialogOpen || !pkg || readOnly} market={scanner.market} onScan={scanAny} />}
             query={query}
             onQuery={setQuery}
             onSearchEnter={searchEnter}
@@ -2897,6 +2924,8 @@ export function SaleScreen({
         onRefund={payAllowed ? (t) => { setDrawer(null); netGate('iade', () => payments.refund(t))(); } : undefined}
         onReopen={payAllowed ? (t) => { setDrawer(null); netGate('yeniden açma', () => payments.reopen(t))(); } : undefined}
       />
+      {flightOpen && <BoardingPassDialog value={view?.boardingPass ?? null} scanned={flightAsk.legs} busy={ticket.busy || sending}
+        onSave={p => void saveFlight(p)} onClose={() => setFlightAsk(null)} />}
       {typePrompt && <Dialog open onClose={() => setTypePromptId(null)} aria-labelledby="pos-order-type-title" fullWidth maxWidth="xs">
         <DialogTitle id="pos-order-type-title">{typeLabel}</DialogTitle>
         <DialogContent sx={{ display: 'grid', gap: 1 }}>

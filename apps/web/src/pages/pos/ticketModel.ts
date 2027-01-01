@@ -348,6 +348,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       }
       base = { ...base, ...(cmd.guests ? { guests: cmd.guests } : cmd.guestCount !== undefined && cmd.guestCount !== base.guestCount ? { guests: null } : {}),
         ...(cmd.guestCount !== undefined ? { guestCount: cmd.guestCount } : {}),
+        ...(cmd.boardingPass !== undefined ? { boardingPass: cmd.boardingPass } : {}),
         ...(cmd.customerName !== undefined ? { customerName: cmd.customerName } : {}) };
       touched = true;
     } else if (cmd.type === 'SET_CUSTOMER') {
