@@ -21,15 +21,15 @@ const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), m = s.
 
 /** Saf hesap. `long`: paketlerinin en az yarısı `long` dakikadan uzun yolda kalan tur sayısı. */
 export function limitAdvice(trips: CourierTrip[]) {
-  const all: { left: number; until: number; roads: number[]; dones: number[]; size: number }[] = [];
+  const all: { until: number; roads: number[]; /** İlk ve son teslim. */ first: number; last: number; size: number }[] = [];
   const open = new Map<string, (typeof all)[number]>();
   for (const t of [...trips].sort((a, b) => +a.left - +b.left)) {
     let g = open.get(t.shiftId);
-    if (!g || +t.left > g.until || g.dones.some((d) => d <= +t.left)) { g = { left: +t.left, until: +t.left + TOGETHER, roads: [], dones: [], size: 0 }; open.set(t.shiftId, g); all.push(g); }
+    if (!g || +t.left > g.until || g.first <= +t.left) { g = { until: +t.left + TOGETHER, roads: [], first: Infinity, last: 0, size: 0 }; open.set(t.shiftId, g); all.push(g); }
     g.size++;
-    if (t.done) { g.dones.push(+t.done); g.roads.push(Math.max(0, +t.done - +t.left) / MIN); }
+    if (t.done) { g.first = Math.min(g.first, +t.done); g.last = Math.max(g.last, +t.done); g.roads.push(Math.max(0, +t.done - +t.left) / MIN); }
   }
-  const tours = all.filter((g) => g.roads.length && !(g.dones.length > 1 && Math.max(...g.dones) - Math.min(...g.dones) < BULK));
+  const tours = all.filter((g) => g.roads.length && !(g.roads.length > 1 && g.last - g.first < BULK));
   const base = { tours: tours.length, skipped: all.length - tours.length };
   if (!tours.length) return { ...base, usual: null, long: null, sizes: [], advice: null };
   // Olağan süre en az paketli turlardan: paketlerin çoğu kalabalık turlardaysa genel ortanca uzun yolu olağan gösterirdi.
