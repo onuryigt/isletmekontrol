@@ -448,6 +448,22 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(srv.cmds.filter(c => c.body.type === 'PAY')).toHaveLength(0);
   });
 
+  it.each([
+    { areaId: 'a1', asks: true },
+    { areaId: 'a2', asks: false },
+  ])('sipariş türü yalnız kuralı açan merkezin masasında ödemeden önce sorulur $areaId', async ({ areaId, asks }) => {
+    const srv = opsServer({ cfg: cfgOf({ orderTypes: ['İçeride'] }) });
+    srv.routes['GET /pos/drawers/status'] = { open: true };
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, paymentMethods: pkg.paymentMethods.map(method => ({ ...method, showChangeCalculator: true, fastPayment: true })),
+      centerRules: { terminal: {}, areas: [{ areaId, rules: { orderTypeRequired: true } }] },
+    } });
+    await openTable1(api);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    expect(await screen.findByRole('dialog', { name: asks ? 'Sipariş türü' : 'Nakit ile ödeme' })).toBeVisible();
+  });
+
   it('açık masalar şeridinden diğer adisyona geçerken güncel fişi yükler', async () => {
     const srv = opsServer({});
     const api = renderPos({ ...srv.routes, 'GET /pos/tickets': () => Object.values(srv.tickets) });

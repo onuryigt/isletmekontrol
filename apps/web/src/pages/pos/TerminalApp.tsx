@@ -37,6 +37,7 @@ import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { ReservationSeat } from './ReservationSeat';
 import { guestMode, type TableInfo } from './guestMix';
+import { ticketRules } from './ticketPrices';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { printRequest } from './printRequest';
@@ -252,7 +253,10 @@ export function TerminalApp({
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
-  const askGuests = settings.askGuestCount || perGuest;
+  const rulesFor = useCallback((areaId?: string) => {
+    const rules = ticketRules(menus.table.pkg, settings, areaId);
+    return { askGuests: rules.askGuestCount || perGuest, guestsRequired: !!rules.guestCountRequired || perGuest, askName: rules.askCustomerName };
+  }, [menus.table.pkg, settings, perGuest]);
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [seating, setSeating] = useState<{ owner: string; table: FloorTable } | null>(null);
@@ -350,7 +354,7 @@ export function TerminalApp({
   }, [linkedTicket, tableSales, openTicket, rt]);
 
   const createTicket = useCallback(
-    async (table: FloorTable, v: TableInfo) => {
+    async (table: FloorTable, v: TableInfo, asked: boolean) => {
       setOpenBusy(true);
       setOpenError(null);
       const opts = { tableId: table.id, ...(v.guests ? { guests: v.guests } : {}), ...(v.guestCount ? { guestCount: v.guestCount } : {}), ...(v.customerName ? { customerName: v.customerName } : {}) };
@@ -386,23 +390,24 @@ export function TerminalApp({
           void floor.refresh();
           return;
         }
-        if (askGuests || settings.askCustomerName) setOpenError(posPhrase(errorText(err), tr));
+        if (asked) setOpenError(posPhrase(errorText(err), tr));
         else setNotice({ severity: 'error', text: posPhrase(errorText(err), tr) });
       } finally {
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal, rt, askGuests, settings.askCustomerName, settings.multiTicket, tr],
+    [api, floor, onFatal, rt, settings.multiTicket, tr],
   );
 
   const startTable = useCallback(
     (table: FloorTable, area: FloorArea) => {
-      if (askGuests || settings.askCustomerName) {
+      const { askGuests, askName } = rulesFor(area.id);
+      if (askGuests || askName) {
         setOpenError(null);
         setOpening({ table, area });
-      } else void createTicket(table, { guestCount: null, customerName: null });
+      } else void createTicket(table, { guestCount: null, customerName: null }, false);
     },
-    [askGuests, settings.askCustomerName, createTicket],
+    [rulesFor, createTicket],
   );
 
   const onTable = useCallback(
@@ -702,14 +707,12 @@ export function TerminalApp({
           mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
           open
           title={`${opening.area.name} · ${opening.table.name}`}
-          askGuests={askGuests}
-          guestsRequired={settings.guestCountRequired || perGuest}
-          askName={settings.askCustomerName}
+          {...rulesFor(opening.area.id)}
           hideSoftKeyboard={settings.hideSoftKeyboard}
           busy={openBusy}
           error={openError}
           onClose={() => setOpening(null)}
-          onSubmit={(v) => void createTicket(opening.table, v)}
+          onSubmit={(v) => void createTicket(opening.table, v, true)}
         />
       )}
       {stockOpen && view.kind === 'floor' && cfg.can?.stockOut && <FloorStockOut api={api} menu={menus.quick} onFatal={onFatal} onClose={() => setStockOpen(false)} />}

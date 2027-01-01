@@ -743,12 +743,18 @@ interface PriceList {
   prices: { target: string; price: number }[];
 }
 
+/** Gelir merkezinde değiştirilebilen kasa ayarları. */
+export type CenterRule = 'askGuestCount' | 'guestCountRequired' | 'askCustomerName' | 'orderTypeRequired' | 'closeTableOnPay';
+export type CenterRules = Partial<Record<CenterRule, boolean>>;
+
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
 export interface SalePackage {
   centerMenus?: { terminal: string[]; areas: { areaId: string; categoryIds: string[] }[] };
   currencyRates?: { code: string; rate: number }[];
   /** Gelir merkezinin kendi KDV oranları (kategori → baz puan); alt kategoriler eklenmiş gelir. */
   centerTaxes?: { terminal: Record<string, number>; areas: { areaId: string; rates: Record<string, number> }[] };
+  /** Gelir merkezinin kendi adisyon kuralları; yazılmayan kuralda kasanın ayarı geçer. */
+  centerRules?: { terminal: CenterRules; areas: { areaId: string; rules: CenterRules }[] };
   centerCurrencies?: { terminal: string[]; areas: { areaId: string; codes: string[] }[] };
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];

@@ -871,6 +871,7 @@ const sozluk: Record<string, string> = {
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Выберите дополнительное время или приостановите заказы гостей.",
   "Yoğun durumu değişti": "Статус загруженности изменён",
   "Gelir merkezinin KDV oranları değişti": "Изменены ставки НДС центра дохода",
+  "Gelir merkezinin adisyon kuralları değişti": "Изменены правила чеков центра дохода",
   "Bu adisyonda iade var. Kalan tutarı da iade edin.": "По этому счёту уже есть возврат. Верните и оставшуюся сумму.",
   "Sonucu beklenen ödeme var. Önce ödemeyi sonuçlandırın.": "Есть платёж без результата. Сначала завершите его.",
   "Ödeme cihazından alınan ödeme var. Adisyonu satış ekranından iade edin.": "Есть платёж через терминал. Сделайте возврат на экране продаж.",

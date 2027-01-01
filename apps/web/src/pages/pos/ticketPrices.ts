@@ -1,5 +1,5 @@
 import type { SalePackage } from '../../lib/pos';
-import type { FloorView } from '../../lib/posFloor';
+import type { FloorView, PosSettingsValues } from '../../lib/posFloor';
 
 // Çarpan en çok üç ondalık. Yarım kuruşu yukarı yuvarlarken kayan nokta hatası olmasın.
 function portionDelta(price: number, multiplier: number) {
@@ -36,6 +36,14 @@ export function ticketRates(menu: SalePackage | null | undefined, table: boolean
   if (table && !areaId && rules.areas.length) return [];
   const closed = (table && areaId ? rules.areas.find(area => area.areaId === areaId)?.codes : undefined) ?? rules.terminal;
   return closed.length ? rates.filter(rate => !closed.includes(rate.code)) : rates;
+}
+
+/** Kasanın ayarı, adisyonun merkezindeki kurallarla. Zorunlu kişi sayısı masa açılırken sorulur. */
+export function ticketRules(menu: SalePackage | null | undefined, settings: PosSettingsValues, areaId?: string): PosSettingsValues {
+  const rules = menu?.centerRules?.areas.find(area => area.areaId === areaId)?.rules ?? menu?.centerRules?.terminal;
+  if (!rules || !Object.keys(rules).length) return settings;
+  const merged = { ...settings, ...rules };
+  return { ...merged, askGuestCount: merged.askGuestCount || merged.guestCountRequired };
 }
 
 /** Gelir merkezinin kendi KDV oranları. Menünün oranı içindeki ürünlerden gelir; tutar değişmez. */

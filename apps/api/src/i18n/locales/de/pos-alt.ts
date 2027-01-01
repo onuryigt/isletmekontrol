@@ -871,6 +871,7 @@ const sozluk: Record<string, string> = {
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Wählen Sie die Zusatzzeit oder pausieren Sie Kundenbestellungen.",
   "Yoğun durumu değişti": "Status „Ausgelastet“ geändert",
   "Gelir merkezinin KDV oranları değişti": "MwSt.-Sätze des Umsatzcenters geändert",
+  "Gelir merkezinin adisyon kuralları değişti": "Belegregeln des Umsatzcenters geändert",
   "Bu adisyonda iade var. Kalan tutarı da iade edin.": "Dieser Bon enthält eine Erstattung. Erstatten Sie auch den Restbetrag.",
   "Sonucu beklenen ödeme var. Önce ödemeyi sonuçlandırın.": "Eine Zahlung ist noch offen. Schließen Sie sie zuerst ab.",
   "Ödeme cihazından alınan ödeme var. Adisyonu satış ekranından iade edin.": "Eine Zahlung wurde am Kartenterminal angenommen. Erstatten Sie den Bon im Verkaufsbildschirm.",
