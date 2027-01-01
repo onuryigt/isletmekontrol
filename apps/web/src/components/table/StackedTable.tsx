@@ -6,6 +6,9 @@ import { t } from '../../i18n';
 /** Telefonda bir kerede görünen satır sayısı. */
 const STEP = 15;
 const LABEL = 128;
+/** Bu kadar kısa değeri olan satırda değerler üçerli dizilir. */
+const DENSE = 4;
+const SHORT = 14;
 
 /** Başlıktaki ilk yazı: sıralama okunun ve gizli açıklamanın metni alınmaz. */
 function headText(cell: Element | undefined): string {
@@ -36,6 +39,14 @@ const set = (el: Element, name: string, value: string | null) => {
   else el.setAttribute(name, value);
 };
 
+/** Sayısı çok, yazısı kısa satır: başlık değerin üstüne geçer, üçü yan yana durur. Uzun ya da düğmeli hücre tek başına kalır. */
+function packRow(row: HTMLTableRowElement): void {
+  const short = [...row.cells].filter((c) => c.hasAttribute('data-baslik') && !c.hasAttribute('data-bos') && (c.textContent?.trim().length ?? 0) <= SHORT && !c.querySelector('button, a, input, img, [role]'));
+  const pack = short.length >= DENSE;
+  set(row, 'data-sik', pack ? '' : null);
+  for (const cell of row.cells) set(cell, 'data-kisa', pack && short.includes(cell) ? '' : null);
+}
+
 /** Hücrelere başlıklarını yazar. Görünüm blok olunca tablo rolleri düşmesin diye roller de yazılır. */
 export function labelCells(box: HTMLElement): void {
   for (const table of box.querySelectorAll('table')) {
@@ -52,6 +63,7 @@ export function labelCells(box: HTMLElement): void {
         if (!head) set(cell, 'data-baslik', x > 0 && cell.colSpan === 1 && heads[x] ? heads[x] : null);
         x += cell.colSpan;
       }
+      if (!head) packRow(row);
       if (!head) set(row, 'data-tek', row.cells.length === 1 ? '' : null);
     }
   }
@@ -89,6 +101,7 @@ const stackedSx = {
   '& tbody:last-child > tr:last-of-type, & tfoot > tr:last-of-type': { borderBottom: 0 },
   // Yalnız sıralanan sütunlar ile "hepsini seç" kutusu kalır; ötekilerin adı her satırda yazar.
   '& thead tr': { display: 'flex', flexWrap: 'wrap', columnGap: 2, '&:not(:has(.MuiTableSortLabel-root, input))': { display: 'none' } },
+  '& thead .MuiTableSortLabel-root': { flexDirection: 'row' },
   '& thead th': { display: 'none', border: 0, p: 0, bgcolor: 'transparent', width: 'auto', minWidth: 0, position: 'static', '&:has(.MuiTableSortLabel-root, input)': { display: 'inline-flex', alignItems: 'center', minHeight: 44 } },
   '& :is(tbody, tfoot) > tr > :is(td, th)': {
     display: 'flow-root',
@@ -114,6 +127,15 @@ const stackedSx = {
   },
   // Dokunma payıyla yükselen ad bağlantısının başlığı da aynı hizada durur.
   '@media (any-pointer: coarse)': { '& [data-baslik]:has(> button.MuiLink-root)::before': { lineHeight: '44px' } },
+  '& tr[data-sik]': { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gridAutoFlow: 'dense', columnGap: 1 },
+  '& tr[data-sik] > :is(td, th)': { gridColumn: '1 / -1' },
+  '& tr[data-sik] > [data-kisa]': {
+    gridColumn: 'auto',
+    paddingInlineStart: '0 !important',
+    // Sayı, yanındaki çubuk yüzünden ortasından bölünmez.
+    overflowWrap: 'break-word',
+    '&::before': { float: 'none', display: 'block', width: 'auto', marginInlineStart: 0, fontSize: 12, lineHeight: 1.35 },
+  },
   '& tr[data-sakli]': { display: 'none' },
   '& tr[data-tek]': { bgcolor: 'action.hover', '&:has(> :empty)': { display: 'none' } },
 } as const;
