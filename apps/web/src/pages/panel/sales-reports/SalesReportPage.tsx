@@ -13,6 +13,7 @@ import { BranchFilters } from './BranchFilters';
 import { ColumnsButton } from './ColumnsButton';
 import { ReportCalendar } from './ReportCalendar';
 import { ReportComment } from './ReportComment';
+import { TableFit } from './TableFit';
 import PrintIcon from '@mui/icons-material/Print';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import PercentIcon from '@mui/icons-material/Percent';
@@ -847,6 +848,8 @@ export function SalesReportPage() {
       </Stack>}
       <Filters key={entry.slug} mixed={isMixedCurrency(error)} result={data} entry={entry} params={params} set={set} options={options.data} />
       {report.data && !!data?.rows.length && <ReportComment key={`yorum-${scope}`} slug={entry.slug} qs={qs} totals={report.data.totals} disabled={report.isPlaceholderData} onRefresh={() => void report.refetch()} />}
+
+      {slug === 'tables' && <TableFit businessId={params.get('businessId')} branchId={params.get('branchId') ?? ''} />}
 
       {report.isLoading && slug === 'discounts' && <Box role="group" aria-label={translate('İndirim kartları yükleniyor')}
         sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2,1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2 }}>
