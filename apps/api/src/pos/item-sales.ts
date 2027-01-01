@@ -45,7 +45,7 @@ export async function branchTickets(tx: Tx, accountId: string, branchIds: string
 
 /**
  * Ürünün bir süre bile satışa kapalı kaldığı günler: az satışı fiyattan değildir. Tükendi işareti, şubedeki "Satışta" anahtarı
- * ve ürünün kendisinin kapatılması ya da arşivi sayılır. Kalan adet sayacıyla işaretlenen gün de sayılmaz.
+ * ve ürünün kendisinin kapatılması ya da arşivi sayılır. `itemIds` şimdi açık olan ürünlerdir. Kalan adet sayacıyla işaretlenen gün de sayılmaz.
  */
 export async function closedDays(tx: Tx, accountId: string, zoneOf: Map<string, string>, itemIds: string[], from: string, now: Date) {
   const branchIds = [...zoneOf.keys()];
@@ -121,6 +121,7 @@ export async function closedDays(tx: Tx, accountId: string, zoneOf: Map<string, 
     // Kaydı olmayan kapalı ürün bütün aralıkta kapalıdır.
     add(key, list ? closedTimes(list, [], r, offNow.has(key)) : [{ start: r.from, end: r.now }]);
   }
-  for (const [key, list] of whole) add(key, closedTimes(list, [], range(key.split(':')[1]), list.at(-1)!.out));
+  // Okunan ürünler şimdi açıktır: lansmanla açılan ürünün açılışı kayıtta yoktur, son kapanış bugüne uzatılmaz.
+  for (const [key, list] of whole) add(key, closedTimes(list, [], range(key.split(':')[1]), false));
   return out;
 }

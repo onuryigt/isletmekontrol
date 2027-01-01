@@ -52,7 +52,7 @@ describe('fiyatı artan ürünün satışı', () => {
     const sold = sell(1, 46, 20, 12_000, sell(-40, 0, 20, 10_000));
     expect(latestRise(rise, sold, steady, none, day(13))).toBeNull();
     expect(latestRise(rise, sold, steady, none, day(14))).toMatchObject({ before: { days: 28 }, after: { days: 14 } });
-    expect(latestRise(rise, sold, steady, new Set([day(1), day(2), day(-1)]), day(23))).toMatchObject({ before: { days: 27 }, after: { days: 19 } });
+    expect(latestRise(rise, sold, steady, new Set([day(1), day(2), day(-1)]), day(23))).toMatchObject({ before: { days: 25 }, after: { days: 18 } });
     const closed = new Map(steady);
     closed.delete(day(3));
     expect(latestRise(rise, sold, closed, none, day(23))!.after.days).toBe(20);
@@ -79,7 +79,7 @@ describe('fiyatı artan ürünün satışı', () => {
     const other = (after: number, skip = none) => ({ sold: sell(1, 46, after, 5_000, sell(-40, 0, 30, 5_000)), skip });
     expect(categoryRatio(r.spans, [other(15)], steady, none)).toBe(0.5);
     expect(categoryRatio(r.spans, [], steady, none)).toBeNull();
-    expect(priceEffect([{ ...r, category: 0.5 }], 4_000)).toMatchObject({ verdict: 'HELD', change: 0, expectedPerDay: 10, category: -50 });
+    expect(priceEffect([{ ...r, category: 0.5 }], 4_000)).toMatchObject({ verdict: 'HELD', change: 0, expectedPerDay: 10, category: -50, excused: true });
     expect(priceEffect([{ ...r, category: 1.5 }], 4_000)).toMatchObject({ verdict: 'WORSE', change: -50, category: 50 });
     expect(priceEffect([{ ...r, category: null }], 4_000)).toMatchObject({ verdict: 'WORSE', category: null });
     // Öteki ürünün satışa kapalı günü düşüş değildir.
@@ -87,6 +87,34 @@ describe('fiyatı artan ürünün satışı', () => {
     const gone = other(30, new Set(shut));
     for (const d of shut) gone.sold.delete(d);
     expect(categoryRatio(r.spans, [gone], steady, none)).toBe(1);
+  });
+
+  it('kategori yalnız yaşanmış düşüşü açıklar: satışı düşmeyen ürünün kâr farkı şişmez', () => {
+    const r = latestRise(rise, sell(1, 46, 20, 12_000, sell(-40, 0, 20, 10_000)), steady, none, until)!;
+    const alone = priceEffect([{ ...r, category: 1 }], 4_000);
+    expect(priceEffect([{ ...r, category: 0.6 }], 4_000)).toEqual({ ...alone, category: -40 });
+    const partly = latestRise(rise, sell(1, 46, 18, 12_000, sell(-40, 0, 20, 10_000)), steady, none, until)!;
+    expect(priceEffect([{ ...partly, category: 0.6 }], 4_000)).toMatchObject({ verdict: 'HELD', change: 0, expectedPerDay: 18, excused: true });
+  });
+
+  it('günde sekizden az satan kategoriyle kıyaslamaz', () => {
+    const r = latestRise(rise, sell(1, 46, 10, 12_000, sell(-40, 0, 20, 10_000)), steady, none, until)!;
+    const other = (n: number) => ({ sold: sell(-40, 46, n, 5_000), skip: none });
+    expect(categoryRatio(r.spans, [other(7)], steady, none)).toBeNull();
+    expect(categoryRatio(r.spans, [other(4), other(4)], steady, none)).toBe(1);
+  });
+
+  it('zamdan sonra hafta sonları tükenen ürün, hafta sonu çok sattığı için düşmüş görünmez', () => {
+    const weekend = (n: number) => [0, 6].includes(new Date(day(n)).getUTCDay());
+    const sold = new Map<string, DaySale>();
+    const gone = new Set<string>();
+    for (let n = -40; n <= 46; n += 1) {
+      if (n > 0 && weekend(n)) gone.add(day(n));
+      else sell(n, n, weekend(n) ? 50 : 20, n > 0 ? 12_000 : 10_000, sold);
+    }
+    const r = latestRise(rise, sold, steady, gone, until)!;
+    expect(r).toMatchObject({ before: { days: 20 }, after: { days: 20 } });
+    expect(priceEffect([{ ...r, category: 1 }], 4_000)).toMatchObject({ verdict: 'HELD', change: 0 });
   });
 
   it('adisyon sayısındaki değişimi ayrıca söyler', () => {

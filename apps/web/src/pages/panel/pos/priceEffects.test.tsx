@@ -38,7 +38,7 @@ describe('fiyatı artan ürünlerin satışı', () => {
         item('Börek', { branchNames: ['Kadıköy', 'Moda'] }),
         item('Kıyma', { basis: 'REVENUE', saleUnit: 'KG', category: -20, expectedPerDay: 4.5, perDay: 3 }),
         item('Çay', { verdict: 'BETTER', monthly: 90_000 }),
-        item('Su', { verdict: 'HELD', change: -3, monthly: 40_000, basis: 'REVENUE' }),
+        item('Su', { verdict: 'HELD', change: 2, monthly: 40_000, basis: 'REVENUE', category: -40, excused: false }),
         item('Kola', { verdict: 'HELD', change: -3, monthly: -40_000, tickets: -25, category: -30 }),
         item('Künefe', { category: null }),
       ],
@@ -55,11 +55,13 @@ describe('fiyatı artan ürünlerin satışı', () => {
     const rest = (await rows()).slice(3);
     expect(rest[0]).toHaveTextContent(`SuAyda +${fmtMoneyWhole(40_000)} ciro farkı`);
     expect(rest[0]).toHaveTextContent('Satışında zamdan dolayı belirgin bir düşüş yok.');
+    // Kendi satışı düşmeyen üründe kategorinin düşüşü hesaba girmemiştir.
+    expect(rest[0]).not.toHaveTextContent('öteki ürünler');
     // Düşüş yokken eksi para yazılmaz; azalan adisyon söylenir.
     expect(rest[1]).not.toHaveTextContent('Ayda');
     expect(rest[1]).toHaveTextContent('Zamdan dolayı belirgin bir düşüş yok; günlük adisyon sayısı %25 azaldı. Aynı kategorideki öteki ürünler de %30 düştü; o kadarı zamdan sayılmadı.');
     // Kıyaslanacak ürün yoksa fiyatı geri al denmez.
-    expect(rest[2]).toHaveTextContent('Kazancı da azaldı. Kategorisinde kıyaslanacak ürün yok: düşüş mevsimden de olabilir.');
+    expect(rest[2]).toHaveTextContent('Kazancı da azaldı. Kategorisinde kıyaslanacak kadar satış yok: düşüş mevsimden de olabilir.');
     expect(rest[2]).not.toHaveTextContent('yeniden düşünün');
   });
 
