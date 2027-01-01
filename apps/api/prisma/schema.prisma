@@ -11622,6 +11622,8 @@ model PosQrVisit {
   /// Bakılan menü görünümü; `menuKnown` açıkken boşsa ana menü, kapalıyken bilinmiyor.
   menuId      String?  @map("menu_id") @db.Uuid
   menuKnown   Boolean  @default(false) @map("menu_known")
+  /// Karekodu okutulan masa; şube menüsünde ve bu özellikten önceki kayıtta boş.
+  tableId     String?  @map("table_id") @db.Uuid
 
   @@index([accountId, branchId])
   @@map("pos_qr_visits")

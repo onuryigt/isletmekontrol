@@ -160,3 +160,20 @@ it('önerinin sonucu: kanal, ödenen tutar, ürün payı ve hiç alınmayan; esk
   await screen.findByText('Ürün ilgisi');
   expect(screen.queryByText('Önerilerin sonucu')).toBeNull();
 });
+
+it('karekodu az okutulan masa beklenen açılışla yazar ve kodların indirildiği yere götürür; sorun yoksa bölüm yoktur', async () => {
+  const tableCodes = { since: '2026-12-01T09:00:00Z', scans: 90, seated: 140, rare: [{ id: 't4', name: 'M4', area: 'Teras', seated: 40, scans: 2, usual: 22 }] };
+  const api = { get: vi.fn().mockResolvedValue({ ...report, tableCodes }), post: vi.fn() };
+  const view = render(<MemoryRouter><Reports api={api} search="?isletme=b1" /></MemoryRouter>);
+  const box = await screen.findByRole('region', { name: 'Karekodu az okutulan masalar' });
+  expect(box).toHaveTextContent('M4 Teras40 hesapta menü 2 kez açıldı; olağanı 22.');
+  expect(screen.getByRole('link', { name: 'Masa kodlarını indir' })).toHaveAttribute('href', '/panel/satis-ekrani/paket/menu?isletme=b1');
+  view.unmount();
+  for (const other of [{ ...report, tableCodes: { ...tableCodes, rare: [] } }, { ...report, tableCodes: null }, report]) {
+    api.get.mockResolvedValue(other);
+    const plain = render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
+    await screen.findByText('Ürün ilgisi');
+    expect(screen.queryByText('Karekodu az okutulan masalar')).toBeNull();
+    plain.unmount();
+  }
+});

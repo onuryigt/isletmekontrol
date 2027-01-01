@@ -2,7 +2,7 @@ import { Autocomplete, TextField } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { t as translate } from '../../../i18n';
 import { fmtMoney } from '../../../lib/format';
-import type { QrReport } from './types';
+import { panelPath, panelWhen, type QrReport } from './types';
 
 const MAX_ITEMS = 100;
 const TOP = 20;
@@ -97,5 +97,20 @@ export function OfferResults({ data, search }: { data: NonNullable<QrReport['off
       <p><bdi>{p.name}</bdi> · {translate('{n} siparişte gösterildi.', { n: p.shown })}</p>
       {!!p.beside.length && <><small>{translate('Yanında önerildiği ürünlerden değiştirebilirsiniz:')}</small><div className="row">{p.beside.map(link)}</div></>}
     </div>)}
+  </section>;
+}
+
+/** Öteki masaların misafiri menüyü açarken kodu açılmayan masalar: kod düşmüş ya da yıpranmış olabilir. */
+export function RareTableCodes({ data, timezone, search }: { data: NonNullable<QrReport['tableCodes']>; timezone: string; search: string }) {
+  if (!data.rare.length) return null;
+  const title = translate('Karekodu az okutulan masalar');
+  return <section className="card stack" aria-label={title}><h2>{title}</h2>
+    <small>{translate('Öteki masaların olağan açılışıyla karşılaştırılır. Sayım başlangıcı: {tarih}.', { tarih: panelWhen(data.since, timezone) })}</small>
+    {data.rare.map(t => <div key={t.id} className="rule">
+      <strong><bdi>{t.name}</bdi></strong> <small><bdi>{t.area}</bdi></small>
+      <p>{translate('{seated} hesapta menü {scans} kez açıldı; olağanı {usual}.', { seated: t.seated, scans: t.scans, usual: t.usual })}</p>
+    </div>)}
+    <p>{translate('Kodun yerinde ve okunur olduğuna bakın; gerekiyorsa yeniden basın.')}</p>
+    <div className="row"><Link className="link" to={panelPath + 'menu' + search}>{translate('Masa kodlarını indir')}</Link></div>
   </section>;
 }

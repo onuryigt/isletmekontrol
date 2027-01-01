@@ -127,6 +127,8 @@ export interface QrReport {
   /** "Yanına ister misiniz?" sonucu. null: süzgeç var ya da öneri gösterilmedi; alan yoksa sunucu eskidir. */
   offers?: { channels: { kiosk: boolean; orders: number; taken: number }[]; revenue: number;
     products: { itemId: string; name: string; shown: number; taken: number; revenue: number; ignored: boolean; beside: { itemId: string; name: string }[] }[] } | null;
+  /** Karekodu az okutulan masalar; `usual` olağan oranla beklenen açılış. null: süzgeç var ya da masa kaydı yok; alan yoksa sunucu eskidir. */
+  tableCodes?: { since: string; scans: number; seated: number; rare: { id: string; name: string; area: string; seated: number; scans: number; usual: number }[] } | null;
   range?: { from: string; to: string };
   totals?: { opens: number; clicks: number; sessions: number; feedback: number; unseen?: number; avgStars: number | null; recommendBp: number | null; moods: Record<'GOOD' | 'OK' | 'BAD', number>; complaints: number };
   categories?: { name: string | null; clicks: number; shareBp: number }[];

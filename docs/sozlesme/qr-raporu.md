@@ -47,6 +47,14 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
 { "looked": [{ "itemId": "…", "name": "Levrek", "views": 80, "sold": 6, "usual": 40, "reasons": ["PHOTO", "PRICE"], "price": 45000, "categoryPrice": 20000 }] }
 ```
 
+## Karekodu az okutulan masalar
+
+`tableCodes`: `{ since, scans, seated, rare }`. Alan yoksa sunucu eskidir; `null` ise süzgeç vardır ya da aralıkta masadan açılış yoktur. Bölümü yalnız `rare` doluyken gösterin.
+
+- Menü açılışı artık masasıyla yazılır (`POST /pos/qr/visit`, masa karekodun imzalı adresinden gelir; sayfa bir şey göndermez). Eski kayıtların masası yoktur: hesaplar, aralıkta masası bilinen ilk açılıştan (`since`) sonra sayılır.
+- `usual`: öteki masaların hesap başına açılış oranıyla bu masada beklenen açılış. Beklenen en az 5 ve gerçekleşen bunun dörtte biri ya da altıysa masa `rare` içindedir (en çok 20, en çok kaçan önce).
+- Arşivlenmiş masa ve bölüm gelmez.
+
 ## Dosya
 
 `GET /pos/delivery/:branchId/report/export?from=&to=&items=&format=xlsx|csv&table=products|categories|hours`

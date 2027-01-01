@@ -207,4 +207,28 @@ describe('QR raporu: ürün süzgeci ve dosya', () => {
     expect(r.feedback).toHaveLength(300);
     expect(r.totals).toMatchObject({ feedback: 301, complaints: 1 });
   });
+
+  it('karekodu az okutulan masa: öteki masalar açılıyor, biri hiç açılmıyor; kayıt yokken ve süzgeçte gelmez', async () => {
+    const c = await deliveryKit(app, 'Masa kodu'), { accountId, businessId, branchId } = c;
+    await c.save('/menu', { ...defaults.qr, published: true });
+    const area = (await c.api.post('/pos/areas').send({ branchId, name: 'Teras' }).expect(201)).body;
+    const spot = (name: string, x: number) => ({ name, shape: 'RECT', x, y: 0, w: 1, h: 1, rotation: 0, seats: 4 });
+    const tables = (await c.api.put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: [spot('T1', 0), spot('T2', 2)], fixtures: [] }).expect(200)).body.tables as { id: string; name: string }[];
+    const [t1, t2] = ['T1', 'T2'].map(name => tables.find(t => t.name === name)!.id);
+    const read = async (query = '') => (await c.api.get(c.panel + '/report' + query).expect(200)).body.tableCodes;
+    const links = (await c.api.get(c.panel).expect(200)).body.links as { id: string | null; url: string }[];
+    const visit = (id: string | null, itemId?: string) => request(app.getHttpServer()).post('/pos/qr/visit').set('x-menu-token', links.find(l => l.id === id)!.url.split('#')[1]).send({ session: randomUUID(), ...(itemId ? { itemId } : {}) }).expect(201);
+    const bills = (table: string, from: number, n: number, ago: string) => db.query(`INSERT INTO pos_tickets (id, account_id, business_id, branch_id, number, status, table_id, opened_at, opened_by_name, closed_at, updated_at)
+      SELECT gen_random_uuid(), $1, $2, $3, $4 + n, 'PAID', $5, now() AT TIME ZONE 'UTC' - $7::interval, 'Kasa', now() AT TIME ZONE 'UTC' - $7::interval, now() FROM generate_series(1, $6::int) n`, [accountId, businessId, branchId, from, table, n, ago]);
+    await visit(null);
+    expect(await read()).toBeNull();
+    for (let n = 0; n < 6; n++) await visit(t1);
+    await visit(t1, c.item);
+    await db.query(`UPDATE pos_qr_visits SET created_at = created_at - interval '1 hour' WHERE branch_id = $1 AND table_id IS NOT NULL`, [branchId]);
+    // Kayıt başlamadan önceki hesaplar sayılmaz.
+    await bills(t2, 7000, 50, '2 hours');
+    await bills(t1, 8000, 10, '5 minutes'); await bills(t2, 9000, 10, '5 minutes');
+    expect(await read()).toMatchObject({ scans: 6, seated: 20, rare: [{ id: t2, name: 'T2', area: 'Teras', seated: 10, scans: 0, usual: 6 }] });
+    expect(await read('?items=' + c.item)).toBeNull();
+  });
 });

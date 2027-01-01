@@ -223,3 +223,5 @@
 20270301288900_acilis_izni_sifir 0283166f20b9db904e717343e0853c5e138193013ebaa0f5b83f19f8fbf2cdff
 # Misafir siparişinde gösterilen ve alınan öneriler (varsayılan boş); eski sürüm okumaz ve yazmaz.
 20270301289200_oneri_sonucu 1641074c1deda84a78a63369eeff375536edf85600a8438359104be6c432dd0a
+# QR menü açılışının masası (boş olabilir); eski sürüm okumaz ve yazmaz.
+20270301289500_ziyaret_masasi 7716597fdd329b51bc8dc44adc5d6c0ec1e8f6d707e8750a034f069a6e9a6171

@@ -383,7 +383,7 @@ export class QrService {
         const asked = (input as VisitDto).menuId;
         const menuId = asked === undefined && table ? (await tableView(tx, s, table, new Date(), timezone))?.id ?? null : asked;
         const menuKnown = menuId === null || !!menuId && !!await tx.posQrMenuView.count({ where: { id: menuId, accountId, branchId } });
-        await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp, menuId: menuKnown ? menuId : null, menuKnown } });
+        await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp, menuId: menuKnown ? menuId : null, menuKnown, tableId: table?.id ?? null } });
         return { ok: true };
       }
     });

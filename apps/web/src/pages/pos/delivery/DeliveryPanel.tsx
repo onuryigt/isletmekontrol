@@ -21,7 +21,7 @@ import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
 import { QrMenuTools } from './QrMenuTools';
-import { MenuFilter, ProductFilter, LookedNotSold, LowScores, OfferResults, TopProducts } from './QrReportTools';
+import { MenuFilter, ProductFilter, LookedNotSold, LowScores, OfferResults, RareTableCodes, TopProducts } from './QrReportTools';
 import { BranchSettings, ChannelPrices, type CodeFormat, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carriers, type Panel, type Client, type QrReport } from './types';
@@ -317,6 +317,7 @@ export function Reports({ api, convert, download, search = '' }: {
       </section>
       {!!shown.looked && <LookedNotSold rows={shown.looked} search={search} />}
       {!!shown.offers && <OfferResults data={shown.offers} search={search} />}
+      {!!shown.tableCodes && <RareTableCodes data={shown.tableCodes} timezone={r.timezone} search={search} />}
       {!!r.items && <TopProducts products={shown.products} />}
       <section className="card stack"><div className="row spread"><h2>{translate('Ürün ilgisi')}</h2>{csv('products', translate('Ürün ilgisi'))}</div><small>{translate('Çerezsiz oturumlar')} · {translate('Ödenen adisyonlar satış sayılır.')}</small>
         {!shown.products.length && <p>{translate('Bu aralıkta ürün tıklaması yok.')}</p>}
