@@ -43,6 +43,13 @@ describe('bu kez geç kalan müşteri', () => {
     expect(latePayer([...slow, ...fast(400), inv(53, null)], 1000, TODAY)?.usualDays).toBe(45);
   });
 
+  it('her hafta peşin, üç ayda bir veresiye alan firmanın alışkanlığı değişmiş sayılmaz', () => {
+    const cash = Array.from({ length: 50 }, (_, i) => inv(8 + i * 7, 0, { total: 600, payments: [{ day: plusDays(TODAY, -8 - i * 7), amount: 600 }] }));
+    const credit = [360, 270, 180, 100].map((b) => inv(b, 40));
+    expect(latePayer([...credit, ...cash, inv(8, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...credit, ...cash, inv(48, null)], 1000, TODAY)?.usualDays).toBe(40);
+  });
+
   it('kuruş farkı kalan fatura ödenmiş sayılır', () => {
     const cents = inv(90, null, { total: 100_000, payments: [{ day: plusDays(TODAY, -80), amount: 99_950 }] });
     expect(latePayer([...habit(), cents], 50, TODAY)).toBeNull();

@@ -23,9 +23,9 @@ aydan başlar ve değişene kadar her ay geçerlidir; `null` bütçeyi kaldırı
 ## Kurallar
 
 - Alışılan kalan, önceki aylarda ayın bu gününden sonra yazılan giderin ortancasıdır. Ayda sekizden az
-  ayrı güne yazılan kalemde (faturalar, kira, maaşlar) yazılan gün sayısı geçmişle kıyaslanır: geçmişte bugüne kadar yazılan kadarsa yine
-  bu ortanca; ayın bütün ödemeleri yazıldıysa 0; erken yazılan varsa kalan ödeme sayısı kadar olağan tutar, en çok ay toplamının eksiği;
-  eksik varsa (geciken maaş) ay toplamının eksiği beklenir. Bu ay sabit ödemesi geçmiştekinden fazlaysa fark düşülür: sabit
+  ayrı güne yazılan kalemde (faturalar, kira, maaşlar) her geçmiş ayın ödemeleri bu
+  ayınkilerle tutarına göre eşlenir (aralarında en çok 1,6 kat fark); eşi yazılmamış ödemeler daha gelecektir, eşi olmayan yeni ödemeler
+  düşülür, ayların ortancası beklenir. Günü kayan, aynı gün ödenen ya da geciken fatura böylece bir kez sayılır. Bu ay sabit ödemesi geçmiştekinden fazlaysa fark düşülür: sabit
   maliyete taşınan kira ikinci kez beklenmez. İlk gideri ayın 7'sinden sonra olan ay sayılmaz.
 - Sabit maliyetten gelen gider alışılana katılmaz; o zaten `planned` içindedir.
 - Tahmin bütçeyi yüzde 5'ten az geçiyorsa söylenmez.
