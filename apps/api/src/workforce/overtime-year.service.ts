@@ -53,7 +53,7 @@ export class OvertimeYearService {
       const hi = new Date(Date.parse(`${to}T00:00:00Z`) + 2 * DAY);
       const forgotten = new Date(now.getTime() - MISSING_CLOCK_OUT_HOURS * 3_600_000);
 
-      const [days, extras, bases, marks] = await Promise.all([
+      const [days, extras, bases, marks, leaves] = await Promise.all([
         tx.$queryRaw<{ membership_id: string; branch_id: string; day: string; net: number; missing: number }[]>(Prisma.sql`
           SELECT r.membership_id, r.branch_id,
                  to_char((r.clock_in_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(NULLIF(b.timezone, ''), z.timezone), 'YYYY-MM-DD') AS day,
@@ -80,6 +80,10 @@ export class OvertimeYearService {
            GROUP BY 1, 2, 3`),
         loadPeopleBase(tx, ids),
         loadWeeklyOffMarks(tx, ids, from, to),
+        tx.leaveRequest.findMany({
+          where: { membershipId: { in: ids }, status: 'APPROVED', startMinute: null, startDate: { lte: new Date(`${to}T00:00:00Z`) }, endDate: { gte: new Date(`${from}T00:00:00Z`) } },
+          select: { membershipId: true, startDate: true, endDate: true },
+        }),
       ]);
       const holidays = await loadHolidays(tx, [...new Set([...bases.values()].flatMap((b) => b.businessIds))], from, to);
 
@@ -105,6 +109,12 @@ export class OvertimeYearService {
         if (inYear(r.day)) a.branches.add(r.branch_id);
       }
 
+      const leaveDays = new Map<string, Set<string>>();
+      for (const l of leaves) {
+        const set = leaveDays.get(l.membershipId) ?? new Set<string>();
+        for (let t = Math.max(l.startDate.getTime(), Date.parse(`${from}T00:00:00Z`)); t <= Math.min(l.endDate.getTime(), Date.parse(`${to}T00:00:00Z`)); t += DAY) set.add(new Date(t).toISOString().slice(0, 10));
+        leaveDays.set(l.membershipId, set);
+      }
       const visible = new Map(branches.map((b) => [b.id, access.coversBranch(PERM, b)]));
       const rows = people.flatMap((p) => {
         const a = acc.get(p.id);
@@ -112,7 +122,7 @@ export class OvertimeYearService {
         if (!a || !base) return [];
         const off = new Map<string, string>();
         for (const b of base.businessIds) for (const [d, n] of holidays.get(b) ?? []) off.set(d, n);
-        const y = yearOvertime({ year, today, clocked: a.clocked, extra: a.extra, restDay: base.restDay, weeklyOffMarks: marks.get(p.id), holidays: off });
+        const y = yearOvertime({ year, today, clocked: a.clocked, extra: a.extra, restDay: base.restDay, weeklyOffMarks: marks.get(p.id), leave: leaveDays.get(p.id), holidays: off });
         if (y.level === 'OK') return [];
         return [
           {

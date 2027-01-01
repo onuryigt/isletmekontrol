@@ -30,6 +30,18 @@ describe('yıllık fazla mesai sınırı', () => {
     expect(run({ clocked, holidays: new Map([['2026-04-23', 'Ulusal Egemenlik']]) }).minutes).toBe(0);
   });
 
+  it('pazar çalışıp hafta içi dinlenenin tatili dinlendiği gündür', () => {
+    const clocked = work('2026-03-02', '2026-03-07', 10);
+    clocked.delete('2026-03-04');
+    clocked.set('2026-03-08', 10 * H); // çarşamba boş, pazar çalıştı: 60 saat
+    expect(run({ clocked }).minutes).toBe(15 * H);
+    // Boş gün izinli ya da resmi tatilse ya da çıkışı unutulmuşsa dinlenmiş sayılmaz.
+    expect(run({ clocked, leave: new Set(['2026-03-04']) }).minutes).toBe(5 * H);
+    expect(run({ clocked, holidays: new Map([['2026-03-04', 'Bayram']]) }).minutes).toBe(5 * H);
+    expect(run({ clocked: new Map([...clocked, ['2026-03-04', 0]]) }).minutes).toBe(5 * H);
+    expect(run({ clocked, weeklyOffMarks: new Set(['2026-03-08']) }).minutes).toBe(5 * H);
+  });
+
   it('elle eklenen onaylı süre aynı haftanın giriş çıkışıyla toplanmaz, büyük olan sayılır', () => {
     const clocked = work('2026-03-02', '2026-03-07', 8.5); // 6 saat
     expect(run({ clocked, extra: new Map([['2026-03-07', 4 * H]]) }).minutes).toBe(6 * H);

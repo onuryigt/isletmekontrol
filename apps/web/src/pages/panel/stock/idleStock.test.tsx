@@ -26,7 +26,7 @@ describe('rafta bekleyen para', () => {
   it('kapalı özet olarak durur; açılınca nedeni, gönderilecek şubeyi ve yoldaki siparişi yazar', async () => {
     show(list([
       item('Un', { moveTo: { branch: { id: 'b-2', name: 'Kadıköy' }, quantity: 55, perDay: 2 }, onOrder: { id: 'o-1', no: 'S-00012', quantity: 25 } }),
-      item('Nar ekşisi', { kind: 'STOPPED', perDay: 0, lasts: null, quantity: 20, excess: 20, lastOut: '2026-10-02' }),
+      item('Nar ekşisi', { kind: 'STOPPED', perDay: 0, lasts: null, quantity: 20, excess: 20, expired: 4, lastOut: '2026-10-02' }),
       item('Kestane', { kind: 'NEVER', perDay: 0, lasts: null, quantity: 10, excess: 10, lastOut: null, inRecipe: false }),
     ], { unknownBranches: ['Bebek'] }));
     const box = await screen.findByRole('region', { name: title });

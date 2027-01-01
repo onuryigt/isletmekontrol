@@ -144,7 +144,7 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     // Faturayla giren malı sonradan teslim alan sipariş satırları: o miktar siparişte zaten alınmış görünür.
     tx.purchaseReceiptLine.findMany({
       where: { productId: { in: productIds }, receipt: { status: 'ACTIVE', order: { warehouseId: { in: warehouseIds } } }, OR: [{ stockSkipped: { gt: 0 } }, { rejectedStocked: { gt: 0 } }] },
-      select: { orderLineId: true, productId: true, stockSkipped: true, rejectedStocked: true, receipt: { select: { order: { select: { warehouseId: true, supplierId: true, createdAt: true } } } } },
+      select: { orderLineId: true, productId: true, stockSkipped: true, rejectedStocked: true, receipt: { select: { createdAt: true, order: { select: { warehouseId: true, supplierId: true, createdAt: true } } } } },
     }),
   ]);
   const usedBase = await skippedBase(tx, received);
@@ -179,19 +179,19 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     const byDate = (x: { order: (typeof orderLines)[number]['order'] }, y: { order: (typeof orderLines)[number]['order'] }) =>
       (x.order.expectedDate ?? x.order.orderDate).getTime() - (y.order.expectedDate ?? y.order.orderDate).getTime() || x.order.number - y.order.number;
     const pool = direct.filter((d) => d.warehouse_id === r.warehouse.id && d.product_id === r.product.id).map((d) => ({ ...d }));
-    const use = (order: { supplierId: string; createdAt: Date }, want: number) => {
+    const use = (order: { supplierId: string; createdAt: Date }, want: number, until?: Date) => {
       let left = want;
       for (const d of pool) {
-        if (d.supplier_id !== order.supplierId || d.created_at < order.createdAt) continue;
+        if (d.supplier_id !== order.supplierId || d.created_at < order.createdAt || (until && d.created_at > until)) continue;
         const cut = Math.min(left, d.quantity);
         d.quantity -= cut;
         left -= cut;
       }
       return left;
     };
-    // Teslimde kullanılmış giriş, siparişin kalanından bir daha düşülmez.
-    const taken = new Map(received.filter((l) => l.productId === r.product.id && l.receipt.order.warehouseId === r.warehouse.id).map((l) => [l.orderLineId, l.receipt.order]));
-    for (const [lineId, order] of taken) use(order, Number(usedBase.get(lineId) ?? 0));
+    // Teslimde kullanılmış giriş, siparişin kalanından bir daha düşülmez. Teslim yalnız kendinden önceki girişi kullanmıştır.
+    const taken = new Map(received.filter((l) => l.productId === r.product.id && l.receipt.order.warehouseId === r.warehouse.id).sort((a, b) => a.receipt.createdAt.getTime() - b.receipt.createdAt.getTime()).map((l) => [l.orderLineId, l.receipt]));
+    for (const [lineId, { order, createdAt }] of taken) use(order, Number(usedBase.get(lineId) ?? 0), createdAt);
     const waiting = [...orders.values()].sort(byDate).flatMap(({ order, quantity }) => {
       const left = use(order, Number(quantity));
       return left > 0.00005 ? [{ order, quantity: Math.round(left * 10_000) / 10_000 }] : [];

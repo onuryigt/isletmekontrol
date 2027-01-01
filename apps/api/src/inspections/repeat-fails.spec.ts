@@ -21,6 +21,10 @@ describe('denetimde düzelmeyen madde', () => {
     expect(repeatFail([a(1, false), a(8, false, done('g2', 9))])).toMatchObject({ state: 'CHECKING', failedFixes: 0 });
   });
 
+  it('yeniden açılıp bitirilen denetimin kendi görevi düzeltmemiş sayılmaz', () => {
+    expect(repeatFail([a(1, false), { ...a(8, false, done('g2', 9)), at: at(12) }])).toMatchObject({ state: 'CHECKING', failedFixes: 0 });
+  });
+
   it('aynı görev iki denetime bağlıysa bir kez sayılır', () => {
     expect(repeatFail([a(1, false, done('g1', 9)), a(8, false, done('g1', 9)), a(15, false)])).toMatchObject({ failedFixes: 1, streak: 3 });
   });

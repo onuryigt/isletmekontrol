@@ -129,6 +129,25 @@ describe('stok neden eksiye düştü', () => {
     expect((await of(tuz)).reasons).toEqual(waiting);
   });
 
+  it('kapanmış eski siparişin teslimi, yeni siparişin faturasını kullanmış sayılmaz', async () => {
+    const seker = await card('Pudra şekeri');
+    await enter(depo, seker, 1);
+    await waste(depo, seker, 90);
+    const order = async (no: string) => {
+      const o = (await a().post('/purchasing/orders').send({ warehouseId: depo, supplierId: party, lines: [{ productId: seker, quantity: 20, unitId: kg, unitPrice: 1000 }] }).expect(201)).body;
+      await a().post(`/purchasing/orders/${o.id}/approve`).expect(201);
+      await k.db.query('UPDATE purchase_orders SET order_date = $2::date, expected_date = $2::date WHERE id = $1', [o.id, istDay(3)]);
+      const inv = (await a().post('/finance/invoices').send({ branchId: k.A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: party, documentNo: no, documentDate: istDay(0), stockWarehouseId: depo, lines: [{ productName: 'Pudra', quantity: 20, unit: 'Kg', unitPrice: 1000, vatRate: 1, stockProductId: seker, stockUnitId: kg }] }).expect(201)).body;
+      await a().put(`/purchasing/invoices/${inv.id}/links`).send({ links: [{ invoiceLineId: inv.lines[0].id, orderLineId: o.lines[0].id, quantity: 20 }] }).expect(200);
+      await a().post(`/finance/invoices/${inv.id}/approve`).send({ acknowledgePriceDeviation: true }).expect(200);
+      return o;
+    };
+    const first = await order('PUD2027000000001');
+    await a().post(`/purchasing/orders/${first.id}/receipts`).send({ lines: [{ orderLineId: first.lines[0].id, quantity: 20 }] }).expect(201);
+    await order('PUD2027000000002');
+    expect((await of(seker)).reasons.filter((r: { kind: string }) => r.kind === 'order')).toEqual([]);
+  });
+
   it('merkezde yapılıp gönderilen üründe yoldaki sevkiyat söylenir, üretim beklenmez; iptal edilen giriş son giriş sayılmaz', async () => {
     const un = await card('Merkez unu');
     const sos = await card('Merkez sosu', { type: 'SEMI' });

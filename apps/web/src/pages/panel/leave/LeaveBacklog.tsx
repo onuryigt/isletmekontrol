@@ -98,7 +98,7 @@ function Person({ r, onAssign }: { r: LeaveBacklogRow; onAssign(): void }) {
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="body2" color={r.kind === 'LOST' ? 'error' : undefined}>
             {why(r)}
-            {r.cost !== null && ` ${t('Bugün ayrılsa kalan izni için yaklaşık {tutar} ödenir.', { tutar: fmtMoneyWhole(r.cost) })}`}
+            {r.cost !== null && ` ${t('Kalan izninin işverene maliyeti yaklaşık {tutar}.', { tutar: fmtMoneyWhole(r.cost) })}`}
           </Typography>
           {r.window ? (
             <Typography variant="body2" color="text.secondary">
@@ -132,7 +132,7 @@ export function LeaveBacklog({ branchId }: { branchId?: string }) {
       <Typography id={id} variant="subtitle1" component="h2">{t('İzne çıkması gerekenler')}</Typography>
       <Typography variant="body2" color="text.secondary">
         {rows.length ? t('{n} kişinin izni birikmiş ya da yakında yenilenecek.', { n: rows.length }) : t('Birikmiş izni olan yok.')}
-        {!!debt?.people && ` ${t('Ekipte kullanılmayan iznin karşılığı yaklaşık {tutar}.', { tutar: fmtMoneyWhole(debt.amount) })}`}
+        {!!debt?.people && ` ${t('Ekipte kalan iznin işverene maliyeti yaklaşık {tutar}.', { tutar: fmtMoneyWhole(debt.amount) })}`}
         {!!debt?.people && debt.noRate > 0 && ` ${t('{n} kişinin ücreti girilmemiş, buna dahil değil.', { n: debt.noRate })}`}
       </Typography>
       {unknown.length > 0 && <Unknown people={unknown} />}

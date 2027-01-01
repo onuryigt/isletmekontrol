@@ -31,6 +31,8 @@ export interface IdleItem {
   lasts: number | null;
   excess: number;
   value: number;
+  /** Deponun tarihi geçmiş partilerinde kalan. */
+  expired?: number;
   lastOut: string | null;
   lastIn: string | null;
   inRecipe: boolean;
@@ -70,6 +72,7 @@ function Row({ i, d, branch }: { i: IdleItem; d: IdleList; branch: boolean }) {
       <Typography variant="body2">{why(i, d.windowDays)}</Typography>
       {i.kind === 'SLOW' && <Typography variant="body2" color="text.secondary">{t('{n} günlükten fazlası {miktar} {birim}.', { n: d.keepDays, miktar: fmtQty(i.excess), birim: unit })}</Typography>}
       {i.kind !== 'SLOW' && !i.inRecipe && <Typography variant="body2" color="text.secondary">{t('Hiçbir reçetede kullanılmıyor.')}</Typography>}
+      {!!i.expired && <Typography variant="body2" color="error">{t('{miktar} {birim} malın son kullanma günü geçmiş; önce onu ayırıp zayi yazın.', { miktar: fmtQty(i.expired), birim: unit })}</Typography>}
       {i.onOrder && <Typography variant="body2" color="error">{t('Yolda {miktar} {birim} daha var.', { miktar: fmtQty(i.onOrder.quantity), birim: unit })}</Typography>}
       {i.moveTo && <Typography variant="body2">{t('{sube} günde {hiz} {birim} kullanıyor; {miktar} {birim} oraya gönderilebilir.', { sube: i.moveTo.branch.name, hiz: fmtNumber(i.moveTo.perDay, i.moveTo.perDay < 1 ? 3 : 1), birim: unit, miktar: fmtQty(i.moveTo.quantity) })}</Typography>}
       <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ ml: -1 }}>

@@ -38,7 +38,7 @@ describe('birikmiş izin', () => {
     expect(historyUnknown(b, '2026-12-01', false)).toBe(true);
     expect(historyUnknown(b, '2026-12-01', true)).toBe(false);
     expect(historyUnknown(b, '2025-08-20', false)).toBe(false);
-    expect(historyUnknown(balance('2024-08-01', [{ startDate: '2025-09-01', workDays: 5 }, { startDate: '2026-09-01', workDays: 5 }]), '2026-12-01', false)).toBe(false);
+    expect(historyUnknown(balance('2024-08-01', [{ startDate: '2025-09-01', workDays: 5 }, { startDate: '2026-09-01', workDays: 5 }]), '2026-12-01', false)).toBe(true);
     expect(historyUnknown(balance('2026-03-01'), '2026-12-01', false)).toBe(false);
   });
   it('eksi bakiye birikim değildir', () => {

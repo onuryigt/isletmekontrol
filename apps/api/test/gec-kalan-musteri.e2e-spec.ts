@@ -74,6 +74,17 @@ describe('bu kez geç kalan müşteri', () => {
     expect((await liste()).items.map((i: any) => i.name)).toEqual(['Ada Ofis']);
   });
 
+  it('fatura seçilmeden yapılan ödeme planı müşteriyi listeden düşürür', async () => {
+    const id = await musteri('Taksitli A.Ş.');
+    await aliskanlik(id);
+    await satis(id, 30);
+    await satis(id, 28);
+    const mine = async () => (await liste()).items.find((i: any) => i.id === id);
+    expect(await mine()).toMatchObject({ count: 2, amount: 2 * TOTAL });
+    await k.api(k.A).post(`/finance/parties/${id}/payment-plans`).send({ side: 'RECEIVABLE', totalAmount: TOTAL, count: 2, firstDueDate: istDayAgo(-10), interval: 'MONTH' }).expect(201);
+    expect(await mine()).toMatchObject({ count: 1, amount: TOTAL });
+  });
+
   it('başka şubenin müdürü bu şubenin alacağını görmez; personel ve komşu hesap giremez', async () => {
     expect((await liste(mudur)).items).toEqual([]);
     await k.api(personel).get('/finance/parties/late-payers').expect(403);

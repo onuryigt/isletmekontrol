@@ -1,5 +1,5 @@
 /**
- * Birikmiş yıllık izin: kim kullanmalı, kalan iznin yaklaşık karşılığı ve izne
+ * Birikmiş yıllık izin: kim kullanmalı, kalan iznin işverene yaklaşık maliyeti ve izne
  * çıkmak için uygun tarih (docs/sozlesme/birikmis-izin.md). Yalnız okur.
  *
  * Yetki: liste LEAVE_APPROVE ya da LEAVE_MANAGE; tutar kişiyi kapsayan
@@ -39,9 +39,12 @@ export class LeaveBacklogService {
       const visible = members.filter((m) => perms.some((p) => access.has(p) && coversPerson(access, p, m.wp)) && (!branchId || m.wp.branches.some((b) => b.id === branchId)));
       const cfg = await loadLeaveConfig(tx);
       const balances = await balancesFor(tx, visible, today, cfg);
-      const adjusted = new Set((await tx.leaveBalanceAdjustment.findMany({ where: { membershipId: { in: visible.map((m) => m.id) } }, select: { membershipId: true }, distinct: ['membershipId'] })).map((a) => a.membershipId));
+      const recorded = new Set((await tx.leaveBalanceAdjustment.findMany({ where: { membershipId: { in: visible.map((m) => m.id) } }, select: { membershipId: true }, distinct: ['membershipId'] })).map((a) => a.membershipId));
+      const before = await tx.leaveRequest.groupBy({ by: ['membershipId'], where: { membershipId: { in: visible.map((m) => m.id) }, type: 'ANNUAL', status: 'APPROVED' }, _min: { startDate: true } });
+      const addedOn = new Map(visible.map((m) => [m.id, isoDay(m.createdAt)]));
+      for (const l of before) if (isoDay(l._min.startDate!) < addedOn.get(l.membershipId)!) recorded.add(l.membershipId);
       // Uygulamadan önce kullandığı izin bilinmeyen kişi birikmiş sayılmaz, ayrı söylenir.
-      const unknown = visible.filter((m) => historyUnknown(balances.get(m.id)!, isoDay(m.createdAt), adjusted.has(m.id)));
+      const unknown = visible.filter((m) => historyUnknown(balances.get(m.id)!, addedOn.get(m.id)!, recorded.has(m.id)));
       const sure = visible.filter((m) => !unknown.includes(m));
       const asks = sure
         .flatMap((m) => {
@@ -78,7 +81,7 @@ export class LeaveBacklogService {
           canAssign: access.has('LEAVE_MANAGE') && coversPerson(access, 'LEAVE_MANAGE', m.wp) && (m.id !== access.membershipId || access.isOwner),
         })),
         unknown: unknown.map((m) => ({ membershipId: m.id, personName: m.user.fullName })).sort((a, b) => a.personName.localeCompare(b.personName, 'tr')),
-        // Kişi bugün ayrılsa ödenecek izin; kimsenin ücreti görülmüyorsa null.
+        // Kalan iznin işverene maliyeti (ücret kaydı primler dahil tutulur); kimsenin ücreti görülmüyorsa null.
         debt: priced.length ? { amount: known.reduce((a, b) => a + b, 0), people: known.length, noRate: debt.size - known.length } : null,
       };
     });
