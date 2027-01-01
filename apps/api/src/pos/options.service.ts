@@ -42,6 +42,7 @@ import { type BulkGroupsDto, GROUP_BULK_MAX } from './options-extra.dto';
 import { assertGroupLimit, GROUP_SELECT_MAX, hasLimits, MULTIPLIER_MAX, rulesInItem } from './item-groups';
 import { lockItems } from './price-writer';
 import { applyStockOption } from './stock-option-items';
+import { NOTE_DAYS, readNoteSuggestions } from './note-suggestions';
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
 import { optionSaleKey, refreshSourceGroups, syncSourceGroup, type SyncResult } from './options-source';
 import { tmsg } from '../i18n/msg';
@@ -785,8 +786,18 @@ export class PosOptionsService {
       const rows = await tx.posNotePreset.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }] });
       // u-sadakat-qr 9: son 30 günde kaç satırda kullanıldı (satış ekranında öne çıkma bununla).
       const usage = await noteUsage(tx, access.accountId, businessId);
-      return { usageDays: NOTE_USAGE_DAYS, top: NOTE_TOP, notes: rows.map((n) => ({ ...noteView(n), uses: usage.get(n.id) ?? 0 })) };
+      return { usageDays: NOTE_USAGE_DAYS, top: NOTE_TOP, suggestions: true, notes: rows.map((n) => ({ ...noteView(n), uses: usage.get(n.id) ?? 0 })) };
     });
+  }
+
+  /** Kasada sık yazılan ama hazır notu olmayan notlar ve kullanılmayan hazır notlar. */
+  noteSuggestions(access: Access, businessId: string) {
+    this.assertBusiness(access, businessId);
+    return this.db.run(access, async (tx) => {
+      await this.business(tx, businessId);
+      const { timezone } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { timezone: true } });
+      return { days: NOTE_DAYS, ...await readNoteSuggestions(tx, { accountId: access.accountId, businessId, timezone }) };
+    }, { timeoutMs: 20_000 });
   }
 
   createNote(access: Access, dto: CreateNotePresetDto) {
