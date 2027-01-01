@@ -25,6 +25,8 @@ interface Found extends MissingInvoice {
   lastInvoice: string;
   /** Dönemi kapatmayacak kadar küçük, son faturadan sonra yazılmış en yeni gider: mevsimlik düşen fatura bu olabilir. */
   smallExpense: { day: string; amount: number } | null;
+  /** Hepsi, en yenisi önce: birden çok dönem gidere yazılmış olabilir. */
+  smallExpenses: { day: string; amount: number }[];
 }
 
 /** Girilmesi unutulan düzenli alış faturası: docs/sozlesme/girilmeyen-fatura.md. */
@@ -158,8 +160,8 @@ export class MissingInvoicesService {
       const direct = after.filter((e) => e.amount >= usual / 2);
       const miss = missingInvoice([...list, ...direct], today, d?.skippedTo ? dayOf(d.skippedTo) : null);
       if (!miss) continue;
-      const small = after.filter((e) => e.amount < usual / 2 && e.day > miss.lastDay).sort((a, b) => b.day.localeCompare(a.day))[0];
-      out.found.push({ ...miss, smallExpense: small ?? null, expenseDay: miss.lastDay > last ? miss.lastDay : null, lastInvoice: last, branch, partyId: id, name: party.name, phone: party.phone, taxId: party.taxId });
+      const small = after.filter((e) => e.amount < usual / 2 && e.day > miss.lastDay).sort((a, b) => b.day.localeCompare(a.day));
+      out.found.push({ ...miss, smallExpense: small[0] ?? null, smallExpenses: small, expenseDay: miss.lastDay > last ? miss.lastDay : null, lastInvoice: last, branch, partyId: id, name: party.name, phone: party.phone, taxId: party.taxId });
     }
     return out;
   }

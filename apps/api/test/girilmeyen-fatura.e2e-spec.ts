@@ -46,7 +46,7 @@ describe('girilmesi unutulan düzenli alış faturası', () => {
       items: [{
         partyId: elektrik, name: 'Ada Elektrik', phone: '0212 000 00 01', branchId: k.A.branchId, branchName: expect.any(String),
         everyDays: 30, monthly: false, lastDay: istDayAgo(40), expectedDay: istDayAgo(10), missed: 1, usualAmount: TOTAL, amount: TOTAL,
-        deliveries: 0, inbox: null, expenseDay: null, smallExpense: null, canCreate: true, canDecide: true,
+        deliveries: 0, inbox: null, expenseDay: null, smallExpense: null, smallExpenses: [], canCreate: true, canDecide: true,
       }],
     });
 

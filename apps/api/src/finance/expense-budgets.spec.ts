@@ -1,6 +1,6 @@
 import { budgetResult, type BudgetFacts, median, monthStart, noticeLevel, type PastMonth } from './expense-budgets';
 
-const month = (over: Partial<PastMonth> = {}): PastMonth => ({ total: 1000, free: 1000, freeCount: 10, freeAfter: 500, ...over });
+const month = (over: Partial<PastMonth> = {}): PastMonth => ({ total: 1000, free: 1000, freeDays: 10, freeAfter: 500, ...over });
 const facts = (over: Partial<BudgetFacts> = {}): BudgetFacts => ({ amount: 1000, spent: 400, free: 400, planned: 0, plannedFixed: 0, past: [month(), month(), month()], ...over });
 const both = (f: BudgetFacts) => [budgetResult(f).state, budgetResult(f).expected, noticeLevel(f, budgetResult(f))];
 
@@ -25,15 +25,23 @@ describe('gider bütçesi', () => {
   });
 
   it('ayda bir ödenen kalem erken ödendiyse ikinci kez beklenmez, ödenmediyse beklenir', () => {
-    const past = [1, 2, 3].map(() => month({ freeCount: 1, freeAfter: 1000 }));
+    const past = [1, 2, 3].map(() => month({ freeDays: 1, freeAfter: 1000 }));
     expect(budgetResult(facts({ spent: 1000, free: 1000, past })).expected).toBe(1000);
     expect(budgetResult(facts({ spent: 0, free: 0, past })).expected).toBe(1000);
     // Elle yazılırken sabit maliyete taşındı: yalnız bir kez beklenir.
     expect(budgetResult(facts({ spent: 0, free: 0, planned: 1000, past })).expected).toBe(1000);
   });
 
+  it('ayda birkaç kez ödenen kalemde günü kayan fatura ikinci kez beklenmez, geciken maaş unutulmaz', () => {
+    const bills = [1, 2, 3].map(() => month({ total: 46_000, free: 46_000, freeDays: 4, freeAfter: 30_000 }));
+    expect(both(facts({ amount: 50_000, spent: 46_000, free: 46_000, past: bills }))).toEqual(['OK', 46_000, 0]);
+    const wages = [1, 2, 3].map(() => month({ total: 180_000, free: 180_000, freeDays: 1, freeAfter: 180_000 }));
+    expect(budgetResult(facts({ spent: 180_000, free: 180_000, past: wages })).expected).toBe(180_000);
+    expect(budgetResult(facts({ spent: 0, free: 0, past: wages.map((m) => ({ ...m, freeAfter: 0 })) })).expected).toBe(180_000);
+  });
+
   it('sabit maliyetten ödenen tutar alışılan gidere bir daha eklenmez', () => {
-    const past = [1, 2, 3].map(() => month({ free: 0, freeCount: 0, freeAfter: 0 }));
+    const past = [1, 2, 3].map(() => month({ free: 0, freeDays: 0, freeAfter: 0 }));
     expect(budgetResult(facts({ spent: 1000, free: 0, past }))).toMatchObject({ expected: 1000, state: 'OK', usual: 1000 });
   });
 

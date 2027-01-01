@@ -24,7 +24,7 @@ const summary = (over: Partial<ShiftWeekSummary> = {}): ShiftWeekSummary => ({
 describe('personel maliyeti hedefi hesabı', () => {
   it('yalnız planı ve geçmişi olan günleri kıyaslar; azaltılacak saati ve taşan günü bulur', () => {
     const w = laborTargetWeek(summary(), dayKey(monday))!;
-    expect(w).toMatchObject({ days: 2, ratio: 35, cost: 700000, allowed: 600000, over: true, overHours: 3, overDays: [{ date: dayKey(monday), ratio: 50 }] });
+    expect(w).toMatchObject({ days: 2, ratio: 35, cost: 700000, allowed: 600000, over: true, overHours: 2, overDays: [{ date: dayKey(monday), ratio: 50 }] });
     expect(laborTargetWeek(summary({ laborTargetPct: 35 }), dayKey(monday))).toMatchObject({ over: false, overHours: null });
     expect(laborTargetWeek(summary({ missingRates: [{ membershipId: 'm', personName: 'X' }] }), dayKey(monday))!.overHours).toBeNull();
     expect(laborTargetWeek(summary({ laborTargetPct: null }), dayKey(monday))).toBeNull();
@@ -45,10 +45,9 @@ describe('vardiya planında personel maliyeti hedefi', () => {
 
   it('aşan haftayı, saati ve günü söyler; hedef değişir ve kalkar', async () => {
     const { api } = open(summary());
-    expect(await screen.findByText(/hedef en çok %30, plan %35\./)).toBeInTheDocument();
-    expect(screen.getByText(/en çok .*6\.000.* olmalı, plan .*7\.000.*yaklaşık 3 saat azaltın/)).toBeInTheDocument();
+    expect(await screen.findByText(/geçmiş satışı olan 2 günde plan .*hedef en çok %30, plan %35\./)).toBeInTheDocument();
+    expect(screen.getByText(/en çok .*6\.000.* olmalı, plan .*7\.000.*yaklaşık 2 saat azaltın/)).toBeInTheDocument();
     expect(screen.getByText(/En çok taşan günler: .*Pazartesi %50\./)).toBeInTheDocument();
-    expect(screen.getByText(/geçmiş satışı olan 2 gün sayıldı/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Maliyet hedefini değiştir' }));
     const d = within(await screen.findByRole('dialog', { name: 'Personel maliyeti hedefi' }));
     const field = d.getByLabelText('En çok');
@@ -70,6 +69,10 @@ describe('vardiya planında personel maliyeti hedefi', () => {
     const first = open(summary({ laborTargetPct: null }));
     expect(await screen.findByRole('button', { name: 'Maliyet hedefi yaz' })).toBeInTheDocument();
     first.unmount();
+    const unpriced = open(summary({ laborTargetPct: 40, missingRates: [{ membershipId: 'm', personName: 'X' }] }));
+    expect(await screen.findByText(/1 kişinin ücreti girilmemiş; plan %35 görünüyor ama gerçek maliyet daha yüksek/)).toBeInTheDocument();
+    expect(screen.queryByText(/hedefinin içinde/)).toBeNull();
+    unpriced.unmount();
     for (const s of [summary({ costVisible: false, laborTargetPct: null }), summary({ laborTargetPct: undefined })]) {
       const { unmount } = open(s);
       await screen.findByText('Planlı saat');

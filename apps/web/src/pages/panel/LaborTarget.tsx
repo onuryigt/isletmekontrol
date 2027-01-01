@@ -69,7 +69,9 @@ export function LaborTarget({ summary }: { summary: ShiftWeekSummary }) {
     <>
       {w?.over ? (
         <Alert severity="warning" sx={{ mb: 2, '@media print': { display: 'none' } }}>
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('Plan personel maliyeti hedefinin üstünde: hedef en çok {hedef}, plan {oran}.', { hedef: fmtPct(w.target), oran: fmtPct(w.ratio) })}</Typography>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{w.days < 7
+              ? t('Planı ve geçmiş satışı olan {n} günde plan personel maliyeti hedefinin üstünde: hedef en çok {hedef}, plan {oran}.', { n: w.days, hedef: fmtPct(w.target), oran: fmtPct(w.ratio) })
+              : t('Plan personel maliyeti hedefinin üstünde: hedef en çok {hedef}, plan {oran}.', { hedef: fmtPct(w.target), oran: fmtPct(w.ratio) })}</Typography>
           <Typography variant="body2">
             {t('Beklenen ciroya göre en çok {izin} olmalı, plan {maliyet}.', { izin: money(w.allowed), maliyet: money(w.cost) })}{' '}
             {w.overHours !== null && t('Hedefe inmek için yaklaşık {n} saat azaltın.', { n: fmtNumber(w.overHours) })}
@@ -77,13 +79,14 @@ export function LaborTarget({ summary }: { summary: ShiftWeekSummary }) {
           {w.overDays.length > 0 && (
             <Typography variant="body2">{t('En çok taşan günler: {gunler}.', { gunler: w.overDays.slice(0, SHOWN_DAYS).map((d) => `${fmtLongDay(`${d.date}T12:00:00`)} ${fmtPct(d.ratio)}`).join(', ') })}</Typography>
           )}
-          {w.days < 7 && <Typography variant="body2">{t('Planı ve geçmiş satışı olan {n} gün sayıldı.', { n: w.days })}</Typography>}
           {edit}
         </Alert>
       ) : (
         <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" sx={{ columnGap: 1, mb: 2, '@media print': { display: 'none' } }}>
           <Typography variant="body2" color="text.secondary">
-            {w
+            {w && summary.missingRates.length > 0
+              ? t('{n} kişinin ücreti girilmemiş; plan {oran} görünüyor ama gerçek maliyet daha yüksek. Hedef en çok {hedef}.', { n: summary.missingRates.length, oran: fmtPct(w.ratio), hedef: fmtPct(w.target) })
+              : w
               ? t('Plan personel maliyeti hedefinin içinde: hedef en çok {hedef}, plan {oran}.', { hedef: fmtPct(w.target), oran: fmtPct(w.ratio) })
               : summary.laborTargetPct
                 ? t('Personel maliyeti hedefi en çok {hedef}. Plan ya da geçmiş satış olmadığı için bu hafta kıyaslanamıyor.', { hedef: fmtPct(summary.laborTargetPct) })

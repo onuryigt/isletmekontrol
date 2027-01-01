@@ -66,7 +66,9 @@ function Person({ r }: { r: StarterRow }) {
         <Typography sx={{ fontWeight: 600 }} color={urgent ? 'error' : undefined}>{r.daysLeft === 0 ? t('Bugün') : t('{n} gün kaldı', { n: r.daysLeft })}</Typography>
       </Stack>
       <Typography variant="body2">
-        {trial ? t('İki aylık deneme süresinin son günü {tarih}.', { tarih: fmtDate(r.day) }) : t('{tarih} günü bir yılı doluyor; yıllık izin ve kıdem tazminatı hakkı doğar.', { tarih: fmtDate(r.day) })}
+        {trial ? t('İki aylık deneme süresinin son günü {tarih}.', { tarih: fmtDate(r.day) }) : r.rehired
+            ? t('Son işe girişinin üstünden {tarih} günü bir yıl geçiyor. Daha önce de burada çalıştığı için yıllık izin ve kıdem hakkı daha önce doğmuş olabilir; muhasebecinize sorun.', { tarih: fmtDate(r.day) })
+            : t('{tarih} günü bir yılı doluyor; yıllık izin ve kıdem tazminatı hakkı doğar.', { tarih: fmtDate(r.day) })}
         {' '}{factsText(r)}
       </Typography>
       {trial && r.rehired && <Typography variant="body2" color="text.secondary">{t('Daha önce de burada çalışmış; yeni deneme süresi geçerli olmayabilir, muhasebecinize sorun.')}</Typography>}

@@ -43,6 +43,8 @@ describe('yeni başlayanlar', () => {
       await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, created_by_id, starts_at, ends_at, updated_at) SELECT gen_random_uuid(), $1, $2, id, user_id, $4::timestamp, $4::timestamp + interval '8 hours', now() FROM memberships WHERE id = $3`, [k.A.accountId, k.A.branchId, ali.membershipId, at]);
       if (late !== null) await k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4::timestamp + $5 * interval '1 minute', $4::timestamp + interval '8 hours', now())`, [k.A.accountId, k.A.branchId, ali.membershipId, at, late]);
     }
+    // Öteki şube vardiya yazıyor ama giriş çıkış kullanmıyor.
+    for (const ago of [10, 9]) await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, created_by_id, starts_at, ends_at, updated_at) SELECT gen_random_uuid(), $1, $2, id, user_id, $4::timestamp, $4::timestamp + interval '8 hours', now() FROM memberships WHERE id = $3`, [k.A.accountId, k.sube2, can.membershipId, `${addDays(today, -ago)}T09:00:00Z`]);
   });
   afterAll(() => k.kapat());
 
@@ -50,6 +52,7 @@ describe('yeni başlayanlar', () => {
     const d = await list(k.A);
     expect(d.rows.map((r: any) => [r.personName, r.kind])).toEqual([['Ali Deneme', 'PROBATION'], ['Can Öteki', 'PROBATION'], ['Ece Bir Yıl', 'YEAR']]);
     expect(d.rows[0]).toMatchObject({ attendance: { shifts: 3, late: 1, absent: 1 }, tasks: { due: 0, onTime: 0 }, warnings: 0, rehired: false, canDepart: true });
+    expect(d.rows.slice(1).map((r: any) => r.attendance)).toEqual([null, { shifts: 0, late: 0, absent: 0 }]);
     expect(d.noDate.map((p: any) => p.personName)).toEqual(['Yeni Tarihsiz']);
     expect((await list(k.A, `?branchId=${k.sube2}`)).rows.map((r: any) => r.personName)).toEqual(['Can Öteki']);
     expect((await list(k.B, '', k.B)).rows).toEqual([]);

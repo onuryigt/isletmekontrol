@@ -27,11 +27,13 @@ describe('yeni başlayanlar', () => {
   });
 
   it('yeniden alınanda uyarır; ayrılış yetkisi yoksa düğme yok; tarihi boş kişiyi söyler', async () => {
-    open({ today: '2027-01-01', rows: [row({ rehired: true, canDepart: false, daysLeft: 0, attendance: { shifts: 0, late: 0, absent: 0 } })], noDate: [{ membershipId: '33333333-3333-4333-8333-333333333333', personName: 'Yeni Kişi' }] });
+    open({ today: '2027-01-01', rows: [row({ rehired: true, canDepart: false, daysLeft: 0, attendance: { shifts: 0, late: 0, absent: 0 } }), row({ membershipId: '44444444-4444-4444-8444-444444444444', personName: 'Eski Yeni', kind: 'YEAR', rehired: true })], noDate: [{ membershipId: '33333333-3333-4333-8333-333333333333', personName: 'Yeni Kişi' }] });
     const c = within(await card());
     expect(c.getByText('Bugün')).toBeInTheDocument();
     expect(c.getByText(/Yazılmış vardiyası yok/)).toBeInTheDocument();
     expect(c.getByText(/yeni deneme süresi geçerli olmayabilir/)).toBeInTheDocument();
+    expect(c.getByText(/yıllık izin ve kıdem hakkı daha önce doğmuş olabilir; muhasebecinize sorun/)).toBeInTheDocument();
+    expect(c.queryByText(/hakkı doğar/)).toBeNull();
     expect(c.queryByRole('link', { name: /ayrılışını/ })).toBeNull();
     expect(c.getByRole('link', { name: 'Yeni Kişi' })).toBeInTheDocument();
   });

@@ -21,7 +21,7 @@ gelen kutusunu göremiyorsa null), `expenseDay` (son faturadan sonra gider yazı
 - Aralığın dörtte biri kadar (en az 3, en çok 10 gün) beklenir, sonra söylenir. 3 dönemden uzun süredir yoksa iş bitmiş sayılır.
 - Son faturadan sonra doğrudan gider yazılan dönem girilmiş sayılır; yalnız ondan sonraki dönemler eksiktir. Olağan
   faturanın yarısından küçük gider (fiş) dönemi kapatmaz; mevsimlik düşen fatura olabileceği için en yenisi
-  `smallExpense` (`day`, `amount`, yoksa null) ile satırda yazılır. Giderden hemen sonra kesilen e-fatura o dönemindir, önerilmez.
+  `smallExpenses` (`day`, `amount`; en yenisi önce, `smallExpense` ilki ya da null) ile satırda yazılır. Giderden hemen sonra kesilen e-fatura o dönemindir, önerilmez.
 - Arşivli tedarikçi, arşivli şube ve süren sabit maliyeti tanımlı tedarikçi (kendi takvimi var) söylenmez.
 - `inbox.shared`: tedarikçi işletmenin başka şubesine de fatura kesiyor. E-fatura hangi şubenin olduğunu söylemediği için
   ekran elle girişi ve aramayı da açık bırakır.

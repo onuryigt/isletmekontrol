@@ -62,7 +62,6 @@ export function Turnover({ branchId }: { branchId?: string }) {
   const d = q.data;
   if (!d?.left) return null;
   const people = (n: number) => t('{n} kişi', { n });
-  const known = d.left - d.stay.unknown;
   return (
     <Card component="section" aria-labelledby={id} sx={{ p: 2, mb: 2 }}>
       <Typography id={id} variant="subtitle1" component="h2">{t('Neden ve ne zaman ayrılıyorlar')}</Typography>
@@ -72,9 +71,9 @@ export function Turnover({ branchId }: { branchId?: string }) {
       </Typography>
       <Typography variant="body2" color="text.secondary">
         {d.previous && (d.previous.rate !== null && d.rate !== null ? t('Önceki yıl {n} kişi, oran {oran}.', { n: d.previous.left, oran: fmtPct(d.previous.rate) }) : t('Önceki yıl {n} kişi.', { n: d.previous.left }))}{' '}
-        {t('Aynı sürede {n} kişi işe başladı.', { n: d.hired })}
+        {d.hired > 0 && t('Aynı sürede {n} kişi işe başladı.', { n: d.hired })}
       </Typography>
-      {d.stay.early >= 3 && d.stay.early * 2 >= known && (
+      {d.stay.early >= 3 && d.stay.early * 2 >= d.left && (
         <Typography variant="body2" sx={{ mt: 1, fontWeight: 600 }}>{t('Ayrılanların en az yarısı ilk üç ayında gitmiş. İşe alırken anlatılan işe ve ilk haftalardaki eğitime bakın.')}</Typography>
       )}
       <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ gap: 3, mt: 2 }}>

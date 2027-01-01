@@ -10,15 +10,15 @@ export const MIN_MONTHS = 2;
 const GUESS_MARGIN = 1.05;
 /** Tahmine dayanan bildirim için bütçenin en az bu kadarı harcanmış olmalı: bütçesini bilerek düşürene ay başında yazılmaz. */
 const GUESS_NOTICE_SHARE = 0.5;
-/** Ayda en çok bu kadar kaydı olan kalem tek seferde ödenir (elektrik, kira): kalan günler değil ay toplamı örnek alınır. */
-const LUMPY_RECORDS = 2;
+/** Ayda bundan az güne yazılan kalem birkaç seferde ödenir (kira, faturalar, maaşlar): günü kayabilir, kalan günler değil ay toplamı örnek alınır. */
+const SPREAD_DAYS = 8;
 
 export interface PastMonth {
   /** Kalemin ay toplamı. */
   total: number;
-  /** Sabit maliyetten gelmeyen tutar, kayıt sayısı ve bugünün gününden sonraya düşen tutar. */
+  /** Sabit maliyetten gelmeyen tutar, kaç ayrı güne yazıldığı ve bugünün gününden sonraya düşen tutar. */
   free: number;
-  freeCount: number;
+  freeDays: number;
   freeAfter: number;
 }
 
@@ -59,7 +59,7 @@ export function budgetResult(f: BudgetFacts): BudgetResult {
   const enough = f.past.length >= MIN_MONTHS;
   const rest = !enough
     ? 0
-    : median(f.past.map((m) => m.freeCount)) <= LUMPY_RECORDS
+    : median(f.past.map((m) => m.freeDays)) < SPREAD_DAYS
       ? // Geçen aya kadar elle yazılan kira sabit maliyete taşındıysa iki kez beklenmesin: ay toplamı da sınırdır.
         Math.max(0, Math.min(median(f.past.map((m) => m.free)) - f.free, median(f.past.map((m) => m.total)) - known))
       : median(f.past.map((m) => m.freeAfter));

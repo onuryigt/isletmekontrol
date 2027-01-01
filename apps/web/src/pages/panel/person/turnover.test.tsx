@@ -30,11 +30,11 @@ describe('işten ayrılma', () => {
   });
 
   it('yeni hesapta ve küçük ekipte oran yazmaz; tek şubede şube listesi yok', async () => {
-    open(data({ months: 2, rate: null, previous: null, stay: { early: 1, firstYear: 0, longer: 0, unknown: 7 }, branches: data().branches.slice(0, 1) }));
+    open(data({ months: 2, rate: null, previous: null, hired: 0, stay: { early: 3, firstYear: 0, longer: 0, unknown: 5 }, branches: data().branches.slice(0, 1) }));
     const c = within(await card());
     expect(c.getByText(/Kayıtların başladığı son 2 ayda 8 kişi ayrıldı\./)).toBeInTheDocument();
     expect(c.queryByText(/oran/)).toBeNull();
-    expect(c.queryByText(/en az yarısı/)).toBeNull();
+    expect(c.queryByText(/en az yarısı|işe başladı/)).toBeNull();
     expect(c.queryByText('Şubelere göre')).toBeNull();
   });
 

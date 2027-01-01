@@ -822,6 +822,8 @@ export interface MissingInvoice {
   expenseDay?: string | null;
   /** Dönemi kapatmayan, olağan faturanın yarısından küçük en yeni gider. */
   smallExpense?: { day: string; amount: number } | null;
+  /** Hepsi, en yenisi önce; eski sunucuda yok. */
+  smallExpenses?: { day: string; amount: number }[];
   canCreate: boolean;
   canDecide: boolean;
 }

@@ -30,14 +30,18 @@ describe('Gider bütçesi', () => {
     for (const name of ['Ambalaj', 'Aidat', 'Bakım']) kalem[name] = (await k.api(k.A).post('/finance/categories').send({ businessId: k.A.businessId, name }).expect(201)).body.id;
     for (const back of [1, 2, 3]) for (const d of [3, 8, 20, 25]) await gider('Ambalaj', 10_000, ay(back, d));
   });
-  afterAll(() => k.kapat());
+  afterAll(async () => {
+    // Sabit maliyet üretimi bütün hesapları dolaşır: açık kalan, başka dosyanın sayısını değiştirir.
+    await k.db.query('UPDATE recurring_costs SET archived_at = now() WHERE account_id = $1', [k.A.accountId]);
+    await k.kapat();
+  });
 
   it('bütçesiz kalem alışılan tutarla gelir; bütçe yazılınca harcanan, kalan ve ay sonu hesaplanır', async () => {
     await gider('Ambalaj', 15_000, ay(0, 5));
-    expect(await bul('Ambalaj')).toEqual({ categoryId: kalem.Ambalaj, name: 'Ambalaj', amount: null, spent: 15_000, planned: 0, usual: 40_000, expected: 35_000, left: null, state: null, sure: false });
+    expect(await bul('Ambalaj')).toEqual({ categoryId: kalem.Ambalaj, name: 'Ambalaj', amount: null, spent: 15_000, planned: 0, usual: 40_000, expected: 40_000, left: null, state: null, sure: false });
     const res = (await yaz([['Ambalaj', 30_000]]).expect(200)).body.branches[0];
     expect(res).toMatchObject({ month: ay(0, 1), canManage: true });
-    expect(res.items.find((i: { name: string }) => i.name === 'Ambalaj')).toMatchObject({ amount: 30_000, left: 15_000, expected: 35_000, state: 'WILL', sure: false });
+    expect(res.items.find((i: { name: string }) => i.name === 'Ambalaj')).toMatchObject({ amount: 30_000, left: 15_000, expected: 40_000, state: 'WILL', sure: false });
     expect((await k.izler('finance.expense_budgets_saved')).map((i) => i.meta)).toEqual([{ changed: 1 }]);
   });
 
