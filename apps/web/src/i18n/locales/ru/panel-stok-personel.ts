@@ -3170,6 +3170,7 @@ const dict: Dictionary = {
   'Şubenin satışlarını gören herkes': 'Все, кто видит продажи филиала',
   'Şubenin uygulama menüsü': 'Меню филиала в приложении',
   'Şubenizde değişen fiyatlar, menüye eklenen ya da satıştan kalkan ürünler, şubelerin önerdiği ürünler ve sonuçları.': 'Изменения цен в вашем филиале, товары, добавленные в меню или снятые с продажи, а также предложения филиалов и решения по ним.',
+  'Şubeye genelde {n} günde bir sevk geliyor.': 'В филиал обычно приходит поставка раз в {n} дн.',
   'Şubeye kesilen fark belgesi': 'Документ на разницу для филиала',
   'Şubeye özel istasyonlar': 'Станции филиала',
   'Şubeye özel kural, bu şube için genel kuralın tamamının yerine geçer.': 'Правило филиала полностью заменяет для него общее правило.',

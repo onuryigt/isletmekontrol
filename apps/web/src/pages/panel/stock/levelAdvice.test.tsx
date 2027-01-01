@@ -45,16 +45,23 @@ describe('kullanıma göre kritik seviye', () => {
 
   it('şubeden ve mutfaktan gelen malın süresini ayrı söyler; seviye bu arada değiştiyse listeyi yeniler', async () => {
     const user = userEvent.setup({ delay: null });
-    const { api } = open(of([item({ source: 'TRANSFER', waitDays: 2 }), item({ productId: 'p4', name: 'Sos', source: 'KITCHEN', waitDays: 1 })]), reply(409, { message: 'Değişti.' }));
+    const rowsOf = (critical: number) => of([item({ source: 'TRANSFER', waitBasis: 'ASKED', waitDays: 2 }), item({ productId: 'p4', name: 'Sos', source: 'KITCHEN', waitDays: 1, criticalLevel: critical }), item({ productId: 'p5', name: 'Peynir', source: 'TRANSFER', waitBasis: 'ROUND', waitDays: 3 })]);
+    let now = 5;
+    const { api } = open(() => rowsOf(now), () => (now === 5 ? ((now = 6), reply(409, { message: 'Değişti.' })) : { changed: 2 }));
     await user.click(within(await section()).getByRole('button', { name: 'Önerilen seviyeleri göster' }));
     const d = within(await screen.findByRole('dialog'));
     const rows = d.getAllByRole('listitem').map((l) => l.textContent);
     expect(rows[0]).toMatch(/Başka şubeden genelde 2 günde geliyor\./);
     expect(rows[1]).toMatch(/Mutfakta yapılıyor, bir gün önceden yapılır sayıldı\..*Elde 8 kg var: yapma zamanı\./);
-    const before = api.find('GET', '/stock/levels/advice').length;
-    await user.click(d.getByRole('button', { name: 'Seçilenleri yaz (2)' }));
-    expect(await d.findByText('Değişti.')).toBeInTheDocument();
-    await waitFor(() => expect(api.find('GET', '/stock/levels/advice').length).toBeGreaterThan(before));
+    expect(rows[2]).toMatch(/Şubeye genelde 3 günde bir sevk geliyor\./);
+    const kiyma = d.getByLabelText('Kıyma: Kritik seviye');
+    await user.clear(kiyma);
+    await user.type(kiyma, '21');
+    await user.click(d.getByRole('button', { name: 'Seçilenleri yaz (3)' }));
+    // Değişen satırın seçimi kalkar, yazılan miktar kalır; pencere kapanmadan yeniden yazılır.
+    await user.click(await d.findByRole('button', { name: 'Seçilenleri yaz (2)' }));
+    await waitFor(() => expect(api.find('PUT', '/stock/levels/advice')).toHaveLength(2));
+    expect((api.find('PUT', '/stock/levels/advice')[1].body as { items: unknown[] }).items).toMatchObject([{ productId: 'p1', criticalLevel: 21, seenCritical: 5 }, { productId: 'p5', criticalLevel: 18 }]);
   });
 
   it('yazamayan yalnız okur; söylenecek şey yoksa ve eski sunucuda görünmez', async () => {

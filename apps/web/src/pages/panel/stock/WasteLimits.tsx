@@ -73,7 +73,7 @@ function LimitsDialog({ items, onClose }: { items: WasteLimitItem[]; onClose(): 
               onChange={(e) => { setValues((v) => ({ ...v, [i.branchId]: e.target.value })); setBad(null); }}
               disabled={save.isPending}
               error={bad === i.branchId}
-              helperText={bad === i.branchId ? t('0,1 ile 50 arasında bir sayı yazın.') : i.ratio === null ? t('Oran için en az 14 günlük ciro gerekir.') : t('Son 30 günde {oran}.', { oran: fmtPct(i.ratio, 2) })}
+              helperText={bad === i.branchId ? t('0,1 ile 50 arasında bir sayı yazın.') : i.ratio === null ? t('Oran için en az 14 günlük ciro gerekir.') : `${t('Son 30 günde {oran}.', { oran: fmtPct(i.ratio, 2) })} ${uncounted([i])}`.trim()}
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 4 }, input: { endAdornment: <InputAdornment position="end">%</InputAdornment> } }}
             />
           ))}

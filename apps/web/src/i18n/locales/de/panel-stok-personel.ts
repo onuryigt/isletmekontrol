@@ -3170,6 +3170,7 @@ const dict: Dictionary = {
   'Şubenin satışlarını gören herkes': 'Alle, die die Verkäufe der Filiale sehen',
   'Şubenin uygulama menüsü': 'App-Menü der Filiale',
   'Şubenizde değişen fiyatlar, menüye eklenen ya da satıştan kalkan ürünler, şubelerin önerdiği ürünler ve sonuçları.': 'Geänderte Preise in Ihrer Filiale, neu aufgenommene oder aus dem Verkauf genommene Produkte sowie Produktvorschläge der Filialen und deren Ergebnisse.',
+  'Şubeye genelde {n} günde bir sevk geliyor.': 'Die Filiale erhält meist alle {n} Tage eine Lieferung.',
   'Şubeye kesilen fark belgesi': 'Differenzbeleg für die Filiale',
   'Şubeye özel istasyonlar': 'Filialeigene Stationen',
   'Şubeye özel kural, bu şube için genel kuralın tamamının yerine geçer.': 'Eine Filialregel ersetzt für diese Filiale die gesamte allgemeine Regel.',

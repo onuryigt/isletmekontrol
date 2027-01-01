@@ -72,6 +72,18 @@ export function scheduleGap(weekdays: readonly number[]): number {
   return d.length ? Math.max(...d.map((x, i) => (d[(i + 1) % d.length] - x + 7) % 7 || 7)) : 1;
 }
 
+/**
+ * Sevkler haftanın hep aynı günlerindeyse (yalnız pazartesi) iki araç arası; gelişler o günlere rastlantıyla düşebiliyorsa 0.
+ * Talep araçtan bir gün önce yazılsa da salı gelen uyarı bir sonraki pazartesiyi bekler.
+ */
+export function fixedRound(days: readonly string[]): number {
+  const list = [...new Set(days)];
+  const on = new Set(list.map(isoWeekday));
+  if (!on.size || on.size > 3) return 0;
+  const ways = [7, 21, 35][on.size - 1];
+  return ways * (on.size / 7) ** list.length < 0.02 ? scheduleGap([...on]) : 0;
+}
+
 /** Tek büyük fire o haftanın gününü şişirmez: en yüksek gün ikinciye indirilir. */
 export function calmWaste(days: ReadonlyMap<string, number>): Map<string, number> {
   const cap = Math.max(0, [...days.values()].sort((a, b) => b - a)[1] ?? 0);
@@ -91,7 +103,8 @@ export function adviceOf(i: { byWeekday: readonly number[]; waitDays: number; wa
   if (!kind) return null;
   const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
   const upTo = suggested + busiest(i.byWeekday, i.gapDays);
-  const max = Math.max(suggested, roundLevel(i.shelfLifeDays === null ? upTo : Math.min(upTo, perDay * i.shelfLifeDays), i.whole));
+  // Raf ömrü geliş süresinden kısaysa da azami, uyarı seviyesinin bir gün üstündedir: dolu raf uyarmasın.
+  const max = Math.max(roundLevel(suggested + busiest(i.byWeekday, 1), i.whole), roundLevel(i.shelfLifeDays === null ? upTo : Math.min(upTo, perDay * i.shelfLifeDays), i.whole));
   return { kind, perDay: r4(perDay), need: r4(need), suggested, suggestedMax: i.max !== null && i.max < suggested ? max : null };
 }
 
@@ -130,7 +143,20 @@ async function supplyOf(tx: Tx, branches: readonly StockBranch[], productIds: st
   const byBranch = new Map<string, number[]>();
   for (const r of took) byBranch.set(r.branch_id, [...(byBranch.get(r.branch_id) ?? []), r.days]);
   const transferWait = new Map([...byBranch].flatMap(([id, l]) => (l.length < MIN_ARRIVALS ? [] : [[id, Math.min(MAX_WAIT_DAYS, Math.max(1, middle(l)))] as const])));
-  return { arrivals, transferWait };
+  // Ürünün kendi aralığı değil, şubeye gelen bütün sevkler: her gün araç gelen şubede peynir on günde bir gönderilse de ertesi gün gelebilir.
+  const rounds = await tx.$queryRaw<{ branch_id: string; days: string[] }[]>(Prisma.sql`
+    SELECT t.target_branch_id::text AS branch_id, ARRAY_AGG(DISTINCT m.business_date::text) AS days
+    FROM stock_transfers t JOIN stock_movements m ON m.source_type = 'STOCK_TRANSFER' AND m.source_id = t.id AND m.type = 'TRANSFER_IN'
+    WHERE t.target_branch_id = ANY(${ids}) AND t.source_branch_id <> t.target_branch_id AND t.status <> 'CANCELLED' AND m.business_date >= ${since}::date
+    GROUP BY 1`);
+  const waits = new Map<string, { days: number; basis: 'ASKED' | 'ROUND' }>();
+  for (const r of rounds) {
+    const asked = transferWait.get(r.branch_id);
+    const gap = usualGap(r.days);
+    if (asked !== undefined) waits.set(r.branch_id, { days: Math.max(asked, fixedRound(r.days)), basis: 'ASKED' });
+    else if (gap !== null) waits.set(r.branch_id, { days: gap, basis: 'ROUND' });
+  }
+  return { arrivals, waits };
 }
 
 /** Görünen şubelerde son dört tam haftada düzenli kullanılan ürünler. `db.run` içinde çağrılır. */
@@ -220,11 +246,12 @@ export async function loadUsage(tx: Tx, i: { businessId: string; branches: reado
     const came = supply.arrivals.get(`${r.branchId}|${r.productId}`);
     const source: SupplySource = came?.source ?? 'SUPPLIER';
     const gap = came ? usualGap(came.days) : null;
-    // Talep yazılmadan gelen sevkte şube bir sonraki sevki bekler.
-    const wait = source === 'KITCHEN' ? 1 : source === 'TRANSFER' ? (supply.transferWait.get(r.branchId) ?? gap) : (waitOf.get(supplierId) ?? null);
+    // Talep yazılmayan şube bir sonraki sevki bekler.
+    const round = source === 'TRANSFER' ? supply.waits.get(r.branchId) : undefined;
+    const wait = source === 'KITCHEN' ? 1 : source === 'TRANSFER' ? (round?.days ?? null) : (waitOf.get(supplierId) ?? null);
     if (source === 'TRANSFER' && wait === null) return [];
     const waitDays = wait ?? ASSUMED_WAIT_DAYS;
-    return [{ branchId: r.branchId, productId: r.productId, byWeekday: sum.map((n, d) => Math.max(0, n / seen[d])), waitDays, waitKnown: wait !== null, gapDays: gap ?? (source === 'SUPPLIER' ? gapOf.get(supplierId) : undefined) ?? waitDays, source, supplierName: source === 'SUPPLIER' ? (nameOf.get(supplierId) ?? null) : null }];
+    return [{ branchId: r.branchId, productId: r.productId, byWeekday: sum.map((n, d) => Math.max(0, n / seen[d])), waitDays, waitKnown: wait !== null, waitBasis: round?.basis ?? null, gapDays: gap ?? (source === 'SUPPLIER' ? gapOf.get(supplierId) : undefined) ?? waitDays, source, supplierName: source === 'SUPPLIER' ? (nameOf.get(supplierId) ?? null) : null }];
   });
   return { unknownBranches, rows };
 }

@@ -19,7 +19,7 @@ describe('iki kez yazılmış olabilecek gider', () => {
   beforeAll(async () => {
     k = await merkezKit('Çift Gider');
     for (const a of [k.A, k.B]) await k.api(a, a).put('/modules/FINANCE').send({ enabled: true }).expect(200);
-    for (const name of ['Elektrik', 'Ekmek', 'Temizlik', 'Sebze']) kalem[name] = (await k.api(k.A).post('/finance/categories').send({ businessId: k.A.businessId, name }).expect(201)).body.id;
+    for (const name of ['Elektrik', 'Ekmek', 'Temizlik', 'Sebze', 'Manav']) kalem[name] = (await k.api(k.A).post('/finance/categories').send({ businessId: k.A.businessId, name }).expect(201)).body.id;
     mudur = await k.davet('Şube Müdürü', 'Kadıköy Müdürü', [{ branchId: k.sube2 }]);
     personel = await k.davet('Personel', 'Ali', [{ branchId: k.A.branchId }]);
     for (let n = 1; n <= 8; n += 1) await gider('Ekmek', 50_000, ago(n));
@@ -61,6 +61,15 @@ describe('iki kez yazılmış olabilecek gider', () => {
   it('tutarı değişen her günkü alış, aynı tutar art arda gelse de sorulmaz', async () => {
     for (let n = 1; n <= 12; n += 1) await gider('Sebze', n === 4 || n === 5 ? 61_000 : 60_000 + n * 7_000, ago(n));
     expect((await liste()).filter((d: any) => d.amount === 61_000)).toEqual([]);
+  });
+
+  it('başka kategorideki gerçek çift, her günkü alışı geri getirmez', async () => {
+    // Üç tutar döner, biri art arda gelir: ilk bakışta sıklığından elenir.
+    const tutar = [71_000, 72_000, 73_000];
+    for (let n = 1; n <= 24; n += 1) await gider('Manav', n === 5 ? tutar[1] : tutar[n % 3 === 1 ? 1 : n % 3 === 2 ? 2 : 0], ago(n));
+    const d = await liste();
+    expect(d.length).toBeGreaterThan(0); // Temizlik çifti duruyor
+    expect(d.filter((x: any) => tutar.includes(x.amount))).toEqual([]);
   });
 
   it('müdür yalnız kendi şubesinin giderlerini görür, çalışan göremez', async () => {

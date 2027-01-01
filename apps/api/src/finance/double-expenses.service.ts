@@ -99,6 +99,10 @@ export class DoubleExpensesService {
       where: { branchId: { in: first.map((x) => x.branch.id) }, deletedAt: null, categoryId: { in: [...new Set(first.flatMap((x) => x.pairs.flat().map((e) => e.categoryId)))] }, businessDate: { gte: dbDate(plusDays(since, LOOKBACK_DAYS - ASK_DAYS - 2 * JOB_DAYS)) } },
       select: FACT_SELECT,
     });
-    return first.flatMap(({ branch, mine, facts, from }) => doubleExpenses(facts, from, jobs.filter((j) => j.branchId === branch.id).map(factOf)).map((pair) => ({ branch, pair: pair.map((e) => mine.get(e.id)!) })));
+    return first.flatMap(({ branch, mine, facts, from }) => {
+      // İlk geçişte elenen iş, kategorisi yeniden okunmadıysa da elenmiş kalsın: eldekiler de verilir.
+      const every = [...facts, ...jobs.filter((j) => j.branchId === branch.id && !mine.has(j.id)).map(factOf)];
+      return doubleExpenses(facts, from, every).map((pair) => ({ branch, pair: pair.map((e) => mine.get(e.id)!) }));
+    });
   }
 }

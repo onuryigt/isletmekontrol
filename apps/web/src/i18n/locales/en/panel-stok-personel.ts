@@ -3170,6 +3170,7 @@ const dict: Dictionary = {
   'Şubenin satışlarını gören herkes': 'Everyone who can see the branch\'s sales',
   'Şubenin uygulama menüsü': 'The branch\'s app menu',
   'Şubenizde değişen fiyatlar, menüye eklenen ya da satıştan kalkan ürünler, şubelerin önerdiği ürünler ve sonuçları.': 'Prices that change in your branch, products added to the menu or taken off sale, and products suggested by branches with their outcomes.',
+  'Şubeye genelde {n} günde bir sevk geliyor.': 'The branch usually gets a shipment every {n} days.',
   'Şubeye kesilen fark belgesi': 'Difference document issued to the branch',
   'Şubeye özel istasyonlar': 'Branch-specific stations',
   'Şubeye özel kural, bu şube için genel kuralın tamamının yerine geçer.': 'A branch rule replaces the whole general rule for this branch.',

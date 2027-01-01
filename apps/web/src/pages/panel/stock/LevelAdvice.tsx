@@ -33,6 +33,8 @@ export interface LevelAdviceItem {
   source?: 'SUPPLIER' | 'TRANSFER' | 'KITCHEN';
   canEdit: boolean;
   /** `LOW`: uyarı geç gelir. `MISSING`: seviye yok. `HIGH`: mal haftalarca yetecekken uyarır. */
+  /** Başka şubeden gelende süre talepten teslime mi (`ASKED`), şubeye gelen sevklerin aralığı mı (`ROUND`). */
+  waitBasis?: 'ASKED' | 'ROUND' | null;
   kind: 'LOW' | 'MISSING' | 'HIGH';
   perDay: number;
   need: number;
@@ -56,16 +58,17 @@ function why(i: LevelAdviceItem): string {
   const perDay = `${fmtNumber(i.perDay, i.perDay < 1 ? 3 : 1)} ${i.unit.abbreviation}`;
   if (i.kind === 'HIGH') return t('Seviye {seviye}, günde {hiz} kullanılıyor: {n} gün yetecek mal varken uyarır.', { seviye: qty(i.criticalLevel!), hiz: perDay, n: fmtNumber(Math.floor(i.criticalLevel! / i.perDay), 0) });
   const wait = i.source === 'KITCHEN' ? t('Mutfakta yapılıyor, bir gün önceden yapılır sayıldı.')
+    : i.source === 'TRANSFER' && i.waitBasis === 'ROUND' ? t('Şubeye genelde {n} günde bir sevk geliyor.', { n: i.waitDays })
     : i.source === 'TRANSFER' ? t('Başka şubeden genelde {n} günde geliyor.', { n: i.waitDays })
     : i.waitKnown ? t('Mal genelde en çok {n} günde geliyor.', { n: i.waitDays }) : t('Malın kaç günde geldiği bilinmiyor, {n} gün sayıldı.', { n: i.waitDays });
   if (i.kind === 'MISSING') return `${t('Seviye yazılmamış, günde {hiz} kullanılıyor.', { hiz: perDay })} ${wait}`;
   return `${wait} ${t('Bu sürede {miktar} kullanılıyor, seviye {seviye}: uyarı geç gelir.', { miktar: qty(Number(i.need.toPrecision(3))), seviye: qty(i.criticalLevel!) })}`;
 }
 
-function AdviceDialog({ d, onClose, onStale }: { d: LevelAdviceList; onClose(): void; onStale(): void }) {
+function AdviceDialog({ d, onClose, onStale }: { d: LevelAdviceList; onClose(): void; onStale(): Promise<LevelAdviceList | undefined> }) {
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
   // Arkada liste yenilense de kişinin baktığı satırlar değişmez.
-  const [items] = useState(d.items);
+  const [items, setItems] = useState(d.items);
   const editable = items.filter((i) => i.canEdit);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(editable.map(keyOf)));
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(items.map((i) => [keyOf(i), qtyText(i.suggested)])));
@@ -74,6 +77,15 @@ function AdviceDialog({ d, onClose, onStale }: { d: LevelAdviceList; onClose(): 
   const many = new Set(items.map((i) => i.branchId)).size > 1;
   const more = Object.values(d.counts).reduce((a, b) => a + b, 0) - items.length;
   const pick = (key: string, on: boolean) => setPicked((p) => { const n = new Set(p); if (on) n.add(key); else n.delete(key); return n; });
+  /** Seviye bu arada değişmiş: yeni hâli gösterilir, yazılan miktarlar kalır; değişen ve yeni gelen satır seçilmez. */
+  const refresh = async () => {
+    const fresh = (await onStale())?.items;
+    if (!fresh) return;
+    const before = new Map(items.map((i) => [keyOf(i), i.criticalLevel]));
+    setPicked((p) => new Set(fresh.filter((i) => p.has(keyOf(i)) && before.get(keyOf(i)) === i.criticalLevel).map(keyOf)));
+    setValues((v) => ({ ...Object.fromEntries(fresh.map((i) => [keyOf(i), qtyText(i.suggested)])), ...v }));
+    setItems(fresh);
+  };
   const submit = () => {
     const list: Line[] = [];
     for (const i of editable) {
@@ -84,7 +96,7 @@ function AdviceDialog({ d, onClose, onStale }: { d: LevelAdviceList; onClose(): 
       const maxLevel = maxFor(i, criticalLevel);
       list.push({ productId: i.productId, branchId: i.branchId, criticalLevel, seenCritical: i.criticalLevel, ...(maxLevel === undefined ? {} : { maxLevel }) });
     }
-    save.mutate(list, { onSuccess: onClose, onError: onStale });
+    save.mutate(list, { onSuccess: onClose, onError: () => void refresh() });
   };
   return (
     <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={phone}>
@@ -167,7 +179,7 @@ export function LevelAdvice({ filter }: { filter: CriticalFilter }) {
         ].filter(Boolean).join(' ')}
       </Typography>
       <Button onClick={() => setOpen(true)} sx={{ ...touch, ml: -1 }}>{t('Önerilen seviyeleri göster')}</Button>
-      {open && <AdviceDialog d={d} onClose={() => setOpen(false)} onStale={() => void q.refetch()} />}
+      {open && <AdviceDialog d={d} onClose={() => setOpen(false)} onStale={async () => (await q.refetch()).data} />}
     </Card>
   );
 }

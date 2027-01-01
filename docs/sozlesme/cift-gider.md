@@ -30,5 +30,6 @@ yalnız gördüğü şubeleri alır. Uç yoksa bölüm görünmez. Yanıt `{ ite
 - Bir kayıt tek çiftte çıkar. Silinen gider sayılmaz.
 
 Bilinen sınırlar: tutarı farklı yazılmış çift (KDV'siz, yuvarlanmış) bulunmaz. İki ayrı şubeye yazılan aynı gider sorulmaz.
+Günde iki ve daha çok kez elle yazılan kategoride, açıklaması ve tedarikçisi olmayan aynı günkü çift de sorulmaz: olağan iki alıştan ayrılamaz.
 
 Ekran: Giderler sayfasında toplamların altında.
