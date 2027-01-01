@@ -45,6 +45,9 @@ it('menüye ekleme penceresi barkod dolu açılır; gizlenen barkod sunucuya yaz
   await user.keyboard('{Escape}');
   await user.click(await screen.findByRole('button', { name: `${KOLA} barkodunu listede gösterme` }));
   await waitFor(() => expect(api.find('POST', '/pos/menu/unknown-barcodes/hide')[0]?.body).toEqual({ businessId: BUSINESS_ID, barcode: KOLA }));
+  await user.click(await screen.findByRole('button', { name: `${KOLA} barkodunu yeniden göster` }));
+  await waitFor(() => expect(api.find('POST', '/pos/menu/unknown-barcodes/hide')[1]?.body).toEqual({ businessId: BUSINESS_ID, barcode: KOLA, hidden: false }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: `${KOLA} barkodunu yeniden göster` })).toBeNull());
 });
 
 it('eski sunucuda, düzenleme yetkisi yokken ve liste boşken görünmez', async () => {

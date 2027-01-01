@@ -22,4 +22,6 @@ export class PriceBatchQueryDto {
 
 export class HideBarcodeDto extends PriceBatchQueryDto {
   @IsString() @Length(1, 40) barcode!: string;
+  /** false: gizlenen yeniden gösterilir. */
+  @IsOptional() @IsBoolean() hidden?: boolean;
 }

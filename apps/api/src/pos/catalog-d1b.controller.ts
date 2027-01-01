@@ -56,7 +56,7 @@ export class PosCatalogD1bController {
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')
   hideBarcode(@CurrentAccess() access: Access, @Body() dto: HideBarcodeDto) {
-    return this.d1b.hideBarcode(access, dto.businessId, dto.barcode);
+    return this.d1b.hideBarcode(access, dto.businessId, dto.barcode, dto.hidden ?? true);
   }
 
   @Post('menu/categories/:id/image')

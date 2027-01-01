@@ -55,6 +55,8 @@ describe('bulunamayan barkodlar', () => {
     await later();
     await scan(KOLA);
     expect(await list()).toEqual([]);
+    await api().post('/pos/menu/unknown-barcodes/hide').send({ businessId: k.A.businessId, barcode: KOLA, hidden: false }).expect(200);
+    expect((await list()).map((x: any) => x.barcode)).toEqual([KOLA]);
   });
 
   it('başka hesap göremez, gizleyemez', async () => {
