@@ -57,7 +57,7 @@ function TableChoice({ tables, value, onChange }: { tables: SuggestedTable[]; va
   );
 }
 
-export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { branchId: string; d: ReservationDay; shown: string; mode: FormMode; r?: Reservation; onClose(): void }) {
+export function ReservationForm({ branchId, d, shown, mode, r, offer, onClose }: { /** Bekleyene listede söylenen boş masa. */ offer?: string[]; branchId: string; d: ReservationDay; shown: string; mode: FormMode; r?: Reservation; onClose(): void }) {
   const narrow = useNarrow();
   const [first] = useState(() => firstSlot(d, shown, mode, r));
   const [status, setStatus] = useState<NewStatus>('CONFIRMED');
@@ -68,7 +68,7 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
   const [time, setTime] = useState(first.time);
   const [duration, setDuration] = useState(r?.durationMinutes ?? 120);
   const [note, setNote] = useState(r?.note ?? '');
-  const [picked, setPicked] = useState<string[] | null>(r?.tables.length ? r.tables.map((x) => x.id) : null);
+  const [picked, setPicked] = useState<string[] | null>(r?.tables.length ? r.tables.map((x) => x.id) : offer?.length ? offer : null);
   const [error, setError] = useState<string | null>(null);
   const save = useReservationWrite(branchId);
   const locked = save.isPending || save.uncertain;

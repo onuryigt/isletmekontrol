@@ -27,6 +27,7 @@ import { requestUrl } from './online-links';
 import { canReview, reviewOf } from './review';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { businessDayOf, dayRange, DEFAULT_DURATION, LATE_AFTER, MAX_DURATION, MINUTE, minutesBetween, OCCUPIED_WARNING, plus, startOf } from './time';
+import { usualStay, waitingPlan } from './waiting-plan';
 
 export interface Desk extends BranchScope {
   /** İnternet sayfasındaki misafirin hesabı yoktur. */
@@ -50,6 +51,8 @@ const conflict = (code: string, message: string, extra: object = {}) => new Conf
 const stateError = () => conflict('RESERVATION_STATE', tmsg('Rezervasyonun durumu bu işleme uygun değil. Listeyi yenileyin.'));
 const pastError = () => bad('RESERVATION_PAST', tmsg('Rezervasyonun saati geçmiş.'));
 const LIST_LIMIT = 1000;
+/** Masaların oturma süresi bu kadar günden okunur. */
+const STAY_DAYS = 28;
 
 function statusOf(r: { status: string }, ticket: LiveTicket | undefined): Status {
   if (r.status !== 'SEATED') return r.status as Status;
@@ -151,7 +154,32 @@ export class ReservationsService {
     const orderBy = [{ startsAt: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
     const rows = await tx.posReservation.findMany({ where: { branchId: s.branchId, startsAt: { gte: from, lt: to } }, include: INCLUDE, orderBy, take: LIST_LIMIT });
     const pending = await tx.posReservation.findMany({ where: { branchId: s.branchId, status: 'PENDING', endsAt: { gt: now } }, include: INCLUDE, orderBy, take: 200 });
-    return { day: at, today, timezone: s.timezone, serverNow: now, items: await this.views(tx, s, rows, now), requests: await this.views(tx, s, pending, now) };
+    const waiting = at === today ? rows.filter((r) => r.status === 'WAITING').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()) : [];
+    return { day: at, today, timezone: s.timezone, serverNow: now, items: await this.views(tx, s, rows, now), requests: await this.views(tx, s, pending, now),
+      waiting: at === today ? await this.plan(tx, s, waiting, now) : null };
+  }
+
+  /** Bugünün bekleme planı; masası olmayan şubede yoktur. Yalnız okur, masa ayırmaz. */
+  private async plan(tx: Tx, s: Desk, waiting: Row[], now: Date) {
+    const tables = await tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, areaId: true, seats: true, x: true, y: true } });
+    if (!tables.length) return null;
+    const open = await tx.posTicket.findMany({ where: { branchId: s.branchId, status: 'OPEN', tableId: { not: null } }, orderBy: { openedAt: 'asc' }, select: { tableId: true, openedAt: true } });
+    // Aynı masada birden çok adisyon varsa son oturanınki sayılır. Unutulmuş ve hemen kapatılan adisyon oturma süresi değildir.
+    const since = new Map(open.map((t) => [t.tableId!, t.openedAt]));
+    const stays = (await tx.$queryRaw<{ minutes: number }[]>(Prisma.sql`
+      SELECT (extract(epoch FROM closed_at - opened_at) / 60)::float8 AS minutes FROM pos_tickets
+      WHERE branch_id = ${s.branchId}::uuid AND closed_at >= ${plus(now, -STAY_DAYS * 1440)} AND status = 'PAID' AND table_id IS NOT NULL
+        AND closed_at - opened_at BETWEEN interval '10 minutes' AND interval '6 hours'
+      ORDER BY closed_at DESC LIMIT 2000`)).map((t) => t.minutes);
+    const booked = (await holdsIn(tx, s, now, plus(now, MAX_DURATION))).filter((h) => h.status === 'CONFIRMED');
+    const usual = usualStay(stays);
+    const { fits, walkIns } = waitingPlan(tables.map((t) => ({ ...t, since: since.get(t.id) ?? null, booked: booked.filter((h) => h.tableIds.includes(t.id)).map((h) => ({ from: h.startsAt, to: h.endsAt })) })),
+      stays, DEFAULT_DURATION, waiting, now);
+    const names = new Map(tables.map((t) => [t.id, t.name]));
+    return {
+      usualMinutes: usual === null ? null : Math.round(usual), walkIns,
+      parties: waiting.map((w) => { const f = fits.get(w.id)!; return { id: w.id, minutes: f.minutes, tables: f.tableIds.map((id) => ({ id, name: names.get(id)! })) }; }),
+    };
   }
 
   /** Aralıkta boş masalar ve öneri. Kesin denetim kayıt anında, kilit altında yapılır. */

@@ -67,6 +67,20 @@ describe('rezervasyonlar', () => {
     await waitFor(() => expect(api.find('GET', K).at(-1)!.query.get('day')).toBe('2027-03-11'));
   });
 
+  it('bekleyene sığan boş masa yazar ve formda seçili gelir; öteki bekleyene ve kapıya gelene süre söylenir', async () => {
+    const first = row({ id: 'r1', name: 'İlk', status: 'WAITING', tables: [] }), second = row({ id: 'r2', name: 'İkinci', status: 'WAITING', tables: [], createdAt: '2027-03-01T10:05:00.000Z' });
+    const waiting = { usualMinutes: 65, walkIns: [{ partySize: 2, minutes: 0 }, { partySize: 4, minutes: 25 }, { partySize: 6, minutes: null }], parties: [{ id: 'r1', minutes: 0, tables: [{ id: M2, name: 'M2' }] }, { id: 'r2', minutes: 15, tables: [] }] };
+    open({ [`GET ${K}`]: { ...list([first, second]), waiting }, [`POST ${K}/suggest`]: { ...suggest, tables: tables.map((x) => ({ ...x, free: true })), suggested: [M1] } });
+    const queue = await region('Bekleme listesi');
+    expect(queue.getByRole('group', { name: /İlk/ })).toHaveTextContent('M2 şimdi boş');
+    expect(queue.getByRole('group', { name: /İkinci/ })).toHaveTextContent('Yaklaşık 15 dk sonra masa boşalır');
+    expect(screen.getByRole('group', { name: 'Şimdi gelene söylenecek süre' })).toHaveTextContent('2 kişi hemen · 4 kişi yaklaşık 25 dkSon 4 haftada masalar çoğunlukla 65 dk oturdu');
+    expect(screen.queryByText(/6 kişi/)).toBeNull();
+    await userEvent.click(within(queue.getByRole('group', { name: /İlk/ })).getByRole('button', { name: 'Masa ver' }));
+    expect(await screen.findByRole('button', { name: /^M2/, pressed: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^M1/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('misafirin puanı ve yorumu kaydında, günün ortalaması başlıkta görünür; yorumu olmayanın bağlantısı kopyalanır', async () => {
     const url = 'https://ornek.test/rezervasyon/istek/r.s';
     open({

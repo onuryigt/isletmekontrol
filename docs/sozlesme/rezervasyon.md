@@ -73,6 +73,16 @@ Değiştiren her istek `clientRequestId` (UUID) taşır. Yanıt gelmezse **aynı
 | `POST K/suggest` | `{ partySize, day?, time?, durationMinutes?, exceptId? }` | `{ startsAt, endsAt, tables, suggested }` |
 
 - **Liste:** `day` verilmezse bugünün iş günü. `items` o günün bütün kayıtları, `requests` gününe bakılmadan saati geçmemiş bütün onay bekleyenlerdir. Bekleme listesi, `items` içindeki `WAITING` kayıtlarıdır; sırası `createdAt`.
+- **Bekleme planı:** liste yanıtında `waiting`, yalnız bugün ve masası olan şubede; başka günde `null`, eski sunucuda yoktur. Yalnız personel içindir, misafirin sayfasına yazılmaz. Masa ayırmaz; kesin denetim masa verilirken yapılır.
+  - `parties`: sıradaki her kayıt, ilk gelen önce. `tables` şimdi oturabileceği boş masalar (`minutes: 0`); boşsa `minutes` yaklaşık bekleme, 5 dakikaya yuvarlanmış; kestirilemiyorsa `null`, bir şey yazmayın. Önündekine düşen masa sonrakine önerilmez; sığmayan büyük grup küçüğün önünü kesmez. 2 saat içinde rezervasyonu olan masa önerilmez.
+  - `walkIns`: kapıya şimdi gelen 2, 4 ve 6 kişi için sıradakilerden sonraki süre.
+  - Süre, son 28 günde kapanan masa adisyonlarından okunur (10 dakika ile 6 saat arası, en az 20 adisyon): bu kadar oturmuş masalar çoğunlukla daha ne kadar oturmuş. `usualMinutes` olağan oturma süresidir.
+
+```json
+{ "waiting": { "usualMinutes": 65, "walkIns": [{ "partySize": 2, "minutes": 0 }, { "partySize": 4, "minutes": 25 }, { "partySize": 6, "minutes": null }],
+  "parties": [{ "id": "…", "minutes": 0, "tables": [{ "id": "…", "name": "M2" }] }, { "id": "…", "minutes": 15, "tables": [] }] } }
+```
+
 - **Açma:** `status` verilmezse `CONFIRMED`; `PENDING` istek, `WAITING` bekleme. `WAITING` için gün ve saat gerekmez (şu an sayılır). `tableIds` boş olabilir, masa sonra verilir. İlk masa adisyonun açılacağı masadır; en çok 10 masa.
 - **Güncelleme:** gönderilmeyen alan değişmez, `note` ve `phone` için `null` boşaltır. Oturan misafirde gün, saat ve masa değişmez (`409 RESERVATION_STATE`); masası adisyonun "Masa taşı" işlemiyle değişir, `durationMinutes` oturduğu andan sayılır.
 - **Kaldırılmış masa:** istek yoldayken masa kaldırıldıysa gönderilen `tableIds` için `400 POS_TABLE_NOT_FOUND` döner; yeniden masa seçtirin.

@@ -85,6 +85,16 @@ export interface ReservationDay {
   serverNow: string;
   items: Reservation[];
   requests: Reservation[];
+  /** Bugünün bekleme planı; başka günde ve masasız şubede null, eski sunucuda yoktur. Masa ayırmaz. */
+  waiting?: WaitingPlan | null;
+}
+
+export interface WaitingPlan {
+  /** Masaların olağan oturma süresi; geçmiş azsa null. */
+  usualMinutes: number | null;
+  /** Kapıya şimdi gelen gruplar; 0 hemen, null kestirilemiyor. */
+  walkIns: { partySize: number; minutes: number | null }[];
+  parties: { id: string; minutes: number | null; tables: { id: string; name: string }[] }[];
 }
 
 export interface SuggestedTable {
