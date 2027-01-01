@@ -394,7 +394,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
       }
       if (isEditableTarget(e.target)) return;
       if (e.key === 'Enter') {
-        if (e.target instanceof Element && e.target.closest('button, [role="button"]')) return;
+        if (e.target instanceof Element && e.target.closest('button, a[href], [role="button"]')) return;
         e.preventDefault();
         if (s.primaryMethod && !s.primaryMethod.disabled) s.choose(s.primaryMethod);
         return;

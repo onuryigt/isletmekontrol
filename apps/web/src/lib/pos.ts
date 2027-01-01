@@ -1030,6 +1030,8 @@ export interface Ticket {
   currency?: string | null;
   guests?: GuestMix | null;
   orderTypeExempt?: boolean;
+  /** Açık adisyonun kendi gelir merkezindeki kurallar; yoksa menü paketinden okunur. */
+  centerRules?: CenterRules;
   hubTypeUnknown?: true;
   typeName?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */

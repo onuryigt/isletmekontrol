@@ -261,7 +261,7 @@ export function DiscountDialog({
       maxWidth="sm"
       PaperProps={widePaper}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !(e.target instanceof HTMLSelectElement) && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLSelectElement) && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLAnchorElement)) {
           e.preventDefault();
           void submit();
         }
@@ -625,7 +625,7 @@ export function PriceDialog({
       maxWidth="xs"
       PaperProps={{ sx: { [SHORT]: { maxWidth: override ? 760 : 444 } } }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLAnchorElement)) {
           e.preventDefault();
           void submit();
         }

@@ -244,6 +244,9 @@ it('gelir merkezinin adisyon kuralı kasa ayarının önüne geçer; kişi sayı
   expect(ticketRules(menu, till, 'b')).toEqual({ ...till, orderTypeRequired: true });
   expect(ticketRules(menu, till)).toEqual({ ...till, orderTypeRequired: true });
   expect(ticketRules(pkg, till, 'a')).toEqual(till);
+  // Başka merkezin kasasında açılmış adisyonun kendi kuralı, kuralsızsa boşu geçer.
+  expect(ticketRules(menu, till, undefined, {})).toEqual(till);
+  expect(ticketRules(pkg, till, undefined, { orderTypeRequired: true })).toEqual({ ...till, orderTypeRequired: true });
   expect(ticketRules(null, till, 'a')).toEqual(till);
 });
 

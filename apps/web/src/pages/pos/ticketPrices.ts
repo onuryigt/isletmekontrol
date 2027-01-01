@@ -1,4 +1,4 @@
-import type { SaleItem, SalePackage } from '../../lib/pos';
+import type { CenterRules, SaleItem, SalePackage } from '../../lib/pos';
 import type { FloorView, PosSettingsValues } from '../../lib/posFloor';
 
 // Çarpan en çok üç ondalık. Yarım kuruşu yukarı yuvarlarken kayan nokta hatası olmasın.
@@ -39,8 +39,9 @@ export function ticketRates(menu: SalePackage | null | undefined, table: boolean
 }
 
 /** Kasanın ayarı, adisyonun merkezindeki kurallarla. Zorunlu kişi sayısı masa açılırken sorulur. */
-export function ticketRules(menu: SalePackage | null | undefined, settings: PosSettingsValues, areaId?: string): PosSettingsValues {
-  const rules = menu?.centerRules?.areas.find(area => area.areaId === areaId)?.rules ?? menu?.centerRules?.terminal;
+export function ticketRules(menu: SalePackage | null | undefined, settings: PosSettingsValues, areaId?: string, own?: CenterRules): PosSettingsValues {
+  // Adisyon başka merkezin kasasında açılmış olabilir; sunucunun adisyonla verdiği kural öndedir.
+  const rules = own ?? menu?.centerRules?.areas.find(area => area.areaId === areaId)?.rules ?? menu?.centerRules?.terminal;
   if (!rules || !Object.keys(rules).length) return settings;
   const merged = { ...settings, ...rules };
   return { ...merged, askGuestCount: merged.askGuestCount || merged.guestCountRequired };
