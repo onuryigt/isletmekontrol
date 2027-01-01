@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actionLabel, actionOfCommand, actionOfEvent, decodeCursor, encodeCursor, localDate, median, PREVIEW_EVENT_TYPES, PreviewEvent, previewRules, startOfLocalDay, storedActionsOf, suspiciousFlags } from './approvals';
+import { askResults, asksSince } from './approval-results';
 import type { RemotePolicyDto } from './remote-policy';
 import { membersWithAccess } from './members';
 import { OPS_EVENT_TYPES, SUSPICIOUS_LABEL } from './ops-admin.service';
@@ -81,7 +82,12 @@ export class PosApprovalsService {
         where: { branchId: { in: visible.map((b) => b.id) } }, select: { branchId: true, settings: true },
       });
       const overrides = new Map(policies.map((p) => [p.branchId, (p.settings as unknown as RemotePolicyDto).rules]));
+      // Eşik önerisi kayıtlı kurala göredir; kendi kuralı olan şubenin istekleri işletme kuralına öneri olmaz.
+      const own = (action: string, branchId: string | null) => current.find((r) => r.action === action && r.branchId === branchId);
+      const inUse = (action: string) => (dto.branchId ? own(action, dto.branchId) : undefined) ?? own(action, null);
+      const asks = await asksSince(tx, dto.businessId, visible.map((b) => b.id), from, (action, branchId) => !overrides.get(branchId)?.some((r) => r.action === action) && (!!dto.branchId || !own(action, branchId)));
       return {
+        asked: askResults(asks, Object.fromEntries(current.filter((r) => inUse(r.action)?.enabled).map((r) => [r.action, inUse(r.action)!.threshold]))),
         basis: 'RULE_ONLY' as const,
         businessId: dto.businessId,
         branchId: dto.branchId ?? null,
