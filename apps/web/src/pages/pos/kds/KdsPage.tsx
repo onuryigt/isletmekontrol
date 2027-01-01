@@ -15,9 +15,18 @@ import { LanguageScope, type Say, useLanguage, useSharedLocale } from '../termin
 import { changeText, ITEM_STATUS, KITCHEN_CHANNELS, kitchenCourse } from './kitchenText';
 import { useKitchen, type Item, type Order } from './useKitchen';
 
+const LANGUAGES = 'ik.kds.diller';
+/** Son görülen açık diller: internetsiz yeniden açılan ekran seçili dilde kalır. */
+function lastLanguages(): PosLanguage[] | undefined {
+  try {
+    const known = (localStorage.getItem(LANGUAGES) ?? '').split(',').filter((code): code is PosLanguage => POS_LANGUAGES.includes(code as PosLanguage));
+    return known.length ? known : undefined;
+  } catch { return undefined; }
+}
+
 /** Açık diller sunucudan gelir; dil bu cihazda seçilir. Dil değişince siparişler yeniden yüklenmez. */
 export function KdsPage() {
-  const [languages, setLanguages] = useState<PosLanguage[]>();
+  const [languages, setLanguages] = useState(lastLanguages);
   return <DeviceScreen>
     <LanguageScope.Provider value={{ id: '', languages }}>
       <TerminalDirection><Kitchen onLanguages={setLanguages} /></TerminalDirection>
@@ -89,7 +98,12 @@ function Kitchen({ onLanguages }: { onLanguages(languages: PosLanguage[] | undef
   const now = useClock();
   const { data, error: readError, offline, received, reload, stopReading, notice, dismiss } = useKitchen(station, done, sound, language);
   const open = data?.languages;
-  useEffect(() => { if (open) onLanguages(open.filter(code => POS_LANGUAGES.includes(code))); }, [open?.join(), onLanguages]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!open) return;
+    const known = open.filter(code => POS_LANGUAGES.includes(code));
+    onLanguages(known);
+    try { localStorage.setItem(LANGUAGES, known.join()); } catch { /* Saklama kapalıysa dil bağlantı gelince okunur. */ }
+  }, [open?.join(), onLanguages]); // eslint-disable-line react-hooks/exhaustive-deps
   // Cihaz yeniden açılınca kendi ekranıyla başlar: panelde seçilen, yoksa burada son bırakılan. Artık olmayan seçim yok sayılır.
   const opened = useRef(false);
   useEffect(() => {
