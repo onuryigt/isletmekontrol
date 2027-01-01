@@ -159,6 +159,25 @@ describe('uygulama değerlendirmeleri', () => {
     expect(screen.getAllByText(/^Bahşiş/).map((e) => e.textContent)).toEqual([expect.stringMatching(/^Bahşiş .*25,00/)]);
   });
 
+  it('düşük puanların fişlerinde öne çıkanı gösterir; az düşük puanda sormaz', async () => {
+    const lowScores = { bills: 24, low: 5, products: [{ itemId: 'u2', name: 'Köfte', bills: 8, low: 4 }], hours: [{ from: 21, to: 24, bills: 6, low: 3 }], wait: { low: 34, others: 18 } };
+    get.mockImplementation((p: string) => Promise.resolve(p.includes('/causes') ? { days: 90, lowScores } : { ...list, causes: true }));
+    const first = mount(<RatingsTab businessId="b1" editItems />);
+    const box = await screen.findByRole('region', { name: 'Düşük puanlarda öne çıkanlar' });
+    expect(box).toHaveTextContent('Son 90 gün. Puan alan 24 fişin 5 tanesi 1-2 yıldız.');
+    expect(within(box).getByRole('link', { name: 'Köfte' })).toHaveAttribute('href', '/panel/satis-ekrani/katalog/urun/u2?isletme=b1');
+    expect(box).toHaveTextContent('8 fişin 4 tanesi düşük puan aldı.');
+    expect(box).toHaveTextContent('21.00–00.00 arası açılan hesaplar');
+    expect(box).toHaveTextContent('düşük puanlı fişlerde 34 dk, ötekilerde 18 dk');
+    expect(paths()).toContain('/mobile-admin/ratings/causes?businessId=b1');
+    first.unmount();
+    get.mockClear();
+    get.mockResolvedValue({ ...list, causes: true, distribution: { 1: 2, 5: 58 } });
+    mount(<RatingsTab businessId="b1" />);
+    await screen.findByRole('link', { name: 'Fiş A-41' });
+    expect(paths().filter((p) => p.includes('/causes'))).toEqual([]);
+  });
+
   it('eski sunucuda süzgeç göndermez, düşük yıldızı gelen kayıtlardan seçer; yanıt gönderir', async () => {
     get.mockResolvedValue({ average: 3, count: 2, items: items.map(({ receipt: _x, ...r }) => r) });
     mount(<RatingsTab businessId="b1" branches={[{ id: 'x', name: 'Merkez' }, { id: 'y', name: 'Sahil' }]} />);

@@ -852,7 +852,11 @@ export interface PartyProduct {
   lastPurchase: string | null;
 }
 export const usePartyProducts = (id: string, f: { from?: string; to?: string }, enabled = true) =>
-  useLedgerQuery<{ total: number; items: PartyProduct[] }>('ledger-party-products', `/finance/parties/${id}/pos-products${financeQs(f)}`, enabled);
+  useLedgerQuery<{ total: number; /** Bırakılan ürünler sorulabilir. */ dropped?: boolean; items: PartyProduct[] }>('ledger-party-products', `/finance/parties/${id}/pos-products${financeQs(f)}`, enabled);
+
+/** Düzenli alınırken bırakılan ürün: alışveriş günlerinin `days / of` payında alınmış, sonraki `since` günde hiç alınmamış. */
+export interface DroppedProduct { menuItemId: string; name: string; days: number; of: number; lastPurchase: string; since: number; monthly: number }
+export const useDroppedProducts = (id: string, enabled: boolean) => useLedgerQuery<{ days: number; items: DroppedProduct[] }>('ledger-party-products', `/finance/parties/${id}/pos-products/dropped`, enabled);
 
 export interface InvoiceFilter {
   from?: string;

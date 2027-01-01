@@ -64,6 +64,7 @@ import { saveBlob } from '../../../lib/download';
 import { fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { CorporateTrend } from './CorporateTrend';
 import { BusinessSelect, useLedgerBranches } from './ledgerCommon';
 import { currentLocale, t as translate } from '../../../i18n';
 
@@ -628,6 +629,7 @@ export function CorporatePage() {
           {translate('Satış ekranında cari hesap kapalı; çalışan harcaması yazılamaz. Satış ekranı ödeme ayarlarından açın.')}
         </Alert>
       )}
+      {data?.trend && scope.businessId && <CorporateTrend key={scope.businessId} businessId={scope.businessId} onOpen={setOpen} />}
       {data?.totals && data.items.length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
           {monthLabel(month)}: {translate('{sirket} şirket, {anlasma} geçerli anlaşma, toplam kullanım {tutar}', { sirket: data.totals.companies, anlasma: data.totals.active, tutar: fmtMoney(data.totals.used) })}

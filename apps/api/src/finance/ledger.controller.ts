@@ -141,6 +141,11 @@ export class LedgerController {
     return this.parties.products(access, id, q);
   }
 
+  @Get('parties/:id/pos-products/dropped')
+  droppedProducts(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.parties.droppedProducts(access, id);
+  }
+
   @Get('parties/:id/pos-products/export')
   async exportPosProducts(@CurrentAccess() access: Access, @Id() id: string, @Query() q: PartyProductsQueryDto, @Res() res: Response) {
     await this.send(access, res, 'ledger-pos-products', await this.parties.productsExport(access, id, q, await requestLanguage()));

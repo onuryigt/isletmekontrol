@@ -262,6 +262,31 @@ describe('Caride adisyon seçerek kapatma', () => {
     expect(xlsx.headers['content-type']).toContain('spreadsheet');
   });
 
+  it('carinin almayı bıraktığı ürün yazılır; satıştan kalkınca listeden düşer', async () => {
+    const id = await party(), finance = k.kit.api(k.A), url = `/finance/parties/${id}/pos-products/dropped`;
+    const onDay = async (ago: number, items: [string, number][]) => {
+      const t = await buy(id, items);
+      await query('UPDATE pos_account_entries SET business_date = current_date - $2::int WHERE ticket_id = $1', [t.id, ago]);
+    };
+    for (let i = 0; i < 5; i++) await onDay(40 - i, [[kebap, 1], [cay, 1]]);
+    await onDay(20, [[cay, 1]]);
+    expect((await finance.get(url).expect(200)).body).toEqual({ days: 180, items: [] });
+    for (const ago of [15, 10, 5]) await onDay(ago, [[cay, 1]]);
+    const items = (await finance.get(url).expect(200)).body.items;
+    expect(items).toMatchObject([{ menuItemId: kebap, name: 'Kebap', days: 5, of: 5, since: 4, monthly: 150000 }]);
+    expect((await finance.get(`/finance/parties/${id}/pos-products`).expect(200)).body.dropped).toBe(true);
+    await query('UPDATE pos_menu_items SET active = false WHERE id = $1', [kebap]);
+    expect((await finance.get(url).expect(200)).body.items).toEqual([]);
+    await query('UPDATE pos_menu_items SET active = true WHERE id = $1', [kebap]);
+    // Ürünü aldığı şubede satıştan kaldırılmışsa bırakan cari değildir.
+    const off = (available: boolean) => query(`INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, available, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, now()) ON CONFLICT (item_id, branch_id) DO UPDATE SET available = $4`, [k.A.accountId, kebap, k.A.branchId, available]);
+    await off(false);
+    expect((await finance.get(url).expect(200)).body.items).toEqual([]);
+    await off(true);
+    expect((await finance.get(url).expect(200)).body.items).toHaveLength(1);
+    await finance.get(`/finance/parties/${randomUUID()}/pos-products/dropped`).expect(404);
+  });
+
   it('yetkisiz kişi, başka şube ve başka hesap', async () => {
     const { kit, A } = k, id = await party(), a = await buy(id), body = pay(30000);
     await collect(id, body);

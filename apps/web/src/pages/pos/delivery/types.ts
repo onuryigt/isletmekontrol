@@ -33,6 +33,8 @@ export type QrProduct = {
 export type Style = { requireName?: boolean; /** "Bana öner" açık: işletme ürün önerilerini kapatmamış. */ suggest?: boolean; /** Misafir masadaki hesabını menüde görür. */ showBill?: boolean; /** Masada birden çok açık hesap var. */ billShared?: boolean; /** Çağrı misafirin payını da taşır. */ billShares?: boolean; kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; wifiQr?: boolean; social: string; reviews: string; logo: string; cover: string };
 export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
+  /** Varsa kaçan telefonların sonucu okunur. */
+  missedCallReport?: boolean;
   /** Varsa teslimat bölgesi ve kurye paket sınırı yazılabilir. */
   acceptsZones?: boolean;
   /** Varsa menü içeriği taslakta düzenlenip yayımlanır. */

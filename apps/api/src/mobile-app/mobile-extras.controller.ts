@@ -5,7 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, Public } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
-import { AppConsentDto, AppCouponDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AppSuggestionDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, RatingQueryDto, ReplyDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
+import { AppConsentDto, AppCouponDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AppSuggestionDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, RatingCausesDto, RatingQueryDto, ReplyDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
 import { requestLanguage } from '../i18n/language';
 import { AutoKind, MobileExtrasService } from './mobile-extras.service';
 import { MobileCouponsService } from './mobile-coupons.service';
@@ -131,6 +131,11 @@ export class MobileExtrasAdminController {
   @Get('ratings')
   ratings(@CurrentAccess() access: Access, @Query() q: RatingQueryDto) {
     return this.x.ratings(access, q);
+  }
+
+  @Get('ratings/causes')
+  ratingCauses(@CurrentAccess() access: Access, @Query() q: RatingCausesDto) {
+    return this.x.ratingCauses(access, q);
   }
 
   @Post('ratings/:id/reply')

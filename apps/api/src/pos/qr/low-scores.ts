@@ -6,7 +6,7 @@
  */
 import { Prisma } from '@prisma/client';
 
-import { byChance } from '../../common/chance';
+import { byChance, clearlyHigher } from '../../common/chance';
 import { localClock } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
 import { unhappy } from './unhappy-guest';
@@ -58,7 +58,7 @@ export function lowScores(bills: Bill[]): LowScores | null {
     bills: bills.length, low,
     products: standing([...products.values()]).sort(order).slice(0, TOP),
     hours: standing([...hours].map(([from, h]) => ({ from, to: from + SLOT, ...h }))).sort(order),
-    wait: wait && wait.low - wait.others >= WAIT_GAP ? wait : null,
+    wait: wait && wait.low - wait.others >= WAIT_GAP && clearlyHigher(slow, others) ? wait : null,
   };
 }
 
@@ -78,6 +78,25 @@ export function kitchenWait(items: { sentAt: Date | null; readyAt: Date | null; 
   return most;
 }
 
+/** Hesapların ürünleri ve `until` anına kadarki en uzun mutfak beklemesi (`kitchenWait`); bekleme `id` ile döner. */
+export async function billParts(tx: Tx, accountId: string, bills: { id: string; ticketId: string; until: Date }[]) {
+  const ticketIds = [...new Set(bills.map((p) => p.ticketId))];
+  const lines = await tx.posTicketLine.findMany({
+    where: { ticketId: { in: ticketIds }, removedAt: null, parentLineId: null, menuItemId: { not: null } }, orderBy: { sortOrder: 'asc' }, select: { ticketId: true, menuItemId: true, name: true },
+  });
+  const kitchen = new Map<string, { sentAt: Date | null; readyAt: Date | null; servedAt: Date | null }[]>();
+  for (const { ticketId, ...k } of await tx.posKitchenItem.findMany({ where: { accountId, ticketId: { in: ticketIds }, voidedAt: null, sentAt: { not: null } }, select: { ticketId: true, sentAt: true, readyAt: true, servedAt: true } })) {
+    const list = kitchen.get(ticketId);
+    if (list) list.push(k); else kitchen.set(ticketId, [k]);
+  }
+  const products = new Map<string, { id: string; name: string }[]>();
+  for (const l of lines) {
+    const list = products.get(l.ticketId);
+    if (list) list.push({ id: l.menuItemId!, name: l.name }); else products.set(l.ticketId, [{ id: l.menuItemId!, name: l.name }]);
+  }
+  return { products, waits: new Map(bills.map((p) => [p.id, kitchenWait(kitchen.get(p.ticketId) ?? [], p.until)])) };
+}
+
 /** `wait`: hesabın mutfakta en uzun bekleyen ürünü (`kitchenWait`). */
 export interface FeedbackBill { number: number; products: string[]; wait: number | null }
 
@@ -95,6 +114,8 @@ export async function feedbackBills(tx: Tx, s: { accountId: string; branchId: st
   const visits = new Map((await tx.posQrVisit.groupBy({ by: ['sessionHash'], where: { accountId: s.accountId, branchId: s.branchId, sessionHash: { in: rows.map((f) => f.sessionHash) } }, _min: { createdAt: true } })).map((v) => [v.sessionHash, +v._min.createdAt!]));
   const moves = await tx.$queryRaw<{ tableId: string; at: Date }[]>(Prisma.sql`
     SELECT (e.payload #>> '{from,tableId}')::uuid AS "tableId", e.created_at AS at FROM pos_tickets t JOIN pos_ticket_events e ON e.ticket_id = t.id AND e.type IN ('MOVE_TABLE', 'MERGE_IN')
+      -- Aynı masadaki iki hesap birleşince misafirin hesabı değişmez, masasında kalır.
+      AND NOT (e.type = 'MERGE_IN' AND (e.payload #>> '{from,tableId}')::uuid IS NOT DISTINCT FROM t.table_id)
     WHERE t.account_id = ${s.accountId}::uuid AND t.branch_id = ${s.branchId}::uuid AND t.opened_at >= ${opened.gte.toISOString()}::timestamptz AT TIME ZONE 'UTC' AND t.opened_at <= ${opened.lte.toISOString()}::timestamptz AT TIME ZONE 'UTC'`);
   const byTable = new Map<string, typeof tickets>();
   for (const t of tickets) { const list = byTable.get(t.tableId!); if (list) list.push(t); else byTable.set(t.tableId!, [t]); }
@@ -109,18 +130,7 @@ export async function feedbackBills(tx: Tx, s: { accountId: string; branchId: st
     const [t] = found;
     return [{ id: f.id, ticketId: t!.id, number: t!.number, openedAt: t!.openedAt, until: t!.closedAt && +t!.closedAt < at ? t!.closedAt : f.createdAt }];
   });
-  const ticketIds = [...new Set(pairs.map((p) => p.ticketId))];
-  const lines = await tx.posTicketLine.findMany({
-    where: { ticketId: { in: ticketIds }, removedAt: null, parentLineId: null, menuItemId: { not: null } }, orderBy: { sortOrder: 'asc' }, select: { ticketId: true, menuItemId: true, name: true },
-  });
-  const kitchen = new Map<string, { sentAt: Date | null; readyAt: Date | null; servedAt: Date | null }[]>();
-  for (const { ticketId, ...k } of await tx.posKitchenItem.findMany({ where: { accountId: s.accountId, ticketId: { in: ticketIds }, voidedAt: null, sentAt: { not: null } }, select: { ticketId: true, sentAt: true, readyAt: true, servedAt: true } })) {
-    const list = kitchen.get(ticketId);
-    if (list) list.push(k); else kitchen.set(ticketId, [k]);
-  }
-  const waits = new Map(pairs.map((p) => [p.id, kitchenWait(kitchen.get(p.ticketId) ?? [], p.until)]));
-  const byTicket = new Map<string, { id: string; name: string }[]>();
-  for (const l of lines) byTicket.set(l.ticketId, [...byTicket.get(l.ticketId) ?? [], { id: l.menuItemId!, name: l.name }]);
+  const { waits, products: byTicket } = await billParts(tx, s.accountId, pairs);
   const byId = new Map(feedback.map((f) => [f.id, f]));
   // Aynı masadan birkaç kişi puan verirse hesap bir kez sayılır; biri mutsuzsa düşüktür.
   const bills = new Map<string, Bill>();

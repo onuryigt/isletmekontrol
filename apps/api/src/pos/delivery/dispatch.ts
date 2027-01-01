@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { confirmDeliveryKitchen, type KitchenActor } from '../kitchen/kitchen-hook';
+import { retireCalls } from './missed-calls';
 import { DeliveryDrivers, Scope } from './drivers';
 import { settings } from './settings';
 
@@ -53,7 +54,7 @@ export class DeliveryClock implements OnModuleInit, OnModuleDestroy {
       for (const d of due) await dispatch(tx, d, d.id, now, this.drivers);
       const active = await tx.posDelivery.findMany({ where: { completedAt: null, addressId: { not: null } }, select: { addressId: true } });
       await tx.posAddress.deleteMany({ where: { expiresAt: { lte: now }, id: { notIn: active.map(a => a.addressId!) } } });
-      await tx.posServiceCall.deleteMany({ where: { phoneCipher: { not: null }, createdAt: { lt: new Date(+now - 86400000) } } });
+      await retireCalls(tx, accountId, now);
     });
   }
 }

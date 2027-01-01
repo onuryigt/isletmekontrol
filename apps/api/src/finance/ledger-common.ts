@@ -65,6 +65,11 @@ export async function ledgerScope(
   return { branches, branchIds: branches.map((b) => b.id), businessIds: [...new Set(branches.map((b) => b.businessId))] };
 }
 
+/** Kişi başka şubede alışveriş ediyor olabilir: "azaldı, bıraktı" diyen özet yalnız bütün şubeleri görene verilir. */
+export async function seesAllBranches(tx: Tx, businessId: string, branchIds: string[]): Promise<boolean> {
+  return (await tx.branch.count({ where: { businessId, id: { notIn: branchIds } } })) === 0;
+}
+
 /** İşletmenin en az bir şubesini bu izinlerden biriyle kapsıyor mu? */
 export async function coversAnyBranch(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[]): Promise<boolean> {
   if (perms.some((p) => access.coversBusiness(p, businessId))) return true;

@@ -17,6 +17,7 @@ import { type DayRange, presetRange } from '../../../lib/dateRange';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { RatingCauses } from './RatingCauses';
 
 interface RatingRow {
   id: string; kind: 'VISIT' | 'ORDER'; stars: number; comment: string | null; reply: string | null; memberName: string; branchName: string | null; createdAt: string;
@@ -26,7 +27,7 @@ interface RatingRow {
   tip?: { amount: number; currency: string | null } | null;
   receipt?: { receiptNo: string | null; ticketNumber: number | null; link: string | null } | null;
 }
-export interface RatingList { paged?: boolean; average: number | null; count: number; distribution?: Record<string, number>; parts?: Record<'product' | 'service', { average: number | null; count: number }>; total?: number; items: RatingRow[] }
+export interface RatingList { paged?: boolean; /** Düşük puanların nedeni sorulabilir. */ causes?: boolean; average: number | null; count: number; distribution?: Record<string, number>; parts?: Record<'product' | 'service', { average: number | null; count: number }>; total?: number; items: RatingRow[] }
 const PAGE = 25;
 const partsOf = (r: RatingRow) => [r.productStars && translate('Ürün {puan}', { puan: r.productStars }), r.serviceStars && translate('Servis {puan}', { puan: r.serviceStars })].filter(Boolean).join(' · ');
 
@@ -39,7 +40,7 @@ function Receipt({ r }: { r: RatingRow }) {
   return <Link component={RouterLink} to={link} underline="hover" sx={{ display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, md: 'auto' } }}>{text}</Link>;
 }
 
-export function RatingsTab({ businessId, branches = [] }: { businessId: string; branches?: { id: string; name: string }[] }) {
+export function RatingsTab({ businessId, branches = [], editItems = false }: { businessId: string; branches?: { id: string; name: string }[]; /** Ürün sayfasını açabilir. */ editItems?: boolean }) {
   const { api, accountId } = useSession();
   const [range, setRange] = useState<DayRange | null>(null);
   const [branchId, setBranchId] = useState('');
@@ -99,6 +100,9 @@ export function RatingsTab({ businessId, branches = [] }: { businessId: string; 
             ))}
             {q.data.distribution && q.data.count > 0 && <Grid size={{ xs: 12, md: 6 }}><Stars distribution={q.data.distribution} count={q.data.count} /></Grid>}
           </Grid>
+          {base.data.causes && (q.data.distribution?.['1'] ?? 0) + (q.data.distribution?.['2'] ?? 0) >= 3 && (
+            <RatingCauses businessId={businessId} editItems={editItems} query={new URLSearchParams({ businessId, ...(range ? { from: range.from, to: range.to } : {}), ...(branch ? { branchId: branch } : {}) }).toString()} />
+          )}
           {rows.length === 0 ? (
             filtered && q.data.count > 0
               ? <EmptyState title={translate('Bu süzgeçte değerlendirme yok')} text={translate('Yıldız, şube ya da tarih seçimini değiştirin.')} />

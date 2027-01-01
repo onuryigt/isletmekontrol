@@ -14,6 +14,7 @@ import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { foldTr } from '../../db/tr-search';
 import { tmsg } from '../../i18n/msg';
+import { typeResults } from './customer-type-results';
 
 const MAX_TYPES = 100;
 const spaces = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value);
@@ -83,8 +84,17 @@ export class CustomerTypesController {
   list(@CurrentAccess() a: Access, @Query() q: CustomerTypeQuery) {
     return this.db.run(a, async tx => {
       await this.business(tx, a, q.businessId);
-      return listTypes(tx, { businessId: q.businessId });
+      // `results`: türlerin sonucu sorulabilir; harcama gösterdiği için rapor izni ister.
+      return { ...await listTypes(tx, { businessId: q.businessId }), results: a.coversBusiness('POS_REPORTS_VIEW', q.businessId) };
     });
+  }
+  @Get('results')
+  results(@CurrentAccess() a: Access, @Query() q: CustomerTypeQuery) {
+    return this.db.run(a, async tx => {
+      await this.business(tx, a, q.businessId);
+      if (!a.coversBusiness('POS_REPORTS_VIEW', q.businessId)) throw new ForbiddenException('Bu işlem için yetkiniz yok.');
+      return typeResults(tx, { accountId: a.accountId, businessId: q.businessId });
+    }, { timeoutMs: 20_000 });
   }
   @Post()
   create(@CurrentAccess() a: Access, @Body() dto: CreateCustomerTypeDto) {

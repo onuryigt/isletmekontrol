@@ -68,6 +68,24 @@ const routes = (items: unknown[] = [company]) => ({
 });
 
 describe('anlaşmalı şirketler sayfası', () => {
+  it('yemeği azalan şirketi, gelmeyi bırakanları ve aranacak kişiyi yazar', async () => {
+    const trend = { from: '2026-11-20', to: '2026-12-17', days: { last: 19, before: 20 }, items: [
+      { companyId: 'c1', title: 'Örnek Yazılım', contactName: 'Zeynep', contactPhone: '0212 111 11 11', falling: true, unused: 2, last: { meals: 8, amount: 80_000, employees: 1 }, before: { meals: 40, amount: 400_000, employees: 2 }, stopped: [{ name: 'Can Demir', lastDay: '2026-11-18' }], stoppedCount: 3 },
+      ...['B', 'C', 'D'].map((t) => ({ companyId: t, title: `${t} Ltd.`, contactName: null, contactPhone: null, falling: false, unused: 4, last: { meals: 5, amount: 5, employees: 1 }, before: { meals: 5, amount: 5, employees: 1 }, stopped: [], stoppedCount: 0 })),
+    ] };
+    const base = routes();
+    renderApp('/panel/finans/anlasmali-sirketler', { ...signedIn, routes: { ...base, 'GET /finance/corporate/companies': { ...base['GET /finance/corporate/companies'], trend: true }, 'GET /finance/corporate/trend': trend } });
+    const box = await screen.findByRole('region', { name: 'Aranacak şirketler' });
+    expect(box).toHaveTextContent('Tatil düşülünce bu dönemde 19, öncekinde 20 iş günü var.');
+    expect(box).toHaveTextContent('8 öğün (önce 40)');
+    expect(box).toHaveTextContent('Gelmeyi bırakan 3 çalışan: Can Demir (son 18 Kas 2026) ve 2 kişi daha');
+    expect(box).toHaveTextContent('2 çalışan kartı hiç kullanılmadı.');
+    expect(within(box).getByRole('link', { name: '0212 111 11 11' })).toHaveAttribute('href', 'tel:02121111111');
+    expect(within(box).queryByText('D Ltd.')).toBeNull();
+    await userEvent.click(within(box).getByRole('button', { name: 'Hepsini göster (4)' }));
+    expect(within(box).getByText('D Ltd.')).toBeInTheDocument();
+  });
+
   it('menüde cari grubunda; liste doluluk çubuğu, bakiye ve aylık kullanım tablosu', async () => {
     renderApp('/panel/finans/anlasmali-sirketler', { ...signedIn, routes: routes() });
     const table = await screen.findByRole('table', { name: 'Anlaşmalı şirketler' });

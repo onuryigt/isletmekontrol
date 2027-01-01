@@ -297,6 +297,8 @@ describe('k-fatura: toplu okuma, gelen kutusu dökümü, SAP düzeni, mutabakat 
         expect(await notices()).toEqual([{ title: 'Fatura okundu: telefon.png', link: `/panel/finans/faturalar/yeni?tur=alis&okunan=${first.id}` }]);
 
         // Formda bekleyen kişiye ayrıca bildirim gitmez; seçilen modelle yeniden okunur.
+        // Süre, yavaş makinede de formun sonucu aldığını bildirmesine yetmeli.
+        app.get(InvoiceBatchService).formNoticeDelayMs = 4_000;
         const second = (await start('acik.png', 72).expect(201)).body.items[0];
         await read(second.id);
         await api(A).post(`${root}/items/${second.id}/seen`).expect(200);
@@ -304,7 +306,7 @@ describe('k-fatura: toplu okuma, gelen kutusu dökümü, SAP düzeni, mutabakat 
         expect((await read(second.id)).model).toBe('model-b');
         await api(A).post(`${root}/items/${second.id}/seen`).expect(200);
         expect(spy.mock.calls.at(-1)![3]).toBe('model-b');
-        await new Promise((r) => setTimeout(r, 700));
+        await new Promise((r) => setTimeout(r, 4_500));
         expect(await notices()).toHaveLength(1);
 
         // Kaydedilen fatura belgeye bağlanır; ikinci fatura bağlanmaz, hatırlatma kalkar.

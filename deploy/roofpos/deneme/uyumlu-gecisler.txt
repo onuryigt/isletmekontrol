@@ -235,3 +235,5 @@
 20270301289500_ziyaret_masasi 7716597fdd329b51bc8dc44adc5d6c0ec1e8f6d707e8750a034f069a6e9a6171
 # Gidere "ikisi de doğru" işareti (boş bırakılabilen yeni sütun); eski sürüm okumaz ve yazmaz.
 20270301289600_cift_gider 0d8cd43191c7101adcf676c2078e2c6c28285a854c97ac801630131bafbb62dd
+# Gelen aramanın numarasız sonucu (yeni tablo); eski sürüm okumaz ve yazmaz.
+20270301289700_arama_sonucu ad64485018e2fdebf32b44f1f5303a5977950ac574e07fadcea16085216fc7a6

@@ -11,7 +11,7 @@ import { useSession } from './session';
 export const GIFT_ROOT = '/finance/gift-cards';
 /** Sunucunun bir istekte kabul ettiği kart sayısı. */
 export const GIFT_BATCH_MAX = 5000;
-export const GIFT_INVALIDATE = ['gift-groups', 'gift-cards', 'gift-movements', 'ledger-parties', 'ledger-party'];
+export const GIFT_INVALIDATE = ['gift-groups', 'gift-results', 'gift-cards', 'gift-movements', 'ledger-parties', 'ledger-party'];
 
 export interface GiftGroup {
   id: string; name: string;
@@ -24,7 +24,7 @@ export interface GiftGroup {
   loadBonusBp?: number;
   archived: boolean; cards: number; balance: number; loaded: number; granted: number; spent: number;
 }
-export interface GiftGroups { items: GiftGroup[]; balance: number; canManage: boolean; smsEnabled: boolean; /** Yoksa sunucu yükleme bonusunu bilmez; alan gösterilmez. */ acceptsLoadBonus?: boolean }
+export interface GiftGroups { items: GiftGroup[]; balance: number; canManage: boolean; smsEnabled: boolean; /** Yoksa sunucu yükleme bonusunu bilmez; alan gösterilmez. */ acceptsLoadBonus?: boolean; /** Sunucu kartların sonucunu hesaplıyor. */ results?: boolean; }
 export type GiftCardState = 'ACTIVE' | 'BLOCKED' | 'EXPIRED' | 'ARCHIVED';
 export interface GiftCard {
   id: string; number: string; groupId: string; groupName: string; holderName: string | null; phone: string | null;
@@ -37,6 +37,14 @@ export interface GiftMovement {
 }
 interface Page { page: number; pageSize: number; total: number }
 export interface GiftMovements extends Page { items: GiftMovement[]; totals: { kind: GiftKind; count: number; amount: number }[] }
+/** Kartla gelen hesaplar ve kartlarda duran para. */
+export interface GiftResults {
+  days: number; bills: number; card: number; extra: number; extraBills: number;
+  idle: { days: number; cards: number; balance: number }; expiring: { days: number; cards: number; balance: number };
+}
+/** Kart listesinde durumdan başka süzgeçler. */
+export const GIFT_WAITING = { IDLE: tx('Parası uzun süredir duran'), EXPIRING: tx('Parası varken süresi dolacak') } as const;
+export type GiftCardFilter = GiftCardState | keyof typeof GIFT_WAITING;
 export interface GiftBatch { batchId: string; count: number; amount: number; skipped?: number; duplicate?: boolean }
 
 export const GIFT_STATE: Record<GiftCardState, { label: string; status: Status }> = {
@@ -58,6 +66,7 @@ function useGift<T>(name: string, path: string, enabled: boolean) {
   return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(`${GIFT_ROOT}/${path}`), enabled });
 }
 export const useGiftGroups = (businessId: string | undefined, archived: boolean) => useGift<GiftGroups>('gift-groups', `groups${financeQs({ businessId, archived })}`, !!businessId);
+export const useGiftResults = (businessId: string, enabled: boolean) => useGift<GiftResults>('gift-results', `results${financeQs({ businessId })}`, enabled);
 export function useGiftCards(f: CardFilter) {
   const { api, accountId } = useSession();
   return useQuery({ queryKey: ['gift-cards', accountId, f], queryFn: () => api.get<Page & { items: GiftCard[]; canManage: boolean }>(`${GIFT_ROOT}/cards${financeQs(f)}`), enabled: !!f.businessId, placeholderData: f.page ? keepPreviousData : undefined });

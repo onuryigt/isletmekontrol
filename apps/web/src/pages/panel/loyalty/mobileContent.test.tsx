@@ -292,16 +292,17 @@ it('otomatik mesajın sonucu istenince okunur; kaydedilmemiş kuralda, eski sunu
   fireEvent.click(screen.getAllByRole('button', { name: 'Sonucunu göster' })[1]!);
   const plain = await screen.findByRole('region', { name: 'Bildirimden sonra gelenler' });
   expect(plain).toHaveTextContent('Bildirim ulaşan 20 üyeden 5 üye geldi (%25).');
-  expect(plain).not.toHaveTextContent(/hafta önce|bir önceki/);
+  expect(plain).not.toHaveTextContent(/hafta önce|bir önceki|gün sayılmaz/);
   cleanup();
   // Birkaç üyede yüzde yazılmaz.
-  inactive = { ...inactive, reached: { members: 1, came: 0, cameBefore: 0, spend: 0, spendBefore: 0, opened: 0, openedCame: 0 } };
+  inactive = { ...inactive, nextDay: true, reached: { members: 1, came: 0, cameBefore: 0, spend: 0, spendBefore: 0, opened: 0, openedCame: 0 } };
   open(overview(), rules(true));
   await show();
   fireEvent.click(screen.getAllByRole('button', { name: 'Sonucunu göster' })[1]!);
   const few = await screen.findByRole('region', { name: 'Bildirimden sonra gelenler' });
   expect(few).toHaveTextContent('Bildirim ulaşan 1 üyeden 0 üye geldi.');
   expect(few).not.toHaveTextContent('%');
+  expect(few).toHaveTextContent('Mesajın gittiği gün sayılmaz.');
   cleanup();
   open(overview(), rules());
   await show();

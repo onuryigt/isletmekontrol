@@ -81,7 +81,8 @@ export class GiftBusinessQueryDto {
   @IsOptional() @IsIn(['true', 'false']) archived?: 'true' | 'false';
 }
 
-export const CARD_STATES = ['ACTIVE', 'BLOCKED', 'EXPIRED'] as const;
+/** `IDLE`: bakiyesi uzun süredir duran; `EXPIRING`: bakiyesi varken süresi yakında dolacak. */
+export const CARD_STATES = ['ACTIVE', 'BLOCKED', 'EXPIRED', 'IDLE', 'EXPIRING'] as const;
 export class CardListQueryDto {
   @IsUUID() businessId!: string;
   @IsOptional() @IsUUID() groupId?: string;

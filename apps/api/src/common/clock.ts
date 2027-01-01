@@ -34,17 +34,17 @@ export function inWindow(minute: number, start: number, end: number): boolean {
   return minute >= start || minute < end;
 }
 
+/** Biçimleyici kurmak pahalıdır (bin satırda 0,1 sn); saat dilimi başına bir kez kurulur. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function clockOf(timeZone: string): Intl.DateTimeFormat {
+  let f = clocks.get(timeZone);
+  if (!f) clocks.set(timeZone, f = new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }));
+  return f;
+}
+
 /** Bir anın verilen saat dilimindeki günü (YYYY-MM-DD) ve dakikası. */
 export function localClock(instant: Date, timeZone: string): { day: string; minute: number } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).formatToParts(instant);
+  const parts = clockOf(timeZone).formatToParts(instant);
   const get = (t: string) => parts.find((p) => p.type === t)!.value;
   return { day: `${get('year')}-${get('month')}-${get('day')}`, minute: Number(get('hour')) * 60 + Number(get('minute')) };
 }

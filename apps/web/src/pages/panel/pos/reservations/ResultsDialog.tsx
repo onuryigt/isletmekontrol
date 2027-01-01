@@ -63,7 +63,7 @@ function Body({ r, timezone, onGuest }: { r: ReservationResults; timezone: strin
       )}
       {r.calls.length > 0 && (
         <Part title={t('Önümüzdeki hafta aranacaklar')}>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{t('Rezervasyonu olan ve daha önce gelmemiş misafirler.')}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{t('Önümüzdeki günlerde rezervasyonu olan ve daha önceki bir rezervasyonuna gelmemiş misafirler.')}</Typography>
           <List>
             {r.calls.map((c) => {
               const at = clockIn(c.startsAt, timezone);

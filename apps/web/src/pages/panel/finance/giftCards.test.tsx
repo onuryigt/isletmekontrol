@@ -151,4 +151,28 @@ describe('hediye kartları', () => {
     expect(await screen.findByRole('button', { name: 'Yılbaşı grubunun kartları' })).toBeInTheDocument();
     for (const name of ['Kart grubu ekle', 'Kart üret', 'Düzenle', 'Kaldır']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
+
+  it('kartların sonucu: kartın üstüne ödenen ve duran para; düğme listeyi süzer', async () => {
+    const results = { days: 90, bills: 40, card: 800000, extra: 300000, extraBills: 25, idle: { days: 60, cards: 12, balance: 240000 }, expiring: { days: 30, cards: 3, balance: 45000 } };
+    const groups = { items: [group()], balance: 75000, canManage: true, smsEnabled: true, results: true };
+    const { api } = open({ 'GET /finance/gift-cards/groups': groups, 'GET /finance/gift-cards/results': results });
+    const box = within(await screen.findByRole('region', { name: 'Kartların sonucu' }, { timeout: 5000 }));
+    expect(box.getByText('Son 90 günde 40 hesap hediye kartıyla ödendi: karttan ₺8.000,00, kartın üstüne ₺3.000,00. 25 hesapta kartın üstüne ödeme yapıldı, ortalama ₺120,00.')).toBeInTheDocument();
+    expect(box.getByText('3 kartın süresi 30 gün içinde doluyor, üstünde ₺450,00 var. Sahiplerine haber verin.')).toBeInTheDocument();
+    expect(box.getByText('12 kart 60 gündür kullanılmadı, üstünde ₺2.400,00 duruyor.')).toBeInTheDocument();
+    await userEvent.click(box.getByRole('button', { name: 'Süresi dolacak kartları göster' }));
+    await waitFor(() => expect(api.find('GET', '/finance/gift-cards/cards').at(-1)?.query.get('state')).toBe('EXPIRING'));
+    expect(screen.getByRole('combobox', { name: 'Durum' })).toHaveTextContent('Parası varken süresi dolacak');
+  });
+
+  it('kartların sonucu: eski sunucuda sorulmaz, kayıt yoksa görünmez', async () => {
+    const { api, unmount } = open();
+    await screen.findByText(/^Kartlarda duran toplam para/, undefined, { timeout: 5000 });
+    expect(api.find('GET', '/finance/gift-cards/results')).toHaveLength(0);
+    unmount();
+    const zero = { cards: 0, balance: 0 };
+    const again = open({ 'GET /finance/gift-cards/groups': { items: [group()], balance: 0, canManage: true, smsEnabled: true, results: true }, 'GET /finance/gift-cards/results': { days: 90, bills: 0, card: 0, extra: 0, extraBills: 0, idle: { days: 60, ...zero }, expiring: { days: 30, ...zero } } });
+    await waitFor(() => expect(again.api.find('GET', '/finance/gift-cards/results')).toHaveLength(1), { timeout: 5000 });
+    expect(screen.queryByText('Kartların sonucu')).toBeNull();
+  });
 });
