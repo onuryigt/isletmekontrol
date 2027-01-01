@@ -219,6 +219,7 @@ export class PosCatalogService {
         itemFields: extra.fields,
         /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
         bulkMax: BULK_MAX,
+        customSales: true,
         /** Şubeye özel KDV oranı yazılabilir. */
         branchTax: true,
         /** Yazıcı ve sorulan seçim grupları tek şubede topluca değişir (`branchPrinterIds`, `hideGroupIds`, `showGroupIds`). */

@@ -94,6 +94,26 @@ describe('menüde olmayan ürün', () => {
     expect((await k.kit.cmd(k.M(), t, { type: 'PRICE_OVERRIDE', lineId: t.lines[0].id, unitPrice: 50_000_000, reason: 'Fiyat hatalı' }, 400)).code).toBe('POS_AMOUNT_TOO_LARGE');
   });
 
+  it('sık yazılan ürün menüye ekleme önerisinde çıkar; eklenince düşer, öteki işletme göremez', async () => {
+    const api = k.kit.api(k.A), { businessId } = k.A;
+    const read = async () => (await api.get('/pos/menu/custom-sales').query({ businessId }).expect(200)).body;
+    expect((await api.get('/pos/menu').query({ businessId }).expect(200)).body.customSales).toBe(true);
+    await k.putSettings({ customItems: true });
+    let t = (await add(await k.ticketWith(k.W(), []), { customItem: { name: 'Ev Limonatası', price: 7_500, taxRateBp: 1_000 } })).ticket;
+    t = (await k.W().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket;
+    await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id });
+    const sale = await k.saleOf(t.id);
+    expect((await read()).items).toEqual([]);
+    // Aynı satış önceki dört günde de yapılmış.
+    await k.db.query(`WITH n AS (INSERT INTO sales SELECT (jsonb_populate_record(NULL::sales, to_jsonb(s) || jsonb_build_object('id', gen_random_uuid(), 'external_id', gen_random_uuid(), 'sold_at', s.sold_at - make_interval(days => g), 'business_date', s.business_date - g))).* FROM sales s, generate_series(1, 4) g WHERE s.id = $1 RETURNING id)
+      INSERT INTO sale_items SELECT (jsonb_populate_record(NULL::sale_items, to_jsonb(i) || jsonb_build_object('id', gen_random_uuid(), 'sale_id', n.id))).* FROM sale_items i, n WHERE i.sale_id = $1`, [sale.id]);
+    expect((await read()).items).toMatchObject([{ name: 'Ev Limonatası', sales: 5, days: 5, price: 7_500, taxRateBp: 1_000, itemId: null }]);
+    await api.post('/pos/menu/items').send({ businessId, name: 'Ev limonatası', price: 7_500, taxRateBp: 1_000 }).expect(201);
+    expect((await read()).items).toEqual([]);
+    const other = await pos5Setup('Başka Kafe');
+    try { await other.kit.api(other.A).get('/pos/menu/custom-sales').query({ businessId }).expect((r: { status: number }) => expect([403, 404]).toContain(r.status)); } finally { await other.close(); }
+  });
+
   it('kesintide satılan ürün, ayar sonradan kapansa da işlenir', async () => {
     const api = k.kit.api(k.A);
     const { businessId } = k.A;

@@ -26,6 +26,8 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
 import { detectImage } from '../workforce/task-photo-storage';
+import { CUSTOM_KEY_LIKE } from './custom-item';
+import { type CustomDay, customSuggestions } from './custom-suggestions';
 import { imageKeyFor, imageUrlOf, MAX_ITEM_IMAGE_BYTES, removeImage, saveImage } from './catalog-extras';
 import type { ImageUpload } from './catalog-tools.service';
 import { CopyCategoryDto } from './d1b.dto';
@@ -331,6 +333,23 @@ export class PosCatalogD1bService {
         items: items.filter((i) => byKey.has(i.productKey)).map((i) => ({ itemId: i.id, quantity: Number(byKey.get(i.productKey)!.quantity), revenue: Number(byKey.get(i.productKey)!.revenue) })),
       };
     });
+  }
+
+  /** Kasada adı elle yazılıp sık satılan ürünler (son 60 gün): menüye eklenmeli ya da menüden seçilmeli. */
+  customSales(access: Access, businessId: string, days = 60, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const { scope, visible, day } = await this.readable(tx, access, businessId, now, days);
+      if (!visible.length) return { days, items: [] };
+      const rows = await tx.$queryRaw<(Omit<CustomDay, 'day'> & { day: Date })[]>(Prisma.sql`
+        SELECT i.product_key AS key, max(i.name) AS name, ${day} AS day, i.unit_price AS price, i.tax_rate_bp AS "taxRateBp", count(DISTINCT s.id)::int AS sales
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id
+        WHERE ${scope} AND s.type <> 'RETURN' AND i.unit_price > 0 AND i.product_key LIKE ${CUSTOM_KEY_LIKE}
+        GROUP BY i.product_key, 3, i.unit_price, i.tax_rate_bp`);
+      if (!rows.length) return { days, items: [] };
+      const { timezone } = await this.business(tx, businessId);
+      const menu = await tx.posMenuItem.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true, createdAt: true } });
+      return { days, items: customSuggestions(rows.map((r) => ({ ...r, day: r.day.toISOString().slice(0, 10) })), menu.map((i) => ({ id: i.id, name: i.name, createdDay: localClock(i.createdAt, timezone).day }))) };
+    }, { timeoutMs: 20_000 });
   }
 
   // ---- Kategori görseli ----

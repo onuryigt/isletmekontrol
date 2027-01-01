@@ -534,6 +534,8 @@ export interface MenuAdmin {
   branchFavorites?: boolean;
   /** Varsa sunucu toplu düzenlemeyi ve şube farklarını merkeze döndürmeyi destekler; tek istekteki en çok ürün. */
   bulkMax?: number;
+  /** Varsa sunucu kasada elle yazılıp sık satılan ürünleri verir. */
+  customSales?: boolean;
   /** Varsa şubeye özel KDV oranı yazılabilir. */
   branchTax?: boolean;
   /** Varsa yazıcı ve sorulan seçim grupları tek şubede topluca değişir. */
