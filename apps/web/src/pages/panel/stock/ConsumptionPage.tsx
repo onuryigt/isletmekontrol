@@ -41,7 +41,7 @@ import { can } from '../../../lib/permissions';
 import { countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useConsumption, useConsumptionBreakdown, type UsagePeriod, usagePeriodStarts, type UsageReport, useSaleSettings, useUsage } from '../../../lib/stock2';
 import { UsageWhyDialog } from './UsageWhyDialog';
 import { BranchSelect, ExportButtons, Filters, Money, numCell, RangeFields, SearchField, SortCell, sortRows, useSort, useStockScope, useUrlParam, useUrlRange, WarehouseSelect, scopeDay } from './common';
-import { dateFormat, t as translate, tx } from '../../../i18n';
+import { dateFormat, t as translate, tx, signMark } from '../../../i18n';
 
 const PERIOD_LABEL: Record<UsagePeriod, string> = { day: tx('Günlük'), week: tx('Haftalık'), month: tx('Aylık'), year: tx('Yıllık') };
 const MEASURE_LABEL = { actual: tx('Gerçek kullanım'), recipe: tx('Reçeteden'), waste: tx('Zayi'), count: tx('Sayım farkı') };
@@ -124,7 +124,7 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
                     const v = c ? c.in - c.out : 0;
                     return (
                       <TableCell key={t.key} align="right" sx={numCell}>
-                        {v ? `${v > 0 ? '+' : ''}${fmtQty(v)}` : '–'}
+                        {v ? `${v > 0 ? signMark('+') : ''}${fmtQty(v)}` : '–'}
                       </TableCell>
                     );
                   })}

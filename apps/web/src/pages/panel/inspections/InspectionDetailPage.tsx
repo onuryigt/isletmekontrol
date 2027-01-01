@@ -57,12 +57,12 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { DayField, numCell, ReasonDialog, ResultBadge, todayKey } from './common';
-import { t, t as translate } from '../../../i18n';
+import { t, t as translate, plainText } from '../../../i18n';
 
 function TaskDialog({ inspection, answer, onClose }: { inspection: InspectionDetail; answer: InspectionAnswer; onClose(): void }) {
   const { api, accountId } = useSession();
   const people = useQuery({ queryKey: ['inspection-people', accountId, inspection.id], queryFn: () => api.get<{ id: string; name: string; roleName: string }[]>(`/inspections/${inspection.id}/people`) });
-  const [title, setTitle] = useState(t('Düzelt: {text}', { text: answer.text }).slice(0, 160));
+  const [title, setTitle] = useState(plainText(t('Düzelt: {text}', { text: answer.text })).slice(0, 160));
   const [assigneeId, setAssigneeId] = useState('');
   const [dueDay, setDueDay] = useState('');
   const [urgent, setUrgent] = useState(answer.critical);

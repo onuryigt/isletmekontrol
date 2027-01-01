@@ -62,7 +62,7 @@ import { PriceEffect, type PriceEffectQuery } from '../stock/PriceEffect';
 import { OrderFormDialog } from './OrderForm';
 import { type Column, OrderStatusChip, ResponsiveTable, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
-import { t, tx } from '../../../i18n';
+import { t, tx, signMark } from '../../../i18n';
 
 type Panel = null | 'edit' | 'send' | 'receive' | 'close' | 'match';
 
@@ -790,7 +790,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
                       last: purchasePriceText(r.lastCost),
                       next: purchasePriceText(r.newCost),
                       unit: r.unit,
-                      pct: `${r.pct > 0 ? '+' : ''}%${fmtQty(r.pct)}`,
+                      pct: `${r.pct > 0 ? signMark('+') : ''}%${fmtQty(r.pct)}`,
                     })}
                   </Typography>
                 ))}

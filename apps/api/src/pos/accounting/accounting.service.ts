@@ -30,6 +30,8 @@ import { replyText } from '../../i18n/label-text';
 type Trigger = 'AUTO' | 'MANUAL';
 type Candidate = { ticketId: string; seq: number };
 const RUN_LIMIT = 300;
+/** Gitmeyenler listesinde bir seferde dönen satır. */
+const FAILED_LIMIT = 200;
 const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const sealContext = (accountId: string, branchId: string) => `${accountId}:accounting:${branchId}`;
 const today = (s: BranchScope) => localClock(new Date(), s.timezone).day;
@@ -311,6 +313,52 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
     return { provider: row.provider, items, refundsAfterSales: true };
   }
 
+  // ---- gitmeyenler ----
+  /**
+   * Yalnız yeniden gönderilebilecek olanlar: sonradan iptal edilen adisyon ve aktarımın
+   * başladığı günden eskisi listede kalmaz; kural `candidates` ile aynıdır.
+   * Kaydın günü şubenin iş günüdür: satışta adisyonun kapanışı, iadede iadenin anı.
+   */
+  private async failedRows(tx: Tx, s: BranchScope) {
+    const row = await this.settings(tx, s);
+    const from = row ? dayStart(row.transferFrom.toISOString().slice(0, 10), s.timezone) : new Date(0);
+    return Prisma.sql`
+      SELECT x.id, x.ticket_id, x.seq, x.kind, x.ticket_number, x.amount, x.error, x.attempts, x.provider, x.updated_at,
+             COALESCE(r.created_at, t.closed_at, t.opened_at) AS at,
+             to_char((COALESCE(r.created_at, t.closed_at, t.opened_at) AT TIME ZONE 'UTC') AT TIME ZONE ${s.timezone} - make_interval(mins => ${s.dayShift ?? 0}::int), 'YYYY-MM-DD') AS day
+      FROM pos_accounting_transfers x
+      JOIN pos_tickets t ON t.account_id = x.account_id AND t.id = x.ticket_id
+      LEFT JOIN pos_refunds r ON r.account_id = x.account_id AND r.ticket_id = x.ticket_id AND r.seq = x.seq AND x.seq > 0
+      WHERE x.account_id = ${s.accountId}::uuid AND x.branch_id = ${s.branchId}::uuid AND x.status = 'FAILED'
+        AND CASE WHEN x.seq = 0 THEN t.status = 'PAID' AND t.closed_at >= ${from}
+            ELSE r.kind <> 'OPEN_RETURN' AND (
+              EXISTS (SELECT 1 FROM pos_accounting_transfers s0 WHERE s0.account_id = x.account_id AND s0.ticket_id = x.ticket_id AND s0.seq = 0 AND s0.status = 'OK')
+              OR (r.kind = 'LOOSE' AND r.created_at >= ${from})) END`;
+  }
+
+  async failed(tx: Tx, s: BranchScope, day?: string) {
+    const base = await this.failedRows(tx, s);
+    const days = await tx.$queryRaw<{ day: string; count: number; amount: number }[]>`
+      SELECT day, count(*)::int AS count, sum(amount)::float8 AS amount FROM (${base}) q GROUP BY day ORDER BY day DESC LIMIT 400`;
+    const only = day ? Prisma.sql`WHERE day = ${day}` : Prisma.empty;
+    const rows = await tx.$queryRaw<{
+      id: string; ticketId: string; seq: number; kind: string; ticketNumber: number; amount: number; error: string | null; attempts: number; provider: string; at: Date; day: string; triedAt: Date;
+    }[]>`
+      SELECT id, ticket_id AS "ticketId", seq, kind, ticket_number AS "ticketNumber", amount, error, attempts, provider, at, day, updated_at AS "triedAt"
+      FROM (${base}) q ${only} ORDER BY at DESC, ticket_number DESC, seq DESC LIMIT ${FAILED_LIMIT}`;
+    const count = day ? days.find((d) => d.day === day)?.count ?? 0 : days.reduce((n, d) => n + d.count, 0);
+    return { days, rows: rows.map((x) => ({ ...x, error: x.error && replyText(x.error) })), count, limit: FAILED_LIMIT };
+  }
+
+  /** Seçilenlerden yalnız bu şubede başarısız duranlar gider; bu arada gitmiş olan ikinci kez gitmez. */
+  async resend(s: BranchScope, access: Access, items: Candidate[]) {
+    const known = await this.db.run(s, async (tx) => tx.$queryRaw<Candidate[]>`
+      SELECT ticket_id AS "ticketId", seq FROM (${await this.failedRows(tx, s)}) q
+      WHERE (ticket_id, seq) IN (${Prisma.join(items.map((i) => Prisma.sql`(${i.ticketId}::uuid, ${i.seq}::int)`))}) ORDER BY ticket_number, seq`);
+    if (!known.length) throw new ConflictException('Seçilen adisyonlar zaten aktarılmış ya da artık aktarılmıyor.');
+    return this.run(s, 'MANUAL', access, known);
+  }
+
   // ---- aktarım ----
   private async transferOne(tx: Tx, s: BranchScope, row: PosAccountingSettings, c: Candidate, runId: string, trigger: Trigger, rules: MappingRule[]) {
     await lockTicket(tx, s, c.ticketId);
@@ -356,21 +404,24 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
     return status;
   }
 
-  async run(s: BranchScope, trigger: Trigger, access?: Access) {
+  /** `only` verilirse yalnız o kayıtlar gönderilir. */
+  async run(s: BranchScope, trigger: Trigger, access?: Access, only?: Candidate[]) {
     const row = await this.db.run(s, (tx) => this.settings(tx, s));
     if (!row || row.provider === 'NONE') throw new ConflictException('Önce muhasebe programını seçin.');
     const run = await this.db.run(s, async (tx) => {
       const created = await tx.posAccountingRun.create({
         data: { accountId: s.accountId, branchId: s.branchId, trigger, provider: row.provider, actorId: access?.userId ?? null },
       });
-      if (access) await audit(tx, access, { action: 'pos.accounting_run_manual', entityType: 'Branch', entityId: s.branchId, meta: { provider: row.provider, runId: created.id } });
+      if (access) await audit(tx, access, { action: 'pos.accounting_run_manual', entityType: 'Branch', entityId: s.branchId, meta: { provider: row.provider, runId: created.id, ...(only ? { selected: only.length } : {}) } });
       return created;
     });
     const rules = await this.db.run(s, (tx) => this.rules(tx, s));
     const counts = { total: 0, sent: 0, failed: 0 };
     const errors = new Map<string, number>();
     for (const kind of ['SALE', 'REFUND'] as const) {
-      const cands = await this.db.run(s, (tx) => this.candidates(tx, s, row, trigger, kind, RUN_LIMIT));
+      const cands = only
+        ? only.filter((c) => (c.seq === 0) === (kind === 'SALE'))
+        : await this.db.run(s, (tx) => this.candidates(tx, s, row, trigger, kind, RUN_LIMIT));
       for (const c of cands) {
         const status = await this.db.run(s, (tx) => this.transferOne(tx, s, row, c, run.id, trigger, rules)).catch((e: Error) => {
           this.logger.warn(`Adisyon aktarılamadı: ${e.message}`);

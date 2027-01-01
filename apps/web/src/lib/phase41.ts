@@ -24,7 +24,7 @@ import type {
   WorkingHoursReport,
 } from '../api/phase41';
 import { useAccountQuery } from './queries';
-import { numberFormat, t, tx } from '../i18n';
+import { numberFormat, t, tx, signMark } from '../i18n';
 
 function qs(params: Record<string, string | undefined>) {
   const p = new URLSearchParams();
@@ -87,7 +87,7 @@ export const useShiftList = (p: ShiftListParams, enabled = true) => useAccountQu
 /** Dakikayı saat olarak yazar: "7,5 sa", eksi değerlerde "−1,5 sa". */
 export function hoursLabel(minutes: number): string {
   const h = Math.round((Math.abs(minutes) / 60) * 100) / 100;
-  return t('{n} sa', { n: `${minutes < 0 ? '−' : ''}${numberFormat({ maximumFractionDigits: 2 }).format(h)}` });
+  return t('{n} sa', { n: `${minutes < 0 ? signMark('−') : ''}${numberFormat({ maximumFractionDigits: 2 }).format(h)}` });
 }
 
 // --- Planlama ayarları ---

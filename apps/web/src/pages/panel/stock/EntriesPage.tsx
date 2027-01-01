@@ -75,7 +75,7 @@ import {
   warehouseDay,
   scopeDay,
 } from './common';
-import { t } from '../../../i18n';
+import { t, signMark } from '../../../i18n';
 
 interface LineDraft {
   key: number;
@@ -266,7 +266,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
                     value={l.unitPrice}
                     onChange={(unitPrice) => setLine(l.key, { unitPrice })}
                     disabled={!p}
-                    helperText={change !== null && change !== 0 ? t('Son alışa göre {deger}%{miktar}', { deger: change > 0 ? '+' : '', miktar: fmtQty(change) }) : p && p.lastCost !== null && stockUnit && unit ? t('Son alış: {maliyet}', { maliyet: fmtUnitCost(p.lastCost * convertQty(1, unit, stockUnit)) }) : undefined}
+                    helperText={change !== null && change !== 0 ? t('Son alışa göre {deger}%{miktar}', { deger: change > 0 ? signMark('+') : '', miktar: fmtQty(change) }) : p && p.lastCost !== null && stockUnit && unit ? t('Son alış: {maliyet}', { maliyet: fmtUnitCost(p.lastCost * convertQty(1, unit, stockUnit)) }) : undefined}
                     slotProps={{ htmlInput: { 'aria-label': t('{sira}. satır birim fiyat', { sira: i + 1 }) } }}
                   />
                   <Typography variant="body2" sx={{ ...numCell, pt: 1, textAlign: 'right' }} aria-label={t('{sira}. satır tutarı', { sira: i + 1 })}>

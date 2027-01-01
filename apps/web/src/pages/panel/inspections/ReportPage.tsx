@@ -16,7 +16,7 @@ import { fmtDate } from '../../../lib/format';
 import { deltaText, inspectionPath, inspectionQs, type InspectionReport, pctText, useForms, useInspectionMeta, useInspectionReport } from '../../../lib/inspections';
 import { shiftDay } from '../../../lib/stock';
 import { BranchPicker, ExportButtons, Filters, InspectionTabs, numCell, RangeFields, SortCell, sortRows, todayKey, useSort, useUrlParam } from './common';
-import { t as translate } from '../../../i18n';
+import { t as translate, signMark } from '../../../i18n';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -391,7 +391,7 @@ export function ReportPage() {
               <StatTile
                 label={translate('Kritik uygunsuzluk')}
                 value={s.criticalFails}
-                change={s.criticalFails - s.prevCriticalFails ? `${s.criticalFails - s.prevCriticalFails > 0 ? '+' : '−'}${Math.abs(s.criticalFails - s.prevCriticalFails)}` : undefined}
+                change={s.criticalFails - s.prevCriticalFails ? `${s.criticalFails - s.prevCriticalFails > 0 ? signMark('+') : signMark('−')}${Math.abs(s.criticalFails - s.prevCriticalFails)}` : undefined}
                 trend={trendOf(s.criticalFails - s.prevCriticalFails, false)}
                 note={translate('{n} uygunsuz madde', { n: s.failedItems })}
               />

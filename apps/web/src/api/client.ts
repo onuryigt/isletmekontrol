@@ -1,5 +1,5 @@
 import { API_BASE, APP_HEADERS } from '../config';
-import { currentLanguage, t, tx } from '../i18n';
+import { currentLanguage, t, tx, plainText } from '../i18n';
 
 /** API'nin döndürdüğü hata. `message` her zaman kullanıcıya gösterilebilir Türkçe metindir. */
 export class ApiError extends Error {
@@ -158,7 +158,7 @@ export function createApi(opts: ApiOptions) {
         method,
         ...(init?.signal && { signal: init.signal }),
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : plainText(JSON.stringify(body)),
       });
     } catch {
       throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'));

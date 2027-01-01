@@ -13,7 +13,7 @@ import { useDs } from '../../../design/ds';
 import { shareScale } from '../../../design/tokens';
 import { fmtChange, fmtDate, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { reportQs, type ReportRow, useSalesReport } from '../../../lib/salesReports';
-import { currentLocale, t } from '../../../i18n';
+import { currentLocale, t, signMark } from '../../../i18n';
 
 export interface BreakdownRange {
   from: string;
@@ -119,7 +119,7 @@ export function shareChanges(items: ShareItem[], previousRows: ReportRow[], comp
 /** "+4,2 puan" / "−1 puan" / "aynı". */
 export function pointsText(v: number): string {
   if (v === 0) return t('aynı');
-  return t('{fark} puan', { fark: `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}` });
+  return t('{fark} puan', { fark: `${v > 0 ? signMark('+') : signMark('−')}${Math.abs(v).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}` });
 }
 
 const pctText = (v: number) => fmtPct(v, 1);

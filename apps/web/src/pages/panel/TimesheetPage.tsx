@@ -48,7 +48,7 @@ import { FilterRow, SectionCard, StatTile, StatusBadge } from '../../components/
 import { useDs } from '../../design/ds';
 import type { DesignTokens } from '../../design/tokens';
 import { saveBlob } from '../../lib/download';
-import { dayKey, fmtDate, LEAVE_TYPE_LABEL } from '../../lib/format';
+import { dayKey, fmtDate, LEAVE_TYPE_LABEL, fmtSignedPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
@@ -258,7 +258,7 @@ export function compareNote(now: number, prev: number | undefined, partial: bool
   const base = translate('geçen ay {hoursText} saat', { hoursText: hoursText(prev) });
   if (prev === 0) return base;
   const pct = Math.round(((now - prev) / prev) * 100);
-  return `${base} · ${pct > 0 ? '+' : ''}%${pct}`;
+  return `${base} · ${fmtSignedPct(pct, 0)}`;
 }
 
 export function TimesheetPage() {
@@ -371,7 +371,7 @@ export function TimesheetPage() {
       {data && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {data.business.name} · {fmtDate(data.from)} – {fmtDate(data.to)} · {settingsSummary(data.settings)}
+            <bdi>{data.business.name}</bdi> · {fmtDate(data.from)} – {fmtDate(data.to)} · {settingsSummary(data.settings)}
           </Typography>
           {data.rows.length === 0 ? (
             <EmptyState title={translate('Bu dönemde kimse yok')} text={translate('Seçili şubelerde çalışan ya da vardiyası olan kişi bulunamadı.')} />

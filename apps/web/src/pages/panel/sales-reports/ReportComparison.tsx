@@ -52,7 +52,7 @@ export function ReportComparison({ currency, title, labels, series, kind, stacke
       <ChartDownloads svg={svg} title={title} background={ds.surface} />
     </Stack>
     <Box sx={{ overflowX: 'auto', bgcolor: ds.surface, borderRadius: 2 }}>
-      <svg ref={svg} role="img" aria-label={title} width={width} height={302 + 20 * Math.ceil(series.length / 2)} fontSize={12} fontFamily="sans-serif" fill={ds.ink} style={{ backgroundColor: ds.surface }}>
+      <svg direction="ltr" ref={svg} role="img" aria-label={title} width={width} height={302 + 20 * Math.ceil(series.length / 2)} fontSize={12} fontFamily="sans-serif" fill={ds.ink} style={{ backgroundColor: ds.surface }}>
         <title>{title}</title>
         <text x={12} y={20}>{title}</text>
         {[0, 0.5, 1].map(t => <g key={t}>

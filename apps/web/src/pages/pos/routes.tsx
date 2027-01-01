@@ -7,7 +7,9 @@
 import { type ComponentType, lazy, type ReactNode } from 'react';
 import { Route } from 'react-router-dom';
 
-import type { PermissionKey } from '../../lib/permissions';
+import type { ModuleKey } from '../../lib/modules';
+import { can, type PermissionKey } from '../../lib/permissions';
+import { useAccess } from '../../lib/session';
 
 const DrawerPanel = lazy(() => import('./drawer/Panel'));
 const ApprovalPage = lazy(() => import('./ApprovalPage').then(m => ({ default: m.ApprovalPage })));
@@ -36,7 +38,7 @@ const PosPriceListsPage = lazy(() => import('../panel/pos/PosPriceListsPage').th
 const PosPriceVersionsPage = lazy(() => import('../panel/pos/PosPriceVersionsPage').then((m) => ({ default: m.PosPriceVersionsPage })));
 const PosPriceVersionDetail = lazy(() => import('../panel/pos/PosPriceVersionDetail').then((m) => ({ default: m.PosPriceVersionDetail })));
 
-type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
+type Guard = ComponentType<{ permission: PermissionKey; needsModule?: ModuleKey; children: ReactNode }>;
 
 const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
 const ReservationsPage = lazy(() => import('../panel/pos/reservations/ReservationsPage').then((m) => ({ default: m.ReservationsPage })));
@@ -57,7 +59,8 @@ export const deliveryRoutes = [
   <Route key="menu-slug" path="/menu/:slug" element={<SlugMenu />} />,
 ];
 
-const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
+/** `also`: bu izin de sayfayı açar (ör. muhasebeci). */
+const PANEL: { path: string; permission: PermissionKey; also?: PermissionKey; Page: ComponentType }[] = [
   { path: 'satis-ekrani/paket/:section', permission: 'POS_MANAGE', Page: DeliveryPanel },
   { path: 'satis-ekrani/rezervasyonlar', permission: 'POS_RESERVATION', Page: ReservationsPage },
   { path: 'satis-ekrani/sikayetler', permission: 'POS_MANAGE', Page: ComplaintsPage },
@@ -85,17 +88,22 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/fiyat-listeleri', permission: 'POS_MANAGE', Page: PosPriceListsPage },
   { path: 'satis-ekrani/fiyat-versiyonlari', permission: 'POS_MANAGE', Page: PosPriceVersionsPage },
   { path: 'satis-ekrani/fiyat-versiyonlari/:id', permission: 'POS_MANAGE', Page: PosPriceVersionDetail },
-  { path: 'satis-ekrani/muhasebe-aktarimi', permission: 'POS_MANAGE', Page: AccountingTransferPage },
+  { path: 'satis-ekrani/muhasebe-aktarimi', permission: 'POS_MANAGE', also: 'FINANCE_MANAGE', Page: AccountingTransferPage },
 ];
+
+function EitherGuard({ Guard, permission, also, children }: { Guard: Guard; permission: PermissionKey; also: PermissionKey; children: ReactNode }) {
+  const { data } = useAccess();
+  return <Guard permission={!can(data, permission) && can(data, also) ? also : permission} needsModule="POS">{children}</Guard>;
+}
 
 /** `/panel` altındaki rotalar; izin ve "modül kapalı" denetimi kökteki `RequirePermission` ile. */
 export function posPanelRoutes(Guard: Guard) {
-  return PANEL.map(({ path, permission, Page }) => (
+  return PANEL.map(({ path, permission, also, Page }) => (
     <Route
       key={path}
       path={path}
       element={
-        <Guard permission={permission}>
+        also ? <EitherGuard Guard={Guard} permission={permission} also={also}><Page /></EitherGuard> : <Guard permission={permission}>
           <Page />
         </Guard>
       }

@@ -13,7 +13,7 @@ import { pinProblem, type PosUnitBranch, usePosUnits } from '../../../lib/posPan
 import { Link, useSearchParams } from 'react-router-dom';
 import { readSharedBranch, useSharedBranch } from '../../../lib/sharedBranch';
 import { useAccess, useSession } from '../../../lib/session';
-import { isOwner } from '../../../lib/permissions';
+import { isOwner, type PermissionKey } from '../../../lib/permissions';
 import { t as translate, tx } from '../../../i18n';
 
 /** Dar ekran (telefon): tablolar yerine kart listesi. */
@@ -62,8 +62,8 @@ export function BusinessPicker({ businesses, value, onChange }: { businesses: { 
 }
 
 /** Seçili şube: panelde seçilen şube korunur; boşsa ilk şube. */
-export function usePosBranch() {
-  const units = usePosUnits();
+export function usePosBranch(permission?: PermissionKey) {
+  const units = usePosUnits(permission);
   const [stored, remember] = useSharedBranch(units.query.data ? units.branches : undefined);
   const [params, navigate] = useSearchParams();
   const { accountId, view } = useSession();

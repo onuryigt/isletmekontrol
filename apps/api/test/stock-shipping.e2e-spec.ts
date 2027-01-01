@@ -257,6 +257,10 @@ describe('sevkiyat: teslim farkı ve ürün talepleri', () => {
       // Un 5 kg + 3000 g tek satırda 8 kg, süt ayrı satırda.
       expect(m.body.lines.map((l: any) => [l.productId, l.quantity, l.unit])).toEqual([[un, 8, 'kg'], [sut, 4, 'lt']]);
       const old = await api(kmgr).get(`/stock/product-requests/${r2}`).expect(200);
+      // Karşılanmayı bekleyenler: birleşip kapanan talep gelmez.
+      const waiting = (await api(kmgr).get('/stock/product-requests?status=WAITING').expect(200)).body.items.map((r: any) => r.id);
+      expect(waiting).toContain(r1);
+      expect(waiting).not.toContain(r2);
       expect(old.body).toMatchObject({ status: 'CANCELLED', mergedIntoId: r1 });
       await api(kmgr).post('/stock/product-requests/merge').send({ ids: [r2, r1] }).expect(409);
     });

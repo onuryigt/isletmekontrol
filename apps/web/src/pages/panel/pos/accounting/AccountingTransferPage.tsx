@@ -11,8 +11,11 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 
 import { fmtDateTime, fmtMoney } from '../../../../lib/format';
+import { can } from '../../../../lib/permissions';
+import { useAccess } from '../../../../lib/session';
 import { useNarrow } from '../common';
 import { KitchenPanel, Section, useRead, useSave } from '../KitchenPanel';
+import { FailedTransfers } from './FailedTransfers';
 import { t as translate, tx } from '../../../../i18n';
 
 export const PROVIDERS: Record<string, string> = { NONE: tx('Kapalı|anahtar'), FAKE: tx('Deneme sağlayıcısı'), WEGS: 'WEGS', PARASUT: tx('Paraşüt'), WEFACT: tx('WeFact') };
@@ -31,12 +34,15 @@ type TransferRow = { id: string; ticketNumber: number; seq: number; kind: string
 export type View = {
   settings: Settings; methods: Method[]; mappings: Rule[]; missing: string[]; autoBlockers: string[]; runs: RunRow[]; transfers: TransferRow[];
   counts: Record<string, number>; liveDrivers: string[]; fakeAvailable: boolean; maxAutoAttempts: number;
+  /** Bağlantı ve eşlemeyi değiştirebilir mi? Eski sunucu göndermez: o sürümde sayfayı yalnız yönetici açar. */
+  canManage?: boolean;
 };
 type PreviewItem = { ticketId: string; ticketNumber: number; seq: number; kind: string; amount: number | null; error: string | null; attempts: number;
   items: { type: string; method: string; amount: number; targetKind: string | null; targetCode: string | null }[]; skipped: { method: string; amount: number }[] };
 
 export function AccountingTransferPage() {
-  return <KitchenPanel title={translate('Muhasebe aktarımı')} subtitle={translate('Kapalı adisyonların tahsilatlarını muhasebe programınıza kasa ve banka hesabı eşlemesiyle aktarın.')}>
+  const { data: access } = useAccess();
+  return <KitchenPanel permission={can(access, 'POS_MANAGE') ? 'POS_MANAGE' : 'FINANCE_MANAGE'} title={translate('Muhasebe aktarımı')} subtitle={translate('Kapalı adisyonların tahsilatlarını muhasebe programınıza kasa ve banka hesabı eşlemesiyle aktarın.')}>
     {({ branchId }) => <Body branchId={branchId} />}
   </KitchenPanel>;
 }
@@ -51,8 +57,9 @@ function Body({ branchId }: { branchId: string }) {
     <Alert severity="info">
       {translate('Gerçek WEGS, Paraşüt ve WeFact gönderimi henüz yok: bu programlar için sağlayıcı hesabı ve onayı gerekiyor. Şimdilik yalnız deneme sağlayıcısıyla aktarım çalışır; ayarlarınız ve eşlemeniz canlı bağlantı açıldığında aynen kullanılır.')}
     </Alert>
-    <Connection base={base} d={d} />
-    <Mapping base={base} d={d} />
+    {d.canManage === false
+      ? (d.missing.length > 0 || d.settings.provider === 'NONE') && <Alert severity="warning">{translate('Bağlantı ya da hesap eşleme eksik. Bunları satış ekranını yöneten kişi tamamlar.')}</Alert>
+      : <><Connection base={base} d={d} /><Mapping base={base} d={d} /></>}
     <Transfers base={base} d={d} />
   </>;
 }
@@ -200,6 +207,7 @@ function Transfers({ base, d }: { base: string; d: View }) {
               </CardContent>
             </Card>)}</Stack>}
     </Box>}
+    {!off && <FailedTransfers base={base} />}
     <Typography variant="subtitle1" component="h3">{translate('Aktarım günlüğü')}</Typography>
     {d.runs.length === 0 ? <Typography color="text.secondary">{translate('Henüz aktarım çalışmadı.')}</Typography>
       : narrow ? <Stack spacing={1} role="list" aria-label={translate('Aktarım günlüğü')}>{d.runs.map(r => <Card key={r.id} variant="outlined" role="listitem"><CardContent>

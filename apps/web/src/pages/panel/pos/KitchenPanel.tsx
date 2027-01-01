@@ -3,15 +3,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import type { Api } from '../../../api/client';
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import type { PermissionKey } from '../../../lib/permissions';
 import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
 import { useLeaveGuard } from './leaveGuard';
 import { dateFormat, t, tx } from '../../../i18n';
 
 export interface BranchProps { branchId: string; businessId: string; dirty?(value: boolean): void }
-export function KitchenPanel({ title, subtitle, children }: { title: string; subtitle?: string; children: (p: BranchProps) => ReactNode }) {
+export function KitchenPanel({ title, subtitle, permission, children }: { title: string; subtitle?: string; /** Şubeler bu izinle seçilir; yoksa kasayı yönetme izni. */ permission?: PermissionKey; children: (p: BranchProps) => ReactNode }) {
   const { accountId } = useSession();
-  const { units, branch, setBranchId } = usePosBranch();
+  const { units, branch, setBranchId } = usePosBranch(permission);
   const [dirty, setDirty] = useState(false);
   const leave = useLeaveGuard(dirty);
   if (units.query.isPending) return <Loading />;

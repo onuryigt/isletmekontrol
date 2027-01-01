@@ -5,7 +5,7 @@
 import type { PosMappingKind, PosSource } from '../api/types';
 import type { Status } from '../components/ui';
 import { readMoney } from './numberInput';
-import { currentLocale, numberFormat, t as translate, tx } from '../i18n';
+import { currentLocale, numberFormat, t as translate, tx, withSign } from '../i18n';
 
 const tlFmt = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) };
 
@@ -15,7 +15,7 @@ export const fmtTl = (tl: number) => tlFmt.format(tl);
 /** Farkı işaretli yazar: "+12,00 ₺", "-3,50 ₺", "0,00 ₺". */
 export function fmtSignedTl(tl: number): string {
   if (Math.abs(tl) < 0.005) return fmtTl(0);
-  return `${tl > 0 ? '+' : '-'}${fmtTl(Math.abs(tl))}`;
+  return withSign(tl > 0 ? '+' : '-', fmtTl(Math.abs(tl)));
 }
 
 export const MAPPING_KINDS: PosMappingKind[] = ['CATEGORY', 'PRODUCT', 'TAX', 'PAYMENT', 'STAFF'];

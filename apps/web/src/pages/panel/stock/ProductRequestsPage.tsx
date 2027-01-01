@@ -1109,6 +1109,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
         </TextField>
         <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">{translate('Tümü')}</MenuItem>
+          <MenuItem value="WAITING">{translate('Karşılanmayı bekleyenler')}</MenuItem>
           {(Object.keys(REQUEST_STATUS_LABEL) as RequestStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
               {translate(REQUEST_STATUS_LABEL[k])}

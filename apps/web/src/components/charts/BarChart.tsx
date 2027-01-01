@@ -79,7 +79,7 @@ export function BarChart({ title, points, axis, total }: { title: string; points
         <ChartDownloads svg={svgRef} title={title} />
       </Stack>
       <Box ref={ref} sx={{ position: 'relative', width: '100%' }} onMouseLeave={() => setHover(null)}>
-        <svg ref={svgRef} width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
+        <svg direction="ltr" ref={svgRef} width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
           {ticks.map((v) => (
             <g key={v}>
               <line x1={PAD_LEFT} x2={PAD_LEFT + plotW} y1={y(v)} y2={y(v)} stroke={ds.line} strokeWidth={1} />

@@ -40,7 +40,7 @@ import { useDs } from '../../design/ds';
 import { fmtChange, fmtDate, fmtDateTime, fmtMoney, fmtPct, fmtNumber } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { salesQuery, type SalesFilters } from './salesFilters';
-import { t as translate, tx, currentLocale, numberFormat } from '../../i18n';
+import { t as translate, tx, currentLocale, numberFormat, withSign } from '../../i18n';
 
 const compactNumber = { format: (n: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(n) };
 const SHORT_DAYS = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
@@ -395,8 +395,7 @@ export function ReceiptsPanel({ filters, initialKind = 'ALL' }: { filters: Sales
                 <TableCell align="right">{s.staffName ?? '–'}</TableCell>
                 <TableCell align="right">{s.itemCount || '–'}</TableCell>
                 <TableCell align="right">
-                  {s.type === 'RETURN' ? '−' : ''}
-                  {fmtMoney(s.total, s.currency)}
+                  {withSign(s.type === 'RETURN' ? '−' : '', fmtMoney(s.total, s.currency))}
                 </TableCell>
                 <TableCell align="right">{s.payments.map((p) => p.label).join(', ') || '–'}</TableCell>
                 <TableCell align="right">
@@ -463,7 +462,7 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
             <Facts
               rows={[
                 [translate('Garson'), s.staffName ? `${s.staffName}${s.staffMapped ? '' : translate(' (eşlenmedi)')}` : '–'],
-                [translate('Toplam'), `${s.type === 'RETURN' ? '−' : ''}${fmtMoney(s.total, s.currency)}`],
+                [translate('Toplam'), withSign(s.type === 'RETURN' ? '−' : '', fmtMoney(s.total, s.currency))],
                 ...(s.discountTotal ? ([[translate('İndirim'), fmtMoney(s.discountTotal, s.currency)]] as [string, string][]) : []),
                 ...(s.taxTotal !== null ? ([['KDV', fmtMoney(s.taxTotal, s.currency)]] as [string, string][]) : []),
                 ...(s.cancelledAt ? ([[translate('İptal|durum'), fmtDateTime(s.cancelledAt)]] as [string, string][]) : []),

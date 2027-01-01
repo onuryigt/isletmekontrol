@@ -40,10 +40,10 @@ import {
 } from '../../lib/posPayments';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
-import { t as translate } from '../../i18n';
+import { t as translate, withSign } from '../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
-const signed = (k: number, currency?: string | null) => (k > 0 ? `+${fmtMoney(k, currency)}` : k < 0 ? `−${fmtMoney(-k, currency)}` : fmtMoney(0, currency));
+const signed = (k: number, currency?: string | null) => (k > 0 ? withSign('+', fmtMoney(k, currency)) : k < 0 ? withSign('−', fmtMoney(-k, currency)) : fmtMoney(0, currency));
 
 export interface ChangeTarget {
   ticketId: string;

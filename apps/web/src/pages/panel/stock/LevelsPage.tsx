@@ -56,7 +56,7 @@ import { EmptyCritical, missingNote } from './criticalCoverage';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, ImportDialog, Money, stockAmount, numCell, QtyField, SearchField, SortCell, sortRows, unitsOfFamily, useSort, useStockScope, useUrlParam, WarehouseSelect } from './common';
 import { CrossBranchCriticalView } from './CrossBranchCriticalView';
 import { qtyText } from './levels2';
-import { t } from '../../../i18n';
+import { t, signMark } from '../../../i18n';
 
 type LevelWarehouse = LevelStatus['warehouses'][number];
 
@@ -110,7 +110,7 @@ function AdjustDialog({ row, warehouses, initialWarehouse, onClose }: { row: Lev
           </Stack>
           {difference !== null && warehouseId && (
             <Typography variant="body2" sx={{ color: difference < 0 ? 'error.main' : undefined }} aria-live="polite">
-              {t('Fark:')}{' '}{difference > 0 ? '+' : ''}
+              {t('Fark:')}{' '}{difference > 0 ? signMark('+') : ''}
               {fmtQty(difference)} {row.unit.abbreviation}
               {difference === 0 ? t(' (değişiklik yok)') : ''}
             </Typography>

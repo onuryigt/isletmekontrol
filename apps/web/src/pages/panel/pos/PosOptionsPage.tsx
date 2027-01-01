@@ -125,7 +125,7 @@ export function PosOptionsPage() {
             <>
               <Tabs data-tour="menu-secenek-sekmeler" value={tab} onChange={(_, v: TabValue) => setTab(v)} aria-label={translate('Seçenek türleri')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 {TABS.map((t) => (
-                  <Tab key={t.value} value={t.value} label={t.label} id={`pos-opt-tab-${t.value}`} aria-controls={`pos-opt-panel-${t.value}`} />
+                  <Tab key={t.value} value={t.value} label={translate(t.label)} id={`pos-opt-tab-${t.value}`} aria-controls={`pos-opt-panel-${t.value}`} />
                 ))}
               </Tabs>
               <Box role="tabpanel" id={`pos-opt-panel-${tab}`} aria-labelledby={`pos-opt-tab-${tab}`}>

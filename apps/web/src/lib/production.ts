@@ -10,7 +10,7 @@ import type { PermissionKey } from './permissions';
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
 import type { ExtraCosts } from './stock2';
-import { t, tx } from '../i18n';
+import { t, tx, signMark } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Adres ve izinler
@@ -117,7 +117,7 @@ export const STEP_CHANGE: Record<StepChange['kind'], { label: string; tone: 'suc
 export function fmtDiff(min: number | null | undefined): string {
   if (min === null || min === undefined) return '–';
   if (min === 0) return 'planda';
-  return `${min > 0 ? '+' : '−'}${fmtMinutes(Math.abs(min))}`;
+  return `${signMark(min > 0 ? '+' : '−')}${fmtMinutes(Math.abs(min))}`;
 }
 
 export interface FromMenuOptions {

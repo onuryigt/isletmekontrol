@@ -12,7 +12,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
 import { dailyLeft, type MyStaffPoints, spendable, STAFF_TX_TEXT, useMyStaffPoints } from '../../lib/posPayments';
 import { StaffShell } from './StaffShell';
-import { currentLocale, t } from '../../i18n';
+import { currentLocale, t, signMark } from '../../i18n';
 
 const pts = (n: number) => t('{n} puan', { n: n.toLocaleString(currentLocale()) });
 
@@ -149,7 +149,7 @@ function Body({ data }: { data: MyStaffPoints }) {
                   </Typography>
                 </Box>
                 <Typography variant="body2" fontWeight={600} color={h.points < 0 ? 'error.main' : 'success.main'} sx={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-                  {h.points > 0 ? '+' : ''}
+                  {h.points > 0 ? signMark('+') : ''}
                   {h.points.toLocaleString(currentLocale())}
                 </Typography>
               </Stack>

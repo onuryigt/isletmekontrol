@@ -3,7 +3,7 @@
  * her şeyi UTC saklar.
  */
 import type { LeaveStatus, LeaveType, ShiftRequestStatus, ShiftRequestType } from '../api/types';
-import { dateFormat, numberFormat, t, tx } from '../i18n';
+import { dateFormat, numberFormat, t, tx, signMark } from '../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -162,13 +162,13 @@ export const fmtNumber = (n: number, digits = 2) => numberFormat({ maximumFracti
 /** Yüzde, seçilen dilin yazımıyla: "%23,3" (tr), "23.3%" (en). */
 export function fmtPct(pct: number, digits = 1): string {
   const s = numberFormat({ style: 'percent', maximumFractionDigits: digits }).format(Math.abs(pct) / 100);
-  return `${pct < 0 ? '-' : ''}${s}`;
+  return `${pct < 0 ? signMark('-') : ''}${s}`;
 }
 
 /** İşaretli yüzde: "+%8,4", "-%3"; önceki dönem boşsa tire. */
 export function fmtSignedPct(pct: number | null | undefined, digits = 1): string {
   if (pct === null || pct === undefined || !Number.isFinite(pct)) return '–';
-  return `${pct > 0 ? '+' : ''}${fmtPct(pct, digits)}`;
+  return `${pct > 0 ? signMark('+') : ''}${fmtPct(pct, digits)}`;
 }
 
 export function fmtMoneyCompact(amount: number, currency?: string | null) {

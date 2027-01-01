@@ -13,8 +13,9 @@ import { useLots } from '../../../lib/stock-lots';
 import { coverageState, EmptyCriticalInline, missingNote } from './criticalCoverage';
 import { BranchSelect, Filters, numCell, useStockScope } from './common';
 import { outlookText } from './outlook';
+import { StockToday } from './StockToday';
 import { signedQty } from './MovementsPage';
-import { t } from '../../../i18n';
+import { t, withSign } from '../../../i18n';
 
 export function StockOverviewPage() {
   const scope = useStockScope();
@@ -57,6 +58,7 @@ export function StockOverviewPage() {
       </Filters>
       {(overview.isPending || scope.list.isPending) && <Loading />}
       <ErrorAlert error={overview.error ?? scope.list.error} />
+      <StockToday branchId={scope.branchId} />
 
       {data && data.productCount === 0 && (
         <EmptyState
@@ -108,7 +110,7 @@ export function StockOverviewPage() {
                 value={fmtMoney(data.wasteWeek.cost)}
                 note={t('{count} kayıt · geçen hafta {tutar}', { count: data.wasteWeek.count, tutar: fmtMoney(data.wasteWeek.previousCost) })}
                 trend={wasteTrend > 0 ? 'bad' : wasteTrend < 0 ? 'good' : 'neutral'}
-                change={wasteTrend === 0 ? undefined : `${wasteTrend > 0 ? '+' : '−'}${fmtMoney(Math.abs(wasteTrend))}`}
+                change={wasteTrend === 0 ? undefined : withSign(wasteTrend > 0 ? '+' : '−', fmtMoney(Math.abs(wasteTrend)))}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>

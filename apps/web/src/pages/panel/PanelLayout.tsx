@@ -135,7 +135,7 @@ import { TOUCH_TARGET } from '../../design/touch';
 import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
 import { REQUEST_PATH, REQUEST_READERS } from '../../lib/stockRequests';
 import { PanelIdentity } from '../../components/shell/PanelIdentity';
-import { accountStatusText, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText, scopeOf } from '../../lib/permissions';
+import { statusTextFor, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText, scopeOf } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
@@ -269,6 +269,8 @@ interface NavItem {
   anyOf?: readonly PermissionKey[];
   /** Sayfa işletmenin ortak ayarıdır: izni yalnız kendi şubesinde geçen kişi açamaz, menüsünde de görmez. */
   wide?: boolean;
+  /** Bu izni ekip için (yalnız kendisi için değil) olan da görür; kendi kaydının sayfası telefondadır. */
+  orTeam?: PermissionKey;
   /** Yalnızca hesap sahibi görür. */
   ownerOnly?: boolean;
   /** İznin yanında bu modülün de açık olması gerekir (ör. fatura eşleşmeleri için stok). */
@@ -367,7 +369,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/egitim', label: 'Eğitimler', icon: <SchoolIcon />, anyOf: ['PERSONNEL_MANAGE', 'PERSONNEL_VIEW'], section: 'Ekip' },
       { to: '/panel/egitim?sekme=oturumlar', label: 'Eğitim oturumları', icon: <EventAvailableIcon />, anyOf: ['PERSONNEL_MANAGE', 'PERSONNEL_VIEW'], section: 'Ekip', keywords: 'yüz yüze eğitim yoklama davet kontenjan bekleme listesi sertifika' },
       { to: '/panel/egitim?sekme=ihtiyaclar', label: 'Eğitim ihtiyaçları', icon: <LightbulbIcon />, anyOf: ['PERSONNEL_MANAGE', 'PERSONNEL_VIEW'], section: 'Ekip', keywords: 'eğitim talebi ihtiyaç analizi denetim şikâyet' },
-      { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
+      { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE', orTeam: 'SHIFT_VIEW', section: 'Planlama' },
       { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests', section: 'Planlama' },
       { to: '/panel/acik-vardiyalar', label: 'Açık vardiyalar', icon: <EventAvailableIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
@@ -376,7 +378,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/fazla-mesai', label: 'Fazla mesai', icon: <MoreTimeIcon />, permission: 'ATTENDANCE_MANAGE', section: 'Mesai' },
       { to: '/panel/mesai-kurallari', label: 'Mola ve mesai kuralları', icon: <RuleIcon />, permission: 'ATTENDANCE_MANAGE', section: 'Mesai' },
       { to: '/panel/gec-kalanlar', label: 'Bugün geç kalanlar', icon: <RunningLateIcon />, permission: 'ATTENDANCE_MANAGE', section: 'Mesai' },
-      { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, permission: 'LEAVE_APPROVE', section: 'İzin ve görev' },
+      { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, anyOf: ['LEAVE_APPROVE', 'LEAVE_MANAGE'], section: 'İzin ve görev' },
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE', section: 'İzin ve görev' },
       { to: '/panel/vardiya-devri', label: 'Devir notları', icon: <SyncAltIcon />, permission: 'TASK_MANAGE', section: 'İzin ve görev' },
       { to: '/panel/personel-maliyeti', label: 'Personel maliyeti', icon: <PaymentsIcon />, permission: 'PAYROLL_VIEW', section: 'Ücret ve prim' },
@@ -524,7 +526,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: AI_PATH, label: 'Yapay zekâ', icon: <AssistantIcon />, permission: 'AI_USE' },
       { to: '/panel/ayarlar/api', label: 'API ve dış bağlantılar', icon: <ApiIcon />, permission: 'API_MANAGE' },
-      { to: '/panel/satis-ekrani/muhasebe-aktarimi', label: 'Muhasebe aktarımı', icon: <SyncAltIcon />, permission: 'POS_MANAGE', needsModule: 'POS', keywords: 'WEGS Paraşüt WeFact muhasebe programı aktarım kasa banka hesap eşleme ödeme yöntemi saatlik' },
+      { to: '/panel/satis-ekrani/muhasebe-aktarimi', label: 'Muhasebe aktarımı', icon: <SyncAltIcon />, anyOf: ['POS_MANAGE', 'FINANCE_MANAGE'], needsModule: 'POS', keywords: 'WEGS Paraşüt WeFact muhasebe programı aktarım kasa banka hesap eşleme ödeme yöntemi saatlik' },
       { to: '/panel/market', label: 'Market', icon: <MarketIcon />, end: true, permission: 'ACCOUNT_MANAGE', keywords: 'modül entegrasyon uygulama mağaza bağlantı kurulum güncelleme açık API' },
       { to: '/panel/market/talepler', label: 'Modül talepleri', icon: <ListAltIcon />, anyOf: ['ACCOUNT_MANAGE', 'POS_MANAGE'], models: FRANCHISE_ONLY, keywords: 'market şube franchise onay' },
     ],
@@ -581,7 +583,7 @@ export function navFor(access: MyAccess | undefined): { groups: NavView[]; locke
   const owner = isOwner(access);
   const wide = (key: PermissionKey) => ['ACCOUNT', 'BUSINESS'].includes(scopeOf(access, key) ?? '');
   const visible = (n: NavItem) =>
-    (!n.wide || !n.permission || wide(n.permission)) && modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
+    (!n.wide || !n.permission || wide(n.permission)) && modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission) || (!!n.orTeam && !['OWN', ''].includes(scopeOf(access, n.orTeam) ?? '')));
   const groups: NavView[] = [];
   for (const g of NAV_GROUPS) {
     const items = g.items.filter(visible);
@@ -837,7 +839,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             {/* 360–419 px'te üst çubuk dolu: sayfa turu orada yardım menüsünden açılır. */}
             {!compactTools && <PageGuideChip access={access} compact={!desktop} groups={nav.groups} />}
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0 }} noWrap>
-              {!phone && access && accountStatusText(access.account.status, access.account.trialEndsAt)}
+              {!phone && access && statusTextFor(access)}
             </Typography>
             <SearchButton compact={!desktop || (tablet && !collapsed)} />
             {!compactTools && <LanguageMenu access={access} />}
@@ -986,8 +988,8 @@ function PanelShell({ pos }: { pos: boolean }) {
       <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <Box sx={{ px: 2, py: 1 }}>
           <Typography fontWeight={600}>{user?.fullName}</Typography>
-          {phone && access && <Typography variant="body2" color="text.secondary">
-            {accountStatusText(access.account.status, access.account.trialEndsAt)}
+          {phone && access && statusTextFor(access) && <Typography variant="body2" color="text.secondary">
+            {statusTextFor(access)}
           </Typography>}
           <Typography variant="body2" color="text.secondary">
             {user?.email}

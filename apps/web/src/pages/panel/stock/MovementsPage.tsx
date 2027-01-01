@@ -10,11 +10,11 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { fmtQty, type Movement, productPath, stockQs, useMovements } from '../../../lib/stock';
 import { BranchSelect, ExportButtons, Filters, Money, numCell, Pager, RangeFields, SearchField, usePage, useStockScope, useUrlParam, useUrlRange, WarehouseSelect, listDay } from './common';
-import { t as translate } from '../../../i18n';
+import { t as translate, signMark } from '../../../i18n';
 
 /** Artı ya da eksi işaretli miktar. */
 export function signedQty(q: number, unit: string): string {
-  return `${q > 0 ? '+' : ''}${fmtQty(q)} ${unit}`;
+  return `${q > 0 ? signMark('+') : ''}${fmtQty(q)} ${unit}`;
 }
 
 export function MovementTable({ items, showProduct = true, showBranch = false }: { items: Movement[]; showProduct?: boolean; showBranch?: boolean }) {

@@ -5,13 +5,13 @@ import { useState } from 'react';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { filterRowSx, StatusBadge } from '../../../components/ui';
-import { t } from '../../../i18n';
+import { t, withSign } from '../../../i18n';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { ACTIVITY_LABEL, type ActivityType, type MemberActivity, useMemberActivity } from '../../../lib/loyalty';
 import { NUM } from '../finance/ledgerCommon';
 
 const PAGE = 50;
-const signed = (n: number, text: (n: number) => string) => `${n < 0 ? '−' : '+'}${text(Math.abs(n))}`;
+const signed = (n: number, text: (n: number) => string) => withSign(n < 0 ? '−' : '+', text(Math.abs(n)));
 const rights = (n: number) => signed(n, (x) => t('{n} hak', { n: fmtNumber(x) }));
 
 /** Paket satışında alınan para, kartta bakiyenin değişimi. */

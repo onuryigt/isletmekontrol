@@ -93,4 +93,16 @@ describe('izin reddi nedeni', () => {
     expect((await lastRejection()).body).toContain('Neden: Sayım günü');
     await decide(await ask(), { decision: 'APPROVED' }).expect(201);
   });
+
+  it('izni yöneten ama onaylamayan kişi listeyi görür, karar veremez; ikisi de olmayana liste kapalıdır', async () => {
+    const perm = (permission: string) => ({ permission, scope: 'BRANCH' });
+    await api(A).post('/roles').send({ name: 'İK', permissions: [perm('LEAVE_MANAGE')] }).expect(201);
+    const hr = await invite('İK', 'İnci Kaynak');
+    const id = await ask();
+    const seen = async (who: { token: string }) => (await api(who).get('/leaves?status=PENDING').expect(200)).body.find((l: any) => l.id === id);
+    expect(await seen(hr)).toMatchObject({ personName: 'Ali Merkez', canDecide: false });
+    expect((await seen(mgr)).canDecide).toBe(true);
+    await api(hr).post(`/leaves/${id}/decide`).send({ decision: 'APPROVED' }).expect(403);
+    await api(ali).get('/leaves').expect(403);
+  });
 });

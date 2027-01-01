@@ -7,7 +7,7 @@ import { Alert, Box, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 
 import { WhyDialog, WhyReason as Reason, WhyReasons, WhyRow as Row, WhySection } from '../../../components/WhyDialog';
-import { t as translate, tx } from '../../../i18n';
+import { t as translate, tx, signMark } from '../../../i18n';
 import { fmtDate, fmtDateTime, fmtPct } from '../../../lib/format';
 import { fmtQty, STOCK_PATHS, stockQs } from '../../../lib/stock';
 import { type CountWhy, type CountWhyGroup, type CountWhyMovement, countPath, STOCK2_PATHS, useCountWhy } from '../../../lib/stock2';
@@ -24,7 +24,7 @@ const GROUP_LABEL: Record<CountWhyGroup, string> = {
   OTHER: tx('Kaydı bulunmayan değişiklik'),
 };
 
-const signed = (q: number, unit: string) => `${q > 0 ? '+' : ''}${fmtQty(q)} ${unit}`;
+const signed = (q: number, unit: string) => `${q > 0 ? signMark('+') : ''}${fmtQty(q)} ${unit}`;
 /** Fark cümlesi: "1 kg eksik", "2 kg fazla". */
 const short = (q: number, unit: string) => translate(q < 0 ? tx('{miktar} eksik') : tx('{miktar} fazla'), { miktar: `${fmtQty(Math.abs(q))} ${unit}` });
 

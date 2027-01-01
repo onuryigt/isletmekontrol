@@ -61,7 +61,7 @@ import {
   taskTiles,
   type TileSpec,
 } from './reportInsights';
-import { t as translate, tx } from '../../i18n';
+import { t as translate, tx, signMark } from '../../i18n';
 
 export type ReportKind = 'attendance' | 'punctuality' | 'leaves' | 'tasks';
 
@@ -122,7 +122,7 @@ export function hrReportQuery(f: ReportFilters): string {
 /** Artı/eksi işaretli süre: "+1 sa 30 dk", "-45 dk". */
 export function signedDuration(minutes: number): string {
   if (minutes === 0) return translate('{n} dk', { n: 0 });
-  return `${minutes > 0 ? '+' : '-'}${fmtDuration(Math.abs(minutes))}`;
+  return `${minutes > 0 ? signMark('+') : signMark('-')}${fmtDuration(Math.abs(minutes))}`;
 }
 
 export function ReportsPage() {

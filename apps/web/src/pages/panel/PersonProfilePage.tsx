@@ -24,7 +24,7 @@ import { useAccess } from '../../lib/session';
 import { hoursText } from './personShared';
 import { Row, SimpleTable } from './SalesInsights';
 import { WageDialog } from './WageDialog';
-import { dateFormat, t as translate, tx } from '../../i18n';
+import { dateFormat, t as translate, tx, signMark } from '../../i18n';
 
 // Biçimleyiciler etkin dile göre her çağrıda kurulur (dil değişimini görsün).
 const monthFmt = { format: (d: Date) => dateFormat({ month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d) };
@@ -301,7 +301,7 @@ function Tiles({ p }: { p: MemberProfile }) {
         key="hours"
         label={translate('Çalışılan saat')}
         value={hoursText(a.workedMinutes)}
-        note={a.plannedMinutes ? translate('planlı {sure}', { sure: hoursText(a.plannedMinutes) }) + (diff ? ` · ${diff > 0 ? '+' : '−'}${hoursText(Math.abs(diff))}` : '') : translate('bu ay vardiya yok')}
+        note={a.plannedMinutes ? translate('planlı {sure}', { sure: hoursText(a.plannedMinutes) }) + (diff ? ` · ${diff > 0 ? signMark('+') : signMark('−')}${hoursText(Math.abs(diff))}` : '') : translate('bu ay vardiya yok')}
       />,
       <StatTile
         key="punct"

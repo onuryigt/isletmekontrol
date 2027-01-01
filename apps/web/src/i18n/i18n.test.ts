@@ -11,7 +11,7 @@ import { NAV_GROUPS, navFor } from '../pages/panel/PanelLayout';
 import { ownerAccess } from '../test/fakeApi';
 import { fmtDate, fmtMoney, fmtPct } from '../lib/format';
 import { flipDeclaration } from './rtl';
-import { __setDictionaryForTest, currentLanguage, guessLanguage, LANGUAGE_STORAGE_KEY, setLanguage, splitContext, t, tx } from './index';
+import { __setDictionaryForTest, currentLanguage, guessLanguage, LANGUAGE_STORAGE_KEY, setLanguage, signMark, splitContext, t, tx, withSign } from './index';
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '..');
 const scans = scanTree(src);
@@ -271,5 +271,19 @@ describe('panel dili: çalışma', () => {
     expect(flipDeclaration('transform', 'translateX(-20px)')).toEqual(['transform', 'translateX(20px)']);
     expect(flipDeclaration('transform', 'translate(-50%, -50%)')).toEqual(['transform', 'translate(-50%, -50%)']);
     expect(flipDeclaration('transform-origin', 'top left')).toEqual(['transform-origin', 'top right']);
+  });
+
+  it('Arapçada artı ve eksi sayının başında, Latin adlar kendi yönünde kalır', async () => {
+    await setLanguage('ar', { remember: false });
+    // Tutarın yön işareti önce, eksi ondan sonra gelir; Intl'in kendi eksisiyle aynı sıra.
+    expect(withSign('−', fmtMoney(9_800))).toMatch(/^\u200f\u200e−98/u);
+    expect(fmtMoney(-9_800)).toMatch(/^\u200f\u200e-98/u);
+    expect(withSign('', fmtMoney(9_800))).toBe(fmtMoney(9_800));
+    expect(signMark('+')).toBe('\u200e+');
+    expect(fmtPct(-4)).toMatch(/^\u200e-4/u);
+    expect(t('Fark {tutar}', { tutar: 'Ayşe' })).toContain('\u2068Ayşe\u2069');
+    await setLanguage('tr', { remember: false });
+    expect(withSign('−', '₺98,00')).toBe('−₺98,00');
+    expect(t('Fark {tutar}', { tutar: 'Ayşe' })).toBe('Fark Ayşe');
   });
 });

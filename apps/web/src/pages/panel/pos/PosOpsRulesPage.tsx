@@ -73,7 +73,7 @@ import { BusinessPicker, NoUnits, PART, usePosBusiness, withPart } from './commo
 import { useLeaveGuard } from './leaveGuard';
 import { DiscountsTab, ReasonsTab } from './OpsLists';
 import { AskedRules } from './AskedRules';
-import { t as translate, tx } from '../../../i18n';
+import { t as translate, tx, withSign } from '../../../i18n';
 
 const TABS = [
   { value: 'servis', label: tx('Servis ücreti ve indirim') },
@@ -144,7 +144,7 @@ export function PosOpsRulesPage() {
                 sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
               >
                 {TABS.map((t) => (
-                  <Tab key={t.value} value={t.value} label={t.label} id={`pos-ops-tab-${t.value}`} aria-controls={`pos-ops-panel-${t.value}`} />
+                  <Tab key={t.value} value={t.value} label={translate(t.label)} id={`pos-ops-tab-${t.value}`} aria-controls={`pos-ops-panel-${t.value}`} />
                 ))}
               </Tabs>
               <Box role="tabpanel" id={`pos-ops-panel-${tab}`} aria-labelledby={`pos-ops-tab-${tab}`}>
@@ -748,7 +748,7 @@ function RulesPreview({ businessId, branchId, rules, labels, busy, onThreshold }
   const p = q.data;
   const shown = p ? p.actions.filter((a) => a.current.count || a.proposed.count) : [];
   const waiting = body !== settled || q.isFetching;
-  const signed = (n: number, money = false) => (n === 0 ? (money ? fmtMoney(0) : '0') : `${n > 0 ? '+' : '−'}${money ? fmtMoney(Math.abs(n)) : fmtNumber(Math.abs(n))}`);
+  const signed = (n: number, money = false) => (n === 0 ? (money ? fmtMoney(0) : '0') : withSign(n > 0 ? '+' : '−', money ? fmtMoney(Math.abs(n)) : fmtNumber(Math.abs(n))));
   return (
     <>
     {!!p?.asked?.length && <AskedRules asked={p.asked} labels={labels} rules={rules} busy={busy} onThreshold={onThreshold} />}

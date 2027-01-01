@@ -9,7 +9,7 @@ import { API_BASE } from '../config';
 import { qs } from './notices';
 import { useAccountListQuery, useAccountQuery } from './queries';
 import { useSession } from './session';
-import { currentLocale, numberFormat, t as translate, tx } from '../i18n';
+import { currentLocale, numberFormat, t as translate, tx, signMark } from '../i18n';
 
 export const AI_PATH = '/panel/yapay-zeka';
 export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-model-comparison', 'ai-write-actions', 'ai-unread'];
@@ -620,7 +620,7 @@ export const fmtSeconds = (ms: number) => translate('{n} sn', { n: numberFormat(
 export const PROVIDER_LABEL: Record<string, string> = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', xai: 'xAI' };
 
 /** İşaretli kredi: "+500", "−12". */
-export const fmtSignedCredits = (n: number) => (n > 0 ? `+${credits.format(n)}` : n < 0 ? `−${credits.format(-n)}` : '0');
+export const fmtSignedCredits = (n: number) => (n > 0 ? `${signMark('+')}${credits.format(n)}` : n < 0 ? `${signMark('−')}${credits.format(-n)}` : '0');
 
 /** Model hızının okunur hali. */
 export const speedLabel = (speed: number) => (speed >= 3 ? translate('Hızlı') : speed === 2 ? translate('Dengeli') : translate('Derin'));

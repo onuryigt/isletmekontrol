@@ -483,7 +483,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
           shiftsOn={(p, d) => cell(p.membershipId, d)}
           sub={(p) => (
             <>
-              {p.roleName ? `${p.roleName} · ` : ''}
+              {p.roleName ? <><bdi>{p.roleName}</bdi> · </> : ''}
               <PersonHours hours={totalHours(p.membershipId)} person={personSummary(p.membershipId)} limitMinutes={personSummary(p.membershipId)?.limitMinutes ?? sum?.weeklyLimitMinutes ?? null} />
               {canManage && sum && <Box component="span" sx={{ display: 'block' }}>{targetText(personSummary(p.membershipId))}</Box>}
             </>
@@ -529,7 +529,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
                       {p.fullName}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {p.roleName ? `${p.roleName} · ` : ''}
+                      {p.roleName ? <><bdi>{p.roleName}</bdi> · </> : ''}
                       <PersonHours hours={totalHours(p.membershipId)} person={personSummary(p.membershipId)} limitMinutes={personSummary(p.membershipId)?.limitMinutes ?? sum?.weeklyLimitMinutes ?? null} />
                     </Typography>
                     {canManage && sum && (
