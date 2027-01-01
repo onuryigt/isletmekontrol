@@ -42,6 +42,8 @@ Aynı düzende `centerCurrencies: { "terminal": ["EUR"], "areas": [{ "areaId", "
 Aynı düzende `centerTaxes: { "terminal": {}, "areas": [{ "areaId", "rates": { "kategori": 2000 } }] }`: ekran yeni eklenen ürünün KDV'sini buradan alır, kesintide basılan fişin KDV dökümü de böyle hesaplanır. Alt kategoriler eklenmiş gelir. Şubede oran seçilmemişse alan gelmez.
 
 Aynı düzende `centerRules: { "terminal": {}, "areas": [{ "areaId", "rules": { "guestCountRequired": true } }] }`: ekran bu kuralları kasa ayarının yerine kullanır. Şubede kural seçilmemişse alan gelmez.
+- Açık adisyonun yanıtında `centerRules`: adisyonun kendi merkezindeki kurallar, merkezi yoksa `{}`. Varsa menü paketindekinin önündedir: bir merkezin kasasında açılan satış başka kasada ödenebilir. Alan yoksa paketten okunur.
+- Kesintide açılmış masa, kişi sayısı kuralı o arada açılsa da geri çevrilmez.
 
 `GET /pos/print/kit` hazırlık yerlerini `centerRoutes: { "terminal": "merkez" | null, "tables": { "masa": "merkez" | null }, "routes": { "merkez": { "destinations", "fallback" } } }` ile verir. Masa `tables` içindeyse onun değeri, değilse (masasız satış da) `terminal` geçer; boş değer genel yönlendirmedir. Şubede seçim yoksa alan gelmez. Ana kasa başka cihazın masasız siparişini basarken kendi merkezine bakar.
 
