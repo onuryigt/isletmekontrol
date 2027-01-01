@@ -5,8 +5,8 @@ import { APPROVAL_ACTIONS } from './ops-policy';
 
 /** Öneri için en az soru ve eşiğin kaldıracağı en az pay. */
 const MIN_ASKS = 20, SHARE = 0.5;
-/** İsteklerin bundan büyük payı tek kişidense öneri yok: çok istek açan kişi tam da denetlenmesi gerekendir. */
-const ONE_PERSON = 0.5;
+/** İsteklerin bundan büyük payı tek kişidense öneri yok: çok istek açan kişi tam da denetlenmesi gerekendir. İki kasiyerli yerde biri hep yarıyı geçer, o yüzden üçte iki. */
+const ONE_PERSON = 2 / 3;
 /** Parası müşteriye dönen ya da silinen işlemde eşik yükseltmek önerilmez. */
 const NO_ADVICE = new Set(['REFUND', 'PAYMENT_DELETE', 'PAYMENT_EDIT', 'REOPEN']);
 /** Önerilen eşikler (kuruş). */
