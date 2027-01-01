@@ -152,6 +152,34 @@ describe('Kişiye özel kampanya', () => {
     expect((await a.t.get('/pos/terminal/promotions').query({ ticketId: t.id }).expect(200)).body.customerRights).toMatchObject([{ id: one, used: 1, left: 0 }]);
   });
 
+  it('özet, seçilen üyelerin kampanyadan önceki ve sonraki gelişini öteki üyelerle birlikte verir', async () => {
+    const [old, late, other] = [await member(a, 'Eski Üye', '05321110011'), await member(a, 'Yeni Üye', '05321110012'), await member(a, 'Öteki Üye', '05321110013')];
+    const own = (await a.api.post(PROMOS).send({ ...body(), name: 'Geri dön', customerLimit: 5, memberIds: [old, late] }).expect(201)).body.id;
+    const effect = async (id = own) => (await a.api.get(`${PROMOS}/${id}/summary`).expect(200)).body.memberEffect;
+    const day = (n: number) => db.query(`SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date - $1::int)::text AS d`, [n]).then((r) => r.rows[0].d as string);
+    expect(await effect()).toEqual({ readyOn: await day(-7) });
+    // Bir alışveriş gerçek kasadan: indirimli tutar ve indirim yazılır.
+    const t = (await pay(await open('05321110011'))).ticket;
+    expect(t.total).toBe(8000);
+    const moved = await day(3);
+    await db.query('UPDATE sales SET business_date = $2::date WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)', [t.id, moved]);
+    await db.query('UPDATE pos_tickets SET business_date = $2::date WHERE id = $1', [t.id, moved]);
+    // Kampanya 15 gün önce başladı: iki tam hafta dolmuştur.
+    await db.query("UPDATE pos_promotions SET created_at = now() - interval '14 days' WHERE id = $1", [own]);
+    await db.query("UPDATE loyalty_members SET created_at = now() - interval '90 days' WHERE business_id = $1 AND id <> $2", [a.businessId, late]);
+    const visits = (id: string, from: number, to: number) => db.query(`INSERT INTO loyalty_transactions (id, account_id, business_id, member_id, kind, points, created_by_name, created_at) SELECT gen_random_uuid(), $1, $2, $3, 'EARN', 1, 'Deneme', now() - n * interval '1 day' FROM generate_series($4::int, $5::int) n`, [a.accountId, a.businessId, id, from, to]);
+    await visits(old, 1, 2); await visits(old, 20, 20); await visits(late, 1, 4); await visits(other, 15, 28);
+    expect(await effect()).toEqual({ from: await day(14), to: await day(1), prevFrom: await day(28), prevTo: await day(15), days: 14,
+      members: 1, fresh: 1, came: 1, cameBefore: 1, visits: 3, visitsBefore: 1, spend: 8000, spendBefore: 0, discount: 2000, others: null });
+    await visits(ayse, 15, 24); await visits(ayse, 2, 5);
+    expect((await effect()).others).toMatchObject({ visits: 4, visitsBefore: 24 });
+    // Herkese açık kampanyada üye kıyası yoktur.
+    const open_ = (await a.api.post(PROMOS).send({ ...body(), name: 'Herkese', active: false, memberIds: [] }).expect(201)).body.id;
+    expect(await effect(open_)).toBeNull();
+    await db.query('DELETE FROM loyalty_transactions WHERE business_id = $1 AND sale_id IS NULL', [a.businessId]);
+    await a.api.put(`${PROMOS}/${own}`).send({ ...body(), businessId: undefined, name: 'Geri dön', memberIds: [old, late], active: false }).expect(200);
+  });
+
   it('uygulamadan verilen siparişte üye indirimini alır: masada bağlanınca, gel-alda sepetten ödemeye aynı tutar', async () => {
     const http = () => request(app.getHttpServer());
     await a.api.put('/loyalty/program').send({ businessId: a.businessId, type: 'POINTS', active: true, name: 'Puan', earnRateBp: 500, expiryDays: 90 }).expect(200);

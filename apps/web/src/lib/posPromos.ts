@@ -149,6 +149,19 @@ export interface PromoDaySummary {
   promotion: Promotion;
   windowDays: number;
   days: { date: string; tickets: number; items: number; discount: number; revenue: number }[];
+  /** Yalnız kişiye özel kampanyada; ilk hafta dolana kadar `readyOn`. Eski sunucuda yoktur. */
+  memberEffect?: MemberEffect | { readyOn: string } | null;
+}
+
+/** Seçilen üyelerin kampanyadan önceki ve sonraki eşit dönemde gelişi ve harcaması. */
+export interface MemberEffect {
+  from: string; to: string; prevFrom: string; prevTo: string; days: number;
+  /** Kıyaslanan üye; `fresh`: önceki dönem başladıktan sonra üye olan, kıyasa girmez. */
+  members: number; fresh: number;
+  came: number; cameBefore: number; visits: number; visitsBefore: number;
+  /** Kuruş; birden çok para biriminde null. */
+  spend: number | null; spendBefore: number | null; discount: number;
+  others: { members: number; visits: number; visitsBefore: number } | null;
 }
 
 export function usePromoSummary(id: string | null, days = 30) {

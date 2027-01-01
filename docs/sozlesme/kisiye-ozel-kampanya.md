@@ -21,6 +21,21 @@ Sunucu hazır, ekran yapılmadı. Bir indirim yalnız seçilen sadakat üyelerin
 
 Satır: `id`, `name`, `personal` (yalnız seçilen üyelere mi), `applyMode`, `endsAt`, `limit`, `limitDays`, `used`, `left`. `limit` boşsa sınırsızdır. `left` müşterinin kalanı ile kampanyanın toplam kalanından küçük olandır. Ödemesi başlamamış adisyonun kendisi sayılmaz; ödeme alınca sayılır. Panelde müşteri türüne bağlı kampanyalar listelenmez, kasada listelenir.
 
+## Kampanyanın sonucu
+
+`GET /pos/ops/promotions/:id/summary` yanıtında `memberEffect`: seçilen üyelerin kampanyadan önceki ve sonraki gelişi ile harcaması. Alan yoksa sunucu eskidir; `null` ise kampanya herkese açıktır ya da bir hafta sürmeden bitmiştir.
+
+- İlk hafta dolana kadar `{ "readyOn": "2027-01-08" }`: karşılaştırmanın çıkacağı gün.
+- Dönem, kampanyanın başladığı günden sayılan tam haftalardır (en çok 12 hafta); önceki dönem hemen öncesindeki aynı sayıda gündür. Bugün girmez.
+- `members` kıyaslanan üye, `fresh` önceki dönem başladıktan sonra üye olduğu için kıyaslanmayan. Liste bugünkü hâliyle okunur.
+- `visits` iş günü sayısıdır: aynı gün açılan ikinci hesap ayrı geliş değildir, elle puan verilen ziyaret geliştir. `spend` iade düşülmüş ve indirimden sonraki tutar (kuruş); satışlar birden çok para birimindeyse `null`.
+- `others` kampanyada olmayan üyelerin aynı dönemlerdeki gelişidir; önceki dönemde 20 gelişten azsa `null`. Herkesin gelişi arttıysa neden kampanya olmayabilir; ekranda bu uyarıyı yazın.
+
+```json
+{ "memberEffect": { "from": "2026-12-01", "to": "2026-12-14", "prevFrom": "2026-11-17", "prevTo": "2026-11-30", "days": 14, "members": 12, "fresh": 2,
+  "came": 9, "cameBefore": 5, "visits": 26, "visitsBefore": 14, "spend": 790000, "spendBefore": 420000, "discount": 65000, "others": { "members": 80, "visits": 104, "visitsBefore": 100 } } }
+```
+
 ## Kasada
 
 Üye adisyona telefonuyla ya da kartıyla eklenince indirim kendiliğinden uygulanır; `applyMode` elle ya da kuponsa kasiyer seçer. Dondurulmuş ve arşivdeki üye indirimi almaz. Otomatik kampanya başkasının adisyonunda hiç görünmez; elle ya da kuponla seçilirse "Bu müşteriye tanımlı değil." yazar. İnternet yokken uygulanmaz, çünkü hak doğrulanamaz. Müşteri uygulamasında ve menüde duyurulmaz.

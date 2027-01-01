@@ -27,6 +27,7 @@ import { priceTicket } from './pricing';
 import { CouponReason, customerTypeOf, manualChoices, promoDefOf } from './promo-ops';
 import { customerRights, entitledMember, holdsPromoRight, memberByRef, usageCounts } from './promo-rights';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
+import { memberEffect } from './promo-members';
 import { promoNotesView, promoNoteText } from './promo-note-language';
 import { prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
@@ -305,8 +306,9 @@ export class PosPromoService {
         WHERE t.business_id = ${b.id}::uuid AND t.status = 'PAID' AND jsonb_typeof(t.promo_notes) = 'array'
           AND n->>'applied' = 'true' AND n->>'promotionId' = ${id} AND t.closed_at >= ${since}
         GROUP BY 1 ORDER BY 1`);
-      return { business: { id: b.id, name: b.name, timezone: b.timezone }, promotion: row, windowDays: days, days: rows.map((d) => ({ ...d, discount: Number(d.discount), revenue: Number(d.revenue) })) };
-    });
+      return { business: { id: b.id, name: b.name, timezone: b.timezone }, promotion: row, windowDays: days, days: rows.map((d) => ({ ...d, discount: Number(d.discount), revenue: Number(d.revenue) })),
+        memberEffect: await memberEffect(tx, { accountId: access.accountId, businessId: b.id, timezone: b.timezone, now: new Date() }, p) };
+    }, { timeoutMs: 20_000 });
   }
 
   /** Geçmişteki ad, kimlik ve tutarlar adisyon üzerinde saklanır. */
