@@ -46,15 +46,42 @@ describe('fiyatı artan ürünün satışı', () => {
     const d = await list();
     expect(d).toMatchObject({ currency: 'TRY', costKnown: false });
     expect(d.items).toEqual([
-      { menuItemId: id['Börek'], name: 'Börek', saleUnit: 'PIECE', day: ago(RISE), oldPrice: 10_000, newPrice: 12_000, branchNames: [expect.any(String)], verdict: 'WORSE', change: -80, expectedPerDay: 20, perDay: 4, monthly: (4 * 12_000 - 20 * 10_000) * 30, basis: 'REVENUE' },
+      { menuItemId: id['Börek'], name: 'Börek', saleUnit: 'PIECE', day: ago(RISE), oldPrice: 10_000, newPrice: 12_000, branchNames: [expect.any(String)], verdict: 'WORSE', change: -80, expectedPerDay: 20, perDay: 4, monthly: (4 * 12_000 - 20 * 10_000) * 30, basis: 'REVENUE', category: null, tickets: 0 },
       expect.objectContaining({ name: 'Çorba', verdict: 'HELD', change: 0, monthly: 20 * 2_000 * 30 }),
     ]);
+  });
+
+  it('kategorinin fiyatı değişmeyen ürünleri de düştüyse zamma yazılmaz', async () => {
+    const cat = (await k.api(k.A).post('/pos/menu/categories').send({ businessId: k.A.businessId, name: 'Sabah' }).expect(201)).body.id;
+    const setCat = (ad: string, menuCategoryId: string | null) => k.db.query('UPDATE pos_menu_items SET menu_category_id = $2 WHERE id = $1', [id[ad], menuCategoryId]);
+    await setCat('Börek', cat);
+    await setCat('Ayran', cat);
+    // Ayran da zam gününden sonra beşte birine iner.
+    await k.db.query(
+      `INSERT INTO sale_items (id, account_id, sale_id, name, quantity, unit_price, total, product_key, tax_rate_bp)
+       SELECT gen_random_uuid(), $1, s.id, m.name, 1, 1000, 1000, m.product_key, 1000 FROM sales s JOIN pos_menu_items m ON m.id = $2
+       WHERE s.account_id = $1 AND (split_part(s.external_id, '-', 2)::int >= ${RISE} OR split_part(s.external_id, '-', 3)::int <= 4)`,
+      [k.A.accountId, id['Ayran']],
+    );
+    expect((await list()).items.find((i: any) => i.name === 'Börek')).toMatchObject({ verdict: 'HELD', change: 0, category: -80 });
+    await setCat('Börek', null);
+  });
+
+  it('şubede "Satışta" kapalıyken geçen günler sayılmaz', async () => {
+    const put = (available: boolean) => k.api(k.A).put(`/pos/menu/items/${id['Çorba']}/branches/${k.A.branchId}`).send({ available }).expect(200);
+    await put(false);
+    await k.db.query(`UPDATE audit_logs SET created_at = ($2::date + interval '12 hours') WHERE account_id = $1 AND action = 'pos.branch_price_set'`, [k.A.accountId, ago(12)]);
+    const names = async () => (await list()).items.map((i: any) => i.name);
+    expect(await names()).toEqual(['Börek']);
+    // Bugün açılması geçen kapalı günleri geri getirmez.
+    await put(true);
+    expect(await names()).toEqual(['Börek']);
   });
 
   it('satışa kapalı geçen günler sayılmaz', async () => {
     await k.api(k.A).put('/pos/branch-stock-outs').send({ branchId: k.A.branchId, menuItemId: id['Börek'], out: true, reason: 'SOLD_OUT' }).expect(200);
     await k.db.query(`UPDATE audit_logs SET created_at = ($2::date + interval '12 hours') WHERE account_id = $1 AND action = 'pos.stock_out'`, [k.A.accountId, ago(10)]);
-    expect((await list()).items.map((i: any) => i.name)).toEqual(['Çorba']);
+    expect((await list()).items).toEqual([]);
   });
 
   it('müdür yalnız kendi şubesine bakar; yetkisiz çalışan ve başka hesap göremez', async () => {

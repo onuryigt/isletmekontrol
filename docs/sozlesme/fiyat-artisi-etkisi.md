@@ -12,21 +12,25 @@ yoksa 403. Uç yoksa bölüm görünmez. Yanıt `{ currency, costKnown, items }`
 | `verdict` | `WORSE` satış ve kazanç düştü, `SAME` satış düştü kazanç aynı (%3'ten az fark), `BETTER` satış düştü kazanç arttı, `HELD` belirgin düşüş yok |
 | `change` | Beklenene göre adet değişimi, yüzde |
 | `expectedPerDay`, `perDay` | Günde beklenen ve satılan adet (`saleUnit` `KG` ise kilogram) |
+| `category` | Aynı kategoride fiyatı değişmeyen ürünlerin adisyon başına değişimi, yüzde. Kıyaslanacak satış yoksa `null`: düşüş mevsimden de olabilir, ekran "fiyatı yeniden düşünün" demez |
+| `tickets` | Günlük adisyon sayısının değişimi, yüzde; hesaptan ayrılmıştır, ekran ayrıca söyler |
 | `monthly`, `basis` | 30 günlük fark, kuruş. `PROFIT`: KDV hariç kâr. `REVENUE`: ciro; stok kapalı, kişi maliyeti göremiyor ya da reçete eksik |
 
 ## Kural
 
-- Zamdan önceki ve sonraki en çok 28 gün. Zam günü sayılmaz; araya başka fiyat değişikliği girerse orada durulur. İki yanda da en
-  az 14 sayılan gün, öncesinde en az 20 satır satış gerekir. Yeni zammın sonucu henüz okunamıyorsa bir önceki zam söylenir. 120
-  günden eski zam yazılmaz.
+- Zamdan önceki ve sonraki en çok dört tam hafta. Zam günü sayılmaz; öncesi bir önceki fiyat değişikliğinde durur. İki yanda da en
+  az 14 sayılan gün, öncesinde en az 20 satır satış gerekir. 120 günden eski zam yazılmaz.
+- Yalnız şubedeki son değişiklik zamsa yazılır. Zam geri alındıysa ya da üstüne yenisi geldiyse eskisi söylenmez.
 - Beklenen satış: adisyon başına eski adet × sonraki adisyon sayısı. Böylece bütün şubenin işi azaldıysa ya da arttıysa bu zamma
   yazılmaz.
-- Şubede satış olmayan gün ve ürünün bir süre bile tükendi işaretli kaldığı gün sayılmaz.
+- Aynı kategorideki, karşılaştırılan haftalarda fiyatı değişmeyen ürünler de düştüyse beklenen satış o oranda indirilir (Ramazan,
+  mevsim). Yükseldiyse beklenti artırılmaz. Kıyas için kategoride öncesinde en az 20 satır gerekir.
+- Şubede satış olmayan gün ve ürünün bir süre bile tükendi işaretli, şubede "Satışta" kapalı, pasif ya da arşivde kaldığı gün sayılmaz.
 - Düşüş, en az %10 ise ve satılan satır sayısına göre rastlantı payını aşıyorsa söylenir.
 - Para gerçekten alınan tutardan hesaplanır. İndirimle eski fiyattan satılmaya devam eden ürün yazılmaz. İkram ve menü (set) içindeki
   kalem sayılmaz. Maliyet, iki yan için de bugünkü reçete maliyetidir.
 
-Bilinen sınırlar: mevsimin, kampanyanın ve yeni rakip ürünün etkisi ayrılamaz. Müşteri başka ürününüze geçtiyse gerçek kayıp daha
+Bilinen sınırlar: yalnız bu ürünü etkileyen mevsim, kampanya ve yeni rakip ürün ayrılamaz. Müşteri başka ürününüze geçtiyse gerçek kayıp daha
 azdır. Seçenekli üründe varsayılan seçeneğin maliyeti alınır.
 
 Ekran: satış kataloğunda Toplu fiyat sekmesinin üstünde.

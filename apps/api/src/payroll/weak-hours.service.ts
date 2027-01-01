@@ -13,7 +13,7 @@ import { currencyCode } from '../sales/currency';
 import { isoWeekday } from '../workforce/availability';
 import { BREAK_SELECT } from '../workforce/breaks';
 import { BranchDayWindow, laborByPersonDay, RateBook } from './cost';
-import { enoughDays, HourDay, spreadSale, weakHours } from './weak-hours';
+import { enoughDays, HourDay, openMinutes, spreadSale, weakHours } from './weak-hours';
 
 const WEEKS = 8;
 const HOUR = 3_600_000;
@@ -57,6 +57,9 @@ export class WeakHoursService {
       const sold = new Map<string, number[]>();
       for (const s of sales) spreadSale(sold.get(s.day) ?? sold.set(s.day, new Array(24).fill(0)).get(s.day)!, s.amount, s.opened, s.sold);
 
+      const byDay = new Map<string, typeof sales>();
+      for (const s of sales) (byDay.get(s.day) ?? byDay.set(s.day, []).get(s.day)!).push(s);
+
       const windows: BranchDayWindow[] = [];
       for (const day of sold.keys()) {
         const start = zonedInstant(day, shift, tz).getTime();
@@ -86,7 +89,7 @@ export class WeakHoursService {
         const minutes = real ? r.minutes : r.plannedMinutes;
         if (!minutes || sold.get(day)!.filter((v) => v > 0).length < MIN_SALE_HOURS) continue;
         if (!real) planned.add(day);
-        const d = days.get(day) ?? days.set(day, { weekday: isoWeekday(day), sales: sold.get(day)!, cost: new Array(24).fill(0), minutes: new Array(24).fill(0), paidMinutes: new Array(24).fill(0) }).get(day)!;
+        const d = days.get(day) ?? days.set(day, { weekday: isoWeekday(day), sales: sold.get(day)!, open: openMinutes(byDay.get(day)!), cost: new Array(24).fill(0), minutes: new Array(24).fill(0), paidMinutes: new Array(24).fill(0) }).get(day)!;
         d.minutes[h] += minutes;
         const rate = book.on(r.membershipId, new Date(`${day}T00:00:00.000Z`));
         if (!rate) {

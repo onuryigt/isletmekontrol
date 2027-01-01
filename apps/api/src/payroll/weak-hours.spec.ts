@@ -1,11 +1,11 @@
-import { HourDay, spreadSale, weakHours } from './weak-hours';
+import { HourDay, openMinutes, spreadSale, weakHours } from './weak-hours';
 
 const hours = (v: Record<number, number> = {}) => Array.from({ length: 24 }, (_, h) => v[h] ?? 0);
 const range = (from: number, to: number, v: number) => Object.fromEntries(Array.from({ length: to - from }, (_, i) => [from + i, v]));
 /** 9–22 açık; 9–11 zayıf, sonrası dolu. Her saat iki kişi, kişi saati 100. */
 const day = (weekday: number, sales: Record<number, number>, people = 2): HourDay => {
   const on = range(8, 23, 60 * people);
-  return { weekday, sales: hours(sales), cost: hours(range(8, 23, 100 * people)), minutes: hours(on), paidMinutes: hours(on) };
+  return { weekday, sales: hours(sales), open: hours(sales).map((v) => (v ? 60 : 0)), cost: hours(range(8, 23, 100 * people)), minutes: hours(on), paidMinutes: hours(on) };
 };
 const weeks = (n: number, f: (i: number) => HourDay) => Array.from({ length: n }, (_, i) => f(i));
 const busy = range(11, 22, 1000);
@@ -21,9 +21,20 @@ describe('masrafını çıkarmayan saatler', () => {
     expect(weakHours(weeks(3, () => day(2, { ...range(9, 11, 50), ...busy })), 0.6)).toEqual([]);
     expect(weakHours(weeks(8, (i) => day(2, { ...range(9, 11, i < 5 ? 1 : 400), ...busy })), 0.6)).toEqual([]);
   });
-  it('satışsız hazırlık ve temizlik saatini saymaz', () => {
-    const found = weakHours(weeks(8, () => day(2, busy)), 0.6);
-    expect(found).toEqual([]);
+  it('hazırlık, temizlik ve servis arası saatlerini değerlendirmez', () => {
+    expect(weakHours(weeks(8, () => day(2, busy)), 0.6)).toEqual([]);
+    // Haftaların yarısından azında açık kalan saat ve birkaç dakikalık geç ödeme.
+    expect(weakHours(weeks(8, (i) => day(2, i < 3 ? { ...busy, 22: 50 } : busy)), 0.6)).toEqual([]);
+    expect(weakHours(weeks(8, () => { const d = day(2, { ...busy, 22: 50 }); d.open[22] = 5; return d; }), 0.6)).toEqual([]);
+    expect(weakHours(weeks(8, () => day(2, { ...range(11, 15, 1000), ...range(18, 22, 1000) })), 0.6)).toEqual([]);
+  });
+  it('açık dakikayı adisyondan ve sık satıştan bulur', () => {
+    const at = (h: number, m: number, long = 0) => ({ opened: long ? h * 60 + m - long : null, sold: h * 60 + m });
+    // 22:10–23:03 oturan tek masa ve ertesi günün başında ödenen hesap saati açmaz.
+    expect(openMinutes([at(23, 3, 53)]).slice(22)).toEqual([50, 3]);
+    expect(openMinutes([{ opened: -50, sold: 5 }])[0]).toBe(0);
+    // Anında ödenen satışların arası bir saati geçmiyorsa şube açıktır; üç saatlik servis arası açık değildir.
+    expect(openMinutes([at(9, 10), at(10, 5), at(10, 50), at(14, 0)]).slice(9, 15)).toEqual([50, 50, 0, 0, 0, 0]);
   });
   it('bir saat kayan günleri ortak saatte toplar, kapanışı ve gün ortasını ayırır', () => {
     const mon = weeks(4, () => day(1, { ...range(9, 20, 1000), ...range(20, 23, 50) }));

@@ -16,14 +16,19 @@ const MIN_GAP = 0.1;
 const MIN_MIDDLE = 2;
 /** Günler arasında bu kadar saat kayan aralık aynı sayılır; ortak kısmı söylenir. */
 const SHIFT = 1;
-/** Bu kadar günde satış olmayan saat, açılış öncesi hazırlık ya da kapanış sonrası temizliktir. */
-const MIN_SALE_DAYS = 2;
+/** Şube bir saatte en az bu kadar dakika müşteriye açık kalmış olmalı ve aynı günlerin en az bu kadarında böyle olmalı. */
+const OPEN_MINUTES = 15;
+const OPEN_DAYS = 0.5;
+/** İki satış arasında bundan uzun boşluk varsa şubenin arada açık olduğu bilinmez. */
+const BRIDGE = 60;
 
 export interface HourDay {
   /** 1 Pazartesi ... 7 Pazar. */
   weekday: number;
   /** İş gününün başından 24 saat: KDV'siz satış. */
   sales: number[];
+  /** Aynı saatlerde müşteriye açık geçen dakika (`openMinutes`). */
+  open: number[];
   /** Aynı saatlerde personel maliyeti. */
   cost: number[];
   /** Aynı saatlerde çalışılan dakika ve bunun ücreti bilinen kısmı. */
@@ -60,14 +65,15 @@ const sum = (list: number[], r: { from: number; to: number }) => list.slice(r.fr
 
 /** Haftanın bir gününün çıkarmayan aralıkları. `keep`: 1 kuruş satıştan malzeme sonrası kalan. */
 function runsOf(weekday: number, same: HourDay[], keep: number): Run[] {
-  const sells = Array.from({ length: 24 }, (_, h) => same.filter((d) => d.sales[h] > 0).length >= MIN_SALE_DAYS);
-  const open = sells.indexOf(true);
+  // Kalan saatler hazırlık, temizlik ya da servis arasıdır: satış beklenmez, çıkarmadı denmez.
+  const serves = Array.from({ length: 24 }, (_, h) => same.filter((d) => d.open[h] >= OPEN_MINUTES).length >= same.length * OPEN_DAYS);
+  const open = serves.indexOf(true);
   if (open < 0) return [];
-  const close = sells.lastIndexOf(true) + 1;
+  const close = serves.lastIndexOf(true) + 1;
   const weak = Array.from({ length: 24 }, (_, h) => {
     const cost = mean(same.map((d) => d.cost[h]));
     const lost = same.filter((d) => d.sales[h] * keep < d.cost[h]).length;
-    return h >= open && h < close && cost - mean(same.map((d) => d.sales[h])) * keep >= Math.max(1, cost * MIN_GAP) && lost >= same.length * MOSTLY;
+    return serves[h] && cost - mean(same.map((d) => d.sales[h])) * keep >= Math.max(1, cost * MIN_GAP) && lost >= same.length * MOSTLY;
   });
   const out: Run[] = [];
   for (let h = open; h < close; h++) {
@@ -130,6 +136,8 @@ export const enoughDays = (days: HourDay[]) => [1, 2, 3, 4, 5, 6, 7].some((w) =>
 /** Uzun süre açık unutulan adisyon bütün güne yayılmasın: o zaman yalnız ödeme anı sayılır. */
 const LONGEST_OPEN = 6 * 60;
 
+const wasOpen = (opened: number | null, sold: number) => opened !== null && opened >= 0 && opened < sold && sold - opened <= LONGEST_OPEN;
+
 /**
  * Satışı, adisyonun açık kaldığı dakikalara eşit böler: sabah yenip öğlen
  * ödenen kahvaltı sabahın da satışıdır. `opened` ve `sold` iş gününün başından
@@ -137,13 +145,35 @@ const LONGEST_OPEN = 6 * 60;
  */
 export function spreadSale(into: number[], amount: number, opened: number | null, sold: number) {
   const at = (m: number) => Math.min(23, Math.max(0, Math.floor(m / 60)));
-  if (opened === null || opened < 0 || opened >= sold || sold - opened > LONGEST_OPEN) {
+  if (!wasOpen(opened, sold)) {
     into[at(sold)] += amount;
     return;
   }
-  for (let m = opened; m < sold; ) {
+  for (let m = opened!; m < sold; ) {
     const next = Math.min(sold, (Math.floor(m / 60) + 1) * 60);
-    into[at(m)] += (amount * (next - m)) / (sold - opened);
+    into[at(m)] += (amount * (next - m)) / (sold - opened!);
     m = next;
   }
+}
+
+/**
+ * Saat başına müşteriye açık geçen dakika: adisyon açıkken ya da iki satış arasında en çok bir saat varken. Kapanışta
+ * ödenen tek hesap ya da erken gelen tek misafir o saati satış saati yapmaz. Anında ödenen satış da böylece sayılır.
+ */
+export function openMinutes(sales: { opened: number | null; sold: number }[]): number[] {
+  const out = new Array<number>(24).fill(0);
+  const fill = (from: number, to: number) => {
+    for (let m = Math.max(0, Math.floor(from)); m < Math.min(1440, to); m += 1) out[Math.floor(m / 60)] += 1;
+  };
+  const spans = sales.map((s) => ({ from: wasOpen(s.opened, s.sold) ? s.opened! : s.sold, to: s.sold })).sort((a, b) => a.from - b.from);
+  let run: { from: number; to: number } | null = null;
+  for (const s of spans) {
+    if (run && s.from - run.to <= BRIDGE) run.to = Math.max(run.to, s.to);
+    else {
+      if (run) fill(run.from, run.to);
+      run = { ...s };
+    }
+  }
+  if (run) fill(run.from, run.to);
+  return out;
 }

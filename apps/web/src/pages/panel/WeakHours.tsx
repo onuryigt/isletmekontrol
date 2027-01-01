@@ -90,7 +90,9 @@ export function WeakHours({ branchId: chosen, branches, canPlan }: { branchId: s
               {r.missingRates > 0 && t('{n} kişinin ücreti girilmemiş; gerçek maliyet daha yüksek.', { n: r.missingRates })}{' '}
               {r.plannedDays > 0 && t('Giriş çıkış kaydı olmayan {n} günde vardiya planı sayıldı.', { n: r.plannedDays })}{' '}
               {r.items.length > 0 && r.monthlyPct > 0 && t('Bu saatlerdeki maliyetin {oran} kadarı aylık ücretlilerin; saat azalınca maaşları kendiliğinden düşmez.', { oran: fmtPct(r.monthlyPct) })}{' '}
-              {r.items.length > 0 && t('Kapatmadan önce bir kişi eksik çalışmayı deneyin: o saatte gelen müşteri başka saatte gelmeyebilir.')}
+              {r.items.length > 0 && (r.items.some((i) => i.people >= 1.5)
+                ? t('Kapatmadan önce bir kişi eksik çalışmayı deneyin: o saatte gelen müşteri başka saatte gelmeyebilir.')
+                : t('Bu saatlerde tek kişi çalışıyor: azaltmak kapatmak demektir. O saatte gelen müşteri başka saatte gelmeyebilir.'))}
             </Typography>
           </>
         )}

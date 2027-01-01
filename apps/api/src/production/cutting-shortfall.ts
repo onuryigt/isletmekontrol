@@ -31,10 +31,26 @@ export interface CutFact {
 export interface Excess { id: string; waste: number; usual: number; extra: number; amount: number | null; piece: { productId: string; missing: number } | null }
 export interface BranchExcess { branchId: string; productId: string; waste: number; others: number; cuttings: number; extra: number; amount: number | null }
 
+const sorted = (list: number[]) => [...list].sort((a, b) => a - b);
+const middle = (n: number, at: (i: number) => number) => (n % 2 ? at(n >> 1) : (at((n >> 1) - 1) + at(n >> 1)) / 2);
 const median = (list: number[]) => {
-  const s = [...list].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  const s = sorted(list);
+  return middle(s.length, (i) => s[i]);
+};
+/** Sıralı listede `x`ten küçük (ya da `upTo` ile küçük eşit) kaç değer var. */
+const below = (s: number[], x: number, upTo = false) => {
+  let [lo, hi] = [0, s.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (s[mid] < x || (upTo && s[mid] === x)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+/** Sıralı listenin, içindeki `x` bir kez çıkarılınca ortancası: her kayıt için yeniden sıralamaya gerek kalmaz. */
+const medianWithout = (s: number[], x: number) => {
+  const gone = below(s, x);
+  return middle(s.length - 1, (i) => s[i < gone ? i : i + 1]);
 };
 /** Kemiği bir gün yazıp bir gün yazmamak fireyi değiştirir: yalnız aynı parçaları çıkaran kayıtlar kıyaslanır. */
 const styleOf = (c: CutFact) => `${c.productId}:${Object.keys(c.pieces).sort().join(',')}`;
@@ -46,7 +62,8 @@ const CHANCE = 0.1;
  * Ortalama yerine sıraya bakar; tek bozuk kayıt sonucu değiştirmez.
  */
 function byLuck(own: number[], others: number[], tried: number): boolean {
-  const wins = own.reduce((a, x) => a + others.reduce((n, y) => n + (x > y ? 1 : x === y ? 0.5 : 0), 0), 0);
+  const list = sorted(others);
+  const wins = own.reduce((a, x) => a + (below(list, x) + below(list, x, true)) / 2, 0);
   const size = own.length * others.length;
   const z = (wins - size / 2) / Math.sqrt((size * (own.length + others.length + 1)) / 12);
   if (z <= 0) return true;
@@ -64,20 +81,28 @@ const groupBy = (list: CutFact[], key: (c: CutFact) => string) => {
 
 /** `from`: bu günden sonraki kayıtlar söylenir; öncekiler yalnız alışkanlıktır. */
 export function excessCuts(all: CutFact[], from: string): Excess[] {
-  return [...groupBy(all, (c) => `${c.branchId}:${styleOf(c)}`).values()].flatMap((group) => group.flatMap((c) => {
+  return [...groupBy(all, (c) => `${c.branchId}:${styleOf(c)}`).values()].flatMap((group) => (group.length > MIN_OTHERS ? excessIn(group, from) : []));
+}
+
+function excessIn(group: CutFact[], from: string): Excess[] {
+  const wastes = sorted(group.map((c) => c.waste));
+  // Bir kaydı çıkarınca ortanca en çok birkaç farklı değer alır; sapmalar her değer için bir kez sıralanır.
+  const gaps = new Map<number, number[]>();
+  const pieces = new Map<string, number[]>();
+  return group.flatMap((c) => {
     if (c.day < from) return [];
-    const others = group.filter((o) => o !== c);
-    if (others.length < MIN_OTHERS) return [];
-    const usual = median(others.map((o) => o.waste));
-    const spread = median(others.map((o) => Math.abs(o.waste - usual)));
+    const usual = medianWithout(wastes, c.waste);
     const over = c.waste - usual;
-    if (over < Math.max(MIN_EXCESS, SPREAD * spread)) return [];
+    if (over < MIN_EXCESS) return [];
+    const gap = gaps.get(usual) ?? gaps.set(usual, sorted(group.map((o) => Math.abs(o.waste - usual)))).get(usual)!;
+    if (over < SPREAD * medianWithout(gap, over)) return [];
+    const listOf = (id: string) => pieces.get(id) ?? pieces.set(id, sorted(group.map((o) => o.pieces[id]))).get(id)!;
     const [piece] = Object.keys(c.pieces)
-      .map((productId) => ({ productId, missing: (median(others.map((o) => o.pieces[productId])) - c.pieces[productId]) * c.input }))
+      .map((productId) => ({ productId, missing: (medianWithout(listOf(productId), c.pieces[productId]) - c.pieces[productId]) * c.input }))
       .filter((p) => p.missing > 0)
-      .sort((a, b) => b.missing - a.missing);
+      .sort((x, y) => y.missing - x.missing);
     return [{ id: c.id, waste: c.waste, usual, extra: over * c.input, amount: c.cost === null ? null : Math.round(over * c.cost), piece: piece ?? null }];
-  }));
+  });
 }
 
 /** Öteki şubelerin ortancasından sürekli çok fire veren şube; birkaç kayda rastlayan fark söylenmez. */

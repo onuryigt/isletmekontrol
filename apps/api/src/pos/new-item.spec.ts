@@ -11,13 +11,13 @@ const count = (from: number, to: number, n: number, into = new Map<string, numbe
   for (let i = from; i <= to; i += 1) into.set(day(i), n);
   return into;
 };
-const others = (...perDay: number[]) => new Map(perDay.map((n, i) => [`o${i}`, sell(-40, 60, n)]));
+const others = (...perDay: number[]) => new Map(perDay.map((n, i) => [`o${i}`, { sold: sell(-40, 60, n), skip: new Set<string>() }]));
 const branch = (over: Partial<ItemBranch> = {}): ItemBranch => ({ sold: sell(0, 60, 20), tickets: count(-40, 60, 100), skip: new Set(), others: others(10, 20, 30), until: day(45), ...over });
 const ask = (...b: Partial<ItemBranch>[]) => newItem(b.map(branch), day(-60));
 
 describe('yeni ürün tuttu mu', () => {
   it('kategorisindeki yeri: ortancayı geçen tutmuş, yarısına ulaşamayan az satıyor', () => {
-    expect(ask({})).toEqual({ start: START, verdict: 'GOOD', perDay: 20, firstPerDay: 20, change: 0, monthly: 20 * 10_000 * 30, rank: 2, of: 4, taken: false });
+    expect(ask({})).toEqual({ start: START, verdict: 'GOOD', perDay: 20, firstPerDay: 20, sameShopsPerDay: 20, change: 0, monthly: 20 * 10_000 * 30, rank: 2, of: 4, taken: false });
     expect(ask({ sold: sell(0, 60, 9) })).toMatchObject({ verdict: 'SLOW', rank: 4 });
     expect(ask({ sold: sell(0, 60, 12) })).toMatchObject({ verdict: 'OK', rank: 3 });
     expect(ask({ sold: sell(0, 60, 1), others: others(10, 20) })).toMatchObject({ verdict: 'OK', rank: null });
@@ -30,10 +30,21 @@ describe('yeni ürün tuttu mu', () => {
   });
 
   it('satışı aynı kategoriden geldiyse söyler', () => {
-    const shrunk = new Map([40, 40, 40].map((n, i) => [`o${i}`, sell(0, 60, n - 5, sell(-40, -1, n))]));
+    const shrunk = new Map([40, 40, 40].map((n, i) => [`o${i}`, { sold: sell(0, 60, n - 5, sell(-40, -1, n)), skip: new Set<string>() }]));
     expect(ask({ others: shrunk })).toMatchObject({ taken: true });
     // Düşüş yeni ürünün satışının yarısını bulmuyor.
     expect(ask({ others: shrunk, sold: sell(0, 60, 40) })).toMatchObject({ taken: false });
+    // Dört haftadan sonra başlayan düşüş mevsimdir; öteki ürünün kapalı günleri de ondan alınmış satış değildir.
+    const later = new Map([40, 40, 40].map((n, i) => [`o${i}`, { sold: sell(28, 60, n - 20, sell(-40, 27, n)), skip: new Set<string>() }]));
+    expect(ask({ others: later })).toMatchObject({ taken: false });
+    const shut = Array.from({ length: 10 }, (_, i) => day(i + 2));
+    const closed = (skip: Set<string>) => new Map([40, 40, 40].map((n, i) => { const sold = sell(-40, 60, n); for (const d of shut) sold.delete(d); return [`o${i}`, { sold, skip }]; }));
+    expect(ask({ others: closed(new Set()) })).toMatchObject({ taken: true });
+    expect(ask({ others: closed(new Set(shut)) })).toMatchObject({ taken: false });
+  });
+
+  it('önce bir şubede denenen ürünün iki sayısı aynı şubelerdendir', () => {
+    expect(ask({ sold: sell(14, 60, 10, sell(0, 13, 20)) }, { sold: sell(30, 60, 20) })).toMatchObject({ verdict: 'FADING', perDay: 30, firstPerDay: 20, sameShopsPerDay: 10 });
   });
 
   it('iki haftadan yeni, eski ya da yeni açılan şubenin ürünü yazılmaz; dört haftadan yenide ilk dönem söylenmez', () => {

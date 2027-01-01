@@ -49,7 +49,7 @@ describe('yeni ürün tuttu mu', () => {
     const d = await list();
     expect(d.currency).toBe('TRY');
     expect(d.items).toEqual([
-      { menuItemId: id['Ekler'], name: 'Ekler', saleUnit: 'PIECE', categoryName: 'Tatlılar', start: ago(40), verdict: 'FADING', perDay: 5, firstPerDay: 20, change: -75, monthly: 5 * 10_000 * 30, rank: 6, of: 6, taken: false },
+      { menuItemId: id['Ekler'], name: 'Ekler', saleUnit: 'PIECE', categoryName: 'Tatlılar', start: ago(40), verdict: 'FADING', perDay: 5, firstPerDay: 20, sameShopsPerDay: 5, change: -75, monthly: 5 * 10_000 * 30, rank: 6, of: 6, taken: false },
       expect.objectContaining({ name: 'Tiramisu', verdict: 'GOOD', perDay: 16, firstPerDay: 16, change: 0, rank: 1, of: 6 }),
     ]);
   });

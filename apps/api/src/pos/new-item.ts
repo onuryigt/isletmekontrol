@@ -22,8 +22,8 @@ export interface ItemBranch {
   sold: Sold;
   tickets: Map<string, number>;
   skip: Set<string>;
-  /** Aynı kategorideki öteki ürünler. */
-  others: Map<string, Sold>;
+  /** Aynı kategorideki öteki ürünler ve satışa kapalı oldukları günler. */
+  others: Map<string, { sold: Sold; skip: Set<string> }>;
   /** Biten son gün. */
   until: string;
 }
@@ -35,8 +35,10 @@ export interface NewItemResult {
   verdict: NewItemVerdict;
   /** Son iki haftada günde satılan. */
   perDay: number;
-  /** İlk iki haftada günde satılan; ürün dört haftadan yeniyse null. */
+  /** İlk iki haftada günde satılan, ürünün en az dört haftadır satıldığı şubelerde; böyle şube yoksa null. */
   firstPerDay: number | null;
+  /** Aynı şubelerde son iki haftada günde satılan. */
+  sameShopsPerDay: number | null;
   /** İlk dönemden son döneme adisyon başına değişim, yüzde. */
   change: number | null;
   /** Son iki haftanın cirosu, 30 güne çevrilmiş (kuruş). */
@@ -48,14 +50,14 @@ export interface NewItemResult {
   taken: boolean;
 }
 
+const NONE = new Set<string>();
 const firstDay = (m: Map<string, unknown>) => [...m.keys()].reduce<string | null>((a, d) => (a === null || d < a ? d : a), null);
 
 /** Şubelerden ürünün yeni sayıldığı ve en az iki haftadır satıldığı olanlar; yoksa null. `oldest`: ilk satış bundan eski olamaz. */
 export function newItem(branches: ItemBranch[], oldest: string): NewItemResult | null {
   let start: string | null = null;
-  const sum = { days: 0, late: 0, lateLines: 0, amount: 0, early: 0, earlyDays: 0, earlyLines: 0, expected: 0, trendLate: 0, trendLines: 0, was: 0, wasLines: 0, is: 0, isLines: 0, gained: 0 };
+  const sum = { late: 0, perDay: 0, amount: 0, earlyPerDay: 0, trendPerDay: 0, earlyLines: 0, expected: 0, trendLate: 0, trendLines: 0, was: 0, wasLines: 0, is: 0, isLines: 0, gained: 0 };
   const othersLate = new Map<string, number>();
-  const none = new Set<string>();
   for (const b of branches) {
     const from = firstDay(b.sold);
     const opened = firstDay(b.tickets);
@@ -65,33 +67,35 @@ export function newItem(branches: ItemBranch[], oldest: string): NewItemResult |
     // İki haftadır kapalı ya da tükenmiş ürün için söylenecek bir şey yoktur.
     if (!late.days) continue;
     if (!start || from < start) start = from;
-    sum.days = Math.max(sum.days, late.days);
     sum.late += late.quantity;
-    sum.lateLines += late.lines;
-    sum.amount += late.amount;
+    sum.perDay += late.quantity / late.days;
+    sum.amount += late.amount / late.days;
     if (lateFrom >= addDays(from, PART)) {
       const early = side(from, addDays(from, PART - 1), b.sold, b.tickets, b.skip);
       if (early.days && early.tickets) {
-        sum.early += early.quantity;
-        sum.earlyDays = Math.max(sum.earlyDays, early.days);
+        sum.earlyPerDay += early.quantity / early.days;
+        sum.trendPerDay += late.quantity / late.days;
         sum.earlyLines += early.lines;
         sum.expected += (early.quantity * late.tickets) / early.tickets;
         sum.trendLate += late.quantity;
         sum.trendLines += late.lines;
       }
     }
-    const afterFrom = [from, addDays(b.until, 1 - HISTORY)].sort()[1];
-    sum.gained += side(afterFrom, b.until, b.sold, b.tickets, none).quantity;
-    for (const [key, sold] of b.others) {
-      const before = side(addDays(from, -HISTORY), addDays(from, -1), sold, b.tickets, none);
-      const after = side(afterFrom, b.until, sold, b.tickets, none);
-      if (before.tickets) sum.was += (before.quantity * after.tickets) / before.tickets;
-      sum.wasLines += before.lines;
-      sum.is += after.quantity;
-      sum.isLines += after.lines;
+    // Çıktıktan sonraki ilk dört hafta, önceki dört haftayla: aradan zaman geçtikçe farkı mevsim açar.
+    const afterTo = [addDays(from, HISTORY - 1), b.until].sort()[0];
+    sum.gained += side(from, afterTo, b.sold, b.tickets, NONE).quantity;
+    for (const [key, { sold, skip }] of b.others) {
       // Yeni ürünle aynı günler kıyaslanır.
       const q = side(lateFrom, b.until, sold, b.tickets, b.skip).quantity;
       if (q > 0) othersLate.set(key, (othersLate.get(key) ?? 0) + q);
+      const before = side(addDays(from, -HISTORY), addDays(from, -1), sold, b.tickets, skip);
+      const after = side(from, afterTo, sold, b.tickets, skip);
+      // Bir yanda hep kapalıysa değişimi bilinmez.
+      if (!before.tickets || !after.tickets) continue;
+      sum.was += (before.quantity * after.tickets) / before.tickets;
+      sum.wasLines += before.lines;
+      sum.is += after.quantity;
+      sum.isLines += after.lines;
     }
   }
   if (!start) return null;
@@ -105,10 +109,11 @@ export function newItem(branches: ItemBranch[], oldest: string): NewItemResult |
   return {
     start,
     verdict,
-    perDay: sum.late / sum.days,
-    firstPerDay: sum.earlyDays ? sum.early / sum.earlyDays : null,
+    perDay: sum.perDay,
+    firstPerDay: ratio === null ? null : sum.earlyPerDay,
+    sameShopsPerDay: ratio === null ? null : sum.trendPerDay,
     change: ratio === null ? null : Math.round((ratio - 1) * 100),
-    monthly: Math.round((sum.amount / sum.days) * 30),
+    monthly: Math.round(sum.amount * 30),
     rank: enough ? 1 + list.filter((q) => q > sum.late).length : null,
     of: list.length + 1,
     taken,
