@@ -287,6 +287,32 @@ describe('Tek kullanımlık kupon', () => {
     expect(lines[1]).toContain(second);
   });
 
+  it('kodların sonucu: kullanılan, hesabın tutarı, indirim; üyenin ilk gelişi ve sonra dönmesi', async () => {
+    const id = (await create({ name: 'Sonuçlu' })).id;
+    const result = async (query: object = {}) => (await api(A).get(`${P}/${id}/coupons/result`).query(query).expect(200)).body;
+    const [x, y, z] = await some(id, 4);
+    expect((await codes(id)).results).toBe(true);
+    expect(await result()).toEqual({ made: 4, claimed: 0, used: 0, sales: 0, discount: 0, members: 0, first: 0, back: 0 });
+    const tickets: any[] = [];
+    for (const code of [x, y, z]) tickets.push(await pay(M(), (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(code))).ticket));
+    expect(await result()).toMatchObject({ used: 3, sales: 54_000, discount: 6_000, members: 0 });
+    // İki üye: biri eskiden geliyordu ve döndü, öteki ilk kez geldi. Üçüncü hesabın üyesi bilinmiyor.
+    const member = async (name: string) => (await db.query(`INSERT INTO loyalty_members (id, account_id, business_id, code, name, created_by_name, consent_at, updated_at, created_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'Deneme', now(), now(), now() - interval '60 days') RETURNING id`, [A.accountId, A.businessId, randomUUID().slice(0, 8), name])).rows[0].id as string;
+    const [old, fresh] = [await member('Eski'), await member('Yeni')];
+    for (const [i, who] of [[0, old], [1, fresh]] as const) {
+      await db.query(`UPDATE pos_coupon_codes SET member_id = $2, claimed_at = now() WHERE ticket_id = $1`, [tickets[i].id, who]);
+      await db.query(`UPDATE sales SET business_date = business_date - 5 WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [tickets[i].id]);
+    }
+    const visit = (who: string, days: number) => db.query(`INSERT INTO loyalty_transactions (id, account_id, business_id, member_id, kind, points, created_by_name, created_at) VALUES (gen_random_uuid(), $1, $2, $3, 'EARN', 1, 'Deneme', now() - $4::int * interval '1 day')`, [A.accountId, A.businessId, who, days]);
+    await visit(old, 20); await visit(old, 1);
+    await db.query('UPDATE pos_tickets SET refunded_total = total / 2 WHERE id = $1', [tickets[2].id]);
+    expect(await result()).toEqual({ made: 4, claimed: 2, used: 3, sales: 45_000, discount: 5_000, members: 2, first: 1, back: 1 });
+    const other = (await generate(id, 2)).batch.id;
+    expect(await result({ batchId: other })).toMatchObject({ made: 2, used: 0, members: 0 });
+    await api(A).get(`${P}/${id}/coupons/result`).query({ batchId: 'x' }).expect(400);
+    await api(manager).get(`${P}/${id}/coupons/result`).expect(403);
+  });
+
   it('kesintide kod kabul edilmez; eski ortak kod aynen çalışır; art arda yanlış kod bir süre durdurur', async () => {
     const p = await create({ name: 'Sınırlı deneme', itemIds: [burgerId] });
     const [code] = await some(p.id);
