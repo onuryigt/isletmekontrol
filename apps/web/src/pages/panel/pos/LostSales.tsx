@@ -57,7 +57,9 @@ export function LostSales({ branchId }: { branchId: string }) {
               <Typography sx={{ fontWeight: 600, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{fmtMoneyWhole(i.amount, d.currency)}</Typography>
             </Stack>
             <Typography variant="body2">
-              {i.days === 1
+              {i.perDay === 0 && i.days > 1
+                ? t('{n} gün tükendi, yaklaşık {miktar} satılamadı.', { n: i.days, miktar: qty(i, i.quantity) })
+                : i.days === 1
                 ? t('1 gün tükendi, yaklaşık {miktar} satılamadı.', { miktar: qty(i, i.quantity) })
                 : t('{n} gün tükendi, yaklaşık {miktar} satılamadı. Tükendiği günlerde {gunluk} daha hazırlansa yeterdi.', { n: i.days, miktar: qty(i, i.quantity), gunluk: qty(i, i.perDay) })}
               {i.usualStart && ` ${t('Genelde {saat} civarında bitiyor.', { saat: i.usualStart })}`}

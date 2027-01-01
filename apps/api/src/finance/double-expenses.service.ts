@@ -1,10 +1,11 @@
+import type { Prisma } from '@prisma/client';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { labelText } from '../i18n/label-text';
-import { doubleExpenses, MIN_AMOUNT } from './double-expenses';
+import { doubleExpenses, JOB_DAYS, MIN_AMOUNT } from './double-expenses';
 import { dayOf, EXPENSE_SOURCE_LABEL, plusDays } from './finance';
 import { businessToday, coveredBranch, dbDate, FinBranch, requireAny, visibleBranches } from './finance-common';
 import type { ExpenseBudgetQueryDto, NotDoubleDto } from './finance.dto';
@@ -13,6 +14,8 @@ const VIEW = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const;
 /** Yazılışının üstünden bu kadar gün geçen çift artık sorulmaz; düzeni görmek için daha eskiye de bakılır. */
 const ASK_DAYS = 60;
 const LOOKBACK_DAYS = 180;
+const FACT_SELECT = { id: true, branchId: true, categoryId: true, supplierId: true, supplierName: true, amount: true, businessDate: true, source: true, notDoubleAt: true, description: true } satisfies Prisma.ExpenseSelect;
+type FactRow = Prisma.ExpenseGetPayload<{ select: typeof FACT_SELECT }>;
 
 /** İki kez yazılmış olabilecek gider: docs/sozlesme/cift-gider.md. */
 @Injectable()
@@ -81,12 +84,21 @@ export class DoubleExpensesService {
     if (!same.length) return [];
     const rows = await tx.expense.findMany({
       where: { ...where, amount: { in: [...new Set(same.map((s) => s.amount))] } },
-      select: { id: true, branchId: true, categoryId: true, supplierId: true, supplierName: true, amount: true, businessDate: true, source: true, notDoubleAt: true, description: true, invoiceId: true, createdByName: true, createdAt: true, category: { select: { name: true } } },
+      select: { ...FACT_SELECT, invoiceId: true, createdByName: true, createdAt: true, category: { select: { name: true } } },
     });
-    return branches.flatMap((branch) => {
+    const factOf = (r: FactRow) => ({ id: r.id, categoryId: r.categoryId, supplierId: r.supplierId, supplierName: r.supplierName, note: r.description, amount: r.amount, day: dayOf(r.businessDate), source: r.source, confirmed: !!r.notDoubleAt });
+    const first = branches.map((branch) => {
       const mine = new Map(rows.filter((r) => r.branchId === branch.id).map((r) => [r.id, r]));
-      const facts = [...mine.values()].map((r) => ({ id: r.id, categoryId: r.categoryId, supplierId: r.supplierId, supplierName: r.supplierName, note: r.description, amount: r.amount, day: dayOf(r.businessDate), source: r.source, confirmed: !!r.notDoubleAt }));
-      return doubleExpenses(facts, plusDays(today.get(branch.id)!, -ASK_DAYS)).map((pair) => ({ branch, pair: pair.map((e) => mine.get(e.id)!) }));
+      const facts = [...mine.values()].map(factOf);
+      const from = plusDays(today.get(branch.id)!, -ASK_DAYS);
+      return { branch, mine, facts, from, pairs: doubleExpenses(facts, from) };
+    }).filter((x) => x.pairs.length);
+    if (!first.length) return [];
+    // Aday varsa, o kategorilerin tutarı başka olan giderleri de okunur: her gün yazılan iş sorulmaz.
+    const jobs = await tx.expense.findMany({
+      where: { branchId: { in: first.map((x) => x.branch.id) }, deletedAt: null, categoryId: { in: [...new Set(first.flatMap((x) => x.pairs.flat().map((e) => e.categoryId)))] }, businessDate: { gte: dbDate(plusDays(since, LOOKBACK_DAYS - ASK_DAYS - 2 * JOB_DAYS)) } },
+      select: FACT_SELECT,
     });
+    return first.flatMap(({ branch, mine, facts, from }) => doubleExpenses(facts, from, jobs.filter((j) => j.branchId === branch.id).map(factOf)).map((pair) => ({ branch, pair: pair.map((e) => mine.get(e.id)!) })));
   }
 }

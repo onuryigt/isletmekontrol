@@ -293,6 +293,7 @@ const dict: Dictionary = {
   '{n} gün kaldı': 'Quedan {n} días',
   '{n} gün önce sayıldı, o günden beri {cikan} çıktı.': 'Contado hace {n} días; desde entonces han salido {cikan}.',
   '{n} gün önceye göre': 'Comparado con hace {n} días',
+  '{n} gün tükendi, yaklaşık {miktar} satılamadı.': 'Agotado {n} días; unos {miktar} sin vender.',
   '{n} gün tükendi, yaklaşık {miktar} satılamadı. Tükendiği günlerde {gunluk} daha hazırlansa yeterdi.': 'Agotado {n} días, unos {miktar} sin vender. Habría bastado con preparar {gunluk} más esos días.',
   '{n} gündür bekleniyor': 'Con {n} días de retraso, sin llegar',
   '{n} gündür çıkmıyor; son çıkış {gun}.': 'Sin salidas desde hace {n} días; última salida {gun}.',

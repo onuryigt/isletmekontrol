@@ -293,6 +293,7 @@ const dict: Dictionary = {
   '{n} gün kaldı': 'Осталось дней: {n}',
   '{n} gün önce sayıldı, o günden beri {cikan} çıktı.': 'Подсчитано {n} дн. назад; с тех пор ушло {cikan}.',
   '{n} gün önceye göre': 'По сравнению с {n} дн. назад',
+  '{n} gün tükendi, yaklaşık {miktar} satılamadı.': 'Дней без товара: {n}; не продано примерно {miktar}.',
   '{n} gün tükendi, yaklaşık {miktar} satılamadı. Tükendiği günlerde {gunluk} daha hazırlansa yeterdi.': 'Дней, когда закончилось: {n}, не продано около {miktar}. В эти дни хватило бы приготовить ещё {gunluk}.',
   '{n} gündür bekleniyor': 'Ожидается уже дней: {n}',
   '{n} gündür çıkmıyor; son çıkış {gun}.': 'Нет расхода {n} дн.; последний расход {gun}.',
