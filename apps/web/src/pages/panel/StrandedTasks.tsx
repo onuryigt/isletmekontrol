@@ -6,6 +6,7 @@
 import { Alert, Box, Button, Card, Stack, Typography } from '@mui/material';
 import { useId, useState } from 'react';
 
+import { ApiError } from '../../api/client';
 import { ErrorAlert } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { t } from '../../i18n';
@@ -52,7 +53,8 @@ export function StrandedTasks({ branchId, showBranch, onEdit }: { branchId?: str
     (api, x: { id: string; from: string; to: string }) => api.patch(`/tasks/${x.id}`, { assigneeId: x.to, fromAssigneeId: x.from }),
     ['tasks', 'tasks-stranded'],
   );
-  if (error) return isOldServer(error) ? null : <ErrorAlert error={error} />;
+  // Eski sunucu adresi görev kimliği sanıp 400 de dönebilir.
+  if (error) return isOldServer(error) || (error instanceof ApiError && error.status === 400) ? null : <ErrorAlert error={error} />;
   const items = data?.items ?? [];
   if (!items.length && !moved) return null;
   const hand = (task: StrandedTask, to: Takeover) =>

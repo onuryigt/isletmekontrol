@@ -15,7 +15,7 @@ import { coversPerson, expandUnits } from '../workforce/workplace';
 import { CsvColumn, toCsv } from './csv';
 import { t, type Lang } from '../i18n/dictionary';
 import { overlapDays, reportPeriod, ReportPeriod } from './period';
-import { evaluateShift, recordsUntil, unpaidBreakMinutesWithin, workedMinutesWithin } from './punctuality';
+import { evaluateShift, recordsFrom, recordsUntil, unpaidBreakMinutesWithin, workedMinutesWithin } from './punctuality';
 import { PunctualityQueryDto, ReportQueryDto, TaskReportQueryDto } from './reports.dto';
 import { labelText } from '../i18n/label-text';
 
@@ -241,12 +241,11 @@ export class ReportsService {
         orderBy: { startsAt: 'asc' },
       });
       const memberIds = [...new Set(shifts.map((x) => x.membershipId))];
-      const windowStart = new Date(start.getTime() - 3 * 3_600_000);
       const [records, leaves] = memberIds.length
         ? await Promise.all([
             // Kişi başka bir şubede giriş yapmış olabilir: bütün şubelerden bakılır.
             tx.attendanceRecord.findMany({
-              where: { membershipId: { in: memberIds }, clockInAt: { gte: windowStart, lt: recordsUntil(end) } },
+              where: { membershipId: { in: memberIds }, clockInAt: { gte: recordsFrom(start), lt: recordsUntil(end) } },
               select: { membershipId: true, clockInAt: true, clockOutAt: true },
             }),
             tx.leaveRequest.findMany({

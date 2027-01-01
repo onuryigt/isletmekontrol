@@ -2,8 +2,8 @@
  * Vardiya ile giriş-çıkış kayıtlarının eşleştirilmesi (saf mantık).
  *
  * Bir vardiya için, aynı kişinin vardiya başlangıcından en fazla
- * `EARLY_WINDOW` önce ile vardiya bitişi arasında açılmış giriş kayıtlarına
- * bakılır (şube fark etmez):
+ * `EARLY_WINDOW` önce ile vardiya bitişi arasında açılmış giriş kayıtlarına,
+ * bir de vardiya başlarken hâlâ süren kayda bakılır (şube fark etmez):
  *  - kayıt yoksa ve kişi o gün onaylı izindeyse: İZİNLİ
  *  - kayıt yoksa, vardiya bittiyse: GELMEDİ (devamsızlık)
  *  - kayıt yoksa, vardiya sürüyorsa: henüz gelmedi (sayılmaz)
@@ -20,6 +20,8 @@ export const EARLY_WINDOW_MS = 3 * 3_600_000;
  * `evaluateShift` eler. Bir vardiya en çok bir gün sürer.
  */
 export const LATE_WINDOW_MS = 24 * 3_600_000;
+/** Vardiya başlamadan açılıp içine süren kayıt da okunsun: kayıtlar dönem başından bu kadar öncesinden alınır. */
+export const recordsFrom = (periodStart: Date) => new Date(periodStart.getTime() - 24 * 3_600_000);
 export const recordsUntil = (periodEnd: Date) => new Date(periodEnd.getTime() + LATE_WINDOW_MS);
 
 export type ShiftOutcome = 'ON_TIME' | 'LATE' | 'ABSENT' | 'ON_LEAVE' | 'PENDING';
@@ -49,19 +51,28 @@ export interface ShiftResult {
   lastClockOut: Date | null;
 }
 
+/**
+ * Çıkışı girilmemiş kayıt, girişten bu kadar sonra başlayan vardiyaya taşınmaz: günlük çalışma 11 saati
+ * aşamaz, yani akşamki çıkışını unutan kişi sabahki vardiyasına gelmiş sayılmaz.
+ */
+const OPEN_CARRY_MS = 11 * 3_600_000;
+
+/**
+ * Kayıt bu vardiyaya gelindiğini gösteriyor mu: en çok 3 saat önce ya da vardiya sırasında girilmiş, veya
+ * daha önce girilip vardiya başladığında hâlâ içeride (içerideki kişi başkasının yerine yazılınca böyle olur).
+ */
+export const cameToShift = (s: Pick<ShiftIn, 'membershipId' | 'startsAt' | 'endsAt'>, r: Pick<RecordIn, 'membershipId' | 'clockInAt' | 'clockOutAt'>) =>
+  r.membershipId === s.membershipId &&
+  r.clockInAt < s.endsAt &&
+  (r.clockInAt.getTime() >= s.startsAt.getTime() - EARLY_WINDOW_MS || (r.clockOutAt?.getTime() ?? r.clockInAt.getTime() + OPEN_CARRY_MS) > s.startsAt.getTime());
+
 export function evaluateShift(
   shift: ShiftIn,
   records: RecordIn[],
   opts: { graceMinutes: number; now: Date; onLeave: boolean },
 ): ShiftResult {
-  const windowStart = shift.startsAt.getTime() - EARLY_WINDOW_MS;
   const mine = records
-    .filter(
-      (r) =>
-        r.membershipId === shift.membershipId &&
-        r.clockInAt.getTime() >= windowStart &&
-        r.clockInAt.getTime() < shift.endsAt.getTime(),
-    )
+    .filter((r) => cameToShift(shift, r))
     .sort((a, b) => a.clockInAt.getTime() - b.clockInAt.getTime());
   const base = { shiftId: shift.id, lateMinutes: 0, earlyLeave: false, earlyLeaveMinutes: 0, firstClockIn: null, lastClockOut: null };
   if (mine.length === 0) {

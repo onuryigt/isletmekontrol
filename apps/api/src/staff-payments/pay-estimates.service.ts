@@ -210,14 +210,14 @@ export class PayEstimatesService {
     if (!access.has(PAYROLL_VIEW)) throw new ForbiddenException('Tahmini maaşı görme yetkiniz yok.');
     if (q.day && !parseDay(q.day)) throw new BadRequestException('Tarih geçersiz.');
     const where = await this.db.run(access, async (tx) => {
-      const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { units: { select: { businessId: true, branchId: true } } } });
+      const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true, units: { select: { businessId: true, branchId: true } } } });
       if (!m) throw new NotFoundException('Kişi bulunamadı.');
       const wp = expandUnits(m.units, await activeBranches(tx));
       if (!coversPerson(access, PAYROLL_VIEW, wp)) throw new ForbiddenException('Bu kişinin ödemelerini görme yetkiniz yok.');
       const seen = wp.branches.filter((b) => access.coversBranch(PAYROLL_VIEW, b));
       const main = seen[0]?.businessId;
       const business = main ? await tx.business.findUnique({ where: { id: main }, select: { timezone: true } }) : null;
-      return { businessId: main, timeZone: business?.timezone ?? 'Europe/Istanbul', partial: seen.length < wp.branches.length || seen.some((b) => b.businessId !== main) };
+      return { leftOn: m.leftOn, businessId: main, timeZone: business?.timezone ?? 'Europe/Istanbul', partial: seen.length < wp.branches.length || seen.some((b) => b.businessId !== main) };
     });
     const today = localClock(now, where.timeZone).day;
     const day = q.day && q.day < today ? q.day : today;
@@ -225,19 +225,32 @@ export class PayEstimatesService {
     const read = (from: string, to: string) => this.estimate(access, { from, to, businessId: where.businessId, membershipId }, now);
     const [current, previous] = [await read(monthStart(day), day), await read(monthStart(end), end)];
     const row = current.rows[0];
-    const payments = await this.db.run(access, (tx) =>
-      tx.staffLedgerEntry.findMany({
-        where: { membershipId, kind: 'PAYMENT', deletedAt: null, entryDate: { gte: dbDay(monthStart(end)) }, ...(q.exceptId ? { id: { not: q.exceptId } } : {}) },
+    const before = previous.rows[0];
+    const payments = await this.db.run(access, async (tx) => {
+      // Eski bir kayıt düzeltilirken ondan sonra yazılan ödemeler o günkü kalanı değiştirmez.
+      const edited = q.exceptId ? await tx.staffLedgerEntry.findFirst({ where: { id: q.exceptId, membershipId }, select: { id: true, createdAt: true } }) : null;
+      const earlier = edited ? { id: { not: edited.id }, OR: [{ entryDate: { lt: dbDay(day) } }, { entryDate: dbDay(day), createdAt: { lt: edited.createdAt } }] } : {};
+      return tx.staffLedgerEntry.findMany({
+        where: { membershipId, kind: 'PAYMENT', deletedAt: null, entryDate: { gte: dbDay(monthStart(end)) }, ...earlier },
         select: { category: true, amount: true, entryDate: true, periodEnd: true },
-      }),
-    );
+      });
+    });
     const iso = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
     const basis = advanceBasis(
       day,
-      { current: row?.totals.total ?? 0, previous: previous.rows[0]?.totals.total ?? 0 },
+      { current: row?.totals.total ?? 0, previous: before?.rate ? before.totals.total : null },
       payments.map((p) => ({ category: p.category, amount: p.amount, day: iso(p.entryDate)!, periodEnd: iso(p.periodEnd) })),
     );
-    return { day, priced: !!row?.rate, partial: where.partial, ...basis };
+    return {
+      day,
+      priced: !!(row?.rate || before?.rate),
+      /** Kişi bu ay başlamadan ayrılmışsa ayrıldığı gün. */
+      leftOn: where.leftOn && iso(where.leftOn)! < monthStart(day) ? iso(where.leftOn) : null,
+      /** Çalıştığı hâlde ücret kaydı olmadığı için sayılmayan günler. */
+      unpricedDays: (row?.totals.unpricedDays ?? 0) + (basis.previous ? (before?.totals.unpricedDays ?? 0) : 0),
+      partial: where.partial,
+      ...basis,
+    };
   }
 
   exportFile(r: Awaited<ReturnType<PayEstimatesService['summary']>>, format: 'csv' | 'xlsx', lang: Lang = 'tr'): StaffExportFile {

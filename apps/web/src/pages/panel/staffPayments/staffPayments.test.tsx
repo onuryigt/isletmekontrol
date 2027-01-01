@@ -187,7 +187,7 @@ describe('personel ödemeleri ekranı', () => {
 
   it('avans yazarken kişinin hak ettiği ve kalanı görünür; aşınca uyarır ama kaydeder', async () => {
     const month = { from: '2026-12-01', to: '2026-12-15', earned: 1_500_000, advances: 400_000, paid: 0 };
-    let basis: object = { day: '2026-12-15', priced: true, partial: false, current: month, previous: null, available: 1_100_000 };
+    let basis: object = { day: '2026-12-15', priced: true, partial: false, leftOn: null, unpricedDays: 14, current: month, previous: null, available: 1_100_000 };
     const { api } = renderApp('/panel/personel-odemeleri', {
       ...signedIn,
       routes: { ...signedInRoutes(ownerAccess()), 'GET /staff-payments': () => list(), [`GET /pay-estimates/${ALI}/advance`]: () => basis, 'POST /staff-payments': (req: any) => entry({ id: 'e-9', ...req.body }) },
@@ -205,15 +205,17 @@ describe('personel ödemeleri ekranı', () => {
     expect(box).toHaveTextContent('₺15.000,00');
     expect(box).toHaveTextContent('₺11.000,00');
     expect(within(dialog).queryByText(/fazla\./)).not.toBeInTheDocument();
-    await userEvent.click(within(box).getByRole('button', { name: 'Kalanı yaz' }));
-    expect(within(dialog).getByLabelText(/Tutar/)).toHaveValue('11000');
+    // Tutar işverene maliyettir: forma kendiliğinden yazılmaz.
+    expect(box).toHaveTextContent('net ücret daha azdır');
+    expect(box).toHaveTextContent('14 gün için ücret kaydı yok');
+    expect(within(box).queryByRole('button')).not.toBeInTheDocument();
     await userEvent.clear(within(dialog).getByLabelText(/Tutar/));
     await userEvent.type(within(dialog).getByLabelText(/Tutar/), '12.500');
     expect(within(dialog).getByText('Bu avans, bugüne kadar hak ettiğinden ₺1.500,00 fazla.')).toBeInTheDocument();
     // Gün değişince yeniden sorulur; ücret kaydı yoksa söylenir.
     basis = { ...basis, priced: false };
     fireEvent.change(within(dialog).getByLabelText(/Ödeme tarihi/), { target: { value: '2026-12-02' } });
-    expect(await within(dialog).findByText(/ücret kaydı yok/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/hak ettiği hesaplanamadı/)).toBeInTheDocument();
     expect(api.find('GET', `/pay-estimates/${ALI}/advance`).at(-1)?.query.get('day')).toBe('2026-12-02');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/staff-payments')[0].body).toMatchObject({ category: 'ADVANCE', amount: 1_250_000 }));

@@ -301,7 +301,7 @@ export function StaffEntryDialog(props: {
           </Stack>
           <DayField label={payment ? t('Ödeme tarihi') : t('Hak ediş tarihi')} value={d.entryDate} onChange={(entryDate) => set({ entryDate })} required fullWidth />
           {payment && d.category === 'ADVANCE' && d.membershipId && (
-            <AdvanceBasis membershipId={d.membershipId} day={d.entryDate} exceptId={entry?.id} amount={kurusOf(d.amount) ?? 0} onFill={(amount) => set({ amount: tlInput(amount) })} />
+            <AdvanceBasis membershipId={d.membershipId} day={d.entryDate} exceptId={entry?.id} amount={kurusOf(d.amount) ?? 0} />
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <DayField label={t('Dönem başı (isteğe bağlı)')} value={d.periodStart} onChange={(periodStart) => set({ periodStart })} fullWidth />
