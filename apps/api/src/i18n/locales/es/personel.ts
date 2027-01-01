@@ -945,6 +945,8 @@ const sozluk: Record<string, string> = {
   "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "El límite de merma lo fija quien gestiona el stock y puede ver las ventas.",
   "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "El límite de merma debe estar entre 0,1 y 50, con un decimal como máximo.",
   "Şubenin zayi sınırı değişti": "Cambió el límite de merma de la sucursal",
+  "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "Uno de estos gastos cambió o ya se decidió. La lista se actualizó, revíselo de nuevo.",
+  "Benzer iki gider için \"ikisi de doğru\" denildi": "Dos gastos similares se marcaron como ambos correctos",
 };
 
 export default sozluk;

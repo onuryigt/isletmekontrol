@@ -229,3 +229,5 @@
 20270301289300_personel_maliyeti_hedefi 8de396cb7c64ea5c9b2356f24b93b5ad39e952b8b8988f22c795d09ca38d6e54
 # Şubenin zayi sınırı (yeni tablo); eski sürüm okumaz ve yazmaz.
 20270301289400_zayi_siniri d382ea5b159ccc334db60042ff620cc44d1e2e12eeaa79be6e298c1971965e72
+# Gidere "ikisi de doğru" işareti (boş bırakılabilen yeni sütun); eski sürüm okumaz ve yazmaz.
+20270301289600_cift_gider 0d8cd43191c7101adcf676c2078e2c6c28285a854c97ac801630131bafbb62dd

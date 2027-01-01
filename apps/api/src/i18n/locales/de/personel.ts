@@ -945,6 +945,8 @@ const sozluk: Record<string, string> = {
   "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "Die Schwundgrenze legt fest, wer den Bestand verwaltet und den Umsatz sehen darf.",
   "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "Die Schwundgrenze muss zwischen 0,1 und 50 liegen, mit höchstens einer Nachkommastelle.",
   "Şubenin zayi sınırı değişti": "Schwundgrenze der Filiale geändert",
+  "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "Eine dieser Ausgaben wurde geändert oder bereits entschieden. Die Liste wurde aktualisiert, bitte erneut prüfen.",
+  "Benzer iki gider için \"ikisi de doğru\" denildi": "Zwei ähnliche Ausgaben wurden als beide richtig markiert",
 };
 
 export default sozluk;

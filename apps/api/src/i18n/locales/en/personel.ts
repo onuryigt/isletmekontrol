@@ -943,6 +943,8 @@ const sozluk: Record<string, string> = {
   "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "The waste limit is set by someone who manages stock and can see sales.",
   "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "The waste limit must be between 0.1 and 50 with at most one decimal.",
   "Şubenin zayi sınırı değişti": "Branch waste limit changed",
+  "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "One of these expenses changed or was already decided. The list was refreshed, please check again.",
+  "Benzer iki gider için \"ikisi de doğru\" denildi": "Two similar expenses were marked as both correct",
 };
 
 export default sozluk;

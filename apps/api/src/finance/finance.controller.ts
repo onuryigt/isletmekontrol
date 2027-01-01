@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { ClosingsService } from './closings.service';
+import { DoubleExpensesService } from './double-expenses.service';
 import { ExpenseBudgetsService } from './expense-budgets.service';
 import { DocumentOwner, ExpensesService, UploadedDocument } from './expenses.service';
 import { FinanceDocumentUploadInterceptor } from './finance-document-upload.interceptor';
@@ -22,6 +23,7 @@ import {
   CreatePaymentLineDto,
   CreateRecurringCostDto,
   ExpenseBudgetQueryDto,
+  NotDoubleDto,
   ExpenseListQueryDto,
   OccurrenceQueryDto,
   OtherPaymentQueryDto,
@@ -69,6 +71,7 @@ export class FinanceController {
     private readonly reports: FinanceReportsService,
     private readonly audit: AuditService,
     private readonly budgets: ExpenseBudgetsService,
+    private readonly doubles: DoubleExpensesService,
   ) {}
 
   private async send(access: Access, res: Response, report: string, file: ExportFile) {
@@ -169,6 +172,19 @@ export class FinanceController {
   @Get('expenses/export')
   async exportExpenses(@CurrentAccess() access: Access, @Query() q: ExpenseListQueryDto, @Res() res: Response) {
     await this.send(access, res, 'finance-expenses', await this.expenses.export(access, q, await requestLanguage()));
+  }
+
+  /** İki kez yazılmış olabilecek giderler. */
+  @Get('expenses/doubles')
+  listDoubleExpenses(@CurrentAccess() access: Access, @Query() q: ExpenseBudgetQueryDto) {
+    return this.doubles.list(access, q);
+  }
+
+  @Post('expenses/doubles/keep')
+  @HttpCode(200)
+  @RequirePermission('FINANCE_MANAGE')
+  keepDoubleExpenses(@CurrentAccess() access: Access, @Body() dto: NotDoubleDto) {
+    return this.doubles.keep(access, dto);
   }
 
   @Get('expense-budgets')

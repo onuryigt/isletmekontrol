@@ -945,6 +945,8 @@ const sozluk: Record<string, string> = {
   "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "يحدد حد الهدر من يدير المخزون ويستطيع رؤية المبيعات.",
   "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "يجب أن يكون حد الهدر بين 0.1 و50 وبخانة عشرية واحدة على الأكثر.",
   "Şubenin zayi sınırı değişti": "تغيّر حد الهدر للفرع",
+  "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "تغيّر أحد هذه المصروفات أو اتُّخذ قرار بشأنه. حُدّثت القائمة، راجعها مجددا.",
+  "Benzer iki gider için \"ikisi de doğru\" denildi": "وُضعت علامة على مصروفين متشابهين بأن كليهما صحيح",
 };
 
 export default sozluk;

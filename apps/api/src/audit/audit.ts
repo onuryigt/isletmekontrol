@@ -230,6 +230,7 @@ export const AUDIT_ACTIONS = {
   'finance.expense_created': 'Gider kaydedildi',
   'finance.expense_updated': 'Gider düzeltildi',
   'finance.expense_deleted': 'Gider silindi',
+  'finance.expenses_not_double': 'Benzer iki gider için "ikisi de doğru" denildi',
   'finance.expense_budgets_saved': 'Gider kalemlerinin aylık bütçesi değişti',
   'finance.category_saved': 'Gider kategorisi eklendi ya da değişti',
   'finance.category_archived': 'Gider kategorisi arşivlendi ya da geri alındı',

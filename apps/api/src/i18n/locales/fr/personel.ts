@@ -945,6 +945,8 @@ const sozluk: Record<string, string> = {
   "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "La limite de pertes est fixée par une personne qui gère le stock et voit le chiffre d'affaires.",
   "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "La limite de pertes doit être comprise entre 0,1 et 50, avec une décimale au plus.",
   "Şubenin zayi sınırı değişti": "Limite de pertes de l'établissement modifiée",
+  "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "L'une de ces dépenses a changé ou a déjà été traitée. La liste a été actualisée, vérifiez à nouveau.",
+  "Benzer iki gider için \"ikisi de doğru\" denildi": "Deux dépenses similaires ont été marquées comme correctes toutes les deux",
 };
 
 export default sozluk;

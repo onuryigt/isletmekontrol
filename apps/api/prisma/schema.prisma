@@ -4245,6 +4245,8 @@ model Expense {
   updatedAt     DateTime             @updatedAt @map("updated_at")
   /// Kasadan ödenen giderin sayıldığı kasa açılışı; panelden girilende kasa sayılınca yazılır.
   drawerSessionId String?            @map("drawer_session_id") @db.Uuid
+  /// Benzeriyle yan yana gösterilince "ikisi de doğru" denildi: iki kez yazılmış mı diye yeniden sorulmaz.
+  notDoubleAt     DateTime?          @map("not_double_at")
 
   account    Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business   Business                 @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
