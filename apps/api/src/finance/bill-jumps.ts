@@ -54,10 +54,12 @@ const SEASON_SHIFT = 40;
 const SEASON_SLACK = 1.15;
 /** Geçen yılın olağanı bilinmiyorsa tutarı geçen yılın aynı zamanındakiyle kıyaslanır; bu kadarına kadar artış bir yılın zammı sayılır. */
 const YEAR_RISE = 1.5;
+/** Geçen yılki kaydın öncesi bu kadar gün biliniyorsa (ayda bir ya da iki ayda bir, yarım yıl) olağanı da bilinir. */
+const KNOWN_DAYS = 165;
 /** Geçen yılın aynı zamanında da bu düzeydeyse (üç katına kadar) fazladan sıfır değildir. */
 const ZERO_OVER_YEAR = 3;
 /** Geriye bu kadar gün okunur: geçen yılın aynı zamanı ve ondan önceki kayıtlar. */
-export const LOOKBACK_DAYS = ASK_DAYS + 365 + SEASON_SHIFT + 200;
+export const LOOKBACK_DAYS = ASK_DAYS + 365 + SEASON_SHIFT + 240;
 
 const wordsOf = (s: string) => s.toLocaleLowerCase('tr-TR').split(/[^\p{L}]+/u).filter((w) => w.length >= 2);
 const nameKey = (s: string | null) => (s ? s.toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, '') : '');
@@ -133,7 +135,7 @@ function jumpAt(s: BillFact[], days: number[], i: number): BillJump | null {
   const lastYearTop = Math.max(0, ...near.map((k) => s[k].amount));
   const zero = bill.amount > lastYearTop * ZERO_OVER_YEAR && [ratio, bill.amount / s[i - 1].amount].some((r) => [10, 100].some((z) => r >= z * 0.75 && r <= z * 1.35));
   // Geçen yılın olağanı yalnız bir mevsimin kayıtlarından çıkmışsa oranı küçük kalır: yeni işletmede de bir yılın zammı düşülür.
-  if (bill.amount <= lastYearTop * (closest >= PRIOR ? SEASON_SLACK : YEAR_RISE)) return null;
+  if (bill.amount <= lastYearTop * (days[closest] - days[0] >= KNOWN_DAYS ? SEASON_SLACK : YEAR_RISE)) return null;
   if (!zero && ratio <= season * SEASON_SLACK) return null;
   // Geçen yıl bilinmiyorsa adım adım yükselen gider (kışa girerken doğal gaz) mevsimden sayılır.
   const last = s[i - 1].amount;

@@ -82,6 +82,8 @@ describe('yedeği olmayan işler', () => {
       await insert('attendance_records', { branch_id: k.A.branchId, membership_id: ece.membershipId, clock_in_at: at(day, 10), clock_out_at: at(day, 15) });
       await insert('attendance_records', { branch_id: k.A.branchId, membership_id: veli.membershipId, clock_in_at: at(day, 11), clock_out_at: at(day, 15) });
     }
+    // Ali birkaç gün giriş yapmış olsa da kaydı olmayan günlerde planı sayılır.
+    for (const n of [3, 4]) await insert('attendance_records', { branch_id: k.A.branchId, membership_id: ali.membershipId, clock_in_at: at(addDays(today, -n), 8), clock_out_at: at(addDays(today, -n), 16) });
     const opener = async () => (await get().expect(200)).body.items.find((i: any) => i.kind === 'OPEN');
     expect(await opener()).toMatchObject({ person: { name: 'Ali Bir' }, leave: { covered: true } });
     // Ali bölünmüş vardiya çalışır (08-16 ve 18-23): olağan açılışı yine 08.00'dir, öğlen gelen yedek sayılmaz.
@@ -96,5 +98,23 @@ describe('yedeği olmayan işler', () => {
     expect((await get(k.A, k.sube2).expect(200)).body.items).toEqual([]);
     await k.db.query(`UPDATE memberships SET status = 'DISABLED' WHERE id = $1`, [ali.membershipId]);
     expect((await get().expect(200)).body.items).toEqual([]);
+  });
+
+  it('planda yazmayan müdür girişlerinden bulunur; onun yedeği vardiyayla aranır', async () => {
+    const user = (await k.db.query('SELECT user_id FROM memberships WHERE id = $1', [can.membershipId])).rows[0].user_id;
+    await k.db.query(`DELETE FROM attendance_records WHERE branch_id = $1`, [k.A.branchId]);
+    await k.db.query(`DELETE FROM shifts WHERE branch_id = $1`, [k.A.branchId]);
+    const ela = await k.davet('Personel', 'Ela Beş', [{ branchId: k.A.branchId }]);
+    for (let n = 1; n <= 20; n++) {
+      const day = addDays(today, -n);
+      // Can 08.30'da açar, 23.20'de kapatır, plana yazılmaz. Ela ve Veli plandadır ama giriş yapmaz; Veli izinliyken plandaki 07.00'si sayılmaz.
+      await insert('attendance_records', { branch_id: k.A.branchId, membership_id: can.membershipId, clock_in_at: at(day, 8, 30), clock_out_at: at(day, 23, 20) });
+      await insert('shifts', { branch_id: k.A.branchId, membership_id: ela.membershipId, starts_at: at(day, 10), ends_at: at(day, 18), created_by_id: user });
+      await insert('shifts', { branch_id: k.A.branchId, membership_id: veli.membershipId, starts_at: at(day, n <= 6 ? 7 : 12), ends_at: at(day, 20), created_by_id: user });
+    }
+    await insert('leave_requests', { membership_id: veli.membershipId, type: 'ANNUAL', start_date: addDays(today, -6), end_date: addDays(today, -1), status: 'APPROVED' });
+    await insert('leave_requests', { membership_id: can.membershipId, type: 'ANNUAL', start_date: addDays(today, 7), end_date: addDays(today, 7), status: 'APPROVED' });
+    await insert('shifts', { branch_id: k.A.branchId, membership_id: ela.membershipId, starts_at: at(addDays(today, 7), 15), ends_at: at(addDays(today, 7), 23), created_by_id: user });
+    expect((await get().expect(200)).body.items.map((i: any) => [i.kind, i.person.name, i.days, i.personDays, i.leave.covered]).sort()).toEqual([['CLOSE', 'Can Üç', 20, 20, true], ['OPEN', 'Can Üç', 20, 20, false]]);
   });
 });
