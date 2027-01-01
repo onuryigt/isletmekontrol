@@ -19,7 +19,7 @@ import { evaluateShift } from '../reports/punctuality';
 import { dayIn } from '../workforce/dates';
 import { addDays } from '../workforce/leave-terms';
 import { activeBranches, coversPerson, WorkBranch } from '../workforce/workplace';
-import { PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights } from './person';
+import { DEFAULT_TZ, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights } from './person';
 import { NO_DATE_DAYS, PROBATION_NOTICE_DAYS, starterDate } from './starters';
 import { dayDate, isoDay } from './validators';
 
@@ -84,24 +84,27 @@ export class StartersService {
     const shiftBranches = seen('ATTENDANCE_VIEW');
     const taskBranches = seen('TASK_VIEW');
     const member = { membershipId: { in: ids } };
-    const [shifts, records, leaves, tasks, notes, rehired, clocked] = await Promise.all([
+    const [shifts, records, leaves, tasks, notes, rehired, clocked, started] = await Promise.all([
       tx.shift.findMany({ where: { ...member, branchId: { in: shiftBranches }, startsAt: { gte: first, lte: now } }, select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true } }),
-      tx.attendanceRecord.findMany({ where: { ...member, clockInAt: { gte: first } }, select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true } }),
+      tx.attendanceRecord.findMany({ where: { ...member, clockInAt: { gte: first } }, select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true } }),
       tx.leaveRequest.findMany({ where: { ...member, status: 'APPROVED', endDate: { gte: first } }, select: { membershipId: true, startDate: true, endDate: true } }),
       tx.task.findMany({
         where: { assigneeId: { in: ids }, branchId: { in: taskBranches }, dueAt: { gte: first, lte: now }, NOT: { status: 'OPEN', submittedAt: { not: null } } },
         select: { assigneeId: true, dueAt: true, status: true, completedAt: true },
       }),
       tx.memberRecord.findMany({ where: { ...member, occurredOn: { gte: first }, kind: { in: ['WARNING', 'REPRIMAND', 'COMMENDATION'] } }, select: { membershipId: true, kind: true, occurredOn: true } }),
-      tx.auditLog.findMany({ where: { action: 'member.rehired', entityId: { in: ids } }, select: { entityId: true }, distinct: ['entityId'] }),
+      tx.auditLog.findMany({ where: { action: 'member.rehired', entityId: { in: ids } }, select: { entityId: true, meta: true } }),
       // Şubede o günlerde kimse giriş yapmadıysa giriş çıkış kullanılmıyordur: vardiyaya "gelmedi" denmez.
       tx.$queryRaw<{ branch: string; day: string }[]>(Prisma.sql`
         SELECT DISTINCT r.branch_id::text AS branch, to_char((r.clock_in_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(NULLIF(b.timezone, ''), z.timezone), 'YYYY-MM-DD') AS day
         FROM attendance_records r JOIN branches b ON b.id = r.branch_id JOIN businesses z ON z.id = b.business_id
         WHERE r.branch_id = ANY(${shiftBranches}::uuid[]) AND r.clock_in_at >= ${first}`),
+      tx.attendanceRecord.groupBy({ by: ['branchId'], where: { branchId: { in: shiftBranches } }, _min: { clockInAt: true } }),
     ]);
+    const zone = new Map(branches.map((b) => [b.id, b.timezone]));
     const clockedOn = new Set(clocked.map((c) => `${c.branch}|${c.day}`));
-    const usesClock = (branchId: string, day: string) => Array.from({ length: 2 * CLOCK_NEAR_DAYS + 1 }, (_, i) => addDays(day, i - CLOCK_NEAR_DAYS)).some((d) => clockedOn.has(`${branchId}|${d}`));
+    const clockSince = new Map(started.map((s) => [s.branchId, dayIn(s._min.clockInAt!, zone.get(s.branchId)!)]));
+    const usesClock = (branchId: string, day: string) => (clockSince.get(branchId) ?? '9999') <= day && Array.from({ length: 2 * CLOCK_NEAR_DAYS + 1 }, (_, i) => addDays(day, i - CLOCK_NEAR_DAYS)).some((d) => clockedOn.has(`${branchId}|${d}`));
     const byPerson = <T extends { membershipId: string }>(list: T[]) => {
       const out = new Map<string, T[]>();
       for (const x of list) out.get(x.membershipId)?.push(x) ?? out.set(x.membershipId, [x]);
@@ -110,13 +113,14 @@ export class StartersService {
     const shiftsOf = byPerson(shifts);
     const recordsOf = byPerson(records);
     const leavesOf = byPerson(leaves);
-    const zone = new Map(branches.map((b) => [b.id, b.timezone]));
     return new Map(
       people.map((c) => {
         const id = c.member.id;
         const hired = isoDay(c.member.hiredOn!);
         const own = recordsOf.get(id) ?? [];
         const away = (leavesOf.get(id) ?? []).map((l) => ({ from: isoDay(l.startDate), to: isoDay(l.endDate) }));
+        // Kendisi hiç giriş yapmamış kişi (aşçı) giriş çıkışı kullanmıyordur.
+        const clocks = own.some((r) => dayIn(r.clockInAt, zone.get(r.branchId) ?? DEFAULT_TZ) >= hired);
         let unclocked = 0;
         const shown = (permission: string) => coversPerson(access, permission, c.wp);
         const came = { shifts: 0, late: 0, absent: 0 };
@@ -126,7 +130,7 @@ export class StartersService {
           const onLeave = away.some((l) => l.from <= day && l.to >= day);
           const { outcome } = evaluateShift(s, own, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave });
           if (outcome === 'ON_LEAVE' || outcome === 'PENDING') continue;
-          if (outcome === 'ABSENT' && !usesClock(s.branchId, day)) {
+          if (outcome === 'ABSENT' && !(clocks && usesClock(s.branchId, day))) {
             unclocked += 1;
             continue;
           }
@@ -143,8 +147,8 @@ export class StartersService {
             tasks: shown('TASK_VIEW') ? { due: due.length, onTime: due.filter((x) => x.status === 'DONE' && x.completedAt && x.completedAt <= x.dueAt!).length } : null,
             warnings: count('WARNING', 'REPRIMAND'),
             commendations: count('COMMENDATION'),
-            /** Ayrılıp yeniden alınmış: deneme süresi yeniden başlamayabilir, eski çalışması yıl hesabına eklenebilir. */
-            rehired: rehired.some((r) => r.entityId === id),
+            /** Ayrılıp sonra yeniden alınmış (yanlış girilen ayrılışın geri alınması değil): deneme süresi yeniden başlamayabilir, eski çalışması yıl hesabına eklenebilir. */
+            rehired: rehired.some((r) => r.entityId === id && String((r.meta as { previousLeftOn?: string } | null)?.previousLeftOn ?? '') < hired),
           },
         ] as const;
       }),

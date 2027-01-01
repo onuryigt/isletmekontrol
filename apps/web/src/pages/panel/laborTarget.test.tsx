@@ -73,6 +73,9 @@ describe('vardiya planında personel maliyeti hedefi', () => {
     expect(await screen.findByText(/1 kişinin ücreti girilmemiş; plan %35 görünüyor ama gerçek maliyet daha yüksek/)).toBeInTheDocument();
     expect(screen.queryByText(/hedefinin içinde/)).toBeNull();
     unpriced.unmount();
+    const none = open(summary({ missingRates: [{ membershipId: 'm', personName: 'X' }], days: summary().days.map((d) => ({ ...d, plannedCost: 0 })) }));
+    expect(await screen.findByText(/Planlanan kimsenin ücreti girilmediği için/)).toBeInTheDocument();
+    none.unmount();
     for (const s of [summary({ costVisible: false, laborTargetPct: null }), summary({ laborTargetPct: undefined })]) {
       const { unmount } = open(s);
       await screen.findByText('Planlı saat');

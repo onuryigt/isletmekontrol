@@ -31,8 +31,8 @@ describe('işten ayrılma', () => {
   });
   afterAll(() => k.kapat());
 
-  it('personeli yeni girilmiş hesapta önceki yıl yazılmaz', async () => {
-    expect(await report(k.A)).toMatchObject({ months: 12, left: 3, previous: null });
+  it('hesap eski olsa da personeli yeni girildiyse dönem o günden başlar', async () => {
+    expect(await report(k.A)).toMatchObject({ from: today, months: 1, rate: null, previous: null });
     await k.db.query('UPDATE memberships SET created_at = $2::date WHERE account_id = $1', [k.A.accountId, addDays(today, -800)]);
   });
 

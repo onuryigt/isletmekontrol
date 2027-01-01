@@ -88,6 +88,8 @@ export function LaborTarget({ summary }: { summary: ShiftWeekSummary }) {
               ? t('{n} kişinin ücreti girilmemiş; plan {oran} görünüyor ama gerçek maliyet daha yüksek. Hedef en çok {hedef}.', { n: summary.missingRates.length, oran: fmtPct(w.ratio), hedef: fmtPct(w.target) })
               : w
               ? t('Plan personel maliyeti hedefinin içinde: hedef en çok {hedef}, plan {oran}.', { hedef: fmtPct(w.target), oran: fmtPct(w.ratio) })
+              : summary.laborTargetPct && summary.missingRates.length > 0 && summary.days.every((d) => !d.plannedCost)
+                ? t('Planlanan kimsenin ücreti girilmediği için bu hafta hedefle kıyaslanamıyor. Hedef en çok {hedef}.', { hedef: fmtPct(summary.laborTargetPct) })
               : summary.laborTargetPct
                 ? t('Personel maliyeti hedefi en çok {hedef}. Plan ya da geçmiş satış olmadığı için bu hafta kıyaslanamıyor.', { hedef: fmtPct(summary.laborTargetPct) })
                 : t('Personel maliyetinin cironun en çok yüzde kaçı olacağını yazın, aşan haftayı burada görün.')}

@@ -54,11 +54,10 @@ export function turnoverOf(people: TurnoverPerson[], from: string, to: string) {
 }
 
 /**
- * Son bir yıl ve ondan önceki yıl. Hesap daha yeniyse dönem ilk kişinin
- * eklendiği günden başlar; önceki yıl ancak personel
- * kaydı (`staffSince`) o yılın tamamını kapsıyorsa verilir.
+ * Son bir yıl ve ondan önceki yıl. Kayıt daha yeniyse dönem hesap sahibi
+ * dışındaki ilk kişinin eklendiği günden başlar; önceki yıl ancak tamamı kayıtlıysa verilir.
  */
-export function turnoverReport(people: TurnoverPerson[], firstDay: string | null, today: string, staffSince = firstDay) {
+export function turnoverReport(people: TurnoverPerson[], firstDay: string | null, today: string) {
   const yearAgo = addDays(today, 1 - WINDOW_DAYS);
   const from = firstDay && firstDay > yearAgo ? firstDay : yearAgo;
   const beforeFrom = addDays(yearAgo, -WINDOW_DAYS);
@@ -67,6 +66,6 @@ export function turnoverReport(people: TurnoverPerson[], firstDay: string | null
     to: today,
     months: Math.max(1, Math.min(12, Math.round((daysBetween(from, today) + 1) / (WINDOW_DAYS / 12)))),
     ...turnoverOf(people, from, today),
-    previous: staffSince && staffSince <= beforeFrom ? (({ left, rate }) => ({ left, rate }))(turnoverOf(people, beforeFrom, addDays(yearAgo, -1))) : null,
+    previous: firstDay && firstDay <= beforeFrom ? (({ left, rate }) => ({ left, rate }))(turnoverOf(people, beforeFrom, addDays(yearAgo, -1))) : null,
   };
 }

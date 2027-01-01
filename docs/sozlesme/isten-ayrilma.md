@@ -5,7 +5,7 @@ yetkilinin özlük dosyasını gördüğü kişileri sayar. Kişi adı dönmez, 
 
 | Alan | Anlamı |
 |---|---|
-| `from`, `to`, `months` | Dönem: bugün dahil son 365 gün. Hesap daha yeniyse ilk kişinin eklendiği günden başlar |
+| `from`, `to`, `months` | Dönem: bugün dahil son 365 gün. Kayıt daha yeniyse hesap sahibi dışındaki ilk kişinin eklendiği günden başlar |
 | `left`, `hired` | Dönemde ayrılan ve işe giren kişi |
 | `average` | Döneme eşit aralıkla yayılmış 13 günde çalışan kişi sayısının ortalaması |
 | `rate` | `left` / `average`, yüzde. Ortalama 5 kişiden ya da dönem 180 günden azsa null: bir kişi bile oranı çok oynatır |

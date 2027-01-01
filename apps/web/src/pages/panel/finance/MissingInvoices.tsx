@@ -35,6 +35,7 @@ interface RowProps {
 }
 
 function Row({ m, branch, busy, onEnter, onDecide }: RowProps) {
+  const small = m.smallExpenses ?? (m.smallExpense ? [m.smallExpense] : []);
   return (
     <Stack component="li" sx={{ py: 1, borderTop: 1, borderColor: 'divider' }}>
       <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" sx={{ columnGap: 1 }}>
@@ -49,9 +50,10 @@ function Row({ m, branch, busy, onEnter, onDecide }: RowProps) {
         {m.missed > 1 ? t('{gun} gününden beri {n} fatura eksik.', { gun: fmtDate(m.expectedDay), n: m.missed }) : t('{gun} civarında bekleniyordu.', { gun: fmtDate(m.expectedDay) })}
         {m.deliveries > 0 && ` ${t('Son faturadan sonra {n} gün mal geldi.', { n: m.deliveries })}`}
       </Typography>
-      {(m.smallExpenses ?? (m.smallExpense ? [m.smallExpense] : [])).map((e) => (
+      {small.slice(0, FIRST).map((e) => (
         <Typography key={`${e.day}-${e.amount}`} variant="body2">{t('{gun} gününde {tutar} gider yazılmış. Bu dönemin faturası oysa yeniden girmeyin.', { gun: fmtDate(e.day), tutar: fmtMoney(e.amount) })}</Typography>
       ))}
+      {small.length > FIRST && <Typography variant="body2" color="text.secondary">{t('ve {n} küçük gider daha yazılmış.', { n: small.length - FIRST })}</Typography>}
       {m.inbox && (
         <Typography variant="body2">{t('{gun} tarihli, {tutar} tutarındaki e-faturası gelen kutusunda aktarılmayı bekliyor.', { gun: fmtDate(m.inbox.day), tutar: fmtMoney(m.inbox.amount, m.inbox.currency) })}{m.inbox.shared && ` ${t('Bu tedarikçi başka şubenize de fatura kesiyor; hangi şubenin olduğuna bakın.')}`}</Typography>
       )}
