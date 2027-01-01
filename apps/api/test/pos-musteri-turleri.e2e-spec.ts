@@ -40,7 +40,9 @@ describe('Müşteri türleri', () => {
     vip = made.id;
     expect(made).toMatchObject({ name: 'Vip', customers: 2 });
     kurumsal = (await type(a, 'Kurumsal')).id;
-    const list = (await a.api.get(TYPES).query({ businessId: a.businessId }).expect(200)).body;
+    // `results` yalnız işletmenin listesindedir: türlerin sonucu oradan sorulur.
+    const { results, ...list } = (await a.api.get(TYPES).query({ businessId: a.businessId }).expect(200)).body;
+    expect(results).toBe(true);
     expect(list.types).toMatchObject([{ id: vip, name: 'Vip', customers: 2 }, { id: kurumsal, customers: 0 }]);
     expect(list.freeTexts).toEqual([{ name: 'Site sakini', customers: 1 }]);
     expect((await a.t.get(a.root + '/customer-types').expect(200)).body).toEqual(list);
