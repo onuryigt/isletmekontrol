@@ -4,7 +4,7 @@
  */
 import { Prisma } from '@prisma/client';
 
-import { localClock } from '../common/clock';
+import { recordedClock, recordedDayShift } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { closedTimes, type OutEvent } from './lost-sales';
 import type { DaySale } from './price-effect';
@@ -45,29 +45,40 @@ export async function branchTickets(tx: Tx, accountId: string, branchIds: string
 
 /** Ürünün bir süre bile satışa kapalı kaldığı günler: az satışı fiyattan değildir. Kalan adet sayacıyla işaretlenen gün de sayılmaz. */
 export async function closedDays(tx: Tx, accountId: string, zoneOf: Map<string, string>, itemIds: string[], from: string, now: Date) {
-  const [events, marks] = await Promise.all([
+  const branchIds = [...zoneOf.keys()];
+  const [events, marks, rules, resets] = await Promise.all([
     tx.$queryRaw<{ item: string; branch: string; at: Date; out: boolean; reason: string | null }[]>(Prisma.sql`
       SELECT a.entity_id AS item, a.meta->>'branchId' AS branch, a.created_at AS at, a.action = 'pos.stock_out' AS out, a.meta->>'reason' AS reason
       FROM audit_logs a
       WHERE a.account_id = ${accountId}::uuid AND a.created_at >= ${from}::timestamp AND a.action IN ('pos.stock_out', 'pos.stock_back')
         AND a.entity_type = 'PosMenuItem' AND a.entity_id = ANY(${itemIds}::text[])
       ORDER BY a.created_at`),
-    tx.posStockOut.findMany({ where: { menuItemId: { in: itemIds }, branchId: { in: [...zoneOf.keys()] } }, select: { menuItemId: true, branchId: true } }),
+    tx.posStockOut.findMany({ where: { menuItemId: { in: itemIds }, branchId: { in: branchIds } }, select: { menuItemId: true, branchId: true, createdAt: true } }),
+    tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, dayCutoffHour: true, salesTarget: { select: { openHour: true, closeHour: true } } } }),
+    // Gün sonu işaretleri topluca kaldırır; eskiden bunu işlem kaydına yazmıyordu (lost-sales.service.ts ile aynı kural).
+    tx.$queryRaw<{ branch: string; at: Date }[]>(Prisma.sql`
+      SELECT z.branch_id::text AS branch, z.created_at AS at FROM pos_day_closes z
+      WHERE z.account_id = ${accountId}::uuid AND z.branch_id = ANY(${branchIds}::uuid[]) AND z.created_at >= ${from}::timestamp
+        AND EXISTS (SELECT 1 FROM pos_drawers d WHERE d.account_id = z.account_id AND d.branch_id = z.branch_id AND d.is_main AND d.reset_stock)`),
   ]);
-  const marked = new Set(marks.map((m) => `${m.menuItemId}:${m.branchId}`));
+  const marked = new Map(marks.map((m) => [`${m.menuItemId}:${m.branchId}`, m.createdAt]));
   const byKey = new Map<string, OutEvent[]>();
-  const localMinute = (at: Date, zone: string) => { const c = localClock(at, zone); return minuteOf(c.day) + c.minute; };
+  // Gece yarısından sonrası önceki iş gününündür; satışın günü de öyle yazılır.
+  const shiftOf = new Map(rules.map((b) => [b.id, recordedDayShift(b.dayCutoffHour, b.salesTarget)]));
+  const localMinute = (at: Date, branch: string) => { const s = shiftOf.get(branch) ?? 0; const c = recordedClock(at, zoneOf.get(branch)!, s); return minuteOf(c.day) + c.minute - s; };
   for (const e of events) {
-    const zone = zoneOf.get(e.branch);
-    if (!zone) continue;
+    if (!zoneOf.has(e.branch)) continue;
     const key = `${e.item}:${e.branch}`;
-    const event = { at: localMinute(e.at, zone), out: e.out, remaining: null, reason: e.reason };
+    const event = { at: localMinute(e.at, e.branch), out: e.out, remaining: null, reason: e.reason };
     byKey.get(key)?.push(event) ?? byKey.set(key, [event]);
   }
   return new Map([...byKey].map(([key, list]) => {
-    const zone = zoneOf.get(key.split(':')[1])!;
+    const branch = key.split(':')[1];
+    const mark = marked.get(key);
+    // Duran işaretten sonraki gün sonu onu kaldırmamıştır: ayar o zaman kapalıydı.
+    const ends = resets.filter((z) => z.branch === branch && (!mark || z.at < mark)).map((z): OutEvent => ({ at: localMinute(z.at, branch), out: false, remaining: null, reason: null, dayEnd: true }));
     const days = new Set<string>();
-    for (const c of closedTimes(list, [], { from: minuteOf(from), now: localMinute(now, zone) }, marked.has(key))) {
+    for (const c of closedTimes([...list, ...ends], [], { from: minuteOf(from), now: localMinute(now, branch) }, !!mark)) {
       for (let at = c.start; at < c.end; at = minuteOf(dayAt(at)) + 1440) days.add(dayAt(at));
     }
     return [key, days];
