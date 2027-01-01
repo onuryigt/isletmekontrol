@@ -16,6 +16,7 @@ Sıra: önce kritik madde, sonra işe yaramayan görevi çok olan, sonra en uzun
 ## Kural
 
 - Yalnız tamamlanmış, arşivde olmayan denetimler sayılır. Uygulanamaz denen ve puansız yanıt diziyi ne uzatır ne keser; geçen yanıt keser.
+- Formdan çıkarılan soru ve arşivdeki form listeye girmez: bir daha sorulmayacağı için düzeldiği görülemez.
 - Aynı soru başka bir formda sorulduysa o denetim de sayılır. `formId` verilirse yalnız o formun denetimlerine bakılır.
 - Kişi yalnız sonucunu görebildiği şubeleri görür; kapalı şube gelmez.
 

@@ -28,6 +28,14 @@ describe('bu kez geç kalan müşteri', () => {
     expect(latePayer([...mixed, inv(31, null)], 1000, TODAY)).not.toBeNull();
   });
 
+  it('kuruş farkı kalan fatura ödenmiş sayılır', () => {
+    const cents = inv(90, null, { total: 100_000, payments: [{ day: plusDays(TODAY, -80), amount: 99_950 }] });
+    expect(latePayer([...habit(), cents], 50, TODAY)).toBeNull();
+    expect(latePayer([...habit().slice(1), cents, inv(40, null, { total: 5_000 })], 5_050, TODAY)).toMatchObject({ settled: 4, count: 1, amount: 5_000 });
+    // Para gelmediyse küçük fatura kapanmış sayılmaz; yine de bunun için aranmaz.
+    expect(latePayer([...habit(), inv(40, null, { total: 90 })], 90, TODAY)).toBeNull();
+  });
+
   it('dörtten az ödenmiş faturayla yorum yapılmaz; tamamı iade edilen fatura sayılmaz', () => {
     expect(latePayer([...habit().slice(1), inv(90, null)], 1000, TODAY)).toBeNull();
     expect(latePayer([...habit().slice(1), inv(100, null, { total: 0 }), inv(90, null)], 1000, TODAY)).toBeNull();

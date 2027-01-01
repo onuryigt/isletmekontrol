@@ -35,6 +35,9 @@ export interface LatePayer {
   amount: number;
 }
 
+/** Kuruş farkı: bu kadar kalanı olan fatura ödenmiştir, müşteri bunun için aranmaz. */
+const ROUNDING = 100;
+
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 /** Faturayı kapatan tahsilatın günü; kapanmadıysa boş. Tahsilat görmeden kapanan (tamamı iade) fatura alışkanlık göstermez. */
@@ -42,7 +45,7 @@ export function settledOn(i: SaleInvoice): string | null {
   let got = 0;
   for (const p of [...i.payments].sort((a, b) => a.day.localeCompare(b.day))) {
     got += p.amount;
-    if (got >= i.total) return p.day;
+    if (got > 0 && got >= i.total - ROUNDING) return p.day;
   }
   return null;
 }
@@ -72,7 +75,7 @@ export function latePayer(invoices: SaleInvoice[], receivable: number, today: st
     credit -= used;
     const left = o.left - used;
     const daysOpen = daysBetween(o.inv.day, today);
-    if (left > 0 && !o.inv.excused && daysOpen > limit) late.push({ inv: o.inv, left, daysOpen });
+    if (left > ROUNDING && !o.inv.excused && daysOpen > limit) late.push({ inv: o.inv, left, daysOpen });
   }
   if (!late.length) return null;
   const { inv, daysOpen } = late[0];

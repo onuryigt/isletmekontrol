@@ -126,15 +126,16 @@ export class InspectionReportsService {
           branchId: { in: branches.map((b) => b.id) },
           ...(q.formId ? { formId: q.formId } : {}),
           plannedDay: { gte: new Date(now.getTime() - REPEAT_DAYS * 86_400_000) },
+          form: { archivedAt: null },
         },
-        select: { id: true, branchId: true, formId: true, formName: true, plannedDay: true, completedAt: true },
+        select: { id: true, branchId: true, formId: true, formName: true, plannedDay: true, completedAt: true, form: { select: { questionIds: true } } },
         orderBy: [{ completedAt: 'desc' }, { id: 'asc' }],
         take: REPEAT_LIMIT,
       });
-      // Son denetiminde geçen madde düzelmiştir: geçmişi yalnız son denetimlerde kalan sorular için okunur.
+      // Son denetiminde geçen madde düzelmiştir: geçmişi yalnız son denetimlerde kalan ya da uygulanamaz denen sorular için okunur.
       const latest = new Map<string, string>();
       for (const d of done) if (!latest.has(`${d.branchId}:${d.formId}`)) latest.set(`${d.branchId}:${d.formId}`, d.id);
-      const failing = await tx.inspectionAnswer.findMany({ where: { inspectionId: { in: [...latest.values()] }, passed: false, na: false, questionId: { not: null } }, select: { questionId: true }, distinct: ['questionId'] });
+      const failing = await tx.inspectionAnswer.findMany({ where: { inspectionId: { in: [...latest.values()] }, OR: [{ passed: false }, { na: true }], questionId: { not: null } }, select: { questionId: true }, distinct: ['questionId'] });
       if (!failing.length) return { days: REPEAT_DAYS, items: [] };
       const byId = new Map(done.map((d) => [d.id, d]));
       const answers = await tx.inspectionAnswer.findMany({
@@ -159,6 +160,8 @@ export class InspectionReportsService {
         if (!r) return [];
         const insp = byId.get(r.last.inspectionId)!;
         const last = list.find((a) => a.inspectionId === r.last.inspectionId)!;
+        // Formdan çıkarılan soru bir daha sorulmaz; düzeldiği hiç görülemeyeceği için listede kalmasın.
+        if (!insp.form.questionIds.includes(last.questionId!)) return [];
         const next = planned.find((p) => p.branchId === insp.branchId && p.formId === insp.formId);
         return [{ questionId: last.questionId!, text: last.text, sectionName: last.sectionName, critical: last.critical, branchId: insp.branchId, branchName: names.get(insp.branchId)!, formName: insp.formName, nextDay: next ? dayOf(next.plannedDay) : null, ...r }];
       });

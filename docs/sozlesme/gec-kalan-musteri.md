@@ -14,6 +14,7 @@ Yanıt `{ items, total }`; satırda:
 - Fatura, açık kaldığı gün hem ortancadan 7 gün fazlaysa hem de ödemelerin beşte dördünün bittiği günü geçtiyse gecikmiş sayılır.
 - Yalnız onaylı satış faturaları ve onaylı tahsilatlar sayılır. Bağlı onaylı iade faturadan düşülür; tamamı iade edilen fatura alışkanlık göstermez.
 - Faturaya eşlenmeden yazılan tahsilat en eski açık faturadan düşülür, parası gelmiş müşteri aranmaz.
+- En çok 1 liralık kalan kuruş farkıdır: fatura ödenmiş sayılır, müşteri bunun için listeye girmez.
 - Açık itirazdaki ya da etkin ödeme planındaki fatura söylenmez. Arşivdeki müşteri gelmez.
 - Kullanıcı yalnız gördüğü şubelerin faturalarını görür.
 

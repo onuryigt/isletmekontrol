@@ -56,6 +56,20 @@ describe('denetimde düzelmeyen madde', () => {
     expect(await liste(mudur2)).toEqual([]);
   });
 
+  it('son denetimde uygulanamaz denen madde düzelmiş sayılmaz; formdan çıkarılan soru ve arşivlenen form listeden düşer', async () => {
+    const before = await liste(k.A, { branchId: k.A.branchId });
+    expect(before).toHaveLength(1);
+    const id = await denetim(1, true, true);
+    await k.db.query(`UPDATE inspection_answers SET na = true, passed = NULL WHERE inspection_id = $1 AND question_id = $2`, [id, before[0].questionId]);
+    expect(await liste(k.A, { branchId: k.A.branchId })).toEqual([expect.objectContaining({ questionId: before[0].questionId, streak: 2 })]);
+    const ids = (await k.db.query('SELECT question_ids FROM inspection_forms WHERE id = $1', [formId])).rows[0].question_ids;
+    await k.db.query('UPDATE inspection_forms SET question_ids = array_remove(question_ids, $2::uuid) WHERE id = $1', [formId, before[0].questionId]);
+    expect(await liste(k.A, { branchId: k.A.branchId })).toEqual([]);
+    await k.db.query('UPDATE inspection_forms SET question_ids = $2::uuid[], archived_at = now() WHERE id = $1', [formId, ids]);
+    expect(await liste(k.A, { branchId: k.A.branchId })).toEqual([]);
+    await k.db.query('UPDATE inspection_forms SET archived_at = NULL WHERE id = $1', [formId]);
+  });
+
   it('personel giremez, komşu hesap göremez', async () => {
     await k.api(personel).get('/inspections/repeat-fails').expect(403);
     expect(await k.api(k.B, k.B).get('/inspections/repeat-fails').then((r) => r.body.items ?? [])).toEqual([]);
