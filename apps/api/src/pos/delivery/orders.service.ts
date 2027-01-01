@@ -256,7 +256,7 @@ export class OrdersService {
     if (!main || rows.length !== ids.length + 1) throw missing();
     const wanted = dto.action === 'call' ? 'READY' : 'CALLED';
     const changed = rows.filter(d => d.status !== wanted || d.courier !== 'OWN' || !cfg.branch.assign || (dto.action === 'handover' && d.shiftId !== main.shiftId) || d.externalOrders.some(row => wasCancelled(row.raw)));
-    if (changed.length) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_TOGETHER_CHANGED', message: tmsg('Seçilen paketlerden #{n} artık birlikte gönderilemez. Güncel listeden yeniden seçin.', { n: changed[0].ticket.number }), numbers: changed.map(d => d.ticket.number) });
+    if (changed.length) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_TOGETHER_CHANGED', message: tmsg('#{n} artık birlikte gönderilemez. Hiçbir paket değişmedi. Güncel listeden yeniden seçin.', { n: changed[0].ticket.number }), numbers: changed.map(d => d.ticket.number) });
     const { together: _, ...one } = dto;
     if (dto.action === 'call') Object.assign(one, { shiftId: await this.assignCourier(tx, ctx, cfg, dto, rows.length), auto: undefined });
     const result = await this.act(tx, ctx, id, one, approver);

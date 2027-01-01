@@ -14,7 +14,7 @@ function open(together: Together | null | undefined, status = 'READY', nextActio
   const post = vi.fn().mockResolvedValue({});
   const get = vi.fn().mockImplementation(async (path: string) => path === '/inbox' ? { calls: [], requests: [], tables: [] } : board());
   render(<DeliveryScreen api={{ delivery: { get, post, menu: vi.fn().mockResolvedValue({ items: [], optionGroups: [] }) } } as unknown as PosApi} onFatal={() => false} onLock={vi.fn()} membershipId="m" courier={false} />);
-  return { post, change: (value: Together | null) => { order = { ...order, together: value }; } };
+  return { post, change: (value: Together | null, more: object = {}) => { order = { ...order, together: value, ...more }; } };
 }
 const start = async () => fireEvent.click(await screen.findByText(/Acil · 11 dk/));
 const sent = (post: ReturnType<typeof vi.fn>) => post.mock.calls.filter(([path]) => path === '/orders/d').map(([, body]) => body);
@@ -70,4 +70,17 @@ it('öneri yoksa ya da eski sunucuda bölüm görünmez', async () => {
   open(undefined);
   await start();
   expect(screen.queryByText(/Aynı mahalleye|Aynı bölgeye|Bu kuryedeki/)).toBeNull();
+});
+
+it('açık siparişi öteki kasa ilerlettiyse ret nedeni yeni adımda da görünür, sonraki işlemde kalkar', async () => {
+  const { post, change } = open(near);
+  await start();
+  fireEvent.click(screen.getByRole('button', { name: /^Ece ·/ }));
+  fireEvent.click(screen.getByRole('button', { name: '#43' }));
+  post.mockImplementationOnce(async () => { change(null, { status: 'CALLED', shiftId: 's1', nextActions: ['handover', 'cancel'] }); throw new ApiError(409, '#42 artık birlikte gönderilemez.', 'DELIVERY_TOGETHER_CHANGED'); });
+  fireEvent.click(screen.getByRole('button', { name: 'Kurye çağır · Ece · 2 paket' }));
+  const handover = await screen.findByRole('button', { name: 'Kuryeye teslim et' });
+  expect(screen.getByRole('alert')).toHaveTextContent('#42 artık birlikte gönderilemez.');
+  fireEvent.click(handover);
+  await waitFor(() => expect(screen.queryByText('#42 artık birlikte gönderilemez.')).toBeNull());
 });

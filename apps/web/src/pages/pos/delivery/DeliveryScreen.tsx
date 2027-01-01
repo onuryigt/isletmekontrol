@@ -315,7 +315,7 @@ function useDeliveries(client: PosApi['delivery'], membershipId: string, termina
   };
 }
 
-function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { readLatest(): Promise<Board | undefined>; deliveries: ReturnType<typeof useDeliveries>; o: Order; b: Board; refresh: () => Promise<void> } & Props) {
+function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest, refused, onRefused }: { refused?: string; onRefused(text: string): void; readLatest(): Promise<Board | undefined>; deliveries: ReturnType<typeof useDeliveries>; o: Order; b: Board; refresh: () => Promise<void> } & Props) {
   const { t: tr } = useLanguage();
   const t = useSharedText();
   const [minutes, setMinutes] = useState('');
@@ -400,7 +400,7 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
       return;
     }
     setConfirm('');
-    setBusy(true); setError('');
+    setBusy(true); setError(''); onRefused('');
     if (action === 'deliver') deliveries.start(o);
     try {
       await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' ? selectedShift?.id : undefined, ...(action === 'call' && automatic ? { auto: true } : {}), ...(extra.length && (action === 'call' || action === 'handover') ? { together: extra } : {}), approval: pin });
@@ -431,7 +431,8 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
       }
       if (errorCode(e) === 'DELIVERY_TOGETHER_CHANGED') {
         setPicked([]);
-        setError(errorText(e));
+        // Siparişi öteki kasa ilerlettiyse bu bölüm yeniden kurulur; neden, sipariş açık kaldıkça görünür.
+        onRefused(errorText(e));
         await refresh();
         return;
       }
@@ -481,7 +482,7 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     <div className="row">{allowed.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && assigning && !selectedShift && !automatic)} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
       {a === 'call' ? (selectedShift ? callLabel + ' · ' + selectedShift.name : automatic ? callLabel + ' · ' + tr('Otomatik', 'Automatic') : callLabel) + packages : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? tr('Yola çıkar', 'Send out') : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? tr("Getir'e teslim ettim", 'Handed to Getir') : t(actions[a]) + (a === 'handover' ? packages : '')}
     </button>)}</div>
-    {error && <p role="alert">{error}</p>}
+    {(error || refused) && <p role="alert">{error || refused}</p>}
     {!!confirm && <Dialog open onClose={() => setConfirm('')} aria-label={tr('Yerel kaydı kapat', 'Close local record')}>
       <DialogTitle>#{o.number} · {t(actions[confirm])}</DialogTitle>
       <DialogContent>
@@ -591,11 +592,14 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, te
     try { await api.delivery.post(path, body); await refresh(); }
     catch (e) { if (!onFatal(e)) setError(errorText(e)); }
   }
+  const [refused, setRefused] = useState<{ id: string; text: string }>();
+  useEffect(() => { setRefused(current => current && current.id !== order?.id && !courier ? undefined : current); }, [order?.id, courier]);
   const mine = b?.couriers.find(c => c.membershipId === membershipId && !c.closedAt);
   const detail = (o: Order) => <article className="card stack" key={o.id + o.status + (o.remoteCancelled ? ':iptal:' + o.nextActions.join(',') : '')}>
     <Detail o={o} b={b!} />
     {/* Eski adisyonun teslimat tekrarını ve bekleyen onayını taşıma. */}
-    <Decision readLatest={readLatest} deliveries={deliveries} key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
+    <Decision readLatest={readLatest} deliveries={deliveries} key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh}
+      refused={refused?.id === o.id ? refused.text : undefined} onRefused={text => setRefused(text ? { id: o.id, text } : undefined)} />
   </article>;
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">

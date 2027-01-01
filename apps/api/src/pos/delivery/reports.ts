@@ -35,7 +35,7 @@ import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
 import { placeName, together, type TogetherOrder } from './together';
-import { zonesOn } from './zones';
+import { matchZone, zonesOn } from './zones';
 import { courierWait, deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
 
 function compatible(c: Connection) {
@@ -73,17 +73,20 @@ type TogetherSource = Pick<TogetherOrder, 'id' | 'status' | 'courier' | 'shiftId
 async function togetherOf(tx: Tx, branchId: string, all: Waiting[], shifts: { id: string; full: boolean }[], now: Date) {
   const open = all.filter(d => d.courier === 'OWN' && ['ACCEPTED', 'READY', 'CALLED'].includes(d.status));
   if (open.length < 2) return null;
-  const ids = (key: 'addressId' | 'zoneId') => [...new Set(open.flatMap(d => d[key] ?? []))];
-  const places = await tx.posAddress.findMany({ where: { branchId, id: { in: ids('addressId') } }, select: { id: true, neighborhood: true, address: true } });
-  // Mahallesiz bölge "öteki bütün adresler" demektir; aynı yönü göstermez.
-  const zones = await tx.posDeliveryZone.findMany({ where: { branchId, id: { in: ids('zoneId') }, NOT: { neighborhoods: { isEmpty: true } } }, select: { id: true } });
+  const ids = [...new Set(open.flatMap(d => d.addressId ?? []))];
+  const places = await tx.posAddress.findMany({ where: { branchId, id: { in: ids } }, select: { id: true, neighborhood: true, address: true } });
+  const zones = await tx.posDeliveryZone.findMany({ where: { branchId, active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
   return together(open.map(d => {
     const address = places.find(a => a.id === d.addressId);
+    const listed = address && matchZone(zones, address);
     return {
       id: d.id, number: d.ticket.number, status: d.status, courier: d.courier, shiftId: d.shiftId, stopped: d.stopped, scheduled: d.scheduled, createdAt: d.createdAt,
       // Müşterinin seçtiği saat teslim saatidir; mutfağın bitireceği anı yalnız onaydaki süre söyler.
       readyAt: deliveryTimeSource(d) === 'ESTIMATED' ? d.promisedAt : null,
-      place: address ? placeName(address) : null, zone: zones.some(z => z.id === d.zoneId) ? d.zoneName : null,
+      // İşletmenin mahalle listesinde bulunan ad geçer: yazımı farklı adresler de aynı mahallede buluşur.
+      place: listed?.zone && listed.neighborhood ? listed.neighborhood : address ? placeName(address) : null,
+      // Mahallesiz bölge "öteki bütün adresler" demektir; aynı yönü göstermez.
+      zoneId: d.zoneId, zone: zones.some(z => z.id === d.zoneId && z.neighborhoods.length) ? d.zoneName : null,
     };
   }), shifts, now);
 }

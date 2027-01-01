@@ -8,6 +8,8 @@ import { PRICE_SOURCES, type PriceSource } from '../qr/price-source';
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
 /** Kasada ve panelde seçilebilen hazırlama süreleri (dakika). */
 export const PREP_MINUTES = [10, 15, 20, 30];
+/** Tek adımda aynı kuryeye verilebilen ya da yola çıkarılabilen paket; öneri listesi de burada kesilir. */
+export const MAX_TOGETHER = 30;
 export const CARRIERS = ['HESAP_KURYE', 'MAXIJETT'];
 export const PROVIDERS = [...PLATFORMS, ...CARRIERS];
 export const CHANNELS = ['DINE_IN', 'DELIVERY', 'TAKEAWAY', 'QR_ORDER', ...PLATFORMS];
@@ -45,7 +47,7 @@ export class ActionDto {
   /** `call`: vardiya seçilmediyse en az paketi olan, sınırı dolmamış açık kuryeye atanır. */
   @IsOptional() @IsBoolean() auto?: boolean;
   /** `call` ve `handover`: aynı kuryeye verilecek ya da onunla yola çıkacak öteki paketler. */
-  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) together?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_TOGETHER) @IsUUID(undefined, { each: true }) together?: string[];
   @IsOptional() @IsString() @Length(1, 200) reason?: string;
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }

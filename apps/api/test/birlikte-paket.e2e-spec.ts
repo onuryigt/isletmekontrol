@@ -1,5 +1,6 @@
 /** Aynı mahalleye giden paketler önerilir, tek adımda aynı kuryeye verilir ve birlikte yola çıkar. */
 import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { createTestApp } from './helpers';
 import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 
@@ -72,5 +73,17 @@ describe('birlikte gidecek paketler', () => {
     const lost = both[0].status === 409 ? x : z;
     expect(await of(lost)).toMatchObject({ status: 'READY', shiftId: null });
     expect(await of(y)).toMatchObject({ status: 'CALLED', shiftId: shift });
+
+    // On bir paket sınırın içinde, otuz bir dışında.
+    const ids = (n: number) => Array.from({ length: n }, () => randomUUID());
+    await a.act(lost, 'call', { shiftId: shift, together: ids(11) }, 404);
+    await a.act(lost, 'call', { shiftId: shift, together: ids(31) }, 400);
+
+    // İşletmenin mahalle listesindeki ad, farklı yazılmış iki adresi buluşturur; ilçesi başka olan ayrıdır.
+    await a.save('/zones', { name: 'Yakın', neighborhoods: ['Cumhuriyet (Şişli)', 'Cumhuriyet (Kartal)'], minimum: 0, fee: 0, taxRateBp: 1000 });
+    await a.save('/zones', { name: 'Öteki', everywhere: true, minimum: 0, fee: 0, taxRateBp: 1000 });
+    const s1 = await parcel('Halaskargazi Cad. Cumhuriyet Mah. 5 Şişli'), s2 = await parcel('Abide Sok. 1', { neighborhood: 'Cumhuriyet Mah. (Şişli)' }), kartal = await parcel('Cumhuriyet Mah. 7 Kartal');
+    expect((await of(s1)).together).toMatchObject({ by: 'PLACE', name: 'Cumhuriyet (Şişli)', orders: [{ id: s2 }] });
+    expect((await of(kartal)).together).toBeNull();
   });
 });

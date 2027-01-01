@@ -685,7 +685,7 @@ const sozluk: Record<string, string> = {
   "Bütün kuryeler paket sınırında. Bir teslimat bitince yeniden deneyin.": "Todos los repartidores han alcanzado su límite de pedidos. Inténtelo de nuevo cuando termine una entrega.",
   "Kurye paket sınırına ulaştı. Başka kurye seçin.": "El repartidor ha alcanzado el límite de pedidos. Seleccione otro repartidor.",
   "Bu adım birden çok pakete uygulanamaz.": "Este paso no se puede aplicar a varios pedidos.",
-  "Seçilen paketlerden #{n} artık birlikte gönderilemez. Güncel listeden yeniden seçin.": "El pedido #{n} ya no se puede enviar junto con los demás. Vuelva a elegir en la lista actualizada.",
+  "#{n} artık birlikte gönderilemez. Hiçbir paket değişmedi. Güncel listeden yeniden seçin.": "El pedido #{n} ya no se puede enviar junto con los demás. No se cambió ningún pedido. Vuelva a elegir en la lista actualizada.",
   "{n} paket kuryenin sınırını aşıyor. Daha az paket ya da başka kurye seçin.": "{n} pedidos superan el límite del repartidor. Seleccione menos pedidos u otro repartidor.",
   "Teslimat ücreti": "Gastos de envío",
   "Teslimat ücreti (KDV dahil)": "Gastos de envío (IVA incl.)",

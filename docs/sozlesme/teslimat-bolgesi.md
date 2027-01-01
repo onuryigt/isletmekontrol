@@ -119,14 +119,18 @@ Kasa panosunda (`GET /pos/terminal/delivery`) her siparişte `together` alanı v
 { "by": "PLACE", "name": "Caferağa", "orders": [{ "id": "…", "number": 43 }], "soon": [{ "number": 45, "minutes": 4 }], "couriers": [{ "shiftId": "…", "numbers": [40, 41] }] }
 ```
 
-- Hazır pakette `by: "PLACE"`: aynı mahalle. Mahalle adres kaydındaki alandan, boşsa "… Mah." yazımından okunur. O mahalleye giden yoksa ve iki paketten birinin mahallesi bilinmiyorsa `ZONE`: aynı teslimat bölgesi (bütün adresleri alan bölge sayılmaz).
-- `orders`: kuryeye hazır en çok beş paket. `soon`: on dakika içinde hazır olacaklar, yalnız bilgi. `couriers`: aynı yere paketi olup yola çıkmamış, sınırı dolmamış kuryeler.
+- Hazır pakette `by: "PLACE"`: aynı mahalle. Mahalle önce açık bölgelerin mahalle listesinde aranır; yoksa adres kaydındaki alandan, o da boşsa "… Mah." yazımından okunur. İlçesi ya da teslimat bölgesi farklı yazılmış aynı adlı mahalleler ayrıdır. O mahalleye giden yoksa ve iki paketten birinin mahallesi bilinmiyorsa `ZONE`: aynı teslimat bölgesi (bütün adresleri alan bölge sayılmaz).
+- `orders`: kuryeye hazır en çok 30 paket. `soon`: on dakika içinde hazır olacak en çok beş paket, yalnız bilgi; söylenen süresi beş dakikadan çok geçmiş paket yazılmaz. `couriers`: aynı yere paketi olup yola çıkmamış, sınırı dolmamış kuryeler.
 - Kuryeye verilmiş pakette `by: "COURIER"`: aynı kuryedeki, yola çıkmamış öteki paketler.
 
-`POST /pos/terminal/delivery/orders/:id` gövdesine `together: ["sipariş"]` (en çok 10) eklendi; yalnız `call` ve `handover` adımında geçer, ötekinde `400`. Paketlerin hepsi birlikte yazılır, biri olmazsa hiçbiri değişmez:
+`POST /pos/terminal/delivery/orders/:id` gövdesine `together: ["sipariş"]` (en çok 30) eklendi; yalnız `call` ve `handover` adımında geçer, ötekinde `400`. Paketlerin hepsi birlikte yazılır, biri olmazsa hiçbiri değişmez:
 
 - `409 DELIVERY_TOGETHER_CHANGED` + `{ numbers }`: paket artık hazır değil, başkasına verildi ya da platform iptal etti. Panoyu yenileyip yeniden seçtirin.
 - `409 DELIVERY_TOGETHER_LIMIT` + `{ limit }`: seçilenler kuryenin sınırına sığmıyor. `auto` yalnız hepsine yeri olan kuryeyi seçer.
+
+Ekran ret nedenini, açık siparişin adımı değişse de göstermelidir.
+
+Platform siparişinde adım platforma da bildirilir. Birlikte gönderilen paketlerden birinin bildirimi hata verirse bizde hiçbiri değişmez, ama öncekiler platforma bildirilmiş olabilir. Aynı istek yinelenince düzelir.
 
 Öneridir: hiçbir paket kendiliğinden eklenmez, mesafe ve yol hesaplanmaz.
 
