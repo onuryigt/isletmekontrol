@@ -28,10 +28,12 @@ interface Props {
   busy: boolean;
   onPay(method: Method, amount: number, tendered: number, remaining: number, note?: string): Promise<Ticket | null>;
   onClose(summary?: string): void;
+  /** Kesintide başka bir hesapla birlikte ödeme; yoksa seçenek çıkmaz. */
+  onTogether?(): void;
 }
 
 // Yalnız pay sırası geçicidir. Onaylanan her nakit tutarı normal kalıcı ödeme kuyruğuna gider.
-export function OfflineSplit({ cashRoom, ticket, methods, available, busy, shared, lineImage, resolveLine, onPay, onClose }: Props) {
+export function OfflineSplit({ cashRoom, ticket, methods, available, busy, shared, lineImage, resolveLine, onPay, onClose, onTogether }: Props) {
   const { t } = useLanguage();
   const title = useId();
   const [start] = useState(() => ({ id: ticket?.id, ...amountsOf(ticket) }));
@@ -130,9 +132,10 @@ export function OfflineSplit({ cashRoom, ticket, methods, available, busy, share
             {lost && !paid && <Alert severity="info">{t('Hangi ürünün ödendiği bilgisi sıfırlandı; kalan tutar doğru.', 'Which items were paid is no longer known. The remaining amount is correct.')}</Alert>}
             {!shared && <Alert severity="warning">{t('Bu değişiklik öbür kasalarda görünmez. Hesabı bu kasadan alın.', 'Other registers cannot see this change. Take all payments here.')}</Alert>}
             {!parts && <ToggleButtonGroup exclusive fullWidth value={byItem} disabled={busy} aria-label={t('Bölme biçimi', 'Split method')}
-              onChange={(_, v) => { if (v !== null) { setByItem(v); setSelection(NO_SELECTION); setPaid(0); setReceived(0); setLast(null); setError(''); } }}>
+              onChange={(_, v) => { if (v === 'together') return onTogether?.(); if (v !== null) { setByItem(v); setSelection(NO_SELECTION); setPaid(0); setReceived(0); setLast(null); setError(''); } }}>
               <ToggleButton value={false} disabled={left < 2} sx={{ minHeight: 48, textTransform: 'none' }}>{t('Eşit böl', 'Split equally')}</ToggleButton>
               <ToggleButton value sx={{ minHeight: 48, textTransform: 'none' }}>{t('Ürüne göre', 'By item')}</ToggleButton>
+              {onTogether && !paid && <ToggleButton value="together" sx={{ minHeight: 48, textTransform: 'none' }}>{t('Başka hesapla', 'With another bill')}</ToggleButton>}
             </ToggleButtonGroup>}
             {byItem ? <>
               {last && <Alert severity="success" role="status">

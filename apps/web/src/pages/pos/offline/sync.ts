@@ -491,15 +491,17 @@ export class SyncEngine {
    * Kayıtlar istendikleri sırayla yazılır. Açılış geçici numara beklerken art arda
    * dokunulan ürün onun önüne geçerse sunucu adisyonu bulamaz, arkasındaki ödeme de takılır.
    */
-  private add(entry: NewOutboxEntry): Promise<OutboxEntry> {
-    const run = this.addChain.then(async () => this.d.outbox.add(await this.prepare(entry)));
+  private add(entry: NewOutboxEntry, also?: NewOutboxEntry): Promise<OutboxEntry> {
+    const run = this.addChain.then(async () => also
+      ? (await this.d.outbox.addTogether([await this.prepare(entry), await this.prepare(also)]))[0]
+      : this.d.outbox.add(await this.prepare(entry)));
     this.addChain = run.catch(() => undefined);
     return run;
   }
 
   /** Kuyruğa yazar ve (bağlantı varsa) gönderir; sonuç: sunucunun adisyonu ya da "kuyrukta". */
-  async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
-    let stored = await this.add(entry);
+  async submit(entry: NewOutboxEntry, also?: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
+    let stored = await this.add(entry, also);
     // Yazılırken bağlantı koptuysa çevrimdışı işaretlenir.
     if (this.d.isOffline() && !stored.offline) {
       await this.markOffline();

@@ -1279,6 +1279,24 @@ export class HubLink {
     }
   }
 
+  /** Ana kasada birlikte tahsil edilen ikinci adisyonu ayırır. */
+  async holdPayment(draft: NewOutboxEntry) {
+    const server = this.server;
+    if (!server || this.info?.role !== 'hub') return null;
+    const entry = toHubEntry(draft);
+    entry.origin.terminalName = this.info.name ?? 'Ana kasa';
+    this.paying.add(draft.opId);
+    const held = await server.holdPayment(entry).catch(() => null);
+    if (!held) {
+      this.paying.delete(draft.opId);
+      return null;
+    }
+    return {
+      check: () => server === this.server && held.check(),
+      release: () => { held.release(); this.paying.delete(draft.opId); },
+    };
+  }
+
   // İlk kanal okumasına bir tarama süresi tanı. Ulaşılamayan ana kasa,
   // bilinen bekleyen işlem yoksa çevrimiçi kart satışını kilitlememeli.
   get directCard() {

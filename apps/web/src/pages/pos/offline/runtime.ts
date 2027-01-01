@@ -1154,6 +1154,43 @@ export class OfflineRuntime {
     return latest;
   }
 
+  /** Kesintide bu kasadan başka bir adisyonla birlikte nakit alınabilir mi (ikinci kasa önce ana kasaya sorar, orada kapalı). */
+  get canPayTogether(): boolean {
+    return this.offline && this.policy.enabled && this.policy.allowCash && this.db.persistent && this.hub.role !== 'client' && !this.hub.needsPaymentCheck;
+  }
+
+  /**
+   * Birlikte tahsil edilecek adisyonun kalanı; kesin bilinmiyorsa ya da başka bir işi bekliyorsa nedeni.
+   * `version`: masa planında görünen sürüm. Cihazdaki kopya ondan eskiyse tutara güvenilmez.
+   */
+  async togetherDue(id: string, version = 0): Promise<{ remaining: number } | { reason: 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' }> {
+    const entries = this.outbox.forTicket(id);
+    const opened = entries.some(e => e.kind === 'OPEN');
+    if (!opened) {
+      const latest = await this.latestCachedTicket(id, undefined, { requireListed: true });
+      if (!latest || latest.status !== 'OPEN' || latest.version < version) return { reason: 'AMOUNT' };
+      this.engine.noteTicket(latest);
+    }
+    return this.togetherNow(id);
+  }
+
+  /** Aynı denetim, beklemeden: kayıt yazılmadan hemen önce de bakılır. */
+  togetherNow(id: string): { remaining: number } | { reason: 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' } {
+    const entries = this.outbox.forTicket(id);
+    const known = this.engine.knownTicket(id);
+    if (entries.some(e => e.state === 'conflict' || e.hubPrint?.state === 'printing') || this.outbox.closedTickets().has(id) ||
+        known?.pendingTotal || known?.split || known?.payingAt) return { reason: 'PAYMENT' };
+    if (known?.orderType === 'DELIVERY') return { reason: 'PAYMENT' };
+    if (known?.needsGuestCount || known?.requiresPackageMember) return { reason: 'GUESTS' };
+    const view = this.hub.view(id);
+    const t = view?.ticket;
+    if (!view?.open || !t || t.priceIncomplete || t.clockIssue || !t.lines.length || t.lines.some(l => l.incomplete) ||
+        known?.localPriceIssue || !Number.isSafeInteger(t.net) || !Number.isSafeInteger(t.paid)) return { reason: 'AMOUNT' };
+    if (view.lines.some(l => !l.sent)) return { reason: 'KITCHEN' };
+    const remaining = t.net! - t.paid!;
+    return remaining > 0 ? { remaining } : { reason: 'PAYMENT' };
+  }
+
   /** Kesintide adisyonun güncel garsonu: ana kasanın bildirdiği, sonra bu cihazın kuyruğundaki seçim. */
   withWaiter<T extends Ticket>(t: T): T {
     return withPendingWaiter(this.offline && this.hub.role === 'client' ? withHubWaiter(t, this.hub.mirror.get(t.id)) : t, this.outbox.entries());
@@ -1255,14 +1292,16 @@ export class OfflineRuntime {
   }
 
   /** Etkileşimli: çevrimiçiyken sunucunun yanıtını bekler; ağ yoksa "kuyrukta" ile hemen döner. */
-  async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
+  async submit(entry: NewOutboxEntry, also?: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
     if (this.conn.offline) {
       const err = this.policyError();
       if (err) throw err;
     }
     try {
-      const r = await this.engine.submit(entry);
+      const r = await this.engine.submit(entry, also);
       this.afterAdd(r.stored);
+      const second = also && this.outbox.byOp(also.opId);
+      if (second) this.afterAdd(second);
       return r;
     } catch (err) {
       throw this.fullError(err);

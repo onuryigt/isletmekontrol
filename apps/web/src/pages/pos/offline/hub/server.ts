@@ -870,6 +870,30 @@ export class HubServer {
     }
   }
 
+  /**
+   * Birlikte tahsilde ikinci adisyon: öteki kasalar tahsil edemesin diye ayrılır. `check`, ilk adisyonun
+   * kaydı yazılırken (ana kasanın sırası elindeyken) hesabın hâlâ aynı olduğunu söyler.
+   */
+  async holdPayment(entry: HubEntry): Promise<{ check(): boolean; release(): void } | null> {
+    const key = entry.ticketId;
+    const cmd = entry.cmd as unknown as Record<string, unknown>;
+    const mine = () => this.payReservations.get(key)?.localOp === entry.opId;
+    const ok = await this.serial(async () => {
+      if (!this.d.ticket(key)?.open || (await this.reservePay(entry, cmd, this.d.now())).result !== 'accepted') return false;
+      const held = this.payReservations.get(key);
+      if (held) held.localOp = entry.opId;
+      return mine();
+    });
+    if (!ok) return null;
+    return {
+      check: () => {
+        const view = this.d.ticket(key);
+        return mine() && !!view?.open && !payStale(cmd, view, this.otherPaid(entry));
+      },
+      release: () => { if (mine()) this.payReservations.delete(key); },
+    };
+  }
+
   /** §24 ödeme ayırması (yalnız bellek; günlüğe ve kuyruğa yazılmaz). */
   private async reservePay(e: HubEntry, cmd: Record<string, unknown>, now: number): Promise<CommandResponse> {
     const who = e.origin.terminalId;

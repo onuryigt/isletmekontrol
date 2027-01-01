@@ -33,7 +33,7 @@ import { useDs } from '../../design/ds';
 import { notesForMenuItem } from '../../lib/noteScope';
 import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
 import { assistantDestination, PanelMember } from './assistantAccess';
-import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
+import { lockedByOther, canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
 import { OPEN_PAGE_SIZE, readOpenTickets, watchOpenTickets } from './openTickets';
 import { type LiveHub } from './floorHooks';
@@ -665,6 +665,19 @@ export function SaleScreen({
     return known && !known.priceIncomplete && known.tableId === (view.tableId ?? null) &&
       rt.hub.route === 'hub' && !rt.outbox.forTicket(view.id).some(e => e.relay?.relayState !== 'relayed');
   };
+  // Kesintide başka bir hesabın nakdini de bu hesapla birlikte alma.
+  const together = floor && !floor.dayClosed && view?.status === 'OPEN' && !readOnly && view.orderType !== 'DELIVERY' && rt.canPayTogether ? {
+    name: rt.ticketName(view.id),
+    load: async () => {
+      const rows = [...floor.areas.flatMap(a => a.tables.flatMap(table => table.tickets.map(t => ({ t, place: table.name })))), ...floor.quickTickets.map(t => ({ t, place: t.customerName ?? '' }))]
+        .filter(({ t }, i, all) => t.id !== view.id && !t.hidden && all.findIndex(x => x.t.id === t.id) === i);
+      return Promise.all(rows.map(async ({ t, place }) => {
+        const due = t.paymentConflict ? { reason: 'PAYMENT' as const } : t.payingAt || lockedByOther(t.lock, session.staff.membershipId, Date.now()) ? { reason: 'BUSY' as const }
+          : await rt.togetherDue(t.id, t.fromHub ? 0 : t.version);
+        return { ticketId: t.id, version: t.fromHub ? 0 : t.version, name: [place, t.number ? `#${t.number}` : t.tempNumber ? `Ç-${t.tempNumber}` : ''].filter(Boolean).join(' · '), ...due };
+      }));
+    },
+  } : undefined;
   const activeMove = useRef<{ scope: string; check: typeof moveAccess; floor: NonNullable<typeof floor> } | null>(null);
   const moveScope = JSON.stringify([terminal.id, session.staff.membershipId, view?.id, view?.tableId, cfg?.version, off.hub.role, settings.multiTicket]);
   const offlineMove = floor && !floor.dayClosed && view && moveAccess() ? {
@@ -1564,6 +1577,7 @@ export function SaleScreen({
     resolveTicket: id => rt.engine.ticketAlias(id),
     resolveLine: id => rt.engine.alias(id),
     queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, cardCheckPending: rt.hub.needsPaymentCheck || (rt.hub.role === 'client' && !directCard), shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: !directServer && rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
+    ...(together ? { together } : {}),
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,
