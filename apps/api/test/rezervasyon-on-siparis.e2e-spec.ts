@@ -152,4 +152,16 @@ describe('rezervasyonda ön sipariş', () => {
     expect((await pick(ref, [{ menuItemId: k.item, quantity: 1 }])).preorder).toHaveLength(1);
     await web().get(own(ref.slice(0, -3) + 'abc') + '/menu').expect(403);
   });
+
+  it('misafir kartı silinince seçtikleri de silinir', async () => {
+    const r = await ask();
+    await pick(r.ref, [{ menuItemId: k.item, quantity: 1, note: 'Ece için az tuzlu' }]);
+    const { id, version: v } = await row(r.ref);
+    await k.api.post(`${panel()}/${id}/reject`).send({ clientRequestId: randomUUID(), version: v, reason: 'Dolu' }).expect(200);
+    const stored = async () => (await db.query(`SELECT preorder, customer_id FROM pos_reservations WHERE id = $1`, [id])).rows[0];
+    const { customer_id: guest, preorder } = await stored();
+    expect(preorder).not.toBeNull();
+    await k.api.delete(`${panel()}/guests/${guest}`).expect(200);
+    expect((await stored()).preorder).toBeNull();
+  });
 });
