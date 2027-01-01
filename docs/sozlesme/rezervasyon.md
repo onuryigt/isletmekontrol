@@ -179,6 +179,16 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 - Masadaki adisyona yeni misafir oturtulur ya da uygulamadan sipariş bağlanırsa silinmiş kimlik boş sayılır, yeni kişininki yazılır ve kampanyalar yeni kişiye göre yeniden hesaplanır (toplam değişebilir). Ödeme alınmışsa kimlik ve toplam değişmez.
 - Kapanmış adisyonun puanı, numara sonradan başkasına geçse de kazanan üyede kalır: iade ve yeniden açma onun puanını düzeltir, yeni sahibine geçmez. Yeniden açılan adisyonda müşteri yeniden seçilirse ya da numaranın bugünkü sahibi kendi puanıyla öderse adisyon onundur. Yeniden açılan adisyonun sadakat kartı numaranın bugünkü sahibini gösterir; kasiyer müşteriyi yeniden seçmezse ve puanla ödeme olmazsa kazanım yine eski sahibinindir. Kazanımı başka üyede duran kaydın kimliğine silme dokunmaz.
 
+### Son 90 günün sonucu (yalnız panel)
+
+`GET /pos/reservations/:branchId/results` `POS_GUEST_HISTORY` de ister; yoksa `403 GUEST_HISTORY_NOT_ALLOWED`. Gün listesinde `results: true` varsa uç vardır ve kişi okuyabilir.
+
+- `came`, `guests`, `noShow`, `lostGuests`, `cancelled`: rezervasyon ve kişi sayısı. Adisyonu iptal edilen oturma, ret ve bekleyen istek sayılmaz. `unmarked`: bitişi geçtiği hâlde sonucu işaretlenmemiş onaylı kayıt; orana girmez.
+- `worst`: gelmeme oranı genel oranın en az 1,5 katı olan gruplar (en az 10 sonuçlanmış kayıt ve 3 gelmeme, en çok 4 grup). `kind`: `LEAD` (kaç gün önce alındı: `SAME`, `NEAR` 1–2, `WEEK` 3–6, `LONG` 7+), `SOURCE` (`ONLINE`, `STAFF`), `PARTY`, `DAY` (iş günü, 1 pazartesi), `HOUR` (şubenin saati).
+- `queue`: bekleme listesi ayrı sayılır: oturan, oturmadan çıkan, beklemenin ortancası (dakika). Hiç yoksa `null`.
+- `spend`: `SALES_VIEW` yoksa `null`. Kişi sayısı yazılmış ödenmiş masaların iade düşülmüş tutarı ve kişisi; `other*` rezervasyonsuz masalar (bekleme listesinden oturanlar dahil).
+- `calls`: önümüzdeki 7 günde rezervasyonu olan, bu şubede daha önce gelmemiş misafirler, en yakın 30; toplamı `callCount`.
+
 ## 7. Hatalar
 
 | Kod | Durum | Ne yapmalı |

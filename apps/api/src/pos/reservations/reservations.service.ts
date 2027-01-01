@@ -26,6 +26,7 @@ import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type 
 import { requestUrl } from './online-links';
 import { canReview, reviewOf } from './review';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
+import { reservationResults } from './results';
 import { businessDayOf, dayRange, DEFAULT_DURATION, LATE_AFTER, MAX_DURATION, MINUTE, minutesBetween, OCCUPIED_WARNING, plus, startOf } from './time';
 import { usualStay, waitingPlan } from './waiting-plan';
 
@@ -156,7 +157,12 @@ export class ReservationsService {
     const pending = await tx.posReservation.findMany({ where: { branchId: s.branchId, status: 'PENDING', endsAt: { gt: now } }, include: INCLUDE, orderBy, take: 200 });
     const waiting = at === today ? rows.filter((r) => r.status === 'WAITING').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()) : [];
     return { day: at, today, timezone: s.timezone, serverNow: now, items: await this.views(tx, s, rows, now), requests: await this.views(tx, s, pending, now),
-      waiting: at === today ? await this.plan(tx, s, waiting, now) : null };
+      waiting: at === today ? await this.plan(tx, s, waiting, now) : null, ...(s.history ? { results: true } : {}) };
+  }
+
+  async results(tx: Tx, s: Desk, access: Access) {
+    if (!s.history) throw new ForbiddenException({ statusCode: 403, code: 'GUEST_HISTORY_NOT_ALLOWED', message: tmsg('Misafirlerin gelmeme geçmişini görme yetkiniz yok.') });
+    return reservationResults(tx, s, access.coversBranch('SALES_VIEW', { id: s.branchId, businessId: s.businessId }));
   }
 
   /** Bugünün bekleme planı; masası olmayan şubede yoktur. Yalnız okur, masa ayırmaz. */

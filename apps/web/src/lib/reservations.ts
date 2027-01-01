@@ -87,6 +87,8 @@ export interface ReservationDay {
   requests: Reservation[];
   /** Bugünün bekleme planı; başka günde ve masasız şubede null, eski sunucuda yoktur. Masa ayırmaz. */
   waiting?: WaitingPlan | null;
+  /** Son 90 günün sonucu okunabilir (gelmeme geçmişi izni); eski sunucuda yoktur. */
+  results?: true;
 }
 
 export interface WaitingPlan {
@@ -95,6 +97,26 @@ export interface WaitingPlan {
   /** Kapıya şimdi gelen gruplar; 0 hemen, null kestirilemiyor. */
   walkIns: { partySize: number; minutes: number | null }[];
   parties: { id: string; minutes: number | null; tables: { id: string; name: string }[] }[];
+}
+
+export interface ReservationResults {
+  days: number;
+  from: string;
+  to: string;
+  came: number;
+  guests: number;
+  noShow: number;
+  lostGuests: number;
+  cancelled: number;
+  /** Saati geçmiş, geldi mi gelmedi mi işaretlenmemiş. */
+  unmarked: number;
+  /** Genel orandan belirgin çok gelinmeyen gruplar. */
+  worst: { kind: 'LEAD' | 'SOURCE' | 'PARTY' | 'DAY' | 'HOUR'; key: string; total: number; noShow: number }[];
+  queue: { seated: number; left: number; minutes: number | null } | null;
+  /** Satış izni yoksa null. Yalnız kişi sayısı yazılmış adisyonlar. */
+  spend: { amount: number; guests: number; otherAmount: number; otherGuests: number } | null;
+  calls: { id: string; name: string; partySize: number; startsAt: string; guestId: string; phone: string | null; noShows: number; visits: number }[];
+  callCount: number;
 }
 
 export interface SuggestedTable {
@@ -131,6 +153,8 @@ export function useReservationDay(branchId: string, day: string) {
   });
 }
 
+export const useReservationResults = (branchId: string) => useAccountQuery<ReservationResults>('reservation-results', `${base(branchId)}/results`, true, [branchId]);
+
 /** Yazma uçları yalnız okuyan sorulardır (öneri, telefonla arama); gövde yoksa sorulmaz. */
 function useAsk<T>(name: string, path: string, body: object | null) {
   const { api, accountId } = useSession();
@@ -148,7 +172,7 @@ export const useGuestLookup = (branchId: string, phone: string | null) => useAsk
 
 export const useGuest = (branchId: string, id: string) => useAccountQuery<{ guest: Guest; reservations?: Reservation[] }>('reservation-guest', `${base(branchId)}/guests/${id}`, true, [branchId, id]);
 
-const REFRESH = ['reservations', 'reservation-guest', 'reservation-suggest', 'reservation-guest-lookup'];
+const REFRESH = ['reservations', 'reservation-results', 'reservation-guest', 'reservation-suggest', 'reservation-guest-lookup'];
 
 /** Hata da olsa liste yenilenir: başkası değiştirmiş ya da yanıtı kaybolan istek yazılmış olabilir. */
 function useWrite<V, T>(run: (vars: V, api: ReturnType<typeof useSession>['api']) => Promise<T>) {

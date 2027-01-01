@@ -20,6 +20,7 @@ const dict: Record<string, string> = {
   "Seçilen adisyon bu masalarda değil.": "L'addition sélectionnée n'est pas à ces tables.",
   "Misafirin oturacağı masayı seçin.": "Sélectionnez la table où le client sera installé.",
   "Misafir bulunamadı.": "Client introuvable.",
+  "Misafirlerin gelmeme geçmişini görme yetkiniz yok.": "Vous n'êtes pas autorisé à voir l'historique des absences des clients.",
   "Misafir engelleme yetkiniz yok.": "Vous n'êtes pas autorisé à bloquer des clients.",
   "Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.": "Le client a une réservation ou une commande en cours. Clôturez-la d'abord.",
   "Paket adisyonuna rezervasyon bağlanmaz.": "Une réservation ne peut pas être liée à une addition de livraison.",
