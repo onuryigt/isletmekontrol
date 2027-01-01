@@ -1,12 +1,13 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 
 import { PersonnelDocumentsService } from './personnel-documents.service';
+import { StartersService } from './starters.service';
 
 /**
  * Belge bitiş uyarıları (39. aşama). Her çalışmada, bitişine uyarı günü
  * kadar kalmış ya da süresi dolmuş belgeler için yöneticilere ve belgenin
  * sahibine bildirim gider; aynı belge ve bitiş tarihi için ikinci kez
- * gönderilmez.
+ * gönderilmez. Aynı turda deneme süresi bitmek üzere olanlar da bildirilir.
  *
  * `PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES` verilmezse kapalıdır (testler
  * için). Önerilen: 360 (günde dört kez). Birden fazla sunucu varsa yalnızca
@@ -18,7 +19,10 @@ export class PersonnelDocumentScheduler implements OnApplicationBootstrap, OnApp
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly documents: PersonnelDocumentsService) {}
+  constructor(
+    private readonly documents: PersonnelDocumentsService,
+    private readonly starters: StartersService,
+  ) {}
 
   onApplicationBootstrap() {
     const minutes = Number(process.env.PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES ?? 0);
@@ -42,6 +46,12 @@ export class PersonnelDocumentScheduler implements OnApplicationBootstrap, OnApp
       if (sent) this.logger.log(`${sent} belge bitiş bildirimi gönderildi.`);
     } catch (e) {
       this.logger.error(`Belge bitiş kontrolü çalışmadı: ${(e as Error).message}`);
+    }
+    try {
+      const sent = await this.starters.notifyDue();
+      if (sent) this.logger.log(`${sent} deneme süresi bildirimi gönderildi.`);
+    } catch (e) {
+      this.logger.error(`Deneme süresi kontrolü çalışmadı: ${(e as Error).message}`);
     } finally {
       this.running = false;
     }

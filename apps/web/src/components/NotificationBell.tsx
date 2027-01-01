@@ -178,6 +178,7 @@ export function notificationTarget(
   }
   // Personel dosyası (39. aşama): belge uyarısı ve onay bekleyen düzeltme
   // kişinin kartındaki ilgili sekmeyi açar; kişinin kendi bildirimleri "Dosyam"a gider.
+  if (n.kind === 'PERSONNEL_PROBATION_ENDING') return variant === 'panel' ? '/panel/kisiler' : null;
   if (n.kind.startsWith('PERSONNEL_')) {
     const toCard = n.link ? /^\/panel\/kisiler\/[0-9a-f-]{36}\?sekme=(belgeler|ozluk)$/.exec(n.link) : null;
     if (toCard) return variant === 'panel' ? n.link! : null;

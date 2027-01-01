@@ -23,6 +23,10 @@ export class PeopleQueryDto {
   @IsOptional() @IsIn(PEOPLE_STATES) state?: PeopleState;
 }
 
+export class StartersQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
 /** İstemcinin gördüğü kişinin `version` değeri; kişi o günden beri değiştiyse 409 MEMBER_CHANGED. */
 class ExpectedVersionDto {
   @IsOptional() @IsString() @Length(1, 100) expectedVersion?: string;

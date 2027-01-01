@@ -927,6 +927,9 @@ const sozluk: Record<string, string> = {
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "Overtime this year: {sure}; the legal limit of 270 hours a year has been exceeded.",
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "Overtime this year: {sure}; {kalan} left until the legal limit of 270 hours a year.",
   "Yalnızca bu yıl ve geçen yıl görülebilir.": "Only this year and last year can be viewed.",
+  "{ad}: iki aylık deneme süresi bugün bitiyor": "{ad}: the two-month probation period ends today",
+  "{ad}: iki aylık deneme süresinin bitmesine {gun} gün kaldı": "{ad}: {gun} days left in the two-month probation period",
+  "Son gün: {tarih}. Geldiği, geciktiği ve gelmediği günlere bakıp devam kararını verin.": "Last day: {tarih}. Look at attendance, late arrivals and absences, then decide whether to continue.",
 };
 
 export default sozluk;

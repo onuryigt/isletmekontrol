@@ -20,6 +20,7 @@ import {
   DocumentTypeQueryDto,
   EmploymentDto,
   PeopleQueryDto,
+  StartersQueryDto,
   ProfileQueryDto,
   RecordQueryDto,
   RehireDto,
@@ -33,6 +34,7 @@ import {
 } from './personnel.dto';
 import { PersonnelService } from './personnel.service';
 import { ProfileChangesService } from './profile-changes.service';
+import { StartersService } from './starters.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -60,9 +62,17 @@ export class PersonnelController {
     private readonly records: PersonnelRecordsService,
     private readonly documents: PersonnelDocumentsService,
     private readonly changes: ProfileChangesService,
+    private readonly startersService: StartersService,
   ) {}
 
   // --- Kişi listesi ve kart -------------------------------------------------
+
+  /** Deneme süresi bitmek ya da birinci yılı dolmak üzere olanlar (docs/sozlesme/yeni-baslayanlar.md). */
+  @RequirePermission('PERSONNEL_VIEW')
+  @Get('starters')
+  starters(@CurrentAccess() access: Access, @Query() q: StartersQueryDto) {
+    return this.startersService.list(access, q.branchId);
+  }
 
   @RequirePermission('MEMBER_VIEW')
   @Get('people')

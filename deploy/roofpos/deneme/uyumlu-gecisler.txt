@@ -221,3 +221,5 @@
 20270301288800_beklenen_fatura 4946a0c50e40b67903fe8195789357e01b74be9ae2b7f0c4df2660c31027bdb3
 # Açılış izin bakiyesi 0 yazılabilir (yalnız kural gevşer); eski sürüm aynı satırları okur.
 20270301288900_acilis_izni_sifir 0283166f20b9db904e717343e0853c5e138193013ebaa0f5b83f19f8fbf2cdff
+# Deneme süresi bildirimi: boş gelebilen sütun ve okuyan işlev; eski sürüm görmez.
+20270301289000_deneme_suresi_bildirimi 97ad486db198ea2f904c4e8271d65844c460c32004b375609d4401589a27c55e

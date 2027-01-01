@@ -671,6 +671,8 @@ model Membership {
   status       MembershipStatus @default(ACTIVE)
   /// İşe giriş tarihi (39. aşama). Kıdem bundan hesaplanır; boşsa bilinmiyor.
   hiredOn      DateTime?        @map("hired_on") @db.Date
+  /// "Deneme süresi bitiyor" bildirimi hangi son gün için gönderildi.
+  probationNotifiedFor DateTime? @map("probation_notified_for") @db.Date
   /// "Mesai aktif": kapalıysa kişiye vardiya yazılamaz ve puantajda beklenen
   /// kişiler arasında sayılmaz (ör. yalnızca paneli kullanan sahip, muhasebeci).
   shiftEnabled Boolean          @default(true) @map("shift_enabled")
