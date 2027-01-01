@@ -20,7 +20,7 @@ const pct = (n: number, all: number) => num(Math.round((n * 100) / Math.max(1, a
 export function MissedCalls({ api }: { api: Client }) {
   const [open, setOpen] = useState(false);
   const { data, error, refresh } = useRead<MissedCallReport>(api, open ? '/caller/missed' : null);
-  return <section className="stack rule" aria-labelledby="missed-calls"><h3 id="missed-calls">{t('Kaçan telefonlar')}</h3>
+  return <section className="stack" aria-labelledby="missed-calls"><h3 id="missed-calls">{t('Kaçan telefonlar')}</h3>
     {!open && <><p className="hint">{t('Kaç aramanın açılmadığını, kaçının siparişe döndüğünü ve en çok hangi saatte kaçtığını gösterir.')}</p>
       <div><button type="button" onClick={() => setOpen(true)}>{t('Göster')}</button></div></>}
     {error && <p role="alert">{error} <button type="button" onClick={() => void refresh()}>{t('Yeniden dene')}</button></p>}
@@ -31,7 +31,7 @@ export function MissedCalls({ api }: { api: Client }) {
       {data.missed > 0 && <p>{t('Açılmayanların {ordered} tanesi 24 saat içinde sipariş verdi, {lost} tanesinden sipariş gelmedi.', { ordered: num(data.ordered), lost: num(data.lost) })}
         {data.lostKnown > 0 && ' ' + t('Sipariş gelmeyenlerin {n} tanesi daha önce sipariş vermiş müşteri.', { n: num(data.lostKnown) })}</p>}
       {data.worst.length > 0 && <><h4 id="missed-worst">{t('En çok kaçan zamanlar')}</h4>
-        <ul aria-labelledby="missed-worst">{data.worst.map((w) => <li key={w.kind + w.key}>
+        <ul aria-labelledby="missed-worst" style={{ margin: 0 }}>{data.worst.map((w) => <li key={w.kind + w.key}>
           {w.kind === 'DAY' ? t(WEEKDAY_LONG[Number(w.key)]) : t('Saat {bas} ile {son} arası', { bas: hour(Number(w.key)), son: hour(Number(w.key) + 1) })}
           {': '}{t('{total} aramanın {missed} tanesi açılmadı', { total: num(w.total), missed: num(w.missed) })}</li>)}</ul>
         <p>{t('Bu zamanlarda telefona bakacak birini belirleyin.')}</p></>}
