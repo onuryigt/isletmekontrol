@@ -116,3 +116,27 @@ it('çok bakılıp az satılan ürün eksikleriyle yazar ve ürün sayfasına g�
   await screen.findByText('Ürün ilgisi');
   expect(screen.queryByText('Çok bakılıp az satılanlar')).toBeNull();
 });
+
+it('düşük puanın hesabı görüşte yazar, öne çıkan ürün ve bekleme gösterilir; eski sunucuda bölüm yoktur', async () => {
+  const feedback = [{ id: 'f1', stars: 1, createdAt: '2026-12-20T18:00:00Z', table: 'M4', bill: { number: 41, products: ['Köfte', 'Ayran'], wait: 35 } }, { id: 'f2', stars: 5, createdAt: '2026-12-20T17:00:00Z', table: 'M5', bill: null }];
+  const lowScores = { bills: 24, low: 5, products: [{ itemId: 'u2', name: 'Köfte', bills: 8, low: 4 }], hours: [{ from: 21, to: 24, bills: 6, low: 3 }], wait: { low: 34, others: 18 } };
+  const api = { get: vi.fn().mockResolvedValue({ ...report, feedback, lowScores }), post: vi.fn() };
+  const view = render(<MemoryRouter><Reports api={api} search="?isletme=b1" /></MemoryRouter>);
+  const box = await screen.findByRole('region', { name: 'Düşük puanlarda öne çıkanlar' });
+  expect(box).toHaveTextContent('Puan veren 24 hesabın 5 tanesi düşük.');
+  expect(box).toHaveTextContent('8 hesabın 4 tanesi düşük puan verdi.');
+  expect(box).toHaveTextContent('21.00–00.00 · 6 hesabın 3 tanesi');
+  expect(box).toHaveTextContent('düşük puan verenlerde 34 dk, ötekilerde 18 dk');
+  expect(screen.getByRole('link', { name: 'Köfte' })).toHaveAttribute('href', '/panel/satis-ekrani/katalog/urun/u2?isletme=b1');
+  expect(screen.getAllByText(/^Adisyon #/)).toHaveLength(1);
+  expect(screen.getByText(/^Adisyon #41/)).toHaveTextContent('Adisyon #41 · Köfte, Ayran · mutfakta 35 dk');
+  view.unmount();
+  api.get.mockResolvedValue({ ...report, lowScores: { bills: 24, low: 3, products: [], hours: [], wait: null } });
+  const plain = render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
+  expect(await screen.findByText('Belirgin bir ürün, saat ya da bekleme farkı yok.')).toBeVisible();
+  plain.unmount();
+  api.get.mockResolvedValue(report);
+  render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
+  await screen.findByText('Ürün ilgisi');
+  expect(screen.queryByText('Düşük puanlarda öne çıkanlar')).toBeNull();
+});

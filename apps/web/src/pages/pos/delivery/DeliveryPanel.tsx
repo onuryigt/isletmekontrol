@@ -21,7 +21,7 @@ import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
 import { QrMenuTools } from './QrMenuTools';
-import { MenuFilter, ProductFilter, LookedNotSold, TopProducts } from './QrReportTools';
+import { MenuFilter, ProductFilter, LookedNotSold, LowScores, TopProducts } from './QrReportTools';
 import { BranchSettings, ChannelPrices, type CodeFormat, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carriers, type Panel, type Client, type QrReport } from './types';
@@ -297,6 +297,7 @@ export function Reports({ api, convert, download, search = '' }: {
           {([['ALL', translate('Tümü')], ...(r.totals?.unseen === undefined ? [] : [['UNSEEN', translate('Görülmemiş ({n})', { n: r.totals.unseen })] as const]), ['NEGATIVE', translate('Olumsuz')], ['COMMENT', translate('Yorumlu')]] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
         </div>}
         <div className="row"><small>{translate('Soru bazlı sonuçlar için')}</small> <a className="link" href={panelPath + 'formlar' + search}>{translate('Geri bildirim formları')}</a></div>
+        {r.lowScores && <LowScores data={r.lowScores} search={search} />}
         {!r.feedback?.length && <p>{translate('Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.')}</p>}
         <SeenAll rows={list} asOf={source?.asOf} seen={seen} />
         {seen.message}
@@ -308,6 +309,7 @@ export function Reports({ api, convert, download, search = '' }: {
           <p>{entry.stars && entry.stars + ' / 5 ★'} {entry.mood && translate(moods[entry.mood])}
             {entry.recommend != null && ' · ' + (entry.recommend ? translate('Tavsiye ediyor') : translate('Tavsiye etmiyor'))}</p>
           {entry.comment}
+          {entry.bill && <p><small>{translate('Adisyon')} #{entry.bill.number}{!!entry.bill.products.length && <> · <bdi>{entry.bill.products.join(', ')}</bdi></>}{entry.bill.wait !== null && ' · ' + translate('mutfakta {n} dk', { n: entry.bill.wait })}</small></p>}
           {entry.complaint ? <div className="row"><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyet #{n}', { n: entry.complaint.number })}</Link></div>
             : convert && entry.id && <p><button type="button" disabled={busy === entry.id} onClick={() => void toComplaint(entry.id!)}>{translate('Şikâyete çevir')}</button></p>}
           <SeenLine id={entry.id} entry={entry} timezone={r.timezone} asOf={source?.asOf} seen={seen} />

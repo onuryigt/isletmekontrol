@@ -56,3 +56,22 @@ export function LookedNotSold({ rows, search }: { rows: NonNullable<QrReport['lo
     </div>)}
   </section>;
 }
+
+/** Düşük puan veren masaların hesabında ötekilerden çok geçenler. */
+export function LowScores({ data, search }: { data: NonNullable<QrReport['lowScores']>; search: string }) {
+  const title = translate('Düşük puanlarda öne çıkanlar');
+  const found = !!data.products.length || !!data.hours.length || !!data.wait;
+  const of = (x: { bills: number; low: number }) => translate('{n} hesabın {low} tanesi düşük puan verdi.', { n: x.bills, low: x.low });
+  const hour = (n: number) => String(n % 24).padStart(2, '0') + '.00';
+  return <section className="stack" aria-label={title}><h3>{title}</h3>
+    <small>{translate('Puan veren {n} hesabın {low} tanesi düşük.', { n: data.bills, low: data.low })}</small>
+    {!found && <p>{translate('Belirgin bir ürün, saat ya da bekleme farkı yok.')}</p>}
+    {data.products.map(p => <div key={p.itemId} className="rule">
+      <div className="row"><Link className="link" to={'/panel/satis-ekrani/katalog/urun/' + p.itemId + search}><bdi>{p.name}</bdi></Link></div>
+      <p>{of(p)}</p>
+    </div>)}
+    {data.hours.map(h => <p key={h.from} className="rule"><strong>{hour(h.from)}–{hour(h.to)}</strong> · {of(h)}</p>)}
+    {data.wait && <p className="rule">{translate('Mutfakta en uzun bekleme: düşük puan verenlerde {a} dk, ötekilerde {b} dk.', { a: data.wait.low, b: data.wait.others })}</p>}
+    {found && <small>{translate('Birlikte görülmesi nedeni kanıtlamaz; önce buralara bakın.')}</small>}
+  </section>;
+}

@@ -107,7 +107,10 @@ export interface Inbox {
 }
 export interface QrReport {
   timezone: string;
-  feedback: { id?: string; stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string; table?: string | null; complaint?: { id: string; number: number } | null; seenAt?: string | null; seenBy?: string | null }[];
+  feedback: { id?: string; stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string; table?: string | null; complaint?: { id: string; number: number } | null; seenAt?: string | null; seenBy?: string | null;
+    /** Puanı veren masanın hesabı; belli değilse `null`. `wait`: mutfakta en uzun bekleyen ürün (dakika). */ bill?: { number: number; products: string[]; wait: number | null } | null }[];
+  /** Düşük puanlı hesaplarda öne çıkanlar; düşük puan azsa `null`. */
+  lowScores?: { bills: number; low: number; products: { itemId: string; name: string; bills: number; low: number }[]; hours: { from: number; to: number; bills: number; low: number }[]; wait: { low: number; others: number } | null } | null;
   /** Listenin okunduğu an; görüldü işaretiyle geri gönderilir. */
   asOf?: string;
   hours: { hour: number; opens: number; clicks: number; occupancyBp: number | null; shareBp?: number }[]; answerSeconds: number | null;

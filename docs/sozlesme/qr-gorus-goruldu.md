@@ -36,6 +36,13 @@ Sunucu hazır, ekran yapılmadı. İzin `POS_MANAGE`, kapsam o şube. Hem sabit 
 - İşareti kaldırmak için `"seen": false` ekleyin.
 - Misafir yanıtını değiştirirse işaret kendiliğinden kalkar.
 
+## Görüşün hesabı ve düşük puanın nedeni
+
+`GET /pos/delivery/:branchId/report` yanıtında iki alan daha vardır; yoksa sunucu eskidir.
+
+- `feedback[].bill`: `{ "number": 41, "products": ["Köfte"], "wait": 35 }`. Görüş anında o masada açık olan ya da son 30 dakikada ödenmiş **tek** hesap. Birden çok aday varsa, misafir menüyü hesap açılmadan 30 dakikadan önce okuttuysa ya da masadan o arada hesap taşındıysa `null`. `wait`: mutfakta en uzun bekleyen ürün, gönderilmesinden hazır olmasına kadar (dakika); mutfak ekranı kullanılmıyorsa `null`.
+- `lowScores`: puanlı hesaplar arasında düşük olanlar (1-2 yıldız ya da "Kötü"). Düşük puanlı hesap üçten azsa `null`. `products` ve `hours` (açılış saati, üçer saatlik) en az 5 hesapta geçen, en az 3'ü düşük olan ve düşük oranı onu içermeyen hesapların en az iki katı olanlardır. `wait` ortancalardır ve fark en az 5 dakikaysa gelir. Hesapta birkaç puan varsa bir kez sayılır. Birliktelik neden değildir; ekranda bunu yazın. Garson adı bilerek verilmez.
+
 ## Hatalar
 
 | Kod | Durum |
