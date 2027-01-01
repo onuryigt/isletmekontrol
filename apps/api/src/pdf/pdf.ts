@@ -87,8 +87,8 @@ export function pdfHm(minutes: number, zero = ''): string {
   return `${sign}${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 }
 
-/** Tarih biçiminin yerel ayarı: Türkçede "tr-TR", öbür dillerde dil kodu. */
-const locale = (lang: Lang) => (lang === 'tr' ? 'tr-TR' : lang);
+/** Tarih biçiminin yerel ayarı: Türkçede "tr-TR", Sırpçada Latin yazısı, öbür dillerde dil kodu. */
+const locale = (lang: Lang) => (lang === 'tr' ? 'tr-TR' : lang === 'sr' ? 'sr-Latn-RS' : lang);
 
 /** "2026-11-05" → "5 Kasım 2026". */
 export function pdfDate(day: string, withYear = true, lang: Lang = 'tr'): string {

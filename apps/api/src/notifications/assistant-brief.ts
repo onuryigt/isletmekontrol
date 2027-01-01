@@ -1,3 +1,4 @@
+import { intlLocale } from '../finance/finance-i18n';
 import { BadRequestException } from '@nestjs/common';
 import type { NotificationPreference } from '@prisma/client';
 import type { Access } from '../access/access';
@@ -133,12 +134,12 @@ export function dueBriefDay(branch: Pick<BriefBranch, 'timezone' | 'cutoffHour'>
 /** Yalnız doğrulanmış rakamlar kullanılır. İşletme verisi üçüncü tarafa aktarılmaz, kredi tüketilmez. */
 export function renderBrief(row: FranchiseDailyRow, day: string, lang: Lang) {
   const money = (n: number, currency: string | null) =>
-    new Intl.NumberFormat(lang, { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' }).format(n / 100);
+    new Intl.NumberFormat(intlLocale(lang), { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' }).format(n / 100);
   // Farklı para birimleri toplanmaz, yan yana yazılır.
   const parts = row.currencyTotals.length ? row.currencyTotals : [row];
   const each = (value: (p: (typeof parts)[number]) => number | null) => parts.map(p => money(value(p) ?? 0, p.currency)).join(' + ');
-  const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
-  const date = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(day));
+  const percent = new Intl.NumberFormat(intlLocale(lang), { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+  const date = new Intl.DateTimeFormat(intlLocale(lang), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(day));
   const title = [t(lang, 'Asistan özeti'), row.branch, date].join(' · ');
   const stats = [
     t(lang, 'Net ciro') + ' ' + each(p => p.net),
@@ -164,13 +165,13 @@ export function renderBrief(row: FranchiseDailyRow, day: string, lang: Lang) {
  */
 export function renderBranchesBrief(result: Pick<FranchiseDailyResult, 'rows' | 'totals' | 'currency' | 'currencyTotals'>, day: string, lang: Lang, maxLength: number) {
   const money = (n: number, currency: string | null) =>
-    new Intl.NumberFormat(lang, { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' }).format(n / 100);
-  const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+    new Intl.NumberFormat(intlLocale(lang), { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' }).format(n / 100);
+  const percent = new Intl.NumberFormat(intlLocale(lang), { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
   const net = (r: { net: number | null; currency: string | null; currencyTotals: { net: number; currency: string }[] }) =>
     (r.currencyTotals.length ? r.currencyTotals.map(c => money(c.net, c.currency)) : [money(r.net ?? 0, r.currency)]).join(' + ');
   const change = (r: { change: number | null }) => r.change === null ? '' : ' (' + percent.format(r.change / 100) + ')';
   const { rows, totals } = result;
-  const date = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(day));
+  const date = new Intl.DateTimeFormat(intlLocale(lang), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(day));
   const title = [t(lang, 'Asistan özeti · {n} şube', { n: rows.length }), date].join(' · ');
   const total = [t(lang, 'Net ciro') + ' ' + net({ ...result, net: totals.net }), t(lang, 'Fiş sayısı') + ' ' + totals.receipts];
   if (totals.prevNet !== null) total.push(t(lang, 'Geçen hafta') + ' ' + money(totals.prevNet, result.currency) + change(totals));

@@ -5,12 +5,15 @@ import { posPhrase } from '../../lib/posPhrases';
 import { NOTE_MAX } from '../../lib/posOptions';
 import { fmtMoney } from '../../lib/format';
 import { useItemCurrency } from './itemCurrency';
-import type { TicketCommand } from '../../lib/pos';
+import { taxLabel, type TicketCommand } from '../../lib/pos';
+import { TAX_CHOICES } from '../../lib/posPanel';
 import { RegisterTextField } from './RegisterTextField';
 import { useLanguage } from './terminalLanguage';
 import { parseMoneyInput } from './ticketModel';
 
-export function CustomItemDialog({ rates, initialName, initialQuantity, onClose, onSubmit }: {
+export function CustomItemDialog({ country = TAX_CHOICES, rates, initialName, initialQuantity, onClose, onSubmit }: {
+  /** Ülkenin oranları; gelmezse Türkiye'ninkiler. */
+  country?: readonly number[];
   rates: number[];
   initialName: string;
   initialQuantity: number;
@@ -34,7 +37,7 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
   const quantity = /^\d+$/.test(count) ? Number(count) : 0;
   const total = (amount ?? 0) * quantity;
   const over = total > 100_000_000;
-  const options = [...new Set([0, 100, 1000, 2000, ...rates])].sort((a, b) => a - b);
+  const options = [...new Set([...country, ...rates])].sort((a, b) => a - b);
   const valid = !!clean && !long && !!amount && amount > 0 && quantity > 0 && quantity <= 2500 &&
     !over && vat !== undefined && options.includes(vat) && note.length <= NOTE_MAX;
   async function submit() {
@@ -71,7 +74,7 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
           <Typography variant="subtitle2">{tax}</Typography>
           <Stack direction="row" flexWrap="wrap" gap={1}>
             {options.map(rate => <Button key={rate} aria-pressed={rate === vat} variant={rate === vat ? 'contained' : 'outlined'}
-              sx={{ minHeight: 48, flex: 1 }} onClick={() => setVat(rate)}>%{rate / 100}</Button>)}
+              sx={{ minHeight: 48, flex: 1 }} onClick={() => setVat(rate)}>{taxLabel(rate)}</Button>)}
           </Stack>
         </Stack>
         <RegisterTextField label={t('Not', 'Note')} value={note} onValue={setNote} error={note.length > NOTE_MAX}

@@ -23,6 +23,8 @@ import { BusinessModelSwitch } from './BusinessModelSwitch';
 import { hasBranches } from '../../lib/businessModel';
 import { businessStaff, invoiceReadiness, invoiceReady, taxNumberProblem } from './businessInsights';
 import { t, t as translate, tx } from '../../i18n';
+import { CountrySelect } from '../../components/CountrySelect';
+import { countryName, foreignTaxProblem, useCountries } from '../../lib/countries';
 import { COMPANY_TYPE_LABEL } from '../../lib/companyTypes';
 import { fmtNumber } from '../../lib/format';
 
@@ -33,6 +35,7 @@ type Form = {
   taxOffice: string;
   sector: string;
   currency: string;
+  country?: string;
   /** 54. aşama: şirket türü ve iletişim bilgileri. */
   companyType?: string;
   address?: string;
@@ -54,6 +57,7 @@ function toForm(b: Business): Form {
     taxOffice: b.taxOffice ?? '',
     sector: b.sector ?? '',
     currency: b.currency,
+    country: b.country,
     companyType: b.companyType ?? '',
     address: b.address ?? '',
     city: b.city ?? '',
@@ -73,6 +77,8 @@ export function businessBody(f: Form, editing: boolean) {
     taxOffice: opt(f.taxOffice),
     sector: opt(f.sector),
     currency: f.currency,
+    // Bilinmiyorsa gönderilmez: eski sunucu alanı tanımaz.
+    ...(f.country ? { country: f.country } : {}),
     companyType: opt(f.companyType),
     address: opt(f.address),
     city: opt(f.city),
@@ -210,6 +216,7 @@ export function BusinessesPage() {
                     </Stack>
                     <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 1 }}>
                       {b.sector && <Chip size="small" label={b.sector} />}
+                      {b.country && b.country !== 'TR' && <Chip size="small" variant="outlined" label={countryName(b.country)} />}
                       {count !== undefined && !single && <Chip size="small" variant="outlined" label={t('{count} şube', { count })} />}
                       {staff !== undefined && <Chip size="small" variant="outlined" label={t('{staff} kişi', { staff })} />}
                       {b.currency !== 'TRY' && <Chip size="small" variant="outlined" label={b.currency} />}
@@ -276,13 +283,18 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
     // Ad başlıkta ve hesap seçicide de görünür; onlar da tazelenir.
     ['businesses', 'branches', 'access', 'me'],
   );
-  const taxProblem = taxNumberProblem(f.taxNumber);
+  // Eski sunucuda liste yoktur; ülke sorulmaz, gönderilmez.
+  const countries = useCountries().data;
+  const country = f.country ?? 'TR';
+  const rules = countries?.find((c) => c.code === country);
+  const abroad = !!rules && !rules.local;
+  const taxProblem = abroad ? foreignTaxProblem(f.taxNumber, rules) : taxNumberProblem(f.taxNumber);
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   function submit(e: FormEvent) {
     e.preventDefault();
     if (save.isPending || f.name.trim().length < 2) return;
-    save.mutate(f, { onSuccess: onClose });
+    save.mutate({ ...f, country: countries ? country : undefined, ...(abroad ? { taxOffice: '', companyType: '' } : {}) }, { onSuccess: onClose });
   }
 
   return (
@@ -301,26 +313,27 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
                 </MenuItem>
               ))}
             </TextField>
+            {countries && <CountrySelect value={country} saved={business?.country} countries={countries} onChange={(code) => setF({ ...f, country: code })} />}
             <TextField label={t('Ticari unvan')} value={f.legalName} onChange={set('legalName')} helperText={t('Faturada görünen tam unvan, örn. Yılmaz Gıda Ltd. Şti.')} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} />
+              {!abroad && <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} />}
               <TextField
-                label={t('Vergi numarası')}
+                label={abroad ? t('Vergi numarası ({ad})', { ad: rules.taxId }) : t('Vergi numarası')}
                 value={f.taxNumber}
                 onChange={set('taxNumber')}
-                inputProps={{ inputMode: 'numeric', maxLength: 20 }}
+                inputProps={{ inputMode: abroad ? 'text' : 'numeric', maxLength: 20 }}
                 error={!!taxProblem}
-                helperText={taxProblem ?? t('Şahıs şirketinde T.C. kimlik numarası')}
+                helperText={taxProblem ?? (abroad ? t('Örnek: {ornek}', { ornek: rules.taxExample }) : t('Şahıs şirketinde T.C. kimlik numarası'))}
               />
             </Stack>
-            <TextField select label={t('Şirket türü')} value={f.companyType ?? ''} onChange={set('companyType')}>
+            {!abroad && <TextField select label={t('Şirket türü')} value={f.companyType ?? ''} onChange={set('companyType')}>
               <MenuItem value="">{t('Seçilmedi')}</MenuItem>
               {Object.entries(COMPANY_TYPE_LABEL).map(([k, v]) => (
                 <MenuItem key={k} value={k}>
                   {t(v)}
                 </MenuItem>
               ))}
-            </TextField>
+            </TextField>}
             <TextField label={t('Adres')} value={f.address ?? ''} onChange={set('address')} multiline minRows={2} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField label={t('İlçe')} value={f.district ?? ''} onChange={set('district')} fullWidth />

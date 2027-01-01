@@ -34,7 +34,7 @@ export function neighborhoodsOf(text: string) {
 }
 
 export function DeliveryZones({ api, branchMinimum }: { api: ZoneClient; branchMinimum: number }) {
-  const { data, error, refresh } = useRead<{ zones: Zone[] }>(api, '/zones');
+  const { data, error, refresh } = useRead<{ zones: Zone[]; /** Ülkenin oranları; eski sunucu göndermez. */ taxRates?: number[] }>(api, '/zones');
   const [editing, setEditing] = useState<Zone | 'new'>();
   const [removing, setRemoving] = useState<Zone>();
   const [busy, setBusy] = useState(false);
@@ -69,7 +69,7 @@ export function DeliveryZones({ api, branchMinimum }: { api: ZoneClient; branchM
         <button type="button" aria-label={t('{ad} bölgesini sil', { ad: z.name })} onClick={() => { setNotice(''); setFailure(undefined); setRemoving(z); }}>{t('Sil')}</button>
       </div>
     </li>)}</ul>}
-    {editing && <ZoneForm api={api} zone={editing === 'new' ? undefined : editing} branchMinimum={branchMinimum} onClose={() => setEditing(undefined)}
+    {editing && <ZoneForm api={api} taxRates={data.taxRates} zone={editing === 'new' ? undefined : editing} branchMinimum={branchMinimum} onClose={() => setEditing(undefined)}
       onUnsure={() => void refresh()}
       onSaved={name => { setEditing(undefined); setNotice(t('{ad} bölgesi kaydedildi.', { ad: name })); void refresh(); }} />}
     <ConfirmDialog open={!!removing} danger busy={busy} error={failure} title={t('Bölge silinsin mi?')} confirmLabel={t('Bölgeyi sil')}
@@ -78,7 +78,7 @@ export function DeliveryZones({ api, branchMinimum }: { api: ZoneClient; branchM
   </section>;
 }
 
-function ZoneForm({ api, zone, branchMinimum, onClose, onSaved, onUnsure }: { api: ZoneClient; zone?: Zone; branchMinimum: number; onClose(): void; onSaved(name: string): void; /** Yanıt kayboldu: kayıt yazılmış olabilir. */ onUnsure(): void }) {
+function ZoneForm({ api, taxRates = TAX_CHOICES, zone, branchMinimum, onClose, onSaved, onUnsure }: { api: ZoneClient; taxRates?: readonly number[]; zone?: Zone; branchMinimum: number; onClose(): void; onSaved(name: string): void; /** Yanıt kayboldu: kayıt yazılmış olabilir. */ onUnsure(): void }) {
   const [name, setName] = useState(zone?.name ?? '');
   const [everywhere, setEverywhere] = useState(zone?.everywhere ?? false);
   const [places, setPlaces] = useState(zone?.neighborhoods.join('\n') ?? '');
@@ -90,7 +90,7 @@ function ZoneForm({ api, zone, branchMinimum, onClose, onSaved, onUnsure }: { ap
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const list = neighborhoodsOf(places);
-  const rates = [...new Set([...TAX_CHOICES, ...(zone?.fee ? [zone.taxRateBp] : [])])].sort((a, b) => a - b);
+  const rates = [...new Set([...taxRates, ...(zone?.fee ? [zone.taxRateBp] : [])])].sort((a, b) => a - b);
   async function save(e: FormEvent) {
     e.preventDefault();
     if (saving.current) return;

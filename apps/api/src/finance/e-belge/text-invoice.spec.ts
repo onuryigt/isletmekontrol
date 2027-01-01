@@ -1,4 +1,5 @@
 import { decodeText, draftFromText, refusedKind, TextInvoiceError } from './text-invoice';
+import { VAT_ROUNDED } from './ubl';
 
 const read = (s: string) => draftFromText(Buffer.from(s));
 
@@ -24,6 +25,15 @@ describe('CSV ve metin faturadan taslak', () => {
     const d = read('Fatura No: M-12\nTarih: 5/3/2027\nTedarikçi: Manav Ali\n\n1. Domates 5 kg x 40,00 TL KDV %1\n- Yeşil biber 2,5 kg * 60 TL KDV %1\nGenel Toplam: 353,50 TL\n');
     expect(d).toMatchObject({ documentNo: 'M-12', documentDate: '2027-03-05', supplierName: 'Manav Ali', expectedTotal: 35_350, rounding: 0 });
     expect(d.lines.map((l) => [l.productName, l.quantity, l.unit, l.unitPrice, l.vatRate])).toEqual([['Domates', 5, 'kg', 4_000, 1], ['Yeşil biber', 2.5, 'kg', 6_000, 1]]);
+  });
+
+  it('kesirli KDV oranı yuvarlanınca satır işaretlenir ve söylenir', () => {
+    const d = read('Ürün;Miktar;Fiyat;KDV %\nPain;1;10,00;5,5\nVin;1;10,00;20\n');
+    expect(d.lines.map((l) => l.vatRate)).toEqual([6, 20]);
+    expect(d.uncertainFields).toContain('lines.0.vatRate');
+    expect(d.uncertainFields).not.toContain('lines.1.vatRate');
+    expect(d.warnings).toContain(VAT_ROUNDED);
+    expect(read('Ürün;Miktar;Fiyat;KDV\nÇay;1;10,00;0,20\n')).toMatchObject({ warnings: expect.not.arrayContaining([VAT_ROUNDED]), lines: [{ vatRate: 20 }] });
   });
 
   it('iki türlü okunan ya da eksik değer işaretlenir, gizlenmez', () => {

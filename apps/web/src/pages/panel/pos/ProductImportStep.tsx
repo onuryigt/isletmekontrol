@@ -28,12 +28,13 @@ import { useMemo, useRef, useState } from 'react';
 import { ColumnMapper, duplicateColumns, missingRequired, rememberedMapping, rememberMapping, sampleRow, type MapField } from '../../../components/ColumnMapper';
 import { ErrorAlert } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
+import { useCountries } from '../../../lib/countries';
 import { saveBlob } from '../../../lib/download';
 import { financeQs } from '../../../lib/finance';
 import { fmtMoney } from '../../../lib/format';
 import { taxLabel } from '../../../lib/pos';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useBusinesses } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { readSheetFile, SheetError, type Table as SheetTable } from '../../../lib/sheet';
 import {
@@ -55,17 +56,21 @@ const STATUS_LABEL: Record<Status, string> = { create: tx('Eklenecek'), exists: 
 const MAX_ROWS = 5000;
 
 const UNIT_HINT = tx('adet ya da kg');
-const TAX_HINT = tx('Boşsa %10');
+const TAX_HINT = tx('Boşsa %{oran}');
 /** Eşleme seçicisinin alanları (sırası dosya şablonuyla aynı). */
-const mapFields = (): MapField[] => (Object.keys(PRODUCT_COLUMN_LABEL) as ProductColumn[]).map((key) => ({
+const mapFields = (oran: string): MapField[] => (Object.keys(PRODUCT_COLUMN_LABEL) as ProductColumn[]).map((key) => ({
   key,
   label: t(PRODUCT_COLUMN_LABEL[key]),
   required: key === 'name' || key === 'price' || key === 'category',
-  ...(key === 'unit' ? { hint: t(UNIT_HINT) } : key === 'tax' ? { hint: t(TAX_HINT) } : {}),
+  ...(key === 'unit' ? { hint: t(UNIT_HINT) } : key === 'tax' ? { hint: t(TAX_HINT, { oran }) } : {}),
 }));
 
 export function ProductImportStep({ businessId }: { businessId: string }) {
-  const MAP_FIELDS = mapFields();
+  // Oran yazılmayan ürün, işletmenin ülkesindeki oranla açılır (Türkiye'de %10).
+  const country = useBusinesses().data?.find((b) => b.id === businessId)?.country;
+  const rules = useCountries().data?.find((c) => c.code === country);
+  const taxRate = taxLabel(rules?.defaultRate ?? 1000).slice(1);
+  const MAP_FIELDS = mapFields(taxRate);
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -142,7 +147,7 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        {t('Katalogda olmayan ürünleri Excel ya da CSV dosyasından ekleyin. Zorunlu sütunlar: Kategori, Ürün ve Fiyat (TL). İsteğe bağlı: Alt kategori, Kod, Barkod, Ek barkodlar, Birim (adet ya da kg) ve KDV (%; boşsa %10). Kategori adıyla bulunur; yoksa oluşturulur. Katalogda zaten olan ürünler atlanır.')}
+        {t('Katalogda olmayan ürünleri Excel ya da CSV dosyasından ekleyin. Zorunlu sütunlar: Kategori, Ürün ve Fiyat (TL). İsteğe bağlı: Alt kategori, Kod, Barkod, Ek barkodlar, Birim (adet ya da kg) ve KDV (%; boşsa %{oran}). Kategori adıyla bulunur; yoksa oluşturulur. Katalogda zaten olan ürünler atlanır.', { oran: taxRate })}
       </Typography>
       <Button
         size="small"

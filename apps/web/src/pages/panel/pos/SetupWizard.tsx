@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { ErrorAlert } from '../../../components/common';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import type { MenuAdmin } from '../../../lib/pos';
-import { POS_MENU_INVALIDATE, POS_PATHS, TAX_CHOICES } from '../../../lib/posPanel';
+import { POS_MENU_INVALIDATE, POS_PATHS, countryTaxRates } from '../../../lib/posPanel';
 import { ApiError } from '../../../api/client';
 import { useSession } from '../../../lib/session';
 import { useAccountMutation } from '../../../lib/queries';
@@ -180,7 +180,7 @@ function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
           {warnings.map((w,i) => <Alert key={i} severity="warning">{w}</Alert>)}
           <ErrorAlert error={apply.error} />
           <TextField disabled={busy} select label={translate('Tüm satırlara KDV uygula')} value="" onChange={e => change(rows.map(r => ({...r, tax: e.target.value})))}>
-            {TAX_CHOICES.map(t => <MenuItem key={t} value={String(t)}>%{t/100}</MenuItem>)}
+            {countryTaxRates(menu).map(t => <MenuItem key={t} value={String(t)}>%{t/100}</MenuItem>)}
           </TextField>
           {!!notes.renamed.length && <Alert severity="info">{translate('Aynı ad birden çok kategoride geçiyordu. Satışta karışmasın diye {n} ürünün adına kategorisi eklendi: {adlar}', { n: notes.renamed.length, adlar: notes.renamed.join(', ') })}</Alert>}
           {!!notes.repeated && <Alert severity="info">{translate('Menüde birebir tekrar eden {n} satır bir kez alındı.', { n: notes.repeated })}</Alert>}
@@ -200,7 +200,7 @@ function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
                 <TextField disabled={busy} fullWidth error={wrong('category')} label={translate('Kategori')} value={r.category} onChange={e => edit({category:e.target.value})}/>
                 <TextField disabled={busy} error={wrong('price')} label={translate('Fiyat (TL)')} inputProps={{ inputMode:'decimal' }} value={r.amount} onChange={e => edit({amount:e.target.value})}/>
                 <TextField disabled={busy} select error={wrong('tax')} label={translate('KDV')} sx={{minWidth:100}} value={r.tax} onChange={e => edit({tax:e.target.value})}>
-                  {TAX_CHOICES.map(t => <MenuItem key={t} value={String(t)}>%{t/100}</MenuItem>)}
+                  {countryTaxRates(menu).map(t => <MenuItem key={t} value={String(t)}>%{t/100}</MenuItem>)}
                 </TextField>
               </Stack>
               <TextField disabled={busy} multiline error={wrong('description')} label={translate('QR menü açıklaması')} value={r.description} onChange={e => edit({description:e.target.value})}/>

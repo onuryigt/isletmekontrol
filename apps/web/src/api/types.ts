@@ -62,7 +62,7 @@ export interface OnboardingState {
   dismissed: boolean;
   email: string;
   emailVerified: boolean;
-  business: { id: string; name: string; sector: string | null; legalName: string | null; taxNumber: string | null; taxOffice: string | null; timezone: string; currency: string; companyType?: string | null; address?: string | null; city?: string | null; district?: string | null; phone?: string | null; contactEmail?: string | null } | null;
+  business: { id: string; name: string; sector: string | null; legalName: string | null; taxNumber: string | null; taxOffice: string | null; timezone: string; currency: string; /** Eski sunucu göndermez. */ country?: string; companyType?: string | null; address?: string | null; city?: string | null; district?: string | null; phone?: string | null; contactEmail?: string | null } | null;
   /** İşletmenin ilk şubesi; davetler buna bağlanır. */
   branch: { id: string; name: string } | null;
   team: { invitations: number; members: number };
@@ -193,6 +193,8 @@ export interface Business {
   taxNumber: string | null;
   taxOffice: string | null;
   sector: string | null;
+  /** Eski sunucu göndermez. */
+  country?: string;
   timezone: string;
   currency: string;
   createdAt: string;

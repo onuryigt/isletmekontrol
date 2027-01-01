@@ -5,7 +5,7 @@
  * gövdeye çevrilir. Belgede numara ya da tarih okunamadıysa yer tutucu
  * verilir ve uyarıya yazılır: taslak kesinleşmez, kişi formda düzeltir.
  */
-import type { InvoiceDraft } from '../finance/e-belge/ubl';
+import { type InvoiceDraft, VAT_ROUNDED } from '../finance/e-belge/ubl';
 import { applyResolved, type ResolvedLine } from '../finance/line-matches.service';
 import { fmtTl } from './write-tools';
 
@@ -57,6 +57,7 @@ export function draftToInvoiceBody(i: AssistantDraftInput): AssistantDraftBody {
     vatIncluded: !!l.vatIncluded,
     discount: Math.max(0, Math.round(l.discount || 0)),
   }));
+  if (d.lines.some((l) => !Number.isInteger(l.vatRate))) notes.push(VAT_ROUNDED);
   const lines = base.map((l, n) => (i.resolved?.[n] ? applyResolved(l, i.resolved[n]) : l));
   const unmatched = i.resolved?.filter((r) => !r.match).length ?? 0;
   if (unmatched) notes.push(`${unmatched} kalem stok kartıyla eşleşmedi; stoğa girmesi için taslakta kart seçin.`);

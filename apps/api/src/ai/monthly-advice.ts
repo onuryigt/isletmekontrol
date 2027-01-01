@@ -2,6 +2,7 @@
  * Ay sonu önerisinin metni. Bütün sayılar ay raporlarının (şube raporu ve satış
  * sayıları) toplam ve satırlarından gelir; burada yeniden hesaplanmaz.
  */
+import { intlLocale } from '../finance/finance-i18n';
 import { t, type Lang } from '../i18n/dictionary';
 import type { Row } from '../sales/sales-depth.service';
 
@@ -17,9 +18,9 @@ const GIVEN_AWAY = 0.05;
 const n = (v: unknown) => Number(v ?? 0);
 
 export function monthlyAdvice(now: MonthFigures, before: MonthFigures | null, names: { month: string; previous: string }, currency: string | null, lang: Lang) {
-  const money = (v: unknown) => new Intl.NumberFormat(lang, { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' }).format(n(v) / 100);
-  const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 });
-  const count = new Intl.NumberFormat(lang);
+  const money = (v: unknown) => new Intl.NumberFormat(intlLocale(lang), { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' }).format(n(v) / 100);
+  const percent = new Intl.NumberFormat(intlLocale(lang), { style: 'percent', maximumFractionDigits: 1 });
+  const count = new Intl.NumberFormat(intlLocale(lang));
   const cur = now.totals, prev = before?.totals;
   const lost = (key: string) => (prev && n(prev[key]) > 0 ? (n(prev[key]) - n(cur[key])) / n(prev[key]) : 0);
   const advice: string[] = [];

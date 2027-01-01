@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { businessCountry } from '../businesses/countries';
 import { barcodeRows } from '../db/barcodes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { translateText } from '../i18n/dictionary';
@@ -34,7 +35,6 @@ import { type BatchSource, recordBatch, revivable, reviveItems } from './setup/b
 
 const PERM = 'POS_MANAGE';
 const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
-const DEFAULT_TAX_BP = 1000;
 /** Ürün formundaki açıklama sınırı. */
 const DESCRIPTION_MAX = 1000;
 
@@ -67,6 +67,8 @@ export interface PlanContext {
   items: { name: string; productKey: string; code: string | null; archived: boolean; reviveId?: string }[];
   /** Kullanılan barkod → nerede kullanıldığı (ör. `"Latte" ürününde`). */
   barcodes: Map<string, string>;
+  /** KDV sütunu boş satırın oranı; verilmezse %10. */
+  defaultTaxBp?: number;
 }
 
 /** Oluşturulacak kategori: `key` satırların bağlandığı anahtardır. */
@@ -280,7 +282,7 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext, lang: 
       fail(`KDV okunamadı: "${String(r.taxPercent)}". Örnek: 10`);
       continue;
     }
-    out.taxRateBp = tax ?? DEFAULT_TAX_BP;
+    out.taxRateBp = tax ?? ctx.defaultTaxBp ?? 1000;
     const unit = unitOf(r.unit);
     if (!unit) {
       fail(`Birim okunamadı: "${r.unit}". "adet", "kg" ya da "gece" yazın.`);
@@ -425,7 +427,8 @@ export class PosCatalogImportService {
   }
 
   async context(tx: Tx, businessId: string): Promise<PlanContext> {
-    const [categories, items, extra, portions] = await Promise.all([
+    const [{ defaultRate }, categories, items, extra, portions] = await Promise.all([
+      businessCountry(tx, businessId),
       tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, name: true, parentId: true, archivedAt: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       tx.posMenuItem.findMany({ where: { businessId }, select: { id: true, name: true, productKey: true, code: true, barcode: true, archivedAt: true } }),
       tx.posMenuItemBarcode.findMany({ where: { businessId }, select: { barcode: true, itemId: true } }),
@@ -441,6 +444,7 @@ export class PosCatalogImportService {
       categories: categories.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, archived: !!c.archivedAt })),
       items: items.map((i) => ({ name: i.name, productKey: i.productKey, code: i.code, archived: !!i.archivedAt, ...(i.archivedAt && back.has(i.productKey) && { reviveId: back.get(i.productKey) }) })),
       barcodes,
+      defaultTaxBp: defaultRate,
     };
   }
 

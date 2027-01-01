@@ -425,6 +425,8 @@ model Business {
   taxNumber     String?   @map("tax_number")
   taxOffice     String?   @map("tax_office")
   sector        String?
+  /// Ülke kodu (businesses/countries.ts).
+  country       String    @default("TR")
   timezone      String    @default("Europe/Istanbul")
   currency      String    @default("TRY")
   /// 54. aşama: işletme logosu (dosya anahtarı, PNG/JPEG/WebP, en çok 1 MB).

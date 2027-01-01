@@ -46,6 +46,28 @@ it('yazı biçimli metinle eklenir; bağlantı ve sıra alanı istenmez', async 
   expect(body).not.toHaveProperty('sortOrder');
 });
 
+it('rehber hazır taslakla başlar, düzenlenip sona eklenir; eski sunucuda bölüm yoktur', async () => {
+  const api = open(overview({ features: { ...FEATURES, guides: true }, guides: [content('g', 'Eski rehber', { kind: 'GUIDE', sortOrder: 4 })] }), { 'POST /mobile-admin/contents': {} });
+  fireEvent.click(within(await card('Nasıl kullanılır')).getByRole('button', { name: 'Ekle' }));
+  const d = await screen.findByRole('dialog');
+  fireEvent.mouseDown(within(d).getByRole('combobox', { name: /Hazır taslak/ }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Bildirimleri açın' }));
+  expect(within(d).getByLabelText(/Başlık/, { selector: 'input' })).toHaveValue('Bildirimleri açın');
+  const editor = within(d).getByRole('textbox', { name: 'Anlatım' });
+  expect(editor.querySelectorAll('ol > li')).toHaveLength(2);
+  expect(editor).toHaveTextContent('“Kartım” bölümünde “Bildirimleri aç” düğmesine basın');
+  fireEvent.mouseDown(within(d).getByRole('combobox', { name: /Hazır taslak/ }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Hediyenizi alın' }));
+  expect(within(d).getByRole('textbox', { name: 'Anlatım' })).toHaveTextContent('“Hediye” bölümünü açın');
+  fireEvent.click(within(d).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-admin/contents')).toHaveLength(1));
+  expect(api.find('POST', '/mobile-admin/contents')[0]!.body).toMatchObject({ kind: 'GUIDE', title: 'Hediyenizi alın', body: expect.stringContaining('<li>Çıkan kodu kasada gösterin.</li>'), sortOrder: 5, startsAt: null });
+  cleanup();
+  open(overview());
+  await card('Yazılar');
+  expect(screen.queryByRole('heading', { name: 'Nasıl kullanılır' })).toBeNull();
+});
+
 it('yazıya video yüklenir, ön izlemede oynatılır ve kaldırılır; büyük dosya gönderilmez, eski sunucuda alan yoktur', async () => {
   const api = open(overview({ features: { ...FEATURES, video: true }, articles: [content('a', 'Tarif', { kind: 'ARTICLE', body: '<p>Mercimek</p>', videoUrl: '/api/mobile-app/files/h/eski.mp4' })] }), {
     'POST /mobile-admin/videos': { url: '/api/mobile-app/files/h/yeni.mp4', size: 10 }, 'PATCH /mobile-admin/contents/a': {},

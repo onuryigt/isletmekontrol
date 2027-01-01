@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { NotificationPreferences } from '../../../api/types';
 import { setLanguage, t } from '../../../i18n';
-import { PANEL_LANGUAGES } from '../../../i18n/languages';
+import { COMPLETE_LANGUAGES } from '../../../i18n/languages';
 import { VIEW_KEY } from '../../../lib/session';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes, type FakeRequest } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -621,7 +621,7 @@ describe('Şubesine erişilemeyen günlük özet', () => {
     expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
   });
 
-  it.each(PANEL_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde duraklatma ve değiştirme metinleri çevrilidir', async (code) => {
+  it.each(COMPLETE_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde duraklatma ve değiştirme metinleri çevrilidir', async (code) => {
     await setLanguage(code, { remember: false });
     for (const key of [PAUSED, REPLACE]) expect(t(key)).not.toBe(key);
     expect(t(REPLACE, { hedef: 'Kadıköy' })).toContain('Kadıköy');

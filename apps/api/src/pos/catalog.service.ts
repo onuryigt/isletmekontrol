@@ -50,6 +50,7 @@ import { currencyCode } from '../sales/currency';
 import { applyDuePrices } from './price-schedule';
 import { type CatalogActor, draftChannelPrice, draftPrice, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
 import { lockItems, PricedItem, saveBranchPrices, saveBranchTaxes } from './price-writer';
+import { businessCountry } from '../businesses/countries';
 import { knownTaxRate } from './custom-item';
 import { editor, MenuChanges, noteNewItems, trackChannel, trackMenu } from './menu-changes';
 import { applyChannel } from './delivery/channels';
@@ -207,7 +208,7 @@ export class PosCatalogService {
       }
       const costs = await this.recipeCosts(tx, businessId, items.map((i) => i.productKey), seesRecipeCost(access, branches));
       const visible = new Set(branches.map((b) => b.id));
-      const { printers, taxGroups, bySource, portions, stations } = await catalogSettings(tx, { accountId: access.accountId, businessId }, access.coversBusiness(PERM, businessId), editable.map((b) => b.id));
+      const { taxRates, defaultTaxBp, printers, taxGroups, bySource, portions, stations } = await catalogSettings(tx, { accountId: access.accountId, businessId }, access.coversBusiness(PERM, businessId), editable.map((b) => b.id));
       const setCost = seesRecipeCost(access, branches) ? await this.setCosts(tx, businessId, items, costs) : new Map<string, { min: number; max: number; incomplete: boolean }>();
       return {
         business: { id: business.id, name: business.name, currency: business.currency },
@@ -238,7 +239,7 @@ export class PosCatalogService {
         /** Ad, açıklama ve soru metninin yazılabildiği diller (Türkçe asıl metindir). */
         contentLanguages: I18N_LANGS,
         branches: branches.map((b) => ({ id: b.id, name: b.name, editable: editable.some((e) => e.id === b.id) })),
-        productCategories, printers, taxGroups, portions,
+        productCategories, printers, taxGroups, taxRates, defaultTaxBp, portions,
         categories: categories.map((c) => ({
           id: c.id,
           name: c.name,
@@ -629,7 +630,7 @@ export class PosCatalogService {
         barcode: dto.barcode || null,
         productKey,
         price: dto.price,
-        taxRateBp: dto.taxRateBp ?? 1000,
+        taxRateBp: dto.taxRateBp ?? (await businessCountry(tx, dto.businessId)).defaultRate,
         fiscalTaxGroupId: dto.fiscalTaxGroupId,
         printLabel: dto.printLabel,
         color: dto.color ?? null,
@@ -861,6 +862,7 @@ export class PosCatalogService {
       const max = await tx.posMenuItem.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       let order = (max._max.sortOrder ?? -1) + 1;
       const added: string[] = [];
+      const { defaultRate } = await businessCountry(tx, dto.businessId);
       for (const it of dto.items) {
         if (existing.has(it.productKey)) {
           skipped += 1;
@@ -869,7 +871,7 @@ export class PosCatalogService {
         await this.checkRefs(tx, dto.businessId, { menuCategoryId: it.menuCategoryId });
         const productCategoryId = it.menuCategoryId ? ((await tx.posMenuCategory.findUnique({ where: { id: it.menuCategoryId }, select: { productCategoryId: true } }))?.productCategoryId ?? null) : null;
         const { id } = await tx.posMenuItem.create({
-          data: { accountId: access.accountId, businessId: dto.businessId, menuCategoryId: it.menuCategoryId ?? null, productCategoryId, name: it.name, productKey: it.productKey, price: it.price, taxRateBp: it.taxRateBp ?? 1000, sortOrder: order++, updatedByName: name },
+          data: { accountId: access.accountId, businessId: dto.businessId, menuCategoryId: it.menuCategoryId ?? null, productCategoryId, name: it.name, productKey: it.productKey, price: it.price, taxRateBp: it.taxRateBp ?? defaultRate, sortOrder: order++, updatedByName: name },
         });
         added.push(id);
         existing.add(it.productKey);
@@ -975,6 +977,7 @@ export class PosCatalogService {
       const byCenter = await centerMenus(tx, ctx, categories);
       const taxesByCenter = await centerTaxes(tx, ctx, categories);
       const rulesByCenter = await centerRules(tx, ctx);
+      const country = await businessCountry(tx, ctx.businessId);
       const currenciesByCenter = rates.length ? await centerCurrencies(tx, ctx) : undefined;
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency, acceptsExpectedCurrency: true },
@@ -984,6 +987,8 @@ export class PosCatalogService {
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m), ...(!this.cardTerminal.available ? { terminalAvailable: false } : {}) })),
         currencyRates: rates.filter((r) => r.code !== currencyCode(ctx.currency)).map((r) => ({ code: r.code, rate: Number(r.rate) })),
         optionGroups: [...optionGroups.values()],
+        /** Türkiye dışında ülkenin KDV oranları: menü dışı ürün kesintide de bu oranlarla yazılır. */
+        ...(country.code !== 'TR' ? { taxRates: country.rates } : {}),
         /** Bölüme bağlı fiyat listeleri; o bölümün masasında `items` ve seçenek fiyatının yerine geçer. */
         ...(byArea.length ? { areaPrices: byArea } : {}),
         /** Kendi sipariş türüne bağlı listeler; o türdeki adisyonda bölüm fiyatının da önündedir. */

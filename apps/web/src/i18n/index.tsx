@@ -1,10 +1,10 @@
 import { CacheProvider } from '@emotion/react';
 import createCache from '@emotion/cache';
-import { arSA, deDE, enUS, esES, frFR, ruRU, trTR, type Localization } from '@mui/material/locale';
+import { arSA, deDE, enUS, esES, frFR, nlNL, plPL, roRO, ruRU, srRS, trTR, type Localization } from '@mui/material/locale';
 import { createTheme, ThemeProvider, type Theme } from '@mui/material/styles';
 import { createContext, Fragment, type ReactNode, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 
-import { type Dictionary, directionOf, isPanelLanguage, LANGUAGE_LOCALES, PANEL_LANGUAGES, type PanelLanguage } from './languages';
+import { type Dictionary, directionOf, isPanelLanguage, isPartialLanguage, LANGUAGE_LOCALES, PANEL_LANGUAGES, type PanelLanguage } from './languages';
 import { rtlPlugin } from './rtl';
 
 export * from './languages';
@@ -27,8 +27,8 @@ function partsOf(language: PanelLanguage): (() => Promise<{ default: Dictionary 
 async function loadParts(language: PanelLanguage): Promise<Dictionary> {
   const parts = partsOf(language);
   if (!parts.length) throw new Error(`Sözlük yok: ${language}`); // i18n-ignore (geliştirici hatası)
-  const mods = await Promise.all(parts.map((load) => load()));
-  return Object.assign({}, ...mods.map((m) => m.default)) as Dictionary;
+  const [base, mods] = await Promise.all([isPartialLanguage(language) ? loadDictionary('en') : EMPTY, Promise.all(parts.map((load) => load()))]);
+  return Object.assign({}, base, ...mods.map((m) => m.default)) as Dictionary;
 }
 
 /** Son seçilen dil bu cihazda saklanır: giriş ekranı ve erişim yanıtı gelene kadar. */
@@ -91,13 +91,13 @@ export function rememberedLanguage(): PanelLanguage | null {
 }
 
 /** Giriş ekranı için: önce bu cihazda son seçilen, sonra tarayıcı dili, yoksa Türkçe. */
-export function guessLanguage(): PanelLanguage {
+export function guessLanguage(allowed: readonly PanelLanguage[] = PANEL_LANGUAGES): PanelLanguage {
   const own = rememberedLanguage();
-  if (own) return own;
+  if (own && allowed.includes(own)) return own;
   const nav = typeof navigator === 'undefined' ? [] : (navigator.languages ?? [navigator.language]);
   for (const tag of nav) {
     const base = String(tag).toLowerCase().split('-')[0];
-    if (isPanelLanguage(base)) return base;
+    if (isPanelLanguage(base) && allowed.includes(base)) return base;
   }
   return 'tr';
 }
@@ -231,7 +231,7 @@ export const rtlCache = createCache({ key: 'ikrtl', stylisPlugins: [rtlPlugin as
  * "Seçenek yok", "Yükleniyor…", "Temizle", Alert "Kapat", Rating …) etkin
  * dilde. Sayfa bir etiketi kendisi verirse o geçerlidir.
  */
-export const MUI_LOCALES: Record<PanelLanguage, Localization> = { tr: trTR, en: enUS, de: deDE, fr: frFR, es: esES, ru: ruRU, ar: arSA };
+export const MUI_LOCALES: Record<PanelLanguage, Localization> = { tr: trTR, en: enUS, de: deDE, fr: frFR, es: esES, ru: ruRU, ar: arSA, nl: nlNL, pl: plPL, ro: roRO, sr: srRS, uz: enUS };
 
 /**
  * Seçili dilin yönünü uygular: belge `lang` ve `dir`, MUI teması ve (sağdan

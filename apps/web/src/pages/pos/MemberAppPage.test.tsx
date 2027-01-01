@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider } from '../../lib/session';
 import { OrderSection, type Extras } from './MemberAppExtras';
-import { currentLanguage, setLanguage, t, LANGUAGE_NAMES, PANEL_LANGUAGES } from '../../i18n';
+import { currentLanguage, setLanguage, t, LANGUAGE_NAMES, COMPLETE_LANGUAGES } from '../../i18n';
 
 import { ACCOUNT_ID, fakeApi, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
@@ -397,7 +397,7 @@ it('üye dili değişirken açık sipariş ve kasada ödeme tercihi korunur, pan
     await waitFor(() => expect(document.documentElement.lang).toBe('ar'));
     fireEvent.click(await screen.findByRole('button', { name: t('Sipariş') }));
     fireEvent.change(await screen.findByLabelText(t('Masa bağlantısı')), { target: { value: 'table-url' } });
-    for (const lng of PANEL_LANGUAGES) {
+    for (const lng of COMPLETE_LANGUAGES) {
       fireEvent.mouseDown(screen.getByRole('combobox', { name: t('Dil') }));
       fireEvent.click(await screen.findByRole('option', { name: LANGUAGE_NAMES[lng] }));
       await waitFor(() => expect(document.documentElement.lang).toBe(lng));
@@ -410,7 +410,7 @@ it('üye dili değişirken açık sipariş ve kasada ödeme tercihi korunur, pan
       expect(localStorage.getItem('ik.panel.dil')).toBe('fr');
     }
     expect(api.find('GET', '/mobile-app/me')).toHaveLength(1);
-    expect(localStorage.getItem('uye-dil')).toBe(PANEL_LANGUAGES.at(-1));
+    expect(localStorage.getItem('uye-dil')).toBe(COMPLETE_LANGUAGES.at(-1));
   } finally {
     unmount();
     await waitFor(() => expect(currentLanguage()).toBe('fr'));

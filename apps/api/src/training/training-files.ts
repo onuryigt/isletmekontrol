@@ -75,7 +75,7 @@ export interface CertificateForPdf {
   lang?: Lang;
 }
 
-const DATE_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar-u-nu-latn' };
+const DATE_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar-u-nu-latn', nl: 'nl-NL', uz: 'uz-Latn-UZ', pl: 'pl-PL', ro: 'ro-RO', sr: 'sr-Latn-RS' };
 const dayFmt = (d: Date, tz: string, lang: Lang = 'tr') => new Intl.DateTimeFormat(DATE_LOCALE[lang], { timeZone: tz, day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 
 /**

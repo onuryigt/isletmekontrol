@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { AuditEntry } from '../audit/audit';
 import { auditMany } from '../audit/audit';
+import { businessCountry } from '../businesses/countries';
 import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
@@ -35,7 +36,6 @@ export interface ExternalItem {
   optionGroups?: string[];
 }
 
-const DEFAULT_TAX_BP = 1000;
 const FIELDS = ['name', 'menuCategoryId', 'code', 'barcode', 'taxRateBp', 'saleUnit', 'description', 'active'] as const;
 type Fields = { name: string; menuCategoryId: string | null; code: string | null; barcode: string | null; taxRateBp: number; saleUnit: string; description: string | null; active: boolean; archivedAt: Date | null };
 
@@ -101,6 +101,7 @@ export async function writeItems(tx: Tx, a: ExternalActor, businessId: string, r
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-product-import:' + businessId}, 0))`;
   if (rows.some((r) => r.price != null)) await lockPrices(tx, scope);
 
+  const { defaultRate } = await businessCountry(tx, businessId);
   const codes = await loadCodes(tx, 'ITEM', [businessId]);
   const itemOf = new Map(codes.map((c) => [c.externalId, c.target]));
   const codeOf = new Map(codes.map((c) => [c.target, c.externalId]));
@@ -214,7 +215,7 @@ export async function writeItems(tx: Tx, a: ExternalActor, businessId: string, r
     if (!r.name || !r.category || r.price == null) throw new RowFail('ITEM_FIELDS', tmsg('Yeni ürün için ad, kategori ve fiyat gerekli.'));
     const id = randomUUID() as string;
     const fields: Fields = {
-      name: r.name, menuCategoryId: null, code: r.code || null, barcode: r.barcode || null, taxRateBp: r.taxRate == null ? DEFAULT_TAX_BP : toMinor(r.taxRate),
+      name: r.name, menuCategoryId: null, code: r.code || null, barcode: r.barcode || null, taxRateBp: r.taxRate == null ? defaultRate : toMinor(r.taxRate),
       saleUnit: r.saleUnit ?? 'PIECE', description: r.description || null, active: r.active ?? true, archivedAt: null,
     };
     let productKey = productKeyOf(r.name, fields.code);

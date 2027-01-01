@@ -313,6 +313,21 @@ describe('dış asistan bağlama anlatımı', () => {
     expect(within(done).getByLabelText('Örnek soru')).toHaveValue('Dünkü ciro ne kadardı?');
   });
 
+  it('rehber altı adımı çizimiyle verir, hangi pakette çalıştığını yazar', async () => {
+    open({ 'GET /ai/connections': none });
+    const plans = await screen.findByRole('list', { name: 'ChatGPT paketleri' });
+    expect(plans).toHaveTextContent('ProYalnız okur; yazma çalışmaz.');
+    expect(within(plans).getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.getByRole('list', { name: 'Claude paketleri' })).toHaveTextContent('FreeÇalışır; yalnız bir özel bağlayıcı eklenir.');
+    for (const name of ['ChatGPT', 'Claude']) {
+      const card = screen.getByRole('region', { name: `${name} ile bağlama` });
+      // Çizim okuyucuya okunmaz; anlatım yazıdadır.
+      const sketches = card.querySelectorAll('[data-sketch]');
+      expect(sketches).toHaveLength(6);
+      sketches.forEach((s) => expect(s).toHaveAttribute('aria-hidden', 'true'));
+    }
+  });
+
   it('arşiv görünümünden açılınca eski etkin bağlantıyı yeni saymaz; yarım kalan bağlantı tamamlanınca sayar', async () => {
     const half = { ...oauth, id: 'yarim', oauthPending: true };
     let now: AiConnectionList = { ...none, items: [oauth, half], totals: { ...none.totals, active: 1 } };

@@ -186,6 +186,8 @@ export interface ParsedLine {
   /** Kuruş, iki ondalık, KDV hariç. */
   unitPrice: number;
   vatRate: number;
+  /** Belgedeki oran kesirliydi (ör. %5,5); fatura satırı tam oran tutar. */
+  vatRounded?: boolean;
   /** Satır iskontosu (kuruş). */
   discount: number;
   /** KDV hariç satır tutarı (kuruş). */
@@ -348,7 +350,8 @@ export function parseUblInvoice(xml: string): ParsedEInvoice {
     // Fiyat yoksa satır tutarından bulunur.
     const unitPrice = priced ?? (quantity > 0 ? Math.round(((lineTotal + discount) / quantity) * 100) / 100 : 0);
     const percent = text(ln, 'TaxTotal', 'TaxSubtotal', 'Percent');
-    const vatRate = percent ? Math.round(Number(percent.replace(',', '.'))) : 0;
+    const exactVat = percent ? Number(percent.replace(',', '.')) : 0;
+    const vatRate = Math.round(exactVat);
     const name = text(item, 'Name') ?? text(item, 'Description') ?? `${idx + 1}. kalem`;
     return {
       name: name.slice(0, 160),
@@ -359,6 +362,7 @@ export function parseUblInvoice(xml: string): ParsedEInvoice {
       unit: (unitCode && UNIT_CODE_LABEL[unitCode]) || unitCode || 'Adet',
       unitPrice,
       vatRate: Number.isFinite(vatRate) && vatRate >= 0 && vatRate <= 100 ? vatRate : 0,
+      ...(Number.isFinite(exactVat) && vatRate !== exactVat ? { vatRounded: true } : {}),
       discount,
       lineTotal,
     };
@@ -450,6 +454,8 @@ export interface InvoiceDraft {
 }
 
 const MAX_LINES = 200;
+/** Yurt dışı faturalarında görülen kesirli oran (ör. Fransa %5,5) tam sayıya yuvarlanır. */
+export const VAT_ROUNDED = 'Kesirli KDV oranı en yakın tam orana yuvarlandı; işaretli satırların KDV oranını ve tutarını kontrol edin.';
 
 /**
  * Okunan e-Faturayı taslak forma çevirir. Belgenin genel toplamı hesapla
@@ -476,6 +482,8 @@ export function draftFromEInvoice(p: ParsedEInvoice, compute: (lines: InvoiceDra
     warnings.push(`Belgede ${lines.length} kalem var; ilk ${MAX_LINES} kalem aktarıldı.`);
     lines = lines.slice(0, MAX_LINES);
   }
+  const rounded = p.lines.slice(0, MAX_LINES).flatMap((l, n) => (l.vatRounded ? [`lines.${n}.vatRate`] : []));
+  if (rounded.length) warnings.push(VAT_ROUNDED);
   const discount = Math.max(0, p.allowanceTotal);
   const computed = compute(lines, discount);
   let rounding = 0;
@@ -498,6 +506,6 @@ export function draftFromEInvoice(p: ParsedEInvoice, compute: (lines: InvoiceDra
     warnings,
     currency: p.currency,
     exchangeRate: p.exchangeRate ?? null,
-    uncertainFields: [],
+    uncertainFields: rounded,
   };
 }

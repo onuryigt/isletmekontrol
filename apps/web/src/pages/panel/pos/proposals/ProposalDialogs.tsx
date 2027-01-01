@@ -14,7 +14,7 @@ import { categoryPath } from '../../../../lib/menuTree';
 import { type MenuAdmin, taxLabel } from '../../../../lib/pos';
 import { categoryTree } from '../../../../lib/posCatalog';
 import { itemPath } from '../../../../lib/posD1b';
-import { TAX_CHOICES } from '../../../../lib/posPanel';
+import { countryTaxRates } from '../../../../lib/posPanel';
 import { useAccountMutation } from '../../../../lib/queries';
 
 const useRefresh = () => {
@@ -38,7 +38,7 @@ function ProposalError({ error, businessId }: { error: unknown; businessId: stri
 
 function ItemFields({ draft, onChange, menu, busy, noCategory }: { draft: ProposalDraft; onChange(d: ProposalDraft): void; menu: MenuAdmin; busy: boolean; noCategory: string | null }) {
   const set = (patch: Partial<ProposalDraft>) => onChange({ ...draft, ...patch });
-  const rates = [...new Set<number>([...TAX_CHOICES, draft.taxRateBp])].sort((a, b) => a - b);
+  const rates = [...new Set<number>([...countryTaxRates(menu), draft.taxRateBp])].sort((a, b) => a - b);
   return (
     <>
       <TextField label={t('Ürün adı')} value={draft.name} onChange={(e) => set({ name: e.target.value })} required fullWidth disabled={busy} slotProps={{ htmlInput: { maxLength: 120 } }} />
@@ -115,7 +115,7 @@ const valid = (d: ProposalDraft) => !!d.name.trim() && kurusOf(d.price) !== null
 
 export function ProposeDialog({ menu, branches, initialBranchId, onClose }: { menu: MenuAdmin; branches: { id: string; name: string }[]; initialBranchId: string | undefined; onClose(): void }) {
   const [branchId, setBranchId] = useState(branches.find((b) => b.id === initialBranchId)?.id ?? (branches.length === 1 ? branches[0].id : ''));
-  const [draft, setDraft] = useState<ProposalDraft>({ name: '', price: '', taxRateBp: 1000, menuCategoryId: '', code: '', barcode: '' });
+  const [draft, setDraft] = useState<ProposalDraft>({ name: '', price: '', taxRateBp: menu.defaultTaxBp ?? 1000, menuCategoryId: '', code: '', barcode: '' });
   const [description, setDescription] = useState('');
   const [note, setNote] = useState('');
   const save = useAccountMutation(
