@@ -172,6 +172,8 @@ model Account {
   shiftHandoverReceipts   ShiftHandoverReceipt[]
   inspectionSurveyTasks   InspectionSurveyTask[]
   ledgerExpectedInvoices  LedgerExpectedInvoice[]
+  expenseBudgets          ExpenseBudget[]
+  laborTargets            BranchLaborTarget[]
   taskRecurrences         TaskRecurrence[]
   taskPhotos              TaskPhoto[]
   taskFiles               TaskFile[]
@@ -611,6 +613,8 @@ model Branch {
 
   posCashDiffs PosCashDiff[]
   ledgerExpectedInvoices LedgerExpectedInvoice[]
+  expenseBudgets ExpenseBudget[]
+  laborTarget    BranchLaborTarget?
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -671,6 +675,8 @@ model Membership {
   status       MembershipStatus @default(ACTIVE)
   /// İşe giriş tarihi (39. aşama). Kıdem bundan hesaplanır; boşsa bilinmiyor.
   hiredOn      DateTime?        @map("hired_on") @db.Date
+  /// "Deneme süresi bitiyor" bildirimi hangi son gün için gönderildi.
+  probationNotifiedFor DateTime? @map("probation_notified_for") @db.Date
   /// "Mesai aktif": kapalıysa kişiye vardiya yazılamaz ve puantajda beklenen
   /// kişiler arasında sayılmaz (ör. yalnızca paneli kullanan sahip, muhasebeci).
   shiftEnabled Boolean          @default(true) @map("shift_enabled")
@@ -4145,12 +4151,51 @@ model ExpenseCategory {
   business       Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
   expenses       Expense[]
   recurringCosts RecurringCost[]
+  budgets        ExpenseBudget[]
 
   @@unique([accountId, id])
   @@unique([businessId, systemKey])
   @@index([accountId])
   @@index([businessId])
   @@map("expense_categories")
+}
+
+/// Şubenin personel maliyeti hedefi: planlanan maliyet beklenen cironun en çok yüzde kaçı olsun.
+model BranchLaborTarget {
+  branchId    String   @id @map("branch_id") @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  targetPct   Int      @map("target_pct")
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, branchId])
+  @@map("branch_labor_targets")
+}
+
+/// Gider kaleminin aylık bütçesi (docs/sozlesme/gider-butcesi.md): `fromMonth`dan yeni satıra kadar geçerli, tutarı boş satır bütçeyi kaldırır.
+model ExpenseBudget {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  categoryId    String    @map("category_id") @db.Uuid
+  /// Ayın ilk günü.
+  fromMonth     DateTime  @map("from_month") @db.Date
+  amount        Int?
+  /// Son bildirimin ayı ve basamağı: 1 aşılacak, 2 aşıldı.
+  notifiedMonth DateTime? @map("notified_month") @db.Date
+  notifiedLevel Int       @default(0) @map("notified_level")
+  updatedById   String?   @map("updated_by_id") @db.Uuid
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  account  Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch   Branch          @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  category ExpenseCategory @relation(fields: [accountId, categoryId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, branchId, categoryId, fromMonth])
+  @@map("expense_budgets")
 }
 
 /// Gider kaydı. Silinen kayıt satır olarak kalır (deletedAt), raporlara girmez.

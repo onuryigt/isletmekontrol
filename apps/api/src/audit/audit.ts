@@ -230,6 +230,7 @@ export const AUDIT_ACTIONS = {
   'finance.expense_created': 'Gider kaydedildi',
   'finance.expense_updated': 'Gider düzeltildi',
   'finance.expense_deleted': 'Gider silindi',
+  'finance.expense_budgets_saved': 'Gider kalemlerinin aylık bütçesi değişti',
   'finance.category_saved': 'Gider kategorisi eklendi ya da değişti',
   'finance.category_archived': 'Gider kategorisi arşivlendi ya da geri alındı',
   'finance.payment_line_saved': 'Kasa kapanışı ödeme kalemi eklendi ya da değişti',
@@ -560,6 +561,7 @@ export const AUDIT_ACTIONS = {
   'task.template_restored': 'Görev şablonu arşivden geri alındı',
   // Zamanlanmış bildirimler ve duyurular (42. aşama)
   'reminder_policy.updated': 'Otomatik hatırlatma ayarları değişti',
+  'shift.labor_target_saved': 'Şubenin personel maliyeti hedefi değişti',
   'shift.confirmed': 'Çalışan vardiyasını onayladı',
   'attendance.late_reminded': 'Giriş yapmayan çalışana elle hatırlatma gönderildi',
   'shift_handover.created': 'Vardiya devir notu yazıldı',

@@ -10,8 +10,20 @@
 export const MIN_SETTLED = 4;
 const MIN_PAYMENTS = 3;
 const RECENT = 12;
-/** Fatura günü ya da ertesi gün ödenen peşin alıştır: veresiye ödediği günler varken alışkanlığı göstermez. */
+/**
+ * Fatura günü ya da ertesi gün ödenen peşin alıştır; olağan uzun beklemesinin dörtte biri içinde ödenen küçük alış da
+ * öyledir. Veresiye ödediği günler varken bunlar alışkanlığı göstermez.
+ */
 const CASH_DAYS = 1;
+const CASH_SHARE = 0.25;
+/** Olağan uzun bekleyiş son bir yılın ödemelerinden bulunur: yıllar önceki geç ödemeler bugünkü alışkanlığı peşin göstermesin. */
+const LONG_WITHIN_DAYS = 365;
+/** Son veresiye ödemesinin üstünden en az bu kadar gün (ve olağan uzun bekleyiş) geçmeden alışkanlık değişti denmez. */
+const CHANGED_AFTER_DAYS = 30;
+/** Veresiyeyi üç ayda bir ödeyenin iki ödemesi arasındaki peşin alışlar değişiklik sayılmaz: en uzun aranın bu katı geçmelidir. */
+const CHANGED_GAPS = 1.5;
+/** Yeni ödemelerin olağan fatura tutarı veresiyelerinkinin en az bu kadarı olmalı: küçük peşin alışlar alışkanlığı değiştirmez. */
+const CHANGED_SIZE = 0.5;
 /** Alışılmış günün üstüne tanınan süre: hafta sonu ve banka günü gecikme sayılmasın. */
 const GRACE_DAYS = 7;
 /** Ödemelerin beşte dördünün bittiği gün: arada bir geç ödeyene de haksızlık edilmez. */
@@ -45,6 +57,8 @@ const ROUNDING = 100;
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
+const middle = (list: number[]) => [...list].sort((a, b) => a - b)[list.length >> 1] ?? 0;
+
 /** Faturayı kapatan tahsilatın günü; kapanmadıysa boş. Tahsilat görmeden kapanan (tamamı iade) fatura alışkanlık göstermez. */
 export function settledOn(i: SaleInvoice): string | null {
   let got = 0;
@@ -62,27 +76,39 @@ export function settledOn(i: SaleInvoice): string | null {
  */
 export function latePayer(invoices: SaleInvoice[], receivable: number, today: string, planned = 0): LatePayer | null {
   const sorted = [...invoices].sort((a, b) => a.day.localeCompare(b.day) || a.documentNo.localeCompare(b.documentNo));
-  const closed = new Map<string, { days: number; count: number }>();
+  const closed = new Map<string, { days: number; count: number; sizes: number[] }>();
   const open: { inv: SaleInvoice; left: number }[] = [];
   for (const inv of sorted) {
     if (inv.total <= 0) continue;
     const end = settledOn(inv);
     // Peşin alınan para faturadan önce yazılmış olabilir: sıfır gün.
     if (end) {
-      const c = closed.get(end) ?? { days: 0, count: 0 };
-      closed.set(end, { days: Math.max(c.days, daysBetween(inv.day, end)), count: c.count + 1 });
+      const c = closed.get(end) ?? { days: 0, count: 0, sizes: [] };
+      closed.set(end, { days: Math.max(c.days, daysBetween(inv.day, end)), count: c.count + 1, sizes: [...c.sizes, inv.total] });
     } else open.push({ inv, left: inv.total - inv.payments.reduce((a, p) => a + p.amount, 0) });
   }
-  const all = [...closed].sort(([a], [b]) => a.localeCompare(b)).map(([, c]) => c);
-  const credit = all.filter((c) => c.days > CASH_DAYS);
-  const onCredit = credit.length >= MIN_PAYMENTS;
-  const payments = (onCredit ? credit : all).slice(-RECENT);
+  const all = [...closed].sort(([a], [b]) => a.localeCompare(b)).map(([on, c]) => ({ ...c, on }));
+  const newest = all.at(-1)?.on ?? today;
+  // En uzun üçüncü bekleyiş: bir iki kez çok geç ödeme ölçüyü değiştirmesin.
+  const long = all.filter((c) => daysBetween(c.on, newest) < LONG_WITHIN_DAYS).sort((a, b) => b.days - a.days)[MIN_PAYMENTS - 1]?.days ?? 0;
+  const credit = all.filter((c) => c.days > Math.max(CASH_DAYS, long * CASH_SHARE));
+  // Son veresiye ödemesinden beri hep çabuk ve benzer tutarda ödüyorsa alışkanlığı değişmiştir: yalnız yeni ödemelere bakılır.
+  const lastCredit = credit.at(-1)?.on ?? newest;
+  const since = all.filter((c) => c.on > lastCredit);
+  const rarest = Math.max(0, ...credit.slice(1).map((c, i) => daysBetween(credit[i].on, c.on)));
+  const changed =
+    since.length >= MIN_PAYMENTS &&
+    since.reduce((a, c) => a + c.count, 0) >= MIN_SETTLED &&
+    daysBetween(lastCredit, newest) > Math.max(CHANGED_AFTER_DAYS, long, CHANGED_GAPS * rarest) &&
+    middle(since.flatMap((c) => c.sizes)) >= middle(credit.flatMap((c) => c.sizes)) * CHANGED_SIZE;
+  const onCredit = !changed && credit.length >= MIN_PAYMENTS && credit.slice(-RECENT).reduce((a, c) => a + c.count, 0) >= MIN_SETTLED;
+  const payments = (changed ? since : onCredit ? credit : all).slice(-RECENT);
   const settled = payments.reduce((a, c) => a + c.count, 0);
   if (settled < MIN_SETTLED || payments.length < MIN_PAYMENTS || !open.length) return null;
   const days = payments.map((c) => c.days).sort((a, b) => a - b);
   const mid = days.length >> 1;
   const usualDays = days.length % 2 ? days[mid] : Math.round((days[mid - 1] + days[mid]) / 2);
-  const limit = Math.max(usualDays + GRACE_DAYS, onCredit ? days[Math.ceil(days.length * MOST) - 1] : Math.max(0, ...credit.map((c) => c.days)));
+  const limit = Math.max(usualDays + GRACE_DAYS, onCredit ? days[Math.ceil(days.length * MOST) - 1] : Math.max(0, ...(changed ? payments : credit).map((c) => c.days)));
 
   const loose = Math.max(0, open.reduce((a, o) => a + o.left, 0) - receivable);
   const late: { inv: SaleInvoice; left: number; daysOpen: number }[] = [];
