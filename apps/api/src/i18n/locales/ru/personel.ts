@@ -924,6 +924,11 @@ const sozluk: Record<string, string> = {
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "Смена замены не может закончиться позже исходной смены.",
   "Görev bu arada bitmiş ya da başkasına verilmiş.": "Задача уже выполнена или передана другому.",
   "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "Выбранное время начала прошло. Время обновлено, сохраните ещё раз.",
+  "Gelmeyen düzenli fatura için karar verildi": "Принято решение по непришедшему регулярному счёту",
+  "Bu tedarikçinin faturası girilmiş ya da başka karar verilmiş. Liste yenilendi, yeniden bakın.": "Счёт этого поставщика уже внесён или принято другое решение. Список обновлён, проверьте снова.",
+  "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "Сверхурочные за этот год: {sure}; законный предел 270 часов в год превышен.",
+  "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "Сверхурочные за этот год: {sure}; до законного предела 270 часов в год осталось {kalan}.",
+  "Yalnızca bu yıl ve geçen yıl görülebilir.": "Можно посмотреть только этот и прошлый год.",
 };
 
 export default sozluk;

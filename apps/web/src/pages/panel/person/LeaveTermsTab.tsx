@@ -155,7 +155,7 @@ function AdjustmentDialog({ membershipId, onClose }: { membershipId: string; onC
   const [note, setNote] = useState('');
   const save = useAccountMutation((api, body: object) => api.post(`/leave-balances/${membershipId}/adjustments`, body), LEAVE_KEYS);
   const n = Number(days.replace(',', '.'));
-  const valid = days !== '' && Number.isFinite(n) && n !== 0 && note.trim().length >= 3;
+  const valid = days.trim() !== '' && Number.isFinite(n) && (n !== 0 || kind === 'OPENING') && note.trim().length >= 3;
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Bakiye düzeltmesi')}</DialogTitle>
@@ -173,7 +173,7 @@ function AdjustmentDialog({ membershipId, onClose }: { membershipId: string; onC
             label={t('Gün')}
             value={days}
             onChange={(e) => setDays(e.target.value)}
-            helperText={kind === 'PAID_OUT' ? t('Ücreti ödenen gün bakiyeden düşer.') : t('Eklemek için artı, düşmek için eksi yazın (ör. 2 ya da -1,5).')}
+            helperText={kind === 'PAID_OUT' ? t('Ücreti ödenen gün bakiyeden düşer.') : kind === 'OPENING' ? t('Ekranda görünen kalan gün ile gerçekte kalan arasındaki farkı yazın: 28 görünüyor ama 10 günü kaldıysa -18. Doğruysa 0 yazın.') : t('Eklemek için artı, düşmek için eksi yazın (ör. 2 ya da -1,5).')}
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
           />
           <TextField type="date" label={t('Geçerli olduğu gün')} value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText={t('Hangi izin yılına yazılacağını bu gün belirler.')} />

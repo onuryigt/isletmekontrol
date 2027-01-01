@@ -217,5 +217,9 @@
 20270301288400_anket_gorevi 25df8ff4d852c9c6e6d8267d4a1437f30f566a7980c26106937e74300b62a30b
 # Gelmeyen kişinin yerine yazılan vardiyanın işareti (varsayılan boş); eski sürüm okumaz ve yazmaz.
 20270301288700_yerine_vardiya cd5d1fcdaec5899ab2d02f5978abe120bdcc451eba84985623916b9f8c535e6b
+# Gelmeyen düzenli fatura için verilen karar (yeni tablo); eski sürüm okumaz ve yazmaz.
+20270301288800_beklenen_fatura 4946a0c50e40b67903fe8195789357e01b74be9ae2b7f0c4df2660c31027bdb3
+# Açılış izin bakiyesi 0 yazılabilir (yalnız kural gevşer); eski sürüm aynı satırları okur.
+20270301288900_acilis_izni_sifir 0283166f20b9db904e717343e0853c5e138193013ebaa0f5b83f19f8fbf2cdff
 # Misafir siparişinde gösterilen ve alınan öneriler (varsayılan boş); eski sürüm okumaz ve yazmaz.
 20270301289200_oneri_sonucu 1641074c1deda84a78a63369eeff375536edf85600a8438359104be6c432dd0a

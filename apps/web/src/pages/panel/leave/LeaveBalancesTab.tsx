@@ -10,6 +10,7 @@ import { saveBlob } from '../../../lib/download';
 import { fmtDate } from '../../../lib/format';
 import { BalanceFilter, balancesCsv, balanceTone, filterBalances, fmtDays, fmtNum, useLeaveBalances } from '../../../lib/leaveTerms';
 import { useBranches } from '../../../lib/queries';
+import { LeaveBacklog } from './LeaveBacklog';
 import { Row, SimpleTable } from '../SalesInsights';
 import { t as translate } from '../../../i18n';
 
@@ -45,6 +46,7 @@ export function LeaveBalancesTab({ onOpen }: { onOpen?: (membershipId: string) =
           {translate('{n} kişinin işe giriş tarihi girilmemiş; bu kişilerin bakiyesi hesaplanamıyor. Personel kartından işe giriş tarihini girin.', { n: t.noHireDate })}
         </Alert>
       )}
+      <LeaveBacklog branchId={f.branchId} />
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} alignItems={{ md: 'center' }}>
         <TextField
           size="small"

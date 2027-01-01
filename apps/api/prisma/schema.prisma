@@ -171,6 +171,7 @@ model Account {
   shiftHandoverItems      ShiftHandoverItem[]
   shiftHandoverReceipts   ShiftHandoverReceipt[]
   inspectionSurveyTasks   InspectionSurveyTask[]
+  ledgerExpectedInvoices  LedgerExpectedInvoice[]
   taskRecurrences         TaskRecurrence[]
   taskPhotos              TaskPhoto[]
   taskFiles               TaskFile[]
@@ -609,6 +610,8 @@ model Branch {
   posOrderBoards       PosOrderBoard[]
 
   posCashDiffs PosCashDiff[]
+  ledgerExpectedInvoices LedgerExpectedInvoice[]
+
   @@unique([accountId, id])
   @@index([accountId])
   @@index([businessId])
@@ -4592,6 +4595,7 @@ model LedgerParty {
   posEntries     PosAccountEntry[]
   lineMatches InvoiceLineMatch[]
   giftCardGroup PosGiftCardGroup?
+  expectedInvoices LedgerExpectedInvoice[]
 
   @@unique([accountId, id])
   @@unique([businessId, taxId])
@@ -14427,6 +14431,27 @@ model LedgerPaymentPlanInstallment {
 }
 
 /// Ödeme sözü: carinin (ya da bizim) belirli günde belirli tutarı ödeme sözü.
+/// Düzenli tedarikçinin gelmeyen faturası için karar (docs/sozlesme/girilmeyen-fatura.md). `skippedTo` boşsa artık
+/// beklenmiyordur; `lastDay`den sonra yeni fatura girilirse karar düşer.
+model LedgerExpectedInvoice {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  partyId       String    @map("party_id") @db.Uuid
+  lastDay       DateTime  @map("last_day") @db.Date
+  skippedTo     DateTime? @map("skipped_to") @db.Date
+  decidedById   String?   @map("decided_by_id") @db.Uuid
+  decidedByName String    @map("decided_by_name")
+  decidedAt     DateTime  @default(now()) @map("decided_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  party   LedgerParty @relation(fields: [accountId, partyId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, branchId, partyId])
+  @@map("ledger_expected_invoices")
+}
+
 model LedgerPaymentPromise {
   id              String    @id @default(uuid()) @db.Uuid
   accountId       String    @map("account_id") @db.Uuid

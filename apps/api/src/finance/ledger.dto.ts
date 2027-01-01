@@ -251,6 +251,14 @@ export class SummaryQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
 }
 
+/** Gelmeyen düzenli fatura için karar; `expectedDay` ekranda görünen beklenen gündür. */
+export class ExpectedInvoiceDto {
+  @IsUUID() branchId!: string;
+  @IsUUID() partyId!: string;
+  @IsIn(['SKIP', 'STOP', 'EXPECT']) decision!: 'SKIP' | 'STOP' | 'EXPECT';
+  @ValidateIf((d: ExpectedInvoiceDto) => d.decision !== 'EXPECT') @Matches(DAY_RE, DAY_MSG) expectedDay?: string;
+}
+
 /** u-muhasebe A8: onaylayan, son alış fiyatından sapan kalemleri gördüğünü bildirir. */
 export class ApproveInvoiceDto {
   @IsOptional() @IsBoolean() acknowledgePriceDeviation?: boolean;

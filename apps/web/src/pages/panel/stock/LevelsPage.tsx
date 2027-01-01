@@ -48,6 +48,7 @@ import { convertQty, fmtQty, fmtUnitCost, type LevelRow, type LevelStatus, parse
 import { BranchMatrixView } from './BranchMatrixView';
 import { StockValueWhyDialog, WHY_DAYS } from './StockValueWhyDialog';
 import { GroupTotals } from './GroupTotals';
+import { IdleStock } from './IdleStock';
 import { NegativeStock } from './NegativeStock';
 import { groupIndent, groupTree } from '../../../lib/productLists';
 import { type BulkLine, BulkReasonDialog, type BulkResult, BulkSaveBar } from './BulkAdjust';
@@ -435,6 +436,7 @@ export function StockLevelsPage() {
             </Grid>
           </Grid>
           {!categoryId && !q.trim() && critical !== '1' && !editMode && <NegativeStock filter={{ businessId: scope.businessId, branchId: scope.branchId, warehouseId: validWarehouse }} />}
+          {!categoryId && !q.trim() && critical !== '1' && !editMode && !validWarehouse && <IdleStock filter={{ businessId: scope.businessId, branchId: scope.branchId }} />}
           {data.items.some((r) => r.hasLevel) && (
             <Stack direction="row" justifyContent="flex-end" sx={{ mt: -1, mb: 1 }}>
               <Button onClick={() => setWhy('30')} sx={{ minHeight: 44 }}>{t('Stok değeri neden değişti?')}</Button>

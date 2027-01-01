@@ -13,6 +13,7 @@ import { LedgerReportsService } from './ledger-reports.service';
 import { LedgerSetupService } from './ledger-setup.service';
 import { LedgerController } from './ledger.controller';
 import { OtherPaymentsService } from './other-payments.service';
+import { MissingInvoicesService } from './missing-invoices.service';
 import { PartiesService } from './parties.service';
 import { PartyImportController } from './party-import.controller';
 import { InvoiceDisputesService } from './party-relations/invoice-disputes.service';
@@ -41,6 +42,7 @@ export const FINANCE_PROVIDERS = [
   PartiesService,
   InvoiceEffects,
   InvoicesService,
+  MissingInvoicesService,
   InvoiceReturnsService,
   LedgerReportsService,
   PartyRelationsService,

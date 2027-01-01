@@ -71,7 +71,7 @@ export class TaskStrandedService {
         // Dünden gelen vardiya ancak sürdüğü sürece bugüne aittir; görevin son zamanından önce başlayan da sayılır.
         const dayShifts = shifts.filter((s) => (dayIn(s.startsAt, tz) === today || (s.startsAt < dayStart && s.endsAt > now) || (s.startsAt > now && s.startsAt < r.dueAt!)));
         // Çıkışı unutulmuş kayıt içeride sayılmaz; dünkü işinden gece çıkan kişi bu akşamın işinden çıkmış değildir.
-        const dayRecords = records.filter((x) => !x.clockOutMissing && !isForgottenOpen(x, now) && (!x.clockOutAt || x.clockInAt >= dayStart || (r.dueAt!.getTime() < dayStart.getTime() + NIGHT && now.getTime() - x.clockOutAt.getTime() < OUT_HOURS)));
+        const dayRecords = records.filter((x) => !x.clockOutMissing && !isForgottenOpen(x, now) && (!x.clockOutAt || x.clockInAt >= dayStart || ((r.dueAt!.getTime() < dayStart.getTime() + NIGHT || r.dueAt! < now || r.dueAt!.getTime() - x.clockOutAt.getTime() < OUT_HOURS) && now.getTime() - x.clockOutAt.getTime() < OUT_HOURS)));
         const away = new Map<string, DayLeave>();
         for (const l of leaves) if (l.startMinute === null && l.startDate <= parseDay(today)! && l.endDate >= parseDay(today)!) away.set(l.membershipId, { membershipId: l.membershipId, until: l.endDate.toISOString().slice(0, 10) });
         const mine = <T extends { membershipId: string }>(xs: T[]) => xs.filter((x) => x.membershipId === r.assigneeId);

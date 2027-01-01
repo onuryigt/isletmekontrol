@@ -262,6 +262,7 @@ export const AUDIT_ACTIONS = {
   'ledger.tag_archived': 'Etiket arşivlendi ya da geri alındı',
   'ledger.vat_group_saved': 'KDV grubu eklendi ya da değişti',
   'ledger.vat_group_archived': 'KDV grubu arşivlendi ya da geri alındı',
+  'ledger.expected_invoice_decided': 'Gelmeyen düzenli fatura için karar verildi',
   'ledger.invoice_created': 'Fatura ya da belge kaydedildi',
   'ledger.invoice_updated': 'Fatura ya da belge düzeltildi',
   'ledger.invoice_deleted': 'Fatura ya da belge silindi',

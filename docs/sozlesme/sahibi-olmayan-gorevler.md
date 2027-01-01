@@ -8,7 +8,7 @@ Bakılan görevler: bir kişiye verilmiş, açık, merkez onayı beklemeyen; son
 |---|---|
 | `LEAVE` | Bugün onaylı tam gün izinli. `until` iznin son günü. İzin türü yazılmaz |
 | `NO_SHOW` | Bugünkü vardiyası başlayalı 5 dakikadan çok oldu, giriş yok. Çıkışı unutulan giriş gelmiş sayılır; saatlik izin vardiyanın başını kapsıyorsa izin bitince bakılır, tamamını kapsıyorsa kişi izinlidir (`LEAVE`); gece yarısından sonra dün izinli olan da öyle. Yalnız bugün o şubede giriş yapan varsa söylenir |
-| `OUT` | Bugün başlayan işinden ya da (görev bu gecenin kapanış işi ya da gecikmişse) son 3 saat içinde çıkış yaptı ve süren vardiyası yok. `at` çıkış saati |
+| `OUT` | Bugün başlayan işinden ya da (görev bu gecenin kapanış işiyse, gecikmişse ya da son zamanı çıkıştan sonraki 3 saat içindeyse) son 3 saat içinde çıkış yaptı ve süren vardiyası yok. `at` çıkış saati |
 | `OFF` | Bugün vardiyası yok. Vardiyaya yazılmayan kişi için söylenmez. Yalnız bugün o şubede vardiya planı varsa söylenir |
 
 Kişi içerideyse, molaya çıkmış olabilirse ya da son zamandan önce (gecikmiş görevde gün içinde) vardiyası başlayacaksa görev çıkmaz. Planı ve giriş çıkışı kullanmayan işletmede tahmin yürütülmez.

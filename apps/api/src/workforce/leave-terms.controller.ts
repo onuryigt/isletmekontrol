@@ -6,6 +6,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import {
   AssignLeaveDto,
   LeaveAdjustmentDto,
+  LeaveBacklogQueryDto,
   LeaveBalancesQueryDto,
   LeavePreviewQueryDto,
   LeaveWorkDaysDto,
@@ -15,6 +16,7 @@ import {
   WeeklyOffQueryDto,
   WorkConditionDto,
 } from './leave-terms.dto';
+import { LeaveBacklogService } from './leave-backlog.service';
 import { LeaveTermsService } from './leave-terms.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -67,12 +69,21 @@ export class LeaveAssignController {
 
 @Controller('leave-balances')
 export class LeaveBalancesController {
-  constructor(private readonly service: LeaveTermsService) {}
+  constructor(
+    private readonly service: LeaveTermsService,
+    private readonly backlog: LeaveBacklogService,
+  ) {}
 
   /** Ekip bakiye listesi (LEAVE_APPROVE ya da LEAVE_MANAGE; serviste denetlenir). */
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: LeaveBalancesQueryDto) {
     return this.service.balances(access, q);
+  }
+
+  /** Birikmiş izin ve izne çıkmak için uygun tarih (docs/sozlesme/birikmis-izin.md). */
+  @Get('backlog')
+  backlogs(@CurrentAccess() access: Access, @Query() q: LeaveBacklogQueryDto) {
+    return this.backlog.list(access, q.branchId);
   }
 
   @Get('me')
@@ -153,4 +164,4 @@ export const LEAVE_TERMS_CONTROLLERS = [
   WorkConditionsController,
   WeeklyOffsController,
 ];
-export const LEAVE_TERMS_PROVIDERS = [LeaveTermsService];
+export const LEAVE_TERMS_PROVIDERS = [LeaveTermsService, LeaveBacklogService];

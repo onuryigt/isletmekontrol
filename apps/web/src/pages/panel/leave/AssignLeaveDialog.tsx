@@ -50,6 +50,8 @@ export interface AssignLeaveDialogProps {
   membershipId?: string;
   personName?: string;
   day?: string;
+  /** Önerilen iznin son günü; verilmezse tek gün. */
+  until?: string;
   onDone?(message: string): void;
 }
 
@@ -62,12 +64,12 @@ export function AssignLeaveDialog(props: AssignLeaveDialogProps) {
   return <AssignLeaveForm {...props} />;
 }
 
-function AssignLeaveForm({ onClose, membershipId: fixedPerson, personName, day, onDone }: AssignLeaveDialogProps) {
+function AssignLeaveForm({ onClose, membershipId: fixedPerson, personName, day, until, onDone }: AssignLeaveDialogProps) {
   const today = dayKey(new Date());
   const [membershipId, setMembershipId] = useState(fixedPerson ?? '');
   const [type, setType] = useState<LeaveType>('ANNUAL');
   const [startDate, setStartDate] = useState(day ?? today);
-  const [endDate, setEndDate] = useState(day ?? today);
+  const [endDate, setEndDate] = useState(until ?? day ?? today);
   const [hourly, setHourly] = useState(false);
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('12:00');
