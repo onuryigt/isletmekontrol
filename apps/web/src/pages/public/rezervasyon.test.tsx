@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes } from '../../test/fakeApi';
+import { preorderLine } from '../../lib/reservations';
 import { renderApp } from '../../test/render';
 
 const P = '/public/rezervasyon/tok1';
@@ -250,6 +251,14 @@ describe('internet sayfasının ayarı', () => {
     await waitFor(() => expect(api.find('PUT', `${K}/page`)[0]?.body).toMatchObject({ queue: true, enabled: false }));
   });
 
+  it('yemeği önceden seçme açılır, QR menü yayında değilse söylenir; eski sunucuda sorulmaz', async () => {
+    const { api, d } = await open({ preorder: false, preorderReady: false });
+    await userEvent.click(await d.findByRole('switch', { name: 'Misafir yemeğini gelmeden seçebilsin' }));
+    expect(d.getByText(/QR menünüz yayında değil/)).toBeInTheDocument();
+    await userEvent.click(d.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `${K}/page`)[0]?.body).toMatchObject({ preorder: true }));
+  });
+
   it('açılır, sınır dışı sayı kaydedilmez', async () => {
     const { api, d } = await open();
     expect(await d.findByLabelText('Sayfanın bağlantısı')).toHaveValue(saved.url);
@@ -271,5 +280,58 @@ describe('internet sayfasının ayarı', () => {
     expect(await d.findByText(/Bu şubede masa yok/)).toBeInTheDocument();
     expect(d.getByLabelText('En çok kişi')).toBeDisabled();
     expect(d.queryByRole('button', { name: 'Kaydet' })).toBeNull();
+  });
+});
+
+describe('yemeği önceden seçme', () => {
+  const I = '/public/rezervasyon/istek/r.s';
+  const item = (id: string, name: string, price: number) => ({ id, name, price, discount: 0, soldOut: false, groups: [], slots: [], category: 'Yemek', categoryPath: ['Yemek'], rank: 0 });
+  const menu = { name: 'Moda', open: true, ticketToken: null, currency: 'TRY', items: [item('kofte', 'Köfte', 25000), item('kunefe', 'Künefe', 20000)], wifiNetworks: [], style: { published: true, orders: true, direct: true, calls: false, gps: false, showRequestPrice: true, color: '', theme: 'LIGHT', start: '', end: '', wifi: '', social: '', reviews: '', logo: '', cover: '' } };
+  const quote = { subtotal: 50000, discount: 0, service: 0, total: 50000, amounts: [50000] };
+
+  it('menüden seçer, kaydedince rezervasyonunda görür; sonra siler', async () => {
+    let now: object = { ...mine, preorder: [] };
+    const { api } = guest('/rezervasyon/istek/r.s', {
+      [`GET ${I}`]: () => now, [`GET ${I}/menu`]: { menu, lines: [] }, [`POST ${I}/on-siparis/hesap`]: quote,
+      [`POST ${I}/on-siparis`]: (r: FakeRequest) => (now = { ...mine, preorder: (r.body as { lines: object[] }).lines.length ? [{ name: 'Köfte', quantity: 2 }] : [] }),
+    });
+    await userEvent.click(await screen.findByRole('link', { name: 'Menüden seç' }));
+    const add = await screen.findByRole('button', { name: 'Köfte · Sepete ekle' });
+    expect(screen.getByText(/masaya oturunca sipariş edilir/)).toBeInTheDocument();
+    expect(screen.queryByText(/Masada açık adisyon yok/)).toBeNull();
+    await userEvent.click(add);
+    await userEvent.click(screen.getByRole('button', { name: /^Köfte .*artır/ }));
+    const save = await screen.findByRole('button', { name: 'Seçimi kaydet' });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    expect(await screen.findByText('2 × Köfte')).toBeInTheDocument();
+    expect(api.find('POST', `${I}/on-siparis`)[0].body).toEqual({ lines: [{ menuItemId: 'kofte', quantity: 2 }] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Seçimi sil' }));
+    expect(await screen.findByRole('link', { name: 'Menüden seç' })).toBeInTheDocument();
+    expect(api.find('POST', `${I}/on-siparis`)[1].body).toEqual({ lines: [] });
+  });
+
+  it('eski seçim sepette açılır; kapalıysa sorulmaz ve nedeni yazar', async () => {
+    guest('/rezervasyon/istek/r.s/yemek', { [`GET ${I}/menu`]: { menu, lines: [{ menuItemId: 'kunefe', quantity: 1 }] }, [`POST ${I}/on-siparis/hesap`]: quote });
+    expect(await screen.findByRole('button', { name: 'Seçimi kaydet' })).toBeInTheDocument();
+  });
+  it('sepeti boşaltan kaydedip seçimini siler; menüden kalkan ürün sepete girmez', async () => {
+    const { api } = guest('/rezervasyon/istek/r.s/yemek', { [`GET ${I}`]: mine, [`GET ${I}/menu`]: { menu, lines: [{ menuItemId: 'kunefe', quantity: 1 }, { menuItemId: 'kalkan', quantity: 1 }] }, [`POST ${I}/on-siparis/hesap`]: quote, [`POST ${I}/on-siparis`]: { ...mine, preorder: [] } });
+    expect(await screen.findByText('Artık menüde olmayan ürün seçiminizden çıkarıldı.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Künefe azalt' }));
+    expect(screen.getByText(/önceki seçiminiz silinir/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Seçimi kaydet' }));
+    await waitFor(() => expect(api.find('POST', `${I}/on-siparis`)).toHaveLength(1));
+    expect(api.find('POST', `${I}/on-siparis`)[0].body).toEqual({ lines: [] });
+  });
+  it('tartılan ürün kilogramla yazılır', () => {
+    expect(preorderLine({ name: 'Pirzola', quantity: 0.5, kg: true, note: 'Az pişmiş' })).toBe('0,5 kg Pirzola · Az pişmiş');
+  });
+  it('sunucu sunmuyorsa rezervasyon sayfasında yazmaz; menü açılmazsa geri dönülür', async () => {
+    guest('/rezervasyon/istek/r.s/yemek', { [`GET ${I}`]: mine, [`GET ${I}/menu`]: reply(403, { message: 'Yemek önceden seçilemiyor. Siparişinizi masada verirsiniz.' }) });
+    expect(await screen.findByText(/Siparişinizi masada verirsiniz/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Rezervasyona dön' }));
+    expect(await screen.findByText(/onay bekliyor/)).toBeInTheDocument();
+    expect(screen.queryByText('Yemeğinizi önceden seçin')).toBeNull();
   });
 });

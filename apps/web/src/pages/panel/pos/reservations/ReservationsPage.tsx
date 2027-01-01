@@ -8,7 +8,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../../compone
 import { SectionCard, type Status, StatusBadge } from '../../../../components/ui';
 import { t } from '../../../../i18n';
 import { fmtDay, fmtLongDay, fmtNumber } from '../../../../lib/format';
-import { clockIn, phoneText, RESERVATION_STATUS_LABEL, type Reservation, type ReservationDay, type ReservationStatus, shiftDay, useReservationBranches, useReservationDay, useReservationWrite } from '../../../../lib/reservations';
+import { clockIn, phoneText, preorderCount, type PreorderItem, preorderLine, RESERVATION_STATUS_LABEL, type Reservation, type ReservationDay, type ReservationStatus, shiftDay, useReservationBranches, useReservationDay, useReservationWrite } from '../../../../lib/reservations';
 import { useSharedBranch } from '../../../../lib/sharedBranch';
 import { whatsappLink } from '../../../../lib/whatsapp';
 import { BranchPicker, NoUnits } from '../common';
@@ -108,6 +108,13 @@ function ReservationRow({ r, d, shop, onForm, onEnd, onGuest }: { r: Reservation
             </Button>
           )}
           {[r.note, r.guest?.note].filter(Boolean).map((n, i) => <Typography key={i} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{n}</Typography>)}
+          {!!r.preorder?.items.length && (
+            <Box component="section" aria-label={t('Önceden seçtikleri')} sx={{ mt: 0.5 }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('Önceden seçtikleri')}</Typography>
+              {r.preorder.items.map((x, i) => <Typography key={i} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{preorderLine(x)}</Typography>)}
+              {!!r.preorder.missing?.length && <Typography variant="body2" color="warning.main">{t('Adisyona eklenemedi: {adlar}', { adlar: r.preorder.missing.join(', ') })}</Typography>}
+            </Box>
+          )}
           {r.review && (
             <Box sx={{ mt: 0.5 }}>
               <StatusBadge status={r.review.stars > 3 ? 'ahead' : r.review.stars > 2 ? 'behind' : 'critical'} label={`${r.review.stars}/5`} />
@@ -156,6 +163,14 @@ function WalkIns({ d }: { d: ReservationDay }) {
   );
 }
 
+/** Günün onaylı rezervasyonlarında önceden seçilenlerin toplamı: mutfak hazırlığını buna göre yapar. */
+function PreorderTotals({ items }: { items: Reservation[] }) {
+  const totals = new Map<string, PreorderItem>();
+  for (const x of items.filter((r) => r.status === 'CONFIRMED').flatMap((r) => r.preorder?.items ?? [])) totals.set((x.kg ? 'kg ' : '') + x.name, { ...x, quantity: (totals.get((x.kg ? 'kg ' : '') + x.name)?.quantity ?? 0) + x.quantity });
+  if (!totals.size) return null;
+  return <Typography variant="body2">{t('Önceden seçilenler')}: {[...totals.values()].sort((a, b) => b.quantity - a.quantity).map(preorderCount).join(' · ')}</Typography>;
+}
+
 function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme ve şube adı. */ shop: string }) {
   const [day, setDay] = useState('');
   const [showClosed, setShowClosed] = useState(false);
@@ -199,6 +214,7 @@ function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme
       <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       {loading && <Loading />}
       {!loading && <WalkIns d={d} />}
+      {!loading && <PreorderTotals items={booked} />}
       {!loading && d.requests.length > 0 && (
         <SectionCard title={t('Onay bekleyen istekler')} subtitle={t('Bütün günlerden; onaylanana kadar masa tutmaz.')}>
           <Rows items={d.requests} label={t('Onay bekleyen istekler')} {...actions} />

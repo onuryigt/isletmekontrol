@@ -771,6 +771,80 @@ describe('satış ekranı (/satis)', () => {
     if (!member) expect(screen.queryByText(/Cihazda onaylandı, kaydet/)).toBeNull();
   });
 
+  it('yazılan sipariş okunur: hazır olanlar tek dokunuşla eklenir, seçim isteyen kutuda kalıp pencereyle eklenir', async () => {
+    const server = posServer();
+    renderPos(server.routes, { signedIn: true });
+    const search = await screen.findByRole('textbox', { name: 'Ürün ara' });
+    const adds = () => server.commands.filter((c) => c.body.type === 'ADD_ITEM').map((c) => c.body);
+    await userEvent.click(search);
+    await userEvent.paste('iki çay açık, bir latte yulaf sütü, üç hamsi');
+    const order = within(await screen.findByRole('region', { name: 'Yazılan sipariş' }));
+    expect(order.getByText('2 × Çay')).toBeVisible();
+    expect(order.getByText('Not: açık')).toBeVisible();
+    expect(order.getByText('Menüde bulunamadı')).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(adds()[0]).toMatchObject({ menuItemId: ITEM_CAY, quantity: 2, note: 'açık' }));
+    await waitFor(() => expect(adds().length).toBeGreaterThan(1));
+    expect(adds()[1]).toMatchObject({ menuItemId: ITEM_LATTE });
+    expect(search).toHaveValue('üç hamsi');
+
+    await userEvent.clear(search);
+    await userEvent.paste('1 çay 2 latte');
+    await userEvent.click(await screen.findByRole('button', { name: 'Latte: seç ve ekle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Latte' }));
+    expect(search).toHaveValue('1 çay 2 latte');
+    await userEvent.click(dialog.getByRole('radio', { name: 'İnek sütü' }));
+    await userEvent.click(dialog.getByRole('button', { name: /^Ekle · ₺180,00/ }));
+    await waitFor(() => expect(adds()[2]).toMatchObject({ menuItemId: ITEM_LATTE, quantity: 2 }));
+    await waitFor(() => expect(search).toHaveValue('1 çay'));
+    await userEvent.click(await screen.findByRole('button', { name: '1 ürünü ekle' }));
+    await waitFor(() => expect(adds()[3]).toMatchObject({ menuItemId: ITEM_CAY }));
+    expect(search).toHaveValue('');
+
+    // Anlaşılmayan söz: pencere açılır, vazgeçince yazı kaybolmaz.
+    await userEvent.click(search);
+    await userEvent.paste('bir buçuk çay');
+    expect(screen.queryByRole('button', { name: '1 ürünü ekle' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Çay: seç ve ekle' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Çay' })).getByDisplayValue('buçuk')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(search).toHaveValue('bir buçuk çay');
+    expect(adds()).toHaveLength(4);
+  });
+
+  it('yavaş bağlantıda ardından yazılan sipariş de eklenir; kilitte duranlar kutuya döner', async () => {
+    const server = posServer();
+    let gate: Promise<void> | null = null;
+    renderPos(server.routes, { signedIn: true, wrapFetch: (f) => async (input, init) => { if (gate && String(input).endsWith('/commands')) await gate; return f(input, init); } });
+    const search = await screen.findByRole('textbox', { name: 'Ürün ara' });
+    const adds = () => server.commands.filter((c) => c.body.type === 'ADD_ITEM').map((c) => c.body.menuItemId);
+    let open = () => {};
+    gate = new Promise((r) => { open = r; });
+    await userEvent.click(search);
+    await userEvent.paste('2 çay 1 kaşarlı tost');
+    await userEvent.keyboard('{Enter}');
+    await userEvent.paste('3 kaşarlı tost 1 çay');
+    await userEvent.keyboard('{Enter}');
+    expect(search).toHaveValue('');
+    await act(async () => { gate = null; open(); });
+    await waitFor(() => expect(adds()).toHaveLength(4));
+    expect(adds().sort()).toEqual([ITEM_CAY, ITEM_CAY, ITEM_TOST, ITEM_TOST].sort());
+
+    server.routes['POST /pos/tickets/t1/commands'] = () => reply(409, { code: 'POS_CLOSED_ELSEWHERE', message: 'Adisyon kapandı.' });
+    await userEvent.paste('2 çay 1 kaşarlı tost');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(search).toHaveValue('2 çay, 1 kaşarlı tost'));
+
+    // Belirsiz satırın tahmini kutuya sayıyla dönmez: ikinci Enter de eklemez.
+    const before = server.commands.length;
+    await userEvent.clear(search);
+    await userEvent.paste('2 çay kaşarlı tost');
+    await userEvent.keyboard('{Enter}{Enter}');
+    expect(search).toHaveValue('2 çay kaşarlı tost');
+    expect(server.commands).toHaveLength(before);
+  });
+
   it('arama kutusunda Enter tek eşleşeni ekler; F9 kartla ödeme penceresini açar', async () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });

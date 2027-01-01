@@ -973,6 +973,21 @@ describe('rezervasyondan oturtma', () => {
   const start = async () => userEvent.click(await screen.findByRole('button', { name: 'Masa 1 · Misafiri oturt' }));
   const confirm = async () => screen.findByRole('button', { name: 'Misafiri oturt' });
 
+  it('önceden seçtiklerini gösterir; eklenemeyen varsa adisyona geçmeden söyler', async () => {
+    const api = setup(true, {
+      [get]: { ...detail, preorder: { items: [{ name: 'Köfte', quantity: 2, detail: 'Az pişmiş' }] } },
+      ['POST ' + post]: { ...seated, preorder: { items: [{ name: 'Köfte', quantity: 2 }], missing: ['Künefe'] } },
+    });
+    await start();
+    expect(await screen.findByText('2 × Köfte · Az pişmiş')).toBeVisible();
+    await userEvent.click(await confirm());
+    expect(await screen.findByText(/adisyona eklenmedi: Künefe/)).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Masa 1 · #41' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyonu aç' }));
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeVisible();
+    expect(api.find('POST', post)).toHaveLength(1);
+  });
+
   it.each([false, true])('salon değiştirip misafiri oturtunca aynı salona döner, yanıt kaybı %s', async lost => {
     const cfg = cfgOf({ startPage: 'TABLES', afterOrder: 'TABLES' });
     cfg.can = { ...cfg.can!, reservation: true };
