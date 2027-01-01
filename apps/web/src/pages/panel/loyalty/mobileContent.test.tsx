@@ -264,3 +264,31 @@ it('iki kampanyanın sonucu karışmaz; sonucu bilinmeyen gönderime "ulaşmadı
   expect(await screen.findByText('Bildirimin ulaşıp ulaşmadığı bilinmiyor.')).toBeVisible();
   expect(api.find('GET', '/mobile-admin/campaigns/b/result')).toHaveLength(1);
 });
+
+it('otomatik mesajın sonucu istenince okunur; kaydedilmemiş kuralda, eski sunucuda ve yalnız bildirim yetkisinde düğme yoktur', async () => {
+  const rule = (kind: string, id: string | null) => ({ id, kind, active: true, days: 30, title: 'Başlık', body: 'Metin', bonusPoints: 0, sendHour: 11, lastRunOn: null, sent30: 4 });
+  const none = { members: 0, came: 0, cameBefore: 0 };
+  const rules = (results?: boolean) => ({ 'GET /mobile-admin/deliveries': { items: [] }, 'GET /mobile-admin/auto-rules': { expiryDays: null, weeklyCap: 2, results, items: [rule('BIRTHDAY', 'r1'), rule('INACTIVE', 'r2')], welcome: rule('WELCOME', null) },
+    'GET /mobile-admin/auto-rules/BIRTHDAY/result': { days: 7, sentDays: 90, running: false, currency: 'TRY', reached: { members: 20, came: 5, cameBefore: 2, spend: 125_000, spendBefore: 40_000, opened: 0, openedCame: 0 }, missed: none, unknown: 0 },
+    'GET /mobile-admin/auto-rules/INACTIVE/result': { days: 7, sentDays: 90, running: false, currency: 'TRY', reached: { ...none, spend: 0, spendBefore: 0, opened: 0, openedCame: 0 }, missed: none, unknown: 0 } });
+  const show = async () => { fireEvent.click(await screen.findByRole('tab', { name: 'Otomatik' })); await screen.findByText('Doğum günü'); };
+  const api = open(overview(), rules(true));
+  await show();
+  const buttons = screen.getAllByRole('button', { name: 'Sonucunu göster' });
+  expect(buttons).toHaveLength(2);
+  expect(api.calls.filter((c) => c.path.endsWith('/result'))).toHaveLength(0);
+  fireEvent.click(buttons[0]!);
+  const box = await screen.findByRole('region', { name: 'Bildirimden sonra gelenler' });
+  expect(box).toHaveTextContent('Bildirim ulaşan 20 üyeden 5 üye geldi (%25).');
+  expect(box).toHaveTextContent('Son 90 günün üstünden bir hafta geçmiş gönderimleri.');
+  fireEvent.click(buttons[1]!);
+  expect(await screen.findByText('Son 90 günde üstünden bir hafta geçmiş gönderim yok.')).toBeVisible();
+  cleanup();
+  open(overview(), rules());
+  await show();
+  expect(screen.queryByRole('button', { name: 'Sonucunu göster' })).toBeNull();
+  cleanup();
+  open(overview({ permissions: { loyalty: false, content: false, notify: true } }), rules(true), { MOBILE_NOTIFY: 'ACCOUNT' });
+  await show();
+  expect(screen.queryByRole('button', { name: 'Sonucunu göster' })).toBeNull();
+});

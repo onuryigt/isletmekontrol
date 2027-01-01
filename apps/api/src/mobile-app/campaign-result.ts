@@ -5,6 +5,12 @@ import { SALE_MEMBER_ID, SALE_MEMBER_JOIN } from '../loyalty/sale-member';
 
 /** Bildirimden sonra bakılan süre. Kıyas bir hafta öncenin aynı gün ve saatleridir; süre dolmadıysa ikisi de geçen süre kadardır. */
 export const RESULT_DAYS = 7;
+/** Otomatik mesajda bu kadar günün gönderimleri birlikte sayılır; bir haftası dolmamış olan girmez. */
+export const AUTO_RESULT_DAYS = 90;
+const DAY = 86_400_000;
+
+/** Tek bildirim ya da bir otomatik kuralın gönderimleri. Kuraldan birkaç mesaj alan üyenin ilki sayılır. */
+type Sends = { campaignId: string } | { ruleKind: string };
 
 export interface CampaignResult {
   days: number;
@@ -26,15 +32,17 @@ interface Row { reached: boolean; members: number; came: number; came_before: nu
  * oturan üye "geldi" sayılmaz. Elle puan verilen ziyaret de ziyarettir, tutarı kasada olmadığı için harcamaya girmez.
  * Sonucu bilinmeyen gönderim (`pending`) iki yana da yazılmaz.
  */
-export async function campaignResult(tx: Tx, at: { accountId: string; businessId: string; campaignId: string; currency: string; now: Date }): Promise<CampaignResult> {
-  const { accountId, businessId, campaignId, now } = at;
+export async function campaignResult(tx: Tx, at: { accountId: string; businessId: string; currency: string; now: Date; sends: Sends }): Promise<CampaignResult> {
+  const { accountId, businessId, now, sends } = at;
+  const only = 'campaignId' in sends ? Prisma.sql`d.campaign_id = ${sends.campaignId}::uuid`
+    : Prisma.sql`d.kind = 'AUTO' AND d.rule_kind = ${sends.ruleKind} AND d.created_at >= ${new Date(+now - AUTO_RESULT_DAYS * DAY)} AND d.created_at < ${new Date(+now - RESULT_DAYS * DAY)}`;
   const span = Prisma.sql`interval '${Prisma.raw(String(RESULT_DAYS))} days'`;
   const rows = await tx.$queryRaw<Row[]>(Prisma.sql`
     WITH sent AS (
       SELECT d.member_id, min(d.created_at) AS at, bool_or(d.status = 'SENT') AS reached, bool_or(d.opened_at IS NOT NULL) AS opened,
         LEAST(${span}, (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') - min(d.created_at)) AS span
       FROM mobile_push_deliveries d
-      WHERE d.account_id = ${accountId}::uuid AND d.business_id = ${businessId}::uuid AND d.campaign_id = ${campaignId}::uuid AND NOT d.pending
+      WHERE d.account_id = ${accountId}::uuid AND d.business_id = ${businessId}::uuid AND ${only} AND NOT d.pending
       GROUP BY 1
     ), bounds AS (SELECT min(at) AS first, max(at) AS last FROM sent), visits AS (
       SELECT ${SALE_MEMBER_ID} AS member_id, COALESCE(t.opened_at, s.opened_at, s.sold_at) AS at, s.type = 'SALE' AS visit, s.currency,
@@ -61,7 +69,7 @@ export async function campaignResult(tx: Tx, at: { accountId: string; businessId
       (count(*) FILTER (WHERE opened))::int AS opened, (count(*) FILTER (WHERE opened AND came))::int AS opened_came,
       (SELECT array_agg(DISTINCT c) FROM per p2 CROSS JOIN LATERAL unnest(p2.currencies) c WHERE p2.reached = per.reached) AS currencies, max(at) AS last
     FROM per GROUP BY reached`);
-  const unknown = await tx.mobilePushDelivery.count({ where: { accountId, businessId, campaignId, pending: true } });
+  const [{ n: unknown }] = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`SELECT count(*)::int AS n FROM mobile_push_deliveries d WHERE d.account_id = ${accountId}::uuid AND d.business_id = ${businessId}::uuid AND ${only} AND d.pending`);
   const yes = rows.find((r) => r.reached);
   const no = rows.find((r) => !r.reached);
   const found = yes?.currencies ?? [];
@@ -69,7 +77,7 @@ export async function campaignResult(tx: Tx, at: { accountId: string; businessId
   const last = Math.max(0, ...rows.map((r) => +r.last));
   return {
     days: RESULT_DAYS,
-    running: last > +now - RESULT_DAYS * 86_400_000,
+    running: last > +now - RESULT_DAYS * DAY,
     currency,
     reached: {
       members: yes?.members ?? 0, came: yes?.came ?? 0, cameBefore: yes?.came_before ?? 0,

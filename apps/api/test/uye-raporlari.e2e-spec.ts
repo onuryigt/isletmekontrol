@@ -429,4 +429,18 @@ describe('Üye raporları ve sadakat kayıtları', () => {
     await get(b, b, 404);
     await get(boss, a, 403);
   });
+
+  it('otomatik mesajın sonucu: kuralın bir haftası dolmuş gönderimleri sayılır, öteki kuralın ve dünkü mesajınki sayılmaz', async () => {
+    const [came, silent, other, fresh] = [await customer('Kutlanan'), await customer('Kutlanıp gelmeyen'), await customer('Özlenen'), await customer('Dün kutlanan')];
+    const send = (m: { id: string }, rule: string, days: number, status = 'SENT') => db.query(`INSERT INTO mobile_push_deliveries (id, account_id, business_id, member_id, kind, rule_kind, status, created_at) VALUES (gen_random_uuid(), $1, $2, $3, 'AUTO', $4, $5, (now() AT TIME ZONE 'UTC') - $6 * interval '1 day')`, [a.accountId, a.businessId, m.id, rule, status, days]);
+    await send(came, 'BIRTHDAY', 20); await send(silent, 'BIRTHDAY', 20, 'NO_DEVICE'); await send(other, 'INACTIVE', 20); await send(fresh, 'BIRTHDAY', 1); await send(other, 'BIRTHDAY', 100);
+    for (const m of [came, other, fresh]) await db.query(`UPDATE pos_tickets SET opened_at = opened_at - interval '18 days' WHERE id = $1`, [(await sell(one, [[kebab, 1]], m.code)).id]);
+    const get = (kind: string, who: { token: string } = a, account: SignedUp = a, status = 200) => api(who, account).get(`/mobile-admin/auto-rules/${kind}/result`).query({ businessId: account.businessId }).expect(status);
+    expect((await get('BIRTHDAY')).body).toMatchObject({ days: 7, sentDays: 90, running: false, currency: 'TRY', reached: { members: 1, came: 1, cameBefore: 0, spend: 30_000 }, missed: { members: 1, came: 0 }, unknown: 0 });
+    expect((await get('INACTIVE')).body.reached).toMatchObject({ members: 1, came: 1 });
+    expect((await get('WELCOME')).body.reached.members).toBe(0);
+    await get('YOK', a, a, 400);
+    await get('BIRTHDAY', boss, a, 403);
+    expect((await get('BIRTHDAY', b, b)).body.reached.members).toBe(0);
+  });
 });

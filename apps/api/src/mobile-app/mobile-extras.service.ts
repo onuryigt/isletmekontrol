@@ -26,6 +26,7 @@ import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
 import { billLeft } from './mobile-refund';
+import { AUTO_RESULT_DAYS, campaignResult } from './campaign-result';
 import { pastBaskets } from './past-baskets';
 import { checkAppTip } from '../pos/qr/mobile-tips';
 import { holdMember } from '../loyalty/loyalty-pool';
@@ -644,11 +645,23 @@ export class MobileExtrasService {
         /** Ortak programın süresi; onda yoksa kendi programı olan şubeninki. */
         expiryDays,
         weeklyCap: AUTO_WEEKLY_CAP,
+        /** Kuralların sonucu `auto-rules/:kind/result` ucundan okunur. */
+        results: true,
         items: views.filter((x) => x.kind !== 'WELCOME'),
         /** Yeni üyeye hoş geldin bildirimi. Ayrı alandadır: eski ekran bu türü tanımaz. */
         welcome: views.find((x) => x.kind === 'WELCOME')!,
       };
     });
+  }
+
+  /** Otomatik mesajdan sonra gelen üyeler. Üye harcaması gösterdiği için sadakat yönetimi ister. */
+  autoRuleResult(access: Access, businessId: string, kind: AutoKind) {
+    if (!AUTO_KINDS.includes(kind)) throw new BadRequestException('Kural türü tanınmıyor.');
+    return this.db.run(access, async (tx) => {
+      await this.app.business(tx, access, businessId, ['LOYALTY_MANAGE']);
+      const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
+      return { ...await campaignResult(tx, { accountId: access.accountId, businessId, sends: { ruleKind: kind }, currency, now: new Date() }), sentDays: AUTO_RESULT_DAYS };
+    }, { timeoutMs: 30_000 });
   }
 
   saveAutoRule(access: Access, businessId: string, kind: AutoKind, dto: { active: boolean; days: number; title: string; body: string; bonusPoints?: number; sendHour?: number }) {

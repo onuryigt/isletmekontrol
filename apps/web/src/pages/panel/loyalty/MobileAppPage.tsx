@@ -155,7 +155,7 @@ function AppAdmin({ businessId, branches, pending, error, select }: { businessId
           <Stack spacing={2} data-tour="k-mobil-bolum">
           {tab === 'content' && <ContentsTab key={businessId} businessId={businessId} data={q.data} />}
           {tab === 'notify' && <CampaignsTab key={businessId} businessId={businessId} data={q.data} />}
-          {tab === 'auto' && <AutoRulesTab key={businessId} businessId={businessId} type={q.data.program?.type} />}
+          {tab === 'auto' && <AutoRulesTab key={businessId} businessId={businessId} type={q.data.program?.type} loyalty={q.data.permissions?.loyalty !== false} />}
           {tab === 'catalog' && <CatalogTab businessId={businessId} type={q.data.program?.type} />}
           {tab === 'ratings' && <RatingsTab key={businessId} businessId={businessId} branches={branches} />}
           {tab === 'branches' && <BranchesTab businessId={businessId} features={q.data.features} />}
