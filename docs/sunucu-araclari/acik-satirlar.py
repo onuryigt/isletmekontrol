@@ -29,8 +29,8 @@ N=[('Kanun engelliyor','30 Ocak 2026 yönetmeliğiyle lokantada servis ve kuver 
 ('Rakibe özgü yapı','Eski ana sayfa, ayrı merkez paneli, iki ayrı üründen biri, kontör düzeni. İşletmeye bir şey kazandırmıyor.','kurulum-rapor-28 kurulum-rapor-89 simpra-urun-stok-48 asistan-62'),
 ('Oturum süresi','Boşta 1 saat, en çok 12 saat; 12 saati Onur seçti. Süre dolunca parola istenir, yazılan form kaybolmaz.','bildirim-mobil-51'),
 ('Çok dar kullanım','Hazır basılı fatura kâğıdı. İsteyen müşteri çıkarsa yapılır.','simpra-satis-92')]
-Y=[('Test edildi, yayın sırasında','','bildirim-mobil-95 '),
-('Yazılıyor','','simpra-satis-100 '),
+Y=[('Sırada, henüz yazılmadı: abonelikte birden çok kart','','bildirim-mobil-95 '),
+('Tasarımı konuşuluyor: kesintide iki hesabı birlikte alma','','simpra-satis-100 '),
 ('Satış ekranı ve menü','',' simpra-satis-77 simpra-urun-stok-3 simpra-urun-stok-27'),
 ('Asistan','','asistan-22 asistan-56 '),
 ('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-83 simpra-musteri-baglanti-71'),

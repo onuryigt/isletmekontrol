@@ -89,8 +89,8 @@ Rakipte var, bizde olması işletmeye zarar verir ya da bir şey kazandırmaz. S
 
 Onur'dan bir şey beklemez, ekip sırayla yapar.
 
-- **Test edildi, yayın sırasında:** (bildirim-mobil-95)
-- **Yazılıyor:** (simpra-satis-100)
+- **Sırada, henüz yazılmadı: abonelikte birden çok kart:** (bildirim-mobil-95)
+- **Tasarımı konuşuluyor: kesintide iki hesabı birlikte alma:** (simpra-satis-100)
 - **Satış ekranı ve menü:** (simpra-satis-77, simpra-urun-stok-3, simpra-urun-stok-27)
 - **Asistan:** (asistan-22, asistan-56)
 - **Uygulama ve müşteri:** (bildirim-mobil-63, bildirim-mobil-83, simpra-musteri-baglanti-71)
