@@ -46,7 +46,7 @@ describe('fiyatı artan ürünün satışı', () => {
     const d = await list();
     expect(d).toMatchObject({ currency: 'TRY', costKnown: false });
     expect(d.items).toEqual([
-      { menuItemId: id['Börek'], name: 'Börek', saleUnit: 'PIECE', day: ago(RISE), oldPrice: 10_000, newPrice: 12_000, branchNames: [expect.any(String)], verdict: 'WORSE', change: -80, expectedPerDay: 20, perDay: 4, monthly: (4 * 12_000 - 20 * 10_000) * 30, basis: 'REVENUE', category: null, tickets: 0 },
+      { menuItemId: id['Börek'], name: 'Börek', saleUnit: 'PIECE', day: ago(RISE), oldPrice: 10_000, newPrice: 12_000, branchNames: [expect.any(String)], verdict: 'WORSE', change: -80, expectedPerDay: 20, perDay: 4, monthly: (4 * 12_000 - 20 * 10_000) * 30, basis: 'REVENUE', category: null, excused: false, tickets: 0 },
       expect.objectContaining({ name: 'Çorba', verdict: 'HELD', change: 0, monthly: 20 * 2_000 * 30 }),
     ]);
   });
@@ -63,8 +63,16 @@ describe('fiyatı artan ürünün satışı', () => {
        WHERE s.account_id = $1 AND (split_part(s.external_id, '-', 2)::int >= ${RISE} OR split_part(s.external_id, '-', 3)::int <= 4)`,
       [k.A.accountId, id['Ayran']],
     );
-    expect((await list()).items.find((i: any) => i.name === 'Börek')).toMatchObject({ verdict: 'HELD', change: 0, category: -80 });
+    expect((await list()).items.find((i: any) => i.name === 'Börek')).toMatchObject({ verdict: 'HELD', change: 0, category: -80, excused: true });
     await setCat('Börek', null);
+  });
+
+  it('kayda yazılmadan (lansmanla) açılan ürünün eski kapanışı bugüne uzamaz', async () => {
+    await k.api(k.A).patch(`/pos/menu/items/${id['Çorba']}`).send({ active: false }).expect(200);
+    const r = await k.db.query(`UPDATE audit_logs SET created_at = ($2::date + interval '12 hours') WHERE account_id = $1 AND action = 'pos.item_updated' AND entity_id = $3 AND jsonb_typeof(meta->'changes'->'active') = 'object'`, [k.A.accountId, ago(12), id['Çorba']]);
+    expect(r.rowCount).toBe(1);
+    await k.db.query('UPDATE pos_menu_items SET active = true WHERE id = $1', [id['Çorba']]);
+    expect((await list()).items.map((i: any) => i.name)).toContain('Çorba');
   });
 
   it('şubede "Satışta" kapalıyken geçen günler sayılmaz', async () => {

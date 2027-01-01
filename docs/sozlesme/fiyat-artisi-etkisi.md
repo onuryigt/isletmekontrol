@@ -13,6 +13,7 @@ yoksa 403. Uç yoksa bölüm görünmez. Yanıt `{ currency, costKnown, items }`
 | `change` | Beklenene göre adet değişimi, yüzde |
 | `expectedPerDay`, `perDay` | Günde beklenen ve satılan adet (`saleUnit` `KG` ise kilogram) |
 | `category` | Aynı kategoride fiyatı değişmeyen ürünlerin adisyon başına değişimi, yüzde. Kıyaslanacak satış yoksa `null`: düşüş mevsimden de olabilir, ekran "fiyatı yeniden düşünün" demez |
+| `excused` | Ürünün kendi düşüşünün bir bölümü kategoriye sayıldı; ekran "o kadarı zamdan sayılmadı" cümlesini yalnız o zaman yazar |
 | `tickets` | Günlük adisyon sayısının değişimi, yüzde; hesaptan ayrılmıştır, ekran ayrıca söyler |
 | `monthly`, `basis` | 30 günlük fark, kuruş. `PROFIT`: KDV hariç kâr. `REVENUE`: ciro; stok kapalı, kişi maliyeti göremiyor ya da reçete eksik |
 
@@ -24,8 +25,10 @@ yoksa 403. Uç yoksa bölüm görünmez. Yanıt `{ currency, costKnown, items }`
 - Beklenen satış: adisyon başına eski adet × sonraki adisyon sayısı. Böylece bütün şubenin işi azaldıysa ya da arttıysa bu zamma
   yazılmaz.
 - Aynı kategorideki, karşılaştırılan haftalarda fiyatı değişmeyen ürünler de düştüyse beklenen satış o oranda indirilir (Ramazan,
-  mevsim). Yükseldiyse beklenti artırılmaz. Kıyas için kategoride öncesinde en az 20 satır gerekir.
+  mevsim). Yükseldiyse beklenti artırılmaz. Yalnız yaşanmış düşüş açıklanır: satışı düşmeyen
+  üründe beklenti inmez, kâr farkı şişmez. Kıyas için ötekiler öncesinde birlikte günde en az 8 satır satmış olmalı.
 - Şubede satış olmayan gün ve ürünün bir süre bile tükendi işaretli, şubede "Satışta" kapalı, pasif ya da arşivde kaldığı gün sayılmaz.
+- Her hafta günü iki yanda aynı oranda sayılır: zamdan sonra her hafta sonu tükenen ürünün önceki hafta sonları da sayılmaz.
 - Düşüş, en az %10 ise ve satılan satır sayısına göre rastlantı payını aşıyorsa söylenir.
 - Para gerçekten alınan tutardan hesaplanır. İndirimle eski fiyattan satılmaya devam eden ürün yazılmaz. İkram ve menü (set) içindeki
   kalem sayılmaz. Maliyet, iki yan için de bugünkü reçete maliyetidir.

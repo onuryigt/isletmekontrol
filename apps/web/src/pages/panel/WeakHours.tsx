@@ -87,6 +87,7 @@ export function WeakHours({ branchId: chosen, branches, canPlan }: { branchId: s
               {r.materialPct === null
                 ? t('Malzeme gideri bilinmediği için düşülmedi; gerçekte daha çok saat masrafını çıkarmıyor olabilir.')
                 : t('Satışın {oran} kadarı malzeme gibi ciroyla artan gidere ayrıldı.', { oran: fmtPct(r.materialPct) })}{' '}
+              {t('Arasında bir saatten uzun süre satış olmayan zaman hazırlık ya da ara sayılır, burada çıkmaz.')}{' '}
               {r.missingRates > 0 && t('{n} kişinin ücreti girilmemiş; gerçek maliyet daha yüksek.', { n: r.missingRates })}{' '}
               {r.plannedDays > 0 && t('Giriş çıkış kaydı olmayan {n} günde vardiya planı sayıldı.', { n: r.plannedDays })}{' '}
               {r.items.length > 0 && r.monthlyPct > 0 && t('Bu saatlerdeki maliyetin {oran} kadarı aylık ücretlilerin; saat azalınca maaşları kendiliğinden düşmez.', { oran: fmtPct(r.monthlyPct) })}{' '}

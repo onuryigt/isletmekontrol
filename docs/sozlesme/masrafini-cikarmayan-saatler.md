@@ -24,6 +24,7 @@ vardiyaya dokunmaz. Ciroyu göremeyene (`SALES_VIEW`) `NO_SALES_ACCESS` döner, 
 3. Bir saat, ortalamada maliyetin en az onda biri kadar eksik kalıyor ve aynı günlerin en az dörtte üçünde çıkarmıyorsa sayılır.
 4. Yalnız açık saatler değerlendirilir: aynı günlerin en az yarısında en az 15 dakika müşteriye açık geçen saat. Adisyon açıkken ya da
    iki satış arasında en çok bir saat varken şube açık sayılır. Hazırlık, temizlik, servis arası ve kapanışta ödenen tek hesap girmez.
+   Ödemesi hemen alınan dükkânda saatte birden seyrek satış olan zaman da girmez; ekran bunu söyler.
 5. Aynı türden, saatleri en çok bir saat kayan günler ortak saatleriyle tek satır olur.
 
 **Sınır:** iade düşülmez; yalnız çok satış gösterir, yanlış uyarı vermez. Ücreti girilmemiş kişinin maliyeti yoktur, gerçek açık daha

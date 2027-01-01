@@ -17,7 +17,7 @@ const ask = (...b: Partial<ItemBranch>[]) => newItem(b.map(branch), day(-60));
 
 describe('yeni ürün tuttu mu', () => {
   it('kategorisindeki yeri: ortancayı geçen tutmuş, yarısına ulaşamayan az satıyor', () => {
-    expect(ask({})).toEqual({ start: START, verdict: 'GOOD', perDay: 20, firstPerDay: 20, sameShopsPerDay: 20, change: 0, monthly: 20 * 10_000 * 30, rank: 2, of: 4, taken: false });
+    expect(ask({})).toEqual({ start: START, verdict: 'GOOD', perDay: 20, firstPerDay: 20, sameShopsPerDay: 20, change: 0, monthly: 20 * 10_000 * 30, rank: 2, of: 4, taken: false, tickets: 0 });
     expect(ask({ sold: sell(0, 60, 9) })).toMatchObject({ verdict: 'SLOW', rank: 4 });
     expect(ask({ sold: sell(0, 60, 12) })).toMatchObject({ verdict: 'OK', rank: 3 });
     expect(ask({ sold: sell(0, 60, 1), others: others(10, 20) })).toMatchObject({ verdict: 'OK', rank: null });
@@ -27,6 +27,17 @@ describe('yeni ürün tuttu mu', () => {
     expect(ask({ sold: sell(14, 60, 10, sell(0, 13, 30)) })).toMatchObject({ verdict: 'FADING', change: -67, firstPerDay: 30, perDay: 10 });
     expect(ask({ sold: sell(14, 60, 10, sell(0, 13, 20)), tickets: count(14, 60, 50, count(-40, 13, 100)) })).toMatchObject({ change: 0 });
     expect(ask({ sold: sell(14, 60, 1, sell(0, 13, 2)) })!.verdict).not.toBe('FADING');
+  });
+
+  it('kategorinin tamamı düştüyse ilgi azalmış sayılmaz; ondan da çok düştüyse sayılır', () => {
+    const ramazan = new Map([20, 20, 20].map((n, i) => [`o${i}`, { sold: sell(30, 60, n / 2, sell(-40, 29, n)), skip: new Set<string>() }]));
+    expect(ask({ sold: sell(30, 60, 10, sell(0, 29, 20)), others: ramazan })).toMatchObject({ verdict: 'GOOD', change: 0, firstPerDay: 20, perDay: 10 });
+    expect(ask({ sold: sell(30, 60, 4, sell(0, 29, 20)), others: ramazan })).toMatchObject({ verdict: 'FADING', change: -60 });
+  });
+
+  it('adisyon sayısı arttığı için adedi düşmeyen ürünün payı düştüyse artışı da verir', () => {
+    const busy = new Map([10, 20, 30].map((n, i) => [`o${i}`, { sold: sell(14, 60, n * 1.7, sell(-40, 13, n)), skip: new Set<string>() }]));
+    expect(ask({ others: busy, sold: sell(14, 60, 21, sell(0, 13, 20)), tickets: count(14, 60, 170, count(-40, 13, 100)) })).toMatchObject({ verdict: 'FADING', tickets: 70, firstPerDay: 20, sameShopsPerDay: 21 });
   });
 
   it('satışı aynı kategoriden geldiyse söyler', () => {

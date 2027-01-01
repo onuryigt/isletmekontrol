@@ -3,7 +3,7 @@
  * yeri ve satışının aynı kategorideki ürünlerden gelip gelmediği. Sayılar adisyon başına kıyaslanır.
  */
 import { addDays } from '../common/clock';
-import { clearDrop, type DaySale, side } from './price-effect';
+import { categoryRatio, clearDrop, type DaySale, evenWeekdays, excusedBy, side } from './price-effect';
 
 /** Yorum için gereken gün; ilk ve son dönem de bu kadardır. */
 export const PART = 14;
@@ -41,12 +41,14 @@ export interface NewItemResult {
   sameShopsPerDay: number | null;
   /** İlk dönemden son döneme adisyon başına değişim, yüzde. */
   change: number | null;
+  /** Aynı şubelerde günlük adisyon sayısının değişimi, yüzde. */
+  tickets: number | null;
   /** Son iki haftanın cirosu, 30 güne çevrilmiş (kuruş). */
   monthly: number;
   /** Kategorisinde adede göre kaçıncı; kıyaslanacak ürün azsa null. */
   rank: number | null;
   of: number;
-  /** Satışının çoğu aynı kategorideki ürünlerden gelmiş. */
+  /** Aynı kategorideki ürünler o sırada belirgin düşmüş; satışının bir bölümü onlardan gelmiş olabilir. */
   taken: boolean;
 }
 
@@ -56,7 +58,7 @@ const firstDay = (m: Map<string, unknown>) => [...m.keys()].reduce<string | null
 /** Şubelerden ürünün yeni sayıldığı ve en az iki haftadır satıldığı olanlar; yoksa null. `oldest`: ilk satış bundan eski olamaz. */
 export function newItem(branches: ItemBranch[], oldest: string): NewItemResult | null {
   let start: string | null = null;
-  const sum = { late: 0, perDay: 0, amount: 0, earlyPerDay: 0, trendPerDay: 0, earlyLines: 0, expected: 0, trendLate: 0, trendLines: 0, was: 0, wasLines: 0, is: 0, isLines: 0, gained: 0 };
+  const sum = { late: 0, perDay: 0, amount: 0, earlyPerDay: 0, trendPerDay: 0, earlyLines: 0, expected: 0, trendLate: 0, trendLines: 0, earlyTickets: 0, lateTickets: 0, was: 0, wasLines: 0, is: 0, isLines: 0, gained: 0 };
   const othersLate = new Map<string, number>();
   for (const b of branches) {
     const from = firstDay(b.sold);
@@ -75,10 +77,19 @@ export function newItem(branches: ItemBranch[], oldest: string): NewItemResult |
       if (early.days && early.tickets) {
         sum.earlyPerDay += early.quantity / early.days;
         sum.trendPerDay += late.quantity / late.days;
-        sum.earlyLines += early.lines;
-        sum.expected += (early.quantity * late.tickets) / early.tickets;
-        sum.trendLate += late.quantity;
-        sum.trendLines += late.lines;
+        sum.earlyTickets += early.tickets / early.days;
+        sum.lateTickets += late.tickets / late.days;
+        const spans = { before: { from, to: addDays(from, PART - 1) }, after: { from: lateFrom, to: b.until } };
+        const skip = evenWeekdays(spans, b.tickets, b.skip);
+        const [was, is] = [spans.before, spans.after].map((s) => side(s.from, s.to, b.sold, b.tickets, skip));
+        if (was.quantity && is.tickets) {
+          const expected = (was.quantity * is.tickets) / was.tickets;
+          sum.earlyLines += was.lines;
+          // Ramazan'da kategorinin tamamı düşer; yeni ürüne olan ilgi azalmış sayılmaz.
+          sum.expected += expected * excusedBy(is.quantity / expected, categoryRatio(spans, [...b.others.values()], b.tickets, skip));
+          sum.trendLate += is.quantity;
+          sum.trendLines += is.lines;
+        }
       }
     }
     // Çıktıktan sonraki ilk dört hafta, önceki dört haftayla: aradan zaman geçtikçe farkı mevsim açar.
@@ -113,6 +124,7 @@ export function newItem(branches: ItemBranch[], oldest: string): NewItemResult |
     firstPerDay: ratio === null ? null : sum.earlyPerDay,
     sameShopsPerDay: ratio === null ? null : sum.trendPerDay,
     change: ratio === null ? null : Math.round((ratio - 1) * 100),
+    tickets: ratio === null ? null : Math.round((sum.lateTickets / sum.earlyTickets - 1) * 100),
     monthly: Math.round(sum.amount * 30),
     rank: enough ? 1 + list.filter((q) => q > sum.late).length : null,
     of: list.length + 1,

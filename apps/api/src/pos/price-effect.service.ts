@@ -88,7 +88,7 @@ export class PriceEffectService {
           const g = groups.get(key) ?? groups.set(key, { step: rise.step, sides: [], branchNames: [] }).get(key)!;
           const steady = (id: string) => !(changedOn.get(`${id}:${b.id}`) ?? []).some((d) => d >= rise.spans.before.from && d <= rise.spans.after.to);
           const others = i.menuCategoryId ? peers.filter((o) => o.id !== i.id && o.menuCategoryId === i.menuCategoryId && steady(o.id)) : [];
-          g.sides.push({ ...rise, category: categoryRatio(rise.spans, others.map((o) => ({ sold: sold.get(`${o.productKey}:${b.id}`) ?? new Map(), skip: skip.get(`${o.id}:${b.id}`) ?? new Set() })), counts, closed) });
+          g.sides.push({ ...rise, category: categoryRatio(rise.spans, others.map((o) => ({ sold: sold.get(`${o.productKey}:${b.id}`) ?? new Map(), skip: skip.get(`${o.id}:${b.id}`) ?? new Set() })), counts, rise.skip) });
           g.branchNames.push(b.name);
         }
         const cost = costOf(i.productKey);

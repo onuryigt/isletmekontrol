@@ -32,6 +32,8 @@ export interface PriceEffectItem {
   basis: 'PROFIT' | 'REVENUE';
   /** Aynı kategoride fiyatı değişmeyen ürünlerin değişimi, yüzde; kıyaslanacak ürün yoksa null. */
   category: number | null;
+  /** Düşüşünün bir bölümü kategoriye sayıldı; eski sunucuda yoktur. */
+  excused?: boolean;
   /** Günlük adisyon sayısının değişimi, yüzde. */
   tickets: number;
 }
@@ -41,7 +43,7 @@ export interface PriceEffectList { currency: string; costKnown: boolean; items: 
 const SAID = -10;
 
 function resultText(i: PriceEffectItem): string {
-  const category = i.category !== null && i.category <= SAID ? t('Aynı kategorideki öteki ürünler de {oran} düştü; o kadarı zamdan sayılmadı.', { oran: fmtPct(-i.category, 0) }) : '';
+  const category = i.category !== null && i.category <= SAID && i.excused !== false ? t('Aynı kategorideki öteki ürünler de {oran} düştü; o kadarı zamdan sayılmadı.', { oran: fmtPct(-i.category, 0) }) : '';
   if (i.verdict === 'HELD') {
     const held = i.tickets <= SAID ? t('Zamdan dolayı belirgin bir düşüş yok; günlük adisyon sayısı {oran} azaldı.', { oran: fmtPct(-i.tickets, 0) }) : t('Satışında zamdan dolayı belirgin bir düşüş yok.');
     return `${held} ${category}`.trim();
@@ -54,7 +56,7 @@ function resultText(i: PriceEffectItem): string {
     SAME: profit ? t('Kazancı aşağı yukarı aynı kaldı.') : t('Cirosu aşağı yukarı aynı kaldı.'),
     BETTER: profit ? t('Yine de daha çok kazandırıyor.') : t('Yine de cirosu arttı.'),
   }[i.verdict];
-  const note = i.category === null ? t('Kategorisinde kıyaslanacak ürün yok: düşüş mevsimden de olabilir.') : category;
+  const note = i.category === null ? t('Kategorisinde kıyaslanacak kadar satış yok: düşüş mevsimden de olabilir.') : category;
   return `${fall} ${money} ${note}`.trim();
 }
 

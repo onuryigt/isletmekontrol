@@ -8,7 +8,7 @@ import { useId, useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
 import { t } from '../../../i18n';
 import { isOldServer } from '../../../lib/accountCollection';
-import { fmtDate, fmtMoneyWhole, fmtNumber } from '../../../lib/format';
+import { fmtDate, fmtMoneyWhole, fmtNumber, fmtPct } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { useAccountQuery } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
@@ -28,12 +28,17 @@ export interface NewItemRow {
   /** İlk iki haftası bilinen şubelerde son iki haftada günde satılan. */
   sameShopsPerDay: number | null;
   change: number | null;
+  /** Aynı şubelerde günlük adisyon sayısının değişimi, yüzde; eski sunucuda yoktur. */
+  tickets?: number | null;
   monthly: number;
   rank: number | null;
   of: number;
   taken: boolean;
 }
 export interface NewItemList { currency: string; items: NewItemRow[] }
+
+/** Adisyon sayısındaki artış bu yüzdeyi bulduysa söylenir. */
+const BUSIER = 10;
 
 const verdictText = (v: NewItemRow['verdict']) => ({ FADING: t('İlgi azaldı.'), SLOW: t('Kategorisine göre az satıyor.'), GOOD: t('Tuttu.'), OK: '' })[v];
 
@@ -64,7 +69,8 @@ export function NewItems({ businessId }: { businessId: string }) {
                 : i.sameShopsPerDay !== null && i.sameShopsPerDay !== i.perDay
                   ? `${t('Günde {adet} satılıyor.', { adet: qty(i, i.perDay) })} ${t('En az dört haftadır satıldığı şubelerde günde {simdi}; ilk iki haftada {ilk} satılıyordu.', { simdi: qty(i, i.sameShopsPerDay), ilk: qty(i, i.firstPerDay) })}`
                   : t('Günde {adet} satılıyor; ilk iki haftada {ilk} satılıyordu.', { adet: qty(i, i.perDay), ilk: qty(i, i.firstPerDay) })}
-              {i.taken && ` ${t('Satışının çoğu aynı kategorideki öteki ürünlerden gelmiş.')}`}
+              {i.verdict === 'FADING' && (i.tickets ?? 0) >= BUSIER && ` ${t('Günlük adisyon sayısı {oran} arttı, ürünün satışı o kadar artmadı.', { oran: fmtPct(i.tickets!, 0) })}`}
+              {i.taken && ` ${t('Aynı kategorideki öteki ürünlerin satışı düştü; satışının bir bölümü onlardan gelmiş olabilir.')}`}
             </Typography>
             <Typography variant="body2" color="text.secondary">
               {t('Satışı {gun} günü başladı.', { gun: fmtDate(i.start) })}

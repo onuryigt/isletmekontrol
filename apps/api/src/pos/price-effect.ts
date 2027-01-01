@@ -7,12 +7,18 @@ import { addDays } from '../common/clock';
 /** Her iki yanda en çok bu kadar gün okunur; en az bu kadar sayılabilen gün gerekir. */
 export const SIDE_DAYS = 28;
 export const MIN_DAYS = 14;
+/** Hafta günleri eşitlenince iki yanda da en az bu kadar gün kalmalı. */
+const MIN_EVEN_DAYS = 10;
+/** Kategorideki öteki ürünler birlikte günde bundan az satıyorsa oranları rastlantıyla oynar, kıyas yapılmaz. */
+const CATEGORY_LINES_PER_DAY = 8;
 /** Öncesinde bundan az satır satılmışsa değişim rastlantıdan ayrılamaz. */
 const MIN_LINES = 20;
 /** Adedin düştüğü, rastlantı payını aşan ve en az bu oranda olan azalışta söylenir. */
 const DROP = 0.1;
 /** Bundan küçük para farkı "aşağı yukarı aynı" sayılır. */
 const SAME_MONEY = 0.03;
+/** Beklenen satış kategori yüzünden en az bu kadar indiyse söylenir. */
+const EXCUSED = 0.95;
 /** İndirimle eski fiyattan satılmaya devam eden ürün ayıklanır. */
 const REAL_RISE = 1.01;
 
@@ -50,9 +56,39 @@ export function side(from: string, to: string, sold: Map<string, DaySale>, ticke
 }
 
 export interface Span { from: string; to: string }
-export interface Rise { step: PriceStep; before: Side; after: Side; spans: { before: Span; after: Span } }
+/** `skip`: sayılmayan günler; hafta günleri iki yanda eşit kalsın diye düşülenler de içindedir. */
+export interface Rise { step: PriceStep; before: Side; after: Side; spans: { before: Span; after: Span }; skip: Set<string> }
 
 const daysIn = (s: Span) => Math.round((Date.parse(s.to) - Date.parse(s.from)) / 86_400_000) + 1;
+
+/**
+ * Her hafta günü iki yanda aynı oranda sayılsın: zamdan sonra hafta sonları tükenen ürün, hafta sonu çok sattığı için
+ * düşmüş görünmesin. Fazla olan yandan karşılaştırma gününe uzak günler düşer. Aralıklar tam haftalardır.
+ */
+export function evenWeekdays(spans: Rise['spans'], tickets: Map<string, number>, skip: Set<string>): Set<string> {
+  const read = (s: Span, near: 'from' | 'to') => {
+    const days: string[][] = Array.from({ length: 7 }, () => []);
+    const length = daysIn(s);
+    for (let i = 0; i < length; i += 1) {
+      const day = addDays(s[near], near === 'from' ? i : -i);
+      // Sıra sayısı değil haftanın günü eşlenir: iki aralık arasında zam günü vardır.
+      if (tickets.get(day) && !skip.has(day)) days[Math.round(Date.parse(day) / 86_400_000) % 7].push(day);
+    }
+    return { days, weeks: length / 7 };
+  };
+  const [a, b] = [read(spans.before, 'to'), read(spans.after, 'from')];
+  let out = skip;
+  for (let w = 0; w < 7; w += 1) {
+    const share = Math.min(a.days[w].length / a.weeks, b.days[w].length / b.weeks);
+    for (const s of [a, b]) {
+      const extra = s.days[w].slice(Math.round(share * s.weeks));
+      if (!extra.length) continue;
+      if (out === skip) out = new Set(skip);
+      for (const d of extra) out.add(d);
+    }
+  }
+  return out;
+}
 
 /**
  * Ürünün bir şubedeki son zammı; son değişiklik indirimse ya da zammın sonucu henüz okunamıyorsa null: geri alınan ya da
@@ -72,30 +108,36 @@ export function latestRise(steps: PriceStep[], sold: Map<string, DaySale>, ticke
     before: { from: addDays(step.day, -weeks({ from: first, to: addDays(step.day, -1) })), to: addDays(step.day, -1) },
     after: { from: addDays(step.day, 1), to: addDays(step.day, weeks({ from: addDays(step.day, 1), to: last })) },
   };
-  const before = side(spans.before.from, spans.before.to, sold, tickets, skip);
-  const after = side(spans.after.from, spans.after.to, sold, tickets, skip);
-  if (before.days < MIN_DAYS || after.days < MIN_DAYS || before.lines < MIN_LINES) return null;
+  const read = (s: Span, closed: Set<string>) => side(s.from, s.to, sold, tickets, closed);
+  if (read(spans.before, skip).days < MIN_DAYS || read(spans.after, skip).days < MIN_DAYS) return null;
+  const even = evenWeekdays(spans, tickets, skip);
+  const [before, after] = [read(spans.before, even), read(spans.after, even)];
+  if (before.days < MIN_EVEN_DAYS || after.days < MIN_EVEN_DAYS || before.lines < MIN_LINES) return null;
   if (after.quantity > 0 && after.amount / after.quantity < (before.amount / before.quantity) * REAL_RISE) return null;
-  return { step, before, after, spans };
+  return { step, before, after, spans, skip: even };
 }
 
 /**
  * Fiyatı değişmeyen aynı kategorideki ürünlerin adisyon başına satışının sonraki/önceki oranı: Ramazan ve mevsim gibi
- * kategorinin tamamını etkileyen değişim zamma yazılmasın. Kıyaslanacak satış azsa null.
+ * kategorinin tamamını etkileyen değişim zamma yazılmasın. Kıyaslanacak satış azsa null. `skip` hafta günleri eşitlenmiş gelir.
  */
 export function categoryRatio(spans: Rise['spans'], others: { sold: Map<string, DaySale>; skip: Set<string> }[], tickets: Map<string, number>, skip: Set<string>): number | null {
-  let [expected, actual, lines] = [0, 0, 0];
+  let [expected, actual, lines, days] = [0, 0, 0, 0];
   for (const o of others) {
-    const closed = new Set([...skip, ...o.skip]);
+    const closed = o.skip.size ? evenWeekdays(spans, tickets, new Set([...skip, ...o.skip])) : skip;
     const before = side(spans.before.from, spans.before.to, o.sold, tickets, closed);
     const after = side(spans.after.from, spans.after.to, o.sold, tickets, closed);
     if (!before.tickets || !after.tickets) continue;
     lines += before.lines;
+    days = Math.max(days, before.days);
     expected += (before.lines * after.tickets) / before.tickets;
     actual += after.lines;
   }
-  return lines >= MIN_LINES ? actual / expected : null;
+  return lines > 0 && lines >= days * CATEGORY_LINES_PER_DAY ? actual / expected : null;
 }
+
+/** Ürünün kendi düşüşünün (`own`: gerçekleşen / beklenen) kategoriyle açıklanan kısmı: yaşanmamış düşüş açıklanmaz. */
+export const excusedBy = (own: number, category: number | null) => Math.min(1, Math.max(category ?? 1, Math.min(1, own)));
 
 /** Azalış en az `least` oranında ve satır sayısına göre rastlantı payının üstünde mi. */
 export function clearDrop(ratio: number, least: number, linesBefore: number, linesAfter: number): boolean {
@@ -117,6 +159,8 @@ export interface PriceEffect {
   basis: 'PROFIT' | 'REVENUE';
   /** Aynı kategorideki, fiyatı değişmeyen ürünlerin değişimi, yüzde; kıyaslanacak ürün yoksa null ve sonuç kesin sayılmaz. */
   category: number | null;
+  /** Ürünün kendi düşüşünden bir bölümü kategoriye sayıldı. */
+  excused: boolean;
   /** Günlük adisyon sayısının değişimi, yüzde. */
   tickets: number;
 }
@@ -128,7 +172,7 @@ export function priceEffect(sides: { before: Side; after: Side; category: number
   const money = (s: Side) => (cost === null ? s.amount : s.net - s.quantity * cost);
   for (const { before, after, category } of sides) {
     const even = after.tickets / before.tickets;
-    const scale = even * Math.min(1, category ?? 1);
+    const scale = even * excusedBy(after.quantity / (before.quantity * even), category);
     plain += before.quantity * even * (category ?? 1);
     full += before.quantity * even;
     ticketsWas += before.tickets / before.days;
@@ -145,5 +189,5 @@ export function priceEffect(sides: { before: Side; after: Side; category: number
   const dropped = clearDrop(ratio, DROP, linesBefore, linesAfter);
   const gain = is - was;
   const verdict = !dropped ? 'HELD' : Math.abs(gain) < Math.abs(was) * SAME_MONEY ? 'SAME' : gain > 0 ? 'BETTER' : 'WORSE';
-  return { verdict, change: Math.round((ratio - 1) * 100), expectedPerDay: expected / days, perDay: actual / days, monthly: Math.round((gain / days) * 30), basis: cost === null ? 'REVENUE' : 'PROFIT', category: compared ? Math.round((plain / full - 1) * 100) : null, tickets: Math.round((ticketsIs / ticketsWas - 1) * 100) };
+  return { verdict, change: Math.round((ratio - 1) * 100), expectedPerDay: expected / days, perDay: actual / days, monthly: Math.round((gain / days) * 30), basis: cost === null ? 'REVENUE' : 'PROFIT', category: compared ? Math.round((plain / full - 1) * 100) : null, excused: expected < full * EXCUSED, tickets: Math.round((ticketsIs / ticketsWas - 1) * 100) };
 }
