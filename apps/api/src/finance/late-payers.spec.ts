@@ -1,0 +1,53 @@
+import { latePayer, type SaleInvoice } from './late-payers';
+import { plusDays } from './finance';
+
+const TODAY = '2026-12-01';
+let n = 0;
+/** `back` gün önce kesilmiş fatura; `after` gün sonra ödendi (boşsa açık). */
+const inv = (back: number, after: number | null, over: Partial<SaleInvoice> = {}): SaleInvoice => {
+  const day = plusDays(TODAY, -back);
+  return { id: `f${++n}`, documentNo: `F-${n}`, day, dueDate: null, total: 1000, payments: after === null ? [] : [{ day: plusDays(day, after), amount: 1000 }], excused: false, ...over };
+};
+const habit = () => [inv(200, 9), inv(170, 10), inv(140, 11), inv(110, 10)];
+
+describe('bu kez geç kalan müşteri', () => {
+  it('genelde 10 günde ödeyenin 18 gündür açık faturası söylenir, 17. gün söylenmez', () => {
+    expect(latePayer([...habit(), inv(18, null)], 1000, TODAY)).toMatchObject({ usualDays: 10, settled: 4, count: 1, amount: 1000, oldest: { daysOpen: 18 } });
+    expect(latePayer([...habit(), inv(17, null)], 1000, TODAY)).toBeNull();
+  });
+
+  it('hep geç ödeyen firma alışkanlığını aşmadıkça söylenmez', () => {
+    const slow = [inv(300, 45), inv(260, 44), inv(220, 46), inv(180, 45)];
+    expect(latePayer([...slow, inv(50, null, { dueDate: plusDays(TODAY, -20) })], 1000, TODAY)).toBeNull();
+    expect(latePayer([...slow, inv(53, null)], 1000, TODAY)?.usualDays).toBe(45);
+  });
+
+  it('düzensiz ödeyende ödemelerin çoğunun bittiği gün esas alınır', () => {
+    const mixed = [inv(300, 5), inv(270, 5), inv(240, 5), inv(210, 30), inv(180, 30)];
+    expect(latePayer([...mixed, inv(30, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...mixed, inv(31, null)], 1000, TODAY)).not.toBeNull();
+  });
+
+  it('dörtten az ödenmiş faturayla yorum yapılmaz; tamamı iade edilen fatura sayılmaz', () => {
+    expect(latePayer([...habit().slice(1), inv(90, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...habit().slice(1), inv(100, null, { total: 0 }), inv(90, null)], 1000, TODAY)).toBeNull();
+  });
+
+  it('parça ödenen fatura son parçayla kapanır; kalanı olan fatura yalnız kalanıyla sayılır', () => {
+    const parts = inv(80, null, { payments: [{ day: plusDays(TODAY, -79), amount: 400 }] });
+    const r = latePayer([...habit(), parts], 600, TODAY)!;
+    expect(r).toMatchObject({ amount: 600, count: 1 });
+    const late = inv(140, null, { payments: [{ day: plusDays(TODAY, -100), amount: 600 }, { day: plusDays(TODAY, -139), amount: 400 }] });
+    expect(latePayer([late, inv(139, 40), inv(138, 40), inv(137, 40), inv(60, null)], 1000, TODAY)?.usualDays).toBe(40);
+  });
+
+  it('faturaya eşlenmeyen tahsilat en eski faturadan düşülür', () => {
+    const open = [inv(60, null), inv(40, null)];
+    expect(latePayer([...habit(), ...open], 1000, TODAY)).toMatchObject({ count: 1, amount: 1000, oldest: { daysOpen: 40 } });
+    expect(latePayer([...habit(), ...open], 0, TODAY)).toBeNull();
+  });
+
+  it('ödeme planındaki ya da itirazlı fatura söylenmez', () => {
+    expect(latePayer([...habit(), inv(60, null, { excused: true })], 1000, TODAY)).toBeNull();
+  });
+});

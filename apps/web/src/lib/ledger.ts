@@ -510,6 +510,7 @@ export const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROV
 export const DEFINITION_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'] as const;
 
 export const LEDGER_INVALIDATE = [
+  'ledger-late-payers',
   'ledger-parties',
   'ledger-party',
   'ledger-statement',
@@ -780,6 +781,22 @@ export const useParties = (f: PartyFilter, enabled = true) => useLedgerQuery<Par
 export const useParty = (id: string | undefined) => useLedgerQuery<PartyDetail>('ledger-party', `/finance/parties/${id}`, !!id);
 export const useStatement = (id: string | undefined, f: { from?: string; to?: string; side?: string }, enabled = true) =>
   useLedgerQuery<Statement>('ledger-statement', `/finance/parties/${id}/statement${financeQs(f)}`, enabled && !!id);
+
+/** Açık faturası kendi ödeme alışkanlığını aşan müşteri: docs/sozlesme/gec-kalan-musteri.md */
+export interface LatePayer {
+  id: string;
+  name: string;
+  contactName: string | null;
+  phone: string | null;
+  usualDays: number;
+  settled: number;
+  oldest: { id: string; documentNo: string; day: string; dueDate: string | null; daysOpen: number };
+  count: number;
+  amount: number;
+  promise: { day: string; amount: number } | null;
+  canManage: boolean;
+}
+export const useLatePayers = (businessId: string) => useLedgerQuery<{ items: LatePayer[]; total: number }>('ledger-late-payers', `/finance/parties/late-payers${financeQs({ businessId })}`, !!businessId);
 
 /** Carinin satış ekranında hesabına yazılan ürünler; ürünü bilinmeyen satır `UNLISTED` gelir. */
 export interface PartyProduct {

@@ -43,6 +43,7 @@ import { kurusText } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
 import { invoicesPath, type PartySortKey, type SortDir, sortParties, vatReportPath } from './listViews';
 import { ExportButtons } from './common';
+import { LatePayers } from './LatePayers';
 import { ImportDialog } from '../stock/common';
 import { BusinessSelect, NUM, TagChips, TagFilter, TagPicker, useLedgerBranches } from './ledgerCommon';
 import { t as translate, tx } from '../../../i18n';
@@ -349,6 +350,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
       {(scope.scope.isPending || (list.isPending && !!scope.businessId)) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? list.error} />
 
+      {role === 'CUSTOMER' && !archived && <LatePayers businessId={scope.businessId} />}
       {data && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>

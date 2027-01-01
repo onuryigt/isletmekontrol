@@ -85,6 +85,12 @@ export class LedgerController {
     return this.parties.list(access, q);
   }
 
+  /** Açık faturası kendi ödeme alışkanlığını aşan müşteriler. */
+  @Get('parties/late-payers')
+  latePayers(@CurrentAccess() access: Access, @Query() q: LedgerBusinessQueryDto) {
+    return this.parties.latePayers(access, q);
+  }
+
   @Get('parties/export')
   async exportParties(@CurrentAccess() access: Access, @Query() q: PartyListQueryDto, @Res() res: Response) {
     await this.send(access, res, 'ledger-parties', await this.parties.export(access, q, await requestLanguage()));

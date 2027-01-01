@@ -32,6 +32,7 @@ import {
   PARTY_WRITERS,
   PartyBalance,
   partyBalances,
+  returnedAmounts,
   setTags,
   tableFile,
   tagFilter,
@@ -39,7 +40,8 @@ import {
   TagView,
   tl,
 } from './ledger-common';
-import { CreatePartyDto, PartyListQueryDto, PartyProductsQueryDto, StatementQueryDto, UpdatePartyDto } from './ledger.dto';
+import { latePayer, type SaleInvoice } from './late-payers';
+import { CreatePartyDto, LedgerBusinessQueryDto, PartyListQueryDto, PartyProductsQueryDto, StatementQueryDto, UpdatePartyDto } from './ledger.dto';
 import { accountProducts } from '../pos/account-products';
 import { posAccountSummary, posStatementRows } from '../pos/accounts';
 import { tmsg } from '../i18n/msg';
@@ -52,6 +54,8 @@ const PARTY_INCLUDE = { business: { select: { name: true } } } satisfies Prisma.
 
 const LIST_LIMIT = 2000;
 const STATEMENT_LIMIT = 5000;
+/** Ödeme alışkanlığında bakılan en yeni satış faturası sayısı. */
+const SALES_LIMIT = 20_000;
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 type PartyInput = Partial<Omit<CreatePartyDto, 'businessId' | 'tagIds'>>;
@@ -194,6 +198,78 @@ export class PartiesService {
         },
         canCreate: scope.branches.some((b) => PARTY_WRITERS.some((p) => access.coversBranch(p, b))),
       };
+    });
+  }
+
+  /**
+   * Açık faturası kendi ödeme alışkanlığını aşan müşteriler. Yalnız görünen şubelerin
+   * onaylı satış faturalarına bakılır. Sözleşme: docs/sozlesme/gec-kalan-musteri.md
+   */
+  latePayers(access: Access, q: LedgerBusinessQueryDto) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId });
+      const today = dayIn(this.now(), scope.branches[0]?.tz ?? 'Europe/Istanbul');
+      const sales = await tx.ledgerInvoice.findMany({
+        where: {
+          branchId: { in: scope.branchIds },
+          party: { isCustomer: true, archivedAt: null },
+          kind: 'SALES',
+          isReturn: false,
+          status: 'APPROVED',
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          partyId: true,
+          documentNo: true,
+          documentDate: true,
+          dueDate: true,
+          grandTotal: true,
+          allocations: { where: { payment: { deletedAt: null, status: 'APPROVED' } }, select: { amount: true, payment: { select: { documentDate: true } } } },
+        },
+        orderBy: [{ documentDate: 'desc' }, { id: 'asc' }],
+        take: SALES_LIMIT,
+      });
+      const ids = [...new Set(sales.map((s) => s.partyId!))];
+      if (!ids.length) return { items: [], total: 0 };
+      const invoiceIds = sales.map((s) => s.id);
+      const [returned, balances, disputes, plans, promises, parties] = await Promise.all([
+        returnedAmounts(tx, invoiceIds),
+        partyBalances(tx, ids, scope.branchIds, today),
+        tx.ledgerInvoiceDispute.findMany({ where: { partyId: { in: ids }, status: 'OPEN' }, select: { invoiceId: true } }),
+        tx.ledgerPaymentPlan.findMany({ where: { partyId: { in: ids }, status: 'ACTIVE', side: 'RECEIVABLE' }, select: { invoiceIds: true } }),
+        tx.ledgerPaymentPromise.findMany({
+          where: { partyId: { in: ids }, side: 'RECEIVABLE', cancelledAt: null, promiseDate: { gte: dbDate(today) } },
+          orderBy: { promiseDate: 'asc' },
+          select: { partyId: true, promiseDate: true, amount: true },
+        }),
+        tx.ledgerParty.findMany({ where: { id: { in: ids } }, select: { id: true, businessId: true, name: true, contactName: true, phone: true } }),
+      ]);
+      const excused = new Set([...disputes.map((d) => d.invoiceId), ...plans.flatMap((p) => p.invoiceIds as string[])]);
+      const byParty = new Map<string, SaleInvoice[]>();
+      for (const s of sales) {
+        const list = byParty.get(s.partyId!) ?? [];
+        list.push({
+          id: s.id,
+          documentNo: s.documentNo,
+          day: dayOf(s.documentDate),
+          dueDate: s.dueDate ? dayOf(s.dueDate) : null,
+          total: s.grandTotal - (returned.get(s.id) ?? 0),
+          payments: s.allocations.map((a) => ({ day: dayOf(a.payment.documentDate), amount: a.amount })),
+          excused: excused.has(s.id),
+        });
+        byParty.set(s.partyId!, list);
+      }
+      const items = parties
+        .flatMap(({ businessId, ...p }) => {
+          const late = latePayer(byParty.get(p.id) ?? [], balances.get(p.id)?.receivable ?? 0, today);
+          const promise = promises.find((x) => x.partyId === p.id);
+          return late ? [{ ...p, ...late, promise: promise ? { day: dayOf(promise.promiseDate), amount: promise.amount } : null, canManage: this.canManage(access, businessId, scope.branches) }] : [];
+        })
+        // Söz verenin parası bekleniyordur: önce aranacak olanlar, sonra tutarı büyük olan.
+        .sort((a, b) => Number(!!a.promise) - Number(!!b.promise) || b.amount - a.amount || a.name.localeCompare(b.name, 'tr'));
+      return { items, total: items.reduce((a, i) => a + i.amount, 0) };
     });
   }
 

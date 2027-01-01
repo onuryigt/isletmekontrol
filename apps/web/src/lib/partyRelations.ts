@@ -289,7 +289,7 @@ export const useDisputeList = (status: DisputeStatus | 'ALL') =>
 
 /** Ortak yazma kancası: her başarıdan sonra ilişkili sorgular ve cari bakiyeleri yenilenir. */
 export function useRelMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>) {
-  return useAccountMutation<TVars, TRes>(fn, [...RELATIONS_INVALIDATE, 'ledger-party']);
+  return useAccountMutation<TVars, TRes>(fn, [...RELATIONS_INVALIDATE, 'ledger-party', 'ledger-late-payers']);
 }
 
 // ---------------------------------------------------------------------------
