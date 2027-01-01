@@ -21,6 +21,7 @@ import { callReceivers, receivesCalls } from '../call-receivers';
 import { CONTENT_CHANNELS, contentOf } from '../qr/channel-content';
 import { PRICE_SOURCES, priceSourceOf } from '../qr/price-source';
 import { storedCart } from '../qr/cart';
+import { offerReport } from '../qr/offer-stats';
 import { shownShares } from '../qr/call-shares';
 import { seenView } from '../qr/feedback-seen';
 import { lookedNotSold } from '../qr/looked-not-sold';
@@ -555,6 +556,8 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     lowScores: causes,
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
     products: productRows,
+    /** "Yanına ister misiniz?" sonucu. Ürüne ya da menüye daraltılan raporda ve öneri gösterilmediyse `null`. */
+    offers: items.length || menu ? null : await offerReport(tx, s, range),
     // Satış hangi menüden geldiğini bilmez ve olağan oran bütün ürünlerle bulunur: süzgeçte hesaplanmaz.
     // Aralığın ortasında açılan menüde önceki satışlar sayılmaz.
     looked: items.length || menu || !visits.length ? null

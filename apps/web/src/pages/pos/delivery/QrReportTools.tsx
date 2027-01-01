@@ -75,3 +75,27 @@ export function LowScores({ data, search }: { data: NonNullable<QrReport['lowSco
     {found && <small>{translate('Birlikte görülmesi nedeni kanıtlamaz; önce buralara bakın.')}</small>}
   </section>;
 }
+
+const OFFER_ROWS = 20;
+
+/** "Yanına ister misiniz?" önerisinin sonucu; hiç alınmayan öneride hangi ürünün yanından kaldırılacağı yazar. */
+export function OfferResults({ data, search }: { data: NonNullable<QrReport['offers']>; search: string }) {
+  const title = translate('Önerilerin sonucu');
+  const pct = (n: number, all: number) => Math.round(n * 100 / all);
+  const link = (x: { itemId: string; name: string }) => <Link key={x.itemId} className="link" to={'/panel/satis-ekrani/katalog/urun/' + x.itemId + search}><bdi>{x.name}</bdi></Link>;
+  const [ignored, rows] = [data.products.filter(p => p.ignored), data.products.filter(p => !p.ignored).slice(0, OFFER_ROWS)];
+  return <section className="card stack" aria-label={title}><h2>{title}</h2>
+    <small>{translate('Misafire "Yanına ister misiniz?" diye gösterilen ürünler. Sipariş vermeden ayrılanlar sayılmaz.')}</small>
+    {data.channels.map(c => <p key={String(c.kiosk)}>{translate(c.kiosk ? 'Kiosk: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).' : 'QR menü: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).', { n: c.orders, taken: c.taken, pct: pct(c.taken, c.orders) })}</p>)}
+    {data.revenue > 0 && <p><strong>{translate('Öneriden eklenip ödenen: {tutar}', { tutar: fmtMoney(data.revenue) })}</strong></p>}
+    {rows.map(p => <div key={p.itemId} className="rule">
+      <div className="row">{link(p)}</div>
+      <p>{translate('{n} siparişte gösterildi, {taken} siparişte alındı (%{pct}).', { n: p.shown, taken: p.taken, pct: pct(p.taken, p.shown) })}{p.revenue > 0 && ' ' + fmtMoney(p.revenue)}</p>
+    </div>)}
+    {!!ignored.length && <h3>{translate('Gösterilip hiç alınmayanlar')}</h3>}
+    {ignored.slice(0, OFFER_ROWS).map(p => <div key={p.itemId} className="rule">
+      <p><bdi>{p.name}</bdi> · {translate('{n} siparişte gösterildi.', { n: p.shown })}</p>
+      {!!p.beside.length && <><small>{translate('Yanında önerildiği ürünlerden değiştirebilirsiniz:')}</small><div className="row">{p.beside.map(link)}</div></>}
+    </div>)}
+  </section>;
+}

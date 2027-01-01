@@ -140,3 +140,23 @@ it('düşük puanın hesabı görüşte yazar, öne çıkan ürün ve bekleme g�
   await screen.findByText('Ürün ilgisi');
   expect(screen.queryByText('Düşük puanlarda öne çıkanlar')).toBeNull();
 });
+
+it('önerinin sonucu: kanal, ödenen tutar, ürün payı ve hiç alınmayan; eski sunucuda bölüm yoktur', async () => {
+  const offers = { channels: [{ kiosk: false, orders: 200, taken: 46 }, { kiosk: true, orders: 40, taken: 10 }], revenue: 345000, products: [
+    { itemId: 'u1', name: 'Kola', shown: 180, taken: 45, revenue: 300000, ignored: false, beside: [] },
+    { itemId: 'u2', name: 'Ayran', shown: 60, taken: 0, revenue: 0, ignored: true, beside: [{ itemId: 'u3', name: 'Burger' }] }] };
+  const api = { get: vi.fn().mockResolvedValue({ ...report, offers }), post: vi.fn() };
+  const view = render(<MemoryRouter><Reports api={api} search="?isletme=b1" /></MemoryRouter>);
+  const box = await screen.findByRole('region', { name: 'Önerilerin sonucu' });
+  expect(box).toHaveTextContent('QR menü: öneri gösterilen 200 siparişin 46 tanesinde alındı (%23).');
+  expect(box).toHaveTextContent('Kiosk: öneri gösterilen 40 siparişin 10 tanesinde alındı (%25).');
+  expect(box).toHaveTextContent('Öneriden eklenip ödenen: ₺3.450,00');
+  expect(box).toHaveTextContent('180 siparişte gösterildi, 45 siparişte alındı (%25). ₺3.000,00');
+  expect(box).toHaveTextContent('Ayran · 60 siparişte gösterildi.');
+  expect(screen.getByRole('link', { name: 'Burger' })).toHaveAttribute('href', '/panel/satis-ekrani/katalog/urun/u3?isletme=b1');
+  view.unmount();
+  api.get.mockResolvedValue(report);
+  render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
+  await screen.findByText('Ürün ilgisi');
+  expect(screen.queryByText('Önerilerin sonucu')).toBeNull();
+});

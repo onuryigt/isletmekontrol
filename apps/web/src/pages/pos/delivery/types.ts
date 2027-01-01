@@ -124,6 +124,9 @@ export interface QrReport {
   products: { itemId?: string; name: string; category?: string | null; clicks?: number; views: number; bought: number; missedBp: number }[];
   /** Çok bakılıp az satılanlar. null: süzgeç var ya da kayıt az; alan yoksa sunucu eskidir. */
   looked?: { itemId: string; name: string; views: number; sold: number; usual: number; reasons: string[]; price?: number; categoryPrice?: number }[] | null;
+  /** "Yanına ister misiniz?" sonucu. null: süzgeç var ya da öneri gösterilmedi; alan yoksa sunucu eskidir. */
+  offers?: { channels: { kiosk: boolean; orders: number; taken: number }[]; revenue: number;
+    products: { itemId: string; name: string; shown: number; taken: number; revenue: number; ignored: boolean; beside: { itemId: string; name: string }[] }[] } | null;
   range?: { from: string; to: string };
   totals?: { opens: number; clicks: number; sessions: number; feedback: number; unseen?: number; avgStars: number | null; recommendBp: number | null; moods: Record<'GOOD' | 'OK' | 'BAD', number>; complaints: number };
   categories?: { name: string | null; clicks: number; shareBp: number }[];

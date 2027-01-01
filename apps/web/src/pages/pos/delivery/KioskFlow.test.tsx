@@ -40,6 +40,21 @@ it('sepete eklenen ürünün önerisi çıkar; seçimsiz ürün tek dokunuşla e
   await waitFor(() => expect(bodies('/quote').at(-1)).toMatchObject({ lines: [{ menuItemId: 'burger', quantity: 1 }, { menuItemId: 'kola', quantity: 1 }] }));
 });
 
+it('siparişle gösterilen ve alınan öneri gider; hesap gelmeden görünen liste ve eski sunucu sayılmaz', async () => {
+  for (const offerStats of [true, undefined]) {
+    const { api, bodies } = guest(() => ({ suggestions: ['kola'] }));
+    const view = render(<GuestMenu menu={{ ...kioskOf({}), offerStats }} api={api} reset={vi.fn()} />);
+    click('Burger · Sepete ekle');
+    await waitFor(() => expect(within(offers()!).getAllByRole('button')).toHaveLength(1));
+    fireEvent.click(within(offers()!).getByRole('button', { name: /Kola/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Siparişi gönder' }));
+    await waitFor(() => expect(bodies('/order')).toHaveLength(1));
+    if (offerStats) expect(bodies('/order')[0].offers).toEqual({ shown: ['kola'], taken: ['kola'] });
+    else expect(bodies('/order')[0]).not.toHaveProperty('offers');
+    view.unmount();
+  }
+});
+
 it('zorunlu seçimi olan öneri sepete girmez, ürün penceresi açılır', async () => {
   const { api } = guest({ suggestions: ['patates'] });
   render(<GuestMenu menu={menuOf()} api={api} />);

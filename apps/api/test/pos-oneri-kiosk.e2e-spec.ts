@@ -191,6 +191,32 @@ describe('QR ve kioskta öneri, kiosk ayarları', () => {
     expect(suggestions(await kioskMenu(), id.burger)).toEqual([id.cola]);
   });
 
+  it('önerinin sonucu: gösterilen ve alınan sipariş, ödenen tutar; uydurma kimlik yazılmaz, ürün süzgecinde yoktur', async () => {
+    const report = async (query = '') => (await a.api.get(a.panel + '/report' + query).expect(200)).body.offers;
+    expect(await report()).toBeNull();
+    await suggest([id.cola, id.ayran]);
+    expect((await kioskMenu()).offerStats).toBe(true);
+    // Öneri olmayan ürün ve sepette olmayan "alındı" sayılmaz.
+    const offers = { shown: [id.cola, id.ayran, id.cake, randomUUID()], taken: [id.cola, id.ayran] };
+    const one = await kioskOrder({ lines: lines(id.burger, id.cola), offers });
+    await kioskOrder({ offers: { shown: [id.cola], taken: [] } });
+    await kioskOrder();
+    await kioskOrder({ offers: { shown: ['x'], taken: [] } }, 400);
+    const row = (itemId: string, name: string, shown: number, taken: number, revenue: number) => ({ itemId, name, shown, taken, revenue, ignored: false, beside: [{ itemId: id.burger, name: 'Burger' }] });
+    expect(await report()).toEqual({ channels: [{ kiosk: true, orders: 2, taken: 1 }], revenue: 0, products: [row(id.cola, 'Kola', 2, 1, 0), row(id.ayran, 'Ayran', 1, 0, 0)] });
+    await db.query("UPDATE pos_tickets SET status = 'PAID' WHERE id = (SELECT ticket_id FROM pos_qr_requests WHERE id = $1)", [one.body.id]);
+    expect(await report()).toMatchObject({ revenue: 1000, products: [{ name: 'Kola', revenue: 1000 }, { revenue: 0 }] });
+    expect(await report('?items=' + id.cola)).toBeNull();
+    // Yirmi siparişte gösterilip hiç alınmayan öneri işaretlenir.
+    await db.query(`INSERT INTO pos_qr_requests (id, account_id, branch_id, ticket_id, request_id, item_id, selection, session_hash, status, kiosk, offers_shown)
+      SELECT gen_random_uuid(), account_id, branch_id, ticket_id, gen_random_uuid(), item_id, selection, session_hash, 'APPROVED', false, ARRAY[$2::uuid] FROM pos_qr_requests, generate_series(1, 19) WHERE id = $1`, [one.body.id, id.ayran]);
+    const all = await report();
+    expect(all.channels).toEqual([{ kiosk: false, orders: 19, taken: 0 }, { kiosk: true, orders: 2, taken: 1 }]);
+    expect(all.products.map((p: { name: string; shown: number; ignored: boolean }) => [p.name, p.shown, p.ignored])).toEqual([['Kola', 2, false], ['Ayran', 20, true]]);
+    await db.query('DELETE FROM pos_qr_requests WHERE kiosk = false AND branch_id = $1', [a.branchId]);
+    await suggest([]);
+  });
+
   it('hizmet dışı kiosk siparişi ve hesabı reddeder, QR menü ve gönderilmiş sipariş etkilenmez', async () => {
     const placed = await kioskOrder();
     const ready = (await kiosk.get(path).expect(200)).body;

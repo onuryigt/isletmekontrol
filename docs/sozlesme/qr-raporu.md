@@ -64,3 +64,16 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
 | `404` | Şube, ürün ya da menü görünümü yok |
 
 `message` kişinin dilinde gelir, olduğu gibi gösterin.
+
+## Önerilerin sonucu
+
+`offers`: "Yanına ister misiniz?" önerisi kaç siparişte gösterildi, kaçında alındı. Alan yoksa sunucu eskidir; `null` ise ürün ya da menü süzgeci vardır ya da bu aralıkta öneri gösterilen sipariş yoktur.
+
+```json
+{ "offers": { "channels": [{ "kiosk": false, "orders": 200, "taken": 46 }], "revenue": 345000,
+  "products": [{ "itemId": "…", "name": "Kola", "shown": 180, "taken": 45, "revenue": 300000, "ignored": false, "beside": [{ "itemId": "…", "name": "Burger" }] }] } }
+```
+
+- Yalnız onaylanan siparişler sayılır; sipariş vermeden ayrılan misafir sayılmaz. Kayıt bu sürümle başlar, eski siparişte öneri bilgisi yoktur.
+- `revenue` (kuruş) ödenmiş adisyonlarda öneriden eklenen satırların tutarıdır; iptal ve ikram sayılmaz, iade payı düşer, adisyonun bütününe yapılan indirim düşmez.
+- `ignored`: en az 20 siparişte gösterilip hiç alınmadı. `beside`: ürünün şu an yanında önerildiği ürünler (en çok 3); öneri onların sayfasından değiştirilir.

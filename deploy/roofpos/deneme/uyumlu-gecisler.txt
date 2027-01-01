@@ -217,3 +217,5 @@
 20270301288400_anket_gorevi 25df8ff4d852c9c6e6d8267d4a1437f30f566a7980c26106937e74300b62a30b
 # Gelmeyen kişinin yerine yazılan vardiyanın işareti (varsayılan boş); eski sürüm okumaz ve yazmaz.
 20270301288700_yerine_vardiya cd5d1fcdaec5899ab2d02f5978abe120bdcc451eba84985623916b9f8c535e6b
+# Misafir siparişinde gösterilen ve alınan öneriler (varsayılan boş); eski sürüm okumaz ve yazmaz.
+20270301289200_oneri_sonucu 1641074c1deda84a78a63369eeff375536edf85600a8438359104be6c432dd0a
