@@ -29,6 +29,13 @@ describe('listenin son kurları', () => {
     expect(withRate(two, 52, at(53))).toHaveLength(3);
     expect(withRate(two, 52, at(55))).toEqual([{ rate: 51, from: from(30) }, { rate: 52, from: from(55) }]);
   });
+  it('geçmişi boş listede çıkan kur da saklanır: ilk değişiklikten önce gösterilen fiyat bulunur', () => {
+    const past = withRate([], 51, at(30), 50)!;
+    expect(rateAt(past, at(29), at(31))).toBe(50);
+    expect(rateAt(past, at(30), at(31))).toBe(51);
+    expect(rateAt(past, at(29), at(55))).toBeNull();
+    expect(withRate([], 50, at(0), 50)).toHaveLength(1);
+  });
   it('verilen andaki kuru bulur; bilinmeyen ya da bir günden önce biten kur yoktur', () => {
     const past = [{ rate: 50, from: from(0) }, { rate: 51, from: from(30) }];
     expect(rateAt(past, at(10), at(31))).toBe(50);

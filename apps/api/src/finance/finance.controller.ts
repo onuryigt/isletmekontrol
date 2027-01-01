@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { ClosingsService } from './closings.service';
+import { BillJumpsService } from './bill-jumps.service';
 import { DoubleExpensesService } from './double-expenses.service';
 import { ExpenseBudgetsService } from './expense-budgets.service';
 import { DocumentOwner, ExpensesService, UploadedDocument } from './expenses.service';
@@ -23,6 +24,7 @@ import {
   CreatePaymentLineDto,
   CreateRecurringCostDto,
   ExpenseBudgetQueryDto,
+  CheckBillDto,
   NotDoubleDto,
   RemoveExpenseQueryDto,
   ExpenseListQueryDto,
@@ -73,6 +75,7 @@ export class FinanceController {
     private readonly audit: AuditService,
     private readonly budgets: ExpenseBudgetsService,
     private readonly doubles: DoubleExpensesService,
+    private readonly billJumps: BillJumpsService,
   ) {}
 
   private async send(access: Access, res: Response, report: string, file: ExportFile) {
@@ -186,6 +189,19 @@ export class FinanceController {
   @RequirePermission('FINANCE_MANAGE')
   keepDoubleExpenses(@CurrentAccess() access: Access, @Body() dto: NotDoubleDto) {
     return this.doubles.keep(access, dto);
+  }
+
+  /** Olağanından yüksek gelen aylık giderler. */
+  @Get('expenses/jumps')
+  listBillJumps(@CurrentAccess() access: Access, @Query() q: ExpenseBudgetQueryDto) {
+    return this.billJumps.list(access, q);
+  }
+
+  @Post('expenses/jumps/ok')
+  @HttpCode(200)
+  @RequirePermission('FINANCE_MANAGE')
+  checkBillJump(@CurrentAccess() access: Access, @Body() dto: CheckBillDto) {
+    return this.billJumps.check(access, dto);
   }
 
   @Get('expense-budgets')

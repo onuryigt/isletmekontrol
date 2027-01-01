@@ -1620,6 +1620,7 @@ export class SyncEngine {
               membershipId: k.membershipId,
               staffName: k.staffName,
               createdAt: k.createdAt,
+              ...(k.pricedAt ? { pricedAt: k.pricedAt } : {}),
               offline: true,
               ...(k.closes ? { closes: true } : {}),
               // Ana kasaya gitmiş olabilir (aynı opId, eski adisyon): yeniden iletilmez, kendi kuyruğundan gider.

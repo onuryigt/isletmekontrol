@@ -37,6 +37,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useSaveWithDocument } from '../SaveWithDocument';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { invoicePath, type LedgerTag } from '../../../lib/ledger';
+import { BillJumps } from './BillJumps';
 import { DoubleExpenses } from './DoubleExpenses';
 import { ExpenseBudgets } from './ExpenseBudgets';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
@@ -286,6 +287,7 @@ export function ExpensesPage() {
           </Grid>
 
           <DoubleExpenses key={`cift-${scope.branchId}`} branchId={scope.branchId} />
+          <BillJumps key={`yuksek-${scope.branchId}`} branchId={scope.branchId} onEdit={setEditing} />
           <ExpenseBudgets key={scope.branchId} branchId={scope.branchId} />
 
           {data.byCategory.length > 0 && (

@@ -59,6 +59,7 @@ import { BranchSelect } from './BranchFilter';
 import { InviteDialog, MemberDialog, PendingInvitations } from './PeopleDialogs';
 import { PeopleBulkBar } from './PeopleBulk';
 import { TillStaffEntry } from './TillStaff';
+import { IdleAccess } from './person/IdleAccess';
 import { StarterDecisions } from './person/StarterDecisions';
 import { Turnover } from './person/Turnover';
 import { hoursText, NowBadge } from './personShared';
@@ -356,6 +357,7 @@ export function PeoplePage() {
       )}
       <ErrorAlert error={members.error ?? remove.error} />
       {tab === 'team' && can(access, 'PERSONNEL_VIEW') && <StarterDecisions branchId={filter.branchId || undefined} />}
+      {tab === 'team' && canManage && <IdleAccess />}
       {tab === 'departed' && can(access, 'PERSONNEL_VIEW') && <Turnover branchId={filter.branchId || undefined} />}
 
       {listing &&

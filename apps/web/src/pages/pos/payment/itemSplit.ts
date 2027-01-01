@@ -50,13 +50,23 @@ export function remember(ticket: Ticket, taken: Taken) {
   if (memory.size > 50) memory.delete(memory.keys().next().value!);
 }
 
-/** Araya başka ödeme girdiyse ya da ödenen ürün adisyonda yoksa boş döner. */
-export function recall(ticket: Ticket | null): Taken {
+type Resolve = (lineId: string) => string;
+
+/** Araya başka ödeme girdiyse ya da ödenen ürün adisyonda yoksa boş döner. Eşitlenen satırın yeni kimliğini `resolve` verir. */
+export function recall(ticket: Ticket | null, resolve: Resolve = id => id): Taken {
   const kept = ticket && memory.get(ticket.id);
   if (!kept || kept.paid !== paidOf(ticket)) return new Map();
-  const fits = [...kept.taken].every(([id, x]) => {
+  const taken = new Map<string, { quantity: number; amount: number }>();
+  for (const [old, x] of kept.taken) {
+    const id = ticket.lines.some(l => l.id === old) ? old : resolve(old), same = taken.get(id);
+    taken.set(id, { quantity: (same?.quantity ?? 0) + x.quantity, amount: (same?.amount ?? 0) + x.amount });
+  }
+  const fits = [...taken].every(([id, x]) => {
     const line = ticket.lines.find(l => l.id === id);
     return line && !line.treat && line.quantity - (line.paidQuantity ?? 0) >= x.quantity;
   });
-  return fits ? kept.taken : new Map();
+  return fits ? taken : new Map();
 }
+
+/** Ödenen ürünler hatırlanıyordu ama adisyona artık uymuyor. */
+export const forgotten = (ticket: Ticket | null, resolve?: Resolve) => !!ticket && !!memory.get(ticket.id)?.taken.size && !recall(ticket, resolve).size;

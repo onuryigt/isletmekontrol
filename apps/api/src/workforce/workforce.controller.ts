@@ -16,6 +16,8 @@ import {
   ApplyShiftTemplateDto,
   CopyShiftWeekDto,
   SaveLaborTargetDto,
+  OpeningTimesQueryDto,
+  SolePeopleQueryDto,
   ShiftWeekSummaryQueryDto,
   CreateShiftTemplateDto,
   ShiftTemplateFromHistoryDto,
@@ -91,6 +93,8 @@ import { ShiftsService } from './shifts.service';
 import { ShiftTemplatesService } from './shift-templates.service';
 import { ShiftCoverService } from './shift-cover.service';
 import { LaborTargetService } from './labor-target.service';
+import { OpeningTimesService } from './opening-times.service';
+import { SolePersonService } from './sole-person.service';
 import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
@@ -112,6 +116,7 @@ export class ShiftsController {
     private readonly weekSummary: ShiftWeekSummaryService,
     private readonly covers: ShiftCoverService,
     private readonly laborTarget: LaborTargetService,
+    private readonly solePerson: SolePersonService,
   ) {}
 
   @RequirePermission('SHIFT_VIEW')
@@ -125,6 +130,13 @@ export class ShiftsController {
   @Get('week-summary')
   summary(@CurrentAccess() access: Access, @Query() q: ShiftWeekSummaryQueryDto) {
     return this.weekSummary.summary(access, q);
+  }
+
+  /** Hep aynı kişinin yaptığı istasyon, açılış ve kapanış. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Get('sole-people')
+  solePeople(@CurrentAccess() access: Access, @Query() q: SolePeopleQueryDto) {
+    return this.solePerson.find(access, q.branchId);
   }
 
   /** Şubenin personel maliyeti hedefi; `targetPct` null ise hedef kalkar. */
@@ -393,6 +405,7 @@ export class AttendanceController {
     private readonly service: AttendanceService,
     private readonly breaks: BreaksService,
     private readonly gapsService: AttendanceGapsService,
+    private readonly openings: OpeningTimesService,
   ) {}
 
   @RequirePermission('ATTENDANCE_SELF')
@@ -450,6 +463,13 @@ export class AttendanceController {
   @Get('missed')
   missed(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
     return this.service.missed(access, q);
+  }
+
+  /** Yazılı saatinden geç açılan ya da erken kapanan şubeler. */
+  @RequirePermission('ATTENDANCE_VIEW')
+  @Get('opening-times')
+  openingTimes(@CurrentAccess() access: Access, @Query() q: OpeningTimesQueryDto) {
+    return this.openings.find(access, q.branchId);
   }
 
   /** Unutulan çıkışlar ve kasada çalıştığı görülen kayıtsız vardiyalar, saat önerisiyle. */
@@ -1073,6 +1093,8 @@ export const WORKFORCE_PROVIDERS = [
   ShiftTemplatesService,
   ShiftWeekSummaryService,
   LaborTargetService,
+  SolePersonService,
+  OpeningTimesService,
   AttendanceService,
   BreaksService,
   TasksService,

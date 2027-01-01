@@ -8,3 +8,9 @@ Havalimanındaki satışta adisyona uçuş yazılır. Kasa ayarı `boardingPass`
 - Uçuş adisyonun yanıtında `boardingPass`, fişte "Uçuş:" satırı olarak çıkar; işlem kaydına da yazılır.
 
 Yapılmayan: uçuşa göre rapor, gümrüksüz satışın vergi muafiyeti, kesintide uçuş yazma.
+
+## Okutma kuralı
+
+- `M1`–`M4` ile başlayan ve 40 karakterden uzun kod biniş kartıdır. Ürün olarak aranmaz, kuyruğa yazılmaz, sunucuya ve ana kasaya gönderilmez: ayar kapalıyken, kesintide ve uçuşu okunamadığında kasiyere kısa bir ileti çıkar.
+- Okuyucunun tuşları çarpanı ve seçili ürünün adedini değiştirmez. Elle basılan adet tuşu 50 ms sonra işlenir.
+- Ana kasa `SET_INFO.boardingPass` alanını yalnız `flight`, `from`, `to`, `date`, `seat` ile kabul eder.

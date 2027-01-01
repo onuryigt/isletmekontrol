@@ -31,7 +31,7 @@ export function BoardingPassDialog({ value, scanned, busy, onSave, onClose }: Pr
     else setLegs(found);
   };
   // Dokunmatik kasada alan odaksız açılır; okuyucu yine çalışır.
-  useBarcode(read);
+  useBarcode(read, true, false, { inDialog: true });
   return (
     <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={id} fullWidth maxWidth="xs">
       <DialogTitle id={id}>{t('Biniş kartı', 'Boarding pass')}</DialogTitle>

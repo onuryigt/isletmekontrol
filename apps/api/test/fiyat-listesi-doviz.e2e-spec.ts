@@ -130,6 +130,8 @@ describe('dövizli fiyat listesi', () => {
     await prices([{ target: item(k.items.cay), price: 100 }], 'USD');
     const shown = await menu();
     expect(shown.items.find((i: any) => i.id === k.items.cay).price).toBe(4_000);
+    // Kurların saklanmasından önce kurulmuş liste: geçmişi boştur, ilk değişiklik de korunur.
+    await k.db.query(`UPDATE pos_price_lists SET recent_rates = '[]' WHERE id = $1`, [list.id]);
     await rates([{ code: 'USD', rate: 48 }]);
     const clientAt = new Date().toISOString();
     const add = async (extra: object) => {

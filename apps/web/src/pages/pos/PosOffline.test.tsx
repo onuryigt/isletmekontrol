@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { POS_PACKAGE_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
 import * as pinRecords from './offline/offlinePin';
+import { scanBarcode } from '../../test/scanBarcode';
 import { createPosDb } from './offline/idb';
 import { type Json, offlineServer, renderPos, pkg, terminalOps } from './offlineTestKit';
 import type { Ticket } from '../../lib/pos';
@@ -128,6 +129,21 @@ describe('çevrimdışı satış (POS-10a)', () => {
     srv.net.down = false;
     await waitFor(() => expect(srv.applied).toHaveLength(2));
     expect(srv.applied[1]).toMatchObject({ offline: true, pricedAt });
+  });
+
+  it('kesintide okutulan biniş kartı kuyruğa girmez', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    expect(await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 1 işlem/)).toBeInTheDocument();
+    await act(async () => scanBarcode('M1DESMARAIS/LUC       EABC123 YULFRAAC 0834 326J001A0025 100'));
+    expect(await screen.findByText(/ürün olarak eklenmez/)).toBeVisible();
+    srv.net.down = false;
+    await waitFor(() => expect(srv.applied).toHaveLength(2));
+    expect(JSON.stringify(srv.applied)).not.toContain('DESMARAIS');
   });
 
   it('güncelleme sonrası kesintide eski fiyat yalnız onaylanan türde açılır ve tekrar bağlanınca doğrulanır', async () => {
@@ -299,6 +315,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
 
   it('çakışma ekranı: kuyruktaki ürünün adisyonu başka cihazda kapandıysa ne olduğu ve seçenekler gösterilir; "yeni adisyona aktar" ürünü kaybetmez', async () => {
     const srv = offlineServer({ replay: true });
+    const pricedAt = '2026-06-10T09:00:00.000Z';
+    srv.menu = { ...pkg, pricedAt };
     renderPos(srv, { signedIn: true });
     await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
     await waitFor(() => expect(srv.applied).toHaveLength(1));
@@ -321,6 +339,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await waitFor(() => expect(srv.tickets.size).toBe(2));
     const moved = [...srv.tickets.values()][1];
     await waitFor(() => expect(srv.tickets.get(moved.id)!.lines.map((l) => l.name)).toEqual(['Tost']));
+    // Kasanın gösterdiği fiyatın anı yeni adisyona da taşınır.
+    expect(srv.applied.at(-1)).toMatchObject({ offline: true, pricedAt });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Çakışma/ })).not.toBeInTheDocument());
     // Ekran yeni adisyona geçti: tost orada, kuyruk boş.
     expect(await screen.findByRole('heading', { name: `Adisyon #${moved.number}` })).toBeInTheDocument();

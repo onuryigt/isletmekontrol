@@ -62,6 +62,7 @@ import {
   rolesIn,
 } from './attendanceInsights';
 import { AttendanceGaps, type AttendanceGap } from './AttendanceGaps';
+import { OpeningTimes } from './OpeningTimes';
 import { BreaksSection, RecordBreaksDialog } from './BreaksPanel';
 import { Row, SimpleTable } from './SalesInsights';
 import { CoverNote, WaitingShifts } from './ShiftCover';
@@ -305,6 +306,7 @@ export function AttendancePanelPage() {
         </Grid>
       )}
       {canManage && <AttendanceGaps key={`${from}|${to}|${branchId}`} params={params} enabled={validRange} onManual={openGap} />}
+      <OpeningTimes key={branchId} branchId={branchId} canPlan={can(access, 'SHIFT_MANAGE')} />
       <ErrorAlert error={records.error ?? remove.error} />
       {records.isPending ? (
         <Loading />

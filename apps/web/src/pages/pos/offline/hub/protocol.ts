@@ -455,7 +455,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   VOID_LINE: MONEY_FIELDS,
   WASTE_LINE: MONEY_FIELDS,
   DISCOUNT: ['lineId', 'discountId', 'discountType', 'discountValue', 'reason', 'reasonNote', 'offlineAmount'],
-  SET_INFO: ['guestCount', 'customerName', 'typeName'],
+  SET_INFO: ['guestCount', 'customerName', 'typeName', 'boardingPass'],
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
@@ -549,6 +549,11 @@ function command(v: unknown, where: string): TicketCommand {
   for (const k of ['lineId', 'menuItemId', 'barcode']) if (fields.includes(k)) str(o, k, where, k !== 'lineId');
   for (const k of ['quantity', 'measuredKg', 'unitPrice', 'guestCount']) optType(o, k, where, ['number'], k === 'guestCount');
   for (const k of ['note', 'customer', 'ticketNote', 'customerName', 'typeName']) optType(o, k, where, ['string'], true);
+  if (o.boardingPass !== undefined && o.boardingPass !== null) {
+    const pass = obj(o.boardingPass, where + '.boardingPass', ['flight', 'from', 'to', 'date', 'seat']);
+    str(pass, 'flight', where);
+    for (const k of ['from', 'to', 'date', 'seat']) optType(pass, k, where, ['string']);
+  }
   for (const k of ['options', 'components', 'units', 'lineIds']) optType(o, k, where, ['array']);
   optType(o, 'holdCourses', where, ['boolean']);
   if (o.localPrinted !== undefined) {

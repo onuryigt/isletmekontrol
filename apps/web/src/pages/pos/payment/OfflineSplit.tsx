@@ -10,7 +10,7 @@ import { PaymentDialog } from '../PaymentDialog';
 import { RegisterTextField } from '../RegisterTextField';
 import { useLanguage } from '../terminalLanguage';
 import { displayNumberSx } from '../ui';
-import { payableLines, recall, remember, selectedDue, take } from './itemSplit';
+import { forgotten, payableLines, recall, remember, selectedDue, take } from './itemSplit';
 import { amountsOf, type Method, parseSplitCount, selectAllUnpaid, type Selection, setLineQty, splitShare, toggleLine } from './paymentModel';
 import { SplitPanel } from './SplitPanel';
 
@@ -18,6 +18,8 @@ const NO_SELECTION: Selection = new Map();
 
 interface Props {
   lineImage?(id: string): string | null | undefined;
+  /** Eşitlenen satırın sunucudaki kimliği. */
+  resolveLine?(id: string): string;
   cashRoom?: CashRoom;
   ticket: Ticket | null;
   methods: Method[];
@@ -29,12 +31,13 @@ interface Props {
 }
 
 // Yalnız pay sırası geçicidir. Onaylanan her nakit tutarı normal kalıcı ödeme kuyruğuna gider.
-export function OfflineSplit({ cashRoom, ticket, methods, available, busy, shared, lineImage, onPay, onClose }: Props) {
+export function OfflineSplit({ cashRoom, ticket, methods, available, busy, shared, lineImage, resolveLine, onPay, onClose }: Props) {
   const { t } = useLanguage();
   const title = useId();
   const [start] = useState(() => ({ id: ticket?.id, ...amountsOf(ticket) }));
   // Yarım kalan ürüne göre bölme kaldığı yerden sürer.
-  const [taken, setTaken] = useState(() => recall(ticket));
+  const [taken, setTaken] = useState(() => recall(ticket, resolveLine));
+  const [lost] = useState(() => forgotten(ticket, resolveLine));
   const [byItem, setByItem] = useState(taken.size > 0);
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
   const [received, setReceived] = useState(0);
@@ -124,6 +127,7 @@ export function OfflineSplit({ cashRoom, ticket, methods, available, busy, share
               <Typography color="text.secondary">{t('Kalan', 'Remaining')}</Typography>
               <Typography sx={{ ...displayNumberSx, fontSize: 24 }}>{money(left)}</Typography>
             </Stack>
+            {lost && !paid && <Alert severity="info">{t('Hangi ürünün ödendiği bilgisi sıfırlandı; kalan tutar doğru.', 'Which items were paid is no longer known. The remaining amount is correct.')}</Alert>}
             {!shared && <Alert severity="warning">{t('Bu değişiklik öbür kasalarda görünmez. Hesabı bu kasadan alın.', 'Other registers cannot see this change. Take all payments here.')}</Alert>}
             {!parts && <ToggleButtonGroup exclusive fullWidth value={byItem} disabled={busy} aria-label={t('Bölme biçimi', 'Split method')}
               onChange={(_, v) => { if (v !== null) { setByItem(v); setSelection(NO_SELECTION); setPaid(0); setReceived(0); setLast(null); setError(''); } }}>
