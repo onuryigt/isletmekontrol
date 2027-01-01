@@ -43,7 +43,8 @@ describe('yeni başlayanlar', () => {
       await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, created_by_id, starts_at, ends_at, updated_at) SELECT gen_random_uuid(), $1, $2, id, user_id, $4::timestamp, $4::timestamp + interval '8 hours', now() FROM memberships WHERE id = $3`, [k.A.accountId, k.A.branchId, ali.membershipId, at]);
       if (late !== null) await k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4::timestamp + $5 * interval '1 minute', $4::timestamp + interval '8 hours', now())`, [k.A.accountId, k.A.branchId, ali.membershipId, at, late]);
     }
-    // Öteki şube giriş çıkış kullanmıyor; Ece'nin şubesi kullanıyor ama kendisi hiç giriş yapmıyor.
+    // Öteki şube giriş çıkış kullanmıyor; Ece'nin şubesi kullanıyor ama kendisi yalnız bir ay önce bir kez denemiş.
+    await k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4::timestamp, $4::timestamp + interval '1 hour', now())`, [k.A.accountId, k.A.branchId, ece.membershipId, `${addDays(today, -30)}T09:00:00Z`]);
     for (const [kisi, sube] of [[can, k.sube2], [ece, k.A.branchId]] as const) for (const ago of [10, 9]) await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, created_by_id, starts_at, ends_at, updated_at) SELECT gen_random_uuid(), $1, $2, id, user_id, $4::timestamp, $4::timestamp + interval '8 hours', now() FROM memberships WHERE id = $3`, [k.A.accountId, sube, kisi.membershipId, `${addDays(today, -ago)}T09:00:00Z`]);
   });
   afterAll(() => k.kapat());

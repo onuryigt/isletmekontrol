@@ -20,6 +20,8 @@ const CASH_SHARE = 0.25;
 const LONG_WITHIN_DAYS = 365;
 /** Son veresiye ödemesinin üstünden en az bu kadar gün (ve olağan uzun bekleyiş) geçmeden alışkanlık değişti denmez. */
 const CHANGED_AFTER_DAYS = 30;
+/** Veresiyeyi üç ayda bir ödeyenin iki ödemesi arasındaki peşin alışlar değişiklik sayılmaz: en uzun aranın bu katı geçmelidir. */
+const CHANGED_GAPS = 1.5;
 /** Yeni ödemelerin olağan fatura tutarı veresiyelerinkinin en az bu kadarı olmalı: küçük peşin alışlar alışkanlığı değiştirmez. */
 const CHANGED_SIZE = 0.5;
 /** Alışılmış günün üstüne tanınan süre: hafta sonu ve banka günü gecikme sayılmasın. */
@@ -93,9 +95,11 @@ export function latePayer(invoices: SaleInvoice[], receivable: number, today: st
   // Son veresiye ödemesinden beri hep çabuk ve benzer tutarda ödüyorsa alışkanlığı değişmiştir: yalnız yeni ödemelere bakılır.
   const lastCredit = credit.at(-1)?.on ?? newest;
   const since = all.filter((c) => c.on > lastCredit);
+  const rarest = Math.max(0, ...credit.slice(1).map((c, i) => daysBetween(credit[i].on, c.on)));
   const changed =
     since.length >= MIN_PAYMENTS &&
-    daysBetween(lastCredit, newest) > Math.max(CHANGED_AFTER_DAYS, long) &&
+    since.reduce((a, c) => a + c.count, 0) >= MIN_SETTLED &&
+    daysBetween(lastCredit, newest) > Math.max(CHANGED_AFTER_DAYS, long, CHANGED_GAPS * rarest) &&
     middle(since.flatMap((c) => c.sizes)) >= middle(credit.flatMap((c) => c.sizes)) * CHANGED_SIZE;
   const onCredit = !changed && credit.length >= MIN_PAYMENTS && credit.slice(-RECENT).reduce((a, c) => a + c.count, 0) >= MIN_SETTLED;
   const payments = (changed ? since : onCredit ? credit : all).slice(-RECENT);

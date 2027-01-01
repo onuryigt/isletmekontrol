@@ -23,8 +23,10 @@ import { DEFAULT_TZ, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRigh
 import { NO_DATE_DAYS, PROBATION_NOTICE_DAYS, starterDate } from './starters';
 import { dayDate, isoDay } from './validators';
 
-/** Vardiyanın bu kadar gün öncesi ve sonrasında şubede giriş yapan olduysa giriş çıkış kullanılıyordur. */
+/** Vardiyanın bu kadar gün öncesi ve sonrasında hem şubede hem kişinin kendisinde giriş olduysa giriş çıkış kullanılıyordur. */
 const CLOCK_NEAR_DAYS = 7;
+
+const nearDays = (day: string) => Array.from({ length: 2 * CLOCK_NEAR_DAYS + 1 }, (_, i) => addDays(day, i - CLOCK_NEAR_DAYS));
 
 @Injectable()
 export class StartersService {
@@ -84,7 +86,7 @@ export class StartersService {
     const shiftBranches = seen('ATTENDANCE_VIEW');
     const taskBranches = seen('TASK_VIEW');
     const member = { membershipId: { in: ids } };
-    const [shifts, records, leaves, tasks, notes, rehired, clocked, started] = await Promise.all([
+    const [shifts, records, leaves, tasks, notes, rehired, clocked] = await Promise.all([
       tx.shift.findMany({ where: { ...member, branchId: { in: shiftBranches }, startsAt: { gte: first, lte: now } }, select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true } }),
       tx.attendanceRecord.findMany({ where: { ...member, clockInAt: { gte: first } }, select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true } }),
       tx.leaveRequest.findMany({ where: { ...member, status: 'APPROVED', endDate: { gte: first } }, select: { membershipId: true, startDate: true, endDate: true } }),
@@ -99,12 +101,10 @@ export class StartersService {
         SELECT DISTINCT r.branch_id::text AS branch, to_char((r.clock_in_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(NULLIF(b.timezone, ''), z.timezone), 'YYYY-MM-DD') AS day
         FROM attendance_records r JOIN branches b ON b.id = r.branch_id JOIN businesses z ON z.id = b.business_id
         WHERE r.branch_id = ANY(${shiftBranches}::uuid[]) AND r.clock_in_at >= ${first}`),
-      tx.attendanceRecord.groupBy({ by: ['branchId'], where: { branchId: { in: shiftBranches } }, _min: { clockInAt: true } }),
     ]);
     const zone = new Map(branches.map((b) => [b.id, b.timezone]));
     const clockedOn = new Set(clocked.map((c) => `${c.branch}|${c.day}`));
-    const clockSince = new Map(started.map((s) => [s.branchId, dayIn(s._min.clockInAt!, zone.get(s.branchId)!)]));
-    const usesClock = (branchId: string, day: string) => (clockSince.get(branchId) ?? '9999') <= day && Array.from({ length: 2 * CLOCK_NEAR_DAYS + 1 }, (_, i) => addDays(day, i - CLOCK_NEAR_DAYS)).some((d) => clockedOn.has(`${branchId}|${d}`));
+    const usesClock = (branchId: string, day: string) => nearDays(day).some((d) => clockedOn.has(`${branchId}|${d}`));
     const byPerson = <T extends { membershipId: string }>(list: T[]) => {
       const out = new Map<string, T[]>();
       for (const x of list) out.get(x.membershipId)?.push(x) ?? out.set(x.membershipId, [x]);
@@ -119,8 +119,10 @@ export class StartersService {
         const hired = isoDay(c.member.hiredOn!);
         const own = recordsOf.get(id) ?? [];
         const away = (leavesOf.get(id) ?? []).map((l) => ({ from: isoDay(l.startDate), to: isoDay(l.endDate) }));
-        // Kendisi hiç giriş yapmamış kişi (aşçı) giriş çıkışı kullanmıyordur.
-        const clocks = own.some((r) => dayIn(r.clockInAt, zone.get(r.branchId) ?? DEFAULT_TZ) >= hired);
+        // Kendisi giriş yapmayan (aşçı), girişe sonradan başlayan ya da bir kez deneyen kişinin vardiyasına "gelmedi" denmez.
+        const ownDays = new Set(own.map((r) => dayIn(r.clockInAt, zone.get(r.branchId) ?? DEFAULT_TZ)).filter((d) => d >= hired));
+        const firstOwn = [...ownDays].sort()[0] ?? '9999';
+        const clocks = (day: string) => firstOwn <= day && nearDays(day).some((d) => ownDays.has(d));
         let unclocked = 0;
         const shown = (permission: string) => coversPerson(access, permission, c.wp);
         const came = { shifts: 0, late: 0, absent: 0 };
@@ -130,7 +132,7 @@ export class StartersService {
           const onLeave = away.some((l) => l.from <= day && l.to >= day);
           const { outcome } = evaluateShift(s, own, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave });
           if (outcome === 'ON_LEAVE' || outcome === 'PENDING') continue;
-          if (outcome === 'ABSENT' && !(clocks && usesClock(s.branchId, day))) {
+          if (outcome === 'ABSENT' && !(clocks(day) && usesClock(s.branchId, day))) {
             unclocked += 1;
             continue;
           }
