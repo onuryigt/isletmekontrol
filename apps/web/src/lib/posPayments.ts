@@ -837,7 +837,7 @@ export interface ReportPage {
   byStaff?: { staffName: string; tip: number; cashPayout: number }[];
   rules?: { businessId: string; rule: string; label: string }[];
   /** Bahşiş: kasada önerilen oranların sonucu; birkaç işletme birlikteyken ya da bahşiş alınabilen ödeme yokken boş. */
-  rates?: { offered: number; tipped: number; tip: number; base: number; presets: { rate: number; count: number }[]; typed: number; add: { rate: number; count: number } | null; unused: number[] } | null;
+  rates?: { offered: number; tipped: number; tip: number; base: number; presets: { rate: number; count: number }[]; typed: number; /** Nakitte üstü alınmayan. */ left: number; add: { rate: number; count: number } | null; unused: number[] } | null;
   /** Açıklama (ör. maliyet hesaplanamadı). */
   note?: string | null;
 }

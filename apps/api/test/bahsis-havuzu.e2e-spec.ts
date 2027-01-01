@@ -72,10 +72,14 @@ describe('bahşiş havuzu', () => {
     await k.db.query(`UPDATE pos_ticket_payments y SET payment_method_id = $1, taken_by_membership_id = t.opened_by_membership_id FROM pos_tickets t WHERE t.id = y.ticket_id AND t.business_date = $2::date`, [k.methods.card.id, istDay(40)]);
     await tip(40, 150);
     await k.putSettings({ tipPresets: [5, 10] });
-    expect(await rates()).toEqual({ offered: 16, tipped: 14, tip: 2600, base: 14000, presets: [{ rate: 5, count: 0 }, { rate: 10, count: 2 }], typed: 12, add: { rate: 20, count: 12 }, unused: [] });
-    // Kasaya özel oran da önerilmiştir.
-    await k.db.query(`UPDATE pos_terminals SET settings = '{"tipPresets":[20]}' WHERE id = (SELECT id FROM pos_terminals WHERE branch_id = $1 LIMIT 1)`, [k.A.branchId]);
-    expect(await rates()).toMatchObject({ presets: [{ rate: 5 }, { rate: 10 }, { rate: 20, count: 12 }], typed: 0, add: null });
+    expect(await rates()).toEqual({ offered: 16, tipped: 14, tip: 2600, base: 14000, presets: [{ rate: 5, count: 0 }, { rate: 10, count: 2 }], typed: 12, left: 0, add: { rate: 20, count: 12 }, unused: [] });
+    // Kasaya özel oran önerilmiştir; bahşişi kapalı ya da kaldırılmış kasanınki önerilmemiştir.
+    const till = (settings: object) => k.db.query('UPDATE pos_terminals SET settings = $2 WHERE branch_id = $1', [k.A.branchId, settings]);
+    await till({ tipPresets: [10, 20] });
+    expect(await rates()).toMatchObject({ presets: [{ rate: 10, count: 2 }, { rate: 20, count: 12 }], typed: 0, add: null });
+    await till({ tipsEnabled: false });
+    expect(await rates()).toBeNull();
+    await till({});
   });
 
   it('havuz tahsil edilen bahşişle açılır; aynı günler ikinci havuza giremez, kaldırılınca açılır', async () => {

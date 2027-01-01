@@ -7,7 +7,7 @@ describe('bahşiş önerilerinin sonucu', () => {
   it('önerilen oran kuruş kuruş tanınır; gerisi elle yazılmıştır', () => {
     // 99,99'un %10'u 9,99 olur; 10,00 yazan elle yazmıştır.
     expect(tipRates([...times(10, pay(9_999)), ...times(3, pay(9_999, 999)), ...times(2, pay(9_999, 1_000)), pay(20_000, 1_000)], [5, 10, 15])).toEqual({
-      offered: 16, tipped: 6, tip: 5_997, base: 69_995, presets: [{ rate: 5, count: 1 }, { rate: 10, count: 3 }, { rate: 15, count: 0 }], typed: 2, add: null, unused: [],
+      offered: 16, tipped: 6, tip: 5_997, base: 69_995, presets: [{ rate: 5, count: 1 }, { rate: 10, count: 3 }, { rate: 15, count: 0 }], typed: 2, left: 0, add: null, unused: [],
     });
   });
 
@@ -24,5 +24,11 @@ describe('bahşiş önerilerinin sonucu', () => {
     expect(tipRates(times(30, pay(10_000, 1_000)), [5, 10, 15])!.unused).toEqual([5, 15]);
     expect(tipRates(times(29, pay(10_000, 1_000)), [5, 10, 15])!.unused).toEqual([]);
     expect(tipRates([], [5])).toBeNull();
+  });
+
+  it('nakitte üstü kalsın denen tutar elle yazılmış oran sayılmaz; hazır orana uyuyorsa orandır', () => {
+    const kept = { amount: 49_000, tip: 1_000, tendered: 50_000 };
+    expect(tipRates([...times(40, kept), { amount: 10_000, tip: 1_000, tendered: 11_000 }], [10])).toMatchObject({ tipped: 41, typed: 0, left: 40, add: null, presets: [{ rate: 10, count: 1 }] });
+    expect(tipRates(times(12, { ...kept, tip: 9_800, tendered: 60_000 }), [10])).toMatchObject({ typed: 12, left: 0, add: { rate: 20 } });
   });
 });

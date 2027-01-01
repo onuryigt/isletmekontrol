@@ -77,6 +77,7 @@ const dict: Dictionary = {
   'Karekodu az okutulan masalar': 'Tables whose QR code is rarely scanned',
   'Karşılaştırmak için en az 20 paket gerekir, bu aralıkta {n} paket var. Daha geniş bir aralık seçin.': 'At least 20 packages are needed to compare; this range has {n}. Choose a wider range.',
   'Kayıtlı sınırınız ({n}) kayıtlarınıza uyuyor: daha çok paketle çıkılan turlarda paketler yolda uzun kalıyor.': 'Your saved limit ({n}) fits your records: on runs with more packages, packages stay on the road long.',
+  'Kayıtlı sınırınız {n}. Kayıtlarda yol {m} paketten sonra uzuyor; kuryeniz azsa sınırı {m} pakete kadar artırabilirsiniz.': 'Your saved limit is {n}. In your records the road time grows after {m} packages; if you are short of couriers you can raise the limit up to {m}.',
   'Kiosk: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).': 'Kiosk: taken in {taken} of {n} orders shown a suggestion ({pct}%).',
   'Kodun yerinde ve okunur olduğuna bakın; gerekiyorsa yeniden basın.': 'Check that the code is in place and readable; reprint it if needed.',
   'Kurye başına en çok {n} paket deneyin.': 'Try at most {n} packages per courier.',

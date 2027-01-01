@@ -367,7 +367,7 @@ export class PosPaymentReportsService {
     const [paid, policies] = await Promise.all([
       tx.posTicketPayment.findMany({
         where: { status: { in: TAKEN_STATUSES }, ticket: this.ticketDays(s), ...(q.methodId ? { paymentMethodId: q.methodId } : {}) },
-        select: { id: true, amount: true, tip: true, kind: true, name: true, paymentMethodId: true, takenByMembershipId: true, takenByName: true, ticket: { select: { branchId: true, businessDate: true, waiterName: true, waiterMembershipId: true } } },
+        select: { id: true, amount: true, tip: true, tendered: true, kind: true, name: true, paymentMethodId: true, takenByMembershipId: true, takenByName: true, ticket: { select: { branchId: true, businessDate: true, waiterName: true, waiterMembershipId: true } } },
       }),
       tx.posOpsPolicy.findMany({ where: { businessId: { in: [...new Set(s.branches.map((b) => b.businessId))] } }, select: { businessId: true, tipDistribution: true } }),
     ]);
@@ -425,7 +425,8 @@ export class PosPaymentReportsService {
     let rates: TipRates | null = null;
     if (businessId && !others.length && !exporting) {
       const open = new Set((await tx.posPaymentMethod.findMany({ where: { businessId, allowTip: true }, select: { id: true } })).map((m) => m.id));
-      rates = tipRates(paid.filter((p) => p.takenByMembershipId && p.paymentMethodId && open.has(p.paymentMethodId)), await offeredRates(tx, businessId));
+      const offered = await offeredRates(tx, businessId, s.branches.map((b) => b.id));
+      if (offered) rates = tipRates(paid.filter((p) => p.takenByMembershipId && p.paymentMethodId && open.has(p.paymentMethodId)), offered);
     }
     const { skip, take } = this.page(q, exporting);
     return {

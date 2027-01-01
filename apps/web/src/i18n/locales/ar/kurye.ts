@@ -77,6 +77,7 @@ const dict: Dictionary = {
   'Karekodu az okutulan masalar': 'طاولات نادرًا ما يُمسح رمزها',
   'Karşılaştırmak için en az 20 paket gerekir, bu aralıkta {n} paket var. Daha geniş bir aralık seçin.': 'يلزم 20 طلبًا على الأقل للمقارنة، وفي هذه الفترة {n}. اختر فترة أطول.',
   'Kayıtlı sınırınız ({n}) kayıtlarınıza uyuyor: daha çok paketle çıkılan turlarda paketler yolda uzun kalıyor.': 'الحد المحفوظ ({n}) يناسب سجلاتكم: في الجولات التي تحمل طرودًا أكثر تبقى الطرود طويلًا في الطريق.',
+  'Kayıtlı sınırınız {n}. Kayıtlarda yol {m} paketten sonra uzuyor; kuryeniz azsa sınırı {m} pakete kadar artırabilirsiniz.': 'الحد المحفوظ {n}. في السجلات يطول الطريق بعد {m} طرود؛ إذا كان عدد السائقين قليلًا يمكن رفع الحد حتى {m}.',
   'Kiosk: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).': 'الكشك: قُبل في {taken} من {n} طلب عُرض فيه اقتراح ({pct}%).',
   'Kodun yerinde ve okunur olduğuna bakın; gerekiyorsa yeniden basın.': 'تأكد من وجود الرمز وإمكانية قراءته، وأعد طباعته عند الحاجة.',
   'Kurye başına en çok {n} paket deneyin.': 'جرّب {n} طلبات كحد أقصى لكل سائق.',

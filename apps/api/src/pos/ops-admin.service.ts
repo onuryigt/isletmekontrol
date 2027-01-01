@@ -553,6 +553,8 @@ export class PosOpsService {
           if (existing) await tx.posApprovalRule.delete({ where: { id: existing.id } });
           continue;
         }
+        // Değişmeyen kuralın `updatedAt`'i kalır: eşik önerisi kuralın son değişmesinden beri sorulanlara bakar.
+        if (existing && existing.enabled === r.enabled && existing.threshold === r.threshold) continue;
         if (existing) await tx.posApprovalRule.update({ where: { id: existing.id }, data: { enabled: r.enabled, threshold: r.threshold, updatedByName: by } });
         else await tx.posApprovalRule.create({ data: { accountId: access.accountId, businessId: dto.businessId, branchId, action: r.action, enabled: r.enabled, threshold: r.threshold, updatedByName: by } });
       }

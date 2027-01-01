@@ -25,7 +25,7 @@ export function CourierLimitAdvice({ api, saved, onUse }: { api: Client; /** Kay
     {!r && !error && <p role="status">{t('Yükleniyor…')}</p>}
     {r && !r.tours && <p>{t('Son {n} günde süresi ölçülebilen kurye turu yok.', { n: r.days })}</p>}
     {r && r.tours > 0 && <>
-      {a && saved > 0 && saved <= a.limit ? <p>{t('Kayıtlı sınırınız ({n}) kayıtlarınıza uyuyor: daha çok paketle çıkılan turlarda paketler yolda uzun kalıyor.', { n: num(saved) })}</p> : a ? <>
+      {a && saved > 0 && saved < a.limit ? <p>{t('Kayıtlı sınırınız {n}. Kayıtlarda yol {m} paketten sonra uzuyor; kuryeniz azsa sınırı {m} pakete kadar artırabilirsiniz.', { n: num(saved), m: num(a.limit) })}</p> : a && saved === a.limit ? <p>{t('Kayıtlı sınırınız ({n}) kayıtlarınıza uyuyor: daha çok paketle çıkılan turlarda paketler yolda uzun kalıyor.', { n: num(saved) })}</p> : a ? <>
         <p><strong>{t('Kurye başına en çok {n} paket deneyin.', { n: num(a.limit) })}</strong> {t('{n} ve daha çok paketle çıkılan {tours} turun {long} tanesinde paketler yolda uzun kaldı; daha az paketle çıkılan {other} turda bu sayı {otherLong}.', { n: num(a.limit + 1), tours: num(a.tours), long: num(a.long), other: num(a.otherTours), otherLong: num(a.otherLong) })}</p>
         <div><button type="button" onClick={() => { onUse(a.limit); setUsed(a.limit); }}>{t('Sınıra {n} yaz', { n: num(a.limit) })}</button></div>
         {used !== undefined && <p role="status">{t('Sınır alana yazıldı. Geçerli olması için şube kurallarını kaydedin.')}</p>}

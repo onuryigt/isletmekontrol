@@ -8,7 +8,7 @@ import type { ReportPage } from '../../../lib/posPayments';
 
 /** Kasada önerilen bahşiş oranlarının sonucu: hangisi seçiliyor, hangisi hiç seçilmiyor, elle en çok ne yazılıyor. */
 export function TipRates({ rates: r, canEdit }: { rates: NonNullable<ReportPage['rates']>; canEdit: boolean }) {
-  const rows = [...r.presets.map((p) => [fmtPct(p.rate), p.count] as const), [t('Elle yazılan'), r.typed] as const];
+  const rows = [...r.presets.map((p) => [fmtPct(p.rate), p.count] as const), [t('Elle yazılan'), r.typed] as const, ...(r.left ? [[t('Para üstü bırakılan'), r.left] as const] : [])];
   const pct = (n: number, all: number) => fmtPct((n * 100) / Math.max(1, all));
   return (
     <Box sx={{ mb: 2 }}>

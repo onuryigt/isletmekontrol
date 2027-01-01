@@ -581,7 +581,7 @@ describe('onay kuralları: şube kapsamı ve önizleme (POS-4b)', () => {
     ];
     const { api } = renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': branchOps(), 'PUT /pos/ops/rules': { ok: true }, 'POST /pos/ops/rules/preview': preview({ asked }) }) });
     const list = await screen.findByRole('list', { name: 'Sorulan onaylar' });
-    expect(within(list).getByText(/34 kez soruldu/).closest('p')).toHaveTextContent('Adisyon iptali: 34 kez soruldu, hepsi onaylandı, yanıt çoğunlukla 40 sn içinde geldi.');
+    expect(within(list).getByText(/34 kez soruldu/).closest('p')).toHaveTextContent('Adisyon iptali: 34 kez soruldu, 34 onaylandı, yanıt çoğunlukla 40 sn içinde geldi.');
     expect(within(list).getByText(/12 kez soruldu/).closest('p')).toHaveTextContent('Zayi: 12 kez soruldu, 9 onaylandı, 2 geri çevrildi, 1 yanıtsız kaldı, yanıt çoğunlukla 3 dk içinde geldi.');
     expect(within(list).getAllByRole('button')).toHaveLength(1);
     await user.click(within(list).getByRole('button', { name: /Adisyon iptali: eşiği .*100.* yap/ }));

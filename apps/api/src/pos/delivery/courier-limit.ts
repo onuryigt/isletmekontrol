@@ -21,13 +21,16 @@ export interface CourierTrip { shiftId: string; left: Date; /** Yeniden yola ç�
 
 const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
+/** Cuma ve cumartesi akşamının trafiği hafta içiyle karşılaştırılmaz. */
+const slot = (d: Date) => (['pazar', '', '', '', '', 'sonu', 'sonu'][d.getUTCDay()]) + d.getUTCHours();
+
 /** Saf hesap. `long`: paketlerinin ortalama yolu `long` dakikayı aşan tur sayısı; tek paketi geciken kalabalık tur uzun sayılmaz. */
 export function limitAdvice(trips: CourierTrip[]) {
-  const all: { until: number; roads: number[]; /** İlk ve son teslim. */ first: number; last: number; size: number; hour: number }[] = [];
+  const all: { until: number; roads: number[]; /** İlk ve son teslim. */ first: number; last: number; size: number; /** Gün türü ve saat. */ hour: string }[] = [];
   const open = new Map<string, (typeof all)[number]>();
   for (const t of [...trips].sort((a, b) => +a.left - +b.left)) {
     let g = open.get(t.shiftId);
-    if (!g || +t.left > g.until || g.first <= +t.left) { g = { until: +t.left + TOGETHER, roads: [], first: Infinity, last: 0, size: 0, hour: t.left.getUTCHours() }; open.set(t.shiftId, g); all.push(g); }
+    if (!g || +t.left > g.until || g.first <= +t.left) { g = { until: +t.left + TOGETHER, roads: [], first: Infinity, last: 0, size: 0, hour: slot(t.left) }; open.set(t.shiftId, g); all.push(g); }
     g.size++;
     if (t.done) { g.first = Math.min(g.first, +t.done); g.last = Math.max(g.last, +t.done); g.roads.push(Math.max(0, +t.done - +t.left) / MIN); }
   }
@@ -42,7 +45,7 @@ export function limitAdvice(trips: CourierTrip[]) {
     const own = seen.filter((g) => Math.min(g.size, MOST) === size);
     return own.length ? [{ size, tours: own.length, minutes: Math.round(median(own.flatMap((g) => g.roads))), long: own.filter((g) => g.long).length }] : [];
   });
-  // Kalabalık turlar akşam trafiğine denk gelir; yol aynı saatlerin içinde de uzamıyorsa neden paket sayısı değildir.
+  // Kalabalık turlar akşam trafiğine denk gelir; yol aynı gün türünün aynı saatlerinin içinde de uzamıyorsa neden paket sayısı değildir.
   const hours = [...new Set(seen.map((g) => g.hour))].map((h) => seen.filter((g) => g.hour === h));
   const sameHour = (from: number) => {
     let weight = 0, sum = 0;

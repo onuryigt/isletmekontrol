@@ -208,11 +208,17 @@ describe('POS-4b onay kuralları ve onay geçmişi', () => {
     // Kuralın sonucu: soru sayısı, bekleme ve hep onaylanan küçük tutara eşik önerisi.
     const results = async (body: object = {}) => (await api(A).post('/pos/ops/rules/preview').send({ businessId: A.businessId, rules: [], ...body }).expect(200)).body.asked;
     expect((await results()).find((a: any) => a.action === 'LINE_VOID')).toMatchObject({ count: 2, approved: 2, refused: 0, unanswered: 0, suggest: null });
-    await db.query(`INSERT INTO pos_approvals (id, account_id, business_id, branch_id, action, amount, reasons, status, requested_by_name, summary)
-      SELECT gen_random_uuid(), account_id, business_id, branch_id, action, 4000, '{RULE}', status, requested_by_name, summary FROM pos_approvals, generate_series(1, 20) WHERE ticket_id = $1 AND action = 'LINE_VOID' AND status = 'APPROVED'`, [t.id]);
+    await db.query(`INSERT INTO pos_approvals (id, account_id, business_id, branch_id, action, amount, reasons, status, requested_by_name, summary, requested_by_membership_id, method)
+      SELECT gen_random_uuid(), account_id, business_id, branch_id, action, 4000, '{RULE}', status, requested_by_name, summary, CASE WHEN generate_series % 2 = 0 THEN requested_by_membership_id END, 'REMOTE' FROM pos_approvals, generate_series(1, 20) WHERE ticket_id = $1 AND action = 'LINE_VOID' AND status = 'APPROVED'`, [t.id]);
     const voids = (await results()).find((a: any) => a.action === 'LINE_VOID');
     expect(voids.count).toBe(42);
     expect(voids.suggest.threshold).toBe(5_000);
+    // Değişmeyen kuralı yeniden kaydetmek birikimi silmez; eşik değişince eski istekler öneriye dayanak olmaz.
+    await putRules({ rules: [{ action: 'LINE_VOID', enabled: true, threshold: 0 }] });
+    expect((await results()).find((a: any) => a.action === 'LINE_VOID').suggest).not.toBeNull();
+    await putRules({ rules: [{ action: 'LINE_VOID', enabled: true, threshold: 1_000 }] });
+    expect((await results()).find((a: any) => a.action === 'LINE_VOID')).toMatchObject({ count: 42, suggest: null });
+    await putRules({ rules: [{ action: 'LINE_VOID', enabled: true, threshold: 0 }] });
     expect((await results({ branchId: branchB })).find((a: any) => a.action === 'LINE_VOID')).toBeUndefined();
     await db.query(`DELETE FROM pos_approvals WHERE amount = 4000 AND ticket_id IS NULL AND account_id = $1`, [A.accountId]);
 

@@ -1,7 +1,7 @@
 import { type Ask, askResults } from './approval-results';
 
-const ask = (amount: number, o: Partial<Ask> = {}): Ask => ({ action: 'TREAT', amount, outcome: 'APPROVED', ruleOnly: true, tunable: true, ms: 40_000, ...o });
-const many = (n: number, amount: number, o: Partial<Ask> = {}) => Array.from({ length: n }, () => ask(amount, o));
+const ask = (amount: number, o: Partial<Ask> = {}): Ask => ({ action: 'TREAT', amount, outcome: 'APPROVED', ruleOnly: true, remote: true, by: null, tunable: true, ms: 40_000, ...o });
+const many = (n: number, amount: number, o: Partial<Ask> = {}) => Array.from({ length: n }, (_, i) => ask(amount, { by: 'kişi' + (i % 3), ...o }));
 
 describe('onay kurallarının sonucu', () => {
   it('soru, ret, yanıtsız ve ortanca bekleme sayılır; kuralı hiç sormayan işlem yazılmaz', () => {
@@ -32,5 +32,14 @@ describe('onay kurallarının sonucu', () => {
   it('şimdiki eşiğin altındaki eski sorular önerinin dayanağı olmaz', () => {
     const r = askResults([...many(50, 1_000), ...many(20, 12_000)], { TREAT: 10_000 })[0];
     expect(r.suggest).toEqual({ threshold: 15_000, count: 20, amount: 240_000 });
+  });
+
+  it('kasada PIN ile onaylanan isteğin reddi kaydedilmez; öneriye dayanak olmaz', () => {
+    expect(askResults(many(60, 4_000, { remote: false }), { TREAT: 0 })[0]).toMatchObject({ count: 60, approved: 60, suggest: null });
+  });
+
+  it('isteklerin yarısından çoğu tek kişidense öneri yok', () => {
+    expect(askResults([...many(21, 4_000, { by: 'a' }), ...many(20, 4_000, { by: 'b' })], { TREAT: 0 })[0].suggest).toBeNull();
+    expect(askResults([...many(20, 4_000, { by: 'a' }), ...many(20, 4_000, { by: 'b' })], { TREAT: 0 })[0].suggest).not.toBeNull();
   });
 });
