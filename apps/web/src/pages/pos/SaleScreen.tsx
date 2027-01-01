@@ -1110,7 +1110,7 @@ export function SaleScreen({
     !ticket.server.payments.some((p) => p.kind === 'LOYALTY' && p.status === 'SUCCESS') ? ticket.server : null, customerSaved);
   const repeating = useRef(false);
   /** `onStop`: yazılan sipariş. Kutudan alındığı için iki kez eklenemez, süren turun ardına girer; yarıda kalırsa kalanı geri verilir. */
-  const repeatRound = async (round: Round | null | undefined, onStop?: (from: number) => void) => {
+  const repeatRound = async (round: Round | null | undefined, onStop?: (from: number, unknown: boolean) => void) => {
     if (!round || readOnly || (!onStop && repeating.current)) return;
     if (!onStop) repeating.current = true;
     try {
@@ -1368,8 +1368,11 @@ export function SaleScreen({
     return parseTypedOrder(query, items.filter((i) => !i.categoryId || !nav.hidden?.has(i.categoryId)), groupMap, (i) => !!closedItem({ type: 'ADD_ITEM', menuItemId: i.id }, itemMap, groupMap, undefined, pkg?.terminal?.timezone, now), typedPicks);
   }, [query, visible, readOnly, items, nav, groupMap, itemMap, pkg?.terminal?.timezone, typedPicks]);
   useLayoutEffect(() => { typedNow.current = typedRows; });
-  // "Hangisi?" yanıtı yalnız o siparişe aittir.
-  useEffect(() => { if (!query.trim()) setTypedPicks((now) => (now.size ? new Map() : now)); }, [query]);
+  // "Hangisi?" yanıtı yalnız o satıra aittir: satır kutudan kalkınca unutulur.
+  useEffect(() => setTypedPicks((now) => {
+    const kept = [...now].filter(([source]) => typedRows?.some((r) => r.source === source));
+    return kept.length === now.size ? now : new Map(kept);
+  }), [typedRows]);
   const addRoundRef = useRef<typeof repeatRound>(async () => undefined);
   const addTyped = useCallback(() => {
     const ready = typedRows?.filter((r) => r.state === 'READY') ?? [];
@@ -1378,8 +1381,8 @@ export function SaleScreen({
     setQuery(leftText(typedRows!.filter((r) => r.state !== 'READY')));
     void addRoundRef.current({ text: '', skipped: [], names: ready.map((r) => r.item!.name),
       commands: ready.map((r) => ({ type: 'ADD_ITEM', menuItemId: r.item!.id, quantity: r.quantity, ...r.choices, ...(r.note ? { note: r.note } : {}) })) },
-      // Adisyon durdurdu: eklenmeyenler kutuya döner.
-      (from) => { if (ready[from]) setQuery((q) => [q.trim(), leftText(ready.slice(from))].filter(Boolean).join(', ')); });
+      // Adisyon ya da bağlantı durdurdu: eklenmeyenler kutuya döner. Eklendiği bilinmeyen "?" ile döner, sorulmadan yeniden eklenmez.
+      (from, unknown) => setQuery((q) => [q.trim(), (unknown && !ready[from].source.startsWith('?') ? '? ' : '') + leftText(ready.slice(from))].filter(Boolean).join(', ')));
   }, [typedRows]);
   const openTyped = (row: TypedRow) => addItem(row.item!, row);
   const pickTyped = (row: TypedRow, item: SaleItem) => setTypedPicks((now) => new Map(now).set(row.source, item.id));

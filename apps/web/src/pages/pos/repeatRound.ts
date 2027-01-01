@@ -67,9 +67,10 @@ export function roundOf(lines: readonly TicketLine[], items: ReadonlyMap<string,
 
 /**
  * Turu sırayla ekler. Reddedilen ürün atlanır, kalanlar denenir. Sonucu bilinmeyen ya da adisyonu ilgilendiren
- * hatada (`itemError` false) durur ve hatayı fırlatır; `onStop` eklenmediği kesin olan ilk ürünün sırasını alır.
+ * hatada (`itemError` false) durur ve hatayı fırlatır; `onStop` durulan ürünün sırasını
+ * ve bağlantı kopup eklenip eklenmediği bilinmiyorsa `unknown: true` alır.
  */
-export async function addRound(round: Round, send: (cmd: TicketCommand) => Promise<unknown>, itemError: (err: ApiError) => boolean, onStop?: (from: number) => void) {
+export async function addRound(round: Round, send: (cmd: TicketCommand) => Promise<unknown>, itemError: (err: ApiError) => boolean, onStop?: (from: number, unknown: boolean) => void) {
   const missing = [...round.skipped];
   let reason: ApiError | undefined;
   for (const [i, cmd] of round.commands.entries()) {
@@ -77,7 +78,7 @@ export async function addRound(round: Round, send: (cmd: TicketCommand) => Promi
       await send(cmd);
     } catch (err) {
       if (!(err instanceof ApiError) || !itemError(err)) {
-        onStop?.(err instanceof ApiError && err.status >= 400 && err.status < 500 ? i : i + 1);
+        onStop?.(i, !(err instanceof ApiError && err.status >= 400 && err.status < 500));
         throw err;
       }
       missing.push(round.names[i]);

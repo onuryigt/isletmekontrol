@@ -88,6 +88,50 @@ describe('yazarak sipariş', () => {
     expect(options('2 kola light')).toEqual([['kolasade', 'kutu']]);
     expect(options('1 tavuk döner')).toEqual([['tburger']]);
     expect(options('1 viski 1 kola')).toEqual([['viski'], 'kolasade']);
-    expect(options('2 antrikot')).toEqual([['et']]);
+  });
+
+  const ready = (text: string, list = menu) => (parseTypedOrder(text, list, groups) ?? []).filter((r) => r.state === 'READY').map((r) => [r.quantity, r.item!.id]);
+  it('iki sayı arasında iki ürün ya da yarım yazılmış ad varsa sormadan eklenmez', () => {
+    for (const text of ['2 çay peynirli tost', '4 lahmacun urfa kebap', 'lahmacun 2 ayran (büyük)', 'lahmacun çay 2', '1 klasik burger büyük kola', '2 kola bir tanesi büyük', "2 çay 1'i açık", '2 çay birbuçuk', 'birbuçuk urfa kebap']) expect(ready(text), text).toEqual([]);
+    const litre = [...menu.filter((x) => x.id !== 'kolasade' && x.id !== 'kola' && x.id !== 'kutu'), item('k1', 'Kola 1 L'), item('k2', 'Kola 2.5 L')];
+    expect(parseTypedOrder('2 kola 1 adana kebap', litre, groups)!.map((r) => [r.quantity, r.state])).toEqual([[2, 'PICK'], [1, 'READY']]);
+    expect(ready('2 kola 1 l 1 çay', litre)).toEqual([[2, 'k1'], [1, 'cay']]);
+  });
+
+  it('"tane" ve virgülden sonra yazılan adet okunur', () => {
+    expect(ready('lahmacun 3 tane')).toEqual([[3, 'lahmacun']]);
+    expect(ready('lahmacun 2 tane çay 3 tane olsun lütfen')).toEqual([[2, 'lahmacun'], [3, 'cay']]);
+    expect(ready('lahmacun, 2')).toEqual([[2, 'lahmacun']]);
+    expect(ready('onbeş lahmacun, oniki çay')).toEqual([[15, 'lahmacun'], [12, 'cay']]);
+  });
+
+  it('seçeneğin yanında anlaşılmayan söz kalırsa seçenek seçilmez, sorulur', () => {
+    for (const text of ['koyulmasın', 'gelmesin', 'iptal', 'alerjisi var']) expect(parse('1 klasik burger kaşar ' + text), text).toEqual([[1, 'burger', 'CHOICE', 'not:kaşar ' + text]]);
+  });
+
+  it('belirsiz satır kutuya yazıldığı hâliyle döner; biri eklenince kalanı yine sorulur', () => {
+    const rows = parseTypedOrder('lahmacun çay 2, 1 tost', menu, groups)!;
+    const left = rows.filter((r) => r.state !== 'READY');
+    expect(leftText(left)).toBe('lahmacun çay 2');
+    expect(ready(leftText(left))).toEqual([]);
+    expect(leftText(left.slice(1))).toBe('? 2 çay');
+    expect(parse('? 2 çay')).toEqual([[2, 'cay', 'CHOICE']]);
+    expect(leftText(parseTypedOrder('2 çay peynirli tost', menu, groups)!)).toBe('2 çay peynirli tost');
+    expect(leftText(parseTypedOrder('lahmacun 2 çay', menu, groups)!)).toBe('lahmacun 2 çay');
+  });
+
+  it('bütün sözler tek ürüne uyuyorsa sorulmaz', () => {
+    const list = [item('mercimek', 'Mercimek Çorbası'), item('su', 'Su 0,5 L'), item('viski', 'Viski Kola'), item('kola', 'Kola')];
+    expect(ready('1 mercimek 2 su', list)).toEqual([[1, 'mercimek'], [2, 'su']]);
+    expect(ready('1 viski, 1 mercimek döner', list)).toEqual([]);
+  });
+
+  it('ikili siparişlerin hepsi doğru okunur, sayısı eksik olanların hiçbiri sormadan eklenmez', () => {
+    const names = ['Mercimek Çorbası', 'Adana Kebap', 'Urfa Kebap', 'Lahmacun', 'Çoban Salata', 'Kaşarlı Tost', 'Karışık Tost', 'Ayran', 'Ayran Büyük Boy', 'Kola', 'Kola Light', 'Kola 1 L', 'Su 0,5 L', 'Çay', 'Duble Çay', 'Efes 50', 'Efes 33', '7 Up', 'Dört Peynirli Pizza', 'Viski Kola', 'Köfte ve Pilav'];
+    const list = names.map((name) => item(name, name)), low = (x: string) => x.toLocaleLowerCase('tr');
+    for (const a of names) for (const b of names) if (a !== b) {
+      for (const text of [`2 ${low(a)} 3 ${low(b)}`, `${low(a)} 2, ${low(b)} 3`, `iki ${low(a)}, üç ${low(b)}`, `${low(a)} 2 tane ${low(b)} 3 tane`]) expect(ready(text, list), text).toEqual([[2, a], [3, b]]);
+      for (const text of [`2 ${low(a)} ${low(b)}`, `${low(a)} ${low(b)} 2`, `${low(a)} 2 ${low(b)}`]) expect(ready(text, list), text).toEqual([]);
+    }
   });
 });

@@ -11,14 +11,16 @@ export type TypedState = 'READY' | 'CHOICE' | 'PICK' | 'OUT' | 'NONE';
 export interface TypedRow {
   state: TypedState;
   quantity: number;
-  /** Satırın yazıldığı hâli; eklenmeyince arama kutusunda kalır. */
+  /** Satırın yazıldığı hâli; eklenmeyince arama kutusunda kalır. Başındaki "?" satırın kesin olmadığını, sorulmadan eklenmeyeceğini söyler. */
   source: string;
+  /** Aynı belirsiz sözden çıkan satırlar: hepsi dururken kutuya tahmin edilen adetler değil, yazının kendisi döner. */
+  group?: { text: string; size: number };
   item?: SaleItem;
   choices?: { options?: OptionPick[] };
   /** Seçilen seçeneklerin adları. */
   detail?: string;
   note?: string;
-  /** CHOICE: sayı, olumsuzluk ya da iki anlamlı söz kaldı; ürün seçim istemese de sorulur. */
+  /** CHOICE: hangi adedin hangi ürüne ait olduğu belirsiz ya da sayı, olumsuzluk ya da iki anlamlı söz kaldı; ürün seçim istemese de sorulur. */
   unsure?: boolean;
   /** PICK: uyan ürünler. */
   options?: SaleItem[];
@@ -32,12 +34,18 @@ const TENS: Record<string, number> = { on: 10, yirmi: 20, otuz: 30, kirk: 40, el
 const FILLER = new Set(['tane', 'adet', 've', 'de', 'da', 'daha', 'lutfen', 'olsun', 'alalim', 'porsiyon', 'and', 'please']);
 /** Adedi ya da anlamı değiştiren sözler: ürünün kendi adında ya da seçeneğinde geçmiyorsa sorulur. */
 const AMOUNT = new Set(['yarim', 'bucuk', 'ceyrek', 'duble', 'yuz', 'half', 'double', ...Object.keys(ONES), ...Object.keys(TENS)]);
+/** "onbeş", "oniki": bitişik yazılan sayı. */
+const JOINED = new Map(Object.entries(TENS).flatMap(([ten, n]) => Object.entries(ONES).map(([one, m]): [string, number] => [ten + one, n + m])));
+const isAmount = (key: string) => /^\d/.test(key) || AMOUNT.has(key) || JOINED.has(key) || /.bucuk$/.test(key);
 /** Olumsuzluk ve "biri büyük" gibi bölme: seçenek seçilmez, ardındaki söz ayrı ürün sayılmaz. */
 const TURNS = /^(olmasin|olmadan|olmaz|yok|istemi\w*|istemez|koyma\w*|katma\w*|haric|cikar\w*|degil|without|no|not|biri\w*|digeri\w*|oteki\w*|oburu\w*|yaris\w*|ikisi\w*|ucu|tanesi\w*|bazi\w*|kalani\w*)$/;
 const ENDINGS = new Set(['i', 'u', 'yi', 'yu', 'a', 'e', 'ya', 'ye', 'lar', 'ler']);
 
 interface Token { text: string; key: string }
-const tokens = (s: string): Token[] => (s.match(/\d+(?:[.,]\d+)?[^\s\d.,;:()/+&"'’]*|[^\s\d.,;:()/+&"'’]+/g) ?? []).map((text) => ({ text, key: searchKey(text).replace(',', '.') })).filter((t) => t.key);
+const words = (s: string): Token[] => (s.match(/\d+(?:[.,]\d+)?(?:['’]?[^\s\d.,;:()/+&?"'’]+)*|[^\s\d.,;:()/+&?"'’]+/g) ?? []).map((text) => ({ text, key: searchKey(text).replace(',', '.').replace(/['’]/g, '') })).filter((t) => t.key);
+/** Anlam taşımayan sözler baştan atılır: "3 tane", "çay olsun". */
+const tokens = (s: string) => words(s).filter((t) => !FILLER.has(t.key));
+const textOf = (t: readonly Token[]) => t.map((w) => w.text).join(' ');
 
 const names = new WeakMap<SaleItem, string[]>();
 const nameOf = (item: SaleItem) => {
@@ -61,11 +69,24 @@ function cover(seg: readonly Token[], name: readonly string[], test: (typed: str
   return used;
 }
 
+/** Adın bütün parçaları yan yana yazılmışsa yerleri (sırası değişebilir); `free` dışındaki sözler başka ürünündür. */
+function whole(t: readonly Token[], name: readonly string[], free: (i: number) => boolean = () => true): number[] | null {
+  if (!name.length || !cover(t, name, same)) return null;
+  for (let at = 0; at + name.length <= t.length; at++) {
+    const span = Array.from({ length: name.length }, (_, k) => at + k);
+    if (span.every(free) && cover(t.slice(at, at + name.length), name, same)) return span;
+  }
+  return null;
+}
+
 function numberAt(t: readonly Token[], i: number, inName: (i: number) => boolean): { n: number; size: number } | null {
   const key = t[i]?.key;
   if (!key || inName(i)) return null;
   const digits = /^(\d{1,2})[x×]?$/.exec(key);
   if (digits) return Number(digits[1]) > 0 ? { n: Number(digits[1]), size: /^[x×]$/.test(t[i + 1]?.key ?? '') ? 2 : 1 } : null;
+  // "bir tanesi büyük", "1 i küçük": adet değil, öncekini bölüyor.
+  if (TURNS.test(t[i + 1]?.key ?? '')) return null;
+  if (JOINED.has(key)) return { n: JOINED.get(key)!, size: 1 };
   if (TENS[key]) {
     const one = ONES[t[i + 1]?.key ?? ''];
     return one && !inName(i + 1) ? { n: TENS[key] + one, size: 2 } : { n: TENS[key], size: 1 };
@@ -73,39 +94,45 @@ function numberAt(t: readonly Token[], i: number, inName: (i: number) => boolean
   return ONES[key] ? { n: ONES[key], size: 1 } : null;
 }
 
-interface Segment { quantity: number; words: Token[]; /** Adet sözlerden sonra yazıldı: birden çok ürüne uyuyorsa hangisinin olduğu bilinmez. */ after?: boolean }
+interface Segment { quantity: number; words: Token[]; /** Yazıldığı hâli. */ raw: string; numbered: boolean; /** Adet sözlerden sonra yazıldı. */ after?: boolean; /** Kutuya dönmüş, kesin olmayan satır. */ asked?: boolean; /** Ardındakiyle birlikte belirsiz: "lahmacun 2 ayran". */ joined?: boolean }
 
 function segments(text: string, items: readonly SaleItem[]): Segment[] {
   const out: Segment[] = [];
-  for (const part of text.replace(/(\d),(\d)/g, '$1.$2').split(/[;\n+,]/)) {
-    const t = tokens(part);
-    // "7 Up", "Dört Peynirli", "2.5 lt", "Efes 50": sayı, yanındaki sözle birlikte bir ürünün adındadır.
-    const inName = (i: number) => items.some((x) => { const n = nameOf(x); return n.some((w, j) => w === t[i].key && ((!!t[i + 1] && j + 1 < n.length && starts(t[i + 1].key, n[j + 1])) || (i > 0 && j > 0 && starts(t[i - 1].key, n[j - 1])))); });
+  // Ondalık virgül korunur; "lahmacun, 2" tek satırdır.
+  for (const part of text.replace(/(\d),(\d)/g, '$1.$2').replace(/,(?=\s*\d{1,2}(?:\s+(?:tane|adet))?\s*(?:[,;\n]|$))/g, ' ').split(/[;\n+,]/)) {
+    const t = tokens(part), asked = part.trim().startsWith('?');
+    // "7 Up", "Dört Peynirli Pizza", "Efes 50": sayı ancak adın tamamı yan yana yazılmışsa addandır.
+    const named = new Set<number>();
+    for (const x of items) { const n = nameOf(x); if (n.length > 1 && n.some(isAmount)) for (const i of whole(t, n) ?? []) named.add(i); }
     const found: (Segment & { number?: Token[] })[] = [];
     for (let i = 0; i < t.length;) {
-      const num = numberAt(t, i, inName);
-      if (num) { found.push({ quantity: num.n, words: [], number: t.slice(i, i + num.size) }); i += num.size; }
+      const num = numberAt(t, i, (k) => named.has(k));
+      if (num) { const number = t.slice(i, i + num.size); found.push({ quantity: num.n, words: [], number, raw: textOf(number), numbered: true }); i += num.size; }
       else {
-        if (!found.length) found.push({ quantity: 0, words: [] });
-        found.at(-1)!.words.push(t[i++]);
+        if (!found.length) found.push({ quantity: 1, words: [], raw: '', numbered: false });
+        const last = found.at(-1)!;
+        last.words.push(t[i]);
+        last.raw = (last.raw + ' ' + t[i++].text).trim();
       }
     }
-    if (found.length > 1 && !found[0].quantity && !found.at(-1)!.words.length && found.slice(0, -1).every((f) => f.words.length)) {
+    if (found.length > 1 && !found[0].numbered && !found.at(-1)!.words.length && found.slice(0, -1).every((f) => f.words.length)) {
       // "çay 2 ayran 3": adet üründen sonra.
-      for (let i = 0; i + 1 < found.length; i++) { found[i].quantity = found[i + 1].quantity; found[i].after = true; }
+      for (let i = 0; i + 1 < found.length; i++) Object.assign(found[i], { quantity: found[i + 1].quantity, numbered: true, after: true, raw: `${textOf(found[i].words)} ${textOf(found[i + 1].number!)}` });
       found.pop();
     } else {
       // Sahipsiz sayı atılmaz, komşu satırda kalır ve sorulur: "2 çay 3", "2 3 çay".
       for (let i = found.length - 1; i >= 0; i--) {
         if (found[i].words.length || found.length === 1) continue;
-        const near = found[i + 1] ?? found[i - 1];
-        if (near === found[i + 1]) near.words.unshift(...found[i].number!); else near.words.push(...found[i].number!);
+        const next = found[i + 1], near = next ?? found[i - 1];
+        if (next) { next.words.unshift(...found[i].number!); next.raw = `${found[i].raw} ${next.raw}`; } else { near.words.push(...found[i].number!); near.raw += ' ' + found[i].raw; }
         found.splice(i, 1);
       }
+      // "lahmacun 2 ayran": 2'nin hangisine ait olduğu bilinmez.
+      if (found.length > 1 && !found[0].numbered) found[0].joined = true;
     }
-    out.push(...found);
+    out.push(...found.filter((f) => f.words.length).map((f) => ({ ...f, asked })));
   }
-  return out.map((s) => ({ quantity: s.quantity || 1, words: s.words, after: s.after })).filter((s) => s.words.some((w) => !FILLER.has(w.key)));
+  return out;
 }
 
 /** Ürünün seçenekleri: sözlerde geçen uzun ad önce. Kalan sözler döner. */
@@ -133,61 +160,96 @@ function readOptions(item: SaleItem, seg: readonly Token[], groups: GroupMap) {
     }
   }
   const options = optionPicks(gs, sel), by = new Map(gs.flatMap((g) => g.options.map((o) => [o.id, o.name])));
-  return { valid: validateOptions(gs, sel).valid, options, detail: options.map((p) => by.get(p.optionId)).filter(Boolean).join(', '), rest, clash };
+  return { valid: validateOptions(gs, sel).valid, options, detail: options.map((p) => by.get(p.optionId)).filter(Boolean).join(', '), rest, clash, picked: said.size > 0 };
 }
 
-const sourceOf = (quantity: number, words: readonly Token[]) => `${quantity} ${words.map((w) => w.text).join(' ')}`;
+/** Bir ürünün satırı. `own`: ürünün adı dışında kalan sözler. */
+function itemRow(item: SaleItem, own: readonly Token[], quantity: number, source: string, asked: boolean, ctx: Ctx): TypedRow {
+  const turns = own.some((w) => TURNS.test(w.key));
+  let read = readOptions(item, turns || asked ? [] : own, ctx.groups), unsure = asked || turns || read.clash;
+  // Seçeneğin yanında anlaşılmayan söz kaldı ("kaşar koyulmasın"): seçim yapılmaz, hepsi nota yazılıp sorulur.
+  if (read.picked && read.rest.length && !read.clash) { unsure = true; read = readOptions(item, [], ctx.groups); }
+  const left = turns || asked || (unsure && !read.clash) ? own : read.rest;
+  const note = textOf(left).slice(0, NOTE_MAX);
+  // Artan sözde sayı ya da başka bir ürünün adının başı ("burger patates") varsa not sayılmaz.
+  unsure ||= left.some((w) => isAmount(w.key) || ctx.heads.has(w.key));
+  const state: TypedState = item.soldOut || item.centerClosed || ctx.closed(item) ? 'OUT' : unsure || item.kind === 'SET' || item.slots?.length || item.saleUnit === 'KG' || item.openPrice || item.isPackage || !read.valid ? 'CHOICE' : 'READY';
+  return { state, quantity, source, item, ...(read.options.length ? { choices: { options: read.options }, detail: read.detail } : {}), ...(note ? { note } : {}), ...(unsure ? { unsure } : {}) };
+}
+interface Ctx { items: readonly SaleItem[]; groups: GroupMap; closed(item: SaleItem): boolean; picked?: ReadonlyMap<string, string>; /** Ürün adlarının ilk sözleri. */ heads: ReadonlySet<string>; /** Tek sözlük ürün adları. */ single: ReadonlySet<string> }
+
+/** Sözlerde yan yana tam yazılmış ürünler, yazılış sırasıyla. Uzun ad kısa ada üstündür. */
+function wholes(t: readonly Token[], items: readonly SaleItem[]) {
+  const found: { item: SaleItem; at: number[] }[] = [], taken = new Set<number>();
+  for (const item of items.filter((x) => whole(t, nameOf(x))).sort((a, b) => nameOf(b).length - nameOf(a).length)) {
+    const at = whole(t, nameOf(item), (i) => !taken.has(i));
+    if (at) { found.push({ item, at }); at.forEach((i) => taken.add(i)); }
+  }
+  return found.sort((a, b) => a.at[0] - b.at[0]);
+}
+
+/** İki sayı arasındaki sözler. Birden çok satır dönerse hangi adedin kime ait olduğu kesin değildir. */
+function readSegment(seg: Segment, ctx: Ctx): TypedRow[] {
+  const { items } = ctx, t = seg.words, asked = !!seg.asked || !!seg.joined;
+  const source = (asked ? '? ' : '') + seg.raw;
+  const pinned = ctx.picked?.has(source) ? items.find((x) => x.id === ctx.picked!.get(source)) : undefined;
+  // Ürünün, sözlerden kaçını karşıladığı; adın tamamı gerekmez.
+  const part = items.map((item) => {
+    const used: number[] = [];
+    for (const n of nameOf(item)) { const at = t.findIndex((w, i) => !used.includes(i) && starts(w.key, n)); if (at >= 0) used.push(at); }
+    return { item, used };
+  }).filter((x) => x.used.some((i) => t[i].key.length >= 3 || nameOf(x.item).includes(t[i].key)));
+  const without = (used: readonly number[]) => t.filter((_, i) => !used.includes(i));
+  if (pinned) return [itemRow(pinned, without(part.find((x) => x.item === pinned)?.used ?? []), seg.quantity, source, asked, ctx)];
+  if (!part.length) return [{ state: 'NONE', quantity: seg.quantity, source }];
+  const most = Math.max(...part.map((x) => x.used.length));
+  const all = wholes(t, items);
+  if (!all.length) {
+    const best = part.filter((x) => x.used.length === most), [only] = best;
+    // "1 mercimek", tek çorba: bütün sözler tek ürüne uyuyor. Adın kalanı başka bir ürünse ("viski" → Viski Kola) sorulur.
+    if (best.length === 1 && only.used.length === t.length && only.used.every((i) => nameOf(only.item).some((n) => same(t[i].key, n))) &&
+      !nameOf(only.item).some((n) => !t.some((w) => same(w.key, n)) && ctx.single.has(n))) return [itemRow(only.item, [], seg.quantity, source, asked, ctx)];
+    return [{ state: 'PICK', quantity: seg.quantity, source, options: best.slice(0, PICKS).map((x) => x.item) }];
+  }
+  // Ürünün seçeneğiyle aynı adlı ürün ("burger kaşar") ayrı sipariş değil, seçenektir.
+  const main = all.reduce((a, b) => (b.at.length > a.at.length ? b : a));
+  const options = itemGroups(main.item, ctx.groups).flatMap((g) => g.options.map((o) => tokens(o.name).map((w) => w.key).join(' ')));
+  const hits = all.filter((x) => x === main || !options.includes(nameOf(x.item).join(' ')));
+  if (hits.length > 1) {
+    const plain = !seg.numbered && !asked && hits.reduce((n, x) => n + x.at.length, 0) === t.length;
+    return hits.map(({ item, at }, i) => {
+      const from = i ? at[0] : 0, to = hits[i + 1]?.at[0] ?? t.length, own = t.filter((_, k) => k >= from && k < to && !at.includes(k));
+      // "çay tost": sayı da artan söz de yok, birer tanedir.
+      if (plain) return itemRow(item, [], 1, textOf(t.slice(from, to)), false, ctx);
+      const n = (seg.after ? i === hits.length - 1 : !i) ? seg.quantity : 1;
+      return itemRow(item, own, n, `? ${n} ${textOf(t.slice(from, to))}`, true, ctx);
+    });
+  }
+  // Aynı sözlere uyan iki ürün ve sözleri daha çok karşılayan başka ürün sorulur.
+  const at = [...main.at].sort().join(), rivals = [...items.filter((x) => x !== main.item && nameOf(x).length === main.at.length && whole(t, nameOf(x))?.slice().sort().join() === at), ...part.filter((x) => x.used.length > main.at.length).map((x) => x.item)];
+  if (rivals.length) return [{ state: 'PICK', quantity: seg.quantity, source, options: [...new Set([main.item, ...rivals])].slice(0, PICKS) }];
+  return [itemRow(main.item, without(main.at), seg.quantity, source, asked, ctx)];
+}
 
 /** `picked`: "Hangisi?" yanıtları; satırın yazısı → ürün. */
 export function parseTypedOrder(text: string, items: readonly SaleItem[], groups: GroupMap, closed: (item: SaleItem) => boolean = () => false, picked?: ReadonlyMap<string, string>): TypedRow[] | null {
   if (!/\p{L}/u.test(text)) return null;
-  const rows: TypedRow[] = [];
-  for (const { quantity, words, after } of segments(text, items)) {
-    const from = rows.length;
-    let rest = words, count = quantity;
-    for (let first = true; rest.length && rows.length < MAX_ROWS; first = false, count = 1) {
-      const turns = rest.some((w) => TURNS.test(w.key));
-      // Ürünün, sözlerden kaçını karşıladığı; adın tamamı gerekmez.
-      const part = items.map((item) => {
-        const used: number[] = [];
-        for (const n of nameOf(item)) { const at = rest.findIndex((t, i) => !used.includes(i) && !FILLER.has(t.key) && starts(t.key, n)); if (at >= 0) used.push(at); }
-        return { item, used };
-      }).filter((x) => x.used.some((i) => rest[i].key.length >= 3));
-      const most = Math.max(0, ...part.map((x) => x.used.length));
-      // Adı bütünüyle geçenlerden en uzunu, eşitse önce yazılanı.
-      const full = items.map((item) => ({ item, used: nameOf(item).length ? cover(rest, nameOf(item), same) : null })).filter((x): x is { item: SaleItem; used: number[] } => !!x.used)
-        .sort((a, b) => b.used.length - a.used.length || Math.min(...a.used) - Math.min(...b.used));
-      const source = sourceOf(count, rest);
-      const pin = picked?.get(source), pinned = pin ? items.find((x) => x.id === pin) : undefined;
-      const hit = pinned ? part.find((x) => x.item === pinned) ?? { item: pinned, used: [] } : full[0];
-      if (!hit && (!first || !part.length)) {
-        if (first) rows.push({ state: 'NONE', quantity: count, source });
-        break;
-      }
-      // Yalnız bir kısmı yazılan ad, aynı sözlere uyan iki ürün ve sözleri daha çok karşılayan başka ürün sorulur.
-      const rivals = pinned ? [] : !hit ? part.filter((x) => x.used.length === most)
-        : [...full.filter((x) => x !== hit && x.used.length === hit.used.length && x.used.every((i) => hit.used.includes(i))), ...part.filter((x) => x.used.length > hit.used.length)];
-      if (!hit || rivals.length) {
-        rows.push({ state: 'PICK', quantity: count, source, options: [...new Set([...(hit ? [hit.item] : []), ...rivals.map((x) => x.item)])].slice(0, PICKS) });
-        break;
-      }
-      const { item } = hit;
-      const own = rest.filter((_, i) => !hit.used.includes(i));
-      const read = readOptions(item, turns ? [] : own, groups);
-      const left = turns ? own : read.rest;
-      // Aynı parçada sayısız yazılan başka ürün: "çay tost".
-      const more = left.length && !turns ? items.map((x) => (nameOf(x).length ? cover(left, nameOf(x), same) : null)).filter((u): u is number[] => !!u).sort((a, b) => b.length - a.length)[0] : undefined;
-      const next = more ? left.slice(Math.min(...more)) : [];
-      const noteWords = (more ? left.slice(0, Math.min(...more)) : left).filter((w) => !FILLER.has(w.key));
-      const note = noteWords.map((w) => w.text).join(' ').slice(0, NOTE_MAX);
-      const unsure = turns || read.clash || noteWords.some((w) => /^\d/.test(w.key) || AMOUNT.has(w.key));
-      const state: TypedState = item.soldOut || item.centerClosed || closed(item) ? 'OUT' : unsure || item.kind === 'SET' || item.slots?.length || item.saleUnit === 'KG' || item.openPrice || item.isPackage || !read.valid ? 'CHOICE' : 'READY';
-      rows.push({ state, quantity: count, source: more ? sourceOf(count, rest.filter((w) => !next.includes(w))) : source, item, ...(read.options.length ? { choices: { options: read.options }, detail: read.detail } : {}), ...(note ? { note } : {}), ...(unsure ? { unsure } : {}) });
-      rest = next;
+  const ctx: Ctx = { items, groups, closed, picked, heads: new Set(items.map((x) => nameOf(x)[0]).filter((n) => n?.length >= 3)), single: new Set(items.map(nameOf).filter((n) => n.length === 1).map((n) => n[0])) };
+  const rows: TypedRow[] = [], list = segments(text, items);
+  for (let i = 0; i < list.length && rows.length < MAX_ROWS; i++) {
+    const joined = list[i].joined && list[i + 1];
+    const made = joined ? [...readSegment(list[i], ctx), ...readSegment({ ...list[++i], asked: true }, ctx)] : readSegment(list[i], ctx);
+    if (made.length > 1 && made.some((r) => r.unsure || joined)) {
+      const group = { text: (list[i].asked ? '? ' : '') + (joined ? `${list[i - 1].raw} ${list[i].raw}` : list[i].raw), size: made.length };
+      for (const r of made) r.group = group;
     }
-    if (after && rows.length - from > 1) for (const x of rows.slice(from)) if (x.state === 'READY') Object.assign(x, { state: 'CHOICE', unsure: true });
+    rows.push(...made);
   }
   return rows.some((r) => r.state !== 'NONE') ? rows : null;
 }
 
-export const leftText = (rows: readonly TypedRow[]) => rows.map((r) => r.source).join(', ');
+/** Satırların kutuda kalacak yazısı. */
+export const leftText = (rows: readonly TypedRow[]) => {
+  const whole = (r: TypedRow) => r.group && rows.filter((x) => x.group === r.group).length === r.group.size;
+  return rows.filter((r, i) => !whole(r) || rows.findIndex((x) => x.group === r.group) === i).map((r) => (whole(r) ? r.group!.text : r.source)).join(', ');
+};

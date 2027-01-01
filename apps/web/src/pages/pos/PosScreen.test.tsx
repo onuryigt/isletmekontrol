@@ -786,7 +786,7 @@ describe('satış ekranı (/satis)', () => {
     await waitFor(() => expect(adds()[0]).toMatchObject({ menuItemId: ITEM_CAY, quantity: 2, note: 'açık' }));
     await waitFor(() => expect(adds().length).toBeGreaterThan(1));
     expect(adds()[1]).toMatchObject({ menuItemId: ITEM_LATTE });
-    expect(search).toHaveValue('3 hamsi');
+    expect(search).toHaveValue('üç hamsi');
 
     await userEvent.clear(search);
     await userEvent.paste('1 çay 2 latte');
@@ -835,6 +835,14 @@ describe('satış ekranı (/satis)', () => {
     await userEvent.paste('2 çay 1 kaşarlı tost');
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(search).toHaveValue('2 çay, 1 kaşarlı tost'));
+
+    // Belirsiz satırın tahmini kutuya sayıyla dönmez: ikinci Enter de eklemez.
+    const before = server.commands.length;
+    await userEvent.clear(search);
+    await userEvent.paste('2 çay kaşarlı tost');
+    await userEvent.keyboard('{Enter}{Enter}');
+    expect(search).toHaveValue('2 çay kaşarlı tost');
+    expect(server.commands).toHaveLength(before);
   });
 
   it('arama kutusunda Enter tek eşleşeni ekler; F9 kartla ödeme penceresini açar', async () => {

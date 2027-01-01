@@ -6,6 +6,8 @@ import type { SaleItem } from '../../lib/pos';
 import type { TypedRow } from '../../lib/typedOrder';
 import { useLanguage } from './terminalLanguage';
 
+const quote = (r: TypedRow) => `“${(r.group?.text ?? r.source).replace(/^\? /, '')}”`;
+
 export function TypedOrderPanel({ rows, disabled, onAdd, onOpen, onPick }: {
   rows: readonly TypedRow[];
   disabled?: boolean;
@@ -23,9 +25,9 @@ export function TypedOrderPanel({ rows, disabled, onAdd, onOpen, onPick }: {
         {rows.map((r, i) => (
           <Stack component="li" key={i} direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between">
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{r.item ? r.item.saleUnit === 'KG' ? r.item.name : `${r.quantity} × ${r.item.name}` : `“${r.source}”`}</Typography>
+              <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{r.item ? r.item.saleUnit === 'KG' ? r.item.name : `${r.quantity} × ${r.item.name}` : quote(r)}</Typography>
               {(r.detail || r.note) && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[r.detail, r.note && t('Not: {note}', 'Note: {note}', { note: r.note })].filter(Boolean).join(' · ')}</Typography>}
-              {r.unsure && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{`“${r.source}”`}</Typography>}
+              {r.unsure && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{quote(r)}</Typography>}
               {r.state === 'NONE' && <Typography variant="body2" color="warning.main">{t('Menüde bulunamadı', 'Not found on the menu')}</Typography>}
               {r.state === 'OUT' && <Typography variant="body2" color="warning.main">{t('Şu an satılmıyor', 'Not on sale now')}</Typography>}
               {r.state === 'PICK' && <Typography variant="body2" color="text.secondary">{t('Hangisi?', 'Which one?')}</Typography>}
