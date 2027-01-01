@@ -210,10 +210,13 @@ describe('u-rapor-isletme: aylık bütçe, abonelik bölümleri, personel indiri
     it('katalogda bütçe ve müşteri uygulaması; önizlemede bütçe ilerlemesi', async () => {
       const cat = (await api(A).get('/report-subscriptions/catalog').expect(200)).body;
       expect(cat.sections.map((s: any) => s.key)).toEqual(expect.arrayContaining(['budget', 'mobile']));
-      // Gönderim saati geçtiyse önizleme yarınki gönderimi, yani bugünü özetler: ayın ilk günü bütçe yeni ayda da olmalı.
-      const today = istDay(new Date()), months = zeros();
-      months[Number(today.slice(5, 7)) - 1] = 3_000;
-      await api(A).put('/sales-targets/budgets').send({ year: Number(today.slice(0, 4)), rows: [{ branchId: A.branchId, months }] }).expect(200);
+      // Gönderim saati geçtiyse önizleme bugünü, geçmediyse dünü özetler: ayın ilk günü bütçe iki ayda da olmalı.
+      const days = [yesterday, istDay(new Date())];
+      for (const year of new Set(days.map((d) => d.slice(0, 4)))) {
+        const months = zeros();
+        for (const d of days) if (d.startsWith(year)) months[Number(d.slice(5, 7)) - 1] = 3_000;
+        await api(A).put('/sales-targets/budgets').send({ year: Number(year), rows: [{ branchId: A.branchId, months }] }).expect(200);
+      }
       const res = await api(A)
         .post('/report-subscriptions/preview')
         .send({ name: 'İşletme özeti', sections: ['budget', 'mobile'], frequency: 'DAILY', sendHour: 8, memberIds: [], emails: ['merkez@example.com'] });

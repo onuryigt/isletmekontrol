@@ -309,6 +309,10 @@ export class CouponListQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
 }
 
+export class CouponResultQueryDto {
+  @IsOptional() @IsUUID() batchId?: string;
+}
+
 export class CouponExportQueryDto extends CouponListQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }

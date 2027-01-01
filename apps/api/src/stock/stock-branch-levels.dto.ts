@@ -87,6 +87,8 @@ export class LevelAdviceLineDto {
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) criticalLevel!: number;
   /** Yalnız kritik seviye azamiyi geçince gönderilir; verilmezse azami değişmez. */
   @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) maxLevel?: number | null;
+  /** Kişinin ekranda gördüğü seviye (yoksa null). O sırada değiştiyse 409; verilmezse bakılmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QUANTITY) seenCritical?: number | null;
 }
 
 export class ApplyLevelAdviceDto {

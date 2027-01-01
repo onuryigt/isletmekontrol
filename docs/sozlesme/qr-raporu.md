@@ -47,6 +47,14 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
 { "looked": [{ "itemId": "…", "name": "Levrek", "views": 80, "sold": 6, "usual": 40, "reasons": ["PHOTO", "PRICE"], "price": 45000, "categoryPrice": 20000 }] }
 ```
 
+## Karekodu az okutulan masalar
+
+`tableCodes`: `{ since, scans, seated, rare }`. Alan yoksa sunucu eskidir; `null` ise süzgeç vardır ya da aralıkta masadan açılış yoktur. Bölümü yalnız `rare` doluyken gösterin.
+
+- Menü açılışı artık masasıyla yazılır (`POST /pos/qr/visit`, masa karekodun imzalı adresinden gelir; sayfa bir şey göndermez). Eski kayıtların masası yoktur: hesaplar, aralıkta masası bilinen ilk açılıştan (`since`) sonra sayılır.
+- `usual`: en az 10 hesabı olan öteki masaların (en az 3 masa) hesap başına açılış oranlarının ortancasıyla bu masada beklenen açılış. Beklenen en az 15 ve gerçekleşen bunun onda biri ya da altıysa masa `rare` içindedir (en çok 20, en çok kaçan önce).
+- Arşivlenmiş masa ve bölüm gelmez.
+
 ## Dosya
 
 `GET /pos/delivery/:branchId/report/export?from=&to=&items=&format=xlsx|csv&table=products|categories|hours`
@@ -64,3 +72,16 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
 | `404` | Şube, ürün ya da menü görünümü yok |
 
 `message` kişinin dilinde gelir, olduğu gibi gösterin.
+
+## Önerilerin sonucu
+
+`offers`: "Yanına ister misiniz?" önerisi kaç siparişte gösterildi, kaçında alındı. Alan yoksa sunucu eskidir; `null` ise ürün ya da menü süzgeci vardır ya da bu aralıkta öneri gösterilen sipariş yoktur.
+
+```json
+{ "offers": { "channels": [{ "kiosk": false, "orders": 200, "taken": 46 }], "revenue": 345000,
+  "products": [{ "itemId": "…", "name": "Kola", "shown": 180, "taken": 45, "revenue": 300000, "ignored": false, "beside": [{ "itemId": "…", "name": "Burger" }] }] } }
+```
+
+- Yalnız onaylanan siparişler sayılır; sipariş vermeden ayrılan misafir sayılmaz. Kayıt bu sürümle başlar, eski siparişte öneri bilgisi yoktur.
+- `revenue` (kuruş) ödenmiş adisyonlarda öneri gösterildikten sonra eklenen satırların tutarıdır (menüden eklenen de alınmış sayılır); iptal ve ikram sayılmaz, kampanya indirimi ve ücretli seçenek tutara girmez, iade edilen adet düşer, masa birleşince satır yeni adisyonundan okunur, adisyonun bütününe yapılan indirim düşmez.
+- `ignored`: en az 20 siparişte gösterilip hiç alınmadı. `beside`: ürünün şu an yanında önerildiği ürünler (en çok 3); öneri onların sayfasından değiştirilir.

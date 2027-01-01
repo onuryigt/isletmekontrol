@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -38,6 +38,7 @@ const PRODUCT_SELECT = {
   criticalLevel: true,
   maxLevel: true,
   lastCost: true,
+  shelfLifeDays: true,
   archivedAt: true,
   category: { select: { id: true, name: true, sortOrder: true } },
 } satisfies Prisma.StockProductSelect;
@@ -256,8 +257,8 @@ export class StockBranchLevelsService {
         const unit = units.get(p.unitId)!;
         const { eff, quantity } = this.cell(p, b.id, totals.get(p.id) ?? new Map<string, Dec>(), overrides);
         if (eff.monitoringOff) return [];
-        const a = adviceOf({ byWeekday: u.byWeekday, waitDays: u.waitDays, critical: num(eff.critical), max: num(eff.max), whole: unit.family === 'PIECE' });
-        return a ? [{ productId: p.id, name: p.name, code: p.code, unit: unitView(unit), branchId: b.id, branchName: b.name, quantity: Number(quantity), criticalLevel: num(eff.critical), maxLevel: num(eff.max), waitDays: u.waitDays, supplierName: u.supplierName, waitKnown: u.waitKnown, canEdit: access.coversBranch('STOCK_MANAGE', b), ...a }] : [];
+        const a = adviceOf({ byWeekday: u.byWeekday, waitDays: u.waitDays, waitKnown: u.waitKnown, gapDays: u.gapDays, shelfLifeDays: p.shelfLifeDays, critical: num(eff.critical), max: num(eff.max), whole: unit.family === 'PIECE' });
+        return a ? [{ productId: p.id, name: p.name, code: p.code, unit: unitView(unit), branchId: b.id, branchName: b.name, quantity: Number(quantity), criticalLevel: num(eff.critical), maxLevel: num(eff.max), waitDays: u.waitDays, supplierName: u.supplierName, waitKnown: u.waitKnown, source: u.source, canEdit: access.coversBranch('STOCK_MANAGE', b), ...a }] : [];
       });
       for (const f of found) counts[f.kind] += 1;
       const rank = { LOW: 0, MISSING: 1, HIGH: 2 };
@@ -272,7 +273,7 @@ export class StockBranchLevelsService {
   applyAdvice(access: Access, dto: ApplyLevelAdviceDto) {
     requireAny(access, ['STOCK_MANAGE']);
     return this.db.run(access, async (tx) => {
-      const byProduct = new Map<string, Map<string, SetBranchLevelsDto['levels'][number]>>();
+      const byProduct = new Map<string, Map<string, Omit<ApplyLevelAdviceDto['items'][number], 'productId'>>>();
       // Aynı satır iki kez gelirse son değer geçerlidir.
       for (const { productId, ...l } of dto.items) byProduct.set(productId, (byProduct.get(productId) ?? new Map()).set(l.branchId, l));
       const cards = new Map((await tx.stockProduct.findMany({ where: { id: { in: [...byProduct.keys()] } }, select: { id: true, name: true, businessId: true, criticalLevel: true, maxLevel: true, archivedAt: true } })).map((p) => [p.id, p]));
@@ -282,6 +283,10 @@ export class StockBranchLevelsService {
       let changed = 0;
       for (const [productId, lines] of byProduct) {
         const p = cards.get(productId);
+        // Pencere açıkken başkasının yazdığı seviye sessizce ezilmez.
+        for (const l of p ? lines.values() : []) {
+          if (l.seenCritical !== undefined && num(effectiveLevels(p!, own.get(levelKey(l.branchId, productId))).critical) !== l.seenCritical) throw new ConflictException(tmsg('{ad}: kritik seviye siz bakarken değişti. Pencereyi kapatıp yeniden açın.', { ad: p!.name }));
+        }
         const [only] = lines.values();
         const toCard = !!p && !p.archivedAt && lines.size === 1 && sizes.get(p.businessId) === 1 && access.coversBusiness('STOCK_MANAGE', p.businessId) && !own.has(levelKey(only.branchId, productId));
         if (!toCard) {
@@ -303,7 +308,7 @@ export class StockBranchLevelsService {
         changed += 1;
       }
       return { changed };
-    });
+    }, { timeoutMs: 30_000 });
   }
 
   // --- Şube × ürün matrisi ---

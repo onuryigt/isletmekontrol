@@ -17,6 +17,7 @@ import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { t as translate, tx } from '../../../i18n';
 import type { Features } from './appAdmin';
 import { AppImageField } from './AppMedia';
+import { PushResult } from './PushResult';
 
 const KEYS = ['mobile-catalog', 'mobile-ratings', 'mobile-auto', 'mobile-branches', 'mobile-orders', 'mobile-reports', 'mobile-auto-log'];
 const DAYS = [tx('Pazar'), tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi')];
@@ -135,7 +136,8 @@ const AUTO_LABEL: Record<AutoKind, { title: string; days: string; hint: string }
   EXPIRING: { title: tx('Puanı sona erecek'), days: tx('Kaç gün kala'), hint: tx('Puanı süre dolumuyla silinecek üyeye önceden hatırlatır.') },
 };
 
-function AutoRuleCard({ businessId, type, rule, expiryDays }: { businessId: string; type?: string; rule: AutoRule; expiryDays: number | null }) {
+function AutoRuleCard({ businessId, type, rule, expiryDays, results }: { businessId: string; type?: string; rule: AutoRule; expiryDays: number | null; results: boolean }) {
+  const [result, setResult] = useState(false);
   const currency = useLoyaltyCurrency();
   const [f, setF] = useState({ active: rule.active, days: String(rule.days), title: rule.title, body: rule.body, bonus: fromPoints(type, rule.bonusPoints), hour: rule.sendHour });
   const save = useAccountMutation((api, body: unknown) => api.put(`/mobile-admin/auto-rules/${rule.kind}?businessId=${businessId}`, body), KEYS);
@@ -157,20 +159,22 @@ function AutoRuleCard({ businessId, type, rule, expiryDays }: { businessId: stri
         {save.isSuccess && <Alert severity="success">{translate('Kaydedildi.')}</Alert>}
         <ErrorAlert error={save.error} />
         <Box><Button variant="contained" disabled={!f.title.trim() || !f.body.trim() || (rule.kind === 'WELCOME' && Number(f.days) > 30) || save.isPending} onClick={() => save.mutate({ active: f.active, days: Number(f.days) || 1, title: f.title, body: f.body, bonusPoints: rule.kind === 'BIRTHDAY' ? toPoints(type, f.bonus) : 0, sendHour: f.hour })}>{translate('Kaydet')}</Button></Box>
+        {results && rule.id && (result ? <PushResult businessId={businessId} path={`/mobile-admin/auto-rules/${rule.kind}/result`} />
+          : <Box><Button sx={{ minHeight: 44 }} onClick={() => setResult(true)}>{translate('Sonucunu göster')}</Button></Box>)}
       </Stack>
     </SectionCard>
   );
 }
 
-export function AutoRulesTab({ businessId, type }: { businessId: string; type?: string }) {
-  const q = useAdmin<{ expiryDays: number | null; weeklyCap: number; items: AutoRule[]; welcome?: AutoRule }>('mobile-auto', '/mobile-admin/auto-rules', businessId);
+export function AutoRulesTab({ businessId, type, loyalty = false }: { businessId: string; type?: string; /** Üye harcamasını görebilir. */ loyalty?: boolean }) {
+  const q = useAdmin<{ expiryDays: number | null; weeklyCap: number; results?: boolean; items: AutoRule[]; welcome?: AutoRule }>('mobile-auto', '/mobile-admin/auto-rules', businessId);
   const log = useAdmin<{ items: { id: string; memberName: string; ruleKind: string | null; status: string; openedAt: string | null; createdAt: string }[] }>('mobile-auto-log', '/mobile-admin/deliveries', businessId, { kind: 'AUTO' });
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
   return (
     <Stack spacing={2} data-tour="k-mobil-otomatik">
       <Alert severity="info">{translate('Kurallar her gün işletmenin saatiyle seçtiğiniz saatte bir kez çalışır (21:00\'den sonra gönderilmez). Aynı üyeye haftada en çok {n} otomatik bildirim gider; üye uygulamadan kapatabilir.', { n: fmtNumber(q.data.weeklyCap) })}</Alert>
-      {[...(q.data.welcome ? [q.data.welcome] : []), ...q.data.items].map((r) => <AutoRuleCard key={r.kind} businessId={businessId} type={type} rule={r} expiryDays={q.data.expiryDays} />)}
+      {[...(q.data.welcome ? [q.data.welcome] : []), ...q.data.items].map((r) => <AutoRuleCard key={r.kind} businessId={businessId} type={type} rule={r} expiryDays={q.data.expiryDays} results={loyalty && !!q.data.results} />)}
       {log.data && log.data.items.length > 0 && (
         <ResponsiveTable label={translate('Otomatik gönderim kaydı')} rows={log.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), fields: [{ label: translate('Kural'), value: r.ruleKind ? translate(AUTO_LABEL[r.ruleKind as AutoKind]?.title ?? r.ruleKind) : '–' }, { label: translate('Açıldı'), value: r.openedAt ? fmtDateTime(r.openedAt) : '–' }] })}>
           <Table size="small" aria-label={translate('Otomatik gönderim kaydı')}>

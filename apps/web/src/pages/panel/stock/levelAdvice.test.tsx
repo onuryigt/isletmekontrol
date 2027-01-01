@@ -14,8 +14,8 @@ const missing = item({ productId: 'p2', name: 'Un', quantity: 90, criticalLevel:
 const high = item({ productId: 'p3', name: 'Tuz', branchId: 'b2', branchName: 'Moda', criticalLevel: 60, kind: 'HIGH', perDay: 1, suggested: 5, maxLevel: null, suggestedMax: null });
 const of = (items: LevelAdviceItem[], unknownBranches: string[] = []) => ({ windowDays: 28, counts: { LOW: 0, MISSING: 0, HIGH: 0, ...Object.fromEntries(items.map((i) => [i.kind, items.filter((x) => x.kind === i.kind).length])) }, unknownBranches, items });
 const critical = { businessId: 'x', businesses: [], branches: [], categories: [], items: [], total: { count: 0, productCount: 0, branchCount: 0, suggestionValue: 0, unpricedCount: 0, levelProductCount: 3, levelTrackedCount: 3, levelMissingCount: 0 } };
-const open = (advice: unknown) =>
-  renderApp('/panel/stok/durum?gorunum=kritik', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels/critical': critical, 'GET /stock/levels/advice': advice as object, 'PUT /stock/levels/advice': { changed: 2 } } });
+const open = (advice: unknown, put: unknown = { changed: 2 }) =>
+  renderApp('/panel/stok/durum?gorunum=kritik', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels/critical': critical, 'GET /stock/levels/advice': advice as object, 'PUT /stock/levels/advice': put as object } });
 const section = () => screen.findByRole('region', { name: 'Kullanıma göre kritik seviye' });
 
 describe('kullanıma göre kritik seviye', () => {
@@ -27,7 +27,7 @@ describe('kullanıma göre kritik seviye', () => {
     await user.click(within(s).getByRole('button', { name: 'Önerilen seviyeleri göster' }));
     const d = within(await screen.findByRole('dialog', { name: 'Kullanıma göre kritik seviye' }));
     const rows = d.getAllByRole('listitem').map((l) => l.textContent);
-    expect(rows[0]).toMatch(/Mal en geç 4 günde geliyor\. Bu sürede 14 kg kullanılıyor, seviye 5 kg: uyarı geç gelir\.Elde 8 kg var: sipariş zamanı\.Azami seviye de 39 kg olur\./);
+    expect(rows[0]).toMatch(/Mal genelde en çok 4 günde geliyor\. Bu sürede 14 kg kullanılıyor, seviye 5 kg: uyarı geç gelir\.Elde 8 kg var: sipariş zamanı\.Azami seviye de 39 kg olur\./);
     expect(rows[1]).toMatch(/Seviye yazılmamış, günde 0,5 kg kullanılıyor\. Malın kaç günde geldiği bilinmiyor, 3 gün sayıldı\./);
     expect(rows[1]).not.toMatch(/sipariş zamanı|Azami/);
     expect(rows[2]).toMatch(/Seviye 60 kg, günde 1 kg kullanılıyor: 60 gün yetecek mal varken uyarır\./);
@@ -39,8 +39,22 @@ describe('kullanıma göre kritik seviye', () => {
     expect(api.find('PUT', '/stock/levels/advice')).toHaveLength(0);
     await user.type(un, '3,5');
     await user.click(d.getByRole('button', { name: 'Seçilenleri yaz (2)' }));
-    await waitFor(() => expect(api.find('PUT', '/stock/levels/advice').map((c) => c.body)).toEqual([{ items: [{ productId: 'p1', branchId: 'b1', criticalLevel: 18, maxLevel: 39 }, { productId: 'p2', branchId: 'b1', criticalLevel: 3.5 }] }]));
+    await waitFor(() => expect(api.find('PUT', '/stock/levels/advice').map((c) => c.body)).toEqual([{ items: [{ productId: 'p1', branchId: 'b1', criticalLevel: 18, seenCritical: 5, maxLevel: 39 }, { productId: 'p2', branchId: 'b1', criticalLevel: 3.5, seenCritical: null }] }]));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('şubeden ve mutfaktan gelen malın süresini ayrı söyler; seviye bu arada değiştiyse listeyi yeniler', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = open(of([item({ source: 'TRANSFER', waitDays: 2 }), item({ productId: 'p4', name: 'Sos', source: 'KITCHEN', waitDays: 1 })]), reply(409, { message: 'Değişti.' }));
+    await user.click(within(await section()).getByRole('button', { name: 'Önerilen seviyeleri göster' }));
+    const d = within(await screen.findByRole('dialog'));
+    const rows = d.getAllByRole('listitem').map((l) => l.textContent);
+    expect(rows[0]).toMatch(/Başka şubeden genelde 2 günde geliyor\./);
+    expect(rows[1]).toMatch(/Mutfakta yapılıyor, bir gün önceden yapılır sayıldı\..*Elde 8 kg var: yapma zamanı\./);
+    const before = api.find('GET', '/stock/levels/advice').length;
+    await user.click(d.getByRole('button', { name: 'Seçilenleri yaz (2)' }));
+    expect(await d.findByText('Değişti.')).toBeInTheDocument();
+    await waitFor(() => expect(api.find('GET', '/stock/levels/advice').length).toBeGreaterThan(before));
   });
 
   it('yazamayan yalnız okur; söylenecek şey yoksa ve eski sunucuda görünmez', async () => {

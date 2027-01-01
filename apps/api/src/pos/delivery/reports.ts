@@ -21,9 +21,12 @@ import { callReceivers, receivesCalls } from '../call-receivers';
 import { CONTENT_CHANNELS, contentOf } from '../qr/channel-content';
 import { PRICE_SOURCES, priceSourceOf } from '../qr/price-source';
 import { storedCart } from '../qr/cart';
+import { offerReport } from '../qr/offer-stats';
+import { tableCodes } from '../qr/table-codes';
 import { shownShares } from '../qr/call-shares';
 import { seenView } from '../qr/feedback-seen';
 import { lookedNotSold } from '../qr/looked-not-sold';
+import { feedbackBills } from '../qr/low-scores';
 import { menuLinks } from '../qr/menu';
 import { hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from '../qr/visibility';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
@@ -489,9 +492,11 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     WHERE f.account_id = ${s.accountId}::uuid AND f.branch_id = ${branchId}::uuid AND f.created_at >= ${range.fromAt} AND f.created_at < ${range.until}`;
   const tableIds = [...new Set(allFeedback.flatMap(f => f.tableId ? [f.tableId] : []))];
   const tableNames = new Map((tableIds.length ? await tx.posTable.findMany({ where: { branchId, id: { in: tableIds } }, select: { id: true, name: true } }) : []).map(t => [t.id, t.name]));
+  const { bills, causes } = await feedbackBills(tx, s, allFeedback);
   const feedback = listed.map(({ tableId, seenAt, seenByName, ...f }) => ({
     ...f, ...seenView({ seenAt, seenByName }), table: tableId ? tableNames.get(tableId) ?? null : null,
     complaint: complaints.has(f.id) ? { id: complaints.get(f.id)!.id, number: complaints.get(f.id)!.number } : null,
+    bill: bills.get(f.id) ?? null,
   }));
   const rated = allFeedback.filter(f => f.stars != null);
   const recommended = allFeedback.filter(f => f.recommend != null);
@@ -548,8 +553,14 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
       complaints: complained,
     },
     categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
+    /** Düşük puanlı hesaplarda öne çıkanlar; üçten azsa `null`. */
+    lowScores: causes,
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
     products: productRows,
+    /** "Yanına ister misiniz?" sonucu. Ürüne ya da menüye daraltılan raporda ve öneri gösterilmediyse `null`. */
+    offers: items.length || menu ? null : await offerReport(tx, s, range),
+    /** Karekodu az okutulan masalar. Daraltılan raporda ve masa kaydı yokken `null`. */
+    tableCodes: items.length || menu ? null : await tableCodes(tx, s, range),
     // Satış hangi menüden geldiğini bilmez ve olağan oran bütün ürünlerle bulunur: süzgeçte hesaplanmaz.
     // Aralığın ortasında açılan menüde önceki satışlar sayılmaz.
     looked: items.length || menu || !visits.length ? null

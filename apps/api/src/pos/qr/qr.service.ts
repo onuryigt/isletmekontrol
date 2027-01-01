@@ -55,6 +55,7 @@ import { contentOf, rankIn } from './channel-content';
 import { applyAppDiscounts } from './app-discount';
 import { currencyCode } from '../../sales/currency';
 import { priceSourceOf, type PriceSource } from './price-source';
+import { orderOffers } from './offer-stats';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
 import { currentScope, scopeTest } from '../../loyalty/loyalty-scope';
@@ -334,7 +335,7 @@ export class QrService {
           kioskCfg.staffOrderType ? staffTypeIn(await orderTypesOf(tx, businessId), kioskCfg.staffOrderType) : undefined,
           await kioskPlan(tx, s.branchId, kioskCfg));
         const look = { ...(kioskCfg.theme ? { theme: kioskCfg.theme } : {}), ...(kioskCfg.color ? { color: kioskCfg.color } : {}) };
-        return { name: branch.name, ...rush, ...loyalty, ...tags, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
+        return { name: branch.name, ...rush, ...loyalty, ...tags, minimum, offerStats: true, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
           ...(kioskSettings ? { kioskSettings } : {}),
           style: { ...style, ...look, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
@@ -346,7 +347,7 @@ export class QrService {
       // Yalnız gösterim: sipariş, ödeme ve kayıt işletmenin biriminde kalır.
       const currencies = foreignPrices && !app && qr.showRequestPrice
         ? (await tx.posCurrencyRate.findMany({ where: { businessId, active: true, code: { not: currencyCode(branch.business.currency) } }, orderBy: { code: 'asc' } })).map((r) => ({ code: r.code, rate: Number(r.rate) })) : [];
-      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, feedbackTicket: true, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: { ...style, ...(billShared ? { billShared } : {}), ...(table && qr.showBill ? { billShares: true } : {}), ...(!term && qr.suggestions !== false ? { suggest: true } : {}) }, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
+      return { name: branch.name, menuId: view?.id ?? null, ...rush, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, feedbackTicket: true, offerStats: true, open, currency: branch.business.currency, ...(currencies.length ? { currencies } : {}), style: { ...style, ...(billShared ? { billShared } : {}), ...(table && qr.showBill ? { billShares: true } : {}), ...(!term && qr.suggestions !== false ? { suggest: true } : {}) }, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 
@@ -382,7 +383,7 @@ export class QrService {
         const asked = (input as VisitDto).menuId;
         const menuId = asked === undefined && table ? (await tableView(tx, s, table, new Date(), timezone))?.id ?? null : asked;
         const menuKnown = menuId === null || !!menuId && !!await tx.posQrMenuView.count({ where: { id: menuId, accountId, branchId } });
-        await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp, menuId: menuKnown ? menuId : null, menuKnown } });
+        await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp, menuId: menuKnown ? menuId : null, menuKnown, tableId: table?.id ?? null } });
         return { ok: true };
       }
     });
@@ -533,7 +534,7 @@ export class QrService {
         if (term || !price.total) return { ...price, ...extra };
         return { ...price, ...await mobileTipOptions(tx, ctx, price.total), ...await appTipOptions(tx, ctx, price.total), ...extra };
       }
-      const data = { ...key, guestName, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
+      const data = { ...key, guestName, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines), ...(suggest ? await orderOffers(tx, branch.businessId, dto.offers, lines) : {}) };
       if (!term && !qr.direct) {
         const request = await tx.posQrRequest.create({ data: { ...data, ticketId: ticket!.id } });
         await this.drivers.notify(tx, s, 'QR_ORDER', request.id);

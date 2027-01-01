@@ -29,6 +29,8 @@ export interface LevelAdviceItem {
   waitDays: number;
   waitKnown: boolean;
   supplierName: string | null;
+  /** Malın geldiği yer: tedarikçi, başka şube ya da şubenin mutfağı. */
+  source?: 'SUPPLIER' | 'TRANSFER' | 'KITCHEN';
   canEdit: boolean;
   /** `LOW`: uyarı geç gelir. `MISSING`: seviye yok. `HIGH`: mal haftalarca yetecekken uyarır. */
   kind: 'LOW' | 'MISSING' | 'HIGH';
@@ -43,7 +45,7 @@ export interface LevelAdviceList {
   unknownBranches: string[];
   items: LevelAdviceItem[];
 }
-interface Line { productId: string; branchId: string; criticalLevel: number; maxLevel?: number }
+interface Line { productId: string; branchId: string; criticalLevel: number; maxLevel?: number; seenCritical: number | null }
 
 const keyOf = (i: LevelAdviceItem) => `${i.branchId}|${i.productId}`;
 /** Yazılan miktar azamiyi geçiyorsa birlikte yazılacak azami. */
@@ -53,12 +55,14 @@ function why(i: LevelAdviceItem): string {
   const qty = (n: number) => `${fmtQty(n)} ${i.unit.abbreviation}`;
   const perDay = `${fmtNumber(i.perDay, i.perDay < 1 ? 3 : 1)} ${i.unit.abbreviation}`;
   if (i.kind === 'HIGH') return t('Seviye {seviye}, günde {hiz} kullanılıyor: {n} gün yetecek mal varken uyarır.', { seviye: qty(i.criticalLevel!), hiz: perDay, n: fmtNumber(Math.floor(i.criticalLevel! / i.perDay), 0) });
-  const wait = i.waitKnown ? t('Mal en geç {n} günde geliyor.', { n: i.waitDays }) : t('Malın kaç günde geldiği bilinmiyor, {n} gün sayıldı.', { n: i.waitDays });
+  const wait = i.source === 'KITCHEN' ? t('Mutfakta yapılıyor, bir gün önceden yapılır sayıldı.')
+    : i.source === 'TRANSFER' ? t('Başka şubeden genelde {n} günde geliyor.', { n: i.waitDays })
+    : i.waitKnown ? t('Mal genelde en çok {n} günde geliyor.', { n: i.waitDays }) : t('Malın kaç günde geldiği bilinmiyor, {n} gün sayıldı.', { n: i.waitDays });
   if (i.kind === 'MISSING') return `${t('Seviye yazılmamış, günde {hiz} kullanılıyor.', { hiz: perDay })} ${wait}`;
   return `${wait} ${t('Bu sürede {miktar} kullanılıyor, seviye {seviye}: uyarı geç gelir.', { miktar: qty(Number(i.need.toPrecision(3))), seviye: qty(i.criticalLevel!) })}`;
 }
 
-function AdviceDialog({ d, onClose }: { d: LevelAdviceList; onClose(): void }) {
+function AdviceDialog({ d, onClose, onStale }: { d: LevelAdviceList; onClose(): void; onStale(): void }) {
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
   // Arkada liste yenilense de kişinin baktığı satırlar değişmez.
   const [items] = useState(d.items);
@@ -78,9 +82,9 @@ function AdviceDialog({ d, onClose }: { d: LevelAdviceList; onClose(): void }) {
       const criticalLevel = parseQty(values[key]);
       if (!criticalLevel) return setBad(key);
       const maxLevel = maxFor(i, criticalLevel);
-      list.push({ productId: i.productId, branchId: i.branchId, criticalLevel, ...(maxLevel === undefined ? {} : { maxLevel }) });
+      list.push({ productId: i.productId, branchId: i.branchId, criticalLevel, seenCritical: i.criticalLevel, ...(maxLevel === undefined ? {} : { maxLevel }) });
     }
-    save.mutate(list, { onSuccess: onClose });
+    save.mutate(list, { onSuccess: onClose, onError: onStale });
   };
   return (
     <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={phone}>
@@ -112,7 +116,7 @@ function AdviceDialog({ d, onClose }: { d: LevelAdviceList; onClose(): void }) {
                     {many && <Typography component="span" variant="body2" color="text.secondary"> · <bdi>{i.branchName}</bdi></Typography>}
                   </Typography>
                   <Typography variant="body2">{why(i)}</Typography>
-                  {i.kind !== 'HIGH' && i.quantity <= i.suggested && <Typography variant="body2" color="error">{t('Elde {miktar} var: sipariş zamanı.', { miktar: `${fmtQty(i.quantity)} ${i.unit.abbreviation}` })}</Typography>}
+                  {i.kind !== 'HIGH' && i.quantity <= i.suggested && <Typography variant="body2" color="error">{t(i.source === 'KITCHEN' ? 'Elde {miktar} var: yapma zamanı.' : 'Elde {miktar} var: sipariş zamanı.', { miktar: `${fmtQty(i.quantity)} ${i.unit.abbreviation}` })}</Typography>}
                   {max !== undefined && <Typography variant="body2" color="text.secondary">{t('Azami seviye de {miktar} olur.', { miktar: `${fmtQty(max)} ${i.unit.abbreviation}` })}</Typography>}
                 </Box>
                 <Box sx={{ gridColumn: { xs: 2, sm: 'auto' }, pt: { sm: 1.25 } }}>
@@ -159,11 +163,11 @@ export function LevelAdvice({ filter }: { filter: CriticalFilter }) {
           LOW > 0 && t('{n} üründe seviye az: uyarı geldiğinde mal yetişmeden biter.', { n: LOW }),
           MISSING > 0 && t('Düzenli kullanılan {n} üründe seviye yazılmamış.', { n: MISSING }),
           HIGH > 0 && t('{n} üründe seviye çok: boşuna uyarır.', { n: HIGH }),
-          d.unknownBranches.length > 0 && t('Bazı satışları stoktan düşmediği için bakılmayan şube: {subeler}.', { subeler: d.unknownBranches.join(', ') }),
+          d.unknownBranches.length > 0 && t('Satışları stokta eksik göründüğü için bakılmayan şube: {subeler}.', { subeler: d.unknownBranches.join(', ') }),
         ].filter(Boolean).join(' ')}
       </Typography>
       <Button onClick={() => setOpen(true)} sx={{ ...touch, ml: -1 }}>{t('Önerilen seviyeleri göster')}</Button>
-      {open && <AdviceDialog d={d} onClose={() => setOpen(false)} />}
+      {open && <AdviceDialog d={d} onClose={() => setOpen(false)} onStale={() => void q.refetch()} />}
     </Card>
   );
 }

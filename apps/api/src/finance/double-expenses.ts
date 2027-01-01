@@ -25,8 +25,12 @@ export const MIN_AMOUNT = 10_000;
 /** Fatura ve sabit ödeme kendi gününde, elle yazılan para çıktığı gün yazılır: araları bu kadar açılabilir. */
 const PAPER_GAP = 10;
 const SAME_GAP = 1;
-/** Kategorisi ve tedarikçisi tutmayan ya da açıklamaları ayrı olan iki kayıtta tutar bunun katıysa rastlantıdır. */
-const ROUND = 5_000;
+/** Tedarikçisi bilinmeyen iki kayıtta tutar bunun katıysa kategori ya da açıklama da tutmalıdır: yuvarlak tutar rastlantıyla eşit çıkar. */
+const ROUND = 1_000;
+/** Bir işin sıklığına bu kadar gün öncesi ve sonrasıyla bakılır. */
+export const JOB_DAYS = 30;
+/** "İkisi de doğru" denen çift bu kadar eskiyse yenisine örnek olur; aynı günlerdeki üçüncü kayıt yine sorulur. */
+const KNOWN_DAYS = 20;
 
 const PAPER: ExpenseSourceKey[] = ['INVOICE', 'RECURRING'];
 const fold = (s: string | null) => (s ?? '').toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, '');
@@ -43,14 +47,54 @@ function supplierOf(a: ExpenseFact, b: ExpenseFact): 'SAME' | 'DIFFERENT' | 'UNK
   return same === null ? 'UNKNOWN' : same ? 'SAME' : 'DIFFERENT';
 }
 
+/** Açıklamaların ortak bir sözcüğü var mı: "Aralık elektrik" ile "elektrik faturası". İlk dört harfe bakılır, ekler değişir. */
+function shareWord(a: string | null, b: string | null): boolean {
+  const words = (x: string | null) => (x ?? '').toLocaleLowerCase('tr-TR').split(/[^\p{L}]+/u).filter((w) => w.length >= 4).map((w) => w.slice(0, 4));
+  const other = new Set(words(b));
+  return words(a).some((w) => other.has(w));
+}
+
 /** İki kayıt aynı paranın iki yazılışı olabilir mi; aynı giderin başka günleri de bununla bulunur. */
 function alike(a: ExpenseFact, b: ExpenseFact): boolean {
   const supplier = supplierOf(a, b);
   if (a.amount !== b.amount || supplier === 'DIFFERENT') return false;
-  if (supplier === 'SAME' || a.amount % ROUND !== 0) return true;
-  // "Fırın ödemesi" ile "Manav ödemesi": iki ayrı iş, tutar rastlantıyla eşit. Faturanın açıklaması elle yazılana benzemez, bakılmaz.
-  const otherJob = !PAPER.includes(a.source) && !PAPER.includes(b.source) && sameName(a.note, b.note) === false;
-  return a.categoryId === b.categoryId && !otherJob;
+  if (supplier === 'SAME') return true;
+  // Faturanın açıklaması elle yazılana benzemez, bakılmaz.
+  const notes = a.source === 'INVOICE' || b.source === 'INVOICE' ? null : sameName(a.note, b.note);
+  const category = a.categoryId === b.categoryId;
+  if (a.amount % ROUND !== 0) return category || notes !== false;
+  return category ? notes !== false || shareWord(a.note, b.note) : notes === true;
+}
+
+/** Aynı iş mi (her günkü ekmek alışı): tutarına bakılmaz. */
+function sameJob(e: ExpenseFact, o: ExpenseFact): boolean {
+  if (o.source !== e.source || o.categoryId !== e.categoryId) return false;
+  const supplier = supplierOf(e, o);
+  return supplier === 'UNKNOWN' ? sameName(e.note, o.note) !== false : supplier === 'SAME';
+}
+
+/**
+ * Tutarı değişen ama sık yazılan iş (günde 40-60 ekmek): yakın günlerde aynı tutarın yinelenmesi rastlantıdır. Yalnız ikisi
+ * de elle, kasadan ya da kapanıştan yazılmış çiftte bakılır; fatura ile elle yazılanın tutması rastlantı değildir.
+ */
+function busyJob(a: ExpenseFact, b: ExpenseFact, all: ExpenseFact[]): boolean {
+  if (PAPER.includes(a.source) || PAPER.includes(b.source)) return false;
+  const gap = daysBetween(a.day, b.day);
+  return [a, b].some((e) => {
+    const perDay = new Map<string, number>();
+    for (const o of all) if (o.id !== a.id && o.id !== b.id && Math.abs(daysBetween(o.day, e.day)) <= JOB_DAYS && sameJob(e, o)) perDay.set(o.day, (perDay.get(o.day) ?? 0) + 1);
+    if (gap === 0) return [...perDay.values()].filter((n) => n > 1).length * 2 >= Math.max(2, perDay.size);
+    const series = [...new Set([...perDay.keys(), e.day])].sort();
+    if (series.length < 4) return false;
+    const gaps = series.slice(1).map((d, i) => daysBetween(series[i], d)).sort((x, y) => x - y);
+    return gap * 2 >= gaps[gaps.length >> 1];
+  });
+}
+
+/** Aynı tutarda aynı iki kaynaktan bir çifte daha önce "ikisi de doğru" denmiş: aynı maaşlı iki kişi her ay sorulmaz. */
+function known(a: ExpenseFact, b: ExpenseFact, all: ExpenseFact[]): boolean {
+  const ok = all.filter((o) => o.confirmed && alike(a, o) && alike(b, o) && daysBetween(o.day, b.day) >= KNOWN_DAYS);
+  return ok.some((x) => x.source === a.source && ok.some((y) => y !== x && y.source === b.source && Math.abs(daysBetween(x.day, y.day)) <= PAPER_GAP));
 }
 
 function gapLimit(a: ExpenseFact, b: ExpenseFact): number {
@@ -77,8 +121,11 @@ function regular(a: ExpenseFact, b: ExpenseFact, all: ExpenseFact[]): boolean {
   });
 }
 
-/** Bir şubenin giderlerinden şüpheli çiftler, en yenisi önce. `from`: iki kayıttan yenisi en az bu gün yazılmış olmalı. */
-export function doubleExpenses(list: ExpenseFact[], from: string): [ExpenseFact, ExpenseFact][] {
+/**
+ * Bir şubenin giderlerinden şüpheli çiftler, en yenisi önce. `from`: iki kayıttan yenisi en az bu gün yazılmış olmalı.
+ * `list` tutarı yinelenen giderler, `jobs` işin sıklığına bakılacak öteki giderler de dahil hepsi.
+ */
+export function doubleExpenses(list: ExpenseFact[], from: string, jobs: ExpenseFact[] = list): [ExpenseFact, ExpenseFact][] {
   const byAmount = new Map<number, ExpenseFact[]>();
   for (const e of list) if (e.amount >= MIN_AMOUNT) byAmount.get(e.amount)?.push(e) ?? byAmount.set(e.amount, [e]);
   const out: [ExpenseFact, ExpenseFact][] = [];
@@ -87,7 +134,7 @@ export function doubleExpenses(list: ExpenseFact[], from: string): [ExpenseFact,
     const pairs = sorted.flatMap((a, i) =>
       sorted.slice(i + 1).flatMap((b) => {
         const gap = daysBetween(a.day, b.day);
-        return b.day >= from && gap <= gapLimit(a, b) && !(a.confirmed && b.confirmed) && alike(a, b) && !regular(a, b, sorted) ? [{ a, b, gap }] : [];
+        return b.day >= from && gap <= gapLimit(a, b) && !(a.confirmed && b.confirmed) && alike(a, b) && !regular(a, b, sorted) && !known(a, b, sorted) && !busyJob(a, b, jobs) ? [{ a, b, gap }] : [];
       }),
     );
     // Bir kayıt tek çiftte sorulur: en yakın günlü olan. Fazlası silinince kalan yeniden bakılır.

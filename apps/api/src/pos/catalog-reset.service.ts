@@ -118,7 +118,7 @@ export class PosCatalogResetService {
         });
       }
       const now = new Date();
-      await trackMenu(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name: await actorName(tx, access) }, [...d.archiveItemIds, ...d.removeItemIds], () => this.apply(tx, businessId, d, now));
+      await trackMenu(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name: await actorName(tx, access) }, [...d.archiveItemIds, ...d.removeItemIds], () => this.apply(tx, access.accountId, businessId, d, now));
       const p = d.plan;
       await audit(tx, access, {
         action: 'pos.catalog_reset',
@@ -277,7 +277,7 @@ export class PosCatalogResetService {
     };
   }
 
-  private async apply(tx: Tx, businessId: string, d: Detail, now: Date) {
+  private async apply(tx: Tx, accountId: string, businessId: string, d: Detail, now: Date) {
     // Fiyat versiyonu taslakları ve zamanlanmışlar: bekleyen zamanlamalar iptal, versiyon silinir (kalemleri birlikte).
     if (d.versionIds.length) {
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: { in: d.versionIds } }, select: { scheduleId: true } });
@@ -303,7 +303,7 @@ export class PosCatalogResetService {
     if (targets.length && branches.length) await tx.posChannelPrice.deleteMany({ where: { branchId: { in: branches }, target: { in: targets } } });
     if (targets.length) await tx.posPriceListPrice.deleteMany({ where: { list: { businessId }, target: { in: targets } } });
     if (branches.length && (d.removeItemIds.length || d.removeOptionIds.length)) {
-      await removeStockOuts(tx, { branchId: { in: branches }, OR: [{ menuItemId: { in: d.removeItemIds } }, { optionId: { in: d.removeOptionIds } }] });
+      await removeStockOuts(tx, accountId, { branchId: { in: branches }, OR: [{ menuItemId: { in: d.removeItemIds } }, { optionId: { in: d.removeOptionIds } }] }, 'catalog');
     }
     if (d.removeItemIds.length || d.removeCategoryIds.length) {
       await tx.posStationRoute.deleteMany({ where: { businessId, OR: [{ menuItemId: { in: d.removeItemIds } }, { menuCategoryId: { in: d.removeCategoryIds } }] } });

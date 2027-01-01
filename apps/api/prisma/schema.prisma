@@ -11620,6 +11620,9 @@ model PosQrRequest {
   guestName String? @map("guest_name")
   kiosk Boolean @default(false)
   lineIds String[] @default([]) @map("line_ids") @db.Uuid
+  /// Misafire gösterilen "yanına ister misiniz" önerileri ve bunlardan sepete alınanlar.
+  offersShown String[] @default([]) @map("offers_shown") @db.Uuid
+  offersTaken String[] @default([]) @map("offers_taken") @db.Uuid
   requestId   String    @map("request_id") @db.Uuid
   lineId      String?   @map("line_id") @db.Uuid
   id          String    @id @default(uuid()) @db.Uuid
@@ -11683,6 +11686,8 @@ model PosQrVisit {
   /// Bakılan menü görünümü; `menuKnown` açıkken boşsa ana menü, kapalıyken bilinmiyor.
   menuId      String?  @map("menu_id") @db.Uuid
   menuKnown   Boolean  @default(false) @map("menu_known")
+  /// Karekodu okutulan masa; şube menüsünde ve bu özellikten önceki kayıtta boş.
+  tableId     String?  @map("table_id") @db.Uuid
 
   @@index([accountId, branchId])
   @@map("pos_qr_visits")

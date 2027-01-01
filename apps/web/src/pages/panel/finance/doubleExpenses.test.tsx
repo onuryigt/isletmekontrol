@@ -44,6 +44,7 @@ describe('iki kez yazılmış olabilecek gider', () => {
     expect(d.getByText(`${fmtDate('2027-01-05')} günlü, ${fmtMoney(482_350)} tutarındaki gider silinsin mi? Öteki kayıt kalır.`)).toBeInTheDocument();
     await userEvent.click(d.getByRole('button', { name: 'Sil' }));
     await waitFor(() => expect(api.find('DELETE', '/finance/expenses/a2')).toHaveLength(1));
+    expect(api.find('DELETE', '/finance/expenses/a2')[0].query.get('keeps')).toBe('a1');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
