@@ -12,6 +12,7 @@ import { bpOf, LOYALTY_INVALIDATE } from '../../../lib/loyalty';
 import { type LoyaltyTiers, MAX_TIERS, useLoyaltyTiers } from '../../../lib/loyaltyPrograms';
 import { useAccountMutation } from '../../../lib/queries';
 import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
+import { TierMoves } from './TierMoves';
 
 interface Row {
   key: number;
@@ -192,7 +193,10 @@ export function TiersCard({ businessId, branchId }: { businessId: string; branch
         </Typography>
       ) : (
         // Program türü değişince eski türün taslağı kalmasın.
-        <TiersForm key={q.data.programType} data={q.data} branchId={branchId} />
+        <>
+          <TiersForm key={q.data.programType} data={q.data} branchId={branchId} />
+          {q.data.moves && <TierMoves businessId={businessId} branchId={branchId} />}
+        </>
       )}
     </SectionCard>
   );

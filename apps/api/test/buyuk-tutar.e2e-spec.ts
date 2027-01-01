@@ -3,6 +3,7 @@
  * kalır ama bir şubenin günü ya da ayı aşar: hiçbir toplam, liste ya da rapor
  * bu yüzden hata vermemeli ve rakam kuruşu kuruşuna doğru olmalıdır.
  */
+import { CentralBankRates } from '../src/pos/central-bank-rates';
 import { istDay, Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(300_000);
@@ -113,6 +114,8 @@ describe('21.474.836,47 TL üstündeki toplamlar', () => {
   });
 
   it('parametresiz okuma uçlarının hiçbiri sunucu hatası vermez', async () => {
+    // Merkez Bankası'nın sitesi teste girmez: site yanıt vermeyince kur ucu bilerek 503 döner.
+    k.app.get(CentralBankRates).fetch = async () => new Response('<Tarih_Date Tarih="30.12.2026"><Currency CurrencyCode="USD"><Unit>1</Unit><BanknoteBuying>40.0000</BanknoteBuying></Currency></Tarih_Date>');
     const app = k.app.getHttpAdapter().getInstance();
     const stack = (app._router ?? app.router).stack as { route?: { path: string; methods: Record<string, boolean> } }[];
     const fill = (p: string) => p.replace(/:(branchId|businessId)\b/g, (_, n) => (k.A as any)[n]);

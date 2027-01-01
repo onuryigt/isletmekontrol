@@ -346,6 +346,25 @@ describe('promosyonlar sayfası', () => {
     expect(await screen.findByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
   });
 
+  it('kişiye özel kampanyada üyelerin önceki ve sonraki gelişi; ilk hafta dolmadan hazır olacağı gün', async () => {
+    const user = userEvent.setup();
+    const base = { business: { id: BUSINESS_ID, name: 'Yılmaz Kafe', timezone: TZ }, windowDays: 30, days: [] };
+    const effect = { from: '2026-12-01', to: '2026-12-14', prevFrom: '2026-11-17', prevTo: '2026-11-30', days: 14, members: 12, fresh: 2, came: 9, cameBefore: 5, visits: 26, visitsBefore: 14, spend: 790000, spendBefore: 420000, discount: 65000, others: { members: 80, visits: 104, visitsBefore: 100 } };
+    renderApp(PAGE, { ...signedIn, routes: routes({
+      'GET /pos/ops/promotions/p1/summary': { ...base, promotion: promo(), memberEffect: effect },
+      'GET /pos/ops/promotions/p3/summary': { ...base, promotion: promo({ id: 'p3' }), memberEffect: { readyOn: '2027-01-08' } },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Happy hour günlük kullanım' }));
+    const box = await screen.findByRole('region', { name: 'Seçilen üyeler kampanyadan sonra' });
+    const rows = within(box).getAllByRole('row').slice(1).map((r) => r.textContent);
+    expect(rows).toEqual(['Gelen üye59', 'Geliş1426', 'Harcanan tutar₺4.200,00₺7.900,00']);
+    expect(box).toHaveTextContent('12 üye; kampanyanın ilk 14 günü, öncesindeki 14 günle.');
+    expect(box).toHaveTextContent('Bu sürede verilen indirim ₺650,00. Öteki üyelerin gelişi aynı sürede %4 arttı. 2 üye yeni olduğu için karşılaştırılmadı.');
+    await user.click(screen.getByRole('button', { name: 'Kapat' }));
+    await user.click(screen.getByRole('button', { name: 'Kış indirimi günlük kullanım' }));
+    expect(await screen.findByText(/ilk hafta dolunca 8 Oca 2027 günü/)).toBeInTheDocument();
+  });
+
   it('hiç promosyon yokken boş durum; yükleme hatasında tekrar dene', async () => {
     renderApp(PAGE, { ...signedIn, routes: routes({ 'GET /pos/ops/promotions': { business: { id: BUSINESS_ID, name: 'Yılmaz Kafe', timezone: TZ }, promotions: [] } }) });
     expect(await screen.findByText('Henüz promosyon yok')).toBeInTheDocument();

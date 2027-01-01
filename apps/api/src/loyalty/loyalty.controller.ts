@@ -66,6 +66,12 @@ export class LoyaltyController {
     return this.loyalty.tiers(access, q);
   }
 
+  /** Yakında kademesi düşecek ve bir alışverişte yükselecek üyeler. */
+  @Get('tiers/moves')
+  tierMoves(@CurrentAccess() access: Access, @Query() q: TiersQueryDto) {
+    return this.loyalty.tierMoves(access, q);
+  }
+
   @Put('tiers')
   saveTiers(@CurrentAccess() access: Access, @Body() dto: SaveTiersDto) {
     return this.loyalty.saveTiers(access, dto);

@@ -10,6 +10,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { MemberViewService } from '../src/members/member-view.service';
+import { CentralBankRates } from '../src/pos/central-bank-rates';
 import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
 
@@ -137,6 +138,8 @@ describe('personelin gözünden görme', () => {
   });
 
   it('bütün parametresiz okuma uçları: ya açılır ya reddedilir, hiçbiri hata vermez', async () => {
+    // Merkez Bankası'nın sitesi teste girmez: site yanıt vermeyince kur ucu bilerek 503 döner.
+    app.get(CentralBankRates).fetch = async () => new Response('<Tarih_Date Tarih="30.12.2026"><Currency CurrencyCode="USD"><Unit>1</Unit><BanknoteBuying>40.0000</BanknoteBuying></Currency></Tarih_Date>');
     const boss = await kit.invite('İşletme Yöneticisi', [{ businessId: A.businessId }], 'Bora Yönetici');
     const view = await start(boss.membershipId);
     const stack = (app.getHttpAdapter().getInstance() as any).router?.stack ?? (app.getHttpAdapter().getInstance() as any)._router.stack;

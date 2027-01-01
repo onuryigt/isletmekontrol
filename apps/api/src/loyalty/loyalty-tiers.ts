@@ -57,18 +57,23 @@ export function tierState(set: TierSet, spend: number): TierState {
   return { name: set.tiers[i].name, rateBp: set.tiers[i].rateBp, spend, resetMonths: set.resetMonths, next: next ? { name: next.name, threshold: next.threshold, left: next.threshold - spend } : null };
 }
 
+/** Kademeye sayılan alışverişler: `loyalty_transactions e`, iadesi için adisyonu `pos_tickets t`. `memberIds` boşsa bütün üyeler. */
+export const tierSpendSource = (p: { accountId: string; businessId: string; programBranchId?: string | null }, memberIds: string[] | null, resetMonths: number | null, at: Date, join: Prisma.Sql = Prisma.empty) => Prisma.sql`
+    FROM loyalty_transactions e
+    LEFT JOIN pos_tickets t ON t.account_id = e.account_id AND t.sale_id = e.sale_id
+    ${join}
+    WHERE e.account_id = ${p.accountId}::uuid AND e.business_id = ${p.businessId}::uuid AND e.kind = 'EARN' AND e.reversed_at IS NULL
+      AND e.amount > 0 AND e.created_at < ${at}
+      AND ${p.programBranchId ? Prisma.sql`e.program_branch_id = ${p.programBranchId}::uuid` : Prisma.sql`e.program_branch_id IS NULL`}
+      ${resetMonths ? Prisma.sql`AND e.created_at >= ${at}::timestamp - make_interval(months => ${resetMonths}::int)` : Prisma.empty}
+      ${memberIds ? Prisma.sql`AND e.member_id = ANY(${memberIds}::uuid[])` : Prisma.empty}`;
+
 /** Üyelerin bu programda `at` anından önceki net harcaması. Sıfırlama dönemi varsa yalnız son aylar. `memberIds` boşsa bütün üyeler. */
 export async function tierSpends(tx: Tx, p: { accountId: string; businessId: string; programBranchId?: string | null }, memberIds: string[] | null, resetMonths: number | null, at = new Date()): Promise<Map<string, number>> {
   if (memberIds && !memberIds.length) return new Map();
   const rows = await tx.$queryRaw<{ id: string; spend: number }[]>(Prisma.sql`
     SELECT e.member_id AS id, SUM(GREATEST(0, e.amount - COALESCE(t.refunded_total, 0)))::float8 AS spend
-    FROM loyalty_transactions e
-    LEFT JOIN pos_tickets t ON t.account_id = e.account_id AND t.sale_id = e.sale_id
-    WHERE e.account_id = ${p.accountId}::uuid AND e.business_id = ${p.businessId}::uuid AND e.kind = 'EARN' AND e.reversed_at IS NULL
-      AND e.amount > 0 AND e.created_at < ${at}
-      AND ${p.programBranchId ? Prisma.sql`e.program_branch_id = ${p.programBranchId}::uuid` : Prisma.sql`e.program_branch_id IS NULL`}
-      ${resetMonths ? Prisma.sql`AND e.created_at >= ${at}::timestamp - make_interval(months => ${resetMonths}::int)` : Prisma.empty}
-      ${memberIds ? Prisma.sql`AND e.member_id = ANY(${memberIds}::uuid[])` : Prisma.empty}
+    ${tierSpendSource(p, memberIds, resetMonths, at)}
     GROUP BY e.member_id`);
   return new Map(rows.map((r) => [r.id, r.spend]));
 }
