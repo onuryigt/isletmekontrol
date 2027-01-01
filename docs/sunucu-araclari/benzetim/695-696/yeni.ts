@@ -1,0 +1,9 @@
+import { side, clearDrop } from '/tmp/claude-0/s/973493848732/scratchpad/w418/apps/api/src/pos/price-effect'; import { addDays } from '/tmp/claude-0/s/973493848732/scratchpad/w418/apps/api/src/common/clock';
+let z=3; const r=()=>{z=(z*1664525+1013904223)>>>0;return z/4294967296}; const g=()=>Math.sqrt(-2*Math.log(r()||1e-9))*Math.cos(6.2831853*r());const P=(l:number)=>Math.max(0,Math.round(l+Math.sqrt(l)*g()));
+function dene(mev:number,pay:number){const t=new Map(),o=new Map(),y=new Map();for(let i=0;i<116;i++){const d=addDays('2026-06-25',i);const n=P(150*(i%7>4?1.5:1)*Math.exp(.1*g()));t.set(d,n);const m=1+mev*Math.cos(2*Math.PI*(i-32)/365);const yq=i>=56?P(n*.08*m):0;const q=Math.max(0,P(n*.3*m*Math.exp(.05*g()))-Math.round(yq*pay));o.set(d,{quantity:q,lines:q,amount:0,net:0});if(yq)y.set(d,{quantity:yq,lines:yq,amount:0,net:0});}
+ const from=addDays('2026-06-25',56),son=addDays('2026-06-25',115),N=new Set<string>();const o1=side(addDays(from,-56),addDays(from,-29),o as any,t as any,N),b=side(addDays(from,-28),addDays(from,-1),o as any,t as any,N);
+ const dz=(a:any,was:number,gain:number)=>clearDrop(a.quantity/was,.1,b.lines,a.lines)&&was-a.quantity>=gain*.5;
+ const gec=side(addDays(son,-27),son,o as any,t as any,N),gy=side(addDays(son,-27),son,y as any,t as any,N).quantity;const simdi=dz(gec,b.quantity*gec.tickets/b.tickets,gy);
+ const yak=side(from,addDays(from,27),o as any,t as any,N),yy=side(from,addDays(from,27),y as any,t as any,N).quantity;const egim=Math.min(1,(b.quantity/b.tickets)/(o1.quantity/o1.tickets));const w=b.quantity*yak.tickets/b.tickets;
+ return [simdi,dz(yak,w,yy),dz(yak,w*egim,yy)];}
+for(const m of [0,.2,.3,.45])for(const p of [0,.7,1]){const c=[0,0,0];for(let i=0;i<300;i++)dene(m,p).forEach((v,k)=>{if(v)c[k]++});console.log('mevsim',m,'çalınan',p,'| şimdi',c[0],'| ilk 4 hafta',c[1],'| ilk 4 hafta + önceki eğim',c[2],'/300');}
