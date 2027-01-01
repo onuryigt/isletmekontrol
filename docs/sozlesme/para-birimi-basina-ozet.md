@@ -1,6 +1,6 @@
 # Para birimi başına ayrı özet: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Tutarlar kuruştur. Farklı para birimleri hiçbir yerde toplanmaz, kur çevirisi yapılmaz.
+Sunucu hazır; ekranı `apps/web/src/pages/panel/SalesPage.tsx` (Satışlar), kapsamda birden çok birim varsa her birimi ayrı düğmeyle açar. Tutarlar kuruştur. Farklı para birimleri hiçbir yerde toplanmaz, kur çevirisi yapılmaz.
 
 ## Bugün
 
