@@ -1,4 +1,24 @@
-import { CHUNK, isWide, wideRead } from './wide-read';
+import { Prisma } from '@prisma/client';
+
+import { CHUNK, GROWING, isWide, wideRead } from './wide-read';
+
+/** Binlerce kayda çıkması beklenmeyen, hesap ve kimlik çiftiyle ilişkisi olan tablolar. */
+const SMALL = `
+  Branch RolePermission Membership MemberExternalCode MembershipUnit Invitation ShiftHandoverReceipt ShiftChangeRequest AvailabilitySlot OpenShift OpenShiftApplication
+  ShiftTemplate ShiftTemplateSlot KioskDevice Department BreakType TaskRecurrence PushDevice SalesSource SalesApiKey SalesImport ProductReportGroupItem BranchSalesTarget
+  BranchSalesTargetResult BranchRevenueBudget BranchSalesAlert NotificationPreference BranchQuietHours NotificationOutbox AccountFreeGrant TimesheetSettings
+  BusinessHoliday MemberRestDay CountTemplate CountTemplateItem BonusPlan BonusPointAdjustment ProductCategory PosMapping SaleAlertSettings AckDocument
+  AckDocumentAudience AckDocumentVersion AckDocumentMark MemberProfile MemberProfileChange ExpenseCategory ExpenseBudget RecurringCost FinanceBranchSettings
+  CashClosingReminder LedgerTag LedgerTagLink VatGroup StockWarehouse StockCategory StockWasteReason ReminderPolicy InspectionQuestion InspectionSchedule InspectionAppeal
+  InspectionResponse InspectionSignature StaffLedgerDocument WorkCondition LeaveBalanceAdjustment WeeklyOffDay StockRecipeGroup StockProductList StockProductListLine
+  StockRequestKey SalesSourceEvent PosAgent WebhookDelivery ApiUsageDaily ApiRequestLog LoyaltyRedeemCode MemberSession MemberPhoneLink MemberViewSession PosTerminal
+  PosMenuCategory PosItemField PosItemTag PosMenuPriceSchedule PosPaymentMethod PosSyncReport PosOptionGroup PosSetMenuSlot PosSetMenuSlotItem PosSetMenuItemSlot
+  PosNotePreset PosArea PosTable PosSettings PosTerminalProfile PosStockOut PosReason PosDiscount PosOpsPolicy PosRoleLimit PosApprovalRule PosPromotion PosCouponBatch
+  PosStation PosPrinter PosReceiptTemplate PosPrintSettings PosBranchInfo PosOrderBoard PosSlide PosDeliverySettings PosChannelCommission PosChannelRequest
+  PosDeliveryZone PosKioskMember PosCallerDevice PosPhoneAttempt PosPriceListLink StockRecall LoyaltyFraudReview FixedAssetAssignment StockRecallDocument StockRecallCount
+  StockRecallLot StockRecallTask PurchaseOrderMail ReportDeliveryClaim BankStatementImport LedgerPaymentPlanInstallment LedgerExpectedInvoice LedgerStatementLetter
+  InspectionSurveyTask FixedShift FixedShiftWeek PosGiftCardGroup PosGiftCardBatch PosItemPackage
+`.trim().split(/\s+/);
 
 describe('isWide', () => {
   const include = { ticket: true };
@@ -18,6 +38,15 @@ describe('isWide', () => {
     expect(isWide('PosDelivery', { include, where: { id: { in: ['x'] } } })).toBe(false);
     expect(isWide('Branch', { include: { business: true } })).toBe(false);
   });
+});
+
+it('ilişkili her tablo ya büyüyenler arasındadır ya da küçük diye yazılmıştır', () => {
+  const related = Prisma.dmmf.datamodel.models.filter((m) => m.fields.some((f) => f.name === 'id' && f.isId) && m.fields.some((f) => f.kind === 'object' && (f.relationFromFields?.length ?? 0) > 1)).map((m) => m.name);
+  // Yeni tablo: zamanla büyüyorsa `GROWING`'e, yoksa `SMALL`'a yazın. Yazılmayan büyük tablonun raporu 7 bin kayıtta açılmaz.
+  expect(related.filter((m) => !GROWING.has(m) && !SMALL.includes(m))).toEqual([]);
+  expect(SMALL.filter((m) => GROWING.has(m) || !related.includes(m))).toEqual([]);
+  const models = new Set(Prisma.dmmf.datamodel.models.map((m) => m.name));
+  expect([...GROWING].filter((m) => !models.has(m))).toEqual([]);
 });
 
 describe('wideRead', () => {

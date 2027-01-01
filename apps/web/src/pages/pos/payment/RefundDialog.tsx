@@ -20,6 +20,7 @@ import { useLanguage } from '../terminalLanguage';
 import { pointsSplit, refundDestination, refundPreview } from './refundPreview';
 import { useRefundQuote } from './useRefundQuote';
 import { ReasonPrompt, type ReasonValue } from './ReasonPrompt';
+import { TillLinkRow } from '../TillLinkRow';
 
 export interface RefundInput extends ReasonValue {
   lines?: { lineId: string; quantity: number }[];
@@ -165,6 +166,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
         </Box>
       )}
       <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label={t('Ürünleri stoğa geri al', 'Return items to stock')} sx={{ minHeight: 48 }} />
+      <TillLinkRow screen="REFUND" ticket={ticket} />
     </ReasonPrompt>
   );
 }

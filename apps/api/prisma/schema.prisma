@@ -12044,6 +12044,8 @@ model PosRevenueCenter {
   stationSwaps Json @default("{}") @map("station_swaps")
   /// Merkezin kendi KDV oranları: menü kategorisi kimliği → oran (baz puan). Boşsa ürünün şubedeki oranı geçer.
   taxRates Json @default("{}") @map("tax_rates")
+  /// Merkezin kendi adisyon kuralları: kasa ayarı → açık/kapalı. Yazılmayan kuralda kasanın ayarı geçer.
+  ticketRules Json @default("{}") @map("ticket_rules")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 

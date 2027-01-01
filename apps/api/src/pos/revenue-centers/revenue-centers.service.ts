@@ -10,9 +10,10 @@ import { tmsg } from '../../i18n/msg';
 import { branchStaff } from '../discount-staff';
 import { PosEventsService } from '../events.service';
 import { knownTaxRates } from '../custom-item';
+import { CENTER_RULE_KEYS, CENTER_RULES, rulesOf } from './center-rules';
 import { swapMap, swapsOf } from './center-stations';
 import { taxMap, taxesOf } from './center-taxes';
-import type { CenterTaxDto, CreateRevenueCenterDto, StationSwapDto, UpdateRevenueCenterDto } from './revenue-centers.dto';
+import type { CenterRulesDto, CenterTaxDto, CreateRevenueCenterDto, StationSwapDto, UpdateRevenueCenterDto } from './revenue-centers.dto';
 
 const MAX_CENTERS = 30;
 const ORDER = [{ sortOrder: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -51,7 +52,8 @@ export class RevenueCentersService {
       const currencies = (await tx.posCurrencyRate.findMany({ where: { businessId: branch.businessId, active: true }, orderBy: { code: 'asc' }, select: { code: true } })).map((r) => r.code);
       // `taxRates` (seçilebilecek KDV oranları) sunucunun merkeze özel oranı desteklediğini de söyler.
       const taxRates = await knownTaxRates(tx, branch.businessId);
-      return { limit: MAX_CENTERS, taxRates, currencies, categories, stations, groups: await this.groups(tx, branch.businessId), people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
+      // `ticketRuleKeys` (merkezde seçilebilen kurallar) sunucunun merkeze özel kuralı desteklediğini de söyler.
+      return { limit: MAX_CENTERS, ticketRuleKeys: CENTER_RULE_KEYS, taxRates, currencies, categories, stations, groups: await this.groups(tx, branch.businessId), people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
     });
   }
 
@@ -74,8 +76,9 @@ export class RevenueCentersService {
       if (dto.hiddenCategoryIds) await this.setMenu(tx, access, center, dto.hiddenCategoryIds);
       if (dto.stationSwaps) await this.setStations(tx, access, center, dto.stationSwaps);
       if (dto.taxRates) await this.setTaxes(tx, access, center, dto.taxRates);
+      if (dto.ticketRules) await this.setRules(tx, access, center, dto.ticketRules);
       const groupName = dto.groupName === undefined ? undefined : await this.groupFor(tx, center, dto.groupName);
-      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds, hiddenCategoryIds: dto.hiddenCategoryIds, closedCurrencies: dto.closedCurrencies, stationSwaps: dto.stationSwaps && swapMap(dto.stationSwaps), taxRates: dto.taxRates && taxMap(dto.taxRates), groupName } });
+      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds, hiddenCategoryIds: dto.hiddenCategoryIds, closedCurrencies: dto.closedCurrencies, stationSwaps: dto.stationSwaps && swapMap(dto.stationSwaps), taxRates: dto.taxRates && taxMap(dto.taxRates), ticketRules: dto.ticketRules && rulesOf(dto.ticketRules), groupName } });
       if (groupName !== undefined && groupName !== center.groupName)
         await audit(tx, access, { action: 'pos.revenue_center_grouped', entityType: 'BRANCH', entityId: branchId, meta: { centerId: id, name: center.name, groupBefore: center.groupName, groupAfter: groupName } });
       const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -153,6 +156,13 @@ export class RevenueCentersService {
     await audit(tx, access, { action: 'pos.revenue_center_taxes_updated', entityType: 'BRANCH', entityId: center.branchId, meta: { centerId: center.id, name: center.name, before: list(before), after: list(rows) } });
   }
 
+  private async setRules(tx: Tx, access: Access, center: PosRevenueCenter, rules: CenterRulesDto) {
+    const list = (value: object | null) => { const own = rulesOf(value ?? {}); return CENTER_RULE_KEYS.flatMap((k) => (own[k] === undefined ? [] : [`${CENTER_RULES[k]}: ${own[k] ? 'Açık' : 'Kapalı'}`])); };
+    const [before, after] = [list(center.ticketRules as object), list(rules)];
+    if (before.join() === after.join()) return;
+    await audit(tx, access, { action: 'pos.revenue_center_rules_updated', entityType: 'BRANCH', entityId: center.branchId, meta: { centerId: center.id, name: center.name, before, after } });
+  }
+
   private badCategory() {
     return new BadRequestException({ statusCode: 400, code: 'POS_REVENUE_CENTER_CATEGORY_INVALID', message: tmsg('Seçilen kategori bu işletmenin menüsünde yok.') });
   }
@@ -219,7 +229,7 @@ export class RevenueCentersService {
       tx.posTerminal.findMany({ where: { branchId, revokedAt: null, revenueCenterId: { not: null } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select }),
     ]);
     const linked = (rows: typeof areas, id: string) => rows.filter((r) => r.revenueCenterId === id).map((r) => ({ id: r.id, name: r.name }));
-    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, closedCurrencies: c.closedCurrencies, stationSwaps: swapsOf(c.stationSwaps), taxRates: taxesOf(c.taxRates), areas: linked(areas, c.id), terminals: linked(terminals, c.id),
+    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, closedCurrencies: c.closedCurrencies, stationSwaps: swapsOf(c.stationSwaps), taxRates: taxesOf(c.taxRates), ticketRules: rulesOf(c.ticketRules), areas: linked(areas, c.id), terminals: linked(terminals, c.id),
       members: members.filter((m) => c.memberIds.includes(m.id)).map((m) => ({ id: m.id, name: m.user.fullName })).sort((a, b) => a.name.localeCompare(b.name, 'tr')) }));
   }
 }

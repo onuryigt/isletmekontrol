@@ -436,7 +436,8 @@ describe('önceki adisyonlar (D1-2)', () => {
 
   it('geçmişte yazıcıya kopya gönderir, iadeyi açar ve gerekçeyle güncel sürümü yeniden açar', async () => {
     window.history.replaceState(null, '', '/satis?ekran=onceki&adisyon=r7');
-    const s = server();
+    const link = { name: 'E-fatura sitesi', url: 'https://fatura.example/{adisyon}', screens: ['CLOSED' as const] };
+    const s = server({ cfg: cfgOf({ tillLinks: [link, { ...link, name: 'İade formu', screens: ['REFUND'] }] }) });
     s.routes['GET /pos/terminal/ops'] = opsOf({ viewClosedTickets: true, viewPastTickets: true });
     const receipt = row(7);
     const ticket = {
@@ -458,8 +459,11 @@ describe('önceki adisyonlar (D1-2)', () => {
     await userEvent.click(within(drawer).getByRole('button', { name: 'Tekrar yazdır' }));
     expect(await within(drawer).findByText('Fiş yazdırma kuyruğuna eklendi.')).toBeInTheDocument();
     expect(api.find('POST', '/pos/print/requests')[0].body).toMatchObject({ kind: 'REPRINT_BILL', ticketId: 'r7', clientRequestId: expect.any(String) });
+    expect(within(drawer).getByRole('link', { name: 'E-fatura sitesi' })).toHaveAttribute('href', 'https://fatura.example/7');
+    expect(within(drawer).queryByRole('link', { name: 'İade formu' })).toBeNull();
     await userEvent.click(within(drawer).getByRole('button', { name: 'İade al' }));
     const refund = await screen.findByRole('dialog', { name: 'Adisyon #7: iade' });
+    expect(within(refund).getByRole('link', { name: 'İade formu' })).toBeVisible();
     await userEvent.click(within(refund).getByRole('button', { name: /Vazgeç/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Yeniden aç' }));
     const prompt = await screen.findByRole('dialog', { name: 'Adisyon #7: yeniden aç' });

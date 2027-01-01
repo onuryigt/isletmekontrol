@@ -429,20 +429,25 @@ export function normalizePayButtons(raw: unknown): PayButton[] {
   return buttons;
 }
 
-export interface TillLink { name: string; url: string }
+/** Adisyonun işlemler menüsü dışında düğmenin konabildiği ekranlar. Hesap bölme ödeme ekranındadır. */
+export const LINK_SCREENS = ['PAYMENT', 'DISCOUNT', 'REFUND', 'CLOSED'] as const;
+export interface TillLink { name: string; url: string; screens?: (typeof LINK_SCREENS)[number][]; color?: string; wide?: true }
 /** Tarayıcının ya da cihazın içini açan adresler; düğme yalnız site ve uygulama açar. */
 const CLOSED_SCHEME = /^(javascript|vbscript|data|file|filesystem|blob|about|view-source|intent|content|resource|chrome.*|edge.*|ms-.*):/i;
 /** 0–6 düğme. Yer tutucular adresin sunucu adına giremez; değerleri kasa kodlayarak yazar. */
 export function normalizeTillLinks(raw: unknown): TillLink[] {
   if (!Array.isArray(raw) || raw.length > 6) throw new SettingsError(tmsg('En çok 6 bağlantı düğmesi tanımlanabilir.'));
-  const links = raw.map((x: { name?: unknown; url?: unknown } | null) => {
+  const links = raw.map((x: { name?: unknown; url?: unknown; screens?: unknown; color?: unknown; wide?: unknown } | null) => {
     const name = oneLine(x?.name);
     if (!name || name.length > 30) throw new SettingsError(tmsg('Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.'));
     const url = typeof x?.url === 'string' ? x.url.trim() : '';
     if (url.length > 400 || CLOSED_SCHEME.test(url) || !/^[a-z][a-z0-9+.-]{1,30}:\/\/[^\s/?#{}@\\]+([/?#]\S*)?$/i.test(url) || /[{}]/.test(url.replace(/\{(adisyon|masa|tutar|kimlik)\}/g, ''))) {
       throw new SettingsError(tmsg('Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.'));
     }
-    return { name, url };
+    const screens = x?.screens ?? [];
+    if (!Array.isArray(screens) || screens.some((s) => !LINK_SCREENS.includes(s)) || (x?.wide != null && typeof x.wide !== 'boolean')) throw new SettingsError(tmsg('Bağlantı düğmesinin görüneceği ekranlar geçersiz.'));
+    if (x?.color != null && (typeof x.color !== 'string' || !HEX.test(x.color))) throw new SettingsError(tmsg('Renk #RRGGBB biçiminde olmalı.'));
+    return { name, url, ...(screens.length ? { screens: LINK_SCREENS.filter((s) => screens.includes(s)) } : {}), ...(x?.color ? { color: (x.color as string).toUpperCase() } : {}), ...(x?.wide ? { wide: true as const } : {}) };
   });
   if (new Set(links.map((b) => b.name.toLocaleLowerCase('tr'))).size !== links.length) throw new SettingsError(tmsg('Aynı bağlantı düğmesi adı iki kez yazılmış.'));
   return links;

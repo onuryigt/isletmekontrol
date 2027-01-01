@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -22,6 +22,17 @@ export class CenterTaxDto {
   @IsInt() @Min(0) @Max(10_000) rateBp!: number;
 }
 
+const given = (_: unknown, value: unknown) => value !== undefined;
+
+/** Yazılmayan kuralda kasanın ayarı geçer. */
+export class CenterRulesDto {
+  @ValidateIf(given) @IsBoolean() askGuestCount?: boolean;
+  @ValidateIf(given) @IsBoolean() guestCountRequired?: boolean;
+  @ValidateIf(given) @IsBoolean() askCustomerName?: boolean;
+  @ValidateIf(given) @IsBoolean() orderTypeRequired?: boolean;
+  @ValidateIf(given) @IsBoolean() closeTableOnPay?: boolean;
+}
+
 export class UpdateRevenueCenterDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
   @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
@@ -35,6 +46,8 @@ export class UpdateRevenueCenterDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => StationSwapDto) stationSwaps?: StationSwapDto[];
   /** Merkezin kendi KDV oranları, bütün liste; boş dizi ürünlerin şubedeki oranını kullanır. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => CenterTaxDto) taxRates?: CenterTaxDto[];
+  /** Merkezin kendi adisyon kuralları, bütün liste; boş nesne her kuralda kasanın ayarını kullanır. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => CenterRulesDto) ticketRules?: CenterRulesDto;
   /** Merkezde çalışan kişiler, bütün liste. */
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) memberIds?: string[];
 }

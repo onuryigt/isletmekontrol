@@ -52,6 +52,7 @@ import { guestMode } from './guestMix';
 import { GuestCountDialog } from './GuestCountDialog';
 import { isMoneyType } from './offline/moneyOps';
 import { qtyText, type TicketView, type ViewLine } from './ticketModel';
+import { TillLinkRow } from './TillLinkRow';
 import { forgetUndo, rememberUndo, type UndoEntry, undoFor } from './undoStore';
 
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
@@ -781,6 +782,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         current={line ? line.discount : add ? null : shown.discount}
         promo={line?.promo ?? null}
         blocked={moneyBlocked}
+        extra={<TillLinkRow screen="DISCOUNT" ticket={shown} />}
         onClose={close}
         onSubmit={async (choice, why, note) => {
           const now = depsRef.current;

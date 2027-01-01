@@ -1,5 +1,5 @@
-import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import { fillLink, linkAllowed, type TillLink } from '../../lib/tillLinks';
+import type { TillLink } from '../../lib/tillLinks';
+import { TillLinkButtons } from './TillLinkRow';
 import { canBulk } from './BulkLinesDialog';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /**
@@ -244,7 +244,6 @@ export function TicketMenuDialog({
   const currency = useItemCurrency();
   const service = (s: { type: string; value: number }) => s.type === 'PER_GUEST' ? t('Kişi başı {amount}', '{amount} per guest', { amount: fmtMoney(s.value, currency) })
     : s.type === 'FIXED' ? t('{amount} sabit', '{amount} fixed', { amount: fmtMoney(s.value, currency) }) : percentText(s.value);
-  const open = (links ?? []).filter((x) => linkAllowed(x.url));
   const titleId = useId();
   const off: true | null = blocked ? true : null;
   const hasLines = ticket.lines.length > 0;
@@ -309,15 +308,7 @@ export function TicketMenuDialog({
           </Alert>
         )}
         <ActionGrid label={t('Adisyon işlemleri', 'Ticket actions')} items={visibleItems(items, ops)} onPick={onPick} />
-        {open.length > 0 && (
-          <Box role="group" aria-label={t('Bağlantılar', 'Links')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
-            {open.map((x) => (
-              <Button key={x.name} component="a" variant="outlined" startIcon={<OpenInNewIcon />} href={fillLink(x.url, ticket)} {...(/^https?:/i.test(x.url) && { target: '_blank' })} rel="noopener noreferrer" onClick={onClose} sx={{ minHeight: 48 }}>
-                {x.name}
-              </Button>
-            ))}
-          </Box>
-        )}
+        <TillLinkButtons links={links} ticket={ticket} onOpen={onClose} />
         <DrawerShortcut />
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
           <Button onClick={onClose} sx={{ minHeight: 48 }} aria-keyshortcuts="Escape">
