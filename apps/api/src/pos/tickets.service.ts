@@ -100,6 +100,7 @@ import { paymentProof, type PaymentProof } from './payment-proof';
 import { assertLooseRefund, looseRefund, LOOSE_REFUND } from './loose-refund';
 import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
+import { ticketOccasion } from './ticket-occasion';
 import { usualOrder } from './usual-order';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
@@ -1053,6 +1054,10 @@ export class PosTicketsService {
 
   get(ctx: StaffCtx, id: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => ticketView(await this.load(tx, ctx, id)), { snapshot: true });
+  }
+
+  occasion(ctx: StaffCtx, id: string) {
+    return this.db.run({ accountId: ctx.accountId }, (tx) => ticketOccasion(tx, { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, timezone: ctx.timezone, ticketId: id }));
   }
 
   /** Müşterinin her zamankileri; satır biçimi adisyondakiyle aynıdır, fiyatı ekleyen kasa menüden alır. Eski not taşınmaz. */

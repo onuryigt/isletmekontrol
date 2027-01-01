@@ -1,4 +1,5 @@
-import { birthdayText, isBirthdayToday } from './loyalty-birthday.service';
+import { isBirthdayToday } from './birthday-today';
+import { birthdayText } from './loyalty-birthday.service';
 
 describe('üye doğum günü kutlaması (birim)', () => {
   it('bugün mü: 29 Şubat doğumlu artık yıl olmayan yılda 28 Şubat’ta kutlanır', () => {

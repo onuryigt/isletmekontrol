@@ -87,6 +87,7 @@ import { branchClock } from './saleHours';
 import { saleSuggestions } from './saleSuggestions';
 import { useReward } from './rewardHint';
 import { addRound, lastRound, type Round } from './repeatRound';
+import { useBirthday } from './birthdayHint';
 import { usualRounds, useUsual } from './usualItems';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from './TicketsDrawer';
@@ -1060,6 +1061,7 @@ export function SaleScreen({
   const [customerSaved, setCustomerSaved] = useState(0);
   // Müşteri bağlanan ve henüz sipariş gönderilmeyen adisyonda her zamankileri.
   const usualItems = useUsual(api, online && !readOnly && ticket.server?.status === 'OPEN' && !ticket.server.localOnly && ticket.server.customerLabel && !lines.some((l) => l.sent || l.sentAt) ? ticket.server : null, customerSaved);
+  const birthday = useBirthday(api, online && !readOnly && ticket.server?.status === 'OPEN' && !ticket.server.localOnly && ticket.server.customerLabel ? ticket.server : null, customerSaved);
   const usual = usualRounds(usualItems, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden);
   // Puanı bu adisyonda kullanıldıysa yeniden hatırlatılmaz. Kazanacağı, puanla ödeme kapalıyken de söylenir.
   const { reward, next: nextReward } = useReward(api, payable && online && !readOnly && !ticket.queued && ticket.server?.customerLabel && !ticket.server.localOnly &&
@@ -2421,7 +2423,7 @@ export function SaleScreen({
           onPay={quickPay}
           suggestions={suggestions}
           onSuggest={addItem}
-          reward={loyalty ? reward : null} nextReward={nextReward}
+          reward={loyalty ? reward : null} nextReward={nextReward} birthday={birthday}
           onReward={openLoyalty}
           round={round?.text}
           onRepeatRound={() => void repeatRound(round)}
