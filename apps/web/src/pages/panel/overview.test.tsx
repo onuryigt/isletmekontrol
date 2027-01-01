@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { AttentionItem, CurrentPayRate, DailyOverview, DayFigures, DayLabor, PayRateHistory, SalesSummary, TeamDay, TeamShift, TodayOverview } from '../../api/types';
 import { niceMax, visibleHours } from '../../components/charts/HourlyChart';
 import { attentionText } from '../../lib/attention';
-import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, type Route, signedInRoutes } from '../../test/fakeApi';
+import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, type Route, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { telefonGenisligi } from '../../test/telefon';
 import { comparisonOf, fmtRatio, laborNotes, pctChange, targetStatus } from './DailyOverview';
@@ -596,6 +596,15 @@ describe('günün ekibi ve satış eğilimi', () => {
     expect(first[0].query.toString()).toMatch(/from=2026-12-05&to=2026-12-11&compare=previous/);
     await userEvent.click(within(card).getByRole('button', { name: 'Bu ay' }));
     await waitFor(() => expect(api.find('GET', '/sales/summary').some((c) => /from=2026-12-01/.test(c.query.toString()))).toBe(true));
+  });
+
+  it('ekibi yalnız görebilen kişi giriş-çıkış ve vardiya planına karttan gider', async () => {
+    const base = staffAccess();
+    const lead = { ...base, permissions: { ...base.permissions, ATTENDANCE_VIEW: 'BRANCH', SHIFT_VIEW: 'BRANCH', TASK_MANAGE: 'BRANCH' } } as typeof base;
+    renderApp('/panel', { ...signedIn, routes: { ...routes(teamDay()), ...signedInRoutes(lead) } });
+    const card = await screen.findByRole('region', { name: 'Günün ekibi' });
+    expect(within(card).getByRole('link', { name: 'Giriş-çıkış' })).toHaveAttribute('href', '/panel/giris-cikis');
+    expect(within(card).getByRole('link', { name: 'Vardiya planı' })).toHaveAttribute('href', '/panel/vardiya');
   });
 
   it('yetkisi olmayan bölüm çizilmez', async () => {

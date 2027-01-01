@@ -135,7 +135,7 @@ import { TOUCH_TARGET } from '../../design/touch';
 import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
 import { REQUEST_PATH, REQUEST_READERS } from '../../lib/stockRequests';
 import { PanelIdentity } from '../../components/shell/PanelIdentity';
-import { statusTextFor, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText, scopeOf } from '../../lib/permissions';
+import { statusTextFor, can, canAny, canTeam, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText, scopeOf } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
@@ -374,10 +374,10 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests', section: 'Planlama' },
       { to: '/panel/acik-vardiyalar', label: 'Açık vardiyalar', icon: <EventAvailableIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
       { to: '/panel/planlama-ayarlari', label: 'Planlama ayarları', icon: <TuneIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
-      { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE', section: 'Mesai' },
+      { to: '/panel/giris-cikis', label: 'Giriş-çıkış', icon: <ClockIcon />, permission: 'ATTENDANCE_MANAGE', orTeam: 'ATTENDANCE_VIEW', section: 'Mesai' },
       { to: '/panel/fazla-mesai', label: 'Fazla mesai', icon: <MoreTimeIcon />, permission: 'ATTENDANCE_MANAGE', section: 'Mesai' },
       { to: '/panel/mesai-kurallari', label: 'Mola ve mesai kuralları', icon: <RuleIcon />, permission: 'ATTENDANCE_MANAGE', section: 'Mesai' },
-      { to: '/panel/gec-kalanlar', label: 'Bugün geç kalanlar', icon: <RunningLateIcon />, permission: 'ATTENDANCE_MANAGE', section: 'Mesai' },
+      { to: '/panel/gec-kalanlar', label: 'Bugün geç kalanlar', icon: <RunningLateIcon />, permission: 'ATTENDANCE_MANAGE', orTeam: 'ATTENDANCE_VIEW', section: 'Mesai' },
       { to: '/panel/izinler', label: 'İzinler', icon: <BeachIcon />, anyOf: ['LEAVE_APPROVE', 'LEAVE_MANAGE'], section: 'İzin ve görev' },
       { to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon />, permission: 'TASK_MANAGE', section: 'İzin ve görev' },
       { to: '/panel/vardiya-devri', label: 'Devir notları', icon: <SyncAltIcon />, permission: 'TASK_MANAGE', section: 'İzin ve görev' },
@@ -583,7 +583,7 @@ export function navFor(access: MyAccess | undefined): { groups: NavView[]; locke
   const owner = isOwner(access);
   const wide = (n: NavItem) => (n.anyOf ?? (n.permission ? [n.permission] : [])).some((key) => ['ACCOUNT', 'BUSINESS'].includes(scopeOf(access, key) ?? ''));
   const visible = (n: NavItem) =>
-    (!n.wide || wide(n)) && modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission) || (!!n.orTeam && !['OWN', ''].includes(scopeOf(access, n.orTeam) ?? '')));
+    (!n.wide || wide(n)) && modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission) || (!!n.orTeam && canTeam(access, n.orTeam)));
   const groups: NavView[] = [];
   for (const g of NAV_GROUPS) {
     const items = g.items.filter(visible);

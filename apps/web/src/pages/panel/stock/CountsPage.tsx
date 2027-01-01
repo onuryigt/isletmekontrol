@@ -48,8 +48,9 @@ import { ambiguousQuantityHint } from '../../../lib/numberInput';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader, RecordError } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtPct } from '../../../lib/format';
+import { canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
-import { useSession } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
 import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
@@ -220,6 +221,8 @@ function RecountDialog({ line, busy, error, onSave, onClose }: { line: CountLine
 }
 
 export function StockCountsPage() {
+  // Yalnız sayım yapan kişi stok ayarlarını okuyamaz.
+  const seesSettings = canAny(useAccess().data, ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ADJUST']);
   const scope = useStockScope();
   const navigate = useNavigate();
   const { range, setRange, error: rangeError, today } = useUrlRange('last30', scopeDay(scope));
@@ -272,7 +275,7 @@ export function StockCountsPage() {
         </Alert>
       )}
       <CountSuggest businessId={scope.branchId ? undefined : scope.businessId} branchId={scope.branchId || undefined} warehouseId={validWarehouse || undefined} canCreate={!!data?.canCreate} onOpen={(id) => navigate(countPath(id))} />
-      {scope.businessId && <RecountSetting businessId={scope.businessId} />}
+      {scope.businessId && seesSettings && <RecountSetting businessId={scope.businessId} />}
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error ?? scope.list.error} />
       {data && (

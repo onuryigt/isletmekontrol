@@ -2927,6 +2927,7 @@ const dict: Dictionary = {
   'Personel maliyeti neden değişti?': 'Why did labor cost change?',
   'Personel maliyetinin cironun en çok yüzde kaçı olacağını yazın, aşan haftayı burada görün.': 'Set the highest share of sales labour cost may take and see here when a week goes over.',
   'Personel yazılmamış': 'No staff recorded',
+  'Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen.': 'Staff clock-ins and clock-outs are compared with their shifts: late clock-in, early clock-out, no-show.',
   'Personelin gözünden gör': 'See as this person',
   'Plan araçları': 'Plan tools',
   'Plan araçlarını kapat': 'Close plan tools',

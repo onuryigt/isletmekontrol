@@ -19,7 +19,7 @@ import { useNarrowScreen } from '../../components/ResponsiveTable';
 import { Meter, SectionCard, type Status, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { fmtDuration, minutesBetween, timeOf } from '../../lib/format';
-import { can } from '../../lib/permissions';
+import { can, canTeam } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
 import { t as translate, tx } from '../../i18n';
 
@@ -187,12 +187,12 @@ export function TeamCard({ team, multiBranch }: { team: TeamDay; multiBranch: bo
       subtitle={teamSummary(team)}
       action={
         <Stack direction="row" spacing={1}>
-          {can(access, 'ATTENDANCE_MANAGE') && (
+          {canTeam(access, 'ATTENDANCE_VIEW') && (
             <Button component={RouterLink} to="/panel/giris-cikis" size="small">
               {translate('Giriş-çıkış')}
             </Button>
           )}
-          {can(access, 'SHIFT_MANAGE') && (
+          {canTeam(access, 'SHIFT_VIEW') && (
             <Button component={RouterLink} to="/panel/vardiya" size="small" variant="outlined">
               {translate('Vardiya planı')}
             </Button>

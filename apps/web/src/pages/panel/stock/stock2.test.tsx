@@ -484,6 +484,12 @@ describe('envanter sayımı', () => {
     }
   });
 
+  it('yalnız sayım yapan kişide stok ayarı istenmez', async () => {
+    const { api } = renderApp('/panel/stok/sayim', { ...signedIn, routes: { ...baseRoutes(countOnlyAccess()), 'GET /stock/counts': { from: '2026-12-01', to: '2026-12-31', items: [], total: { count: 0, open: 0, submitted: 0, approved: 0, diffAmount: 0 }, canCreate: true } } });
+    expect((await screen.findAllByRole('button', { name: 'Sayım başlat' })).length).toBeGreaterThan(0);
+    expect(api.find('GET', '/stock/sale-deduction/settings')).toHaveLength(0);
+  });
+
   it('açılamayan sayımda neden yazar ve sayım listesine döner', async () => {
     renderApp('/panel/stok/sayim/c-1', { ...signedIn, routes: { ...baseRoutes(countOnlyAccess()), 'GET /stock/counts/c-1': () => reply(404, { message: 'Sayım bulunamadı.' }) } });
     expect(await screen.findByText('Sayım bulunamadı.')).toBeInTheDocument();

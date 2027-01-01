@@ -1,9 +1,10 @@
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import type { ClosingForm, ClosingList } from '../../../lib/finance';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -49,6 +50,22 @@ const routes = (sees: boolean, f: ClosingForm) => ({
   'GET /finance/meta': { paymentMethods: [], lineKinds: [{ key: 'CASH', label: 'Nakit' }], denominations: [20000, 10000] },
   'GET /finance/closings': list(sees),
   'GET /finance/closings/form': f,
+});
+
+describe('kasa kapanışı: muhasebeyi görmeyen vardiya sorumlusu', () => {
+  it('şubelerini kapanış izninden alır, muhasebe ayarını hiç istemez', async () => {
+    const base = staffAccess();
+    const lead = { ...base, permissions: { ...base.permissions, CASH_CLOSE_SUBMIT: 'BRANCH' }, modules: { FINANCE: true } } as MyAccess;
+    const { api } = renderApp('/panel/finans/kasa-kapanisi', { ...signedIn, routes: {
+      ...signedInRoutes(lead),
+      'GET /me/branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' }],
+      'GET /finance/closings': list(false),
+    } });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Şube' }));
+    expect(await screen.findByRole('option', { name: 'Kadıköy' })).toBeInTheDocument();
+    expect(api.find('GET', '/me/branches')[0].query.get('permission')).toBe('CASH_CLOSE_SUBMIT');
+    expect(api.find('GET', '/finance/branch-settings')).toHaveLength(0);
+  });
 });
 
 describe('kasa kapanışı: paket servis (sistem) bölümü', () => {

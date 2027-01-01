@@ -2926,6 +2926,7 @@ const dict: Dictionary = {
   'Personel maliyeti neden değişti?': 'Warum haben sich die Personalkosten geändert?',
   'Personel maliyetinin cironun en çok yüzde kaçı olacağını yazın, aşan haftayı burada görün.': 'Legen Sie fest, welchen Umsatzanteil die Personalkosten höchstens haben dürfen; Überschreitungen sehen Sie hier.',
   'Personel yazılmamış': 'Kein Personal erfasst',
+  'Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen.': 'Ein- und Ausstempeln des Personals wird mit den Schichten verglichen: verspätetes Einstempeln, vorzeitiges Ausstempeln, Nichterscheinen.',
   'Personelin gözünden gör': 'Ansicht dieser Person',
   'Plan araçları': 'Planwerkzeuge',
   'Plan araçlarını kapat': 'Planwerkzeuge schließen',
