@@ -22,4 +22,17 @@ Ekran çağrı listesini göstermek için kendi `settings.waiterCalls` ayarına 
 
 - `missedCalls`: `{ id, phone, createdAt }[]`, son 24 saat, en yenisi önce, en çok 50 satır. Telefon siparişi kapalıysa alan gelmez; ekran alan yoksa listeyi gizler.
 - Siparişe başlamak ya da silmek için `POST /pos/terminal/delivery/answer/:id`. Aynı numaranın daha eski yanıtsız aramaları da kapanır; başka numaralar kalır.
-- Numara şifreli saklanır ve 24 saat sonra kaydıyla birlikte silinir (değişmedi).
+- Numara şifreli saklanır ve 24 saat sonra kaydıyla birlikte silinir. Yarım saat içinde art arda gelen aramaların kaydı ilkiyle birlikte silinir.
+
+### Siparişe dönmeyen aramalar
+
+Arama kaydı silinirken geriye numarasız bir sonuç kalır (`pos_phone_attempts`: an, sonuç, daha önce sipariş vermiş mi). Numara, ad ya da müşteri kimliği yazılmaz; sonuç 90 gün sonra silinir, aramalar kesilse de.
+
+`GET /pos/delivery/:branchId/caller/missed` (`POS_MANAGE`; panel yanıtında `missedCallReport: true` varsa sorun): `{ days: 30, from, calls, existing, lost, lostKnown, worst }`.
+
+- Cihaz yalnız telefonun çaldığını bildirir, açıldığını bilmez. Bu yüzden "açılmadı" denmez; yalnız siparişe dönüp dönmediği yazılır. Kasadaki "Çağrıyı kapat" da sonucu değiştirmez.
+- Yarım saat içinde art arda gelen aramalar bir kez sayılır. `lost`: aramadan sonraki 24 saatte o numaradan sipariş gelmedi; `lostKnown` bunlardan daha önce sipariş vermiş olanlar.
+- Sipariş, paket kaydındaki müşteriden ya da adisyona yazılan telefondan bulunur. Müşterisi ve telefonu yazılmayan sipariş eşleşmez; ekran bunu söyler.
+- `existing`: aramadan önceki üç saatte siparişi olan ve yeni sipariş vermeyenler (siparişini soruyordur). `calls` ile oranlara girmez.
+- `worst`: siparişe en az dönen saat (`HOUR`, 0-23) ve iş günleri (`DAY`, 1 pazartesi, 7 pazar; gün şubenin iş günüdür), en çok 3. En az 10 arama ve 5 dönmeyen gerekir; genel oranın en az 1,5 katı olmalı ve rastlantıyla açıklanabilen yazılmaz.
+- Son 24 saat sonuçlanmadığı için girmez. Kayıt bu sürümle başlar (`from`: ilk kaydın günü).

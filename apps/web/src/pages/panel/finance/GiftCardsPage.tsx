@@ -14,7 +14,7 @@ import { FilterRow, StatTile, StatusBadge } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
-import { cardNo, GIFT_INVALIDATE, GIFT_KIND, GIFT_ROOT, GIFT_STATE, type GiftCard, type GiftCardState, type GiftGroup, type GiftKind, useGiftCards, useGiftGroups, useGiftMovements } from '../../../lib/giftCards';
+import { cardNo, GIFT_INVALIDATE, GIFT_KIND, GIFT_ROOT, GIFT_STATE, GIFT_WAITING, type GiftCard, type GiftCardFilter, type GiftGroup, type GiftKind, useGiftCards, useGiftGroups, useGiftMovements, useGiftResults } from '../../../lib/giftCards';
 import { useAccountMutation, useOnce } from '../../../lib/queries';
 import { useDebounced } from '../../../lib/useDebounced';
 import { DayField, ExportButtons, useRange } from './common';
@@ -76,8 +76,34 @@ function Pages({ page, total, pageSize, onChange }: { page: number; total: numbe
 
 const State = ({ c }: { c: GiftCard }) => <StatusBadge status={GIFT_STATE[c.state].status} label={t(GIFT_STATE[c.state].label)} />;
 
-function CardsTab({ businessId, groupId, groupSelect }: { businessId: string; groupId: string; groupSelect: React.ReactNode }) {
-  const [state, setState] = useState<GiftCardState | ''>('');
+/** Son 90 günde kartla gelen hesaplar ve kartlarda duran para. */
+function Results({ businessId, onCards }: { businessId: string; onCards(state: GiftCardFilter): void }) {
+  const { data: r, error, refetch } = useGiftResults(businessId, true);
+  if (error) return <ErrorAlert error={error} onRetry={() => void refetch()} />;
+  if (!r || (!r.bills && !r.idle.cards && !r.expiring.cards)) return null;
+  const waiting = (state: keyof typeof GIFT_WAITING, text: string, action: string) => (
+    <Stack key={state} direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between">
+      <Typography>{text}</Typography>
+      <Button sx={touch} onClick={() => onCards(state)} aria-label={action}>{t('Kartları göster')}</Button>
+    </Stack>
+  );
+  return (
+    <Card variant="outlined" component="section" aria-labelledby="kart-sonucu" sx={{ mb: 2 }}>
+      <CardContent>
+        <Typography id="kart-sonucu" component="h2" fontWeight={600} gutterBottom>{t('Kartların sonucu')}</Typography>
+        {r.bills > 0 && <Typography>
+          {t('Son {gun} günde {n} hesap hediye kartıyla ödendi: karttan {kart}, kartın üstüne {ek}.', { gun: r.days, n: fmtNumber(r.bills), kart: fmtMoney(r.card), ek: fmtMoney(r.extra) })}
+          {r.extraBills > 0 && ` ${t('{n} hesapta kartın üstüne ödeme yapıldı, ortalama {ort}.', { n: fmtNumber(r.extraBills), ort: fmtMoney(Math.round(r.extra / r.extraBills)) })}`}
+        </Typography>}
+        {r.expiring.cards > 0 && waiting('EXPIRING', t('{n} kartın süresi {gun} gün içinde doluyor, üstünde {tutar} var. Sahiplerine haber verin.', { n: fmtNumber(r.expiring.cards), gun: r.expiring.days, tutar: fmtMoney(r.expiring.balance) }), t('Süresi dolacak kartları göster'))}
+        {r.idle.cards > 0 && waiting('IDLE', t('{n} kart {gun} gündür kullanılmadı, üstünde {tutar} duruyor.', { n: fmtNumber(r.idle.cards), gun: r.idle.days, tutar: fmtMoney(r.idle.balance) }), t('Uzun süredir duran kartları göster'))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CardsTab({ businessId, groupId, groupSelect, first, waiting }: { businessId: string; groupId: string; groupSelect: React.ReactNode; /** Açılıştaki süzgeç. */ first: GiftCardFilter | ''; /** Sunucu duran ve süresi dolacak kartları süzebiliyor. */ waiting: boolean }) {
+  const [state, setState] = useState<GiftCardFilter | ''>(first);
   const [search, setSearch] = useState('');
   const [paging, setPaging] = useState({ key: '', page: 1 });
   const [open, setOpen] = useState<GiftCard | null>(null);
@@ -94,6 +120,7 @@ function CardsTab({ businessId, groupId, groupSelect }: { businessId: string; gr
         <TextField select size="small" label={t('Durum')} value={state} onChange={(e) => setState(e.target.value as typeof state)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
           <MenuItem value="">{t('Hepsi')}</MenuItem>
           {(['ACTIVE', 'BLOCKED', 'EXPIRED'] as const).map((s) => <MenuItem key={s} value={s}>{t(GIFT_STATE[s].label)}</MenuItem>)}
+          {waiting && (['EXPIRING', 'IDLE'] as const).map((s) => <MenuItem key={s} value={s}>{t(GIFT_WAITING[s])}</MenuItem>)}
         </TextField>
         <TextField size="small" label={t('Kart ara')} placeholder={t('Numara, ad ya da telefon')} value={search} onChange={(e) => setSearch(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
         <ExportButtons pdf name="hediye-kartlari" path={`${GIFT_ROOT}/cards/export${financeQs(filter)}`} disabled={!q.data?.total} />
@@ -204,6 +231,7 @@ function Content({ scope }: { scope: ReturnType<typeof useLedgerBranches> }) {
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((k) => k === params.get('sekme')) ?? 'gruplar';
   const [groupId, setGroupId] = useState('');
+  const [first, setFirst] = useState<GiftCardFilter | ''>('');
   const [archived, setArchived] = useState(false);
   const [creating, setCreating] = useState(false);
   const [action, setAction] = useState<GroupAction | null>(null);
@@ -233,13 +261,14 @@ function Content({ scope }: { scope: ReturnType<typeof useLedgerBranches> }) {
       {(scope.scope.isPending || (q.isPending && !!businessId)) && <Loading />}
       {businessId && q.data && (
         <>
-          <Tabs value={tab} onChange={(_, v: TabKey) => go(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} data-tour="h-hediye-sekmeler">
+          <Tabs value={tab} onChange={(_, v: TabKey) => { setFirst(''); go(v); }} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} data-tour="h-hediye-sekmeler">
             <Tab value="gruplar" label={t('Gruplar')} />
             <Tab value="kartlar" label={t('Kartlar')} />
             <Tab value="hareketler" label={t('Hareketler')} />
           </Tabs>
           {tab === 'gruplar' && (
             <>
+              {q.data.results && <Results businessId={businessId} onCards={(state) => { setGroupId(''); setFirst(state); go('kartlar'); }} />}
               <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
                 {q.data.items.length > 0 && <Typography>{t('Kartlarda duran toplam para: {tutar}', { tutar: fmtMoney(q.data.balance) })}</Typography>}
                 <FormControlLabel control={<Switch checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label={t('Kaldırılanları göster')} />
@@ -254,14 +283,14 @@ function Content({ scope }: { scope: ReturnType<typeof useLedgerBranches> }) {
                 <Grid container spacing={2} data-tour="h-hediye-gruplar">
                   {q.data.items.map((g) => (
                     <Grid key={g.id} size={{ xs: 12, md: 6, lg: 4 }}>
-                      <GroupCard group={g} branchNames={names} canManage={canManage} onCards={() => { setGroupId(g.id); go('kartlar'); }} onAction={(kind) => { archive.reset(); setAction({ kind, group: g }); }} />
+                      <GroupCard group={g} branchNames={names} canManage={canManage} onCards={() => { setGroupId(g.id); setFirst(''); go('kartlar'); }} onAction={(kind) => { archive.reset(); setAction({ kind, group: g }); }} />
                     </Grid>
                   ))}
                 </Grid>
               )}
             </>
           )}
-          {tab === 'kartlar' && <CardsTab businessId={businessId} groupId={groupId} groupSelect={groupSelect} />}
+          {tab === 'kartlar' && <CardsTab businessId={businessId} groupId={groupId} groupSelect={groupSelect} first={first} waiting={!!q.data.results} />}
           {tab === 'hareketler' && <MovementsTab businessId={businessId} groupId={groupId} groupSelect={groupSelect} branches={branches} />}
           {(creating || action?.kind === 'edit') && <GroupDialog group={action?.group ?? null} businessId={businessId} branches={branches} smsEnabled={q.data.smsEnabled} loadBonus={!!q.data.acceptsLoadBonus} onClose={() => { setCreating(false); close(); }} />}
           {action?.kind === 'generate' && <GenerateDialog group={action.group} businessId={businessId} onClose={close} />}

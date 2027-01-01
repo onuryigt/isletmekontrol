@@ -52,6 +52,12 @@ export class GiftCardPanelController {
     return this.gifts.updateGroup(access, id, dto);
   }
 
+  /** Kartla gelen hesapların ve kullanılmayan kartların özeti. */
+  @Get('results')
+  results(@CurrentAccess() access: Access, @Query() q: GiftBusinessQueryDto) {
+    return this.gifts.results(access, q.businessId);
+  }
+
   @Get('cards')
   cards(@CurrentAccess() access: Access, @Query() q: CardListQueryDto) {
     return this.gifts.cards(access, q);

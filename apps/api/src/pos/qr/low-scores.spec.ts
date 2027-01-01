@@ -21,6 +21,13 @@ describe('düşük puanın nedeni', () => {
     expect(lowScores([...times(4, bill(true, [], { wait: 21 })), ...times(12, bill(false, [], { wait: 18 }))])!.wait).toBeNull();
   });
 
+  it('puanla ilgisi olmayan bekleme farkı yazılmaz', () => {
+    let seed = 5;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const wrong = Array.from({ length: 200 }, () => lowScores(Array.from({ length: 40 }, (_, i) => bill(i < 6, [], { wait: 5 + Math.floor(random() * 40) })))!.wait).filter(Boolean);
+    expect(wrong.length).toBeLessThanOrEqual(16);
+  });
+
   it('aynı ürün hesapta iki satırsa bir kez sayılır', () => {
     expect(lowScores([...times(3, bill(true, ['Köfte', 'Köfte'])), ...times(2, bill(false, ['Köfte'])), ...times(10, bill(false, ['Pide']))])!.products).toEqual([{ itemId: 'Köfte', name: 'Köfte', bills: 5, low: 3 }]);
   });

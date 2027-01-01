@@ -281,4 +281,43 @@ describe('anlaşmalı şirket / kurumsal yemek', () => {
     await api(B, B).get(`/finance/corporate/companies/${companyId}`).expect(404);
     await kit.api(cashier).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'Yetkisiz' }).expect(403);
   });
+
+  it('son dört hafta: azalan şirket ve gelmeyi bırakan çalışan; geri alınan harcama ve bugün sayılmaz', async () => {
+    const trend = async () => (await api(A).get('/finance/corporate/trend').query({ businessId: A.businessId }).expect(200)).body;
+    const c = (await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'Azalan Ltd.', contactName: 'Ece', contactPhone: '0212 111 11 11' }).expect(201)).body;
+    const add = async (fullName: string, code: string) => (await api(A).post(`/finance/corporate/companies/${c.id}/employees`).send({ fullName, code }).expect(201)).body.id as string;
+    const [gelen, birakan] = [await add('Gelen Kişi', 'AZ-1'), await add('Bırakan Kişi', 'AZ-2')];
+    const day = (ago: number) => new Date(Date.now() + 3 * 3600_000 - ago * 86_400_000).toISOString().slice(0, 10);
+    const eat = (employeeId: string, ago: number, entry: 'CHARGE' | 'REVERSED' = 'CHARGE') => {
+      const payment = randomUUID();
+      return db.query(`WITH e AS (INSERT INTO pos_account_entries (id, account_id, business_id, branch_id, party_id, kind, amount, payment_id, by_name, reversed_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'CHARGE', -10000, $5, 'Test', $6))
+        INSERT INTO corporate_meal_usages (id, account_id, business_id, company_id, employee_id, party_id, branch_id, payment_id, amount, business_date, month) VALUES (gen_random_uuid(), $1, $2, $7, $8, $4, $3, $5, 10000, $9, $10)`,
+      [A.accountId, A.businessId, A.branchId, c.partyId, payment, entry === 'REVERSED' ? new Date().toISOString() : null, c.id, employeeId, day(ago), day(ago).slice(0, 7)]);
+    };
+    for (let i = 0; i < 20; i++) { await eat(gelen, 30 + i); await eat(birakan, 30 + i); }
+    for (let i = 0; i < 8; i++) await eat(gelen, 2 + i);
+    await eat(birakan, 3, 'REVERSED');
+    const out = await trend();
+    expect(out).toMatchObject({ from: day(28), to: day(1) });
+    expect(out.items.find((x: any) => x.companyId === c.id)).toEqual({
+      companyId: c.id, title: 'Azalan Ltd.', contactName: 'Ece', contactPhone: '0212 111 11 11', falling: true, unused: 0,
+      last: { meals: 8, amount: 80_000, employees: 1 }, before: { meals: 40, amount: 400_000, employees: 2 }, stopped: [{ name: 'Bırakan Kişi', lastDay: day(30) }], stoppedCount: 1,
+    });
+    // Bugün dönemin sayısına girmez, ama bugün gelen çalışan bırakmamıştır.
+    await eat(birakan, 0);
+    expect((await trend()).items.find((x: any) => x.companyId === c.id)).toMatchObject({ last: { meals: 8 }, stopped: [], stoppedCount: 0 });
+    const list = async (who = A) => (await api(who).get('/finance/corporate/companies').query({ businessId: A.businessId }).expect(200)).body;
+    expect((await list()).trend).toBe(true);
+    await api(A).patch(`/finance/corporate/companies/${c.id}`).send({ active: false }).expect(200);
+    expect((await trend()).items.filter((x: any) => x.companyId === c.id)).toEqual([]);
+    await api(B).get('/finance/corporate/trend').query({ businessId: A.businessId }).expect(403);
+    // Başka şubeyi görmeyen kişiye özet verilmez: çalışan orada yiyor olabilir.
+    const extra = (await db.query(`INSERT INTO branches (id, account_id, business_id, name, updated_at) VALUES (gen_random_uuid(), $1, $2, 'İkinci', now()) RETURNING id`, [A.accountId, A.businessId])).rows[0].id;
+    const products = `/finance/parties/${c.partyId}/pos-products`;
+    expect((await api(manager as never).get(products).expect(200)).body.dropped).toBe(false);
+    await api(manager as never).get(products + '/dropped').expect(403);
+    expect((await api(A).get(products).expect(200)).body.dropped).toBe(true);
+    await api(manager as never).get('/finance/corporate/trend').query({ businessId: A.businessId }).expect(403);
+    await db.query('DELETE FROM branches WHERE id = $1', [extra]);
+  });
 });

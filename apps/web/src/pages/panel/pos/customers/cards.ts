@@ -6,7 +6,10 @@ import { validateTaxId } from '../../../../lib/taxId';
 import type { Address } from '../../../pos/delivery/types';
 
 export interface CustomerType { id: string; name: string; sortOrder: number; customers: number }
-export interface CustomerTypes { types: CustomerType[]; freeTexts: { name: string; customers: number }[] }
+/** `results`: sunucu türlerin sonucunu verir ve kullanıcı görebilir. */
+export interface CustomerTypes { types: CustomerType[]; freeTexts: { name: string; customers: number }[]; results?: boolean }
+/** `typeId` boşsa türü olmayan müşteriler; iki dönemde de gelmeyen tür listede yoktur. */
+export interface TypeResults { days: number; currency: string; types: { typeId: string | null; came: number; cameBefore: number; gone: number; orders: number; spend: number; spendBefore: number }[] }
 export interface CustomerTax { taxId: string; kind?: 'VKN' | 'TCKN'; title?: string; firstName?: string; lastName?: string; taxOffice?: string; city?: string; district?: string; address?: string; email?: string }
 export type Gender = 'FEMALE' | 'MALE';
 export interface Extra { label: string; value: string }
