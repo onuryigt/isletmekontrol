@@ -534,6 +534,9 @@ describe('rezervasyon', () => {
       await db.query('UPDATE pos_tables SET dirty_at = now() WHERE id = $1', [b1]);
       expect((await plan()).parties[1]).toEqual({ id: two, minutes: 5, tables: [] });
       expect((await own.post(desk + '/suggest').send({ partySize: 2, exceptId: two }).expect(200)).body).toMatchObject({ suggested: [b1], tables: [{ name: 'B1', dirty: true, occupied: false }, { name: 'B2', dirty: false, occupied: true }] });
+      // Uzak saatte masa çoktan temizlenmiş olur.
+      const evening = (await own.post(desk + '/suggest').send({ partySize: 2, exceptId: two, day: farDay(3), time: '19:00' }).expect(200)).body.tables;
+      expect(evening.find((t: { name: string }) => t.name === 'B1').dirty).toBe(false);
       await db.query('UPDATE pos_tables SET dirty_at = NULL WHERE id = $1', [b1]);
       expect(await plan('?day=' + farDay(3))).toBeNull();
       // Öneri masa ayırmaz: başkası o masaya yazılabilir.
