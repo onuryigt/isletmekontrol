@@ -292,7 +292,7 @@ describe('Tek kullanımlık kupon', () => {
     const result = async (query: object = {}) => (await api(A).get(`${P}/${id}/coupons/result`).query(query).expect(200)).body;
     const [x, y, z] = await some(id, 4);
     expect((await codes(id)).results).toBe(true);
-    expect(await result()).toEqual({ made: 4, claimed: 0, used: 0, sales: 0, discount: 0, members: 0, first: 0, back: 0 });
+    expect(await result()).toEqual({ made: 4, claimed: 0, used: 0, sales: 0, discount: 0, currency: 'TRY', members: 0, first: 0, back: 0 });
     const tickets: any[] = [];
     for (const code of [x, y, z]) tickets.push(await pay(M(), (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(code))).ticket));
     expect(await result()).toMatchObject({ used: 3, sales: 54_000, discount: 6_000, members: 0 });
@@ -306,7 +306,7 @@ describe('Tek kullanımlık kupon', () => {
     const visit = (who: string, days: number) => db.query(`INSERT INTO loyalty_transactions (id, account_id, business_id, member_id, kind, points, created_by_name, created_at) VALUES (gen_random_uuid(), $1, $2, $3, 'EARN', 1, 'Deneme', now() - $4::int * interval '1 day')`, [A.accountId, A.businessId, who, days]);
     await visit(old, 20); await visit(old, 1);
     await db.query('UPDATE pos_tickets SET refunded_total = total / 2 WHERE id = $1', [tickets[2].id]);
-    expect(await result()).toEqual({ made: 4, claimed: 2, used: 3, sales: 45_000, discount: 5_000, members: 2, first: 1, back: 1 });
+    expect(await result()).toEqual({ made: 4, claimed: 2, used: 3, sales: 45_000, discount: 5_000, currency: 'TRY', members: 2, first: 1, back: 1 });
     const other = (await generate(id, 2)).batch.id;
     expect(await result({ batchId: other })).toMatchObject({ made: 2, used: 0, members: 0 });
     await api(A).get(`${P}/${id}/coupons/result`).query({ batchId: 'x' }).expect(400);

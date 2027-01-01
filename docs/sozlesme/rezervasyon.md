@@ -183,9 +183,9 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 
 `GET /pos/reservations/:branchId/results` `POS_GUEST_HISTORY` de ister; yoksa `403 GUEST_HISTORY_NOT_ALLOWED`. Gün listesinde `results: true` varsa uç vardır ve kişi okuyabilir.
 
-- `came`, `guests`, `noShow`, `lostGuests`, `cancelled`: rezervasyon ve kişi sayısı. Adisyonu iptal edilen oturma, ret ve bekleyen istek sayılmaz. `unmarked`: bitişi geçtiği hâlde sonucu işaretlenmemiş onaylı kayıt; orana girmez.
-- `worst`: gelmeme oranı genel oranın en az 1,5 katı olan gruplar (en az 10 sonuçlanmış kayıt ve 3 gelmeme, en çok 4 grup). `kind`: `LEAD` (kaç gün önce alındı: `SAME`, `NEAR` 1–2, `WEEK` 3–6, `LONG` 7+), `SOURCE` (`ONLINE`, `STAFF`), `PARTY`, `DAY` (iş günü, 1 pazartesi), `HOUR` (şubenin saati).
-- `queue`: bekleme listesi ayrı sayılır: oturan, oturmadan çıkan, beklemenin ortancası (dakika). Hiç yoksa `null`.
+- `came`, `guests`, `noShow`, `lostGuests`, `cancelled`: rezervasyon ve kişi sayısı. Adisyonu iptal edilen oturma, ret ve bekleyen istek sayılmaz. `unmarked`: bitişi geçtiği hâlde sonucu işaretlenmemiş onaylı kayıt; orana girmez. Sonuçlananların beşte birini geçerse `measured: false` olur: gelmeme oranı gösterilmez, `worst` boştur.
+- `worst`: gelmeme oranı genel oranın en az 1,5 katı olan gruplar (en az 10 sonuçlanmış kayıt ve 3 gelmeme, en çok 4 grup; rastlantıyla çıkma olasılığı %10'un bakılan grup sayısına bölümünü aşan yazılmaz). `kind`: `LEAD` (kaç gün önce alındı: `SAME`, `NEAR` 1–2, `WEEK` 3–6, `LONG` 7+), `SOURCE` (`ONLINE`, `STAFF`), `PARTY`, `DAY` (iş günü, 1 pazartesi), `HOUR` (şubenin saati).
+- `queue`: bekleme listesi ayrı sayılır: oturan, oturmadan çıkan, süresi geçtiği hâlde işaretlenmemiş (`unmarked`), beklemenin ortancası (dakika). Hiç yoksa `null`.
 - `spend`: `SALES_VIEW` yoksa `null`. Kişi sayısı yazılmış ödenmiş masaların iade düşülmüş tutarı ve kişisi; `other*` rezervasyonsuz masalar (bekleme listesinden oturanlar dahil).
 - `calls`: önümüzdeki 7 günde rezervasyonu olan, bu şubede daha önce gelmemiş misafirler, en yakın 30; toplamı `callCount`.
 

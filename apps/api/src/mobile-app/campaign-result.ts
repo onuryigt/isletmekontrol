@@ -10,7 +10,7 @@ export const AUTO_RESULT_DAYS = 90;
 const DAY = 86_400_000;
 
 /** Tek bildirim ya da bir otomatik kuralın gönderimleri. Kuraldan birkaç mesaj alan üyenin ulaşan ilki sayılır. */
-type Sends = { campaignId: string } | { ruleKind: string };
+type Sends = { campaignId: string } | { ruleKind: string; timezone: string };
 
 export interface CampaignResult {
   days: number;
@@ -34,17 +34,21 @@ interface Row { reached: boolean; members: number; came: number; came_before: nu
  */
 export async function campaignResult(tx: Tx, at: { accountId: string; businessId: string; currency: string; now: Date; sends: Sends }): Promise<CampaignResult> {
   const { accountId, businessId, now, sends } = at;
+  const welcome = 'ruleKind' in sends && sends.ruleKind === 'WELCOME';
   const only = 'campaignId' in sends ? Prisma.sql`d.campaign_id = ${sends.campaignId}::uuid`
-    : Prisma.sql`d.kind = 'AUTO' AND d.rule_kind = ${sends.ruleKind} AND d.created_at >= ${new Date(+now - AUTO_RESULT_DAYS * DAY)} AND d.created_at < ${new Date(+now - RESULT_DAYS * DAY)}`;
+    : Prisma.sql`d.kind = 'AUTO' AND d.rule_kind = ${sends.ruleKind} AND d.created_at >= ${new Date(+now - AUTO_RESULT_DAYS * DAY)} AND d.created_at < ${new Date(+now - (RESULT_DAYS + (welcome ? 1 : 0)) * DAY)}`;
   const span = Prisma.sql`interval '${Prisma.raw(String(RESULT_DAYS))} days'`;
+  // Hoş geldin mesajı üye masadayken gider: o günün hesabı mesajla gelmiş sayılmasın, ertesi günden başlanır.
+  const start = welcome && 'timezone' in sends
+    ? Prisma.sql`((date_trunc('day', (d.at AT TIME ZONE 'UTC') AT TIME ZONE ${sends.timezone}) + interval '1 day') AT TIME ZONE ${sends.timezone}) AT TIME ZONE 'UTC'` : Prisma.sql`d.at`;
   const rows = await tx.$queryRaw<Row[]>(Prisma.sql`
     WITH sent AS (
-      SELECT d.member_id, d.at, d.reached, d.opened, LEAST(${span}, (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') - d.at) AS span FROM (
+      SELECT d.member_id, d.at, d.reached, d.opened, LEAST(${span}, (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') - d.at) AS span FROM (SELECT d.member_id, ${start} AS at, d.reached, d.opened FROM (
       -- Ulaşan ilk mesaj sayılır; hiçbiri ulaşmadıysa ilk gönderim.
-      SELECT d.member_id, COALESCE(min(d.created_at) FILTER (WHERE d.status = 'SENT'), min(d.created_at)) AS at, bool_or(d.status = 'SENT') AS reached, bool_or(d.opened_at IS NOT NULL) AS opened
+      SELECT d.member_id, COALESCE(min(d.created_at) FILTER (WHERE d.status = 'SENT'), min(d.created_at)) AS at, bool_or(d.status = 'SENT') AS reached, (array_agg(d.opened_at IS NOT NULL ORDER BY d.status = 'SENT' DESC, d.created_at))[1] AS opened
       FROM mobile_push_deliveries d
       WHERE d.account_id = ${accountId}::uuid AND d.business_id = ${businessId}::uuid AND ${only} AND NOT d.pending
-      GROUP BY 1) d
+      GROUP BY 1) d) d
     ), bounds AS (SELECT min(at) AS first, max(at) AS last FROM sent), visits AS (
       SELECT ${SALE_MEMBER_ID} AS member_id, COALESCE(t.opened_at, s.opened_at, s.sold_at) AS at, s.type = 'SALE' AS visit, s.currency,
         CASE WHEN s.type = 'RETURN' THEN -(s.total - s.non_revenue_total) ELSE s.total - s.non_revenue_total END AS amount

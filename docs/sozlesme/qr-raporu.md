@@ -52,7 +52,7 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
 `tableCodes`: `{ since, scans, seated, rare }`. Alan yoksa sunucu eskidir; `null` ise süzgeç vardır ya da aralıkta masadan açılış yoktur. Bölümü yalnız `rare` doluyken gösterin.
 
 - Menü açılışı artık masasıyla yazılır (`POST /pos/qr/visit`, masa karekodun imzalı adresinden gelir; sayfa bir şey göndermez). Eski kayıtların masası yoktur: hesaplar, aralıkta masası bilinen ilk açılıştan (`since`) sonra sayılır.
-- `usual`: öteki masaların hesap başına açılış oranıyla bu masada beklenen açılış. Beklenen en az 5 ve gerçekleşen bunun dörtte biri ya da altıysa masa `rare` içindedir (en çok 20, en çok kaçan önce).
+- `usual`: en az 10 hesabı olan öteki masaların (en az 3 masa) hesap başına açılış oranlarının ortancasıyla bu masada beklenen açılış. Beklenen en az 15 ve gerçekleşen bunun onda biri ya da altıysa masa `rare` içindedir (en çok 20, en çok kaçan önce).
 - Arşivlenmiş masa ve bölüm gelmez.
 
 ## Dosya
@@ -83,5 +83,5 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
 ```
 
 - Yalnız onaylanan siparişler sayılır; sipariş vermeden ayrılan misafir sayılmaz. Kayıt bu sürümle başlar, eski siparişte öneri bilgisi yoktur.
-- `revenue` (kuruş) ödenmiş adisyonlarda öneri gösterildikten sonra eklenen satırların tutarıdır (menüden eklenen de alınmış sayılır); iptal ve ikram sayılmaz, iade edilen adet düşer, masa birleşince satır yeni adisyonundan okunur, adisyonun bütününe yapılan indirim düşmez.
+- `revenue` (kuruş) ödenmiş adisyonlarda öneri gösterildikten sonra eklenen satırların tutarıdır (menüden eklenen de alınmış sayılır); iptal ve ikram sayılmaz, kampanya indirimi ve ücretli seçenek tutara girmez, iade edilen adet düşer, masa birleşince satır yeni adisyonundan okunur, adisyonun bütününe yapılan indirim düşmez.
 - `ignored`: en az 20 siparişte gösterilip hiç alınmadı. `beside`: ürünün şu an yanında önerildiği ürünler (en çok 3); öneri onların sayfasından değiştirilir.

@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client';
 
+import { byChance } from '../../common/chance';
 import { addDays, localClock } from '../../common/clock';
 import { idList } from '../../db/id-list';
 import type { Tx } from '../../db/prisma.service';
@@ -21,6 +22,8 @@ const MIN_MISSED = 3;
 /** Genel oranın bu kadar katı "çok" sayılır. */
 const OFTEN = 1.5;
 const WORST = 4;
+/** Sonucu işaretlenmeyenler sonuçlananların bu payını geçerse oran yazılmaz: masası doğrudan açılan misafir işaretsiz kalır, oran şişer. */
+const UNMARKED = 0.2;
 
 export interface ResultRow {
   status: string;
@@ -40,12 +43,15 @@ const weekday = (day: string) => String(new Date(`${day}T00:00:00Z`).getUTCDay()
 export function summarize(rows: ResultRow[], o: { now: Date; timeZone: string; dayShift: number }) {
   const out = { came: 0, guests: 0, noShow: 0, lostGuests: 0, cancelled: 0, unmarked: 0 };
   const waits: number[] = [], groups = new Map<string, ResultGroup>();
-  let left = 0;
+  let left = 0, waiting = 0;
+  const dayOf = (c: { day: string; minute: number }) => (c.minute < o.dayShift ? addDays(c.day, -1) : c.day);
   for (const r of rows) {
     if (r.undone) continue;
     if (r.queued || r.status === 'WAITING') {
       if (r.status === 'SEATED') waits.push(Math.max(0, minutesBetween(r.createdAt, r.seatedAt ?? r.startsAt)));
-      else if (r.status !== 'PENDING' && (!['WAITING', 'CONFIRMED'].includes(r.status) || r.endsAt <= o.now)) left++;
+      // Masası doğrudan açılan misafir de sırada bekliyor kalır: çıktı sayılmaz.
+      else if (['WAITING', 'CONFIRMED'].includes(r.status)) waiting += r.endsAt <= o.now ? 1 : 0;
+      else if (r.status !== 'PENDING') left++;
       continue;
     }
     if (r.status === 'CANCELLED') out.cancelled++;
@@ -53,14 +59,14 @@ export function summarize(rows: ResultRow[], o: { now: Date; timeZone: string; d
     const missed = r.status === 'NO_SHOW';
     if (!missed && r.status !== 'SEATED') continue;
     if (missed) { out.noShow++; out.lostGuests += r.partySize; } else { out.came++; out.guests += r.partySize; }
-    const day = businessDayOf(r.startsAt, o.timeZone, o.dayShift);
-    const lead = Math.round((Date.parse(localClock(r.startsAt, o.timeZone).day) - Date.parse(localClock(r.createdAt, o.timeZone).day)) / 86_400_000);
+    const start = localClock(r.startsAt, o.timeZone), day = dayOf(start);
+    const lead = Math.round((Date.parse(day) - Date.parse(dayOf(localClock(r.createdAt, o.timeZone)))) / 86_400_000);
     for (const [kind, key] of [
       ['LEAD', lead < 1 ? 'SAME' : lead < 3 ? 'NEAR' : lead < 7 ? 'WEEK' : 'LONG'],
       ['SOURCE', r.online ? 'ONLINE' : 'STAFF'],
       ['PARTY', r.partySize < 3 ? '1-2' : r.partySize < 5 ? '3-4' : r.partySize < 8 ? '5-7' : '8+'],
       ['DAY', weekday(day)],
-      ['HOUR', String(Math.floor(localClock(r.startsAt, o.timeZone).minute / 60))],
+      ['HOUR', String(Math.floor(start.minute / 60))],
     ] as [GroupKind, string][]) {
       const g = groups.get(kind + key) ?? { kind, key, total: 0, noShow: 0 };
       g.total++;
@@ -68,11 +74,13 @@ export function summarize(rows: ResultRow[], o: { now: Date; timeZone: string; d
       groups.set(kind + key, g);
     }
   }
-  const usual = out.noShow / Math.max(1, out.came + out.noShow);
+  const all = out.came + out.noShow, usual = out.noShow / Math.max(1, all);
+  const measured = out.unmarked <= all * UNMARKED;
   const rate = (g: ResultGroup) => g.noShow / g.total;
-  const worst = [...groups.values()].filter((g) => g.total >= MIN_GROUP && g.noShow >= MIN_MISSED && rate(g) >= usual * OFTEN)
+  const tried = [...groups.values()].filter((g) => g.total >= MIN_GROUP && g.total < all);
+  const worst = (measured ? tried : []).filter((g) => g.noShow >= MIN_MISSED && rate(g) >= usual * OFTEN && !byChance({ all, hits: out.noShow, picked: g.total, got: g.noShow }, tried.length))
     .sort((a, b) => rate(b) - rate(a) || b.noShow - a.noShow).slice(0, WORST);
-  return { ...out, worst, queue: waits.length + left ? { seated: waits.length, left, minutes: middle(waits) } : null };
+  return { ...out, measured, worst, queue: waits.length + left + waiting ? { seated: waits.length, left, unmarked: waiting, minutes: middle(waits) } : null };
 }
 
 /** Şubenin son 90 günü ve önümüzdeki hafta gelecek, daha önce gelmemiş misafirler. `money`: satışları görme izni. */

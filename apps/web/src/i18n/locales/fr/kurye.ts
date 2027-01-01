@@ -64,6 +64,7 @@ const dict: Dictionary = {
   'Garsona söylenenler dahil bütün satışla karşılaştırılır. Ölçü, ürünün kendi kategorisindeki olağan satıştır.': 'Comparé à toutes les ventes, y compris les commandes passées au serveur. La référence est la vente habituelle dans la catégorie du produit.',
   'Gösterilip hiç alınmayanlar': 'Affichés mais jamais acceptés',
   'İşlemi tekrarlamadan önce vardiyayı kontrol edin.': 'Vérifiez le service avant de réessayer.',
+  'Kampanya indirimi ve ücretli seçenekler tutara girmez.': 'Les remises promotionnelles et les options payantes ne sont pas prises en compte dans le montant.',
   'Karekodu az okutulan masalar': 'Tables dont le QR code est peu scanné',
   'Karşılaştırmak için en az 20 paket gerekir, bu aralıkta {n} paket var. Daha geniş bir aralık seçin.': 'Il faut au moins 20 colis pour comparer ; cette période en compte {n}. Choisissez une période plus longue.',
   'Kiosk: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).': 'Borne : accepté dans {taken} des {n} commandes avec suggestion ({pct} %).',

@@ -43,11 +43,11 @@ function Body({ r, timezone, onGuest }: { r: ReservationResults; timezone: strin
   return (
     <Stack spacing={2.5}>
       <Box>
-        <Typography variant="h6" component="p">{t('{geldi} geldi, {gelmedi} gelmedi', { geldi: r.came, gelmedi: r.noShow })}{total > 0 && ` (${fmtPct((r.noShow / total) * 100, 0)})`}</Typography>
+        <Typography variant="h6" component="p">{t('{geldi} geldi, {gelmedi} gelmedi', { geldi: r.came, gelmedi: r.noShow })}{total > 0 && r.measured && ` (${fmtPct((r.noShow / total) * 100, 0)})`}</Typography>
         <Typography variant="body2" color="text.secondary">{[`${fmtDate(r.from)} – ${fmtDate(r.to)}`, r.cancelled > 0 && t('{n} iptal edilen rezervasyon', { n: r.cancelled })].filter(Boolean).join(' · ')}</Typography>
         <Spend r={r} />
       </Box>
-      {r.unmarked > 0 && <Alert severity="warning">{t('{n} rezervasyonun sonucu işaretlenmemiş, orana girmedi. Gelenleri kasada rezervasyondan oturtun, gelmeyenlere "Gelmedi" deyin.', { n: r.unmarked })}</Alert>}
+      {r.unmarked > 0 && <Alert severity="warning">{t('{n} rezervasyonun sonucu işaretlenmemiş, orana girmedi. Bundan sonra gelenleri kasada rezervasyondan oturtun, gelmeyenlere "Gelmedi" deyin.', { n: r.unmarked })}{!r.measured && ` ${t('İşaretsiz çok olduğu için gelmeme oranı yazılmıyor.')}`}</Alert>}
       {r.worst.length > 0 && (
         <Part title={t('En çok gelinmeyenler')}>
           <List>
@@ -58,7 +58,7 @@ function Body({ r, timezone, onGuest }: { r: ReservationResults; timezone: strin
               </Stack>
             ))}
           </List>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('Bu rezervasyonları bir gün önce arayıp geleceklerini sorun.')}</Typography>
+          {r.worst.some((g) => g.key !== 'SAME') && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('Bu rezervasyonları bir gün önce arayıp geleceklerini sorun.')}</Typography>}
         </Part>
       )}
       {r.calls.length > 0 && (
@@ -83,7 +83,7 @@ function Body({ r, timezone, onGuest }: { r: ReservationResults; timezone: strin
       )}
       {r.queue && (
         <Part title={t('Bekleme listesi')}>
-          <Typography variant="body2">{[t('{n} misafir oturdu, {vazgecen} oturmadan çıktı', { n: r.queue.seated, vazgecen: r.queue.left }), r.queue.minutes !== null && t('çoğunlukla {n} dk beklendi', { n: r.queue.minutes })].filter(Boolean).join(' · ')}</Typography>
+          <Typography variant="body2">{[t('{n} misafir oturdu, {vazgecen} oturmadan çıktı', { n: r.queue.seated, vazgecen: r.queue.left }), r.queue.unmarked > 0 && t('sonucu işaretlenmemiş: {n}', { n: r.queue.unmarked }), r.queue.minutes !== null && t('çoğunlukla {n} dk beklendi', { n: r.queue.minutes })].filter(Boolean).join(' · ')}</Typography>
         </Part>
       )}
     </Stack>

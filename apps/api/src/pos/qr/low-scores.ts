@@ -6,6 +6,7 @@
  */
 import { Prisma } from '@prisma/client';
 
+import { byChance } from '../../common/chance';
 import { localClock } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
 import { unhappy } from './unhappy-guest';
@@ -17,8 +18,6 @@ const SEATED_MIN = 30;
 const DAY = 86_400_000;
 /** Birkaç hesapla neden aranmaz. */
 const MIN_BILLS = 5, MIN_LOW = 3;
-/** Bakılan bütün gruplarda toplam rastlantı payı: çok ürün denendikçe tek ürünün eşiği sıkılaşır. */
-const CHANCE = 0.1;
 /** Düşük puan oranı ötekilerin en az bu kadar katı ve en az beşte bir olmalı. */
 const LIFT = 2, MIN_SHARE = 0.2;
 const TOP = 5;
@@ -33,14 +32,6 @@ export interface LowScores extends Cause { products: ({ itemId: string; name: st
 
 const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return Math.round(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2); };
 
-/** `all` hesabın `low` tanesi düşükken rastgele seçilen `g.bills` hesapta en az `g.low` düşük çıkma olasılığı. */
-function chance(all: number, low: number, g: Cause): number {
-  const log = (n: number, k: number) => { let s = 0; for (let i = 1; i <= k; i++) s += Math.log((n - k + i) / i); return s; };
-  let sum = 0;
-  for (let k = g.low; k <= Math.min(low, g.bills); k++) if (g.bills - k <= all - low) sum += Math.exp(log(low, k) + log(all - low, g.bills - k) - log(all, g.bills));
-  return sum;
-}
-
 /** Saf hesap. Düşük puanlı hesap azsa `null`. */
 export function lowScores(bills: Bill[]): LowScores | null {
   const low = bills.filter((b) => b.low).length;
@@ -48,7 +39,7 @@ export function lowScores(bills: Bill[]): LowScores | null {
   const enough = (g: Cause) => g.bills >= MIN_BILLS && bills.length - g.bills >= MIN_BILLS;
   const standing = <T extends Cause>(all: T[]): T[] => {
     const tried = all.filter(enough);
-    return tried.filter((g) => g.low >= MIN_LOW && g.low / g.bills >= Math.max(MIN_SHARE, LIFT * (low - g.low) / (bills.length - g.bills)) && chance(bills.length, low, g) <= CHANCE / tried.length);
+    return tried.filter((g) => g.low >= MIN_LOW && g.low / g.bills >= Math.max(MIN_SHARE, LIFT * (low - g.low) / (bills.length - g.bills)) && !byChance({ all: bills.length, hits: low, picked: g.bills, got: g.low }, tried.length));
   };
   const order = (a: Cause, b: Cause) => b.low / b.bills - a.low / a.bills || b.low - a.low;
   const products = new Map<string, { itemId: string; name: string } & Cause>(), hours = new Map<number, Cause>();
@@ -103,7 +94,7 @@ export async function feedbackBills(tx: Tx, s: { accountId: string; branchId: st
   });
   const visits = new Map((await tx.posQrVisit.groupBy({ by: ['sessionHash'], where: { accountId: s.accountId, branchId: s.branchId, sessionHash: { in: rows.map((f) => f.sessionHash) } }, _min: { createdAt: true } })).map((v) => [v.sessionHash, +v._min.createdAt!]));
   const moves = await tx.$queryRaw<{ tableId: string; at: Date }[]>(Prisma.sql`
-    SELECT (e.payload #>> '{from,tableId}')::uuid AS "tableId", e.created_at AS at FROM pos_tickets t JOIN pos_ticket_events e ON e.ticket_id = t.id AND e.type = 'MOVE_TABLE'
+    SELECT (e.payload #>> '{from,tableId}')::uuid AS "tableId", e.created_at AS at FROM pos_tickets t JOIN pos_ticket_events e ON e.ticket_id = t.id AND e.type IN ('MOVE_TABLE', 'MERGE_IN')
     WHERE t.account_id = ${s.accountId}::uuid AND t.branch_id = ${s.branchId}::uuid AND t.opened_at >= ${opened.gte.toISOString()}::timestamptz AT TIME ZONE 'UTC' AND t.opened_at <= ${opened.lte.toISOString()}::timestamptz AT TIME ZONE 'UTC'`);
   const byTable = new Map<string, typeof tickets>();
   for (const t of tickets) { const list = byTable.get(t.tableId!); if (list) list.push(t); else byTable.set(t.tableId!, [t]); }
@@ -112,7 +103,7 @@ export async function feedbackBills(tx: Tx, s: { accountId: string; branchId: st
     const found = (byTable.get(f.tableId!) ?? []).filter((t) => +t.openedAt <= at && +t.openedAt >= at - DAY && (!t.closedAt || +t.closedAt >= at - AFTER_PAID_MIN * 60_000)
       // Hesap kapandıktan sonra okutan, masaya yeni oturmuş olabilir.
       && (visit === undefined || (+t.openedAt <= visit + SEATED_MIN * 60_000 && (!t.closedAt || visit <= +t.closedAt)))
-      // Hesabı başka masaya taşınan misafirin puanı eski masaya oturanlara yazılmaz.
+      // Hesabı başka masaya taşınan ya da başka hesapla birleşen misafirin puanı eski masaya oturanlara yazılmaz.
       && !moves.some((m) => m.tableId === f.tableId && +m.at <= at && +m.at >= (visit ?? +t.openedAt)));
     if (found.length !== 1) return [];
     const [t] = found;

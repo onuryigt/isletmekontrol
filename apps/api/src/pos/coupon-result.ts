@@ -11,7 +11,7 @@ export interface CouponResult {
   claimed: number;
   used: number;
   /** Kodun kullanıldığı hesapların tutarı ve kodun indirimi (kuruş); iade payı düşülmüş. */
-  sales: number; discount: number;
+  sales: number; discount: number; currency: string;
   /** Kodu kullanan, üyesi bilinen kişi. `first`: daha önce hiç gelmemişti. `back`: sonraki bir gün yeniden geldi. */
   members: number; first: number; back: number;
 }
@@ -43,5 +43,6 @@ export async function couponResult(tx: Tx, p: { id: string; accountId: string; b
         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(promo_notes) = 'array' THEN promo_notes ELSE '[]'::jsonb END) n
         WHERE n->>'applied' = 'true' AND n->>'promotionId' = ${p.id})::float8 AS discount,
       count(*)::int AS members, (count(*) FILTER (WHERE before IS NOT TRUE))::int AS first, (count(*) FILTER (WHERE after))::int AS back FROM people`);
-  return row;
+  const { currency } = await tx.business.findUniqueOrThrow({ where: { id: p.businessId }, select: { currency: true } });
+  return { ...row, currency };
 }
