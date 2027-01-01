@@ -1351,3 +1351,18 @@ it.each([true, false])('paket üyesi yoksa menüye bakmadan nakitten önce müş
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(sent).toMatchObject([{ name: 'Ada', phone: '05000000000', consent: true }, { type: 'SET_CUSTOMER', customer: '05000000000' }]);
 }, 30_000);
+
+it.each([[false, 1], [true, 0]])('boş görünen masa doluysa içindeki tek adisyon ilk dokunuşta açılır; gizliyse açılmaz (gizli: %s)', async (hidden, opened) => {
+  const moved = ticketOf({ id: 'tk-9' });
+  const api = renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false }), () => floorOf([table({})]), {
+    'POST /pos/tickets': reply(409, { code: 'TABLE_OCCUPIED', message: 'Masa 1 masasında açık adisyon var (#40).', tickets: [{ id: 'tk-9', number: 40, ...(hidden ? { hidden: true } : {}) }] }),
+    'GET /pos/tickets/tk-9': moved,
+    'POST /pos/tickets/tk-9/lock': { ticket: moved },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  expect(await screen.findByText(hidden ? 'Bu masada açık adisyon var.' : /Masa 1 masasında açık adisyon var/)).toBeVisible();
+  if (hidden) expect(screen.queryByText(/#40/)).toBeNull();
+  if (opened) expect(await screen.findByRole('textbox', { name: 'Ürün ara' })).toBeVisible();
+  expect(api.find('GET', '/pos/tickets/tk-9')).toHaveLength(opened);
+  expect(api.find('POST', '/pos/tickets')).toHaveLength(1);
+});
