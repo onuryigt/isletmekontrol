@@ -35,6 +35,7 @@ const routes = (extra: Record<string, unknown> = {}, perms: object = { PRODUCTIO
     'GET /production/cuttings': { from: '2026-11-28', to: '2026-12-28', page: 1, pageSize: 50, total: 1, canCreate: true, items: [cutting()] },
     'GET /production/cuttings/c-1': cutting(),
     'GET /production/cuttings/yields': { from: '2026-09-30', to: '2026-12-28', items: [{ product: { id: 'p-karkas', name: 'Kuzu karkas' }, cuttings: 4, wastePercent: 8, pieces: [{ product: { id: 'p-but', name: 'But' }, cuttings: 4, yieldPercent: 58 }, { product: { id: 'p-kemik', name: 'Kemik' }, cuttings: 4, yieldPercent: 30 }] }] },
+    'GET /production/cuttings/shortfalls': { from: '2026-11-29', to: '2026-12-28', count: 0, amount: 0, items: [], branches: [] },
     ...extra,
   };
 };
@@ -116,5 +117,29 @@ describe('parçalama ekranı', () => {
     expect(screen.queryByRole('button', { name: 'Yeni parçalama' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Verim' }));
     expect(await screen.findByRole('table', { name: 'Parçalama verimi' })).toHaveTextContent('But %58 · Kemik %30');
+    expect(screen.queryByRole('region', { name: 'Olağandan çok fire' })).not.toBeInTheDocument();
+  });
+
+  it('verim görünümü olağandan çok fire veren kaydı ve şubeyi söyler; eski sunucuda bölüm yoktur', async () => {
+    const user = userEvent.setup({ delay: null });
+    const kuzu = { id: 'p-karkas', name: 'Kuzu karkas' };
+    const row = (no: number, over = {}) => ({ id: `c-${no}`, no, day: '2026-12-20', branch: { id: BRANCH_ID, name: 'Kadıköy' }, product: kuzu, createdByName: 'Ayşe Yılmaz', unit: 'kg', wastePercent: 18, usualPercent: 8, extra: 1, amount: 40_000, piece: { product: { id: 'p-but', name: 'But' }, missing: 0.8 }, ...over });
+    const shortfalls = { from: '2026-11-29', to: '2026-12-28', count: 4, amount: 160_000, items: [row(1), row(2, { amount: null, piece: null }), row(3), row(4)], branches: [{ branch: { id: 'b-2', name: 'Moda' }, product: kuzu, wastePercent: 15, othersPercent: 8, cuttings: 3, extra: 2.1, unit: 'kg', amount: 84_000 }] };
+    const first = renderApp(`${PATH}&gorunum=verim`, { ...signedIn, routes: routes({ 'GET /production/cuttings/shortfalls': shortfalls }) });
+    const s = await screen.findByRole('region', { name: 'Olağandan çok fire' });
+    expect(s).toHaveTextContent(/arasında 4 parçalama olağandan çok fire verdi\. Toplam .*1\.600,00/);
+    const lines = within(s).getAllByRole('listitem').map((l) => l.textContent);
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(/#1 · Kuzu karkas · .*Fire %18, genelde %8\. 1 kg fazla fire, .*400,00.*En çok eksik çıkan: But 0,8 kg\. Kaydeden: Ayşe Yılmaz\./);
+    expect(lines[1]).toMatch(/1 kg fazla fire\. {2}Kaydeden/);
+    expect(lines[3]).toMatch(/Moda · Kuzu karkasGenelde %15 fire veriyor, öteki şubelerde %8\. Bu aralıkta 3 kayıt: 2,1 kg fazla fire, .*840,00/);
+    await user.click(within(s).getByRole('button', { name: 'Hepsini göster (4)' }));
+    await user.click(within(s).getByRole('button', { name: 'Parçalama #1 ayrıntısı' }));
+    expect(await screen.findByRole('dialog', { name: 'Parçalama #7' })).toBeInTheDocument();
+    first.unmount();
+    const { api } = renderApp(`${PATH}&gorunum=verim`, { ...signedIn, routes: routes({ 'GET /production/cuttings/shortfalls': reply(404, { message: 'Cannot GET' }) }) });
+    await screen.findByRole('table', { name: 'Parçalama verimi' });
+    await waitFor(() => expect(api.find('GET', '/production/cuttings/shortfalls')).toHaveLength(1));
+    expect(screen.queryByRole('region', { name: 'Olağandan çok fire' })).not.toBeInTheDocument();
   });
 });
