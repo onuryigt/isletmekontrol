@@ -21,8 +21,9 @@ const KNOWN = 0.7;
 const SAME = 0.9;
 const MIN_TICKETS = 50;
 const MIN_TABLES = 5;
-/** Kişi sayısı masanın bu katına çıkan grup tek masaya sığmaz: yanına masa çekilmiştir. Bir fazla kişi sandalye ekler. */
-const JOINED = 1.5;
+/** Kişi sayısı masanın bu katına çıkan ve en az iki kişi taşan grup yanına masa çekmiştir. Bir fazla kişi sandalye ekler. */
+const JOINED = { times: 1.5, over: 2 };
+const spills = (guests: number, seats: number) => guests >= seats * JOINED.times && guests >= seats + JOINED.over;
 /** Bölümde bu kadar süre önce ve sonra kimse oturmuyorsa bölüm o saatte kapalıdır: öğlen açılan teras akşam boş masa değildir. */
 const AREA_QUIET = 90 / SLOT;
 /** O saatte açık sayılan masalar günün masalarının en az bu kadarı olmalı: herkes terastayken boş salon kapalı değildir. */
@@ -106,7 +107,7 @@ export function tableFit(all: FitTable[], tickets: FitTicket[]): TableFit {
     const open = [...areas.values()].filter((ids) => ids.filter((i) => sat.has(i)).length >= ids.length * AREA_OPEN).map((ids) => {
       const busy = Array.from({ length: SLOTS }, (_, s) => ids.filter((i) => grid[i][s] >= 0).length);
       // Kapıdan gelen kalabalık grubun hangi masaları çektiği yazılmaz: aynı bölümdeki boş masalardan o kadarı doludur.
-      const pulled = busy.map((n, s) => Math.min(ids.length - n, ids.reduce((sum, i) => sum + (!joined[i][s] && grid[i][s] >= tables[i].seats * JOINED ? Math.ceil(grid[i][s] / tables[i].seats) - 1 : 0), 0)));
+      const pulled = busy.map((n, s) => Math.min(ids.length - n, ids.reduce((sum, i) => sum + (!joined[i][s] && spills(grid[i][s], tables[i].seats) ? Math.ceil(grid[i][s] / tables[i].seats) - 1 : 0), 0)));
       return { ids, taken: busy.map((n, s) => n + pulled[s]), openAt: (s: number) => busy.slice(Math.max(0, s - AREA_QUIET), s + AREA_QUIET + 1).some((n) => n > 0) };
     });
     const dayTables = open.reduce((n, a) => n + a.ids.length, 0);

@@ -46,6 +46,13 @@ describe('bu kez yüksek gelen fatura', () => {
     expect(billJumps(gas(2_900_000), from)[0]).toMatchObject({ reason: 'HIGH', lastYear: { amount: 1_700_000 } });
   });
 
+  it('bir yılı yeni geçen işletmede zamlanan kış gazı, geçen yılın olağanı yalnız güz ve kıştan bilinse de sorulmaz', () => {
+    // Ağustostan başlayan 15-17 ay: geçen ocağın öncesi güz ve kış.
+    const full = [1_950_000, 1_500_000, 700_000, 500_000, 480_000, 470_000, 490_000, 500_000, 700_000, 1_200_000, 1_650_000, 1_700_000, 1_600_000, 1_300_000, 900_000, 600_000];
+    for (const months of [14, 15, 16]) expect(short(monthly(2_210_000, full.slice(0, months)))).toEqual([]);
+    expect(short(monthly(4_000_000, full))).toHaveLength(1);
+  });
+
   it('her yaz on katına çıkan gider fazladan sıfır sayılmaz; gerçek fazladan sıfır yine söylenir', () => {
     const sea = (last: number) => monthly(last, [...Array(10).fill(100_000), 950_000, 1_000_000, ...Array(6).fill(100_000)]);
     expect(short(sea(1_000_000))).toEqual([]);

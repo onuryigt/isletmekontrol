@@ -14,8 +14,8 @@ const ALWAYS_DAYS = 8;
 const ALWAYS_SHARE = 0.8;
 /** Kaçan satış için aynı saatte açılmış, haftanın aynı gününden en az bu kadar gün gerekir. */
 const MIN_PEERS = 2;
-/** Bu kadar günde (ve günlerin bu kadarında) içeride giriş kaydı olmayan biri görüldüyse şubeyi o açıyor (ya da kapatıyor) olabilir: o yön söylenmez. */
-const UNSEEN = { days: 3, share: 0.07 };
+/** Bakılan günlerden bu kadarında içeride giriş kaydı olmayan biri görüldüyse şubeyi o açıyor (ya da kapatıyor) olabilir: o yön söylenmez. */
+const MIN_UNSEEN = 3;
 
 export interface EdgeDay {
   day: string;
@@ -103,7 +103,7 @@ const median = (v: number[]) => {
 export function edgeIssues(days: EdgeDay[], from: string): EdgeIssue[] {
   const known = days.map((d) => ({ d, gap: dayGap(d) }));
   return (['OPEN', 'CLOSE'] as const).flatMap((side) => {
-    if (days.filter((d) => unseen(d)[side]).length >= Math.max(UNSEEN.days, days.length * UNSEEN.share)) return [];
+    if (days.filter((d) => d.day >= from && unseen(d)[side]).length >= MIN_UNSEEN) return [];
     const of = (g: Gap) => (side === 'OPEN' ? g.late : g.early);
     const judged = known.filter((x) => x.d.day >= from && of(x.gap) !== null);
     const bad = judged.filter((x) => of(x.gap)! > 0);

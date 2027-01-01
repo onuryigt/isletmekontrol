@@ -8,7 +8,7 @@ Giriş-çıkış sayfasında, son dört haftada çalışma saatinden geç açıl
 - **Açılış:** ilk giriş kaydı ile kasanın ilk açılışı ya da ilk fişten hangisi önceyse. **Kapanış:** son çıkış ile kasanın son kapanışı ya da son fişten hangisi sonraysa.
 - **Bilinmeyen gün sayılmaz:** giriş kaydı yoksa; kayıttan önce kasa ya da fiş hareketi varsa (içeride kaydı olmayan biri var); kapanışta çıkışı eksik kişi varsa; fark üç saatten uzunsa.
 - **Saati değişen gün:** haftanın günü için saat ne zaman değiştiyse yalnız sonrasına bakılır; eski saat kayıtlı değildir. Ciro hedefindeki saat kullanılıyorsa hedefin son değişikliği esastır. Saatler değişmeden kaydedilirse geçmiş silinmez.
-- **Kaydı olmayan biri açıyorsa** (giriş yapmayan patron): üç ya da daha çok günde (sekiz haftanın %7'si, dört gün) ilk girişten on dakikadan fazla önce kasa ya da fiş hareketi varsa açılış, son çıkıştan sonra varsa kapanış o şubede hiç söylenmez.
+- **Kaydı olmayan biri açıyorsa** (giriş yapmayan patron): bakılan dört haftanın üç ya da daha çok gününde ilk girişten on dakikadan fazla önce kasa ya da fiş hareketi varsa açılış, son çıkıştan sonra varsa kapanış o şubede hiç söylenmez.
 - `targetHours` (`open`, `close`, dakika): haftalık saat yoksa bakılan ciro hedefi saati; ekran bunu söyler. Haftalık saat varsa null.
 - On dakikaya kadar fark sayılmaz. Üç günden az olursa söylenmez.
 - `weekdays` (Pazartesi 0): en az üç kez olan ve çoğunlukla öyle geçen günler. `always`: en az sekiz günün %80'i; yazılı saat yanlış olabilir.

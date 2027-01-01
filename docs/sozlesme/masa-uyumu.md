@@ -24,14 +24,14 @@ görünmez. Son 56 gün, bugün hariç.
    açıktır: kışın kapalı bahçe boş masa değildir.
    Bir bölümde 90 dakika öncesine ve sonrasına kadar kimse oturmuyorsa o saatte kapalıdır (yalnız öğlen açılan teras); açık kalan masalar
    günün masalarının yarısından azsa o saat sayılmaz.
-   Yan yana konan masalar doludur: rezervasyonla ayrılanların hepsi; kapıdan gelen grupta kişi sayısı masanın bir buçuk katıysa aynı
+   Yan yana konan masalar doludur: rezervasyonla ayrılanların hepsi; kapıdan gelen grupta kişi sayısı masanın bir buçuk katıysa ve en az iki kişi taşıyorsa aynı
    bölümdeki boş masalardan gereken kadarı.
 3. Açık bölümlerdeki masaların en az %90'ı doluysa şube doludur. Şube dolmuyorsa boş sandalye kayıp değildir, öneri çıkmaz.
 4. Yarısına sığan iki grup, ikiye bölünen tek masaya oturur; bir masa yer açılır. Günün sayısı dolu dilimlerin ortancasıdır. O anda boş
    duran küçük masalar düşülür: grup oraya otururdu. Önerilen sayı, dolu günlerin en az dörtte üçünde tutan sayıdır.
 5. Dört kişilikten küçük masa bölünmez. Kişi sayısı girilmemiş masa küçük grup sayılmaz.
 
-**Sınır:** yer bulamayıp dönen misafir bilinmez; ekran bunu söyler ve para yazmaz. Masası değiştirilen adisyon son masasında sayılır.
+**Sınır:** herkes bahçede otururken boş kalan salon ile kapalı salon ayırt edilemez: bahçe masaların en az yarısıysa salon kapalı sayılır. Yer bulamayıp dönen misafir bilinmez; ekran bunu söyler ve para yazmaz. Masası değiştirilen adisyon son masasında sayılır.
 Masanın biçimi ve salonun ölçüsü hesapta yoktur.
 
 `pos.layout_saved` işlem kaydına, kişi sayısı değişen masa adedi (`seats`) eklendi.
