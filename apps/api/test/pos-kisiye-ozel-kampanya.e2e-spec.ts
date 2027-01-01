@@ -173,6 +173,20 @@ describe('Kişiye özel kampanya', () => {
       members: 1, fresh: 1, came: 1, cameBefore: 1, visits: 3, visitsBefore: 1, spend: 8000, spendBefore: 0, discount: 2000, others: null });
     await visits(ayse, 15, 24); await visits(ayse, 2, 5);
     expect((await effect()).others).toMatchObject({ visits: 4, visitsBefore: 24 });
+    // Yeni üyenin ve iade edilen adisyonun indirimi kıyasa girmez.
+    const again = (await pay(await open('05321110012'))).ticket;
+    await db.query('UPDATE sales SET business_date = $2::date WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)', [again.id, moved]);
+    expect((await effect()).discount).toBe(2000);
+    await db.query('UPDATE pos_tickets SET refunded_total = total / 2 WHERE id = $1', [t.id]);
+    expect((await effect()).discount).toBe(1000);
+    // Kapalı geçen günler sayılmaz: 14 gün önce kuruldu, bugün açıldı.
+    const idle = (await a.api.post(PROMOS).send({ ...body(), name: 'Bekleyen', active: false, memberIds: [old] }).expect(201)).body.id;
+    await db.query("UPDATE pos_promotions SET created_at = now() - interval '14 days' WHERE id = $1", [idle]);
+    expect(await effect(idle)).toBeNull();
+    await a.api.patch(`${PROMOS}/${idle}`).send({ active: true }).expect(200);
+    expect(await effect(idle)).toEqual({ readyOn: await day(-7) });
+    await a.api.patch(`${PROMOS}/${idle}`).send({ active: false }).expect(200);
+    expect(await effect(idle)).toBeNull();
     // Herkese açık kampanyada üye kıyası yoktur.
     const open_ = (await a.api.post(PROMOS).send({ ...body(), name: 'Herkese', active: false, memberIds: [] }).expect(201)).body.id;
     expect(await effect(open_)).toBeNull();

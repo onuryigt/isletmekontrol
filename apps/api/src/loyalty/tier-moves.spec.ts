@@ -1,4 +1,4 @@
-import { type Standing, tierMoves } from './tier-moves';
+import { firstDrop, type Standing, tierMoves } from './tier-moves';
 
 const tier = (name: string, threshold: number) => ({ name, threshold, rateBp: 100, minSpend: null, cap: null });
 const TIERS = [tier('Dost', 0), tier('Müdavim', 100_000), tier('Yıldız', 300_000)];
@@ -18,5 +18,12 @@ describe('kademesi değişmek üzere olan üyeler', () => {
   it('düşecek üye yakınlar arasında yinelenmez', () => {
     const r = tierMoves(TIERS, [who('a', 290_000, 10, 90_000)]);
     expect([r.falling.length, r.near.length]).toEqual([1, 0]);
+  });
+
+  it('düşeceği an, toplamı sınırın altına indiren alışverişin dolduğu andır; ilk düşüşün kademesi yazılır', () => {
+    const at = (d: string) => new Date(d);
+    const buys = [{ at: at('2027-01-03T17:00:00Z'), amount: 10_000 }, { at: at('2027-01-06T17:00:00Z'), amount: 50_000 }, { at: at('2027-01-25T17:00:00Z'), amount: 240_000 }];
+    expect(firstDrop(TIERS, 320_000, buys)).toEqual({ at: at('2027-01-06T17:00:00Z'), to: 'Müdavim' });
+    expect(firstDrop(TIERS, 400_000, buys.slice(0, 2))).toBeNull();
   });
 });

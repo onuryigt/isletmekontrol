@@ -38,7 +38,7 @@ Yetenek bayrağı: `GET /loyalty/tiers` yanıtında `moves: true` (kademeler etk
   "near": [{ "id": "…", "name": "Hakan", "code": "SDK-…", "tier": "Dost", "to": "Yıldız", "amount": 5000 }] }
 ```
 
-- `falling`: yeni alışveriş gelmezse `days` gün içinde alt kademeye düşecekler; yalnız `resetMonths` varsa olur. `on` düşeceği gün, `amount` o süre sonunda da kademede kalmak için gereken harcama.
+- `falling`: yeni alışveriş gelmezse `days` gün içinde alt kademeye düşecekler; yalnız `resetMonths` varsa olur. `on` ilk düşeceği gün (alışverişin süresinin dolduğu gün), `to` o gün geçeceği kademe, `amount` o süre sonunda da kademede kalmak için gereken harcama.
 - `near`: üst kademeye kalan tutar, üyenin sayılan alışverişlerinin ortalamasını aşmıyorsa. En az üç alışveriş gerekir. Düşecek üye burada yinelenmez.
 - Dondurulmuş, arşivlenmiş ve silinmiş üye girmez. Her liste en çok 200 üye verir; toplamlar bütününü sayar.
 

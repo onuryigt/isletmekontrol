@@ -167,7 +167,8 @@ describe('Sadakat kademeleri', () => {
     for (const m of [fall, frozen]) { await buy(m.id, 70_000, '-6 months 9 days 12 hours'); await buy(m.id, 50_000, '-1 day'); }
     for (const n of [1, 2, 3]) await buy(near.id, 30_000, `-${n} days`);
     await api(A).post(`/pos-admin/loyalty/control/members/${frozen.id}/freeze`).send({ businessId: A.businessId, reason: 'Şüpheli kullanım' }).expect(201);
-    const on = (await db.query(`SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date + 10)::text AS d`)).rows[0].d;
+    // Düşme günü alışverişin süresinin dolduğu gündür; sayfanın açıldığı saat değiştirmez.
+    const on = (await db.query(`SELECT ((created_at + interval '6 months') AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Istanbul')::date::text AS d FROM loyalty_transactions WHERE member_id = $1 ORDER BY created_at LIMIT 1`, [fall.id])).rows[0].d;
     expect(await moves()).toEqual({ days: 30, fallingTotal: 1, nearTotal: 1,
       falling: [{ id: fall.id, name: 'Gül Üye', code: fall.code, tier: 'Müdavim', to: 'Dost', amount: 50_000, on }],
       near: [{ id: near.id, name: 'Hakan Üye', code: near.code, tier: 'Dost', to: 'Müdavim', amount: 10_000 }] });
