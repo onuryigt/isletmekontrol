@@ -80,9 +80,10 @@ export interface Reservation {
   closeReason: string | null;
 }
 
-export interface PreorderItem { name: string; quantity: number; detail?: string; note?: string }
+export interface PreorderItem { name: string; quantity: number; /** Tartılan ürün. */ kg?: boolean; detail?: string; note?: string }
 export interface Preorder { items: PreorderItem[]; missing?: string[] }
-export const preorderLine = (x: PreorderItem) => [`${fmtNumber(x.quantity, 3)} × ${x.name}`, x.detail, x.note].filter(Boolean).join(' · ');
+export const preorderCount = (x: Pick<PreorderItem, 'name' | 'quantity' | 'kg'>) => (x.kg ? `${fmtNumber(x.quantity, 3)} kg ${x.name}` : `${fmtNumber(x.quantity, 3)} × ${x.name}`);
+export const preorderLine = (x: PreorderItem) => [preorderCount(x), x.detail, x.note].filter(Boolean).join(' · ');
 
 export interface ReservationDay {
   /** İş günü; gece yarısından sonraki kayıt bir önceki iş gününde görünebilir. */

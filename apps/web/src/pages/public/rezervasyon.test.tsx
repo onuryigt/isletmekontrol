@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes } from '../../test/fakeApi';
+import { preorderLine } from '../../lib/reservations';
 import { renderApp } from '../../test/render';
 
 const P = '/public/rezervasyon/tok1';
@@ -313,6 +314,18 @@ describe('yemeği önceden seçme', () => {
   it('eski seçim sepette açılır; kapalıysa sorulmaz ve nedeni yazar', async () => {
     guest('/rezervasyon/istek/r.s/yemek', { [`GET ${I}/menu`]: { menu, lines: [{ menuItemId: 'kunefe', quantity: 1 }] }, [`POST ${I}/on-siparis/hesap`]: quote });
     expect(await screen.findByRole('button', { name: 'Seçimi kaydet' })).toBeInTheDocument();
+  });
+  it('sepeti boşaltan kaydedip seçimini siler; menüden kalkan ürün sepete girmez', async () => {
+    const { api } = guest('/rezervasyon/istek/r.s/yemek', { [`GET ${I}`]: mine, [`GET ${I}/menu`]: { menu, lines: [{ menuItemId: 'kunefe', quantity: 1 }, { menuItemId: 'kalkan', quantity: 1 }] }, [`POST ${I}/on-siparis/hesap`]: quote, [`POST ${I}/on-siparis`]: { ...mine, preorder: [] } });
+    expect(await screen.findByText('Artık menüde olmayan ürün seçiminizden çıkarıldı.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Künefe azalt' }));
+    expect(screen.getByText(/önceki seçiminiz silinir/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Seçimi kaydet' }));
+    await waitFor(() => expect(api.find('POST', `${I}/on-siparis`)).toHaveLength(1));
+    expect(api.find('POST', `${I}/on-siparis`)[0].body).toEqual({ lines: [] });
+  });
+  it('tartılan ürün kilogramla yazılır', () => {
+    expect(preorderLine({ name: 'Pirzola', quantity: 0.5, kg: true, note: 'Az pişmiş' })).toBe('0,5 kg Pirzola · Az pişmiş');
   });
   it('sunucu sunmuyorsa rezervasyon sayfasında yazmaz; menü açılmazsa geri dönülür', async () => {
     guest('/rezervasyon/istek/r.s/yemek', { [`GET ${I}`]: mine, [`GET ${I}/menu`]: reply(403, { message: 'Yemek önceden seçilemiyor. Siparişinizi masada verirsiniz.' }) });

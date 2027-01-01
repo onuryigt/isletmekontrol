@@ -118,11 +118,38 @@ describe('rezervasyonda ön sipariş', () => {
     await k.api.patch('/pos/menu/items/' + kunefe).send({ active: true }).expect(200);
   });
 
+  it('günlük sınırı aşan ürün yalnız kendisi düşer', async () => {
+    const r = await ask();
+    await pick(r.ref, [{ menuItemId: k.item, quantity: 2 }, { menuItemId: kunefe, quantity: 1 }, { menuItemId: kunefe, quantity: 1, note: 'Kaymaklı' }]);
+    await k.t.put('/pos/daily-limits/' + kunefe).send({ limits: Array(7).fill(1) }).expect(200);
+    const { first } = await seat(r.ref);
+    expect(first.preorder.missing).toEqual(['Künefe']);
+    expect((await ticket(first.ticket.id)).lines.map((l: any) => [l.name, l.quantity])).toEqual([['Örnek ürün', 2], ['Künefe', 1]]);
+    await cancel(first.ticket.id);
+    await k.t.put('/pos/daily-limits/' + kunefe).send({ limits: Array(7).fill(0) }).expect(200);
+  });
+
+  it('erken oturan misafirin, rezervasyon saatinde satılan ürünü de eklenir', async () => {
+    const r = await ask();
+    await pick(r.ref, [{ menuItemId: k.item, quantity: 1 }, { menuItemId: kunefe, quantity: 1 }]);
+    const { id } = await row(r.ref);
+    // Künefe iki saat sonra başlar; rezervasyon üç saat sonraya, oturma şimdiye denk gelir.
+    const hhmm = (h: number) => new Date(Date.now() + h * 3_600_000).toLocaleTimeString('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' });
+    await k.save('/menu', { ...defaults.qr, published: true, orders: false, products: [{ itemId: kunefe, hidden: false, rank: 0, description: '', allergens: '', from: hhmm(2), to: hhmm(4) }] });
+    const confirmed = (await k.api.post(`${panel()}/${id}/confirm`).send({ clientRequestId: randomUUID(), version: (await row(r.ref)).version, tableIds: [table] }).expect(200)).body;
+    await db.query(`UPDATE pos_reservations SET starts_at = now() + interval '3 hours', ends_at = now() + interval '4 hours' WHERE id = $1`, [id]);
+    const first = (await k.t.post(`/pos/terminal/reservations/${id}/seat`).send({ clientRequestId: randomUUID(), version: confirmed.version, tableIds: [table] }).expect(200)).body;
+    expect(first.preorder.missing).toEqual([]);
+    expect((await ticket(first.ticket.id)).lines.map((l: any) => l.name)).toEqual(['Örnek ürün', 'Künefe']);
+    await cancel(first.ticket.id);
+    await k.save('/menu', { ...defaults.qr, published: true, orders: false });
+  });
+
   it('kasanın başka kuralı siparişi geri çevirirse misafir yine oturur, ürünler eksik yazılır', async () => {
     const r = await ask();
     await pick(r.ref, [{ menuItemId: k.item, quantity: 1 }]);
     const tickets = app.get(PosTicketsService);
-    const spy = jest.spyOn(tickets, 'orderLines').mockRejectedValueOnce(new ConflictException('Kural'));
+    const spy = jest.spyOn(tickets, 'orderLines').mockRejectedValue(new ConflictException('Kural'));
     const { first } = await seat(r.ref);
     spy.mockRestore();
     expect(first).toMatchObject({ status: 'SEATED', preorder: { missing: ['Örnek ürün'] } });
@@ -142,6 +169,9 @@ describe('rezervasyonda ön sipariş', () => {
     await pick(r.ref, [{ menuItemId: kunefe, quantity: 1 }], 400);
     // Vazgeçen misafir listeyi boşaltır.
     expect((await pick(r.ref, [])).preorder).toEqual([]);
+    const pirzola = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Pirzola', price: 90000, taxRateBp: 1000, saleUnit: 'KG' }).expect(201)).body.id;
+    expect((await pick(r.ref, [{ menuItemId: pirzola, quantity: 0.5 }])).preorder).toEqual([{ name: 'Pirzola', quantity: 0.5, kg: true }]);
+    await pick(r.ref, []);
     expect((await row(r.ref)).preorder).toBeNull();
   });
 

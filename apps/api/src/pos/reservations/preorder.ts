@@ -20,7 +20,7 @@ import type { ResolvedChild } from '../selection';
 import { PosTicketsService } from '../tickets.service';
 import type { BranchScope } from './holds';
 
-export interface PreorderItem { name: string; quantity: number; detail?: string; note?: string }
+export interface PreorderItem { name: string; quantity: number; /** Tartılan ürün: miktar kilogramdır. */ kg?: true; detail?: string; note?: string }
 interface Saved { lines: CartLineDto[]; items: PreorderItem[]; /** Oturunca eklenemeyen ürünlerin adları. */ missing?: string[] }
 
 const savedOf = (r: Pick<PosReservation, 'preorder'>) => r.preorder as unknown as Saved | null;
@@ -82,9 +82,10 @@ export class PreorderService {
   /** Boş liste seçimi siler. Rezervasyon satırı çağıranın işleminde kilitlidir. */
   async save(tx: Tx, s: BranchScope, r: PosReservation, lines: CartLineDto[]): Promise<void> {
     const cart = lines.length ? (await this.check(tx, s, r, lines)).cart : [];
+    const weighed = new Set((await tx.posMenuItem.findMany({ where: { businessId: s.businessId, id: { in: lines.map((l) => l.menuItemId) }, saleUnit: 'KG' }, select: { id: true } })).map((x) => x.id));
     const items = cart.map(({ resolved }, i): PreorderItem => {
       const detail = pickedNames(resolved.children).join(', '), note = lines[i].note?.trim();
-      return { name: resolved.name, quantity: lines[i].quantity, ...(detail ? { detail } : {}), ...(note ? { note } : {}) };
+      return { name: resolved.name, quantity: lines[i].quantity, ...(weighed.has(lines[i].menuItemId) ? { kg: true as const } : {}), ...(detail ? { detail } : {}), ...(note ? { note } : {}) };
     });
     await this.write(tx, r.id, lines.length ? { lines, items } : null);
   }
@@ -102,37 +103,43 @@ export class PreorderService {
     const c = await this.context(tx, ctx);
     const table = ticket.tableId ? await tx.posTable.findFirst({ where: { id: ticket.tableId, branchId: ctx.branchId }, select: { id: true, areaId: true } }) : null;
     const kept: CartLineDto[] = [], missing: string[] = [];
+    const nameOf = (l: CartLineDto) => saved.items[saved.lines.indexOf(l)].name;
     if (c) {
-      const view = await tableView(tx, ctx, table, new Date(), ctx.timezone);
-      const fits = async (lines: CartLineDto[]) => {
-        try {
-          await checkOrderRules(tx, ctx, c.qr, lines, view);
-          await validateCart(tx, ctx, c.qr, lines, 'QR', undefined, ticket.tableId);
-          return true;
-        } catch (e) {
-          if (e instanceof HttpException && e.getStatus() === 400) return false;
-          throw e;
+      // Erken oturan misafirin yemeği kendi rezervasyon saatinde satılıyorsa da kabul edilir: "19.00'da başlayan menü".
+      const now = new Date(), times = r.startsAt > now ? [now, r.startsAt] : [now];
+      const fits = async (line: CartLineDto) => {
+        for (const at of times) {
+          try {
+            await checkOrderRules(tx, ctx, c.qr, [line], await tableView(tx, ctx, table, at, ctx.timezone), 'QR', at);
+            await validateCart(tx, ctx, c.qr, [line], 'QR', undefined, ticket.tableId, { at, stock: true });
+            return true;
+          } catch (e) {
+            if (!(e instanceof HttpException && e.getStatus() === 400)) throw e;
+          }
         }
+        return false;
       };
-      if (await fits(saved.lines)) kept.push(...saved.lines);
-      else for (const [i, line] of saved.lines.entries()) {
-        if (await fits([...kept, line])) kept.push(line);
-        else missing.push(saved.items[i].name);
+      for (const line of saved.lines) {
+        if (await fits(line)) kept.push(line);
+        else missing.push(nameOf(line));
       }
     } else missing.push(...saved.items.map((x) => x.name));
     let version: number | null = null;
-    if (kept.length) {
+    const write = async (lines: CartLineDto[]) => {
       await tx.$executeRaw`SAVEPOINT on_siparis`;
       try {
-        version = (await this.tickets.orderLines(tx, ctx, 'DINE_IN', 'DINE_IN', kept, null, ticket.id, { addedBy: randomUUID(), draft: true, priceChannel: priceSourceOf({ qr: c!.qr }, 'QR') })).version;
+        version = (await this.tickets.orderLines(tx, ctx, 'DINE_IN', 'DINE_IN', lines, null, ticket.id, { addedBy: randomUUID(), draft: true, priceChannel: priceSourceOf({ qr: c!.qr }, 'QR') })).version;
         await tx.$executeRaw`RELEASE SAVEPOINT on_siparis`;
+        return true;
       } catch (e) {
-        // Kasanın başka bir kuralı ürünü geri çevirdi: misafir yine oturur, ürünleri personel girer.
+        // Kasanın başka bir kuralı ürünü geri çevirdi: misafir yine oturur, ürünü personel girer.
         if (!(e instanceof HttpException)) throw e;
         await tx.$executeRaw`ROLLBACK TO SAVEPOINT on_siparis`;
-        missing.push(...kept.map((l) => saved.items[saved.lines.indexOf(l)].name));
+        return false;
       }
-    }
+    };
+    // Günlük sınırı dolan tek ürün bütün seçimi düşürmesin: toplu yazılamazsa tek tek denenir.
+    if (kept.length && !(await write(kept))) for (const line of kept) if (kept.length === 1 || !(await write([line]))) missing.push(nameOf(line));
     await this.write(tx, r.id, { ...saved, missing: [...new Set(missing)] });
     return version;
   }

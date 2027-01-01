@@ -8,7 +8,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../../compone
 import { SectionCard, type Status, StatusBadge } from '../../../../components/ui';
 import { t } from '../../../../i18n';
 import { fmtDay, fmtLongDay, fmtNumber } from '../../../../lib/format';
-import { clockIn, phoneText, preorderLine, RESERVATION_STATUS_LABEL, type Reservation, type ReservationDay, type ReservationStatus, shiftDay, useReservationBranches, useReservationDay, useReservationWrite } from '../../../../lib/reservations';
+import { clockIn, phoneText, preorderCount, type PreorderItem, preorderLine, RESERVATION_STATUS_LABEL, type Reservation, type ReservationDay, type ReservationStatus, shiftDay, useReservationBranches, useReservationDay, useReservationWrite } from '../../../../lib/reservations';
 import { useSharedBranch } from '../../../../lib/sharedBranch';
 import { whatsappLink } from '../../../../lib/whatsapp';
 import { BranchPicker, NoUnits } from '../common';
@@ -165,10 +165,10 @@ function WalkIns({ d }: { d: ReservationDay }) {
 
 /** Günün onaylı rezervasyonlarında önceden seçilenlerin toplamı: mutfak hazırlığını buna göre yapar. */
 function PreorderTotals({ items }: { items: Reservation[] }) {
-  const totals = new Map<string, number>();
-  for (const x of items.filter((r) => r.status === 'CONFIRMED').flatMap((r) => r.preorder?.items ?? [])) totals.set(x.name, (totals.get(x.name) ?? 0) + x.quantity);
+  const totals = new Map<string, PreorderItem>();
+  for (const x of items.filter((r) => r.status === 'CONFIRMED').flatMap((r) => r.preorder?.items ?? [])) totals.set((x.kg ? 'kg ' : '') + x.name, { ...x, quantity: (totals.get((x.kg ? 'kg ' : '') + x.name)?.quantity ?? 0) + x.quantity });
   if (!totals.size) return null;
-  return <Typography variant="body2">{t('Önceden seçilenler')}: {[...totals].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${fmtNumber(n, 3)} × ${name}`).join(' · ')}</Typography>;
+  return <Typography variant="body2">{t('Önceden seçilenler')}: {[...totals.values()].sort((a, b) => b.quantity - a.quantity).map(preorderCount).join(' · ')}</Typography>;
 }
 
 function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme ve şube adı. */ shop: string }) {

@@ -381,7 +381,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
   const [picked, setPicked] = useState<string[]>([]);
   const opened = useRef(false);
   const basketTitle = useRef<HTMLHeadingElement>(null);
-  const [cart, setCart] = useState<Line[]>(preselect?.lines ?? []);
+  const [cart, setCart] = useState<Line[]>(() => preselect?.lines.filter(l => m.items.some(i => i.id === l.menuItemId)) ?? []);
   const [price, setPrice] = useState<Quote>();
   // Eski sunucu yalnız yüzde listesini yollar.
   const tips = price?.tipOptions ?? (price?.tips && { kind: 'PERCENT', options: price.tips.map(t => ({ value: t.percent, amount: t.amount })), default: null });
@@ -622,6 +622,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
       {m.open && !!m.busy?.extra && <p role="status">{say(lang, 'Mutfak şu an yoğun. Siparişiniz her zamankinden yaklaşık {n} dakika geç hazır olabilir.', { n: m.busy.extra })}</p>}
       <CurrencyPicker rates={rates} value={foreign} lang={lang} own={m.currency ?? 'TRY'} onChange={showIn} />
       {canOrder && !!m.minimum && q.showRequestPrice && <p>{say(lang, 'En az sepet tutarı')} · {fmtMoney(m.minimum, m.currency)}</p>}
+      {preselect?.lines.some(l => !itemName(l.menuItemId)) && <p role="status" className="card">{say(lang, 'Artık menüde olmayan ürün seçiminizden çıkarıldı.')}</p>}
       {preselect && <p>{say(lang, 'Seçiminiz masaya oturunca sipariş edilir. Fiyatlar ve ürünler o günkü menüye göre kesinleşir.')}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{tell(notice)}</p>}
       {!narrowed && !cart.length && !!m.banners?.length && <GuestBanners banners={m.banners} items={allergy.offered} lang={lang} currency={m.currency} onPick={openItem} />}
@@ -701,6 +702,10 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
         {/* Plan uzundur: uyarı alanın altında kalsa düğmeye basan görmez. */}
         {planned && numberError && <p role="alert">{numberError}</p>}
         <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? w.calc : preselect ? say(lang, 'Seçimi kaydet') : q.direct ? w.send : w.approve}</button>
+      </section>}
+      {!!preselect?.lines.length && !cart.length && <section className="card stack">
+        <p>{say(lang, 'Sepetiniz boş. Kaydederseniz önceki seçiminiz silinir.')}</p>
+        <button className="go" disabled={busy} onClick={() => send('ORDER')}>{say(lang, 'Seçimi kaydet')}</button>
       </section>}
       {area === null && !narrowed ? <KioskHome currency={m.currency} home={home ?? []} items={allergy.items} lang={lang} onCategory={setArea} onItem={openItem} onAll={() => setArea([])} />
       : menuSections(found.items).map(({ path, items }, _n, all) => {
