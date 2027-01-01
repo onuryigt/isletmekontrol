@@ -86,6 +86,32 @@ describe('stok neden eksiye düştü', () => {
     expect((await of(sirke)).reasons).toEqual([]);
   });
 
+  it('ikinci siparişin malı da faturayla geldiyse ikisi de kapanır: eski siparişin kullandığı giriş bir daha düşülmez', async () => {
+    const yag = await card('Yağ');
+    await enter(depo, yag, 1);
+    await waste(depo, yag, 90);
+    const buy = async (back: number) => {
+      const o = (await a().post('/purchasing/orders').send({ warehouseId: depo, supplierId: party, lines: [{ productId: yag, quantity: 20, unitId: kg, unitPrice: 1000 }] }).expect(201)).body;
+      await a().post(`/purchasing/orders/${o.id}/approve`).expect(201);
+      await k.db.query('UPDATE purchase_orders SET order_date = $2::date, expected_date = $2::date WHERE id = $1', [o.id, istDay(back)]);
+      return o.id as string;
+    };
+    const came = async () => {
+      const e = (await a().post('/stock/entries').send({ warehouseId: depo, entryDate: istDay(0), confirmPriceDeviation: true, confirmOpenOrder: true, lines: [{ productId: yag, quantity: 20, unitId: kg, unitPrice: 1000 }] }).expect(201)).body.id as string;
+      await k.db.query('UPDATE stock_entries SET supplier_id = $2 WHERE id = $1', [e, party]);
+      return e;
+    };
+    await buy(4);
+    await came();
+    const second = await buy(3);
+    expect((await of(yag)).reasons).toEqual([expect.objectContaining({ kind: 'order', id: second, quantity: 20, more: 0 })]);
+    const e = await came();
+    expect((await of(yag)).reasons).toEqual([]);
+    // İptal edilen giriş gelmemiş sayılır.
+    await a().post(`/stock/entries/${e}/cancel`).send({ reason: 'Yanlış' }).expect(200);
+    expect((await of(yag)).reasons).toEqual([expect.objectContaining({ id: second, quantity: 20 })]);
+  });
+
   it('merkezde yapılıp gönderilen üründe yoldaki sevkiyat söylenir, üretim beklenmez; iptal edilen giriş son giriş sayılmaz', async () => {
     const un = await card('Merkez unu');
     const sos = await card('Merkez sosu', { type: 'SEMI' });

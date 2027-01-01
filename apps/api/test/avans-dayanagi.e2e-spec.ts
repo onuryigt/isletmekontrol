@@ -33,7 +33,7 @@ describe('avans dayanağı', () => {
       day: D, priced: true, partial: false, leftOn: null, unpricedDays: 0,
       current: { from: iso(month(1, 1)), to: D, earned: 1_000_000, advances: 0, paid: 0 },
       previous: { from: prevStart, to: prevEnd, earned: days * 100_000, advances: 0, paid: 0 },
-      available: 1_000_000 + days * 100_000,
+      available: 1_000_000 + days * 100_000, overdrawn: 0, undated: 0,
     });
     await pay('SALARY', 2_000_000, iso(month(1, 5)));
     const first = await pay('ADVANCE', 300_000, iso(month(1, 8)));
@@ -48,6 +48,11 @@ describe('avans dayanağı', () => {
     const yeni = await k.davet('Personel', 'Yeni Başlayan', [{ branchId: k.A.branchId }]);
     await k.api(k.A).post(`/payroll/members/${yeni.membershipId}/rates`).send({ payType: 'MONTHLY', amount: days * 1000, effectiveFrom: iso(month(1, 6)) }).expect(201);
     expect((await read(k.A, { day: D }, yeni.membershipId)).body).toMatchObject({ priced: true, unpricedDays: 5, current: { earned: 500_000 }, previous: null });
+    // Ücret kaydının bu ay başlaması geçen ay çalışmadığını göstermez: ayı bilinmeyen maaş düşülmez, söylenir. İşe bu ay başladıysa düşülür.
+    await k.api(k.A).post('/staff-payments').send({ membershipId: yeni.membershipId, kind: 'PAYMENT', category: 'SALARY', amount: 400_000, entryDate: iso(month(1, 7)), method: 'CASH' }).expect(201);
+    expect((await read(k.A, { day: D }, yeni.membershipId)).body).toMatchObject({ current: { paid: 0 }, available: 500_000, undated: 400_000 });
+    await k.db.query(`UPDATE memberships SET hired_on = $2 WHERE id = $1`, [yeni.membershipId, iso(month(1, 6))]);
+    expect((await read(k.A, { day: D }, yeni.membershipId)).body).toMatchObject({ current: { paid: 400_000 }, available: 100_000, undated: 0 });
     await k.db.query(`UPDATE memberships SET hired_on = $2, left_on = $3, status = 'DISABLED', leave_reason = 'DISMISSED' WHERE id = $1`, [yeni.membershipId, iso(month(3, 1)), iso(month(3, 20))]);
     expect((await read(k.A, { day: D }, yeni.membershipId)).body).toMatchObject({ priced: false, leftOn: iso(month(3, 20)) });
     // İleri tarih bugüne kadar hesaplanır.

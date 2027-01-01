@@ -552,7 +552,7 @@ export class MemberProfileService {
         }),
         tx.attendanceRecord.findMany({
           where: { membershipId: { in: ids }, clockOutAt: null, clockOutMissing: false },
-          select: { branchId: true, membershipId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true } } },
+          select: { branchId: true, membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true, breaks: { select: { startedAt: true, endedAt: true } } },
           orderBy: { clockInAt: 'desc' },
         }),
       ]);

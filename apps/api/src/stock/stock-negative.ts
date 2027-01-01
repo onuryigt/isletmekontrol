@@ -128,14 +128,18 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
     tx.stockCountLine.findMany({ where: { productId: { in: productIds }, count: { warehouseId: { in: warehouseIds }, archivedAt: null, status: { in: ['OPEN', 'SUBMITTED'] } } }, select: { productId: true, countId: true, count: { select: { warehouseId: true } } } }),
     // Teslim alma ekranından geçmeden, doğrudan giriş ya da faturayla stoğa giren mal (tedarikçisi belli olan).
     tx.$queryRaw<{ warehouse_id: string; product_id: string; supplier_id: string; quantity: number; created_at: Date }[]>(Prisma.sql`
-      SELECT m.warehouse_id::text, m.product_id::text, COALESCE(e.supplier_id, v.party_id)::text AS supplier_id, m.quantity::float8 AS quantity, m.created_at
+      SELECT m.warehouse_id::text, m.product_id::text, COALESCE(e.supplier_id, v.party_id)::text AS supplier_id, SUM(m.quantity)::float8 AS quantity, MIN(m.created_at) AS created_at
       FROM stock_movements m
       LEFT JOIN stock_entries e ON m.source_type = 'STOCK_ENTRY' AND e.id = m.source_id
       LEFT JOIN ledger_invoices v ON m.source_type = 'INVOICE' AND v.id = m.source_id
       WHERE (m.warehouse_id, m.product_id) IN (${pairs}) AND m.type IN ('PURCHASE', 'PURCHASE_REVERSAL')
         AND COALESCE(e.supplier_id, v.party_id) IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM purchase_receipts r WHERE r.stock_entry_id = m.source_id OR m.source_id = ANY(r.late_entry_ids))
-        AND m.created_at >= (SELECT MIN(o.created_at) FROM purchase_orders o JOIN purchase_order_lines l ON l.order_id = o.id WHERE o.warehouse_id = m.warehouse_id AND l.product_id = m.product_id AND o.status IN (${Prisma.join([...OPEN_ORDER])}))`),
+        AND m.created_at >= (SELECT MIN(o.created_at) FROM purchase_orders o JOIN purchase_order_lines l ON l.order_id = o.id WHERE o.warehouse_id = m.warehouse_id AND l.product_id = m.product_id AND o.status IN (${Prisma.join([...OPEN_ORDER])}))
+      -- Her giriş iptaliyle birlikte tek kayıttır; iade gelen malı geri almaz.
+      GROUP BY m.warehouse_id, m.product_id, 3, m.source_type, m.source_id
+      HAVING SUM(m.quantity) > 0
+      ORDER BY MIN(m.created_at), m.source_id`),
   ]);
   const suppliers = new Map((orderLines.length ? await tx.ledgerParty.findMany({ where: { id: { in: orderLines.map((l) => l.order.supplierId) } }, select: { id: true, name: true } }) : []).map((s) => [s.id, s.name]));
   const pastOf = new Map(history.map((h) => [`${h.warehouse_id}|${h.product_id}`, h]));
@@ -163,16 +167,19 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
       if (past?.since && (iso(l.order.orderDate) > past.since || (iso(l.order.orderDate) === past.since && l.order.createdAt > past.since_at!))) continue;
       orders.set(l.order.id, { order: l.order, quantity: (orders.get(l.order.id)?.quantity ?? ZERO).add(convertQuantity(left, from, unit)) });
     }
-    // Malı faturayla ya da doğrudan girişle stoğa girmiş sipariş "teslim alınmamış" sayılmaz; gelen miktar eskisinden başlayarak düşülür.
+    // Malı faturayla ya da doğrudan girişle stoğa girmiş sipariş "teslim alınmamış" sayılmaz. Her girişin kalanı ayrı
+    // izlenir: eski siparişin kullandığı giriş, yeni siparişten sonra gelenden bir daha düşülmez.
     const byDate = (x: { order: (typeof orderLines)[number]['order'] }, y: { order: (typeof orderLines)[number]['order'] }) =>
       (x.order.expectedDate ?? x.order.orderDate).getTime() - (y.order.expectedDate ?? y.order.orderDate).getTime() || x.order.number - y.order.number;
-    const used = new Map<string, number>();
+    const pool = direct.filter((d) => d.warehouse_id === r.warehouse.id && d.product_id === r.product.id).map((d) => ({ ...d }));
     const waiting = [...orders.values()].sort(byDate).flatMap(({ order, quantity }) => {
-      const taken = used.get(order.supplierId) ?? 0;
-      const came = direct.filter((d) => d.warehouse_id === r.warehouse.id && d.product_id === r.product.id && d.supplier_id === order.supplierId && d.created_at >= order.createdAt).reduce((s, d) => s + d.quantity, 0);
-      const cut = Math.min(Number(quantity), Math.max(0, came - taken));
-      used.set(order.supplierId, taken + cut);
-      const left = Number(quantity) - cut;
+      let left = Number(quantity);
+      for (const d of pool) {
+        if (d.supplier_id !== order.supplierId || d.created_at < order.createdAt) continue;
+        const cut = Math.min(left, d.quantity);
+        d.quantity -= cut;
+        left -= cut;
+      }
       return left > 0.00005 ? [{ order, quantity: Math.round(left * 10_000) / 10_000 }] : [];
     });
     const transfers = new Map<string, { transfer: (typeof transferLines)[number]['transfer']; quantity: Dec }>();
@@ -204,8 +211,8 @@ export async function negativeStock(tx: Tx, branches: readonly StockBranch[], wa
           .filter((o) => o.productId === r.product.id && o.warehouse.branchId === branch.id && o.warehouse.id !== r.warehouse.id)
           .sort((a, b) => b.quantity.cmp(a.quantity) || a.warehouse.id.localeCompare(b.warehouse.id))
           .map((o) => ({ id: o.warehouse.id, name: o.warehouse.name, quantity: Number(o.quantity) })),
-        // Mal bu depoya üretimle geliyorsa (ya da hiçbir yerde üretimi yazılmamışsa) üretim beklenir; merkezde yapılıp gönderilende beklenmez.
-        unproduced: made.has(r.product.id) && !usual && !past?.produced && (past?.in_day ? past.in_type === 'PRODUCTION_OUTPUT' : !past?.made_anywhere && !transfers.size),
+        // Açılış miktarı malın nereden geldiğini söylemez. Mal bu depoya üretimle geliyorsa (ya da hiçbir yerde üretimi yazılmamışsa) üretim beklenir; merkezde yapılıp gönderilende beklenmez.
+        unproduced: made.has(r.product.id) && !usual && !past?.produced && (past?.in_day && past.in_type !== 'OPENING' ? past.in_type === 'PRODUCTION_OUTPUT' : !past?.made_anywhere && !transfers.size),
         // Tane ile sayılan malda birim karışmaz: tek alınan bütün bir pasta tek porsiyonda bitebilir.
         recipe: top && usual && unit.family !== 'PIECE' ? { ...top, usualEntry: median(usual) } : null,
         neverIn: !past?.in_day,

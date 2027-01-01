@@ -200,17 +200,19 @@ export function shiftForRecord<S extends Pick<ShiftLite, 'membershipId' | 'start
   return mine[0] ?? null;
 }
 
-/** Kaydın bitmesi beklenen vardiya: biten vardiyanın hemen ardından kişi yerine yazıldıysa ya da ikinci vardiyası başladıysa sonuncusu. */
-export function lastShiftForRecord<S extends Pick<ShiftLite, 'membershipId' | 'startsAt' | 'endsAt'>>(
+/** Kaydın bitmesi beklenen vardiya: biten vardiyanın hemen ardından ikincisi başladıysa ya da kişi içerideyken başkasının yerine yazıldıysa sonuncusu. */
+export function lastShiftForRecord<S extends Pick<ShiftLite, 'membershipId' | 'startsAt' | 'endsAt'> & { coversShiftId?: string | null }>(
   shifts: S[],
   rec: { membershipId: string; clockInAt: Date; clockOutAt: Date | null },
   now: Date,
 ): S | null {
-  let last = shiftForRecord(shifts, rec) ?? shifts.find((s) => s.startsAt <= now && s.endsAt > now && cameToShift(s, rec)) ?? null;
+  const mine = shifts.filter((s) => s.membershipId === rec.membershipId).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const stayed = (s: S) => s.startsAt <= now && cameToShift(s, rec, now);
+  let last = shiftForRecord(mine, rec) ?? mine.find(stayed) ?? null;
   for (let next = last; next; ) {
     last = next;
     const { startsAt, endsAt } = next;
-    next = shifts.find((s) => s.membershipId === rec.membershipId && s.startsAt > startsAt && s.startsAt.getTime() <= endsAt.getTime() + 30 * MIN && s.endsAt > endsAt) ?? null;
+    next = mine.find((s) => s.startsAt > startsAt && s.endsAt > endsAt && (s.startsAt.getTime() <= endsAt.getTime() + 30 * MIN || (!!s.coversShiftId && stayed(s)))) ?? null;
   }
   return last;
 }

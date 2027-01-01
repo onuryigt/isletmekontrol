@@ -151,7 +151,7 @@ export class HrScoreService {
         tx.shift.findMany({ where: { membershipId: { in: memberIds }, branchId: { in: branchIds }, startsAt: { gte: start, lt: end } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } }),
         tx.attendanceRecord.findMany({
           where: { membershipId: { in: memberIds }, clockInAt: { gte: recordsFrom(start), lt: recordsUntil(end) } },
-          select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true },
+          select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true },
         }),
         tx.leaveRequest.findMany({
           where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: period.lastDay }, endDate: { gte: period.firstDay } },

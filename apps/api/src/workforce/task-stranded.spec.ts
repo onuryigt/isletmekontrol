@@ -24,9 +24,12 @@ describe('sahibi bugün olmayan görev', () => {
   });
   it('çıkışını unutan gelmiş sayılır; saatlik izinli izni bitene dek beklenir', () => {
     expect(why([shift('09:00', '17:00')], [], '16:00', '18:00', { known: [rec('08:55', '08:55')] })).toBeNull();
-    const hours = { from: at('08:00'), to: at('11:00') };
+    const hours = { from: at('08:00'), to: at('11:00'), until: '2026-12-15' };
     expect(why([shift('09:00', '17:00')], [], '10:30', '18:00', { hours })).toBeNull();
     expect(why([shift('09:00', '17:00')], [], '11:10', '18:00', { hours })).toBe('NO_SHOW');
+    // İzin vardiyanın tamamını kaplıyorsa gelmesi beklenmez.
+    expect(why([shift('09:00', '11:00')], [], '10:00', '18:00', { hours })).toBe('LEAVE');
+    expect(why([shift('09:00', '11:00'), shift('15:00', '20:00')], [], '10:00', '18:00', { hours })).toBeNull();
   });
   it('planı ya da giriş çıkışı kullanmayan işletmede tahmin yürütülmez', () => {
     expect(why([], [], '10:00', '18:00', { planned: false })).toBeNull();

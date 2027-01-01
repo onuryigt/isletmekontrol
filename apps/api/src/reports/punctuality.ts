@@ -37,6 +37,8 @@ export interface RecordIn {
   membershipId: string;
   clockInAt: Date;
   clockOutAt: Date | null;
+  /** Çıkışı unutulmuş, sistem kapatmış: `clockOutAt` gerçek çıkış değildir. */
+  clockOutMissing?: boolean;
   /** Kaydın molaları (29. aşama). Verilirse ücretsiz olanlar süreden düşülür. */
   breaks?: readonly BreakIn[];
 }
@@ -56,15 +58,22 @@ export interface ShiftResult {
  * aşamaz, yani akşamki çıkışını unutan kişi sabahki vardiyasına gelmiş sayılmaz.
  */
 const OPEN_CARRY_MS = 11 * 3_600_000;
+/** Önceki vardiyasından birkaç dakika geç çıkan, ardından başlayan vardiyaya gelmiş sayılmaz. */
+const OVERSTAY_MS = 15 * 60_000;
 
 /**
  * Kayıt bu vardiyaya gelindiğini gösteriyor mu: en çok 3 saat önce ya da vardiya sırasında girilmiş, veya
  * daha önce girilip vardiya başladığında hâlâ içeride (içerideki kişi başkasının yerine yazılınca böyle olur).
+ * İkincisi ancak vardiya başlayınca bilinir: sabah giren kişi akşamki vardiyasına şimdiden gelmiş değildir.
  */
-export const cameToShift = (s: Pick<ShiftIn, 'membershipId' | 'startsAt' | 'endsAt'>, r: Pick<RecordIn, 'membershipId' | 'clockInAt' | 'clockOutAt'>) =>
-  r.membershipId === s.membershipId &&
-  r.clockInAt < s.endsAt &&
-  (r.clockInAt.getTime() >= s.startsAt.getTime() - EARLY_WINDOW_MS || (r.clockOutAt?.getTime() ?? r.clockInAt.getTime() + OPEN_CARRY_MS) > s.startsAt.getTime());
+export function cameToShift(s: Pick<ShiftIn, 'membershipId' | 'startsAt' | 'endsAt'>, r: Pick<RecordIn, 'membershipId' | 'clockInAt' | 'clockOutAt' | 'clockOutMissing'>, now: Date): boolean {
+  if (r.membershipId !== s.membershipId || r.clockInAt >= s.endsAt) return false;
+  const start = s.startsAt.getTime();
+  const entered = r.clockInAt.getTime();
+  if (entered >= start - EARLY_WINDOW_MS) return true;
+  if (start > now.getTime()) return false;
+  return r.clockOutAt && !r.clockOutMissing ? r.clockOutAt.getTime() >= start + OVERSTAY_MS : entered + OPEN_CARRY_MS > start;
+}
 
 export function evaluateShift(
   shift: ShiftIn,
@@ -72,7 +81,7 @@ export function evaluateShift(
   opts: { graceMinutes: number; now: Date; onLeave: boolean },
 ): ShiftResult {
   const mine = records
-    .filter((r) => cameToShift(shift, r))
+    .filter((r) => cameToShift(shift, r, opts.now))
     .sort((a, b) => a.clockInAt.getTime() - b.clockInAt.getTime());
   const base = { shiftId: shift.id, lateMinutes: 0, earlyLeave: false, earlyLeaveMinutes: 0, firstClockIn: null, lastClockOut: null };
   if (mine.length === 0) {
@@ -84,8 +93,9 @@ export function evaluateShift(
   const first = mine[0].clockInAt;
   const lateMs = first.getTime() - shift.startsAt.getTime();
   const late = lateMs > grace;
-  const outs = mine.map((r) => r.clockOutAt).filter((d): d is Date => d !== null);
-  const stillOpen = mine.some((r) => r.clockOutAt === null);
+  const outs = mine.map((r) => (r.clockOutMissing ? null : r.clockOutAt)).filter((d): d is Date => d !== null);
+  // Çıkışı bilinmeyen kayıttan erken çıkış çıkarılmaz.
+  const stillOpen = mine.some((r) => r.clockOutAt === null || r.clockOutMissing);
   const lastOut = outs.length ? new Date(Math.max(...outs.map((d) => d.getTime()))) : null;
   const earlyMs = !stillOpen && lastOut ? shift.endsAt.getTime() - lastOut.getTime() : 0;
   const early = earlyMs > grace && shift.endsAt.getTime() <= opts.now.getTime();

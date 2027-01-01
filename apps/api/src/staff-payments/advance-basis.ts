@@ -35,37 +35,57 @@ export function previousMonthEnd(day: string): string {
   return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
 }
 
-/**
- * Haftalık ya da on beş günlük ödenen kişi: dönemi yazılmamış iki maaş ödemesi 6-8 ya da 13-15 gün arayla
- * ve birbirine yakın tutarda. Böyle kişide ödeme, yapıldığı ayın maaşıdır.
- */
-export function paidOften(payments: readonly AdvancePayment[]): boolean {
-  const mine = payments.filter((p) => p.category === 'SALARY' && !p.periodEnd).sort((a, b) => a.day.localeCompare(b.day));
-  return mine.some((a, i) =>
-    mine.slice(i + 1).some((b) => {
-      const gap = Math.round((Date.parse(b.day) - Date.parse(a.day)) / 86_400_000);
-      return ((gap >= 6 && gap <= 8) || (gap >= 13 && gap <= 15)) && Math.min(a.amount, b.amount) >= Math.max(a.amount, b.amount) * 0.75;
-    }),
-  );
+const gapDays = (a: AdvancePayment, b: AdvancePayment) => Math.round((Date.parse(b.day) - Date.parse(a.day)) / 86_400_000);
+const similar = (a: AdvancePayment, b: AdvancePayment) => Math.min(a.amount, b.amount) >= Math.max(a.amount, b.amount) * 0.75;
+const undatedSalaries = (payments: readonly AdvancePayment[]) => payments.filter((p) => p.category === 'SALARY' && !p.periodEnd).sort((a, b) => a.day.localeCompare(b.day));
+
+/** Haftalık ödenen kişi: dönemi yazılmamış en az üç maaş, yakın tutarda ve 6-8 gün arayla art arda. Böyle kişide ödeme yapıldığı ayındır. */
+export function paidWeekly(payments: readonly AdvancePayment[]): boolean {
+  const mine = undatedSalaries(payments);
+  const step = (i: number) => i > 0 && gapDays(mine[i - 1], mine[i]) >= 6 && gapDays(mine[i - 1], mine[i]) <= 8 && similar(mine[i - 1], mine[i]);
+  return mine.some((_, i) => step(i) && step(i - 1));
 }
 
-/** Ödemenin hangi ayın maaşı ya da avansı olduğu ("YYYY-AA"). `often`: ödeme yapıldığı ayındır. */
-export function wageMonth(p: AdvancePayment, often = false): string {
+/** Haftalık mı, on beş günlük mü, yoksa tek maaşın iki parçası mı olduğu bilinemeyen ödemeler: 6-8 ya da 13-15 gün arayla, yakın tutarda. */
+function unclear(payments: readonly AdvancePayment[]): Set<AdvancePayment> {
+  const mine = undatedSalaries(payments);
+  const out = new Set<AdvancePayment>();
+  mine.forEach((a, i) =>
+    mine.slice(i + 1).forEach((b) => {
+      const gap = gapDays(a, b);
+      if (((gap >= 6 && gap <= 8) || (gap >= 13 && gap <= 15)) && similar(a, b)) out.add(a).add(b);
+    }),
+  );
+  return out;
+}
+
+/** Ödemenin hangi ayın maaşı ya da avansı olduğu ("YYYY-AA"). `sameMonth`: dönemi yazılmamış maaş da ödendiği ayındır. */
+export function wageMonth(p: AdvancePayment, sameMonth = false): string {
   if (p.periodEnd) return p.periodEnd.slice(0, 7);
-  if (often || p.category === 'ADVANCE' || Number(p.day.slice(8)) >= LATE_DAY) return p.day.slice(0, 7);
+  if (sameMonth || p.category === 'ADVANCE' || Number(p.day.slice(8)) >= LATE_DAY) return p.day.slice(0, 7);
   return previousMonthEnd(p.day).slice(0, 7);
+}
+
+export interface Earned {
+  current: number;
+  /** Önceki ayda hak ettiği: o ay işe başlamamışsa 0, ücreti bilinmiyorsa `null`. */
+  previous: number | null;
+  /** Önceki ayın bir kısmında ücret kaydı yok: eksik hesaptan borç çıkarılmaz. */
+  previousPartial?: boolean;
 }
 
 /**
  * `previous`: önceki ayın maaşı yazılmamışsa o aydan kalan (avans hak edilenden fazlaysa eksi). Maaş yazıldıysa
  * ay kapanmıştır ve `null` döner; yalnız avansı hak ettiğini aşan ay, maaşı yazılsa da eksiyle taşınır.
- * `earned.previous` o ay hiç ücret kaydı yoksa `null`dır: o zaman önceki aya hiçbir şey yazılmaz.
+ * `undated`: ayı bilinemeyen maaş ödemesi. Hiçbir aya yazılmaz, önceki aydan kalan da eklenmez; ekran söyler.
  */
-export function advanceBasis(day: string, earned: { current: number; previous: number | null }, payments: AdvancePayment[]) {
-  // Önceki ay çalışmamış kişinin ay başındaki ödemesi de bu ayındır.
-  const often = !earned.previous || paidOften(payments);
+export function advanceBasis(day: string, earned: Earned, payments: AdvancePayment[]) {
+  const sameMonth = earned.previous === 0 || paidWeekly(payments);
+  const pairs = unclear(payments);
+  const loose = sameMonth ? [] : payments.filter((p) => WAGES.has(p.category) && !p.periodEnd && Number(p.day.slice(8)) < LATE_DAY && (earned.previous === null || pairs.has(p)));
+  const known = payments.filter((p) => !loose.includes(p));
   const month = (from: string, to: string, sum: number): MonthBasis & { salary: number } => {
-    const mine = payments.filter((p) => wageMonth(p, often) === from.slice(0, 7));
+    const mine = known.filter((p) => wageMonth(p, sameMonth) === from.slice(0, 7));
     const total = (f: (p: AdvancePayment) => boolean) => mine.filter(f).reduce((a, p) => a + p.amount, 0);
     return { from, to, earned: sum, advances: total((p) => p.category === 'ADVANCE'), paid: total((p) => WAGES.has(p.category)), salary: total((p) => p.category === 'SALARY') };
   };
@@ -74,6 +94,16 @@ export function advanceBasis(day: string, earned: { current: number; previous: n
   const current = month(monthStart(day), day, earned.current);
   const end = previousMonthEnd(day);
   const last = month(monthStart(end), end, earned.previous ?? 0);
-  const open = earned.previous !== null && left(last) !== 0 && (last.salary === 0 || last.advances > last.earned);
-  return { current: view(current), previous: open ? view(last) : null, available: Math.max(0, left(current) + (open ? left(last) : 0)) };
+  const debt = last.advances > last.earned && !earned.previousPartial;
+  const open = earned.previous !== null && left(last) !== 0 && (debt || (last.salary === 0 && !loose.length && left(last) > 0));
+  const rest = left(current) + (open ? left(last) : 0);
+  const sum = (list: AdvancePayment[]) => list.reduce((a, p) => a + p.amount, 0);
+  return {
+    current: view(current),
+    previous: open ? view(last) : null,
+    available: Math.max(0, rest),
+    /** Hak ettiğinden fazla aldığı. */
+    overdrawn: Math.max(0, -rest),
+    undated: sum(loose.filter((p) => p.day >= monthStart(day))) || sum(loose),
+  };
 }

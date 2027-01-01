@@ -26,6 +26,10 @@ export interface AdvanceBasisView {
   current: MonthBasis;
   previous: MonthBasis | null;
   available: number;
+  /** Hak ettiğinden fazla aldığı. Eski sunucu göndermez. */
+  overdrawn?: number;
+  /** Hangi aya ait olduğu bilinmeyen maaş ödemesi; hesaba katılmadı. Eski sunucu göndermez. */
+  undated?: number;
 }
 
 function Line({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
@@ -44,7 +48,7 @@ export function AdvanceBasis({ membershipId, day, exceptId, amount }: { membersh
   if (!d) return null;
   if (!d.priced && d.leftOn) return <Alert severity="info">{t('Kişi {gun} günü ayrılmış; bu ay için hak ettiği yok.', { gun: fmtDate(d.leftOn) })}</Alert>;
   if (!d.priced) return <Alert severity="info">{t('Kişinin ücret kaydı yok; bugüne kadar hak ettiği hesaplanamadı.')}</Alert>;
-  const over = amount - d.available;
+  const over = amount - d.available + (d.overdrawn ?? 0);
   const carried = d.previous ? d.previous.earned - d.previous.advances - d.previous.paid : 0;
   return (
     <Card variant="outlined" component="section" aria-label={t('Avans için kalan')} sx={{ p: 2 }}>
@@ -53,9 +57,11 @@ export function AdvanceBasis({ membershipId, day, exceptId, amount }: { membersh
         {d.current.advances > 0 && <Line label={t('Bu ay aldığı avans')} value={fmtMoney(-d.current.advances)} />}
         {d.current.paid > 0 && <Line label={t('Bu ay için ödenen maaş')} value={fmtMoney(-d.current.paid)} />}
         {carried !== 0 && <Line label={carried > 0 ? t('Geçen aydan kalan, maaş ödemesi yazılmamış') : t('Geçen ay hak ettiğinden fazla aldığı')} value={fmtMoney(carried)} />}
+        {!!d.overdrawn && <Line label={t('Hak ettiğinden fazla aldığı')} value={fmtMoney(-d.overdrawn)} />}
         <Line strong label={t('Avans için kalan')} value={fmtMoney(d.available)} />
       </Stack>
       {over > 0 && amount > 0 && <Alert severity="warning" sx={{ mt: 1.5 }}>{t('Bu avans, bugüne kadar hak ettiğinden {tutar} fazla.', { tutar: fmtMoney(over) })}</Alert>}
+      {!!d.undated && <Alert severity="info" sx={{ mt: 1.5 }}>{t('{tutar} maaş ödemesinin dönemi yazılmamış. Hangi aya ait olduğu bilinmediği için hesaba katılmadı; kayda dönemini yazın.', { tutar: fmtMoney(d.undated) })}</Alert>}
       <Stack sx={{ mt: 1 }}>
         <Typography variant="body2" color="text.secondary">{t('Tutarlar işverene maliyettir; kişinin eline geçecek net ücret daha azdır. Puantajdan tahmindir, bordro değildir.')}</Typography>
         {d.unpricedDays > 0 && <Typography variant="body2" color="text.secondary">{t('{n} gün için ücret kaydı yok; o günler sayılmadı.', { n: d.unpricedDays })}</Typography>}

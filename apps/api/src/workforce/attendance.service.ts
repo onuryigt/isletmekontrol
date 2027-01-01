@@ -718,7 +718,7 @@ export class AttendanceService {
         // Başka şubede yapılan giriş de sayılır.
         tx.attendanceRecord.findMany({
           where: { membershipId: { in: memberIds }, clockInAt: { gte: minStart, lt: maxEnd } },
-          select: { membershipId: true, clockInAt: true, clockOutAt: true },
+          select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true },
         }),
         tx.leaveRequest.findMany({
           where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: new Date(maxEnd.getTime() + DAY) }, endDate: { gte: new Date(minStart.getTime() - DAY) } },

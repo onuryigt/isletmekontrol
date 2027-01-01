@@ -246,7 +246,7 @@ export class ReportsService {
             // Kişi başka bir şubede giriş yapmış olabilir: bütün şubelerden bakılır.
             tx.attendanceRecord.findMany({
               where: { membershipId: { in: memberIds }, clockInAt: { gte: recordsFrom(start), lt: recordsUntil(end) } },
-              select: { membershipId: true, clockInAt: true, clockOutAt: true },
+              select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true },
             }),
             tx.leaveRequest.findMany({
               where: {

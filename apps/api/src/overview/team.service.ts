@@ -167,7 +167,7 @@ export class TeamService {
 
       // --- Giriş-çıkış kayıtları ---------------------------------------------
       const attIds = new Set((attBranches ?? []).map((b) => b.id));
-      let records: { id: string; membershipId: string; branchId: string; clockInAt: Date; clockOutAt: Date | null; openBreak: boolean; break: OpenBreak | null; personName: string; roleName: string }[] = [];
+      let records: { id: string; membershipId: string; branchId: string; clockInAt: Date; clockOutAt: Date | null; clockOutMissing: boolean; openBreak: boolean; break: OpenBreak | null; personName: string; roleName: string }[] = [];
       if (attBranches?.length) {
         const { start, end } = span(attBranches);
         const rows = await tx.attendanceRecord.findMany({
@@ -178,6 +178,7 @@ export class TeamService {
             branchId: true,
             clockInAt: true,
             clockOutAt: true,
+            clockOutMissing: true,
             // Tek anahtarlı ilişki: büyük hacimde de güvenli.
             breaks: { where: { endedAt: null }, select: { startedAt: true, limitMinutes: true }, orderBy: { startedAt: 'desc' } },
             membership: { select: { user: { select: { fullName: true } }, role: { select: { name: true } } } },
@@ -190,6 +191,7 @@ export class TeamService {
           branchId: r.branchId,
           clockInAt: r.clockInAt,
           clockOutAt: r.clockOutAt,
+          clockOutMissing: r.clockOutMissing,
           openBreak: r.breaks.length > 0,
           break: openBreakOf(r.breaks[0], now),
           personName: r.membership.user.fullName,
@@ -225,7 +227,7 @@ export class TeamService {
         if (!attBranches || !attIds.has(s.branchId)) {
           return { ...base, state: 'PLANNED' as TeamShiftState, lateMinutes: 0, earlyLeaveMinutes: 0, firstClockIn: null, lastClockOut: null, break: null };
         }
-        const mine = records.filter((r) => cameToShift(s, r));
+        const mine = records.filter((r) => cameToShift(s, r, now));
         mine.forEach((r) => usedRecords.add(r.id));
         const res = evaluateShift(s, mine, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: onLeave.has(s.membershipId) });
         const state = shiftState(s, res.outcome, mine, now);

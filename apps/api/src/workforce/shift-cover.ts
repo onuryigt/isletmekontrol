@@ -26,8 +26,8 @@ export async function assertUncovered(tx: Tx, s: Uncovered, now: Date) {
   if (s.endsAt <= now) throw closed('SHIFT_ENDED', 'Vardiya bitti; yerine kişi yazılamaz.');
   const cover = await tx.shift.findUnique({ where: { coversShiftId: s.id }, select: { membership: { select: { user: { select: { fullName: true } } } } } });
   if (cover) throw closed('SHIFT_COVERED', tmsg('Bu vardiyanın yerine {kisi} yazılmış.', { kisi: cover.membership.user.fullName }));
-  const records = await tx.attendanceRecord.findMany({ where: { membershipId: s.membershipId, clockInAt: { gte: recordsFrom(s.startsAt), lt: s.endsAt } }, select: { membershipId: true, clockInAt: true, clockOutAt: true } });
-  if (records.some((r) => cameToShift(s, r))) throw closed('SHIFT_ATTENDED', 'Kişi bu arada giriş yaptı.');
+  const records = await tx.attendanceRecord.findMany({ where: { membershipId: s.membershipId, clockInAt: { gte: recordsFrom(s.startsAt), lt: s.endsAt } }, select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true } });
+  if (records.some((r) => cameToShift(s, r, now))) throw closed('SHIFT_ATTENDED', 'Kişi bu arada giriş yaptı.');
 }
 
 /** Yerine yazılan vardiyadan listelere geçen bilgi. */

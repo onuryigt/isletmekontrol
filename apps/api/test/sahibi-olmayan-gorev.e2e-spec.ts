@@ -79,6 +79,22 @@ describe('sahibi bugün olmayan görevler', () => {
     expect((await k.api(mudur).patch(`/tasks/${item.id}`).send(body).expect(409)).body.code).toBe('TASK_MOVED');
   });
 
+  it('gece yarısından sonra: dün izinli olan gelmemiş sayılmaz; yeni çıkan kapanışçının bu akşamki işi sahipsiz değildir', async () => {
+    const gece = zoneAt(1);
+    await k.db.query('UPDATE branches SET timezone = $2 WHERE account_id = $1', [k.A.accountId, gece.name]);
+    const [dunIzinli, kapanisci] = [await kisi('Dün İzinli'), await kisi('Kapanışçı')];
+    await k.db.query('UPDATE memberships SET shift_enabled = false WHERE id = $1', [kapanisci.membershipId]);
+    await k.db.query(`INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, status, updated_at) VALUES (gen_random_uuid(), $1, $2, 'ANNUAL', $3, $3, 'APPROVED', now())`, [k.A.accountId, dunIzinli.membershipId, gece.day(1)]);
+    await shift(dunIzinli, h(-3), h(4));
+    await record(kapanisci, h(-8), h(-0.5));
+    await gorev(dunIzinli, 'Gece izinli', h(1));
+    await gorev(kapanisci, 'Gece bu gecenin', h(1));
+    await gorev(kapanisci, 'Gece akşamın', h(18));
+    const mine = (await list()).filter((i) => i.title.startsWith('Gece '));
+    expect(mine.map((i) => [i.title, i.reason.kind, i.reason.until ?? null]).sort()).toEqual([['Gece bu gecenin', 'OUT', null], ['Gece izinli', 'LEAVE', gece.day(1)]]);
+    await k.db.query('UPDATE branches SET timezone = $2 WHERE account_id = $1', [k.A.accountId, zone]);
+  });
+
   it('öteki şubenin müdürü ve öteki hesap satır görmez; personel giremez', async () => {
     const uzak = await k.davet('Şube Müdürü', 'Kadıköy Müdür', [{ branchId: k.sube2 }]);
     expect(await list(uzak)).toEqual([]);
