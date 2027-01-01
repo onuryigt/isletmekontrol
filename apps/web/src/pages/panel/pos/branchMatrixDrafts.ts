@@ -64,7 +64,7 @@ export interface ListChange {
 }
 
 /** Şubenin tamamında geçen liste. */
-export const branchListOf = (data: BranchMatrix | undefined, branchId: string) => data?.lists?.find((l) => l.branchIds.includes(branchId))?.id;
+export const branchListOf = (data: BranchMatrix | undefined, branchId: string) => data?.lists?.find((l) => !l.currency && l.branchIds.includes(branchId))?.id;
 
 /** Ürünün listedeki fiyatı: listenin geçtiği bölümden ya da şubeden okunur. */
 export function seenListPrice(data: BranchMatrix, item: MatrixItem, listId: string): number | null {

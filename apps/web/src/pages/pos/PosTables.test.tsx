@@ -828,7 +828,7 @@ it.each([
     'GET /pos/menu/terminal': {
       ...pkg,
       areaPrices: [{ name: 'Salon', areaIds: ['a1'], prices: [{ target: 'item:' + ITEM_CAY, price: 2100 }] },
-        { name: 'Bahçe', areaIds: ['a2'], prices: [{ target: 'item:' + ITEM_CAY, price: 2500 }] }],
+        { name: 'Bahçe', areaIds: ['a2'], currency: 'EUR', prices: [{ target: 'item:' + ITEM_CAY, price: 2500, foreign: 50 }] }],
       typePrices: [{ name: 'Özel', orderTypes: ['Misafir'], prices: [{ target: 'item:' + ITEM_CAY, price: 1700 }] }],
     },
     'POST /pos/tickets': { ticket, duplicate: false },
@@ -848,7 +848,7 @@ it.each([
   live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-9', version: 2 });
   await screen.findByRole('heading', { name: 'B1 · #41' });
   expect(screen.getByRole('button', { name: /^Çay, ₺/ })).toHaveAccessibleName(
-    new RegExp('^Çay, ₺' + (typeName ? '17,00' : '25,00')),
+    new RegExp('^Çay, ₺' + (typeName ? '17,00(?!, €)' : '25,00, €0,50')),
   );
   expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
   // Plan yenilenmeden yeni bir bölümde şube fiyatı önerilmemeli.

@@ -114,7 +114,7 @@ function Editor({ businessId, name, close }: { businessId: string; name: string;
     <DialogTitle id={title}>{t('Döviz kurları')} · {name}</DialogTitle>
     <DialogContent dividers>
       {query.isPending ? <Loading /> : query.isError ? <ErrorAlert error={query.error} /> : save.isError ?
-        <Alert severity="warning">{save.error instanceof ApiError && save.error.status === 409
+        <Alert severity="warning">{save.error instanceof ApiError && save.error.code === 'POS_CURRENCY_IN_PRICE_LIST' ? save.error.message : save.error instanceof ApiError && save.error.status === 409
           ? t('Kurlar başka bir ekranda değişti. Güncel listeyi açıp değişiklikleri yeniden kontrol edin.')
           : t('Kayıt doğrulanamadı. Güncel kurları kontrol edin.')}</Alert>
         : data && <Stack spacing={2}>

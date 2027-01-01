@@ -1,4 +1,4 @@
-import type { CenterRules, SalePackage } from '../../lib/pos';
+import type { CenterRules, SaleItem, SalePackage } from '../../lib/pos';
 import type { FloorView, PosSettingsValues } from '../../lib/posFloor';
 
 // Çarpan en çok üç ondalık. Yarım kuruşu yukarı yuvarlarken kayan nokta hatası olmasın.
@@ -70,14 +70,20 @@ export function ticketPrices(menu: SalePackage, areaId?: string, typeName?: stri
 
   // Her hedef ayrı değerlendirilir. Türün listesinde olmayan üründe bölüm fiyatı kalır.
   const prices = new Map<string, number>();
+  const written = new Map<string, SaleItem['foreign']>();
   for (const list of [area, type]) {
-    for (const { target, price } of list?.prices ?? []) prices.set(target, price);
+    for (const { target, price, foreign } of list?.prices ?? []) {
+      prices.set(target, price);
+      written.set(target, list?.currency && foreign !== undefined ? { code: list.currency, amount: foreign } : undefined);
+    }
   }
   const portions = new Map(pkg.optionGroups.filter(g => g.kind === 'PORTION').map(g => [g.id, g]));
   return {
     ...pkg,
     items: pkg.items.map(item => {
-      const price = prices.get('item:' + item.id) ?? item.price;
+      const target = 'item:' + item.id;
+      const price = prices.get(target) ?? item.price;
+      const foreign = written.has(target) ? written.get(target) : item.foreign;
       // Aynı grubu paylaşan iki ürünün bölüm fiyatı farklı olabilir.
       // Paketin hazır farkından yalnız sabit eki ayır, çarpanı yeni fiyata uygula.
       let portionDeltas: Record<string, number> | undefined;
@@ -90,8 +96,8 @@ export function ticketPrices(menu: SalePackage, areaId?: string, typeName?: stri
           portionDeltas[option.id] = portionDelta(price, option.multiplier) + extra;
         }
       }
-      if (portionDeltas) return { ...item, price, portionDeltas };
-      return price === item.price ? item : { ...item, price };
+      if (portionDeltas) return { ...item, price, foreign, portionDeltas };
+      return price === item.price && foreign === item.foreign ? item : { ...item, price, foreign };
     }),
     optionGroups: pkg.optionGroups.map(group => ({
       ...group,

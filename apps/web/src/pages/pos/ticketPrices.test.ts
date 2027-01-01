@@ -1,6 +1,6 @@
 import { hubRemaining } from './offline/hub/paymentBalance';
 import type { Ticket } from '../../lib/pos';
-import { applyOptimistic, type PendingOp } from './ticketModel';
+import { applyOptimistic, movedTicket, type PendingOp } from './ticketModel';
 import { fromHubTicket, hubView } from './offline/hub/adapt';
 import type { OutboxEntry } from './offline/outbox';
 
@@ -274,4 +274,11 @@ it('gelir merkezinin KDV oranı bölüme, bölümde yoksa cihaza göre geçer; t
   const view = applyOptimistic({ id: 't', tableId: 'm1', orderType: 'DINE_IN', status: 'OPEN', lines: [], total: 0, remaining: 0 } as unknown as Ticket, [add],
     new Map(taxed.items.map(i => [i.id, i])), new Map(), null, { menu: taxed, locate: () => ({ areaId: 'a', areaName: 'Bahçe', tableName: 'B1' }) });
   expect(view?.lines[0].taxRateBp).toBe(2000);
+});
+
+it('kesintide taşınan adisyon eski merkezin kuralını yanında götürmez', () => {
+  const base = { id: 't', tableId: 'eski', centerRules: { orderTypeRequired: true } } as unknown as Ticket;
+  const moved = movedTicket(base, { type: 'MOVE_TABLE', tableId: 'yeni', fromTableId: 'eski' });
+  expect(moved.tableId).toBe('yeni');
+  expect(moved.centerRules).toBeUndefined();
 });

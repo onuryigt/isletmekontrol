@@ -56,6 +56,8 @@ export interface MatrixArea {
   name: string;
   branchId: string;
   listId: string;
+  /** Dövizle yazılan liste; bu tabloda salt okunur. */
+  currency?: string;
   revenueCenter: { id: string; name: string } | null;
 }
 export interface BranchMatrix {
@@ -63,7 +65,7 @@ export interface BranchMatrix {
   items: MatrixItem[];
   /** Kendi fiyat listesi olan bölümler; alan yoksa sunucu eskidir, tablo salt okunurdur. */
   areas?: MatrixArea[];
-  lists?: { id: string; name: string; branchIds: string[] }[];
+  lists?: { id: string; name: string; currency?: string; branchIds: string[] }[];
 }
 
 /** Bu sapmanın üstü vurgulanır (on binde; 1000 = %10). */

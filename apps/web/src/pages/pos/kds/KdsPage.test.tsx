@@ -298,3 +298,19 @@ it('mutfak ekranı açık dillerden seçilen dilde görünür; sunucunun kısa s
     expect(get.mock.calls.length).toBe(calls);
   } finally { localStorage.removeItem('ik.pos.language'); }
 });
+
+it('internetsiz yeniden açılan mutfak ekranı seçili dilde kalır', async () => {
+  localStorage.setItem('ik.pos.language', 'de');
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  const get = vi.spyOn(device, 'get').mockResolvedValue({ languages: ['tr', 'de'], bell: true, screens: [], stations: [], cursor: 1, counters: { active: 0, done: 0 }, heldCourses: [], notifications: [], orders: [] });
+  try {
+    const first = render(<KdsPage />);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Küche'));
+    first.unmount();
+    get.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<KdsPage />);
+    await act(async () => {});
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Küche');
+  } finally { localStorage.removeItem('ik.pos.language'); localStorage.removeItem('ik.kds.diller'); }
+});

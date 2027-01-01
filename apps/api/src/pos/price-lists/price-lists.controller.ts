@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
-import { CreatePriceListDto, FillPriceListDto, ListPricesDto, PriceListLinksDto, PriceListNameDto, PriceListQueryDto } from './price-lists.dto';
+import { CreatePriceListDto, FillPriceListDto, ListPricesDto, PriceListCurrencyDto, PriceListLinksDto, PriceListNameDto, PriceListQueryDto } from './price-lists.dto';
 import { PriceListsService } from './price-lists.service';
 
 const Id = () => Param('id', new ParseUUIDPipe());
@@ -24,7 +24,10 @@ export class PriceListsController {
   rename(@CurrentAccess() a: Access, @Id() id: string, @Body() dto: PriceListNameDto) { return this.service.rename(a, id, dto.name); }
 
   @Put(':id/prices') @RequirePermission('POS_MANAGE')
-  prices(@CurrentAccess() a: Access, @Id() id: string, @Body() dto: ListPricesDto) { return this.service.setPrices(a, id, dto.prices); }
+  prices(@CurrentAccess() a: Access, @Id() id: string, @Body() dto: ListPricesDto) { return this.service.setPrices(a, id, dto); }
+
+  @Put(':id/currency') @RequirePermission('POS_MANAGE')
+  currency(@CurrentAccess() a: Access, @Id() id: string, @Body() dto: PriceListCurrencyDto) { return this.service.setCurrency(a, id, dto); }
 
   @Post(':id/fill') @HttpCode(200) @RequirePermission('POS_MANAGE')
   fill(@CurrentAccess() a: Access, @Id() id: string, @Body() dto: FillPriceListDto) { return this.service.fill(a, id, dto); }

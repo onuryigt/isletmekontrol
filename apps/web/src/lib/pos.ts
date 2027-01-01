@@ -626,6 +626,8 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  /** Dövizli fiyat listesinde yazılan fiyat; yalnız gösterilir. */
+  foreign?: { code: string; amount: number };
   /** Yanında önerilen ürünler, sırasıyla; yoksa öneri yok. */
   suggestedItemIds?: string[];
   /** Yalnız kasa görünümünde. Stok durumunu ve menü içeriğini değiştirmez. */
@@ -740,7 +742,9 @@ export interface SaleSlot {
 
 interface PriceList {
   name: string;
-  prices: { target: string; price: number }[];
+  /** Dövizle yazılan liste; `foreign` yazılan döviz fiyatıdır, satış `price` ile yapılır. */
+  currency?: string;
+  prices: { target: string; price: number; foreign?: number }[];
 }
 
 /** Gelir merkezinde değiştirilebilen kasa ayarları. */
