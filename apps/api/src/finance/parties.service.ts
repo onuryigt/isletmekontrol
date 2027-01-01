@@ -257,8 +257,12 @@ export class PartiesService {
         : [];
       const planned = new Map<string, number>();
       for (const p of loose) {
+        // Plandan sonraki faturaya eşlenen para planı azaltmaz.
+        const elsewhere = sales
+          .filter((s) => s.partyId === p.partyId && s.documentDate > p.countFrom)
+          .reduce((a, s) => a + s.allocations.reduce((b, x) => b + (x.payment.documentDate >= p.countFrom ? x.amount : 0), 0), 0);
         const got = paid.filter((x) => x.partyId === p.partyId && x.documentDate >= p.countFrom).reduce((a, x) => a - balanceEffect({ kind: 'COLLECTION', isReturn: x.isReturn, grandTotal: x.grandTotal, settlementDiscount: x.settlementDiscount }), 0);
-        planned.set(p.partyId, (planned.get(p.partyId) ?? 0) + Math.max(0, p.totalAmount - got));
+        planned.set(p.partyId, (planned.get(p.partyId) ?? 0) + Math.max(0, p.totalAmount - Math.max(0, got - elsewhere)));
       }
       const byParty = new Map<string, SaleInvoice[]>();
       for (const s of sales) {

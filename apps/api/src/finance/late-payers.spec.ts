@@ -73,6 +73,26 @@ describe('bu kez geç kalan müşteri', () => {
     expect(r.usualDays).toBeGreaterThanOrEqual(30);
   });
 
+  it('ayda bir ödeyen firma arada peşin de alırsa peşin alışlar alışkanlığı sıfıra indirmez', () => {
+    const payday = (day: string) => `${day.slice(5, 7) === '12' ? Number(day.slice(0, 4)) + 1 : day.slice(0, 4)}-${String((Number(day.slice(5, 7)) % 12) + 1).padStart(2, '0')}-05`;
+    const wrong = (cashEvery: number) => {
+      const all = Array.from({ length: 78 }, (_, i) => plusDays('2025-06-02', i * 7)).map((day) => ({ day, paid: payday(day) }));
+      for (let d = 3; d < 540; d += cashEvery) all.push({ day: plusDays('2025-06-02', d), paid: plusDays('2025-06-02', d) });
+      return Array.from({ length: 365 }, (_, i) => plusDays('2025-11-01', i)).filter((today) => {
+        const list = all.filter((x) => x.day <= today).map((x, i): SaleInvoice => ({ id: `p${i}`, documentNo: `P-${String(i).padStart(3, '0')}`, day: x.day, dueDate: null, total: 1000, excused: null, payments: x.paid <= today ? [{ day: x.paid, amount: 1000 }] : [] }));
+        return latePayer(list, list.filter((x) => !x.payments.length).length * 1000, today);
+      }).length;
+    };
+    expect([7, 15].map(wrong)).toEqual([0, 0]);
+  });
+
+  it('veresiyesi üç ödemeden az olan peşinci firmada en uzun bekleyiş sınırdır', () => {
+    const cash = [300, 280, 260, 240, 220].map((b) => inv(b, 0));
+    expect(latePayer([...cash, inv(200, 30), inv(25, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...cash, inv(200, 30), inv(31, null)], 1000, TODAY)).not.toBeNull();
+    expect(latePayer([...cash, inv(8, null)], 1000, TODAY)).not.toBeNull();
+  });
+
   it('hepsi bir iki günde ödenmişse alışkanlık bilinmez', () => {
     expect(latePayer([inv(200, 50), inv(190, 40), inv(180, 30), inv(170, 20), inv(90, null)], 1000, TODAY)).toBeNull();
   });

@@ -39,7 +39,9 @@ describe('yıllık fazla mesai sınırı', () => {
     expect(run({ clocked, leave: new Set(['2026-03-04']) }).minutes).toBe(5 * H);
     expect(run({ clocked, holidays: new Map([['2026-03-04', 'Bayram']]) }).minutes).toBe(5 * H);
     expect(run({ clocked: new Map([...clocked, ['2026-03-04', 0]]) }).minutes).toBe(5 * H);
-    expect(run({ clocked, weeklyOffMarks: new Set(['2026-03-08']) }).minutes).toBe(5 * H);
+    expect(run({ clocked, weeklyOffMarks: new Set(['2026-03-08']) }).minutes).toBe(15 * H);
+    // Planda çarşamba tatil yazılıysa ve çarşamba dinlendiyse işaret olduğu gibi kalır.
+    expect(run({ clocked, weeklyOffMarks: new Set(['2026-03-04']) }).minutes).toBe(15 * H);
   });
 
   it('elle eklenen onaylı süre aynı haftanın giriş çıkışıyla toplanmaz, büyük olan sayılır', () => {
