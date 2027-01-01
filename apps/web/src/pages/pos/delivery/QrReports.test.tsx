@@ -101,3 +101,18 @@ it('tarih silindikten sonra geç gelen rapor eski yorumu ve indirmeyi geri açma
   expect(screen.queryByText('Harika')).toBeNull();
   expect(screen.queryByText('CSV indir')).toBeNull();
 });
+
+it('çok bakılıp az satılan ürün eksikleriyle yazar ve ürün sayfasına götürür; eski sunucuda bölüm yoktur', async () => {
+  const looked = [{ itemId: 'u1', name: 'Levrek', views: 80, sold: 6, usual: 40, reasons: ['PHOTO', 'PRICE'], price: 45000, categoryPrice: 20000 }, { itemId: 'u2', name: 'Köfte', views: 40, sold: 5, usual: 20, reasons: [] }];
+  const api = { get: vi.fn().mockResolvedValue({ ...report, looked }), post: vi.fn() };
+  const view = render(<MemoryRouter><Reports api={api} search="?isletme=b1" /></MemoryRouter>);
+  const box = await screen.findByRole('region', { name: 'Çok bakılıp az satılanlar' });
+  expect(box).toHaveTextContent('80 misafir baktı, 6 satıldı; bu ilgiyle olağanı 40.Fotoğrafı yok. Fiyatı ₺450,00; kategorisinde olağan fiyat ₺200,00.');
+  expect(screen.getByRole('link', { name: 'Levrek' })).toHaveAttribute('href', '/panel/satis-ekrani/katalog/urun/u1?isletme=b1');
+  expect(box).not.toHaveTextContent('Açıklaması yok');
+  view.unmount();
+  api.get.mockResolvedValue(report);
+  render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
+  await screen.findByText('Ürün ilgisi');
+  expect(screen.queryByText('Çok bakılıp az satılanlar')).toBeNull();
+});

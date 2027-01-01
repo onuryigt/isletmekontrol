@@ -12,16 +12,18 @@ import type { Lang } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { imageUrlOf } from '../catalog-extras';
+import { effectivePrice } from '../catalog.service';
 import { tillExpired } from '../drawer/session-day';
 import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { callReceivers, receivesCalls } from '../call-receivers';
-import { CONTENT_CHANNELS } from '../qr/channel-content';
+import { CONTENT_CHANNELS, contentOf } from '../qr/channel-content';
 import { PRICE_SOURCES } from '../qr/price-source';
 import { storedCart } from '../qr/cart';
 import { shownShares } from '../qr/call-shares';
 import { seenView } from '../qr/feedback-seen';
+import { lookedNotSold } from '../qr/looked-not-sold';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { busyNow } from './busy';
@@ -414,6 +416,33 @@ export function reportMenu(raw: unknown): string | undefined {
   return String(raw).toLowerCase();
 }
 
+/** Bakılan ürünlerin şubedeki bütün satışıyla karşılaştırması; gizli ve satışta olmayan ürün girmez. */
+async function lookedItems(tx: Tx, s: BranchScope, range: { fromAt: Date; until: Date }, products: { itemId: string; views: number }[]) {
+  if (!products.length) return null;
+  const { qr } = await settings(tx, s);
+  const metaOf = new Map(qr.products.map(p => [p.itemId, p]));
+  const rows = (await tx.posMenuItem.findMany({
+    where: { businessId: s.businessId, active: true, archivedAt: null },
+    select: { id: true, name: true, menuCategoryId: true, price: true, active: true, archivedAt: true, openPrice: true, imageKey: true, description: true, prices: { where: { branchId: s.branchId }, select: { price: true, available: true } } },
+  })).map(row => ({ ...row, now: effectivePrice(row, row.prices[0]) })).filter(row => row.now.available);
+  // Tartılı ürünün kilosu adet değildir; her satırı bir satış sayılır.
+  const sales = await tx.$queryRaw<{ id: string; n: number }[]>`
+    SELECT l.menu_item_id AS id, sum(CASE WHEN m.sale_unit = 'KG' THEN 1 ELSE greatest(l.quantity - l.refunded_quantity, 0) END)::float8 AS n
+    FROM pos_ticket_lines l JOIN pos_tickets t ON t.id = l.ticket_id JOIN pos_menu_items m ON m.id = l.menu_item_id
+    WHERE t.branch_id = ${s.branchId}::uuid AND t.status = 'PAID' AND t.closed_at >= ${range.fromAt} AND t.closed_at < ${range.until}
+      AND l.menu_item_id = ANY(${products.map(p => p.itemId)}::uuid[]) AND l.removed_at IS NULL
+    GROUP BY l.menu_item_id`;
+  const sold = new Map(sales.map(x => [x.id, x.n])), views = new Map(products.map(p => [p.itemId, p.views]));
+  return lookedNotSold(rows.flatMap(row => {
+    const meta = metaOf.get(row.id), seen = views.get(row.id);
+    if (!seen || meta?.hidden) return [];
+    return [{
+      itemId: row.id, name: row.name, categoryId: row.menuCategoryId, views: seen, sold: Math.round(sold.get(row.id) ?? 0), price: row.openPrice ? null : row.now.price,
+      photo: !!(contentOf(meta, 'QR').imageUrl || meta?.wideImageUrl || row.imageKey), text: !!(meta?.description?.trim() || row.description?.trim()),
+    }];
+  }), rows.filter(row => !row.openPrice).map(row => ({ itemId: row.id, categoryId: row.menuCategoryId, price: row.now.price })));
+}
+
 /**
  * QR menü raporu. `items` verilirse tıklama, ürün, kategori ve saat sayıları yalnız
  * o ürünleri sayar; menü açılışı, doluluk ve görüşler ürüne bağlı olmadığından değişmez.
@@ -516,5 +545,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
     products: productRows,
+    // Satış hangi menüden geldiğini bilmez ve olağan oran bütün ürünlerle bulunur: süzgeçte hesaplanmaz.
+    looked: items.length || menu ? null : await lookedItems(tx, s, range, productRows),
   };
 }

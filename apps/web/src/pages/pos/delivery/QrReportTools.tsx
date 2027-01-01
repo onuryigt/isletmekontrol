@@ -1,5 +1,7 @@
 import { Autocomplete, TextField } from '@mui/material';
+import { Link } from 'react-router-dom';
 import { t as translate } from '../../../i18n';
+import { fmtMoney } from '../../../lib/format';
 import type { QrReport } from './types';
 
 const MAX_ITEMS = 100;
@@ -34,5 +36,23 @@ export function TopProducts({ products }: { products: QrReport['products'] }) {
       <span className="row spread"><bdi>{p.name}</bdi><strong>{p.clicks}</strong></span>
       <progress value={p.clicks} max={rows[0].clicks} aria-hidden="true" />
     </li>)}</ol>
+  </section>;
+}
+
+/** Bakışı satışa dönmeyen ürünler ve düzeltilebilecek eksikleri; satırdan ürüne gidilir. */
+export function LookedNotSold({ rows, search }: { rows: NonNullable<QrReport['looked']>; search: string }) {
+  if (!rows.length) return null;
+  const title = translate('Çok bakılıp az satılanlar');
+  return <section className="card stack" aria-label={title}><h2>{title}</h2>
+    <small>{translate('Garsona söylenenler dahil bütün satışla karşılaştırılır. Ölçü, menünüzün olağan satışıdır.')}</small>
+    {rows.map(r => <div key={r.itemId} className="rule">
+      <Link className="link" to={'/panel/satis-ekrani/katalog/urun/' + r.itemId + search}><bdi>{r.name}</bdi></Link>
+      <p>{translate('{views} misafir baktı, {sold} satıldı; bu ilgiyle olağanı {usual}.', { views: r.views, sold: r.sold, usual: r.usual })}</p>
+      {!!r.reasons.length && <p>{[
+        r.reasons.includes('PHOTO') && translate('Fotoğrafı yok.'),
+        r.reasons.includes('DESCRIPTION') && translate('Açıklaması yok.'),
+        r.reasons.includes('PRICE') && r.price != null && r.categoryPrice != null && translate('Fiyatı {price}; kategorisinde olağan fiyat {usual}.', { price: fmtMoney(r.price), usual: fmtMoney(r.categoryPrice) }),
+      ].filter(Boolean).join(' ')}</p>}
+    </div>)}
   </section>;
 }
