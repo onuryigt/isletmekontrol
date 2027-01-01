@@ -43,7 +43,16 @@ export const JOB_DAYS = 30;
 const KNOWN_DAYS = 20;
 
 const PAPER: ExpenseSourceKey[] = ['INVOICE', 'RECURRING'];
-const fold = (s: string | null) => (s ?? '').toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, '');
+/** Aynı adlar çok kez karşılaştırılır; yalnız bir hesap boyunca tutulur (`doubleExpenses` başında boşalır). */
+const folded = new Map<string, string>();
+function fold(s: string | null): string {
+  if (!s) return '';
+  let f = folded.get(s);
+  if (f === undefined) {
+    folded.set(s, (f = s.toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, '')));
+  }
+  return f;
+}
 
 /** Elle yazılan ad kısadır: "Metro", "METRO GROSMARKET A.Ş.". Biri boşsa bilinmez. */
 function sameName(a: string | null, b: string | null): boolean | null {
@@ -137,6 +146,7 @@ function regular(a: ExpenseFact, b: ExpenseFact, all: ExpenseFact[]): boolean {
  * `list` tutarı yinelenen giderler, `jobs` işin sıklığına bakılacak öteki giderler de dahil hepsi.
  */
 export function doubleExpenses(list: ExpenseFact[], from: string, jobs: ExpenseFact[] = list): [ExpenseFact, ExpenseFact][] {
+  folded.clear();
   const byJob = new Map<string, ExpenseFact[]>();
   for (const e of jobs) byJob.get(jobKey(e))?.push(e) ?? byJob.set(jobKey(e), [e]);
   const byAmount = new Map<number, ExpenseFact[]>();
