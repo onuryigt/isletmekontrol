@@ -3199,6 +3199,7 @@ const dict: Dictionary = {
   'Şubenin satışlarını gören herkes': 'كل من يرى مبيعات الفرع',
   'Şubenin uygulama menüsü': 'قائمة الفرع في التطبيق',
   'Şubenizde değişen fiyatlar, menüye eklenen ya da satıştan kalkan ürünler, şubelerin önerdiği ürünler ve sonuçları.': 'الأسعار التي تتغير في فرعك، والمنتجات المضافة إلى القائمة أو الموقوفة عن البيع، والمنتجات التي تقترحها الفروع ونتائجها.',
+  'Şubeye genelde {n} günde bir sevk geliyor.': 'يصل إلى الفرع عادةً شحنة كل {n} أيام.',
   'Şubeye kesilen fark belgesi': 'مستند الفرق الصادر للفرع',
   'Şubeye özel istasyonlar': 'محطات خاصة بالفرع',
   'Şubeye özel kural, bu şube için genel kuralın tamamının yerine geçer.': 'قاعدة الفرع تحل كليًا محل القاعدة العامة لهذا الفرع.',

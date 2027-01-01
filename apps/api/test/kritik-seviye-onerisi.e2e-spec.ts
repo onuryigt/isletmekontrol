@@ -90,10 +90,10 @@ describe('kullanıma göre kritik seviye', () => {
     expect(await k.izler('stock.branch_levels_set')).toHaveLength(3);
   });
 
-  it('merkezden gelen mal tedarikçinin süresiyle ölçülmez: talepten teslime geçen gün, talep yoksa sevk aralığı', async () => {
+  it('merkezden gelen mal tedarikçinin süresiyle ölçülmez: talepten teslime geçen gün, talep yoksa şubeye gelen sevklerin aralığı', async () => {
     const depo2 = (await k.api(k.A).get('/stock/warehouses').expect(200)).body.items.find((w: any) => w.branchId === k.sube2).id;
     const peynir = async () => { const d = await advice(k.A, `&branchId=${k.sube2}`); return d.items.find((i: any) => i.name === 'Peynir'); };
-    const send = async (n: number) => (await k.api(k.A).post('/stock/transfers').send({ sourceWarehouseId: depo, targetWarehouseId: depo2, transferDate: ago(n), receiveNow: true, lines: [{ productId: p.Peynir, unitId: kg, quantity: 20 }] }).expect(201)).body.id as string;
+    const send = async (n: number, name = 'Peynir') => (await k.api(k.A).post('/stock/transfers').send({ sourceWarehouseId: depo, targetWarehouseId: depo2, transferDate: ago(n), receiveNow: true, lines: [{ productId: p[name], unitId: kg, quantity: name === 'Peynir' ? 20 : 1 }] }).expect(201)).body.id as string;
     const sent = [await send(28), await send(21)];
     for (let n = 1; n <= 27; n += 1) await k.api(k.A).post('/stock/wastes').send({ warehouseId: depo2, wasteDate: ago(n), force: true, lines: [{ productId: p.Peynir, quantity: 2, unitId: kg, reasonId: skt }] }).expect(201);
     await k.db.query(`UPDATE stock_movements SET type = 'SALE' WHERE branch_id = $1 AND type = 'WASTE'`, [k.sube2]);
@@ -101,12 +101,20 @@ describe('kullanıma göre kritik seviye', () => {
     await sales(k.sube2, 1, 28);
     expect(await peynir()).toBeUndefined(); // iki sevkten süre çıkmaz
     sent.push(await send(14), await send(7));
-    expect(await peynir()).toMatchObject({ kind: 'LOW', source: 'TRANSFER', supplierName: null, waitKnown: true, waitDays: 7, suggested: 16, suggestedMax: 30 });
-    await k.db.query('UPDATE stock_transfers SET received_at = transfer_date + interval \'10 hours\' WHERE id = ANY($1::uuid[])', [sent]);
-    await k.db.query(
+    expect(await peynir()).toMatchObject({ kind: 'LOW', source: 'TRANSFER', supplierName: null, waitKnown: true, waitDays: 7, waitBasis: 'ROUND', suggested: 16, suggestedMax: 30 });
+    const ask = (ids: string[]) => k.db.query(
       `INSERT INTO stock_product_requests (id, account_id, document_no, business_id, branch_id, warehouse_id, supply_business_id, supply_branch_id, supply_warehouse_id, status, requested_by_name, transfer_id, created_at, updated_at)
-       SELECT gen_random_uuid(), account_id, 'T-' || document_no, target_business_id, target_branch_id, target_warehouse_id, source_business_id, source_branch_id, source_warehouse_id, 'SHIPPED', 'Deneme', id, transfer_date - interval '14 hours', now() FROM stock_transfers WHERE id = ANY($1::uuid[])`, [sent]);
-    expect(await peynir()).toMatchObject({ kind: 'LOW', waitDays: 1, need: 2, suggested: 4, suggestedMax: null });
+       SELECT gen_random_uuid(), account_id, 'T-' || document_no, target_business_id, target_branch_id, target_warehouse_id, source_business_id, source_branch_id, source_warehouse_id, 'SHIPPED', 'Deneme', id, transfer_date - interval '14 hours', now() FROM stock_transfers WHERE id = ANY($1::uuid[])`, [ids]);
+    // Her gün araç gelen şubede peynir haftada bir gönderilse de ertesi gün gelebilir.
+    for (const n of [10, 9, 8, 6, 5]) await send(n, 'Yeni');
+    expect(await peynir()).toMatchObject({ waitDays: 1, waitBasis: 'ROUND', suggested: 4 });
+    await k.db.query(`UPDATE stock_transfers SET status = 'CANCELLED' WHERE target_branch_id = $1 AND NOT (id = ANY($2::uuid[]))`, [k.sube2, sent]);
+    await k.db.query('UPDATE stock_transfers SET received_at = transfer_date + interval \'10 hours\' WHERE id = ANY($1::uuid[])', [sent]);
+    // Talep var ama araç hep aynı gün geliyor: bir sonraki araç beklenir.
+    await ask(sent);
+    expect(await peynir()).toMatchObject({ kind: 'LOW', waitDays: 7, waitBasis: 'ASKED' });
+    await k.db.query(`UPDATE stock_transfers SET status = 'RECEIVED' WHERE target_branch_id = $1`, [k.sube2]);
+    expect(await peynir()).toMatchObject({ kind: 'LOW', waitDays: 1, waitBasis: 'ASKED', need: 2, suggested: 4, suggestedMax: null });
     await k.db.query('UPDATE stock_products SET archived_at = now() WHERE id = $1', [p.Peynir]);
   });
 

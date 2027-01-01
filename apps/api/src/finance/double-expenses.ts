@@ -2,7 +2,17 @@
  * İki kez yazılmış olabilecek gider (saf mantık; docs/sozlesme/cift-gider.md): aynı şubede aynı tutar hem
  * faturadan hem elle, hem sabit maliyetten hem elle ya da iki kez elle yazılmış mı.
  */
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+const dayNumbers = new Map<string, number>();
+/** Aynı günler çok kez karşılaştırılır; bir kez çevrilir. En çok birkaç yüz gün birikir. */
+function dayNumber(day: string): number {
+  let n = dayNumbers.get(day);
+  if (n === undefined) {
+    if (dayNumbers.size > 2_000) dayNumbers.clear();
+    dayNumbers.set(day, (n = Math.round(Date.parse(day) / 86_400_000)));
+  }
+  return n;
+}
+const daysBetween = (from: string, to: string) => dayNumber(to) - dayNumber(from);
 
 export type ExpenseSourceKey = 'MANUAL' | 'RECURRING' | 'CLOSING' | 'POS' | 'INVOICE';
 
@@ -33,7 +43,16 @@ export const JOB_DAYS = 30;
 const KNOWN_DAYS = 20;
 
 const PAPER: ExpenseSourceKey[] = ['INVOICE', 'RECURRING'];
-const fold = (s: string | null) => (s ?? '').toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, '');
+/** Aynı adlar çok kez karşılaştırılır; yalnız bir hesap boyunca tutulur (`doubleExpenses` başında boşalır). */
+const folded = new Map<string, string>();
+function fold(s: string | null): string {
+  if (!s) return '';
+  let f = folded.get(s);
+  if (f === undefined) {
+    folded.set(s, (f = s.toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, '')));
+  }
+  return f;
+}
 
 /** Elle yazılan ad kısadır: "Metro", "METRO GROSMARKET A.Ş.". Biri boşsa bilinmez. */
 function sameName(a: string | null, b: string | null): boolean | null {
@@ -66,9 +85,10 @@ function alike(a: ExpenseFact, b: ExpenseFact): boolean {
   return category ? notes !== false || shareWord(a.note, b.note) : notes === true;
 }
 
-/** Aynı iş mi (her günkü ekmek alışı): tutarına bakılmaz. */
+const jobKey = (e: ExpenseFact) => `${e.source}:${e.categoryId}`;
+
+/** Aynı kaynak ve kategoride (`jobKey`) aynı iş mi (her günkü ekmek alışı): tutarına bakılmaz. */
 function sameJob(e: ExpenseFact, o: ExpenseFact): boolean {
-  if (o.source !== e.source || o.categoryId !== e.categoryId) return false;
   const supplier = supplierOf(e, o);
   return supplier === 'UNKNOWN' ? sameName(e.note, o.note) !== false : supplier === 'SAME';
 }
@@ -77,12 +97,12 @@ function sameJob(e: ExpenseFact, o: ExpenseFact): boolean {
  * Tutarı değişen ama sık yazılan iş (günde 40-60 ekmek): yakın günlerde aynı tutarın yinelenmesi rastlantıdır. Yalnız ikisi
  * de elle, kasadan ya da kapanıştan yazılmış çiftte bakılır; fatura ile elle yazılanın tutması rastlantı değildir.
  */
-function busyJob(a: ExpenseFact, b: ExpenseFact, all: ExpenseFact[]): boolean {
+function busyJob(a: ExpenseFact, b: ExpenseFact, jobs: ReadonlyMap<string, ExpenseFact[]>): boolean {
   if (PAPER.includes(a.source) || PAPER.includes(b.source)) return false;
   const gap = daysBetween(a.day, b.day);
   return [a, b].some((e) => {
     const perDay = new Map<string, number>();
-    for (const o of all) if (o.id !== a.id && o.id !== b.id && Math.abs(daysBetween(o.day, e.day)) <= JOB_DAYS && sameJob(e, o)) perDay.set(o.day, (perDay.get(o.day) ?? 0) + 1);
+    for (const o of jobs.get(jobKey(e)) ?? []) if (o.id !== a.id && o.id !== b.id && Math.abs(daysBetween(o.day, e.day)) <= JOB_DAYS && sameJob(e, o)) perDay.set(o.day, (perDay.get(o.day) ?? 0) + 1);
     if (gap === 0) return [...perDay.values()].filter((n) => n > 1).length * 2 >= Math.max(2, perDay.size);
     const series = [...new Set([...perDay.keys(), e.day])].sort();
     if (series.length < 4) return false;
@@ -126,6 +146,9 @@ function regular(a: ExpenseFact, b: ExpenseFact, all: ExpenseFact[]): boolean {
  * `list` tutarı yinelenen giderler, `jobs` işin sıklığına bakılacak öteki giderler de dahil hepsi.
  */
 export function doubleExpenses(list: ExpenseFact[], from: string, jobs: ExpenseFact[] = list): [ExpenseFact, ExpenseFact][] {
+  folded.clear();
+  const byJob = new Map<string, ExpenseFact[]>();
+  for (const e of jobs) byJob.get(jobKey(e))?.push(e) ?? byJob.set(jobKey(e), [e]);
   const byAmount = new Map<number, ExpenseFact[]>();
   for (const e of list) if (e.amount >= MIN_AMOUNT) byAmount.get(e.amount)?.push(e) ?? byAmount.set(e.amount, [e]);
   const out: [ExpenseFact, ExpenseFact][] = [];
@@ -134,7 +157,7 @@ export function doubleExpenses(list: ExpenseFact[], from: string, jobs: ExpenseF
     const pairs = sorted.flatMap((a, i) =>
       sorted.slice(i + 1).flatMap((b) => {
         const gap = daysBetween(a.day, b.day);
-        return b.day >= from && gap <= gapLimit(a, b) && !(a.confirmed && b.confirmed) && alike(a, b) && !regular(a, b, sorted) && !known(a, b, sorted) && !busyJob(a, b, jobs) ? [{ a, b, gap }] : [];
+        return b.day >= from && gap <= gapLimit(a, b) && !(a.confirmed && b.confirmed) && alike(a, b) && !regular(a, b, sorted) && !known(a, b, sorted) && !busyJob(a, b, byJob) ? [{ a, b, gap }] : [];
       }),
     );
     // Bir kayıt tek çiftte sorulur: en yakın günlü olan. Fazlası silinince kalan yeniden bakılır.

@@ -947,7 +947,7 @@ const sozluk: Record<string, string> = {
   "Şubenin zayi sınırı değişti": "Cambió el límite de merma de la sucursal",
   "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "Uno de estos gastos cambió o ya se decidió. La lista se actualizó, revíselo de nuevo.",
   "Benzer iki gider için \"ikisi de doğru\" denildi": "Dos gastos similares se marcaron como ambos correctos",
-  "{ad}: kritik seviye siz bakarken değişti. Pencereyi kapatıp yeniden açın.": "{ad}: el nivel crítico cambió mientras lo consultaba. Cierre la ventana y vuelva a abrirla.",
+  "{ad}: kritik seviye siz bakarken değişti. Liste yenilendi, yeniden bakın.": "{ad}: el nivel crítico cambió mientras lo consultaba. La lista se actualizó; revísela de nuevo.",
 };
 
 export default sozluk;
