@@ -242,4 +242,4 @@
 # Uzun süredir girmeyen kişi için "erişimi kalsın" denilen an (boş bırakılabilen yeni sütun); eski sürüm okumaz ve yazmaz.
 20270301289900_kullanilmayan_erisim 5bab6f9f16b3ecdf22851220cde3f12afcb4626523a6162f4e73bcf6b96f2832
 # İşletmenin ülkesi (sabit varsayılanlı yeni sütun, hepsi TR başlar); eski sürüm okumaz ve yazmaz.
-20270301290000_ulke 5d7c757235e5025da10167022390bdb2da9374a3a879e9987c69f8c12e159dcf
+20270301290200_ulke 5d7c757235e5025da10167022390bdb2da9374a3a879e9987c69f8c12e159dcf
