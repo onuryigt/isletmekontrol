@@ -11,6 +11,7 @@ import { OperationalRequestsService } from './operational-requests.service';
 import { t } from '../i18n/dictionary';
 import { currentLanguage } from '../i18n/language';
 import { durationText, isoDate, OvertimeService } from './overtime.service';
+import { OvertimeYearService } from './overtime-year.service';
 import { ApprovalTab, APPROVAL_TABS, BulkApprovalDto, DecideApprovalDto } from './phase41.dto';
 import { ShiftRequestsService } from './shift-requests.service';
 import { labelText, replyText } from '../i18n/label-text';
@@ -78,13 +79,15 @@ export class ApprovalsService {
     private readonly overtime: OvertimeService,
     private readonly corrections: AttendanceCorrectionsService,
     private readonly operational: OperationalRequestsService,
+    private readonly overtimeYear: OvertimeYearService,
   ) {}
 
   private available(access: Access, tab: ApprovalTab) {
     return access.has(APPROVAL_TAB[tab].permission);
   }
 
-  private async load(access: Access, tab: ApprovalTab): Promise<ApprovalItem[]> {
+  /** `counting`: sayaç her panel sayfasında okunur; yıllık fazla mesai hesabı orada yapılmaz. */
+  private async load(access: Access, tab: ApprovalTab, counting = false): Promise<ApprovalItem[]> {
     if (!this.available(access, tab)) return [];
     const base = { tab, bulkable: APPROVAL_TAB[tab].bulkable, startsAt: null, endsAt: null, date: null, endDate: null, minutes: null, warning: null, expiresAt: null, openShiftId: null, rejectReasonRequired: false };
     switch (tab) {
@@ -168,6 +171,7 @@ export class ApprovalsService {
       case 'overtime': {
         const now = Date.now();
         const rows = await this.overtime.pending(access, { from: isoDate(new Date(now - 300 * DAY)), to: isoDate(new Date(now + DAY)) });
+        const limits = counting ? new Map<string, string>() : await this.overtimeYear.warnings(access, rows.filter((r) => r.canDecide).map((r) => r.membershipId));
         return rows.map((r) => ({
           ...base,
           id: r.id,
@@ -180,6 +184,7 @@ export class ApprovalsService {
           date: r.workDate,
           minutes: r.declaredMinutes,
           note: r.note,
+          warning: limits.get(r.membershipId) ?? null,
           createdAt: r.createdAt,
           canDecide: r.canDecide,
           link: '/panel/fazla-mesai',
@@ -249,7 +254,7 @@ export class ApprovalsService {
     const waiting = APPROVAL_TABS.some((k) => this.available(access, k)) ? await this.waiting(access) : new Set<ApprovalTab>();
     for (const key of APPROVAL_TABS) {
       const available = this.available(access, key);
-      const items = available && waiting.has(key) ? await this.load(access, key) : [];
+      const items = available && waiting.has(key) ? await this.load(access, key, true) : [];
       tabs.push({ key, label: t(currentLanguage(), APPROVAL_TAB[key].label), available, count: items.filter((i) => i.canDecide).length, bulkable: APPROVAL_TAB[key].bulkable });
     }
     return { total: tabs.reduce((s, t) => s + t.count, 0), tabs };

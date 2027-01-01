@@ -38,6 +38,7 @@ import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { BranchSelect, initialRecordBranch } from './BranchFilter';
+import { OvertimeYear, OvertimeYearNote } from './OvertimeYear';
 import { t as translate, tx } from '../../i18n';
 
 export type OvertimePreset = 'this-week' | 'this-month' | 'last-month' | 'last-90';
@@ -167,6 +168,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
           </Grid>
         </Grid>
       )}
+      {!pendingOnly && <OvertimeYear branchId={branchId || undefined} />}
       {bulkResult && (
         <Alert severity={bulkResult.failed ? 'warning' : 'success'} onClose={() => setBulkResult(null)} sx={{ mb: 2 }}>
           {translate('{n} kayıt sonuçlandı.', { n: bulkResult.done })}
@@ -380,6 +382,7 @@ function DecideDialog({ row, mode, onClose }: { row: OvertimeRow; mode: 'approve
             {row.personName} · {fmtDate(row.workDate)} · {translate('bildirilen {sure}', { sure: minutesLabel(row.declaredMinutes) })}
             {row.note ? ` · “${row.note}”` : ''}
           </Typography>
+          {decision === 'APPROVED' && <OvertimeYearNote membershipIds={[row.membershipId]} days={[row.workDate]} />}
           <Stack spacing={2}>
             {redecide && (
               <TextField select label={translate('Yeni karar')} value={decision} onChange={(e) => setDecision(e.target.value as 'APPROVED' | 'REJECTED')}>
@@ -425,6 +428,7 @@ function BulkDialog({ rows, decision, onClose, onDone }: { rows: OvertimeRow[]; 
         <Typography sx={{ mb: 2 }}>
           {translate('{n} kayıt, toplam {sure}.', { n: rows.length, sure: minutesLabel(rows.reduce((t, r) => t + r.declaredMinutes, 0)) })} {reject ? translate('Hepsi reddedilecek ve çalışanlara bildirilecek.') : translate('Hepsi bildirilen süreyle onaylanacak ve puantaja işlenecek.')}
         </Typography>
+        {!reject && <OvertimeYearNote membershipIds={rows.map((r) => r.membershipId)} days={rows.map((r) => r.workDate)} />}
         <TextField fullWidth label={reject ? translate('Reddetme nedeni') : translate('Not')} required={reject} value={note} onChange={(e) => setNote(e.target.value)} helperText={reject ? translate('Zorunlu.') : translate('İsteğe bağlı.')} slotProps={{ htmlInput: { maxLength: 300 } }} />
       </DialogContent>
       <DialogActions>
@@ -465,6 +469,7 @@ function AddDialog({ defaultDay, defaultBranchId, onClose }: { defaultDay: strin
         <DialogTitle>{translate('Fazla mesai ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error ?? staff.error} />
+          {membershipId && <OvertimeYearNote membershipIds={[membershipId]} days={[day]} />}
           <Stack spacing={2} sx={{ mt: 1 }}>
             <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); }} fullWidth required />
             <TextField select required label={translate('Kişi')} disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)}>

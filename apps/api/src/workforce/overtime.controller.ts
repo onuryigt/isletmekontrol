@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AttendanceCorrectionsService } from './attendance-corrections.service';
 import { OvertimeService } from './overtime.service';
+import { OvertimeYearService } from './overtime-year.service';
 import {
   BulkOvertimeDto,
   CorrectionQueryDto,
@@ -13,6 +14,7 @@ import {
   DecideOvertimeDto,
   DeclareOvertimeDto,
   OvertimeQueryDto,
+  OvertimeYearQueryDto,
   RequestCorrectionDto,
 } from './phase41.dto';
 
@@ -20,12 +22,22 @@ const Id = () => Param('id', ParseUUIDPipe);
 
 @Controller('overtime')
 export class OvertimeController {
-  constructor(private readonly service: OvertimeService) {}
+  constructor(
+    private readonly service: OvertimeService,
+    private readonly yearly: OvertimeYearService,
+  ) {}
 
   @RequirePermission('ATTENDANCE_VIEW')
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: OvertimeQueryDto) {
     return this.service.list(access, q);
+  }
+
+  /** Yıllık 270 saat sınırını aşan ya da yaklaşan kişiler. */
+  @RequirePermission('ATTENDANCE_VIEW')
+  @Get('year')
+  year(@CurrentAccess() access: Access, @Query() q: OvertimeYearQueryDto) {
+    return this.yearly.year(access, q);
   }
 
   @RequirePermission('ATTENDANCE_SELF')

@@ -926,6 +926,9 @@ const sozluk: Record<string, string> = {
   "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "La hora de inicio elegida ya pasó. Las horas se han actualizado; guarde de nuevo.",
   "Gelmeyen düzenli fatura için karar verildi": "Decisión sobre una factura habitual que no llegó",
   "Bu tedarikçinin faturası girilmiş ya da başka karar verilmiş. Liste yenilendi, yeniden bakın.": "La factura de este proveedor ya se registró o se tomó otra decisión. La lista se actualizó; revísela de nuevo.",
+  "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "Horas extra de este año: {sure}; se superó el límite legal de 270 horas al año.",
+  "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "Horas extra de este año: {sure}; quedan {kalan} para el límite legal de 270 horas al año.",
+  "Yalnızca bu yıl ve geçen yıl görülebilir.": "Solo se pueden ver este año y el anterior.",
 };
 
 export default sozluk;
