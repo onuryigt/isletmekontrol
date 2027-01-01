@@ -42,6 +42,8 @@ describe('rezervasyonda ön sipariş', () => {
   const seat = async (ref: string, extra: object = {}) => {
     let r = await row(ref);
     if (r.status === 'PENDING') r = (await k.api.post(`${panel()}/${r.id}/confirm`).send({ clientRequestId: randomUUID(), version: r.version, tableIds: [table] }).expect(200)).body;
+    // Rezervasyon günü gelmiş olsun: bir günden uzun kalan oturtulmaz, sonuç testin saatine bağlı olmasın.
+    await db.query(`UPDATE pos_reservations SET starts_at = now() - interval '5 minutes', ends_at = now() + interval '1 hour' WHERE id = $1`, [r.id]);
     const body = { clientRequestId: randomUUID(), version: r.version, tableIds: [table], ...extra };
     const send = async () => (await k.t.post(`/pos/terminal/reservations/${r.id}/seat`).send(body).expect(200)).body;
     return { first: await send(), again: await send() };
