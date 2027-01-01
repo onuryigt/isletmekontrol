@@ -25,6 +25,7 @@ import { lockProducts } from '../stock/stock-locks';
 import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
 import { requestReused } from '../stock/stock-repeat';
 import { allocateCost, comparable, cuttingLotNo, type CuttingProblem, cuttingProblem, percent, wasteOf } from './cutting';
+import { type CutFact, excessBranches, excessCuts, HABIT_DAYS } from './cutting-shortfall';
 import type { CreateCuttingDto, CuttingQueryDto, CuttingYieldQueryDto } from './cutting.dto';
 import { unitCostOf } from './production';
 import type { ReasonDto } from './production.dto';
@@ -32,6 +33,8 @@ import { PRODUCTION_SOURCE, refuseArchivedWarehouse, refuseBlockedLots, refuseUs
 import { PRODUCTION_READERS } from './production-setup.service';
 
 const PAGE_SIZE = 50;
+/** Bir kerede gösterilen olağan dışı kayıt ve şube. */
+const SHOWN_EXCESS = 30;
 const INCLUDE = { lines: { orderBy: { sortOrder: 'asc' } } } satisfies Prisma.StockCuttingInclude;
 type Row = Prisma.StockCuttingGetPayload<{ include: typeof INCLUDE }>;
 type Card = { id: string; name: string };
@@ -240,6 +243,50 @@ export class CuttingService {
             .filter((p) => p.product_id === i.product_id && p.family === i.family)
             .map((p) => ({ product: names.get(p.piece_id)!, cuttings: p.count, yieldPercent: comparable(p.piece_family, i.family) ? percent(dec(p.quantity), dec(p.input)) : null })),
         })),
+      };
+    });
+  }
+
+  /** Olağandan çok fire veren kayıtlar ve şubeler (`cutting-shortfall.ts`). Şube süzülse de kıyas, kişinin gördüğü bütün şubelerledir. */
+  shortfalls(access: Access, q: CuttingYieldQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const { branches, range } = await this.scope(tx, access, { ...q, branchId: undefined }, 30);
+      if (q.branchId && !branches.some((b) => b.id === q.branchId)) await coveredBranch(tx, access, q.branchId, PRODUCTION_READERS);
+      const rows = await tx.$queryRaw<(Omit<CutFact, 'id' | 'cost'> & { id: string; no: number; cost: number | null; out_branch: string; ratio: number; unit: string; by: string })[]>(Prisma.sql`
+        SELECT c.id::text, c.no, c.branch_id::text AS "branchId", w.branch_id::text AS out_branch, c.product_id::text AS "productId", c.business_date::text AS day,
+          (c.base_quantity * u.ratio)::float8 AS input, (c.waste_quantity / c.base_quantity)::float8 AS waste,
+          CASE WHEN c.cost_incomplete THEN NULL ELSE c.total_cost::float8 END AS cost, u.ratio::float8 AS ratio, u.abbreviation AS unit, c.created_by_name AS by,
+          (SELECT jsonb_object_agg(l.product_id, (l.base_quantity * pu.ratio / (c.base_quantity * u.ratio))::float8) FROM stock_cutting_lines l JOIN stock_units pu ON pu.id = l.base_unit_id WHERE l.cutting_id = c.id) AS pieces
+        FROM stock_cuttings c JOIN stock_units u ON u.id = c.base_unit_id JOIN stock_warehouses w ON w.id = c.output_warehouse_id
+        WHERE c.branch_id = ANY(${branches.map((b) => b.id)}::uuid[]) AND c.status = 'DONE' AND c.waste_quantity IS NOT NULL AND c.base_quantity > 0
+          AND c.business_date BETWEEN ${range.fromDay}::date - ${HABIT_DAYS}::int AND ${range.toDay}::date
+          ${q.productId ? Prisma.sql`AND c.product_id = ${q.productId}::uuid` : Prisma.empty}
+        ORDER BY c.business_date DESC, c.no DESC LIMIT 50000`);
+      const ref = (id: string) => ({ id, businessId: q.businessId });
+      const facts = rows.map((r) => ({ ...r, cost: seesCost(access, [ref(r.branchId), ref(r.out_branch)]) ? r.cost : null }));
+      const wanted = <T extends { branchId: string }>(x: T) => !q.branchId || x.branchId === q.branchId;
+      const byId = new Map(facts.map((f) => [f.id, f]));
+      const cuts = excessCuts(facts, range.fromDay).map((e) => ({ ...e, fact: byId.get(e.id)! })).filter((e) => wanted(e.fact));
+      const places = excessBranches(facts, range.fromDay).filter(wanted);
+      const order = (a: { amount: number | null; extra: number }, b: { amount: number | null; extra: number }) => (b.amount ?? -1) - (a.amount ?? -1) || b.extra - a.extra;
+      const names = await this.names(tx, [...cuts.flatMap((c) => [c.fact.productId, ...(c.piece ? [c.piece.productId] : [])]), ...places.map((p) => p.productId)]);
+      const branchOf = new Map(branches.map((b) => [b.id, { id: b.id, name: b.name }]));
+      const inUnit = (n: number, ratio: number) => Number((n / ratio).toPrecision(3));
+      const share = (n: number) => Math.round(n * 1000) / 10;
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        count: cuts.length,
+        amount: cuts.some((c) => c.amount === null) ? null : cuts.reduce((a, c) => a + c.amount!, 0),
+        items: cuts.sort(order).slice(0, SHOWN_EXCESS).map(({ fact: f, ...c }) => ({
+          id: c.id, no: f.no, day: f.day, branch: branchOf.get(f.branchId)!, product: names.get(f.productId)!, createdByName: f.by, unit: f.unit,
+          wastePercent: share(c.waste), usualPercent: share(c.usual), extra: inUnit(c.extra, f.ratio), amount: c.amount,
+          piece: c.piece && { product: names.get(c.piece.productId)!, missing: inUnit(c.piece.missing, f.ratio) },
+        })),
+        branches: places.sort(order).slice(0, SHOWN_EXCESS).map((p) => {
+          const last = facts.find((f) => f.branchId === p.branchId && f.productId === p.productId)!;
+          return { branch: branchOf.get(p.branchId)!, product: names.get(p.productId)!, wastePercent: share(p.waste), othersPercent: share(p.others), cuttings: p.cuttings, extra: inUnit(p.extra, last.ratio), unit: last.unit, amount: p.amount };
+        }),
       };
     });
   }

@@ -22,6 +22,12 @@ export class CuttingController {
     return this.service.yields(access, q);
   }
 
+  /** Olağandan çok fire veren kayıtlar ve şubeler. */
+  @Get('shortfalls')
+  shortfalls(@CurrentAccess() access: Access, @Query() q: CuttingYieldQueryDto) {
+    return this.service.shortfalls(access, q);
+  }
+
   @Post()
   create(@CurrentAccess() access: Access, @Body() dto: CreateCuttingDto) {
     return this.service.create(access, dto);

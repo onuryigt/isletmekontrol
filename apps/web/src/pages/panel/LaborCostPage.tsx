@@ -42,6 +42,7 @@ import { BranchSelect } from './BranchFilter';
 import { fmtRatio } from './DailyOverview';
 import { arrangePeople, gapText, hourlyCost, LABOR_PEOPLE_SORTS, type LaborPeopleSort, periodCompare, planDeviants, planGap, sharePct, signedPct } from './laborInsights';
 import { LaborWhyDialog } from './LaborWhyDialog';
+import { WeakHours } from './WeakHours';
 import { Row, SimpleTable } from './SalesInsights';
 import { dateFormat, t as translate } from '../../i18n';
 
@@ -436,6 +437,7 @@ export function LaborCostPage() {
                 </Card>
               )}
               <DeviantsCard r={r} openPerson={openPerson} />
+              {r.salesVisible && <WeakHours branchId={filters.branchId} branches={r.branches.filter((b) => b.salesVisible).map((b) => ({ id: b.id, name: branchName.get(b.id) ?? b.name }))} canPlan={can(access, 'SHIFT_MANAGE')} />}
               <Typography variant="h6" sx={{ mb: 1 }}>
                 {r.groupBy === 'week' ? translate('Haftalara göre') : translate('Aylara göre')}
               </Typography>

@@ -529,6 +529,30 @@ export interface CuttingYield {
   pieces: { product: { id: string; name: string }; cuttings: number; yieldPercent: number | null }[];
 }
 
+/** Alıştığından çok fire veren parçalama. Tutar kuruş; maliyeti görmeyende ve fiyat bilinmiyorken null. */
+export interface CuttingShortfall {
+  id: string;
+  no: number;
+  day: string;
+  branch: { id: string; name: string };
+  product: { id: string; name: string };
+  createdByName: string | null;
+  unit: string;
+  wastePercent: number;
+  usualPercent: number;
+  extra: number;
+  amount: number | null;
+  piece: { product: { id: string; name: string }; missing: number } | null;
+}
+export interface CuttingShortfallList {
+  from: string;
+  to: string;
+  count: number;
+  amount: number | null;
+  items: CuttingShortfall[];
+  branches: { branch: { id: string; name: string }; product: { id: string; name: string }; wastePercent: number; othersPercent: number; cuttings: number; extra: number; unit: string; amount: number | null }[];
+}
+
 // ---------------------------------------------------------------------------
 // Hesaplar
 // ---------------------------------------------------------------------------
@@ -589,6 +613,7 @@ export const PRODUCTION_INVALIDATE = [
   'production-cuttings',
   'production-cutting',
   'production-cutting-yields',
+  'production-cutting-shortfalls',
 ];
 
 /** Bugün ne kadar üretmeli (docs/sozlesme/uretim-onerisi.md). */
@@ -653,5 +678,7 @@ export const useCuttings = (f: { businessId?: string; branchId?: string; product
 export const useCutting = (id: string) => useQ<Cutting>('production-cutting', `/production/cuttings/${id}`, !!id);
 export const useCuttingYields = (f: { businessId?: string; branchId?: string; productId?: string; from?: string; to?: string }, enabled = true) =>
   useQ<{ from: string; to: string; items: CuttingYield[] }>('production-cutting-yields', `/production/cuttings/yields${stockQs(f)}`, !!f.businessId && enabled);
+export const useCuttingShortfalls = (f: { businessId?: string; branchId?: string; productId?: string; from?: string; to?: string }) =>
+  useQ<CuttingShortfallList>('production-cutting-shortfalls', `/production/cuttings/shortfalls${stockQs(f)}`, !!f.businessId);
 
 export const workOrdersExportPath = (f: { businessId?: string; branchId?: string; status?: string; from?: string; to?: string; q?: string }) => `/production/work-orders/export${stockQs(f)}`;

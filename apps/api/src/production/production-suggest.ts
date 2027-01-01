@@ -122,12 +122,14 @@ export async function productionSuggestions(tx: Tx, branches: StockBranch[], day
 
   // Çıkış: satış, üretimde malzeme olarak kullanım ve başka şubeye gönderim. Zayi ve şube içi depo aktarımı değil.
   const moves = await tx.$queryRaw<{ branch_id: string; product_id: string; day: string; used: number }[]>(Prisma.sql`
+    -- Geri almalar bir kez okunur: satır başına aranırsa süre üretim kaydının karesiyle büyür.
+    WITH u AS MATERIALIZED (SELECT DISTINCT r.source_id, r.product_id FROM stock_movements r WHERE r.branch_id = ANY(${branchIds}) AND r.product_id = ANY(${productIds}::uuid[]) AND r.type = 'PRODUCTION_REVERSAL' AND r.created_at >= ${oldest}::date - interval '1 day')
     SELECT m.branch_id::text AS branch_id, m.product_id::text AS product_id, to_char(m.business_date, 'YYYY-MM-DD') AS day, -SUM(m.quantity)::float8 AS used
     FROM stock_movements m LEFT JOIN stock_transfers t ON m.source_type = 'STOCK_TRANSFER' AND t.id = m.source_id
     WHERE m.branch_id = ANY(${branchIds}) AND m.product_id = ANY(${productIds}::uuid[]) AND m.business_date >= ${oldest}::date
       AND (m.type IN ('SALE', 'SALE_REVERSAL')
         -- Geri alınan üretim hiç olmamış sayılır; başka gün geri alındıysa kullanım günü şişmesin.
-        OR (m.type = 'PRODUCTION_CONSUME' AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.source_id = m.source_id AND r.product_id = m.product_id AND r.type = 'PRODUCTION_REVERSAL'))
+        OR (m.type = 'PRODUCTION_CONSUME' AND NOT EXISTS (SELECT 1 FROM u WHERE u.source_id = m.source_id AND u.product_id = m.product_id))
         OR (m.type IN ('TRANSFER_OUT', 'TRANSFER_REVERSAL') AND t.source_branch_id = m.branch_id AND t.target_branch_id <> m.branch_id))
     GROUP BY 1, 2, 3`);
   const usedOf = new Map<string, Map<string, number>>();
