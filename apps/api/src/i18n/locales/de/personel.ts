@@ -942,6 +942,9 @@ const sozluk: Record<string, string> = {
   "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "Das Kostenziel legt fest, wer Löhne und Umsatz sehen darf.",
   "Hedef 1 ile 99 arasında tam sayı olmalı.": "Das Ziel muss eine ganze Zahl von 1 bis 99 sein.",
   "Şubenin personel maliyeti hedefi değişti": "Personalkostenziel der Filiale geändert",
+  "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "Die Schwundgrenze legt fest, wer den Bestand verwaltet und den Umsatz sehen darf.",
+  "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "Die Schwundgrenze muss zwischen 0,1 und 50 liegen, mit höchstens einer Nachkommastelle.",
+  "Şubenin zayi sınırı değişti": "Schwundgrenze der Filiale geändert",
 };
 
 export default sozluk;

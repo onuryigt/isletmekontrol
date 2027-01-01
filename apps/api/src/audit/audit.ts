@@ -561,6 +561,7 @@ export const AUDIT_ACTIONS = {
   'task.template_restored': 'Görev şablonu arşivden geri alındı',
   // Zamanlanmış bildirimler ve duyurular (42. aşama)
   'reminder_policy.updated': 'Otomatik hatırlatma ayarları değişti',
+  'stock.waste_limit_saved': 'Şubenin zayi sınırı değişti',
   'shift.labor_target_saved': 'Şubenin personel maliyeti hedefi değişti',
   'shift.confirmed': 'Çalışan vardiyasını onayladı',
   'attendance.late_reminded': 'Giriş yapmayan çalışana elle hatırlatma gönderildi',

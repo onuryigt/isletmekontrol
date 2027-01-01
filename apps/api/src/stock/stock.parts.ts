@@ -19,6 +19,7 @@ import { StockSetupService } from './stock-setup.service';
 import { StockTransferPriceRulesService } from './stock-transfer-price-rules.service';
 import { StockTransfersService } from './stock-transfers.service';
 import { StockWastesService } from './stock-wastes.service';
+import { WasteLimitsService } from './waste-limits.service';
 import { StockRequestRulesService } from './stock-request-rules.service';
 import { StockRequestsService } from './stock-requests.service';
 import { StockShippingController } from './stock-shipping.controller';
@@ -53,6 +54,7 @@ export const STOCK_PROVIDERS = [
   StockCostsService,
   StockEntriesService,
   StockWastesService,
+  WasteLimitsService,
   StockRecipesService,
   StockSalesService,
   StockCountsService,

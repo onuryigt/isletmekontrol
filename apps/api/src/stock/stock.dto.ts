@@ -351,6 +351,21 @@ export class CreateWastesDto {
   @IsOptional() @IsBoolean() force?: boolean;
 }
 
+export class WasteLimitQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+const LIMIT_MSG = { message: 'Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.' };
+export class WasteLimitItemDto {
+  @IsUUID() branchId!: string;
+  /** Yüzde; null sınırı kaldırır. */
+  @ValidateIf((o) => o.limitPct !== null) @IsNumber({ maxDecimalPlaces: 1 }, LIMIT_MSG) @Min(0.1, LIMIT_MSG) @Max(50, LIMIT_MSG) limitPct!: number | null;
+}
+
+export class SaveWasteLimitsDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => WasteLimitItemDto) items!: WasteLimitItemDto[];
+}
+
 export class WasteQueryDto extends RangeQueryDto {
   @IsOptional() @IsUUID() warehouseId?: string;
   @IsOptional() @IsUUID() productId?: string;

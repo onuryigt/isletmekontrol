@@ -942,6 +942,9 @@ const sozluk: Record<string, string> = {
   "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "يحدد هدف التكلفة من يستطيع رؤية الأجور والمبيعات.",
   "Hedef 1 ile 99 arasında tam sayı olmalı.": "يجب أن يكون الهدف عددًا صحيحًا من 1 إلى 99.",
   "Şubenin personel maliyeti hedefi değişti": "تغيّر هدف تكلفة الموظفين للفرع",
+  "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "يحدد حد الهدر من يدير المخزون ويستطيع رؤية المبيعات.",
+  "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "يجب أن يكون حد الهدر بين 0.1 و50 وبخانة عشرية واحدة على الأكثر.",
+  "Şubenin zayi sınırı değişti": "تغيّر حد الهدر للفرع",
 };
 
 export default sozluk;

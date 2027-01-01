@@ -942,6 +942,9 @@ const sozluk: Record<string, string> = {
   "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "Цель по расходам задаёт тот, кто видит зарплаты и выручку.",
   "Hedef 1 ile 99 arasında tam sayı olmalı.": "Цель должна быть целым числом от 1 до 99.",
   "Şubenin personel maliyeti hedefi değişti": "Изменена цель филиала по расходам на персонал",
+  "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "Предел списаний задаёт тот, кто управляет складом и видит выручку.",
+  "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "Предел списаний должен быть от 0,1 до 50, не более одного знака после запятой.",
+  "Şubenin zayi sınırı değişti": "Изменён предел списаний филиала",
 };
 
 export default sozluk;
