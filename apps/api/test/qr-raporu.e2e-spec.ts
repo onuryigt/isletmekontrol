@@ -73,6 +73,45 @@ describe('QR raporu: ürün süzgeci ve dosya', () => {
     expect((await report('?items=' + water))).toMatchObject({ products: [], categories: [], totals: { opens: 3, clicks: 0, sessions: 0 } });
   });
 
+  it('çok bakılıp az satılan ürün garsona söylenen satışla karşılaştırılır; gizlenen ürün ve süzgeçli rapor girmez', async () => {
+    expect((await b.api.get(b.panel + '/report').expect(200)).body.looked).toBeNull();
+    const category = (await b.api.post('/pos/menu/categories').send({ businessId: b.businessId, name: 'Ana yemek' }).expect(201)).body.id as string;
+    const ids: string[] = [];
+    for (const [i, price] of [20_000, 20_000, 22_000, 18_000, 20_000, 45_000, 20_000].entries()) {
+      ids.push((await b.api.post('/pos/menu/items').send({ businessId: b.businessId, name: 'Yemek ' + i, price, taxRateBp: 1000, menuCategoryId: category, ...(i < 5 ? { description: 'Açıklama' } : {}) }).expect(201)).body.id);
+    }
+    const [sea, secret] = [ids[5], ids[6]];
+    for (const id of ids) await db.query(`INSERT INTO pos_qr_visits (id, account_id, branch_id, item_id, session_hash) SELECT gen_random_uuid(), $1, $2, $3, 'misafir-' || n FROM generate_series(1, 30) n`, [b.accountId, b.branchId, id]);
+    // Satış kasadan girilir: misafirin telefonundan sipariş gelmez.
+    const order = (await b.post('/orders', b.order({ items: ids.slice(0, 6).map((menuItemId, i) => ({ menuItemId, quantity: i === 5 ? 2 : 15 })) }))).body;
+    await db.query(`UPDATE pos_tickets SET status = 'PAID', closed_at = now() WHERE account_id = $1`, [b.accountId]);
+    expect(order).toBeTruthy();
+    const looked = async (query = '') => (await b.api.get(b.panel + '/report' + query).expect(200)).body.looked;
+    const fish = { itemId: sea, name: 'Yemek 5', views: 30, sold: 2, usual: 15, reasons: ['PHOTO', 'DESCRIPTION', 'PRICE'], price: 45_000, categoryPrice: 20_000 };
+    expect(await looked()).toEqual([expect.objectContaining({ itemId: secret, sold: 0, reasons: ['PHOTO', 'DESCRIPTION'] }), fish]);
+    expect(await looked('?items=' + sea)).toBeNull();
+    expect(await looked('?menu=main')).toBeNull();
+    await b.save('/menu', { ...defaults.qr, published: true, products: [{ itemId: secret, hidden: true, rank: 0, allergens: '', description: '' }, { itemId: sea, hidden: false, rank: 1, allergens: '', description: 'Günlük levrek' }] });
+    expect(await looked()).toEqual([{ ...fish, reasons: ['PHOTO', 'PRICE'] }]);
+    // Fiyat misafirin menüde gördüğüdür; QR fiyatı ayrıysa o karşılaştırılır, gösterilmiyorsa neden sayılmaz.
+    const cheap = { itemId: sea, name: 'Yemek 5', views: 30, sold: 2, usual: 15, reasons: ['PHOTO'] };
+    await db.query(`INSERT INTO pos_channel_prices (id, account_id, branch_id, channel, target, price) VALUES (gen_random_uuid(), $1, $2, 'QR_ORDER', $3, 24000)`, [b.accountId, b.branchId, 'item:' + sea]);
+    expect(await looked()).toEqual([cheap]);
+    await db.query('DELETE FROM pos_channel_prices WHERE branch_id = $1', [b.branchId]);
+    await db.query("UPDATE pos_menu_items SET sale_unit = 'KG' WHERE id = $1", [sea]);
+    expect(await looked()).toEqual([{ ...cheap, sold: 1 }]);
+    await db.query("UPDATE pos_menu_items SET sale_unit = 'PIECE' WHERE id = $1", [sea]);
+    await b.save('/menu', { ...defaults.qr, published: true, showRequestPrice: false, products: [{ itemId: secret, hidden: true, rank: 0, allergens: '', description: '' }] });
+    expect(await looked()).toEqual([{ ...cheap, reasons: ['PHOTO', 'DESCRIPTION'] }]);
+    // Menü yeni açıldıysa ilk bakıştan önceki satış sayılmaz.
+    await db.query("UPDATE pos_tickets SET closed_at = now() - interval '2 days' WHERE account_id = $1", [b.accountId]);
+    expect(await looked()).toBeNull();
+    await db.query('UPDATE pos_tickets SET closed_at = now() WHERE account_id = $1', [b.accountId]);
+    expect(await looked()).toHaveLength(1);
+    await db.query('UPDATE pos_menu_categories SET show_on_qr = false WHERE id = $1', [category]);
+    expect(await looked()).toBeNull();
+  });
+
   it('menü süzgeci yalnız o menünün açılış ve tıklamasını sayar; dosya da süzülür', async () => {
     const view = async (name: string, categoryIds: string[] = []) => (await a.api.post(a.panel + '/qr-menu/views').send({ name, active: true, categoryIds, itemIds: [], areaIds: [], tableIds: [], days: [] }).expect(201)).body.id as string;
     const lunch = await view('Öğle menüsü'), old = await view('Eski menü');

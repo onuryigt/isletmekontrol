@@ -73,12 +73,22 @@ Değiştiren her istek `clientRequestId` (UUID) taşır. Yanıt gelmezse **aynı
 | `POST K/suggest` | `{ partySize, day?, time?, durationMinutes?, exceptId? }` | `{ startsAt, endsAt, tables, suggested }` |
 
 - **Liste:** `day` verilmezse bugünün iş günü. `items` o günün bütün kayıtları, `requests` gününe bakılmadan saati geçmemiş bütün onay bekleyenlerdir. Bekleme listesi, `items` içindeki `WAITING` kayıtlarıdır; sırası `createdAt`.
+- **Bekleme planı:** liste yanıtında `waiting`, yalnız bugün ve masası olan şubede; başka günde `null`, eski sunucuda yoktur. Yalnız personel içindir, misafirin sayfasına yazılmaz. Masa ayırmaz; kesin denetim masa verilirken yapılır.
+  - `parties`: sıradaki her kayıt, ilk gelen önce. `tables` şimdi oturabileceği boş masalar (`minutes: 0`); boşsa `minutes` yaklaşık bekleme, 5 dakikaya yuvarlanmış; kestirilemiyorsa `null`, bir şey yazmayın. Önündekine düşen masa sonrakine önerilmez; şimdi sığmayan büyük grup küçüğün önünü kesmez ve boş masayı tutmaz. Birleşik oturan grubun bütün masaları doludur; aynı masada birden çok adisyon varsa süre en eskisinden sayılır. Ödenmiş ama temizlenecek masa 5 dakika sonraya yazılır. 2 saat içinde rezervasyonu olan masa önerilmez.
+  - `walkIns`: kapıya şimdi gelen 2, 4 ve 6 kişi için sıradakilerden sonraki süre.
+  - Süre, son 28 günde kapanan masa adisyonlarından okunur (10 dakika ile 6 saat arası, en az 20 adisyon): bu kadar oturmuş masalar çoğunlukla daha ne kadar oturmuş. `usualMinutes` olağan oturma süresidir.
+
+```json
+{ "waiting": { "usualMinutes": 65, "walkIns": [{ "partySize": 2, "minutes": 0 }, { "partySize": 4, "minutes": 25 }, { "partySize": 6, "minutes": null }],
+  "parties": [{ "id": "…", "minutes": 0, "tables": [{ "id": "…", "name": "M2" }] }, { "id": "…", "minutes": 15, "tables": [] }] } }
+```
+
 - **Açma:** `status` verilmezse `CONFIRMED`; `PENDING` istek, `WAITING` bekleme. `WAITING` için gün ve saat gerekmez (şu an sayılır). `tableIds` boş olabilir, masa sonra verilir. İlk masa adisyonun açılacağı masadır; en çok 10 masa.
 - **Güncelleme:** gönderilmeyen alan değişmez, `note` ve `phone` için `null` boşaltır. Oturan misafirde gün, saat ve masa değişmez (`409 RESERVATION_STATE`); masası adisyonun "Masa taşı" işlemiyle değişir, `durationMinutes` oturduğu andan sayılır.
 - **Kaldırılmış masa:** istek yoldayken masa kaldırıldıysa gönderilen `tableIds` için `400 POS_TABLE_NOT_FOUND` döner; yeniden masa seçtirin.
 - **Onay:** isteği onaylar, bekleyeni rezervasyona çevirir, yanlış kapatılanı (iptal, ret, gelmedi) geri açar. Masa yeniden denetlenir. `tableIds` verilmezse isteğin kendi masaları kalır; aralarında kaldırılmış olan varsa onay yine geçer ama yanıtta `tableRemoved: true` gelir: kaldırılan masa ayrılmış sayılmaz, personele başka masa seçtirin.
 - **Gelmedi:** yalnız `CONFIRMED` ve saati gelmiş kayıtta.
-- **Öneri:** `tables` her masa için `{ id, name, seats, areaId, areaName, free, occupied }`; `free` aralıkta rezervasyon yok, `occupied` şu an açık adisyon var. `suggested` yeten en küçük masa, yoksa aynı bölümde birlikte yeten masalar; yer yoksa `[]`. `exceptId`: düzenlenen kaydın kendi masaları boş sayılır.
+- **Öneri:** `tables` her masa için `{ id, name, seats, areaId, areaName, free, occupied, dirty }`; `free` aralıkta rezervasyon yok, `occupied` şu an oturan var (açık adisyon ya da birleşik oturan grubun öteki masası), `dirty` ödenmiş ama temizlenmedi; yeten temiz masa varken önerilmez. `suggested` yeten en küçük masa, yoksa aynı bölümde birlikte yeten masalar; yer yoksa `[]`. `exceptId`: düzenlenen kaydın kendi masaları boş sayılır.
 
 **Saatler** şubenin saatidir. 00:30 takvimde ertesi gündür: `day` olarak ertesi günü gönderin. Listede ise satıştaki gibi iş gününe girer: şubenin iş günü 04:00'te bitiyorsa önceki günün listesinde görünür. Saatin ileri alındığı gece olmayan saat `400` alır. Süre gerçek dakikadır.
 

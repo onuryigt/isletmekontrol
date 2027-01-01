@@ -77,6 +77,7 @@ function ReservationRow({ r, d, shop, onForm, onEnd, onGuest }: { r: Reservation
     r.seatsShort && t('Sandalye yetmiyor'),
     r.guest?.blocked && t('Engellenmiş misafir'),
   ].filter(Boolean);
+  const fit = waiting ? d.waiting?.parties.find((x) => x.id === r.id) : undefined;
   const waited = Math.max(0, Math.floor((now - Date.parse(r.createdAt)) / 60_000));
   return (
     <Card variant="outlined" component="li" role="group" aria-label={`${r.time} ${r.name}`} sx={{ p: 1.5, listStyle: 'none', opacity: closed ? 0.75 : 1 }}>
@@ -97,6 +98,9 @@ function ReservationRow({ r, d, shop, onForm, onEnd, onGuest }: { r: Reservation
           <Typography variant="body2">
             {[t('{n} kişi', { n: r.partySize }), r.tables.length ? r.tables.map((x) => x.name).join(' + ') : waiting ? null : t('Masa verilmedi'), r.ticket && t('Adisyon {no}', { no: r.ticket.number })].filter(Boolean).join(' · ')}
           </Typography>
+          {fit && (fit.tables.length > 0
+            ? <StatusBadge status="ahead" label={t('{masa} şimdi boş', { masa: fit.tables.map((x) => x.name).join(' + ') })} />
+            : fit.minutes ? <Typography variant="body2" color="text.secondary">{t('Yaklaşık {n} dk sonra masa boşalır', { n: fit.minutes })}</Typography> : null)}
           {r.guest && (
             <Button size="small" sx={{ px: 0, minWidth: 0, textAlign: 'left' }} aria-label={t('{ad} kartını aç', { ad: r.guest.name })} onClick={() => onGuest(r.guest!.id)}>
               {[phoneText(r.guest.phone), r.guest.visits ? t('{n} ziyaret', { n: r.guest.visits }) : null, r.guest.noShows ? t('{n} kez gelmedi', { n: r.guest.noShows }) : null].filter(Boolean).join(' · ')}
@@ -135,6 +139,20 @@ function ReservationRow({ r, d, shop, onForm, onEnd, onGuest }: { r: Reservation
 
 function Rows({ items, label, ...rest }: { items: Reservation[]; label: string; d: ReservationDay; shop: string } & RowActions) {
   return <Stack component="ul" spacing={1} aria-label={label} sx={{ m: 0, p: 0 }}>{items.map((r) => <ReservationRow key={r.id} r={r} {...rest} />)}</Stack>;
+}
+
+/** Kapıdaki misafire söylenecek süre, sıradakilerden sonrası. Herkese yer varken yazılmaz. */
+function WalkIns({ d }: { d: ReservationDay }) {
+  const known = d.waiting?.walkIns.filter((x) => x.minutes !== null) ?? [];
+  if (!known.some((x) => x.minutes! > 0)) return null;
+  return (
+    <Box role="group" aria-label={t('Şimdi gelene söylenecek süre')}>
+      <Typography variant="body2">
+        {t('Şimdi gelene söylenecek süre')}: {known.map((x) => `${t('{n} kişi', { n: x.partySize })} ${x.minutes ? t('yaklaşık {n} dk', { n: x.minutes }) : t('hemen')}`).join(' · ')}
+      </Typography>
+      {d.waiting!.usualMinutes !== null && <Typography variant="caption" color="text.secondary">{t('Son 4 haftada masalar çoğunlukla {n} dk oturdu; tahmindir.', { n: d.waiting!.usualMinutes })}</Typography>}
+    </Box>
+  );
 }
 
 function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme ve şube adı. */ shop: string }) {
@@ -177,6 +195,7 @@ function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme
       </Stack>
       <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       {loading && <Loading />}
+      {!loading && <WalkIns d={d} />}
       {!loading && d.requests.length > 0 && (
         <SectionCard title={t('Onay bekleyen istekler')} subtitle={t('Bütün günlerden; onaylanana kadar masa tutmaz.')}>
           <Rows items={d.requests} label={t('Onay bekleyen istekler')} {...actions} />
@@ -202,7 +221,7 @@ function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme
         </SectionCard>
       </Box>}
       <Alert severity="info">{t('Misafiri masaya satış ekranındaki terminalden oturtun; adisyon orada açılır.')}</Alert>
-      {form && <ReservationForm branchId={branchId} d={d} shown={shown} mode={form.mode} r={form.r} onClose={() => setForm(null)} />}
+      {form && <ReservationForm branchId={branchId} d={d} shown={shown} mode={form.mode} r={form.r} offer={form.mode === 'confirm' ? d.waiting?.parties.find((x) => x.id === form.r?.id)?.tables.map((x) => x.id) : undefined} onClose={() => setForm(null)} />}
       {ending && <CloseDialog branchId={branchId} r={ending.r} kind={ending.kind} onClose={() => setEnding(null)} />}
       {settings && <OnlinePageDialog branchId={branchId} onClose={() => setSettings(false)} />}
       {guestId && <GuestDialog branchId={branchId} id={guestId} onClose={() => setGuestId(null)} />}

@@ -17,9 +17,11 @@ import { applyTx, reverseTx } from '../loyalty/loyalty.service';
 import { discountFor, FREQUENCY_LABEL, ProgramRules, ProgramType, sameWindow } from '../loyalty/loyalty';
 import { REWARD_NONE, scopeAt, scopeTest, ticketStart, type LoyaltyProducts } from '../loyalty/loyalty-scope';
 import { type BranchedProgram, bump, holdProgram, type PooledMember, pooled, programAt } from '../loyalty/loyalty-pool';
+import { basketEarn } from '../mobile-app/basket-earn';
 import { withTier } from '../loyalty/loyalty-tiers';
 import { isModuleEnabled } from '../modules/module-state';
 import { spendRedeemCode } from '../loyalty/redeem-code';
+import { pointlessPayments } from './corporate/corporate-db';
 import { type ProductRules, productRules, refundDelta, rewardsOf, tierOf } from './loyalty-products';
 import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
@@ -379,7 +381,12 @@ export async function loyaltyQuote(tx: Tx, ctx: StaffCtx, ticketId: string) {
     where: { id: { in: held.flatMap((p) => p.loyaltyTxId ? [p.loyaltyTxId] : []) }, reversedAt: null }, _sum: { points: true },
   }))._sum.points! : 0;
   const pickable = program ? await rewardLines(tx, price) : null;
+  // Sadakat, personel puanı, Ödenmez ya da puan kazandırmayan şirketin ödediği pay kazanımı değiştirir: o adisyonda söz verilmez.
+  const taken = await tx.posTicketPayment.findMany({ where: { ticketId, kind: { in: ['LOYALTY', 'STAFF_POINTS', 'UNPAID', 'ACCOUNT'] }, status: { in: ['SUCCESS', 'PENDING'] } }, select: { id: true, kind: true, status: true } });
+  const settled = taken.some((p) => p.kind !== 'ACCOUNT') || (await pointlessPayments(tx, ctx.accountId, taken)).size > 0;
+  const tops = live.filter((l) => !l.parentLineId).map((l) => ({ menuItemId: l.menuItemId ?? '', quantity: Number(l.quantity), net: pricing.tops.get(l.id)?.net ?? 0 }));
   const base = {
+    earn: found && !settled ? await basketEarn(tx, found, ticket.branchId, tops, pricing.total, ticketStart(ticket)) : null,
     products: program ? await quoteProducts(tx, price, program, rulesForItems, pickable, rewards) : null,
     // İşletme kademelerini kendisi yazdıysa sabit kademe gösterilmez; `memberTier` okunur.
     tier: member && !program?.tier ? tierOf(member.earnedTotal, program?.type === 'STAMP') : null,

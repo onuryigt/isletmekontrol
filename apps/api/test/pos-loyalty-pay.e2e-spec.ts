@@ -167,4 +167,24 @@ describe('POS-5 sadakatle ödeme', () => {
     const t2 = await ticketWith([[kebapId, 1]]);
     expect((await cmd(M(), t2, { type: 'PAY', paymentMethodId: loyaltyMethod, mode: 'AMOUNT', amount: 1_000 }, 422)).code).toBe('LOYALTY_FREQUENCY');
   });
+
+  it('adisyonun sadakat yanıtı bu alışverişte ne kazanılacağını ve ne eksik olduğunu söyler; kapanışla aynıdır', async () => {
+    await zero();
+    await program({ type: 'STAMP', stampThreshold: 3, stampReward: 'Kahve', minSpend: 12_000 });
+    const quote = async (t: { id: string }) => (await M().get(`/pos/tickets/${t.id}/loyalty`).expect(200)).body;
+    let t = await ticketWith([[kebapId, 1]]);
+    expect((await quote(t)).earn).toEqual({ type: 'STAMP', points: 0, missing: 2_000 });
+    t = (await cmd(M(), t, { type: 'ADD_ITEM', menuItemId: ayranId, quantity: 1 })).ticket;
+    expect((await quote(t)).earn).toEqual({ type: 'STAMP', points: 1, left: 2 });
+    await api(A).post(`/loyalty/members/${member.id}/adjust`).send({ points: 2, note: 'iki damga' }).expect(201);
+    expect((await quote(t)).earn).toEqual({ type: 'STAMP', points: 1, left: 0 });
+    t = (await M().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket;
+    await cmd(M(), t, { type: 'PAY', paymentMethodId: cashMethod });
+    expect(await balance()).toBe(3);
+    // Üyesi olmayan ve hakkı kullanılan adisyonda söz verilmez.
+    expect((await quote(await ticketWith([[kebapId, 2]], null))).earn).toBeNull();
+    const used = await ticketWith([[kebapId, 2]]);
+    await cmd(M(), used, { type: 'PAY', paymentMethodId: loyaltyMethod, mode: 'AMOUNT', amount: 10_000 });
+    expect((await quote(used)).earn).toBeNull();
+  });
 });

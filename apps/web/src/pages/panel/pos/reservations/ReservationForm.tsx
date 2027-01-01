@@ -46,7 +46,7 @@ function TableChoice({ tables, value, onChange }: { tables: SuggestedTable[]; va
               return (
                 <ToggleButton key={x.id} value={x.id} selected={on} disabled={!x.free && !on} size="small" sx={{ minHeight: 44, textTransform: 'none' }}
                   onChange={() => onChange(on ? value.filter((v) => v !== x.id) : [...value, x.id])}>
-                  {x.name} · {t('{n} kişilik', { n: x.seats })}{x.free ? (x.occupied ? ` · ${t('şu an dolu')}` : '') : ` · ${t('ayrılmış')}`}
+                  {x.name} · {t('{n} kişilik', { n: x.seats })}{x.free ? (x.occupied ? ` · ${t('şu an dolu')}` : x.dirty ? ` · ${t('Temizlenecek')}` : '') : ` · ${t('ayrılmış')}`}
                 </ToggleButton>
               );
             })}
@@ -57,7 +57,7 @@ function TableChoice({ tables, value, onChange }: { tables: SuggestedTable[]; va
   );
 }
 
-export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { branchId: string; d: ReservationDay; shown: string; mode: FormMode; r?: Reservation; onClose(): void }) {
+export function ReservationForm({ branchId, d, shown, mode, r, offer, onClose }: { /** Bekleyene listede söylenen boş masa. */ offer?: string[]; branchId: string; d: ReservationDay; shown: string; mode: FormMode; r?: Reservation; onClose(): void }) {
   const narrow = useNarrow();
   const [first] = useState(() => firstSlot(d, shown, mode, r));
   const [status, setStatus] = useState<NewStatus>('CONFIRMED');
@@ -83,7 +83,9 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
   const tables = suggestion.data?.tables ?? [];
   // Yalnız masası olmayan onaylı kayda kendiliğinden masa verilir; istek onaylanana kadar masa tutmaz.
   const auto = mode === 'confirm' || (mode === 'create' && status === 'CONFIRMED');
-  const suggested = suggestion.data?.suggested ?? [];
+  // Listede söylenen masa, form açılana kadar dolmadıysa ve soru değişmediyse önerinin önüne geçer.
+  const offered = !!offer?.length && partySize === r?.partySize && day === first.day && time === first.time && offer.every((id) => tables.some((x) => x.id === id && x.free && !x.occupied && !x.dirty));
+  const suggested = offered ? offer! : suggestion.data?.suggested ?? [];
   // Gönderilen masa, yanıtı belli olana kadar sabittir: kayıt yazılmışsa sunucu artık başka masa önerir.
   const [sent, setSent] = useState<string[]>([]);
   const chosen = locked ? sent : picked ?? (auto ? suggested : []);

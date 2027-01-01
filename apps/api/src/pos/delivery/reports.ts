@@ -5,26 +5,30 @@ import { isUUID } from 'class-validator';
 import { CsvColumn, toCsv } from '../../reports/csv';
 import type { Access } from '../../access/access';
 import { seesCost } from '../../stock/cost-access';
+import type { Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { imageUrlOf } from '../catalog-extras';
+import { effectivePrice } from '../catalog.service';
 import { tillExpired } from '../drawer/session-day';
 import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { callReceivers, receivesCalls } from '../call-receivers';
-import { CONTENT_CHANNELS } from '../qr/channel-content';
-import { PRICE_SOURCES } from '../qr/price-source';
+import { CONTENT_CHANNELS, contentOf } from '../qr/channel-content';
+import { PRICE_SOURCES, priceSourceOf } from '../qr/price-source';
 import { storedCart } from '../qr/cart';
 import { shownShares } from '../qr/call-shares';
 import { seenView } from '../qr/feedback-seen';
+import { lookedNotSold } from '../qr/looked-not-sold';
 import { menuLinks } from '../qr/menu';
+import { hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from '../qr/visibility';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { busyNow } from './busy';
-import { channelPrices } from './channels';
+import { applyChannel, channelPrices } from './channels';
 import { commissionView, orderRate } from './commission';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
@@ -33,7 +37,8 @@ import { connectionId, DeliveryDrivers, deliveryDemoEnabled, type Connection } f
 import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
-import { zonesOn } from './zones';
+import { placeName, together, type TogetherOrder } from './together';
+import { matchZone, zonesOn } from './zones';
 import { courierWait, deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
 
 function compatible(c: Connection) {
@@ -63,6 +68,30 @@ export function deliveryReportRange(from: string | undefined, to: string | undef
   const until = zonedInstant(nextDay, shift, timezone);
   if ((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000 >= 366) throw new BadRequestException('Rapor aralığı en fazla 366 gün olabilir.');
   return { from: start, to: end, fromAt, until };
+}
+
+type Waiting = TogetherSource & { addressId: string | null; zoneId: string | null; zoneName: string | null; ticket: { number: number }; promisedAt: Date | null; acceptedAt: Date | null; timeline: Prisma.JsonValue };
+type TogetherSource = Pick<TogetherOrder, 'id' | 'status' | 'courier' | 'shiftId' | 'stopped' | 'scheduled' | 'createdAt'>;
+/** Adres ve bölge yalnız kuryeye verilecek paket varsa okunur. */
+async function togetherOf(tx: Tx, branchId: string, all: Waiting[], shifts: { id: string; full: boolean }[], now: Date) {
+  const open = all.filter(d => d.courier === 'OWN' && ['ACCEPTED', 'READY', 'CALLED'].includes(d.status));
+  if (open.length < 2) return null;
+  const ids = [...new Set(open.flatMap(d => d.addressId ?? []))];
+  const places = await tx.posAddress.findMany({ where: { branchId, id: { in: ids } }, select: { id: true, neighborhood: true, address: true } });
+  const zones = await tx.posDeliveryZone.findMany({ where: { branchId, active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
+  return together(open.map(d => {
+    const address = places.find(a => a.id === d.addressId);
+    const listed = address && matchZone(zones, address);
+    return {
+      id: d.id, number: d.ticket.number, status: d.status, courier: d.courier, shiftId: d.shiftId, stopped: d.stopped, scheduled: d.scheduled, createdAt: d.createdAt,
+      // Müşterinin seçtiği saat teslim saatidir; mutfağın bitireceği anı yalnız onaydaki süre söyler.
+      readyAt: deliveryTimeSource(d) === 'ESTIMATED' ? d.promisedAt : null,
+      // İşletmenin mahalle listesinde bulunan ad geçer: yazımı farklı adresler de aynı mahallede buluşur.
+      place: listed?.zone && listed.neighborhood ? listed.neighborhood : address ? placeName(address) : null,
+      // Mahallesiz bölge "öteki bütün adresler" demektir; aynı yönü göstermez.
+      address: address?.address ?? null, zoneId: d.zoneId, zone: zones.some(z => z.id === d.zoneId && z.neighborhoods.length) ? d.zoneName : null,
+    };
+  }), shifts, now);
 }
 
 export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, filter = 'ALL', page = 0, ctx?: StaffCtx, mine = false, from?: string, to?: string) {
@@ -96,6 +125,10 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const weighed = new Set(lineItemIds.length ? (await tx.posMenuItem.findMany({
     where: { businessId: s.businessId, id: { in: lineItemIds }, saleUnit: 'KG' }, select: { id: true },
   })).map(i => i.id) : []);
+  const shifts = await tx.posCourierShift.findMany({ where: { branchId, ...(mine && ctx ? { membershipId: ctx.membershipId } : {}), OR: [{ closedAt: null }, { closedAt: { gte: today } }] } });
+  const activeOf = (id: string) => all.filter(d => d.shiftId === id && !d.completedAt).length;
+  const full = (c: { id: string; closedAt: Date | null }) => !c.closedAt && !!cfg.branch.courierLimit && activeOf(c.id) >= cfg.branch.courierLimit;
+  const pairs = cfg.branch.assign && !mine ? await togetherOf(tx, branchId, all.map(d => ({ ...d, stopped: platformCancelled(d) })), shifts.filter(c => !c.closedAt).map(c => ({ id: c.id, full: full(c) })), now) : null;
   const orders = slice.map(d => {
     const remoteCancelled = platformCancelled(d);
     const actions = nextActions(d, cfg.branch.assign);
@@ -107,22 +140,20 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
       addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
       zoneName: d.zoneName, deliveryFee: d.deliveryFee,
-      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, ...waiting(d), promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
+      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, ...waiting(d), together: pairs?.get(d.id) ?? null, promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
       timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason, courier: d.courier, shiftId: d.shiftId,
       lines: lines.filter(l => l.ticketId === d.ticketId).map(({ menuItemId, ...l }) => ({ ...l, quantity: Number(l.quantity), ...(menuItemId && weighed.has(menuItemId) ? { saleUnit: 'KG' } : {}) })),
       ...(remoteCancelled ? {remoteCancelled:true}:{}), nextActions: remoteCancelled ? afterCancellation(actions,!ctx || manager(ctx)) : actions,
       reasons: remoteCancelled ? [cancellationReason,...bridgeReasons] : allowedReasons(drivers, s, cfg, d)
     };
   });
-  const shifts = await tx.posCourierShift.findMany({ where: { branchId, ...(mine && ctx ? { membershipId: ctx.membershipId } : {}), OR: [{ closedAt: null }, { closedAt: { gte: today } }] } });
-  const activeOf = (id: string) => all.filter(d => d.shiftId === id && !d.completedAt).length;
   // Teslimat sürerken nakit yalnız süresi dolan kasada devredilir (`OrdersService.shift`).
   const expired = shifts.some(c => !c.closedAt && c.cash > 0 && activeOf(c.id)) && await tillExpired(tx, s.accountId, branchId);
   const couriers = shifts.map(shift => {
     const assigned = all.filter(d => d.shiftId === shift.id);
     const active = activeOf(shift.id);
     return {
-      ...shift, active, full: !shift.closedAt && !!cfg.branch.courierLimit && active >= cfg.branch.courierLimit, canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.status === 'DELIVERED' && d.completedAt && d.completedAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
+      ...shift, active, full: full(shift), canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.status === 'DELIVERED' && d.completedAt && d.completedAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
       averageMinutes: mean(assigned.filter(d => d.status === 'DELIVERED').map(d => (Number(d.completedAt) - Number(d.createdAt)) / 60000))
     };
   });
@@ -386,6 +417,37 @@ export function reportMenu(raw: unknown): string | undefined {
   return String(raw).toLowerCase();
 }
 
+/** Bakılan ürünlerin şubedeki bütün satışıyla karşılaştırması; misafirin menüde görmediği ürün girmez. */
+async function lookedItems(tx: Tx, s: BranchScope, range: { fromAt: Date; until: Date }, products: { itemId: string; views: number }[]) {
+  if (!products.length) return null;
+  const { qr } = await settings(tx, s);
+  const metaOf = new Map(qr.products.map(p => [p.itemId, p]));
+  const hiddenCats = hiddenCategoryIds(await loadVisibilityCategories(tx, s.businessId), 'QR');
+  const rows = (await tx.posMenuItem.findMany({
+    where: { businessId: s.businessId, active: true, archivedAt: null, openPrice: false },
+    select: { id: true, name: true, menuCategoryId: true, saleUnit: true, price: true, active: true, archivedAt: true, imageKey: true, description: true, prices: { where: { branchId: s.branchId }, select: { price: true, available: true } } },
+  })).filter(row => effectivePrice(row, row.prices[0]).available && !metaOf.get(row.id)?.hidden && !hiddenByCategory(hiddenCats, row.menuCategoryId));
+  // Fiyat misafirin menüde gördüğüdür. Kilo fiyatı porsiyonla karşılaştırılmaz.
+  const defs = qr.showRequestPrice ? await loadMenuDefs(tx, s.businessId, s.branchId, null) : null;
+  if (defs) await applyChannel(tx, s.branchId, priceSourceOf({ qr }, 'QR'), defs);
+  const priceOf = (row: (typeof rows)[number]) => row.saleUnit === 'PIECE' ? defs?.items.get(row.id)?.price ?? null : null;
+  // Tartılı ürünün kilosu adet değildir; her satırı bir satış sayılır.
+  const sales = await tx.$queryRaw<{ id: string; n: number }[]>`
+    SELECT l.menu_item_id AS id, sum(CASE WHEN m.sale_unit = 'KG' THEN 1 ELSE greatest(l.quantity - l.refunded_quantity, 0) END)::float8 AS n
+    FROM pos_ticket_lines l JOIN pos_tickets t ON t.id = l.ticket_id JOIN pos_menu_items m ON m.id = l.menu_item_id
+    WHERE t.branch_id = ${s.branchId}::uuid AND t.status = 'PAID' AND t.closed_at >= ${range.fromAt} AND t.closed_at < ${range.until}
+      AND l.menu_item_id = ANY(${products.map(p => p.itemId)}::uuid[]) AND l.removed_at IS NULL
+    GROUP BY l.menu_item_id`;
+  const sold = new Map(sales.map(x => [x.id, x.n])), views = new Map(products.map(p => [p.itemId, p.views]));
+  return lookedNotSold(rows.flatMap(row => {
+    const meta = metaOf.get(row.id), seen = views.get(row.id);
+    return seen ? [{
+      itemId: row.id, name: row.name, categoryId: row.menuCategoryId, views: seen, sold: Math.round(sold.get(row.id) ?? 0), price: priceOf(row),
+      photo: !!(contentOf(meta, 'QR').imageUrl || meta?.wideImageUrl || row.imageKey), text: !!(meta?.description?.trim() || row.description?.trim()),
+    }] : [];
+  }), rows.flatMap(row => { const price = priceOf(row); return price === null ? [] : [{ itemId: row.id, categoryId: row.menuCategoryId, price }]; }));
+}
+
 /**
  * QR menü raporu. `items` verilirse tıklama, ürün, kategori ve saat sayıları yalnız
  * o ürünleri sayar; menü açılışı, doluluk ve görüşler ürüne bağlı olmadığından değişmez.
@@ -488,5 +550,9 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
     products: productRows,
+    // Satış hangi menüden geldiğini bilmez ve olağan oran bütün ürünlerle bulunur: süzgeçte hesaplanmaz.
+    // Aralığın ortasında açılan menüde önceki satışlar sayılmaz.
+    looked: items.length || menu || !visits.length ? null
+      : await lookedItems(tx, s, { fromAt: visits.reduce((at, v) => v.createdAt < at ? v.createdAt : at, visits[0].createdAt), until: range.until }, productRows),
   };
 }

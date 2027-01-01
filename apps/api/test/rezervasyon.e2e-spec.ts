@@ -506,6 +506,51 @@ describe('rezervasyon', () => {
       expect(now.suggested).not.toContain(T.M33);
     });
 
+    it('bekleme planı: boş masa sıradakine, dolan masa son haftaların oturma süresiyle; yalnız bugün gelir', async () => {
+      const { ticket } = (await L().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: T.M36 }).expect(200)).body;
+      const own = api(B, B), desk = '/pos/reservations/' + B.branchId;
+      await own.put('/modules/RESERVATION').send({ enabled: true });
+      const plan = async (query = '') => (await own.get(desk + query).expect(200)).body.waiting;
+      // Masası olmayan şubede plan yoktur; önceki testlerin masaları kaldırılır.
+      await db.query('UPDATE pos_tables SET archived_at = now() WHERE branch_id = $1', [B.branchId]);
+      expect(await plan()).toBeNull();
+      const area = (await own.post('/pos/areas').send({ branchId: B.branchId, name: 'Bahçe' }).expect(201)).body;
+      const saved = (await own.put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, fixtures: [], tables: [{ name: 'B1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 2 }, { name: 'B2', shape: 'RECT', x: 5, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }] }).expect(200)).body;
+      const [b1, b2] = ['B1', 'B2'].map((n) => saved.tables.find((t: any) => t.name === n).id);
+      const add = (values: string, params: unknown[] = []) => db.query(`INSERT INTO pos_tickets SELECT (jsonb_populate_record(t, jsonb_build_object('id', gen_random_uuid(), 'account_id', $2::text, 'business_id', $3::text, 'branch_id', $4::text, 'table_id', $5::text, 'client_op_id', gen_random_uuid()) || ${values})).* FROM pos_tickets t, generate_series(1, ${params.length ? 1 : 30}) n WHERE t.id = $1`, [ticket.id, B.accountId, B.businessId, B.branchId, b2, ...params]);
+      // 30 kapanmış adisyon, 51 ile 80 dakika arası; biri hâlâ açık, 60 dakikadır oturuyor.
+      await add(`jsonb_build_object('number', 1000 + n, 'status', 'PAID', 'opened_at', now() - interval '3 days' - (50 + n) * interval '1 minute', 'closed_at', now() - interval '3 days')`);
+      await add(`jsonb_build_object('number', 2000, 'opened_at', now() - $6 * interval '1 minute')`, [60]);
+      const wait = async (partySize: number) => (await own.post(desk).send({ clientRequestId: randomUUID(), name: 'Sıradaki', partySize, status: 'WAITING' }).expect(201)).body.id;
+      const [four, two, late] = [await wait(4), await wait(2), await wait(2)];
+      expect(await plan()).toEqual({
+        usualMinutes: 65, walkIns: [2, 4, 6].map((partySize) => ({ partySize, minutes: null })),
+        parties: [{ id: four, minutes: 10, tables: [] }, { id: two, minutes: 0, tables: [{ id: b1, name: 'B1' }] }, { id: late, minutes: 65, tables: [] }],
+      });
+      // Aynı masada sonradan açılan hesap süreyi baştan başlatmaz.
+      await add(`jsonb_build_object('number', 2001, 'opened_at', now() - $6 * interval '1 minute')`, [5]);
+      expect((await plan()).parties[0].minutes).toBe(10);
+      // Ödenmiş ama temizlenmemiş masa boş değildir.
+      await db.query('UPDATE pos_tables SET dirty_at = now() WHERE id = $1', [b1]);
+      expect((await plan()).parties[1]).toEqual({ id: two, minutes: 5, tables: [] });
+      expect((await own.post(desk + '/suggest').send({ partySize: 2, exceptId: two }).expect(200)).body).toMatchObject({ suggested: [b1], tables: [{ name: 'B1', dirty: true, occupied: false }, { name: 'B2', dirty: false, occupied: true }] });
+      await db.query('UPDATE pos_tables SET dirty_at = NULL WHERE id = $1', [b1]);
+      expect(await plan('?day=' + farDay(3))).toBeNull();
+      // Öneri masa ayırmaz: başkası o masaya yazılabilir.
+      await own.post(desk).send({ clientRequestId: randomUUID(), name: 'Telefon', partySize: 2, ...later(20), tableIds: [b1] }).expect(201);
+      expect((await plan()).parties[1]).toEqual({ id: two, minutes: null, tables: [] });
+      // Birleşik oturmada hesabı olmayan masa da doludur; ayrılan süre dolsa da.
+      const big = (await own.post(desk).send({ clientRequestId: randomUUID(), name: 'Kalabalık', partySize: 6, ...later(5) }).expect(201)).body;
+      const account = (await db.query('SELECT id FROM pos_tickets WHERE table_id = $1 AND number = 2000', [b2])).rows[0].id;
+      await db.query("DELETE FROM pos_reservation_tables WHERE table_id = $1", [b1]);
+      await db.query("INSERT INTO pos_reservation_tables (account_id, reservation_id, table_id, sort_order) SELECT $1, $2, x.id, x.n - 1 FROM unnest($3::uuid[]) WITH ORDINALITY x(id, n)", [B.accountId, big.id, [b2, b1]]);
+      for (const ends of [60, -5]) {
+        await db.query("UPDATE pos_reservations SET status = 'SEATED', ticket_id = $2, starts_at = now() - interval '60 minutes', seated_at = now() - interval '60 minutes', ends_at = now() + $3 * interval '1 minute' WHERE id = $1", [big.id, account, ends]);
+        expect((await plan()).parties[1]).toEqual({ id: two, minutes: 10, tables: [] });
+      }
+      expect((await own.post(desk + '/suggest').send({ partySize: 2, exceptId: two }).expect(200)).body).toMatchObject({ suggested: [], tables: [{ name: 'B1', occupied: true }, { name: 'B2', occupied: true }] });
+    });
+
     it('panelden de aynı uçlar çalışır; oturtma panelde yoktur', async () => {
       const r = (await api(manager).post(panel()).send(body({ day: farDay(81) })).expect(201)).body;
       expect(r.createdByName).toBe('Mine Müdür');

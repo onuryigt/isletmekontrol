@@ -99,6 +99,21 @@ export async function holdsIn(tx: Tx, s: Pick<BranchScope, 'accountId' | 'branch
   return except.ticketId ? holds.filter((h) => h.status !== 'SEATED' || h.ticket?.id !== except.ticketId) : holds;
 }
 
+/**
+ * Şu an oturulan masalar ve oturulma anı: açık adisyonlar ve adisyonu başka masada duran birleşik oturma.
+ * Aynı masada birden çok adisyon varsa en eskisi sayılır; süresi aşılmış oturma da masayı tutar.
+ */
+export async function satTables(tx: Tx, s: Pick<BranchScope, 'accountId' | 'branchId'>, now: Date): Promise<Map<string, Date>> {
+  const open = await tx.posTicket.findMany({ where: { branchId: s.branchId, status: 'OPEN', tableId: { not: null } }, select: { tableId: true, openedAt: true } });
+  const since = new Map<string, Date>();
+  const sit = (id: string, at: Date) => { const old = since.get(id); if (!old || at < old) since.set(id, at); };
+  for (const t of open) sit(t.tableId!, t.openedAt);
+  for (const h of await holdsIn(tx, s, plus(now, -MAX_DURATION), now)) {
+    if (h.status === 'SEATED') for (const id of h.tableIds) if (!since.has(id)) sit(id, h.startsAt);
+  }
+  return since;
+}
+
 /** `tableLock` alındıktan SONRA çağrılır; kilitsiz bakışta iki istek de masayı boş görür. */
 export async function assertFree(tx: Tx, s: BranchScope, tables: { id: string; name: string }[], from: Date, to: Date, except?: Except) {
   if (!tables.length) return;

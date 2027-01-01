@@ -62,8 +62,15 @@ export interface Panel {
   targets: { target: string; name: string; price: number }[]; prices: { channel: string; target: string; price: number }[];
 }
 export type Shift = Staff & { full?: boolean; id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
+export interface Together {
+  /** `COURIER`: paketler zaten aynı kuryede. */
+  by: 'PLACE' | 'ZONE' | 'COURIER'; name: string | null;
+  orders: { id: string; number: number; address?: string | null }[]; soon: { number: number; minutes: number }[]; couriers: { shiftId: string; numbers: number[] }[];
+}
 export type Order = {
   courierLate?: boolean; courierWait?: number | null;
+  /** Aynı yöne giden öteki paketler; alan yoksa sunucu birlikte göndermeyi bilmez. */
+  together?: Together | null;
   zoneName?: string | null; deliveryFee?: number;
   typeName?: string | null;
   remoteCancelled?: boolean;
@@ -112,6 +119,8 @@ export interface QrReport {
   /** Hangi menüden geldiği yazılmamış eski kayıt sayısı. */
   menuUnknown?: number;
   products: { itemId?: string; name: string; category?: string | null; clicks?: number; views: number; bought: number; missedBp: number }[];
+  /** Çok bakılıp az satılanlar. null: süzgeç var ya da kayıt az; alan yoksa sunucu eskidir. */
+  looked?: { itemId: string; name: string; views: number; sold: number; usual: number; reasons: string[]; price?: number; categoryPrice?: number }[] | null;
   range?: { from: string; to: string };
   totals?: { opens: number; clicks: number; sessions: number; feedback: number; unseen?: number; avgStars: number | null; recommendBp: number | null; moods: Record<'GOOD' | 'OK' | 'BAD', number>; complaints: number };
   categories?: { name: string | null; clicks: number; shareBp: number }[];
