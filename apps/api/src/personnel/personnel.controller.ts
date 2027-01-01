@@ -16,10 +16,11 @@ import {
   CreateDocumentTypeDto,
   CreateRecordDto,
   DepartureDto,
-  DocumentTrackingQueryDto,
+  DocumentShiftGapsQueryDto, DocumentTrackingQueryDto,
   DocumentTypeQueryDto,
   EmploymentDto,
   PeopleQueryDto,
+  StartersQueryDto,
   ProfileQueryDto,
   RecordQueryDto,
   RehireDto,
@@ -33,6 +34,8 @@ import {
 } from './personnel.dto';
 import { PersonnelService } from './personnel.service';
 import { ProfileChangesService } from './profile-changes.service';
+import { StartersService } from './starters.service';
+import { TurnoverService } from './turnover.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -60,9 +63,25 @@ export class PersonnelController {
     private readonly records: PersonnelRecordsService,
     private readonly documents: PersonnelDocumentsService,
     private readonly changes: ProfileChangesService,
+    private readonly startersService: StartersService,
+    private readonly turnoverService: TurnoverService,
   ) {}
 
   // --- Kişi listesi ve kart -------------------------------------------------
+
+  /** Deneme süresi bitmek ya da birinci yılı dolmak üzere olanlar (docs/sozlesme/yeni-baslayanlar.md). */
+  @RequirePermission('PERSONNEL_VIEW')
+  @Get('starters')
+  starters(@CurrentAccess() access: Access, @Query() q: StartersQueryDto) {
+    return this.startersService.list(access, q.branchId);
+  }
+
+  /** Son bir yılda ayrılanlar, oranı ve nedenleri (docs/sozlesme/isten-ayrilma.md). */
+  @RequirePermission('PERSONNEL_VIEW')
+  @Get('turnover')
+  turnover(@CurrentAccess() access: Access, @Query() q: StartersQueryDto) {
+    return this.turnoverService.report(access, q.branchId);
+  }
 
   @RequirePermission('MEMBER_VIEW')
   @Get('people')
@@ -202,6 +221,13 @@ export class PersonnelController {
   @Get('documents/tracking')
   tracking(@CurrentAccess() access: Access, @Query() q: DocumentTrackingQueryDto) {
     return this.documents.tracking(access, q);
+  }
+
+  /** Vardiya planı: bu hafta çalışacağı gün zorunlu belgesi geçerli olmayan kişiler. */
+  @RequirePermission('PERSONNEL_VIEW')
+  @Get('documents/shift-gaps')
+  shiftGaps(@CurrentAccess() access: Access, @Query() q: DocumentShiftGapsQueryDto) {
+    return this.documents.shiftGaps(access, q);
   }
 
   @RequirePermission('PERSONNEL_VIEW')

@@ -61,7 +61,7 @@ describe('rafta bekleyen mal', () => {
   };
 
   it('dibi kalmış mevsimlik malın üstüne yenisi gelince ilk haftalarda yanlış söylenmez', () => {
-    for (let n = 1; n <= 40; n += 1) expect(run(0.3, 200 + n, (d) => (d > 200 ? 0.5 : 0), (d) => (d === 201 ? 20 : 0))).toBeNull();
+    for (const left of [0.3, 7]) for (let n = 1; n <= 40; n += 1) expect(run(left, 200 + n, (d) => (d > 200 ? 0.5 : 0), (d) => (d === 201 ? 20 : 0))).toBeNull();
     // Gerçekten çok alındıysa iki hafta sonra söylenir.
     expect(run(0.3, 220, (d) => (d > 200 ? 0.5 : 0), (d) => (d === 201 ? 200 : 0))).toMatchObject({ kind: 'SLOW', perDay: 0.5 });
   });

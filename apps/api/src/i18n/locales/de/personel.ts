@@ -929,6 +929,19 @@ const sozluk: Record<string, string> = {
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "Überstunden in diesem Jahr: {sure}; die gesetzliche Jahresgrenze von 270 Stunden ist überschritten.",
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "Überstunden in diesem Jahr: {sure}; noch {kalan} bis zur gesetzlichen Jahresgrenze von 270 Stunden.",
   "Yalnızca bu yıl ve geçen yıl görülebilir.": "Nur dieses und das letzte Jahr können angezeigt werden.",
+  "{ad}: iki aylık deneme süresi bugün bitiyor": "{ad}: Die zweimonatige Probezeit endet heute",
+  "{ad}: iki aylık deneme süresinin bitmesine {gun} gün kaldı": "{ad}: Noch {gun} Tage bis zum Ende der zweimonatigen Probezeit",
+  "Son gün: {tarih}. Geldiği, geciktiği ve gelmediği günlere bakıp devam kararını verin.": "Letzter Tag: {tarih}. Sehen Sie sich Anwesenheit, Verspätungen und Fehltage an und entscheiden Sie über die Weiterbeschäftigung.",
+  "Gider kalemlerinin aylık bütçesi değişti": "Monatliche Ausgabenbudgets geändert",
+  "Aynı kategori iki kez gönderildi.": "Dieselbe Kategorie wurde zweimal gesendet.",
+  "{sube}: {n} gider kaleminin bütçesi aşıldı ya da aşılacak": "{sube}: {n} Ausgabenbudgets sind oder werden überschritten",
+  "{sube}: {kalem} bütçesi aşıldı": "{sube}: Budget für {kalem} überschritten",
+  "{sube}: {kalem} bütçesi bu ay aşılabilir": "{sube}: Budget für {kalem} könnte diesen Monat überschritten werden",
+  "{kalem}: {harcanan} harcandı, aylık bütçe {butce}.": "{kalem}: {harcanan} ausgegeben, Monatsbudget {butce}.",
+  "{kalem}: {harcanan} harcandı, ay sonunda yaklaşık {beklenen} olur; aylık bütçe {butce}.": "{kalem}: {harcanan} ausgegeben, bis Monatsende etwa {beklenen}; Monatsbudget {butce}.",
+  "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "Das Kostenziel legt fest, wer Löhne und Umsatz sehen darf.",
+  "Hedef 1 ile 99 arasında tam sayı olmalı.": "Das Ziel muss eine ganze Zahl von 1 bis 99 sein.",
+  "Şubenin personel maliyeti hedefi değişti": "Personalkostenziel der Filiale geändert",
 };
 
 export default sozluk;

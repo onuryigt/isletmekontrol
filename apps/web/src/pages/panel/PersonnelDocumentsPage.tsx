@@ -106,7 +106,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
   const noTypes = types.data?.length === 0;
 
   function exportCsv() {
-    const header = [translate('Kişi'), translate('Şubeler'), translate('Belge türü'), translate('Belge no'), translate('Veriliş'), translate('Bitiş'), translate('Durum'), translate('Kalan gün')];
+    const header = [translate('Kişi'), translate('Şubeler'), translate('Belge türü'), translate('Belge no'), translate('Veriliş'), translate('Bitiş'), translate('Durum'), translate('Kalan gün'), translate('Belgesiz ilk vardiya')];
     const body = rows.map((r) => [
       r.personName,
       r.branches.join(', '),
@@ -116,6 +116,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
       r.expiresOn ? fmtDate(r.expiresOn) : '',
       translate(DOCUMENT_STATUS[r.status].label),
       r.daysLeft === null ? '' : String(r.daysLeft),
+      r.uncoveredShiftOn ? fmtDate(r.uncoveredShiftOn) : '',
     ]);
     const text = [header, ...body].map((r) => r.map(csvCell).join(';')).join('\r\n');
     saveBlob(new Blob([`﻿${text}`], { type: 'text/csv;charset=utf-8' }), `belge-takibi-${tracking.data?.today ?? ''}.csv`);
@@ -234,6 +235,11 @@ function TrackingRow({ row: r }: { row: DocumentTrackingRow }) {
         {r.daysLeft !== null && (r.status === 'EXPIRED' || r.status === 'EXPIRING') && (
           <Typography variant="body2" color="text.secondary">
             {daysLeftText(r.daysLeft)}
+          </Typography>
+        )}
+        {r.uncoveredShiftOn && (
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            {translate('{gun} günü belgesiz çalışacak', { gun: fmtDate(r.uncoveredShiftOn) })}
           </Typography>
         )}
       </TableCell>

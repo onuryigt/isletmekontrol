@@ -25,8 +25,8 @@ const TELL_DAYS = 90;
 const MOVE_DAYS = 30;
 /** Mal dönemde bundan az gün durduysa hızı bilinmez: bir iki günlük çıkış aylara yayılmaz. */
 const MIN_HELD_DAYS = 14;
-/** Gelen mal, elde kalanı en az dört katına çıkardıysa yeni bir başlangıçtır: önceki günler bu malın hızını göstermez. */
-const RESTART_SHARE = 0.25;
+/** Gelen mal eldekini en az iki katına çıkardıysa yeni bir başlangıçtır: önceki günler bu malın hızını göstermez. */
+const RESTART_SHARE = 0.5;
 /** Bundan küçük tutar (kuruş) uğraşmaya değmez. */
 const MIN_VALUE = 5_000;
 /** Satış günlerinin bu kadarından çoğu stoktan hiç düşülmediyse şubenin çıkışı bilinmiyordur. */

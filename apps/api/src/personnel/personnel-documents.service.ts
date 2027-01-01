@@ -18,9 +18,11 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
+import { addDays, localClock, zonedInstant } from '../common/clock';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
+import { daysWithoutDocument, SHIFT_LOOKAHEAD_DAYS } from './document-shifts';
 import { covers, loadPerson, matchesQuery, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights, todayDay } from './person';
-import { CreateDocumentDto, CreateDocumentTypeDto, DocumentTrackingQueryDto, UpdateDocumentDto, UpdateDocumentTypeDto } from './personnel.dto';
+import { CreateDocumentDto, CreateDocumentTypeDto, DocumentShiftGapsQueryDto, DocumentTrackingQueryDto, UpdateDocumentDto, UpdateDocumentTypeDto } from './personnel.dto';
 import { detectDocumentFile, maxPersonnelFileBytes, PersonnelFileStorage, UploadedFile } from './personnel-file-storage';
 import { dayDate, documentStatus, isoDay, isRealDay } from './validators';
 
@@ -28,6 +30,27 @@ type TypeRow = NonNullable<Awaited<ReturnType<Tx['personnelDocumentType']['findU
 type DocRow = NonNullable<Awaited<ReturnType<Tx['memberDocument']['findUnique']>>> & { type: { name: string; warnDays: number; hasExpiry: boolean; archivedAt: Date | null } };
 
 const DOC_INCLUDE = { type: { select: { name: true, warnDays: true, hasExpiry: true, archivedAt: true } } } as const;
+
+/** Çalışacağı gün geçerli belgesi olmayan kişi; `expiresOn` boşsa belge hiç yok. */
+interface GapRow {
+  membershipId: string;
+  personName: string;
+  typeId: string;
+  typeName: string;
+  expiresOn: string | null;
+  days: string[];
+}
+
+/** Kişi + tür başına en güncel belge (süresiz olan ya da en geç biten). */
+function latestDocuments(docs: DocRow[]): Map<string, DocRow> {
+  const best = new Map<string, DocRow>();
+  for (const d of docs) {
+    const key = `${d.membershipId}:${d.typeId}`;
+    const prev = best.get(key);
+    if (!prev || (prev.expiresOn !== null && (d.expiresOn === null || d.expiresOn > prev.expiresOn))) best.set(key, d);
+  }
+  return best;
+}
 
 export function typeView(t: TypeRow, documentCount?: number) {
   return {
@@ -403,13 +426,8 @@ export class PersonnelDocumentsService {
       const docs = ids.length
         ? await tx.memberDocument.findMany({ where: { membershipId: { in: ids }, type: { archivedAt: null } }, include: DOC_INCLUDE })
         : [];
-      // Kişi + tür başına en güncel belge (süresiz olan ya da en geç biten).
-      const best = new Map<string, DocRow>();
-      for (const d of docs) {
-        const key = `${d.membershipId}:${d.typeId}`;
-        const prev = best.get(key);
-        if (!prev || (prev.expiresOn !== null && (d.expiresOn === null || d.expiresOn > prev.expiresOn))) best.set(key, d);
-      }
+      const best = latestDocuments(docs);
+      const shiftDays = await this.shiftDays(tx, ids, today, addDays(today, SHIFT_LOOKAHEAD_DAYS));
       type Row = {
         membershipId: string;
         personName: string;
@@ -423,18 +441,21 @@ export class PersonnelDocumentsService {
         status: 'EXPIRED' | 'EXPIRING' | 'MISSING' | 'VALID' | 'NO_EXPIRY';
         daysLeft: number | null;
         hasFile: boolean;
+        /** Önümüzdeki 30 günde bu belge geçerli olmadan çalışacağı ilk gün. */
+        uncoveredShiftOn: string | null;
       };
       const rows: Row[] = [];
       for (const c of people) {
         const base = { membershipId: c.member.id, personName: c.member.user.fullName, branches: c.wp.all ? [] : c.wp.branches.map((b) => b.name) };
+        const days = shiftDays.get(c.member.id) ?? [];
         for (const t of types) {
           if (q.typeId && t.id !== q.typeId) continue;
           const d = best.get(`${c.member.id}:${t.id}`);
           if (d) {
             const v = documentView(d, today);
-            rows.push({ ...base, typeId: t.id, typeName: t.name, documentId: d.id, number: v.number, issuedOn: v.issuedOn, expiresOn: v.expiresOn, status: v.status, daysLeft: v.daysLeft, hasFile: v.hasFile });
+            rows.push({ ...base, typeId: t.id, typeName: t.name, documentId: d.id, number: v.number, issuedOn: v.issuedOn, expiresOn: v.expiresOn, status: v.status, daysLeft: v.daysLeft, hasFile: v.hasFile, uncoveredShiftOn: daysWithoutDocument(v.expiresOn, days)[0] ?? null });
           } else if (t.required) {
-            rows.push({ ...base, typeId: t.id, typeName: t.name, documentId: null, number: null, issuedOn: null, expiresOn: null, status: 'MISSING', daysLeft: null, hasFile: false });
+            rows.push({ ...base, typeId: t.id, typeName: t.name, documentId: null, number: null, issuedOn: null, expiresOn: null, status: 'MISSING', daysLeft: null, hasFile: false, uncoveredShiftOn: daysWithoutDocument(undefined, days)[0] ?? null });
           }
         }
       }
@@ -456,6 +477,59 @@ export class PersonnelDocumentsService {
         })
         .sort((a, b) => rank[a.status] - rank[b.status] || (a.daysLeft ?? 1e9) - (b.daysLeft ?? 1e9) || a.personName.localeCompare(b.personName, 'tr'));
       return { today, summary, rows: shown };
+    });
+  }
+
+  /** Kişi başına, verilen günlerde (ikisi de dahil) başlayan vardiyaların şube saatine göre günleri. */
+  private async shiftDays(tx: Tx, membershipIds: string[], from: string, to: string, branchId?: string) {
+    const out = new Map<string, string[]>();
+    if (!membershipIds.length || from > to) return out;
+    // Şubelerin saat dilimi farklı olabilir: bir gün geniş okunur, gün şube saatiyle süzülür.
+    const shifts = await tx.shift.findMany({
+      where: { membershipId: { in: membershipIds }, branchId, startsAt: { gte: zonedInstant(addDays(from, -1), 0, 'UTC'), lt: zonedInstant(addDays(to, 2), 0, 'UTC') } },
+      select: { membershipId: true, startsAt: true, branch: { select: { business: { select: { timezone: true } } } } },
+    });
+    for (const s of shifts) {
+      const { day } = localClock(s.startsAt, s.branch.business.timezone);
+      if (day < from || day > to) continue;
+      const list = out.get(s.membershipId);
+      if (list) list.push(day);
+      else out.set(s.membershipId, [day]);
+    }
+    return out;
+  }
+
+  /**
+   * Vardiya planının haftası için: bu şubede, çalışacağı gün zorunlu belgesi
+   * dolmuş ya da hiç olmayan kişiler. Geçmiş günler sayılmaz; plan engellenmez,
+   * yalnız söylenir. Özlük dosyasını göremediği kişi yetkiliye gelmez.
+   */
+  async shiftGaps(access: Access, q: DocumentShiftGapsQueryDto) {
+    if (!isRealDay(q.weekStart)) throw new BadRequestException('Hafta başlangıcı geçersiz.');
+    const today = todayDay();
+    return this.db.run(access, async (tx) => {
+      const last = addDays(q.weekStart, 6);
+      const empty = { branchId: q.branchId, weekStart: q.weekStart, rows: [] as GapRow[] };
+      const types = await tx.personnelDocumentType.findMany({ where: { archivedAt: null, required: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      if (!types.length || last < today) return empty;
+      const [members, branches] = await Promise.all([tx.membership.findMany({ where: { status: 'ACTIVE' }, include: PERSON_INCLUDE }), activeBranches(tx)]);
+      const people = (members as PersonRow[]).map((m) => personCtx(access, m, branches)).filter((c) => covers(access, 'PERSONNEL_VIEW', c));
+      const days = await this.shiftDays(tx, people.map((c) => c.member.id), q.weekStart > today ? q.weekStart : today, last, q.branchId);
+      if (!days.size) return empty;
+      const best = latestDocuments(await tx.memberDocument.findMany({ where: { membershipId: { in: [...days.keys()] }, typeId: { in: types.map((t) => t.id) } }, include: DOC_INCLUDE }));
+      const rows: GapRow[] = [];
+      for (const c of people) {
+        const mine = days.get(c.member.id);
+        if (!mine) continue;
+        for (const t of types) {
+          const d = best.get(`${c.member.id}:${t.id}`);
+          const expiresOn = d ? (d.expiresOn ? isoDay(d.expiresOn) : null) : undefined;
+          const bad = daysWithoutDocument(expiresOn, mine);
+          if (bad.length) rows.push({ membershipId: c.member.id, personName: c.member.user.fullName, typeId: t.id, typeName: t.name, expiresOn: expiresOn ?? null, days: bad });
+        }
+      }
+      rows.sort((a, b) => a.days[0].localeCompare(b.days[0]) || a.personName.localeCompare(b.personName, 'tr'));
+      return { ...empty, rows };
     });
   }
 

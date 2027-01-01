@@ -929,6 +929,19 @@ const sozluk: Record<string, string> = {
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "Heures supplémentaires cette année : {sure} ; la limite légale de 270 heures par an est dépassée.",
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "Heures supplémentaires cette année : {sure} ; il reste {kalan} avant la limite légale de 270 heures par an.",
   "Yalnızca bu yıl ve geçen yıl görülebilir.": "Seules cette année et l’année dernière peuvent être consultées.",
+  "{ad}: iki aylık deneme süresi bugün bitiyor": "{ad} : la période d'essai de deux mois se termine aujourd'hui",
+  "{ad}: iki aylık deneme süresinin bitmesine {gun} gün kaldı": "{ad} : il reste {gun} jours de la période d'essai de deux mois",
+  "Son gün: {tarih}. Geldiği, geciktiği ve gelmediği günlere bakıp devam kararını verin.": "Dernier jour : {tarih}. Regardez les présences, les retards et les absences, puis décidez de la suite.",
+  "Gider kalemlerinin aylık bütçesi değişti": "Budgets mensuels de dépenses modifiés",
+  "Aynı kategori iki kez gönderildi.": "La même catégorie a été envoyée deux fois.",
+  "{sube}: {n} gider kaleminin bütçesi aşıldı ya da aşılacak": "{sube} : {n} budgets de dépenses dépassés ou sur le point de l’être",
+  "{sube}: {kalem} bütçesi aşıldı": "{sube} : budget {kalem} dépassé",
+  "{sube}: {kalem} bütçesi bu ay aşılabilir": "{sube} : le budget {kalem} risque d’être dépassé ce mois-ci",
+  "{kalem}: {harcanan} harcandı, aylık bütçe {butce}.": "{kalem} : {harcanan} dépensés, budget mensuel {butce}.",
+  "{kalem}: {harcanan} harcandı, ay sonunda yaklaşık {beklenen} olur; aylık bütçe {butce}.": "{kalem} : {harcanan} dépensés, environ {beklenen} en fin de mois ; budget mensuel {butce}.",
+  "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "L'objectif de coût est fixé par une personne qui voit les salaires et le chiffre d'affaires.",
+  "Hedef 1 ile 99 arasında tam sayı olmalı.": "L'objectif doit être un nombre entier de 1 à 99.",
+  "Şubenin personel maliyeti hedefi değişti": "Objectif de coût du personnel de l'établissement modifié",
 };
 
 export default sozluk;
