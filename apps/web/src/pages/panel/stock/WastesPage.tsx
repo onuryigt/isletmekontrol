@@ -242,7 +242,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
                   );
                 })}
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
-                  <Button size="small" startIcon={<AddIcon />} onClick={() => setLines((all) => [...all, emptyLine(all[all.length - 1]?.reasonId)])} disabled={lines.length >= 50}>
+                  <Button size="small" sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} startIcon={<AddIcon />} onClick={() => setLines((all) => [...all, emptyLine(all[all.length - 1]?.reasonId)])} disabled={lines.length >= 50}>
                     {t('Satır ekle')}
                   </Button>
                   <Typography variant="body2" color="text.secondary">

@@ -94,6 +94,8 @@ describe('genel bakış yardımcıları', () => {
       expect(alert.text).not.toMatch(/₺|fazla|açık/);
     }
     expect(attentionText(item('COUNT_DIFF', {}), now).text).toBe('Sayım farkı');
+    expect(attentionText(item('POS_LONG_OPEN', { count: 3, minutes: 720 }), now).text).toBe('3 adisyon 12 saatten uzun süredir açık');
+    expect(attentionText(item('POS_LONG_OPEN', { count: 3, minutes: 90 }), now).text).toBe('3 adisyon 90 dakikadan uzun süredir açık');
     expect(attentionText(item('SALES_BEHIND', { net: 800_000, expected: 1_000_000 }), now).text).toBe('Ciro bu saatte beklenenin %20 gerisinde: ₺8.000, beklenen ₺10.000');
     expect(attentionText(item('NO_SALES', { lastSaleAt: new Date(2026, 11, 11, 12, 5).toISOString() }), now).text).toBe('Kasadan satış gelmiyor, son satış 12:05');
     expect(attentionText(item('NO_SALES', { lastSaleAt: null }), now).text).toBe('Kasadan bugün hiç satış gelmedi');

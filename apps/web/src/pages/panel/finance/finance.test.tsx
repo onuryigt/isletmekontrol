@@ -306,7 +306,8 @@ describe('kasa kapanışı ekranı', () => {
     expect(within(dialog).getByText('Ekmek')).toBeInTheDocument();
 
     expect(within(dialog).queryByLabelText('500 TL adedi')).toBeNull();
-    await user.type(within(dialog).getByLabelText('200 TL adedi'), '5');
+    await user.type(within(dialog).getByLabelText('200 TL adedi'), '5{Enter}');
+    expect(within(dialog).getByLabelText('100 TL adedi')).toHaveFocus();
     await user.click(within(dialog).getByRole('button', { name: 'Toplam tutar' }));
     expect(within(dialog).getByLabelText('Sayılan nakit')).toHaveValue('1000');
     await user.click(within(dialog).getByRole('button', { name: 'Banknot dökümü' }));

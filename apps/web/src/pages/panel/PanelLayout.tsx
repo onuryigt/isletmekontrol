@@ -126,6 +126,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { lazy, ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
+import { useDialogErrorsInView } from '../../lib/dialogErrors';
 import { activeItem, pushRecent } from '../../lib/navMenu';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
@@ -657,6 +658,7 @@ export function PanelLayout() {
 }
 
 function PanelShell({ pos }: { pos: boolean }) {
+  useDialogErrorsInView();
   const theme = useTheme();
   const mode = theme.palette.mode;
   const navTheme = useMemo(() => {

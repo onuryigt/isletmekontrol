@@ -32,7 +32,9 @@ import {
   TableHead,
   TableRow,
   TextField,
+  type Theme,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useMemo, useState } from 'react';
@@ -41,6 +43,7 @@ import { useLeaveGuard } from '../pos/leaveGuard';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
+import { enterNext, SEQUENCE } from '../../../lib/enterNext';
 import { ambiguousQuantityHint } from '../../../lib/numberInput';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader, RecordError } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
@@ -403,9 +406,9 @@ function QtyCell({ line, editable, draft, change, save }: {
         helperText={ambiguousQuantityHint(text) ?? (invalid ? translate('Geçerli bir sayı girin.') : undefined)}
         onChange={(e) => change(e.target.value)}
         onBlur={() => { if (draft?.state === 'editing' && !invalid) save(text, quantity); }}
-        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        onKeyDown={enterNext}
         sx={{ width: 120 }}
-        slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{productName}: sayılan miktar ({unit})', { productName: line.productName, unit: line.unit }) }, input: { endAdornment: <Typography variant="caption">{line.unit}</Typography> } }}
+        slotProps={{ htmlInput: { inputMode: 'decimal', ...SEQUENCE, 'aria-label': translate('{productName}: sayılan miktar ({unit})', { productName: line.productName, unit: line.unit }) }, input: { endAdornment: <Typography variant="caption" sx={{ whiteSpace: 'nowrap', pl: 0.5 }}>{line.unit}</Typography> } }}
       />
       {failed && <Button onClick={() => save(text, quantity)}>{translate('Yeniden dene')}</Button>}
     </Stack>
@@ -428,6 +431,7 @@ function CountEditor({ id }: { id?: string }) {
   const [camera, setCamera] = useState(false);
   const [category, setCategory] = useState('');
   const [onlyDiff, setOnlyDiff] = useState(false);
+  const [onlyLeft, setOnlyLeft] = useState(false);
   const [confirm, setConfirm] = useState<'submit' | 'approve' | 'archive' | null>(null);
   const [reopen, setReopen] = useState(false);
   const [recounting, setRecounting] = useState<CountLine | null>(null);
@@ -446,6 +450,7 @@ function CountEditor({ id }: { id?: string }) {
       await Promise.all(STOCK2_INVALIDATE.map(k => client.invalidateQueries({ queryKey: [k] })));
     },
   });
+  const phone = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
   const unsettled = pending || scanning || Object.keys(drafts).length > 0;
   const leave = useLeaveGuard(unsettled);
   const edit = (productId: string, text: string) =>
@@ -478,10 +483,10 @@ function CountEditor({ id }: { id?: string }) {
   };
   const act = useAccountMutation((a, v: { path: string; body?: unknown }) => a.post<CountDetail>(`/stock/counts/${id}/${v.path}`, v.body ?? {}), STOCK2_INVALIDATE);
   const lines = useMemo(() => {
-    const shown = (c?.lines ?? []).filter((l) => !!drafts[l.productId] || ((!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0))));
+    const shown = (c?.lines ?? []).filter((l) => !!drafts[l.productId] || ((!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0)) && (!onlyLeft || (l.countedQuantity === null && !l.outOfStock))));
     // Farklar süzülünce tutarı büyük olan önce gelir: farkın çoğu birkaç kalemdedir.
     return onlyDiff ? [...shown].sort((a, b) => Math.abs(b.diffAmount ?? 0) - Math.abs(a.diffAmount ?? 0)) : shown;
-  }, [c, category, onlyDiff, drafts]);
+  }, [c, category, onlyDiff, onlyLeft, drafts]);
   const whyLine = whyId && !c?.blind ? c?.lines.find((l) => l.productId === whyId) : undefined;
   const whyButton = (l: CountLine) => !c?.blind && !!l.diff && !drafts[l.productId] && (
     <Button size="small" sx={{ minHeight: { xs: 44, md: 32 } }} aria-label={translate('{urun}: fark nereden geldi?', { urun: l.productName })} onClick={() => setWhyId(l.productId)}>{translate('Neden?')}</Button>
@@ -491,6 +496,14 @@ function CountEditor({ id }: { id?: string }) {
   if (!c) return <RecordError error={count.error} to={STOCK2_PATHS.counts} label={translate('Sayım')} />;
   const editable = c.can.count;
   const approving = c.status === 'SUBMITTED' && c.can.approve;
+  const left = c.total.lineCount - c.total.countedCount;
+  // Son kutu yazılırken de basılabilir: basınca kaydedilir, onay penceresi kaydın bitmesini bekler. Odak basarken düşmez; düşseydi düğme kapanır, dokunuş boşa giderdi.
+  const stuck = pending || scanning || Object.values(drafts).some((d) => d.state !== 'editing' || (d.text.trim() !== '' && !((parseQty(d.text) ?? -1) >= 0)));
+  const submitButton = c.can.submit && (
+    <Button variant="contained" onMouseDown={(e) => e.preventDefault()} onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); setConfirm('submit'); }} disabled={stuck || (c.total.countedCount === 0 && !unsettled)}>
+      {translate('Onaya gönder')}
+    </Button>
+  );
 
   const cardActions = (l: CountLine) => {
     const why = whyButton(l);
@@ -536,11 +549,7 @@ function CountEditor({ id }: { id?: string }) {
         action={
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
             {!c.blind && <ExportButtons path={`/stock/counts/${c.id}/export`} name={`sayim-${c.countDate}`} />}
-            {c.can.submit && (
-              <Button variant="contained" onClick={() => setConfirm('submit')} disabled={unsettled || c.total.countedCount === 0}>
-                {translate('Onaya gönder')}
-              </Button>
-            )}
+            {submitButton}
             {approving && (
               <Button variant="contained" onClick={() => setConfirm('approve')}>
                 {translate('Stokları eşitle')}
@@ -648,6 +657,7 @@ function CountEditor({ id }: { id?: string }) {
           ))}
         </TextField>
         {!c.blind && <FormControlLabel control={<Checkbox checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />} label={translate('Yalnızca farklı olanlar')} />}
+        {editable && (left > 0 || onlyLeft) && <FormControlLabel control={<Checkbox checked={onlyLeft} onChange={(e) => setOnlyLeft(e.target.checked)} />} label={translate('Yalnızca sayılmayanlar ({n})', { n: left })} />}
       </Filters>
       <ErrorAlert error={enter.error ?? act.error} />
       <ResponsiveTable
@@ -768,6 +778,14 @@ function CountEditor({ id }: { id?: string }) {
         </Table>
       </TableContainer>
       </ResponsiveTable>
+      {phone && editable && (
+        <Box role="group" aria-label={translate('Sayımı bitir')} sx={{ position: 'sticky', bottom: 0, zIndex: 3, mt: 2, py: 1.25, pr: 7, display: 'flex', gap: 1.5, alignItems: 'center', justifyContent: 'space-between', bgcolor: 'background.default', borderTop: 1, borderColor: 'divider' }}>
+          <Typography role="status" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+            {translate('{sayilan} / {toplam} sayıldı', { sayilan: c.total.countedCount, toplam: c.total.lineCount })}
+          </Typography>
+          {submitButton}
+        </Box>
+      )}
       {whyLine && <CountWhyDialog key={whyLine.productId} countId={c.id} productId={whyLine.productId} productName={whyLine.productName} onClose={() => setWhyId('')} />}
       {recounting && (
         <RecountDialog

@@ -112,10 +112,16 @@ describe('sayfa turu', () => {
           puts.push(req);
           return progress();
         },
+        // Öteki sayfalarda da önerilmez.
+        'PUT /guides/progress/*': (req: FakeRequest) => {
+          puts.push(req);
+          return progress({ suggestionsOff: true });
+        },
       },
     });
     const box = await screen.findByRole('region', { name: 'Rehber önerisi' });
     await user.click(within(box).getByRole('button', { name: 'Bir daha gösterme' }));
+    await waitFor(() => expect(puts).toHaveLength(2));
     await waitFor(() => expect(puts[0]?.body).toEqual({ status: 'DISMISSED' }));
     expect(screen.queryByRole('region', { name: 'Rehber önerisi' })).not.toBeInTheDocument();
   });

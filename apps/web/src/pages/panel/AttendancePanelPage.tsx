@@ -81,7 +81,7 @@ export function AttendancePanelPage() {
   const [from, setFrom] = useState(dayKey(isNaN(+asked) ? addDays(new Date(), -6) : asked));
   const [to, setTo] = useState(isNaN(+asked) ? today : dayKey(asked));
   const [editing, setEditing] = useState<AttendanceRecord | 'new' | null>(null);
-  const [prefill, setPrefill] = useState<AttendanceGap | null>(null);
+  const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
   const [breaksOf, setBreaksOf] = useState<string | null>(null);
   const [covered, setCovered] = useState<string | null>(null);
@@ -115,7 +115,9 @@ export function AttendancePanelPage() {
   const onBreak = inside.filter((r) => r.openBreak);
   const breakRecord = breaksOf ? list.find((r) => r.id === breaksOf) : undefined;
   const businessOf = (branchId: string) => branches.data?.find((b) => b.id === branchId)?.businessId;
-  const editable = (r: AttendanceRecord) => canManage && (r.membershipId !== access?.membershipId || access?.role.isOwner);
+  // Kimse kendi giriş-çıkışını elle yazamaz (sunucu da reddeder); hesap sahibi hariç.
+  const mayWrite = (membershipId: string) => canManage && (membershipId !== access?.membershipId || !!access?.role.isOwner);
+  const editable = (r: AttendanceRecord) => mayWrite(r.membershipId);
   const openPerson = can(access, 'MEMBER_VIEW') ? (id: string) => navigate(`/panel/kisiler/${id}`) : undefined;
 
   const forgotten = list.filter((r) => isForgotten(r, now));
@@ -210,7 +212,7 @@ export function AttendancePanelPage() {
         subtitle={translate('Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen. Unutulan kayıtları buradan ekleyip düzeltebilirsiniz.')}
         action={
           canManage && (
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
               <Button variant="outlined" component={RouterLink} to="/panel/mesai-kurallari">
                 {translate('Mola ve mesai kuralları')}
               </Button>
@@ -463,12 +465,18 @@ export function AttendancePanelPage() {
           {absent.length > 0 && (
             <Box sx={{ mt: 3 }}>
               <SectionCard title={translate('Gelmeyen vardiyalar')} subtitle={translate('Vardiyası vardı, hiç giriş yapmadı. Onaylı izindekiler sayılmaz.')}>
-                <SimpleTable label={translate('Gelmeyen vardiyalar')} head={[translate('Kişi'), translate('Şube'), translate('Gün'), translate('Vardiya')]} empty={false} emptyText="">
+                <SimpleTable label={translate('Gelmeyen vardiyalar')} head={[translate('Kişi'), translate('Şube'), translate('Gün'), translate('Vardiya'), ...(canManage ? [''] : [])]} empty={false} emptyText="">
                   {absent.map((m) => (
                     <Row
                       key={m.shiftId}
                       onClick={openPerson ? () => openPerson(m.membershipId) : undefined}
-                      cells={[m.cover ? <>{m.personName}<Typography variant="body2" color="text.secondary"><CoverNote cover={m.cover} /></Typography></> : m.personName, m.branchName, fmtDay(m.startsAt), `${timeOf(m.startsAt)}–${timeOf(m.endsAt)}`]}
+                      cells={[m.cover ? <>{m.personName}<Typography variant="body2" color="text.secondary"><CoverNote cover={m.cover} /></Typography></> : m.personName, m.branchName, fmtDay(m.startsAt), `${timeOf(m.startsAt)}–${timeOf(m.endsAt)}`, ...(canManage ? [
+                        mayWrite(m.membershipId) && <Button key="ekle" size="small" variant="outlined" sx={{ minHeight: { xs: 44, md: 32 } }} aria-label={translate('{kisi}, {gun}: kayıt ekle', { kisi: m.personName, gun: fmtDay(m.startsAt) })} onClick={(e) => {
+                          e.stopPropagation();
+                          setPrefill({ branchId: m.branchId, membershipId: m.membershipId, at: m.startsAt, suggest: null });
+                          setEditing('new');
+                        }}>{translate('Kayıt ekle')}</Button>,
+                      ] : [])]}
                     />
                   ))}
                 </SimpleTable>
@@ -530,6 +538,7 @@ export function AttendancePanelPage() {
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
           prefill={prefill}
+          mayWrite={mayWrite}
           onClose={() => { setEditing(null); setPrefill(null); }}
         />
       )}
@@ -619,13 +628,17 @@ export function editedTimes(r: Pick<AttendanceRecord, 'clockInAt' | 'clockOutAt'
   return { clockInAt: start.toISOString(), clockOutAt: end?.toISOString() ?? null };
 }
 
+/** Kayıt ekleme penceresinin dolu gelen alanları. */
+type Prefill = Pick<AttendanceGap, 'branchId' | 'membershipId' | 'at' | 'suggest'>;
+
 function RecordDialog(props: {
   record: AttendanceRecord | null;
   defaultDay: string;
   defaultBranchId: string;
   branches: Parameters<typeof BranchSelect>[0]['branches'];
   businesses: Parameters<typeof BranchSelect>[0]['businesses'];
-  prefill: AttendanceGap | null;
+  prefill: Prefill | null;
+  mayWrite(membershipId: string): boolean;
   onClose(): void;
 }) {
   const r = props.record;
@@ -633,10 +646,15 @@ function RecordDialog(props: {
   const [branchId, setBranchId] = useState(r?.branchId ?? gap?.branchId ?? props.defaultBranchId);
   const [membershipId, setMember] = useState(r?.membershipId ?? gap?.membershipId ?? '');
   const [day, setDay] = useState(gap?.suggest ? dayKey(new Date(gap.suggest.clockInAt)) : r ? dayKey(new Date(r.clockInAt)) : gap ? dayKey(new Date(gap.at)) : props.defaultDay);
-  const [inTime, setIn] = useState(gap?.suggest ? timeOf(gap.suggest.clockInAt) : r ? timeOf(r.clockInAt) : '09:00');
+  const [typedIn, setIn] = useState<string | null>(gap?.suggest ? timeOf(gap.suggest.clockInAt) : r ? timeOf(r.clockInAt) : null);
+  // Girişi olmayan vardiya: saatler elle yazılmadıysa vardiyadan gelir; süren vardiyada çıkış boş kalır.
+  const dayRange = { from: day && combine(day, '00:00').toISOString(), to: day && addDays(combine(day, '00:00'), 1).toISOString(), branchId };
+  const planned = useMissedShifts(dayRange, !r && !gap?.suggest && !!day && !!branchId && !!membershipId).data?.find((m) => m.membershipId === membershipId && m.branchId === branchId && dayKey(new Date(m.startsAt)) === day);
+  const inTime = typedIn ?? (planned ? timeOf(planned.startsAt) : '09:00');
   // Çıkışı eksik kayıtta çıkış anı giriş anına eşittir; o saat önerilmez, yönetici girer.
   const missing = !!r?.missingClockOut;
-  const [outTime, setOut] = useState(gap?.suggest ? timeOf(gap.suggest.clockOutAt) : r?.clockOutAt && !missing ? timeOf(r.clockOutAt) : r ? '' : '17:00');
+  const [typedOut, setOut] = useState<string | null>(gap?.suggest ? timeOf(gap.suggest.clockOutAt) : r?.clockOutAt && !missing ? timeOf(r.clockOutAt) : r ? '' : null);
+  const outTime = typedOut ?? (planned ? (planned.state === 'ABSENT' ? timeOf(planned.endsAt) : '') : '17:00');
   const [note, setNote] = useState(r?.note ?? '');
   const [reason, setReason] = useState('');
   const staff = useBranchStaff(r ? undefined : branchId || undefined);
@@ -689,7 +707,7 @@ function RecordDialog(props: {
               <>
                 <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); setDepartment(''); }} fullWidth required />
                 <TextField select label={translate('Kişi')} disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)} required>
-                  {(staff.data ?? []).map((p) => (
+                  {(staff.data ?? []).filter((p) => props.mayWrite(p.membershipId)).map((p) => (
                     <MenuItem key={p.membershipId} value={p.membershipId}>
                       {p.fullName}
                     </MenuItem>
@@ -711,6 +729,11 @@ function RecordDialog(props: {
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
+            {planned && (typedIn === null || typedOut === null) && (
+              <Typography variant="body2" color="text.secondary" role="status">
+                {translate('Saatler vardiyadan geldi ({saat}); farklıysa değiştirin.', { saat: `${timeOf(planned.startsAt)}–${timeOf(planned.endsAt)}` })}
+              </Typography>
+            )}
             {choices.length > 0 && (
               <TextField select label={translate('Çalışma bölümü')} value={choices.some((d) => d.id === departmentId) ? departmentId : ''} onChange={(e) => setDepartment(e.target.value)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
                 <MenuItem value="">{translate('Bölümsüz|çalışma')}</MenuItem>

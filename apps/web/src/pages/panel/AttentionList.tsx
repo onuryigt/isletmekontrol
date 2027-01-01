@@ -87,7 +87,7 @@ export function AttentionList({ today, failed, showBranch }: { today: TodayOverv
                     <Typography variant="body2" sx={{ lineHeight: 1.45 }}>
                       {t.text}
                     </Typography>
-                    <Link component={RouterLink} to={item.link} variant="body2" sx={{ fontWeight: 500 }}>
+                    <Link component={RouterLink} to={item.link} variant="body2" sx={{ fontWeight: 500, display: 'inline-flex', alignItems: 'center', minHeight: { xs: 44, md: 0 } }}>
                       {t.action}
                     </Link>
                     <AttentionDetails item={item} />
