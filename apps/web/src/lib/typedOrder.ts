@@ -103,7 +103,8 @@ interface Segment { quantity: number; words: Token[]; /** Yazıldığı hâli. *
 function segments(text: string, items: readonly SaleItem[]): Segment[] {
   const out: Segment[] = [];
   // Ondalık virgül korunur.
-  const parts = text.replace(/(\d),(\d)/g, '$1.$2').split(/[;\n+,]/).filter((p) => p.trim());
+  // "6 lı" adet değil, "6'lı"nın ayrı yazılmışıdır.
+  const parts = text.replace(/(\d),(\d)/g, '$1.$2').replace(/(\d)\s+(l[ıiuü])(?=\s|$)/gi, '$1$2').split(/[;\n+,]/).filter((p) => p.trim());
   const count = (p: string) => { const t = tokens(p), n = numberAt(t, 0, () => false); return !!n && n.size === t.length; };
   const numbered = (p: string) => tokens(p).some((_, i, t) => !!numberAt(t, i, () => false));
   // "lahmacun, 2", "çay + 2" ve "2, çay": tek başına kalan sayı komşusunundur, atılmaz.
@@ -261,7 +262,12 @@ export function parseTypedOrder(text: string, items: readonly SaleItem[], groups
   if (list.length > MAX_ROWS) return null;
   // "4 lahmacun 2 acılı", "2 kola 1 litre": virgülsüz gelen sayılı söz bir ürün değilse öncekini anlatır; birlikte sorulur.
   for (let i = 1; i < list.length;) {
-    const seg = list[i], prev = list[i - 1], item = seg.part === prev.part && !wholes(seg.words, items).length ? wholes(prev.words, items).at(-1)?.item : undefined;
+    const seg = list[i], prev = list[i - 1], own = wholes(seg.words, items), before = seg.part === prev.part ? wholes(prev.words, items).at(-1)?.item : undefined;
+    // "3 latte 2 yulaf sütü": menüde "Süt" olsa da sözlerin daha çoğu lattenin seçeneğidir.
+    const longer = !!before && own.length > 0 && itemGroups(before, groups).some((g) => g.options.some((o) => { const n = tokens(o.name).map((w) => w.key); return n.length > Math.max(...own.map((x) => x.at.length)) && !!cover(seg.words, n, same); }));
+    const item = !own.length || longer ? before : undefined;
+    // "2 poached eggs on toast": öncesi menüde yoksa "on" İngilizce olabilir.
+    if (seg.part === prev.part && /^on(?:\s|$)/i.test(seg.raw) && readSegment(prev, ctx)[0].state === 'NONE') seg.asked = true;
     const says = item && itemGroups(item, groups).some((g) => g.options.some((o) => tokens(o.name).some((n) => seg.words.some((w) => same(w.key, n.key)))));
     if (item && (says || readSegment(seg, ctx)[0].state === 'NONE')) { prev.words = [...prev.words, ...tokens(seg.raw)]; prev.raw += ' ' + seg.raw; list.splice(i, 1); } else i++;
   }

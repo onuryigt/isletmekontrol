@@ -385,10 +385,13 @@ export function TerminalApp({
           return;
         }
         if (err instanceof ApiError && err.code === 'TABLE_OCCUPIED') {
-          // Başka terminal aynı anda açtı: güncel masayı göster.
           setOpening(null);
-          setNotice({ severity: 'warning', text: posPhrase(err.message, tr) });
+          const inside = (err.details as { tickets?: { id: string; hidden?: boolean }[] } | undefined)?.tickets;
+          // İleti adisyon numarasını söyler; göremeyen kişiye numara gösterilmez.
+          setNotice({ severity: 'warning', text: inside?.some((x) => x.hidden) ? tr('Bu masada açık adisyon var.', 'There is an open ticket at this table.') : posPhrase(err.message, tr) });
           void floor.refresh();
+          // Masa az önce taşınmış ya da başka kasada açılmış olabilir: içindeki tek adisyon hemen açılır.
+          if (inside?.length === 1 && !inside[0].hidden) await openTicket(inside[0]);
           return;
         }
         if (asked) setOpenError(posPhrase(errorText(err), tr));
@@ -397,7 +400,7 @@ export function TerminalApp({
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal, rt, settings.multiTicket, tr],
+    [api, floor, onFatal, openTicket, rt, settings.multiTicket, tr],
   );
 
   const startTable = useCallback(
