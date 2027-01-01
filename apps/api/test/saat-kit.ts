@@ -6,6 +6,9 @@ const HOUR = 3600_000;
 const REAL = ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback',
   'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] as const;
 
+/** Uygulamanın saatini bir sonraki `jest.useRealTimers()`e kadar kurar; saat oradan akmaya devam eder. */
+export const setClock = (at: Date) => jest.useFakeTimers({ now: at, doNotFake: [...REAL] });
+
 /** İşi verilen anda çalıştırır. */
 export async function during<T>(at: Date, run: () => Promise<T>): Promise<T> {
   jest.useFakeTimers({ now: at, doNotFake: [...REAL] });

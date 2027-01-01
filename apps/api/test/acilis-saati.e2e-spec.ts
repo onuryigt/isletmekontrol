@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import { addDays } from '../src/common/clock';
 import { Kisi, merkezKit, MerkezKit } from './merkez-kit';
-import { istanbulDay } from './saat-kit';
+import { istanbulDay, istAt, setClock } from './saat-kit';
 
 const today = istanbulDay();
 const at = (day: string, hour: number, minute = 0) => new Date(Date.parse(`${day}T00:00:00+03:00`) + (hour * 60 + minute) * 60_000).toISOString();
@@ -25,6 +25,8 @@ describe('şube zamanında açılıyor mu', () => {
   const settled = (branchId: string) => k.db.query(`UPDATE branch_working_hours SET updated_at = now() - interval '90 days' WHERE branch_id = $1`, [branchId]);
 
   beforeAll(async () => {
+    // Öğlen: 01.00'de kapanan şubenin dünkü günü 02.00'ye kadar bitmiş sayılmaz, gece bir gün eksik sayılırdı.
+    setClock(istAt(0, 12));
     k = await merkezKit('Açılış');
     await k.api(k.A).put('/modules/SALES').send({ enabled: true }).expect(200);
     ali = await k.davet('Personel', 'Ali Bir', [{ branchId: k.A.branchId }, { branchId: k.sube2 }]);
@@ -51,7 +53,7 @@ describe('şube zamanında açılıyor mu', () => {
       await insert('attendance_records', { branch_id: k.sube2, membership_id: mudur.membershipId, clock_in_at: at(day, 9), clock_out_at: at(day, 21, 30) });
     }
   }, 120_000);
-  afterAll(() => k.kapat());
+  afterAll(async () => { jest.useRealTimers(); await k?.kapat(); });
 
   it('saat girilmemiş şube söylenmez; geç açılan günü, vardiyasını ve kaçan satışı söyler', async () => {
     const d = (await get().expect(200)).body;

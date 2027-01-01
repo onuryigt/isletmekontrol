@@ -21,12 +21,14 @@ describe('kalabalık dönemin raporları', () => {
     k = await deliveryKit(app, 'Kalabalık Dönem');
     const method = (await db.query("SELECT id FROM pos_payment_methods WHERE account_id = $1 AND kind = 'CASH' LIMIT 1", [k.accountId])).rows[0].id;
     const ids = [k.accountId, k.businessId, k.branchId];
+    // Gece yarısından az sonra "iki saat önce" dünde kalır, günün raporuna girmez; en erken bugünün başı.
+    const ago = (hours: number) => `GREATEST(now() - interval '${hours} hours', date_trunc('day', now() AT TIME ZONE 'Europe/Istanbul') AT TIME ZONE 'Europe/Istanbul')`;
     await db.query(`INSERT INTO pos_tickets (id, account_id, business_id, branch_id, number, status, order_type, opened_by_name, opened_at, closed_at, business_date, total, subtotal, paid_total, tip_total, updated_at)
-      SELECT gen_random_uuid(), $1, $2, $3, 100000 + n, 'PAID', 'DELIVERY', 'Deneme', now() - interval '2 hours', now() - interval '1 hour', (now() AT TIME ZONE 'Europe/Istanbul')::date, 10000, 10000, 10000, 500, now() FROM generate_series(1, ${COUNT}) n`, ids);
+      SELECT gen_random_uuid(), $1, $2, $3, 100000 + n, 'PAID', 'DELIVERY', 'Deneme', ${ago(2)}, ${ago(1)}, (now() AT TIME ZONE 'Europe/Istanbul')::date, 10000, 10000, 10000, 500, now() FROM generate_series(1, ${COUNT}) n`, ids);
     await db.query(`INSERT INTO pos_deliveries (id, account_id, branch_id, ticket_id, client_op_id, channel, courier, status, payment_channel, collected, items, note, timeline, commission_bp, created_at, completed_at)
-      SELECT gen_random_uuid(), account_id, branch_id, id, gen_random_uuid(), 'PHONE', 'OWN', 'DELIVERED', 'CASH', true, '[]', '', '[]', 0, now() - interval '2 hours', now() - interval '1 hour' FROM pos_tickets WHERE account_id = $1 AND number > 100000`, [k.accountId]);
+      SELECT gen_random_uuid(), account_id, branch_id, id, gen_random_uuid(), 'PHONE', 'OWN', 'DELIVERED', 'CASH', true, '[]', '', '[]', 0, ${ago(2)}, ${ago(1)} FROM pos_tickets WHERE account_id = $1 AND number > 100000`, [k.accountId]);
     await db.query(`INSERT INTO pos_ticket_payments (id, account_id, ticket_id, payment_method_id, kind, name, amount, tip, taken_by_name, created_at, settled_at)
-      SELECT gen_random_uuid(), account_id, id, $2, 'CASH', 'Nakit', 10500, 500, 'Deneme', now() - interval '1 hour', now() - interval '1 hour' FROM pos_tickets WHERE account_id = $1 AND number > 100000`, [k.accountId, method]);
+      SELECT gen_random_uuid(), account_id, id, $2, 'CASH', 'Nakit', 10500, 500, 'Deneme', ${ago(1)}, ${ago(1)} FROM pos_tickets WHERE account_id = $1 AND number > 100000`, [k.accountId, method]);
     const source = (await db.query("INSERT INTO sales_sources (id, account_id, business_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Kalabalık', 'API', now()) RETURNING id", [k.accountId, k.businessId])).rows[0].id;
     await db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, total, updated_at)
       SELECT gen_random_uuid(), $1, $2, $3, $4, 'F' || n, now(), (now() AT TIME ZONE 'Europe/Istanbul')::date, 10000, now() FROM generate_series(1, ${COUNT}) n`, [...ids, source]);
