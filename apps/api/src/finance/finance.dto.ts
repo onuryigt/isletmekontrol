@@ -146,6 +146,12 @@ export class NotDoubleDto {
   @IsArray() @ArrayMinSize(2) @ArrayMaxSize(2) @IsUUID(undefined, { each: true }) ids!: string[];
 }
 
+/** "Baktım, doğru": ekranda görülen tutarla. */
+export class CheckBillDto {
+  @IsUUID() id!: string;
+  @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
+}
+
 // --- Sabit maliyetler ---
 
 export class YearDateDto {

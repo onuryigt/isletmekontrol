@@ -946,6 +946,8 @@ const sozluk: Record<string, string> = {
   "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "One of these expenses changed or was already decided. The list was refreshed, please check again.",
   "Benzer iki gider için \"ikisi de doğru\" denildi": "Two similar expenses were marked as both correct",
   "{ad}: kritik seviye siz bakarken değişti. Liste yenilendi, yeniden bakın.": "{ad}: the critical level changed while you were viewing it. The list was refreshed; please check again.",
+  "Bu giderin tutarı değişmiş. Liste yenilendi, yeniden bakın.": "The amount of this expense has changed. The list was refreshed; please check again.",
+  "Yüksek gelen gidere \"baktım, doğru\" denildi": "A higher-than-usual expense was marked as correct",
 };
 
 export default sozluk;

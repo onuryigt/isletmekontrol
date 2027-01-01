@@ -874,6 +874,7 @@ export const FINANCE_INVALIDATE = [
   'finance-expenses',
   'finance-expense-budgets',
   'finance-double-expenses',
+  'finance-bill-jumps',
   'finance-closings',
   'finance-closing-form',
   'finance-recurring',
@@ -929,6 +930,32 @@ export interface DoubleExpense {
   expenses: { id: string; day: string; categoryName: string; supplierName: string | null; description: string | null; source: string; sourceLabel: string; invoiceId: string | null; createdByName: string; createdAt: string; canRemove: boolean }[];
 }
 export const useDoubleExpenses = (branchId: string) => useFinanceQuery<{ items: DoubleExpense[] }>('finance-double-expenses', `/finance/expenses/doubles${financeQs({ branchId })}`);
+
+/** Olağanından yüksek gelen aylık gider: docs/sozlesme/yuksek-fatura.md */
+export interface BillJump {
+  id: string;
+  branchId: string;
+  branchName: string;
+  currency: string;
+  categoryId: string;
+  categoryName: string;
+  supplierName: string | null;
+  description: string | null;
+  day: string;
+  amount: number;
+  usual: number;
+  reason: 'ZERO' | 'LONG' | 'HIGH';
+  gapDays: number;
+  /** En yenisi önce. */
+  previous: { day: string; amount: number }[];
+  lastYear: { day: string; amount: number } | null;
+  sourceLabel: string;
+  invoiceId: string | null;
+  createdByName: string;
+  canManage: boolean;
+  canEdit: boolean;
+}
+export const useBillJumps = (branchId: string) => useFinanceQuery<{ items: BillJump[] }>('finance-bill-jumps', `/finance/expenses/jumps${financeQs({ branchId })}`);
 
 export const useFinanceMeta = () => useFinanceQuery<FinanceMeta>('finance-meta', '/finance/meta');
 export const useFinanceBranches = (enabled = true) =>

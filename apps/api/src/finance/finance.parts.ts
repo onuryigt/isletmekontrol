@@ -1,5 +1,6 @@
 import { CaseFilesService } from './case-files';
 import { ClosingsService } from './closings.service';
+import { BillJumpsService } from './bill-jumps.service';
 import { DoubleExpensesService } from './double-expenses.service';
 import { ExpenseBudgetsService } from './expense-budgets.service';
 import { ExpensesService } from './expenses.service';
@@ -37,6 +38,7 @@ export const FINANCE_PROVIDERS = [
   ExpensesService,
   ExpenseBudgetsService,
   DoubleExpensesService,
+  BillJumpsService,
   RecurringCostsService,
   OtherPaymentsService,
   ClosingsService,

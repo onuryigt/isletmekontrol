@@ -237,3 +237,5 @@
 20270301289600_cift_gider 0d8cd43191c7101adcf676c2078e2c6c28285a854c97ac801630131bafbb62dd
 # Gelen aramanın numarasız sonucu (yeni tablo); eski sürüm okumaz ve yazmaz.
 20270301289700_arama_sonucu ad64485018e2fdebf32b44f1f5303a5977950ac574e07fadcea16085216fc7a6
+# Yüksek gelen gidere "baktım, doğru" denilen tutar (boş bırakılabilen yeni sütun); eski sürüm okumaz ve yazmaz.
+20270301289800_yuksek_fatura 04dd3423d746490ffea4e1deab24ea787bb69e908e1112128168c5f2b5a44ede
