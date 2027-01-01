@@ -78,6 +78,25 @@ export function kitchenWait(items: { sentAt: Date | null; readyAt: Date | null; 
   return most;
 }
 
+/** Hesapların ürünleri ve `until` anına kadarki en uzun mutfak beklemesi (`kitchenWait`); bekleme `id` ile döner. */
+export async function billParts(tx: Tx, accountId: string, bills: { id: string; ticketId: string; until: Date }[]) {
+  const ticketIds = [...new Set(bills.map((p) => p.ticketId))];
+  const lines = await tx.posTicketLine.findMany({
+    where: { ticketId: { in: ticketIds }, removedAt: null, parentLineId: null, menuItemId: { not: null } }, orderBy: { sortOrder: 'asc' }, select: { ticketId: true, menuItemId: true, name: true },
+  });
+  const kitchen = new Map<string, { sentAt: Date | null; readyAt: Date | null; servedAt: Date | null }[]>();
+  for (const { ticketId, ...k } of await tx.posKitchenItem.findMany({ where: { accountId, ticketId: { in: ticketIds }, voidedAt: null, sentAt: { not: null } }, select: { ticketId: true, sentAt: true, readyAt: true, servedAt: true } })) {
+    const list = kitchen.get(ticketId);
+    if (list) list.push(k); else kitchen.set(ticketId, [k]);
+  }
+  const products = new Map<string, { id: string; name: string }[]>();
+  for (const l of lines) {
+    const list = products.get(l.ticketId);
+    if (list) list.push({ id: l.menuItemId!, name: l.name }); else products.set(l.ticketId, [{ id: l.menuItemId!, name: l.name }]);
+  }
+  return { products, waits: new Map(bills.map((p) => [p.id, kitchenWait(kitchen.get(p.ticketId) ?? [], p.until)])) };
+}
+
 /** `wait`: hesabın mutfakta en uzun bekleyen ürünü (`kitchenWait`). */
 export interface FeedbackBill { number: number; products: string[]; wait: number | null }
 
@@ -111,18 +130,7 @@ export async function feedbackBills(tx: Tx, s: { accountId: string; branchId: st
     const [t] = found;
     return [{ id: f.id, ticketId: t!.id, number: t!.number, openedAt: t!.openedAt, until: t!.closedAt && +t!.closedAt < at ? t!.closedAt : f.createdAt }];
   });
-  const ticketIds = [...new Set(pairs.map((p) => p.ticketId))];
-  const lines = await tx.posTicketLine.findMany({
-    where: { ticketId: { in: ticketIds }, removedAt: null, parentLineId: null, menuItemId: { not: null } }, orderBy: { sortOrder: 'asc' }, select: { ticketId: true, menuItemId: true, name: true },
-  });
-  const kitchen = new Map<string, { sentAt: Date | null; readyAt: Date | null; servedAt: Date | null }[]>();
-  for (const { ticketId, ...k } of await tx.posKitchenItem.findMany({ where: { accountId: s.accountId, ticketId: { in: ticketIds }, voidedAt: null, sentAt: { not: null } }, select: { ticketId: true, sentAt: true, readyAt: true, servedAt: true } })) {
-    const list = kitchen.get(ticketId);
-    if (list) list.push(k); else kitchen.set(ticketId, [k]);
-  }
-  const waits = new Map(pairs.map((p) => [p.id, kitchenWait(kitchen.get(p.ticketId) ?? [], p.until)]));
-  const byTicket = new Map<string, { id: string; name: string }[]>();
-  for (const l of lines) byTicket.set(l.ticketId, [...byTicket.get(l.ticketId) ?? [], { id: l.menuItemId!, name: l.name }]);
+  const { waits, products: byTicket } = await billParts(tx, s.accountId, pairs);
   const byId = new Map(feedback.map((f) => [f.id, f]));
   // Aynı masadan birkaç kişi puan verirse hesap bir kez sayılır; biri mutsuzsa düşüktür.
   const bills = new Map<string, Bill>();

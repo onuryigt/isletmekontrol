@@ -231,8 +231,37 @@ describe('müşteri uygulaması raporu', () => {
     await k.a.api.get('/mobile-admin/ratings').query({ ...k.q, branchId: k.b.branchId }).expect(404);
   });
 
+  it('düşük puanlı fişlerde öne çıkan ürün, saat ve bekleme bulunur; az puanda neden yazılmaz', async () => {
+    const DAY40 = istDayAgo(PAST + 40);
+    const causes = async (q: object = { from: DAY40, to: DAY40 }) => (await k.a.api.get('/mobile-admin/ratings/causes').query({ ...k.q, ...q }).expect(200)).body as Row;
+    const [src] = await k.rows('SELECT t.sale_id, l.menu_item_id FROM pos_tickets t JOIN pos_ticket_lines l ON l.ticket_id = t.id WHERE t.id = $1 LIMIT 1', partial.ticketId);
+    const copy = (table: string, from: string, over: object, where = 'id') => k.db.query(`INSERT INTO ${table} SELECT (jsonb_populate_record(x, $2::jsonb)).* FROM ${table} x WHERE ${where} = $1 LIMIT 1`, [from, JSON.stringify(over)]);
+    const other = randomUUID();
+    await copy('pos_menu_items', src.menu_item_id, { id: other, name: 'Çorba', product_key: 'corba', code: null, barcode: null });
+    /** Puanlanmış fiş: satış, adisyon, tek kalem ve mutfak kaydı. */
+    const visit = async (stars: number, item: string, name: string, hour: number, wait: number) => {
+      const opened = istAt(PAST + 40, hour), plus = (min: number) => utc(new Date(+opened + min * 60_000)), sale = randomUUID(), ticket = randomUUID();
+      await copy('sales', src.sale_id, { id: sale, external_id: sale, sold_at: plus(60) });
+      await copy('pos_tickets', partial.ticketId, { id: ticket, sale_id: sale, number: 9000 + Math.floor(Math.random() * 1e6), opened_at: plus(0), closed_at: plus(60), open_op_id: null });
+      await copy('pos_ticket_lines', partial.ticketId, { id: randomUUID(), ticket_id: ticket, menu_item_id: item, name }, 'ticket_id');
+      await copy('pos_kitchen_items', partial.ticketId, { id: randomUUID(), ticket_id: ticket, sent_at: plus(1), ready_at: plus(1 + wait), served_at: null, voided_at: null }, 'ticket_id');
+      await k.db.query(`INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, branch_id, stars, created_at) VALUES ($1, $2, $3, $4, 'VISIT', $5, $6, $7, $8)`, [randomUUID(), k.a.accountId, k.a.businessId, m.id, sale, k.a.branchId, stars, plus(90)]);
+    };
+    for (let i = 0; i < 2; i++) await visit(1, src.menu_item_id, 'Köfte', 21, 35);
+    for (let i = 0; i < 7; i++) await visit(5, other, 'Çorba', 13, 10);
+    expect(await causes()).toEqual({ days: null, lowScores: null });
+    for (let i = 0; i < 3; i++) await visit(2, src.menu_item_id, 'Köfte', 21, 35);
+    const found = { bills: 12, low: 5, products: [{ itemId: src.menu_item_id, name: 'Köfte', bills: 5, low: 5 }], hours: [{ from: 21, to: 24, bills: 5, low: 5 }], wait: { low: 35, others: 10 } };
+    expect(await causes()).toEqual({ days: null, lowScores: found });
+    // Dönem seçilmezse son 90 gün; başka günlerin puanı o güne karışmaz.
+    expect(await causes({})).toMatchObject({ days: 90, lowScores: { low: expect.any(Number), products: [{ itemId: src.menu_item_id }] } });
+    expect((await causes({ from: TODAY, to: TODAY })).lowScores).toBeNull();
+    expect((await k.a.api.get('/mobile-admin/ratings').query(k.q).expect(200)).body.causes).toBe(true);
+    await k.a.api.get('/mobile-admin/ratings/causes').query({ ...k.q, branchId: k.b.branchId }).expect(404);
+  });
+
   it('başka işletme, yetkisiz rol ve geçersiz aralık reddedilir; başka işletmenin sayısı karışmaz', async () => {
-    const paths = ['/mobile-admin/reports', '/mobile-admin/reports/export', '/mobile-admin/ratings'];
+    const paths = ['/mobile-admin/reports', '/mobile-admin/reports/export', '/mobile-admin/ratings', '/mobile-admin/ratings/causes'];
     const roleId = (await k.a.api.get('/roles').expect(200)).body.find((r: Row) => r.name === 'Personel').id;
     expect(roleId).toBeDefined();
     const staff = await k.a.kit.invite('Personel', [{ branchId: k.a.branchId }], 'Yetkisiz');

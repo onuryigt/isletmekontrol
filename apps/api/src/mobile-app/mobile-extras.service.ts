@@ -27,6 +27,7 @@ import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-
 import { requireMobilePay } from './mobile-pay';
 import { billLeft } from './mobile-refund';
 import { AUTO_RESULT_DAYS, campaignResult } from './campaign-result';
+import { ratingCauses } from './rating-causes';
 import { pastBaskets } from './past-baskets';
 import { checkAppTip } from '../pos/qr/mobile-tips';
 import { holdMember } from '../loyalty/loyalty-pool';
@@ -38,13 +39,15 @@ import { t, type Lang } from '../i18n/dictionary';
 import type { CsvColumn } from '../reports/csv';
 import { reportPeriod } from '../reports/period';
 import { exportFile, type ExportFile } from '../stock/stock-products.service';
-import type { RatingQueryDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
+import type { RatingCausesDto, RatingQueryDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
 import { activeMembers, cardLoads, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, prepaidSummary, tipSummary, ratingProducts, ratingReceipts, ratingTips, sumFigures } from './mobile-reports';
 import { accountLanguage } from '../i18n/language';
 
 const DAY = 86_400_000;
 const badItem = (): never => { throw new BadRequestException('Satış ekranı ürünü bulunamadı.'); };
 const RATE_WINDOW_DAYS = 14;
+/** Düşük puanın nedeni: dönem seçilmemişse bu kadar gün, en çok bu kadar değerlendirme. */
+const CAUSE_DAYS = 90, CAUSE_ROWS = 5_000;
 /** Uygulama raporu iki yıla kadar açılır; yanıttaki `maxDays` bunu bildirir. */
 const APP_REPORT_MAX_DAYS = 731;
 /** Üye başına haftalık en çok otomatik bildirim (sıklık sınırı). */
@@ -606,12 +609,29 @@ export class MobileExtrasService {
         average: count ? byStars.reduce((a, r) => a + r.stars * r._count._all, 0) / count : null, count,
         /** Ürün ve servis puanının ortalaması yalnız onu verenlerdendir. */
         parts: { product: { average: each._avg.productStars, count: each._count.productStars }, service: { average: each._avg.serviceStars, count: each._count.serviceStars } },
-        from: p?.fromDay ?? null, to: p?.toDay ?? null, distribution, paged: true, page, pageSize,
+        from: p?.fromDay ?? null, to: p?.toDay ?? null, distribution, paged: true, page, pageSize, causes: true,
         /** Listenin (yıldız süzgeci dahil) toplam satırı. */
         total: byStars.filter(inPage).reduce((a, r) => a + r._count._all, 0),
         items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: r.branchId ? (branches.get(r.branchId) ?? null) : null, receipt: receiptOf(r), products: products.get(receipts.get(r.refId)?.saleId ?? '') ?? [], tip: tips.get(receipts.get(r.refId)?.saleId ?? '') ?? null })),
       };
     });
+  }
+
+  /** Düşük puanların nedeni, yalnız fişini görebildiği şubelerden. Dönem seçilmemişse son 90 gün. */
+  ratingCauses(access: Access, q: RatingCausesDto) {
+    const { businessId } = q;
+    return this.db.run(access, async (tx) => {
+      const { timezone } = await this.app.business(tx, access, businessId);
+      const p = q.from || q.to ? reportPeriod(q.from, q.to, timezone) : null;
+      const branches = (await tx.branch.findMany({ where: { businessId, ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true } })).map((b) => b.id);
+      if (q.branchId && !branches.length) throw new NotFoundException('Şube bulunamadı.');
+      const seen = branches.filter((id) => access.coversBranch('SALES_VIEW', { id, businessId }));
+      const rows = await tx.mobileRating.findMany({
+        where: { businessId, branchId: { in: seen }, createdAt: p ? { gte: p.start, lt: p.end } : { gte: new Date(Date.now() - CAUSE_DAYS * DAY) } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: CAUSE_ROWS, select: { id: true, kind: true, refId: true, stars: true, createdAt: true },
+      });
+      return { days: p ? null : CAUSE_DAYS, lowScores: await ratingCauses(tx, { accountId: access.accountId, businessId, timezone }, rows) };
+    }, { timeoutMs: 20_000 });
   }
 
   /** Değerlendirmeye yanıt: üyenin telefonuna bildirim olarak gider. */
