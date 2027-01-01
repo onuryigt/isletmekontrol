@@ -5,8 +5,9 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { LaborReportQueryDto } from './dto';
+import { LaborReportQueryDto, WeakHoursQueryDto } from './dto';
 import { LaborReportService } from './labor-report.service';
+import { WeakHoursService } from './weak-hours.service';
 
 /** Haftalık/aylık personel maliyeti raporu (ücret verisi içerir: PAYROLL_VIEW). */
 @Controller('reports/labor-cost')
@@ -15,7 +16,14 @@ export class LaborReportController {
   constructor(
     private readonly report: LaborReportService,
     private readonly audit: AuditService,
+    private readonly weak: WeakHoursService,
   ) {}
+
+  /** Satıştan kalanın personel maliyetini karşılamadığı gün ve saatler. */
+  @Get('weak-hours')
+  weakHours(@CurrentAccess() access: Access, @Query() q: WeakHoursQueryDto) {
+    return this.weak.find(access, q.branchId);
+  }
 
   @Get()
   async get(@CurrentAccess() access: Access, @Query() q: LaborReportQueryDto, @Res({ passthrough: true }) res: Response) {
