@@ -213,3 +213,10 @@ it.each([
   expect(screen.getByText(text)).toBeVisible();
   expect(screen.queryByRole('button', { name: text })).toBeNull();
 });
+
+it('üyenin doğum günü bugünse yazı görünür, düğme değildir', () => {
+  render(<TicketPanel ticket={ticket} methods={methods} selectedLineId={null} onSelectLine={vi.fn()} onQuantity={vi.fn()} onRemove={vi.fn()} onPay={vi.fn()} onPayScreen={vi.fn()}
+    onCloseTicket={vi.fn()} onCustomer={vi.fn()} onSend={vi.fn()} onHold={vi.fn()} onClear={vi.fn()} busy={false} birthday />);
+  expect(screen.getByText('Müşterinin doğum günü bugün')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /doğum günü/ })).toBeNull();
+});

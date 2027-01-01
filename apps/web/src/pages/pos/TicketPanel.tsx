@@ -116,7 +116,7 @@ export function TicketPanel({
   onCloseTicket,
   timeZone, currency, orderType, onSplit,
   onPromotions,
-  pendingLines, payButtons, onPayButton, suggestions, onSuggest, reward, nextReward, onReward, round, onRepeatRound, usual, onUsual,
+  pendingLines, payButtons, onPayButton, suggestions, onSuggest, birthday, reward, nextReward, onReward, round, onRepeatRound, usual, onUsual,
 }: {
   awaitingPrices?: boolean;
   ticket: TicketView | null;
@@ -141,6 +141,8 @@ export function TicketPanel({
   /** Seçili kalemin yanında önerilen ürünler. */
   suggestions?: SaleItem[];
   /** Müşterinin bu adisyonda kullanabileceği sadakat hakkı; dokununca sadakat penceresi açılır. */
+  /** Adisyondaki üyenin doğum günü bugün. */
+  birthday?: boolean;
   reward?: Reward | null;
   /** Bu alışverişin kazandıracağı ya da eksik kalan tutar. */
   nextReward?: NextReward | null;
@@ -454,8 +456,9 @@ export function TicketPanel({
 
       </Box>
       {/* Adisyonla ödeme arasında durur: ürün ızgarası da ödeme düğmeleri de yerinden oynamaz. */}
-      {(offer || next || !!suggest) && !locked && !settled && <Stack direction="row" alignItems="center" gap={0.75}
+      {(birthday || offer || next || !!suggest) && !locked && !settled && <Stack direction="row" alignItems="center" gap={0.75}
         sx={{ flexShrink: 0, minHeight: 57, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 0.75, borderTop: `1px solid ${ds.line}`, overflowX: 'auto' }}>
+        {birthday && <Box component="span" sx={{ flex: '0 1 auto', minWidth: 112, fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}>{t('Müşterinin doğum günü bugün', 'Customer’s birthday is today')}</Box>}
         {offer && <Button variant="outlined" color="inherit" disabled={busy} onClick={onReward}
           sx={{ minHeight: 44, px: 1.5, flexShrink: 0, maxWidth: '85%', borderColor: ds.line2, fontWeight: 600, fontSize: 14, lineHeight: 1.2, ...ring }}>
           <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{offer}</Box>

@@ -605,6 +605,14 @@ export class PosTerminalController {
     return this.tickets.usual(ctx, id);
   }
 
+  /** Adisyondaki üyenin doğum günü bugün mü (yazmaz). */
+  @Get('tickets/:id/occasion')
+  async occasion(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+    const ctx = await this.auth.staff(authorization, session);
+    await this.tickets.visible(ctx, [id]);
+    return this.tickets.occasion(ctx, id);
+  }
+
   /** İadeden önce: tutar, servis payı ve ödeme türlerine dağılım (yazmaz). */
   @Post('tickets/:id/refund-preview')
   @HttpCode(200)

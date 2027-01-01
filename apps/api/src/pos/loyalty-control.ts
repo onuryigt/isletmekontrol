@@ -292,13 +292,13 @@ export async function insightsFor(tx: Tx, businessId: string, program: { type: s
 // ---------------------------------------------------------------------------
 
 /** Yetki, modül ve işletme denetimiyle kasa sadakat işlemi (kasa sadakat denetleyicileri ortak kullanır). */
-export function runLoyalty<T>(db: PrismaService, access: Access, businessId: string, work: (tx: Tx) => Promise<T>) {
+export function runLoyalty<T>(db: PrismaService, access: Access, businessId: string, work: (tx: Tx) => Promise<T>, timeoutMs?: number) {
   if (!access.coversBusiness('LOYALTY_MANAGE', businessId)) throw new ForbiddenException('İşletmenin sadakat yetkisi gerekli.');
   return db.run(access, async (tx) => {
     if (!await isModuleEnabled(tx, 'POS') || !await isModuleEnabled(tx, 'LOYALTY')) throw new ForbiddenException('Satış ekranı ve sadakat açık olmalı.');
     if (!await tx.business.findFirst({ where: { id: businessId, archivedAt: null } })) throw new NotFoundException('İşletme bulunamadı.');
     return work(tx);
-  });
+  }, { timeoutMs });
 }
 
 /** Doğrulama zorunlu mu (kasa sadakat kurulumundaki anahtar). */

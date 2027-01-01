@@ -38,8 +38,8 @@ describe('onay kurallarının sonucu', () => {
     expect(askResults(many(60, 4_000, { remote: false }), { TREAT: 0 })[0]).toMatchObject({ count: 60, approved: 60, suggest: null });
   });
 
-  it('isteklerin yarısından çoğu tek kişidense öneri yok', () => {
-    expect(askResults([...many(21, 4_000, { by: 'a' }), ...many(20, 4_000, { by: 'b' })], { TREAT: 0 })[0].suggest).toBeNull();
-    expect(askResults([...many(20, 4_000, { by: 'a' }), ...many(20, 4_000, { by: 'b' })], { TREAT: 0 })[0].suggest).not.toBeNull();
+  it('isteklerin üçte ikisinden çoğu tek kişidense öneri yok; iki kişi eşit olmayan paylaşsa da öneri çıkar', () => {
+    expect(askResults([...many(41, 4_000, { by: 'a' }), ...many(20, 4_000, { by: 'b' })], { TREAT: 0 })[0].suggest).toBeNull();
+    expect(askResults([...many(40, 4_000, { by: 'a' }), ...many(20, 4_000, { by: 'b' })], { TREAT: 0 })[0].suggest).not.toBeNull();
   });
 });
