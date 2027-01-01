@@ -56,6 +56,18 @@ describe('uzun süredir kullanılmayan erişim', () => {
     await deneme(`INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, status, updated_at) SELECT gen_random_uuid(), $1, $3, 'UNPAID', now() - interval '100 days', now() + interval '20 days', 'APPROVED', now() WHERE $2::uuid IS NOT NULL`, 'leave_requests');
   });
 
+  it('yeniden açılan erişim ve kasada PIN olmayan personel sorulmaz', async () => {
+    await k.api(k.A).patch(`/members/${garson.membershipId}`).send({ status: 'DISABLED' }).expect(200);
+    await k.api(k.A).patch(`/members/${garson.membershipId}`).send({ status: 'ACTIVE' }).expect(200);
+    expect(await adlar()).not.toContain('Garson Ali');
+    await k.db.query(`UPDATE audit_logs SET created_at = now() - interval '61 days' WHERE entity_id = $1`, [garson.membershipId]);
+    expect(await adlar()).toContain('Garson Ali');
+    await k.db.query(`UPDATE users SET till_account_id = $2, email = NULL, password_hash = '!', phone = NULL, email_verified_at = NULL WHERE id = (SELECT user_id FROM memberships WHERE id = $1)`, [garson.membershipId, k.A.accountId]);
+    expect(await adlar()).not.toContain('Garson Ali');
+    await k.db.query(`INSERT INTO pos_staff_pins (id, account_id, membership_id, pin_hash, updated_at) VALUES (gen_random_uuid(), $2, $1, 'x', now())`, [garson.membershipId, k.A.accountId]);
+    expect(await adlar()).toContain('Garson Ali');
+  });
+
   it('"erişimi kalsın" denince altı ay sorulmaz; pasif ve ayrılan kişi yazılmaz', async () => {
     await kalsin(k.A, garson.membershipId).expect(200);
     expect(await adlar()).toEqual(['Muhasebeci Ece']);

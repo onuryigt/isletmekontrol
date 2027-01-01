@@ -50,7 +50,29 @@ describe('yedeği olmayan işler', () => {
     await leave(5, 6, 'REJECTED');
     expect((await get().expect(200)).body.items[0].leave).toBeNull();
     await leave(10, 12, 'PENDING');
-    expect((await get().expect(200)).body.items[0].leave).toEqual({ from: addDays(today, 10), to: addDays(today, 12), pending: true });
+    expect((await get().expect(200)).body.items[0].leave).toEqual({ from: addDays(today, 10), to: addDays(today, 12), pending: true, covered: false });
+    // İzin günlerine açılışa Can yazılınca açılışta yeniden sorulmaz; istasyon boş kaldığı için barda sorulur.
+    const user = (await k.db.query('SELECT user_id FROM memberships WHERE id = $1', [can.membershipId])).rows[0].user_id;
+    const write = (n: number, hour: number) => insert('shifts', { branch_id: k.A.branchId, membership_id: can.membershipId, starts_at: at(addDays(today, n), hour), ends_at: at(addDays(today, n), hour + 6), created_by_id: user });
+    for (const n of [10, 11]) await write(n, 8);
+    await write(12, 15);
+    const covered = async () => Object.fromEntries((await get().expect(200)).body.items.map((i: any) => [i.kind, i.leave.covered]));
+    expect(await covered()).toEqual({ OPEN: false, STATION: false });
+    await write(12, 8);
+    expect(await covered()).toEqual({ OPEN: true, STATION: false });
+  });
+
+  it('yalnız bir kişi giriş yapıyorsa plana bakılır; yedekleyen ayrıldıysa sıradaki yazılır', async () => {
+    const user = (await k.db.query('SELECT user_id FROM memberships WHERE id = $1', [can.membershipId])).rows[0].user_id;
+    await insert('shifts', { branch_id: k.A.branchId, membership_id: can.membershipId, station_id: bar, starts_at: at(addDays(today, -1), 8), ends_at: at(addDays(today, -1), 16), created_by_id: user });
+    await k.db.query(`UPDATE memberships SET status = 'DISABLED' WHERE id = $1`, [veli.membershipId]);
+    const station = async () => (await get().expect(200)).body.items.find((i: any) => i.kind === 'STATION');
+    expect((await station()).backup).toEqual({ membershipId: can.membershipId, name: 'Can Üç', days: 1 });
+    await k.db.query(`UPDATE memberships SET status = 'ACTIVE' WHERE id = $1`, [veli.membershipId]);
+    // Girişi yalnız Can yapıyor: açan da kapatan da o sanılmaz.
+    await k.db.query(`DELETE FROM attendance_records WHERE branch_id = $1`, [k.A.branchId]);
+    for (let n = 1; n <= 20; n++) await insert('attendance_records', { branch_id: k.A.branchId, membership_id: can.membershipId, clock_in_at: at(addDays(today, -n), 12), clock_out_at: at(addDays(today, -n), 15) });
+    expect((await get().expect(200)).body.items.map((i: any) => [i.kind, i.person.name])).not.toContainEqual(['OPEN', 'Can Üç']);
   });
 
   it('ayrılan kişinin işi söylenmez; planlayamayan ve başka hesap okuyamaz; az kişili şubede boştur', async () => {

@@ -51,7 +51,10 @@ export class TableFitService {
 
       const minute = (c: Prisma.Sql) => Prisma.sql`(EXTRACT(EPOCH FROM ((${c} AT TIME ZONE 'UTC') AT TIME ZONE ${tz}) - t.business_date::timestamp) / 60 - ${shift})::float8`;
       const tickets = await tx.$queryRaw<FitTicket[]>(Prisma.sql`
-        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS day, t.table_id::text AS "table", ${minute(Prisma.sql`t.opened_at`)} AS "from", ${minute(Prisma.sql`t.closed_at`)} AS "to", t.guest_count AS guests
+        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS day, t.table_id::text AS "table", ${minute(Prisma.sql`t.opened_at`)} AS "from", ${minute(Prisma.sql`t.closed_at`)} AS "to", t.guest_count AS guests,
+          (SELECT array_agg(DISTINCT o.table_id::text) FROM pos_reservations r JOIN pos_reservation_tables o ON o.reservation_id = r.id
+           WHERE r.ticket_id = t.id AND r.status = 'SEATED' AND o.table_id <> t.table_id
+             AND EXISTS (SELECT 1 FROM pos_reservation_tables own WHERE own.reservation_id = r.id AND own.table_id = t.table_id)) AS also
         FROM pos_tickets t
         WHERE t.account_id = ${access.accountId}::uuid AND t.branch_id = ${branchId}::uuid AND t.status = 'PAID' AND t.table_id IS NOT NULL AND t.order_type = 'DINE_IN'
           AND t.closed_at >= ${new Date(Date.parse(from) - 86_400_000)}::timestamp AND t.business_date >= ${from}::date AND t.business_date < ${today}::date`);

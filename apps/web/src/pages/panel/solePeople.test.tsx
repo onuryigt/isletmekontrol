@@ -21,6 +21,12 @@ describe('yedeği olmayan işler', () => {
     expect(within(list).getAllByRole('listitem')[1]).toHaveTextContent('Bar istasyonu · Ali BirSon sekiz haftada bakılan 20 günün 20 gününde bu işteydi. Bu işi başka yapan olmadı.');
     expect(api.find('GET', '/shifts/sole-people')[0].query.get('branchId')).toBe(BRANCH_ID);
   });
+  it('izin günlerine başka biri yazılmışsa yeniden sorulmaz', async () => {
+    open([job({ leave: { from: '2027-02-10', to: '2027-02-12', pending: false, covered: true } }), bar]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ayrıntıyı göster' }));
+    expect(screen.queryByText(/Yerine kim bakacak/)).toBeNull();
+    expect(screen.getByRole('list', { name: 'Yedeği olmayan işler' })).toHaveTextContent('arasında izinli. O günlere başka biri yazılmış.');
+  });
   it('izin yoksa tek satırdır', async () => {
     open([job(), bar]);
     expect(await screen.findByText('Hep aynı kişinin yaptığı işler var: Şubeyi açma, Bar istasyonu.')).toBeInTheDocument();

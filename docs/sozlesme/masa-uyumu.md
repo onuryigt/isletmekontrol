@@ -22,6 +22,10 @@ görünmez. Son 56 gün, bugün hariç.
    saatten uzun açık kalan adisyon unutulmuş sayılır. İptal, gel-al ve birleştirilip kapanan adisyon girmez.
 2. Son haftalarda hiç kullanılmayan masa ve sandalye sayısı 0 olan masa sayılmaz. Bölüm, masalarının en az üçte biri o gün kullanıldıysa
    açıktır: kışın kapalı bahçe boş masa değildir.
+   Bir bölümde 90 dakika öncesine ve sonrasına kadar kimse oturmuyorsa o saatte kapalıdır (yalnız öğlen açılan teras); açık kalan masalar
+   günün masalarının yarısından azsa o saat sayılmaz.
+   Yan yana konan masalar doludur: rezervasyonla ayrılanların hepsi; kapıdan gelen grupta kişi sayısı masanın bir buçuk katıysa aynı
+   bölümdeki boş masalardan gereken kadarı.
 3. Açık bölümlerdeki masaların en az %90'ı doluysa şube doludur. Şube dolmuyorsa boş sandalye kayıp değildir, öneri çıkmaz.
 4. Yarısına sığan iki grup, ikiye bölünen tek masaya oturur; bir masa yer açılır. Günün sayısı dolu dilimlerin ortancasıdır. O anda boş
    duran küçük masalar düşülür: grup oraya otururdu. Önerilen sayı, dolu günlerin en az dörtte üçünde tutan sayıdır.

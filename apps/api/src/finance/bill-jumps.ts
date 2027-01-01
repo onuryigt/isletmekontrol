@@ -52,6 +52,10 @@ const MIN_EXTRA = 10_000;
 /** Mevsim geçen yıla göre bu kadar gün kayabilir. */
 const SEASON_SHIFT = 40;
 const SEASON_SLACK = 1.15;
+/** Geçen yılın olağanı bilinmiyorsa tutarı geçen yılın aynı zamanındakiyle kıyaslanır; bu kadarına kadar artış bir yılın zammı sayılır. */
+const YEAR_RISE = 1.5;
+/** Geçen yılın aynı zamanında da bu düzeydeyse (üç katına kadar) fazladan sıfır değildir. */
+const ZERO_OVER_YEAR = 3;
 /** Geriye bu kadar gün okunur: geçen yılın aynı zamanı ve ondan önceki kayıtlar. */
 export const LOOKBACK_DAYS = ASK_DAYS + 365 + SEASON_SHIFT + 200;
 
@@ -125,7 +129,9 @@ function jumpAt(s: BillFact[], days: number[], i: number): BillJump | null {
   const near = days.flatMap((d, k) => (k < i && Math.abs(days[i] - 365 - d) <= SEASON_SHIFT ? [k] : []));
   const season = Math.max(0, ...near.map((k) => ratioAt(s, k, MIN_PRIOR_LAST_YEAR) ?? 0));
   // Mevsimle değişen giderde bir önceki kayıt, olağandan daha iyi ölçüdür.
-  const zero = [ratio, bill.amount / s[i - 1].amount].some((r) => [10, 100].some((z) => r >= z * 0.75 && r <= z * 1.35));
+  const lastYearTop = Math.max(0, ...near.map((k) => s[k].amount));
+  const zero = bill.amount > lastYearTop * ZERO_OVER_YEAR && [ratio, bill.amount / s[i - 1].amount].some((r) => [10, 100].some((z) => r >= z * 0.75 && r <= z * 1.35));
+  if (bill.amount <= lastYearTop * (season ? SEASON_SLACK : YEAR_RISE)) return null;
   if (!zero && ratio <= season * SEASON_SLACK) return null;
   // Geçen yıl bilinmiyorsa adım adım yükselen gider (kışa girerken doğal gaz) mevsimden sayılır.
   const last = s[i - 1].amount;
