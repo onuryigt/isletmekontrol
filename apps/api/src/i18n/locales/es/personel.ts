@@ -924,6 +924,8 @@ const sozluk: Record<string, string> = {
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "El turno de sustitución no puede terminar después del turno original.",
   "Görev bu arada bitmiş ya da başkasına verilmiş.": "La tarea ya se completó o se asignó a otra persona.",
   "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "La hora de inicio elegida ya pasó. Las horas se han actualizado; guarde de nuevo.",
+  "Gelmeyen düzenli fatura için karar verildi": "Decisión sobre una factura habitual que no llegó",
+  "Bu tedarikçinin faturası girilmiş ya da başka karar verilmiş. Liste yenilendi, yeniden bakın.": "La factura de este proveedor ya se registró o se tomó otra decisión. La lista se actualizó; revísela de nuevo.",
 };
 
 export default sozluk;

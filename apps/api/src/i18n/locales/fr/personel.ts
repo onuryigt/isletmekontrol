@@ -924,6 +924,8 @@ const sozluk: Record<string, string> = {
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "Le service de remplacement ne peut pas se terminer après le service d’origine.",
   "Görev bu arada bitmiş ya da başkasına verilmiş.": "La tâche a entre-temps été terminée ou confiée à quelqu’un d’autre.",
   "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "L’heure de début choisie est passée. Les heures ont été actualisées, enregistrez à nouveau.",
+  "Gelmeyen düzenli fatura için karar verildi": "Décision prise pour une facture régulière manquante",
+  "Bu tedarikçinin faturası girilmiş ya da başka karar verilmiş. Liste yenilendi, yeniden bakın.": "La facture de ce fournisseur a été saisie ou une autre décision a été prise. La liste est à jour, vérifiez à nouveau.",
 };
 
 export default sozluk;

@@ -557,6 +557,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // Üstünlük turu (u-personel): günlük anket yanıtı.
   InspectionSurveyResponse: 'accountId',
   InspectionSurveyTask: 'accountId',
+  LedgerExpectedInvoice: 'accountId',
   // Üstünlük turu (stok)
   SupplierScoreAlert: 'accountId',
   // u-merkez

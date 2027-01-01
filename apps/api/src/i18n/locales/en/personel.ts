@@ -922,6 +922,8 @@ const sozluk: Record<string, string> = {
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "The covering shift cannot end later than the original shift.",
   "Görev bu arada bitmiş ya da başkasına verilmiş.": "The task has since been completed or given to someone else.",
   "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "The chosen start time has passed. The times were refreshed; save again.",
+  "Gelmeyen düzenli fatura için karar verildi": "Decision made for a missing regular invoice",
+  "Bu tedarikçinin faturası girilmiş ya da başka karar verilmiş. Liste yenilendi, yeniden bakın.": "This supplier’s invoice was entered or another decision was made. The list was refreshed; please check again.",
 };
 
 export default sozluk;

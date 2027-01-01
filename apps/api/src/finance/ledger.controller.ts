@@ -29,6 +29,7 @@ import {
   PartyProductsQueryDto,
   StatementQueryDto,
   SummaryQueryDto,
+  ExpectedInvoiceDto,
   UpdateInvoiceDto,
   UpdatePartyDto,
   UpdateTagDto,
@@ -36,6 +37,7 @@ import {
   VatReportQueryDto,
   ApproveInvoiceDto,
 } from './ledger.dto';
+import { MissingInvoicesService } from './missing-invoices.service';
 import { PartiesService } from './parties.service';
 import { requestLanguage } from '../i18n/language';
 
@@ -57,6 +59,7 @@ export class LedgerController {
     private readonly reports: LedgerReportsService,
     private readonly audit: AuditService,
     private readonly returns: InvoiceReturnsService,
+    private readonly missing: MissingInvoicesService,
   ) {}
 
   private async send(access: Access, res: Response, report: string, file: LedgerFile) {
@@ -224,6 +227,18 @@ export class LedgerController {
   @Get('invoices/summary')
   invoiceSummary(@CurrentAccess() access: Access, @Query() q: SummaryQueryDto) {
     return this.invoices.summary(access, q);
+  }
+
+  /** Düzenli fatura kesen tedarikçinin bu dönem girilmemiş faturası. */
+  @Get('invoices/missing')
+  missingInvoices(@CurrentAccess() access: Access, @Query() q: SummaryQueryDto) {
+    return this.missing.list(access, q);
+  }
+
+  @Post('invoices/missing/decision')
+  @HttpCode(200)
+  decideMissing(@CurrentAccess() access: Access, @Body() dto: ExpectedInvoiceDto) {
+    return this.missing.decide(access, dto);
   }
 
   @Get('invoices/open')
