@@ -297,6 +297,12 @@ export class StockController {
   }
 
   /** Eksiye düşen malzemeler ve olası nedenleri (docs/sozlesme/eksi-stok-nedeni.md). */
+  /** Rafta bekleyen para: hiç çıkmayan ya da çok uzun yetecek mal. */
+  @Get('levels/idle')
+  idle(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
+    return this.levels.idle(access, q);
+  }
+
   @Get('levels/negative')
   negative(@CurrentAccess() access: Access, @Query() q: NegativeQueryDto) {
     return this.levels.negative(access, q);
