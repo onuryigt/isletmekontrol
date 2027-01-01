@@ -68,7 +68,7 @@ export function ReservationForm({ branchId, d, shown, mode, r, offer, onClose }:
   const [time, setTime] = useState(first.time);
   const [duration, setDuration] = useState(r?.durationMinutes ?? 120);
   const [note, setNote] = useState(r?.note ?? '');
-  const [picked, setPicked] = useState<string[] | null>(r?.tables.length ? r.tables.map((x) => x.id) : offer?.length ? offer : null);
+  const [picked, setPicked] = useState<string[] | null>(r?.tables.length ? r.tables.map((x) => x.id) : null);
   const [error, setError] = useState<string | null>(null);
   const save = useReservationWrite(branchId);
   const locked = save.isPending || save.uncertain;
@@ -83,7 +83,9 @@ export function ReservationForm({ branchId, d, shown, mode, r, offer, onClose }:
   const tables = suggestion.data?.tables ?? [];
   // Yalnız masası olmayan onaylı kayda kendiliğinden masa verilir; istek onaylanana kadar masa tutmaz.
   const auto = mode === 'confirm' || (mode === 'create' && status === 'CONFIRMED');
-  const suggested = suggestion.data?.suggested ?? [];
+  // Listede söylenen masa, form açılana kadar dolmadıysa ve soru değişmediyse önerinin önüne geçer.
+  const offered = !!offer?.length && partySize === r?.partySize && day === first.day && time === first.time && offer.every((id) => tables.some((x) => x.id === id && x.free && !x.occupied));
+  const suggested = offered ? offer! : suggestion.data?.suggested ?? [];
   // Gönderilen masa, yanıtı belli olana kadar sabittir: kayıt yazılmışsa sunucu artık başka masa önerir.
   const [sent, setSent] = useState<string[]>([]);
   const chosen = locked ? sent : picked ?? (auto ? suggested : []);

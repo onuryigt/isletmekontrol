@@ -525,12 +525,29 @@ describe('rezervasyon', () => {
       const [four, two, late] = [await wait(4), await wait(2), await wait(2)];
       expect(await plan()).toEqual({
         usualMinutes: 65, walkIns: [2, 4, 6].map((partySize) => ({ partySize, minutes: null })),
-        parties: [{ id: four, minutes: 10, tables: [] }, { id: two, minutes: 0, tables: [{ id: b1, name: 'B1' }] }, { id: late, minutes: null, tables: [] }],
+        parties: [{ id: four, minutes: 10, tables: [] }, { id: two, minutes: 0, tables: [{ id: b1, name: 'B1' }] }, { id: late, minutes: 65, tables: [] }],
       });
+      // Aynı masada sonradan açılan hesap süreyi baştan başlatmaz.
+      await add(`jsonb_build_object('number', 2001, 'opened_at', now() - $6 * interval '1 minute')`, [5]);
+      expect((await plan()).parties[0].minutes).toBe(10);
+      // Ödenmiş ama temizlenmemiş masa boş değildir.
+      await db.query('UPDATE pos_tables SET dirty_at = now() WHERE id = $1', [b1]);
+      expect((await plan()).parties[1]).toEqual({ id: two, minutes: 5, tables: [] });
+      await db.query('UPDATE pos_tables SET dirty_at = NULL WHERE id = $1', [b1]);
       expect(await plan('?day=' + farDay(3))).toBeNull();
       // Öneri masa ayırmaz: başkası o masaya yazılabilir.
       await own.post(desk).send({ clientRequestId: randomUUID(), name: 'Telefon', partySize: 2, ...later(20), tableIds: [b1] }).expect(201);
       expect((await plan()).parties[1]).toEqual({ id: two, minutes: null, tables: [] });
+      // Birleşik oturmada hesabı olmayan masa da doludur; ayrılan süre dolsa da.
+      const big = (await own.post(desk).send({ clientRequestId: randomUUID(), name: 'Kalabalık', partySize: 6, ...later(5) }).expect(201)).body;
+      const account = (await db.query('SELECT id FROM pos_tickets WHERE table_id = $1 AND number = 2000', [b2])).rows[0].id;
+      await db.query("DELETE FROM pos_reservation_tables WHERE table_id = $1", [b1]);
+      await db.query("INSERT INTO pos_reservation_tables (account_id, reservation_id, table_id, sort_order) SELECT $1, $2, x.id, x.n - 1 FROM unnest($3::uuid[]) WITH ORDINALITY x(id, n)", [B.accountId, big.id, [b2, b1]]);
+      for (const ends of [60, -5]) {
+        await db.query("UPDATE pos_reservations SET status = 'SEATED', ticket_id = $2, starts_at = now() - interval '60 minutes', seated_at = now() - interval '60 minutes', ends_at = now() + $3 * interval '1 minute' WHERE id = $1", [big.id, account, ends]);
+        expect((await plan()).parties[1]).toEqual({ id: two, minutes: 10, tables: [] });
+      }
+      expect((await own.post(desk + '/suggest').send({ partySize: 2, exceptId: two }).expect(200)).body).toMatchObject({ suggested: [], tables: [{ name: 'B1', occupied: true }, { name: 'B2', occupied: true }] });
     });
 
     it('panelden de aynı uçlar çalışır; oturtma panelde yoktur', async () => {

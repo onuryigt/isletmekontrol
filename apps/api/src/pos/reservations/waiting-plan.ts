@@ -2,7 +2,8 @@
  * Bekleme listesi planı (saf mantık): boş masaya sıradakilerden kim sığar, sığmayan yaklaşık ne kadar bekler,
  * kapıya yeni gelene ne söylenir. Yalnız personele gösterilir; masa ayırmaz, kesin denetim masa verilirken yapılır.
  *
- * Sıra korunur: her misafir önce sıradakilerden kalan masalara bakar. Oturan masanın ne zaman kalkacağı
+ * Sıra korunur: önce şimdi oturabilenler sırayla boş masaya yerleşir, sonra ötekilerin bekleyeceği masa bulunur.
+ * Böylece bekleyecek büyük grup, küçük grubun oturabileceği boş masayı tutmaz. Oturan masanın ne zaman kalkacağı
  * şubenin son haftalardaki oturma sürelerinden okunur: bu kadar oturmuş masalar genellikle daha ne kadar oturmuş.
  */
 import { type PlanTable, suggestTables } from './holds';
@@ -12,6 +13,8 @@ import { MINUTE } from './time';
 export const MIN_STAYS = 20;
 /** Masa bu kadar zamandır oturanların çoğundan uzun oturduysa kalan süre kestirilmez. */
 const MIN_LONGER = 5;
+/** Temizlenecek masa bu kadar dakikada hazır sayılır. */
+export const CLEANING = 5;
 /** Kapıda en çok sorulan gruplar. */
 export const WALK_INS = [2, 4, 6];
 
@@ -28,8 +31,10 @@ export function remainingStay(stays: number[], elapsed: number): number | null {
 }
 
 export interface SeatedTable extends PlanTable {
-  /** Masadaki açık adisyonun açıldığı an; boş masada `null`. */
+  /** Masaya oturulduğu an; boş masada `null`. */
   since: Date | null;
+  /** Ödenmiş, "temizlenecek" masa. */
+  dirty: boolean;
   /** Masaya verilmiş rezervasyonların aralıkları. */
   booked: { from: Date; to: Date }[];
 }
@@ -42,12 +47,13 @@ export interface WaitingFit {
 
 /** `stay`: masa verilirken ayrılacak süre; o aralıkta rezervasyonu olan masa önerilmez. */
 export function waitingPlan(tables: SeatedTable[], stays: number[], stay: number, waiting: { id: string; partySize: number }[], now: Date) {
-  const opensIn = (t: SeatedTable) => (t.since ? remainingStay(stays, Math.max(0, (now.getTime() - t.since.getTime()) / MINUTE)) : 0);
+  const opensIn = (t: SeatedTable) => (t.since ? remainingStay(stays, Math.max(0, (now.getTime() - t.since.getTime()) / MINUTE)) : t.dirty ? CLEANING : 0);
   const clear = (t: SeatedTable, after: number) => {
     const from = now.getTime() + after * MINUTE, to = from + stay * MINUTE;
     return !t.booked.some((b) => b.from.getTime() < to && b.to.getTime() > from);
   };
-  let left = tables.flatMap((t) => { const after = opensIn(t); return after !== null && clear(t, after) ? [{ t, after }] : []; }).sort((a, b) => a.after - b.after);
+  const at = (t: SeatedTable, after: number | null) => (after !== null && clear(t, after) ? [{ t, after }] : []);
+  let left = tables.flatMap((t) => at(t, opensIn(t))).sort((a, b) => a.after - b.after);
   const place = (partySize: number): { fit: WaitingFit; used: string[] } => {
     for (const after of new Set(left.map((x) => x.after))) {
       const ids = suggestTables(left.filter((x) => x.after <= after).map((x) => x.t), partySize);
@@ -55,10 +61,21 @@ export function waitingPlan(tables: SeatedTable[], stays: number[], stay: number
     }
     return { fit: { tableIds: [], minutes: null }, used: [] };
   };
-  const fits = new Map(waiting.map((w) => {
+  const fits = new Map<string, WaitingFit>();
+  const usual = usualStay(stays);
+  for (const w of waiting) {
+    const ids = suggestTables(left.filter((x) => !x.after).map((x) => x.t), w.partySize);
+    if (!ids.length) continue;
+    fits.set(w.id, { tableIds: ids, minutes: 0 });
+    // Şimdi oturanın masası olağan oturma süresi sonunda yeniden boşalır.
+    left = left.flatMap((x) => (ids.includes(x.t.id) ? at(x.t, usual) : [x])).sort((a, b) => a.after - b.after);
+  }
+  for (const w of waiting) {
+    if (fits.has(w.id)) continue;
     const { fit, used } = place(w.partySize);
-    left = left.filter((x) => !used.includes(x.t.id));
-    return [w.id, fit] as const;
-  }));
+    fits.set(w.id, fit);
+    // Şimdi boş duran masa bekleyene ayrılmaz; kapıdan gelen oturabilir.
+    left = left.filter((x) => !x.after || !used.includes(x.t.id));
+  }
   return { fits, walkIns: WALK_INS.map((partySize) => ({ partySize, minutes: place(partySize).fit.minutes })) };
 }

@@ -93,6 +93,23 @@ describe('QR raporu: ürün süzgeci ve dosya', () => {
     expect(await looked('?menu=main')).toBeNull();
     await b.save('/menu', { ...defaults.qr, published: true, products: [{ itemId: secret, hidden: true, rank: 0, allergens: '', description: '' }, { itemId: sea, hidden: false, rank: 1, allergens: '', description: 'Günlük levrek' }] });
     expect(await looked()).toEqual([{ ...fish, reasons: ['PHOTO', 'PRICE'] }]);
+    // Fiyat misafirin menüde gördüğüdür; QR fiyatı ayrıysa o karşılaştırılır, gösterilmiyorsa neden sayılmaz.
+    const cheap = { itemId: sea, name: 'Yemek 5', views: 30, sold: 2, usual: 15, reasons: ['PHOTO'] };
+    await db.query(`INSERT INTO pos_channel_prices (id, account_id, branch_id, channel, target, price) VALUES (gen_random_uuid(), $1, $2, 'QR_ORDER', $3, 24000)`, [b.accountId, b.branchId, 'item:' + sea]);
+    expect(await looked()).toEqual([cheap]);
+    await db.query('DELETE FROM pos_channel_prices WHERE branch_id = $1', [b.branchId]);
+    await db.query("UPDATE pos_menu_items SET sale_unit = 'KG' WHERE id = $1", [sea]);
+    expect(await looked()).toEqual([{ ...cheap, sold: 1 }]);
+    await db.query("UPDATE pos_menu_items SET sale_unit = 'PIECE' WHERE id = $1", [sea]);
+    await b.save('/menu', { ...defaults.qr, published: true, showRequestPrice: false, products: [{ itemId: secret, hidden: true, rank: 0, allergens: '', description: '' }] });
+    expect(await looked()).toEqual([{ ...cheap, reasons: ['PHOTO', 'DESCRIPTION'] }]);
+    // Menü yeni açıldıysa ilk bakıştan önceki satış sayılmaz.
+    await db.query("UPDATE pos_tickets SET closed_at = now() - interval '2 days' WHERE account_id = $1", [b.accountId]);
+    expect(await looked()).toBeNull();
+    await db.query('UPDATE pos_tickets SET closed_at = now() WHERE account_id = $1', [b.accountId]);
+    expect(await looked()).toHaveLength(1);
+    await db.query('UPDATE pos_menu_categories SET show_on_qr = false WHERE id = $1', [category]);
+    expect(await looked()).toBeNull();
   });
 
   it('menü süzgeci yalnız o menünün açılış ve tıklamasını sayar; dosya da süzülür', async () => {

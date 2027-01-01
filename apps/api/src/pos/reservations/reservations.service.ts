@@ -22,7 +22,7 @@ import { tableLock } from '../ticket-ops';
 import { maskCustomer, PosTicketsService, type SeatedGuest, shortName } from '../tickets.service';
 import { eraseGuest, guestBlock, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from '../ticket-visibility';
-import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, seatedTables, suggestTables } from './holds';
+import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, satTables, seatedTables, suggestTables } from './holds';
 import { requestUrl } from './online-links';
 import { canReview, reviewOf } from './review';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
@@ -161,11 +161,10 @@ export class ReservationsService {
 
   /** Bugünün bekleme planı; masası olmayan şubede yoktur. Yalnız okur, masa ayırmaz. */
   private async plan(tx: Tx, s: Desk, waiting: Row[], now: Date) {
-    const tables = await tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, areaId: true, seats: true, x: true, y: true } });
+    const tables = await tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, areaId: true, seats: true, x: true, y: true, dirtyAt: true } });
     if (!tables.length) return null;
-    const open = await tx.posTicket.findMany({ where: { branchId: s.branchId, status: 'OPEN', tableId: { not: null } }, orderBy: { openedAt: 'asc' }, select: { tableId: true, openedAt: true } });
-    // Aynı masada birden çok adisyon varsa son oturanınki sayılır. Unutulmuş ve hemen kapatılan adisyon oturma süresi değildir.
-    const since = new Map(open.map((t) => [t.tableId!, t.openedAt]));
+    const since = await satTables(tx, s, now);
+    // Unutulmuş ve hemen kapatılan adisyon oturma süresi değildir.
     const stays = (await tx.$queryRaw<{ minutes: number }[]>(Prisma.sql`
       SELECT (extract(epoch FROM closed_at - opened_at) / 60)::float8 AS minutes FROM pos_tickets
       WHERE branch_id = ${s.branchId}::uuid AND closed_at >= ${plus(now, -STAY_DAYS * 1440)} AND status = 'PAID' AND table_id IS NOT NULL
@@ -173,7 +172,7 @@ export class ReservationsService {
       ORDER BY closed_at DESC LIMIT 2000`)).map((t) => t.minutes);
     const booked = (await holdsIn(tx, s, now, plus(now, MAX_DURATION))).filter((h) => h.status === 'CONFIRMED');
     const usual = usualStay(stays);
-    const { fits, walkIns } = waitingPlan(tables.map((t) => ({ ...t, since: since.get(t.id) ?? null, booked: booked.filter((h) => h.tableIds.includes(t.id)).map((h) => ({ from: h.startsAt, to: h.endsAt })) })),
+    const { fits, walkIns } = waitingPlan(tables.map(({ dirtyAt, ...t }) => ({ ...t, since: since.get(t.id) ?? null, dirty: !!dirtyAt, booked: booked.filter((h) => h.tableIds.includes(t.id)).map((h) => ({ from: h.startsAt, to: h.endsAt })) })),
       stays, DEFAULT_DURATION, waiting, now);
     const names = new Map(tables.map((t) => [t.id, t.name]));
     return {
@@ -190,7 +189,7 @@ export class ReservationsService {
     const areas = await tx.posArea.findMany({ where: { branchId: s.branchId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       select: { id: true, name: true, tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, seats: true, x: true, y: true } } } });
     const held = new Set((await holdsIn(tx, s, startsAt, endsAt, { id: dto.exceptId })).flatMap((h) => h.tableIds));
-    const open = new Set((await tx.posTicket.findMany({ where: { branchId: s.branchId, status: 'OPEN', tableId: { not: null } }, select: { tableId: true } })).map((t) => t.tableId!));
+    const open = await satTables(tx, s, now);
     const soon = startsAt <= plus(now, OCCUPIED_WARNING);
     const tables = areas.flatMap((a) => a.tables.map((t) => ({ ...t, areaId: a.id, areaName: a.name, free: !held.has(t.id), occupied: open.has(t.id) })));
     return { startsAt, endsAt, tables: tables.map(({ x: _x, y: _y, ...t }) => t), suggested: suggestTables(tables.filter((t) => t.free && !(soon && t.occupied)), dto.partySize) };

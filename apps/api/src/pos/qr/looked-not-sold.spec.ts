@@ -8,7 +8,7 @@ const prices = (rows: LookedProduct[]) => rows.map((r) => ({ itemId: r.itemId, c
 const run = (rows: LookedProduct[]) => lookedNotSold(rows, prices(rows));
 
 describe('QR menüde çok bakılıp az satılan ürün', () => {
-  it('menünün olağanının yarısından az satılan ürün görünen eksikleriyle gelir, en çok kaçan önce', () => {
+  it('kategorisinin olağanının yarısından az satılan ürün görünen eksikleriyle gelir, en çok kaçan önce', () => {
     const rows = [...menu, row('levrek', 80, 6, { photo: false, text: false, price: 45_000 }), row('köfte', 40, 5)];
     expect(run(rows)).toEqual([
       { itemId: 'levrek', name: 'levrek', views: 80, sold: 6, usual: 40, reasons: ['PHOTO', 'DESCRIPTION', 'PRICE'], price: 45_000, categoryPrice: 20_000 },
@@ -24,17 +24,33 @@ describe('QR menüde çok bakılıp az satılan ürün', () => {
     expect(run([...menu, row('yeni', 9, 0), row('tatlı', 15, 0)])).toEqual([]);
   });
 
+  it('ölçü ürünün kendi kategorisidir: bakılmadan söylenen içecekler yemeğin olağanını yükseltmez', () => {
+    const drinks = ['su', 'çay', 'ayran', 'kola', 'soda', 'kahve'].map((id) => row(id, 12, 300, { categoryId: 'içecek' }));
+    expect(run([...menu, ...drinks, row('burger', 200, 300)])).toEqual([]);
+    expect(run([...menu, ...drinks, row('levrek', 80, 6)])!.map((r) => [r.itemId, r.usual])).toEqual([['levrek', 40]]);
+    // Kategorisinde karşılaştıracak ürün yoksa ya da kategorisi yoksa yazılmaz.
+    expect(run([...menu, row('künefe', 80, 0, { categoryId: 'tatlı' }), row('özel', 80, 0, { categoryId: null })])).toEqual([]);
+  });
+
+  it('olağan satış bakılandan çok olamaz; menünün ortancası kadar satan ürün yazılmaz', () => {
+    const drinks = ['su', 'çay', 'ayran', 'kola'].map((id) => row(id, 12, 300, { categoryId: 'içecek' }));
+    expect(run([...drinks, row('limonata', 50, 4, { categoryId: 'içecek' })])!.map((r) => [r.itemId, r.usual])).toEqual([['limonata', 50]]);
+    expect(run([...['a', 'b', 'c', 'd'].map((id) => row(id, 20, 10)), row('pizza', 100, 10)])).toEqual([]);
+  });
+
   it('yeterli ürün ya da hiç satış yoksa yorum yapılmaz', () => {
-    expect(run(menu.slice(0, 4))).toBeNull();
+    expect(run(menu.slice(0, 3))).toBeNull();
     expect(run(menu.map((r) => ({ ...r, sold: 0 })))).toBeNull();
   });
 
-  it('fiyat yalnız kategorisinde en az üç başka ürün varsa ve satışta sorulmuyorsa neden sayılır', () => {
+  it('fiyat yalnız kategorisinde en az üç başka ürün varsa ve karşılaştırılabiliyorsa neden sayılır', () => {
     const pricey = (extra: Partial<LookedProduct>) => run([...menu, row('x', 80, 0, { price: 30_000, ...extra })])![0].reasons;
     expect(pricey({})).toEqual(['PRICE']);
     expect(pricey({ price: 29_900 })).toEqual([]);
-    expect(pricey({ categoryId: 'başka' })).toEqual([]);
-    expect(pricey({ categoryId: null })).toEqual([]);
+    // Tartılı ürünün fiyatı gelmez: ne kendisi pahalı sayılır ne ötekilerin ölçüsüne girer.
     expect(pricey({ price: null })).toEqual([]);
+    const rows = [...menu.slice(0, 3), row('antrikot', 30, 15, { price: null }), row('kuzu', 30, 15, { price: null })];
+    expect(run([...rows, row('x', 80, 0, { price: 30_000 })])![0].reasons).toEqual(['PRICE']);
+    expect(run([...rows.slice(1), row('x', 80, 0, { price: 30_000 })])![0].reasons).toEqual([]);
   });
 });

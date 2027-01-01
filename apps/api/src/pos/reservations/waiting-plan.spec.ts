@@ -4,10 +4,10 @@ const now = new Date('2027-01-08T17:00:00Z');
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
 /** 41, 42 … 100 dakika: ortanca 70. */
 const stays = Array.from({ length: 60 }, (_, i) => 41 + i);
-const table = (id: string, seats: number, since: Date | null = null, extra: Partial<SeatedTable> = {}): SeatedTable => ({ id, areaId: 'salon', seats, x: 0, y: 0, since, booked: [], ...extra });
+const table = (id: string, seats: number, since: Date | null = null, extra: Partial<SeatedTable> = {}): SeatedTable => ({ id, areaId: 'salon', seats, x: 0, y: 0, since, dirty: false, booked: [], ...extra });
 const plan = (tables: SeatedTable[], parties: number[] = [], known = stays) => {
   const r = waitingPlan(tables, known, 70, parties.map((partySize, i) => ({ id: String(i), partySize })), now);
-  return { fits: [...r.fits.values()], walkIns: r.walkIns.map((w) => w.minutes) };
+  return { fits: parties.map((_, i) => r.fits.get(String(i))), walkIns: r.walkIns.map((w) => w.minutes) };
 };
 
 describe('bekleme listesi planı', () => {
@@ -27,6 +27,17 @@ describe('bekleme listesi planı', () => {
 
   it('sığmayan büyük grup küçük grubun önünü kesmez', () => {
     expect(plan([table('m2', 2)], [8, 2]).fits).toEqual([{ tableIds: [], minutes: null }, { tableIds: ['m2'], minutes: 0 }]);
+  });
+
+  it('bekleyecek büyük grup, boşalacak masayla birleştireceği boş masayı tutmaz', () => {
+    const r = plan([table('m1', 4), table('dolu', 4, ago(60))], [6, 2]);
+    expect(r.fits).toEqual([{ tableIds: [], minutes: 70 }, { tableIds: ['m1'], minutes: 0 }]);
+    // Küçük grup yokken kapıya gelen ikili de boş masaya oturur.
+    expect(plan([table('m1', 4), table('dolu', 4, ago(60))], [6])).toEqual({ fits: [{ tableIds: [], minutes: 20 }], walkIns: [0, 0, null] });
+  });
+
+  it('temizlenecek masa boş sayılmaz, birkaç dakika sonrasına yazılır', () => {
+    expect(plan([table('kirli', 4, null, { dirty: true })], [2]).fits).toEqual([{ tableIds: [], minutes: 5 }]);
   });
 
   it('oturma süresi içinde rezervasyonu olan masa önerilmez; sonrasına verilmiş masa önerilir', () => {

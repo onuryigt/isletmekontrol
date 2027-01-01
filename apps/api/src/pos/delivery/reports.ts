@@ -19,15 +19,16 @@ import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { callReceivers, receivesCalls } from '../call-receivers';
 import { CONTENT_CHANNELS, contentOf } from '../qr/channel-content';
-import { PRICE_SOURCES } from '../qr/price-source';
+import { PRICE_SOURCES, priceSourceOf } from '../qr/price-source';
 import { storedCart } from '../qr/cart';
 import { shownShares } from '../qr/call-shares';
 import { seenView } from '../qr/feedback-seen';
 import { lookedNotSold } from '../qr/looked-not-sold';
 import { menuLinks } from '../qr/menu';
+import { hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from '../qr/visibility';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { busyNow } from './busy';
-import { channelPrices } from './channels';
+import { applyChannel, channelPrices } from './channels';
 import { commissionView, orderRate } from './commission';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
@@ -416,15 +417,20 @@ export function reportMenu(raw: unknown): string | undefined {
   return String(raw).toLowerCase();
 }
 
-/** Bakılan ürünlerin şubedeki bütün satışıyla karşılaştırması; gizli ve satışta olmayan ürün girmez. */
+/** Bakılan ürünlerin şubedeki bütün satışıyla karşılaştırması; misafirin menüde görmediği ürün girmez. */
 async function lookedItems(tx: Tx, s: BranchScope, range: { fromAt: Date; until: Date }, products: { itemId: string; views: number }[]) {
   if (!products.length) return null;
   const { qr } = await settings(tx, s);
   const metaOf = new Map(qr.products.map(p => [p.itemId, p]));
+  const hiddenCats = hiddenCategoryIds(await loadVisibilityCategories(tx, s.businessId), 'QR');
   const rows = (await tx.posMenuItem.findMany({
-    where: { businessId: s.businessId, active: true, archivedAt: null },
-    select: { id: true, name: true, menuCategoryId: true, price: true, active: true, archivedAt: true, openPrice: true, imageKey: true, description: true, prices: { where: { branchId: s.branchId }, select: { price: true, available: true } } },
-  })).map(row => ({ ...row, now: effectivePrice(row, row.prices[0]) })).filter(row => row.now.available);
+    where: { businessId: s.businessId, active: true, archivedAt: null, openPrice: false },
+    select: { id: true, name: true, menuCategoryId: true, saleUnit: true, price: true, active: true, archivedAt: true, imageKey: true, description: true, prices: { where: { branchId: s.branchId }, select: { price: true, available: true } } },
+  })).filter(row => effectivePrice(row, row.prices[0]).available && !metaOf.get(row.id)?.hidden && !hiddenByCategory(hiddenCats, row.menuCategoryId));
+  // Fiyat misafirin menüde gördüğüdür. Kilo fiyatı porsiyonla karşılaştırılmaz.
+  const defs = qr.showRequestPrice ? await loadMenuDefs(tx, s.businessId, s.branchId, null) : null;
+  if (defs) await applyChannel(tx, s.branchId, priceSourceOf({ qr }, 'QR'), defs);
+  const priceOf = (row: (typeof rows)[number]) => row.saleUnit === 'PIECE' ? defs?.items.get(row.id)?.price ?? null : null;
   // Tartılı ürünün kilosu adet değildir; her satırı bir satış sayılır.
   const sales = await tx.$queryRaw<{ id: string; n: number }[]>`
     SELECT l.menu_item_id AS id, sum(CASE WHEN m.sale_unit = 'KG' THEN 1 ELSE greatest(l.quantity - l.refunded_quantity, 0) END)::float8 AS n
@@ -435,12 +441,11 @@ async function lookedItems(tx: Tx, s: BranchScope, range: { fromAt: Date; until:
   const sold = new Map(sales.map(x => [x.id, x.n])), views = new Map(products.map(p => [p.itemId, p.views]));
   return lookedNotSold(rows.flatMap(row => {
     const meta = metaOf.get(row.id), seen = views.get(row.id);
-    if (!seen || meta?.hidden) return [];
-    return [{
-      itemId: row.id, name: row.name, categoryId: row.menuCategoryId, views: seen, sold: Math.round(sold.get(row.id) ?? 0), price: row.openPrice ? null : row.now.price,
+    return seen ? [{
+      itemId: row.id, name: row.name, categoryId: row.menuCategoryId, views: seen, sold: Math.round(sold.get(row.id) ?? 0), price: priceOf(row),
       photo: !!(contentOf(meta, 'QR').imageUrl || meta?.wideImageUrl || row.imageKey), text: !!(meta?.description?.trim() || row.description?.trim()),
-    }];
-  }), rows.filter(row => !row.openPrice).map(row => ({ itemId: row.id, categoryId: row.menuCategoryId, price: row.now.price })));
+    }] : [];
+  }), rows.flatMap(row => { const price = priceOf(row); return price === null ? [] : [{ itemId: row.id, categoryId: row.menuCategoryId, price }]; }));
 }
 
 /**
@@ -546,6 +551,8 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
     products: productRows,
     // Satış hangi menüden geldiğini bilmez ve olağan oran bütün ürünlerle bulunur: süzgeçte hesaplanmaz.
-    looked: items.length || menu ? null : await lookedItems(tx, s, range, productRows),
+    // Aralığın ortasında açılan menüde önceki satışlar sayılmaz.
+    looked: items.length || menu || !visits.length ? null
+      : await lookedItems(tx, s, { fromAt: visits.reduce((at, v) => v.createdAt < at ? v.createdAt : at, visits[0].createdAt), until: range.until }, productRows),
   };
 }

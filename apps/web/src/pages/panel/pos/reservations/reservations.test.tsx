@@ -81,6 +81,14 @@ describe('rezervasyonlar', () => {
     expect(screen.getByRole('button', { name: /^M1/ })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('listede boş yazan masa form açılana kadar dolduysa seçili gelmez, güncel öneri gelir', async () => {
+    const waiting = { usualMinutes: null, walkIns: [], parties: [{ id: 'r1', minutes: 0, tables: [{ id: M2, name: 'M2' }] }] };
+    open({ [`GET ${K}`]: { ...list([row({ id: 'r1', name: 'İlk', status: 'WAITING', tables: [] })]), waiting }, [`POST ${K}/suggest`]: { ...suggest, tables: tables.map((x) => ({ ...x, free: true, occupied: x.id === M2 })), suggested: [M1] } });
+    await userEvent.click(within((await region('Bekleme listesi')).getByRole('group', { name: /İlk/ })).getByRole('button', { name: 'Masa ver' }));
+    expect(await screen.findByRole('button', { name: /^M1/, pressed: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^M2/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('misafirin puanı ve yorumu kaydında, günün ortalaması başlıkta görünür; yorumu olmayanın bağlantısı kopyalanır', async () => {
     const url = 'https://ornek.test/rezervasyon/istek/r.s';
     open({

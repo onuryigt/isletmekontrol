@@ -2,22 +2,22 @@
  * QR menüde çok bakılıp az satılan ürünler ve görünen eksikleri.
  *
  * "Bakıp almadı" yalnız telefondan verilen siparişi bilir; masaya gelip garsona söyleyen misafir almamış görünür.
- * Burada bakış, ürünün şubedeki bütün satışıyla karşılaştırılır. Ölçü menünün kendi olağanıdır (ortanca):
- * herkesin bakmadan söylediği su ya da çay hesabı bozmaz.
+ * Burada bakış, ürünün şubedeki bütün satışıyla karşılaştırılır. Ölçü ürünün kendi kategorisidir (ortanca):
+ * yemek, bakılmadan söylenen su ve çayla karşılaştırılmaz.
  */
 import { median } from '../approvals';
 
 export interface LookedProduct {
   itemId: string; name: string; categoryId: string | null;
-  /** Ürüne bakan misafir ve aynı günlerde satılan adet. */
+  /** Ürüne bakılan ziyaret ve aynı günlerde satılan adet. */
   views: number; sold: number;
-  /** Kuruş; fiyatı satışta sorulan üründe `null`. */
+  /** Misafirin gördüğü fiyat (kuruş); tartılı üründe ve fiyat gösterilmeyen menüde `null`. */
   price: number | null; photo: boolean; text: boolean;
 }
 export type LookedReason = 'PHOTO' | 'DESCRIPTION' | 'PRICE';
 export interface LookedNotSold {
   itemId: string; name: string; views: number; sold: number;
-  /** Bu kadar bakışta menünün olağan satışı. */
+  /** Bu kadar bakışta kategorisinin olağan satışı. */
   usual: number;
   reasons: LookedReason[];
   /** Yalnız `PRICE` nedeninde: ürünün ve kategorisinin olağan fiyatı (kuruş). */
@@ -26,8 +26,8 @@ export interface LookedNotSold {
 
 /** Daha az bakılan ürün ne ölçüye girer ne listeye. */
 const MIN_VIEWS = 10;
-/** Olağan satış bu kadar ürünle bilinir. */
-const MIN_PRODUCTS = 5;
+/** Olağan satış, kategoride bakılan bu kadar ürünle bilinir. */
+const MIN_PRODUCTS = 4;
 /** Beklenen satış bundan azsa fark rastlantı olabilir. */
 const MIN_USUAL = 8;
 const MAX_ROWS = 10;
@@ -35,14 +35,20 @@ const MAX_ROWS = 10;
 const PRICEY = 1.5;
 const MIN_PEERS = 3;
 
-/** `prices`: satıştaki bütün ürünlerin fiyatı. Karşılaştırmaya yetecek kayıt yoksa `null`. */
+/** `prices`: satıştaki ürünlerin karşılaştırılabilir fiyatı. Hiçbir kategoride karşılaştırmaya yetecek kayıt yoksa `null`. */
 export function lookedNotSold(products: LookedProduct[], prices: { itemId: string; categoryId: string | null; price: number }[]): LookedNotSold[] | null {
   const looked = products.filter((p) => p.views >= MIN_VIEWS);
-  if (looked.length < MIN_PRODUCTS) return null;
-  const rate = median(looked.map((p) => p.sold / p.views));
-  if (!rate) return null;
-  return looked.map((p) => ({ p, usual: p.views * rate }))
-    .filter(({ p, usual }) => usual >= MIN_USUAL && p.sold < usual / 2)
+  const rates = new Map<string, number>();
+  for (const id of new Set(looked.map((p) => p.categoryId))) {
+    const peers = looked.filter((p) => p.categoryId === id);
+    // Bakılmadan söylenen ürünlerde oran biri aşar; ilgi bakıştan çok satış beklemek için dayanak değildir.
+    const rate = id !== null && peers.length >= MIN_PRODUCTS ? Math.min(1, median(peers.map((p) => p.sold / p.views))!) : 0;
+    if (rate) rates.set(id!, rate);
+  }
+  if (!rates.size) return null;
+  const common = median(looked.map((p) => p.sold))!;
+  return looked.map((p) => ({ p, usual: p.views * (rates.get(p.categoryId ?? '') ?? 0) }))
+    .filter(({ p, usual }) => usual >= MIN_USUAL && p.sold < usual / 2 && p.sold < common)
     .sort((a, b) => (b.usual - b.p.sold) - (a.usual - a.p.sold) || a.p.name.localeCompare(b.p.name, 'tr'))
     .slice(0, MAX_ROWS)
     .map(({ p, usual }) => {

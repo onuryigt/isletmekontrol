@@ -107,7 +107,7 @@ it('çok bakılıp az satılan ürün eksikleriyle yazar ve ürün sayfasına g�
   const api = { get: vi.fn().mockResolvedValue({ ...report, looked }), post: vi.fn() };
   const view = render(<MemoryRouter><Reports api={api} search="?isletme=b1" /></MemoryRouter>);
   const box = await screen.findByRole('region', { name: 'Çok bakılıp az satılanlar' });
-  expect(box).toHaveTextContent('80 misafir baktı, 6 satıldı; bu ilgiyle olağanı 40.Fotoğrafı yok. Fiyatı ₺450,00; kategorisinde olağan fiyat ₺200,00.');
+  expect(box).toHaveTextContent('80 ziyarette bakıldı, 6 satıldı; bu ilgiyle olağanı 40.Fotoğrafı yok. Fiyatı ₺450,00; kategorisinde olağan fiyat ₺200,00.');
   expect(screen.getByRole('link', { name: 'Levrek' })).toHaveAttribute('href', '/panel/satis-ekrani/katalog/urun/u1?isletme=b1');
   expect(box).not.toHaveTextContent('Açıklaması yok');
   view.unmount();
