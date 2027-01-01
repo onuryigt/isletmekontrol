@@ -88,7 +88,7 @@ Değiştiren her istek `clientRequestId` (UUID) taşır. Yanıt gelmezse **aynı
 - **Kaldırılmış masa:** istek yoldayken masa kaldırıldıysa gönderilen `tableIds` için `400 POS_TABLE_NOT_FOUND` döner; yeniden masa seçtirin.
 - **Onay:** isteği onaylar, bekleyeni rezervasyona çevirir, yanlış kapatılanı (iptal, ret, gelmedi) geri açar. Masa yeniden denetlenir. `tableIds` verilmezse isteğin kendi masaları kalır; aralarında kaldırılmış olan varsa onay yine geçer ama yanıtta `tableRemoved: true` gelir: kaldırılan masa ayrılmış sayılmaz, personele başka masa seçtirin.
 - **Gelmedi:** yalnız `CONFIRMED` ve saati gelmiş kayıtta.
-- **Öneri:** `tables` her masa için `{ id, name, seats, areaId, areaName, free, occupied }`; `free` aralıkta rezervasyon yok, `occupied` şu an oturan var (açık adisyon ya da birleşik oturan grubun öteki masası). `suggested` yeten en küçük masa, yoksa aynı bölümde birlikte yeten masalar; yer yoksa `[]`. `exceptId`: düzenlenen kaydın kendi masaları boş sayılır.
+- **Öneri:** `tables` her masa için `{ id, name, seats, areaId, areaName, free, occupied, dirty }`; `free` aralıkta rezervasyon yok, `occupied` şu an oturan var (açık adisyon ya da birleşik oturan grubun öteki masası), `dirty` ödenmiş ama temizlenmedi; yeten temiz masa varken önerilmez. `suggested` yeten en küçük masa, yoksa aynı bölümde birlikte yeten masalar; yer yoksa `[]`. `exceptId`: düzenlenen kaydın kendi masaları boş sayılır.
 
 **Saatler** şubenin saatidir. 00:30 takvimde ertesi gündür: `day` olarak ertesi günü gönderin. Listede ise satıştaki gibi iş gününe girer: şubenin iş günü 04:00'te bitiyorsa önceki günün listesinde görünür. Saatin ileri alındığı gece olmayan saat `400` alır. Süre gerçek dakikadır.
 

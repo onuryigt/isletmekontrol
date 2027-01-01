@@ -187,12 +187,14 @@ export class ReservationsService {
     const { startsAt, endsAt } = this.slot(s, dto, { startsAt: now, minutes: DEFAULT_DURATION });
     if (endsAt <= now) throw pastError();
     const areas = await tx.posArea.findMany({ where: { branchId: s.branchId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-      select: { id: true, name: true, tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, seats: true, x: true, y: true } } } });
+      select: { id: true, name: true, tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, seats: true, x: true, y: true, dirtyAt: true } } } });
     const held = new Set((await holdsIn(tx, s, startsAt, endsAt, { id: dto.exceptId })).flatMap((h) => h.tableIds));
     const open = await satTables(tx, s, now);
     const soon = startsAt <= plus(now, OCCUPIED_WARNING);
-    const tables = areas.flatMap((a) => a.tables.map((t) => ({ ...t, areaId: a.id, areaName: a.name, free: !held.has(t.id), occupied: open.has(t.id) })));
-    return { startsAt, endsAt, tables: tables.map(({ x: _x, y: _y, ...t }) => t), suggested: suggestTables(tables.filter((t) => t.free && !(soon && t.occupied)), dto.partySize) };
+    const tables = areas.flatMap((a) => a.tables.map(({ dirtyAt, ...t }) => ({ ...t, areaId: a.id, areaName: a.name, free: !held.has(t.id), occupied: open.has(t.id), dirty: !!dirtyAt && !open.has(t.id) })));
+    const usable = tables.filter((t) => t.free && !(soon && t.occupied));
+    const clean = suggestTables(usable.filter((t) => !(soon && t.dirty)), dto.partySize);
+    return { startsAt, endsAt, tables: tables.map(({ x: _x, y: _y, ...t }) => t), suggested: clean.length ? clean : suggestTables(usable, dto.partySize) };
   }
 
   // --- yazma ---

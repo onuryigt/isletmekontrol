@@ -32,10 +32,12 @@ describe('QR menüde çok bakılıp az satılan ürün', () => {
     expect(run([...menu, row('künefe', 80, 0, { categoryId: 'tatlı' }), row('özel', 80, 0, { categoryId: null })])).toEqual([]);
   });
 
-  it('olağan satış bakılandan çok olamaz; menünün ortancası kadar satan ürün yazılmaz', () => {
+  it('olağan satış bakılandan çok olamaz; kategorisinin ortancası kadar satan ürün yazılmaz', () => {
     const drinks = ['su', 'çay', 'ayran', 'kola'].map((id) => row(id, 12, 300, { categoryId: 'içecek' }));
     expect(run([...drinks, row('limonata', 50, 4, { categoryId: 'içecek' })])!.map((r) => [r.itemId, r.usual])).toEqual([['limonata', 50]]);
     expect(run([...['a', 'b', 'c', 'd'].map((id) => row(id, 20, 10)), row('pizza', 100, 10)])).toEqual([]);
+    // Çok satan içecekler yemeğin sınırını yükseltmez.
+    expect(run([...drinks, ...['a', 'b', 'c'].map((id) => row(id, 40, 50)), row('köfte', 150, 70)])).toEqual([]);
   });
 
   it('yeterli ürün ya da hiç satış yoksa yorum yapılmaz', () => {

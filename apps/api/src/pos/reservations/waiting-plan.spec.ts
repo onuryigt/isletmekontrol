@@ -36,6 +36,12 @@ describe('bekleme listesi planı', () => {
     expect(plan([table('m1', 4), table('dolu', 4, ago(60))], [6])).toEqual({ fits: [{ tableIds: [], minutes: 20 }], walkIns: [0, 0, null] });
   });
 
+  it('bir boş masa bekleyecek tek gruba sayılır; kapıdan gelen küçük grup yine oturur', () => {
+    const tables = [table('m1', 4), table('d1', 4, ago(60)), table('d2', 4, ago(60))];
+    expect(plan(tables, [6, 6]).fits).toEqual([{ tableIds: [], minutes: 20 }, { tableIds: [], minutes: null }]);
+    expect(plan(tables, [6]).walkIns).toEqual([0, 0, null]);
+  });
+
   it('temizlenecek masa boş sayılmaz, birkaç dakika sonrasına yazılır', () => {
     expect(plan([table('kirli', 4, null, { dirty: true })], [2]).fits).toEqual([{ tableIds: [], minutes: 5 }]);
   });

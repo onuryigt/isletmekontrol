@@ -105,6 +105,8 @@ export interface SuggestedTable {
   areaName: string;
   free: boolean;
   occupied: boolean;
+  /** Ödenmiş, temizlenmeyi bekliyor; eski sunucuda yoktur. */
+  dirty?: boolean;
 }
 
 export interface Suggestion {
