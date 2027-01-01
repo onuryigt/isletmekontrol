@@ -13,6 +13,7 @@ export async function financeExport(tx: Tx) {
   const documents = await tx.financeDocument.findMany({ orderBy: { createdAt: 'asc' } });
   return {
     expenseCategories: await tx.expenseCategory.findMany({ orderBy: [{ businessId: 'asc' }, { sortOrder: 'asc' }] }),
+    expenseBudgets: await tx.expenseBudget.findMany({ orderBy: [{ branchId: 'asc' }, { fromMonth: 'asc' }] }),
     expenses: await tx.expense.findMany({ orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }] }),
     recurringCosts: await tx.recurringCost.findMany({ orderBy: { createdAt: 'asc' } }),
     recurringCostOccurrences: await tx.recurringCostOccurrence.findMany({ orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }] }),

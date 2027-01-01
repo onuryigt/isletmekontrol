@@ -50,7 +50,7 @@ export const FREE_TABLES = [
   // Fiyat, sınır ve hedef: kayıt değil ayardır, yeni birimle yeniden düzenlenir.
   'pos_menu_items', 'pos_menu_item_prices', 'pos_menu_price_schedules', 'pos_item_proposals', 'pos_price_version_items', 'pos_option_prices', 'pos_channel_prices', 'pos_label_prints', 'sale_price_changes',
   'supplier_prices', 'stock_products', 'stock_recipes', 'stock_settings', 'stock_product_request_rules', 'purchase_settings', 'supplier_delivery_schedules', 'finance_control_settings', 'sale_alert_settings',
-  'branch_sales_targets', 'branch_revenue_budgets', 'account_free_grants', 'pos_discounts', 'pos_promotions', 'pos_role_limits', 'pos_ops_policies', 'pos_staff_points', 'pos_delivery_zones', 'corporate_companies',
+  'branch_sales_targets', 'branch_revenue_budgets', 'expense_budgets', 'account_free_grants', 'pos_discounts', 'pos_promotions', 'pos_role_limits', 'pos_ops_policies', 'pos_staff_points', 'pos_delivery_zones', 'corporate_companies',
   'pos_gift_card_groups', 'loyalty_programs', 'franchise_fee_items',
   // Yukarıdaki kayıtlardan türer; tek başına oluşmaz.
   'pos_day_closes', 'pos_account_allocations', 'pos_approvals', 'pos_approval_requests', 'pos_cash_limit_breaches', 'pos_till_cash_alerts', 'pos_ticket_reviews', 'pos_accounting_runs', 'pos_accounting_transfers',

@@ -929,6 +929,19 @@ const sozluk: Record<string, string> = {
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "Horas extra de este año: {sure}; se superó el límite legal de 270 horas al año.",
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "Horas extra de este año: {sure}; quedan {kalan} para el límite legal de 270 horas al año.",
   "Yalnızca bu yıl ve geçen yıl görülebilir.": "Solo se pueden ver este año y el anterior.",
+  "{ad}: iki aylık deneme süresi bugün bitiyor": "{ad}: el período de prueba de dos meses termina hoy",
+  "{ad}: iki aylık deneme süresinin bitmesine {gun} gün kaldı": "{ad}: quedan {gun} días del período de prueba de dos meses",
+  "Son gün: {tarih}. Geldiği, geciktiği ve gelmediği günlere bakıp devam kararını verin.": "Último día: {tarih}. Revise asistencias, retrasos y ausencias, y decida si continúa.",
+  "Gider kalemlerinin aylık bütçesi değişti": "Cambiaron los presupuestos mensuales de gastos",
+  "Aynı kategori iki kez gönderildi.": "La misma categoría se envió dos veces.",
+  "{sube}: {n} gider kaleminin bütçesi aşıldı ya da aşılacak": "{sube}: {n} presupuestos de gastos superados o a punto de superarse",
+  "{sube}: {kalem} bütçesi aşıldı": "{sube}: presupuesto de {kalem} superado",
+  "{sube}: {kalem} bütçesi bu ay aşılabilir": "{sube}: el presupuesto de {kalem} podría superarse este mes",
+  "{kalem}: {harcanan} harcandı, aylık bütçe {butce}.": "{kalem}: {harcanan} gastados, presupuesto mensual {butce}.",
+  "{kalem}: {harcanan} harcandı, ay sonunda yaklaşık {beklenen} olur; aylık bütçe {butce}.": "{kalem}: {harcanan} gastados, unos {beklenen} a fin de mes; presupuesto mensual {butce}.",
+  "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "El objetivo de coste lo fija quien puede ver los salarios y las ventas.",
+  "Hedef 1 ile 99 arasında tam sayı olmalı.": "El objetivo debe ser un número entero del 1 al 99.",
+  "Şubenin personel maliyeti hedefi değişti": "Cambió el objetivo de coste de personal de la sucursal",
 };
 
 export default sozluk;

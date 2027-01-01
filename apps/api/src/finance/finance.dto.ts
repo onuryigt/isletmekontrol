@@ -120,6 +120,22 @@ export class ExpenseListQueryDto extends RangeQueryDto {
   @IsOptional() @IsString() @Length(1, 80) q?: string;
 }
 
+export class ExpenseBudgetQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class ExpenseBudgetItemDto {
+  @IsUUID() categoryId!: string;
+  /** Kuruş; null bütçeyi kaldırır. */
+  @ValidateIf(nullable) @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number | null;
+}
+
+export class SaveExpenseBudgetsDto {
+  @IsUUID() branchId!: string;
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ExpenseBudgetItemDto) items!: ExpenseBudgetItemDto[];
+}
+
 // --- Sabit maliyetler ---
 
 export class YearDateDto {

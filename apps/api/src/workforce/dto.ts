@@ -19,6 +19,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -697,6 +698,12 @@ export class CopyShiftWeekDto extends ApplyShiftTemplateDto {
 }
 
 /** Vardiya planının haftalık özeti (izinler, haftalık saat, maliyet, beklenen ciro). */
+export class SaveLaborTargetDto {
+  @IsUUID() branchId: string;
+  /** Yüzde; null hedefi kaldırır. */
+  @ValidateIf((o) => o.targetPct !== null) @IsInt({ message: 'Hedef 1 ile 99 arasında tam sayı olmalı.' }) @Min(1, { message: 'Hedef 1 ile 99 arasında tam sayı olmalı.' }) @Max(99, { message: 'Hedef 1 ile 99 arasında tam sayı olmalı.' }) targetPct: number | null;
+}
+
 export class ShiftWeekSummaryQueryDto {
   @IsUUID() branchId: string;
   @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) weekStart: string;
