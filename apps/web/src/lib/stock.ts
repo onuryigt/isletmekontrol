@@ -663,6 +663,7 @@ export const STOCK_INVALIDATE = [
   'stock-entries-usual',
   'stock-entry',
   'stock-wastes',
+  'stock-waste-limits',
   'stock-warehouses',
   'stock-units',
   'stock-categories',

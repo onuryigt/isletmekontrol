@@ -35,6 +35,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 import { useSearchParams } from 'react-router-dom';
+import { WasteLimits } from './WasteLimits';
 import { WasteWeekdays } from './WasteWeekdays';
 import { WasteWhyDialog } from './WasteWhyDialog';
 import { useStockCreate, useStockSave } from './useStockCreate';
@@ -513,6 +514,7 @@ export function StockWastesPage() {
             </Button>
           )}
 
+          {data.seesCost && <WasteLimits branchId={scope.branchId || undefined} />}
           <WasteWeekdays
             filter={{ branchId: scope.branchId, warehouseId: validWarehouse, reasonId, q: q.trim() }}
             onShow={(r, days) =>

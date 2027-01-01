@@ -54,6 +54,7 @@ import {
   RequestStatus,
   statusAfterReceipt,
 } from './purchasing';
+import { preferredSuppliers } from './preferred-supplier';
 import { mailStatus } from './order-mail';
 import { orderLineUnits, refusedOnly } from './order-line-links';
 import { enterUnbackedReceipts, freeInvoiceStock, removeRefused, restoreRefused, settleRefused, lockSettled } from './unbacked-receipts';
@@ -141,32 +142,8 @@ export class PurchasingService {
   }
 
   /** Ürünlerin son tedarikçisi: en son stok girişi ya da siparişi. */
-  async preferredSuppliers(tx: Tx, businessId: string, productIds: string[]) {
-    const out = new Map<string, { supplierId: string; at: string }>();
-    if (!productIds.length) return out;
-    const entries = await tx.stockEntryLine.findMany({
-      where: { productId: { in: productIds }, entry: { businessId, status: 'ACTIVE', supplierId: { not: null } } },
-      select: { productId: true, entry: { select: { supplierId: true, entryDate: true } } },
-      orderBy: { entry: { entryDate: 'desc' } },
-      take: 5000,
-    });
-    for (const e of entries) {
-      const at = iso(e.entry.entryDate);
-      const cur = out.get(e.productId);
-      if (!cur || cur.at < at) out.set(e.productId, { supplierId: e.entry.supplierId!, at });
-    }
-    const orders = await tx.purchaseOrderLine.findMany({
-      where: { productId: { in: productIds }, order: { businessId, status: { not: 'CANCELLED' } } },
-      select: { productId: true, order: { select: { supplierId: true, orderDate: true } } },
-      orderBy: { order: { orderDate: 'desc' } },
-      take: 5000,
-    });
-    for (const o of orders) {
-      const at = iso(o.order.orderDate);
-      const cur = out.get(o.productId);
-      if (!cur || cur.at < at) out.set(o.productId, { supplierId: o.order.supplierId, at });
-    }
-    return out;
+  preferredSuppliers(tx: Tx, businessId: string, productIds: string[]) {
+    return preferredSuppliers(tx, businessId, productIds);
   }
 
   private async products(tx: Tx, ids: string[]) {

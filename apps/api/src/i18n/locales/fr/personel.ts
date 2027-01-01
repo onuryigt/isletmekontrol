@@ -942,6 +942,12 @@ const sozluk: Record<string, string> = {
   "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "L'objectif de coût est fixé par une personne qui voit les salaires et le chiffre d'affaires.",
   "Hedef 1 ile 99 arasında tam sayı olmalı.": "L'objectif doit être un nombre entier de 1 à 99.",
   "Şubenin personel maliyeti hedefi değişti": "Objectif de coût du personnel de l'établissement modifié",
+  "Zayi sınırını, stoku yöneten ve ciroyu görebilen kişi yazar.": "La limite de pertes est fixée par une personne qui gère le stock et voit le chiffre d'affaires.",
+  "Zayi sınırı 0,1 ile 50 arasında, en çok bir ondalıklı olmalı.": "La limite de pertes doit être comprise entre 0,1 et 50, avec une décimale au plus.",
+  "Şubenin zayi sınırı değişti": "Limite de pertes de l'établissement modifiée",
+  "Bu giderlerden biri değişmiş ya da karar verilmiş. Liste yenilendi, yeniden bakın.": "L'une de ces dépenses a changé ou a déjà été traitée. La liste a été actualisée, vérifiez à nouveau.",
+  "Benzer iki gider için \"ikisi de doğru\" denildi": "Deux dépenses similaires ont été marquées comme correctes toutes les deux",
+  "{ad}: kritik seviye siz bakarken değişti. Liste yenilendi, yeniden bakın.": "{ad} : le seuil critique a changé pendant votre consultation. La liste a été actualisée, vérifiez à nouveau.",
 };
 
 export default sozluk;

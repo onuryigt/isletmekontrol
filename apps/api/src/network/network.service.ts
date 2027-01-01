@@ -22,6 +22,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PosEventsService } from '../pos/events.service';
 import { type MenuActor, trackMenu } from '../pos/menu-changes';
 import { lockItems } from '../pos/price-writer';
+import { removeStockOuts } from '../pos/stock-out-locks';
 import { hqOnly, isTaskHq } from '../workforce/task-approval';
 import { newChecklist, readItemDefs } from '../workforce/task-model';
 import { branchPeople, targetMembers } from '../workforce/task-targets';
@@ -1078,7 +1079,7 @@ export class NetworkService {
       if (row.price === null && row.staffPoints === null && row.taxRateBp === null) await tx.posMenuItemPrice.deleteMany({ where: { itemId: item.id, branchId } });
       else await tx.posMenuItemPrice.update({ where: { itemId_branchId: { itemId: item.id, branchId } }, data: { available: true, updatedByName: by } });
     }
-    if (outs.length) await tx.posStockOut.deleteMany({ where: { id: { in: outs.map((o) => o.id) } } });
+    if (outs.length) await removeStockOuts(tx, accountId, { id: { in: outs.map((o) => o.id) } }, 'launch', by ?? undefined);
     await tx.productLaunch.update({ where: { id: l.id }, data: { status: 'LIVE', liveAt: now, liveByName: by, posBefore: before as unknown as Prisma.InputJsonValue } });
     return touched;
   }
