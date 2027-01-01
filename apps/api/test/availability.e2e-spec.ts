@@ -243,7 +243,7 @@ describe('müsaitlik ve açık vardiyalar', () => {
       // Personel tarafı da çakışmayı görür.
       const os2 = (await api(mgr).post('/open-shifts').send({ branchId: A.branchId, ...slot(32, 11, 3) }).expect(201)).body;
       const mine = (await api(mehmet).get('/open-shifts/available').expect(200)).body.find((x: any) => x.id === os2.id);
-      expect(mine).toMatchObject({ canApply: false, conflict: 'Sizin aynı saatlerde başka bir vardiyası var.' });
+      expect(mine).toMatchObject({ canApply: false, conflict: 'Aynı saatlerde başka bir vardiyanız var.' });
       await api(mehmet).post(`/open-shifts/${os2.id}/apply`).send({}).expect(409);
     });
 

@@ -3143,5 +3143,13 @@ const dict: Dictionary = {
   "“{kartim}” bölümünde “{ac}” düğmesine basın ve telefonun sorusuna izin verin.": "U delu „{kartim}” pritisnite „{ac}” i dozvolite kada telefon pita.",
   "“{siparis}” bölümünü açın ve masadaki karekodu okutun.": "Otvorite „{siparis}” i skenirajte QR kod na stolu.",
   "↑↓ gezin": "↑↓ kretanje",
+  "Bugünüm": "Moj dan",
+  "Mola ya da çıkış": "Pauza ili odlazak",
+  "Moladasınız": "Na pauzi ste",
+  "Çalışıyorsunuz": "Na poslu ste",
+  "Sıradaki vardiyanıza {sure} var": "Sledeća smena počinje za {sure}",
+  "Vardiyanız başladı, giriş yapmadınız": "Smena je počela, niste prijavili dolazak",
+  "Yazılı vardiyanız yok": "Nemate planiranih smena",
+  "vardiyanızın bitmesine {sure} var": "smena se završava za {sure}",
 };
 export default dict;

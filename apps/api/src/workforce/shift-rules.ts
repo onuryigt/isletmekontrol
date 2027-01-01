@@ -61,6 +61,12 @@ export async function findShiftConflict(
   return null;
 }
 
+/** Çakışmayı kişinin kendisine söyler: "Aynı saatlerde başka bir vardiyanız var." */
+export function ownConflictText(conflict: string): string {
+  if (/vardiyası var/.test(conflict)) return tmsg('Aynı saatlerde başka bir vardiyanız var.');
+  return /saatlik izinde/.test(conflict) ? tmsg('Bu saatlerde saatlik izindesiniz.') : tmsg('O tarihte onaylı izindesiniz.');
+}
+
 /** Aynı kişinin çakışan vardiyası ya da onaylı izni varsa 409. */
 export async function assertNoShiftConflict(
   tx: Tx,

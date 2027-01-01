@@ -3143,5 +3143,13 @@ const dict: Dictionary = {
   "“{kartim}” bölümünde “{ac}” düğmesine basın ve telefonun sorusuna izin verin.": "La „{kartim}” apăsați „{ac}” și permiteți când telefonul întreabă.",
   "“{siparis}” bölümünü açın ve masadaki karekodu okutun.": "Deschideți „{siparis}” și scanați codul QR de pe masă.",
   "↑↓ gezin": "↑↓ navigare",
+  "Bugünüm": "Ziua mea",
+  "Mola ya da çıkış": "Pauză sau ieșire",
+  "Moladasınız": "Sunteți în pauză",
+  "Çalışıyorsunuz": "Sunteți pontat",
+  "Sıradaki vardiyanıza {sure} var": "Următoarea tură începe peste {sure}",
+  "Vardiyanız başladı, giriş yapmadınız": "Tura a început, nu v-ați pontat",
+  "Yazılı vardiyanız yok": "Nu aveți ture planificate",
+  "vardiyanızın bitmesine {sure} var": "tura se termină peste {sure}",
 };
 export default dict;
