@@ -1,0 +1,63 @@
+/** Yedeği olmayan işler: istasyon, açılış, kapanış, yaklaşan izin, yetki ve başka hesap. */
+import { randomUUID } from 'node:crypto';
+
+import { addDays } from '../src/workforce/availability';
+import { Kisi, merkezKit, MerkezKit } from './merkez-kit';
+import { istanbulDay } from './saat-kit';
+
+const today = istanbulDay();
+const at = (day: string, hour: number, minute = 0) => new Date(Date.parse(`${day}T00:00:00+03:00`) + (hour * 60 + minute) * 60_000).toISOString();
+
+describe('yedeği olmayan işler', () => {
+  let k: MerkezKit;
+  let ali: Kisi;
+  let veli: Kisi;
+  let can: Kisi;
+  let bar: string;
+  const get = (who: { token: string } = k.A, branchId = k.A.branchId, account = k.A) => k.api(who, account).get(`/shifts/sole-people?branchId=${branchId}`);
+  const insert = async (table: string, cols: Record<string, unknown>) => {
+    const all: Record<string, unknown> = { id: randomUUID(), account_id: k.A.accountId, updated_at: new Date().toISOString(), ...cols };
+    await k.db.query(`INSERT INTO ${table} (${Object.keys(all).join(', ')}) VALUES (${Object.keys(all).map((_, i) => '$' + (i + 1)).join(', ')})`, Object.values(all));
+  };
+
+  beforeAll(async () => {
+    k = await merkezKit('Yedek');
+    const birim = [{ branchId: k.A.branchId }];
+    [ali, veli, can] = [await k.davet('Personel', 'Ali Bir', birim), await k.davet('Personel', 'Veli İki', birim), await k.davet('Personel', 'Can Üç', birim)];
+    bar = (await k.api(k.A).post('/planning/stations').send({ businessId: k.A.businessId, name: 'Bar' }).expect(201)).body.id;
+    const user = (await k.db.query('SELECT user_id FROM memberships WHERE id = $1', [ali.membershipId])).rows[0].user_id;
+    for (let n = 1; n <= 20; n++) {
+      const day = addDays(today, -n);
+      // Barda ve açılışta hep Ali; iki gün Veli. Kapanışı Veli ile Can paylaşır, gece yarısını geçer.
+      const first = n <= 2 ? veli : ali;
+      await insert('shifts', { branch_id: k.A.branchId, membership_id: first.membershipId, station_id: bar, starts_at: at(day, 8), ends_at: at(day, 16), created_by_id: user });
+      await insert('attendance_records', { branch_id: k.A.branchId, membership_id: first.membershipId, clock_in_at: at(day, 8), clock_out_at: at(day, 16) });
+      await insert('attendance_records', { branch_id: k.A.branchId, membership_id: (n % 2 ? veli : can).membershipId, clock_in_at: at(day, 17), clock_out_at: at(day, 23) });
+    }
+  }, 120_000);
+  afterAll(() => k.kapat());
+
+  it('istasyonu ve açılışı hep yapan kişiyi, yedeğini ve yaklaşan iznini söyler', async () => {
+    const d = (await get().expect(200)).body;
+    const person = { membershipId: ali.membershipId, name: 'Ali Bir' };
+    expect(d).toMatchObject({ weeks: 8, to: addDays(today, -1) });
+    expect(d.items).toEqual([
+      { kind: 'OPEN', station: null, person, days: 20, personDays: 18, leave: null, backup: { membershipId: veli.membershipId, name: 'Veli İki', days: 2 } },
+      { kind: 'STATION', station: { id: bar, name: 'Bar' }, person, days: 20, personDays: 18, leave: null, backup: { membershipId: veli.membershipId, name: 'Veli İki', days: 2 } },
+    ]);
+    const leave = (from: number, to: number, status: string) => insert('leave_requests', { membership_id: ali.membershipId, type: 'ANNUAL', start_date: addDays(today, from), end_date: addDays(today, to), status });
+    await leave(40, 45, 'APPROVED');
+    await leave(5, 6, 'REJECTED');
+    expect((await get().expect(200)).body.items[0].leave).toBeNull();
+    await leave(10, 12, 'PENDING');
+    expect((await get().expect(200)).body.items[0].leave).toEqual({ from: addDays(today, 10), to: addDays(today, 12), pending: true });
+  });
+
+  it('ayrılan kişinin işi söylenmez; planlayamayan ve başka hesap okuyamaz; az kişili şubede boştur', async () => {
+    await get(ali).expect(403);
+    await get(k.B, k.A.branchId, k.B).expect(404);
+    expect((await get(k.A, k.sube2).expect(200)).body.items).toEqual([]);
+    await k.db.query(`UPDATE memberships SET status = 'DISABLED' WHERE id = $1`, [ali.membershipId]);
+    expect((await get().expect(200)).body.items).toEqual([]);
+  });
+});

@@ -16,6 +16,7 @@ import {
   ApplyShiftTemplateDto,
   CopyShiftWeekDto,
   SaveLaborTargetDto,
+  SolePeopleQueryDto,
   ShiftWeekSummaryQueryDto,
   CreateShiftTemplateDto,
   ShiftTemplateFromHistoryDto,
@@ -91,6 +92,7 @@ import { ShiftsService } from './shifts.service';
 import { ShiftTemplatesService } from './shift-templates.service';
 import { ShiftCoverService } from './shift-cover.service';
 import { LaborTargetService } from './labor-target.service';
+import { SolePersonService } from './sole-person.service';
 import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
@@ -112,6 +114,7 @@ export class ShiftsController {
     private readonly weekSummary: ShiftWeekSummaryService,
     private readonly covers: ShiftCoverService,
     private readonly laborTarget: LaborTargetService,
+    private readonly solePerson: SolePersonService,
   ) {}
 
   @RequirePermission('SHIFT_VIEW')
@@ -125,6 +128,13 @@ export class ShiftsController {
   @Get('week-summary')
   summary(@CurrentAccess() access: Access, @Query() q: ShiftWeekSummaryQueryDto) {
     return this.weekSummary.summary(access, q);
+  }
+
+  /** Hep aynı kişinin yaptığı istasyon, açılış ve kapanış. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Get('sole-people')
+  solePeople(@CurrentAccess() access: Access, @Query() q: SolePeopleQueryDto) {
+    return this.solePerson.find(access, q.branchId);
   }
 
   /** Şubenin personel maliyeti hedefi; `targetPct` null ise hedef kalkar. */
@@ -1073,6 +1083,7 @@ export const WORKFORCE_PROVIDERS = [
   ShiftTemplatesService,
   ShiftWeekSummaryService,
   LaborTargetService,
+  SolePersonService,
   AttendanceService,
   BreaksService,
   TasksService,
