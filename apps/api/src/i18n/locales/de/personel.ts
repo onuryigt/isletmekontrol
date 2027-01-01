@@ -939,6 +939,9 @@ const sozluk: Record<string, string> = {
   "{sube}: {kalem} bütçesi bu ay aşılabilir": "{sube}: Budget für {kalem} könnte diesen Monat überschritten werden",
   "{kalem}: {harcanan} harcandı, aylık bütçe {butce}.": "{kalem}: {harcanan} ausgegeben, Monatsbudget {butce}.",
   "{kalem}: {harcanan} harcandı, ay sonunda yaklaşık {beklenen} olur; aylık bütçe {butce}.": "{kalem}: {harcanan} ausgegeben, bis Monatsende etwa {beklenen}; Monatsbudget {butce}.",
+  "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "Das Kostenziel legt fest, wer Löhne und Umsatz sehen darf.",
+  "Hedef 1 ile 99 arasında tam sayı olmalı.": "Das Ziel muss eine ganze Zahl von 1 bis 99 sein.",
+  "Şubenin personel maliyeti hedefi değişti": "Personalkostenziel der Filiale geändert",
 };
 
 export default sozluk;

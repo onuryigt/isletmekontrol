@@ -939,6 +939,9 @@ const sozluk: Record<string, string> = {
   "{sube}: {kalem} bütçesi bu ay aşılabilir": "{sube}: бюджет «{kalem}» может быть превышен в этом месяце",
   "{kalem}: {harcanan} harcandı, aylık bütçe {butce}.": "{kalem}: потрачено {harcanan}, месячный бюджет {butce}.",
   "{kalem}: {harcanan} harcandı, ay sonunda yaklaşık {beklenen} olur; aylık bütçe {butce}.": "{kalem}: потрачено {harcanan}, к концу месяца около {beklenen}; месячный бюджет {butce}.",
+  "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "Цель по расходам задаёт тот, кто видит зарплаты и выручку.",
+  "Hedef 1 ile 99 arasında tam sayı olmalı.": "Цель должна быть целым числом от 1 до 99.",
+  "Şubenin personel maliyeti hedefi değişti": "Изменена цель филиала по расходам на персонал",
 };
 
 export default sozluk;

@@ -3444,6 +3444,8 @@ export interface ShiftWeekSummary {
   weeklyLimitMinutes: number | null;
   costVisible: boolean;
   salesVisible: boolean;
+  /** Personel maliyeti hedefi (beklenen cironun en çok yüzdesi); yoksa null, eski sunucuda hiç gelmez. */
+  laborTargetPct?: number | null;
   lookbackWeeks: number;
   people: {
     membershipId: string;

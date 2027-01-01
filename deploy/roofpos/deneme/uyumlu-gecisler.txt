@@ -225,3 +225,5 @@
 20270301289000_deneme_suresi_bildirimi 97ad486db198ea2f904c4e8271d65844c460c32004b375609d4401589a27c55e
 # Gider kaleminin aylık bütçesi (yeni tablo); eski sürüm okumaz ve yazmaz.
 20270301289100_gider_butcesi 452bbf273d4ad7bd63e719e5c05e447a951fcc12f7c9b89eb712b3460d9ada7d
+# Şubenin personel maliyeti hedefi (yeni tablo); eski sürüm okumaz ve yazmaz.
+20270301289300_personel_maliyeti_hedefi 8de396cb7c64ea5c9b2356f24b93b5ad39e952b8b8988f22c795d09ca38d6e54
