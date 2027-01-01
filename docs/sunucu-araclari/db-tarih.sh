@@ -1,4 +1,5 @@
 #!/bin/bash
+# Sınır: sahte saatte statement_timeout ve lock_timeout güvenilir değil (baglanti-payi, report-file-ready, pos-kasa-gun-gecis kırılır).
 # Kullanım: db-tarih.sh <'YYYY-MM-DD HH:MM' UTC> <port> <worktree> <test/…>  Saat sahte: hem Postgres hem testler o anda başlar ve akar.
 FARK=$(( $(date -u -d "$1" +%s) - $(date -u +%s) )); P=$2; W=$3; shift 3
 FT="env LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1 FAKETIME=$(printf '%+d' $FARK)s FAKETIME_DONT_FAKE_MONOTONIC=1 NO_FAKE_STAT=1"

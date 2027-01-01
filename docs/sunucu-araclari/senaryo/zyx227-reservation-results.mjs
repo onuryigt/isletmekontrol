@@ -1,0 +1,25 @@
+/** #692: rezervasyon sonuçları ve az okutulan masa kodu. EN=1366|390 */
+import { sql } from '../lib/db.mjs'; import { ownerApi } from '../lib/http.mjs'; import { sleep } from '../lib/pos.mjs'; import { PASSWORD, seed } from '../lib/seed.mjs'; import { randomUUID as id } from 'node:crypto';
+export default { name: 'zyx227', title: '#692 rezervasyon sonucu ve masa kodu', timeoutMs: 285_000, async run(t) {
+  const EN = Number(process.env.EN || 1366), W = `http://127.0.0.1:${process.env.E2E_WEB_PORT}`, J = JSON.stringify; const s = await seed(); const { owner } = s; const api = ownerApi(owner), B = owner.branchId, A = owner.accountId; for (const m of ['RESERVATION', 'QR', 'CHANNELS']) await api.put('/modules/' + m, { enabled: true });
+  const kok = '/pos/reservations/' + B, gun = new Date(Date.now() + 27 * 36e5).toISOString().slice(0, 10);
+  const M = await sql('SELECT id,name FROM pos_tables WHERE branch_id=$1 AND archived_at IS NULL ORDER BY sort_order, name', [B]);
+  await api.post(kok, { clientRequestId: id(), name: 'Zehra Uzunsoyadlı Karahanoğlu', phone: '05321112233', partySize: 6, day: gun, time: '20:00', durationMinutes: 120, tableIds: [M[0].id, M[1].id] });
+  const kopya = (n, ek) => sql(`INSERT INTO pos_reservations SELECT (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid(), 'request_id', gen_random_uuid(), 'last_request_id', null) || ${ek})).* FROM pos_reservations r, generate_series(1, ${n}) n WHERE r.branch_id = $1 AND r.status = 'CONFIRMED' AND r.starts_at > now()`, [B]);
+  const at = (d, h) => `'starts_at', date_trunc('day', now()) - (${d}) * interval '1 day' + interval '${h} hours', 'ends_at', date_trunc('day', now()) - (${d}) * interval '1 day' + interval '${h + 2} hours', 'seated_at', date_trunc('day', now()) - (${d}) * interval '1 day' + interval '${h} hours'`;
+  await kopya(120, `jsonb_build_object('status', 'SEATED', 'party_size', 2, 'created_at', now() - (n % 60 + 3) * interval '1 day', ${at('n % 60 + 2', 17)})`);
+  await kopya(14, `jsonb_build_object('status', 'NO_SHOW', 'party_size', 7, 'created_at', now() - (n + 12) * interval '1 day', ${at('n + 2', 17)})`);
+  await kopya(6, `jsonb_build_object('status', 'SEATED', 'party_size', 7, 'created_at', now() - (n + 12) * interval '1 day', ${at('n + 2', 17)})`);
+  const oku = async (ad) => { const a = performance.now(); const r = await api.get(kok + '/results'); t.log(ad + ' ' + Math.round(performance.now() - a) + ' ms ' + J({ geldi: r.came, gelmedi: r.noShow, isaretsiz: r.unmarked, olculdu: r.measured, worst: r.worst, sira: r.queue, arama: r.calls.map((c) => [c.name, c.noShows, c.visits, c.partySize]) })); }; await oku('temiz');
+  // Masa kodu: bir masa hiç okutulmuyor
+  const kasa = await sql('SELECT id FROM pos_terminals WHERE branch_id=$1 LIMIT 1', [B]);
+  const { page: p } = await t.newDevice('Panel', { contextOptions: { viewport: { width: EN, height: EN < 500 ? 844 : 768 }, hasTouch: EN < 500, colorScheme: process.env.KOYU ? 'dark' : 'light' } }); p.setDefaultTimeout(8000); const hata = []; p.on('pageerror', (e) => hata.push(e.message));
+  await p.goto(W + '/giris'); await p.getByLabel(/E-posta/).fill(owner.email); await p.getByLabel(/^Parola/).first().fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await p.waitForURL(/panel/);
+  const git = async (y) => { await p.goto(W + y); await sleep(2500); for (let i = 0; i < 2; i++) await p.getByRole('button', { name: /^(Sonra|Atla)$/ }).first().click({ timeout: 900 }).catch(() => {}); };
+  const pencere = async (ad) => { await p.getByRole('button', { name: /Sonuçlar/ }).first().click(); await sleep(1500); const d = p.getByRole('dialog').last(); t.log('EKRAN ' + ad + ' ' + (await d.innerText()).replace(/\s+/g, ' ') + ' TAŞMA ' + (await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) + ' iç ' + (await d.evaluate((e) => Math.max(...[...e.querySelectorAll('*')].map((x) => x.scrollWidth - x.clientWidth))))); await p.screenshot({ path: `${process.env.OUT || '.'}/u7-zyx227-${ad}-${EN}.png` }); };
+  try { await git('/panel/satis-ekrani/rezervasyonlar?sube=' + B); await pencere('sonuc'); await p.getByRole('button', { name: /kartını aç/ }).first().click(); await sleep(1500); t.log('misafir kartı: ' + (await p.getByRole('dialog').last().innerText()).replace(/\s+/g, ' ').slice(0, 260)); } catch (e) { t.log('HATA sonuç ' + e.message.slice(0, 300)); }
+  await kopya(60, `jsonb_build_object('status', 'CONFIRMED', 'party_size', 3, 'created_at', now() - (n + 12) * interval '1 day', 'seated_at', null, 'starts_at', now() - (n + 2) * interval '1 day', 'ends_at', now() - (n + 2) * interval '1 day' + interval '2 hours')`); await oku('işaretsiz çok');
+  try { await git('/panel/satis-ekrani/rezervasyonlar?sube=' + B); await pencere('isaretsiz'); } catch (e) { t.log('HATA işaretsiz ' + e.message.slice(0, 300)); }
+  await kopya(3000, `jsonb_build_object('status', 'SEATED', 'party_size', 2, 'created_at', now() - (n % 80 + 3) * interval '1 day', ${at('n % 80 + 2', 17)})`); await oku('3.000 kayıt');
+  t.log('sayfa hatası ' + J(hata));
+} };
