@@ -111,6 +111,29 @@ Aynı ayar gövdesine `courierMinutes` (0-180, `0`: kapalı) eklendi; gönderilm
 - Panonun kökünde `courierLate: ["sipariş"]`: yeni kimlik gelince `urgent` gibi bir kez ses verin. Panel yanıtında `branch.courierMinutes` hiç ayarlanmamış şubede `0` gelir; alan yoksa sunucu eskidir, ayarı göstermeyin ve göndermeyin.
 - Yalnız uyarıdır: sunucu kuryeyi kendiliğinden atamaz, siparişi durdurmaz.
 
+### Birlikte gidecek paketler
+
+Kasa panosunda (`GET /pos/terminal/delivery`) her siparişte `together` alanı vardır; öneri yoksa `null`, alan hiç yoksa sunucu eskidir. Yalnız işletmenin kendi kuryesinde ve kurye ataması açıkken dolar.
+
+```json
+{ "by": "PLACE", "name": "Caferağa", "orders": [{ "id": "…", "number": 43, "address": "Moda Cad. 1" }], "soon": [{ "number": 45, "minutes": 4 }], "couriers": [{ "shiftId": "…", "numbers": [40, 41] }] }
+```
+
+- Hazır pakette `by: "PLACE"`: aynı mahalle. Mahalle önce açık bölgelerin mahalle listesinde aranır; yoksa adres kaydındaki alandan, o da boşsa "… Mah." yazımından okunur. İlçesi ya da teslimat bölgesi farklı yazılmış aynı adlı mahalleler ayrıdır. O mahalleye giden yoksa ve iki paketten birinin mahallesi bilinmiyorsa `ZONE`: aynı teslimat bölgesi (bütün adresleri alan bölge sayılmaz).
+- `orders`: kuryeye hazır en çok 30 paket. İlçesi yalnız açık adreste yazan aynı adlı mahalleler ayırt edilemez; ekran `address` alanını göstermelidir. `soon`: on dakika içinde hazır olacak en çok beş paket, yalnız bilgi; söylenen süresi beş dakikadan çok geçmiş paket yazılmaz. `couriers`: aynı yere paketi olup yola çıkmamış, sınırı dolmamış kuryeler.
+- Kuryeye verilmiş pakette `by: "COURIER"`: aynı kuryedeki, yola çıkmamış öteki paketler.
+
+`POST /pos/terminal/delivery/orders/:id` gövdesine `together: ["sipariş"]` (en çok 30) eklendi; yalnız `call` ve `handover` adımında geçer, ötekinde `400`. Paketlerin hepsi birlikte yazılır, biri olmazsa hiçbiri değişmez:
+
+- `409 DELIVERY_TOGETHER_CHANGED` + `{ numbers }`: paket artık hazır değil, başkasına verildi ya da platform iptal etti. Panoyu yenileyip yeniden seçtirin.
+- `409 DELIVERY_TOGETHER_LIMIT` + `{ limit }`: seçilenler kuryenin sınırına sığmıyor. `auto` yalnız hepsine yeri olan kuryeyi seçer.
+
+Ekran ret nedenini, açık siparişin adımı değişse de göstermelidir.
+
+Platform siparişinde adım platforma da bildirilir. Birlikte gönderilen paketlerden birinin bildirimi hata verirse bizde hiçbiri değişmez, ama öncekiler platforma bildirilmiş olabilir. Aynı istek yinelenince düzelir.
+
+Öneridir: hiçbir paket kendiliğinden eklenmez, mesafe ve yol hesaplanmaz.
+
 ## 7. Kurye teslimat raporu
 
 `GET /pos/delivery/:branchId/courier-deliveries?courier=&from=&to=&page=0`, yetki `POS_MANAGE`. Günler `YYYY-AA-GG` iş günüdür, en çok 92 gün; ikisi de boşsa bugün, yalnız `to` verilirse o gün. Geçersiz gün, ters aralık ya da bozuk `courier` `400`. `courier` boşsa hepsi; değer `couriers[].key` alanından alınır.

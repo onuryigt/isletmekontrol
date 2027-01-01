@@ -240,10 +240,12 @@ describe('anlaşmalı şirket / kurumsal yemek', () => {
     const member = (await db.query(`SELECT id, code FROM loyalty_members WHERE account_id = $1`, [A.accountId])).rows[0];
     const cash = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods.find((x: any) => x.kind === 'CASH').id;
     const earned = async (t: any) => (await db.query(`SELECT x.points FROM loyalty_transactions x JOIN sales s ON s.id = x.sale_id WHERE s.external_id = $1 AND x.kind = 'EARN' AND x.reversed_at IS NULL`, [t.id])).rows.map((r) => r.points);
+    const promised: unknown[] = [];
     const sell = async (corporate: number) => {
       let t = await ticketWith([[kebapId, 1]]);
       t = (await cmd(C(), t, { type: 'SET_CUSTOMER', customer: member.code })).ticket;
       t = (await cmd(C(), t, { type: 'PAY', paymentMethodId: accountMethod, employeeCode: 'AB-101', mode: 'AMOUNT', amount: corporate, ...approve })).ticket;
+      if (corporate < 10_000) promised.push((await C().get(`/pos/tickets/${t.id}/loyalty`).expect(200)).body.earn);
       return corporate < 10_000 ? (await cmd(C(), t, { type: 'PAY', paymentMethodId: cash })).ticket : t;
     };
     expect((await detail()).company.earnPoints).toBe(true);
@@ -251,6 +253,8 @@ describe('anlaşmalı şirket / kurumsal yemek', () => {
     await api(A).patch(`/finance/corporate/companies/${companyId}`).send({ earnPoints: false }).expect(200);
     const mixed = await sell(6_000);
     expect(await earned(mixed)).toEqual([400]);
+    // Şirketin payı puan kazandırmıyorsa kasada kazanım sözü verilmez.
+    expect(promised).toEqual([{ type: 'POINTS', points: 1_000 }, null]);
     expect(await earned(await sell(10_000))).toEqual([0]);
     // Anahtar sonradan açılsa da kapanan adisyonun puanı değişmez.
     await api(A).patch(`/finance/corporate/companies/${companyId}`).send({ earnPoints: true }).expect(200);

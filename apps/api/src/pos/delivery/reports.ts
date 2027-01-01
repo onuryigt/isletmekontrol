@@ -5,6 +5,7 @@ import { isUUID } from 'class-validator';
 import { CsvColumn, toCsv } from '../../reports/csv';
 import type { Access } from '../../access/access';
 import { seesCost } from '../../stock/cost-access';
+import type { Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
@@ -33,7 +34,8 @@ import { connectionId, DeliveryDrivers, deliveryDemoEnabled, type Connection } f
 import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
-import { zonesOn } from './zones';
+import { placeName, together, type TogetherOrder } from './together';
+import { matchZone, zonesOn } from './zones';
 import { courierWait, deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
 
 function compatible(c: Connection) {
@@ -63,6 +65,30 @@ export function deliveryReportRange(from: string | undefined, to: string | undef
   const until = zonedInstant(nextDay, shift, timezone);
   if ((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000 >= 366) throw new BadRequestException('Rapor aralığı en fazla 366 gün olabilir.');
   return { from: start, to: end, fromAt, until };
+}
+
+type Waiting = TogetherSource & { addressId: string | null; zoneId: string | null; zoneName: string | null; ticket: { number: number }; promisedAt: Date | null; acceptedAt: Date | null; timeline: Prisma.JsonValue };
+type TogetherSource = Pick<TogetherOrder, 'id' | 'status' | 'courier' | 'shiftId' | 'stopped' | 'scheduled' | 'createdAt'>;
+/** Adres ve bölge yalnız kuryeye verilecek paket varsa okunur. */
+async function togetherOf(tx: Tx, branchId: string, all: Waiting[], shifts: { id: string; full: boolean }[], now: Date) {
+  const open = all.filter(d => d.courier === 'OWN' && ['ACCEPTED', 'READY', 'CALLED'].includes(d.status));
+  if (open.length < 2) return null;
+  const ids = [...new Set(open.flatMap(d => d.addressId ?? []))];
+  const places = await tx.posAddress.findMany({ where: { branchId, id: { in: ids } }, select: { id: true, neighborhood: true, address: true } });
+  const zones = await tx.posDeliveryZone.findMany({ where: { branchId, active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
+  return together(open.map(d => {
+    const address = places.find(a => a.id === d.addressId);
+    const listed = address && matchZone(zones, address);
+    return {
+      id: d.id, number: d.ticket.number, status: d.status, courier: d.courier, shiftId: d.shiftId, stopped: d.stopped, scheduled: d.scheduled, createdAt: d.createdAt,
+      // Müşterinin seçtiği saat teslim saatidir; mutfağın bitireceği anı yalnız onaydaki süre söyler.
+      readyAt: deliveryTimeSource(d) === 'ESTIMATED' ? d.promisedAt : null,
+      // İşletmenin mahalle listesinde bulunan ad geçer: yazımı farklı adresler de aynı mahallede buluşur.
+      place: listed?.zone && listed.neighborhood ? listed.neighborhood : address ? placeName(address) : null,
+      // Mahallesiz bölge "öteki bütün adresler" demektir; aynı yönü göstermez.
+      address: address?.address ?? null, zoneId: d.zoneId, zone: zones.some(z => z.id === d.zoneId && z.neighborhoods.length) ? d.zoneName : null,
+    };
+  }), shifts, now);
 }
 
 export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, filter = 'ALL', page = 0, ctx?: StaffCtx, mine = false, from?: string, to?: string) {
@@ -96,6 +122,10 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const weighed = new Set(lineItemIds.length ? (await tx.posMenuItem.findMany({
     where: { businessId: s.businessId, id: { in: lineItemIds }, saleUnit: 'KG' }, select: { id: true },
   })).map(i => i.id) : []);
+  const shifts = await tx.posCourierShift.findMany({ where: { branchId, ...(mine && ctx ? { membershipId: ctx.membershipId } : {}), OR: [{ closedAt: null }, { closedAt: { gte: today } }] } });
+  const activeOf = (id: string) => all.filter(d => d.shiftId === id && !d.completedAt).length;
+  const full = (c: { id: string; closedAt: Date | null }) => !c.closedAt && !!cfg.branch.courierLimit && activeOf(c.id) >= cfg.branch.courierLimit;
+  const pairs = cfg.branch.assign && !mine ? await togetherOf(tx, branchId, all.map(d => ({ ...d, stopped: platformCancelled(d) })), shifts.filter(c => !c.closedAt).map(c => ({ id: c.id, full: full(c) })), now) : null;
   const orders = slice.map(d => {
     const remoteCancelled = platformCancelled(d);
     const actions = nextActions(d, cfg.branch.assign);
@@ -107,22 +137,20 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
       addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
       zoneName: d.zoneName, deliveryFee: d.deliveryFee,
-      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, ...waiting(d), promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
+      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, ...waiting(d), together: pairs?.get(d.id) ?? null, promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
       timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason, courier: d.courier, shiftId: d.shiftId,
       lines: lines.filter(l => l.ticketId === d.ticketId).map(({ menuItemId, ...l }) => ({ ...l, quantity: Number(l.quantity), ...(menuItemId && weighed.has(menuItemId) ? { saleUnit: 'KG' } : {}) })),
       ...(remoteCancelled ? {remoteCancelled:true}:{}), nextActions: remoteCancelled ? afterCancellation(actions,!ctx || manager(ctx)) : actions,
       reasons: remoteCancelled ? [cancellationReason,...bridgeReasons] : allowedReasons(drivers, s, cfg, d)
     };
   });
-  const shifts = await tx.posCourierShift.findMany({ where: { branchId, ...(mine && ctx ? { membershipId: ctx.membershipId } : {}), OR: [{ closedAt: null }, { closedAt: { gte: today } }] } });
-  const activeOf = (id: string) => all.filter(d => d.shiftId === id && !d.completedAt).length;
   // Teslimat sürerken nakit yalnız süresi dolan kasada devredilir (`OrdersService.shift`).
   const expired = shifts.some(c => !c.closedAt && c.cash > 0 && activeOf(c.id)) && await tillExpired(tx, s.accountId, branchId);
   const couriers = shifts.map(shift => {
     const assigned = all.filter(d => d.shiftId === shift.id);
     const active = activeOf(shift.id);
     return {
-      ...shift, active, full: !shift.closedAt && !!cfg.branch.courierLimit && active >= cfg.branch.courierLimit, canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.status === 'DELIVERED' && d.completedAt && d.completedAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
+      ...shift, active, full: full(shift), canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.status === 'DELIVERED' && d.completedAt && d.completedAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
       averageMinutes: mean(assigned.filter(d => d.status === 'DELIVERED').map(d => (Number(d.completedAt) - Number(d.createdAt)) / 60000))
     };
   });
