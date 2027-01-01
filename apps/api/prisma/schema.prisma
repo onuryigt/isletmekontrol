@@ -11700,12 +11700,13 @@ model PosPhoneAttempt {
   branchId  String   @map("branch_id") @db.Uuid
   branch    Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   at        DateTime
-  /// ANSWERED, ORDERED (kaçtı ama 24 saat içinde sipariş verdi), LOST.
+  /// ORDERED (24 saat içinde sipariş verdi), EXISTING (son üç saatte siparişi vardı), LOST.
   outcome   String
   /// Aramadan önce bu şubeye sipariş vermiş.
   known     Boolean
 
   @@index([accountId, branchId, at])
+  @@index([at])
   @@map("pos_phone_attempts")
 }
 

@@ -1,3 +1,4 @@
+import { phoneRefHash } from '../src/sales/customer-ref';
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -110,7 +111,7 @@ describe('Android arayan numara bağlantısı', () => {
     expect(await inbox()).not.toHaveProperty('missedCalls');
   });
 
-  it('24 saat sonra numara silinir, numarasız sonucu kalır; raporda kaçan ve siparişe dönen ayrılır', async () => {
+  it('24 saat sonra numara silinir, numarasız sonucu kalır; raporda siparişe dönen ve dönmeyen ayrılır', async () => {
     await a.save('/settings', { ...defaults.branch, phone: true });
     const prisma = app.get(PrismaService), clock = app.get(DeliveryClock);
     const call = async (phone: string, minutes: number, answered = false) => {
@@ -122,7 +123,7 @@ describe('Android arayan numara bağlantısı', () => {
     const day = 24 * 60;
     const first = await call('05321110001', day + 5), again = await call('05321110001', day - 5);
     await call('05321110002', day + 5, true);
-    const back = await call('05321110003', day + 5), fresh = await call('05321110004', 60);
+    const back = await call('05321110003', day + 5), walkIn = await call('05321110005', day + 5), fresh = await call('05321110004', 60);
     const customer = (await a.save('/import', { rows: [{ name: 'Dönen', phone: '05321110003', kind: 'Bireysel', address: 'Moda Cad. 1', note: '' }] })).body;
     expect(customer).toBeTruthy();
     const orderAt = async (minutes: number) => {
@@ -135,18 +136,29 @@ describe('Android arayan numara bağlantısı', () => {
       });
     };
     await orderAt(20 * 60); await orderAt(3 * day);
+    // Müşteri kartı seçilmeden, yalnız telefonuyla açılan adisyon da aramanın sonucudur.
+    await prisma.run(a.owner, tx => tx.posTicket.create({ data: { accountId: a.accountId, businessId: a.businessId, branchId: a.branchId, number: 99_001, status: 'PAID', openedAt: new Date(Date.now() - day * 60_000), openedByName: 'Kasa', customerRef: 'p:' + phoneRefHash('905321110005') } }));
+    // Aramalar kesilse de 90 günü geçen sonuç silinir.
+    const [stale, staleB] = [randomUUID(), randomUUID()], long = new Date(Date.now() - 91 * day * 60_000);
+    await prisma.run(a.owner, tx => tx.posPhoneAttempt.create({ data: { id: stale, accountId: a.accountId, branchId: a.branchId, at: long, outcome: 'LOST', known: false } }));
+    await prisma.run(b.owner, tx => tx.posPhoneAttempt.create({ data: { id: staleB, accountId: b.accountId, branchId: b.branchId, at: long, outcome: 'LOST', known: false } }));
+    const due = (await prisma.run({}, tx => tx.$queryRaw<{ id: string }[]>`SELECT pos_delivery_due_accounts AS id FROM pos_delivery_due_accounts()`)).map(x => x.id);
+    expect(due).toContain(b.accountId);
+    await clock.run(b.accountId, new Date());
+    expect(await prisma.run(b.owner, tx => tx.posPhoneAttempt.count({ where: { branchId: b.branchId } }))).toBe(0);
     await clock.run(a.accountId, new Date());
     const left = await prisma.run(a.owner, tx => tx.posServiceCall.findMany({ where: { kind: 'PHONE' }, select: { id: true } }));
     expect(left.map(c => c.id)).toEqual([fresh]);
     const kept = await prisma.run(a.owner, tx => tx.posPhoneAttempt.findMany({ where: { branchId: a.branchId } }));
-    expect(Object.fromEntries(kept.map(x => [x.id, x.outcome]))).toMatchObject({ [first]: 'LOST', [back]: 'ORDERED' });
+    expect(Object.fromEntries(kept.map(x => [x.id, x.outcome]))).toMatchObject({ [first]: 'LOST', [back]: 'ORDERED', [walkIn]: 'ORDERED' });
+    expect(kept.some(x => x.id === stale)).toBe(false);
     expect(kept.some(x => x.id === again)).toBe(false);
     const path = a.panel + '/caller/missed';
-    expect((await a.api.get(path).expect(200)).body).toMatchObject({ days: 30, calls: 3, missed: 2, ordered: 1, lost: 1, lostKnown: 0, worst: [] });
+    expect((await a.api.get(path).expect(200)).body).toMatchObject({ days: 30, calls: 4, existing: 0, lost: 2, lostKnown: 0, worst: [] });
     expect((await a.api.get(a.panel).expect(200)).body.missedCallReport).toBe(true);
     await b.api.get(path).expect(404);
     // Yeniden çalışınca ikinci kez yazılmaz.
     await clock.run(a.accountId, new Date());
-    expect((await a.api.get(path).expect(200)).body.calls).toBe(3);
+    expect((await a.api.get(path).expect(200)).body.calls).toBe(4);
   });
 });

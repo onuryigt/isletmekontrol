@@ -51,31 +51,33 @@ it('kasa bildirimi numarayı maskeler ve otomatik yönlendirme yapmaz', async ()
   expect(post).not.toHaveBeenCalledWith('/answer/call', {});
 });
 
-const REPORT = { days: 30, from: '2027-02-10', calls: 100, missed: 16, ordered: 3, lost: 13, lostKnown: 4, worst: [{ kind: 'HOUR', key: '19', total: 20, missed: 12 }, { kind: 'DAY', key: '5', total: 30, missed: 9 }] };
+const REPORT = { days: 30, from: '2027-02-10', calls: 100, existing: 8, lost: 16, lostKnown: 4, worst: [{ kind: 'HOUR', key: '19', total: 20, lost: 12 }, { kind: 'DAY', key: '5', total: 30, lost: 9 }] };
 const phones = (report: object = REPORT) => ({ get: vi.fn(async (path: string) => path === '/caller/missed' ? report : [{ id: 'x', name: 'Servis', pairedAt: new Date().toISOString() }]), post: vi.fn() });
 
-it('kaçan telefonlar istenince okunur: açılmayan, siparişe dönen ve en çok kaçan zaman', async () => {
+it('siparişe dönmeyen aramalar istenince okunur; telefonun açılmadığı söylenmez', async () => {
   const api = phones();
   render(<CallerDevices api={api as never} enabled missed />);
   const show = await screen.findByRole('button', { name: 'Göster' });
   expect(api.get).not.toHaveBeenCalledWith('/caller/missed');
   fireEvent.click(show);
-  expect(await screen.findByText('100 aramanın 16 tanesi açılmadı (%16).')).toBeVisible();
-  expect(screen.getByText(/3 tanesi 24 saat içinde sipariş verdi, 13 tanesinden sipariş gelmedi\. Sipariş gelmeyenlerin 4 tanesi daha önce/)).toBeVisible();
-  expect(screen.getAllByRole('listitem').map((x) => x.textContent)).toEqual(['Saat 19:00 ile 20:00 arası: 20 aramanın 12 tanesi açılmadı', 'Cuma: 30 aramanın 9 tanesi açılmadı']);
+  expect((await screen.findByText(/^100 aramanın 16 tanesinden 24 saat içinde sipariş gelmedi \(%16\)\.$/)).closest('p')).toHaveTextContent('Bunların 4 tanesi daha önce sipariş vermiş müşteri.');
+  expect(screen.getByText(/^8 arama, son üç saatte siparişi olan/)).toBeVisible();
+  expect(screen.getAllByRole('listitem').map((x) => x.textContent)).toEqual(['Saat 19:00 ile 20:00 arası: 20 aramanın 12 tanesinden sipariş gelmedi', 'Cuma: 30 aramanın 9 tanesinden sipariş gelmedi']);
+  expect(screen.getByText(/program telefonun açılıp açılmadığını bilmez/)).toBeVisible();
+  expect(screen.queryByText(/tanesi açılmadı/)).toBeNull();
 });
 
-it('kaçan telefonlar: kayıt yoksa söylenir; eski sunucuda ve bağlı telefon yokken görünmez', async () => {
-  const view = render(<CallerDevices api={phones({ ...REPORT, calls: 0, missed: 0, ordered: 0, lost: 0, lostKnown: 0, worst: [] }) as never} enabled missed />);
+it('siparişe dönmeyen aramalar: kayıt yoksa söylenir; eski sunucuda ve bağlı telefon yokken görünmez', async () => {
+  const view = render(<CallerDevices api={phones({ ...REPORT, calls: 0, existing: 0, lost: 0, lostKnown: 0, worst: [] }) as never} enabled missed />);
   fireEvent.click(await screen.findByRole('button', { name: 'Göster' }));
   expect(await screen.findByText(/^Henüz sonuçlanan arama yok/)).toBeVisible();
   view.unmount();
   const old = render(<CallerDevices api={phones() as never} enabled />);
   await screen.findByText('Servis');
-  expect(screen.queryByText('Kaçan telefonlar')).toBeNull();
+  expect(screen.queryByText('Siparişe dönmeyen aramalar')).toBeNull();
   old.unmount();
   const get = vi.fn().mockResolvedValue([]);
   render(<CallerDevices api={{ get, post: vi.fn() } as never} enabled missed />);
   await waitFor(() => expect(get).toHaveBeenCalled());
-  expect(screen.queryByText('Kaçan telefonlar')).toBeNull();
+  expect(screen.queryByText('Siparişe dönmeyen aramalar')).toBeNull();
 });
