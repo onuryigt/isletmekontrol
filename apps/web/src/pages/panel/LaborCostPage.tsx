@@ -33,7 +33,7 @@ import { BarChart } from '../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { FilterRow, Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
-import { fmtDate, fmtDuration, fmtMoney, fmtMoneyWhole, fmtNumber } from '../../lib/format';
+import { fmtDate, fmtDuration, fmtMoney, fmtMoneyWhole, fmtNumber, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
@@ -103,7 +103,7 @@ function CellRow({ name, c, sales, share, total }: { name: ReactNode; c: LaborCe
             <Box sx={{ width: 56 }}>
               <Meter value={share} max={100} label={translate('Toplamdaki payı %{pay}', { pay: fmtNumber(share, 3) })} height={6} />
             </Box>
-            <span>%{fmtNumber(share, 3)}</span>
+            <span>{fmtPct(share, 3)}</span>
           </Stack>
         </TableCell>
       )}
@@ -209,6 +209,7 @@ function DeviantsCard({ r, openPerson }: { r: LaborCostReport; openPerson?: (id:
     <Box sx={{ mb: 2 }}>
       <SectionCard title={translate('Plandan sapanlar')} subtitle={translate('Vardiya planından %10\'dan fazla az ya da çok çalışanlar ve plansız çalışanlar.')}>
         <SimpleTable
+          step={5}
           label={translate('Plandan sapanlar')}
           head={[translate('Kişi'), translate('Planlanan'), translate('Çalışılan'), translate('Fark'), translate('Maliyet farkı')]}
         >
@@ -250,7 +251,7 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
           ))}
         </TextField>
       </Stack>
-      <StackedTable component={Card} sx={{ mb: 2 }}>
+      <StackedTable component={Card} step={8} sx={{ mb: 2 }}>
         <Table size="small" aria-label={translate('Kişilere göre')}>
           <TableHead>
             <TableRow>
@@ -285,7 +286,7 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
                   <TableCell>{p.branchIds.map((id) => branchName.get(id)).filter(Boolean).join(', ')}</TableCell>
                   <TableCell align="right">{fmtDuration(p.minutes)}</TableCell>
                   <TableCell align="right">{fmtMoney(p.cost)}</TableCell>
-                  <TableCell align="right">%{fmtNumber(share, 3)}</TableCell>
+                  <TableCell align="right">{fmtPct(share, 3)}</TableCell>
                   <TableCell align="right">{hourly === null ? '–' : fmtMoney(hourly)}</TableCell>
                   <TableCell align="right">{p.plannedMinutes ? fmtMoney(p.plannedCost) : '–'}</TableCell>
                   <TableCell align="right">

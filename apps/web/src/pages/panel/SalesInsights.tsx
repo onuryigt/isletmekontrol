@@ -654,6 +654,7 @@ export function SimpleTable({
   emptyText,
   label,
   footer,
+  step,
 }: {
   head: ReactNode[];
   children: ReactNode;
@@ -661,10 +662,12 @@ export function SimpleTable({
   emptyText?: string;
   label?: string;
   footer?: ReactNode[];
+  /** Telefonda ilk görünen satır sayısı. */
+  step?: number;
 }) {
   if (empty) return <EmptyState title={translate('Bu aralıkta kayıt yok')} text={emptyText ?? translate('Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')} />;
   return (
-    <StackedTable component={Card}>
+    <StackedTable step={step} component={Card}>
       <Table size="small" aria-label={label}>
         <TableHead>
           <TableRow>

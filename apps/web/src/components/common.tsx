@@ -103,7 +103,7 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
         )}
       </Box>
       {action && <Box sx={{ display: 'flex', flexWrap: 'wrap', minWidth: 0, gap: 1,
-        '& > *': { maxWidth: '100%' }, '& > .MuiStack-root': { flexWrap: 'wrap', rowGap: 1 },
+        '& > *': { maxWidth: '100%' }, '& > .MuiStack-root': { flexWrap: 'wrap', gap: 1 }, '& > .MuiStack-root > :not(style)': { m: 0 },
         '@media (pointer: coarse)': { '& .MuiButton-root': { minHeight: 44 } },
       }}>{action}</Box>}
     </Stack>

@@ -8,6 +8,7 @@ import { cashDenominations } from '../../../lib/cashDenominations';
  * göndermez). Gören (finans görüntüleme ya da onay yetkisi) yazarken farkı
  * anlık izler.
  */
+import { enterNext, SEQUENCE } from '../../../lib/enterNext';
 import { useSafePost } from '../../../lib/safePost';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import {
@@ -329,7 +330,8 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                     }}
                     disabled={!editable}
                     placeholder="0"
-                    slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': translate('{denominationLabel} adedi', { denominationLabel: denominationLabel(value) }) }, inputLabel: { shrink: true } }}
+                    onKeyDown={enterNext}
+                    slotProps={{ htmlInput: { inputMode: 'numeric', ...SEQUENCE, 'aria-label': translate('{denominationLabel} adedi', { denominationLabel: denominationLabel(value) }) }, inputLabel: { shrink: true } }}
                     helperText={Number(counts[value]) > 0 ? fmtMoney(value * Number(counts[value])) : ' '}
                   />
                 ))}

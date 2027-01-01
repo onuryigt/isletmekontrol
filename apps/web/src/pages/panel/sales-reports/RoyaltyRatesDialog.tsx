@@ -8,7 +8,7 @@ import { Button, Dialog, DialogActions, DialogContent, DialogTitle, InputAdornme
 import { useEffect, useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { fmtDate } from '../../../lib/format';
+import { fmtDate, fmtPct } from '../../../lib/format';
 import { type RoyaltyRate, useRoyaltyRates, useSetRoyaltyRate } from '../../../lib/reportShortcuts';
 import { t as translate } from '../../../i18n';
 
@@ -20,7 +20,7 @@ const parse = (text: string): number | null | 'invalid' => {
   return n;
 };
 
-const pct = (n: number) => `%${String(n).replace('.', ',')}`;
+const pct = (n: number) => fmtPct(n, 2);
 
 /** Şubenin oran geçmişi tek satırda: "%5 (bütün dönemler) → %6, 01.03.2027'den". */
 export function historyText(r: Pick<RoyaltyRate, 'history'>): string | null {

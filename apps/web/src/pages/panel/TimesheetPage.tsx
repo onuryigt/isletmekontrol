@@ -35,6 +35,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { useNarrowScreen } from '../../components/ResponsiveTable';
 import { StackedTable } from '../../components/table/StackedTable';
 import { Grid as MuiGrid } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
@@ -268,6 +269,8 @@ export function TimesheetPage() {
   const [downloading, setDownloading] = useState<TimesheetFormat | null>(null);
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const phone = useNarrowScreen();
+  const [files, setFiles] = useState(false);
 
   const path = timesheetQuery(filters);
   const sheet = useQuery({
@@ -338,7 +341,13 @@ export function TimesheetPage() {
             </TextField>
           )}
           <BranchSelect branches={branchList} businesses={[]} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel={translate('Bütün şubeler')} />
-          <Box sx={{ flex: 1 }} />
+          <Box sx={{ flex: 1, display: { xs: 'none', sm: 'block' } }} />
+          {phone && (
+            <Button variant="outlined" aria-expanded={files} onClick={() => setFiles((v) => !v)} sx={{ minHeight: 44 }}>
+              {files ? translate('Dosya seçeneklerini kapat') : translate('Dosya olarak indir')}
+            </Button>
+          )}
+          {(!phone || files) && (
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             <Button startIcon={<DownloadIcon />} onClick={() => void download('pdf')} disabled={!data || !!downloading}>
               {translate('Puantaj cetveli PDF')}
@@ -353,6 +362,7 @@ export function TimesheetPage() {
               {translate('Gün gün CSV')}
             </Button>
           </Stack>
+          )}
         </FilterRow>
       </Card>
       <ErrorAlert error={downloadError} />
@@ -577,9 +587,14 @@ function MonthTiles({ data, prev, partial }: { data: Timesheet; prev?: Timesheet
   );
 }
 
+/** Telefonda bir başlık altında açılmadan görünen kişi sayısı. */
+const PHONE_PEOPLE = 4;
+
 /** Bordroyu kapatmadan önce gözden geçirilecekler; her satır kişi kartına götürür. */
 function ChecksCard({ data, openPerson }: { data: Timesheet; openPerson?: (id: string) => void }) {
   const navigate = useNavigate();
+  const phone = useNarrowScreen();
+  const [opened, setOpened] = useState<string[]>([]);
   const checks = useMemo(() => payrollChecks(data.rows), [data.rows]);
   const clean = !checks.open.length && !checks.absent.length;
   const block = (title: string, status: 'critical' | 'behind' | 'info', items: { id: string; name: string; text: string }[], empty: string) => (
@@ -594,12 +609,22 @@ function ChecksCard({ data, openPerson }: { data: Timesheet; openPerson?: (id: s
         </Typography>
       ) : (
         <List dense disablePadding aria-label={title}>
-          {items.map((i) => (
+          {(phone && !opened.includes(title) ? items.slice(0, PHONE_PEOPLE) : items).map((i) => (
             <ListItem key={i.id} disableGutters sx={{ py: 0.25 }}>
               <ListItemText primary={<PersonName id={i.id} name={i.name} openPerson={openPerson} />} secondary={i.text} />
             </ListItem>
           ))}
         </List>
+      )}
+      {phone && items.length > PHONE_PEOPLE && (
+        <Button
+          size="small"
+          aria-expanded={opened.includes(title)}
+          onClick={() => setOpened((now) => (now.includes(title) ? now.filter((x) => x !== title) : [...now, title]))}
+          sx={{ ml: -1, minHeight: 44 }}
+        >
+          {opened.includes(title) ? translate('Daha az göster') : translate('Hepsini göster ({n})', { n: items.length })}
+        </Button>
       )}
     </Box>
   );
@@ -650,13 +675,14 @@ function Legend() {
 }
 
 function Summary({ data }: { data: Timesheet }) {
+  const phone = useNarrowScreen();
   const types = data.leaveTypes.filter((t) => data.rows.some((r) => (r.totals.leaveDaysByType[t] ?? 0) > 0));
   const head = [
     translate('Kişi'),
     translate('Çalışılan gün'),
     translate('Net (saat)'),
-    'Normal',
-    'Fazla mesai',
+    translate('Normal'),
+    translate('Fazla mesai'),
     translate('Hafta tatili çalışması'),
     translate('Resmi tatil çalışması'),
     translate('Katsayılı toplam'),
@@ -678,7 +704,8 @@ function Summary({ data }: { data: Timesheet }) {
         t.absentDays,
       ].map((v, i) => (
         <TableCell key={i} align={i === 0 ? 'left' : 'right'} sx={bold ? { fontWeight: 600 } : undefined}>
-          {v}
+          {/* Telefonda sıfır olan sütun yer tutmaz; çalışılan gün hep yazar. */}
+          {phone && i > 1 && (v === 0 || v === '0') ? '–' : v}
         </TableCell>
       ))}
     </TableRow>

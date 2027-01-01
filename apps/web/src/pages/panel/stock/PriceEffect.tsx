@@ -10,8 +10,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { ShortList } from '../../../components/ShortList';
-import { currentLocale, t } from '../../../i18n';
-import { fmtMoney } from '../../../lib/format';
+import { t } from '../../../i18n';
+import { fmtMoney, fmtPct } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { fmtQty, fmtUnitCost } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
@@ -35,7 +35,7 @@ export interface PriceEffectQuery {
   lines: { productId: string; unitId: string; unitPrice: number }[];
 }
 
-const pct = (v: number) => `%${v.toLocaleString(currentLocale())}`;
+const pct = (v: number) => fmtPct(v, 2);
 const perUnit = (kurus: number, unit: string) => `${fmtUnitCost(kurus)}/${unit}`;
 
 function itemLine(r: PriceEffectResult['items'][number]): string {

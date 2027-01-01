@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Timesheet, TimesheetCell, TimesheetTotals } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
+import { telefonGenisligi } from '../../test/telefon';
 import {
   arrangeRows,
   cellText,
@@ -242,5 +243,26 @@ describe('puantaj derinlik', () => {
     expect(screen.getByLabelText('Ay')).toHaveValue(shiftMonth(currentMonth(), -1));
     await waitFor(() => expect(api.find('GET', '/timesheet').some((c) => c.query.get('month') === shiftMonth(currentMonth(), -2))).toBe(true));
     expect(screen.getByRole('button', { name: 'Sonraki ay' })).toBeEnabled();
+  });
+});
+
+describe('puantaj telefonda', () => {
+  telefonGenisligi();
+
+  it('dosya düğmeleri istenince çıkar, devamsızların ilk dördü görünür, sıfırlar yer tutmaz', async () => {
+    const rows = Array.from({ length: 6 }, (_, i) => ({ ...sheet.rows[0]!, membershipId: `m${i}`, personName: `Kişi ${i + 1}` }));
+    renderApp('/panel/puantaj', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /timesheet': { ...sheet, rows } } });
+    const absent = await screen.findByRole('list', { name: 'Devamsız günler' });
+    expect(within(absent).getAllByRole('listitem')).toHaveLength(4);
+    await userEvent.click(screen.getByRole('button', { name: 'Hepsini göster (6)' }));
+    expect(within(absent).getAllByRole('listitem')).toHaveLength(6);
+
+    expect(screen.queryByRole('button', { name: 'Excel' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Dosya olarak indir' }));
+    expect(screen.getByRole('button', { name: 'Excel' })).toBeEnabled();
+
+    const person = within(screen.getByRole('table', { name: 'Bordro özeti' })).getByText('Kişi 1').closest('tr')!;
+    const values = [...person.cells].map((c) => c.textContent);
+    expect(values.slice(0, 8)).toEqual(['Kişi 1', '1', '9,5', '8', '1,5', '–', '–', '10,25']);
   });
 });

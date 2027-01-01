@@ -28,7 +28,7 @@ import { AvailabilityConfirmDialog } from '../../components/AvailabilityConfirm'
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { APPLICATION_STATUS, availabilityConflict, availabilityWarning } from '../../lib/availability';
-import { addDays, dayKey, fmtDateTime, fmtLongDay, fmtNumber, fmtShiftRange, shiftTimes, timeOf } from '../../lib/format';
+import { addDays, dayKey, fmtDateTime, fmtLongDay, fmtNumber, fmtShiftRange, shiftTimes, timeOf, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { OPEN_SHIFT_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useOpenShifts } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
@@ -229,7 +229,7 @@ function OpenShiftTiles({ stats }: { stats: ReturnType<typeof openShiftStats> })
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
           label={t('Doldurma oranı')}
-          value={stats.fillPct === null ? '—' : `%${stats.fillPct}`}
+          value={stats.fillPct === null ? '—' : fmtPct(stats.fillPct, 2)}
           trend={stats.unfilled ? 'bad' : 'neutral'}
           note={stats.filled + stats.unfilled ? t('son 30 günde {filled} verildi, {unfilled} boş kaldı', { filled: stats.filled, unfilled: stats.unfilled }) : t('son 30 günde sonuçlanan yok')}
         />

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -183,6 +183,92 @@ describe('Giriş-çıkış ekranı', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Vardiyasız' }));
     await userEvent.click(await within(table).findByRole('button', { name: 'Can Demir' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/kisiler/m-2'));
+  });
+
+  it('gelmeyen vardiyadan kayıt eklerken kişi, gün ve saatler dolu gelir; elle yazılan saat korunur', async () => {
+    const { api } = renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [], 'GET /attendance/breaks': { rows: [], people: [] },
+        'GET /attendance/missed': [missed({ startsAt: day(5), endsAt: day(13) })],
+        [`GET /branches/${BRANCH_ID}/staff`]: [{ membershipId: missed({}).membershipId, fullName: 'Berk Su' }],
+        'POST /attendance': {},
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /^Berk Su, .*: kayıt ekle$/ }));
+    const form = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(form.getByLabelText('Giriş')).toHaveValue('05:00'));
+    expect(form.getByLabelText('Çıkış')).toHaveValue('13:00');
+    expect(form.getByRole('status')).toHaveTextContent('05:00–13:00');
+    fireEvent.change(form.getByLabelText('Giriş'), { target: { value: '05:20' } });
+    expect(form.getByLabelText('Çıkış')).toHaveValue('13:00');
+    await userEvent.click(form.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/attendance')[0]?.body).toMatchObject({ membershipId: missed({}).membershipId, clockInAt: day(5, 20), clockOutAt: day(13) }));
+  });
+
+  it('aynı gün iki vardiyası olanda dokunulan vardiyanın saatleri gelir', async () => {
+    renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [], 'GET /attendance/breaks': { rows: [], people: [] },
+        'GET /attendance/missed': [missed({ shiftId: 'aksam', startsAt: day(18), endsAt: day(22, 30) }), missed({ shiftId: 'ogle', startsAt: day(10), endsAt: day(14) })],
+        [`GET /branches/${BRANCH_ID}/staff`]: [{ membershipId: missed({}).membershipId, fullName: 'Berk Su' }],
+      },
+    });
+    const buttons = await screen.findAllByRole('button', { name: /^Berk Su, .*: kayıt ekle$/ });
+    const noon = buttons.find((b) => b.closest('li, tr, [role=listitem]')!.textContent!.includes('10:00'))!;
+    await userEvent.click(noon);
+    const form = within(await screen.findByRole('dialog'));
+    expect(form.getByLabelText('Giriş')).toHaveValue('10:00');
+    expect(form.getByLabelText('Çıkış')).toHaveValue('14:00');
+  });
+
+  it('elle açılan pencerede vardiya gelmeden varsayılan saat kaydedilmez', async () => {
+    let answer = (_: unknown) => {};
+    let asked = 0;
+    const slow = new Promise((ok) => { answer = ok; });
+    renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /attendance': [], 'GET /attendance/breaks': { rows: [], people: [] },
+        'GET /attendance/missed': () => (asked++ === 0 ? [] : slow),
+        [`GET /branches/${BRANCH_ID}/staff`]: [{ membershipId: missed({}).membershipId, fullName: 'Berk Su' }],
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kayıt ekle' }));
+    const form = within(await screen.findByRole('dialog'));
+    fireEvent.change(form.getByLabelText('Gün'), { target: { value: dayKey(new Date(day(10))) } });
+    await userEvent.click(form.getByRole('combobox', { name: /Kişi/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Berk Su' }));
+    expect(form.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    answer([missed({ startsAt: day(10), endsAt: day(14) })]);
+    await waitFor(() => expect(form.getByLabelText('Giriş')).toHaveValue('10:00'));
+    expect(form.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+  });
+
+  it('müdür kendi gelmeyen vardiyasında kayıt ekleyemez, kişi listesinde kendini görmez', async () => {
+    const access = { ...ownerAccess(), role: { ...ownerAccess().role, isOwner: false } };
+    renderApp('/panel/giris-cikis', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(access),
+        'GET /attendance': [], 'GET /attendance/breaks': { rows: [], people: [] },
+        'GET /attendance/missed': [
+          missed({ shiftId: 's-ben', membershipId: access.membershipId, personName: 'Müdür Kendi', startsAt: day(5), endsAt: day(13) }),
+          missed({ startsAt: day(5), endsAt: day(13) }),
+        ],
+        [`GET /branches/${BRANCH_ID}/staff`]: [{ membershipId: missed({}).membershipId, fullName: 'Berk Su' }, { membershipId: access.membershipId, fullName: 'Müdür Kendi' }],
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /^Berk Su, .*: kayıt ekle$/ }));
+    expect(screen.queryByRole('button', { name: /^Müdür Kendi, .*: kayıt ekle$/ })).toBeNull();
+    const person = within(await screen.findByRole('dialog')).getByLabelText(/^Kişi/);
+    await waitFor(() => expect(person).not.toHaveAttribute('aria-disabled'));
+    await userEvent.click(person);
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Berk Su']);
   });
 
   it('hazır aralık seçince tarihleri değiştirip yeniden ister', async () => {

@@ -33,7 +33,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/co
 import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { FilterRow, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
 import {
@@ -268,7 +268,7 @@ function ReportTab() {
       ) : (
         <>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
-            <StatTile label={translate('Tamamlama oranı')} value={`%${q.data.totals.rate}`} note={translate('{tamamlanan} / {atanan} atama', { tamamlanan: q.data.totals.completed, atanan: q.data.totals.assigned })} />
+            <StatTile label={translate('Tamamlama oranı')} value={fmtPct(q.data.totals.rate, 2)} note={translate('{tamamlanan} / {atanan} atama', { tamamlanan: q.data.totals.completed, atanan: q.data.totals.assigned })} />
             <StatTile label={translate('Süren')} value={q.data.totals.inProgress} />
             <StatTile label={translate('Süresi geçen|gecikme')} value={q.data.totals.overdue} trend={q.data.totals.overdue ? 'bad' : 'neutral'} />
             <StatTile label={translate('30 günde dolacak sertifika')} value={q.data.expiringSoon.length} />
@@ -278,7 +278,7 @@ function ReportTab() {
               label={translate('Şube kırılımı')}
               rows={q.data.branches}
               rowKey={(b) => b.id || 'all'}
-              card={(b) => ({ title: b.name, subtitle: b.businessName, amount: `%${b.rate}`, amountLabel: translate('Tamamlama'), fields: [{ label: translate('Atama'), value: b.assigned }, { label: translate('Süresi geçen|gecikme'), value: b.overdue }] })}
+              card={(b) => ({ title: b.name, subtitle: b.businessName, amount: fmtPct(b.rate, 2), amountLabel: translate('Tamamlama'), fields: [{ label: translate('Atama'), value: b.assigned }, { label: translate('Süresi geçen|gecikme'), value: b.overdue }] })}
             >
               <TableContainer>
                 <Table size="small" aria-label={translate('Şube kırılımı')}>
@@ -300,7 +300,7 @@ function ReportTab() {
                         <TableCell align="right">{b.completed}</TableCell>
                         <TableCell align="right">{b.notStarted}</TableCell>
                         <TableCell align="right">{b.overdue}</TableCell>
-                        <TableCell align="right">%{b.rate}</TableCell>
+                        <TableCell align="right">{fmtPct(b.rate, 2)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -316,7 +316,7 @@ function ReportTab() {
               title: p.name,
               subtitle: p.courseTitle,
               badge: <StatusBadge status={stateTone(p)} label={p.stateLabel} />,
-              amount: `%${p.percent}`,
+              amount: fmtPct(p.percent, 2),
               fields: [{ label: translate('Son gün'), value: p.dueDay ? fmtDate(p.dueDay) : '–' }, p.certificate && { label: translate('Sertifika'), value: p.certificate.number }],
             })}
           >
@@ -347,7 +347,7 @@ function ReportTab() {
                       <TableCell>
                         <StatusBadge status={stateTone(p)} label={p.stateLabel} />
                       </TableCell>
-                      <TableCell align="right">%{p.percent}</TableCell>
+                      <TableCell align="right">{fmtPct(p.percent, 2)}</TableCell>
                       <TableCell align="right">{p.bestScore ?? '–'}</TableCell>
                       <TableCell>{p.dueDay ? fmtDate(p.dueDay) : '–'}</TableCell>
                       <TableCell>

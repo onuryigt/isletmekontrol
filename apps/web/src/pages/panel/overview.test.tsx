@@ -1,12 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AttentionItem, CurrentPayRate, DailyOverview, DayFigures, DayLabor, PayRateHistory, SalesSummary, TeamDay, TeamShift, TodayOverview } from '../../api/types';
 import { niceMax, visibleHours } from '../../components/charts/HourlyChart';
 import { attentionText } from '../../lib/attention';
 import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, type Route, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
+import { telefonGenisligi } from '../../test/telefon';
 import { comparisonOf, fmtRatio, laborNotes, pctChange, targetStatus } from './DailyOverview';
 import { periodRange } from './PeriodSales';
 import { shiftBadge, sortShifts, teamSummary } from './TeamToday';
@@ -94,6 +95,8 @@ describe('genel bakış yardımcıları', () => {
       expect(alert.text).not.toMatch(/₺|fazla|açık/);
     }
     expect(attentionText(item('COUNT_DIFF', {}), now).text).toBe('Sayım farkı');
+    expect(attentionText(item('POS_LONG_OPEN', { count: 3, minutes: 720 }), now).text).toBe('3 adisyon 12 saatten uzun süredir açık');
+    expect(attentionText(item('POS_LONG_OPEN', { count: 3, minutes: 90 }), now).text).toBe('3 adisyon 90 dakikadan uzun süredir açık');
     expect(attentionText(item('SALES_BEHIND', { net: 800_000, expected: 1_000_000 }), now).text).toBe('Ciro bu saatte beklenenin %20 gerisinde: ₺8.000, beklenen ₺10.000');
     expect(attentionText(item('NO_SALES', { lastSaleAt: new Date(2026, 11, 11, 12, 5).toISOString() }), now).text).toBe('Kasadan satış gelmiyor, son satış 12:05');
     expect(attentionText(item('NO_SALES', { lastSaleAt: null }), now).text).toBe('Kasadan bugün hiç satış gelmedi');
@@ -250,6 +253,39 @@ describe('genel bakış ekranı', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Moda' }));
     await waitFor(() => expect(api.find('GET', '/overview/daily').some((c) => c.query.get('branchId') === BRANCH2)).toBe(true));
     await waitFor(() => expect(api.find('GET', '/overview/today').some((c) => c.query.get('branchId') === BRANCH2)).toBe(true));
+  });
+
+  describe('telefonda', () => {
+    telefonGenisligi();
+    beforeEach(() => localStorage.removeItem('ik.panoPeriodOpen'));
+
+    it('dikkat listesi beş satırda durur, kalanı açılır', async () => {
+      const items = Array.from({ length: 7 }, (_, i) => ({ id: 'u' + i, kind: 'BREAK_OVER' as const, severity: 'warning' as const, branchId: BRANCH_ID, branchName: 'Kadıköy', at: '', link: '/panel/giris-cikis', data: { personName: 'Kişi ' + i, overMinutes: 12, limitMinutes: 30 } }));
+      renderApp('/panel', { ...signedIn, routes: { ...routes(overview()), 'GET /overview/today': { ...todayData(), attention: { total: 9, items } } } });
+      const list = await screen.findByRole('list', { name: 'Dikkat isteyenler listesi' });
+      expect(list.children).toHaveLength(5);
+      expect(screen.queryByText(/kayıt daha var/)).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Hepsini göster (7)' }));
+      expect(list.children).toHaveLength(7);
+      expect(screen.getByText('2 kayıt daha var; en önemlileri gösteriliyor.')).toBeInTheDocument();
+    });
+
+    it('dönem görünümü istenene kadar katlıdır ve istek atmaz; dönemli bağlantıda açık gelir', async () => {
+      const first = renderApp('/panel', { ...signedIn, routes: { ...routes(overview()), 'GET /overview/today': todayData() } });
+      await userEvent.click(await screen.findByRole('button', { name: 'Dönem görünümünü aç' }));
+      expect(await screen.findByRole('button', { name: 'Geçen hafta' })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Dönem görünümünü kapat' }));
+      expect(screen.queryByRole('button', { name: 'Geçen hafta' })).toBeNull();
+      first.unmount();
+
+      const second = renderApp('/panel', { ...signedIn, routes: { ...routes(overview()), 'GET /overview/today': todayData() } });
+      await screen.findByRole('button', { name: 'Dönem görünümünü aç' });
+      expect(second.api.find('GET', '/overview/period')).toHaveLength(0);
+      second.unmount();
+
+      renderApp('/panel?donem=dun', { ...signedIn, routes: { ...routes(overview()), 'GET /overview/today': todayData() } });
+      expect(await screen.findByRole('button', { name: 'Geçen hafta' })).toBeInTheDocument();
+    });
   });
 
   it('dikkat listesi boşsa sakin bir satır, yüklenemezse kısa bir not gösterir', async () => {

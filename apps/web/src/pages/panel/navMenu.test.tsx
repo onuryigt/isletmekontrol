@@ -108,9 +108,11 @@ describe('menü grupları', () => {
     const a = ownerAccess();
     const links = (scope: 'BUSINESS' | 'BRANCH') =>
       navFor({ ...a, permissions: { ...a.permissions, POS_MANAGE: scope }, modules: { ...a.modules, POS: true } } as typeof a).groups.flatMap((g) => g.items.map((i) => i.to));
-    const shared = ['ayarlar', 'odeme-yontemleri', 'islem-kurallari', 'islem-gunlugu', 'onaylar/gecmis', 'promosyonlar', 'fis-sablonlari', 'etiketler'].map((x) => '/panel/satis-ekrani/' + x);
+    const shared = ['ayarlar', 'odeme-yontemleri', 'islem-kurallari', 'promosyonlar', 'fis-sablonlari', 'etiketler'].map((x) => '/panel/satis-ekrani/' + x);
     expect(links('BUSINESS')).toEqual(expect.arrayContaining(shared));
     const branch = links('BRANCH');
+    // Kendi şubesinin kayıtlarını okuyabilir.
+    expect(branch).toEqual(expect.arrayContaining(['/panel/satis-ekrani/islem-gunlugu', '/panel/satis-ekrani/onaylar/gecmis']));
     expect(branch.filter((x) => shared.includes(x))).toEqual([]);
     expect(branch).toEqual(expect.arrayContaining(['/panel/satis-ekrani/salon', '/panel/satis-ekrani/terminaller', '/panel/satis-ekrani/tukenenler']));
   });

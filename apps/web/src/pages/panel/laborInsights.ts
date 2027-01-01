@@ -3,7 +3,8 @@
  * sapma, dönem kıyası, kişi arama/sıralama. Tutarlar kuruş, süreler dakika.
  */
 import type { LaborCell, LaborCostReport } from '../../api/types';
-import { numberFormat, t, tx } from '../../i18n';
+import { t, tx } from '../../i18n';
+import { fmtPct } from '../../lib/format';
 
 type Costed = Pick<LaborCell, 'cost' | 'minutes' | 'plannedCost' | 'plannedMinutes'>;
 export type LaborPerson = LaborCostReport['people'][number];
@@ -90,6 +91,5 @@ export function sharePct(part: number, total: number): number {
 
 /** "%12,5" — işaretli: "+%12,5" / "−%4". */
 export function signedPct(pct: number): string {
-  const v = numberFormat({ maximumFractionDigits: 1 }).format(Math.abs(pct));
-  return `${pct > 0 ? '+' : pct < 0 ? '−' : ''}%${v}`;
+  return `${pct > 0 ? '+' : pct < 0 ? '−' : ''}${fmtPct(Math.abs(pct))}`;
 }

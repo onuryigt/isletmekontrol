@@ -8,7 +8,7 @@ import { useId, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
 import { currentLocale, t, tx } from '../../../i18n';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { permilleText, rateText, type SupplierMeasure, type SupplierProblem, type SupplierProductProblem, type SupplierScorecard } from '../../../lib/purchasing';
 
 const MEASURE_LABEL: Record<SupplierMeasure, string> = {
@@ -63,7 +63,7 @@ const PROBLEM_TEXT: Record<SupplierProblem, (days: number) => string> = {
   DEARER: () => t('Siparişten pahalı'),
 };
 
-const pct = (v: number) => `%${Math.abs(v).toLocaleString(currentLocale())}`;
+const pct = (v: number) => fmtPct(Math.abs(v), 2);
 
 function alternativeText(a: NonNullable<SupplierProductProblem['alternative']>) {
   const p = { firma: a.supplier.name, n: a.orders };

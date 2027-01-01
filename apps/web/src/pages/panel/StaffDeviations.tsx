@@ -7,13 +7,13 @@ import { Alert, Box, Button, Card, Link, MenuItem, Stack, TextField, Typography 
 
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { StatusBadge, type Status } from '../../components/ui';
-import { fmtDate, fmtNumber } from '../../lib/format';
+import { fmtDate, fmtNumber, fmtPct } from '../../lib/format';
 import { HISTORY_DAYS, type ReceiptFilters } from '../../lib/receipts';
 import { type DeviationMetric, type DeviationRow, deviationsPath, useSaleDeviations } from '../../lib/saleDeviations';
-import { numberFormat, t as translate, tx } from '../../i18n';
+import { t as translate, tx } from '../../i18n';
 import { ReceiptPager } from './ReceiptAlerts';
 
-const pct = (n: number) => `%${numberFormat({ maximumFractionDigits: 1 }).format(n)}`;
+const pct = (n: number) => fmtPct(n);
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 
 const STATUS: Record<DeviationRow['status'], { status: Status; label: string }> = {

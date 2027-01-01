@@ -25,7 +25,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../../api/client';
 import { ErrorAlert, Loading } from '../../../components/common';
@@ -66,7 +66,7 @@ import { t, tx } from '../../../i18n';
 
 type Panel = null | 'edit' | 'send' | 'receive' | 'close' | 'match';
 
-export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingCtx; onClose(): void }) {
+export function OrderDialog({ id, ctx, receiveNow = false, onClose }: { id: string; ctx: PurchasingCtx; /** Teslim listesinden açıldı: sipariş yüklenince teslim formu açılır. */ receiveNow?: boolean; onClose(): void }) {
   const q = usePurchaseOrder(id);
   const o = q.data;
   const [panel, setPanel] = useState<Panel>(null);
@@ -90,6 +90,16 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
       setPdf({ busy: false, error: e });
     }
   };
+
+  // Önbellekteki eski miktarla açılmasın: ilk yanıt beklenir.
+  const asked = useRef(!receiveNow);
+  const ready = !!o && !q.isFetching;
+  const canReceive = !!o?.can.receive;
+  useEffect(() => {
+    if (asked.current || !ready) return;
+    asked.current = true;
+    if (canReceive) setPanel('receive');
+  }, [ready, canReceive]);
 
   const prices = !!o && o.totalAmount !== null;
   const activeReceipts = o?.receipts.filter((r) => r.status === 'ACTIVE') ?? [];

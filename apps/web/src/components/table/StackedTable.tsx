@@ -6,6 +6,9 @@ import { t } from '../../i18n';
 /** Telefonda bir kerede görünen satır sayısı. */
 const STEP = 15;
 const LABEL = 128;
+/** Bu kadar kısa değeri olan satırda değerler üçerli dizilir. */
+const DENSE = 4;
+const SHORT = 14;
 
 /** Başlıktaki ilk yazı: sıralama okunun ve gizli açıklamanın metni alınmaz. */
 function headText(cell: Element | undefined): string {
@@ -36,6 +39,21 @@ const set = (el: Element, name: string, value: string | null) => {
   else el.setAttribute(name, value);
 };
 
+/** Sayısı çok, yazısı kısa satır: başlık değerin üstüne geçer, üçü yan yana durur. Uzun ya da düğmeli hücre tek başına kalır. */
+function packRow(row: HTMLTableRowElement): void {
+  const short = [...row.cells].filter((c) => c.hasAttribute('data-baslik') && !c.hasAttribute('data-bos') && (c.textContent?.trim().length ?? 0) <= SHORT && !c.querySelector('button, a, input, img, [role]'));
+  const pack = short.length >= DENSE;
+  set(row, 'data-sik', pack ? '' : null);
+  for (const cell of row.cells) set(cell, 'data-kisa', pack && short.includes(cell) ? '' : null);
+}
+
+/** Üçte bir genişliğe sığmayan değer iki sütuna yayılır; ölçü önce topluca okunur, sonra yazılır. */
+function widenCells(box: HTMLElement): void {
+  const cells = [...box.querySelectorAll('[data-kisa]')];
+  const wide = cells.filter((c) => c.clientWidth > 0 && c.scrollWidth > c.clientWidth + 1);
+  for (const c of wide) set(c, 'data-kisa', 'genis');
+}
+
 /** Hücrelere başlıklarını yazar. Görünüm blok olunca tablo rolleri düşmesin diye roller de yazılır. */
 export function labelCells(box: HTMLElement): void {
   for (const table of box.querySelectorAll('table')) {
@@ -52,6 +70,7 @@ export function labelCells(box: HTMLElement): void {
         if (!head) set(cell, 'data-baslik', x > 0 && cell.colSpan === 1 && heads[x] ? heads[x] : null);
         x += cell.colSpan;
       }
+      if (!head) packRow(row);
       if (!head) set(row, 'data-tek', row.cells.length === 1 ? '' : null);
     }
   }
@@ -64,13 +83,13 @@ const kindOf = (row: Element) => row.getAttribute('data-satir');
  * `data-satir="toplam"` hep görünür, `data-satir="ayrinti"` üstündeki kayıtla birlikte
  * görünür ya da saklanır; ikisi de sayıya girmez. İç tablolara dokunulmaz.
  */
-export function cutRows(box: HTMLElement, limit: number): number {
+export function cutRows(box: HTMLElement, limit: number, step = STEP): number {
   let most = 0;
   for (const table of box.querySelectorAll('table')) {
     if (table.parentElement?.closest('table')) continue;
     const rows = [...table.tBodies].flatMap((b) => [...b.rows]);
     const records = rows.filter((r) => !kindOf(r)).length;
-    const cut = records > limit + STEP / 3;
+    const cut = records > limit + step / 3;
     let n = 0;
     for (const row of rows) {
       const kind = kindOf(row);
@@ -89,6 +108,7 @@ const stackedSx = {
   '& tbody:last-child > tr:last-of-type, & tfoot > tr:last-of-type': { borderBottom: 0 },
   // Yalnız sıralanan sütunlar ile "hepsini seç" kutusu kalır; ötekilerin adı her satırda yazar.
   '& thead tr': { display: 'flex', flexWrap: 'wrap', columnGap: 2, '&:not(:has(.MuiTableSortLabel-root, input))': { display: 'none' } },
+  '& thead .MuiTableSortLabel-root': { flexDirection: 'row' },
   '& thead th': { display: 'none', border: 0, p: 0, bgcolor: 'transparent', width: 'auto', minWidth: 0, position: 'static', '&:has(.MuiTableSortLabel-root, input)': { display: 'inline-flex', alignItems: 'center', minHeight: 44 } },
   '& :is(tbody, tfoot) > tr > :is(td, th)': {
     display: 'flow-root',
@@ -114,6 +134,17 @@ const stackedSx = {
   },
   // Dokunma payıyla yükselen ad bağlantısının başlığı da aynı hizada durur.
   '@media (any-pointer: coarse)': { '& [data-baslik]:has(> button.MuiLink-root)::before': { lineHeight: '44px' } },
+  '& tr[data-sik]': { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gridAutoFlow: 'dense', columnGap: 1 },
+  '& tr[data-sik] > :is(td, th)': { gridColumn: '1 / -1' },
+  '& tr[data-sik] > [data-kisa]': {
+    gridColumn: 'auto',
+    paddingInlineStart: '0 !important',
+    // Değer bölünmez; sığmıyorsa `widenCells` görür ve iki sütuna yayar. Başlık bölünebilir.
+    overflowWrap: 'normal',
+    whiteSpace: 'nowrap',
+    '&::before': { whiteSpace: 'normal', float: 'none', display: 'block', width: 'auto', marginInlineStart: 0, fontSize: 12, lineHeight: 1.35 },
+  },
+  '& tr[data-sik] > [data-kisa=genis]': { gridColumn: 'span 2' },
   '& tr[data-sakli]': { display: 'none' },
   '& tr[data-tek]': { bgcolor: 'action.hover', '&:has(> :empty)': { display: 'none' } },
 } as const;
@@ -125,12 +156,12 @@ const stackedSx = {
  * `data-satir="toplam"`, açılan ayrıntı satırı `data-satir="ayrinti"` taşır. Gün gün çizelge gibi iki
  * yönlü okunan tablolarda kullanılmaz.
  */
-export function StackedTable({ sx, children, ...rest }: TableContainerProps & { component?: ElementType }) {
+export function StackedTable({ sx, children, step = STEP, ...rest }: TableContainerProps & { component?: ElementType; /** Telefonda bir kerede görünen satır. */ step?: number }) {
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const box = useRef<HTMLDivElement>(null);
   const [stacked, setStacked] = useState(false);
-  const [limit, setLimit] = useState(STEP);
+  const [limit, setLimit] = useState(step);
   const [total, setTotal] = useState(0);
   const on = phone && stacked;
 
@@ -143,7 +174,8 @@ export function StackedTable({ sx, children, ...rest }: TableContainerProps & { 
       return;
     }
     labelCells(el);
-    setTotal(cutRows(el, limit));
+    widenCells(el);
+    setTotal(cutRows(el, limit, step));
   };
   useLayoutEffect(() => check.current());
   useEffect(() => {
@@ -154,7 +186,7 @@ export function StackedTable({ sx, children, ...rest }: TableContainerProps & { 
     return () => watch.disconnect();
   }, [phone]);
 
-  const cut = on && total > limit + STEP / 3;
+  const cut = on && total > limit + step / 3;
   return (
     <>
       <TableContainer ref={box} {...rest} data-telefon={on ? 'kart' : undefined} sx={[...(Array.isArray(sx) ? sx : [sx]), on && stackedSx]}>

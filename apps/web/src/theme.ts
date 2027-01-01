@@ -212,7 +212,11 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       },
       MuiPopover: { styleOverrides: { paper: { backgroundImage: 'none' } } },
       MuiDialog: {
-        styleOverrides: { paper: { borderRadius: 14, boxShadow: 'none', border: dark ? `1px solid ${t.line}` : undefined } },
+        styleOverrides: { paper: {
+          borderRadius: 14, boxShadow: 'none', border: dark ? `1px solid ${t.line}` : undefined,
+          // Düğmeleri saran form bütün pencereyi kaydırıp "Kaydet"i ekranın altına itmesin: yalnız içerik kayar.
+          '& > form:has(> .MuiDialogActions-root)': { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 },
+        } },
       },
       // Telefonda düğmeler sığmazsa adları bölünmez, alt satıra geçer.
       MuiDialogActions: { styleOverrides: { root: { flexWrap: 'wrap', rowGap: 8 } } },

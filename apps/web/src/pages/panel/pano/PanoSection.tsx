@@ -5,13 +5,14 @@
  * Kartlar yetkiye göre çıkar: satış izni olmayan ciro kartını, ücret izni
  * olmayan maliyet kartını hiç görmez (sunucu da vermez).
  */
-import { Box, Grid, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import { type ReactNode, useMemo } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Box, Button, Grid, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { type ReactNode, useMemo, useState } from 'react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { BarChart } from '../../../components/charts/BarChart';
 import { ErrorAlert } from '../../../components/common';
 import { CurrencyTotals, MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
+import { useNarrowScreen } from '../../../components/ResponsiveTable';
 import { DateRangeField } from '../../../components/table/DateRangeField';
 import { useUrlFilters } from '../../../components/table/useUrlFilters';
 import { SectionCard, StatTile, type Status, StatusBadge } from '../../../components/ui';
@@ -474,7 +475,65 @@ function Card({ children }: { children: ReactNode }) {
 export function PanoSection() {
   const { data: access } = useAccess();
   if (!access?.role.isOwner && !can(access, 'PANO_VIEW')) return null;
-  return <PeriodContent />;
+  return <PeriodGate />;
+}
+
+const OPEN_KEY = 'ik.panoPeriodOpen';
+const readOpen = () => {
+  try {
+    return localStorage.getItem(OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Telefonda günlük özet zaten üstte durur; dönem görünümü açılana kadar katlıdır, istekleri de gitmez.
+ * Açık bırakılırsa bu telefonda açık kalır; adreste dönem ya da şube varsa hep açıktır.
+ */
+function PeriodGate() {
+  const { data: access } = useAccess();
+  const phone = useNarrowScreen();
+  const [params] = useSearchParams();
+  const daily = can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW');
+  const asked = ['donem', 'bas', 'bit', 'sube'].some((k) => params.has(k));
+  // Bağlantıyla açılan görünüm, dönem "Bugün"e çekilip adres boşalınca katlanmaz.
+  const [open, setOpen] = useState(() => asked || readOpen());
+  const toggle = (next: boolean) => {
+    try {
+      localStorage.setItem(OPEN_KEY, next ? '1' : '0');
+    } catch {
+      // Gizli pencerede hatırlanmaz.
+    }
+    setOpen(next);
+  };
+  const folds = phone && daily;
+  if (!folds || asked || open) {
+    return (
+      <>
+        {folds && !asked && (
+          <Button size="small" onClick={() => toggle(false)} sx={{ minHeight: 44, mb: 1 }}>
+            {translate('Dönem görünümünü kapat')}
+          </Button>
+        )}
+        <PeriodContent />
+      </>
+    );
+  }
+  return (
+    <Box component="section" aria-label={translate('Dönem görünümü')} sx={{ mb: 3 }}>
+      <Box data-tour="pano-period" sx={{ mb: 2 }}>
+        <SectionCard title={translate('Dönem görünümü')} subtitle={translate('Hafta, ay ya da seçtiğiniz aralık: satış, maliyet, stok, muhasebe kayıtları ve son işlemler.')}>
+          <Button variant="outlined" fullWidth onClick={() => toggle(true)} sx={{ minHeight: 44 }}>
+            {translate('Dönem görünümünü aç')}
+          </Button>
+        </SectionCard>
+      </Box>
+      <Grid container spacing={2}>
+        <Shortcuts />
+      </Grid>
+    </Box>
+  );
 }
 
 function PeriodContent() {

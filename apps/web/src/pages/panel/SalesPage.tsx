@@ -273,7 +273,7 @@ export function SalesPage() {
           {tab === 'payments' && (
             <SimpleTable label={translate('Ödeme tipleri')} empty={data.payments.length === 0} head={[translate('Ödeme tipi'), translate('Tutar'), translate('Pay'), translate('Fiş')]}>
               {data.payments.map((p) => (
-                <Row key={p.method} cells={[p.label, fmtMoney(p.amount, data.currency), `%${p.share.toLocaleString(currentLocale())}`, p.count]} />
+                <Row key={p.method} cells={[p.label, fmtMoney(p.amount, data.currency), fmtPct(p.share, 2), p.count]} />
               ))}
             </SimpleTable>
           )}

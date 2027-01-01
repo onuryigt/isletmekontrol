@@ -8,7 +8,7 @@ import { useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
 import { t } from '../../../i18n';
-import { fmtMoney } from '../../../lib/format';
+import { fmtMoney, fmtNumber } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
@@ -53,7 +53,7 @@ export function CountSuggest({ businessId, branchId, warehouseId, canCreate, onO
           </Typography>
           <Typography variant="body2" color="text.secondary">
             {w.branch.name} · {w.warehouse.name}
-            {w.share !== null && w.share > 0 && ` · ${t('Çıkan tutarın %{oran} kadarı bunlarda.', { oran: w.share })}`}
+            {w.share !== null && w.share > 0 && ` · ${t('Çıkan tutarın %{oran} kadarı bunlarda.', { oran: fmtNumber(w.share, 1) })}`}
           </Typography>
         </Box>
         {list.length > 1 && (

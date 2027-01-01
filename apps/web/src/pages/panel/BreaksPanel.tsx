@@ -33,7 +33,7 @@ import { useNavigate } from 'react-router-dom';
 
 import type { AttendanceBreak, AttendanceRecord, BreakType } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
-import { dayKey, fmtDay, fmtDuration, timeOf } from '../../lib/format';
+import { dayKey, fmtDay, fmtDuration, timeOf, fmtPct } from '../../lib/format';
 import { Meter, StatTile } from '../../components/ui';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBreaks, useBreakTypes } from '../../lib/queries';
@@ -91,7 +91,7 @@ export function BreaksSection(props: { params: { from: string; to: string; branc
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
             label={translate('Sınırı aşan')}
-            value={`%${stats.longPct}`}
+            value={fmtPct(stats.longPct, 2)}
             trend={stats.longCount ? 'bad' : 'good'}
             change={stats.longCount ? translate('{n} uzun mola', { n: stats.longCount }) : translate('Hepsi sınır içinde')}
           />

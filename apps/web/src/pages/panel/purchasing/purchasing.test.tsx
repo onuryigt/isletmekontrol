@@ -404,6 +404,23 @@ describe('sipariş ayrıntısı', () => {
     expect(screen.queryByRole('region', { name: 'Dış programın bildirdiği durum' })).toBeNull();
   });
 
+  it('teslim listesinden açılan siparişte teslim formu kendiliğinden gelir; alınamayan siparişte gelmez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const open = async (o: PurchaseOrder) => {
+      const view = renderApp(`${PATH}?sekme=teslim`, { ...signedIn, routes: routes({ 'GET /purchasing/orders/o-1': o }) });
+      const table = await screen.findByRole('table', { name: 'Teslim alınacak siparişler' });
+      await user.click(within(table).getAllByRole('button')[0]);
+      await screen.findByRole('table', { name: 'Sipariş satırları' });
+      return view;
+    };
+    const first = await open(order());
+    expect(await screen.findByRole('dialog', { name: 'Teslim al: S-00001' })).toBeInTheDocument();
+    first.unmount();
+    await open(order({ can: { ...order().can, receive: false } }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('dialog', { name: 'Teslim al: S-00001' })).toBeNull();
+  });
+
   it('kuruşun altında sipariş fiyatını tam gösterir, değişmeyen fiyatı ezmez', async () => {
     const user = userEvent.setup({ delay: null });
     const precise = order({ lines: [{ ...order().lines[0], unitPrice: 0.000001 }] });

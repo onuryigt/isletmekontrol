@@ -256,7 +256,7 @@ export function InvoicesPage() {
                   </>
                 ),
                 amount: fmtMoney(i.grandTotal),
-                amountLabel: 'Toplam',
+                amountLabel: translate('Toplam'),
                 badge: (
                   <>
                     <StatusBadge status={INVOICE_STATUS_BADGE[i.status]} label={i.statusLabel} />
@@ -265,15 +265,11 @@ export function InvoicesPage() {
                   </>
                 ),
                 fields: [
-                  { label: translate('Açık'), value: i.open !== null ? fmtMoney(i.open) : '–' },
-                  { label: translate('Vade'), value: <DueCell i={i} /> },
+                  i.open !== null && { label: translate('Açık'), value: fmtMoney(i.open) },
+                  !!i.dueDate && { label: translate('Vade'), value: <DueCell i={i} /> },
                   { label: translate('Şube'), value: i.branchName },
                 ],
-                actions: (
-                  <Button size="small" onClick={() => open(i.id)} aria-label={translate('{kindLabel} {documentNo} belgesini aç', { kindLabel: i.kindLabel, documentNo: i.documentNo })}>
-                    {translate('Aç')}
-                  </Button>
-                ),
+                onOpen: () => open(i.id),
               })}
             >
               <TableContainer component={Card}>

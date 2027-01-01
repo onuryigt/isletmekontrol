@@ -31,10 +31,10 @@ import { EmptyState, ErrorAlert } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile } from '../../../components/ui';
 import { parseMoney } from '../../../lib/accounting';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { type BalanceRow, MERKEZ_INVALIDATE, monthRange, previousMonth, todayLocal, useBalances } from '../../../lib/franchiseOffice';
 import { useAccountMutation } from '../../../lib/queries';
-import { currentLocale, t } from '../../../i18n';
+import { t } from '../../../i18n';
 
 function AckChip({ row }: { row: BalanceRow }) {
   if (!row.lastAck) return <Chip size="small" variant="outlined" label={t('Yanıt yok')} />;
@@ -317,7 +317,7 @@ function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): vo
                   {plan.rows.map((r) => (
                     <TableRow key={r.branchId}>
                       <TableCell>{r.branchName}</TableCell>
-                      <TableCell align="right">%{r.share.toLocaleString(currentLocale())}</TableCell>
+                      <TableCell align="right">{fmtPct(r.share, 2)}</TableCell>
                       <TableCell align="right">{fmtMoney(r.amount)}</TableCell>
                     </TableRow>
                   ))}

@@ -137,6 +137,7 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
     case 'POS_TILL_CASH':
       return { text: typeof d.amount === 'number' && typeof d.limit === 'number' ? t('Kasada {tutar} nakit birikti, sınır {sinir}', { tutar: fmtMoneyWhole(d.amount), sinir: fmtMoneyWhole(d.limit) }) : t('Kasada biriken nakit sınırı aştı'), action: t('Kasa özetine bak') };
     case 'POS_LONG_OPEN':
+      if (num(d.minutes) >= 60 && num(d.minutes) % 60 === 0) return { text: t('{n} adisyon {saat} saatten uzun süredir açık', { n: num(d.count), saat: num(d.minutes) / 60 }), action: t('Açık adisyonlara bak') };
       return { text: t('{n} adisyon {dakika} dakikadan uzun süredir açık', { n: num(d.count), dakika: num(d.minutes) }), action: t('Açık adisyonlara bak') };
     case 'POS_NO_SALE':
       return { text: t('Çekmece satışsız {n} kez açıldı', { n: num(d.count) }), action: t('Kasa geçmişine bak') };

@@ -400,8 +400,10 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
         save({ key: suggestion.key, status: 'SNOOZED', remindDays: 1 });
       }}
       onDismiss={() => {
+        // "Bir daha gösterme" bütün sayfalar içindir; turlar Rehberler sayfasında durur ve oradan yeniden açılır.
         hide();
         save({ key: suggestion.key, status: 'DISMISSED' });
+        save({ key: '*', status: 'DISMISSED' });
       }}
       onHide={hide}
     />

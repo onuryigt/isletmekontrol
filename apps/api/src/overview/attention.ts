@@ -100,6 +100,8 @@ export const DETAIL_LIMIT = 10;
 
 /** Akışta en fazla bu kadar satır döner; geri kalanı sayı olarak. */
 export const ATTENTION_LIMIT = 8;
+/** Ayrıntı isteyen panel kalanı da açabilir: kendisi katlar. */
+export const ATTENTION_DETAIL_LIMIT = 50;
 /** Bu kadar saat içinde başlayacak açık vardiyalar gösterilir. */
 export const OPEN_SHIFT_HORIZON_HOURS = 48;
 /** Bir haftadan eski açık kayıtlar akışı doldurmasın; Giriş-çıkış ekranında zaten görünür. */

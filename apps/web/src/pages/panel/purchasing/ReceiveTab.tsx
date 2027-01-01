@@ -95,7 +95,7 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
           </Typography>
         </Box>
       )}
-      {openId && <OrderDialog id={openId} ctx={ctx} onClose={() => setOpenId('')} />}
+      {openId && <OrderDialog id={openId} ctx={ctx} receiveNow onClose={() => setOpenId('')} />}
     </Box>
   );
 }
