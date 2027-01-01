@@ -507,7 +507,8 @@ describe('rezervasyon', () => {
     });
 
     it('bekleme planı: boş masa sıradakine, dolan masa son haftaların oturma süresiyle; yalnız bugün gelir', async () => {
-      const { ticket } = (await L().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: T.M36 }).expect(200)).body;
+      // M32 hep boştur; yarış testinin masalarında (M24, M36-M40) hangi tarafın adisyonu kaldığı belli olmaz.
+      const { ticket } = (await L().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: T.M32 }).expect(200)).body;
       const own = api(B, B), desk = '/pos/reservations/' + B.branchId;
       await own.put('/modules/RESERVATION').send({ enabled: true });
       const plan = async (query = '') => (await own.get(desk + query).expect(200)).body.waiting;
