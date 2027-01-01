@@ -132,7 +132,7 @@ export function AiCreditsTab() {
       <CreditStateNote overview={overview.data!} />
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label={t('Kalan kredi')} value={fmtCredits(b.balance)} trend={b.exhausted && metered ? 'bad' : 'neutral'} note={!metered ? t('Şu an düşülmüyor') : b.exhausted ? t('Bu ayın kredisi bitti') : b.low ? t('Azaldı') : t('Dönem {donem}', { donem: b.period })} />
+          <StatTile label={t('Kalan kredi')} value={fmtCredits(b.balance)} trend={b.exhausted && metered ? 'bad' : 'neutral'} note={b.exhausted ? t('Bu ayın kredisi bitti') : !metered ? t('Yalnız menü ve şube kurulumunda düşer') : b.low ? t('Azaldı') : t('Dönem {donem}', { donem: b.period })} />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
           <StatTile label={t('Aylık ücretsiz kredi')} value={`${b.monthly.used} / ${b.monthly.granted}`} note={t('{kredi} kaldı', { kredi: fmtCredits(b.monthly.remaining) })} />

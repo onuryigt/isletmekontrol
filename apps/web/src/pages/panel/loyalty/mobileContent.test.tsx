@@ -54,7 +54,7 @@ it('rehber hazır taslakla başlar, düzenlenip sona eklenir; eski sunucuda böl
   fireEvent.click(await screen.findByRole('option', { name: 'Bildirimleri açın' }));
   expect(within(d).getByLabelText(/Başlık/, { selector: 'input' })).toHaveValue('Bildirimleri açın');
   const editor = within(d).getByRole('textbox', { name: 'Anlatım' });
-  expect(editor.querySelectorAll('ol > li')).toHaveLength(3);
+  expect(editor.querySelectorAll('ol > li')).toHaveLength(2);
   expect(editor).toHaveTextContent('“Kartım” bölümünde “Bildirimleri aç” düğmesine basın');
   fireEvent.mouseDown(within(d).getByRole('combobox', { name: /Hazır taslak/ }));
   fireEvent.click(await screen.findByRole('option', { name: 'Hediyenizi alın' }));

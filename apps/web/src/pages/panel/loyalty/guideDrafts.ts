@@ -44,21 +44,11 @@ export const GUIDE_DRAFTS: { id: string; title: string; steps: string[] }[] = [
     ],
   },
   {
-    id: 'install',
-    title: tx('Uygulamayı ana ekrana ekleyin'),
-    steps: [
-      tx('iPhone: sayfayı Safari ile açın, paylaş düğmesine basın ve “Ana Ekrana Ekle” seçeneğini seçin.'),
-      tx('Android: sayfayı Chrome ile açın, sağ üstteki üç noktaya basın ve ana ekrana ekleme seçeneğini seçin.'),
-      tx('Artık ana ekrandaki simgeden açabilirsiniz.'),
-    ],
-  },
-  {
     id: 'notify',
     title: tx('Bildirimleri açın'),
     steps: [
-      tx('iPhone kullanıyorsanız önce uygulamayı ana ekrana ekleyip oradan açın.'),
       tx('“{kartim}” bölümünde “{ac}” düğmesine basın ve telefonun sorusuna izin verin.'),
-      tx('Siparişiniz hazır olunca ya da size bir hediye gelince haber veririz.'),
+      tx('Gel-al siparişiniz hazır olunca ya da size bir hediye gelince haber veririz.'),
     ],
   },
 ];

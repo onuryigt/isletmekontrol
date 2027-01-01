@@ -3,6 +3,7 @@
  * tedarikçi özeti ve karnesi, dışa aktarma, sipariş PDF'i ve tedarikçiye
  * gidecek e-posta metni (gönderim `order-mail.service.ts` içindedir).
  */
+import { intlLocale } from '../finance/finance-i18n';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -260,7 +261,7 @@ export class PurchasingInsightsService {
       const draft = draftOf.get(p.id);
       const deviations = [...s.deviations];
       if (draft) deviations.push(`Taslak siparişte zaten ${draft.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit.abbreviation} var (${[...new Set(draft.orders)].join(', ')}); onaylanmadığı için hesaba katılmadı.`);
-      if (max && s.daysCovered !== null && s.daysCovered > LONG_COVER_DAYS) deviations.push(t(lang, 'Azami seviye ({miktar} {birim}) bu tüketimle {gun} gün yeter; miktarı ve seviyeyi gözden geçirin.', { miktar: max.toLocaleString(lang === 'ar' ? 'ar-u-nu-latn' : lang, { maximumFractionDigits: 2 }), birim: unit.abbreviation, gun: s.daysCovered }));
+      if (max && s.daysCovered !== null && s.daysCovered > LONG_COVER_DAYS) deviations.push(t(lang, 'Azami seviye ({miktar} {birim}) bu tüketimle {gun} gün yeter; miktarı ve seviyeyi gözden geçirin.', { miktar: max.toLocaleString(lang === 'ar' ? 'ar-u-nu-latn' : intlLocale(lang), { maximumFractionDigits: 2 }), birim: unit.abbreviation, gun: s.daysCovered }));
       const agreed = supplier ? book.on(supplier.id, p.id, today) : null;
       const agreedPrice = agreed && priceIn(agreed, units, p.unitId);
       // Siparişe yazılacak fiyatla aynı: anlaşma varsa o, yoksa son alış.

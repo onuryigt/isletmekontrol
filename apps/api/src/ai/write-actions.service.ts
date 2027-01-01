@@ -12,6 +12,7 @@
  *  - Her yazma ai_write_actions'a ve denetim kaydına düşer. Denetim kaydına
  *    tutar, ad, telefon gibi veriler yazılmaz.
  */
+import { intlLocale } from '../finance/finance-i18n';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { isUUID } from 'class-validator';
@@ -626,7 +627,7 @@ export class AiWriteActionsService {
       if (!fields) return null;
       const p = r.payload as Record<string, unknown>;
       const before = r.before as Record<string, unknown> | null;
-      const shown = (field: string, v: unknown) => (field.endsWith('Id') ? (names.get(v as string) ?? '') : typeof v === 'number' ? v.toLocaleString(lang, { maximumFractionDigits: 6 }) : String(v ?? '—'));
+      const shown = (field: string, v: unknown) => (field.endsWith('Id') ? (names.get(v as string) ?? '') : typeof v === 'number' ? v.toLocaleString(intlLocale(lang), { maximumFractionDigits: 6 }) : String(v ?? '—'));
       const price = (kurus: number, unitId: unknown) => `${fmtTl(kurus)} / ${units.get(unitId as string) ?? ''}`;
       return fields.flatMap(([field, label]) => {
         const v = p[field];
@@ -639,7 +640,7 @@ export class AiWriteActionsService {
         if ((field === 'supplierPartyId' || field === 'supplierName') && !v) return [{ field, label: t(lang, label), value: t(lang, 'Bütün tedarikçiler') }];
         if (v === undefined || v === null || v === '') return [];
         if (field === 'lines') {
-          const n = (x: number) => x.toLocaleString(lang, { maximumFractionDigits: 4 });
+          const n = (x: number) => x.toLocaleString(intlLocale(lang), { maximumFractionDigits: 4 });
           const list = (x: Line[]) => x.map((l) => `${names.get(l.productId) ?? ''} ${n(l.quantity)} ${units.get(l.unitId) ?? ''}${l.wastePercent ? ` (${t(lang, 'fire %{yuzde}', { yuzde: n(l.wastePercent) })})` : l.wasteQuantity ? ` (${t(lang, 'fire {miktar}', { miktar: `${n(l.wasteQuantity)} ${units.get(l.unitId) ?? ''}` })})` : ''}`).join(', ') || t(lang, 'Malzeme yok');
           const next = list(linesIn(r.payload));
           const state = stateIn(r);

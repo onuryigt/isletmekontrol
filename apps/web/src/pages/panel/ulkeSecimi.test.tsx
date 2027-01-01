@@ -8,8 +8,8 @@ import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes
 import { renderApp } from '../../test/render';
 import { invoiceReadiness } from './businessInsights';
 
-const tr: CountryRules = { code: 'TR', timezone: 'Europe/Istanbul', rates: [0, 100, 1000, 2000], standard: 2000, taxId: 'VKN', taxPattern: '[0-9]{10,11}', taxExample: '1234567890', local: true };
-const at: CountryRules = { code: 'AT', timezone: 'Europe/Vienna', rates: [0, 490, 1000, 1300, 2000], standard: 2000, taxId: 'UID', taxPattern: '(AT)?U[0-9]{8}', taxExample: 'ATU12345678', local: false };
+const tr: CountryRules = { code: 'TR', timezone: 'Europe/Istanbul', rates: [0, 100, 1000, 2000], standard: 2000, defaultRate: 1000, taxId: 'VKN', taxPattern: '[0-9]{10,11}', taxExample: '1234567890', local: true };
+const at: CountryRules = { code: 'AT', timezone: 'Europe/Vienna', rates: [0, 490, 1000, 1300, 2000], standard: 2000, defaultRate: 2000, taxId: 'UID', taxPattern: '(AT)?U[0-9]{8}', taxExample: 'ATU12345678', local: false };
 const business = { id: BUSINESS_ID, name: 'Yılmaz Kafe', legalName: 'Yılmaz Gıda', taxNumber: '1234567890', taxOffice: 'Kadıköy', sector: 'Kafe', timezone: 'Europe/Istanbul', currency: 'TRY', createdAt: '2026-01-01T00:00:00Z', companyType: 'LIMITED', country: 'TR' };
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const pick = async (box: HTMLElement, name: string) => {
@@ -30,6 +30,9 @@ it('işletmenin ülkesi değişince alanlar ve oranlar değişir, Türkiye’ye 
   const box = await screen.findByRole('dialog');
   await pick(box, 'Avusturya');
   expect(box).toHaveTextContent('KDV oranları %4,9, %10, %13, %20 olarak gelir.');
+  expect(box).toHaveTextContent('Oran yazmadan eklediğiniz ürün %20 ile açılır.');
+  expect(box).toHaveTextContent('%4,9 oranlı kalemleri kontrol edin.');
+  expect(box).toHaveTextContent('Vergi dairesi ve şirket türü yalnız Türkiye’de kullanılır; kaydedince silinir.');
   expect(box).toHaveTextContent('Menüdeki ürünlerin KDV oranı kendiliğinden değişmez.');
   expect(within(box).queryByLabelText('Vergi dairesi')).toBeNull();
   expect(within(box).queryByRole('combobox', { name: 'Şirket türü' })).toBeNull();

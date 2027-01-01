@@ -24,11 +24,16 @@ const open = (tab: string, over: object) => {
 const NOTE = 'Asistanda şu an kredi düşülmüyor.';
 
 describe('kredinin düşülmediği durum', () => {
-  it('kendi anahtarıyla: kredi sekmesi nedeni yazar, biten kredi sorun gibi gösterilmez', async () => {
+  it('kendi anahtarıyla: kredi sekmesi nedeni yazar; menü ve şube kurulumu kredi harcadığı için biten kredi gizlenmez', async () => {
     open('kredi', { ownKey: { provider: 'claude', label: 'Claude', model: 'm', status: 'OK' } });
     expect((await screen.findByText(NOTE, { selector: 'strong' })).closest('[role="alert"]')).toHaveTextContent('kendi Claude anahtarınızla çalışır');
-    expect(screen.getByText('Şu an düşülmüyor')).toBeInTheDocument();
-    expect(screen.queryByText('Bu ayın kredisi bitti')).toBeNull();
+    expect(screen.getByText('Bu ayın kredisi bitti')).toBeInTheDocument();
+  });
+
+  it('kendi anahtarıyla kredi varken neyin harcadığı yazar', async () => {
+    const balance = { period: '2027-01', balance: 400, monthly: { granted: 500, used: 100, remaining: 400 }, extra: 0, low: false, exhausted: false };
+    open('kredi', { ownKey: { provider: 'claude', label: 'Claude', model: 'm', status: 'OK' }, balance });
+    expect(await screen.findByText('Yalnız menü ve şube kurulumunda düşer')).toBeInTheDocument();
   });
 
   it('sağlayıcı yokken ayarlarda da yazar', async () => {

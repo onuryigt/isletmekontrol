@@ -11,7 +11,7 @@
  */
 import { computeInvoice, normalizeTaxId, taxIdError } from '../ledger';
 import { currencyCode, currencyWarning } from './document-currency';
-import type { InvoiceDraft, InvoiceDraftLine } from './ubl';
+import { type InvoiceDraft, type InvoiceDraftLine, VAT_ROUNDED } from './ubl';
 
 export class TextInvoiceError extends Error {}
 
@@ -371,10 +371,12 @@ export function draftOf(head: Cells, raw: RawLine[], titles: string[] = []): Inv
   const uncertain = new Set<string>();
   const lines: InvoiceDraftLine[] = [];
   let skipped = 0;
+  let fractional = false;
   for (const { cells, shifted } of raw) {
     const quantity = number(cells.quantity, style) ?? { value: 1, doubtful: true };
     const vat = number(cells.vatRate, style);
-    const vatRate = vat && vat.value >= 0 && vat.value <= 100 ? Math.round(vat.value > 0 && vat.value < 1 ? vat.value * 100 : vat.value) : null; // 0,20 = %20
+    const exactVat = vat && vat.value >= 0 && vat.value <= 100 ? Math.round((vat.value > 0 && vat.value < 1 ? vat.value * 100 : vat.value) * 100) / 100 : null; // 0,20 = %20
+    const vatRate = exactVat === null ? null : Math.round(exactVat);
     const percent = number(cells.discountRate ?? (cells.discount?.includes('%') ? cells.discount : undefined), style);
     const rate = percent && percent.value > 0 && percent.value < 100 ? percent.value / 100 : 0;
     const discount = percent ? null : number(cells.discount, style);
@@ -397,7 +399,8 @@ export function draftOf(head: Cells, raw: RawLine[], titles: string[] = []): Inv
     // `5 KG`: birim ayrı sütunda değilse miktarın yanında yazar.
     const unit = cells.unit?.trim() || cells.quantity?.match(/\d\s*(\p{L}{1,12})\.?$/u)?.[1];
     if (!unit) uncertain.add(`${at}.unit`);
-    if (vatRate === null) uncertain.add(`${at}.vatRate`);
+    if (vatRate === null || vatRate !== exactVat) uncertain.add(`${at}.vatRate`);
+    if (vatRate !== exactVat) fractional = true;
     const line: InvoiceDraftLine = {
       productName: name,
       quantity: Math.round(quantity.value * 1000) / 1000,
@@ -417,6 +420,7 @@ export function draftOf(head: Cells, raw: RawLine[], titles: string[] = []): Inv
   if (!lines.length) throw new TextInvoiceError(NO_LINES);
   if (raw.length - skipped > MAX_LINES) warnings.push(`Belgede ${raw.length} kalem var; ilk ${MAX_LINES} kalem aktarıldı.`);
   if (raw.some((r) => r.shifted)) warnings.push('Bazı satırlarda başlıktan çok sütun var; tutarlar kaymış olabilir. Ondalığı virgülle yazan dosyayı noktalı virgülle ayırın.');
+  if (fractional) warnings.push(VAT_ROUNDED);
   if (skipped) warnings.push(`${skipped} kalem eksik bilgi yüzünden atlandı; belgeyle karşılaştırın.`);
 
   const documentNo = head.documentNo?.slice(0, 40) ?? null;

@@ -2,7 +2,7 @@ import { EInvoiceProviderError, einvoiceProvidersFromEnv, FakeEInvoiceProvider }
 import { isCommercial, remainingMs, RESPONSE_WINDOW_DAYS, respondBlock, responseDeadline, ResponseState, revertBlock } from './einvoice-response';
 import { DisabledInvoiceReader, FakeInvoiceReader, invoiceReaderFromEnv } from './invoice-reader';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
-import { amountToKurus, draftFromEInvoice, paymentMeansLabel, parseUblInvoice, parseXml, UblError } from './ubl';
+import { amountToKurus, draftFromEInvoice, paymentMeansLabel, parseUblInvoice, parseXml, UblError, VAT_ROUNDED } from './ubl';
 
 const env = { JWT_SECRET: 'birim-testi-anahtari-birim-testi-anahtari' } as NodeJS.ProcessEnv;
 
@@ -104,6 +104,9 @@ describe('UBL-TR okuyucu', () => {
     const small = draftFromEInvoice(p, () => 11_250);
     expect(small).toMatchObject({ rounding: 50, discount: 500, isReturn: true, supplierTaxId: '12345678901', expectedTotal: 11_300 });
     expect(small.warnings).toHaveLength(0);
+    const french = draftFromEInvoice(parseUblInvoice(SAMPLE.replace('<cbc:Percent>20<', '<cbc:Percent>5.5<')), () => 11_250);
+    expect(french).toMatchObject({ uncertainFields: ['lines.0.vatRate'], warnings: [VAT_ROUNDED] });
+    expect(french.lines[0].vatRate).toBe(6);
     const big = draftFromEInvoice(p, () => 9_000);
     expect(big.rounding).toBe(0);
     expect(big.warnings[0]).toContain('farklı');

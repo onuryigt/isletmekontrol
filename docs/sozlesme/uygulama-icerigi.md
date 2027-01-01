@@ -60,7 +60,7 @@ Uygulama:
 
 - `home.intro`: `[{ id, title, body, imageUrl, linkUrl, updatedAt }]`. Boşsa doğrudan giriş açılır. Bir kez gösterildiğini telefon tutar.
 - `home.guides`: `[{ id, title, summary, imageUrl, video, updatedAt }]`, en çok 50, işletmenin sırasıyla. Metni ve videosu `GET /mobile-app/articles/:id` ile okunur. Girişten önce de gösterilir.
-- Panelde altı hazır taslak vardır (`loyalty/guideDrafts.ts`): kart, hediye, kupon, masadan sipariş, ana ekrana ekleme, bildirim. Panelin diliyle dolar; kaydedilen metin çevrilmez.
+- Panelde beş hazır taslak vardır (`loyalty/guideDrafts.ts`): kart, hediye, kupon, masadan sipariş, bildirim. Panelin diliyle dolar; kaydedilen metin çevrilmez.
 - `GET /mobile-app/articles?page=1&pageSize=20` (en çok 50): `{ items: [{ id, title, summary, imageUrl, publishedAt, updatedAt }], total, page, pageSize }`.
 - `GET /mobile-app/articles/:id`: aynı alanlar ve `html`. Yayında değilse 404.
 

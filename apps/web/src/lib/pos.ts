@@ -762,6 +762,8 @@ export interface SalePackage {
   centerTaxes?: { terminal: Record<string, number>; areas: { areaId: string; rates: Record<string, number> }[] };
   /** Gelir merkezinin kendi adisyon kuralları; yazılmayan kuralda kasanın ayarı geçer. */
   centerRules?: { terminal: CenterRules; areas: { areaId: string; rules: CenterRules }[] };
+  /** Türkiye dışındaki ülkenin KDV oranları; Türkiye'de ve eski sunucuda gelmez. */
+  taxRates?: number[];
   centerCurrencies?: { terminal: string[]; areas: { areaId: string; codes: string[] }[] };
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];

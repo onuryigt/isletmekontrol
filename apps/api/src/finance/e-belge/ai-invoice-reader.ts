@@ -16,7 +16,7 @@ import type { AiProvider } from '../../ai/provider';
 import { computeInvoice, taxIdError } from '../ledger';
 import { currencyCode, currencyWarning } from './document-currency';
 import { InvoiceReader, InvoiceReaderError, InvoiceReaderInput } from './invoice-reader';
-import type { InvoiceDraft, InvoiceDraftLine } from './ubl';
+import { type InvoiceDraft, type InvoiceDraftLine, VAT_ROUNDED } from './ubl';
 
 const MAX_LINES = 200;
 const HEAD_FIELDS = ['documentNo', 'documentDate', 'dueDate', 'supplierName', 'supplierTaxId', 'currency', 'expectedTotal', 'discount'];
@@ -53,6 +53,7 @@ export function draftFromAiData(data: unknown): InvoiceDraft {
   const rawLines = Array.isArray(d.lines) ? d.lines : [];
   const lines: InvoiceDraftLine[] = [];
   let skipped = 0;
+  let fractional = false;
   /** Sağlayıcının emin olmadığını söylediği alanlar; bizim bulduğumuz şüpheler eklenir. */
   const said = new Set((Array.isArray(d.uncertain) ? d.uncertain : []).filter((v): v is string => typeof v === 'string').slice(0, 1000));
   const uncertain = new Set(HEAD_FIELDS.filter((f) => said.has(f)));
@@ -67,8 +68,10 @@ export function draftFromAiData(data: unknown): InvoiceDraft {
     }
     const vat = num(l.vatRate);
     const vatRead = vat !== null && vat >= 0 && vat <= 100;
+    const fraction = vatRead && !Number.isInteger(vat);
+    if (fraction) fractional = true;
     // Okunamayan birim ve KDV varsayılanla dolar: form bunu göstermezse yanlış KDV fark edilmez.
-    for (const f of LINE_FIELDS) if (said.has(`lines.${index}.${f}`) || (f === 'vatRate' && !vatRead) || (f === 'unit' && !str(l.unit, 20))) uncertain.add(`lines.${lines.length}.${f}`);
+    for (const f of LINE_FIELDS) if (said.has(`lines.${index}.${f}`) || (f === 'vatRate' && (!vatRead || fraction)) || (f === 'unit' && !str(l.unit, 20))) uncertain.add(`lines.${lines.length}.${f}`);
     lines.push({
       productName,
       quantity: Math.round(quantity * 1000) / 1000,
@@ -83,6 +86,7 @@ export function draftFromAiData(data: unknown): InvoiceDraft {
   }
   if (!lines.length) throw new InvoiceReaderError('Belgede okunabilen kalem bulunamadı. Daha net bir fotoğraf deneyin ya da kalemleri elle girin.');
   if (rawLines.length > MAX_LINES) warnings.push(`Belgede ${rawLines.length} kalem var; ilk ${MAX_LINES} kalem aktarıldı.`);
+  if (fractional) warnings.push(VAT_ROUNDED);
   if (skipped) warnings.push(`${skipped} kalem eksik bilgi yüzünden atlandı; belgeyle karşılaştırın.`);
   const expected = num(d.expectedTotal);
   const expectedTotal = expected !== null && expected >= 0 ? Math.round(expected) : null;

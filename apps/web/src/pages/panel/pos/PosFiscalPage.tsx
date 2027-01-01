@@ -233,8 +233,8 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
     <Section title={translate('KDV ve ÖKC departmanları')}>
       <Stack direction="row" flexWrap="wrap" alignItems="center">
         <Typography>{translate('Hazır gruplar')}</Typography>
-        {(d.taxRates?.map(r=>r/100) ?? [10,20,1,0]).map(rate=><Button key={rate} disabled={d.groups.some(g=>g.rateBp===rate*100)}
-          onClick={()=>void save('group',{name:'KDV '+taxLabel(rate*100),rateBp:rate*100})}>{translate('%{oran} ekle',{oran:taxLabel(rate*100).slice(1)})}</Button>)}
+        {(d.taxRates ?? [1000,2000,100,0]).map(rate=><Button key={rate} disabled={d.groups.some(g=>g.rateBp===rate)}
+          onClick={()=>void save('group',{name:'KDV '+taxLabel(rate),rateBp:rate})}>{translate('%{oran} ekle',{oran:taxLabel(rate).slice(1)})}</Button>)}
       </Stack>
       <form key={edit?.id ?? (copied ? 'kopya-'+copied.id : d.groups.length)} onSubmit={submit(async v=>{
         if(await save('group',{id:edit?.id,name:v('name'),rateBp:Math.round(Number(v('rate').replace(',','.'))*100),fiscalDepartment:Number(v('dept')) || null,

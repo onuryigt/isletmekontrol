@@ -8,6 +8,8 @@ export interface CountryRules {
   /** On binde. */
   rates: number[];
   standard: number;
+  /** Oran yazılmadan eklenen ürünün oranı. */
+  defaultRate: number;
   taxId: string;
   taxPattern: string;
   taxExample: string;

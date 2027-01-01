@@ -951,6 +951,7 @@ const sozluk: Record<string, string> = {
   "Uzun süredir girmeyen kişi için \"erişimi kalsın\" denildi": "Access was kept for a person who had not signed in for a long time",
   "Ülke geçersiz.": "Invalid country.",
   "Video yalnız yazıya ve rehbere eklenir.": "A video can only be added to an article or a guide.",
+  "Kesirli KDV oranı en yakın tam orana yuvarlandı; işaretli satırların KDV oranını ve tutarını kontrol edin.": "A fractional VAT rate was rounded to the nearest whole rate; check the VAT rate and amount on the marked lines.",
 };
 
 export default sozluk;

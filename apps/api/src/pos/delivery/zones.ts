@@ -8,6 +8,7 @@ import type { PosDeliveryZone } from '@prisma/client';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
+import { countryRules } from '../../businesses/countries';
 import { foldTr } from '../../db/tr-search';
 import { tmsg } from '../../i18n/msg';
 import { vatOf } from '../money';
@@ -121,7 +122,8 @@ export async function quoteZone(tx: Tx, s: Scope, dto: ZoneQuoteDto) {
 const view = (z: PosDeliveryZone) => ({ id: z.id, name: z.name, neighborhoods: z.neighborhoods, everywhere: !z.neighborhoods.length, minimum: z.minimum, fee: z.fee, taxRateBp: z.taxRateBp, active: z.active, sortOrder: z.sortOrder });
 export async function listZones(tx: Tx, s: Scope) {
   const zones = await tx.posDeliveryZone.findMany({ where: { accountId: s.accountId, branchId: s.branchId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
-  return { zonesActive: zones.some(z => z.active), zones: zones.map(view) };
+  const branch = await tx.branch.findFirst({ where: { id: s.branchId, accountId: s.accountId }, select: { business: { select: { country: true } } } });
+  return { zonesActive: zones.some(z => z.active), zones: zones.map(view), /** Ücrette seçilebilen KDV oranları. */ taxRates: countryRules(branch?.business.country).rates };
 }
 
 /** Ekleme ve düzenleme siparişle aynı şube kilidini alır: sipariş yarım değişmiş bölge görmez. */

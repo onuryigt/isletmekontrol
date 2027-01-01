@@ -976,6 +976,7 @@ export class PosCatalogService {
       const byCenter = await centerMenus(tx, ctx, categories);
       const taxesByCenter = await centerTaxes(tx, ctx, categories);
       const rulesByCenter = await centerRules(tx, ctx);
+      const country = await businessCountry(tx, ctx.businessId);
       const currenciesByCenter = rates.length ? await centerCurrencies(tx, ctx) : undefined;
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency, acceptsExpectedCurrency: true },
@@ -985,6 +986,8 @@ export class PosCatalogService {
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m), ...(!this.cardTerminal.available ? { terminalAvailable: false } : {}) })),
         currencyRates: rates.filter((r) => r.code !== currencyCode(ctx.currency)).map((r) => ({ code: r.code, rate: Number(r.rate) })),
         optionGroups: [...optionGroups.values()],
+        /** Türkiye dışında ülkenin KDV oranları: menü dışı ürün kesintide de bu oranlarla yazılır. */
+        ...(country.code !== 'TR' ? { taxRates: country.rates } : {}),
         /** Bölüme bağlı fiyat listeleri; o bölümün masasında `items` ve seçenek fiyatının yerine geçer. */
         ...(byArea.length ? { areaPrices: byArea } : {}),
         /** Kendi sipariş türüne bağlı listeler; o türdeki adisyonda bölüm fiyatının da önündedir. */

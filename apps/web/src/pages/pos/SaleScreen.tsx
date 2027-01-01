@@ -2793,7 +2793,7 @@ export function SaleScreen({
         onClose={() => setWaiterOpen(false)}
         onPick={(id) => void pickWaiter(id)}
       />
-      {customOpen && <CustomItemDialog rates={items.map(i => i.taxRateBp)} initialName={query}
+      {customOpen && <CustomItemDialog country={pkg?.taxRates} rates={items.map(i => i.taxRateBp)} initialName={query}
         initialQuantity={multiplier ?? 1} onClose={() => setCustomScope(null)}
         onSubmit={async cmd => {
           if (!activeId) setCustomScope({ context: saleContext, id: null, opening: true });
