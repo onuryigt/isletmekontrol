@@ -3,14 +3,13 @@ import { BadRequestException } from '@nestjs/common';
 
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
-import { foreignValue } from '../foreign-cash';
 import { MAX_LIST_PRICE } from './price-lists.dto';
 
 /** Yuvarlama ucuz ürünü bedava yapmaz: sıfır olmayan fiyat en az bir kattır. */
 const signed = (amount: number, of: (abs: number) => number) => (amount ? Math.sign(amount) * Math.max(1, of(Math.abs(amount))) : 0);
 
-/** Döviz fiyatının işletme birimindeki karşılığı, `step` katına yuvarlanmış. */
-export const localPrice = (foreign: number, rate: number, step: number) => signed(foreign, (a) => Math.max(1, Math.round(foreignValue(a, rate) / step)) * step);
+/** Döviz fiyatının işletme birimindeki karşılığı, `step` katına tek kez yuvarlanmış. Paneldeki `posPriceLists.ts` ile aynı hesap. */
+export const localPrice = (foreign: number, rate: number, step: number) => signed(foreign, (a) => Math.max(1, Math.round((a * Math.round(rate * 1e6)) / (step * 1e6))) * step);
 /** İşletme birimindeki fiyatın dövizdeki karşılığı (yüzde bir). */
 export const foreignPrice = (local: number, rate: number) => signed(local, (a) => Math.round(a / rate));
 

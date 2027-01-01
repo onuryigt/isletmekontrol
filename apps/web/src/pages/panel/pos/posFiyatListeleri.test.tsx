@@ -186,6 +186,22 @@ describe('liste fiyatları', () => {
 
   const euro = (over: object = {}) => view({ acceptsWas: true, currency: 'EUR', roundTo: 500, rate: 54, currencies: ['EUR', 'USD'], prices: [{ target: `item:${LATTE}`, name: 'Latte', centerPrice: 8500, price: 8000, foreignPrice: 150 }], ...over });
 
+  it('yazarken liste başka birime geçerse yazılan sayı eski birimiyle gönderilir', async () => {
+    const user = userEvent.setup();
+    let unit: string | null = null;
+    const { api } = open(detail, {
+      [`GET /pos-admin/price-lists/${LIST}`]: () => (unit ? euro() : view({ acceptsWas: true })),
+      [`PUT /pos-admin/price-lists/${LIST}/prices`]: () => { unit = 'EUR'; return reply(409, { statusCode: 409, code: 'POS_PRICE_LIST_STALE', message: 'x', prices: [{ target: `item:${LATTE}`, price: 150 }] }); },
+    });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Latte: liste fiyatı' }), { target: { value: '250' } });
+    await user.click(screen.getByRole('button', { name: '1 fiyatı kaydet' }));
+    expect(await screen.findByText(/Kur: 1 EUR = 54 TL/)).toBeInTheDocument();
+    expect(screen.queryByText(/Kasada/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: '1 fiyatı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)).toHaveLength(2));
+    expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)[1].body).not.toHaveProperty('currency');
+  });
+
   it('dövizli listede fiyat dövizle yazılır, kasadaki TL karşılığı satırda görünür', async () => {
     const user = userEvent.setup();
     const { api } = open(detail, { [`GET /pos-admin/price-lists/${LIST}`]: euro(), [`PUT /pos-admin/price-lists/${LIST}/prices`]: euro(), [`POST /pos-admin/price-lists/${LIST}/fill`]: euro() });
@@ -201,7 +217,7 @@ describe('liste fiyatları', () => {
     const d = within(await screen.findByRole('dialog', { name: 'Toplu doldur' }));
     fireEvent.change(d.getByRole('textbox', { name: 'Tutar (EUR)' }), { target: { value: '0,5' } });
     await user.click(d.getByRole('button', { name: 'Uygula' }));
-    await waitFor(() => expect(api.find('POST', `/pos-admin/price-lists/${LIST}/fill`)[0]?.body).toEqual({ from: 'CENTER', amount: 50, roundTo: 50, currency: 'EUR' }));
+    await waitFor(() => expect(api.find('POST', `/pos-admin/price-lists/${LIST}/fill`)[0]?.body).toEqual({ from: 'CENTER', amount: 50, roundTo: 10, currency: 'EUR' }));
   });
 
   it('listenin para birimi yuvarlamasıyla seçilir; yazılı fiyatların çevrileceği söylenir', async () => {

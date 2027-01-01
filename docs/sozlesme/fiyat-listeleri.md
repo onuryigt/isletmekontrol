@@ -9,7 +9,7 @@ Sunucu ve panel ekranı hazır (Satış ekranı, Fiyat listeleri: `apps/web/src/
 | `POST /pos-admin/price-lists` | `businessId`, `name`, `copyFromId` (kopya) |
 | `PUT /pos-admin/price-lists/:id` | Adını değiştirir |
 | `PUT /pos-admin/price-lists/:id/prices` | `prices: [{ target: "item:<ürün>" ya da "option:<seçenek>", price }]`; yalnız gönderilenler değişir, `price: null` listeden çıkarır. Yalnız boy grubunun seçeneği eksi olabilir. İsteğe bağlı `was`: ekranın okuduğu liste fiyatı (`null`: listede yoktu). O arada değişmişse hiçbir satır yazılmaz: 409 `POS_PRICE_LIST_STALE`, güncel değerler `prices: [{ target, price }]` içinde. Yalnız tekil liste yanıtında `acceptsWas: true` varsa gönderin |
-| `POST /pos-admin/price-lists/:id/fill` | Toplu: `from: "CENTER"` ya da `"LIST"`, `percentBp`, `amount`, `roundTo`, `categoryIds`. `LIST` ile listenin okunduğu andaki `updatedAt`, `expectedUpdatedAt` olarak gönderilir; liste o arada değiştiyse 409 `POS_PRICE_LIST_CHANGED` (aynı zam iki kez işlenmez) |
+| `POST /pos-admin/price-lists/:id/fill` | Toplu: `from: "CENTER"` ya da `"LIST"`, `percentBp`, `amount`, `roundTo`, `categoryIds`. `LIST` ile listenin okunduğu andaki `updatedAt`, `expectedUpdatedAt` olarak gönderilir; liste o arada değiştiyse 409 `POS_PRICE_LIST_CHANGED` (aynı zam iki kez işlenmez). Yuvarlama fiyatı sıfıra düşürmez, en az bir kat yazılır; indirim sıfıra düşürüyorsa 400 |
 | `PUT /pos-admin/price-lists/:id/links` | `branchIds`, `areaIds` tam listesi. Yer başka listedeyse bu listeye geçer |
 | `DELETE /pos-admin/price-lists/:id` | Siler; o yerler eski fiyatına döner |
 

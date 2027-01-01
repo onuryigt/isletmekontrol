@@ -128,6 +128,7 @@ const sozluk: Record<string, string> = {
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "Sie dürfen die Preislisten dieses Betriebs nicht verwalten.",
   "Listede bu işletmede olmayan ürün ya da seçenek var.": "Die Liste enthält ein Produkt oder eine Option, die es in diesem Betrieb nicht gibt.",
   "Seçilen şube ya da bölüm bu işletmede yok.": "Die gewählte Filiale oder der Bereich gehört nicht zu diesem Betrieb.",
+  "Bu indirimle fiyat sıfıra düşüyor: {name}": "Mit diesem Rabatt fällt der Preis auf null: {name}",
   "Fiyat sınırı aşıldı: {name}": "Preis außerhalb des zulässigen Bereichs: {name}",
   "Yüzde ya da tutar girin.": "Geben Sie einen Prozentsatz oder einen Betrag ein.",
   "Fiyat listesi değişti": "Preisliste geändert",

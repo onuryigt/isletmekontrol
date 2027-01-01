@@ -26,6 +26,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
 import { detectImage } from '../workforce/task-photo-storage';
+import { lockLists } from './price-lists/foreign-list';
 import { CUSTOM_KEY_LIKE } from './custom-item';
 import { type CustomDay, customSuggestions } from './custom-suggestions';
 import { imageKeyFor, imageUrlOf, MAX_ITEM_IMAGE_BYTES, removeImage, saveImage } from './catalog-extras';
@@ -261,6 +262,8 @@ export class PosCatalogD1bService {
     if (channels.length) {
       await tx.posChannelPrice.createMany({ data: channels.map((c) => ({ ...c, accountId: access.accountId, target: `item:${item.id}` })) });
     }
+    // Kur aynı anda değişirse kopya eski kurun fiyatıyla kalmasın.
+    await lockLists(tx, src.businessId);
     const listed = await tx.posPriceListPrice.findMany({ where: { target: `item:${src.id}`, list: { businessId: src.businessId } }, select: { listId: true, price: true, foreignPrice: true } });
     if (listed.length) await tx.posPriceListPrice.createMany({ data: listed.map((l) => ({ ...l, accountId: access.accountId, target: `item:${item.id}` })) });
     if (src.prices.length) {

@@ -13,7 +13,7 @@ import { foreignPrice, localPrice, lockLists, openRate, repriceLists } from './f
 import { type PriceScope, terminalsWithout } from './price-lists';
 import { type CreatePriceListDto, type FillPriceListDto, type ListPricesDto, MAX_LIST_PRICE, type PriceListCurrencyDto, type PriceListLinksDto } from './price-lists.dto';
 
-type ListRow = { id: string; businessId: string; name: string; currency: string | null; roundTo: number };
+type ListRow = { id: string; businessId: string; name: string; currency: string | null; roundTo: number; orderTypes: string[] };
 /** Satırın listeye yazılacak hâli; `foreignPrice` yalnız dövizli listede doludur. */
 type NewPrice = { target: string; price: number | null; foreignPrice?: number | null };
 
@@ -75,7 +75,9 @@ export class PriceListsService {
       const done = await work(tx, list);
       await tx.posPriceList.update({ where: { id }, data: { updatedByName: await actorName(tx, access) } });
       await audit(tx, access, { action: 'pos.price_list_saved', entityType: 'PosPriceList', entityId: id, meta: { businessId: list.businessId, name: list.name, ...done.meta } });
-      return { view: await this.view(tx, access, id), branchIds: [...new Set([...before.map((b) => b.branchId), ...(done.branchIds ?? [])])] };
+      // Sipariş türüne bağlı liste her şubede satılır.
+      const typed = list.orderTypes.length ? await tx.branch.findMany({ where: { businessId: list.businessId }, select: { id: true } }) : [];
+      return { view: await this.view(tx, access, id), branchIds: [...new Set([...typed.map((b) => b.id), ...before.map((b) => b.branchId), ...(done.branchIds ?? [])])] };
     }, { timeoutMs: 30_000 });
     if (branchIds.length) this.events.publish(branchIds, { type: 'menu' });
     return view;
@@ -185,7 +187,10 @@ export class PriceListsService {
       const step = dto.roundTo ?? 1;
       const prices = items.map((i) => {
         const target = `item:${i.id}`, base = old.get(target) ?? (rate ? foreignPrice(i.price, rate) : i.price);
-        const written = Math.round(((base * (10_000 + (dto.percentBp ?? 0))) / 10_000 + (dto.amount ?? 0)) / step) * step;
+        const exact = (base * (10_000 + (dto.percentBp ?? 0))) / 10_000 + (dto.amount ?? 0);
+        if (base && exact <= 0) throw new BadRequestException(tmsg('Bu indirimle fiyat sıfıra düşüyor: {name}', { name: i.name }));
+        // Yuvarlama ucuz ürünü bedava yapmaz: en az bir kat.
+        const written = exact > 0 ? Math.max(1, Math.round(exact / step)) * step : exact;
         const price = rate ? localPrice(written, rate, list.roundTo) : written;
         if (written < 0 || price > MAX_LIST_PRICE) throw new BadRequestException(tmsg('Fiyat sınırı aşıldı: {name}', { name: i.name }));
         return { target, price, foreignPrice: rate ? written : null };
