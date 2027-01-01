@@ -88,8 +88,43 @@ const TICKET_FIELDS = {
   refunds: { where: { kind: { not: OPEN_RETURN }, saleId: { not: null } }, orderBy: { seq: 'asc' }, select: { payments: true, lines: true } },
 } satisfies Prisma.PosTicketSelect;
 
+/** Almayı bırakmış sayılmak için ürün en az bu kadar ayrı günde alınmış olmalı. */
+const MIN_DAYS = 4;
+/** Sonraki alışverişlerde rastlantıyla hiç alınmama olasılığının üst sınırı; bakılan ürün sayısına bölünür. */
+const BY_CHANCE = 0.1;
+const MONTH = 30, TOP = 10;
+export interface DroppedProduct { menuItemId: string; name: string; days: number; of: number; lastPurchase: string; since: number; monthly: number }
+
+/**
+ * Carinin düzenli alırken bıraktığı ürünler. Ürün, ilk ve son alınışı arasındaki alışveriş günlerinin `days / of`
+ * payında alınmıştır; cari ondan sonra `since` ayrı gün daha alışveriş yapıp ürünü hiç almamıştır. Cari hiç gelmiyorsa
+ * ürün bırakılmış sayılmaz. `monthly`: alındığı dönemdeki 30 günlük tutar.
+ */
+export function droppedProducts(charges: ProductCharge[]): DroppedProduct[] {
+  const visits = new Set<string>(), found = new Map<string, { name: string; days: Set<string>; amount: number }>();
+  for (const c of charges) {
+    for (const r of chargeRows(c).rows) {
+      visits.add(c.day);
+      if (!r.menuItemId) continue;
+      const p = found.get(r.menuItemId) ?? { name: r.name, days: new Set<string>(), amount: 0 };
+      p.days.add(c.day); p.amount += r.amount; p.name = r.name;
+      found.set(r.menuItemId, p);
+    }
+  }
+  const all = [...visits];
+  const tried = [...found].filter(([, p]) => p.days.size >= MIN_DAYS);
+  return tried.flatMap(([menuItemId, p]) => {
+    const own = [...p.days].sort(), first = own[0], lastPurchase = own.at(-1)!;
+    const of = all.filter((d) => d >= first && d <= lastPurchase).length, since = all.filter((d) => d > lastPurchase).length;
+    // Her alışverişte alınan ürün için pay 1 olmasın diye bir alışveriş eklenir.
+    if (!since || (1 - p.days.size / (of + 1)) ** since > BY_CHANCE / tried.length) return [];
+    const span = (Date.parse(lastPurchase) - Date.parse(first)) / 86_400_000 + 1;
+    return [{ menuItemId, name: p.name, days: p.days.size, of, lastPurchase, since, monthly: Math.round((p.amount * MONTH) / Math.max(MONTH, span)) }];
+  }).sort((a, b) => b.monthly - a.monthly);
+}
+
 /** Dönem iş gününe göredir; iade, satışın yapıldığı güne yazılır. Şubesi belli olmayan hareket ekstredeki gibi herkese görünür. */
-export async function accountProducts(tx: Tx, partyId: string, range: { from: string | null; to: string | null }, branchIds: string[]) {
+async function productCharges(tx: Tx, partyId: string, range: { from: string | null; to: string | null }, branchIds: string[]): Promise<ProductCharge[]> {
   const day = (d: string) => new Date(`${d}T00:00:00.000Z`);
   const charges = await tx.posAccountEntry.findMany({
     where: { partyId, kind: 'CHARGE', reversedAt: null, OR: [{ branchId: { in: branchIds } }, { branchId: null }],
@@ -115,7 +150,7 @@ export async function accountProducts(tx: Tx, partyId: string, range: { from: st
       refundsOf.set(t.id, t.refunds);
     }
   }
-  const items = productTotals(charges.map((c) => ({
+  return charges.map((c) => ({
     day: (c.businessDate ?? c.createdAt).toISOString().slice(0, 10),
     net: -c.amount - (backOf.get(c.paymentId ?? '') ?? 0),
     rows: ((c.paymentId && payments.get(c.paymentId)) || []).map(({ lineId, name, menuItemId, amount, quantity }) => {
@@ -124,6 +159,18 @@ export async function accountProducts(tx: Tx, partyId: string, range: { from: st
     }),
     refunds: (refundsOf.get(c.ticketId ?? '') ?? []).flatMap((r) => (r.payments as unknown as { paymentId: string; kind: string; amount: number }[])
       .filter((p) => p.paymentId === c.paymentId).map((p, _, all) => ({ amount: p.amount, lines: refundShares({ lines: r.lines as unknown as RefundLine[], payments: all }) }))),
-  })));
+  }));
+}
+
+export async function accountProducts(tx: Tx, partyId: string, range: { from: string | null; to: string | null }, branchIds: string[]) {
+  const items = productTotals(await productCharges(tx, partyId, range, branchIds));
   return { items, total: total(items) };
+}
+
+/** Son 180 günün alışverişinden; satıştan kalkmış ürün yazılmaz. */
+export const DROPPED_DAYS = 180;
+export async function accountDropped(tx: Tx, partyId: string, from: string, branchIds: string[]) {
+  const rows = droppedProducts(await productCharges(tx, partyId, { from, to: null }, branchIds));
+  const sold = new Set((await tx.posMenuItem.findMany({ where: { id: { in: rows.map((r) => r.menuItemId) }, active: true, archivedAt: null }, select: { id: true } })).map((i) => i.id));
+  return rows.filter((r) => sold.has(r.menuItemId)).slice(0, TOP);
 }
