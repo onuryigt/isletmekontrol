@@ -110,6 +110,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { STOCK2_PATHS } from '../../../lib/stock2';
 import { srOnly } from '../srOnly';
 import { BulkPriceTab } from './BulkPriceTab';
+import { PriceEffects } from './PriceEffects';
 import { AllergenField, BarcodesField, barcodeTaken, CourseField, courseInheritance, I18nFields, ItemImageField, PriceHistory, ScheduledPrices, VisibilityBadges } from './CatalogExtras';
 import { type CatalogColumn, ColumnMenu, ListFilterRow, matchesListFilter, readColumns, readListFilter } from './catalogList';
 import { BusinessPicker, ColorDot, ColorField, NoUnits, PART, useNarrow, usePosBusiness, withParts } from './common';
@@ -334,6 +335,7 @@ export function PosCatalogPage() {
               {view === 'toplu' && (
                 <Box role="tabpanel" id="pos-cat-panel-toplu" aria-labelledby="pos-cat-tab-toplu">
                   {businessId && <UndoBatchBar businessId={businessId} />}
+                  {businessId && <PriceEffects key={businessId + '-zam'} businessId={businessId} />}
                   <SuggestionFill key={businessId + '-oneri'} menu={data} />
                   <BulkPriceTab key={businessId} menu={data} />
                 </Box>

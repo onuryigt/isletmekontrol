@@ -7,7 +7,9 @@ import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { MAX_ITEM_IMAGE_BYTES } from './catalog-extras';
 import { ImageUpload, PosCatalogToolsService } from './catalog-tools.service';
+import { PriceEffectService } from './price-effect.service';
 import { BulkPriceDto, BarcodeQueryDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
+import { StockOutSummaryQueryDto } from './pos3.dto';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -37,7 +39,17 @@ export class PosItemImageInterceptor implements NestInterceptor {
  */
 @Controller('pos')
 export class PosCatalogToolsController {
-  constructor(private readonly tools: PosCatalogToolsService) {}
+  constructor(
+    private readonly tools: PosCatalogToolsService,
+    private readonly effects: PriceEffectService,
+  ) {}
+
+  /** Fiyatı artan ürünlerin zamdan önceki ve sonraki satışı. */
+  @Get('menu/price-effects')
+  @RequirePermission('SALES_VIEW')
+  priceEffects(@CurrentAccess() access: Access, @Query() q: StockOutSummaryQueryDto) {
+    return this.effects.list(access, q.businessId);
+  }
 
   @Put('menu/items/bulk')
   @RequirePermission('POS_MANAGE')
