@@ -32,7 +32,7 @@ export function courseDue(courses: readonly CourseRow[], items: readonly ItemRow
   return out;
 }
 
-/** Şubenin olağan arası (dk): önceki marş bitince sonrakinin gönderilmesine kadar geçen sürenin üst çeyreği. */
+/** Şubenin olağan arası (dk): önceki marş bitince sonrakinin gönderilmesine kadar geçen süre; on geçişten dokuzu bu sürede olur. */
 export function usualGap(items: readonly ItemRow[]): number {
   const gaps: number[] = [];
   for (const list of byTicket(items).values()) {
@@ -47,7 +47,7 @@ export function usualGap(items: readonly ItemRow[]): number {
   }
   if (gaps.length < MIN_VISITS) return DEFAULT_GAP;
   gaps.sort((a, b) => a - b);
-  return Math.min(MAX_GAP, Math.max(MIN_GAP, Math.round(gaps[Math.ceil(gaps.length * 0.75) - 1] / MINUTE)));
+  return Math.min(MAX_GAP, Math.max(MIN_GAP, Math.round(gaps[Math.ceil(gaps.length * 0.9) - 1] / MINUTE)));
 }
 
 const SELECT = { ticketId: true, course: true, status: true, sentAt: true, readyAt: true, servedAt: true } as const;
