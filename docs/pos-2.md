@@ -139,6 +139,7 @@ değil; ısınmış önbellekte ve `--detectOpenHandles` ile tam koşu kendiliğ
 | `PUT /pos/menu/items/:id/option-groups` | POS_MANAGE (işletme) | Ürünün grupları, sırasıyla |
 | `GET /pos/set-slots`, `POST /pos/set-slots`, `PATCH /pos/set-slots/:id`, `POST /pos/set-slots/:id/copy`, `PUT /pos/set-slots/order` | POS_MANAGE (işletme) | Menü bölümleri |
 | `PUT /pos/menu/items/:id/set-slots` | POS_MANAGE (işletme) | Menü ürününün bölümleri ve alternatif grupları |
+| `GET /pos/note-presets/suggestions` | POS_MANAGE (işletme) | Liste yanıtında `suggestions: true` varsa sorulur. Son 60 günde ürüne elle en az 5 kez ve 3 ayrı günde yazılan, hazır notu olmayan notlar (`suggestions`, en çok 10) ve en az 60 günlük olup hiç geçmeyen hazır notlar (`unused`). Arşivdeki not yeniden önerilmez; 7 ve daha çok rakamlı (telefon olabilecek) parça ve QR menüden gelen misafir adı yazılmaz. Not virgülden bölünmez. Masa notunda geçen hazır not kullanılmış sayılır; son 60 günde değiştirilen hazır nota bakılmaz |
 | `GET/POST /pos/note-presets`, `PATCH /pos/note-presets/:id`, `PUT /pos/note-presets/order` | POS_MANAGE (işletme) | Hazır notlar |
 | `POST/PATCH /pos/menu/items` | POS_MANAGE | `kind: ITEM | SET` |
 | `GET /pos/menu/terminal` | Terminal | Ürünlerde `kind`, `groupIds`, `slots`; pakette `optionGroups` (yalnız açık seçenekler), `notePresets` |

@@ -72,7 +72,7 @@ export function saveTerminalToken(token: string): boolean {
   }
 }
 
-export const POS_MENU_INVALIDATE = ['pos-menu', 'pos-link-options'];
+export const POS_MENU_INVALIDATE = ['pos-menu', 'pos-link-options', 'pos-menu-custom-sales'];
 export const POS_METHODS_INVALIDATE = ['pos-payment-methods'];
 export const POS_TERMINALS_INVALIDATE = ['pos-terminals'];
 export const POS_STAFF_INVALIDATE = ['pos-staff'];
@@ -188,8 +188,12 @@ export const usePosStockOptions = (businessId: string | undefined, enabled = tru
   usePosQuery<{ options: StockOptionChoice[] }>('pos-stock-options', `/pos/option-groups/stock-options${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosSetSlots = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ slots: SetSlotAdmin[] }>('pos-set-slots', `/pos/set-slots${financeQs({ businessId })}`, enabled && !!businessId);
+/** Kasada sık yazılan notlar ve bir süredir kullanılmayan hazır notlar. */
+export interface NoteSuggestions { days: number; suggestions: { text: string; uses: number; days: number; items: string[] }[]; unused: { id: string; text: string }[] }
+export const useNoteSuggestions = (businessId: string) => usePosQuery<NoteSuggestions>('pos-note-presets', `/pos/note-presets/suggestions${financeQs({ businessId })}`, true);
+
 export const usePosNotePresets = (businessId: string | undefined, enabled = true) =>
-  usePosQuery<{ notes: NotePresetAdmin[]; usageDays?: number; top?: number }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
+  usePosQuery<{ notes: NotePresetAdmin[]; usageDays?: number; top?: number; /** Sık yazılan notlar sorulabilir. */ suggestions?: boolean }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
 
 /** POS-3: şubenin salonu; arşivlenmiş bölümler de gelir (`archived` alanıyla ayrılır). */
 export const usePosFloorPlan = (branchId: string | undefined) =>

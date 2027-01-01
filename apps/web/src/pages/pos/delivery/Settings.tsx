@@ -1,6 +1,7 @@
+import { CourierLimitAdvice } from './CourierLimitAdvice';
 import { CommissionSettings } from './CommissionSettings';
 import { NoteKeyboard } from '../NoteKeyboard';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
@@ -22,7 +23,8 @@ function Check({ label, name, value }: { label: string; name: string; value: boo
   return <label><input type="checkbox" defaultChecked={value} name={name} />{label}</label>;
 }
 
-export function BranchSettings({ p, save }: SettingsProps) {
+export function BranchSettings({ p, save, api }: SettingsProps & { api?: Client }) {
+  const limit = useRef<HTMLInputElement>(null);
   const b = p.branch;
   const [assign, setAssign] = useState(b.assign);
   const [print, setPrint] = useState(b.printOnAccept);
@@ -73,8 +75,9 @@ export function BranchSettings({ p, save }: SettingsProps) {
         {translate('Kurye bekleme uyarısı (dk, 0: kapalı)')}
         <input key={b.courierMinutes} name="courierMinutes" type="number" required min={0} max={180} step={1} defaultValue={b.courierMinutes} />
       </label>}
-      {p.acceptsZones && assign && <label>{translate('Kurye başına en çok paket (0: sınır yok)')}<input name="limit" type="number" required min={0} max={100} defaultValue={b.courierLimit ?? 0} /></label>}
+      {p.acceptsZones && assign && <label>{translate('Kurye başına en çok paket (0: sınır yok)')}<input ref={limit} name="limit" type="number" required min={0} max={100} defaultValue={b.courierLimit ?? 0} /></label>}
     </div>
+    {api && p.acceptsZones && p.courierLimitAdvice && assign && <CourierLimitAdvice api={api} saved={b.courierLimit ?? 0} onUse={n => { if (limit.current) limit.current.value = String(n); }} />}
     {error && <p role="alert">{error}</p>}
     <button className="go">{translate('Şube kurallarını kaydet')}</button>
   </form>;

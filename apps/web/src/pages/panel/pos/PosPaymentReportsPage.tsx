@@ -59,6 +59,7 @@ import { canAny } from '../../../lib/permissions';
 import { moduleOn } from '../../../lib/modules';
 import { useAccess, useSession } from '../../../lib/session';
 import { t as translate, tx, currentLocale } from '../../../i18n';
+import { TipRates } from './TipRates';
 
 type Row = Record<string, unknown>;
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
@@ -496,6 +497,7 @@ export function PosPaymentReportsPage() {
           <Box role="tabpanel" id="pr-panel" aria-labelledby={`pr-tab-${f.tab}`} data-tour="c-odeme-rapor-sonuc">
             {f.tab === 'loyalty-cards' && <Typography variant="body2" sx={{ mb:1 }}>{translate('Yalnızca doğrulanmış ve kampanya izni bulunan adresler gösterilir. Şube seçimi o şubede hareketi olan kartları getirir.')}</Typography>}
             <Totals tab={f.tab} data={report.data} />
+            {f.tab === 'tips' && report.data?.rates && <TipRates rates={report.data.rates} canEdit={canAny(access, ['POS_MANAGE'])} />}
             <ErrorAlert error={report.error} />
             {report.isPending && rangeOk ? (
               <Loading label={translate('Rapor yükleniyor')} />

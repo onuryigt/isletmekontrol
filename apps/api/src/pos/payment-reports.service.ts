@@ -36,6 +36,7 @@ import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { LOOSE_REFUND } from './loose-refund';
 import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from './payments';
+import { offeredRates, type TipRates, tipRates } from './tip-rates';
 import { priceOf } from './pricing';
 import { serviceOf } from './refund-quote';
 import { tmsg } from '../i18n/msg';
@@ -366,7 +367,7 @@ export class PosPaymentReportsService {
     const [paid, policies] = await Promise.all([
       tx.posTicketPayment.findMany({
         where: { status: { in: TAKEN_STATUSES }, ticket: this.ticketDays(s), ...(q.methodId ? { paymentMethodId: q.methodId } : {}) },
-        select: { id: true, tip: true, kind: true, name: true, takenByMembershipId: true, takenByName: true, ticket: { select: { branchId: true, businessDate: true, waiterName: true, waiterMembershipId: true } } },
+        select: { id: true, amount: true, tip: true, tendered: true, kind: true, name: true, paymentMethodId: true, takenByMembershipId: true, takenByName: true, ticket: { select: { branchId: true, businessDate: true, waiterName: true, waiterMembershipId: true } } },
       }),
       tx.posOpsPolicy.findMany({ where: { businessId: { in: [...new Set(s.branches.map((b) => b.businessId))] } }, select: { businessId: true, tipDistribution: true } }),
     ]);
@@ -419,9 +420,17 @@ export class PosPaymentReportsService {
       x.cashPayout += r.cashPayout;
       byStaff.set(r.staffName, x);
     }
+    // Önerilen oranlar işletmeye aittir; birkaç işletme birlikte bakılınca sonucu yazılmaz. Üyenin uygulamadan ödediğinde öneriyi kasa yapmaz.
+    const [businessId, ...others] = new Set(s.branches.map((b) => b.businessId));
+    let rates: TipRates | null = null;
+    if (businessId && !others.length && !exporting) {
+      const open = new Set((await tx.posPaymentMethod.findMany({ where: { businessId, allowTip: true }, select: { id: true } })).map((m) => m.id));
+      const offered = await offeredRates(tx, businessId, s.branches.map((b) => b.id));
+      if (offered) rates = tipRates(paid.filter((p) => p.takenByMembershipId && p.paymentMethodId && open.has(p.paymentMethodId)), offered);
+    }
     const { skip, take } = this.page(q, exporting);
     return {
-      report: 'tips',
+      report: 'tips', rates,
       range: { fromDay: s.fromDay, toDay: s.toDay },
       count: all.length,
       rows: all.slice(skip, skip + take),

@@ -60,6 +60,7 @@ import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { OptionBranchPrices } from './OptionBranchPrices';
 import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { NoteScopeDialog } from './NoteScopeDialog';
+import { NoteSuggestions } from './NoteSuggestions';
 import { draggingSx, useSortable } from './Sortable';
 import { BulkGroupDialog } from './BulkGroupDialog';
 import { StockOptionDialog } from './StockOptionDialog';
@@ -903,6 +904,7 @@ function NotesTab({ businessId }: { businessId: string }) {
           {translate('Notlar alfabetik sıraya dizildi; satış ekranında da bu sırayla görünür.')}
         </Alert>
       )}
+      {q.data?.suggestions && <NoteSuggestions businessId={businessId} />}
       <Box component="form" onSubmit={submit} noValidate aria-label={translate('Not ekle')} sx={{ mb: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
           <TextField

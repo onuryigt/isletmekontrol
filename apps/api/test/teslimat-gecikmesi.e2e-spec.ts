@@ -2,6 +2,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import { createTestApp, testEnv } from './helpers';
+import { defaults } from '../src/pos/delivery/settings';
 import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 
 jest.setTimeout(240_000);
@@ -52,5 +53,33 @@ describe('paketler nerede bekliyor', () => {
     const other = (await a.api.post('/branches').send({ businessId: a.businessId, name: 'Öteki şube' }).expect(201)).body.id;
     const manager = a.kit.api(await a.kit.invite('Şube Müdürü', [{ branchId: other }], 'Öteki müdür'));
     await manager.get(a.panel + '/courier-deliveries/delays').expect((x: { status: number }) => expect([403, 404]).toContain(x.status));
+  });
+
+  it('kurye paket sınırı: turları kuryenin kendi kayıtlarından okur, öteki işletmeyi karıştırmaz', async () => {
+    const b = await deliveryKit(app, 'Sınır');
+    await b.save('/settings', { ...defaults.branch, assign: true, couriers: [b.membershipId], requireMinutes: false });
+    const { id: shiftId } = (await b.post('/shift/open', { membershipId: b.membershipId })).body;
+    await b.post('/customer', { name: 'Müşteri', kind: 'Bireysel', phone: '05310000002', address: 'Moda Cad. 1' });
+    const [row] = (await b.post('/customers', { query: '05310000002' })).body;
+    const { id } = (await b.post('/orders', b.order({ orderType: 'DELIVERY', customerId: row.id, addressId: row.addresses[0].id }))).body;
+    await b.act(id, 'approve', { minutes: 15 }); await b.act(id, 'prepared'); await b.act(id, 'call', { shiftId }); await b.act(id, 'handover'); await b.act(id, 'deliver');
+    const read = async () => (await b.api.get(b.panel + '/courier-deliveries/limit').expect(200)).body;
+    expect((await b.api.get(b.panel).expect(200)).body.courierLimitAdvice).toBe(true);
+    // Akışın kendi kaydı bir turdur.
+    expect(await read()).toMatchObject({ days: 90, limit: 0, tours: 1, sizes: [{ size: 1, tours: 1, minutes: 0, long: 0 }], advice: null });
+
+    // 12 gün tek paketle 10 dakika, 12 gün üç paketle 40-60 dakika.
+    await db.query(`WITH p AS (SELECT gen_random_uuid() AS tid, n, k, date_trunc('second', now()) - make_interval(days => n) AS at, CASE WHEN n <= 12 THEN 10 ELSE 40 + k * 10 END AS road
+        FROM generate_series(1, 24) n, generate_series(0, 2) k WHERE k = 0 OR n > 12),
+      t AS (INSERT INTO pos_tickets SELECT (jsonb_populate_record(NULL::pos_tickets, to_jsonb(x) || jsonb_build_object('id', p.tid, 'number', 5000 + p.n * 10 + p.k, 'sale_id', NULL, 'table_id', NULL))).* FROM pos_tickets x, p WHERE x.id = (SELECT ticket_id FROM pos_deliveries WHERE id = $1) RETURNING id)
+      INSERT INTO pos_deliveries SELECT (jsonb_populate_record(NULL::pos_deliveries, to_jsonb(d) || jsonb_build_object('id', gen_random_uuid(), 'ticket_id', p.tid, 'client_op_id', gen_random_uuid(), 'order_intent_hash', NULL, 'created_at', (p.at AT TIME ZONE 'UTC'), 'completed_at', (p.at + make_interval(mins => p.road)) AT TIME ZONE 'UTC',
+        'timeline', jsonb_build_array(jsonb_build_object('action', 'handover', 'at', to_char(p.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))))).* FROM pos_deliveries d, p, (SELECT count(*) FROM t) done WHERE d.id = $1`, [id]);
+    const r = await read();
+    expect(r).toMatchObject({ tours: 25, advice: { limit: 2, tours: 12, otherTours: 13, otherLong: 0 } });
+    expect(r.sizes.find((x: { size: number }) => x.size === 3)).toMatchObject({ tours: 12, minutes: 50 });
+    // Sınır zaten o kadarsa da sonuç döner; ekran uyduğunu yazar.
+    await b.save('/settings', { ...defaults.branch, assign: true, couriers: [b.membershipId], requireMinutes: false, courierLimit: 2 });
+    expect(await read()).toMatchObject({ limit: 2, advice: { limit: 2 } });
+    await a.api.get(b.panel + '/courier-deliveries/limit').expect(404);
   });
 });

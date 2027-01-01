@@ -267,6 +267,12 @@ export class PosAdminController {
     return this.options.notes(access, q.businessId);
   }
 
+  @Get('note-presets/suggestions')
+  @RequirePermission('POS_MANAGE')
+  noteSuggestions(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
+    return this.options.noteSuggestions(access, q.businessId);
+  }
+
   @Post('note-presets')
   @RequirePermission('POS_MANAGE')
   createNotePreset(@CurrentAccess() access: Access, @Body() dto: CreateNotePresetDto) {

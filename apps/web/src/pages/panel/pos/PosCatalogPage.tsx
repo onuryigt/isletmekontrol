@@ -74,13 +74,13 @@ import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
 import { REPORTS_PATH } from '../../../lib/salesReports';
 import { ApiError } from '../../../api/client';
-import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader, useSteadyClose } from '../../../components/common';
 import { ArchiveToggle } from '../../../components/table/ArchiveToggle';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { type CategoryKind, type GroupCondition, type ItemKind, type MenuAdmin, type MenuCategory, type MenuItem as PosMenuItem, marginText, type SaleUnit, taxLabel } from '../../../lib/pos';
-import { CATEGORY_KIND_LABEL, itemPath, kindOf, matchesCatalogSearch, readCatalogPref, useCatalogPrefKey, useMenuSales, writeCatalogPref } from '../../../lib/posD1b';
+import { CATEGORY_KIND_LABEL, type CustomSale, itemPath, kindOf, matchesCatalogSearch, readCatalogPref, useCatalogPrefKey, useMenuSales, writeCatalogPref } from '../../../lib/posD1b';
 import { categoryTree, i18nPayload, type Lang, parentChoices, SALE_UNIT_LABEL } from '../../../lib/posCatalog';
 import { fieldInput, fieldPayload } from '../../../lib/itemInfo';
 import { ancestors, categoryPath, MAX_CATEGORY_DEPTH } from '../../../lib/menuTree';
@@ -115,6 +115,7 @@ import { PriceEffects } from './PriceEffects';
 import { AllergenField, BarcodesField, barcodeTaken, CourseField, courseInheritance, I18nFields, ItemImageField, PriceHistory, ScheduledPrices, VisibilityBadges } from './CatalogExtras';
 import { type CatalogColumn, ColumnMenu, ListFilterRow, matchesListFilter, readColumns, readListFilter } from './catalogList';
 import { BusinessPicker, ColorDot, ColorField, NoUnits, PART, useNarrow, usePosBusiness, withParts } from './common';
+import { CustomSales } from './CustomSales';
 import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { SampleMenuDialog, useMenuSamples } from './SampleMenuDialog';
@@ -174,6 +175,7 @@ export function PosCatalogPage() {
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<PosMenuItem | 'new' | null>(null);
   const [newIn, setNewIn] = useState<string | null>(null);
+  const [prefill, setPrefill] = useState<CustomSale | null>(null);
   const [prices, setPrices] = useState<PosMenuItem | null>(null);
   const [importing, setImporting] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -389,6 +391,7 @@ export function PosCatalogPage() {
               )}
               {view === 'urunler' && (
                 <Box role="tabpanel" id="pos-cat-panel-urunler" aria-labelledby="pos-cat-tab-urunler">
+                  {canEdit && data.customSales && businessId && <CustomSales businessId={businessId} onAdd={(x) => { setPrefill(x); addItem(null); }} onOpen={(id) => setEditing(data.items.find((i) => i.id === id) ?? null)} />}
                   <Grid container spacing={1.5} sx={{ mb: 2 }}>
                     <Grid size={{ xs: 6, md: 4 }}>
                       <StatTile label={translate('Satıştaki ürün')} value={live.filter((i) => i.active).length} note={translate('{n} kategoride', { n: data.categories.filter((c) => !c.archived).length })} />
@@ -647,8 +650,9 @@ export function PosCatalogPage() {
           initialBranch={catalogBranch?.id}
           item={editing === 'new' ? null : (data.items.find((i) => i.id === editing.id) ?? editing)}
           defaultCategory={editing === 'new' ? newIn : null}
+          prefill={editing === 'new' ? prefill : null}
           onCreated={() => setNotice(translate('Ürün oluşturuldu.'))}
-          onClose={() => setEditing(null)}
+          onClose={() => { setEditing(null); setPrefill(null); }}
         />
       )}
       {editCategory && data && (
@@ -1626,6 +1630,7 @@ export function ItemDialog({
   businessId,
   item,
   defaultCategory,
+  prefill,
   onCreated,
   onClose,
   detailLink = true,
@@ -1635,23 +1640,25 @@ export function ItemDialog({
   initialBranch?: string;
   item: PosMenuItem | null;
   defaultCategory: string | null;
+  /** Yeni ürünün hazır gelen adı, fiyatı ve KDV'si. */
+  prefill?: Pick<CustomSale, 'name' | 'price' | 'taxRateBp'> | null;
   onCreated?(): void;
   onClose(): void;
   /** D1b: kayıtlı üründe "Ayrıntılar" bağlantısı (detay sayfasının kendisinde gizlenir). */
   detailLink?: boolean;
 }) {
-  const [name, setName] = useState(item?.name ?? '');
+  const [name, setName] = useState(item?.name ?? prefill?.name ?? '');
   const [categoryId, setCategoryId] = useState(item ? (item.menuCategoryId ?? '') : (defaultCategory ?? ''));
   const [code, setCode] = useState(item?.code ?? '');
   const [barcode, setBarcode] = useState(item?.barcode ?? '');
-  const [price, setPrice] = useState(item ? tlInput(item.price) : '');
+  const [price, setPrice] = useState(item ? tlInput(item.price) : typeof prefill?.price === 'number' ? tlInput(prefill.price) : '');
   const settings = useCatalogSettings(menu, item);
   const [taxId, setTaxId] = useState(item?.fiscalTaxGroupId ?? '');
   const { data: access } = useAccess();
   const [stock, setStock] = useState(false);
   const [savedProduct, setSavedProduct] = useState<Pick<PosMenuItem, 'name' | 'productKey'>>();
   const [priceDrafted, setPriceDrafted] = useState(false);
-  const initialTax = item?.taxRateBp ?? 1000;
+  const initialTax = item?.taxRateBp ?? prefill?.taxRateBp ?? 1000;
   const [taxMode, setTaxMode] = useState<string>((TAX_CHOICES as readonly number[]).includes(initialTax) ? String(initialTax) : 'custom');
   const [customTax, setCustomTax] = useState((TAX_CHOICES as readonly number[]).includes(initialTax) ? '' : String(initialTax / 100).replace('.', ','));
   const [color, setColor] = useState<string | null>(item?.color ?? null);
@@ -1879,6 +1886,8 @@ export function ItemDialog({
   const deliveryChanges = Object.entries(deliveryDraft).filter(([id, raw]) => raw.trim() !== tlInput(deliveryOf(id))).length;
   const changes = priceDrafted ? 0 : values.filter((v, i) => v !== opened[i]).length + deliveryChanges + Object.keys(settings.changes).length;
   const close = () => (changes && !save.isPending ? setConfirmClose(true) : onClose());
+  // "Menüye ekle"ye çift dokunmanın ikinci dokunuşu pencerenin dışına gelir.
+  const steadyClose = useSteadyClose(true, close);
   if (savedProduct) return <StockLinkDialog item={savedProduct} businessId={businessId} onClose={onClose} />;
   const droppedLinks =
     item && kind !== item.kind
@@ -1892,7 +1901,7 @@ export function ItemDialog({
       : null;
 
   return (
-    <Dialog open onClose={close} maxWidth="sm" fullWidth aria-labelledby="pos-item-title">
+    <Dialog open onClose={steadyClose} maxWidth="sm" fullWidth aria-labelledby="pos-item-title">
       <form
         ref={formRef}
         onSubmit={submit}
