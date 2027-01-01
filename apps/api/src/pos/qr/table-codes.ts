@@ -6,20 +6,22 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../../db/prisma.service';
 
-/** Olağan oranla en az bu kadar okutma beklenen masa yazılır. */
-const MIN_EXPECTED = 5;
+/** Olağan oranla en az bu kadar okutma beklenen masa yazılır: ilk haftalarda az kayıtla sağlam kod gösterilmesin. */
+const MIN_EXPECTED = 15;
+/** Olağan oran, en az bu kadar hesabı olan en az bu kadar öteki masadan okunur. */
+const MIN_SEATED = 10, MIN_TABLES = 3;
 /** Beklenenin bu kadarı ve altı "az" sayılır. */
-const RARE = 0.25;
+const RARE = 0.1;
 const LIMIT = 20;
 
 export interface TableScans { id: string; name: string; area: string; /** Masada ödenen hesap. */ seated: number; /** Menünün açılışı. */ scans: number }
 
 export function rarelyScanned(rows: TableScans[]): (TableScans & { usual: number })[] {
   return rows.flatMap((r) => {
-    // Masanın kendisi olağan oranı düşürmesin: oran öteki masalardandır.
-    const others = rows.filter((x) => x.id !== r.id);
-    const seated = others.reduce((n, x) => n + x.seated, 0);
-    const usual = seated ? Math.round((r.seated * others.reduce((n, x) => n + x.scans, 0)) / seated) : 0;
+    // Öteki masaların ortancası: bağlantısı paylaşılıp çok açılan tek masa olağanı yükseltmez, masanın kendisi düşürmez.
+    const rates = rows.filter((x) => x.id !== r.id && x.seated >= MIN_SEATED).map((x) => x.scans / x.seated).sort((a, b) => a - b);
+    const mid = rates.length >> 1;
+    const usual = rates.length < MIN_TABLES ? 0 : Math.round(r.seated * (rates.length % 2 ? rates[mid] : (rates[mid - 1] + rates[mid]) / 2));
     return usual >= MIN_EXPECTED && r.scans <= usual * RARE ? [{ ...r, usual }] : [];
   }).sort((a, b) => b.usual - b.scans - (a.usual - a.scans) || a.name.localeCompare(b.name, 'tr', { numeric: true })).slice(0, LIMIT);
 }

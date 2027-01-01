@@ -20,7 +20,7 @@ describe('rezervasyonların sonucu', () => {
   it('bekleme listesi ayrı sayılır: oturan, vazgeçen ve ortanca bekleme', () => {
     const wait = (minutes: number) => row({ queued: true, seatedAt: new Date(AT.getTime() + minutes * 60_000) });
     const r = sum([wait(5), wait(10), wait(40), row({ queued: true, status: 'CANCELLED', seatedAt: null }), row({ status: 'WAITING', seatedAt: null }), row({ status: 'WAITING', endsAt: new Date(NOW.getTime() + 60_000) })]);
-    expect(r).toMatchObject({ came: 0, cancelled: 0, queue: { seated: 3, left: 2, minutes: 10 } });
+    expect(r).toMatchObject({ came: 0, cancelled: 0, queue: { seated: 3, left: 1, unmarked: 1, minutes: 10 } });
     expect(sum(times(1)).queue).toBeNull();
   });
 
@@ -42,5 +42,28 @@ describe('rezervasyonların sonucu', () => {
     const miss = { status: 'NO_SHOW', startsAt: late, createdAt: late };
     const r = sum([...times(30, { startsAt: new Date('2027-03-04T16:30:00Z'), createdAt: new Date('2027-03-04T16:30:00Z') }), ...times(10, miss)], 240);
     expect(r.worst).toEqual(expect.arrayContaining([{ kind: 'DAY', key: '1', total: 10, noShow: 10 }, { kind: 'HOUR', key: '0', total: 10, noShow: 10 }]));
+  });
+
+  it('işaretsiz çoksa oran ve grup yazılmaz', () => {
+    const early = new Date(AT.getTime() - 9 * 86_400_000);
+    const rows = [...times(40), ...times(2, { status: 'NO_SHOW' }), ...times(6, { createdAt: early }), ...times(6, { status: 'NO_SHOW', createdAt: early })];
+    expect(sum([...rows, ...times(10, { status: 'CONFIRMED' })])).toMatchObject({ measured: true, worst: [{ key: 'LONG' }] });
+    expect(sum([...rows, ...times(12, { status: 'CONFIRMED' })])).toMatchObject({ measured: false, unmarked: 12, worst: [] });
+  });
+
+  it('düzen yokken rastlantıyla grup söylenmez', () => {
+    let seed = 11;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const noisy = Array.from({ length: 60 }, () => sum(Array.from({ length: 300 }, () => {
+      const startsAt = new Date(AT.getTime() - Math.floor(random() * 80) * 86_400_000 + Math.floor(random() * 5) * 3_600_000);
+      return row({ status: random() < 0.1 ? 'NO_SHOW' : 'SEATED', startsAt, createdAt: new Date(startsAt.getTime() - Math.floor(random() * 12) * 86_400_000), partySize: 1 + Math.floor(random() * 9), online: random() < 0.5 });
+    }))).filter((r) => r.worst.length);
+    expect(noisy.length).toBeLessThanOrEqual(9);
+  });
+
+  it('gece yarısından sonraya aynı akşam alınan rezervasyon aynı gün sayılır', () => {
+    const night = { startsAt: new Date('2027-03-01T21:30:00Z'), createdAt: new Date('2027-03-01T17:00:00Z') };
+    const other = { startsAt: AT, createdAt: new Date(AT.getTime() - 9 * 86_400_000) };
+    expect(sum([...times(40, other), ...times(12, { ...night, status: 'NO_SHOW' })], 240).worst).toContainEqual({ kind: 'LEAD', key: 'SAME', total: 12, noShow: 12 });
   });
 });

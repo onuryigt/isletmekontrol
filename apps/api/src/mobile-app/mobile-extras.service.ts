@@ -659,8 +659,8 @@ export class MobileExtrasService {
     if (!AUTO_KINDS.includes(kind)) throw new BadRequestException('Kural türü tanınmıyor.');
     return this.db.run(access, async (tx) => {
       await this.app.business(tx, access, businessId, ['LOYALTY_MANAGE']);
-      const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
-      return { ...await campaignResult(tx, { accountId: access.accountId, businessId, sends: { ruleKind: kind }, currency, now: new Date() }), sentDays: AUTO_RESULT_DAYS,
+      const { currency, timezone } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true, timezone: true } });
+      return { ...await campaignResult(tx, { accountId: access.accountId, businessId, sends: { ruleKind: kind, timezone }, currency, now: new Date() }), sentDays: AUTO_RESULT_DAYS,
         // Öteki kurallar üyenin son gelişine göre gider: bir hafta önce gelmiş ya da gelmemiş olması kuralın kendisindendir, kıyas olmaz.
         comparable: kind === 'BIRTHDAY' };
     }, { timeoutMs: 30_000 });

@@ -64,6 +64,7 @@ const dict: Dictionary = {
   'Garsona söylenenler dahil bütün satışla karşılaştırılır. Ölçü, ürünün kendi kategorisindeki olağan satıştır.': 'تُقارن بكل المبيعات، بما فيها ما يُطلب من النادل. المعيار هو المبيعات المعتادة في فئة المنتج نفسه.',
   'Gösterilip hiç alınmayanlar': 'عُرضت ولم تُقبل قط',
   'İşlemi tekrarlamadan önce vardiyayı kontrol edin.': 'تحقق من الوردية قبل تكرار العملية.',
+  'Kampanya indirimi ve ücretli seçenekler tutara girmez.': 'لا يشمل المبلغ خصومات العروض والخيارات المدفوعة.',
   'Karekodu az okutulan masalar': 'طاولات نادرًا ما يُمسح رمزها',
   'Karşılaştırmak için en az 20 paket gerekir, bu aralıkta {n} paket var. Daha geniş bir aralık seçin.': 'يلزم 20 طلبًا على الأقل للمقارنة، وفي هذه الفترة {n}. اختر فترة أطول.',
   'Kiosk: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).': 'الكشك: قُبل في {taken} من {n} طلب عُرض فيه اقتراح ({pct}%).',

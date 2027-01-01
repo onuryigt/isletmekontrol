@@ -79,6 +79,14 @@ describe('düşük puanın hesabı ve nedeni', () => {
     await send({ stars: 1 }, moved);
     expect((await last()).bill).toBeNull();
     await close('40 minutes');
+
+    // Hesabı başka masanın hesabıyla birleşen misafirin puanı da eski masaya oturanlara yazılmaz.
+    const joined = await visit();
+    await a.kit.cmd(a.t, await ticket(), { type: 'MERGE', targetTicketId: tk.id });
+    await ticket();
+    await send({ stars: 1 }, joined);
+    expect((await last()).bill).toBeNull();
+    await close('40 minutes');
   });
 
   it('düşük puanlı hesaplarda öne çıkan ürün bulunur; üçten az düşük puanda neden yazılmaz', async () => {

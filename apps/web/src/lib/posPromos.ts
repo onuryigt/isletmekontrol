@@ -202,7 +202,7 @@ export interface CouponList {
 }
 
 /** Kodların sonucu (kuruş, iade payı düşülmüş). `first`: daha önce hiç gelmemiş üye; `back`: sonraki bir gün yeniden gelen. */
-export interface CouponResult { made: number; claimed: number; used: number; sales: number; discount: number; members: number; first: number; back: number }
+export interface CouponResult { made: number; claimed: number; used: number; sales: number; discount: number; currency?: string; members: number; first: number; back: number }
 
 export interface CouponFilter {
   status?: CouponStatus;

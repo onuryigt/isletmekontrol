@@ -85,7 +85,7 @@ export function OfferResults({ data, search }: { data: NonNullable<QrReport['off
   const link = (x: { itemId: string; name: string }) => <Link key={x.itemId} className="link" to={'/panel/satis-ekrani/katalog/urun/' + x.itemId + search}><bdi>{x.name}</bdi></Link>;
   const [ignored, rows] = [data.products.filter(p => p.ignored), data.products.filter(p => !p.ignored).slice(0, OFFER_ROWS)];
   return <section className="card stack" aria-label={title}><h2>{title}</h2>
-    <small>{translate('Misafire "Yanına ister misiniz?" diye gösterilen ürünler. Sipariş vermeden ayrılanlar sayılmaz.')}</small>
+    <small>{translate('Misafire "Yanına ister misiniz?" diye gösterilen ürünler. Sipariş vermeden ayrılanlar sayılmaz.')} {translate('Kampanya indirimi ve ücretli seçenekler tutara girmez.')}</small>
     {data.channels.map(c => <p key={String(c.kiosk)}>{translate(c.kiosk ? 'Kiosk: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).' : 'QR menü: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).', { n: c.orders, taken: c.taken, pct: pct(c.taken, c.orders) })}</p>)}
     {data.revenue > 0 && <p><strong>{translate('Öneri gösterildikten sonra eklenip ödenen: {tutar}', { tutar: fmtMoney(data.revenue) })}</strong></p>}
     {rows.map(p => <div key={p.itemId} className="rule">

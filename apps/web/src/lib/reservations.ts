@@ -110,9 +110,11 @@ export interface ReservationResults {
   cancelled: number;
   /** Saati geçmiş, geldi mi gelmedi mi işaretlenmemiş. */
   unmarked: number;
+  /** false: işaretsiz çok, gelmeme oranı yanıltır; `worst` boştur. */
+  measured: boolean;
   /** Genel orandan belirgin çok gelinmeyen gruplar. */
   worst: { kind: 'LEAD' | 'SOURCE' | 'PARTY' | 'DAY' | 'HOUR'; key: string; total: number; noShow: number }[];
-  queue: { seated: number; left: number; minutes: number | null } | null;
+  queue: { seated: number; left: number; unmarked: number; minutes: number | null } | null;
   /** Satış izni yoksa null. Yalnız kişi sayısı yazılmış adisyonlar. */
   spend: { amount: number; guests: number; otherAmount: number; otherGuests: number } | null;
   calls: { id: string; name: string; partySize: number; startsAt: string; guestId: string; phone: string | null; noShows: number; visits: number }[];
