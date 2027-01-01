@@ -932,6 +932,13 @@ const sozluk: Record<string, string> = {
   "{ad}: iki aylık deneme süresi bugün bitiyor": "{ad} : la période d'essai de deux mois se termine aujourd'hui",
   "{ad}: iki aylık deneme süresinin bitmesine {gun} gün kaldı": "{ad} : il reste {gun} jours de la période d'essai de deux mois",
   "Son gün: {tarih}. Geldiği, geciktiği ve gelmediği günlere bakıp devam kararını verin.": "Dernier jour : {tarih}. Regardez les présences, les retards et les absences, puis décidez de la suite.",
+  "Gider kalemlerinin aylık bütçesi değişti": "Budgets mensuels de dépenses modifiés",
+  "Aynı kategori iki kez gönderildi.": "La même catégorie a été envoyée deux fois.",
+  "{sube}: {n} gider kaleminin bütçesi aşıldı ya da aşılacak": "{sube} : {n} budgets de dépenses dépassés ou sur le point de l’être",
+  "{sube}: {kalem} bütçesi aşıldı": "{sube} : budget {kalem} dépassé",
+  "{sube}: {kalem} bütçesi bu ay aşılabilir": "{sube} : le budget {kalem} risque d’être dépassé ce mois-ci",
+  "{kalem}: {harcanan} harcandı, aylık bütçe {butce}.": "{kalem} : {harcanan} dépensés, budget mensuel {butce}.",
+  "{kalem}: {harcanan} harcandı, ay sonunda yaklaşık {beklenen} olur; aylık bütçe {butce}.": "{kalem} : {harcanan} dépensés, environ {beklenen} en fin de mois ; budget mensuel {butce}.",
 };
 
 export default sozluk;

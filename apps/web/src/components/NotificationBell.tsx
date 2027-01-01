@@ -129,6 +129,15 @@ export function notificationTarget(
     if (variant !== 'panel') return null;
     return n.link && /^\/panel\/finans\/e-belge(\?businessId=[0-9a-f-]{36})?$/i.test(n.link) ? n.link : '/panel/finans/e-belge';
   }
+  if (n.kind === 'FINANCE_EXPENSE_BUDGET') {
+    if (variant !== 'panel') return null;
+    return n.entityId ? `/panel/finans/giderler?sube=${encodeURIComponent(n.entityId)}` : '/panel/finans/giderler';
+  }
+  // Vade ve vergi hatırlatması: sunucunun yazdığı cari kart ya da vergi takvimi açılır.
+  if (n.kind === 'FINANCE_DUE_REMINDER' || n.kind === 'FINANCE_TAX_DUE') {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/finans\/(cariler\/[0-9a-f-]{36}|vergi-takvimi)$/i.test(n.link) ? n.link : '/panel/finans/cariler';
+  }
   if (n.kind.startsWith('FINANCE_')) {
     return n.link && /^\/panel\/finans\/kasa-kapanisi(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/finans/kasa-kapanisi';
   }

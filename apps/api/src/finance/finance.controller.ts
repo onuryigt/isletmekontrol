@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { ClosingsService } from './closings.service';
+import { ExpenseBudgetsService } from './expense-budgets.service';
 import { DocumentOwner, ExpensesService, UploadedDocument } from './expenses.service';
 import { FinanceDocumentUploadInterceptor } from './finance-document-upload.interceptor';
 import { ExportFile, FinanceReportsService } from './finance-reports.service';
@@ -20,6 +21,7 @@ import {
   CreateOtherPaymentDto,
   CreatePaymentLineDto,
   CreateRecurringCostDto,
+  ExpenseBudgetQueryDto,
   ExpenseListQueryDto,
   OccurrenceQueryDto,
   OtherPaymentQueryDto,
@@ -36,6 +38,7 @@ import {
   SaveManualRevenueDto,
   SkipOccurrenceDto,
   UpdateCategoryDto,
+  SaveExpenseBudgetsDto,
   UpdateExpenseDto,
   UpdateOtherPaymentDto,
   UpdatePaymentLineDto,
@@ -65,6 +68,7 @@ export class FinanceController {
     private readonly closings: ClosingsService,
     private readonly reports: FinanceReportsService,
     private readonly audit: AuditService,
+    private readonly budgets: ExpenseBudgetsService,
   ) {}
 
   private async send(access: Access, res: Response, report: string, file: ExportFile) {
@@ -165,6 +169,17 @@ export class FinanceController {
   @Get('expenses/export')
   async exportExpenses(@CurrentAccess() access: Access, @Query() q: ExpenseListQueryDto, @Res() res: Response) {
     await this.send(access, res, 'finance-expenses', await this.expenses.export(access, q, await requestLanguage()));
+  }
+
+  @Get('expense-budgets')
+  listExpenseBudgets(@CurrentAccess() access: Access, @Query() q: ExpenseBudgetQueryDto) {
+    return this.budgets.list(access, q);
+  }
+
+  @Put('expense-budgets')
+  @RequirePermission('FINANCE_MANAGE')
+  saveExpenseBudgets(@CurrentAccess() access: Access, @Body() dto: SaveExpenseBudgetsDto) {
+    return this.budgets.save(access, dto);
   }
 
   @Post('expenses')

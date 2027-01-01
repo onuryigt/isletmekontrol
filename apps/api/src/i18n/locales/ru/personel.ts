@@ -932,6 +932,13 @@ const sozluk: Record<string, string> = {
   "{ad}: iki aylık deneme süresi bugün bitiyor": "{ad}: двухмесячный испытательный срок заканчивается сегодня",
   "{ad}: iki aylık deneme süresinin bitmesine {gun} gün kaldı": "{ad}: до конца двухмесячного испытательного срока осталось дней: {gun}",
   "Son gün: {tarih}. Geldiği, geciktiği ve gelmediği günlere bakıp devam kararını verin.": "Последний день: {tarih}. Посмотрите явки, опоздания и неявки и решите, продолжать ли работу.",
+  "Gider kalemlerinin aylık bütçesi değişti": "Изменён месячный бюджет расходов",
+  "Aynı kategori iki kez gönderildi.": "Одна и та же категория отправлена дважды.",
+  "{sube}: {n} gider kaleminin bütçesi aşıldı ya da aşılacak": "{sube}: бюджетов расходов превышено или скоро будет превышено: {n}",
+  "{sube}: {kalem} bütçesi aşıldı": "{sube}: бюджет «{kalem}» превышен",
+  "{sube}: {kalem} bütçesi bu ay aşılabilir": "{sube}: бюджет «{kalem}» может быть превышен в этом месяце",
+  "{kalem}: {harcanan} harcandı, aylık bütçe {butce}.": "{kalem}: потрачено {harcanan}, месячный бюджет {butce}.",
+  "{kalem}: {harcanan} harcandı, ay sonunda yaklaşık {beklenen} olur; aylık bütçe {butce}.": "{kalem}: потрачено {harcanan}, к концу месяца около {beklenen}; месячный бюджет {butce}.",
 };
 
 export default sozluk;

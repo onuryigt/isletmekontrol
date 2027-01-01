@@ -223,3 +223,5 @@
 20270301288900_acilis_izni_sifir 0283166f20b9db904e717343e0853c5e138193013ebaa0f5b83f19f8fbf2cdff
 # Deneme süresi bildirimi: boş gelebilen sütun ve okuyan işlev; eski sürüm görmez.
 20270301289000_deneme_suresi_bildirimi 97ad486db198ea2f904c4e8271d65844c460c32004b375609d4401589a27c55e
+# Gider kaleminin aylık bütçesi (yeni tablo); eski sürüm okumaz ve yazmaz.
+20270301289100_gider_butcesi 452bbf273d4ad7bd63e719e5c05e447a951fcc12f7c9b89eb712b3460d9ada7d
