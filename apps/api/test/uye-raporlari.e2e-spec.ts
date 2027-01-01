@@ -436,8 +436,12 @@ describe('Üye raporları ve sadakat kayıtları', () => {
     await send(came, 'BIRTHDAY', 20); await send(silent, 'BIRTHDAY', 20, 'NO_DEVICE'); await send(other, 'INACTIVE', 20); await send(fresh, 'BIRTHDAY', 1); await send(other, 'BIRTHDAY', 100);
     for (const m of [came, other, fresh]) await db.query(`UPDATE pos_tickets SET opened_at = opened_at - interval '18 days' WHERE id = $1`, [(await sell(one, [[kebab, 1]], m.code)).id]);
     const get = (kind: string, who: { token: string } = a, account: SignedUp = a, status = 200) => api(who, account).get(`/mobile-admin/auto-rules/${kind}/result`).query({ businessId: account.businessId }).expect(status);
-    expect((await get('BIRTHDAY')).body).toMatchObject({ days: 7, sentDays: 90, running: false, currency: 'TRY', reached: { members: 1, came: 1, cameBefore: 0, spend: 30_000 }, missed: { members: 1, came: 0 }, unknown: 0 });
-    expect((await get('INACTIVE')).body.reached).toMatchObject({ members: 1, came: 1 });
+    expect((await get('BIRTHDAY')).body).toMatchObject({ days: 7, sentDays: 90, comparable: true, running: false, currency: 'TRY', reached: { members: 1, came: 1, cameBefore: 0, spend: 30_000 }, missed: { members: 1, came: 0 }, unknown: 0 });
+    expect((await get('INACTIVE')).body).toMatchObject({ comparable: false, reached: { members: 1, came: 1 } });
+    // İlk mesajı ulaşmayan üyenin haftası, ulaşan mesajdan başlar.
+    await send(silent, 'BIRTHDAY', 9);
+    await db.query(`UPDATE pos_tickets SET opened_at = opened_at - interval '18 days' WHERE id = $1`, [(await sell(one, [[kebab, 1]], silent.code)).id]);
+    expect((await get('BIRTHDAY')).body).toMatchObject({ reached: { members: 2, came: 1 }, missed: { members: 0 } });
     expect((await get('WELCOME')).body.reached.members).toBe(0);
     await get('YOK', a, a, 400);
     await get('BIRTHDAY', boss, a, 403);

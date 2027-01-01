@@ -594,7 +594,7 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
         const box = await dlg.findByRole('region', { name: 'Kodların sonucu' });
         expect(box).toHaveTextContent('300 kodun 42 tanesi kullanıldı (%14).');
         expect(box).toHaveTextContent('Bu hesapların tutarı ₺12.500,00, verilen indirim ₺840,00.');
-        expect(box).toHaveTextContent('Kodu kullanan 30 üyenin 18 tanesi ilk kez geldi; 9 tanesi sonraki bir gün yeniden geldi.');
+        expect(box).toHaveTextContent('Kodu kullanan 30 üyenin 18 tanesi üye olarak ilk kez geldi; 9 tanesi sonraki bir gün yeniden geldi.');
         expect(box).toHaveTextContent('Üyesi bilinmeyen hesaplarda');
       } else expect(api.find('GET', '/pos/ops/promotions/p1/coupons/result')).toHaveLength(0);
       unmount();

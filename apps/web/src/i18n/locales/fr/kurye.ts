@@ -98,7 +98,7 @@ const dict: Dictionary = {
   'Nakit teslimini kontrol ettikten sonra onaylayın.': 'Vérifiez les espèces reçues, puis confirmez.',
   'Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.': 'Le montant en espèces ne peut pas être vérifié. Adressez-vous à un responsable pour la remise.',
   'Onay bekleme': 'Attente d’acceptation',
-  'Öneriden eklenip ödenen: {tutar}': 'Ajouté depuis les suggestions et payé : {tutar}',
+  'Öneri gösterildikten sonra eklenip ödenen: {tutar}': 'Ajouté après une suggestion et payé : {tutar}',
   'Önerilerin sonucu': 'Résultat des suggestions',
   'Öteki masaların olağan açılışıyla karşılaştırılır. Sayım başlangıcı: {tarih}.': 'Comparé aux ouvertures habituelles des autres tables. Comptage depuis le {tarih}.',
   'Öteki paketler': 'Autres colis',

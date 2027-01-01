@@ -39,7 +39,7 @@ function CouponOutcome({ promotionId, batchId, enabled }: { promotionId: string;
     <Box role="region" aria-label={translate('Kodların sonucu')} sx={{ border: `1px solid ${ds.line}`, borderRadius: 2, p: 1.5, display: 'grid', gap: 0.5 }}>
       <Typography fontWeight={700}>{translate('{made} kodun {used} tanesi kullanıldı (%{pct}).', { made: num(r.made), used: num(r.used), pct: Math.round((r.used * 100) / r.made) })}</Typography>
       <Typography variant="body2">{translate('Bu hesapların tutarı {tutar}, verilen indirim {indirim}.', { tutar: fmtMoney(r.sales), indirim: fmtMoney(r.discount) })}</Typography>
-      {r.members > 0 && <Typography variant="body2">{translate('Kodu kullanan {n} üyenin {first} tanesi ilk kez geldi; {back} tanesi sonraki bir gün yeniden geldi.', { n: num(r.members), first: num(r.first), back: num(r.back) })}</Typography>}
+      {r.members > 0 && <Typography variant="body2">{translate('Kodu kullanan {n} üyenin {first} tanesi üye olarak ilk kez geldi; {back} tanesi sonraki bir gün yeniden geldi. Üye olmadan önceki gelişler bilinmez.', { n: num(r.members), first: num(r.first), back: num(r.back) })}</Typography>}
       {r.members < r.used && <Typography sx={{ fontSize: 12.5, color: ds.ink2 }}>{translate('Üyesi bilinmeyen hesaplarda kimin geldiği sayılamaz.')}</Typography>}
     </Box>
   );

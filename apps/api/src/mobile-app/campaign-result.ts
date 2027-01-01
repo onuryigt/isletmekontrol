@@ -9,7 +9,7 @@ export const RESULT_DAYS = 7;
 export const AUTO_RESULT_DAYS = 90;
 const DAY = 86_400_000;
 
-/** Tek bildirim ya da bir otomatik kuralın gönderimleri. Kuraldan birkaç mesaj alan üyenin ilki sayılır. */
+/** Tek bildirim ya da bir otomatik kuralın gönderimleri. Kuraldan birkaç mesaj alan üyenin ulaşan ilki sayılır. */
 type Sends = { campaignId: string } | { ruleKind: string };
 
 export interface CampaignResult {
@@ -39,11 +39,12 @@ export async function campaignResult(tx: Tx, at: { accountId: string; businessId
   const span = Prisma.sql`interval '${Prisma.raw(String(RESULT_DAYS))} days'`;
   const rows = await tx.$queryRaw<Row[]>(Prisma.sql`
     WITH sent AS (
-      SELECT d.member_id, min(d.created_at) AS at, bool_or(d.status = 'SENT') AS reached, bool_or(d.opened_at IS NOT NULL) AS opened,
-        LEAST(${span}, (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') - min(d.created_at)) AS span
+      SELECT d.member_id, d.at, d.reached, d.opened, LEAST(${span}, (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') - d.at) AS span FROM (
+      -- Ulaşan ilk mesaj sayılır; hiçbiri ulaşmadıysa ilk gönderim.
+      SELECT d.member_id, COALESCE(min(d.created_at) FILTER (WHERE d.status = 'SENT'), min(d.created_at)) AS at, bool_or(d.status = 'SENT') AS reached, bool_or(d.opened_at IS NOT NULL) AS opened
       FROM mobile_push_deliveries d
       WHERE d.account_id = ${accountId}::uuid AND d.business_id = ${businessId}::uuid AND ${only} AND NOT d.pending
-      GROUP BY 1
+      GROUP BY 1) d
     ), bounds AS (SELECT min(at) AS first, max(at) AS last FROM sent), visits AS (
       SELECT ${SALE_MEMBER_ID} AS member_id, COALESCE(t.opened_at, s.opened_at, s.sold_at) AS at, s.type = 'SALE' AS visit, s.currency,
         CASE WHEN s.type = 'RETURN' THEN -(s.total - s.non_revenue_total) ELSE s.total - s.non_revenue_total END AS amount

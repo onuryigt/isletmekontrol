@@ -87,7 +87,7 @@ export function OfferResults({ data, search }: { data: NonNullable<QrReport['off
   return <section className="card stack" aria-label={title}><h2>{title}</h2>
     <small>{translate('Misafire "Yanına ister misiniz?" diye gösterilen ürünler. Sipariş vermeden ayrılanlar sayılmaz.')}</small>
     {data.channels.map(c => <p key={String(c.kiosk)}>{translate(c.kiosk ? 'Kiosk: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).' : 'QR menü: öneri gösterilen {n} siparişin {taken} tanesinde alındı (%{pct}).', { n: c.orders, taken: c.taken, pct: pct(c.taken, c.orders) })}</p>)}
-    {data.revenue > 0 && <p><strong>{translate('Öneriden eklenip ödenen: {tutar}', { tutar: fmtMoney(data.revenue) })}</strong></p>}
+    {data.revenue > 0 && <p><strong>{translate('Öneri gösterildikten sonra eklenip ödenen: {tutar}', { tutar: fmtMoney(data.revenue) })}</strong></p>}
     {rows.map(p => <div key={p.itemId} className="rule">
       <div className="row">{link(p)}</div>
       <p>{translate('{n} siparişte gösterildi, {taken} siparişte alındı (%{pct}).', { n: p.shown, taken: p.taken, pct: pct(p.taken, p.shown) })}{p.revenue > 0 && ' ' + fmtMoney(p.revenue)}</p>

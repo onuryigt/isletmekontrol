@@ -83,5 +83,5 @@ Sunucu ve ekran hazır. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen 
 ```
 
 - Yalnız onaylanan siparişler sayılır; sipariş vermeden ayrılan misafir sayılmaz. Kayıt bu sürümle başlar, eski siparişte öneri bilgisi yoktur.
-- `revenue` (kuruş) ödenmiş adisyonlarda öneriden eklenen satırların tutarıdır; iptal ve ikram sayılmaz, iade payı düşer, adisyonun bütününe yapılan indirim düşmez.
+- `revenue` (kuruş) ödenmiş adisyonlarda öneri gösterildikten sonra eklenen satırların tutarıdır (menüden eklenen de alınmış sayılır); iptal ve ikram sayılmaz, iade edilen adet düşer, masa birleşince satır yeni adisyonundan okunur, adisyonun bütününe yapılan indirim düşmez.
 - `ignored`: en az 20 siparişte gösterilip hiç alınmadı. `beside`: ürünün şu an yanında önerildiği ürünler (en çok 3); öneri onların sayfasından değiştirilir.

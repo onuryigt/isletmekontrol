@@ -44,6 +44,13 @@ describe('düşük puanın hesabı ve nedeni', () => {
     expect((await last()).bill).toEqual({ number: tk.number, products: ['Pide'], wait: 10 });
     await send({ stars: 4 });
     expect((await last()).bill).toMatchObject({ number: tk.number });
+    // Kapanan hesaptan sonra menüyü yeni okutan, masaya yeni oturmuş olabilir.
+    await send({ stars: 4 }, await visit());
+    expect((await last()).bill).toBeNull();
+    // Mutfak "hazır"a ödemeden sonra basarsa süre yazılmaz.
+    await db.query("UPDATE pos_kitchen_items SET ready_at = now() + interval '3 hours' WHERE ticket_id = $1", [tk.id]);
+    await send({ stars: 4 });
+    expect((await last()).bill).toMatchObject({ number: tk.number, wait: null });
     await db.query("UPDATE pos_tickets SET opened_at = opened_at - interval '2 hours', closed_at = now() - interval '40 minutes' WHERE id = $1", [tk.id]);
     await send({ stars: 4 });
     expect((await last()).bill).toBeNull();
@@ -78,13 +85,14 @@ describe('düşük puanın hesabı ve nedeni', () => {
     await db.query('DELETE FROM pos_qr_feedback WHERE account_id = $1', [a.accountId]);
     const aside = async () => {
       await db.query("UPDATE pos_tickets SET opened_at = opened_at - interval '1 hour', closed_at = closed_at - interval '1 hour' WHERE table_id = $1", [tableId]);
+      await db.query("UPDATE pos_kitchen_items SET sent_at = sent_at - interval '1 hour', ready_at = ready_at - interval '1 hour' WHERE ticket_id IN (SELECT id FROM pos_tickets WHERE table_id = $1)", [tableId]);
       await db.query("UPDATE pos_qr_feedback SET created_at = created_at - interval '1 hour' WHERE account_id = $1", [a.accountId]);
     };
     const round = async (stars: number, id: string) => { await aside(); await meal(stars, id, stars < 3 ? 35 : 12); };
     for (const s of [1, 2, 5, 4]) await round(s, a.item);
     for (let i = 0; i < 6; i++) await round(5, pide);
     expect((await report()).lowScores).toBeNull();
-    await round(1, a.item);
-    expect((await report()).lowScores).toMatchObject({ bills: 11, low: 3, products: [{ itemId: a.item, name: 'Örnek ürün', bills: 5, low: 3 }], wait: { low: 35, others: 12 } });
+    for (const s of [1, 2]) await round(s, a.item);
+    expect((await report()).lowScores).toMatchObject({ bills: 12, low: 4, products: [{ itemId: a.item, name: 'Örnek ürün', bills: 6, low: 4 }], wait: { low: 35, others: 12 } });
   });
 });

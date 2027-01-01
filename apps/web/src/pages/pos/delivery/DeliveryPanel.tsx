@@ -290,7 +290,7 @@ export function Reports({ api, convert, download, search = '' }: {
       <div className="card">{translate('Tavsiye oranı')}<p className="amount">{t.recommendBp == null ? '—' : fmtPct(t.recommendBp / 100, 2)}</p><small>🙂 {t.moods.GOOD} · 😐 {t.moods.OK} · 🙁 {t.moods.BAD}</small></div>
       <div className="card">{translate('Şikâyete dönen')}<p className="amount">{t.complaints}</p><div className="row"><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyetlere git')}</Link></div></div>
     </div>}
-    {ready && r && shown && <div className="grid">
+    {ready && r && shown && <div className="grid wide">
       <section className="card stack"><div className="row spread"><h2>{translate('Misafir görüşleri')}</h2>
         {!!r.feedback?.length && <button type="button" onClick={() => saveBlob(new Blob([feedbackCsv(list, r.timezone)], { type: 'text/csv;charset=utf-8' }), `qr_gorusler_${range?.from ?? ''}_${range?.to ?? ''}.csv`)}>{translate('CSV indir')}</button>}</div>
         {!!r.feedback?.length && <div className="row" role="group" aria-label={translate('Görüş süzgeci')}>

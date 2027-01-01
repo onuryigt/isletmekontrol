@@ -22,7 +22,7 @@ export async function orderOffers(tx: Tx, businessId: string, sent: { shown?: st
 export interface OfferReport {
   /** Öneri gösterilen ve en az bir öneri alınan sipariş; masa ve kiosk ayrı. */
   channels: { kiosk: boolean; orders: number; taken: number }[];
-  /** Öneriden eklenen ödenmiş ürünlerin tutarı; iade payı düşülür. */
+  /** Öneriden eklenen ödenmiş ürünlerin tutarı; iade edilen adet düşülür. */
   revenue: number;
   /** `ignored`: yeterince gösterilip hiç alınmadı; `beside`: şu an hangi ürünlerin yanında öneriliyor (en çok 3). */
   products: { itemId: string; name: string; shown: number; taken: number; revenue: number; ignored: boolean; beside: { itemId: string; name: string }[] }[];
@@ -39,9 +39,14 @@ export async function offerReport(tx: Tx, s: { accountId: string; businessId: st
       SELECT o.id, count(*)::int AS shown, (count(*) FILTER (WHERE o.id = ANY(r.offers_taken)))::int AS taken
       FROM pos_qr_requests r CROSS JOIN LATERAL unnest(r.offers_shown) AS o(id) WHERE ${at} GROUP BY 1
     ), sold AS (
-      SELECT l.menu_item_id AS id, sum(round(l.total * GREATEST(0, 1 - COALESCE(t.refunded_total::numeric / NULLIF(t.total, 0), 0)))) AS revenue
-      FROM pos_qr_requests r JOIN pos_tickets t ON t.id = r.ticket_id AND t.status = 'PAID'
-      JOIN pos_ticket_lines l ON l.ticket_id = t.id AND l.id = ANY(r.line_ids) AND l.menu_item_id = ANY(r.offers_taken) AND l.removed_at IS NULL AND NOT l.treat
+      -- Satır kendi adisyonundan okunur: masa birleşince sipariş eski adisyonda, satır yenisindedir. İade satırın kendi adediyle düşer.
+      SELECT l.menu_item_id AS id, sum(round(l.total * GREATEST(0, 1 - COALESCE(back.quantity, 0) / NULLIF(l.quantity, 0)))) AS revenue
+      FROM pos_qr_requests r CROSS JOIN LATERAL unnest(r.line_ids) AS own(id)
+      JOIN pos_ticket_lines l ON l.id = own.id AND l.menu_item_id = ANY(r.offers_taken) AND l.removed_at IS NULL AND NOT l.treat
+      JOIN pos_tickets t ON t.id = l.ticket_id AND t.status = 'PAID'
+      LEFT JOIN LATERAL (
+        SELECT sum((x->>'quantity')::numeric) AS quantity FROM pos_refunds f CROSS JOIN LATERAL jsonb_array_elements(f.lines) x
+        WHERE f.ticket_id = t.id AND t.refunded_total > 0 AND x->>'lineId' = l.id::text) back ON true
       WHERE ${at} GROUP BY 1
     )
     SELECT seen.id, i.name, seen.shown, seen.taken, COALESCE(sold.revenue, 0)::float8 AS revenue

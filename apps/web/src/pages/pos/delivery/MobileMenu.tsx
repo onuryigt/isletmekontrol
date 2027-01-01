@@ -388,8 +388,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
   const tip = payTips?.options.find(o => o.value === tipChoice)?.amount ?? 0;
   const [receipts, setReceipts] = useState<(Receipt & { lines: Line[] })[]>([]);
   const requestId = useRef('');
-  /** Bu siparişe kadar gösterilen ve dokunulan öneriler; hesap gelmeden bir an görünen liste sayılmaz. */
-  const offers = useRef({ shown: new Set<string>(), taken: new Set<string>() });
+  /** Bu siparişe kadar gösterilen öneriler; hesap gelmeden bir an görünen liste, dokunulmadıysa sayılmaz. */
+  const offers = useRef(new Set<string>());
   // Konum izni eski masa kapandıktan sonra da sonuçlanabilir. Aynı masada yenilenen ticketToken bağlamı değiştirmez.
   const menuRevision = useRef(0);
   useLayoutEffect(() => () => { menuRevision.current++; }, [api, session, m.table]);
@@ -520,8 +520,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
           ...(guestName.trim() ? { guestName: guestName.trim() } : {}), ...(askPlace && place ? { place } : {}), ...(callNumber && number ? { callNumber: number } : {}),
           ...(member ? { member: true } : {}), ...(points ? { loyaltyAmount: points.amount } : {}), ...(points?.rewards ? { loyaltyLine: spend.line ?? points.rewards[0].line } : {}), ...(!line && tip ? { tip } : {}),
-          ...(m.offerStats && !line && offers.current.shown.size ? { offers: { shown: [...offers.current.shown].slice(0, 100), taken: [...offers.current.taken].filter(id => cart.some(l => l.menuItemId === id)) } } : {}) });
-        offers.current = { shown: new Set(), taken: new Set() };
+          ...(m.offerStats && !line && offers.current.size ? { offers: { shown: [...offers.current].slice(0, 100), taken: [...offers.current].slice(0, 100).filter(id => cart.some(l => l.menuItemId === id)) } } : {}) });
+        offers.current = new Set();
         setTipChoice(undefined);
         const lines = line ? [line] : cart;
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, lines, currency: result.currency ?? m.currency, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
@@ -664,8 +664,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, initi
         {orderable && price?.earn && !spend.on && <p role="status">{earnText(price.earn, lang, m.currency)}</p>}
         {orderable && price?.nextOffer && <p role="status" className="tag">{say(lang, price.nextOffer.gain ? '{x} daha ekleyin, en az {y} indirim kazanın' : '{x} daha ekleyin, indirim başlasın', { x: fmtMoney(price.nextOffer.missing, m.currency), y: fmtMoney(price.nextOffer.gain ?? 0, m.currency) })}</p>}
         {orderable && cart.length < 40 && <Offers currency={m.currency} ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={allergy.offered} lang={lang} busy={busy}
-          onShown={ids => { if (price || quoteError) ids.forEach(id => offers.current.shown.add(id)); }}
-          onPick={i => { offers.current.taken.add(i.id); if (oneTouch(i)) change([...cart, { menuItemId: i.id, quantity: 1 }]); else openItem(i); }} />}
+          onShown={ids => { if (price || quoteError) ids.forEach(id => offers.current.add(id)); }}
+          onPick={i => { offers.current.add(i.id); if (oneTouch(i)) change([...cart, { menuItemId: i.id, quantity: 1 }]); else openItem(i); }} />}
         {!!payTips?.options.length && price?.total != null && <fieldset className="tips">
           <legend>{say(lang, 'Bahşiş eklemek ister misiniz?')}</legend>
           <div className="row">

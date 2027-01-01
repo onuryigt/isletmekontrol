@@ -150,7 +150,7 @@ it('önerinin sonucu: kanal, ödenen tutar, ürün payı ve hiç alınmayan; esk
   const box = await screen.findByRole('region', { name: 'Önerilerin sonucu' });
   expect(box).toHaveTextContent('QR menü: öneri gösterilen 200 siparişin 46 tanesinde alındı (%23).');
   expect(box).toHaveTextContent('Kiosk: öneri gösterilen 40 siparişin 10 tanesinde alındı (%25).');
-  expect(box).toHaveTextContent('Öneriden eklenip ödenen: ₺3.450,00');
+  expect(box).toHaveTextContent('Öneri gösterildikten sonra eklenip ödenen: ₺3.450,00');
   expect(box).toHaveTextContent('180 siparişte gösterildi, 45 siparişte alındı (%25). ₺3.000,00');
   expect(box).toHaveTextContent('Ayran · 60 siparişte gösterildi.');
   expect(screen.getByRole('link', { name: 'Burger' })).toHaveAttribute('href', '/panel/satis-ekrani/katalog/urun/u3?isletme=b1');

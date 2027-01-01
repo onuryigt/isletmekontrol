@@ -206,6 +206,17 @@ describe('QR ve kioskta öneri, kiosk ayarları', () => {
     expect(await report()).toEqual({ channels: [{ kiosk: true, orders: 2, taken: 1 }], revenue: 0, products: [row(id.cola, 'Kola', 2, 1, 0), row(id.ayran, 'Ayran', 1, 0, 0)] });
     await db.query("UPDATE pos_tickets SET status = 'PAID' WHERE id = (SELECT ticket_id FROM pos_qr_requests WHERE id = $1)", [one.body.id]);
     expect(await report()).toMatchObject({ revenue: 1000, products: [{ name: 'Kola', revenue: 1000 }, { revenue: 0 }] });
+    // Başka ürünün iadesi öneriyi düşürmez, kendi iadesi düşürür.
+    const sold = (await db.query('SELECT l.id, l.menu_item_id AS item, t.id AS ticket FROM pos_ticket_lines l JOIN pos_tickets t ON t.id = l.ticket_id JOIN pos_qr_requests r ON r.ticket_id = t.id WHERE r.id = $1', [one.body.id])).rows as { id: string; item: string; ticket: string }[];
+    const refund = async (itemId: string, seq: number) => {
+      const l = sold.find(x => x.item === itemId)!;
+      await db.query(`INSERT INTO pos_refunds (id, account_id, business_id, branch_id, ticket_id, seq, kind, lines, amount, payments, reason, by_name) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'PARTIAL', $6, 1000, '[]', 'Deneme', 'Kasa')`, [a.accountId, a.businessId, a.branchId, l.ticket, seq, JSON.stringify([{ lineId: l.id, quantity: 1, amount: 1000 }])]);
+      await db.query('UPDATE pos_tickets SET refunded_total = refunded_total + 1000 WHERE id = $1', [l.ticket]);
+    };
+    await refund(id.burger, 1);
+    expect((await report()).revenue).toBe(1000);
+    await refund(id.cola, 2);
+    expect((await report()).revenue).toBe(0);
     expect(await report('?items=' + id.cola)).toBeNull();
     // Yirmi siparişte gösterilip hiç alınmayan öneri işaretlenir.
     await db.query(`INSERT INTO pos_qr_requests (id, account_id, branch_id, ticket_id, request_id, item_id, selection, session_hash, status, kiosk, offers_shown)

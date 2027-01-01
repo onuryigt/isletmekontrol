@@ -1132,7 +1132,7 @@ const dict: Dictionary = {
   'Kod bekliyor': 'بانتظار الرمز',
   'Kod bir kez kullanılır. Bu pencereyi kapatınca kod bir daha gösterilmez; gerekirse terminal satırından yeni kod alırsınız.': 'يُستخدم الرمز مرة واحدة. عند إغلاق هذه النافذة لن يُعرض الرمز مرة أخرى؛ وعند الحاجة احصل على رمز جديد من سطر الجهاز الطرفي.',
   'Kodların sonucu': 'نتيجة الرموز',
-  'Kodu kullanan {n} üyenin {first} tanesi ilk kez geldi; {back} tanesi sonraki bir gün yeniden geldi.': 'من بين {n} عضو استخدموا رمزًا، جاء {first} لأول مرة وعاد {back} في يوم لاحق.',
+  'Kodu kullanan {n} üyenin {first} tanesi üye olarak ilk kez geldi; {back} tanesi sonraki bir gün yeniden geldi. Üye olmadan önceki gelişler bilinmez.': 'من بين {n} عضو استخدموا رمزًا، جاء {first} لأول مرة بصفتهم أعضاء وعاد {back} في يوم لاحق. الزيارات قبل العضوية غير معروفة.',
   'Kodun süresi doldu. Yeni kod alın.': 'انتهت صلاحية الرمز. احصل على رمز جديد.',
   'Kontrol ediliyor': 'جارٍ التحقق',
   'Kontrol raporunu indir': 'تنزيل تقرير الفحص',

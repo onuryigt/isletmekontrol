@@ -1132,7 +1132,7 @@ const dict: Dictionary = {
   'Kod bekliyor': 'Code en attente',
   'Kod bir kez kullanılır. Bu pencereyi kapatınca kod bir daha gösterilmez; gerekirse terminal satırından yeni kod alırsınız.': 'Le code est à usage unique. Une fois cette fenêtre fermée, il ne sera plus affiché ; si besoin, obtenez un nouveau code depuis la ligne du terminal.',
   'Kodların sonucu': 'Résultat des codes',
-  'Kodu kullanan {n} üyenin {first} tanesi ilk kez geldi; {back} tanesi sonraki bir gün yeniden geldi.': 'Sur {n} membres ayant utilisé un code, {first} venaient pour la première fois ; {back} sont revenus un autre jour.',
+  'Kodu kullanan {n} üyenin {first} tanesi üye olarak ilk kez geldi; {back} tanesi sonraki bir gün yeniden geldi. Üye olmadan önceki gelişler bilinmez.': 'Sur {n} membres ayant utilisé un code, {first} venaient pour la première fois en tant que membres ; {back} sont revenus un autre jour. Les visites avant l’adhésion ne sont pas connues.',
   'Kodun süresi doldu. Yeni kod alın.': 'Le code a expiré. Obtenez un nouveau code.',
   'Kontrol ediliyor': 'Vérification en cours',
   'Kontrol raporunu indir': 'Télécharger le rapport de contrôle',

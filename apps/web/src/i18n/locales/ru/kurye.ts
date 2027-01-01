@@ -98,7 +98,7 @@ const dict: Dictionary = {
   'Nakit teslimini kontrol ettikten sonra onaylayın.': 'Проверьте полученные наличные и подтвердите.',
   'Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.': 'Не удаётся проверить сумму наличных. Обратитесь к ответственному сотруднику для передачи.',
   'Onay bekleme': 'Ожидание принятия',
-  'Öneriden eklenip ödenen: {tutar}': 'Добавлено по предложению и оплачено: {tutar}',
+  'Öneri gösterildikten sonra eklenip ödenen: {tutar}': 'Добавлено после показа предложения и оплачено: {tutar}',
   'Önerilerin sonucu': 'Результат предложений',
   'Öteki masaların olağan açılışıyla karşılaştırılır. Sayım başlangıcı: {tarih}.': 'Сравнение с обычным числом открытий за другими столами. Учёт с {tarih}.',
   'Öteki paketler': 'Остальные заказы',
