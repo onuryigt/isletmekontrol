@@ -14,7 +14,7 @@ interface Advice {
 const num = (n: number) => n.toLocaleString(currentLocale());
 
 /** Kurye kaç paketle çıkınca paketler yolda uzun kalıyor; istenince okunur. Sayıyı yalnız alana yazar, kaydetmez. */
-export function CourierLimitAdvice({ api, onUse }: { api: Client; onUse: (limit: number) => void }) {
+export function CourierLimitAdvice({ api, saved, onUse }: { api: Client; /** Kayıtlı sınır; 0: yok. */ saved: number; onUse: (limit: number) => void }) {
   const [open, setOpen] = useState(false);
   const [used, setUsed] = useState<number>();
   const { data: r, error, refresh } = useRead<Advice>(api, open ? '/courier-deliveries/limit' : null);
@@ -25,7 +25,7 @@ export function CourierLimitAdvice({ api, onUse }: { api: Client; onUse: (limit:
     {!r && !error && <p role="status">{t('Yükleniyor…')}</p>}
     {r && !r.tours && <p>{t('Son {n} günde süresi ölçülebilen kurye turu yok.', { n: r.days })}</p>}
     {r && r.tours > 0 && <>
-      {a ? <>
+      {a && saved > 0 && saved <= a.limit ? <p>{t('Kayıtlı sınırınız ({n}) kayıtlarınıza uyuyor: daha çok paketle çıkılan turlarda paketler yolda uzun kalıyor.', { n: num(saved) })}</p> : a ? <>
         <p><strong>{t('Kurye başına en çok {n} paket deneyin.', { n: num(a.limit) })}</strong> {t('{n} ve daha çok paketle çıkılan {tours} turun {long} tanesinde paketler yolda uzun kaldı; daha az paketle çıkılan {other} turda bu sayı {otherLong}.', { n: num(a.limit + 1), tours: num(a.tours), long: num(a.long), other: num(a.otherTours), otherLong: num(a.otherLong) })}</p>
         <div><button type="button" onClick={() => { onUse(a.limit); setUsed(a.limit); }}>{t('Sınıra {n} yaz', { n: num(a.limit) })}</button></div>
         {used !== undefined && <p role="status">{t('Sınır alana yazıldı. Geçerli olması için şube kurallarını kaydedin.')}</p>}
@@ -35,7 +35,7 @@ export function CourierLimitAdvice({ api, onUse }: { api: Client; onUse: (limit:
         <thead><tr>{[t('Turdaki paket'), t('Kurye turu'), t('Yolda geçen süre'), t('Uzun süren tur')].map((h) => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>{r.sizes.map((x) => <tr key={x.size}><td>{x.size === 5 ? t('5 ve üstü') : num(x.size)}</td><td>{num(x.tours)}</td><td>{t('{n} dk', { n: x.minutes })}</td><td>{num(x.long)}</td></tr>)}</tbody>
       </table></div>
-      <small>{t('Son {n} gün. On dakika içinde birlikte yola çıkan paketler bir turdur. Paketlerinin en az yarısı {long} dakikadan uzun yolda kalan tur uzun sayılır (az paketli turda olağan süre {usual} dk).', { n: r.days, long: r.long!, usual: r.usual! })}
+      <small>{t('Son {n} gün. On dakika içinde birlikte yola çıkan paketler bir turdur. Paketleri yolda ortalama {long} dakikadan uzun kalan tur uzun sayılır (az paketli turda olağan süre {usual} dk). Kalabalık turlar aynı saatte çıkan az paketli turlarla da karşılaştırılır.', { n: r.days, long: r.long!, usual: r.usual! })}
         {r.skipped > 0 && ' ' + t('Teslimi toplu işaretlenen {n} tur sayılmadı.', { n: num(r.skipped) })}</small>
     </>}
   </section>;

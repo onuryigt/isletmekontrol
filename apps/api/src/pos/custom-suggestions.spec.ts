@@ -13,4 +13,14 @@ describe('elle yazılıp sık satılan ürünler', () => {
     expect(customSuggestions(sold, [item])).toEqual([]);
     expect(customSuggestions([...sold, ...[4, 5, 6].map((d) => row('Limonata', d))], [item])).toMatchObject([{ sales: 6, days: 3, itemId: 'x' }]);
   });
+
+  it('her seferinde başka yazılan fiyatta çoğunluk söylenmez', () => {
+    expect(customSuggestions([row('Eski borç', 1, { price: 4_500 }), row('Eski borç', 2, { price: 90_000 }), row('Eski borç', 3, { price: 20_000 })], [])).toMatchObject([{ price: null, minPrice: 4_500, maxPrice: 90_000 }]);
+  });
+
+  it('adı düzeltilerek eklenen ürün öneriyi düşürür; eskiden beri menüde olan benzer ürün düşürmez', () => {
+    const sold = [1, 2, 3].map((d) => row('ev limonatasi', d));
+    for (const name of ['Ev Limonatası', 'Limonatasi']) expect(customSuggestions(sold, [{ id: 'x', name, createdDay: '2027-03-03' }])).toEqual([]);
+    expect(customSuggestions(sold, [{ id: 'x', name: 'Ev limonata', createdDay: '2026-01-01' }, { id: 'y', name: 'Çay', createdDay: '2027-03-03' }])).toHaveLength(1);
+  });
 });

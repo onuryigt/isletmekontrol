@@ -24,7 +24,7 @@ it('ürün penceresi ad, fiyat ve KDV dolu açılır; sonraki boş ürün pencer
   const user = userEvent.setup();
   open([sale('Ev limonatası'), sale('Pasta', { minPrice: 7_000, maxPrice: 9_000 }), sale('Çay', { itemId: 'i1' }), sale('Su')]);
   expect(await screen.findByRole('heading', { name: 'Kasada elle yazılan ürünler' })).toBeVisible();
-  expect(screen.getByText(/arada/)).toHaveTextContent('en çok ₺75,00, arada ₺70,00 ile ₺90,00');
+  expect(screen.getByText(/çoğunlukla/)).toHaveTextContent('çoğunlukla ₺75,00 (₺70,00–₺90,00)');
   expect(screen.queryByText('Su')).toBeNull();
   await user.click(screen.getByRole('button', { name: '1 ürün daha' }));
   expect(screen.getByText('Su')).toBeVisible();

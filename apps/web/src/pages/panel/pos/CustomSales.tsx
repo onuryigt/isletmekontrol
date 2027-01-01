@@ -23,7 +23,7 @@ export function CustomSales({ businessId, onAdd, onOpen }: { businessId: string;
             <Typography variant="body2">
               <strong dir="auto">{x.name}</strong>
               {' · '}{t('{days} günde {sales} satış', { days: fmtNumber(x.days), sales: fmtNumber(x.sales) })}
-              {' · '}{x.minPrice === x.maxPrice ? fmtMoney(x.price) : t('en çok {price}, arada {min} ile {max}', { price: fmtMoney(x.price), min: fmtMoney(x.minPrice), max: fmtMoney(x.maxPrice) })}
+              {' · '}{x.minPrice === x.maxPrice ? fmtMoney(x.minPrice) : x.price === null ? t('fiyatı değişiyor ({min}–{max})', { min: fmtMoney(x.minPrice), max: fmtMoney(x.maxPrice) }) : t('çoğunlukla {price} ({min}–{max})', { price: fmtMoney(x.price), min: fmtMoney(x.minPrice), max: fmtMoney(x.maxPrice) })}
               {x.itemId && <><br />{t('Bu ürün menüde var, yine de elle yazılıyor. Kasada görünüp görünmediğine bakın.')}</>}
             </Typography>
             {x.itemId

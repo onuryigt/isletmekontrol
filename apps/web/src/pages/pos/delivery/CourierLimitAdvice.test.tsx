@@ -36,3 +36,13 @@ it('yeterli fark yoksa sınır önerilmez; eski sunucuda düğme yoktur', async 
   render(<BranchSettings p={panel({ courierLimitAdvice: undefined })} save={vi.fn()} api={{ get: vi.fn(), post: vi.fn() } as never} />);
   expect(screen.queryByRole('button', { name: 'Kuryeye kaç paket verelim?' })).toBeNull();
 });
+
+it('kayıtlı sınır öneriye uyuyorsa bunu yazar, yeniden önermez', async () => {
+  const p = panel();
+  p.branch.courierLimit = 3;
+  render(<BranchSettings p={p} save={vi.fn()} api={{ get: vi.fn(async () => ADVICE), post: vi.fn() } as never} />);
+  fireEvent.click(ask());
+  expect(await screen.findByText(/Kayıtlı sınırınız \(3\) kayıtlarınıza uyuyor/)).toBeVisible();
+  expect(screen.queryByText(/yeterli kayıt yok|şube kurallarını kaydedin/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Sınıra/ })).toBeNull();
+});

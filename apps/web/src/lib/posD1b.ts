@@ -103,7 +103,7 @@ export interface MenuSales {
 }
 
 /** Kasada adı elle yazılıp sık satılan ürün. `itemId`: menüde bu adla ürün var. */
-export interface CustomSale { name: string; sales: number; days: number; lastDay: string; price: number; minPrice: number; maxPrice: number; taxRateBp: number | null; itemId: string | null }
+export interface CustomSale { name: string; sales: number; days: number; lastDay: string; /** Her seferinde değişiyorsa boş. */ price: number | null; minPrice: number; maxPrice: number; taxRateBp: number | null; itemId: string | null }
 
 export interface PriceBatch {
   id: string;

@@ -77,9 +77,9 @@ describe('paketler nerede bekliyor', () => {
     const r = await read();
     expect(r).toMatchObject({ tours: 25, advice: { limit: 2, tours: 12, otherTours: 13, otherLong: 0 } });
     expect(r.sizes.find((x: { size: number }) => x.size === 3)).toMatchObject({ tours: 12, minutes: 50 });
-    // Sınır zaten o kadarsa öneri yoktur.
+    // Sınır zaten o kadarsa da sonuç döner; ekran uyduğunu yazar.
     await b.save('/settings', { ...defaults.branch, assign: true, couriers: [b.membershipId], requireMinutes: false, courierLimit: 2 });
-    expect(await read()).toMatchObject({ limit: 2, advice: null });
+    expect(await read()).toMatchObject({ limit: 2, advice: { limit: 2 } });
     await a.api.get(b.panel + '/courier-deliveries/limit').expect(404);
   });
 });

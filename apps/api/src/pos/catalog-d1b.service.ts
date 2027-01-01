@@ -343,7 +343,7 @@ export class PosCatalogD1bService {
       const rows = await tx.$queryRaw<(Omit<CustomDay, 'day'> & { day: Date })[]>(Prisma.sql`
         SELECT i.product_key AS key, max(i.name) AS name, ${day} AS day, i.unit_price AS price, i.tax_rate_bp AS "taxRateBp", count(DISTINCT s.id)::int AS sales
         FROM sale_items i JOIN sales s ON s.id = i.sale_id
-        WHERE ${scope} AND s.type <> 'RETURN' AND i.unit_price > 0 AND i.product_key LIKE ${CUSTOM_KEY_LIKE}
+        WHERE ${scope} AND s.type <> 'RETURN' AND i.unit_price > 0 AND NOT i.treat AND i.product_key LIKE ${CUSTOM_KEY_LIKE}
         GROUP BY i.product_key, 3, i.unit_price, i.tax_rate_bp`);
       if (!rows.length) return { days, items: [] };
       const { timezone } = await this.business(tx, businessId);

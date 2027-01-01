@@ -23,6 +23,6 @@ Sunucu hazır, ekran yapılmadı. Varsayılan kapalıdır.
 
 `GET /pos/menu/custom-sales?businessId=` (`POS_MANAGE`; `GET /pos/menu` yanıtında `customSales: true` varsa çağrılır): `{ days: 60, items: [{ name, sales, days, lastDay, price, minPrice, maxPrice, taxRateBp, itemId }] }`, en çok 10 ürün.
 
-- Kişinin görebildiği şubelerin tamamlanmış satışları sayılır; iade ve ücretsiz satır sayılmaz. En az 5 satış ve 3 ayrı gün gerekir. Adlar büyük küçük harf ve boşluk farkı gözetmeden birleşir; yazım farkı birleşmez.
-- `price` ve `taxRateBp` en çok yazılandır. Ekran bunları yeni ürün penceresine hazır yazar, kişi kaydetmeden ürün açılmaz.
-- Menüde aynı adla ürün varsa yalnız ürünün açıldığı günden sonraki elle satışlar sayılır ve `itemId` gelir: eklenen ürünün önerisi düşer, kasiyer yine elle yazıyorsa uyarı olarak döner.
+- Kişinin görebildiği şubelerin tamamlanmış satışları sayılır; iade, ikram ve ücretsiz satır sayılmaz. En az 5 satış ve 3 ayrı gün gerekir. Adlar büyük küçük harf ve boşluk farkı gözetmeden birleşir; yazım farkı birleşmez.
+- `price` satışların yarısından çoğunda yazılan fiyattır, böyle bir fiyat yoksa `null`. `taxRateBp` en çok yazılandır. Ekran bunları yeni ürün penceresine hazır yazar, kişi kaydetmeden ürün açılmaz.
+- Menüde aynı adla ürün varsa yalnız ürünün açıldığı günden sonraki elle satışlar sayılır ve `itemId` gelir: eklenen ürünün önerisi düşer, kasiyer yine elle yazıyorsa uyarı olarak döner. Bu sürede birkaç harfi ya da sözcüğü değiştirilerek eklenen ürün de önceki satışların önerisini düşürür.

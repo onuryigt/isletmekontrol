@@ -77,7 +77,7 @@ export function BranchSettings({ p, save, api }: SettingsProps & { api?: Client 
       </label>}
       {p.acceptsZones && assign && <label>{translate('Kurye başına en çok paket (0: sınır yok)')}<input ref={limit} name="limit" type="number" required min={0} max={100} defaultValue={b.courierLimit ?? 0} /></label>}
     </div>
-    {api && p.acceptsZones && p.courierLimitAdvice && assign && <CourierLimitAdvice api={api} onUse={n => { if (limit.current) limit.current.value = String(n); }} />}
+    {api && p.acceptsZones && p.courierLimitAdvice && assign && <CourierLimitAdvice api={api} saved={b.courierLimit ?? 0} onUse={n => { if (limit.current) limit.current.value = String(n); }} />}
     {error && <p role="alert">{error}</p>}
     <button className="go">{translate('Şube kurallarını kaydet')}</button>
   </form>;

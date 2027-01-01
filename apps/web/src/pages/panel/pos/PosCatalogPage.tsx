@@ -74,7 +74,7 @@ import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
 import { REPORTS_PATH } from '../../../lib/salesReports';
 import { ApiError } from '../../../api/client';
-import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader, useSteadyClose } from '../../../components/common';
 import { ArchiveToggle } from '../../../components/table/ArchiveToggle';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { kurusOf, tlInput } from '../../../lib/finance';
@@ -1647,7 +1647,7 @@ export function ItemDialog({
   const [categoryId, setCategoryId] = useState(item ? (item.menuCategoryId ?? '') : (defaultCategory ?? ''));
   const [code, setCode] = useState(item?.code ?? '');
   const [barcode, setBarcode] = useState(item?.barcode ?? '');
-  const [price, setPrice] = useState(item || prefill ? tlInput((item ?? prefill)!.price) : '');
+  const [price, setPrice] = useState(item ? tlInput(item.price) : typeof prefill?.price === 'number' ? tlInput(prefill.price) : '');
   const settings = useCatalogSettings(menu, item);
   const [taxId, setTaxId] = useState(item?.fiscalTaxGroupId ?? '');
   const { data: access } = useAccess();
@@ -1882,6 +1882,8 @@ export function ItemDialog({
   const deliveryChanges = Object.entries(deliveryDraft).filter(([id, raw]) => raw.trim() !== tlInput(deliveryOf(id))).length;
   const changes = priceDrafted ? 0 : values.filter((v, i) => v !== opened[i]).length + deliveryChanges + Object.keys(settings.changes).length;
   const close = () => (changes && !save.isPending ? setConfirmClose(true) : onClose());
+  // "Menüye ekle"ye çift dokunmanın ikinci dokunuşu pencerenin dışına gelir.
+  const steadyClose = useSteadyClose(true, close);
   if (savedProduct) return <StockLinkDialog item={savedProduct} businessId={businessId} onClose={onClose} />;
   const droppedLinks =
     item && kind !== item.kind
@@ -1895,7 +1897,7 @@ export function ItemDialog({
       : null;
 
   return (
-    <Dialog open onClose={close} maxWidth="sm" fullWidth aria-labelledby="pos-item-title">
+    <Dialog open onClose={steadyClose} maxWidth="sm" fullWidth aria-labelledby="pos-item-title">
       <form
         ref={formRef}
         onSubmit={submit}

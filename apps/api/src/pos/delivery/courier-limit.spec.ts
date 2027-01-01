@@ -22,6 +22,16 @@ describe('kurye paket sınırı önerisi', () => {
     expect(limitAdvice([...many(30, 12), ...many(6, 30, 40, 50)]).advice).toBeNull();
   });
 
+  it('kalabalık turda tek paketin gecikmesi turu uzun yapmaz', () => {
+    expect(limitAdvice([...many(30, 12), ...many(30, 12, 24)])).toMatchObject({ sizes: [{ long: 0 }, { long: 0 }], advice: null });
+  });
+
+  it('yol yoğun saatte herkese uzunsa paket sayısı suçlanmaz; aynı saatte de uzuyorsa önerilir', () => {
+    const later = (h: number, trips: CourierTrip[]) => trips.map((x) => ({ ...x, left: new Date(+x.left + h * 60 * MIN), done: new Date(+x.done! + h * 60 * MIN) }));
+    expect(limitAdvice([...many(30, 12), ...later(2, [...many(6, 30), ...many(20, 28, 32)])]).advice).toBeNull();
+    expect(limitAdvice([...many(30, 12), ...later(2, [...many(6, 14), ...many(20, 28, 32)])]).advice).toMatchObject({ limit: 1 });
+  });
+
   it('on dakikadan sonra ya da ilk teslimden sonra çıkan paket başka turdur', () => {
     const t = (left: number, done: number, shiftId = 's') => ({ shiftId, left: new Date(AT + left * MIN), done: new Date(AT + done * MIN) });
     expect(limitAdvice([t(0, 20), t(5, 25), t(12, 40)]).sizes.map((x) => [x.size, x.tours])).toEqual([[1, 1], [2, 1]]);

@@ -108,6 +108,10 @@ describe('menüde olmayan ürün', () => {
     await k.db.query(`WITH n AS (INSERT INTO sales SELECT (jsonb_populate_record(NULL::sales, to_jsonb(s) || jsonb_build_object('id', gen_random_uuid(), 'external_id', gen_random_uuid(), 'sold_at', s.sold_at - make_interval(days => g), 'business_date', s.business_date - g))).* FROM sales s, generate_series(1, 4) g WHERE s.id = $1 RETURNING id)
       INSERT INTO sale_items SELECT (jsonb_populate_record(NULL::sale_items, to_jsonb(i) || jsonb_build_object('id', gen_random_uuid(), 'sale_id', n.id))).* FROM sale_items i, n WHERE i.sale_id = $1`, [sale.id]);
     expect((await read()).items).toMatchObject([{ name: 'Ev Limonatası', sales: 5, days: 5, price: 7_500, taxRateBp: 1_000, itemId: null }]);
+    // İkram satış sayılmaz.
+    await k.db.query('UPDATE sale_items SET treat = true WHERE sale_id = $1', [sale.id]);
+    expect((await read()).items).toEqual([]);
+    await k.db.query('UPDATE sale_items SET treat = false WHERE sale_id = $1', [sale.id]);
     await api.post('/pos/menu/items').send({ businessId, name: 'Ev limonatası', price: 7_500, taxRateBp: 1_000 }).expect(201);
     expect((await read()).items).toEqual([]);
     const other = await pos5Setup('Başka Kafe');
