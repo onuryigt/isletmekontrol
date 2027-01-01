@@ -374,7 +374,7 @@ export class ShiftTemplatesService {
       assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       const tz = branchTimeZone(branch);
       const shifts = await tx.shift.findMany({
-        where: { branchId: branch.id, startsAt: { gte: zonedInstant(dto.weekStart, 0, tz), lt: zonedInstant(addDays(dto.weekStart, 7), 0, tz) } },
+        where: { branchId: branch.id, startsAt: { gte: zonedInstant(dto.weekStart, 0, tz), lt: zonedInstant(addDays(dto.weekStart, 7), 0, tz) }, coversShiftId: null },
         orderBy: { startsAt: 'asc' },
       });
       const staff = await this.branchStaff(tx, branch.id);
@@ -405,7 +405,7 @@ export class ShiftTemplatesService {
       const firstWeek = addDays(lastWeek, -7 * (dto.weeks - 1));
       const weekStarts = Array.from({ length: dto.weeks }, (_, i) => addDays(firstWeek, 7 * i));
       const shifts = await tx.shift.findMany({
-        where: { branchId: branch.id, startsAt: { gte: zonedInstant(firstWeek, 0, tz), lt: zonedInstant(addDays(lastWeek, 7), 0, tz) } },
+        where: { branchId: branch.id, startsAt: { gte: zonedInstant(firstWeek, 0, tz), lt: zonedInstant(addDays(lastWeek, 7), 0, tz) }, coversShiftId: null },
         include: { membership: { select: { user: { select: { fullName: true } } } } },
         orderBy: { startsAt: 'asc' },
         take: 10_000,
@@ -489,7 +489,7 @@ export class ShiftTemplatesService {
     if (!branch || !access.coversBranch('SHIFT_MANAGE', branch)) throw new NotFoundException('Şube bulunamadı.');
     const tz = branchTimeZone(branch);
     const shifts = await tx.shift.findMany({
-      where: { branchId: branch.id, startsAt: { gte: zonedInstant(dto.fromWeek, 0, tz), lt: zonedInstant(addDays(dto.fromWeek, 7), 0, tz) } },
+      where: { branchId: branch.id, startsAt: { gte: zonedInstant(dto.fromWeek, 0, tz), lt: zonedInstant(addDays(dto.fromWeek, 7), 0, tz) }, coversShiftId: null },
       include: { membership: { select: { user: { select: { fullName: true } } } } },
       orderBy: { startsAt: 'asc' },
     });

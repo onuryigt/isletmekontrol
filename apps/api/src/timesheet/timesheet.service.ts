@@ -17,7 +17,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { dayStartIn, isValidTimeZone } from '../reports/period';
-import { evaluateShift } from '../reports/punctuality';
+import { evaluateShift, recordsFrom } from '../reports/punctuality';
 import { BREAK_SELECT, recordDurations } from '../workforce/breaks';
 import { dayIn } from '../workforce/dates';
 import { loadLeaveConfig, loadWeeklyOffMarks, workConditionsFor } from '../workforce/leave-data';
@@ -189,8 +189,8 @@ export class TimesheetService {
             }),
             // Devamsızlık için kişinin bütün şubelerdeki girişleri (başka şubede çalışmış olabilir).
             tx.attendanceRecord.findMany({
-              where: { membershipId: { in: ids }, clockInAt: { gte: new Date(windowStart.getTime() - 3 * 3_600_000), lt: windowEnd } },
-              select: { membershipId: true, clockInAt: true, clockOutAt: true },
+              where: { membershipId: { in: ids }, clockInAt: { gte: recordsFrom(windowStart), lt: windowEnd } },
+              select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true },
             }),
           ])
         : [[], []];

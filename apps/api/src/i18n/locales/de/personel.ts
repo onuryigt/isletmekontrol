@@ -916,6 +916,14 @@ const sozluk: Record<string, string> = {
   "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "Kein Vorschlag möglich, da keine vorgefertigten Schichten vorhanden sind. Legen Sie zuerst eine an.",
   "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "Für diese Woche konnten keine Schichten vorgeschlagen werden. Personen unter ihrem Wochenziel: {n}.",
   "Geri alınacak vardiya kalmadı.": "Es gibt keine Schichten mehr, die rückgängig gemacht werden können.",
+  "Vardiya daha başlamadı. Kişiyi vardiya planından değiştirin.": "Die Schicht hat noch nicht begonnen. Ändern Sie die Person im Schichtplan.",
+  "Vardiya bitti; yerine kişi yazılamaz.": "Die Schicht ist beendet; eine Vertretung kann nicht mehr eingetragen werden.",
+  "Bu vardiyanın yerine {kisi} yazılmış.": "{kisi} vertritt diese Schicht bereits.",
+  "Kişi bu arada giriş yaptı.": "Die Person hat sich inzwischen eingestempelt.",
+  "Yerine başka bir kişi seçin.": "Wählen Sie eine andere Person als Vertretung.",
+  "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "Die Vertretungsschicht darf nicht später enden als die ursprüngliche Schicht.",
+  "Görev bu arada bitmiş ya da başkasına verilmiş.": "Die Aufgabe wurde inzwischen erledigt oder jemand anderem gegeben.",
+  "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "Die gewählte Startzeit ist vorbei. Die Zeiten wurden aktualisiert, bitte erneut speichern.",
 };
 
 export default sozluk;

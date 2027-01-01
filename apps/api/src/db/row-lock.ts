@@ -24,6 +24,7 @@ export type LockableTable =
   | 'email_verifications'
   | 'phone_verifications'
   | 'memberships'
+  | 'shifts'
   | 'departments'
   | 'recurring_costs'
   | 'users';

@@ -11,6 +11,7 @@
 import { addDays, formatHm, localClock, zonedInstant } from '../common/clock';
 import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
+import { cameToShift } from '../reports/punctuality';
 
 export interface ReminderPolicyValue {
   shiftEveningEnabled: boolean;
@@ -199,6 +200,23 @@ export function shiftForRecord<S extends Pick<ShiftLite, 'membershipId' | 'start
   return mine[0] ?? null;
 }
 
+/** Kaydın bitmesi beklenen vardiya: biten vardiyanın hemen ardından ikincisi başladıysa ya da kişi içerideyken başkasının yerine yazıldıysa sonuncusu. */
+export function lastShiftForRecord<S extends Pick<ShiftLite, 'membershipId' | 'startsAt' | 'endsAt'> & { coversShiftId?: string | null }>(
+  shifts: S[],
+  rec: { membershipId: string; clockInAt: Date; clockOutAt: Date | null },
+  now: Date,
+): S | null {
+  const mine = shifts.filter((s) => s.membershipId === rec.membershipId).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const stayed = (s: S) => s.startsAt <= now && cameToShift(s, rec, now);
+  let last = shiftForRecord(mine, rec) ?? mine.find(stayed) ?? null;
+  for (let next = last; next; ) {
+    last = next;
+    const { startsAt, endsAt } = next;
+    next = mine.find((s) => s.startsAt > startsAt && s.endsAt > endsAt && (s.startsAt.getTime() <= endsAt.getTime() + 30 * MIN || (!!s.coversShiftId && stayed(s)))) ?? null;
+  }
+  return last;
+}
+
 /** İş günü bittikten sonra gelmeyenlerin ve açık adisyonların bildirilmesi için beklenen süre (açık kasa bildirimiyle aynı). */
 export const DAY_END_GRACE_MINUTES = 60;
 /** Bu kadar süre geçtiyse artık bildirilmez (sunucu uzun kapalı kaldı ya da ayar yeni açıldı). */
@@ -208,10 +226,6 @@ export const CLOCKING_LOOKBACK_DAYS = 14;
 
 /** Vardiyaya gelmeyenin bildirileceği an: iş gününün bitişinden 60 dakika sonra, geceyi aşan vardiyada vardiya bitince. */
 export const noShowAt = (shiftEnd: Date, businessDayEnd: Date) => new Date(Math.max(shiftEnd.getTime(), businessDayEnd.getTime() + DAY_END_GRACE_MINUTES * MIN));
-
-/** Kayıt vardiyanın bir anını kapsıyor mu? Açık kayıt en çok 14 saat sürmüş sayılır. */
-export const cameToShift = (s: Pick<ShiftLite, 'membershipId' | 'startsAt' | 'endsAt'>, r: { membershipId: string; clockInAt: Date; clockOutAt: Date | null }) =>
-  r.membershipId === s.membershipId && r.clockInAt < s.endsAt && (r.clockInAt.getTime() >= s.startsAt.getTime() - 3 * 60 * MIN || (r.clockOutAt?.getTime() ?? r.clockInAt.getTime() + 14 * 60 * MIN) > s.startsAt.getTime());
 
 /** İzin, başladığı güne düşen vardiyayı bütünüyle kapsıyor mu? Saatlik izin vardiyanın yalnız bir kısmıysa gelmemeyi açıklamaz. */
 export const leaveCoversShift = (l: { startMinute: number | null; endMinute: number | null }, s: Pick<ShiftLite, 'startsAt' | 'endsAt'>, tz: string) => {

@@ -5,6 +5,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import type { ShiftCover } from '../api/types';
 import type { Status } from '../components/ui';
 import { timeOf } from './format';
 import type { PermissionKey } from './permissions';
@@ -147,6 +148,8 @@ export interface LateRow {
   lastNoticeKind: string | null;
   canRemind: boolean;
   remindWaitMinutes: number;
+  /** Yerine yazılan kişi; eski sunucu alanı göndermez. */
+  cover?: ShiftCover | null;
 }
 
 export interface LateSummary {

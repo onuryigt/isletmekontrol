@@ -22,6 +22,7 @@ Kasada işlemi olmayan kayıtsız vardiya burada çıkmaz: kişi gerçekten gelm
 `suggest.sure`: vardiya ya da alışkanlık var ve kasadaki işlemler ondan en çok 90 dakika uzakta. `false` ise ekran tek dokunuş sunmaz, saati yöneticiye sordurur.
 
 Yalnız alışkanlığa dayanan öneri şu durumlarda her zaman `sure: false` olur, çünkü okutma çıkış olabilir: kişinin son 12 saatte başka girişi varsa ya da önceki çıkışı 8 saatten yakınsa, herhangi bir şubedeki vardiyası yeni bittiyse (4 saat), okuttuğu saat alıştığı giriş saatlerinden biri değilse (kapanmış kayıtların en az beşte biri, iki saat içinde).
+Bilinen sınır: vardiya planlamayan işletmede sabah ve akşam dönüşümlü çalışan, sabah girişini unutup akşam giriş saatine yakın çıkarken okutursa öneri "sağlam" kalır; eldeki veri gerçek akşam girişiyle aynıdır.
 
 `swapped: true`: kişi girişi unutmuş, çıkarken okutmuş. Giriş vardiyanın sonuna denk gelir (bitişe 90 dakikadan az ya da sonrası), aynı vardiyada girişten **önce** en az iki kasa işlemi, sonrasında hiç işlem yoktur. `suggest` iki saati birden verir: vardiya başlangıcı (kasada daha erken işlem varsa o) ve okutulan saat.
 

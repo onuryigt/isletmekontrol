@@ -914,6 +914,14 @@ const sozluk: Record<string, string> = {
   "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "No suggestion could be made because there are no preset shifts. Add a preset shift first.",
   "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "No shifts could be suggested for this week. People below their weekly target: {n}.",
   "Geri alınacak vardiya kalmadı.": "There are no shifts left to undo.",
+  "Vardiya daha başlamadı. Kişiyi vardiya planından değiştirin.": "The shift has not started yet. Change the person in the shift plan.",
+  "Vardiya bitti; yerine kişi yazılamaz.": "The shift has ended; no one can be assigned to cover it.",
+  "Bu vardiyanın yerine {kisi} yazılmış.": "{kisi} is already covering this shift.",
+  "Kişi bu arada giriş yaptı.": "The person has clocked in in the meantime.",
+  "Yerine başka bir kişi seçin.": "Choose a different person to cover.",
+  "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "The covering shift cannot end later than the original shift.",
+  "Görev bu arada bitmiş ya da başkasına verilmiş.": "The task has since been completed or given to someone else.",
+  "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "The chosen start time has passed. The times were refreshed; save again.",
 };
 
 export default sozluk;

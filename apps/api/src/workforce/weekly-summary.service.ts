@@ -19,8 +19,9 @@ import { Access } from '../access/access';
 import { BonusService } from '../bonus/bonus.service';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { memberAccesses } from '../notifications/recipients';
 import { dayStartIn } from '../reports/period';
-import { recordsUntil } from '../reports/punctuality';
+import { recordsFrom, recordsUntil } from '../reports/punctuality';
 import { dayIn, parseDay } from './dates';
 import {
   addDaysStr,
@@ -44,6 +45,13 @@ export interface SummarySections {
   shifts: boolean;
   tasks: boolean;
 }
+
+/** Kişinin görebildiği bölümler; bildirim ile sayfa aynı kuralı kullanır. */
+const sectionsOf = (access: Access): SummarySections => ({
+  attendance: access.has('ATTENDANCE_SELF') || access.has('ATTENDANCE_VIEW'),
+  shifts: access.has('SHIFT_VIEW'),
+  tasks: access.has('TASK_VIEW'),
+});
 
 function localHour(now: Date, tz: string): number {
   try {
@@ -89,8 +97,8 @@ export class WeeklySummaryService {
         : [],
       needAttendance
         ? tx.attendanceRecord.findMany({
-            where: { membershipId: member.id, clockInAt: { gte: new Date(from.getTime() - 3 * 3_600_000), lt: recordsUntil(to) } },
-            select: { membershipId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
+            where: { membershipId: member.id, clockInAt: { gte: recordsFrom(from), lt: recordsUntil(to) } },
+            select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
             orderBy: { clockInAt: 'asc' },
           })
         : [],
@@ -109,8 +117,8 @@ export class WeeklySummaryService {
         : null,
       needAttendance
         ? tx.attendanceRecord.findMany({
-            where: { membershipId: member.id, clockInAt: { gte: new Date(prevFrom.getTime() - 3 * 3_600_000), lt: recordsUntil(from) } },
-            select: { membershipId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
+            where: { membershipId: member.id, clockInAt: { gte: recordsFrom(prevFrom), lt: recordsUntil(from) } },
+            select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true, breaks: { select: { startedAt: true, endedAt: true, paid: true, limitMinutes: true } } },
           })
         : [],
       needAttendance
@@ -183,11 +191,7 @@ export class WeeklySummaryService {
   /** Kişinin kendi özeti. `week` verilmezse geçen hafta. */
   async mine(access: Access, week?: string, now = new Date()) {
     if (week !== undefined && !parseDay(week)) throw new BadRequestException('Hafta YYYY-AA-GG biçiminde olmalı.');
-    const sections: SummarySections = {
-      attendance: access.has('ATTENDANCE_SELF') || access.has('ATTENDANCE_VIEW'),
-      shifts: access.has('SHIFT_VIEW'),
-      tasks: access.has('TASK_VIEW'),
-    };
+    const sections = sectionsOf(access);
     const result = await this.db.run(access, async (tx) => {
       const member = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { id: true, userId: true } });
       if (!member) throw new BadRequestException('Üyelik bulunamadı.');
@@ -253,9 +257,9 @@ export class WeeklySummaryService {
         select: {
           id: true,
           userId: true,
-          role: { select: { isOwner: true, permissions: { select: { permission: true } } } },
         },
       });
+      const accesses = new Map((await memberAccesses(tx, accountId)).map((a) => [a.membershipId, a]));
       let sent = 0;
       for (const m of members) {
         const tz = await this.timeZoneOf(tx, m.id, branches);
@@ -267,13 +271,9 @@ export class WeeklySummaryService {
         const weekStart = addDaysStr(monday, -7);
         const exists = await tx.weeklySummarySend.findUnique({ where: { membershipId_weekStart: { membershipId: m.id, weekStart: parseDay(weekStart)! } }, select: { id: true } });
         if (exists) continue;
-        const perms = new Set(m.role.permissions.map((p) => p.permission));
-        const all = m.role.isOwner;
-        const sections: SummarySections = {
-          attendance: all || perms.has('ATTENDANCE_SELF') || perms.has('ATTENDANCE_VIEW'),
-          shifts: all || perms.has('SHIFT_VIEW'),
-          tasks: all || perms.has('TASK_VIEW'),
-        };
+        const own = accesses.get(m.id);
+        if (!own) continue;
+        const sections = sectionsOf(own);
         const data = await this.compute(tx, m, weekStart, tz, now, sections);
         const worked = data.attendance?.workedMinutes ?? 0;
         // Önce kayıt: aynı anda çalışan ikinci sunucu tekil anahtarda durur.

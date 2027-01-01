@@ -12,8 +12,9 @@ import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
 import { loadSlots } from './availability.service';
-import { DAY, parseRange } from './dates';
+import { DAY, dayIn, parseRange } from './dates';
 import { blockingIssues, IssueBranch, loadShiftIssues, PersonIssues, relaxHours, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
+import { assertCoverStart, assertUncovered } from './shift-cover';
 import { parseShiftTimes } from './shift-rules';
 import { ShiftOrigin, shiftOrigins, writtenBy } from './shift-source';
 import { CheckShiftDto, CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
@@ -34,6 +35,7 @@ type ShiftRow = {
   endsAt: Date;
   note: string | null;
   stationId?: string | null;
+  coversShiftId?: string | null;
   confirmedAt?: Date | null;
   source?: ShiftSource | null;
   membership: { user: { fullName: string } };
@@ -78,7 +80,7 @@ export interface ShiftAlternative {
 /** Bu saatlerde aynı şubede yazılabilecek, engeli olmayan kişiler. `exceptIds`: sayılmayacak vardiyalar. */
 export async function shiftAlternatives(
   tx: Tx,
-  q: { start: Date; end: Date; branch: IssueBranch; exceptMemberId: string; stationId?: string | null; exceptIds?: string[]; branches: WorkBranch[]; /** Aynı pencerede seçilmiş, kaydedilmemiş devirler. */ moved?: ReadonlyMap<string, string>; /** Seçilmiş kişi: engeli çıksa ya da sıradan düşse de listede kalır. */ keep?: string },
+  q: { start: Date; end: Date; branch: IssueBranch; exceptMemberId: string; stationId?: string | null; exceptIds?: string[]; branches: WorkBranch[]; /** Aynı pencerede seçilmiş, kaydedilmemiş devirler. */ moved?: ReadonlyMap<string, string>; /** Seçilmiş kişi: engeli çıksa ya da sıradan düşse de listede kalır. */ keep?: string; /** Önce yazılacaklar: şu an içeride olanlar. */ first?: ReadonlySet<string>; workDay?: string },
 ): Promise<(ShiftAlternative & { issues: ShiftIssue[] })[]> {
   const members = await tx.membership.findMany({
     where: { status: 'ACTIVE', shiftEnabled: true, id: { not: q.exceptMemberId } },
@@ -90,12 +92,12 @@ export async function shiftAlternatives(
     .filter(({ wp }) => wp.branches.some((b) => b.id === q.branch.id))
     // Birimi olmayan (hesabın tamamında çalışan, ör. hesap sahibi) en sona.
     .map(({ m, wp }) => ({ membershipId: m.id, name: m.user.fullName, roleName: m.role.name, wide: wp.all }));
-  const all = await loadShiftIssues(tx, candidates, q.start, q.end, q.branch, q.exceptIds ?? [], q.stationId, q.moved);
+  const all = await loadShiftIssues(tx, candidates, q.start, q.end, q.branch, q.exceptIds ?? [], q.stationId, q.moved, q.workDay);
   const list = candidates
     .map((c) => ({ c, f: all.get(c.membershipId)! }))
     .filter(({ c, f }) => c.membershipId === q.keep || !blockingIssues(f.issues).length)
     // Önce şubenin kendi personeli, sonra hiç uyarısı olmayanlar, sonra o hafta en az planlananlar.
-    .sort((a, b) => Number(a.c.wide) - Number(b.c.wide) || a.f.issues.length - b.f.issues.length || a.f.weekMinutes - b.f.weekMinutes || a.c.name.localeCompare(b.c.name, 'tr'));
+    .sort((a, b) => Number(q.first?.has(b.c.membershipId) ?? false) - Number(q.first?.has(a.c.membershipId) ?? false) || Number(a.c.wide) - Number(b.c.wide) || a.f.issues.length - b.f.issues.length || a.f.weekMinutes - b.f.weekMinutes || a.c.name.localeCompare(b.c.name, 'tr'));
   return list
     .filter(({ c }, i) => i < MAX_ALTERNATIVES || c.membershipId === q.keep)
     .map(({ c, f }) => ({ issues: f.issues, membershipId: c.membershipId, personName: c.name, roleName: c.roleName, weekMinutes: f.weekMinutes, warnings: f.issues.map(replyMessage) }));
@@ -120,6 +122,8 @@ export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warning
     note: s.note,
     /** 41. aşama: vardiyanın istasyonu (yoksa null). */
     stationId: s.stationId ?? null,
+    /** Gelmeyen birinin yerine yazıldıysa o vardiya. */
+    coversShiftId: s.coversShiftId ?? null,
     /** 42. aşama: çalışanın vardiyayı onayladığı an (onaylamadıysa null). */
     confirmedAt: s.confirmedAt ?? null,
     /** Nereden geldiği; alan eklenmeden önceki kayıtta null. */
@@ -182,8 +186,9 @@ export class ShiftsService {
       }
       // Aynı anda yazılan başka vardiya (sabit mesai, ikinci yönetici) görülmeden üst üste yazılmasın.
       await lockRow(tx, 'memberships', member.id);
+      const covered = dto.coversShiftId ? await this.lockCovered(tx, dto.coversShiftId, branch.id, member.id, start, end) : null;
       await assertStation(tx, branch.businessId, dto.stationId);
-      const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch, [], dto.stationId)).get(dto.membershipId)!;
+      const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch, covered ? [covered.id] : [], dto.stationId, undefined, covered ? dayIn(covered.startsAt, branchTimeZone(branch)) : undefined)).get(dto.membershipId)!;
       assertShiftAllowed(found, dto);
       const availability = found.availability;
       const shift = await tx.shift.create({
@@ -195,6 +200,7 @@ export class ShiftsService {
           endsAt: end,
           note: dto.note || null,
           stationId: dto.stationId ?? null,
+          coversShiftId: dto.coversShiftId ?? null,
           ...writtenBy('MANUAL', access.userId),
           createdById: access.userId,
         },
@@ -212,6 +218,19 @@ export class ShiftsService {
       });
       return shiftView(shift, availability, warningIssues(found.issues), (await shiftOrigins(tx, access, [shift])).get(shift.id));
     });
+  }
+
+  /** Yerine yazılan vardiya kilitlenir: iki yönetici aynı vardiyanın yerine iki kişi yazamaz. */
+  private async lockCovered(tx: Tx, id: string, branchId: string, membershipId: string, start: Date, end: Date) {
+    await lockRow(tx, 'shifts', id);
+    const covered = await tx.shift.findUnique({ where: { id } });
+    if (!covered || covered.branchId !== branchId) throw new NotFoundException('Vardiya bulunamadı.');
+    if (covered.membershipId === membershipId) throw new BadRequestException('Yerine başka bir kişi seçin.');
+    if (end > covered.endsAt) throw new BadRequestException('Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.');
+    const now = new Date();
+    await assertUncovered(tx, covered, now);
+    assertCoverStart(start, now);
+    return covered;
   }
 
   /**

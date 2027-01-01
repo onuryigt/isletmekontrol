@@ -1,5 +1,4 @@
 import {
-  Alert,
   Box,
   Button,
   CircularProgress,
@@ -18,7 +17,7 @@ import { useState } from 'react';
 import { ApiError } from '../../../api/client';
 import type { Leave } from '../../../api/types';
 import { ErrorAlert } from '../../../components/common';
-import { ShiftIssueBox } from '../../../components/ShiftIssues';
+import { ShiftIssueBox, StaffingGaps } from '../../../components/ShiftIssues';
 import { fmtDay, LEAVE_TYPE_LABEL } from '../../../lib/format';
 import { LEAVE_KEYS, useLeaveImpact, type FreedShift, type LeaveImpact } from '../../../lib/leaveTerms';
 import { useAccountMutation } from '../../../lib/queries';
@@ -131,18 +130,7 @@ function ImpactPart({ leave, impact, picks, onPick }: { leave: Leave; impact: Le
           {t('{n} vardiya daha var. Onları vardiya planından düzenleyin.', { n: more })}
         </Typography>
       )}
-      {gaps.length > 0 && (
-        <Alert severity="warning" sx={{ mt: 1.5 }}>
-          {t('Yerine kimse yazılmazsa eksik kalan saatler:')}
-          <Box component="ul" sx={{ m: 0, mt: 0.5, paddingInlineStart: 2.5 }}>
-            {gaps.map((g, i) => (
-              <li key={i}>
-                {t('{gun} {saat}: en az {gerekli} kişi gerekli, {kalan} kişi kalır', { gun: fmtDay(`${g.day}T12:00:00`), saat: `${g.start}–${g.end}`, gerekli: g.required, kalan: g.after })}
-              </li>
-            ))}
-          </Box>
-        </Alert>
-      )}
+      {gaps.length > 0 && <Box sx={{ mt: 1.5 }}><StaffingGaps gaps={gaps} /></Box>}
     </Box>
   );
 }

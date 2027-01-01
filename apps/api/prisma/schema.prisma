@@ -925,6 +925,8 @@ model Shift {
   source       ShiftSource?
   proposedById String?   @map("proposed_by_id") @db.Uuid
   approvedById String?   @map("approved_by_id") @db.Uuid
+  /// Gelmeyen kişinin kalan saatleri için yazılan vardiya: hangi vardiyanın yerine. Bir vardiyanın yerine bir kişi yazılır.
+  coversShiftId String?  @unique @map("covers_shift_id") @db.Uuid
   createdById  String    @map("created_by_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
@@ -932,6 +934,8 @@ model Shift {
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch     Branch     @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  covers     Shift?     @relation("ShiftCover", fields: [coversShiftId], references: [id], onDelete: SetNull)
+  coveredBy  Shift?     @relation("ShiftCover")
 
   changeRequests ShiftChangeRequest[] @relation("ShiftRequestShift")
   swapRequests   ShiftChangeRequest[] @relation("ShiftRequestTargetShift")
