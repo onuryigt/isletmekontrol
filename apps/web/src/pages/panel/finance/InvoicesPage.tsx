@@ -14,10 +14,11 @@ import { FilterRow, KEEP_VISIBLE, StatTile, StatusBadge } from '../../../compone
 import { EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
-import { ACCOUNTING_BADGE, DUE_BADGE, type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, KIND_OPTIONS, RETURN_BADGE, useInvoices, useInvoiceSummary } from '../../../lib/ledger';
+import { ACCOUNTING_BADGE, DUE_BADGE, type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, KIND_OPTIONS, type MissingInvoice, RETURN_BADGE, useInvoices, useInvoiceSummary } from '../../../lib/ledger';
 import { DayField, ExportButtons, FinanceBranchSelect } from './common';
 import { InvoiceDetailDialog } from './InvoiceDetailDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
+import { MissingInvoices } from './MissingInvoices';
 import { NUM, PartySelect, TagChips, TagFilter, useLedgerBranches } from './ledgerCommon';
 import { invoiceListCopy, kindFromParam } from './listViews';
 import { t as translate, tx } from '../../../i18n';
@@ -103,6 +104,8 @@ export function InvoicesPage() {
   const [q, setQ] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
   const [creating, setCreating] = useState<InvoiceKind | null>(null);
+  // Girilmemiş fatura uyarısından açılan form tedarikçisi ve şubesiyle gelir.
+  const [entering, setEntering] = useState<MissingInvoice | null>(null);
   const rangeError = range.from && range.to && range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
   const filter = { from: range.from, to: range.to, branchId: scope.branchId, kind, status, partyId: partyId ?? '', tagId, q: q.trim(), due, accounting };
   const list = useInvoices(filter, !rangeError);
@@ -167,6 +170,8 @@ export function InvoicesPage() {
           {translate('Vadesi geçen {n} fatura var.', { n: s.overduePayable.count + s.overdueReceivable.count })}
         </Alert>
       )}
+
+      <MissingInvoices branchId={scope.branchId} onEnter={setEntering} />
 
       <Tabs value={status} onChange={(_, v: string) => setStatus(v)} variant="scrollable" sx={{ mb: 2 }} aria-label={translate('Belge durumu')}>
         {STATUS_TABS.map((t) => (
@@ -332,6 +337,7 @@ export function InvoicesPage() {
 
       {openId && <InvoiceDetailDialog key={openId} id={openId} branches={scope.branches} onClose={() => open(null)} />}
       {creating && <InvoiceFormDialog invoice={null} branches={scope.branches} initial={{ kind: creating, branchId: scope.branchId }} onClose={() => setCreating(null)} onSaved={(saved) => open(saved.id)} />}
+      {entering && <InvoiceFormDialog invoice={null} branches={scope.branches} initial={{ kind: 'PURCHASE', branchId: entering.branchId, partyId: entering.partyId, partyName: entering.name }} onClose={() => setEntering(null)} onSaved={(saved) => open(saved.id)} />}
     </>
   );
 }

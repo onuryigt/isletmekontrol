@@ -527,6 +527,7 @@ export function groupBySection<T extends { sectionName: string | null }>(rows: T
 // ---------------------------------------------------------------------------
 
 export const INSPECTION_INVALIDATE = [
+  'inspection-repeats',
   'inspection-meta',
   'inspection-sections',
   'inspection-questions',
@@ -564,6 +565,23 @@ export const useSchedules = (f: { includeArchived?: boolean; branchId?: string }
 export const useInspections = (f: Record<string, string | number | boolean | undefined>) =>
   useInspectionQuery<InspectionList>('inspections', `/inspections${inspectionQs(f)}`, true, true);
 export const useInspection = (id: string | undefined) => useInspectionQuery<InspectionDetail>('inspection', `/inspections/${id}`, !!id);
+/** Aynı şubede üst üste kalan madde: docs/sozlesme/denetimde-duzelmeyen-madde.md */
+export interface RepeatFail {
+  questionId: string;
+  text: string;
+  sectionName: string | null;
+  critical: boolean;
+  branchId: string;
+  branchName: string;
+  formName: string;
+  nextDay: string | null;
+  streak: number;
+  since: string;
+  last: { inspectionId: string; day: string; note: string | null };
+  state: 'NONE' | 'OPEN' | 'CHECKING' | 'RETURNED';
+  failedFixes: number;
+}
+export const useRepeatFails = (f: { branchId?: string; formId?: string }) => useInspectionQuery<{ days: number; items: RepeatFail[] }>('inspection-repeats', `/inspections/repeat-fails${inspectionQs(f)}`);
 export const useMyInspections = () => useInspectionQuery<MyInspections>('inspection-my', '/inspections/my');
 export const useInspectionReport = (f: Record<string, string | undefined>, enabled = true) =>
   useInspectionQuery<InspectionReport>('inspection-report', `/inspections/report${inspectionQs(f)}`, enabled, true);

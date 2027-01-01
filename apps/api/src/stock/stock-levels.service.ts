@@ -61,6 +61,7 @@ import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
 import { labelText, noteText } from '../i18n/label-text';
+import { idleStock } from './stock-idle';
 import { negativeStock } from './stock-negative';
 
 const PAGE_SIZE = 100;
@@ -221,6 +222,16 @@ export class StockLevelsService {
       const { branches, businessId } = await this.scope(tx, access, q);
       if (!businessId) return { count: 0, items: [] };
       return negativeStock(tx, branches, q.warehouseId);
+    });
+  }
+
+  /** Hiç çıkmayan ya da aylarca yetecek kadar duran mal; gönderilebilecek şube, süzgeçteki şubenin dışında da aranır. */
+  idle(access: Access, q: ScopeQueryDto) {
+    requireAny(access, ['STOCK_VIEW']);
+    return this.db.run(access, async (tx) => {
+      const { branches, businessId } = await this.scope(tx, access, q);
+      const reachable = businessId && q.branchId ? (await this.scope(tx, access, { businessId })).branches : branches;
+      return idleStock(tx, branches, reachable);
     });
   }
 

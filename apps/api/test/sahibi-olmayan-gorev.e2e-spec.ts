@@ -95,6 +95,20 @@ describe('sahibi bugün olmayan görevler', () => {
     await k.db.query('UPDATE branches SET timezone = $2 WHERE account_id = $1', [k.A.accountId, zone]);
   });
 
+  it('gece çalışıp sabah çıkan kişinin sabaha yazılı işi çıkar, akşamki işi çıkmaz', async () => {
+    const sabah = zoneAt(7);
+    await k.db.query('UPDATE branches SET timezone = $2 WHERE account_id = $1', [k.A.accountId, sabah.name]);
+    const gececi = await kisi('Gececi');
+    await k.db.query('UPDATE memberships SET shift_enabled = false WHERE id = $1', [gececi.membershipId]);
+    await record(gececi, h(-9), h(-1));
+    await gorev(gececi, 'Sabah sayımı', h(0.9));
+    await gorev(gececi, 'Sabah gecikmiş', h(0.5));
+    await k.db.query(`UPDATE tasks SET due_at = $2 WHERE account_id = $1 AND title = 'Sabah gecikmiş'`, [k.A.accountId, h(-0.1)]);
+    await gorev(gececi, 'Sabah değil akşam', h(10));
+    expect((await list()).filter((i) => i.title.startsWith('Sabah')).map((i) => [i.title, i.reason.kind]).sort()).toEqual([['Sabah gecikmiş', 'OUT'], ['Sabah sayımı', 'OUT']]);
+    await k.db.query('UPDATE branches SET timezone = $2 WHERE account_id = $1', [k.A.accountId, zone]);
+  });
+
   it('öteki şubenin müdürü ve öteki hesap satır görmez; personel giremez', async () => {
     const uzak = await k.davet('Şube Müdürü', 'Kadıköy Müdür', [{ branchId: k.sube2 }]);
     expect(await list(uzak)).toEqual([]);

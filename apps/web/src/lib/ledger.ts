@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import type { Status } from '../components/ui';
 import { FINANCE_INVALIDATE, type FinanceDocument, financeQs, type PaymentMethodKey } from './finance';
+import { useAccountMutation } from './queries';
 import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
 import { readQuantity } from './numberInput';
@@ -510,6 +511,8 @@ export const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROV
 export const DEFINITION_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'] as const;
 
 export const LEDGER_INVALIDATE = [
+  'ledger-missing',
+  'ledger-late-payers',
   'ledger-parties',
   'ledger-party',
   'ledger-statement',
@@ -780,6 +783,60 @@ export const useParties = (f: PartyFilter, enabled = true) => useLedgerQuery<Par
 export const useParty = (id: string | undefined) => useLedgerQuery<PartyDetail>('ledger-party', `/finance/parties/${id}`, !!id);
 export const useStatement = (id: string | undefined, f: { from?: string; to?: string; side?: string }, enabled = true) =>
   useLedgerQuery<Statement>('ledger-statement', `/finance/parties/${id}/statement${financeQs(f)}`, enabled && !!id);
+
+/** Açık faturası kendi ödeme alışkanlığını aşan müşteri: docs/sozlesme/gec-kalan-musteri.md */
+export interface LatePayer {
+  id: string;
+  name: string;
+  contactName: string | null;
+  phone: string | null;
+  usualDays: number;
+  settled: number;
+  oldest: { id: string; documentNo: string; day: string; dueDate: string | null; daysOpen: number };
+  count: number;
+  amount: number;
+  promise: { day: string; amount: number } | null;
+  canManage: boolean;
+}
+export const useLatePayers = (businessId: string) => useLedgerQuery<{ items: LatePayer[]; total: number }>('ledger-late-payers', `/finance/parties/late-payers${financeQs({ businessId })}`, !!businessId);
+
+/** Düzenli tedarikçinin girilmemiş faturası: docs/sozlesme/girilmeyen-fatura.md */
+export interface MissingInvoice {
+  partyId: string;
+  name: string;
+  phone: string | null;
+  branchId: string;
+  branchName: string;
+  everyDays: number;
+  monthly: boolean;
+  lastDay: string;
+  expectedDay: string;
+  missed: number;
+  usualAmount: number;
+  amount: number;
+  /** Son faturadan sonra mal gelen gün sayısı. */
+  deliveries: number;
+  /** `shared`: tedarikçi başka şubeye de kesiyor, e-fatura o şubenin olabilir. */
+  inbox: { id: string; documentNo: string; day: string; amount: number; currency?: string; shared?: boolean } | null;
+  /** Son faturadan sonra doğrudan gider yazılan dönem. */
+  expenseDay?: string | null;
+  canCreate: boolean;
+  canDecide: boolean;
+}
+export interface StoppedInvoice {
+  partyId: string;
+  name: string;
+  branchId: string;
+  branchName: string;
+  lastDay: string;
+  decidedByName: string;
+  decidedAt: string;
+  canDecide: boolean;
+}
+export const useMissingInvoices = (branchId: string) =>
+  useLedgerQuery<{ items: MissingInvoice[]; total: number; stopped: StoppedInvoice[] }>('ledger-missing', `/finance/invoices/missing${financeQs({ branchId })}`);
+export const useDecideMissing = () =>
+  useAccountMutation((api, v: { branchId: string; partyId: string; decision: 'SKIP' | 'STOP' | 'EXPECT'; expectedDay?: string }) => api.post('/finance/invoices/missing/decision', v), ['ledger-missing']);
 
 /** Carinin satış ekranında hesabına yazılan ürünler; ürünü bilinmeyen satır `UNLISTED` gelir. */
 export interface PartyProduct {

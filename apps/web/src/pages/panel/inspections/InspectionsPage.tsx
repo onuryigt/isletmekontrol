@@ -68,6 +68,7 @@ import {
   useUrlParam,
   useUrlRange,
 } from './common';
+import { RepeatFails } from './RepeatFails';
 import { t as translate, tx } from '../../../i18n';
 
 const TABS = [
@@ -261,6 +262,7 @@ export function InspectionsPage() {
           {rangeError}
         </Alert>
       )}
+      {(!tab || tab === 'COMPLETED') && m?.canViewReports && <RepeatFails branchId={branchId} formId={formId} />}
       {(list.isPending || meta.isPending) && <Loading />}
       <ErrorAlert error={list.error ?? meta.error} />
 

@@ -924,6 +924,11 @@ const sozluk: Record<string, string> = {
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "لا يمكن أن تنتهي مناوبة البديل بعد المناوبة الأصلية.",
   "Görev bu arada bitmiş ya da başkasına verilmiş.": "اكتملت المهمة في هذه الأثناء أو أُسندت إلى شخص آخر.",
   "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "انقضى وقت البدء المختار. تم تحديث الأوقات، احفظ مرة أخرى.",
+  "Gelmeyen düzenli fatura için karar verildi": "اتُّخذ قرار بشأن فاتورة منتظمة لم تصل",
+  "Bu tedarikçinin faturası girilmiş ya da başka karar verilmiş. Liste yenilendi, yeniden bakın.": "أُدخلت فاتورة هذا المورّد أو اتُّخذ قرار آخر. حُدّثت القائمة، يُرجى التحقق مجددًا.",
+  "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "العمل الإضافي هذا العام: {sure}؛ تم تجاوز الحد القانوني البالغ 270 ساعة سنويًا.",
+  "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "العمل الإضافي هذا العام: {sure}؛ بقي {kalan} على الحد القانوني البالغ 270 ساعة سنويًا.",
+  "Yalnızca bu yıl ve geçen yıl görülebilir.": "يمكن عرض هذا العام والعام الماضي فقط.",
 };
 
 export default sozluk;

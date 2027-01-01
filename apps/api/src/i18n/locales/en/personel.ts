@@ -922,6 +922,11 @@ const sozluk: Record<string, string> = {
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "The covering shift cannot end later than the original shift.",
   "Görev bu arada bitmiş ya da başkasına verilmiş.": "The task has since been completed or given to someone else.",
   "Seçilen başlangıç saati geçti. Saatler yenilendi, yeniden kaydedin.": "The chosen start time has passed. The times were refreshed; save again.",
+  "Gelmeyen düzenli fatura için karar verildi": "Decision made for a missing regular invoice",
+  "Bu tedarikçinin faturası girilmiş ya da başka karar verilmiş. Liste yenilendi, yeniden bakın.": "This supplier’s invoice was entered or another decision was made. The list was refreshed; please check again.",
+  "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "Overtime this year: {sure}; the legal limit of 270 hours a year has been exceeded.",
+  "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "Overtime this year: {sure}; {kalan} left until the legal limit of 270 hours a year.",
+  "Yalnızca bu yıl ve geçen yıl görülebilir.": "Only this year and last year can be viewed.",
 };
 
 export default sozluk;

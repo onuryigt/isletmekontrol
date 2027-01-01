@@ -93,6 +93,12 @@ export class OvertimeQueryDto {
   @IsOptional() @IsIn(OVERTIME_STATUSES) status?: (typeof OVERTIME_STATUSES)[number];
 }
 
+export class OvertimeYearQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() year?: number;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() membershipId?: string;
+}
+
 /** Çalışanın sonradan bildirdiği fazla mesai. */
 export class DeclareOvertimeDto {
   @IsUUID() attendanceRecordId: string;
