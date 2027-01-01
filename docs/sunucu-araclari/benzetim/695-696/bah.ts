@@ -1,0 +1,4 @@
+
+import { tipRates } from '/tmp/claude-0/s/973493848732/scratchpad/w417/apps/api/src/pos/tip-rates';
+let z=5;const r=()=>{z=(z*1664525+1013904223)>>>0;return z/4294967296};const g=()=>Math.sqrt(-2*Math.log(r()||1e-9))*Math.cos(6.2831853*r());
+for(const ort of [300,500,800,1500]) for(const kat of [50,100]){let n=0;const or:any={};for(let a=0;a<200;a++){const p:any[]=[];for(let i=0;i<1000;i++){const am=Math.round(ort*Math.exp(.5*g())/5)*500;const u=r();let tip=0;if(u<.06)tip=Math.floor(am*[5,10,15][Math.floor(r()*3)]/100);else if(u<.16){tip=Math.ceil(am/(kat*100))*kat*100-am;}p.push({amount:am,tip});}const x=tipRates(p,[5,10,15])!;if(x.add){n++;or[x.add.rate]=(or[x.add.rate]??0)+1}}console.log('elle oran yazan yok; ortalama',ort,'TL, üstü',kat,'TL’ye | yanlış "öneriye ekle"',n,'/200',JSON.stringify(or));}
