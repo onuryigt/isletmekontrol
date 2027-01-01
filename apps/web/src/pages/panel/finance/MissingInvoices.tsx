@@ -100,7 +100,7 @@ export function MissingInvoices({ branchId, onEnter }: { branchId: string; onEnt
         </>
       )}
       {done && (
-        <Alert severity="success" sx={{ mt: 1 }} action={<Button color="inherit" disabled={decide.isPending} onClick={() => back(done.m)} sx={touch}>{t('Geri al')}</Button>}>
+        <Alert severity="success" sx={{ mt: 1 }} action={<Button color="inherit" disabled={decide.isPending} onClick={() => back(done.m)} sx={{ ...touch, whiteSpace: 'nowrap' }}>{t('Geri al')}</Button>}>
           {done.decision === 'SKIP'
             ? t('{ad} bu dönem sorulmayacak, sonraki dönem yeniden bakılacak.', { ad: done.m.name })
             : t('{ad} artık beklenmiyor. Yeni faturası girilirse yeniden izlenir.', { ad: done.m.name })}
