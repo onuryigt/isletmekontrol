@@ -4,6 +4,7 @@ import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission, RequireVerifiedEmail } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { BulkMembersDto, CreateInvitationDto, CreateTillStaffDto, MemberMonthQueryDto, UpdateMemberDto } from './dto';
+import { IdleAccessService } from './idle-access.service';
 import { MemberProfileService } from './member-profile.service';
 import { MembersBulkService } from './members-bulk.service';
 import { MembersService } from './members.service';
@@ -16,6 +17,7 @@ export class MembersController {
     private readonly profiles: MemberProfileService,
     private readonly till: TillStaffService,
     private readonly bulk: MembersBulkService,
+    private readonly idle: IdleAccessService,
   ) {}
 
   @RequirePermission('MEMBER_VIEW')
@@ -46,6 +48,20 @@ export class MembersController {
   @Post('members/till')
   createTill(@CurrentAccess() access: Access, @Body() dto: CreateTillStaffDto) {
     return this.till.create(access, dto);
+  }
+
+  /** Erişimi açık olduğu hâlde uzun süredir kullanmayan kişiler. */
+  @RequirePermission('MEMBER_MANAGE')
+  @Get('members/idle')
+  idleMembers(@CurrentAccess() access: Access) {
+    return this.idle.list(access);
+  }
+
+  @RequirePermission('MEMBER_MANAGE')
+  @HttpCode(200)
+  @Post('members/:id/idle/keep')
+  keepIdle(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.idle.keep(access, id);
   }
 
   /** Personel kartı: kişinin seçilen aydaki mesaisi, izinleri, ücreti, satışı ve görevleri. */

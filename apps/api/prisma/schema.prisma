@@ -8198,6 +8198,8 @@ model MemberSecurity {
   /// Telefon uygulamasından girişi durdurulduysa zamanı ve durduran; boşsa açık.
   appStoppedAt       DateTime? @map("app_stopped_at")
   appStoppedByName   String?   @map("app_stopped_by_name")
+  /// Uzun süredir kullanmadığı hâlde "erişimi kalsın" denildiği an: bir süre yeniden sorulmaz.
+  idleKeptAt         DateTime? @map("idle_kept_at")
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)

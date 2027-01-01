@@ -950,6 +950,7 @@ const sozluk: Record<string, string> = {
   "{ad}: kritik seviye siz bakarken değişti. Liste yenilendi, yeniden bakın.": "{ad} : le seuil critique a changé pendant votre consultation. La liste a été actualisée, vérifiez à nouveau.",
   "Bu giderin tutarı değişmiş. Liste yenilendi, yeniden bakın.": "Le montant de cette dépense a changé. La liste a été actualisée, vérifiez à nouveau.",
   "Yüksek gelen gidere \"baktım, doğru\" denildi": "Une dépense plus élevée que d’habitude a été marquée comme correcte",
+  "Uzun süredir girmeyen kişi için \"erişimi kalsın\" denildi": "L’accès d’une personne absente depuis longtemps a été conservé",
 };
 
 export default sozluk;

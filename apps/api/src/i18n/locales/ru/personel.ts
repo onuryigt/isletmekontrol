@@ -950,6 +950,7 @@ const sozluk: Record<string, string> = {
   "{ad}: kritik seviye siz bakarken değişti. Liste yenilendi, yeniden bakın.": "{ad}: критический уровень изменился, пока вы его просматривали. Список обновлён, проверьте ещё раз.",
   "Bu giderin tutarı değişmiş. Liste yenilendi, yeniden bakın.": "Сумма этого расхода изменилась. Список обновлён, проверьте ещё раз.",
   "Yüksek gelen gidere \"baktım, doğru\" denildi": "Расход выше обычного отмечен как верный",
+  "Uzun süredir girmeyen kişi için \"erişimi kalsın\" denildi": "Доступ сотрудника, давно не входившего в систему, оставлен",
 };
 
 export default sozluk;

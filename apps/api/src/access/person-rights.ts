@@ -43,6 +43,9 @@ export function mayChangePerson(access: Access, target: Access, change: PersonCh
   );
 }
 
+/** Çalışan, vardiya sorumlusu ve denetçide olmayan bir yetkisi (para, personel, ayar) var mı? */
+export const hasWideRights = (target: Access) => target.isOwner || PERMISSIONS.some(({ key }) => !ORDINARY.EMPLOYMENT.has(key) && target.has(key));
+
 /** Kişinin bugünkü yetkisine göre hangi değişiklikler yapılabilir? Pasif ve ayrılmış kişi de değerlendirilir. */
 export async function personChanges(tx: Tx, access: Access, membershipId: string): Promise<Record<PersonChange, boolean>> {
   if (access.isOwner) return { RIGHTS: true, EMPLOYMENT: true };
