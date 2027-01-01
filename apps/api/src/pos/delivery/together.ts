@@ -2,6 +2,7 @@
  * Birlikte gidecek paketler (docs/sozlesme/teslimat-bolgesi.md): kuryeye verilen paketin mahallesine giden
  * öteki hazır paketler ve o mahalleye çıkacak kurye. Yalnız öneridir; kendiliğinden atama yapmaz.
  */
+import { foldTr } from '../../db/tr-search';
 import { MAX_TOGETHER } from './delivery.dto';
 import { neighborhoodKey } from './zones';
 
@@ -13,21 +14,22 @@ export interface TogetherOrder {
   id: string; number: number; status: string; courier: string; shiftId: string | null;
   /** Platform iptal etti. */ stopped: boolean; scheduled: boolean; createdAt: Date;
   /** Mutfaktan çıkacağı söylenen an; bilinmiyorsa `null`. */ readyAt: Date | null;
-  place: string | null; /** Birkaç mahallelik bölgenin adı; bütün adresleri alan bölgede `null`. */ zone: string | null; zoneId: string | null;
+  place: string | null; /** Birkaç mahallelik bölgenin adı; bütün adresleri alan bölgede `null`. */ zone: string | null; zoneId: string | null; address: string | null;
 }
 export interface Together {
   /** `COURIER`: paketler zaten aynı kuryede, birlikte yola çıkarılabilir. */
   by: 'PLACE' | 'ZONE' | 'COURIER'; name: string | null;
-  orders: { id: string; number: number }[];
+  /** Adres, kasiyer yanlış eşleşmeyi görsün diye gelir: aynı adlı mahalle başka ilçede olabilir. */
+  orders: { id: string; number: number; address: string | null }[];
   soon: { number: number; minutes: number }[];
   couriers: { shiftId: string; numbers: number[] }[];
 }
 
 const MARK = /^(.*?)(?:^|[\s.]+)(?:mahallesi|mahalle|mah|mh)(?![\p{L}\p{N}])\.?/u;
-/** Bunlardan sonra yeni bir ad başlar: "Moda Cad. Caferağa Mah." */
-const STREET = /^(cad|cd|caddesi|cadde|sok|sk|sokak|sokağı|bulv|blv|bulvarı|bulvar|apt|apartmanı|sitesi|no|kat|daire|ada|parsel)\.?$/;
+/** Türkçe harfsiz yazım da tanınır (`foldTr`). Bunlardan sonra yeni bir ad başlar: "Moda Cad. Caferağa Mah." */
+const STREET = /^(cad|cd|caddesi|cadde|sok|sk|sokak|sokagi|bulv|blv|bulvari|bulvar|apt|apartmani|sitesi|no|kat|daire|ada|parsel)\.?$/;
 /** Başındaki sayıyla birlikte ad olan kelimeler: "19 Mayıs", "50. Yıl", "500 Evler". */
-const NUMBERED = /^(yıl|evler|ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)$/;
+const NUMBERED = /^(yil|evler|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)$/;
 const lower = (text: string) => text.toLocaleLowerCase('tr-TR');
 
 /** Mahalle alanı; boşsa adreste "… Mah." yazımından önceki ad. En çok üç kelimedir, anlaşılmıyorsa `null`. */
@@ -44,7 +46,7 @@ export function placeName({ neighborhood, address }: { neighborhood?: string | n
     if (!hit?.[1]) continue;
     const words = text.slice(0, hit[1].length).trim().split(/\s+/);
     // Cadde adı ve kapı numarası mahallenin adına girmez; ada ait sayı kalır.
-    const cut = words.map((w, k) => STREET.test(lower(w)) || (/\d/.test(w) && !(/^\d+\.?$/.test(w) && NUMBERED.test(lower(words[k + 1] ?? '')))));
+    const cut = words.map((w, k) => STREET.test(foldTr(w)) || (/\d/.test(w) && !(/^\d+\.?$/.test(w) && NUMBERED.test(foldTr(words[k + 1] ?? '')))));
     const start = cut.lastIndexOf(true) + 1;
     const name = words.slice(start);
     return name.length && name.length <= 3 ? name.join(' ') : null;
@@ -56,7 +58,7 @@ export function together(rows: TogetherOrder[], shifts: { id: string; full: bool
   const list = rows.filter(r => ['ACCEPTED', 'READY', 'CALLED'].includes(r.status) && r.courier === 'OWN' && !r.stopped && !r.scheduled)
     .map(r => ({ ...r, key: r.place && neighborhoodKey(r.place) }))
     .sort((a, b) => +a.createdAt - +b.createdAt || a.number - b.number);
-  const ref = (r: TogetherOrder) => ({ id: r.id, number: r.number });
+  const ref = (r: TogetherOrder) => ({ id: r.id, number: r.number, address: r.address });
   const result = new Map<string, Together>();
   for (const one of list) {
     const others = list.filter(r => r.id !== one.id);

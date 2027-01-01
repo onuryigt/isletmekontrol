@@ -9,12 +9,13 @@ import type { Together } from './types';
 const near: Together = { by: 'PLACE', name: 'Caferağa', orders: [{ id: 'e', number: 43 }, { id: 'f', number: 44 }], soon: [{ number: 45, minutes: 4 }, { number: 46, minutes: 0 }], couriers: [{ shiftId: 's1', numbers: [40, 41] }] };
 const shifts = ['Ece', 'Can'].map((name, i) => ({ id: 's' + i, membershipId: 'm' + i, name, active: 1, daily: 1 }));
 function open(together: Together | null | undefined, status = 'READY', nextActions = ['call', 'cancel']) {
+  let gone = false;
   let order: object = { id: 'd', number: 42, channel: 'DELIVERY', total: 12000, status, age: 11, urgent: true, lines: [], paymentChannel: 'CARD', timeline: [], courier: 'OWN', nextActions, reasons: ['Vazgeçti'], together };
-  const board = () => ({ orders: [order], counts: { ALL: 1 }, labels: { DELIVERY: 'Paket' }, platforms: [], acceptsZones: true, staff: shifts, couriers: shifts, urgent: [], branch: { phone: true, assign: true }, timezone: 'Europe/Istanbul', canManage: true });
+  const board = () => ({ orders: gone ? [] : [order], counts: { ALL: 1 }, labels: { DELIVERY: 'Paket' }, platforms: [], acceptsZones: true, staff: shifts, couriers: shifts, urgent: [], branch: { phone: true, assign: true }, timezone: 'Europe/Istanbul', canManage: true });
   const post = vi.fn().mockResolvedValue({});
   const get = vi.fn().mockImplementation(async (path: string) => path === '/inbox' ? { calls: [], requests: [], tables: [] } : board());
   render(<DeliveryScreen api={{ delivery: { get, post, menu: vi.fn().mockResolvedValue({ items: [], optionGroups: [] }) } } as unknown as PosApi} onFatal={() => false} onLock={vi.fn()} membershipId="m" courier={false} />);
-  return { post, change: (value: Together | null, more: object = {}) => { order = { ...order, together: value, ...more }; } };
+  return { post, leave: () => { gone = true; }, change: (value: Together | null, more: object = {}) => { order = { ...order, together: value, ...more }; } };
 }
 const start = async () => fireEvent.click(await screen.findByText(/Acil · 11 dk/));
 const sent = (post: ReturnType<typeof vi.fn>) => post.mock.calls.filter(([path]) => path === '/orders/d').map(([, body]) => body);
@@ -83,4 +84,16 @@ it('açık siparişi öteki kasa ilerlettiyse ret nedeni yeni adımda da görün
   expect(screen.getByRole('alert')).toHaveTextContent('#42 artık birlikte gönderilemez.');
   fireEvent.click(handover);
   await waitFor(() => expect(screen.queryByText('#42 artık birlikte gönderilemez.')).toBeNull());
+});
+
+it('sipariş seçili sekmeden çıkınca ret nedeni listenin üstünde kalır', async () => {
+  const { post, leave } = open({ by: 'COURIER', name: null, orders: [{ id: 'e', number: 43, address: 'Moda Cad. 1' }], soon: [], couriers: [] }, 'CALLED', ['handover']);
+  await start();
+  fireEvent.click(screen.getByRole('button', { name: /^#43.*Moda Cad. 1/ }));
+  post.mockImplementationOnce(async () => { leave(); throw new ApiError(409, '#42 artık birlikte gönderilemez.', 'DELIVERY_TOGETHER_CHANGED'); });
+  fireEvent.click(screen.getByRole('button', { name: 'Kuryeye teslim et · 2 paket' }));
+  expect(await screen.findByText('Sipariş seçin')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('#42 artık birlikte gönderilemez.');
+  fireEvent.click(screen.getByRole('button', { name: 'Tamam' }));
+  expect(screen.queryByRole('alert')).toBeNull();
 });

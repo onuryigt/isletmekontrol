@@ -65,7 +65,7 @@ export type Shift = Staff & { full?: boolean; id: string; canHandOver?: boolean;
 export interface Together {
   /** `COURIER`: paketler zaten aynı kuryede. */
   by: 'PLACE' | 'ZONE' | 'COURIER'; name: string | null;
-  orders: { id: string; number: number }[]; soon: { number: number; minutes: number }[]; couriers: { shiftId: string; numbers: number[] }[];
+  orders: { id: string; number: number; address?: string | null }[]; soon: { number: number; minutes: number }[]; couriers: { shiftId: string; numbers: number[] }[];
 }
 export type Order = {
   courierLate?: boolean; courierWait?: number | null;

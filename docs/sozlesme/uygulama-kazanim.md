@@ -13,6 +13,6 @@
 
 ## Kasada
 
-`GET /pos/tickets/:id/loyalty` yanıtında `earn` aynı biçimdedir; söz verilemiyorsa `null` gelir. Kazandıran ürün seçimi adisyonun açıldığı andakidir. Adisyonda sadakat, personel puanı ya da Ödenmez ile alınmış ödeme varsa `null` olur.
+`GET /pos/tickets/:id/loyalty` yanıtında `earn` aynı biçimdedir; söz verilemiyorsa `null` gelir. Kazandıran ürün seçimi adisyonun açıldığı andakidir. Adisyonda sadakat, personel puanı, Ödenmez ya da puan kazandırmayan kurumsal müşteriyle alınmış ödeme varsa `null` olur.
 
 Satış ekranı bunu ödeme düğmelerinin üstündeki şeritte yazar: eksik tutar, adisyondaki kalan tutarı geçmiyorsa ("Damga için ₺50,00 eksik"); damga, hediyeye en çok iki tane kalınca ("Hediyeye 1 damga kalacak", "Bu alışverişle hediye kazanıyor").

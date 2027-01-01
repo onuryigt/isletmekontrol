@@ -34,7 +34,7 @@ describe('birlikte gidecek paketler', () => {
     const cooking = await parcel('Caferağa Mah. 9', {}, false), far = await parcel('Fenerbahçe Mah. 3');
     const list = await orders();
     const ref = (id: string) => ({ id, number: list.find(o => o.id === id)!.number });
-    expect((await of(one)).together).toEqual({ by: 'PLACE', name: 'Caferağa', orders: [ref(two)], soon: [{ number: ref(cooking).number, minutes: expect.any(Number) }], couriers: [] });
+    expect((await of(one)).together).toEqual({ by: 'PLACE', name: 'Caferağa', orders: [{ ...ref(two), address: 'Sakız Sok. 5' }], soon: [{ number: ref(cooking).number, minutes: expect.any(Number) }], couriers: [] });
     expect((await of(far)).together).toBeNull();
     expect((await of(cooking)).together).toBeNull();
 
@@ -57,7 +57,7 @@ describe('birlikte gidecek paketler', () => {
     await a.act(cooking, 'prepared');
     expect((await of(cooking)).together).toMatchObject({ by: 'PLACE', orders: [], couriers: [{ shiftId: shift, numbers: [ref(one).number, ref(two).number] }] });
 
-    expect((await of(one)).together).toMatchObject({ by: 'COURIER', orders: [ref(two)] });
+    expect((await of(one)).together).toMatchObject({ by: 'COURIER', orders: [{ ...ref(two), address: 'Sakız Sok. 5' }] });
     await a.act(one, 'handover', { together: [far] }, 409);
     await a.act(one, 'handover', { together: [two] });
     expect([(await of(one)).status, (await of(two)).status]).toEqual(['HANDOVER', 'HANDOVER']);

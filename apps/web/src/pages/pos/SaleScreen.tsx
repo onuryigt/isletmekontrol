@@ -636,8 +636,8 @@ export function SaleScreen({
   // ---- POS-4: adisyon işlemleri ----
   const loadOpenRef = useRef<() => Promise<void>>(async () => undefined);
   // Sepet ve adisyon menüsü aynı müşteri doğrulama ve ödeme akışını açar.
-  const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
-    ? methods.find(m => m.kind === 'LOYALTY') : undefined;
+  const payable = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0;
+  const loyalty = payable ? methods.find(m => m.kind === 'LOYALTY') : undefined;
   const moveAccess = () => {
     const hub = rt.hub.snapshot();
     const ops = opsState.ops;
@@ -1061,8 +1061,8 @@ export function SaleScreen({
   // Müşteri bağlanan ve henüz sipariş gönderilmeyen adisyonda her zamankileri.
   const usualItems = useUsual(api, online && !readOnly && ticket.server?.status === 'OPEN' && !ticket.server.localOnly && ticket.server.customerLabel && !lines.some((l) => l.sent || l.sentAt) ? ticket.server : null, customerSaved);
   const usual = usualRounds(usualItems, itemMap, groupMap, pkg?.terminal?.timezone, new Date(), nav.hidden);
-  // Puanı bu adisyonda kullanıldıysa yeniden hatırlatılmaz.
-  const { reward, next: nextReward } = useReward(api, loyalty && online && !readOnly && !ticket.queued && ticket.server?.customerLabel && !ticket.server.localOnly &&
+  // Puanı bu adisyonda kullanıldıysa yeniden hatırlatılmaz. Kazanacağı, puanla ödeme kapalıyken de söylenir.
+  const { reward, next: nextReward } = useReward(api, payable && online && !readOnly && !ticket.queued && ticket.server?.customerLabel && !ticket.server.localOnly &&
     !ticket.server.payments.some((p) => p.kind === 'LOYALTY' && p.status === 'SUCCESS') ? ticket.server : null, customerSaved);
   const repeating = useRef(false);
   const repeatRound = async (round: Round | null | undefined) => {
@@ -2421,7 +2421,7 @@ export function SaleScreen({
           onPay={quickPay}
           suggestions={suggestions}
           onSuggest={addItem}
-          reward={reward} nextReward={nextReward}
+          reward={loyalty ? reward : null} nextReward={nextReward}
           onReward={openLoyalty}
           round={round?.text}
           onRepeatRound={() => void repeatRound(round)}

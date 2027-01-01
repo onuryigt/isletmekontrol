@@ -86,7 +86,7 @@ async function togetherOf(tx: Tx, branchId: string, all: Waiting[], shifts: { id
       // İşletmenin mahalle listesinde bulunan ad geçer: yazımı farklı adresler de aynı mahallede buluşur.
       place: listed?.zone && listed.neighborhood ? listed.neighborhood : address ? placeName(address) : null,
       // Mahallesiz bölge "öteki bütün adresler" demektir; aynı yönü göstermez.
-      zoneId: d.zoneId, zone: zones.some(z => z.id === d.zoneId && z.neighborhoods.length) ? d.zoneName : null,
+      address: address?.address ?? null, zoneId: d.zoneId, zone: zones.some(z => z.id === d.zoneId && z.neighborhoods.length) ? d.zoneName : null,
     };
   }), shifts, now);
 }

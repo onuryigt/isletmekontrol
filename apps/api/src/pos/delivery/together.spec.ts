@@ -5,7 +5,7 @@ const at = (minutes: number) => new Date(+now + minutes * 60000);
 let next = 1;
 const row = (extra: Partial<TogetherOrder> = {}): TogetherOrder => ({
   id: 'p' + next, number: next++, status: 'READY', courier: 'OWN', shiftId: null, stopped: false, scheduled: false,
-  createdAt: at(-20), readyAt: null, place: 'Caferağa', zone: null, zoneId: null, ...extra,
+  createdAt: at(-20), readyAt: null, place: 'Caferağa', zone: null, zoneId: null, address: null, ...extra,
 });
 const shifts = [{ id: 'ali', full: false }, { id: 'veli', full: true }];
 
@@ -19,7 +19,8 @@ describe('adresin mahallesi', () => {
   });
   it('sayıyla başlayan ad korunur; kapı numarası ve cadde adı ada karışmaz', () => {
     const names: [string, string][] = [['50. Yıl Mah. 4', '50. Yıl'], ['75. Yıl Mah. 4', '75. Yıl'], ['19 Mayıs Mah. Gül Sok. 3', '19 Mayıs'], ['Gül Sok. No 3 19 Mayıs Mah.', '19 Mayıs'],
-      ['Moda Cad. Caferağa Mah. No 5', 'Caferağa'], ['Gül Sokak 12/3 Yeni Moda Mah.', 'Yeni Moda']];
+      ['Moda Cad. Caferağa Mah. No 5', 'Caferağa'], ['Gül Sokak 12/3 Yeni Moda Mah.', 'Yeni Moda'],
+      ['19 Mayis Mah. 4', '19 Mayis'], ['29 Mayis Mah. 4', '29 Mayis'], ['75. Yil Mah.', '75. Yil'], ['Gul Sokagi Caferaga Mah.', 'Caferaga']];
     for (const [address, name] of names) expect(placeName({ address })).toBe(name);
     expect(placeName({ neighborhood: '19 Mayıs Mahallesi' })).toBe('19 Mayıs');
   });
@@ -30,9 +31,9 @@ describe('adresin mahallesi', () => {
 
 describe('birlikte gidecek paketler', () => {
   it('aynı mahallenin hazır paketleri, en eskisi üstte', () => {
-    const one = row(), old = row({ createdAt: at(-40), place: 'CAFERAĞA' }), late = row({ createdAt: at(-5) });
+    const one = row(), old = row({ createdAt: at(-40), place: 'CAFERAĞA', address: 'Moda Cad. 1' }), late = row({ createdAt: at(-5) });
     const r = together([one, late, old, row({ place: 'Moda' }), row({ place: null })], shifts, now).get(one.id);
-    expect(r).toEqual({ by: 'PLACE', name: 'Caferağa', orders: [{ id: old.id, number: old.number }, { id: late.id, number: late.number }], soon: [], couriers: [] });
+    expect(r).toEqual({ by: 'PLACE', name: 'Caferağa', orders: [{ id: old.id, number: old.number, address: 'Moda Cad. 1' }, { id: late.id, number: late.number, address: null }], soon: [], couriers: [] });
   });
   it('başka kuryenin, platformun iptal ettiği ve ileri saatli paket önerilmez', () => {
     const one = row();
@@ -65,6 +66,6 @@ describe('birlikte gidecek paketler', () => {
   it('aynı kuryeye verilmiş paketler yola birlikte çıkar; adresi sorulmaz', () => {
     const one = row({ status: 'CALLED', shiftId: 'ali' }), two = row({ status: 'CALLED', shiftId: 'ali', place: 'Moda' });
     const r = together([one, two, row({ status: 'CALLED', shiftId: 'veli' }), row({ status: 'CALLED', shiftId: 'ali', stopped: true })], shifts, now);
-    expect(r.get(one.id)).toEqual({ by: 'COURIER', name: null, orders: [{ id: two.id, number: two.number }], soon: [], couriers: [] });
+    expect(r.get(one.id)).toEqual({ by: 'COURIER', name: null, orders: [{ id: two.id, number: two.number, address: null }], soon: [], couriers: [] });
   });
 });

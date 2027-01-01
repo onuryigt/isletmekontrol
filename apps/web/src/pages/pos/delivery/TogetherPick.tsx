@@ -14,7 +14,8 @@ export function TogetherPick({ value, picked, disabled, onPick }: { value: Toget
     : by === 'PLACE' ? tr('Aynı mahalleye giden: {name}', 'Going to the same neighbourhood: {name}', { name })
     : tr('Aynı bölgeye giden: {name}', 'Going to the same zone: {name}', { name })}</legend>
     {orders.map(o => <button key={o.id} type="button" disabled={disabled} aria-pressed={picked.includes(o.id)}
-      onClick={() => onPick(picked.includes(o.id) ? picked.filter(id => id !== o.id) : [...picked, o.id])}>{'#' + o.number}</button>)}
+      onClick={() => onPick(picked.includes(o.id) ? picked.filter(id => id !== o.id) : [...picked, o.id])}>{'#' + o.number}
+      {o.address && <small style={{ display: 'block', maxWidth: 240, color: 'inherit', fontWeight: 400, whiteSpace: 'normal', overflowWrap: 'anywhere' }}><bdi>{o.address}</bdi></small>}</button>)}
     {all && <button type="button" disabled={disabled} onClick={() => onPick(orders.map(o => o.id))}>{tr('Hepsini ekle', 'Add all')}</button>}
     {soon.length > 0 && <small>{soon.map(s => s.minutes ? tr('#{n} yaklaşık {m} dk sonra hazır', '#{n} ready in about {m} min', { n: s.number, m: s.minutes }) : tr('#{n} hazır olmak üzere', '#{n} about to be ready', { n: s.number })).join(' · ')}</small>}
   </fieldset>;

@@ -593,7 +593,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, te
     catch (e) { if (!onFatal(e)) setError(errorText(e)); }
   }
   const [refused, setRefused] = useState<{ id: string; text: string }>();
-  useEffect(() => { setRefused(current => current && current.id !== order?.id && !courier ? undefined : current); }, [order?.id, courier]);
+  useEffect(() => { setRefused(current => current && order && current.id !== order.id && !courier ? undefined : current); }, [order?.id, courier]);
   const mine = b?.couriers.find(c => c.membershipId === membershipId && !c.closedAt);
   const detail = (o: Order) => <article className="card stack" key={o.id + o.status + (o.remoteCancelled ? ':iptal:' + o.nextActions.join(',') : '')}>
     <Detail o={o} b={b!} />
@@ -601,6 +601,9 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, te
     <Decision readLatest={readLatest} deliveries={deliveries} key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh}
       refused={refused?.id === o.id ? refused.text : undefined} onRefused={text => setRefused(text ? { id: o.id, text } : undefined)} />
   </article>;
+  // Ret alan sipariş seçili sekmeden çıkınca ayrıntısı da gider; neden listenin üstünde kalır, yoksa işlem olmuş sanılır.
+  const shown = !!refused && (courier ? !!b?.orders.some(o => o.id === refused.id && mine && o.shiftId === mine.id) : order?.id === refused.id);
+  const lost = refused && !shown && <div className="row spread"><p role="alert">{refused.text}</p><button type="button" onClick={() => setRefused(undefined)}>{t('Tamam')}</button></div>;
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">
     <header className="delivery-header"><div><h1>{courier ? tr('Teslimatlarım', 'My deliveries') : tr('Paket servis', 'Delivery service')}</h1></div>
@@ -640,8 +643,8 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, te
         membershipId={membershipId} visible={shifts && form === undefined} stale={!!error}
         onFatal={onFatal} readLatest={readLatest} />}
       {form !== undefined && <OrderForm orderTypes={orderTypes} key={form + remote} remote={remote} api={api.delivery} b={b} phone={form} done={(id, info) => { setRemote(false); setForm(undefined); setNotice(info); if (id) { select(id); void refresh(); } }} />}
-      {form === undefined && (courier ? <><div className="delivery-filters">{tabs}</div>{b.orders.filter(o => mine && o.shiftId === mine.id).map(detail)}{pagination}</> : <>
-        <div className="delivery-filters">{tabs}</div>
+      {form === undefined && (courier ? <>{lost}<div className="delivery-filters">{tabs}</div>{b.orders.filter(o => mine && o.shiftId === mine.id).map(detail)}{pagination}</> : <>
+        {lost}<div className="delivery-filters">{tabs}</div>
         {!b.counts.ALL ? <section className="delivery-empty-state">
           <strong>{tr('Şu anda sipariş yok', 'No orders right now')}</strong>
           <p>{b.branch.phone ? tr('Telefon siparişi aldığınızda ürünleri seçip teslimatı buradan takip edebilirsiniz.', 'When you take a phone order, choose the items and follow the delivery here.') : tr('Siparişler geldiğinde bu ekranda görünecek.', 'Orders will appear here when they arrive.')}</p>

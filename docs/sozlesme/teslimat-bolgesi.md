@@ -116,11 +116,11 @@ Aynı ayar gövdesine `courierMinutes` (0-180, `0`: kapalı) eklendi; gönderilm
 Kasa panosunda (`GET /pos/terminal/delivery`) her siparişte `together` alanı vardır; öneri yoksa `null`, alan hiç yoksa sunucu eskidir. Yalnız işletmenin kendi kuryesinde ve kurye ataması açıkken dolar.
 
 ```json
-{ "by": "PLACE", "name": "Caferağa", "orders": [{ "id": "…", "number": 43 }], "soon": [{ "number": 45, "minutes": 4 }], "couriers": [{ "shiftId": "…", "numbers": [40, 41] }] }
+{ "by": "PLACE", "name": "Caferağa", "orders": [{ "id": "…", "number": 43, "address": "Moda Cad. 1" }], "soon": [{ "number": 45, "minutes": 4 }], "couriers": [{ "shiftId": "…", "numbers": [40, 41] }] }
 ```
 
 - Hazır pakette `by: "PLACE"`: aynı mahalle. Mahalle önce açık bölgelerin mahalle listesinde aranır; yoksa adres kaydındaki alandan, o da boşsa "… Mah." yazımından okunur. İlçesi ya da teslimat bölgesi farklı yazılmış aynı adlı mahalleler ayrıdır. O mahalleye giden yoksa ve iki paketten birinin mahallesi bilinmiyorsa `ZONE`: aynı teslimat bölgesi (bütün adresleri alan bölge sayılmaz).
-- `orders`: kuryeye hazır en çok 30 paket. `soon`: on dakika içinde hazır olacak en çok beş paket, yalnız bilgi; söylenen süresi beş dakikadan çok geçmiş paket yazılmaz. `couriers`: aynı yere paketi olup yola çıkmamış, sınırı dolmamış kuryeler.
+- `orders`: kuryeye hazır en çok 30 paket. İlçesi yalnız açık adreste yazan aynı adlı mahalleler ayırt edilemez; ekran `address` alanını göstermelidir. `soon`: on dakika içinde hazır olacak en çok beş paket, yalnız bilgi; söylenen süresi beş dakikadan çok geçmiş paket yazılmaz. `couriers`: aynı yere paketi olup yola çıkmamış, sınırı dolmamış kuryeler.
 - Kuryeye verilmiş pakette `by: "COURIER"`: aynı kuryedeki, yola çıkmamış öteki paketler.
 
 `POST /pos/terminal/delivery/orders/:id` gövdesine `together: ["sipariş"]` (en çok 30) eklendi; yalnız `call` ve `handover` adımında geçer, ötekinde `400`. Paketlerin hepsi birlikte yazılır, biri olmazsa hiçbiri değişmez:
