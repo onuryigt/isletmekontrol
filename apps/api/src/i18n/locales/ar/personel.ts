@@ -568,6 +568,7 @@ const sozluk: Record<string, string> = {
   "Saat geçersiz.": "الساعة غير صالحة.",
   "Saatler SS:DD biçiminde olmalı (ör. 09:30).": "يجب أن تكون الساعات بصيغة HH:MM (مثل 09:30).",
   "Saatleri değiştirirken düzeltme nedenini yazın.": "اكتبوا سبب التصحيح عند تغيير الساعات.",
+  "Bu kaydın çıkışı bu arada yazılmış. Güncel saatlere bakın.": "تم إدخال خروج هذا السجل في هذه الأثناء. راجعوا الساعات الحالية.",
   "Saatlik": "بالساعة",
   "Saatlik izin tek gün için girilir.": "تُدخل الإجازة بالساعات ليوم واحد.",
   "Saatlik izinde başlangıç ve bitiş saatini birlikte girin.": "أدخلوا ساعة البداية وساعة النهاية معًا في الإجازة بالساعات.",

@@ -6,6 +6,7 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { recordedClock, recordedDayShift } from '../common/clock';
 import type { PermissionKey } from '../access/permissions';
 import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
@@ -38,6 +39,8 @@ export interface StockBranch {
   businessId: string;
   businessName: string;
   tz: string;
+  /** İş günü kayması (dakika): satıştaki kuralla aynıdır, gece yarısını geçen şubede gün kesim saatine kadar sürer. */
+  shift: number;
   archived: boolean;
 }
 
@@ -46,8 +49,10 @@ const BRANCH_SELECT = {
   name: true,
   businessId: true,
   timezone: true,
+  dayCutoffHour: true,
   archivedAt: true,
   business: { select: { name: true, timezone: true, archivedAt: true } },
+  salesTarget: { select: { openHour: true, closeHour: true } },
 } satisfies Prisma.BranchSelect;
 
 type BranchRow = Prisma.BranchGetPayload<{ select: typeof BRANCH_SELECT }>;
@@ -58,14 +63,20 @@ const toBranch = (b: BranchRow): StockBranch => ({
   businessId: b.businessId,
   businessName: b.business.name,
   tz: b.timezone ?? b.business.timezone,
+  shift: recordedDayShift(b.dayCutoffHour, b.salesTarget),
   archived: !!(b.archivedAt || b.business.archivedAt),
 });
 
-/** Şubeyi getirir ve izinlerden biriyle kapsandığını denetler. */
-export async function coveredBranch(tx: Tx, access: Access, branchId: string, perms: readonly PermissionKey[], opts: { active?: boolean } = {}): Promise<StockBranch> {
+/** Şubenin kapsam denetimi yapılmamış hali. */
+export async function stockBranch(tx: Tx, branchId: string): Promise<StockBranch> {
   const row = await tx.branch.findUnique({ where: { id: branchId }, select: BRANCH_SELECT });
   if (!row) throw new NotFoundException('Şube bulunamadı.');
-  const b = toBranch(row);
+  return toBranch(row);
+}
+
+/** Şubeyi getirir ve izinlerden biriyle kapsandığını denetler. */
+export async function coveredBranch(tx: Tx, access: Access, branchId: string, perms: readonly PermissionKey[], opts: { active?: boolean } = {}): Promise<StockBranch> {
+  const b = await stockBranch(tx, branchId);
   if (!perms.some((p) => access.coversBranch(p, b))) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
   if (opts.active && b.archived) throw new BadRequestException('Arşivlenmiş şubeye kayıt girilemez.');
   return b;
@@ -139,8 +150,14 @@ export function dbDay(value: string, label = 'Tarih'): Date {
   return d;
 }
 
-/** Şubenin bugünü. */
+/** Şubenin takvimdeki bugünü. */
 export const todayIn = (tz: string, now = new Date()) => dayIn(now, tz);
+
+/**
+ * Şubenin süren iş günü. Stok kaydı bu güne yazılır: gece yarısından sonra
+ * atılan ya da sayılan mal, aynı gecenin satışıyla aynı güne düşer.
+ */
+export const workDay = (b: Pick<StockBranch, 'tz' | 'shift'>, now = new Date()) => recordedClock(now, b.tz, b.shift).day;
 
 // Ortak raporun varsayılan üst sınırı, görünür şubelerde başlamış en son yerel gündür.
 export function stockReportDay(branches: readonly Pick<StockBranch, 'tz'>[], now = new Date()): string {
@@ -148,10 +165,10 @@ export function stockReportDay(branches: readonly Pick<StockBranch, 'tz'>[], now
   return days.sort().pop() ?? iso(now);
 }
 
-/** Belge tarihi: verilmezse şubenin bugünü; gelecekte olamaz, en çok 366 gün geriye. */
-export function documentDay(value: string | undefined, tz: string, now = new Date()): Date {
-  const today = todayIn(tz, now);
-  const day = value ?? today;
+/** Belge tarihi: verilmezse şubenin süren iş günü; takvimde gelecekte olamaz, en çok 366 gün geriye. */
+export function documentDay(value: string | undefined, branch: Pick<StockBranch, 'tz' | 'shift'>, now = new Date()): Date {
+  const today = todayIn(branch.tz, now);
+  const day = value ?? workDay(branch, now);
   const d = dbDay(day);
   if (day > today) throw new BadRequestException('Tarih gelecekte olamaz.');
   if (dbDay(today).getTime() - d.getTime() > 366 * 86_400_000) throw new BadRequestException('Tarih en çok bir yıl geriye girilebilir.');

@@ -129,7 +129,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
           <EmptyState title={t('Tedarikçi yok')} text={t('Cari hesaplarda tedarikçi olarak işaretlenen kişi ve firmalar burada görünür.')} />
         )}
       </Box>
-      {cardId && meta.acceptsRejected && <SupplierCardDialog supplier={supplierOf(cardId) ?? { id: cardId, name: q.data?.rows.find((r) => r.supplier.id === cardId)?.supplier.name ?? t('Tedarikçi') }} filter={f} onOrder={(id) => ctx.go('siparisler', { siparis: id })} onClose={() => setCardId('')} />}
+      {cardId && meta.acceptsRejected && <SupplierCardDialog key={cardId} onSupplier={setCardId} supplier={supplierOf(cardId) ?? { id: cardId, name: q.data?.rows.find((r) => r.supplier.id === cardId)?.supplier.name ?? t('Tedarikçi') }} filter={f} onOrder={(id) => ctx.go('siparisler', { siparis: id })} onClose={() => setCardId('')} />}
       {editing && <ScheduleDialog supplier={editing} onClose={() => setEditing(null)} />}
     </Stack>
   );

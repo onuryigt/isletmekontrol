@@ -31,7 +31,7 @@ async function panel(item: Item = pulse, sessions: object[] = [], timeline: obje
     [`PUT /pos-admin/drawers/${BRANCH_ID}/rules`]: ({ body }: FakeRequest) => { item = { ...item, drawer: { ...item.drawer, ...body } }; return item.drawer; },
   } });
   // Sayfa ayrı paketten yüklenir; yoğun makinede ilk açılış uzayabilir.
-  await screen.findByText('Kuralları kaydet', {}, { timeout: 30_000 });
+  fireEvent.click(await screen.findByText('Uyarı sınırları', {}, { timeout: 30_000 }));
   return api.calls;
 }
 const hours = () => screen.getByLabelText('Açık kasa uyarısı (saat)');
@@ -114,7 +114,7 @@ describe('Paneldeki açık kasa ve ara sayımlar', () => {
     const row = { id: 'c', createdAt: from, actor: 'Ayşe', cash: 152005, note: 'Öğlen sayımı' };
     await panel(pulse, [{ ...shift, spotCounts: [{ ...row, expected: 152010, diff: -5 }, { ...row, id: 'e', note: 'Farksız kayıt' }] }],
       [{ id: 'c', kind: 'COUNT', actor: 'Ayşe', createdAt: from, amount: 152005, diff: -5 }, { id: 'z', kind: 'COUNT', actor: 'Veli', createdAt: from, amount: 0, diff: 0 }]);
-    expect(screen.getByText('Öğlen sayımı').parentElement).toHaveTextContent('Ara sayım2026-01-02 05:00 · Ayşe₺1.520,05Beklenen nakit ₺1.520,10Fark -₺0,05');
+    expect(screen.getByText('Öğlen sayımı').parentElement).toHaveTextContent('Ara sayım2 Oca 2026 05:00 · Ayşe₺1.520,05Beklenen nakit ₺1.520,10Fark -₺0,05');
     expect(screen.getByText('Farksız kayıt').parentElement).not.toHaveTextContent(/Beklenen|Fark /);
     expect(screen.getByText('₺1.520,05 · Fark -₺0,05')).toBeVisible();
     expect(within(screen.getByText('Veli').parentElement!).getByText('₺0,00 · Fark ₺0,00')).toBeVisible();
@@ -159,12 +159,12 @@ it('yeniden açılan günün her kapanışını bir kez, şubenin saati ve gerek
   await panel(pulse, [shift, { ...shift, id: 's2' }], [
     { id: 'event', actor: 'Can', kind: 'DAY_REOPEN', createdAt: first.reopenedAt, amount: 0 },
   ], [], [second, first, { ...second, businessDate: '2026-01-01', part: 1, zNo: 'Z-100' }]);
-  const history = screen.getByRole('region', { name: 'İş günü · 2026-01-02' });
+  const history = screen.getByRole('region', { name: 'İş günü · 2 Oca 2026' });
   const rows = within(history).getAllByRole('listitem');
   expect(rows).toHaveLength(2);
-  expect(rows[0]).toHaveTextContent(/2026-01-03 01:00.*Ada.*Z-101/);
-  expect(rows[0]).toHaveTextContent(/Yeniden açıldı.*2026-01-03 01:09.*Ece.*Yeniden açma nedeni.*Son teslimat eksik/);
-  expect(rows[1]).toHaveTextContent(/2026-01-03 02:00.*Can.*Z-102/);
+  expect(rows[0]).toHaveTextContent(/3 Oca 2026 01:00.*Ada.*Z-101/);
+  expect(rows[0]).toHaveTextContent(/Yeniden açıldı.*3 Oca 2026 01:09.*Ece.*Yeniden açma nedeni.*Son teslimat eksik/);
+  expect(rows[1]).toHaveTextContent(/3 Oca 2026 02:00.*Can.*Z-102/);
   expect(rows[1]).not.toHaveTextContent('Yeniden açıldı');
   expect(screen.queryByText(/Z-100/)).toBeNull();
   expect(screen.queryByText('DAY_REOPEN')).toBeNull();
@@ -174,7 +174,7 @@ it('yeniden açılan günün her kapanışını bir kez, şubenin saati ve gerek
 it('yeni kapanış henüz yoksa onaylanmış gibi göstermez ve Z numarası uydurmaz', async () => {
   await panel(pulse, [shift], [], [], [{ businessDate: shift.businessDate, part: 1, closedAt: from,
     closedBy: 'Can', reopenedAt: '2026-01-02T03:00:00Z', reopenedBy: 'Ece', zNo: null }]);
-  const row = screen.getByRole('region', { name: 'İş günü · 2026-01-02' });
+  const row = screen.getByRole('region', { name: 'İş günü · 2 Oca 2026' });
   expect(within(row).getAllByRole('listitem')).toHaveLength(1);
   expect(row).toHaveTextContent('Yeniden açıldı');
   expect(row).not.toHaveTextContent(/Onaylandı|Z raporu|Yeniden açma nedeni/);

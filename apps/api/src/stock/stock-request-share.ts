@@ -43,11 +43,11 @@ export function shareStep(free: number, pack: number | null, whole: boolean): nu
  */
 export function rightsOf(free: number, claims: Claim[]): Map<string, number> {
   const wanted = claims.filter((c) => c.asked > 0);
-  const give = (c: Claim, days: number) => Math.min(c.asked, Math.max(0, days * paceOf(c) - c.stock));
+  const give = (c: Claim, days: number) => Math.min(c.asked, Math.max(0, days * claimPace(c) - c.stock));
   if (!(free > 0)) return new Map(claims.map((c) => [c.id, 0]));
   if (sumOf(wanted, (c) => c.asked) <= free) return new Map(claims.map((c) => [c.id, c.asked]));
   let low = 0;
-  let high = Math.max(...wanted.map((c) => (c.stock + c.asked) / paceOf(c)));
+  let high = Math.max(...wanted.map((c) => (c.stock + c.asked) / claimPace(c)));
   for (let i = 0; i < 60; i++) {
     const mid = (low + high) / 2;
     if (sumOf(wanted, (c) => give(c, mid)) > free) high = mid;
@@ -57,7 +57,7 @@ export function rightsOf(free: number, claims: Claim[]): Map<string, number> {
 }
 
 const sumOf = (list: Claim[], f: (c: Claim) => number) => list.reduce((s, c) => s + f(c), 0);
-const paceOf = (c: Claim) => c.perDay || (c.stock + c.asked) / KEEP_DAYS;
+const claimPace = (c: Claim) => c.perDay || (c.stock + c.asked) / KEEP_DAYS;
 
 /**
  * Payları adıma oturtur. Kimse istediğinden çoğunu almaz, toplam eldekini aşmaz.
@@ -105,7 +105,7 @@ export function shareOut(free: number, claims: Claim[], step: number): Map<strin
     const next = claims
       .map((c) => ({ c, add: Math.min(stepOf(c), c.asked - out.get(c.id)!) }))
       .filter((x) => x.add > tiny && x.add <= rest + tiny)
-      .sort((a, b) => (a.c.stock + out.get(a.c.id)!) / paceOf(a.c) - (b.c.stock + out.get(b.c.id)!) / paceOf(b.c))[0];
+      .sort((a, b) => (a.c.stock + out.get(a.c.id)!) / claimPace(a.c) - (b.c.stock + out.get(b.c.id)!) / claimPace(b.c))[0];
     if (!next) break;
     out.set(next.c.id, out.get(next.c.id)! + next.add);
     rest -= next.add;
@@ -226,6 +226,45 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
     const packs = new Set(branches.map(packOf));
     /** Şubenin talebine giden; tedarik eden şubede kalanı kendine ayrılır. */
     const toRequest = (c: Claim) => (c.id === t.supplyBranchId ? Math.min(given.get(c.id)!, ownAsked) : given.get(c.id)!);
+    /** Payın talep satırlarına yazılışı; `placed` yazılabilen miktardır. */
+    const place = (c: Claim, share: number) => {
+      // Önce daha önce bırakılan miktar, sonra talepler eskiden yeniye.
+      const carriedHere = restOf(waiting, c.id);
+      const parts = new Map<string, number>();
+      const size = (l: StockProductRequestLine) => convertQuantity(1, units.get(l.unitId)!, to);
+      /** Satıra düşen; adetli üründe koli bölünmez. */
+      const fit = (l: StockProductRequestLine, need: Dec, have: Dec) =>
+        need.lte(have) ? need : whole && size(l).gt(1) && size(l).lte(Math.max(0, free)) ? have.div(size(l)).floor().mul(size(l)) : have;
+      let left = dec(Math.max(0, share)).toDecimalPlaces(4);
+      for (const l of waiting.filter((r) => r.branchId === c.id).flatMap((r) => reqLines(r.id))) left = left.sub(fit(l, base(l, lineRemaining(l)), left));
+      const wants = pending.filter((p) => p.r.branchId === c.id).flatMap((p) => reqLines(p.r.id));
+      // Adetli üründe önce koli satırları dolar: adet satırı her kalanı alabilir, koli alamaz.
+      if (whole) wants.sort((a, b) => size(b).comparedTo(size(a)));
+      for (const l of wants) {
+        const need = base(l, l.quantity);
+        // Hem koli hem adet isteyen şubede sığmayan miktar adet talebine geçer.
+        const part = fit(l, need, left);
+        left = left.sub(part);
+        // Satırın kendi birimiyle; istenenden çok yazılmaz.
+        parts.set(l.id, Number(part.eq(need) ? l.quantity : inUnit(part, units.get(l.unitId)!, to)));
+      }
+      return { carriedHere, parts, placed: whole ? dec(share).sub(left).toDecimalPlaces(4).toNumber() : share };
+    };
+    const spots = new Map(claims.filter((c) => branches.includes(c.id)).map((c) => [c.id, place(c, toRequest(c))]));
+    if (whole) {
+      // Bir şubenin satırlarına sığmayan birkaç adet, önce biten öteki şubeye gider; kimseye sığmazsa depoda kalır.
+      let spare = [...spots].reduce((s, [id, x]) => s + toRequest(claims.find((c) => c.id === id)!) - x.placed, 0);
+      const queue = claims.filter((c) => spots.has(c.id)).sort((a, b) => (a.stock + spots.get(a.id)!.placed) / claimPace(a) - (b.stock + spots.get(b.id)!.placed) / claimPace(b));
+      for (const c of queue) {
+        const limit = c.id === t.supplyBranchId ? ownAsked : c.asked;
+        const had = spots.get(c.id)!.placed;
+        if (spare < 1 || had >= limit) continue;
+        const next = place(c, Math.min(limit, had + spare));
+        if (next.placed <= had) continue;
+        spots.set(c.id, next);
+        spare -= next.placed - had;
+      }
+    }
     const row = (c: Claim, quantity: number, gets = quantity) => ({
       branchId: c.id,
       branchName: nameOf.get(c.id) ?? '',
@@ -246,13 +285,11 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
       asked: asked + carried,
       /** Bütün payların katı olan koli; şubeler farklı istediyse boş (`branches[].packQuantity`). */
       packQuantity: packs.size === 1 ? [...packs][0] : null,
-      keep: mineToo && need > ownAsked ? row(mineToo, dec(keep).toDecimalPlaces(4).toNumber(), given.get(mineToo.id)!) : null,
+      keep: mineToo && need > ownAsked ? row(mineToo, dec(keep).toDecimalPlaces(4).toNumber(), keep + (spots.get(mineToo.id)?.placed ?? 0)) : null,
       branches: claims.filter((c) => branches.includes(c.id)).map((c) => {
-        // Önce daha önce bırakılan miktar, sonra talepler eskiden yeniye.
-        const carriedHere = restOf(waiting, c.id);
-        let left = dec(Math.max(0, toRequest(c) - carriedHere)).toDecimalPlaces(4);
+        const { carriedHere, parts, placed } = spots.get(c.id)!;
         return {
-          ...row(c, toRequest(c)),
+          ...row(c, placed),
           asked: askedOf(c.id) + carriedHere,
           /** Bunun ne kadarı önceki onaydan sonraki sevkiyata bırakılmış. */
           carried: carriedHere,
@@ -262,13 +299,7 @@ export async function requestShares(tx: Tx, access: Access, t: ShareTarget) {
             id: p.r.id,
             documentNo: p.r.documentNo,
             asked: p.asked,
-            lines: reqLines(p.r.id).map((l) => {
-              const need = base(l, l.quantity);
-              const part = need.lte(left) ? need : left;
-              left = left.sub(part);
-              // Satırın kendi birimiyle; istenenden çok yazılmaz.
-              return { lineId: l.id, quantity: Number(part.eq(need) ? l.quantity : inUnit(part, units.get(l.unitId)!, to)) };
-            }),
+            lines: reqLines(p.r.id).map((l) => ({ lineId: l.id, quantity: parts.get(l.id)! })),
           })),
         };
       }).sort((a, b) => (a.daysNow ?? Infinity) - (b.daysNow ?? Infinity) || a.branchName.localeCompare(b.branchName, 'tr')),

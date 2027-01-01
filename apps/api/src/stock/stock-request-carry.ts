@@ -13,7 +13,7 @@ import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import type { Dec } from './stock';
-import { iso, documentDay, unitMap } from './stock-common';
+import { iso, unitMap, todayIn } from './stock-common';
 import { lockDocumentNumbers, lockRows } from './stock-locks';
 import { combineLines } from './stock-request-lines';
 
@@ -52,7 +52,7 @@ export async function openNextShipment(
   const r = await tx.stockProductRequest.create({
     data: {
       accountId: access.accountId,
-      documentNo: await nextRequestNo(tx, iso(documentDay(undefined, o.tz))),
+      documentNo: await nextRequestNo(tx, todayIn(o.tz)),
       businessId, branchId, warehouseId, supplyBusinessId, supplyBranchId, supplyWarehouseId,
       status: 'APPROVED',
       note: `${o.documentNo} belgesinden kalan`,

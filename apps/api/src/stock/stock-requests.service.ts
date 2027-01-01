@@ -27,7 +27,7 @@ import { membersCoveringBranch } from '../notifications/recipients';
 import { CsvColumn } from '../reports/csv';
 import { localDay } from '../reports/local-stamp';
 import { convertQuantity, Dec, dec, num, ZERO } from './stock';
-import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, neededDay, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, coveredWarehouse, iso, neededDay, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches, todayIn } from './stock-common';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { closeNextShipment, nextRequestNo, nextShipmentIds, nextShipmentOf, openNextShipment } from './stock-request-carry';
@@ -242,7 +242,7 @@ export class StockRequestsService {
       const { warehouse, branch, supply, lines, sides, order } = await this.draft(tx, access, dto);
       refuseOrder(lang, order.violations, dto.confirmRules, seesOrderCost(access, sides));
       const name = await actorName(tx, access);
-      const today = iso(documentDay(undefined, branch.tz));
+      const today = todayIn(branch.tz);
       await lockDocumentNumbers(tx, 'request', access.accountId);
       const documentNo = await nextRequestNo(tx, today);
       const r = await tx.stockProductRequest.create({

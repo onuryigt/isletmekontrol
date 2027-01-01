@@ -190,6 +190,8 @@ export class SuggestionQueryDto {
   /** Yalnız bu tedarikçinin ürünleri. */
   @IsOptional() @IsUUID() supplierId?: string;
   @IsOptional() @Transform(num) @IsInt() @Min(1) @Max(90) coverDays?: number;
+  /** Gelmeyecek sayılan gecikmiş siparişler (virgülle). Gecikmemiş sipariş verilirse yok sayılır. */
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value)) @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) withoutOrders?: string[];
 }
 
 export class SuggestionLineDto {

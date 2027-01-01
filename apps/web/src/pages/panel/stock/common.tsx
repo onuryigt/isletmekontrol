@@ -58,6 +58,7 @@ import {
   guessImportColumns,
   matchProduct,
   presetRange,
+  type RangeDay,
   RANGE_PRESETS,
   STOCK_INVALIDATE,
   type StockBranch,
@@ -75,6 +76,48 @@ export function withBold(sentence: string, value: ReactNode) {
 }
 
 export const todayKey = () => dayKey(new Date());
+
+/**
+ * Şubenin süren iş günü: gece yarısını geçen şubede gün kesim saatine kadar
+ * sürer. Yeni kaydın günü bununla başlar; ileri tarih sınırı takvim günüdür.
+ */
+export function workDayKey(branch: Pick<StockBranch, 'timezone' | 'dayShift'> | undefined, now = new Date()): string {
+  if (!branch?.timezone) return dayKey(now);
+  // Kaydırılan süre yerel saatten düşülür: saat değişen günlerde de gün doğru kalır.
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: branch.timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(now).map((x) => [x.type, x.value]));
+  const local = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
+  return new Date(local - (branch.dayShift ?? 0) * 60_000).toISOString().slice(0, 10);
+}
+
+/** Listelerin bugünü: seçili şubenin, seçilmemişse görünen şubelerin süren iş günü. Gece yazılan kayıt kendi listesinde kalır. */
+export function scopeDay(scope: Pick<StockScope, 'branches' | 'branchId'>): RangeDay {
+  const shown = scope.branchId ? scope.branches.filter((b) => b.id === scope.branchId) : scope.branches;
+  const days = shown.map((b) => workDayKey(b)).sort();
+  if (!days.length) return todayKey();
+  return days[0] === days.at(-1) ? days[0] : { first: days[0], last: days.at(-1)! };
+}
+
+/**
+ * Kaydın takvim gününe ya da öteki şubenin gününe göre de tarih aldığı listelerin bugünü:
+ * iş günü gece yarısından sonra dönen şubede o gecenin yeni takvim gününü de kapsar.
+ */
+export function listDay(scope: Pick<StockScope, 'branches' | 'branchId'>): RangeDay {
+  const day = scopeDay(scope);
+  const shown = scope.branchId ? scope.branches.filter((b) => b.id === scope.branchId) : scope.branches;
+  const [first, last] = typeof day === 'string' ? [day, day] : [day.first, day.last];
+  const end = shown.map((b) => workDayKey({ ...b, dayShift: 0 })).concat(last).sort().at(-1)!;
+  return first === end ? first : { first, last: end };
+}
+
+/** Deponun şubesindeki iş günü. */
+export const warehouseDay = (scope: { branches: readonly StockBranch[]; warehouses: readonly Warehouse[] }, warehouseId: string) =>
+  workDayKey(scope.branches.find((b) => b.id === scope.warehouses.find((w) => w.id === warehouseId)?.branchId));
+
+/** Pencerede depo listesi elde yoksa: deponun şubesindeki iş günü. */
+export function useWarehouseDay(warehouseId: string): string {
+  const { data } = useWarehouses();
+  return warehouseDay({ branches: data?.branches ?? [], warehouses: data?.items ?? [] }, warehouseId);
+}
 
 // ---------------------------------------------------------------------------
 // Kapsam: şube, işletme, depolar
@@ -233,7 +276,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Tarih aralığı adreste (?bas=&bit=); varsayılan bu ayın başından bugüne. */
 /** `day`: sunucunun bildirdiği iş günü; yoksa cihazın günü. */
-export function useUrlRange(defaultPreset: 'month' | 'last30' | 'last7' | 'week' = 'month', day?: string | null) {
+export function useUrlRange(defaultPreset: 'month' | 'last30' | 'last7' | 'week' = 'month', day?: RangeDay | null) {
   const today = day ?? todayKey();
   const def = presetRange(defaultPreset, today);
   const [fromRaw, setFrom] = useUrlParam('bas', def.from);
@@ -276,7 +319,7 @@ export function DayField(props: { label: string; value: string; onChange(v: stri
 }
 
 /** Başlangıç ve bitiş günü ile hazır aralıklar. */
-export function RangeFields({ range, onRange, today, presets = RANGE_PRESETS }: { range: { from: string; to: string }; onRange(r: { from: string; to: string }): void; today: string; presets?: typeof RANGE_PRESETS }) {
+export function RangeFields({ range, onRange, today, presets = RANGE_PRESETS }: { range: { from: string; to: string }; onRange(r: { from: string; to: string }): void; today: RangeDay; presets?: typeof RANGE_PRESETS }) {
   return (
     <>
       <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => from && onRange({ ...range, from })} />

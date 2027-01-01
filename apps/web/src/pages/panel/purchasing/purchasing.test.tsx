@@ -333,6 +333,56 @@ describe('mal gelmeden bitecek ürün', () => {
   });
 });
 
+describe('geciken sipariş yüzünden önerilmeyen ürün', () => {
+  const late = { id: 'o-1', no: 'S-00001', supplier: { id: SUP_A, name: 'Anadolu Gıda' }, orderDate: '2026-12-10', expectedDate: '2026-12-18', days: 3, sent: false, delayDays: 3, items: [{ product: { id: 'p-sut', name: 'Süt' }, unit: 'adet', quantity: 40, runsOut: '2026-12-23', needed: 25, suggested: 0 }] };
+  const milk = { product: { id: 'p-sut', name: 'Süt', code: 'STK-0002' }, unit: { id: 'u-adet', abbreviation: 'adet' }, supplier: { id: SUP_A, name: 'Anadolu Gıda' }, stock: 4, incoming: 0, critical: 10, max: null, dailyUse: 3, deliveryDate: '2026-12-22', quantity: 25, urgency: 'CRITICAL', projected: -5, target: 20, daysUntilDelivery: 4, coverDays: 1, why: [], deviations: [], unitCost: 4500, estimatedAmount: 112500, priceSource: 'LAST_COST', risk: null,
+    withoutOrders: [{ id: 'o-1', no: 'S-00001', quantity: 40 }], alternative: { supplier: { id: SUP_B, name: 'Ege Süt' }, arrival: null, unitPrice: 5000 } };
+  const list = (ignored: boolean, more: object = {}) => ({ warehouse: { id: WH_MAIN, name: 'Ana depo' }, branch: { id: BRANCH_ID, name: 'Kadıköy' }, today: '2026-12-21', historyDays: 28, coverDays: 7, canOrder: true, overdue: [{ ...late, ignored }], items: ignored ? [milk] : [], suppliers: ignored ? [{ supplier: milk.supplier, count: 1, amount: 112500, minOrderAmount: null, deliveryDate: '2026-12-22', belowMinimum: false }] : [], ...more });
+  const url = `${PATH}?sekme=oneri&depo=${WH_MAIN}`;
+
+  it('sonucu yazar; gelmeyecek sayılınca ürün önerilir ve başka tedarikçiden alınır, geri alınır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': (r: { query: URLSearchParams }) => list(r.query.get('withoutOrders') === 'o-1'), 'POST /purchasing/suggestions/order': { orders: [] } }) });
+    const box = await screen.findByRole('region', { name: 'Geciken siparişler' });
+    for (const text of ['18 Ara 2026 günü gelecekti, 3 gün gecikti.', 'Bu tedarikçi genelde 3 gün geciktirir.', 'Tedarikçiye gönderildiği işaretlenmemiş.', 'Süt: 40 adet bekleniyor. Gelmezse 23 Ara 2026 günü biter. Yeniden 25 adet sipariş gerekir.']) expect(box).toHaveTextContent(text);
+    expect(screen.getByText('Yukarıdaki siparişler gelirse yeni siparişe gerek yok.')).toBeInTheDocument();
+
+    await user.click(within(box).getByRole('button', { name: 'S-00001 siparişini gelmeyecek say' }));
+    const row = await screen.findByRole('group', { name: 'Süt' });
+    expect(row).toHaveTextContent('S-00001 gelmeyecek sayıldı. O da gelirse 40 adet fazla olur.');
+    await user.click(within(row).getByRole('button', { name: 'Ege Süt firmasından al' }));
+    expect(row).toHaveTextContent('Sipariş Ege Süt için açılacak.');
+    await user.click(screen.getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toEqual({ warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_B, quantity: 25 }] }));
+
+    await user.click(screen.getByRole('button', { name: 'S-00001 siparişini hesaba kat' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Süt' })).toBeNull());
+  });
+
+  it('aynı ürünü iki geciken sipariş getirecekse ihtiyacı bir kez söyler; sayılmayınca listede olmayan ürünü adıyla yazar', async () => {
+    const item = { ...late.items[0], alsoLate: ['S-00002'], listed: false };
+    const first = renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: [{ ...late, ignored: false, items: [item] }] }) }) });
+    expect(await screen.findByRole('region', { name: 'Geciken siparişler' })).toHaveTextContent('Süt: 40 adet bekleniyor. S-00002 ile birlikte gelmezse 23 Ara 2026 günü biter. S-00002 ile birlikte gelmezse toplam 25 adet sipariş gerekir.');
+    first.unmount();
+    renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: [{ ...late, ignored: true, items: [item] }] }) }) });
+    const box = await screen.findByRole('region', { name: 'Geciken siparişler' });
+    expect(box).toHaveTextContent('Başka siparişle geleceği sayılan ürünler yine önerilmiyor: Süt.');
+    expect(box).not.toHaveTextContent('aşağıda öneriliyor');
+  });
+
+  it('öneri azsa kaç olması gerektiğini, günü yazılmamışsa verildiği günü yazar; eski sunucuda bölüm çıkmaz', async () => {
+    const first = renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: [{ ...late, ignored: false, sent: true, expectedDate: null, items: [{ ...late.items[0], runsOut: null, suggested: 5 }] }] }) }) });
+    const box = await screen.findByRole('region', { name: 'Geciken siparişler' });
+    expect(box).toHaveTextContent('10 Ara 2026 günü verildi, teslim günü yazılmamış.');
+    expect(box).toHaveTextContent('Süt: 40 adet bekleniyor. Öneri 5 adet yerine 25 adet olmalı.');
+    expect(box).not.toHaveTextContent('işaretlenmemiş');
+    first.unmount();
+    renderApp(url, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(false, { overdue: undefined }) }) });
+    expect(await screen.findByText('Şu an sipariş önerisi yok')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Geciken siparişler' })).toBeNull();
+  });
+});
+
 describe('sipariş ayrıntısı', () => {
   it('dış programın bildirdiği durum listede ve ayrıntıda görünür; reddedilince uyarır, bildirim yoksa çıkmaz', async () => {
     const external = { status: 'SHIPPED', statusLabel: 'Yola çıktı', reference: 'LG-778', note: 'Plaka 34 ABC 12', source: 'Muhasebe', at: '2026-12-15T05:00:00.000Z' };
@@ -811,6 +861,61 @@ describe('tedarikçi karnesinin ayrıntısı', () => {
     await user.click(within(box).getByRole('button', { name: 'Sipariş S-00001' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Anadolu Gıda karnesi' })).not.toBeInTheDocument());
     await waitFor(() => expect(api.find('GET', '/purchasing/orders/o-1')).not.toHaveLength(0));
+  });
+
+  const why = {
+    change: { previous: { from: '2026-07-01', to: '2026-09-30' }, compared: 4, items: [{ measure: 'ON_TIME', before: 1, now: 0.25, worse: true }, { measure: 'LEAD', before: 4, now: 2.5, worse: false }, { measure: 'YENI', before: 1, now: 2, worse: true }] },
+    problems: { total: 7, items: [{
+      product: { id: 'p-sut', name: 'Süt' }, orders: 6, bad: 3, counts: { LATE: 2, WAITING: 0, SHORT: 1, REJECTED: 0, DEARER: 1 }, extraPaid: 1600,
+      cases: [{ orderId: 'o-1', no: 'S-00001', orderDate: '2026-12-07', problems: ['LATE', 'SHORT'], daysLate: 3 }, { orderId: 'o-9', no: 'S-00009', orderDate: '2026-12-01', problems: ['DEARER'], daysLate: 0 }],
+      alternative: { supplier: { id: SUP_B, name: 'Ege Süt' }, orders: 4, pricePct: -3.5 },
+    }] },
+  };
+  const openCard = (data: object) => renderApp(`${PATH}?sekme=tedarikciler&karne=${SUP_A}`, { ...signedIn, routes: routes({ 'GET /purchasing/scorecard': { range, rows: [row] }, [`GET /purchasing/scorecard/${SUP_A}`]: data, [`GET /purchasing/scorecard/${SUP_B}`]: { ...card, supplier: { id: SUP_B, name: 'Ege Süt' } }, 'GET /purchasing/orders/o-9': reply(404, { statusCode: 404, message: 'Yok' }) }, meta({ acceptsRejected: true })) });
+
+  it('neyin kötüleştiği, sorunun hangi üründen geldiği görünür; siparişler yerinde açılır, öteki tedarikçinin karnesine geçilir', async () => {
+    const user = userEvent.setup();
+    const { api } = openCard({ ...card, ...why });
+    const box = await screen.findByRole('dialog', { name: 'Anadolu Gıda karnesi' });
+    const change = await within(box).findByRole('region', { name: 'Önceki döneme göre' });
+    expect(within(change).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['Zamanında teslim: önceden %100, şimdi %25Kötüleşti', 'Ortalama teslim süresi: önceden 4 gün, şimdi 2,5 günİyileşti']);
+    const part = within(box).getByRole('region', { name: 'Sorunun geldiği ürünler' });
+    expect(part).toHaveTextContent('6 siparişin 3 tanesinde sorun var: 2 kez geç geldi, 1 kez eksik geldi, 1 kez siparişten pahalı yazıldı (₺16,00 fazla).');
+    expect(part).toHaveTextContent('Ege Süt aynı ürünü bu dönemde 4 siparişte sorunsuz getirdi. Son fiyatı %3,5 daha düşük.');
+    expect(part).toHaveTextContent('Sorunu tekrar eden 6 ürün daha var');
+    const toggle = within(part).getByRole('button', { name: 'Sorunlu siparişler: Süt' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(within(part).getByText('7 Ara 2026 · 3 gün geç geldi · Eksik geldi')).toBeInTheDocument();
+    expect(within(part).getByText('En yeni 2 sipariş gösteriliyor.')).toBeInTheDocument();
+    await user.click(within(part).getByRole('button', { name: 'Ege Süt karnesini aç' }));
+    expect(await screen.findByRole('dialog', { name: 'Ege Süt karnesi' })).toBeInTheDocument();
+    expect(api.find('GET', `/purchasing/scorecard/${SUP_B}`)).toHaveLength(1);
+  });
+
+  it('sorunlu sipariş satırından siparişe gidilir', async () => {
+    const user = userEvent.setup();
+    const { api } = openCard({ ...card, ...why });
+    await user.click(await screen.findByRole('button', { name: 'Sorunlu siparişler: Süt' }));
+    await user.click(screen.getByRole('button', { name: 'Sipariş S-00009' }));
+    await waitFor(() => expect(api.find('GET', '/purchasing/orders/o-9')).not.toHaveLength(0));
+  });
+
+  it('az siparişte kıyas yapılmadığını, değişiklik yoksa onu söyler; eski sunucuda iki bölüm de çıkmaz', async () => {
+    const few = openCard({ ...card, change: { ...why.change, compared: 0, items: [] }, problems: { total: 0, items: [] } });
+    expect(await screen.findByText('Kıyaslamak için bu dönemde de önceki dönemde de en az üç sipariş gerekir.')).toBeInTheDocument();
+    expect(screen.queryByText('Sorunun geldiği ürünler')).toBeNull();
+    few.unmount();
+    let same = openCard({ ...card, change: { ...why.change, items: [] } });
+    expect(await screen.findByText(/Belirgin bir değişiklik yok/)).toBeInTheDocument();
+    same.unmount();
+    // Günü geçmiş sipariş varken düz "değişiklik yok" denmez.
+    same = openCard({ ...card, change: { ...why.change, overdue: 2, items: [] } });
+    expect(await screen.findByText(/Gelen siparişlerde belirgin bir değişiklik yok\. Günü geçmiş 2 sipariş tamamlanmadı/)).toBeInTheDocument();
+    same.unmount();
+    openCard(card);
+    await screen.findByText('Hasarlı · 2 satır');
+    expect(screen.queryByText('Önceki döneme göre')).toBeNull();
   });
 
   it('eski sunucuda ayrıntı ve geri çevrilen sütunu yoktur', async () => {

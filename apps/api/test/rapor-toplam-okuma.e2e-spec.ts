@@ -95,13 +95,22 @@ describe('yoğun veride satış raporları', () => {
     const estimated = new Map<string, { key: string; bp: number; gross: number }>();
     for (const f of rows) {
       const key = keyOf(f);
-      const row = out.get(key) ?? out.set(key, { receiptTotal: 0, taxDelta: 0, unallocated: 0, tax: 0, taxBase: 0, taxUnknown: 0 }).get(key)!;
+      const row = out.get(key) ?? out.set(key, { receiptTotal: 0, taxDelta: 0, unallocated: 0, tax: 0, taxBase: 0, taxUnknown: 0, receiptTax: 0 }).get(key)!;
       const add = (bp: number, base: number, vat: number) => {
         row[`tax_${bp}`] = num(row[`tax_${bp}`]) + vat;
         row.tax += vat;
         row.taxBase += base;
       };
-      const { parts, delta, difference } = taxParts(f);
+      const { parts, delta, difference, fromReceipt } = taxParts(f);
+      // Oransız tutar, KDV'si fişteyse matraha geçer.
+      const unknown = parts.reduce((n, p) => n + (p.bp === null ? p.base : 0), 0);
+      if (fromReceipt) {
+        row.taxBase += difference + unknown;
+        row.unallocated -= difference;
+        row.taxUnknown -= unknown;
+        row.taxDelta -= delta;
+        row.receiptTax += delta;
+      }
       row.receiptTotal += f.sign * f.total;
       row.taxDelta += delta;
       row.taxBase -= delta;

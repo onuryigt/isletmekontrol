@@ -211,6 +211,40 @@ describe('taleplerin paylaşımı', () => {
     expect(few.requests[0].lines[0].quantity * 24).toBeGreaterThan(9.99);
   });
 
+  it('hem koli hem adet isteyen şubeye kesirli koli önerilmez', async () => {
+    const box = await make('/stock/units', { name: 'Kasa 24', abbreviation: 'kasa24', family: 'PIECE', ratio: 24 });
+    const soda = await card('Soda', piece);
+    await buy(depot, soda, 34, 0, piece);
+    const loose = await ask(modaDepo, soda, 10, piece);
+    const cased = await ask(modaDepo, soda, 1, box);
+    await ask(kadikoyDepo, soda, 34, piece);
+    const given = (item: Row) => Object.fromEntries(branch(item, moda).requests.map((r: Row) => [r.id, r.lines[0].quantity]));
+    const [item] = await share(of(soda));
+    // Hakkı 17 adet: bir kasaya yetmez, 10 adet yazılır; sığmayan 7 adet öteki şubeye gider.
+    expect(branch(item, moda)).toMatchObject({ quantity: 10, asked: 34, packQuantity: null });
+    expect(given(item)).toEqual({ [loose.id]: 10, [cased.id]: 0 });
+    expect(branch(item, kadikoy)).toMatchObject({ quantity: 24, asked: 34 });
+    await buy(depot, soda, 20, 0, piece);
+    // Hakkı 27: önce kasa, sonra adet.
+    expect(given((await share(of(soda)))[0])).toEqual({ [loose.id]: 3, [cased.id]: 1 });
+  });
+
+  it('artan adet, yalnız bırakılmış kolisi olan şubeye koliyi bölerek verilmez', async () => {
+    const box = await make('/stock/units', { name: 'Sandık 24', abbreviation: 'sandik24', family: 'PIECE', ratio: 24 });
+    const ayran = await card('Ayran', piece);
+    await sold(depot, ayran, 5);
+    await buy(depot, ayran, 64, 40, piece);
+    const m = await ask(modaDepo, ayran, 2, box);
+    await approve(m, 1, { deferShortage: true });
+    await ask(kadikoyDepo, ayran, 5, piece);
+    await ask(kadikoyDepo, ayran, 1, box);
+    const [item] = await share(of(ayran));
+    expect(item).toMatchObject({ free: 40, reserved: 24 });
+    expect(branch(item, moda)).toMatchObject({ quantity: 0, carried: 24 });
+    expect(branch(item, kadikoy)).toMatchObject({ quantity: 5 });
+    expect(item.keep.daysAfter).toBeCloseTo(item.keep.quantity / 5, 1);
+  });
+
   it('yalnız tedarik eden görür; göremediği şubenin stoğu ve hızı yazılmaz, hesaba katılmaz', async () => {
     const tuz = await card('Tuz');
     await buy(modaDepo, tuz, 50, 40);

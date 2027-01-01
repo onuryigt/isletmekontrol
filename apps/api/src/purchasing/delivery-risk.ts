@@ -54,6 +54,30 @@ export function runsOutOn(today: string, until: string, stock: number, daily: nu
   return null;
 }
 
+/** Günü yazılmamış siparişte bu kadar gün sonra gecikme sorulur (tedarikçinin alışkanlığı bilinmiyorsa). */
+const UNDATED_DAYS = 7;
+/** Gelmezse biteceği gün bu kadar ileriye bakılarak aranır. */
+export const OVERDUE_HORIZON = 60;
+
+export interface OpenOrder {
+  id: string;
+  no: string;
+  supplierId: string;
+  quantity: number;
+  orderDate: string;
+  expectedDate: string | null;
+  sent: boolean;
+}
+
+/**
+ * Açık sipariş kaç gündür gecikti; gecikmediyse null. Günü yazılmamış sipariş,
+ * tedarikçinin alıştığı süreden (bilinmiyorsa bir haftadan) sonra gecikmiş sayılır.
+ */
+export function overdueDays(o: Pick<OpenOrder, 'orderDate' | 'expectedDate'>, habit: Habit | null, today: string): number | null {
+  const due = o.expectedDate ?? addDays(o.orderDate, Math.max(1, habit?.leadDays ?? UNDATED_DAYS));
+  return due < today ? dayDiff(due, today) : null;
+}
+
 /** Tedarikçilerin son 90 gündeki teslim alışkanlığı, görülen şubelerin siparişlerinden. */
 export async function deliveryHabits(tx: Tx, branchIds: string[], supplierIds: string[], today: string): Promise<Map<string, Habit>> {
   if (!supplierIds.length) return new Map();

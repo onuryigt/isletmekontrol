@@ -377,7 +377,7 @@ export class FranchiseOfficeService {
           entityType: 'BRANCH',
           entityId: branchId,
           branchId,
-          recipients: (await memberAccesses(tx, access.accountId, true)).filter((a) => canWrite(a, branch)).map((a) => a.membershipId),
+          recipients: (await memberAccesses(tx, access.accountId)).filter((a) => canWrite(a, branch)).map((a) => a.membershipId),
           exclude: access.membershipId,
         });
       }

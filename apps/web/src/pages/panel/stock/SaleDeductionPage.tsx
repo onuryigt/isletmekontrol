@@ -27,7 +27,7 @@ import {
   useSaleSettings,
   useSaleSyncs,
 } from '../../../lib/stock2';
-import { BranchSelect, BusinessSelect, DayField, Filters, numCell, Pager, RangeFields, SearchField, type StockScope, todayKey, usePage, useStockScope, useUrlParam, useUrlRange } from './common';
+import { BranchSelect, BusinessSelect, DayField, Filters, numCell, Pager, RangeFields, SearchField, type StockScope, todayKey, usePage, useStockScope, useUrlParam, useUrlRange, scopeDay } from './common';
 import { t } from '../../../i18n';
 
 const TONE: Record<SaleSyncStatus, 'ahead' | 'behind' | 'critical' | 'info'> = { DEDUCTED: 'ahead', PARTIAL: 'behind', NO_RECIPE: 'critical', SKIPPED: 'info', REVERSED: 'info' };
@@ -224,7 +224,7 @@ function SyncDialog({ sync, onClose }: { sync: SaleSync; onClose(): void }) {
 
 export function StockSaleDeductionPage() {
   const scope = useStockScope();
-  const { range, setRange, error: rangeError, today } = useUrlRange('week');
+  const { range, setRange, error: rangeError, today } = useUrlRange('week', scopeDay(scope));
   const [status, setStatus] = useUrlParam('durum');
   const [q, setQ] = useUrlParam('ara');
   const [page, setPage] = usePage();

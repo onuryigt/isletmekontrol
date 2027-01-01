@@ -137,7 +137,7 @@ describe('satış kırılımları', () => {
     expect(by['%10']).toEqual({ rateBp: 1000, label: '%10', gross: 11000 + 5500 - 5500 + 6600, base: 16000, tax: 1600 });
     expect(by['%20']).toMatchObject({ gross: 11000, base: 9167, tax: 1833 });
     expect(by['Oranı bilinmiyor']).toMatchObject({ gross: 4000, base: null, tax: null });
-    expect(b.taxTotals).toEqual({ gross: 17600 + 11000 + 4000, base: 16000 + 9167, tax: 1600 + 1833, unknownGross: 4000 });
+    expect(b.taxTotals).toEqual({ gross: 17600 + 11000 + 4000, base: 16000 + 9167, tax: 1600 + 1833, unknownGross: 4000, unknownLines: 4000 });
     expect(b.discount).toEqual({ total: 2000, receipts: 1, rate: Math.round((2000 / (22000 + 5500 + 4000 + 6600 + 2000)) * 1000) / 10 });
   });
 

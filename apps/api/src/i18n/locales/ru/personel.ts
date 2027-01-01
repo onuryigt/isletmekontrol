@@ -568,6 +568,7 @@ const sozluk: Record<string, string> = {
   "Saat geçersiz.": "Недопустимое время.",
   "Saatler SS:DD biçiminde olmalı (ör. 09:30).": "Время должно быть в формате ЧЧ:ММ (напр., 09:30).",
   "Saatleri değiştirirken düzeltme nedenini yazın.": "При изменении времени укажите причину исправления.",
+  "Bu kaydın çıkışı bu arada yazılmış. Güncel saatlere bakın.": "Уход в этой записи уже внесён. Проверьте текущее время.",
   "Saatlik": "Почасово",
   "Saatlik izin tek gün için girilir.": "Почасовой отпуск указывается на один день.",
   "Saatlik izinde başlangıç ve bitiş saatini birlikte girin.": "Для почасового отпуска укажите время начала и окончания вместе.",

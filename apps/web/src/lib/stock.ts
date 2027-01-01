@@ -66,6 +66,9 @@ export interface StockBranch {
   name: string;
   businessId: string;
   businessName: string;
+  /** Şubenin saat dilimi ve iş günü kayması (dakika); eski sunucuda yoktur. */
+  timezone?: string;
+  dayShift?: number;
   canManage: boolean;
 }
 
@@ -538,8 +541,13 @@ export const RANGE_PRESETS: { key: RangePreset; label: string }[] = [
   { key: 'last30', label: tx('Son 30 gün') },
 ];
 
+/** Aralıkların bugünü. Günü farklı saatte dönen şubeler birlikteyse en geride ve en ileride olan gün. */
+export type RangeDay = string | { first: string; last: string };
+
 /** Hazır tarih aralıkları (hafta pazartesi başlar). */
-export function presetRange(preset: RangePreset, today: string): { from: string; to: string } {
+export function presetRange(preset: RangePreset, day: RangeDay): { from: string; to: string } {
+  if (typeof day !== 'string') return { from: presetRange(preset, day.first).from, to: day.last };
+  const today = day;
   if (preset === 'today') return { from: today, to: today };
   if (preset === 'month') return { from: `${today.slice(0, 7)}-01`, to: today };
   if (preset === 'last7') return { from: shiftDay(today, -6), to: today };
@@ -652,6 +660,7 @@ export const STOCK_INVALIDATE = [
   'stock-levels',
   'stock-movements',
   'stock-entries',
+  'stock-entries-usual',
   'stock-entry',
   'stock-wastes',
   'stock-warehouses',
@@ -701,6 +710,13 @@ export const useMovements = (f: { branchId?: string; warehouseId?: string; produ
   useStockQuery<MovementList>('stock-movements', `/stock/movements${stockQs(f)}`, enabled, true);
 export const useEntries = (f: { branchId?: string; warehouseId?: string; productId?: string; supplier?: string; q?: string; status?: string; from?: string; to?: string; page?: number }, enabled = true) =>
   useStockQuery<EntryList>('stock-entries', `/stock/entries${stockQs(f)}`, enabled, true);
+/** Yeni girişte alışılmış mal: tedarikçiden genelde alınanlar ve ürünün olağan giriş aralığı (stok birimi). */
+export interface EntryUsual {
+  warehouseId: string;
+  suppliers: { name: string; deliveries: number; lastDay: string; items: { productId: string; seen: number; unitId: string; quantity: number; lastDay: string }[] }[];
+  ranges: { productId: string; low: number; high: number; count: number }[];
+}
+export const useEntryUsual = (warehouseId: string | undefined) => useStockQuery<EntryUsual>('stock-entries-usual', `/stock/entries/usual${stockQs({ warehouseId })}`, !!warehouseId);
 export const useEntry = (id: string | null) => useStockQuery<EntryDetail>('stock-entry', `/stock/entries/${id}`, !!id);
 export const useWastes = (f: { branchId?: string; warehouseId?: string; productId?: string; reasonId?: string; q?: string; status?: string; groupBy?: string; from?: string; to?: string; page?: number }) =>
   useStockQuery<WasteList>('stock-wastes', `/stock/wastes${stockQs(f)}`, true, true);

@@ -211,6 +211,14 @@ describe('satışlar sayfası', () => {
     expect(screen.getByText(/KDV oranı gelmedi/)).toBeInTheDocument();
   });
 
+  it('yalnız satıra dağılmayan tutar varsa KDV eşlemesi istenmez', async () => {
+    const b = breakdown();
+    renderApp('/panel/satislar', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /sales/summary': summary(), 'GET /sales/breakdown': { ...b, taxTotals: { ...b.taxTotals, unknownLines: 0 } } } });
+    await userEvent.click(await screen.findByRole('tab', { name: 'KDV' }));
+    expect(await screen.findByRole('table', { name: 'KDV dökümü' })).toBeInTheDocument();
+    expect(screen.queryByText(/KDV oranı gelmedi/)).not.toBeInTheDocument();
+  });
+
   it('ürün arama, kategoriden ürüne geçiş ve ürün ayrıntısı', async () => {
     const data = summary();
     data.products.push({ name: 'Cheesecake', code: 'C9', category: 'Tatlı', quantity: 30, revenue: 300_000, receipts: 28 });

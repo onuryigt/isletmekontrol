@@ -666,7 +666,7 @@ export class FinanceControlsService {
     const daysOf = (businessId: string) => settings.find((s) => s.businessId === businessId)?.dueReminderDays ?? DEFAULT_CONTROLS.dueReminderDays;
     const horizon = dbDay(plusDaysIso(today, 14));
     // Kişiye özel izin kaldırması da sayılır: gideri göremeyen kişiye tutar gitmez.
-    const accesses = await memberAccesses(tx, accountId, true);
+    const accesses = await memberAccesses(tx, accountId);
     res.push(...(await this.remindInvoices(tx, accountId, today, daysOf, accesses)));
     const recipientsOf = (businessId: string) => accesses.filter((a) => a.coversBusiness('FINANCE_VIEW', businessId) || a.coversBusiness('FINANCE_MANAGE', businessId)).map((a) => a.membershipId);
 

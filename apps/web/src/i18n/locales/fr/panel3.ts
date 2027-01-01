@@ -1089,7 +1089,6 @@ const dict: Dictionary = {
   'KDV dökümü, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.': 'Le détail de la TVA apparaît lorsque la caisse ou le fichier envoie les lignes de produit.',
   'KDV hariç': 'Hors TVA',
   'KDV oranı': 'Taux de TVA',
-  'KDV, satır tutarından oranla hesaplanır; resmi beyan için muhasebe kayıtlarınızı esas alın.': 'La TVA est calculée à partir du montant de la ligne selon le taux ; pour la déclaration officielle, référez-vous à votre comptabilité.',
   'Kendi saati yazılmayan günler bunu kullanır. Boşsa saat yok.': 'Utilisé les jours sans horaire propre. Si vide, pas d’horaire.',
   'Kısa sınav': 'Quiz',
   'Kim': 'Qui',

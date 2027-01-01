@@ -225,7 +225,7 @@ export class HandoversService {
     });
     if (!shifts.length) return;
     const next = new Set(shifts.map((s) => s.membershipId));
-    const recipients = (await memberAccesses(tx, access.accountId, true)).filter((a) => next.has(a.membershipId) && a.has('TASK_VIEW')).map((a) => a.membershipId);
+    const recipients = (await memberAccesses(tx, access.accountId)).filter((a) => next.has(a.membershipId) && a.has('TASK_VIEW')).map((a) => a.membershipId);
     await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'SHIFT_HANDOVER',
       title: (lang) => t(lang, 'Vardiya devir notu var'),

@@ -124,6 +124,12 @@ function recordView(r: RecordRow) {
  * konum çemberi tanımlıysa giriş yalnızca çemberin içinden kabul edilir.
  * Yönetici (ATTENDANCE_MANAGE) kayıt ekler, düzeltir ve siler.
  */
+/** Düzeltme geçmişi en az üç harflik neden ister (veritabanı kuralı). */
+const MIN_REASON = 3;
+function assertReason(reason: string | undefined) {
+  if (reason && reason.length < MIN_REASON) throw new BadRequestException('Değişikliğin nedenini yazın (en az 3 karakter).');
+}
+
 @Injectable()
 export class AttendanceService {
   private qrKey: Buffer | null = null;
@@ -759,7 +765,13 @@ export class AttendanceService {
   }
 
   /** Aynı kişinin çakışan kaydı ya da (açık kayıt için) başka açık kaydı varsa 409. */
+  /** Aynı kişinin kayıtları sırayla yazılır: iki yönetici aynı anda yazarsa ikincisi birincinin kaydını görür. */
+  private lockPerson(tx: Tx, membershipId: string) {
+    return tx.$queryRaw`SELECT id FROM memberships WHERE id = ${membershipId}::uuid FOR NO KEY UPDATE`;
+  }
+
   private async assertNoOverlap(tx: Tx, membershipId: string, inAt: Date, outAt: Date | null, exceptId?: string) {
+    await this.lockPerson(tx, membershipId);
     const except = exceptId ? { id: { not: exceptId } } : {};
     if (!outAt) {
       const open = await tx.attendanceRecord.findFirst({ where: { membershipId, clockOutAt: null, ...except } });
@@ -785,6 +797,7 @@ export class AttendanceService {
 
   async create(access: Access, dto: CreateAttendanceDto) {
     const { inAt, outAt } = this.parseTimes(dto.clockInAt, dto.clockOutAt);
+    assertReason(dto.reason);
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'ATTENDANCE_MANAGE', branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
@@ -820,7 +833,7 @@ export class AttendanceService {
         kind: 'CREATE',
         oldValues: null,
         newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note, ...(record.department ? { department: record.department.name } : {}) },
-        reason: dto.reason || dto.note || AUTO_REASON.CREATED,
+        reason: dto.reason || (dto.note && dto.note.length >= MIN_REASON ? dto.note : AUTO_REASON.CREATED),
       });
       return recordView(record);
     });
@@ -914,10 +927,16 @@ export class AttendanceService {
 
   async update(access: Access, id: string, dto: UpdateAttendanceDto) {
     return this.db.run(access, async (tx) => {
-      const current = await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true, department: { select: { name: true } } } });
+      const owner = await tx.attendanceRecord.findUnique({ where: { id }, select: { membershipId: true } });
+      if (owner) await this.lockPerson(tx, owner.membershipId);
+      // Kilitten sonra okunur: bu arada yazılan çıkış görülür.
+      const current = owner && (await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true, department: { select: { name: true } } } }));
       if (!current) throw new NotFoundException('Kayıt bulunamadı.');
       assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
       this.assertNotOwn(access, current.membershipId);
+      if (dto.onlyIfMissing && !isMissingClockOutRecord(current, new Date())) {
+        throw new ConflictException({ statusCode: 409, code: 'ATTENDANCE_COMPLETED', message: tmsg('Bu kaydın çıkışı bu arada yazılmış. Güncel saatlere bakın.') });
+      }
       const { inAt, outAt } = this.parseTimes(
         dto.clockInAt ?? current.clockInAt,
         dto.clockOutAt === undefined ? current.clockOutAt : dto.clockOutAt,
@@ -925,7 +944,8 @@ export class AttendanceService {
       const timesTouched = dto.clockInAt !== undefined || dto.clockOutAt !== undefined;
       const timesChanged = inAt.getTime() !== current.clockInAt.getTime() || (outAt?.getTime() ?? null) !== (current.clockOutAt?.getTime() ?? null);
       const reason = dto.reason?.trim() ?? '';
-      if (timesChanged && reason.length < 3) throw new BadRequestException('Saatleri değiştirirken düzeltme nedenini yazın.');
+      assertReason(reason);
+      if (timesChanged && !reason) throw new BadRequestException('Saatleri değiştirirken düzeltme nedenini yazın.');
       await this.assertNoOverlap(tx, current.membershipId, inAt, outAt, id);
       // Arşivlenmiş bölümü değişmeden gönderilen kayıt reddedilmez.
       const departmentChanged = dto.departmentId !== undefined && dto.departmentId !== current.departmentId;
