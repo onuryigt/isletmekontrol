@@ -1,8 +1,8 @@
-import { adviceOf, busiest, longestWait, roundLevel } from './level-advice';
+import { adviceOf, busiest, calmWaste, longestWait, roundLevel, scheduleGap, usualGap } from './level-advice';
 
 /** Hafta içi 2, cuma ve cumartesi 8, pazar 4. */
 const week = [2, 2, 2, 2, 8, 8, 4];
-const at = (over: Partial<Parameters<typeof adviceOf>[0]> = {}) => adviceOf({ byWeekday: week, waitDays: 2, critical: 5, max: null, whole: false, ...over });
+const at = (over: Partial<Parameters<typeof adviceOf>[0]> = {}) => adviceOf({ byWeekday: week, waitDays: 2, waitKnown: true, gapDays: 7, shelfLifeDays: null, critical: 5, max: null, whole: false, ...over });
 
 describe('kullanıma göre kritik seviye', () => {
   it('geliş süresi en yoğun günlere denk gelebilir', () => {
@@ -14,6 +14,7 @@ describe('kullanıma göre kritik seviye', () => {
     expect(at({ critical: 15.5 })).toBeNull(); // küçük fark
     expect(at({ critical: 60 })).toBeNull(); // üç katını geçmedi
     expect(at({ critical: 85 })?.kind).toBe('HIGH');
+    expect(at({ critical: 85, waitKnown: false })).toBeNull(); // geliş süresi bilinmeden çok denmez
     expect(at({ critical: null })?.kind).toBe('MISSING');
     expect(at({ byWeekday: [0, 0, 0, 0, 0, 0, 0] })).toBeNull();
   });
@@ -21,6 +22,21 @@ describe('kullanıma göre kritik seviye', () => {
   it('öneri azamiyi geçerse azami de büyür', () => {
     expect(at({ max: 12 })).toMatchObject({ suggested: 20, suggestedMax: 48 });
     expect(at({ max: 20 })?.suggestedMax).toBeNull();
+    // Her gün gelen malda bir günlük eklenir; raf ömründe kullanılacaktan çoğu yazılmaz, öneriden de az olmaz.
+    expect(at({ max: 12, gapDays: 1 })?.suggestedMax).toBe(28);
+    expect(at({ max: 12, shelfLifeDays: 6 })?.suggestedMax).toBe(24);
+    expect(at({ max: 12, shelfLifeDays: 2 })?.suggestedMax).toBe(20);
+  });
+
+  it('teslim arası: geçmiş gelişlerin ortası, takvimde en uzun ara', () => {
+    expect(usualGap(['2026-12-01', '2026-12-08', '2026-12-08', '2026-12-15', '2026-12-16'])).toBe(7);
+    expect(usualGap(['2026-12-01', '2026-12-08'])).toBeNull();
+    expect([[1], [1, 4], [1, 2, 3, 4, 5, 6, 7], []].map(scheduleGap)).toEqual([7, 4, 1, 1]);
+  });
+
+  it('tek büyük fire ikinciye indirilir; tek kayıt düzen değildir', () => {
+    expect([...calmWaste(new Map([['a', 1], ['b', 90], ['c', 2]])).values()]).toEqual([1, 2, 2]);
+    expect([...calmWaste(new Map([['a', 90]])).values()]).toEqual([0]);
   });
 
   it('miktar yukarı, okunur sayıya yuvarlanır', () => {

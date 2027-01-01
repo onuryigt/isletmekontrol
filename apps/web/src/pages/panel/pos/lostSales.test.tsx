@@ -27,7 +27,7 @@ const open = (lost: Route, permissions: object = {}) => {
 
 describe('tükendiği için kaçan satış', () => {
   it('toplamı, ürünleri, eksik adedi ve bittiği saati yazar; gerisi istenince açılır', async () => {
-    open(list([item('Börek'), item('Kıyma', { saleUnit: 'KG', quantity: 2.5, perDay: 1.3, days: 2, usualStart: null }), item('Çorba', { days: 1, quantity: 5 }), item('Poğaça')]));
+    open(list([item('Börek'), item('Kıyma', { saleUnit: 'KG', quantity: 2.5, perDay: 1.3, days: 2, usualStart: null }), item('Çorba', { days: 1, quantity: 5 }), item('Poğaça', { perDay: 0 })]));
     const card = within(await screen.findByRole('region', { name: /kaçan satış/ }));
     expect(card.getByRole('heading')).toHaveTextContent(`yaklaşık ${fmtMoneyWhole(300_000)}`);
     const rows = card.getAllByRole('listitem');
@@ -37,6 +37,7 @@ describe('tükendiği için kaçan satış', () => {
     expect(rows[1]).not.toHaveTextContent('Genelde');
     expect(rows[2]).toHaveTextContent('1 gün tükendi, yaklaşık 5 adet satılamadı.');
     await userEvent.click(card.getByRole('button', { name: 'Tümünü göster (4)' }));
+    expect(card.getAllByRole('listitem')[3]).toHaveTextContent(/yaklaşık 42 adet satılamadı\.(?!.*hazırlansa)/); // cihaz arızası: hazırlık yetmezdi
     expect(card.getAllByRole('listitem')).toHaveLength(4);
   });
 

@@ -28,6 +28,8 @@ export function wasteLimitOf(rows: WasteLimitRow[], revenue: ReadonlyMap<string,
     days: revenue.size,
     cost,
     unpriced: counted.filter((r) => r.cost === null).length,
+    /** Cirosu olmayan güne yazılmış, sayılmayan kayıt. */
+    noRevenue: rows.length - counted.length,
     revenue: total,
     ratio: enough ? Math.round((cost / total) * 10_000) / 100 : null,
     allowed,

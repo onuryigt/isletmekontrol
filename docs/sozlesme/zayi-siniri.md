@@ -13,8 +13,10 @@ atılan üç ürünü söyler. Zayi kaydını engellemez, bildirim göndermez.
 |---|---|
 | `days`, `revenue` | Cirosu kayıtlı gün ve toplamı; gider raporundaki ciroyla aynı kural (kasa, yoksa elle giriş) |
 | `cost`, `unpriced` | O günlerin iptal edilmemiş zayi maliyeti; alış fiyatı bilinmeyen kayıt sayısı |
+| `noRevenue` | Cirosu olmayan güne yazıldığı için sayılmayan kayıt sayısı |
 | `ratio` | Yüzde. 14 günden az ciroda null, sınır da karşılaştırılmaz |
 | `allowed`, `over`, `products` | Sınırın izin verdiği tutar; aşıldı mı; aşıldıysa en çok atılan üç ürün |
 | `canEdit` | Sınırı yazabilir mi |
 
-Cirosu olmayan günün zayisi sayılmaz: karşılığı bilinmiyor. Sayfanın tarih, depo ve neden süzgeçleri bu bölümü değiştirmez.
+Cirosu olmayan günün zayisi sayılmaz: karşılığı bilinmiyor. Sayılmayan kayıtlar (fiyatı bilinmeyen, cirosuz gün) sınır aşılmasa da
+yazılır; yoksa oran olduğundan küçük görünür. Sayfanın tarih, depo ve neden süzgeçleri bu bölümü değiştirmez.
