@@ -872,6 +872,7 @@ export const CLOSING_READERS = ['CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'FINANCE
 /** Bir sorgunun yenileyeceği listeler: finans kayıtları birbirini etkiler. */
 export const FINANCE_INVALIDATE = [
   'finance-expenses',
+  'finance-expense-budgets',
   'finance-closings',
   'finance-closing-form',
   'finance-recurring',
@@ -892,6 +893,30 @@ function useFinanceQuery<T>(name: string, path: string, enabled = true) {
     enabled: !!accountId && enabled,
   });
 }
+
+/** Gider kaleminin aylık bütçesi: docs/sozlesme/gider-butcesi.md */
+export interface ExpenseBudget {
+  categoryId: string;
+  name: string;
+  amount: number | null;
+  spent: number;
+  planned: number;
+  usual: number | null;
+  expected: number;
+  left: number | null;
+  state: 'OVER' | 'WILL' | 'OK' | null;
+  sure: boolean;
+}
+export interface BranchBudgets {
+  branchId: string;
+  branchName: string;
+  currency: string;
+  month: string;
+  daysLeft: number;
+  canManage: boolean;
+  items: ExpenseBudget[];
+}
+export const useExpenseBudgets = (branchId: string) => useFinanceQuery<{ branches: BranchBudgets[] }>('finance-expense-budgets', `/finance/expense-budgets${financeQs({ branchId })}`);
 
 export const useFinanceMeta = () => useFinanceQuery<FinanceMeta>('finance-meta', '/finance/meta');
 export const useFinanceBranches = (enabled = true) =>

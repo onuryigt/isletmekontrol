@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 
 import { ClosingsService } from './closings.service';
+import { ExpenseBudgetsService } from './expense-budgets.service';
 import { FinanceControlsService } from './controls/controls.service';
 import { InvoiceBatchService } from './e-belge/invoice-batch.service';
 import { RecurringCostsService } from './recurring.service';
@@ -24,6 +25,7 @@ export class FinanceScheduler implements OnApplicationBootstrap, OnApplicationSh
     private readonly closings: ClosingsService,
     private readonly controls: FinanceControlsService,
     private readonly batches: InvoiceBatchService,
+    private readonly budgets: ExpenseBudgetsService,
   ) {}
 
   onApplicationBootstrap() {
@@ -63,6 +65,10 @@ export class FinanceScheduler implements OnApplicationBootstrap, OnApplicationSh
       await step(async () => {
         const n = (await this.controls.runDueReminders()).length;
         return n ? `${n} vade hatırlatması gönderildi.` : null;
+      });
+      await step(async () => {
+        const n = (await this.budgets.runChecks()).length;
+        return n ? `${n} şubeye gider bütçesi bildirimi gönderildi.` : null;
       });
       await step(async () => {
         const n = await this.batches.resumeUnfinished();

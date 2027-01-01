@@ -37,6 +37,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useSaveWithDocument } from '../SaveWithDocument';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { invoicePath, type LedgerTag } from '../../../lib/ledger';
+import { ExpenseBudgets } from './ExpenseBudgets';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 import { t as translate, tx } from '../../../i18n';
 import { paymentChoice } from './paymentChoice';
@@ -282,6 +283,8 @@ export function ExpensesPage() {
               <StatTile label={translate('Giderin ciroya oranı')} value={data.revenue?.ratioPct !== null && data.revenue?.ratioPct !== undefined ? fmtPct(data.revenue.ratioPct) : '–'} />
             </Grid>
           </Grid>
+
+          <ExpenseBudgets key={scope.branchId} branchId={scope.branchId} />
 
           {data.byCategory.length > 0 && (
             <Grid data-tour="muh-gider-dokum" container spacing={2} sx={{ mb: 2 }}>

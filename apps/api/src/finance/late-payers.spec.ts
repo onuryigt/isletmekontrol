@@ -28,6 +28,28 @@ describe('bu kez geç kalan müşteri', () => {
     expect(latePayer([...mixed, inv(31, null)], 1000, TODAY)).not.toBeNull();
   });
 
+  it('yıllar önceki geç ödemeler bugün 10 günde ödeyeni peşinci saydırmaz', () => {
+    const weekly = Array.from({ length: 50 }, (_, i) => inv(25 + i * 7, 10));
+    const old = [inv(800, 45), inv(770, 45), inv(740, 45)];
+    expect(latePayer([...old, ...weekly, inv(18, null)], 1000, TODAY)).toMatchObject({ usualDays: 10, oldest: { daysOpen: 18 } });
+  });
+
+  it('son bir yılda 45 günden 10 güne inen firma yeni alışkanlığına göre söylenir; küçük peşin alışlar bunu değiştirmez', () => {
+    const slow = [330, 300, 270, 240].map((b) => inv(b, 45));
+    const fast = (total: number, wait = 10) => Array.from({ length: 24 }, (_, i) => inv(25 + i * 7, wait, { total, payments: [{ day: plusDays(TODAY, wait - 25 - i * 7), amount: total }] }));
+    expect(latePayer([...slow, ...fast(1000), inv(18, null)], 1000, TODAY)).toMatchObject({ usualDays: 10, oldest: { daysOpen: 18 } });
+    expect(latePayer([...slow, ...fast(1000), inv(17, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...slow, ...fast(400), inv(50, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...slow, ...fast(400), inv(53, null)], 1000, TODAY)?.usualDays).toBe(45);
+  });
+
+  it('her hafta peşin, üç ayda bir veresiye alan firmanın alışkanlığı değişmiş sayılmaz', () => {
+    const cash = Array.from({ length: 50 }, (_, i) => inv(8 + i * 7, 0, { total: 600, payments: [{ day: plusDays(TODAY, -8 - i * 7), amount: 600 }] }));
+    const credit = [360, 270, 180, 100].map((b) => inv(b, 40));
+    expect(latePayer([...credit, ...cash, inv(8, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...credit, ...cash, inv(48, null)], 1000, TODAY)?.usualDays).toBe(40);
+  });
+
   it('kuruş farkı kalan fatura ödenmiş sayılır', () => {
     const cents = inv(90, null, { total: 100_000, payments: [{ day: plusDays(TODAY, -80), amount: 99_950 }] });
     expect(latePayer([...habit(), cents], 50, TODAY)).toBeNull();
@@ -75,15 +97,15 @@ describe('bu kez geç kalan müşteri', () => {
 
   it('ayda bir ödeyen firma arada peşin de alırsa peşin alışlar alışkanlığı sıfıra indirmez', () => {
     const payday = (day: string) => `${day.slice(5, 7) === '12' ? Number(day.slice(0, 4)) + 1 : day.slice(0, 4)}-${String((Number(day.slice(5, 7)) % 12) + 1).padStart(2, '0')}-05`;
-    const wrong = (cashEvery: number) => {
+    const wrong = ([cashEvery, after]: number[]) => {
       const all = Array.from({ length: 78 }, (_, i) => plusDays('2025-06-02', i * 7)).map((day) => ({ day, paid: payday(day) }));
-      for (let d = 3; d < 540; d += cashEvery) all.push({ day: plusDays('2025-06-02', d), paid: plusDays('2025-06-02', d) });
+      for (let d = 3; d < 540; d += cashEvery) all.push({ day: plusDays('2025-06-02', d), paid: plusDays('2025-06-02', d + after) });
       return Array.from({ length: 365 }, (_, i) => plusDays('2025-11-01', i)).filter((today) => {
         const list = all.filter((x) => x.day <= today).map((x, i): SaleInvoice => ({ id: `p${i}`, documentNo: `P-${String(i).padStart(3, '0')}`, day: x.day, dueDate: null, total: 1000, excused: null, payments: x.paid <= today ? [{ day: x.paid, amount: 1000 }] : [] }));
         return latePayer(list, list.filter((x) => !x.payments.length).length * 1000, today);
       }).length;
     };
-    expect([7, 15].map(wrong)).toEqual([0, 0]);
+    expect([[7, 0], [15, 0], [7, 2], [7, 3], [15, 3]].map(wrong)).toEqual([0, 0, 0, 0, 0]);
   });
 
   it('veresiyesi üç ödemeden az olan peşinci firmada en uzun bekleyiş sınırdır', () => {
@@ -91,6 +113,8 @@ describe('bu kez geç kalan müşteri', () => {
     expect(latePayer([...cash, inv(200, 30), inv(25, null)], 1000, TODAY)).toBeNull();
     expect(latePayer([...cash, inv(200, 30), inv(31, null)], 1000, TODAY)).not.toBeNull();
     expect(latePayer([...cash, inv(8, null)], 1000, TODAY)).not.toBeNull();
+    // Tam üç veresiye ödemesi dört faturayı karşılamaz: bütün ödemelere bakılır.
+    expect(latePayer([...cash, inv(200, 30), inv(150, 30), inv(100, 30), inv(60, null)], 1000, TODAY)).not.toBeNull();
   });
 
   it('hepsi bir iki günde ödenmişse alışkanlık bilinmez', () => {

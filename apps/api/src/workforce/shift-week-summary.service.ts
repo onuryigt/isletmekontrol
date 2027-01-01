@@ -329,6 +329,8 @@ export class ShiftWeekSummaryService {
       };
     });
 
+    // Hedef maliyet ve ciroyu birlikte anlatır: ikisini de görene döner.
+    const target = costVisible && salesVisible ? await tx.branchLaborTarget.findUnique({ where: { branchId: branch.id } }) : null;
     const sum = (f: (d: WeekDay) => number | null) => days.reduce<number | null>((a, d) => (f(d) === null ? a : (a ?? 0) + f(d)!), null);
     const totalCost = costVisible ? (sum((d) => d.plannedCost) ?? 0) : null;
     const totalNet = salesVisible ? sum((d) => d.expectedNet) : null;
@@ -341,6 +343,7 @@ export class ShiftWeekSummaryService {
       weeklyLimitMinutes: limit,
       costVisible,
       salesVisible,
+      laborTargetPct: target?.targetPct ?? null,
       lookbackWeeks: LOOKBACK_WEEKS,
       people,
       leaves,

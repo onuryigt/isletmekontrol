@@ -51,11 +51,14 @@ describe('girilmemiş düzenli faturalar', () => {
   });
 
   it('e-fatura başka şubenin olabilirse söyler ve girişi kapatmaz; gider yazılan dönemi ve dövizi yazar', async () => {
-    open({ total: 1, stopped: [], items: [miss({ expenseDay: '2026-11-20', inbox: { id: 'e1', documentNo: 'GIB1', day: '2026-12-02', amount: 90_000, currency: 'EUR', shared: true } })] });
+    open({ total: 1, stopped: [], items: [miss({ expenseDay: '2026-11-20', smallExpense: { day: '2026-11-28', amount: 4_500 }, smallExpenses: [{ day: '2026-11-28', amount: 4_500 }, { day: '2026-10-28', amount: 4_400 }, { day: '2026-10-27', amount: 4_300 }, { day: '2026-10-26', amount: 4_200 }, { day: '2026-10-25', amount: 4_100 }], inbox: { id: 'e1', documentNo: 'GIB1', day: '2026-12-02', amount: 90_000, currency: 'EUR', shared: true } })] });
+    expect(await screen.findByText('ve 2 küçük gider daha yazılmış.')).toBeInTheDocument();
     const [ada] = within(await card()).getAllByRole('listitem');
     expect(ada).toHaveTextContent(`${fmtDate('2026-11-20')} gününde gider olarak yazılmış`);
     expect(ada).toHaveTextContent(fmtMoney(90_000, 'EUR'));
     expect(ada).toHaveTextContent('hangi şubenin olduğuna bakın');
+    expect(ada).toHaveTextContent(`${fmtDate('2026-11-28')} gününde ${fmtMoney(4_500)} gider yazılmış. Bu dönemin faturası oysa yeniden girmeyin.`);
+    expect(ada).toHaveTextContent(`${fmtDate('2026-10-28')} gününde ${fmtMoney(4_400)} gider yazılmış.`);
     expect(within(ada).getByRole('link', { name: /bekleyen e-faturayı aç/ })).toBeInTheDocument();
     expect(within(ada).getByRole('button', { name: /faturasını gir/ })).toBeInTheDocument();
     expect(within(ada).getByRole('link', { name: /kişisini ara/ })).toBeInTheDocument();

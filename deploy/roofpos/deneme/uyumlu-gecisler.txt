@@ -221,8 +221,14 @@
 20270301288800_beklenen_fatura 4946a0c50e40b67903fe8195789357e01b74be9ae2b7f0c4df2660c31027bdb3
 # Açılış izin bakiyesi 0 yazılabilir (yalnız kural gevşer); eski sürüm aynı satırları okur.
 20270301288900_acilis_izni_sifir 0283166f20b9db904e717343e0853c5e138193013ebaa0f5b83f19f8fbf2cdff
+# Deneme süresi bildirimi: boş gelebilen sütun ve okuyan işlev; eski sürüm görmez.
+20270301289000_deneme_suresi_bildirimi 97ad486db198ea2f904c4e8271d65844c460c32004b375609d4401589a27c55e
+# Gider kaleminin aylık bütçesi (yeni tablo); eski sürüm okumaz ve yazmaz.
+20270301289100_gider_butcesi 452bbf273d4ad7bd63e719e5c05e447a951fcc12f7c9b89eb712b3460d9ada7d
 # Misafir siparişinde gösterilen ve alınan öneriler (varsayılan boş); eski sürüm okumaz ve yazmaz.
 20270301289200_oneri_sonucu 1641074c1deda84a78a63369eeff375536edf85600a8438359104be6c432dd0a
+# Şubenin personel maliyeti hedefi (yeni tablo); eski sürüm okumaz ve yazmaz.
+20270301289300_personel_maliyeti_hedefi 8de396cb7c64ea5c9b2356f24b93b5ad39e952b8b8988f22c795d09ca38d6e54
 # QR menü açılışının masası (boş olabilir); eski sürüm okumaz ve yazmaz.
 20270301289500_ziyaret_masasi 7716597fdd329b51bc8dc44adc5d6c0ec1e8f6d707e8750a034f069a6e9a6171
 # Gelen aramanın numarasız sonucu (yeni tablo); eski sürüm okumaz ve yazmaz.

@@ -86,6 +86,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION personnel_document_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION branch_document_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION product_launch_due_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION probation_due_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION finance_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION open_break_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION scheduled_notice_account_ids(timestamp) TO ${r}`,

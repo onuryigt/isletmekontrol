@@ -929,6 +929,19 @@ const sozluk: Record<string, string> = {
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınır aşıldı.": "Сверхурочные за этот год: {sure}; законный предел 270 часов в год превышен.",
   "Bu yılki fazla mesaisi {sure}; yıllık 270 saatlik yasal sınıra {kalan} kaldı.": "Сверхурочные за этот год: {sure}; до законного предела 270 часов в год осталось {kalan}.",
   "Yalnızca bu yıl ve geçen yıl görülebilir.": "Можно посмотреть только этот и прошлый год.",
+  "{ad}: iki aylık deneme süresi bugün bitiyor": "{ad}: двухмесячный испытательный срок заканчивается сегодня",
+  "{ad}: iki aylık deneme süresinin bitmesine {gun} gün kaldı": "{ad}: до конца двухмесячного испытательного срока осталось дней: {gun}",
+  "Son gün: {tarih}. Geldiği, geciktiği ve gelmediği günlere bakıp devam kararını verin.": "Последний день: {tarih}. Посмотрите явки, опоздания и неявки и решите, продолжать ли работу.",
+  "Gider kalemlerinin aylık bütçesi değişti": "Изменён месячный бюджет расходов",
+  "Aynı kategori iki kez gönderildi.": "Одна и та же категория отправлена дважды.",
+  "{sube}: {n} gider kaleminin bütçesi aşıldı ya da aşılacak": "{sube}: бюджетов расходов превышено или скоро будет превышено: {n}",
+  "{sube}: {kalem} bütçesi aşıldı": "{sube}: бюджет «{kalem}» превышен",
+  "{sube}: {kalem} bütçesi bu ay aşılabilir": "{sube}: бюджет «{kalem}» может быть превышен в этом месяце",
+  "{kalem}: {harcanan} harcandı, aylık bütçe {butce}.": "{kalem}: потрачено {harcanan}, месячный бюджет {butce}.",
+  "{kalem}: {harcanan} harcandı, ay sonunda yaklaşık {beklenen} olur; aylık bütçe {butce}.": "{kalem}: потрачено {harcanan}, к концу месяца около {beklenen}; месячный бюджет {butce}.",
+  "Maliyet hedefini, ücretleri ve ciroyu görebilen kişi yazar.": "Цель по расходам задаёт тот, кто видит зарплаты и выручку.",
+  "Hedef 1 ile 99 arasında tam sayı olmalı.": "Цель должна быть целым числом от 1 до 99.",
+  "Şubenin personel maliyeti hedefi değişti": "Изменена цель филиала по расходам на персонал",
 };
 
 export default sozluk;

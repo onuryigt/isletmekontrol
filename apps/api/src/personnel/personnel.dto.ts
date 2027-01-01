@@ -23,6 +23,10 @@ export class PeopleQueryDto {
   @IsOptional() @IsIn(PEOPLE_STATES) state?: PeopleState;
 }
 
+export class StartersQueryDto {
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
 /** İstemcinin gördüğü kişinin `version` değeri; kişi o günden beri değiştiyse 409 MEMBER_CHANGED. */
 class ExpectedVersionDto {
   @IsOptional() @IsString() @Length(1, 100) expectedVersion?: string;
@@ -118,6 +122,11 @@ export class DocumentTrackingQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsUUID() typeId?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) q?: string;
+}
+
+export class DocumentShiftGapsQueryDto {
+  @IsUUID() branchId: string;
+  @Matches(DAY, { message: DAY_MESSAGE }) weekStart: string;
 }
 
 export class SubmitChangeDto extends ProfileInputDto {

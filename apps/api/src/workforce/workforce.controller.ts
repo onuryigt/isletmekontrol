@@ -15,6 +15,7 @@ import {
   ApplyOpenShiftDto,
   ApplyShiftTemplateDto,
   CopyShiftWeekDto,
+  SaveLaborTargetDto,
   ShiftWeekSummaryQueryDto,
   CreateShiftTemplateDto,
   ShiftTemplateFromHistoryDto,
@@ -89,6 +90,7 @@ import { ShiftRequestsService } from './shift-requests.service';
 import { ShiftsService } from './shifts.service';
 import { ShiftTemplatesService } from './shift-templates.service';
 import { ShiftCoverService } from './shift-cover.service';
+import { LaborTargetService } from './labor-target.service';
 import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
@@ -109,6 +111,7 @@ export class ShiftsController {
     private readonly service: ShiftsService,
     private readonly weekSummary: ShiftWeekSummaryService,
     private readonly covers: ShiftCoverService,
+    private readonly laborTarget: LaborTargetService,
   ) {}
 
   @RequirePermission('SHIFT_VIEW')
@@ -122,6 +125,13 @@ export class ShiftsController {
   @Get('week-summary')
   summary(@CurrentAccess() access: Access, @Query() q: ShiftWeekSummaryQueryDto) {
     return this.weekSummary.summary(access, q);
+  }
+
+  /** Şubenin personel maliyeti hedefi; `targetPct` null ise hedef kalkar. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Put('labor-target')
+  saveLaborTarget(@CurrentAccess() access: Access, @Body() dto: SaveLaborTargetDto) {
+    return this.laborTarget.save(access, dto);
   }
 
   /** Yazmadan önce çakışma ve uyarı önizlemesi; bir şey kaydetmez (36. aşama). */
@@ -1062,6 +1072,7 @@ export const WORKFORCE_PROVIDERS = [
   OpenShiftsService,
   ShiftTemplatesService,
   ShiftWeekSummaryService,
+  LaborTargetService,
   AttendanceService,
   BreaksService,
   TasksService,
