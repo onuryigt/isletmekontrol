@@ -97,6 +97,7 @@ import { TaskRecurrenceScheduler } from './task-recurrence.scheduler';
 import { TaskLibraryService } from './task-library.service';
 import { TaskRecurrencesService } from './task-recurrences.service';
 import { TaskExportFile, TaskReportsService } from './task-reports.service';
+import { TaskStrandedService } from './task-stranded.service';
 import { TasksService, UploadedPhoto } from './tasks.service';
 
 const Id = () => Param('id', ParseUUIDPipe);
@@ -528,7 +529,10 @@ export class BreakTypesController {
 
 @Controller('tasks')
 export class TasksController {
-  constructor(private readonly service: TasksService) {}
+  constructor(
+    private readonly service: TasksService,
+    private readonly stranded: TaskStrandedService,
+  ) {}
 
   @RequirePermission('TASK_VIEW')
   @Get()
@@ -576,6 +580,13 @@ export class TasksController {
   @Get('overdue')
   overdue(@CurrentAccess() access: Access, @Query() q: TaskQueueQueryDto) {
     return this.service.overdue(access, q);
+  }
+
+  /** Sahibi bugün burada olmayan kişiye özel açık görevler ve o an kime verilebileceği. */
+  @RequirePermission('TASK_MANAGE')
+  @Get('stranded')
+  strandedTasks(@CurrentAccess() access: Access, @Query() q: TaskQueueQueryDto) {
+    return this.stranded.list(access, q);
   }
 
   @RequirePermission('TASK_MANAGE')

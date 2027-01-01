@@ -240,6 +240,8 @@ export class UpdateTaskDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(2000) description?: string | null;
   /** null: atamayı kaldırır (şubedeki herkese açık). */
   @IsOptional() @IsUUID() assigneeId?: string | null;
+  /** Devrederken görülen sahip: görev bu arada bitmiş ya da başkasına verilmişse 409, hiçbir şey değişmez. */
+  @IsOptional() @IsUUID() fromAssigneeId?: string;
   /** Rol tabanlı görevde roller değiştirilebilir (hedef türü değişmez). */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID(undefined, { each: true }) roleIds?: string[];
   @IsOptional() @IsISO8601() dueAt?: string | null;

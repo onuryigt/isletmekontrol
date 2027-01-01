@@ -396,6 +396,7 @@ export class TasksService {
     return this.db.run(access, async (tx) => {
       const { task } = await this.one(tx, access, id, true);
       assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi değiştirme yetkiniz yok.'));
+      if (dto.fromAssigneeId && (task.status !== 'OPEN' || task.assigneeId !== dto.fromAssigneeId)) throw new ConflictException({ statusCode: 409, code: 'TASK_MOVED', message: 'Görev bu arada bitmiş ya da başkasına verilmiş.' });
       assertNotWaiting(task);
       const approvalChanged = dto.approvalRequired !== undefined && dto.approvalRequired !== task.approvalRequired;
       if (approvalChanged && !isTaskHq(access, { id: task.branchId, businessId: task.branch.businessId })) throw hqOnly('Merkez onayını yalnız işletme ya da hesap düzeyindeki görev yöneticisi isteyebilir.');

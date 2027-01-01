@@ -922,6 +922,7 @@ const sozluk: Record<string, string> = {
   "Kişi bu arada giriş yaptı.": "La persona ha fichado la entrada mientras tanto.",
   "Yerine başka bir kişi seçin.": "Elija a otra persona como sustituto.",
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "El turno de sustitución no puede terminar después del turno original.",
+  "Görev bu arada bitmiş ya da başkasına verilmiş.": "La tarea ya se completó o se asignó a otra persona.",
 };
 
 export default sozluk;

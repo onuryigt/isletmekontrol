@@ -922,6 +922,7 @@ const sozluk: Record<string, string> = {
   "Kişi bu arada giriş yaptı.": "Сотрудник за это время отметил приход.",
   "Yerine başka bir kişi seçin.": "Выберите на замену другого сотрудника.",
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "Смена замены не может закончиться позже исходной смены.",
+  "Görev bu arada bitmiş ya da başkasına verilmiş.": "Задача уже выполнена или передана другому.",
 };
 
 export default sozluk;

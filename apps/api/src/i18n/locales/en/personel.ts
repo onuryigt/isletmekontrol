@@ -920,6 +920,7 @@ const sozluk: Record<string, string> = {
   "Kişi bu arada giriş yaptı.": "The person has clocked in in the meantime.",
   "Yerine başka bir kişi seçin.": "Choose a different person to cover.",
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "The covering shift cannot end later than the original shift.",
+  "Görev bu arada bitmiş ya da başkasına verilmiş.": "The task has since been completed or given to someone else.",
 };
 
 export default sozluk;

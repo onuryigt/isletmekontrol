@@ -922,6 +922,7 @@ const sozluk: Record<string, string> = {
   "Kişi bu arada giriş yaptı.": "La personne a pointé son arrivée entre-temps.",
   "Yerine başka bir kişi seçin.": "Choisissez une autre personne comme remplaçant.",
   "Yerine yazılan vardiya, asıl vardiyadan sonra bitemez.": "Le service de remplacement ne peut pas se terminer après le service d’origine.",
+  "Görev bu arada bitmiş ya da başkasına verilmiş.": "La tâche a entre-temps été terminée ou confiée à quelqu’un d’autre.",
 };
 
 export default sozluk;
