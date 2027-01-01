@@ -10,8 +10,10 @@ export function estimateConversations(balance: number, used: number, limit: numb
 
 export function ConversationEstimate() {
   const data = useAiOverview().data;
-  const conversations = useConversations({}, !!data?.features?.freeText).data;
+  const conversations = useConversations({}, !!data?.features?.freeText && !data.ownKey).data;
   if (!data?.features) return null;
+  // Kendi anahtarıyla konuşma kredi harcamaz: kalan krediden tahmin yapılmaz.
+  if (data.ownKey) return <Alert severity="info" sx={{ mb: 2 }}>{t('Asistanda şu an kredi düşülmüyor.')}</Alert>;
   if (!data.features.freeText) return <Alert severity="info">{t('Kredili konuşmalar kapalı. Hazır sorular ücretsizdir.')}</Alert>;
   if (!conversations?.items || !data.me) return null;
   const count = estimateConversations(data.balance.balance, data.me.used, data.me.limit, conversations.items.map((row) => row.creditsUsed));

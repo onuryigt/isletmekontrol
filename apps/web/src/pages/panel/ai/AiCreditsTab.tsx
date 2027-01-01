@@ -44,6 +44,7 @@ import { addDays, dayKey, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { AiCreditPurchase } from './AiCreditPurchase';
 import { AiPackage } from './AiPackage';
+import { creditState, CreditStateNote } from './CreditState';
 import { t, tx } from '../../../i18n';
 
 type Preset = 'bu-ay' | 'gecen-ay' | 'son-30' | 'son-90' | 'ozel';
@@ -122,14 +123,16 @@ export function AiCreditsTab() {
   if (overview.isPending) return <Loading rows={4} />;
   if (overview.error) return <ErrorAlert error={overview.error} onRetry={() => overview.refetch()} />;
   const b = overview.data!.balance;
+  const metered = creditState(overview.data!) === 'metered';
   const sortBy = (key: SortKey) => setSort((s) => ({ key, dir: s.key === key && s.dir === 'desc' ? 'asc' : 'desc' }));
   const u = usage.data;
 
   return (
     <Stack spacing={3}>
+      <CreditStateNote overview={overview.data!} />
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label={t('Kalan kredi')} value={fmtCredits(b.balance)} trend={b.exhausted ? 'bad' : 'neutral'} note={b.exhausted ? t('Bu ayın kredisi bitti') : b.low ? t('Azaldı') : t('Dönem {donem}', { donem: b.period })} />
+          <StatTile label={t('Kalan kredi')} value={fmtCredits(b.balance)} trend={b.exhausted && metered ? 'bad' : 'neutral'} note={!metered ? t('Şu an düşülmüyor') : b.exhausted ? t('Bu ayın kredisi bitti') : b.low ? t('Azaldı') : t('Dönem {donem}', { donem: b.period })} />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
           <StatTile label={t('Aylık ücretsiz kredi')} value={`${b.monthly.used} / ${b.monthly.granted}`} note={t('{kredi} kaldı', { kredi: fmtCredits(b.monthly.remaining) })} />

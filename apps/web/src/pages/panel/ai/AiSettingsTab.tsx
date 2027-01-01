@@ -35,6 +35,7 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { Meter, SectionCard, StatusBadge } from '../../../components/ui';
 import { AI_INVALIDATE, type AiEffort, type AiModel, type AiModelRow, type AiSettings, EFFORT_LABEL, effortsOf, fmtCredits, MODEL_TASK_LABEL, MODEL_TRIES, type ModelTask, modelsByProvider, multiplierLabel, recommendedOrder, speedLabel, useAiOverview } from '../../../lib/ai';
 import { useAccountMutation } from '../../../lib/queries';
+import { CreditStateNote } from './CreditState';
 import { OwnKeysCard } from './OwnKeysCard';
 import { t as translate, tx } from '../../../i18n';
 
@@ -313,6 +314,7 @@ export function AiSettingsTab() {
 
       <SectionCard title={translate('Kredi sınırları')} subtitle={translate('Hesabın aylık kredisi {kredi}. Kullanılmayan aylık kredi ay sonunda düşer.', { kredi: fmtCredits(o.monthlyCredits) })}>
         <Stack spacing={2} sx={{ maxWidth: 520 }}>
+          <CreditStateNote overview={o} />
           <Box>
             <Stack direction="row" justifyContent="space-between">
               <Typography variant="body2">{translate('Bu ay kullanılan')}</Typography>
