@@ -253,6 +253,11 @@ describe('müşteri uygulaması raporu', () => {
     for (let i = 0; i < 3; i++) await visit(2, src.menu_item_id, 'Köfte', 21, 35);
     const found = { bills: 12, low: 5, products: [{ itemId: src.menu_item_id, name: 'Köfte', bills: 5, low: 5 }], hours: [{ from: 21, to: 24, bills: 5, low: 5 }], wait: { low: 35, others: 10 } };
     expect(await causes()).toEqual({ days: null, lowScores: found });
+    // İptal edilen siparişin hazırlanmamış ürünü düşük puanlı sayılmaz.
+    const [{ id: gone }] = await k.rows("SELECT t.id FROM pos_tickets t JOIN mobile_ratings r ON r.ref_id = t.sale_id WHERE r.stars = 1 AND r.created_at < $1 AND t.number >= 9000 LIMIT 1", utc(istAt(PAST + 39, 1)));
+    await k.db.query("UPDATE pos_tickets SET status = 'CANCELLED' WHERE id = $1", [gone]);
+    expect((await causes()).lowScores).toMatchObject({ bills: 11, low: 4 });
+    await k.db.query("UPDATE pos_tickets SET status = 'PAID' WHERE id = $1", [gone]);
     // Dönem seçilmezse son 90 gün; başka günlerin puanı o güne karışmaz.
     expect(await causes({})).toMatchObject({ days: 90, lowScores: { low: expect.any(Number), products: [{ itemId: src.menu_item_id }] } });
     expect((await causes({ from: TODAY, to: TODAY })).lowScores).toBeNull();

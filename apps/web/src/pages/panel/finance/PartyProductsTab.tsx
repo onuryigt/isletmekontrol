@@ -36,7 +36,7 @@ function Dropped({ partyId }: { partyId: string }) {
   if (!q.data?.items.length) return null;
   return (
     <Box sx={{ mb: 2 }}>
-      <SectionCard title={t('Almayı bıraktığı ürünler')} subtitle={t('Son {n} gündeki alışverişlerinden. Gelmeye devam ediyor ama bunları artık almıyor; başka yerden alıyor olabilir, kendisine sorun.', { n: q.data.days })}>
+      <SectionCard title={t('Almayı bıraktığı ürünler')} subtitle={t('Son {n} gündeki alışverişlerinden. Gelmeye devam ediyor ama bunları artık almıyor; başka ürüne geçmiş ya da başka yerden alıyor olabilir, kendisine sorun.', { n: q.data.days })}>
         <Stack spacing={1.5}>
           {q.data.items.map((r) => (
             <Box key={r.menuItemId}>

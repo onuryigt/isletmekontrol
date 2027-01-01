@@ -6,7 +6,7 @@
  */
 import { Prisma } from '@prisma/client';
 
-import { byChance } from '../../common/chance';
+import { byChance, clearlyHigher } from '../../common/chance';
 import { localClock } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
 import { unhappy } from './unhappy-guest';
@@ -58,7 +58,7 @@ export function lowScores(bills: Bill[]): LowScores | null {
     bills: bills.length, low,
     products: standing([...products.values()]).sort(order).slice(0, TOP),
     hours: standing([...hours].map(([from, h]) => ({ from, to: from + SLOT, ...h }))).sort(order),
-    wait: wait && wait.low - wait.others >= WAIT_GAP ? wait : null,
+    wait: wait && wait.low - wait.others >= WAIT_GAP && clearlyHigher(slow, others) ? wait : null,
   };
 }
 

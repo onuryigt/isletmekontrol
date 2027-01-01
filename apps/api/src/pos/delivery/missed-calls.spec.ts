@@ -39,6 +39,10 @@ describe('gelen telefonun sonucu', () => {
     expect(sum([...many(20, 0, 12), ...many(40, 0, 2, 1), ...many(40, 0, 2, 2)]).worst).toEqual([{ kind: 'DAY', key: '3', total: 20, lost: 12 }]);
   });
 
+  it('pazar 7. gündür', () => {
+    expect(sum([...many(20, 0, 12, 3), ...many(40, 0, 2, 1), ...many(40, 0, 2, 2)]).worst).toEqual([{ kind: 'DAY', key: '7', total: 20, lost: 12 }]);
+  });
+
   it('süren siparişi için arayan hiçbir orana girmez', () => {
     expect(sum([...many(10, 0, 5), ...many(30, 0, 0, 0, 'EXISTING')])).toEqual({ calls: 10, existing: 30, lost: 5, lostKnown: 3, worst: [] });
   });

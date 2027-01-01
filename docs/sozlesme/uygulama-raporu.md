@@ -74,7 +74,7 @@ Satırlar `groups`, son satır "Toplam" (`current`). Başlıklar istek dilindedi
 - Tarih verilmezse bütün zamandır; sayfa verilmezse son 200 kayıt gelir.
 - `receipt` boşsa kaydın siparişi ya da satışı bulunamamıştır. `link` boşsa sipariş henüz ödenmemiştir ya da kişinin o şubede `SALES_VIEW` yetkisi yoktur: bağlantı gösterilmez.
 
-**Düşük puanın nedeni.** Liste yanıtında `causes: true` varsa `GET /mobile-admin/ratings/causes` (`businessId`, isteğe bağlı `from`, `to`, `branchId`) düşük puanlı (1-2 yıldız) fişlerde öne çıkan ürünü, üç saatlik dilimi ve mutfak beklemesini döner: `{ days, lowScores }`. Dönem verilmezse son 90 gün (`days: 90`), en çok son 5.000 puan. Üçten az düşük puanda `lowScores` `null`. Yalnız `SALES_VIEW` yetkisi olan şubelerin fişleri sayılır. Hesap QR görüşleriyle aynıdır (`pos/qr/low-scores`).
+**Düşük puanın nedeni.** Liste yanıtında `causes: true` varsa `GET /mobile-admin/ratings/causes` (`businessId`, isteğe bağlı `from`, `to`, `branchId`) düşük puanlı (1-2 yıldız) fişlerde öne çıkan ürünü, üç saatlik dilimi ve mutfak beklemesini döner: `{ days, lowScores }`. Dönem verilmezse son 90 gün (`days: 90`), en çok son 5.000 puan. Üçten az düşük puanda `lowScores` `null`. Yalnız `SALES_VIEW` yetkisi olan şubelerin fişleri sayılır. İptal edilen siparişin puanı sayılmaz. Mutfak beklemesi ancak fark rastlantıyla açıklanamıyorsa yazılır. Hesap QR görüşleriyle aynıdır (`pos/qr/low-scores`).
 
 ## Hatalar
 

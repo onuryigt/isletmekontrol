@@ -51,11 +51,11 @@ export async function typeResults(tx: Tx, s: { accountId: string; businessId: st
     const same = m.phoneHash ? byPhone.get(`${branchId}:${m.phoneHash}`) : undefined, others = linked.get(`${branchId}:${m.id}`) ?? [];
     return same ?? (others.length === 1 ? others[0] : undefined);
   };
-  /** Pakette seçilen kart; adisyonun müşterisi sonradan değiştiyse yeni müşterisi. */
+  /** Pakette seçilen kart; adisyonun müşterisi sonradan değiştiyse yeni müşterisi. Yeni numaranın kartı yoksa kartın kendi telefonu değişmiştir. */
   const buyerOf = (r: (typeof rows)[number]) => {
     const c = r.customerId ? byId.get(r.customerId) : undefined;
     if (!r.ref || (c && refsOf(c, (c.memberId && memberById.get(c.memberId)) || memberOf.get('p:' + c.phoneHash) || null).includes(r.ref))) return c;
-    return cardOf(r.branchId, r.ref);
+    return cardOf(r.branchId, r.ref) ?? c;
   };
 
   // Aynı kişi iki şubenin defterinde olabilir; telefonu birdir. Türleri farklıysa en çok sipariş verdiği kartın türündedir.
