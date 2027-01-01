@@ -39,7 +39,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { SectionCard, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, fmtPct } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import {
   COURSE_STATUS_LABEL,
@@ -529,7 +529,7 @@ function PeopleCard({ course: c }: { course: TrainingCourseDetail }) {
             title: p.name,
             subtitle: p.roleName,
             badge: <StatusBadge status={stateTone(p)} label={p.stateLabel} />,
-            amount: `%${p.percent}`,
+            amount: fmtPct(p.percent, 2),
             fields: [{ label: t('Son gün'), value: p.dueDay ? fmtDate(p.dueDay) : '–' }, { label: t('Deneme'), value: p.attempts }, p.certificate && { label: t('Sertifika'), value: p.certificate.number }],
             actions: actions(p),
           })}
@@ -560,7 +560,7 @@ function PeopleCard({ course: c }: { course: TrainingCourseDetail }) {
                     <TableCell>
                       <StatusBadge status={stateTone(p)} label={p.stateLabel} />
                     </TableCell>
-                    <TableCell align="right">%{p.percent}</TableCell>
+                    <TableCell align="right">{fmtPct(p.percent, 2)}</TableCell>
                     <TableCell align="right">{p.attempts}</TableCell>
                     <TableCell align="right">{p.bestScore ?? '–'}</TableCell>
                     <TableCell>{p.dueDay ? fmtDate(p.dueDay) : '–'}</TableCell>

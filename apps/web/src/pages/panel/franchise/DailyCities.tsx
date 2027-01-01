@@ -3,7 +3,7 @@ import { Box, Card, Table, TableBody, TableCell, TableContainer, TableHead, Tabl
 
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { currentLocale, t } from '../../../i18n';
-import { fmtMoney, fmtSignedPct } from '../../../lib/format';
+import { fmtMoney, fmtSignedPct, fmtPct } from '../../../lib/format';
 import type { DailyCity } from '../../../lib/franchiseOffice';
 
 export function DailyCities({ cities, previous }: { cities: DailyCity[]; previous: string }) {
@@ -15,7 +15,7 @@ export function DailyCities({ cities, previous }: { cities: DailyCity[]; previou
   const rows = cities.flatMap((c) => (c.currencyTotals.length ? c.currencyTotals.map((part) => ({ ...c, ...part, mixed: true })) : [{ ...c, mixed: false }]));
   const money = (value: number | null, currency: string | null) => (value === null || currency === null ? '—' : fmtMoney(value, currency));
   const name = (c: (typeof rows)[number]) => `${c.city ?? t('Şehir girilmemiş')}${c.mixed ? ` · ${c.currency}` : ''}`;
-  const share = (c: (typeof rows)[number]) => (c.mixed || c.currency === null ? '—' : `%${c.share.toLocaleString(currentLocale())}`);
+  const share = (c: (typeof rows)[number]) => (c.mixed || c.currency === null ? '—' : fmtPct(c.share, 2));
   const count = (n: number) => n.toLocaleString(currentLocale());
   return (
     <Box component="section" aria-label={t('Şehirlere göre')}>

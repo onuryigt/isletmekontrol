@@ -24,7 +24,7 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-d
 import type { ShiftRequest } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
-import { fmtDateTime, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL } from '../../lib/format';
+import { fmtDateTime, SHIFT_REQUEST_STATUS, SHIFT_REQUEST_TYPE_LABEL, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { SHIFT_REQUEST_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useShiftRequestsToDecide } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -207,7 +207,7 @@ function RequestTiles({ stats }: { stats: ReturnType<typeof requestStats> }) {
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
           label={translate('Onay oranı')}
-          value={stats.approvalPct === null ? '—' : `%${stats.approvalPct}`}
+          value={stats.approvalPct === null ? '—' : fmtPct(stats.approvalPct, 2)}
           note={stats.decided ? translate('son 30 günde {approved} onay, {rejected} ret', { approved: stats.approved, rejected: stats.rejected }) : translate('son 30 günde karar yok')}
         />
       </Grid>

@@ -11,7 +11,7 @@ import { ErrorAlert } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { shareScale } from '../../../design/tokens';
-import { fmtChange, fmtDate, fmtMoneyWhole } from '../../../lib/format';
+import { fmtChange, fmtDate, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { reportQs, type ReportRow, useSalesReport } from '../../../lib/salesReports';
 import { currentLocale, t } from '../../../i18n';
 
@@ -122,7 +122,7 @@ export function pointsText(v: number): string {
   return t('{fark} puan', { fark: `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}` });
 }
 
-const pctText = (v: number) => `%${v.toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}`;
+const pctText = (v: number) => fmtPct(v, 1);
 
 function ReportLink({ to, label }: { to: string; label: string }) {
   return (

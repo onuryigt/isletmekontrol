@@ -11,7 +11,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import type { Form, InspectionBranch } from '../../../lib/inspections';
 import { useAccountQuery } from '../../../lib/queries';
 import { currentLocale, t as translate } from '../../../i18n';
-import { fmtNumber } from '../../../lib/format';
+import { fmtPct } from '../../../lib/format';
 import { SurveyIssues } from './SurveyIssues';
 
 export interface SurveySummary {
@@ -26,7 +26,7 @@ export interface SurveySummary {
   responses: { day: string; personName: string; branchName: string; yesCount: number; total: number; no: string[]; createdAt: string; reasons?: { questionId: string; text: string; yes: boolean; reason: string }[] }[];
 }
 
-const pctText = (v: number | null) => (v == null ? '–' : `%${fmtNumber(v)}`);
+const pctText = (v: number | null) => (v == null ? '–' : fmtPct(v, 2));
 const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(currentLocale(), { day: '2-digit', month: '2-digit', weekday: 'short' });
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 

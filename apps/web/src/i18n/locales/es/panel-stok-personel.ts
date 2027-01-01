@@ -2659,6 +2659,7 @@ const dict: Dictionary = {
   'Neye itiraz': 'Se disputa',
   'Neyi iyileştirelim? (isteğe bağlı)': '¿Qué deberíamos mejorar? (opcional)',
   'Neyle kıyaslansın': 'Comparar con',
+  'Normal': 'Normal',
   'Not ya da fotoğraf ekle': 'Añadir nota o foto',
   'Notu geri al': 'Retirar nota',
   'Notu kaydet': 'Guardar nota',

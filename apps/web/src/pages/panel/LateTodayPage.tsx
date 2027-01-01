@@ -32,7 +32,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { FilterRow, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
-import { addDays, dayKey, fmtDate, fmtDateTime, timeOf } from '../../lib/format';
+import { addDays, dayKey, fmtDate, fmtDateTime, timeOf, fmtPct } from '../../lib/format';
 import { durationText, LATE_STATE, lateRowNote, type LateRow, type LateStatus, REMINDER_SETTINGS_PATH, toCsvText, useLateList } from '../../lib/notices';
 import { can } from '../../lib/permissions';
 import { useAccountMutation } from '../../lib/queries';
@@ -195,7 +195,7 @@ export function LateTodayPage() {
             <StatTile label={t('Geç gelen')} value={String(s.late)} note={s.averageLateMinutes !== null ? t('ortalama {sure}', { sure: durationText(s.averageLateMinutes) }) : t('geç gelen yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={t('Zamanında gelme')} value={s.onTimePercent === null ? '-' : `%${s.onTimePercent}`} note={t('{zamaninda} / {gelen} kişi', { zamaninda: s.onTime, gelen: s.started })} />
+            <StatTile label={t('Zamanında gelme')} value={s.onTimePercent === null ? '-' : fmtPct(s.onTimePercent, 2)} note={t('{zamaninda} / {gelen} kişi', { zamaninda: s.onTime, gelen: s.started })} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label={t('Vardiyası olan')} value={String(s.scheduled)} note={[s.upcoming ? t('{n} başlamadı', { n: s.upcoming }) : null, s.absent ? t('{n} gelmedi', { n: s.absent }) : null, s.onLeave ? t('{n} izinli', { n: s.onLeave }) : null].filter(Boolean).join(', ') || undefined} />
@@ -294,7 +294,7 @@ export function LateTodayPage() {
                     <TableCell align="right">{b.scheduled}</TableCell>
                     <TableCell align="right">{b.late}</TableCell>
                     <TableCell align="right">{b.absent + b.notStarted}</TableCell>
-                    <TableCell align="right">{b.onTimePercent === null ? '-' : `%${b.onTimePercent}`}</TableCell>
+                    <TableCell align="right">{b.onTimePercent === null ? '-' : fmtPct(b.onTimePercent, 2)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

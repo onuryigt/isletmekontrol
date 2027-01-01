@@ -48,7 +48,7 @@ import { saveBlob } from '../../../lib/download';
 import { EBELGE_INVALIDATE, EBELGE_PATHS, type InvoiceReaderStatus, useInvoiceReader } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
 import { type CurrencyHint, isStaleCurrencyWarning, UncertainFields, Unsure, useDocumentCurrency } from './DocumentCurrency';
-import { fmtDate, fmtDateTime, fmtRecordedMoney } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtRecordedMoney, fmtPct } from '../../../lib/format';
 import { invoicePath, useLedgerScope } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
 import { can, canAny } from '../../../lib/permissions';
@@ -389,7 +389,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 amountLabel: t('Birim fiyat'),
                 fields: [
                   { label: t('Miktar'), value: <Unsure on={unsure(l, 'quantity', 'unit')}>{l.quantity} {l.unit}</Unsure> },
-                  { label: t('KDV'), value: <Unsure on={unsure(l, 'vatRate')}>%{l.vatRate}</Unsure> },
+                  { label: t('KDV'), value: <Unsure on={unsure(l, 'vatRate')}>{fmtPct(l.vatRate, 2)}</Unsure> },
                   d.stockEnabled && { label: t('Stok kartı'), value: matchText(l) },
                 ],
               })}
@@ -412,7 +412,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                         <Unsure on={unsure(l, 'quantity', 'unit')}>{l.quantity} {l.unit}</Unsure>
                       </TableCell>
                       <TableCell align="right"><Unsure on={unsure(l, 'unitPrice')}>{fmtRecordedMoney(l.unitPrice, d.currency)}</Unsure></TableCell>
-                      <TableCell align="right"><Unsure on={unsure(l, 'vatRate')}>%{l.vatRate}</Unsure></TableCell>
+                      <TableCell align="right"><Unsure on={unsure(l, 'vatRate')}>{fmtPct(l.vatRate, 2)}</Unsure></TableCell>
                       {d.stockEnabled && (
                         <TableCell>
                           {matchText(l)}

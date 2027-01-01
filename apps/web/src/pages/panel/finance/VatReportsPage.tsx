@@ -13,7 +13,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile } from '../../../components/ui';
 import { financeQs } from '../../../lib/finance';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { LEDGER_INVALIDATE, useVatGroups, useVatReport, type VatGroup, type VatTotals } from '../../../lib/ledger';
 import { can } from '../../../lib/permissions';
 import { copyName } from '../../../lib/posOptionPages';
@@ -173,7 +173,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                       <TableBody>
                         {r.totals.byRate.map((b) => (
                           <TableRow key={b.rate}>
-                            <TableCell>%{b.rate}</TableCell>
+                            <TableCell>{fmtPct(b.rate, 2)}</TableCell>
                             <TableCell align="right" sx={NUM}>
                               {fmtMoney(b.base)}
                             </TableCell>
@@ -308,7 +308,7 @@ function Groups() {
             label: g.name,
             title: `${g.name}${g.archived ? translate(' (arşivli)') : ''}`,
             subtitle: translate('Sıra {sortOrder} · {usage} kalemde kullanılıyor', { sortOrder: g.sortOrder, usage: g.usage }),
-            amount: `%${g.rate}`,
+            amount: fmtPct(g.rate, 2),
             actions: g.canManage ? (
               <>
                 {!g.archived && (
@@ -347,7 +347,7 @@ function Groups() {
                     {g.name}
                     {g.archived ? translate(' (arşivli)') : ''}
                   </TableCell>
-                  <TableCell align="right">%{g.rate}</TableCell>
+                  <TableCell align="right">{fmtPct(g.rate, 2)}</TableCell>
                   <TableCell align="right">{g.usage}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     {g.canManage && !g.archived && (

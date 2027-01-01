@@ -405,7 +405,7 @@ describe('reçete sürümleri', () => {
       }),
     });
     const card = await screen.findByRole('group', { name: 'Pizza hamuru 3. sürüm' });
-    expect(within(card).getByText('Birim maliyet %18.5 artıyor; onaylarken karar notu istenir.')).toBeInTheDocument();
+    expect(within(card).getByText('Birim maliyet %18,5 artıyor; onaylarken karar notu istenir.')).toBeInTheDocument();
     await user.click(within(card).getByRole('button', { name: 'Onayla' }));
     const dialog = await screen.findByRole('dialog', { name: 'Pizza hamuru: 3. sürüm onaylansın mı?' });
     // Not yazılmadan istek gitmez.

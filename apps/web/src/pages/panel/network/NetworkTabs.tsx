@@ -41,7 +41,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../compone
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
-import { fmtChange, fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtChange, fmtDate, fmtDateTime, fmtMoney, fmtPct } from '../../../lib/format';
 import {
   type BranchDoc,
   DOC_STATUS,
@@ -184,7 +184,7 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
                 fields: [
                   { label: translate('Şube'), value: r.branches },
                   { label: translate('Şube başına'), value: fmtMoney(r.averagePerBranch) },
-                  { label: translate('Pay'), value: `%${r.sharePct}` },
+                  { label: translate('Pay'), value: fmtPct(r.sharePct, 2) },
                   { label: translate('Önceki döneme göre'), value: fmtChange(r.changePct) },
                 ],
               })}
@@ -210,7 +210,7 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
                         <TableCell align="right">{fmtMoney(r.revenue)}</TableCell>
                         <TableCell align="right">{fmtMoney(r.averagePerBranch)}</TableCell>
                         <TableCell align="right">{fmtMoney(r.averageTicket)}</TableCell>
-                        <TableCell align="right">%{r.sharePct}</TableCell>
+                        <TableCell align="right">{fmtPct(r.sharePct, 2)}</TableCell>
                         <TableCell align="right">{fmtChange(r.changePct)}</TableCell>
                       </TableRow>
                     ))}
@@ -354,7 +354,7 @@ function ProjectCard({ p }: { p: OpeningProject }) {
         </Stack>
       </Stack>
       <LinearProgress variant="determinate" value={p.progress.percent} sx={{ my: 1.5 }} aria-label={translate('{name} ilerleme', { name: p.name })} />
-      <Typography variant="caption" color="text.secondary">%{p.progress.percent} · {translate('{yapilan}/{toplam} adım', { yapilan: p.progress.done, toplam: p.progress.total })}{p.progress.maxLateDays ? ` · ${translate('en uzun gecikme {n} gün', { n: p.progress.maxLateDays })}` : ''}</Typography>
+      <Typography variant="caption" color="text.secondary">{fmtPct(p.progress.percent, 2)} · {translate('{yapilan}/{toplam} adım', { yapilan: p.progress.done, toplam: p.progress.total })}{p.progress.maxLateDays ? ` · ${translate('en uzun gecikme {n} gün', { n: p.progress.maxLateDays })}` : ''}</Typography>
       {err && <ErrorAlert error={err} />}
       {phases.map((phase) => (
         <Box key={phase} sx={{ mt: 1.5 }}>
@@ -438,7 +438,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
             <Stack key={c.branchId} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
               <Typography sx={{ minWidth: 160 }} fontWeight={600}>{c.branchName}</Typography>
               <LinearProgress variant="determinate" value={c.percent} sx={{ flex: 1 }} color={c.percent === 100 ? 'success' : c.percent >= 50 ? 'warning' : 'error'} aria-label={translate('{branchName} uyum', { branchName: c.branchName })} />
-              <Typography variant="body2" sx={{ minWidth: 48 }}>%{c.percent}</Typography>
+              <Typography variant="body2" sx={{ minWidth: 48 }}>{fmtPct(c.percent, 2)}</Typography>
               <Typography variant="caption" color="text.secondary">
                 {[...c.missing.map((m) => translate('Eksik: {ad}', { ad: m })), ...c.expired.map((m) => translate('Doldu: {ad}', { ad: m }))].join(' · ')}
               </Typography>
@@ -639,7 +639,7 @@ function LaunchCard({ l }: { l: Launch }) {
           <Card key={b.branchId} variant="outlined" sx={{ p: 1.5 }}>
             <Stack direction="row" alignItems="center" spacing={1}>
               <Typography fontWeight={600} sx={{ flex: 1 }}>{b.branchName}</Typography>
-              <Typography variant="body2">%{b.percent}</Typography>
+              <Typography variant="body2">{fmtPct(b.percent, 2)}</Typography>
               {b.ready && <StatusBadge status="ahead" label={translate('Hazır')} />}
             </Stack>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>

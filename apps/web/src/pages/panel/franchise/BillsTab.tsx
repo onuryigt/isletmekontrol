@@ -24,11 +24,11 @@ import { useState } from 'react';
 
 import { EmptyState, ErrorAlert } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { type Bill, BILL_STATUS_LABEL, FEE_KIND_LABEL, MERKEZ_INVALIDATE, type OfficeSettings, previousMonth, todayLocal, useBills, useOfficeSettings } from '../../../lib/franchiseOffice';
 import { useAccountMutation } from '../../../lib/queries';
 import { ReasonDialog } from '../finance/ledgerCommon';
-import { currentLocale, t } from '../../../i18n';
+import { t } from '../../../i18n';
 
 const STATUS_COLOR = { DRAFT: 'default', ISSUED: 'success', VOID: 'error' } as const;
 
@@ -196,7 +196,7 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
                       {fmtDate(l.from)} – {fmtDate(l.to)} ({l.days}/{l.periodDays})
                     </TableCell>
                     <TableCell align="right">{l.base === null ? '—' : fmtMoney(l.base)}</TableCell>
-                    <TableCell align="right">{l.rateBp === null ? '—' : `%${(l.rateBp / 100).toLocaleString(currentLocale())}`}</TableCell>
+                    <TableCell align="right">{l.rateBp === null ? '—' : fmtPct((l.rateBp / 100), 2)}</TableCell>
                     <TableCell align="right">{fmtMoney(l.amount)}</TableCell>
                   </TableRow>
                 ))}

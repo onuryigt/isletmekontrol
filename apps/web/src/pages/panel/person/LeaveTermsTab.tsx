@@ -28,7 +28,7 @@ import { useState } from 'react';
 import type { LeaveAdjustment, LeaveAdjustmentKind, WorkConditions, WorkConditionVersion } from '../../../api/leaveTerms';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { StatTile } from '../../../components/ui';
-import { dayKey, fmtDate } from '../../../lib/format';
+import { dayKey, fmtDate, fmtPct } from '../../../lib/format';
 import {
   ADJUSTMENT_KIND_LABEL,
   balanceSentence,
@@ -251,7 +251,7 @@ export function WorkConditionsTab({ id }: PersonTabProps) {
                     {t('{n} gün', { n: v.annualLeaveDays })}{v.belowLegal ? ' ' + t('(yasal hakkın altında)') : ''}
                   </Typography>
                 ),
-                v.overtimeRatePct === null ? t('İşletmenin') : `%${v.overtimeRatePct}`,
+                v.overtimeRatePct === null ? t('İşletmenin') : fmtPct(v.overtimeRatePct, 2),
                 v.note ?? '',
                 w.canEdit ? (
                   <Stack key="x" direction="row" spacing={0.5} justifyContent="flex-end">

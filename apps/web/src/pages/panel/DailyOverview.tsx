@@ -38,7 +38,7 @@ export function pctChange(current: number, previous: number): number | null {
 /** Oran gösterimi: "%27,7"; hesaplanamıyorsa tire. */
 export function fmtRatio(ratio: number | null | undefined): string {
   if (ratio === null || ratio === undefined) return '–';
-  return `%${fmtNumber(ratio, 1)}`;
+  return fmtPct(ratio, 1);
 }
 
 /** Bugün seçiliyse karşılaştırma aynı saate kadarki kısımla yapılır. */

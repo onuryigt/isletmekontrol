@@ -35,7 +35,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDate } from '../../../lib/format';
+import { fmtDate, fmtPct } from '../../../lib/format';
 import { type BranchStatus, type NetworkBranch, type NetworkOverview, NETWORK_KEYS, STATUS_LABEL, STATUS_TONE, useNetworkOverview, useStatusHistory } from '../../../lib/network';
 import { useAccountMutation, useMembers } from '../../../lib/queries';
 import { DispatchTab, DocumentsTab, LaunchesTab, OpeningsTab, RegionsTab } from './NetworkTabs';
@@ -111,7 +111,7 @@ function BranchesTab({ data }: { data: NetworkOverview }) {
           subtitle: [b.regionName, b.areaName, b.formatName].filter(Boolean).join(' · ') || translate('Bölge yok'),
           badge: <StatusBadge status={STATUS_TONE[b.status]} label={b.statusLabel} />,
           fields: [
-            { label: translate('Belge uyumu'), value: `%${b.compliance.percent}` },
+            { label: translate('Belge uyumu'), value: fmtPct(b.compliance.percent, 2) },
             b.opening && { label: translate('Açılış'), value: `%${b.opening.percent}${b.opening.atRisk ? ` · ${translate('riskte')}` : ''}` },
             !!b.managerName && { label: translate('Sorumlu'), value: b.managerName },
           ],
@@ -148,13 +148,13 @@ function BranchesTab({ data }: { data: NetworkOverview }) {
                   <TableCell>
                     {b.opening ? (
                       <Tooltip title={b.opening.name}>
-                        <span>%{b.opening.percent}{b.opening.atRisk ? ` · ${translate('riskte')}` : ''}</span>
+                        <span>{fmtPct(b.opening.percent, 2)}{b.opening.atRisk ? ` · ${translate('riskte')}` : ''}</span>
                       </Tooltip>
                     ) : b.openedOn ? translate('{fmtDate} ({ageDays} gün)', { fmtDate: fmtDate(b.openedOn), ageDays: b.ageDays ?? '' }) : '—'}
                   </TableCell>
                   <TableCell align="right">
                     <Tooltip title={[...b.compliance.missing.map((m) => translate('Eksik: {m}', { m })), ...b.compliance.expired.map((m) => translate('Süresi doldu: {m}', { m }))].join(' · ') || translate('Zorunlu belgeler tamam')}>
-                      <span>%{b.compliance.percent}</span>
+                      <span>{fmtPct(b.compliance.percent, 2)}</span>
                     </Tooltip>
                   </TableCell>
                   <TableCell>{b.managerName ?? '—'}</TableCell>
