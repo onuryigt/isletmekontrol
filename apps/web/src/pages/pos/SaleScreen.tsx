@@ -123,7 +123,7 @@ const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, b
 
 import { KitchenTools, useKitchenTicket, useStationEvents } from './kds/TerminalKitchen';
 
-import { locateTable, tableArea, ticketPrices, ticketRates } from './ticketPrices';
+import { locateTable, tableArea, ticketPrices, ticketRates, ticketRules } from './ticketPrices';
 
 export function SaleScreen({
   floor,
@@ -275,6 +275,7 @@ export function SaleScreen({
     return allMethods.filter(m => !closed.has(m.id));
   }, [allMethods, restricted, waitingForAccess]);
   const view = ticket.view;
+  const rules = ticketRules(baseMenu, settings, areaId, view?.centerRules);
   const lines = view?.lines ?? NO_LINES;
 
   // POS-10a: sayfa yenilenince (ya da kesikken yeniden açılınca) yarım kalan hızlı satış adisyonu geri gelir.
@@ -2059,7 +2060,7 @@ export function SaleScreen({
     if (unknownTypePrice) return false;
     // Eski ana kasa tür seçemez. Kesintide yalnız tutarı doğrulanmış satış
     // normal ödeme denetimlerine devam eder, kuyruğa tür komutu eklenmez.
-    if (!typeBlocked && settings.orderTypeRequired && orderTypes.length && !view?.orderTypeExempt && !typeName && lines.length && !readOnly) {
+    if (!typeBlocked && rules.orderTypeRequired && orderTypes.length && !view?.orderTypeExempt && !typeName && lines.length && !readOnly) {
       requestOrderType();
       return false;
     }
@@ -2760,7 +2761,7 @@ export function SaleScreen({
           allowName ? tr('Kişi sayısı ve müşteri', 'Guests and customer') : tr('Kişi sayısı', 'Guest count')}
         askGuests={!naming}
         nameRequired={naming && !view?.customerName}
-        guestsRequired={settings.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
+        guestsRequired={rules.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
         askName={allowName && !removing}
         hideSoftKeyboard={settings.hideSoftKeyboard}
         initial={{ guests: view?.guests, guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}

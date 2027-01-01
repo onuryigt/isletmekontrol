@@ -11,10 +11,10 @@ import { useRef, useState } from 'react';
 import { ErrorAlert } from '../../../../components/common';
 import { t } from '../../../../i18n';
 import { fmtPct } from '../../../../lib/format';
-import type { PosTerminal } from '../../../../lib/pos';
+import type { CenterRules, PosTerminal } from '../../../../lib/pos';
 import type { AreaAdmin } from '../../../../lib/posFloor';
 import { useAccountMutation } from '../../../../lib/queries';
-import { type CenterCategory, centerCategoryName, REVENUE_CENTER_NAME_MAX, REVENUE_CENTERS_INVALIDATE, type RevenueCenter } from '../../../../lib/revenueCenters';
+import { type CenterCategory, centerCategoryName, centerRuleList, REVENUE_CENTER_NAME_MAX, REVENUE_CENTERS_INVALIDATE, type RevenueCenter } from '../../../../lib/revenueCenters';
 
 interface Linkable {
   id: string;
@@ -22,7 +22,7 @@ interface Linkable {
   revenueCenterId?: string | null;
 }
 
-export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, categories, currencies, stations, taxRates, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; /** Yoksa sunucu merkeze özel menüyü tanımıyor. */ categories?: CenterCategory[]; /** Kuru girilmiş dövizler; yoksa sunucu merkeze özel dövizi tanımıyor. */ currencies?: string[]; /** Şubenin hazırlık yerleri; yoksa sunucu merkeze özel yeri tanımıyor. */ stations?: { id: string; name: string }[]; /** Seçilebilecek KDV oranları; yoksa sunucu merkeze özel oranı tanımıyor. */ taxRates?: number[]; onClose(): void }) {
+export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, categories, currencies, stations, taxRates, ruleKeys, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; /** Yoksa sunucu merkeze özel menüyü tanımıyor. */ categories?: CenterCategory[]; /** Kuru girilmiş dövizler; yoksa sunucu merkeze özel dövizi tanımıyor. */ currencies?: string[]; /** Şubenin hazırlık yerleri; yoksa sunucu merkeze özel yeri tanımıyor. */ stations?: { id: string; name: string }[]; /** Seçilebilecek KDV oranları; yoksa sunucu merkeze özel oranı tanımıyor. */ taxRates?: number[]; /** Seçilebilen adisyon kuralları; yoksa sunucu merkeze özel kuralı tanımıyor. */ ruleKeys?: string[]; onClose(): void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(center?.name ?? '');
   const [group, setGroup] = useState(center?.groupName ?? '');
@@ -35,8 +35,10 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
   const [swaps, setSwaps] = useState<Record<string, string>>(() => Object.fromEntries((center?.stationSwaps ?? []).filter((x) => [x.from, x.to].every((id) => stations?.some((s) => s.id === id))).map((x) => [x.from, x.to])));
   // Oranı boş satır yeni eklenmiştir. Silinmiş kategorinin oranı ekranda görünmez, kaydedilince düşer.
   const [taxes, setTaxes] = useState<{ categoryId: string; rateBp: number | null }[]>(() => (center?.taxRates ?? []).filter((x) => !categories || categories.some((c) => c.id === x.categoryId)));
+  const [rules, setRules] = useState<CenterRules>(center?.ticketRules ?? {});
+  const ruleList = centerRuleList(ruleKeys);
   // Başarılı adımlar yeniden denemede tekrarlanmaz.
-  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds, closed, refused, swaps, taxes });
+  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds, closed, refused, swaps, taxes, rules });
   const linked = (x: Linkable) => links[x.id] ?? (!!center && x.revenueCenterId === center.id);
   const save = useAccountMutation(async (api) => {
     const d = done.current;
@@ -69,6 +71,11 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
     if (taxRates && taxKey(taxes) !== taxKey(d.taxes)) {
       await api.patch(`/pos-admin/revenue-centers/${d.id}`, { taxRates: taxes });
       d.taxes = taxes;
+    }
+    const ruleKey = (v: CenterRules) => Object.entries(v).map((x) => x.join(':')).sort().join();
+    if (ruleKeys && ruleKey(rules) !== ruleKey(d.rules)) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { ticketRules: rules });
+      d.rules = rules;
     }
     for (const [path, rows] of [['areas', areas], ['terminals', devices]] as [string, Linkable[]][]) {
       for (const x of rows) {
@@ -191,6 +198,33 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
                   noOptionsText={t('Kategori yok')}
                   renderInput={(params) => <TextField {...params} size="small" label={t('Kategori ekle')} />}
                 />
+              </Stack>
+            </Box>
+          )}
+          {!!ruleList.length && (
+            <Box role="group" aria-label={t('Adisyon kuralları')}>
+              <Typography variant="subtitle2">{t('Adisyon kuralları')}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                {t('Seçilen kural bu merkezin adisyonlarında kasa ayarının yerine geçer.')}
+              </Typography>
+              <Stack spacing={1.5}>
+                {ruleList.map((r) => (
+                  <TextField
+                    key={r.key}
+                    select
+                    size="small"
+                    fullWidth
+                    label={t(r.label)}
+                    value={rules[r.key] === undefined ? '' : rules[r.key] ? 'on' : 'off'}
+                    disabled={save.isPending}
+                    onChange={(e) => setRules(({ [r.key]: _old, ...rest }) => (e.target.value ? { ...rest, [r.key]: e.target.value === 'on' } : rest))}
+                    slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                  >
+                    <MenuItem value="">{t('Kasa ayarı')}</MenuItem>
+                    <MenuItem value="on">{t('Evet')}</MenuItem>
+                    <MenuItem value="off">{t('Hayır')}</MenuItem>
+                  </TextField>
+                ))}
               </Stack>
             </Box>
           )}

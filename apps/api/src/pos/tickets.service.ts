@@ -61,6 +61,7 @@ import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { CUSTOM_CATEGORY, customItemKey, knownTaxRate } from './custom-item';
 import { assertCenterSells } from './revenue-centers/center-menu';
+import { type CenterRules, openingCenter, rulesOfCenter, withCenterRules } from './revenue-centers/center-rules';
 import { applyCenterTaxes } from './revenue-centers/center-taxes';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, LooseRefundDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
@@ -123,7 +124,7 @@ export const TICKET_INCLUDE = {
   events: { where: { clientOpId: { not: null }, type: { not: PAYMENT_ABANDONED } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string; requiresPackageMember?: boolean };
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string; requiresPackageMember?: boolean; centerRules?: CenterRules };
 
 /**
  * Kapanmış adisyonlara satış kaydındaki para birimini ekler: işletmenin birimi
@@ -257,6 +258,8 @@ export function ticketView(t: TicketRow) {
     version: t.version,
     orderType: t.orderType,
     orderTypeExempt: orderTypeExempt(t),
+    /** Açık adisyonun kendi merkezindeki kurallar; adisyon başka kasada açılmış olabilir. */
+    ...(t.centerRules ? { centerRules: t.centerRules } : {}),
     openedAt: t.openedAt,
     openedByName: t.openedByName,
     closedAt: t.closedAt,
@@ -563,12 +566,15 @@ export class PosTicketsService {
 
   /**
    * Terminalin geçerli rolü ve ayarı. Panel bağlamında (`terminalId` boş)
-   * işletme katmanının ayarı ve kasa rolü geçerlidir.
+   * işletme katmanının ayarı ve kasa rolü geçerlidir. Adisyonun merkezi verilirse onun kuralları öne geçer.
    */
-  private async settingsFor(tx: Tx, ctx: StaffCtx): Promise<{ role: TerminalRole; offline?: Awaited<ReturnType<typeof terminalSettings>>['offline']; settings: ReturnType<typeof effectiveSettings>['values'] }> {
-    if (ctx.terminalId) return terminalSettings(tx, ctx.terminalId);
+  private async settingsFor(tx: Tx, ctx: StaffCtx, centerId?: string | null): Promise<{ role: TerminalRole; offline?: Awaited<ReturnType<typeof terminalSettings>>['offline']; settings: ReturnType<typeof effectiveSettings>['values'] }> {
+    if (ctx.terminalId) {
+      const own = await terminalSettings(tx, ctx.terminalId);
+      return { ...own, settings: await withCenterRules(tx, centerId, own.settings) };
+    }
     const business = await tx.posSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } });
-    return { role: 'CASHIER', settings: effectiveSettings({ business: business?.settings }).values };
+    return { role: 'CASHIER', settings: await withCenterRules(tx, centerId, effectiveSettings({ business: business?.settings }).values) };
   }
 
   /** Adisyon değişti: şubedeki terminallere (işlem tamamlandıktan sonra). */
@@ -590,6 +596,7 @@ export class PosTicketsService {
     if (t.status === 'OPEN' && await needsPackageMember(tx, t, t.lines.filter((l) => !l.removedAt && !l.parentLineId))) t.requiresPackageMember = true;
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
     await withSaleCurrency(tx, [t]);
+    if (t.status === 'OPEN') t.centerRules = await rulesOfCenter(tx, t.revenueCenterId);
     return t;
   }
 
@@ -673,7 +680,7 @@ export class PosTicketsService {
     await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
     const t = await this.load(tx, ctx, id);
     if (t.status !== 'OPEN') throw closedError(t);
-    const cfg = await this.settingsFor(tx, ctx);
+    const cfg = await this.settingsFor(tx, ctx, t.revenueCenterId);
     const live = t.lines.filter((l) => !l.removedAt);
     const dto: TicketCommandDto = { ...pay, type: 'PAY', version: t.version, clientOpId: randomUUID() };
     const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
@@ -767,7 +774,7 @@ export class PosTicketsService {
       if (!cfg.settings.tableSales) throw bad('POS_TABLE_SALES_OFF', tmsg('Bu terminalde masalı satış kapalı.'));
       // Aynı masaya aynı anda iki adisyon açılmasın: masa başına işlem kilidi.
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${dto.tableId.toLowerCase()}`}, 0))`);
-      const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, areaId: true, area: { select: { archivedAt: true } } } });
+      const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, areaId: true, area: { select: { archivedAt: true, revenueCenterId: true } } } });
       if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
       // Kesintide açılmış adisyon, ayar o arada değişse de kaybolmaz.
       if (!(dto.offline && cfg.offline?.enabled)) await assertAreaVisible(tx, ctx, cfg.settings.areaIds, row.areaId);
@@ -775,7 +782,8 @@ export class PosTicketsService {
       if (open.length && !cfg.settings.multiTicket) {
         throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: publicTickets(ctx, open) });
       }
-      if (cfg.settings.guestCountRequired && !dto.guestCount && !dto.guests) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısını girin.'));
+      const rules = await withCenterRules(tx, await openingCenter(tx, row.area.revenueCenterId, ctx.terminalId), cfg.settings);
+      if (!(dto.offline && cfg.offline?.enabled) && rules.guestCountRequired && !dto.guestCount && !dto.guests) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısını girin.'));
       table = row;
     } else if (!cfg.settings.quickSales) {
       throw bad('POS_QUICK_SALES_OFF', tmsg('Bu terminalde hızlı satış kapalı; masa seçin.'));
@@ -1514,7 +1522,7 @@ export class PosTicketsService {
       const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
       if (completed) {
         if (row.kind === OPEN_RETURN) {
-          const cfg = await this.settingsFor(tx, ctx);
+          const cfg = await this.settingsFor(tx, ctx, t.revenueCenterId);
           await settleOpenReturn({ tx, ctx, t, ticketData, settings: cfg.settings, now: new Date(), effects: { menu: false, floor: false, others: [] } }, row, parts);
         } else {
           await postRefund({ tx, ctx, t, now: new Date(), notifications: this.notifications }, row, parts);
@@ -1553,7 +1561,7 @@ export class PosTicketsService {
       const qr = r.qrPayload && r.qrPayload !== p.qrPayload && p.status === 'PENDING';
       if (qr) await tx.posTicketPayment.update({ where: { id: p.id }, data: { qrPayload: r.qrPayload } });
       if (!(await applyChargeResult(tx, p, r, now))) return { ticket: qr ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), changed: false };
-      const cfg = await this.settingsFor(tx, ctx);
+      const cfg = await this.settingsFor(tx, ctx, t.revenueCenterId);
       const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
       const effects = { menu: false, floor: false, others: [] };
       const done = await finishTotals({ tx, ctx, t, ticketData, settings: cfg.settings, now, effects }, pricingOf(t).total);
@@ -1585,7 +1593,7 @@ export class PosTicketsService {
       const ok = r.outcome === 'APPROVED';
       if (ok) await voidPaymentRow(tx, ctx, p, { at: now, reason: p.voidReason, note: p.voidNote, approvalId: null });
       else await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'SUCCESS', voidReason: null, voidNote: null, voidedByName: null } });
-      const cfg = await this.settingsFor(tx, ctx);
+      const cfg = await this.settingsFor(tx, ctx, t.revenueCenterId);
       const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
       await finishTotals({ tx, ctx, t, ticketData, settings: cfg.settings, now, effects: { menu: false, floor: false, others: [] } }, pricingOf(t).total);
       await this.commit(tx, ctx, t, ticketData, { clientOpId: null, type: 'PAYMENT_VOID_RESULT', payload: { paymentId, name: p.name, amount: p.amount, outcome: r.outcome, ...(r.failureCode ? { failureCode: r.failureCode } : {}) }, amount: ok ? null : -p.amount });
@@ -2116,7 +2124,7 @@ export class PosTicketsService {
     const taken = dto.type === 'PAY' && (!!relay || (!!dto.offline && dto.expectedRemaining !== undefined));
     const ordered = !!held && (taken || (!!relay && held.terminalId === relay));
     if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId && !ordered) throw lockedError(t, held);
-    const cfg = await this.settingsFor(tx, ctx);
+    const cfg = await this.settingsFor(tx, ctx, t.revenueCenterId);
     if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
     // Kesintide yapılan komutun kendi anı: yeni kalemin sipariş anı ve kampanya hesabı (§25). Çevrimdışı satışı
     // kapalı kasanın ve kuyruğa hiç girmeyen komutların (kampanya seçme, birleştirme, fiyat değiştirme…) beyanı okunmaz.

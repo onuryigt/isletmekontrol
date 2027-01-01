@@ -32,8 +32,8 @@ describe('usualGap', () => {
   ];
   const many = (n: number, gap: (i: number) => number) => Array.from({ length: n }, (_, i) => visit(i, gap(i))).flat();
 
-  it('geçişlerin dörtte üçünün tamamlandığı süredir; 10 ile 45 dakika arasında kalır', () => {
-    expect(usualGap(many(20, (i) => i + 5))).toBe(19);
+  it('on geçişten dokuzunun tamamlandığı süredir; 10 ile 45 dakika arasında kalır', () => {
+    expect(usualGap(many(20, (i) => i + 5))).toBe(22);
     expect(usualGap(many(20, () => 2))).toBe(10);
     expect(usualGap(many(20, () => 90))).toBe(45);
   });

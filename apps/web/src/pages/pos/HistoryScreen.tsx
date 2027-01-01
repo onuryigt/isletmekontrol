@@ -55,6 +55,7 @@ import { useLanguage, useSharedLocale } from './terminalLanguage';
 
 type Say = ReturnType<typeof useLanguage>['t'];
 import { childRows } from './TicketPanel';
+import { TillLinkRow } from './TillLinkRow';
 import { displayNumberSx } from './ui';
 
 export const HISTORY_PAGE_SIZE = 20;
@@ -723,6 +724,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
           {message && <Typography role="status">{message}</Typography>}
         </Section>
       )}
+      <TillLinkRow screen="CLOSED" ticket={t} />
     </>
   );
 }

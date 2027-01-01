@@ -69,6 +69,19 @@ describe('kalabalık dönemin raporları', () => {
     expect(r.payments).toHaveLength(COUNT);
   });
 
+  it('bir yılın kasa kapanışları: günlük rapor, kapanış giderleri ve dosyaları açılır', async () => {
+    await k.api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    await db.query(`INSERT INTO branches (id, account_id, business_id, name, updated_at) SELECT gen_random_uuid(), $1, $2, 'Zincir ' || n, now() FROM generate_series(1, 25) n`, [k.accountId, k.businessId]);
+    await db.query(`INSERT INTO cash_closings (id, account_id, business_id, branch_id, business_date, status, created_by_name, updated_at)
+      SELECT gen_random_uuid(), b.account_id, b.business_id, b.id, (now() AT TIME ZONE 'Europe/Istanbul')::date - n, 'APPROVED', 'Deneme', now() FROM branches b, generate_series(0, 364) n WHERE b.account_id = $1`, [k.accountId]);
+    const q = { businessId: k.businessId, from: new Date(Date.now() - 360 * 86_400_000).toISOString().slice(0, 10), to: today() };
+    for (const path of ['daily', 'daily/export', 'closing-expenses', 'closing-expenses/export']) {
+      const t0 = Date.now(), r = await k.api.get(`/finance/reports/${path}`).query(q);
+      process.env.HIZ && require('node:fs').appendFileSync('/tmp/hiz.txt', `${path} ${r.status} ${Date.now() - t0}\n`);
+      expect([path, r.status]).toEqual([path, 200]);
+    }
+  });
+
   const lines = (text: string) => text.trim().split(/\r?\n/).length;
   it('ödemeler ve satış fişi dosyaları iner', async () => {
     const q = { branchId: k.branchId, from: today(), to: today() };

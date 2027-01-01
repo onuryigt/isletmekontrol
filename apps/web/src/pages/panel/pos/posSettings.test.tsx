@@ -433,6 +433,29 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(api.find('PUT', '/pos/settings')[0].body.settings.tillLinks).toEqual([{ name: 'Kurye', url: 'https://kurye.example/{adisyon}' }]);
   });
 
+  it('bağlantı düğmesinin görüneceği ekranlar, rengi ve boyu seçilir; eski sunucuda seçenek çıkmaz', async () => {
+    const link = { name: 'Kurye', url: 'https://kurye.example' };
+    let now = settings({ settings: { tillLinks: [{ ...link, screens: ['CLOSED'] }] }, tillLinkFor: { screens: ['PAYMENT', 'DISCOUNT', 'REFUND', 'CLOSED', 'YENI'] } });
+    const open = (body: () => object) => renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': body, 'PUT /pos/settings': (q: FakeRequest) => (now = { ...now, settings: q.body.settings }) }) });
+    const withKey = (s: typeof now) => ({ ...s, keys: [...s.keys, 'tillLinks'] });
+    const { api, unmount } = open(() => withKey(now));
+    fireEvent.click(await screen.findByText('Bağlantı düğmeleri (1/6)'));
+    const where = within(screen.getByRole('group', { name: 'Kurye · Görüneceği ekranlar' }));
+    expect(where.getAllByRole('checkbox')).toHaveLength(4);
+    expect(where.getByRole('checkbox', { name: 'Kapanmış adisyon' })).toBeChecked();
+    fireEvent.click(where.getByRole('checkbox', { name: 'Kapanmış adisyon' }));
+    fireEvent.click(where.getByRole('checkbox', { name: 'İade' }));
+    fireEvent.click(where.getByRole('checkbox', { name: 'Ödeme ve hesap bölme' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Büyük düğme' }));
+    fireEvent.click(screen.getByText('Ayarları kaydet'));
+    await screen.findByText(/Ayarlar kaydedildi/);
+    expect(api.find('PUT', '/pos/settings')[0].body.settings.tillLinks).toEqual([{ ...link, screens: ['PAYMENT', 'REFUND'], wide: true }]);
+    unmount();
+    open(() => withKey({ ...settings({ settings: { tillLinks: [link] } }) }));
+    fireEvent.click(await screen.findByText('Bağlantı düğmeleri (1/6)'));
+    expect(screen.queryByRole('group', { name: /Görüneceği ekranlar/ })).toBeNull();
+  });
+
   describe('kesintide indirim ve iptal', () => {
     const NAME = 'Kesintide indirim, ikram, iptal ve zayiye izin ver';
     const ready = TILL_OFFLINE_OPS.ready;

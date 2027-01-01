@@ -448,6 +448,43 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(srv.cmds.filter(c => c.body.type === 'PAY')).toHaveLength(0);
   });
 
+  it.each([
+    { areaId: 'a1', asks: true },
+    { areaId: 'a2', asks: false },
+  ])('sipariş türü yalnız kuralı açan merkezin masasında ödemeden önce sorulur $areaId', async ({ areaId, asks }) => {
+    const srv = opsServer({ cfg: cfgOf({ orderTypes: ['İçeride'] }) });
+    srv.routes['GET /pos/drawers/status'] = { open: true };
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, paymentMethods: pkg.paymentMethods.map(method => ({ ...method, showChangeCalculator: true, fastPayment: true })),
+      centerRules: { terminal: {}, areas: [{ areaId, rules: { orderTypeRequired: true } }] },
+    } });
+    await openTable1(api);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    expect(await screen.findByRole('dialog', { name: asks ? 'Sipariş türü' : 'Nakit ile ödeme' })).toBeVisible();
+  });
+
+  it('bağlantı düğmesi seçildiği indirim ve ödeme ekranında çıkar', async () => {
+    const link = { name: 'Kampanya sitesi', url: 'https://kampanya.example/{adisyon}' };
+    const srv = opsServer({ cfg: cfgOf({ tillLinks: [{ ...link, screens: ['DISCOUNT'] }, { ...link, name: 'Hesap ayırıcı', screens: ['PAYMENT'] }] }) });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Çay: indirim' }));
+    expect(dlg.getByRole('link', { name: 'Kampanya sitesi' })).toHaveAttribute('href', 'https://kampanya.example/41');
+    expect(dlg.queryByRole('link', { name: 'Hesap ayırıcı' })).toBeNull();
+    // Düğmedeyken Enter bağlantıyı açar; indirim ya da ödeme başlatmaz.
+    expect(fireEvent.keyDown(dlg.getByRole('link', { name: 'Kampanya sitesi' }), { key: 'Enter' })).toBe(true);
+    await userEvent.click(dlg.getByRole('button', { name: /Vazgeç/ }));
+    await userEvent.keyboard('{F7}');
+    const pay = await screen.findByRole('link', { name: 'Hesap ayırıcı' });
+    expect(pay).toHaveAttribute('href', 'https://kampanya.example/41');
+    expect(fireEvent.keyDown(pay, { key: 'Enter' })).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull();
+  });
+
   it('açık masalar şeridinden diğer adisyona geçerken güncel fişi yükler', async () => {
     const srv = opsServer({});
     const api = renderPos({ ...srv.routes, 'GET /pos/tickets': () => Object.values(srv.tickets) });

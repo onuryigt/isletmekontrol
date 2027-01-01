@@ -190,6 +190,29 @@ it('merkezin kendi hazırlık yeri seçilir; değişen liste gider, tabloda yaza
   expect(screen.queryByRole('group', { name: 'Hazırlık yerleri' })).not.toBeInTheDocument();
 });
 
+it('merkezin kendi adisyon kuralı seçilir; değişmeyen kural kasaya bırakılır, eski sunucuda çıkmaz', async () => {
+  const user = userEvent.setup();
+  const { api, unmount } = open({
+    'GET /pos-admin/revenue-centers': { limit: 30, ticketRuleKeys: ['guestCountRequired', 'closeTableOnPay', 'yeniKural'], centers: [{ ...bar, ticketRules: { closeTableOnPay: false } }] },
+    'PATCH /pos-admin/revenue-centers/c1': bar,
+  });
+  expect(await screen.findByText('Ödeme bitince masa boşalsın: Hayır')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Bar: düzenle' }));
+  const box = within(screen.getByRole('dialog')).getByRole('group', { name: 'Adisyon kuralları' });
+  expect(within(box).getAllByRole('combobox')).toHaveLength(2);
+  await user.click(within(box).getByRole('combobox', { name: 'Kişi sayısı zorunlu' }));
+  await user.click(await screen.findByRole('option', { name: 'Evet' }));
+  await user.click(within(box).getByRole('combobox', { name: 'Ödeme bitince masa boşalsın' }));
+  await user.click(await screen.findByRole('option', { name: 'Kasa ayarı' }));
+  await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.find('PATCH', '/pos-admin/revenue-centers/c1').map((c) => c.body)).toEqual([{ ticketRules: { guestCountRequired: true } }]);
+  unmount();
+  open({ 'GET /pos-admin/revenue-centers': { limit: 30, centers: [bar] } });
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  expect(screen.queryByRole('group', { name: 'Adisyon kuralları' })).not.toBeInTheDocument();
+});
+
 it('merkezin kendi KDV oranı seçilir; yalnız değişen liste gider, tabloda yazar', async () => {
   const user = userEvent.setup();
   const categories = [{ id: 'k1', name: 'İçecekler', parentId: null }, { id: 'k2', name: 'Yemekler', parentId: null }]; // i18n-ignore: test verisi

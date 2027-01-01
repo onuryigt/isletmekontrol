@@ -388,6 +388,8 @@ export interface PosSettingsAdmin {
   business: { id: string; name: string };
   settings: Partial<PosSettingsValues>;
   payButtonFor?: PayButtonFor;
+  /** Bağlantı düğmesinin konabildiği ekranlar; yoksa sunucu ekran, renk ve boyu bilmiyor. */
+  tillLinkFor?: { screens: string[] };
   effective: PosSettingsValues;
   defaults: PosSettingsValues;
   keys: SettingKey[];
