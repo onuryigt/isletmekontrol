@@ -21,7 +21,7 @@ yalnız gördüğü şubeleri alır. Uç yoksa bölüm görünmez. Yanıt `{ ite
 - Olağan, önceki en çok altı kaydın ortancasıdır. Tutar olağanın %30, öncekilerin en yükseğinin %10 ve olağan oynamanın dört katı kadar
   üstünde, fark en az 100 (TL) olmalı. Öncekiler arasındaki açık yanlış (olağanın beş katından fazlası) en yüksek sayılmaz.
 - Geçen yılın aynı zamanındaki tutar biliniyorsa doğrudan onunla da kıyaslanır: ondan en çok %15 fazlaysa, geçen yılki kaydın
-  öncesinde altı kayıt yoksa en çok %50 fazlaysa sorulmaz. Tutar geçen yılınkinin üç katını aşmadıkça fazladan sıfır denmez.
+  öncesinde yaklaşık yarım yıllık (165 gün) kayıt yoksa en çok %50 fazlaysa sorulmaz. Tutar geçen yılınkinin üç katını aşmadıkça fazladan sıfır denmez.
 - Geçen yıl aynı zamanın 40 gün önü ve arkasında kendi olağanına göre benzer oranda yükseldiyse sorulmaz. Geçen yıl bilinmiyorsa adım
   adım yükselen gider (kışa girerken doğal gaz) mevsimden sayılır; yine de sorulanda geçen yılın bilinmediği yazar.
 - Neden: `ZERO` tutar olağanın ya da bir öncekinin 10 ya da 100 katına yakın; `LONG` önceki kayıttan bu yana olağan aralığın en az 1,6

@@ -5,7 +5,7 @@
  */
 
 /** Bundan az günde yapılan iş için söz söylenmez. */
-export const MIN_DAYS = 12;
+const MIN_DAYS = 12;
 /** Günlerin en az bu kadarında o kişi olmalı; başkaları en çok kalanında bulunmuş olabilir. */
 const SHARE = 0.9;
 

@@ -348,6 +348,25 @@ describe('masa planı (POS-3)', () => {
     expect(await screen.findByRole('tab', { name: /Salon/, selected: true })).toBeVisible();
   });
 
+  it('kişi sayısı yalnız kuralı açan merkezin masasında sorulur', async () => {
+    const routes = (areaId: string) => baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, askCustomerName: false }), () => floorOf([table({})]), {
+      'GET /pos/menu/terminal': { ...pkg, centerRules: { terminal: {}, areas: [{ areaId, rules: { guestCountRequired: true } }] } },
+      'POST /pos/tickets': { ticket: ticketOf(), duplicate: false },
+      'POST /pos/tickets/tk-1/lock': { ticket: ticketOf() },
+    });
+    const other = renderPos(routes('a2'));
+    await waitFor(() => expect(other.find('GET', '/pos/menu/terminal').length).toBeGreaterThan(1));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    await waitFor(() => expect(other.find('POST', '/pos/tickets')).toHaveLength(1));
+    cleanup();
+    const api = renderPos(routes('a1'));
+    await waitFor(() => expect(api.find('GET', '/pos/menu/terminal').length).toBeGreaterThan(1));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+    expect(within(dlg).getByRole('button', { name: 'Kişi sayısını seçin' })).toBeDisabled();
+    expect(api.find('POST', '/pos/tickets')).toHaveLength(0);
+  });
+
   it('salon profili masa planıyla açılır; boş masaya kişi sayısıyla adisyon açılır; Kaydet masa planına döner', async () => {
     let opened: Ticket | null = null;
     const cmds: FakeRequest[] = [];

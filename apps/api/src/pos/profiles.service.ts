@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { type PayButton, type PosSettingsValues, canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, TOP_UP_KEYS, mobileTipValues, normalizePartial, payButtonsAt, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { type PayButton, type PosSettingsValues, canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, LINK_SCREENS, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, TOP_UP_KEYS, mobileTipValues, normalizePartial, payButtonsAt, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
@@ -155,6 +155,8 @@ export class PosProfilesService {
           /** Düğme satış ekranında da gösterilebilir. */
           onTicket: true,
         },
+        /** Bağlantı düğmesine ekran, renk ve boy verilebilir; alan yoksa sunucu bilmiyor. */
+        tillLinkFor: { screens: LINK_SCREENS },
         /** Seçilebilen kasa dilleri. */
         languages: POS_LANGUAGES,
         updatedByName: row?.updatedByName ?? null,

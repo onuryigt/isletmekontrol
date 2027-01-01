@@ -53,6 +53,13 @@ describe('bu kez yüksek gelen fatura', () => {
     expect(short(monthly(4_000_000, full))).toHaveLength(1);
   });
 
+  it('iki ayda bir gelen faturada da eski işletmenin artışı sorulur, yeni işletmede bir yılın zammı düşülür', () => {
+    const water = (list: number[]) => list.map((a, i) => bill(5 + i * 61, a));
+    const old = [300_000, 200_000, 205_000, 195_000, 200_000, 198_000, 202_000, 200_000, 196_000, 199_000];
+    expect(short(water(old))).toEqual([[300_000, 200_000, 'HIGH']]);
+    expect(short(water(old.slice(0, 8)))).toEqual([]);
+  });
+
   it('her yaz on katına çıkan gider fazladan sıfır sayılmaz; gerçek fazladan sıfır yine söylenir', () => {
     const sea = (last: number) => monthly(last, [...Array(10).fill(100_000), 950_000, 1_000_000, ...Array(6).fill(100_000)]);
     expect(short(sea(1_000_000))).toEqual([]);

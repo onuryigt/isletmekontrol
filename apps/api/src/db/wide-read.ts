@@ -16,8 +16,8 @@ import { Prisma } from '@prisma/client';
  */
 export const CHUNK = 2_000;
 
-/** Kayıt sayısı zamanla ya da katalogla büyüyen tablolar. Ötekilerde tek sorgu yeter. */
-const GROWING = new Set([
+/** Kayıt sayısı zamanla ya da katalogla büyüyen tablolar. Ötekilerde tek sorgu yeter; onlar testte sayılır (`wide-read.spec.ts`). */
+export const GROWING = new Set([
   'PosTicket', 'PosTicketLine', 'PosTicketEvent', 'PosTicketPayment', 'PosDelivery', 'PosQrRequest', 'PosReservation', 'PosGiftCard',
   'PosMenuItem', 'PosOption', 'PosMenuItemOptionGroup', 'PosItemSuggestion',
   'Sale', 'SaleItem', 'SalePayment', 'LoyaltyMember', 'LoyaltyTransaction', 'LoyaltyBranchWallet',
@@ -25,6 +25,11 @@ const GROWING = new Set([
   'StockProduct', 'StockLevel', 'StockLot', 'StockMovement', 'StockEntry', 'StockEntryLine', 'StockWaste', 'StockCountLine',
   'StockRecipe', 'StockRecipeLine', 'StockTransfer', 'StockTransferLine', 'PurchaseOrder', 'PurchaseOrderLine', 'PurchaseReceipt', 'PurchaseReceiptLine',
   'Shift', 'AttendanceRecord', 'AttendanceBreak', 'Task', 'AnnouncementRecipient',
+  'CashClosing', 'CashClosingLine', 'ClosingPaymentLine', 'ManualRevenue', 'PosDayClose', 'PosCashDiff', 'RecurringCostOccurrence', 'LedgerInvoiceExport', 'IncomingEInvoiceLine', 'InvoiceLineMatch', 'InvoiceReadItem', 'BankStatementLine', 'ChequeEvent', 'StaffLedgerEntry',
+  'SaleRemovedItem', 'SaleVoidPayment', 'SalePriceChange', 'SaleReview', 'PosTicketReview', 'PosRefund', 'PosAccountEntry', 'PosServiceCall', 'PosExternalOrder', 'PosQrFeedback', 'PosQrVisit', 'PosCourierShift', 'PosCustomer', 'PosAddress', 'PosCouponCode', 'PosGiftCardEntry', 'PosGiftCardCode', 'PosPackageGrant', 'LoyaltyMemberPhone', 'LoyaltyAdjustRequest',
+  'PosMenuItemPrice', 'PosMenuItemBarcode', 'PosMenuItemTag', 'PosMenuItemFieldValue', 'PosOptionPrice', 'PosPriceListPrice', 'PosChannelPrice',
+  'StockLotAllocation', 'StockCostRecord', 'StockCount', 'CountSession', 'CountEntry', 'StockProductBarcode', 'StockRecipeOption', 'StockRecipeCost', 'StockBranchLevel', 'StockCutting', 'StockCuttingLine', 'ProductionPlanItem', 'ProductionWorkOrderEvent', 'PurchaseRequestLine', 'PurchaseInvoiceMatch', 'PurchaseInvoiceLineLink',
+  'LeaveRequest', 'MemberDocument', 'MemberRecord', 'MemberPayRate', 'BonusPayout', 'ShiftHandover', 'ShiftHandoverItem', 'TaskPhoto', 'TaskFile', 'Inspection', 'InspectionAnswer', 'InspectionPhoto', 'AckDocumentConfirmation', 'AckDocumentResponse', 'Notification', 'ReportDelivery',
 ]);
 
 type Args = Record<string, any>;

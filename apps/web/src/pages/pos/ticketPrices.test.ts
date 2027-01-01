@@ -8,7 +8,8 @@ import { expect, it } from 'vitest';
 import type { SalePackage } from '../../lib/pos';
 import { ITEM_CAY, ITEM_TOST, pkg } from './offlineTestKit';
 import { itemGroups } from '../../lib/posOptions';
-import { ticketPrices, ticketRates } from './ticketPrices';
+import { DEFAULT_SETTINGS } from '../../lib/posFloor';
+import { ticketPrices, ticketRates, ticketRules } from './ticketPrices';
 
 const menu: SalePackage = {
   ...pkg,
@@ -233,6 +234,20 @@ it('bölüm belirlenmeden döviz sunmaz, ortak kur listesini değiştirmez', () 
   expect(ticketRates({ ...pkg, currencyRates }, true)).toEqual(currencyRates);
   expect(ticketRates(null, false)).toBeUndefined();
   expect(menu.currencyRates).toHaveLength(2);
+});
+
+it('gelir merkezinin adisyon kuralı kasa ayarının önüne geçer; kişi sayısı zorunluysa sorulur', () => {
+  const till = { ...DEFAULT_SETTINGS, askGuestCount: false, guestCountRequired: false, askCustomerName: true };
+  const menu: SalePackage = { ...pkg, centerRules: { terminal: { orderTypeRequired: true }, areas: [{ areaId: 'a', rules: { guestCountRequired: true, askCustomerName: false } }] } };
+  expect(ticketRules(menu, till, 'a')).toEqual({ ...till, askGuestCount: true, guestCountRequired: true, askCustomerName: false });
+  // Merkezi olmayan bölüm ve masasız satış cihazın merkezine bakar.
+  expect(ticketRules(menu, till, 'b')).toEqual({ ...till, orderTypeRequired: true });
+  expect(ticketRules(menu, till)).toEqual({ ...till, orderTypeRequired: true });
+  expect(ticketRules(pkg, till, 'a')).toEqual(till);
+  // Başka merkezin kasasında açılmış adisyonun kendi kuralı, kuralsızsa boşu geçer.
+  expect(ticketRules(menu, till, undefined, {})).toEqual(till);
+  expect(ticketRules(pkg, till, undefined, { orderTypeRequired: true })).toEqual({ ...till, orderTypeRequired: true });
+  expect(ticketRules(null, till, 'a')).toEqual(till);
 });
 
 it('gelir merkezinin KDV oranı bölüme, bölümde yoksa cihaza göre geçer; tutar ve ortak paket değişmez', () => {
