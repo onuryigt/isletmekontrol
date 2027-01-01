@@ -1417,7 +1417,7 @@ export function usePayments(d: PaymentDeps) {
       answerTap.current = event.target instanceof Element && event.target.closest('[data-payment-answer] button')
         ? { x, y, at } : null;
     }}>
-      {cashSplitOpen && <OfflineSplit cashRoom={room} ticket={t} methods={splitCash} available={offlineSplit}
+      {cashSplitOpen && <OfflineSplit lineImage={d.lineImage} cashRoom={room} ticket={t} methods={splitCash} available={offlineSplit}
         shared={!!d.queue?.shared} busy={paying || d.busy} onClose={summary => {
           setCashSplitOpen(false);
           if (summary) ref.current.notify({ severity: 'info', text: summary });

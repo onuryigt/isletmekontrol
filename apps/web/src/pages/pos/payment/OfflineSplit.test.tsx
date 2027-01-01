@@ -75,6 +75,40 @@ async function endSplit() {
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Eşit böl' })).not.toBeInTheDocument());
 }
 
+describe('kesintide ürüne göre nakit bölme', () => {
+  it('herkes kendi ürününü öder; pencere kapanıp açılınca ödenen ürün yeniden seçilmez', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await offlineTicket(srv, ['Çay', 'Çay', 'Tost'], '₺90,00');
+    const open = async () => {
+      const button = screen.getByRole('button', { name: 'Böl' });
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+    };
+    await open();
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Kaç kişiye bölünsün?' })).getByRole('button', { name: 'Ürüne göre' }));
+    let split = await screen.findByRole('dialog', { name: 'Ürüne göre böl' });
+    expect(within(split).queryByRole('button', { name: /^Nakit · / })).toBeDisabled();
+    await userEvent.click(within(split).getByRole('checkbox', { name: /^Çay, / }));
+    await userEvent.click(within(split).getByRole('button', { name: 'Çay ödenecek adet azalt' }));
+    await userEvent.click(within(split).getByRole('button', { name: 'Nakit · ₺15,00' }));
+    await userEvent.click(confirm(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' })));
+    split = await screen.findByRole('dialog', { name: 'Ürüne göre böl' });
+    const end = await within(split).findByRole('button', { name: 'Bölmeyi bitir' });
+    await waitFor(() => expect(end).toBeEnabled());
+    await userEvent.click(end);
+
+    await open();
+    split = await screen.findByRole('dialog', { name: 'Ürüne göre böl' });
+    await userEvent.click(within(split).getByRole('button', { name: 'Tümünü seç' }));
+    await userEvent.click(within(split).getByRole('button', { name: 'Nakit · ₺75,00' }));
+    await userEvent.click(confirm(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' })));
+    srv.net.down = false;
+    await waitFor(() => expect(pays(srv)).toHaveLength(2));
+    expect(pays(srv).map(p => [p.mode, p.amount, p.expectedRemaining])).toEqual([['AMOUNT', 1500, 9000], ['AMOUNT', 7500, 7500]]);
+  });
+});
+
 describe('kesintide eşit nakit bölme (gerçek ekran ve kuyruk)', () => {
   it('yöntem kuralı: ilk kişinin notu kuyruğa gider, ikinci kişide yeniden istenir', async () => {
     const previous = pkg.paymentMethods[0];

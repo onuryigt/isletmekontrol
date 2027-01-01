@@ -94,6 +94,8 @@ const all: Record<string, Ten> = {
   "Save split": ["Aufteilung speichern", "Enregistrer le partage", "حفظ التقسيم", "Guardar división", "Splitsing opslaan", "Сохранить разделение", "Bo‘lishni saqlash", "Zapisz podział", "Salvează împărțirea", "Sačuvaj podelu"],
   "No payments yet.": ["Noch keine Zahlungen.", "Aucun paiement pour l’instant.", "لا توجد دفعات بعد.", "Todavía no hay pagos.", "Nog geen betalingen.", "Оплат пока нет.", "Hali to‘lov yo‘q.", "Brak płatności.", "Nicio plată încă.", "Još nema plaćanja."],
   "Partial": ["Teilbetrag", "Partiel", "جزئي", "Parcial", "Gedeeltelijk", "Частично", "Qisman", "Częściowa", "Parțial", "Delimično"],
+  "Split by item": ["Nach Position teilen", "Partager par article", "تقسيم حسب الصنف", "Dividir por artículo", "Per artikel verdelen", "Разделить по позициям", "Mahsulot bo‘yicha bo‘lish", "Podziel według pozycji", "Împărțiți pe articole", "Podeli po stavkama"],
+  "Split method": ["Art der Aufteilung", "Mode de partage", "طريقة التقسيم", "Forma de dividir", "Manier van verdelen", "Способ разделения", "Bo‘lish usuli", "Sposób podziału", "Mod de împărțire", "Način podele"],
   "By item": ["Nach Position", "Par article", "حسب الصنف", "Por artículo", "Per artikel", "По позициям", "Mahsulot bo‘yicha", "Według pozycji", "Pe articole", "Po stavkama"],
   "received": ["erhalten", "reçu", "المستلم", "recibido", "ontvangen", "получено", "olindi", "otrzymano", "primit", "primljeno"],
   "change returned": ["Rückgeld", "monnaie rendue", "الباقي المُعاد", "cambio devuelto", "wisselgeld", "сдача", "qaytim", "wydana reszta", "rest dat", "kusur"],
