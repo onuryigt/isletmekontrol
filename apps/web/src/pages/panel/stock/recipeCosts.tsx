@@ -172,7 +172,7 @@ type Costed = { lines: (SavedWaste & { productId: string; productName: string; u
 
 /** Fire ve ek kalemlerde önceki sürüme göre fark: "Un firesi %0 → %20". */
 export function costChanges(before: Costed, after: Costed): string[] {
-  const wastes = (c: Costed, id: string) => c.lines.filter((l) => l.productId === id && (l.wastePercent || l.wasteQuantity)).map((l) => (l.wasteQuantity ? `${fmtQty(l.wasteQuantity)} ${l.unit}` : fmtPct(l.wastePercent!, 2))).join(' + ') || '%0';
+  const wastes = (c: Costed, id: string) => c.lines.filter((l) => l.productId === id && (l.wastePercent || l.wasteQuantity)).map((l) => (l.wasteQuantity ? `${fmtQty(l.wasteQuantity)} ${l.unit}` : fmtPct(l.wastePercent!, 2))).join(' + ') || fmtPct(0);
   const out: string[] = [];
   for (const [id, name] of new Map(after.lines.map((l) => [l.productId, l.productName]))) {
     const [was, is] = [wastes(before, id), wastes(after, id)];

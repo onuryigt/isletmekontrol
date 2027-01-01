@@ -478,7 +478,7 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
                     <TableCell align="right">{hoursOf(l.minutes)}</TableCell>
                     {s.method === 'MANUAL' && (
                       <TableCell align="right">
-                        {draft ? <PercentField line={l} disabled={lines.isPending} onSave={(p) => lines.mutate([{ membershipId: l.membershipId, manualPercent: p }])} /> : l.manualPercent !== null ? fmtPct(l.manualPercent, 2) : '–'}
+                        {draft ? <PercentField line={l} disabled={lines.isPending} onSave={(p) => lines.mutate([{ membershipId: l.membershipId, manualPercent: p }])} /> : l.manualPercent !== null ? fmtPct(l.manualPercent, 3) : '–'}
                       </TableCell>
                     )}
                     <TableCell align="right">{fmtPct(l.share, 2)}</TableCell>

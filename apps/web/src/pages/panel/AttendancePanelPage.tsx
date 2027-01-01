@@ -473,7 +473,7 @@ export function AttendancePanelPage() {
                       cells={[m.cover ? <>{m.personName}<Typography variant="body2" color="text.secondary"><CoverNote cover={m.cover} /></Typography></> : m.personName, m.branchName, fmtDay(m.startsAt), `${timeOf(m.startsAt)}–${timeOf(m.endsAt)}`, ...(canManage ? [
                         mayWrite(m.membershipId) && <Button key="ekle" size="small" variant="outlined" sx={{ minHeight: { xs: 44, md: 32 } }} aria-label={translate('{kisi}, {gun}: kayıt ekle', { kisi: m.personName, gun: fmtDay(m.startsAt) })} onClick={(e) => {
                           e.stopPropagation();
-                          setPrefill({ branchId: m.branchId, membershipId: m.membershipId, at: m.startsAt, suggest: null });
+                          setPrefill({ branchId: m.branchId, membershipId: m.membershipId, at: m.startsAt, suggest: null, missed: m });
                           setEditing('new');
                         }}>{translate('Kayıt ekle')}</Button>,
                       ] : [])]}
@@ -629,7 +629,10 @@ export function editedTimes(r: Pick<AttendanceRecord, 'clockInAt' | 'clockOutAt'
 }
 
 /** Kayıt ekleme penceresinin dolu gelen alanları. */
-type Prefill = Pick<AttendanceGap, 'branchId' | 'membershipId' | 'at' | 'suggest'>;
+type Prefill = Pick<AttendanceGap, 'branchId' | 'membershipId' | 'at' | 'suggest'> & {
+  /** Dokunulan vardiya: aynı gün iki vardiyası olanda saatler bu satırdan gelir. */
+  missed?: Pick<MissedShift, 'startsAt' | 'endsAt' | 'state'>;
+};
 
 function RecordDialog(props: {
   record: AttendanceRecord | null;
@@ -649,12 +652,17 @@ function RecordDialog(props: {
   const [typedIn, setIn] = useState<string | null>(gap?.suggest ? timeOf(gap.suggest.clockInAt) : r ? timeOf(r.clockInAt) : null);
   // Girişi olmayan vardiya: saatler elle yazılmadıysa vardiyadan gelir; süren vardiyada çıkış boş kalır.
   const dayRange = { from: day && combine(day, '00:00').toISOString(), to: day && addDays(combine(day, '00:00'), 1).toISOString(), branchId };
-  const planned = useMissedShifts(dayRange, !r && !gap?.suggest && !!day && !!branchId && !!membershipId).data?.find((m) => m.membershipId === membershipId && m.branchId === branchId && dayKey(new Date(m.startsAt)) === day);
+  const tapped = gap?.missed && gap.membershipId === membershipId && gap.branchId === branchId && dayKey(new Date(gap.missed.startsAt)) === day ? gap.missed : undefined;
+  const askPlan = !r && !gap?.suggest && !tapped && !!day && !!branchId && !!membershipId;
+  const plan = useMissedShifts(dayRange, askPlan);
+  const planned = tapped ?? (askPlan ? plan.data?.find((m) => m.membershipId === membershipId && m.branchId === branchId && dayKey(new Date(m.startsAt)) === day) : undefined);
   const inTime = typedIn ?? (planned ? timeOf(planned.startsAt) : '09:00');
   // Çıkışı eksik kayıtta çıkış anı giriş anına eşittir; o saat önerilmez, yönetici girer.
   const missing = !!r?.missingClockOut;
   const [typedOut, setOut] = useState<string | null>(gap?.suggest ? timeOf(gap.suggest.clockOutAt) : r?.clockOutAt && !missing ? timeOf(r.clockOutAt) : r ? '' : null);
   const outTime = typedOut ?? (planned ? (planned.state === 'ABSENT' ? timeOf(planned.endsAt) : '') : '17:00');
+  // Vardiya gelmeden kaydedilirse varsayılan 09:00–17:00 yazılırdı.
+  const waitingPlan = askPlan && plan.isLoading && (typedIn === null || typedOut === null);
   const [note, setNote] = useState(r?.note ?? '');
   const [reason, setReason] = useState('');
   const staff = useBranchStaff(r ? undefined : branchId || undefined);
@@ -678,7 +686,7 @@ function RecordDialog(props: {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!r && (!membershipId || !props.branches.some(b => b.id === branchId))) return;
-    if (!times) return;
+    if (!times || waitingPlan) return;
     const body = {
       ...(inChanged ? { clockInAt: times.clockInAt } : {}),
       ...(outChanged ? { clockOutAt: times.clockOutAt ?? (r ? null : undefined) } : {}),
@@ -761,7 +769,7 @@ function RecordDialog(props: {
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && timesChanged && reason.trim().length < 3)}>
+          <Button type="submit" variant="contained" disabled={save.isPending || waitingPlan || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && timesChanged && reason.trim().length < 3)}>
             {translate('Kaydet')}
           </Button>
         </DialogActions>

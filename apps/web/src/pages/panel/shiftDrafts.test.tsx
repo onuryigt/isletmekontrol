@@ -7,6 +7,7 @@ import { addDays, dayKey, startOfWeek } from '../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
+import { telefonGenisligi } from '../../test/telefon';
 import type { ApprovePreview } from './ApproveDraftsDialog';
 import { approveText, copyText, type ShiftDraft } from './ShiftDrafts';
 
@@ -82,6 +83,29 @@ describe('vardiya planı: taslak', () => {
     expect(dayKey(new Date(body.from))).toBe(monday);
     const skipped = await within(bar).findByRole('list', { name: 'Atlanan satırlar' });
     expect(within(skipped).getByText(/Can Demir.*Bu saatlerde başka vardiyası var\./)).toBeInTheDocument();
+  });
+
+  describe('telefonda', () => {
+    telefonGenisligi();
+
+    it('bütün taslaklar onaylanınca sonuç yazısı ekranda kalır', async () => {
+      let left = [draft];
+      renderApp('/panel/vardiya', {
+        ...signedIn,
+        routes: routes({
+          'GET /shift-drafts': () => left,
+          'POST /shift-drafts/approve-preview': preview(),
+          'POST /shift-drafts/approve': () => {
+            left = [];
+            return { approved: 1, people: 1, warnings: 0, skipped: [] };
+          },
+        }),
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Tümünü onayla (1)' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Onayla ve yayınla (1)' }));
+      expect(await screen.findByText('Taslak yok.')).toBeInTheDocument();
+      expect(screen.getByText(/^1 vardiya yayınlandı/)).toBeInTheDocument();
+    });
   });
 
   it('onaydan önce haftayı anlatır; uyarısı olanlar taslakta bırakılabilir', async () => {

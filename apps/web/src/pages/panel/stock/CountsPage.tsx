@@ -823,7 +823,7 @@ function CountEditor({ id }: { id?: string }) {
         confirmLabel={confirm === 'submit' ? translate('Onaya gönder') : confirm === 'approve' ? translate('Stokları eşitle') : translate('Arşivle')}
         danger={confirm === 'archive'}
         busy={act.isPending || unsettled}
-        error={act.error}
+        error={act.error ?? (confirm === 'submit' && Object.values(drafts).some((d) => d.state === 'failed') ? enter.error : null)}
         onConfirm={() =>
           !unsettled && act.mutate(
             confirm === 'submit' ? { path: 'submit' } : confirm === 'approve' ? { path: 'approve', body: { approveAll: c.total.approvedCount === 0 } } : { path: 'archive' },

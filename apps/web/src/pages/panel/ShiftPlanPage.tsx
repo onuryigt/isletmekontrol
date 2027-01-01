@@ -184,6 +184,8 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
   const [armed, setArmed] = useState<QuickShift | null>(null);
   const phone = useNarrowScreen();
   const [tools, setTools] = useState(false);
+  // Taslaklar onaylanınca çubuk kapanmaz: "6 vardiya yayınlandı" yazısı onun içindedir.
+  const [drafted, setDrafted] = useState(false);
   // Taslak plan: açıkken hücredeki + taslak ekler; "Tümünü onayla" yayınlar.
   const [draftMode, setDraftMode] = useState(false);
   const [draftEditing, setDraftEditing] = useState<DraftEditing | null>(null);
@@ -204,6 +206,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
   const shifts = useShifts(params, !!branchId);
   const drafts = useShiftDrafts(branchId || undefined, week, canManage);
   const draftList = drafts.data ?? [];
+  if (draftList.length > 0 && !drafted) setDrafted(true);
   const unassignedDrafts = draftList.filter((x) => !x.membershipId);
   const staff = useBranchStaff(branchId || undefined, canManage);
   const requests = useShiftRequestsToDecide('OPEN', canManage && !!branchId, branchId || undefined);
@@ -440,7 +443,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
           {translate('Hücredeki kutuya saat aralığını yazıp Enter\'a basın (örnek: 09-17 ya da 09:30-18:00). Yukarı ve aşağı oklar satır değiştirir, Esc kutuyu temizler.')}
         </Typography>
       )}
-      {(!phone || tools || draftMode || armed || draftList.length > 0) && draftTools}
+      {(!phone || tools || draftMode || armed || drafted || draftList.length > 0) && draftTools}
       {quick.problem && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={quick.clear}>
           {quick.problem}
@@ -482,6 +485,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
             <>
               {p.roleName ? `${p.roleName} · ` : ''}
               <PersonHours hours={totalHours(p.membershipId)} person={personSummary(p.membershipId)} limitMinutes={personSummary(p.membershipId)?.limitMinutes ?? sum?.weeklyLimitMinutes ?? null} />
+              {canManage && sum && <Box component="span" sx={{ display: 'block' }}>{targetText(personSummary(p.membershipId))}</Box>}
             </>
           )}
           actions={(p, d, row) => dayCell(p, d, row, 0, true)}
@@ -492,6 +496,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
               t.count ? translate('{people} kişi · {fmtHours}', { people: t.people, fmtHours: fmtHours(t.hours) }) : translate('Bu gün vardiya yok'),
               sum?.costVisible && x?.plannedCost ? translate('maliyet {tutar}', { tutar: fmtMoney(x.plannedCost) }) : null,
               sum?.salesVisible && x?.expectedNet != null ? translate('beklenen ciro {tutar}', { tutar: fmtMoney(x.expectedNet) }) : null,
+              sum?.salesVisible && x?.ratio != null ? translate('maliyet {oran}', { oran: fmtPct(x.ratio) }) : null,
             ].filter(Boolean).join(' · ');
           }}
           unassigned={(d) => canManage ? unassignedDrafts.filter((x) => dayKey(new Date(x.startsAt)) === dayKey(d)).map((x) => (

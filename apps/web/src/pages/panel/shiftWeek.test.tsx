@@ -105,7 +105,7 @@ describe('vardiya planı: haftalık özet', () => {
       let people = within(plan.getByRole('list')).getAllByRole('listitem');
       expect(people.map((x) => x.getAttribute('aria-label'))).toEqual(['Ayşe Yılmaz', 'Can Demir']);
       expect(people[0]).toHaveTextContent('09:00–17:00');
-      expect(plan.getByText(/^1 kişi · 8 sa · maliyet ₺800,00 · beklenen ciro ₺600,00$/)).toBeInTheDocument();
+      expect(plan.getByText(/^1 kişi · 8 sa · maliyet ₺800,00 · beklenen ciro ₺600,00 · maliyet %133,3$/)).toBeInTheDocument();
 
       expect(screen.queryByRole('button', { name: 'Geçen haftayı kopyala' })).toBeNull();
       await userEvent.click(screen.getByRole('button', { name: 'Plan araçları' }));
