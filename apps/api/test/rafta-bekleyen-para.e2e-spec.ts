@@ -103,6 +103,17 @@ describe('rafta bekleyen para', () => {
     expect(sonra.moveTo).toBeNull();
   });
 
+  it('satış günlerinin çoğu stoktan düşülmemiş şube listelenmez, adı yazılır', async () => {
+    const source = (await k.db.query(`INSERT INTO sales_sources (id, account_id, business_id, kind, name, updated_at) SELECT gen_random_uuid(), account_id, id, 'FILE', 'Deneme', now() FROM businesses WHERE id = $1 RETURNING id, account_id`, [k.A.businessId])).rows[0];
+    for (const back of [4, 3, 2]) {
+      await k.db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, total, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::date + interval '12 hours', $6::date, 100, now())`, [source.account_id, k.A.businessId, k.A.branchId, source.id, `s-${back}`, istDay(back)]);
+    }
+    const d = await list({ branchId: k.A.branchId });
+    expect(d).toMatchObject({ items: [], count: 0, unknownBranches: [expect.any(String)] });
+    await k.db.query(`INSERT INTO stock_sale_syncs (id, account_id, business_id, branch_id, sale_id, business_date, status, content_hash, insufficient_count) SELECT gen_random_uuid(), account_id, business_id, branch_id, id, business_date, 'PARTIAL', 'x', 1 FROM sales WHERE source_id = $1`, [source.id]);
+    expect((await list({ branchId: k.A.branchId })).items.length).toBeGreaterThan(0);
+  });
+
   it('şube müdürü yalnız kendi şubesini görür; stok izni olmayan göremez', async () => {
     const m = await list({}, mudur);
     expect(m.items.every((i: Row) => i.branch.id === k.sube2)).toBe(true);

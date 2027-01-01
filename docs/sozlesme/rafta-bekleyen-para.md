@@ -22,7 +22,7 @@ malın tutarı), `unknownBranches` (adlar), `items` (tutara göre ilk 30).
   temizlik malzemesi sayımda eksiliyorsa kullanılıyordur. Aynı şubenin depoları arasındaki aktarım kullanım değildir.
 - Şubede 60 günden kısa süredir bulunan mal, maliyeti bilinmeyen mal ve tutarı 50 liranın altında kalan fazla söylenmez.
 - Hazırlanan sevkiyata konmuş miktar fazladan düşülür.
-- Son haftalarda bazı satışları stoktan düşmemiş şubede çıkış eksik görünür; o şube listelenmez, adı `unknownBranches` içinde gelir.
+- Satış yapılan günlerin onda birinden çoğu stoktan hiç düşülmemiş şubede çıkış eksik görünür; o şube listelenmez, adı `unknownBranches` içinde gelir.
 
 Ekran: Stok durumu sayfasında kapalı özet; "Ürünleri göster" listeyi açar. "Transferi hazırla" transfer penceresini dolu
 açar; kaydı kişi yapar. Arama, kategori, depo ve kritik süzgeci açıkken bölüm gizlidir.

@@ -9,9 +9,8 @@ import { Prisma } from '@prisma/client';
 import { addDays } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { OPEN_ORDER, orderNo } from '../purchasing/purchasing';
-import { convertQuantity, dec } from './stock';
+import { convertQuantity } from './stock';
 import { type StockBranch, todayIn, unitMap } from './stock-common';
-import { loadConsumption } from './stock-consumption';
 import { moveTo } from './stock-lot-leftover';
 
 /** Kullanıma bakılan geçmiş. */
@@ -24,6 +23,8 @@ const TELL_DAYS = 90;
 const MOVE_DAYS = 30;
 /** Bundan küçük tutar (kuruş) uğraşmaya değmez. */
 const MIN_VALUE = 5_000;
+/** Satış günlerinin bu kadarından çoğu stoktan hiç düşülmediyse şubenin çıkışı bilinmiyordur. */
+const MISSING_SHARE = 0.1;
 export const LIMIT = 30;
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -98,11 +99,15 @@ export async function idleStock(tx: Tx, shown: readonly StockBranch[], reachable
     GROUP BY 1, 2`);
   const useOf = new Map(uses.map((u) => [keyOf(u.branch_id, u.product_id), u]));
   // Satışı stoktan düşülmemiş şubede çıkış eksik görünür: o şubeye "kullanılmıyor" denmez.
-  const probe = [...branchOf.values()].flatMap((b) => {
-    const s = [...stock.values()].find((x) => x.branchId === b.id);
-    return s ? [{ branchId: b.id, businessId: b.businessId, productId: s.product.id, tz: b.tz, quantity: dec(1) }] : [];
-  });
-  const gaps = new Set((await loadConsumption(tx, probe, now)).flatMap((o, i) => (o.state === 'SALES_NOT_DEDUCTED' ? [probe[i].branchId] : [])));
+  // Tek eksik fiş şubeyi karartmaz: o fişte biten mal burada zaten çok durmuyordur.
+  // Günler gruplanarak okunur: boş günü tek tek aramak bütün fişleri taratıyor.
+  const days = await tx.$queryRaw<{ branch_id: string; sold: number; missing: number }[]>(Prisma.sql`
+    WITH b(branch_id, since) AS (VALUES ${Prisma.join(windows)}),
+      s AS (SELECT s.branch_id, s.business_date FROM b JOIN sales s ON s.branch_id = b.branch_id AND s.business_date >= b.since AND s.business_date < b.since + ${WINDOW_DAYS - 1}::int GROUP BY 1, 2),
+      y AS (SELECT y.branch_id, y.business_date FROM b JOIN stock_sale_syncs y ON y.branch_id = b.branch_id AND y.business_date >= b.since GROUP BY 1, 2)
+    SELECT s.branch_id::text, COUNT(*)::int AS sold, COUNT(*) FILTER (WHERE y.branch_id IS NULL)::int AS missing
+    FROM s LEFT JOIN y USING (branch_id, business_date) GROUP BY 1`);
+  const gaps = new Set(days.filter((d) => d.missing > d.sold * MISSING_SHARE).map((d) => d.branch_id));
 
   const usable = mine.filter((s) => !gaps.has(s.branchId) && worth(s, s.quantity) >= MIN_VALUE);
   // Önce yalnız olası satırlar: geçmiş her ürün için okunmaz.
