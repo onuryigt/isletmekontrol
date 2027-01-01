@@ -32,6 +32,7 @@ Listenin fiyatları avro, dolar gibi bir dövizle yazılabilir. Satış, ödeme,
 - Tekil liste yanıtı: `currency`, `roundTo`, `rate`, `currencies` (kuru girilmiş dövizler; alan yoksa sunucu bunu bilmez), dövizli listede `prices[].foreignPrice`.
 - Dövizli listede `PUT .../prices` ve `POST .../fill` isteği `currency` taşır; `price`, `was`, `amount` ve doldurmadaki `roundTo` o dövizin yüzde biridir. Birim uyuşmazsa 409 `POS_PRICE_LIST_CURRENCY`: dövizi bilmeyen eski ekran avro yerine lira yazamaz.
 - Kur elle ya da Merkez Bankası'ndan değişince dövizli listelerin `price` alanı aynı işlemde yenilenir, kasalara `menu` gider. Açık adisyona girmiş kalemin fiyatı değişmez.
+- Kesintide eklenen ürün, kasanın gösterdiği fiyatla girer: satış paketindeki `pricedAt` (sunucu saati, `ETag` hesabına girmez) `ADD_ITEM` ve `UPDATE_LINE` ile `offline: true` yanında geri gönderilir, fiyat o anda geçen kurla hesaplanır. Alan gelmezse (eski ekran, ana kasanın taşıdığı ikinci kasa) siparişin anı kullanılır. Liste son bir günün kurlarını saklar (`recent_rates`); daha önce bitmiş kur geçmez, bugünkü fiyat yazılır. Döviz fiyatının kendisi ya da yuvarlama katı kesintide değişirse yenisi geçer.
 - Listenin dövizi kurlardan kaldırılamaz: 409 `POS_CURRENCY_IN_PRICE_LIST`, `lists` içinde adları.
 - Kasa: `areaPrices` ve `typePrices` listesinde `currency` ile `prices[].foreign`, şubeye bağlı listede üründe `foreign: { code, amount }`. Yalnız gösterilir.
 - Şube fiyat tablosunda dövizli liste salt okunurdur (`areas[].currency`, `lists[].currency`).

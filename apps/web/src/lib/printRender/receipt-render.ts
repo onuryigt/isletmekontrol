@@ -366,6 +366,7 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       out.text(d.kind === 'BILL' ? 'ÖN HESAP' : 'ADİSYON', { ...s, align: 'center', bold: true });
       const st = { ...s, bold: s.bold };
       if (opt(b, 'table')) out.text(d.tableName ? `Masa: ${d.tableName}` : `Tür: ${typeText(d)}`, st);
+      if (d.flight) out.text(`Uçuş: ${d.flight}`, st);
       if (opt(b, 'date')) out.text(`Tarih: ${dateTime(d.closedAt ?? d.printedAt, d.timezone)}`, st);
       if (opt(b, 'ticket') && cfg.receiptNumber) out.text(`Adisyon: #${d.ticketNumber}${d.callNumber ? ` (Zil ${d.callNumber})` : ''}`, st);
       const staff = d.waiterName || d.staffName;

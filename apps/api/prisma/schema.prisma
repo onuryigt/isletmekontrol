@@ -9168,6 +9168,8 @@ model PosTicket {
   guestCount           Int?            @map("guest_count")
   /// Kadın, erkek ve çocuk sayısı: {women, men, children}; toplamı `guestCount`. Ayrım girilmediyse boş.
   guestMix             Json?           @map("guest_mix")
+  /// Uçuş bilgisi; yolcunun adı yazılmaz.
+  boardingPass         Json?           @map("boarding_pass")
   /// Masada müşteri adı (açılışta sorulabilir) ya da çoklu adisyonda ayırt edici ad.
   customerName         String?         @map("customer_name")
   /// Masadan sorumlu personel ("Benim masalarım").
@@ -12193,6 +12195,8 @@ model PosPriceList {
   currency      String?
   /// Hesaplanan karşılığın yuvarlandığı kat (kuruş).
   roundTo       Int      @default(1) @map("round_to")
+  /// `[{ rate, from }]`, eskiden yeniye: son bir günde geçen kurlar. Kesintide eklenen ürün gösterilen fiyatla girer.
+  recentRates   Json     @default("[]") @map("recent_rates")
   updatedByName String   @map("updated_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")

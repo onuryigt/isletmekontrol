@@ -34,7 +34,10 @@ export function SplitPanel({
   splitDisabled,
   onPayGroup,
   disabled,
+  linesOnly,
 }: {
+  /** Kişilere dağıtma sunucu ister: kesintide yalnız ürün listesi açılır. */
+  linesOnly?: boolean;
   currency?: string;
   lineImage?(id: string): string | null | undefined;
   lines: readonly TicketLine[];
@@ -74,14 +77,14 @@ export function SplitPanel({
           '&.Mui-selected': { color: ds.ink, bgcolor: ds.surface, boxShadow: `0 0 0 1px ${ds.line}` },
         },
       }}>
-        <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => { if (v) setTab(v); }} aria-label={t('Kalem paneli', 'Item panel')}>
+        {!linesOnly && <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => { if (v) setTab(v); }} aria-label={t('Kalem paneli', 'Item panel')}>
           <ToggleButton value="lines" sx={{ minHeight: 44, px: 2 }}>
             {t('Kalemler', 'Items')}
           </ToggleButton>
           <ToggleButton disabled={splitDisabled} value="people" sx={{ minHeight: 44, px: 2 }}>
             {t('Kişilere böl', 'Split by person')}
           </ToggleButton>
-        </ToggleButtonGroup>
+        </ToggleButtonGroup>}
         <Box sx={{ flex: 1 }} />
         {tab === 'lines' && (
           selection.size ? (

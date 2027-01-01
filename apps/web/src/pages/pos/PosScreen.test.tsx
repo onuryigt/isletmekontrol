@@ -1606,7 +1606,7 @@ describe('satış ekranı (/satis)', () => {
       renderPos(server.routes, { signedIn: true });
       await screen.findByRole('button', { name: /^Çay,/ });
       await userEvent.keyboard('12*');
-      await userEvent.click(screen.getByRole('button', { name: 'Çarpanı temizle' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Çarpanı temizle' }));
       expect(screen.queryByRole('status', { name: /Çarpan/ })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: /^Çay,/ }));
       await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY }));
@@ -1632,7 +1632,7 @@ describe('satış ekranı (/satis)', () => {
       renderPos(server.routes, { signedIn: true });
       await screen.findByRole('button', { name: /^Çay,/ });
       await userEvent.keyboard('12*');
-      expect(screen.getByRole('status', { name: /Çarpan 12 ×/ })).toBeInTheDocument();
+      expect(await screen.findByRole('status', { name: /Çarpan 12 ×/ })).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: /^Çay,/ }));
       await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 12 }));
       expect(screen.queryByRole('status', { name: /Çarpan/ })).not.toBeInTheDocument();
@@ -1651,7 +1651,7 @@ describe('satış ekranı (/satis)', () => {
 
       // Esc ve Temizle iptal eder.
       await userEvent.keyboard('5*');
-      expect(screen.getByRole('status', { name: /Çarpan 5 ×/ })).toBeInTheDocument();
+      expect(await screen.findByRole('status', { name: /Çarpan 5 ×/ })).toBeInTheDocument();
       await userEvent.keyboard('{Escape}');
       expect(screen.queryByRole('status', { name: /Çarpan/ })).not.toBeInTheDocument();
       // Dokunmatik: tuş takımıyla.

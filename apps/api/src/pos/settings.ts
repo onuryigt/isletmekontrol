@@ -75,6 +75,8 @@ export interface PosSettingsValues {
   guestCountRequired: boolean;
   /** Kişi sayısı kadın ve erkek olarak ayrı sorulur; `CHILD` çocuk alanını da açar. */
   guestMix: 'OFF' | 'ADULTS' | 'CHILD';
+  /** Havalimanında satış: adisyona uçuş bilgisi sorulmaz, istenirse yazılır ya da ödemeden önce zorunludur. */
+  boardingPass: 'OFF' | 'OPTIONAL' | 'REQUIRED';
   /** Terminalde görünen bölümler; boş liste hepsi demektir. */
   areaIds: string[];
   /** Salon açılınca gösterilecek bölüm; boş metin son bakılan bölümü açar. */
@@ -210,6 +212,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   askGuestCount: true,
   guestCountRequired: false,
   guestMix: 'OFF',
+  boardingPass: 'OFF',
   areaIds: [],
   startAreaId: '',
   ticketNumberStart: 1,
@@ -311,6 +314,7 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   startPage: ['TABLES', 'QUICK'],
   afterOrder: ['PIN', 'TABLES', 'STAY'],
   guestMix: ['OFF', 'ADULTS', 'CHILD'],
+  boardingPass: ['OFF', 'OPTIONAL', 'REQUIRED'],
   layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
   defaultPaymentAmount: ['REMAINING', 'EMPTY'],
   mobileTipKind: ['PERCENT', 'AMOUNT'],

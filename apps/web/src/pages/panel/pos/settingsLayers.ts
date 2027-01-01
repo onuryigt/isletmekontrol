@@ -18,6 +18,7 @@ import {
   TOP_UP_KEYS,
   type PosSettingsValues,
   type SettingKey,
+  BOARDING_PASS_LABEL,
   START_PAGE_LABEL,
   type TerminalRole,
 } from '../../../lib/posFloor';
@@ -142,6 +143,8 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       if (value === 'CHILD') return [t('Kadın'), t('Erkek'), t('Çocuk sayısı')].join(' · ');
       if (value === 'ADULTS') return [t('Kadın'), t('Erkek')].join(' · ');
       return t('Toplam');
+    case 'boardingPass':
+      return t(BOARDING_PASS_LABEL[value as PosSettingsValues['boardingPass']]);
     case 'startPage':
       return t(START_PAGE_LABEL[value as PosSettingsValues['startPage']]);
     case 'afterPayment':

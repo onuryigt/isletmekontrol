@@ -65,6 +65,12 @@ export async function activeTemplate(tx: Tx, scope: { businessId: string; branch
 
 type LogoRaster = Awaited<ReturnType<typeof receiptLogo>>['raster'];
 
+/** Adisyondaki uçuşun fişe yazılışı. */
+const flightLine = (pass: Prisma.JsonValue) => {
+  const p = (pass ?? {}) as { flight?: string; from?: string; to?: string; seat?: string };
+  return p.flight ? [p.flight, p.from && p.to && `${p.from}-${p.to}`, p.seat].filter(Boolean).join(' ') : null;
+};
+
 @Injectable()
 export class PosReceiptsService {
   constructor(private readonly files: AccountFileStorage = new AccountFileStorage()) {}
@@ -242,6 +248,7 @@ export class PosReceiptsService {
       areaName: t.table?.area.name ?? null,
       orderType: t.orderType,
       typeName: t.typeName,
+      flight: flightLine(t.boardingPass),
       openedAt: t.openedAt.toISOString(),
       closedAt: t.closedAt?.toISOString() ?? null,
       printedAt: now,

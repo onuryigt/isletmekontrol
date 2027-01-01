@@ -179,8 +179,10 @@ interface AddEffects {
   typeName?: string | null;
 }
 
-/** Kasada girilen kalemin fiyat yeri. Kesintide girilen kalem, ekran eski olsa da yazılır. */
-const pricePlace = (ctx: StaffCtx, t: { tableId: string | null; typeName: string | null }, dto: TicketCommandDto): PricePlace => ({ tableId: t.tableId, typeName: t.typeName, terminalId: dto.offline ? null : ctx.terminalId });
+/** Kasada girilen kalemin fiyat yeri. Kesintide girilen kalem (`at` dolu), ekran eski olsa da kasanın gösterdiği fiyatla yazılır. */
+const pricePlace = (ctx: StaffCtx, t: { tableId: string | null; typeName: string | null }, dto: TicketCommandDto, at: Date | null): PricePlace => ({
+  tableId: t.tableId, typeName: t.typeName, terminalId: dto.offline ? null : ctx.terminalId, pricedAt: at && (clientTime(dto.pricedAt) ?? at),
+});
 
 function childView(l: LineRow, kids: Map<string, LineRow[]>): ChildView {
   return {
@@ -284,6 +286,7 @@ export function ticketView(t: TicketRow) {
     guests: guestMixOf(t.guestMix),
     customerName: t.customerName,
     typeName: t.typeName,
+    boardingPass: t.boardingPass,
     waiterMembershipId: t.waiterMembershipId,
     waiterName: t.waiterName,
     ownerMembershipId: ticketOwner(t),
@@ -1857,7 +1860,7 @@ export class PosTicketsService {
 
   private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: AddEffects, channel = t.orderType, fromCart = false, scopeNotes = !fromCart, orderedAt: Date | null = null, own: Record<string, unknown>[] = []): Promise<Record<string, unknown>> {
     // Müşterinin siparişinde ve kesintide ekran denetimi yoktur; müşterinin gördüğü fiyatta adisyonun türü aranmaz.
-    const place: PricePlace = fromCart ? { tableId: t.tableId, typeName: effects.typeName } : pricePlace(ctx, t, dto);
+    const place: PricePlace = fromCart ? { tableId: t.tableId, typeName: effects.typeName } : pricePlace(ctx, t, dto, orderedAt);
     // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
     if (dto.barcode && !dto.menuItemId) {
       const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode, channel, place);
@@ -2164,6 +2167,9 @@ export class PosTicketsService {
     if (dto.type === 'PAY' && ctx.terminalId && !dto.offline && !t.typeName && !orderTypeExempt(t) && cfg.settings.orderTypeRequired && cfg.settings.orderTypes.length) {
       throw bad('POS_ORDER_TYPE_REQUIRED', tmsg('Ödemeden önce sipariş türünü seçin.'));
     }
+    if (dto.type === 'PAY' && ctx.terminalId && !dto.offline && !t.boardingPass && !orderTypeExempt(t) && cfg.settings.boardingPass === 'REQUIRED') {
+      throw bad('POS_BOARDING_PASS_REQUIRED', tmsg('Ödemeden önce biniş kartını okutun ya da uçuş numarasını yazın.'));
+    }
     if (POS5_COMMANDS.has(dto.type)) {
       // Hak, sadakat ve kasa kayıtlarından önce kilitlenir; ters sıra iki ödemeyi birbirine kilitlerdi.
       if (settles && !holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
@@ -2242,7 +2248,7 @@ export class PosTicketsService {
           break;
         }
         // Seçim gönderilmediyse ya da aynıysa fiyat da kalemdeki gibi kalır: not yazmak ya da adet değiştirmek fiyatı değiştirmez.
-        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, pricePlace(ctx, t, dto), false, t.revenueCenterId) : null;
+        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, pricePlace(ctx, t, dto, at), false, t.revenueCenterId) : null;
         if (!picked || (picked.configKey ?? null) === (line.configKey ?? null)) {
           if (qty > Number(line.quantity)) await assertSaleWindowOf(tx, ctx, parts, at ?? now);
           await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
@@ -2347,7 +2353,7 @@ export class PosTicketsService {
       }
       // ---- POS-3 ----
       case 'SET_INFO': {
-        const from = { guestCount: t.guestCount, customerName: t.customerName, ...(dto.typeName !== undefined ? { typeName: t.typeName } : {}) };
+        const from = { guestCount: t.guestCount, customerName: t.customerName, ...(dto.typeName !== undefined ? { typeName: t.typeName } : {}), ...(dto.boardingPass !== undefined ? { boardingPass: t.boardingPass } : {}) };
         if (dto.guests) {
           const guests = readGuests(dto.guests, dto.guestCount);
           Object.assign(ticketData, { guestCount: guests.count, guestMix: { ...guests.mix } });
@@ -2363,8 +2369,9 @@ export class PosTicketsService {
           ticketData.customerName = name;
         }
         if (dto.typeName !== undefined) ticketData.typeName = orderTypeName(dto, cfg.settings.orderTypes);
-        if (dto.guestCount === undefined && !dto.guests && dto.customerName === undefined && dto.typeName === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
-        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName, ...(dto.guests ? { guests: { ...dto.guests } } : {}), ...(dto.typeName !== undefined ? { typeName: ticketData.typeName } : {}) } };
+        if (dto.boardingPass !== undefined) ticketData.boardingPass = dto.boardingPass ? { ...dto.boardingPass } : Prisma.DbNull;
+        if (dto.guestCount === undefined && !dto.guests && dto.customerName === undefined && dto.typeName === undefined && dto.boardingPass === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
+        payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName, ...(dto.guests ? { guests: { ...dto.guests } } : {}), ...(dto.typeName !== undefined ? { typeName: ticketData.typeName } : {}), ...(dto.boardingPass !== undefined ? { boardingPass: dto.boardingPass && { ...dto.boardingPass } } : {}) } };
         break;
       }
       case 'SET_WAITER_HANDOVER':

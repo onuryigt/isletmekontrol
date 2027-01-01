@@ -20,6 +20,12 @@ const tea = (over: Partial<Line> = {}): Line => ({ name: 'Çay', quantity: 1, un
 const bill = (lines: Line[], over: Partial<BillReceiptData> = {}): BillReceiptData => ({ ...sampleBill('BILL'), payments: [], paidTotal: 0, lines, ...over });
 const billRows = (lines: Line[]) => rows(print('BILL', only(withOptions('BILL', 'ITEMS', { mergeSame: true }), 'ITEMS'), bill(lines))).slice(1);
 
+it('biniş kartı okutulan satışın fişinde uçuş yazar, ötekilerde satır çıkmaz', () => {
+  const lines = (flight?: string) => print('BILL', defaultBlocks('BILL'), { ...sampleBill(), flight }, 32);
+  expect(JSON.stringify(lines('TK2134 IST-AYT 12A'))).toContain('Uçuş: TK2134 IST-AYT 12A');
+  expect(JSON.stringify(lines())).not.toContain('Uçuş');
+});
+
 describe('kapalıyken fiş aynıdır', () => {
   it('eski kayıtlı şablon (yeni seçenekler yok) ile yeni varsayılan aynı belgeyi verir', () => {
     for (const kind of ['BILL', 'KITCHEN', 'VOID', 'MOVE'] as const) {

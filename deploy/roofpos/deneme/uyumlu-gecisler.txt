@@ -249,3 +249,7 @@
 20270301290200_ulke 5d7c757235e5025da10167022390bdb2da9374a3a879e9987c69f8c12e159dcf
 # Yalnız izin verilen içerik türlerine bir tür ekler; eski sürüm onu okumaz.
 20270301290300_uygulama_rehberi ac0fe40d52e2e9b9b53f0dbaaf2f2f938043614bebf177bf5c9a2f03e8acc392
+# Adisyona boş bırakılabilen uçuş bilgisi sütunu; eski sürüm okumaz ve yazmaz.
+20270301290400_binis_karti 3d459be00f064486b9216b3cae078c3d38e9e3d91b5be650673b52b81da7be30
+# Dövizli fiyat listesine varsayılanı boş bir sütun (son bir günün kurları); eski sürüm okumaz ve yazmaz.
+20270301290500_kurun_gecmisi 868977f19548c1e2d037092334adf540478f970908b6fcec2eb6ff7839e5ef5e

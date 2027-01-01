@@ -6,6 +6,7 @@
  * Sınırlar: marş bekletme yok (kesikte gönderilen her ürün hemen basılır), set
  * menü bileşenleri ayrı istasyona bölünmez. Logo, yazıcıya uygun veri pakette varsa basılır.
  */
+import { type BoardingPass, flightText } from '../../../lib/boardingPass';
 import { recordedCurrency } from '../../../lib/format';
 import { POS_PRINT_KIT_KEY } from '../../../lib/posTerminal';
 import { DEFAULT_PRINT_SETTINGS, targetsFor, type PrintSettingsValues } from '../../../lib/printRender/print-settings';
@@ -107,6 +108,7 @@ export interface LocalTicket {
   waiterName?: string | null;
   customerName?: string | null;
   ticketNote?: string | null;
+  boardingPass?: BoardingPass | null;
   openedAt: string;
   subtotal?: number;
   discountTotal?: number;
@@ -393,6 +395,7 @@ export function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
       waiterName: t.waiterName ?? null,
       customerName: t.customerName ?? null,
       customerLabel: null,
+      flight: t.boardingPass ? flightText(t.boardingPass).replaceAll(' · ', ' ') : null,
       guestCount: t.guestCount ?? null,
       ticketNote: t.ticketNote ?? null,
       lines: lines.map((l) => ({
