@@ -11,7 +11,7 @@ import type { FloorPlanAdmin, PosSettingsAdmin } from './posFloor';
 import type { GroupCondition, MenuItem as PosMenuItem, MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionBranchPrices, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
 import { parseTl } from './posHub';
 import { useSession } from './session';
-import { currentLocale, t as translate, tx } from '../i18n';
+import { currentLocale, t as translate, tx, signMark } from '../i18n';
 
 export const POS_PATHS = {
   setup: '/panel/satis-ekrani/kurulum',
@@ -231,7 +231,7 @@ export function selectionText(g: { minSelect: number; maxSelect: number | null; 
 export function deltaText(kurus: number): string {
   if (!kurus) return '';
   const abs = new Intl.NumberFormat(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(kurus) / 100);
-  return `${kurus < 0 ? '−' : '+'}${abs} ₺`;
+  return `${signMark(kurus < 0 ? '−' : '+')}${abs} ₺`;
 }
 
 /** İşaretli kuruş → giriş metni: -250 → "-2,50", 500 → "5", 0 → "". */

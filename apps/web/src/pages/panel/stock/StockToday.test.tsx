@@ -12,8 +12,8 @@ const keeper = (over: Record<string, string> = {}): MyAccess => {
 };
 const tasks = {
   items: [
-    { key: 'INCOMING', count: 2, late: 1, first: { no: 'TR-0007', who: 'Ana depo' }, since: '2026-10-01', status: 'IN_TRANSIT' },
-    { key: 'REQUESTS', count: 3, late: 0, first: { no: 'TL-0002', who: 'Ece' }, since: '2026-11-01', status: null },
+    { key: 'INCOMING', count: 2, late: 1, first: { no: 'TR-0007', who: 'Ana depo' }, since: '2026-10-01' },
+    { key: 'REQUESTS', count: 3, late: 0, first: { no: 'TL-0002', who: 'Ece' }, since: '2026-11-01' },
   ],
 };
 const home = (access: MyAccess, body: object) => renderApp('/panel', { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /stock/today': body } });
@@ -26,8 +26,8 @@ describe('Bugün depoda', () => {
     expect(row).toHaveTextContent('Geciken 1');
     expect(row).toHaveTextContent('Ana depo');
     // En eski kaydın günü bağlantıda: eski iş varsayılan 30 günün dışında kalmaz.
-    expect(row).toHaveAttribute('href', '/panel/stok/transfer?durum=IN_TRANSIT&yon=IN&bas=2026-10-01');
-    expect(within(card).getByRole('link', { name: /Karşılanacak ürün talebi/ })).toHaveAttribute('href', '/panel/stok/urun-talepleri?yon=OUT&bas=2026-11-01');
+    expect(row).toHaveAttribute('href', '/panel/stok/transfer?sube=hepsi&durum=IN_TRANSIT&yon=IN&bas=2026-10-01');
+    expect(within(card).getByRole('link', { name: /Karşılanacak ürün talebi/ })).toHaveAttribute('href', '/panel/stok/urun-talepleri?sube=hepsi&yon=OUT&durum=WAITING&bas=2026-11-01');
     expect(within(card).getByRole('link', { name: 'Stok girişi' })).toBeInTheDocument();
     expect(within(card).queryByRole('link', { name: 'Zayi' })).toBeNull();
     expect(screen.queryByText(/Denemenin bitmesine/)).toBeNull();

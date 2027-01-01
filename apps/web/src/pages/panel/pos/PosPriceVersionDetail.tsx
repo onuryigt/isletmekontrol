@@ -68,7 +68,7 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { useNarrow } from './common';
 import { VersionReachCard } from './VersionReachCard';
-import { t, currentLocale } from '../../../i18n';
+import { t, currentLocale, withSign } from '../../../i18n';
 import { mark, richText } from './richText';
 
 export function PosPriceVersionDetail() {
@@ -511,8 +511,7 @@ function PublishDialog({ detail, onClose }: { detail: PriceVersionDetail; onClos
                 sonra: <b>{fmtMoney(total.after)}</b>,
                 etki: (
                   <Box component="b" sx={{ color: total.impact < 0 ? 'error.main' : total.impact > 0 ? 'success.dark' : 'inherit' }}>
-                    {total.impact > 0 ? '+' : ''}
-                    {fmtMoney(total.impact)}
+                    {withSign(total.impact > 0 ? '+' : '', fmtMoney(total.impact))}
                   </Box>
                 ),
               })}

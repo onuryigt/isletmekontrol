@@ -7,7 +7,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
-import { numberFormat, t, tx } from '../i18n';
+import { numberFormat, t, tx, signMark } from '../i18n';
 
 export type AnswerType = 'YES_NO' | 'SCALE' | 'NUMBER' | 'TEXT';
 export type PhotoRule = 'NONE' | 'ALWAYS' | 'ON_FAIL';
@@ -437,7 +437,7 @@ export function deltaText(v: number | null | undefined): string | undefined {
   if (v === null || v === undefined) return undefined;
   if (v === 0) return t('{n} puan', { n: 0 });
   const abs = numberFormat({ maximumFractionDigits: 1 }).format(Math.abs(v));
-  return t('{n} puan', { n: `${v > 0 ? '+' : '−'}${abs}` });
+  return t('{n} puan', { n: `${signMark(v > 0 ? '+' : '−')}${abs}` });
 }
 
 /** Sonuç rozeti için durum. */

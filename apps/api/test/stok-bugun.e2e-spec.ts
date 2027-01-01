@@ -51,7 +51,7 @@ describe('depoda bekleyen işler', () => {
   it('sahip bütün bekleyenleri, kişi yalnız kendi şubesinde yapabildiğini görür', async () => {
     const all = await today();
     expect(keys(all)).toEqual(['INCOMING', 'COUNT_OPEN']);
-    expect(all[0]).toMatchObject({ count: 1, late: 0, status: 'IN_TRANSIT', first: { no: expect.any(String), who: expect.any(String) } });
+    expect(all[0]).toMatchObject({ count: 1, late: 0, first: { no: expect.any(String), who: expect.any(String) } });
     expect(all[0].since).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(keys(await today(keeper))).toEqual(['INCOMING']);
     expect(keys(await today(counter))).toEqual(['COUNT_OPEN']);
@@ -59,10 +59,14 @@ describe('depoda bekleyen işler', () => {
     expect(await today(B)).toEqual([]);
   });
 
-  it('günü geçen iş gecikmiş sayılır; en eski gün listeyi açacak tarihtir', async () => {
+  it('plan saati geçen transfer gecikmiş sayılır, plansız olan sayılmaz; en eski gün listeyi açacak tarihtir', async () => {
     await db.query(`UPDATE stock_transfers SET transfer_date = transfer_date - 45 WHERE account_id = $1`, [A.accountId]);
     const day = (await db.query(`SELECT to_char(transfer_date, 'YYYY-MM-DD') AS d FROM stock_transfers WHERE account_id = $1`, [A.accountId])).rows[0].d;
-    expect((await today(keeper))[0]).toMatchObject({ key: 'INCOMING', count: 1, late: 1, since: day });
+    expect((await today(keeper))[0]).toMatchObject({ key: 'INCOMING', count: 1, late: 0, since: day });
+    await db.query(`UPDATE stock_transfers SET planned_at = now() + interval '1 hour' WHERE account_id = $1`, [A.accountId]);
+    expect((await today(keeper))[0].late).toBe(0);
+    await db.query(`UPDATE stock_transfers SET planned_at = now() - interval '1 hour' WHERE account_id = $1`, [A.accountId]);
+    expect((await today(keeper))[0].late).toBe(1);
     await db.query(`UPDATE stock_counts SET status = 'SUBMITTED' WHERE account_id = $1`, [A.accountId]);
     expect(keys(await today())).toEqual(['INCOMING', 'COUNT_APPROVE']);
     expect(await today(counter)).toEqual([]);

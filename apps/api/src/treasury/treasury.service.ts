@@ -10,7 +10,7 @@ import { TaxCalendarService } from './tax-calendar.service';
 import { addDay, bucketOf, dayStr, INSTRUMENT_LABEL, Instrument, TREASURY_READERS, weekBuckets } from './treasury';
 import { TreasuryQueryDto } from './treasury.dto';
 import { t, type Lang } from '../i18n/dictionary';
-import { labelText, periodText } from '../i18n/label-text';
+import { labelText, periodText, replyText } from '../i18n/label-text';
 import { tmsg } from '../i18n/msg';
 
 type Source = 'INVOICE' | 'CHEQUE' | 'RECURRING' | 'TAX';
@@ -115,7 +115,7 @@ export class TreasuryService {
         const side = incoming ? receivables : payables;
         side.open += open;
         if (due < today) side.overdue += open;
-        place({ date: due, direction: incoming ? 'IN' : 'OUT', source: 'INVOICE', label: tmsg('Fatura {no}', { no: inv.documentNo }), partyName: inv.party?.name ?? null, amount: open, link: `/panel/finans/faturalar?belge=${inv.id}` }, 'invoices');
+        place({ date: due, direction: incoming ? 'IN' : 'OUT', source: 'INVOICE', label: replyText(tmsg('Fatura {no}', { no: inv.documentNo })), partyName: inv.party?.name ?? null, amount: open, link: `/panel/finans/faturalar?belge=${inv.id}` }, 'invoices');
       }
 
       for (const c of cheques) {

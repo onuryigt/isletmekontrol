@@ -37,6 +37,7 @@ import { orderCalendar, orderCheck, type OrderSides, refuseOrder, seesOrderCost 
 import { NO_PRICE, requestPrices } from './stock-request-prices';
 import { requestShares } from './stock-request-share';
 import { lineRemaining, shipmentLines } from './stock-request-shipments';
+import { WAITING_REQUESTS } from './stock-shipping.dto';
 import type { ApproveRequestDto, CreateRequestDto, DispatchTransferDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestShareQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
 import { StockTransfersService } from './stock-transfers.service';
 import type { ReasonDto } from './stock2.dto';
@@ -560,7 +561,7 @@ export class StockRequestsService {
     const side = (dir: 'IN' | 'OUT'): Prisma.StockProductRequestWhereInput =>
       dir === 'IN' ? { branchId: { in: ids }, ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}) } : { supplyBranchId: { in: ids }, ...(q.warehouseId ? { supplyWarehouseId: q.warehouseId } : {}) };
     const text = q.q?.trim();
-    const status = q.status === 'RECEIVED' ? 'SHIPPED' : q.status;
+    const status = q.status === 'RECEIVED' ? 'SHIPPED' : q.status === 'WAITING' ? { in: [...WAITING_REQUESTS] } : q.status;
     const where: Prisma.StockProductRequestWhereInput = {
       createdAt: { gte: zonedInstant(range.fromDay, 0, tz), lt: zonedInstant(range.toDay, 24 * 60, tz) },
       archivedAt: q.archived ? { not: null } : null,

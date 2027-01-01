@@ -40,7 +40,8 @@ export function FailedTransfers({ base }: { base: string }) {
     void save
       .run((api) => api.post<{ sent: number; failed: number }>(`/pos/${base}/resend`, { items: list.map((r) => ({ ticketId: r.ticketId, seq: r.seq })) }), '')
       .then((r) => {
-        if (!r) return;
+        // Reddedildiyse liste eskimiştir: bu arada gitmiş ya da iptal edilmiş olabilir.
+        if (!r) return void q.refetch();
         setPicked([]);
         setResult(r);
       });
@@ -50,8 +51,8 @@ export function FailedTransfers({ base }: { base: string }) {
     <>
       {save.feedback}
       {result && (
-        <Alert severity={result.failed ? 'warning' : 'success'} onClose={() => setResult(null)}>
-          {result.failed ? t('{n} adisyon gönderildi, {kalan} adisyon yine gitmedi.', { n: result.sent, kalan: result.failed }) : t('{n} adisyon gönderildi.', { n: result.sent })}
+        <Alert severity={result.failed ? 'warning' : result.sent ? 'success' : 'info'} onClose={() => setResult(null)}>
+          {result.failed ? t('{n} adisyon gönderildi, {kalan} adisyon yine gitmedi.', { n: result.sent, kalan: result.failed }) : result.sent ? t('{n} adisyon gönderildi.', { n: result.sent }) : t('Gönderilecek adisyon kalmamış.')}
         </Alert>
       )}
     </>
@@ -94,7 +95,9 @@ export function FailedTransfers({ base }: { base: string }) {
       {outcome}
       {d.count > rows.length && (
         <Typography variant="body2" color="text.secondary">
-          {t('{toplam} adisyondan en yeni {n} tanesi görünüyor. Ötekiler için gün seçin.', { toplam: d.count, n: rows.length })}
+          {day
+            ? t('Bu günün {toplam} adisyonundan en yeni {n} tanesi görünüyor. Bunlar gidince ötekiler gelir.', { toplam: d.count, n: rows.length })
+            : t('{toplam} adisyondan en yeni {n} tanesi görünüyor. Ötekiler için gün seçin.', { toplam: d.count, n: rows.length })}
         </Typography>
       )}
       {picked.length > SEND_LIMIT && (

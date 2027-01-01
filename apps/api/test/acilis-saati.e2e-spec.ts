@@ -3,11 +3,15 @@ import { randomUUID } from 'node:crypto';
 
 import { addDays } from '../src/common/clock';
 import { Kisi, merkezKit, MerkezKit } from './merkez-kit';
-import { istanbulDay, istAt, setClock } from './saat-kit';
+import { istanbulDay } from './saat-kit';
 
 const today = istanbulDay();
 const at = (day: string, hour: number, minute = 0) => new Date(Date.parse(`${day}T00:00:00+03:00`) + (hour * 60 + minute) * 60_000).toISOString();
 const weekday = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+/** 01.00'de kapanan şubenin dünü 02.00'ye kadar bitmiş sayılmaz; pazartesi zaten kapalı. */
+const dun = addDays(today, -1);
+const dunSuruyor = () => Date.now() < Date.parse(at(dun, 26)) && weekday(dun) !== 0;
+const pazar = () => (dunSuruyor() && weekday(dun) === 6 ? 3 : 4);
 
 describe('şube zamanında açılıyor mu', () => {
   let k: MerkezKit;
@@ -25,8 +29,6 @@ describe('şube zamanında açılıyor mu', () => {
   const settled = (branchId: string) => k.db.query(`UPDATE branch_working_hours SET updated_at = now() - interval '90 days' WHERE branch_id = $1`, [branchId]);
 
   beforeAll(async () => {
-    // Öğlen: 01.00'de kapanan şubenin dünkü günü 02.00'ye kadar bitmiş sayılmaz, gece bir gün eksik sayılırdı.
-    setClock(istAt(0, 12));
     k = await merkezKit('Açılış');
     await k.api(k.A).put('/modules/SALES').send({ enabled: true }).expect(200);
     ali = await k.davet('Personel', 'Ali Bir', [{ branchId: k.A.branchId }, { branchId: k.sube2 }]);
@@ -53,7 +55,7 @@ describe('şube zamanında açılıyor mu', () => {
       await insert('attendance_records', { branch_id: k.sube2, membership_id: mudur.membershipId, clock_in_at: at(day, 9), clock_out_at: at(day, 21, 30) });
     }
   }, 120_000);
-  afterAll(async () => { jest.useRealTimers(); await k?.kapat(); });
+  afterAll(() => k.kapat());
 
   it('saat girilmemiş şube söylenmez; geç açılan günü, vardiyasını ve kaçan satışı söyler', async () => {
     const d = (await get().expect(200)).body;
@@ -61,7 +63,7 @@ describe('şube zamanında açılıyor mu', () => {
     expect(d.items).toHaveLength(1);
     expect(d.items[0]).toMatchObject({ branchId: k.A.branchId, currency: 'TRY', canEditHours: true, targetHours: null });
     expect(d.items[0].issues).toHaveLength(1);
-    expect(d.items[0].issues[0]).toMatchObject({ side: 'OPEN', days: 24, times: 4, minutes: 40, weekdays: [6], always: false, planned: 4, uncovered: 3, lost: { amount: 1_200, days: 4 } });
+    expect(d.items[0].issues[0]).toMatchObject({ side: 'OPEN', days: dunSuruyor() ? 23 : 24, times: pazar(), minutes: 40, weekdays: [6], always: false, planned: pazar(), uncovered: 3, lost: { amount: 300 * pazar(), days: pazar() } });
     expect(d.items[0].issues[0].gaps).toBeUndefined();
   });
 
@@ -80,7 +82,7 @@ describe('şube zamanında açılıyor mu', () => {
     const days = (sunday: number) => [0, 1, 2, 3, 4, 5, 6].map((w) => ({ weekday: w, closed: w === 0, openMinute: w === 6 ? sunday : 540, closeMinute: 60 }));
     const save = (sunday: number) => k.api(k.A).put(`/branches/${k.A.branchId}/working-hours`).send({ days: days(sunday) }).expect(200);
     await save(540);
-    expect((await get(k.A, `?branchId=${k.A.branchId}`).expect(200)).body.items[0].issues[0]).toMatchObject({ times: 4, weekdays: [6] });
+    expect((await get(k.A, `?branchId=${k.A.branchId}`).expect(200)).body.items[0].issues[0]).toMatchObject({ times: pazar(), weekdays: [6] });
     await save(480);
     expect((await get(k.A, `?branchId=${k.A.branchId}`).expect(200)).body.items).toEqual([]);
   });

@@ -8,7 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ApiError } from '../api/client';
 import { useSession } from './session';
 import { type LevelCoverage, STOCK_INVALIDATE, stockQs } from './stock';
-import { numberFormat, t, tx } from '../i18n';
+import { numberFormat, t, tx, signMark } from '../i18n';
 import { readQuantity } from './numberInput';
 
 export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
@@ -642,7 +642,7 @@ export const rateText = (r: number | null | undefined) => (r === null || r === u
 export function permilleText(p: number | null | undefined): string {
   if (p === null || p === undefined) return '–';
   if (p === 0) return '%0';
-  return `${p > 0 ? '+' : '−'}%${pctFmt.format(Math.abs(p) / 10)}`;
+  return `${signMark(p > 0 ? '+' : '−')}%${pctFmt.format(Math.abs(p) / 10)}`;
 }
 
 /** Teslim takvimi kısa metni: "Pzt, Per · 1 gün önceden". */

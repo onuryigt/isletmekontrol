@@ -10,7 +10,7 @@ import { fmtMoney } from './format';
 import { GIFT_KIND, type GiftKind } from './giftCards';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
-import { numberFormat, t as translate, tx } from '../i18n';
+import { numberFormat, t as translate, tx, signMark, withSign } from '../i18n';
 
 export type ProgramType = 'STAMP' | 'POINTS' | 'DISCOUNT';
 export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'UNLIMITED';
@@ -333,7 +333,7 @@ export function kindText(t: LoyaltyTx) {
 export function pointsLabel(type: ProgramType | null | undefined, points: number, currency?: string): string {
   if (!points) return '–';
   const sign = points > 0 ? '+' : '−';
-  return type === 'POINTS' ? `${sign}${fmtMoney(Math.abs(points), currency)}` : `${sign}${Math.abs(points)}`;
+  return type === 'POINTS' ? withSign(sign, fmtMoney(Math.abs(points), currency)) : `${signMark(sign)}${Math.abs(points)}`;
 }
 
 /** Rapor tablosunda puan miktarı: para puanda tutar, damgada adet. */

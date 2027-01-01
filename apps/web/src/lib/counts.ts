@@ -4,7 +4,7 @@
  * gelir; personel ekranı bunları hiç almaz.
  */
 import type { CountExpectation, CountItemKind, CountTemplate, CountTemplateItem } from '../api/types';
-import { numberFormat, t as translate, tx } from '../i18n';
+import { numberFormat, t as translate, tx, withSign } from '../i18n';
 import { ambiguousQuantityHint, readMoney, readQuantity } from './numberInput';
 
 /** Sayım kutusu: nakitte para, üründe miktar olarak okunur. Boş → null; geçersiz ya da belirsiz → NaN. */
@@ -28,7 +28,7 @@ export function fmtDifference(kind: CountItemKind, diff: number | null | undefin
   if (diff === null || diff === undefined) return '–';
   if (diff === 0) return kind === 'CASH' ? '0,00 TL' : '0';
   const sign = diff > 0 ? '+' : '−';
-  return `${sign}${fmtCountValue(kind, Math.abs(diff), unit)}`;
+  return withSign(sign, fmtCountValue(kind, Math.abs(diff), unit));
 }
 
 /** Fark yönü: fazla mı eksik mi? */

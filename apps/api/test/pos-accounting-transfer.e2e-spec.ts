@@ -118,6 +118,8 @@ describe('Muhasebe programına aktarım · ayar, eşleme, tekil ve saatlik aktar
     await api().post(url + '/run').expect(201);
     // Dün kapanmış gibi: gün süzgeci adisyonun kapanışına bakar.
     await k.db.query("UPDATE pos_tickets SET closed_at = closed_at - interval '1 day' WHERE id=$1", [f]);
+    const from = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    await settings({ provider: 'WEGS', transferFrom: from });
     const all = (await api().get(url + '/failed').expect(200)).body;
     expect(all.count).toBe(2);
     expect(all.days).toHaveLength(2);
@@ -125,6 +127,16 @@ describe('Muhasebe programına aktarım · ayar, eşleme, tekil ve saatlik aktar
     const old = (await api().get(url + '/failed?day=' + all.days[1].day).expect(200)).body;
     expect(old).toMatchObject({ count: 1, rows: [{ ticketId: f, seq: 0, kind: 'SALE', amount: 2000, error: NO_LIVE_DRIVER }] });
     await api().get(url + '/failed?day=dun').expect(400);
+
+    // Sonradan iptal edilen adisyon artık aktarılmaz: listede de kalmaz, yeniden gönderilemez.
+    await k.db.query("UPDATE pos_tickets SET status='CANCELLED' WHERE id=$1", [f]);
+    expect((await api().get(url + '/failed').expect(200)).body.count).toBe(1);
+    await api().post(url + '/resend').send({ items: [{ ticketId: f, seq: 0 }] }).expect(409);
+    await k.db.query("UPDATE pos_tickets SET status='PAID' WHERE id=$1", [f]);
+    // Aktarımın başladığı günden eskisi de öyle.
+    await settings({ provider: 'WEGS', transferFrom: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) });
+    expect((await api().get(url + '/failed').expect(200)).body).toMatchObject({ count: 0, rows: [], days: [] });
+    await settings({ provider: 'WEGS', transferFrom: from });
 
     await settings({ provider: 'FAKE' });
     const other = all.rows.find((r: { ticketId: string }) => r.ticketId !== f);

@@ -314,16 +314,30 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ---- gitmeyenler ----
-  /** Kaydın günü: satışta adisyonun kapanışı, iadede iadenin anı; şubenin saatiyle. */
-  async failed(tx: Tx, s: BranchScope, day?: string) {
-    const base = Prisma.sql`
+  /**
+   * Yalnız yeniden gönderilebilecek olanlar: sonradan iptal edilen adisyon ve aktarımın
+   * başladığı günden eskisi listede kalmaz; kural `candidates` ile aynıdır.
+   * Kaydın günü şubenin iş günüdür: satışta adisyonun kapanışı, iadede iadenin anı.
+   */
+  private async failedRows(tx: Tx, s: BranchScope) {
+    const row = await this.settings(tx, s);
+    const from = row ? dayStart(row.transferFrom.toISOString().slice(0, 10), s.timezone) : new Date(0);
+    return Prisma.sql`
       SELECT x.id, x.ticket_id, x.seq, x.kind, x.ticket_number, x.amount, x.error, x.attempts, x.provider, x.updated_at,
              COALESCE(r.created_at, t.closed_at, t.opened_at) AS at,
-             to_char((COALESCE(r.created_at, t.closed_at, t.opened_at) AT TIME ZONE 'UTC') AT TIME ZONE ${s.timezone}, 'YYYY-MM-DD') AS day
+             to_char((COALESCE(r.created_at, t.closed_at, t.opened_at) AT TIME ZONE 'UTC') AT TIME ZONE ${s.timezone} - make_interval(mins => ${s.dayShift ?? 0}::int), 'YYYY-MM-DD') AS day
       FROM pos_accounting_transfers x
       JOIN pos_tickets t ON t.account_id = x.account_id AND t.id = x.ticket_id
       LEFT JOIN pos_refunds r ON r.account_id = x.account_id AND r.ticket_id = x.ticket_id AND r.seq = x.seq AND x.seq > 0
-      WHERE x.account_id = ${s.accountId}::uuid AND x.branch_id = ${s.branchId}::uuid AND x.status = 'FAILED'`;
+      WHERE x.account_id = ${s.accountId}::uuid AND x.branch_id = ${s.branchId}::uuid AND x.status = 'FAILED'
+        AND CASE WHEN x.seq = 0 THEN t.status = 'PAID' AND t.closed_at >= ${from}
+            ELSE r.kind <> 'OPEN_RETURN' AND (
+              EXISTS (SELECT 1 FROM pos_accounting_transfers s0 WHERE s0.account_id = x.account_id AND s0.ticket_id = x.ticket_id AND s0.seq = 0 AND s0.status = 'OK')
+              OR (r.kind = 'LOOSE' AND r.created_at >= ${from})) END`;
+  }
+
+  async failed(tx: Tx, s: BranchScope, day?: string) {
+    const base = await this.failedRows(tx, s);
     const days = await tx.$queryRaw<{ day: string; count: number; amount: number }[]>`
       SELECT day, count(*)::int AS count, sum(amount)::float8 AS amount FROM (${base}) q GROUP BY day ORDER BY day DESC LIMIT 400`;
     const only = day ? Prisma.sql`WHERE day = ${day}` : Prisma.empty;
@@ -338,11 +352,10 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
 
   /** Seçilenlerden yalnız bu şubede başarısız duranlar gider; bu arada gitmiş olan ikinci kez gitmez. */
   async resend(s: BranchScope, access: Access, items: Candidate[]) {
-    const known = await this.db.run(s, (tx) => tx.posAccountingTransfer.findMany({
-      where: { accountId: s.accountId, branchId: s.branchId, status: 'FAILED', OR: items.map((i) => ({ ticketId: i.ticketId, seq: i.seq })) },
-      select: { ticketId: true, seq: true }, orderBy: [{ ticketNumber: 'asc' }, { seq: 'asc' }],
-    }));
-    if (!known.length) throw new ConflictException('Seçilen adisyonlar zaten aktarılmış. Listeyi yenileyin.');
+    const known = await this.db.run(s, async (tx) => tx.$queryRaw<Candidate[]>`
+      SELECT ticket_id AS "ticketId", seq FROM (${await this.failedRows(tx, s)}) q
+      WHERE (ticket_id, seq) IN (${Prisma.join(items.map((i) => Prisma.sql`(${i.ticketId}::uuid, ${i.seq}::int)`))}) ORDER BY ticket_number, seq`);
+    if (!known.length) throw new ConflictException('Seçilen adisyonlar zaten aktarılmış ya da artık aktarılmıyor.');
     return this.run(s, 'MANUAL', access, known);
   }
 

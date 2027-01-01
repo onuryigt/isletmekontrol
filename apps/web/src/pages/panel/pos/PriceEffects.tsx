@@ -6,7 +6,7 @@ import { Box, Button, Card, Stack, Typography } from '@mui/material';
 import { useId, useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
-import { t } from '../../../i18n';
+import { t, withSign } from '../../../i18n';
 import { isOldServer } from '../../../lib/accountCollection';
 import { fmtDate, fmtMoney, fmtMoneyWhole, fmtNumber, fmtPct } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
@@ -70,7 +70,7 @@ export function PriceEffects({ businessId }: { businessId: string }) {
   const d = q.data;
   if (!d?.items?.length) return null;
   const monthly = (i: PriceEffectItem) => {
-    const tutar = `${i.monthly > 0 ? '+' : ''}${fmtMoneyWhole(i.monthly, d.currency)}`;
+    const tutar = withSign(i.monthly > 0 ? '+' : '', fmtMoneyWhole(i.monthly, d.currency));
     return i.basis === 'PROFIT' ? t('Ayda {tutar} kâr farkı', { tutar }) : t('Ayda {tutar} ciro farkı', { tutar });
   };
   return (

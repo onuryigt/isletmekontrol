@@ -32,6 +32,9 @@ export function writeSharedBranch(accountId: string | null | undefined, id: stri
   }
 }
 
+/** `?sube=hepsi`: bütün şubelerin sayısından gelen bağlantı son seçilen şubeye takılmaz. */
+export const ALL_BRANCHES = 'hepsi';
+
 /**
  * Ekranın şube seçimi. Öncelik: adresteki ?sube=, sonra son seçim.
  * `available` şube listesi yüklenince geçersiz seçim temizlenir.
@@ -42,7 +45,7 @@ export function useSharedBranch(available: { id: string }[] | undefined): [strin
   const { accountId } = useSession();
   const [params] = useSearchParams();
   const fromUrl = params.get('sube') ?? '';
-  const [value, setValue] = useState(() => (UUID.test(fromUrl) ? fromUrl : readSharedBranch(accountId)));
+  const [value, setValue] = useState(() => (UUID.test(fromUrl) ? fromUrl : fromUrl === ALL_BRANCHES ? '' : readSharedBranch(accountId)));
   const ids = useMemo(() => (available ? new Set(available.map((b) => b.id)) : undefined), [available]);
 
   useEffect(() => {

@@ -15,6 +15,7 @@ import { moduleOn } from '../../../lib/modules';
 import { can } from '../../../lib/permissions';
 import { PURCHASING_PATH } from '../../../lib/purchasing';
 import { useAccess, useSession } from '../../../lib/session';
+import { ALL_BRANCHES } from '../../../lib/sharedBranch';
 import { STOCK_PATHS, stockQs } from '../../../lib/stock';
 import { STOCK2_PATHS } from '../../../lib/stock2';
 import { REQUEST_PATH } from '../../../lib/stockRequests';
@@ -26,7 +27,6 @@ interface StockTask {
   late: number;
   first: { no: string | null; who: string | null } | null;
   since: string | null;
-  status: string | null;
 }
 
 const LABEL: Record<TaskKey, string> = {
@@ -39,12 +39,13 @@ const LABEL: Record<TaskKey, string> = {
 };
 
 /** Listeyi, sayılan kayıtların hepsini gösterecek süzgeçle açar. */
-function taskPath(task: StockTask, sube: string) {
+function taskPath(task: StockTask, branchId: string) {
+  const sube = branchId || ALL_BRANCHES;
   const bas = task.since ?? undefined;
   switch (task.key) {
     case 'INCOMING': return `${STOCK2_PATHS.transfers}${stockQs({ sube, durum: 'IN_TRANSIT', yon: 'IN', bas })}`;
     case 'PREPARING': return `${STOCK2_PATHS.transfers}${stockQs({ sube, durum: 'PREPARING', yon: 'OUT' })}`;
-    case 'REQUESTS': return `${REQUEST_PATH}${stockQs({ sube, yon: 'OUT', durum: task.status ?? undefined, bas })}`;
+    case 'REQUESTS': return `${REQUEST_PATH}${stockQs({ sube, yon: 'OUT', durum: 'WAITING', bas })}`;
     case 'ORDERS': return `${PURCHASING_PATH}${stockQs({ sube, sekme: 'teslim' })}`;
     case 'COUNT_OPEN': return `${STOCK2_PATHS.counts}${stockQs({ sube, durum: 'OPEN', bas })}`;
     case 'COUNT_APPROVE': return `${STOCK2_PATHS.counts}${stockQs({ sube, durum: 'SUBMITTED', bas })}`;

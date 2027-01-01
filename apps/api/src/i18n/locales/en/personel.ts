@@ -953,7 +953,7 @@ const sozluk: Record<string, string> = {
   "Video yalnız yazıya ve rehbere eklenir.": "A video can only be added to an article or a guide.",
   "Kesirli KDV oranı en yakın tam orana yuvarlandı; işaretli satırların KDV oranını ve tutarını kontrol edin.": "A fractional VAT rate was rounded to the nearest whole rate; check the VAT rate and amount on the marked lines.",
   "Fatura {no}": "Invoice {no}",
-  "Seçilen adisyonlar zaten aktarılmış. Listeyi yenileyin.": "The selected tickets have already been transferred. Refresh the list.",
+  "Seçilen adisyonlar zaten aktarılmış ya da artık aktarılmıyor.": "The selected tickets have already been transferred or are no longer transferred.",
 };
 
 export default sozluk;

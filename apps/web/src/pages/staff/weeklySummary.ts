@@ -4,7 +4,7 @@
  */
 import { addDays, dayKey, fmtDuration } from '../../lib/format';
 import { useAccountQuery } from '../../lib/queries';
-import { dateFormat, t } from '../../i18n';
+import { dateFormat, t, signMark } from '../../i18n';
 
 export interface WeeklySummary {
   weekStart: string;
@@ -62,7 +62,7 @@ export function workedChange(now: number, before: number | null | undefined): st
   if (before === null || before === undefined) return null;
   const diff = now - before;
   if (diff === 0) return t('Önceki haftayla aynı');
-  return t('Önceki haftaya göre {deger}{sure}', { deger: diff > 0 ? '+' : '-', sure: fmtDuration(Math.abs(diff)) });
+  return t('Önceki haftaya göre {deger}{sure}', { deger: signMark(diff > 0 ? '+' : '-'), sure: fmtDuration(Math.abs(diff)) });
 }
 
 export const isWeekParam = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
