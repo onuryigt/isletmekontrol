@@ -305,7 +305,10 @@ export class SettingsService {
       if (b.archivedAt) throw new BadRequestException('Arşivdeki şubenin saatleri değiştirilemez.');
       if (!access.coversBranch('BRANCH_UPDATE', b)) throw new ForbiddenException('Bu şubeyi düzenleme yetkiniz yok.');
       const days = [...dto.days].sort((a, z) => a.weekday - z.weekday);
+      const before = await tx.branchWorkingHours.findMany({ where: { branchId } });
       for (const d of days) {
+        // Değişmeyen günün değişme zamanı da değişmez: geç açılış hesabı o günden öncesine bakmaz.
+        if (before.some((x) => x.weekday === d.weekday && x.closed === d.closed && x.openMinute === d.openMinute && x.closeMinute === d.closeMinute)) continue;
         const data = { closed: d.closed, openMinute: d.openMinute, closeMinute: d.closeMinute, updatedById: access.userId };
         await tx.branchWorkingHours.upsert({
           where: { branchId_weekday: { branchId, weekday: d.weekday } },

@@ -304,7 +304,7 @@ export class PosFloorAdminService {
 
       // Verilen kimlikler bu şubenin masaları olmalı (başka bölümden taşıma serbest).
       const givenIds = dto.tables.map((t) => t.id).filter((x): x is string => !!x);
-      const known = givenIds.length ? await tx.posTable.findMany({ where: { id: { in: givenIds } }, select: { id: true, branchId: true, archivedAt: true, areaId: true } }) : [];
+      const known = givenIds.length ? await tx.posTable.findMany({ where: { id: { in: givenIds } }, select: { id: true, branchId: true, archivedAt: true, areaId: true, seats: true } }) : [];
       if (known.length !== new Set(givenIds).size || known.some((k) => k.branchId !== a.branchId || k.archivedAt)) throw bad('POS_LAYOUT_INVALID', tmsg('Yerleşimde bu şubeye ait olmayan ya da arşivlenmiş masa var.'));
 
       // Şubede ad tekilliği (bu bölüm dışındaki masalarla).
@@ -345,7 +345,8 @@ export class PosFloorAdminService {
       // Masa başka bölümden geldiyse o bölümün yerleşimi de değişti: eski yerleşimle kayıt masayı geri taşımasın.
       if (movedFrom.length) await tx.posArea.updateMany({ where: { id: { in: movedFrom } }, data: { layoutVersion: { increment: 1 } } });
       const moved = known.filter((k) => k.areaId !== a.id).length;
-      await audit(tx, access, { action: 'pos.layout_saved', entityType: 'PosArea', entityId: id, meta: { tables: dto.tables.length, fixtures: dto.fixtures.length, removed: removed.length, moved } });
+      const seats = known.filter((k) => dto.tables.some((t) => t.id === k.id && t.seats !== k.seats)).length;
+      await audit(tx, access, { action: 'pos.layout_saved', entityType: 'PosArea', entityId: id, meta: { tables: dto.tables.length, fixtures: dto.fixtures.length, removed: removed.length, moved, ...(seats ? { seats } : {}) } });
       return { view: this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), branchId: a.branchId };
     });
     this.events.publish(res.branchId, { type: 'floor' });

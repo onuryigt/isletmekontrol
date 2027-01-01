@@ -49,6 +49,7 @@ import { PhoneLinkService } from './members/phone-link.service';
 import { MemberSessionsService } from './members/member-sessions.service';
 import { LiveSessionsService } from './account/live-sessions.service';
 import { MemberProfileService } from './members/member-profile.service';
+import { IdleAccessService } from './members/idle-access.service';
 import { MembersBulkService } from './members/members-bulk.service';
 import { MembersService } from './members/members.service';
 import { TillStaffService } from './members/till-staff.service';
@@ -195,6 +196,7 @@ import { DownloadStorage } from './downloads/download-storage';
     PhoneLinkService,
     MemberViewService,
     MembersBulkService,
+    IdleAccessService,
     TillStaffService,
     MemberProfileService,
     TokenVerifier,
