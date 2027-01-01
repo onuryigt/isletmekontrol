@@ -145,6 +145,16 @@ describe('yazarak sipariş', () => {
     expect(parseTypedOrder('4 lahmacun, 2 acılı ezme', list, g)!.map((r) => r.state)).toEqual(['READY', 'READY']);
   });
 
+  it('"on" İngilizce olabilir, "6 lı" adet değildir, öncekinin uzun seçeneği ayrı ürün sayılmaz', () => {
+    expect(ready('2 poached eggs on tost')).toEqual([]);
+    expect(ready('2 çay on tost')).toEqual([[2, 'cay'], [10, 'tost']]);
+    const list = [item('halka', 'Soğan Halkası'), item('halka6', "6'lı Kanat"), item('latte', 'Latte', { groupIds: ['sut'] }), item('sut', 'Süt')];
+    expect(parseTypedOrder('6 lı soğan halkası', list, groups)!.map((r) => [r.state, r.quantity])).toEqual([['CHOICE', 1]]);
+    expect(ready('2 6 lı kanat', list)).toEqual([[2, 'halka6']]);
+    expect(ready('3 latte 2 yulaf sütü', list)).toEqual([]);
+    expect(ready('3 latte 2 süt', list)).toEqual([[3, 'latte'], [2, 'sut']]);
+  });
+
   it('tek başına kalan sayı atılmaz; aynı yazı iki kez geçerse yanıt ayrıdır', () => {
     expect(ready('2, çay')).toEqual([[2, 'cay']]);
     expect(ready('çay + 2')).toEqual([[2, 'cay']]);
