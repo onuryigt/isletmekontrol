@@ -136,7 +136,7 @@ export function notificationTarget(
   // Vade ve vergi hatırlatması: sunucunun yazdığı cari kart ya da vergi takvimi açılır.
   if (n.kind === 'FINANCE_DUE_REMINDER' || n.kind === 'FINANCE_TAX_DUE') {
     if (variant !== 'panel') return null;
-    return n.link && /^\/panel\/finans\/(cariler\/[0-9a-f-]{36}|vergi-takvimi)$/i.test(n.link) ? n.link : '/panel/finans/cariler';
+    return n.link && /^\/panel\/finans\/(cariler\/[0-9a-f-]{36}|vergi-takvimi)$/i.test(n.link) ? n.link : n.kind === 'FINANCE_TAX_DUE' ? '/panel/finans/vergi-takvimi' : '/panel/finans/tedarikciler';
   }
   if (n.kind.startsWith('FINANCE_')) {
     return n.link && /^\/panel\/finans\/kasa-kapanisi(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/finans/kasa-kapanisi';

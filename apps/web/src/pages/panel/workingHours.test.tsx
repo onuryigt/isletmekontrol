@@ -370,6 +370,13 @@ describe('giriş-çıkış: rol süzgeci ve geçen ay', () => {
     expect(screen.getByRole('combobox', { name: 'Rol' })).toHaveTextContent('Barista');
   });
 
+  it('onaylardaki düzeltme isteği kaydın gününü açar', async () => {
+    const at = new Date(2026, 4, 7, 9, 30);
+    const { api } = renderApp('/panel/giris-cikis?an=' + encodeURIComponent(at.toISOString()), { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance': [], 'GET /attendance/missed': [] } });
+    await waitFor(() => expect(api.calls.filter((c) => c.path === '/attendance').at(-1)?.query.get('from')).toBe(new Date(2026, 4, 7).toISOString()));
+    expect(api.calls.filter((c) => c.path === '/attendance').at(-1)?.query.get('to')).toBe(new Date(2026, 4, 8).toISOString());
+  });
+
   it('geçen ay hazır aralığı geçen ayın tamamını sorgular', async () => {
     const { api } = renderApp('/panel/giris-cikis', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /attendance': [], 'GET /attendance/missed': [] } });
     await userEvent.click(await screen.findByRole('button', { name: 'Geçen ay' }));
