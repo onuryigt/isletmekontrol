@@ -23,13 +23,14 @@ export function TypedOrderPanel({ rows, disabled, onAdd, onOpen, onPick }: {
         {rows.map((r, i) => (
           <Stack component="li" key={i} direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between">
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{r.item ? `${r.quantity} × ${r.item.name}` : `“${r.source}”`}</Typography>
+              <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{r.item ? r.item.saleUnit === 'KG' ? r.item.name : `${r.quantity} × ${r.item.name}` : `“${r.source}”`}</Typography>
               {(r.detail || r.note) && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[r.detail, r.note && t('Not: {note}', 'Note: {note}', { note: r.note })].filter(Boolean).join(' · ')}</Typography>}
+              {r.unsure && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{`“${r.source}”`}</Typography>}
               {r.state === 'NONE' && <Typography variant="body2" color="warning.main">{t('Menüde bulunamadı', 'Not found on the menu')}</Typography>}
               {r.state === 'OUT' && <Typography variant="body2" color="warning.main">{t('Şu an satılmıyor', 'Not on sale now')}</Typography>}
               {r.state === 'PICK' && <Typography variant="body2" color="text.secondary">{t('Hangisi?', 'Which one?')}</Typography>}
             </Box>
-            {r.state === 'CHOICE' && <Button variant="outlined" disabled={disabled} sx={{ minHeight: 44 }} aria-label={t('{name}: seç ve ekle', '{name}: choose and add', { name: r.item!.name })} onClick={() => onOpen(r)}>{t('Seç ve ekle', 'Choose and add')}</Button>}
+            {r.state === 'CHOICE' && <Button variant="outlined" disabled={disabled} sx={{ minHeight: 44 }} aria-label={t('{name}: seç ve ekle', '{name}: choose and add', { name: r.item!.name })} onClick={(e) => { dropRepeat(e); onOpen(r); }}>{t('Seç ve ekle', 'Choose and add')}</Button>}
             {r.state === 'PICK' && (
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ width: '100%' }}>
                 {r.options!.map((x) => <Chip key={x.id} label={x.name} variant="outlined" disabled={disabled} onClick={(e) => { dropRepeat(e); onPick(r, x); }} sx={{ minHeight: 44, fontSize: 15 }} />)}
