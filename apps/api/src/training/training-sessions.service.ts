@@ -1048,7 +1048,7 @@ export class TrainingSessionService {
       });
       await audit(tx, access, { action: 'training.need_created', entityType: 'TRAINING_NEED', entityId: n.id, meta: { subject: n.subject, priority: n.priority, self: true } });
       // Kişiyi kapsayan yöneticilere haber ver.
-      const managers = (await memberAccesses(tx, access.accountId, true)).filter((a) => a.membershipId !== me.membershipId && a.has(MANAGE) && coversPerson(a, MANAGE, { all: me.all, branches: me.branches }));
+      const managers = (await memberAccesses(tx, access.accountId)).filter((a) => a.membershipId !== me.membershipId && a.has(MANAGE) && coversPerson(a, MANAGE, { all: me.all, branches: me.branches }));
       if (managers.length) {
         await notifyLocalized(this.notifications, tx, access.accountId, {
           kind: 'TRAINING_NEED',

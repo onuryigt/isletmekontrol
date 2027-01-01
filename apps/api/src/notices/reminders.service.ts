@@ -445,7 +445,7 @@ export class RemindersService {
     const groups = new Map<string, typeof absent>();
     for (const d of absent) if (mine.has(d.key)) groups.set(`${d.s.branchId}:${d.day}`, [...(groups.get(`${d.s.branchId}:${d.day}`) ?? []), d]);
     if (!groups.size) return;
-    const accesses = await memberAccesses(tx, accountId, true);
+    const accesses = await memberAccesses(tx, accountId);
     for (const list of groups.values()) {
       const branch = ctx.branchById.get(list[0].s.branchId)!;
       const missing = new Set(list.map((d) => d.s.membershipId));

@@ -21,7 +21,7 @@ export async function warnIfLow(tx: Tx, accountId: string, now: Date, notificati
     create: { accountId, warnedPeriod: bal.period },
     update: { warnedPeriod: bal.period },
   });
-  const managers = (await memberAccesses(tx, accountId, true)).filter((a) => a.has('AI_MANAGE')).map((a) => a.membershipId);
+  const managers = (await memberAccesses(tx, accountId)).filter((a) => a.has('AI_MANAGE')).map((a) => a.membershipId);
   // Her yönetici kendi dilinde: dil başına bir bildirim.
   for (const [lang, group] of await recipientsByLanguage(tx, accountId, managers)) {
     const text = creditAlertText(lang, bal.exhausted, bal.balance, bal.monthly.granted);

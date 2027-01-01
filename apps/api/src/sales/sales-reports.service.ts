@@ -33,6 +33,7 @@ import { ITEM_UNITS } from './item-units';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 import { trContains } from '../db/tr-search';
+import { RECEIPT_VAT, vatFigures } from './vat-figures';
 import { labelText } from '../i18n/label-text';
 
 const LIST_INCLUDE = {
@@ -545,21 +546,24 @@ export class SalesReportsService {
       .sort((a, b) => Number(a.name === NO_STAFF) - Number(b.name === NO_STAFF) || b.net - a.net || a.name.localeCompare(b.name, 'tr'));
   }
 
-  /** KDV oranlarına göre döküm. Tutarlar KDV dahil satır toplamlarından hesaplanır. */
-  private async tax(tx: Tx, scope: SalesScope): Promise<TaxRow[]> {
-    const rows = await tx.$queryRaw<{ rate: number | null; gross: number }[]>(Prisma.sql`
-      SELECT i.tax_rate_bp AS rate, COALESCE(SUM(${ITEM_SIGNED(Prisma.sql`i.total`)}), 0)::float8 AS gross
-      FROM sale_items i JOIN sales s ON s.id = i.sale_id
-      WHERE ${this.ids(scope)} AND ${this.range(scope.period)} AND ${DONE}
-      GROUP BY 1`);
-    return rows
-      .map((r) => {
-        const gross = num(r.gross);
-        const rate = r.rate === null ? null : num(r.rate);
-        const base = rate === null ? null : Math.round((gross * 10_000) / (10_000 + rate));
-        return { rateBp: rate, label: rate === null ? 'Oranı bilinmiyor' : `%${(rate / 100).toLocaleString('tr-TR')}`, gross, base, tax: base === null ? null : gross - base };
-      })
-      .sort((a, b) => (a.rateBp ?? 1e9) - (b.rateBp ?? 1e9));
+  /** KDV oranlarına göre döküm. Hesap gün defteriyle ortaktır: aynı dönemin KDV'si iki ekranda da aynıdır. */
+  private async tax(tx: Tx, scope: SalesScope): Promise<{ rows: TaxRow[]; base: number; tax: number; unknown: number }> {
+    const { rows, rates } = await vatFigures(tx, Prisma.sql`${this.ids(scope)} AND ${this.range(scope.period)}`, Prisma.sql`'d'`);
+    const f = rows.get('d');
+    if (!f) return { rows: [], base: 0, tax: 0, unknown: 0 };
+    const list: TaxRow[] = rates.map((bp) => {
+      const base = num(f[`base_${bp}`]);
+      const tax = num(f[`tax_${bp}`]);
+      return { rateBp: bp, label: `%${(bp / 100).toLocaleString('tr-TR')}`, gross: base + tax, base, tax };
+    });
+    const extra = (label: string, base: number, tax: number) => (base || tax ? list.push({ rateBp: null, label: labelText(label), gross: base + tax, base, tax }) : 0);
+    extra(RECEIPT_VAT, num(f.receiptBase), num(f.receiptTax));
+    // Kasa fişin KDV'sini ayrıca gönderdiyse kalemlerden çıkan KDV ile farkı ayrı satırdır.
+    extra('Fiş KDV farkı', -num(f.taxDelta), num(f.taxDelta));
+    if (f.taxUnknown) list.push({ rateBp: null, label: labelText('Oranı bilinmiyor'), gross: f.taxUnknown, base: null, tax: null });
+    // Hiç kalem ve KDV gelmediyse liste boş kalır: ekran "KDV bilgisi yok" der.
+    if (f.unallocated && list.length) list.push({ rateBp: null, label: labelText('Kalemlere dağılmayan'), gross: f.unallocated, base: null, tax: null });
+    return { rows: list, base: f.taxBase, tax: f.tax, unknown: num(f.taxUnknown) };
   }
 
   /** İndirimli fiş sayısı ve indirimin indirimsiz tutara oranı. */
@@ -581,8 +585,8 @@ export class SalesReportsService {
       const scope = await this.scope(tx, access, q, now);
       const money = await this.currency(tx, scope);
       const heat = await this.heat(tx, scope);
-      const tax = await this.tax(tx, scope);
-      const known = tax.filter((t) => t.base !== null);
+      const vat = await this.tax(tx, scope);
+      const tax = vat.rows;
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
         currency: money.currency,
@@ -593,13 +597,15 @@ export class SalesReportsService {
         tax,
         taxTotals: {
           gross: tax.reduce((a, t) => a + t.gross, 0),
-          base: known.reduce((a, t) => a + (t.base ?? 0), 0),
-          tax: known.reduce((a, t) => a + (t.tax ?? 0), 0),
+          base: vat.base,
+          tax: vat.tax,
           unknownGross: tax.filter((t) => t.base === null).reduce((a, t) => a + t.gross, 0),
+          // Oranı tanımlanabilecek satırlar; ayrı gelen servis ücreti gibi satıra dağılmayan tutar burada yoktur.
+          unknownLines: vat.unknown,
         },
         discount: await this.discounts(tx, scope),
       };
-    }, SNAPSHOT);
+    }, { ...SNAPSHOT, timeoutMs: SUMMARY_TIMEOUT_MS });
   }
 
   /** Tek ürünün satışı: toplam, önceki dönem, günler, şubeler, saatler, garsonlar ve fişlerdeki payı. */
@@ -772,12 +778,12 @@ export class SalesReportsService {
               { header: head(t(lang, 'KDV hariç (TL)')), value: (r: TaxRow) => (r.base === null ? '' : tl(r.base)) },
               { header: head(t(lang, 'KDV (TL)')), value: (r: TaxRow) => (r.tax === null ? '' : tl(r.tax)) },
             ],
-            await this.tax(tx, scope),
+            (await this.tax(tx, scope)).rows,
           );
           break;
       }
       return { filename: name, csv };
-    }, SNAPSHOT);
+    }, { ...SNAPSHOT, timeoutMs: SUMMARY_TIMEOUT_MS });
   }
 
   /** Fiş listesi: süzgeçler, ödenen tutar, personel, şüpheli işlem türü ve inceleme durumu. */

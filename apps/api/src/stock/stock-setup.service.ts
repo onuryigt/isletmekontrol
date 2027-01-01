@@ -198,7 +198,7 @@ export class StockSetupService {
       const order = new Map(branches.map((b, i) => [b.id, i]));
       const branchOf = new Map(branches.map((b) => [b.id, b]));
       return {
-        branches: branches.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName, canManage: access.coversBranch('STOCK_MANAGE', b) })),
+        branches: branches.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName, timezone: b.tz, dayShift: b.shift, canManage: access.coversBranch('STOCK_MANAGE', b) })),
         items: rows
           .sort((a, b) => (order.get(a.branchId) ?? 0) - (order.get(b.branchId) ?? 0))
           .map((w) => ({ ...warehouseView(w), branchName: branchOf.get(w.branchId)?.name ?? '', stockedProducts: w._count.levels, canManage: access.coversBranch('STOCK_MANAGE', { id: w.branchId, businessId: w.businessId }) })),

@@ -15,21 +15,23 @@ import { fmtQty, fmtUnitCost } from '../../../lib/stock';
 /** Dar ekranda alta inen düğme yazının başıyla hizalı kalır. */
 const BUTTON = { minHeight: 44, px: 0, textAlign: 'start' } as const;
 
+const line = { direction: 'row', useFlexGap: true, flexWrap: 'wrap', alignItems: 'center', sx: { columnGap: 2 } } as const;
+
 export function DeliveryRisk({ item: i, target, supplierId, canOrder, onSupplier, onOrder }: { item: SuggestionItem; target: { warehouseId: string; branchId: string }; /** Siparişin yazılacağı tedarikçi. */ supplierId: string; canOrder: boolean; onSupplier(id: string): void; onOrder(id: string): void }) {
   const access = useAccess().data;
   const r = i.risk;
-  if (!r || !i.expectedArrival || !i.supplier) return null;
-  const qty = (n: number) => `${fmtQty(n)} ${i.unit.abbreviation}`;
-  const line = { direction: 'row', useFlexGap: true, flexWrap: 'wrap', alignItems: 'center', sx: { columnGap: 2 } } as const;
-  if (r.faster && supplierId === r.faster.supplier.id)
+  const swap = r?.faster ?? i.alternative;
+  if (swap && i.supplier && supplierId === swap.supplier.id)
     return (
       <Alert severity="info" sx={{ mt: 1, mb: 1.5 }}>
         <Stack {...line}>
-          <Typography variant="body2">{t('Sipariş {tedarikci} için açılacak; mal {gun} günü beklenir.', { tedarikci: r.faster.supplier.name, gun: fmtDate(r.faster.arrival) })}</Typography>
+          <Typography variant="body2">{swap.arrival ? t('Sipariş {tedarikci} için açılacak; mal {gun} günü beklenir.', { tedarikci: swap.supplier.name, gun: fmtDate(swap.arrival) }) : t('Sipariş {tedarikci} için açılacak.', { tedarikci: swap.supplier.name })}</Typography>
           <Button color="inherit" onClick={() => onSupplier('')} sx={BUTTON}>{t('{tedarikci} olarak bırak', { tedarikci: i.supplier.name })}</Button>
         </Stack>
       </Alert>
     );
+  if (!r || !i.expectedArrival || !i.supplier) return null;
+  const qty = (n: number) => `${fmtQty(n)} ${i.unit.abbreviation}`;
   return (
     <Alert severity="warning" sx={{ mt: 1, mb: 1.5, '& .MuiAlert-message': { flex: 1, minWidth: 0 } }}>
       <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -77,7 +79,7 @@ export function DeliveryRisk({ item: i, target, supplierId, canOrder, onSupplier
         </Typography>
       )}
       {r.requested && <Typography variant="body2">{t('Öteki şubeden onaylanmış talebiniz var ({talepler}): {miktar} gönderilecek, günü belli değil.', { talepler: r.requested.nos.join(', '), miktar: qty(r.requested.quantity) })}</Typography>}
-      {!r.faster && !r.warehouse && !r.transfer && !r.requested && <Typography variant="body2">{t('Daha erken getiren tedarikçi ya da fazlası olan başka şube bulunamadı.')}</Typography>}
+      {!r.faster && !i.alternative && !r.warehouse && !r.transfer && !r.requested && <Typography variant="body2">{t('Daha erken getiren tedarikçi ya da fazlası olan başka şube bulunamadı.')}</Typography>}
     </Alert>
   );
 }

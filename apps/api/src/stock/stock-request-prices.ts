@@ -6,7 +6,7 @@
 import type { Tx } from '../db/prisma.service';
 import { convertUnitPrice, type Dec, num, splitPrice } from './stock';
 import { transferLineTotal } from './stock-calc';
-import { documentDay, iso, unitMap } from './stock-common';
+import { iso, unitMap, todayIn } from './stock-common';
 import { loadPairRule, PRICE_CARD, suggestPrice, type TransferSide } from './stock-transfer-suggestions';
 
 export const NO_PRICE = { unitPrice: null, exactUnitPrice: null, discountBp: null };
@@ -17,7 +17,7 @@ export async function requestPrices(tx: Tx, supply: TransferSide, target: Transf
   const { currency, timezone } = await tx.business.findUniqueOrThrow({ where: { id: supply.businessId }, select: { currency: true, timezone: true } });
   const branch = await tx.branch.findUniqueOrThrow({ where: { id: supply.branchId }, select: { timezone: true } });
   const cards = new Map((await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { ...PRICE_CARD, unitId: true } })).map((c) => [c.id, c]));
-  const rule = await loadPairRule(tx, supply, target, iso(documentDay(undefined, branch.timezone ?? timezone)), ids);
+  const rule = await loadPairRule(tx, supply, target, todayIn(branch.timezone ?? timezone), ids);
   const units = await unitMap(tx);
   const suggested = (productId: string, unitId?: string) => {
     const card = cards.get(productId);

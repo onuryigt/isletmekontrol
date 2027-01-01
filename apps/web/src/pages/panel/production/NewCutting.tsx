@@ -12,7 +12,7 @@ import { type Cutting, errorCode, PRODUCTION_INVALIDATE, useCuttingYields } from
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { fmtQty, type LookupProduct, parseQty, type UnitRef, useProductLookup } from '../../../lib/stock';
-import { DayField, initialWarehouse, ProductPicker, QtyField, type StockScope, todayKey, unitsOfFamily, WarehouseSelect } from '../stock/common';
+import { DayField, initialWarehouse, ProductPicker, QtyField, type StockScope, todayKey, unitsOfFamily, warehouseDay, WarehouseSelect } from '../stock/common';
 import { LotSelect } from '../stock/LotSelect';
 import { type CutDraft, cuttingBody, type CuttingDraft, cuttingWaste, MAX_CUTS, newCut, shareTotalBp, sharesNeeded } from './cuttingDraft';
 
@@ -40,7 +40,9 @@ export function NewCuttingDialog({ scope, businessId, onClose }: { scope: StockS
   const sources = all.filter((w) => !scope.branchId || w.branchId === scope.branchId);
   // Yanıtı kaybolan istek yinelenince stok ikinci kez oynamasın diye kimlik pencere boyunca aynıdır.
   const [clientRequestId] = useState(() => crypto.randomUUID());
-  const [d, setD] = useState<CuttingDraft>(() => ({ sourceId: initialWarehouse({ warehouses: all, branchId: scope.branchId }, ''), outputId: '', productId: '', quantity: '', unitId: '', lotId: '', day: todayKey(), note: '', shares: false, lines: [newCut()] }));
+  const [draft, setD] = useState<Omit<CuttingDraft, 'day'> & { day: string | null }>(() => ({ sourceId: initialWarehouse({ warehouses: all, branchId: scope.branchId }, ''), outputId: '', productId: '', quantity: '', unitId: '', lotId: '', day: null, note: '', shares: false, lines: [newCut()] }));
+  // Gün seçilmediyse çıkan deponun şubesinde süren iş günüdür.
+  const d: CuttingDraft = { ...draft, day: draft.day ?? warehouseDay(scope, draft.sourceId) };
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<Cutting>('/production/cuttings', body), PRODUCTION_INVALIDATE);
   const set = (patch: Partial<CuttingDraft>) => {

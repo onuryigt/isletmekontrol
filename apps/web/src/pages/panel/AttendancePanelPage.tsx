@@ -61,6 +61,7 @@ import {
   type RecordKind,
   rolesIn,
 } from './attendanceInsights';
+import { AttendanceGaps, type AttendanceGap } from './AttendanceGaps';
 import { BreaksSection, RecordBreaksDialog } from './BreaksPanel';
 import { Row, SimpleTable } from './SalesInsights';
 import { t as translate } from '../../i18n';
@@ -75,6 +76,7 @@ export function AttendancePanelPage() {
   const [from, setFrom] = useState(dayKey(addDays(new Date(), -6)));
   const [to, setTo] = useState(today);
   const [editing, setEditing] = useState<AttendanceRecord | 'new' | null>(null);
+  const [prefill, setPrefill] = useState<AttendanceGap | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
   const [breaksOf, setBreaksOf] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -185,6 +187,13 @@ export function AttendancePanelPage() {
       </Typography>
     </>
   );
+  /** Öneriyi beğenmeyen yönetici aynı pencereyi önerilen saatlerle dolu açar. */
+  const openGap = (g: AttendanceGap) => {
+    const record = g.recordId ? list.find((r) => r.id === g.recordId) ?? (records.data ?? []).find((r) => r.id === g.recordId) : undefined;
+    if (g.recordId && !record) return;
+    setPrefill(g);
+    setEditing(record ?? 'new');
+  };
   const absent = missed.filter((m) => m.state === 'ABSENT');
   const waiting = missed.filter((m) => m.state === 'NOT_ARRIVED');
   const preset = activeAttendancePreset({ from, to });
@@ -297,6 +306,7 @@ export function AttendancePanelPage() {
           )}
         </Grid>
       )}
+      {canManage && <AttendanceGaps key={`${from}|${to}|${branchId}`} params={params} enabled={validRange} onManual={openGap} />}
       <ErrorAlert error={records.error ?? remove.error} />
       {records.isPending ? (
         <Loading />
@@ -517,7 +527,8 @@ export function AttendancePanelPage() {
           defaultBranchId={initialRecordBranch(branches.data, branchId)}
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
-          onClose={() => setEditing(null)}
+          prefill={prefill}
+          onClose={() => { setEditing(null); setPrefill(null); }}
         />
       )}
       <Dialog open={!!deleting} onClose={() => setDeleting(null)} maxWidth="xs" fullWidth>
@@ -612,16 +623,18 @@ function RecordDialog(props: {
   defaultBranchId: string;
   branches: Parameters<typeof BranchSelect>[0]['branches'];
   businesses: Parameters<typeof BranchSelect>[0]['businesses'];
+  prefill: AttendanceGap | null;
   onClose(): void;
 }) {
   const r = props.record;
-  const [branchId, setBranchId] = useState(r?.branchId ?? props.defaultBranchId);
-  const [membershipId, setMember] = useState(r?.membershipId ?? '');
-  const [day, setDay] = useState(r ? dayKey(new Date(r.clockInAt)) : props.defaultDay);
-  const [inTime, setIn] = useState(r ? timeOf(r.clockInAt) : '09:00');
+  const gap = props.prefill;
+  const [branchId, setBranchId] = useState(r?.branchId ?? gap?.branchId ?? props.defaultBranchId);
+  const [membershipId, setMember] = useState(r?.membershipId ?? gap?.membershipId ?? '');
+  const [day, setDay] = useState(gap?.suggest ? dayKey(new Date(gap.suggest.clockInAt)) : r ? dayKey(new Date(r.clockInAt)) : gap ? dayKey(new Date(gap.at)) : props.defaultDay);
+  const [inTime, setIn] = useState(gap?.suggest ? timeOf(gap.suggest.clockInAt) : r ? timeOf(r.clockInAt) : '09:00');
   // Çıkışı eksik kayıtta çıkış anı giriş anına eşittir; o saat önerilmez, yönetici girer.
   const missing = !!r?.missingClockOut;
-  const [outTime, setOut] = useState(r?.clockOutAt && !missing ? timeOf(r.clockOutAt) : r ? '' : '17:00');
+  const [outTime, setOut] = useState(gap?.suggest ? timeOf(gap.suggest.clockOutAt) : r?.clockOutAt && !missing ? timeOf(r.clockOutAt) : r ? '' : '17:00');
   const [note, setNote] = useState(r?.note ?? '');
   const [reason, setReason] = useState('');
   const staff = useBranchStaff(r ? undefined : branchId || undefined);
@@ -629,7 +642,8 @@ function RecordDialog(props: {
   const departments = useDepartments(props.branches.find((b) => b.id === branchId)?.businessId);
   // Kaydın bölümü arşivlenmiş olabilir; listede yoksa kendi adıyla durur.
   const choices = [...(departments.data ?? []), ...(r?.departmentId && !departments.data?.some((d) => d.id === r.departmentId) ? [{ id: r.departmentId, name: r.departmentName ?? '' }] : [])];
-  const first = useRef({ day, inTime, outTime });
+  // Önerilen çıkış kayıtta yoktur: dokunulmasa da değişiklik sayılır.
+  const first = useRef(gap && r ? { day: dayKey(new Date(r.clockInAt)), inTime: timeOf(r.clockInAt), outTime: '' } : { day, inTime, outTime });
   // Eski sunucuda (bölüm alanı yok) ve çıkışı eksik kayıtta iki saat birlikte gider; yoksa yalnız değişen.
   const whole = !r || r.departmentId === undefined || missing;
   const times = day && inTime ? editedTimes(r, first.current, { day, inTime, outTime }) : null;

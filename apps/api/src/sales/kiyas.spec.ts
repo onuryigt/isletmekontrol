@@ -1,4 +1,4 @@
-import type { ReceiptTax } from './receipt-integrity';
+import { type ReceiptTax, taxParts } from './receipt-integrity';
 import { SalesDepthService } from './sales-depth.service';
 
 const reports = new SalesDepthService(null as never, null as never);
@@ -19,27 +19,29 @@ it.each(['daysSide', 'dayCompare'] as const)('%s henüz başlamamış günü kar
 });
 
 function ledgerCtx(receipts: ReceiptTax[], payments: { k: string; method: string; amount: number }[] = []) {
-  // Veritabanı gibi: yalnız KDV'si kayıtlı servis ücretli fiş tek tek, kalanı gün ve oran toplamıyla gelir.
-  const shared = (t: ReceiptTax) => t.tax !== null && t.service !== 0;
-  const plain = receipts.filter((t) => !shared(t));
+  // Veritabanı gibi: KDV'si kayıtlı fişin toplamı `taxParts` ile, kalanı gün ve oran toplamıyla gelir.
+  const plain = receipts.filter((t) => t.tax === null);
   const query = jest.fn(async ({ text }: { text: string }) => {
-    if (text.includes('AS rates')) return receipts.filter(shared);
-    if (text.includes('AS sent')) {
-      const sums = new Map<string, { k: string; day: string; sent: boolean; bp: number | null; gross: number; vat: number }>();
+    if (text.includes('WITH rates AS')) {
+      const none = { bp: null as number | null, difference: 0, ownLoose: 0, ownUnknown: 0, ownTax: 0 };
+      return receipts.filter((t) => t.tax !== null).flatMap((t) => {
+        const f = taxParts(t);
+        const unknown = f.parts.reduce((n, p) => n + (p.bp === null ? p.base : 0), 0);
+        const own = f.fromReceipt ? { ownLoose: f.difference + unknown, ownUnknown: unknown, ownTax: f.delta } : {};
+        return [...f.parts.map((p) => ({ ...none, k: t.k, rate: true, bp: p.bp, gross: p.base + p.tax, vat: p.tax })),
+          { ...none, k: t.k, rate: false, gross: t.sign * t.total, vat: f.delta, difference: f.difference, ...own }];
+      });
+    }
+    if (text.includes('AS bp')) {
+      const sums = new Map<string, { k: string; day: string; bp: number | null; gross: number }>();
       for (const t of plain) for (const r of t.rates) {
-        const id = [t.k, t.tax !== null, r.bp].join('|');
-        const row = sums.get(id) ?? sums.set(id, { k: t.k, day: t.k, sent: t.tax !== null, bp: r.bp, gross: 0, vat: 0 }).get(id)!;
+        const id = [t.k, r.bp].join('|');
+        const row = sums.get(id) ?? sums.set(id, { k: t.k, day: t.k, bp: r.bp, gross: 0 }).get(id)!;
         row.gross += t.sign * r.gross;
-        row.vat += t.sign * r.vat;
       }
       return [...sums.values()];
     }
-    if (text.includes('AS total') && text.includes('AS tax')) {
-      return [...new Set(plain.map((t) => t.k))].map((k) => {
-        const own = plain.filter((t) => t.k === k);
-        return { k, total: own.reduce((a, t) => a + t.sign * t.total, 0), tax: own.reduce((a, t) => a + t.sign * (t.tax ?? 0), 0) };
-      });
-    }
+    if (text.includes('AS total') && !text.includes('AS receipts')) return plain.map((t) => ({ k: t.k, total: t.sign * t.total }));
     if (text.includes('JOIN sale_payments')) return payments;
     if (text.includes('SELECT COUNT(*)::int AS n')) return [{ n: receipts.length }];
     return [];

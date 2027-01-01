@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 import { trMatch } from '../db/tr-search';
 import type { NetworkCtx, NetworkResult } from './network-reports';
 import type { DayRange, ScopeBranch } from './sales-reports.service';
+import { RECEIPT_VAT } from './vat-figures';
 
 const sql = Prisma.sql;
 type Row = Record<string, unknown>;
@@ -153,10 +154,10 @@ export async function branchVat(ctx: SideCtx): Promise<NetworkResult> {
     branches.flatMap((b) => pick(found.get(b.id) ?? {}).map(([rate, value]) => ({ id: rate, head: { rate }, branchId: b.id, value })));
   const named = (list: [string, unknown][]) => list.map(([k, v]) => [k, num(v)] as [string, number]);
   // Kasa özetindeki "KDV dökümü" ile aynı satırlar; hiçbir şubede tutarı olmayan ek satır yazılmaz.
-  const tax = pivot(branches, cells((f) => named([...rates.map((bp) => [`%${bp / 100}`, f[`tax_${bp}`]] as [string, unknown]), ['Fiş KDV farkı', f.taxDelta]])), 'money');
+  const tax = pivot(branches, cells((f) => named([...rates.map((bp) => [`%${bp / 100}`, f[`tax_${bp}`]] as [string, unknown]), [RECEIPT_VAT, f.receiptTax], ['Fiş KDV farkı', f.taxDelta]])), 'money');
   const base = pivot(branches, cells((f) => named([
     ...rates.map((bp) => [`%${bp / 100}`, f[`base_${bp}`]] as [string, unknown]),
-    ['Fiş KDV farkı', -num(f.taxDelta)], ['Kalemlere dağılmayan', f.unallocated], ['Oranı bilinmeyen', f.taxUnknown],
+    [RECEIPT_VAT, f.receiptBase], ['Fiş KDV farkı', -num(f.taxDelta)], ['Kalemlere dağılmayan', f.unallocated], ['Oranı bilinmeyen', f.taxUnknown],
   ])), 'money');
   const filled = (rows: Row[]) => rows.filter((r) => String(r.rate).startsWith('%') || branches.some((b) => num(r[`b_${b.id}`]) !== 0));
   return {

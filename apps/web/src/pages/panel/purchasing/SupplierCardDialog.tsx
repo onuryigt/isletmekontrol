@@ -13,6 +13,7 @@ import { permilleText, rateText, REJECT_REASON_LABEL, type RejectReason, type Su
 import { fmtQty } from '../../../lib/stock';
 import { useNarrow } from './parts';
 import { GradeChip } from './SummaryTab';
+import { ProductProblems, SupplierChange } from './SupplierWhy';
 
 /** Tanınmayan yeni neden ham kodla değil "Başka neden" diye görünür. */
 const reasonText = (r: RejectReason) => t(REJECT_REASON_LABEL[r] ?? REJECT_REASON_LABEL.OTHER);
@@ -56,14 +57,14 @@ function Delivery({ d, onOrder }: { d: SupplierDelivery; onOrder(id: string): vo
   );
 }
 
-export function SupplierCardDialog(props: { supplier: { id: string; name: string }; filter: { businessId?: string; branchId?: string; from?: string; to?: string }; onOrder(id: string): void; onClose(): void }) {
+export function SupplierCardDialog(props: { onSupplier(id: string): void; supplier: { id: string; name: string }; filter: { businessId?: string; branchId?: string; from?: string; to?: string }; onOrder(id: string): void; onClose(): void }) {
   const narrow = useNarrow();
   const q = useSupplierScorecard(props.supplier.id, props.filter);
   const d = q.data;
   const c = d?.card;
   return (
     <Dialog open onClose={props.onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="tedarikci-karne-baslik">
-      <DialogTitle id="tedarikci-karne-baslik">{t('{name} karnesi', { name: props.supplier.name })}</DialogTitle>
+      <DialogTitle id="tedarikci-karne-baslik">{t('{name} karnesi', { name: d?.supplier.name || props.supplier.name })}</DialogTitle>
       <DialogContent>
         {q.isPending && <Loading label={t('Karne yükleniyor')} />}
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
@@ -89,6 +90,16 @@ export function SupplierCardDialog(props: { supplier: { id: string; name: string
               <Typography variant="body2" color="text.secondary">
                 {t('Bu dönemde onaylanmış sipariş yok.')}
               </Typography>
+            )}
+            {d.card && d.change && (
+              <Section title={t('Önceki döneme göre')}>
+                <SupplierChange change={d.change} />
+              </Section>
+            )}
+            {!!d.problems?.total && (
+              <Section title={t('Sorunun geldiği ürünler')}>
+                <ProductProblems problems={d.problems} onOrder={props.onOrder} onSupplier={props.onSupplier} />
+              </Section>
             )}
             {d.rejectReasons.length > 0 && (
               <Section title={t('Geri çevirme nedenleri')}>

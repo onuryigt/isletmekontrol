@@ -29,7 +29,7 @@ async function open(sessions: object[], body: object = why, query = '') {
   renderApp('/panel/satis-ekrani/kasa' + query, { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /pos-admin/drawers': () => [pulse],
     ['GET /pos-admin/drawers/' + BRANCH_ID]: { stats, issues: [], manage: true, timeline: [], sessions },
     [`GET /pos-admin/drawers/${BRANCH_ID}/sessions/s1/why`]: body } });
-  await screen.findByText('Kuralları kaydet', {}, { timeout: 30_000 });
+  await screen.findByText('Uyarı sınırları', {}, { timeout: 30_000 });
 }
 
 it('farkı olan kasada tek düğmeyle hesabı, farkın çıktığı aralığı ve bakılacak ödemeyi gösterir', async () => {
@@ -42,16 +42,16 @@ it('farkı olan kasada tek düğmeyle hesabı, farkın çıktığı aralığı v
   expect(box.getByText('Kart: ₺120,00 fazla')).toBeVisible();
   expect(box.getByText('Yazılan neden: Saydım, eksik')).toBeVisible();
   expect(box.getByRole('region', { name: 'Nakit nasıl oluştu' })).toHaveTextContent('+₺600,00');
-  expect(box.getByText('2026-01-02 15:00 sayımında fark yoktu. Fark 2026-01-02 19:00 sayımında görüldü.')).toBeVisible();
+  expect(box.getByText('2 Oca 2026 15:00 sayımında fark yoktu. Fark 2 Oca 2026 19:00 sayımında görüldü.')).toBeVisible();
   expect(box.getByRole('region', { name: 'Kapanıştan sonra yazılan gider' })).toHaveTextContent('-₺100,00');
   expect(box.getByText('Nakit ₺120,00 eksik, Kart aynı tutarda fazla. Ödeme yanlış türle yazılmış olabilir.')).toBeVisible();
-  expect(box.getByText('Bakılacak ödeme: adisyon #41, Nakit, ₺120,00, 2026-01-02 18:00 (Ayşe).')).toBeVisible();
+  expect(box.getByText('Bakılacak ödeme: adisyon #41, Nakit, ₺120,00, 2 Oca 2026 18:00 (Ayşe).')).toBeVisible();
   expect(box.getByText(/Önceki kapanışta ₺500,00 bırakılmış, kasa ₺550,00 ile açılmış.*₺40,00/)).toBeVisible();
   expect(box.getByRole('region', { name: 'Bu kasanın önceki kapanışları' })).toHaveTextContent('Fark yok');
   fireEvent.click(box.getByRole('button', { name: 'Görev ver' }));
   const task = within(await screen.findByRole('dialog', { name: 'Görev ver' }));
   expect(task.getByRole('textbox', { name: /Başlık/ })).toHaveValue('Kasa farkını araştır');
-  expect(task.getByRole('textbox', { name: /Açıklama/ })).toHaveValue('2026-01-02 23:00 · Ayşe · Nakit: ₺120,00 eksik · Kart: ₺120,00 fazla');
+  expect(task.getByRole('textbox', { name: /Açıklama/ })).toHaveValue('2 Oca 2026 23:00 · Ayşe · Nakit: ₺120,00 eksik · Kart: ₺120,00 fazla');
 });
 
 it('kayıtlarda neden bulunamazsa bunu açıkça söyler', async () => {

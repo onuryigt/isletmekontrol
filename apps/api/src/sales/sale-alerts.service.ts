@@ -197,7 +197,7 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
   if (!perBranch.size) return 0;
   const branches = await tx.branch.findMany({ where: { id: { in: [...perBranch.keys()] } }, select: { id: true, name: true } });
   const names = await memberNames(tx, [...perBranch.values()].flatMap((b) => b.events.map((e) => e.staffMembershipId)));
-  const members = await memberAccesses(tx, accountId, true);
+  const members = await memberAccesses(tx, accountId);
   let sent = 0;
   for (const b of branches) {
     const { businessId, events: found } = perBranch.get(b.id)!;
@@ -783,7 +783,7 @@ export class SaleAlertsService {
       });
       const rows = await tx.saleAlertSettings.findMany({ where: { branchId: { in: branches.map((b) => b.id) } } });
       const byBranch = new Map(rows.map((r) => [r.branchId, r]));
-      const members = rows.some((r) => r.notifyMemberIds.length) ? await memberAccesses(tx, access.accountId, true) : [];
+      const members = rows.some((r) => r.notifyMemberIds.length) ? await memberAccesses(tx, access.accountId) : [];
       return {
         defaults: { ...DEFAULT_RULES },
         /** Sunucu fişlere sıra dışılık puanı veriyor. */
@@ -822,7 +822,7 @@ export class SaleAlertsService {
       const b = await this.manageableBranch(tx, access, branchId);
       const row = await tx.saleAlertSettings.findUnique({ where: { accountId_branchId: { accountId: access.accountId, branchId } } });
       const chosen = new Set(row?.notifyMemberIds ?? []);
-      const able = new Set(seesBranch(await memberAccesses(tx, access.accountId, true), b));
+      const able = new Set(seesBranch(await memberAccesses(tx, access.accountId), b));
       const people = await tx.membership.findMany({ where: { id: { in: [...new Set([...able, ...chosen])] } }, select: { id: true, user: { select: { fullName: true } }, role: { select: { name: true } } } });
       return {
         branchId,
@@ -838,7 +838,7 @@ export class SaleAlertsService {
     return this.db.run(access, async (tx) => {
       const b = await this.manageableBranch(tx, access, branchId);
       if (dto.notifyMemberIds?.length) {
-        const able = new Set(seesBranch(await memberAccesses(tx, access.accountId, true), b));
+        const able = new Set(seesBranch(await memberAccesses(tx, access.accountId), b));
         if (dto.notifyMemberIds.some((id) => !able.has(id))) throw new BadRequestException('Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.');
       }
       const data = {

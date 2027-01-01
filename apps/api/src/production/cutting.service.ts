@@ -77,7 +77,7 @@ export class CuttingService {
       const output = dto.outputWarehouseId ? (await coveredWarehouse(tx, access, dto.outputWarehouseId, ['PRODUCTION_MANAGE'], { active: true })).warehouse : source;
       if (output.businessId !== source.businessId) throw new BadRequestException('Ürün deposu aynı işletmede olmalı.');
       if (dto.force && !access.coversBranch('STOCK_ADJUST', branch)) throw new ForbiddenException('Malzeme yetmeden kaydetmek için stok düzeltme yetkisi gerekir.');
-      const day = documentDay(dto.day, branch.tz);
+      const day = documentDay(dto.day, branch);
 
       const inputId = dto.productId.toLowerCase();
       const outputIds = dto.lines.map((l) => l.productId.toLowerCase());
@@ -260,7 +260,7 @@ export class CuttingService {
       await refuseUsedLots(tx, row.id, row.lines.map((l) => l.productId));
       const name = await actorName(tx, access);
       const reason = dto.reason.trim();
-      const day = documentDay(undefined, branch.tz);
+      const day = documentDay(undefined, branch);
       const sums = await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId'], where: { sourceType: PRODUCTION_SOURCE, sourceId: id }, _sum: { quantity: true } });
       const inputs = sums
         .map((s) => ({ ...s, net: s._sum.quantity ?? ZERO }))

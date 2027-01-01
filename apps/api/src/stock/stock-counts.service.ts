@@ -26,7 +26,7 @@ import { seesCost } from './cost-access';
 import { countDiff } from './stock-calc';
 import { countSuggestions } from './stock-count-suggest';
 import { countLineWhy } from './stock-count-why';
-import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches, workDay } from './stock-common';
 import { loadGroups, withDescendants } from './stock-category-tree';
 import { StockLedger } from './stock-ledger';
 import { productListIds } from './stock-product-lists.service';
@@ -177,7 +177,7 @@ export class StockCountsService {
       }
       for (const warehouseId of [...new Set(dto.warehouseIds)]) {
         const { warehouse, branch } = await coveredWarehouse(tx, access, warehouseId, ['STOCK_COUNT'], { active: true });
-        const countDate = documentDay(dto.countDate, branch.tz);
+        const countDate = documentDay(dto.countDate, branch);
         const categoryIds = dto.categoryIds ?? [];
         if (categoryIds.length) {
           const cats = await tx.stockCategory.count({ where: { id: { in: categoryIds }, businessId: warehouse.businessId } });
@@ -929,7 +929,7 @@ export class StockCountsService {
         ...r,
         branchId: branch.id,
         branchName: branch.name,
-        today: todayIn(branch.tz),
+        today: workDay(branch),
         recurring,
         total: {
           diffAmount: sees ? r.items.reduce((s, i) => s + (i.diffAmount ?? 0), 0) : null,

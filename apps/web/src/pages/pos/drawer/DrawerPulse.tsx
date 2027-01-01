@@ -9,10 +9,10 @@ import { useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { t as translate } from '../../../i18n';
-import { fmtMoney, fmtPct } from '../../../lib/format';
+import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { OpenList, wrap } from './OpenList';
-import { localInput, type Pulse } from './types';
+import { localTime, type Pulse } from './types';
 
 export const DRAWERS_PATH = '/pos-admin/drawers';
 export function usePulse(branchId?: string) {
@@ -28,11 +28,11 @@ export function PulseCard({ item }: { item: Pulse }) {
   return <Card variant="outlined" sx={{ p: 2 }}>
     <Stack spacing={1}>
       <Box sx={wrap}>
-        <Typography variant="h6">{item.name} · {item.day}</Typography>
+        <Typography variant="h6"><bdi>{item.name}</bdi> · <bdi>{fmtDate(item.day)}</bdi></Typography>
         {item.openTables != null && <Chip label={translate('{n} açık masa', { n: item.openTables })}/>}
         <Button onClick={() => setShow(!show)}>{translate('{n} açık adisyon', { n: item.open.length })} · {fmtMoney(item.total, openCurrency)} ›</Button>
         <Chip label={translate('Ödenmemiş') + ' ' + fmtMoney(item.unpaid, openCurrency)}/>
-        {item.open.length > 0 && <span>{translate('En uzun açık')} · {item.open[0].name} · {localInput(item.open[0].openedAt,item.timezone).replace('T',' ')}</span>}
+        {item.open.length > 0 && <span>{translate('En uzun açık')} · <bdi>{item.open[0].name}</bdi> · <bdi>{localTime(item.open[0].openedAt,item.timezone)}</bdi></span>}
         <Button href={'/panel/satis-ekrani/kasa?sube=' + item.branchId}>{translate('Kasa özeti')}</Button>
       </Box>
       {(show || !item.open.length) && <OpenList rows={item.open} currency={openCurrency} t={tr => translate(tr)}/>}

@@ -567,6 +567,7 @@ const sozluk: Record<string, string> = {
   "Saat geçersiz.": "Invalid time.",
   "Saatler SS:DD biçiminde olmalı (ör. 09:30).": "Times must be in HH:MM format (e.g. 09:30).",
   "Saatleri değiştirirken düzeltme nedenini yazın.": "Enter the reason for the correction when changing the times.",
+  "Bu kaydın çıkışı bu arada yazılmış. Güncel saatlere bakın.": "The clock-out of this record has been entered in the meantime. Check the current times.",
   "Saatlik": "Hourly",
   "Saatlik izin tek gün için girilir.": "Hourly leave is entered for a single day.",
   "Saatlik izinde başlangıç ve bitiş saatini birlikte girin.": "For hourly leave, enter both the start and end times.",

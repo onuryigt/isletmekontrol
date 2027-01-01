@@ -103,4 +103,62 @@ describe('teslimden önce biten ürün', () => {
     await db.query('UPDATE purchase_orders SET expected_date = $2::date WHERE id = $1', [o.id, istDay(2)]);
     expect((await item()).risk).toMatchObject({ day: istDay(-2), uncounted: [{ id: o.id, no: o.no, quantity: 4, expectedDate: istDay(2) }] });
   });
+
+  it('günü geçmiş sipariş ihtiyacı kapatıyor görünürse adıyla söylenir; sayılmayınca ürün önerilir', async () => {
+    const list = async (extra: object = {}): Promise<Row> => (await api().get('/purchasing/suggestions').query({ warehouseId: depot, coverDays: 7, ...extra }).expect(200)).body;
+    const [{ id, no }] = (await list()).overdue;
+    await db.query('UPDATE purchase_order_lines SET quantity = 60 WHERE order_id = $1', [id]);
+    const r = await list();
+    expect(r.items.find((i: Row) => i.product.id === sut)).toBeUndefined();
+    expect(r.overdue).toEqual([{ id, no, supplier: { id: hizli, name: 'Hızlı Gıda' }, orderDate: istDay(6), expectedDate: istDay(2), days: 2, sent: false, delayDays: 0, ignored: false, items: [{ product: { id: sut, name: 'Süt' }, unit: 'kg', quantity: 60, runsOut: istDay(-2), needed: expect.any(Number), suggested: 0, alsoLate: [], listed: false }] }]);
+    const w = await list({ withoutOrders: id });
+    const item = w.items.find((i: Row) => i.product.id === sut);
+    expect(item).toMatchObject({ incoming: 0, quantity: r.overdue[0].items[0].needed, withoutOrders: [{ id, no, quantity: 60 }], risk: { faster: null } });
+    expect(w.overdue[0]).toMatchObject({ id, ignored: true });
+    expect(item.alternative).toBeNull();
+    expect(w.overdue[0].items[0]).toMatchObject({ listed: true });
+    // Gecikmiş sipariş önerilen tedarikçinin kendisindeyse fiyatı olan öteki gösterilir.
+    await db.query('UPDATE purchase_orders SET supplier_id = $2 WHERE id = $1', [id, gec]);
+    const own = (await list({ withoutOrders: id })).items.find((i: Row) => i.product.id === sut);
+    expect(own.risk?.faster ?? own.alternative).toEqual({ supplier: { id: hizli, name: 'Hızlı Gıda' }, arrival: istDay(-1), unitPrice: 3_400 });
+    await db.query('UPDATE supplier_delivery_schedules SET lead_days = 9 WHERE supplier_id = $1', [hizli]);
+    const slow = (await list({ withoutOrders: id })).items.find((i: Row) => i.product.id === sut);
+    expect(slow.risk?.faster ?? null).toBeNull();
+    expect(slow.alternative).toEqual({ supplier: { id: hizli, name: 'Hızlı Gıda' }, arrival: istDay(-9), unitPrice: 3_400 });
+    // Günü gelmemiş sipariş yok sayılamaz; geçersiz kimlik reddedilir.
+    await db.query('UPDATE purchase_orders SET expected_date = $2::date WHERE id = $1', [id, istDay(-1)]);
+    const f = await list({ withoutOrders: id });
+    expect(f.overdue).toEqual([]);
+    expect(f.items.find((i: Row) => i.product.id === sut)).toBeUndefined();
+    await api().get('/purchasing/suggestions').query({ warehouseId: depot, withoutOrders: 'x' }).expect(400);
+  });
+
+  it('aynı ürünü iki geciken sipariş getirecekse birbirini söyler; biri sayılmayınca ürün listede değilse öyle yazılır', async () => {
+    const list = async (extra: object = {}): Promise<Row> => (await api().get('/purchasing/suggestions').query({ warehouseId: depot, coverDays: 7, ...extra }).expect(200)).body;
+    const seker = await make('/stock/products', { businessId: A.businessId, categoryId: category, name: 'Şeker', unitId: kg });
+    await buy(depot, seker, 1, 40);
+    await sold(seker, 2);
+    const [a, b] = [await order(hizli, seker, 60), await order(gec, seker, 60)];
+    await db.query('UPDATE purchase_orders SET order_date = $2::date, expected_date = $3::date WHERE id = ANY($1)', [[a.id, b.id], istDay(9), istDay(5)]);
+    // Aynı ürünün ikinci satırı tek bekleyen sayılır.
+    await db.query('INSERT INTO purchase_order_lines SELECT (jsonb_populate_record(l, jsonb_build_object(\'id\', gen_random_uuid(), \'quantity\', 5))).* FROM purchase_order_lines l WHERE order_id = $1', [a.id]);
+    const of = (r: Row, id: string) => r.overdue.find((o: Row) => o.id === id)?.items.filter((i: Row) => i.product.id === seker);
+    const r = await list();
+    expect(of(r, a.id)).toEqual([expect.objectContaining({ quantity: 65, alsoLate: [b.no], listed: false })]);
+    expect(of(r, b.id)).toEqual([expect.objectContaining({ quantity: 60, alsoLate: [a.no], needed: of(r, a.id)[0].needed })]);
+    expect(of(await list({ withoutOrders: a.id }), a.id)[0]).toMatchObject({ listed: false });
+    expect(of(await list({ withoutOrders: `${a.id},${b.id}` }), a.id)[0]).toMatchObject({ listed: true });
+    // Biri gelmeyecek sayılınca öteki onu bir daha saymaz: kalan 3, ihtiyacın bir kısmını kapatır.
+    await db.query('UPDATE purchase_order_lines SET quantity = 3 WHERE order_id = $1', [b.id]);
+    const half = await list({ withoutOrders: a.id });
+    const listed = half.items.find((i: Row) => i.product.id === seker).quantity;
+    expect(of(half, b.id)).toEqual([expect.objectContaining({ alsoLate: [], suggested: listed })]);
+    expect(of(half, b.id)[0].needed).toBeGreaterThan(listed);
+    await db.query('UPDATE purchase_order_lines SET quantity = 60 WHERE order_id = $1', [b.id]);
+    // Günü yazılmamış, taslakta beklemiş sipariş onaylandığı günden sayılır.
+    await db.query('UPDATE purchase_orders SET order_date = $2::date, expected_date = NULL WHERE id = ANY($1)', [[a.id, b.id], istDay(40)]);
+    expect(of(await list(), a.id)).toBeUndefined();
+    await db.query("UPDATE purchase_orders SET approved_at = now() - interval '30 days' WHERE id = ANY($1)", [[a.id, b.id]]);
+    expect((await list()).overdue.find((o: Row) => o.id === a.id)).toMatchObject({ expectedDate: null, orderDate: istDay(30) });
+  });
 });

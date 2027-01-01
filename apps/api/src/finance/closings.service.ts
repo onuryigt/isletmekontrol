@@ -764,7 +764,7 @@ export class ClosingsService {
     closingId: string,
     figures: Omit<Parameters<typeof closingSummaryMail>[0], 'name' | 'branchName' | 'businessName' | 'dateLabel' | 'link'>,
   ) {
-    const memberIds = (await memberAccesses(tx, accountId, true)).filter((a) => a.coversBranch('FINANCE_VIEW', branch)).map((a) => a.membershipId);
+    const memberIds = (await memberAccesses(tx, accountId)).filter((a) => a.coversBranch('FINANCE_VIEW', branch)).map((a) => a.membershipId);
     const members = memberIds.length
       ? await tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE' }, select: { userId: true, user: { select: { email: true, fullName: true, emailVerifiedAt: true } } } })
       : [];

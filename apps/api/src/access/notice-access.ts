@@ -13,6 +13,6 @@ export function acceptsNotice(access: Access, accountId: string, branch: BranchR
 export async function noticeRecipients(tx: Tx, accountId: string, branch: BranchRef, permission: Notice) {
   const { active } = await loadModuleState(tx, accountId);
   if (!active.includes(permission === 'STOCK_CRITICAL_NOTIFY' ? 'STOCK' : 'POS')) return [];
-  const members = await memberAccesses(tx, accountId, true);
+  const members = await memberAccesses(tx, accountId);
   return members.filter((a) => acceptsNotice(a, accountId, branch, permission)).map((a) => a.membershipId);
 }

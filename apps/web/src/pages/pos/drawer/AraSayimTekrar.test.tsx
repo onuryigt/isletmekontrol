@@ -54,6 +54,7 @@ it('süre bir kez kaydedildikten sonra başka yöneticinin yazdığı yeni süre
     [`PUT ${url}/rules`]: ({ body }: FakeRequest) => { drawer = { ...drawer, ...body }; return drawer; },
   } });
   const puts = () => api.calls.filter(c => c.method === 'PUT');
+  fireEvent.click(await screen.findByText('Uyarı sınırları'));
   fireEvent.change(await screen.findByLabelText('Açık kasa uyarısı (saat)'), { target: { value: '5' } });
   fireEvent.click(screen.getByText('Kuralları kaydet'));
   await screen.findByText('Kaydedildi.');

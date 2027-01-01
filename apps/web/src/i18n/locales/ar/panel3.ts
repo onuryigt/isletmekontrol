@@ -1089,7 +1089,6 @@ const dict: Dictionary = {
   'KDV dökümü, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.': 'يظهر تفصيل ضريبة القيمة المضافة عندما يرسل الصندوق أو الملف سطور المنتجات.',
   'KDV hariç': 'بدون ضريبة القيمة المضافة',
   'KDV oranı': 'نسبة ضريبة القيمة المضافة',
-  'KDV, satır tutarından oranla hesaplanır; resmi beyan için muhasebe kayıtlarınızı esas alın.': 'تُحسب ضريبة القيمة المضافة بالنسبة من مبلغ السطر؛ اعتمد على سجلاتك المحاسبية في الإقرار الرسمي.',
   'Kendi saati yazılmayan günler bunu kullanır. Boşsa saat yok.': 'تستخدمه الأيام التي لم يُكتب لها وقت خاص. إذا كان فارغًا فلا وقت.',
   'Kısa sınav': 'اختبار قصير',
   'Kim': 'من',

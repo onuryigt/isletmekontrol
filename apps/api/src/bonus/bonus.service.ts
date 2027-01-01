@@ -330,7 +330,7 @@ export class BonusService {
         });
         const reached = (m.rewardsEarned ?? []).filter((r) => r.points > (m.value ?? 0) - approvals * p.pointsPerTask && !m.payouts.some((x) => x.rewardPoints === r.points));
         if (!reached.length) continue;
-        managers ??= await memberAccesses(tx, access.accountId, true);
+        managers ??= await memberAccesses(tx, access.accountId);
         await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'TASK_LATE_REWARD',
           title: (l) => t(l, 'Geç onaylanan görev ödül kazandırdı: {kisi}', { kisi: person.name }),

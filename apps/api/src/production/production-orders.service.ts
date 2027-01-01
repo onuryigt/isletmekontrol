@@ -626,7 +626,7 @@ export class ProductionOrdersService {
   private async post(tx: Tx, access: Access, wo: WorkOrderRow, branch: StockBranch, name: string, qty: Dec, dayRaw: string | undefined, force: boolean | undefined, note: string | null | undefined) {
     if (force && !access.coversBranch('STOCK_ADJUST', branch)) throw new ForbiddenException('Malzeme yetmeden kaydetmek için stok düzeltme yetkisi gerekir.');
     if (branch.archived) throw new BadRequestException('Arşivlenmiş şubeye üretim kaydedilemez.');
-    const day = documentDay(dayRaw, branch.tz);
+    const day = documentDay(dayRaw, branch);
     const snapshot = readSnapshot(wo.recipeSnapshot);
     const req = requirementOf(snapshot, qty);
     // Kartlar kilitliyken okunur: maliyet ve partiler kayıt bitene kadar değişmez.
@@ -774,7 +774,7 @@ export class ProductionOrdersService {
       const { warehouse: source } = await coveredWarehouse(tx, access, wo.sourceWarehouseId, ['PRODUCTION_APPROVE']);
       const { warehouse: output } = await coveredWarehouse(tx, access, wo.outputWarehouseId, ['PRODUCTION_APPROVE']);
       refuseArchivedWarehouse([source, output]);
-      const day = documentDay(undefined, branch.tz);
+      const day = documentDay(undefined, branch);
       const sums = await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId'], where: { sourceType: PRODUCTION_SOURCE, sourceId: id }, _sum: { quantity: true } });
       await lockProducts(tx, new Set(sums.map((s) => s.productId)));
       await refuseUsedLots(tx, id, [wo.productId]);

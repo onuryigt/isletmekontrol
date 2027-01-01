@@ -19,7 +19,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { PosEventsService } from '../pos/events.service';
 import { Dec, MOVEMENT_TYPES, MovementType, num, valueOf, ZERO } from './stock';
-import { actorName, coveredBranch, ensureWasteReasons, iso, requireAny, stockReportDay, STOCK_READERS, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, dbDay, ensureWasteReasons, iso, requireAny, stockBranch, stockReportDay, STOCK_READERS, visibleBranches, workDay } from './stock-common';
 import { StockLedger } from './stock-ledger';
 import { lockProducts, lockRows } from './stock-locks';
 import { lotBlockMarks, syncLotBlocks } from './stock-lot-blocks';
@@ -748,11 +748,13 @@ export class StockLotsService {
       }
       let disposed: Dec = ZERO;
       if (dto.disposition !== 'RELEASED') {
-        const day = new Date(`${stockReportDay(await visibleBranches(tx, access, STOCK_READERS, { includeArchived: true }))}T00:00:00Z`);
+        const branches = await visibleBranches(tx, access, STOCK_READERS, { includeArchived: true });
         const noteOf = (key: 'WASTED' | 'RETURNED') => `Geri çağırma (${r.lotNo}): ${dto.note?.trim() || RECALL_DISPOSITIONS[key]}`.slice(0, 300);
         const reasonsByBusiness = new Map<string, string>();
         for (const l of lots) {
           const { wasted, returned } = plan.get(l.id)!;
+          // Zayi, partinin bulunduğu şubenin süren iş gününe yazılır.
+          const day = dbDay(workDay(branches.find((b) => b.id === l.branchId) ?? (await stockBranch(tx, l.branchId))));
           if (wasted.gt(0)) {
             const note = noteOf('WASTED');
             if (!reasonsByBusiness.has(l.businessId)) {
@@ -1192,7 +1194,7 @@ export class StockLotsService {
         const name = await actorName(tx, access);
         const diff = c.countedQuantity.sub(lot.remaining);
         if (!diff.isZero()) {
-          const day = new Date(`${stockReportDay([branch])}T00:00:00Z`);
+          const day = dbDay(workDay(branch));
           await this.ledger.post(
             tx,
             { accountId: access.accountId, userId: access.userId, name },

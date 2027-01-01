@@ -224,7 +224,7 @@ describe('Kasa ekranı', () => {
   it('satışsız açılışın zamanını şube saatinde gösterir', () => {
     render(<Timeline tz={timezone} rows={[{ id: '1', actor: 'Görevli', amount: 0, createdAt: from, kind: 'NO_SALE' }]}/>);
     expect(screen.getByText('Satışsız açılış')).toBeVisible();
-    expect(screen.getByText('2026-01-02 05:00')).toBeVisible();
+    expect(screen.getByText('2 Oca 2026 05:00')).toBeVisible();
   });
   it('ana sayfa boş durumu, üç kanalı ve reçetesiz satışı gösterir', () => {
     const channels = ['Satış ekranı','Kasa','Pazar yeri'].map((name,i) => ({ name, percent: [50,30,20][i], total: 0, quantity: 1 }));
@@ -450,7 +450,7 @@ describe('kasada kayıtlı para birimi', () => {
     renderApp('/panel', { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /pos-admin/drawers': [
       pulse(euro, { branchId: 'b1', name: 'Mitte' }), pulse(lira, { branchId: 'b2', name: 'Moda' }), mixedPulse({ branchId: 'b3', name: 'Karma' }), pulse({}, { branchId: 'b4', name: 'Eski' }),
     ] } });
-    const card = async (name: string) => (await screen.findByText(`${name} · 2026-01-02`, undefined, { timeout: 15_000 })).closest<HTMLElement>('.MuiCard-root')!;
+    const card = async (name: string) => (await screen.findByRole('heading', { name: `${name} · 2 Oca 2026` }, { timeout: 15_000 })).closest<HTMLElement>('.MuiCard-root')!;
     const [mitte, moda, karma, eski] = [await card('Mitte'), await card('Moda'), await card('Karma'), await card('Eski')];
     expect(mitte).toHaveTextContent('Masa · %75 · €900,00');
     expect(mitte).not.toHaveTextContent('₺');

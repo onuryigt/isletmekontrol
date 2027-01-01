@@ -7,7 +7,8 @@ import type { Tx } from '../db/prisma.service';
 import { loginTypeOf } from '../members/login-type';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
 
-export async function memberAccesses(tx: Tx, accountId: string, withOverrides = false): Promise<Access[]> {
+/** Aktif üyelerin yetkisi; kişiye özel verilen ve kaldırılan izin her zaman sayılır. */
+export async function memberAccesses(tx: Tx, accountId: string): Promise<Access[]> {
   const rows = await tx.membership.findMany({
     where: { accountId, status: 'ACTIVE' },
     include: {
@@ -16,10 +17,10 @@ export async function memberAccesses(tx: Tx, accountId: string, withOverrides = 
       user: { select: { tillAccountId: true } },
     },
   });
-  const overrides = withOverrides ? await tx.memberPermissionOverride.findMany({
+  const overrides = await tx.memberPermissionOverride.findMany({
     where: { accountId, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     select: { membershipId: true, permission: true, effect: true, scope: true },
-  }) : [];
+  });
   const byMember = new Map<string, typeof overrides>();
   for (const o of overrides) {
     const current = byMember.get(o.membershipId);
@@ -53,13 +54,13 @@ export async function membersCoveringPerson(
 ): Promise<string[]> {
   const units = await tx.membershipUnit.findMany({ where: { membershipId }, select: { businessId: true, branchId: true } });
   const wp = expandUnits(units, branches ?? (await activeBranches(tx)));
-  const all = await memberAccesses(tx, accountId, true);
+  const all = await memberAccesses(tx, accountId);
   return all.filter((a) => coversPerson(a, permission, wp)).map((a) => a.membershipId);
 }
 
 /** Bu şubeyi verilen izinle kapsayan üyelikler; kişiye özel verilen ve kaldırılan izin de sayılır. */
 export async function membersCoveringBranch(tx: Tx, accountId: string, permission: string, branch: BranchRef): Promise<string[]> {
-  const all = await memberAccesses(tx, accountId, true);
+  const all = await memberAccesses(tx, accountId);
   return all.filter((a) => a.coversBranch(permission, branch)).map((a) => a.membershipId);
 }
 

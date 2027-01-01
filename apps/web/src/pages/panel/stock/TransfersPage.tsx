@@ -91,6 +91,8 @@ import {
   WarehouseSelect,
   BOLD_MARK,
   withBold,
+  warehouseDay,
+  listDay,
 } from './common';
 import { ReceiptSummary, ReceiveDialog, ReceivedNote, TransferDifferencesView } from './TransferShipping';
 import { percentText, PriceOrigin, PriceRulesDialog, suggestionNote, useSuggestedPrices } from './TransferPrices';
@@ -139,7 +141,9 @@ function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: {
     ?? (draft && warehouses.find((w) => !w.archived && w.id === draft.warehouseId)?.id)
     ?? initialWarehouse(scope, draft ? '' : (selectedWarehouse ?? '')));
   const [chosenTarget, setTargetId] = useState<string | null>(editing?.targetWarehouseId ?? (draft ? null : ''));
-  const [transferDate, setTransferDate] = useState(editing?.transferDate ?? todayKey());
+  // Gün seçilmediyse deponun şubesinde süren iş günüdür.
+  const [pickedTransferDate, setTransferDate] = useState<string | null>(editing?.transferDate ?? null);
+  const transferDate = pickedTransferDate ?? warehouseDay(scope, sourceId);
   const [note, setNote] = useState(editing?.note ?? '');
   const [vat, setVat] = useState(String(editing?.vatRate ?? 10));
   const [receiveNow, setReceiveNow] = useState<boolean | null>(null);
@@ -646,7 +650,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
 
 export function StockTransfersPage() {
   const scope = useStockScope();
-  const { range, setRange, error: rangeError, today } = useUrlRange('last30');
+  const { range, setRange, error: rangeError, today } = useUrlRange('last30', listDay(scope));
   const [warehouseId, setWarehouseId] = useUrlParam('depo');
   const [direction, setDirection] = useUrlParam('yon');
   const [status, setStatus] = useUrlParam('durum');

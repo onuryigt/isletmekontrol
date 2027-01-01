@@ -1,4 +1,4 @@
-import { arrivalOf, habitOf, runsOutOn } from './delivery-risk';
+import { arrivalOf, habitOf, overdueDays, runsOutOn } from './delivery-risk';
 
 const o = (orderDate: string, expectedDate: string | null, receivedDate: string) => ({ orderDate, expectedDate, receivedDate });
 
@@ -27,5 +27,23 @@ describe('teslimden önce biten ürün', () => {
     expect(out(10, [{ day: '2027-03-04', quantity: 60 }])).toBe('2027-03-03');
     expect(out(-3)).toBe('2027-03-01');
     expect(runsOutOn('2027-03-01', '2027-03-05', 0, 0, [])).toBeNull();
+  });
+});
+
+describe('gecikmiş sipariş', () => {
+  const habit = (leadDays: number | null) => ({ timed: 3, late: 0, delayDays: 0, leadDays });
+
+  it('günü geçince gecikmiştir; o gün ve öncesi değildir', () => {
+    expect(overdueDays({ orderDate: '2026-12-01', expectedDate: '2026-12-08' }, null, '2026-12-10')).toBe(2);
+    expect(overdueDays({ orderDate: '2026-12-01', expectedDate: '2026-12-10' }, null, '2026-12-10')).toBeNull();
+  });
+
+  it('günü yazılmamışsa tedarikçinin süresi, bilinmiyorsa bir hafta beklenir', () => {
+    const o = { orderDate: '2026-12-01', expectedDate: null };
+    expect(overdueDays(o, null, '2026-12-08')).toBeNull();
+    expect(overdueDays(o, null, '2026-12-09')).toBe(1);
+    expect(overdueDays(o, habit(3), '2026-12-06')).toBe(2);
+    // Aynı gün getiren tedarikçinin siparişi verildiği gün gecikmiş sayılmaz.
+    expect(overdueDays(o, habit(0), '2026-12-01')).toBeNull();
   });
 });

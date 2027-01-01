@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { KioskService } from './kiosk.service';
+import { AttendanceGapsService } from './attendance-gaps.service';
 import { AttendanceService } from './attendance.service';
 import { AvailabilityService } from './availability.service';
 import { BreaksService } from './breaks.service';
@@ -370,6 +371,7 @@ export class AttendanceController {
   constructor(
     private readonly service: AttendanceService,
     private readonly breaks: BreaksService,
+    private readonly gapsService: AttendanceGapsService,
   ) {}
 
   @RequirePermission('ATTENDANCE_SELF')
@@ -427,6 +429,13 @@ export class AttendanceController {
   @Get('missed')
   missed(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
     return this.service.missed(access, q);
+  }
+
+  /** Unutulan çıkışlar ve kasada çalıştığı görülen kayıtsız vardiyalar, saat önerisiyle. */
+  @RequirePermission('ATTENDANCE_MANAGE')
+  @Get('gaps')
+  gaps(@CurrentAccess() access: Access, @Query() q: AttendanceQueryDto) {
+    return this.gapsService.list(access, q);
   }
 
   @RequirePermission('ATTENDANCE_VIEW')

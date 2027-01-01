@@ -1,6 +1,7 @@
 import { Box, Card, Chip, Typography } from '@mui/material';
 import { t } from '../../../i18n';
-import { localInput, type DayPart } from './types';
+import { fmtDate } from '../../../lib/format';
+import { localTime, type DayPart } from './types';
 
 /** Bir iş günü birden çok kasa oturumunu kapsar. Kapanışlar oturum başına tekrarlanmaz. */
 export function ReopenedDays({ days = [], timezone }: { days?: DayPart[]; timezone: string }) {
@@ -10,10 +11,10 @@ export function ReopenedDays({ days = [], timezone }: { days?: DayPart[]; timezo
     if (rows) rows.push(day);
     else groups.set(day.businessDate, [day]);
   }
-  const when = (iso: string) => localInput(iso, timezone).replace('T', ' ');
+  const when = (iso: string) => localTime(iso, timezone);
   return <>{Array.from(groups, ([date, rows]) => {
     if (!rows.some(row => row.reopenedAt)) return null;
-    const title = t('İş günü') + ' · ' + date;
+    const title = t('İş günü') + ' · ' + fmtDate(date);
     return <Card key={date} component="section" variant="outlined" aria-label={title} sx={{ p: 2, overflowWrap: 'anywhere' }}>
       <Typography variant="subtitle1" component="h3">{title}</Typography>
       <Box component="ol" sx={{ my: 0, paddingInlineStart: 3 }}>

@@ -45,7 +45,7 @@ import {
   UnitRow,
   unitView,
   visibleBranches,
-  warehousesOf,
+  warehousesOf, workDay,
 } from './stock-common';
 import { groupScope, loadGroups, rollUp } from './stock-category-tree';
 import { effectiveCritical, effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
@@ -362,7 +362,7 @@ export class StockLevelsService {
           productId: product.id,
           type: 'ADJUSTMENT',
           setTo: target,
-          businessDate: dbDay(todayIn(branch.tz)),
+          businessDate: dbDay(workDay(branch)),
           sourceType: 'ADJUSTMENT',
           reasonCode: dto.reasonCode,
           note: dto.note,
@@ -408,7 +408,7 @@ export class StockLevelsService {
         const levels = await tx.stockLevel.findMany({ where: { warehouseId: warehouse.id, productId: { in: productIds }, quantity: { not: 0 } }, select: { productId: true, quantity: true, product: { select: { lastCost: true } } }, orderBy: { productId: 'asc' } });
         if (!levels.length) throw new ConflictException('Bu depoda sıfırlanacak bakiye yok.');
         const batchId = randomUUID();
-        const today = dbDay(todayIn(branch.tz));
+        const today = dbDay(workDay(branch));
         const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
         const { movements } = await this.ledger.post(
           tx,
@@ -585,7 +585,7 @@ export class StockLevelsService {
         };
         if (!dto.dryRun && valid.length) {
           const batchId = randomUUID();
-          const today = dbDay(todayIn(branch.tz));
+          const today = dbDay(workDay(branch));
           const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
           await this.ledger.post(
             tx,

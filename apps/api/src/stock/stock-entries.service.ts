@@ -16,6 +16,7 @@ import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { lockRows } from './stock-locks';
 import { syncLotBlocks } from './stock-lot-blocks';
 import { autoLotNo, shelfLifeExpiry } from './stock-lots';
+import { type EntryRow, usualBySupplier, usualRanges } from './entry-usual';
 import { entryKey, findRepeat, refuseReused, rememberRequest } from './stock-repeat';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateEntryDto, EntryLineDto, EntryQueryDto } from './stock.dto';
@@ -76,6 +77,9 @@ function hiddenDeviation(deviations: ReturnType<typeof priceDeviations>, lines: 
 }
 
 const PAGE_SIZE = 100;
+/** Alışılmış mal için bakılan süre (gün) ve en çok satır. */
+const USUAL_WINDOW = 180;
+const USUAL_ROWS = 5_000;
 const EXPORT_LIMIT = 20_000;
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 
@@ -111,6 +115,25 @@ export class StockEntriesService {
     return blocks;
   }
 
+  /**
+   * Elle girişte alışılmış mal: bu depoya tedarikçi başına genelde alınanlar ve ürünlerin olağan miktar aralığı.
+   * Fiyat dönmez. Arşivdeki ürün önerilmez.
+   */
+  usual(access: Access, warehouseId: string) {
+    return this.db.run(access, async (tx) => {
+      const { warehouse } = await coveredWarehouse(tx, access, warehouseId, ['STOCK_ENTRY']);
+      const lines = await tx.stockEntryLine.findMany({
+        where: { entry: { warehouseId: warehouse.id, status: 'ACTIVE', entryDate: { gte: new Date(Date.now() - USUAL_WINDOW * 86_400_000) } }, product: { archivedAt: null } },
+        select: { productId: true, unitId: true, quantity: true, baseQuantity: true, unit: { select: { archivedAt: true } }, product: { select: { unitId: true } }, entry: { select: { entryDate: true, supplierName: true } } },
+        orderBy: [{ entry: { entryDate: 'desc' } }, { id: 'asc' }],
+        take: USUAL_ROWS,
+      });
+      // Arşivlenen birimle artık giriş yapılamaz: o satırlar stok birimiyle sayılır.
+      const rows = lines.map((l): EntryRow => ({ day: iso(l.entry.entryDate), supplier: l.entry.supplierName, productId: l.productId, ...(l.unit.archivedAt ? { unitId: l.product.unitId, quantity: Number(l.baseQuantity) } : { unitId: l.unitId, quantity: Number(l.quantity) }), base: Number(l.baseQuantity) }));
+      return { warehouseId: warehouse.id, suppliers: usualBySupplier(rows), ranges: usualRanges(rows) };
+    });
+  }
+
   create(access: Access, dto: CreateEntryDto) {
     const key = entryKey(dto);
     return refuseReused(this.db.run(access, async (tx) => {
@@ -121,7 +144,7 @@ export class StockEntriesService {
         if (saved) return { ...(await this.detailIn(tx, access, saved)), openOrderWarning: null, duplicate: true };
       }
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY'], { active: true });
-      const entryDate = documentDay(dto.entryDate, branch.tz);
+      const entryDate = documentDay(dto.entryDate, branch);
       const openOrderWarning = await openOrdersFor(tx, access, { businessId: warehouse.businessId, branchId: branch.id, productIds: dto.lines.map((l) => l.productId), supplierName: dto.supplierName });
       askOpenOrders(openOrderWarning, dto.confirmOpenOrder, 'Bu malın ya da tedarikçinin teslim bekleyen onaylı siparişi var. Malı siparişten teslim alın; ayrı bir mal ise bilerek devam edin.');
       const deviations = await this.checkPrices(tx, warehouse.businessId, dto, seesCost(access, [branch]));

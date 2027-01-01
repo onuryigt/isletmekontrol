@@ -283,6 +283,7 @@ export function StaffPanel({ q, canManage }: { q: ReturnType<typeof useBreakdown
 
 export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
   const d = q.isError ? undefined : q.data;
+  const unknown = d ? (d.taxTotals.unknownLines ?? d.taxTotals.unknownGross) : 0;
   return (
     <>
       <ErrorAlert error={q.error} />
@@ -292,7 +293,7 @@ export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('KDV dahil')} value={fmtMoney(d.taxTotals.gross, d.currency)} note={translate('ürün satırlarından')} />
+              <StatTile label={translate('KDV dahil')} value={fmtMoney(d.taxTotals.gross, d.currency)} note={d.tax.every((t) => t.rateBp !== null) ? translate('ürün satırlarından') : undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={translate('KDV hariç')} value={fmtMoney(d.taxTotals.base, d.currency)} note={d.taxTotals.unknownGross ? translate('oranı bilinenler') : undefined} />
@@ -304,9 +305,9 @@ export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
               <StatTile label={translate('İndirim')} value={fmtMoney(d.discount.total, d.currency)} note={d.discount.total ? translate('{receipts} fiş · indirimsiz tutarın {oran}', { receipts: d.discount.receipts, oran: fmtPct(d.discount.rate) }) : translate('indirim yok')} />
             </Grid>
           </Grid>
-          {d.taxTotals.unknownGross > 0 && (
+          {unknown > 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              {translate('{tutar} tutarındaki satırların KDV oranı gelmedi. Oranı kasa bağlantı merkezindeki KDV eşlemesinden tanımlayabilirsiniz.', { tutar: fmtMoney(d.taxTotals.unknownGross, d.currency) })}
+              {translate('{tutar} tutarındaki satırların KDV oranı gelmedi. Oranı kasa bağlantı merkezindeki KDV eşlemesinden tanımlayabilirsiniz.', { tutar: fmtMoney(unknown, d.currency) })}
             </Alert>
           )}
           <SimpleTable
@@ -319,7 +320,7 @@ export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
             ))}
           </SimpleTable>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {translate('KDV, satır tutarından oranla hesaplanır; resmi beyan için muhasebe kayıtlarınızı esas alın.')}
+            {translate('Kasa fişin KDV’sini gönderdiyse o tutar, göndermediyse ürün satırlarından oranla hesaplanan tutar yazar; gün defteriyle aynıdır. Resmi beyan için muhasebe kayıtlarınızı esas alın.')}
           </Typography>
         </>
       )}
