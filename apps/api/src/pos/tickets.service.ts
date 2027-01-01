@@ -105,6 +105,7 @@ import { ticketOccasion } from './ticket-occasion';
 import { usualOrder } from './usual-order';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
+import { isProductBarcode, noteUnknownBarcode } from './unknown-barcodes';
 import { prepareLanguage } from '../i18n/language';
 import { visibleClosed } from './closed-visibility';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, seesTicket, ticketOwner, visibleTickets } from './ticket-visibility';
@@ -1285,8 +1286,15 @@ export class PosTicketsService {
         const returned = await this.db.run({ accountId: ctx.accountId }, (tx) => closedReturn(tx, ctx, dto.clientOpId));
         if (returned) throw new ConflictException({ statusCode: 409, code: 'POS_PAYMENT_ABANDONED', returnedOnDevice: returned, message: tmsg('Bu kartın tutarı ödeme cihazından iade edilmiş. Yeniden iade etmeyin; ödeme alınacaksa kartı yeniden çekin.') });
       }
+      if (dto.type === 'ADD_ITEM' && dto.barcode && !dto.offline && e instanceof BadRequestException && (e.getResponse() as { code?: string }).code === 'POS_ITEM_NOT_FOUND') await this.noteBarcode(ctx, dto.barcode);
       throw e;
     }
+  }
+
+  /** Bulunamayan barkod panelde listelenir. Kayıt yazılamazsa kasa yine asıl iletiyi alır. */
+  private async noteBarcode(ctx: StaffCtx, barcode: string) {
+    if (!isProductBarcode(barcode)) return;
+    await this.db.run({ accountId: ctx.accountId }, (tx) => noteUnknownBarcode(tx, ctx.accountId, ctx.branchId, barcode)).catch((e: Error) => this.log.error(`Bulunamayan barkod kaydedilemedi: ${e.stack ?? e}`));
   }
 
   /**

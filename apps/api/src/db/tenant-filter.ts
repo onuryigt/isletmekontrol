@@ -451,6 +451,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosSetupBatch: 'accountId',
   PosQrMenuSlug: 'accountId',
   PosPhoneAttempt: 'accountId',
+  PosUnknownBarcode: 'accountId',
   PosServiceCall: 'accountId',
   PosCallerDevice: 'accountId',
   // POS-10a: çevrimdışı kuyruğun eşitleme raporları (docs/pos-cevrimdisi.md).

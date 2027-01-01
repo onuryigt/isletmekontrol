@@ -5,7 +5,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PosCatalogD1bService } from './catalog-d1b.service';
 import { PosItemImageInterceptor } from './catalog-tools.controller';
 import type { ImageUpload } from './catalog-tools.service';
-import { CopyCategoryDto, ItemSalesQueryDto, MenuSalesQueryDto, PriceBatchQueryDto } from './d1b.dto';
+import { CopyCategoryDto, HideBarcodeDto, ItemSalesQueryDto, MenuSalesQueryDto, PriceBatchQueryDto } from './d1b.dto';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -43,6 +43,20 @@ export class PosCatalogD1bController {
   @RequirePermission('POS_MANAGE')
   customSales(@CurrentAccess() access: Access, @Query() q: PriceBatchQueryDto) {
     return this.d1b.customSales(access, q.businessId);
+  }
+
+  /** Kasada okutulup hiçbir üründe bulunamayan barkodlar. */
+  @Get('menu/unknown-barcodes')
+  @RequirePermission('POS_MANAGE')
+  unknownBarcodes(@CurrentAccess() access: Access, @Query() q: PriceBatchQueryDto) {
+    return this.d1b.unknownBarcodes(access, q.businessId);
+  }
+
+  @Post('menu/unknown-barcodes/hide')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  hideBarcode(@CurrentAccess() access: Access, @Body() dto: HideBarcodeDto) {
+    return this.d1b.hideBarcode(access, dto.businessId, dto.barcode, dto.hidden ?? true);
   }
 
   @Post('menu/categories/:id/image')

@@ -64,6 +64,8 @@ import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
 import { BULK_MAX } from './catalog-bulk.dto';
 import { sellableTop, topSellers } from './top-sellers';
+import { frequentChoices } from './frequent-choices';
+import { frequentPrices } from './frequent-prices';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -222,6 +224,8 @@ export class PosCatalogService {
         /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
         bulkMax: BULK_MAX,
         customSales: true,
+        /** Varsa bulunamayan barkodların listesi vardır (docs/sozlesme/bulunamayan-barkod.md). */
+        unknownBarcodes: true,
         /** Şubeye özel KDV oranı yazılabilir. */
         branchTax: true,
         /** Yazıcı ve sorulan seçim grupları tek şubede topluca değişir (`branchPrinterIds`, `hideGroupIds`, `showGroupIds`). */
@@ -898,7 +902,7 @@ export class PosCatalogService {
         tx.posMenuItem.findMany({
           where: { businessId: ctx.businessId, archivedAt: null, active: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true, saleWindow: true, allergens: true, calories: true },
+          select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true, productKey: true, saleWindow: true, allergens: true, calories: true },
         }),
         tx.posMenuItemBarcode.findMany({ where: { businessId: ctx.businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
         activePaymentMethods(tx, ctx.accountId, ctx.businessId),
@@ -925,6 +929,9 @@ export class PosCatalogService {
       const barcodesOf = byItem(barcodes);
       const foreignOf = await branchForeign(tx, ctx.branchId);
       const written = (id: string, price: number) => { const foreign = foreignOf(id, price); return foreign ? { foreign } : {}; };
+      // Seçenekli üründe satışın birim fiyatı seçenek farkını da taşır; düğme olmaz.
+      const typed = await frequentPrices(tx, ctx, items.filter((i) => i.openPrice && !defs.items.get(i.id)?.groups.length).map((i) => i.productKey));
+      const chosen = await frequentChoices(tx, ctx, items.filter((i) => defs.items.get(i.id)?.kind !== 'SET' && i.saleUnit !== 'KG' && defs.items.get(i.id)?.groups.length).map((i) => i.id));
       const sellable = items
         .map((i) => ({ i, e: effectivePrice(i, defs.rows.get(i.id)?.prices[0]) }))
         .filter(({ e }) => e.available)
@@ -956,7 +963,8 @@ export class PosCatalogService {
           splitOptionsPerUnit: i.splitOptionsPerUnit,
           printAsSingleLine: i.printAsSingleLine,
           // POS-4: açık fiyatlı ürün (satışta fiyat sorulur).
-          ...(i.openPrice ? { openPrice: true } : {}),
+          ...(i.openPrice ? { openPrice: true, ...(typed.get(i.productKey) ? { frequentPrices: typed.get(i.productKey) } : {}) } : {}),
+          ...(chosen.has(i.id) ? { frequentChoices: chosen.get(i.id) } : {}),
           // Önceden ödenen paket: yalnız tam adetle ve üyeye satılır.
           ...(packageItems.has(i.id) ? { isPackage: true } : {}),
           // Satış saati: kasa bu saatlerin dışında ürünü kapalı gösterir.

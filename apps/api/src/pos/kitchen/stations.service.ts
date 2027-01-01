@@ -22,6 +22,7 @@ import { CreateStationDto, PutRoutesDto, SeedStationsDto, StationQueryDto, Updat
 import { STATION_PRESETS, suggestStation } from './kitchen-routing';
 import { tmsg } from '../../i18n/msg';
 import { escapeLike } from '../../db/tr-search';
+import { readableBranches } from '../readable-branches';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
@@ -47,12 +48,14 @@ export function stationView(s: StationRow, counts?: { routes: number; printers: 
   };
 }
 
+const DENIED = 'Bu işletmenin mutfak istasyonlarını yönetme yetkiniz yok.';
+
 @Injectable()
 export class PosStationsService {
   constructor(private readonly db: PrismaService) {}
 
   private assert(access: Access, businessId: string) {
-    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin mutfak istasyonlarını yönetme yetkiniz yok.');
+    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException(DENIED);
   }
 
   private async business(tx: Tx, access: Access, businessId: string) {
@@ -86,9 +89,13 @@ export class PosStationsService {
 
   list(access: Access, q: StationQueryDto) {
     return this.db.run(access, async (tx) => {
-      await this.business(tx, access, q.businessId);
+      const all = await tx.branch.findMany({ where: { businessId: q.businessId }, select: { id: true, businessId: true } });
+      const own = readableBranches(access, PERM, q.businessId, all, q.branchId, DENIED).map((b) => b.id);
+      const wide = access.coversBusiness(PERM, q.businessId);
+      if (wide) await this.business(tx, access, q.businessId);
       const rows = await tx.posStation.findMany({
-        where: { businessId: q.businessId, ...(q.archived ? {} : { archivedAt: null }), ...(q.branchId ? { OR: [{ branchId: null }, { branchId: q.branchId }] } : {}) },
+        // Şube müdürü ortak istasyonları ve kendi şubelerininkini görür.
+        where: { businessId: q.businessId, ...(q.archived ? {} : { archivedAt: null }), ...(q.branchId || !wide ? { OR: [{ branchId: null }, { branchId: q.branchId ?? { in: own } }] } : {}) },
         orderBy: [{ archivedAt: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
       });
       const ids = rows.map((r) => r.id);

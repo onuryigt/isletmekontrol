@@ -1107,6 +1107,24 @@ describe('satış ekranı (/satis)', () => {
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Latte' })).not.toBeInTheDocument());
     });
 
+    it('en çok seçilen hâl tek dokunuşla eklenir; artık satılmayan seçenekli hâl gösterilmez', async () => {
+      const combos = [[{ optionId: 'o-buyuk' }, { optionId: 'o-yulaf' }], [{ optionId: 'o-orta' }, { optionId: 'o-kalkti' }], [{ optionId: 'o-buyuk' }]];
+      const server = posServer({ ...basePkg, items: basePkg.items.map((i) => (i.id === ITEM_LATTE ? { ...i, frequentChoices: combos } : i)) });
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Latte,/ }));
+      const often = within(within(await screen.findByRole('dialog', { name: 'Latte' })).getByRole('group', { name: 'En çok seçilenler' }));
+      // Zorunlu sütü eksik ya da seçeneği kalkmış hâl düğme olmaz.
+      expect(often.getAllByRole('button').map((b) => b.textContent)).toEqual(['Büyük, Yulaf sütü₺117,00']);
+      const pick = often.getByRole('button');
+      // Ürüne çift dokunuşun ikincisi hemen eklemez.
+      fireEvent.click(pick);
+      expect(server.commands.filter((c) => c.body.type === 'ADD_ITEM')).toHaveLength(0);
+      await new Promise((r) => setTimeout(r, 550));
+      await userEvent.click(pick);
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_LATTE, options: [{ optionId: 'o-buyuk' }, { optionId: 'o-yulaf' }] }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Latte' })).not.toBeInTheDocument());
+    });
+
     it('varsayılanı olmayan boy grubunda boy seçilmeden ürün eklenmez', async () => {
       const boy = { ...G_BOY, options: G_BOY.options.map((o) => ({ ...o, isDefault: false })) };
       const server = posServer({ ...basePkg, items: basePkg.items.map((i) => (i.id === ITEM_LATTE ? { ...i, groupIds: ['g-boy'] } : i)), optionGroups: [boy] });
