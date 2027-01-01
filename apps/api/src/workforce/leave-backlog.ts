@@ -49,12 +49,13 @@ export function leaveLeft(b: LeaveBalance): { raw: number; free: number } | null
 
 /**
  * Kişi uygulamaya `addedOn` günü eklendi; ondan önce hakkı doğan izin yılında
- * ne izin ne düzeltme kaydı varsa kullanılıp kullanılmadığı bilinmez.
+ * ne kadar izin kullandığı, açılış bakiyesi ya da o döneme ait izin yazılmadıkça bilinmez.
+ * `recorded`: biri yazılmış. Uygulamaya eklendikten sonra alınan izin öncesini anlatmaz.
  */
-export function historyUnknown(b: LeaveBalance, addedOn: string, hasAdjustment: boolean): boolean {
-  if (hasAdjustment || !b.current) return false;
+export function historyUnknown(b: LeaveBalance, addedOn: string, recorded: boolean): boolean {
+  if (recorded || !b.current) return false;
   const before = addDays(addedOn, -GRACE_DAYS);
-  return b.years.some((y) => y.index <= b.current!.index && y.entitled > 0 && y.from < before && y.used === 0);
+  return b.years.some((y) => y.index <= b.current!.index && y.entitled > 0 && y.from < before);
 }
 
 export function backlogOf(b: LeaveBalance, today: string, maxCarryDays: number | null): Backlog | null {

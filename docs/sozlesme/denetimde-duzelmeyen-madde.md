@@ -8,7 +8,7 @@ Yanıt `{ days, items }` (`days`: geriye bakılan gün, 365); satırda:
 - `streak`, `since`: üst üste kaldığı denetim sayısı (en az 2) ve dizinin ilk denetim günü.
 - `last: { inspectionId, day, note }`: son denetim ve denetçinin notu.
 - `state`: `NONE` görevi yok; `OPEN` görev sürüyor; `CHECKING` görev son denetimden sonra bitti, sonuç sonraki denetimde belli olur; `RETURNED` görev bitti ama madde yine kaldı.
-- `failedFixes`: dizide bitirildiği hâlde sonraki denetimde maddeyi düzeltmemiş görev sayısı. Aynı görev iki denetime bağlıysa bir kez sayılır.
+- `failedFixes`: dizide bitirildiği hâlde sonraki denetimde maddeyi düzeltmemiş görev sayısı. Aynı görev iki denetime bağlıysa bir kez sayılır. Son denetimin kendi görevi sayılmaz: denetim yeniden açılıp bitirilse de o görev henüz sınanmamıştır.
 - `nextDay`: aynı formla o şubede planlanmış ilk denetim.
 
 Sıra: önce kritik madde, sonra işe yaramayan görevi çok olan, sonra en uzun süren.

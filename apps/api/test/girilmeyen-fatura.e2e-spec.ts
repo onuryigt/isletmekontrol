@@ -46,7 +46,7 @@ describe('girilmesi unutulan düzenli alış faturası', () => {
       items: [{
         partyId: elektrik, name: 'Ada Elektrik', phone: '0212 000 00 01', branchId: k.A.branchId, branchName: expect.any(String),
         everyDays: 30, monthly: false, lastDay: istDayAgo(40), expectedDay: istDayAgo(10), missed: 1, usualAmount: TOTAL, amount: TOTAL,
-        deliveries: 0, inbox: null, canCreate: true, canDecide: true,
+        deliveries: 0, inbox: null, expenseDay: null, canCreate: true, canDecide: true,
       }],
     });
 
@@ -70,7 +70,12 @@ describe('girilmesi unutulan düzenli alış faturası', () => {
       [k.A.businessId, istDayAgo(8), elektrik],
     );
     const [x] = (await liste()).items;
-    expect(x).toMatchObject({ deliveries: 2, inbox: { documentNo: 'GIB1', day: istDayAgo(8), amount: 120 } });
+    expect(x).toMatchObject({ deliveries: 2, inbox: { documentNo: 'GIB1', day: istDayAgo(8), amount: 120, currency: 'TRY', shared: false } });
+    // Aynı tedarikçi öteki şubeye de kesiyor: e-fatura onun olabilir.
+    await fatura(elektrik, 20, { branchId: k.sube2 });
+    expect((await liste()).items[0].inbox.shared).toBe(true);
+    await k.db.query(`UPDATE incoming_einvoices SET response_status='REJECTED' WHERE document_no='GIB1'`);
+    expect((await liste()).items[0].inbox).toBeNull();
   });
 
   it('sabit maliyeti tanımlı ya da gideri doğrudan yazılmış tedarikçi söylenmez', async () => {
@@ -84,6 +89,15 @@ describe('girilmesi unutulan düzenli alış faturası', () => {
     await k.api(k.A).post('/finance/recurring-costs').send({ branchId: k.A.branchId, categoryId, name: 'Kira', supplierId: kira, amount: TOTAL, schedule: 'MONTHLY', monthDays: [1], startDate: istDayAgo(0) }).expect(201);
     await k.api(k.A).post('/finance/expenses').send({ branchId: k.A.branchId, categoryId, supplierId: su, amount: TOTAL, businessDate: istDayAgo(6), paymentMethod: 'BANK_TRANSFER' }).expect(201);
     expect(await adlar()).toEqual(['Ada Elektrik']);
+
+    // İlk eksik dönem gider yazılmış, sonraki yok: yalnız bir dönem eksiktir.
+    const gaz = await tedarikci('Ece Gaz');
+    await aylik(gaz, {}, [160, 130, 100, 70]);
+    const satir = async () => (await liste()).items.find((i: { partyId: string }) => i.partyId === gaz);
+    expect(await satir()).toMatchObject({ missed: 2, amount: 2 * TOTAL, expectedDay: istDayAgo(40), expenseDay: null });
+    await k.api(k.A).post('/finance/expenses').send({ branchId: k.A.branchId, categoryId, supplierId: gaz, amount: TOTAL, businessDate: istDayAgo(41), paymentMethod: 'BANK_TRANSFER' }).expect(201);
+    expect(await satir()).toMatchObject({ missed: 1, amount: TOTAL, expectedDay: istDayAgo(11), expenseDay: istDayAgo(41) });
+    await k.api(k.A).post(`/finance/parties/${gaz}/archive`).expect(200);
   });
 
   it('bu dönem gelmeyecek ve artık beklenmiyor kararı; geri alınır, yeni fatura girilince düşer', async () => {

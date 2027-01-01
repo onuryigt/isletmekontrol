@@ -9,8 +9,8 @@ kendi şubeleri. Yanıt `{ items, total, stopped }`.
 Satır şube ve tedarikçi başınadır: `partyId`, `name`, `phone`, `branchId`, `branchName`, `everyDays`, `monthly`,
 `lastDay` (son fatura), `expectedDay` (ilk eksiğin beklendiği gün), `missed` (eksik dönem), `usualAmount` (bir dönemin
 ortanca tutarı), `amount` (`usualAmount × missed`), `deliveries` (son faturadan sonra faturasız stok girişi ya da
-irsaliye olan gün sayısı), `inbox` (aktarılmayı bekleyen e-fatura: `id`, `documentNo`, `day`, `amount`; yoksa ya da kişi
-gelen kutusunu göremiyorsa null), `canCreate`, `canDecide`. Sıra tutara göredir.
+irsaliye olan gün sayısı), `inbox` (aktarılmayı bekleyen en eski e-fatura: `id`, `documentNo`, `day`, `amount`, `currency`, `shared`; reddedilen gelmez; yoksa ya da kişi
+gelen kutusunu göremiyorsa null), `expenseDay` (son faturadan sonra gider yazılmış dönemin günü, yoksa null), `canCreate`, `canDecide`. Sıra tutara göredir.
 
 ## Düzen nasıl anlaşılır
 
@@ -19,8 +19,10 @@ gelen kutusunu göremiyorsa null), `canCreate`, `canDecide`. Sıra tutara göred
 - Ortanca aralık 6-100 gün olmalı ve aralıkların en az beşte dördü ortancaya yakın (yüzde 30 ya da 3 gün) olmalıdır.
 - Aralık düzensizse ama son en az 4 ayın hiçbiri boş geçmediyse `monthly: true`: bu ay, en geç başladığı günden sonra beklenir.
 - Aralığın dörtte biri kadar (en az 3, en çok 10 gün) beklenir, sonra söylenir. 3 dönemden uzun süredir yoksa iş bitmiş sayılır.
-- Arşivli tedarikçi, arşivli şube, süren sabit maliyeti tanımlı tedarikçi (kendi takvimi var) ve beklenen gün çevresinde
-  doğrudan gider yazılmış tedarikçi söylenmez.
+- Son faturadan sonra doğrudan gider yazılan dönem girilmiş sayılır; yalnız ondan sonraki dönemler eksiktir.
+- Arşivli tedarikçi, arşivli şube ve süren sabit maliyeti tanımlı tedarikçi (kendi takvimi var) söylenmez.
+- `inbox.shared`: tedarikçi işletmenin başka şubesine de fatura kesiyor. E-fatura hangi şubenin olduğunu söylemediği için
+  ekran elle girişi ve aramayı da açık bırakır.
 
 ## Karar
 

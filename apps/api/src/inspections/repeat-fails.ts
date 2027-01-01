@@ -36,11 +36,13 @@ export function repeatFail(answers: ScoredAnswer[]): RepeatFail | null {
   if (fails.length < MIN_STREAK) return null;
   const last = fails[fails.length - 1];
   // Bir görev birden çok maddeye ya da denetime bağlı olabilir: bir kez sayılır.
-  const tasks = [...new Map(fails.flatMap((a) => (a.task ? [[a.task.id, a.task] as const] : []))).values()];
-  const failedFixes = tasks.filter((t) => t.completedAt && t.completedAt < last.at).length;
+  const tasks = [...new Map([...fails].reverse().flatMap((a) => (a.task ? [[a.task.id, { ...a.task, from: a.inspectionId }] as const] : []))).values()];
+  // Son denetimin kendi görevi o denetimde sınanmış değildir: denetim yeniden açılıp bitirilince bitiş anı ileri kayar.
+  const tried = (t: (typeof tasks)[number]) => t.completedAt !== null && t.completedAt < last.at && t.from !== last.inspectionId;
+  const failedFixes = tasks.filter(tried).length;
   const state: RepeatState = tasks.some((t) => !t.completedAt)
     ? 'OPEN'
-    : tasks.some((t) => t.completedAt! >= last.at)
+    : tasks.some((t) => !tried(t))
       ? 'CHECKING'
       : failedFixes
         ? 'RETURNED'

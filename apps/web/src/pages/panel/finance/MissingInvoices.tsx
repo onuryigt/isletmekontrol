@@ -44,21 +44,22 @@ function Row({ m, branch, busy, onEnter, onDecide }: RowProps) {
         <Typography component="span" fontWeight={600} sx={NUM}>{t('yaklaşık {tutar}', { tutar: fmtMoney(m.amount) })}</Typography>
         {branch && <Typography component="span" variant="body2" color="text.secondary"><bdi>{m.branchName}</bdi></Typography>}
       </Stack>
-      <Typography variant="body2">{rhythm(m)}</Typography>
+      <Typography variant="body2">{rhythm(m)}{m.expenseDay && ` ${t('{gun} gününde gider olarak yazılmış, o dönem eksik sayılmadı.', { gun: fmtDate(m.expenseDay) })}`}</Typography>
       <Typography variant="body2" color="text.secondary">
         {m.missed > 1 ? t('{gun} gününden beri {n} fatura eksik.', { gun: fmtDate(m.expectedDay), n: m.missed }) : t('{gun} civarında bekleniyordu.', { gun: fmtDate(m.expectedDay) })}
         {m.deliveries > 0 && ` ${t('Son faturadan sonra {n} gün mal geldi.', { n: m.deliveries })}`}
       </Typography>
       {m.inbox && (
-        <Typography variant="body2">{t('{gun} tarihli, {tutar} tutarındaki e-faturası gelen kutusunda aktarılmayı bekliyor.', { gun: fmtDate(m.inbox.day), tutar: fmtMoney(m.inbox.amount) })}</Typography>
+        <Typography variant="body2">{t('{gun} tarihli, {tutar} tutarındaki e-faturası gelen kutusunda aktarılmayı bekliyor.', { gun: fmtDate(m.inbox.day), tutar: fmtMoney(m.inbox.amount, m.inbox.currency) })}{m.inbox.shared && ` ${t('Bu tedarikçi başka şubenize de fatura kesiyor; hangi şubenin olduğuna bakın.')}`}</Typography>
       )}
       <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ ml: -1 }}>
-        {m.inbox ? (
+        {m.inbox && (
           <Button component={RouterLink} to={`${EBELGE_PATHS.incoming}?belge=${m.inbox.id}`} sx={touch} aria-label={t('{ad}: bekleyen e-faturayı aç', { ad: m.name })}>{t('E-faturayı aç')}</Button>
-        ) : (
-          m.canCreate && <Button onClick={() => onEnter(m)} sx={touch} aria-label={t('{ad}: faturasını gir', { ad: m.name })}>{t('Faturayı gir')}</Button>
         )}
-        {!m.inbox && m.phone && (
+        {(!m.inbox || m.inbox.shared) && m.canCreate && (
+          <Button onClick={() => onEnter(m)} sx={touch} aria-label={t('{ad}: faturasını gir', { ad: m.name })}>{t('Faturayı gir')}</Button>
+        )}
+        {(!m.inbox || m.inbox.shared) && m.phone && (
           <Button href={`tel:${m.phone.replace(/[^\d+]/g, '')}`} sx={touch} aria-label={t('{kisi} kişisini ara', { kisi: m.name })}>{t('Telefonla ara')}</Button>
         )}
         {m.canDecide && (

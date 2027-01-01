@@ -6,7 +6,7 @@ let n = 0;
 /** `back` gün önce kesilmiş fatura; `after` gün sonra ödendi (boşsa açık). */
 const inv = (back: number, after: number | null, over: Partial<SaleInvoice> = {}): SaleInvoice => {
   const day = plusDays(TODAY, -back);
-  return { id: `f${++n}`, documentNo: `F-${n}`, day, dueDate: null, total: 1000, payments: after === null ? [] : [{ day: plusDays(day, after), amount: 1000 }], excused: false, ...over };
+  return { id: `f${++n}`, documentNo: `F-${n}`, day, dueDate: null, total: 1000, payments: after === null ? [] : [{ day: plusDays(day, after), amount: 1000 }], excused: null, ...over };
 };
 const habit = () => [inv(200, 9), inv(170, 10), inv(140, 11), inv(110, 10)];
 
@@ -56,6 +56,34 @@ describe('bu kez geç kalan müşteri', () => {
   });
 
   it('ödeme planındaki ya da itirazlı fatura söylenmez', () => {
-    expect(latePayer([...habit(), inv(60, null, { excused: true })], 1000, TODAY)).toBeNull();
+    expect(latePayer([...habit(), inv(60, null, { excused: 'PLAN' })], 1000, TODAY)).toBeNull();
+  });
+
+  it('haftalık faturaları ertesi ayın 5’inde topluca ödeyen firma, yıl boyunca hiçbir gün geç sayılmaz; ödemezse söylenir', () => {
+    const weekly = Array.from({ length: 78 }, (_, i) => plusDays('2025-06-02', i * 7));
+    const payday = (day: string) => `${day.slice(5, 7) === '12' ? Number(day.slice(0, 4)) + 1 : day.slice(0, 4)}-${String((Number(day.slice(5, 7)) % 12) + 1).padStart(2, '0')}-05`;
+    const on = (today: string, lastPaid = '9999') => {
+      const list = weekly.filter((d) => d <= today).map((day, i): SaleInvoice => ({ id: `h${i}`, documentNo: `H-${String(i).padStart(3, '0')}`, day, dueDate: null, total: 1000, excused: null, payments: payday(day) <= today && payday(day) <= lastPaid ? [{ day: payday(day), amount: 1000 }] : [] }));
+      return latePayer(list, list.filter((x) => !x.payments.length).length * 1000, today);
+    };
+    const wrong = Array.from({ length: 365 }, (_, i) => plusDays('2025-11-01', i)).filter((d) => on(d));
+    expect(wrong).toEqual([]);
+    const r = on('2026-11-16', '2026-10-31')!;
+    expect(r.oldest.day).toBe('2026-10-05');
+    expect(r.usualDays).toBeGreaterThanOrEqual(30);
+  });
+
+  it('hepsi bir iki günde ödenmişse alışkanlık bilinmez', () => {
+    expect(latePayer([inv(200, 50), inv(190, 40), inv(180, 30), inv(170, 20), inv(90, null)], 1000, TODAY)).toBeNull();
+  });
+
+  it('fatura seçilmeden yapılan ödeme planının kalanı en eski faturadan düşülür', () => {
+    const open = [inv(60, null), inv(40, null)];
+    expect(latePayer([...habit(), ...open], 2000, TODAY, 2000)).toBeNull();
+    expect(latePayer([...habit(), ...open], 2000, TODAY, 1000)).toMatchObject({ count: 1, amount: 1000, oldest: { daysOpen: 40 } });
+  });
+
+  it('eşlenmemiş tahsilat itirazdaki faturadan önce ötekini kapatır', () => {
+    expect(latePayer([...habit(), inv(60, null, { excused: 'DISPUTE' }), inv(40, null)], 1000, TODAY)).toBeNull();
   });
 });

@@ -816,7 +816,10 @@ export interface MissingInvoice {
   amount: number;
   /** Son faturadan sonra mal gelen gün sayısı. */
   deliveries: number;
-  inbox: { id: string; documentNo: string; day: string; amount: number } | null;
+  /** `shared`: tedarikçi başka şubeye de kesiyor, e-fatura o şubenin olabilir. */
+  inbox: { id: string; documentNo: string; day: string; amount: number; currency?: string; shared?: boolean } | null;
+  /** Son faturadan sonra doğrudan gider yazılan dönem. */
+  expenseDay?: string | null;
   canCreate: boolean;
   canDecide: boolean;
 }

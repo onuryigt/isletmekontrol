@@ -6,7 +6,7 @@ Sınır kişiye aittir, işyerine değil (İş Kanunu 41 ve fazla çalışma yö
 
 ## Ne sayılır
 
-Haftada 45 saati ya da günde 11 saati aşan net süre. Puantaj ayarındaki sınırlar kullanılmaz: 40 saat seçen işletmede 40 ile 45 arası bu sınıra girmez. Ücretsiz mola düşülür. Hafta tatili ve resmi tatil çalışması girmez. Süre, aşmanın olduğu günün yılına yazılır.
+Haftada 45 saati ya da günde 11 saati aşan net süre. Puantaj ayarındaki sınırlar kullanılmaz: 40 saat seçen işletmede 40 ile 45 arası bu sınıra girmez. Ücretsiz mola düşülür. Hafta tatili ve resmi tatil çalışması girmez. Hafta tatili günü çalışıp aynı hafta başka gün dinlenen kişinin tatili dinlendiği gün sayılır (izinli, resmi tatil olan ya da çıkışı eksik gün dinlenme değildir). Süre, aşmanın olduğu günün yılına yazılır.
 
 - Açık kayıt beklenir; çıkışı unutulan kayıt sıfırdır ve `missingClockOuts` içinde sayılır.
 - Giriş çıkışta görünmeyen onaylı fazla mesai (elle eklenen ya da çıkışı eksik kayda bağlı) aynı haftanın giriş çıkışıyla toplanmaz, **büyük olanı** sayılır. Aynı süre iki kez yazılmış olabilir.

@@ -35,7 +35,7 @@ describe('izne çıkması gerekenler', () => {
     const c = await card();
     const items = within(c).getAllByRole('listitem');
     expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent(/22 gün.*8 günü önceki yıllardan kalma\. Bugün ayrılsa kalan izni için yaklaşık .*22\.000.* ödenir/);
+    expect(items[0]).toHaveTextContent(/22 gün.*8 günü önceki yıllardan kalma\. Kalan izninin işverene maliyeti yaklaşık .*22\.000/);
     expect(items[0]).toHaveTextContent(/10 iş günü\. O günlerde şubede izinli yok\. Geçen yıl bu günler ortalamadan %18 sakindi/);
     expect(items[1]).toHaveTextContent(/9 günü yeni izin yılına geçmeyecek.*boş hafta kalmadı/);
     expect(items[2]).toHaveTextContent(/yeni hakkı doğuyor.*2 kişi daha izinli; 1 kişi aynı görevden.*%20 yoğundu/);

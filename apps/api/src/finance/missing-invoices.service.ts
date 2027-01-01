@@ -8,7 +8,7 @@ import { dayOf, plusDays } from './finance';
 import { actorName, businessToday, coveredBranch, dbDate, FinBranch, requireAny, visibleBranches } from './finance-common';
 import { LEDGER_READERS, PARTY_WRITERS } from './ledger-common';
 import { ExpectedInvoiceDto, SummaryQueryDto } from './ledger.dto';
-import { EnteredInvoice, graceOf, missingInvoice, MissingInvoice } from './missing-invoices';
+import { EnteredInvoice, missingInvoice, MissingInvoice } from './missing-invoices';
 
 /** Üç ayda bir gelen faturada da dört örnek görülsün. */
 const LOOKBACK_DAYS = 400;
@@ -20,6 +20,9 @@ interface Found extends MissingInvoice {
   name: string;
   phone: string | null;
   taxId: string | null;
+  /** Son faturadan sonra doğrudan gider yazılmış en yeni gün. */
+  expenseDay: string | null;
+  lastInvoice: string;
 }
 
 /** Girilmesi unutulan düzenli alış faturası: docs/sozlesme/girilmeyen-fatura.md. */
@@ -37,8 +40,9 @@ export class MissingInvoicesService {
       const inbox = await this.inbox(tx, access, found);
       const deliveries = await this.deliveries(tx, found);
       const items = found
-        .map(({ branch, taxId: _taxId, throughDay: _through, ...f }) => ({
+        .map(({ branch, taxId: _taxId, throughDay: _through, lastInvoice, ...f }) => ({
           ...f,
+          lastDay: lastInvoice,
           branchId: branch.id,
           branchName: branch.name,
           amount: f.usualAmount * f.missed,
@@ -121,14 +125,18 @@ export class MissingInvoicesService {
       tx.ledgerParty.findMany({ where: { id: { in: partyIds }, archivedAt: null }, select: { id: true, name: true, phone: true, taxId: true } }),
       tx.ledgerExpectedInvoice.findMany({ where: { branchId: { in: branchIds }, partyId: { in: partyIds } } }),
       tx.recurringCost.findMany({ where: { ...pairWhere, archivedAt: null, OR: [{ endDate: null }, { endDate: { gte: dbDate(dayOf(now)) } }] }, select: { branchId: true, supplierId: true } }),
-      tx.expense.groupBy({ by: ['branchId', 'supplierId'], where: { ...pairWhere, invoiceId: null, deletedAt: null, businessDate: { gte: since } }, _max: { businessDate: true } }),
+      tx.expense.groupBy({ by: ['branchId', 'supplierId', 'businessDate'], where: { ...pairWhere, invoiceId: null, deletedAt: null, businessDate: { gte: since } }, _sum: { amount: true } }),
     ]);
     const partyOf = new Map(parties.map((p) => [p.id, p]));
     const branchOf = new Map(branches.map((b) => [b.id, b]));
     const decided = new Map(decisions.map((d) => [keyOf(d), d]));
     // Sabit maliyetin kendi takvimi ve uyarısı var.
     const followed = new Set(recurring.map((r) => keyOf({ branchId: r.branchId, partyId: r.supplierId })));
-    const lastExpense = new Map(expenses.map((e) => [keyOf({ branchId: e.branchId, partyId: e.supplierId }), dayOf(e._max.businessDate!)]));
+    const spent = new Map<string, EnteredInvoice[]>();
+    for (const e of expenses) {
+      const key = keyOf({ branchId: e.branchId, partyId: e.supplierId });
+      spent.set(key, [...(spent.get(key) ?? []), { day: dayOf(e.businessDate), amount: e._sum.amount ?? 0 }]);
+    }
     for (const [key, list] of byPair) {
       const [branchId, id] = key.split('|');
       const party = partyOf.get(id);
@@ -140,35 +148,45 @@ export class MissingInvoicesService {
         out.stopped.push({ branch, partyId: id, name: party.name, lastDay: last, decidedByName: d.decidedByName, decidedAt: d.decidedAt.toISOString() });
         continue;
       }
-      const miss = missingInvoice(list, businessToday(branch, now), d?.skippedTo ? dayOf(d.skippedTo) : null);
+      // Fatura yerine doğrudan gider yazılan dönemin parası kayda girmiştir: o dönem eksik sayılmaz.
+      const today = businessToday(branch, now);
+      const direct = (spent.get(key) ?? []).filter((e) => e.day > last && e.day <= today);
+      const miss = missingInvoice([...list, ...direct], today, d?.skippedTo ? dayOf(d.skippedTo) : null);
       if (!miss) continue;
-      // Fatura yerine doğrudan gider yazılmışsa para kayda girmiştir.
-      if ((lastExpense.get(key) ?? '') >= plusDays(miss.throughDay, -graceOf(miss.everyDays))) continue;
-      out.found.push({ ...miss, branch, partyId: id, name: party.name, phone: party.phone, taxId: party.taxId });
+      out.found.push({ ...miss, expenseDay: miss.lastDay > last ? miss.lastDay : null, lastInvoice: last, branch, partyId: id, name: party.name, phone: party.phone, taxId: party.taxId });
     }
     return out;
   }
 
-  /** Son faturadan sonra kesilmiş, aktarılmayı bekleyen e-fatura: eksik olan belge zaten kutudadır. */
+  /**
+   * Son kayıttan sonra kesilmiş, aktarılmayı bekleyen en eski e-fatura: eksik olan belge zaten kutudadır.
+   * `shared`: tedarikçi işletmenin başka şubesine de kesiyor; e-fatura o şubenin olabilir.
+   */
   private async inbox(tx: Tx, access: Access, found: Found[]) {
-    const out = new Map<string, { id: string; documentNo: string; day: string; amount: number }>();
+    const out = new Map<string, { id: string; documentNo: string; day: string; amount: number; currency: string; shared: boolean }>();
     const mine = found.filter((f) => EINVOICE_READERS.some((p) => access.coversBranch(p, f.branch)));
     if (!mine.length) return out;
     const taxIds = mine.flatMap((f) => (f.taxId ? [f.taxId] : []));
+    const businessId = { in: [...new Set(mine.map((f) => f.branch.businessId))] };
+    const first = mine.reduce((a, f) => (f.lastDay < a ? f.lastDay : a), mine[0].lastDay);
+    const buyers = await tx.ledgerInvoice.groupBy({
+      by: ['partyId', 'branchId'],
+      where: { businessId, partyId: { in: mine.map((f) => f.partyId) }, kind: 'PURCHASE', isReturn: false, deletedAt: null, status: { in: ['DRAFT', 'PENDING', 'APPROVED'] }, documentDate: { gte: dbDate(plusDays(dayOf(this.now()), -LOOKBACK_DAYS)) } },
+    });
     const rows = await tx.incomingEInvoice.findMany({
-      where: { businessId: { in: [...new Set(mine.map((f) => f.branch.businessId))] }, status: 'NEW', OR: [{ partyId: { in: mine.map((f) => f.partyId) } }, { senderTaxId: { in: taxIds } }] },
-      orderBy: [{ issueDate: 'desc' }, { id: 'asc' }],
+      where: { businessId, status: 'NEW', responseStatus: { not: 'REJECTED' }, issueDate: { gt: dbDate(first) }, OR: [{ partyId: { in: mine.map((f) => f.partyId) } }, { senderTaxId: { in: taxIds } }] },
+      orderBy: [{ issueDate: 'asc' }, { id: 'asc' }],
       take: 500,
-      select: { id: true, businessId: true, partyId: true, senderTaxId: true, documentNo: true, issueDate: true, payableAmount: true },
+      select: { id: true, businessId: true, partyId: true, senderTaxId: true, documentNo: true, issueDate: true, payableAmount: true, currency: true },
     });
     for (const f of mine) {
       const r = rows.find((x) => x.businessId === f.branch.businessId && (x.partyId === f.partyId || (!!f.taxId && x.senderTaxId === f.taxId)) && dayOf(x.issueDate) > f.lastDay);
-      if (r) out.set(keyOf({ branchId: f.branch.id, partyId: f.partyId }), { id: r.id, documentNo: r.documentNo, day: dayOf(r.issueDate), amount: r.payableAmount });
+      if (r) out.set(keyOf({ branchId: f.branch.id, partyId: f.partyId }), { id: r.id, documentNo: r.documentNo, day: dayOf(r.issueDate), amount: r.payableAmount, currency: r.currency, shared: buyers.some((b) => b.partyId === f.partyId && b.branchId !== f.branch.id) });
     }
     return out;
   }
 
-  /** Son faturadan sonra mal geldi mi: faturaya bağlanmamış stok girişi ve irsaliye günleri. */
+  /** Son kayıttan sonra mal geldi mi: faturaya bağlanmamış stok girişi ve irsaliye günleri. */
   private async deliveries(tx: Tx, found: Found[]) {
     const days = new Map<string, Set<string>>();
     if (!found.length) return new Map<string, number>();

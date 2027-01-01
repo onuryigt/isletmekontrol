@@ -11,11 +11,11 @@ sonra hakkı yakında yenilenecek olan).
 | `kind` | `LOST`: devir sınırı yüzünden 180 gün içinde yanacak gün var. `OLD`: önceki izin yıllarından en az bir gün duruyor. `SOON`: 90 gün içinde yeni hak doğacak, en az 5 gün duruyor |
 | `left`, `old`, `lost` | Kalan gün, bunun önceki yıllardan kalan ve yanacak bölümü. Onaylı ve bekleyen izinler düşülmüştür |
 | `renewsOn` | Yeni hakkın doğduğu gün |
-| `cost` | Kişi bugün ayrılsa kalan izninin yaklaşık karşılığı (kuruş): aylık ücretin otuzda biri ya da saatlik ücret çarpı günlük çalışma. Kişiyi kapsayan `PAYROLL_VIEW` yoksa ya da ücret girilmemişse null |
+| `cost` | Kalan izninin işverene yaklaşık maliyeti (kuruş; ücret kaydı primler dahil tutulduğu için çıkışta ödenecek brüt tutar değildir): aylık ücretin otuzda biri ya da saatlik ücret çarpı günlük çalışma. Kişiyi kapsayan `PAYROLL_VIEW` yoksa ya da ücret girilmemişse null |
 | `window` | Önerilen tarih: `from`, `to`, `workDays`, `away` (o günlerde aynı şubede en çok kaç kişi izinli), `awaySameRole`, `sales` (geçen yılın aynı günlerinde ciro, dönem ortalamasının kaç katı; bilinmiyorsa null). Yer yoksa null |
 | `canAssign` | Bu kişiye izin atayabilir mi |
 | `debt` | Ücreti görülen herkesin kullanılmayan izni: `amount`, `people`, ücreti girilmemiş `noRate`. Kimsenin ücreti görülmüyorsa null |
-| `unknown` | Uygulamadan önce kullandığı izin bilinmeyenler (`membershipId`, `personName`): eklenmeden 30 günden önce hakkı doğmuş bir izin yılında ne izin ne düzeltme kaydı var. Birikimi hesaplanmaz, `rows` ve `debt` içine girmez |
+| `unknown` | Uygulamadan önce kullandığı izin bilinmeyenler (`membershipId`, `personName`): eklenmeden 30 günden önce hakkı doğmuş bir izin yılı var; ne düzeltme ne de eklenmeden önceki güne ait izin yazılmış. Eklendikten sonra alınan izin öncesini anlatmaz. Birikimi hesaplanmaz, `rows` ve `debt` içine girmez |
 
 Bilinmeyen kişi, açılış bakiyesi (`POST /leave-balances/:id/adjustments`, `kind: OPENING`) yazılınca hesaba girer. Hiç izin
 kullanmamışsa 0 yazılır; 0 yalnız açılışta geçer (göç `20270301288900`, eski sürümle uyumlu).

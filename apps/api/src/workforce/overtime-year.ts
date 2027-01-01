@@ -31,6 +31,8 @@ export interface YearInput {
   extra: ReadonlyMap<string, number>;
   restDay: number | null;
   weeklyOffMarks?: ReadonlySet<string>;
+  /** Onaylı izinli günler: izin hafta tatilinin yerine geçmez. */
+  leave?: ReadonlySet<string>;
   holidays: ReadonlyMap<string, string>;
 }
 
@@ -57,6 +59,23 @@ export function yearReadFrom(year: number, today: string): string {
   return today.startsWith(String(year)) && pace < start ? pace : start;
 }
 
+/**
+ * Hafta tatili günü çalışıp o hafta başka gün dinlenen kişinin tatili dinlendiği gündür: yedi günde bir dinlenmiştir,
+ * tatil günündeki çalışması haftanın 45 saatine girer. Çıkışı eksik kayıt da o gün çalışıldığını gösterir. Kafede pazar çalışıp çarşamba dinlenen böyledir.
+ */
+export function restMarks(p: Pick<YearInput, 'clocked' | 'extra' | 'restDay' | 'weeklyOffMarks' | 'leave' | 'holidays'>, from: string, to: string): Set<string> {
+  const marks = new Set(p.weeklyOffMarks);
+  if (p.restDay === null) return marks;
+  for (let monday = mondayOf(from); monday <= to; monday = plus(monday, 7)) {
+    const week = [0, 1, 2, 3, 4, 5, 6].map((i) => plus(monday, i));
+    const worked = (d: string) => p.clocked.has(d) || (p.extra.get(d) ?? 0) > 0;
+    if (week.some((d) => marks.has(d)) || !worked(week[p.restDay - 1])) continue;
+    const rested = week.find((d) => d >= from && d <= to && !worked(d) && !p.holidays.has(d) && !p.leave?.has(d));
+    if (rested) marks.add(rested);
+  }
+  return marks;
+}
+
 export function yearOvertime(p: YearInput): YearOvertime {
   const first = `${p.year}-01-01`;
   const last = `${p.year}-12-31`;
@@ -64,7 +83,7 @@ export function yearOvertime(p: YearInput): YearOvertime {
   const from = yearReadFrom(p.year, p.today);
   const to = current ? p.today : last;
   const { cells } = personTimesheet(
-    { restDay: p.restDay, netByDay: p.clocked, openDays: new Set(), leaveByDay: new Map(), absentDays: new Set(), weeklyOffMarks: p.weeklyOffMarks },
+    { restDay: p.restDay, netByDay: p.clocked, openDays: new Set(), leaveByDay: new Map(), absentDays: new Set(), weeklyOffMarks: restMarks(p, from, to) },
     from,
     to,
     LEGAL,

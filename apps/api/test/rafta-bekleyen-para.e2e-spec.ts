@@ -103,6 +103,53 @@ describe('rafta bekleyen para', () => {
     expect(sonra.moveTo).toBeNull();
   });
 
+  it('eksideki depo düşülür, yeni gelen mal beklemiş sayılmaz, hız malın durduğu günlere bölünür', async () => {
+    const mutfak = await make('/stock/warehouses', { branchId: k.A.branchId, name: 'Mutfak' });
+    const pirinc = await card('Pirinç');
+    await enter(depo, pirinc, 1200, 100);
+    expect(await of(pirinc)).toMatchObject({ quantity: 1200 });
+    await use(mutfak, pirinc, 1100, 10);
+    expect(await of(pirinc)).toBeUndefined();
+
+    // Geçen kıştan kalan yok; dün yeni geldi.
+    const salep = await card('Salep');
+    await enter(depo, salep, 20, 200);
+    await use(depo, salep, 20, 150);
+    await enter(depo, salep, 20, 1);
+    expect(await of(salep)).toBeUndefined();
+
+    // 20 gün önce yeniden geldi: günde 5 kg, 200 kg 40 gün yeter.
+    const bulgur = await card('Bulgur');
+    await enter(depo, bulgur, 5, 120);
+    await use(depo, bulgur, 5, 100);
+    await enter(depo, bulgur, 300, 19);
+    await use(depo, bulgur, 100, 5);
+    expect(await of(bulgur)).toBeUndefined();
+  });
+
+  it('tarihi geçmiş partisi olan mal öteki şubeye önerilmez; faturayla stoğa giren sipariş yolda sayılmaz', async () => {
+    const sut = await card('Süt tozu');
+    await enter(depo, sut, 180, 100);
+    await use(depo, sut, 60, 10);
+    await enter(uzak, sut, 61, 100);
+    await use(uzak, sut, 60, 10);
+    expect((await of(sut)).moveTo).toMatchObject({ quantity: 29 });
+    const lot = (day: string) => k.db.query(`INSERT INTO stock_lots (id, account_id, business_id, branch_id, warehouse_id, product_id, lot_no, expiry_date, received_quantity, remaining, source_type, updated_at) SELECT gen_random_uuid(), account_id, $3, branch_id, id, $2, 'P-' || $4, $4::date, 50, 50, 'STOCK_ENTRY', now() FROM stock_warehouses WHERE id = $1`, [depo, sut, k.A.businessId, day]);
+    await lot(istDay(-20));
+    // En yakın parti 20 gün sonra bitiyor: öteki şubenin 20 günde bitireceği kadar.
+    expect((await of(sut)).moveTo).toMatchObject({ quantity: 19 });
+    await lot(istDay(3));
+    expect(await of(sut)).toMatchObject({ moveTo: null, expired: 50 });
+
+    const o = (await a().post('/purchasing/orders').send({ warehouseId: depo, supplierId: party, expectedDate: istDay(-2), lines: [{ productId: sut, quantity: 25, unitId: kg, unitPrice: 1000 }] }).expect(201)).body;
+    await a().post(`/purchasing/orders/${o.id}/approve`).expect(201);
+    expect((await of(sut)).onOrder).toMatchObject({ quantity: 25 });
+    const inv = (await a().post('/finance/invoices').send({ branchId: k.A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: party, documentNo: 'SUT2027000000001', documentDate: istDay(0), stockWarehouseId: depo, lines: [{ productName: 'Süt tozu', quantity: 20, unit: 'Kg', unitPrice: 1000, vatRate: 1, stockProductId: sut, stockUnitId: kg }] }).expect(201)).body;
+    await a().put(`/purchasing/invoices/${inv.id}/links`).send({ links: [{ invoiceLineId: inv.lines[0].id, orderLineId: o.lines[0].id, quantity: 20 }] }).expect(200);
+    await a().post(`/finance/invoices/${inv.id}/approve`).send({ acknowledgePriceDeviation: true }).expect(200);
+    expect((await of(sut)).onOrder).toMatchObject({ quantity: 5 });
+  });
+
   it('satış günlerinin çoğu stoktan düşülmemiş şube listelenmez, adı yazılır', async () => {
     const source = (await k.db.query(`INSERT INTO sales_sources (id, account_id, business_id, kind, name, updated_at) SELECT gen_random_uuid(), account_id, id, 'FILE', 'Deneme', now() FROM businesses WHERE id = $1 RETURNING id, account_id`, [k.A.businessId])).rows[0];
     for (const back of [4, 3, 2]) {
