@@ -46,7 +46,7 @@ export function LookedNotSold({ rows, search }: { rows: NonNullable<QrReport['lo
   return <section className="card stack" aria-label={title}><h2>{title}</h2>
     <small>{translate('Garsona söylenenler dahil bütün satışla karşılaştırılır. Ölçü, menünüzün olağan satışıdır.')}</small>
     {rows.map(r => <div key={r.itemId} className="rule">
-      <Link className="link" to={'/panel/satis-ekrani/katalog/urun/' + r.itemId + search}><bdi>{r.name}</bdi></Link>
+      <div className="row"><Link className="link" to={'/panel/satis-ekrani/katalog/urun/' + r.itemId + search}><bdi>{r.name}</bdi></Link></div>
       <p>{translate('{views} misafir baktı, {sold} satıldı; bu ilgiyle olağanı {usual}.', { views: r.views, sold: r.sold, usual: r.usual })}</p>
       {!!r.reasons.length && <p>{[
         r.reasons.includes('PHOTO') && translate('Fotoğrafı yok.'),
