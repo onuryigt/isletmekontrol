@@ -190,6 +190,13 @@ describe('Kişiye özel kampanya', () => {
     expect(await effect(idle)).toEqual({ readyOn: await day(-7) });
     await a.api.patch(`${PROMOS}/${idle}`).send({ active: false }).expect(200);
     expect(await effect(idle)).toBeNull();
+    // Kısa süre açılıp kapanan, sonra yeniden açılan: önceki dönem ilk açılıştan önce biter, aradaki günlerin gelişi hiçbir yana yazılmaz.
+    await a.api.patch(`${PROMOS}/${idle}`).send({ active: true }).expect(200);
+    const logs = (await db.query("SELECT id FROM audit_logs WHERE entity_id = $1 AND action = 'pos.promotion_toggled' ORDER BY created_at", [idle])).rows;
+    expect(logs).toHaveLength(3);
+    for (const [i, ago] of [12, 10, 8].entries()) await db.query("UPDATE audit_logs SET created_at = now() - $2::int * interval '1 day' WHERE id = $1", [logs[i].id, ago]);
+    await visits(old, 9, 11); await visits(old, 15, 15);
+    expect(await effect(idle)).toMatchObject({ from: await day(8), to: await day(2), prevFrom: await day(19), prevTo: await day(13), visits: 2, visitsBefore: 1 });
     // Herkese açık kampanyada üye kıyası yoktur.
     const open_ = (await a.api.post(PROMOS).send({ ...body(), name: 'Herkese', active: false, memberIds: [] }).expect(201)).body.id;
     expect(await effect(open_)).toBeNull();
