@@ -180,14 +180,16 @@ export async function loadUsage(tx: Tx, i: { businessId: string; branches: reado
         OR (SELECT COUNT(DISTINCT t.transfer_date) FROM stock_transfers t WHERE t.source_branch_id = b.branch_id AND t.target_branch_id <> b.branch_id AND t.status <> 'CANCELLED' AND t.transfer_date >= b.since) >= ${MIN_USED_DAYS}::int`),
     // Kendi deposu içinde taşınan mal kullanılmış sayılmaz; üretimde kullanılan sayılır. Geri alınan üretim ve transfer hiç olmamıştır.
     await tx.$queryRaw<{ branch_id: string; product_id: string; day: string; used: number; wasted: number }[]>(Prisma.sql`
-      WITH b(branch_id, since) AS (VALUES ${Prisma.join(windows)})
+      WITH b(branch_id, since) AS (VALUES ${Prisma.join(windows)}),
+        -- Geri almalar bir kez okunur: satır başına aranırsa süre üretim kaydının karesiyle büyür.
+        u AS MATERIALIZED (SELECT DISTINCT r.source_id, r.product_id FROM b JOIN stock_movements r ON r.branch_id = b.branch_id AND r.created_at >= b.since - interval '1 day' AND r.type = 'PRODUCTION_REVERSAL')
       SELECT m.branch_id::text, m.product_id::text, m.business_date::text AS day,
         COALESCE(-SUM(m.quantity) FILTER (WHERE m.type NOT IN ('WASTE', 'WASTE_REVERSAL')), 0)::float8 AS used,
         COALESCE(-SUM(m.quantity) FILTER (WHERE m.type IN ('WASTE', 'WASTE_REVERSAL')), 0)::float8 AS wasted
       FROM b JOIN stock_movements m ON m.branch_id = b.branch_id AND m.created_at >= b.since - interval '1 day' AND m.business_date >= b.since AND m.business_date < b.since + ${ADVICE_WINDOW_DAYS}::int
       LEFT JOIN stock_transfers t ON m.type IN ('TRANSFER_OUT', 'TRANSFER_REVERSAL') AND m.source_type = 'STOCK_TRANSFER' AND t.id = m.source_id
       WHERE m.type IN ('SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL')
-        OR (m.type = 'PRODUCTION_CONSUME' AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.source_id = m.source_id AND r.product_id = m.product_id AND r.type = 'PRODUCTION_REVERSAL'))
+        OR (m.type = 'PRODUCTION_CONSUME' AND NOT EXISTS (SELECT 1 FROM u WHERE u.source_id = m.source_id AND u.product_id = m.product_id))
         OR (m.type IN ('TRANSFER_OUT', 'TRANSFER_REVERSAL') AND t.source_branch_id = m.branch_id AND t.target_branch_id <> m.branch_id)
       GROUP BY 1, 2, 3`),
   ];
