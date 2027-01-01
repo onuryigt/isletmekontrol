@@ -9,10 +9,10 @@ günde eklenmiş kişiler).
 | Alan | Anlamı |
 |---|---|
 | `kind`, `day`, `daysLeft` | `PROBATION`: iki aylık deneme süresinin son günü, son 14 günde listelenir. `YEAR`: birinci yılın dolduğu gün, 30 gün kala. Son gün `daysLeft` 0'dır, ertesi gün satır düşer |
-| `attendance` | İşe girişten bugüne `shifts`, `late`, `absent`. İzinli günler ve henüz gelinmeyip süren vardiya sayılmaz; 5 dakikaya kadar gecikme geç değildir. Vardiyanın bir hafta öncesi ve sonrasında şubede kimse giriş yapmadıysa giriş çıkış kullanılmıyordur: gelinmeyen vardiya sayılmaz, sayılacak vardiya kalmazsa null. Kişiyi kapsayan `ATTENDANCE_VIEW` yoksa da null |
+| `attendance` | İşe girişten bugüne `shifts`, `late`, `absent`. İzinli günler ve henüz gelinmeyip süren vardiya sayılmaz; 5 dakikaya kadar gecikme geç değildir. Vardiyanın bir hafta öncesi ve sonrasında şubede kimse giriş yapmadıysa giriş çıkış kullanılmıyordur: gelinmeyen vardiya sayılmaz, sayılacak vardiya kalmazsa null. Şubenin ilk girişinden önceki vardiya ile işe girişinden beri kendisi hiç giriş yapmamış kişinin gelinmeyen vardiyaları da sayılmaz. Kişiyi kapsayan `ATTENDANCE_VIEW` yoksa da null |
 | `tasks` | Süresi dolan görevler: `due`, `onTime`. Onay bekleyen görev sayılmaz. `TASK_VIEW` yoksa null |
 | `warnings`, `commendations` | Son işe girişinden beri özlükteki uyarı ve ihtarlar; teşekkürler |
-| `rehired` | Daha önce ayrılıp yeniden alınmış: eski çalışması izin (4857 m. 54) ve kıdem (1475 m. 14) hesabına eklenebilir, yıl satırı hakkın doğduğu günü kesin söylemez |
+| `rehired` | Daha önce ayrılıp sonra yeni bir işe giriş tarihiyle alınmış (geri alınan yanlış ayrılış sayılmaz): eski çalışması izin (4857 m. 54) ve kıdem (1475 m. 14) hesabına eklenebilir, yıl satırı hakkın doğduğu günü kesin söylemez |
 | `canDepart` | İşten ayrılışını kaydedebilir mi |
 
 ## Dayanak

@@ -37,14 +37,14 @@ describe('yeni başlayanlar', () => {
     await hire(can, hiredWith(12));
     await hire(yeni, null);
     await hire(mudur, addDays(today, -800));
-    // Ali: üç vardiya; birine vaktinde, birine 20 dakika geç geldi, birine gelmedi.
-    for (const [ago, late] of [[10, 0], [9, 20], [8, null]] as const) {
+    // Ali: birine vaktinde, birine 20 dakika geç geldi, birine gelmedi; 12 gün önce şube giriş çıkışa daha başlamamıştı.
+    for (const [ago, late] of [[12, null], [10, 0], [9, 20], [8, null]] as const) {
       const at = `${addDays(today, -ago)}T09:00:00Z`;
       await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, created_by_id, starts_at, ends_at, updated_at) SELECT gen_random_uuid(), $1, $2, id, user_id, $4::timestamp, $4::timestamp + interval '8 hours', now() FROM memberships WHERE id = $3`, [k.A.accountId, k.A.branchId, ali.membershipId, at]);
       if (late !== null) await k.db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4::timestamp + $5 * interval '1 minute', $4::timestamp + interval '8 hours', now())`, [k.A.accountId, k.A.branchId, ali.membershipId, at, late]);
     }
-    // Öteki şube vardiya yazıyor ama giriş çıkış kullanmıyor.
-    for (const ago of [10, 9]) await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, created_by_id, starts_at, ends_at, updated_at) SELECT gen_random_uuid(), $1, $2, id, user_id, $4::timestamp, $4::timestamp + interval '8 hours', now() FROM memberships WHERE id = $3`, [k.A.accountId, k.sube2, can.membershipId, `${addDays(today, -ago)}T09:00:00Z`]);
+    // Öteki şube giriş çıkış kullanmıyor; Ece'nin şubesi kullanıyor ama kendisi hiç giriş yapmıyor.
+    for (const [kisi, sube] of [[can, k.sube2], [ece, k.A.branchId]] as const) for (const ago of [10, 9]) await k.db.query(`INSERT INTO shifts (id, account_id, branch_id, membership_id, created_by_id, starts_at, ends_at, updated_at) SELECT gen_random_uuid(), $1, $2, id, user_id, $4::timestamp, $4::timestamp + interval '8 hours', now() FROM memberships WHERE id = $3`, [k.A.accountId, sube, kisi.membershipId, `${addDays(today, -ago)}T09:00:00Z`]);
   });
   afterAll(() => k.kapat());
 
@@ -52,10 +52,24 @@ describe('yeni başlayanlar', () => {
     const d = await list(k.A);
     expect(d.rows.map((r: any) => [r.personName, r.kind])).toEqual([['Ali Deneme', 'PROBATION'], ['Can Öteki', 'PROBATION'], ['Ece Bir Yıl', 'YEAR']]);
     expect(d.rows[0]).toMatchObject({ attendance: { shifts: 3, late: 1, absent: 1 }, tasks: { due: 0, onTime: 0 }, warnings: 0, rehired: false, canDepart: true });
-    expect(d.rows.slice(1).map((r: any) => r.attendance)).toEqual([null, { shifts: 0, late: 0, absent: 0 }]);
+    expect(d.rows.slice(1).map((r: any) => r.attendance)).toEqual([null, null]);
     expect(d.noDate.map((p: any) => p.personName)).toEqual(['Yeni Tarihsiz']);
     expect((await list(k.A, `?branchId=${k.sube2}`)).rows.map((r: any) => r.personName)).toEqual(['Can Öteki']);
     expect((await list(k.B, '', k.B)).rows).toEqual([]);
+  });
+
+  it('yanlış girilen ayrılış geri alınınca yeniden alınmış sayılmaz, yeni tarihle alınan sayılır', async () => {
+    const rehired = async () => (await list(k.A)).rows.find((r: any) => r.personName === 'Ece Bir Yıl')?.rehired;
+    const hired = (await k.db.query('SELECT hired_on::text AS d FROM memberships WHERE id = $1', [ece.membershipId])).rows[0].d;
+    const leave = (leftOn: string) => k.api(k.A).post(`/personnel/people/${ece.membershipId}/departure`).send({ leftOn, reason: 'RESIGNED' }).expect((r) => { if (r.status >= 300) throw new Error(JSON.stringify(r.body)); });
+    const back = (body: object) => k.api(k.A).post(`/personnel/people/${ece.membershipId}/rehire`).send(body).expect(200);
+    await leave(addDays(today, -1));
+    await back({});
+    expect(await rehired()).toBe(false);
+    await k.db.query(`UPDATE memberships SET hired_on = $2::date WHERE id = $1`, [ece.membershipId, addDays(today, -700)]);
+    await leave(addDays(today, -400));
+    await back({ hiredOn: hired });
+    expect(await rehired()).toBe(true);
   });
 
   it('şube müdürü yalnız kendi şubesini görür; çalışan göremez', async () => {

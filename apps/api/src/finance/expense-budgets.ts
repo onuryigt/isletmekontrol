@@ -10,7 +10,7 @@ export const MIN_MONTHS = 2;
 const GUESS_MARGIN = 1.05;
 /** Tahmine dayanan bildirim için bütçenin en az bu kadarı harcanmış olmalı: bütçesini bilerek düşürene ay başında yazılmaz. */
 const GUESS_NOTICE_SHARE = 0.5;
-/** Ayda bundan az güne yazılan kalem birkaç seferde ödenir (kira, faturalar, maaşlar): günü kayabilir, kalan günler değil ay toplamı örnek alınır. */
+/** Ayda bundan az güne yazılan kalem birkaç seferde ödenir (kira, faturalar, maaşlar): günü kayabilir, kalan günler değil kaç ödemenin kaldığı örnek alınır. */
 const SPREAD_DAYS = 8;
 
 export interface PastMonth {
@@ -19,6 +19,8 @@ export interface PastMonth {
   /** Sabit maliyetten gelmeyen tutar, kaç ayrı güne yazıldığı ve bugünün gününden sonraya düşen tutar. */
   free: number;
   freeDays: number;
+  /** Bu günlerin ayın bugünkü gününe kadar olanı. */
+  freeDaysByNow: number;
   freeAfter: number;
 }
 
@@ -27,6 +29,8 @@ export interface BudgetFacts {
   /** Bu ay harcanan; `free` sabit maliyetten gelmeyen kısmı. */
   spent: number;
   free: number;
+  /** Bu ay sabit maliyetten gelmeyen giderin yazıldığı ayrı gün sayısı. */
+  freeDays: number;
   /** Bu ay günü gelen, ödenmemiş sabit ödemeler. */
   planned: number;
   /** Bunların tutarı değişmeyen kısmı; faturası değişen (elektrik) sabit ödemenin tutarı tahmindir. */
@@ -54,15 +58,26 @@ export function median(list: number[]): number {
   return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
 }
 
+/** Ayın kalanında alışılan, sabit maliyetten gelmeyen gider. */
+function usualRest(f: BudgetFacts): number {
+  const usualDays = median(f.past.map((m) => m.freeDays));
+  const after = median(f.past.map((m) => m.freeAfter));
+  if (usualDays >= SPREAD_DAYS) return after;
+  const usualFree = median(f.past.map((m) => m.free));
+  const missing = usualFree - f.free;
+  const byNow = median(f.past.map((m) => m.freeDaysByNow));
+  // Kaç ödemenin kaldığı tutardan güvenilirdir: ucuz ayda eksik kalan tutar ödenmemiş fatura sanılmasın, pahalı ayda kalan ödemeler unutulmasın.
+  const rest =
+    f.freeDays >= usualDays ? 0 : f.freeDays === byNow ? after : f.freeDays > byNow ? Math.min(missing, ((usualDays - f.freeDays) * usualFree) / usualDays) : missing;
+  // Geçen aya kadar elle yazılan kira sabit maliyete taşındıysa iki kez beklenmesin.
+  const moved = f.spent - f.free + f.planned - median(f.past.map((m) => m.total - m.free));
+  return Math.round(Math.max(0, rest - Math.max(0, moved)));
+}
+
 export function budgetResult(f: BudgetFacts): BudgetResult {
   const known = f.spent + f.planned;
   const enough = f.past.length >= MIN_MONTHS;
-  const rest = !enough
-    ? 0
-    : median(f.past.map((m) => m.freeDays)) < SPREAD_DAYS
-      ? // Geçen aya kadar elle yazılan kira sabit maliyete taşındıysa iki kez beklenmesin: ay toplamı da sınırdır.
-        Math.max(0, Math.min(median(f.past.map((m) => m.free)) - f.free, median(f.past.map((m) => m.total)) - known))
-      : median(f.past.map((m) => m.freeAfter));
+  const rest = enough ? usualRest(f) : 0;
   const expected = known + rest;
   const out = { usual: enough ? median(f.past.map((m) => m.total)) : null, expected };
   if (f.amount === null) return { ...out, left: null, state: null, sure: false };

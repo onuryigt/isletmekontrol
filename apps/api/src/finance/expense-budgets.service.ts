@@ -59,11 +59,12 @@ export class ExpenseBudgetsService {
       const day = today === monthEnd ? 31 : Number(today.slice(8, 10));
       const [budgets, sums, due, firsts] = await Promise.all([
         tx.expenseBudget.findMany({ where: { branchId: { in: ids }, fromMonth: { lte: dbDate(month) } }, orderBy: { fromMonth: 'desc' } }),
-        tx.$queryRaw<{ branch: string; category: string; month: string; total: number; free: number; freeDays: number; freeAfter: number }[]>(Prisma.sql`
+        tx.$queryRaw<{ branch: string; category: string; month: string; total: number; free: number; freeDays: number; freeDaysByNow: number; freeAfter: number }[]>(Prisma.sql`
           SELECT x.branch_id AS branch, x.category_id AS category, x.month,
                  SUM(x.amount)::float8 AS total,
                  COALESCE(SUM(x.amount) FILTER (WHERE NOT x.fixed), 0)::float8 AS free,
                  (COUNT(DISTINCT x.day) FILTER (WHERE NOT x.fixed))::int AS "freeDays",
+                 (COUNT(DISTINCT x.day) FILTER (WHERE NOT x.fixed AND x.day <= ${day}::int))::int AS "freeDaysByNow",
                  COALESCE(SUM(x.amount) FILTER (WHERE NOT x.fixed AND x.day > ${day}::int), 0)::float8 AS "freeAfter"
           FROM (
             SELECT e.branch_id, e.category_id, e.amount, to_char(e.business_date, 'YYYY-MM-01') AS month, EXTRACT(DAY FROM e.business_date)::int AS day,
@@ -97,9 +98,10 @@ export class ExpenseBudgetsService {
             amount,
             spent: at(month)?.total ?? 0,
             free: at(month)?.free ?? 0,
+            freeDays: at(month)?.freeDays ?? 0,
             planned: waiting.reduce((a, d) => a + d.amount, 0),
             plannedFixed: waiting.reduce((a, d) => a + (d.recurringCost.amountType === 'FIXED' ? d.amount : 0), 0),
-            past: months.map((m) => at(m) ?? { total: 0, free: 0, freeDays: 0, freeAfter: 0 }),
+            past: months.map((m) => at(m) ?? { total: 0, free: 0, freeDays: 0, freeDaysByNow: 0, freeAfter: 0 }),
           };
           lines.push({
             rowId: row?.id ?? null,

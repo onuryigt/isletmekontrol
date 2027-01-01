@@ -34,6 +34,15 @@ describe('bu kez geç kalan müşteri', () => {
     expect(latePayer([...old, ...weekly, inv(18, null)], 1000, TODAY)).toMatchObject({ usualDays: 10, oldest: { daysOpen: 18 } });
   });
 
+  it('son bir yılda 45 günden 10 güne inen firma yeni alışkanlığına göre söylenir; küçük peşin alışlar bunu değiştirmez', () => {
+    const slow = [330, 300, 270, 240].map((b) => inv(b, 45));
+    const fast = (total: number, wait = 10) => Array.from({ length: 24 }, (_, i) => inv(25 + i * 7, wait, { total, payments: [{ day: plusDays(TODAY, wait - 25 - i * 7), amount: total }] }));
+    expect(latePayer([...slow, ...fast(1000), inv(18, null)], 1000, TODAY)).toMatchObject({ usualDays: 10, oldest: { daysOpen: 18 } });
+    expect(latePayer([...slow, ...fast(1000), inv(17, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...slow, ...fast(400), inv(50, null)], 1000, TODAY)).toBeNull();
+    expect(latePayer([...slow, ...fast(400), inv(53, null)], 1000, TODAY)?.usualDays).toBe(45);
+  });
+
   it('kuruş farkı kalan fatura ödenmiş sayılır', () => {
     const cents = inv(90, null, { total: 100_000, payments: [{ day: plusDays(TODAY, -80), amount: 99_950 }] });
     expect(latePayer([...habit(), cents], 50, TODAY)).toBeNull();
