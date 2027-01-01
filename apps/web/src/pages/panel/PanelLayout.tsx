@@ -135,7 +135,7 @@ import { TOUCH_TARGET } from '../../design/touch';
 import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
 import { REQUEST_PATH, REQUEST_READERS } from '../../lib/stockRequests';
 import { PanelIdentity } from '../../components/shell/PanelIdentity';
-import { accountStatusText, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText, scopeOf } from '../../lib/permissions';
+import { statusTextFor, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText, scopeOf } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
@@ -837,7 +837,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             {/* 360–419 px'te üst çubuk dolu: sayfa turu orada yardım menüsünden açılır. */}
             {!compactTools && <PageGuideChip access={access} compact={!desktop} groups={nav.groups} />}
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0 }} noWrap>
-              {!phone && access && accountStatusText(access.account.status, access.account.trialEndsAt)}
+              {!phone && access && statusTextFor(access)}
             </Typography>
             <SearchButton compact={!desktop || (tablet && !collapsed)} />
             {!compactTools && <LanguageMenu access={access} />}
@@ -986,8 +986,8 @@ function PanelShell({ pos }: { pos: boolean }) {
       <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <Box sx={{ px: 2, py: 1 }}>
           <Typography fontWeight={600}>{user?.fullName}</Typography>
-          {phone && access && <Typography variant="body2" color="text.secondary">
-            {accountStatusText(access.account.status, access.account.trialEndsAt)}
+          {phone && access && statusTextFor(access) && <Typography variant="body2" color="text.secondary">
+            {statusTextFor(access)}
           </Typography>}
           <Typography variant="body2" color="text.secondary">
             {user?.email}

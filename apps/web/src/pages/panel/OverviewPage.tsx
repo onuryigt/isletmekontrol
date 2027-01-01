@@ -8,7 +8,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { AssistantSuggestions } from '../../components/assistant/AssistantSuggestions';
 import { PageHeader } from '../../components/common';
 import { MODULES_PATH, moduleOn } from '../../lib/modules';
-import { accountStatusText, can, isOwner } from '../../lib/permissions';
+import { statusTextFor, can, isOwner } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { AttentionCard } from './AttentionList';
@@ -18,10 +18,11 @@ import { MoodQuestion } from './MoodQuestion';
 import { SetupCard } from './SetupWizard';
 import { TeamSection } from './TeamToday';
 import { PanoSection } from './pano/PanoSection';
+import { hasStockWork, StockToday } from './stock/StockToday';
 import { t as translate } from '../../i18n';
 
 /** Sade sayaç kartı: sayı, ne olduğu ve yönetim sayfasına bağlantı. */
-function Stat({ label, value, to }: { label: string; value: number | string; to?: string }) {
+function Stat({ label, value, to }: { label: string; value: number | string; to?: string | false }) {
   return (
     <Card sx={{ p: { xs: 1.5, sm: 2.25 }, height: '100%' }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} spacing={{ xs: 1, sm: 2 }}>
@@ -42,7 +43,7 @@ function Stat({ label, value, to }: { label: string; value: number | string; to?
 }
 
 /** Dikkat listesine bir şey düşürebilen yetkiler. */
-const ATTENTION_PERMISSIONS = ['ATTENDANCE_VIEW', 'ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'COUNT_MANAGE', 'LEAVE_APPROVE'] as const;
+const ATTENTION_PERMISSIONS = ['ATTENDANCE_VIEW', 'ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'COUNT_MANAGE', 'LEAVE_APPROVE', 'STOCK_VIEW', 'INVOICE_CREATE', 'FINANCE_VIEW'] as const;
 
 /** Günün ekibi ya da görevler bölümünü getirebilen yetkiler. */
 const TEAM_PERMISSIONS = ['SHIFT_VIEW', 'TASK_VIEW'] as const;
@@ -69,6 +70,12 @@ export function OverviewPage() {
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const members = useMembers(can(access, 'MEMBER_VIEW'));
+  // Tek işletme ve şubesi olup onları yönetmeyen kişiye sayaç bir şey söylemez.
+  const tiles = ([
+    { label: translate('İşletme'), list: businesses.data, to: '/panel/isletmeler', see: 'BUSINESS_VIEW', manage: 'BUSINESS_UPDATE' },
+    { label: translate('Şube'), list: branches.data, to: '/panel/subeler', see: 'BRANCH_VIEW', manage: 'BRANCH_UPDATE' },
+    { label: translate('Kişi'), list: members.data, to: '/panel/kisiler', see: 'MEMBER_VIEW', manage: 'MEMBER_MANAGE' },
+  ] as const).filter((x) => can(access, x.see) && (can(access, x.manage) || (x.list?.length ?? 0) > 1));
   const firstName = user?.fullName.split(' ')[0] ?? '';
   // Hesap sahibi kurulum kartını görür; diğer yöneticilere kısa başlangıç listesi.
   const owner = !!access && isOwner(access);
@@ -114,7 +121,7 @@ export function OverviewPage() {
 
   return (
     <>
-      <PageHeader title={translate('Merhaba {ad}', { ad: firstName })} subtitle={access ? `${access.account.name} · ${accountStatusText(access.account.status, access.account.trialEndsAt)}` : undefined} />
+      <PageHeader title={translate('Merhaba {ad}', { ad: firstName })} subtitle={access ? [access.account.name, statusTextFor(access)].filter(Boolean).join(' · ') : undefined} />
       {owner && !view && (access?.account.status === 'ACTIVE' || access?.account.status === 'TRIAL') && (
         <SetupCard key={access.account.id + ':' + user?.id} />
       )}
@@ -141,6 +148,7 @@ export function OverviewPage() {
         <DailyOverview />
       ) : (
         <Box sx={{ mb: 3 }}>
+          {hasStockWork(access) && <StockToday home />}
           {ATTENTION_PERMISSIONS.some((p) => can(access, p)) && <AttentionCard />}
           {TEAM_PERMISSIONS.some((p) => can(access, p)) && <TeamSection day="" branchId="" multiBranch={(branches.data?.length ?? 0) > 1} />}
         </Box>
@@ -148,23 +156,13 @@ export function OverviewPage() {
       <PanoSection />
       <AssistantSuggestions />
       <MoodQuestion />
-      <Grid container spacing={2} sx={{ mb: 3 }}>
-        {can(access, 'BUSINESS_VIEW') && (
-          <Grid size={4}>
-            <Stat label={translate('İşletme')} value={businesses.data?.length ?? '–'} to="/panel/isletmeler" />
+      {tiles.length > 0 && <Grid container spacing={2} sx={{ mb: 3 }}>
+        {tiles.map((x) => (
+          <Grid key={x.to} size={4}>
+            <Stat label={x.label} value={x.list?.length ?? '–'} to={can(access, x.manage) && x.to} />
           </Grid>
-        )}
-        {can(access, 'BRANCH_VIEW') && (
-          <Grid size={4}>
-            <Stat label={translate('Şube')} value={branches.data?.length ?? '–'} to="/panel/subeler" />
-          </Grid>
-        )}
-        {can(access, 'MEMBER_VIEW') && (
-          <Grid size={4}>
-            <Stat label={translate('Kişi')} value={members.data?.length ?? '–'} to="/panel/kisiler" />
-          </Grid>
-        )}
-      </Grid>
+        ))}
+      </Grid>}
       {steps.length > 0 && (
         <Card>
           <CardContent>

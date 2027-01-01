@@ -13,6 +13,7 @@ import { useLots } from '../../../lib/stock-lots';
 import { coverageState, EmptyCriticalInline, missingNote } from './criticalCoverage';
 import { BranchSelect, Filters, numCell, useStockScope } from './common';
 import { outlookText } from './outlook';
+import { StockToday } from './StockToday';
 import { signedQty } from './MovementsPage';
 import { t, withSign } from '../../../i18n';
 
@@ -57,6 +58,7 @@ export function StockOverviewPage() {
       </Filters>
       {(overview.isPending || scope.list.isPending) && <Loading />}
       <ErrorAlert error={overview.error ?? scope.list.error} />
+      <StockToday branchId={scope.branchId} />
 
       {data && data.productCount === 0 && (
         <EmptyState
