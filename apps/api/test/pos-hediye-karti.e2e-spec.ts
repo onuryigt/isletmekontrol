@@ -184,6 +184,36 @@ describe('hediye ve ön ödemeli kart', () => {
     await C().post('/pos/gift-cards/lookup').send({ number: c.number }).expect(404);
   });
 
+  it('kartların sonucu: kartın üstüne ödenen, uzun süredir duran ve süresi dolacak para; liste aynı kartları verir', async () => {
+    const read = async (who = A) => (await api(who).get('/finance/gift-cards/results').query({ businessId: who.businessId }).expect(200)).body;
+    const before = await read();
+    const g = await newGroup({ name: 'Sonuç' }), daily = await newGroup({ name: 'Günlük sonuç', dailyAmount: 10_000 });
+    const tk = await ticket(2), spent = await newCard(g, tk.total - 4_000);
+    const part = await pay(tk, spent.number, { mode: 'AMOUNT', amount: tk.total - 4_000 });
+    // Açık adisyon sayılmaz; kapanınca kartın üstüne ödenen görünür.
+    expect(await read()).toMatchObject({ bills: before.bills });
+    const cash = (await db.query(`SELECT id FROM pos_payment_methods WHERE business_id = $1 AND kind = 'CASH' LIMIT 1`, [A.businessId])).rows[0].id;
+    await cmd(C(), part.ticket, { type: 'PAY', paymentMethodId: cash });
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const idle = await newCard(g, 7_000), soon = await newCard(g, 9_000), empty = await newCard(g), blocked = await newCard(g, 1_000), late = await newCard(g, 2_000), meal = await newCard(daily);
+    await db.query(`UPDATE pos_gift_cards SET created_at = now() - interval '70 days' WHERE id = ANY($1::uuid[])`, [[idle.id, empty.id, blocked.id, late.id, meal.id]]);
+    await db.query(`UPDATE pos_gift_card_entries SET created_at = now() - interval '70 days' WHERE card_id = ANY($1::uuid[])`, [[idle.id, blocked.id, late.id, meal.id]]);
+    await db.query(`UPDATE pos_gift_cards SET blocked_at = now() WHERE id = $1`, [blocked.id]);
+    await db.query(`UPDATE pos_gift_cards SET expires_on = $2 WHERE id = $1`, [soon.id, day(10)]);
+    await db.query(`UPDATE pos_gift_cards SET expires_on = $2 WHERE id = $1`, [late.id, day(-3)]);
+    const r = await read();
+    expect(r).toMatchObject({ days: 90, bills: before.bills + 1, extraBills: before.extraBills + 1, card: before.card + tk.total - 4_000, extra: before.extra + 4_000 });
+    expect(r.idle).toEqual({ days: 60, cards: before.idle.cards + 1, balance: before.idle.balance + 7_000 });
+    expect(r.expiring).toEqual({ days: 30, cards: before.expiring.cards + 1, balance: before.expiring.balance + 9_000 });
+    const list = async (state: string) => (await api(A).get('/finance/gift-cards/cards').query({ businessId: A.businessId, groupId: g, state }).expect(200)).body.items.map((c: any) => c.id);
+    // Süresiz kart da "Kullanımda" süzgecinde görünür.
+    expect((await list('ACTIVE')).sort()).toEqual([spent, idle, soon, empty].map((c) => c.id).sort());
+    expect(await list('IDLE')).toEqual([idle.id]);
+    expect(await list('EXPIRING')).toEqual([soon.id]);
+    expect((await api(A).get('/finance/gift-cards/groups').query({ businessId: A.businessId }).expect(200)).body.results).toBe(true);
+    await api(B).get('/finance/gift-cards/results').query({ businessId: A.businessId }).expect((x) => expect([403, 404]).toContain(x.status));
+  });
+
   it('yükleme geri alınır; harcanmışsa alınamaz; kasiyer geri alamaz ve havaleyle yükleyemez', async () => {
     const c = await newCard(group);
     const first = (await load(c.id, { amount: 10_000 }).expect(200)).body.entryId;

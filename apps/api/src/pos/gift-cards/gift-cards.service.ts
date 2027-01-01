@@ -33,6 +33,7 @@ import { activePaymentMethods } from '../payment-methods.service';
 import { lockParty } from '../account-matching';
 import { actorOf, assertUsable, balanceOn, cardAttempt, cardKey, cardNotFound, cardState, dayText, dbDay, GIFT_PROVIDER, lockCards, maskCard, partyAdjust, post, rollDay, type GiftActor, type GiftCard, type GiftEntryKind } from './gift-card-db';
 import { BATCH_LIMIT, type CardExportQueryDto, type CardListQueryDto, type CreateGiftGroupDto, type GenerateCardsDto, type GiftBusinessQueryDto, type GiftLoadDto, type GrantDto, type ImportCardsDto, type MovementExportQueryDto, type MovementQueryDto, type UpdateCardDto, type UpdateGiftGroupDto } from './gift-cards.dto';
+import { giftResults, unexpired, waiting } from './gift-results';
 import { labelText } from '../../i18n/label-text';
 
 const PAGE = 50;
@@ -153,8 +154,16 @@ export class GiftCardsService {
           loaded: sum(g.id, 'LOAD', 'LOAD_BACK'), granted: sum(g.id, 'GRANT', 'RESET'), spent: -sum(g.id, 'SPEND', 'RETURN'),
         };
       });
-      return { items, balance: items.reduce((a, i) => a + i.balance, 0), canManage: access.coversBusiness('FINANCE_MANAGE', q.businessId), smsEnabled: this.sms.enabled, acceptsLoadBonus: true };
+      return { items, balance: items.reduce((a, i) => a + i.balance, 0), canManage: access.coversBusiness('FINANCE_MANAGE', q.businessId), smsEnabled: this.sms.enabled, acceptsLoadBonus: true, results: true };
     });
+  }
+
+  results(access: Access, businessId: string) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      await ledgerScope(tx, access, LEDGER_READERS, { businessId });
+      return giftResults(tx, { accountId: access.accountId!, businessId, day: await this.today(tx, access.accountId!, businessId) });
+    }, { timeoutMs: 20_000 });
   }
 
   private async assertBranches(tx: Tx, businessId: string, ids: string[] | undefined) {
@@ -255,7 +264,7 @@ export class GiftCardsService {
     const where: Prisma.PosGiftCardWhereInput = {
       businessId: q.businessId, groupId: q.groupId, batchId: q.batchId,
       ...(term ? { OR: [{ number: { contains: escapeLike(key) } }, trContains('holderName', term), ...(phone && phone.length >= 4 ? [{ phone: { contains: phone } }] : [])] } : {}),
-      ...(q.state === 'BLOCKED' ? { blockedAt: { not: null } } : q.state === 'EXPIRED' ? { blockedAt: null, ...past } : q.state === 'ACTIVE' ? { blockedAt: null, NOT: past, group: { archivedAt: null } } : {}),
+      ...(q.state === 'BLOCKED' ? { blockedAt: { not: null } } : q.state === 'EXPIRED' ? { blockedAt: null, ...past } : q.state === 'IDLE' || q.state === 'EXPIRING' ? waiting(q.state, day) : q.state === 'ACTIVE' ? { blockedAt: null, ...unexpired(day), group: { archivedAt: null } } : {}),
     };
     return { where, day };
   }
