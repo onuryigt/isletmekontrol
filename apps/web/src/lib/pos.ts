@@ -633,6 +633,8 @@ export interface SaleItem {
   suggestedItemIds?: string[];
   /** Fiyatı satışta yazılan üründe sık yazılan fiyatlar, küçükten büyüğe. */
   frequentPrices?: number[];
+  /** Seçenekli üründe en çok seçilen hâller, çoktan aza. */
+  frequentChoices?: OptionPick[][];
   /** Yalnız kasa görünümünde. Stok durumunu ve menü içeriğini değiştirmez. */
   centerClosed?: boolean;
   saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;

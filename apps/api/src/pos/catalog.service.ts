@@ -63,6 +63,7 @@ import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
 import { BULK_MAX } from './catalog-bulk.dto';
 import { sellableTop, topSellers } from './top-sellers';
+import { frequentChoices } from './frequent-choices';
 import { frequentPrices } from './frequent-prices';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
@@ -928,6 +929,7 @@ export class PosCatalogService {
       const written = (id: string, price: number) => { const foreign = foreignOf(id, price); return foreign ? { foreign } : {}; };
       // Seçenekli üründe satışın birim fiyatı seçenek farkını da taşır; düğme olmaz.
       const typed = await frequentPrices(tx, ctx, items.filter((i) => i.openPrice && !defs.items.get(i.id)?.groups.length).map((i) => i.productKey));
+      const chosen = await frequentChoices(tx, ctx, items.filter((i) => defs.items.get(i.id)?.kind !== 'SET' && i.saleUnit !== 'KG' && defs.items.get(i.id)?.groups.length).map((i) => i.id));
       const sellable = items
         .map((i) => ({ i, e: effectivePrice(i, defs.rows.get(i.id)?.prices[0]) }))
         .filter(({ e }) => e.available)
@@ -960,6 +962,7 @@ export class PosCatalogService {
           printAsSingleLine: i.printAsSingleLine,
           // POS-4: açık fiyatlı ürün (satışta fiyat sorulur).
           ...(i.openPrice ? { openPrice: true, ...(typed.get(i.productKey) ? { frequentPrices: typed.get(i.productKey) } : {}) } : {}),
+          ...(chosen.has(i.id) ? { frequentChoices: chosen.get(i.id) } : {}),
           // Önceden ödenen paket: yalnız tam adetle ve üyeye satılır.
           ...(packageItems.has(i.id) ? { isPackage: true } : {}),
           // Satış saati: kasa bu saatlerin dışında ürünü kapalı gösterir.
