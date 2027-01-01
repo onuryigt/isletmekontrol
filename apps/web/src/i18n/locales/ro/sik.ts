@@ -3151,5 +3151,6 @@ const dict: Dictionary = {
   "Vardiyanız başladı, giriş yapmadınız": "Tura a început, nu v-ați pontat",
   "Yazılı vardiyanız yok": "Nu aveți ture planificate",
   "vardiyanızın bitmesine {sure} var": "tura se termină peste {sure}",
+  "Girilmemiş: {alanlar}": "Necompletat: {alanlar}",
 };
 export default dict;

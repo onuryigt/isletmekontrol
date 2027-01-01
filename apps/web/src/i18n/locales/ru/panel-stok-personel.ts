@@ -1813,6 +1813,7 @@ const dict: Dictionary = {
   'Giren: {ad}, {zaman}': 'Внёс(ла): {ad}, {zaman}',
   'girenin {oran} kadarı': '{oran} от исходного',
   'Girilmemiş düzenli faturalar': 'Невнесённые регулярные счета',
+  'Girilmemiş: {alanlar}': 'Не заполнено: {alanlar}',
   'Girilmeyen fatura gideri az, kârı fazla gösterir. Tahmini eksik toplam {tutar}; tutar önceki faturalara bakılarak hesaplandı.': 'Без счёта расходы занижены, а прибыль завышена. Примерно не хватает {tutar}, по прошлым счетам.',
   'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, iş günü bittiği halde açık kalan kasa, kasada sınırı aşan nakit, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.': 'Невведённые закрытия кассы, закрытия на согласовании, расхождения, кассы, оставшиеся открытыми после рабочего дня, наличные сверх лимита, счета на согласовании и с решением, новые электронные счета для импорта.',
   'Giriş – çıkış': 'Приход – уход',

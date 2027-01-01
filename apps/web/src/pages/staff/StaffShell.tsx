@@ -27,7 +27,7 @@ export function StaffShell({ title, children, back = '/m' }: { title: string; ch
         </Toolbar>
         <OfflineBanner />
       </AppBar>
-      <Container maxWidth="sm" sx={{ pt: 2 }}>
+      <Container component="main" maxWidth="sm" sx={{ pt: 2 }}>
         {children}
       </Container>
     </Box>

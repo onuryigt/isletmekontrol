@@ -3151,5 +3151,6 @@ const dict: Dictionary = {
   "Vardiyanız başladı, giriş yapmadınız": "Smenangiz boshlandi, kirishni belgilamadingiz",
   "Yazılı vardiyanız yok": "Rejalashtirilgan smenangiz yoʻq",
   "vardiyanızın bitmesine {sure} var": "smenangiz tugashiga {sure} qoldi",
+  "Girilmemiş: {alanlar}": "Kiritilmagan: {alanlar}",
 };
 export default dict;

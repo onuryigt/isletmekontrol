@@ -1812,6 +1812,7 @@ const dict: Dictionary = {
   'Giren: {ad}, {zaman}': 'Registrado por {ad}, {zaman}',
   'girenin {oran} kadarı': '{oran} de la entrada',
   'Girilmemiş düzenli faturalar': 'Facturas habituales sin registrar',
+  'Girilmemiş: {alanlar}': 'Sin rellenar: {alanlar}',
   'Girilmeyen fatura gideri az, kârı fazla gösterir. Tahmini eksik toplam {tutar}; tutar önceki faturalara bakılarak hesaplandı.': 'Una factura sin registrar muestra menos gasto y más beneficio. Falta un total estimado de {tutar}, según facturas anteriores.',
   'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, iş günü bittiği halde açık kalan kasa, kasada sınırı aşan nakit, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.': 'Cierres de caja no registrados, cierres pendientes de aprobación, diferencias de caja, cajas abiertas tras la jornada, efectivo por encima del límite, facturas pendientes o resueltas y nuevas facturas electrónicas por importar.',
   'Giriş – çıkış': 'Entrada – salida',

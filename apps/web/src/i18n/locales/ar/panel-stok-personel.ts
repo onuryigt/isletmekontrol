@@ -1812,6 +1812,7 @@ const dict: Dictionary = {
   'Giren: {ad}, {zaman}': 'أدخلها: {ad}، {zaman}',
   'girenin {oran} kadarı': '{oran} من الكمية الأصلية',
   'Girilmemiş düzenli faturalar': 'فواتير منتظمة لم تُدخل',
+  'Girilmemiş: {alanlar}': 'غير مُدخل: {alanlar}',
   'Girilmeyen fatura gideri az, kârı fazla gösterir. Tahmini eksik toplam {tutar}; tutar önceki faturalara bakılarak hesaplandı.': 'الفاتورة غير المُدخلة تُظهر المصروف أقل والربح أكثر. الإجمالي الناقص التقديري {tutar} بناءً على الفواتير السابقة.',
   'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, iş günü bittiği halde açık kalan kasa, kasada sınırı aşan nakit, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.': 'إغلاقات الصندوق غير المدخلة أو المنتظرة للموافقة، وفروق الصندوق، والصناديق التي بقيت مفتوحة بعد يوم العمل، والنقد الذي يتجاوز الحد، والفواتير المنتظرة للموافقة أو المبتوت فيها، والفواتير الإلكترونية الجديدة المنتظرة للنقل.',
   'Giriş – çıkış': 'الدخول – الخروج',

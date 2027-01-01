@@ -1814,6 +1814,7 @@ const dict: Dictionary = {
   'Giren: {ad}, {zaman}': 'Entered by {ad}, {zaman}',
   'girenin {oran} kadarı': '{oran} of the input',
   'Girilmemiş düzenli faturalar': 'Regular invoices not entered',
+  'Girilmemiş: {alanlar}': 'Not entered: {alanlar}',
   'Girilmeyen fatura gideri az, kârı fazla gösterir. Tahmini eksik toplam {tutar}; tutar önceki faturalara bakılarak hesaplandı.': 'A missing invoice makes costs look lower and profit higher. Estimated missing total {tutar}, based on earlier invoices.',
   'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, iş günü bittiği halde açık kalan kasa, kasada sınırı aşan nakit, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.': 'Missing end-of-day cash closings, closings awaiting approval, cash differences, tills left open after the business day, cash above the limit, invoices awaiting approval or decided, and new e-invoices to be imported.',
   'Giriş – çıkış': 'In – out',

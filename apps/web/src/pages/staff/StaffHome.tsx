@@ -200,7 +200,7 @@ export function StaffHome() {
         </Container>
       </Box>
 
-      <Container maxWidth="sm" sx={{ mt: 2 }}>
+      <Container component="main" maxWidth="sm" sx={{ mt: 2 }}>
         <Stack spacing={1.5}>
           {access && (access.account.status === 'READ_ONLY' || access.account.status === 'SUSPENDED') && (
             <Alert severity="warning">{accountStatusText(access.account.status, access.account.trialEndsAt)}</Alert>
