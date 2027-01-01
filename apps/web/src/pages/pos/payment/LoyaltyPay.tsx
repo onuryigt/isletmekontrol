@@ -18,6 +18,8 @@ interface Quote {
   ticketId: string;
   remaining: number;
   tier?: { name: string; next: string | null; left: number };
+  /** İşletmenin kendi yazdığı kademe; dolu olduğunda `tier` gelmez. `left`: üst kademeye kalan harcama (kuruş). */
+  memberTier?: { name: string; next: { name: string; left: number } | null } | null;
   reserved?: number;
   rewards?: { lineId: string; name: string; amount: number; cost: number }[];
   program?: { type?: string; name?: string } | null;
@@ -145,6 +147,9 @@ export function LoyaltyPay({
         {!quote && !error && <Typography role="status">{tr('Bakiye kontrol ediliyor…', 'Checking balance…')}</Typography>}
         {quote?.tier && <Alert severity="info" sx={{ mb: 1.5 }}>
           <b>{quote.tier.name}</b> · {quote.tier.next ? quote.program?.type === 'STAMP' ? tr('{tier} için {n} damga', '{n} stamps to {tier}', { tier: quote.tier.next, n: quote.tier.left }) : tr('{tier} için {n} puan', '{n} points to {tier}', { tier: quote.tier.next, n: quote.tier.left }) : tr('En üst kademe', 'Top tier')}
+        </Alert>}
+        {quote?.memberTier && <Alert severity="info" sx={{ mb: 1.5 }}>
+          <b>{quote.memberTier.name}</b> · {quote.memberTier.next ? tr('{tier} için {amount} harcama kaldı', '{amount} more spending to {tier}', { tier: quote.memberTier.next.name, amount: fmtMoney(quote.memberTier.next.left) }) : tr('En üst kademe', 'Top tier')}
         </Alert>}
         {after !== null && <Typography sx={{ mb: 1.5 }} color={after < 0 ? 'error' : 'text.secondary'}>
           {tr('Ayrılmış {amount}', '{amount} reserved', { amount: units(quote?.reserved ?? 0) })} · {after < 0 ? tr('Eksik {amount}', '{amount} short', { amount: units(-after) }) : tr('İşlem sonrası {amount}', '{amount} afterwards', { amount: units(after) })}

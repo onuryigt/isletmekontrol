@@ -18,6 +18,8 @@ export interface LoyaltyTiers {
   updatedByName: string | null;
   updatedAt: string | null;
   canEdit: boolean;
+  /** Kademesi değişmek üzere olan üyeler okunabilir; eski sunucuda gelmez. */
+  moves?: boolean;
 }
 
 export interface PoolCount {
@@ -52,7 +54,12 @@ export interface MovePreview {
   blocked: { code?: string; message: string } | null;
 }
 
+/** `amount`: kademede kalmak ya da yükselmek için gereken harcama (kuruş). `on`: alt kademeye düşeceği gün. */
+export interface TierMove { id: string; name: string; code: string; tier: string; to: string; amount: number; on?: string }
+export interface TierMoves { days: number; fallingTotal: number; nearTotal: number; falling: TierMove[]; near: TierMove[] }
+
 export const useLoyaltyTiers = (businessId: string, branchId?: string) => useLoyaltyQuery<LoyaltyTiers>('loyalty-tiers', `/loyalty/tiers${financeQs({ businessId, branchId })}`);
+export const useTierMoves = (businessId: string, branchId?: string) => useLoyaltyQuery<TierMoves>('loyalty-tiers', `/loyalty/tiers/moves${financeQs({ businessId, branchId })}`);
 export const useBranchPrograms = (businessId: string) => useLoyaltyQuery<BranchPrograms>('loyalty-branches', `/loyalty/branch-programs${financeQs({ businessId })}`);
 
 /** Ön izlemeden sonra değişen kart ve bakiye; onay yeni değerle istenir. */

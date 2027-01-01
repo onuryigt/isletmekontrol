@@ -97,6 +97,32 @@ describe('sadakat kademeleri', () => {
     });
   });
 
+  it('kademesi düşecek üye günüyle, yükselecek üye kalan tutarıyla yazılır; düşecekler seçili bildirim taslağına taşınır', async () => {
+    const user = userEvent.setup();
+    const move = (n: number, over = {}) => ({ id: `77777777-7777-4777-8777-00000000000${n}`, name: `Üye ${n}`, code: `K-${n}`, tier: 'Yıldız', to: 'Dost', amount: 30000, on: '2027-01-12', ...over });
+    const a = access();
+    const { api } = renderApp('/panel/sadakat/program', { ...signedIn, routes: {
+      ...routes(false, {
+        'GET /loyalty/tiers': tiers({ enabled: true, resetMonths: 12, moves: true, items: [{ name: 'Dost', threshold: 0, rateBp: 300, minSpend: null, cap: null, members: 4 }] }),
+        'GET /loyalty/tiers/moves': { days: 30, fallingTotal: 6, nearTotal: 1, falling: [1, 2, 3, 4, 5, 6].map((n) => move(n)), near: [move(7, { tier: 'Dost', to: 'Yıldız', amount: 5000, on: undefined })] },
+        'GET /mobile-admin': { business: 'Kafe', program: { active: true, name: 'Kart', type: 'POINTS' }, appToken: 'imza', stats: { members: 5, appUsers: 2, withDevice: 1 }, contents: [], intro: [], articles: [], campaigns: [], permissions: { content: true, notify: true, payment: true, loyalty: true }, features: { selectedMembers: true } },
+        'GET /mobile-admin/audience': { members: 5, withDevice: 1 },
+        'POST /mobile-admin/audience': { members: 6, withDevice: 2, selected: 6, noConsent: 0 },
+      }),
+      ...signedInRoutes({ ...a, permissions: { ...a.permissions, MOBILE_NOTIFY: 'ACCOUNT' } } as MyAccess),
+    } });
+    const falling = await screen.findByRole('region', { name: 'Kademesi düşecek üyeler' });
+    expect(within(falling).getAllByText('12 Oca 2027: Yıldız → Dost. Kalması için ₺300,00 harcamalı.')).toHaveLength(5);
+    expect(within(falling).getByRole('link', { name: 'Üye 1' })).toHaveAttribute('href', expect.stringContaining('uye=77777777-7777-4777-8777-000000000001'));
+    await user.click(within(falling).getByRole('button', { name: 'Hepsini göster' }));
+    expect(within(falling).getByText('Üye 6')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Yükselmesine az kalan üyeler' })).getByText('Dost → Yıldız: ₺50,00 kaldı.')).toBeInTheDocument();
+    await user.click(within(falling).getByRole('button', { name: 'Bildirim hazırla' }));
+    await waitFor(() => expect((api.find('POST', '/mobile-admin/audience').at(-1)?.body as { memberIds?: string[] } | undefined)?.memberIds).toHaveLength(6), { timeout: 8000 });
+    expect(screen.getByLabelText(/^Başlık/)).toHaveValue('Kademeniz düşmeden bekleriz');
+    expect(api.find('POST', '/mobile-admin/campaigns')).toHaveLength(0);
+  }, 20000);
+
   it('eski sunucuda kademe ve şube programı görünmez, istenmez', async () => {
     const { api } = renderApp('/panel/sadakat/program', { ...signedIn, routes: routes(false, { 'GET /loyalty/scope': scope({ tiers: undefined, branchPrograms: undefined }) }) });
     await screen.findByRole('button', { name: 'Programı kaydet' });
