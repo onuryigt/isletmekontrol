@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
-import { payableLines, recall, remember, selectedDue, take, type Taken } from './itemSplit';
+import { payableLines, forgotten, recall, remember, selectedDue, take, type Taken } from './itemSplit';
 import { lineUnpaid } from './paymentModel';
 
 const line = (id: string, quantity: number, displayTotal: number, extra = {}) => ({ id, name: id, quantity, displayTotal, total: displayTotal, ...extra });
@@ -56,5 +56,17 @@ describe('ürüne göre nakit bölme', () => {
     expect(recall(ticket(lines, 1500, 700)).size).toBe(0);
     expect(recall(ticket([lines[1]], 500, 500)).size).toBe(0);
     expect(recall(null).size).toBe(0);
+  });
+
+  it('araya kısa bağlantı girip geçici satırlar sunucu kimliği alınca ödenen ürünler korunur; birleşen satırlar toplanır', () => {
+    const paid: Taken = new Map([['tmp:1', { quantity: 1, amount: 500 }], ['tmp:2', { quantity: 1, amount: 500 }]]);
+    remember(ticket([line('tmp:1', 1, 500), line('tmp:2', 1, 500)], 1000, 1000), paid);
+    const real = ticket([line('a', 3, 1500)], 1500, 1000);
+    expect(recall(real, () => 'a')).toEqual(new Map([['a', { quantity: 2, amount: 1000 }]]));
+    expect(forgotten(real, () => 'a')).toBe(false);
+    expect(recall(real).size).toBe(0);
+    expect(forgotten(real)).toBe(true);
+    expect(forgotten(ticket([], 0, 0))).toBe(true);
+    expect(forgotten(null)).toBe(false);
   });
 });

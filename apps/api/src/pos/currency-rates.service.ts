@@ -126,7 +126,7 @@ export class CurrencyRatesService {
     if (!moved.length) return null;
     for (const { id, rate } of moved) await tx.posCurrencyRate.update({ where: { id }, data: { rate, updatedByName: BANK } });
     await lockLists(tx, businessId);
-    await repriceLists(tx, businessId);
+    await repriceLists(tx, businessId, { before: old.filter((o) => o.active) });
     await audit(tx, { accountId, userId: null }, { action: 'pos.currency_rates_updated', entityType: 'Business', entityId: businessId, meta: { businessId, ...changed({ rates: text(old) }, { rates: text(next) }) } });
     return (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
   }
@@ -164,7 +164,7 @@ export class CurrencyRatesService {
       }
       const closed = old.filter((o) => o.active && !rates.some((r) => r.code === o.code)).map((o) => o.id);
       if (closed.length) await tx.posCurrencyRate.updateMany({ where: { id: { in: closed } }, data: { active: false, updatedByName } });
-      await repriceLists(tx, businessId);
+      await repriceLists(tx, businessId, { before: old.filter((o) => o.active) });
       const next = saved.sort((a, b) => a.code.localeCompare(b.code));
       await audit(tx, access, { action: 'pos.currency_rates_updated', entityType: 'Business', entityId: businessId,
         meta: { businessId, ...changed({ rates: text(old.filter((o) => o.active)) }, { rates: text(next) }) } });

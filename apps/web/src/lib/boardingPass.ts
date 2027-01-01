@@ -20,6 +20,9 @@ function dayOf(julian: string, now: Date): string | undefined {
   return `${near.getFullYear()}-${pad(near.getMonth() + 1)}-${pad(near.getDate())}`;
 }
 
+/** Okutulan kod biniş kartı mı. Uçuşu anlaşılmasa da yolcunun adını taşır: ürün barkodu gibi aranmaz, hiçbir yere gönderilmez. */
+export const isBoardingPass = (text: string) => /^\s*M[1-4]/i.test(text) && text.trim().length > 40;
+
 /** Okutulan kart ya da elle yazılan uçuş numarası. Aktarmalı kartta her uçuş ayrı döner; anlaşılmazsa boş. */
 export function readBoardingPass(text: string, now = new Date()): BoardingPass[] {
   // Türkçe düzenli klavye okuyucusu I yerine ı ya da İ yazabilir.

@@ -83,6 +83,11 @@ describe('kesikte kasadan basılan fişler', () => {
     expect(text(jobs[0])).toContain('Nakit');
   });
 
+  it('adisyona yazılmış uçuş kesintide basılan fişte de yer alır', () => {
+    const jobs = receiptJobs(kit(), 'op', ticket({ boardingPass: { flight: 'AC834', from: 'YUL', to: 'FRA', seat: '1A' } }), [line('a', 'pide', 'Pide', 2, 12000)], [{ name: 'Nakit', amount: 27000, openDrawer: true }], 'Mine', true);
+    expect(text(jobs[0])).toContain('Uçuş: AC834 YUL-FRA 1A');
+  });
+
   it('adisyon kapanmıyorsa yalnız çekmece açılır', () => {
     const jobs = receiptJobs(kit(), 'op', ticket(), [line('a', 'pide', 'Pide', 2, 12000)], [{ name: 'Nakit', amount: 10000, openDrawer: true }], 'Mine', false);
     expect(jobs.map((j) => [j.kind, j.id])).toEqual([['DRAWER', 'op:DRAWER']]);
