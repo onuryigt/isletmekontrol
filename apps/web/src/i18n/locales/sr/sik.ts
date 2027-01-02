@@ -3149,12 +3149,17 @@ const dict: Dictionary = {
   "Çalışıyorsunuz": "Na poslu ste",
   "Sıradaki vardiyanıza {sure} var": "Sledeća smena počinje za {sure}",
   "Vardiyanız başladı, giriş yapmadınız": "Smena je počela, niste prijavili dolazak",
-  "Yazılı vardiyanız yok": "Nemate planiranih smena",
   "vardiyanızın bitmesine {sure} var": "smena se završava za {sure}",
   "Girilmemiş: {alanlar}": "Nije uneto: {alanlar}",
   "{text} not düzenle": "{text}: izmeni belešku",
   "{text} not ekle": "{text}: dodaj belešku",
   "{gorev}: fotoğraf ya da not ekle": "{gorev}: dodaj fotografiju ili belešku",
   "Fotoğraf ya da not ekle": "Dodaj fotografiju ili belešku",
+  "Önümüzdeki 7 günde vardiyanız yok": "Nemate smena u narednih 7 dana",
+  "Saatlik izindesiniz": "Na odsustvu ste na sate",
+  "İzin bitişi {saat}": "Odsustvo do {saat}",
+  "Çıkışınız alındı: {saat}": "Odlazak zabeležen: {saat}",
+  "Vardiyanız {aralik}": "Vaša smena {aralik}",
+  "Yeniden giriş yap": "Ponovo prijavi dolazak",
 };
 export default dict;

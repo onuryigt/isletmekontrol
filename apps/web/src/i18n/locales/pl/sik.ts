@@ -3149,12 +3149,17 @@ const dict: Dictionary = {
   "Çalışıyorsunuz": "Trwa praca",
   "Sıradaki vardiyanıza {sure} var": "Następna zmiana zaczyna się za {sure}",
   "Vardiyanız başladı, giriş yapmadınız": "Zmiana się zaczęła, brak odbicia wejścia",
-  "Yazılı vardiyanız yok": "Nie ma Pan/Pani zaplanowanych zmian",
   "vardiyanızın bitmesine {sure} var": "koniec zmiany za {sure}",
   "Girilmemiş: {alanlar}": "Nie podano: {alanlar}",
   "{text} not düzenle": "{text}: edytuj notatkę",
   "{text} not ekle": "{text}: dodaj notatkę",
   "{gorev}: fotoğraf ya da not ekle": "{gorev}: dodaj zdjęcie lub notatkę",
   "Fotoğraf ya da not ekle": "Dodaj zdjęcie lub notatkę",
+  "Önümüzdeki 7 günde vardiyanız yok": "Brak zmian w najbliższych 7 dniach",
+  "Saatlik izindesiniz": "Ma Pan/Pani urlop godzinowy",
+  "İzin bitişi {saat}": "Urlop do {saat}",
+  "Çıkışınız alındı: {saat}": "Wyjście zapisane: {saat}",
+  "Vardiyanız {aralik}": "Pana/Pani zmiana {aralik}",
+  "Yeniden giriş yap": "Zarejestruj wejście ponownie",
 };
 export default dict;

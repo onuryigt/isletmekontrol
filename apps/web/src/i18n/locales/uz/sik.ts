@@ -3149,12 +3149,17 @@ const dict: Dictionary = {
   "Çalışıyorsunuz": "Siz ishdasiz",
   "Sıradaki vardiyanıza {sure} var": "Keyingi smenangizgacha {sure} qoldi",
   "Vardiyanız başladı, giriş yapmadınız": "Smenangiz boshlandi, kirishni belgilamadingiz",
-  "Yazılı vardiyanız yok": "Rejalashtirilgan smenangiz yoʻq",
   "vardiyanızın bitmesine {sure} var": "smenangiz tugashiga {sure} qoldi",
   "Girilmemiş: {alanlar}": "Kiritilmagan: {alanlar}",
   "{text} not düzenle": "{text}: izohni tahrirlash",
   "{text} not ekle": "{text}: izoh qoʻshish",
   "{gorev}: fotoğraf ya da not ekle": "{gorev}: rasm yoki izoh qoʻshish",
   "Fotoğraf ya da not ekle": "Rasm yoki izoh qoʻshish",
+  "Önümüzdeki 7 günde vardiyanız yok": "Keyingi 7 kunda smenangiz yoʻq",
+  "Saatlik izindesiniz": "Siz soatlik taʼtildasiz",
+  "İzin bitişi {saat}": "Taʼtil tugashi {saat}",
+  "Çıkışınız alındı: {saat}": "Chiqishingiz qayd etildi: {saat}",
+  "Vardiyanız {aralik}": "Smenangiz {aralik}",
+  "Yeniden giriş yap": "Qayta kirish",
 };
 export default dict;

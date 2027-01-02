@@ -205,7 +205,7 @@ export function StaffHome() {
           {access && (access.account.status === 'READ_ONLY' || access.account.status === 'SUSPENDED') && (
             <Alert severity="warning">{accountStatusText(access.account.status, access.account.trialEndsAt)}</Alert>
           )}
-          {can(access, 'ATTENDANCE_SELF') && <MyDayCard membershipId={access?.membershipId} />}
+          {can(access, 'ATTENDANCE_SELF') && <MyDayCard membershipId={access?.membershipId} manager={isManager(access)} />}
           {isManager(access) && (
             <Card>
               <CardActionArea onClick={() => navigate('/panel')} sx={{ p: 2 }}>
