@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { MyAccess } from '../api/types';
 import { presetRange } from './dateRange';
 import { can } from './permissions';
-import { fmtMoney } from './format';
+import { fmtMoney, pctFraction } from './format';
 import { SALE_SEARCH_PARAMS } from './saleSearch';
 import { useSession } from './session';
 import { currentLocale, numberFormat, t, tx, useLanguage, signMark } from '../i18n';
@@ -241,7 +241,7 @@ export function cellText(kind: ColKind, value: unknown, rowKind?: ColKind, curre
   if (k === 'bool') return value ? t('Evet') : t('Hayır');
   if (typeof value !== 'number') return String(value);
   if (k === 'money') return fmtMoney(value, currency);
-  if (k === 'percent') return `${value < 0 ? signMark('-') : ''}${pctFmt.format(Math.abs(value) / 100)}`;
+  if (k === 'percent') return `${value < 0 ? signMark('-') : ''}${pctFmt.format(pctFraction(Math.abs(value)))}`;
   if (k === 'minutes') return fmtMinutes(value);
   return numFmt.format(value);
 }

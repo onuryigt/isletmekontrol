@@ -164,7 +164,7 @@ export class AttentionExtrasService {
       const o = await this.stock.overview(access, { branchId: q.branchId });
       if (!o.criticalCount) return [];
       const first = o.critical[0];
-      const branchIds = [...new Set(o.critical.map((c) => c.branchId))];
+      const branchIds = o.criticalBranchIds;
       const single = branchIds.length === 1 ? o.critical[0] : null;
       return [
         {
@@ -173,6 +173,7 @@ export class AttentionExtrasService {
           severity: 'warning',
           branchId: single?.branchId ?? null,
           branchName: single?.branchName ?? null,
+          branchIds,
           at: now.toISOString(),
           link: '/panel/stok/durum',
           data: { count: o.criticalCount, productName: first?.name ?? null, unit: first?.unit ?? null, quantity: first?.quantity ?? null },
@@ -193,6 +194,7 @@ export class AttentionExtrasService {
           severity: s.overduePayable.count ? 'warning' : 'info',
           branchId: q.branchId ?? null,
           branchName: null,
+          branchIds: s.overdueBranchIds,
           at: now.toISOString(),
           link: '/panel/finans/faturalar?vade=OVERDUE',
           data: {
@@ -210,6 +212,7 @@ export class AttentionExtrasService {
           severity: 'info',
           branchId: q.branchId ?? null,
           branchName: null,
+          branchIds: s.awaitingBranchIds,
           at: now.toISOString(),
           link: '/panel/finans/faturalar?durum=PENDING',
           data: { count: s.awaitingApproval },

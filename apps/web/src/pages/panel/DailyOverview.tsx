@@ -161,14 +161,18 @@ function SalesHero({ o, dayLabel, branchId, picked }: { o: Overview; dayLabel: s
   );
 }
 
-const attentionLabel = (a: BranchAttention) => (a.critical ? translate('{n} uyarı, {kritik} kritik', { n: a.count, kritik: a.critical }) : translate('{n} uyarı', { n: a.count }));
+const attentionLabel = (a: BranchAttention) => {
+  if (a.count === 1) return a.critical ? translate('1 kritik uyarı') : translate('1 uyarı');
+  return a.critical ? translate('{n} uyarı, {kritik} kritik', { n: a.count, kritik: a.critical }) : translate('{n} uyarı', { n: a.count });
+};
 
 interface BoardProps {
   o: Overview;
   /** Yalnız bugün; eski sunucuda yok. */
   attention?: BranchAttention[];
   /** Ana sayfayı o şubeyle açar. */
-  onPick(id: string): void;
+  /** Şube seçici görünmüyorsa verilmez: seçilen şubeden dönüş olmazdı. */
+  onPick?(id: string): void;
 }
 
 /** Şube kartı: ciro, önceki güne göre fark, hedef, personel oranı ve bekleyen uyarılar. */
@@ -186,9 +190,9 @@ function BranchCard({ o, id, name, attention, onPick }: BoardProps & { id: strin
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
         <Typography component="h3" sx={{ fontSize: 14, fontWeight: 600, m: 0, minWidth: 0 }}>
           {/* Dokunma alanı bütün karttır. */}
-          <ButtonBase onClick={() => onPick(id)} sx={{ font: 'inherit', textAlign: 'start', overflowWrap: 'anywhere', position: 'static', '&::after': { content: '""', position: 'absolute', inset: 0 }, '&.Mui-focusVisible::after': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+          {!onPick ? name : <ButtonBase onClick={() => onPick(id)} sx={{ font: 'inherit', textAlign: 'start', overflowWrap: 'anywhere', position: 'static', '&::after': { content: '""', position: 'absolute', inset: 0 }, '&.Mui-focusVisible::after': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
             {name}
-          </ButtonBase>
+          </ButtonBase>}
         </Typography>
         {st && <StatusBadge status={st.status} label={st.label} />}
       </Stack>
@@ -286,7 +290,7 @@ function BranchTable({ o, ids, nameOf, attention, onPick }: BoardProps & { ids: 
             const a = attention?.find((b) => b.branchId === id);
             return (
               <TableRow key={id}>
-                <TableCell><Link component="button" type="button" variant="body2" onClick={() => onPick(id)} sx={{ textAlign: 'start', minHeight: { xs: 44, md: 0 } }}>{nameOf(id)}</Link></TableCell>
+                <TableCell>{onPick ? <Link component="button" type="button" variant="body2" onClick={() => onPick(id)} sx={{ textAlign: 'start', minHeight: { xs: 44, md: 0 } }}>{nameOf(id)}</Link> : nameOf(id)}</TableCell>
                 {o.sales && <TableCell align="right">{s ? fmtMoneyWhole(s.day.net, o.currency) : '–'}</TableCell>}
                 {o.sales && <TableCell align="right">{s && prev ? fmtChange(pctChange(s.day.net, prev.net)) : '–'}</TableCell>}
                 {targets.size > 0 && (
@@ -482,7 +486,7 @@ export function DailyOverview() {
               </Grid>
             ))}
           </Grid>
-          <BranchBoard o={o} attention={o.isToday ? today.data?.attention.byBranch : undefined} onPick={pick} />
+          <BranchBoard o={o} attention={o.isToday ? today.data?.attention.byBranch : undefined} onPick={(branches.data?.length ?? 0) > 1 ? pick : undefined} />
           {o.isToday && <MonthCosts branchId={branchId} />}
           {o.labor &&
             laborNotes(o.labor).map((n) => (

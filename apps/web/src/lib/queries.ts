@@ -287,7 +287,7 @@ export function useOnce<TVars, TRes>(mutation: { mutateAsync(vars: TVars): Promi
 
 /** Kimlik → ad sözlükleri: üye ve davet listelerinde birimleri adla göstermek için. */
 /** Kişinin sorumlusu olduğu bölgeler, şubelerinin yanında: "Ege bölgesi". */
-export const regionLabels = (regions: string[] | undefined) => (regions ?? []).map((ad) => t('{ad} bölgesi', { ad }));
+export const regionLabels = (regions: string[] | undefined) => (regions ?? []).map((ad) => (/bölge|region/i.test(ad) ? ad : t('{ad} bölgesi', { ad })));
 
 export function unitLabel(unit: { businessId?: string | null; branchId?: string | null }, businesses: Business[] = [], branches: Branch[] = []) {
   if (unit.branchId) {
