@@ -105,7 +105,7 @@ function RevenueDialog({ branches, initial, onClose }: { branches: ScopeBranch[]
         </Stack>
       </DialogContent>
       {day.data ? (
-        <DayForm key={`${day.data.branchId}|${day.data.businessDate}|${day.data.total}`} day={day.data} onClose={onClose} onSaving={setSaving} />
+        <DayForm key={`${day.data.branchId}|${day.data.businessDate}`} day={day.data} onClose={onClose} onSaving={setSaving} />
       ) : (
         <DialogActions>
           <Button onClick={onClose}>{t('Vazgeç')}</Button>

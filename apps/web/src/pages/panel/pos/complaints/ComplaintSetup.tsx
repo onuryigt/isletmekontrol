@@ -134,7 +134,7 @@ export function ComplaintTemplatesPanel({ branchId }: { branchId: string }) {
       </Card>)}
     </Stack>
     {editing && <TemplateDialog branchId={branchId} template={editing === 'new' ? null : editing} canBusiness={q.data.canBusiness} placeholders={q.data.placeholders} close={() => edit(null)} />}
-    <ConfirmDialog open={!!removing} title={translate('Şablonu sil')} danger busy={save.busy} confirmLabel={translate('Sil')}
+    <ConfirmDialog open={!!removing} title={translate('Şablonu sil')} danger blocked={save.busy} confirmLabel={translate('Sil')}
       text={translate('“{sablon}” kalıcı olarak silinecek. Daha önce bu şablonla yazılmış açıklamalar değişmez. Yalnız gizlemek istiyorsanız arşivleyin.', { sablon: removing?.name ?? '' })}
       onClose={() => remove(null)} onConfirm={async () => { const t = removing; remove(null); if (t) await save.run(a => a.delete(base + '/' + t.id), translate('Şablon silindi.')); }} />
   </Stack>;
