@@ -13,18 +13,18 @@ const SLOW = /^\/(ai|pos\/onboarding)\/|import|bulk|batch|generate|backfill|reca
 
 export const writeTimeout = (path: string) => (SLOW.test(path) ? SLOW_WRITE_TIMEOUT_MS : WRITE_TIMEOUT_MS);
 
-async function timed<T>(path: string, init: RequestInitExtra | undefined, send: (init: RequestInitExtra) => Promise<T>): Promise<T> {
-  if (init?.signal) return send(init);
-  const controller = new AbortController();
+/** İstek iptal edilmez, yalnız beklenmesi biter: sunucu kaydı yazmış ya da yazıyor olabilir. */
+async function timed<T>(path: string, init: RequestInitExtra | undefined, sent: Promise<T>): Promise<T> {
+  if (init?.signal) return sent;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new ApiError(0, t('Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.'), 'TIMEOUT'));
-      controller.abort();
-    }, writeTimeout(path));
+    timer = setTimeout(
+      () => reject(new ApiError(0, t('Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.'), 'TIMEOUT')),
+      writeTimeout(path),
+    );
   });
   try {
-    return await Promise.race([send({ ...init, signal: controller.signal }), expired]);
+    return await Promise.race([sent, expired]);
   } finally {
     clearTimeout(timer);
   }
@@ -33,9 +33,9 @@ async function timed<T>(path: string, init: RequestInitExtra | undefined, send: 
 export function withWriteTimeout(api: Api): Api {
   return {
     ...api,
-    post: (path, body, init) => timed(path, init, (i) => api.post(path, body, i)),
-    put: (path, body, init) => timed(path, init, (i) => api.put(path, body, i)),
-    patch: (path, body, init) => timed(path, init, (i) => api.patch(path, body, i)),
-    delete: (path, body, init) => timed(path, init, (i) => api.delete(path, body, i)),
+    post: (path, ...rest) => timed(path, rest[1], api.post(path, ...rest)),
+    put: (path, ...rest) => timed(path, rest[1], api.put(path, ...rest)),
+    patch: (path, ...rest) => timed(path, rest[1], api.patch(path, ...rest)),
+    delete: (path, ...rest) => timed(path, rest[1], api.delete(path, ...rest)),
   };
 }
