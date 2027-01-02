@@ -18,7 +18,7 @@ it('yanıtı gelmeyen kayıt süre dolunca biter; toplu işlem daha uzun bekleni
   void api.patch('/branches/1', {}).catch(note('şube'));
   void api.post('/approvals/bulk', {}).catch(note('toplu'));
   // Sunucuda iki dakikaya kadar sürebilen işler kısa süreye düşmez.
-  for (const path of ['/pos-hub/sources/1/sync', '/pos-hub/sources/1/rescan', '/purchasing/orders/1/send'])
+  for (const path of ['/pos-hub/sources/1/sync', '/pos-hub/sources/1/rescan', '/purchasing/orders/1/send', '/shift-list/send'])
     void api.post(path, {}).catch(note(path));
   void api.get('/branches').catch(note('okuma'));
   void api.post('/tasks', {}, { signal: new AbortController().signal }).catch(note('kendi süresi'));
@@ -28,5 +28,5 @@ it('yanıtı gelmeyen kayıt süre dolunca biter; toplu işlem daha uzun bekleni
   expect(done).toEqual(['şube TIMEOUT']);
   await vi.advanceTimersByTimeAsync(SLOW_WRITE_TIMEOUT_MS);
   expect(done).toEqual(['şube TIMEOUT', 'toplu TIMEOUT', '/pos-hub/sources/1/sync TIMEOUT',
-    '/pos-hub/sources/1/rescan TIMEOUT', '/purchasing/orders/1/send TIMEOUT']);
+    '/pos-hub/sources/1/rescan TIMEOUT', '/purchasing/orders/1/send TIMEOUT', '/shift-list/send TIMEOUT']);
 });

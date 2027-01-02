@@ -279,6 +279,8 @@ export interface ManualRevenueDay {
   branchName: string;
   businessDate: string;
   exists: boolean;
+  /** Formun açıldığı sürüm; kayıt yoksa `null`. Eski sunucu göndermez. */
+  version?: string | null;
   origin: 'MANUAL' | 'CLOSING' | null;
   total: number;
   note: string | null;

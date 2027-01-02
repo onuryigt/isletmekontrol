@@ -555,6 +555,45 @@ describe('gider ekranları', () => {
     expect(screen.getByText(/iki kaynak hiçbir zaman toplanmaz/)).toBeInTheDocument();
   });
 
+  it('elle ciro: form yeniden açılınca başkasının girdiği tutarı gösterir, kendi kaydında kapanır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const day = (total: number, version: string | null) => ({
+      branchId: BRANCH_ID, branchName: 'Kadıköy', businessDate: '2026-12-13', exists: !!version, version, origin: version ? 'MANUAL' : null, total, note: version ? 'Devir' : null,
+      lines: [{ lineId: 'l1', name: 'Nakit', kind: 'CASH', amount: total }], tillNet: null, canManage: true,
+    });
+    let now = day(0, null);
+    let hold: Promise<void> | null = null;
+    const { api } = renderApp('/panel/finans/elle-ciro', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(financeAccess()),
+        'GET /finance/manual-revenue': { from: '2026-12-01', to: '2026-12-13', items: [], total: 0, ignoredCount: 0, salesModuleOn: false, canCreate: true },
+        'GET /finance/manual-revenue/day': async () => { await hold; return now; },
+        'PUT /finance/manual-revenue': () => { now = day(5_030_000, '2026-12-13T11:00:00.000Z'); return { id: 'r1' }; },
+      },
+    });
+    const open = async () => { await user.click((await screen.findAllByRole('button', { name: /ciro gir/i }))[0]); return screen.findByRole('dialog'); };
+    let dialog = await open();
+    expect(await within(dialog).findByRole('textbox', { name: /Nakit/ })).toHaveValue('');
+    await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    now = day(5_000_000, '2026-12-13T10:00:00.000Z');
+    let release = () => {};
+    hold = new Promise((done) => { release = done; });
+    dialog = await open();
+    // Saklanan boş yanıt gösterilmez, taze yanıt beklenir.
+    expect(within(dialog).queryByRole('textbox', { name: /Nakit/ })).toBeNull();
+    release();
+    const cash = await within(dialog).findByRole('textbox', { name: /Nakit/ });
+    expect(cash).toHaveValue('50000');
+    await user.clear(cash);
+    await user.type(cash, '50300');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.find('PUT', '/finance/manual-revenue')[0].body).toMatchObject({ version: '2026-12-13T10:00:00.000Z', note: 'Devir' });
+  });
+
   it('k4-muhasebe 41: gelir kaynağı dağılımında önceki döneme göre değişim tutar ve yüzdeyle görünür', async () => {
     const user = userEvent.setup();
     const change = (current: number, previous: number, pct: number | null) => ({ current, previous, diff: current - previous, pct });

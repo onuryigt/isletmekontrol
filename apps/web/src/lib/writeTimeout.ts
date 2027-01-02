@@ -9,7 +9,7 @@ import { t } from '../i18n';
 export const WRITE_TIMEOUT_MS = 60_000;
 /** Çok kaydı birden işleyen ya da yapay zekâya soran istekler dakikalar sürebilir. */
 export const SLOW_WRITE_TIMEOUT_MS = 5 * 60_000;
-const SLOW = /^\/(ai|pos\/onboarding)\/|import|bulk|batch|generate|backfill|recalculate|accrue|copy|apply|from-|convert|refresh|reread|e-belge|mail|sync|scan|orders\/[^/]+\/send/i;
+const SLOW = /^\/(ai|pos\/onboarding)\/|import|bulk|batch|generate|backfill|recalculate|accrue|copy|apply|from-|convert|refresh|reread|e-belge|mail|sync|scan|(orders\/[^/]+|shift-list)\/send/i;
 
 export const writeTimeout = (path: string) => (SLOW.test(path) ? SLOW_WRITE_TIMEOUT_MS : WRITE_TIMEOUT_MS);
 

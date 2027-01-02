@@ -36,6 +36,8 @@ import { t } from '../../../i18n';
 function DayForm({ day, onClose, onSaving }: { day: ManualRevenueDay; onClose(): void; onSaving(on: boolean): void }) {
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(day.lines.map((l) => [l.lineId, l.amount ? tlInput(l.amount) : ''])));
   const [note, setNote] = useState(day.note ?? '');
+  // Arkada yenilenen sürüm değil, kutulardaki tutarların okunduğu sürüm gider.
+  const [opened] = useState(day.version);
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.put('/finance/manual-revenue', body), FINANCE_INVALIDATE);
   useEffect(() => {
@@ -50,7 +52,7 @@ function DayForm({ day, onClose, onSaving }: { day: ManualRevenueDay; onClose():
     if (total <= 0) return setError(t('En az bir ödeme kalemine tutar girin.'));
     setError(null);
     save.mutate(
-      { branchId: day.branchId, businessDate: day.businessDate, lines: parsed.map((p) => ({ lineId: p.line.lineId, amount: p.amount ?? 0 })), note: note.trim() || null },
+      { branchId: day.branchId, businessDate: day.businessDate, lines: parsed.map((p) => ({ lineId: p.line.lineId, amount: p.amount ?? 0 })), note: note.trim() || null, ...(day.version !== undefined && { version: opened }) },
       { onSuccess: onClose },
     );
   };
@@ -93,6 +95,8 @@ function RevenueDialog({ branches, initial, onClose }: { branches: ScopeBranch[]
   const [date, setDate] = useState(initial.day);
   const day = useManualRevenueDay(branchId, date);
   const [saving, setSaving] = useState(false);
+  // Kutular saklanan eski yanıtla dolmasın: başkası bu arada ciro girmiş olabilir.
+  const ready = !!day.data && day.isFetchedAfterMount;
   return (
     <Dialog open onClose={saving ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Günlük ciro gir')}</DialogTitle>
@@ -100,11 +104,11 @@ function RevenueDialog({ branches, initial, onClose }: { branches: ScopeBranch[]
         <Stack spacing={2} sx={{ mt: 1 }}>
           <FinanceBranchSelect branches={branches} value={branchId} onChange={setBranchId} disabled={saving} required fullWidth />
           <DayField label={t('İş günü')} value={date} onChange={setDate} max={todayKey()} disabled={saving} required fullWidth />
-          {day.isPending && !!branchId && !!date && <Loading rows={2} />}
+          {!ready && !day.error && !!branchId && !!date && <Loading rows={2} />}
           <ErrorAlert error={day.error} />
         </Stack>
       </DialogContent>
-      {day.data ? (
+      {day.data && ready ? (
         <DayForm key={`${day.data.branchId}|${day.data.businessDate}`} day={day.data} onClose={onClose} onSaving={setSaving} />
       ) : (
         <DialogActions>
