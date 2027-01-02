@@ -212,6 +212,16 @@ describe('fiyatları listeden düzenleme', () => {
     expect(api.find('PATCH', '/stock/products/p-tuz')).toHaveLength(0);
   });
 
+  it('bağlantı kopunca kalan kartlar beklenmez; yazılan tutarlar durur', async () => {
+    const { user, api, box } = await open({ 'PATCH /stock/products/p-sut': () => { throw new TypeError('Failed to fetch'); } });
+    await fill(user, box.getByLabelText('Un: Liste fiyatı'), '32,50');
+    await fill(user, box.getByLabelText('Süt: Liste fiyatı'), '40');
+    await user.click(box.getByRole('button', { name: '2 kartı kaydet' }));
+    expect(await box.findByText('Bağlantı koptuğu için gönderilmedi.')).toBeVisible();
+    expect(box.getByLabelText('Un: Liste fiyatı')).toHaveValue('32,50');
+    expect(api.find('PATCH', '/stock/products/p-un')).toHaveLength(0);
+  });
+
   it('kaydedilemeyen kart nedeniyle kalır; yeniden denemede kaydedilen kart bir daha gitmez', async () => {
     let n = 0;
     const { user, api, box } = await open({ 'PATCH /stock/products/p-sut': () => (n++ ? {} : reply(409, { message: 'Kart başka biri tarafından değiştirildi.' })) }); // i18n-ignore: test verisi

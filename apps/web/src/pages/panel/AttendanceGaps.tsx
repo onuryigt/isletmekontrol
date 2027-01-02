@@ -12,6 +12,7 @@ import { t } from '../../i18n';
 import { isOldServer } from '../../lib/accountCollection';
 import { fmtDay, fmtDuration, timeOf } from '../../lib/format';
 import { type RangeParams, useAccountMutation, useAccountQuery } from '../../lib/queries';
+import { linkLost, notSentText } from '../../lib/safePost';
 
 export interface AttendanceGap {
   kind: 'NO_CLOCK_OUT' | 'NO_RECORD';
@@ -56,13 +57,18 @@ export function AttendanceGaps({ params, enabled, onManual }: { params: RangePar
     const failed: string[] = [];
     // Sırayla: birinin çakışması ötekileri durdurmaz.
     // Eskiden yeniye: açık kalan eski kayıt, sonraki günün kaydını çakışmış gösterir.
-    for (const g of [...gaps].sort((a, b) => a.at.localeCompare(b.at))) {
+    const queue = [...gaps].sort((a, b) => a.at.localeCompare(b.at));
+    for (const [i, g] of queue.entries()) {
       const s = g.suggest!;
       try {
         if (g.recordId) await api.patch(`/attendance/${g.recordId}`, { ...(g.swapped ? { clockInAt: s.clockInAt } : {}), clockOutAt: s.clockOutAt, reason: g.swapped ? t('Çıkışta okutulan giriş: {dayanak}', { dayanak: evidence(g) }) : t('Unutulan çıkış: {dayanak}', { dayanak: evidence(g) }), onlyIfMissing: true });
         else await api.post('/attendance', { membershipId: g.membershipId, branchId: g.branchId, clockInAt: s.clockInAt, clockOutAt: s.clockOutAt, reason: t('Unutulan giriş çıkış: {dayanak}', { dayanak: evidence(g) }) });
       } catch (e) {
         failed.push(`${g.personName}, ${fmtDay(g.at)}: ${e instanceof Error ? e.message : ''}`);
+        if (linkLost(e)) {
+          failed.push(...queue.slice(i + 1).map((x) => `${x.personName}, ${fmtDay(x.at)}: ${notSentText()}`));
+          break;
+        }
       }
     }
     return { done: gaps.length - failed.length, failed };

@@ -243,6 +243,22 @@ describe('vardiya planı: klavyeyle saat, haftaya kopyalama, liste', () => {
     expect(posts.every((p) => p.note === 'Açılış' && p.allowWarnings === undefined && new Date(p.startsAt).getHours() === 9)).toBe(true);
   });
 
+  it('haftaya kopyalarken bağlantı kopunca kalan günler beklenmez', async () => {
+    let calls = 0;
+    const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes({
+      'GET /shifts': [shift],
+      'POST /shifts/check': { ok: true, blocked: false, needsConfirmation: false, issues: [], weekMinutes: 0, alternatives: [] },
+      'POST /shifts': () => { if (++calls > 1) throw new TypeError('Failed to fetch'); return reply(201, shift); },
+    }) });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Ayşe Yılmaz 09:00–17:00 vardiyasını düzenle' }))[0]);
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Vardiyayı düzenle' })).getByRole('button', { name: 'Haftaya kopyala' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Vardiyayı haftaya kopyala' });
+    await userEvent.click(within(dialog).getByRole('button', { name: '6 güne kopyala' }));
+    expect(await within(dialog).findByText('6 günden 1 tanesine vardiya eklendi.')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Bağlantı koptuğu için gönderilmedi.')).toHaveLength(4);
+    expect(api.find('POST', '/shifts')).toHaveLength(2);
+  });
+
   it('vardiya listesini personele gönderir (u-personel)', async () => {
     const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes({ 'POST /shift-list/send': { people: 3, emailed: 2, notified: 3, noEmail: ['Ayşe Yılmaz'], failed: [] } }) });
     await userEvent.click(await screen.findByRole('button', { name: 'Vardiya listesi' }));

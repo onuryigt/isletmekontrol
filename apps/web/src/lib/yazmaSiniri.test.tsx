@@ -8,7 +8,7 @@ import { makeQueryClient, REFRESH_LIMIT_MS } from '../App';
 import type { Api } from '../api/client';
 import { ownerAccess, signedInRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import { SLOW_WRITE_TIMEOUT_MS, WRITE_TIMEOUT_MS } from './writeTimeout';
+import { READ_TIMEOUT_MS, SLOW_WRITE_TIMEOUT_MS, WRITE_TIMEOUT_MS } from './writeTimeout';
 
 const seen = vi.hoisted(() => ({ api: undefined as unknown }));
 vi.mock('../components/NumberPasteGuard', async () => {
@@ -18,9 +18,9 @@ vi.mock('../components/NumberPasteGuard', async () => {
 
 afterEach(() => vi.useRealTimers());
 
-it('oturumun bütün yazma istekleri ve dosya yüklemesi süreyle sınırlıdır', async () => {
+it('oturumun bütün istekleri süreyle sınırlıdır', async () => {
   const hang = () => new Promise<never>(() => undefined);
-  renderApp('/panel', { token: 't', accountId: 'acc-1', routes: { ...signedInRoutes(ownerAccess()), 'POST /x': hang, 'PUT /x': hang, 'PATCH /x': hang, 'DELETE /x': hang, 'POST /dosya': hang } });
+  renderApp('/panel', { token: 't', accountId: 'acc-1', routes: { ...signedInRoutes(ownerAccess()), 'POST /x': hang, 'PUT /x': hang, 'PATCH /x': hang, 'DELETE /x': hang, 'GET /x': hang, 'POST /dosya': hang } });
   await waitFor(() => expect(seen.api).toBeTruthy());
   const api = seen.api as Api;
   vi.useFakeTimers();
@@ -30,9 +30,12 @@ it('oturumun bütün yazma istekleri ve dosya yüklemesi süreyle sınırlıdır
   void api.put('/x', {}).catch(note('put'));
   void api.patch('/x', {}).catch(note('patch'));
   void api.delete('/x').catch(note('delete'));
+  void api.get('/x').catch(note('okuma'));
   void api.upload('/dosya', new FormData()).catch(note('dosya'));
   await act(() => vi.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS));
   expect(ended).toEqual(['post TIMEOUT', 'put TIMEOUT', 'patch TIMEOUT', 'delete TIMEOUT']);
+  await act(() => vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - WRITE_TIMEOUT_MS));
+  expect(ended.at(-1)).toBe('okuma TIMEOUT');
   await act(() => vi.advanceTimersByTimeAsync(SLOW_WRITE_TIMEOUT_MS));
   expect(ended).toContain('dosya TIMEOUT');
 });

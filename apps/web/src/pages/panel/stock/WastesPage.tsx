@@ -46,6 +46,7 @@ import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/u
 import { useFormDraft } from '../../../lib/formDraft';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { linkLost } from '../../../lib/safePost';
 import { useSession } from '../../../lib/session';
 import { fmtQty, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useProductLookup, useWasteReasons, useWastes, type Waste, type WasteList, type WasteGroupBy } from '../../../lib/stock';
 import {
@@ -118,13 +119,15 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
     const res = await create<{ items: Waste[] }>(v.body);
     // Fotoğraflar kayıttan sonra yüklenir; biri yüklenemezse kayıt yine de geçerlidir.
     const failed: string[] = [];
+    let lost = false;
     for (const [i, file] of v.photos.entries()) {
       const waste = res.items[i];
       if (!file || !waste) continue;
       if (!isCurrentSession()) { reportUnsentFile(); break; }
+      if (lost) { failed.push(waste.productName); continue; }
       const form = new FormData();
       form.append('photo', file);
-      await api.upload(`/stock/wastes/${waste.id}/photo`, form).catch(() => failed.push(waste.productName));
+      await api.upload(`/stock/wastes/${waste.id}/photo`, form).catch((e) => { failed.push(waste.productName); lost = linkLost(e); });
     }
     return { ...res, failed };
   }, STOCK_INVALIDATE);

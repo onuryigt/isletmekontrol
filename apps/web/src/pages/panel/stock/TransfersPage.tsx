@@ -471,7 +471,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
   const draft = useAccountMutation((api) => api.post<{ invoices: { id: string }[] }>(`/stock/transfers/${id}/difference-invoice`, {}), [...STOCK2_INVALIDATE, 'ledger-invoices']);
   if (editing && t) return <TransferDialog scope={scope} editing={t} onClose={() => setEditing(false)} />;
   return (
-    <Dialog open onClose={act.isPending || note.isPending || draft.isPending ? undefined : onClose} maxWidth="md" fullWidth sx={t?.handover ? {
+    <Dialog open onClose={act.isPending || draft.isPending ? undefined : onClose} maxWidth="md" fullWidth sx={t?.handover ? {
       '@media print': {
         '& .MuiDialogActions-root, & .MuiBackdrop-root': { display: 'none' },
         '& .MuiDialog-container, & .MuiDialog-paper, & .MuiDialogContent-root, & .MuiTableContainer-root': {
@@ -622,7 +622,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={act.isPending || note.isPending || draft.isPending}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={act.isPending || draft.isPending}>{translate('Kapat')}</Button>
         {t?.handover && <Button onClick={() => window.print()}>{translate('Teslim ve gönderim formu')}</Button>}
         {t?.can.edit && <Button onClick={() => setEditing(true)}>{translate('Düzenle')}</Button>}
         {t?.status === 'RECEIVED' && t.hasDifference && (

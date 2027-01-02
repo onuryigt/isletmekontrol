@@ -7,6 +7,7 @@ import { ConfirmDialog, errorText } from '../../components/common';
 import { t } from '../../i18n';
 import { can } from '../../lib/permissions';
 import { useInvitations, useMembers, useOnboarding, useRoles } from '../../lib/queries';
+import { linkLost } from '../../lib/safePost';
 import { useAccess, useSession } from '../../lib/session';
 import { inviteLink, isPendingInvitation, PendingInviteAction } from './PeopleDialogs';
 import { address, draftProblem, isTeamRole, parseTeam, TEAM_LIMIT, type TeamDraft } from './teamDraft';
@@ -121,6 +122,7 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
       for (const row of pending) {
         if (!mounted.current) break;
         let result: Partial<Entry>;
+        let stop = false;
         try {
           const invitation = await api.post<CreatedInvitation>('/invitations', {
             email: address(row.email), roleId: row.roleId, units: [{ branchId: branch.id }], onboardingStaffOnly: true,
@@ -128,8 +130,11 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
           result = { invitation, error: undefined };
         } catch (error) {
           result = { error: errorText(error), pendingConflict: isPendingInvitation(error) };
+          stop = linkLost(error);
         }
         if (mounted.current) setRows((old) => old.map((r) => r.id === row.id ? { ...r, ...result } : r));
+        // Kalanlar listede bekler; kişi bağlantı gelince yeniden onaylar.
+        if (stop) break;
       }
     } finally {
       // Bağlantı kesilmiş olsa bile davet kayda geçmiş olabilir. Yeniden

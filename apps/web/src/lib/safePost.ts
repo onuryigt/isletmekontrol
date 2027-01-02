@@ -38,6 +38,11 @@ export function assertOnline() {
   if (!onlineManager.isOnline()) throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'), 'OFFLINE');
 }
 
+/** Sunucuya ulaşılamıyor: sıradaki kayıtların da yanıtı gelmez, satır satır gönderen pencere burada durur. */
+export const linkLost = (err: unknown): boolean => err instanceof ApiError && err.status === 0;
+/** Duran pencerede sıradakilerin yanında yazar. */
+export const notSentText = () => t('Bağlantı koptuğu için gönderilmedi.');
+
 /** Kayıt yazıldıktan sonraki adım (dosya yükleme) başarısız olursa hata bunu taşır. */
 export async function afterSave<T>(step: Promise<T>): Promise<T> {
   try {

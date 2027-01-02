@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { errorText } from '../../../components/common';
 import { currentLocale, t } from '../../../i18n';
 import { useAccountMutation } from '../../../lib/queries';
+import { linkLost, notSentText } from '../../../lib/safePost';
 import { type ProductRow, STOCK_INVALIDATE } from '../../../lib/stock';
 import { kurusOf, MoneyField, tlInput } from './common';
 import { readUnitPrice, unitPriceInput } from './TransferPrices';
@@ -41,12 +42,16 @@ export function ProductPricesDialog({ products, onClose, onDone }: { products: P
   const save = useAccountMutation(async (api, list: typeof changed) => {
     const ok: typeof changed = [];
     const errors: Record<string, string> = {};
-    for (const x of list) {
+    for (const [i, x] of list.entries()) {
       try {
         await api.patch(`/stock/products/${x.p.id}`, x.body);
         ok.push(x);
       } catch (e) {
         errors[x.p.id] = errorText(e);
+        if (linkLost(e)) {
+          for (const rest of list.slice(i + 1)) errors[rest.p.id] = notSentText();
+          break;
+        }
       }
     }
     return { ok, errors };
