@@ -425,3 +425,57 @@ it('sorgu eski iadeyi kayıtlı tutarıyla gösterir, para teslimini varsaymaz',
   expect(message).not.toHaveTextContent('$');
   expect(api.looseRefund).not.toHaveBeenCalled();
 });
+
+const ticket = { id: 't9', number: 9, tableName: 'Masa 3', customerLabel: null, total: 9000, amount: 4500, closedAt: '2027-01-02T09:05:00.000Z', paymentNames: ['Nakit'], currency: 'TRY' };
+function setupMatch(receiptMatch: ReturnType<typeof vi.fn>, online = true) {
+  const { api } = setup();
+  const open = vi.fn();
+  const view = <WasteDialog refund api={{ ...api, receiptMatch } as unknown as PosApi} settings={{ looseRefund: true } as PosSettingsValues}
+    scope="a" online={online} timeZone="Europe/Istanbul" onSearch={vi.fn()} onTicket={open} onClose={vi.fn()} />;
+  return { api, open, view };
+}
+async function pick() {
+  fireEvent.click(await screen.findByText('Çay'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Ekle/ }));
+}
+it('seçilen ürünün satıldığı adisyonu gösterir; dokununca o adisyon açılır', async () => {
+  const match = vi.fn().mockResolvedValue({ days: 30, rows: [ticket] });
+  const { open, view, api } = setupMatch(match);
+  render(view);
+  await screen.findByText('Nakit');
+  expect(match).not.toHaveBeenCalled();
+  await pick();
+  const row = await screen.findByRole('button', { name: /#9/ });
+  expect(match).toHaveBeenCalledWith([{ menuItemId: 'p', quantity: 1 }]);
+  expect(row).toHaveTextContent('Masa 3');
+  expect(row).toHaveTextContent('12:05');
+  expect(row).toHaveTextContent('Nakit');
+  expect(row).toHaveTextContent(/45,00/);
+  fireEvent.click(row);
+  expect(open).toHaveBeenCalledWith('t9');
+  expect(api.looseRefund).not.toHaveBeenCalled();
+});
+it('adisyon yoksa söyler, okunamazsa fişsiz iadeyi engellemez', async () => {
+  const none = setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [] }));
+  const ui = render(none.view);
+  await pick();
+  await screen.findByText('Görebildiğiniz adisyonlarda son 30 günde bu ürünlerin satışı bulunamadı.');
+  ui.unmount();
+  const bad = setupMatch(vi.fn().mockRejectedValue(new TypeError()));
+  render(bad.view);
+  await submit();
+  await screen.findByText(/İade kaydedildi/);
+});
+it('satır değişince geç gelen eski sonuç gösterilmez', async () => {
+  let late!: (v: unknown) => void;
+  const match = vi.fn().mockImplementationOnce(() => new Promise(r => { late = r; })).mockResolvedValue({ days: 30, rows: [{ ...ticket, id: 'yeni', number: 10 }] });
+  render(setupMatch(match).view);
+  await pick();
+  await pick();
+  await screen.findByRole('button', { name: /#10/ });
+  await act(async () => late({ days: 30, rows: [ticket] }));
+  expect(screen.queryByRole('button', { name: /#9/ })).toBeNull();
+  fireEvent.click(screen.getAllByText('Çıkar')[0]);
+  fireEvent.click(screen.getAllByText('Çıkar')[0]);
+  await waitFor(() => expect(screen.queryByRole('button', { name: /#1?[09]/ })).toBeNull());
+});

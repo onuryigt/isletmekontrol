@@ -197,6 +197,23 @@ describe('⋮ menü ve durum (D1-3, D1-15)', () => {
     expect(s.commands).toHaveLength(0);
   });
 
+  it('fişsiz iadede ürünün satıldığı adisyona dokununca adisyonun ayrıntısı açılır', async () => {
+    const s = server({ cfg: cfgOf({ looseRefund: true }) });
+    s.routes['GET /pos/receipts/match'] = { days: 30, rows: [{ id: 'r7', number: 7, tableName: null, customerLabel: null, total: 3000, amount: 1000, closedAt: '2027-01-02T09:05:00.000Z', paymentNames: ['Nakit'], currency: 'TRY' }] };
+    s.routes['GET /pos/receipts'] = { page: 1, pages: 1, total: 0, summary: { paidCount: 0, total: 0, paidTotal: 0 }, rows: [] };
+    const detail = vi.fn(() => new Promise<never>(() => undefined));
+    s.routes['GET /pos/receipts/r7'] = detail;
+    const api = renderPos({ ...s.routes, 'GET /pos/terminal/ops': opsOf({ takePayment: true, viewClosedTickets: true, viewPastTickets: true }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByText('Fişsiz iade'));
+    await userEvent.click(await within(await screen.findByRole('dialog', { name: 'Fişsiz iade' })).findByText('Çay'));
+    await userEvent.click(await screen.findByRole('button', { name: /^Ekle/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /#7/ }));
+    await waitFor(() => expect(detail).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fişsiz iade' })).toBeNull());
+    expect(api.find('GET', '/pos/receipts/match')[0].query.get('items')).toBe(`${ITEM_CAY}:1`);
+  });
+
   it.each(['allowed', 'restricted', 'noPermission'])('hediye kartı menüsü yönteme ve yetkiye bağlı (%s)', async role => {
     const s = server({ methods: [{ ...METHODS[0], kind: 'ACCOUNT', name: 'Kartım', provider: 'GIFT_CARD' }] });
     const ops = opsOf();

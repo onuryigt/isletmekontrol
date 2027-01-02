@@ -44,3 +44,12 @@ Hesap sahibi dışında herkes başka bir yetkilinin PIN'ini ister; iade ve onay
 ## Nasıl kaydolur
 
 Arkada numaralı, ödemesiz ve kapalı bir adisyon oluşur; sebebi "Fişsiz iade"dir. Mutfağa gitmez, iptal satışı yazılmaz. Para açık kasadan çıkar; iade fişi (`<numara>-İ1`) ciroya, KDV'ye, ürün ve gün sonu raporlarına eksi yazılır. İade raporunda ve adisyon ayrıntısında `kind` değeri `LOOSE`, adı "Fişsiz iade"dir. Muhasebe aktarımına satışı beklemeden gider. Geri alması yoktur.
+
+## Asıl adisyonu bulma
+
+`GET /pos/receipts/match?items=<ürün>:<adet>,…` (personel oturumu, yalnız okur; en çok 40 satır) seçilen ürünlerin **hepsini** istenen adet kadar iade edilebilir olarak içeren ödenmiş adisyonları verir: son 30 gün, aynı şube, en yeni üç adisyon.
+
+- Yalnız kişinin görebildiği adisyonlar gelir; kapanan ve geçmiş adisyon izinleri adisyon listesindekiyle aynıdır.
+- Aynı ürünün ayrı satırları toplanır, daha önce iade edilen adet düşülür. Menünün içindeki ürün tek başına aranmaz; menü kendisi aranır.
+- `amount`: aranan adetlere o satışta ödenen tutar (indirim düşülmüş).
+- Kasa ekranı ürün seçildikçe arar. Adisyona dokununca fişsiz iade kapanır, adisyonun ayrıntısı açılır; iade oradan yapılır. Arama okunamazsa fişsiz iade yine yapılabilir.

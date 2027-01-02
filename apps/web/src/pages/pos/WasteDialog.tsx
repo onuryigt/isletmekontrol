@@ -13,6 +13,7 @@ import { approvalRequest, opsErrorText, type ApprovalRequest, type TerminalOps }
 import { ApprovalDialog } from './ApprovalDialog';
 import { OptionDialog, type OptionDialogResult } from './OptionDialog';
 import { ReasonDialog } from './ReasonDialog';
+import { RefundTicketMatches } from './RefundTicketMatches';
 import { RegisterTextField } from './RegisterTextField';
 import { SetMenuDialog, type SetMenuDialogResult } from './SetMenuDialog';
 import { ReasonPrompt, reasonsFor } from './payment/ReasonPrompt';
@@ -22,7 +23,7 @@ import { useLanguage } from './terminalLanguage';
 
 type Row = WasteBody['items'][number];
 type Saved = { closingOpId?: string; receipts: (WasteReceipt & { currency?: string })[]; pendingCurrency?: string; pending?: WasteBody | LooseRefundBody; undo?: { ticketId: string; clientOpId: string } };
-type Props = { refund?: boolean; onSearch?(): void; scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onFatal?(err: unknown): boolean; onClose(): void };
+type Props = { refund?: boolean; onSearch?(): void; onTicket?(id: string): void; timeZone?: string; scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onFatal?(err: unknown): boolean; onClose(): void };
 
 // Oturum veya ağ hatası, önceki yazmanın sunucuya ulaşmadığı anlamına gelmez.
 function rejected(err: unknown) {
@@ -83,7 +84,7 @@ export function WasteDialog(props: Props) {
   return <EntryDialog key={(props.refund ? 'refund:' : 'waste:') + props.scope} {...props} />;
 }
 
-function EntryDialog({ refund = false, onSearch, scope, api, settings, online, onFatal, onClose }: Props) {
+function EntryDialog({ refund = false, onSearch, onTicket, timeZone, scope, api, settings, online, onFatal, onClose }: Props) {
   const rt = useOfflineOptional()?.rt;
   const { t } = useLanguage();
   const key = (refund ? 'pos:loose-refund:' : 'pos:waste:') + scope;
@@ -467,6 +468,8 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
             {r.unitPrice != null && ' · ' + recorded(r.unitPrice, pendingCurrency)}{r.note && ' · ' + r.note}</Typography>
           <Button disabled={frozen} onClick={() => setRows(rows.filter((_, i) => i !== index))}>{t('Çıkar', 'Remove')}</Button>
         </Stack>)}
+        {refund && onTicket && !!data && online && saved && !saved.pending &&
+          <RefundTicketMatches api={api} items={rows} timeZone={timeZone} disabled={frozen} onTicket={onTicket} />}
         {!!data && !saved?.pending && !saved?.undo && <>
           <RegisterTextField label={t('Ürün ara', 'Search products')} value={search} disabled={!online || frozen}
             onValue={v => { filter(v); setLimit(30); }} />

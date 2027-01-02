@@ -613,7 +613,8 @@ export function TerminalApp({
       <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
       {allowLoose && refundFor === wasteScope && <WasteDialog key={'refund:' + wasteScope} refund scope={wasteScope} api={api} settings={settings}
         online={online} onFatal={onFatal} onClose={() => setRefundFor(undefined)}
-        onSearch={shell.onHistorySearch && (() => { setRefundFor(undefined); shell.onHistorySearch?.(); })} />}
+        onSearch={shell.onHistorySearch && (() => { setRefundFor(undefined); shell.onHistorySearch?.(); })}
+        timeZone={tz} onTicket={shell.onHistorySearch && (id => { setRefundFor(undefined); shell.onHistorySearch?.(); setHDetail(id); })} />}
       {giftEnabled && giftFor === wasteScope && <GiftDesk key={wasteScope} terminal={home.terminal.id} cashier={membershipId}
         api={api} currency={home.terminal.currency} onFatal={onFatal} close={() => setGiftFor(undefined)} />}
       {wasteFor === wasteScope && <WasteDialog key={wasteScope} scope={wasteScope} api={api} settings={settings}

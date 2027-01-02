@@ -7,6 +7,11 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsOptio
 
 const DAY = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 
+/** GET /pos/receipts/match: iade edilecek ürünler, `<ürün>:<adet>` virgülle. */
+export class ReceiptMatchQueryDto {
+  @IsString() @Matches(/^[0-9a-f-]{36}:(?!0+(?:\.0+)?(?:,|$))\d{1,3}(?:\.\d{1,3})?(?:,[0-9a-f-]{36}:(?!0+(?:\.0+)?(?:,|$))\d{1,3}(?:\.\d{1,3})?){0,39}$/i, { message: 'Ürün ve adet okunamadı.' }) items!: string;
+}
+
 /** GET /pos/receipts: kapanmış adisyonlar (tarih aralığı şubenin saat diliminde, uçlar dahil). */
 export class ReceiptQueryDto {
   @IsOptional() @IsDateString({ strict: true }) @Matches(DAY, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) from?: string;

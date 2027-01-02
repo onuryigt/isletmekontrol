@@ -68,6 +68,11 @@ export interface WasteBody {
   reason?: string;
   reasonNote: string | null;
 }
+/** `amount`: aranan adetlere o satışta ödenen, iade edilebilir tutar. */
+export interface ReceiptMatches {
+  days: number;
+  rows: { id: string; number: number; tableName: string | null; customerLabel: string | null; total: number; amount: number; closedAt: string; paymentNames: string[]; currency?: string }[];
+}
 export interface LooseRefundBody extends WasteBody { methodId: string; amount: number; restock: boolean }
 export interface LooseRefundReceipt { currency?: string | null; ticketId: string; number: number; refundId: string; amount: number; restock: boolean; duplicate: boolean; payments: { methodId: string; amount: number; status: string }[] }
 type LooseStatus = OpStatus & { acceptsClose?: boolean; closed?: boolean; loose?: LooseRefundReceipt | WasteReceipt };
@@ -239,6 +244,9 @@ export function createPosApi(deps: PosApiDeps) {
     directLogin: (pin: string) => api.post<StaffSession>('/pos/session/pin', { pin }, NO_ACCOUNT),
     setDailyLimits: (id: string, limits: number[]) => api.put('/pos/daily-limits/' + encodeURIComponent(id), { limits }, staff()),
     receipts: (query: string) => api.get<ReceiptPage>(`/pos/receipts?${query}`, staff()),
+    /** İade edilecek ürünlerin satıldığı adisyonlar (yalnız okur). */
+    receiptMatch: (items: { menuItemId: string; quantity: number }[]) =>
+      api.get<ReceiptMatches>(`/pos/receipts/match?items=${items.map(i => `${encodeURIComponent(i.menuItemId)}:${i.quantity}`).join(',')}`, staff()),
     receipt: (id: string) => api.get<ReceiptDetail>(`/pos/receipts/${encodeURIComponent(id)}`, staff()),
     // ---- POS-4 ----
     /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
