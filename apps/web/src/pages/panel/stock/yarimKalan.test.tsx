@@ -3,9 +3,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { BRANCH_ID, BUSINESS_ID, gate, reply, type Route } from '../../../test/fakeApi';
+import { BRANCH_ID, BUSINESS_ID, gate, reply, signedInRoutes, type Route } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { baseRoutes, lookup, signedIn, stockAccess, wasteList, WH_MAIN } from './fixtures';
+import { baseRoutes as denetimRoutes, managerAccess } from '../inspections/fixtures';
+import { baseRoutes, lookup, productList, signedIn, stockAccess, wasteList, WH_MAIN } from './fixtures';
 
 const KEPT = () => Object.keys(localStorage).filter((k) => k.startsWith('ik.formDraft.'));
 const BANNER = /Yarım kalan kaydınız var/;
@@ -159,5 +160,48 @@ describe('öteki uzun formlar', () => {
       expect(await within(dialog).findByLabelText(product)).toHaveValue('Un');
       expect(within(dialog).getByLabelText(qty!)).toHaveValue('3');
     } else expect(within(dialog).getByLabelText('Not')).toHaveValue('Cuma sabahına');
+  });
+
+  it('stok kartı: kapanınca yazılan kalır, sürdürülür', async () => {
+    renderApp('/panel/stok/urunler', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/products': productList({ items: [] }), 'GET /stock/categories': { canManage: true, items: [] } } });
+    let dialog = await openForm('Ürün ekle', 'Ürün kartı ekle');
+    await user.type(within(dialog).getByRole('textbox', { name: /Ürün adı/ }), 'Badem sütü');
+    await shut(dialog);
+    dialog = await openForm('Ürün ekle', 'Ürün kartı ekle');
+    await user.click(within(dialog).getByRole('button', { name: 'Devam et' }));
+    expect(within(dialog).getByRole('textbox', { name: /Ürün adı/ })).toHaveValue('Badem sütü');
+  });
+
+  it('şubelere mesaj: yazı geri gelir, gönderilince taslak kalmaz', async () => {
+    const { api } = renderApp('/panel/sube-yazismalari?yeni=1', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(stockAccess()),
+        'GET /hq-messages': { items: [], counts: { open: 0, unread: 0, waitingOnMe: 0, overdue: 0 }, sides: ['HQ'] },
+        'GET /hq-messages/branches': { items: [{ id: BRANCH_ID, name: 'Kadıköy', side: 'HQ' }] },
+        'POST /hq-messages': { items: [], count: 2 },
+      },
+    });
+    let dialog = await screen.findByRole('dialog', { name: 'Şubelere yazın' });
+    await user.type(within(dialog).getByRole('textbox', { name: /Konu/ }), 'Hafta sonu');
+    await user.type(within(dialog).getByRole('textbox', { name: /Mesaj/ }), 'Afişleri asın.');
+    await shut(dialog);
+    dialog = await openForm('Yeni yazışma', 'Şubelere yazın');
+    await user.click(within(dialog).getByRole('button', { name: 'Devam et' }));
+    expect(within(dialog).getByRole('textbox', { name: /Mesaj/ })).toHaveValue('Afişleri asın.');
+    await user.click(within(dialog).getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('POST', '/hq-messages')).toHaveLength(1);
+    expect(KEPT()).toHaveLength(0);
+  });
+
+  it('denetim formu: kapanınca yazılan kalır, sürdürülür', async () => {
+    renderApp('/panel/denetimler/formlar', { ...signedIn, routes: { ...denetimRoutes(managerAccess()), 'GET /inspections/forms': { canEdit: true, items: [] }, 'GET /inspections/questions': { items: [] } } });
+    let dialog = await openForm('Yeni form', 'Yeni denetim formu');
+    await user.type(within(dialog).getByRole('textbox', { name: /Form adı/ }), 'Açılış');
+    await shut(dialog);
+    dialog = await openForm('Yeni form', 'Yeni denetim formu');
+    await user.click(within(dialog).getByRole('button', { name: 'Devam et' }));
+    expect(within(dialog).getByRole('textbox', { name: /Form adı/ })).toHaveValue('Açılış');
   });
 });
