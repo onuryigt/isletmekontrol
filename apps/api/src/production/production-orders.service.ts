@@ -23,6 +23,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { refuseReused, requestKey, requestReused, seenRequest, type RequestKey } from '../db/request-repeat';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { Dec, dec, MOVEMENT_TYPES, MovementType, num, roundCost, ZERO } from '../stock/stock';
@@ -135,6 +136,7 @@ export class ProductionOrdersService {
     access: Access,
     p: { recipeId: string; branch: StockBranch; sourceWarehouseId: string; outputWarehouseId: string; lineId: string | null; plannedDate: Date; quantity: Dec; lotNo?: string | null; expiryDate?: Date | null; note?: string | null; planId?: string; planItemId?: string },
     name: string,
+    request?: RequestKey,
   ) {
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "businesses" WHERE "id" = ${p.branch.businessId}::uuid FOR UPDATE`);
     // Reçete kartlar kilitlenince okunur: emre donan miktar kartın son birimiyledir.
@@ -144,6 +146,7 @@ export class ProductionOrdersService {
     const last = await tx.productionWorkOrder.findFirst({ where: { businessId: p.branch.businessId }, orderBy: { no: 'desc' }, select: { no: true } });
     const wo = await tx.productionWorkOrder.create({
       data: {
+        id: request?.id,
         accountId: access.accountId,
         businessId: p.branch.businessId,
         branchId: p.branch.id,
@@ -184,7 +187,7 @@ export class ProductionOrdersService {
         })),
       });
     }
-    await audit(tx, access, { action: 'production.order_created', entityType: 'PRODUCTION_WORK_ORDER', entityId: wo.id, meta: { no: wo.no, recipe: recipe.name, quantity: Number(p.quantity), plan: !!p.planId, steps: steps.length } });
+    await audit(tx, access, { action: 'production.order_created', entityType: 'PRODUCTION_WORK_ORDER', entityId: wo.id, meta: { no: wo.no, recipe: recipe.name, quantity: Number(p.quantity), plan: !!p.planId, steps: steps.length }, request });
     return wo;
   }
 
@@ -201,7 +204,8 @@ export class ProductionOrdersService {
   // -------------------------------------------------------------------------
 
   create(access: Access, dto: CreateWorkOrderDto) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['production-order'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       requireAny(access, ['PRODUCTION_MANAGE']);
       const { warehouse: src, branch } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['PRODUCTION_MANAGE'], { active: true });
       let outId = src.id;
@@ -210,6 +214,11 @@ export class ProductionOrdersService {
         const { warehouse: out, branch: outBranch } = await coveredWarehouse(tx, access, dto.outputWarehouseId, ['PRODUCTION_MANAGE'], { active: true });
         if (outBranch.businessId !== branch.businessId) throw new BadRequestException('Ürün deposu aynı işletmede olmalı.');
         outId = out.id;
+      }
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.productionWorkOrder.findUnique({ where: { id: request.id }, select: { status: true } });
+        if (!old || old.status === 'CANCELLED' || old.status === 'REVERSED') requestReused();
+        return { ...(await this.detailIn(tx, access, request.id)), duplicate: true };
       }
       const line = await this.lineFor(tx, dto.lineId, branch.id);
       const name = await actorName(tx, access);
@@ -229,9 +238,10 @@ export class ProductionOrdersService {
           note: dto.note,
         },
         name,
+        request,
       );
       return this.detailIn(tx, access, wo.id);
-    });
+    }));
   }
 
   /** Bugün ne kadar üretmeli: haftanın aynı günlerindeki kullanım, stok ve açık iş emirleri. */

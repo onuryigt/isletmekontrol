@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { audit, AUDIT_ACTIONS } from '../audit/audit';
 import { inChunks } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -322,8 +323,18 @@ export class RecurringCostsService {
   }
 
   create(access: Access, dto: CreateRecurringCostDto) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['recurring-cost'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE'], { active: true });
+      const view = async (row: Prisma.RecurringCostGetPayload<{ include: typeof COST_INCLUDE }>) => {
+        const tags = await tagsOf(tx, 'RECURRING_COST', [row.id]);
+        return this.costView(row, { nextDue: await this.nextDue(tx, row.id), documents: [], canManage: true, tags: tags.get(row.id) ?? [] });
+      };
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.recurringCost.findUnique({ where: { id: request.id }, include: COST_INCLUDE });
+        if (!old || old.archivedAt) requestReused();
+        return { ...(await view(old)), duplicate: true };
+      }
       const today = businessToday(branch, this.now());
       const input = {
         schedule: dto.schedule,
@@ -344,6 +355,7 @@ export class RecurringCostsService {
       if (dto.autoInvoice) await this.assertSupplier(tx, supplier?.supplierId);
       const row = await tx.recurringCost.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           businessId: branch.businessId,
           branchId: branch.id,
@@ -373,12 +385,12 @@ export class RecurringCostsService {
         entityType: 'RECURRING_COST',
         entityId: row.id,
         meta: { created: true, name: row.name, branchName: branch.name, amount: row.amount, schedule: scheduleText(input), generated },
+        request,
       });
       await setTags(tx, access.accountId, branch.businessId, 'RECURRING_COST', row.id, dto.tagIds, expenseTagFits);
       if (row.autoInvoiceFrom) await this.openDue(tx, [branch], row.id);
-      const tags = await tagsOf(tx, 'RECURRING_COST', [row.id]);
-      return this.costView(row, { nextDue: await this.nextDue(tx, row.id), documents: [], canManage: true, tags: tags.get(row.id) ?? [] });
-    });
+      return view(row);
+    }));
   }
 
   update(access: Access, id: string, dto: UpdateRecurringCostDto) {

@@ -18,6 +18,7 @@ import { convertQuantity, convertUnitPrice, dec, nameKey, ZERO } from '../stock/
 import { effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from '../stock/stock-branch-levels';
 import { CONSUMPTION_TYPES, dailyUseOf } from '../stock/stock-consumption';
 import { lineRemaining } from '../stock/stock-request-shipments';
+import { refuseReused, requestKey, requestRowId, seenRequest } from '../db/request-repeat';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
@@ -389,9 +390,14 @@ export class PurchasingInsightsService {
 
   /** Seçilen önerilerden tedarikçi başına birer taslak sipariş. */
   orderFromSuggestions(access: Access, dto: SuggestionOrderDto, source: 'SUGGESTION' | 'REQUEST' = 'SUGGESTION', note?: (tx: Tx) => Promise<string | null>) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['purchase-suggestion', source], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_MANAGE']);
       const { warehouse } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_MANAGE'], { active: true });
+      if (request && (await seenRequest(tx, access, request))) {
+        const ids = [...new Set(dto.lines.map((l) => l.supplierId))].map((_, i) => requestRowId(request, i));
+        return { orders: await this.purchasing.repeatedOrders(tx, access, ids), duplicate: true };
+      }
       const products = await tx.stockProduct.findMany({ where: { id: { in: dto.lines.map((l) => l.productId) } }, select: { id: true, unitId: true, businessId: true } });
       const unitOf = new Map(products.filter((p) => p.businessId === warehouse.businessId).map((p) => [p.id, p.unitId]));
       const bySupplier = new Map<string, { productId: string; unitId: string; quantity: number }[]>();
@@ -407,10 +413,10 @@ export class PurchasingInsightsService {
       const name = await actorName(tx, access);
       const created = [];
       for (const [supplierId, lines] of bySupplier) {
-        created.push(await this.purchasing.createOrderIn(tx, access, name, { warehouseId: warehouse.id, supplierId, lines, note: note ? await note(tx) : null }, source, ['STOCK_MANAGE']));
+        created.push(await this.purchasing.createOrderIn(tx, access, name, { warehouseId: warehouse.id, supplierId, lines, note: note ? await note(tx) : null }, source, ['STOCK_MANAGE'], request && { id: requestRowId(request, created.length), request: created.length ? undefined : request }));
       }
       return { orders: await this.purchasing.orderViews(tx, access, created) };
-    });
+    }));
   }
 
   /**

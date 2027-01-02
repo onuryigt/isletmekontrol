@@ -68,8 +68,15 @@ export async function seenRequest(tx: Tx, access: Access, key: RequestKey | unde
 /** Birincil anahtarı isteğin kimliği olan tablolar. Satır güvenliği yüzünden veritabanı çakışan alanı söylemez, yalnız tablo bilinir. */
 const KEYED: readonly string[] = [
   'Expense', 'StaffLedgerEntry', 'LedgerInvoice', 'OtherPayment', 'FranchiseLedgerEntry', 'LoyaltyTransaction', 'LoyaltyAdjustRequest',
-  'PosStaffPointTx', 'BonusPointAdjustment', 'ChannelSettlement', 'FixedAsset', 'ShiftHandover',
+  'PosStaffPointTx', 'BonusPointAdjustment', 'ChannelSettlement', 'FixedAsset', 'ShiftHandover', 'PurchaseOrder', 'PurchaseRequest', 'RecurringCost', 'ProductionWorkOrder',
 ] satisfies Prisma.ModelName[];
+
+/** Tek istek birden çok kayıt açıyorsa (`index` 0'dan) ilki isteğin kimliğini, ötekiler ondan türeyeni alır: tekrar hepsini bulur. */
+export function requestRowId(key: RequestKey, index: number): string {
+  if (!index) return key.id;
+  const h = createHash('sha256').update(`${key.id}:${index}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 /** Kimlik başka hesapta (ya da çok önce) kullanılmışsa birincil anahtar reddeder ve işlem bütünüyle geri alınır. */
 export async function refuseReused<T>(key: RequestKey | undefined, work: Promise<T>): Promise<T> {

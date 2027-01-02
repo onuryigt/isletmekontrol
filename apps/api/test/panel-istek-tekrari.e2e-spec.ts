@@ -1,6 +1,7 @@
 /**
  * Panel kayıtlarında yanıtı kaybolan isteğin tekrarı (docs/istek-tekrari.md): gider, personel
- * ödemesi, finans belgesi, diğer ödeme, merkez cari, sadakat, puan, hakediş ve demirbaş.
+ * ödemesi, finans belgesi, diğer ödeme, merkez cari, sadakat, puan, hakediş, demirbaş, sabit maliyet,
+ * satın alma talebi ve siparişi, iş emri.
  */
 import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
@@ -18,6 +19,7 @@ const day = dayIn(new Date(), 'Europe/Istanbul');
 const ENDPOINTS = [
   'gider', 'personel ödemesi', 'numarasız belge', 'diğer ödeme', 'merkez cari', 'mahsup', 'ortak gider',
   'sadakat kazanım', 'sadakat kullanım', 'sadakat düzeltme', 'sadakat onaylı düzeltme', 'personel puanı', 'prim puanı', 'hakediş', 'demirbaş',
+  'sabit maliyet', 'satın alma talebi', 'sipariş', 'öneriden sipariş', 'iş emri',
 ] as const;
 type Name = (typeof ENDPOINTS)[number];
 interface Case {
@@ -88,7 +90,7 @@ describe('panel isteğinin tekrarı', () => {
     const plan = (await api(A).post('/bonus/plans').send({ businessId: A.businessId, name: 'Puan', kind: 'POINTS', pointsPerTask: 1, rewards: [{ points: 10, label: 'Kahve' }] }).expect(201)).body.id;
     const expense = (branchId: string, category: string) => ({ branchId, categoryId: category, businessDate: day, description: 'Buz', amount: 12_500, paymentMethod: 'BANK_TRANSFER' });
     const asset = { branchId: A.branchId, name: 'Fırın', category: 'KITCHEN', acquisitionDate: day, cost: 900_000, usefulLifeYears: 5 };
-    cases = {
+    const others: Partial<Record<Name, Case>> = {
       'gider': { path: '/finance/expenses', body: expense(A.branchId, categoryId), count: 'expenses WHERE deleted_at IS NULL', changed: [{ amount: 12_501 }, { description: 'Su' }, { paymentMethod: 'OTHER' }], elsewhere: { body: { branchId: branch2 } } },
       'personel ödemesi': { path: '/staff-payments', body: { membershipId: staff.membershipId, kind: 'PAYMENT', category: 'ADVANCE', amount: 100_000, entryDate: day, method: 'CASH' }, count: 'staff_ledger_entries WHERE deleted_at IS NULL', changed: [{ amount: 1 }, { category: 'SALARY' }], elsewhere: { body: { membershipId: staff2.membershipId } } },
       'numarasız belge': { path: '/finance/invoices', body: { branchId: A.branchId, kind: 'PAYMENT', partyType: 'SUPPLIER', partyId: supplierId, documentDate: day, amount: 40_000, paymentMethod: 'BANK_TRANSFER' }, count: 'ledger_invoices WHERE true', changed: [{ amount: 40_001 }, { partyId: supplier2 }, { submit: true }], elsewhere: { body: { branchId: branch2 } } },
@@ -105,6 +107,26 @@ describe('panel isteğinin tekrarı', () => {
       'hakediş': { path: '/sales-reports-network/channel-settlements', body: { branchId: A.branchId, platform: 'Yemeksepeti', periodFrom: day, periodTo: day, payoutAmount: 80_000 }, count: 'channel_settlements WHERE true', changed: [{ payoutAmount: 1 }, { note: 'x' }], elsewhere: { body: { branchId: branch2 } } },
       'demirbaş': { path: '/accounting/fixed-assets', body: asset, count: 'fixed_assets WHERE true', changed: [{ cost: 1 }, { name: 'Dolap' }], elsewhere: { body: { branchId: branch2 } } },
     };
+    const kg = (await api(A).get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'kg').id as string;
+    const stockCategory = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'Mutfak' }).expect(201)).body.id as string;
+    const product = async (name: string, type = 'RAW') => (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: stockCategory, name, unitId: kg, type }).expect(201)).body.id as string;
+    const un = await product('Un'), hamur = await product('Hamur', 'SEMI');
+    const warehouse = async (branchId: string) => {
+      const list = (await api(A).get('/stock/warehouses').expect(200)).body.items.filter((w: any) => w.branchId === branchId);
+      return (list[0] ?? (await api(A).post('/stock/warehouses').send({ branchId, name: 'Depo' }).expect(201)).body).id as string;
+    };
+    const depo = await warehouse(A.branchId), depo2 = await warehouse(branch2);
+    const recipeId = (await api(A).post('/stock/recipes').send({ businessId: A.businessId, kind: 'SEMI', stockProductId: hamur, yieldQuantity: 1, lines: [{ productId: un, quantity: 1, unitId: kg }] }).expect(201)).body.id as string;
+    const line = { productId: un, unitId: kg, quantity: 4 };
+    const pick = (supplier: string, quantity = 2) => ({ productId: un, supplierId: supplier, quantity });
+    cases = {
+      ...others,
+      'sabit maliyet': { path: '/finance/recurring-costs', body: { branchId: A.branchId, categoryId, name: 'Kira', amount: 50_000, schedule: 'MONTHLY', monthDays: [1] }, count: 'recurring_costs WHERE true', changed: [{ amount: 50_001 }, { monthDays: [2] }], elsewhere: { body: { branchId: branch2 } } },
+      'satın alma talebi': { path: '/purchasing/requests', body: { warehouseId: depo, lines: [line] }, count: 'purchase_requests WHERE true', changed: [{ note: 'x' }, { lines: [{ ...line, quantity: 5 }] }], elsewhere: { body: { warehouseId: depo2 } } },
+      'sipariş': { path: '/purchasing/orders', body: { warehouseId: depo, supplierId, lines: [{ ...line, unitPrice: 900 }] }, count: "purchase_orders WHERE source = 'MANUAL'", changed: [{ supplierId: supplier2 }, { lines: [{ ...line, unitPrice: 901 }] }], elsewhere: { body: { warehouseId: depo2 } } },
+      'öneriden sipariş': { path: '/purchasing/suggestions/order', body: { warehouseId: depo, lines: [pick(supplierId), pick(supplier2)] }, rows: 2, count: "purchase_orders WHERE source = 'SUGGESTION'", changed: [{ lines: [pick(supplierId)] }, { lines: [pick(supplierId), pick(supplier2, 3)] }], elsewhere: { body: { warehouseId: depo2 } } },
+      'iş emri': { path: '/production/work-orders', body: { recipeId, sourceWarehouseId: depo, plannedDate: day, quantity: 3 }, count: 'production_work_orders WHERE true', changed: [{ quantity: 4 }, { lotNo: 'P1' }], elsewhere: { body: { sourceWarehouseId: depo2 } } },
+    } as Record<Name, Case>;
     otherAccount = { ...cases.gider, body: expense(B.branchId, first(await category(B))) };
     await db.query('UPDATE loyalty_programs SET adjust_approval_limit = 1000 WHERE business_id = $1', [A.businessId]);
   });
@@ -251,6 +273,26 @@ describe('panel isteğinin tekrarı', () => {
     const before = await count(c);
     expect((await post(c, body).expect(409)).body.code).toBe('REQUEST_ID_REUSED');
     expect(await count(c)).toBe(before);
+  });
+
+  it('iptal edilen siparişin, talebin, iş emrinin ve arşivlenen sabit maliyetin tekrarı 409 alır', async () => {
+    const reason = { reason: 'Yanlış kayıt' };
+    const closing: [Name, (id: string) => request.Test][] = [
+      ['sipariş', (id) => api(A).post(`/purchasing/orders/${id}/close`).send(reason)],
+      ['öneriden sipariş', (id) => api(A).post(`/purchasing/orders/${id}/close`).send(reason)],
+      ['satın alma talebi', (id) => api(A).post(`/purchasing/requests/${id}/cancel`).send({})],
+      ['iş emri', (id) => api(A).post(`/production/work-orders/${id}/cancel`).send(reason)],
+      ['sabit maliyet', (id) => api(A).post(`/finance/recurring-costs/${id}/archive`).send({})],
+    ];
+    for (const [name, close] of closing) {
+      const c = cases[name], body = { ...c.body, clientRequestId: randomUUID() };
+      expect((await post(c, body)).status).toBe(201);
+      const closed = await close(body.clientRequestId);
+      expect([name, closed.status < 300, closed.body.message]).toEqual([name, true, undefined]);
+      const before = await count(c);
+      expect([name, (await post(c, body)).body.code]).toEqual([name, 'REQUEST_ID_REUSED']);
+      expect(await count(c)).toBe(before);
+    }
   });
 
   it.each(['sadakat kullanım', 'sadakat düzeltme'] as const)('%s: aynı anda gelen ayrı istekler bakiyeyi eksiye düşürmez', async (name) => {

@@ -181,6 +181,8 @@ export class CreateRecurringCostDto {
   @IsOptional() @IsBoolean() autoInvoice?: boolean;
   /** Tutarın içindeki KDV oranı (taslak faturada); boşsa KDV yazılmaz. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100) invoiceVatRate?: number | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class UpdateRecurringCostDto {

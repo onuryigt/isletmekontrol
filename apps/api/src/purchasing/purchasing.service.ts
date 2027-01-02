@@ -24,6 +24,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
+import { refuseReused, requestKey, requestReused, seenRequest, type RequestKey } from '../db/request-repeat';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { seesCost } from '../stock/cost-access';
 import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
@@ -392,9 +393,15 @@ export class PurchasingService {
   }
 
   createRequest(access: Access, dto: CreateRequestDto) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['purchase-request'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_ENTRY', 'STOCK_MANAGE']);
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY', 'STOCK_MANAGE'], { active: true });
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.purchaseRequest.findUnique({ where: { id: request.id }, include: { lines: true } });
+        if (!old || old.status === 'CANCELLED') requestReused();
+        return { ...(await this.requestViews(tx, access, [old], [branch]))[0], duplicate: true };
+      }
       const units = await unitMap(tx);
       const products = await this.products(tx, dto.lines.map((l) => l.productId));
       const lines = dto.lines.map((l, i) => {
@@ -410,6 +417,7 @@ export class PurchasingService {
       const number = await this.nextNumber(tx, 'request', warehouse.businessId);
       const req = await tx.purchaseRequest.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           businessId: warehouse.businessId,
           branchId: branch.id,
@@ -423,9 +431,9 @@ export class PurchasingService {
         },
         include: { lines: true },
       });
-      await audit(tx, access, { action: 'purchase.request_created', entityType: 'PURCHASE_REQUEST', entityId: req.id, meta: { no: requestNo(number), branchId: branch.id, lineCount: lines.length } });
+      await audit(tx, access, { action: 'purchase.request_created', entityType: 'PURCHASE_REQUEST', entityId: req.id, meta: { no: requestNo(number), branchId: branch.id, lineCount: lines.length }, request });
       return (await this.requestViews(tx, access, [req], [branch]))[0];
-    });
+    }));
   }
 
   private async loadRequest(tx: Tx, access: Access, id: string) {
@@ -782,15 +790,27 @@ export class PurchasingService {
   }
 
   createOrder(access: Access, dto: CreateOrderDto) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['purchase-order'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_MANAGE']);
+      if (request) {
+        await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_MANAGE'], { active: true });
+        if (await seenRequest(tx, access, request)) return { ...(await this.repeatedOrders(tx, access, [request.id]))[0], duplicate: true };
+      }
       const name = await actorName(tx, access);
-      const order = await this.createOrderIn(tx, access, name, dto, 'MANUAL', ['STOCK_MANAGE']);
+      const order = await this.createOrderIn(tx, access, name, dto, 'MANUAL', ['STOCK_MANAGE'], { id: request?.id, request });
       return this.orderView(tx, access, order);
-    });
+    }));
   }
 
-  async createOrderIn(tx: Tx, access: Access, name: string, dto: Pick<CreateOrderDto, 'warehouseId' | 'supplierId' | 'lines'> & { expectedDate?: string | null; note?: string | null }, source: OrderSource, perms: readonly PermissionKey[]) {
+  /** Tekrarlanan isteğin ilk seferde açtığı siparişler; biri iptal edildiyse tekrar onu açılmış gibi göstermez. */
+  async repeatedOrders(tx: Tx, access: Access, ids: string[]) {
+    const rows = await tx.purchaseOrder.findMany({ where: { id: { in: ids } }, include: ORDER_INCLUDE });
+    if (rows.length !== ids.length || rows.some((o) => o.status === 'CANCELLED')) requestReused();
+    return this.orderViews(tx, access, ids.map((id) => rows.find((o) => o.id === id)!));
+  }
+
+  async createOrderIn(tx: Tx, access: Access, name: string, dto: Pick<CreateOrderDto, 'warehouseId' | 'supplierId' | 'lines'> & { expectedDate?: string | null; note?: string | null }, source: OrderSource, perms: readonly PermissionKey[], row: { id?: string; request?: RequestKey } = {}) {
     const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, perms, { active: true });
     const supplier = await this.supplier(tx, warehouse.businessId, dto.supplierId);
     if (supplier.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; sipariş açılamaz.', { ad: supplier.name }));
@@ -805,6 +825,7 @@ export class PurchasingService {
     const number = await this.nextNumber(tx, 'order', warehouse.businessId);
     const order = await tx.purchaseOrder.create({
       data: {
+        id: row.id,
         accountId: access.accountId,
         businessId: warehouse.businessId,
         branchId: branch.id,
@@ -822,7 +843,7 @@ export class PurchasingService {
       },
       include: ORDER_INCLUDE,
     });
-    await audit(tx, access, { action: 'purchase.order_created', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(number), supplier: supplier.name, source, lineCount: lines.length, totalAmount: order.totalAmount } });
+    await audit(tx, access, { action: 'purchase.order_created', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(number), supplier: supplier.name, source, lineCount: lines.length, totalAmount: order.totalAmount }, request: row.request });
     return order;
   }
 
