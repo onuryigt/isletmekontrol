@@ -418,6 +418,14 @@ describe('kurulumda kaydedilmemiş bilgi ve süren davet', () => {
     expect(api.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)).toEqual(['POST /invitations', 'DELETE /invitations/i-ali']);
   });
 
+  it('toplu davette bağlantı kopunca durur; denenmeyenler başarısız değil, bekliyor sayılır', async () => {
+    const { api, dialog } = await team({ 'POST /invitations': () => { throw new TypeError('Failed to fetch'); } });
+    await approve(dialog, 'Ali ali@ornek.com ve Ece ece@ornek.com');
+    await userEvent.click(within(dialog).getByRole('button', { name: '2 daveti gönder' }));
+    expect(await within(dialog).findByText(/Tamamlandı · 0 \/ 2.*Başarısız · 1.*Bekliyor · 1/)).toBeInTheDocument();
+    expect(api.find('POST', '/invitations')).toHaveLength(1);
+  });
+
   it('toplu davet bitene kadar pencereyi ve tekli daveti kilitler, sonunda kaçının gittiğini söyler', async () => {
     const waits = [gate(), gate()];
     let sent = 0;

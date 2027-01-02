@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { ApiError } from '../api/client';
 import type {
   DepartureReason,
   DocumentStatus,
@@ -264,7 +265,8 @@ function usePersonnelQuery<T>(name: string, path: string, enabled = true, extraK
     queryKey: [name, accountId, ...extraKey],
     queryFn: () => api.get<T>(path),
     enabled: !!accountId && enabled,
-    retry,
+    // Süresi dolan okuma yinelenmez: ikinci bekleme de iki dakika sürer.
+    retry: (count, err) => !(err instanceof ApiError && err.code === 'TIMEOUT') && (retry === true || count < Number(retry)),
   });
 }
 
