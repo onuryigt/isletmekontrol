@@ -1,11 +1,14 @@
 /** Satış kataloğunda "Fiyatı hep aynı yazılan ürünler": tek onayla fiyat sabitlenir. */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
+
+// Sayfalar ilk açılışta yüklenir; yükleme süresi testin bekleme süresinden yemesin.
+beforeAll(async () => { await import('../PanelLayout'); await import('./PosCatalogPage'); }, 120_000);
 
 const row = (over: object = {}) => ({ itemId: 'i1', name: 'Günün pastası', price: 40_000, sales: 42, days: 12, others: 2, ...over });
 const open = (items: object[], menu: object = {}) => {

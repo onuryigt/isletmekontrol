@@ -1,7 +1,7 @@
 /** Kartını göstermeyi unutan müşteri puanını dijital fişinden alır: fişteki düğme, üye girişi ve sonuç; işletme ayarı. */
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ACCOUNT_ID, reply } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
@@ -24,6 +24,8 @@ const routes = { 'GET /mobile-app/home': home, 'GET /mobile-app/me': me, 'POST /
 const calls = (v: ReturnType<typeof renderApp>) => v.api.find('POST', '/mobile-app/receipt-claim');
 const withReceipt = { pathname: '/uye', hash: '#' + APP, state: { receipt: FIS } };
 
+// Sayfalar ilk açılışta yüklenir; yükleme süresi testin bekleme süresinden yemesin.
+beforeAll(async () => { await import('./MemberAppPage'); await import('./OrderTrackingPage'); }, 120_000);
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
