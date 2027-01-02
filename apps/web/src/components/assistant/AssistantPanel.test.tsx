@@ -46,6 +46,22 @@ async function open(extra: Record<string, Route> = {}, owner = true) {
 }
 
 describe('Asistan günlük işleri', () => {
+  it('ekran ipucu soruyu değiştirmez, göndermez veya normal gönderimi engellemez', async () => {
+    const access = ownerAccess();
+    access.permissions.AI_USE = 'ACCOUNT';
+    access.permissions.POS_MANAGE = 'ACCOUNT';
+    const { api, panel } = await open(signedInRoutes(access));
+    const field = panel.getByLabelText('Sorunuzu yazın');
+    const question = 'Menümü nasıl yüklerim?';
+    await userEvent.type(field, question);
+    expect(await panel.findByRole('link', { name: /Menü ve fiyatlar/ })).toHaveAttribute('href', '/panel/satis-ekrani/kurulum?adim=menu');
+    expect(field).toHaveValue(question);
+    expect(api.find('POST', '/ai/ask')).toHaveLength(0);
+    await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/ask')).toHaveLength(1));
+    expect(api.find('POST', '/ai/ask')[0].body).toMatchObject({ text: question });
+  });
+
   it('Şubeler sekmesinde yalnız sunucunun izin verdiği hazır sorular var', async () => {
     const questions = ['branch_list', 'branch_basket', 'branch_top_products', 'branch_no_sales'].map(key => ({
       key, category: 'BRANCHES', categoryLabel: 'Şubeler', question: key, featured: false,
