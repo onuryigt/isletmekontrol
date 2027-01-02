@@ -353,3 +353,31 @@ it('üyeye bu siparişin kazancı söylenir; puanını kullanınca söz kalkar',
   fireEvent.click(await (await box()).findByRole('checkbox', { name: /Puanımı kullan/ }));
   expect(screen.queryByText(/puan kazanırsınız/)).toBeNull();
 });
+
+it('SMS ile giren üye geçen siparişini tek dokunuşla sepete ekler; çıkınca ve kartla girince bölüm yoktur', async () => {
+  const past = [{ at: '2026-12-20T10:00:00Z', times: 3, names: { burger: 'Burger', eski: 'Eski ürün' }, lines: [{ menuItemId: 'burger', quantity: 2 }, { menuItemId: 'eski', quantity: 1 }] }];
+  const k = kiosk({ '/member/verify': () => ayse({ past }) });
+  const view = render(<GuestMenu menu={menuOf(BOTH)} api={k.api} reset={vi.fn()} />);
+  expect(screen.queryByRole('region', { name: 'Geçen siparişleriniz' })).toBeNull();
+  await bySms();
+  const again = screen.getByRole('button', { name: /^Sepete ekle: 2 × Burger/ });
+  fireEvent.click(again, { detail: 2 });
+  expect(again).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Üyelikten çık' }));
+  expect(screen.queryByRole('region', { name: 'Geçen siparişleriniz' })).toBeNull();
+  await bySms();
+  const list = within(await screen.findByRole('region', { name: 'Geçen siparişleriniz' }));
+  expect(list.getByText(/2 × Burger/)).toHaveTextContent('3 kez');
+  fireEvent.click(list.getByRole('button'));
+  expect(screen.queryByRole('region', { name: 'Geçen siparişleriniz' })).toBeNull();
+  expect(screen.getByText('Şu an verilemeyen ürünler eklenmedi: Eski ürün')).toBeVisible();
+  fireEvent.click(await send());
+  await screen.findByText('Sipariş no · 71');
+  expect(k.bodies('/order')[0]).toMatchObject({ member: true, lines: [{ menuItemId: 'burger', quantity: 2 }] });
+  view.unmount();
+  const c = kiosk();
+  render(<GuestMenu menu={menuOf(BOTH)} api={c.api} reset={vi.fn()} />);
+  await byCard();
+  await screen.findByText(/Ayşe Y\./);
+  expect(screen.queryByRole('region', { name: 'Geçen siparişleriniz' })).toBeNull();
+});
