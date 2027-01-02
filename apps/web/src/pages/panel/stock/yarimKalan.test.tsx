@@ -226,6 +226,28 @@ describe('öteki uzun formlar', () => {
     expect(within(dialog).getByRole('textbox', { name: /Ürün adı/ })).toHaveValue('Badem sütü');
   });
 
+  it('yanıtı kaybolan sipariş sayfa yenilendikten sonra da aynı istek kimliğiyle gider', async () => {
+    const order = forms[0];
+    const ids: string[] = [];
+    for (const again of [false, true]) {
+      const view = renderApp(order.path, { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/products/lookup': lookup, ...order.routes, 'POST /purchasing/orders': reply(503, { message: 'Yanıt yok' }) } });
+      const dialog = await openForm(order.button, order.title);
+      if (again) await user.click(await within(dialog).findByRole('button', { name: 'Devam et' }));
+      else {
+        await user.click(within(dialog).getByRole('combobox', { name: /Tedarikçi/ }));
+        await user.click(await screen.findByRole('option', { name: /Güven Toptan/ }));
+        await pickFlour(dialog);
+        await user.type(within(dialog).getByLabelText('1. satır miktar'), '2');
+      }
+      await user.click(within(dialog).getByRole('button', { name: 'Taslak sipariş oluştur' }));
+      await within(dialog).findByText(/ikinci kayıt açılmaz/);
+      ids.push((view.api.find('POST', '/purchasing/orders')[0].body as { clientRequestId: string }).clientRequestId);
+      view.unmount();
+    }
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+  });
+
   it('sipariş bağlantı yokken kilitlenmez', async () => {
     const order = forms[0];
     renderApp(order.path, { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/products/lookup': lookup, ...order.routes } });

@@ -108,6 +108,7 @@ import {
 } from './common';
 import { t as translate } from '../../../i18n';
 import { hasPlace, isRepeat, type Tap, tapOf } from '../../../lib/doubleTap';
+import { useSafePost } from '../../../lib/safePost';
 
 const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
 
@@ -1377,9 +1378,10 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
   const active = suppliers;
   const [rows, setRows] = useState(() => items.map((d) => ({ d, on: true, supplierId: d.lastSupplierId && active.some((s) => s.id === d.lastSupplierId) ? d.lastSupplierId : '', qty: String(d.shortage).replace('.', ',') })));
   const [done, setDone] = useState<{ id: string; no: string }[] | null>(null);
+  const safe = useSafePost();
   const create = useAccountMutation(
     (api, body: { warehouseId: string; requestIds: string[]; lines: { productId: string; supplierId: string; quantity: number }[] }) =>
-      api.post<{ orders: { id: string; no: string }[] }>('/purchasing/orders/from-stock-requests', body),
+      safe.post<{ orders: { id: string; no: string }[] }>(api, '/purchasing/orders/from-stock-requests', body),
     [...REQUEST_INVALIDATE, ...PURCHASE_INVALIDATE],
   );
   const picked = rows.filter((r) => r.on);

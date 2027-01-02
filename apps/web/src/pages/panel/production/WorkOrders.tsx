@@ -57,6 +57,7 @@ import {
   workOrdersExportPath,
 } from '../../../lib/production';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
 import { DayField, ExportButtons, Filters, numCell, QtyField, ReasonDialog, SearchField, type StockScope, todayKey, useUrlParam, useWarehouseDay, WarehouseSelect } from '../stock/common';
@@ -259,7 +260,8 @@ function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: Stoc
   const quantity = parseQty(qty);
   const debounced = useDebounced(quantity);
   const req = useRequirement(recipeId, sourceId, debounced);
-  const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<WorkOrderDetail>('/production/work-orders', body), PRODUCTION_INVALIDATE);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: Record<string, unknown>) => safe.post<WorkOrderDetail>(api, '/production/work-orders', body), PRODUCTION_INVALIDATE);
   const lineOptions = (lines.data?.items ?? []).filter((l) => !l.archived);
 
   const submit = () => {

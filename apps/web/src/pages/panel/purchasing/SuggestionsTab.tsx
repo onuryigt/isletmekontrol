@@ -11,6 +11,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { type PurchaseOrder, type SuggestionItem, useSuggestions } from '../../../lib/purchasing';
+import { useSafePost } from '../../../lib/safePost';
 import { fmtQty, fmtUnitCost, parseQty, qtyInput } from '../../../lib/stock';
 import { Filters, QtyField, useUrlParam, WarehouseSelect } from '../stock/common';
 import { coverageState, EmptyCritical } from '../stock/criticalCoverage';
@@ -161,7 +162,8 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
   const [drafts, setDrafts] = useState<Drafts>({ scope: '', rows: {} });
   const [created, setCreated] = useState<PurchaseOrder[] | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const create = usePurchaseMutation((api, body: unknown) => api.post<{ orders: PurchaseOrder[] }>('/purchasing/suggestions/order', body));
+  const safe = useSafePost();
+  const create = usePurchaseMutation((api, body: object) => safe.post<{ orders: PurchaseOrder[] }>(api, '/purchasing/suggestions/order', body));
   const data = q.data;
   const businessId = meta.warehouses.find((w) => w.id === warehouseId)?.businessId ?? '';
 

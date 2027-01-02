@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { apiCode, apiDetails, type PurchaseOrder, type PurchaseRequest, REQUEST_FILTERS, type RequestFilter, usePurchaseRequests } from '../../../lib/purchasing';
+import { useSafePost } from '../../../lib/safePost';
 import { fmtQty, useProductLookup } from '../../../lib/stock';
 import { DayField, Filters, ReasonDialog, todayKey, useUrlParam, WarehouseSelect } from '../stock/common';
 import { buildLines, type Column, type LineDraft, LinesEditor, newLine, RequestStatusChip, ResponsiveTable, SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
@@ -313,7 +314,8 @@ function RequestDialog({ ctx, onClose, onSaved }: { ctx: PurchasingCtx; onClose(
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<LineDraft[]>(() => [newLine()]);
   const [formError, setFormError] = useState<string | null>(null);
-  const save = usePurchaseMutation((api, body: unknown) => api.post<PurchaseRequest>('/purchasing/requests', body));
+  const safe = useSafePost();
+  const save = usePurchaseMutation((api, body: object) => safe.post<PurchaseRequest>(api, '/purchasing/requests', body));
   const submit = () => {
     setFormError(null);
     if (!warehouseId) return setFormError(t('Depoyu seçin.'));

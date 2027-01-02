@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { useFormDraft } from '../../../lib/formDraft';
+import { useSafePost } from '../../../lib/safePost';
 import type { PurchaseOrder } from '../../../lib/purchasing';
 import { qtyInput, useProductLookup } from '../../../lib/stock';
 import { DayField, todayKey, WarehouseSelect } from '../stock/common';
@@ -37,12 +38,22 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
   const [formError, setFormError] = useState<string | null>(null);
   const lookup = useProductLookup(businessId, !!businessId);
   const schedule = suppliers.find((s) => s.id === supplierId)?.schedule;
-  const save = usePurchaseMutation((api, body: Record<string, unknown>) => (order ? api.put<PurchaseOrder>(`/purchasing/orders/${order.id}`, body) : api.post<PurchaseOrder>('/purchasing/orders', body)));
+  /** Gönderilen isteğin kimliği taslakla saklanır: yenilenen sayfa aynı isteği sürdürür, ikinci sipariş açılmaz. */
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const safe = useSafePost({ onHold: setRequestId });
+  const save = usePurchaseMutation((api, body: Record<string, unknown>) => (order ? api.put<PurchaseOrder>(`/purchasing/orders/${order.id}`, body) : safe.post<PurchaseOrder>(api, '/purchasing/orders', body)));
   const products = useMemo(() => lookup.data?.items ?? [], [lookup.data]);
   const draft = useFormDraft({
     form: order ? null : ['siparis', ctx.businessId ?? '', ctx.branchId ?? ''].join('.'),
     value: lines.some((l) => l.productId) || note.trim() ? { warehouseId, supplierId, expected, note, lines } : null,
     save,
+    request: {
+      id: requestId,
+      resume: (id) => {
+        safe.resume('/purchasing/orders', id);
+        setRequestId(id);
+      },
+    },
     usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),
     restore: (v) => {
       setWarehouseId(v.warehouseId);

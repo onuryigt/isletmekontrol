@@ -53,6 +53,7 @@ import { fmtDate, fmtLongDay, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope } from './common';
 import type { LedgerTag } from '../../../lib/ledger';
+import { useSafePost } from '../../../lib/safePost';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 import { t as translate, tx } from '../../../i18n';
 import { paymentChoice } from './paymentChoice';
@@ -151,8 +152,9 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
   const categories = useFinanceCategories(businessId);
   const active = categories.data?.items ?? [];
   const options = cost && categories.data && !active.some((c) => c.id === cost.categoryId) ? [...active, { id: cost.categoryId, name: translate('{name} (arşivli)', { name: cost.categoryName }) }] : active;
+  const safe = useSafePost();
   const save = useAccountMutation(
-    (api, body: Record<string, unknown>) => (cost ? api.patch(`/finance/recurring-costs/${cost.id}`, body) : api.post('/finance/recurring-costs', body)),
+    (api, body: Record<string, unknown>) => (cost ? api.patch(`/finance/recurring-costs/${cost.id}`, body) : safe.post(api, '/finance/recurring-costs', body)),
     FINANCE_INVALIDATE,
   );
 
