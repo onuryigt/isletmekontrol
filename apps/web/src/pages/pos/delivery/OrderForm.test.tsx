@@ -490,7 +490,51 @@ it.each([
 
 it('tek adresi gel-al siparişi olan müşteriye tekrar, seçili adresi değiştirmez', async () => {
   const post = mount([{ ...caller, last: { ...cola, addressId: undefined, ticket: { orderType: 'TAKEAWAY', total: 6000 } } }], undefined, undefined, '05000000000');
+  expect(await screen.findByText(/Son sipariş · Gel-al/)).toBeVisible();
   fireEvent.click(await screen.findByRole('button', { name: 'Aynısını tekrarla' }));
   fireEvent.click(await screen.findByRole('button', { name: /Siparişi aç.*60,00/ }));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({ addressId: 'home', orderType: 'DELIVERY' })));
+});
+
+const two = { ...caller, addresses: [...caller.addresses, { id: 'is', address: 'İş adresi' }], last: cola };
+const noteOf = (post: ReturnType<typeof mount>) => (post.mock.calls.find(([path]) => path === '/orders')![1] as { note: string }).note;
+
+it('son sipariş başka adrese gittiyse o adresin notu taşınmaz', async () => {
+  const post = mount([two], undefined, undefined, '05000000000');
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Bu adrese gönder' }))[1]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Aynısını tekrarla' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Siparişi aç.*60,00/ }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({ addressId: 'is', items: cola.items })));
+  expect(noteOf(post)).toBe('');
+});
+
+it('tekrardan sonra başka adres seçilince eski adresin notu silinir, elle yazılan kalır', async () => {
+  const post = mount([two]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Aynısını tekrarla' }));
+  const note = screen.getByRole('textbox', { name: 'Teslim notu' });
+  expect(note).toHaveValue('Zile basma');
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteri değiştir' }));
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Bu adrese gönder' }))[1]);
+  expect(note).toHaveValue('');
+  fireEvent.change(note, { target: { value: 'Arka kapı' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteri değiştir' }));
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Bu adrese gönder' }))[0]);
+  expect(note).toHaveValue('Arka kapı');
+  expect(post).not.toHaveBeenCalledWith('/orders', expect.anything());
+});
+
+it('son gidilen adres artık yoksa kalan adres kendiliğinden seçilmez', async () => {
+  mount([{ ...caller, last: { ...cola, addressId: 'eski' } }], undefined, undefined, '05000000000');
+  expect(await screen.findByRole('button', { name: 'Bu adrese gönder' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Müşteri değiştir' })).toBeNull();
+});
+
+it('kasiyer gel-al seçtiyse geç gelen yanıt pakete döndürmez', async () => {
+  let answer!: (rows: unknown[]) => void;
+  mount(new Promise<unknown[]>(r => { answer = r; }) as never, undefined, undefined, '05000000000');
+  fireEvent.click(await screen.findByRole('button', { name: 'Gel-al' }));
+  answer([caller]);
+  expect(await screen.findByRole('button', { name: 'Bu adrese gönder' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Gel-al' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('button', { name: 'Müşteri değiştir' })).toBeNull();
 });

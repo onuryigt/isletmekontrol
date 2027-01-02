@@ -300,7 +300,7 @@ export function Reports({ api, convert, download, search = '' }: {
         </div>}
         <div className="row"><small>{translate('Soru bazlı sonuçlar için')}</small> <a className="link" href={panelPath + 'formlar' + search}>{translate('Geri bildirim formları')}</a></div>
         {r.lowScores && <LowScores data={r.lowScores} search={search} />}
-        {r.topics && <FeedbackTopics data={r.topics} value={picked} onPick={k => { setShow('ALL'); setTopic(k); }} />}
+        {r.topics && <FeedbackTopics data={r.topics} value={picked} latest={(r.totals?.feedback ?? 0) > r.feedback.length ? r.feedback.length : undefined} onPick={k => { setShow('ALL'); setTopic(k); }} />}
         {!r.feedback?.length && <p>{translate('Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.')}</p>}
         <SeenAll rows={list} asOf={source?.asOf} seen={seen} />
         {seen.message}

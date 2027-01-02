@@ -71,8 +71,9 @@ export function AddressBook({ api, zonesActive, phone = '', autoPick, onPick, on
   const [neighborhood, setNeighborhood] = useState('');
   const [neighborhoods, setNeighborhoods] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
-  const busy = useRef(false);
-  busy.current = editing;
+  /** Yanıt gelene kadar değişebilir: kasiyer yeni kart açtıysa ya da teslim şeklini seçtiyse adres seçilmez. */
+  const auto = useRef(false);
+  auto.current = !!autoPick && !editing;
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [taken, setTaken] = useState('');
@@ -91,7 +92,9 @@ export function AddressBook({ api, zonesActive, phone = '', autoPick, onPick, on
       if (seq.current !== n) return;
       setList(rows); setSearched(true); setError('');
       const [c] = rows;
-      if (autoPick && !busy.current && rows.length === 1 && c.addresses.length === 1 && tail(q) === tail(phone) && tail(c.phone) === tail(phone)) onPick?.(c, c.addresses[0]);
+      // Son paketin gittiği adres artık yoksa kalan adres sorulmadan seçilmez.
+      const gone = c?.last?.ticket.orderType === 'DELIVERY' && c.last.addressId !== c.addresses[0]?.id;
+      if (auto.current && !gone && rows.length === 1 && c.addresses.length === 1 && tail(q) === tail(phone) && tail(c.phone) === tail(phone)) onPick?.(c, c.addresses[0]);
     } catch (e) { if (seq.current === n) setError(errorText(e)); }
   }
   useEffect(() => {

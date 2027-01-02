@@ -45,6 +45,15 @@ describe('düşük puanın hesabı ve nedeni', () => {
     const r = await report();
     expect(r.topics).toEqual({ comments: 3, topics: [{ key: 'COLD', count: 3 }] });
     expect(r.feedback.map((f: { topics: string[] }) => f.topics)).toEqual([['WAIT', 'COLD'], ['COLD'], ['COLD'], []]);
+    // Kendi formunda sorunun metni misafirin sözü sayılmaz.
+    const form = (await a.api.post(a.panel + '/feedback-forms').send({ name: 'Form', questions: [{ kind: 'STARS', label: 'Puan' }, { kind: 'TEXT', label: 'Temizlik' }, { kind: 'TEXT', label: 'Çorba' }] }).expect(201)).body;
+    await a.api.post(a.panel + '/feedback-forms/' + form.id + '/active').send({ active: true }).expect(200);
+    for (let n = 0; n < 3; n++) await send({ formId: form.id, answers: form.questions.map((q: { id: string; kind: string; label: string }) => (q.kind === 'STARS' ? { questionId: q.id, value: 1 } : { questionId: q.id, value: q.label === 'Çorba' ? 'soğuktu' : 'iyiydi' })) });
+    const f = await report();
+    expect(f.feedback[0].comment).toContain('Temizlik: iyiydi');
+    expect(f.feedback[0].topics).toEqual(['COLD']);
+    expect(f.topics).toEqual({ comments: 6, topics: [{ key: 'COLD', count: 6 }] });
+    await a.api.post(a.panel + '/feedback-forms/' + form.id + '/active').send({ active: false }).expect(200);
     await db.query('DELETE FROM pos_qr_feedback WHERE branch_id = $1', [a.branchId]);
   });
 

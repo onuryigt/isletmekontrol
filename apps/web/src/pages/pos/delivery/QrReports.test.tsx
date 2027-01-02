@@ -143,15 +143,16 @@ it('düşük puanın hesabı görüşte yazar, öne çıkan ürün ve bekleme g�
 
 it('memnun kalmayanların konuları sayısıyla yazar, dokununca o yorumlar süzülür; eski sunucuda bölüm yoktur', async () => {
   const feedback = [{ id: 'f1', stars: 1, comment: 'Soğuk geldi', topics: ['COLD'], createdAt: '2026-12-20T18:00:00Z' }, { id: 'f2', stars: 5, comment: 'Harika', topics: [], createdAt: '2026-12-20T17:00:00Z' }];
-  const api = { get: vi.fn().mockResolvedValue({ ...report, feedback, topics: { comments: 7, topics: [{ key: 'COLD', count: 4 }, { key: 'WAIT', count: 3 }] } }), post: vi.fn() };
+  const api = { get: vi.fn().mockResolvedValue({ ...report, totals: { ...report.totals, feedback: 400 }, feedback, topics: { comments: 7, topics: [{ key: 'COLD', count: 4 }, { key: 'WAIT', count: 3 }] } }), post: vi.fn() };
   const view = render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
-  const box = within(await screen.findByRole('region', { name: 'Memnun kalmayanlar en çok ne yazdı' }));
-  expect(box.getByText(/olumsuz 7 yorumun/)).toBeVisible();
-  const cold = box.getByRole('button', { name: 'Soğuk yemek (4)' });
-  expect(box.getByRole('button', { name: 'Uzun bekleme (3)' })).toBeVisible();
+  const box = within(await screen.findByRole('region', { name: 'Memnun kalmayanlar en çok hangi konuyu yazdı' }));
+  expect(box.getByText(/olumsuz 7 yoruma/)).toBeVisible();
+  const cold = box.getByRole('button', { name: 'Yemeğin sıcaklığı (4)' });
+  expect(box.getByRole('button', { name: 'Bekleme süresi (3)' })).toBeVisible();
   fireEvent.click(cold);
   expect(cold).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByText('Soğuk geldi')).toBeVisible();
+  expect(screen.getByText(/Liste yalnız son 2 görüşü taşır/)).toBeVisible();
   expect(screen.queryByText('Harika')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Tümü' }));
   expect(cold).toHaveAttribute('aria-pressed', 'false');
@@ -160,7 +161,7 @@ it('memnun kalmayanların konuları sayısıyla yazar, dokununca o yorumlar süz
   api.get.mockResolvedValue({ ...report, feedback: feedback.map(({ topics: _t, ...f }) => f) });
   render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
   await screen.findByText('Harika');
-  expect(screen.queryByText('Memnun kalmayanlar en çok ne yazdı')).toBeNull();
+  expect(screen.queryByText('Memnun kalmayanlar en çok hangi konuyu yazdı')).toBeNull();
 });
 
 it('önerinin sonucu: kanal, ödenen tutar, ürün payı ve hiç alınmayan; eski sunucuda bölüm yoktur', async () => {
