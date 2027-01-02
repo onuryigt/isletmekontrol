@@ -123,6 +123,8 @@ const SAY = {
   'Bahşiş': ['Tip', 'Trinkgeld', 'Pourboire', 'Propina', 'Чаевые', 'إكرامية'],
   'İade edilen': ['Refunded', 'Erstattet', 'Remboursé', 'Reembolsado', 'Возвращено', 'المُسترد'],
   'Mali değeri yoktur': ['Not a fiscal document', 'Kein Steuerbeleg', 'Sans valeur fiscale', 'Sin validez fiscal', 'Не является фискальным документом', 'ليس مستندًا ضريبيًا'],
+  'Puanımı al': ['Get my points', 'Meine Punkte holen', 'Obtenir mes points', 'Obtener mis puntos', 'Получить баллы', 'احصل على نقاطي'],
+  'Kartınızı göstermediyseniz bu fişin puanını şimdi alabilirsiniz.': ["If you didn't show your card, you can still get the points for this receipt.", 'Falls Sie Ihre Karte nicht gezeigt haben, können Sie die Punkte für diesen Beleg jetzt holen.', 'Si vous n’avez pas présenté votre carte, vous pouvez encore obtenir les points de ce ticket.', 'Si no mostró su tarjeta, aún puede obtener los puntos de este recibo.', 'Если вы не показали карту, баллы за этот чек можно получить сейчас.', 'إذا لم تُظهر بطاقتك، يمكنك الآن الحصول على نقاط هذا الإيصال.'],
   'Yazdır / PDF kaydet': ['Print / save as PDF', 'Drucken / als PDF speichern', 'Imprimer / enregistrer en PDF', 'Imprimir / guardar en PDF', 'Печать / сохранить PDF', 'طباعة / حفظ PDF'],
   'Fişi yenile': ['Refresh receipt', 'Beleg aktualisieren', 'Actualiser le ticket', 'Actualizar el recibo', 'Обновить чек', 'تحديث الإيصال'],
   'Nakit': ['Cash', 'Bar', 'Espèces', 'Efectivo', 'Наличные', 'نقدًا'],

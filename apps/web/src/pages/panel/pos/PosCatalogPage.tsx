@@ -121,6 +121,7 @@ import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { SampleMenuDialog, useMenuSamples } from './SampleMenuDialog';
 import { ScaleExportDialog } from './ScaleExportDialog';
+import { SteadyPrices } from './SteadyPrices';
 import { SetupBatchesDialog } from './SetupBulk';
 import { SetupWizard } from './SetupWizard';
 import { PosPreviewTab } from './PosPreviewTab';
@@ -404,6 +405,7 @@ export function PosCatalogPage() {
                       <StatTile label={translate('Reçetesi olmayan')} value={noRecipe} trend={noRecipe ? 'bad' : 'neutral'} note={noRecipe ? translate('maliyet ve marj görünmez') : translate('her ürünün maliyeti biliniyor')} />
                     </Grid>
                   </Grid>
+                  {canEdit && data.steadyPrices && businessId && <SteadyPrices key={businessId} businessId={businessId} />}
                   {canEdit && data.unknownBarcodes && businessId && <UnknownBarcodes businessId={businessId} menu={data} branchCount={data.branches.length} onAdd={(x) => { setPrefill({ name: x.stockName ?? '', price: null, taxRateBp: null, barcode: x.barcode }); addItem(null); }} />}
                   {businessId && !showArchived && <NewItems key={businessId + '-yeni'} businessId={businessId} />}
                   {/* Asistan yanda açıkken ekran değil kalan yer daralır; iki sütun kutunun genişliğine bakar. */}

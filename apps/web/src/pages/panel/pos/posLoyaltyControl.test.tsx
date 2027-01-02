@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -262,5 +262,31 @@ describe('Sadakat onay eşiği', () => {
     }
     await waitFor(() => expect(field).toBeEnabled());
     expect(api.find('PUT', path)).toHaveLength(1);
+  });
+});
+
+describe('Fişten puan ayarı', () => {
+  const path = '/pos-admin/loyalty/control/receipt-claim';
+  const open = async (over: object) => {
+    const { api } = renderApp('/panel/sadakat/kasa', { token: 'oturum', accountId: ACCOUNT_ID, routes: { ...routes, 'GET /pos-admin/loyalty/control/insights': { ...insights, ...over }, [`PUT ${path}`]: { saved: true } } });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Denetim' }));
+    await screen.findByLabelText(/^Onay gereken düzeltme/);
+    return api;
+  };
+  const toggle = () => screen.queryByRole('switch', { name: 'Müşteri puanını fişinden alabilsin' });
+
+  it('kapalı gelir, tek dokunuşla açılır', async () => {
+    const api = await open({ receiptClaim: false });
+    expect(toggle()).not.toBeChecked();
+    fireEvent.click(toggle()!);
+    await waitFor(() => expect(api.find('PUT', path)[0]?.body).toEqual({ businessId, receiptClaim: true }));
+  });
+
+  it('eski sunucuda ve puan yazmayan indirim programında görünmez', async () => {
+    await open({});
+    expect(toggle()).toBeNull();
+    cleanup();
+    await open({ receiptClaim: false, programType: 'DISCOUNT' });
+    expect(toggle()).toBeNull();
   });
 });

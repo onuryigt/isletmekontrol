@@ -196,4 +196,11 @@ describe('rezervasyonda ön sipariş', () => {
     await k.api.delete(`${panel()}/guests/${guest}`).expect(200);
     expect((await stored()).preorder).toBeNull();
   });
+
+  it('telefonla alınan rezervasyonda da misafir yemeğini bağlantısından önceden seçer', async () => {
+    const r = (await k.api.post(panel()).send({ clientRequestId: randomUUID(), name: 'Telefonla', phone: '0532 700 99 01', partySize: 2, day: later(3), time: '19:00' }).expect(201)).body;
+    const ref = decodeURIComponent(r.guestUrl.split('/').pop());
+    expect((await web().get(own(ref)).expect(200)).body.preorder).toEqual([]);
+    expect((await pick(ref, [{ menuItemId: kunefe, quantity: 2 }])).preorder).toEqual([expect.objectContaining({ name: 'Künefe', quantity: 2 })]);
+  });
 });

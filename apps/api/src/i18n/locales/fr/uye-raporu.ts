@@ -22,5 +22,7 @@ const sozluk: Record<string, string> = {
   "Net harcama (TL)": "Dépenses nettes (TL)",
   "Ürün indirimi (TL)": "Remise sur produits (TL)",
   "Üyeler arası puan": "Points entre membres",
+  "Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş, puanı alınmış ya da puan kazandırmayan ürünlerden oluşuyor olabilir.": "Ce ticket ne donne pas de points. Il a peut-être plus de deux jours, a été remboursé, déjà utilisé ou ne contient que des articles sans points.",
+  "Bugün bir fişin puanını aldınız. Bir sonraki fiş için yarın yeniden deneyin.": "Vous avez déjà utilisé un ticket aujourd’hui. Réessayez demain pour le suivant.",
 };
 export default sozluk;

@@ -34,7 +34,9 @@ for(const path of ['/satis','/satis/paket'])test(path,async()=>{
       for(const [label,value] of [['Ad','Örnek'],['Telefon','05550000000'],['Adres','Deneme Sokak 5']])
         fireEvent.change(screen.getByLabelText(label),{target:{value}})
       fireEvent.click(await screen.findByText('Kaydet'))
-      fireEvent.click(await screen.findByText('Bu adrese gönder'))
+      // Yazılan adres kaydedilince seçili gelir; ayrıca seçilmez.
+      expect(await screen.findByRole('button',{name:'Müşteri değiştir'})).toBeVisible()
+      expect(screen.getByText(/Deneme Sokak 5/)).toBeVisible()
       fireEvent.click(await screen.findByRole('button',{name:/^Siparişi aç/}))
       const accept = await screen.findByText('Onayla')
       expect(screen.queryByRole('combobox',{name:/Hazırlama süresi/})).toBeNull()
