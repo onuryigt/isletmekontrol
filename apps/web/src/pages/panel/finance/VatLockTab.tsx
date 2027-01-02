@@ -171,7 +171,7 @@ function UnlockDialog({ lock, onClose }: { lock: VatLock; onClose(): void }) {
   const [reason, setReason] = useState('');
   const m = useAccountMutation((api, body: { reason: string }) => api.post(`/finance/vat-locks/${lock.id}/unlock`, body), INVALIDATE);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={m.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <DialogTitle>{t('{donem} kilidi kaldırılsın mı?', { donem: lock.label })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -181,7 +181,7 @@ function UnlockDialog({ lock, onClose }: { lock: VatLock; onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={m.isPending}>{t('Vazgeç')}</Button>
         <Button color="error" variant="contained" disabled={reason.trim().length < 5 || m.isPending} onClick={() => m.mutate({ reason: reason.trim() }, { onSuccess: onClose })}>
           {t('Kilidi kaldır')}
         </Button>

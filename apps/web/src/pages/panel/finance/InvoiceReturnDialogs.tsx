@@ -171,7 +171,7 @@ export function LinkReturnDialog({ invoice, onClose }: { invoice: InvoiceDetail;
     link.mutate({ invoiceId: originalId, ...(chosen.length ? { lines: chosen } : {}) }, { onSuccess: onClose, onError: () => setPick(true) });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="link-return-title">
+    <Dialog open onClose={link.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="link-return-title">
       <DialogTitle id="link-return-title">{t('Asıl faturaya bağla')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>

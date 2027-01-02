@@ -148,7 +148,7 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
   const voidM = useAccountMutation((api, v: { id: string; reason: string }) => api.post(`/franchise-office/bills/${v.id}/void`, { reason: v.reason }), MERKEZ_INVALIDATE);
   const [voiding, setVoiding] = useState(false);
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={issue.isPending || voidM.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>
         {bill.branchName} · {fmtDate(bill.periodStart)} – {fmtDate(bill.periodEnd)} {bill.number ? `· ${bill.number}` : ''}
       </DialogTitle>
@@ -233,7 +233,7 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
             {t('Kes ve cariye yaz')}
           </Button>
         )}
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={issue.isPending || voidM.isPending}>{t('Kapat')}</Button>
       </DialogActions>
       <ReasonDialog
         open={voiding}

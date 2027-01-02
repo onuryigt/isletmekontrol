@@ -141,7 +141,7 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{doc ? translate('Belgeyi düzenle') : translate('Yeni belge')}</DialogTitle>
       <DialogContent dividers>
         <ErrorAlert error={options.error ?? save.error} />
@@ -338,7 +338,7 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
         {typesOpen && opts && <TypesDialog options={opts} onClose={() => setTypesOpen(false)} />}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={!opts || save.isPending}>
           {doc ? translate('Kaydet') : translate('Taslağı kaydet')}
         </Button>
@@ -353,7 +353,7 @@ function TypesDialog({ options, onClose }: { options: AckOptions; onClose(): voi
   const add = useAccountMutation((a, body: { name: string }) => a.post('/ack-documents/types', body), ['ack-options']);
   const remove = useAccountMutation((a, id: string) => a.delete(`/ack-documents/types/${id}`), ['ack-options']);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={add.isPending || remove.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{translate('Belge türleri')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={add.error ?? remove.error} />
@@ -386,7 +386,7 @@ function TypesDialog({ options, onClose }: { options: AckOptions; onClose(): voi
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={add.isPending || remove.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

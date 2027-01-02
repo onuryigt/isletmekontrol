@@ -373,7 +373,7 @@ function DecideDialog({ row, mode, onClose }: { row: OvertimeRow; mode: 'approve
   }
   const title = redecide ? translate('Kararı değiştir') : mode === 'approve' ? translate('Fazla mesaiyi onayla') : mode === 'adjust' ? translate('Süreyi düzelterek onayla') : translate('Fazla mesaiyi reddet');
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{title}</DialogTitle>
         <DialogContent>
@@ -406,7 +406,7 @@ function DecideDialog({ row, mode, onClose }: { row: OvertimeRow; mode: 'approve
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={decision === 'REJECTED' ? 'error' : 'primary'} disabled={save.isPending || !ready}>
             {decision === 'REJECTED' ? translate('Reddet') : translate('Onayla')}
           </Button>
@@ -421,7 +421,7 @@ function BulkDialog({ rows, decision, onClose, onDone }: { rows: OvertimeRow[]; 
   const save = useAccountMutation((api, body: object) => api.post<BulkResult>('/overtime/bulk', body), OVERTIME_KEYS);
   const reject = decision === 'REJECTED';
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{reject ? translate('{n} fazla mesaiyi reddet', { n: rows.length }) : translate('{n} fazla mesaiyi onayla', { n: rows.length })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
@@ -432,7 +432,7 @@ function BulkDialog({ rows, decision, onClose, onDone }: { rows: OvertimeRow[]; 
         <TextField fullWidth label={reject ? translate('Reddetme nedeni') : translate('Not')} required={reject} value={note} onChange={(e) => setNote(e.target.value)} helperText={reject ? translate('Zorunlu.') : translate('İsteğe bağlı.')} slotProps={{ htmlInput: { maxLength: 300 } }} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           color={reject ? 'error' : 'primary'}
@@ -464,7 +464,7 @@ function AddDialog({ defaultDay, defaultBranchId, onClose }: { defaultDay: strin
     save.mutate({ branchId, membershipId, workDate: day, minutes: Number(minutes), note: note.trim(), approve }, { onSuccess: onClose });
   }
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{translate('Fazla mesai ekle')}</DialogTitle>
         <DialogContent>
@@ -488,7 +488,7 @@ function AddDialog({ defaultDay, defaultBranchId, onClose }: { defaultDay: strin
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !branchId || !membershipId || !minutesOk || note.trim().length < 3}>
             {translate('Ekle')}
           </Button>

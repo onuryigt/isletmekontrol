@@ -60,7 +60,7 @@ function ScheduleDialog({ meta, schedule, onClose }: { meta: InspectionMeta; sch
   const days = frequency === 'WEEKLY' ? weekdays : monthDays;
   const valid = !!branchId && usable.some((f) => f.id === formId) && days.length > 0 && /^([01]\d|2[0-3]):[0-5]\d$/.test(dueTime);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{schedule ? translate('Planı düzenle') : translate('Yeni plan')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -112,7 +112,7 @@ function ScheduleDialog({ meta, schedule, onClose }: { meta: InspectionMeta; sch
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!valid || save.isPending}

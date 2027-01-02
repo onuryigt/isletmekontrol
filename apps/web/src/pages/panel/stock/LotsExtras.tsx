@@ -118,7 +118,7 @@ export function QuarantineDialog({ lot, onClose }: { lot: LotX; onClose(): void 
   };
   const title = releasing ? t('{parti} partisini karantinadan çıkar', { parti: lot.lotNo }) : t('{parti} partisini karantinaya al', { parti: lot.lotNo });
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="karantina-baslik">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="karantina-baslik">
       <DialogTitle id="karantina-baslik">{title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -158,7 +158,7 @@ export function QuarantineDialog({ lot, onClose }: { lot: LotX; onClose(): void 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" color={releasing ? 'primary' : 'warning'} onClick={submit} disabled={save.isPending}>
           {releasing ? t('Karantinadan çıkar') : t('Karantinaya al')}
         </Button>

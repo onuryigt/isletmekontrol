@@ -122,7 +122,7 @@ export function DisputeDialog(props: { invoiceId?: string; invoiceTotal?: number
     save.mutate({ ...head, amount: kurus }, { onSuccess: props.onClose });
   };
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth={rich ? 'sm' : 'xs'} aria-labelledby="dispute-title">
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} fullWidth maxWidth={rich ? 'sm' : 'xs'} aria-labelledby="dispute-title">
       <DialogTitle id="dispute-title">{t('Faturaya itiraz')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -199,7 +199,7 @@ export function DisputeDialog(props: { invoiceId?: string; invoiceTotal?: number
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || (!!invoiceId && info.isPending)}>
           {t('Kaydet')}
         </Button>
@@ -248,7 +248,7 @@ export function ResolveDialog({ dispute, onClose }: { dispute: InvoiceDispute; o
     run.mutate({ ...base, settlement, ...part, ...(needsDoc ? { documentNo: documentNo.trim(), ...(documentDate ? { documentDate } : {}) } : {}) }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth={rich ? 'sm' : 'xs'} aria-labelledby="resolve-title">
+    <Dialog open onClose={run.isPending ? undefined : onClose} fullWidth maxWidth={rich ? 'sm' : 'xs'} aria-labelledby="resolve-title">
       <DialogTitle id="resolve-title">{t('İtirazı sonuçlandır')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -317,7 +317,7 @@ export function ResolveDialog({ dispute, onClose }: { dispute: InvoiceDispute; o
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={note.trim().length < 3 || run.isPending || blocked} onClick={submit}>
           {t('Kaydet')}
         </Button>
@@ -335,7 +335,7 @@ export function DisputeDetailDialog({ dispute: d, onClose }: { dispute: InvoiceD
   const messages = d.messages ?? [];
   const writable = open && (d.internal ? !!d.canReply : true);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="dispute-detail-title">
+    <Dialog open onClose={send.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="dispute-detail-title">
       <DialogTitle id="dispute-detail-title">{t('{no} itirazı', { no: d.invoice?.documentNo ?? '' })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
@@ -429,7 +429,7 @@ export function DisputeDetailDialog({ dispute: d, onClose }: { dispute: InvoiceD
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={send.isPending}>{t('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

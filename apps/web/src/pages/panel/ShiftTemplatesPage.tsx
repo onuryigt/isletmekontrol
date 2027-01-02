@@ -229,7 +229,7 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{template ? translate('Şablonu düzenle') : translate('Yeni vardiya şablonu')}</DialogTitle>
         <DialogContent>
@@ -298,7 +298,7 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {translate('Kaydet')}
           </Button>
@@ -728,7 +728,7 @@ export function SaveWeekAsTemplateDialog({ branchId, weekStart, onClose }: { bra
   const save = useAccountMutation((api, body: object) => api.post<ShiftTemplate>('/shift-templates/from-week', body), ['shift-templates']);
   const [saved, setSaved] = useState<ShiftTemplate | null>(null);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form
         noValidate
         onSubmit={(e) => {
@@ -759,7 +759,7 @@ export function SaveWeekAsTemplateDialog({ branchId, weekStart, onClose }: { bra
             </Button>
           ) : (
             <>
-              <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+              <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
               <Button type="submit" variant="contained" disabled={!name.trim() || save.isPending}>
                 {translate('Kaydet')}
               </Button>

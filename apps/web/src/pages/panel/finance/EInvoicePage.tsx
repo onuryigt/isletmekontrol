@@ -639,7 +639,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
     }
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="incoming-title">
+    <Dialog open onClose={toggle.isPending ? undefined : onClose} maxWidth="lg" fullWidth aria-labelledby="incoming-title">
       <DialogTitle id="incoming-title">{d ? `${d.senderName} · ${d.documentNo}` : translate('Gelen e-Fatura')}</DialogTitle>
       <DialogContent>
         {detail.isPending && <Loading />}
@@ -779,7 +779,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
             {translate('Geri al')}
           </Button>
         )}
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={toggle.isPending}>{translate('Kapat')}</Button>
         {d && canConvert && d.status === 'NEW' && !converting && !rejected && (
           <Button variant="contained" onClick={() => setConverting(true)}>
             {translate('Alış faturasına aktar')}

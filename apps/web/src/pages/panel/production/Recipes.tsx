@@ -240,7 +240,7 @@ function FromMenuDialog({ businessId, onClose, onCreated }: { businessId: string
     save.mutate({ menuRecipeId: menu.id, stockProductId: card.id, portionsPerBatch: n, linkMenu: link }, { onSuccess: (r) => onCreated(r.id) });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Menü reçetesinden üretim reçetesi')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -297,7 +297,7 @@ function FromMenuDialog({ businessId, onClose, onCreated }: { businessId: string
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || !d || !d.menus.length || !d.cards.length}>
           {t('Oluştur')}
         </Button>
@@ -331,7 +331,7 @@ function RouteDialog({ recipe, businessId, onClose, onVersions }: { recipe: Prod
     save.mutate({ steps: out }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{recipe.name}{t(': rota')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -363,7 +363,7 @@ function RouteDialog({ recipe, businessId, onClose, onVersions }: { recipe: Prod
       <DialogActions>
         {recipe.versioned && <Button onClick={onVersions}>{t('Sürümlere git')}</Button>}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={onClose}>{recipe.versioned ? t('Kapat') : t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{recipe.versioned ? t('Kapat') : t('Vazgeç')}</Button>
         {!recipe.versioned && (
           <Button variant="contained" onClick={submit} disabled={save.isPending || q.isPending}>
             {t('Kaydet')}
@@ -388,7 +388,7 @@ function SettingsDialog({ recipe, businessId, onClose }: { recipe: ProductionRec
   };
   const options = (categories.data?.items ?? []).filter((c) => !c.archived || c.id === recipe.category?.id);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{recipe.name}{t(': ayarlar')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -414,7 +414,7 @@ function SettingsDialog({ recipe, businessId, onClose }: { recipe: ProductionRec
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>

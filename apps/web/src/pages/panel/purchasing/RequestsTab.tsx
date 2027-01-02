@@ -322,7 +322,7 @@ function RequestDialog({ ctx, onClose, onSaved }: { ctx: PurchasingCtx; onClose(
     save.mutate({ warehouseId, neededBy: neededBy || null, note: note.trim() || null, lines: built.lines }, { onSuccess: onSaved });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{t('Yeni talep|stok')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -347,7 +347,7 @@ function RequestDialog({ ctx, onClose, onSaved }: { ctx: PurchasingCtx; onClose(
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Talebi gönder|stok')}
         </Button>

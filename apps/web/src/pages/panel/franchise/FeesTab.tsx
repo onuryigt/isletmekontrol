@@ -153,7 +153,7 @@ function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches
   const pctOk = basis !== 'PERCENT_NET' || (pct === null ? kind === 'ROYALTY' : Number.isFinite(pct) && pct >= 0 && pct <= 50);
   const ok = branchId && name.trim() && validFrom && pctOk && (basis !== 'FIXED' || amt !== null) && (!minAmount.trim() || min !== null);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={m.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{item ? t('Ücret kalemini düzenle') : t('Ücret kalemi ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -202,7 +202,7 @@ function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={m.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!ok || m.isPending}

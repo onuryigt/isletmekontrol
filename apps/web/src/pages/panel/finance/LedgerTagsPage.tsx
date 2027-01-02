@@ -36,7 +36,7 @@ function TagDialog({ tag, businessId, onClose }: { tag: LedgerTagRow | null; bus
     save.mutate({ name: name.trim(), direction, color }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{tag ? translate('Etiketi düzenle') : translate('Etiket ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -68,7 +68,7 @@ function TagDialog({ tag, businessId, onClose }: { tag: LedgerTagRow | null; bus
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>

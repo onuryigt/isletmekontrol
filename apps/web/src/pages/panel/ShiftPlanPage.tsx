@@ -747,7 +747,7 @@ export function ShiftDialog({
 
   const overnight = start && end && end <= start;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending || remove.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{s ? translate('Vardiyayı düzenle') : translate('Vardiya ekle')}</DialogTitle>
         <DialogContent>
@@ -823,7 +823,7 @@ export function ShiftDialog({
               <Button onClick={() => setCopying(true)}>{translate('Haftaya kopyala')}</Button>
             </Box>
           )}
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending || remove.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || blocked || !membershipId || !day || !start || !end}>
             {confirmInline ? translate('Yine de kaydet') : translate('Kaydet')}
           </Button>

@@ -59,7 +59,7 @@ function TransferRequestDialog({ productId, branchId, onClose }: { productId: st
   const u = d?.product.unit.abbreviation ?? '';
   const tooMuch = !!src && amount !== null && amount > src.available;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="sevk-talebi-baslik">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="sevk-talebi-baslik">
       <DialogTitle id="sevk-talebi-baslik">{t('Sevk talebi')}{d ? `: ${d.product.name} · ${d.branch.name}` : ''}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -107,7 +107,7 @@ function TransferRequestDialog({ productId, branchId, onClose }: { productId: st
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{done ? t('Kapat') : t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{done ? t('Kapat') : t('Vazgeç')}</Button>
         {d && !done && d.sources.length > 0 && (
           <Button
             variant="contained"

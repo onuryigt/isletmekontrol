@@ -82,7 +82,7 @@ export function BulkReasonDialog({ warehouseId, warehouseLabel, lines, onClose, 
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Toplu düzeltmeyi kaydet')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -114,7 +114,7 @@ export function BulkReasonDialog({ warehouseId, warehouseLabel, lines, onClose, 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('{n} satırı kaydet', { n: lines.length })}
         </Button>

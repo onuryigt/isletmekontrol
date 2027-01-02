@@ -182,7 +182,7 @@ function PlanDialog({ p, onClose }: { p: PartyDetail; onClose(): void }) {
   };
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="plan-dialog-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="plan-dialog-title">
       <DialogTitle id="plan-dialog-title">{t('Taksitli ödeme planı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -245,7 +245,7 @@ function PlanDialog({ p, onClose }: { p: PartyDetail; onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Planı kaydet')}
         </Button>
@@ -264,7 +264,7 @@ function EditDialog({ plan, onClose }: { plan: PaymentPlan; onClose(): void }) {
     save.mutate({ installments: fromRows(rows) }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="plan-edit-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="plan-edit-title">
       <DialogTitle id="plan-edit-title">{t('Taksitleri düzelt')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
@@ -275,7 +275,7 @@ function EditDialog({ plan, onClose }: { plan: PaymentPlan; onClose(): void }) {
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>
@@ -289,7 +289,7 @@ export function CancelDialog({ title, text, path, onClose }: { title: string; te
   const [reason, setReason] = useState('');
   const run = useRelMutation((api, body: object) => api.post(path, body));
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="cancel-title">
+    <Dialog open onClose={run.isPending ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="cancel-title">
       <DialogTitle id="cancel-title">{title}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ mb: 1.5 }}>
@@ -299,7 +299,7 @@ export function CancelDialog({ title, text, path, onClose }: { title: string; te
         <ErrorAlert error={run.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{t('Vazgeç')}</Button>
         <Button color="error" variant="contained" disabled={reason.trim().length < 3 || run.isPending} onClick={() => run.mutate({ reason: reason.trim() }, { onSuccess: onClose })}>
           {t('İptal et')}
         </Button>

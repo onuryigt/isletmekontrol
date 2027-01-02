@@ -194,7 +194,7 @@ function PlanFormDialog({ scope, plan, onClose }: { scope: StockScope; plan?: Pl
     save.mutate({ warehouseId, name: name.trim(), startDate: start, endDate: end, note: note.trim() || null }, { onSuccess: (d) => onClose(d.plan.id) });
   };
   return (
-    <Dialog open onClose={() => onClose()} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : () => onClose()} maxWidth="sm" fullWidth>
       <DialogTitle>{plan ? translate('Planı düzenle') : translate('Yeni üretim planı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -213,7 +213,7 @@ function PlanFormDialog({ scope, plan, onClose }: { scope: StockScope; plan?: Pl
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => onClose()}>{translate('Vazgeç')}</Button>
+        <Button onClick={() => onClose()} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {plan ? translate('Kaydet') : translate('Planı oluştur')}
         </Button>

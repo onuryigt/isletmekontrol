@@ -250,7 +250,7 @@ function GroupDialog({ group, copyOf, businessId, onClose }: { group: VatGroup |
     save.mutate({ name: name.trim(), rate: r, ...(order !== undefined ? { sortOrder: order } : {}) }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{group ? translate('KDV grubunu düzenle') : copyOf ? translate('KDV grubunu kopyala') : translate('KDV grubu ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -265,7 +265,7 @@ function GroupDialog({ group, copyOf, businessId, onClose }: { group: VatGroup |
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || waiting}>
           {translate('Kaydet')}
         </Button>

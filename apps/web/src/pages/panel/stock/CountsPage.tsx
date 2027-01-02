@@ -95,7 +95,7 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const sameBusiness = new Set(picked.map((id) => warehouses.find((w) => w.id === id)?.businessId)).size <= 1;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Sayım kartı aç')}</DialogTitle>
       <DialogContent>
         {skipped ? (
@@ -132,7 +132,7 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{skipped ? translate('Kapat') : translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{skipped ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!skipped && (
           <Button
             variant="contained"
@@ -447,6 +447,7 @@ function CountEditor({ id }: { id?: string }) {
   // Aynı sayımın yazıları sırayla tamamlanır. Bekleyen istekler de onayı kilitler.
   const pending = useIsMutating({ mutationKey }) > 0;
   const enter = useMutation({
+    networkMode: 'always',
     mutationKey, scope: { id: JSON.stringify(mutationKey) }, retry: false,
     mutationFn: (entries: Entry[]) => api.post(`/stock/counts/${id}/entries`, { entries }),
     onSuccess: async () => {

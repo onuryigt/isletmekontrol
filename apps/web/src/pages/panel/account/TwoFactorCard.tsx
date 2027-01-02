@@ -41,7 +41,7 @@ export function TwoFactorCard() {
   const invalidate = useInvalidate();
   const [dialog, setDialog] = useState<'setup' | 'disable' | 'renew' | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const removeDevice = useMutation({ mutationFn: (id: string) => api.delete(`/me/two-factor/devices/${id}`, { account: false }), onSuccess: () => invalidate() });
+  const removeDevice = useMutation({ networkMode: 'always', mutationFn: (id: string) => api.delete(`/me/two-factor/devices/${id}`, { account: false }), onSuccess: () => invalidate() });
   const s = status.data;
 
   return (
@@ -147,15 +147,16 @@ function SetupDialog({ onClose, onDone }: { onClose(): void; onDone(codes: strin
   const { api } = useSession();
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const start = useMutation({ mutationFn: () => api.post<SetupResponse>('/me/two-factor/setup', { password }, { account: false }) });
+  const start = useMutation({ networkMode: 'always', mutationFn: () => api.post<SetupResponse>('/me/two-factor/setup', { password }, { account: false }) });
   const confirm = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.post<{ backupCodes: string[] }>('/me/two-factor/confirm', { code: code.replace(/\s/g, '') }, { account: false }),
     onSuccess: (r) => onDone(r.backupCodes),
   });
   const setup = start.data;
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={start.isPending || confirm.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('İki adımlı doğrulamayı aç')}</DialogTitle>
       {!setup ? (
         <form
@@ -170,7 +171,7 @@ function SetupDialog({ onClose, onDone }: { onClose(): void; onDone(codes: strin
             <TextField label={t('Parola')} type="password" autoComplete="current-password" fullWidth value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>{t('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={start.isPending || confirm.isPending}>{t('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={!password || start.isPending}>
               {t('Devam')}
             </Button>
@@ -208,7 +209,7 @@ function SetupDialog({ onClose, onDone }: { onClose(): void; onDone(codes: strin
             </Typography>
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>{t('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={start.isPending || confirm.isPending}>{t('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={code.replace(/\s/g, '').length !== 6 || confirm.isPending}>
               {t('Aç')}
             </Button>
@@ -224,6 +225,7 @@ function ConfirmCodeDialog({ mode, onClose, onDone }: { mode: 'disable' | 'renew
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const run = useMutation({
+    networkMode: 'always',
     mutationFn: () =>
       mode === 'disable'
         ? api.post<{ enabled: false; blockedAccounts: number }>('/me/two-factor/disable', { password, code }, { account: false }).then(() => null)
@@ -231,7 +233,7 @@ function ConfirmCodeDialog({ mode, onClose, onDone }: { mode: 'disable' | 'renew
     onSuccess: (r) => onDone(r),
   });
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={run.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <form
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
@@ -252,7 +254,7 @@ function ConfirmCodeDialog({ mode, onClose, onDone }: { mode: 'disable' | 'renew
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={run.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={mode === 'disable' ? 'error' : 'primary'} disabled={!password || !code || run.isPending}>
             {mode === 'disable' ? t('Kapat') : t('Yenile')}
           </Button>

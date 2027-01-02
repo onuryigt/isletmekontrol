@@ -341,7 +341,7 @@ function DecideDialog({ item, decision, onClose }: { item: ApprovalItem; decisio
   };
   const title = item.tab === 'open-shifts' ? translate('Bu başvuruyu seç') : approve ? translate('Talebi onayla') : translate('Talebi reddet');
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={m.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit}>
         <DialogTitle>{title}</DialogTitle>
         <DialogContent>
@@ -388,7 +388,7 @@ function DecideDialog({ item, decision, onClose }: { item: ApprovalItem; decisio
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={m.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={approve ? 'primary' : 'error'} disabled={m.isPending || (noteRequired && note.trim().length < 3)}>
             {item.tab === 'open-shifts' ? translate('Seç ve vardiyayı yaz') : approve ? translate('Onayla') : translate('Reddet')}
           </Button>

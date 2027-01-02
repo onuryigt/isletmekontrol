@@ -175,7 +175,7 @@ export function AnnouncementEditor({
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{announcement ? translate('Duyuruyu düzenle') : translate('Yeni duyuru')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={options.error} />
@@ -345,7 +345,7 @@ export function AnnouncementEditor({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button onClick={() => run('draft')} disabled={save.isPending}>
           {mode === 'draft' && save.isPending ? translate('Kaydediliyor…') : translate('Taslak olarak kaydet')}
         </Button>

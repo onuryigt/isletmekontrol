@@ -45,7 +45,7 @@ export function ReviewDialog({ task, onClose }: { task: Task; onClose(): void })
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending || clear.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{task.review ? t('Değerlendirmeyi düzenle') : t('Görevi değerlendir')}</DialogTitle>
         <DialogContent>
@@ -108,7 +108,7 @@ export function ReviewDialog({ task, onClose }: { task: Task; onClose(): void })
               {confirmClear ? t('Geri almayı onayla') : t('Değerlendirmeyi geri al')}
             </Button>
           )}
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending || clear.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || rating < 1}>
             {t('Kaydet')}
           </Button>

@@ -140,7 +140,7 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
   const visibleFields = STATEMENT_FIELDS.filter((f) => (mapping?.amountMode === 'SPLIT' ? f.key !== 'amount' : f.key !== 'debit' && f.key !== 'credit'));
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="import-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth aria-labelledby="import-title">
       <DialogTitle id="import-title">{t('Ekstre içe aktar ·')}{' '}{account.name}</DialogTitle>
       <DialogContent>
         <Stepper activeStep={step} alternativeLabel sx={{ mb: 2, display: { xs: 'none', sm: 'flex' } }}>
@@ -352,7 +352,7 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
           </Button>
         ) : (
           <>
-            <Button onClick={onClose}>{t('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
             {step > 0 && (
               <Button onClick={() => setStep(step - 1)} disabled={save.isPending}>
                 {t('Geri')}
@@ -500,7 +500,7 @@ function KnownIbanDialog({ businessId, onClose }: { businessId: string; onClose(
   const save = useAccountMutation((api, body: object) => api.post('/finance/known-ibans', body), TREASURY_INVALIDATE);
   const ok = !!iban.trim() && !hint && !!partyId;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Bilinen IBAN ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -511,7 +511,7 @@ function KnownIbanDialog({ businessId, onClose }: { businessId: string; onClose(
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!ok || save.isPending}

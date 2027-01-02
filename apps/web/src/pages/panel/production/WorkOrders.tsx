@@ -286,7 +286,7 @@ function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: Stoc
   };
 
   return (
-    <Dialog open onClose={() => onClose()} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : () => onClose()} maxWidth="md" fullWidth>
       <DialogTitle>{translate('Yeni iş emri')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -373,7 +373,7 @@ function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: Stoc
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => onClose()}>{translate('Vazgeç')}</Button>
+        <Button onClick={() => onClose()} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('İş emrini aç')}
         </Button>
@@ -415,7 +415,7 @@ export function RecordDialog({ order, mode, onClose }: { order: WorkOrder; mode:
 
   const title = mode === 'record' ? translate('Üretim kaydet · #{no}', { no: order.no }) : translate('İş emrini tamamla · #{no}', { no: order.no });
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -453,7 +453,7 @@ export function RecordDialog({ order, mode, onClose }: { order: WorkOrder; mode:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         {short && order.canForce && (
           <Button color="warning" variant="outlined" onClick={() => send(true)} disabled={save.isPending}>
             {translate('Yine de kaydet')}
@@ -569,7 +569,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
     else setDialog(a);
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={act.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{o ? translate('İş emri #{no}', { no: o.no }) : translate('İş emri')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -709,7 +709,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
           </Button>
         ))}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={act.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
       {o && (dialog === 'record' || dialog === 'complete') && <RecordDialog order={o} mode={dialog} onClose={() => setDialog(null)} />}
       {o && dialog === 'cancel' && (

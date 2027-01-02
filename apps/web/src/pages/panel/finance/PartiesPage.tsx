@@ -161,7 +161,7 @@ export function PartyDialog({ party, role, businessId, initial, onClose, onSaved
     <TextField size="small" label={label} value={d[key]} onChange={(e) => set({ [key]: e.target.value } as Partial<Draft>)} fullWidth slotProps={{ htmlInput: { maxLength: max } }} />
   );
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{party ? translate('Cari kartı düzenle') : translate(COPY[role].add)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -231,7 +231,7 @@ export function PartyDialog({ party, role, businessId, initial, onClose, onSaved
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>

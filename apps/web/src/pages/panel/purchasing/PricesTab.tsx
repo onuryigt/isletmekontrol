@@ -381,7 +381,7 @@ function AddPricesDialog({
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="fiyat-ekle">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth aria-labelledby="fiyat-ekle">
       <DialogTitle id="fiyat-ekle">{t('Tedarikçi fiyatı ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -456,7 +456,7 @@ function AddPricesDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>
@@ -546,7 +546,7 @@ function EditPriceDialog({ row, onClose, onSaved }: { row: SupplierPrice; onClos
     save.mutate({ ...(unitId !== row.unit.id ? { unitId } : {}), unitPrice, validFrom: from, validTo: to || null, note: note.trim() || null }, { onSuccess: onSaved });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="fiyat-duzenle">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="fiyat-duzenle">
       <DialogTitle id="fiyat-duzenle">{t('Fiyatı düzenle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -565,7 +565,7 @@ function EditPriceDialog({ row, onClose, onSaved }: { row: SupplierPrice; onClos
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>

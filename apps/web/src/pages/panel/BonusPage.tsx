@@ -803,7 +803,7 @@ function PayDialog({ r, m, onClose }: { r: BonusResults; m: BonusMemberResult; o
     INVALIDATE,
   );
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={pay.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{translate('Ödendi işaretle')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={pay.error} />
@@ -816,7 +816,7 @@ function PayDialog({ r, m, onClose }: { r: BonusResults; m: BonusMemberResult; o
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={pay.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={pay.isPending} onClick={() => pay.mutate(undefined, { onSuccess: onClose })}>
           {translate('Ödendi')}
         </Button>
@@ -843,7 +843,7 @@ function AdjustDialog({ r, onClose }: { r: BonusResults; onClose(): void }) {
     save.mutate({ membershipId, points: n, reason: reason.trim(), businessDate }, { onSuccess: onClose });
   }
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit}>
         <DialogTitle>{translate('Elle puan ver')}</DialogTitle>
         <DialogContent>
@@ -869,7 +869,7 @@ function AdjustDialog({ r, onClose }: { r: BonusResults; onClose(): void }) {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {translate('Kaydet')}
           </Button>
@@ -950,7 +950,7 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
   const subsTarget = kind === 'TARGET' && f.metric === 'SUBSCRIPTIONS';
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{plan ? translate('Planı düzenle') : translate('Yeni plan: {tur}', { tur: translate(KIND_LABEL[kind]) })}</DialogTitle>
         <DialogContent>
@@ -1119,7 +1119,7 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {translate('Kaydet')}
           </Button>

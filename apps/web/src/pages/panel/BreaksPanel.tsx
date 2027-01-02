@@ -233,7 +233,7 @@ export function RecordBreaksDialog(props: { record: AttendanceRecord; businessId
   const [editing, setEditing] = useState<AttendanceBreak | 'new' | null>(null);
   const remove = useAccountMutation((api, id: string) => api.delete(`/attendance/breaks/${id}`), BREAK_KEYS);
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={remove.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>
         {translate('{kisi} · {gun} molaları', { kisi: r.personName, gun: fmtDay(r.clockInAt) })}
       </DialogTitle>
@@ -286,7 +286,7 @@ export function RecordBreaksDialog(props: { record: AttendanceRecord; businessId
       </DialogContent>
       <DialogActions>
         {!editing && <Button onClick={() => setEditing('new')}>{translate('Mola ekle')}</Button>}
-        <Button onClick={props.onClose}>{translate('Kapat')}</Button>
+        <Button onClick={props.onClose} disabled={remove.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -348,7 +348,7 @@ export function BreakTypesDialog(props: { businessId: string; businessName: stri
   const archive = useAccountMutation((api, id: string) => api.delete(`/break-types/${id}`), ['break-types']);
   const list = types.data ?? [];
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={archive.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('{isletme} · mola türleri', { isletme: props.businessName })}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
@@ -384,7 +384,7 @@ export function BreakTypesDialog(props: { businessId: string; businessName: stri
       </DialogContent>
       <DialogActions>
         {!editing && <Button onClick={() => setEditing('new')}>{translate('Tür ekle')}</Button>}
-        <Button onClick={props.onClose}>{translate('Kapat')}</Button>
+        <Button onClick={props.onClose} disabled={archive.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

@@ -65,7 +65,7 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
   const toggle = (p: { key: string; name: string }) => setDraft((d) => ({ ...d, items: picked.has(p.key) ? d.items.filter((i) => i.key !== p.key) : [...d.items, { key: p.key, name: p.name }] }));
   const nameError = draft.name.trim() ? null : t('Grup adı yazın.');
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{draft.id ? t('Rapor grubunu düzenle') : t('Yeni rapor grubu')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -112,7 +112,7 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!!nameError || save.isPending} onClick={() => save.mutate(draft, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>

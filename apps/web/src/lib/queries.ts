@@ -264,6 +264,8 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
   const { api } = useSession();
   const qc = useQueryClient();
   return useMutation({
+    // Bağlantı yokken bekletilen kayıt, bağlantı dönünce kişiden habersiz yazılmasın: hemen hata görünür.
+    networkMode: 'always',
     mutationFn: (vars: TVars) => fn(api, vars),
     onSuccess: async () => {
       await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: [k] })));

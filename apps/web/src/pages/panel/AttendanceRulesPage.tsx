@@ -213,7 +213,7 @@ function RuleDialog({ businessId, current, onClose }: { businessId: string; curr
     save.mutate({ minShiftMinutes: toMinutes(min), maxShiftMinutes: max.trim() ? toMinutes(max) : null, breakMinutes: Number(minutes), maxBreaks: num(count) }, { onSuccess: onClose });
   }
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{current ? t('Mola hakkı kuralını düzenle') : t('Mola hakkı kuralı ekle')}</DialogTitle>
         <DialogContent>
@@ -236,7 +236,7 @@ function RuleDialog({ businessId, current, onClose }: { businessId: string; curr
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !minOk || !maxOk || !minutesOk || !countOk}>
             {t('Kuralı kaydet')}
           </Button>
@@ -400,7 +400,7 @@ function AllowanceDialog(props: { businessId: string; initial: AllowanceTarget &
     );
   }
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{fixed ? t('{label} · günlük mola hakkı', { label: initial.label ?? '' }) : t('Günlük mola hakkı tanımla')}</DialogTitle>
         <DialogContent>
@@ -438,7 +438,7 @@ function AllowanceDialog(props: { businessId: string; initial: AllowanceTarget &
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={props.onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !ready}>
             {t('Hakkı kaydet')}
           </Button>

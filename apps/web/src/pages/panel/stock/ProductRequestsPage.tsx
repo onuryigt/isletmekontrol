@@ -902,7 +902,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
 
   if (action === 'edit' && r) return <RequestDialog scope={scope} editing={r} aware={aware} onClose={() => setAction(null)} />;
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={act.isPending || archive.isPending ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow}>
       <DialogTitle>{r ? translate('Ürün talebi {documentNo}', { documentNo: r.documentNo }) : translate('Ürün talebi')}</DialogTitle>
       <DialogContent>
         {query.isPending && <Loading label={translate('Talep yükleniyor')} />}
@@ -1000,7 +1000,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
         )}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={act.isPending || archive.isPending}>{translate('Kapat')}</Button>
         {(r?.can.archive || r?.can.unarchive) && (
           <Button disabled={archive.isPending} onClick={() => archive.mutate(!!r.can.archive)}>
             {r.can.archive ? translate('Arşivle') : translate('Arşivden çıkar')}

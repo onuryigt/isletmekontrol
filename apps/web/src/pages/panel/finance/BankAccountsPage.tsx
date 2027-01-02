@@ -132,7 +132,7 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
     );
   };
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{a ? t('Banka hesabını düzenle') : t('Banka hesabı ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -189,7 +189,7 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>
@@ -335,7 +335,7 @@ function ManualMatchDialog(props: { line: BankLine; account: BankAccount; onClos
           : null;
   const expenseItems = (expenses.data?.items ?? []).filter(() => !incoming);
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={match.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Elle eşle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -498,7 +498,7 @@ function ManualMatchDialog(props: { line: BankLine; account: BankAccount; onClos
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={match.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!body || match.isPending} onClick={() => body && match.mutate(body, { onSuccess: props.onClose })}>
           {t('Eşle')}
         </Button>
@@ -512,7 +512,7 @@ function IgnoreDialog(props: { line: BankLine; onClose(): void }) {
   const ignore = useAccountMutation((api, n: string) => api.post<BankLine>(`/finance/bank-lines/${props.line.id}/ignore`, { note: n }), TREASURY_INVALIDATE);
   const ok = note.trim().length >= 3;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={ignore.isPending ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Satır yok sayılsın mı?')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ mb: 2 }}>
@@ -534,7 +534,7 @@ function IgnoreDialog(props: { line: BankLine; onClose(): void }) {
         <ErrorAlert error={ignore.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={ignore.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ok || ignore.isPending} onClick={() => ignore.mutate(note.trim(), { onSuccess: props.onClose })}>
           {t('Yok say')}
         </Button>
@@ -564,7 +564,7 @@ export function LineExpenseDialog(props: { line: BankLine; account: BankAccount;
   const fx = account.currency !== 'TRY';
   const items = (cats.data?.items ?? []).filter((c) => !c.archivedAt);
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Satırdan gider kaydı aç')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -592,7 +592,7 @@ export function LineExpenseDialog(props: { line: BankLine; account: BankAccount;
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={create.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!categoryId || create.isPending || (fx && !account.fxRate)}

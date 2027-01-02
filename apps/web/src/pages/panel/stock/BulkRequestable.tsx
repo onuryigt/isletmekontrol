@@ -23,7 +23,7 @@ export function BulkRequestableDialog({ products, max, onClose, onDone }: { prod
       onSuccess: (r) => onDone(requestable ? t('{n} ürün şube taleplerine açıldı.', { n: r.changed }) : t('{n} ürün şube taleplerine kapatıldı.', { n: r.changed })),
     });
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Şube taleplerine aç ya da kapat')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
@@ -48,7 +48,7 @@ export function BulkRequestableDialog({ products, max, onClose, onDone }: { prod
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Stack direction="row" spacing={1}>
           <Button variant="outlined" disabled={!picked.size || save.isPending} onClick={() => run(false)}>
             {t('Talebe kapat')}

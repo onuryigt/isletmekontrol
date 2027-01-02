@@ -36,6 +36,7 @@ export function TaxCertificateDialog({ business, canUpdate, onClose }: { busines
   const has = !!business.taxCertificateMime;
   const refresh = () => Promise.all(['businesses', 'settings-overview'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
   const upload = useMutation({
+    networkMode: 'always',
     mutationFn: (file: File) => {
       const form = new FormData();
       form.append('file', file);
@@ -44,6 +45,7 @@ export function TaxCertificateDialog({ business, canUpdate, onClose }: { busines
     onSuccess: refresh,
   });
   const remove = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.delete(`/businesses/${business.id}/tax-certificate`),
     onSuccess: async () => {
       setRemoving(false);
@@ -72,7 +74,7 @@ export function TaxCertificateDialog({ business, canUpdate, onClose }: { busines
 
   const busy = upload.isPending || remove.isPending;
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="tax-certificate-title">
+    <Dialog open onClose={upload.isPending || remove.isPending ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="tax-certificate-title">
       <DialogTitle id="tax-certificate-title">{t('{isletme} vergi levhası', { isletme: business.name })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={upload.error} />
@@ -95,7 +97,7 @@ export function TaxCertificateDialog({ business, canUpdate, onClose }: { busines
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         {has && canUpdate && <Button color="error" onClick={() => setRemoving(true)} disabled={busy}>{t('Kaldır')}</Button>}
         {has && <Button onClick={() => void download()} disabled={busy}>{t('İndir')}</Button>}
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={upload.isPending || remove.isPending}>{t('Kapat')}</Button>
         {canUpdate && (
           <Button variant="contained" onClick={() => input.current?.click()} disabled={busy}>
             {has ? t('Yenisini yükle') : t('Vergi levhası yükle')}

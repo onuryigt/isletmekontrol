@@ -207,7 +207,7 @@ function ProfileDialog({ b, data, onClose }: { b: NetworkBranch; data: NetworkOv
   };
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" component="form" onSubmit={submit}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm" component="form" onSubmit={submit}>
       <DialogTitle>{translate('{sube} profili', { sube: b.branchName })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -234,7 +234,7 @@ function ProfileDialog({ b, data, onClose }: { b: NetworkBranch; data: NetworkOv
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={save.isPending}>{translate('Kaydet')}</Button>
       </DialogActions>
     </Dialog>
@@ -252,7 +252,7 @@ function StatusDialog({ b, onClose }: { b: NetworkBranch; onClose(): void }) {
     save.mutate({ status: to, effectiveOn: effectiveOn || undefined, reason: reason || undefined }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" component="form" onSubmit={submit}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="xs" component="form" onSubmit={submit}>
       <DialogTitle>{translate('{sube}: durum değiştir', { sube: b.branchName })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -266,7 +266,7 @@ function StatusDialog({ b, onClose }: { b: NetworkBranch; onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={!to || save.isPending}>{translate('Kaydet')}</Button>
       </DialogActions>
     </Dialog>

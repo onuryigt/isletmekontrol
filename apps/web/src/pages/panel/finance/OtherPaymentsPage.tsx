@@ -102,7 +102,7 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
     );
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{payment ? t('Kaydı düzenle') : t('Ödeme ya da tahsilat ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -127,7 +127,7 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || !choice.valid}>
           {t('Kaydet')}
         </Button>

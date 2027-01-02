@@ -734,7 +734,7 @@ function TemplateDialog({ template, onClose }: { template: AnnouncementTemplate 
   );
   const ok = name.trim() && title.trim() && body.trim();
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{template ? translate('Şablonu düzenle') : translate('Yeni şablon')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -752,7 +752,7 @@ function TemplateDialog({ template, onClose }: { template: AnnouncementTemplate 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ok || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
           {translate('Kaydet')}
         </Button>

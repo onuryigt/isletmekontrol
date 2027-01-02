@@ -266,7 +266,7 @@ function ActionDialog({ doc, action, onClose, onDone }: { doc: AckDocumentDetail
   if (action === 'publish') {
     const content = doc.draft;
     return (
-      <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
         <DialogTitle>{newVersion ? translate('Sürüm {surum} yayınlansın mı?', { surum: content?.number ?? '' }) : translate('Belge yayınlansın mı?')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={run.error} />
@@ -295,7 +295,7 @@ function ActionDialog({ doc, action, onClose, onDone }: { doc: AckDocumentDetail
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={run.isPending}>{translate('Vazgeç')}</Button>
           <Button variant="contained" onClick={go} disabled={run.isPending}>
             {translate('Yayınla')}
           </Button>

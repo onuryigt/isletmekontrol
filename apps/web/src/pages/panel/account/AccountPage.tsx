@@ -103,7 +103,7 @@ export function AccountPage() {
 function MarketingEmailsCard({ enabled }: { enabled: boolean }) {
   const { api } = useSession();
   const invalidate = useInvalidateMine();
-  const save = useMutation({ mutationFn: (on: boolean) => api.put('/me/marketing-emails', { enabled: on }, { account: false }), onSuccess: () => invalidate() });
+  const save = useMutation({ networkMode: 'always', mutationFn: (on: boolean) => api.put('/me/marketing-emails', { enabled: on }, { account: false }), onSuccess: () => invalidate() });
   return (
     <Card>
       <CardContent>
@@ -129,6 +129,7 @@ function ProfileSection({ data }: { data: MyAccountOverview }) {
   const [name, setName] = useState(data.user.fullName);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.put<{ fullName: string }>('/me/profile', { fullName: name.trim() }, { account: false }),
     onSuccess: async () => {
       setSaved(true);
@@ -227,6 +228,7 @@ function SecuritySection({ data }: { data: MyAccountOverview }) {
   const { api } = useSession();
   const invalidate = useInvalidateMine();
   const cancelEmail = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.delete('/me/email-change'),
     onSuccess: () => invalidate(),
   });
@@ -314,6 +316,7 @@ export function ChangePasswordDialog({ onClose, onDone }: { onClose(): void; onD
   const [repeat, setRepeat] = useState('');
   const [touched, setTouched] = useState(false);
   const save = useMutation({
+    networkMode: 'always',
     mutationFn: () =>
       api.post<{ accessToken: string; sessionId: string; closedSessions: number }>('/me/password', { currentPassword: current, newPassword: next }, { account: false }),
     onSuccess: async (r) => {
@@ -335,7 +338,7 @@ export function ChangePasswordDialog({ onClose, onDone }: { onClose(): void; onD
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{translate('Parolayı değiştir')}</DialogTitle>
         <DialogContent>
@@ -374,7 +377,7 @@ export function ChangePasswordDialog({ onClose, onDone }: { onClose(): void; onD
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {translate('Parolayı değiştir')}
           </Button>
@@ -393,6 +396,7 @@ export function ChangeEmailDialog({ current, onClose, onDone }: { current: strin
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState(false);
   const save = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.post('/me/email-change', { newEmail: email.trim(), currentPassword: password }, { account: false }),
     onSuccess: async () => {
       await invalidate();
@@ -410,7 +414,7 @@ export function ChangeEmailDialog({ current, onClose, onDone }: { current: strin
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{translate('E-postayı değiştir')}</DialogTitle>
         <DialogContent>
@@ -440,7 +444,7 @@ export function ChangeEmailDialog({ current, onClose, onDone }: { current: strin
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {translate('Onay bağlantısı gönder')}
           </Button>
@@ -458,6 +462,7 @@ function SessionsCard() {
   const [closeOthers, setCloseOthers] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const revoke = useMutation({
+    networkMode: 'always',
     mutationFn: (id: string) => api.delete(`/me/sessions/${id}`),
     onSuccess: async () => {
       setClosing(null);
@@ -466,6 +471,7 @@ function SessionsCard() {
     },
   });
   const revokeOthers = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.post<{ revoked: number }>('/me/sessions/revoke-others', {}, { account: false }),
     onSuccess: async (r) => {
       setCloseOthers(false);

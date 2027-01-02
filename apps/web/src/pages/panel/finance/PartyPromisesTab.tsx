@@ -34,7 +34,7 @@ function PromiseDialog({ p, today, onClose }: { p: PartyDetail; today: string; o
     save.mutate({ side, promiseDate: date, amount: kurus, promisedBy: by.trim() || null, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="promise-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="promise-title">
       <DialogTitle id="promise-title">{t('Ödeme sözü ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -53,7 +53,7 @@ function PromiseDialog({ p, today, onClose }: { p: PartyDetail; today: string; o
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>

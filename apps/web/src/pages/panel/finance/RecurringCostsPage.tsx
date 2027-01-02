@@ -199,7 +199,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{cost ? translate('Sabit maliyeti düzenle') : translate('Sabit maliyet ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -274,7 +274,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || !choice.valid}>
           {translate('Kaydet')}
         </Button>
@@ -302,7 +302,7 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
     decide.mutate({ amount: kurus, paidDate, paymentMethod: method, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={decide.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{action === 'pay' ? translate('{name}: ödendi', { name: o.name }) : translate('{name}: bu ödemeyi atla', { name: o.name })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -329,7 +329,7 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={decide.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={decide.isPending || (action === 'pay' && !choice.valid)}>
           {action === 'pay' ? translate('Ödendi olarak kaydet') : translate('Atla')}
         </Button>

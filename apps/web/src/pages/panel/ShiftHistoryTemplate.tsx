@@ -61,7 +61,7 @@ export function HistoryTemplateDialog({ branchId, onClose }: { branchId: string;
   };
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="history-template-title">
+    <Dialog open onClose={analyze.isPending || save.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="history-template-title">
       <DialogTitle id="history-template-title">{t('Geçmişten şablon üret')}</DialogTitle>
       <DialogContent>
         {saved ? (
@@ -140,7 +140,7 @@ export function HistoryTemplateDialog({ branchId, onClose }: { branchId: string;
           </Button>
         ) : (
           <>
-            <Button onClick={onClose}>{t('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={analyze.isPending || save.isPending}>{t('Vazgeç')}</Button>
             <Button onClick={() => run()} disabled={analyze.isPending}>
               {preview ? t('Yeniden analiz et') : t('Analiz et')}
             </Button>

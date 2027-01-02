@@ -119,7 +119,7 @@ export function WriteToolsDialog({ c, tools, add, onClose }: { c: AiConnection; 
   const save = useAccountMutation((api, body: object) => api.put(`/ai/connections/${c.id}/write`, body), AI_INVALIDATE);
   const title = t('{ad} yazma izinleri', { ad: c.name });
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-label={title}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-label={title}>
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
@@ -129,7 +129,7 @@ export function WriteToolsDialog({ c, tools, add, onClose }: { c: AiConnection; 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || (!picked.length && !c.writeEnabled)}
           onClick={() => save.mutate(picked.length ? { enabled: true, tools: picked } : { enabled: false }, { onSuccess: onClose })}>
           {picked.length || !c.writeEnabled ? t('Kaydet') : t('Yazmayı kapat')}
@@ -144,7 +144,7 @@ export function RenameDialog({ c, onClose }: { c: AiConnection; onClose(): void 
   const save = useAccountMutation((api, v: string) => api.patch(`/ai/connections/${c.id}`, { name: v }), AI_INVALIDATE);
   const title = t('Bağlantının adını değiştir');
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-label={title}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-label={title}>
       <form onSubmit={(e) => { e.preventDefault(); if (name.trim() && !save.isPending) save.mutate(name.trim(), { onSuccess: onClose }); }}>
         <DialogTitle>{title}</DialogTitle>
         <DialogContent>
@@ -154,7 +154,7 @@ export function RenameDialog({ c, onClose }: { c: AiConnection; onClose(): void 
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!name.trim() || save.isPending}>{t('Kaydet')}</Button>
         </DialogActions>
       </form>
