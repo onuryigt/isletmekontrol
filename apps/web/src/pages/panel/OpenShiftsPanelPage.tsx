@@ -262,7 +262,7 @@ function PublishDialog({ branches, businesses, initialBranch, onClose }: { branc
     setFormError(null);
     if (!branchId || !day || !start || !end) return setFormError(t('Şube, gün ve saatleri girin.'));
     const { startsAt, endsAt } = shiftTimes(day, start, end);
-    if (startsAt.getTime() <= Date.now()) return setFormError(t('Açık vardiya ileri bir saat için yayınlanabilir.'));
+    if (!safe.uncertain() && startsAt.getTime() <= Date.now()) return setFormError(t('Açık vardiya ileri bir saat için yayınlanabilir.'));
     publish.mutate(
       { branchId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), ...(note.trim() ? { note: note.trim() } : {}) },
       { onSuccess: onClose },

@@ -274,7 +274,7 @@ export function PriceRulesDialog({ scope, onClose }: { scope: StockScope; onClos
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={save.isPending || remove.isPending}>{t('Kapat')}</Button>
       </DialogActions>
       {removing && (
         <Dialog open onClose={remove.isPending ? undefined : () => setRemoving(null)} maxWidth="xs" fullWidth>

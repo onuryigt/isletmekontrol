@@ -452,7 +452,7 @@ function BulkDialog({ tab, decision, items, onClose }: { tab: ApprovalTab; decis
           <Button onClick={() => onClose(true)}>{translate('Kapat')}</Button>
         ) : (
           <>
-            <Button onClick={() => onClose(false)}>{translate('Vazgeç')}</Button>
+            <Button onClick={() => onClose(false)} disabled={m.isPending}>{translate('Vazgeç')}</Button>
             <Button variant="contained" color={approve ? 'primary' : 'error'} disabled={m.isPending || (noteRequired && note.trim().length < 3)} onClick={() => m.mutate(undefined, { onSuccess: (r) => setResult(r) })}>
               {approve ? translate('Hepsini onayla') : translate('Hepsini reddet')}
             </Button>

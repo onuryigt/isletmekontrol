@@ -371,7 +371,7 @@ export class TasksService {
         );
       }
       await this.notifyCreated(tx, access, created, people, target.silentIds);
-      await audit(tx, access, { action: 'task.created', entityType: 'TASK', entityId: created[0].id, meta: { title: dto.title, branchName: branch.name, count: created.length }, request });
+      await audit(tx, access, { action: 'task.created', entityType: 'TASK', entityId: created[0].id, meta: { title: dto.title, branchId: branch.id, branchName: branch.name, count: created.length }, request });
       await opts.link?.after(tx, created[0]);
       const [view] = await this.view(tx, access, [created[0]], await workplacesOf(tx, access.membershipId));
       return { ...view, createdCount: created.length };
