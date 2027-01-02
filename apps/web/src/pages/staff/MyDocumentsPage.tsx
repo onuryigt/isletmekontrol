@@ -467,7 +467,7 @@ function Responses({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): 
           )}
         </>
       )}
-      <Dialog open={kind !== null} onClose={close} fullWidth maxWidth="xs">
+      <Dialog open={kind !== null} onClose={respond.isPending ? undefined : close} fullWidth maxWidth="xs">
         <DialogTitle>{kind === 'REJECTION' ? t('Belgeye itiraz et') : t('Belge hakkında soru sor')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={respond.error} />
@@ -488,7 +488,7 @@ function Responses({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): 
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={close}>{t('Vazgeç')}</Button>
+          <Button onClick={close} disabled={respond.isPending}>{t('Vazgeç')}</Button>
           <Button
             variant="contained"
             disabled={note.trim().length < 3 || respond.isPending}

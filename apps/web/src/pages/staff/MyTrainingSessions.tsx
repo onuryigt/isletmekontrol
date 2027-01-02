@@ -175,13 +175,13 @@ function MySessionCard({ s }: { s: MySession }) {
       </Stack>
       <ErrorAlert error={respond.error ?? pdfError} />
       {rating && <FeedbackDialog sessionId={s.id} title={s.title} onClose={() => setRating(false)} />}
-      <Dialog open={declining} onClose={() => setDeclining(false)} maxWidth="xs" fullWidth>
+      <Dialog open={declining} onClose={respond.isPending ? undefined : () => setDeclining(false)} maxWidth="xs" fullWidth>
         <DialogTitle>{t('Katılamayacağım')}</DialogTitle>
         <DialogContent>
           <TextField label={t('Neden (isteğe bağlı)')} value={reason} onChange={(e) => setReason(e.target.value)} fullWidth sx={{ mt: 1 }} inputProps={{ maxLength: 300 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeclining(false)}>{t('Vazgeç')}</Button>
+          <Button onClick={() => setDeclining(false)} disabled={respond.isPending}>{t('Vazgeç')}</Button>
           <Button variant="contained" onClick={() => respond.mutate({ answer: 'DECLINE', reason: reason.trim() || undefined }, { onSuccess: () => setDeclining(false) })}>
             {t('Bildir')}
           </Button>
@@ -196,7 +196,7 @@ function FeedbackDialog({ sessionId, title, onClose }: { sessionId: string; titl
   const [comment, setComment] = useState('');
   const send = useSessionMutation<void>((api) => api.post(`/training-sessions/my/${sessionId}/feedback`, { rating: value, comment: comment.trim() || undefined }));
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={send.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -207,7 +207,7 @@ function FeedbackDialog({ sessionId, title, onClose }: { sessionId: string; titl
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={send.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!value || send.isPending} onClick={() => send.mutate(undefined, { onSuccess: onClose })}>
           {t('Gönder')}
         </Button>
@@ -274,7 +274,7 @@ function MyNeedDialog({ onClose }: { onClose(): void }) {
     save.mutate(undefined, { onSuccess: onClose });
   }
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth component="form" onSubmit={submit}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth component="form" onSubmit={submit}>
       <DialogTitle>{t('Eğitim ihtiyacı bildir')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -291,7 +291,7 @@ function MyNeedDialog({ onClose }: { onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={subject.trim().length < 3 || reason.trim().length < 3 || save.isPending}>
           {t('Bildir')}
         </Button>

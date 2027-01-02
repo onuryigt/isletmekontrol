@@ -279,7 +279,7 @@ function CorrectionDialog({ profile, onClose, onSent }: { profile: PersonnelProf
     send.mutate(undefined, { onSuccess: onSent });
   }
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" fullScreen={fullScreen}>
+    <Dialog open onClose={send.isPending ? undefined : onClose} fullWidth maxWidth="sm" fullScreen={fullScreen}>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('Bilgilerimi düzelt')}</DialogTitle>
         <DialogContent>
@@ -303,7 +303,7 @@ function CorrectionDialog({ profile, onClose, onSent }: { profile: PersonnelProf
           <TextField label={t('Yöneticinize not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} sx={{ mt: 3 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={send.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={send.isPending || Object.keys(body).length === 0}>
             {t('Onaya gönder')}
           </Button>

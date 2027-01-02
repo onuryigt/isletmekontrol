@@ -154,7 +154,7 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
     <Stack spacing={1.5} sx={{ my: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
       <Typography variant="subtitle1">{t('Ekibinizi anlatın')}</Typography>
       <ConfirmDialog open={resetting} title={t('Kaydedilmemiş değişiklikler')} text={teamLeaveWarning()}
-        confirmLabel={t('Değişiklikleri at')} danger busy={locked} onClose={() => setResetting(false)} onConfirm={resetList} />
+        confirmLabel={t('Değişiklikleri at')} danger blocked={locked} onClose={() => setResetting(false)} onConfirm={resetList} />
       {roles.length === 0 ? <Alert severity="info">{t('Toplu davet için uygun personel rolü bulunamadı.')}</Alert>
         : !rows.length ? (
           <>

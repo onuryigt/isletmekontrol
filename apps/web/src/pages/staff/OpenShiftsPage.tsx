@@ -121,7 +121,7 @@ function ApplyDialog({ item, onClose }: { item: StaffOpenShift; onClose(): void 
   const apply = useAccountMutation((api, body: { note?: string }) => api.post(`/open-shifts/${item.id}/apply`, body), OPEN_SHIFT_INVALIDATE);
   const warning = availabilityWarning(item.availability);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={apply.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Açık vardiyaya başvur')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
@@ -146,7 +146,7 @@ function ApplyDialog({ item, onClose }: { item: StaffOpenShift; onClose(): void 
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={apply.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={apply.isPending} onClick={() => apply.mutate(note.trim() ? { note: note.trim() } : {}, { onSuccess: onClose })}>
           {t('Başvur')}
         </Button>

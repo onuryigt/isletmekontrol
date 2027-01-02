@@ -757,7 +757,7 @@ function ShipDialog({ ids, labels, lines, supplyWarehouseId, onClose, onDone }: 
 function ConfirmDialog(props: { title: string; text: string; confirmLabel: string; withNote?: boolean; busy?: boolean; error?: unknown; danger?: boolean; extra?: ReactNode; onConfirm(note: string): void; onClose(): void }) {
   const [note, setNote] = useState('');
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={props.busy ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -770,7 +770,7 @@ function ConfirmDialog(props: { title: string; text: string; confirmLabel: strin
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={props.danger ? 'error' : 'primary'} disabled={props.busy} onClick={() => props.onConfirm(note.trim())}>
           {props.confirmLabel}
         </Button>
