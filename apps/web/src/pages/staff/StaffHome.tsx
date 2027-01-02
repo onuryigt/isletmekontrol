@@ -39,7 +39,7 @@ import { dsOf } from '../../design/ds';
 import { openShiftCount } from '../../lib/availability';
 import { accountStatusText, can, isManager, PermissionKey } from '../../lib/permissions';
 import { MY_ANNOUNCEMENTS_PATH, useMyAnnouncements } from '../../lib/notices';
-import { useAvailableOpenShifts, useBranches, useBusinesses, useMyAckDocuments } from '../../lib/queries';
+import { useAvailableOpenShifts, useBranches, useBusinesses, useMyAckDocuments, useTasks } from '../../lib/queries';
 import { MY_TRAINING_PATH, useMyTraining } from '../../lib/training';
 import { useAccess, useSession } from '../../lib/session';
 import { ColorModeButton } from '../../components/ColorModeButton';
@@ -51,7 +51,9 @@ import { Logo } from '../auth/AuthShell';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import { touchTargetsSx } from '../../design/touch';
 import { MySurveyCard } from './MySurveyPage';
+import { MyDayCard } from './MyDayCard';
 import { MyTargetCard } from './MyTargetCard';
+import { taskCounts } from './myTaskInsights';
 import { t as translate, tx } from '../../i18n';
 
 interface StaffCard {
@@ -114,6 +116,8 @@ export function StaffHome() {
   const openShifts = useAvailableOpenShifts(can(access, 'SHIFT_VIEW'));
   const openCount = openShiftCount(openShifts.data);
   const handover = useHandoverSummary(can(access, 'TASK_VIEW')).data;
+  const taskList = useTasks({}, can(access, 'TASK_VIEW')).data;
+  const tasks = taskCounts(Array.isArray(taskList) ? taskList : []);
   // Belgelerim (45. aşama): kişiye sunulan belge varsa görünür; izin istemez.
   const myDocs = useMyAckDocuments();
   // Eğitimlerim (kapanış turu): kişiye atanmış kurs ya da sertifika varsa kart görünür.
@@ -196,11 +200,12 @@ export function StaffHome() {
         </Container>
       </Box>
 
-      <Container maxWidth="sm" sx={{ mt: 2 }}>
+      <Container component="main" maxWidth="sm" sx={{ mt: 2 }}>
         <Stack spacing={1.5}>
           {access && (access.account.status === 'READ_ONLY' || access.account.status === 'SUSPENDED') && (
             <Alert severity="warning">{accountStatusText(access.account.status, access.account.trialEndsAt)}</Alert>
           )}
+          {can(access, 'ATTENDANCE_SELF') && <MyDayCard membershipId={access?.membershipId} manager={isManager(access)} />}
           {isManager(access) && (
             <Card>
               <CardActionArea onClick={() => navigate('/panel')} sx={{ p: 2 }}>
@@ -280,16 +285,17 @@ export function StaffHome() {
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
             {cards.map((c) => (
               <Card key={c.key} component="section" aria-label={translate(c.title)}>
-                <CardActionArea onClick={() => navigate(c.key === 'handover' && handover?.branchId ? `${c.to}?sube=${handover.branchId}` : c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                <CardActionArea onClick={() => navigate(c.key === 'handover' && handover?.branchId ? `${c.to}?sube=${handover.branchId}` : c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start' }}>
                   <Stack direction="row" sx={{ width: '100%', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <IconBox>{c.icon}</IconBox>
                     {c.key === 'handover' && !!handover?.fresh && <StatusBadge status="info" label={translate('Yeni')} />}
+                    {c.key === 'tasks' && tasks.overdue > 0 && <StatusBadge status="behind" label={translate('Gecikti')} />}
                   </Stack>
                   <Typography fontWeight={600} sx={{ mt: 1.5 }}>
                     {translate(c.title)}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {c.key === 'openShifts' && openCount > 0 ? translate('{openCount} vardiya başvuruya açık.', { openCount }) : c.key === 'handover' && handover?.open ? translate('{n} bitmeyen iş var.', { n: handover.open }) : translate(c.text)}
+                    {c.key === 'openShifts' && openCount > 0 ? translate('{openCount} vardiya başvuruya açık.', { openCount }) : c.key === 'handover' && handover?.open ? translate('{n} bitmeyen iş var.', { n: handover.open }) : c.key === 'tasks' && tasks.open ? [translate('{open} açık görev', { open: tasks.open }), tasks.overdue ? translate('{overdue} gecikmiş', { overdue: tasks.overdue }) : ''].filter(Boolean).join(' · ') : translate(c.text)}
                   </Typography>
                 </CardActionArea>
               </Card>

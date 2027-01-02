@@ -1,3 +1,4 @@
+import AddIcon from '@mui/icons-material/Add';
 import type React from 'react';
 import NotesIcon from '@mui/icons-material/NotesOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -34,7 +35,7 @@ export function targetText(task: Pick<Task, 'targetKind' | 'roleNames' | 'assign
 }
 
 /** Kontrol listesi satırı: işaret, (istenirse) fotoğraf ve not. */
-function ChecklistRow({ task, item, index }: { task: Task; item: ChecklistItem; index: number }) {
+function ChecklistRow({ task, item, index, extras }: { task: Task; item: ChecklistItem; index: number; /** İstenmeyen fotoğraf düğmesi de görünsün mü. */ extras: boolean }) {
   const save = useAccountMutation(
     (api, v: { done?: boolean; note?: string | null }) => api.post<Task>(`/tasks/${task.id}/checklist/${index}`, v),
     ['tasks'],
@@ -63,7 +64,7 @@ function ChecklistRow({ task, item, index }: { task: Task; item: ChecklistItem; 
         {item.photoRequired && open && <Chip size="small" variant="outlined" color={needsPhoto ? 'warning' : 'default'} label={needsPhoto ? translate('Fotoğraf gerekli') : translate('Fotoğraflı')} />}
         {editable && (
           <Tooltip title={item.note ? translate('Notu düzenle') : translate('Not ekle')}>
-            <IconButton size="small" aria-label={translate('{text} not {deger}', { text: item.text, deger: item.note ? 'düzenle' : 'ekle' })} onClick={() => setNoteOpen((v) => !v)}>
+            <IconButton size="small" aria-label={item.note ? translate('{text} not düzenle', { text: item.text }) : translate('{text} not ekle', { text: item.text })} onClick={() => setNoteOpen((v) => !v)}>
               <NotesIcon fontSize="small" color={item.note ? 'primary' : 'inherit'} />
             </IconButton>
           </Tooltip>
@@ -91,7 +92,7 @@ function ChecklistRow({ task, item, index }: { task: Task; item: ChecklistItem; 
             </Button>
           </Stack>
         )}
-        {item.id && <TaskPhotos task={task} item={{ id: item.id, text: item.text }} />}
+        {item.id && (extras || item.photoRequired || photoCount > 0) && <TaskPhotos task={task} item={{ id: item.id, text: item.text }} />}
         {item.done && item.doneByName && task.canManage && (
           <Typography variant="caption" color="text.secondary">
             {item.doneByName}
@@ -107,8 +108,10 @@ function ChecklistRow({ task, item, index }: { task: Task; item: ChecklistItem; 
 /**
  * `compact`: yöneticinin telefon listesi. Açık görevde yapılacak adımlar, fotoğraf ve
  * tamamlama kutusu düğmeyle açılır; durum, son zaman ve kimde olduğu hep görünür.
+ * `tidy`: personelin kendi listesi. İstenmeyen fotoğraf, dosya ve not tek düğmenin
+ * ardındadır; zorunlu olan ve eklenmiş olan hep görünür.
  */
-export function TaskCard({ task, actions, compact }: { task: Task; actions?: React.ReactNode; compact?: boolean }) {
+export function TaskCard({ task, actions, compact, tidy }: { task: Task; actions?: React.ReactNode; compact?: boolean; tidy?: boolean }) {
   const [open, setOpen] = useState(false);
   const complete = useAccountMutation((api, v: { done: boolean; note?: string }) => api.post<Task>(`/tasks/${task.id}/complete`, v), ['tasks']);
   const [note, setNote] = useState(task.completionNote ?? '');
@@ -122,6 +125,11 @@ export function TaskCard({ task, actions, compact }: { task: Task; actions?: Rea
   const doneItems = task.checklist.filter((c) => c.done).length;
   const foldable = !!compact && !done;
   const folded = foldable && !open;
+  const [adding, setAdding] = useState(false);
+  const extras = !tidy || done || waiting || !task.canComplete || adding;
+  const showPhotos = extras || task.photoRequired || task.photos.some((p) => !p.itemId);
+  const showFiles = extras || !!task.files?.length;
+  const showNote = extras || !!task.noteRequired || !!task.completionNote;
 
   return (
     <Card component="section" aria-label={task.title} sx={{ opacity: done ? 0.88 : 1 }}>
@@ -175,12 +183,12 @@ export function TaskCard({ task, actions, compact }: { task: Task; actions?: Rea
             {task.checklist.length > 0 && (
               <Box sx={{ mt: 1 }}>
                 {task.checklist.map((item, index) => (
-                  <ChecklistRow key={item.id ?? index} task={task} item={item} index={index} />
+                  <ChecklistRow key={item.id ?? index} task={task} item={item} index={index} extras={extras} />
                 ))}
               </Box>
             )}
-            <TaskPhotos task={task} />
-            <TaskFiles task={task} />
+            {showPhotos && <TaskPhotos task={task} />}
+            {showFiles && <TaskFiles task={task} />}
             <TaskTimes task={task} />
             {(done || waiting) && task.completionNote && (
               <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-line' }}>
@@ -193,7 +201,7 @@ export function TaskCard({ task, actions, compact }: { task: Task; actions?: Rea
             <ErrorAlert error={complete.error} />
             {task.canComplete && (
               <Box sx={{ mt: 1 }}>
-                {!done && (task.noteRequired || task.completionNote !== undefined) && (
+                {!done && showNote && (task.noteRequired || task.completionNote !== undefined) && (
                   <TextField
                     size="small"
                     fullWidth
@@ -207,6 +215,11 @@ export function TaskCard({ task, actions, compact }: { task: Task; actions?: Rea
                     slotProps={{ htmlInput: { maxLength: 2000, 'aria-label': translate('{title} açıklaması', { title: task.title }) } }}
                     sx={{ mb: 1 }}
                   />
+                )}
+                {!extras && (
+                  <Button size="small" startIcon={<AddIcon />} onClick={() => setAdding(true)} aria-label={translate('{gorev}: fotoğraf ya da not ekle', { gorev: task.title })} sx={{ mb: 1, minHeight: 44, marginInlineStart: -0.5 }}>
+                    {translate('Fotoğraf ya da not ekle')}
+                  </Button>
                 )}
                 {gap && (
                   <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 0.5 }}>
@@ -223,6 +236,7 @@ export function TaskCard({ task, actions, compact }: { task: Task; actions?: Rea
                   <Button
                     variant="contained"
                     color={task.urgent ? 'error' : 'primary'}
+                    fullWidth={tidy}
                     onClick={() => complete.mutate(note.trim() ? { done: true, note: note.trim() } : { done: true })}
                     disabled={complete.isPending || !!gap}
                   >
@@ -297,7 +311,7 @@ export function MyTasksPage() {
           )}
           {open.length === 0 && <Typography color="text.secondary">{translate('Açık görev kalmadı.')}</Typography>}
           {open.map((t) => (
-            <TaskCard key={t.id} task={t} />
+            <TaskCard key={t.id} task={t} tidy />
           ))}
           {done.length > 0 && (
             <Typography variant="subtitle1" fontWeight={700} sx={{ pt: 1 }}>

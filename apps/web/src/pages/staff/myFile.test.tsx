@@ -45,6 +45,24 @@ describe('dosyam (personel ekranı)', () => {
     expect(api.find('POST', '/personnel/my-file/changes')[0].body).toEqual({ city: 'İzmir', iban: 'TR330006100519786457841326' });
   });
 
+  it('boş alanları tek satırda toplar; sorunlu belge varsa belgeler üstte durur', async () => {
+    const routes = (f: MyPersonnelFile) => ({ ...signedInRoutes(staffAccess()), 'GET /personnel/my-file': f });
+    const order = () => {
+      const docs = screen.getByRole('region', { name: 'Belgelerim' });
+      return !!(docs.compareDocumentPosition(screen.getByRole('heading', { name: 'Bilgilerim' })) & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+    const { unmount } = renderApp('/m/dosyam', { ...signedIn, routes: routes(myFile({ profile: { ...profile(), city: null, district: null } })) });
+    const section = await screen.findByRole('region', { name: 'Adres ve iletişim' });
+    expect(within(section).getByText(/^Girilmemiş: .*İlçe, Şehir/)).toBeInTheDocument();
+    expect(screen.queryByText('Girilmemiş')).not.toBeInTheDocument();
+    expect(order()).toBe(true);
+    unmount();
+
+    renderApp('/m/dosyam', { ...signedIn, routes: routes(myFile({ missingDocuments: [], documents: [doc({ status: 'VALID' })] })) });
+    await screen.findByRole('region', { name: 'Belgelerim' });
+    expect(order()).toBe(false);
+  });
+
   it('bekleyen düzeltmeyi gösterir ve geri çekmeye izin verir; son kararı yazar', async () => {
     const { api, unmount } = renderApp('/m/dosyam', {
       ...signedIn,

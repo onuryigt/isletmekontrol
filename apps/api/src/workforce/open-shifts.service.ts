@@ -14,7 +14,7 @@ import { assertAvailabilityConfirmed, availabilityFor, loadSlots, StoredSlot } f
 import { DAY } from './dates';
 import { ApplyOpenShiftDto, CreateOpenShiftDto, OpenShiftQueryDto, SelectOpenShiftDto } from './dto';
 import { hoursBlock } from './shift-issues';
-import { findShiftConflict, parseShiftTimes } from './shift-rules';
+import { findShiftConflict, ownConflictText, parseShiftTimes } from './shift-rules';
 import { branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
 import { replyMessage, replyText } from '../i18n/label-text';
 
@@ -331,7 +331,7 @@ export class OpenShiftsService {
           filledByMe: r.filledMembershipId === access.membershipId,
           myApplication: mine ? { id: mine.id, status: mine.status, note: mine.note, createdAt: mine.createdAt, decidedAt: mine.decidedAt } : null,
           canApply: canApply && !conflict,
-          conflict: conflict ? replyText(conflict.replace(/^Bu kişinin/, 'Sizin').replace(/^Bu kişi/, 'Siz')) : null,
+          conflict: conflict ? replyText(ownConflictText(conflict)) : null,
           availability: checkAvailability(mySlots, r.startsAt, r.endsAt, tz, undefined, true),
         });
       }
@@ -349,7 +349,7 @@ export class OpenShiftsService {
       const mine = r.applications.find((a) => a.membershipId === access.membershipId);
       if (mine && mine.status !== 'WITHDRAWN') throw new ConflictException('Bu vardiyaya zaten başvurdunuz.');
       const conflict = await findShiftConflict(tx, access.membershipId, r.startsAt, r.endsAt, branchTimeZone(r.branch));
-      if (conflict) throw new ConflictException(conflict.replace(/^Bu kişinin/, 'Sizin').replace(/^Bu kişi/, 'Siz'));
+      if (conflict) throw new ConflictException(ownConflictText(conflict));
       if (mine) {
         await tx.openShiftApplication.update({ where: { id: mine.id }, data: { status: 'APPLIED', note: dto.note || null, decidedAt: null } });
       } else {
