@@ -16,7 +16,7 @@ import {
   scheduleText,
   type SuggestionList,
 } from '../../../lib/purchasing';
-import { BRANCH_ID, BUSINESS_ID, reply } from '../../../test/fakeApi';
+import { BRANCH_ID, BUSINESS_ID, gate, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
 
@@ -419,6 +419,23 @@ describe('sipariş ayrıntısı', () => {
     await open(order({ can: { ...order().can, receive: false } }));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole('dialog', { name: 'Teslim al: S-00001' })).toBeNull();
+  });
+
+  it('teslim kaydedilirken vazgeçilemez; aynı mal ikinci kez teslim alınmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const path = '/purchasing/orders/o-1/receipts';
+    const wait = gate({ ...order(), receipt: { id: 'r-1', stockEntryId: 'e-1', stockSkipped: false } });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, { ...signedIn, routes: routes({ 'GET /purchasing/orders/o-1': order(), ['POST ' + path]: wait.route }) });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Teslim al' }));
+    const recv = await screen.findByRole('dialog', { name: 'Teslim al: S-00001' });
+    await user.click(within(recv).getByRole('button', { name: 'Teslimi kaydet' }));
+    await waitFor(() => expect(within(recv).getByRole('button', { name: 'Vazgeç' })).toBeDisabled());
+    await user.keyboard('{Escape}');
+    expect(recv).toBeInTheDocument();
+    wait.open();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Teslim al: S-00001' })).toBeNull());
+    expect(api.find('POST', path)).toHaveLength(1);
   });
 
   it('kuruşun altında sipariş fiyatını tam gösterir, değişmeyen fiyatı ezmez', async () => {
