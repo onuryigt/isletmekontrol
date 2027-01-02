@@ -9,7 +9,6 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { Access, BranchRef } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
-import { parseDay } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
 import { coversPerson, expandUnits } from '../workforce/workplace';
 import { CsvColumn, toCsv } from './csv';
@@ -18,6 +17,7 @@ import { overlapDays, reportPeriod, ReportPeriod } from './period';
 import { evaluateShift, recordsFrom, recordsUntil, unpaidBreakMinutesWithin, workedMinutesWithin } from './punctuality';
 import { PunctualityQueryDto, ReportQueryDto, TaskReportQueryDto } from './reports.dto';
 import { labelText } from '../i18n/label-text';
+import { awayFor } from '../workforce/leave-rules';
 
 const PERM = 'REPORT_VIEW';
 const DEFAULT_GRACE = 5;
@@ -255,15 +255,11 @@ export class ReportsService {
                 startDate: { lte: s.period.lastDay },
                 endDate: { gte: new Date(s.period.firstDay.getTime() - 86_400_000) },
               },
-              select: { membershipId: true, startDate: true, endDate: true },
+              select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
             }),
           ])
         : [[], []];
       const tzOf = new Map(s.branches.map((b) => [b.id, b.timezone]));
-      const onLeave = (membershipId: string, at: Date, tz: string) => {
-        const d = parseDay(localDay(at, tz))!;
-        return leaves.some((l) => l.membershipId === membershipId && l.startDate <= d && l.endDate >= d);
-      };
       type Agg = {
         membershipId: string;
         personName: string;
@@ -293,7 +289,7 @@ export class ReportsService {
       }[] = [];
       for (const sh of shifts) {
         const tz = tzOf.get(sh.branchId) ?? s.period.timeZone;
-        const res = evaluateShift(sh, records, { graceMinutes: grace, now, onLeave: onLeave(sh.membershipId, sh.startsAt, tz) });
+        const res = evaluateShift(sh, records, { graceMinutes: grace, now, onLeave: awayFor(leaves, sh, tz) });
         let p = people.get(sh.membershipId);
         if (!p) {
           p = { membershipId: sh.membershipId, personName: sh.membership.user.fullName, shifts: 0, onTime: 0, late: 0, lateMinutes: 0, absent: 0, onLeave: 0, earlyLeave: 0, earlyLeaveMinutes: 0, pending: 0 };

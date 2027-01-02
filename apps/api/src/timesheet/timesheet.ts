@@ -109,6 +109,8 @@ export interface PersonInput {
   openDays: ReadonlySet<string>;
   /** Gün → onaylı izin türü. */
   leaveByDay: ReadonlyMap<string, string>;
+  /** Günün yalnız bir bölümünde izinli olunan günler: gün izinli sayılmaz. */
+  partialLeaveDays?: ReadonlySet<string>;
   /** Planlı vardiyasına gelmediği günler (izinli günler hariç). */
   absentDays: ReadonlySet<string>;
   /** Ücretli izin türleri (40. aşama). Verilmezse bütün izinler ücretli sayılır. */
@@ -234,7 +236,7 @@ export function personTimesheet(
       }
     }
     if (net > 0) cell.status = 'WORK';
-    else if (cell.leaveType) cell.status = 'LEAVE';
+    else if (cell.leaveType && !input.partialLeaveDays?.has(day)) cell.status = 'LEAVE';
     else if (input.absentDays.has(day)) cell.status = 'ABSENT';
     else if (holiday) cell.status = 'HOLIDAY';
     else if (restDay) cell.status = 'REST';

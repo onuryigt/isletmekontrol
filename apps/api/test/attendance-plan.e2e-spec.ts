@@ -128,4 +128,42 @@ describe('giriş-çıkış: vardiyayla karşılaştırma', () => {
     const list = await api(B, B).get(`/attendance?${range}`).expect(200);
     expect(list.body).toEqual([]);
   });
+
+  it('saatlik izin bütün günü kapatmaz: izinden sonra gelen geç kalmaz, hiç gelmeyen gelmedi görünür', async () => {
+    const E = istDay(4);
+    for (const p of [ali, berk, cem]) await shift(p, A.branchId, ist(E, '09:00'), ist(E, '17:00'));
+    const hourly = (p: Person, from: number, to: number) =>
+      owner.query(
+        `INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, start_minute, end_minute, status, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, 'EXCUSE', $3, $3, $4, $5, 'APPROVED', now())`,
+        [A.accountId, p.membershipId, E, from, to],
+      );
+    await hourly(ali, 540, 600);
+    await hourly(berk, 540, 600);
+    await hourly(cem, 540, 1020);
+    await clock(ali, A.branchId, ist(E, '10:02'), ist(E, '17:00'));
+    const q = `from=${encodeURIComponent(ist(E, '00:00'))}&to=${encodeURIComponent(ist(istDay(3), '00:00'))}`;
+    const list = (await api(A).get(`/attendance?${q}`).expect(200)).body;
+    expect(list.find((r: any) => r.personName === 'Ali Zamanında').plan).toMatchObject({ lateMinutes: 0, earlyLeaveMinutes: 0 });
+    expect((await api(A).get(`/attendance/missed?${q}`).expect(200)).body.map((r: any) => [r.personName, r.state])).toEqual([['Berk Gelmedi', 'ABSENT']]);
+
+    const people = (await api(A).get('/reports/punctuality').query({ from: E, to: E }).expect(200)).body.rows;
+    const of = (rows: any[], p: Person) => rows.find((r) => r.membershipId === p.membershipId);
+    expect(of(people, ali)).toMatchObject({ onTime: 1, late: 0, onLeave: 0 });
+    expect(of(people, berk)).toMatchObject({ absent: 1, onLeave: 0 });
+    expect(of(people, cem)).toMatchObject({ absent: 0, onLeave: 1 });
+
+    const day = (await api(A).get('/overview/team').query({ day: E }).expect(200)).body;
+    const states = JSON.stringify(day.shifts.map((x: any) => [x.personName, x.state]).sort());
+    expect(states).toBe(JSON.stringify([['Ali Zamanında', 'DONE'], ['Berk Gelmedi', 'ABSENT'], ['Cem Vardiyasız', 'ON_LEAVE']]));
+
+    const late = (await api(A).get('/attendance/late').query({ day: E }).expect(200)).body.rows;
+    expect(of(late, ali)).toMatchObject({ status: 'ON_TIME', lateMinutes: 0 });
+    expect(of(late, berk)).toMatchObject({ status: 'ABSENT' });
+    expect(of(late, cem)).toMatchObject({ status: 'ON_LEAVE' });
+
+    const sheet = (await api(A).get('/timesheet').query({ from: E, to: E }).expect(200)).body.rows;
+    expect(of(sheet, berk).totals).toMatchObject({ absentDays: 1, leaveDays: 0 });
+    expect(of(sheet, cem).totals).toMatchObject({ absentDays: 0, leaveDays: 1 });
+  });
 });

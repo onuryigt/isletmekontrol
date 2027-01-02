@@ -49,6 +49,7 @@ import {
 import { PDF_MIME } from '../pdf/pdf';
 import { timesheetFilename, timesheetPdf } from './timesheet-pdf';
 import { buildXlsx, XlsxCell } from './xlsx';
+import { awayFor } from '../workforce/leave-rules';
 
 const PERM = 'REPORT_VIEW';
 const MAX_HOLIDAYS_PER_ADD = 31;
@@ -185,7 +186,7 @@ export class TimesheetService {
         ? await Promise.all([
             tx.leaveRequest.findMany({
               where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: dayDate(ext.to) }, endDate: { gte: dayDate(ext.from) } },
-              select: { membershipId: true, type: true, startDate: true, endDate: true },
+              select: { membershipId: true, type: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
             }),
             // Devamsızlık için kişinin bütün şubelerdeki girişleri (başka şubede çalışmış olabilir).
             tx.attendanceRecord.findMany({
@@ -196,13 +197,18 @@ export class TimesheetService {
         : [[], []];
 
       const leaveByPerson = new Map<string, Map<string, string>>();
-      for (const l of leaves) {
+      // Saatlik izin günü izinli yapmaz: o gün çalışılmadıysa vardiyanın izinden kalan kısmına bakılır.
+      const hourlyByPerson = new Map<string, Set<string>>();
+      for (const l of [...leaves].sort((a, b) => Number(a.startMinute !== null) - Number(b.startMinute !== null))) {
         let m = leaveByPerson.get(l.membershipId);
         if (!m) leaveByPerson.set(l.membershipId, (m = new Map()));
         const s = isoDay(l.startDate) < ext.from ? ext.from : isoDay(l.startDate);
         const e = isoDay(l.endDate) > ext.to ? ext.to : isoDay(l.endDate);
         if (s > e) continue;
-        for (const d of daysBetween(s, e)) if (!m.has(d)) m.set(d, l.type);
+        for (const d of daysBetween(s, e)) if (!m.has(d)) {
+          m.set(d, l.type);
+          if (l.startMinute !== null) hourlyByPerson.set(l.membershipId, (hourlyByPerson.get(l.membershipId) ?? new Set()).add(d));
+        }
       }
 
       const netByPerson = new Map<string, Map<string, number>>();
@@ -230,8 +236,9 @@ export class TimesheetService {
         let pm = plannedByPerson.get(sh.membershipId);
         if (!pm) plannedByPerson.set(sh.membershipId, (pm = {}));
         pm[d] = (pm[d] ?? 0) + Math.max(0, Math.round((sh.endsAt.getTime() - sh.startsAt.getTime()) / 60_000));
-        const onLeave = leaveByPerson.get(sh.membershipId)?.has(d) ?? false;
-        const res = evaluateShift(sh, shiftRecords, { graceMinutes: 0, now, onLeave });
+        const res = evaluateShift(sh, shiftRecords, { graceMinutes: 0, now, onLeave: awayFor(leaves, sh, branchTz.get(sh.branchId) ?? tz) });
+        // İzin vardiyanın tamamını kaplıyorsa gün izinlidir.
+        if (res.outcome === 'ON_LEAVE') hourlyByPerson.get(sh.membershipId)?.delete(d);
         if (res.outcome !== 'ABSENT') continue;
         let s = absentByPerson.get(sh.membershipId);
         if (!s) absentByPerson.set(sh.membershipId, (s = new Set()));
@@ -264,6 +271,7 @@ export class TimesheetService {
               netByDay: netByPerson.get(m.id) ?? new Map(),
               openDays: openByPerson.get(m.id) ?? new Set(),
               leaveByDay: leaveByPerson.get(m.id) ?? new Map(),
+              partialLeaveDays: hourlyByPerson.get(m.id),
               absentDays: absentByPerson.get(m.id) ?? new Set(),
               paidLeaveTypes,
               weeklyOffMarks: offMarks.get(m.id),

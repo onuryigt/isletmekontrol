@@ -22,6 +22,7 @@ import { activeBranches, coversPerson, WorkBranch } from '../workforce/workplace
 import { DEFAULT_TZ, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights } from './person';
 import { NO_DATE_DAYS, PROBATION_NOTICE_DAYS, starterDate } from './starters';
 import { dayDate, isoDay } from './validators';
+import { awayFor } from '../workforce/leave-rules';
 
 /** Vardiyanın bu kadar gün öncesi ve sonrasında hem şubede hem kişinin kendisinde giriş olduysa giriş çıkış kullanılıyordur. */
 const CLOCK_NEAR_DAYS = 7;
@@ -89,7 +90,7 @@ export class StartersService {
     const [shifts, records, leaves, tasks, notes, rehired, clocked] = await Promise.all([
       tx.shift.findMany({ where: { ...member, branchId: { in: shiftBranches }, startsAt: { gte: first, lte: now } }, select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true } }),
       tx.attendanceRecord.findMany({ where: { ...member, clockInAt: { gte: first } }, select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true } }),
-      tx.leaveRequest.findMany({ where: { ...member, status: 'APPROVED', endDate: { gte: first } }, select: { membershipId: true, startDate: true, endDate: true } }),
+      tx.leaveRequest.findMany({ where: { ...member, status: 'APPROVED', endDate: { gte: first } }, select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true } }),
       tx.task.findMany({
         where: { assigneeId: { in: ids }, branchId: { in: taskBranches }, dueAt: { gte: first, lte: now }, NOT: { status: 'OPEN', submittedAt: { not: null } } },
         select: { assigneeId: true, dueAt: true, status: true, completedAt: true },
@@ -118,7 +119,6 @@ export class StartersService {
         const id = c.member.id;
         const hired = isoDay(c.member.hiredOn!);
         const own = recordsOf.get(id) ?? [];
-        const away = (leavesOf.get(id) ?? []).map((l) => ({ from: isoDay(l.startDate), to: isoDay(l.endDate) }));
         // Kendisi giriş yapmayan (aşçı), girişe sonradan başlayan ya da bir kez deneyen kişinin vardiyasına "gelmedi" denmez.
         const ownDays = new Set(own.map((r) => dayIn(r.clockInAt, zone.get(r.branchId) ?? DEFAULT_TZ)).filter((d) => d >= hired));
         const firstOwn = [...ownDays].sort()[0] ?? '9999';
@@ -129,8 +129,7 @@ export class StartersService {
         for (const s of shiftsOf.get(id) ?? []) {
           const day = dayIn(s.startsAt, zone.get(s.branchId)!);
           if (day < hired) continue;
-          const onLeave = away.some((l) => l.from <= day && l.to >= day);
-          const { outcome } = evaluateShift(s, own, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave });
+          const { outcome } = evaluateShift(s, own, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: awayFor(leavesOf.get(id) ?? [], s, zone.get(s.branchId)!) });
           if (outcome === 'ON_LEAVE' || outcome === 'PENDING') continue;
           if (outcome === 'ABSENT' && !(clocks(day) && usesClock(s.branchId, day))) {
             unclocked += 1;

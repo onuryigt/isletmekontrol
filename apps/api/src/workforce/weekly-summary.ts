@@ -5,7 +5,7 @@
  */
 import { t, type Lang } from '../i18n/dictionary';
 import { breakMinutes, isLongBreak, recordDurations } from './breaks';
-import { evaluateShift } from '../reports/punctuality';
+import { type Away, evaluateShift, type ShiftIn } from '../reports/punctuality';
 
 const DAY_MS = 86_400_000;
 /** Geç kalma toleransı (dakika): geç kalma raporu ve genel bakışla aynı. */
@@ -76,14 +76,13 @@ export interface AttendanceFigures {
 }
 
 /**
- * Giriş-çıkış ve vardiya sayıları. `onLeaveDays` kişinin onaylı izinli
- * olduğu günlerdir ("YYYY-MM-DD"); o gün başlayan vardiyaya girmemek
- * devamsızlık sayılmaz.
+ * Giriş-çıkış ve vardiya sayıları. `awayOf` kişinin o vardiyadaki onaylı
+ * iznidir; izinli olduğu vardiyaya girmemek devamsızlık sayılmaz.
  */
 export function attendanceFigures(
   shifts: SummaryShift[],
   records: SummaryRecord[],
-  opts: { now: Date; timeZone: string; dayOf: (d: Date) => string; onLeaveDays: Set<string> },
+  opts: { now: Date; timeZone: string; dayOf: (d: Date) => string; /** Kişinin bu vardiyadaki onaylı izni. */ awayOf(s: ShiftIn): Away },
 ): AttendanceFigures {
   const out: AttendanceFigures = {
     workedMinutes: 0,
@@ -114,7 +113,7 @@ export function attendanceFigures(
   }
   out.daysWorked = days.size;
   for (const s of shifts) {
-    const res = evaluateShift(s, records, { graceMinutes: WEEKLY_GRACE_MINUTES, now: opts.now, onLeave: opts.onLeaveDays.has(opts.dayOf(s.startsAt)) });
+    const res = evaluateShift(s, records, { graceMinutes: WEEKLY_GRACE_MINUTES, now: opts.now, onLeave: opts.awayOf(s) });
     if (res.outcome === 'LATE') {
       out.lateCount += 1;
       out.lateMinutes += res.lateMinutes;

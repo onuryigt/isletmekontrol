@@ -233,6 +233,14 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
     it('giriş yok: çalışana ve onu kapsayan yöneticilere; geç giriş: yöneticilere', async () => {
       expect((await run(ist(D, '09:14'))).NOT_STARTED).toBe(0);
       await clockIn(cem, kadikoyId, ist(D, '09:10'));
+      // Ali 09.30'a kadar saatlik izinliyken beklenmez; izin kalkınca beklenir.
+      await owner.query(
+        `INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, start_minute, end_minute, status, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, 'EXCUSE', $3, $3, 540, 570, 'APPROVED', now())`,
+        [A.accountId, ali.membershipId, D],
+      );
+      expect((await run(ist(D, '09:16'))).NOT_STARTED).toBe(0);
+      await owner.query(`DELETE FROM leave_requests WHERE membership_id = $1 AND start_date = $2`, [ali.membershipId, D]);
       const r = await run(ist(D, '09:16'));
       expect(r.NOT_STARTED).toBe(1); // yalnızca Ali; Cem giriş yaptı
       expect(await notes(ali, 'REMIND_NOT_STARTED')).toHaveLength(1);

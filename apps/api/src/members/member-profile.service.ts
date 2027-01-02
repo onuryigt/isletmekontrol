@@ -37,6 +37,7 @@ import { isForgottenOpen } from '../workforce/open-record';
 import { coversPerson, expandUnits } from '../workforce/workplace';
 import { MemberMonthQueryDto } from './dto';
 import { emailText, loginTypeOf } from './login-type';
+import { awayFor, leaveWindow } from '../workforce/leave-rules';
 
 /** Son kaç ayın saatleri gösterilir (seçilen ay dahil). */
 export const TREND_MONTHS = 6;
@@ -199,7 +200,7 @@ export class MemberProfileService {
             }),
             tx.leaveRequest.findMany({
               where: { membershipId: m.id, status: 'APPROVED', startDate: { lte: new Date(`${dates[dates.length - 1]}T00:00:00.000Z`) }, endDate: { gte: new Date(`${dates[0]}T00:00:00.000Z`) } },
-              select: { type: true, startDate: true, endDate: true },
+              select: { membershipId: true, type: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
             }),
           ])
         : [[], [], []];
@@ -234,7 +235,7 @@ export class MemberProfileService {
           let earlyLeaveMinutes = 0;
           const outcomes = dayShifts.map((s) => {
             // Değerlendirmede kişinin bütün kayıtları sayılır (başka şubeye gelmiş olabilir).
-            const res = evaluateShift(s, records, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: leaveType !== null });
+            const res = evaluateShift(s, records, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: awayFor(monthLeaves, s, tzOf(s.branchId)) });
             lateMinutes += res.lateMinutes;
             earlyLeaveMinutes += res.earlyLeaveMinutes;
             if (res.outcome === 'ON_TIME') totals.onTime++;
@@ -252,7 +253,7 @@ export class MemberProfileService {
             date,
             workedMinutes: worked,
             plannedMinutes: planned,
-            status: dayStatus(outcomes, worked, leaveType !== null),
+            status: dayStatus(outcomes, worked, monthLeaves.some((l) => l.startMinute === null && iso(l.startDate) <= date && iso(l.endDate) >= date)),
             lateMinutes,
             earlyLeaveMinutes,
             leaveType,
@@ -548,7 +549,7 @@ export class MemberProfileService {
         }),
         tx.leaveRequest.findMany({
           where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: new Date(`${dates[dates.length - 1]}T00:00:00.000Z`) }, endDate: { gte: new Date(`${[dates[0], today].sort()[0]}T00:00:00.000Z`) } },
-          select: { membershipId: true, type: true, startDate: true, endDate: true },
+          select: { membershipId: true, type: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
         }),
         tx.attendanceRecord.findMany({
           where: { membershipId: { in: ids }, clockOutAt: null, clockOutMissing: false },
@@ -557,7 +558,14 @@ export class MemberProfileService {
         }),
       ]);
       const branchName = new Map(branches.map((b) => [b.id, b.name]));
-      const onLeave = (mid: string, day: string) => leaves.find((l) => l.membershipId === mid && iso(l.startDate) <= day && iso(l.endDate) >= day) ?? null;
+      /** Şu anki izin: tam gün ya da saati süren saatlik izin. */
+      const leaveNow = (mid: string) =>
+        leaves.find((l) => {
+          if (l.membershipId !== mid) return false;
+          if (l.startMinute === null) return iso(l.startDate) <= today && iso(l.endDate) >= today;
+          const w = leaveWindow(iso(l.startDate), iso(l.startDate), l, tz);
+          return w.from <= now && w.to > now;
+        }) ?? null;
 
       const people = ids.map((mid) => {
         const recs = records.filter((r) => r.membershipId === mid && inOk(r.branchId, mid));
@@ -570,8 +578,7 @@ export class MemberProfileService {
         for (const s of shifts) {
           if (s.membershipId !== mid || !inOk(s.branchId, mid)) continue;
           plannedMinutes += Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000);
-          const day = localParts(s.startsAt, tzOf.get(s.branchId) ?? tz).day;
-          const res = evaluateShift(s, mine, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: !!onLeave(mid, day) });
+          const res = evaluateShift(s, mine, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: awayFor(leaves, s, tzOf.get(s.branchId) ?? tz) });
           if (res.outcome === 'LATE') late++;
           else if (res.outcome === 'ABSENT') absent++;
         }
@@ -581,7 +588,7 @@ export class MemberProfileService {
           const ob = open.breaks.find((b) => b.endedAt === null);
           state = { state: ob ? 'ON_BREAK' : 'WORKING', since: ob ? ob.startedAt : open.clockInAt, branchName: branchName.get(open.branchId) ?? null, leaveType: null };
         } else {
-          const l = onLeave(mid, today);
+          const l = leaveNow(mid);
           state = l ? { state: 'ON_LEAVE', since: null, branchName: null, leaveType: l.type } : { state: 'OFF', since: null, branchName: null, leaveType: null };
         }
         return { membershipId: mid, now: state, workedMinutes, plannedMinutes, late, absent };

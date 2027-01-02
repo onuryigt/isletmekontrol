@@ -18,13 +18,12 @@ import { fileSlug, pdfDate, PdfReport } from '../pdf/pdf';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { DEFAULT_HR_WEIGHTS, HR_METRIC_LABELS, HR_METRICS, HrInputs, HrMetric, normalizeWeights, overallScore, scoreMetrics } from './hr-score';
 import { reportPeriod } from './period';
-import { parseDay } from '../workforce/dates';
 import { evaluateShift, recordsFrom, recordsUntil } from './punctuality';
 import { t, type Lang } from '../i18n/dictionary';
 import { currentLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
+import { awayFor } from '../workforce/leave-rules';
 
-const localDay = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -155,7 +154,7 @@ export class HrScoreService {
         }),
         tx.leaveRequest.findMany({
           where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: period.lastDay }, endDate: { gte: period.firstDay } },
-          select: { membershipId: true, startDate: true, endDate: true },
+          select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
         }),
         tx.attendanceBreak.findMany({
           where: { membershipId: { in: memberIds }, startedAt: { gte: start, lt: end }, endedAt: { not: null } },
@@ -176,9 +175,7 @@ export class HrScoreService {
       ]);
       for (const sh of shifts) {
         const p = inputs.get(sh.membershipId)!;
-        const local = parseDay(localDay(sh.startsAt, period.timeZone))!;
-        const onLeave = leaves.some((l) => l.membershipId === sh.membershipId && l.startDate <= local && l.endDate >= local);
-        const res = evaluateShift(sh, records, { graceMinutes: settings.graceMinutes, now, onLeave });
+        const res = evaluateShift(sh, records, { graceMinutes: settings.graceMinutes, now, onLeave: awayFor(leaves, sh, period.timeZone) });
         if (res.outcome === 'ON_TIME') p.onTime += 1;
         else if (res.outcome === 'LATE') p.late += 1;
         else if (res.outcome === 'ABSENT') p.absent += 1;
