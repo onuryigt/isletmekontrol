@@ -672,6 +672,46 @@ describe('E09 katalog işlemleri', () => {
     expect(api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ menuCategoryId: CAT, saleUnit: 'LODGING', price: 10000, taxRateBp: 800, fiscalTaxGroupId: 'g', printLabel: true, printerIds: ['1'] });
   });
 
+  const openNew = async (user: ReturnType<typeof userEvent.setup>) => {
+    const app = renderApp(PATH + '?kategori=' + CAT, { ...signedIn, routes: routes({
+      'GET /pos/menu': menu({ printers }), 'POST /pos/menu/items': reply(201, item({ name: 'Oda' })),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Ürün ekle' }));
+    return { ...app, dialog: within(await screen.findByRole('dialog', { name: 'Ürün ekle' })) };
+  };
+  const kept = () => Object.keys(localStorage).filter((k) => k.startsWith('ik.formDraft.'));
+
+  it('yarım kalan yeni ürün sayfa yenilenince sürdürülür, kaydedilince taslak kalmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const first = await openNew(user);
+    let dialog = first.dialog;
+    expect(kept()).toHaveLength(0);
+    await user.type(dialog.getByLabelText(/Ürün adı/), 'Oda');
+    await user.click(dialog.getByText('Konaklama'));
+    await user.type(dialog.getByLabelText(/Fiyat \(KDV dahil\)/), '100');
+    await user.click(dialog.getByText('Yazıcılar (0)'));
+    await user.click(dialog.getByText('Tümünü seç'));
+    first.unmount();
+
+    const second = await openNew(user);
+    dialog = second.dialog;
+    expect(dialog.getByLabelText(/Ürün adı/)).toHaveValue('');
+    await user.click(dialog.getByText('Devam et'));
+    await user.click(dialog.getByText('Ürünü ekle'));
+    await waitFor(() => expect(kept()).toHaveLength(0));
+    expect(second.api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ name: 'Oda', menuCategoryId: CAT, saleUnit: 'LODGING', price: 10000, printerIds: printers.map((p) => p.id) });
+  });
+
+  it('yeni üründe atılan değişiklik bir daha sorulmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { dialog } = await openNew(user);
+    await user.type(dialog.getByLabelText(/Ürün adı/), 'Çay');
+    expect(kept()).toHaveLength(1);
+    await user.click(dialog.getByRole('button', { name: 'Kapat' }));
+    await user.click(await screen.findByRole('button', { name: 'Değişiklikleri at' }));
+    expect(kept()).toHaveLength(0);
+  });
+
   it('A·P-54F/09–12,19,28 kategori yazıcılarını arar, tümünü seçer, etiket tercihini kaydeder', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PATH, { ...signedIn, routes: routes({

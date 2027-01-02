@@ -60,7 +60,7 @@ export function useCatalogSettings(menu: MenuAdmin, initial?: { printerIds?: str
       <Typography variant="caption">{t('Arama açıkken yalnız sonuçlar seçilir. İstasyon bağlantıları korunur.')}</Typography>
     </Stack>}
   </Box>;
-  return { changes, fields };
+  return { changes, fields, value: { ids, label }, restore: (v: { ids: string[]; label: boolean | null }) => { setIds(v.ids); setLabel(v.label); } };
 }
 
 export function BarcodeConflicts({ menu, onEdit, onClose }: { menu: MenuAdmin; onEdit(item: Item): void; onClose(): void }) {
