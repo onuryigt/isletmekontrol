@@ -258,6 +258,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
     for (const x of floor.quickTickets) rows.push({ ticket: x, label: x.customerName ?? tr('Masasız', 'No table') });
     return rows.filter(row => !row.ticket.hidden).sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
   }, [floor]);
+  const handoverTickets = openTickets.map(row => ({ ...row.ticket, label: row.label }));
   const hasOccupied = areas.some(a => a.tables.some(t => t.tickets.some(x => !x.hidden)));
   const summaryTables = listTables.map(({ t }) => t);
   const occupiedCount = summaryTables.filter(t => t.tickets.length > 0).length;
@@ -383,6 +384,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
               {tr(TABLE_FILTER_LABEL[filter], { OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'With alerts' }[filter])}
             </Button>
           )}
+          {handover && <FloorHandover {...handover} show="LEFT" left={floor?.leftWaiters} tickets={handoverTickets} />}
           {matches.map(({ table, area }) => (
             <Button key={table.id} color="inherit" onClick={() => onTable(table, area)}>
               {tr('Self Servis', 'Self service')}{matches.length > 1 ? ' · ' + area.name : ''}
@@ -423,7 +425,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
                 <ToggleButton value="plan" title={query ? tr('Aramada masalar sırayla gösterilir', 'Search results are listed in order') : current === MINE ? tr('Benim masalarım bütün bölümlerden sırayla gelir', 'My tables are listed from all sections') : undefined} disabled={!!query || current === MINE} sx={{ minHeight: 44 }}>{tr('Salon planı', 'Floor plan')}</ToggleButton>
               </ToggleButtonGroup>
               {planClosed && <Typography variant="body2" role="status" sx={{ color: ds.ink2 }}>{tr('Bu bölümün planı panelden kapatılmış.', 'The plan for this area is turned off in the panel.')}</Typography>}
-          {handover && <FloorHandover {...handover} tickets={openTickets.map(row => row.ticket)} />}
+          {handover && <FloorHandover {...handover} show="BUTTON" left={floor?.leftWaiters} tickets={handoverTickets} />}
             </Stack>
         {areas.length > 0 && (
           <Stack direction="row" alignItems="center" spacing={1} sx={{ pb: 1, flexWrap: 'wrap', rowGap: 1 }}>

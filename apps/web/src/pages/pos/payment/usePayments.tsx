@@ -113,6 +113,8 @@ export interface PaymentDeps {
   onPaid(t: Ticket, destination?: Destination): void;
   /** `result`: iadenin sonucu; ekran bu sırada değişiyorsa yeni ekranda gösterilir. */
   onRefunded?(t: Ticket, result: Notice): void;
+  /** İade ya da yeniden açma uzaktan onaya gönderildi. */
+  onRequested?(): void;
   /** Adisyon yeniden açıldı: ekrana alınır. */
   onReopened(t: Ticket): void;
   /** Bekleyen ödemenin adisyonunu aç. */
@@ -151,7 +153,7 @@ type SpecialPayment =
 type Special =
   | (SpecialPayment & { reviewedNote?: string; requireNote?: boolean })
   | Correction
-  | { kind: 'refund'; ticket: Ticket }
+  | { kind: 'refund'; ticket: Ticket; /** Yetkisi yok; yönetici onayıyla yapılır. */ approval?: boolean }
   | { kind: 'reopen'; ticket: Ticket };
 
 interface Wait {
@@ -1415,7 +1417,7 @@ export function usePayments(d: PaymentDeps) {
     }} />;
   } else if (sp?.kind === 'refund' || sp?.kind === 'reopen') {
     specialLayer = <ClosedTicketAction action={sp} api={d.api} retryDelays={d.retryDelays} ops={d.ops} can={can}
-      onClose={() => setSpecial(null)} onRefunded={d.onRefunded} onReopened={d.onReopened} notify={d.notify} />;
+      onClose={() => setSpecial(null)} onRefunded={d.onRefunded} onRequested={d.onRequested} onReopened={d.onReopened} notify={d.notify} />;
   }
 
   // Pencereler portalda olsa da tıklama React ağacında bu katmandan geçer.
@@ -1613,11 +1615,14 @@ export function usePayments(d: PaymentDeps) {
 export type ClosedAction = Extract<Special, { kind: 'refund' | 'reopen' }>;
 
 /** Son satışlar, ödeme sonucu ve önceki adisyonlar aynı gerekçe ve onay akışını kullanır. */
-export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onClose, onReopened, onRefunded, notify }:
+export function ClosedTicketAction({ action: sp, pick, api, retryDelays, ops, can, onClose, onReopened, onRefunded, onRequested, notify }:
   Pick<PaymentDeps, 'api' | 'retryDelays' | 'ops' | 'onReopened' | 'onRefunded' | 'notify'> & {
     action: ClosedAction;
+    pick?: { lineId: string; quantity: number }[];
     can: Pick<ReturnType<typeof payCan>, 'refund' | 'reopen'>;
     onClose(): void;
+    /** Uzaktan onaya gönderildi: işlem bu kasada bitti, sonucu sonra gelir. */
+    onRequested?(): void;
   }) {
   const { t } = useLanguage();
   const say = useSteadyText();
@@ -1681,13 +1686,13 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
         }
       };
       return approval.run((a) => send({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand), `${label} · #${ticket.number}`, undefined,
-        { ticket, cmd, sent: () => { onClose(); notify({ severity: 'info', text: say('#{n} için onay istendi.', 'Approval requested for #{n}.', { n: ticket.number }) }); } }).catch((err) => {
+        { ticket, cmd, sent: () => { onClose(); onRequested?.(); notify({ severity: 'info', text: say('#{n} için onay istendi.', 'Approval requested for #{n}.', { n: ticket.number }) }); } }).catch((err) => {
         // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
         if ((err as { code?: string }).code === 'FORBIDDEN') return approval.run((a) => send({ ...cmd, approval: a } as TicketCommand), label, APPROVAL(action, label, amount));
         throw err;
       });
     },
-    [api, retryDelays, approval, onClose, notify, t],
+    [api, retryDelays, approval, onClose, onRequested, notify, t],
   );
 
   if (repeatedPayment(current)) {
@@ -1705,6 +1710,7 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
       <RefundDialog
         key={tk.id}
         ticket={tk}
+        pick={pick}
         loadPreview={loadPreview}
         reasons={reasonsFor(reasonsOps, 'REFUND')}
         hint={hint(can.refund)}

@@ -3,7 +3,7 @@ import { ApiError } from '../../api/client';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { PosSettingsValues } from '../../lib/posFloor';
 import type { PosApi } from './posApi';
-import { WasteDialog } from './WasteDialog';
+import { WasteDialog, type RefundDraft } from './WasteDialog';
 
 const testRuntime = vi.hoisted(() => ({ refreshDrawer: vi.fn() }));
 const { refreshDrawer } = testRuntime;
@@ -424,4 +424,128 @@ it('sorgu eski iadeyi kayıtlı tutarıyla gösterir, para teslimini varsaymaz',
   expect(message).toHaveTextContent('Müşterinin parayı alıp almadığını kontrol edin');
   expect(message).not.toHaveTextContent('$');
   expect(api.looseRefund).not.toHaveBeenCalled();
+});
+
+const ticket = { id: 't9', number: 9, tableName: 'Masa 3', customerLabel: null, total: 9000, amount: 4500, closedAt: '2027-01-02T09:05:00.000Z', paymentNames: ['Nakit'], currency: 'TRY', lines: [{ lineId: 'l1', quantity: 1 }] };
+function setupMatch(receiptMatch: ReturnType<typeof vi.fn>, draft?: RefundDraft) {
+  const { api } = setup();
+  const open = vi.fn();
+  const view = <WasteDialog refund api={{ ...api, receiptMatch } as unknown as PosApi} settings={{ looseRefund: true } as PosSettingsValues}
+    scope="a" online draft={draft} timeZone="Europe/Istanbul" onSearch={vi.fn()} onTicket={open} onClose={vi.fn()} />;
+  return { api, open, view };
+}
+async function pick() {
+  fireEvent.click(await screen.findByText('Çay'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Ekle/ }));
+}
+it('seçilen ürünün satıldığı adisyonu gösterir; dokununca o adisyon açılır', async () => {
+  const match = vi.fn().mockResolvedValue({ days: 30, rows: [ticket], blocked: [] });
+  const { open, view, api } = setupMatch(match);
+  render(view);
+  await screen.findByText('Nakit');
+  expect(match).not.toHaveBeenCalled();
+  await pick();
+  const row = await screen.findByRole('button', { name: /#9/ });
+  expect(match).toHaveBeenCalledWith([{ menuItemId: 'p', quantity: 1 }]);
+  expect(row).toHaveTextContent('Masa 3');
+  expect(row).toHaveTextContent('12:05');
+  expect(row).toHaveTextContent('Nakit');
+  expect(row).toHaveTextContent(/45,00/);
+  fireEvent.click(row);
+  expect(open).toHaveBeenCalledWith({ ticketId: 't9', lines: [{ lineId: 'l1', quantity: 1 }] }, expect.objectContaining({ scope: 'a', rows: [expect.objectContaining({ menuItemId: 'p', quantity: 1 })] }));
+  expect(api.looseRefund).not.toHaveBeenCalled();
+});
+it('adisyon yoksa söyler, okunamazsa fişsiz iadeyi engellemez', async () => {
+  const none = setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [], blocked: [] }));
+  const ui = render(none.view);
+  await pick();
+  await screen.findByText(/Son 30 günde, bu ürünlerin hepsini içeren ve iade edilebilir bir adisyon bulunamadı/);
+  ui.unmount();
+  const bad = setupMatch(vi.fn().mockRejectedValue(new TypeError()));
+  render(bad.view);
+  await submit();
+  await screen.findByText(/İade kaydedildi/);
+});
+it('satır değişince geç gelen eski sonuç gösterilmez', async () => {
+  let late!: (v: unknown) => void;
+  const match = vi.fn().mockImplementationOnce(() => new Promise(r => { late = r; })).mockResolvedValue({ days: 30, rows: [{ ...ticket, id: 'yeni', number: 10 }], blocked: [] });
+  render(setupMatch(match).view);
+  await pick();
+  await pick();
+  await screen.findByRole('button', { name: /#10/ });
+  await act(async () => late({ days: 30, rows: [ticket], blocked: [] }));
+  expect(screen.queryByRole('button', { name: /#9/ })).toBeNull();
+  fireEvent.click(screen.getAllByText('Çıkar')[0]);
+  fireEvent.click(screen.getAllByText('Çıkar')[0]);
+  await waitFor(() => expect(screen.queryByRole('button', { name: /#1?[09]/ })).toBeNull());
+});
+
+it('iadesi yapılmış ya da süren satışı uyarıyla söyler', async () => {
+  const base = { tableName: null, customerLabel: null, closedAt: ticket.closedAt };
+  render(setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [], blocked: [
+    { ...base, id: 'x', number: 12, reason: 'REFUNDED', at: '2027-01-02T09:20:00.000Z' }, { ...base, id: 'y', number: 13, reason: 'PENDING', at: null }] })).view);
+  await pick();
+  expect(await screen.findByText(/#12 .*Bu adisyonda iade yapılmış: .*12:20/)).toBeInTheDocument();
+  expect(screen.getByText(/#13 .*İadesi sürüyor. Para vermeyin./)).toBeInTheDocument();
+});
+it('sonuç gelince alan büyümez: yer arama sürerken de ayrılıdır', async () => {
+  let done!: (v: unknown) => void;
+  render(setupMatch(vi.fn(() => new Promise(r => { done = r; }))).view);
+  await pick();
+  const area = screen.getByRole('group', { name: 'Bu ürünlerin satıldığı adisyonlar' });
+  expect(area).toHaveStyle({ height: '196px' });
+  await act(async () => done({ days: 30, rows: [ticket], blocked: [] }));
+  expect(screen.getByRole('group', { name: 'Bu ürünlerin satıldığı adisyonlar' })).toBe(area);
+  expect(area).toHaveStyle({ height: '196px' });
+});
+it('adisyona bakıp dönünce ürün, tutar ve yöntem kalır', async () => {
+  const draft: RefundDraft = { scope: 'a', currency: 'TRY', rows: [{ menuItemId: 'p', quantity: 2 }], amount: '12,50', methodId: 'cash', restock: true };
+  const { view } = setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [], blocked: [] }), draft);
+  const ui = render(view);
+  expect(await screen.findByText(/2 × Çay/)).toBeInTheDocument();
+  expect(screen.getByLabelText('İade tutarı (TL)')).toHaveValue('12,50');
+  expect(screen.getByText('Nakit')).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('Sebep seç (1)')).toBeEnabled();
+  ui.unmount();
+  render(setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [], blocked: [] }), { ...draft, scope: 'baska' }).view);
+  await screen.findByText('Nakit');
+  expect(screen.queryByText(/2 × Çay/)).toBeNull();
+});
+it('adisyona çift dokununca ikincisi arkadaki ekrana geçmez', async () => {
+  const { view, open } = setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [ticket], blocked: [] }));
+  const behind = vi.fn();
+  render(<><button onClick={behind}>Arka</button>{view}</>);
+  await pick();
+  const at = { clientX: 100, clientY: 200 };
+  fireEvent.click(await screen.findByRole('button', { name: /#9/ }), at);
+  expect(open).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText('Arka'), at);
+  expect(behind).not.toHaveBeenCalled();
+});
+
+it('hangi kalem olduğu belli değilse tutar yazmaz, kalemi kasiyer seçer', async () => {
+  const { amount: _, ...unsure } = ticket;
+  const { open, view } = setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [{ ...unsure, lines: [] }], blocked: [] }));
+  render(view);
+  await pick();
+  const row = await screen.findByRole('button', { name: /#9/ });
+  expect(row).toHaveTextContent('Kalemi siz seçin');
+  expect(row).not.toHaveTextContent('₺');
+  fireEvent.click(row);
+  expect(open.mock.calls[0][0]).toEqual({ ticketId: 't9', lines: [] });
+});
+it('seçenek, menü bileşeni ve elle yazılan fiyat da aranır', async () => {
+  const match = vi.fn().mockResolvedValue({ days: 30, rows: [], blocked: [] });
+  render(setupMatch(match, { scope: 'a', currency: 'TRY', amount: '', methodId: '', restock: false, rows: [
+    { menuItemId: 'p', quantity: 1, options: [{ optionId: 'buyuk' }] },
+    { menuItemId: 'p', quantity: 1, components: [{ slotId: 's', menuItemId: 'ayran', options: [{ optionId: 'soguk' }] }] },
+    { menuItemId: 'p', quantity: 1, unitPrice: 7000, options: [] },
+  ] }).view);
+  await waitFor(() => expect(match).toHaveBeenCalledWith([{ menuItemId: 'p', quantity: 1, picks: ['buyuk'] }, { menuItemId: 'p', quantity: 1, picks: ['ayran', 'soguk'] }, { menuItemId: 'p', quantity: 1, unitPrice: 7000 }]));
+});
+it('adisyon listesi ürün düğmelerinin altındadır: ikinci dokunuş listeye denk gelmez', async () => {
+  render(setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [ticket], blocked: [] })).view);
+  await pick();
+  const row = await screen.findByRole('button', { name: /#9/ });
+  expect(screen.getByRole('button', { name: 'Çay' }).compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

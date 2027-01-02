@@ -13,6 +13,7 @@ import { approvalRequest, opsErrorText, type ApprovalRequest, type TerminalOps }
 import { ApprovalDialog } from './ApprovalDialog';
 import { OptionDialog, type OptionDialogResult } from './OptionDialog';
 import { ReasonDialog } from './ReasonDialog';
+import { RefundTicketMatches, type RefundPick } from './RefundTicketMatches';
 import { RegisterTextField } from './RegisterTextField';
 import { SetMenuDialog, type SetMenuDialogResult } from './SetMenuDialog';
 import { ReasonPrompt, reasonsFor } from './payment/ReasonPrompt';
@@ -22,7 +23,9 @@ import { useLanguage } from './terminalLanguage';
 
 type Row = WasteBody['items'][number];
 type Saved = { closingOpId?: string; receipts: (WasteReceipt & { currency?: string })[]; pendingCurrency?: string; pending?: WasteBody | LooseRefundBody; undo?: { ticketId: string; clientOpId: string } };
-type Props = { refund?: boolean; onSearch?(): void; scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onFatal?(err: unknown): boolean; onClose(): void };
+/** Adisyona bakmak için ayrılınca saklanan seçim; geri dönünce kaldığı yerden sürer. */
+export type RefundDraft = { scope: string; currency?: string; rows: Row[]; amount: string; methodId: string; restock: boolean };
+type Props = { refund?: boolean; draft?: RefundDraft; onSearch?(draft: RefundDraft): void; onTicket?(pick: RefundPick, draft: RefundDraft): void; timeZone?: string; scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onFatal?(err: unknown): boolean; onClose(): void };
 
 // Oturum veya ağ hatası, önceki yazmanın sunucuya ulaşmadığı anlamına gelmez.
 function rejected(err: unknown) {
@@ -83,22 +86,23 @@ export function WasteDialog(props: Props) {
   return <EntryDialog key={(props.refund ? 'refund:' : 'waste:') + props.scope} {...props} />;
 }
 
-function EntryDialog({ refund = false, onSearch, scope, api, settings, online, onFatal, onClose }: Props) {
+function EntryDialog({ refund = false, draft: given, onSearch, onTicket, timeZone, scope, api, settings, online, onFatal, onClose }: Props) {
   const rt = useOfflineOptional()?.rt;
   const { t } = useLanguage();
   const key = (refund ? 'pos:loose-refund:' : 'pos:waste:') + scope;
-  const [amountText, setAmount] = useState('');
-  const [methodId, setMethod] = useState('');
-  const [restock, setRestock] = useState(false);
+  const draft = given?.scope === scope ? given : undefined;
+  const [amountText, setAmount] = useState(draft?.amount ?? '');
+  const [methodId, setMethod] = useState(draft?.methodId ?? '');
+  const [restock, setRestock] = useState(draft?.restock ?? false);
   const amount = parseAmount(amountText);
   const [saved, setSaved] = useState<Saved | null>(() => {
     try { return restore(key, refund); } catch { return null; }
   });
   const [data, setData] = useState<{ menu: SalePackage; ops: TerminalOps }>();
-  const menuCurrency = useRef<string | undefined>(undefined);
+  const menuCurrency = useRef<string | undefined>(draft?.currency);
   const [reload, refresh] = useState(0);
   const [search, filter] = useState('');
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<Row[]>(draft?.rows ?? []);
   const [reason, ask] = useState(false);
   const [approval, setApproval] = useState<{ request: ApprovalRequest; body: WasteBody | LooseRefundBody }>();
   const [choice, choose] = useState<SaleItem>();
@@ -184,6 +188,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
   const unavailable = t('İnternet gerekli', 'Internet required');
   const storageError = t('İşlem kaydı korunamıyor. Cihaz depolamasını kontrol edin.', 'Could not save on this device. Check free space and storage permissions.');
   const unverified = t('İade doğrulanamadı. Para vermeyin. İade raporunu kontrol edin.', 'Unverified refund. Do not pay out. Check the refund report.');
+  const leaving = (): RefundDraft => ({ scope, currency, rows, amount: amountText, methodId, restock });
   const frozen = busy || !!saved?.pending || !!saved?.undo || !saved;
 
   // Onay PIN’i saklanmaz. Yanıt kaybolursa aynı işlem numarasıyla devam edilir.
@@ -431,7 +436,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       <Stack spacing={1.5} sx={{ '& button': { minHeight: 44 } }}>
         {refund ? <Alert severity="info">
           {t('Önce adisyonu arayın. Bulursanız iadeyi adisyondan yapın.', 'Look for the original ticket first. Refund from that ticket if found.')}
-          {onSearch && <Button disabled={busy || !!saved?.pending} onClick={onSearch}>{t('Adisyon ara', 'Find ticket')}</Button>}
+          {onSearch && <Button disabled={busy || !!saved?.pending} onClick={() => onSearch(leaving())}>{t('Adisyon ara', 'Find ticket')}</Button>}
         </Alert> : <Typography>{t('Stoktan düşer. Satışa ve mutfağa gitmez.', 'Deducted from stock. No sale or kitchen order.')}</Typography>}
         {!online && <Alert severity="warning">{unavailable}</Alert>}
         {!saved && <Alert severity="error">{storageError}{refund && ' ' + unverified}</Alert>}
@@ -479,6 +484,8 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
             {matches.length > limit && <Button onClick={() => setLimit(limit + 30)}>{t('Daha fazla', 'Show more')}</Button>}
           </Stack>
         </>}
+        {refund && onTicket && !!data && online && saved && !saved.pending &&
+          <RefundTicketMatches api={api} items={rows} timeZone={timeZone} disabled={frozen} onTicket={pick => onTicket(pick, leaving())} />}
         {refund && !!data && !saved?.pending && <>
           <Typography fontWeight={600}>{t('İade yöntemi', 'Refund method')}</Typography>
           <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>

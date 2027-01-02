@@ -5,6 +5,7 @@
  *  - DELETE /pos/session          personel oturumunu sunucuda bitirir (Kilitle, hareketsizlik)
  *  - POST   /pos/session/pin      ad seçmeden PIN'le giriş
  *  - GET    /pos/receipts         önceki (kapanmış) adisyonlar, sayfalı ve süzgeçli
+ *  - GET    /pos/receipts/match   iade edilecek ürünlerin satıldığı adisyonlar
  *  - GET    /pos/receipts/:id     önceki adisyonun detayı
  *  - PUT    /pos/daily-limits/:itemId  haftanın günlerine göre şube satış sınırı
  * Panel:
@@ -18,7 +19,7 @@ import { RateLimit } from '../common/rate-limit';
 import { PaymentMethodOrderDto, PosPaymentMethodsService } from './payment-methods.service';
 import { PosAuthService } from './pos-auth.service';
 import { PosDailyLimitsService } from './daily-limits.service';
-import { DailyLimitDto, DirectPinLoginDto, ReceiptQueryDto } from './pos-d1a.dto';
+import { DailyLimitDto, DirectPinLoginDto, ReceiptMatchQueryDto, ReceiptQueryDto } from './pos-d1a.dto';
 import { PosReceiptsService } from './receipts.service';
 import { PosStaffService } from './staff.service';
 
@@ -57,6 +58,13 @@ export class PosD1aTerminalController {
   async list(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Query() q: ReceiptQueryDto) {
     const ctx = await this.auth.staff(authorization, session);
     return this.receipts.list(ctx, q);
+  }
+
+  /** Fişsiz iadeden önce asıl adisyonu bulur (yazmaz). */
+  @Get('receipts/match')
+  async match(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Query() q: ReceiptMatchQueryDto) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.receipts.match(ctx, q.items);
   }
 
   @Get('receipts/:id')

@@ -44,7 +44,8 @@ import { FloorStockOut } from './FloorStockOut';
 import { printRequest } from './printRequest';
 import { LanguageScope, openLanguages, useLanguage } from './terminalLanguage';
 import { GiftDesk } from './payment/GiftDesk';
-import { WasteDialog } from './WasteDialog';
+import { WasteDialog, type RefundDraft } from './WasteDialog';
+import type { RefundPick } from './RefundTicketMatches';
 import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools, type Destination } from './TerminalTools';
@@ -520,6 +521,10 @@ export function TerminalApp({
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
   const [refundFor, setRefundFor] = useState<string>();
+  const [refundDraft, setRefundDraft] = useState<RefundDraft>();
+  const [refundPick, setRefundPick] = useState<RefundPick>();
+  // Para geri verildi ya da onaya gitti: girilenler sonraki müşterinin fişsiz iadesine kalmasın.
+  const clearRefund = useCallback(() => { setRefundDraft(undefined); setRefundPick(undefined); }, []);
   const allowLoose = settings.looseRefund && canTakePayment(cfg.role) && opsState.ops?.can.takePayment === true;
   const [giftFor, setGiftFor] = useState<string>();
   const giftEnabled = online && canTakePayment(cfg.role) && (opsState.ops?.can as { takePayment?: boolean } | undefined)?.takePayment === true &&
@@ -612,8 +617,15 @@ export function TerminalApp({
     <KitchenEvents api={api} settings={settings} currency={currency}>
       <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
       {allowLoose && refundFor === wasteScope && <WasteDialog key={'refund:' + wasteScope} refund scope={wasteScope} api={api} settings={settings}
-        online={online} onFatal={onFatal} onClose={() => setRefundFor(undefined)}
-        onSearch={shell.onHistorySearch && (() => { setRefundFor(undefined); shell.onHistorySearch?.(); })} />}
+        online={online} onFatal={onFatal} draft={refundDraft} onClose={() => { setRefundFor(undefined); setRefundDraft(undefined); }}
+        onSearch={shell.onHistorySearch && (kept => { setRefundFor(undefined); setRefundDraft(kept); shell.onHistorySearch?.(); })}
+        timeZone={tz} onTicket={shell.onHistorySearch && ((pick, kept) => {
+          setRefundFor(undefined);
+          setRefundDraft(kept);
+          setRefundPick(pick);
+          shell.onHistorySearch?.();
+          setHDetail(pick.ticketId);
+        })} />}
       {giftEnabled && giftFor === wasteScope && <GiftDesk key={wasteScope} terminal={home.terminal.id} cashier={membershipId}
         api={api} currency={home.terminal.currency} onFatal={onFatal} close={() => setGiftFor(undefined)} />}
       {wasteFor === wasteScope && <WasteDialog key={wasteScope} scope={wasteScope} api={api} settings={settings}
@@ -696,6 +708,7 @@ export function TerminalApp({
           onFloor={tableSales ? goFloor : undefined}
           onFloorNotice={setNotice}
           onPinRestoreNotice={onPinRestoreNotice}
+          onRefundDone={clearRefund}
         />
       )}
       </ServiceNotices>
@@ -770,20 +783,24 @@ export function TerminalApp({
         onClose={() => {
           setHistoryOpen(false);
           setHDetail(null);
+          setRefundPick(undefined);
           setHFilter(defaultFilter(new Date(), tz));
         }}
       />}
       {historyVisible && historyAction && (
         <ClosedTicketAction
           action={historyAction}
+          pick={refundPick?.ticketId === historyAction.ticket.id ? refundPick.lines : undefined}
           api={api}
           retryDelays={retryDelays}
           ops={opsState.ops}
-          can={{ refund: historyAction.kind === 'refund', reopen: historyAction.kind === 'reopen' }}
+          can={{ refund: historyAction.kind === 'refund' && !historyAction.approval, reopen: historyAction.kind === 'reopen' }}
           onClose={() => setHistoryAction(null)}
-          onRefunded={() => { void rt.refreshDrawer(); setHistoryRevision(n => n + 1); }}
+          onRequested={clearRefund}
+          onRefunded={() => { clearRefund(); void rt.refreshDrawer(); setHistoryRevision(n => n + 1); }}
           notify={setNotice}
           onReopened={(ticket) => {
+            clearRefund();
             void rt.refreshDrawer();
             setHistoryAction(null);
             setHistoryOpen(false);
