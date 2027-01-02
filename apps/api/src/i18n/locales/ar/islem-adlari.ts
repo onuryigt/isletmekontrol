@@ -916,5 +916,7 @@ const sozluk: Record<string, string> = {
   "Devredilen iş bitti olarak işaretlendi": "وُضعت علامة منجز على العمل المُسلَّم",
   "Devredilen iş yeniden açıldı": "أُعيد فتح العمل المُسلَّم",
   "Vardiya devir notu geri alındı": "سُحبت مذكرة تسليم الوردية",
+  "Abonelikte kullanılan kart seçildi": "تم اختيار البطاقة المستخدمة للاشتراك",
+  "Abonelikte saklanan kart silindi": "تم حذف بطاقة محفوظة للاشتراك",
 };
 export default sozluk;

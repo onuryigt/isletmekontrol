@@ -509,6 +509,21 @@ export class Outbox {
     });
   }
 
+  /** Birlikte alınan nakit: iki adisyonun ödemesi tek işlemde yazılır, biri yazılamazsa ikisi de yazılmaz. */
+  addTogether(entries: NewOutboxEntry[]): Promise<OutboxEntry[]> {
+    return this.serial(async () => {
+      await this.ready;
+      if (this.list.length + entries.length > OUTBOX_LIMIT) throw new OutboxFullError();
+      const values = entries.map(e => ({ ...e, state: e.state ?? 'queued', attempts: e.attempts ?? 0 }) as Omit<OutboxEntry, 'seq'>);
+      values.forEach(checkNoApproval);
+      const keys = await this.db.swap('outbox', [], values, rows => entries.forEach(e => this.checkPayments(e.ticketId, rows)));
+      const stored = values.map((v, i) => ({ ...v, seq: keys[i] as number }) as OutboxEntry);
+      this.list = [...this.list, ...stored].sort((a, b) => a.seq - b.seq);
+      this.emit();
+      return stored;
+    });
+  }
+
   /** Kaydı günceller (kalıcı). */
   update(seq: number, patch: Partial<Omit<OutboxEntry, 'seq'>>): Promise<OutboxEntry | undefined> {
     return this.updateMany([seq], () => patch).then((r) => r[0]);

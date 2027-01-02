@@ -528,3 +528,49 @@ it.each(['kapandı', 'geri alındı'])('taşıma %s, eski hedefte hayalet dolulu
   expect(body(await h.server.command(req(openEntry({ tableId: 'B' })))).result).toBe('accepted');
   if (row.open) expect(body(await h.server.command(req(openEntry({ tableId: 'A' })))).code).toBe('TABLE_BUSY');
 });
+
+describe('ana kasada iki hesabın birlikte tahsili', () => {
+  const pay = (over: Record<string, unknown> = {}) => ({ type: 'PAY', paymentMethodId: 'pm-nakit', amount: 6000, mode: 'AMOUNT', tendered: 6000, expectedRemaining: 6000, ...over }) as never;
+  async function setup() {
+    const h = fakeHub();
+    const o = openEntry({ tableId: 'masa-3' });
+    await h.server.command(req(o));
+    const bill = (total: number) => { const v = h.tickets.get(o.ticketId)!; v.ticket = { ...v.ticket, lines: [{ id: 'L1', name: 'Çay', quantity: 1, note: null, total }], total, paid: 0 }; };
+    bill(6000);
+    return { h, o, bill };
+  }
+  const own = { origin: { terminalId: 'hub-1', deviceTime: '2026-12-20T10:00:01.000Z', terminalName: 'Ana kasa' } };
+
+  it('ayrılan hesabı öteki kasa tahsil edemez; bırakılınca edebilir', async () => {
+    const { h, o } = await setup();
+    const held = await h.server.holdPayment(cmdEntry(o.ticketId, pay(), own));
+    expect(held?.check()).toBe(true);
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true })))))).toMatchObject({ result: 'rejected', code: 'PAY_BUSY' });
+    held!.release();
+    expect(held!.check()).toBe(false);
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true })))))).toMatchObject({ result: 'accepted' });
+  });
+
+  it('ilk hesabın ödemesi yazılırken ikinci hesabın ayırması denetlenir; biri ötekini kilitlemez', async () => {
+    const { h, o } = await setup();
+    const first = openEntry({ tableId: 'masa-4' });
+    await h.server.command(req(first));
+    const v = h.tickets.get(first.ticketId)!;
+    v.ticket = { ...v.ticket, lines: [{ id: 'L2', name: 'Tost', quantity: 1, note: null, total: 4000 }], total: 4000, paid: 0 };
+    const held = await h.server.holdPayment(cmdEntry(o.ticketId, pay(), own));
+    const r = await h.server.localPayment(cmdEntry(first.ticketId, pay({ amount: 4000, expectedRemaining: 4000, tendered: 4000 }), own), async () => undefined, async () => held!.check());
+    expect(r).toEqual({ ok: true, value: true });
+    held!.release();
+  });
+
+  it('öteki kasa önce ayırdıysa ya da tutar farklıysa ayrılamaz; ayrıldıktan sonra hesap büyürse denetim düşer', async () => {
+    const { h, o, bill } = await setup();
+    expect(await h.server.holdPayment(cmdEntry(o.ticketId, pay({ amount: 5000, expectedRemaining: 5000 }), own))).toBeNull();
+    const held = await h.server.holdPayment(cmdEntry(o.ticketId, pay(), own));
+    bill(12000);
+    expect(held!.check()).toBe(false);
+    held!.release();
+    await h.server.command(req(cmdEntry(o.ticketId, pay({ amount: 12000, expectedRemaining: 12000, reserve: true }))));
+    expect(await h.server.holdPayment(cmdEntry(o.ticketId, pay({ amount: 12000, expectedRemaining: 12000 }), own))).toBeNull();
+  });
+});

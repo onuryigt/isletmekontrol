@@ -783,7 +783,8 @@ export class PosTicketsService {
       // Kesintide açılmış adisyon, ayar o arada değişse de kaybolmaz.
       if (!(dto.offline && cfg.offline?.enabled)) await assertAreaVisible(tx, ctx, cfg.settings.areaIds, row.areaId);
       const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true, total: true, ...OWNER_FIELDS } });
-      if (open.length && !cfg.settings.multiTicket) {
+      // Göremediği adisyon kişiyi durdurmaz: çoklu adisyonda kendi hesabını açabilir.
+      if (open.length && (!cfg.settings.multiTicket || (dto.expectEmpty && open.some((t) => seesTicket(ctx, t))))) {
         throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: publicTickets(ctx, open) });
       }
       const rules = await withCenterRules(tx, await openingCenter(tx, row.area.revenueCenterId, ctx.terminalId), cfg.settings);

@@ -187,6 +187,7 @@ export const POS_PHRASES: Record<string, string> = {
   'Bu değişiklik uygulanmadı. Önce adisyonun ödemelerini kontrol edin.': 'This change was not applied. Check the ticket’s payments first.',
   'Adisyon boş.': 'The ticket is empty.',
   'Net tutar doğrulanamadı. Ana kasadan kontrol etmeden ödeme almayın.': 'The net amount could not be verified. Do not take payment before checking the main till.',
+  'Öteki hesap değişti. İki hesap için de para almadan tutarı yeniden kontrol edin.': 'The other bill changed. Do not collect for either bill until you check the amounts again.',
   'Hesap değişti. Para almadan tutarı yeniden girin.': 'The bill changed. Enter the amount again before collecting.',
   'Kasa yeniden açıldı.': 'The till was reopened.',
   'Ana kasada kalan tutarı doğrulamadan para almayın. Bağlantıyı kontrol edin.': 'Do not collect until the main till confirms the balance. Check the connection.',

@@ -1141,6 +1141,8 @@ export interface Ticket {
   queuedClose?: boolean;
   /** Yalnız ödeme sonucu ekranında. Fiş ve çekmece uyarısı komuta yazılmaz. */
   localPrintWarning?: string;
+  /** Yalnız ödeme sonucu ekranında: aynı nakitle alınan öteki hesap. */
+  paidTogether?: { name: string; amount: number };
   /** Ana kasanın bildirdiği bakiyede onaylanmamış tutar olabilir. */
   localReceiptDeferred?: boolean;
   /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */

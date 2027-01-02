@@ -189,6 +189,8 @@ export const AUDIT_ACTIONS = {
   'billing.cancelled': 'Abonelik iptal edildi',
   'billing.resumed': 'Abonelik iptali geri alındı',
   'billing.card_update_started': 'Kart değiştirme başlatıldı',
+  'billing.card_selected': 'Abonelikte kullanılan kart seçildi',
+  'billing.card_removed': 'Abonelikte saklanan kart silindi',
   'billing.renewal_retried': 'Yenileme ödemesi elle denendi',
   'report.exported': 'Rapor indirildi',
   'download.downloaded': 'İndirme merkezinden uygulama indirildi',

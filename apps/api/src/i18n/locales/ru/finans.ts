@@ -785,6 +785,10 @@ const sozluk: Record<string, string> = {
   "Önceki dönem kârı (TL)": "Прибыль за предыдущий период (TL)",
   "Önceki dönem notu": "Примечание к прошлому периоду",
   "Kira gibi aylık maliyetler dönemlerden yalnız birine düşmüş olabilir; günlere yayarak yeniden bakın": "Ежемесячные затраты, например аренда, могли попасть только в один из периодов; распределите их по дням и проверьте снова",
+  "En fazla {n} kart saklanabilir. Önce kullanmadığınız bir kartı silin.": "Можно хранить не более {n} карт. Сначала удалите неиспользуемую карту.",
+  "Bu kartın süresi dolmuş.": "Срок действия этой карты истёк.",
+  "Kart bulunamadı.": "Карта не найдена.",
+  "Kayıtlı kart": "Сохранённая карта",
 };
 
 export default sozluk;

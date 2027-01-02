@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -144,6 +144,26 @@ export class BillingController {
   @Post('billing/card')
   updateCard(@CurrentAccess() access: Access) {
     return this.logged(access, 'billing.card_update_started', this.billing.updateCard(access));
+  }
+
+  /** Saklanan kartı bundan sonraki ödemelerde kullanılan kart yapar. */
+  @OwnerOnly()
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @RequireVerifiedEmail()
+  @Post('billing/cards/:id/default')
+  useCard(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.logged(access, 'billing.card_selected', this.billing.useCard(access, id));
+  }
+
+  /** Kullanılmayan kartı siler. */
+  @OwnerOnly()
+  @AllowWhenReadOnly()
+  @HttpCode(204)
+  @RequireVerifiedEmail()
+  @Delete('billing/cards/:id')
+  async removeCard(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    await this.logged(access, 'billing.card_removed', this.billing.removeCard(access, id));
   }
 
   /** "Ödeme alınamadı" durumundaki yenilemeyi hemen yeniden dener. */

@@ -50,7 +50,7 @@ export interface PosDb {
    */
   putIfExists<T>(store: StoreName, value: T, matches?: (current: T) => boolean): Promise<boolean>;
   /** Tek işlemde siler ve ekler (ya hepsi ya hiçbiri); eklenenlerin anahtarları döner. */
-  swap<T>(store: StoreName, remove: IDBValidKey[], add: T[]): Promise<IDBValidKey[]>;
+  swap<T>(store: StoreName, remove: IDBValidKey[], add: T[], check?: (rows: T[]) => void): Promise<IDBValidKey[]>;
   clear(store: StoreName): Promise<void>;
   count(store: StoreName): Promise<number>;
   close(): void;
@@ -135,7 +135,8 @@ export function memoryDb(): PosDb {
       m(s).set(k, clone(value));
       return true;
     },
-    async swap<T>(s: StoreName, remove: IDBValidKey[], add: T[]) {
+    async swap<T>(s: StoreName, remove: IDBValidKey[], add: T[], check?: (rows: T[]) => void) {
+      if (check) check(clone([...m(s).values()]) as T[]);
       add.forEach((v) => clone(v)); // yazılamayan değer varsa hiçbir şey değişmeden hata
       for (const k of remove) m(s).delete(k);
       const keys: IDBValidKey[] = [];
@@ -402,9 +403,33 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       await txDone(tx);
       return wrote;
     },
-    async swap<T>(s: StoreName, remove: IDBValidKey[], add: T[]) {
+    async swap<T>(s: StoreName, remove: IDBValidKey[], add: T[], check?: (rows: T[]) => void) {
       await ready;
-      if (fallback) return fallback.swap(s, remove, add);
+      if (fallback) return fallback.swap(s, remove, add, check);
+      if (check) {
+        // Okuma, denetim ve yazma tek işlemde: arada başka sekme kayıt ekleyemez.
+        const tx = transaction(s, 'readwrite');
+        const done = txDone(tx);
+        const st = tx.objectStore(s), field = AUTO_KEY[s]!, reqs: IDBRequest<IDBValidKey>[] = [];
+        const read = st.getAll();
+        let failure: unknown;
+        read.onsuccess = () => {
+          try {
+            check(read.result as T[]);
+            for (const k of remove) st.delete(k);
+            for (const v of add) {
+              const copy = { ...(v as object) } as Record<string, unknown>;
+              if (copy[field] === undefined) delete copy[field];
+              reqs.push(st.put(copy));
+            }
+          } catch (err) {
+            failure = err;
+            tx.abort();
+          }
+        };
+        await done.catch(err => { throw failure ?? err; });
+        return reqs.map(r => r.result);
+      }
       const tx = transaction(s, 'readwrite');
       const st = tx.objectStore(s);
       const field = AUTO_KEY[s]!;

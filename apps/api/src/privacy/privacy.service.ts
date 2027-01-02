@@ -445,6 +445,7 @@ export class PrivacyService {
           tx.branchQuietHours.findMany({ orderBy: { updatedAt: 'asc' } }),
         ]);
       const modules = await tx.accountModule.findMany({ select: { module: true, enabled: true, updatedAt: true }, orderBy: { module: 'asc' } });
+      const billingCards = await tx.billingCard.findMany({ select: { label: true, expiresAt: true, createdAt: true }, orderBy: { createdAt: 'asc' } });
       const finance = await financeExport(tx);
       const stock = await stockExport(tx);
       const loyalty = await loyaltyExport(tx);
@@ -637,6 +638,7 @@ export class PrivacyService {
         branchQuietHours,
         subscription,
         billingProfile,
+        billingCards,
         payments: payments.map(({ providerRef: _ref, ...p }) => p),
         auditLogs,
       };
@@ -749,18 +751,19 @@ export class PrivacyService {
           // Son anda geri alınmış olabilir.
           if (!a?.deletionScheduledFor || a.deletionScheduledFor > now) return false;
           const sub = await tx.subscription.findUnique({ where: { accountId: id }, select: { paymentMethodRef: true, provider: true } });
+          const spare = await tx.billingCard.findMany({ where: { accountId: id, provider: this.payments.key }, select: { ref: true } });
           // Üyelikler role kısıtlı bağlı: önce onlar, sonra hesap (geri kalan her şey zincirleme silinir).
           await tx.membership.deleteMany({});
           await tx.account.delete({ where: { id } });
-          return { card: sub?.provider === this.payments.key ? sub.paymentMethodRef : null };
+          return { cards: [...(sub?.provider === this.payments.key && sub.paymentMethodRef ? [sub.paymentMethodRef] : []), ...spare.map((c) => c.ref)] };
         }, { timeoutMs: PURGE_TIMEOUT_MS });
         if (done) {
           purged.push(id);
           // Görev fotoğrafları diskte, hesap klasöründe: klasör bütünüyle silinir.
           await this.photos.removeAccount(id);
-          // Sağlayıcıda saklanan kart da silinir (hata olursa hesap yine silinmiş sayılır).
-          if (done.card && this.payments.deletePaymentMethod) {
-            await this.payments.deletePaymentMethod(done.card).catch((e) => {
+          // Sağlayıcıda saklanan kartlar da silinir (hata olursa hesap yine silinmiş sayılır).
+          for (const card of this.payments.deletePaymentMethod ? done.cards : []) {
+            await this.payments.deletePaymentMethod!(card).catch((e) => {
               this.logger.error(`Silinen hesabın kayıtlı kartı sağlayıcıdan silinemedi (${id}): ${(e as Error).message}`);
             });
           }

@@ -243,6 +243,9 @@ function receiptIdentity(row: Pick<PrintReview, 'opId' | 'ticketId' | 'originTer
     row.expectedRemaining, result.status, result.status === 'REJECTED' ? null : [result.paymentId, result.version, result.remaining]]);
 }
 
+/** Birlikte tahsil edilecek öteki adisyon: kalanı ya da neden seçilemediği. */
+export type TogetherDue = { remaining: number; payments: Pick<Ticket['payments'][number], 'kind' | 'status' | 'amount'>[] } | { reason: 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' | 'SPLIT' | 'DELIVERY' };
+
 export class OfflineRuntime {
   readonly db: PosDb;
   readonly printReviews: PrintReviews;
@@ -1154,6 +1157,56 @@ export class OfflineRuntime {
     return latest;
   }
 
+  /** Kesintide bu kasadan başka bir adisyonla birlikte nakit alınabilir mi (ikinci kasa önce ana kasaya sorar, orada kapalı). */
+  get canPayTogether(): boolean {
+    return this.offline && this.policy.enabled && this.policy.allowCash && this.db.persistent && this.hub.role !== 'client' && !this.hub.needsPaymentCheck;
+  }
+
+  /**
+   * Birlikte tahsil edilecek adisyonun kalanı; kesin bilinmiyorsa ya da başka bir işi bekliyorsa nedeni.
+   * `version`: masa planında görünen sürüm. Cihazdaki kopya ondan eskiyse tutara güvenilmez.
+   * `mine`: bu tahsilatın kendi kayıt numarası; kendi yarım fiş kaydı engel sayılmaz.
+   */
+  async togetherDue(id: string, version = 0, mine?: string): Promise<TogetherDue> {
+    const entries = this.outbox.forTicket(id);
+    const opened = entries.some(e => e.kind === 'OPEN');
+    if (!opened) {
+      const latest = await this.latestCachedTicket(id, undefined, { requireListed: true });
+      if (!latest || latest.status !== 'OPEN' || latest.version < version) return { reason: 'AMOUNT' };
+      this.engine.noteTicket(latest);
+    }
+    // Yanıtı kaybolan ya da fişi yarım kalan ödeme ekrandaki hesapta nasıl durduruyorsa burada da durdurur.
+    const ticket = this.engine.ticketAlias(id);
+    const uncertain = await Promise.all([this.listLost(), this.printReviews.verify(this.terminalId, id, mine)])
+      .then(([lost]) => lost.some(op => this.engine.ticketAlias(op.ticketId) === ticket), () => true);
+    return uncertain ? { reason: 'PAYMENT' } : this.togetherNow(id);
+  }
+
+  /** Aynı denetim, beklemeden: kayıt yazılmadan hemen önce de bakılır. Bağlantının durumu sonucu değiştirmez. */
+  togetherNow(id: string): TogetherDue {
+    const entries = this.outbox.forTicket(id);
+    const known = this.engine.knownTicket(id);
+    if (this.hasLostPayment(id) || entries.some(e => e.state === 'conflict' || e.hubPrint?.state === 'printing') || this.outbox.closedTickets().has(id) ||
+        known?.pendingTotal || known?.payingAt) return { reason: 'PAYMENT' };
+    if (known?.split) return { reason: 'SPLIT' };
+    if (known?.orderType === 'DELIVERY') return { reason: 'DELIVERY' };
+    const view = this.hub.view(id);
+    const t = view?.ticket;
+    const menu = this.hubMenu(!!known?.tableId)?.items;
+    const items = [...(known?.lines ?? []).map(l => l.menuItemId), ...entries.map(e => e.cmd?.type === 'ADD_ITEM' ? e.cmd.menuItemId : null)];
+    if (known?.needsGuestCount || known?.requiresPackageMember || items.some(item => !!item && menu?.get(item)?.isPackage)) return { reason: 'GUESTS' };
+    if (!view?.open || !t || t.priceIncomplete || t.clockIssue || !t.lines.length || t.lines.some(l => l.incomplete) ||
+        known?.localPriceIssue || !Number.isSafeInteger(t.net) || !Number.isSafeInteger(t.paid)) return { reason: 'AMOUNT' };
+    if (view.lines.some(l => !l.sent)) return { reason: 'KITCHEN' };
+    const remaining = t.net! - t.paid!;
+    if (remaining <= 0) return { reason: 'PAYMENT' };
+    // Nakit sınırı bu cihazın kuyruğunda bekleyen nakdi de sayar.
+    const methods = this.hubMenu(!!known?.tableId)?.catalog?.menu.paymentMethods;
+    const queued = entries.flatMap(e => e.cmd?.type === 'PAY' && methods?.some(m => m.id === (e.cmd as { paymentMethodId?: string }).paymentMethodId && m.kind === 'CASH')
+      ? [{ kind: 'CASH' as const, status: 'PENDING' as const, amount: e.cmd.amount ?? 0 }] : []);
+    return { remaining, payments: [...(known?.payments ?? []), ...queued] };
+  }
+
   /** Kesintide adisyonun güncel garsonu: ana kasanın bildirdiği, sonra bu cihazın kuyruğundaki seçim. */
   withWaiter<T extends Ticket>(t: T): T {
     return withPendingWaiter(this.offline && this.hub.role === 'client' ? withHubWaiter(t, this.hub.mirror.get(t.id)) : t, this.outbox.entries());
@@ -1255,14 +1308,16 @@ export class OfflineRuntime {
   }
 
   /** Etkileşimli: çevrimiçiyken sunucunun yanıtını bekler; ağ yoksa "kuyrukta" ile hemen döner. */
-  async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
+  async submit(entry: NewOutboxEntry, also?: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
     if (this.conn.offline) {
       const err = this.policyError();
       if (err) throw err;
     }
     try {
-      const r = await this.engine.submit(entry);
+      const r = await this.engine.submit(entry, also);
       this.afterAdd(r.stored);
+      const second = also && this.outbox.byOp(also.opId);
+      if (second) this.afterAdd(second);
       return r;
     } catch (err) {
       throw this.fullError(err);

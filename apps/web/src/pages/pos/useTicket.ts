@@ -41,6 +41,8 @@ import { fillWords } from './terminalDictionary';
 import { applyOptimistic, type PendingOp, type TicketView } from './ticketModel';
 
 type PayCommand = Extract<TicketCommand, { type: 'PAY' }>;
+/** Kesintide aynı anda nakit alınan ikinci adisyon: kendi kalanı kadar ayrı ödeme kaydı olur. */
+export interface TogetherPay { ticketId: string; remaining: number; version?: number }
 type LocalSendResult = { warning: string | null; queuedForHub?: boolean };
 
 function missingKitchen(stations: string[], tr: (tr: string, en: string) => string) {
@@ -80,7 +82,7 @@ export interface UseTicket {
    * sorulur: uygulandıysa o hal döner, sorulamıyorsa nakit kuyruğa (aynı
    * anahtarla) yazılır, diğer yöntemde "sonuç bilinmiyor" hatası verilir.
    */
-  runPay(cmd: PayCommand, opts: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; cashMethod?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  runPay(cmd: PayCommand, opts: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; cashMethod?: boolean; label?: string; force?: boolean; also?: TogetherPay }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
   /**
    * Kesikte mutfağa gönder: fiş kasadan basılır, gönderim kuyruğa yazılır ve
    * bağlantı gelince sunucu aynı fişi yeniden bastırmaz. Basılamayan yazıcı varsa `warning` döner.
@@ -480,7 +482,7 @@ export function useTicket(
 
   /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */
   const queuePay = useCallback(
-    async (cmd: PayCommand, opId: string, label?: string, force = false, source: 'new' | 'cash' | 'recovery' = 'new'): Promise<{ ticket: Ticket; queued: boolean }> => {
+    async (cmd: PayCommand, opId: string, label?: string, force = false, source: 'new' | 'cash' | 'recovery' = 'new', also?: TogetherPay): Promise<{ ticket: Ticket; queued: boolean }> => {
       if (!rt.policy.enabled) throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: ödeme bağlantı gelince alınır.', 'POS_OFFLINE_DISABLED');
       const staff = rt.staff;
       if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
@@ -608,6 +610,36 @@ export function useTicket(
         if (r.kind !== 'accepted') throw waitForHub();
         viaHub = true;
       }
+      // Birlikte tahsil: ikinci adisyonun kaydı birincininkiyle aynı anda yazılır. Yalnız bu kasanın
+      // kesin bildiği hesapta; ana kasada öteki kasalar tahsil edemesin diye ayrılır.
+      const other: NewOutboxEntry | null = also ? {
+        opId: newOpId(), terminalId: rt.terminalId, ticketId: also.ticketId, kind: 'COMMAND',
+        cmd: { type: 'PAY', paymentMethodId: cmd.paymentMethodId, mode: 'AMOUNT', amount: also.remaining, tendered: also.remaining, expectedRemaining: also.remaining, ...(cmd.note ? { note: cmd.note } : {}),
+          // Nakit tek seferde alınır: çekmeceyi ekrandaki hesabın ödemesi açar, bu ödeme dönüşte bir daha açmaz.
+          localPrinted: ['DRAWER'] },
+        membershipId: staff.membershipId, staffName: staff.name, createdAt: draft.createdAt, offline: true, closes: rt.autoCloseOnPaid, paymentCurrency: draft.paymentCurrency,
+      } : null;
+      const otherChanged = () => new ApiError(409, 'Öteki hesap değişti. İki hesap için de para almadan tutarı yeniden kontrol edin.', 'POS_PAY_TOGETHER');
+      // Nakit alındıktan sonra bağlantının gelmesi hesabı değiştirmez: yalnız öteki hesabın aynı kaldığına bakılır.
+      const otherSame = () => {
+        const due = rt.hub.role !== 'client' && rt.db.persistent ? rt.togetherNow(also!.ticketId) : null;
+        return !!due && 'remaining' in due && due.remaining === also!.remaining && (!held || held.check());
+      };
+      const verifyOther = async () => {
+        await rt.outbox.verifyPayments(also!.ticketId);
+        const due = await rt.togetherDue(also!.ticketId, also!.version, other!.opId);
+        if (!('remaining' in due) || due.remaining !== also!.remaining) throw otherChanged();
+      };
+      let held: Awaited<ReturnType<typeof rt.hub.holdPayment>> = null;
+      if (other) {
+        if (!rt.canPayTogether || viaHub || source !== 'cash' || also!.ticketId === tid || !closes && cmd.amount !== left) throw otherChanged();
+        await verifyOther();
+        if (rt.hub.role === 'hub' && !(held = await rt.hub.holdPayment(other))) throw otherChanged();
+        if (!otherSame()) {
+          held?.release();
+          throw otherChanged();
+        }
+      }
       let printWarning: string | undefined;
       let reserved = false;
       const verifyCash = source === 'cash' ? async () => {
@@ -644,7 +676,12 @@ export function useTicket(
           throw new ApiError(409, 'Hesap değişti. Para almadan tutarı yeniden girin.', 'POS_HUB_PAY_STALE',
             refresh ? { ticket: latest } : undefined);
         }
+        if (other) await verifyOther();
       } : null;
+      const dropReviews = async () => {
+        await rt.printReviews.remove(draft.terminalId, opId);
+        if (other) await rt.printReviews.remove(draft.terminalId, other.opId);
+      };
       const print = async () => {
         if (verifyCash) await verifyCash();
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
@@ -657,13 +694,26 @@ export function useTicket(
                 membershipId: staff.membershipId, staffName: staff.name, amount: cmd.amount ?? left, card: !!cmd.matchLater, at: draft.createdAt, paymentCurrency: draft.paymentCurrency,
               });
               reserved = true;
+              // Birlikte alınan nakitte kasa yarıda kapanırsa iki hesap da kendi tutarıyla kontrol listesinde kalır.
+              if (other) {
+                try {
+                  await rt.printReviews.begin({
+                    opId: other.opId, ticketId: other.ticketId, terminalId: draft.terminalId, ticket: rt.ticketName(other.ticketId),
+                    membershipId: staff.membershipId, staffName: staff.name, amount: also!.remaining, card: false, at: draft.createdAt, paymentCurrency: draft.paymentCurrency,
+                  });
+                } catch (error) {
+                  await rt.printReviews.remove(draft.terminalId, opId);
+                  reserved = false;
+                  throw error;
+                }
+              }
               // Disk yazımı beklerken başka sekme ödeme almış olabilir.
               // Bu noktada yazıcıya henüz iş gitmedi. Yalnız bu niyeti kaldır.
               if (verifyCash) {
                 try {
                   await verifyCash();
                 } catch (error) {
-                  await rt.printReviews.remove(draft.terminalId, opId);
+                  await dropReviews();
                   reserved = false;
                   throw error;
                 }
@@ -713,10 +763,12 @@ export function useTicket(
           return rt.enqueue({ ...draft, cmd: { ...cmd, localPrinted: cmd.localPrinted ?? [] }, offline: true })
             .then(stored => ({ stored, outcome: Promise.resolve({ status: 'queued' as const, entry: stored }) }));
         }
-        return rt.submit({ ...draft, cmd });
+        if (other && !otherSame()) throw reserved ? review() : otherChanged();
+        const entry = { ...draft, cmd };
+        return other ? rt.submit(entry, other) : rt.submit(entry);
       };
       const review = (saved = false) => {
-        const amount = fmtMoney(cmd.amount ?? left);
+        const amount = other ? `${fmtMoney((cmd.amount ?? left) + also!.remaining)} (${rt.ticketName(tid)} + ${rt.ticketName(other.ticketId)})` : fmtMoney(cmd.amount ?? left);
         const message = saved
           ? `${amount} ödeme kaydedildi. Toplamı ve iki kasanın kayıtlarını kontrol edin. Tekrar para almayın.`
           : `${amount} ödeme bu kasaya kaydedilmedi. Çıkan fiş geçersiz. ${cmd.matchLater
@@ -755,13 +807,20 @@ export function useTicket(
       const { stored, outcome } = await collect().then(async result => {
         // Kuyruğa kalıcı yazı tamamlanmadan inceleme kaydını silme. Temizleme
         // sorunu, yazılmış bir ödemenin tekrar istenmesine yol açmamalı.
-        if (reserved) await rt.printReviews.remove(draft.terminalId, opId).catch(() => undefined);
+        if (reserved) await dropReviews().catch(() => undefined);
         return result;
-      }).finally(() => rt.printReviews.finish(opId));
+      }).finally(() => {
+        held?.release();
+        rt.printReviews.finish(opId);
+        if (other) rt.printReviews.finish(other.opId);
+      });
       // §24: kesin kayıt hemen ana kasaya gider; ulaşmazsa kuyruk yeniden dener.
       if (viaHub) void rt.hub.sendPay(opId);
       if (label) void rt.trackPayPrint(stored, label);
-      const res = await outcome;
+      // İki kayıt da yazıldı. Ekrandaki hesap reddedilse bile öteki hesabın nakdi alınmıştır.
+      const res = await outcome.catch((error: unknown) => {
+        throw other ? Object.assign(new ApiError(409, error instanceof Error ? error.message : '', 'POS_PAY_TOGETHER_SAVED'), { cause: error }) : error;
+      });
       const ticket = res.status === 'ok' ? res.ticket : optimisticNow();
       if (!ticket || (ticket.paidTotal ?? 0) + (ticket.pendingTotal ?? 0) > ticket.total) throw review(true);
       if (res.status !== 'ok' && !rt.db.persistent && !ticket.queuedClose) {
@@ -900,7 +959,7 @@ export function useTicket(
   }, [rt, releaseExternal]);
 
   const runPay = useCallback(
-    async (cmd: PayCommand, o: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; cashMethod?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
+    async (cmd: PayCommand, o: { queue: boolean; cash?: boolean; card?: boolean; cashFallback?: boolean; cashMethod?: boolean; label?: string; force?: boolean; also?: TogetherPay }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
       ensureNotPrinting();
       const ticketId = idRef.current;
       const staff = rt.staff;
@@ -990,7 +1049,7 @@ export function useTicket(
       }, async retain => {
         await rt.verifyBeforePayment(ticketId);
         verify(serverRef.current);
-        if (o.queue) return queuePay(cmd, opId, o.label, !!o.force, o.cash ? 'cash' : 'new');
+        if (o.queue) return queuePay(cmd, opId, o.label, !!o.force, o.cash ? 'cash' : 'new', o.also);
         let hold: NewOutboxEntry | undefined = prepared?.localReservation ? undefined : prepared;
         const report = async (ticket: Ticket, paymentId?: string) => {
           const p = ticket.payments.find(p => p.id === paymentId);

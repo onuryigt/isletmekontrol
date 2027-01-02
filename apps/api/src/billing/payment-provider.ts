@@ -164,6 +164,8 @@ export class FakePaymentProvider implements PaymentProvider {
   /** Sonuç sorgusunun yanıtı, ödeme kimliğine göre (testler doldurur); yoksa `UNKNOWN`. */
   readonly lookups = new Map<string, ChargeResult | 'UNKNOWN'>();
   readonly cardCheckKurus = 100;
+  /** Kaydedilen test kartının görünen adı (testler değiştirir). */
+  cardLabel = 'Test kartı •••• 4242';
   /** Kaydedilen test kartının son kullanma anı (testler değiştirir). */
   cardExpiresAt: Date | null = cardExpiryEnd(12, 2030);
 
@@ -207,7 +209,7 @@ export class FakePaymentProvider implements PaymentProvider {
   private newMethod() {
     return {
       paymentMethodRef: `fake_pm_${randomUUID()}`,
-      paymentMethodLabel: 'Test kartı •••• 4242',
+      paymentMethodLabel: this.cardLabel,
       ...(this.cardExpiresAt ? { paymentMethodExpiresAt: this.cardExpiresAt } : {}),
     };
   }

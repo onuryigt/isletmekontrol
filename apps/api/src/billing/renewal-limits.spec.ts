@@ -19,7 +19,8 @@ function fixture(overrides: Record<string, unknown> = {}) {
     branch: { count: jest.fn().mockResolvedValue(400) },
     account: { findUnique: async () => account, findUniqueOrThrow: async () => account },
     subscription: { findUnique: async () => sub, update: jest.fn() },
-    billingProfile: { findUnique: async () => null },
+    billingCard: { findMany: async () => [] },
+      billingProfile: { findUnique: async () => null },
     payment: { findFirst: jest.fn(), findMany: async () => [], create: jest.fn() },
   };
   const db = { run: (_: unknown, fn: (client: typeof tx) => unknown) => fn(tx) };
