@@ -409,7 +409,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           {home.features?.suggestions && <SuggestionBox token={token} session={session} />}
         </Stack>
       )}
-      <BottomNavigation showLabels value={tab} onChange={(_, v: number) => setTab(v)} sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, borderTop: 1, borderColor: 'divider', height: 'auto', minHeight: 56, '& .MuiBottomNavigationAction-root': { minWidth: 0, px: 0.5, py: 1 }, '& .MuiBottomNavigationAction-label': { overflowWrap: 'anywhere' } }}>
+      <BottomNavigation showLabels value={tab} onChange={(_, v: number) => setTab(v)} sx={{ position: 'fixed', zIndex: 'appBar', bottom: 0, left: 0, right: 0, borderTop: 1, borderColor: 'divider', height: 'auto', minHeight: 56, '& .MuiBottomNavigationAction-root': { minWidth: 0, px: 0.5, py: 1 }, '& .MuiBottomNavigationAction-label': { overflowWrap: 'anywhere' } }}>
         <BottomNavigationAction label={t('Kartım')} icon={<LoyaltyIcon />} />
         <BottomNavigationAction label={t('Hediye')} icon={<CardGiftcardIcon />} />
         <BottomNavigationAction label={t('Sipariş')} icon={<RestaurantMenuIcon />} />
