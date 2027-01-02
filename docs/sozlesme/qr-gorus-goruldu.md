@@ -42,6 +42,7 @@ Sunucu hazır, ekran yapılmadı. İzin `POS_MANAGE`, kapsam o şube. Hem sabit 
 
 - `feedback[].bill`: `{ "number": 41, "products": ["Köfte"], "wait": 35 }`. Görüş anında o masada açık olan ya da son 30 dakikada ödenmiş **tek** hesap. Birden çok aday varsa, misafir menüyü hesap açılmadan 30 dakikadan önce okuttuysa ya da masadan o arada hesap taşındıysa `null`. Menü hesap kapandıktan sonra okutulduysa da `null`. `wait`: mutfakta en uzun bekleyen ürün, gönderilmesinden hazır ya da servis edilmesine kadar (dakika). Görüş ya da ödeme anında (hangisi önceyse) hazır denmemiş ürün varsa ve mutfak ekranı kullanılmıyorsa `null`.
 - `lowScores`: puanlı hesaplar arasında düşük olanlar (1-2 yıldız ya da "Kötü"). Düşük puanlı hesap üçten azsa `null`. `products` ve `hours` (açılış saati, üçer saatlik) en az 5 hesapta geçen, en az 3'ü düşük olan ve düşük oranı onu içermeyen hesapların en az iki katı olanlardır; rastlantıyla bu kadar çıkma olasılığı %10'un sınanan ürün (saat) sayısına bölümünü aşan yazılmaz. `wait` ortancalardır ve fark en az 5 dakikaysa gelir. Hesapta birkaç puan varsa bir kez sayılır. Birliktelik neden değildir; ekranda bunu yazın. Garson adı bilerek verilmez.
+- `topics`: memnun kalmayanların (3 yıldız ve altı; yıldız yoksa "Kötü" ya da tavsiye etmiyor) yorumlarında en az üç kez geçen konular, `{ comments, topics: [{ key, count }] }`; yoksa `null`. `feedback[].topics` o yorumun konularıdır. Konu sözcükten bulunur (Türkçe ve İngilizce, `pos/qr/feedback-topics.ts`); puanı yüksek olanın yorumu hiç sayılmaz.
 
 ## Hatalar
 

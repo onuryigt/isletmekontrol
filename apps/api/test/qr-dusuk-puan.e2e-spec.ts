@@ -37,6 +37,17 @@ describe('düşük puanın hesabı ve nedeni', () => {
   });
   afterAll(async () => { await db?.end(); await app?.close(); });
 
+  it('memnun kalmayanların yorumlarında üç kez geçen konu sayısıyla gelir, memnun kalanınki sayılmaz', async () => {
+    await send({ stars: 5, comment: 'Hiç beklemedik' });
+    for (const comment of ['Yemek soğuk geldi', 'ÇORBA SOĞUKTU']) await send({ stars: 2, comment });
+    expect((await report()).topics).toBeNull();
+    await send({ mood: 'BAD', comment: 'soguk ve cok bekledik' });
+    const r = await report();
+    expect(r.topics).toEqual({ comments: 3, topics: [{ key: 'COLD', count: 3 }] });
+    expect(r.feedback.map((f: { topics: string[] }) => f.topics)).toEqual([['WAIT', 'COLD'], ['COLD'], ['COLD'], []]);
+    await db.query('DELETE FROM pos_qr_feedback WHERE branch_id = $1', [a.branchId]);
+  });
+
   it('görüş o an masadaki hesaba bağlanır; ödedikten az sonra verilen puan da sayılır, boş masanınki bağlanmaz', async () => {
     await send({ stars: 1 });
     expect((await last()).bill).toBeNull();

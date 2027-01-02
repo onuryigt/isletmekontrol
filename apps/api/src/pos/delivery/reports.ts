@@ -26,6 +26,7 @@ import { tableCodes } from '../qr/table-codes';
 import { shownShares } from '../qr/call-shares';
 import { seenView } from '../qr/feedback-seen';
 import { lookedNotSold } from '../qr/looked-not-sold';
+import { dissatisfied, feedbackTopics, topicsOf } from '../qr/feedback-topics';
 import { feedbackBills } from '../qr/low-scores';
 import { menuLinks } from '../qr/menu';
 import { hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from '../qr/visibility';
@@ -496,7 +497,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const feedback = listed.map(({ tableId, seenAt, seenByName, ...f }) => ({
     ...f, ...seenView({ seenAt, seenByName }), table: tableId ? tableNames.get(tableId) ?? null : null,
     complaint: complaints.has(f.id) ? { id: complaints.get(f.id)!.id, number: complaints.get(f.id)!.number } : null,
-    bill: bills.get(f.id) ?? null,
+    bill: bills.get(f.id) ?? null, topics: dissatisfied(f) ? topicsOf(f.comment) : [],
   }));
   const rated = allFeedback.filter(f => f.stars != null);
   const recommended = allFeedback.filter(f => f.recommend != null);
@@ -554,7 +555,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     },
     categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
     /** Düşük puanlı hesaplarda öne çıkanlar; üçten azsa `null`. */
-    lowScores: causes,
+    lowScores: causes, topics: feedbackTopics(allFeedback),
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
     products: productRows,
     /** "Yanına ister misiniz?" sonucu. Ürüne ya da menüye daraltılan raporda ve öneri gösterilmediyse `null`. */

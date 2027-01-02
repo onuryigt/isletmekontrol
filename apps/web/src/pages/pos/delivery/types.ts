@@ -109,10 +109,14 @@ export interface Inbox {
   missedCalls?: { id: string; phone: string; createdAt: string }[];
   requests: { guestName?: string; id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string; saleUnit?: string; componentText?: string })[] }[];
 }
+export type FeedbackTopic = 'WAIT' | 'COLD' | 'TASTE' | 'PRICE' | 'PORTION' | 'CLEAN' | 'STAFF' | 'WRONG' | 'NOISE';
 export interface QrReport {
   timezone: string;
   feedback: { id?: string; stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string; table?: string | null; complaint?: { id: string; number: number } | null; seenAt?: string | null; seenBy?: string | null;
-    /** Puanı veren masanın hesabı; belli değilse `null`. `wait`: mutfakta en uzun bekleyen ürün (dakika). */ bill?: { number: number; products: string[]; wait: number | null } | null }[];
+    /** Puanı veren masanın hesabı; belli değilse `null`. `wait`: mutfakta en uzun bekleyen ürün (dakika). */ bill?: { number: number; products: string[]; wait: number | null } | null;
+    /** Memnun kalmayanın yorumunda geçen konular. */ topics?: FeedbackTopic[] }[];
+  /** Memnun kalmayanların yorumlarında en az üç kez geçen konular; yoksa `null`. */
+  topics?: { comments: number; topics: { key: FeedbackTopic; count: number }[] } | null;
   /** Düşük puanlı hesaplarda öne çıkanlar; düşük puan azsa `null`. */
   lowScores?: { bills: number; low: number; products: { itemId: string; name: string; bills: number; low: number }[]; hours: { from: number; to: number; bills: number; low: number }[]; wait: { low: number; others: number } | null } | null;
   /** Listenin okunduğu an; görüldü işaretiyle geri gönderilir. */

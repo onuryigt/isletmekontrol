@@ -2,7 +2,7 @@ import { Autocomplete, TextField } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { t as translate } from '../../../i18n';
 import { fmtMoney } from '../../../lib/format';
-import { panelPath, panelWhen, type QrReport } from './types';
+import { panelPath, panelWhen, type FeedbackTopic, type QrReport } from './types';
 
 const MAX_ITEMS = 100;
 const TOP = 20;
@@ -73,6 +73,20 @@ export function LowScores({ data, search }: { data: NonNullable<QrReport['lowSco
     {data.hours.map(h => <p key={h.from} className="rule"><strong>{hour(h.from)}–{hour(h.to)}</strong> · {of(h)}</p>)}
     {data.wait && <p className="rule">{translate('Mutfakta en uzun bekleme: düşük puan verenlerde {a} dk, ötekilerde {b} dk.', { a: data.wait.low, b: data.wait.others })}</p>}
     {found && <small>{translate('Birlikte görülmesi nedeni kanıtlamaz; önce buralara bakın.')}</small>}
+  </section>;
+}
+
+const TOPIC_LABEL: Record<FeedbackTopic, string> = {
+  WAIT: 'Uzun bekleme', COLD: 'Soğuk yemek', TASTE: 'Yemeğin tadı', PRICE: 'Fiyatların yüksekliği', PORTION: 'Porsiyonun büyüklüğü',
+  CLEAN: 'Temizlik sorunu', STAFF: 'Garson ve hizmet', WRONG: 'Yanlış ya da eksik ürün', NOISE: 'Gürültü ve müzik',
+};
+
+/** Memnun kalmayanların yorumlarında tekrar eden konular; dokununca yalnız o yorumlar listelenir. */
+export function FeedbackTopics({ data, value, onPick }: { data: NonNullable<QrReport['topics']>; value: FeedbackTopic | null; onPick(key: FeedbackTopic | null): void }) {
+  const title = translate('Memnun kalmayanlar en çok ne yazdı');
+  return <section className="stack" aria-label={title}><h3>{title}</h3>
+    <div className="row">{data.topics.map(x => <button type="button" key={x.key} aria-pressed={value === x.key} onClick={() => onPick(value === x.key ? null : x.key)}>{translate(TOPIC_LABEL[x.key])} ({x.count})</button>)}</div>
+    <small>{translate('3 yıldız ve altı ya da olumsuz {n} yorumun sözcüklerine bakıldı. Okumak için konuya dokunun.', { n: data.comments })}</small>
   </section>;
 }
 

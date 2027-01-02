@@ -21,10 +21,10 @@ import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
 import { QrMenuTools } from './QrMenuTools';
-import { MenuFilter, ProductFilter, LookedNotSold, LowScores, OfferResults, RareTableCodes, TopProducts } from './QrReportTools';
+import { MenuFilter, ProductFilter, LookedNotSold, LowScores, OfferResults, RareTableCodes, TopProducts, FeedbackTopics } from './QrReportTools';
 import { BranchSettings, ChannelPrices, type CodeFormat, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
-import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carriers, type Panel, type Client, type QrReport } from './types';
+import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carriers, type Panel, type Client, type FeedbackTopic, type QrReport } from './types';
 import './delivery-admin.css';
 
 const sections = { siparisler: tx('Paket siparişler'), gecmis: tx('Geçmiş siparişler'), mutabakat: tx('Sipariş karşılaştırma'), adresler: tx('Adres defteri'), ayarlar: tx('Teslimat ayarları'), bolgeler: tx('Teslimat bölgeleri'), kuryeler: tx('Kurye raporu'), fiyatlar: tx('Kanal fiyatları'), menu: tx('QR ve mobil menü'), rapor: tx('QR raporları'), formlar: tx('Geri bildirim formları') };
@@ -224,6 +224,7 @@ export function Reports({ api, convert, download, search = '' }: {
 }) {
   const [period, setPeriod] = useState<{ from: string; to: string }>();
   const [show, setShow] = useState<'ALL' | 'UNSEEN' | 'NEGATIVE' | 'COMMENT'>('ALL');
+  const [topic, setTopic] = useState<FeedbackTopic | null>(null);
   const [items, setItems] = useState<string[]>([]);
   const [menu, setMenu] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -251,7 +252,8 @@ export function Reports({ api, convert, download, search = '' }: {
   const ready = !!r && !!shown && !error && !invalid && [r, shown].every(x => !period || (x.range?.from === period.from && x.range.to === period.to));
   const t = shown?.totals;
   const source = show === 'UNSEEN' ? waiting.data : r;
-  const list = (source?.feedback ?? []).filter(f => show === 'ALL' || show === 'UNSEEN' || (show === 'NEGATIVE' ? negativeEntry(f) : !!f.comment?.trim()));
+  const picked = r?.topics?.topics.some(x => x.key === topic) ? topic : null;
+  const list = (source?.feedback ?? []).filter(f => (!picked || !!f.topics?.includes(picked)) && (show === 'ALL' || show === 'UNSEEN' || (show === 'NEGATIVE' ? negativeEntry(f) : !!f.comment?.trim())));
   async function toComplaint(id: string) {
     if (!convert) return;
     setBusy(id); setNotice('');
@@ -294,10 +296,11 @@ export function Reports({ api, convert, download, search = '' }: {
       <section className="card stack"><div className="row spread"><h2>{translate('Misafir görüşleri')}</h2>
         {!!r.feedback?.length && <button type="button" onClick={() => saveBlob(new Blob([feedbackCsv(list, r.timezone)], { type: 'text/csv;charset=utf-8' }), `qr_gorusler_${range?.from ?? ''}_${range?.to ?? ''}.csv`)}>{translate('CSV indir')}</button>}</div>
         {!!r.feedback?.length && <div className="row" role="group" aria-label={translate('Görüş süzgeci')}>
-          {([['ALL', translate('Tümü')], ...(r.totals?.unseen === undefined ? [] : [['UNSEEN', translate('Görülmemiş ({n})', { n: r.totals.unseen })] as const]), ['NEGATIVE', translate('Olumsuz')], ['COMMENT', translate('Yorumlu')]] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
+          {([['ALL', translate('Tümü')], ...(r.totals?.unseen === undefined ? [] : [['UNSEEN', translate('Görülmemiş ({n})', { n: r.totals.unseen })] as const]), ['NEGATIVE', translate('Olumsuz')], ['COMMENT', translate('Yorumlu')]] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={!picked && show === k} onClick={() => { setTopic(null); setShow(k); }}>{label}</button>)}
         </div>}
         <div className="row"><small>{translate('Soru bazlı sonuçlar için')}</small> <a className="link" href={panelPath + 'formlar' + search}>{translate('Geri bildirim formları')}</a></div>
         {r.lowScores && <LowScores data={r.lowScores} search={search} />}
+        {r.topics && <FeedbackTopics data={r.topics} value={picked} onPick={k => { setShow('ALL'); setTopic(k); }} />}
         {!r.feedback?.length && <p>{translate('Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.')}</p>}
         <SeenAll rows={list} asOf={source?.asOf} seen={seen} />
         {seen.message}
