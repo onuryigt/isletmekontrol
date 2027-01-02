@@ -34,7 +34,7 @@ export function makeQueryClient() {
       // Bağlantı yokken bekletilen kayıt, bağlantı dönünce kişiden habersiz yazılmasın: hata hemen görünür.
       mutations: { networkMode: 'always' },
       queries: {
-        retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
+        retry: (count, err) => !(err instanceof ApiError && ((err.status >= 400 && err.status < 500) || err.code === 'TIMEOUT')) && count < 2,
         refetchOnWindowFocus: false,
       },
     },

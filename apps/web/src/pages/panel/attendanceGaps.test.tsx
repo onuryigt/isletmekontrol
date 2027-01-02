@@ -53,6 +53,16 @@ describe('tamamlanacak kayıtlar', () => {
     expect(api.find('POST', '/attendance')[0].body).toMatchObject({ membershipId: 'm-2', branchId: BRANCH_ID, clockInAt: local('10:00'), clockOutAt: local('18:00') });
   });
 
+  it('bağlantı kopunca sıradaki kayıtlar beklenmez, gönderilmediği yazar', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = open({ items: [gap(), noRecord] }, { 'PATCH /attendance/a1': () => { throw new TypeError('Failed to fetch'); }, 'POST /attendance': reply(201, record) });
+    await user.click(within(await part()).getByRole('button', { name: 'Dayanağı sağlam 2 kaydı birlikte tamamla' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tamamla' }));
+    expect(await screen.findByText(/Can Demir.*Bağlantı koptuğu için gönderilmedi\./)).toBeInTheDocument();
+    expect(screen.getByText(/Ayşe Yılmaz.*Sunucuya ulaşılamadı/)).toBeInTheDocument();
+    expect(api.find('POST', '/attendance')).toHaveLength(0);
+  });
+
   it('çıkarken okutulan girişte iki saati birden yazar', async () => {
     const user = userEvent.setup({ delay: null });
     const swapped = gap({ at: local('17:04'), swapped: true, till: { first: local('09:12'), last: local('16:50'), count: 9 }, suggest: { clockInAt: local('09:00'), clockOutAt: local('17:04'), sure: true, minutes: 484 } });

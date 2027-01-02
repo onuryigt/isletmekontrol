@@ -13,13 +13,16 @@ const SLOW = /^\/(ai|pos\/onboarding)\/|import|bulk|batch|generate|backfill|reca
 
 export const writeTimeout = (path: string) => (SLOW.test(path) ? SLOW_WRITE_TIMEOUT_MS : WRITE_TIMEOUT_MS);
 
+/** Okuma da biter: kilitli pencere kayıttan sonra listeyi bekliyor olabilir, takılan okuma bir daha yenilenmez. */
+export const READ_TIMEOUT_MS = 2 * 60_000;
+
 /** İstek iptal edilmez, yalnız beklenmesi biter: sunucu kaydı yazmış ya da yazıyor olabilir. */
-async function timed<T>(limit: number, init: RequestInitExtra | undefined, sent: Promise<T>): Promise<T> {
+async function timed<T>(limit: number, init: RequestInitExtra | undefined, sent: Promise<T>, read = false): Promise<T> {
   if (init?.signal) return sent;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new ApiError(0, t('Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.'), 'TIMEOUT')),
+      () => reject(new ApiError(0, read ? t('Sunucu zamanında yanıt vermedi. İnternet bağlantınızı kontrol edip yeniden deneyin.') : t('Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.'), 'TIMEOUT')),
       limit,
     );
   });
@@ -33,6 +36,7 @@ async function timed<T>(limit: number, init: RequestInitExtra | undefined, sent:
 export function withWriteTimeout(api: Api): Api {
   return {
     ...api,
+    get: (path, init) => timed(/^\/ai\//.test(path) ? SLOW_WRITE_TIMEOUT_MS : READ_TIMEOUT_MS, init, init === undefined ? api.get(path) : api.get(path, init), true),
     // Dosya yavaş bağlantıda dakikalarca gidebilir.
     upload: (path, ...rest) => timed(SLOW_WRITE_TIMEOUT_MS, rest[1], api.upload(path, ...rest)),
     post: (path, ...rest) => timed(writeTimeout(path), rest[1], api.post(path, ...rest)),

@@ -27,6 +27,6 @@ it('yanıtı gelmeyen kayıt süre dolunca biter; toplu işlem daha uzun bekleni
   await vi.advanceTimersByTimeAsync(1);
   expect(done).toEqual(['şube TIMEOUT']);
   await vi.advanceTimersByTimeAsync(SLOW_WRITE_TIMEOUT_MS);
-  expect(done).toEqual(['şube TIMEOUT', 'toplu TIMEOUT', '/pos-hub/sources/1/sync TIMEOUT',
+  expect(done).toEqual(['şube TIMEOUT', 'okuma TIMEOUT', 'toplu TIMEOUT', '/pos-hub/sources/1/sync TIMEOUT',
     '/pos-hub/sources/1/rescan TIMEOUT', '/purchasing/orders/1/send TIMEOUT', '/shift-list/send TIMEOUT']);
 });

@@ -38,6 +38,7 @@ import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDay, fmtLongDay, shiftTimes, timeOf } from '../../lib/format';
 import { shiftListPath, useQuickShifts, useStaffingGaps, useStations } from '../../lib/phase41';
 import { useAccountMutation } from '../../lib/queries';
+import { linkLost, notSentText } from '../../lib/safePost';
 import { can } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
 import { ShiftListSendDialog } from './ShiftListSendDialog';
@@ -172,7 +173,7 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
   const copy = useAccountMutation(
     async (api, days: string[]) => {
       const out: CopyResult[] = [];
-      for (const day of days) {
+      for (const [i, day] of days.entries()) {
         const t = shiftTimes(day, start, end);
         try {
           await api.post<Shift>('/shifts', {
@@ -188,6 +189,10 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
           const issues = shiftBlockConflict(err) ?? shiftWarningConflict(err);
           const message = issues?.map((i) => i.message).join(' ') ?? availabilityConflict(err) ?? (err instanceof ApiError ? err.message : 'Eklenemedi.');
           out.push({ day, ok: false, message });
+          if (linkLost(err)) {
+            out.push(...days.slice(i + 1).map((d) => ({ day: d, ok: false, message: notSentText() })));
+            break;
+          }
         }
       }
       return out;
