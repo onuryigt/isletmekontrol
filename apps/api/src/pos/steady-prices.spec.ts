@@ -26,6 +26,10 @@ describe('hep aynı fiyattan satılan açık fiyatlı ürün', () => {
     expect(steadyPrices([...rows(often, { sales: 20 }), ...rows([10, 11], { branchId: 'b2', price: 42_000, sales: 1 })], items)).toEqual([]);
   });
 
+  it('bir şubenin son günü başka fiyatsa, öteki şube sonra satmış olsa da önerilmez', () => {
+    expect(steadyPrices([...rows(often, { sales: 9 }), ...rows([10], { branchId: 'b2', sales: 9 }), ...rows([20], { branchId: 'b2', price: 45_000, sales: 1 })], items)).toEqual([]);
+  });
+
   it('"sorulmaya devam etsin" denen fiyat bir daha önerilmez, başka fiyata oturursa önerilir', () => {
     expect(steadyPrices(rows(often), [{ ...items[0], keptPrice: 40_000 }])).toEqual([]);
     expect(steadyPrices(rows(often), [{ ...items[0], keptPrice: 35_000 }])).toHaveLength(1);

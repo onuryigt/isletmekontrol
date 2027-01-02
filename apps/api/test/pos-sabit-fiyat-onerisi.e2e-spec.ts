@@ -10,13 +10,13 @@ describe('sabit fiyat önerisi', () => {
   const api = () => k.kit.api(k.A);
   const list = async () => (await api().get('/pos/menu/steady-prices').query({ businessId: k.A.businessId }).expect(200)).body.items;
   const keep = (body: object, status = 200) => api().post('/pos/menu/steady-prices/keep').send({ businessId: k.A.businessId, itemId: pasta.id, ...body }).expect(status);
-  const sold = async (price: number, daysAgo: number, times: number, o: { type?: string; treat?: boolean } = {}) => {
+  const sold = async (price: number, daysAgo: number, times: number, o: { type?: string; treat?: boolean; inBundle?: boolean } = {}) => {
     for (let i = 0; i < times; i++) {
       const { rows } = await k.db.query(
         `INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, type, total, updated_at)
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now() - make_interval(days => $6), (now() AT TIME ZONE 'Europe/Istanbul')::date - $6::int, $7::"SaleType", $8, now()) RETURNING id`,
         [k.A.accountId, k.A.businessId, k.A.branchId, source, `st${++n}`, daysAgo, o.type ?? 'SALE', price]);
-      await k.db.query(`INSERT INTO sale_items (id, account_id, sale_id, name, product_key, quantity, unit_price, total, treat) VALUES (gen_random_uuid(), $1, $2, 'x', $3, 1, $4, $4, $5)`, [k.A.accountId, rows[0].id, pasta.productKey, price, o.treat ?? false]);
+      await k.db.query(`INSERT INTO sale_items (id, account_id, sale_id, name, product_key, quantity, unit_price, total, treat, in_bundle) VALUES (gen_random_uuid(), $1, $2, 'x', $3, 1, $4, $4, $5, $6)`, [k.A.accountId, rows[0].id, pasta.productKey, price, o.treat ?? false, o.inBundle ?? false]);
     }
   };
 
@@ -28,10 +28,11 @@ describe('sabit fiyat önerisi', () => {
     await sold(99_000, 0, 1, { treat: true });
     await sold(98_000, 0, 1, { type: 'RETURN' });
     await sold(97_000, 75, 5);
+    await sold(12_000, 0, 30, { inBundle: true });
   });
   afterAll(async () => k?.close());
 
-  it('ikram, iade ve eski satış sayılmaz; öneri fiyatıyla gelir', async () => {
+  it('ikram, iade, menü payı ve eski satış sayılmaz; öneri fiyatıyla gelir', async () => {
     expect(await list()).toEqual([{ itemId: pasta.id, name: 'Günün pastası', price: 40_000, sales: 20, days: 10, others: 0 }]);
   });
 
@@ -57,6 +58,13 @@ describe('sabit fiyat önerisi', () => {
     await api().put(`/pos-admin/price-lists/${garden.id}/prices`).send({ prices: [{ target: `item:${pasta.id}`, price: 45_000 }] }).expect(200);
     expect(await list()).toEqual([]);
     await api().put(`/pos-admin/price-lists/${garden.id}/prices`).send({ prices: [{ target: `item:${pasta.id}`, price: null }] }).expect(200);
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('satış kanalında ayrı fiyatı olan ürün önerilmez', async () => {
+    await k.db.query(`INSERT INTO pos_channel_prices (id, account_id, branch_id, channel, target, price) VALUES (gen_random_uuid(), $1, $2, 'TAKEAWAY', $3, 43000)`, [k.A.accountId, k.A.branchId, `item:${pasta.id}`]);
+    expect(await list()).toEqual([]);
+    await k.db.query('DELETE FROM pos_channel_prices WHERE target = $1', [`item:${pasta.id}`]);
     expect(await list()).toHaveLength(1);
   });
 
