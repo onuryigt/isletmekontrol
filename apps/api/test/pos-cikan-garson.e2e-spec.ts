@@ -15,6 +15,7 @@ describe('çıkan garsonun açık adisyonları', () => {
     k = await pos5Setup('Çıkan Garson');
     ticket = await k.ticketWith(k.W(), [[k.items.kebap, 1]]);
     await k.db.query(`UPDATE pos_tickets SET waiter_membership_id = $2, waiter_name = 'Garson', opened_at = now() - interval '3 hours', last_order_at = now() - interval '3 hours' WHERE id = $1`, [ticket.id, k.cashier.membershipId]);
+    await k.db.query(`UPDATE pos_ticket_lines SET created_at = now() - interval '3 hours' WHERE ticket_id = $1`, [ticket.id]);
   });
   afterAll(async () => k?.close());
 
@@ -34,9 +35,21 @@ describe('çıkan garsonun açık adisyonları', () => {
   });
 
   it('çıkıştan sonra açtığı ya da sipariş aldığı adisyon varsa çalışıyor sayılır', async () => {
-    await k.db.query(`UPDATE pos_tickets SET last_order_at = now() WHERE id = $1`, [ticket.id]);
+    const line = (ago: string) => k.db.query(`UPDATE pos_ticket_lines SET created_at = now() - $2::interval WHERE ticket_id = $1`, [ticket.id, ago]);
+    await line('1 minute');
     expect(await left()).toEqual([]);
-    await k.db.query(`UPDATE pos_tickets SET last_order_at = now() - interval '3 hours' WHERE id = $1`, [ticket.id]);
+    await line('3 hours');
+    expect(await left()).toHaveLength(1);
+    await k.db.query(`UPDATE pos_tickets SET opened_at = now() WHERE id = $1`, [ticket.id]);
+    expect(await left()).toEqual([]);
+    await k.db.query(`UPDATE pos_tickets SET opened_at = now() - interval '3 hours' WHERE id = $1`, [ticket.id]);
+  });
+
+  it('masasına başkası sipariş girince uyarı kalkmaz', async () => {
+    await k.db.query(`UPDATE pos_tickets SET lock_membership_id = NULL, lock_expires_at = NULL WHERE id = $1`, [ticket.id]);
+    const t = (await k.M().get(`/pos/tickets/${ticket.id}`).expect(200)).body;
+    await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay });
+    await k.M().post(`/pos/tickets/${ticket.id}/unlock`);
     expect(await left()).toHaveLength(1);
   });
 

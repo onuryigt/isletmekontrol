@@ -4,24 +4,30 @@ import { useEffect, useState } from 'react';
 import { dropRepeat } from '../../lib/doubleTap';
 import { fmtRecordedMoney } from '../../lib/format';
 import { branchTime } from '../../lib/posD1a';
-import type { PosApi, ReceiptMatches } from './posApi';
+import type { PosApi, ReceiptMatches, RefundSearch, WasteBody } from './posApi';
 import { useLanguage, useSharedLocale } from './terminalLanguage';
 
 export type RefundPick = { ticketId: string; lines: { lineId: string; quantity: number }[] };
+
+/** Seçenek, menü bileşeni ve elle yazılan fiyat da aranır: porsiyonu farklı satır önerilmesin. */
+function searchOf(i: WasteBody['items'][number]): RefundSearch {
+  const picks = [...(i.options ?? []).map(o => o.optionId), ...(i.components ?? []).flatMap(c => [c.menuItemId, ...(c.options ?? []).map(o => o.optionId)])];
+  return { menuItemId: i.menuItemId, quantity: i.quantity, ...(picks.length ? { picks: [...new Set(picks)] } : {}), ...(i.unitPrice == null ? {} : { unitPrice: i.unitPrice }) };
+}
 
 /**
  * Fişsiz iadede seçilen ürünlerin satıldığı adisyonlar. Arama başarısız olursa iade akışını durdurmaz.
  * Alanın yüksekliği baştan ayrılır: geç gelen sonuç alttaki ürün düğmelerini kaydırıp yanlış dokunuşa yol açmaz.
  */
 export function RefundTicketMatches({ api, items, timeZone, disabled, onTicket }: {
-  api: PosApi; items: { menuItemId: string; quantity: number }[]; timeZone?: string; disabled: boolean; onTicket(pick: RefundPick): void;
+  api: PosApi; items: WasteBody['items']; timeZone?: string; disabled: boolean; onTicket(pick: RefundPick): void;
 }) {
   const { t } = useLanguage();
   const locale = useSharedLocale();
-  const key = JSON.stringify(items.map(i => ({ menuItemId: i.menuItemId, quantity: i.quantity })));
+  const key = JSON.stringify(items.map(searchOf));
   const [found, setFound] = useState<{ key: string; result: ReceiptMatches | null }>();
   useEffect(() => {
-    const wanted = JSON.parse(key) as typeof items;
+    const wanted = JSON.parse(key) as RefundSearch[];
     if (!wanted.length) return;
     let active = true;
     api.receiptMatch(wanted).then(result => { if (active) setFound({ key, result }); }, () => { if (active) setFound({ key, result: null }); });
@@ -48,7 +54,7 @@ export function RefundTicketMatches({ api, items, timeZone, disabled, onTicket }
           #{r.number} · {place(r)}
           <Box component="span" sx={{ display: 'block', typography: 'body2' }}>{when(r.closedAt)}{r.paymentNames.length > 0 && ' · ' + r.paymentNames.join(', ')}</Box>
         </Box>
-        <Box component="span" sx={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{fmtRecordedMoney(r.amount, r.currency)}</Box>
+        <Box component="span" sx={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{r.amount === undefined ? t('Kalemi siz seçin', 'Choose the item') : fmtRecordedMoney(r.amount, r.currency)}</Box>
       </Button>)}
       {!ready.rows.length && <Typography variant="body2" color="text.secondary">
         {t('Son {days} günde, bu ürünlerin hepsini içeren ve iade edilebilir bir adisyon bulunamadı. Yalnız görebildiğiniz adisyonlara bakıldı.', 'No refundable ticket with all of these products was found in the last {days} days. Only tickets you can see were checked.', { days: ready.days })}

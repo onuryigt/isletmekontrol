@@ -4,6 +4,7 @@ import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GuestDialog } from './TableDialogs';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -1055,6 +1056,13 @@ describe('satış ekranı (/satis)', () => {
     await screen.findByRole('button', { name: 'Adisyon adını değiştir: Işıl Kaya' });
     expect(screen.queryByRole('textbox', { name: /Müşteri adı/ })).toBeNull();
     expect(server.commands).toHaveLength(before);
+  });
+
+  it('tam aynı ad, onunla başlayan adlardan önce gelir', async () => {
+    const named = ['Alina', 'Aliye', 'Alican', 'Ali'].map((name, i) => ({ id: name, title: 'Adisyon #' + i, name, total: '₺0,00' }));
+    render(<GuestDialog open title="İsme aç" askName askGuests={false} guestsRequired={false} named={named} onOpenTicket={vi.fn()} onClose={vi.fn()} onSubmit={vi.fn()} />);
+    await userEvent.type(screen.getByRole('textbox', { name: /Müşteri adı/ }), 'ali');
+    expect(screen.getAllByRole('button', { name: /^Adisyon #/ }).map(b => b.textContent)).toEqual([expect.stringContaining('· Ali₺'), expect.stringContaining('Alina'), expect.stringContaining('Aliye')]);
   });
 
   it('ürün eklemeden isimli adisyonu bekletir, aynı hesaba dönüp ilk ürünü ekler', async () => {

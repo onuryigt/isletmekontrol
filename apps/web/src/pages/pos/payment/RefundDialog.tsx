@@ -28,15 +28,17 @@ export interface RefundInput extends ReasonValue {
 }
 
 const refundable = (l: TicketLine) => l.refundable ? (l.refundable.amount + l.refundable.service > 0 ? l.refundable.quantity : 0) : Math.max(0, toMilli(l.quantity) - toMilli(l.refundedQuantity ?? 0)) / QTY_SCALE;
+/** Aynı adlı iki satır karışmasın: seçenekler, porsiyon ve menü bileşenleri. */
+const choicesOf = (children: TicketLine['children'] | undefined): string => (children ?? []).map((c) => c.name + (c.children?.length ? ` (${choicesOf(c.children)})` : '')).join(', ');
 export const refundShare = (l: TicketLine, q: number, returned = 0) => {
   const net = Math.max(0, (l.treat ? 0 : (l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal ?? l.total)) - returned);
   return lineSelectionAmount({ net, quantity: refundable(l), paid: false }, q);
 };
 
-export function RefundDialog({ pick, loadPreview, ticket, reasons, hint, onSubmit, onClose }: { /** Adisyon aranan ürünlerle bulunduysa o kalemler seçili gelir. */ pick?: { lineId: string; quantity: number }[]; loadPreview?: PosApi['refundPreview']; ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput, amount: number): Promise<void>; onClose(): void }) {
+export function RefundDialog({ pick, loadPreview, ticket, reasons, hint, onSubmit, onClose }: { /** Adisyon aranan ürünlerle bulunduysa o kalemler seçili gelir; boşsa hangisi olduğunu kasiyer seçer. */ pick?: { lineId: string; quantity: number }[]; loadPreview?: PosApi['refundPreview']; ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput, amount: number): Promise<void>; onClose(): void }) {
   const ds = useDs();
   const { t } = useLanguage();
-  const [mode, setMode] = useState<'FULL' | 'PARTIAL'>(pick?.length ? 'PARTIAL' : 'FULL');
+  const [mode, setMode] = useState<'FULL' | 'PARTIAL'>(pick ? 'PARTIAL' : 'FULL');
   // Aynı üründen hâlâ iade edilebilir adet kalsa da önceki onay taşınmaz.
   const basis = JSON.stringify([ticket.id, ticket.refundedTotal ?? 0, ticket.refundableTotal]);
   const [selection, setSelection] = useState(() => ({ basis, qty: new Map<string, number>(pick?.map(x => [x.lineId, x.quantity])) }));
@@ -144,12 +146,14 @@ export function RefundDialog({ pick, loadPreview, ticket, reasons, hint, onSubmi
           {lines.map((l) => {
             const max = refundable(l);
             const q = pickedOf(l);
+            const chosen = choicesOf(l.children);
             return (
               <Stack component="li" key={l.id} direction="row" alignItems="center" spacing={1} sx={{ py: 0.75, borderBottom: `1px solid ${ds.line}` }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography sx={{ fontWeight: 600 }} noWrap>
                     {l.name}
                   </Typography>
+                  {chosen && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{chosen}</Typography>}
                   <Typography variant="body2" color="text.secondary">
                     {t('{n} adet iade edilebilir', '{n} can be refunded', { n: qtyText(max) })}
                     {q > 0 && (
@@ -159,7 +163,7 @@ export function RefundDialog({ pick, loadPreview, ticket, reasons, hint, onSubmi
                     )}
                   </Typography>
                 </Box>
-                <QtyStepper value={q} min={0} max={max} onChange={(n) => changeQuantity(l.id, n, max)} label={t('{name} iade adedi', 'Refund quantity: {name}', { name: l.name })} size={48} />
+                <QtyStepper value={q} min={0} max={max} onChange={(n) => changeQuantity(l.id, n, max)} label={t('{name} iade adedi', 'Refund quantity: {name}', { name: chosen ? `${l.name} (${chosen})` : l.name })} size={48} />
               </Stack>
             );
           })}

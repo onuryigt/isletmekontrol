@@ -47,11 +47,13 @@ Arkada numaralı, ödemesiz ve kapalı bir adisyon oluşur; sebebi "Fişsiz iade
 
 ## Asıl adisyonu bulma
 
-`GET /pos/receipts/match?items=<ürün>:<adet>,…` (personel oturumu, yalnız okur; en çok 40 satır) seçilen ürünlerin **hepsini** istenen adet kadar iade edilebilir olarak içeren ödenmiş adisyonları verir: son 30 gün, aynı şube, en yeni üç adisyon.
+`GET /pos/receipts/match?items=<ürün>:<adet>[:<kimlik>_<kimlik>…][@<birim fiyat>],…` (personel oturumu, yalnız okur; en çok 40 satır) seçilen ürünlerin **hepsini** istenen adet kadar iade edilebilir olarak içeren ödenmiş adisyonları verir: son 30 gün, aynı şube, en yeni üç adisyon.
 
 - Yalnız kişinin görebildiği adisyonlar gelir; kapanan ve geçmiş adisyon izinleri adisyon listesindekiyle aynıdır.
 - Ücretli satırlar toplanır; ikram satırı sayılmaz. Paket ve platform siparişi kasadan iade edilmediği için gelmez. Menünün içindeki ürün tek başına aranmaz; menü kendisi aranır.
+- Üçüncü parça seçilen seçenekler, porsiyon ve menü bileşenleridir (`_` ile ayrılır): yalnız hepsini içeren kalem uyar. `@` sonrası açık fiyatlı üründe elle yazılan fiyattır; tutan kalem öne alınır.
+- Uyan kalemler birbirinden farklıysa (ör. Büyük ve Küçük, hangisi olduğu yazılmamış) ya da yazılan fiyat hiçbir kaleme uymuyorsa `lines` boştur ve `amount` gelmez. Kasa tutar yerine "Kalemi siz seçin" yazar, iade penceresi seçimsiz açılır.
 - `rows[].lines` iade edilecek kalemler, `amount` o kalemler iade edilirse dönecek tutardır: indirim ve servis payı dahil, `refund-preview` ile aynı hesap.
 - `blocked`: ürünün satıldığı ama iadesi yapılmış (`REFUNDED`, `at` son iadenin zamanı) ya da süren (`PENDING`) adisyonlar, en çok üç. Kasa bunu uyarı olarak yazar; para ikinci kez verilmesin.
-- Kasa ekranı ürün seçildikçe arar; sonuç alanının yeri baştan ayrılıdır. Adisyona dokununca ayrıntısı açılır, "İade al" aranan kalemler seçili gelir. Geri dönülünce fişsiz iadede girilen ürün, tutar ve yöntem durur; iade tamamlanınca silinir. Arama okunamazsa fişsiz iade yine yapılabilir.
+- Kasa ekranı ürün seçildikçe arar; sonuç alanının yeri baştan ayrılıdır. Adisyona dokununca ayrıntısı açılır, "İade al" aranan kalemler seçili gelir. Geri dönülünce fişsiz iadede girilen ürün, tutar ve yöntem durur; iade tamamlanınca, uzaktan onaya gidince ya da adisyon yeniden açılınca silinir. Arama okunamazsa fişsiz iade yine yapılabilir.
 - Adisyon ayrıntısında `can.refundByApproval`: kişinin iade yetkisi yok, yönetici onayıyla yapabilir.

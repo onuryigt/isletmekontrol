@@ -201,12 +201,15 @@ describe('⋮ menü ve durum (D1-3, D1-15)', () => {
     const s = server({ cfg: cfgOf({ looseRefund: true }) });
     const kebap = { id: 'l2', menuItemId: 'kebap', name: 'Kebap', quantity: 1, total: 20000, displayTotal: 20000, netTotal: 20000, children: [] };
     const cay = { id: 'l1', menuItemId: ITEM_CAY, name: 'Çay', quantity: 2, total: 2000, displayTotal: 2000, netTotal: 2000, children: [] };
-    const sold = { id: 'r7', number: 7, version: 3, status: 'PAID', orderType: 'TAKEAWAY', currency: 'TRY', total: 22000, taxTotal: 0, paidTotal: 22000, refundedTotal: 0, hasSale: true, lines: [cay, kebap], payments: [], refunds: [] };
+    const sold = { id: 'r7', number: 7, version: 3, status: 'PAID', orderType: 'TAKEAWAY', currency: 'TRY', total: 22000, taxTotal: 0, paidTotal: 22000, refundedTotal: 0, refundableTotal: 22000, hasSale: true, lines: [cay, kebap], payments: [{ id: 'p7', kind: 'CASH', name: 'Nakit', amount: 22000, status: 'SUCCESS', refundedAmount: 0 }], refunds: [] };
     s.routes['GET /pos/receipts/match'] = { days: 30, blocked: [], rows: [{ id: 'r7', number: 7, tableName: null, customerLabel: null, total: 22000, amount: 1000, closedAt: '2027-01-02T09:05:00.000Z', paymentNames: ['Nakit'], currency: 'TRY', lines: [{ lineId: 'l1', quantity: 1 }] }] };
     s.routes['GET /pos/receipts'] = { page: 1, pages: 1, total: 0, summary: { paidCount: 0, total: 0, paidTotal: 0 }, rows: [] };
     s.routes['GET /pos/receipts/r7'] = { id: 'r7', number: 7, status: 'PAID', tableName: null, items: [], itemCount: 3, productTotal: 22000, total: 22000, paymentTotal: 22000, paymentNames: [], currency: 'TRY', openedAt: '2027-01-02T09:00:00.000Z', openedByName: 'Ayşe', closedAt: '2027-01-02T09:05:00.000Z', closedByName: 'Ayşe',
       ticket: sold, events: [], removedLines: [], priceChanges: [], can: { refund: false, refundByApproval: true } };
-    s.routes['POST /pos/tickets/r7/refund-preview'] = { version: 3, kind: 'PARTIAL', amount: 1000, service: 0, parts: [] };
+    s.routes['POST /pos/tickets/r7/refund-preview'] = { version: 3, kind: 'PARTIAL', amount: 1000, service: 0, lines: [{ lineId: 'l1', quantity: 1, amount: 1000, service: 0 }], payments: [{ paymentId: 'p7', kind: 'CASH', amount: 1000 }] };
+    s.routes['GET /pos/tickets/r7'] = sold;
+    s.routes['POST /pos/tickets/r7/commands'] = () => reply(403, { code: 'POS_APPROVAL_REQUIRED', action: 'REFUND', actionLabel: 'İade', amount: 1000, reasons: ['PERMISSION'], approvers: [{ membershipId: 'y', name: 'Yönetici', hasPin: false }], details: [], requestedAt: '2027-01-02T09:10:00.000Z' });
+    s.routes['POST /pos/terminal/approvals/ticket/r7'] = { id: 'onay' };
     const api = renderPos({ ...s.routes, 'GET /pos/terminal/ops': opsOf({ takePayment: true, viewClosedTickets: true, viewPastTickets: true }) });
     const open = async () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
@@ -231,7 +234,23 @@ describe('⋮ menü ve durum (D1-3, D1-15)', () => {
     const back = screen.queryByRole('button', { name: /Satışa dön|Kapat|Geri/ });
     if (back) await userEvent.click(back);
     expect((await open()).getByText('Sebep seç (1)')).toBeInTheDocument();
-  }, 20_000);
+    // Uzaktan onaya giden iade bu kasada biter: girilenler sonraki müşteriye kalmaz.
+    await userEvent.click(await screen.findByRole('button', { name: /#7/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'İade al' }));
+    const again = within(await screen.findByRole('dialog', { name: /#7/ }));
+    await userEvent.click(await again.findByText('Müşteri iade etti'));
+    await waitFor(() => expect(again.getByRole('button', { name: /İade et/ })).toBeEnabled());
+    await userEvent.click(again.getByRole('button', { name: /İade et/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Uzaktan onay iste' }));
+    await screen.findByText(/#7 için onay istendi/);
+    await userEvent.keyboard('{Escape}{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'İade al' })).toBeNull());
+    const close = screen.queryByRole('button', { name: /Satışa dön|Kapat|Geri/ });
+    if (close) await userEvent.click(close);
+    const fresh = await open();
+    await fresh.findByText('Çay');
+    expect(fresh.queryByText('Çıkar')).toBeNull();
+  }, 30_000);
 
   it.each(['allowed', 'restricted', 'noPermission'])('hediye kartı menüsü yönteme ve yetkiye bağlı (%s)', async role => {
     const s = server({ methods: [{ ...METHODS[0], kind: 'ACCOUNT', name: 'Kartım', provider: 'GIFT_CARD' }] });

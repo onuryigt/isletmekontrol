@@ -523,6 +523,8 @@ export function TerminalApp({
   const [refundFor, setRefundFor] = useState<string>();
   const [refundDraft, setRefundDraft] = useState<RefundDraft>();
   const [refundPick, setRefundPick] = useState<RefundPick>();
+  // Para geri verildi ya da onaya gitti: girilenler sonraki müşterinin fişsiz iadesine kalmasın.
+  const clearRefund = useCallback(() => { setRefundDraft(undefined); setRefundPick(undefined); }, []);
   const allowLoose = settings.looseRefund && canTakePayment(cfg.role) && opsState.ops?.can.takePayment === true;
   const [giftFor, setGiftFor] = useState<string>();
   const giftEnabled = online && canTakePayment(cfg.role) && (opsState.ops?.can as { takePayment?: boolean } | undefined)?.takePayment === true &&
@@ -706,6 +708,7 @@ export function TerminalApp({
           onFloor={tableSales ? goFloor : undefined}
           onFloorNotice={setNotice}
           onPinRestoreNotice={onPinRestoreNotice}
+          onRefundDone={clearRefund}
         />
       )}
       </ServiceNotices>
@@ -793,9 +796,11 @@ export function TerminalApp({
           ops={opsState.ops}
           can={{ refund: historyAction.kind === 'refund' && !historyAction.approval, reopen: historyAction.kind === 'reopen' }}
           onClose={() => setHistoryAction(null)}
-          onRefunded={() => { setRefundDraft(undefined); setRefundPick(undefined); void rt.refreshDrawer(); setHistoryRevision(n => n + 1); }}
+          onRequested={clearRefund}
+          onRefunded={() => { clearRefund(); void rt.refreshDrawer(); setHistoryRevision(n => n + 1); }}
           notify={setNotice}
           onReopened={(ticket) => {
+            clearRefund();
             void rt.refreshDrawer();
             setHistoryAction(null);
             setHistoryOpen(false);

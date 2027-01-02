@@ -37,6 +37,17 @@ describe('kısmi iadede servis ücreti', () => {
   });
 });
 
+it('aynı adlı iki satırda seçenek yazar; kalem belli değilse hiçbiri seçili gelmez', async () => {
+  const line = (id: string, option: string) => ({ id, name: 'Kahve', quantity: 1, total: 1000, netTotal: 1000, children: [{ id: id + 'c', name: option, children: [] }] });
+  render(<RefundDialog pick={[]} ticket={{ ...ticket, total: 2000, refundableTotal: 2000, lines: [line('a', 'Büyük'), line('b', 'Küçük')] } as unknown as Ticket} reasons={['Hata']} onSubmit={vi.fn()} onClose={() => {}} />);
+  expect(screen.getByRole('button', { name: 'Kalem seç' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('Büyük')).toBeInTheDocument();
+  expect(screen.getByText('Küçük')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /İade et/ })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: /Kahve \(Küçük\) iade adedi.*(artır|ekle)/i }));
+  expect(screen.getByRole('button', { name: /İade et/ })).toHaveTextContent('₺10,00');
+});
+
 describe('iade denemeleri', () => {
   it('bekleyen cihaz iadesinin tutarını gösterir ve tekrar göndermeyi engeller', async () => {
     const submit = vi.fn();

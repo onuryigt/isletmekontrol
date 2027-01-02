@@ -522,3 +522,30 @@ it('adisyona çift dokununca ikincisi arkadaki ekrana geçmez', async () => {
   fireEvent.click(screen.getByText('Arka'), at);
   expect(behind).not.toHaveBeenCalled();
 });
+
+it('hangi kalem olduğu belli değilse tutar yazmaz, kalemi kasiyer seçer', async () => {
+  const { amount: _, ...unsure } = ticket;
+  const { open, view } = setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [{ ...unsure, lines: [] }], blocked: [] }));
+  render(view);
+  await pick();
+  const row = await screen.findByRole('button', { name: /#9/ });
+  expect(row).toHaveTextContent('Kalemi siz seçin');
+  expect(row).not.toHaveTextContent('₺');
+  fireEvent.click(row);
+  expect(open.mock.calls[0][0]).toEqual({ ticketId: 't9', lines: [] });
+});
+it('seçenek, menü bileşeni ve elle yazılan fiyat da aranır', async () => {
+  const match = vi.fn().mockResolvedValue({ days: 30, rows: [], blocked: [] });
+  render(setupMatch(match, { scope: 'a', currency: 'TRY', amount: '', methodId: '', restock: false, rows: [
+    { menuItemId: 'p', quantity: 1, options: [{ optionId: 'buyuk' }] },
+    { menuItemId: 'p', quantity: 1, components: [{ slotId: 's', menuItemId: 'ayran', options: [{ optionId: 'soguk' }] }] },
+    { menuItemId: 'p', quantity: 1, unitPrice: 7000, options: [] },
+  ] }).view);
+  await waitFor(() => expect(match).toHaveBeenCalledWith([{ menuItemId: 'p', quantity: 1, picks: ['buyuk'] }, { menuItemId: 'p', quantity: 1, picks: ['ayran', 'soguk'] }, { menuItemId: 'p', quantity: 1, unitPrice: 7000 }]));
+});
+it('adisyon listesi ürün düğmelerinin altındadır: ikinci dokunuş listeye denk gelmez', async () => {
+  render(setupMatch(vi.fn().mockResolvedValue({ days: 30, rows: [ticket], blocked: [] })).view);
+  await pick();
+  const row = await screen.findByRole('button', { name: /#9/ });
+  expect(screen.getByRole('button', { name: 'Çay' }).compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

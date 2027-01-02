@@ -472,8 +472,6 @@ function EntryDialog({ refund = false, draft: given, onSearch, onTicket, timeZon
             {r.unitPrice != null && ' · ' + recorded(r.unitPrice, pendingCurrency)}{r.note && ' · ' + r.note}</Typography>
           <Button disabled={frozen} onClick={() => setRows(rows.filter((_, i) => i !== index))}>{t('Çıkar', 'Remove')}</Button>
         </Stack>)}
-        {refund && onTicket && !!data && online && saved && !saved.pending &&
-          <RefundTicketMatches api={api} items={rows} timeZone={timeZone} disabled={frozen} onTicket={pick => onTicket(pick, leaving())} />}
         {!!data && !saved?.pending && !saved?.undo && <>
           <RegisterTextField label={t('Ürün ara', 'Search products')} value={search} disabled={!online || frozen}
             onValue={v => { filter(v); setLimit(30); }} />
@@ -486,6 +484,8 @@ function EntryDialog({ refund = false, draft: given, onSearch, onTicket, timeZon
             {matches.length > limit && <Button onClick={() => setLimit(limit + 30)}>{t('Daha fazla', 'Show more')}</Button>}
           </Stack>
         </>}
+        {refund && onTicket && !!data && online && saved && !saved.pending &&
+          <RefundTicketMatches api={api} items={rows} timeZone={timeZone} disabled={frozen} onTicket={pick => onTicket(pick, leaving())} />}
         {refund && !!data && !saved?.pending && <>
           <Typography fontWeight={600}>{t('İade yöntemi', 'Refund method')}</Typography>
           <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>

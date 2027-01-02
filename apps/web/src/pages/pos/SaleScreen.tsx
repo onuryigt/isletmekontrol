@@ -153,6 +153,7 @@ export function SaleScreen({
   onFloor,
   onFloorNotice,
   onPinRestoreNotice,
+  onRefundDone,
   onOccupied,
   onTableTicket,
 }: {
@@ -183,6 +184,8 @@ export function SaleScreen({
   /** Masa planına dönerken kaybolmaması gereken sonuç (iade tutarı, verilecek nakit). */
   onFloorNotice?(n: Notice): void;
   onPinRestoreNotice?(message: string): void;
+  /** Bu ekrandan iade yapıldı, onaya gönderildi ya da adisyon yeniden açıldı. */
+  onRefundDone?(): void;
 }) {
   const settings = cfg?.settings ?? DEFAULT_SETTINGS;
   const role = cfg?.role ?? 'CASHIER';
@@ -1590,13 +1593,16 @@ export function SaleScreen({
       else if (res.tableId && onFloor) onFloorNotice?.(notice);
       else setNotice(notice);
     },
+    onRequested: onRefundDone,
     onRefunded: (t, result) => {
+      onRefundDone?.();
       void rt.refreshDrawer();
       if (paid?.id !== t.id) return;
       if (settings.afterPayment !== 'PIN' && (settings.afterPayment === 'TABLES' || t.tableId) && onFloor) onFloorNotice?.(result);
       newSale();
     },
     onReopened: (t) => {
+      onRefundDone?.();
       void rt.refreshDrawer();
       setPaid(null);
       setDrawer(null);

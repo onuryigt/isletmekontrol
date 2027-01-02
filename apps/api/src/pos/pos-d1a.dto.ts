@@ -7,9 +7,13 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsOptio
 
 const DAY = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 
-/** GET /pos/receipts/match: iade edilecek ürünler, `<ürün>:<adet>` virgülle. */
+/**
+ * GET /pos/receipts/match: iade edilecek ürünler, virgülle. Her biri `<ürün>:<adet>`; seçenek ve menü bileşeni
+ * seçildiyse `:<kimlik>_<kimlik>…`, fiyatı elle yazıldıysa `@<birim fiyat>` eklenir.
+ */
+const MATCH_ITEM = String.raw`[0-9a-f-]{36}:(?!0+(?:\.0+)?(?:[,:@]|$))\d{1,3}(?:\.\d{1,3})?(?::[0-9a-f-]{36}(?:_[0-9a-f-]{36}){0,39})?(?:@\d{1,9})?`;
 export class ReceiptMatchQueryDto {
-  @IsString() @Matches(/^[0-9a-f-]{36}:(?!0+(?:\.0+)?(?:,|$))\d{1,3}(?:\.\d{1,3})?(?:,[0-9a-f-]{36}:(?!0+(?:\.0+)?(?:,|$))\d{1,3}(?:\.\d{1,3})?){0,39}$/i, { message: 'Ürün ve adet okunamadı.' }) items!: string;
+  @IsString() @Matches(new RegExp(`^${MATCH_ITEM}(?:,${MATCH_ITEM}){0,39}$`, 'i'), { message: 'Ürün ve adet okunamadı.' }) items!: string;
 }
 
 /** GET /pos/receipts: kapanmış adisyonlar (tarih aralığı şubenin saat diliminde, uçlar dahil). */

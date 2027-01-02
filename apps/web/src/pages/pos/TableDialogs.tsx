@@ -82,8 +82,11 @@ export function GuestDialog({
     setCount(next);
   };
   const typed = searchKey(name);
+  const whole = (other: string) => (' ' + searchKey(other) + ' ').includes(' ' + typed + ' ');
   const same = askName && onOpenTicket && typed.length > 1 && typed !== searchKey(initial?.customerName ?? '')
-    ? (named ?? []).filter(x => (' ' + searchKey(x.name)).includes(' ' + typed)).slice(0, 3) : [];
+    ? (named ?? []).filter(x => (' ' + searchKey(x.name)).includes(' ' + typed))
+      // Tam aynı ad önce: "Ali" yazınca Alina ve Aliye onu listeden düşürmesin.
+      .sort((a, b) => Number(whole(b.name)) - Number(whole(a.name))).slice(0, 3) : [];
   const missingGuests = askGuests && guestsRequired && !guests;
   const missing = missingGuests || (askName && nameRequired && !name.trim());
   // D3-4 (Kardo K kod/A:29): kişi sayısı zorunluyken pencere dışına dokunmak ya da Esc kapatmaz;

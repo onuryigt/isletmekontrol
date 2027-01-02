@@ -91,8 +91,67 @@ describe('iade için adisyon bulma', () => {
     expect(row.amount).toBe(quote.amount);
   });
 
+  describe('seçenek, menü bileşeni ve yazılan fiyat', () => {
+    let coffee: string, big: string, small: string, cake: string;
+    const ask = async (items: string) => (await k.M().get('/pos/receipts/match').query({ items }).expect(200)).body;
+    const api = () => as(k.app, k.A.token, k.A.accountId);
+    const paid = async (adds: object[]) => {
+      let t = await k.ticketWith(k.M(), []);
+      for (const a of adds) t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', ...a } as any)).ticket;
+      return (await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id })).ticket;
+    };
+    const line = (t: any, text: string) => t.lines.find((l: any) => JSON.stringify(l).includes(text)).id;
+
+    beforeAll(async () => {
+      coffee = (await api().post('/pos/menu/items').send({ businessId: k.A.businessId, name: 'Kahve', price: 6_000, taxRateBp: 1_000 }).expect(201)).body.id;
+      const g = (await api().post('/pos/option-groups').send({ businessId: k.A.businessId, name: 'Boy', kind: 'OPTION', minSelect: 0, maxSelect: 1, options: [{ name: 'Küçük', priceDelta: 0 }, { name: 'Büyük', priceDelta: 4_000 }] }).expect(201)).body;
+      const { rows } = await k.db.query('SELECT id, name FROM pos_options WHERE group_id = $1', [g.id]);
+      big = rows.find((r: any) => r.name === 'Büyük').id; small = rows.find((r: any) => r.name === 'Küçük').id;
+      await api().put(`/pos/menu/items/${coffee}/option-groups`).send({ groupIds: [g.id] }).expect(200);
+      cake = (await api().post('/pos/menu/items').send({ businessId: k.A.businessId, name: 'Pasta', price: 0, taxRateBp: 1_000, openPrice: true }).expect(201)).body.id;
+    });
+
+    it('seçilen seçeneğin satırı ve tutarı gelir; yalnız öbür seçeneği içeren adisyon gelmez', async () => {
+      const both = await paid([{ menuItemId: coffee, options: [{ optionId: big }] }, { menuItemId: coffee, options: [{ optionId: small }] }]);
+      const onlyBig = await paid([{ menuItemId: coffee, options: [{ optionId: big }] }]);
+      expect((await ask(`${coffee}:1:${small}`)).rows).toMatchObject([{ id: both.id, amount: 6_000, lines: [{ lineId: line(both, 'Küçük'), quantity: 1 }] }]);
+      expect((await ask(`${coffee}:1:${big}`)).rows).toMatchObject([{ id: onlyBig.id, amount: 10_000 }, { id: both.id, amount: 10_000, lines: [{ lineId: line(both, 'Büyük'), quantity: 1 }] }]);
+      // İki seçim de aynı istekte: her biri kendi satırına gider.
+      expect((await ask(`${coffee}:1:${small},${coffee}:1:${big}`)).rows).toMatchObject([{ id: both.id, amount: 16_000 }]);
+      expect((await ask(`${coffee}:1,${coffee}:1:${small}`)).rows).toMatchObject([{ id: both.id, amount: 16_000 }]);
+      expect((await ask(`${coffee}:2:${small}`)).rows).toEqual([]);
+    });
+
+    it('hangi satır olduğu belli değilse tutar yazılmaz, kalemi kasiyer seçer', async () => {
+      const both = await paid([{ menuItemId: coffee, options: [{ optionId: big }] }, { menuItemId: coffee, options: [{ optionId: small }] }]);
+      const row = (await ask(`${coffee}:1`)).rows.find((r: any) => r.id === both.id);
+      expect(row).toMatchObject({ lines: [] });
+      expect(row).not.toHaveProperty('amount');
+      // Hepsi isteniyorsa belirsizlik yok.
+      expect((await ask(`${coffee}:2`)).rows.find((r: any) => r.id === both.id)).toMatchObject({ amount: 16_000 });
+    });
+
+    it('menünün seçilen bileşeni de aranır', async () => {
+      const slot = (await api().post('/pos/set-slots').send({ businessId: k.A.businessId, name: 'Ana', minSelect: 1, maxSelect: 1, items: [{ menuItemId: k.items.kebap }, { menuItemId: k.items.tatli }] }).expect(201)).body.id;
+      const menu = (await api().post('/pos/menu/items').send({ businessId: k.A.businessId, name: 'Öğle menüsü', price: 20_000, taxRateBp: 1_000, kind: 'SET' }).expect(201)).body.id;
+      await api().put(`/pos/menu/items/${menu}/set-slots`).send({ slots: [{ slotId: slot }] }).expect(200);
+      const t = await paid([{ menuItemId: menu, components: [{ slotId: slot, menuItemId: k.items.kebap }] }]);
+      expect((await ask(`${menu}:1:${k.items.kebap}`)).rows).toMatchObject([{ id: t.id, amount: t.total, lines: [{ lineId: t.lines[0].id, quantity: 1 }] }]);
+      expect((await ask(`${menu}:1:${k.items.tatli}`)).rows).toEqual([]);
+    });
+
+    it('elle yazılan fiyat tutan satır önerilir, tutmuyorsa kasiyer seçer', async () => {
+      const t = await paid([{ menuItemId: cake, unitPrice: 50_000 }, { menuItemId: cake, unitPrice: 70_000 }]);
+      expect((await ask(`${cake}:1@70000`)).rows).toMatchObject([{ id: t.id, amount: 70_000 }]);
+      expect((await ask(`${cake}:1@65000`)).rows[0]).not.toHaveProperty('amount');
+      const one = await paid([{ menuItemId: cake, unitPrice: 50_000 }]);
+      expect((await ask(`${cake}:1@65000`)).rows[0]).toMatchObject({ id: one.id, lines: [] });
+      expect((await ask(`${cake}:1@65000`)).rows[0]).not.toHaveProperty('amount');
+    });
+  });
+
   it('bozuk istek 400 döner', async () => {
-    for (const items of ['', 'x', `${k.items.kebap}:0`, `${k.items.kebap}:-1`]) await k.W().get('/pos/receipts/match').query({ items }).expect(400);
+    for (const items of ['', 'x', `${k.items.kebap}:0`, `${k.items.kebap}:-1`, `${k.items.kebap}:1:x`, `${k.items.kebap}:1@`]) await k.W().get('/pos/receipts/match').query({ items }).expect(400);
     await k.W().get('/pos/receipts/match').expect(400);
   });
 });
