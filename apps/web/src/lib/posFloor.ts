@@ -646,6 +646,8 @@ export interface FloorView {
   startAreaId?: string | null;
   areas: FloorArea[];
   dayClosed?: boolean;
+  /** Mesaiden çıkmış, açık adisyonu kalmış garsonlar (yalnız devredebilen kişiye gelir). */
+  leftWaiters?: { membershipId: string; at: string }[];
   quickTickets: FloorTicket[];
 }
 

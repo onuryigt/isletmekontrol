@@ -28,6 +28,7 @@ import { openAreas } from './revenue-centers/person-areas';
 import { upcomingByTable } from './reservations/upcoming';
 import { lockView } from './tickets.service';
 import { OWNER_FIELDS, seesTicket, ticketOwner } from './ticket-visibility';
+import { leftWaiters } from './left-waiters';
 import { tmsg } from '../i18n/msg';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -113,6 +114,7 @@ export class PosFloorTerminalService {
       // Masası arşivlenmiş ya da bölümü kapatılmış açık adisyonlar kaybolmasın: masasızlarla listelenir.
       const shown = new Set(areas.flatMap((a) => a.tables.map((t) => t.id)));
       for (const [tableId, list] of byTable) if (!shown.has(tableId)) quick.push(...list);
+      const assigns = ctx.access.coversBranch('POS_ASSIGN_WAITER', { id: ctx.branchId, businessId: ctx.businessId });
       const seen = visibleAreas(areas, (await openAreas(tx, ctx, cfg.settings.areaIds)).ids);
       return {
         swept: swept.length,
@@ -147,6 +149,8 @@ export class PosFloorTerminalService {
         })),
         /** Masasız açık adisyonlar (hızlı satışta bekletilenler). */
         quickTickets: quick,
+        /** Mesaiden çıkmış, açık adisyonu kalmış garsonlar; yalnız devredebilen kişiye. */
+        ...(assigns ? { leftWaiters: await leftWaiters(tx, ctx.accountId, tickets, new Date(now)) } : {}),
       };
     });
     const { swept, ...view } = res;

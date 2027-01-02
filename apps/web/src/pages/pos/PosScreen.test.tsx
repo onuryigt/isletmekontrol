@@ -4,6 +4,7 @@ import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GuestDialog } from './TableDialogs';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -1026,6 +1027,42 @@ describe('satış ekranı (/satis)', () => {
     await userEvent.type(edit, 'Ece{Enter}');
     await waitFor(() => expect(server.commands[0]?.body).toMatchObject({ type: 'SET_INFO', customerName: 'Ece' }));
     expect(server.commands[0].body).not.toHaveProperty('guestCount');
+  });
+
+  it('isme açarken o adla açık adisyon varsa gösterir, dokununca yeni adisyon yerine onu açar', async () => {
+    const server = posServer();
+    server.routes['GET /pos/tickets/t1'] = () => server.ticket;
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme aç' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: /Müşteri adı/ }), 'Işıl Kaya{Enter}');
+    await screen.findByRole('button', { name: 'Adisyon adını değiştir: Işıl Kaya' });
+    await openBasketTools();
+    await userEvent.click(await screen.findByRole('button', { name: 'Beklet' }));
+    await screen.findByRole('button', { name: 'Bekleyenler (1)' });
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme aç' }));
+    const input = await screen.findByRole('textbox', { name: /Müşteri adı/ });
+    await userEvent.type(input, 'i');
+    expect(screen.queryByText('Bu adla açık adisyon var')).toBeNull();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'kay');
+    expect(await screen.findByText('Bu adla açık adisyon var')).toBeInTheDocument();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'ışıl m');
+    expect(screen.queryByText('Bu adla açık adisyon var')).toBeNull();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'isil');
+    const before = server.commands.length;
+    await userEvent.click(await screen.findByRole('button', { name: /^Adisyon #12 · Işıl Kaya/ }));
+    await screen.findByRole('button', { name: 'Adisyon adını değiştir: Işıl Kaya' });
+    expect(screen.queryByRole('textbox', { name: /Müşteri adı/ })).toBeNull();
+    expect(server.commands).toHaveLength(before);
+  });
+
+  it('tam aynı ad, onunla başlayan adlardan önce gelir', async () => {
+    const named = ['Alina', 'Aliye', 'Alican', 'Ali'].map((name, i) => ({ id: name, title: 'Adisyon #' + i, name, total: '₺0,00' }));
+    render(<GuestDialog open title="İsme aç" askName askGuests={false} guestsRequired={false} named={named} onOpenTicket={vi.fn()} onClose={vi.fn()} onSubmit={vi.fn()} />);
+    await userEvent.type(screen.getByRole('textbox', { name: /Müşteri adı/ }), 'ali');
+    expect(screen.getAllByRole('button', { name: /^Adisyon #/ }).map(b => b.textContent)).toEqual([expect.stringContaining('· Ali₺'), expect.stringContaining('Alina'), expect.stringContaining('Aliye')]);
   });
 
   it('ürün eklemeden isimli adisyonu bekletir, aynı hesaba dönüp ilk ürünü ekler', async () => {

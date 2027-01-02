@@ -889,6 +889,7 @@ const sozluk: Record<string, string> = {
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "The same option group cannot be both turned off and on.",
   "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: a conditional option group cannot stay on while the group it depends on is off in this branch; turn both off or on together.",
   "Hesap menüde gösterilmiyor.": "The bill is not shown in the menu.",
+  "Ürün ve adet okunamadı.": "The products and quantities could not be read.",
   "Merkez Bankası kurları şu an okunamadı. Biraz sonra yeniden deneyin ya da kuru elle yazın.": "The central bank rates could not be read right now. Try again shortly or enter the rate by hand.",
   "Merkez Bankası kuru yalnız Türk lirasıyla çalışan işletmede kullanılır.": "Central bank rates can only be used by a business that works in Turkish lira.",
   "Tutar değişti, siparişiniz gönderilmedi. Yeni tutarı görüp yeniden gönderin.": "The total has changed, so your order was not sent. Check the new total and send again.",
