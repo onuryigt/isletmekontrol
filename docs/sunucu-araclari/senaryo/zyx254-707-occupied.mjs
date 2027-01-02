@@ -14,5 +14,9 @@ export default { name: 'zyx254', title: '#707 dolu masa', timeoutMs: 200_000, as
   await deneme('baska-kasa', 'Masa 3', async () => { await ac(3); return masa(3); });
   await deneme('tasinan', 'Masa 5', async () => { const x = await ac(4); const y = terminalApi(dev, await terminalApi(dev).login(s.staff.lead.membershipId, s.staff.lead.pin)); await y.cmd(x.id, { type: 'MOVE_TABLE', tableId: masa(5) }); return masa(5); });
   await deneme('kilitli', 'Masa 6', async () => { const r = await k.post('/pos/tickets', { clientOpId: crypto.randomUUID(), tableId: masa(6) }); const x = r.ticket ?? r; await k.post(`/pos/tickets/${x.id}/lock`, {}).catch((e) => t.log(e.message)); return masa(6); });
+  if (process.env.COK) { // dolu masaya bilerek ikinci adisyon
+    await p.getByRole('button', { name: /^Masa 3[, ]/ }).first().click(); await sleep(1500); istek.length = 0; const y = p.getByRole('button', { name: /Yeni adisyon|^Yeni$/ }).first(); t.log('bilerek: düğme ' + await y.count()); await y.click(); await sleep(2000);
+    t.log('bilerek: ' + J(istek) + ' masada ' + (await sql(`SELECT count(*)::int n FROM pos_tickets WHERE table_id='${masa(3)}' AND status='OPEN'`))[0].n); const g = p.getByRole('button', { name: /^(Masalar|Masalara dön|Geri)/ }).first(); if (await g.count()) await g.click(); await sleep(1200); }
+  await deneme('iki', 'Masa 7', async () => { await ac(7); if (process.env.COK) await ac(7); return masa(7); });
   await deneme('bos', 'Masa 8', async () => masa(8));
 } };
