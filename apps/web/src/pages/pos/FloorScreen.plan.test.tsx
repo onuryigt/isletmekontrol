@@ -163,3 +163,22 @@ it('salon planında rezervasyon bilgisi tek oturtma hedefidir, masa açma ayrı 
   expect(onTable).toHaveBeenCalledTimes(1);
   expect(onSeat).toHaveBeenCalledTimes(1);
 });
+
+it('mesaiden çıkan garsonun açık masası plan üstünde uyarı verir', async () => {
+  const at = new Date().toISOString();
+  const busy = { ...table, state: 'OPEN' as const, tickets: [{ id: 't1', number: 4, version: 1, tableId: table.id, total: 12000, itemCount: 2, waiterMembershipId: 'a', waiterName: 'Ayşe', openedAt: at, lastOrderAt: at }] } as unknown as typeof table;
+  const view = (who: string) => <FloorScreen floor={{ areas: [{ ...area, tables: [{ ...busy, tickets: [{ ...busy.tickets[0], waiterMembershipId: who }] }] }], quickTickets: [], settingsVersion: '1', serverNow: at, leftWaiters: who === 'a' ? [{ membershipId: 'a', at }] : [] }}
+    handover={{ staff: [{ membershipId: 'b', name: 'Bora', locked: false }], online: true, transfer: vi.fn().mockResolvedValue(undefined), refresh: vi.fn() }}
+    loading={false} error={null} now={Date.now} settings={DEFAULT_SETTINGS} membershipId="b" onRetry={vi.fn()} onTable={vi.fn()} onTicket={vi.fn()} onClean={vi.fn()} />;
+  const ui = render(view('a'));
+  fireEvent.click(screen.getByRole('button', { name: 'Ayşe çıkış yaptı · 1 açık adisyon' }));
+  expect(screen.getByRole('checkbox', { name: new RegExp('#4 · ' + table.name) })).toBeChecked();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Devralan' }));
+  fireEvent.click(within(screen.getByRole('listbox')).getByText('Bora'));
+  fireEvent.click(screen.getByRole('button', { name: 'Devret' }));
+  await screen.findByText('1 adisyon devredildi.');
+  // Plan yenilenip uyarı kalkınca sonuç ekranda kalır.
+  ui.rerender(view('b'));
+  expect(screen.getByText('1 adisyon devredildi.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /çıkış yaptı/, hidden: true })).toBeNull();
+});
