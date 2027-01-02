@@ -698,7 +698,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
         </Box>
       </Section>
 
-      {(d.can.reprint || (onAction && (d.can.reopen || d.can.refund))) && (
+      {(d.can.reprint || (onAction && (d.can.reopen || d.can.refund || d.can.refundByApproval))) && (
         <Section title={tr('İşlemler', 'Actions')}>
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
             {d.can.reprint && (
@@ -715,8 +715,8 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
                 {tr('Yeniden aç', 'Reopen')}
               </Button>
             )}
-            {onAction && d.can.refund && t.status === 'PAID' && (
-              <Button variant="outlined" color="inherit" onClick={() => onAction({ kind: 'refund', ticket: t })} sx={{ minHeight: 44 }}>
+            {onAction && (d.can.refund || d.can.refundByApproval) && t.status === 'PAID' && (
+              <Button variant="outlined" color="inherit" onClick={() => onAction({ kind: 'refund', ticket: t, ...(d.can.refund ? {} : { approval: true }) })} sx={{ minHeight: 44 }}>
                 {tr('İade al', 'Take a refund')}
               </Button>
             )}

@@ -68,10 +68,12 @@ export interface WasteBody {
   reason?: string;
   reasonNote: string | null;
 }
-/** `amount`: aranan adetlere o satışta ödenen, iade edilebilir tutar. */
+type MatchedTicket = { id: string; number: number; tableName: string | null; customerLabel: string | null; closedAt: string };
+/** `amount`: `lines` iade edilirse dönecek tutar. `blocked`: ürünün satıldığı ama iadesi yapılmış ya da süren adisyonlar. */
 export interface ReceiptMatches {
   days: number;
-  rows: { id: string; number: number; tableName: string | null; customerLabel: string | null; total: number; amount: number; closedAt: string; paymentNames: string[]; currency?: string }[];
+  rows: (MatchedTicket & { total: number; amount: number; paymentNames: string[]; currency?: string; lines: { lineId: string; quantity: number }[] })[];
+  blocked: (MatchedTicket & { reason: 'REFUNDED' | 'PENDING'; at: string | null })[];
 }
 export interface LooseRefundBody extends WasteBody { methodId: string; amount: number; restock: boolean }
 export interface LooseRefundReceipt { currency?: string | null; ticketId: string; number: number; refundId: string; amount: number; restock: boolean; duplicate: boolean; payments: { methodId: string; amount: number; status: string }[] }

@@ -33,13 +33,13 @@ export const refundShare = (l: TicketLine, q: number, returned = 0) => {
   return lineSelectionAmount({ net, quantity: refundable(l), paid: false }, q);
 };
 
-export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onClose }: { loadPreview?: PosApi['refundPreview']; ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput, amount: number): Promise<void>; onClose(): void }) {
+export function RefundDialog({ pick, loadPreview, ticket, reasons, hint, onSubmit, onClose }: { /** Adisyon aranan ürünlerle bulunduysa o kalemler seçili gelir. */ pick?: { lineId: string; quantity: number }[]; loadPreview?: PosApi['refundPreview']; ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput, amount: number): Promise<void>; onClose(): void }) {
   const ds = useDs();
   const { t } = useLanguage();
-  const [mode, setMode] = useState<'FULL' | 'PARTIAL'>('FULL');
+  const [mode, setMode] = useState<'FULL' | 'PARTIAL'>(pick?.length ? 'PARTIAL' : 'FULL');
   // Aynı üründen hâlâ iade edilebilir adet kalsa da önceki onay taşınmaz.
   const basis = JSON.stringify([ticket.id, ticket.refundedTotal ?? 0, ticket.refundableTotal]);
-  const [selection, setSelection] = useState(() => ({ basis, qty: new Map<string, number>() }));
+  const [selection, setSelection] = useState(() => ({ basis, qty: new Map<string, number>(pick?.map(x => [x.lineId, x.quantity])) }));
   const qty = selection.basis === basis ? selection.qty : new Map<string, number>();
   const [restock, setRestock] = useState(true);
   // Eski hesap yeni bir nesne olarak dönebilir. Aynı pencerede ikinci iade önermeyiz.

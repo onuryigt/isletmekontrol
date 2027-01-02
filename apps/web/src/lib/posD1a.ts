@@ -76,7 +76,7 @@ export interface ReceiptDetail extends ReceiptRow {
   entries?: ReceiptEntry[];
   events: ReceiptEvent[];
   priceChanges: ReceiptEvent[];
-  can: { reprint: boolean; reopen: boolean; refund?: boolean };
+  can: { reprint: boolean; reopen: boolean; refund?: boolean; refundByApproval?: boolean; };
 }
 
 /** Süzgeçler (adreste Türkçe anahtarlarla durur). */

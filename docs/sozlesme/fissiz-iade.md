@@ -50,6 +50,8 @@ Arkada numaralı, ödemesiz ve kapalı bir adisyon oluşur; sebebi "Fişsiz iade
 `GET /pos/receipts/match?items=<ürün>:<adet>,…` (personel oturumu, yalnız okur; en çok 40 satır) seçilen ürünlerin **hepsini** istenen adet kadar iade edilebilir olarak içeren ödenmiş adisyonları verir: son 30 gün, aynı şube, en yeni üç adisyon.
 
 - Yalnız kişinin görebildiği adisyonlar gelir; kapanan ve geçmiş adisyon izinleri adisyon listesindekiyle aynıdır.
-- Aynı ürünün ayrı satırları toplanır, daha önce iade edilen adet düşülür. Menünün içindeki ürün tek başına aranmaz; menü kendisi aranır.
-- `amount`: aranan adetlere o satışta ödenen tutar (indirim düşülmüş).
-- Kasa ekranı ürün seçildikçe arar. Adisyona dokununca fişsiz iade kapanır, adisyonun ayrıntısı açılır; iade oradan yapılır. Arama okunamazsa fişsiz iade yine yapılabilir.
+- Ücretli satırlar toplanır; ikram satırı sayılmaz. Paket ve platform siparişi kasadan iade edilmediği için gelmez. Menünün içindeki ürün tek başına aranmaz; menü kendisi aranır.
+- `rows[].lines` iade edilecek kalemler, `amount` o kalemler iade edilirse dönecek tutardır: indirim ve servis payı dahil, `refund-preview` ile aynı hesap.
+- `blocked`: ürünün satıldığı ama iadesi yapılmış (`REFUNDED`, `at` son iadenin zamanı) ya da süren (`PENDING`) adisyonlar, en çok üç. Kasa bunu uyarı olarak yazar; para ikinci kez verilmesin.
+- Kasa ekranı ürün seçildikçe arar; sonuç alanının yeri baştan ayrılıdır. Adisyona dokununca ayrıntısı açılır, "İade al" aranan kalemler seçili gelir. Geri dönülünce fişsiz iadede girilen ürün, tutar ve yöntem durur; iade tamamlanınca silinir. Arama okunamazsa fişsiz iade yine yapılabilir.
+- Adisyon ayrıntısında `can.refundByApproval`: kişinin iade yetkisi yok, yönetici onayıyla yapabilir.

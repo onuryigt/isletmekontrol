@@ -151,7 +151,7 @@ type SpecialPayment =
 type Special =
   | (SpecialPayment & { reviewedNote?: string; requireNote?: boolean })
   | Correction
-  | { kind: 'refund'; ticket: Ticket }
+  | { kind: 'refund'; ticket: Ticket; /** Yetkisi yok; yönetici onayıyla yapılır. */ approval?: boolean }
   | { kind: 'reopen'; ticket: Ticket };
 
 interface Wait {
@@ -1613,9 +1613,10 @@ export function usePayments(d: PaymentDeps) {
 export type ClosedAction = Extract<Special, { kind: 'refund' | 'reopen' }>;
 
 /** Son satışlar, ödeme sonucu ve önceki adisyonlar aynı gerekçe ve onay akışını kullanır. */
-export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onClose, onReopened, onRefunded, notify }:
+export function ClosedTicketAction({ action: sp, pick, api, retryDelays, ops, can, onClose, onReopened, onRefunded, notify }:
   Pick<PaymentDeps, 'api' | 'retryDelays' | 'ops' | 'onReopened' | 'onRefunded' | 'notify'> & {
     action: ClosedAction;
+    pick?: { lineId: string; quantity: number }[];
     can: Pick<ReturnType<typeof payCan>, 'refund' | 'reopen'>;
     onClose(): void;
   }) {
@@ -1705,6 +1706,7 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
       <RefundDialog
         key={tk.id}
         ticket={tk}
+        pick={pick}
         loadPreview={loadPreview}
         reasons={reasonsFor(reasonsOps, 'REFUND')}
         hint={hint(can.refund)}

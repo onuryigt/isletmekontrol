@@ -16,7 +16,8 @@ import { TERMINAL_EVENT_LABEL } from './event-labels';
 import type { StaffCtx } from './pos-auth.service';
 import { assertTicketsVisible, visibleTickets } from './ticket-visibility';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
-import { PAID_STATUSES } from './payments';
+import { PAID_STATUSES, refundInProgress } from './payments';
+import { openLines, quoteRefund, refundablePayments, type RefundTicket } from './refund-quote';
 import { prepareLanguage } from '../i18n/language';
 import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView, withSaleCurrency } from './tickets.service';
 import { labelText } from '../i18n/label-text';
@@ -120,7 +121,8 @@ export class PosReceiptsService {
 
   /**
    * İade edilecek ürünlerin hepsini, iade edilebilir adediyle içeren ödenmiş adisyonlar; en yenisi önce.
-   * `amount` o adede satışta ödenen tutardır. Yalnız kişinin görebildiği adisyonlar gelir.
+   * `amount` o kalemler iade edilirse dönecek tutardır. Yalnız kişinin görebildiği adisyonlar gelir.
+   * `blocked`: ürünün satıldığı ama iadesi yapılmış ya da süren adisyonlar; para ikinci kez verilmesin.
    */
   match(ctx: StaffCtx, items: string, now = new Date()) {
     const wanted = new Map<string, number>();
@@ -132,41 +134,44 @@ export class PosReceiptsService {
       const tickets = await tx.posTicket.findMany({
         where: {
           accountId: ctx.accountId, branchId: ctx.branchId, status: 'PAID', total: { gt: 0 }, closedAt: { gte: new Date(now.getTime() - MATCH_DAYS * 86_400_000) },
+          // Paket ve platform siparişi kasadan iade edilmez; kendi panosundan yönetilir.
+          OR: [{ channel: null }, { channel: 'QR_ORDER' }],
           AND: [visibleTickets(ctx), await visibleClosed(tx, ctx, now)],
         },
         select: { id: true }, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }],
       });
       await prepareLanguage(tx);
-      const rows = [];
+      const rows: object[] = [];
+      const blocked: object[] = [];
       let reads = 0;
       for (let i = 0; i < tickets.length && rows.length < MATCH_ROWS && reads < MATCH_READS; i += MATCH_CHUNK) {
         const ids = tickets.slice(i, i + MATCH_CHUNK).map((t) => t.id);
         const lines = await tx.posTicketLine.findMany({
-          where: { accountId: ctx.accountId, ticketId: { in: ids }, menuItemId: { in: [...wanted.keys()] }, parentLineId: null, removedAt: null },
-          select: { ticketId: true, menuItemId: true, quantity: true, refundedQuantity: true },
+          where: { accountId: ctx.accountId, ticketId: { in: ids }, menuItemId: { in: [...wanted.keys()] }, parentLineId: null, removedAt: null, treat: false },
+          select: { ticketId: true, menuItemId: true, quantity: true },
         });
-        const open = new Map<string, number>();
+        const sold = new Map<string, number>();
         for (const l of lines) {
           const key = `${l.ticketId}:${l.menuItemId}`;
-          open.set(key, round3((open.get(key) ?? 0) + Number(l.quantity) - Number(l.refundedQuantity)));
+          sold.set(key, round3((sold.get(key) ?? 0) + Number(l.quantity)));
         }
-        const fits = ids.filter((id) => [...wanted].every(([item, q]) => (open.get(`${id}:${item}`) ?? 0) >= q));
-        // Para iadesi bitmiş ya da süren adisyon ancak tam okununca anlaşılır.
+        const fits = ids.filter((id) => [...wanted].every(([item, q]) => (sold.get(`${id}:${item}`) ?? 0) >= q));
         for (let j = 0; j < fits.length && rows.length < MATCH_ROWS && reads < MATCH_READS; j += 10) {
           const part = fits.slice(j, j + 10);
           reads += part.length;
           const found = new Map((await withSaleCurrency(tx, await tx.posTicket.findMany({ where: { id: { in: part } }, include: INCLUDE }))).map((t) => [t.id, t]));
           for (const id of part) {
             const t = found.get(id);
-            const view = t && ticketView(t);
-            const amount = view && paidFor(view, wanted);
-            if (!view || !amount || rows.length >= MATCH_ROWS) continue;
-            const { number, tableName, customerLabel, total, currency, closedAt, paymentNames } = receiptRow(view);
-            rows.push({ id, number, tableName, customerLabel, total, amount, closedAt, paymentNames, ...(currency ? { currency } : {}) });
+            const result = t && rows.length < MATCH_ROWS && backFor(t, wanted);
+            if (!result) continue;
+            const { number, tableName, customerLabel, total, currency, closedAt, paymentNames } = receiptRow(ticketView(t));
+            const base = { id, number, tableName, customerLabel, closedAt };
+            if ('reason' in result) { if (blocked.length < MATCH_ROWS) blocked.push({ ...base, ...result }); }
+            else rows.push({ ...base, total, paymentNames, ...result, ...(currency ? { currency } : {}) });
           }
         }
       }
-      return { days: MATCH_DAYS, rows };
+      return { days: MATCH_DAYS, rows, blocked };
     });
   }
 
@@ -202,6 +207,8 @@ export class PosReceiptsService {
           reprint: ctx.access.coversBranch('POS_REPRINT', branch),
           reopen: t.status === 'PAID' && !t.refundedTotal && ctx.access.coversBranch('POS_REOPEN', branch),
           refund: t.status === 'PAID' && view.refundableTotal > 0 && ctx.access.coversBranch('POS_REFUND', branch),
+          /** İade yetkisi yok ama yönetici onayıyla yapılabilir. */
+          refundByApproval: t.status === 'PAID' && view.refundableTotal > 0 && !ctx.access.coversBranch('POS_REFUND', branch),
         },
       };
     }, { snapshot: true });
@@ -230,21 +237,28 @@ export function lineEntries(lines: { id: string; parentLineId: string | null; ad
 type View = ReturnType<typeof ticketView>;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** İstenen adetler bu adisyondan iade edilirse dönecek tutar; biri iade edilemiyorsa 0. */
-function paidFor(v: View, wanted: Map<string, number>): number {
-  let amount = 0;
+/**
+ * İstenen adetler bu adisyondan iade edilirse dönecek tutar ve kalemler (kasadaki iadeyle aynı hesap).
+ * İadesi yapılmış ya da süren satışta nedeni; müşteriden para alınmamışsa null.
+ */
+function backFor(t: RefundTicket & { refunds: (Parameters<typeof refundInProgress>[0] & Parameters<typeof openLines>[1][number] & { createdAt: Date })[] }, wanted: Map<string, number>) {
+  const at = t.refunds.reduce<Date | null>((a, r) => (!a || r.createdAt > a ? r.createdAt : a), null);
+  if (t.refunds.some(refundInProgress)) return { reason: 'PENDING' as const, at };
+  const refunded = at ? { reason: 'REFUNDED' as const, at } : null;
+  if (refundablePayments(t).left <= 0) return refunded;
+  const open = openLines(t, t.refunds).lines;
+  const lines: { lineId: string; quantity: number }[] = [];
   for (const [item, quantity] of wanted) {
     let left = quantity;
-    for (const l of v.lines) {
-      const back = l.menuItemId === item ? l.refundable : undefined;
-      if (!back || back.quantity <= 0 || left <= 0) continue;
-      const take = Math.min(left, back.quantity);
-      amount += Math.round((back.amount * take) / back.quantity);
+    for (const l of open) {
+      if (left <= 0 || l.line.menuItemId !== item || l.open <= 0 || l.amount <= 0) continue;
+      const take = Math.min(left, l.open);
+      lines.push({ lineId: l.line.id, quantity: take });
       left = round3(left - take);
     }
-    if (left > 0) return 0;
+    if (left > 0) return refunded;
   }
-  return Math.min(amount, v.refundableTotal);
+  return { amount: quoteRefund(t, t.refunds, lines).amount, lines };
 }
 
 /** Liste satırı: Adisyon No, Masa, Ürünler, Ürün toplamı, Tutar, Ödeme toplamı, Kapanma. */

@@ -197,22 +197,41 @@ describe('⋮ menü ve durum (D1-3, D1-15)', () => {
     expect(s.commands).toHaveLength(0);
   });
 
-  it('fişsiz iadede ürünün satıldığı adisyona dokununca adisyonun ayrıntısı açılır', async () => {
+  it('fişsiz iadede bulunan adisyon açılır, aranan kalem seçili gelir; dönünce girilenler durur', async () => {
     const s = server({ cfg: cfgOf({ looseRefund: true }) });
-    s.routes['GET /pos/receipts/match'] = { days: 30, rows: [{ id: 'r7', number: 7, tableName: null, customerLabel: null, total: 3000, amount: 1000, closedAt: '2027-01-02T09:05:00.000Z', paymentNames: ['Nakit'], currency: 'TRY' }] };
+    const kebap = { id: 'l2', menuItemId: 'kebap', name: 'Kebap', quantity: 1, total: 20000, displayTotal: 20000, netTotal: 20000, children: [] };
+    const cay = { id: 'l1', menuItemId: ITEM_CAY, name: 'Çay', quantity: 2, total: 2000, displayTotal: 2000, netTotal: 2000, children: [] };
+    const sold = { id: 'r7', number: 7, version: 3, status: 'PAID', orderType: 'TAKEAWAY', currency: 'TRY', total: 22000, taxTotal: 0, paidTotal: 22000, refundedTotal: 0, hasSale: true, lines: [cay, kebap], payments: [], refunds: [] };
+    s.routes['GET /pos/receipts/match'] = { days: 30, blocked: [], rows: [{ id: 'r7', number: 7, tableName: null, customerLabel: null, total: 22000, amount: 1000, closedAt: '2027-01-02T09:05:00.000Z', paymentNames: ['Nakit'], currency: 'TRY', lines: [{ lineId: 'l1', quantity: 1 }] }] };
     s.routes['GET /pos/receipts'] = { page: 1, pages: 1, total: 0, summary: { paidCount: 0, total: 0, paidTotal: 0 }, rows: [] };
-    const detail = vi.fn(() => new Promise<never>(() => undefined));
-    s.routes['GET /pos/receipts/r7'] = detail;
+    s.routes['GET /pos/receipts/r7'] = { id: 'r7', number: 7, status: 'PAID', tableName: null, items: [], itemCount: 3, productTotal: 22000, total: 22000, paymentTotal: 22000, paymentNames: [], currency: 'TRY', openedAt: '2027-01-02T09:00:00.000Z', openedByName: 'Ayşe', closedAt: '2027-01-02T09:05:00.000Z', closedByName: 'Ayşe',
+      ticket: sold, events: [], removedLines: [], priceChanges: [], can: { refund: false, refundByApproval: true } };
+    s.routes['POST /pos/tickets/r7/refund-preview'] = { version: 3, kind: 'PARTIAL', amount: 1000, service: 0, parts: [] };
     const api = renderPos({ ...s.routes, 'GET /pos/terminal/ops': opsOf({ takePayment: true, viewClosedTickets: true, viewPastTickets: true }) });
-    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
-    await userEvent.click(await screen.findByText('Fişsiz iade'));
-    await userEvent.click(await within(await screen.findByRole('dialog', { name: 'Fişsiz iade' })).findByText('Çay'));
+    const open = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+      await userEvent.click(await screen.findByText('Fişsiz iade'));
+      return within(await screen.findByRole('dialog', { name: 'Fişsiz iade' }));
+    };
+    await userEvent.click(await (await open()).findByText('Çay'));
     await userEvent.click(await screen.findByRole('button', { name: /^Ekle/ }));
     await userEvent.click(await screen.findByRole('button', { name: /#7/ }));
-    await waitFor(() => expect(detail).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fişsiz iade' })).toBeNull());
     expect(api.find('GET', '/pos/receipts/match')[0].query.get('items')).toBe(`${ITEM_CAY}:1`);
-  });
+    // İade yetkisi yoksa düğme kaybolmaz; yönetici onayı istenir.
+    await userEvent.click(await screen.findByRole('button', { name: 'İade al' }));
+    const refund = within(await screen.findByRole('dialog', { name: /#7/ }));
+    expect(refund.getByRole('button', { name: 'Kalem seç' })).toHaveAttribute('aria-pressed', 'true');
+    expect(refund.getByText('Yetkiniz yok: yönetici onayı gerekir.')).toBeInTheDocument();
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/r7/refund-preview').at(-1)!.body).toMatchObject({ lines: [{ lineId: 'l1', quantity: 1 }] }));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Kalem seç' })).toBeNull());
+    await userEvent.keyboard('{Escape}{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'İade al' })).toBeNull());
+    const back = screen.queryByRole('button', { name: /Satışa dön|Kapat|Geri/ });
+    if (back) await userEvent.click(back);
+    expect((await open()).getByText('Sebep seç (1)')).toBeInTheDocument();
+  }, 20_000);
 
   it.each(['allowed', 'restricted', 'noPermission'])('hediye kartı menüsü yönteme ve yetkiye bağlı (%s)', async role => {
     const s = server({ methods: [{ ...METHODS[0], kind: 'ACCOUNT', name: 'Kartım', provider: 'GIFT_CARD' }] });
