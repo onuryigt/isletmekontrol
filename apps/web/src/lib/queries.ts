@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
@@ -61,7 +61,8 @@ import type {
   MyAckDocumentDetail,
   MyAckDocuments,
 } from '../api/types';
-import { assertOnline } from './safePost';
+import { assertOnline, mayHaveSaved, neverSent } from './safePost';
+import { ApiError } from '../api/client';
 import { useSession } from './session';
 import { currentLanguage, t } from '../i18n';
 
@@ -261,6 +262,19 @@ export function useShiftCheck(input: ShiftCheckInput | null) {
 }
 
 /** Değişiklik yapan istek; başarılı olunca verilen listeler yenilenir. */
+/** Kayıttan sonra liste bu kadar beklenir: düğme eski satırla açılmasın, yavaş ya da kopan bağlantı da pencereyi kilitlemesin. */
+const REFRESH_WAIT_MS = 1_000;
+
+/** Formu içinde tutan pencere, form kaydederken kapanmasın diye haber alır. */
+export function useReportBusy(busy: boolean, report: (busy: boolean) => void) {
+  const send = useRef(report);
+  send.current = report;
+  useEffect(() => {
+    send.current(busy);
+    return () => send.current(false);
+  }, [busy]);
+}
+
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {
   const { api } = useSession();
   const qc = useQueryClient();
@@ -271,8 +285,14 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
       assertOnline();
       return fn(api, vars);
     },
-    onSuccess: async () => {
-      await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+    onSuccess: () => {
+      const refreshed = Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+      return Promise.race([refreshed, new Promise((done) => setTimeout(done, REFRESH_WAIT_MS))]);
+    },
+    onError: (err) => {
+      // Kayıt yazılmış olabilir: kişi "listeyi kontrol edin" uyarısından sonra eski listeye bakmasın.
+      const written = (mayHaveSaved(err) && !neverSent(err)) || (err instanceof ApiError && err.code === 'REQUEST_ID_REUSED');
+      if (written) for (const k of invalidate) void qc.invalidateQueries({ queryKey: [k] });
     },
   });
 }

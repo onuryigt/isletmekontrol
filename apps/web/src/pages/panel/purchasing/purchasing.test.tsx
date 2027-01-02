@@ -359,6 +359,26 @@ describe('geciken sipariş yüzünden önerilmeyen ürün', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Süt' })).toBeNull());
   });
 
+  it('bir tedarikçinin yanıtı kaybolunca ötekinin siparişi kendi isteğiyle gider', async () => {
+    const user = userEvent.setup({ delay: null });
+    const flour = { ...milk, product: { id: 'p-un', name: 'Un', code: 'STK-0001' }, supplier: { id: SUP_B, name: 'Ege Süt' }, withoutOrders: [], alternative: null };
+    const group = list(true).suppliers[0];
+    const two = list(true, { items: [milk, flour], suppliers: [group, { ...group, supplier: flour.supplier }] });
+    const { api } = renderApp(`${url}&gelmez=o-1`, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': two, 'POST /purchasing/suggestions/order': reply(503, { message: 'Yanıt yok' }) }) });
+    const press = async (name: string, n: number) => {
+      const button = await screen.findByRole('button', { name: `${name} için sipariş oluştur` });
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')).toHaveLength(n));
+    };
+    await press('Anadolu Gıda', 1);
+    await press('Ege Süt', 2);
+    await press('Anadolu Gıda', 3);
+    const ids = api.find('POST', '/purchasing/suggestions/order').map((c) => (c.body as { clientRequestId: string }).clientRequestId);
+    expect(ids[1]).not.toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
+  });
+
   it('yanıtı kaybolan sipariş yeniden denenince aynı istek olarak gider', async () => {
     const user = userEvent.setup({ delay: null });
     const { api } = renderApp(`${url}&gelmez=o-1`, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(true), 'POST /purchasing/suggestions/order': reply(503, { message: 'Yanıt yok' }) }) });

@@ -11,7 +11,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { type PurchaseOrder, type SuggestionItem, useSuggestions } from '../../../lib/purchasing';
-import { useSafePost } from '../../../lib/safePost';
+import { createSafePost, SAVE_TIMEOUT_MS, type SafePost } from '../../../lib/safePost';
 import { fmtQty, fmtUnitCost, parseQty, qtyInput } from '../../../lib/stock';
 import { Filters, QtyField, useUrlParam, WarehouseSelect } from '../stock/common';
 import { coverageState, EmptyCritical } from '../stock/criticalCoverage';
@@ -162,8 +162,14 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
   const [drafts, setDrafts] = useState<Drafts>({ scope: '', rows: {} });
   const [created, setCreated] = useState<PurchaseOrder[] | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const safe = useSafePost();
-  const create = usePurchaseMutation((api, body: object) => safe.post<{ orders: PurchaseOrder[] }>(api, '/purchasing/suggestions/order', body));
+  /** Her tedarikçi kartı (ve depo) ayrı istektir: birinin yanıtı kaybolunca öteki onun kimliğiyle gitmesin. */
+  const [requests] = useState(() => new Map<string, SafePost>());
+  const create = usePurchaseMutation((api, { card, ...body }: { card: string; warehouseId: string; lines: object[] }) => {
+    const key = `${body.warehouseId}|${card}`;
+    const safe = requests.get(key) ?? createSafePost({ timeoutMs: SAVE_TIMEOUT_MS });
+    requests.set(key, safe);
+    return safe.post<{ orders: PurchaseOrder[] }>(api, '/purchasing/suggestions/order', body);
+  });
   const data = q.data;
   const businessId = meta.warehouses.find((w) => w.id === warehouseId)?.businessId ?? '';
 
@@ -206,7 +212,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
     return data.suppliers.map((g) => ({ ...g, items: data.items.filter((i) => (i.supplier?.id ?? '') === (g.supplier?.id ?? '')) }));
   }, [data]);
 
-  const order = (items: SuggestionItem[]) => {
+  const order = (card: string, items: SuggestionItem[]) => {
     setFormError(null);
     setCreated(null);
     const lines = [];
@@ -219,7 +225,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
       lines.push({ productId: i.product.id, supplierId, quantity });
     }
     if (!lines.length) return setFormError(t('En az bir öneri seçin.'));
-    create.mutate({ warehouseId, lines }, { onSuccess: (res) => {
+    create.mutate({ card, warehouseId, lines }, { onSuccess: (res) => {
       setCreated(res.orders);
       setDrafts((current) => {
         if (current.scope !== scope) return current;
@@ -236,7 +242,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
     <Box>
       <SectionBar title={t('Sipariş önerisi')}>
         {data?.canOrder && (
-          <Button variant="contained" disabled={!selected.length || create.isPending || q.isPlaceholderData} onClick={() => order(selected)}>
+          <Button variant="contained" disabled={!selected.length || create.isPending || q.isPlaceholderData} onClick={() => order('secilen', selected)}>
             {t('Seçilenlerden sipariş oluştur')}{selected.length ? ` (${selected.length})` : ''}
           </Button>
         )}
@@ -313,7 +319,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
                     </Typography>
                   </Box>
                   {data.canOrder && (
-                    <Button variant="outlined" size="small" disabled={create.isPending || q.isPlaceholderData} onClick={() => order(g.items)} aria-label={t('{name} için sipariş oluştur', { name })}>
+                    <Button variant="outlined" size="small" disabled={create.isPending || q.isPlaceholderData} onClick={() => order(g.supplier?.id ?? '', g.items)} aria-label={t('{name} için sipariş oluştur', { name })}>
                       {t('Sipariş oluştur')}
                     </Button>
                   )}

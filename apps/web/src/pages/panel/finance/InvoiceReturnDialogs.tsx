@@ -13,13 +13,13 @@ import { kurusOf } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { estimate, RETURN_BLOCKED, type Returnable, useReturnable } from '../../../lib/invoiceReturns';
 import { type InvoiceDetail, LEDGER_INVALIDATE, parseQty, qtyInput, useInvoices } from '../../../lib/ledger';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useReportBusy } from '../../../lib/queries';
 import { useSafePost } from '../../../lib/safePost';
 import { DayField, MoneyField } from './common';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
-function ReturnForm({ data, onClose, onCreated, onReload }: { data: Returnable; onClose(): void; onCreated(id: string): void; onReload(): void }) {
+function ReturnForm({ data, onClose, onCreated, onReload, onBusy }: { data: Returnable; onClose(): void; onCreated(id: string): void; onReload(): void; onBusy(busy: boolean): void }) {
   const [all, setAll] = useState(true);
   const [documentNo, setDocumentNo] = useState('');
   const [documentDate, setDocumentDate] = useState(today);
@@ -29,6 +29,7 @@ function ReturnForm({ data, onClose, onCreated, onReload }: { data: Returnable; 
   const [error, setError] = useState<string | null>(null);
   const safe = useSafePost();
   const save = useAccountMutation((api, body: object) => safe.post<InvoiceDetail>(api, `/finance/invoices/${data.invoiceId}/returns`, body), LEDGER_INVALIDATE);
+  useReportBusy(save.isPending, onBusy);
   const open = data.lines.filter((l) => l.remainingQuantity > 0);
   const quantities = Object.fromEntries(open.map((l) => [l.lineId, parseQty(qty[l.lineId] ?? '') ?? 0]));
   const shippingK = kurusOf(shipping) ?? 0;
@@ -132,14 +133,21 @@ function ReturnForm({ data, onClose, onCreated, onReload }: { data: Returnable; 
 export function InvoiceReturnDialog({ invoiceId, documentNo, onClose, onCreated }: { invoiceId: string; documentNo: string; onClose(): void; onCreated(id: string): void }) {
   const q = useReturnable(invoiceId);
   const d = q.data;
-  const ready = d?.canReturn && !q.isFetching;
+  const [busy, setBusy] = useState(false);
+  // Açılınca güncel kalan beklenir; form açıldıktan sonra arkadaki yenileme yazılanı ve istek kimliğini silmez.
+  const [shown, setShown] = useState(false);
+  const ready = d?.canReturn && (shown || !q.isFetching);
+  if (ready && !shown) setShown(true);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="return-title">
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="return-title">
       <DialogTitle id="return-title" sx={{ overflowWrap: 'anywhere' }}>
         {t('{belge}: iade aç', { belge: documentNo })}
       </DialogTitle>
       {ready ? (
-        <ReturnForm data={d} onClose={onClose} onCreated={onCreated} onReload={() => void q.refetch()} />
+        <ReturnForm data={d} onClose={onClose} onCreated={onCreated} onReload={() => {
+          void q.refetch();
+          setShown(false);
+        }} onBusy={setBusy} />
       ) : (
         <>
           <DialogContent>
