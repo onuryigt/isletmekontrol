@@ -20,6 +20,7 @@ import { escapeLike } from '../db/tr-search';
 import { GIFT_PROVIDER } from './gift-cards/gift-card-db';
 import { currentRequestMeta } from '../db/request-context';
 import { labelText } from '../i18n/label-text';
+import { readMethodUsage, USAGE_DAYS } from './method-usage';
 
 const PERM = 'POS_MANAGE';
 
@@ -209,9 +210,22 @@ export class PosPaymentMethodsService {
           roleIds: m.roleIds,
           closingLine: m.closingLine && !m.closingLine.archivedAt ? { id: m.closingLine.id, name: m.closingLine.name, kind: m.closingLine.kind } : null,
         })),
+        /** Sunucu `GET /pos/payment-methods/usage` ucunu tanır. */
+        usage: true,
         closingLines: lines.map((l) => ({ id: l.id, name: l.name, kind: l.kind, matchesAll: l.labelMatch.length === 0 })),
       };
     });
+  }
+
+  /** Açık yöntemlerin son günlerde kasadaki kullanımı ve varsa sıra önerisi. */
+  usage(access: Access, businessId: string) {
+    this.assertBusiness(access, businessId);
+    return this.db.run(access, async (tx) => {
+      await ensureBusiness(tx, businessId);
+      const { timezone } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { timezone: true } });
+      const methods = (await activePaymentMethods(tx, access.accountId, businessId)).map((m) => ({ id: m.id, kind: m.kind, provider: m.provider, restricted: m.roleIds.length > 0, fast: m.fastPayment }));
+      return { days: USAGE_DAYS, ...await readMethodUsage(tx, { accountId: access.accountId, businessId, timezone }, methods) };
+    }, { timeoutMs: 20_000 });
   }
 
   /** Seçilen roller hesapta olmalı; tekrarlar düşer. */

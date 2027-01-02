@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { RequestDto } from '../pos/delivery/delivery.dto';
 import { ApprovalPinDto } from '../pos/pos.dto';
+import { type Topic, TOPICS } from '../pos/qr/feedback-topics';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 
@@ -213,6 +214,8 @@ export class RatingQueryDto extends BusinessQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
   /** Yalnız bu ve daha az yıldızlı kayıtlar listelenir; ortalamayı ve sayıyı değiştirmez. */
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(5) maxStars?: number;
+  /** Memnun kalmayanların yorumlarında bu konunun geçtiği kayıtlar listelenir; ortalamayı ve sayıyı değiştirmez. */
+  @IsOptional() @IsIn(TOPICS) topic?: Topic;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) pageSize?: number;
 }

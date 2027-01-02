@@ -63,6 +63,13 @@ export class PosOpsAdminController {
     return this.ops.createReason(access, dto);
   }
 
+  /** Kasada "Diğer" diye elle sık yazılan açıklamalar ve hiç seçilmeyen sebepler. */
+  @Get('reasons/suggestions')
+  @RequirePermission('POS_MANAGE')
+  reasonSuggestions(@CurrentAccess() access: Access, @Query() q: OpsQueryDto) {
+    return this.ops.reasonSuggestions(access, q.businessId);
+  }
+
   @Post('reasons/defaults/:kind')
   @RequirePermission('POS_MANAGE')
   copyDefaults(@CurrentAccess() access: Access, @Param('kind') kind: string, @Query() q: OpsQueryDto) {

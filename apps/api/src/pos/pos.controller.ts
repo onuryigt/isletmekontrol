@@ -450,6 +450,12 @@ export class PosAdminController {
     return this.methods.list(access, q.businessId);
   }
 
+  @Get('payment-methods/usage')
+  @RequirePermission('POS_MANAGE')
+  paymentMethodUsage(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
+    return this.methods.usage(access, q.businessId);
+  }
+
   @Post('payment-methods')
   @RequirePermission('POS_MANAGE')
   createPaymentMethod(@CurrentAccess() access: Access, @Body() dto: CreatePaymentMethodDto) {

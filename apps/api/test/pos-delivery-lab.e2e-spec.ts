@@ -149,4 +149,19 @@ describe('Dört yemek kanalında yerel örnek sipariş', () => {
     expect(await kitchenItems(db, ticketId)).toMatchObject([{ status: 'VOIDED', station_id: stationId }]);
     expect(await printJobs(db, ticketId)).toMatchObject([{ kind: 'VOID', printer: 'Örnek fırın' }]);
   });
+
+  it('paket iptalinin listeden seçilen sebebi, kasada elle yazılmış gibi önerilmez', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const o = (await a.post('/orders', a.order())).body;
+      if ((await row(o.id)).status === 'PENDING') await a.act(o.id, 'approve');
+      await a.act(o.id, 'cancel', { reason });
+      ids.push(o.ticketId);
+    }
+    await db.query('SET session_replication_role = replica');
+    for (const [i, id] of ids.entries()) await db.query('UPDATE pos_ticket_events SET created_at = created_at - make_interval(days => $2) WHERE ticket_id = $1', [id, i]);
+    await db.query('SET session_replication_role = DEFAULT');
+    expect((await db.query("SELECT DISTINCT payload->>'reason' AS reason, payload->>'note' AS note FROM pos_ticket_events WHERE ticket_id = ANY($1) AND type = 'CANCEL_TICKET'", [ids])).rows).toEqual([{ reason: 'Diğer', note: reason }]);
+    expect((await a.api.get('/pos/ops/reasons/suggestions').query({ businessId: a.businessId }).expect(200)).body).toEqual({ days: 90, suggestions: [], unused: [] });
+  });
 });

@@ -121,6 +121,8 @@ export interface OpsRoleLimit extends RoleLimitValues {
 }
 
 export interface OpsAdmin {
+  /** Sunucu sebep önerilerini veriyor; eski sunucuda yok. */
+  reasonSuggestions?: true;
   business: { id: string; name: string };
   policy: OpsPolicy;
   reasonKinds: { key: ReasonKindKey; label: string }[];
@@ -205,6 +207,15 @@ export function usePosOps(businessId: string | undefined) {
   const { api, accountId } = useSession();
   const path = `/pos/ops${financeQs({ businessId })}`;
   return useQuery({ queryKey: ['pos-ops', accountId, path], queryFn: () => api.get<OpsAdmin>(path), enabled: !!accountId && !!businessId });
+}
+
+export interface ReasonSuggestions { days: number; suggestions: { kind: string; text: string; uses: number; days: number }[]; unused: { id: string; kind: string; name: string }[] }
+
+/** `enabled`: sunucu öneriyi biliyor (`reasonSuggestions`). */
+export function useReasonSuggestions(businessId: string, enabled: boolean) {
+  const { api, accountId } = useSession();
+  const path = `/pos/ops/reasons/suggestions${financeQs({ businessId })}`;
+  return useQuery({ queryKey: ['pos-ops', accountId, path], queryFn: () => api.get<ReasonSuggestions>(path), enabled: enabled && !!accountId });
 }
 
 export interface OpsLogParams {
