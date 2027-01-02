@@ -241,7 +241,7 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 | `POST P/sira/:token` `{ clientRequestId, name, phone, partySize }` | istek (`queue` ile) |
 | `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel, canChange, page?, queue?, tableReady?, emailUpdates, canReview, review }` |
 | `GET P/istek/:ref/takvim.ics` | onaylanan rezervasyonun takvim dosyası; öteki durumlarda `409 RESERVATION_STATE` |
-| `GET P/istek/:ref/slots?day=&partySize=` | `{ day, times }`; değiştirilen rezervasyonun kendi masası boş sayılır |
+| `GET P/istek/:ref/slots?day=&partySize=` | `{ day, times }`; değiştirilen rezervasyonun kendi masası boş sayılır, saat kaydın süresiyle (sayfanınkinden uzunsa) aranır. Kendi saati aralığa uymasa da listededir, kalabalık artmıyorsa hep durur. Değişince uzun süre kısalmaz |
 | `POST P/istek/:ref/change` `{ day, time, partySize }` | istek. Aynı saatte daha az kişi onayı bozmaz. Öteki değişiklik kaydı `PENDING` yapar, masasını boşaltır ve personele haber verir. Aynı değerler yeniden gelirse bir şey yazılmaz. `canChange` yoksa ya da `false` ise `409 RESERVATION_STATE`; `page` boş günlerin okunduğu sayfanın anahtarıdır |
 | `POST P/istek/:ref/review` `{ stars: 1-5, comment? (en çok 500 harf) }` | istek |
 

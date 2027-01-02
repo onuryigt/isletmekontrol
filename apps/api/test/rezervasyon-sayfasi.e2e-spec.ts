@@ -292,7 +292,7 @@ describe('internetten rezervasyon', () => {
   });
 
   it('saat dolunca istek alınmaz; sayfa kapanınca eski bağlantı istek almaz ama misafir isteğini görür', async () => {
-    const day = later(6);
+    const day = later(13);
     const r = await ask({ day, phone: '0532 700 00 06' });
     for (const t of ['M1', 'M2']) await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: t, partySize: 2, day, time: '19:00', tableIds: [T[t]] }).expect(201);
     expect((await ask({ day, phone: '0532 700 00 07' }, 409)).code).toBe('RESERVATION_SLOT_TAKEN');
@@ -365,6 +365,24 @@ describe('internetten rezervasyon', () => {
       const link = decodeURIComponent(other.guestUrl.split('/').pop());
       expect((await web().post(`/public/rezervasyon/istek/${link}/cancel`).send({}).expect(200)).body).toMatchObject({ status: 'CANCELLED', canCancel: false });
       await web().get('/public/rezervasyon/istek/' + link.slice(0, -2) + 'xx').expect(403);
+    });
+
+    it('misafir kişi sayısını artırınca uzun rezervasyon kısalmaz; aralığa uymayan kendi saati listede kalır', async () => {
+      const day = later(15);
+      const r = (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: 'Uzun Masa', phone: '0532 700 00 77', partySize: 3, day, time: '18:15', durationMinutes: 180, tableIds: [T.M1] }).expect(201)).body;
+      const ref = decodeURIComponent(r.guestUrl.split('/').pop());
+      const slotsOf = async (partySize: number) => (await web().get(`/public/rezervasyon/istek/${ref}/slots`).query({ day, partySize }).expect(200)).body.times as string[];
+      const all = await slotsOf(2);
+      expect(all).toContain('18:15');
+      expect(all).toEqual([...all].sort());
+      // 21.00'de bütün masalar doluysa üç saatlik rezervasyon 18.15'te kalabalıklaşamaz; iki saatlik sığardı.
+      const late = (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: 'Geç Grup', phone: '0532 700 00 78', partySize: 6, day, time: '21:00', durationMinutes: 60, tableIds: [T.M2] }).expect(201)).body;
+      expect(await slotsOf(6)).not.toContain('18:15');
+      await api(manager, A).post(`${panel()}/${late.id}/cancel`).send({ clientRequestId: randomUUID(), version: late.version }).expect(200);
+      expect(await slotsOf(6)).toContain('18:15');
+      const changed = (await web().post(`/public/rezervasyon/istek/${ref}/change`).send({ day, time: '18:15', partySize: 6 }).expect(200)).body;
+      expect(changed).toMatchObject({ status: 'PENDING', time: '18:15', partySize: 6 });
+      expect(await row(r.id)).toMatchObject({ durationMinutes: 180 });
     });
 
     it('otuz günden eski ziyarete yorum yazılmaz; misafir silinince yorumu da silinir, puanı sayı olarak kalır', async () => {

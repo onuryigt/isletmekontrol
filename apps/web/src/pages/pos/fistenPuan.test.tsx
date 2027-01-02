@@ -1,5 +1,5 @@
 /** Kartını göstermeyi unutan müşteri puanını dijital fişinden alır: fişteki düğme, üye girişi ve sonuç; işletme ayarı. */
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -94,5 +94,18 @@ describe('fişten puan', () => {
     view.unmount();
     renderApp(withReceipt, { routes: { ...routes, 'GET /mobile-app/home': { ...home, smsLogin: true } } });
     expect(await screen.findByText('Fişinizin puanı için üye olun ya da giriş yapın.')).toBeVisible();
+  });
+
+  it('puan yazılırken geri dönen müşteri uygulama sayfasına geri çekilmez', async () => {
+    localStorage.setItem('uye-oturum:b1', 'oturum');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(bill)));
+    let answer!: () => void;
+    const view = renderApp('/siparis-takip#' + FIS, { routes: { ...routes, [CLAIM]: () => new Promise((ok) => { answer = () => ok({ points: 3000, balance: 3000 }); }) } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Puanımı al' }));
+    await waitFor(() => expect(calls(view)).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('location'));
+    expect(await screen.findByRole('button', { name: 'Puanımı al' })).toBeVisible();
+    await act(async () => { answer(); await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.getByTestId('location')).toHaveTextContent('/siparis-takip');
   });
 });

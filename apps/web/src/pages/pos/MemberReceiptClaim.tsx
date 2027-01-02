@@ -19,12 +19,14 @@ export function useClaimedReceipt() {
     const kept = (location.state as { receipt?: unknown } | null)?.receipt;
     return typeof kept === 'string' ? kept : null;
   });
-  const settled = useRef(false);
+  const settled = useRef(false), open = useRef(true);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
   return {
     receipt,
     settle() {
       settled.current = true;
-      void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+      // Yanıt gelmeden geri dönen müşteri bu sayfaya geri çekilmez.
+      if (open.current) void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
     },
     /** Üye çıktı: yanıtı alınmış fiş sonraki girişte denenmez; oturumu düşen üyenin fişi kalır. */
     signedOut() { if (settled.current) setReceipt(null); },

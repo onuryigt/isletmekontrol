@@ -62,7 +62,7 @@ function statusOf(r: { status: string }, ticket: LiveTicket | undefined): Status
 }
 const removed = (t: Row['tables'][number]['table']) => !!(t.archivedAt || t.area.archivedAt);
 /** Oturan misafirin süresi oturduğu andan sayılır. */
-const durationOf = (r: Row) => minutesBetween(r.seatedAt ?? r.startsAt, r.endsAt);
+export const durationOf = (r: Pick<Row, 'seatedAt' | 'startsAt' | 'endsAt'>) => minutesBetween(r.seatedAt ?? r.startsAt, r.endsAt);
 
 @Injectable()
 export class ReservationsService {

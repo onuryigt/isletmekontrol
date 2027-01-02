@@ -32,7 +32,7 @@ import { pageToken, pageUrl, queueUrl, readPage, readRequest, requestToken, requ
 import { slotMinutes } from './online-slots';
 import { canMail, reservationIcs, sealEmail, stateKey, type Visit } from './reservation-mail';
 import type { ChangeRequestDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, ReviewDto, QueueRequestDto } from './reservations.dto';
-import { type Desk, ReservationsService, waited } from './reservations.service';
+import { type Desk, durationOf, ReservationsService, waited } from './reservations.service';
 import { PreorderService, preorderItems } from './preorder';
 import { canReview, reviewOf } from './review';
 import { businessDayOf, dayRange, OCCUPIED_WARNING, plus, startOf } from './time';
@@ -143,9 +143,25 @@ export class OnlineReservationsService {
     });
   }
 
-  /** Günün, bu kişi sayısına masa bulunabilen saatleri. `except`: değiştirilen rezervasyonun kendi masası boş sayılır. */
-  private async times(tx: Tx, { desk: s, rules }: Shop, day: string, partySize: number, except?: string): Promise<string[]> {
+  /** Değiştirilen kaydın süresi: personelin verdiği uzun süre, sayfanın süresine kısalmaz. */
+  private minutesOf({ rules }: Shop, r: PosReservation) { return Math.max(rules.durationMinutes, durationOf(r)); }
+
+  /**
+   * Günün, bu kişi sayısına masa bulunabilen saatleri. `own`: değiştirilen rezervasyon; kendi masası boş sayılır,
+   * saat onun süresiyle aranır. Kendi saati sayfanın aralığına uymasa da listededir; kalabalık artmıyorsa hep durur.
+   */
+  private async times(tx: Tx, shop: Shop, day: string, partySize: number, own?: PosReservation): Promise<string[]> {
+    const { desk: s, rules } = shop;
     if (partySize > rules.maxParty) throw new BadRequestException({ statusCode: 400, code: 'RESERVATION_PARTY_TOO_BIG', message: tmsg('İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.', { n: rules.maxParty }) });
+    const mine = own && localClock(own.startsAt, s.timezone);
+    const kept = mine?.day === day ? { time: formatHm(mine.minute), at: own!.startsAt } : null;
+    const sure = kept && partySize <= own!.partySize ? kept.time : null;
+    const found = await this.freeTimes(tx, shop, day, partySize, own, kept);
+    return sure && !found.includes(sure) ? [...found, sure].sort() : found;
+  }
+  private async freeTimes(tx: Tx, shop: Shop, day: string, partySize: number, own: PosReservation | undefined, kept: { time: string; at: Date } | null): Promise<string[]> {
+    const { desk: s, rules } = shop;
+    const minutes = own ? this.minutesOf(shop, own) : rules.durationMinutes;
     const now = new Date();
     const today = localClock(now, s.timezone).day;
     // Geçersiz gün de (2027-02-31) burada elenir.
@@ -154,13 +170,15 @@ export class OnlineReservationsService {
     const earliest = plus(now, rules.noticeMinutes);
     const starts = slotMinutes(resolveDay(day, cal), resolveDay(addDays(day, -1), cal), rules.stepMinutes, rules.lastMinutes)
       .flatMap((m) => { const at = startOf(day, formatHm(m), s.timezone); return at && at >= earliest ? [{ time: formatHm(m), at }] : []; });
+    if (kept && kept.at >= earliest && !starts.some((x) => x.time === kept.time)) starts.push(kept);
     if (!starts.length) return [];
+    starts.sort((a, b) => a.at.getTime() - b.at.getTime());
     const tables = await tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, select: { id: true, areaId: true, seats: true, x: true, y: true } });
-    const holds = await holdsIn(tx, s, starts[0].at, plus(starts[starts.length - 1].at, rules.durationMinutes), { id: except });
+    const holds = await holdsIn(tx, s, starts[0].at, plus(starts[starts.length - 1].at, minutes), { id: own?.id });
     const occupied = new Set((await tx.posTicket.findMany({ where: { branchId: s.branchId, status: 'OPEN', tableId: { not: null } }, select: { tableId: true } })).map((x) => x.tableId!));
     const soon = plus(now, OCCUPIED_WARNING);
     return starts.filter(({ at }) => {
-      const end = plus(at, rules.durationMinutes);
+      const end = plus(at, minutes);
       const overlapping = holds.filter((h) => h.startsAt < end && h.endsAt > at);
       const held = new Set(overlapping.flatMap((h) => h.tableIds));
       let free = tables.filter((x) => !held.has(x.id) && !(at <= soon && occupied.has(x.id)));
@@ -179,7 +197,7 @@ export class OnlineReservationsService {
   slotsFor(ref: string, dto: OnlineSlotsDto) {
     return this.onRequest(ref, async (tx, shop, id) => {
       if (!(await this.own(tx, shop, id)).canChange) throw this.fixed();
-      return { day: dto.day, times: await this.times(tx, shop, dto.day, dto.partySize, id) };
+      return { day: dto.day, times: await this.times(tx, shop, dto.day, dto.partySize, await tx.posReservation.findUniqueOrThrow({ where: { id } })) };
     });
   }
   private fixed() { return conflict('RESERVATION_STATE', tmsg('Bu rezervasyon artık buradan değiştirilemez. Lütfen işletmeyi arayın.')); }
@@ -197,12 +215,13 @@ export class OnlineReservationsService {
       const sameTime = before.day === dto.day && before.time === dto.time;
       if (!before.canChange) throw this.fixed();
       if (sameTime && before.partySize === dto.partySize) return { view: before, branchId: null };
-      const { version, name } = await tx.posReservation.findUniqueOrThrow({ where: { id }, select: { version: true, name: true } });
+      const row = await tx.posReservation.findUniqueOrThrow({ where: { id } });
+      const { version, name } = row;
       const key = { clientRequestId: randomUUID(), version };
       if (sameTime && dto.partySize < before.partySize) await this.reservations.update(tx, s, id, { ...key, partySize: dto.partySize });
       else {
-        if (!(await this.times(tx, shop, dto.day, dto.partySize, id)).includes(dto.time)) throw conflict('RESERVATION_SLOT_TAKEN', tmsg('Bu saat artık uygun değil. Başka bir saat seçin.'));
-        await this.reservations.askAgain(tx, s, id, { ...key, ...dto, durationMinutes: shop.rules.durationMinutes });
+        if (!(await this.times(tx, shop, dto.day, dto.partySize, row)).includes(dto.time)) throw conflict('RESERVATION_SLOT_TAKEN', tmsg('Bu saat artık uygun değil. Başka bir saat seçin.'));
+        await this.reservations.askAgain(tx, s, id, { ...key, ...dto, durationMinutes: this.minutesOf(shop, row) });
         // Eski onayın haberi geçersiz: eski saatine dönüp yeniden onaylanan misafire de haber gider.
         await tx.posReservationMail.updateMany({ where: { reservationId: id }, data: { sentKey: null } });
       }
@@ -426,7 +445,8 @@ export class OnlineReservationsService {
       const before = await this.own(tx, shop, id);
       if (before.status === 'CANCELLED') return { view: before, branchId: null };
       if (!before.canCancel) throw conflict('RESERVATION_STATE', tmsg('Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.'));
-      const { version, name } = await tx.posReservation.findUniqueOrThrow({ where: { id }, select: { version: true, name: true } });
+      const row = await tx.posReservation.findUniqueOrThrow({ where: { id } });
+      const { version, name } = row;
       await this.reservations.close(tx, s, id, { clientRequestId: randomUUID(), version }, 'CANCELLED');
       // Kendi iptali misafire ayrıca haber verilmez.
       const after = await tx.posReservation.findUniqueOrThrow({ where: { id } });
