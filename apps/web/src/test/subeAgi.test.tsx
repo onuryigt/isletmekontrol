@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { ACCOUNT_ID, ownerAccess, signedInRoutes } from './fakeApi';
+import { ACCOUNT_ID, gate, ownerAccess, signedInRoutes } from './fakeApi';
 import { renderApp } from './render';
 
 const sube = (id: string, name: string, canEdit: boolean) => ({
@@ -63,6 +63,37 @@ describe('Şube ağı', () => {
     await user.click(screen.getByRole('button', { name: 'Yeni görev' }));
     expect(screen.getByText('Şubelere görev dağıt')).toBeInTheDocument();
     expect(screen.getByText('Dağıtmak için bölge, format ya da şube seçin.')).toBeInTheDocument();
+  });
+
+  it('belge kaydedilirken pencere kapanmaz; aynı kayıt ikinci kez gönderilemez', async () => {
+    const user = userEvent.setup();
+    const bekle = gate({ id: 'd2' });
+    const { api } = ac('belgeler', { 'POST /network/documents': bekle.route });
+    await user.click(await screen.findByRole('button', { name: 'Alsancak: Kira sözleşmesi ekle' }));
+    const form = await screen.findByRole('dialog');
+    await user.click(within(form).getByRole('button', { name: 'Kaydet' }));
+    await expect.poll(() => within(form).getByRole('button', { name: 'Vazgeç' }).hasAttribute('disabled')).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(form).toBeInTheDocument();
+    bekle.open();
+    await expect.poll(() => screen.queryByRole('dialog')).toBeNull();
+    expect(api.find('POST', '/network/documents')).toHaveLength(1);
+  });
+
+  it('görev dağıtılırken vazgeçilemez; aynı görev iki kez açılmaz', async () => {
+    const user = userEvent.setup();
+    const bekle = gate({ created: 1, skipped: [] });
+    const { api } = ac('gorev', { 'POST /network/dispatches': bekle.route, 'GET /network/dispatches': [{ id: 'g1', title: 'Vitrini yenile', targetLabel: '2 şube', createdAt: '2027-01-01T10:00:00Z', createdByName: null, dueAt: null, done: 1, visible: 2, awaitingApproval: 0, late: 0, percent: 50, branches: [] }] });
+    await user.click(await screen.findByRole('button', { name: 'Yeni görev' }));
+    await user.type(screen.getByLabelText(/^Görev/), 'Menüyü as');
+    await user.click(screen.getByLabelText(/^Şubeler/));
+    await user.click(await screen.findByRole('option', { name: /Alsancak/ }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Dağıt' }));
+    await expect.poll(() => screen.getByRole('button', { name: 'Vazgeç' }).hasAttribute('disabled')).toBe(true);
+    bekle.open();
+    expect(await screen.findByText('1 şubeye görev açıldı.')).toBeInTheDocument();
+    expect(api.find('POST', '/network/dispatches')).toHaveLength(1);
   });
 
   it('hiç görev yokken form doğrudan açıktır', async () => {
