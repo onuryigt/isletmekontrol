@@ -39,13 +39,14 @@ import { ArchiveToggle, type ArchiveView } from '../../../components/table/Archi
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import type { PosPaymentMethodRow, PosPaymentMethodsResponse } from '../../../lib/pos';
-import { POS_METHODS_INVALIDATE, usePosPaymentMethods } from '../../../lib/posPanel';
+import { POS_METHODS_INVALIDATE, usePosPaymentMethods, usePosPaymentMethodUsage } from '../../../lib/posPanel';
 import { MEAL_PROVIDERS, type MethodPos5, PAY_KINDS, payKindText, type PosPayKind, providerText, shortcutOwner, SPECIAL_KIND_HINT, TERMINAL_KEYS, TERMINAL_TEXT } from '../../../lib/posPayments';
 import { usePosOps } from '../../../lib/posOps';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { draggingSx, useSortable } from './Sortable';
 import { CurrencyRates } from './CurrencyRates';
+import { MethodSwapHint, MethodUseNote } from './PaymentMethodUsage';
 import { PAYMENT_SHORTCUTS } from '../../../lib/posD1a';
 import { t as translate } from '../../../i18n';
 
@@ -115,6 +116,7 @@ export function PosPaymentMethodsPage() {
   const [params] = useSearchParams();
   const { units, businessId, setBusinessId } = usePosBusiness(params.get('isletme') ?? '');
   const methods = usePosPaymentMethods(businessId);
+  const usage = usePosPaymentMethodUsage(businessId, !!methods.data?.usage).data;
   const [view, setView] = useState<ArchiveView>('active');
   const [byName, setByName] = useState(false);
   const install = useAccountMutation((api, body: object) => api.post('/pos/payment-methods', { businessId, ...body }), POS_METHODS_INVALIDATE);
@@ -195,6 +197,7 @@ export function PosPaymentMethodsPage() {
             </Typography>
           )}
           {sortable && sort.live}
+          {usage && view === 'active' && <MethodSwapHint key={businessId} usage={usage} methods={active} busy={reorder.isPending} onSwap={(ids) => reorder.mutate(ids)} />}
           {methods.data && methods.data.closingLines.length === 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
               {translate('Gider ve kasa ayarlarında kasa kapanış kalemi yok. Kalem tanımlayınca ödeme yöntemlerini kasa kapanışına bağlayabilirsiniz.')}{' '}
@@ -216,6 +219,7 @@ export function PosPaymentMethodsPage() {
                   <Typography variant="body2" color="text.secondary">
                     {kindCell(m)}
                   </Typography>
+                  <MethodUseNote usage={usage} id={m.id} />
                   <Typography variant="body2" sx={{ mt: 0.5 }} component="div">
                     {translate('Kasadaki karşılık:')}{' '}{counterpart(m)}
                   </Typography>
@@ -244,7 +248,7 @@ export function PosPaymentMethodsPage() {
                     {rows.map((m) => (
                       <TableRow key={m.id} {...(sortable ? sort.rowProps(m) : {})} sx={draggingSx}>
                         {sortable && <TableCell sx={{ width: 48, pr: 0 }}>{sort.handle(m)}</TableCell>}
-                        <TableCell sx={{ fontWeight: 600 }}>{m.name}</TableCell>
+                        <TableCell sx={{ fontWeight: 600 }}>{m.name}<MethodUseNote usage={usage} id={m.id} /></TableCell>
                         <TableCell>{kindCell(m)}</TableCell>
                         <TableCell>{counterpart(m)}</TableCell>
                         <TableCell>

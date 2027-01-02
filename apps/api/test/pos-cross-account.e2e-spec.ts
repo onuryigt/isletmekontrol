@@ -206,6 +206,7 @@ describe('POS hesap sınırı: başka hesabın kimlikleriyle istekler', () => {
       ['PUT ops/limits (A rolü)', () => B_().put('/pos/ops/limits').send({ ...biz, limits: [{ roleId: a.roleId, maxDiscountPercent: 90 }] })],
       ['POST ops/reasons', () => B_().post('/pos/ops/reasons').send({ ...biz, kind: 'VOID', name: 'Sızma' })],
       ['GET ops/reasons/suggestions', () => B_().get('/pos/ops/reasons/suggestions').query(biz)],
+      ['GET payment-methods/usage', () => B_().get('/pos/payment-methods/usage').query(biz)],
       ['POST ops/reasons/defaults/:kind', () => B_().post('/pos/ops/reasons/defaults/VOID').query(biz).send({})],
       ['PATCH ops/reasons/:id', () => B_().patch(`/pos/ops/reasons/${a.reason}`).send({ name: 'Sızma' })],
       ['POST ops/discounts', () => B_().post('/pos/ops/discounts').send({ ...biz, name: 'Sızma', type: 'PERCENT', value: 1 })],
