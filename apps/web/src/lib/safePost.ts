@@ -88,7 +88,7 @@ export function createSafePost({ keepAfterSuccess = false, onHold, timeoutMs }: 
         sent.held = true;
         sent.uncertain = true;
         const base = err instanceof ApiError ? err : new ApiError(0, t('Sunucudan yanıt alınamadı.'));
-        throw new ApiError(base.status, `${base.message} ${t('Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.')}`, base.code, base.details);
+        throw new ApiError(base.status, `${(base.details as { base?: string } | undefined)?.base ?? base.message} ${t('Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.')}`, base.code, base.details);
       }
       const known = err as ApiError;
       if (!sent.held || known.code === 'REQUEST_ID_REUSED') onHold?.(null);

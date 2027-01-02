@@ -3162,6 +3162,8 @@ const dict: Dictionary = {
   "Vardiyanız {aralik}": "Pana/Pani zmiana {aralik}",
   "Yeniden giriş yap": "Zarejestruj wejście ponownie",
   "Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.": "Serwer nie odpowiedział na czas. Operacja mogła zostać wykonana; sprawdź listę, zanim spróbujesz ponownie.",
+  "İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.": "Operacja mogła zostać wykonana; sprawdź listę, zanim spróbujesz ponownie.",
+  "Sunucu zamanında yanıt vermedi.": "Serwer nie odpowiedział na czas.",
   "Sunucu zamanında yanıt vermedi. İnternet bağlantınızı kontrol edip yeniden deneyin.": "Serwer nie odpowiedział na czas. Sprawdź połączenie z internetem i spróbuj ponownie.",
 };
 export default dict;
