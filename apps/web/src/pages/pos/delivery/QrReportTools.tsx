@@ -1,6 +1,6 @@
 import { Autocomplete, TextField } from '@mui/material';
 import { Link } from 'react-router-dom';
-import { t as translate } from '../../../i18n';
+import { t as translate, tx } from '../../../i18n';
 import { fmtMoney } from '../../../lib/format';
 import { panelPath, panelWhen, type FeedbackTopic, type QrReport } from './types';
 
@@ -77,8 +77,8 @@ export function LowScores({ data, search }: { data: NonNullable<QrReport['lowSco
 }
 
 const TOPIC_LABEL: Record<FeedbackTopic, string> = {
-  WAIT: 'Uzun bekleme', COLD: 'Soğuk yemek', TASTE: 'Yemeğin tadı', PRICE: 'Fiyatların yüksekliği', PORTION: 'Porsiyonun büyüklüğü',
-  CLEAN: 'Temizlik sorunu', STAFF: 'Garson ve hizmet', WRONG: 'Yanlış ya da eksik ürün', NOISE: 'Gürültü ve müzik',
+  WAIT: tx('Uzun bekleme'), COLD: tx('Soğuk yemek'), TASTE: tx('Yemeğin tadı'), PRICE: tx('Fiyatların yüksekliği'), PORTION: tx('Porsiyonun büyüklüğü'),
+  CLEAN: tx('Temizlik sorunu'), STAFF: tx('Garson ve hizmet'), WRONG: tx('Yanlış ya da eksik ürün'), NOISE: tx('Gürültü ve müzik'),
 };
 
 /** Memnun kalmayanların yorumlarında tekrar eden konular; dokununca yalnız o yorumlar listelenir. */
