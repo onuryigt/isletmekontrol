@@ -43,6 +43,7 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { hasBranches } from '../../../lib/businessModel';
 import { fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { useAccess } from '../../../lib/session';
 import { convertQty, fmtQty, fmtUnitCost, type LevelRow, type LevelStatus, parseQty, productPath, showQty, STOCK_INVALIDATE, STOCK_PATHS, stockQs, type UnitRef, useLevels, useStockMeta, useUnits } from '../../../lib/stock';
 import { BranchMatrixView } from './BranchMatrixView';
@@ -69,7 +70,8 @@ function AdjustDialog({ row, warehouses, initialWarehouse, onClose }: { row: Lev
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const save = useAccountMutation((api, body: Record<string, unknown>) => api.post('/stock/adjustments', body), STOCK_INVALIDATE);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: Record<string, unknown>) => safe.post(api, '/stock/adjustments', body), STOCK_INVALIDATE);
   const known: UnitRef[] = units.data ? units.data.items.filter((u) => !u.archived) : [row.unit, ...(row.displayUnit ? [row.displayUnit] : [])];
   const options = unitsOfFamily(known, row.unit.family, row.displayUnit?.id ?? row.unit.id);
   const unit = options.find((u) => u.id === unitId) ?? row.unit;

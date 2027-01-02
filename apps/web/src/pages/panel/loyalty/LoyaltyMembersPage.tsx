@@ -113,7 +113,7 @@ function AdjustDialog({ member, branches, initialBranchId, onClose }: { member: 
     adjust.mutate({ points: points ? Math.round(Number(t) * 100) : Number(t), note: note.trim(), ...(target ? { branchId: target } : {}) }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="adjust-title">
+    <Dialog open onClose={adjust.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="adjust-title">
       <DialogTitle id="adjust-title">{translate('Bakiyeyi düzelt')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -135,7 +135,7 @@ function AdjustDialog({ member, branches, initialBranchId, onClose }: { member: 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={adjust.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={adjust.isPending}>
           {translate('Düzeltmeyi kaydet')}
         </Button>

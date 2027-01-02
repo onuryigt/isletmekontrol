@@ -34,6 +34,7 @@ import { StatusBadge, type Status } from '../../components/ui';
 import { fmtDate, fmtDay, timeOf } from '../../lib/format';
 import { confirmRequired, minutesLabel, useCorrections, useMyOperationalRequests, useMyOvertime } from '../../lib/phase41';
 import { useAccountMutation } from '../../lib/queries';
+import { useSafePost } from '../../lib/safePost';
 import { t, tx } from '../../i18n';
 
 const KEYS = ['attendance-me', 'attendance', 'breaks', 'overtime', 'operational-requests', 'attendance-corrections'];
@@ -176,7 +177,8 @@ function OperationalDialog({ kind, branches, preferred, onClose }: { kind: Opera
   const [chosen, setBranchId] = useState(() => branches.find(b => b.id === preferred)?.id ?? '');
   const branchId = branches.length === 1 ? branches[0].id : branches.find(b => b.id === chosen)?.id ?? '';
   const missingBranch = def.needs === 'none' && !branchId;
-  const m = useAccountMutation((api) => api.post<OperationalRequest>('/operational-requests', { kind, minutes: minutes ? Number(minutes) : undefined, note: note.trim() || undefined, branchId: def.needs === 'none' && branchId ? branchId : undefined }), KEYS);
+  const safe = useSafePost();
+  const m = useAccountMutation((api) => safe.post<OperationalRequest>(api, '/operational-requests', { kind, minutes: minutes ? Number(minutes) : undefined, note: note.trim() || undefined, branchId: def.needs === 'none' && branchId ? branchId : undefined }), KEYS);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!missingBranch && !m.isPending) m.mutate(undefined, { onSuccess: onClose });

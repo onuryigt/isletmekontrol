@@ -60,6 +60,8 @@ export class BulkAdjustDto {
   @ValidateNested({ each: true })
   @Type(() => BulkAdjustLineDto)
   lines!: BulkAdjustLineDto[];
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class CriticalTransferQueryDto {

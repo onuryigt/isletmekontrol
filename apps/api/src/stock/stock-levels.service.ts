@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { requestKey } from '../db/request-repeat';
+import { adjustedBefore } from './adjust-repeat';
 import { CsvColumn } from '../reports/csv';
 import { localStamp } from '../reports/local-stamp';
 import {
@@ -371,12 +373,16 @@ export class StockLevelsService {
   adjust(access: Access, dto: AdjustDto) {
     return this.db.run(access, async (tx) => {
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST'], { active: true });
+      const request = requestKey(access, ['stock-adjust'], dto);
+      const before = await adjustedBefore(tx, access, request);
       const product = await tx.stockProduct.findUnique({ where: { id: dto.productId }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
       if (!product || product.businessId !== warehouse.businessId) throw new NotFoundException('Ürün bulunamadı.');
-      if (product.archivedAt) throw new BadRequestException('Arşivlenmiş ürünün stoğu düzeltilemez.');
+      if (before?.[0]) return { changed: true, movementId: before[0].id, quantity: Number(before[0].balanceAfter), difference: Number(before[0].quantity), duplicate: true };
+      if (!before && product.archivedAt) throw new BadRequestException('Arşivlenmiş ürünün stoğu düzeltilemez.');
       if (dto.reasonCode === 'OTHER' && !dto.note?.trim()) throw new BadRequestException('"Diğer" nedeni için açıklama yazın.');
       const units = await unitMap(tx);
       const target = this.toBase(units, dto.newQuantity, dto.unitId ?? product.unitId, product.unitId);
+      if (before) return { changed: false, quantity: Number(target), difference: 0, duplicate: true };
       const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
       const { movements } = await this.ledger.post(tx, actor, [
         {
@@ -386,18 +392,22 @@ export class StockLevelsService {
           setTo: target,
           businessDate: dbDay(workDay(branch)),
           sourceType: 'ADJUSTMENT',
+          sourceId: request?.id,
           reasonCode: dto.reasonCode,
           note: dto.note,
         },
       ]);
       const m = movements[0];
-      if (!m) return { changed: false, quantity: Number(target), difference: 0 };
+      // Fark çıkmasa da istek hatırlanır: tekrar, araya giren satışı geri almasın.
+      if (!m && !request) return { changed: false, quantity: Number(target), difference: 0 };
       await audit(tx, access, {
         action: 'stock.adjusted',
         entityType: 'STOCK_PRODUCT',
         entityId: product.id,
-        meta: { product: product.name, warehouse: warehouse.name, branchId: branch.id, before: Number(m.balanceAfter.sub(m.quantity)), after: Number(m.balanceAfter), difference: Number(m.quantity), reason: ADJUST_REASONS[dto.reasonCode as AdjustReason], note: dto.note?.trim() || null },
+        meta: { product: product.name, warehouse: warehouse.name, branchId: branch.id, before: Number(m ? m.balanceAfter.sub(m.quantity) : target), after: Number(m ? m.balanceAfter : target), difference: m ? Number(m.quantity) : 0, reason: ADJUST_REASONS[dto.reasonCode as AdjustReason], note: dto.note?.trim() || null },
+        request,
       });
+      if (!m) return { changed: false, quantity: Number(target), difference: 0 };
       return { changed: true, movementId: m.id, quantity: Number(m.balanceAfter), difference: Number(m.quantity) };
     });
   }

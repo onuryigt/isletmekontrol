@@ -8,6 +8,7 @@ import { useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { fmtQty, STOCK_INVALIDATE, useStockMeta } from '../../../lib/stock';
 import { t, signMark } from '../../../i18n';
 import { BOLD_MARK, withBold } from './common';
@@ -70,7 +71,8 @@ export function BulkReasonDialog({ warehouseId, warehouseLabel, lines, onClose, 
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<BulkResult>('/stock/levels/bulk-adjust', body), STOCK_INVALIDATE);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: Record<string, unknown>) => safe.post<BulkResult>(api, '/stock/levels/bulk-adjust', body), STOCK_INVALIDATE);
   const diff = Math.round(lines.reduce((s, l) => s + (l.quantity - l.before), 0) * 10_000) / 10_000;
   const units = new Set(lines.map((l) => l.unit));
 
