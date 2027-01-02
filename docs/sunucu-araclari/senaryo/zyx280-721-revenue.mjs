@@ -1,0 +1,14 @@
+/** #721: günlük ciro formu, aynı gün başka kişinin girdiği tutarın üstüne yazıyor mu. EN */
+import { ownerApi } from '../lib/http.mjs'; import { sleep } from '../lib/pos.mjs'; import { PASSWORD, seed } from '../lib/seed.mjs';
+export default { name: 'zyx280', title: 'Elle ciro', timeoutMs: 200_000, async run(t) {
+  const s = await seed(), api = ownerApi(s.owner), B = s.owner.branchId, EN = +(process.env.EN ?? 1366), duz = (x) => x.replace(/\s+/g, ' '); await api.put('/modules/FINANCE', { enabled: true });
+  const gun = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10), oku = () => api.get(`/finance/manual-revenue/day?branchId=${B}&businessDate=${gun}`);
+  let d = await oku(); if (!d.lines.length) { for (const [name, kind] of [['Nakit', 'CASH'], ['Kart', 'CARD']]) await api.post('/finance/closing-lines', { branchId: B, businessId: s.owner.businessId, name, kind }).catch((e) => t.log('kalem ' + duz(e.message).slice(0, 250))); d = await oku(); } t.log('kalemler ' + d.lines.map((l) => l.name).join(', '));
+  const { page: p } = await t.newDevice('panel', { contextOptions: { viewport: { width: EN, height: 900 } } }); p.setDefaultTimeout(8000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); const D = (n) => p.getByRole('button', { name: n });
+  await p.goto(`http://127.0.0.1:${process.env.E2E_WEB_PORT}/panel/finans/elle-ciro`); await p.getByLabel(/E-posta/).fill(s.owner.email); await p.getByLabel(/^Parola/).first().fill(PASSWORD); await D('Giriş yap').click(); await sleep(3500); for (let i = 0; i < 2; i++) { await p.keyboard.press('Escape'); await sleep(300); } if (await D('Bir daha gösterme').count()) await D('Bir daha gösterme').first().click();
+  const ac = async () => { await D(/ciro gir/i).first().click(); await sleep(1800); }, kutu = async () => JSON.stringify(await p.getByRole('dialog').locator('input').evaluateAll((e) => e.map((x) => x.value)));
+  try { await ac(); t.log('ilk açılış ' + await kutu()); await D('Vazgeç').click(); await sleep(500);
+    await api.put('/finance/manual-revenue', { branchId: B, businessDate: gun, lines: d.lines.map((l, i) => ({ lineId: l.lineId, amount: i === 0 ? 4_000_000 : i === 1 ? 1_000_000 : 0 })), note: 'Muhasebe girdi' }); t.log('başkası girdi: ' + (await oku()).total / 100);
+    await ac(); t.log('ikinci açılış ' + await kutu()); await p.screenshot({ path: `${process.env.OUT}-zyx280-${EN}.png` }); await p.getByRole('dialog').getByLabel(d.lines.at(-1).name, { exact: true }).fill('300'); await D('Kaydet').click(); await sleep(2500); const son = await oku(); t.log(`kayıttan sonra ${son.total / 100} ${son.lines.map((l) => l.name + ' ' + l.amount / 100).join(', ')} not ${son.note}; pencere ${await p.getByRole('dialog').count()}`);
+  } catch (e) { t.log('!! ' + duz(e.message).slice(0, 300)); await p.screenshot({ path: `${process.env.OUT}-zyx280-hata.png` }); }
+} };
