@@ -31,6 +31,7 @@ import { APPLICATION_STATUS, availabilityConflict, availabilityWarning } from '.
 import { addDays, dayKey, fmtDateTime, fmtLongDay, fmtNumber, fmtShiftRange, shiftTimes, timeOf, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { OPEN_SHIFT_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useOpenShifts } from '../../lib/queries';
+import { useSafePost } from '../../lib/safePost';
 import { useAccess } from '../../lib/session';
 import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import { arrangeOpen, hoursToStart, openShiftStats, startRisk, startsInText, takers } from './openShiftInsights';
@@ -253,7 +254,8 @@ function PublishDialog({ branches, businesses, initialBranch, onClose }: { branc
   const [end, setEnd] = useState('17:00');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
-  const publish = useAccountMutation((api, body: Record<string, unknown>) => api.post<OpenShift>('/open-shifts', body), OPEN_SHIFT_INVALIDATE);
+  const safe = useSafePost();
+  const publish = useAccountMutation((api, body: Record<string, unknown>) => safe.post<OpenShift>(api, '/open-shifts', body), OPEN_SHIFT_INVALIDATE);
 
   function submit(e: FormEvent) {
     e.preventDefault();

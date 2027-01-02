@@ -36,6 +36,7 @@ import { addDays, dayKey, fmtDate, fmtDateTime, startOfWeek } from '../../lib/fo
 import { minutesLabel, OVERTIME_KEYS, useOvertime } from '../../lib/phase41';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
+import { useSafePost } from '../../lib/safePost';
 import { useAccess } from '../../lib/session';
 import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import { OvertimeYear, OvertimeYearNote } from './OvertimeYear';
@@ -456,7 +457,8 @@ function AddDialog({ defaultDay, defaultBranchId, onClose }: { defaultDay: strin
   const [note, setNote] = useState('');
   const [approve, setApprove] = useState(true);
   const staff = useBranchStaff(branchId || undefined);
-  const save = useAccountMutation((api, body: object) => api.post('/overtime', body), OVERTIME_KEYS);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: object) => safe.post(api, '/overtime', body), OVERTIME_KEYS);
   const minutesOk = /^\d+$/.test(minutes) && Number(minutes) >= 1 && Number(minutes) <= 960;
   function submit(e: FormEvent) {
     e.preventDefault();

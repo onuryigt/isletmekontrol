@@ -11,6 +11,7 @@ import { stockQs, type UnitFamily } from './stock';
 import { STOCK2_INVALIDATE } from './stock2';
 import type { CatalogOrder, RequestPricing, Violation } from './requestRules';
 import { t, tx } from '../i18n';
+import type { SafePost } from './safePost';
 
 export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'PARTIAL' | 'SHIPPED' | 'RECEIVED';
 export type RequestRole = 'REQUESTER' | 'SUPPLIER' | 'BOTH';
@@ -325,7 +326,8 @@ export const REQUEST_PATH = '/panel/stok/urun-talepleri';
 /** Talepler transferi, stok bakiyesini ve birbirini etkiler. */
 export const REQUEST_INVALIDATE = [...STOCK2_INVALIDATE, 'stock-requests', 'stock-request', 'stock-request-demands', 'stock-request-catalog', 'stock-request-share'];
 
-const BASE = '/stock/product-requests';
+export const REQUEST_API = '/stock/product-requests';
+const BASE = REQUEST_API;
 
 export const requestPaths = {
   list: (f: RequestFilter) => `${BASE}${stockQs(f)}`,
@@ -371,7 +373,8 @@ type Api = ReturnType<typeof useSession>['api'];
 
 /** Yazma çağrıları; `useAccountMutation` ile birlikte kullanılır. */
 export const requestApi = {
-  create: (api: Api, body: RequestCreateBody) => api.post<RequestDetail>(BASE, body),
+  /** Kural onayı isteğin kimliğini değiştirmez. */
+  create: (safe: SafePost, api: Api, body: RequestCreateBody) => safe.post<RequestDetail>(api, REQUEST_API, body, { ...body, confirmRules: undefined }),
   update: (api: Api, id: string, body: RequestUpdateBody) => api.put<RequestDetail>(`${BASE}/${id}`, body),
   approve: (api: Api, id: string, body: ApproveBody) => api.post<RequestDetail>(`${BASE}/${id}/approve`, body),
   reject: (api: Api, id: string, reason: string) => api.post<RequestDetail>(`${BASE}/${id}/reject`, { reason }),

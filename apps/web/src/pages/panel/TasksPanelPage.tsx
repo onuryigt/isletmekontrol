@@ -35,6 +35,7 @@ import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTaskDay, useTaskReviewQueue, useTaskRoles, useTasks, useTaskTemplates } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
+import { useSafePost } from '../../lib/safePost';
 import { isTaskHq, useTaskApprovalQueue } from '../../lib/taskFlow';
 import { Stars, TaskCard } from '../staff/MyTasksPage';
 import { BranchSelect, initialRecordBranch } from './BranchFilter';
@@ -608,8 +609,9 @@ function TaskDialog(props: {
   const [templateId, setTemplateId] = useState<string | null>(tpl0?.id ?? null);
   const staff = useBranchStaff(branchId || undefined);
   const roles = useTaskRoles();
+  const safe = useSafePost();
   const save = useAccountMutation(
-    (api, body: object) => (t ? api.patch(`/tasks/${t.id}`, body) : api.post(props.urgent ? '/tasks/urgent' : '/tasks', body)),
+    (api, body: object) => (t ? api.patch(`/tasks/${t.id}`, body) : safe.post(api, props.urgent ? '/tasks/urgent' : '/tasks', body)),
     ['tasks'],
   );
   const onBranch = useCallback((v: string) => {
