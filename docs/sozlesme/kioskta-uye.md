@@ -62,7 +62,7 @@ Harcama için işletmede `LOYALTY` türünde bir ödeme yöntemi de olmalıdır 
 }
 ```
 
-`member/verify` yanıtında ayrıca `past` vardır: üyenin uygulamadan ve bu şubenin kiosklarından (son 180 gün) verdiği son siparişlerin sepetleri, `uygulama-gecen-siparis.md` ile aynı biçimde, en çok 6. İptal ve ret girmez; numara el değiştirdiyse önceki sahibinin siparişi gelmez. Kart koduyla girişte `past` yoktur, çünkü kart başkasının elinde olabilir. Ekran sepet boşken ilk üçünü gösterir, dokununca sepete ekler; sipariş kendiliğinden gitmez.
+`member/verify` yanıtında ayrıca `past` vardır: üyenin uygulamadan ve bu şubenin kiosklarında SMS girişiyle (son 180 gün) verdiği son siparişlerin sepetleri, `uygulama-gecen-siparis.md` ile aynı biçimde, en çok 6. İptal ve ret, kartla verilen sipariş ve müşterisi kasada ya da fişten sonradan yazılan adisyon girmez; numara el değiştirdiyse önceki sahibinin siparişi gelmez. Kart koduyla girişte `past` yoktur, çünkü kart başkasının elinde olabilir. Ekran sepet boşken ilk üçünü gösterir, dokununca sepete ekler; sipariş kendiliğinden gitmez.
 
 `balance` para puanda kuruş karşılığı puan, damgada damga sayısıdır; süresi dolmuşsa 0 görünür. Şubenin kendi programı varsa o şubenin bakiyesidir. `DISCOUNT` programında bakiyeyi göstermeyin.
 

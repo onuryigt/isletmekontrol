@@ -130,7 +130,12 @@ function choicesOf(item: Item | undefined, line: Line, lang: string) {
 function repeatable(item: Item | undefined, line: Line, lang: string) {
   if (!item || item.soldOut || item.availableAt) return false;
   const kept = (groups: Group[], picks: OptionPick[] = []) => picks.every(p => groups.some(g => g.options.some(o => o.id === p.optionId && o.active))) && !invalidChoices(groups, picks, lang);
-  return kept(item.groups, line.options) && (line.components ?? []).every(p => {
+  // Sete sonradan zorunlu bölüm eklendiyse ya da sayısı değiştiyse eski seçim artık geçmez.
+  const fits = item.slots.every(s => {
+    const count = (line.components ?? []).filter(c => c.slotId === s.id).reduce((n, c) => n + (c.quantity ?? 1), 0);
+    return (count >= (s.minSelect ?? 0) || (!!s.alternativeGroup && !count)) && count <= (s.maxSelect ?? Infinity);
+  });
+  return fits && kept(item.groups, line.options) && (line.components ?? []).every(p => {
     const part = item.slots.find(s => s.id === p.slotId)?.components.find(c => c.menuItemId === p.menuItemId);
     return !!part && kept(part.groups, p.options);
   });
@@ -498,6 +503,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
     setSpend(next);
   }
   function change(lines: Line[]) {
+    // Sepet kapanınca geçen siparişler parmağın altına gelir; "Temizle"ye çift dokunuş onları eklemesin.
+    if (!lines.length) settling.current = performance.now() + SETTLE_MS;
     setCart(lines); setPrice(undefined); setSpend({ on: false }); setQuoteError('');
     setNotice(spend.on && lines.length ? 'Sepetiniz değişti. Puanınızı kullanmak için yeniden seçin.' : ''); requestId.current = newOpId();
   }

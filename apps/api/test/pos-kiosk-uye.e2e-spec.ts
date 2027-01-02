@@ -177,6 +177,16 @@ describe('Kioskta üye girişi', () => {
       await order(again.s, { member: true, lines: [{ menuItemId: burger, quantity: 2, note: 'Soğansız' }] }, 201, d);
       const o = await order((await past(m)).s, { member: true }, 201, d);
       expect((await past(m)).past.map((p: { times: number; lines: { quantity: number }[] }) => [p.times, p.lines[0].quantity])).toEqual([[1, 1], [2, 2]]);
+      // Girişsiz verilen siparişe müşteri sonradan yazılırsa, kartla verilen sipariş gibi, bu listeye girmez.
+      const note = 'Başkasına'; const lines = [{ menuItemId: burger, quantity: 5, note }];
+      const guest = await order(await start(d), { lines }, 201, d);
+      const gt = (await a.t.get('/pos/tickets/' + (await ticketOf(guest.id)).id).expect(200)).body;
+      await a.t.post(`/pos/tickets/${(gt.ticket ?? gt).id}/commands`).send({ type: 'SET_CUSTOMER', version: (gt.ticket ?? gt).version, clientOpId: randomUUID(), customer: m.phone }).expect(200);
+      expect((await ticketOf(guest.id)).customer_ref).toBe('p:' + phoneRefHash(normalizePhone(m.phone)!));
+      const byCard = await start(d);
+      await card(byCard, m.code, 200, d);
+      await order(byCard, { member: true, lines }, 201, d);
+      expect(JSON.stringify((await past(m)).past)).not.toContain(note);
       // İptal edilen sipariş önerilmez.
       await db.query(`UPDATE pos_tickets SET status='CANCELLED' WHERE id=(SELECT ticket_id FROM pos_qr_requests WHERE id=$1)`, [o.id]);
       expect((await past(m)).past).toHaveLength(1);

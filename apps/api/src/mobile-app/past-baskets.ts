@@ -2,7 +2,7 @@
 import { type LoyaltyMember, Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { inTrace, memberTraces, ticketWrites, traceList } from '../loyalty/member-traces';
+import { inTrace, memberTraces, traceList } from '../loyalty/member-traces';
 import { GROUPS } from '../pos/delivery/workflow';
 import type { CartLineDto } from '../pos/delivery/delivery.dto';
 import { storedCart } from '../pos/qr/cart';
@@ -36,15 +36,21 @@ async function fromApp(tx: Tx, memberId: string): Promise<Given[]> {
   });
 }
 
-/** Bu şubenin kioskundan üye girişiyle verilenler. Numara yalnız üyede durduğu süre için onundur (`memberTraces`). */
+/**
+ * Bu şubenin kioskundan SMS girişiyle verilenler: adisyona telefonla (`p:`) yazılır. Kartla (`c:`) verilen başkasının
+ * olabilir, girmez. Müşterisi sonradan yazılan ya da değişen adisyonu (kasa, fişten puan) bu üye vermemiştir; o da girmez.
+ * Numara yalnız üyede durduğu süre için onundur (`memberTraces`).
+ */
 async function fromKiosk(tx: Tx, branchId: string, member: LoyaltyMember): Promise<Given[]> {
+  const phones = (await memberTraces(tx, member)).filter((w) => w.ref.startsWith('p:'));
   const from = new Date(Math.max(Date.now() - DAYS * 86_400_000, +member.createdAt));
   const tickets = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-    SELECT t.id FROM ${traceList(await memberTraces(tx, member))} JOIN pos_tickets t ON t.customer_ref = w.ref CROSS JOIN ${ticketWrites}
+    SELECT t.id FROM ${traceList(phones)} JOIN pos_tickets t ON t.customer_ref = w.ref
     WHERE t.account_id = ${member.accountId}::uuid AND t.branch_id = ${branchId}::uuid AND t.status::text <> 'CANCELLED'
       AND t.opened_at >= ${from.toISOString()}::timestamptz AT TIME ZONE 'UTC'
       AND EXISTS (SELECT 1 FROM pos_qr_requests r WHERE r.ticket_id = t.id AND r.kiosk)
-      AND ${inTrace(Prisma.sql`written.sure`, Prisma.sql`written.latest`)}
+      AND NOT EXISTS (SELECT 1 FROM pos_ticket_events e WHERE e.ticket_id = t.id AND e.type IN ('SET_CUSTOMER', 'RESERVATION'))
+      AND ${inTrace(Prisma.sql`t.opened_at`)}
     GROUP BY t.id ORDER BY t.opened_at DESC LIMIT ${LOOKBACK}`);
   const rows = await tx.posQrRequest.findMany({ where: { ticketId: { in: tickets.map((t) => t.id) }, kiosk: true, status: { not: 'REJECTED' } }, select: { createdAt: true, selection: true, guestName: true } });
   return rows.map((r) => ({ at: r.createdAt, guest: r.guestName, cart: storedCart(r.selection) }));

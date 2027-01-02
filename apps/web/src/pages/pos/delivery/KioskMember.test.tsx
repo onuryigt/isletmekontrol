@@ -381,3 +381,24 @@ it('SMS ile giren üye geçen siparişini tek dokunuşla sepete ekler; çıkınc
   await screen.findByText(/Ayşe Y\./);
   expect(screen.queryByRole('region', { name: 'Geçen siparişleriniz' })).toBeNull();
 });
+
+it('"Temizle"ye çift dokunuş geçen siparişi sepete eklemez; bölümleri artık tutmayan set önerilmez', async () => {
+  const set = (min: number) => ({ ...item('set', 'Set menü'), slots: [{ id: 'ana', name: 'Ana', minSelect: 1, maxSelect: 1, components: [{ menuItemId: 'burger', name: 'Burger', groups: [] }] }, { id: 'icecek', name: 'İçecek', minSelect: min, maxSelect: 1, components: [{ menuItemId: 'kola', name: 'Kola', groups: [] }] }] });
+  const past = [{ at: '2026-12-20T10:00:00Z', times: 1, lines: [{ menuItemId: 'set', quantity: 1, components: [{ slotId: 'ana', menuItemId: 'burger' }] }] }];
+  const k = kiosk({ '/member/verify': () => ayse({ past }) });
+  const view = render(<GuestMenu menu={menuOf(BOTH, { items: [item('burger', 'Burger'), set(0)] })} api={k.api} reset={vi.fn()} />);
+  await bySms();
+  click('Burger · Sepete ekle');
+  // Girişin kendi beklemesi geçsin.
+  const real = performance.now.bind(performance);
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => real() + 5000);
+  click('Temizle');
+  const again = screen.getByRole('button', { name: /^Sepete ekle: 1 × Set menü/ });
+  fireEvent.click(again, { detail: 2 });
+  expect(again).toBeInTheDocument();
+  clock.mockRestore();
+  view.unmount();
+  render(<GuestMenu menu={menuOf(BOTH, { items: [item('burger', 'Burger'), set(1)] })} api={k.api} reset={vi.fn()} />);
+  await bySms();
+  expect(screen.queryByRole('region', { name: 'Geçen siparişleriniz' })).toBeNull();
+});
