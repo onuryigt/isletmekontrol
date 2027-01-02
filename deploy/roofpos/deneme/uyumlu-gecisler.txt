@@ -257,3 +257,5 @@
 20270301290600_bulunamayan_barkod 32f49e912cde14c9f81bc1bc1f475ca9a2b233844e43be8f91009e2ad9cbfea9
 # Rezervasyonda önceden seçilen ürünler: iki yeni sütun, biri varsayılanlı, biri boş; eski sürüm okumaz ve yazmaz.
 20270301290700_rezervasyon_on_siparis 35add773c50384fe9b1082336db87e36e96b316159419a2c4376ba41f7286d42
+# Abonelikte saklanan öteki kartların yeni tablosu ve ödemeye boş kalabilen kart adı; eski sürüm okumaz ve yazmaz.
+20270301290800_abonelik_kartlari bdf22b50e344db53120464e27f1376eb8045cb57e76788a2dc3ce1249a5eaaf6

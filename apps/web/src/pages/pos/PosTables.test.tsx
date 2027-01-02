@@ -1366,3 +1366,16 @@ it.each([[false, 1], [true, 0]])('boş görünen masa doluysa içindeki tek adis
   expect(api.find('GET', '/pos/tickets/tk-9')).toHaveLength(opened);
   expect(api.find('POST', '/pos/tickets')).toHaveLength(1);
 });
+
+it('çoklu adisyonda boş görünen masa boş diye açılır; dolu masaya bilerek eklenen adisyon bunu istemez', async () => {
+  const other = { id: 'tk-8', number: 40, total: 0, itemCount: 0 } as unknown as FloorTable['tickets'][number];
+  const api = renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, multiTicket: true }), () => floorOf([table({}), table({ id: 'tb-2', name: 'Masa 2', state: 'OPEN', tickets: [other] })]), {
+    'POST /pos/tickets': reply(409, { code: 'POS_X', message: 'Olmadı' }),
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await waitFor(() => expect(api.find('POST', '/pos/tickets')).toHaveLength(1));
+  await userEvent.click(screen.getByRole('button', { name: /^Masa 2/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Yeni adisyon/ }));
+  await waitFor(() => expect(api.find('POST', '/pos/tickets')).toHaveLength(2));
+  expect(api.find('POST', '/pos/tickets').map(r => r.body.expectEmpty)).toEqual([true, undefined]);
+});

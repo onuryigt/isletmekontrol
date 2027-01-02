@@ -393,6 +393,85 @@ describe('abonelik ekranı', () => {
     }
   });
 
+  describe('saklanan kartlar', () => {
+    const withCards = () => {
+      const o = activeOverview();
+      o.provider = { key: 'iyzico', enabled: true, testMode: false, cardUpdate: true, cardCheckKurus: 100, maxCards: 5 };
+      o.cards = [
+        { id: 'k1', label: 'Visa •••• 1111', expiresAt: null },
+        { id: 'k2', label: 'Troy •••• 2222', expiresAt: '2020-01-31T20:59:59.999Z' },
+      ];
+      return o;
+    };
+    const open = (o: BillingOverview, routes = {}) =>
+      renderApp('/panel/abonelik', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /billing': o, 'GET /billing/quote': quoteRoute, ...routes } });
+
+    it('seçilen kart kullanılır; süresi dolan kart seçilemez', async () => {
+      const { api } = open(withCards(), { 'POST /billing/cards/k1/default': { renewal: null } });
+      const list = await screen.findByRole('list', { name: 'Saklanan öteki kartlar' });
+      expect(within(list).getByText('Süresi doldu')).toBeInTheDocument();
+      expect(within(list).queryByRole('button', { name: 'Troy •••• 2222: bu kartı kullan' })).not.toBeInTheDocument();
+      await userEvent.click(within(list).getByRole('button', { name: 'Visa •••• 1111: bu kartı kullan' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('Sonraki ödemeler Visa •••• 1111 kartından alınır.')).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Bu kartı kullan' }));
+      expect(await screen.findByText('Sonraki ödemeler bu karttan alınacak.')).toBeInTheDocument();
+      expect(api.find('POST', '/billing/cards/k1/default')).toHaveLength(1);
+    });
+
+    it('bekleyen ödeme varken seçim çekim yapacağını söyler ve sonucunu bildirir', async () => {
+      const o = withCards();
+      o.subscription!.status = 'PAST_DUE';
+      open(o, { 'POST /billing/cards/k1/default': { renewal: 'FAILED' } });
+      await userEvent.click(await screen.findByRole('button', { name: 'Visa •••• 1111: bu kartı kullan' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/Bekleyen yenileme ödemesi bu karttan hemen denenir/)).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Bu kartı kullan' }));
+      expect(await screen.findByText('Kart seçildi ama bekleyen ödeme bu karttan da alınamadı.')).toBeInTheDocument();
+    });
+
+    it('sonucu belirsiz çekimde yeniden denemeyi önermez', async () => {
+      const o = withCards();
+      o.subscription!.status = 'PAST_DUE';
+      open(o, { 'POST /billing/cards/k1/default': { renewal: 'ERROR' } });
+      await userEvent.click(await screen.findByRole('button', { name: 'Visa •••• 1111: bu kartı kullan' }));
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Bu kartı kullan' }));
+      expect(await screen.findByText('Kart seçildi. Bekleyen ödemenin sonucu henüz belli değil; yeniden ödemeyin. Sonuç gelince burada görünür.')).toBeInTheDocument();
+      expect(screen.queryByText(/yeniden deneyin/)).not.toBeInTheDocument();
+    });
+
+    it('abonelik bitince saklanan kartlar yalnız silinebilir', async () => {
+      const o = withCards();
+      o.account.status = 'READ_ONLY';
+      o.account.reason = 'SUBSCRIPTION_ENDED';
+      o.subscription!.ended = true;
+      open(o);
+      expect(await screen.findByRole('button', { name: 'Visa •••• 1111: sil' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Visa •••• 1111: bu kartı kullan' })).not.toBeInTheDocument();
+    });
+
+    it('kullanılmayan kart silinir', async () => {
+      const o = withCards();
+      o.cards = o.cards!.slice(1);
+      let gone = false;
+      const { api } = open(o, { 'GET /billing': () => (gone ? { ...o, cards: [] } : o), 'DELETE /billing/cards/k2': () => { gone = true; return null; } });
+      await userEvent.click(await screen.findByRole('button', { name: 'Troy •••• 2222: sil' }));
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sil' }));
+      await waitFor(() => expect(screen.queryByText('Troy •••• 2222')).not.toBeInTheDocument());
+      expect(screen.getByText('Kart silindi.')).toBeInTheDocument();
+      expect(api.find('DELETE', '/billing/cards/k2')).toHaveLength(1);
+    });
+
+    it('sınıra gelince yeni kart eklenmez, nedeni yazar', async () => {
+      const o = withCards();
+      o.subscription!.paymentMethodLabel = 'Visa •••• 9999';
+      o.provider.maxCards = 3;
+      open(o);
+      expect(await screen.findByRole('button', { name: 'Kart ekle' })).toBeDisabled();
+      expect(screen.getByText('En fazla 3 kart saklanır. Yeni kart için kullanmadığınız birini silin.')).toBeInTheDocument();
+    });
+  });
+
   it('ödeme alınamayınca hemen tekrar denetir; kart değiştirilemeyen sağlayıcıda düğme yok', async () => {
     const o = activeOverview();
     o.subscription!.status = 'PAST_DUE';

@@ -166,7 +166,10 @@ http {{
             p = k / 'bin' / ad
             p.write_text(metin.format(kok=k, nginx=NGINX, python=sys.executable, burasi=str(BURASI), http=self.http))
             p.chmod(0o755)
-        sp.run([k / 'bin/nginx'], check=True, stderr=sp.DEVNULL)
+        # Açılmazsa nedeni (kapı, sertifika, ayar) sonuçta görünsün.
+        r = sp.run([k / 'bin/nginx'], text=True, stderr=open(k / 'acilis', 'w'))
+        if r.returncode:
+            raise RuntimeError(f'nginx açılmadı ({r.returncode}): ' + (k / 'acilis').read_text()[-2000:])
         for _ in range(100):
             if (k / 'run/nginx.pid').exists() and (k / 'run/nginx.pid').read_text().strip():
                 break

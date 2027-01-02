@@ -35,6 +35,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ShiftChangeRequest: 'accountId',
   Subscription: 'accountId',
   BillingProfile: 'accountId',
+  BillingCard: 'accountId',
   Payment: 'accountId',
   Notification: 'accountId',
   PushDevice: 'accountId',

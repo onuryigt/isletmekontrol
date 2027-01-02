@@ -514,6 +514,7 @@ export function PaidScreen({ currency, ticket, onNew, onRefund, onReopen, persis
   const payments = (ticket?.payments ?? []).filter((p) => paymentStatus(p) === 'SUCCESS');
   const payment = payments[payments.length - 1];
   const change = lastChange(ticket);
+  const together = ticket?.paidTogether;
   const changeLabel = fmtMoney(change, currency);
   // 640 px iç genişlikten veya dar ekranda kalan alandan kartın iki kenarını düş.
   const changeSize = `calc((min(100vw - 48px, 640px) - 34px) / ${changeLabel.length * 0.68})`;
@@ -543,8 +544,9 @@ export function PaidScreen({ currency, ticket, onNew, onRefund, onReopen, persis
             )}
             <Typography color="text.secondary" sx={{ fontSize: 18, [shortScreen]: { fontSize: 16 } }}>
               {t('Fiş', 'Ticket')} {ticketLabel(ticket)} · {fmtMoney(ticket.total, currency)}
+              {together ? ` + ${together.name} · ${fmtMoney(together.amount, currency)}` : ''}
               {payments.length === 1 && payment ? ` · ${payment.name}` : payments.length > 1 ? ` · ${payments.length} ${t('ödeme', 'payments')}` : ''}
-              {payments.length === 1 && payment?.tendered ? ` · ${t('Alınan', 'Received')} ${payment.foreign ? fmtMoney(payment.foreign.amount, payment.foreign.code) + ' = ' : ''}${fmtMoney(payment.tendered, currency)}` : ''}
+              {(payments.length === 1 || together) && payment?.tendered ? ` · ${t('Alınan', 'Received')} ${payment.foreign ? fmtMoney(payment.foreign.amount, payment.foreign.code) + ' = ' : ''}${fmtMoney(payment.tendered + (together?.amount ?? 0), currency)}` : ''}
               {tipTotal ? ` · ${t('Bahşiş', 'Tip')} ${fmtMoney(tipTotal, currency)}` : ''}
             </Typography>
             {!zero && <Box sx={{ maxWidth: '100%', px: 2, py: 3, [shortScreen]: { py: 1 }, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>

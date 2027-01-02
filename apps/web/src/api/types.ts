@@ -1543,6 +1543,8 @@ export interface BillingOverview {
     /** Kayıtlı kartın son kullanma anı (sağlayıcı bildiriyorsa). */
     paymentMethodExpiresAt?: string | null;
   };
+  /** Saklanan öteki kartlar; kullanılan kart `subscription` içindedir. Eski sunucu göndermez. */
+  cards?: { id: string; label: string; expiresAt: string | null }[];
   renewal: Quote | null;
   renewalError?: string;
   /** Roof POS'un tanımladığı, süren ya da başlayacak ücretsiz süreler. Modül boşsa standart abonelik, şube boşsa bütün şubeler. */
@@ -1560,6 +1562,8 @@ export interface BillingOverview {
     cardUpdate?: boolean;
     /** Kart değiştirirken çekilip hemen iade edilen tutar (kuruş). */
     cardCheckKurus?: number | null;
+    /** Saklanabilen kart sayısı, kullanılan dahil. */
+    maxCards?: number;
   };
 }
 

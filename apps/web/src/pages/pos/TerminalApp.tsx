@@ -370,7 +370,7 @@ export function TerminalApp({
       };
       try {
         if (rt.offline) return await openLocal();
-        const res = await api.openTableTicket(newOpId(), opts);
+        const res = await api.openTableTicket(newOpId(), { ...opts, ...(settings.multiTicket && !table.tickets.length ? { expectEmpty: true as const } : {}) });
         setOpening(null);
         setChooser(null);
         setView({ kind: 'sale', ticket: res.ticket, key: ++viewSeq });

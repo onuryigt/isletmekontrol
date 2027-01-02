@@ -240,6 +240,75 @@ export function statusLine(o: BillingOverview): { label: string; color: 'default
   return { label: t('Etkin'), color: 'success', text: t('{donem} abonelik. Sonraki yenileme {tarih}.', { donem: t(PERIOD_LABEL[s.period]), tarih: day(s.currentPeriodEnd) }) };
 }
 
+type SavedCard = NonNullable<BillingOverview['cards']>[number];
+type CardRenewal = 'RENEWED' | 'FAILED' | 'SKIPPED' | 'ERROR' | null;
+
+/** Seçilen kartın sonucu: bekleyen yenileme varsa onun ne olduğu da söylenir. */
+function cardPicked(renewal: CardRenewal): { severity: 'success' | 'warning'; text: string } {
+  if (renewal === 'RENEWED') return { severity: 'success', text: t('Ödeme alındı. Abonelik yenilendi.') };
+  if (renewal === 'FAILED') return { severity: 'warning', text: t('Kart seçildi ama bekleyen ödeme bu karttan da alınamadı.') };
+  // Çekim isteği gitti, yanıtı gelmedi: para alınmış olabilir.
+  if (renewal === 'ERROR') return { severity: 'warning', text: t('Kart seçildi. Bekleyen ödemenin sonucu henüz belli değil; yeniden ödemeyin. Sonuç gelince burada görünür.') };
+  if (renewal) return { severity: 'warning', text: t('Kart seçildi. Bekleyen ödeme şu an denenemedi; birazdan yeniden deneyin.') };
+  return { severity: 'success', text: t('Sonraki ödemeler bu karttan alınacak.') };
+}
+
+/** Saklanan öteki kartlar: biri seçilince ödemeler ondan alınır, kullanılmayan silinir. Abonelik bitince yalnız silinir. */
+function OtherCards({ cards, usable, pastDue, testMode }: { cards: SavedCard[]; usable: boolean; pastDue: boolean; testMode: boolean }) {
+  const [ask, setAsk] = useState<{ card: SavedCard; remove: boolean } | null>(null);
+  const [done, setDone] = useState<ReturnType<typeof cardPicked> | null>(null);
+  const invalidate = ['billing', 'me-access'];
+  const pick = useAccountMutation<string, { renewal: CardRenewal }>((api, id) => api.post(`/billing/cards/${id}/default`), invalidate);
+  const remove = useAccountMutation<string, unknown>((api, id) => api.delete(`/billing/cards/${id}`), invalidate);
+  const run = ask?.remove ? remove : pick;
+  const start = (card: SavedCard, removing: boolean) => {
+    pick.reset();
+    remove.reset();
+    setDone(null);
+    setAsk({ card, remove: removing });
+  };
+  const confirm = () => {
+    if (!ask) return;
+    if (ask.remove) remove.mutate(ask.card.id, { onSuccess: () => { setAsk(null); setDone({ severity: 'success', text: t('Kart silindi.') }); } });
+    else pick.mutate(ask.card.id, { onSuccess: (r) => { setAsk(null); setDone(cardPicked(r.renewal)); } });
+  };
+  // Son kart silinince liste kalkar, sonucu söyleyen yazı kalır.
+  return (
+    <Box sx={{ mt: cards.length || done ? 2 : 0 }}>
+      {!!cards.length && <Typography variant="body2" fontWeight={600}>{t('Saklanan öteki kartlar')}</Typography>}
+      <Box component="ul" hidden={!cards.length} aria-label={t('Saklanan öteki kartlar')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        {cards.map((c) => {
+          const expired = !!c.expiresAt && new Date(c.expiresAt).getTime() <= Date.now();
+          return (
+            <Stack component="li" key={c.id} direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ py: 0.5 }}>
+              <Typography variant="body2" sx={{ flex: 1, minWidth: 160 }}>
+                {c.expiresAt && !expired ? t('{kart} (son kullanma {ay})', { kart: c.label, ay: monthYear(c.expiresAt) }) : c.label}
+              </Typography>
+              {expired ? <Chip size="small" color="warning" label={t('Süresi doldu')} /> : usable && (
+                <Button size="small" aria-label={t('{kart}: bu kartı kullan', { kart: c.label })} onClick={() => start(c, false)}>{t('Bu kartı kullan')}</Button>
+              )}
+              <Button size="small" color="error" aria-label={t('{kart}: sil', { kart: c.label })} onClick={() => start(c, true)}>{t('Sil')}</Button>
+            </Stack>
+          );
+        })}
+      </Box>
+      {done && <Alert severity={done.severity} sx={{ mt: 1 }} onClose={() => setDone(null)}>{done.text}</Alert>}
+      <ConfirmDialog
+        open={!!ask}
+        title={ask?.remove ? t('Kartı sil') : t('Bu kartı kullan')}
+        text={!ask ? '' : ask.remove
+          ? t('{kart} silinir. Yeniden kullanmak için kartı baştan eklemeniz gerekir.', { kart: ask.card.label })
+          : t('Sonraki ödemeler {kart} kartından alınır.', { kart: ask.card.label }) + (pastDue ? ` ${t('Bekleyen yenileme ödemesi bu karttan hemen denenir.')}` : '') + (testMode ? ` ${t('Test ödemesi: para çekilmez.')}` : '')}
+        confirmLabel={ask?.remove ? t('Sil') : t('Bu kartı kullan')}
+        busy={run.isPending}
+        error={run.error}
+        onConfirm={confirm}
+        onClose={() => setAsk(null)}
+      />
+    </Box>
+  );
+}
+
 function StatusCard({ o }: { o: BillingOverview }) {
   const st = statusLine(o);
   const s = o.subscription;
@@ -247,6 +316,7 @@ function StatusCard({ o }: { o: BillingOverview }) {
   const running = s && !s.ended ? s : null;
   const progress = s && s.status !== 'CANCELED' ? periodProgress(s, new Date()) : null;
   const canUpdateCard = paid && !!o.provider.cardUpdate;
+  const full = canUpdateCard && !!o.provider.maxCards && (o.cards?.length ?? 0) + (s?.paymentMethodLabel ? 1 : 0) >= o.provider.maxCards;
   const [confirmCard, setConfirmCard] = useState(false);
   const [notice, setNotice] = useState('');
   const invalidate = ['billing', 'me-access'];
@@ -317,7 +387,13 @@ function StatusCard({ o }: { o: BillingOverview }) {
             {notice}
           </Alert>
         )}
+        {o.cards && <OtherCards cards={o.cards} usable={canUpdateCard} pastDue={s?.status === 'PAST_DUE'} testMode={o.provider.testMode} />}
         <ErrorAlert error={retry.error} />
+        {full && (
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2 }}>
+            {t('En fazla {n} kart saklanır. Yeni kart için kullanmadığınız birini silin.', { n: o.provider.maxCards! })}
+          </Typography>
+        )}
         {(canUpdateCard || (paid && s?.status === 'PAST_DUE')) && (
           <Stack direction="row" spacing={1} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
             {paid && s?.status === 'PAST_DUE' && (
@@ -326,8 +402,8 @@ function StatusCard({ o }: { o: BillingOverview }) {
               </Button>
             )}
             {canUpdateCard && (
-              <Button variant="outlined" onClick={() => setConfirmCard(true)}>
-                {s?.paymentMethodLabel ? t('Kartı değiştir') : translate('Kart ekle')}
+              <Button variant="outlined" disabled={full} onClick={() => setConfirmCard(true)}>
+                {s?.paymentMethodLabel && !o.cards ? t('Kartı değiştir') : translate('Kart ekle')}
               </Button>
             )}
           </Stack>
@@ -335,8 +411,8 @@ function StatusCard({ o }: { o: BillingOverview }) {
       </CardContent>
       <ConfirmDialog
         open={confirmCard}
-        title={s?.paymentMethodLabel ? t('Kartı değiştir') : t('Kart ekle')}
-        text={t('Ödeme sayfasında yeni kartınızı girin. Kartı doğrulamak için {tutar} çekilir ve hemen iade edilir. Sonraki ödemeler bu karttan alınır.', { tutar: check }) + (s?.status === 'PAST_DUE' ? ` ${t('Bekleyen yenileme ödemesi yeni karttan hemen denenir.')}` : '') + (o.provider.testMode ? ` ${t('Test ödemesi: para çekilmez.')}` : '')}
+        title={s?.paymentMethodLabel && !o.cards ? t('Kartı değiştir') : t('Kart ekle')}
+        text={t('Ödeme sayfasında yeni kartınızı girin. Kartı doğrulamak için {tutar} çekilir ve hemen iade edilir. Sonraki ödemeler bu karttan alınır.', { tutar: check }) + (s?.paymentMethodLabel && o.cards ? ` ${t('Şimdiki kartınız da saklanır.')}` : '') + (s?.status === 'PAST_DUE' ? ` ${t('Bekleyen yenileme ödemesi yeni karttan hemen denenir.')}` : '') + (o.provider.testMode ? ` ${t('Test ödemesi: para çekilmez.')}` : '')}
         confirmLabel={t('Devam et')}
         busy={updateCard.isPending}
         error={updateCard.error}

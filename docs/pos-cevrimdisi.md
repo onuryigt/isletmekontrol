@@ -215,6 +215,7 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 | Fiyat değiştirme, servis ücreti | Kapalı | Onay ya da sunucu kuralı ister (uzaktan onay yok). |
 | Boş masaya taşıma, garson değiştirme | Açık | Bkz. `sozlesme/kesintide-masa-tasima.md`, `sozlesme/kesintide-garson-degistirme.md`. |
 | Adisyon birleştirme, kalem taşıma | Kapalı | İki adisyonu birlikte değiştirir. |
+| İki hesabı birlikte nakit alma | Açık | Hesaplar birleşmez, her birine kendi ödemesi yazılır. Bkz. `sozlesme/kesintide-birlikte-tahsil.md`. |
 | Tükendi işaretleme, masa temizleme | Kapalı | Diğer cihazları etkiler. |
 | Eşlemeyi kaldırma | Kapalı | Kesikken cihaz kilitlenmesin. |
 | Kasa vardiyası, gün sonu, Z raporu (POS-8), ÖKC/e-belge işlemleri (POS-9) | Kapalı | Sunucu ve mali cihaz ister; e-belge araçları kesikken gizlenir. |

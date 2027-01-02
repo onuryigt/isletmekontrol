@@ -182,6 +182,7 @@ model Account {
   taskPoolItems           TaskPoolItem[]
   leaveRequests           LeaveRequest[]
   subscription            Subscription?
+  billingCards BillingCard[]
   billingProfile          BillingProfile?
   payments                Payment[]
   notifications           Notification[]
@@ -1804,6 +1805,24 @@ model Subscription {
   @@map("subscriptions")
 }
 
+/// Saklanan ama şu an kullanılmayan kartlar. Kullanılan kart `Subscription`
+/// satırındadır; seçim değişince ikisi yer değiştirir.
+model BillingCard {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @map("account_id") @db.Uuid
+  provider  String
+  /// Sağlayıcıdaki kart anahtarı (kart numarası DEĞİL).
+  ref       String
+  label     String?
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, provider, ref])
+  @@map("billing_cards")
+}
+
 enum BillingPartyType {
   INDIVIDUAL
   CORPORATE
@@ -1874,6 +1893,8 @@ model Payment {
   periodStart   DateTime      @map("period_start")
   periodEnd     DateTime      @map("period_end")
   failureReason String?       @map("failure_reason")
+  /// Ödemenin alındığı kartın görünen adı (makbuz için). Eski ödemelerde boş.
+  methodLabel   String?       @map("method_label")
   /// Tutar iade edildiyse (kart doğrulama) iade zamanı.
   refundedAt    DateTime?     @map("refunded_at")
   /// AI_CREDITS: bakiyeye yüklenecek kredi (paket + hediye).

@@ -650,6 +650,8 @@ export class BoardingPassDto {
 export class OpenTicketDto {
   // ---- POS-3: masa ----
   @IsOptional() @IsUUID() tableId?: string;
+  /** Masa planda boş görünüyordu: o arada görülebilen bir adisyon açıldıysa çoklu adisyon açıkken de 409 `TABLE_OCCUPIED`. */
+  @IsOptional() @IsBoolean() expectEmpty?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(999) guestCount?: number;
   /** Verilirse kişi sayısı bu toplamdır. */
   @IsOptional() @IsObject() @ValidateNested() @Type(() => GuestMixDto) guests?: GuestMixDto;
