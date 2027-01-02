@@ -36,6 +36,7 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-d
 import { ErrorAlert, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useFormDraft } from '../../../lib/formDraft';
+import { assertOnline } from '../../../lib/safePost';
 import { fmtDateTime } from '../../../lib/format';
 import {
   HQ_CATEGORY_OPTIONS,
@@ -318,7 +319,9 @@ function NewConversationDialog({
   const [files, setFiles] = useState<File[]>([]);
   const [touched, setTouched] = useState(false);
   const create: UseMutationResult<string | null, Error, void> = useMutation({
+    networkMode: 'always',
     mutationFn: async () => {
+      assertOnline();
       const form = new FormData();
       if (peers) {
         form.append('fromBranchId', from);
@@ -343,7 +346,7 @@ function NewConversationDialog({
   });
   const draft = useFormDraft({
     form: peers ? 'sube-mesaji' : 'merkez-mesaji',
-    // Ekli dosyalar cihazda saklanmaz.
+    files: files.length > 0,
     value: subject.trim() || body.trim() ? { selected, subject, body, category, urgent, due, resolveDue, from } : null,
     save: create,
     restore: (v) => {

@@ -183,20 +183,21 @@ function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: {
   const units = lookup.data?.units ?? [];
   const sameBranch = editing ? editing.sourceBranchId === editing.targetBranchId : !!target?.sameBranch;
   const canInvoice = !editing && !!targets.data?.financeActive && !!target && !target.sameBranch;
-  const { create, close, confirmation } = useStockCreate(onClose, '/stock/transfers', STOCK2_INVALIDATE);
+  const { create, close, confirmation, request } = useStockCreate(onClose, '/stock/transfers', STOCK2_INVALIDATE);
   const save = useStockSave(
     (api, body: Record<string, unknown>) => (editing ? api.put<TransferDetail>(`/stock/transfers/${editing.id}`, body) : create<TransferDetail>(body)),
     STOCK2_INVALIDATE,
   );
   const kept = useFormDraft({
     form: editing || draft ? null : 'transfer',
-    value: lines.some((l) => l.productId) || note.trim() ? { sourceId, chosenTarget, pickedTransferDate, note, vat, receiveNow, invoiced, stage, lines } : null,
+    request,
+    value: lines.some((l) => l.productId) || note.trim() ? { sourceId, chosenTarget, transferDate, note, vat, receiveNow, invoiced, stage, lines } : null,
     save,
     usable: (v) => !v.sourceId || warehouses.some((w) => w.id === v.sourceId),
     restore: (v) => {
       setSourceId(v.sourceId);
       setTargetId(v.chosenTarget);
-      setTransferDate(v.pickedTransferDate);
+      setTransferDate(v.transferDate);
       setNote(v.note);
       setVat(v.vat);
       setReceiveNow(v.receiveNow);

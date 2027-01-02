@@ -3,6 +3,7 @@
  * istek kimliği tutulur: yanıtı kaybolan kayıt yeniden gönderilince sunucu
  * ikincisini yazmaz, ilkini `duplicate: true` ile döndürür.
  */
+import { onlineManager } from '@tanstack/react-query';
 import { useMemo, useRef } from 'react';
 
 import { ApiError, type Api } from '../api/client';
@@ -30,6 +31,12 @@ export interface SafePostOptions {
 
 /** İsteğin yazılıp yazılmadığı bilinmiyor: ağ hatası, sunucu hatası ya da yarım kalan yanıt. */
 export const answerLost = (err: unknown): boolean => !(err instanceof ApiError) || err.status === 0 || err.status === 408 || err.status >= 500;
+
+/** İstek hiç çıkmadıysa kayıt da yazılmamıştır; `answerLost` sayılmaz. */
+export const neverSent = (err: unknown): boolean => err instanceof ApiError && err.code === 'OFFLINE';
+export function assertOnline() {
+  if (!onlineManager.isOnline()) throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'), 'OFFLINE');
+}
 
 /** Kayıt yazıldıktan sonraki adım (dosya yükleme) başarısız olursa hata bunu taşır. */
 export async function afterSave<T>(step: Promise<T>): Promise<T> {

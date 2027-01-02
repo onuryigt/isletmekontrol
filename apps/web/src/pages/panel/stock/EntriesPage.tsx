@@ -120,17 +120,18 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   const units = lookup.data?.units ?? [];
   // Yardımcı bilgi: gelmezse (eski sunucu, hata) giriş eskisi gibi yapılır.
   const usual = useEntryUsual(warehouse?.id).data;
-  const { create, close, confirmation } = useStockCreate(onClose, '/stock/entries', STOCK_INVALIDATE);
+  const { create, close, confirmation, request } = useStockCreate(onClose, '/stock/entries', STOCK_INVALIDATE);
   const save = useStockSave((_, body: Record<string, unknown>) => create<EntryDetail>(body), STOCK_INVALIDATE);
 
   const draft = useFormDraft({
     form: 'stok-girisi',
-    value: lines.some((l) => l.productId) || supplierName.trim() || invoiceNo.trim() || note.trim() ? { warehouseId, pickedEntryDate, supplierName, invoiceNo, note, lines } : null,
+    request,
+    value: lines.some((l) => l.productId) || supplierName.trim() || invoiceNo.trim() || note.trim() ? { warehouseId, entryDate, supplierName, invoiceNo, note, lines } : null,
     save,
     usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),
     restore: (v) => {
       setWarehouseId(v.warehouseId);
-      setEntryDate(v.pickedEntryDate);
+      setEntryDate(v.entryDate);
       setSupplierName(v.supplierName);
       setInvoiceNo(v.invoiceNo);
       setNote(v.note);

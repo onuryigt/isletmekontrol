@@ -40,7 +40,7 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
   const save = usePurchaseMutation((api, body: Record<string, unknown>) => (order ? api.put<PurchaseOrder>(`/purchasing/orders/${order.id}`, body) : api.post<PurchaseOrder>('/purchasing/orders', body)));
   const products = useMemo(() => lookup.data?.items ?? [], [lookup.data]);
   const draft = useFormDraft({
-    form: order ? null : 'siparis',
+    form: order ? null : ['siparis', ctx.businessId ?? '', ctx.branchId ?? ''].join('.'),
     value: lines.some((l) => l.productId) || note.trim() ? { warehouseId, supplierId, expected, note, lines } : null,
     save,
     usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),

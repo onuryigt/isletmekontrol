@@ -61,6 +61,7 @@ import type {
   MyAckDocumentDetail,
   MyAckDocuments,
 } from '../api/types';
+import { assertOnline } from './safePost';
 import { useSession } from './session';
 import { currentLanguage, t } from '../i18n';
 
@@ -264,7 +265,12 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
   const { api } = useSession();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: TVars) => fn(api, vars),
+    // Bağlantı yokken bekletilen kayıt, bağlantı dönünce kişiden habersiz yazılmasın: hemen hata görünür.
+    networkMode: 'always',
+    mutationFn: (vars: TVars) => {
+      assertOnline();
+      return fn(api, vars);
+    },
     onSuccess: async () => {
       await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: [k] })));
     },
