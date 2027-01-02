@@ -119,7 +119,7 @@ function MemberApp({ token }: { token: string }) {
   const init = { account: false, headers: { 'x-app-token': token } };
   const home = useQuery({ queryKey: ['uye-home', token], retry: false, queryFn: () => api.get<Home>('/mobile-app/home', init) });
   // Tanıtım telefonda bir kez görünür: üye olan ya da daha önce geçen kişi doğrudan girişe gelir.
-  const receipt = useClaimedReceipt();
+  const { receipt, settle, signedOut } = useClaimedReceipt();
   const [introDone, setIntroDone] = useState(() => !!session || !!read(introKey(token)));
   if (home.isPending) return <Loading />;
   if (!home.data) return <Container maxWidth="sm" sx={{ py: 4 }}><ErrorAlert error={home.error} /></Container>;
@@ -128,11 +128,11 @@ function MemberApp({ token }: { token: string }) {
     <Container maxWidth="sm" sx={{ py: 2, pb: 10 }}>
       <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>{home.data.business}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{home.data.program.cardTitle || home.data.program.name}</Typography>
-      {receipt && <Box sx={{ mb: 2 }}>{session ? <ReceiptClaim key={receipt} session={session} receipt={receipt} type={home.data.program.type} /> : <Alert severity="info">{t('Fişinizin puanı için üye olun ya da giriş yapın.')}</Alert>}</Box>}
+      {receipt && <Box sx={{ mb: 2 }}>{session ? <ReceiptClaim key={receipt} session={session} receipt={receipt} type={home.data.program.type} onSettled={settle} /> : <Alert severity="info">{home.data.smsLogin ? t('Fişinizin puanı için üye olun ya da giriş yapın.') : t('Fişinizin puanı için üye olun.')}</Alert>}</Box>}
       <Stories token={token} items={home.data.stories} />
       <Slider items={home.data.sliders} />
       <Popup token={token} item={home.data.popup} />
-      {session ? <Signed token={token} session={session} home={home.data} onExpired={() => setSession(null)} /> : <SignIn token={token} home={home.data} onSession={setSession} />}
+      {session ? <Signed token={token} session={session} home={home.data} onExpired={() => { signedOut(); setSession(null); }} /> : <SignIn token={token} home={home.data} onSession={setSession} />}
     </Container>
   );
 }

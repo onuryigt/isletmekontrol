@@ -26,8 +26,8 @@ export class ReceiptClaimService {
         : await tx.branch.findFirst({ where: { id: r.branchId, accountId: member.accountId, businessId: member.businessId, archivedAt: null }, select: branchSelect });
       if (!branch || member.frozenAt) throw claimClosed();
       const who = ticketMember(member);
-      await this.tickets.claimReceipt(tx, ctxOf(member.accountId, branch, 'Mobil uygulama', appAccess(member.accountId, [])), r.ticketId, who, async (total) => {
-        if (!(await claimOpen(tx, member.businessId, branch.id, total))) throw claimClosed();
+      await this.tickets.claimReceipt(tx, ctxOf(member.accountId, branch, 'Mobil uygulama', appAccess(member.accountId, [])), r.ticketId, who, async (sale) => {
+        if (!(await claimOpen(tx, member.businessId, branch.id, sale))) throw claimClosed();
         await holdDailyClaim(tx, member.id, who.ref);
       });
       const { saleId } = await tx.posTicket.findUniqueOrThrow({ where: { id: r.ticketId }, select: { saleId: true } });

@@ -22,7 +22,7 @@ const sozluk: Record<string, string> = {
   "Net harcama (TL)": "Чистые траты (TL)",
   "Ürün indirimi (TL)": "Скидка на товары (TL)",
   "Üyeler arası puan": "Баллы между участниками",
-  "Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş ya da puanı alınmış olabilir.": "По этому чеку нельзя получить баллы. Возможно, ему больше двух дней, по нему был возврат или баллы уже получены.",
+  "Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş, puanı alınmış ya da puan kazandırmayan ürünlerden oluşuyor olabilir.": "По этому чеку нельзя получить баллы. Возможно, ему больше двух дней, по нему был возврат, баллы уже получены или в нём только товары без баллов.",
   "Bugün bir fişin puanını aldınız. Bir sonraki fiş için yarın yeniden deneyin.": "Сегодня вы уже получили баллы по одному чеку. Попробуйте следующий завтра.",
 };
 export default sozluk;

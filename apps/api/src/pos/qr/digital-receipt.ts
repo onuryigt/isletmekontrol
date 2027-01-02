@@ -33,7 +33,7 @@ export function digitalReceipt(db: PrismaService, token: unknown) {
       paidTotal: d.paidTotal, refundedTotal: t.refundedTotal,
       footer: d.footer ?? null,
       /** Puanı daha alınmamış fiş: müşteri uygulamasının belirteci (`/uye#<belirteç>`). Alınamıyorsa null. */
-      claim: claimable(t) && (await claimOpen(tx, t.businessId, branchId, t.total)) ? { appToken: joinToken(accountId, t.businessId) } : null,
+      claim: claimable(t) && (await claimOpen(tx, t.businessId, branchId, t)) ? { appToken: joinToken(accountId, t.businessId) } : null,
       /** Bilgi amaçlıdır; mali belge değildir. */
       fiscal: false,
     };

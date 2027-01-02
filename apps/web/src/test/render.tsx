@@ -10,7 +10,7 @@ function LocationProbe() {
   const loc = useLocation();
   const navigate = useNavigate();
   return (
-    <div data-testid="location" data-search={loc.search} data-hash={loc.hash} onClick={() => navigate(-1)}>
+    <div data-testid="location" data-search={loc.search} data-hash={loc.hash} data-state={JSON.stringify(loc.state)} onClick={() => navigate(-1)}>
       {loc.pathname}
     </div>
   );

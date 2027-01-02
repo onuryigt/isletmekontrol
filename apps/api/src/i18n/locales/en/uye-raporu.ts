@@ -22,7 +22,7 @@ const sozluk: Record<string, string> = {
   "Net harcama (TL)": "Net spend (TL)",
   "Ürün indirimi (TL)": "Product discount (TL)",
   "Üyeler arası puan": "Points between members",
-  "Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş ya da puanı alınmış olabilir.": "Points can't be claimed from this receipt. It may be more than two days old, refunded or already claimed.",
+  "Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş, puanı alınmış ya da puan kazandırmayan ürünlerden oluşuyor olabilir.": "Points can't be claimed from this receipt. It may be more than two days old, refunded, already claimed, or have only items that don't earn points.",
   "Bugün bir fişin puanını aldınız. Bir sonraki fiş için yarın yeniden deneyin.": "You have already claimed one receipt today. Please try again tomorrow for the next one.",
 };
 export default sozluk;

@@ -90,6 +90,7 @@ const dict: Dictionary = {
   'Fişinizden {n} damga kazandınız.': 'الطوابع المكتسبة من إيصالك: {n}.',
   'Fişinizden {tutar} puan kazandınız.': 'كسبت {tutar} نقطة من إيصالك.',
   'Fişinizin puanı için üye olun ya da giriş yapın.': 'انضم أو سجّل الدخول للحصول على نقاط إيصالك.',
+  'Fişinizin puanı için üye olun.': 'انضم كعضو للحصول على نقاط إيصالك.',
   'Fişinizin puanı yazılıyor…': 'جارٍ إضافة نقاط إيصالك…',
   'Fişte ya da mesajda gelen kodu ekleyin, kasada gösterip kullanın.': 'أضف الرمز الموجود على الإيصال أو في الرسالة وأظهره عند الصندوق.',
   'Geç|tanıtım': 'تخطٍّ',

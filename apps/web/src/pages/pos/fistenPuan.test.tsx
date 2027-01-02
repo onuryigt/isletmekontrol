@@ -73,4 +73,26 @@ describe('fişten puan', () => {
     expect(await screen.findByText(/Fişinizden .*30,00.* puan kazandınız/)).toBeVisible();
     await waitFor(() => expect(calls(view)).toHaveLength(2));
   });
+
+  it('kesin yanıttan sonra fiş geçiş bilgisinden silinir: yenilemede yeniden istenmez', async () => {
+    localStorage.setItem('uye-oturum:b1', 'oturum');
+    const place = () => screen.getByTestId('location').dataset;
+    for (const answer of [{ points: 3000, balance: 3000 }, reply(409, { message: 'Bugün bir fişin puanını aldınız.' })]) {
+      const view = renderApp(withReceipt, { routes: { ...routes, [CLAIM]: answer } });
+      expect(await screen.findByText(/puan kazandınız|Bugün bir fişin/)).toBeVisible();
+      await waitFor(() => expect(place().state).toBe('null'));
+      expect(place().hash).toBe('#' + APP);
+      expect(screen.getByText(/puan kazandınız|Bugün bir fişin/)).toBeVisible();
+      expect(calls(view)).toHaveLength(1);
+      view.unmount();
+    }
+  });
+
+  it('SMS ile giriş kapalıysa giriş önerilmez', async () => {
+    const view = renderApp(withReceipt, { routes });
+    expect(await screen.findByText('Fişinizin puanı için üye olun.')).toBeVisible();
+    view.unmount();
+    renderApp(withReceipt, { routes: { ...routes, 'GET /mobile-app/home': { ...home, smsLogin: true } } });
+    expect(await screen.findByText('Fişinizin puanı için üye olun ya da giriş yapın.')).toBeVisible();
+  });
 });

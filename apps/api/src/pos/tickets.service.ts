@@ -911,13 +911,13 @@ export class PosTicketsService {
    * yazılınca puan her satıştaki yoldan kazanılır. Tutar ve kampanya değişmez. `check`, adisyon kilitliyken sorulur.
    * Aynı üyenin yinelenen isteği sessizce geçer.
    */
-  async claimReceipt(tx: Tx, ctx: StaffCtx, id: string, member: { ref: string; label: string }, check: (total: number) => Promise<void>): Promise<void> {
+  async claimReceipt(tx: Tx, ctx: StaffCtx, id: string, member: { ref: string; label: string }, check: (sale: { total: number; closedAt: Date | null }) => Promise<void>): Promise<void> {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
     const t = await this.load(tx, ctx, id);
     if (t.status === 'PAID' && t.customerRef === member.ref) return;
     if (!claimable(t)) throw claimClosed();
-    await check(t.total);
-    const { version } = await this.commit(tx, ctx, t, { customerRef: member.ref, customerLabel: member.label }, { clientOpId: null, type: 'SET_CUSTOMER', payload: { member: true, label: member.label, receipt: true } });
+    await check(t);
+    const { version } = await this.commit(tx, ctx, t, { customerRef: member.ref, customerLabel: member.label }, { clientOpId: null, type: 'SET_CUSTOMER', payload: { member: true, label: member.label, receipt: true } }, false, 'NOW', true);
     onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version }));
   }
 
@@ -2501,7 +2501,7 @@ export class PosTicketsService {
    * Adisyonu kaydeder: toplamlar (fiyatlama), sürüm, olay günlüğü ve satış
    * kaydı. Komutun adisyonu da, birleştirme/taşıma hedefi de buradan geçer.
    */
-  private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo, promoLost = false, mirror: Mirror = 'NOW'): Promise<{ version: number; eventId: string }> {
+  private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo, promoLost = false, mirror: Mirror = 'NOW', customerOnly = false): Promise<{ version: number; eventId: string }> {
     const pick = <K extends keyof TicketRow>(k: K): TicketRow[K] => ((ticketData as Record<string, unknown>)[k as string] !== undefined ? (ticketData as Record<string, unknown>)[k as string] : t[k]) as TicketRow[K];
     // POS-4: açık adisyonda otomatik promosyonlar yeniden değerlendirilir (ödeme/iptal anında donar).
     // POS-5: ilk ödemeden sonra da donar (ödenen tutar promosyon değişimiyle tutarsızlaşmasın).
@@ -2539,12 +2539,15 @@ export class PosTicketsService {
         ...ticketData,
         ...(erased && pick('status') !== 'OPEN' ? { customerRef: null, customerLabel: null } : {}),
         version,
-        total: merged ? 0 : pricing.total,
-        taxTotal: merged ? 0 : pricing.taxTotal,
-        subtotal: merged ? 0 : pricing.subtotal,
-        discountTotal: merged ? 0 : pricing.discountTotal,
-        treatTotal: merged ? 0 : pricing.treatTotal,
-        serviceChargeTotal: merged ? 0 : pricing.serviceCharge,
+        // Yalnız müşterisi yazılan kapanmış adisyonda tutarlara dokunulmaz: gün sonu alınmış gün kapısı tutar yazımını durdurur.
+        ...(customerOnly && pricing.total === t.total && pricing.taxTotal === t.taxTotal ? {} : {
+          total: merged ? 0 : pricing.total,
+          taxTotal: merged ? 0 : pricing.taxTotal,
+          subtotal: merged ? 0 : pricing.subtotal,
+          discountTotal: merged ? 0 : pricing.discountTotal,
+          treatTotal: merged ? 0 : pricing.treatTotal,
+          serviceChargeTotal: merged ? 0 : pricing.serviceCharge,
+        }),
       },
     });
     const event = await this.writeTicketEvent(tx, ctx, t.id, version, ev);

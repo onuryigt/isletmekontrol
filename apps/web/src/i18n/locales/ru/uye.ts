@@ -90,6 +90,7 @@ const dict: Dictionary = {
   'Fişinizden {n} damga kazandınız.': 'Штампов начислено по чеку: {n}.',
   'Fişinizden {tutar} puan kazandınız.': 'По чеку начислено баллов: {tutar}.',
   'Fişinizin puanı için üye olun ya da giriş yapın.': 'Зарегистрируйтесь или войдите, чтобы получить баллы по чеку.',
+  'Fişinizin puanı için üye olun.': 'Станьте участником, чтобы получить баллы по чеку.',
   'Fişinizin puanı yazılıyor…': 'Начисляем баллы по чеку…',
   'Fişte ya da mesajda gelen kodu ekleyin, kasada gösterip kullanın.': 'Добавьте код из чека или сообщения и покажите его на кассе.',
   'Geç|tanıtım': 'Пропустить',

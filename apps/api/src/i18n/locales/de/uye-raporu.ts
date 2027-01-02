@@ -22,7 +22,7 @@ const sozluk: Record<string, string> = {
   "Net harcama (TL)": "Nettoumsatz (TL)",
   "Ürün indirimi (TL)": "Produktrabatt (TL)",
   "Üyeler arası puan": "Punkte zwischen Mitgliedern",
-  "Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş ya da puanı alınmış olabilir.": "Mit diesem Beleg können keine Punkte geholt werden. Er ist möglicherweise älter als zwei Tage, erstattet oder bereits eingelöst.",
+  "Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş, puanı alınmış ya da puan kazandırmayan ürünlerden oluşuyor olabilir.": "Mit diesem Beleg können keine Punkte geholt werden. Er ist möglicherweise älter als zwei Tage, erstattet, bereits eingelöst oder enthält nur Artikel ohne Punkte.",
   "Bugün bir fişin puanını aldınız. Bir sonraki fiş için yarın yeniden deneyin.": "Sie haben heute bereits einen Beleg eingelöst. Versuchen Sie es morgen erneut.",
 };
 export default sozluk;

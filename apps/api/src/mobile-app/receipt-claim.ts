@@ -8,6 +8,7 @@ import type { PosTicket } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { programAt } from '../loyalty/loyalty-pool';
+import { tierSetAt, tiersApply } from '../loyalty/loyalty-tiers';
 import { isModuleEnabled } from '../modules/module-state';
 
 const HOUR = 3_600_000;
@@ -26,12 +27,18 @@ export function claimable(t: ClaimTicket, now = new Date()): boolean {
 }
 
 /** İşletme fişten puanı açtı mı; şubenin programı puan ya da damga yazıyor mu. */
-export async function claimOpen(tx: Tx, businessId: string, branchId: string, total: number): Promise<boolean> {
+export async function claimOpen(tx: Tx, businessId: string, branchId: string, sale: { total: number; closedAt: Date | null }): Promise<boolean> {
   const program = await programAt(tx, businessId, branchId);
-  return !!program?.receiptClaim && program.active && program.type !== 'DISCOUNT' && total >= program.minSpend && (await isModuleEnabled(tx, 'LOYALTY'));
+  if (!program?.receiptClaim || !program.active || program.type === 'DISCOUNT') return false;
+  // Müşteri uygulaması işletmenin ortak programıyla açılır; o kapalıyken şubenin fişinde düğme boşa götürürdü.
+  if (program.programBranchId && !(await tx.loyaltyProgram.count({ where: { businessId, active: true } }))) return false;
+  // Üye fişi açınca belli değildir: kademelerden birinin sınırı yetiyorsa açık sayılır, kesin kararı kazanım verir.
+  const tiers = tiersApply(program.type) ? await tierSetAt(tx, program, sale.closedAt ?? undefined) : null;
+  const least = tiers ? Math.min(...tiers.tiers.map((t) => t.minSpend ?? program.minSpend)) : program.minSpend;
+  return sale.total >= least && (await isModuleEnabled(tx, 'LOYALTY'));
 }
 
-export const claimClosed = () => new ConflictException('Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş ya da puanı alınmış olabilir.');
+export const claimClosed = () => new ConflictException('Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş, puanı alınmış ya da puan kazandırmayan ürünlerden oluşuyor olabilir.');
 
 /** Üyenin günlük hakkı. Kilit, aynı üyenin iki fişi aynı anda istemesini sıraya koyar. */
 export async function holdDailyClaim(tx: Tx, memberId: string, ref: string, now = new Date()) {

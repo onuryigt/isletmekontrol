@@ -90,6 +90,7 @@ const dict: Dictionary = {
   'Fişinizden {n} damga kazandınız.': 'Sellos obtenidos con su recibo: {n}.',
   'Fişinizden {tutar} puan kazandınız.': 'Ha obtenido {tutar} puntos con su recibo.',
   'Fişinizin puanı için üye olun ya da giriş yapın.': 'Regístrese o inicie sesión para obtener los puntos de su recibo.',
+  'Fişinizin puanı için üye olun.': 'Hágase socio para obtener los puntos de su recibo.',
   'Fişinizin puanı yazılıyor…': 'Añadiendo los puntos de su recibo…',
   'Fişte ya da mesajda gelen kodu ekleyin, kasada gösterip kullanın.': 'Añada el código del recibo o mensaje y muéstrelo en caja.',
   'Geç|tanıtım': 'Omitir',

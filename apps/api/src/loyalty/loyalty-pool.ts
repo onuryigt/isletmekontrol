@@ -95,7 +95,9 @@ const increments = (by: Record<string, number | undefined>) => Object.fromEntrie
 export async function bump(tx: Tx, m: { memberId: string; accountId: string; programBranchId?: string | null }, by: Counters) {
   const { visitCount, lastVisitAt, lastActivityAt, ...points } = by;
   const pool = { ...increments(points), ...(lastActivityAt ? { lastActivityAt } : {}) };
-  const person = { ...increments({ visitCount }), ...(lastVisitAt ? { lastVisitAt } : {}) };
+  const person = increments({ visitCount });
+  // Geçmiş bir alışveriş sonradan yazılınca üyenin son ziyareti geriye gitmez.
+  if (lastVisitAt) await tx.loyaltyMember.updateMany({ where: { id: m.memberId, OR: [{ lastVisitAt: null }, { lastVisitAt: { lt: lastVisitAt } }] }, data: { lastVisitAt } });
   if (!m.programBranchId) {
     await tx.loyaltyMember.update({ where: { id: m.memberId }, data: { ...pool, ...person } });
     return;

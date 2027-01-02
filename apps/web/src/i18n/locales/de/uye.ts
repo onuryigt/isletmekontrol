@@ -90,6 +90,7 @@ const dict: Dictionary = {
   'Fişinizden {n} damga kazandınız.': 'Stempel von Ihrem Beleg: {n}.',
   'Fişinizden {tutar} puan kazandınız.': 'Sie haben {tutar} Punkte mit Ihrem Beleg gesammelt.',
   'Fişinizin puanı için üye olun ya da giriş yapın.': 'Werden Sie Mitglied oder melden Sie sich an, um die Punkte Ihres Belegs zu erhalten.',
+  'Fişinizin puanı için üye olun.': 'Werden Sie Mitglied, um die Punkte Ihres Belegs zu erhalten.',
   'Fişinizin puanı yazılıyor…': 'Punkte Ihres Belegs werden gutgeschrieben…',
   'Fişte ya da mesajda gelen kodu ekleyin, kasada gösterip kullanın.': 'Fügen Sie den Code vom Bon oder aus der Nachricht hinzu und zeigen Sie ihn an der Kasse.',
   'Geç|tanıtım': 'Überspringen',

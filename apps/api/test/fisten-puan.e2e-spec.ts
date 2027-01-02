@@ -2,6 +2,7 @@
 import request from 'supertest';
 
 import { receiptTrackingUrl } from '../src/pos/qr/receipt-tracking';
+import { tillKit, type Till } from './pos-kasa-gun-kit';
 import { pos5Setup, Pos5 } from './pos5-kit';
 
 jest.setTimeout(180_000);
@@ -119,5 +120,76 @@ describe('fişten puan', () => {
     expect((await k.db.query('SELECT customer_ref FROM pos_tickets WHERE id = $1', [t.id])).rows[0].customer_ref).toBeNull();
     await k.db.query(`UPDATE loyalty_programs SET min_spend = 0`);
     await claim(m.session, link(t.id)).expect(200);
+  });
+
+  it('kademeye özel en az harcama programınkinden düşükse o fiş de puan verir', async () => {
+    const tiers = (enabled: boolean) => k.kit.api(k.A).put('/loyalty/tiers').send({ businessId: k.A.businessId, enabled, items: [{ name: 'Üye', threshold: 0, rateBp: 500, minSpend: 0 }] }).expect(200);
+    await k.db.query(`UPDATE loyalty_programs SET min_spend = 999999`);
+    // Kazanımda satış anının kademesi geçerlidir: sonradan açılan kademe eski fişi açmaz.
+    const early = await paid();
+    await tiers(true);
+    expect((await receipt(early.id)).claim).toBeNull();
+    const t = await paid();
+    expect((await receipt(t.id)).claim).toEqual({ appToken });
+    const m = await join();
+    expect((await claim(m.session, link(t.id)).expect(200)).body.points).toBe(1_500);
+    await tiers(false);
+    await k.db.query(`UPDATE loyalty_programs SET min_spend = 0`);
+  });
+
+  it('dünkü fişin puanı bugünkü ziyareti geriye almaz', async () => {
+    const [old, today] = [await paid(), await open()];
+    await k.db.query(`UPDATE pos_tickets SET closed_at = now() - interval '20 hours', opened_at = now() - interval '21 hours' WHERE id = $1`, [old.id]);
+    const m = await join();
+    await pay((await k.kit.cmd(k.M(), today, { type: 'SET_CUSTOMER', customer: m.code })).ticket);
+    const last = async () => (await k.db.query('SELECT last_visit_at, visit_count FROM loyalty_members WHERE code = $1', [m.code])).rows[0];
+    const before = await last();
+    expect(before.visit_count).toBe(1);
+    await claim(m.session, link(old.id)).expect(200);
+    expect(await last()).toEqual({ last_visit_at: before.last_visit_at, visit_count: 2 });
+  });
+
+  it('ortak program kapalıyken müşteri uygulaması açılmaz: fişte düğme çıkmaz', async () => {
+    const t = await paid();
+    await k.kit.api(k.A).post('/branches').send({ businessId: k.A.businessId, name: 'Kadıköy' }).expect(201);
+    const confirm = (await k.kit.api(k.A).get(`/loyalty/branch-programs/${k.A.branchId}/preview`).expect(200)).body.moving;
+    await k.kit.api(k.A).post(`/loyalty/branch-programs/${k.A.branchId}/split`).send({ confirm }).expect(200);
+    expect((await receipt(t.id)).claim).toEqual({ appToken });
+    await k.db.query('UPDATE loyalty_programs SET active = false');
+    expect((await receipt(t.id)).claim).toBeNull();
+  });
+});
+
+describe('gün sonu alınmış günün fişi', () => {
+  let k: Till;
+  beforeAll(async () => { k = await tillKit('Kapalı Gün Kafe'); });
+  afterAll(async () => k?.close());
+
+  it('puanı yazılır; tutar, vergi, ödeme ve gün değişmez', async () => {
+    const { kit, A, db, app, items } = k;
+    const http = () => request(app.getHttpServer());
+    await kit.api(A).put('/modules/LOYALTY').send({ enabled: true }).expect(200);
+    await kit.api(A).put('/loyalty/program').send({ businessId: A.businessId, type: 'POINTS', active: true, name: 'Puan', earnRateBp: 500 }).expect(200);
+    await kit.api(A).put('/pos-admin/loyalty/control/receipt-claim').send({ businessId: A.businessId, receiptClaim: true }).expect(200);
+    const appToken = (await kit.api(A).get('/mobile-admin').query({ businessId: A.businessId }).expect(200)).body.appToken;
+    const till = await k.open(0);
+    const sold = await k.sell(items.kebap);
+    await k.count(till.id, { cash: 30_000, endDay: false });
+    await k.finish();
+    expect((await k.rows('SELECT count(*)::int AS n FROM pos_drawer_days WHERE branch_id = $1'))[0].n).toBe(1);
+    const money = async () => ({
+      ticket: (await db.query('SELECT total, tax_total, subtotal, discount_total, treat_total, service_charge_total, business_date, closed_at, status FROM pos_tickets WHERE id = $1', [sold.id])).rows[0],
+      payments: (await db.query('SELECT kind, status, amount, drawer_session_id, settled_at FROM pos_ticket_payments WHERE ticket_id = $1', [sold.id])).rows,
+      sale: (await db.query('SELECT s.total, s.tax_total, s.business_date, s.sold_at FROM sales s JOIN pos_tickets t ON t.sale_id = s.id WHERE t.id = $1', [sold.id])).rows[0],
+      saleItems: (await db.query('SELECT i.name, i.quantity, i.total FROM sale_items i JOIN pos_tickets t ON t.sale_id = i.sale_id WHERE t.id = $1', [sold.id])).rows,
+      salePayments: (await db.query('SELECT p.method, p.amount FROM sale_payments p JOIN pos_tickets t ON t.sale_id = p.sale_id WHERE t.id = $1', [sold.id])).rows,
+    });
+    const before = await money();
+    const token = receiptTrackingUrl({ accountId: A.accountId, branchId: A.branchId, ticketId: sold.id }, Date.now(), 'receipt').split('#')[1];
+    const m = (await http().post('/mobile-app/join').set('x-app-token', appToken).send({ name: 'Üye', consent: true }).expect(201)).body;
+    const res = await http().post('/mobile-app/receipt-claim').set('x-member-session', m.session).send({ token });
+    expect([res.status, res.body]).toEqual([200, { points: 1_500, balance: 1_500 }]);
+    expect(await money()).toEqual(before);
+    expect((await db.query('SELECT customer_ref FROM pos_tickets WHERE id = $1', [sold.id])).rows[0].customer_ref).toBe(`c:${m.code}`);
   });
 });
