@@ -2,7 +2,9 @@ import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import './order-entry.css';
 import { useEffect, useRef, useState } from 'react';
+import { ApiError } from '../../../api/client';
 import { errorText } from '../../../components/common';
+import { dropRepeat } from '../../../lib/doubleTap';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { importAddressFile } from './addressFile';
 import { type Say, useLanguage, useSharedLocale } from '../terminalLanguage';
@@ -17,6 +19,8 @@ const fieldLabels = (tr: Say): Record<keyof typeof empty, string> => ({
 const kindLabel = (kind: string, tr: Say) => kind === 'Bireysel' ? tr('Bireysel', 'Individual') : kind === 'Kurumsal' ? tr('Kurumsal', 'Company') : kind;
 /** Ekranda çevrilmiş görünen hazır tip yazılınca kayıttaki karşılığı. */
 const kindValue = (text: string, tr: Say) => ['Bireysel', 'Kurumsal'].find(k => kindLabel(k, tr).toLocaleLowerCase() === text.trim().toLocaleLowerCase()) ?? text;
+/** Telefon başka adla kayıtlıysa kayıtlı ad; başka hatada boş. */
+const takenName = (e: unknown) => (e instanceof ApiError && e.code === 'CUSTOMER_NAME_DIFFERENT' ? (e.details as { conflicts?: { name: string }[] } | undefined)?.conflicts?.[0]?.name ?? '' : '');
 const PAST = 5;
 /** Müşterinin geçmiş siparişleri; paket siparişi sepeti, notu ve ödeme türüyle yeniden açılır. */
 function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: (c: Customer) => void }) {
@@ -67,6 +71,8 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [taken, setTaken] = useState('');
+  const [saving, setSaving] = useState(false);
   const seq = useRef(0);
   const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [searched, setSearched] = useState(false);
@@ -100,11 +106,29 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
     const number = query.replace(/[\s()-]/g, '');
     setNeighborhood(a?.neighborhood ?? '');
     setDraft({ name: c?.name ?? '', kind: c?.kind ?? 'Bireysel', phone: c?.phone ?? (/^\+?\d{10,14}$/.test(number) ? number : ''), address: a?.address ?? '', note: a?.note ?? '', location: a?.location ?? '', label: a?.label ?? '', contact: a?.contact ?? '', addressId: a?.id });
+    setTaken('');
     setEditing(true);
   }
-  async function run(fn: () => Promise<unknown>, q = query) {
+  async function run(fn: () => Promise<unknown>, q = query, handled?: (e: unknown) => boolean) {
     try { await fn(); setEditing(false); setMessage(tr('Adres defteri güncellendi.', 'Address book updated.')); if (q === query) await search(q); else setQuery(q); }
-    catch (e) { setError(errorText(e)); }
+    catch (e) { if (!handled?.(e)) setError(errorText(e)); }
+  }
+  /** Sipariş alırken yazılan adres kaydedilince seçilir; bulunamazsa liste açık kalır. */
+  async function save(onNameConflict?: 'KEEP' | 'UPDATE') {
+    if (saving) return;
+    const address = draft.address.trim();
+    const row = { ...draft, kind: kindValue(draft.kind, tr), address: draft.address || undefined,
+      ...(zonesActive && address ? { neighborhood } : {}), ...(onNameConflict ? { onNameConflict } : {}) };
+    setSaving(true); setError(''); setTaken('');
+    try {
+      await run(async () => {
+        await (download ? api.post('/import', { rows: [row] }) : api.post('/customer', row));
+        if (!onPick || !address) return;
+        const [c] = await api.post<Customer[]>('/customers', { query: draft.phone }).catch(() => []);
+        const a = c?.addresses.find(x => x.id === draft.addressId) ?? c?.addresses.find(x => x.address === address);
+        if (a) onPick(c, a);
+      }, draft.phone, e => { const name = takenName(e); setTaken(name); return !!name; });
+    } finally { setSaving(false); }
   }
   return <section className="stack address-book">
     <div className="row address-book__search">
@@ -129,13 +153,11 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
     {!editing && !error && searched && query.trim() && !list.length && <small role="status">{tr('Eşleşen müşteri bulunamadı.', 'No matching customer found.')}</small>}
     {editing && <form className="card stack" autoComplete="off" onSubmit={e => {
       e.preventDefault();
-      const row = { ...draft, kind: kindValue(draft.kind, tr), address: draft.address || undefined,
-        ...(zonesActive && draft.address.trim() ? { neighborhood } : {}) };
-      void run(() => download ? api.post('/import', { rows: [row] }) : api.post('/customer', row), draft.phone);
+      void save();
     }}>
       <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map(k => {
         const phoneField = k === 'phone' || k === 'contact';
-        const update = (value: string) => setDraft(d => ({ ...d, [k]: value }));
+        const update = (value: string) => { setDraft(d => ({ ...d, [k]: value })); if (k === 'name' || k === 'phone') setTaken(''); };
         return k === 'note' ? (
           <NoteKeyboard key={k} value={draft.note} onChange={update} label={labels.note}>
             <label>{labels.note}<input value={draft.note} onChange={e => update(e.target.value)} /></label>
@@ -154,7 +176,14 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
         {neighborhoods.map(name => <option key={name} value={name}>{name}</option>)}
       </select></label>}
       <small>{tr('Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.', 'The same mobile number links to one card. If the same address is added again, its note and location are updated.')}</small>
-      <div className="row"><button className="go">{tr('Kaydet', 'Save')}</button><button type="button" onClick={() => setEditing(false)}>{tr('Vazgeç', 'Cancel')}</button></div>
+      {taken && <div role="alert" className="stack">
+        <p>{tr('Bu telefon "{ad}" adına kayıtlı. Hangi ad kalsın?', 'This phone is registered to "{ad}". Which name should be kept?', { ad: taken })}</p>
+        <div className="row">
+          <button type="button" onClick={() => void save('KEEP')}>{tr('Kayıtlı adı koru: {ad}', 'Keep the saved name: {ad}', { ad: taken })}</button>
+          <button type="button" onClick={() => void save('UPDATE')}>{tr('Adı değiştir: {ad}', 'Change the name: {ad}', { ad: draft.name.trim() })}</button>
+        </div>
+      </div>}
+      <div className="row"><button className="go" disabled={saving} onClick={dropRepeat}>{tr('Kaydet', 'Save')}</button><button type="button" onClick={() => setEditing(false)}>{tr('Vazgeç', 'Cancel')}</button></div>
     </form>}
     <div className="list stack address-book__results">
       {list.map(c => <article key={c.id} className="card stack address-book__customer">
