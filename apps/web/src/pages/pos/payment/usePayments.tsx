@@ -542,9 +542,13 @@ export function usePayments(d: PaymentDeps) {
     setScreen(false);
   }, [cancelMemberCheck]);
 
+  /** Birlikte alınan öteki hesabın nakdi; para üstü ve fiş uyarısıyla aynı bildirimde durur. */
+  const alsoText = (also: { name: string; remaining: number }) =>
+    say('{name}: {amount} nakit de alındı.', '{name}: {amount} cash also received.', { name: also.name, amount: fmtMoney(also.remaining, ref.current.currency) });
+
   /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
   const after = useCallback(
-    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, opened: Ticket, paymentId?: string | null, cardWarning?: string, queuedResult = false, capture?: (r: ButtonReceipt) => void) => {
+    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, opened: Ticket, paymentId?: string | null, cardWarning?: string, queuedResult = false, capture?: (r: ButtonReceipt) => void, also?: { name: string; remaining: number }) => {
       const dd = ref.current;
       const ticketId = opened.id;
       const resolvedId = dd.resolveTicket?.(ticketId) ?? ticketId;
@@ -595,7 +599,7 @@ export function usePayments(d: PaymentDeps) {
           return;
         }
         closeAll();
-        dd.onPaid(res);
+        dd.onPaid(also ? { ...res, paidTogether: { name: also.name, amount: also.remaining } } : res);
         return;
       }
       const left = amountsOf(res).remaining;
@@ -605,7 +609,7 @@ export function usePayments(d: PaymentDeps) {
         setConfirmedItem({ ticketId: res.id, version: res.version, paymentId: fresh.id, remaining: left });
       }
       // Hesap açık kaldığında "Ödeme alındı" ekranı çıkmaz; verilecek para üstü bildirimde kalır.
-      const back = fresh?.change ? { sticky: true, text: ` ${tr('Para üstü', 'Change')} ${fmtMoney(fresh.change, dd.currency)}` } : { text: '' };
+      const back = fresh?.change || also ? { sticky: true, text: `${also ? ` ${alsoText(also)}` : ''}${fresh?.change ? ` ${tr('Para üstü', 'Change')} ${fmtMoney(fresh.change, dd.currency)}` : ''}` } : { text: '' };
       if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency)}${back.text} ${posPhrase(res.localPrintWarning, tr)}` });
       else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', ...back, text: tr('Ödeme tamam. "Adisyonu kapat" ile kapatın.', 'Payment complete. Close the ticket.') + back.text });
       else dd.notify({ severity: 'success', ...back, text: paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency) + back.text });
@@ -615,7 +619,7 @@ export function usePayments(d: PaymentDeps) {
 
   /** PAY: kuyruktan; onay gerekirse yerinde onay. Hata fırlatır (pencere gösterir). */
   const pay = useCallback(
-    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }, force = false, capture?: (r: ButtonReceipt) => void, currentButton?: () => boolean, also?: TogetherPay): Promise<Ticket | null> => {
+    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }, force = false, capture?: (r: ButtonReceipt) => void, currentButton?: () => boolean, also?: TogetherPay & { name: string }): Promise<Ticket | null> => {
       const dd = ref.current;
       // Kart ayrı cihazda çekilmiş olabilir: kayıt olmazsa kasiyer kartı yeniden çekmemeli, tutarı kaydetmeli.
       const cardTaken = !!extra.matchLater || !!extra.externalCardConfirmed;
@@ -683,7 +687,7 @@ export function usePayments(d: PaymentDeps) {
           setStep(null);
           setSpecial(null);
           if (!r.queued) {
-            after(r.ticket, before, null, intent.amount, cur, undefined, cardWarning);
+            after(r.ticket, before, null, intent.amount, cur, undefined, cardWarning, false, undefined, also);
             return r.ticket;
           }
           const current = ref.current;
@@ -693,7 +697,7 @@ export function usePayments(d: PaymentDeps) {
           }
           if (r.ticket.status === 'PAID') {
             closeAll();
-            dd.onPaid(r.ticket);
+            dd.onPaid(also ? { ...r.ticket, paidTogether: { name: also.name, amount: also.remaining } } : r.ticket);
           } else {
             const left = amountsOf(r.ticket).remaining;
             const saved = left
@@ -702,8 +706,8 @@ export function usePayments(d: PaymentDeps) {
             const warning = r.ticket.localPrintWarning;
             // Hesap açık kaldığında verilecek para üstü bildirimde durur.
             const change = method.kind === 'CASH' ? Math.max(0, (extra.tendered ?? 0) - intent.amount - (extra.tip ?? 0)) : 0;
-            const text = [saved, change ? `${say('Para üstü', 'Change')} ${fmtMoney(change, dd.currency)}` : '', warning ? posPhrase(warning, tr) : ''].filter(Boolean).join(' ');
-            dd.notify({ severity: warning ? 'warning' : 'success', text, ...(warning || change ? { sticky: true } : {}) });
+            const text = [saved, also ? alsoText(also) : '', change ? `${say('Para üstü', 'Change')} ${fmtMoney(change, dd.currency)}` : '', warning ? posPhrase(warning, tr) : ''].filter(Boolean).join(' ');
+            dd.notify({ severity: warning ? 'warning' : 'success', text, ...(warning || change || also ? { sticky: true } : {}) });
           }
           return r.ticket;
         }
@@ -1435,8 +1439,9 @@ export function usePayments(d: PaymentDeps) {
           }
           // Para üstünün tamamı ekrandaki hesaba yazılır; öteki hesaba tam kalanı.
           const paid = await pay(method, { amount: remaining, mode: 'AMOUNT' }, { tendered: tendered - row.remaining, ...(note ? { note } : {}) },
-            undefined, false, undefined, undefined, { ticketId: row.ticketId, remaining: row.remaining, version: row.version });
-          if (paid) dd.notify({ severity: 'success', sticky: true, text: say('{name}: {amount} nakit de alındı. Fişi bağlantı gelince basılır.', '{name}: {amount} cash also received. Its receipt prints when the connection is back.', { name: row.name, amount: fmtMoney(row.remaining, dd.currency) }) });
+            undefined, false, undefined, undefined, { ticketId: row.ticketId, remaining: row.remaining, version: row.version, name: row.name });
+// Hesap açık kaldıysa aynı bilgi ödeme bildiriminin içindedir; ikinci bildirim onu silmesin.
+          if (paid?.status === 'PAID') dd.notify({ severity: 'success', sticky: true, text: alsoText(row) });
           return paid;
         }} />}
       {cashSplitOpen && <OfflineSplit onTogether={d.together ? () => { setCashSplitOpen(false); setTogetherOpen(true); } : undefined} lineImage={d.lineImage} resolveLine={d.resolveLine} cashRoom={room} ticket={t} methods={splitCash} available={offlineSplit}

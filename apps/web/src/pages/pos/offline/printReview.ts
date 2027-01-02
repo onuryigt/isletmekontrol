@@ -155,9 +155,9 @@ export class PrintReviews {
     return (await this.list(terminalId)).filter(item => !this.active.has(item.opId));
   }
 
-  inProgress(terminalId: string, ticketId: string) {
+  inProgress(terminalId: string, ticketId: string, mine?: string) {
     for (const item of this.active.values()) {
-      if (item.terminalId === terminalId && this.alias(item.ticketId) === this.alias(ticketId)) return true;
+      if (item.opId !== mine && item.terminalId === terminalId && this.alias(item.ticketId) === this.alias(ticketId)) return true;
     }
     return false;
   }
@@ -168,10 +168,11 @@ export class PrintReviews {
     return rows.find(row => this.alias(row.ticketId) === this.alias(ticketId))?.amount;
   }
 
-  async verify(terminalId: string, ticketId: string) {
-    const items = await this.list(terminalId).catch(() => { throw blocked(); });
+  /** `mine`: bu ödemenin kendi yarım kaydı engel sayılmaz. */
+  async verify(terminalId: string, ticketId: string, mine?: string) {
+    const items = (await this.list(terminalId).catch(() => { throw blocked(); })).filter(item => item.opId !== mine);
     if (items.some(item => item.confirmation && this.alias(item.ticketId) === this.alias(ticketId))) throw review();
-    if (this.inProgress(terminalId, ticketId) || items.some(item => this.alias(item.ticketId) === this.alias(ticketId))) throw blocked();
+    if (this.inProgress(terminalId, ticketId, mine) || items.some(item => this.alias(item.ticketId) === this.alias(ticketId))) throw blocked();
   }
 
   async begin(item: PrintReview) {

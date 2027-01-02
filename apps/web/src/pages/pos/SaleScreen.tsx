@@ -674,7 +674,7 @@ export function SaleScreen({
       return Promise.all(rows.map(async ({ t, place }) => {
         const due = t.paymentConflict ? { reason: 'PAYMENT' as const } : t.payingAt || lockedByOther(t.lock, session.staff.membershipId, Date.now()) ? { reason: 'BUSY' as const }
           : await rt.togetherDue(t.id, t.fromHub ? 0 : t.version);
-        return { ticketId: t.id, version: t.fromHub ? 0 : t.version, name: [place, t.number ? `#${t.number}` : t.tempNumber ? `Ç-${t.tempNumber}` : ''].filter(Boolean).join(' · '), ...due };
+        return { ticketId: t.id, member: !!t.customerLabel, version: t.fromHub ? 0 : t.version, name: [place, t.number ? `#${t.number}` : t.tempNumber ? `Ç-${t.tempNumber}` : ''].filter(Boolean).join(' · '), ...due };
       }));
     },
   } : undefined;

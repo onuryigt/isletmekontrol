@@ -243,6 +243,9 @@ function receiptIdentity(row: Pick<PrintReview, 'opId' | 'ticketId' | 'originTer
     row.expectedRemaining, result.status, result.status === 'REJECTED' ? null : [result.paymentId, result.version, result.remaining]]);
 }
 
+/** Birlikte tahsil edilecek öteki adisyon: kalanı ya da neden seçilemediği. */
+export type TogetherDue = { remaining: number; payments: Ticket['payments'] } | { reason: 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' | 'SPLIT' | 'DELIVERY' };
+
 export class OfflineRuntime {
   readonly db: PosDb;
   readonly printReviews: PrintReviews;
@@ -1162,8 +1165,9 @@ export class OfflineRuntime {
   /**
    * Birlikte tahsil edilecek adisyonun kalanı; kesin bilinmiyorsa ya da başka bir işi bekliyorsa nedeni.
    * `version`: masa planında görünen sürüm. Cihazdaki kopya ondan eskiyse tutara güvenilmez.
+   * `mine`: bu tahsilatın kendi kayıt numarası; kendi yarım fiş kaydı engel sayılmaz.
    */
-  async togetherDue(id: string, version = 0): Promise<{ remaining: number } | { reason: 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' }> {
+  async togetherDue(id: string, version = 0, mine?: string): Promise<TogetherDue> {
     const entries = this.outbox.forTicket(id);
     const opened = entries.some(e => e.kind === 'OPEN');
     if (!opened) {
@@ -1171,24 +1175,31 @@ export class OfflineRuntime {
       if (!latest || latest.status !== 'OPEN' || latest.version < version) return { reason: 'AMOUNT' };
       this.engine.noteTicket(latest);
     }
-    return this.togetherNow(id);
+    // Yanıtı kaybolan ya da fişi yarım kalan ödeme ekrandaki hesapta nasıl durduruyorsa burada da durdurur.
+    const ticket = this.engine.ticketAlias(id);
+    const uncertain = await Promise.all([this.listLost(), this.printReviews.verify(this.terminalId, id, mine)])
+      .then(([lost]) => lost.some(op => this.engine.ticketAlias(op.ticketId) === ticket), () => true);
+    return uncertain ? { reason: 'PAYMENT' } : this.togetherNow(id);
   }
 
-  /** Aynı denetim, beklemeden: kayıt yazılmadan hemen önce de bakılır. */
-  togetherNow(id: string): { remaining: number } | { reason: 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' } {
+  /** Aynı denetim, beklemeden: kayıt yazılmadan hemen önce de bakılır. Bağlantının durumu sonucu değiştirmez. */
+  togetherNow(id: string): TogetherDue {
     const entries = this.outbox.forTicket(id);
     const known = this.engine.knownTicket(id);
-    if (entries.some(e => e.state === 'conflict' || e.hubPrint?.state === 'printing') || this.outbox.closedTickets().has(id) ||
-        known?.pendingTotal || known?.split || known?.payingAt) return { reason: 'PAYMENT' };
-    if (known?.orderType === 'DELIVERY') return { reason: 'PAYMENT' };
-    if (known?.needsGuestCount || known?.requiresPackageMember) return { reason: 'GUESTS' };
+    if (this.hasLostPayment(id) || entries.some(e => e.state === 'conflict' || e.hubPrint?.state === 'printing') || this.outbox.closedTickets().has(id) ||
+        known?.pendingTotal || known?.payingAt) return { reason: 'PAYMENT' };
+    if (known?.split) return { reason: 'SPLIT' };
+    if (known?.orderType === 'DELIVERY') return { reason: 'DELIVERY' };
     const view = this.hub.view(id);
     const t = view?.ticket;
+    const menu = this.hubMenu(!!known?.tableId)?.items;
+    const items = [...(known?.lines ?? []).map(l => l.menuItemId), ...entries.map(e => e.cmd?.type === 'ADD_ITEM' ? e.cmd.menuItemId : null)];
+    if (known?.needsGuestCount || known?.requiresPackageMember || items.some(item => !!item && menu?.get(item)?.isPackage)) return { reason: 'GUESTS' };
     if (!view?.open || !t || t.priceIncomplete || t.clockIssue || !t.lines.length || t.lines.some(l => l.incomplete) ||
         known?.localPriceIssue || !Number.isSafeInteger(t.net) || !Number.isSafeInteger(t.paid)) return { reason: 'AMOUNT' };
     if (view.lines.some(l => !l.sent)) return { reason: 'KITCHEN' };
     const remaining = t.net! - t.paid!;
-    return remaining > 0 ? { remaining } : { reason: 'PAYMENT' };
+    return remaining > 0 ? { remaining, payments: known?.payments ?? [] } : { reason: 'PAYMENT' };
   }
 
   /** Kesintide adisyonun güncel garsonu: ana kasanın bildirdiği, sonra bu cihazın kuyruğundaki seçim. */

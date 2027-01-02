@@ -618,15 +618,20 @@ export function useTicket(
         membershipId: staff.membershipId, staffName: staff.name, createdAt: draft.createdAt, offline: true, closes: rt.autoCloseOnPaid, paymentCurrency: draft.paymentCurrency,
       } : null;
       const otherChanged = () => new ApiError(409, 'Öteki hesap değişti. İki hesap için de para almadan tutarı yeniden kontrol edin.', 'POS_PAY_TOGETHER');
+      // Nakit alındıktan sonra bağlantının gelmesi hesabı değiştirmez: yalnız öteki hesabın aynı kaldığına bakılır.
       const otherSame = () => {
-        const due = rt.canPayTogether ? rt.togetherNow(also!.ticketId) : null;
+        const due = rt.hub.role !== 'client' && rt.db.persistent ? rt.togetherNow(also!.ticketId) : null;
         return !!due && 'remaining' in due && due.remaining === also!.remaining && (!held || held.check());
+      };
+      const verifyOther = async () => {
+        await rt.outbox.verifyPayments(also!.ticketId);
+        const due = await rt.togetherDue(also!.ticketId, also!.version, other!.opId);
+        if (!('remaining' in due) || due.remaining !== also!.remaining) throw otherChanged();
       };
       let held: Awaited<ReturnType<typeof rt.hub.holdPayment>> = null;
       if (other) {
-        if (viaHub || source !== 'cash' || also!.ticketId === tid || !closes && cmd.amount !== left) throw otherChanged();
-        await rt.outbox.verifyPayments(other.ticketId);
-        await rt.togetherDue(other.ticketId, also!.version);
+        if (!rt.canPayTogether || viaHub || source !== 'cash' || also!.ticketId === tid || !closes && cmd.amount !== left) throw otherChanged();
+        await verifyOther();
         if (rt.hub.role === 'hub' && !(held = await rt.hub.holdPayment(other))) throw otherChanged();
         if (!otherSame()) {
           held?.release();
@@ -669,7 +674,12 @@ export function useTicket(
           throw new ApiError(409, 'Hesap değişti. Para almadan tutarı yeniden girin.', 'POS_HUB_PAY_STALE',
             refresh ? { ticket: latest } : undefined);
         }
+        if (other) await verifyOther();
       } : null;
+      const dropReviews = async () => {
+        await rt.printReviews.remove(draft.terminalId, opId);
+        if (other) await rt.printReviews.remove(draft.terminalId, other.opId);
+      };
       const print = async () => {
         if (verifyCash) await verifyCash();
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
@@ -682,13 +692,26 @@ export function useTicket(
                 membershipId: staff.membershipId, staffName: staff.name, amount: cmd.amount ?? left, card: !!cmd.matchLater, at: draft.createdAt, paymentCurrency: draft.paymentCurrency,
               });
               reserved = true;
+              // Birlikte alınan nakitte kasa yarıda kapanırsa iki hesap da kendi tutarıyla kontrol listesinde kalır.
+              if (other) {
+                try {
+                  await rt.printReviews.begin({
+                    opId: other.opId, ticketId: other.ticketId, terminalId: draft.terminalId, ticket: rt.ticketName(other.ticketId),
+                    membershipId: staff.membershipId, staffName: staff.name, amount: also!.remaining, card: false, at: draft.createdAt, paymentCurrency: draft.paymentCurrency,
+                  });
+                } catch (error) {
+                  await rt.printReviews.remove(draft.terminalId, opId);
+                  reserved = false;
+                  throw error;
+                }
+              }
               // Disk yazımı beklerken başka sekme ödeme almış olabilir.
               // Bu noktada yazıcıya henüz iş gitmedi. Yalnız bu niyeti kaldır.
               if (verifyCash) {
                 try {
                   await verifyCash();
                 } catch (error) {
-                  await rt.printReviews.remove(draft.terminalId, opId);
+                  await dropReviews();
                   reserved = false;
                   throw error;
                 }
@@ -743,7 +766,7 @@ export function useTicket(
         return other ? rt.submit(entry, other) : rt.submit(entry);
       };
       const review = (saved = false) => {
-        const amount = fmtMoney(cmd.amount ?? left);
+        const amount = other ? `${fmtMoney((cmd.amount ?? left) + also!.remaining)} (${rt.ticketName(tid)} + ${rt.ticketName(other.ticketId)})` : fmtMoney(cmd.amount ?? left);
         const message = saved
           ? `${amount} ödeme kaydedildi. Toplamı ve iki kasanın kayıtlarını kontrol edin. Tekrar para almayın.`
           : `${amount} ödeme bu kasaya kaydedilmedi. Çıkan fiş geçersiz. ${cmd.matchLater
@@ -782,9 +805,13 @@ export function useTicket(
       const { stored, outcome } = await collect().then(async result => {
         // Kuyruğa kalıcı yazı tamamlanmadan inceleme kaydını silme. Temizleme
         // sorunu, yazılmış bir ödemenin tekrar istenmesine yol açmamalı.
-        if (reserved) await rt.printReviews.remove(draft.terminalId, opId).catch(() => undefined);
+        if (reserved) await dropReviews().catch(() => undefined);
         return result;
-      }).finally(() => { held?.release(); rt.printReviews.finish(opId); });
+      }).finally(() => {
+        held?.release();
+        rt.printReviews.finish(opId);
+        if (other) rt.printReviews.finish(other.opId);
+      });
       // §24: kesin kayıt hemen ana kasaya gider; ulaşmazsa kuyruk yeniden dener.
       if (viaHub) void rt.hub.sendPay(opId);
       if (label) void rt.trackPayPrint(stored, label);
