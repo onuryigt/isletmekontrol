@@ -265,6 +265,10 @@ const dict: Record<string, string> = {
   "Oranı yazmayan matrah": "База НДС без ставки",
   "Oranı yazmayan KDV": "НДС без ставки",
   "Oranı bilinmiyor": "Ставка неизвестна",
+  "Kendi kanallarınızın payı": "Доля ваших собственных каналов",
+  "Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu, iadede de satış günündeki oranla hesaplanır. Kartlardaki paket payı bu kanalın paketlerini de sayar.": "Ваш собственный канал продаж со ставкой комиссии выделен в отдельную строку; его продажи не входят в строки зала, самовывоза и доставки. Комиссия, в том числе по возвратам, считается по ставке дня продажи. Доля доставки на карточках учитывает и доставки этого канала.",
+  "{n} fişte kendi satış kanalınızın komisyon oranı girilmemiş. Komisyon sonrası tutar hesaplanmadı; oranı paket sipariş ayarlarından daha eski bir başlangıç tarihiyle girin.": "Чеки вашего собственного канала продаж без ставки комиссии: {n}. Сумма после комиссии не рассчитана; укажите ставку в настройках доставки с более ранней датой начала.",
+  "Kendi kanalı": "Свой канал",
 };
 
 export default dict;

@@ -1,3 +1,4 @@
+import { OwnChannels } from './CommissionSettings';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
@@ -244,6 +245,16 @@ describe('Paket panosu', () => {
     const free = row.nextElementSibling as HTMLTableRowElement;
     expect(free.cells[4].textContent).toContain('0,00');
     expect(free.cells[5].textContent).toBe(row.cells[3].textContent);
+  });
+  it('kendi kanalına komisyon girilmişse kanal tablosunun onu düşmediğini söyler', async () => {
+    const data = { ...board, channels: [], reportRange: { from: '2027-01-01', to: '2027-01-01' } };
+    const note = /Kendi satış kanallarınızın komisyonu bu tabloda düşülmez/;
+    const view = render(<OrdersPanel api={setup(undefined, { ...data, ownCommission: true }).api.delivery} />);
+    expect(await screen.findByText(note)).toBeVisible();
+    view.unmount();
+    render(<OrdersPanel api={setup(undefined, data).api.delivery} />);
+    await screen.findByText(/Kanal performansı/);
+    expect(screen.queryByText(note)).toBeNull();
   });
   it('panelde nakit devri ve eksik maliyetli kanal', async () => {
     const { api } = setup(undefined, {
@@ -1170,4 +1181,19 @@ describe('Yoğun durumu', () => {
     expect(await d.findByRole('alert')).toBeVisible();
     expect(sent(post)).toEqual([['/busy', { minutes: 30, extra: 0, stop: true }]]);
   });
+});
+
+it('kendi satış kanalının komisyonu kendi adıyla kaydedilir, oransız tür öyle yazar', async () => {
+  const save = vi.fn().mockResolvedValue(true);
+  render(<OwnChannels save={save} channels={[
+    { name: 'Wolt', commission: { rateBp: 1250, history: [{ from: '2026-01-02', rateBp: 1250, byName: 'Ece' }] } },
+    { name: 'Servis aracı', commission: { rateBp: null, history: [] } },
+  ]} />);
+  const card = screen.getByText('Servis aracı').closest('details')!;
+  expect(within(card).getAllByText(/Oran girilmedi/).length).toBeGreaterThan(0);
+  expect(screen.getByText('Wolt').closest('summary')).toHaveTextContent('12,5');
+  fireEvent.change(within(card).getByLabelText('Yeni komisyon (%)'), { target: { value: '8,5' } });
+  fireEvent.click(within(card).getByText('Komisyonu kaydet'));
+  await waitFor(() => expect(save).toHaveBeenCalledWith('/commission', { platform: 'TYPE:Servis aracı', rateBp: 850 }));
+  expect(within(card).getByText(/önceki satışlar için daha eski bir tarih girin/)).toBeInTheDocument();
 });

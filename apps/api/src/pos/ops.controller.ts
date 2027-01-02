@@ -4,7 +4,7 @@ import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, P
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { REASON_KINDS, ReasonKind } from './ops-policy';
-import { ApprovalsQueryDto, ApproversQueryDto, CreatePromotionDto, UpdatePromotionDto, CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, OpsQueryDto, PutLimitsDto, PreviewRulesDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto, PromotionListQueryDto } from './ops.dto';
+import { ApprovalsQueryDto, ApproversQueryDto, CreatePromotionDto, UpdatePromotionDto, CreateDiscountDto, CreateReasonDto, OpsLogQueryDto, OpsQueryDto, PutLimitsDto, PutMemberLimitDto, PreviewRulesDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto, PromotionListQueryDto } from './ops.dto';
 import { PosOpsService } from './ops-admin.service';
 import { PosApprovalsService } from './ops-approvals.service';
 import { PosAuthService } from './pos-auth.service';
@@ -55,6 +55,12 @@ export class PosOpsAdminController {
   @RequirePermission('POS_MANAGE')
   putLimits(@CurrentAccess() access: Access, @Body() dto: PutLimitsDto) {
     return this.ops.putLimits(access, dto);
+  }
+
+  @Put('member-limits')
+  @RequirePermission('POS_MANAGE')
+  putMemberLimit(@CurrentAccess() access: Access, @Body() dto: PutMemberLimitDto) {
+    return this.ops.putMemberLimit(access, dto);
   }
 
   @Post('reasons')

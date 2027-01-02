@@ -777,15 +777,23 @@ const deliverySales: Run = (kit) =>
     const r = await kit.report('channels', s.q);
     const of = (group: string) => r.rows.find((x) => x.group === group);
     const [market, own] = [of('market'), of('own')];
-    const [net, receipts, all] = [num(market?.net) + num(own?.net), num(market?.receipts) + num(own?.receipts), num(r.totals?.net)];
-    const platforms = (r.sections?.[0]?.rows ?? []).filter((x) => num(x.receipts) || num(x.net))
+    // Oranı girilmiş kendi kanalın satırında masa ve gel-al da vardır; burada yalnız paketi sayılır.
+    const sold = (r.sections?.[0]?.rows ?? []).map((x: Record<string, unknown>): Record<string, unknown> => ('deliveryNet' in x ? { ...x, receipts: x.deliveryReceipts, net: x.deliveryNet, commission: x.deliveryCommission, after: x.deliveryAfter, channel: true } : { ...x, channel: false }));
+    const mine = sold.filter((x) => x.channel);
+    const channels = { net: mine.reduce((a, x) => a + num(x.net), 0), receipts: mine.reduce((a, x) => a + num(x.receipts), 0) };
+    const [net, receipts, all] = [num(market?.net) + num(own?.net) + channels.net, num(market?.receipts) + num(own?.receipts) + channels.receipts, num(r.totals?.net)];
+    const platforms = sold.filter((x) => num(x.receipts) || num(x.net))
       .map((x) => ({ label: String(x.label), type: String(x.type), receipts: num(x.receipts), net: num(x.net), commission: x.after === null ? null : num(x.commission), after: x.after === null ? null : num(x.after) }));
     const sharePct = all > 0 ? Math.round((net / all) * 1000) / 10 : null;
-    const data = { net, receipts, sharePct, marketplace: { net: num(market?.net), receipts: num(market?.receipts) }, own: { net: num(own?.net), receipts: num(own?.receipts) }, platforms };
+    const data = { net, receipts, sharePct, marketplace: { net: num(market?.net), receipts: num(market?.receipts) }, own: { net: num(own?.net), receipts: num(own?.receipts) }, ...(channels.receipts || channels.net ? { channels } : {}), platforms };
     if (!platforms.length) return { text: say('paket servis satışı yok.'), rows: [], data };
     const missing = platforms.some((x) => x.after === null) ? ' ' + say('Komisyon oranı girilmemiş platformun komisyonu hesaplanmadı.') : '';
     return {
-      text: say('Paket servis cirosu {net}, {receipts} fiş{part}. Pazaryeri {num}, komisyonsuz {num2}.{missing}', { net: fmt(net), receipts: nf(receipts), part: sharePct === null ? '' : say('; cironun {sharePct} kadarı', { sharePct: pctText(sharePct) }), num: fmt(num(market?.net)), num2: fmt(num(own?.net)), missing }),
+      text: say(data.channels
+        ? 'Paket servis cirosu {net}, {receipts} fiş{part}. Pazaryeri {num}, komisyonsuz {num2}, kendi kanallarınız {num3}.{missing}'
+        : 'Paket servis cirosu {net}, {receipts} fiş{part}. Pazaryeri {num}, komisyonsuz {num2}.{missing}', {
+        net: fmt(net), receipts: nf(receipts), part: sharePct === null ? '' : say('; cironun {sharePct} kadarı', { sharePct: pctText(sharePct) }), num: fmt(num(market?.net)), num2: fmt(num(own?.net)), num3: fmt(channels.net), missing,
+      }),
       rows: platforms.map((x) => [say(x.label), say(x.type), x.receipts, fmt(x.net), x.commission === null ? '—' : fmt(x.commission), x.after === null ? '—' : fmt(x.after)]),
       data,
     };

@@ -57,6 +57,9 @@ import {
   ORDER_TYPES,
   POS_OPS_INVALIDATE,
   type RoleLimitValues,
+  limitInput,
+  limitValue,
+  UNIT_ADORN,
   SERVICE_CHARGE_HINT,
   SERVICE_CHARGE_LABEL,
   type ServiceChargeKind,
@@ -73,6 +76,7 @@ import { BusinessPicker, NoUnits, PART, usePosBusiness, withPart } from './commo
 import { useLeaveGuard } from './leaveGuard';
 import { DiscountsTab, ReasonsTab } from './OpsLists';
 import { AskedRules } from './AskedRules';
+import { MemberLimits } from './MemberLimits';
 import { t as translate, tx, withSign } from '../../../i18n';
 
 const TABS = [
@@ -156,6 +160,7 @@ export function PosOpsRulesPage() {
                     <RulesTab key={data.business.id} data={data} onDirtyChange={setRulesDirty} guard={leave.guard} />
                     <Box id="rol-limitleri" sx={{ scrollMarginTop: 80 }}>
                       <LimitsTab key={data.business.id} data={data} onDirtyChange={setLimitsDirty} />
+                      {data.memberLimits && <MemberLimits key={'kisi' + data.business.id} businessId={data.business.id} members={data.memberLimits} roles={data.limits} />}
                     </Box>
                   </Stack>
                 )}
@@ -815,22 +820,6 @@ function RulesPreview({ businessId, branchId, rules, labels, busy, onThreshold }
 // ---- Rol limitleri ----
 
 type LimitDraft = Record<keyof RoleLimitValues, string>;
-
-const UNIT_ADORN = { percent: '%', money: '₺', count: 'adet' } as const;
-
-function limitInput(unit: 'percent' | 'money' | 'count', v: number | null): string {
-  if (v === null) return '';
-  return unit === 'money' ? kurusInput(v) : String(v);
-}
-
-/** Alan metni → değer; boş null (sınırsız); geçersizse undefined. */
-function limitValue(unit: 'percent' | 'money' | 'count', text: string): number | null | undefined {
-  if (text.trim() === '') return null;
-  if (unit === 'money') return kurusOf(text) ?? undefined;
-  if (unit === 'percent') return wholePercentOf(text) ?? undefined;
-  const t = text.trim();
-  return /^\d{1,5}$/.test(t) && Number(t) <= 10_000 ? Number(t) : undefined;
-}
 
 function LimitsTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: boolean): void }) {
   const ds = useDs();

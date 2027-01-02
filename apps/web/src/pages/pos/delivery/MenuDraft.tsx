@@ -294,6 +294,8 @@ function Products({ content, p, menu, set, upload }: { content: MenuContent; p: 
     return [r.itemId, { ...r, channels: { ...r.channels, [channel]: rest } }];
   })));
   const keys = [...sections.keys()];
+  const orderSections = (next: string[]) => reorder(next.flatMap((k) => sections.get(k)!.map((r) => r.item.id)));
+  const nameOf = (key: string) => (menu.categories.some((c) => c.id === key) ? categoryPath(menu.categories, key) : t('Kategorisiz'));
   const q = searchKey(search);
   const hidden = rows.filter((r) => r.row.hidden).length;
   return <details open data-tour="c-qr-urunler"><summary>{t('Ürünler')} · {rows.length}{hidden ? ` · ${t('{adet} gizli', { adet: hidden })}` : ''}</summary>
@@ -306,6 +308,7 @@ function Products({ content, p, menu, set, upload }: { content: MenuContent; p: 
       </div>}
       {!!channel && <small role="status">{ranked ? t('{menu} kendi sırasıyla görünür; ortak sıra değişince etkilenmez.', { menu: CHANNEL_LABEL(channel) }) : t('{menu} ortak sırayı izliyor. Sıralayınca yalnız bu menüde değişir.', { menu: CHANNEL_LABEL(channel) })}</small>}
       <label>{t('Ürün ara')}<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
+      {!q && keys.length > 1 && <details><summary>{t('Kategori sırası')}</summary><SortedCategories rows={keys.map((id) => ({ id, name: nameOf(id) }))} onOrder={orderSections} /></details>}
       {keys.map((key, at) => {
         const all = sections.get(key)!;
         const list = q ? all.filter((r) => searchKey(r.item.name).includes(q)) : all;
@@ -314,9 +317,9 @@ function Products({ content, p, menu, set, upload }: { content: MenuContent; p: 
         const move = (to: number) => {
           const next = [...keys];
           next.splice(to, 0, ...next.splice(at, 1));
-          reorder(next.flatMap((k) => sections.get(k)!.map((r) => r.item.id)));
+          orderSections(next);
         };
-        const name = category ? categoryPath(menu.categories, category.id) : t('Kategorisiz');
+        const name = nameOf(key);
         return <section key={key} className="stack" aria-label={name}>
           <div className="row spread"><h3>{name}{category?.showOnQr === false ? <small> · {t('Kategori QR menüde gizli')}</small> : null}</h3>
             {!q && <div className="row">
@@ -331,6 +334,14 @@ function Products({ content, p, menu, set, upload }: { content: MenuContent; p: 
       {q && !rows.some((r) => searchKey(r.item.name).includes(q)) && <p>{t('Aramaya uyan ürün yok.')}</p>}
     </div>
   </details>;
+}
+
+/** Ürünleriyle birlikte taşınır; uzun bölümler yerine kısa listede sürüklenir. */
+function SortedCategories({ rows, onOrder }: { rows: { id: string; name: string }[]; onOrder(ids: string[]): void }) {
+  const sort = useSortable({ items: rows, getId: (r) => r.id, getLabel: (r) => r.name, onReorder: onOrder });
+  return <>{sort.live}<ul aria-label={t('Kategori sırası')} style={{ listStyle: 'none', padding: 0, margin: 0 }}>{sort.ordered.map((r) => <li key={r.id} className="row rule" {...sort.rowProps(r)}>
+    {sort.handle(r)}<span style={{ flex: 1, minWidth: 0 }}>{r.name}</span>
+  </li>)}</ul></>;
 }
 
 function SortedProducts({ rows, fixed, p, languages, upload, onRow, onOrder }: { rows: Row[]; fixed: boolean; p: Panel; languages: string[]; upload: Upload; onRow(r: QrProduct): void; onOrder(ids: string[]): void }) {

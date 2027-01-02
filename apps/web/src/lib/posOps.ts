@@ -120,7 +120,18 @@ export interface OpsRoleLimit extends RoleLimitValues {
   approver: boolean;
 }
 
+/** Kişiye özel limit: dolu alan rolünkinin yerine geçer. */
+export interface OpsMemberLimit {
+  membershipId: string;
+  name: string;
+  roleId: string;
+  roleName: string;
+  limit: (RoleLimitValues & { updatedByName: string | null; updatedAt: string | null }) | null;
+}
+
 export interface OpsAdmin {
+  /** Limitin geçtiği kişiler; alan yoksa sunucu eskidir. */
+  memberLimits?: OpsMemberLimit[];
   /** Sunucu sebep önerilerini veriyor; eski sunucuda yok. */
   reasonSuggestions?: true;
   business: { id: string; name: string };
@@ -362,7 +373,7 @@ export function thresholdText(threshold: number): string {
 export const APPROVAL_REASON_TEXT: Record<string, string> = {
   ROLE: tx('rol kısıtı'),
   PERMISSION: tx('yetkisi yok'),
-  LIMIT: tx('rol limiti'),
+  LIMIT: tx('limit'),
   RULE: tx('işletme kuralı'),
 };
 
@@ -418,3 +429,21 @@ export const OPS_PERMISSION_TEXT: Record<string, string> = {
   POS_REFUND: tx('iade yetkisi'),
   POS_REOPEN: tx('yeniden açma yetkisi'),
 };
+
+// ---- Limit alanları ----
+
+export const UNIT_ADORN = { percent: '%', money: '₺', count: 'adet' } as const;
+
+export function limitInput(unit: 'percent' | 'money' | 'count', v: number | null): string {
+  if (v === null) return '';
+  return unit === 'money' ? kurusInput(v) : String(v);
+}
+
+/** Limit alanının metni → değer; boş null (sınırsız); geçersizse undefined. */
+export function limitValue(unit: 'percent' | 'money' | 'count', text: string): number | null | undefined {
+  if (text.trim() === '') return null;
+  if (unit === 'money') return kurusOf(text) ?? undefined;
+  if (unit === 'percent') return wholePercentOf(text) ?? undefined;
+  const t = text.trim();
+  return /^\d{1,5}$/.test(t) && Number(t) <= 10_000 ? Number(t) : undefined;
+}

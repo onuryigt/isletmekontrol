@@ -101,7 +101,7 @@ export interface DecisionInput {
   percent?: number;
   hasPermission: boolean;
   isApprover: boolean;
-  limit: RoleLimitValues | null;
+  limit: (RoleLimitValues & { /** Kişiye özel girilmiş alanlar. */ personal?: (keyof RoleLimitValues)[] }) | null;
   /** Bugün bu kişinin aynı türde yaptıkları (günlük limit). */
   usedToday?: { amount: number; count: number };
   /** Bu işlemdeki kalem sayısı; boşsa 1. */
@@ -134,33 +134,34 @@ export function decide(i: DecisionInput): Decision {
   if (!i.isApprover) {
     const l = i.limit;
     if (l) {
+      const from = (k: keyof RoleLimitValues) => (l.personal?.includes(k) ? 'Kişi limiti' : 'Rol limiti');
       if (i.action === 'DISCOUNT') {
         if (l.maxDiscountPercent !== null && (i.percent ?? 0) > l.maxDiscountPercent) {
           reasons.add('LIMIT');
-          details.push(`Rol limiti: indirim en çok %${l.maxDiscountPercent}.`);
+          details.push(`${from('maxDiscountPercent')}: indirim en çok %${l.maxDiscountPercent}.`);
         }
         if (l.maxDiscountAmount !== null && i.amount > l.maxDiscountAmount) {
           reasons.add('LIMIT');
-          details.push(`Rol limiti: indirim en çok ${tl(l.maxDiscountAmount)}.`);
+          details.push(`${from('maxDiscountAmount')}: indirim en çok ${tl(l.maxDiscountAmount)}.`);
         }
       }
       if (i.action === 'TREAT' && l.maxTreatDaily !== null && (i.usedToday?.amount ?? 0) + i.amount > l.maxTreatDaily) {
         reasons.add('LIMIT');
-        details.push(`Rol limiti: günde en çok ${tl(l.maxTreatDaily)} ikram (bugün ${tl(i.usedToday?.amount ?? 0)}).`);
+        details.push(`${from('maxTreatDaily')}: günde en çok ${tl(l.maxTreatDaily)} ikram (bugün ${tl(i.usedToday?.amount ?? 0)}).`);
       }
       if (i.action === 'LINE_VOID' || i.action === 'WASTE' || i.action === 'TICKET_CANCEL') {
         if (l.maxVoidCountDaily !== null && (i.usedToday?.count ?? 0) + (i.count ?? 1) > l.maxVoidCountDaily) {
           reasons.add('LIMIT');
-          details.push(`Rol limiti: günde en çok ${l.maxVoidCountDaily} iptal (bugün ${i.usedToday?.count ?? 0}).`);
+          details.push(`${from('maxVoidCountDaily')}: günde en çok ${l.maxVoidCountDaily} iptal (bugün ${i.usedToday?.count ?? 0}).`);
         }
         if (l.maxVoidAmountDaily !== null && (i.usedToday?.amount ?? 0) + i.amount > l.maxVoidAmountDaily) {
           reasons.add('LIMIT');
-          details.push(`Rol limiti: günde en çok ${tl(l.maxVoidAmountDaily)} iptal.`);
+          details.push(`${from('maxVoidAmountDaily')}: günde en çok ${tl(l.maxVoidAmountDaily)} iptal.`);
         }
       }
       if (i.action === 'PRICE_DROP' && l.maxPriceDropPercent !== null && (i.percent ?? 0) > l.maxPriceDropPercent) {
         reasons.add('LIMIT');
-        details.push(`Rol limiti: fiyat en çok %${l.maxPriceDropPercent} düşürülebilir.`);
+        details.push(`${from('maxPriceDropPercent')}: fiyat en çok %${l.maxPriceDropPercent} düşürülebilir.`);
       }
     }
   }

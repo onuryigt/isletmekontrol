@@ -21,10 +21,11 @@ import { cashLimits } from './cash-limit';
 import { PosEventsService } from './events.service';
 import type { RemotePolicyDto } from './remote-policy';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, CHARGE_RECORD, DAILY_EVENT_TYPES, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, PAYMENT_ABANDONED, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
-import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
+import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutMemberLimitDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { canApproveHere } from './pin-check';
 import { readReasonSuggestions, REASON_DAYS } from './reason-suggestions';
+import { limitedStaff, limitFor, limitValues, memberLimitsView, saveMemberLimit } from './member-limits';
 import { approverPool, approversFor, canApprove, dailyUse, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { readableBranches } from './readable-branches';
@@ -249,6 +250,8 @@ export class PosOpsService {
               updatedAt: l?.updatedAt ?? null,
             };
           }),
+        /** Kişiye özel limitler: limitin geçtiği kişiler ve kayıtları. */
+        memberLimits: await memberLimitsView(tx, access.accountId, businessId),
         /** POS-4b: şube kuralları (o işlem için işletme kuralını ezer). */
         branchRules: allRules
           .filter((r) => r.branchId)
@@ -621,6 +624,23 @@ export class PosOpsService {
     });
   }
 
+  /** Tek kişinin limiti; öbür kişilerinkine dokunmaz. */
+  putMemberLimit(access: Access, dto: PutMemberLimitDto) {
+    return this.db.run(access, async (tx) => {
+      this.assert(access, dto.businessId);
+      await this.business(tx, dto.businessId);
+      const { businessId, membershipId } = dto;
+      const member = (await limitedStaff(tx, access.accountId, businessId)).find((m) => m.membershipId === membershipId);
+      if (!member) throw bad('POS_LIMIT_MEMBER', tmsg('Bu kişiye limit konamaz: satış yapmıyor ya da işlemleri onaylayabiliyor.'));
+      const old = await tx.posMemberLimit.findUnique({ where: { businessId_membershipId: { businessId, membershipId } } });
+      const values = limitValues(dto);
+      await saveMemberLimit(tx, { accountId: access.accountId, businessId, membershipId }, values, await actorName(tx, access));
+      await audit(tx, access, { action: 'pos.member_limit_updated', entityType: 'Membership', entityId: membershipId, meta: { businessId, ...changeRows(rowsOf({ item: member.name }, limitValues(old), values)) } });
+      await this.notify(tx, businessId);
+      return { ok: true };
+    });
+  }
+
   /**
    * İşlem günlüğü: ikram, iptal, zayi, indirim, fiyat, servis ücreti, taşıma,
    * birleştirme ve onay kayıtları; şüpheli işaretleri ve personel özeti.
@@ -805,7 +825,7 @@ export class PosOpsService {
       // POS-5: ödeme düzeltme, motorda ödeme silmeyle aynı sebep listesini kullanır.
       reasons.PAYMENT_EDIT = reasons.PAYMENT_VOID ?? [];
       const { single } = await cashLimits(tx, ctx.businessId, ctx.branchId);
-      const limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
+      const limit = await limitFor(tx, ctx);
       const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
       const overrides = (remote?.settings as unknown as RemotePolicyDto | undefined)?.rules ?? [];
       const managers = (await pinHolders(tx, ctx.accountId))
@@ -851,16 +871,7 @@ export class PosOpsService {
           const r = resolveRule(rules, a, ctx.branchId, overrides);
           return r?.enabled ? [{ action: a, threshold: r.threshold, scope: r.scope }] : [];
         }),
-        limit: limit
-          ? {
-              maxDiscountPercent: limit.maxDiscountPercent,
-              maxDiscountAmount: limit.maxDiscountAmount,
-              maxTreatDaily: limit.maxTreatDaily,
-              maxVoidCountDaily: limit.maxVoidCountDaily,
-              maxVoidAmountDaily: limit.maxVoidAmountDaily,
-              maxPriceDropPercent: limit.maxPriceDropPercent,
-            }
-          : null,
+        limit: limit && limitValues(limit),
         /** Düğmeler hep görünür; yetkisi olmayan işlem onayla yapılır. Bu bayraklar "onay gerekir" ipucu içindir. */
         can: {
           treat: has('POS_TREAT'),

@@ -896,6 +896,9 @@ const sozluk: Record<string, string> = {
   "Bahşiş hesap tutarını aşamaz.": "The tip cannot be more than the bill.",
   "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "Tips are not accepted with this payment. Remove the tip and try again.",
   "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "A waiter will approve the order. Please pay at the till.",
+  "Satış kanalı geçersiz.": "Invalid sales channel.",
+  "Satış kanalı satış ayarlarındaki sipariş türlerinde yok. Sayfayı yenileyin.": "This sales channel is not among the order types in sales settings. Refresh the page.",
+  "Bu kişiye limit konamaz: satış yapmıyor ya da işlemleri onaylayabiliyor.": "No limit can be set for this person: they do not sell, or they can approve actions.",
 };
 
 export default sozluk;

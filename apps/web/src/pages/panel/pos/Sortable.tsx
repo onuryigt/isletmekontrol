@@ -51,7 +51,10 @@ export interface SortableOptions<T> {
 export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: SortableOptions<T>) {
   const listId = useId();
   const helpId = useId();
-  const [draft, setDraft] = useState<string[] | null>(null);
+  const [draft, drawDraft] = useState<string[] | null>(null);
+  // Çizim beklenmeden okunur: bırakma, son hareketin çiziminden önce gelebilir.
+  const latest = useRef<string[] | null>(null);
+  const setDraft = (next: string[] | null) => { latest.current = next; drawDraft(next); };
   const [active, setActive] = useState<{ id: string; mode: 'key' | 'pointer' } | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
@@ -88,7 +91,7 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
   };
 
   const shift = (id: string, to: number) => {
-    const cur = draft ?? ids;
+    const cur = latest.current ?? ids;
     const from = cur.indexOf(id);
     if (from < 0 || to < 0 || to >= cur.length || from === to) return;
     setDraft(move(cur, from, to));
@@ -137,7 +140,7 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
 
   const onPointerDown = (id: string) => (e: PointerEvent<HTMLElement>) => {
     if (disabled || pending || e.button !== 0) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    pointer.current = e.pointerId;
     point.current = { x: e.clientX, y: window.innerHeight / 2 };
     setDraft(ids);
     setActive({ id, mode: 'pointer' });
@@ -145,17 +148,18 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
   const over = (id: string, x: number, y: number) => {
     const hit = document.elementFromPoint?.(x, y)?.closest<HTMLElement>('[data-sort-id]');
     const target = hit?.dataset.sortList === listId ? hit.dataset.sortId : undefined;
-    if (!target || target === id) return;
-    const cur = draft ?? ids;
+    if (target === undefined || target === id) return;
+    const cur = latest.current ?? ids;
     shift(id, cur.indexOf(target));
   };
   const overRef = useRef(over);
   overRef.current = over;
   // Uzun listede hedef ekranın dışındaysa: tutamaç kenardayken sayfa kendiliğinden kayar.
   const point = useRef({ x: 0, y: 0 });
+  const pointer = useRef(-1);
   const dragging = active?.mode === 'pointer' ? active.id : null;
   useEffect(() => {
-    if (!dragging) return;
+    if (dragging === null) return;
     const timer = window.setInterval(() => {
       const { x, y } = point.current;
       const step = y < EDGE ? -STEP : y > window.innerHeight - EDGE ? STEP : 0;
@@ -166,20 +170,35 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
     return () => window.clearInterval(timer);
   }, [dragging]);
 
-  const onPointerMove = (id: string) => (e: PointerEvent<HTMLElement>) => {
-    if (active?.id !== id || active.mode !== 'pointer') return;
-    point.current = { x: e.clientX, y: e.clientY };
-    over(id, e.clientX, e.clientY);
+  const drop = (keep: boolean) => {
+    if (keep) commit(latest.current ?? ids);
+    else {
+      setDraft(null);
+      setActive(null);
+    }
   };
-  const onPointerUp = (id: string) => () => {
-    if (active?.id !== id || active.mode !== 'pointer') return;
-    commit(draft ?? ids);
-  };
-  const onPointerCancel = () => {
-    if (active?.mode !== 'pointer') return;
-    setDraft(null);
-    setActive(null);
-  };
+  const dropRef = useRef(drop);
+  dropRef.current = drop;
+  // Sıra değişince tutamacın düğümü sayfada taşınır ve tarayıcı işaretçiyi ondan koparır; olaylar bu yüzden pencerede dinlenir.
+  useEffect(() => {
+    if (dragging === null) return;
+    const mine = (e: globalThis.PointerEvent) => e.pointerId === undefined || e.pointerId === pointer.current;
+    const onMove = (e: globalThis.PointerEvent) => {
+      if (!mine(e)) return;
+      point.current = { x: e.clientX, y: e.clientY };
+      overRef.current(dragging, e.clientX, e.clientY);
+    };
+    const onUp = (e: globalThis.PointerEvent) => { if (mine(e)) dropRef.current(true); };
+    const onCancel = (e: globalThis.PointerEvent) => { if (mine(e)) dropRef.current(false); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+  }, [dragging]);
 
   return {
     ordered,
@@ -206,9 +225,6 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
           disabled={disabled || (pending && !picked)}
           onKeyDown={onKeyDown(id)}
           onPointerDown={onPointerDown(id)}
-          onPointerMove={onPointerMove(id)}
-          onPointerUp={onPointerUp(id)}
-          onPointerCancel={onPointerCancel}
           onBlur={() => {
             if (active?.id !== id || active.mode !== 'key') return;
             // Satır yer değiştirirken odak bir an düşer; gerçekten ayrıldıysa vazgeçilir.

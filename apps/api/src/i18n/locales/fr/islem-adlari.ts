@@ -918,5 +918,6 @@ const sozluk: Record<string, string> = {
   "Vardiya devir notu geri alındı": "Note de relève retirée",
   "Abonelikte kullanılan kart seçildi": "Carte utilisée pour l’abonnement choisie",
   "Abonelikte saklanan kart silindi": "Carte enregistrée de l’abonnement supprimée",
+  "Satış ekranı kişi limiti değişti": "Limite personnelle de l’écran de vente modifiée",
 };
 export default sozluk;

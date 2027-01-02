@@ -584,5 +584,6 @@ const sozluk: Record<string, string> = {
   "En çok fark eden ürün: {urun} ({tutar}).": "Наибольшая разница: {urun} ({tutar}).",
   "Tabloda farkı en yüksek {n} ürün var; toplam {count} ürün.": "В таблице {n} товаров с наибольшей разницей, всего {count}.",
   "Ücreti girilmemiş günlerin etkisi": "Влияние дней без указанной ставки",
+  "Paket servis cirosu {net}, {receipts} fiş{part}. Pazaryeri {num}, komisyonsuz {num2}, kendi kanallarınız {num3}.{missing}": "Выручка доставки {net}, чеков: {receipts}{part}. Площадки {num}, без комиссии {num2}, ваши каналы {num3}.{missing}",
 };
 export default sozluk;

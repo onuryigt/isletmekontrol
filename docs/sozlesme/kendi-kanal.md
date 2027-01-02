@@ -22,4 +22,14 @@ Kendi kanalı bir sipariş türüdür (`kendi-siparis-turleri.md`): "Wolt" adı 
 ## 3. Telefonla gelen paket siparişi
 
 - `GET /pos/terminal/delivery` yanıtında `acceptsTypeName: true` varsa `POST /pos/terminal/delivery/orders` gövdesine `typeName` eklenebilir. Fiyat o türün listesinden gelir. Listede `orders[].typeName` gelir.
-- Platformdan çekilen siparişte okunmaz. Kendi kanalın komisyonu ve otomatik sipariş çekme yoktur.
+- Platformdan çekilen siparişte okunmaz. Otomatik sipariş çekme yoktur.
+
+## 4. Komisyon (panel)
+
+- `GET /pos/delivery/:branchId` yanıtında `ownChannels: [{ name, commission: { rateBp, history } }]`: satış ayarlarındaki türler ve işletmenin herhangi bir şubesinde oranı girilmiş eski türler. Alan yoksa sunucu eskidir, bölüm çizilmez.
+- `POST /pos/delivery/:branchId/commission` gövdesinde `platform: "TYPE:Wolt"`; `from` ve `rateBp` hazır kanallardaki gibidir. Tür tanımlı değilse 400.
+- Oran siparişe yazılmaz: Kanal payları raporu satışın iş günündeki oranı okur; iade, asıl satışın gününün oranıyla komisyonu geri alır. Geçmiş güne oran girmek raporu da değiştirir.
+- İşletmenin bir şubesinde oran girilince o tür işletmenin bütün şubelerinde kendi satırına çıkar; oranı olmayan şubenin ve başlangıçtan önceki günlerin satışı "oran girilmedi" sayılır. Hiç oran yoksa ya da hepsi boşaltılırsa rapor eskisi gibidir.
+- Türün adı değişirse oran eski adda kalır, yeni ada yeniden girilir.
+- "Paket platformları" bölümünde kendi kanalın bütün satışı tek satırdır (`type: 'Kendi kanalı'`); paket olan kısmı `deliveryReceipts`, `deliveryNet`, `deliveryCommission`, `deliveryAfter` alanlarındadır. Paket payı kartı ve asistanın paket yanıtı yalnız bu kısmı sayar.
+- Sipariş panosunun kanal tablosu bu komisyonu düşmez; `ownCommission: true` gelince ekran bunu söyler.

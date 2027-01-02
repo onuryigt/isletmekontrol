@@ -162,7 +162,7 @@ export interface ApprovalRequest {
 
 export const APPROVAL_REASON_LABEL: Record<ApprovalRequest['reasons'][number], string> = {
   PERMISSION: tx('Yetki'),
-  LIMIT: tx('Rol limiti'),
+  LIMIT: tx('Limit'),
   RULE: tx('İşletme kuralı'),
   ROLE: tx('Rol kısıtı'),
 };
@@ -317,8 +317,8 @@ export function approvalHint(ops: TerminalOps | null | undefined, action: keyof 
   if (rule && amount > 0 && amount >= rule.threshold) return rule.threshold > 0 ? translate('{tutar} ve üstü yönetici onayı ister.', { tutar: fmtMoney(rule.threshold, currency) }) : translate('Bu işlem her zaman yönetici onayı ister.');
   const l = ops.limit;
   if (l && action === 'DISCOUNT') {
-    if (l.maxDiscountPercent !== null && percent !== undefined && percent > l.maxDiscountPercent) return say ? say('Rol limitiniz en çok %{n}: yönetici onayı gerekir.', 'Your role limit is {n}%: manager approval is required.', { n: l.maxDiscountPercent }) : translate('Rol limitiniz en çok %{maxDiscountPercent}: yönetici onayı gerekir.', { maxDiscountPercent: l.maxDiscountPercent });
-    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return say ? say('Rol limitiniz en çok {tutar}: yönetici onayı gerekir.', 'Your role limit is {tutar}: manager approval is required.', { tutar: fmtMoney(l.maxDiscountAmount, currency) }) : translate('Rol limitiniz en çok {tutar}: yönetici onayı gerekir.', { tutar: fmtMoney(l.maxDiscountAmount, currency) });
+    if (l.maxDiscountPercent !== null && percent !== undefined && percent > l.maxDiscountPercent) return say ? say('Limitiniz en çok %{n}: yönetici onayı gerekir.', 'Your limit is {n}%: manager approval is required.', { n: l.maxDiscountPercent }) : translate('Limitiniz en çok %{maxDiscountPercent}: yönetici onayı gerekir.', { maxDiscountPercent: l.maxDiscountPercent });
+    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return say ? say('Limitiniz en çok {tutar}: yönetici onayı gerekir.', 'Your limit is {tutar}: manager approval is required.', { tutar: fmtMoney(l.maxDiscountAmount, currency) }) : translate('Limitiniz en çok {tutar}: yönetici onayı gerekir.', { tutar: fmtMoney(l.maxDiscountAmount, currency) });
   }
   if (l && action === 'PRICE_DROP' && l.maxPriceDropPercent !== null && percent !== undefined && percent > l.maxPriceDropPercent) {
     return say ? say('Fiyat en çok %{n} düşürülebilir: yönetici onayı gerekir.', 'The price can be lowered by at most {n}%: manager approval is required.', { n: l.maxPriceDropPercent }) : translate('Fiyat en çok %{maxPriceDropPercent} düşürülebilir: yönetici onayı gerekir.', { maxPriceDropPercent: l.maxPriceDropPercent });

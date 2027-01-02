@@ -1,3 +1,4 @@
+import { OwnChannels } from './CommissionSettings';
 import { SeenAll, SeenLine, useSeen } from './FeedbackSeen';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -141,6 +142,7 @@ function Config({ api, section, download, upload, branchId, businessId }: { bran
             : <p className="hint">{translate('Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.')}</p>}
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => !carriers[c.platform] && (!p.bridgeMode || bridgeChannels.includes(c.platform))).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>
+        {!!p.ownChannels?.length && <OwnChannels channels={p.ownChannels} save={save} />}
         {!p.bridgeMode && <div className="p7-admin__connection-group"><h3>{translate('Kurye servisleri')}</h3><p className="hint">{translate('Kendi kuryeniz olmasa da her servisi ayrı açabilirsiniz.')}</p>
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>}
@@ -201,6 +203,7 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
           </table>
         </div>
         <small>{translate('Tahmini net ciro için brüt cirodan kanal komisyonu düşülür. Tahmini kâr için ayrıca KDV ve reçete maliyeti düşülür.')}</small>
+        {b.ownCommission && <small>{translate('Kendi satış kanallarınızın komisyonu bu tabloda düşülmez; satış raporlarındaki Kanal payları raporunda görünür.')}</small>}
         {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{translate(b.labels[c.channel])} · {key.replace(/^\w+/, s => translate(statuses[s]))} × {n}</p>))}
       </section>
     </>}

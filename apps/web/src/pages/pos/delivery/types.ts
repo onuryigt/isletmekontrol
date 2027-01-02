@@ -52,6 +52,8 @@ export interface Panel {
   acceptsKioskSettings?: boolean;
   acceptsKioskMembers?: boolean;
   acceptsSalesCounter?: boolean;
+  /** İşletmenin kendi satış kanalları; alan yoksa sunucu eskidir. */
+  ownChannels?: { name: string; commission: NonNullable<Platform['commission']> }[];
   /** Varsa ürüne menüye özel ad ve görsel verilebilir. */
   contentChannels?: string[];
   /** Varsa ürünler menüye özel sıralanabilir. */
@@ -100,6 +102,8 @@ export interface Board {
   platforms: { platform: string; state: string; minutes?: number }[]; prepMinutes?: number[]; urgent: string[]; courierLate?: string[]; branch: Branch; timezone: string; canManage: boolean;
   closing?: { cashFromCouriers: number; payments: { paymentChannel: string; total: number }[] };
   reportRange?: { from: string; to: string };
+  /** Şubede kendi satış kanalına komisyon girilmiş; kanal tablosu onu düşmez. */
+  ownCommission?: boolean;
   channels?: { channel: string; count: number; shareBp: number; gross: number; deliveryFee?: number; commission: number | null; net: number | null; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
 }
 export interface Inbox {

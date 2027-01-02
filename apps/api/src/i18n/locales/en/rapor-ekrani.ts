@@ -265,6 +265,10 @@ const dict: Record<string, string> = {
   "Oranı yazmayan matrah": "Taxable base without rate",
   "Oranı yazmayan KDV": "VAT without rate",
   "Oranı bilinmiyor": "Rate unknown",
+  "Kendi kanallarınızın payı": "Share of your own channels",
+  "Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu, iadede de satış günündeki oranla hesaplanır. Kartlardaki paket payı bu kanalın paketlerini de sayar.": "Your own sales channel with a commission rate has its own row; its sales are not counted in the dine-in, takeaway or delivery rows. Commission, including on refunds, uses the rate on the day of sale. The delivery share on the cards also counts this channel's deliveries.",
+  "{n} fişte kendi satış kanalınızın komisyon oranı girilmemiş. Komisyon sonrası tutar hesaplanmadı; oranı paket sipariş ayarlarından daha eski bir başlangıç tarihiyle girin.": "Receipts from your own sales channel without a commission rate: {n}. The amount after commission was not calculated; enter the rate in delivery settings with an earlier start date.",
+  "Kendi kanalı": "Own channel",
 };
 
 export default dict;

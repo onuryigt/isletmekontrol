@@ -223,7 +223,7 @@ export class PosPaymentMethodsService {
     return this.db.run(access, async (tx) => {
       await ensureBusiness(tx, businessId);
       const { timezone } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { timezone: true } });
-      const methods = (await activePaymentMethods(tx, access.accountId, businessId)).map((m) => ({ id: m.id, kind: m.kind, provider: m.provider, restricted: m.roleIds.length > 0, fast: m.fastPayment }));
+      const methods = (await activePaymentMethods(tx, access.accountId, businessId)).map((m) => ({ id: m.id, kind: m.kind, provider: m.provider, restricted: m.roleIds.length > 0, fast: m.fastPayment, keyed: !!m.shortcut }));
       return { days: USAGE_DAYS, ...await readMethodUsage(tx, { accountId: access.accountId, businessId, timezone }, methods) };
     }, { timeoutMs: 20_000 });
   }
