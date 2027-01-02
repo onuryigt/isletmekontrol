@@ -95,6 +95,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import type { PricePlace } from './price-lists/price-lists';
 import { LABELS } from './delivery/workflow';
+import { claimable, claimClosed } from '../mobile-app/receipt-claim';
 import type { CartLineDto } from './delivery/delivery.dto';
 import { couponAttempt } from './coupon-codes.service';
 import { paymentProof, type PaymentProof } from './payment-proof';
@@ -903,6 +904,21 @@ export class PosTicketsService {
     const { version } = await this.commit(tx, ctx, t, { customerRef: ref, customerLabel: member.label, customerErasedAt: null }, { clientOpId: null, type: 'SET_CUSTOMER', payload: { member: true, label: member.label } });
     onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version }));
     return true;
+  }
+
+  /**
+   * Fişten puan (mobile-app/receipt-claim.ts): kapanmış, müşterisiz adisyona üyenin kartı yazılır; satış yeniden
+   * yazılınca puan her satıştaki yoldan kazanılır. Tutar ve kampanya değişmez. `check`, adisyon kilitliyken sorulur.
+   * Aynı üyenin yinelenen isteği sessizce geçer.
+   */
+  async claimReceipt(tx: Tx, ctx: StaffCtx, id: string, member: { ref: string; label: string }, check: (total: number) => Promise<void>): Promise<void> {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
+    const t = await this.load(tx, ctx, id);
+    if (t.status === 'PAID' && t.customerRef === member.ref) return;
+    if (!claimable(t)) throw claimClosed();
+    await check(t.total);
+    const { version } = await this.commit(tx, ctx, t, { customerRef: member.ref, customerLabel: member.label }, { clientOpId: null, type: 'SET_CUSTOMER', payload: { member: true, label: member.label, receipt: true } });
+    onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version }));
   }
 
   private async wasteResult(tx: Tx, ticketId: string, duplicate: boolean) {

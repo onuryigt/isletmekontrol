@@ -44,6 +44,8 @@ export function parseReceipt(value: unknown, lang = 'tr') {
     opened: date.format(new Date(text(r.openedAt))),
     closed: r.closedAt ? date.format(new Date(text(r.closedAt))) : '',
     footer: text(r.footer ?? ''),
+    /** Puanı alınmamış fiş: müşteri uygulamasının belirteci. Eski sunucuda yok. */
+    claim: r.claim ? text(record(r.claim).appToken) : '',
     lines: list(r.lines).map(l => {
       if (l.treat != null && typeof l.treat !== 'boolean') throw new Error();
       return {
@@ -76,7 +78,7 @@ function printReceipt() {
 }
 
 /** Misafirin telefonunun dilinde; ürün adı, seçim ve işletmenin alt yazısı yazıldığı gibi kalır. */
-export function DigitalReceipt({ bill: b, refresh, lang = 'tr' }: { bill: ReturnType<typeof parseReceipt>; refresh: () => void; lang?: string }) {
+export function DigitalReceipt({ bill: b, refresh, onClaim, lang = 'tr' }: { bill: ReturnType<typeof parseReceipt>; refresh: () => void; onClaim: (appToken: string) => void; lang?: string }) {
   const money = (n: number) => fmtMoney(n, b.currency);
   return <Stack component="article" spacing={2} sx={{ fontVariantNumeric: 'tabular-nums' }}>
     <Box textAlign="center">
@@ -84,6 +86,10 @@ export function DigitalReceipt({ bill: b, refresh, lang = 'tr' }: { bill: Return
       <Typography color="text.secondary">{b.branch}</Typography>
       <Typography variant="overline">{say(lang, 'Dijital fiş')} · {say(lang, b.status === 'PAID' ? 'Ödendi' : 'Hesap açık')}</Typography>
     </Box>
+    {b.claim && <Stack spacing={0.5} sx={{ displayPrint: 'none', textAlign: 'center' }}>
+      <Button variant="contained" size="large" onClick={() => onClaim(b.claim)}>{say(lang, 'Puanımı al')}</Button>
+      <Typography variant="body2" color="text.secondary">{say(lang, 'Kartınızı göstermediyseniz bu fişin puanını şimdi alabilirsiniz.')}</Typography>
+    </Stack>}
     <Stack spacing={0.5}>
       <Row label={say(lang, 'Adisyon #{n}', { n: b.number })} amount={b.table} />
       <Row label={say(lang, 'Açılış')} amount={b.opened} />
@@ -120,7 +126,7 @@ export function DigitalReceipt({ bill: b, refresh, lang = 'tr' }: { bill: Return
     {b.footer && <Typography textAlign="center" whiteSpace="pre-line">{b.footer}</Typography>}
     <Typography textAlign="center" fontWeight={600}>{say(lang, 'Mali değeri yoktur')}</Typography>
     <Stack spacing={1} sx={{ displayPrint: 'none' }}>
-      <Button variant="contained" size="large" onClick={printReceipt}>{say(lang, 'Yazdır / PDF kaydet')}</Button>
+      <Button variant={b.claim ? 'outlined' : 'contained'} size="large" onClick={printReceipt}>{say(lang, 'Yazdır / PDF kaydet')}</Button>
       <Button size="large" onClick={refresh}>{say(lang, 'Fişi yenile')}</Button>
     </Stack>
   </Stack>;

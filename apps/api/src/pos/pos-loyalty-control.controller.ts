@@ -1,6 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Inject, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf } from 'class-validator';
 
 import { localClock } from '../common/clock';
 import { Access } from '../access/access';
@@ -58,6 +58,10 @@ class ControlsDto extends LoyaltyBusinessQueryDto {
   @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) @Max(100_000_000) adjustApprovalLimit!: number | null;
 }
 
+class ReceiptClaimSettingDto extends LoyaltyBusinessQueryDto {
+  @IsBoolean() receiptClaim!: boolean;
+}
+
 class VerifyDto extends LoyaltyBusinessQueryDto {
   @IsUUID() memberId!: string;
 }
@@ -87,7 +91,7 @@ export class PosLoyaltyControlController {
   @Get('insights')
   insights(@CurrentAccess() access: Access, @Query() { businessId }: LoyaltyBusinessQueryDto) {
     return this.run(access, businessId, async (tx) => {
-      const program = await tx.loyaltyProgram.findUnique({ where: { businessId }, select: { type: true, active: true, adjustApprovalLimit: true } });
+      const program = await tx.loyaltyProgram.findUnique({ where: { businessId }, select: { type: true, active: true, adjustApprovalLimit: true, receiptClaim: true } });
       const verifyEmail = await verifyEmailRequired(tx, businessId);
       const now = new Date();
       const flags = await flagsFor(tx, businessId, { gte: new Date(now.getTime() - 30 * DAY), lt: new Date(now.getTime() + 60_000) }, program);
@@ -95,6 +99,7 @@ export class PosLoyaltyControlController {
         ...await insightsFor(tx, businessId, program, verifyEmail, now),
         programType: program?.type ?? null, programActive: !!program?.active, verifyEmail,
         adjustApprovalLimit: program?.adjustApprovalLimit ?? null,
+        receiptClaim: !!program?.receiptClaim,
         openFlags: flags.filter((f) => !f.review).length,
       };
     });
@@ -249,6 +254,19 @@ export class PosLoyaltyControlController {
   @Post('members/:id/unfreeze')
   unfreeze(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: LoyaltyBusinessQueryDto) {
     return this.freezeTo(access, id, dto, null);
+  }
+
+  /** Kartını göstermeyi unutan müşteri puanını dijital fişinden alabilsin mi. */
+  @Put('receipt-claim')
+  receiptClaim(@CurrentAccess() access: Access, @Body() dto: ReceiptClaimSettingDto) {
+    if (!access.coversBusiness('LOYALTY_MANAGE', dto.businessId)) throw new ForbiddenException('İşletmenin sadakat yetkisi gerekli.');
+    return this.run(access, dto.businessId, async (tx) => {
+      const program = await tx.loyaltyProgram.findUnique({ where: { businessId: dto.businessId } });
+      if (!program) throw new NotFoundException('Önce sadakat programını kurun.');
+      await tx.loyaltyProgram.update({ where: { businessId: dto.businessId }, data: { receiptClaim: dto.receiptClaim } });
+      await audit(tx, access, { action: 'loyalty.controls_saved', entityType: 'LOYALTY_PROGRAM', entityId: program.id, meta: { receiptClaim: dto.receiptClaim } });
+      return { saved: true };
+    });
   }
 
   @Put('settings')

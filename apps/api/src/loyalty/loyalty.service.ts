@@ -95,6 +95,7 @@ const DEFAULT_RULES: Omit<LoyaltyProgram, 'id' | 'accountId' | 'businessId' | 'c
   codeFormat: 'QR',
   cardTitle: null,
   adjustApprovalLimit: null,
+  receiptClaim: false,
   birthdayEnabled: false,
   birthdayBonus: 0,
   birthdayGiftProductId: null,

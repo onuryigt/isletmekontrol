@@ -1,6 +1,6 @@
 import { Alert, Box, Button, LinearProgress, Paper, Stack, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { APP_HEADERS, API_BASE } from '../../config';
 import { DigitalReceipt, parseReceipt } from './DigitalReceipt';
 import { deviceLanguage, say } from './delivery/guestSay';
@@ -30,6 +30,7 @@ export function OrderProgress({ status, lang = 'tr', readyIn }: { status: Tracki
 }
 
 function OrderStatus({ token, lang, trackingOnly = false }: { token: string; lang: string; trackingOnly?: boolean }) {
+  const navigate = useNavigate();
   const mode = useRef<'unknown' | 'receipt' | 'tracking'>(trackingOnly ? 'tracking' : 'unknown');
   const [receipt, show] = useState<ReturnType<typeof parseReceipt>>();
   const [track, toggle] = useState(false);
@@ -95,7 +96,7 @@ function OrderStatus({ token, lang, trackingOnly = false }: { token: string; lan
 
   if (invalid) return <Alert severity="warning">{say(lang, 'Takip bağlantısı geçersiz veya süresi dolmuş. Fişinizdeki QR kodu kontrol edin.')}</Alert>;
   if (receipt) return <>
-    <DigitalReceipt lang={lang} bill={receipt} refresh={() => { show(undefined); retry(n => n + 1); }} />
+    <DigitalReceipt lang={lang} bill={receipt} onClaim={(appToken) => void navigate('/uye#' + appToken, { state: { receipt: token } })} refresh={() => { show(undefined); retry(n => n + 1); }} />
     <Stack sx={{ displayPrint: 'none' }} spacing={1}>
       <Button aria-expanded={track} onClick={() => toggle(!track)}>{say(lang, track ? 'Takibi gizle' : 'Sipariş takibi')}</Button>
       {track && <OrderStatus token={token} lang={lang} trackingOnly />}
