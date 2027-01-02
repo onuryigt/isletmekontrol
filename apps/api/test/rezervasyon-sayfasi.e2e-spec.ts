@@ -348,18 +348,23 @@ describe('internetten rezervasyon', () => {
       expect(rows[0].body).not.toContain('532');
     });
 
-    it('telefonla alınan rezervasyonun yorum bağlantısını personel verir; bağlantı ziyaretten önce açılmaz', async () => {
+    it('telefonla alınan rezervasyonun sayfası da açılır: misafir saatini değiştirir, iptal eder, ziyaretten sonra yorum yazar', async () => {
       const r = (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: 'Telefonla', phone: '0532 700 01 02', partySize: 2, day: later(9), time: '20:00' }).expect(201)).body;
-      // Telefonla alınan kaydın sayfası ziyaretten önce açılmaz: bağlantısı da verilmez.
-      expect(r).toMatchObject({ review: null, reviewUrl: null, guestUrl: null });
+      expect(r).toMatchObject({ online: false, review: null, reviewUrl: null, guestUrl: expect.stringContaining('/rezervasyon/istek/') });
+      const own = decodeURIComponent(r.guestUrl.split('/').pop());
+      expect(await at(own)).toMatchObject({ status: 'CONFIRMED', canChange: true, canCancel: true, canReview: false });
+      // Değişen saat yeniden onay bekler; misafirin sayfası ve personelin listesi aynı şeyi söyler.
+      const free = (await web().get(`/public/rezervasyon/istek/${own}/slots`).query({ day: later(9), partySize: 2 }).expect(200)).body.times.filter((x: string) => x !== '20:00');
+      expect((await web().post(`/public/rezervasyon/istek/${own}/change`).send({ day: later(9), time: free[0], partySize: 2 }).expect(200)).body).toMatchObject({ status: 'PENDING', time: free[0] });
+      expect(await row(r.id)).toMatchObject({ status: 'PENDING', time: free[0] });
       await db.query(`UPDATE pos_reservations SET status = 'SEATED', seated_at = now() WHERE id = $1`, [r.id]);
       const ref = decodeURIComponent((await row(r.id)).reviewUrl.split('/').pop());
       expect(await at(ref)).toMatchObject({ canReview: true, canCancel: false });
       expect((await review(ref, { stars: 5 })).review).toEqual({ stars: 5, comment: null });
       const other = (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: 'Gelmemiş', partySize: 2, day: later(9), time: '22:00' }).expect(201)).body;
-      const [account] = ref.split('.');
-      const { requestToken } = await import('../src/pos/reservations/online-links');
-      await web().get('/public/rezervasyon/istek/' + requestToken(account, other.id)).expect(404);
+      const link = decodeURIComponent(other.guestUrl.split('/').pop());
+      expect((await web().post(`/public/rezervasyon/istek/${link}/cancel`).send({}).expect(200)).body).toMatchObject({ status: 'CANCELLED', canCancel: false });
+      await web().get('/public/rezervasyon/istek/' + link.slice(0, -2) + 'xx').expect(403);
     });
 
     it('otuz günden eski ziyarete yorum yazılmaz; misafir silinince yorumu da silinir, puanı sayı olarak kalır', async () => {

@@ -11,4 +11,4 @@ Misafir kendi rezervasyon sayfasında QR menüden yemeğini seçer; masaya oturt
 - Personel görünümü ve kasadaki `seat` yanıtı: `preorder: { items: [{ name, quantity, kg?, detail?, note? }], missing? } | null`. Oturduğu anda satılamayan ürün oturtmayı durdurmaz, adı `missing` içinde döner; kasa adisyona geçmeden söyler. Erken oturanda rezervasyon saati de geçerli sayılır; günlük sınırı dolan ürün yalnız kendisi düşer.
 - Fiyat oturulduğu andaki fiyattır. Misafir kartı silinince seçim de silinir.
 - Panelde rezervasyonun altında seçilenler, günün başında onaylı rezervasyonların ürün toplamı yazar.
-- Misafirin sayfası internetten alınan rezervasyonda ve kapı sırasında vardır. Telefonla alınan rezervasyonun bağlantısı yoktur, bu yüzden ön seçim de sunulmaz.
+- Telefonla alınan rezervasyonda bağlantıyı personel gönderir (`guestUrl`); misafir aynı sayfadan seçer.

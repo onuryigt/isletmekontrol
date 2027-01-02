@@ -324,7 +324,7 @@ export class OnlineReservationsService {
       canCancel: ['PENDING', 'WAITING', 'CONFIRMED'].includes(r.status) && (ahead || line.live),
       ...line.shown,
       /** Gün, saat ya da kişi sayısı buradan değişir; `page` boş günleri veren sayfadır. */
-      ...(r.online && ['PENDING', 'CONFIRMED'].includes(r.status) && ahead && await this.isOpen(tx, shop) ? { canChange: true, page: pageToken(s.accountId, s.branchId) } : { canChange: false }),
+      ...(['PENDING', 'CONFIRMED'].includes(r.status) && ahead && await this.isOpen(tx, shop) ? { canChange: true, page: pageToken(s.accountId, s.branchId) } : { canChange: false }),
       ...(await this.canPreorder(tx, shop, r, line.live) ? { preorder: preorderItems(r) } : {}),
       emailUpdates: !!r.mail && canMail(this.mail),
       canReview: canReview(r), review: r.reviewStars ? { stars: r.reviewStars, comment: r.reviewComment } : null };
@@ -364,7 +364,7 @@ export class OnlineReservationsService {
   private onRequest<T>(ref: string, fn: (tx: Tx, shop: Shop, id: string) => Promise<T>) {
     const { accountId, reservationId } = readRequest(ref);
     return this.db.run({ accountId }, async (tx) => {
-      const row = await tx.posReservation.findFirst({ where: { id: reservationId, OR: [{ online: true }, { queued: true }, { status: { in: ['SEATED', 'WAITING'] } }] }, select: { branchId: true } });
+      const row = await tx.posReservation.findFirst({ where: { id: reservationId }, select: { branchId: true } });
       if (!row) throw new NotFoundException({ statusCode: 404, code: 'RESERVATION_NOT_FOUND', message: tmsg('Rezervasyon bulunamadı.') });
       return fn(tx, await this.shop(tx, accountId, row.branchId), reservationId);
     }, { timeoutMs: 20_000 });
