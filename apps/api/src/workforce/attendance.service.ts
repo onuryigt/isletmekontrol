@@ -9,6 +9,7 @@ import { lockRow } from '../db/row-lock';
 import { fitBreaksToRecord, recordDurations } from './breaks';
 import { BreakPolicyService, policyOf, policyView } from './break-policy.service';
 import { BREAK_VIEW_INCLUDE, BreaksService, breakTypeView, breakView, endAfter } from './breaks.service';
+import { leaveWindow } from './leave-rules';
 import { EARLY_WINDOW_MS, recordsFrom } from '../reports/punctuality';
 import { missedShifts, PLAN_GRACE_MINUTES, planForRecords } from './attendance-plan';
 import { DAY, dayIn, parseDay, parseRange } from './dates';
@@ -181,6 +182,15 @@ export class AttendanceService {
               new Date(now),
             )
           : null;
+      // Şu an süren saatlik izin: vardiya kişide kalır ama giriş beklenmez.
+      const hourly = await tx.leaveRequest.findMany({
+        where: { membershipId: access.membershipId, status: 'APPROVED', startMinute: { not: null }, startDate: { gte: new Date(now - 2 * DAY), lte: new Date(now + DAY) } },
+        select: { startDate: true, startMinute: true, endMinute: true },
+      });
+      const zone = home?.timezone ?? wp.branches[0]?.timezone ?? 'Europe/Istanbul';
+      const onLeave = hourly
+        .map((l) => { const day = l.startDate.toISOString().slice(0, 10); return leaveWindow(day, day, l, zone); })
+        .find((w) => w.from.getTime() <= now && w.to.getTime() > now);
       const policies = new Map((await tx.attendancePolicy.findMany({
         where: { businessId: { in: businessIds } },
       })).map(p => [p.businessId, p]));
@@ -204,6 +214,7 @@ export class AttendanceService {
           departments: departments.filter((d) => d.businessId === b.businessId).map((d) => ({ id: d.id, name: d.name })),
         })),
         recent: recent.map(recordView),
+        hourlyLeaveUntil: onLeave?.to ?? null,
         upcomingShifts: shifts.slice(0,20).map((s) => shiftView(s)),
         missingClockOut: forgotten ? { clockInAt: forgotten.clockInAt, branchName: forgotten.branch.name } : null,
       };

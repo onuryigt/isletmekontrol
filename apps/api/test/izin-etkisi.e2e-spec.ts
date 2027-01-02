@@ -177,4 +177,14 @@ describe('izin onayının etkisi', () => {
     expect(seen.gaps).toMatchObject([{ day: later, start: '13:00', end: '14:00', before: 2, after: 1 }]);
     expect((await decide(hourly, { decision: 'APPROVED', cover: [{ shiftId: long.id, membershipId: can.membershipId }] }).expect(409)).body.code).toBe('SHIFT_CHANGED');
   });
+
+  it('şu an saatlik izinde olan kişinin giriş ekranı izin bitişini söyler', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+    const me = async (p: Person) => (await api(p).get('/attendance/me').expect(200)).body.hourlyLeaveUntil;
+    const { id } = (await api(ece).post('/leaves').send({ type: 'EXCUSE', startDate: today, endDate: today, startTime: '00:00', endTime: '23:59' }).expect(201)).body;
+    expect(await me(ece)).toBeNull();
+    await decide(id, { decision: 'APPROVED' }).expect(201);
+    expect(new Date(await me(ece)).toISOString()).toBe(new Date(`${today}T23:59:00+03:00`).toISOString());
+    expect(await me(can)).toBeNull();
+  });
 });

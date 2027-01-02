@@ -3149,12 +3149,17 @@ const dict: Dictionary = {
   "Çalışıyorsunuz": "Sunteți pontat",
   "Sıradaki vardiyanıza {sure} var": "Următoarea tură începe peste {sure}",
   "Vardiyanız başladı, giriş yapmadınız": "Tura a început, nu v-ați pontat",
-  "Yazılı vardiyanız yok": "Nu aveți ture planificate",
   "vardiyanızın bitmesine {sure} var": "tura se termină peste {sure}",
   "Girilmemiş: {alanlar}": "Necompletat: {alanlar}",
   "{text} not düzenle": "{text}: editați nota",
   "{text} not ekle": "{text}: adăugați o notă",
   "{gorev}: fotoğraf ya da not ekle": "{gorev}: adăugați o fotografie sau o notă",
   "Fotoğraf ya da not ekle": "Adăugați o fotografie sau o notă",
+  "Önümüzdeki 7 günde vardiyanız yok": "Nu aveți ture în următoarele 7 zile",
+  "Saatlik izindesiniz": "Sunteți în concediu pe ore",
+  "İzin bitişi {saat}": "Concediu până la {saat}",
+  "Çıkışınız alındı: {saat}": "Ieșirea înregistrată: {saat}",
+  "Vardiyanız {aralik}": "Tura dvs. {aralik}",
+  "Yeniden giriş yap": "Pontați din nou intrarea",
 };
 export default dict;
