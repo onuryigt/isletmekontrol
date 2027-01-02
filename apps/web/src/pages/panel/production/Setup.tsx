@@ -145,7 +145,7 @@ function LineDialog({ scope, line, onClose }: { scope: StockScope; line: Product
     save.mutate(body, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{line ? t('Hattı düzenle') : t('Yeni üretim hattı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -168,7 +168,7 @@ function LineDialog({ scope, line, onClose }: { scope: StockScope; line: Product
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>
@@ -267,7 +267,7 @@ function CategoryDialog({ businessId, category, onClose }: { businessId: string;
     save.mutate({ name: name.trim(), sortOrder: o }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{category ? t('Kategoriyi düzenle') : t('Yeni reçete kategorisi')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -278,7 +278,7 @@ function CategoryDialog({ businessId, category, onClose }: { businessId: string;
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>

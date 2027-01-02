@@ -91,7 +91,7 @@ function CountDialog({ list, scope, onClose }: { list: ProductListSummary; scope
   const [warehouseId, setWarehouseId] = useState(() => initialWarehouse({ warehouses, branchId: scope.branchId }, ''));
   const start = useAccountMutation((api, body: Record<string, unknown>) => api.post<{ results: { countId: string }[] }>('/stock/counts', body), STOCK2_INVALIDATE);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={start.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Listeden sayım: {liste}', { liste: list.name })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -103,7 +103,7 @@ function CountDialog({ list, scope, onClose }: { list: ProductListSummary; scope
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={start.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!warehouseId || start.isPending}

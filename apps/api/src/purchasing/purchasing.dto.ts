@@ -48,6 +48,8 @@ export class CreateRequestDto {
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) neededBy?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
   @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RequestLineDto) lines!: RequestLineDto[];
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class DecisionDto {
@@ -88,6 +90,8 @@ export class CreateOrderDto {
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) expectedDate?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
   @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(300) @ValidateNested({ each: true }) @Type(() => OrderLineDto) lines!: OrderLineDto[];
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class UpdateOrderDto {
@@ -203,6 +207,8 @@ export class SuggestionLineDto {
 export class SuggestionOrderDto {
   @IsUUID() warehouseId!: string;
   @IsArray() @ArrayMinSize(1, { message: 'En az bir öneri seçin.' }) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => SuggestionLineDto) lines!: SuggestionLineDto[];
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 /** Bekleyen ürün taleplerinin eksiğinden satın alma siparişi (tedarik deposuna). */

@@ -57,6 +57,7 @@ import {
   workOrdersExportPath,
 } from '../../../lib/production';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
 import { useDebounced } from '../../../lib/useDebounced';
 import { DayField, ExportButtons, Filters, numCell, QtyField, ReasonDialog, SearchField, type StockScope, todayKey, useUrlParam, useWarehouseDay, WarehouseSelect } from '../stock/common';
@@ -259,7 +260,8 @@ function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: Stoc
   const quantity = parseQty(qty);
   const debounced = useDebounced(quantity);
   const req = useRequirement(recipeId, sourceId, debounced);
-  const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<WorkOrderDetail>('/production/work-orders', body), PRODUCTION_INVALIDATE);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: Record<string, unknown>) => safe.post<WorkOrderDetail>(api, '/production/work-orders', body), PRODUCTION_INVALIDATE);
   const lineOptions = (lines.data?.items ?? []).filter((l) => !l.archived);
 
   const submit = () => {
@@ -286,7 +288,7 @@ function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: Stoc
   };
 
   return (
-    <Dialog open onClose={() => onClose()} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : () => onClose()} maxWidth="md" fullWidth>
       <DialogTitle>{translate('Yeni iş emri')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -373,7 +375,7 @@ function NewWorkOrderDialog({ scope, businessId, draft, onClose }: { scope: Stoc
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => onClose()}>{translate('Vazgeç')}</Button>
+        <Button onClick={() => onClose()} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('İş emrini aç')}
         </Button>
@@ -415,7 +417,7 @@ export function RecordDialog({ order, mode, onClose }: { order: WorkOrder; mode:
 
   const title = mode === 'record' ? translate('Üretim kaydet · #{no}', { no: order.no }) : translate('İş emrini tamamla · #{no}', { no: order.no });
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -453,7 +455,7 @@ export function RecordDialog({ order, mode, onClose }: { order: WorkOrder; mode:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         {short && order.canForce && (
           <Button color="warning" variant="outlined" onClick={() => send(true)} disabled={save.isPending}>
             {translate('Yine de kaydet')}
@@ -569,7 +571,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
     else setDialog(a);
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={act.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{o ? translate('İş emri #{no}', { no: o.no }) : translate('İş emri')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -709,7 +711,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
           </Button>
         ))}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={act.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
       {o && (dialog === 'record' || dialog === 'complete') && <RecordDialog order={o} mode={dialog} onClose={() => setDialog(null)} />}
       {o && dialog === 'cancel' && (

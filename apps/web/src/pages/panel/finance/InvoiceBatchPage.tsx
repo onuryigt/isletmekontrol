@@ -333,7 +333,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
   const decision = useDocumentCurrency(id, d && { ...d, businessCurrency }, confirm.error, busy, d?.draftTotal);
   const ready = !changed && decision.ready && d?.id === id && (!d.businessId || d.businessId === businessId) && d.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked) && !matchesPending;
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
+    <Dialog open onClose={confirm.isPending || setWarehouse.isPending ? undefined : onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
       <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : t('Belge')}</DialogTitle>
       <DialogContent>
         {siblings.length > 1 && index >= 0 && (
@@ -470,7 +470,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={confirm.isPending || setWarehouse.isPending}>{t('Kapat')}</Button>
         {d?.status === 'READ' && (
           <Button
             variant="contained"
@@ -505,7 +505,7 @@ function ConfirmAllDialog({ batch, branches, onClose }: { batch: BatchDetail; br
   const run = useAccountMutation((a, body: object) => a.post<ConfirmAllResult>(`${BASE}/${batch.id}/confirm-all`, body), INVALIDATE);
   const res = run.data;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="confirm-all-title">
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="confirm-all-title">
       <DialogTitle id="confirm-all-title">{t('Uygun belgeleri onayla')}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5} sx={{ mt: 1 }}>
@@ -546,7 +546,7 @@ function ConfirmAllDialog({ batch, branches, onClose }: { batch: BatchDetail; br
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{t('Kapat')}</Button>
         {!res && (
           <Button variant="contained" disabled={!branchId || run.isPending} onClick={() => run.mutate({ branchId, createParties, acceptSuggestions })}>
             {t('Onayla')}

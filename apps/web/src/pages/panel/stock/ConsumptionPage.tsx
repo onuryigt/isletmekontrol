@@ -471,7 +471,7 @@ function RequestCountDialog({ product, warehouses, initialWarehouse, onClose }: 
       },
     );
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{translate('{name} için sayım iste', { name: product.productName })}</DialogTitle>
       <DialogContent>
         {result ? (
@@ -495,7 +495,7 @@ function RequestCountDialog({ product, warehouses, initialWarehouse, onClose }: 
         <ErrorAlert error={create.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
         {result ? (
           result.countId && (
             <Button variant="contained" onClick={() => navigate(countPath(result.countId!))}>

@@ -17,7 +17,7 @@ export function RevokeLeaveDialog({ leave, onClose, onDone }: { leave: RevokeTar
   const revoke = useAccountMutation((api, id: string) => api.post(`/leaves/${id}/revoke`, { note: note.trim() }), LEAVE_KEYS);
   if (!leave) return null;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={revoke.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Onaylı izni iptal et')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={revoke.error} />
@@ -30,7 +30,7 @@ export function RevokeLeaveDialog({ leave, onClose, onDone }: { leave: RevokeTar
         <TextField fullWidth autoFocus label={t('İptal nedeni')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} required />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={revoke.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           color="error"

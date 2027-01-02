@@ -36,7 +36,7 @@ import { ErrorAlert, Loading } from '../../components/common';
 import { dayKey, fmtDay, fmtDuration, timeOf, fmtPct } from '../../lib/format';
 import { Meter, StatTile } from '../../components/ui';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBreaks, useBreakTypes } from '../../lib/queries';
+import { useAccountMutation, useReportBusy, useBreaks, useBreakTypes } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { breakStats, byHour, byType, hourRange, overLimit } from './breakInsights';
 import { t as translate } from '../../i18n';
@@ -233,7 +233,7 @@ export function RecordBreaksDialog(props: { record: AttendanceRecord; businessId
   const [editing, setEditing] = useState<AttendanceBreak | 'new' | null>(null);
   const remove = useAccountMutation((api, id: string) => api.delete(`/attendance/breaks/${id}`), BREAK_KEYS);
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={remove.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>
         {translate('{kisi} · {gun} molaları', { kisi: r.personName, gun: fmtDay(r.clockInAt) })}
       </DialogTitle>
@@ -286,7 +286,7 @@ export function RecordBreaksDialog(props: { record: AttendanceRecord; businessId
       </DialogContent>
       <DialogActions>
         {!editing && <Button onClick={() => setEditing('new')}>{translate('Mola ekle')}</Button>}
-        <Button onClick={props.onClose}>{translate('Kapat')}</Button>
+        <Button onClick={props.onClose} disabled={remove.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -346,9 +346,11 @@ export function BreakTypesDialog(props: { businessId: string; businessName: stri
   const types = useBreakTypes(props.businessId);
   const [editing, setEditing] = useState<BreakType | 'new' | null>(null);
   const archive = useAccountMutation((api, id: string) => api.delete(`/break-types/${id}`), ['break-types']);
+  const [saving, setSaving] = useState(false);
+  const busy = archive.isPending || saving;
   const list = types.data ?? [];
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={busy ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('{isletme} · mola türleri', { isletme: props.businessName })}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
@@ -380,11 +382,11 @@ export function BreakTypesDialog(props: { businessId: string; businessName: stri
             ))}
           </List>
         )}
-        {editing && <BreakTypeForm businessId={props.businessId} current={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
+        {editing && <BreakTypeForm businessId={props.businessId} current={editing === 'new' ? null : editing} onDone={() => setEditing(null)} onBusy={setSaving} />}
       </DialogContent>
       <DialogActions>
         {!editing && <Button onClick={() => setEditing('new')}>{translate('Tür ekle')}</Button>}
-        <Button onClick={props.onClose}>{translate('Kapat')}</Button>
+        <Button onClick={props.onClose} disabled={busy}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -395,7 +397,7 @@ export function breakTypeBody(f: { name: string; paid: boolean; maxMinutes: stri
   return { name: f.name.trim(), paid: f.paid, maxMinutes: max ?? (editing ? null : undefined) };
 }
 
-function BreakTypeForm(props: { businessId: string; current: BreakType | null; onDone(): void }) {
+function BreakTypeForm(props: { businessId: string; current: BreakType | null; onDone(): void; onBusy(busy: boolean): void }) {
   const c = props.current;
   const [name, setName] = useState(c?.name ?? '');
   const [paid, setPaid] = useState(c?.paid ?? false);
@@ -404,6 +406,7 @@ function BreakTypeForm(props: { businessId: string; current: BreakType | null; o
     (api, body: object) => (c ? api.patch(`/break-types/${c.id}`, body) : api.post('/break-types', { ...body, businessId: props.businessId })),
     ['break-types'],
   );
+  useReportBusy(save.isPending, props.onBusy);
   const maxInvalid = maxMinutes.trim() !== '' && !(Number.isInteger(Number(maxMinutes)) && Number(maxMinutes) >= 1 && Number(maxMinutes) <= 600);
 
   function submit(e: FormEvent) {
@@ -426,7 +429,7 @@ function BreakTypeForm(props: { businessId: string; current: BreakType | null; o
         />
         <FormControlLabel control={<Checkbox checked={paid} onChange={(e) => setPaid(e.target.checked)} />} label={translate('Ücretli mola (çalışma süresinden düşülmez)')} />
         <Stack direction="row" spacing={1} justifyContent="flex-end">
-          <Button onClick={props.onDone}>{translate('Vazgeç')}</Button>
+          <Button onClick={props.onDone} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim() || maxInvalid}>
             {translate('Türü kaydet')}
           </Button>

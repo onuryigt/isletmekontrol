@@ -60,6 +60,7 @@ export function LogoDialog({ business, onClose }: { business: WithLogo; onClose(
   const [removing, setRemoving] = useState(false);
   const refresh = () => Promise.all(['businesses', 'business-logo', 'settings-overview', 'pos6'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
   const upload = useMutation({
+    networkMode: 'always',
     mutationFn: (file: File) => {
       const form = new FormData();
       form.append('file', file);
@@ -68,6 +69,7 @@ export function LogoDialog({ business, onClose }: { business: WithLogo; onClose(
     onSuccess: refresh,
   });
   const remove = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.delete(`/businesses/${business.id}/logo`),
     onSuccess: async () => {
       setRemoving(false);
@@ -85,7 +87,7 @@ export function LogoDialog({ business, onClose }: { business: WithLogo; onClose(
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={upload.isPending || remove.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <DialogTitle>{t('{isletme} logosu', { isletme: business.name })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={upload.error} />
@@ -116,7 +118,7 @@ export function LogoDialog({ business, onClose }: { business: WithLogo; onClose(
             {t('Logoyu kaldır')}
           </Button>
         )}
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={upload.isPending || remove.isPending}>{t('Kapat')}</Button>
         <Button variant="contained" onClick={() => input.current?.click()} disabled={upload.isPending || remove.isPending}>
           {business.logoMime ? t('Yeni logo yükle') : t('Logo yükle')}
         </Button>

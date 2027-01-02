@@ -370,7 +370,7 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="draft-dialog-title">
+    <Dialog open onClose={save.isPending || remove.isPending ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="draft-dialog-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="draft-dialog-title">{d ? translate('Taslağı düzenle') : translate('Taslak vardiya ekle')}</DialogTitle>
         <DialogContent>
@@ -414,7 +414,7 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
               {translate('Taslağı sil')}
             </Button>
           )}
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending || remove.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !day || !start || !end}>
             {translate('Kaydet')}
           </Button>

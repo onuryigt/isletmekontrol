@@ -108,6 +108,7 @@ import {
 } from './common';
 import { t as translate } from '../../../i18n';
 import { hasPlace, isRepeat, type Tap, tapOf } from '../../../lib/doubleTap';
+import { useSafePost } from '../../../lib/safePost';
 
 const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
 
@@ -902,7 +903,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
 
   if (action === 'edit' && r) return <RequestDialog scope={scope} editing={r} aware={aware} onClose={() => setAction(null)} />;
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={act.isPending || archive.isPending ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow}>
       <DialogTitle>{r ? translate('Ürün talebi {documentNo}', { documentNo: r.documentNo }) : translate('Ürün talebi')}</DialogTitle>
       <DialogContent>
         {query.isPending && <Loading label={translate('Talep yükleniyor')} />}
@@ -1000,7 +1001,7 @@ function RequestDetailDialog({ id, scope, aware, onClose, onOpen }: { id: string
         )}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={act.isPending || archive.isPending}>{translate('Kapat')}</Button>
         {(r?.can.archive || r?.can.unarchive) && (
           <Button disabled={archive.isPending} onClick={() => archive.mutate(!!r.can.archive)}>
             {r.can.archive ? translate('Arşivle') : translate('Arşivden çıkar')}
@@ -1377,9 +1378,10 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
   const active = suppliers;
   const [rows, setRows] = useState(() => items.map((d) => ({ d, on: true, supplierId: d.lastSupplierId && active.some((s) => s.id === d.lastSupplierId) ? d.lastSupplierId : '', qty: String(d.shortage).replace('.', ',') })));
   const [done, setDone] = useState<{ id: string; no: string }[] | null>(null);
+  const safe = useSafePost();
   const create = useAccountMutation(
     (api, body: { warehouseId: string; requestIds: string[]; lines: { productId: string; supplierId: string; quantity: number }[] }) =>
-      api.post<{ orders: { id: string; no: string }[] }>('/purchasing/orders/from-stock-requests', body),
+      safe.post<{ orders: { id: string; no: string }[] }>(api, '/purchasing/orders/from-stock-requests', body),
     [...REQUEST_INVALIDATE, ...PURCHASE_INVALIDATE],
   );
   const picked = rows.filter((r) => r.on);

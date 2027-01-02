@@ -188,6 +188,7 @@ export function NewTicketDialog({ fromPage, prefill, onClose, onCreated }: { fro
   const input = useRef<HTMLInputElement>(null);
   const context = supportContext(fromPage);
   const create = useMutation({
+    networkMode: 'always',
     mutationFn: () => {
       const form = new FormData();
       form.append('category', category);
@@ -233,7 +234,7 @@ export function NewTicketDialog({ fromPage, prefill, onClose, onCreated }: { fro
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={create.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{translate('Yeni destek talebi')}</DialogTitle>
         <DialogContent>
@@ -292,7 +293,7 @@ export function NewTicketDialog({ fromPage, prefill, onClose, onCreated }: { fro
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending}>
             {translate('Talebi gönder')}
           </Button>

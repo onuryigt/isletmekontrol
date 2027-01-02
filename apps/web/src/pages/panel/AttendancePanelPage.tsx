@@ -700,7 +700,7 @@ function RecordDialog(props: {
   }
 
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{r ? translate('{personName} · kaydı düzelt', { personName: r.personName }) : translate('Giriş-çıkış kaydı ekle')}</DialogTitle>
         <DialogContent>
@@ -768,7 +768,7 @@ function RecordDialog(props: {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={props.onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || waitingPlan || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && timesChanged && reason.trim().length < 3)}>
             {translate('Kaydet')}
           </Button>

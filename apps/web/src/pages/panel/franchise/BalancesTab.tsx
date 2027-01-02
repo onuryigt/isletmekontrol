@@ -181,7 +181,7 @@ function EntryDialog({ branches, onClose }: { branches: Br[]; onClose(): void })
   const kurus = parseMoney(amount);
   const ok = !!branchId && !!kurus && kurus > 0 && description.trim().length > 0;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={m.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Cari hareket ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -205,7 +205,7 @@ function EntryDialog({ branches, onClose }: { branches: Br[]; onClose(): void })
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={m.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!ok || m.isPending}
@@ -230,7 +230,7 @@ function TransferDialog({ branches, onClose }: { branches: Br[]; onClose(): void
   const kurus = parseMoney(amount);
   const ok = from && to && from !== to && !!kurus && description.trim().length > 0;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={m.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Şubeler arası mahsup fişi')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -248,7 +248,7 @@ function TransferDialog({ branches, onClose }: { branches: Br[]; onClose(): void
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={m.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ok || m.isPending} onClick={() => m.mutate({ fromBranchId: from, toBranchId: to, entryDate: date, amount: kurus, description, reference: reference || null }, { onSuccess: onClose })}>
           {t('Fişi kaydet')}
         </Button>
@@ -282,7 +282,7 @@ function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): vo
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Ortak gideri şubelere dağıt')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -319,7 +319,7 @@ function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): vo
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button disabled={!ok || preview.isPending} onClick={() => preview.mutate(body, { onSuccess: (p) => setPlan(p) })}>
           {t('Önizle')}
         </Button>

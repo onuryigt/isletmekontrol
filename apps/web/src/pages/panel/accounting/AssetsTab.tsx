@@ -121,7 +121,7 @@ function CreateDialog({ list, onClose }: { list: AssetList; onClose(): void }) {
       { onSuccess: onClose },
     );
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={create.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('Demirbaş ekle')}</DialogTitle>
       <DialogContent>
         <Grid container spacing={2} sx={{ pt: 1 }}>
@@ -191,7 +191,7 @@ function CreateDialog({ list, onClose }: { list: AssetList; onClose(): void }) {
         <ErrorAlert error={create.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={bad || create.isPending} onClick={submit}>
           {t('Kaydet')}
         </Button>
@@ -208,7 +208,7 @@ function FromInvoiceDialog({ businessId, list, onClose }: { businessId: string; 
   const lines = useAssetLines(businessId, q.trim(), true);
   const create = useAccountMutation((api, body: object) => api.post('/accounting/fixed-assets/from-invoice', body), ACCOUNTING_INVALIDATE);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={create.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('Alış faturasından demirbaş')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -249,7 +249,7 @@ function FromInvoiceDialog({ businessId, list, onClose }: { businessId: string; 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!picked || create.isPending}
@@ -278,7 +278,7 @@ function AssetDialog({ id, onClose }: { id: string; onClose(): void }) {
   };
   const amountKurus = amount.trim() ? parseMoney(amount) : null;
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md">
+    <Dialog open onClose={act.isPending ? undefined : onClose} fullWidth maxWidth="md">
       <DialogTitle>{a ? `${a.code} · ${a.name}` : t('Demirbaş')}</DialogTitle>
       <DialogContent>
         {q.isPending && <Loading />}
@@ -411,7 +411,7 @@ function AssetDialog({ id, onClose }: { id: string; onClose(): void }) {
             </Button>
           </>
         )}
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={act.isPending}>{t('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

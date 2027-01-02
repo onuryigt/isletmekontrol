@@ -74,7 +74,7 @@ function TaskDialog({ inspection, answer, onClose }: { inspection: InspectionDet
       { onSuccess: onClose },
     );
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Düzeltici görev')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -101,7 +101,7 @@ function TaskDialog({ inspection, answer, onClose }: { inspection: InspectionDet
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={create.isPending || title.trim().length < 3}>
           {t('Görevi aç')}
         </Button>
@@ -117,7 +117,7 @@ function PlanDialog({ inspection, onClose }: { inspection: InspectionDetail; onC
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.patch(`/inspections/${inspection.id}`, body), INSPECTION_INVALIDATE);
   const planned = inspection.status === 'PLANNED';
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Planı değiştir')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -134,7 +134,7 @@ function PlanDialog({ inspection, onClose }: { inspection: InspectionDetail; onC
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate({ ...(planned ? { plannedDay } : {}), auditorId: auditorId || null }, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>

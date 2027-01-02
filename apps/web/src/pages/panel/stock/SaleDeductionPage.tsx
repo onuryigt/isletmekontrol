@@ -138,7 +138,7 @@ function BackfillDialog({ scope, onClose }: { scope: StockScope; onClose(): void
     setPreview(null);
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Geriye dönük düşüm')}</DialogTitle>
       <DialogContent>
         {result?.result ? (
@@ -168,7 +168,7 @@ function BackfillDialog({ scope, onClose }: { scope: StockScope; onClose(): void
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? t('Kapat') : t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{result ? t('Kapat') : t('Vazgeç')}</Button>
         {!result &&
           (preview ? (
             <Button variant="contained" disabled={run.isPending || preview.saleCount === 0} onClick={() => run.mutate(false, { onSuccess: setResult })}>

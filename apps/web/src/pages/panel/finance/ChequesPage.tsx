@@ -111,7 +111,7 @@ function ChequeFormDialog(props: { direction: ChequeDirection; businessId: strin
     );
   };
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{received ? translate('Alınan çek / senet kaydı') : translate('Verilen çek / senet kaydı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -154,7 +154,7 @@ function ChequeFormDialog(props: { direction: ChequeDirection; businessId: strin
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>
@@ -181,7 +181,7 @@ function TransitionDialog(props: { cheque: ChequeDetail; step: ChequeDetail['nex
   const reasonOk = !needsReason || note.trim().length >= 3;
   const ok = (!needsParty || !!partyId) && reasonOk;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={go.isPending ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{step.label}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -226,7 +226,7 @@ function TransitionDialog(props: { cheque: ChequeDetail; step: ChequeDetail['nex
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={go.isPending}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           color={step.to === 'BOUNCED' || step.to === 'RETURNED' ? 'error' : 'primary'}

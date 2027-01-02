@@ -67,7 +67,7 @@ import { fmtDate, fmtDateTime, fmtRecordedMoney } from '../../../lib/format';
 import { invoicePath, partyPath, qtyInput } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
 import { can, canAny } from '../../../lib/permissions';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useReportBusy } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { useWarehouses } from '../../../lib/stock';
 import { DayField, FinanceBranchSelect } from './common';
@@ -219,7 +219,7 @@ function SettingsSection({ settings }: { settings: EInvoiceSettings }) {
 }
 
 /** Gelen e-Faturayı alış faturasına aktarma formu (ayrıntı penceresinde). */
-function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingDetail; branches: LedgerBranch[]; onDone(invoiceId: string): void; onCancel(): void }) {
+function ConvertForm({ detail, branches, onDone, onCancel, onBusy }: { detail: IncomingDetail; branches: LedgerBranch[]; onDone(invoiceId: string): void; onCancel(): void; onBusy(busy: boolean): void }) {
   const { data: access } = useAccess();
   const writable = branches.filter((b) => b.businessId === detail.businessId && b.canCreate);
   const [branchId, setBranchId] = useState(writable[0]?.id ?? '');
@@ -243,6 +243,7 @@ function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingD
     (api, body: object) => api.post<{ invoiceId: string; difference: number }>(`/finance/e-belge/incoming/${detail.id}/convert`, body),
     EBELGE_INVALIDATE,
   );
+  useReportBusy(convert.isPending, onBusy);
   const decision = useDocumentCurrency(detail.id, detail, convert.error, convert.isPending, detail.payableAmount);
   const submit = () => {
     const lines = detail.lines
@@ -624,6 +625,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
   const navigate = useNavigate();
   const { api } = useSession();
   const [converting, setConverting] = useState(false);
+  const [convertBusy, setConvertBusy] = useState(false);
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [responseAction, setResponseAction] = useState<ResponseAction | null>(null);
   const toggle = useAccountMutation((a, ignore: boolean) => a.post(`/finance/e-belge/incoming/${id}/${ignore ? 'ignore' : 'restore'}`, {}), EBELGE_INVALIDATE);
@@ -639,7 +641,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
     }
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="incoming-title">
+    <Dialog open onClose={toggle.isPending || convertBusy ? undefined : onClose} maxWidth="lg" fullWidth aria-labelledby="incoming-title">
       <DialogTitle id="incoming-title">{d ? `${d.senderName} · ${d.documentNo}` : translate('Gelen e-Fatura')}</DialogTitle>
       <DialogContent>
         {detail.isPending && <Loading />}
@@ -757,6 +759,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
                 detail={d}
                 branches={branches}
                 onCancel={() => setConverting(false)}
+                onBusy={setConvertBusy}
                 onDone={(invoiceId) => {
                   onClose();
                   navigate(invoicePath(invoiceId));
@@ -770,7 +773,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
       <DialogActions>
         {d?.hasXml && <Button onClick={() => void download()}>{translate('XML indir')}</Button>}
         {d && canConvert && d.status === 'NEW' && (
-          <Button onClick={() => toggle.mutate(true)} disabled={toggle.isPending}>
+          <Button onClick={() => toggle.mutate(true)} disabled={toggle.isPending || convertBusy}>
             {translate('Yok say')}
           </Button>
         )}
@@ -779,7 +782,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
             {translate('Geri al')}
           </Button>
         )}
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={toggle.isPending || convertBusy}>{translate('Kapat')}</Button>
         {d && canConvert && d.status === 'NEW' && !converting && !rejected && (
           <Button variant="contained" onClick={() => setConverting(true)}>
             {translate('Alış faturasına aktar')}

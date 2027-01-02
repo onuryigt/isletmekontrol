@@ -250,7 +250,7 @@ describe('sipariş önerisi', () => {
     await user.type(qty, '30');
     await user.click(within(group).getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
     await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')).toHaveLength(1));
-    expect(api.find('POST', '/purchasing/suggestions/order')[0].body).toEqual({ warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_A, quantity: 30 }] });
+    expect(api.find('POST', '/purchasing/suggestions/order')[0].body).toEqual({ clientRequestId: expect.any(String), warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_A, quantity: 30 }] });
     expect(await screen.findByText(/1 taslak sipariş oluşturuldu/)).toBeInTheDocument();
   });
 });
@@ -284,7 +284,7 @@ describe('mal gelmeden bitecek ürün', () => {
     expect(row).toHaveTextContent('Sipariş Ege Süt için açılacak; mal 22 Ara 2026 günü beklenir.');
     expect(row).toHaveTextContent('₺1.250,00');
     await user.click(screen.getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
-    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toEqual({ warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_B, quantity: 25 }] }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toEqual({ clientRequestId: expect.any(String), warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_B, quantity: 25 }] }));
   });
 
   it('seçim geri alınınca ilk tedarikçi kalır; seçenek yoksa bunu söyler, eski sunucuda uyarı çıkmaz', async () => {
@@ -353,10 +353,46 @@ describe('geciken sipariş yüzünden önerilmeyen ürün', () => {
     await user.click(within(row).getByRole('button', { name: 'Ege Süt firmasından al' }));
     expect(row).toHaveTextContent('Sipariş Ege Süt için açılacak.');
     await user.click(screen.getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
-    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toEqual({ warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_B, quantity: 25 }] }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')[0]?.body).toEqual({ clientRequestId: expect.any(String), warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_B, quantity: 25 }] }));
 
     await user.click(screen.getByRole('button', { name: 'S-00001 siparişini hesaba kat' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Süt' })).toBeNull());
+  });
+
+  it('bir tedarikçinin yanıtı kaybolunca ötekinin siparişi kendi isteğiyle gider', async () => {
+    const user = userEvent.setup({ delay: null });
+    const flour = { ...milk, product: { id: 'p-un', name: 'Un', code: 'STK-0001' }, supplier: { id: SUP_B, name: 'Ege Süt' }, withoutOrders: [], alternative: null };
+    const group = list(true).suppliers[0];
+    const two = list(true, { items: [milk, flour], suppliers: [group, { ...group, supplier: flour.supplier }] });
+    const { api } = renderApp(`${url}&gelmez=o-1`, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': two, 'POST /purchasing/suggestions/order': reply(503, { message: 'Yanıt yok' }) }) });
+    const press = async (name: string, n: number) => {
+      const button = await screen.findByRole('button', { name: `${name} için sipariş oluştur` });
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')).toHaveLength(n));
+    };
+    await press('Anadolu Gıda', 1);
+    await press('Ege Süt', 2);
+    await press('Anadolu Gıda', 3);
+    const ids = api.find('POST', '/purchasing/suggestions/order').map((c) => (c.body as { clientRequestId: string }).clientRequestId);
+    expect(ids[1]).not.toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
+  });
+
+  it('yanıtı kaybolan sipariş yeniden denenince aynı istek olarak gider', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${url}&gelmez=o-1`, { ...signedIn, routes: routes({ 'GET /purchasing/suggestions': list(true), 'POST /purchasing/suggestions/order': reply(503, { message: 'Yanıt yok' }) }) });
+    const row = await screen.findByRole('group', { name: 'Süt' });
+    await user.click(within(row).getByRole('button', { name: 'Ege Süt firmasından al' }));
+    const button = screen.getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' });
+    for (const n of [1, 2]) {
+      await user.click(button);
+      await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')).toHaveLength(n));
+      await screen.findByText(/ikinci kayıt açılmaz/);
+      await waitFor(() => expect(button).toBeEnabled());
+    }
+    const [first, second] = api.find('POST', '/purchasing/suggestions/order').map((c) => c.body as { clientRequestId: string });
+    expect(second).toEqual(first);
   });
 
   it('aynı ürünü iki geciken sipariş getirecekse ihtiyacı bir kez söyler; sayılmayınca listede olmayan ürünü adıyla yazar', async () => {

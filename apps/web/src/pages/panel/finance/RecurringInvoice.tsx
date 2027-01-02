@@ -30,7 +30,7 @@ function SettingsDialog({ cost, onClose }: { cost: RecurringCost; onClose(): voi
   const text = vat.trim();
   const rate = text === '' ? null : /^\d{1,3}$/.test(text) && Number(text) <= 100 ? Number(text) : undefined;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="sabit-fatura-baslik">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="sabit-fatura-baslik">
       <DialogTitle id="sabit-fatura-baslik">{t('Kendiliğinden taslak fatura')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -49,7 +49,7 @@ function SettingsDialog({ cost, onClose }: { cost: RecurringCost; onClose(): voi
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={rate === undefined || save.isPending} onClick={() => save.mutate({ autoInvoice: on, invoiceVatRate: rate }, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>

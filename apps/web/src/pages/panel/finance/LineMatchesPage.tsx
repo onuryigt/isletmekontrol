@@ -100,7 +100,7 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
     );
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="match-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="match-title">
       <DialogTitle id="match-title">{d.id ? t('Eşleşmeyi düzenle') : t('Eşleşme ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -153,7 +153,7 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>

@@ -91,7 +91,7 @@ function NewRoundDialog({ businesses, today, onClose, onCreated }: { businesses:
       { onSuccess: (r) => onCreated(r.id) },
     );
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="round-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="round-title">
       <DialogTitle id="round-title">{translate('Yeni mutabakat turu')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -150,7 +150,7 @@ function NewRoundDialog({ businesses, today, onClose, onCreated }: { businesses:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={!businessId || !cutoff || count === 0 || save.isPending}>
           {translate('{n} mektup oluştur', { n: count })}
         </Button>
@@ -175,7 +175,7 @@ function MailDialog({ letter, canManage, onClose }: { letter: StatementLetter; c
     }
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="mail-title">
+    <Dialog open onClose={sent.isPending || email.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="mail-title">
       <DialogTitle id="mail-title">{translate('E-posta metni:')}{' '}{letter.partyName}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -219,7 +219,7 @@ function MailDialog({ letter, canManage, onClose }: { letter: StatementLetter; c
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={sent.isPending || email.isPending}>{translate('Kapat')}</Button>
         {canEmail && (
           <Button
             variant="outlined"
@@ -257,7 +257,7 @@ function ResponseDialog({ letter, onClose }: { letter: StatementLetter; onClose(
     save.mutate({ response, reportedBalance, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="resp-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="resp-title">
       <DialogTitle id="resp-title">{translate('Cevap:')}{' '}{letter.partyName}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -283,7 +283,7 @@ function ResponseDialog({ letter, onClose }: { letter: StatementLetter; onClose(
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>

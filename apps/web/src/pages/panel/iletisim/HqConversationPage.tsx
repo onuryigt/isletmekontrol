@@ -57,6 +57,7 @@ export function HqConversationPage() {
   }, [api, id, last, qc, readOnly]);
 
   const status = useMutation({
+    networkMode: 'always',
     mutationFn: (open: boolean) => api.post(`/hq-messages/${id}/${open ? 'reopen' : 'close'}`, {}),
     onSuccess: refresh,
   });
@@ -200,6 +201,7 @@ function ConvertDialog({ kind, conv, onClose, onDone }: { kind: 'task' | 'ticket
   const [due, setDue] = useState('');
   const [category, setCategory] = useState('TECHNICAL');
   const m = useMutation({
+    networkMode: 'always',
     mutationFn: () =>
       kind === 'task'
         ? api.post(`/hq-messages/${conv.id}/task`, { title: title.trim(), ...(due ? { dueAt: new Date(due).toISOString() } : {}) })
@@ -210,7 +212,7 @@ function ConvertDialog({ kind, conv, onClose, onDone }: { kind: 'task' | 'ticket
     },
   });
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={m.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <DialogTitle>{kind === 'task' ? t('Şubeye görev aç') : t('Destek ekibine ilet')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={m.error} />
@@ -232,7 +234,7 @@ function ConvertDialog({ kind, conv, onClose, onDone }: { kind: 'task' | 'ticket
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={m.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={m.isPending || (kind === 'task' && title.trim().length < 2)} onClick={() => m.mutate()}>
           {kind === 'task' ? t('Görevi aç') : t('Talebi aç')}
         </Button>

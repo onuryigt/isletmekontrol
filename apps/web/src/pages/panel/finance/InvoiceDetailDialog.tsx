@@ -71,7 +71,7 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
     save.mutate(allocations, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Fatura eşlemesi')}</DialogTitle>
       <DialogContent>
         {open.isPending && <Loading />}
@@ -100,7 +100,7 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
         <ErrorAlert error={open.error ?? save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>
@@ -167,7 +167,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
 
   return (
     <>
-      <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="invoice-detail-title">
+      <Dialog open onClose={unlink.isPending || unmark.isPending || move.isPending || run.isPending ? undefined : onClose} maxWidth="md" fullWidth aria-labelledby="invoice-detail-title">
         <DialogTitle id="invoice-detail-title">{title}</DialogTitle>
         <DialogContent>
           {query.isPending && <Loading />}
@@ -409,7 +409,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           {canMove && <Button onClick={() => setMoving(true)}>{translate('Şubeye taşı')}</Button>}
           {inv && <DocumentPdfButton invoiceId={inv.id} documentNo={inv.documentNo} />}
           <Box sx={{ flex: 1 }} />
-          <Button onClick={onClose}>{translate('Kapat')}</Button>
+          <Button onClick={onClose} disabled={unlink.isPending || unmark.isPending || move.isPending || run.isPending}>{translate('Kapat')}</Button>
           {inv?.can.edit && <Button onClick={() => setEditing(true)}>{translate('Düzenle')}</Button>}
           {inv?.can.reject && (
             <Button color="error" onClick={() => setAction('reject')}>

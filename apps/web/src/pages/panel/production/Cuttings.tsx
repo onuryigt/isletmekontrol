@@ -152,7 +152,7 @@ export function CuttingDialog({ id, onClose }: { id: string; onClose(): void }) 
     ...(c && c.lines.some((l) => l.lotNo) ? [{ id: 'lot', header: tx('Parti no'), cell: (l: Cutting['lines'][number]) => l.lotNo ?? '–' }] : []),
   ];
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={reverse.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{c ? t('Parçalama #{no}', { no: c.no }) : t('Parçalama')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -186,7 +186,7 @@ export function CuttingDialog({ id, onClose }: { id: string; onClose(): void }) 
             {t('Parçalamayı geri al')}
           </Button>
         )}
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={reverse.isPending}>{t('Kapat')}</Button>
       </DialogActions>
       {reversing && c && (
         <ReasonDialog

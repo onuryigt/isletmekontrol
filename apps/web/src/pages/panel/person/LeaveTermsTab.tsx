@@ -157,7 +157,7 @@ function AdjustmentDialog({ membershipId, onClose }: { membershipId: string; onC
   const n = Number(days.replace(',', '.'));
   const valid = days.trim() !== '' && Number.isFinite(n) && (n !== 0 || kind === 'OPENING') && note.trim().length >= 3;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Bakiye düzeltmesi')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
@@ -181,7 +181,7 @@ function AdjustmentDialog({ membershipId, onClose }: { membershipId: string; onC
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!valid || save.isPending} onClick={() => save.mutate({ kind, days: n, effectiveOn, note: note.trim() }, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>
@@ -301,7 +301,7 @@ function ConditionDialog({ data, version, onClose }: { data: WorkConditions; ver
   const valid = Number.isInteger(days) && days >= 1 && days <= 7 && hours > 0 && hours <= 24 && !!effectiveFrom;
   const below = annual !== '' && data.legalAnnualLeaveDays !== null && Number(annual) < data.legalAnnualLeaveDays;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{version ? t('Çalışma koşulunu düzenle') : t('Yeni çalışma koşulu')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
@@ -338,7 +338,7 @@ function ConditionDialog({ data, version, onClose }: { data: WorkConditions; ver
         </Grid>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!valid || save.isPending}

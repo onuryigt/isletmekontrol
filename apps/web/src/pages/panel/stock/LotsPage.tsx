@@ -433,7 +433,7 @@ function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string
     save.mutate({ businessId, productId, lotNo, source, reason: reason.trim(), responsibleName: responsibleName.trim() || null, ...(accepts ? { includeProduced, photoRequired } : {}) }, { onSuccess: (r) => onClose(r.recall.id) });
   };
   return (
-    <Dialog open onClose={() => onClose()} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : () => onClose()} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Parti geri çağır')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -477,7 +477,7 @@ function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => onClose()}>{translate('Vazgeç')}</Button>
+        <Button onClick={() => onClose()} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color="error" onClick={submit} disabled={save.isPending}>
           {translate('Geri çağırmayı başlat')}
         </Button>
@@ -512,7 +512,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
     close.mutate({ disposition, note: note.trim() || null, ...(built ? { split: built.split } : {}) }, { onSuccess: (res) => setCloseWarning(res.warning ?? null) });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={close.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{r ? translate('Geri çağırma: {name} · {lotNo}', { name: r.product.name, lotNo: r.lotNo }) : translate('Geri çağırma')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -682,7 +682,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={close.isPending}>{translate('Kapat')}</Button>
         {r?.status === 'OPEN' && r.canClose && !closing && (
           <Button variant="outlined" onClick={() => setClosing(true)}>
             {translate('Geri çağırmayı sonuçlandır')}

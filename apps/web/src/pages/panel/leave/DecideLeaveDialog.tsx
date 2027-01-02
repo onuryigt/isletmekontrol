@@ -60,7 +60,7 @@ export function DecideLeaveDialog({ deciding, onClose, onDone }: { deciding: Dec
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth={approve && leave.shiftConflicts ? 'sm' : 'xs'} fullWidth>
+    <Dialog open onClose={decide.isPending ? undefined : onClose} maxWidth={approve && leave.shiftConflicts ? 'sm' : 'xs'} fullWidth>
       <DialogTitle>{approve ? t('İzni onayla') : t('İzni reddet')}</DialogTitle>
       <DialogContent>
         {!warned && <ErrorAlert error={decide.error} />}
@@ -103,7 +103,7 @@ export function DecideLeaveDialog({ deciding, onClose, onDone }: { deciding: Dec
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={decide.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" color={approve ? 'success' : 'error'} disabled={decide.isPending || unsettled || blocked || (needsReason && !note.trim())} onClick={submit}>
           {!approve ? t('Reddet') : warned ? t('Yine de onayla') : t('Onayla')}
         </Button>

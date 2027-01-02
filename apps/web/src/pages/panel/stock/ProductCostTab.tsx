@@ -33,7 +33,7 @@ function ManualCostDialog({ product, onClose }: { product: Product; onClose(): v
     save.mutate({ unitId, unitCost, effectiveDate: date, note: note.trim() || undefined }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Elle maliyet gir')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -57,7 +57,7 @@ function ManualCostDialog({ product, onClose }: { product: Product; onClose(): v
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Maliyeti kaydet')}
         </Button>

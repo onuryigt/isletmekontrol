@@ -45,7 +45,7 @@ export function StaffingSuggestDialog({ branchId, onClose }: { branchId: string;
       { onSuccess: onClose },
     );
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Satışa göre kadro önerisi')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={q.error ?? save.error} />
@@ -101,7 +101,7 @@ export function StaffingSuggestDialog({ branchId, onClose }: { branchId: string;
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{items.length ? translate('Vazgeç') : translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{items.length ? translate('Vazgeç') : translate('Kapat')}</Button>
         {items.length > 0 && (
           <Button variant="contained" onClick={submit} disabled={!chosen.length || chosen.some(bad) || save.isPending}>
             {translate('Seçilenleri ekle ({n})', { n: chosen.length })}

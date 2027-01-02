@@ -131,6 +131,8 @@ export class CreateWorkOrderDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(1, 60, { message: 'Parti numarası 1–60 karakter olmalı.' }) lotNo?: string | null;
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) expiryDate?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class WorkOrderQueryDto {

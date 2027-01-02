@@ -109,7 +109,7 @@ export function RequestRulesDialog({ scope, onClose }: { scope: StockScope; onCl
   const remove = useAccountMutation((api, id: string) => api.delete(`${RULES_PATH}/${id}`), INVALIDATE);
   const rules = list.data?.items ?? [];
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="kural-baslik">
+    <Dialog open onClose={remove.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="kural-baslik">
       <DialogTitle id="kural-baslik">{editing === 'new' ? t('Yeni sipariş kuralı') : editing ? t('Sipariş kuralını düzenle') : t('Sipariş kuralları')}</DialogTitle>
       {editing ? (
         <RuleForm scope={scope} rules={rules} initial={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />
@@ -150,7 +150,7 @@ export function RequestRulesDialog({ scope, onClose }: { scope: StockScope; onCl
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>{t('Kapat')}</Button>
+            <Button onClick={onClose} disabled={remove.isPending}>{t('Kapat')}</Button>
             <Button variant="contained" onClick={() => setEditing('new')} disabled={!list.data}>
               {t('Kural ekle')}
             </Button>

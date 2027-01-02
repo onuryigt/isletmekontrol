@@ -45,7 +45,7 @@ function GenerateDialog(props: { businessId: string; year: number; kinds: TaxCal
   const [result, setResult] = useState<{ created: number; existing: number } | null>(null);
   const gen = useAccountMutation((api, body: object) => api.post<{ created: number; existing: number }>('/finance/tax-calendar/generate', body), TREASURY_INVALIDATE);
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={gen.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('{yil} için takvim üret', { yil: props.year })}</DialogTitle>
       <DialogContent>
         {result ? (
@@ -87,7 +87,7 @@ function GenerateDialog(props: { businessId: string; year: number; kinds: TaxCal
           </Button>
         ) : (
           <>
-            <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+            <Button onClick={props.onClose} disabled={gen.isPending}>{t('Vazgeç')}</Button>
             <Button variant="contained" disabled={picked.length === 0 || gen.isPending} onClick={() => gen.mutate({ businessId: props.businessId, year: props.year, kinds: picked }, { onSuccess: setResult })}>
               {t('Takvimi üret')}
             </Button>
@@ -118,7 +118,7 @@ function EntryDialog(props: { businessId: string; entry: TaxEntry | null; onClos
     save.mutate(e ? { dueDate, amount: kurus, note: note.trim() || null } : { title: title.trim(), dueDate, amount: kurus ?? undefined }, { onSuccess: props.onClose });
   };
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{e ? e.title : t('Özel kayıt ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -136,7 +136,7 @@ function EntryDialog(props: { businessId: string; entry: TaxEntry | null; onClos
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>
@@ -152,7 +152,7 @@ function DoneDialog(props: { entry: TaxEntry; onClose(): void }) {
   const kurus = paid.trim() ? kurusOf(paid) : null;
   const bad = !!paid.trim() && kurus === null;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={done.isPending ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Tamamlandı olarak işaretle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -165,7 +165,7 @@ function DoneDialog(props: { entry: TaxEntry; onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={done.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={bad || done.isPending} onClick={() => done.mutate({ paidAmount: kurus ?? undefined, note: note.trim() || undefined }, { onSuccess: props.onClose })}>
           {t('Tamamlandı')}
         </Button>

@@ -269,7 +269,7 @@ function PublishDialog({ branches, businesses, initialBranch, onClose }: { branc
 
   const overnight = start && end && end <= start;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={publish.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('Açık vardiya yayınla')}</DialogTitle>
         <DialogContent>
@@ -298,7 +298,7 @@ function PublishDialog({ branches, businesses, initialBranch, onClose }: { branc
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={publish.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={publish.isPending || !branchId}>
             {t('Yayınla')}
           </Button>

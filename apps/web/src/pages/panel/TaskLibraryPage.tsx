@@ -97,7 +97,7 @@ function TemplateDialog({ template, onClose }: { template: TaskTemplate | null; 
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{template ? translate('Şablonu düzenle') : translate('Şablon ekle')}</DialogTitle>
         <DialogContent>
@@ -129,7 +129,7 @@ function TemplateDialog({ template, onClose }: { template: TaskTemplate | null; 
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={invalid || save.isPending}>
             {translate('Kaydet')}
           </Button>
@@ -258,7 +258,7 @@ function PoolAddDialog({ categories, onClose }: { categories: string[]; onClose(
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{translate('Havuza madde ekle')}</DialogTitle>
         <DialogContent>
@@ -292,7 +292,7 @@ function PoolAddDialog({ categories, onClose }: { categories: string[]; onClose(
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={lines.length === 0 || lines.length > 100 || tooLong || save.isPending}>
             {translate('Ekle')}
           </Button>
@@ -314,7 +314,7 @@ function PoolEditDialog({ item, onClose }: { item: TaskPoolItem; onClose(): void
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{translate('Maddeyi düzenle')}</DialogTitle>
         <DialogContent>
@@ -326,7 +326,7 @@ function PoolEditDialog({ item, onClose }: { item: TaskPoolItem; onClose(): void
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!text.trim() || save.isPending}>
             {translate('Kaydet')}
           </Button>

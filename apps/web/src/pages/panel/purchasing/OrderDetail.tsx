@@ -152,7 +152,7 @@ export function OrderDialog({ id, ctx, receiveNow = false, onClose }: { id: stri
   const fourEyes = apiCode(approve.error) === 'FOUR_EYES';
 
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="siparis-baslik">
+    <Dialog open onClose={approve.isPending || close.isPending || undoReceipt.isPending || removeMatch.isPending ? undefined : onClose} maxWidth="lg" fullWidth aria-labelledby="siparis-baslik">
       <DialogTitle id="siparis-baslik">{o ? t('Sipariş {no}', { no: o.no }) : t('Sipariş')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -348,7 +348,7 @@ export function OrderDialog({ id, ctx, receiveNow = false, onClose }: { id: stri
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={approve.isPending || close.isPending || undoReceipt.isPending || removeMatch.isPending}>{t('Kapat')}</Button>
       </DialogActions>
 
       {o && panel === 'edit' && <OrderFormDialog ctx={ctx} order={o} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); setNotice(t('Sipariş güncellendi.')); }} />}

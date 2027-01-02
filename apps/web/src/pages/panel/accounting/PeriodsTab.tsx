@@ -205,7 +205,7 @@ function CloseDialog({ preview, businessId, onClose, onDone }: { preview: Period
   const pending = preview.snapshot.pendingInvoices;
   const close = useAccountMutation((api, body: object) => api.post<PeriodDetail>('/accounting/periods/close', body), ACCOUNTING_INVALIDATE);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={close.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('{donem} dönemini kapat', { donem: preview.label })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -223,7 +223,7 @@ function CloseDialog({ preview, businessId, onClose, onDone }: { preview: Period
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={close.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           startIcon={<LockIcon />}
@@ -242,7 +242,7 @@ function ReopenDialog({ detail, onClose }: { detail: PeriodDetail; onClose(): vo
   const reopen = useAccountMutation((api, body: object) => api.post(`/accounting/periods/${detail.id}/reopen`, body), ACCOUNTING_INVALIDATE);
   const short = reason.trim().length < 10;
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={reopen.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('{donem} dönemini geri aç', { donem: detail.label })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -261,7 +261,7 @@ function ReopenDialog({ detail, onClose }: { detail: PeriodDetail; onClose(): vo
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={reopen.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" color="warning" startIcon={<LockOpenIcon />} disabled={short || reopen.isPending} onClick={() => reopen.mutate({ reason: reason.trim() }, { onSuccess: onClose })}>
           {t('Geri aç')}
         </Button>

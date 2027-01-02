@@ -205,7 +205,7 @@ function StationDialog({ businessId, station, onClose }: { businessId: string; s
     save.mutate({ name: name.trim(), color }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{station ? translate('İstasyonu düzenle') : translate('İstasyon ekle')}</DialogTitle>
         <DialogContent>
@@ -216,7 +216,7 @@ function StationDialog({ businessId, station, onClose }: { businessId: string; s
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!name.trim() || save.isPending}>
             {translate('Kaydet')}
           </Button>
@@ -360,7 +360,7 @@ function QuickShiftDialog({ businessId, quick, initial, onClose }: { businessId:
     if (valid) save.mutate({ name: name.trim(), startMinute, endMinute, stationId: stationId || null }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{quick ? translate('Hazır vardiyayı düzenle') : translate('Hazır vardiya ekle')}</DialogTitle>
         <DialogContent>
@@ -393,7 +393,7 @@ function QuickShiftDialog({ businessId, quick, initial, onClose }: { businessId:
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!valid || save.isPending}>
             {translate('Kaydet')}
           </Button>
@@ -527,7 +527,7 @@ function StaffingDialog({ branchId, rule, onClose }: { branchId: string; rule?: 
     save.mutate({ weekday: weekday ? Number(weekday) : null, startMinute, endMinute, minPeople, maxPeople, mode, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{rule ? translate('Kadro kuralını düzenle') : translate('Kadro kuralı ekle')}</DialogTitle>
         <DialogContent>
@@ -555,7 +555,7 @@ function StaffingDialog({ branchId, rule, onClose }: { branchId: string; rule?: 
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!!problem || save.isPending}>
             {translate('Kaydet')}
           </Button>

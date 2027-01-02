@@ -417,7 +417,7 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
   const cancel = useAccountMutation((api, reason: string) => api.post(`/stock/entries/${id}/cancel`, { reason }), STOCK_INVALIDATE);
   const e = detail.data;
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={cancel.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{t('Stok girişi ayrıntısı')}</DialogTitle>
       <DialogContent>
         {detail.isPending && <Loading rows={2} />}
@@ -495,7 +495,7 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
             {t('Girişi iptal et')}
           </Button>
         )}
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={cancel.isPending}>{t('Kapat')}</Button>
       </DialogActions>
       {cancelling && (
         <ReasonDialog

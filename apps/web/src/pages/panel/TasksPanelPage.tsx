@@ -666,7 +666,7 @@ function TaskDialog(props: {
   }
 
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t ? translate('Görevi düzenle') : props.urgent ? translate('Yeni acil görev') : translate('Görev ekle')}</DialogTitle>
         <DialogContent>
@@ -752,7 +752,7 @@ function TaskDialog(props: {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={props.onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={flags.urgent && !t ? 'error' : 'primary'} disabled={save.isPending || invalid}>
             {props.urgent ? translate('Kaydet ve bildir') : translate('Kaydet')}
           </Button>

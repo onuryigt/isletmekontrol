@@ -862,7 +862,7 @@ export function ImportDialog(props: {
   const applicable = preview ? preview.summary.create + (preview.summary.update ?? 0) : 0;
 
   return (
-    <Dialog open onClose={props.onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={run.isPending ? undefined : props.onClose} maxWidth="md" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -990,7 +990,7 @@ export function ImportDialog(props: {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{done ? translate('Kapat') : translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={run.isPending}>{done ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!done && !preview && (
           <Button
             variant="contained"

@@ -238,7 +238,7 @@ function CreateDialog(props: {
     create.mutate({ branchId, name: name.trim() }, { onSuccess: props.onCreated });
   }
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('Kiosk ekle')}</DialogTitle>
         <DialogContent>
@@ -249,7 +249,7 @@ function CreateDialog(props: {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={props.onClose} disabled={create.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending || !branchId || !name.trim()}>
             {t('Ekle ve kod al')}
           </Button>
@@ -263,7 +263,7 @@ function RenameDialog({ kiosk, onClose }: { kiosk: KioskDevice; onClose(): void 
   const [name, setName] = useState(kiosk.name);
   const save = useAccountMutation((api, body: object) => api.patch(`/kiosks/${kiosk.id}`, body), ['kiosks']);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -277,7 +277,7 @@ function RenameDialog({ kiosk, onClose }: { kiosk: KioskDevice; onClose(): void 
           <TextField autoFocus fullWidth label={t('Ad')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 60 }} sx={{ mt: 1 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
             {t('Kaydet')}
           </Button>

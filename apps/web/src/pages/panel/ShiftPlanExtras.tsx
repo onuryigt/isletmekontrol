@@ -204,7 +204,7 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
   const added = results?.filter((r) => r.ok).length ?? 0;
 
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={copy.isPending ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{translate('Vardiyayı haftaya kopyala')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={copy.error} />
@@ -252,7 +252,7 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{results ? translate('Kapat') : translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={copy.isPending}>{results ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!results && (
           <Button variant="contained" disabled={!days.length || copy.isPending} onClick={() => copy.mutate(days, { onSuccess: setResults })}>
             {days.length ? translate('{n} güne kopyala', { n: days.length }) : translate('Gün seçin')}

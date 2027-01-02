@@ -69,7 +69,7 @@ function SectionDialog({ section, onClose }: { section: Section | null; onClose(
   );
   const valid = name.trim().length >= 1 && name.trim().length <= 60;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{section ? translate('Bölümü yeniden adlandır') : translate('Yeni bölüm')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -88,7 +88,7 @@ function SectionDialog({ section, onClose }: { section: Section | null; onClose(
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!valid || save.isPending} onClick={() => save.mutate(name.trim(), { onSuccess: onClose })}>
           {translate('Kaydet')}
         </Button>
@@ -434,7 +434,7 @@ function BulkDialog({ sections, defaultSection, onClose }: { sections: Section[]
   const w = Number(weight);
   const bulk = useAccountMutation((api, body: Record<string, unknown>) => api.post<{ created: number; skipped: number }>('/inspections/questions/bulk', body), INSPECTION_INVALIDATE);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={bulk.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Toplu soru ekle')}</DialogTitle>
       <DialogContent>
         {result ? (
@@ -471,7 +471,7 @@ function BulkDialog({ sections, defaultSection, onClose }: { sections: Section[]
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={bulk.isPending}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!result && (
           <Button
             variant="contained"

@@ -361,7 +361,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
   const s = q.data;
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={voidIt.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{s ? `${s.branchName} · ${s.templateName} · ${fmtDate(s.businessDate)}` : translate('Sayım')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={q.error} />
@@ -450,7 +450,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
               {translate('Geçersiz say')}
             </Button>
           ))}
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={voidIt.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -570,7 +570,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{template ? translate('Sayım şablonunu düzenle') : translate('Yeni sayım şablonu')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -678,7 +678,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>

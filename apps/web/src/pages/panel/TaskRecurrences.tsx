@@ -378,7 +378,7 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
   const quickDays = (list: number[]) => setWeekdays(list);
 
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
         <DialogTitle>{r ? translate('Tekrarlı görevi düzenle') : translate('Tekrarlı görev ekle')}</DialogTitle>
         <DialogContent>
@@ -544,7 +544,7 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={props.onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || invalid}>
             {translate('Kaydet')}
           </Button>

@@ -74,7 +74,7 @@ function WarehouseDialog({ warehouse, scope, onClose }: { warehouse: Warehouse |
     save.mutate(warehouse ? { name: name.trim() } : { branchId, name: name.trim(), ...(isSales ? { isSales: true } : {}) }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{warehouse ? translate('Depoyu düzenle') : translate('Depo ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -91,7 +91,7 @@ function WarehouseDialog({ warehouse, scope, onClose }: { warehouse: Warehouse |
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>
@@ -229,7 +229,7 @@ function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void
     save.mutate(body, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{unit ? translate('Birimi düzenle') : translate('Özel birim ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -259,7 +259,7 @@ function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>
@@ -375,7 +375,7 @@ function NamedDialog({ item, kind, businessId, data, onClose }: { item: NamedIte
   const parent = data?.maxDepth && parentId !== (item?.parentId ?? '') ? { parentId: parentId || null } : {};
   const save = useAccountMutation((api, body: Record<string, unknown>) => (item ? api.patch(`/stock/${kind}/${item.id}`, body) : api.post(`/stock/${kind}`, body)), STOCK_INVALIDATE);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{item ? (kind === 'categories' ? data?.maxDepth ? translate('Kategoriyi düzenle') : translate('Kategori adını değiştir') : translate('Zayi nedeni adını değiştir')) : kind === 'categories' ? translate('Kategori ekle') : translate('Zayi nedeni ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -394,7 +394,7 @@ function NamedDialog({ item, kind, businessId, data, onClose }: { item: NamedIte
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || !name.trim()} onClick={() => save.mutate(item ? { name: name.trim(), ...parent } : { businessId, name: name.trim(), ...parent }, { onSuccess: onClose })}>
           {translate('Kaydet')}
         </Button>

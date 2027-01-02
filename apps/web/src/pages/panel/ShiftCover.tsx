@@ -132,7 +132,7 @@ export function CoverDialog({ target, onClose, onDone }: { target: CoverTarget; 
     });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('{kisi} yerine kim gelebilir?', { kisi: target.personName })}</DialogTitle>
       <DialogContent>
         {q.isPending && <Loading />}
@@ -202,7 +202,7 @@ export function CoverDialog({ target, onClose, onDone }: { target: CoverTarget; 
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!chosen || !!blocks || save.isPending || q.isPlaceholderData} onClick={write}>
           {warnings.length ? t('Yine de kaydet') : t('Vardiyayı yaz')}
         </Button>

@@ -87,7 +87,7 @@ function AdjustDialog({ row, warehouses, initialWarehouse, onClose }: { row: Lev
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Stok düzeltmesi')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -131,7 +131,7 @@ function AdjustDialog({ row, warehouses, initialWarehouse, onClose }: { row: Lev
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Düzeltmeyi kaydet')}
         </Button>
@@ -151,7 +151,7 @@ function ResetDialog({ warehouses, initialWarehouse, onClose }: { warehouses: Le
   const warehouse = warehouses.find((w) => w.id === warehouseId);
   const ready = !!warehouseId && confirm.trim() === word && reason.trim().length >= 5;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={reset.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Depo stoğunu sıfırla')}</DialogTitle>
       <DialogContent>
         {done ? (
@@ -178,7 +178,7 @@ function ResetDialog({ warehouses, initialWarehouse, onClose }: { warehouses: Le
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{done ? t('Kapat') : t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={reset.isPending}>{done ? t('Kapat') : t('Vazgeç')}</Button>
         {!done && (
           <Button variant="contained" color="error" disabled={!ready || reset.isPending} onClick={() => reset.mutate({ warehouseId, confirm: confirm.trim(), reason: reason.trim() }, { onSuccess: (r) => setDone(r) })}>
             {t('Depoyu sıfırla')}

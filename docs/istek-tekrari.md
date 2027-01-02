@@ -4,15 +4,15 @@ Yanıtı kaybolan bir kayıt isteği yeniden gönderilince ikinci kayıt açılm
 
 ## Uçlar
 
-`POST /finance/expenses`, `/staff-payments`, `/finance/invoices`, `/finance/other-payments`, `/franchise-office/entries`, `/franchise-office/transfers`, `/franchise-office/shared-costs`, `/loyalty/members/:id/earn`, `/redeem`, `/adjust`, `/pos-admin/staff-points/wallets/:id/grant`, `/bonus/plans/:id/points`, `/sales-reports-network/channel-settlements`, `/accounting/fixed-assets`.
+`POST /finance/expenses`, `/staff-payments`, `/finance/invoices`, `/finance/other-payments`, `/franchise-office/entries`, `/franchise-office/transfers`, `/franchise-office/shared-costs`, `/loyalty/members/:id/earn`, `/redeem`, `/adjust`, `/pos-admin/staff-points/wallets/:id/grant`, `/bonus/plans/:id/points`, `/sales-reports-network/channel-settlements`, `/accounting/fixed-assets`, `/finance/recurring-costs`, `/purchasing/requests`, `/purchasing/orders`, `/purchasing/suggestions/order`, `/purchasing/orders/from-stock-requests`, `/production/work-orders`.
 
 ## Sözleşme
 
 - İstek gövdesinde isteğe bağlı `clientRequestId` (UUID) bulunur. `null` gönderilmemiş sayılır; kimliksiz istek eskisi gibi her seferinde ayrı kayıttır.
-- Kimlik, açılan satırın birincil anahtarıdır (mahsup ve ortak giderde grubun kimliği ve ilk satırın anahtarı). Göç gerekmez.
+- Kimlik, açılan satırın birincil anahtarıdır (mahsup ve ortak giderde grubun kimliği ve ilk satırın anahtarı). Öneriden ve ürün talebinden açılan siparişlerde ilk sipariş isteğin kimliğini, ötekiler ondan türeyen kimlikleri alır. Göç gerekmez.
 - Aynı kişi, aynı kimlik, aynı içerik: ilk kayıt `duplicate: true` ile döner. Kayıt sonradan düzeltildiyse güncel hali, sadakatte üyenin şimdiki bakiyesi döner.
 - Başka içerik, kişi, şube, uç ya da hesap: 409 `REQUEST_ID_REUSED`. Yanıt eski kayıt hakkında bilgi taşımaz.
-- Silinen ya da iptal edilen kaydın tekrarı onu geri getirmez; aynı 409'u alır.
+- Silinen, iptal edilen, geri alınan ya da arşivlenen kaydın tekrarı onu geri getirmez; aynı 409'u alır.
 - Reddedilen istek kimliği tüketmez.
 - İçerik özeti, kaydı açan işlem geçmişi satırında (`meta.request`) durur; işlem geçmişi ekranında ve dosyasında gösterilmez. Özet 24 saat aranır. Daha eski tekrar ilk yanıtı almaz, 409 alır; ikinci kayıt yine açılmaz.
 - Ödül kullanımında doğrulama kodu özete girmez. Harcanmış SMS koduyla gelen tekrar ilk kullanımı bildirir.

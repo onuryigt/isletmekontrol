@@ -113,7 +113,7 @@ export function NewInspectionDialog({ meta, onClose }: { meta: InspectionMeta; o
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Yeni denetim')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -156,7 +156,7 @@ export function NewInspectionDialog({ meta, onClose }: { meta: InspectionMeta; o
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={create.isPending}>
           {effectiveMode === 'start' ? translate('Başlat') : translate('Planla')}
         </Button>

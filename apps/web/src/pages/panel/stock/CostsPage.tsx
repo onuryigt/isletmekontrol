@@ -139,7 +139,7 @@ function CostDetailDialog({ id, target, branchId, onClose, businessId }: { id: s
   const [why, setWhy] = useState(false);
   const d = detail.data;
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{d ? t('Maliyet: {urun}', { urun: d.name }) : t('Maliyet')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={detail.error} />
@@ -262,7 +262,7 @@ function CostDetailDialog({ id, target, branchId, onClose, businessId }: { id: s
       <DialogActions sx={{ flexWrap: 'wrap' }}>
         {d?.kind === 'MENU' && <Button onClick={() => setWhy(true)}>{t('Neden değişti?')}</Button>}
         {businessId && <Button disabled={run.isPending} onClick={() => run.mutate()}>{t('Yeniden hesapla')}</Button>}
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{t('Kapat')}</Button>
       </DialogActions>
       {why && d && <CostWhyDialog recipeId={id} name={d.name} onClose={() => setWhy(false)} />}
     </Dialog>

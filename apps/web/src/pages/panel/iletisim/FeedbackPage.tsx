@@ -136,6 +136,7 @@ function NewFeedbackDialog({ fromPage, onClose }: { fromPage: string | null; onC
   const [rating, setRating] = useState<number | null>(null);
   const [touched, setTouched] = useState(false);
   const create = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.post<Feedback>('/feedback', { kind, title: title.trim(), body: body.trim(), ...(fromPage ? { page: fromPage } : {}), ...(rating ? { rating } : {}) }),
     onSuccess: async () => {
       await Promise.all(FEEDBACK_KEYS.map((k) => qc.invalidateQueries({ queryKey: [k] })));
@@ -150,7 +151,7 @@ function NewFeedbackDialog({ fromPage, onClose }: { fromPage: string | null; onC
     if (titleOk && bodyOk) create.mutate();
   }
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={create.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('Öneri gönder')}</DialogTitle>
         <DialogContent>
@@ -187,7 +188,7 @@ function NewFeedbackDialog({ fromPage, onClose }: { fromPage: string | null; onC
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={create.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending}>
             {t('Gönder')}
           </Button>

@@ -153,7 +153,7 @@ function ScheduleDialog({ supplier, onClose }: { supplier: PurchaseSupplier; onC
     save.mutate({ businessId: supplier.businessId, weekdays: [...days].sort(), leadDays, minOrderAmount, email: email.trim() || null, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Teslim takvimi:')}{' '}{supplier.name}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -182,7 +182,7 @@ function ScheduleDialog({ supplier, onClose }: { supplier: PurchaseSupplier; onC
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>

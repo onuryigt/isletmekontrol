@@ -53,6 +53,7 @@ import { fmtDate, fmtLongDay, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope } from './common';
 import type { LedgerTag } from '../../../lib/ledger';
+import { useSafePost } from '../../../lib/safePost';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 import { t as translate, tx } from '../../../i18n';
 import { paymentChoice } from './paymentChoice';
@@ -151,8 +152,9 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
   const categories = useFinanceCategories(businessId);
   const active = categories.data?.items ?? [];
   const options = cost && categories.data && !active.some((c) => c.id === cost.categoryId) ? [...active, { id: cost.categoryId, name: translate('{name} (arşivli)', { name: cost.categoryName }) }] : active;
+  const safe = useSafePost();
   const save = useAccountMutation(
-    (api, body: Record<string, unknown>) => (cost ? api.patch(`/finance/recurring-costs/${cost.id}`, body) : api.post('/finance/recurring-costs', body)),
+    (api, body: Record<string, unknown>) => (cost ? api.patch(`/finance/recurring-costs/${cost.id}`, body) : safe.post(api, '/finance/recurring-costs', body)),
     FINANCE_INVALIDATE,
   );
 
@@ -199,7 +201,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{cost ? translate('Sabit maliyeti düzenle') : translate('Sabit maliyet ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -274,7 +276,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || !choice.valid}>
           {translate('Kaydet')}
         </Button>
@@ -302,7 +304,7 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
     decide.mutate({ amount: kurus, paidDate, paymentMethod: method, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={decide.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{action === 'pay' ? translate('{name}: ödendi', { name: o.name }) : translate('{name}: bu ödemeyi atla', { name: o.name })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -329,7 +331,7 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={decide.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={decide.isPending || (action === 'pay' && !choice.valid)}>
           {action === 'pay' ? translate('Ödendi olarak kaydet') : translate('Atla')}
         </Button>

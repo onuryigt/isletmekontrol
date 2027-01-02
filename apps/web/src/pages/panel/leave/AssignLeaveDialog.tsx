@@ -114,7 +114,7 @@ function AssignLeaveForm({ onClose, membershipId: fixedPerson, personName, day, 
     );
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="assign-leave-title">
+    <Dialog open onClose={assign.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="assign-leave-title">
       <DialogTitle id="assign-leave-title">{translate('İzin ata')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -225,7 +225,7 @@ function AssignLeaveForm({ onClose, membershipId: fixedPerson, personName, day, 
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={assign.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={invalid || needsChoice || assign.isPending || !!p?.overlap}>
           {translate('İzni ata')}
         </Button>

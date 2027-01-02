@@ -344,7 +344,7 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
   const removePhoto = useAccountMutation((api, _: void) => api.delete(`/stock/wastes/${waste.id}/photo`), STOCK_INVALIDATE);
   const active = waste.status === 'ACTIVE';
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={cancel.isPending || upload.isPending || removePhoto.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Zayi ayrıntısı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
@@ -407,7 +407,7 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
             {t('Zayi kaydını iptal et')}
           </Button>
         )}
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={cancel.isPending || upload.isPending || removePhoto.isPending}>{t('Kapat')}</Button>
       </DialogActions>
       {cancelling && (
         <ReasonDialog

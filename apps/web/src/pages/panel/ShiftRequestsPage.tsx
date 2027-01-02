@@ -162,7 +162,7 @@ function RejectDialog({ request, onClose }: { request: ShiftRequest; onClose(): 
     SHIFT_REQUEST_INVALIDATE,
   );
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={reject.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{translate('Talebi reddet')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>{requestSummary(request, 'MANAGER')}</DialogContentText>
@@ -180,7 +180,7 @@ function RejectDialog({ request, onClose }: { request: ShiftRequest; onClose(): 
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={reject.isPending}>{translate('Vazgeç')}</Button>
         <Button color="error" variant="contained" disabled={reject.isPending} onClick={() => reject.mutate({ note: note.trim() || undefined }, { onSuccess: onClose })}>
           {translate('Reddet')}
         </Button>
