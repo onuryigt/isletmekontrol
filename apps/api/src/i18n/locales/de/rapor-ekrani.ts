@@ -266,8 +266,9 @@ const dict: Record<string, string> = {
   "Oranı yazmayan KDV": "MwSt. ohne Satz",
   "Oranı bilinmiyor": "Satz unbekannt",
   "Kendi kanallarınızın payı": "Anteil Ihrer eigenen Kanäle",
-  "Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu satış günündeki oranla hesaplanır.": "Ihr eigener Vertriebskanal mit Provisionssatz hat eine eigene Zeile; seine Verkäufe zählen nicht zu Tisch, Abholung oder Lieferung. Die Provision wird mit dem Satz des Verkaufstags berechnet.",
+  "Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu, iadede de satış günündeki oranla hesaplanır. Kartlardaki paket payı bu kanalın paketlerini de sayar.": "Ihr eigener Vertriebskanal mit Provisionssatz hat eine eigene Zeile; seine Verkäufe zählen nicht zu Tisch, Abholung oder Lieferung. Die Provision wird auch bei Erstattungen mit dem Satz des Verkaufstags berechnet. Der Lieferanteil auf den Karten zählt auch die Lieferungen dieses Kanals.",
   "{n} fişte kendi satış kanalınızın komisyon oranı girilmemiş. Komisyon sonrası tutar hesaplanmadı; oranı paket sipariş ayarlarından daha eski bir başlangıç tarihiyle girin.": "Belege Ihres eigenen Vertriebskanals ohne Provisionssatz: {n}. Der Betrag nach Provision wurde nicht berechnet; geben Sie den Satz in den Liefereinstellungen mit einem früheren Startdatum ein.",
+  "Kendi kanalı": "Eigener Kanal",
 };
 
 export default dict;

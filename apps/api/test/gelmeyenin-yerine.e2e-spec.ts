@@ -3,7 +3,9 @@ import { WeeklySummaryService } from '../src/workforce/weekly-summary.service';
 import { merkezKit, type Kisi, type MerkezKit } from './merkez-kit';
 
 const H = 3_600_000;
-const fromNow = (h: number) => new Date(Math.floor(Date.now() / 60_000) * 60_000 + h * H);
+// Saat bir kez okunur: dakika test sürerken değişirse beklenen saat, yazılmış vardiyadan kaymasın.
+const START = Math.floor(Date.now() / 60_000) * 60_000;
+const fromNow = (h: number) => new Date(START + h * H);
 
 describe('gelmeyenin yerine', () => {
   let k: MerkezKit;

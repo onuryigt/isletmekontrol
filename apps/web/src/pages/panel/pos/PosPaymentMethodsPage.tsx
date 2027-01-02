@@ -119,7 +119,7 @@ export function PosPaymentMethodsPage() {
   const [params] = useSearchParams();
   const { units, businessId, setBusinessId } = usePosBusiness(params.get('isletme') ?? '');
   const methods = usePosPaymentMethods(businessId);
-  const usage = usePosPaymentMethodUsage(businessId, !!methods.data?.usage);
+  const read = usePosPaymentMethodUsage(businessId, !!methods.data?.usage);
   const [view, setView] = useState<ArchiveView>('active');
   const [byName, setByName] = useState(false);
   const install = useAccountMutation((api, body: object) => api.post('/pos/payment-methods', { businessId, ...body }), POS_METHODS_INVALIDATE);
@@ -128,14 +128,15 @@ export function PosPaymentMethodsPage() {
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
   const swap = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
   const narrow = useNarrow();
-  // Kullanım satırları liste çizildikten sonra gelip altındaki düğmeleri kaydırmasın; okunamazsa ya da gecikirse beklenmez.
-  const asked = !!methods.data?.usage && usage.isPending && !usage.failureCount;
+  // Kullanım satırları liste çizildikten sonra gelip altındaki düğmeleri kaydırmasın: okunamazsa ya da gecikirse liste onsuz çizilir ve bu açılışta eklenmez.
+  const asked = !!methods.data?.usage && read.isPending;
   const [late, setLate] = useState('');
   useEffect(() => {
     if (!asked || !businessId) return;
-    const timer = setTimeout(() => setLate(businessId), USAGE_WAIT_MS);
+    const timer = setTimeout(() => setLate(businessId), read.failureCount ? 0 : USAGE_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [asked, businessId]);
+  }, [asked, businessId, read.failureCount]);
+  const usage = late === businessId ? undefined : read.data;
   const waiting = asked && late !== businessId;
   // D1-4: yalnız açık yöntemler sıralanır.
   const all = (methods.data?.methods ?? []) as MethodRow[];
@@ -210,7 +211,7 @@ export function PosPaymentMethodsPage() {
             </Typography>
           )}
           {sortable && sort.live}
-          {usage.data && view === 'active' && <MethodSwapHint key={businessId} usage={usage.data} methods={active} busy={swap.isPending || reorder.isPending} onSwap={(ids) => swap.mutateAsync(ids)} />}
+          {usage && view === 'active' && <MethodSwapHint key={businessId} usage={usage} methods={active} busy={swap.isPending || reorder.isPending} onSwap={(ids) => swap.mutateAsync(ids)} />}
           {methods.data && methods.data.closingLines.length === 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
               {translate('Gider ve kasa ayarlarında kasa kapanış kalemi yok. Kalem tanımlayınca ödeme yöntemlerini kasa kapanışına bağlayabilirsiniz.')}{' '}
@@ -232,7 +233,7 @@ export function PosPaymentMethodsPage() {
                   <Typography variant="body2" color="text.secondary">
                     {kindCell(m)}
                   </Typography>
-                  <MethodUseNote usage={usage.data} id={m.id} />
+                  <MethodUseNote usage={usage} id={m.id} />
                   <Typography variant="body2" sx={{ mt: 0.5 }} component="div">
                     {translate('Kasadaki karşılık:')}{' '}{counterpart(m)}
                   </Typography>
@@ -261,7 +262,7 @@ export function PosPaymentMethodsPage() {
                     {rows.map((m) => (
                       <TableRow key={m.id} {...(sortable ? sort.rowProps(m) : {})} sx={draggingSx}>
                         {sortable && <TableCell sx={{ width: 48, pr: 0 }}>{sort.handle(m)}</TableCell>}
-                        <TableCell sx={{ fontWeight: 600 }}>{m.name}<MethodUseNote usage={usage.data} id={m.id} /></TableCell>
+                        <TableCell sx={{ fontWeight: 600 }}>{m.name}<MethodUseNote usage={usage} id={m.id} /></TableCell>
                         <TableCell>{kindCell(m)}</TableCell>
                         <TableCell>{counterpart(m)}</TableCell>
                         <TableCell>

@@ -76,6 +76,15 @@ describe('ödeme yöntemlerinin kasadaki kullanımı', () => {
       expect(read([...uses('havale', 75), ...uses('yemek', 75)])).toBeNull();
       expect(read(uses('havale', 75))).toMatchObject({ from: 'yemek', to: 'havale' });
     });
+    it('hızlı ödemesi açık kart, F9 alan hızlı ödemesi kapalı kartın önüne geçmez', () => {
+      const list = [m('nakit', 'CASH'), m('yemek', 'MEAL_CARD'), m('kart', 'CARD', off), m('havale', 'OTHER'), m('mavi')];
+      expect(swap(list, uses('mavi', 75))).toBeNull();
+    });
+    it('kendi tuşu olmayan ilk kart boştaki F9u alır: yerinden oynamaz, önüne de geçilmez', () => {
+      const list = [m('nakit', 'CASH'), m('kart', 'CARD', { keyed: true }), m('k2'), m('havale', 'OTHER'), m('k3')];
+      expect(swap(list, uses('kart', 100), uses('k3', 75))).toBeNull();
+      expect(swap(list, uses('kart', 100), uses('havale', 75))).toBeNull();
+    });
     it('role kapalı kartın ardındaki kart, onu görmeyen kasiyerin büyük düğmesidir', () => {
       const list = [m('ozel', 'CARD', { restricted: true }), m('nakit', 'CASH'), m('kart'), m('havale', 'OTHER'), m('y1', 'MEAL_CARD'), m('y2', 'MEAL_CARD')];
       expect(swap(list, uses('y2', 75))).toBeNull();

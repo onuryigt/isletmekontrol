@@ -180,7 +180,7 @@ const daySpan = (r: DayRange) => Math.round((Date.parse(r.toDay) - Date.parse(r.
 
 const FROM = sql`FROM sales s JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id`;
 /** İşletmenin kendi sipariş türü. İade fişinin dış kimliği adisyonunkiyle başlar; iade de aynı türe yazılır. */
-const OWN_TYPE = sql`LEFT JOIN (SELECT id::text AS id, account_id, type_name FROM pos_tickets WHERE type_name IS NOT NULL) ot ON ot.account_id = s.account_id AND ot.id = split_part(s.external_id, ':', 1)`;
+const OWN_TYPE = sql`LEFT JOIN (SELECT id::text AS id, account_id, type_name, sale_id FROM pos_tickets WHERE type_name IS NOT NULL) ot ON ot.account_id = s.account_id AND ot.id = split_part(s.external_id, ':', 1)`;
 /** Fişin gelir merkezi, bugünkü adıyla (docs/sozlesme/gelir-merkezi.md). */
 const CENTER = sql`LEFT JOIN (SELECT t.id::text AS id, t.account_id, c.name, c.group_name FROM pos_tickets t JOIN pos_revenue_centers c ON c.account_id = t.account_id AND c.id = t.revenue_center_id) rc ON rc.account_id = s.account_id AND rc.id = split_part(s.external_id, ':', 1)`;
 const CENTER_NAME = sql`COALESCE(rc.name, 'Gelir merkezi yok')`;
@@ -2738,7 +2738,9 @@ export class SalesDepthService {
     const OWN_NAME = ownKeys.length ? sql`CASE WHEN ${OWN} THEN ot.type_name END` : sql`NULL::text`;
     const OWN_RATE = ownKeys.length ? sql`${OWN_TYPE} LEFT JOIN LATERAL (
       SELECT c.rate_bp FROM pos_channel_commissions c
-      WHERE ${OWN} AND c.account_id = s.account_id AND c.branch_id = s.branch_id AND c.platform = ${OWN_CHANNEL}::text || ot.type_name AND c.valid_from <= s.business_date
+      WHERE ${OWN} AND c.account_id = s.account_id AND c.branch_id = s.branch_id AND c.platform = ${OWN_CHANNEL}::text || ot.type_name
+        -- İade, satıldığı günün oranıyla düşülür.
+        AND c.valid_from <= COALESCE(CASE WHEN s.type = 'RETURN' THEN (SELECT o.business_date FROM sales o WHERE o.id = ot.sale_id AND o.account_id = s.account_id) END, s.business_date)
       ORDER BY c.valid_from DESC LIMIT 1) ow ON true` : sql``;
     const GROUP = sql`CASE WHEN ${OWN} THEN 'channel' WHEN ${IS_DELIVERY} THEN (CASE WHEN ${MARKET} THEN 'market' ELSE 'own' END)
       WHEN lower(COALESCE(s.channel, '')) ~ '(kiosk|qr|self)' THEN 'self'
@@ -2751,7 +2753,7 @@ export class SalesDepthService {
     const bucket = this.autoBucket(ctx, range);
     const bk = this.bucket(bucket);
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
-      SELECT ${bk.key} AS k, ${GROUP} AS g, CASE WHEN ${IS_DELIVERY} AND NOT ${OWN} THEN ${PLATFORM} END AS label, ${OWN_NAME} AS own, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
+      SELECT ${bk.key} AS k, ${GROUP} AS g, CASE WHEN ${IS_DELIVERY} THEN (CASE WHEN ${OWN} THEN ${OWN_NAME} ELSE ${PLATFORM} END) END AS label, ${OWN_NAME} AS own, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
         COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, ${GROSS} AS gross, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission, ${MISSING} AS missing
       ${FROM} ${deliveries(ctx.scope, range)} ${CHANNEL_RATE} ${OWN_RATE} WHERE ${W} GROUP BY 1, 2, 3, 4`);
     const collect = (rows: Row[], keyOf: (r: Row) => string) => {
@@ -2767,7 +2769,7 @@ export class SalesDepthService {
     const groupOf = (r: Row) => (r.g === 'channel' ? `channel:${r.own}` : String(r.g));
     const groups = collect(raw, groupOf);
     const series = collect(raw, (r) => `${groupOf(r)}|${r.k}`);
-    const platforms = [...collect(raw.filter((r) => r.label !== null), (r) => String(r.label))].map(([label, r]) => ({ label, ...r })).sort((a, b) => b.net - a.net).slice(0, MAX_ROWS);
+    const platforms = [...collect(raw.filter((r) => r.label !== null && r.g !== 'channel'), (r) => String(r.label))].map(([label, r]) => ({ label, ...r })).sort((a, b) => b.net - a.net).slice(0, MAX_ROWS);
     // Teslimat ücreti satışta ayrı kalemdir; ciro satırlarının içindedir, burada KDV'siyle ayrıca gösterilir.
     // Ücret hiç alınmadıysa kalemler taranmaz.
     const charged = await ctx.tx.posDelivery.findFirst({ where: { branchId: { in: ctx.scope.branchIds }, deliveryFee: { gt: 0 } }, select: { id: true } });
@@ -2786,6 +2788,8 @@ export class SalesDepthService {
     const LABEL: Record<string, string> = { hall: 'Salon (masada)', takeaway: 'Gel-al', self: 'Self servis (kiosk, QR)', market: 'Paket · pazaryeri', own: 'Paket · komisyonsuz' };
     const ownChannels = [...groups].filter(([g]) => g.startsWith('channel:')).sort((a, b) => b[1].net - a[1].net).map(([g]) => g);
     const order = ['hall', 'takeaway', 'self', 'market', 'own', ...ownChannels];
+    /** Kendi kanalının paket siparişleri: paket toplamına ve asistanın paket yanıtına girer. */
+    const ownDeliveries = collect(raw.filter((r) => r.g === 'channel' && r.label !== null), groupOf);
     const nameOf = (g: string) => LABEL[g] ?? g.slice('channel:'.length);
     const total = [...groups.values()].reduce((a, r) => a + r.net, 0);
     const get = (g: string) => groups.get(g);
@@ -2799,7 +2803,7 @@ export class SalesDepthService {
     const ownMissing = ownChannels.reduce((a, g) => a + num(get(g)?.missing), 0);
     const marketMissing = missing - ownMissing;
     const all = afterCommission({ net: total, commission: [...groups.values()].reduce((a, r) => a + r.commission, 0), missing });
-    const delivery = num(get('market')?.net) + num(get('own')?.net);
+    const delivery = num(get('market')?.net) + num(get('own')?.net) + [...ownDeliveries.values()].reduce((a, r) => a + r.net, 0);
     const keys = this.bucketKeys(bucket, range);
     const present = order.filter((g) => get(g));
     const unit = moneyUnit(ctx.money.currency);
@@ -2833,9 +2837,19 @@ export class SalesDepthService {
               actualCommission: foreign ? null : (st?.commission ?? null), payout: st && !foreign ? st.payout : null, diff: st && !foreign && after !== null ? st.payout - after : null,
             };
           }),
+          // Kendi kanalının bütün satışı; paket olan bölümü `delivery*` alanlarında.
+          ...ownChannels.map((g) => {
+            const p = get(g)!, st = settle.byPlatform.get(platformKey(nameOf(g))), d = ownDeliveries.get(g);
+            const { after, ...estimate } = afterCommission(p), part = afterCommission(d ?? { net: 0, commission: 0, missing: 0 });
+            return {
+              label: nameOf(g), type: 'Kendi kanalı', receipts: p.receipts, net: p.net, ...estimate, after,
+              actualCommission: foreign ? null : (st?.commission ?? null), payout: st && !foreign ? st.payout : null, diff: st && !foreign && after !== null ? st.payout - after : null,
+              deliveryReceipts: d?.receipts ?? 0, deliveryNet: d?.net ?? 0, deliveryCommission: part.commission, deliveryAfter: part.after,
+            };
+          }),
           // Satışı olmayan ama hakedişi girilmiş platform da görünsün.
           ...[...settle.byPlatform.entries()]
-            .filter(([k]) => !platforms.some((p) => platformKey(String(p.label)) === k))
+            .filter(([k]) => !platforms.some((p) => platformKey(String(p.label)) === k) && !ownChannels.some((g) => platformKey(nameOf(g)) === k))
             .map(([, st]) => ({ label: st.label, type: 'Pazaryeri', receipts: 0, net: 0, commission: 0, after: 0, actualCommission: foreign ? null : st.commission, payout: foreign ? null : st.payout, diff: foreign ? null : st.payout })),
         ],
       }, ...(feeRows.length ? [{
@@ -2852,7 +2866,7 @@ export class SalesDepthService {
       notes: [
         'Kanal sırası: paket siparişler (satış türü paket ya da teslimat kaydı olan), self servis (kanal adında kiosk/QR), gel-al, kalan her şey salon.',
         'Pazaryeri: platformdan gelen ya da komisyon oranı tanımlı paket siparişler. "Tahmini komisyon" teslimat ayarındaki orandan hesaplanır; "Gerçekleşen hakediş" platformun ödediği ve elle girilen tutardır, fark ikisinin uyuşmazlığını gösterir.',
-        ...(ownChannels.length ? ['Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu satış günündeki oranla hesaplanır.'] : []),
+        ...(ownChannels.length ? ['Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu, iadede de satış günündeki oranla hesaplanır. Kartlardaki paket payı bu kanalın paketlerini de sayar.'] : []),
         ...(ownMissing ? [`${ownMissing} fişte kendi satış kanalınızın komisyon oranı girilmemiş. Komisyon sonrası tutar hesaplanmadı; oranı paket sipariş ayarlarından daha eski bir başlangıç tarihiyle girin.`] : []),
         ...(marketMissing ? [`${marketMissing} pazaryeri fişinde komisyon oranı girilmemiş. Bu kanalların komisyonu ve komisyon sonrası tutarı hesaplanmadı; oranı paket sipariş ayarlarından başlangıç tarihiyle girin.`] : []),
         ...(foreign && settle.byPlatform.size ? [SETTLEMENT_CURRENCY_NOTE] : []),

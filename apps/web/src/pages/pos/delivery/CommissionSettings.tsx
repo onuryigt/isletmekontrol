@@ -59,7 +59,7 @@ export function CommissionSettings({ platform, commission, save, own = false }: 
 /** İşletmenin kendi satış kanalları (kendi sipariş türleri, ör. Wolt); oranı girilen kanal raporda kendi adıyla ayrılır. */
 export function OwnChannels({ channels, save }: { channels: NonNullable<Panel['ownChannels']>; save: SettingsProps['save'] }) {
   return <div className="p7-admin__connection-group"><h3>{t('Kendi satış kanallarınız')}</h3>
-    <p className="hint">{t('Satış ayarlarına eklediğiniz sipariş türleridir. Komisyon ödediğiniz kanalın oranını girin: Kanal payları raporunda kendi adıyla ayrılır ve komisyonu düşülür. Oran girmediğiniz tür raporda yerinde kalır.')}</p>
+    <p className="hint">{t('Satış ayarlarına eklediğiniz sipariş türleridir. Komisyon ödediğiniz kanalın oranını girin: Kanal payları raporunda kendi adıyla ayrılır ve komisyonu düşülür. Kanalı kullanan her şubede ayrı oran girin; biri eksikse o şubenin komisyon sonrası tutarı hesaplanmaz. Hiçbir şubede oranı olmayan tür raporda yerinde kalır.')}</p>
     <div className="p7-admin__connection-grid">{channels.map(c => <details className="card p7-admin__connection" key={c.name}>
       <summary className="p7-admin__connection-summary">
         <span className="p7-admin__connection-title">{c.name}</span>

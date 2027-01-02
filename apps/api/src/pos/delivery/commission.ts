@@ -110,11 +110,12 @@ export async function commissionView(tx: Tx, s: Where, connections: Record<strin
   }));
 }
 
-/** Panel: işletmenin kendi kanalları. Ayarlardan kalkmış türün girilmiş oranı da listede kalır. */
-export async function ownChannelView(tx: Tx, s: Where, types: readonly string[], now = new Date()) {
-  const rows = await tx.posChannelCommission.findMany({ where: { branchId: s.branchId, platform: { startsWith: OWN_CHANNEL } }, orderBy: [{ validFrom: 'desc' }, { platform: 'asc' }] });
+/** Panel: işletmenin kendi kanalları. Ayarlardan kalkmış tür, bir şubede oranı girildiyse bütün şubelerde listede kalır: rapor onu her şubede ayırır. */
+export async function ownChannelView(tx: Tx, s: Where & { businessId: string }, types: readonly string[], now = new Date()) {
+  const all = await tx.posChannelCommission.findMany({ where: { branch: { businessId: s.businessId }, platform: { startsWith: OWN_CHANNEL } }, orderBy: [{ validFrom: 'desc' }, { platform: 'asc' }] });
+  const rows = all.filter((r) => r.branchId === s.branchId);
   const today = dayIn(now, s.timezone);
-  return [...new Set([...types, ...rows.map((r) => r.platform.slice(OWN_CHANNEL.length))])].map((name) => {
+  return [...new Set([...types, ...all.map((r) => r.platform.slice(OWN_CHANNEL.length))])].map((name) => {
     const list = rows.filter((r) => r.platform === OWN_CHANNEL + name);
     return { name, commission: { rateBp: rateOn(list, today), history: list.map((r) => ({ from: day(r.validFrom), rateBp: r.rateBp, byName: r.createdByName })) } };
   });

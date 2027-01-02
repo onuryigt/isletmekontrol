@@ -1,5 +1,5 @@
 /** D1-4 ve D1-10: panelde ödeme yöntemi sırası (klavyeyle, duyurulur), hızlı ödeme ve kısayol tuşu. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -130,6 +130,15 @@ describe('ödeme yöntemi sırası ve hızlı ödeme (D1-4, D1-10)', () => {
   it('kullanım yanıtı hiç gelmezse liste birkaç saniyede açılır', async () => {
     renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({ 'GET /pos/payment-methods': withUsage, 'GET /pos/payment-methods/usage': () => new Promise(() => undefined) }) });
     expect(await screen.findByRole('table', { name: 'Ödeme yöntemleri' }, { timeout: 5_000 })).toBeInTheDocument();
+  });
+
+  it('liste onsuz açıldıysa sonradan gelen kullanım satırları kaydırmaz', async () => {
+    let send!: (v: unknown) => void;
+    renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({ 'GET /pos/payment-methods': withUsage, 'GET /pos/payment-methods/usage': () => new Promise((done) => { send = done; }) }) });
+    await screen.findByRole('table', { name: 'Ödeme yöntemleri' }, { timeout: 5_000 });
+    await act(async () => { send(usage(swap)); await new Promise((r) => setTimeout(r, 100)); });
+    expect(screen.queryByText(/Kasada son 30 günde/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Yerlerini değiştir' })).toBeNull();
   });
 
   it('ödeme ekranında menüde kalan yöntem için başka cümle; kullanım ucunu tanımayan sunucuya sorulmaz', async () => {

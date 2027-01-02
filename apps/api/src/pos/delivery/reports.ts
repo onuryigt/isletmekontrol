@@ -34,7 +34,7 @@ import { hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from '.
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { busyNow } from './busy';
 import { applyChannel, channelPrices } from './channels';
-import { commissionView, orderRate, ownChannelView } from './commission';
+import { commissionView, orderRate, OWN_CHANNEL, ownChannelView } from './commission';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
 import { PAYMENTS, PLATFORMS, PREP_MINUTES, PROVIDERS } from './delivery.dto';
@@ -206,7 +206,9 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     cashFromCouriers: sum(shifts.filter(d => d.closedAt).map(d => d.cash)),
     payments: PAYMENTS.map(paymentChannel => ({ paymentChannel, total: sum(done.filter(d => d.paymentChannel === paymentChannel).map(d => d.ticket.total)) }))
   };
-  return { ...base, channels, closing, reportRange: { from: reportRange.from, to: reportRange.to } };
+  // Kendi kanalın komisyonu siparişe yazılmaz; bu tablo onu bilmez, ekran söyler.
+  const ownCommission = (await tx.posChannelCommission.count({ where: { branchId: s.branchId, platform: { startsWith: OWN_CHANNEL }, rateBp: { gt: 0 } } })) > 0;
+  return { ...base, channels, ...(ownCommission ? { ownCommission } : {}), closing, reportRange: { from: reportRange.from, to: reportRange.to } };
 }
 
 /** Kanal kârı reçete maliyetinden çıkar; stok değerini göremeyen kişiye boş gider. */

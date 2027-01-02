@@ -266,8 +266,9 @@ const dict: Record<string, string> = {
   "Oranı yazmayan KDV": "IVA sin tipo",
   "Oranı bilinmiyor": "Tipo desconocido",
   "Kendi kanallarınızın payı": "Cuota de tus propios canales",
-  "Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu satış günündeki oranla hesaplanır.": "Tu propio canal de venta con tasa de comisión tiene su propia fila; sus ventas no se cuentan en mesa, para llevar ni reparto. La comisión usa la tasa del día de la venta.",
+  "Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu, iadede de satış günündeki oranla hesaplanır. Kartlardaki paket payı bu kanalın paketlerini de sayar.": "Tu propio canal de venta con tasa de comisión tiene su propia fila; sus ventas no se cuentan en mesa, para llevar ni reparto. La comisión, también en devoluciones, usa la tasa del día de la venta. La cuota de reparto de las tarjetas incluye también los repartos de este canal.",
   "{n} fişte kendi satış kanalınızın komisyon oranı girilmemiş. Komisyon sonrası tutar hesaplanmadı; oranı paket sipariş ayarlarından daha eski bir başlangıç tarihiyle girin.": "Tiques de tu propio canal de venta sin tasa de comisión: {n}. No se calculó el importe tras la comisión; introduce la tasa en los ajustes de reparto con una fecha de inicio anterior.",
+  "Kendi kanalı": "Canal propio",
 };
 
 export default dict;

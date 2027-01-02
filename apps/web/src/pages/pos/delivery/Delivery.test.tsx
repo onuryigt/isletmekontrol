@@ -246,6 +246,16 @@ describe('Paket panosu', () => {
     expect(free.cells[4].textContent).toContain('0,00');
     expect(free.cells[5].textContent).toBe(row.cells[3].textContent);
   });
+  it('kendi kanalına komisyon girilmişse kanal tablosunun onu düşmediğini söyler', async () => {
+    const data = { ...board, channels: [], reportRange: { from: '2027-01-01', to: '2027-01-01' } };
+    const note = /Kendi satış kanallarınızın komisyonu bu tabloda düşülmez/;
+    const view = render(<OrdersPanel api={setup(undefined, { ...data, ownCommission: true }).api.delivery} />);
+    expect(await screen.findByText(note)).toBeVisible();
+    view.unmount();
+    render(<OrdersPanel api={setup(undefined, data).api.delivery} />);
+    await screen.findByText(/Kanal performansı/);
+    expect(screen.queryByText(note)).toBeNull();
+  });
   it('panelde nakit devri ve eksik maliyetli kanal', async () => {
     const { api } = setup(undefined, {
       ...board, reportRange: { from: '2027-01-01', to: '2027-01-01' }, closing: { cashFromCouriers: 11000, payments: [{ paymentChannel: 'CASH', total: 11000 }] },

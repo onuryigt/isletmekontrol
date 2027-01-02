@@ -93,6 +93,46 @@ describe('kendi satış kanalının komisyonu', () => {
     expect(r.rows.some((x: any) => x.group === 'own')).toBe(false);
   });
 
+  it('asistan ve paket payı, oranı girilmiş kanaldan gelen paketi de sayar', async () => {
+    const r = await report();
+    const wolt = r.sections[0].rows.find((x: any) => x.label === 'Wolt');
+    expect(wolt).toMatchObject({ type: 'Kendi kanalı', net: row(r, 'Wolt').net, deliveryReceipts: 1, deliveryNet: 30_000, deliveryCommission: 3_750, deliveryAfter: 26_250 });
+    expect(r.cards.find((c: any) => c.key === 'delivery').value).toBe(Math.round((30_000 / r.totals.net) * 1000) / 10);
+    await api().put('/modules/AI').send({ enabled: true }).expect(200);
+    const answer = (await api().post('/ai/ask').send({ text: 'Bugün paket servis cirosu' }).expect(200)).body.messages[1];
+    expect(answer.intent).toBe('delivery_sales');
+    expect(answer.content).toMatch(/Paket servis cirosu .*300.* 1 fiş/);
+    expect(answer.content).toContain('kendi kanallarınız');
+    expect(answer.table.rows).toEqual([['Wolt', 'Kendi kanalı', 1, expect.stringContaining('300'), expect.stringContaining('37,5'), expect.stringContaining('262,5')]]);
+  });
+
+  it('iade, yapıldığı günün değil satıldığı günün oranıyla düşülür', async () => {
+    const was = row(await report(), 'Wolt');
+    const t = await sell('Wolt');
+    await k.kit.cmd(k.W(), t, { type: 'REFUND', reason: 'Müşteri iade etti', ...k.approve() } as any);
+    // Satış beş gün öncesine taşınır, iadesi bugünde kalır.
+    await k.db.query(`UPDATE sales SET sold_at = sold_at - interval '5 days' WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [t.id]);
+    const now = row(await report(), 'Wolt');
+    // Beş gün önce %10, bugün %12,5.
+    expect([now.net - was.net, now.commission - was.commission]).toEqual([-30_000, -3_000]);
+  });
+
+  it('ayarlardan kalkmış tür, oranı girilmemiş öbür şubede de listelenir ve oranı girilebilir', async () => {
+    const other = (await api().post('/branches').send({ businessId: k.A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
+    await k.putSettings({ tableSales: true, multiTicket: true, orderTypes: ['Servis aracı'] });
+    expect((await api().get(`/pos/delivery/${other}`).expect(200)).body.ownChannels).toEqual([
+      { name: 'Servis aracı', commission: { rateBp: null, history: [] } },
+      { name: 'Wolt', commission: { rateBp: null, history: [] } },
+    ]);
+    const set = (rateBp: number | null) => api().post(`/pos/delivery/${other}/commission`).send({ platform: 'TYPE:Wolt', rateBp }).expect(200);
+    await set(900);
+    await set(null);
+  });
+
+  it('kanal tablosu, kendi kanal komisyonunu düşmediğini bildirir', async () => {
+    expect((await api().get(`${panel()}/orders`).query({ from: day(), to: day() }).expect(200)).body.ownCommission).toBe(true);
+  });
+
   it('tür ayarlardan kalkınca oranı panelde kalır; bütün oranlar boşaltılınca rapor eski haline döner', async () => {
     await k.putSettings({ tableSales: true, multiTicket: true, orderTypes: ['Servis aracı'] });
     expect((await own()).map((c) => c.name)).toEqual(['Servis aracı', 'Wolt']);
