@@ -916,5 +916,7 @@ const sozluk: Record<string, string> = {
   "Devredilen iş bitti olarak işaretlendi": "Tâche transmise marquée terminée",
   "Devredilen iş yeniden açıldı": "Tâche transmise rouverte",
   "Vardiya devir notu geri alındı": "Note de relève retirée",
+  "Abonelikte kullanılan kart seçildi": "Carte utilisée pour l’abonnement choisie",
+  "Abonelikte saklanan kart silindi": "Carte enregistrée de l’abonnement supprimée",
 };
 export default sozluk;

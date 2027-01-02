@@ -206,7 +206,7 @@ describe('abonelik', () => {
       const o = await api(u).get('/billing').expect(200);
       expect(o.body.subscription).toMatchObject({ status: 'ACTIVE', period: 'MONTHLY', branchLimit: 2, paymentMethodLabel: 'Test kartı •••• 4242' });
       expect(o.body.branches).toEqual({ active: 2, limit: 2 });
-      expect(o.body.provider).toEqual({ key: 'fake', enabled: true, testMode: true, cardUpdate: true, cardCheckKurus: 100 });
+      expect(o.body.provider).toEqual({ key: 'fake', enabled: true, testMode: true, cardUpdate: true, cardCheckKurus: 100, maxCards: 5 });
       // Başarılı ödeme için fatura kancası çalışır; reddedilen için çalışmaz.
       const inv = await invoiced(u);
       expect(inv.every((i) => i.status === 'MANUAL')).toBe(true);

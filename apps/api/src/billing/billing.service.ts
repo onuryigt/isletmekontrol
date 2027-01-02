@@ -51,6 +51,8 @@ const RENEWAL_RETRY_MS = 12 * 60 * 60 * 1000;
 /** Sahibin "Şimdi tekrar dene" düğmesi en sık bu aralıkla çalışır. */
 const MANUAL_RETRY_MS = 60_000;
 const CARD_PAGE_MS = 30 * 60_000;
+/** Bir hesapta saklanabilen kart sayısı (kullanılan dahil). */
+const MAX_CARDS = 5;
 /** Bu süreden eski sonuçsuz çekim sağlayıcıya sorulur (çekim isteğinin kendisi bu sürede biter). */
 const STUCK_AFTER_MS = 10 * 60_000;
 
@@ -240,6 +242,11 @@ export class BillingService {
           renewalError = error.message;
         }
       }
+      const cards = await tx.billingCard.findMany({
+        where: { accountId: access.accountId, provider: this.provider.key },
+        select: { id: true, label: true, expiresAt: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      });
       return {
         checkoutOpen: (await billingDefaults(tx)).checkoutOpen,
         account: { ...account, status: state.status, reason: state.reason ?? null, storedStatus: account.status },
@@ -263,6 +270,8 @@ export class BillingService {
           paymentMethodLabel: usableCard ? subscription.paymentMethodLabel || 'Kayıtlı kart' : null,
           paymentMethodExpiresAt: usableCard ? subscription.paymentMethodExpiresAt : null,
         },
+        /** Saklanan öteki kartlar; kullanılan kart `subscription` içindedir. */
+        cards: cards.map((c) => ({ ...c, label: c.label || 'Kayıtlı kart' })),
         renewal,
         renewalError,
         /** Platformun tanımladığı, süren ya da başlayacak ücretsiz süreler. */
@@ -323,6 +332,7 @@ export class BillingService {
           testMode: this.provider.testMode,
           cardUpdate: this.provider.enabled && !!this.provider.cancelCharge,
           cardCheckKurus: this.provider.cardCheckKurus ?? null,
+          maxCards: MAX_CARDS,
         },
       };
     });
@@ -607,17 +617,39 @@ export class BillingService {
     const outcome = await this.finishPayment(accountId, paymentId, result, now, amountKurus);
     if (outcome.newly) await this.afterPayment(accountId, paymentId, outcome.kind, now);
     if (outcome.newly && outcome.kind === 'CARD_UPDATE' && outcome.ok) {
-      // Yeni kartla bekleyen yenileme hemen denenir.
-      const sub = await this.db.run({ accountId }, (tx) => tx.subscription.findUnique({ where: { accountId }, select: { status: true } }));
-      if (sub?.status === 'PAST_DUE') {
-        const r = await this.renewAccount(accountId, now, { force: true }).catch((e) => {
-          this.logger.error(`Kart değişince yenileme yapılamadı (${accountId}): ${(e as Error).message}`);
-          return 'ERROR';
-        });
-        this.logger.log(`Kart değişti, bekleyen yenileme: ${r}`);
-      }
+      await this.renewWithNewCard(accountId, now);
     }
     return outcome;
+  }
+
+  /** Kullanılan kart değişince bekleyen yenileme hemen denenir; bekleyen yoksa null. */
+  private async renewWithNewCard(accountId: string, now: Date) {
+    const sub = await this.db.run({ accountId }, (tx) => tx.subscription.findUnique({ where: { accountId }, select: { status: true } }));
+    if (sub?.status !== 'PAST_DUE') return null;
+    const r = await this.renewAccount(accountId, now, { force: true }).catch((e) => {
+      this.logger.error(`Kart değişince yenileme yapılamadı (${accountId}): ${(e as Error).message}`);
+      return 'ERROR' as const;
+    });
+    this.logger.log(`Kart değişti, bekleyen yenileme: ${r}`);
+    return r;
+  }
+
+  /**
+   * Kullanılan kart değişmeden önce çağrılır: eskisi saklanan kartlara geçer,
+   * yeni kart o listedeyse oradan çıkar. Hesap kilitli olmalı.
+   */
+  private async keepCurrentCard(tx: Tx, accountId: string, provider: string, nextRef: string | null) {
+    const old = await tx.subscription.findUnique({
+      where: { accountId },
+      select: { provider: true, paymentMethodRef: true, paymentMethodLabel: true, paymentMethodExpiresAt: true },
+    });
+    if (old?.paymentMethodRef && old.provider === provider && old.paymentMethodRef !== nextRef) {
+      await tx.billingCard.createMany({
+        data: [{ accountId, provider, ref: old.paymentMethodRef, label: old.paymentMethodLabel, expiresAt: old.paymentMethodExpiresAt }],
+        skipDuplicates: true,
+      });
+    }
+    if (nextRef) await tx.billingCard.deleteMany({ where: { accountId, provider, ref: nextRef } });
   }
 
   /** Ödeme sonucunun dış işleri: hata olursa günlüğe yazılır, sonuç değişmez. */
@@ -761,6 +793,7 @@ export class BillingService {
             reason: 'Kart kaydedilemedi. Ödeme sayfasında kartı kaydetme seçeneğini işaretleyip tekrar deneyin. Çekilen tutar iade edilir.',
           };
         }
+        await this.keepCurrentCard(tx, accountId, payment.provider, result.paymentMethodRef);
         await tx.subscription.update({
           where: { accountId },
           data: {
@@ -794,6 +827,7 @@ export class BillingService {
           start = now;
           end = addPeriod(now, payment.period);
         }
+        await this.keepCurrentCard(tx, accountId, payment.provider, result.paymentMethodRef ?? null);
         await tx.subscription.upsert({
           where: { accountId },
           create: {
@@ -926,7 +960,7 @@ export class BillingService {
   }
 
   /**
-   * Kayıtlı kartı değiştirir. Sağlayıcının ödeme sayfasında küçük bir
+   * Yeni kart ekler ve kullanılan kart yapar; eski kart saklanır. Sağlayıcının ödeme sayfasında küçük bir
    * doğrulama tutarı çekilir, kart saklanır ve tutar hemen iade edilir.
    * Abonelik "ödeme alınamadı" durumundaysa yeni kartla yenileme hemen denenir.
    */
@@ -941,6 +975,10 @@ export class BillingService {
       if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
+      const current = subscription.provider === this.provider.key && subscription.paymentMethodRef ? 1 : 0;
+      if (current + (await tx.billingCard.count({ where: { accountId: access.accountId, provider: this.provider.key } })) >= MAX_CARDS) {
+        throw new BadRequestException(tmsg('En fazla {n} kart saklanabilir. Önce kullanmadığınız bir kartı silin.', { n: MAX_CARDS }));
+      }
       const id = randomUUID();
       await tx.payment.create({
         data: {
@@ -969,6 +1007,44 @@ export class BillingService {
       paymentMethodRef: prepared.methodRef,
     }, now);
     return res.status === 'REDIRECT' ? res : { status: 'UPDATED' as const };
+  }
+
+  /** Saklanan bir kartı kullanılan kart yapar. Bekleyen yenileme varsa bu kartla hemen denenir. */
+  async useCard(access: Access, id: string, now = new Date()) {
+    await this.db.run(access, async (tx) => {
+      await lockAccount(tx, access.accountId);
+      await this.requirePaid(tx, access.accountId, now);
+      const card = await this.cardOf(tx, access.accountId, id);
+      if (card.expiresAt && card.expiresAt.getTime() <= now.getTime()) throw new BadRequestException('Bu kartın süresi dolmuş.');
+      await this.keepCurrentCard(tx, access.accountId, card.provider, card.ref);
+      await tx.subscription.update({
+        where: { accountId: access.accountId },
+        data: { provider: card.provider, paymentMethodRef: card.ref, paymentMethodLabel: card.label, paymentMethodExpiresAt: card.expiresAt },
+      });
+    });
+    return { renewal: await this.renewWithNewCard(access.accountId, now) };
+  }
+
+  /** Kullanılmayan kartı siler. Kullanılan kart bu listede olmadığı için silinemez. */
+  async removeCard(access: Access, id: string) {
+    const ref = await this.db.run(access, async (tx) => {
+      await lockAccount(tx, access.accountId);
+      const card = await this.cardOf(tx, access.accountId, id);
+      await tx.billingCard.delete({ where: { id: card.id } });
+      return card.ref;
+    });
+    // Anahtar bizde kalmadı: sağlayıcı silemese de bu karttan artık çekim yapılamaz.
+    const removed = await this.provider.deletePaymentMethod?.(ref).catch((e) => {
+      this.logger.error(`Silinen kart sağlayıcıdan kaldırılamadı (${access.accountId}): ${(e as Error).message}`);
+      return true;
+    });
+    if (removed === false) this.logger.error(`Silinen kart sağlayıcıdan kaldırılamadı (${access.accountId}).`);
+  }
+
+  private async cardOf(tx: Tx, accountId: string, id: string) {
+    const card = await tx.billingCard.findFirst({ where: { id, accountId, provider: this.provider.key } });
+    if (!card) throw new NotFoundException('Kart bulunamadı.');
+    return card;
   }
 
   /** "Ödeme alınamadı" durumundaki aboneliği sahibin isteğiyle hemen yeniden dener. */
