@@ -38,6 +38,7 @@ import { useState } from 'react';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
+import { useFormDraft } from '../../../lib/formDraft';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type LookupProduct, parseQty, qtyInput, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useEntryUsual, useProductLookup } from '../../../lib/stock';
@@ -119,8 +120,24 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   const units = lookup.data?.units ?? [];
   // Yardımcı bilgi: gelmezse (eski sunucu, hata) giriş eskisi gibi yapılır.
   const usual = useEntryUsual(warehouse?.id).data;
-  const { create, close, confirmation } = useStockCreate(onClose, '/stock/entries', STOCK_INVALIDATE);
+  const { create, close, confirmation, request } = useStockCreate(onClose, '/stock/entries', STOCK_INVALIDATE);
   const save = useStockSave((_, body: Record<string, unknown>) => create<EntryDetail>(body), STOCK_INVALIDATE);
+
+  const draft = useFormDraft({
+    form: 'stok-girisi',
+    request,
+    value: lines.some((l) => l.productId) || supplierName.trim() || invoiceNo.trim() || note.trim() ? { warehouseId, entryDate, supplierName, invoiceNo, note, lines } : null,
+    save,
+    usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),
+    restore: (v) => {
+      setWarehouseId(v.warehouseId);
+      setEntryDate(v.entryDate);
+      setSupplierName(v.supplierName);
+      setInvoiceNo(v.invoiceNo);
+      setNote(v.note);
+      setLines(v.lines.map((l) => ({ ...l, key: emptyLine().key })));
+    },
+  });
 
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, p: LookupProduct | null) => {
@@ -173,7 +190,10 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   };
   const send = (body: Record<string, unknown>) =>
     save.mutate(body, {
-      onSuccess: onClose,
+      onSuccess: () => {
+        draft.clear();
+        onClose();
+      },
       onError: (err) => {
         if (err instanceof ApiError && err.code === 'PRICE_DEVIATION') {
           const d = err.details as { deviations?: PriceDeviation[] } | undefined;
@@ -192,6 +212,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
     <Dialog open onClose={save.isPending ? undefined : close} maxWidth="lg" fullWidth>
       <DialogTitle>{t('Stok girişi')}</DialogTitle>
       <DialogContent inert={save.isPending} sx={{ '&&': { pt: 1.5 } }}>
+        {draft.notice}
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <WarehouseSelect

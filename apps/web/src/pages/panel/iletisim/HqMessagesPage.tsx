@@ -29,12 +29,14 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { ErrorAlert, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
+import { useFormDraft } from '../../../lib/formDraft';
+import { assertOnline } from '../../../lib/safePost';
 import { fmtDateTime } from '../../../lib/format';
 import {
   HQ_CATEGORY_OPTIONS,
@@ -316,8 +318,10 @@ function NewConversationDialog({
   const [from, setFrom] = useState(peers?.from[0]?.id ?? '');
   const [files, setFiles] = useState<File[]>([]);
   const [touched, setTouched] = useState(false);
-  const create = useMutation({
+  const create: UseMutationResult<string | null, Error, void> = useMutation({
+    networkMode: 'always',
     mutationFn: async () => {
+      assertOnline();
       const form = new FormData();
       if (peers) {
         form.append('fromBranchId', from);
@@ -335,8 +339,25 @@ function NewConversationDialog({
       return r.count === 1 ? r.items[0].id : null;
     },
     onSuccess: async (id) => {
+      draft.clear();
       await Promise.all(HQ_KEYS.map((k) => qc.invalidateQueries({ queryKey: [k] })));
       onCreated(id);
+    },
+  });
+  const draft = useFormDraft({
+    form: peers ? 'sube-mesaji' : 'merkez-mesaji',
+    files: files.length > 0,
+    value: subject.trim() || body.trim() ? { selected, subject, body, category, urgent, due, resolveDue, from } : null,
+    save: create,
+    restore: (v) => {
+      setFrom(v.from);
+      setSelected(v.selected.filter((id) => (peers ? peers.to.some((b) => b.id === id && b.reachable) : options.some((b) => b.id === id))));
+      setSubject(v.subject);
+      setBody(v.body);
+      setCategory(v.category);
+      setUrgent(v.urgent);
+      setDue(v.due);
+      setResolveDue(v.resolveDue);
     },
   });
   const subjectOk = subject.trim().length >= 3 && subject.trim().length <= 150;
@@ -355,6 +376,7 @@ function NewConversationDialog({
       <form onSubmit={submit} noValidate>
         <DialogTitle>{peers ? t('Şubeye yaz') : isHq ? t('Şubelere yazın') : t('Genel merkeze yazın')}</DialogTitle>
         <DialogContent inert={create.isPending}>
+          {draft.notice}
           <ErrorAlert error={create.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             {peers ? (

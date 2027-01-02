@@ -43,6 +43,7 @@ import { useMemo, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
+import { useFormDraft } from '../../../lib/formDraft';
 import { fmtDateTime } from '../../../lib/format';
 import { type Form, INSPECTION_INVALIDATE, type InspectionMeta, pctText, type Question, ruleSummary, useForm, useForms, useInspectionMeta, useQuestions } from '../../../lib/inspections';
 import { useAccountMutation } from '../../../lib/queries';
@@ -108,6 +109,13 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
   const weight = chosen.filter((q) => q.scored).reduce((s, q) => s + q.weight, 0);
   const critical = chosen.filter((q) => q.critical).length;
   const save = useAccountMutation((api, body: Record<string, unknown>) => (form ? api.patch(`/inspections/forms/${form.id}`, body) : api.post('/inspections/forms', body)), INSPECTION_INVALIDATE);
+  const draft = useFormDraft({
+    form: form ? null : 'denetim-formu',
+    value: d.name.trim() || d.description.trim() || d.questionIds.length ? d : null,
+    save,
+    // Bu arada arşivlenen soru forma geri gelmez.
+    restore: (v) => setD({ ...v, questionIds: v.questionIds.filter((id) => bank.some((q) => q.id === id)) }),
+  });
   const move = (i: number, dir: -1 | 1) => {
     const ids = [...d.questionIds];
     const j = i + dir;
@@ -130,15 +138,21 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
         taskDueDays: Number(d.taskDueDays),
         dailySurvey: !!d.dailySurvey,
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: () => {
+          draft.clear();
+          onClose();
+        },
+      },
     );
   };
   const show = (k: keyof FormDraft) => (touched ? errors[k] : undefined);
   const sectionsAvailable = [...new Map(available.map((q) => [q.sectionId, q.sectionName ?? translate('Bölümsüz')])).entries()];
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="lg" fullWidth>
       <DialogTitle>{form ? translate('Formu düzenle') : translate('Yeni denetim formu')}</DialogTitle>
       <DialogContent>
+        {draft.notice}
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, md: 4 }}>
             <Stack spacing={2}>
@@ -275,7 +289,7 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || (touched && !valid)}>
           {translate('Kaydet')}
         </Button>

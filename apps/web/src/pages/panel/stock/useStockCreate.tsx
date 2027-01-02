@@ -1,10 +1,10 @@
-import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
 import { ApiError, type Api } from '../../../api/client';
 import { ConfirmDialog } from '../../../components/common';
 import { t } from '../../../i18n';
-import { answerLost, createSafePost } from '../../../lib/safePost';
+import { answerLost, assertOnline, createSafePost } from '../../../lib/safePost';
 import { useSession } from '../../../lib/session';
 
 type StockPath = '/stock/entries' | '/stock/wastes' | '/stock/transfers';
@@ -17,7 +17,7 @@ export function useStockSave<V, R>(write: (api: Api, values: V) => Promise<R>, i
     networkMode: 'always', retry: false, gcTime: 0,
     mutationFn: (values: V) => {
       if (!isCurrentSession()) throw new Error(t('Oturumunuz sona erdi. Lütfen yeniden giriş yapın.'));
-      if (!onlineManager.isOnline()) throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'));
+      assertOnline();
       return write(api, values);
     },
     onSuccess: () => {
@@ -37,7 +37,9 @@ export function useStockCreate(onClose: () => void, path: StockPath, invalidate:
   const { api, accountId, user, isCurrentSession } = useSession();
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
-  const draft = useMemo(() => createSafePost({ timeoutMs: 45_000 }), [accountId, user?.id, path]);
+  /** Gönderilen isteğin kimliği: yarım kalan taslakla saklanır, yenilenen sayfa aynı isteği sürdürür. */
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const draft = useMemo(() => createSafePost({ timeoutMs: 45_000, onHold: setRequestId }), [accountId, user?.id, path]);
 
   async function create<T>(body: Record<string, unknown>) {
     const { force, confirmPriceDeviation, confirmOpenOrder, ...fields } = body;
@@ -60,6 +62,13 @@ export function useStockCreate(onClose: () => void, path: StockPath, invalidate:
 
   return {
     create,
+    request: {
+      id: requestId,
+      resume: (id: string) => {
+        draft.resume(path, id);
+        setRequestId(id);
+      },
+    },
     close: () => draft.uncertain() ? setConfirming(true) : onClose(),
     confirmation: (
       <ConfirmDialog open={confirming} title={t('Sunucudan yanıt alınamadı.')}

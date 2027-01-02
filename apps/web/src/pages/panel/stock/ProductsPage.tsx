@@ -41,6 +41,7 @@ import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
+import { useFormDraft } from '../../../lib/formDraft';
 import { fmtMoney } from '../../../lib/format';
 import { type NutritionDraft, nutritionDraft, type ProductNutrition, readNutrition } from '../../../lib/nutrition';
 import { discountBpOf } from '../../../lib/stock2';
@@ -241,6 +242,12 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
   const limits = LIMITS.filter((r) => (r.key === 'quantityDeviationPct' ? quantityOpen : limitsOpen));
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const save = useAccountMutation((api, body: Record<string, unknown>) => (product ? api.patch<Product>(`/stock/products/${product.id}`, body) : api.post<Product>('/stock/products', body)), STOCK_INVALIDATE);
+  const draft = useFormDraft({
+    form: product || initialName ? null : `stok-karti.${businessId}`,
+    value: d.name.trim() || d.barcodes.length || d.notes.trim() ? d : null,
+    save,
+    restore: setD,
+  });
 
   const allUnits = (units.data?.items ?? []).filter((u) => !u.archived || u.id === product?.unit.id || u.id === product?.displayUnit?.id);
   const unit = allUnits.find((u) => u.id === d.unitId);
@@ -311,13 +318,19 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
       if (d.categoryId !== product.category.id) body.categoryId = d.categoryId;
       if (d.unitId !== product.unit.id) body.unitId = d.unitId;
     }
-    save.mutate(body, { onSuccess: (saved) => onClose(saved) });
+    save.mutate(body, {
+      onSuccess: (saved) => {
+        draft.clear();
+        onClose(saved);
+      },
+    });
   };
 
   return (
-    <Dialog open onClose={() => onClose()} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : () => onClose()} maxWidth="md" fullWidth>
       <DialogTitle>{product ? translate('Ürün kartını düzenle') : translate('Ürün kartı ekle')}</DialogTitle>
       <DialogContent>
+        {draft.notice}
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 8 }}>
             <TextField size="small" label={translate('Ürün adı')} value={d.name} onChange={(e) => set({ name: e.target.value })} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
@@ -463,7 +476,7 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
         </Grid>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => onClose()}>{translate('Vazgeç')}</Button>
+        <Button onClick={() => onClose()} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>

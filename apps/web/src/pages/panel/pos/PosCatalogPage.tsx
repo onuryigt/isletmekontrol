@@ -70,6 +70,7 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-d
 import { BarcodeConflicts, CloseForm, useArchiveConfirm, useCatalogSettings } from './CatalogSettings';
 import { SaleWindowField, saleWindowDraft, saleWindowOf, saleWindowProblem } from './SaleWindowField';
 import { StockLinkDialog } from './StockLinkDialog';
+import { useFormDraft } from '../../../lib/formDraft';
 import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
 import { REPORTS_PATH } from '../../../lib/salesReports';
@@ -1733,6 +1734,7 @@ export function ItemDialog({
     isSet && (slots.length !== initialSlots.length || slots.some((x, i) => x.slotId !== initialSlots[i].slotId || (x.alternativeGroup?.trim() || null) !== (initialSlots[i].alternativeGroup || null)));
   // Yeni ürün kaydedilip bağlar gönderilemezse tekrar denemede ürün yeniden açılmaz.
   const createdId = useRef<string | null>(null);
+  const keepNoDraft = useRef<() => void>(() => undefined);
   const links = usePosLinkOptions(businessId, !isSet);
   const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: { groupIds: string[]; conditions: GroupCondition[]; hidden?: { groupId: string; optionIds: string[] }[]; limits?: ReturnType<typeof limitList> } | null; slots: SlotLink[] | null }) => {
     const id = item?.id ?? createdId.current;
@@ -1745,6 +1747,8 @@ export function ItemDialog({
       const created = await api.post<PosMenuItem>('/pos/menu/items', v.body);
       saved = created;
       savedId = createdId.current = created.id;
+      // Ürün açıldı: bağlar ya da görsel yüklenemese de taslak ikinci ürün açtırmasın.
+      keepNoDraft.current();
     }
     // POS-2b: koşullar her seferinde tam liste (verilmezse sunucu bütün koşulları kaldırır).
     if (v.groups) await api.put(`/pos/menu/items/${savedId}/option-groups`, v.groups);
@@ -1892,6 +1896,53 @@ export function ItemDialog({
   const [opened] = useState(values);
   const deliveryChanges = Object.entries(deliveryDraft).filter(([id, raw]) => raw.trim() !== tlInput(deliveryOf(id))).length;
   const changes = priceDrafted ? 0 : values.filter((v, i) => v !== opened[i]).length + deliveryChanges + Object.keys(settings.changes).length;
+  const draft = useFormDraft({
+    // Görsel saklanmaz; hazır bilgiyle açılan ya da düzenlenen üründe taslak tutulmaz.
+    form: item || prefill ? null : `urun.${businessId}`,
+    value: changes ? { name, categoryId, code, barcode, price, taxId, stock, taxMode, customTax, color, active, productCategoryId, productKey, kind, groupIds, conditions, limits, hidden, splitUnits, openPrice, saleWindow, singleLine, slots, deliveryDraft, saleUnit, extras, i18n, courseNo, favorite, description, descI18n, allergens, tagIds, fieldValues, calories, prep, suggested, settings: settings.value } : null,
+    save,
+    restore: (v) => {
+      setName(v.name);
+      setCategoryId(v.categoryId);
+      setCode(v.code);
+      setBarcode(v.barcode);
+      setPrice(v.price);
+      setTaxId(v.taxId);
+      setStock(v.stock);
+      setTaxMode(v.taxMode);
+      setCustomTax(v.customTax);
+      setColor(v.color);
+      setActive(v.active);
+      setProductCategoryId(v.productCategoryId);
+      setProductKey(v.productKey);
+      setKind(v.kind);
+      setGroupIds(v.groupIds);
+      setConditions(v.conditions);
+      setLimits(v.limits);
+      setHidden(v.hidden);
+      setSplitUnits(v.splitUnits);
+      setOpenPrice(v.openPrice);
+      setSaleWindow(v.saleWindow);
+      setSingleLine(v.singleLine);
+      setSlots(v.slots);
+      setDeliveryDraft(v.deliveryDraft);
+      setSaleUnit(v.saleUnit);
+      setExtras(v.extras);
+      setI18n(v.i18n);
+      setCourseNo(v.courseNo);
+      setFavorite(v.favorite);
+      setDescription(v.description);
+      setDescI18n(v.descI18n);
+      setAllergens(v.allergens);
+      setTagIds(v.tagIds);
+      setFieldValues(v.fieldValues);
+      setCalories(v.calories);
+      setPrep(v.prep);
+      setSuggested(v.suggested);
+      settings.restore(v.settings);
+    },
+  });
+  keepNoDraft.current = draft.clear;
   const close = () => (changes && !save.isPending ? setConfirmClose(true) : onClose());
   // "Menüye ekle"ye çift dokunmanın ikinci dokunuşu pencerenin dışına gelir.
   const steadyClose = useSteadyClose(true, close);
@@ -1923,6 +1974,7 @@ export function ItemDialog({
       >
         <DialogTitle><span id="pos-item-title">{item ? translate('Ürünü düzenle') : translate('Ürün ekle')}</span><CloseForm onClose={close} /></DialogTitle>
         <DialogContent>
+          {draft.notice}
           <Stack spacing={2} sx={{ mt: 1 }}>
             {priceDrafted && (
               <Alert severity="info" role="status" action={<Button color="inherit" onClick={onClose}>{translate('Tamam')}</Button>}>
@@ -2237,7 +2289,10 @@ export function ItemDialog({
         confirmLabel={translate('Değişiklikleri at')}
         danger
         onClose={() => setConfirmClose(false)}
-        onConfirm={onClose}
+        onConfirm={() => {
+          draft.clear();
+          onClose();
+        }}
       />
     </Dialog>
   );

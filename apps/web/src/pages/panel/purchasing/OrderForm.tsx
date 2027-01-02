@@ -5,6 +5,7 @@ import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, 
 import { useMemo, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
+import { useFormDraft } from '../../../lib/formDraft';
 import type { PurchaseOrder } from '../../../lib/purchasing';
 import { qtyInput, useProductLookup } from '../../../lib/stock';
 import { DayField, todayKey, WarehouseSelect } from '../stock/common';
@@ -38,6 +39,19 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
   const schedule = suppliers.find((s) => s.id === supplierId)?.schedule;
   const save = usePurchaseMutation((api, body: Record<string, unknown>) => (order ? api.put<PurchaseOrder>(`/purchasing/orders/${order.id}`, body) : api.post<PurchaseOrder>('/purchasing/orders', body)));
   const products = useMemo(() => lookup.data?.items ?? [], [lookup.data]);
+  const draft = useFormDraft({
+    form: order ? null : ['siparis', ctx.businessId ?? '', ctx.branchId ?? ''].join('.'),
+    value: lines.some((l) => l.productId) || note.trim() ? { warehouseId, supplierId, expected, note, lines } : null,
+    save,
+    usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),
+    restore: (v) => {
+      setWarehouseId(v.warehouseId);
+      setSupplierId(v.supplierId);
+      setExpected(v.expected);
+      setNote(v.note);
+      setLines(v.lines.map(({ key: _, ...l }) => newLine(l)));
+    },
+  });
 
   const submit = () => {
     setFormError(null);
@@ -46,13 +60,19 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
     const built = buildLines(lines, meta.can.prices, !!order);
     if (built.error) return setFormError(built.error);
     const body = { ...(order ? {} : { warehouseId }), supplierId, expectedDate: expected || null, note: note.trim() || null, lines: built.lines };
-    save.mutate(body, { onSuccess: onSaved });
+    save.mutate(body, {
+      onSuccess: (saved) => {
+        draft.clear();
+        onSaved(saved);
+      },
+    });
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{order ? t('Sipariş {no}: düzenle', { no: order.no }) : t('Yeni sipariş')}</DialogTitle>
       <DialogContent>
+        {draft.notice}
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' } }}>
             <WarehouseSelect
@@ -96,7 +116,7 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {order ? t('Değişiklikleri kaydet') : t('Taslak sipariş oluştur')}
         </Button>
