@@ -131,6 +131,12 @@ export function scopeOf(access: MyAccess | undefined | null, key: PermissionKey)
   return access?.permissions[key];
 }
 
+/** İzin yalnız kişinin kendi kaydı için değil, ekip için de geçerli mi? */
+export function canTeam(access: MyAccess | undefined | null, key: PermissionKey): boolean {
+  const scope = scopeOf(access, key);
+  return !!scope && scope !== 'OWN';
+}
+
 /**
  * Yönetim paneline (V2) girebilir mi? Bir şeyi yönetebilen herkes girer;
  * yalnızca kendi işini gören personel V1 mobil görünüme yönlendirilir.

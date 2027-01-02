@@ -176,6 +176,8 @@ describe('genel bakış: saatlik ciro, şu an içeride, dikkat isteyenler', () =
       expect(byKind.SALES_BEHIND).toMatchObject({ severity: 'warning', data: { net: 12000, expected: 40000 } });
       expect(byKind.LEAVE_REQUESTS).toMatchObject({ severity: 'info', data: expect.objectContaining({ count: 1, personName: 'Ali Merkez' }) });
       expect(res.body.attention.total).toBe(items.length);
+      const of = (id: string) => items.filter((i: any) => i.branchId === id);
+      for (const id of [A.branchId, kadikoyId]) expect(res.body.attention.byBranch).toContainEqual({ branchId: id, count: of(id).length, critical: of(id).filter((i: any) => i.severity === 'critical').length });
       for (const i of items.slice(0, -1)) expect(['critical', 'warning']).toContain(i.severity);
     });
 
@@ -202,7 +204,7 @@ describe('genel bakış: saatlik ciro, şu an içeride, dikkat isteyenler', () =
     it('personel hiçbir bölümü almaz; başka hesap boş görür, şubeyi bulamaz', async () => {
       const staff = await api(ali).get('/overview/today').expect(200);
       expect(staff.body.presence).toBeNull();
-      expect(staff.body.attention).toEqual({ items: [], total: 0 });
+      expect(staff.body.attention).toEqual({ items: [], total: 0, byBranch: [] });
       const other = await api(B, B).get('/overview/today').expect(200);
       expect(other.body.presence).toEqual({ inside: 0, onBreak: 0 });
       expect(other.body.attention.items).toEqual([]);

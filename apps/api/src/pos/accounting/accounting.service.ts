@@ -140,6 +140,8 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, ticketId: true, ticketNumber: true, seq: true, kind: true, status: true, provider: true, amount: true, items: true, externalRef: true, error: true, attempts: true, sentAt: true, updatedAt: true },
     });
     const counts = await tx.posAccountingTransfer.groupBy({ by: ['status'], where: { accountId: s.accountId, branchId: s.branchId }, _count: { _all: true } });
+    // Gitmeyenler listesiyle aynı sayı: artık aktarılmayacak olan (iptal, eski gün) burada da sayılmaz.
+    const [failed] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM (${await this.failedRows(tx, s)}) q`;
     const settings = this.settingsView(s, row);
     return {
       settings,
@@ -149,7 +151,7 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
       autoBlockers: autoBlockers({ provider: settings.provider, missing, lastTestOk: settings.lastTestOk }).map((x) => replyText(x)),
       runs,
       transfers,
-      counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])),
+      counts: { ...Object.fromEntries(counts.map((c) => [c.status, c._count._all])), FAILED: failed.n },
       // Dürüstlük: hiçbir gerçek muhasebe programı sürücüsü yok.
       liveDrivers: [] as string[],
       fakeAvailable: fakeAccountingEnabled(),

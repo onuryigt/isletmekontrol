@@ -244,6 +244,8 @@ export interface Member {
   user: User;
   role: { id: string; name: string; isOwner: boolean };
   units: Unit[];
+  /** Sorumlusu olduğu bölgeler; o bölgelerin şubelerini de görür. Eski sunucu göndermez. */
+  regions?: string[];
   /** Kişinin bütün birimlerini yönetebilir mi? Eski sunucu göndermez. */
   manageable?: boolean;
   /** Personel kartı (39. aşama). Eski sunucu göndermez. */
@@ -282,6 +284,8 @@ export interface PersonView {
   user: User;
   role: { id: string; name: string; isOwner: boolean };
   units: Unit[];
+  /** Sorumlusu olduğu bölgeler. Eski sunucu göndermez. */
+  regions?: string[];
   allBranches: boolean;
   branches: { id: string; name: string; businessName: string }[];
   joinedAt: string;
@@ -2285,11 +2289,17 @@ export interface AttentionItem {
   recipes?: { total: number; items: AttentionRecipe[] };
 }
 
+export interface BranchAttention {
+  branchId: string;
+  count: number;
+  critical: number;
+}
+
 /** GET /overview/today */
 export interface TodayOverview {
   asOf: string;
   presence: { inside: number; onBreak: number } | null;
-  attention: { items: AttentionItem[]; total: number };
+  attention: { items: AttentionItem[]; total: number; /** Listeden kesilenler de sayılır; eski sunucuda yok. */ byBranch?: BranchAttention[] };
   /** Alan varsa sunucu `detail=true` isteğini tanır. */
   attentionDetail?: boolean;
 }
