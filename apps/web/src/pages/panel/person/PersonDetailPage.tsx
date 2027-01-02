@@ -16,7 +16,7 @@ import { dsOf, useDs } from '../../../design/ds';
 import { fmtDate } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, initialsOf, PERSON_STATE, usePersonCard, usePersonPhoto } from '../../../lib/personnel';
-import { useMemberProfile } from '../../../lib/queries';
+import { regionLabels, useMemberProfile } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { tenureText } from '../PersonProfilePage';
 import { NowBadge } from '../personShared';
@@ -109,7 +109,7 @@ export function PersonDetailPage() {
             {' · '}
             {p.allBranches
               ? translate('Bütün şubeler')
-              : (month.data?.person.units.length ? month.data.person.units.map((u) => u.label) : p.branches.map((b) => b.name)).join(', ') || translate('Şube atanmamış')}
+              : [...(month.data?.person.units.length ? month.data.person.units.map((u) => u.label) : p.branches.map((b) => b.name)), ...regionLabels(p.regions)].join(', ') || translate('Şube atanmamış')}
           </Typography>
           <Typography variant="body2" sx={{ color: ds.ink3, mt: 0.25 }}>
             {[

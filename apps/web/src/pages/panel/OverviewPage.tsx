@@ -163,7 +163,8 @@ export function OverviewPage() {
           </Grid>
         ))}
       </Grid>}
-      {steps.length > 0 && (
+      {/* Hepsi bittiyse başlangıç listesi yer kaplamaz. */}
+      {steps.some((s) => !s.done) && (
         <Card>
           <CardContent>
             <Typography variant="h6" gutterBottom>

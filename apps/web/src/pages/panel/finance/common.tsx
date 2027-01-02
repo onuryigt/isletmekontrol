@@ -14,9 +14,10 @@ import { saveBlob } from '../../../lib/download';
 import { type FinanceBranchSetting, type FinanceDocument, FINANCE_INVALIDATE, monthStart, type RangeFilter, shiftDay, useFinanceBranches } from '../../../lib/finance';
 import { dayKey, fmtMoney } from '../../../lib/format';
 import { regionOptions, useRegionMap } from '../../../lib/network';
-import { useAccountMutation } from '../../../lib/queries';
+import { can, canAny } from '../../../lib/permissions';
+import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useSharedBranch } from '../../../lib/sharedBranch';
-import { useSession } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
 import { t } from '../../../i18n';
 
 /** Bugünün yerel günü. Şubenin iş günü sunucudan gelir; bu yalnızca süzgecin başlangıcıdır. */
@@ -31,6 +32,27 @@ export function useFinanceScope() {
   );
   const [branchId, setBranchId] = useSharedBranch(settings.data ? branches : undefined);
   return { settings, branches, branchId, setBranchId };
+}
+
+/** Kasa kapanışı giren kişi: muhasebeyi görmez, yalnız kendi şubelerini görür. */
+const CLOSING_ONLY = ['CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE', 'FINANCE_APPROVE'] as const;
+
+/** Kasa kapanışının şubeleri. Muhasebeyi göremeyene şubeler, kapanış izninin kapsamından gelir. */
+export function useClosingScope() {
+  const access = useAccess().data;
+  const finance = canAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+  const permission = CLOSING_ONLY.find((p) => can(access, p));
+  const settings = useFinanceBranches(!!access && finance);
+  const own = useAccountQuery<{ id: string; name: string; businessId: string; businessName: string }[]>('closing-branches', `/me/branches?permission=${permission ?? ''}`, !!access && !finance && !!permission);
+  const branches = useMemo(
+    () =>
+      finance
+        ? (settings.data?.items ?? []).map((b) => ({ id: b.branchId, name: b.branchName, businessId: b.businessId, businessName: b.businessName, canManage: b.canManage }))
+        : (own.data ?? []).map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName, canManage: false })),
+    [finance, settings.data, own.data],
+  );
+  const [branchId, setBranchId] = useSharedBranch(settings.data || own.data ? branches : undefined);
+  return { branches, branchId, setBranchId };
 }
 
 export type ScopeBranch = ReturnType<typeof useFinanceScope>['branches'][number];

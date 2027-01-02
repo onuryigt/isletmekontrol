@@ -567,6 +567,15 @@ describe('terminaller ve PIN', () => {
     expect(api.find('POST', '/pos/terminals/pair-here')).toHaveLength(1);
   });
 
+  it('izni yalnız şubesinde geçen kişi için ortak ayar istenmez, kimin değiştireceği yazar', async () => {
+    const access = posAccess();
+    access.permissions = { ...access.permissions, POS_MANAGE: 'BRANCH' };
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes(access) });
+    expect(await screen.findByText(/ortak ayarları işletme genelinde satış ekranını yöneten kişi değiştirir/)).toBeInTheDocument();
+    expect(api.find('GET', '/pos/settings')).toHaveLength(0);
+    expect(screen.queryByText(/ayarlar yüklenemedi/)).toBeNull();
+  });
+
   it('yanlış eşleme kodunu aynı şubenin farklı terminalinde göstermez', async () => {
     const user = userEvent.setup();
     const expires = new Date(Date.now() + 60000).toISOString();

@@ -33,6 +33,7 @@ import { accountLanguage, requestLanguage } from '../i18n/language';
 import { customerUrl } from '../platform/portal';
 import { checkOnboardingInvitation, hasPendingInvitation, invitationPending, lockInvitee } from './onboarding-invitation';
 import { loginTypeOf } from './login-type';
+import { managedRegions } from '../network/region-access';
 import { MEMBER_ROW_INCLUDE, memberRow, unitViews } from './member-row';
 import { assertMemberVersion, memberVersion } from './member-version';
 import { revokePhoneLinks } from './revoke-phone-links';
@@ -105,9 +106,10 @@ export class MembersService {
         include: MEMBER_ROW_INCLUDE,
         orderBy: { createdAt: 'asc' },
       });
-      return members
-        .filter((m) => seesMember(access, m))
-        .map((m) => memberRow(access, m));
+      const seen = members.filter((m) => seesMember(access, m));
+      const regions = await managedRegions(tx, seen.map((m) => m.id));
+      // Yönettiği bölge yoksa alan hiç yazılmaz: satır, kişi ekleme yanıtıyla aynı kalır.
+      return seen.map((m) => ({ ...memberRow(access, m), ...(regions.get(m.id)?.length ? { regions: regions.get(m.id) } : {}) }));
     });
   }
 

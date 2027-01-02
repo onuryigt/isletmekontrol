@@ -35,7 +35,7 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { type ClosingBranch, type ClosingListRow, CLOSING_STATUS_BADGE, diffLabel, useClosings, VERDICT_BADGE } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { ClosingFormDialog } from './ClosingFormDialog';
-import { DayField, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
+import { DayField, FilterBar, filterOf, Money, useClosingScope, useRange } from './common';
 import { t, tx } from '../../../i18n';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -92,7 +92,7 @@ function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branch
 }
 
 export function CashClosingPage() {
-  const scope = useFinanceScope();
+  const scope = useClosingScope();
   const { range, setRange, error: rangeError } = useRange(14);
   const [status, setStatus] = useState('');
   const [params, setParams] = useSearchParams();

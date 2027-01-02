@@ -209,7 +209,7 @@ export function AttendancePanelPage() {
     <>
       <PageHeader
         title={translate('Giriş-çıkış')}
-        subtitle={translate('Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen. Unutulan kayıtları buradan ekleyip düzeltebilirsiniz.')}
+        subtitle={canManage ? translate('Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen. Unutulan kayıtları buradan ekleyip düzeltebilirsiniz.') : translate('Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen.')}
         action={
           canManage && (
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">

@@ -308,6 +308,10 @@ describe('genel merkez ağ yönetimi', () => {
     await api(A).put(`/network/regions/${ege.id}`).send({ name: 'Ege', managerMembershipId: rm.membershipId }).expect(200);
     // Bölgenin şubeleri kapsama girer, başka bölge girmez.
     expect(await ids()).toEqual(['Bornova', 'İzmir']);
+    // Kişi listesinde ve kartında da yazar: kendi şubesinin dışında nereyi gördüğü bilinsin.
+    const row = (await api(A).get('/members').expect(200)).body.find((m: any) => m.id === rm.membershipId);
+    expect(row.regions).toEqual(['Ege']);
+    expect((await api(A).get(`/personnel/people/${rm.membershipId}`).expect(200)).body.person.regions).toEqual(['Ege']);
     await api(rm).put(`/network/branches/${izmir}/profile`).send({ phone: '0232 000 00 00' }).expect(200);
     await api(rm).put(`/network/branches/${kadikoy}/profile`).send({ phone: '1' }).expect(404);
     await api(rm).get(`/network/branches/${kadikoy}/status-history`).expect(404);

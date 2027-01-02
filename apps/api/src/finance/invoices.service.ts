@@ -494,10 +494,10 @@ export class InvoicesService {
             partyType: { not: 'BRANCH' },
             dueDate: { lte: dbDate(plusDays(today, DUE_SOON_DAYS)) },
           },
-          select: { id: true, kind: true, grandTotal: true, dueDate: true },
+          select: { id: true, kind: true, branchId: true, grandTotal: true, dueDate: true },
           take: DUE_SCAN_LIMIT,
         }),
-        approverBranches.length ? tx.ledgerInvoice.count({ where: { branchId: { in: approverBranches }, deletedAt: null, status: 'PENDING' } }) : 0,
+        approverBranches.length ? tx.ledgerInvoice.groupBy({ by: ['branchId'], where: { branchId: { in: approverBranches }, deletedAt: null, status: 'PENDING' }, _count: { _all: true } }) : [],
       ]);
       let payable = 0;
       let receivable = 0;
@@ -510,11 +510,13 @@ export class InvoicesService {
       const paid = await paidAmounts(tx, dueRows.map((d) => d.id));
       const bucket = () => ({ count: 0, amount: 0 });
       const due = { overduePayable: bucket(), overdueReceivable: bucket(), soonPayable: bucket(), soonReceivable: bucket() };
+      const overdueBranchIds = new Set<string>();
       for (const d of dueRows) {
         const open = d.grandTotal - (paid.get(d.id)?.closed ?? 0);
         if (open <= 0 || !d.dueDate) continue;
         const overdue = dayOf(d.dueDate) < today;
         const key = d.kind === 'PURCHASE' ? (overdue ? 'overduePayable' : 'soonPayable') : overdue ? 'overdueReceivable' : 'soonReceivable';
+        if (overdue) overdueBranchIds.add(d.branchId);
         due[key].count += 1;
         due[key].amount += open;
       }
@@ -523,7 +525,10 @@ export class InvoicesService {
         today,
         dueSoonDays: DUE_SOON_DAYS,
         /** Onaylayabileceğiniz şubelerde onay bekleyen belge sayısı. */
-        awaitingApproval: awaiting,
+        awaitingApproval: awaiting.reduce((sum, a) => sum + a._count._all, 0),
+        /** Bu belgelerin şubeleri: ana sayfa uyarıyı şube şube sayar. */
+        awaitingBranchIds: awaiting.map((a) => a.branchId),
+        overdueBranchIds: [...overdueBranchIds],
         counts: { draft: countOf('DRAFT'), pending: countOf('PENDING'), approved: countOf('APPROVED'), rejected: countOf('REJECTED'), cancelled: countOf('CANCELLED') },
         /** Tedarikçilere toplam borç ve müşterilerden toplam alacak (yalnızca onaylı belgeler). */
         payable,

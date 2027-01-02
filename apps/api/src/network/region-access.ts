@@ -20,3 +20,11 @@ export async function regionManagerBranches(tx: Tx, membershipId: string): Promi
     LEFT JOIN "network_regions" up ON up."id" = r."parent_id" AND up."archived_at" IS NULL
     WHERE r."manager_membership_id" = ${membershipId}::uuid OR up."manager_membership_id" = ${membershipId}::uuid`);
 }
+
+/** Kişinin sorumlusu olduğu bölgelerin adları: kendi şubelerinin dışında nereyi gördüğü kişi kartında da yazar. */
+export async function managedRegions(tx: Tx, membershipIds: string[]): Promise<Map<string, string[]>> {
+  const rows = membershipIds.length ? await tx.networkRegion.findMany({ where: { archivedAt: null, managerMembershipId: { in: membershipIds } }, select: { name: true, managerMembershipId: true }, orderBy: { name: 'asc' } }) : [];
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.managerMembershipId!, [...(out.get(r.managerMembershipId!) ?? []), r.name]);
+  return out;
+}

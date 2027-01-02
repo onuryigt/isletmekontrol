@@ -270,6 +270,17 @@ describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
     for (const label of ['Vardiya planı', 'Giriş-çıkış', 'Görevler', 'İzinler']) expect(within(nav).getByText(label)).toBeInTheDocument();
   });
 
+  it('ekibin giriş-çıkışını yalnız görebilen kişi sayfayı menüde bulur, kayıt ekleyemez', async () => {
+    const base = staffAccess();
+    const lead = { ...base, permissions: { ...base.permissions, ATTENDANCE_VIEW: 'BRANCH' as const, SHIFT_VIEW: 'BRANCH' as const, TASK_MANAGE: 'BRANCH' as const } };
+    renderApp('/panel/giris-cikis', { ...signedIn, routes: { ...signedInRoutes(lead), 'GET /attendance': [] } });
+    expect(await screen.findByText('Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kayıt ekle' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Menüyü aç' }));
+    const nav = await screen.findByRole('navigation', { name: 'Ana menü' });
+    for (const label of ['Giriş-çıkış', 'Bugün geç kalanlar']) expect(within(nav).getByText(label)).toBeInTheDocument();
+  });
+
   it('haftalık plana vardiya ekler', async () => {
     const { api } = renderApp('/panel/vardiya', {
       ...signedIn,

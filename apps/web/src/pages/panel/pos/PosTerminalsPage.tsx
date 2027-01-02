@@ -41,7 +41,8 @@ import type { PosPairHereResponse, PosPairingResponse, PosStaffRow, PosTerminal,
 import { type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL } from '../../../lib/posFloor';
 import { countdownText, POS_PATHS, POS_SETTINGS_INVALIDATE, POS_STAFF_INVALIDATE, POS_TERMINALS_INVALIDATE, saveTerminalToken, usePosFloorPlan, usePosSettings, usePosStaff, usePosTerminals } from '../../../lib/posPanel';
 import { readTerminalToken } from '../../../lib/posTerminal';
-import { useSession } from '../../../lib/session';
+import { scopeOf } from '../../../lib/permissions';
+import { useAccess, useSession } from '../../../lib/session';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './common';
 import { DeviceCheckButton } from './DeviceCheckDialog';
@@ -74,7 +75,10 @@ export function PosTerminalsPage() {
 
 function BranchTerminals({ units, branch, setBranchId }: ReturnType<typeof usePosBranch>) {
   const terminals = usePosTerminals(branch?.id, !!branch);
-  const settings = usePosSettings(branch?.businessId);
+  const { data: access } = useAccess();
+  // Terminal profilleri işletmenin ortak ayarıdır; izni yalnız şubesinde geçen kişi için istenmez.
+  const wide = ['ACCOUNT', 'BUSINESS'].includes(scopeOf(access, 'POS_MANAGE') ?? '');
+  const settings = usePosSettings(wide ? branch?.businessId : undefined);
   const [tuning, setTuning] = useState<PosTerminal | null>(null);
   const navigate = useNavigate();
   const [creating, setCreating] = useState<'code' | 'here' | null>(null);
@@ -148,6 +152,11 @@ function BranchTerminals({ units, branch, setBranchId }: ReturnType<typeof usePo
             </Alert>
           )}
           <ErrorAlert error={terminals.error ?? newCode.error} />
+          {access && !wide && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {translate('Terminal profillerini ve ortak ayarları işletme genelinde satış ekranını yöneten kişi değiştirir.')}
+            </Typography>
+          )}
           {settings.isError && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               {translate('Terminal profilleri ve ayarlar yüklenemedi; profil ve köprü seçimi şu an yapılamıyor.')}

@@ -53,7 +53,7 @@ import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, initialsOf, usePeople, useProfileChanges } from '../../lib/personnel';
-import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useMembers, useMembersOverview, useRoles } from '../../lib/queries';
+import { regionLabels, unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useMembers, useMembersOverview, useRoles } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { InviteDialog, MemberDialog, PendingInvitations } from './PeopleDialogs';
@@ -305,6 +305,7 @@ export function PeoplePage() {
   const toggle = (id: string) => setPicked((s) => { const next = new Set(s); if (!next.delete(id)) next.add(id); return next; });
 
   const label = (u: Member['units'][number]) => unitLabel(u, businesses.data, branches.data);
+  const places = (m: Member) => (m.units.length ? [...m.units.map(label), ...regionLabels(m.regions)].join(', ') : '');
 
   function exportCsv() {
     const header = [translate('Ad soyad'), translate('E-posta'), translate('Telefon'), translate('Rol'), translate('Çalıştığı yerler'), translate('İşe giriş'), translate('Durum'), translate('Mesai'), translate('Bu ay çalışılan (dk)'), translate('Bu ay planlanan (dk)'), translate('Ayrılış tarihi'), translate('Ayrılış nedeni')];
@@ -316,7 +317,7 @@ export function PeoplePage() {
         m.user.email ?? '',
         m.user.phone ?? '',
         m.role.name,
-        m.units.length ? m.units.map(label).join(', ') : translate('Bütün hesap'),
+        places(m) || translate('Bütün hesap'),
         m.hiredOn ? fmtDate(m.hiredOn) : '',
         state === 'ACTIVE' ? translate('Çalışıyor') : state === 'PASSIVE' ? translate('Pasif') : translate('Ayrıldı'),
         m.shiftEnabled === false ? translate('Kapalı|anahtar') : translate('Aktif'),
@@ -510,7 +511,7 @@ export function PeoplePage() {
                             member={m}
                             extra={extraOf.get(m.id)}
                             self={self}
-                            units={m.units.length ? m.units.map(label).join(', ') : ''}
+                            units={places(m)}
                             payText={null}
                             onRemove={editable ? () => setRemoving(m) : undefined}
                           />
@@ -576,7 +577,7 @@ export function PeoplePage() {
                                 <span>{m.loginType === 'TILL' ? translate('Kasa personeli') : m.user.email || '—'}</span>
                                 <br />
                                 <strong>{m.role.name}</strong>
-                                {m.units.length > 0 && ` · ${m.units.map(label).join(', ')}`}
+                                {m.units.length > 0 && ` · ${places(m)}`}
                                 {m.hiredOn && (
                                   <>
                                     <br />

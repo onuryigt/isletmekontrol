@@ -4,12 +4,12 @@
  * maliyetinin ciroya oranı. Ne görüneceğini sunucu yetkiye göre süzer:
  * satış izni olmayan ciroyu, ücret izni olmayan maliyeti hiç almaz.
  */
-import { Alert, Box, Button, Card, Grid, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Card, Grid, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import type { DailyOverview as Overview, DayFigures } from '../../api/types';
+import type { BranchAttention, DailyOverview as Overview, DayFigures } from '../../api/types';
 import { HourlyChart } from '../../components/charts/HourlyChart';
 import { ErrorAlert, Loading } from '../../components/common';
 import { CurrencyTotals, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
@@ -161,8 +161,23 @@ function SalesHero({ o, dayLabel, branchId, picked }: { o: Overview; dayLabel: s
   );
 }
 
-/** Şube kartı: ciro, önceki güne göre fark, hedef ve personel oranı. */
-function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) {
+const attentionLabel = (a: BranchAttention) => {
+  if (a.count === 1) return a.critical ? translate('1 kritik uyarı') : translate('1 uyarı');
+  return a.critical ? translate('{n} uyarı, {kritik} kritik', { n: a.count, kritik: a.critical }) : translate('{n} uyarı', { n: a.count });
+};
+
+interface BoardProps {
+  o: Overview;
+  /** Yalnız bugün; eski sunucuda yok. */
+  attention?: BranchAttention[];
+  /** Ana sayfayı o şubeyle açar. */
+  /** Şube seçici görünmüyorsa verilmez: seçilen şubeden dönüş olmazdı. */
+  onPick?(id: string): void;
+}
+
+/** Şube kartı: ciro, önceki güne göre fark, hedef, personel oranı ve bekleyen uyarılar. */
+function BranchCard({ o, id, name, attention, onPick }: BoardProps & { id: string; name: string }) {
+  const a = attention?.find((b) => b.branchId === id);
   const ds = useDs();
   const s = o.sales?.branches.find((b) => b.id === id);
   const l = o.labor?.branches.find((b) => b.id === id);
@@ -171,10 +186,13 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
   const pct = s && prev ? pctChange(s.day.net, prev.net) : null;
   const st = t ? targetStatus(t.net, t.target, t.expectedNow) : null;
   return (
-    <Card component="article" aria-label={name} sx={{ p: 2, height: '100%' }}>
+    <Card component="article" aria-label={name} sx={{ p: 2, height: '100%', position: 'relative', '&:hover': { borderColor: 'text.secondary' } }}>
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
-        <Typography component="h3" sx={{ fontSize: 14, fontWeight: 600, m: 0 }}>
-          {name}
+        <Typography component="h3" sx={{ fontSize: 14, fontWeight: 600, m: 0, minWidth: 0 }}>
+          {/* Dokunma alanı bütün karttır. */}
+          {!onPick ? name : <ButtonBase onClick={() => onPick(id)} sx={{ font: 'inherit', textAlign: 'start', overflowWrap: 'anywhere', position: 'static', '&::after': { content: '""', position: 'absolute', inset: 0 }, '&.Mui-focusVisible::after': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+            {name}
+          </ButtonBase>}
         </Typography>
         {st && <StatusBadge status={st.status} label={st.label} />}
       </Stack>
@@ -183,12 +201,14 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
           <Typography sx={(th) => ({ fontFamily: th.typography.h1.fontFamily, fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em' })}>
             {fmtMoneyWhole(s.day.net, o.currency)}
           </Typography>
-          <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: pct === null ? 'text.secondary' : pct >= 0 ? ds.good : ds.crit }}>
-            {fmtChange(pct)}
-          </Typography>
-          <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary' }}>
-            {o.isToday ? translate('düne göre') : translate('önceki güne göre')}
-          </Typography>
+          {pct !== null && <>
+            <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: pct >= 0 ? ds.good : ds.crit }}>
+              {fmtChange(pct)}
+            </Typography>
+            <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary' }}>
+              {o.isToday ? translate('düne göre') : translate('önceki güne göre')}
+            </Typography>
+          </>}
         </Stack>
       )}
       {t && (
@@ -204,6 +224,7 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
         {l && s && ' · '}
         {l && (o.sales && canCompareLabor(o) ? translate('personel/ciro {oran}', { oran: fmtRatio(l.day.ratio) }) : translate('personel {tutar}', { tutar: fmtMoneyWhole(l.day.cost, o.laborCurrency) }))}
       </Typography>
+      {a && <Typography sx={{ fontSize: 12.5, fontWeight: 600, mt: 0.75, color: a.critical ? ds.crit : 'text.primary' }}>{attentionLabel(a)}</Typography>}
     </Card>
   );
 }
@@ -211,7 +232,7 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
 /** Çok şubede kartlar kalabalıklaşır; 8'den fazlası sade bir tabloya döner. */
 const CARD_LIMIT = 8;
 
-function BranchBoard({ o }: { o: Overview }) {
+function BranchBoard({ o, ...rest }: BoardProps) {
   const all = [...(o.sales?.branches ?? []), ...(o.labor?.branches ?? [])];
   const multiBusiness = new Set(all.map((b) => b.businessId)).size > 1;
   const ids = [...new Set(all.map((b) => b.id))];
@@ -232,18 +253,18 @@ function BranchBoard({ o }: { o: Overview }) {
         <Grid container spacing={2}>
           {sorted.map((id) => (
             <Grid key={id} size={{ xs: 12, sm: 6, md: 4, lg: 3 }}>
-              <BranchCard o={o} id={id} name={nameOf(id)} />
+              <BranchCard o={o} id={id} name={nameOf(id)} {...rest} />
             </Grid>
           ))}
         </Grid>
       ) : (
-        <BranchTable o={o} ids={sorted} nameOf={nameOf} />
+        <BranchTable o={o} ids={sorted} nameOf={nameOf} {...rest} />
       )}
     </Box>
   );
 }
 
-function BranchTable({ o, ids, nameOf }: { o: Overview; ids: string[]; nameOf: (id: string) => string }) {
+function BranchTable({ o, ids, nameOf, attention, onPick }: BoardProps & { ids: string[]; nameOf: (id: string) => string }) {
   const compareLabor = !!o.sales && canCompareLabor(o);
   const targets = new Map((o.target?.branches ?? []).map((t) => [t.branchId, t]));
   return (
@@ -256,6 +277,7 @@ function BranchTable({ o, ids, nameOf }: { o: Overview; ids: string[]; nameOf: (
             {o.sales && <TableCell align="right">{o.isToday ? translate('Düne göre (bu saate kadar)') : translate('Önceki güne göre')}</TableCell>}
             {targets.size > 0 && <TableCell>{translate('Hedef')}</TableCell>}
             {o.labor && <TableCell align="right">{compareLabor ? translate('Personel/ciro') : translate('Personel maliyeti')}</TableCell>}
+            {attention && <TableCell>{translate('Dikkat isteyenler')}</TableCell>}
           </TableRow>
         </TableHead>
         <TableBody>
@@ -265,15 +287,17 @@ function BranchTable({ o, ids, nameOf }: { o: Overview; ids: string[]; nameOf: (
             const t = targets.get(id);
             const prev = s ? (o.isToday && s.previousDaySameTime ? s.previousDaySameTime : s.previousDay) : null;
             const st = t ? targetStatus(t.net, t.target, t.expectedNow) : null;
+            const a = attention?.find((b) => b.branchId === id);
             return (
               <TableRow key={id}>
-                <TableCell>{nameOf(id)}</TableCell>
+                <TableCell>{onPick ? <Link component="button" type="button" variant="body2" onClick={() => onPick(id)} sx={{ textAlign: 'start', minHeight: { xs: 44, md: 0 } }}>{nameOf(id)}</Link> : nameOf(id)}</TableCell>
                 {o.sales && <TableCell align="right">{s ? fmtMoneyWhole(s.day.net, o.currency) : '–'}</TableCell>}
                 {o.sales && <TableCell align="right">{s && prev ? fmtChange(pctChange(s.day.net, prev.net)) : '–'}</TableCell>}
                 {targets.size > 0 && (
                   <TableCell>{t && st ? <StatusBadge status={st.status} label={`${st.label} · ${fmtPct(t.achievement, 0)}`} /> : '–'}</TableCell>
                 )}
                 {o.labor && <TableCell align="right">{l ? (compareLabor ? fmtRatio(l.day.ratio) : fmtMoneyWhole(l.day.cost, o.laborCurrency)) : '–'}</TableCell>}
+                {attention && <TableCell>{a ? attentionLabel(a) : '–'}</TableCell>}
               </TableRow>
             );
           })}
@@ -318,6 +342,12 @@ export function DailyOverview() {
   const [branchId, setBranchId] = useSharedBranch(branches.data);
   const q = useOverview(day, branchId);
   const today = useToday(branchId);
+  const top = useRef<HTMLDivElement>(null);
+  const pick = (id: string) => {
+    setBranchId(id);
+    top.current?.scrollIntoView?.({ block: 'start' });
+    top.current?.focus({ preventScroll: true });
+  };
   const mixedSales = (q.data?.currencies?.length ?? 0) > 1;
   const mixedLabor = (q.data?.laborCurrencies?.length ?? 0) > 1;
   const o = q.data && {
@@ -349,7 +379,7 @@ export function DailyOverview() {
           value={fmtMoneyWhole(d.avgBasket, o.currency)}
           change={basketPct === null ? undefined : fmtChange(basketPct)}
           trend={basketPct === null ? 'neutral' : basketPct >= 0 ? 'good' : 'bad'}
-          note={translate('geçen haftaya göre')}
+          note={basketPct === null ? undefined : translate('geçen haftaya göre')}
         />
       ),
     });
@@ -383,7 +413,7 @@ export function DailyOverview() {
   }
 
   return (
-    <Box sx={{ mb: 4 }} component="section" aria-label={translate('Günlük özet')}>
+    <Box ref={top} tabIndex={-1} sx={{ mb: 4, outline: 'none', scrollMarginTop: 80 }} component="section" aria-label={translate('Günlük özet')}>
       <Stack direction={{ xs: 'column', sm: 'row' }} flexWrap="wrap" gap={1.5} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
         <Box sx={{ flex: { sm: '1 1 230px' } }}>
           <Typography variant="h6" component="h2">
@@ -456,6 +486,7 @@ export function DailyOverview() {
               </Grid>
             ))}
           </Grid>
+          <BranchBoard o={o} attention={o.isToday ? today.data?.attention.byBranch : undefined} onPick={(branches.data?.length ?? 0) > 1 ? pick : undefined} />
           {o.isToday && <MonthCosts branchId={branchId} />}
           {o.labor &&
             laborNotes(o.labor).map((n) => (
@@ -480,7 +511,6 @@ export function DailyOverview() {
               <PeriodSales day={o.day} branchId={branchId} />
             </Box>
           )}
-          <BranchBoard o={o} />
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5 }}>
             {translate('Tutarlar KDV dahil, iadeler düşülmüş; günler {saatDilimi} saatine göre.', { saatDilimi: o.timeZone })}
             {o.sales?.lastSaleAt && ` ${translate('Son satış kaydı: {tarih}.', { tarih: fmtDateTime(o.sales.lastSaleAt) })}`}
