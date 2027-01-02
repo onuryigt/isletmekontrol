@@ -88,4 +88,54 @@ describe('ödeme yöntemi sırası ve hızlı ödeme (D1-4, D1-10)', () => {
     await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm3')).toHaveLength(2));
     expect(api.find('PATCH', '/pos/payment-methods/pm3')[1].body).toMatchObject({ fastPayment: true, shortcut: 'F5' });
   });
+
+  const card2 = { ...data.methods[1], id: 'pm4', name: 'İkinci banka', sortOrder: 3, fastPayment: false, shortcut: null };
+  const withUsage = { ...data, methods: [...data.methods, card2], usage: true };
+  const usage = (swap: object | null) => ({ days: 30, total: 300, uses: [{ id: 'pm1', count: 0 }, { id: 'pm2', count: 50 }, { id: 'pm3', count: 0 }, { id: 'pm4', count: 150 }], swap });
+  const swap = { reason: 'MAIN', from: 'pm2', to: 'pm4', fromCount: 50, toCount: 150 };
+
+  it('çok kullanılan kart geride kaldıysa yerini değiştirmeyi önerir; kullanım satırlarda yazar', async () => {
+    const user = userEvent.setup();
+    let moved = false;
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': withUsage,
+      'GET /pos/payment-methods/usage': () => usage(moved ? null : swap),
+      'PUT /pos/payment-methods/order': () => { moved = true; return { ok: true }; },
+    }) });
+    expect(await screen.findByRole('heading', { name: 'İkinci banka daha çok kullanılıyor ama geride duruyor' })).toBeInTheDocument();
+    expect(screen.getByText(/İkinci banka 150 kez, Kredi kartı 50 kez seçildi\. Yer değiştirirlerse adisyondaki büyük düğme İkinci banka olur/)).toBeInTheDocument();
+    expect(screen.getByText('Kasada son 30 günde 150 ödeme (%50)')).toBeInTheDocument();
+    expect(screen.getAllByText('Kasada son 30 günde kullanılmadı')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Yerlerini değiştir' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/payment-methods/order')[0]?.body).toEqual({ businessId: BUSINESS_ID, ids: ['pm1', 'pm4', 'pm3', 'pm2'] }));
+    const result = await screen.findByText('İkinci banka ile Kredi kartı yer değiştirdi.');
+    await waitFor(() => expect(result).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Yerlerini değiştir' })).toBeNull();
+  });
+
+  it('kısayol verilmemiş kartlarda F9 da yeni büyük düğmeye geçer, söylenir', async () => {
+    renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': { ...withUsage, methods: withUsage.methods.map((m) => ({ ...m, shortcut: null })) },
+      'GET /pos/payment-methods/usage': usage(swap),
+    }) });
+    expect(await screen.findByText(/F9 tuşu da İkinci banka ile öder/)).toBeInTheDocument();
+    expect(screen.queryByText(/kısayol tuşları değişmez/)).toBeNull();
+  });
+
+  it('kullanım okunamazsa liste yine açılır', async () => {
+    renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({ 'GET /pos/payment-methods': withUsage, 'GET /pos/payment-methods/usage': reply(500, { statusCode: 500, message: 'x' }) }) });
+    expect(await screen.findByRole('table', { name: 'Ödeme yöntemleri' })).toBeInTheDocument();
+  });
+
+  it('ödeme ekranında menüde kalan yöntem için başka cümle; kullanım ucunu tanımayan sunucuya sorulmaz', async () => {
+    const view = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': withUsage,
+      'GET /pos/payment-methods/usage': usage({ ...swap, reason: 'MENU', from: 'pm3' }),
+    }) });
+    expect(await screen.findByText(/İkinci banka ödeme ekranında menüyü açmadan seçilir/)).toBeInTheDocument();
+    view.unmount();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes() });
+    await screen.findByRole('table', { name: 'Ödeme yöntemleri' });
+    expect(api.find('GET', '/pos/payment-methods/usage')).toHaveLength(0);
+  });
 });

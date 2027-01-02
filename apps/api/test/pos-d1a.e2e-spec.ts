@@ -380,4 +380,36 @@ describe('D1a satış ekranı', () => {
     expect((await item()).soldOut).toBe(false);
     await cmd(T, full, { type: 'ADD_ITEM', menuItemId: id });
   });
+
+  it('kasada en çok kullanılan kart arkadaysa yer değiştirme önerilir; silinen ve internetten gelen ödeme sayılmaz', async () => {
+    const second = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'CARD', name: 'İkinci banka' }).expect(201)).body;
+    const read = async () => (await api(A).get('/pos/payment-methods/usage').query({ businessId: A.businessId }).expect(200)).body;
+    // Hızlı ödemesi kapalı kart adisyonda düğme değildir.
+    await api(A).patch(`/pos/payment-methods/${second.id}`).send({ fastPayment: false }).expect(200);
+    const before = await read();
+    const was = before.uses.find((u: any) => u.id === card.id).count;
+    const session = await login(deviceToken, cashier.membershipId, '2580');
+    const sold = await sale(session, second);
+    expect((await read()).uses.find((u: any) => u.id === second.id).count).toBe(1);
+    await db.query('SET session_replication_role = replica');
+    try {
+      // Aynı ödemenin son 15 güne yayılmış 75 kopyası, 40 silinmiş ve 40 internetten gelen kopya.
+      const copy = (n: number, set: Record<string, unknown>) => db.query(`
+        INSERT INTO pos_ticket_payments SELECT (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'client_op_id', null, 'created_at', p.created_at - make_interval(days => i % 15)) || $3::jsonb)).*
+        FROM pos_ticket_payments p, generate_series(1, $2::int) i WHERE p.ticket_id = $1
+          AND p.id = (SELECT id FROM pos_ticket_payments WHERE ticket_id = $1 ORDER BY created_at, id LIMIT 1)`, [sold.id, n, JSON.stringify(set)]);
+      await copy(75, {});
+      await copy(40, { voided_at: '2026-01-01T00:00:00' });
+      await copy(40, { terminal_id: null });
+    } finally { await db.query('SET session_replication_role = origin'); }
+    expect(await read()).toMatchObject({ total: before.total + 76, swap: null });
+    await api(A).patch(`/pos/payment-methods/${second.id}`).send({ fastPayment: true }).expect(200);
+    await api(A).patch(`/pos/payment-methods/${card.id}`).send({ fastPayment: true }).expect(200);
+    const now = await read();
+    expect(now.uses.find((u: any) => u.id === second.id).count).toBe(76);
+    expect(now).toMatchObject({ days: 30, swap: { reason: 'MAIN', from: card.id, to: second.id, fromCount: was, toCount: 76 } });
+    const ids = now.uses.map((u: any) => u.id).map((id: string) => (id === card.id ? second.id : id === second.id ? card.id : id));
+    expect((await api(A).put('/pos/payment-methods/order').send({ businessId: A.businessId, ids }).expect(200)).body.usage).toBe(true);
+    expect((await read()).swap).toBeNull();
+  });
 });

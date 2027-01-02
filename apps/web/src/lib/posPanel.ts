@@ -8,7 +8,8 @@ import { useMemo } from 'react';
 import { financeQs } from './finance';
 import type { PermissionKey } from './permissions';
 import type { FloorPlanAdmin, PosSettingsAdmin } from './posFloor';
-import type { GroupCondition, MenuItem as PosMenuItem, MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionBranchPrices, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
+import type { GroupCondition, MenuItem as PosMenuItem, MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionBranchPrices, OptionGroupAdmin, PosPaymentMethodsResponse,
+  PosPaymentMethodUsage, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
 import { parseTl } from './posHub';
 import { useSession } from './session';
 import { currentLocale, t as translate, tx, signMark } from '../i18n';
@@ -171,6 +172,9 @@ export const usePosLinkOptions = (businessId: string | undefined, enabled = true
   usePosQuery<MenuLinkOptions>('pos-link-options', `/pos/menu/link-options${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosPaymentMethods = (businessId: string | undefined) =>
   usePosQuery<PosPaymentMethodsResponse>('pos-payment-methods', `/pos/payment-methods${financeQs({ businessId })}`, !!businessId);
+/** `enabled`: sunucu ucu tanıyor (`usage`). Yöntemlerle aynı anahtarda durur, sıra değişince yeniden okunur. */
+export const usePosPaymentMethodUsage = (businessId: string | undefined, enabled: boolean) =>
+  usePosQuery<PosPaymentMethodUsage>('pos-payment-methods', `/pos/payment-methods/usage${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosTerminals = (branchId: string | undefined, enabled = true) => usePosQuery<PosTerminal[]>('pos-terminals', `/pos/terminals${financeQs({ branchId })}`, enabled);
 export const usePosStaff = (branchId: string | undefined) => usePosQuery<PosStaffRow[]>('pos-staff', `/pos/staff${financeQs({ branchId })}`, !!branchId);
 export const useMyPin = (enabled = true) => usePosQuery<MyPinStatus>('pos-my-pin', '/pos/me/pin', enabled);

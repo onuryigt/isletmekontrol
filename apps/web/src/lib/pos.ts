@@ -584,6 +584,17 @@ export interface PosPaymentMethodsResponse {
   methods: PosPaymentMethodRow[];
   /** 47. aşamanın gün sonu kasa kapanış kalemleri (Gider ve kasa). */
   closingLines: { id: string; name: string; kind: string; matchesAll: boolean }[];
+  /** Sunucu kullanım ucunu tanır. */
+  usage?: boolean;
+}
+
+/** GET /pos/payment-methods/usage?businessId= : kasadan alınan ödemeler; `swap`: yeri değişirse iyi olacak iki yöntem. */
+export interface PosPaymentMethodUsage {
+  days: number;
+  /** Arşivdeki yöntemlerle birlikte bütün kasa ödemeleri. */
+  total: number;
+  uses: { id: string; count: number }[];
+  swap: { reason: 'MAIN' | 'MENU'; from: string; to: string; fromCount: number; toCount: number } | null;
 }
 
 // ---- Terminal (/satis) ----
