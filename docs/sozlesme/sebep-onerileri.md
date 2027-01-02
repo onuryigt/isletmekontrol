@@ -7,8 +7,9 @@
 ```
 
 - `suggestions`: kasada "Diğer" seçilip elle yazılan açıklamalar. En az 5 ayrı adisyonda ve 3 ayrı günde yazılmış olmalı; tür başına en çok 5. Büyük küçük harf, Türkçe harf ve sondaki noktalama ayrılmaz.
-- Adı belli bir sebebin açıklaması, panelden ve uygulamadan yapılan işlem, telefon numarası ve yalnız işlemin adını söyleyen yazı ("iptal") önerilmez. Listede ya da arşivde aynı adlı sebep varsa önerilmez.
+- "Diğer", "Başka" ya da "Açıklama" diye başlayan sebepler serbest sebep sayılır.
+- Adı belli bir sebebin açıklaması, panelden ve uygulamadan yapılan işlem, paket iptali (sebebi listeden seçilir), sistemin yazdığı "Adisyon notu", telefon numarası ve yalnız işlemin adını söyleyen yazı ("iptal") önerilmez. Listede ya da arşivde aynı adlı sebep varsa önerilmez.
 - Ödenmez ve ödeme yöntemi düzeltmede açıklama olay kaydında durmaz; bu işlemlerden öneri çıkmaz.
-- `unused`: 90 gündür seçilmeyen ve değişmeyen sebepler. Türde en az 30 seçim olmalı. "Diğer" söylenmez; türün bütün sebepleri seçilmemişse hiçbiri söylenmez. Zayi sebepleri stok kayıtlarında da kullanıldığı için söylenmez.
+- `unused`: 90 gündür seçilmeyen ve değişmeyen sebepler. Tür en az 30 adisyonda kullanılmış olmalı. "Diğer" ve açıklama isteyen sebep söylenmez; türün bütün sebepleri seçilmemişse hiçbiri söylenmez. Zayi sebepleri stok kayıtlarında da kullanıldığı için söylenmez.
 
 `POST /pos/ops/reasons` gövdesinde `keepDefaults: true`: türün açık sebebi yoksa önce hazır liste yazılır (arşivdeki aynı adlı kayıt açılır), sonra yeni sebep eklenir. Gönderilmezse eski davranış sürer: ilk eklenen sebep hazır listenin yerine geçer.

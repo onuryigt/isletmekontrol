@@ -237,6 +237,10 @@ describe('işlem kuralları sayfası', () => {
     expect(screen.getByText(/hiç seçilmeyen sebepler: Gecikme telafisi \(İkram\)/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Hepsini arşivle' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'Hepsini arşivle' }));
+    const ask = await screen.findByRole('dialog', { name: 'Arşivlensin mi?' });
+    expect(ask).toHaveTextContent('Gecikme telafisi (İkram)');
+    expect(api.find('PATCH', '/pos/ops/reasons/r1')).toEqual([]);
+    await user.click(within(ask).getByRole('button', { name: 'Arşivle' }));
     await waitFor(() => expect(api.find('PATCH', '/pos/ops/reasons/r1')[0]?.body).toEqual({ archived: true }));
     unmount();
     const old = show(false);

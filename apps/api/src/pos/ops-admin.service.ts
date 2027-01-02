@@ -290,6 +290,8 @@ export class PosOpsService {
 
   /** Açık sebebi olmayan türe hazır listeyi yazar; aynı adlı arşivdeki kayıt varsa o açılır. */
   private async keepDefaults(tx: Tx, access: Access, businessId: string, kind: ReasonKind) {
+    // İki yönetici birlikte ilk sebebi eklerse hazır liste iki kez yazılmaz.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-reasons:' + businessId}, 0))`;
     const rows = await tx.posReason.findMany({ where: { businessId, kind } });
     if (rows.some((r) => !r.archivedAt)) return;
     for (const [sortOrder, { name, needsNote }] of defaultReasonOptions(kind).entries()) {

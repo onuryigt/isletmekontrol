@@ -5,13 +5,17 @@ let n = 0;
 const use = (over: Partial<ReasonUse> = {}): ReasonUse => ({ kind: 'VOID', reason: 'Diğer', note: null, day: '2027-02-01', ticketId: `t${n++}`, till: true, ...over });
 /** Üç ayrı günde toplam `times` kez. */
 const typed = (note: string, times = 5, over: Partial<ReasonUse> = {}) => Array.from({ length: times }, (_, i) => use({ note, day: `2027-02-0${(i % 3) + 1}`, ...over }));
-const reason = (name: string, over: object = {}) => ({ id: name, kind: 'VOID', name, archived: false, changedAt: new Date('2026-06-01T00:00:00Z'), ...over });
+const reason = (name: string, over: object = {}) => ({ id: name, kind: 'VOID', name, archived: false, needsNote: false, changedAt: new Date('2026-06-01T00:00:00Z'), ...over });
 const texts = (uses: ReasonUse[], reasons: ReturnType<typeof reason>[] = []) => reasonSuggestions(uses, reasons, SINCE).suggestions.map((s) => s.text);
 
 describe('"Diğer" altında elle yazılan sebepler', () => {
   it('yazımı farklı olsa da birlikte sayılır, en çok yazılan biçimiyle ve türüyle döner', () => {
     expect(reasonSuggestions([...typed('yanlış masa', 4), ...typed('Yanlis  masa.', 2), ...typed('kasa denemesi', 5, { kind: 'CANCEL' })], [], SINCE).suggestions)
       .toEqual([{ kind: 'VOID', text: 'yanlış masa', uses: 6, days: 3 }, { kind: 'CANCEL', text: 'kasa denemesi', uses: 5, days: 3 }]);
+  });
+
+  it('işletmenin "Diğer" yerine açtığı serbest sebep de sayılır', () => {
+    expect(texts(typed('yanlış masa', 5, { reason: 'Açıklama yaz' }))).toEqual(['yanlış masa']);
   });
 
   it('bir adisyonda toplu yapılan işlem bir kez sayılır', () => {
@@ -34,7 +38,7 @@ describe('"Diğer" altında elle yazılan sebepler', () => {
   });
 
   it('bir şey anlatmayan yazı, telefon ve panelden ya da sistemden yazılan açıklama önerilmez', () => {
-    expect(texts([...typed('iptal'), ...typed('...'), ...typed('diğer'), ...typed('0532 111 22 33 aradı'), ...typed('12345'), ...typed('uygulama siparişi', 9, { till: false })])).toEqual([]);
+    expect(texts([...typed('iptal'), ...typed('...'), ...typed('diğer'), ...typed('0532 111 22 33 aradı'), ...typed('12345'), ...typed('Adisyon notu: pencere kenarı'), ...typed('uygulama siparişi', 9, { till: false })])).toEqual([]);
   });
 });
 
@@ -46,6 +50,9 @@ describe('hiç seçilmeyen sebepler', () => {
   it('tür yeterince kullanıldıysa seçilmeyen sebep söylenir; "Diğer" kalır', () => {
     expect(unused(many('yanlış giriş'))).toEqual(['Geç geldi']);
     expect(unused(many('yanlış giriş', 29))).toEqual([]);
+    // Toplu işlem her kaleme ayrı satır yazar; adisyon bir kez sayılır.
+    expect(unused(many('yanlış giriş').map((u) => ({ ...u, ticketId: 'ayni' })))).toEqual([]);
+    expect(unused(many('yanlış giriş'), [...list, reason('Kendi cümlenizle', { needsNote: true })])).toEqual(['Geç geldi']);
   });
 
   it('yeni eklenen ya da değişen, arşivdeki ve stokla ortak zayi sebebi söylenmez', () => {
