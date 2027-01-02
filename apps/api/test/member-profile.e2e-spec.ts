@@ -220,4 +220,25 @@ describe('personel kartı', () => {
     expect(ids).toContain(ayse.membershipId);
     expect(ids).not.toContain(burak.membershipId);
   });
+
+  it('saatlik izinli kişi kartta da listede de yalnız izin saatinde izinli görünür', async () => {
+    const [day, hm] = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).format(new Date()).split(' ');
+    const minute = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+    const states = async () => {
+      const o = (await api(A).get('/members/overview').query({ month }).expect(200)).body;
+      return [(await profile(A, burak).expect(200)).body.now.state, o.people.find((x: any) => x.membershipId === burak.membershipId).now.state];
+    };
+    const setLeave = async (from: number, to: number) => {
+      await db.query('DELETE FROM leave_requests WHERE membership_id = $1', [burak.membershipId]);
+      await db.query(
+        `INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, start_minute, end_minute, status, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, 'EXCUSE', $3, $3, $4, $5, 'APPROVED', now())`,
+        [A.accountId, burak.membershipId, day, from, to],
+      );
+    };
+    await setLeave(...((minute < 720 ? [1320, 1380] : [60, 120]) as [number, number]));
+    expect(await states()).toEqual(['OFF', 'OFF']);
+    await setLeave(0, 1440);
+    expect(await states()).toEqual(['ON_LEAVE', 'ON_LEAVE']);
+  });
 });

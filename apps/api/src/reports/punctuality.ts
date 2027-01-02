@@ -32,7 +32,7 @@ export interface Span {
 /** Kişinin vardiyadaki izni: bütün gün (`true`), yok (`false`) ya da saatlik izinlerin aralıkları. */
 export type Away = boolean | readonly Span[];
 
-/** Saatlik izinden geriye bu kadar ya da daha az kalan vardiya beklenmez. */
+/** Vardiyanın başında ya da sonunda izinden geriye bu kadar ya da daha az kalan süre beklenmez (izin en geç 23.59'a yazılır). */
 const LEFTOVER_MS = 15 * 60_000;
 
 /**
@@ -44,10 +44,10 @@ export function expectedSpan(s: { startsAt: Date; endsAt: Date }, away: Away): {
   let start = s.startsAt.getTime();
   let end = s.endsAt.getTime();
   for (const w of [...away].sort((a, b) => a.from.getTime() - b.from.getTime())) {
-    if (w.from.getTime() <= start && w.to.getTime() > start) start = w.to.getTime();
+    if (w.from.getTime() <= start + LEFTOVER_MS && w.to.getTime() > start) start = w.to.getTime();
   }
   for (const w of [...away].sort((a, b) => b.to.getTime() - a.to.getTime())) {
-    if (w.to.getTime() >= end && w.from.getTime() < end) end = w.from.getTime();
+    if (w.to.getTime() >= end - LEFTOVER_MS && w.from.getTime() < end) end = w.from.getTime();
   }
   const trimmed = start > s.startsAt.getTime() || end < s.endsAt.getTime();
   if (trimmed && end - start <= LEFTOVER_MS) return null;

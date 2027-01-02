@@ -153,7 +153,7 @@ export class HrScoreService {
           select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true },
         }),
         tx.leaveRequest.findMany({
-          where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: period.lastDay }, endDate: { gte: period.firstDay } },
+          where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: new Date(period.lastDay.getTime() + 86_400_000) }, endDate: { gte: period.firstDay } },
           select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
         }),
         tx.attendanceBreak.findMany({

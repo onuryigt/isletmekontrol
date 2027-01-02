@@ -252,6 +252,14 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
 
       // Ali 09:20'de geldi (20 dk geç, eşik 15): yöneticiye bir kez.
       await clockIn(ali, A.branchId, ist(D, '09:20'));
+      // Saatlik izni vardiyanın tamamını kaplıyorsa giriş yapsa da geç sayılmaz.
+      await owner.query(
+        `INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, start_minute, end_minute, status, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, 'EXCUSE', $3, $3, 540, 1020, 'APPROVED', now())`,
+        [A.accountId, ali.membershipId, D],
+      );
+      expect((await run(ist(D, '09:24'))).LATE_ARRIVAL).toBe(0);
+      await owner.query(`DELETE FROM leave_requests WHERE membership_id = $1 AND start_date = $2`, [ali.membershipId, D]);
       const late = await run(ist(D, '09:25'));
       expect(late.LATE_ARRIVAL).toBe(1);
       expect((await notes(mgr, 'ATTENDANCE_LATE_ARRIVAL_TEAM'))[0].title).toBe('Ali Merkez 20 dk geç giriş yaptı');

@@ -105,7 +105,7 @@ export class WeeklySummaryService {
         : [],
       needAttendance
         ? tx.leaveRequest.findMany({
-            where: { membershipId: member.id, status: 'APPROVED', startDate: { lte: sunday }, endDate: { gte: new Date(monday.getTime() - 8 * DAY_MS) } },
+            where: { membershipId: member.id, status: 'APPROVED', startDate: { lte: new Date(sunday.getTime() + DAY_MS) }, endDate: { gte: new Date(monday.getTime() - 8 * DAY_MS) } },
             select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
           })
         : [],

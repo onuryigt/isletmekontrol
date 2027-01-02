@@ -252,7 +252,8 @@ export class ReportsService {
               where: {
                 membershipId: { in: memberIds },
                 status: 'APPROVED',
-                startDate: { lte: s.period.lastDay },
+                // Gece vardiyasının gece yarısından sonraki saatlik izni ertesi güne yazılıdır.
+                startDate: { lte: new Date(s.period.lastDay.getTime() + 86_400_000) },
                 endDate: { gte: new Date(s.period.firstDay.getTime() - 86_400_000) },
               },
               select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },

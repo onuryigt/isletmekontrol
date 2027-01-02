@@ -79,6 +79,8 @@ describe('vardiya ve giriş eşleştirme', () => {
     expect(run([w('09:00', '10:00')], []).outcome).toBe('ABSENT');
     expect(run([w('09:00', '12:00'), w('12:00', '16:50')], []).outcome).toBe('ON_LEAVE');
     expect(run([w('09:00', '10:00')], [], d('2026-12-10T09:30:00Z')).outcome).toBe('PENDING');
+    // İzin en geç 23.59'a yazılır: vardiyanın sonuna bir dakika kalsa da sona kadar izinlidir.
+    expect(run([w('14:00', '16:59')], [rec('2026-12-10T09:00:00Z', '2026-12-10T14:00:00Z')]).earlyLeaveMinutes).toBe(0);
   });
 
   it('tanınan süre içinde gelen zamanında sayılır', () => {

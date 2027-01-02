@@ -95,6 +95,14 @@ export function punctualityPct(onTime: number, late: number, absent: number): nu
   return base === 0 ? null : Math.round((onTime / base) * 1000) / 10;
 }
 
+/** Şu an izinde mi: tam gün izin bugünü kapsıyor ya da saatlik iznin saati sürüyor. */
+function onLeaveNow(l: { startDate: Date; endDate: Date; startMinute: number | null; endMinute: number | null }, today: string, now: Date, tz: string): boolean {
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  if (l.startMinute === null) return day(l.startDate) <= today && day(l.endDate) >= today;
+  const w = leaveWindow(day(l.startDate), day(l.startDate), l, tz);
+  return w.from <= now && w.to > now;
+}
+
 @Injectable()
 export class MemberProfileService {
   constructor(private readonly db: PrismaService) {}
@@ -199,7 +207,7 @@ export class MemberProfileService {
               orderBy: { startsAt: 'asc' },
             }),
             tx.leaveRequest.findMany({
-              where: { membershipId: m.id, status: 'APPROVED', startDate: { lte: new Date(`${dates[dates.length - 1]}T00:00:00.000Z`) }, endDate: { gte: new Date(`${dates[0]}T00:00:00.000Z`) } },
+              where: { membershipId: m.id, status: 'APPROVED', startDate: { lte: new Date(Date.parse(`${dates[dates.length - 1]}T00:00:00.000Z`) + 24 * HOUR) }, endDate: { gte: new Date(`${dates[0]}T00:00:00.000Z`) } },
               select: { membershipId: true, type: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
             }),
           ])
@@ -307,7 +315,7 @@ export class MemberProfileService {
           };
         });
 
-        nowState = await this.nowOf(tx, m.id, ok, branchById, today, now);
+        nowState = await this.nowOf(tx, m.id, ok, branchById, today, now, tz);
       }
 
       // --- Yaklaşan vardiyalar --------------------------------------------------
@@ -490,7 +498,7 @@ export class MemberProfileService {
   }
 
   /** Kişinin şu anki durumu: açık kaydı (işte/molada), bugün onaylı izni ya da yok. */
-  private async nowOf(tx: Tx, membershipId: string, ok: Set<string> | null, branchById: Map<string, BranchRow>, today: string, now: Date) {
+  private async nowOf(tx: Tx, membershipId: string, ok: Set<string> | null, branchById: Map<string, BranchRow>, today: string, now: Date, tz: string) {
     const open = await tx.attendanceRecord.findFirst({
       where: { membershipId, clockOutAt: null, clockOutMissing: false, ...(ok === null ? {} : { branchId: { in: [...ok] } }) },
       select: { branchId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true } } },
@@ -505,10 +513,11 @@ export class MemberProfileService {
         leaveType: null,
       };
     }
-    const leave = await tx.leaveRequest.findFirst({
+    const leaves = await tx.leaveRequest.findMany({
       where: { membershipId, status: 'APPROVED', startDate: { lte: new Date(`${today}T00:00:00.000Z`) }, endDate: { gte: new Date(`${today}T00:00:00.000Z`) } },
-      select: { type: true },
+      select: { type: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
     });
+    const leave = leaves.find((l) => onLeaveNow(l, today, now, tz));
     if (leave) return { state: 'ON_LEAVE' as NowState, since: null, branchName: null, leaveType: leave.type };
     return { state: 'OFF' as NowState, since: null, branchName: null, leaveType: null };
   }
@@ -548,7 +557,7 @@ export class MemberProfileService {
           select: { id: true, branchId: true, membershipId: true, startsAt: true, endsAt: true },
         }),
         tx.leaveRequest.findMany({
-          where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: new Date(`${dates[dates.length - 1]}T00:00:00.000Z`) }, endDate: { gte: new Date(`${[dates[0], today].sort()[0]}T00:00:00.000Z`) } },
+          where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: new Date(Date.parse(`${[dates[dates.length - 1], today].sort()[1]}T00:00:00.000Z`) + 24 * HOUR) }, endDate: { gte: new Date(`${[dates[0], today].sort()[0]}T00:00:00.000Z`) } },
           select: { membershipId: true, type: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
         }),
         tx.attendanceRecord.findMany({
@@ -558,14 +567,7 @@ export class MemberProfileService {
         }),
       ]);
       const branchName = new Map(branches.map((b) => [b.id, b.name]));
-      /** Şu anki izin: tam gün ya da saati süren saatlik izin. */
-      const leaveNow = (mid: string) =>
-        leaves.find((l) => {
-          if (l.membershipId !== mid) return false;
-          if (l.startMinute === null) return iso(l.startDate) <= today && iso(l.endDate) >= today;
-          const w = leaveWindow(iso(l.startDate), iso(l.startDate), l, tz);
-          return w.from <= now && w.to > now;
-        }) ?? null;
+      const leaveNow = (mid: string) => leaves.find((l) => l.membershipId === mid && onLeaveNow(l, today, now, tz)) ?? null;
 
       const people = ids.map((mid) => {
         const recs = records.filter((r) => r.membershipId === mid && inOk(r.branchId, mid));

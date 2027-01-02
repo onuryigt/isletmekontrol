@@ -356,7 +356,11 @@ export class RemindersService {
     }
 
     // 4) Geç giriş: eşiği aşan giriş yapıldığında yöneticilere (son 2 saatteki girişler).
-    const lateBy = (s: (typeof live)[number], at: Date) => (at.getTime() - (due.get(s.id) ?? s).startsAt.getTime()) / MIN;
+    // Saatlik izni vardiyanın tamamını kaplayan kişi geç sayılmaz; tam gün izinliyken gelen için asıl saate bakılır.
+    const lateBy = (s: (typeof live)[number], at: Date) => {
+      const span = due.get(s.id) ?? (awayFor(leaves, s, tzOf(s.branchId)) === true ? s : null);
+      return span ? (at.getTime() - span.startsAt.getTime()) / MIN : -1;
+    };
     const lateIns = live
       .map((s) => ({ s, rec: firstIn(s) }))
       .filter(({ s, rec }) => {
@@ -721,7 +725,7 @@ export class RemindersService {
               select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true },
               orderBy: { clockInAt: 'asc' },
             }),
-            this.approvedLeaves(tx, memberIds, dayDate, dayDate),
+            this.approvedLeaves(tx, memberIds, dayDate, new Date(dayDate.getTime() + DAY)),
             tx.scheduledNoticeLog.findMany({
               where: { entityId: { in: shifts.map((s) => s.id) }, kind: { in: ['NOT_STARTED', 'NOT_STARTED_MANUAL', 'LATE_ARRIVAL'] } },
               select: { entityId: true, kind: true, createdAt: true },

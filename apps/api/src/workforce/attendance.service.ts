@@ -678,7 +678,7 @@ export class AttendanceService {
                 vis.kind === 'own' ? {} : branchFilter(vis)!,
               ],
             },
-            select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true, branch: { select: { timezone: true } } },
+            select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true, branch: { select: { timezone: true, business: { select: { timezone: true } } } } },
           })
         : [];
       // Saatlik izinle geç gelen ya da erken çıkan, geç ya da erken sayılmaz.
@@ -688,11 +688,11 @@ export class AttendanceService {
             select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
           })
         : [];
-      const zoneOf = new Map(shifts.map((s) => [s.branchId, s.branch.timezone]));
+      const zoneOf = new Map(shifts.map((s) => [s.branchId, s.branch.timezone ?? s.branch.business.timezone]));
       const plans = planForRecords(
         rows.map((r) => ({ id: r.id, membershipId: r.membershipId, clockInAt: r.clockInAt, clockOutAt: r.clockOutAt, missingClockOut: isMissingClockOutRecord(r, new Date(now)) })),
         shifts,
-        { graceMinutes: PLAN_GRACE_MINUTES, now: new Date(now), away: (s) => awayFor(hourly, s, zoneOf.get(s.branchId) ?? 'Europe/Istanbul') },
+        { graceMinutes: PLAN_GRACE_MINUTES, now: new Date(now), away: (s) => awayFor(hourly, s, zoneOf.get(s.branchId)!) },
       );
       return rows.map((r) => {
         const p = plans.get(r.id);
@@ -725,7 +725,7 @@ export class AttendanceService {
             q.membershipId ? { membershipId: q.membershipId } : {},
           ],
         },
-        include: { membership: { select: { roleId: true, user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } }, coveredBy: { select: COVER_SELECT } },
+        include: { membership: { select: { roleId: true, user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true, business: { select: { timezone: true } } } }, coveredBy: { select: COVER_SELECT } },
         orderBy: { startsAt: 'desc' },
         take: 1000,
       });
@@ -745,7 +745,10 @@ export class AttendanceService {
         }),
       ]);
       const byId = new Map(shifts.map((s) => [s.id, s]));
-      const onLeave = (s: { id: string; membershipId: string; startsAt: Date; endsAt: Date }) => awayFor(leaves, s, byId.get(s.id)!.branch.timezone ?? 'Europe/Istanbul');
+      const onLeave = (s: { id: string; membershipId: string; startsAt: Date; endsAt: Date }) => {
+        const { branch } = byId.get(s.id)!;
+        return awayFor(leaves, s, branch.timezone ?? branch.business.timezone);
+      };
       return missedShifts(shifts, records, { graceMinutes: PLAN_GRACE_MINUTES, now, onLeave }).map(({ shift, state }) => {
         const s = byId.get(shift.id)!;
         return {

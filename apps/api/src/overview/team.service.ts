@@ -205,7 +205,7 @@ export class TeamService {
       const leaves =
         attBranches && memberIds.length
           ? await tx.leaveRequest.findMany({
-              where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: dayDate }, endDate: { gte: dayDate } },
+              where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: new Date(dayDate.getTime() + DAY) }, endDate: { gte: dayDate } },
               select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
             })
           : [];

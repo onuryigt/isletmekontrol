@@ -185,7 +185,7 @@ export class TimesheetService {
       const [leaves, shiftRecords] = ids.length
         ? await Promise.all([
             tx.leaveRequest.findMany({
-              where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: dayDate(ext.to) }, endDate: { gte: dayDate(ext.from) } },
+              where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: new Date(dayDate(ext.to).getTime() + 86_400_000) }, endDate: { gte: dayDate(ext.from) } },
               select: { membershipId: true, type: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
             }),
             // Devamsızlık için kişinin bütün şubelerdeki girişleri (başka şubede çalışmış olabilir).
@@ -228,6 +228,7 @@ export class TimesheetService {
       }
 
       const absentByPerson = new Map<string, Set<string>>();
+      const coveredDays: [string, string][] = [];
       // 46. aşama: gün gün planlı vardiya süresi (tahmini maaşın gün dökümü için).
       const plannedByPerson = new Map<string, Record<string, number>>();
       for (const sh of shifts) {
@@ -237,13 +238,14 @@ export class TimesheetService {
         if (!pm) plannedByPerson.set(sh.membershipId, (pm = {}));
         pm[d] = (pm[d] ?? 0) + Math.max(0, Math.round((sh.endsAt.getTime() - sh.startsAt.getTime()) / 60_000));
         const res = evaluateShift(sh, shiftRecords, { graceMinutes: 0, now, onLeave: awayFor(leaves, sh, branchTz.get(sh.branchId) ?? tz) });
-        // İzin vardiyanın tamamını kaplıyorsa gün izinlidir.
-        if (res.outcome === 'ON_LEAVE') hourlyByPerson.get(sh.membershipId)?.delete(d);
+        if (res.outcome === 'ON_LEAVE') coveredDays.push([sh.membershipId, d]);
         if (res.outcome !== 'ABSENT') continue;
         let s = absentByPerson.get(sh.membershipId);
         if (!s) absentByPerson.set(sh.membershipId, (s = new Set()));
         s.add(d);
       }
+      // Saatlik izin bir vardiyanın tamamını kaplıyorsa ve aynı gün gelinmeyen başka vardiya yoksa gün izinlidir.
+      for (const [id, d] of coveredDays) if (!absentByPerson.get(id)?.has(d)) hourlyByPerson.get(id)?.delete(d);
 
       // 41. aşama: yöneticinin onayladığı ve onay bekleyen fazla mesai (bildirimden gelen).
       const declared = await overtimeByDay(tx, { membershipIds: people.map((m) => m.id), from, to });
