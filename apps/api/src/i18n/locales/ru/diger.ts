@@ -162,7 +162,7 @@ const sozluk: Record<string, string> = {
   "Bu şubenin bilgilerini değiştiremezsiniz.": "Вы не можете изменять данные этого филиала.",
   "Bu şubenin durumunu değiştiremezsiniz.": "Вы не можете изменить статус этого филиала.",
   "Bu şubenin hazırlığını işaretleyemezsiniz.": "Вы не можете отмечать подготовку этого филиала.",
-  "Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez.": "По взаиморасчётам этого филиала с головным офисом есть движения; его нельзя выбрать головным филиалом.",
+  "Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez. Hareketleri ekstreden iptal edin ya da merkez için ayrı bir şube seçin.": "По взаиморасчётам этого филиала с головным офисом есть движения; его нельзя выбрать головным филиалом. Отмените движения в выписке или выберите для головного офиса другой филиал.",
   "Bu şubenin merkez carisine yazamazsınız.": "Вы не можете вносить записи во взаиморасчёты этого филиала с головным офисом.",
   "Bu şubenin merkez carisini göremezsiniz.": "Вы не можете просматривать взаиморасчёты этого филиала с головным офисом.",
   "Bu şubenin raporunu göremezsiniz.": "Вы не можете просматривать отчёт этого филиала.",

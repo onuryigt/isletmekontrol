@@ -15,6 +15,7 @@ import {
   Grid,
   IconButton,
   LinearProgress,
+  Link,
   MenuItem,
   Stack,
   Tab,
@@ -30,7 +31,7 @@ import {
   Typography,
 } from '@mui/material';
 import { FormEvent, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -95,7 +96,7 @@ function BranchesTab({ data }: { data: NetworkOverview }) {
         <Grid size={{ xs: 6, md: 3 }}><StatTile label={translate('Şube')} value={data.branches.length} /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><StatTile label={translate('Açık')} value={data.statuses.find((s) => s.key === 'ACTIVE')?.count ?? 0} /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><StatTile label={translate('Riskli açılış')} value={atRisk} trend={atRisk ? 'bad' : 'neutral'} /></Grid>
-        <Grid size={{ xs: 6, md: 3 }}><StatTile label={translate('Belgesi eksik açık şube')} value={lowCompliance} trend={lowCompliance ? 'bad' : 'neutral'} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><StatTile label={translate('Belgesi eksik açık şube')} value={lowCompliance} trend={lowCompliance ? 'bad' : 'neutral'} note={lowCompliance ? <Link component={RouterLink} to="/panel/sube-agi?sekme=belgeler">{translate('Eksikleri gör')}</Link> : undefined} /></Grid>
       </Grid>
       <TextField select label={translate('Bölge')} value={region} onChange={(e) => setRegion(e.target.value)} sx={{ maxWidth: 280 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
         <MenuItem value="">{translate('Bütün bölgeler')}</MenuItem>

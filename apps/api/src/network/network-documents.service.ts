@@ -23,6 +23,7 @@ import { detectDocumentFile, maxPersonnelFileBytes, UploadedFile } from '../pers
 import { uploadRoot } from '../workforce/task-photo-storage';
 import { BranchDocumentDto, DocumentQueryDto, UpdateBranchDocumentDto } from './network.dto';
 import { compliance, dayDate, documentStatus, DOCUMENT_KINDS, isoDay, isRealDay, kindOf, todayIn } from './network.logic';
+import { labelText } from '../i18n/label-text';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
@@ -86,7 +87,7 @@ function view(d: DocRow, branchName: string, today: string, canEdit: boolean) {
     branchId: d.branchId,
     branchName,
     kind: d.kind,
-    kindLabel: kindOf(d.kind)?.label ?? d.kind,
+    kindLabel: labelText(kindOf(d.kind)?.label ?? d.kind),
     title: d.title,
     number: d.number,
     issuedOn: d.issuedOn ? isoDay(d.issuedOn) : null,
@@ -153,7 +154,7 @@ export class NetworkDocumentsService {
       });
       const all = docs.map((d) => documentStatus(d.expiresOn ? isoDay(d.expiresOn) : null, d.warnDays, today).status);
       return {
-        kinds: DOCUMENT_KINDS,
+        kinds: DOCUMENT_KINDS.map((k) => ({ ...k, label: labelText(k.label) })),
         counts: { expired: all.filter((s) => s === 'EXPIRED').length, expiring: all.filter((s) => s === 'EXPIRING').length, total: all.length },
         documents: rows,
         compliance: summary.sort((a, b) => a.percent - b.percent || a.branchName.localeCompare(b.branchName, 'tr')),

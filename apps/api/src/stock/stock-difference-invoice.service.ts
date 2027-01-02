@@ -54,7 +54,7 @@ export class StockDifferenceInvoiceService {
         await lockRows(tx, 'stock_transfers', [transferId]);
         const now = await tx.stockTransfer.findUniqueOrThrow({ where: { id: transferId }, select: { status: true } });
         if (now.status !== 'RECEIVED') throw new ConflictException('Fark faturası yalnız teslim alınmış transferde açılır.');
-        const open = await tx.ledgerInvoice.findFirst({ where: { differenceOfTransferId: transferId, status: { not: 'CANCELLED' } }, select: { id: true } });
+        const open = await tx.ledgerInvoice.findFirst({ where: { differenceOfTransferId: transferId, deletedAt: null, status: { not: 'CANCELLED' } }, select: { id: true } });
         if (open) throw new ConflictException({ statusCode: 409, code: 'DIFFERENCE_DRAFT_EXISTS', message: 'Bu transfer için açık bir fark faturası taslağı zaten var.' });
         const inputs: LineInput[] = rows.map(({ l, d }) => {
           const q = d.missing + d.damaged;

@@ -162,7 +162,7 @@ const sozluk: Record<string, string> = {
   "Bu şubenin bilgilerini değiştiremezsiniz.": "Sie können die Daten dieser Filiale nicht ändern.",
   "Bu şubenin durumunu değiştiremezsiniz.": "Sie können den Status dieser Filiale nicht ändern.",
   "Bu şubenin hazırlığını işaretleyemezsiniz.": "Sie können die Vorbereitung dieser Filiale nicht abhaken.",
-  "Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez.": "Auf dem Zentralkonto dieser Filiale gibt es Buchungen; sie kann nicht als Zentralfiliale gewählt werden.",
+  "Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez. Hareketleri ekstreden iptal edin ya da merkez için ayrı bir şube seçin.": "Auf dem Zentralkonto dieser Filiale gibt es Buchungen; sie kann nicht als Zentralfiliale gewählt werden. Stornieren Sie die Buchungen im Kontoauszug oder wählen Sie eine andere Filiale als Zentrale.",
   "Bu şubenin merkez carisine yazamazsınız.": "Sie können nicht auf das Zentralkonto dieser Filiale buchen.",
   "Bu şubenin merkez carisini göremezsiniz.": "Sie können das Zentralkonto dieser Filiale nicht sehen.",
   "Bu şubenin raporunu göremezsiniz.": "Sie können den Bericht dieser Filiale nicht sehen.",

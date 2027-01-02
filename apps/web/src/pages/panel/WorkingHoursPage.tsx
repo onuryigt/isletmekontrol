@@ -181,7 +181,7 @@ export function WorkingHoursPage() {
           />
         ))}
       </Stack>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap data-tour="c-calisma-suzgec">
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap data-tour="c-calisma-suzgec">
         <TextField type="date" label={translate('Başlangıç')} value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField
           type="date"

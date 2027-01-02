@@ -909,7 +909,7 @@ export function SalesReportPage() {
                       key={s.name}
                       title={s.name}
                       total={cellText(chart.kind, s.values.reduce((a, v) => a + (Number.isFinite(v) ? v : 0), 0))}
-                      axis={(value) => cellText(chart.kind, Math.round(value))}
+                      axis={(value) => cellText(chart.kind, Math.round(value)).replace(/[.,]00(?=\D*$)/, '')}
                       points={chart.labels.map((label, i) => ({ key: `${i}`, label: label.length > 12 ? `${label.slice(0, 11)}…` : label, value: s.values[i] ?? 0, title: label, detail: cellText(chart.kind, s.values[i] ?? 0) }))}
                     />
                   ))}

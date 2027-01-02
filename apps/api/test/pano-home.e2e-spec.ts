@@ -212,6 +212,11 @@ describe('anasayfa kartları: stok nabzı, izinler, doğum günleri, son muhaseb
       expect(new Set((await list('EXPENSE')).map((e) => e.kind))).toEqual(new Set(['EXPENSE']));
       expect(await list('SALES')).toEqual([]);
       await api(A).get('/overview/recent-entries').query({ kind: 'BASKA' }).expect(400);
+      // Silinen fatura son kayıtlardan da kalkar; dokununca "belge bulunamadı" çıkmasın.
+      const [inv] = (await list('PURCHASE')) as unknown as { id: string }[];
+      await api(A).delete(`/finance/invoices/${inv.id}`);
+      await api(A).get(`/finance/invoices/${inv.id}`).expect(404);
+      expect(await list('PURCHASE')).toEqual([]);
     });
   });
 });
