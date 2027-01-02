@@ -47,6 +47,7 @@ import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
+import { useFormDraft } from '../../../lib/formDraft';
 import { fmtDate, fmtDateTime, fmtPct } from '../../../lib/format';
 import { saveBlob } from '../../../lib/download';
 import { useAccountMutation } from '../../../lib/queries';
@@ -187,6 +188,23 @@ function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: {
     (api, body: Record<string, unknown>) => (editing ? api.put<TransferDetail>(`/stock/transfers/${editing.id}`, body) : create<TransferDetail>(body)),
     STOCK2_INVALIDATE,
   );
+  const kept = useFormDraft({
+    form: editing || draft ? null : 'transfer',
+    value: lines.some((l) => l.productId) || note.trim() ? { sourceId, chosenTarget, pickedTransferDate, note, vat, receiveNow, invoiced, stage, lines } : null,
+    save,
+    usable: (v) => !v.sourceId || warehouses.some((w) => w.id === v.sourceId),
+    restore: (v) => {
+      setSourceId(v.sourceId);
+      setTargetId(v.chosenTarget);
+      setTransferDate(v.pickedTransferDate);
+      setNote(v.note);
+      setVat(v.vat);
+      setReceiveNow(v.receiveNow);
+      setInvoiced(v.invoiced);
+      setStage(v.stage);
+      setLines(v.lines.map((l) => ({ ...l, key: emptyLine().key })));
+    },
+  });
   const preparing = editing ? editing.status === 'PREPARING' : stage.prepare;
   const suggesting = editing ? editing.lines.some((l) => l.priceSource !== undefined) : !!targets.data?.acceptsPriceSuggestions;
   const prices = useSuggestedPrices({ sourceWarehouseId: sourceId, targetWarehouseId: targetId, transferDate }, lines, suggesting);
@@ -257,7 +275,10 @@ function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: {
       if (targets.data?.acceptsPreparing) Object.assign(body, stageBody(stage, !sameBranch));
     } else if (editing.plannedAt !== undefined) Object.assign(body, planBody(plan, editing));
     save.mutate(body, {
-      onSuccess: onClose,
+      onSuccess: () => {
+        kept.clear();
+        onClose();
+      },
       onError: (e) => {
         if (e instanceof ApiError && e.code === 'INSUFFICIENT_STOCK') setShortage(e.message);
         else if (e instanceof ApiError && e.status === 409 && e.code !== 'REQUEST_ID_REUSED')
@@ -272,6 +293,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, draft, onClose }: {
     <Dialog open onClose={save.isPending ? undefined : close} maxWidth="lg" fullWidth>
       <DialogTitle>{editing ? translate('Transferi düzenle: {belge}', { belge: editing.documentNo }) : translate('Depo transferi')}</DialogTitle>
       <DialogContent inert={save.isPending} sx={{ '&&': { pt: 1.5 } }}>
+        {kept.notice}
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <WarehouseSelect

@@ -41,6 +41,7 @@ import { useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
+import { useFormDraft } from '../../../lib/formDraft';
 import { fmtDateTime, fmtMoney, fmtPct } from '../../../lib/format';
 import { useDebounced } from '../../../lib/useDebounced';
 import { useAccountMutation } from '../../../lib/queries';
@@ -213,6 +214,25 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
     (api, body: Record<string, unknown>) => (recipe ? api.put<RecipeDetail>(`/stock/recipes/${recipe.id}`, body) : api.post<RecipeDetail>('/stock/recipes', body)),
     STOCK2_INVALIDATE,
   );
+  const draft = useFormDraft({
+    form: recipe ? null : ['recete', businessId, kind, target.productKey ?? target.stockProductId ?? ''].join('.'),
+    value: lines.some((l) => l.productId) || groups.length || note.trim() ? { name, picked, categoryOverride, salePrice, yieldQty, explode, note, stockProductId, lines, groups, extras } : null,
+    save,
+    restore: (v) => {
+      const fresh = (list: LineDraft[]) => list.map((l) => ({ ...l, key: ++seq }));
+      setName(v.name);
+      setPicked(v.picked);
+      setCategory(v.categoryOverride);
+      setSalePrice(v.salePrice);
+      setYieldQty(v.yieldQty);
+      setExplode(v.explode);
+      setNote(v.note);
+      setStockProductId(v.stockProductId);
+      setLines(fresh(v.lines));
+      setGroups(v.groups.map((g) => ({ ...g, key: ++seq, options: g.options.map((o) => ({ ...o, key: ++seq, lines: fresh(o.lines) })) })));
+      setExtras(v.extras);
+    },
+  });
   const setGroup = (key: number, patch: Partial<GroupDraft>) => setGroups((all) => all.map((g) => (g.key === key ? { ...g, ...patch } : g)));
   const setOption = (gk: number, ok: number, patch: Partial<OptionDraft>) =>
     setGroups((all) =>
@@ -288,13 +308,14 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
     if (typeof built === 'string') return setError(built);
     setError(null);
     sending.current = true;
-    save.mutate(built, { onSuccess: onClose, onSettled: () => { sending.current = false; } });
+    save.mutate(built, { onSuccess: () => { draft.clear(); onClose(); }, onSettled: () => { sending.current = false; } });
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{recipe ? t('Reçete: {name}', { name: recipe.name }) : kind === 'MENU' ? t('Menü ürünü reçetesi') : t('Yarı mamul reçetesi')}</DialogTitle>
       <DialogContent>
+        {draft.notice}
         <ErrorAlert error={loadError ?? lookup.error} />
         {lookup.isPending ? (
           <Loading rows={3} />
@@ -460,7 +481,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || lookup.isPending || checking || ambiguous}>
           {t('Reçeteyi kaydet')}
         </Button>

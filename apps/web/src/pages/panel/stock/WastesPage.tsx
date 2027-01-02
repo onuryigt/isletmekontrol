@@ -43,6 +43,7 @@ import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { useFormDraft } from '../../../lib/formDraft';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -128,6 +129,19 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
     return { ...res, failed };
   }, STOCK_INVALIDATE);
 
+  const draft = useFormDraft({
+    form: 'zayi',
+    // Fotoğraf cihazda saklanmaz; sürdürülen kayıtta yeniden eklenir.
+    value: lines.some((l) => l.productId) ? { warehouseId, pickedWasteDate, lines: lines.map((l) => ({ ...l, photo: null })) } : null,
+    save,
+    usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),
+    restore: (v) => {
+      setWarehouseId(v.warehouseId);
+      setWasteDate(v.pickedWasteDate);
+      setLines(v.lines.map((l) => ({ ...l, key: emptyLine().key })));
+    },
+  });
+
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, p: LookupProduct | null) =>
     setLines((all) => {
@@ -156,7 +170,11 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
     save.mutate(
       { body: { warehouseId, wasteDate, lines: out, ...(force ? { force: true } : {}) }, photos: filled.map((l) => l.photo) },
       {
-        onSuccess: (res) => (res.failed.length ? setPhotoWarning(t('Zayi kaydedildi ancak şu ürünlerin fotoğrafı yüklenemedi: {liste}. Kaydı açıp yeniden ekleyebilirsiniz.', { liste: res.failed.join(', ') })) : onClose()),
+        onSuccess: (res) => {
+          draft.clear();
+          if (res.failed.length) setPhotoWarning(t('Zayi kaydedildi ancak şu ürünlerin fotoğrafı yüklenemedi: {liste}. Kaydı açıp yeniden ekleyebilirsiniz.', { liste: res.failed.join(', ') }));
+          else onClose();
+        },
         onError: (e) => {
           if (e instanceof ApiError && e.code === 'INSUFFICIENT_STOCK') setShortage(e.message);
         },
@@ -173,6 +191,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
           <Alert severity="warning">{photoWarning}</Alert>
         ) : (
           <>
+            {draft.notice}
             <Grid container spacing={2} sx={{ mt: 0 }}>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <WarehouseSelect

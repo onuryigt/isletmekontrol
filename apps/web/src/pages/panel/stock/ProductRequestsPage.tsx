@@ -48,6 +48,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile } from '../../../components/ui';
+import { useFormDraft } from '../../../lib/formDraft';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, type LookupProduct, parseQty, useProductLookup, useWarehouses } from '../../../lib/stock';
@@ -204,6 +205,19 @@ function RequestDialog({ scope, editing, aware, onClose, onSaved }: { scope: Sto
       return p && last.key === key && next.length < 200 ? [...next, emptyLine()] : next;
     });
   const filled = lines.filter((l) => l.productId && (!l.fromList || l.quantity.trim()));
+  const kept = useFormDraft({
+    form: editing ? null : 'urun-talebi',
+    value: filled.length || note.trim() ? { warehouseId, supplyId, neededDate, note, lines } : null,
+    save,
+    usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),
+    restore: (v) => {
+      setWarehouseId(v.warehouseId);
+      setSupplyId(v.supplyId);
+      setNeededDate(v.neededDate);
+      setNote(v.note);
+      setLines(v.lines.map((l) => ({ ...l, key: emptyLine().key })));
+    },
+  });
 
   // Sepetin kurala ve fiyata göre durumu, yazma durunca sorulur. Yarım satırlar beklenir.
   const ready = filled.flatMap((l) => {
@@ -246,6 +260,7 @@ function RequestDialog({ scope, editing, aware, onClose, onSaved }: { scope: Sto
       {
         onError: () => setRefused(draft),
         onSuccess: (r) => {
+          kept.clear();
           onSaved?.(r);
           onClose();
         },
@@ -257,6 +272,7 @@ function RequestDialog({ scope, editing, aware, onClose, onSaved }: { scope: Sto
     <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
       <DialogTitle>{editing ? translate('Talebi düzelt: {documentNo}', { documentNo: editing.documentNo }) : translate('Yeni ürün talebi')}</DialogTitle>
       <DialogContent inert={save.isPending}>
+        {kept.notice}
         <Grid container spacing={2} sx={{ pt: 1 }}>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {editing ? (
